@@ -34,6 +34,7 @@ use sk_agents::free_action_adjudication::{
     resolve_exploration_command, resolve_hazard_contact, resolve_inventory_transfer, resolve_pickpocket, roleplay_speech_reading, situation_fingerprint, stakes_for, unavailable_hazard_contact_reason, verify_means, FreeActionError, MundaneContext, FREE_ACTION_RESOLUTION_POLICY_VERSION, SKILL_LABELS_RU,
 };
 use sk_agents::lore_author::LoreAuthor;
+use sk_agents::nearest_check::{nearest_check_reading, plain_answer_for, PlainAnswerContext};
 use sk_agents::narrator::{Narrator, RenderOptions};
 use sk_agents::player_request_router::unknown_destination_reply;
 use sk_attention::improvised_effects::{plan_improvised_effect, resolve_action_cost, scene_prop_intent_for, ImprovisedEffectRequest};
@@ -2689,12 +2690,13 @@ impl AutonomousCampaignOrchestrator {
             let is_revealed = |prop: &Value| revealed.test(prop);
             let unknown_place = unknown_destination_reply(&action, state, Some(&is_revealed));
             let scene_location = clean_lower(at(Some(state), &["scene", "location"]), 180);
+            let npc_names: Vec<String> = list(at(Some(state), &["social", "npcs"]))
+                .iter()
+                .filter(|npc| !js::is_false(get(Some(npc), "available")) && !is_str(get(Some(npc), "visibility"), "gm_only") && clean_lower(get(Some(npc), "location"), 180) == scene_location)
+                .map(|npc| js::s(get(Some(npc), "name")))
+                .collect();
+            let plain_context = PlainAnswerContext { hero_name: hero_name_for_text(state, &actor_id), in_combat: js::is_true(at(Some(state), &["mechanics", "combat", "active"])), npc_names: npc_names.clone() };
             let mundane = if unknown_place.is_empty() {
-                let npc_names = list(at(Some(state), &["social", "npcs"]))
-                    .iter()
-                    .filter(|npc| !js::is_false(get(Some(npc), "available")) && !is_str(get(Some(npc), "visibility"), "gm_only") && clean_lower(get(Some(npc), "location"), 180) == scene_location)
-                    .map(|npc| js::s(get(Some(npc), "name")))
-                    .collect();
                 mundane_action_outcome(
                     &action,
                     &MundaneContext {
@@ -2708,13 +2710,31 @@ impl AutonomousCampaignOrchestrator {
             } else {
                 None
             };
-            let mundane_text = get(mundane.as_ref(), "narration").filter(|value| js::truthy(Some(value))).cloned();
-            let fallback = "Я не понял способ действия. Опишите, что именно делает герой, с чем или с кем он взаимодействует и какого результата хочет добиться.";
-            let question = if !unknown_place.is_empty() { str_value(unknown_place.clone()) } else { mundane_text.clone().unwrap_or_else(|| str_value(fallback)) };
-            let narration = if !unknown_place.is_empty() { str_value(unknown_place) } else { mundane_text.unwrap_or_else(|| str_value(format!("{fallback} Попытка ничего не расходует."))) };
-            let mut reply = plain(meta, "clarification", narration);
-            insert_after(&mut reply, "kind", "clarification_question", question);
-            return Ok(reply);
+            // Ближайшая проверка вместо переспроса (план Асстохана, 3.1): общий
+            // вопрос «чего герой хочет добиться» и «не понял» уступают второй
+            // таблице «глагол → навык». Честные отказы — незнакомое место,
+            // нападение на мирного, невозможный подвиг, чужое заклинание —
+            // остаются своими ответами.
+            let general_question = unknown_place.is_empty() && mundane.as_ref().is_none_or(|outcome| is_str(outcome.get("kind"), "flavor"));
+            // Прямой ответ важнее и проверки, и общего вопроса: конец хода вне
+            // боя, слова тому, кого рядом нет, нечитаемый текст. Это ответ, а не
+            // вопрос: уточнение не открывается, и следующая реплика игрока к
+            // этой заявке не приклеивается.
+            if let Some(answer) = general_question.then(|| plain_answer_for(&action, &plain_context)).flatten() {
+                return Ok(plain(meta, "clarification", str_value(answer)));
+            }
+            match general_question.then(|| nearest_check_reading(&action)).flatten() {
+                Some(nearest) => reading = bind_free_action_reading_to_state(state, &actor_id, &action, &nearest, false)?,
+                None => {
+                    let mundane_text = get(mundane.as_ref(), "narration").filter(|value| js::truthy(Some(value))).cloned();
+                    let fallback = "Я не понял способ действия. Опишите, что именно делает герой, с чем или с кем он взаимодействует и какого результата хочет добиться.";
+                    let question = if !unknown_place.is_empty() { str_value(unknown_place.clone()) } else { mundane_text.clone().unwrap_or_else(|| str_value(fallback)) };
+                    let narration = if !unknown_place.is_empty() { str_value(unknown_place) } else { mundane_text.unwrap_or_else(|| str_value(format!("{fallback} Попытка ничего не расходует."))) };
+                    let mut reply = plain(meta, "clarification", narration);
+                    insert_after(&mut reply, "kind", "clarification_question", question);
+                    return Ok(reply);
+                }
+            }
         }
         let means = verify_means(state, &actor_id, reading.get("required_means"));
         let resolution = if js::truthy(means.get("satisfied")) {
