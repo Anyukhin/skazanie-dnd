@@ -42,7 +42,7 @@ use sk_agents::hostile_words::{hostile_context, hostile_words_reading, HostileRe
 use sk_agents::lore_voice::LoreVoice;
 use sk_agents::narrator::{deterministic_narration, narrator_response_plan, verify_narrator_craft, Narrator, NarratorError, ProgressCallback, RenderOptions, NARRATOR_PROMPT_VERSION, NARRATOR_RECENT_TEXT_LIMIT};
 use sk_agents::npc_social_controller::NpcSocialController;
-use sk_agents::spell_out_of_combat::{cast_command as spell_cast_command, cast_narration as spell_cast_narration, named_cast_out_of_combat, no_magic_answer as spell_no_magic_answer, precheck as spell_precheck, refusal_text as spell_refusal_text};
+use sk_agents::spell_out_of_combat::{cast_command as spell_cast_command, cast_narration as spell_cast_narration, named_cast_out_of_combat, no_magic_answer as spell_no_magic_answer, precheck as spell_precheck, refusal_text as spell_refusal_text, spell_with_assault_question};
 use sk_agents::player_request_router::{answer_known_lore, answer_table_question, KnownLoreOptions};
 use sk_agents::question_answers;
 use sk_agents_base::llm_client::{current_model_attempt_trace, with_model_attempt_trace};
@@ -4460,9 +4460,13 @@ impl GameOrchestrator {
             && !original_combat
             && explicit_npc_id.is_empty()
             && dialogue_speech.is_none()
-            && ["improvised_action", "explore", "unknown", "ability_check", "cast_spell", "social"].contains(&js::s(intent.get("intent")).as_str());
+            && (hostile_override || ["improvised_action", "explore", "unknown", "ability_check", "cast_spell", "social"].contains(&js::s(intent.get("intent")).as_str()));
         let out_of_combat_cast = spell_request.then(|| named_cast_out_of_combat(&message, authoritative_state.value(), &player_id)).flatten();
-        let no_magic_answer = (spell_request && out_of_combat_cast.is_none()).then(|| spell_no_magic_answer(&message, authoritative_state.value(), &player_id)).flatten();
+        // Своё заклинание и нападение в одной фразе — ни одно не перехватывает
+        // другое молча: ведущий спрашивает, что сначала.
+        let spell_with_assault = out_of_combat_cast.as_ref().filter(|_| hostile_override).map(spell_with_assault_question);
+        let out_of_combat_cast = if spell_with_assault.is_some() { None } else { out_of_combat_cast };
+        let no_magic_answer = (spell_request && !hostile_override && out_of_combat_cast.is_none()).then(|| spell_no_magic_answer(&message, authoritative_state.value(), &player_id)).flatten();
         if let Some(cast) = &out_of_combat_cast {
             let targets: Vec<Value> = cast.target_id.iter().cloned().map(Value::String).collect();
             intent = with(&intent, json!({ "intent": "cast_spell", "approach": "spell", "spell_id": cast.spell_id, "targets": targets, "mentioned_entities": targets, "free_action_kind": null, "missing_information": [], "requires_clarification": false }));
@@ -4682,7 +4686,7 @@ impl GameOrchestrator {
                     }
                 }
                 (None, Some(text)) => Some((text.clone(), json!({ "spell_id": null, "code": "NO_SPELLCASTING" }))),
-                (None, None) => None,
+                (None, None) => spell_with_assault.clone().map(|(text, spell_id)| (text, json!({ "spell_id": spell_id, "code": "SPELL_AND_ASSAULT" }))),
             };
             match refusal {
                 None => {}

@@ -749,7 +749,7 @@
             "background_features_supported": false
           },
           "starter_equipment": null,
-          "classes": "<sha256:5a49321ed8ca0eff5e1b1ba8c4d05f5a93500e1ef37447272029ffc44cd67c90:122310>"
+          "classes": "<sha256:760542b98f7f516dc3f525caf5f0d565030c971ab3127d6240581aa231aac6fe:122258>"
         },
         "tools": []
       },
@@ -1502,7 +1502,7 @@
             "background_features_supported": false
           },
           "starter_equipment": null,
-          "classes": "<sha256:5a49321ed8ca0eff5e1b1ba8c4d05f5a93500e1ef37447272029ffc44cd67c90:122310>"
+          "classes": "<sha256:760542b98f7f516dc3f525caf5f0d565030c971ab3127d6240581aa231aac6fe:122258>"
         },
         "tools": []
       },
@@ -1526,7 +1526,7 @@
       "headers": {},
       "body": null,
       "status": 200,
-      "body_norm": "<sha256:c18ceb2c23a38383a668c572053592c34ffba00b95b9c9e9c64fe6f564f3c994:822763>"
+      "body_norm": "<sha256:0151855df8d0afd02ff2f85245410b6968f10688a63cccda1c8acbe3541cfa76:822697>"
     },
     {
       "as": "anon",
@@ -2232,7 +2232,7 @@
           "background_features_supported": false
         },
         "starter_equipment": null,
-        "classes": "<sha256:5a49321ed8ca0eff5e1b1ba8c4d05f5a93500e1ef37447272029ffc44cd67c90:122310>"
+        "classes": "<sha256:760542b98f7f516dc3f525caf5f0d565030c971ab3127d6240581aa231aac6fe:122258>"
       }
     },
     {

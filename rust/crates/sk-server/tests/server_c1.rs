@@ -139,6 +139,30 @@ fn view_diff(label: &str, expected: &Value, actual: &Value) -> Option<String> {
     Some(format!("{label}: версия {} против {}, поля: {diverged:?}", expected["version"], actual["version"]))
 }
 
+/// Намеренная правка поведения: `SK_FIXTURE_DUMP=<файл>` сохраняет виды Rust
+/// расходящихся сверок (`сценарий/шаг/слот\t{"actual": вид, "players": герои в
+/// форме JS}`; слот — `outcome.room`, `current` или `journal`), чтобы поправить
+/// эталон данными; `SK_FIXTURE_DUMP_CASES=ключ,ключ` добавляет названные сверки
+/// и без расхождения — для сверки прежних и новых данных.
+static DUMP: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn dump_entry(code: &str, index: usize, slot: &str, differs: bool, entry: Value) {
+    if std::env::var_os("SK_FIXTURE_DUMP").is_none() {
+        return;
+    }
+    let key = format!("{code}/{index}/{slot}");
+    let named = std::env::var("SK_FIXTURE_DUMP_CASES").is_ok_and(|cases| cases.split(',').any(|case| case.trim() == key));
+    if differs || named {
+        DUMP.lock().expect("выгрузка").push(format!("{key}\t{entry}"));
+    }
+}
+
+fn dump_room(code: &str, index: usize, slot: &str, expected: &Value, actual: &Value, room: &Room) {
+    let differs = view_diff("", expected, actual).is_some();
+    let players = room.state.as_ref().map(|state| sk_rules::derived::materialized_state(state)["players"].clone()).unwrap_or(Value::Null);
+    dump_entry(code, index, slot, differs, json!({ "actual": actual, "players": players }));
+}
+
 fn journal_view(core: &GameCore, code: &str) -> Value {
     match core.events.get_metadata(code) {
         Ok(metadata) => json!({ "head": metadata["state_version"], "checkpoint": metadata.get("projection_checkpoint_version").cloned().unwrap_or(json!(0)), "hash": metadata.get("projection_checkpoint_hash").cloned().unwrap_or(Value::Null) }),
@@ -290,7 +314,9 @@ async fn replay(core: Rc<GameCore>, scenario: Value, connected: Arc<Mutex<Vec<St
                         (None, None) => {}
                         (Some(want), Some(room)) => {
                             checks += 1;
-                            problems.extend(view_diff(&format!("{label}, итог"), want, &view(room)));
+                            let actual = view(room);
+                            dump_room(&code, index, "outcome.room", want, &actual, room);
+                            problems.extend(view_diff(&format!("{label}, итог"), want, &actual));
                         }
                         (want, got) => problems.push(format!("{label}: итог {:?} против {:?}", want.map(|_| "комната"), got.as_ref().map(|room| room.version))),
                     }
@@ -306,7 +332,9 @@ async fn replay(core: Rc<GameCore>, scenario: Value, connected: Arc<Mutex<Vec<St
             match room::get_room(&core, &code) {
                 Ok(room) => {
                     checks += 1;
-                    problems.extend(view_diff(&format!("{label}, комната"), expected, &view(&room)));
+                    let actual = view(&room);
+                    dump_room(&code, index, "current", expected, &actual, &room);
+                    problems.extend(view_diff(&format!("{label}, комната"), expected, &actual));
                 }
                 Err(error) => problems.push(format!("{label}: комната не читается: {error}")),
             }
@@ -314,6 +342,7 @@ async fn replay(core: Rc<GameCore>, scenario: Value, connected: Arc<Mutex<Vec<St
         if let Some(expected) = step.get("journal") {
             checks += 1;
             let actual = journal_view(&core, &code);
+            dump_entry(&code, index, "journal", &actual != expected, json!({ "actual": actual }));
             if &actual != expected {
                 problems.push(format!("{label}: журнал {actual}, в JS {expected}"));
             }
@@ -345,6 +374,9 @@ async fn js_fixtures_room_sequences() {
         let (found, done) = harness.run(move |core| Box::pin(replay(core, scenario, connected, accounts))).await;
         problems.extend(found);
         checks += done;
+    }
+    if let Ok(path) = std::env::var("SK_FIXTURE_DUMP") {
+        let _ = std::fs::write(path, DUMP.lock().expect("выгрузка").join("\n"));
     }
     assert!(checks >= 120, "сверок с эталоном слишком мало: {checks}");
     assert!(problems.is_empty(), "расхождения с JS ({}):\n{}", problems.len(), problems.join("\n"));

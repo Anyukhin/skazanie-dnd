@@ -179,3 +179,25 @@ test('«Опознание» без требований к компонента
   const replayed = await readJournal(server, code, { useSnapshots: false })
   assert.deepEqual(replayed.state.mechanics.resources, (await readJournal(server, code)).state.mechanics.resources)
 })
+
+test('своё заклинание и нападение в одной фразе: ни одно не перехватывает другое молча', { timeout: runnerTimeout(120_000) }, async (t) => {
+  const { say, room } = await setup(t, 'SPELL-ASSAULT', [wizard(['light']), fighter])
+  const before = await room()
+  const both = await say(WIZARD, 'Колдую Свет и бью архивиста Орена Фаля по лицу', 'both-1')
+  assert.deepEqual(types(both), [], 'ни сотворения, ни нападения')
+  assert.equal(both.spell_refusal?.code, 'SPELL_AND_ASSAULT', JSON.stringify(both.spell_refusal))
+  assert.match(String(both.narration), /«Свет», и нападение — что сначала/u)
+  assert.equal(both.turn_consumed, false)
+  assert.equal((await room()).state_version, before.state_version)
+
+  // Воин без заклинаний, «бью … заклинанием»: нападение словами не перехватывается ответом «не владеет магией».
+  const fighterBlow = await say(FIGHTER, 'Бью Ларса заклинанием по голове', 'fighter-blow-1')
+  assert.doesNotMatch(String(fighterBlow.narration), /не владеет магией/u)
+  assert.match(String(fighterBlow.narration), /Ларс/u)
+
+  // Без заклинания та же фраза — нападение словами, а не ответ про магию.
+  const blow = await say(WIZARD, 'Бью архивиста Орена Фаля по лицу', 'blow-1')
+  assert.equal(blow.spell_refusal, undefined)
+  assert.ok(!types(blow).includes('SpellCast'))
+  assert.ok(types(blow).some((type) => /NpcAssaulted|CombatStarted/u.test(type)), `${types(blow)} ${blow.narration}`)
+})

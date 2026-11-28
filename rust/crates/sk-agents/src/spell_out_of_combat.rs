@@ -157,6 +157,17 @@ pub fn cast_command(cast: &NamedCast, card: Option<&Value>, actor_id: &str) -> V
     command
 }
 
+/// Своё заклинание и нападение словами в одной заявке: ни одно не
+/// перехватывает другое молча, ведущий спрашивает, что сначала. Возвращает
+/// текст и id заклинания.
+pub fn spell_with_assault_question(cast: &NamedCast) -> (String, String) {
+    let name = &cast.name;
+    (
+        format!("В одной заявке и «{name}», и нападение — что сначала? Напишите одно: сотворить «{name}» или ударить. Броска нет, ячейка не потрачена."),
+        cast.spell_id.clone(),
+    )
+}
+
 /// Отказ правил сотворению вне боя — словами ведущего. Ничего не потрачено:
 /// проверка шла до коммита.
 pub fn refusal_text(spell_name: &str, code: &str, message: &str) -> String {

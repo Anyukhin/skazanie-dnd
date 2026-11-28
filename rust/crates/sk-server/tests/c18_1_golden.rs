@@ -210,8 +210,9 @@ async fn commands_match_js_golden() {
             continue;
         }
         let normalized = body_norm(&body);
-        dump.push(json!({ "index": index, "body": normalized }));
         let actual = shrink(&normalized);
+        // `actual` — тело в форме эталона: им правится `body_norm` данными.
+        dump.push(json!({ "index": index, "body": normalized, "actual": actual }));
         if actual != exchange.body_norm {
             mismatches.push(format!("{label}: тело\n  Rust: {}\n  JS:   {}", sk_core::text::head(&actual.to_string(), 3_000), sk_core::text::head(&exchange.body_norm.to_string(), 3_000)));
         }
