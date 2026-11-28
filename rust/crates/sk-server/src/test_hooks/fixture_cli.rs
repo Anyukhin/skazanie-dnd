@@ -444,6 +444,7 @@ pub fn call(name: &str, args: &[Value]) -> Result<Value, Failure> {
         "scenarioLocationId" => Ok(Value::String(sk_scenario::campaign_scenario::scenario_location_id(a(0)))),
         "scenarioForWorldTemplate" => Ok(optional(sk_scenario::campaign_scenario::scenario_for_world_template(a(0).as_str().unwrap_or("")).cloned())),
         "buildScenarioArcPlan" => Ok(sk_scenario::campaign_scenario::build_scenario_arc_plan(a(0))),
+        "scenarioProgress" => serde_json::to_value(sk_scenario::campaign_scenario::scenario_progress(a(0))).map_err(fault),
         "scenarioSecretsFor" => Ok(Value::Array(sk_scenario::campaign_scenario::scenario_secrets_for(a(0), a(1).as_str().unwrap_or("")))),
         "publicSceneFor" => sk_projection::viewer_projection::public_scene_for(args.first(), args.get(1).filter(|value| !value.is_null())).map_err(fault),
         "campaignStateForViewer" => sk_projection::viewer_projection::campaign_state_for_viewer(args.first(), args.get(1), args.get(2)).map(optional).map_err(fault),

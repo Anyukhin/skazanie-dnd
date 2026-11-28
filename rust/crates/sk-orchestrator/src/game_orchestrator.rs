@@ -74,13 +74,14 @@ use sk_rules::summary::{actor_name_resolver, event_summary, NameResolver};
 use sk_scenario::campaign_scenario::{scenario_narrator_brief, scenario_inspection_for_prop};
 use sk_tactical::scene_interactions::{nearest_scene_object_command_with_scenario, scene_object_operation_from_text};
 use sk_social::npc_social::{ensure_npc_social_state, npc_conversation_narration, npc_profile_at_world_time, npc_social_for_viewer, relationship_tier};
-use sk_social::npc_social_check::{assert_npc_social_check_fingerprint, build_npc_social_check_policy, npc_social_check_outcome};
+use sk_social::npc_social_check::{assert_npc_social_check_fingerprint, npc_social_check_outcome};
+use sk_social::social_words::{build_social_outcome_policy, coin_label, free_reply_social_skill, settle_secret_turn, social_check_relationship_delta, social_deed_head};
 use sk_society::law_and_order::{guard_encounter_for, LAW_POLICY_ID};
 use sk_society::parley::{mentions_parley, parley_morale_for, parley_skill_for, truce_for, PARLEY_ABILITY, PARLEY_POLICY_ID};
 use sk_society::quest_consequences::{knowledge_gate_visible, quest_state_for_viewer};
 use sk_store::{CommitRequest, CommitResult, StoreError};
 use sk_story::campaign_dialogues::{dialogue_check_line, dialogue_option_for_utterance, DIALOGUE_COMMAND_TYPE, DIALOGUE_EVENT};
-use sk_story::intent_parser::{action_sequence, build_rule_queries, direct_dialogue_speech, infer_request_kind, named_known_spell, normalize_request_kind, same_name_token, IntentParser};
+use sk_story::intent_parser::{action_sequence, build_rule_queries, direct_dialogue_speech, infer_request_kind, named_known_spell, normalize_request_kind, resolve_present_social_actors, same_name_token, IntentParser};
 use sk_tactics::adjudicator::Adjudicator;
 use sk_tactics::security::{build_narration_brief, project_visible_state, redact_trace, validate_allowed_commands, verify_narration, SecurityValidationError};
 use sk_world_story::scene_canon::scene_canon_for;
@@ -1964,6 +1965,54 @@ fn performance_sound(message: &str) -> &'static str {
         "Музыка разносится вокруг"
     } else {
         "Песня разносится вокруг"
+    }
+}
+
+/// Собеседник социального поступка словами (план Асстохана, 3.4): в реплике
+/// подкуп, угроза делом, обман или Проницательность
+/// (`sk_social::social_words::free_reply_social_skill`) и назван ровно один
+/// собеседник сцены, которого видит отряд, — до предмета разговора
+/// (`social_deed_head`). Без имени, но с местоимением («хватаю его за ворот») —
+/// единственный собеседник сцены или тот, с кем герой говорил последним.
+/// `Some(None)` — назван кто-то, кого здесь нет («соблазнить Бранна»): это
+/// разговор, и ответ — кто здесь есть, а не переспрос цели.
+fn social_deed_addressee(message: &str, visible_state: &Value, player_id: &str) -> Option<Option<String>> {
+    free_reply_social_skill(message)?;
+    let head = social_deed_head(message);
+    let social_ids: HashSet<String> = list(at(Some(visible_state), &["social", "npcs"])).iter().map(|npc| js::string(npc.get("id"))).collect();
+    let named: Vec<String> = resolve_present_social_actors(Some(&str_value(head)), Some(visible_state))
+        .iter()
+        .map(|actor| js::string(actor.get("id")))
+        .filter(|id| social_ids.contains(id))
+        .collect();
+    match named.as_slice() {
+        [only] => Some(Some(only.clone())),
+        [] => {
+            let pronoun = re!(r"(?<![\p{L}\p{M}])(?:его|её|ее|ему|ей|него|неё|нее|нему|ней|ним|нём|нем|им|он|она|тебе|тебя|тобой)(?![\p{L}\p{M}])", "iu");
+            if text::test(pronoun, message) {
+                let present: Vec<String> = list(at(Some(visible_state), &["social", "npcs"]))
+                    .iter()
+                    .filter(scene_people_filter(visible_state))
+                    .filter(|npc| !is_str(get(Some(npc), "visibility"), "gm_only"))
+                    .map(|npc| js::string(get(Some(npc), "id")))
+                    .filter(|id| !id.is_empty())
+                    .collect();
+                if let [only] = present.as_slice() {
+                    return Some(Some(only.clone()));
+                }
+                let last = list(at(Some(visible_state), &["social", "conversations"]))
+                    .iter()
+                    .rev()
+                    .find(|entry| is_str(get(Some(entry), "hero_id"), player_id))
+                    .map(|entry| js::string(get(Some(entry), "npc_id")))
+                    .filter(|id| present.contains(id));
+                return last.map(Some);
+            }
+            // Имя с заглавной не в начале реплики, но здесь такого нет.
+            let names_someone = !text::find_all(re!(r"(?<=[\p{L}\p{M},]\s)\p{Lu}\p{Ll}{2,}", "gu"), head).is_empty();
+            names_someone.then_some(None)
+        }
+        _ => None,
     }
 }
 
@@ -4510,6 +4559,26 @@ impl GameOrchestrator {
                 intent = with(&intent, json!({ "intent": "improvised_action", "roleplay_speech": true, "targets": [], "missing_information": [], "requires_clarification": false }));
             }
         }
+        // План Асстохана, 3.4: социальный поступок словами («даю Ларсу пять
+        // золотых», «хватаю Ларса за ворот и обещаю утопить», «слежу, не врёт ли
+        // король») — разговор с проверкой, как вариант диалога, а не свободное
+        // действие. Удар (3.5) и заклинание (3.3) читаются раньше и сюда не доходят.
+        if !has_commands
+            && !hostile_override
+            && out_of_combat_cast.is_none()
+            && explicit_npc_id.is_empty()
+            && dialogue_speech.is_none()
+            && !original_combat
+            && self.npc_social_controller.is_some()
+            && ["improvised_action", "explore", "unknown", "ability_check", "social"].contains(&js::string(intent.get("intent")).as_str())
+            && !(is_str(intent.get("intent"), "social") && !list(intent.get("targets")).is_empty())
+            && !js::truthy(intent.get("free_action_kind"))
+            && !js::is_true(intent.get("roleplay_speech"))
+        {
+            if let Some(addressee) = social_deed_addressee(&message, &visible_state, &player_id) {
+                intent = with(&intent, json!({ "intent": "social", "targets": addressee.into_iter().collect::<Vec<_>>(), "missing_information": [], "requires_clarification": false }));
+            }
+        }
         let mut social_request: Option<String> = None;
         if !has_commands && is_str(intent.get("intent"), "social") && self.npc_social_controller.is_some() {
             let social_ids: HashSet<String> = list(at(Some(&visible_state), &["social", "npcs"])).iter().map(|npc| js::string(npc.get("id"))).collect();
@@ -4908,9 +4977,35 @@ impl GameOrchestrator {
         if let Some(npc_id) = &social_request {
             let hero = list(authoritative_state.get("players")).iter().find(|hero| js::s(get(Some(hero), "id")) == player_id);
             let bribe_reference = currency_to_copper(get(hero, "currency"));
-            let policy = build_npc_social_check_policy(&json!({ "state": authoritative_state.value(), "npcId": npc_id, "heroId": player_id, "message": message, "turnId": turn_id, "bribeReferenceCp": bribe_reference }));
+            let policy = build_social_outcome_policy(&json!({ "state": authoritative_state.value(), "npcId": npc_id, "heroId": player_id, "message": message, "turnId": turn_id, "bribeReferenceCp": bribe_reference }));
             let check_key = format!("{idempotency_key}:social-check");
             let mut check_commit = if policy.is_some() { self.by_key(&campaign_id, &check_key)? } else { None };
+            // План Асстохана, 3.4: названной суммы нет в кошеле — честный ответ без броска и без списания.
+            let named_bribe = policy.as_ref().and_then(|policy| policy.get("bribe")).map(|bribe| js::number(bribe.get("amount_cp")) as i64).unwrap_or(0);
+            if duplicate.is_none() && check_commit.is_none() && named_bribe > bribe_reference {
+                let hero_name = coalesce(&[get(hero, "character"), get(hero, "name")]).map(|name| js::s(Some(name))).unwrap_or_default();
+                let narration = format!("{} шарит по кошелю: при себе только {} — {} не набрать. Предложите сумму, которая у вас есть.", if hero_name.is_empty() { "Герой".to_string() } else { hero_name }, coin_label(bribe_reference), coin_label(named_bribe));
+                let mut response = obj(vec![
+                    ("narration", Some(str_value(narration))),
+                    ("effects", Some(empty_effects())),
+                    ("provider", Some(str_value("RulesEngine"))),
+                    ("model", Some(str_value("deterministic"))),
+                    ("turn_id", Some(str_value(turn_id.clone()))),
+                    ("engine_mode", Some(str_value("enforce"))),
+                    ("state_version", authoritative_state.get("state_version").cloned()),
+                    ("mechanics", Some(json!([]))),
+                    ("visible_state_changes", Some(json!([]))),
+                    ("authoritative_state", Some(authoritative_state.to_value())),
+                    ("turn_consumed", Some(Value::Bool(false))),
+                    ("action_kind", Some(str_value("answer"))),
+                    ("request_kind", Some(str_value("action"))),
+                    ("social_refusal", Some(json!({ "code": "INSUFFICIENT_FUNDS", "npc_id": npc_id, "amount_cp": named_bribe, "purse_cp": bribe_reference }))),
+                ]);
+                if pending_clarification.is_some() {
+                    set(&mut response, "resolved_action", str_value(message.clone()));
+                }
+                return Ok(response);
+            }
             if duplicate.is_none() {
                 if let (Some(policy), None) = (&policy, &check_commit) {
                     let check_command = json!({ "command_type": "MakeAbilityCheck", "actor_id": player_id, "social_check": { "requested": true }, "campaign_id": campaign_id, "command_id": format!("{check_key}:1") });
@@ -4949,7 +5044,18 @@ impl GameOrchestrator {
                     "state": social_base_state.value(), "playerId": player_id, "npcId": npc_id, "message": message, "turnId": turn_id, "checkOutcome": check_outcome,
                     "justSeen": js::s(input.field("precedingStep")),
                 });
-                let social_turn = controller.respond(&request).await?.filter(|turn| js::truthy(Some(turn))).ok_or_else(|| OrchestratorError::plain("NPC is no longer available for this social turn"))?;
+                let mut social_turn = controller.respond(&request).await?.filter(|turn| js::truthy(Some(turn))).ok_or_else(|| OrchestratorError::plain("NPC is no longer available for this social turn"))?;
+                // План Асстохана, 3.4: исход проверки решает сервер — хранитель
+                // называет открытую тайну, удачная Проницательность слышит
+                // недоговорённое, а отношение двигает таблица исходов.
+                if js::truthy(Some(&check_outcome)) {
+                    let fallback_reply = is_str(social_turn.get("provider"), "deterministic-social-fallback");
+                    if let Some(conversation) = social_turn.get_mut("conversation").filter(|conversation| conversation.is_object()) {
+                        settle_secret_turn(conversation, social_base_state.value(), npc_id, Some(&check_outcome), &message, fallback_reply);
+                    }
+                    let delta = social_check_relationship_delta(&check_outcome, policy.as_ref().and_then(|policy| policy.get("bribe")));
+                    set(&mut rules_context, "socialOutcomeRelationshipDelta", json!(delta));
+                }
                 social_token_usage = social_turn.get("token_usage").cloned();
                 set(&mut rules_context, "isSocialController", Value::Bool(true));
                 set(&mut rules_context, "socialCheckOutcome", check_outcome.clone());

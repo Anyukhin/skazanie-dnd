@@ -35,6 +35,7 @@ use sk_projection::viewer_projection::public_world_map_for;
 use sk_social::npc_social::{
     ensure_npc_social_state, implicit_secret_holder_ids, npc_behavior_policy, npc_known_fact_ids, npc_profile_at_world_time, npc_secret_meta, relationship_tier,
 };
+use sk_social::social_words::locked_scenario_secret_fact_ids;
 use sk_story::llm_json_schemas::NPC_SOCIAL_RESPONSE_JSON_SCHEMA;
 use sk_story::campaign_dialogues::{dialogue_for, dialogue_options_for, dialogue_reveal_fact_id};
 use sk_tactics::security::build_data_only_context;
@@ -60,11 +61,8 @@ const REPEAT_WORD_RUN: usize = 6;
 
 // Три финальные правды авторской арки нельзя выдавать свободным ответом NPC:
 // они открываются только authored dialogue или подтверждённой находкой.
-const SCENARIO_TRUTH_FACT_IDS: [&str; 3] = [
-    "fact:secret:scenario:astohan-dragon-hunt:ares-confession",
-    "fact:secret:scenario:astohan-dragon-hunt:stormberg-journal-page",
-    "fact:secret:scenario:astohan-dragon-hunt:camp-gedrik",
-];
+// Список один на сервер: им же граница 3.4 не даёт проверке их открыть.
+const SCENARIO_TRUTH_FACT_IDS: [&str; 3] = sk_social::social_words::AUTHORED_SCENARIO_TRUTH_FACT_IDS;
 
 const STANCES: [&str; 4] = ["friendly", "neutral", "guarded", "hostile"];
 const DIRECTIONS: [&str; 2] = ["npc_to_party", "party_to_npc"];
@@ -312,6 +310,17 @@ fn authorized_scenario_truth_fact_ids(state: &Value) -> HashSet<String> {
 
 fn scenario_truth_fact_allowed(state: &Value, fact_id: &str) -> bool {
     !SCENARIO_TRUTH_FACT_IDS.contains(&fact_id) || authorized_scenario_truth_fact_ids(state).contains(fact_id)
+}
+
+/// Состояние для ответа хранителя без запертых тайн сценария (план Асстохана,
+/// 3.4, `sk_social::social_words::locked_scenario_secret_fact_ids`): факта нет —
+/// его нет ни в брифе, ни в запасном ответе, ни среди раскрываемых id.
+fn without_locked_facts(state: &Value, locked: &HashSet<String>) -> Value {
+    let mut gated = state.clone();
+    if let Some(facts) = gated.get_mut("worldMemory").and_then(|memory| memory.get_mut("facts")).and_then(Value::as_array_mut) {
+        facts.retain(|fact| !locked.contains(&js::s(fact.get("id"))));
+    }
+    gated
 }
 
 /// Факты, которые NPC знает и может произнести.
@@ -1834,10 +1843,22 @@ impl NpcSocialController {
             state,
             &AgentContextOptions { role: Some(&role), actor_id: Some(player_id), target_id: get(Some(&profile), "id"), contract_version: Some(&contract) },
         );
-        let facts = npc_facts(state, &profile, message, 500, false)?;
+        // План Асстохана, 3.4: тайну сценария хранитель раскрывает только после
+        // успешной проверки. Запертая тайна не попадает ни в бриф модели, ни в
+        // запасной ответ, ни в раскрытые факты; зацепка «знаю, но просто так не
+        // скажу» остаётся — её считают по полному состоянию.
+        let locked = locked_scenario_secret_fact_ids(state, &js::s(get(Some(&profile), "id")), check, &js::s(message));
+        let gated;
+        let reply_state = if locked.is_empty() {
+            state
+        } else {
+            gated = without_locked_facts(state, &locked);
+            &gated
+        };
+        let facts = npc_facts(reply_state, &profile, message, 500, false)?;
         let hero_id = js::string(Some(player_id));
         let leads = conversation_leads(state, &profile, message, Some(&social), &hero_id)?;
-        let request = RespondInput { state, hero_id, message, turn_id, check, just_seen };
+        let request = RespondInput { state: reply_state, hero_id, message, turn_id, check, just_seen };
         if let Some(authored) = authored_free_dialogue_response(state, &profile, &request.hero_id, &js::s(message)) {
             let mut out = normalized_result(&authored, &profile, state, &request.hero_id, message, turn_id, check, &leads)?;
             out.insert("context_metadata".into(), context_metadata);
@@ -1846,7 +1867,7 @@ impl NpcSocialController {
             return Ok(Some(Value::Object(out)));
         }
         let Some(client) = self.llm_client.as_ref() else {
-            let mut out = normalized_result(&json!({}), &profile, state, &request.hero_id, message, turn_id, check, &leads)?;
+            let mut out = normalized_result(&json!({}), &profile, reply_state, &request.hero_id, message, turn_id, check, &leads)?;
             out.insert("context_metadata".into(), context_metadata);
             out.insert("provider".into(), str_value("deterministic-social-fallback"));
             out.insert("prompt_version".into(), str_value(NPC_SOCIAL_PROMPT_VERSION));
@@ -1867,7 +1888,7 @@ impl NpcSocialController {
                 Ok(Some(Value::Object(out)))
             }
             Err(error) => {
-                let mut out = normalized_result(&json!({}), &profile, state, &request.hero_id, message, turn_id, check, &leads)?;
+                let mut out = normalized_result(&json!({}), &profile, reply_state, &request.hero_id, message, turn_id, check, &leads)?;
                 out.insert("context_metadata".into(), context_metadata);
                 out.insert("provider".into(), str_value("deterministic-social-fallback"));
                 out.insert("prompt_version".into(), str_value(NPC_SOCIAL_PROMPT_VERSION));
