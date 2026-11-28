@@ -4421,7 +4421,12 @@ impl GameOrchestrator {
             // Вне боя и «атакую X» читается здесь: X может быть мирным или не вплотную.
             let out_of_combat = !js::is_true(at(Some(&original_state), &["mechanics", "combat", "active"]));
             let open = ["improvised_action", "unknown", "explore", "ability_check", "social"].contains(&kind.as_str()) || (kind == "attack" && (out_of_combat || list(intent.get("targets")).is_empty()));
-            if open { hostile_words_reading(&message, &hostile_context(&original_state, &player_id)) } else { None }
+            let reading = if open { hostile_words_reading(&message, &hostile_context(&original_state, &player_id)) } else { None };
+            // «Рядом нет» — только про того, кого нет и на доске: участника
+            // доски (героя отряда, фигуру без записи NPC) разбор уже назвал
+            // целью, и заявку решает прежний путь.
+            let named_on_board = !list(intent.get("targets")).is_empty();
+            reading.filter(|reading| !(named_on_board && matches!(reading, HostileReading::Absent { .. })))
         } else {
             None
         };

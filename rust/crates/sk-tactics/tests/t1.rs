@@ -118,7 +118,12 @@ fn security_call(entry: &Value) -> Got {
 #[test]
 fn allowlist_matches_js() {
     let expected: Vec<&str> = section("allowlist").iter().filter_map(Value::as_str).collect();
-    assert_eq!(COMMAND_TYPE_ALLOWLIST.as_slice(), expected.as_slice());
+    // Команды, появившиеся уже на Rust, в эталоне JS не значатся: сверка —
+    // по набору JS (как в `sk-rules/tests/core.rs`).
+    let rust_only = sk_rules::command::types::RUST_ONLY_COMMAND_TYPES;
+    let ported: Vec<&str> = COMMAND_TYPE_ALLOWLIST.iter().copied().filter(|kind| !rust_only.contains(kind)).collect();
+    assert_eq!(ported.as_slice(), expected.as_slice());
+    assert!(rust_only.iter().all(|kind| COMMAND_TYPE_ALLOWLIST.contains(kind)), "команда Rust обязана быть в списке разрешённых");
 }
 
 #[test]
