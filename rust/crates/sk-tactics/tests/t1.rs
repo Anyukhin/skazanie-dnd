@@ -78,6 +78,18 @@ fn compare(entry: &Value, got: Got) -> Option<String> {
     }
 }
 
+/// Намеренная правка поведения: `SK_FIXTURE_DUMP=<файл>` дописывает в файл
+/// ответы Rust разошедшихся случаев — ими эталон правится данными
+/// (`rust/AGENTS.md` §1).
+fn dump_line(line: String) {
+    use std::io::Write;
+    if let Ok(path) = std::env::var("SK_FIXTURE_DUMP") {
+        if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+            let _ = writeln!(file, "{line}");
+        }
+    }
+}
+
 fn head(text: &str) -> String {
     text.chars().take(1500).collect()
 }
@@ -230,6 +242,7 @@ fn cutover_audit_matches_js_over_imported_store() {
         for (rust, js_entry) in rust_campaigns.iter().zip(&js_campaigns) {
             for field in ENTRY_FIELDS {
                 if js::stringify(&rust[field]) != js::stringify(&js_entry[field]) {
+                    dump_line(format!("cutover\t{name}\t{}\t{field}\t{}", js::s(rust.get("campaign_id")), js::stringify(&rust[field])));
                     failures.push(format!("{name}: {field} = {}, в JS {}", rust[field], js_entry[field]));
                 }
             }

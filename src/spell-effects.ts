@@ -333,6 +333,7 @@ const SPELL_FAMILY_IDS: Readonly<Record<string, SpellEffectFamily>> = {
   'detect-evil-and-good': 'divination',
   'detect-poison-and-disease': 'divination',
   identify: 'divination',
+  'mage-hand': 'utility',
   augury: 'divination',
   divination: 'divination',
   clairvoyance: 'divination',

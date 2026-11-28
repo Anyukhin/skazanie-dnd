@@ -94,6 +94,18 @@ fn same(expected: &Value, actual: &Value) -> bool {
     }
 }
 
+/// Намеренная правка поведения: `SK_FIXTURE_DUMP=<файл>` дописывает в файл
+/// ответы Rust разошедшихся случаев — ими эталон правится данными
+/// (`rust/AGENTS.md` §1).
+fn dump_line(line: String) {
+    use std::io::Write;
+    if let Ok(path) = std::env::var("SK_FIXTURE_DUMP") {
+        if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+            let _ = writeln!(file, "{line}");
+        }
+    }
+}
+
 fn clip(value: &Value) -> String {
     let text = js::stringify(value);
     text.chars().take(1500).collect()
@@ -112,6 +124,7 @@ fn check_source(prefix: &str) {
         let actual = run(&f, &args_of(case));
         let expected = case.get("o").cloned().unwrap_or(Value::Null);
         if !same(&expected, &actual) {
+            dump_line(format!("t2\t{index}\t{}", js::stringify(&actual)));
             failures.push(format!("#{index} {source} {f}\n  JS:   {}\n  Rust: {}", clip(&expected), clip(&actual)));
         }
     }
