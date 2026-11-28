@@ -34,6 +34,7 @@ pub mod hero_hooks;
 pub mod lore_author;
 pub mod lore_voice;
 pub mod nearest_check;
+pub mod spell_out_of_combat;
 mod narration_recollection;
 pub mod narrator;
 pub mod npc_controller;

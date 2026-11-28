@@ -41,6 +41,7 @@ use sk_agents::free_action_adjudication::{
 use sk_agents::lore_voice::LoreVoice;
 use sk_agents::narrator::{deterministic_narration, narrator_response_plan, verify_narrator_craft, Narrator, NarratorError, ProgressCallback, RenderOptions, NARRATOR_PROMPT_VERSION, NARRATOR_RECENT_TEXT_LIMIT};
 use sk_agents::npc_social_controller::NpcSocialController;
+use sk_agents::spell_out_of_combat::{cast_command as spell_cast_command, cast_narration as spell_cast_narration, named_cast_out_of_combat, no_magic_answer as spell_no_magic_answer, precheck as spell_precheck, refusal_text as spell_refusal_text};
 use sk_agents::player_request_router::{answer_known_lore, answer_table_question, KnownLoreOptions};
 use sk_agents_base::llm_client::{current_model_attempt_trace, with_model_attempt_trace};
 use sk_core::fancy_regex;
@@ -4356,6 +4357,19 @@ impl GameOrchestrator {
             intent = with(&intent, json!({ "intent": "social", "targets": [target], "missing_information": [], "requires_clarification": false }));
         }
         let original_combat = js::is_true(at(Some(&original_state), &["mechanics", "combat", "active"]));
+        // Своё заклинание, названное вне боя, — сотворение по правилам, а не
+        // проверка навыка по глаголу (план Асстохана, 3.3).
+        let spell_request = !has_commands
+            && !original_combat
+            && explicit_npc_id.is_empty()
+            && dialogue_speech.is_none()
+            && ["improvised_action", "explore", "unknown", "ability_check", "cast_spell", "social"].contains(&js::s(intent.get("intent")).as_str());
+        let out_of_combat_cast = spell_request.then(|| named_cast_out_of_combat(&message, authoritative_state.value(), &player_id)).flatten();
+        let no_magic_answer = (spell_request && out_of_combat_cast.is_none()).then(|| spell_no_magic_answer(&message, authoritative_state.value(), &player_id)).flatten();
+        if let Some(cast) = &out_of_combat_cast {
+            let targets: Vec<Value> = cast.target_id.iter().cloned().map(Value::String).collect();
+            intent = with(&intent, json!({ "intent": "cast_spell", "approach": "spell", "spell_id": cast.spell_id, "targets": targets, "mentioned_entities": targets, "free_action_kind": null, "missing_information": [], "requires_clarification": false }));
+        }
         if !has_commands && !original_combat && is_str(intent.get("intent"), "cast_spell") && !js::truthy(intent.get("spell_id")) {
             intent = with(&intent, json!({ "intent": "improvised_action", "missing_information": [], "requires_clarification": false }));
         }
@@ -4447,6 +4461,12 @@ impl GameOrchestrator {
             base_plan(json!(["server-social-check-before-dialogue", "npc-dialogue-from-committed-event-only"]))
         } else if free_action_request {
             base_plan(json!(["free-action-committed-consequences-only"]))
+        } else if let Some(cast) = &out_of_combat_cast {
+            let actor = list(authoritative_state.get("players")).iter().find(|hero| is_str(hero.get("id"), &player_id));
+            let card = sk_combat_content::combat_spells::combat_spell_for(actor, Some(&str_value(cast.spell_id.clone())), Some(&json!({ "rulesetId": authoritative_state.get("ruleset_id").cloned().unwrap_or(Value::Null) })));
+            let mut plan = base_plan(json!([]));
+            set(&mut plan, "proposed_commands", json!([spell_cast_command(cast, card.as_ref(), &player_id)]));
+            plan
         } else {
             let maneuver_intent = is_str(intent.get("intent"), "approach_attack") || is_str(intent.get("intent"), "compound_maneuver");
             let plan_state = if maneuver_intent {
@@ -4547,6 +4567,51 @@ impl GameOrchestrator {
             }
         }
 
+        // Отказ правил сотворению вне боя — ответ ведущего до коммита: броска
+        // нет, ячейка и компоненты не тратятся.
+        if duplicate.is_none() {
+            let refusal = match (&out_of_combat_cast, &no_magic_answer) {
+                (Some(cast), _) => {
+                    let command = list(plan.get("proposed_commands")).first().cloned().unwrap_or(Value::Null);
+                    let refused = |text: String, code: String| Some((text, json!({ "spell_id": cast.spell_id, "code": code })));
+                    match spell_precheck(cast, authoritative_state.value(), &player_id) {
+                        Some(text) => refused(text, "SPELL_DETAIL_REQUIRED".into()),
+                        None => match self.rules_engine.validate_normalized(&command, &authoritative_state, &rules_context) {
+                            Ok(_) => None,
+                            Err(Halt::Rule(error)) => refused(spell_refusal_text(&cast.name, &error.code, &error.message), error.code.clone()),
+                            Err(other) => return Err(other.into()),
+                        },
+                    }
+                }
+                (None, Some(text)) => Some((text.clone(), json!({ "spell_id": null, "code": "NO_SPELLCASTING" }))),
+                (None, None) => None,
+            };
+            match refusal {
+                None => {}
+                Some((narration, spell_refusal)) => {
+                    let mut response = obj(vec![
+                        ("narration", Some(str_value(narration))),
+                        ("effects", Some(empty_effects())),
+                        ("provider", Some(str_value("RulesEngine"))),
+                        ("model", Some(str_value("deterministic"))),
+                        ("turn_id", Some(str_value(turn_id.clone()))),
+                        ("engine_mode", Some(str_value("enforce"))),
+                        ("state_version", authoritative_state.get("state_version").cloned()),
+                        ("mechanics", Some(json!([]))),
+                        ("visible_state_changes", Some(json!([]))),
+                        ("authoritative_state", Some(authoritative_state.to_value())),
+                        ("turn_consumed", Some(Value::Bool(false))),
+                        ("action_kind", Some(str_value("answer"))),
+                        ("request_kind", Some(str_value("action"))),
+                        ("spell_refusal", Some(spell_refusal)),
+                    ]);
+                    if pending_clarification.is_some() {
+                        set(&mut response, "resolved_action", str_value(message.clone()));
+                    }
+                    return Ok(response);
+                }
+            }
+        }
         if free_action_request {
             let turn_id = structured_command_turn_id(&campaign_id, &idempotency_key);
             let resolved = pending_clarification.as_ref().map(|_| message.as_str());
@@ -5019,6 +5084,15 @@ impl GameOrchestrator {
             }).await?
         };
         drop(narration_span);
+        // Без модели заклинание вне боя описывает сервер по своим событиям, а
+        // не сводка «Добавлено состояние: light». Повтор берёт текст из трассы.
+        let narration = match &out_of_combat_cast {
+            Some(cast) if !idempotent_replay && text::trim(&js::s(narration.get("provider"))).starts_with("deterministic") => {
+                let text = spell_cast_narration(cast, &committed_events, &committed_state, &player_id);
+                if text.is_empty() { narration } else { with(&narration, json!({ "narration": text })) }
+            }
+            _ => narration,
+        };
         let _tail_span = sk_store::perf::span("orch.response_and_trace");
         if !idempotent_replay && !private_social {
             self.remember_narration(&campaign_id, &js::s(narration.get("narration")))?;
