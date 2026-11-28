@@ -1851,9 +1851,20 @@ pub fn validate_npc_social_command(command: &Value, state: &Value, context: &Val
             return fail("Социальный результат не подтверждён серверным контроллером", "NPC_SOCIAL_FORBIDDEN");
         }
         let normalized = normalize_conversation_input(get(Some(command), "conversation"), state, command, context)?;
-        let conversation = normalized.conversation;
+        let mut conversation = normalized.conversation;
+        // План Асстохана, 3.4: тайну сценария раскрывает сервер после проверки, а не текст модели.
+        if social_controller {
+            crate::social_words::withhold_locked_scenario_secrets(&mut conversation, state, get(Some(context), "socialCheckOutcome"));
+        }
         result.insert("conversation".into(), conversation.clone());
-        result.insert("relationship_delta".into(), Value::from(normalized.relationship_delta));
+        // План Асстохана, 3.4: исход проверки двигает отношение серверной дельтой
+        // (`social_words::relationship_shift`) мимо зажима ±2 дельты модели.
+        let outcome_delta = if social_controller && js::truthy(get(Some(context), "socialCheckOutcome")) {
+            get(Some(context), "socialOutcomeRelationshipDelta").and_then(Value::as_i64)
+        } else {
+            None
+        };
+        result.insert("relationship_delta".into(), Value::from(outcome_delta.unwrap_or(normalized.relationship_delta)));
         result.insert("promise".into(), normalized.promise.unwrap_or(Value::Null));
         result.insert("actor_id".into(), element(conversation.get("hero_id")));
         result.insert("target_ids".into(), json!([element(conversation.get("npc_id"))]));

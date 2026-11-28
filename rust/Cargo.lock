@@ -2185,6 +2185,7 @@ dependencies = [
  "serde_json",
  "sk-core",
  "sk-dice",
+ "sk-scenario",
  "sk-society",
 ]
 

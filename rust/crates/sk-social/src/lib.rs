@@ -10,3 +10,4 @@ mod common;
 
 pub mod npc_social;
 pub mod npc_social_check;
+pub mod social_words;
