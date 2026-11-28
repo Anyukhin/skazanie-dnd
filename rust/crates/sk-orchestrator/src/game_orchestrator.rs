@@ -42,6 +42,7 @@ use sk_agents::lore_voice::LoreVoice;
 use sk_agents::narrator::{deterministic_narration, narrator_response_plan, verify_narrator_craft, Narrator, NarratorError, ProgressCallback, RenderOptions, NARRATOR_PROMPT_VERSION, NARRATOR_RECENT_TEXT_LIMIT};
 use sk_agents::npc_social_controller::NpcSocialController;
 use sk_agents::player_request_router::{answer_known_lore, answer_table_question, KnownLoreOptions};
+use sk_agents::question_answers;
 use sk_agents_base::llm_client::{current_model_attempt_trace, with_model_attempt_trace};
 use sk_core::fancy_regex;
 use sk_core::indexmap::IndexMap;
@@ -3483,11 +3484,59 @@ impl GameOrchestrator {
         }))
     }
 
+    /// Собеседник, к которому обращён вопрос (план Асстохана, 3.6). Только вне
+    /// боя, в играемой кампании, у живого героя и без открытой карточки:
+    /// HTTP-слой эти проверки делает лишь для режима действия.
+    fn question_addressee(&self, input: &HandleInput, head: &RequestHead, state: &Value, visible_state: &Value, pending: bool) -> Option<String> {
+        if head.request_kind != "question" || input.has_commands() || !head.npc_id.is_empty() || pending || self.npc_social_controller.is_none() {
+            return None;
+        }
+        if !head.question_check_id.is_empty() || !head.question_proposal_id.is_empty() || js::is_true(input.field("routeRedirect")) {
+            return None;
+        }
+        if js::is_true(at(Some(state), &["mechanics", "combat", "active"])) || sk_director::campaign_lifecycle::assert_campaign_playable(state).is_err() {
+            return None;
+        }
+        if is_str(at(Some(state), &["mechanics", "death", "heroes", &head.player_id, "status"]), "dead") {
+            return None;
+        }
+        question_answers::addressed_npc_id(&head.message, visible_state)
+    }
+
+    /// Ответ по существу на вопрос ведущему (`sk_agents::question_answers`):
+    /// правило из свода сервера, лист героя, известное о названной сущности.
+    /// Свод ищется только для вопроса о правиле; `None` — вопрос прежним путям.
+    async fn question_answer(&self, message: &str, state: &Value, player_id: &str, viewer: &Value) -> OrchestratorResult<Option<Value>> {
+        let retrieved = match &self.rule_retriever {
+            Some(retriever) if question_answers::wants_rule_search(message) => {
+                let request = obj(vec![
+                    ("queries", Some(json!([text::head(message, 400)]))),
+                    ("ruleset_id", state.get("ruleset_id").cloned()),
+                    ("enabled_packs", state.get("enabled_rule_packs").cloned()),
+                    ("limit", Some(Value::from(5))),
+                ]);
+                // Свод не открылся — вопрос всё равно получает ответ, только без правила.
+                retriever.search(&request).await.ok()
+            }
+            _ => None,
+        };
+        Ok(question_answers::answer_question(question_answers::QuestionInput { message, state, actor_id: player_id, viewer: Some(viewer), retrieved_rules: retrieved.as_ref() }))
+    }
+
     /// `nonActionResponse({ … })`: вопрос и обсуждение не трогают Rules Engine.
     #[allow(clippy::too_many_arguments)] // параметры объекта JS `nonActionResponse({ … })`
     async fn non_action_response(&self, campaign_id: &str, player_id: &str, request_kind: &str, message: &str, pending_clarification: Option<&Value>, question_check_id: &str, question_proposal_id: &str, state: &Value, turn_id: &str, viewer: &Value, idempotency_key: &str, started: i64) -> OrchestratorResult<Value> {
         let is_question = request_kind == "question";
-        let mut lore = if is_question { self.voice_lore(answer_known_lore(message, state, &KnownLoreOptions { viewer: Some(viewer.clone()), actor_id: None }), message, state, player_id).await? } else { None };
+        // План Асстохана, 3.6: вопрос о сущности, правиле или своём герое
+        // отвечается по существу до прежнего Хранителя знаний.
+        let answered = if is_question && question_check_id.is_empty() && question_proposal_id.is_empty() { self.question_answer(message, state, player_id, viewer).await? } else { None };
+        let mut lore = if answered.is_some() {
+            answered
+        } else if is_question {
+            self.voice_lore(answer_known_lore(message, state, &KnownLoreOptions { viewer: Some(viewer.clone()), actor_id: None }), message, state, player_id).await?
+        } else {
+            None
+        };
         let mut pending: Option<Value> = pending_clarification.filter(|value| js::truthy(Some(value))).map(|pending| {
             let mut entry = obj(vec![
                 ("id", pending.get("id").cloned()),
@@ -3955,6 +4004,20 @@ impl GameOrchestrator {
         let social_options = json!({ "playerId": player_id, "isAdmin": is_admin, "isPartyMember": true, "state": original_state });
         let ensured = ensure_npc_social_state(original_state.get("social").unwrap_or(&Value::Null), &original_state, &json!({}));
         set(&mut visible_state, "social", npc_social_for_viewer(&ensured, &social_options));
+        // План Асстохана, 3.6: вопрос, обращённый к присутствующему («Ваше
+        // величество, …»), отвечает он сам — тем же социальным путём, что и
+        // реплика в режиме действия, а не Хранитель знаний.
+        if let Some(npc_id) = self.question_addressee(&input, &head, &original_state, &visible_state, pending_clarification.is_some()) {
+            let next = input.with(vec![
+                ("requestKind", str_value("action")),
+                ("request_kind", str_value("action")),
+                ("npcId", str_value(npc_id)),
+                ("idempotencyKey", str_value(format!("{idempotency_key}:ask"))),
+                ("routeRedirect", Value::Bool(true)),
+            ]);
+            let answer = self.handle(next).await?;
+            return Ok(with(&answer, json!({ "request_kind": "question", "question_routed_to_npc": true })));
+        }
         let direct_speech = if !input.has_commands() && request_kind == "action" { direct_dialogue_speech(&message, &visible_state, &explicit_npc_id) } else { None };
         let addressed_authored_speech = explicit_npc_id.is_empty() && direct_speech.as_ref().is_some_and(|(npc_id, utterance)| {
             dialogue_option_for_utterance(&original_state, npc_id, &player_id, utterance).is_some()
