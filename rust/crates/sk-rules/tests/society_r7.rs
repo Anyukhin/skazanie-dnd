@@ -98,6 +98,19 @@ fn rust_normalization_matches_js_on_fixture_states() {
     // JS хранит производные поля героя значениями, Rust — пустыми слотами
     // (урок 2): сверяется состояние с вычисленными полями.
     let failures: Vec<String> = NORMALIZED.iter().zip(expected).enumerate().filter(|(_, (state, sha_js))| sha(&sk_rules::derived::materialized_state(state)) != sha_js.as_str().unwrap_or_default()).map(|(index, _)| format!("состояние {index}")).collect();
+    // Намеренная правка поведения: `SK_FIXTURE_DUMP=<файл>` сохраняет состояния
+    // Rust в форме JS для расходящихся индексов (`индекс\t{"sha", "value"}`),
+    // чтобы поправить эталон данными; `SK_FIXTURE_DUMP_CASES=1,2` добавляет
+    // названные индексы и без расхождения — для сверки прежних и новых данных.
+    if let Ok(path) = std::env::var("SK_FIXTURE_DUMP") {
+        let named = |index: usize| std::env::var("SK_FIXTURE_DUMP_CASES").is_ok_and(|cases| cases.split(',').any(|case| case.trim() == index.to_string()));
+        let dump: Vec<String> = NORMALIZED.iter().zip(expected).enumerate().filter_map(|(index, (state, sha_js))| {
+            let value = sk_rules::derived::materialized_state(state);
+            let actual = sha(&value);
+            (actual != sha_js.as_str().unwrap_or_default() || named(index)).then(|| format!("{index}\t{}", js::stringify(&json!({ "sha": actual, "value": value }))))
+        }).collect();
+        let _ = std::fs::write(path, dump.join("\n"));
+    }
     report("нормализация", &failures, expected.len());
 }
 

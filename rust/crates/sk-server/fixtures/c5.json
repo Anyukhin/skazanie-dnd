@@ -371,7 +371,7 @@
             "name": "Волшебник"
           }
         ],
-        "monsters": "<sha256:f1eeb103729413bfb00b98726a8af628943faafe0a901669e04084e4126ef350:333761>",
+        "monsters": "<sha256:b694ce8ebdce6bbfb70d0414de70c3c93994eacdb81b194ad5235a0fb7884d6e:333468>",
         "maps": "<sha256:166bba6546046a8047749a0547a73113afaadff414c243ce8ec4dc76ceb7a052:58197>",
         "encounterThemes": [
           {
@@ -15873,7 +15873,7 @@
       "status": 201,
       "body_norm": {
         "version": 1,
-        "state": "<sha256:928c16ba07ccffa48da9b92fa45b88a87de49ae37403f3018f834445f6ce155a:336917>",
+        "state": "<sha256:be96849926d4bbd67e837258faef93de825eb35ca33b4f0da15556b40ba58c2e:338033>",
         "updatedAt": "<time>",
         "user": {
           "id": "<uuid>",
@@ -15954,7 +15954,7 @@
             "name": "Волшебник"
           }
         ],
-        "monsters": "<sha256:f1eeb103729413bfb00b98726a8af628943faafe0a901669e04084e4126ef350:333761>",
+        "monsters": "<sha256:b694ce8ebdce6bbfb70d0414de70c3c93994eacdb81b194ad5235a0fb7884d6e:333468>",
         "maps": "<sha256:166bba6546046a8047749a0547a73113afaadff414c243ce8ec4dc76ceb7a052:58197>",
         "encounterThemes": [
           {
@@ -18498,8 +18498,8 @@
           "<sha256:c027d2b59803ceaececdca87c1006692ce7552aba70202598500ded2ad953f89:6069>"
         ],
         "trace": {
-          "initial_state": "<sha256:c5bc0ed402113960570e720e58ff12ace877eb605f838b27f18d56c30cc4ab9e:342343>",
-          "final_state": "<canonical:32d58146a761005e6f80949bf423a2c5bc1e28a1425df55c13b4594ce15a111d>",
+          "initial_state": "<sha256:7340f1318db17e4114dfd3bb6beb3eff288dde0d74d04726d7b05578213a6503:343459>",
+          "final_state": "<canonical:94ee5f916c78c44c3cd02dfb77cc6bfdf956f1c9bf81513db05be2be60a6e733>",
           "rolls": [
             {
               "min": 1,

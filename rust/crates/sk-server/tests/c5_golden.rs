@@ -123,6 +123,7 @@ async fn combat_lab_routes_match_js_golden() {
             runs.push(body["id"].as_str().unwrap_or_default().to_string());
         }
         let actual = prepare(&body);
+        dump_exchange(index, actual != exchange.body_norm, &actual, &body);
         if actual != exchange.body_norm {
             mismatches.push(format!("{label}: тело\n  Rust: {}\n  JS:   {}", sk_core::text::head(&actual.to_string(), 1_500), sk_core::text::head(&exchange.body_norm.to_string(), 1_500)));
         }
@@ -135,5 +136,29 @@ async fn combat_lab_routes_match_js_golden() {
             }
         }
     }
+    write_dump();
     assert!(mismatches.is_empty(), "эталон c5: {} расхождений\n{}", mismatches.len(), mismatches.join("\n"));
+}
+
+/// Намеренная правка поведения: `SK_FIXTURE_DUMP=<файл>` сохраняет ответы Rust
+/// расходящихся обменов (`индекс\t{"actual": тело в форме эталона, "full":
+/// тело целиком}`), чтобы поправить эталон данными; `SK_FIXTURE_DUMP_CASES=1,2`
+/// добавляет названные обмены и без расхождения — для сверки прежних и новых
+/// данных.
+static DUMP: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+fn dump_exchange(index: usize, differs: bool, actual: &Value, full: &Value) {
+    if std::env::var_os("SK_FIXTURE_DUMP").is_none() {
+        return;
+    }
+    let named = std::env::var("SK_FIXTURE_DUMP_CASES").is_ok_and(|cases| cases.split(',').any(|case| case.trim() == index.to_string()));
+    if differs || named {
+        DUMP.lock().expect("выгрузка").push(format!("{index}\t{}", serde_json::json!({ "actual": actual, "full": full })));
+    }
+}
+
+fn write_dump() {
+    if let Ok(path) = std::env::var("SK_FIXTURE_DUMP") {
+        let _ = std::fs::write(path, DUMP.lock().expect("выгрузка").join("\n"));
+    }
 }
