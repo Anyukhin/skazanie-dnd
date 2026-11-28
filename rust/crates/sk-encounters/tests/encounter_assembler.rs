@@ -167,8 +167,19 @@ fn labels_and_barriers_match_js() {
 fn corpus_cases_match_js() {
     let cases = array(&FIXTURE["cases"]);
     let mut failures = Vec::new();
+    // Намеренная правка поведения: `SK_FIXTURE_DUMP=<файл>` сохраняет итог Rust
+    // разошедшихся случаев и полное предложение сборки (`индекс\t{"out",
+    // "proposal"}`) — им эталон правится данными; `SK_FIXTURE_DUMP_CASES=1,2`
+    // добавляет названные случаи и без расхождения — для сверки прежних и
+    // новых данных.
+    let mut dump: Vec<String> = Vec::new();
     for (index, case) in cases.iter().enumerate() {
         let actual = outcome(Some(&input_for(case)));
+        let named = std::env::var("SK_FIXTURE_DUMP_CASES").is_ok_and(|list| list.split(',').any(|item| item.trim() == index.to_string()));
+        if std::env::var_os("SK_FIXTURE_DUMP").is_some() && (actual != case["out"] || named) {
+            let proposal = ea::assemble_encounter(Some(&input_for(case))).ok();
+            dump.push(format!("{index}\t{}", js::stringify(&json!({ "out": actual, "proposal": proposal }))));
+        }
         if actual != case["out"] {
             failures.push(format!(
                 "#{index} {} {} {} {} {}\n  Rust: {}\n  JS:   {}",
@@ -181,6 +192,9 @@ fn corpus_cases_match_js() {
                 case["out"]
             ));
         }
+    }
+    if let Ok(path) = std::env::var("SK_FIXTURE_DUMP") {
+        let _ = std::fs::write(path, dump.join("\n"));
     }
     assert!(failures.is_empty(), "расхождений {} из {}:\n{}", failures.len(), cases.len(), failures.iter().take(12).cloned().collect::<Vec<_>>().join("\n"));
     assert!(cases.len() >= 2_500, "случаев меньше, чем снято: {}", cases.len());

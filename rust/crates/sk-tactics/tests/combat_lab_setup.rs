@@ -88,6 +88,14 @@ fn run_case(case: &Value) -> Value {
         Some("catalog") => combat_lab_catalog(&sources),
         other => panic!("неизвестный вид {other:?}"),
     };
+    // Сверка прежних и новых данных: `SK_FIXTURE_DUMP_CASES=1,2` выгружает
+    // полное значение названных случаев (`t3value\t<индекс>\t<json>`).
+    if let Ok(value) = &result {
+        let named = std::env::var("SK_FIXTURE_DUMP_CASES").is_ok_and(|cases| cases.split(',').any(|item| item.trim() == case["__index"].to_string()));
+        if named {
+            dump_line(format!("t3value\t{}\t{}", case["__index"], js::stringify(value)));
+        }
+    }
     if let (Ok(value), Some(full)) = (&result, DATA["full"].as_array().and_then(|full| full.iter().find(|entry| entry["index"] == case["__index"]))) {
         if value != &full["value"] {
             let actual = serde_json::to_string_pretty(value).unwrap_or_default();
