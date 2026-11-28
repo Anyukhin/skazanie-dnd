@@ -560,7 +560,7 @@ fn push(lines: &mut Vec<String>, value: &str) {
     lines.extend(sentences_of(value));
 }
 
-fn known_lines(state: &Value, viewer: Option<&Value>, actor_id: &str) -> Vec<String> {
+fn known_lines(state: &Value, viewer: Option<&Value>, actor_id: &str, message: &str) -> Vec<String> {
     let mut lines: Vec<String> = Vec::new();
     if let Some(hero) = hero(state, actor_id) {
         push(&mut lines, &js::s(hero.get("backstory")));
@@ -583,6 +583,24 @@ fn known_lines(state: &Value, viewer: Option<&Value>, actor_id: &str) -> Vec<Str
         let summary = js::s(fact.get("summary"));
         let text_value = if summary.is_empty() { js::s(fact.get("object")) } else { summary };
         push(&mut lines, &text_value);
+    }
+    // Личное знание героя (книга знаний): то, что прежний Хранитель знаний
+    // отдавал спросившему той же выборкой. Отряду такие факты не видны.
+    if let Some(viewer) = viewer {
+        let mut retrieve = Map::new();
+        retrieve.insert("viewer".into(), viewer.clone());
+        retrieve.insert("query".into(), json!(message));
+        if let Some(minutes) = path(Some(state), &["mechanics", "world_time", "elapsed_minutes"]) {
+            retrieve.insert("atMinutes".into(), minutes.clone());
+        }
+        for fact in sk_memory::world_memory::retrieve_known_world_memory(memory, &Value::Object(retrieve)) {
+            if visible_to_party(&fact) || ["opening_narration", "discovery"].contains(&js::string(fact.get("predicate")).as_str()) {
+                continue;
+            }
+            let summary = js::s(fact.get("summary"));
+            let text_value = if summary.is_empty() { js::s(fact.get("object")) } else { summary };
+            push(&mut lines, &text_value);
+        }
     }
     let names: Map<String, Value> = array(path(Some(state), &["social", "npcs"])).iter().map(|npc| (js::string(npc.get("id")), json!(clean_v(npc.get("name"), 80)))).collect();
     for entry in array(path(Some(state), &["social", "conversations"])) {
@@ -652,7 +670,7 @@ fn entity_answer(message: &str, state: &Value, viewer: Option<&Value>, actor_id:
     let raw = knowledge_topic(message)?;
     let hero = hero(state, actor_id).map(hero_name);
     let topic = topic_of(&raw, hero.as_deref())?;
-    let mut ranked: Vec<(usize, usize, String)> = known_lines(state, viewer, actor_id).into_iter().enumerate().map(|(index, line)| (score(&line, &topic), index, line)).filter(|entry| entry.0 > 0).collect();
+    let mut ranked: Vec<(usize, usize, String)> = known_lines(state, viewer, actor_id, message).into_iter().enumerate().map(|(index, line)| (score(&line, &topic), index, line)).filter(|entry| entry.0 > 0).collect();
     ranked.sort_by(|left, right| right.0.cmp(&left.0).then(left.1.cmp(&right.1)));
     let mut picked: Vec<String> = Vec::new();
     for (_, _, line) in ranked {
