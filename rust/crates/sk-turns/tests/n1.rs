@@ -174,6 +174,23 @@ impl Tally {
     }
 }
 
+/// Намеренная правка поведения: `SK_FIXTURE_DUMP=<файл>` дописывает ответы Rust
+/// разошедшихся сверок (`plan\t<индекс в plans>\tacc|val\t<json>`,
+/// `run\t<индекс>\to\t<json>`) — ими эталон правится данными
+/// (`rust/AGENTS.md` §1). Сверка идёт в потоках: запись под замком.
+fn dump_differing(key: &str, expected: &Value, actual: &Value) {
+    use std::io::Write;
+    static LOCK: Mutex<()> = Mutex::new(());
+    let Ok(path) = std::env::var("SK_FIXTURE_DUMP") else { return };
+    if !matches!(compare(expected, actual), Verdict::Different) {
+        return;
+    }
+    let _guard = LOCK.lock().expect("замок выгрузки");
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(file, "{key}\t{}", js::stringify(actual));
+    }
+}
+
 fn parallel<F>(items: &[Value], check: F) -> Tally
 where
     F: Fn(usize, &Value, &mut Tally) + Sync,
@@ -339,6 +356,7 @@ fn bestiary_and_junk_plans_match() {
 /// команда проходит `validate` или отклоняется с тем же кодом.
 #[test]
 fn npc_plans_are_accepted_by_the_engine() {
+    let origin: Vec<usize> = FIXTURE.plans.iter().enumerate().filter(|(_, case)| case.get("acc").is_some()).map(|(index, _)| index).collect();
     let cases: Vec<Value> = FIXTURE.plans.iter().filter(|case| case.get("acc").is_some()).cloned().collect();
     let tally = parallel(&cases, |index, case, tally| {
         let raw = state(&case["s"]);
@@ -346,9 +364,13 @@ fn npc_plans_are_accepted_by_the_engine() {
         let label = format!("#{index} {} {id}", js::s(case.get("src")));
         let Some(commands) = case["o"].get("ok").and_then(Value::as_array) else { return };
         let seed = case["seed"].as_u64().unwrap_or(0);
-        tally.check(format!("{label} движок"), &case["acc"], &accept(&raw, commands, seed));
+        let accepted = accept(&raw, commands, seed);
+        dump_differing(&format!("plan\t{}\tacc", origin[index]), &case["acc"], &accepted);
+        tally.check(format!("{label} движок"), &case["acc"], &accepted);
         if let Some(expected) = case.get("val") {
-            tally.check(format!("{label} validate"), expected, &validate_first(&raw, &commands[0]));
+            let validated = validate_first(&raw, &commands[0]);
+            dump_differing(&format!("plan\t{}\tval", origin[index]), expected, &validated);
+            tally.check(format!("{label} validate"), expected, &validated);
         }
     });
     let accepted = cases.iter().filter(|case| case["acc"].get("ok").is_some()).count();
@@ -642,6 +664,7 @@ fn scheduler_runs_match() {
         }
         let label = format!("#{index} {} {} {}", js::s(case.get("src")), js::s(case.get("campaign")), js::s(case.get("controller")));
         let (actual, calls) = run_case(case);
+        dump_differing(&format!("run\t{index}\to"), &case["o"], &actual);
         if stable_recovery_healing(&case["o"]) {
             // Редьюсер `sk-rules` пишет строку летописи `healing` без
             // `actorId`, если у `HealingApplied` восстановления `actor_id: null`
