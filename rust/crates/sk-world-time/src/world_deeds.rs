@@ -195,7 +195,9 @@ const PROP_KIND_LABELS: [(&str, &str); 6] = [
 const FORCED_DOOR_LABEL: &str = "дверь";
 
 /// Типы событий, в которых поступок вообще может обнаружиться.
-const DEED_EVENT_TYPES: [&str; 14] = [
+/// Последний, `NpcAssaulted`, — событие Rust без пары в JS (нападение на
+/// мирного NPC, `sk_society::npc_assault`).
+const DEED_EVENT_TYPES: [&str; 15] = [
     "NpcDied",
     "NpcHarmed",
     "SceneObjectOperated",
@@ -210,6 +212,7 @@ const DEED_EVENT_TYPES: [&str; 14] = [
     "MerchantDenouncedThief",
     "NpcBribeRefused",
     "LockpickNoticed",
+    sk_society::npc_assault::ASSAULT_EVENT_TYPE,
 ];
 
 /// `text(value, 180).toLocaleLowerCase('ru')`.
@@ -513,6 +516,16 @@ fn recognize_deed(state: &Value, event: &Value) -> Option<Recognized> {
                 witness_ids: None,
             })
         }
+        // Нападение на мирного NPC без боевого листа: побои при свидетелях
+        // сцены, без урона (событие Rust).
+        kind if kind == sk_society::npc_assault::ASSAULT_EVENT_TYPE => Some(Recognized {
+            kind: "violence",
+            key: text(field("npc_id"), 120),
+            subject: or_else(text(field("npc_name"), 160), || npc_name_for(state, field("npc_id"))),
+            actor_ids: hero_or_actor(),
+            severity: None,
+            witness_ids: None,
+        }),
         "SceneObjectOperated" => {
             let what = prop_kind_label(&text(field("kind"), 40));
             let key = text(field("prop_id"), 120);

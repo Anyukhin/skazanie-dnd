@@ -38,11 +38,13 @@ use sk_agents::action_adjudicator::{revealed_prop_predicate, ActionAdjudicator, 
 use sk_agents::free_action_adjudication::{
     d20_check_label, explain_action_check, free_action_approach_plan, free_action_goal_is_passage, free_action_is_copy_request, has_recognized_free_action_approach, interpret_free_action, minutes_label_ru, SKILL_LABELS_RU,
 };
+use sk_agents::hostile_words::{hostile_context, hostile_words_reading, HostileReading, HOSTILE_ASSAULT_KIND, HOSTILE_FIGHT_KIND};
 use sk_agents::lore_voice::LoreVoice;
 use sk_agents::narrator::{deterministic_narration, narrator_response_plan, verify_narrator_craft, Narrator, NarratorError, ProgressCallback, RenderOptions, NARRATOR_PROMPT_VERSION, NARRATOR_RECENT_TEXT_LIMIT};
 use sk_agents::npc_social_controller::NpcSocialController;
 use sk_agents::spell_out_of_combat::{cast_command as spell_cast_command, cast_narration as spell_cast_narration, named_cast_out_of_combat, no_magic_answer as spell_no_magic_answer, precheck as spell_precheck, refusal_text as spell_refusal_text};
 use sk_agents::player_request_router::{answer_known_lore, answer_table_question, KnownLoreOptions};
+use sk_agents::question_answers;
 use sk_agents_base::llm_client::{current_model_attempt_trace, with_model_attempt_trace};
 use sk_core::fancy_regex;
 use sk_core::indexmap::IndexMap;
@@ -1700,6 +1702,9 @@ fn available_npc_names(state: &Value, actor_id: Option<&Value>) -> Vec<String> {
 fn human_missing_information(values: Option<&Value>, state: &Value, intent: &Value) -> String {
     let missing = unique_strings(list(values).iter().map(|value| js::string(Some(value))).filter(|value| !value.is_empty()).collect());
     let has = |key: &str| missing.iter().any(|value| value == key);
+    if has("hostile_target") && js::truthy(intent.get("hostile_message")) {
+        return js::string(intent.get("hostile_message"));
+    }
     if has("ambiguous_npc") {
         let candidates: Vec<String> = list(intent.get("target_candidates"))
             .iter()
@@ -3484,11 +3489,59 @@ impl GameOrchestrator {
         }))
     }
 
+    /// Собеседник, к которому обращён вопрос (план Асстохана, 3.6). Только вне
+    /// боя, в играемой кампании, у живого героя и без открытой карточки:
+    /// HTTP-слой эти проверки делает лишь для режима действия.
+    fn question_addressee(&self, input: &HandleInput, head: &RequestHead, state: &Value, visible_state: &Value, pending: bool) -> Option<String> {
+        if head.request_kind != "question" || input.has_commands() || !head.npc_id.is_empty() || pending || self.npc_social_controller.is_none() {
+            return None;
+        }
+        if !head.question_check_id.is_empty() || !head.question_proposal_id.is_empty() || js::is_true(input.field("routeRedirect")) {
+            return None;
+        }
+        if js::is_true(at(Some(state), &["mechanics", "combat", "active"])) || sk_director::campaign_lifecycle::assert_campaign_playable(state).is_err() {
+            return None;
+        }
+        if is_str(at(Some(state), &["mechanics", "death", "heroes", &head.player_id, "status"]), "dead") {
+            return None;
+        }
+        question_answers::addressed_npc_id(&head.message, visible_state)
+    }
+
+    /// Ответ по существу на вопрос ведущему (`sk_agents::question_answers`):
+    /// правило из свода сервера, лист героя, известное о названной сущности.
+    /// Свод ищется только для вопроса о правиле; `None` — вопрос прежним путям.
+    async fn question_answer(&self, message: &str, state: &Value, player_id: &str, viewer: &Value) -> OrchestratorResult<Option<Value>> {
+        let retrieved = match &self.rule_retriever {
+            Some(retriever) if question_answers::wants_rule_search(message) => {
+                let request = obj(vec![
+                    ("queries", Some(json!([text::head(message, 400)]))),
+                    ("ruleset_id", state.get("ruleset_id").cloned()),
+                    ("enabled_packs", state.get("enabled_rule_packs").cloned()),
+                    ("limit", Some(Value::from(5))),
+                ]);
+                // Свод не открылся — вопрос всё равно получает ответ, только без правила.
+                retriever.search(&request).await.ok()
+            }
+            _ => None,
+        };
+        Ok(question_answers::answer_question(question_answers::QuestionInput { message, state, actor_id: player_id, viewer: Some(viewer), retrieved_rules: retrieved.as_ref() }))
+    }
+
     /// `nonActionResponse({ … })`: вопрос и обсуждение не трогают Rules Engine.
     #[allow(clippy::too_many_arguments)] // параметры объекта JS `nonActionResponse({ … })`
     async fn non_action_response(&self, campaign_id: &str, player_id: &str, request_kind: &str, message: &str, pending_clarification: Option<&Value>, question_check_id: &str, question_proposal_id: &str, state: &Value, turn_id: &str, viewer: &Value, idempotency_key: &str, started: i64) -> OrchestratorResult<Value> {
         let is_question = request_kind == "question";
-        let mut lore = if is_question { self.voice_lore(answer_known_lore(message, state, &KnownLoreOptions { viewer: Some(viewer.clone()), actor_id: None }), message, state, player_id).await? } else { None };
+        // План Асстохана, 3.6: вопрос о сущности, правиле или своём герое
+        // отвечается по существу до прежнего Хранителя знаний.
+        let answered = if is_question && question_check_id.is_empty() && question_proposal_id.is_empty() { self.question_answer(message, state, player_id, viewer).await? } else { None };
+        let mut lore = if answered.is_some() {
+            answered
+        } else if is_question {
+            self.voice_lore(answer_known_lore(message, state, &KnownLoreOptions { viewer: Some(viewer.clone()), actor_id: None }), message, state, player_id).await?
+        } else {
+            None
+        };
         let mut pending: Option<Value> = pending_clarification.filter(|value| js::truthy(Some(value))).map(|pending| {
             let mut entry = obj(vec![
                 ("id", pending.get("id").cloned()),
@@ -3956,6 +4009,20 @@ impl GameOrchestrator {
         let social_options = json!({ "playerId": player_id, "isAdmin": is_admin, "isPartyMember": true, "state": original_state });
         let ensured = ensure_npc_social_state(original_state.get("social").unwrap_or(&Value::Null), &original_state, &json!({}));
         set(&mut visible_state, "social", npc_social_for_viewer(&ensured, &social_options));
+        // План Асстохана, 3.6: вопрос, обращённый к присутствующему («Ваше
+        // величество, …»), отвечает он сам — тем же социальным путём, что и
+        // реплика в режиме действия, а не Хранитель знаний.
+        if let Some(npc_id) = self.question_addressee(&input, &head, &original_state, &visible_state, pending_clarification.is_some()) {
+            let next = input.with(vec![
+                ("requestKind", str_value("action")),
+                ("request_kind", str_value("action")),
+                ("npcId", str_value(npc_id)),
+                ("idempotencyKey", str_value(format!("{idempotency_key}:ask"))),
+                ("routeRedirect", Value::Bool(true)),
+            ]);
+            let answer = self.handle(next).await?;
+            return Ok(with(&answer, json!({ "request_kind": "question", "question_routed_to_npc": true })));
+        }
         let direct_speech = if !input.has_commands() && request_kind == "action" { direct_dialogue_speech(&message, &visible_state, &explicit_npc_id) } else { None };
         let addressed_authored_speech = explicit_npc_id.is_empty() && direct_speech.as_ref().is_some_and(|(npc_id, utterance)| {
             dialogue_option_for_utterance(&original_state, npc_id, &player_id, utterance).is_some()
@@ -4346,6 +4413,36 @@ impl GameOrchestrator {
         if authored_scene_object.is_some() {
             intent = with(&intent, json!({ "intent": "improvised_action", "free_action_kind": "scene_interaction", "authored_scene_object": authored_scene_object.clone().unwrap_or(Value::Null), "missing_information": [], "requires_clarification": false }));
         }
+        // Нападение словами (план Асстохана 3.5): удар по цели на доске — атака,
+        // по мирному NPC — `AssaultNpc`, по отсутствующему — прямой ответ.
+        // Прыжок или подход с ударом — свои манёвры, их не перехватывать.
+        let maneuver_words = matches!(sk_story::intent_parser::classify_free_action_kind(Some(&str_value(message.clone()))), Some("compound_maneuver" | "compound_ranged_attack" | "approach_attack"));
+        let hostile_reading = if !has_commands && !maneuver_words && authored_scene_object.is_none() && dialogue_speech.is_none() && !js::truthy(intent.get("free_action_kind")) {
+            let kind = intent_kind(&intent);
+            // Вне боя и «атакую X» читается здесь: X может быть мирным или не вплотную.
+            let out_of_combat = !js::is_true(at(Some(&original_state), &["mechanics", "combat", "active"]));
+            let open = ["improvised_action", "unknown", "explore", "ability_check", "social"].contains(&kind.as_str()) || (kind == "attack" && (out_of_combat || list(intent.get("targets")).is_empty()));
+            if open { hostile_words_reading(&message, &hostile_context(&original_state, &player_id)) } else { None }
+        } else {
+            None
+        };
+        match &hostile_reading {
+            Some(HostileReading::Attack { target_id }) => {
+                intent = with(&intent, json!({ "intent": "attack", "targets": [target_id], "missing_information": [], "requires_clarification": false }));
+            }
+            Some(HostileReading::Assault { npc_id }) => {
+                intent = with(&intent, json!({ "intent": "improvised_action", "free_action_kind": HOSTILE_ASSAULT_KIND, "targets": [npc_id], "missing_information": [], "requires_clarification": false }));
+            }
+            Some(HostileReading::Fight { npc_id }) => {
+                intent = with(&intent, json!({ "intent": "improvised_action", "free_action_kind": HOSTILE_FIGHT_KIND, "targets": [npc_id], "missing_information": [], "requires_clarification": false }));
+            }
+            Some(HostileReading::Ambiguous { text: question } | HostileReading::Absent { text: question }) => {
+                let answer = matches!(hostile_reading, Some(HostileReading::Absent { .. }));
+                intent = with(&intent, json!({ "intent": "attack", "targets": [], "missing_information": ["hostile_target"], "requires_clarification": true, "hostile_message": question, "hostile_answer": answer }));
+            }
+            None => {}
+        }
+        let hostile_override = hostile_reading.is_some();
         const DETERMINISTIC_ACTION_INTENTS: [&str; 19] = [
             "improvised_action", "compound_maneuver", "approach_attack", "attack", "damage", "ability_check", "saving_throw", "healing", "cast_spell", "start_combat", "end_combat", "end_turn", "rest", "wait", "scenario_knight", "scenario_treaty", "scenario_purse", "scenario_armory", "scenario_informant",
         ];
@@ -4373,7 +4470,7 @@ impl GameOrchestrator {
         if !has_commands && !original_combat && is_str(intent.get("intent"), "cast_spell") && !js::truthy(intent.get("spell_id")) {
             intent = with(&intent, json!({ "intent": "improvised_action", "missing_information": [], "requires_clarification": false }));
         }
-        if !has_commands && explicit_npc_id.is_empty() && dialogue_speech.is_none() && !original_combat && ["improvised_action", "explore", "unknown", "social"].contains(&js::string(intent.get("intent")).as_str()) {
+        if !has_commands && !hostile_override && explicit_npc_id.is_empty() && dialogue_speech.is_none() && !original_combat && ["improvised_action", "explore", "unknown", "social"].contains(&js::string(intent.get("intent")).as_str()) {
             let addressee = speech_addressee(&message, &visible_state, &player_id, false);
             let social_ids: HashSet<String> = list(at(Some(&visible_state), &["social", "npcs"])).iter().map(|npc| js::string(npc.get("id"))).collect();
             let asks = match_all(re!(r"«([^«»]{1,800})»", "gu"), &message).iter().map(|found| group(found, 1)).collect::<Vec<_>>().join(" ").contains('?');
@@ -4390,6 +4487,7 @@ impl GameOrchestrator {
         // Песня, тост, молитва, обещание в сцену — отыгрыш без броска; просьба к
         // «ближайшему человеку» или «местным» — разговор с кем-то из здешних.
         if !has_commands
+            && !hostile_override
             && explicit_npc_id.is_empty()
             && !original_combat
             && ["improvised_action", "explore", "unknown", "social"].contains(&js::string(intent.get("intent")).as_str())
@@ -4674,7 +4772,7 @@ impl GameOrchestrator {
                 Some(message) => message.clone(),
                 None => str_value(human_missing_information(nullish(intent.get("missing_information"), plan.get("missing_information")), &authoritative_state, &intent)),
             };
-            let absent = js::truthy(intent.get("absent_npc"));
+            let absent = js::truthy(intent.get("absent_npc")) || js::is_true(intent.get("hostile_answer"));
             let mut response = obj(vec![
                 ("narration", Some(narration.clone())),
                 ("effects", Some(empty_effects())),
