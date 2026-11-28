@@ -39,7 +39,9 @@ fn engine_constants_match_js() {
     assert_eq!(text(&Value::Object(rule_ids)), text(&constants["RULE_IDS"]));
     let command_rules: Map<String, Value> = COMMAND_RULES.iter().map(|(kind, rules)| (kind.to_string(), strs(rules))).collect();
     assert_eq!(text(&Value::Object(command_rules)), text(&constants["COMMAND_RULES"]));
-    let allowed: Vec<&str> = t::ALLOWED_COMMAND_TYPES.iter().copied().collect();
+    // Команды, появившиеся уже на Rust, в эталоне JS не значатся: они идут
+    // в конце набора, и сверка — по набору JS.
+    let allowed: Vec<&str> = t::ALLOWED_COMMAND_TYPES.iter().copied().filter(|kind| !t::RUST_ONLY_COMMAND_TYPES.contains(kind)).collect();
     assert_eq!(strs(&allowed), constants["ALLOWED_COMMAND_TYPES"]);
     assert_eq!(strs(&t::MERCHANT_LIFECYCLE_COMMAND_TYPES), constants["MERCHANT_LIFECYCLE_COMMAND_TYPES"]);
     assert_eq!(strs(&t::ENCOUNTER_LIFECYCLE_COMMAND_TYPES), constants["ENCOUNTER_LIFECYCLE_COMMAND_TYPES"]);

@@ -160,6 +160,10 @@ fn provenance_free(kind: &str) -> bool {
         || CHARACTER_BUILD_COMMAND_TYPES.contains(&kind)
         || ITEM_LIFECYCLE_COMMAND_TYPES.contains(&kind)
         || CHARACTER_LIFECYCLE_COMMAND_TYPES.contains(&kind)
+        // Rust-команда без эталона JS: нападение на мирного NPC — запись
+        // общества (отношение и деяние), без броска и чисел правил, как
+        // команды `NPC_SOCIAL_COMMAND_TYPES`.
+        || kind == sk_society::npc_assault::ASSAULT_COMMAND_TYPE
 }
 
 /// Блок 74 (7841–7843): у механического решения есть провенанс.

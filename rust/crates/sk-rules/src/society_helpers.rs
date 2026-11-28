@@ -96,6 +96,15 @@ pub fn npc_relationship_events_from(command: &Value, state: &Value, npc_id: Opti
     events
 }
 
+/// Можно ли с этим NPC сцены сразиться по правилам: у него есть проверенный
+/// боевой лист и пост на карте — то, без чего `AttackNpc` откажет. Нет листа —
+/// нападение на него идёт командой `AssaultNpc` (план Асстохана, 3.5).
+pub fn npc_combat_sheet_ready(state: &Value, npc_id: &str) -> bool {
+    let id = Value::String(npc_id.to_string());
+    let Some(mechanics) = sk_npc_world::npc_positioning::npc_mechanics_for(state, &id) else { return false };
+    !sk_core::MechanicsSupport::is(mechanics.get("status"), sk_core::MechanicsSupport::RulingOnly) && sk_npc_world::npc_positioning::npc_placement_for(state, &id, None).is_some()
+}
+
 /// `fenceStanceFor(state, merchantId, item)` (10768): краденое, скупщик ли
 /// торговец, скидка и отказ — одно чтение для проверки и для расчёта.
 pub fn fence_stance_for(state: &Value, merchant_id: Option<&Value>, item: Option<&Value>) -> Value {

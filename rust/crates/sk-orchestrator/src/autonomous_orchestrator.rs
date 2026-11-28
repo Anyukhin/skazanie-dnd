@@ -33,6 +33,7 @@ use sk_agents::free_action_adjudication::{
     free_action_resolution_policy, free_action_success_promise, harmless_free_action_reading, has_recognized_free_action_approach, impossible_manual_feat_refusal, interpret_free_action, loot_approach_destination, mundane_action_outcome, passage_destination_place, previous_failed_attempt, resolve_corpse_search,
     resolve_exploration_command, resolve_hazard_contact, resolve_inventory_transfer, resolve_pickpocket, roleplay_speech_reading, situation_fingerprint, stakes_for, unavailable_hazard_contact_reason, verify_means, FreeActionError, MundaneContext, FREE_ACTION_RESOLUTION_POLICY_VERSION, SKILL_LABELS_RU,
 };
+use sk_agents::hostile_words::{assault_narration, fight_narration, HOSTILE_ASSAULT_KIND, HOSTILE_FIGHT_KIND};
 use sk_agents::lore_author::LoreAuthor;
 use sk_agents::nearest_check::{nearest_check_reading, plain_answer_for, PlainAnswerContext};
 use sk_agents::narrator::{Narrator, RenderOptions};
@@ -2177,6 +2178,30 @@ impl AutonomousCampaignOrchestrator {
             return Ok(plain(None, "clarification", str_value(narration)));
         }
         verify_duplicate(previous_commit.as_ref(), false)?;
+        // Нападение на мирного NPC (план Асстохана 3.5): насилие и отношение —
+        // событиями, без урона и без броска.
+        // Боец не вплотную — бой открывает `AttackNpc`, удар идёт в свой ход.
+        if kind_is(HOSTILE_ASSAULT_KIND) || kind_is(HOSTILE_FIGHT_KIND) {
+            let fight = kind_is(HOSTILE_FIGHT_KIND);
+            let npc_id = list(get(request.intent.as_ref(), "targets")).first().map(|target| js::string(Some(target))).unwrap_or_default();
+            let command_type = if fight { "AttackNpc" } else { sk_society::npc_assault::ASSAULT_COMMAND_TYPE };
+            let command = json!({ "command_type": command_type, "actor_id": actor_id, "npc_id": npc_id });
+            let attempt = run(vec![declaration.clone(), Some(command)]).and_then(|commit| verify_duplicate(Some(&commit), false).map(|_| commit));
+            return match attempt {
+                Ok(commit) => {
+                    let hero_name = actor.map(|actor| js::s(nullish(actor.get("character"), actor.get("name")))).unwrap_or_default();
+                    let after = commit.get("state").unwrap_or(state);
+                    if fight {
+                        let npc_name = list(at(Some(state), &["social", "npcs"])).iter().find(|npc| js::string(npc.get("id")) == npc_id).map(|npc| js::s(npc.get("name"))).unwrap_or_default();
+                        return Ok(committed_reply(meta, "npc_fight", str_value(fight_narration(&hero_name, &npc_name)), &commit));
+                    }
+                    let narration = assault_narration(&hero_name, state, after, list(commit.get("events")));
+                    Ok(committed_reply(meta, "npc_assault", str_value(narration), &commit))
+                }
+                Err(error) if error.is_rules_validation() => Ok(plain(None, "clarification", str_value(format!("{} Попытка ничего не расходует.", error.message())))),
+                Err(error) => Err(error),
+            };
+        }
         if let Some(transfer) = resolve_inventory_transfer(state, &actor_id, &action, &json!({})).filter(|transfer| is_str(transfer.get("status"), "command")) {
             let commit = run(vec![declaration.clone(), transfer.get("command").cloned()])?;
             verify_duplicate(Some(&commit), false)?;
