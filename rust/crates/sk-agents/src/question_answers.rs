@@ -596,9 +596,9 @@ fn known_lines(state: &Value, viewer: Option<&Value>, actor_id: &str) -> Vec<Str
         }
     }
     let scene = state.get("scene");
-    for key in ["title", "objective"] {
-        push(&mut lines, &js::s(get(scene, key)));
-    }
+    // Название сцены — не сведение: «Что мы знаем о воротах?» в сцене «Старые
+    // ворота» отвечало бы «Что об этом известно: Старые ворота.»
+    push(&mut lines, &js::s(get(scene, "objective")));
     let adventure = state.get("adventure");
     push(&mut lines, &js::s(get(adventure, "currentHook")));
     for thread in array(get(adventure, "unresolvedThreads")) {
