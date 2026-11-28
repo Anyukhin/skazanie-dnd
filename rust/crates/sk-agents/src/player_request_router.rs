@@ -764,7 +764,11 @@ pub fn propose_agent_interaction(action: &str, state: &Value, source_text: &str,
     let exit = detect_party_exit_request(&text_value, &context)
         .or_else(|| if destination.is_empty() { None } else { detect_party_exit_request(&format!("Отправиться к {destination}"), &context) })
         .or_else(|| onward_route_exit_request(&text_value, state))
-        .or_else(|| objective_travel_request(&text_value, state, &context))?;
+        .or_else(|| objective_travel_request(&text_value, state, &context))
+        // Слова, которых разбор ухода не знает («отряд выезжает к …», «сразу идём
+        // дальше в …»), пересказываются знакомыми — только когда всё прежнее
+        // промолчало (план Асстохана, 3.1).
+        .or_else(|| crate::travel_phrases::rephrased_travel(&text_value).and_then(|rephrased| detect_party_exit_request(&rephrased, &context)))?;
     let destination = exit.destination.clone();
     let known_from = head_utf16(&text::squash_spaces(&js::s(or(or(path(Some(state), &["scene", "location"]), path(Some(state), &["scene", "title"])), Some(&sv(""))))), 120);
     let from = if known_from.is_empty() { "подземелья".to_string() } else { known_from.clone() };

@@ -124,6 +124,35 @@ pub fn nearest_check_reading(value_text: &str) -> Option<Value> {
     Some(normalize_free_action_reading(&Value::Object(input), &value))
 }
 
+/// Поправка навыка в прочтении первой таблицы: «незаметно краду со стола
+/// печать» и «засовываю журнал под плащ» там попадают в Скрытность по слову
+/// «незаметно», хотя прячут вещь, а не себя — это Ловкость рук (находка
+/// плейтеста 27.11.2026). Заявка, где герой прячется или крадётся сам,
+/// остаётся Скрытностью. Прочтение модели не трогается.
+pub fn refine_pattern_reading(value_text: &str, reading: Value) -> Value {
+    let from_pattern = reading.get("source").and_then(Value::as_str).is_some_and(|source| source.starts_with("deterministic-pattern"));
+    if !from_pattern || reading.get("skill").and_then(Value::as_str) != Some("stealth") {
+        return reading;
+    }
+    let value = clean(value_text, 1_000);
+    let narrated = text::replace_all(re!(r#"«[^»]*»|"[^"]*"|“[^”]*”|„[^“”]*[“”]"#, "gu"), &value, " ");
+    let takes_object = re!(
+        r"(?<![\p{L}\p{M}])(?:краду|украду|ворую|сворую|стащу|стащить|стяну|забираю|заберу|беру|хватаю|сгребаю|засовыва\p{L}*|засуну|запихива\p{L}*|запихну|прячу|спрячу|сую|суну|подменя\p{L}*|подменю|подкладыва\p{L}*|подложу)(?![\p{L}\p{M}])",
+        "iu"
+    );
+    let hides_self = re!(r"(?<![\p{L}\p{M}])(?:прячусь|спрячусь|крадусь|подкрад\p{L}*|пробира\p{L}*|проскальз\p{L}*|проскольз\p{L}*|затаи\p{L}*|залега\p{L}*|укрыва\p{L}*сь)", "iu");
+    if !affirmed(takes_object, &narrated) || text::test(hides_self, &narrated) {
+        return reading;
+    }
+    let mut reading = reading;
+    if let Some(map) = reading.as_object_mut() {
+        map.insert("skill".into(), json!("sleight-of-hand"));
+        map.insert("ability".into(), json!("dex"));
+        map.insert("obstacle".into(), json!("чужие глаза"));
+    }
+    reading
+}
+
 /// Что известно о сцене в момент заявки ([`plain_answer_for`]).
 #[derive(Debug, Clone, Default)]
 pub struct PlainAnswerContext {
@@ -222,6 +251,21 @@ mod tests {
         assert_eq!(reply("Поднимаю шишку с пола"), None);
         let fight = PlainAnswerContext { in_combat: true, ..scene.clone() };
         assert_eq!(plain_answer_for("Заканчиваю свой ход", &fight), None);
+    }
+
+    #[test]
+    fn hiding_a_thing_is_sleight_of_hand_not_stealth() {
+        use crate::free_action_adjudication::interpret_free_action;
+        let skill = |value: &str| refine_pattern_reading(value, interpret_free_action(value))["skill"].as_str().unwrap_or_default().to_string();
+        assert_eq!(skill("Пока все смотрят на карту, незаметно краду со стола королевскую печать"), "sleight-of-hand");
+        assert_eq!(skill("Пока Орен отворачивается к полкам, незаметно засовываю журнал охоты себе под плащ."), "sleight-of-hand");
+        // Прячется сам герой — это Скрытность, как и раньше.
+        assert_eq!(skill("Прячусь за высоким стеллажом, чтобы меня никто не видел"), "stealth");
+        assert_eq!(skill("Незаметно пробираюсь к столу и беру печать"), "stealth");
+        // Прочтение не из таблицы и другие навыки не трогаются.
+        let model = json!({ "skill": "stealth", "source": "model" });
+        assert_eq!(refine_pattern_reading("незаметно краду печать", model.clone()), model);
+        assert_eq!(skill("Осматриваю засов ворот"), "perception");
     }
 
     #[test]

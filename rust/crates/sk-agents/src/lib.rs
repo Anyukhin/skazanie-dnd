@@ -40,3 +40,4 @@ pub mod npc_controller;
 pub mod npc_social_controller;
 pub mod player_request_router;
 pub mod scene_architect;
+pub mod travel_phrases;

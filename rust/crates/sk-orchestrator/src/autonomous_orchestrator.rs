@@ -34,9 +34,10 @@ use sk_agents::free_action_adjudication::{
     resolve_exploration_command, resolve_hazard_contact, resolve_inventory_transfer, resolve_pickpocket, roleplay_speech_reading, situation_fingerprint, stakes_for, unavailable_hazard_contact_reason, verify_means, FreeActionError, MundaneContext, FREE_ACTION_RESOLUTION_POLICY_VERSION, SKILL_LABELS_RU,
 };
 use sk_agents::lore_author::LoreAuthor;
-use sk_agents::nearest_check::{nearest_check_reading, plain_answer_for, PlainAnswerContext};
+use sk_agents::nearest_check::{nearest_check_reading, plain_answer_for, refine_pattern_reading, PlainAnswerContext};
 use sk_agents::narrator::{Narrator, RenderOptions};
 use sk_agents::player_request_router::unknown_destination_reply;
+use sk_agents::travel_phrases::onward_answer;
 use sk_attention::improvised_effects::{plan_improvised_effect, resolve_action_cost, scene_prop_intent_for, ImprovisedEffectRequest};
 use sk_attention::scenario_attention::{scenario_stranger_npc_id, scenario_stranger_stage};
 use sk_character::encounter_rewards::{
@@ -2392,6 +2393,8 @@ impl AutonomousCampaignOrchestrator {
             (None, Some(adjudicator)) => adjudicator.read(state, &actor_id, &action, &deterministic_reading).await?,
             (None, None) => deterministic_reading.clone(),
         };
+        // Спрятать или стащить вещь — Ловкость рук, а не Скрытность (3.1).
+        let proposed_reading = refine_pattern_reading(&action, proposed_reading);
         // Бриф мог быть собран до параллельного коммита: прочтение к
         // изменившейся сцене не применяется, кроме фоновой записи памяти.
         let may_await = local_reading.is_none() && self.action_adjudicator.as_ref().is_some_and(|adjudicator| adjudicator.awaits_model());
@@ -2720,7 +2723,7 @@ impl AutonomousCampaignOrchestrator {
             // боя, слова тому, кого рядом нет, нечитаемый текст. Это ответ, а не
             // вопрос: уточнение не открывается, и следующая реплика игрока к
             // этой заявке не приклеивается.
-            if let Some(answer) = general_question.then(|| plain_answer_for(&action, &plain_context)).flatten() {
+            if let Some(answer) = general_question.then(|| plain_answer_for(&action, &plain_context).or_else(|| onward_answer(&action, state))).flatten() {
                 return Ok(plain(meta, "clarification", str_value(answer)));
             }
             match general_question.then(|| nearest_check_reading(&action)).flatten() {
