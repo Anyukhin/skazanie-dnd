@@ -113,6 +113,9 @@ pub(super) fn dispatch(r: &mut Resolve<'_>) -> Flow {
         "EquipItem" | "TransferItem" | "AttuneItem" | "ActivateItem" => items::item_lifecycle(r),
         "UseItem" => items::use_item(r),
         "RecordRuling" => basic::record_ruling(r),
+        // Ветка Rust без метки JS (в `RESOLVE_LABELS` не входит): нападение
+        // на мирного NPC, план Асстохана 3.5.
+        "AssaultNpc" => society::assault::assault_npc(r),
         _ => basic::default_branch(r),
     }
 }

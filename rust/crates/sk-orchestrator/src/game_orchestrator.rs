@@ -38,6 +38,7 @@ use sk_agents::action_adjudicator::{revealed_prop_predicate, ActionAdjudicator, 
 use sk_agents::free_action_adjudication::{
     d20_check_label, explain_action_check, free_action_approach_plan, free_action_goal_is_passage, free_action_is_copy_request, has_recognized_free_action_approach, interpret_free_action, minutes_label_ru, SKILL_LABELS_RU,
 };
+use sk_agents::hostile_words::{hostile_context, hostile_words_reading, HostileReading, HOSTILE_ASSAULT_KIND, HOSTILE_FIGHT_KIND};
 use sk_agents::lore_voice::LoreVoice;
 use sk_agents::narrator::{deterministic_narration, narrator_response_plan, verify_narrator_craft, Narrator, NarratorError, ProgressCallback, RenderOptions, NARRATOR_PROMPT_VERSION, NARRATOR_RECENT_TEXT_LIMIT};
 use sk_agents::npc_social_controller::NpcSocialController;
@@ -1700,6 +1701,9 @@ fn available_npc_names(state: &Value, actor_id: Option<&Value>) -> Vec<String> {
 fn human_missing_information(values: Option<&Value>, state: &Value, intent: &Value) -> String {
     let missing = unique_strings(list(values).iter().map(|value| js::string(Some(value))).filter(|value| !value.is_empty()).collect());
     let has = |key: &str| missing.iter().any(|value| value == key);
+    if has("hostile_target") && js::truthy(intent.get("hostile_message")) {
+        return js::string(intent.get("hostile_message"));
+    }
     if has("ambiguous_npc") {
         let candidates: Vec<String> = list(intent.get("target_candidates"))
             .iter()
@@ -4408,6 +4412,36 @@ impl GameOrchestrator {
         if authored_scene_object.is_some() {
             intent = with(&intent, json!({ "intent": "improvised_action", "free_action_kind": "scene_interaction", "authored_scene_object": authored_scene_object.clone().unwrap_or(Value::Null), "missing_information": [], "requires_clarification": false }));
         }
+        // Нападение словами (план Асстохана 3.5): удар по цели на доске — атака,
+        // по мирному NPC — `AssaultNpc`, по отсутствующему — прямой ответ.
+        // Прыжок или подход с ударом — свои манёвры, их не перехватывать.
+        let maneuver_words = matches!(sk_story::intent_parser::classify_free_action_kind(Some(&str_value(message.clone()))), Some("compound_maneuver" | "compound_ranged_attack" | "approach_attack"));
+        let hostile_reading = if !has_commands && !maneuver_words && authored_scene_object.is_none() && dialogue_speech.is_none() && !js::truthy(intent.get("free_action_kind")) {
+            let kind = intent_kind(&intent);
+            // Вне боя и «атакую X» читается здесь: X может быть мирным или не вплотную.
+            let out_of_combat = !js::is_true(at(Some(&original_state), &["mechanics", "combat", "active"]));
+            let open = ["improvised_action", "unknown", "explore", "ability_check", "social"].contains(&kind.as_str()) || (kind == "attack" && (out_of_combat || list(intent.get("targets")).is_empty()));
+            if open { hostile_words_reading(&message, &hostile_context(&original_state, &player_id)) } else { None }
+        } else {
+            None
+        };
+        match &hostile_reading {
+            Some(HostileReading::Attack { target_id }) => {
+                intent = with(&intent, json!({ "intent": "attack", "targets": [target_id], "missing_information": [], "requires_clarification": false }));
+            }
+            Some(HostileReading::Assault { npc_id }) => {
+                intent = with(&intent, json!({ "intent": "improvised_action", "free_action_kind": HOSTILE_ASSAULT_KIND, "targets": [npc_id], "missing_information": [], "requires_clarification": false }));
+            }
+            Some(HostileReading::Fight { npc_id }) => {
+                intent = with(&intent, json!({ "intent": "improvised_action", "free_action_kind": HOSTILE_FIGHT_KIND, "targets": [npc_id], "missing_information": [], "requires_clarification": false }));
+            }
+            Some(HostileReading::Ambiguous { text: question } | HostileReading::Absent { text: question }) => {
+                let answer = matches!(hostile_reading, Some(HostileReading::Absent { .. }));
+                intent = with(&intent, json!({ "intent": "attack", "targets": [], "missing_information": ["hostile_target"], "requires_clarification": true, "hostile_message": question, "hostile_answer": answer }));
+            }
+            None => {}
+        }
+        let hostile_override = hostile_reading.is_some();
         const DETERMINISTIC_ACTION_INTENTS: [&str; 19] = [
             "improvised_action", "compound_maneuver", "approach_attack", "attack", "damage", "ability_check", "saving_throw", "healing", "cast_spell", "start_combat", "end_combat", "end_turn", "rest", "wait", "scenario_knight", "scenario_treaty", "scenario_purse", "scenario_armory", "scenario_informant",
         ];
@@ -4422,7 +4456,7 @@ impl GameOrchestrator {
         if !has_commands && !original_combat && is_str(intent.get("intent"), "cast_spell") && !js::truthy(intent.get("spell_id")) {
             intent = with(&intent, json!({ "intent": "improvised_action", "missing_information": [], "requires_clarification": false }));
         }
-        if !has_commands && explicit_npc_id.is_empty() && dialogue_speech.is_none() && !original_combat && ["improvised_action", "explore", "unknown", "social"].contains(&js::string(intent.get("intent")).as_str()) {
+        if !has_commands && !hostile_override && explicit_npc_id.is_empty() && dialogue_speech.is_none() && !original_combat && ["improvised_action", "explore", "unknown", "social"].contains(&js::string(intent.get("intent")).as_str()) {
             let addressee = speech_addressee(&message, &visible_state, &player_id, false);
             let social_ids: HashSet<String> = list(at(Some(&visible_state), &["social", "npcs"])).iter().map(|npc| js::string(npc.get("id"))).collect();
             let asks = match_all(re!(r"«([^«»]{1,800})»", "gu"), &message).iter().map(|found| group(found, 1)).collect::<Vec<_>>().join(" ").contains('?');
@@ -4439,6 +4473,7 @@ impl GameOrchestrator {
         // Песня, тост, молитва, обещание в сцену — отыгрыш без броска; просьба к
         // «ближайшему человеку» или «местным» — разговор с кем-то из здешних.
         if !has_commands
+            && !hostile_override
             && explicit_npc_id.is_empty()
             && !original_combat
             && ["improvised_action", "explore", "unknown", "social"].contains(&js::string(intent.get("intent")).as_str())
@@ -4672,7 +4707,7 @@ impl GameOrchestrator {
                 Some(message) => message.clone(),
                 None => str_value(human_missing_information(nullish(intent.get("missing_information"), plan.get("missing_information")), &authoritative_state, &intent)),
             };
-            let absent = js::truthy(intent.get("absent_npc"));
+            let absent = js::truthy(intent.get("absent_npc")) || js::is_true(intent.get("hostile_answer"));
             let mut response = obj(vec![
                 ("narration", Some(narration.clone())),
                 ("effects", Some(empty_effects())),

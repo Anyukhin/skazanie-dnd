@@ -15,6 +15,7 @@
 //! `combat_lifecycle`, `objects` — Р11, `actor_turn` — Р3, `vitals` — Р2.
 
 mod actor_turn;
+mod assault;
 mod attack;
 mod campaign;
 mod combat_action;
@@ -116,6 +117,8 @@ pub const BLOCKS: &[Block] = &[
     Block { index: 62, lines: "7061–7063", name: "check_reduce_hit_point_maximum", check: vitals::check_reduce_hit_point_maximum },
     Block { index: 63, lines: "7064–7156", name: "check_trade", check: trade::check_trade },
     Block { index: 64, lines: "7171–7200", name: "check_pickpocket", check: trade::check_pickpocket },
+    // Блок Rust без оператора JS: нападение на мирного NPC (план Асстохана, 3.5).
+    Block { index: 64, lines: "—", name: "check_assault_npc", check: assault::check_assault_npc },
     Block { index: 65, lines: "7201–7221", name: "check_grant_item", check: items::check_grant_item },
     Block { index: 66, lines: "7222–7301", name: "check_make_attack", check: attack::check_make_attack },
     Block { index: 67, lines: "7302–7316", name: "check_change_weapon", check: attack::check_change_weapon },
@@ -163,7 +166,8 @@ mod tests {
         let mut sorted = indices.clone();
         sorted.sort_unstable();
         assert_eq!(indices, sorted, "блоки идут в порядке операторов JS");
-        assert_eq!(BLOCKS.len(), 68);
+        // 68 блоков JS и блок Rust `check_assault_npc`.
+        assert_eq!(BLOCKS.len(), 69);
         assert_eq!(BLOCKS.first().map(|block| block.index), Some(2));
         assert_eq!(BLOCKS.last().map(|block| block.index), Some(78));
     }

@@ -31,6 +31,7 @@ pub mod creative_director;
 pub mod director_agent;
 pub mod free_action_adjudication;
 pub mod hero_hooks;
+pub mod hostile_words;
 pub mod lore_author;
 pub mod lore_voice;
 pub mod nearest_check;

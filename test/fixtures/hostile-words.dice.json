@@ -1,0 +1,7 @@
+{
+  "format": "skazanie.test-dice/1",
+  "description": "Кости test/hostile-words-api.test.mjs: у героя каждая d20 — 15, удар по льву попадает. Урон и остальные броски настоящие.",
+  "rules": [
+    { "actor": "^mirel$", "sides": 20, "value": 15 }
+  ]
+}

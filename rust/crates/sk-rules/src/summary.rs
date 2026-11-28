@@ -457,6 +457,7 @@ pub fn event_summary(event: &Value, resolve_name: &dyn Fn(Option<&Value>) -> Opt
             }
         }
         "NpcPocketPicked" => format!("{} незаметно обчищает карман: {}", or_text(actor(), "Герой"), or_text(p("npc_name"), "прохожий")),
+        "NpcAssaulted" => format!("{} набрасывается с кулаками — цель: {}. Боя нет, но свидетели это запомнят", or_text(actor(), "Герой"), or_text(p("npc_name"), "мирный человек")),
         "NpcPickpocketNoticed" => format!("{} перехватывает чужую руку у своего кармана", or_text(p("npc_name"), "Прохожий")),
         "LegendaryActionUsed" => format!("{} вне очереди: «{}»", or_text(actor(), "Существо"), t(&or(p("name"), p("action_id")))),
         "LegendaryActionsReset" => format!("{} снова полно сил: легендарные действия восстановлены", or_text(target0(), "Существо")),
