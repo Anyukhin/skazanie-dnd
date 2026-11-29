@@ -815,3 +815,46 @@
 .hw-step.skipped i{border-style:dashed}
 @media(max-width:1440px){.hw-spell-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){.hw-spell-grid{grid-template-columns:minmax(0,1fr)}}
+
+/* Итог: форма слева, лист героя справа; «перед созданием» — в панели. */
+.hw-review{display:grid;grid-template-columns:minmax(200px,2fr) minmax(0,3fr);gap:18px;align-items:start}
+.hw-review-form{display:flex;flex-direction:column;gap:12px}
+.hw-review-form .creation-identity-name input{color:var(--cw-heading);font:700 19px var(--f-serif)}
+.hw-review-more{padding:0 12px;border:1px solid var(--cw-rule);border-radius:3px}
+.hw-review-more>summary{min-height:44px;display:flex;align-items:center;color:var(--cw-link);font:700 14px var(--f-ui);cursor:pointer}
+.hw-review-more[open]{display:flex;flex-direction:column;gap:10px;padding-bottom:12px}
+.hero-wizard .creation-review-sheet{container-type:inline-size;gap:14px;padding:18px;border:1px solid var(--cw-rule-mid);border-radius:3px;background:var(--cw-raised)}
+.hero-wizard .creation-review-sheet header b{color:var(--cw-heading);font:700 26px/1.15 var(--f-serif);overflow-wrap:anywhere}
+.hero-wizard .creation-review-sheet header span{color:var(--cw-secondary);font:500 14px var(--f-ui)}
+.hero-wizard .creation-review-vitals{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.hero-wizard .creation-review-vitals>div{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px;border:1px solid var(--cw-rule);border-radius:3px;background:var(--cw-sunken)}
+.hero-wizard .creation-review-vitals dt{color:var(--cw-muted);font:700 11px var(--f-ui);letter-spacing:.03em;text-transform:uppercase}
+.hero-wizard .creation-review-vitals dd{margin:0;color:var(--cw-heading);font:700 26px var(--f-serif);font-variant-numeric:lining-nums}
+.hero-wizard .creation-review-vitals small{color:var(--cw-secondary);font-size:12px}
+.hero-wizard .creation-review-scores>div{border:1px solid var(--cw-rule);border-radius:3px;background:var(--cw-sunken)}
+.hero-wizard .creation-review-scores span{color:var(--cw-muted);font:700 12px var(--f-ui)}
+.hero-wizard .creation-review-scores b{color:var(--cw-heading);font:700 22px var(--f-serif);font-variant-numeric:lining-nums}
+.hero-wizard .creation-review-scores small{color:var(--cw-accent-text);font:700 13px var(--f-ui)}
+.hero-wizard .creation-review-lists{gap:0}
+.hero-wizard .creation-review-lists>div{display:grid;grid-template-columns:96px minmax(0,1fr);gap:12px;padding:8px 0;border-top:1px solid var(--cw-rule)}
+.hero-wizard .creation-review-lists dt{color:var(--cw-muted);font:700 13px var(--f-ui)}
+.hero-wizard .creation-review-lists dd{color:var(--cw-text);font:500 14px/1.45 var(--f-ui)}
+.hero-wizard .creation-review-sheet>p{color:var(--cw-secondary);font:500 13px var(--f-ui)}
+.hero-wizard .creation-review-checklist{padding:0;border:0;background:transparent}
+.hero-wizard .creation-review-checklist header{gap:8px;margin-bottom:10px}
+.hero-wizard .creation-review-checklist header span{color:var(--cw-muted);font:700 12px var(--f-ui);letter-spacing:.12em;text-transform:uppercase}
+.hero-wizard .creation-review-checklist header b{color:var(--cw-attention);font:700 13px var(--f-ui)}
+.hero-wizard .creation-review-checklist.ready header b{color:var(--cw-done)}
+.hero-wizard .creation-review-checklist ul{grid-template-columns:minmax(0,1fr);gap:4px}
+.hero-wizard .creation-review-checklist li{min-height:48px;padding:2px 8px;border-radius:3px}
+.hero-wizard .creation-review-checklist li.missing{background:var(--cw-attention-bg)}
+.hero-wizard .creation-review-checklist li i{border:1px solid currentColor;background:transparent;color:var(--cw-done)}
+.hero-wizard .creation-review-checklist li.missing i{background:transparent;color:var(--cw-attention)}
+.hero-wizard .creation-review-checklist li.skipped i{border-style:dashed;color:var(--cw-muted)}
+.hero-wizard .creation-review-checklist li span b{color:var(--cw-text);font:600 14px var(--f-ui)}
+.hero-wizard .creation-review-checklist li.skipped span b{color:var(--cw-muted)}
+.hero-wizard .creation-review-checklist li span small{color:var(--cw-secondary);font-size:12px}
+.hero-wizard .creation-review-checklist li.missing span small{color:var(--cw-attention)}
+.hero-wizard .creation-review-checklist li button{min-height:44px;border-color:var(--cw-attention-rule);border-radius:3px;color:var(--cw-heading);font:600 13px var(--f-ui)}
+@media(max-width:760px){.hw-review{grid-template-columns:minmax(0,1fr)}}
+@container (max-width:440px){.hero-wizard .creation-review-vitals{grid-template-columns:repeat(2,minmax(0,1fr))}}

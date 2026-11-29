@@ -338,10 +338,24 @@ test('мастер подключает −/+, бюджет, предпросм�
   assert.doesNotMatch(wizard, /levelOnePreview\.(attack|spell)/u)
   assert.match(wizard, /creationChecklist\(steps, \(stepId\) => validateStepFor\(stepId as CreationStepId\)\)/u)
   assert.match(wizard, /\{ id: 'identity' as const, title: 'Итог', description: 'Имя и проверка' \}/u)
-  // Порядок итогового шага: список недостающего, имя, затем лист героя.
+  // Итоговый шаг: имя, затем лист героя; список недостающего (UI-5) — в
+  // правой панели итога, рядом с листом.
   const identity = wizard.slice(wizard.indexOf("currentStep === 'identity' && <div"))
-  assert.ok(identity.indexOf('creation-review-checklist') < identity.indexOf('creation-identity-name'))
+  assert.ok(identity.indexOf('creation-identity-name') >= 0)
   assert.ok(identity.indexOf('creation-identity-name') < identity.indexOf('creation-review-sheet'))
+  assert.match(wizard, /currentStep === 'identity' \? renderReviewAside\(\)/u)
+  const reviewAside = wizard.slice(wizard.indexOf('const renderReviewAside'), wizard.indexOf('const renderAside'))
+  assert.match(reviewAside, /creation-review-checklist/u)
+  assert.match(reviewAside, /setStep\(item\.id as CreationStepId\) \}\}>Перейти</u)
+  assert.match(reviewAside, /нет на 1 уровне/u, 'пропущенная магия — строкой с прочерком')
+})
+
+test('§4.5: на итоге «Создать героя» недоступна, пока выбор не завершён, главная кнопка ведёт к шагу', () => {
+  assert.match(wizard, /const blockingStep = currentStep === 'identity' \? steps\[firstIncompleteIndex\] : undefined/u)
+  assert.match(wizard, /\{blockingOtherStep && <button type="button" className="hw-btn primary" onClick=\{\(\) => \{ setError\(''\); setStep\(blockingOtherStep\.id\) \}\}>К шагу «\{blockingOtherStep\.title\}»<\/button>\}/u)
+  assert.match(wizard, /className=\{`hw-btn\$\{blockingOtherStep \? '' : ' primary'\}`\} disabled=\{busy \|\| Boolean\(blockingStep\)\} onClick=\{\(\) => \{ void submit\(\) \}\}/u)
+  // Навыки итога — из того же предпросмотра, что сверен с листом.
+  assert.match(wizard, /\.filter\(\(skill\) => skillPreview\.skills\[skill\.id\]\?\.proficient\)/u)
 })
 
 // UI-5, «Тёмный пергамент»: чистые функции нового мастера. Числа, которые

@@ -1046,10 +1046,14 @@ export function CharacterCreationWizard({
   /** Итоговый шаг: каждый шаг с отметкой и тем, чего на нём не хватает. */
   const checklist = currentStep === 'identity' ? creationChecklist(steps, (stepId) => validateStepFor(stepId as CreationStepId)) : []
   const missingCount = checklist.filter((item) => !item.done).length
-  const reviewSkills = [...new Set([...knownSkills, ...replacementSkills])]
-    .map((id) => allSkills.find((skill) => skill.id === id))
-    .filter((skill): skill is (typeof allSkills)[number] => Boolean(skill))
-    .map((skill) => `${skill.name} ${signed(abilityModifier(finalAbilities[skill.ability] || 10) + levelOnePreview.proficiency)}`)
+  // Навыки итога — те же числа, что на шаге владений (skillBonusPreview,
+  // сверено с листом): с экспертизой и всеми источниками владения.
+  const reviewSkills = allSkills
+    .filter((skill) => skillPreview.skills[skill.id]?.proficient)
+    .map((skill) => `${skill.name} ${signed(skillPreview.skills[skill.id].total)}`)
+  /** Первый незавершённый шаг на итоге: к нему ведёт главная кнопка вместо «Создать». */
+  const blockingStep = currentStep === 'identity' ? steps[firstIncompleteIndex] : undefined
+  const blockingOtherStep = blockingStep && blockingStep.id !== 'identity' ? blockingStep : undefined
   const reviewSpells = [...cantrips, ...leveledSpells].filter((spell) => draft.knownSpellIds.includes(spell.id)).map((spell) => spell.name)
   const reviewEquipment = draft.equipmentMode === 'wealth'
     ? draft.purchases.map((item) => `${catalog.starting_wealth?.items.find((entry) => entry.id === item.id)?.name ?? item.id}${item.quantity > 1 ? ` ×${item.quantity}` : ''}`)
@@ -1649,9 +1653,27 @@ export function CharacterCreationWizard({
     </>
   }
 
+  /* Итог: каждый шаг с отметкой и тем, чего на нём не хватает, с переходом.
+     Шаг магии, выпавший из потока, остаётся строкой с прочерком. */
+  const renderReviewAside = (): ReactNode => <>
+    <section className={`creation-review-checklist${missingCount ? '' : ' ready'}`} aria-label="Перед созданием">
+      <header><span>Перед созданием</span><b role="status">{missingCount ? `${plural(missingCount, ['остался', 'осталось', 'осталось'])} ${missingCount} ${plural(missingCount, ['шаг', 'шага', 'шагов'])}` : 'всё готово'}</b></header>
+      <ul>{allSteps.map((entry) => {
+        const item = checklist.find((candidate) => candidate.id === entry.id)
+        if (!item) return <li key={entry.id} className="skipped"><i aria-hidden="true">–</i><span><b>{entry.title}</b><small>нет на 1 уровне</small></span></li>
+        return <li key={item.id} className={item.done ? 'done' : 'missing'}>
+          <i aria-hidden="true">{item.done ? <Check size={12} /> : '!'}</i>
+          <span><b>{item.title}</b>{!item.done && <small>{item.message}</small>}</span>
+          {!item.done && item.id !== 'identity' && <button type="button" aria-label={`Перейти к шагу «${item.title}»`} onClick={() => { setError(''); setStep(item.id as CreationStepId) }}>Перейти</button>}
+        </li>
+      })}</ul>
+    </section>
+    <p className="hw-caption">После создания героя развивают повышением уровня.</p>
+  </>
+
   /* Правая панель — подробности текущего шага; итог героя целиком живёт на
      последнем шаге. Пока у шага нет своей панели, здесь краткий итог. */
-  const renderAside = (): ReactNode => currentStep === 'class' ? renderClassAside() : currentStep === 'race' ? renderRaceAside() : currentStep === 'background' ? renderBackgroundAside() : currentStep === 'abilities' ? renderAbilitiesAside() : currentStep === 'proficiencies' ? renderProficienciesAside() : currentStep === 'equipment' ? renderEquipmentAside() : currentStep === 'magic' ? renderMagicAside() : <>
+  const renderAside = (): ReactNode => currentStep === 'class' ? renderClassAside() : currentStep === 'race' ? renderRaceAside() : currentStep === 'background' ? renderBackgroundAside() : currentStep === 'abilities' ? renderAbilitiesAside() : currentStep === 'proficiencies' ? renderProficienciesAside() : currentStep === 'equipment' ? renderEquipmentAside() : currentStep === 'magic' ? renderMagicAside() : currentStep === 'identity' ? renderReviewAside() : <>
     <span className="hw-kicker">ИТОГ ГЕРОЯ</span>
     <h3 className="hw-aside-title">{draft.character.trim() || 'Безымянный герой'}</h3>
     <dl className="hw-facts">
@@ -1675,6 +1697,7 @@ export function CharacterCreationWizard({
     if (id === 'abilities') return reached && abilityIds.every((ability) => draft.abilities[ability])
       ? abilityIds.filter((ability) => classKeyAbilities.includes(ability) || ability === 'con').slice(0, 3).map((ability) => `${abilityShortLabels[ability]} ${finalAbilities[ability]}`).join(' · ')
       : 'не распределены'
+    if (id === 'magic' && reached && draft.knownSpellIds.length > 0) return `выбрано ${draft.knownSpellIds.length}`
     if (id === 'identity') return draft.character.trim() || 'имя и проверка'
     return steps.find((entry) => entry.id === id)?.description ?? ''
   }
@@ -1689,7 +1712,7 @@ export function CharacterCreationWizard({
           </div>
           <div className="hw-header-side">
             <div className="hw-progress">
-              <span aria-live="polite">Шаг {currentStepIndex + 1} из {steps.length} · {currentIssue ? 'нужно выбрать' : 'готово'}</span>
+              <span aria-live="polite">Шаг {currentStepIndex + 1} из {steps.length} · {currentStep === 'identity' ? missingCount ? `${plural(missingCount, ['остался', 'осталось', 'осталось'])} ${missingCount} ${plural(missingCount, ['шаг', 'шага', 'шагов'])}` : 'всё готово' : currentIssue ? 'нужно выбрать' : 'готово'}</span>
               <div className="hw-progress-track" aria-hidden="true"><i style={{ width: `${progress}%` }} /></div>
             </div>
             {/* Мастер закрывается всегда. Обязательность героя держит сервер:
@@ -2185,19 +2208,21 @@ export function CharacterCreationWizard({
               <p className="hw-caption" aria-live="polite">Показано {shownSpells.length} из {cantrips.length + leveledSpells.length}. Уже выбранные заклинания видны при любом поиске.</p>
             </>}
           </div>}
-          {currentStep === 'identity' && <div className="creation-form identity">
-            {/* Перед созданием — что ещё не выбрано, с переходом к шагу: прежде
-                незавершённый шаг всплывал только ошибкой после нажатия «Создать». */}
-            <section className={`creation-review-checklist${missingCount ? '' : ' ready'}`} aria-label="Перед созданием">
-              <header><span>Перед созданием</span><b role="status">{missingCount ? `осталось ${missingCount} ${plural(missingCount, ['шаг', 'шага', 'шагов'])}` : 'всё готово'}</b></header>
-              <ul>{checklist.map((item) => <li key={item.id} className={item.done ? 'done' : 'missing'}>
-                <i aria-hidden="true">{item.done ? <Check size={12} /> : '!'}</i>
-                <span><b>{item.title}</b>{!item.done && <small>{item.message}</small>}</span>
-                {!item.done && item.id !== 'identity' && <button type="button" onClick={() => { setError(''); setStep(item.id as CreationStepId) }}>Перейти</button>}
-              </li>)}</ul>
-            </section>
-            {/* Имя — первым полем: на нём автофокус, и без него герой не создаётся. */}
-            <label className="creation-identity-name"><span>Имя героя</span><input aria-label="Имя героя" value={draft.character} onChange={(event) => patch('character', event.target.value)} maxLength={120} autoFocus /></label>
+          {currentStep === 'identity' && <div className="hw-review">
+            {/* Имя — первым полем: на нём автофокус, и без него герой не создаётся.
+                Список «перед созданием» — в правой панели (renderReviewAside). */}
+            <div className="hw-review-form">
+              <label className="hw-field creation-identity-name"><span>Имя героя</span><input aria-label="Имя героя" value={draft.character} onChange={(event) => patch('character', event.target.value)} maxLength={120} placeholder="Как героя зовут за столом" autoFocus /></label>
+              <label className="hw-field"><span>Мировоззрение · необязательно</span><select value={draft.alignment} onChange={(event) => patch('alignment', event.target.value)}><option value="">Не определено</option>{['Законопослушный добрый', 'Нейтральный добрый', 'Хаотичный добрый', 'Законопослушный нейтральный', 'Истинно нейтральный', 'Хаотичный нейтральный', 'Законопослушный злой', 'Нейтральный злой', 'Хаотичный злой'].map((value) => <option key={value}>{value}</option>)}</select></label>
+              <label className="hw-field"><span>Предыстория и личный мотив</span><textarea aria-label="Предыстория и личный мотив" value={draft.backstory} onChange={(event) => patch('backstory', event.target.value)} maxLength={8000} rows={4} placeholder="Чего хочет герой: долг, месть, поиски…" /></label>
+              <label className="hw-field"><span>Внешность и характер</span><textarea aria-label="Внешность и характер" value={draft.appearance} onChange={(event) => patch('appearance', event.target.value)} maxLength={2000} rows={3} placeholder="Пара черт, по которым героя узнают за столом" /></label>
+              <details className="hw-review-more" open={Boolean(draft.ideals || draft.bonds || draft.flaws) || undefined}>
+                <summary>Идеал, привязанность, слабость</summary>
+                <label className="hw-field"><span>Идеал</span><textarea value={draft.ideals} onChange={(event) => patch('ideals', event.target.value)} maxLength={2000} rows={2} /></label>
+                <label className="hw-field"><span>Привязанность</span><textarea value={draft.bonds} onChange={(event) => patch('bonds', event.target.value)} maxLength={2000} rows={2} /></label>
+                <label className="hw-field"><span>Слабость</span><textarea value={draft.flaws} onChange={(event) => patch('flaws', event.target.value)} maxLength={2000} rows={2} /></label>
+              </details>
+            </div>
             <section className="creation-review-sheet" aria-label="Лист героя">
               <header>
                 <b>{draft.character.trim() || 'Безымянный герой'}</b>
@@ -2207,27 +2232,22 @@ export function CharacterCreationWizard({
                 selectedSpecies, selectedBackground?.name].filter(Boolean).join(' · ')}</span>
               </header>
               {!selectedPilotBuild && <dl className="creation-review-vitals">
-                {levelOnePreview.hitPoints != null && <div><dt>Хиты</dt><dd>{levelOnePreview.hitPoints}</dd></div>}
-                <div><dt>Инициатива</dt><dd>{signed(levelOnePreview.initiative)}</dd></div>
-                {speciesOption?.base_speed && <div><dt>Скорость</dt><dd>{speciesOption.base_speed} фт.</dd></div>}
-                <div><dt>Мастерство</dt><dd>{signed(levelOnePreview.proficiency)}</dd></div>
+                {levelOnePreview.hitPoints != null && <div><dt>Хиты</dt><dd>{levelOnePreview.hitPoints}</dd><small>к{classOption?.hit_die} + Тел{hitPointBonus ? ` + ${hitPointBonus}` : ''}</small></div>}
+                <div><dt>Инициатива</dt><dd>{signed(levelOnePreview.initiative)}</dd><small>{initiativeBonus ? 'Ловкость и черта' : 'Ловкость'}</small></div>
+                {speciesOption?.base_speed && <div><dt>Скорость</dt><dd>{speciesOption.base_speed}</dd><small>футов</small></div>}
+                <div><dt>Мастерство</dt><dd>{signed(levelOnePreview.proficiency)}</dd><small>1 уровень</small></div>
               </dl>}
               {!selectedPilotBuild && <div className="creation-review-scores">{abilityIds.map((ability) => <div key={ability}><span>{abilityShortLabels[ability]}</span><b>{finalAbilities[ability] || '—'}</b><small>{finalAbilities[ability] ? signed(abilityModifier(finalAbilities[ability])) : ''}</small></div>)}</div>}
               <dl className="creation-review-lists">
-                {!selectedPilotBuild && <div><dt>Навыки</dt><dd>{reviewSkills.join(' · ') || '—'}</dd></div>}
+                {!selectedPilotBuild && levelOnePreview.savingThrows.length > 0 && <div><dt>Спасброски</dt><dd>{levelOnePreview.savingThrows.map((save) => `${abilityShortLabels[save.ability as (typeof abilityIds)[number]] ?? save.ability} ${signed(save.bonus)}`).join(' · ')}</dd></div>}
+                {!selectedPilotBuild && <div><dt>Навыки</dt><dd>{reviewSkills.join(' · ') || '—'}{reviewSkills.length > 0 && ` · пассивное восприятие ${skillPreview.passivePerception}`}</dd></div>}
                 <div><dt>Снаряжение</dt><dd>{reviewEquipment.join(', ') || 'набор определит сервер'}</dd></div>
                 {reviewSpells.length > 0 && <div><dt>Заклинания</dt><dd>{reviewSpells.join(', ')}</dd></div>}
               </dl>
               <p><ShieldCheck size={14} />{selectedPilotBuild
                 ? 'Итоговые характеристики и бонусы появятся в листе героя после создания.'
-                : 'Предварительно: хиты, КД и бонусы при создании пересчитает сервер по этому листу.'}</p>
+                : 'Предварительно — лист при создании пересчитает сервер: хиты, КД, атаки и бонусы.'}</p>
             </section>
-            <label>Мировоззрение<select value={draft.alignment} onChange={(event) => patch('alignment', event.target.value)}><option value="">Не определено</option>{['Законопослушный добрый', 'Нейтральный добрый', 'Хаотичный добрый', 'Законопослушный нейтральный', 'Истинно нейтральный', 'Хаотичный нейтральный', 'Законопослушный злой', 'Нейтральный злой', 'Хаотичный злой'].map((value) => <option key={value}>{value}</option>)}</select></label>
-            <label>Идеал<textarea value={draft.ideals} onChange={(event) => patch('ideals', event.target.value)} maxLength={2000} /></label>
-            <label>Привязанность<textarea value={draft.bonds} onChange={(event) => patch('bonds', event.target.value)} maxLength={2000} /></label>
-            <label>Слабость<textarea value={draft.flaws} onChange={(event) => patch('flaws', event.target.value)} maxLength={2000} /></label>
-            <label><span>Внешность и характер</span><textarea aria-label="Внешность и характер" value={draft.appearance} onChange={(event) => patch('appearance', event.target.value)} maxLength={2000} rows={4} /></label>
-            <label><span>Предыстория и личный мотив</span><textarea aria-label="Предыстория и личный мотив" value={draft.backstory} onChange={(event) => patch('backstory', event.target.value)} maxLength={8000} rows={6} /></label>
           </div>}
         </main>
         <aside className="hw-aside" aria-label="Подробности шага">{renderAside()}</aside>
@@ -2236,7 +2256,9 @@ export function CharacterCreationWizard({
           <div className={`hw-footer-note${error ? ' error' : ''}`} role={error ? 'alert' : undefined}>
             {/* Обещание «вернуться позже» даётся, только когда черновику есть
                 где лежать (плейтест 2026-10-04, OB-01). */}
-            {error || (required
+            {error || (blockingStep
+              ? blockingOtherStep ? `Не хватает на шаге «${blockingOtherStep.title}»: ${validateStepFor(blockingOtherStep.id)}` : validateStepFor('identity')
+              : required
               ? draftPersists
                 ? 'Пока герой не создан, ходить он не может. Мастер можно закрыть и вернуться позже: выбор сохранится в этой вкладке до создания героя.'
                 : 'Пока герой не создан, ходить он не может. Браузер не даёт сохранить черновик: если закрыть мастер, выбор придётся начать заново.'
@@ -2257,7 +2279,12 @@ export function CharacterCreationWizard({
               ? <button type="button" className="hw-btn primary" onClick={() => { setError(''); setProfTab(nextProfTab.id) }}>Дальше: {nextProfTab.label.toLocaleLowerCase('ru')}</button>
               : nextStepEntry
               ? <button type="button" className="hw-btn primary" onClick={next}>Дальше: {nextStepEntry.title.toLocaleLowerCase('ru')}</button>
-              : <button type="button" className="hw-btn primary" disabled={busy} onClick={() => { void submit() }}><ShieldCheck size={16} />{busy ? (selectedPilotBuild ? 'Готовим лист…' : 'Создаём героя…') : 'Создать героя'}</button>}
+              : <>
+                {/* §4.5: пока выбор не завершён, «Создать» недоступна, а главная
+                    кнопка ведёт к первому незавершённому шагу. */}
+                {blockingOtherStep && <button type="button" className="hw-btn primary" onClick={() => { setError(''); setStep(blockingOtherStep.id) }}>К шагу «{blockingOtherStep.title}»</button>}
+                <button type="button" className={`hw-btn${blockingOtherStep ? '' : ' primary'}`} disabled={busy || Boolean(blockingStep)} onClick={() => { void submit() }}><ShieldCheck size={16} />{busy ? (selectedPilotBuild ? 'Готовим лист…' : 'Создаём героя…') : 'Создать героя'}</button>
+              </>}
           </div>
         </footer>
       </section>
