@@ -1681,7 +1681,42 @@ pub fn scenario_arrival_encounter(state: &Value) -> Option<Value> {
     result.insert("location_id".into(), Value::String(here));
     insert_raw(&mut result, "theme", field(Some(encounter), "theme"));
     insert_raw(&mut result, "difficulty", field(Some(encounter), "difficulty"));
+    insert_raw(&mut result, "arrival", card.get("arrival"));
     Some(Value::Object(result))
+}
+
+/// Место сценария без своей встречи (план 4.2): бой по просьбе здесь не
+/// собирается — драться не с кем. Логово главного противника — не такое
+/// место: там финал.
+pub fn scenario_place_without_trouble(state: &Value) -> bool {
+    let Some(scenario) = campaign_scenario(state) else { return false };
+    let here = current_location_id(state);
+    let Some(card) = location_card(scenario, &here) else { return false };
+    let lair = is_str(field(field(finale_beat(Some(scenario)), "boss"), "location_id"), &here);
+    !lair && !js::truthy(card.get("encounter"))
+}
+
+/// Соседние по открытым дорогам места сценария со своей встречей — их имена
+/// с карты мира (план 4.2: «ближайшие неприятности — …»).
+pub fn scenario_trouble_nearby(state: &Value) -> Vec<String> {
+    let Some(scenario) = campaign_scenario(state) else { return Vec::new() };
+    let here = current_location_id(state);
+    let map = state.get("worldMap");
+    let mut names: Vec<String> = Vec::new();
+    for route in array(field(map, "routes")) {
+        if js::is_false(route.get("discovered")) {
+            continue;
+        }
+        let other = if is_str(route.get("from"), &here) { route.get("to") } else if is_str(route.get("to"), &here) { route.get("from") } else { continue };
+        let other = string_of(other);
+        let Some(card) = location_card(scenario, &other).filter(|card| js::truthy(card.get("encounter"))) else { continue };
+        let listed = array(field(map, "locations")).iter().find(|location| is_str(location.get("id"), &other)).map(|location| string_of(location.get("name")));
+        let name = listed.filter(|name| !name.is_empty()).unwrap_or_else(|| string_of(card.get("title")));
+        if !name.is_empty() && !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names
 }
 
 /// Развязка кампании по сценарию: исход боя с главным противником. Текст

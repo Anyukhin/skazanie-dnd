@@ -443,6 +443,14 @@ async fn run_advance(core: Rc<GameCore>, step: Advance) -> Result<Value, Caught>
         return Err(ApiError::coded(StatusCode::CONFLICT, "Сначала завершите активный бой через тактический интерфейс", "COMBAT_ACTIVE").into());
     }
     let player_action = body.get("player_action");
+    // План 4.2: просьба о драке там, где драться не с кем, — честный ответ
+    // без коммита, а не случайные звери посреди города.
+    let refusal = if replayed_intent.is_none() && sk_story::campaign_loop_policy::affirmative_player_action(player_action, "encounter") { crate::director_acts::no_fight_here(&loaded.state) } else { None };
+    if let Some(refusal) = refusal {
+        let message = json!({ "id": format!("director-{}", sha_tail(&key)), "text": refusal, "speaker": "narrator", "turnConsumed": false });
+        persist_authoritative_projection(&core, &campaign_id, &loaded.state, &events, Some(&message), PersistOptions::default())?;
+        return Ok(json!({ "no_fight_here": true, "narration": refusal, "state_version": loaded.state_version, "admin_commands": 0, "state": viewer(&loaded.state, &user, &hero_ids)? }));
+    }
     let decision = match replayed_intent {
         Some(intent) => json!({ "intent": intent, "trace": { "mode": "idempotent-pending-transition" } }),
         // План 4.2: ждущая встреча места идёт первой, иначе — Режиссёр.

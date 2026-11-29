@@ -227,8 +227,9 @@ async fn narrate_body(ctx: &mut RouteCtx, user: Value) -> Result<axum::response:
     }
     let request_kind = match raw_kind {
         None if body.get("npc_id").is_some_and(|id| !id.is_null() && id.as_str() != Some("")) => "action",
-        // «Что дальше?», «где тут враги?» — просьба к Режиссёру, а не вопрос
-        // о мире (план Асстохана, 4.2).
+        // «Что дальше?», «где тут враги?» без выбранного режима — заявка к
+        // Режиссёру: шаг истории или ответ об опасностях места (план
+        // Асстохана, 4.2). Явно выбранный «Вопрос» остаётся вопросом.
         None if sk_scenario::director_requests::director_request(&action).is_some() => "action",
         None => infer_request_kind(Some(&Value::String(action.clone()))),
         Some(kind) => normalize_request_kind(Some(kind)),

@@ -98,7 +98,25 @@ const count = (events, type) => events.filter((event) => event.event_type === ty
 const arrivalIntents = (events) => events.filter((event) => event.event_type === 'DirectorIntentRecorded'
   && (event.payload?.intent?.reason ?? event.payload?.reason) === ARRIVAL_REASON)
 
-test('на Озере Двух Отражений змей выходит без просьбы: одна встреча, повтор голоса и перезапуск сходятся', { timeout: runnerTimeout(120_000) }, async (t) => {
+/** Летопись прихода: слова игрока, описание места, выход встречи, первый ход боя — по порядку. */
+async function assertArrivalChronicle(client, code, label) {
+  const messages = expectStatus(await client.get(`/api/rooms/${code}`)).state.messages
+  const texts = messages.map((message) => String(message.text ?? ''))
+  const arrivalAt = messages.findIndex((message) => String(message.id).startsWith('director-arrival-'))
+  assert.ok(arrivalAt >= 0, `${label}: строка прихода в летописи`)
+  const line = texts[arrivalAt]
+  const lake = line.indexOf('Озеро лежит у слияния рек')
+  assert.ok(lake === 0, `${label}: строка начинается описанием озера: ${line}`)
+  const enemies = line.search(/Путь преграждают|Навстречу выходят|Первый ход/u)
+  assert.ok(enemies > lake, `${label}: выход встречи — после описания места: ${line}`)
+  const playerAt = messages.findIndex((message) => message.speaker === 'player')
+  assert.ok(playerAt >= 0 && playerAt < arrivalAt, `${label}: слова игрока — раньше`)
+  const combatAt = messages.findIndex((message) => String(message.id).startsWith('combat-'))
+  assert.ok(combatAt < 0 || combatAt > arrivalAt, `${label}: ход боя — после выхода встречи`)
+  return messages.map((message) => message.id)
+}
+
+test('на Озере Двух Отражений змей выходит без просьбы: одна встреча, порядок летописи, повтор голоса и перезапуск сходятся', { timeout: runnerTimeout(120_000) }, async (t) => {
   const table = await astohanTable(await startTable(t), 'DIRECTOR-LAKE')
   const votes = await travelToLake(table)
   const view = await waitFor(table.room, (state) => state.mechanics?.combat?.active)
@@ -106,15 +124,19 @@ test('на Озере Двух Отражений змей выходит без
   assert.equal(view.mechanics?.combat?.active, true, 'бой у озера начался без просьбы игрока')
   assert.equal(view.mechanics.encounter?.theme, 'wilderness')
   assert.equal(view.mechanics.encounter?.difficulty, 'hard')
-  await pause(1500)
-  console.log(JSON.stringify((await table.room()).messages.map((m) => [m.id, m.speaker, m.kind, String(m.text).slice(0, 90)]), null, 1))
-  console.log(JSON.stringify((await table.gleb.get(`/api/rooms/DIRECTOR-LAKE`)).body.state.messages.map((m) => [m.id, String(m.text).slice(0, 50)]), null, 1))
   let events = await table.events()
   assert.equal(count(events, 'EncounterCreated'), 1)
   assert.equal(count(events, 'CombatStarted'), 1)
   assert.equal(arrivalIntents(events).length, 1, 'намерение Режиссёра с меткой прихода записано событием')
   const arrival = events.findIndex((event) => event.event_type === 'SceneAdvanced')
   assert.ok(arrival >= 0 && arrival < events.findIndex((event) => event.event_type === 'EncounterCreated'), 'встреча — после прихода')
+  await pause(500)
+  // Второй игрок получает и описание, и бой: стадия действует от сервера.
+  const glebView = expectStatus(await table.gleb.get(`/api/rooms/${table.code}`)).state
+  assert.equal(glebView.mechanics?.combat?.active, true, 'второй игрок видит бой')
+  assert.equal(glebView.mechanics.encounter?.id, view.mechanics.encounter.id)
+  const order = await assertArrivalChronicle(table.lada, table.code, 'Лада')
+  assert.deepEqual(await assertArrivalChronicle(table.gleb, table.code, 'Глеб'), order, 'у второго игрока та же летопись')
 
   for (const { client, path, body } of votes) await client.post(path, body)
   await pause(500)
@@ -123,6 +145,7 @@ test('на Озере Двух Отражений змей выходит без
   assert.equal(count(events, 'EncounterCreated'), 1, 'повтор голоса не ставит вторую встречу')
 
   const before = events.length
+  const chronicle = (await table.room()).messages.map((message) => message.id)
   await table.server.restart()
   await pause(500)
   const restarted = await table.room()
@@ -131,6 +154,26 @@ test('на Озере Двух Отражений змей выходит без
   events = await table.events()
   assert.equal(events.length, before, 'перезапуск ничего не дописывает')
   assert.equal(count(events, 'EncounterCreated'), 1)
+  assert.deepEqual(restarted.messages.map((message) => message.id).slice(0, chronicle.length), chronicle, 'после перезапуска летопись та же и в том же порядке')
+  await assertArrivalChronicle(table.lada, table.code, 'после перезапуска')
+})
+
+test('приход записан, а стадия не успела до перезапуска: змей всё равно выходит, один раз', { timeout: runnerTimeout(120_000) }, async (t) => {
+  // Кампания уже у озера, приход — коммитом сборки: толчка стадии не было,
+  // как если бы сервер упал между коммитом прихода и фоновой стадией.
+  const table = await astohanTable(await startTable(t), 'DIRECTOR-RESTART', { at: atLake })
+  await pause(500)
+  assert.equal(count(await table.events(), 'EncounterCreated'), 0, 'до перезапуска встреча не поставлена')
+  await table.server.restart()
+  const view = await waitFor(table.room, (state) => state.mechanics?.combat?.active)
+  assert.equal(view.mechanics?.combat?.active, true, 'после перезапуска змей вышел')
+  let events = await table.events()
+  assert.equal(count(events, 'EncounterCreated'), 1)
+  assert.equal(arrivalIntents(events).length, 1)
+  await table.server.restart()
+  await pause(1_000)
+  events = await table.events()
+  assert.equal(count(events, 'EncounterCreated'), 1, 'второй перезапуск встречу не повторяет')
 })
 
 test('встреча прихода не ставится дважды: метка в истории Режиссёра держит второй приход', { timeout: runnerTimeout(120_000) }, async (t) => {
@@ -193,7 +236,7 @@ test('«продолжим» в трёх состояниях: ждёт встр
   }
 })
 
-const FIGHT_PHRASES = ['давай подерёмся', 'хочу драку', 'ищем неприятности', 'найдём кого-нибудь побить', 'нападём на кого-нибудь', 'где тут враги?']
+const FIGHT_PHRASES = ['давай подерёмся', 'хочу драку', 'ищем неприятности', 'найдём, кого побить', 'нападём на кого-нибудь']
 
 test('бой по просьбе понимает живые фразы, а нападение с названной целью идёт своим путём', { timeout: runnerTimeout(180_000) }, async (t) => {
   const host = await startTable(t)
@@ -215,4 +258,48 @@ test('бой по просьбе понимает живые фразы, а на
     assert.equal(reply.director_request, undefined, phrase)
   }
   assert.equal(count(await town.events(), 'DirectorIntentRecorded'), 0, 'Режиссёр не перехватил нападение')
+})
+
+test('«где тут враги?» — вопрос: ответ об опасностях места без боя; режим «Вопрос» остаётся вопросом', { timeout: runnerTimeout(120_000) }, async (t) => {
+  const host = await startTable(t)
+  const lake = await astohanTable(host, 'ASK-LAKE', { at: atLake, autonomy: LAKE_HELD })
+  const there = await lake.say('ask-1', 'где тут враги?')
+  assert.equal(there.provider, 'AgentDirector')
+  assert.equal(there.director_request, 'dangers')
+  assert.match(there.narration, /Врагов на виду нет/u)
+  assert.match(there.narration, /ищем бой/u, 'подсказка, как начать драку')
+  assert.equal(count(await lake.events(), 'EncounterCreated'), 0, 'вопрос боя не начинает')
+
+  const town = await astohanTable(host, 'ASK-TOWN')
+  const here = await town.say('ask-1', 'Где здесь враги')
+  assert.equal(here.director_request, 'dangers')
+  assert.match(here.narration, /Озеро Двух Отражений/u, 'названы ближайшие неприятности')
+  for (const [key, action] of [['q-1', 'что дальше'], ['q-2', 'где тут враги?'], ['q-3', 'давай подерёмся']]) {
+    const reply = expectStatus(await town.lada.post('/api/narrate', { campaignId: town.code, actor_id: 'lada', action, idempotency_key: key, request_kind: 'question' }))
+    assert.notEqual(reply.provider, 'AgentDirector', `«${action}» в режиме «Вопрос» — вопрос`)
+    assert.equal(reply.director_request, undefined, action)
+  }
+  const events = await town.events()
+  assert.equal(count(events, 'DirectorIntentRecorded'), 0)
+  assert.equal(count(events, 'EncounterCreated'), 0)
+})
+
+test('бой по просьбе в мирном месте: честный ответ и ближайшие неприятности, а не звери посреди города', { timeout: runnerTimeout(120_000) }, async (t) => {
+  const host = await startTable(t)
+  const town = await astohanTable(host, 'PEACE-TOWN')
+  const npcs = (await town.room()).social.npcs.map((npc) => [npc.id, npc.available])
+  const words = await town.say('fight-1', 'давай подерёмся')
+  assert.equal(words.provider, 'AgentDirector')
+  assert.equal(words.director_request, 'encounter')
+  assert.match(words.narration, /драться не с кем/u)
+  assert.match(words.narration, /Озеро Двух Отражений/u, 'названы ближайшие неприятности')
+  const advance = expectStatus(await town.lada.post(`/api/campaigns/${town.code}/autonomy/advance`, { idempotency_key: 'fight-2', player_action: 'ищем бой', actor_id: 'lada' }))
+  assert.equal(advance.no_fight_here, true, 'кнопочный путь «ищем бой» отвечает так же')
+  const view = await town.room()
+  assert.ok(view.messages.some((message) => /драться не с кем/u.test(String(message.text))), 'ответ — в летописи')
+  assert.deepEqual(view.social.npcs.map((npc) => [npc.id, npc.available]), npcs, 'собеседники остались собеседниками')
+  assert.equal((view.enemies ?? []).length, 0)
+  const events = await town.events()
+  assert.equal(count(events, 'EncounterCreated'), 0)
+  assert.equal(count(events, 'DirectorIntentRecorded'), 0)
 })

@@ -8,16 +8,22 @@
 //!   Режиссёра: намерение `request_encounter` →
 //!   `AutonomousOrchestrator::run_intent` → `CreateEncounter` и `StartCombat`
 //!   в Rules Engine. Решает, пора ли, политика без модели
-//!   (`sk_story::campaign_loop_policy::scenario_arrival_encounter_intent`);
-//!   ключ `scenario-arrival:<место>` и метка в истории Режиссёра не дают
-//!   встрече выйти дважды ни при повторе, ни после перезапуска. Журнал целиком
-//!   не читается: состояние — голова хранилища, повтор — поиск по ключу.
-//!   Модель не зовётся.
+//!   (`sk_story::campaign_loop_policy::scenario_arrival_encounter_intent`,
+//!   граница — `authorize_director_step`; прежняя `authorize_director_intent`
+//!   не тронута). Ключ `scenario-arrival:<место>`, метка в истории Режиссёра
+//!   и метка в журнале (`DirectorIntentRecorded`) не дают встрече выйти
+//!   дважды ни при повторе, ни после перезапуска, ни после смены главы.
+//!   Приход без стадии (перезапуск между коммитами) догоняет толчок при
+//!   старте ([`nudge_on_startup`]). Журнал целиком не читается: состояние —
+//!   голова хранилища, повтор — поиск по ключу, история — события одного
+//!   типа. Модель не зовётся.
 //! - **Просьба к Режиссёру словами в `/api/narrate`** ([`narrate_director_request`]):
-//!   «давай подерёмся», «где тут враги», «дальше», «что дальше» — словарь
+//!   «давай подерёмся», «дальше», «что дальше» — словарь
 //!   `sk_scenario::director_requests`. Заявка идёт тем же шагом, что и
 //!   `POST /autonomy/advance`, а ответ — обычный ответ хода: строку Режиссёра
-//!   и реплику игрока пишет в летопись сам маршрут.
+//!   и реплику игрока пишет в летопись сам маршрут. «Где тут враги?» —
+//!   вопрос: ответ об опасностях места без боя ([`dangers_answer`]); драка в
+//!   месте сценария без своей встречи — честный отказ ([`no_fight_here`]).
 //! - **Строка Режиссёра без тупика** ([`director_line_without_stall`]): шаг,
 //!   после которого запасной рассказчик сказал бы «пока ничего не меняется»,
 //!   получает цель, путь дальше и подсказку, что сделать.
@@ -95,6 +101,14 @@ fn spawn_director_trigger(core: &Rc<GameCore>, campaign_id: &str, events: Vec<Va
     let _ = spawn_in_context(async move {
         let _guard = guard;
         let _span = sk_store::perf::span("director.trigger");
+        // Толчок при старте без коммита: координатор стадию без событий не
+        // применяет (`applies` ждёт `SceneAdvanced`), зависимость зовётся сама.
+        if events.is_empty() {
+            if let Err(message) = director_trigger_stage(&core, &campaign, &[]).await {
+                eprintln!("[Сказание] Стадия Режиссёра {campaign} при старте: {message}");
+            }
+            return;
+        }
         let loaded = match core.events.load(&campaign, &sk_store::LoadOptions::default()) {
             Ok(loaded) => loaded,
             Err(error) => {
@@ -276,6 +290,48 @@ pub fn director_line_without_stall(narration: &str, state: &Value) -> String {
     "Сюжет ждёт хода отряда: здесь всё, что было на виду, уже сделано. Осмотрите место внимательнее, расспросите здешних или выберите путь на карте мира.".to_string()
 }
 
+fn place_name(state: &Value) -> String {
+    ["/scene/location", "/scene/title"].iter().filter_map(|pointer| state.pointer(pointer).and_then(Value::as_str)).map(str::trim).find(|name| !name.is_empty()).unwrap_or("это место").to_string()
+}
+
+/// «Ближайшие неприятности — …» по открытым дорогам к местам сценария со
+/// своей встречей; пусто, если таких соседей нет.
+fn trouble_nearby_sentence(state: &Value) -> String {
+    let nearby = sk_scenario::campaign_scenario::scenario_trouble_nearby(state);
+    if nearby.is_empty() {
+        return String::new();
+    }
+    let names = nearby.iter().map(|name| format!("«{name}»")).collect::<Vec<_>>().join(", ");
+    format!("Ближайшие неприятности — {names}: туда ведёт дорога на карте мира.")
+}
+
+/// Просьба о драке в месте сценария без своей встречи (Штормберг, лагерь):
+/// честный отказ вместо пустого боя со случайными зверями посреди города.
+/// `None` — бой здесь собирать можно (место со встречей, логово, кампания без
+/// сценария).
+pub(crate) fn no_fight_here(state: &Value) -> Option<String> {
+    if !sk_scenario::campaign_scenario::scenario_place_without_trouble(state) {
+        return None;
+    }
+    let nearby = trouble_nearby_sentence(state);
+    let onward = if nearby.is_empty() { "Неприятности ждут за пределами этого места: выберите путь на карте мира.".to_string() } else { nearby };
+    Some(format!("Здесь драться не с кем: в «{}» нет врагов, а здешние — собеседники, не противники. {onward}", place_name(state)))
+}
+
+/// «Где тут враги?»: что отряд знает об опасностях места — без броска, без
+/// коммита и без боя — и как начать драку, если она нужна.
+pub(crate) fn dangers_answer(state: &Value) -> String {
+    let place = place_name(state);
+    let here = if sk_scenario::campaign_scenario::scenario_place_without_trouble(state) {
+        format!("Врагов на виду нет: «{place}» — спокойное место.")
+    } else {
+        let objective = state.pointer("/scene/objective").and_then(Value::as_str).map(str::trim).unwrap_or("");
+        if objective.is_empty() { "Врагов на виду нет, но место неспокойное: держитесь настороже.".to_string() } else { format!("Врагов на виду нет, но место неспокойное. Известно одно: {}.", objective.trim_end_matches('.')) }
+    };
+    let nearby = trouble_nearby_sentence(state);
+    [here, nearby, "Если хотите драки — скажите «ищем бой».".to_string()].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" ")
+}
+
 /// Ответ хода на просьбу к Режиссёру в `/api/narrate` или `None`, если заявка
 /// — не просьба к нему или сейчас её решает другой путь: бой идёт, на поле
 /// стоят враги, решение отряда открыто или ждёт продолжения, кампания
@@ -300,6 +356,16 @@ pub async fn narrate_director_request(core: &Rc<GameCore>, app: &Arc<AppState>, 
     }
     if !applicable(&loaded.state) || !applicable(room_state) {
         return Ok(None);
+    }
+    // Вопрос об опасностях и просьба о драке там, где драться не с кем, —
+    // ответ без коммита: мир не меняется, встреча не собирается.
+    let answer = match request {
+        DirectorRequest::Dangers => Some(dangers_answer(&loaded.state)),
+        DirectorRequest::Encounter => no_fight_here(&loaded.state),
+        DirectorRequest::Continue => None,
+    };
+    if let Some(narration) = answer {
+        return Ok(Some(director_turn_reply(narration, &loaded.state, Vec::new(), request)));
     }
     // Завершение прошлой встречи — та же одноразовая стадия, что и у
     // `/autonomy/advance`: сначала награда и итог, потом новый шаг.
