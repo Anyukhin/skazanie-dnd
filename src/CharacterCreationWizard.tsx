@@ -1638,7 +1638,8 @@ export function CharacterCreationWizard({
         <span>{support.explanation}</span>
       </div>
       <dl className="hw-facts">
-        <dt>{spell.level === 0 ? 'Заговор' : spellRules?.mode === 'spellbook' ? 'В книге' : spellRules?.mode === 'prepared' ? 'Подготовлено' : 'Взято'}</dt>
+        {/* «Заговор — нет» читалось как «это не заговор»: у заговора — «Выбран». */}
+        <dt>{spell.level === 0 ? 'Выбран' : spellRules?.mode === 'spellbook' ? 'В книге' : spellRules?.mode === 'prepared' ? 'Подготовлено' : 'Взято'}</dt>
         <dd>{(spellRules?.mode === 'prepared' && spell.level > 0 ? draft.preparedSpellIds : draft.knownSpellIds).includes(spell.id) ? 'да' : 'нет'}</dd>
         {spellRules?.mode === 'spellbook' && spell.level > 0 && <><dt>Подготовлено</dt><dd>{draft.preparedSpellIds.includes(spell.id) ? 'да' : 'нет'}</dd></>}
       </dl>

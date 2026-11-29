@@ -441,6 +441,8 @@ test('шаг магии есть только у класса, которому 
   assert.match(wizard, /const spell = \[\.\.\.cantrips, \.\.\.leveledSpells\]\.find\(\(entry\) => entry\.id === id\)/)
   assert.match(wizard, /\{spell\.name\}\{blocked \? ' · не в бою' : ''\}/)
   assert.match(wizard, /\['combat', 'Исполняются в бою'\]/)
+  // Панель заговора: «Выбран: да/нет», а не «Заговор — нет» (ревью UI-5).
+  assert.match(wizard, /<dt>\{spell\.level === 0 \? 'Выбран' : spellRules\?\.mode === 'spellbook' \? 'В книге'/u)
 })
 
 test('длинный боевой комплект раскладывается в два шага без потери вариантов каталога', () => {
