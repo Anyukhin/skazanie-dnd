@@ -269,7 +269,11 @@ test('мелочи мастера: имя первым, мастерство п�
   const choices = wizard.slice(wizard.indexOf("currentStep === 'proficiencies' && <div"))
   assert.ok(choices.indexOf('Классовые навыки') < choices.indexOf('<PhbCharacterOptions'), 'классовые выборы PHB — после навыков')
   assert.match(wizard, /wis: 'Мдр'/u)
-  assert.match(wizard, /key=\{skill\.id\} type="button" aria-pressed=\{draft\.classSkillIds\.includes\(skill\.id\)\}/u)
+  // Строка навыка: кнопка «Взять/Убрать» — настоящая кнопка с aria-pressed,
+  // навык от расы или предыстории — «Есть» и недоступен (§4.3).
+  assert.match(wizard, /<button type="button" aria-pressed=\{draft\.classSkillIds\.includes\(skill\.id\)\} className="hw-skill-action"/u)
+  assert.match(wizard, /elsewhere && !chosen\s*\? <button type="button" className="hw-skill-action" disabled[^>]*>Есть<\/button>/u)
+  assert.match(wizard, /role="tab"/u)
   assert.match(wizard, /recommendedStandardArray\(current\.classId, catalog\.ability_policy\.standard_array\)/u)
 })
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Check, ShieldCheck, X } from 'lucide-react'
 
@@ -20,7 +20,7 @@ import { astohanPilotTargetLevel, type AstohanPilotBuild } from './astohan-pilot
 import { pilotCreationChoicesFor } from './pilot-build-choices.mjs'
 import { pilotImportAlreadyStarted } from './pilot-import-state.mjs'
 import { ClassEmblem, SpeciesEmblem } from './character-creation/emblems'
-import { CLASS_COPY, FIGHTING_STYLE_COPY, ROLE_FILTERS, armorProficiencyLabel, skillHintFor, weaponProficiencyLabel } from './character-creation/copy'
+import { CLASS_COPY, FIGHTING_STYLE_COPY, ROLE_FILTERS, armorProficiencyLabel, skillHintFor, skillShortHintFor, weaponProficiencyLabel } from './character-creation/copy'
 import type { RoleFilter } from './character-creation/copy'
 import {
   abilityPreview,
@@ -29,6 +29,7 @@ import {
   clearCreationDraft,
   creationChecklist,
   creationDraftKey,
+  creationSkillSources,
   firstIncompleteStepIndex,
   goldLabel,
   isRolledAssignment,
@@ -40,6 +41,7 @@ import {
   dropDuplicateClassSkills,
   restoredStepId,
   sessionDraftStorage,
+  skillBonusPreview,
   startingPurchaseBudget,
   writeCreationDraft,
 } from './character-creation-draft.mjs'
@@ -89,6 +91,9 @@ const ABILITY_HINTS: Record<(typeof abilityIds)[number], string> = {
 type CreationStepId = 'class' | 'race' | 'background' | 'abilities' | 'proficiencies' | 'equipment' | 'magic' | 'identity'
 const CREATION_STEP_IDS: readonly CreationStepId[] = ['class', 'race', 'background', 'abilities', 'proficiencies', 'equipment', 'magic', 'identity']
 type SpeciesOption = CharacterCreationCatalog['ability_policy']['species_options'][number]
+type ProficiencyTab = 'skills' | 'features' | 'tools'
+/** Откуда владение навыком — подпись в строке навыка и в панели. */
+const SKILL_SOURCE_LABELS: Record<string, string> = { class: 'класс', species: 'раса', background: 'предыстория', other: 'другое' }
 type RaceChoice = { id: string; raceId: string; label: string; option: SpeciesOption; subraces: SpeciesOption[] }
 
 /**
@@ -372,6 +377,7 @@ export function CharacterCreationWizard({
   }, [busy, onClose])
   const [spellSearch, setSpellSearch] = useState('')
   const [roleFilter, setRoleFilter] = useState<RoleFilter | 'all'>('all')
+  const [profTab, setProfTab] = useState<ProficiencyTab>('skills')
   const classOption = catalog.classes.find((entry) => entry.id === draft.classId) ?? catalog.classes[0]
   const speciesOption = catalog.ability_policy.species_options.find((entry) => entry.id === draft.speciesOptionId)
   const raceChoices = useMemo(() => raceChoicesFor(catalog.ability_policy.species_options), [catalog])
@@ -472,6 +478,9 @@ export function CharacterCreationWizard({
   }, [abilityRollCount, draft.abilityMethod])
   const currentStep = step
   useEffect(() => { mainRef.current?.scrollTo({ top: 0 }) }, [currentStep])
+  // Вкладка владений — состояние экрана, не черновика: на шаг входят с навыков.
+  useEffect(() => { setProfTab('skills') }, [currentStep])
+  useEffect(() => { mainRef.current?.scrollTo({ top: 0 }) }, [profTab])
   const currentStepIndex = Math.max(0, steps.findIndex((entry) => entry.id === currentStep))
   const furthestStepIndex = Math.max(0, steps.findIndex((entry) => entry.id === furthestStep))
 
@@ -635,6 +644,18 @@ export function CharacterCreationWizard({
     hitPointBonus, initiativeBonus,
     spellcastingAbility: castingAbility ?? null, primaryAbility: PRIMARY_ABILITY[draft.classId] ?? null,
   })
+  /* Бонусы навыков и пассивное восприятие — по тем же источникам, что лист
+     после импорта (сверка — тест «бонусы навыков … совпадают с листом»). */
+  const skillSources = creationSkillSources({
+    classSkillIds: draft.classSkillIds, species: speciesOption ?? null, speciesChoices: draft.speciesChoices,
+    backgroundSkillIds: selectedBackground?.skillProficiencies ?? [], replacementSkillIds: replacementSkills,
+    classChoices: draft.phb.classChoices, feat: speciesOption?.id === 'human-variant' ? draft.phb.feat ?? null : null,
+  })
+  const skillPreview = skillBonusPreview({
+    abilities: finalAbilities, skills: allSkills, sources: skillSources,
+    expertise: classPreview?.ok ? classPreview.benefits?.expertise ?? [] : [],
+    passivePerceptionBonus: featPreview?.ok ? featPreview.benefits?.passive_skill_bonuses?.perception ?? 0 : 0,
+  })
 
   /**
    * §4.3 UI-5: навык класса, который уже дают раса или предыстория, выбор не
@@ -789,7 +810,14 @@ export function CharacterCreationWizard({
     const abilities = { ...draft.abilities }
     order.forEach((ability, index) => { abilities[ability] = scores[index] ?? scores[scores.length - 1] })
 
-    const rolledSkills = pickMany(entry.class_skills?.options ?? [], entry.class_skills?.choice_count ?? 0)
+    // §4.3: навык, который уже дают раса или предыстория, классовый выбор не тратит.
+    const rolledSpeciesChoices = defaultChoiceRecord(species?.choice_groups)
+    const rolledElsewhere = new Set([
+      ...arrayStrings(species?.mechanics?.skill_proficiencies),
+      ...(species?.choice_groups ?? []).filter((group) => group.kind === 'skill').flatMap((group) => rolledSpeciesChoices[group.id] ?? []),
+      ...(rolledBackground?.skillProficiencies ?? []),
+    ].map((id) => id.replaceAll('-', '_')))
+    const rolledSkills = pickMany((entry.class_skills?.options ?? []).filter((skill) => !rolledElsewhere.has(skill.id.replaceAll('-', '_'))), entry.class_skills?.choice_count ?? 0)
     const rolledFeatures = (entry.feature_choice_groups ?? [])
       .flatMap((group) => pickMany(group.options, group.choiceCount))
     const rolledSubclass = entry.subclass_level === 1 ? (entry.id === 'cleric' ? 'Домен жизни' : entry.subclasses[0]?.name ?? '') : ''
@@ -799,7 +827,6 @@ export function CharacterCreationWizard({
           : entry.id === 'ranger' ? { favored_enemy: { type: 'undead', language: null }, natural_explorer: 'forest' }
             : entry.id === 'sorcerer' ? { draconic_ancestry: 'red' } : {}
     const rolledBackgroundTools = pickMany(rolledBackground?.toolChoice?.options ?? [], rolledBackground?.toolChoice?.count ?? 0).map((tool) => tool.id)
-    const rolledSpeciesChoices = defaultChoiceRecord(species?.choice_groups)
     const rolledTools = [
       ...(catalog.phb?.classes.find((klass) => klass.id === entry.id)?.tool_proficiencies ?? []),
       ...arrayStrings(rolledClassChoices.instruments), ...(entry.id === 'monk' ? ['smiths_tools'] : []),
@@ -1340,6 +1367,89 @@ export function CharacterCreationWizard({
     </>
   }
 
+  /* Владения разбиты на вкладки: навыки, умения класса, инструменты и языки.
+     Вкладка показывается, только если на ней есть что выбрать. */
+  const speciesSkillGroups = speciesChoiceGroups.filter((group) => group.kind === 'skill')
+  const speciesOtherGroups = speciesChoiceGroups.filter((group) => group.kind !== 'skill')
+  const groupReady = (group: (typeof speciesChoiceGroups)[number]) => (draft.speciesChoices[group.id] ?? []).length === group.count
+  const featuresChosen = featureGroups.reduce((sum, group) => sum + group.options.filter((option) => draft.selectedFeatureIds.includes(option.id)).length, 0)
+  const featuresTotal = featureGroups.reduce((sum, group) => sum + group.choiceCount, 0)
+  /* Есть ли что выбрать в PhbCharacterOptions: те же ветки, что у него самого —
+     инструменты барда и монаха, враг и местность следопыта, мастерство плута,
+     выборы подкласса 1 уровня и черта вариантного человека. */
+  const phbHasChoices = Boolean(catalog.phb) && (speciesOption?.id === 'human-variant'
+    || ['bard', 'monk', 'ranger', 'rogue'].includes(draft.classId) || classOption?.subclass_level === 1)
+  // Проверка PHB смотрит и навыки: пока они не добраны, вкладку умений не винить.
+  const classChoicesReady = (classPreview?.ok ?? true) || (skillRule ? draft.classSkillIds.length !== skillRule.choice_count : false)
+  const profTabs: Array<{ id: ProficiencyTab; label: string; counter: string; ready: boolean }> = [
+    {
+      id: 'skills', label: 'Навыки',
+      counter: `${draft.classSkillIds.length} из ${skillRule?.choice_count ?? 0}`,
+      ready: (!skillRule || draft.classSkillIds.length === skillRule.choice_count) && replacementSkills.length === replacementCount && speciesSkillGroups.every(groupReady),
+    },
+    ...(classOption?.subclass_level === 1 || featureGroups.length > 0 || phbHasChoices ? [{
+      id: 'features' as const, label: featureGroups.length === 1 ? featureGroups[0].name : 'Умения класса',
+      counter: featuresTotal > 0 ? `${featuresChosen} из ${featuresTotal}` : classChoicesReady && (classOption?.subclass_level !== 1 || draft.subclass) ? 'готово' : 'выбрать',
+      ready: featuresChosen === featuresTotal && (classOption?.subclass_level !== 1 || Boolean(draft.subclass)) && classChoicesReady && (speciesOption?.id !== 'human-variant' || Boolean(featPreview?.ok)),
+    }] : []),
+    ...(speciesOtherGroups.length > 0 || replacementToolCount > 0 ? [{
+      id: 'tools' as const, label: 'Инструменты и языки',
+      counter: speciesOtherGroups.every(groupReady) && replacementTools.length === replacementToolCount ? 'готово' : 'выбрать',
+      ready: speciesOtherGroups.every(groupReady) && replacementTools.length === replacementToolCount,
+    }] : []),
+  ]
+  const activeProfTab: ProficiencyTab = profTabs.some((tab) => tab.id === profTab) ? profTab : 'skills'
+  const activeProfTabIndex = Math.max(0, profTabs.findIndex((tab) => tab.id === activeProfTab))
+  const nextProfTab = currentStep === 'proficiencies' ? profTabs[activeProfTabIndex + 1] : undefined
+  const previousProfTab = currentStep === 'proficiencies' && activeProfTabIndex > 0 ? profTabs[activeProfTabIndex - 1] : undefined
+
+  /** Выбор группы вида (навыки полуэльфа, языки, родословная): кнопки aria-pressed. */
+  const renderSpeciesChoiceGroup = (group: (typeof speciesChoiceGroups)[number]) => <section key={group.id} className="hw-panel" aria-label={group.label}>
+    <header><b>{group.label}</b><span aria-live="polite">{(draft.speciesChoices[group.id] ?? []).length} из {group.count}</span></header>
+    <div className={group.options.some((option) => option.damage_type) ? 'hw-choice-grid' : 'hw-filters'}>{group.options.map((option) => {
+      const selected = (draft.speciesChoices[group.id] ?? []).includes(option.id)
+      const detail = option.damage_type ? `${option.shape === 'line' ? 'Линия' : 'Конус'} · ${option.distance_feet} фт. · ${option.damage_type}` : ''
+      return <button
+        key={option.id}
+        type="button"
+        className={detail ? 'hw-card' : 'hw-chip'}
+        aria-pressed={selected}
+        disabled={group.kind === 'language' && !selected && ((speciesOption?.languages ?? []).includes(option.id) || draft.backgroundLanguages.includes(option.id))}
+        onClick={() => toggleCatalogChoice('speciesChoices', group.id, option.id, group.count)}
+      >{detail ? <><b>{option.label}</b><small>{detail}</small></> : option.label}</button>
+    })}</div>
+  </section>
+
+  /** Владения: навыки по источникам с бонусами, пассивное восприятие, что осталось. */
+  const renderProficienciesAside = (): ReactNode => {
+    const proficient = allSkills.filter((skill) => skillPreview.skills[skill.id]?.proficient)
+    const bySource = (source: string) => proficient.filter((skill) => skillPreview.skills[skill.id]?.sources[0] === source)
+      .map((skill) => `${skill.name} ${signed(skillPreview.skills[skill.id].total)}`)
+    const rows: Array<[string, string[]]> = [
+      [`Класс · ${draft.classSkillIds.length} из ${skillRule?.choice_count ?? 0}`, bySource('class')],
+      ['Раса', bySource('species')],
+      ['Предыстория', bySource('background')],
+      ['Другое', bySource('other')],
+    ]
+    const left = profTabs.filter((tab) => !tab.ready)
+    return <>
+      <span className="hw-kicker">ВЛАДЕНИЯ ГЕРОЯ · {proficient.length} {plural(proficient.length, ['НАВЫК', 'НАВЫКА', 'НАВЫКОВ'])}</span>
+      <dl className="hw-facts hw-sources">
+        {rows.filter(([, names], index) => index === 0 || names.length > 0).map(([label, names]) => <Fragment key={label}><dt>{label}</dt><dd>{names.join(', ') || '—'}</dd></Fragment>)}
+      </dl>
+      <dl className="hw-facts hw-preview">
+        <dt>Пассивное восприятие</dt><dd><b>{skillPreview.passivePerception}</b></dd>
+      </dl>
+      <div className="hw-block">
+        <b className="hw-block-title">Осталось на этом шаге</b>
+        {left.length
+          ? <ul className="hw-list-box">{left.map((tab) => <li key={tab.id}><span>{tab.label}</span><b>{tab.counter}</b></li>)}</ul>
+          : <p className="hw-caption">Всё выбрано.</p>}
+      </div>
+      <p className="hw-caption">Число слева от навыка — итоговый бонус проверки: модификатор характеристики и мастерство {signed(levelOnePreview.proficiency)}. Предварительно — лист при создании пересчитает сервер.</p>
+    </>
+  }
+
   /** Главные характеристики класса: из каталога PHB, иначе ведущая из подсказок мастера. */
   const primaryAbilitiesFor = (classId: string): Array<(typeof abilityIds)[number]> => {
     const fromCatalog = catalog.phb?.classes.find((entry) => entry.id === classId)?.primary_abilities
@@ -1387,7 +1497,7 @@ export function CharacterCreationWizard({
 
   /* Правая панель — подробности текущего шага; итог героя целиком живёт на
      последнем шаге. Пока у шага нет своей панели, здесь краткий итог. */
-  const renderAside = (): ReactNode => currentStep === 'class' ? renderClassAside() : currentStep === 'race' ? renderRaceAside() : currentStep === 'background' ? renderBackgroundAside() : currentStep === 'abilities' ? renderAbilitiesAside() : <>
+  const renderAside = (): ReactNode => currentStep === 'class' ? renderClassAside() : currentStep === 'race' ? renderRaceAside() : currentStep === 'background' ? renderBackgroundAside() : currentStep === 'abilities' ? renderAbilitiesAside() : currentStep === 'proficiencies' ? renderProficienciesAside() : <>
     <span className="hw-kicker">ИТОГ ГЕРОЯ</span>
     <h3 className="hw-aside-title">{draft.character.trim() || 'Безымянный герой'}</h3>
     <dl className="hw-facts">
@@ -1740,47 +1850,87 @@ export function CharacterCreationWizard({
               </section>
             })}</div>
           </>}
-          {currentStep === 'proficiencies' && <div className="creation-choices">
-            {classOption?.subclass_level === 1 && <section className="creation-form">
-              <label>Подкласс первого уровня<select value={draft.subclass} onChange={(event) => patch('subclass', event.target.value)}>
-                <option value="">Выберите подкласс</option>
-                {classOption.subclasses.map((subclass) => <option key={subclass.id} value={subclass.name}>{subclass.name}</option>)}
-              </select></label>
-              <p>Выбор сохраняется в листе. Автоматическое исполнение особенностей подкласса пока частичное.</p>
-            </section>}
-            {speciesChoiceGroups.map((group) => <section key={group.id} className="creation-choice-group">
-              <header><span>{group.label}</span><b aria-live="polite">{(draft.speciesChoices[group.id] ?? []).length}/{group.count}</b></header>
-              <div>{group.options.map((option) => {
-                const selected = (draft.speciesChoices[group.id] ?? []).includes(option.id)
-                return <button
-                  key={option.id}
-                  type="button"
-                  className={selected ? 'selected' : ''}
-                  aria-pressed={selected}
-                  disabled={group.kind === 'language' && !selected && ((speciesOption?.languages ?? []).includes(option.id) || draft.backgroundLanguages.includes(option.id))}
-                  onClick={() => toggleCatalogChoice('speciesChoices', group.id, option.id, group.count)}
-                ><Check size={13} /><span><b>{option.label}</b>{option.damage_type && <small>{option.shape === 'line' ? 'Линия' : 'Конус'} · {option.distance_feet} фт. · {option.damage_type}</small>}</span></button>
-              })}</div>
-            </section>)}
-            <section><header><span>Классовые навыки</span><b>{draft.classSkillIds.length}/{skillRule?.choice_count ?? 0}</b></header><div>{skillRule?.options.map((skill) => <button key={skill.id} type="button" aria-pressed={draft.classSkillIds.includes(skill.id)} className={draft.classSkillIds.includes(skill.id) ? 'selected' : ''} aria-label={`${skill.name}: ${skillHintFor(skill.id) || abilityLabels[skill.ability]}`} onClick={() => toggleSkill(skill.id)}><Check size={13} /><span><b>{skill.name}</b><small>{abilityLabels[skill.ability]}</small>{skillHintFor(skill.id) && <i>{skillHintFor(skill.id)}</i>}</span></button>)}</div></section>
-            {replacementCount > 0 && <section aria-label="Замена повторяющихся навыков">
-              <header><span>Замена повторяющихся навыков</span><b>{replacementSkills.length}/{replacementCount}</b></header>
-              <p>Раса, класс или предыстория дают одинаковое владение. Выберите другой навык взамен каждого повтора.</p>
-              <div>{allSkills.filter((skill) => !knownSkills.has(skill.id)).map((skill) => <button
-                key={skill.id} type="button" aria-pressed={replacementSkills.includes(skill.id)}
-                className={replacementSkills.includes(skill.id) ? 'selected' : ''}
-                onClick={() => patch('backgroundReplacementSkills', toggleBounded(replacementSkills, skill.id, replacementCount))}
-              ><Check size={13} />{skill.name}</button>)}</div>
-            </section>}
-            {featureGroups.map((group) => <section key={group.id}><header><span>{group.name}</span><b>{group.options.filter((option) => draft.selectedFeatureIds.includes(option.id)).length}/{group.choiceCount}</b></header><div>{group.options.map((option) => <button key={option.id} type="button" aria-pressed={draft.selectedFeatureIds.includes(option.id)} className={draft.selectedFeatureIds.includes(option.id) ? 'selected' : ''} aria-label={FIGHTING_STYLE_COPY[option.id] ? `${option.name}: ${FIGHTING_STYLE_COPY[option.id]}` : option.name} title={FIGHTING_STYLE_COPY[option.id]} onClick={() => toggleFeature(group, option.id)}><Check size={13} />{option.name}{FIGHTING_STYLE_COPY[option.id] && <small>{FIGHTING_STYLE_COPY[option.id]}</small>}</button>)}</div></section>)}
-            {/* Классовые выборы PHB идут после навыков: мастерство плута
-                выбирается из уже взятых владений, а прежде стояло выше них. */}
-            {catalog.phb && <PhbCharacterOptions catalog={catalog.phb} classId={draft.classId} subclass={draft.subclass}
-              abilities={preFeatAbilities} knownSkillIds={[...knownSkills, ...replacementSkills]} knownToolIds={[...knownTools, ...replacementTools]}
-              variantHuman={speciesOption?.id === 'human-variant'} value={draft.phb} onChange={(value) => patch('phb', value)} />}
-            {replacementToolCount > 0 && <section aria-label="Замена повторяющихся инструментов"><header><span>Замена повторяющихся инструментов</span><b>{replacementTools.length}/{replacementToolCount}</b></header><div>
-              {catalog.phb?.tools.filter((tool) => !knownTools.has(tool.id)).map((tool) => <button key={tool.id} type="button" aria-pressed={replacementTools.includes(tool.id)} className={replacementTools.includes(tool.id) ? 'selected' : ''} onClick={() => patch('backgroundReplacementTools', toggleBounded(replacementTools, tool.id, replacementToolCount))}>{tool.label ?? tool.name}</button>)}
-            </div></section>}
+          {currentStep === 'proficiencies' && <div className="hw-proficiencies">
+            {profTabs.length > 1 && <div className="hw-tabs hw-tabs-wide" role="tablist" aria-label="Разделы владений">
+              {profTabs.map((tab) => <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                id={`hw-prof-tab-${tab.id}`}
+                aria-controls="hw-prof-panel"
+                className="hw-tab"
+                aria-selected={activeProfTab === tab.id}
+                onClick={() => setProfTab(tab.id)}
+              >{tab.label}<small aria-live="polite" className={tab.ready ? 'ready' : ''}>{tab.counter}</small></button>)}
+            </div>}
+            <div id="hw-prof-panel" role={profTabs.length > 1 ? 'tabpanel' : undefined} aria-labelledby={profTabs.length > 1 ? `hw-prof-tab-${activeProfTab}` : undefined} className="hw-prof-panel">
+            {activeProfTab === 'skills' && <>
+              {skillRule && <p className="hw-method-note">{classOption?.label} берёт {skillRule.choice_count} {plural(skillRule.choice_count, ['навык', 'навыка', 'навыков'])} из {skillRule.options.length}. Навык, который уже дали раса или предыстория, отмечен «есть» и выбор не тратит.</p>}
+              {speciesChoiceGroups.filter((group) => group.kind === 'skill').map((group) => renderSpeciesChoiceGroup(group))}
+              <section className="hw-skill-table" aria-label="Классовые навыки">
+                <header className="hw-skill-legend"><b>Классовые навыки <span className="hw-count" aria-live="polite">{draft.classSkillIds.length} из {skillRule?.choice_count ?? 0}</span></b>
+                  <span><i className="src-class" />класс</span><span><i className="src-species" />раса</span><span><i className="src-background" />предыстория</span><span><i className="src-other" />другое</span>
+                </header>
+                <div className="hw-skill-groups">{abilityIds.filter((ability) => allSkills.some((skill) => skill.ability === ability)).map((ability) => <div key={ability} className="hw-skill-group">
+                  <h4>{abilityLabels[ability]} <small>модификатор {signed(abilityModifier(finalAbilities[ability] || 10))}</small></h4>
+                  {allSkills.filter((skill) => skill.ability === ability).map((skill) => {
+                    const bonus = skillPreview.skills[skill.id]
+                    const source = bonus?.sources[0]
+                    const inClassList = Boolean(skillRule?.options.some((option) => option.id === skill.id))
+                    const chosen = draft.classSkillIds.includes(skill.id)
+                    const elsewhere = Boolean(bonus?.sources.some((entry) => entry !== 'class'))
+                    const full = draft.classSkillIds.length >= (skillRule?.choice_count ?? 0)
+                    return <div key={skill.id} className={`hw-skill-row${bonus?.proficient ? ' proficient' : ''}`}>
+                      <b className="hw-skill-bonus">{bonus ? signed(bonus.total) : '—'}</b>
+                      <span className="hw-skill-name"><b>{skill.name}{bonus?.expertise && <em> · мастерство</em>}</b><small>{skillShortHintFor(skill.id)}</small></span>
+                      {source ? <span className={`hw-source src-${source}`}>{SKILL_SOURCE_LABELS[source]}</span> : <span />}
+                      {inClassList && (elsewhere && !chosen
+                        ? <button type="button" className="hw-skill-action" disabled aria-label={`${skill.name}: уже есть — ${SKILL_SOURCE_LABELS[source ?? "other"]}`}>Есть</button>
+                        : <button type="button" aria-pressed={draft.classSkillIds.includes(skill.id)} className="hw-skill-action" disabled={!chosen && full} aria-label={chosen ? `Убрать навык: ${skill.name}` : full ? `Взять навык (сначала уберите один): ${skill.name}` : `Взять навык: ${skill.name}`} title={skillHintFor(skill.id) || undefined} onClick={() => toggleSkill(skill.id)}>{chosen ? 'Убрать' : 'Взять'}</button>)}
+                    </div>
+                  })}
+                </div>)}</div>
+              </section>
+              {replacementCount > 0 && <section className="hw-panel" aria-label="Замена повторяющихся навыков">
+                <header><b>Замена повторяющихся навыков</b><span aria-live="polite">{replacementSkills.length} из {replacementCount}</span></header>
+                <p className="hw-caption">Раса и предыстория дают одинаковое владение. Выберите другой навык взамен каждого повтора.</p>
+                <div className="hw-filters">{allSkills.filter((skill) => !knownSkills.has(skill.id)).map((skill) => <button
+                  key={skill.id} type="button" className="hw-chip" aria-pressed={replacementSkills.includes(skill.id)}
+                  onClick={() => patch('backgroundReplacementSkills', toggleBounded(replacementSkills, skill.id, replacementCount))}
+                >{skill.name}</button>)}</div>
+              </section>}
+            </>}
+            {activeProfTab === 'features' && <>
+              {classOption?.subclass_level === 1 && <section className="hw-panel" aria-label="Подкласс первого уровня">
+                <header><b>Подкласс первого уровня</b><span aria-live="polite">{draft.subclass ? 'выбран' : 'выберите один'}</span></header>
+                <div className="hw-choice-grid" role="radiogroup" aria-label="Подкласс">{classOption.subclasses.map((subclass) => <button
+                  key={subclass.id} type="button" role="radio" className="hw-card" aria-checked={draft.subclass === subclass.name}
+                  onClick={() => patch('subclass', subclass.name)}
+                ><b>{subclass.name}</b></button>)}</div>
+                <p className="hw-caption">Выбор сохраняется в листе. Автоматическое исполнение особенностей подкласса пока частичное.</p>
+              </section>}
+              {featureGroups.map((group) => <section key={group.id} className="hw-panel" aria-label={group.name}>
+                <header><b>{group.name}</b><span aria-live="polite">{group.options.filter((option) => draft.selectedFeatureIds.includes(option.id)).length} из {group.choiceCount}</span></header>
+                <div className="hw-choice-grid">{group.options.map((option) => <button
+                  key={option.id} type="button" className="hw-card" aria-pressed={draft.selectedFeatureIds.includes(option.id)}
+                  aria-label={FIGHTING_STYLE_COPY[option.id] ? `${option.name}: ${FIGHTING_STYLE_COPY[option.id]}` : option.name}
+                  onClick={() => toggleFeature(group, option.id)}
+                ><b>{option.name}</b>{FIGHTING_STYLE_COPY[option.id] && <small>{FIGHTING_STYLE_COPY[option.id]}</small>}</button>)}</div>
+              </section>)}
+              {/* Классовые выборы PHB идут после навыков: мастерство плута
+                  выбирается из уже взятых владений, а прежде стояло выше них. */}
+              {catalog.phb && phbHasChoices && <PhbCharacterOptions catalog={catalog.phb} classId={draft.classId} subclass={draft.subclass}
+                abilities={preFeatAbilities} knownSkillIds={[...knownSkills, ...replacementSkills]} knownToolIds={[...knownTools, ...replacementTools]}
+                variantHuman={speciesOption?.id === 'human-variant'} value={draft.phb} onChange={(value) => patch('phb', value)} />}
+            </>}
+            {activeProfTab === 'tools' && <>
+              {speciesChoiceGroups.filter((group) => group.kind !== 'skill').map((group) => renderSpeciesChoiceGroup(group))}
+              {replacementToolCount > 0 && <section className="hw-panel" aria-label="Замена повторяющихся инструментов">
+                <header><b>Замена повторяющихся инструментов</b><span aria-live="polite">{replacementTools.length} из {replacementToolCount}</span></header>
+                <div className="hw-filters">{catalog.phb?.tools.filter((tool) => !knownTools.has(tool.id)).map((tool) => <button key={tool.id} type="button" className="hw-chip" aria-pressed={replacementTools.includes(tool.id)} onClick={() => patch('backgroundReplacementTools', toggleBounded(replacementTools, tool.id, replacementToolCount))}>{tool.label ?? tool.name}</button>)}</div>
+              </section>}
+            </>}
+            </div>
           </div>}
           {currentStep === 'equipment' && <div className="creation-equipment-groups">
             {catalog.phb && <label className="creation-form">Стартовое снаряжение<select value={draft.equipmentMode} onChange={(event) => patch('equipmentMode', event.target.value as 'standard' | 'wealth')}><option value="standard">Наборы класса и предыстории</option><option value="wealth">Стартовое богатство и покупки</option></select></label>}
@@ -1917,8 +2067,10 @@ export function CharacterCreationWizard({
               type="button"
               onClick={rollRandomHero}
             >Случайный герой</button>
-            <button type="button" className="hw-btn" disabled={currentStepIndex === 0 || busy} onClick={() => { setError(''); setStep((current) => steps[Math.max(0, steps.findIndex((entry) => entry.id === current) - 1)]?.id ?? current) }}>Назад</button>
-            {nextStepEntry
+            <button type="button" className="hw-btn" disabled={currentStepIndex === 0 || busy} onClick={() => { setError(''); if (previousProfTab) return setProfTab(previousProfTab.id); setStep((current) => steps[Math.max(0, steps.findIndex((entry) => entry.id === current) - 1)]?.id ?? current) }}>Назад</button>
+            {nextProfTab
+              ? <button type="button" className="hw-btn primary" onClick={() => { setError(''); setProfTab(nextProfTab.id) }}>Дальше: {nextProfTab.label.toLocaleLowerCase('ru')}</button>
+              : nextStepEntry
               ? <button type="button" className="hw-btn primary" onClick={next}>Дальше: {nextStepEntry.title.toLocaleLowerCase('ru')}</button>
               : <button type="button" className="hw-btn primary" disabled={busy} onClick={() => { void submit() }}><ShieldCheck size={16} />{busy ? (selectedPilotBuild ? 'Готовим лист…' : 'Создаём героя…') : 'Создать героя'}</button>}
           </div>
