@@ -71,7 +71,7 @@ use sk_social::npc_social::npc_profile_at_world_time;
 use sk_society::campaign_stories::{campaign_mode_for, PERSISTENT_WORLD_OBJECTIVE};
 use sk_store::executor::Journal;
 use sk_store::{CommitRequest, CommitResult, EventStore, LoadOptions, Loaded, StoreError, StoreResult};
-use sk_story::campaign_loop_policy::{assemble_social_npc, authorize_director_intent, completed_downtime, director_progress_fingerprint, next_world_map_destination, pacing_for_director_intent, plan_server_travel};
+use sk_story::campaign_loop_policy::{assemble_social_npc, authorize_director_step, completed_downtime, director_progress_fingerprint, next_world_map_destination, pacing_for_director_intent, plan_server_travel};
 use sk_story::intent_parser::classify_free_action_kind;
 use sk_tactical::scene_interactions::{nearest_scene_object_command_with_scenario, scene_interaction_narration};
 use sk_tactics::party_tactics::{plan_hero_reaction, plan_hero_turn};
@@ -1710,7 +1710,7 @@ impl AutonomousCampaignOrchestrator {
             None => {
                 let mut context = Map::new();
                 context.insert("playerAction".into(), player_action.cloned().unwrap_or_else(|| str_value("")));
-                authorize_director_intent(&loaded.state, Some(&proposed), Some(&object(context)))?
+                authorize_director_step(&loaded.state, Some(&proposed), Some(&object(context)))?
             }
         };
         let intent = authorization.get("intent").cloned().unwrap_or(Value::Null);

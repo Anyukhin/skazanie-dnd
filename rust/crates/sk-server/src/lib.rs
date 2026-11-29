@@ -40,6 +40,7 @@ pub mod command_guard;
 pub mod config;
 pub mod content_check;
 pub mod core;
+pub mod director_acts;
 pub mod director_transition;
 pub mod dispatch;
 pub mod error;
