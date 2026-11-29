@@ -908,10 +908,15 @@ export function CharacterCreationWizard({
 
   /** Шаг кнопок −/+ покупки за очки; недоступный шаг объясняет причину. */
   const stepAbility = (ability: keyof CharacterAbilityScores, delta: 1 | -1) => {
+    // Причина отказа — по снимку для подписи; сам шаг и бюджет проверяются
+    // заново от текущего черновика, чтобы два щелчка подряд не превысили 27.
     const step = pointBuyStep({ scores: draft.abilities, ability, delta, costs: pointBuyCosts, budget: pointBuyBudget })
     if (!step.ok) return setError(step.reason)
     setError('')
-    setDraft((current) => ({ ...current, abilitiesCustomized: true, abilities: { ...current.abilities, [ability]: step.score } }))
+    setDraft((current) => {
+      const fresh = pointBuyStep({ scores: current.abilities, ability, delta, costs: pointBuyCosts, budget: pointBuyBudget })
+      return fresh.ok ? { ...current, abilitiesCustomized: true, abilities: { ...current.abilities, [ability]: fresh.score } } : current
+    })
   }
 
   const assignAbility = (ability: keyof CharacterAbilityScores, score: number) => {
@@ -941,20 +946,33 @@ export function CharacterCreationWizard({
     return values.length < maximum ? [...values, id] : values
   }
 
+  /* Быстрые переключатели считают выбор от текущего черновика (setDraft с
+     функцией): два щелчка в одном тике оба доходят до состояния. Снимок
+     draft из замыкания нужен только для подписи отказа. */
   const toggleSkill = (id: string) => {
     if (!skillRule) return
-    const next = toggleBounded(draft.classSkillIds, id, skillRule.choice_count)
-    if (next === draft.classSkillIds) setError(`Можно выбрать ${skillRule.choice_count} ${plural(skillRule.choice_count, ['навык', 'навыка', 'навыков'])}.`)
-    else patch('classSkillIds', next)
+    const limit = skillRule.choice_count
+    if (toggleBounded(draft.classSkillIds, id, limit) === draft.classSkillIds) setError(`Можно выбрать ${limit} ${plural(limit, ['навык', 'навыка', 'навыков'])}.`)
+    else setError('')
+    setDraft((current) => {
+      const next = toggleBounded(current.classSkillIds, id, limit)
+      return next === current.classSkillIds ? current : { ...current, classSkillIds: next }
+    })
   }
 
   const toggleFeature = (group: (typeof featureGroups)[number], id: string) => {
     const groupIds = new Set(group.options.map((option) => option.id))
-    const other = draft.selectedFeatureIds.filter((value) => !groupIds.has(value))
-    const selected = draft.selectedFeatureIds.filter((value) => groupIds.has(value))
-    const next = toggleBounded(selected, id, group.choiceCount)
-    if (next === selected) setError(`${group.name}: можно выбрать ${group.choiceCount}.`)
-    else patch('selectedFeatureIds', [...other, ...next])
+    const pick = (ids: string[]) => {
+      const selected = ids.filter((value) => groupIds.has(value))
+      const next = toggleBounded(selected, id, group.choiceCount)
+      return next === selected ? null : [...ids.filter((value) => !groupIds.has(value)), ...next]
+    }
+    if (!pick(draft.selectedFeatureIds)) setError(`${group.name}: можно выбрать ${group.choiceCount}.`)
+    else setError('')
+    setDraft((current) => {
+      const next = pick(current.selectedFeatureIds)
+      return next ? { ...current, selectedFeatureIds: next } : current
+    })
   }
 
   const toggleSpell = (id: string, prepare = false) => {
@@ -965,9 +983,12 @@ export function CharacterCreationWizard({
     const spell = [...cantrips, ...leveledSpells].find((entry) => entry.id === id)
     if (!spell) return
     if (prepare) {
-      const next = toggleBounded(draft.preparedSpellIds, id, preparedLimit)
-      if (next === draft.preparedSpellIds) setError(`Можно подготовить не больше ${preparedLimit} заклинаний.`)
-      else patch('preparedSpellIds', next)
+      if (toggleBounded(draft.preparedSpellIds, id, preparedLimit) === draft.preparedSpellIds) setError(`Можно подготовить не больше ${preparedLimit} заклинаний.`)
+      else setError('')
+      setDraft((current) => {
+        const next = toggleBounded(current.preparedSpellIds, id, preparedLimit)
+        return next === current.preparedSpellIds ? current : { ...current, preparedSpellIds: next }
+      })
       return
     }
     const category = spell.level === 0 ? cantrips : leveledSpells
@@ -979,14 +1000,19 @@ export function CharacterCreationWizard({
           ? bookLimit
           : 0
     const categoryIds = new Set(category.map((entry) => entry.id))
-    const selected = draft.knownSpellIds.filter((value) => categoryIds.has(value))
-    const other = draft.knownSpellIds.filter((value) => !categoryIds.has(value))
-    const next = toggleBounded(selected, id, maximum)
-    if (next === selected) setError(`Больше ${maximum} выбрать нельзя.`)
-    else {
-      patch('knownSpellIds', [...other, ...next])
-      if (!next.includes(id)) patch('preparedSpellIds', draft.preparedSpellIds.filter((value) => value !== id))
+    const pick = (ids: string[]) => {
+      const selected = ids.filter((value) => categoryIds.has(value))
+      const next = toggleBounded(selected, id, maximum)
+      return next === selected ? null : { known: [...ids.filter((value) => !categoryIds.has(value)), ...next], dropped: !next.includes(id) }
     }
+    if (!pick(draft.knownSpellIds)) setError(`Больше ${maximum} выбрать нельзя.`)
+    else setError('')
+    setDraft((current) => {
+      const result = pick(current.knownSpellIds)
+      if (!result) return current
+      // Убранное из книги или списка уходит и из подготовленных.
+      return { ...current, knownSpellIds: result.known, preparedSpellIds: result.dropped ? current.preparedSpellIds.filter((value) => value !== id) : current.preparedSpellIds }
+    })
   }
 
   /**
@@ -2114,7 +2140,7 @@ export function CharacterCreationWizard({
                   выбирается из уже взятых владений, а прежде стояло выше них. */}
               {catalog.phb && phbHasChoices && <PhbCharacterOptions catalog={catalog.phb} classId={draft.classId} subclass={draft.subclass}
                 abilities={preFeatAbilities} knownSkillIds={[...knownSkills, ...replacementSkills]} knownToolIds={[...knownTools, ...replacementTools]}
-                variantHuman={speciesOption?.id === 'human-variant'} value={draft.phb} onChange={(value) => patch('phb', value)} />}
+                variantHuman={speciesOption?.id === 'human-variant'} value={draft.phb} onChange={(value) => patch('phb', value)} onUpdate={(update) => { setDraft((current) => ({ ...current, phb: update(current.phb) })); setError('') }} />}
             </>}
             {activeProfTab === 'tools' && <>
               {speciesChoiceGroups.filter((group) => group.kind !== 'skill').map((group) => renderSpeciesChoiceGroup(group))}
@@ -2146,12 +2172,12 @@ export function CharacterCreationWizard({
               <div className="hw-field-row">
                 <label className="hw-field"><span>Предмет</span><select value={draft.purchaseId} onChange={(event) => patch('purchaseId', event.target.value)}><option value="">Выберите предмет</option>{catalog.starting_wealth?.items.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.price_cp / 100} зм</option>)}</select></label>
                 <label className="hw-field hw-field-narrow"><span>Количество</span><input type="number" min={1} max={1000} value={draft.purchaseQuantity} onChange={(event) => patch('purchaseQuantity', Number(event.target.value))} /></label>
-                <button type="button" className="hw-btn hw-field-button" disabled={!draft.purchaseId || !Number.isInteger(draft.purchaseQuantity) || draft.purchaseQuantity < 1 || purchaseShortfall > 0} aria-describedby={purchaseShortfall > 0 ? 'creation-purchase-shortfall' : undefined} onClick={() => { if (purchaseShortfall > 0) return; patch('purchases', addStartingPurchase(draft.purchases, draft.purchaseId, draft.purchaseQuantity)) }}>Добавить покупку</button>
+                <button type="button" className="hw-btn hw-field-button" disabled={!draft.purchaseId || !Number.isInteger(draft.purchaseQuantity) || draft.purchaseQuantity < 1 || purchaseShortfall > 0} aria-describedby={purchaseShortfall > 0 ? 'creation-purchase-shortfall' : undefined} onClick={() => { if (purchaseShortfall > 0) return; setDraft((current) => ({ ...current, purchases: addStartingPurchase(current.purchases, current.purchaseId, current.purchaseQuantity) })); setError('') }}>Добавить покупку</button>
               </div>
               {purchaseShortfall > 0 && <p id="creation-purchase-shortfall" className="creation-purchase-warning" role="status">Не хватает {goldLabel(purchaseShortfall)}: покупка стоит {goldLabel(purchaseCandidatePriceCp * draft.purchaseQuantity)}, в остатке {goldLabel(Math.max(0, purchaseBudget.remainingCp ?? 0))}.</p>}
               {draft.purchases.length > 0 && <ul className="hw-list-box">{draft.purchases.map((item, index) => <li key={index}>
                 <span>{catalog.starting_wealth?.items.find((entry) => entry.id === item.id)?.name} ×{item.quantity}</span>
-                <button type="button" className="hw-btn hw-btn-small" onClick={() => patch('purchases', draft.purchases.filter((_, at) => at !== index))}>Убрать</button>
+                <button type="button" className="hw-btn hw-btn-small" onClick={() => { setDraft((current) => ({ ...current, purchases: current.purchases.filter((_, at) => at !== index) })); setError('') }}>Убрать</button>
               </li>)}</ul>}
             </section>}
             {draft.equipmentMode === 'standard' && (!starterProfile ? <div className="hw-note"><b>Набор определит сервер</b><span>Для этой редакции нет отдельных вариантов снаряжения.</span></div> : <>

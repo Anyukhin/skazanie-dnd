@@ -211,7 +211,7 @@ test('мастер хранит черновик под ключом кампа�
 test('«Добавить покупку» гаснет сверх остатка и называет нехватку', () => {
   assert.match(wizard, /purchaseShortfallCp\(\{ remainingCp: purchaseBudget\.remainingCp, priceCp: purchaseCandidatePriceCp, quantity: draft\.purchaseQuantity \}\)/u)
   assert.match(wizard, /draft\.purchaseQuantity < 1 \|\| purchaseShortfall > 0\}/u)
-  assert.match(wizard, /if \(purchaseShortfall > 0\) return; patch\('purchases', addStartingPurchase\(draft\.purchases, draft\.purchaseId, draft\.purchaseQuantity\)\)/u)
+  assert.match(wizard, /if \(purchaseShortfall > 0\) return; setDraft\(\(current\) => \(\{ \.\.\.current, purchases: addStartingPurchase\(current\.purchases, current\.purchaseId, current\.purchaseQuantity\) \}\)\)/u)
   assert.match(wizard, /Не хватает \{goldLabel\(purchaseShortfall\)\}/u)
   assert.match(wizard, /корзина дороже бюджета на \{goldLabel\(purchaseBudget\.overBudgetCp\)\}/u)
   // Отрицательного остатка мастер больше не пишет.
@@ -554,4 +554,20 @@ test('у каждой стартовой вещи обеих редакций е
   assert.equal(starterItemName({ catalog_id: 'нет-такого' }, []), null)
   assert.doesNotMatch(wizard, /'Предмет'/u)
   assert.match(wizard, /const name = starterItemName\(item, catalog\.starting_wealth\?\.items \?\? \[\]\)/u)
+})
+
+test('быстрые переключатели считают выбор от текущего черновика, а не от замыкания', () => {
+  // Ревью UI-5: два щелчка в одном тике — второй затирал первый.
+  for (const field of ['classSkillIds', 'selectedFeatureIds', 'knownSpellIds', 'preparedSpellIds', 'purchases', 'phb']) {
+    assert.doesNotMatch(wizard, new RegExp(`patch\\('${field}', [^)]*draft\\.`, 'u'), field)
+  }
+  assert.match(wizard, /const next = toggleBounded\(current\.classSkillIds, id, limit\)/u)
+  assert.match(wizard, /const next = pick\(current\.selectedFeatureIds\)/u)
+  assert.match(wizard, /const result = pick\(current\.knownSpellIds\)/u)
+  assert.match(wizard, /const next = toggleBounded\(current\.preparedSpellIds, id, preparedLimit\)/u)
+  assert.match(wizard, /const fresh = pointBuyStep\(\{ scores: current\.abilities/u)
+  assert.match(wizard, /onUpdate=\{\(update\) => \{ setDraft\(\(current\) => \(\{ \.\.\.current, phb: update\(current\.phb\) \}\)\)/u)
+  const phb = readFileSync(new URL('../src/PhbCharacterOptions.tsx', import.meta.url), 'utf8')
+  assert.match(phb, /const apply = \(update: \(current: PhbCharacterOptionsValue\) => PhbCharacterOptionsValue\) => \(onUpdate \? onUpdate\(update\) : onChange\(update\(value\)\)\)/u)
+  assert.doesNotMatch(phb, /toggle\(selectedExpertise|toggle\(selected, id/u)
 })
