@@ -32,21 +32,25 @@ const DICE = { format: 'skazanie.test-dice/1', unmatched: 'random', rules: [{ si
 const ofType = (events, type) => (events ?? []).filter((event) => event.event_type === type)
 const lineFacts = (state) => (state?.worldMemory?.facts ?? []).filter((fact) => String(fact.id).startsWith('fact:scenario-line:lomar:'))
 
-/** Кампания Асстохана, приведённая к `locationId` штатной сменой сцены; отряд знает тайны `clues`. */
-async function campaignAt(code, locationId, clues = [], players = [HERO]) {
+/** Кампания Асстохана, приведённая через `waypoints` штатной сменой сцены; отряд знает тайны `clues`. */
+async function campaignAt(code, waypoints, clues = [], players = [HERO]) {
   let state = await normalizeCampaignState(await createCampaignState({ code, worldTemplateId: 'astohan-plains', rulesetId: 'dnd_5e_2014', players, campaignMode: 'adventure' }))
   const scenario = await campaignScenario(state)
-  for (const clue of clues) {
+  for (const [index, clue] of clues.entries()) {
     const factId = await scenarioClueFactId(scenario, clue)
-    const secret = state.worldMemory.facts.find((fact) => fact.id === factId)
-    assert.ok(secret, `${clue}: тайна сценария записана`)
-    state.worldMemory.facts.push({ id: `fact-found-${clue}`, subject_id: secret.subject_id, predicate: 'discovery', object: 'clue', summary: secret.summary, visibility: 'party', source_event_ids: [], supersedes_fact_id: factId, status: 'active' })
+    // Тайну рассказал хранитель (Элдрин): запись тайны и находка поверх неё.
+    state.worldMemory.facts.push(
+      { id: factId, subject_id: 'astohan-eldrin', predicate: 'gm_secret', object: 'clue', summary: `Тайна сценария ${clue}.`, visibility: 'gm_only', source_event_ids: [], status: 'active' },
+      { id: `${code}:found:${index}`, subject_id: 'astohan-eldrin', predicate: 'discovery', object: 'clue', summary: `Отряд узнал ${clue}.`, visibility: 'party', source_event_ids: [], supersedes_fact_id: factId, status: 'active' },
+    )
   }
-  for (let hop = 0; hop < 10 && state.scene.location_id !== locationId; hop += 1) {
-    const { sceneArgs } = await planScene({ state, decision: `Идём в ${locationId}`, destinationLocationId: locationId })
-    state = await normalizeCampaignState((await resolveCommands([{ command_type: 'AdvanceScene', command_id: `${code}:arrive:${hop}`, scene_args: sceneArgs }], state, { fixed: 10, context: { isAdmin: true } })).state)
+  for (const locationId of waypoints) {
+    for (let hop = 0; hop < 6 && state.scene.location_id !== locationId; hop += 1) {
+      const { sceneArgs } = await planScene({ state, decision: `Идём в ${locationId}`, destinationLocationId: locationId })
+      state = await normalizeCampaignState((await resolveCommands([{ command_type: 'AdvanceScene', command_id: `${code}:${locationId}:${hop}`, scene_args: sceneArgs }], state, { fixed: 10, context: { isAdmin: true } })).state)
+    }
+    assert.equal(state.scene.location_id, locationId)
   }
-  assert.equal(state.scene.location_id, locationId)
   return { ...state, locationMaps: undefined, messages: [], battleLog: [] }
 }
 
@@ -58,7 +62,7 @@ test('Ломар отговорён: исход и факты видны отр�
   const code = 'LOMAR-DISSUADED'
   const server = await startTestServer(t, { dice: DICE, storagePrefix: 'skazanie-lomar-dissuaded-' })
   const { client: admin } = await setupAdmin(server)
-  await createCampaign(admin, { code, state: await campaignAt(code, TOWER, ['eldrin-story']) })
+  await createCampaign(admin, { code, state: await campaignAt(code, ['astohan-mirror-lake', 'astohan-wild-forest', TOWER], ['eldrin-story']) })
   const { client: player } = await addPlayer(server, admin, code, { heroIds: [HERO_ID] })
 
   const before = expectStatus(await player.get(`/api/rooms/${code}`))
@@ -95,7 +99,7 @@ test('барьер сломан ради Ломара: маг уходит, ис
   const code = 'LOMAR-BARRIER'
   const server = await startTestServer(t, { dice: DICE, storagePrefix: 'skazanie-lomar-barrier-' })
   const { client: admin } = await setupAdmin(server)
-  const state = await campaignAt(code, HEART, [], [HERO, COMPANION])
+  const state = await campaignAt(code, ['astohan-mirror-lake', 'astohan-wild-forest', HEART], [], [HERO, COMPANION])
   state.dialogues = { [LOMAR]: { flags: ['lomar-offer', 'lomar-pact'], chosen: {}, attempted: {}, granted: [] } }
   await createCampaign(admin, { code, state })
   const { client: player } = await addPlayer(server, admin, code, { heroIds: [HERO_ID] })
@@ -124,8 +128,8 @@ test('барьер сломан ради Ломара: маг уходит, ис
   assert.equal(ofType(journal.events, 'ScenarioLineResolved').length, 1)
   assert.equal(journal.state.scenario_lines.lomar.outcome, 'barrier_broken')
   const lomar = journal.state.social.npcs.find((npc) => npc.id === LOMAR)
-  if (lomar) assert.equal(lomar.available, false, 'маг ушёл из сцены')
+  assert.equal(lomar?.available, false, 'маг ушёл из сцены')
   assert.equal(lineFacts(journal.state).length, 2)
   const lava = (journal.state.worldMap?.routes ?? []).find((route) => route.from === 'astohan-smugglers-cave' && route.to === 'astohan-vulkanis-brazier')
-  if (lava) assert.equal(lava.discovered, false, 'лавовый ход завален')
+  assert.equal(lava?.discovered, false, 'лавовый ход завален')
 })
