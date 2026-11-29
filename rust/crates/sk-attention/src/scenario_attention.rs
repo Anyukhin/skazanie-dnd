@@ -774,7 +774,10 @@ pub fn scenario_finale_tactics(state: &Value, enemy_ids: &[String]) -> Option<Sc
     let route = array(finale_config.get("hidden_route"));
     let on_route = |value: Option<&Value>| route.iter().take(2).any(|entry| strict_eq(Some(entry), value)) || (route.len() < 2 && value.is_none());
     let came_from = scenario_previous_location_id(state);
-    let hidden_entry = !came_from.is_empty() && on_route(Some(&Value::String(came_from))) && on_route(boss_location);
+    // План Асстохана, 5.1: ход, заваленный исходом линии Ломара, внезапности
+    // не даёт — отряд входит обычным путём.
+    let route_closed = sk_scenario::scenario_lines::lomar_hidden_route_open(state) == Some(false);
+    let hidden_entry = !route_closed && !came_from.is_empty() && on_route(Some(&Value::String(came_from))) && on_route(boss_location);
     if hidden_entry {
         return Some(ScenarioFinaleTactics { readiness: "unaware", surprise: "enemies", ambush: None, reason: "hidden-route" });
     }

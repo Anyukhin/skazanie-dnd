@@ -386,3 +386,33 @@ fn epilogue_parts_are_validated() {
     });
     assert!(orphan.contains("opening и plains"), "{orphan}");
 }
+
+/// Судьбы линий 5.1/5.2 эпилог читает из реестра `scenario_lines`, который
+/// ведёт редьюсер (`line_outcomes`): исход Ломара, судьба Гедрика, уплаченная
+/// вира. Гедрика «уже нет» (`gone`) эпилог не называет ни выданным, ни
+/// защищённым.
+#[test]
+fn line_outcomes_reach_the_epilogue() {
+    let mut state = lair_state("parley");
+    state["scenario_lines"] = json!({
+        "lomar": { "outcome": "barrier_broken" },
+        "gedrik": { "outcome": "protected" },
+        "wergild": { "paid_cp": 30_000 },
+    });
+    let read = fates(&state);
+    assert_eq!(read.lomar, Some("barrier_broken"));
+    assert_eq!(read.gedrik, Some("protected"));
+    assert_eq!(read.wergild_cp, Some(30_000));
+    let text = scenario_composed_epilogue(&state).expect("составной эпилог").text();
+    assert!(text.contains(&coins_label(30_000)), "сумма виры — из состояния: {text}");
+
+    state["scenario_lines"]["gedrik"] = json!({ "outcome": "gone" });
+    state["scenario_lines"]["wergild"] = json!({ "paid_cp": 0 });
+    let read = fates(&state);
+    assert_eq!(read.gedrik, None, "Гедрика уже нет — выбора не было");
+    assert_eq!(read.wergild_cp, None);
+
+    let mut untouched = lair_state("enemies_defeated");
+    untouched["scenario_lines"] = json!({ "lomar": { "outcome": "dissuaded" } });
+    assert_eq!(fates(&untouched).lomar, Some("dissuaded"));
+}

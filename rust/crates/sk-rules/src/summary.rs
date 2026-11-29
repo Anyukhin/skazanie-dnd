@@ -465,6 +465,11 @@ pub fn event_summary(event: &Value, resolve_name: &dyn Fn(Option<&Value>) -> Opt
         // о громком поступке — только ведущему, без числа счёта.
         "ScenarioOmenStaged" => or_text(p("text"), "Что-то в округе переменилось"),
         "ScenarioLoudDeedNoticed" => format!("Громкий поступок замечен людьми: {}", or_text(p("deed"), "поступок")),
+        // План Асстохана, 5.1 и 5.2: исход развилки и условия договора говорят
+        // авторским текстом сценария.
+        "ScenarioLineResolved" => or_text(p("text"), "Судьба линии решена"),
+        "ScenarioTreatyTermsSettled" => or_text(p("text"), "Условия договора приняты"),
+        "ScenarioWergildPaid" => format!("{} вносит виру: {} мм", or_text(actor(), "Герой"), t(&or(p("paid_cp"), None))),
         "NpcPickpocketNoticed" => format!("{} перехватывает чужую руку у своего кармана", or_text(p("npc_name"), "Прохожий")),
         "LegendaryActionUsed" => format!("{} вне очереди: «{}»", or_text(actor(), "Существо"), t(&or(p("name"), p("action_id")))),
         "LegendaryActionsReset" => format!("{} снова полно сил: легендарные действия восстановлены", or_text(target0(), "Существо")),

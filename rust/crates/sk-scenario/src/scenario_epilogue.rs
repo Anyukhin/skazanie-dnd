@@ -50,24 +50,11 @@ const TEXT_MIN: usize = 20;
 const TEXT_MAX: usize = 1_000;
 
 // ---------------------------------------------------------------------------
-// Судьбы линий 5.1/5.2. Ведущий подключит `line_outcomes` после слияния
-// 5.1/5.2: эти три функции заменятся вызовами
-// `crate::line_outcomes::{lomar_outcome, gedrik_outcome, wergild_paid_cp}`.
-
-/// `"dissuaded" | "barrier_broken" | "defeated"`.
-fn lomar_outcome(_state: &Value) -> Option<&'static str> {
-    None
-}
-
-/// `"surrendered" | "protected"`; `None` — выбора не было.
-fn gedrik_outcome(_state: &Value) -> Option<&'static str> {
-    None
-}
-
-/// Фактически уплаченная отрядом вира в медных монетах.
-fn wergild_paid_cp(_state: &Value) -> Option<i64> {
-    None
-}
+// Судьбы линий 5.1/5.2 — то, что записал редьюсер (`line_outcomes`):
+// исход линии Ломара (`"dissuaded" | "barrier_broken" | "defeated"`),
+// судьба Гедрика по договору (`"surrendered" | "protected"`; `None` — выбора
+// не было) и фактически уплаченная отрядом вира в медных монетах.
+use crate::line_outcomes::{gedrik_outcome, lomar_outcome, wergild_paid_cp};
 
 // ---------------------------------------------------------------------------
 

@@ -365,13 +365,18 @@ pub fn resolve_scenario_treaty_decision(r: &mut Resolve<'_>) -> Flow {
     let decision = &r.state["agentInteraction"];
     let mut unavailable = None;
     let mut negotiated = None;
-    if sk_memory::party_decision::scenario_treaty_decision_approved(decision) {
-        let input = json!({
+    // План Асстохана, 5.2: вариант о Гедрике — тот же договор с выбором.
+    let gedrik_choice = super::scenario_lines::treaty_decision_choice(decision);
+    if sk_memory::party_decision::scenario_treaty_decision_approved(decision) || gedrik_choice.is_some() {
+        let mut input = json!({
             "command_type": "NegotiateScenarioTreaty",
             "campaign_id": r.command["campaign_id"],
             "command_id": format!("{}:treaty", js::s(r.command.get("command_id"))),
             "actor_id": decision["scenarioTreaty"]["actorId"],
         });
+        if let Some(choice) = gedrik_choice {
+            input["gedrik_choice"] = json!(choice);
+        }
         let context = crate::context::Context::default()
             .with("scenarioTreatyResolution", json!(true))
             .with("__resolve_depth", json!(r.context.resolve_depth()));
@@ -406,9 +411,12 @@ pub fn negotiate_scenario_treaty(r: &mut Resolve<'_>) -> Flow {
     let signed_confession = r.command.get("treaty_proof").and_then(Value::as_str) == Some("ares-confession")
         && !sk_core::game::combat_active(&r.state);
     let voters = r.context.get("scenarioTreatyVoters");
-    if at(voters, &["eligibleVoterIds"]).and_then(Value::as_array).is_some_and(|ids| ids.len() > 1) && !r.context.is_true("scenarioTreatyResolution") {
+    // План Асстохана, 5.2: судьбу Гедрика решает отряд — карточкой и для одного героя.
+    let gedrik_terms = super::scenario_lines::treaty_card_terms(&r.state, &r.command);
+    let needed_voters = if gedrik_terms.is_some() { 0 } else { 1 };
+    if at(voters, &["eligibleVoterIds"]).and_then(Value::as_array).is_some_and(|ids| ids.len() > needed_voters) && !r.context.is_true("scenarioTreatyResolution") {
         let digest = sk_core::hash::sha256_hex(js::s(r.command.get("command_id")).as_bytes());
-        let interaction = json!({
+        let mut interaction = json!({
             "id": format!("treaty-{}", &digest[..24]),
             "type": "vote",
             "createdAt": r.context.get("scenarioTreatyNow").and_then(Value::as_i64).unwrap_or(0),
@@ -418,6 +426,11 @@ pub fn negotiate_scenario_treaty(r: &mut Resolve<'_>) -> Flow {
             "options": [{"id": "decline", "label": "Не заключать договор"}, {"id": "accept", "label": "Согласиться на условия"}],
             "scenarioTreaty": { "schemaVersion": 1, "actorId": r.command["actor_id"] },
         });
+        if let Some((options, gedrik)) = gedrik_terms {
+            let description = js::s(interaction.get("description")).replacen(" Успех", &format!(" {gedrik} Успех"), 1);
+            interaction["description"] = json!(description);
+            interaction["options"] = options;
+        }
         let mut options = voters.and_then(Value::as_object).cloned().unwrap_or_default();
         put(&mut options, "policy", r.state.get("partyDecisionPolicy"));
         let event = sk_memory::party_decision::party_decision_opened_event(&interaction, r.command.get("actor_id"), &Value::Object(options))
@@ -451,6 +464,7 @@ pub fn negotiate_scenario_treaty(r: &mut Resolve<'_>) -> Flow {
     }
     let payload = scenario_payload(&r.command, &boss, &[("text", field(&rules, "success_text"))]);
     r.events.push(event_from(&r.command, SCENARIO_TREATY_CONCLUDED_EVENT, Some(payload), Some(&pair)));
+    super::scenario_lines::append_treaty_terms(r)?;
     if sk_core::game::combat_active(&r.state) {
         let enemies: Vec<Value> = r.state.get("enemies").and_then(Value::as_array).cloned().unwrap_or_default();
         for enemy in enemies.iter().filter(|enemy| sk_core::game::is_living_actor(enemy)) {

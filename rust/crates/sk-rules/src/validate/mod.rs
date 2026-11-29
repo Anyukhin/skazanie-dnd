@@ -27,6 +27,7 @@ mod movement;
 mod objects;
 mod scenario;
 pub use scenario::scenario_treaty_parley;
+pub(crate) mod scenario_lines;
 mod scene;
 mod social_check;
 mod society;
@@ -82,10 +83,14 @@ pub const BLOCKS: &[Block] = &[
     Block { index: 20, lines: "6503–6526", name: "check_dialogue", check: scenario::check_dialogue },
     Block { index: 21, lines: "6527–6549", name: "check_scenario_armory", check: scenario::check_scenario_armory },
     Block { index: 22, lines: "6550–6579", name: "check_scenario_treaty", check: scenario::check_scenario_treaty },
+    // Блок Rust без оператора JS: условия договора — Гедрик и вира (план Асстохана, 5.2).
+    Block { index: 22, lines: "—", name: "check_scenario_treaty_terms", check: scenario_lines::check_scenario_treaty_terms },
     Block { index: 23, lines: "6580–6619", name: "check_scenario_knight", check: scenario::check_scenario_knight },
     Block { index: 24, lines: "6620–6640", name: "check_scenario_stranger", check: scenario::check_scenario_stranger },
     // Блок Rust без оператора JS: знак мира на пороге внимания (план Асстохана, 4.3).
     Block { index: 24, lines: "—", name: "check_scenario_omen", check: scenario::check_scenario_omen },
+    // Блок Rust без оператора JS: развилка линии сценария (план Асстохана, 5.1).
+    Block { index: 24, lines: "—", name: "check_scenario_line", check: scenario_lines::check_scenario_line },
     Block { index: 25, lines: "6641–6679", name: "check_blessing", check: society::check_blessing },
     Block { index: 26, lines: "6683", name: "check_courier_letter", check: society::check_courier_letter },
     Block { index: 27, lines: "6684–6693", name: "check_character_build", check: campaign::check_character_build },
@@ -172,8 +177,8 @@ mod tests {
         sorted.sort_unstable();
         assert_eq!(indices, sorted, "блоки идут в порядке операторов JS");
         // 68 блоков JS и блоки Rust `check_assault_npc`, `check_free_action_outcome`,
-        // `check_scenario_omen`.
-        assert_eq!(BLOCKS.len(), 71);
+        // `check_scenario_omen`, `check_scenario_line`, `check_scenario_treaty_terms`.
+        assert_eq!(BLOCKS.len(), 73);
         assert_eq!(BLOCKS.first().map(|block| block.index), Some(2));
         assert_eq!(BLOCKS.last().map(|block| block.index), Some(78));
     }

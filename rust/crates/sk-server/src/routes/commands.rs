@@ -58,9 +58,9 @@ use crate::command_fingerprints::{
 use crate::command_guard::{
     assert_player_combat_actor_permission, combat_actor_for, command_type, expand_player_rest_command, loot_taken_record_for, normalize_make_attack_command, policy_error, sanitize_merchant_command, sanitize_player_beast_command, sanitize_player_blessing_command,
     sanitize_player_captive_command, sanitize_player_character_command, sanitize_player_combat_command, sanitize_player_dialogue_command, sanitize_player_item_command, sanitize_player_law_command, sanitize_player_letter_command, sanitize_player_loot_command,
-    sanitize_player_npc_combat_command, sanitize_player_pickpocket_command, sanitize_player_rest_command, sanitize_player_tavern_command, with_courier_reply_draft, Caller, GuardResult, Memberships, SocialCourierModel, ADMIN_MERCHANT_LIFECYCLE_COMMANDS,
+    sanitize_player_npc_combat_command, sanitize_player_pickpocket_command, sanitize_player_rest_command, sanitize_player_scenario_line_command, sanitize_player_tavern_command, with_courier_reply_draft, Caller, GuardResult, Memberships, SocialCourierModel, ADMIN_MERCHANT_LIFECYCLE_COMMANDS,
     LOOT_STALE_ERROR_CODES, PLAYER_BEAST_COMMANDS, PLAYER_BLESSING_COMMANDS, PLAYER_CAPTIVE_COMMANDS, PLAYER_CHARACTER_COMMANDS, PLAYER_CHARACTER_LIFECYCLE_COMMANDS, PLAYER_COMBAT_COMMANDS, PLAYER_DIALOGUE_COMMANDS, PLAYER_ITEM_COMMANDS, PLAYER_LAW_COMMANDS,
-    PLAYER_LETTER_COMMANDS, PLAYER_LOOT_COMMANDS, PLAYER_MERCHANT_COMMANDS, PLAYER_NPC_COMBAT_COMMANDS, PLAYER_PICKPOCKET_COMMANDS, PLAYER_REST_COMMANDS, PLAYER_TAVERN_COMMANDS, SERVER_ENCOUNTER_COMMANDS, SERVER_WORLD_COMMANDS,
+    PLAYER_LETTER_COMMANDS, PLAYER_LOOT_COMMANDS, PLAYER_MERCHANT_COMMANDS, PLAYER_NPC_COMBAT_COMMANDS, PLAYER_PICKPOCKET_COMMANDS, PLAYER_REST_COMMANDS, PLAYER_SCENARIO_LINE_COMMANDS, PLAYER_TAVERN_COMMANDS, SERVER_ENCOUNTER_COMMANDS, SERVER_WORLD_COMMANDS,
 };
 use crate::core::{blocking, CoreError, GameCore};
 use crate::dispatch::{Matcher, Route, RouteCtx, RouteFuture};
@@ -452,6 +452,8 @@ async fn execute(core: &Rc<GameCore>, state: &Arc<AppState>, admitted: &Admitted
             sanitize_player_blessing_command(&caller, &before, command)?
         } else if has(PLAYER_DIALOGUE_COMMANDS, kind) {
             sanitize_player_dialogue_command(&caller, &before, command)?
+        } else if has(PLAYER_SCENARIO_LINE_COMMANDS, kind) {
+            sanitize_player_scenario_line_command(&caller, &before, command)?
         } else if has(PLAYER_NPC_COMBAT_COMMANDS, kind) {
             sanitize_player_npc_combat_command(&caller, &before, command)?
         } else if kind == "MakeAttack" {
@@ -490,6 +492,9 @@ async fn execute(core: &Rc<GameCore>, state: &Arc<AppState>, admitted: &Admitted
     }
     if !of_type(&commands, PLAYER_DIALOGUE_COMMANDS).is_empty() && commands.len() != 1 {
         return Err(policy_error("Выбор в разговоре идёт отдельной атомарной командой", "PLAYER_COMMAND_FORBIDDEN").into());
+    }
+    if !of_type(&commands, PLAYER_SCENARIO_LINE_COMMANDS).is_empty() && commands.len() != 1 {
+        return Err(policy_error("Решение на развилке идёт отдельной атомарной командой", "PLAYER_COMMAND_FORBIDDEN").into());
     }
     let set = orchestration(core, state)?;
     // Письмо: отказ движка до модели, повтор ключа без нового черновика

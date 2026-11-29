@@ -13,6 +13,9 @@ pub(super) fn dispatch(r: &mut Resolve<'_>) -> Flow {
     branch(r)?;
     society::free_action::reveal_hidden_actor(r);
     attention::notice_loud_deeds(r);
+    // План Асстохана, 5.1: исход линии, к которому привели события команды
+    // (Ломар отговорён в разговоре, пал в бою).
+    scenario_lines::notice_line_outcomes(r);
     Ok(())
 }
 
@@ -130,6 +133,8 @@ fn branch(r: &mut Resolve<'_>) -> Flow {
         "ApplyFreeActionOutcome" => society::free_action::apply_free_action_outcome(r),
         // Ветка Rust без метки JS: знак мира на пороге внимания, план Асстохана 4.3.
         "StageScenarioOmen" => attention::stage_scenario_omen(r),
+        // Ветка Rust без метки JS: действие отряда на развилке линии, план Асстохана 5.1.
+        "ResolveScenarioLine" => scenario_lines::resolve_scenario_line(r),
         _ => basic::default_branch(r),
     }
 }
