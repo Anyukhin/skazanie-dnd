@@ -54,6 +54,8 @@ fn social(reading: &Value) -> bool {
 pub enum RecordRequest {
     /// Осмотр, обыск, поиск, осмотр раны.
     Search,
+    /// «Иду по следам», «выслеживаю»: след читают, а не ищут заново.
+    Track,
     /// «Вспоминаю, что знаю о…».
     Recall,
 }
@@ -76,6 +78,9 @@ pub fn record_request(action: &str, reading: &Value) -> Option<RecordRequest> {
     let recall = re!(r"(?<![\p{L}\p{M}])(?:вспомн\p{L}*|вспомин\p{L}*|припомн\p{L}*|припомин\p{L}*|что\s+(?:я|мы|мне|нам)\s+(?:знаю|знаем|читал\p{L}*|слышал\p{L}*|известно))", "iu");
     if text::test(search, &value) {
         return Some(RecordRequest::Search);
+    }
+    if SEARCH_SKILLS.contains(&skill.as_str()) && follows_tracks(&value) {
+        return Some(RecordRequest::Track);
     }
     (!SEARCH_SKILLS.contains(&skill.as_str()) && text::test(recall, &value)).then_some(RecordRequest::Recall)
 }
@@ -137,6 +142,23 @@ fn place_search_in(value: &str, place_words: &[String]) -> bool {
     })
 }
 
+/// Герой идёт по следу или читает его (план Асстохана, 3.2: удача Выживания
+/// по следу без записи сцены была пустым успехом).
+fn follows_tracks(value: &str) -> bool {
+    text::test(re!(r"(?<![\p{L}\p{M}])(?:выслежива\p{L}*|выслежу|выследить\p{L}*|(?:ид[уё]\p{L}*|пойд[уё]\p{L}*|двига\p{L}*сь|шага\p{L}*)\s+по\s+след\p{L}*|(?:чита\p{L}*|изуча\p{L}*|разбира\p{L}*|беру\p{L}*|возьму\p{L}*)\s+след\p{L}*|по\s+следам\p{L}*)", "iu"), value)
+}
+
+/// Отвечает ли заявке прямой ответ «больше нечего», когда записей сцены для
+/// её способа не осталось: осмотр самого места и чтение следа — да; названная
+/// цель осмотра и воспоминание идут к броску.
+pub fn nothing_left_applies(state: &Value, action: &str, request: RecordRequest) -> bool {
+    match request {
+        RecordRequest::Search => place_search_here(state, action),
+        RecordRequest::Track => true,
+        RecordRequest::Recall => false,
+    }
+}
+
 /// Ненайденная тайна сценария в этом месте, которую открывает навык `skill`:
 /// сперва своим навыком, затем родственным способом поиска. Свидетельство
 /// хранителя обыск не находит — его рассказывает сам хранитель. Авторские
@@ -191,11 +213,17 @@ pub fn scene_record_command(state: &Value, skill: &str, source_event_id: &str) -
 }
 
 /// Ответ до броска, когда записей сцены для этого способа не осталось.
-pub fn nothing_left_text(request: RecordRequest, hero_name: &str) -> String {
+pub fn nothing_left_text(request: RecordRequest, hero_name: &str, place: &str) -> String {
     let hero = clean(hero_name, 80);
     let hero = if hero.is_empty() { "Герой".to_string() } else { hero };
+    // Место названо, чтобы ответ в двух местах не был одним и тем же текстом;
+    // «уже найдено» не говорится: осмотром здесь могло и не быть что находить.
+    let place = clean(place, 120);
+    let here = if place.is_empty() { "Осмотром здесь".to_string() } else { format!("{place}: осмотром здесь") };
+    let trail = if place.is_empty() { "Следы здесь".to_string() } else { format!("{place}: следы здесь") };
     match request {
-        RecordRequest::Search => format!("Здесь больше нечего искать: всё, что {hero} мог найти осмотром, уже найдено. Новое даст разговор или другое место. Попытка ничего не расходует."),
+        RecordRequest::Search => format!("{here} больше нечего искать — {hero} не найдёт нового. Новое даст разговор или другое место. Попытка ничего не расходует."),
+        RecordRequest::Track => format!("{trail} больше ничего не говорят — {hero} не узнает по ним нового. Новое даст разговор или другое место. Попытка ничего не расходует."),
         RecordRequest::Recall => format!("Об этом {hero} уже вспомнил всё, что знал. Новое даст разговор или другое место. Попытка ничего не расходует."),
     }
 }
@@ -469,6 +497,9 @@ mod tests {
     fn searches_and_recollections_ask_for_a_scene_record() {
         assert_eq!(record_request("Осматриваю зал караулки", &reading("perception")), Some(RecordRequest::Search));
         assert_eq!(record_request("Обыскиваю обломки", &reading("investigation")), Some(RecordRequest::Search));
+        assert_eq!(record_request("Иду по следам, которые мы нашли, и пытаюсь понять, куда они ведут.", &reading("survival")), Some(RecordRequest::Track));
+        assert_eq!(record_request("Выслеживаю зверя до логова", &reading("survival")), Some(RecordRequest::Track));
+        assert_eq!(record_request("Иду к воротам", &reading("survival")), None);
         assert_eq!(record_request("Осматриваю обожжённые ладони Ларса", &reading("medicine")), Some(RecordRequest::Search));
         assert_eq!(record_request("Вспоминаю, что я читал о красных драконах", &reading("arcana")), Some(RecordRequest::Recall));
         assert_eq!(record_request("Подслушиваю у двери", &reading("perception")), None);

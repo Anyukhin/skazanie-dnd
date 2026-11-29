@@ -1731,6 +1731,8 @@ fn human_missing_information(values: Option<&Value>, state: &Value, intent: &Val
             let name = template(get(absent, "name"));
             let why = if is_str(get(absent, "reason"), "combat") {
                 format!("{name} сейчас не ответит: идёт схватка.")
+            } else if is_str(get(absent, "reason"), "not_here") {
+                "Того, кого вы назвали, рядом нет.".to_string()
             } else if is_str(get(absent, "reason"), "elsewhere") && js::truthy(get(absent, "location")) {
                 format!("{name} — не здесь, а в другом месте: {}.", template(get(absent, "location")))
             } else {
@@ -2194,14 +2196,14 @@ fn nothing_left_answer(state: &Value, command: &Value, message: &str) -> Option<
     }
     sk_scenario::campaign_scenario::campaign_scenario(state)?;
     let skill = js::s(command.get("skill")).replace('_', "-");
-    let request = outcomes::record_request(message, &json!({ "skill": skill })).filter(|request| *request == outcomes::RecordRequest::Search && outcomes::place_search_here(state, message))?;
+    let request = outcomes::record_request(message, &json!({ "skill": skill })).filter(|request| outcomes::nothing_left_applies(state, message, *request))?;
     if has_unambiguous_authored_clue(state, &skill, message) || outcomes::scene_record_secret(state, &skill).is_some() {
         return None;
     }
     let actor_id = js::s(command.get("actor_id"));
     let hero = list(state.get("players")).iter().find(|player| js::s(get(Some(player), "id")) == actor_id);
     let name = trim_sentence_end(or(get(hero, "character"), get(hero, "name")), 80);
-    Some(outcomes::nothing_left_text(request, &name))
+    Some(outcomes::nothing_left_text(request, &name, &js::s(at(Some(state), &["scene", "location"]))))
 }
 
 /// `freeActionEffectText(events, state)`: слова ведущего о подтверждённых последствиях.
@@ -4637,8 +4639,17 @@ impl GameOrchestrator {
             && !js::truthy(intent.get("free_action_kind"))
             && !js::is_true(intent.get("roleplay_speech"))
         {
-            if let Some(addressee) = social_deed_addressee(&message, &visible_state, &player_id) {
-                intent = with(&intent, json!({ "intent": "social", "targets": addressee.into_iter().collect::<Vec<_>>(), "missing_information": [], "requires_clarification": false }));
+            match social_deed_addressee(&message, &visible_state, &player_id) {
+                Some(Some(npc_id)) => {
+                    intent = with(&intent, json!({ "intent": "social", "targets": [npc_id], "missing_information": [], "requires_clarification": false }));
+                }
+                // Назван тот, кого рядом нет («соблазнить Бранна»): прямой ответ, кто
+                // здесь есть, — без открытого уточнения, к которому приклеится
+                // следующая реплика (прогон Асстохана по сидам давал петлю «Кому это —»).
+                Some(None) => {
+                    intent = with(&intent, json!({ "intent": "social", "targets": [], "missing_information": ["npc_id"], "requires_clarification": true, "absent_npc": { "name": "названный", "reason": "not_here" } }));
+                }
+                None => {}
             }
         }
         let mut social_request: Option<String> = None;

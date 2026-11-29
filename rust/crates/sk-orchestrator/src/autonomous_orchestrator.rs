@@ -2821,13 +2821,14 @@ impl AutonomousCampaignOrchestrator {
         // судьи остаётся автоуспехом: запись сцены открывает только бросок
         // (`scene_record_command` без события проверки ничего не даёт).
         let authored_search = record_request
-            .filter(|request| *request == outcomes::RecordRequest::Search && !passage_available && sk_scenario::campaign_scenario::campaign_scenario(state).is_some());
+            .filter(|request| *request != outcomes::RecordRequest::Recall && !passage_available && sk_scenario::campaign_scenario::campaign_scenario(state).is_some());
         if let Some(request) = authored_search {
             let skill = js::s(reading.get("skill")).replace('_', "-");
             if !has_unambiguous_authored_clue(state, &skill, &action) {
                 // Вторая фаза броска ответа «нечего искать» уже не даёт: бросок сделан.
-                if verified_roll.is_none() && outcomes::place_search_here(state, &action) && outcomes::scene_record_secret(state, &skill).is_none() {
-                    return Ok(answer_only(plain(meta, "clarification", str_value(outcomes::nothing_left_text(request, &hero_name_for_text(state, &actor_id))))));
+                if verified_roll.is_none() && outcomes::nothing_left_applies(state, &action, request) && outcomes::scene_record_secret(state, &skill).is_none() {
+                    let place = js::s(at(Some(state), &["scene", "location"]));
+                    return Ok(answer_only(plain(meta, "clarification", str_value(outcomes::nothing_left_text(request, &hero_name_for_text(state, &actor_id), &place)))));
                 }
             }
         }
