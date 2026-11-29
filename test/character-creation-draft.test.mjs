@@ -328,7 +328,10 @@ test('мастер подключает −/+, бюджет, предпросм�
   assert.match(wizard, /pointBuyStep\(\{ scores: draft\.abilities, ability, delta, costs: pointBuyCosts, budget: pointBuyBudget \}\)/u)
   assert.match(wizard, /aria-label=\{`Увеличить: \$\{abilityLabels\[ability\]\}`\} title=\{up\.ok \? undefined : up\.reason\} disabled=\{!up\.ok\}/u)
   assert.match(wizard, /className="creation-point-cells" role="img"/u)
-  assert.match(wizard, /hitDie: classOption\?\.hit_die \?\? null, savingThrows: classOption\?\.saving_throws \?\? \[\]/u)
+  // Спасброски — класса и черты, прибавки к хитам и инициативе — те же, что у листа.
+  assert.match(wizard, /hitDie: classOption\?\.hit_die \?\? null, savingThrows: \[\.\.\.new Set\(\[\.\.\.\(classOption\?\.saving_throws \?\? \[\]\), \.\.\.featSavingThrows\]\)\],\s+hitPointBonus, initiativeBonus,/u)
+  // §3 UI-5: атаку и СЛ заклинаний лист не считает — мастер их не показывает.
+  assert.doesNotMatch(wizard, /levelOnePreview\.(attack|spell)/u)
   assert.match(wizard, /creationChecklist\(steps, \(stepId\) => validateStepFor\(stepId as CreationStepId\)\)/u)
   assert.match(wizard, /\{ id: 'identity' as const, title: 'Итог', description: 'Имя и проверка' \}/u)
   // Порядок итогового шага: список недостающего, имя, затем лист героя.

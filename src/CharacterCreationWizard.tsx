@@ -25,6 +25,7 @@ import type { RoleFilter } from './character-creation/copy'
 import {
   abilityPreview,
   addStartingPurchase,
+  assignByOrder,
   clearCreationDraft,
   creationChecklist,
   creationDraftKey,
@@ -614,10 +615,6 @@ export function CharacterCreationWizard({
   const finalAbilities = Object.fromEntries(abilityIds.map((ability) => [ability, draft.abilities[ability] ? Math.min(20, draft.abilities[ability] + originBonusFor(ability)) : 0])) as CharacterAbilityScores
   /** Характеристики, на которые класс опирается: подсвечиваются на шаге. */
   const classKeyAbilities = (RECOMMENDED_ABILITY_ORDER[draft.classId] ?? []).slice(0, 2)
-  const levelOnePreview = abilityPreview({
-    abilities: finalAbilities, hitDie: classOption?.hit_die ?? null, savingThrows: classOption?.saving_throws ?? [],
-    spellcastingAbility: castingAbility ?? null, primaryAbility: PRIMARY_ABILITY[draft.classId] ?? null,
-  })
   const preparedLimit = Math.min(leveledSpells.length, castingAbility && (spellRules.mode === 'prepared' || spellRules.mode === 'spellbook')
     ? Math.max(1, 1 + abilityModifier(draft.abilities[castingAbility] + originBonusFor(castingAbility))) : 0)
   const styleIds: Record<string, string> = { 'fighting-style-defense': 'defense', 'fighting-style-dueling': 'dueling', 'fighting-style-great-weapon': 'great_weapon_fighting', 'fighting-style-protection': 'protection', 'fighting-style-two-weapon': 'two_weapon_fighting', 'fighting-style-archery': 'archery' }
@@ -625,6 +622,19 @@ export function CharacterCreationWizard({
     ...draft.phb.classChoices, skills: draft.classSkillIds, ...(draft.subclass ? { subclass: draft.subclass } : {}),
     ...(draft.classId === 'fighter' ? { fighting_style: styleIds[draft.selectedFeatureIds[0]] } : {}),
   }, { skill_proficiencies: [...knownSkills, ...replacementSkills], tool_proficiencies: [...knownTools, ...replacementTools] }) : null
+  /* Прибавки к хитам и инициативе — те же, что видит лист после импорта:
+     вид (дварф холмов), черта (Крепкий, Бдительный) и выбор класса (родословная
+     драконьей крови). Сверка — тест «бонусы навыков … совпадают с листом». */
+  const featSavingThrows: string[] = featPreview?.ok ? featPreview.benefits?.saving_throw_proficiencies ?? [] : []
+  const hitPointBonus = Number(speciesOption?.mechanics?.extra_hit_points_per_level ?? 0)
+    + Number(featPreview?.ok ? featPreview.benefits?.hit_point_maximum_bonus_per_level ?? 0 : 0)
+    + Number(classPreview?.ok ? classPreview.benefits?.max_hit_points_bonus_per_class_level ?? 0 : 0)
+  const initiativeBonus = Number(featPreview?.ok ? featPreview.benefits?.initiative_bonus ?? 0 : 0)
+  const levelOnePreview = abilityPreview({
+    abilities: finalAbilities, hitDie: classOption?.hit_die ?? null, savingThrows: [...new Set([...(classOption?.saving_throws ?? []), ...featSavingThrows])],
+    hitPointBonus, initiativeBonus,
+    spellcastingAbility: castingAbility ?? null, primaryAbility: PRIMARY_ABILITY[draft.classId] ?? null,
+  })
 
   /**
    * §4.3 UI-5: навык класса, который уже дают раса или предыстория, выбор не
@@ -1285,6 +1295,51 @@ export function CharacterCreationWizard({
     </>
   }
 
+  const abilityMethodTabs = ([['standard_array', 'Стандартный массив'], ['point_buy', `Покупка за ${pointBuyBudget} очков`], ['rolled', 'Броски 4к6']] as const)
+    .filter(([method]) => (catalog.ability_methods ?? ['standard_array']).includes(method))
+
+  const setAbilityMethod = (method: CreationDraft['abilityMethod']) => {
+    // Возврат к стандартному массиву раскладывает его под класс, как
+    // при первом открытии, а не по порядку Сил–Лов–Тел.
+    setDraft((current) => ({ ...current, abilityMethod: method, abilitiesCustomized: false, abilities: method === 'standard_array'
+      ? recommendedStandardArray(current.classId, catalog.ability_policy.standard_array)
+      : Object.fromEntries(abilityIds.map((id, index) => [id, method === 'point_buy' ? 8 : abilityRollComplete ? abilityRoll?.scores[index] ?? 0 : 0])) as CharacterAbilityScores }))
+    setError('')
+  }
+
+  /** Значения, которые совет класса раскладывает: массив (он же стоит ровно 27 очков) или свои броски. */
+  const adviceValues = draft.abilityMethod === 'rolled'
+    ? abilityRollComplete ? abilityRoll?.scores ?? [] : []
+    : catalog.ability_policy.standard_array
+  const adviceOrder = RECOMMENDED_ABILITY_ORDER[draft.classId] ?? []
+  const applyClassAdvice = () => {
+    if (!adviceOrder.length || adviceValues.length < abilityIds.length) return
+    setDraft((current) => ({ ...current, abilitiesCustomized: false, abilities: assignByOrder(adviceOrder, adviceValues) as CharacterAbilityScores }))
+    setError('')
+  }
+
+  /** Характеристики: что получится на 1 уровне — только числа, сверенные с листом. */
+  const renderAbilitiesAside = (): ReactNode => {
+    const conModifier = abilityModifier(finalAbilities.con || 10)
+    return <>
+      <span className="hw-kicker">ЧТО ПОЛУЧИТСЯ НА 1 УРОВНЕ</span>
+      <dl className="hw-facts hw-preview">
+        {levelOnePreview.hitPoints != null && <><dt>Хиты</dt><dd><b>{levelOnePreview.hitPoints}</b><small>к{classOption?.hit_die} + Тел {signed(conModifier)}{hitPointBonus ? ` + ${hitPointBonus}` : ''}</small></dd></>}
+        <dt>Инициатива</dt><dd><b>{signed(levelOnePreview.initiative)}</b><small>от Ловкости{initiativeBonus ? ` + ${initiativeBonus} черта` : ''}</small></dd>
+      </dl>
+      {levelOnePreview.savingThrows.length > 0 && <div className="hw-block">
+        <b className="hw-block-title">Спасброски: {classOption?.label}</b>
+        <span className="hw-preview-saves">{levelOnePreview.savingThrows.map((save) => `${abilityShortLabels[save.ability as keyof typeof abilityShortLabels]} ${signed(save.bonus)}`).join(' · ')}</span>
+      </div>}
+      {adviceOrder.length > 0 && <div className="hw-note">
+        <b>Совет: {classOption?.label}</b>
+        <span>{adviceOrder.slice(0, 2).map((ability) => abilityLabels[ability]).join(' и ')} важнее всего; {adviceOrder.slice(-2).map((ability) => abilityLabels[ability]).join(' и ')} можно оставить самыми низкими.</span>
+      </div>}
+      {adviceOrder.length > 0 && <button type="button" className="hw-btn" disabled={adviceValues.length < abilityIds.length} onClick={applyClassAdvice}>Расставить как советует класс</button>}
+      <p className="hw-caption">Предварительно — лист при создании пересчитает сервер. Атаку и класс доспеха посчитает лист: они зависят от снаряжения.</p>
+    </>
+  }
+
   /** Главные характеристики класса: из каталога PHB, иначе ведущая из подсказок мастера. */
   const primaryAbilitiesFor = (classId: string): Array<(typeof abilityIds)[number]> => {
     const fromCatalog = catalog.phb?.classes.find((entry) => entry.id === classId)?.primary_abilities
@@ -1332,7 +1387,7 @@ export function CharacterCreationWizard({
 
   /* Правая панель — подробности текущего шага; итог героя целиком живёт на
      последнем шаге. Пока у шага нет своей панели, здесь краткий итог. */
-  const renderAside = (): ReactNode => currentStep === 'class' ? renderClassAside() : currentStep === 'race' ? renderRaceAside() : currentStep === 'background' ? renderBackgroundAside() : <>
+  const renderAside = (): ReactNode => currentStep === 'class' ? renderClassAside() : currentStep === 'race' ? renderRaceAside() : currentStep === 'background' ? renderBackgroundAside() : currentStep === 'abilities' ? renderAbilitiesAside() : <>
     <span className="hw-kicker">ИТОГ ГЕРОЯ</span>
     <h3 className="hw-aside-title">{draft.character.trim() || 'Безымянный герой'}</h3>
     <dl className="hw-facts">
@@ -1614,20 +1669,22 @@ export function CharacterCreationWizard({
               </div>
             </section>}
           </>}
-          {currentStep === 'abilities' && <div className="creation-abilities">
-            {(catalog.ability_methods?.length ?? 0) > 1 && <label>Способ определения характеристик<select value={draft.abilityMethod} onChange={(event) => {
-              const method = event.target.value as CreationDraft['abilityMethod']
-              // Возврат к стандартному массиву раскладывает его под класс, как
-              // при первом открытии, а не по порядку Сил–Лов–Тел.
-              setDraft((current) => ({ ...current, abilityMethod: method, abilitiesCustomized: false, abilities: method === 'standard_array'
-                ? recommendedStandardArray(current.classId, catalog.ability_policy.standard_array)
-                : Object.fromEntries(abilityIds.map((id, index) => [id, method === 'point_buy' ? 8 : abilityRollComplete ? abilityRoll?.scores[index] ?? 0 : 0])) as CharacterAbilityScores }))
-              setError('')
-            }}>
-              <option value="standard_array">Стандартный массив</option><option value="point_buy">Покупка за 27 очков</option><option value="rolled">Серверные броски 4к6</option>
-            </select></label>}
+          {currentStep === 'abilities' && <>
+            <div className="hw-main-head">
+              <h3>Характеристики</h3>
+              {abilityMethodTabs.length > 1 && <div className="hw-tabs" role="tablist" aria-label="Способ определения характеристик">
+                {abilityMethodTabs.map(([method, label]) => <button
+                  key={method}
+                  type="button"
+                  role="tab"
+                  className="hw-tab"
+                  aria-selected={draft.abilityMethod === method}
+                  onClick={() => setAbilityMethod(method)}
+                >{label}</button>)}
+              </div>}
+            </div>
             {draft.abilityMethod === 'rolled' && <>
-              {abilityRollCount < abilityIds.length && <button type="button" disabled={busy || !onRollAbilities} onClick={async () => {
+              {abilityRollCount < abilityIds.length && <button type="button" className="hw-btn primary hw-roll-button" disabled={busy || !onRollAbilities} onClick={async () => {
                 setBusy(true); setError('')
                 try { await onRollAbilities?.(abilityRollCount) } catch (error) { setError(error instanceof Error ? error.message : 'Ошибка броска') } finally { setBusy(false) }
               }}>Бросить 4к6 · {abilityRollCount + 1} из 6</button>}
@@ -1656,44 +1713,33 @@ export function CharacterCreationWizard({
               <div className="creation-point-cells" role="img" aria-label={`Потрачено ${pointBuySpent} из ${pointBuyBudget} очков`}>
                 {Array.from({ length: pointBuyBudget }, (_, index) => <i key={index} className={index < pointBuySpent ? 'spent' : ''} />)}
               </div>
-              <p>8–13 стоят по очку за ступень, 14 и 15 — по два. Прибавки {bonusSource === 'species' ? 'расы' : 'предыстории'} ложатся сверху.</p>
+              <p>До 13 ступень стоит очко, 14 и 15 — по два. Прибавки {bonusSource === 'species' ? 'расы' : 'предыстории'} ложатся сверху.</p>
             </section>
-              : <p>{draft.abilityMethod === 'rolled' && !abilityRollComplete ? `Сначала сделайте все шесть бросков (${abilityRollCount}/6).` : `Распределите значения ${abilityValues.join(', ') || 'после серверного броска'}. Каждое значение используется один раз; занятое меняется местами с той характеристикой, где оно стояло.`}</p>}
-            <div className="creation-ability-grid">{abilityIds.map((ability) => {
+              : <p className="hw-method-note">{draft.abilityMethod === 'rolled' && !abilityRollComplete ? `Сначала сделайте все шесть бросков (${abilityRollCount}/6).` : `Распределите значения ${abilityValues.join(', ') || 'после серверного броска'}. Каждое значение используется один раз; занятое меняется местами с той характеристикой, где оно стояло.`}</p>}
+            <div className="hw-ability-grid">{abilityIds.map((ability) => {
               const base = draft.abilities[ability]
               const bonus = originBonusFor(ability)
               const total = finalAbilities[ability]
               const key = classKeyAbilities.includes(ability)
               const up = pointBuyStep({ scores: draft.abilities, ability, delta: 1, costs: pointBuyCosts, budget: pointBuyBudget })
               const down = pointBuyStep({ scores: draft.abilities, ability, delta: -1, costs: pointBuyCosts, budget: pointBuyBudget })
-              return <section key={ability} className={`creation-ability-card${key ? ' key' : ''}`} aria-label={abilityLabels[ability]}>
-                <header><span>{abilityLabels[ability]}</span>{key && <em>важно: {classOption?.label}</em>}</header>
+              return <section key={ability} className={`hw-ability-card${key ? ' key' : ''}`} aria-label={abilityLabels[ability]}>
+                <header><b>{abilityLabels[ability]}</b>{key ? <em>важно: {classOption?.label}</em> : bonus > 0 && <em className="bonus">+{bonus} от {bonusSource === 'species' ? 'расы' : 'предыстории'}</em>}</header>
                 <small>{ABILITY_HINTS[ability]}</small>
-                <div className="creation-ability-body">
-                  <div className="creation-ability-total"><strong>{total || '—'}</strong><b>{total ? signed(abilityModifier(total)) : ''}</b></div>
+                <div className="hw-ability-body">
+                  <div className="hw-ability-total"><strong>{total || '—'}</strong><span>{total ? signed(abilityModifier(total)) : ''}</span></div>
                   {draft.abilityMethod === 'point_buy'
-                    ? <div className="creation-stepper">
+                    ? <div className="hw-stepper">
                       <button type="button" aria-label={`Уменьшить: ${abilityLabels[ability]}`} title={down.ok ? undefined : down.reason} disabled={!down.ok} onClick={() => stepAbility(ability, -1)}>−</button>
                       <output aria-label={`${abilityLabels[ability]}, база`}>{base}</output>
                       <button type="button" aria-label={`Увеличить: ${abilityLabels[ability]}`} title={up.ok ? undefined : up.reason} disabled={!up.ok} onClick={() => stepAbility(ability, 1)}>+</button>
                     </div>
                     : <select aria-label={`${abilityLabels[ability]}: значение`} disabled={draft.abilityMethod === 'rolled' && !abilityRollComplete} value={base} onChange={(event) => assignAbility(ability, Number(event.target.value))}><option value={0}>Не выбрано</option>{abilityChoices.map((score) => <option key={score} value={score}>{score}</option>)}</select>}
                 </div>
-                <p className="creation-ability-breakdown">{!base ? 'Выберите значение' : `база ${base}${bonus > 0 ? ` + ${bonus} ${bonusSource === 'species' ? 'раса' : 'предыстория'}` : ''}${draft.abilityMethod === 'point_buy' && up.ok ? ` · следующая ступень ${up.cost} оч.` : ''}`}</p>
+                <p className="hw-caption">{!base ? 'Выберите значение' : `база ${base}${bonus > 0 ? ` + ${bonus} ${bonusSource === 'species' ? 'раса' : 'предыстория'}` : ''}${draft.abilityMethod === 'point_buy' ? up.ok ? ` · ступень стоит ${up.cost}` : base >= 15 ? ' · выше 15 нельзя' : ' · на ступень не хватает очков' : ''}`}</p>
               </section>
             })}</div>
-            <section className="creation-ability-preview" aria-label="Что получится на 1 уровне">
-              <header><span>Что получится на 1 уровне</span><small>предварительно — лист при создании пересчитает сервер</small></header>
-              <dl>
-                {levelOnePreview.hitPoints != null && <div><dt>Хиты</dt><dd>{levelOnePreview.hitPoints}</dd><small>к{classOption?.hit_die} + Тел {signed(abilityModifier(finalAbilities.con || 10))}</small></div>}
-                <div><dt>Инициатива</dt><dd>{signed(levelOnePreview.initiative)}</dd><small>от Ловкости</small></div>
-                {levelOnePreview.spell
-                  ? <div><dt>СЛ заклинаний</dt><dd>{levelOnePreview.spell.saveDc}</dd><small>атака заклинанием {signed(levelOnePreview.spell.attack)}</small></div>
-                  : levelOnePreview.attack && <div><dt>Атака</dt><dd>{signed(levelOnePreview.attack.bonus)}</dd><small>{abilityLabels[levelOnePreview.attack.ability as keyof typeof abilityLabels]} + мастерство {levelOnePreview.proficiency}</small></div>}
-                {levelOnePreview.savingThrows.length > 0 && <div><dt>Спасброски</dt><dd className="creation-preview-saves">{levelOnePreview.savingThrows.map((save) => `${abilityShortLabels[save.ability as keyof typeof abilityShortLabels]} ${signed(save.bonus)}`).join(' · ')}</dd><small>владение класса</small></div>}
-              </dl>
-            </section>
-          </div>}
+          </>}
           {currentStep === 'proficiencies' && <div className="creation-choices">
             {classOption?.subclass_level === 1 && <section className="creation-form">
               <label>Подкласс первого уровня<select value={draft.subclass} onChange={(event) => patch('subclass', event.target.value)}>
@@ -1830,7 +1876,6 @@ export function CharacterCreationWizard({
                 <div><dt>Инициатива</dt><dd>{signed(levelOnePreview.initiative)}</dd></div>
                 {speciesOption?.base_speed && <div><dt>Скорость</dt><dd>{speciesOption.base_speed} фт.</dd></div>}
                 <div><dt>Мастерство</dt><dd>{signed(levelOnePreview.proficiency)}</dd></div>
-                {levelOnePreview.spell && <div><dt>СЛ заклинаний</dt><dd>{levelOnePreview.spell.saveDc}</dd></div>}
               </dl>}
               {!selectedPilotBuild && <div className="creation-review-scores">{abilityIds.map((ability) => <div key={ability}><span>{abilityShortLabels[ability]}</span><b>{finalAbilities[ability] || '—'}</b><small>{finalAbilities[ability] ? signed(abilityModifier(finalAbilities[ability])) : ''}</small></div>)}</div>}
               <dl className="creation-review-lists">

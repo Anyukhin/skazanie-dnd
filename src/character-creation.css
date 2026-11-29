@@ -689,3 +689,50 @@
 @media(max-width:1440px){.hw-bg-grid{gap:8px}}
 @media(max-width:1100px){.hw-bg-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){.hw-bg-grid{grid-template-columns:minmax(0,1fr)}}
+
+/* Шаг характеристик: вкладки способа, бюджет, карточки 3×2, предпросмотр в панели. */
+.hw-tabs{display:inline-flex;flex-wrap:wrap;gap:2px;padding:3px;border:1px solid var(--cw-rule-mid);border-radius:3px;background:var(--cw-sunken)}
+.hw-tab{min-height:44px;padding:0 14px;border:0;border-radius:2px;background:transparent;color:var(--cw-secondary);font-size:14px;white-space:nowrap}
+.hw-tab[aria-selected=true]{background:var(--cw-accent);color:var(--cw-on-accent);font-weight:700}
+.hw-tab:hover:not([aria-selected=true]){color:var(--cw-link)}
+.hero-wizard .creation-point-budget{grid-template-columns:auto minmax(0,1fr);gap:8px 20px;margin:0;padding:13px 16px;border:1px solid var(--cw-rule-mid);border-radius:3px;background:var(--cw-own)}
+.hero-wizard .creation-point-budget small{color:var(--cw-secondary);font:400 13px var(--f-ui)}
+.hero-wizard .creation-point-budget strong{color:var(--cw-heading);font:700 28px var(--f-serif)}
+.hero-wizard .creation-point-budget strong.spent-all{color:var(--cw-done)}
+.hero-wizard .creation-point-budget strong span{color:var(--cw-secondary);font:400 15px var(--f-ui)}
+.hero-wizard .creation-point-budget p{grid-column:1/-1;color:var(--cw-secondary);font:400 13px/1.4 var(--f-ui)}
+.hero-wizard .creation-point-cells{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
+.hero-wizard .creation-point-cells i{background:var(--cw-track)}
+.hero-wizard .creation-point-cells i.spent{background:var(--cw-accent)}
+.hero-wizard .creation-roll-panel{margin:0;border:1px solid var(--cw-rule-mid);border-radius:3px;background:var(--cw-own)}
+.hero-wizard .creation-roll-panel>header{color:var(--cw-heading)}
+.hero-wizard .creation-roll-panel>header b{color:var(--cw-accent-text)}
+.hero-wizard .creation-roll-panel>p,.hw-method-note{color:var(--cw-secondary);font-size:14px;line-height:1.45}
+.hw-roll-button{align-self:flex-start}
+.hw-ability-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.hw-ability-card{display:flex;flex-direction:column;gap:8px;padding:14px 16px;border:1px solid var(--cw-rule-mid);border-radius:3px;background:var(--cw-raised)}
+.hw-ability-card.key{border-color:var(--cw-rule-strong);background:var(--cw-own)}
+.hw-ability-card>header{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.hw-ability-card>header b{color:var(--cw-heading);font:700 18px var(--f-serif)}
+.hw-ability-card>header em{color:var(--cw-accent-text);font:700 12px var(--f-ui);white-space:nowrap}
+.hw-ability-card>header em.bonus{color:var(--cw-done)}
+.hw-ability-card>small{color:var(--cw-secondary);font-size:13px;line-height:1.35}
+.hw-ability-body{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.hw-ability-total{display:flex;align-items:baseline;gap:8px}
+.hw-ability-total strong{color:var(--cw-heading);font:700 34px/1 var(--f-serif)}
+.hw-ability-total span{color:var(--cw-accent-text);font:700 16px var(--f-ui)}
+.hw-ability-body select{width:auto;min-width:120px}
+.hw-stepper{display:flex;align-items:center;gap:6px}
+.hw-stepper button{width:44px;height:44px;flex:none;border:1px solid var(--cw-rule-strong);border-radius:3px;background:var(--cw-tile);color:var(--cw-heading);font-size:22px;line-height:1}
+.hw-stepper button:disabled{border-color:var(--cw-track);background:transparent;color:var(--cw-muted)}
+.hw-stepper output{min-width:28px;text-align:center;color:var(--cw-text);font:700 17px var(--f-ui)}
+.hw-preview dd{display:flex;flex-direction:column;gap:1px}
+.hw-preview dd b{color:var(--cw-heading);font:700 24px/1.1 var(--f-serif)}
+.hw-preview dd small{color:var(--cw-secondary);font-size:12.5px}
+.hw-preview-saves{color:var(--cw-text);font-size:15px}
+@media(max-width:1440px){.hw-ability-grid{gap:10px}.hw-ability-card{padding:12px}}
+@media(max-width:1280px){.hw-ability-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.hw-ability-grid{grid-template-columns:minmax(0,1fr)}}
+/* Крупные числа мастера — прописные: у Alegreya старостильный ноль похож на «о».
+   Шорткат `font` сбрасывает начертание цифр, поэтому правило стоит после него. */
+.hero-wizard :is(.creation-point-budget strong,.hw-ability-total strong,.hw-ability-total span,.hw-preview dd b,.hw-stepper output){font-variant-numeric:lining-nums}
