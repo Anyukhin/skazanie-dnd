@@ -376,6 +376,15 @@ export function CharacterCreationWizard({
     ? choice.raceId === selectedRaceId
     : choice.option.id === speciesOption?.id)
   const subraceOptions = selectedRaceChoice?.subraces ?? []
+  // Подраса выбирается сама (первая), а панель подрас стоит под сеткой рас и
+  // при 1280×720 уходит за край: после щелчка по расе её прокручиваем в вид.
+  const subracesRef = useRef<HTMLElement>(null)
+  const [subraceReveal, setSubraceReveal] = useState(0)
+  useEffect(() => {
+    if (!subraceReveal) return
+    const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    subracesRef.current?.scrollIntoView({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' })
+  }, [subraceReveal])
   const abilityRoll = player.characterCreationRolls?.abilities
   const abilityRollCount = abilityRoll?.scores.length ?? 0
   const abilityRollComplete = abilityRollCount === abilityIds.length
@@ -681,6 +690,7 @@ export function CharacterCreationWizard({
   const selectRaceChoice = (choice: RaceChoice) => {
     const selectedSubrace = choice.subraces.find((option) => option.id === draft.speciesOptionId)
     selectSpecies(selectedSubrace ?? choice.option)
+    if (choice.subraces.length > 0) setSubraceReveal((count) => count + 1)
   }
 
   const selectBackground = (option: (typeof backgroundOptions)[number]) => {
@@ -1856,20 +1866,22 @@ export function CharacterCreationWizard({
                 </button>
               })}
             </div>
-            {selectedRaceChoice && subraceOptions.length > 0 && <section className="hw-subraces" aria-label={`Подраса: ${selectedRaceChoice.label}`}>
+            {selectedRaceChoice && subraceOptions.length > 0 && <section ref={subracesRef} className="hw-subraces" aria-label={`Подраса: ${selectedRaceChoice.label}`}>
               <header><b>Подраса: {selectedRaceChoice.label}</b><span>у каждой своя прибавка и особенность</span></header>
               <div role="radiogroup" aria-label="Выбор подрасы">
                 {subraceOptions.map((entry) => {
                   const extra = bonusSource === 'species' ? subraceBonusLabel(selectedRaceChoice, entry) : ''
+                  const chosen = draft.speciesOptionId === entry.id
                   return <button
                     key={entry.id}
                     type="button"
                     role="radio"
                     className="hw-card"
-                    aria-checked={draft.speciesOptionId === entry.id}
+                    aria-checked={chosen}
                     onClick={() => selectSpecies(entry)}
                   >
-                    <b>{entry.subrace_label ?? entry.label}</b>
+                    {/* Подраса подставляется сама — подпись говорит, какая из них выбрана. */}
+                    <b>{entry.subrace_label ?? entry.label}{chosen && <>{' '}<span className="hw-tag accent">выбрана</span></>}</b>
                     {extra && <small className="hw-accent">{extra}</small>}
                     {entry.trait_summaries?.[0] && <small>{entry.trait_summaries[0]}</small>}
                   </button>

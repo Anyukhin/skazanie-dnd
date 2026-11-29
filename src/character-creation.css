@@ -665,6 +665,8 @@
 .hw-subraces>header span{color:var(--cw-secondary);font-size:13px}
 .hw-subraces>div{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}
 .hw-subraces .hw-card{gap:3px;padding:10px 12px}
+.hw-subraces .hw-card>b{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 8px}
+.hw-subraces .hw-card>b .hw-tag{font:700 11px var(--f-ui)}
 .hw-ability-picks{display:grid;grid-template-columns:repeat(auto-fill,minmax(136px,1fr));gap:6px}
 .hw-ability-picks .hw-card{min-height:44px;flex-direction:row;align-items:center;justify-content:space-between;gap:6px;padding:8px 10px;font-size:13px}
 .hw-ability-picks .hw-card b{font:700 14px var(--f-ui);color:var(--cw-accent-text)}

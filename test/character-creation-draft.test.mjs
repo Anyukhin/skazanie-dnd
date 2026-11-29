@@ -586,3 +586,12 @@ test('портрет расы до загрузки показывает эмб�
   assert.match(css, /\.hero-wizard \.species-art\.ready img\{opacity:1\}/u)
   assert.match(css, /@media\(prefers-reduced-motion:no-preference\)\{\.hero-wizard \.species-art img\{transition:opacity/u)
 })
+
+test('после выбора расы панель подрас прокручивается в вид, а выбранная подраса подписана', () => {
+  // Ревью UI-5: подраса выбирается сама, а при 1280×720 её панель была за краем.
+  assert.match(wizard, /if \(choice\.subraces\.length > 0\) setSubraceReveal\(\(count\) => count \+ 1\)/u)
+  assert.match(wizard, /window\.matchMedia\('\(prefers-reduced-motion: reduce\)'\)\.matches/u)
+  assert.match(wizard, /subracesRef\.current\?\.scrollIntoView\(\{ block: 'nearest', behavior: reduced \? 'auto' : 'smooth' \}\)/u)
+  assert.match(wizard, /<section ref=\{subracesRef\} className="hw-subraces"/u)
+  assert.match(wizard, /\{chosen && <>\{' '\}<span className="hw-tag accent">выбрана<\/span><\/>\}/u)
+})
