@@ -652,8 +652,11 @@
 .hw-race-card{display:grid;grid-template-columns:72px minmax(0,1fr);grid-template-rows:auto auto 1fr;column-gap:14px;row-gap:3px;align-items:start}
 .hw-race-card>.species-art{grid-row:1/4}
 .hw-race-card>b{font-size:19px;overflow-wrap:anywhere}
-.hero-wizard .species-art{width:72px;height:72px;flex:none;display:grid;place-items:center;overflow:hidden;border:1px solid var(--cw-rule-strong);border-radius:2px;background:var(--cw-sunken);color:var(--cw-accent-text)}
-.hero-wizard .species-art img{display:block;width:100%;height:100%;object-fit:cover}
+.hero-wizard .species-art{position:relative;width:72px;height:72px;flex:none;display:grid;place-items:center;overflow:hidden;border:1px solid var(--cw-rule-strong);border-radius:2px;background:var(--cw-sunken);color:var(--cw-accent-text)}
+/* Пока портрет грузится, видна эмблема на тоне плитки; портрет проявляется поверх. */
+.hero-wizard .species-art img{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:cover;opacity:0}
+.hero-wizard .species-art.ready img{opacity:1}
+@media(prefers-reduced-motion:no-preference){.hero-wizard .species-art img{transition:opacity .2s ease}}
 .hero-wizard .species-art svg{width:60%;height:60%}
 .hw-aside-hero .species-art{width:96px;height:96px}
 .hw-subraces{display:grid;gap:10px;padding:13px 14px;border:1px solid var(--cw-rule-mid);border-radius:3px;background:var(--cw-own)}

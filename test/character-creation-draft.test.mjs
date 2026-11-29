@@ -573,3 +573,16 @@ test('быстрые переключатели считают выбор от �
   assert.match(phb, /const apply = \(update: \(current: PhbCharacterOptionsValue\) => PhbCharacterOptionsValue\) => \(onUpdate \? onUpdate\(update\) : onChange\(update\(value\)\)\)/u)
   assert.doesNotMatch(phb, /toggle\(selectedExpertise|toggle\(selected, id/u)
 })
+
+test('портрет расы до загрузки показывает эмблему на тоне плитки, а не пустой квадрат', () => {
+  // Ревью UI-5: до загрузки картинки карточка расы была тёмным квадратом.
+  const emblems = readFileSync(new URL('../src/character-creation/emblems.tsx', import.meta.url), 'utf8')
+  const css = readFileSync(new URL('../src/character-creation.css', import.meta.url), 'utf8')
+  assert.match(emblems, /const ready = settled\?\.src === src && settled\.ok/u)
+  assert.match(emblems, /\{!ready && \(glyph/u)
+  assert.match(emblems, /onLoad=\{\(\) => setSettled\(\{ src, ok: true \}\)\}/u)
+  assert.match(emblems, /className=\{`species-art\$\{ready \? ' ready' : ''\}`\}/u)
+  assert.match(css, /\.hero-wizard \.species-art img\{position:absolute;inset:0;[^}]*opacity:0\}/u)
+  assert.match(css, /\.hero-wizard \.species-art\.ready img\{opacity:1\}/u)
+  assert.match(css, /@media\(prefers-reduced-motion:no-preference\)\{\.hero-wizard \.species-art img\{transition:opacity/u)
+})

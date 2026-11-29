@@ -50,24 +50,30 @@ const SPECIES_EMBLEMS: Record<string, ReactNode> = {
   custom: <><circle cx="12" cy="12" r="8.6" /><path d="M12 8v5" /><path d="M12 16h.01" /></>,
 }
 
+/**
+ * Портрет расы. Пока картинка грузится (и если не загрузилась), на месте
+ * портрета — штриховая эмблема на тоне плитки, а не пустой тёмный квадрат;
+ * загруженный портрет ложится поверх эмблемы.
+ */
 export function SpeciesEmblem({ speciesId, label }: { speciesId: string; label: string }) {
-  const [failed, setFailed] = useState(false)
+  const src = `/assets/species/${speciesId}.png`
+  // Состояние привязано к адресу: смена расы снова показывает эмблему до загрузки.
+  const [settled, setSettled] = useState<{ src: string; ok: boolean } | null>(null)
+  const ready = settled?.src === src && settled.ok
+  const failed = settled?.src === src && !settled.ok
   const glyph = SPECIES_EMBLEMS[speciesId]
-  if (!failed) {
-    return <span className="species-art">
-      <img
-        src={`/assets/species/${speciesId}.png`}
-        alt=""
-        aria-hidden="true"
-        loading="lazy"
-        onError={() => setFailed(true)}
-      />
-    </span>
-  }
-  return <span className="species-art">
-    {glyph
+  return <span className={`species-art${ready ? ' ready' : ''}`}>
+    {!ready && (glyph
       ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{glyph}</svg>
-      : <span>{label.slice(0, 2).toLocaleUpperCase('ru')}</span>}
+      : <span>{label.slice(0, 2).toLocaleUpperCase('ru')}</span>)}
+    {!failed && <img
+      src={src}
+      alt=""
+      aria-hidden="true"
+      loading="lazy"
+      onLoad={() => setSettled({ src, ok: true })}
+      onError={() => setSettled({ src, ok: false })}
+    />}
   </span>
 }
 
