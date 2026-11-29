@@ -82,6 +82,9 @@ pub fn catalogs() -> Vec<Catalog> {
     use sk_ruleset::{backgrounds, character_creation_catalog, character_progression};
     vec![
         Catalog { name: "сценарии", files: &[sk_scenario::campaign_scenario::SCENARIO_CATALOG_FILE], check: sk_scenario::campaign_scenario::check_scenario_catalog },
+        // План Асстохана, 5.4: существа таблиц встреч мест — в бестиарии,
+        // исполнимы в бою и не запрещённого сценарием типа.
+        Catalog { name: "встречи мест", files: &[sk_scenario::campaign_scenario::SCENARIO_CATALOG_FILE, "data/compendia/dnd_5e_2014/monsters.json"], check: sk_rules::combat::place_encounter::check_place_encounter_tables },
         Catalog { name: "диалоги", files: &[sk_story::campaign_dialogues::DIALOGUES_FILE], check: sk_story::campaign_dialogues::check_dialogue_catalog },
         Catalog { name: "карты мест", files: &[sk_map_core::authored_location_maps::AUTHORED_LOCATION_MAP_CATALOG_FILE], check: sk_map_core::authored_location_maps::check_authored_location_map_catalog },
         Catalog { name: "миры", files: &[sk_world_time::world_template_catalog::WORLD_TEMPLATE_CATALOG_FILE], check: sk_world_time::world_template_catalog::check_world_template_catalog },

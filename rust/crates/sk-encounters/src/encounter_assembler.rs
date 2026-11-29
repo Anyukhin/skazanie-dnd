@@ -1228,19 +1228,7 @@ pub struct EncounterAssembler;
 impl EncounterAssembler {
     /// `new EncounterAssembler().assemble(input)`.
     pub fn assemble(&self, input: Option<&Value>) -> Result<Value, AssembleFailure> {
-        let validated = validate_input(input)?;
-        let proposal_hash = digest(&format!("{ENCOUNTER_PROPOSAL_VERSION}\u{0}{}", validated.canonical()));
-        // Подрайон выводится из проверенного входа, а не принимается извне:
-        // иначе клетку появления можно было бы подсказать запросом.
-        let bounds = spawn_bounds(&validated.cells, &validated.party);
-        let available = safe_placement_cells(&validated.cells, &validated.party, bounds.as_ref());
-        if available.is_empty() {
-            return Err(EncounterAssemblyError::new("Нет безопасных клеток для размещения противников", "NO_SAFE_PLACEMENT_CELLS").into());
-        }
-        if validated.classic {
-            return assemble_classic(&validated, &proposal_hash, &available, &no_exclusions);
-        }
-        assemble_srd(&validated, &proposal_hash, &available, &no_exclusions)
+        assemble_with_exclusions(input, &no_exclusions)
     }
 }
 
@@ -1254,12 +1242,15 @@ fn no_exclusions(_: &Value) -> bool {
     false
 }
 
-/// Та же сборка, что [`EncounterAssembler::assemble`], но записи, которые
-/// `excluded` отвергает (по стат-блоку SRD или записи 2014), не входят в
-/// ростер темы (`place_table::assemble_encounter_excluding`, план 5.4).
+/// Сборка по теме; записи, которые `excluded` отвергает (по стат-блоку SRD
+/// или записи 2014), не входят в ростер темы
+/// (`place_table::assemble_encounter_excluding`, план 5.4). Без исключений —
+/// прежняя [`EncounterAssembler::assemble`].
 fn assemble_with_exclusions(input: Option<&Value>, excluded: &dyn Fn(&Value) -> bool) -> Result<Value, AssembleFailure> {
     let validated = validate_input(input)?;
     let proposal_hash = digest(&format!("{ENCOUNTER_PROPOSAL_VERSION}\u{0}{}", validated.canonical()));
+    // Подрайон выводится из проверенного входа, а не принимается извне:
+    // иначе клетку появления можно было бы подсказать запросом.
     let bounds = spawn_bounds(&validated.cells, &validated.party);
     let available = safe_placement_cells(&validated.cells, &validated.party, bounds.as_ref());
     if available.is_empty() {

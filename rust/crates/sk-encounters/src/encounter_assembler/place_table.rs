@@ -57,10 +57,19 @@ fn failure(message: impl Into<String>, code: &str) -> AssembleFailure {
     AssembleFailure::Assembly(EncounterAssemblyError::new(message, code))
 }
 
+/// Предел числа существ встречи места: не больше двух на героя плюс вожак
+/// (и не больше общего предела сборщика, 12). Связная группа, а не толпа:
+/// бой по таблице не растягивается на час.
+pub const PLACE_TABLE_CREATURES_PER_HERO: usize = 2;
+pub const PLACE_TABLE_LEADERS: usize = 1;
+
 /// Запись существа в бестиарии редакции.
 #[derive(Clone, Debug)]
 struct Creature {
     id: String,
+    /// Имя существа в сцене поверх листа (`name` в таблице: «Морской змей» на
+    /// листе водяного элементаля) — лист, бюджет и механика прежние.
+    name: Option<String>,
     xp: i64,
     creature_type: String,
     /// Существо доступно отряду: опыт больше нуля, ПО не выше уровня отряда
@@ -155,6 +164,8 @@ impl Budget {
         }
         let srd: i64 = validated.party.iter().map(|member| XP_BUDGET_PER_CHARACTER[(member.level - 1) as usize][srd_difficulty(validated.difficulty)]).sum();
         let limit = if validated.difficulty == DEADLY_DIFFICULTY { srd * DEADLY_BUDGET_MULTIPLIER } else { srd };
+        // У SRD 5.2.1 бюджет — один потолок без нижней границы: состав —
+        // как выпал на костях в пределах потолка.
         Ok(Self { classic: false, limit: limit as f64, party_size, lower: 0.0 })
     }
 
@@ -180,6 +191,9 @@ impl Budget {
 /// Вариант таблицы, разобранный против бестиария.
 struct Variant {
     id: String,
+    /// Вариант встречи прихода (`arrival: true`): то, что обещает текст
+    /// прихода места, выходит всегда, а не по весу.
+    arrival: bool,
     weight: i64,
     creatures: Vec<Creature>,
     minimum: Vec<usize>,
@@ -198,11 +212,12 @@ fn parse_variant(ruleset: &str, raw: &Value, forbidden: &[String], max_challenge
         let available = record.is_some_and(|record| !forbidden_type(record, forbidden)) && xp > 0.0 && xp.is_finite() && challenge_ok;
         let low = js::safe_int(entry.get("min"), 0).max(0) as usize;
         let high = (js::safe_int(entry.get("max"), low as i64).max(low as i64) as usize).min(ENCOUNTER_ASSEMBLER_LIMITS.maximum_creatures);
-        creatures.push(Creature { id, xp: xp as i64, creature_type: record.map(creature_type_of).unwrap_or_default(), available, record });
+        let name = entry.get("name").and_then(Value::as_str).map(str::trim).filter(|name| !name.is_empty()).map(str::to_string);
+        creatures.push(Creature { id, name, xp: xp as i64, creature_type: record.map(creature_type_of).unwrap_or_default(), available, record });
         minimum.push(low);
         maximum.push(if available { high } else { 0 });
     }
-    Variant { id: js::s(raw.get("id")), weight: js::safe_int(raw.get("weight"), 1).max(1), creatures, minimum, maximum }
+    Variant { id: js::s(raw.get("id")), arrival: js::is_true(raw.get("arrival")), weight: js::safe_int(raw.get("weight"), 1).max(1), creatures, minimum, maximum }
 }
 
 impl Variant {
@@ -242,7 +257,35 @@ fn roll_counts(variant: &Variant, budget: &Budget, cap: usize, dice: &mut dyn sk
         let roll = roll_die(dice, (high - low + 1) as i64, COUNT_ROLL_PURPOSE)?;
         counts[index] = low + roll as usize - 1;
     }
+    top_up(variant, budget, cap, &mut counts);
     Ok(counts)
+}
+
+/// Выпавший состав ниже нижней границы сложности — добор по одному существу
+/// по кругу в порядке таблицы, пока состав не дотянет до границы или расти
+/// некуда (предел числа, `max`, верх бюджета). Без броска: число решили
+/// кости, добор только держит обещанную сложность.
+fn top_up(variant: &Variant, budget: &Budget, cap: usize, counts: &mut [usize]) {
+    while budget.cost(&variant.creatures, counts) < budget.lower {
+        let mut grown = false;
+        for index in 0..counts.len() {
+            if budget.cost(&variant.creatures, counts) >= budget.lower {
+                break;
+            }
+            if counts[index] >= variant.maximum[index] || counts.iter().sum::<usize>() >= cap {
+                continue;
+            }
+            counts[index] += 1;
+            if budget.cost(&variant.creatures, counts) > budget.limit {
+                counts[index] -= 1;
+                continue;
+            }
+            grown = true;
+        }
+        if !grown {
+            break;
+        }
+    }
 }
 
 /// `{ ruleset, variants }` таблицы места и запрещённые типы — вход
@@ -250,6 +293,9 @@ fn roll_counts(variant: &Variant, budget: &Budget, cap: usize, dice: &mut dyn sk
 pub struct PlaceTable<'a> {
     pub variants: &'a [Value],
     pub forbidden: &'a [String],
+    /// Встреча прихода (план 4.2): вариант с `arrival: true`, если он годится
+    /// отряду; иначе — обычный выбор по весу.
+    pub arrival: bool,
 }
 
 /// Встреча места: тот же вход и та же форма предложения, что у
@@ -267,22 +313,28 @@ pub fn assemble_place_encounter(input: Option<&Value>, table: &PlaceTable<'_>, d
         return Err(failure("Нет безопасных клеток для размещения противников", "NO_SAFE_PLACEMENT_CELLS"));
     }
     let budget = Budget::of(&validated)?;
-    let cap = ENCOUNTER_ASSEMBLER_LIMITS.maximum_creatures.min(ENCOUNTER_ASSEMBLER_LIMITS.maximum_creatures_per_character * validated.party.len()).min(available.len());
+    let cap = ENCOUNTER_ASSEMBLER_LIMITS.maximum_creatures.min(PLACE_TABLE_CREATURES_PER_HERO * validated.party.len() + PLACE_TABLE_LEADERS).min(available.len());
     let max_level = validated.party.iter().map(|member| member.level).max().unwrap_or(1);
     let max_challenge = (max_level as f64).ceil().max(1.0);
     let variants: Vec<Variant> = table.variants.iter().map(|raw| parse_variant(ruleset, raw, table.forbidden, max_challenge)).filter(|variant| variant.feasible(&budget, cap)).collect();
     if variants.is_empty() {
         return Ok(None);
     }
-    let total_weight: i64 = variants.iter().map(|variant| variant.weight).sum();
-    let mut pick = roll_die(dice, total_weight, VARIANT_ROLL_PURPOSE)?;
-    let variant = variants
-        .iter()
-        .find(|variant| {
-            pick -= variant.weight;
-            pick <= 0
-        })
-        .unwrap_or(&variants[0]);
+    let promised = if table.arrival { variants.iter().find(|variant| variant.arrival) } else { None };
+    let variant = match promised {
+        Some(variant) => variant,
+        None => {
+            let total_weight: i64 = variants.iter().map(|variant| variant.weight).sum();
+            let mut pick = roll_die(dice, total_weight, VARIANT_ROLL_PURPOSE)?;
+            variants
+                .iter()
+                .find(|variant| {
+                    pick -= variant.weight;
+                    pick <= 0
+                })
+                .unwrap_or(&variants[0])
+        }
+    };
     let rolled = roll_counts(variant, &budget, cap, dice)?;
     let proposal_id = format!("encounter-proposal-{}", &proposal_hash[..24]);
     let candidates = deterministic_order(&available, &proposal_hash, "placement");
@@ -298,7 +350,7 @@ pub fn assemble_place_encounter(input: Option<&Value>, table: &PlaceTable<'_>, d
         }
     };
     let enemies = with_placements(prototypes, &placements);
-    Ok(Some(proposal(&validated, ruleset, variant, &counts, &budget, cap, enemies, &proposal_id)))
+    Ok(Some(proposal(&validated, ruleset, variant, promised.is_some(), &counts, &budget, cap, enemies, &proposal_id)))
 }
 
 fn build_enemies(validated: &Validated, variant: &Variant, counts: &[usize], proposal_hash: &str, proposal_id: &str) -> Result<Vec<Value>, AssembleFailure> {
@@ -309,7 +361,10 @@ fn build_enemies(validated: &Validated, variant: &Variant, counts: &[usize], pro
             let index = enemies.len();
             let ordinal = ordinals.get(creature.id.as_str()).copied().unwrap_or(0) + 1;
             ordinals.insert(creature.id.as_str(), ordinal);
-            let enemy = if validated.classic { classic_enemy(creature, index, ordinal, proposal_hash, proposal_id)? } else { srd_enemy(creature, index, ordinal, proposal_hash, proposal_id)? };
+            let mut enemy = if validated.classic { classic_enemy(creature, index, ordinal, proposal_hash, proposal_id)? } else { srd_enemy(creature, index, ordinal, proposal_hash, proposal_id)? };
+            if let (Some(name), Some(map)) = (&creature.name, enemy.as_object_mut()) {
+                map.insert("name".into(), Value::from(format!("{name} {ordinal}")));
+            }
             enemies.push(enemy);
         }
     }
@@ -344,7 +399,7 @@ fn classic_enemy(creature: &Creature, index: usize, ordinal: usize, proposal_has
 }
 
 #[allow(clippy::too_many_arguments)]
-fn proposal(validated: &Validated, ruleset: &str, variant: &Variant, counts: &[usize], budget: &Budget, cap: usize, enemies: Vec<Value>, proposal_id: &str) -> Value {
+fn proposal(validated: &Validated, ruleset: &str, variant: &Variant, arrival: bool, counts: &[usize], budget: &Budget, cap: usize, enemies: Vec<Value>, proposal_id: &str) -> Value {
     let raw = Budget::raw(&variant.creatures, counts);
     let total: usize = counts.iter().sum();
     let multiplier = budget.multiplier(total);
@@ -355,8 +410,8 @@ fn proposal(validated: &Validated, ruleset: &str, variant: &Variant, counts: &[u
     if budget.classic {
         threat.insert("raw_xp".into(), js::num(raw));
         threat.insert("multiplier".into(), js::num(multiplier));
-        threat.insert("lower_xp".into(), js::num(budget.lower));
     }
+    threat.insert("lower_xp".into(), js::num(budget.lower));
     threat.insert("unspent_xp".into(), js::num((budget.limit - spent).max(0.0)));
     threat.insert("utilization_bps".into(), js::num((spent * 10_000.0 / budget.limit.max(1.0)).floor()));
     threat.insert("quantity".into(), Value::from(enemies.len()));
@@ -379,7 +434,7 @@ fn proposal(validated: &Validated, ruleset: &str, variant: &Variant, counts: &[u
     };
     map.insert("source".into(), source);
     let composition: Vec<Value> = variant.creatures.iter().zip(counts).filter(|(_, count)| **count > 0).map(|(creature, count)| json!({ "id": creature.id, "count": count, "creature_type": creature.creature_type })).collect();
-    map.insert("place_table".into(), json!({ "variant_id": variant.id, "ruleset_id": ruleset, "composition": composition }));
+    map.insert("place_table".into(), json!({ "variant_id": variant.id, "ruleset_id": ruleset, "arrival": arrival, "composition": composition }));
     Value::Object(map)
 }
 

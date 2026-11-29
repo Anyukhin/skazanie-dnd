@@ -100,8 +100,17 @@ fn ruleset_of(state: &Value) -> Value {
     state.get("ruleset_id").cloned().unwrap_or(Value::Null)
 }
 
-/// `assembleEncounterFromState(state, command)` (5837–5947).
+/// `assembleEncounterFromState(state, command)` (5837–5947). Встреча по
+/// таблице места сценария (план 5.4) здесь собирается на минимальных костях —
+/// проверка команды; состав для журнала бросает разбор `CreateEncounter`
+/// ([`assemble_encounter_with_dice`]).
 pub fn assemble_encounter_from_state(state: &Value, command: &Value) -> Result<Value, Halt> {
+    assemble_encounter_with_dice(state, command, None)
+}
+
+/// [`assemble_encounter_from_state`] с костями для таблицы места сценария
+/// (`crate::combat::place_encounter`); `None` — минимальные кости.
+pub fn assemble_encounter_with_dice(state: &Value, command: &Value, dice: Option<&mut dyn sk_dice::Dice>) -> Result<Value, Halt> {
     let authored_raw = crate::core::coalesce(&[command.get("npc_id"), command.get("authored_npc_id")]);
     let authored_npc_id = text::trim(&js::s(authored_raw)).to_string();
     if authored_npc_id.is_empty() {
@@ -115,7 +124,7 @@ pub fn assemble_encounter_from_state(state: &Value, command: &Value) -> Result<V
                 request.insert(field.into(), value.clone());
             }
         }
-        let proposal = assemble(&Value::Object(request))?;
+        let proposal = crate::combat::place_encounter::assemble_scene_request(state, command, &Value::Object(request), dice, assemble_failure)?;
         return validate_encounter_placements(state, proposal);
     }
     let id_value = Value::String(authored_npc_id.clone());

@@ -387,9 +387,10 @@ fn validate_attention_omens(attention: Option<&Value>, place: &str, location_ids
 pub const ENCOUNTER_TABLE_RULESETS: [&str; 2] = ["srd_5_2_1", "dnd_5e_2014"];
 
 /// Форма таблицы встреч места: редакции из словаря, у каждой — от 1 до 12
-/// вариантов с уникальным id, весом 1–100 и существами `{id, min, max}`
+/// вариантов с уникальным id, весом 1–100 и существами `{id, min, max, name?}`
 /// (id с префиксом редакции, 0 ≤ min ≤ max ≤ 12, хотя бы одно существо с
-/// min ≥ 1 на вариант).
+/// min ≥ 1 на вариант, имя в сцене — до 60 символов) и ровно один вариант
+/// встречи прихода (`arrival: true`) — то, что обещает текст прихода.
 fn validate_encounter_table(table: &Value, at: &str) -> Result<(), String> {
     let Value::Object(by_ruleset) = table else {
         return invalid(format!("{at}: таблица встреч — объект по редакциям"));
@@ -409,11 +410,17 @@ fn validate_encounter_table(table: &Value, at: &str) -> Result<(), String> {
         }
         let prefix = format!("{ruleset}:");
         let mut variant_ids = HashSet::new();
+        let mut arrivals = 0;
         for variant in variants {
             let variant = Some(variant);
             let variant_id = js::s(field(variant, "id"));
             if !id_pattern(&variant_id) || !variant_ids.insert(variant_id.clone()) {
                 return invalid(format!("{at}/{ruleset}: вариант {variant_id} — id без повторов"));
+            }
+            match field(variant, "arrival") {
+                None | Some(Value::Bool(false)) => {}
+                Some(Value::Bool(true)) => arrivals += 1,
+                Some(_) => return invalid(format!("{at}/{ruleset}/{variant_id}: arrival — true или false")),
             }
             if !safe_int_in(field(variant, "weight"), 1.0, 100.0) {
                 return invalid(format!("{at}/{ruleset}/{variant_id}: вес — целое 1–100"));
@@ -437,11 +444,19 @@ fn validate_encounter_table(table: &Value, at: &str) -> Result<(), String> {
                 if !safe_int_in(min, 0.0, 12.0) || !safe_int_in(max, 1.0, 12.0) || num(min) > num(max) {
                     return invalid(format!("{at}/{ruleset}/{variant_id}/{creature_id}: число — целые 0 ≤ min ≤ max ≤ 12"));
                 }
+                if let Some(name) = field(creature, "name") {
+                    if clean(Some(name), 60).is_empty() || js::s(Some(name)).chars().count() > 60 {
+                        return invalid(format!("{at}/{ruleset}/{variant_id}/{creature_id}: имя в сцене — непустая строка до 60 символов"));
+                    }
+                }
                 min_total += num(min);
             }
             if min_total < 1.0 {
                 return invalid(format!("{at}/{ruleset}/{variant_id}: вариант без обязательного существа"));
             }
+        }
+        if arrivals != 1 {
+            return invalid(format!("{at}/{ruleset}: ровно один вариант встречи прихода (arrival: true)"));
         }
     }
     Ok(())

@@ -96,9 +96,34 @@ pub fn attack_npc(r: &mut Resolve<'_>) -> Flow {
     Ok(())
 }
 
+/// Встреча по таблице места сценария (план 5.4): проверка собрала её на
+/// минимальных костях, в журнал идёт состав, выбранный костями разбора.
+/// Выпавший состав не встал на карту (отказ правила расстановки) — в журнал
+/// идёт состав проверки: после успешной проверки команда не отказывает.
+fn place_table_encounter(r: &mut Resolve<'_>) -> Result<Option<Value>, Interrupt> {
+    if crate::combat::place_encounter::place_table_for(&r.state, &r.command).is_none() {
+        return Ok(None);
+    }
+    let state = r.state.clone();
+    let command = r.command.clone();
+    let mut bridge = super::world_time::DiceBridge { inner: &mut r.dice, halt: None };
+    let assembled = crate::combat::encounter::assemble_encounter_with_dice(&state, &command, Some(&mut bridge));
+    if let Some(halt) = bridge.halt.take() {
+        return Err(halt.into());
+    }
+    match assembled {
+        Ok(encounter) => Ok(Some(encounter)),
+        Err(crate::pause::Halt::Rule(_)) => Ok(None),
+        Err(halt) => Err(halt.into()),
+    }
+}
+
 /// `CreateEncounter` (19843–19865): собранная проверкой встреча — в журнал.
 pub fn create_encounter(r: &mut Resolve<'_>) -> Flow {
-    let source = r.command.get("encounter").cloned().unwrap_or(Value::Null);
+    let source = match place_table_encounter(r)? {
+        Some(encounter) => encounter,
+        None => r.command.get("encounter").cloned().unwrap_or(Value::Null),
+    };
     let proposal_id = source.get("proposal_id");
     let encounter_id = text::replace_first(sk_core::re!(r"^encounter-proposal-", "u"), &js::string(proposal_id), "encounter-");
     let Some(enemies) = source.get("enemies").and_then(Value::as_array) else {

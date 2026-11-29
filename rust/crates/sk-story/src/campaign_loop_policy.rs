@@ -757,7 +757,7 @@ pub fn authorize_director_step(state: &Value, proposed_intent: Option<&Value>, c
     let reason = js::s(proposed_intent.and_then(|intent| intent.get("reason")));
     let arrival = if reason.starts_with(SCENARIO_ARRIVAL_REASON_PREFIX) && scenario_stranger_stage(state).is_none() { scenario_arrival_encounter_intent(state) } else { None };
     let Some(intent) = arrival.filter(|arrival| is_str(arrival.get("reason"), &reason)) else {
-        return authorize_director_intent(state, proposed_intent, context);
+        return authorize_director_intent(state, proposed_intent, context).and_then(|decision| peaceful_place_guard(state, decision));
     };
     let proposed = normalize_director_intent(proposed_intent)?;
     let availability = available_intent_types(state);
@@ -770,6 +770,25 @@ pub fn authorize_director_step(state: &Value, proposed_intent: Option<&Value>, c
         "reason": "scenario_arrival_encounter",
         "policy": if availability.arc.is_some() { "director-intent-policy-one-evening-v1" } else { "director-intent-policy-v1" },
     }))
+}
+
+/// Мирное место сценария (план Асстохана, 5.4, находка П8): в месте без своей
+/// встречи (поселение, башня, лагерь) Режиссёр встречу не ставит — ни шагом
+/// темпа, ни предложением модели: прежде отсюда выходила встреча темы
+/// `beasts` (семь зверей в лагере Тихой Стражи). Встреча заменяется
+/// следующей зацепкой; бой по просьбе игрока здесь уже получил отказ сценой
+/// раньше (`sk-server` `director_acts`, «бой по просьбе в мирном месте»).
+fn peaceful_place_guard(state: &Value, decision: Value) -> Result<Value, DirectorIntentError> {
+    let intent = decision.get("intent");
+    let encounter = is_str(get(intent, "type"), "request_encounter") && !js::truthy(get(intent, "npc_id"));
+    if !encounter || !sk_scenario::campaign_scenario::scenario_place_without_trouble(state) {
+        return Ok(decision);
+    }
+    let mut decision = spread_source(&decision);
+    decision.insert("intent".into(), intent_for_type("offer_next_hook", state, None)?);
+    decision.insert("replaced".into(), Value::Bool(true));
+    decision.insert("reason".into(), json!("scenario_peaceful_place"));
+    Ok(Value::Object(decision))
 }
 
 /// Граница Режиссёра на сервере (`authorizeDirectorIntent`): модель предлагает
