@@ -15,7 +15,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { createCampaignState, normalizeCampaignState, planScene, resolveCommands } from './kit/fixtures.mjs'
-import { addPlayer, createCampaign, expectStatus, sendCommand, setupAdmin, startTestServer } from './kit/http.mjs'
+import { addPlayer, createCampaign, expectStatus, setupAdmin, startTestServer } from './kit/http.mjs'
 import { readJournal } from './kit/journal.mjs'
 import { runnerTimeout } from './shared-runner-timeout.mjs'
 
@@ -193,7 +193,7 @@ test('чужак знака в порту знает только своё, а �
 
   const talk = expectStatus(await player.post('/api/narrate', {
     campaign_id: code, actor_id: HERO_ID, npc_id: WATCHER, idempotency_key: 'watcher-talk',
-    action: 'Подсаживаюсь к человеку в выцветшем плаще и спрашиваю, кого он тут высматривает',
+    action: 'Говорю человеку в выцветшем плаще: «Доброго дня. Давно ждёшь лодку?»',
   }))
   assertHidden('разговор с чужаком', talk)
   const reply = String(talk.narration ?? '')
@@ -204,7 +204,10 @@ test('чужак знака в порту знает только своё, а �
   assert.ok(conversation, 'разговор с чужаком записан')
   assert.deepEqual(conversation.payload.conversation.disclosed_fact_ids, [], 'чужак не выдаёт чужих тайн')
 
-  const blow = expectStatus(await sendCommand(player, code, 'watcher-blow', { command_type: 'AssaultNpc', actor_id: HERO_ID, npc_id: WATCHER }))
+  const blow = expectStatus(await player.post('/api/narrate', {
+    campaign_id: code, actor_id: HERO_ID, npc_id: WATCHER, idempotency_key: 'watcher-blow',
+    action: 'Бью человека в выцветшем плаще кулаком в лицо',
+  }))
   assertHidden('удар по чужаку', blow)
   journal = await readJournal(server, code)
   assert.equal(ofType(journal.events, 'NpcAssaulted').filter((event) => event.payload.npc_id === WATCHER).length, 1, 'мирный без листа — нападение, а не бой')
@@ -212,4 +215,13 @@ test('чужак знака в порту знает только своё, а �
   const loud = ofType(journal.events, 'ScenarioLoudDeedNoticed').filter((event) => event.payload.target_id === WATCHER)
   assert.equal(loud.length, 1, 'удар у причала слышно')
   assert.equal(loud[0].visibility, 'gm_only')
+
+  // Обокрасть чужака — тем же правилом карманной кражи, что любого NPC:
+  // издалека сервер честно просит подойти вплотную.
+  const theft = expectStatus(await player.post('/api/narrate', {
+    campaign_id: code, actor_id: HERO_ID, npc_id: WATCHER, idempotency_key: 'watcher-theft',
+    action: 'Незаметно тяну руку к поясу человека в выцветшем плаще, чтобы стащить кошель',
+  }))
+  assertHidden('кража у чужака', theft)
+  assert.match(String(theft.narration ?? ''), /вплотную|карман|кошел/u)
 })

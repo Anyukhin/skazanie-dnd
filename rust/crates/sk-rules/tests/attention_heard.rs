@@ -171,4 +171,16 @@ fn a_watcher_omen_puts_a_stranger_at_the_pier_who_knows_nothing() {
     let npcs = after["social"]["npcs"].as_array().cloned().unwrap_or_default();
     assert!(npcs.iter().any(|npc| npc["id"] == "astohan-ash-watcher"), "чужак в сцене");
     assert_eq!(scenario_omen_due(&after), None, "четвёртый порог отмечен");
+    // Чужак живёт у своего причала: ушёл отряд — его в сцене нет, вернулся —
+    // он снова там, и второго профиля знак не ставит.
+    let present = |state: &Value| sk_npc_world::npc_positioning::present_scene_npcs(state).iter().any(|npc| npc["id"] == "astohan-ash-watcher");
+    assert!(present(&after));
+    let mut away = after.clone();
+    away["scene"] = json!({ "turn": 2, "title": "astohan-redstone", "location": "astohan-redstone", "location_id": "astohan-redstone" });
+    assert!(!present(&away), "чужак не идёт следом за отрядом");
+    assert!(scenario_omen_commands(&away).is_empty());
+    let mut back = away.clone();
+    back["scene"] = after["scene"].clone();
+    assert!(present(&back), "вернулись — чужак на месте");
+    assert!(scenario_omen_commands(&back).is_empty(), "второго чужака нет");
 }
