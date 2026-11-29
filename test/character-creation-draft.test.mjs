@@ -38,6 +38,7 @@ import {
   splitLoadoutOptions,
   creationSkillSources,
   skillBonusPreview,
+  starterItemName,
 } from '../src/character-creation-draft.mjs'
 import { characterCreationCatalog, deriveCharacterSheet } from '../server/character-lifecycle.mjs'
 import { validateClassChoices } from '../server/character-creation-class-options.mjs'
@@ -523,4 +524,34 @@ test('бонусы навыков и пассивное восприятие с�
     for (const save of level.savingThrows) assert.equal(save.bonus, sheet.saving_throws[save.ability].total, `${label}: спасбросок ${save.ability}`)
     assert.deepEqual(level.savingThrows.map((save) => save.ability).sort(), [...sheet.saving_throw_proficiencies].sort(), `${label}: владение спасбросками`)
   }
+})
+
+test('у каждой стартовой вещи обеих редакций есть название — заглушка «Предмет» игроку не видна', () => {
+  // Ревью UI-5: у мудреца кинжал в fixed_items предыстории — только
+  // catalog_id, и мастер писал «Предмет». Название берётся из каталога покупок.
+  let checked = 0
+  for (const rulesetId of ['dnd_5e_2014', 'srd_5_2_1']) {
+    const catalog = characterCreationCatalog(rulesetId)
+    const wealthItems = catalog.starting_wealth?.items ?? []
+    const profiles = [
+      ...catalog.classes.map((entry) => [`класс ${entry.id}`, entry.starter_equipment]),
+      ...(catalog.starter_equipment?.classes ?? []).map((entry) => [`класс ${entry.class_id}`, entry]),
+      ...(catalog.starter_equipment?.backgrounds ?? []).map((entry) => [`предыстория ${entry.background_id}`, entry]),
+    ]
+    for (const [where, profile] of profiles) {
+      const items = [
+        ...(profile?.fixed_items ?? []),
+        ...(profile?.choice_groups ?? []).flatMap((group) => group.options.flatMap((option) => option.items ?? [])),
+      ]
+      for (const item of items) {
+        checked += 1
+        assert.ok(starterItemName(item, wealthItems), `${rulesetId}, ${where}: без названия ${JSON.stringify(item)}`)
+      }
+    }
+  }
+  assert.ok(checked > 0)
+  assert.equal(starterItemName({ catalog_id: 'srd_5_2_1:dagger' }, [{ id: 'srd_5_2_1:dagger', name: 'Кинжал' }]), 'Кинжал')
+  assert.equal(starterItemName({ catalog_id: 'нет-такого' }, []), null)
+  assert.doesNotMatch(wizard, /'Предмет'/u)
+  assert.match(wizard, /const name = starterItemName\(item, catalog\.starting_wealth\?\.items \?\? \[\]\)/u)
 })

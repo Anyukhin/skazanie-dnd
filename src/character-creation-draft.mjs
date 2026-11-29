@@ -454,6 +454,20 @@ const isShieldItem = (/** @type {{ catalog_id?: string }} */ item) => /(^|:)shie
  *   pair: Array<{ optionId: string, weapons: [{ id: string, name: string }, { id: string, name: string }] }>,
  * }}
  */
+/**
+ * Название стартовой вещи. У части вещей каталога снаряжения (вещи
+ * предыстории, инструменты в группах выбора) есть только `catalog_id` —
+ * название тогда берётся из каталога покупок той же редакции. Без названия —
+ * null: заглушку вместо названия игрок не видит, строку пропускают.
+ */
+export function starterItemName(item, catalogItems = []) {
+  if (typeof item?.name === 'string' && item.name.trim()) return item.name
+  const id = item?.catalog_id
+  if (!id) return null
+  const found = catalogItems.find((entry) => (entry.catalog_id ?? entry.id) === id || entry.id === id)
+  return typeof found?.name === 'string' && found.name.trim() ? found.name : null
+}
+
 export function splitLoadoutOptions(options) {
   /** @type {Array<{ optionId: string, weapon: { id: string, name: string } }>} */
   const shield = []

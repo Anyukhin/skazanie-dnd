@@ -44,6 +44,7 @@ import {
   sessionDraftStorage,
   skillBonusPreview,
   splitLoadoutOptions,
+  starterItemName,
   startingPurchaseBudget,
   writeCreationDraft,
 } from './character-creation-draft.mjs'
@@ -1057,12 +1058,8 @@ export function CharacterCreationWizard({
   // Заклинания итога: известные (заговоры, книга) и подготовленные — у жреца
   // и друида 1 круг только подготавливается.
   const reviewSpells = [...cantrips, ...leveledSpells].filter((spell) => draft.knownSpellIds.includes(spell.id) || draft.preparedSpellIds.includes(spell.id)).map((spell) => spell.name)
-  const reviewEquipment = draft.equipmentMode === 'wealth'
-    ? draft.purchases.map((item) => `${catalog.starting_wealth?.items.find((entry) => entry.id === item.id)?.name ?? item.id}${item.quantity > 1 ? ` ×${item.quantity}` : ''}`)
-    : [
-      ...(starterProfile?.fixed_items ?? []).map((item) => item.name ?? ''),
-      ...starterGroups.flatMap((group) => group.options.filter((option) => (draft.starterEquipmentChoices[group.id] ?? []).includes(option.id)).map((option) => option.label)),
-    ].filter(Boolean)
+  /** Покупки на стартовое богатство — подписи для панели снаряжения и итога. */
+  const purchaseLabels = draft.purchases.map((item) => `${catalog.starting_wealth?.items.find((entry) => entry.id === item.id)?.name ?? item.id}${item.quantity > 1 ? ` ×${item.quantity}` : ''}`)
 
   const next = () => {
     const message = validateStep()
@@ -1441,7 +1438,12 @@ export function CharacterCreationWizard({
   }
 
   type EquipmentGroup = { id: string; label: string; count: number; options: Array<{ id: string; label: string; summary?: string; items?: Array<{ name?: string; quantity?: number; catalog_id?: string }>; narrative_items?: Array<{ name?: string; quantity?: number; type?: string }> }> }
-  const itemLabel = (item: { name?: string; quantity?: number }) => `${item.name ?? 'Предмет'}${(item.quantity ?? 1) > 1 ? ` ×${item.quantity}` : ''}`
+  // Название — своё или из каталога покупок по catalog_id; вещь без названия
+  // даёт пустую строку, и списки её отбрасывают (filter(Boolean)).
+  const itemLabel = (item: { name?: string; quantity?: number; catalog_id?: string }) => {
+    const name = starterItemName(item, catalog.starting_wealth?.items ?? [])
+    return name ? `${name}${(item.quantity ?? 1) > 1 ? ` ×${item.quantity}` : ''}` : ''
+  }
   const starterFixedLabels = [
     ...(starterProfile?.fixed_items ?? []).map(itemLabel),
     ...(starterProfile?.fixed_narrative_items ?? []).map((item) => item.name ?? ''),
@@ -1451,7 +1453,7 @@ export function CharacterCreationWizard({
   const chosenBackgroundItems = backgroundEquipmentGroups.flatMap((group) => group.options.filter((option) => (draft.backgroundEquipmentChoices[group.id] ?? []).includes(option.id)).map((option) => option.label))
   const backgroundFixed = [...(backgroundStarter?.fixed_items ?? []).map(itemLabel), ...(backgroundStarter?.fixed_narrative_items ?? []).map((item) => item.name ?? '')].filter(Boolean)
   /** Снаряжение на итоге — те же строки, что в панели шага снаряжения. */
-  const reviewKit = draft.equipmentMode === 'wealth' ? reviewEquipment : [
+  const reviewKit = draft.equipmentMode === 'wealth' ? purchaseLabels : [
     ...starterFixedLabels,
     ...starterGroups.flatMap((group) => group.options.filter((option) => (draft.starterEquipmentChoices[group.id] ?? []).includes(option.id)).map((option) => option.label)),
     ...(backgroundFixed.length + chosenBackgroundItems.length > 0 ? [...backgroundFixed, ...chosenBackgroundItems] : selectedBackground?.equipment?.summary ? [selectedBackground.equipment.summary] : []),
@@ -1543,7 +1545,7 @@ export function CharacterCreationWizard({
       <span className="hw-kicker">ГЕРОЙ В ЭТОМ СНАРЯЖЕНИИ</span>
       {draft.equipmentMode === 'wealth'
         ? <dl className="hw-facts">
-          <dt>Покупки</dt><dd>{reviewEquipment.join(', ') || '—'}</dd>
+          <dt>Покупки</dt><dd>{purchaseLabels.join(', ') || '—'}</dd>
           <dt>Деньги</dt><dd>{wealthRoll && !wealthRollForOtherClass ? `осталось ${goldLabel(purchaseBudget.remainingCp ?? 0)}` : 'после броска'}</dd>
         </dl>
         : <dl className="hw-facts">

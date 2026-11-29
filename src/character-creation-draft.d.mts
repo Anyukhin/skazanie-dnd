@@ -130,6 +130,11 @@ export interface LoadoutWeapon {
   name: string
 }
 
+export function starterItemName(
+  item: { name?: string; catalog_id?: string } | null | undefined,
+  catalogItems?: ReadonlyArray<{ id: string; name: string; catalog_id?: string }>,
+): string | null
+
 export function splitLoadoutOptions(
   options: ReadonlyArray<{
     id: string
