@@ -631,6 +631,25 @@ fn phb_backgrounds_grant_every_phb_tool_of_their_group() {
     }
 }
 
+/// До 2026-11-29 волшебник PHB брал любое простое оружие. Записанное тогда
+/// событие повторяется как записано, хотя новая команда такой выбор отклоняет.
+#[test]
+fn recorded_wizard_simple_weapon_event_still_replays() {
+    let state = slot_state(json!({ "ruleset_id": "dnd_5e_2014" }));
+    let validated = import_into(&state, phb_wizard_document("sage", json!([]), json!(["giant", "gnomish"]), "quarterstaff", wizard_spells(&WIZARD_SPELLS)), player()).unwrap();
+    let text = serde_json::to_string(&character_import_event(Some(&validated)).unwrap()).unwrap();
+    assert!(text.contains("\"quarterstaff\""));
+    // Событие в той форме, в какой его писала прежняя команда.
+    let recorded: Value = serde_json::from_str(&text.replace("\"quarterstaff\"", "\"simple-weapon-club\"")).unwrap();
+    let replayed = apply_character_lifecycle_event(&state, &recorded).expect("прежнее событие повторяется");
+    let hero = &replayed["players"][0];
+    assert_eq!(hero["characterSetupRequired"], false);
+    let items = hero["inventory"].as_array().cloned().unwrap_or_default();
+    assert!(items.iter().any(|item| item["catalog_id"] == "srd_5_2_1:club"), "{items:?}");
+    assert!(!items.iter().any(|item| item["catalog_id"] == "srd_5_2_1:quarterstaff"), "{items:?}");
+    assert_eq!(apply_character_lifecycle_event(&state, &recorded).unwrap(), replayed);
+}
+
 #[test]
 fn missing_event_actor_names_the_event_type() {
     let error = apply_character_lifecycle_event(&json!({ "players": [] }), &json!({ "event_type": "CharacterImported", "target_ids": ["nobody"] })).unwrap_err();
