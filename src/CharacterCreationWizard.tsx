@@ -36,6 +36,7 @@ import {
   mergeCreationDraft,
   purchaseShortfallCp,
   readCreationDraft,
+  dropDuplicateClassSkills,
   restoredStepId,
   sessionDraftStorage,
   startingPurchaseBudget,
@@ -625,11 +626,28 @@ export function CharacterCreationWizard({
     ...(draft.classId === 'fighter' ? { fighting_style: styleIds[draft.selectedFeatureIds[0]] } : {}),
   }, { skill_proficiencies: [...knownSkills, ...replacementSkills], tool_proficiencies: [...knownTools, ...replacementTools] }) : null
 
+  /**
+   * §4.3 UI-5: навык класса, который уже дают раса или предыстория, выбор не
+   * тратит. Снимается только здесь, в обработчиках смены расы, её выборов и
+   * предыстории, — не эффектом и не при восстановлении черновика.
+   */
+  const stripRepeatedClassSkills = (next: CreationDraft): CreationDraft => {
+    const species = catalog.ability_policy.species_options.find((entry) => entry.id === next.speciesOptionId)
+    const background = backgroundOptions.find((entry) => entry.id === next.backgroundId)
+    const granted = [
+      ...arrayStrings(species?.mechanics?.skill_proficiencies),
+      ...(species?.choice_groups ?? []).filter((group) => group.kind === 'skill').flatMap((group) => next.speciesChoices[group.id] ?? []),
+      ...(next.customBackground ? next.customBackgroundSkills : background?.skillProficiencies ?? []),
+    ]
+    const classSkillIds = dropDuplicateClassSkills(next.classSkillIds, granted)
+    return classSkillIds.length === next.classSkillIds.length ? next : { ...next, classSkillIds }
+  }
+
   const selectSpecies = (option: SpeciesOption) => {
     const profile = catalog.ability_policy.origin_bonus_profiles.find((entry) => entry.id === option.bonus_profile_id)
     const excluded = new Set(profile?.excluded_choices ?? [])
     const choices = abilityIds.filter((ability) => !excluded.has(ability)).slice(0, profile?.choice_count ?? 0)
-    setDraft((current) => ({
+    setDraft((current) => stripRepeatedClassSkills({
       ...current,
       speciesOptionId: option.id,
       phb: option.id === 'human-variant'
@@ -650,7 +668,7 @@ export function CharacterCreationWizard({
   }
 
   const selectBackground = (option: (typeof backgroundOptions)[number]) => {
-    setDraft((current) => ({
+    setDraft((current) => stripRepeatedClassSkills({
       ...current,
       backgroundId: option.id,
       customBackground: false,
@@ -721,7 +739,8 @@ export function CharacterCreationWizard({
       const next = selected.includes(id)
         ? selected.filter((entry) => entry !== id)
         : [...selected, id].slice(-maximum)
-      return { ...current, [field]: { ...current[field], [groupId]: next } }
+      const updated = { ...current, [field]: { ...current[field], [groupId]: next } }
+      return field === 'speciesChoices' ? stripRepeatedClassSkills(updated) : updated
     })
     setError('')
   }
@@ -1198,6 +1217,74 @@ export function CharacterCreationWizard({
     </>
   }
 
+  /** Вторая строка карточки предыстории: инструменты, языки или черта. */
+  const backgroundExtraLine = (option: (typeof backgroundOptions)[number]) => {
+    const parts = [
+      ...(option.toolProficiencies ?? []).map((entry) => entry.name.toLocaleLowerCase('ru')),
+      ...(option.toolChoice?.count ? [option.toolChoice.count > 1 ? `${option.toolChoice.count} инструмента на выбор` : 'инструмент на выбор'] : []),
+      ...(option.languageChoiceCount ? [option.languageChoiceCount > 1 ? `${option.languageChoiceCount} языка` : 'язык'] : []),
+      ...(option.originFeat ? [`черта «${option.originFeat.name}»`] : []),
+    ]
+    return parts.join(', ')
+  }
+
+  /** «Своя предыстория» PHB 2014: навыки и особенность на выбор, вещи — от основы. */
+  const toggleCustomBackground = (enabled: boolean) => {
+    if (!baseBackground) return
+    setDraft((current) => stripRepeatedClassSkills({ ...current, customBackground: enabled,
+      customBackgroundName: current.customBackgroundName || 'Своя предыстория', customBackgroundSkills: [...baseBackground.skillProficiencies],
+      customFeatureBackground: baseBackground.id, customToolCount: 0, customVariant: '',
+      backgroundTools: enabled ? [] : (baseBackground.toolChoice?.options ?? []).slice(0, baseBackground.toolChoice?.count ?? 0).map((entry) => entry.id),
+      backgroundLanguages: (catalog.backgrounds?.language_options ?? []).filter((entry) => !speciesLanguages.has(entry.id)).slice(0, enabled ? 2 : baseBackground.languageChoiceCount ?? 0).map((entry) => entry.id),
+    }))
+    setError('')
+  }
+
+  /** Предыстория: суть, таблица того, что она даёт, особенность и повтор с классом. */
+  const renderBackgroundAside = (): ReactNode => {
+    if (!selectedBackground) return <>
+      <span className="hw-kicker">ПРЕДЫСТОРИЯ</span>
+      <p className="hw-caption">Выберите предысторию — здесь появится, что она даёт герою.</p>
+    </>
+    const toolNames = [
+      ...(selectedBackground.toolProficiencies ?? []).map((entry) => entry.name),
+      ...(selectedBackground.toolChoice?.options ?? []).filter((entry) => draft.backgroundTools.includes(entry.id)).map((entry) => entry.name),
+    ]
+    const languageNames = draft.backgroundLanguages.map(languageName)
+    const classSkillNames = new Map((classOption?.class_skills?.options ?? []).map((skill) => [skill.id.replaceAll('-', '_'), skill.name]))
+    const repeats = selectedBackground.skillProficiencies.map((id) => classSkillNames.get(id.replaceAll('-', '_'))).filter((name): name is string => Boolean(name))
+    const gold = selectedBackground.equipment?.gold ?? 0
+    return <>
+      <span className="hw-kicker">ВЫБРАНА ПРЕДЫСТОРИЯ</span>
+      <b className="hw-aside-title">{selectedBackground.name}</b>
+      {selectedBackground.summary && <p className="hw-lead">{selectedBackground.summary}</p>}
+      <dl className="hw-facts">
+        <dt>Навыки</dt><dd>{selectedBackground.skillProficiencies.map((id) => skillNameFor(id)).join(', ') || '—'}</dd>
+        {toolNames.length > 0 && <><dt>Инструменты</dt><dd>{toolNames.join(', ')}</dd></>}
+        {languageNames.length > 0 && <><dt>Языки</dt><dd>{languageNames.join(', ')}</dd></>}
+        {bonusSource === 'background' && <><dt>Характеристики</dt><dd>{selectedBackground.abilityOptions.map((ability) => abilityShortLabels[ability as keyof typeof abilityShortLabels] ?? ability).join(', ')}</dd></>}
+        {selectedBackground.equipment?.summary && <><dt>Вещи</dt><dd>{selectedBackground.equipment.summary}</dd></>}
+        {gold > 0 && <><dt>Деньги</dt><dd>{gold} зм</dd></>}
+      </dl>
+      {selectedBackground.feature && <div className="hw-note">
+        <b>{selectedBackground.feature.name}{!catalog.backgrounds?.background_features_supported && <span className="hw-tag attention">словами</span>}</b>
+        <span>{catalog.backgrounds?.background_features_supported
+          ? 'Особенность предыстории исполняется игрой.'
+          : 'Особенность записывается в лист и отыгрывается словами: игра её помнит, но сама не применяет.'}</span>
+      </div>}
+      {selectedBackground.originFeat && <div className="hw-note">
+        <b>Черта «{selectedBackground.originFeat.name}»{!catalog.backgrounds?.origin_feats_supported && <span className="hw-tag attention">словами</span>}</b>
+        <span>{catalog.backgrounds?.origin_feats_supported
+          ? 'Черта происхождения исполняется игрой.'
+          : 'Черта записывается в лист, но игра её пока не применяет.'}</span>
+      </div>}
+      {repeats.length > 0 && classOption && <div className="hw-note info">
+        <b>Повтор с классом</b>
+        <span>{repeats.join(', ')} есть и в списке класса «{classOption.label}». На шаге навыков {repeats.length > 1 ? 'они будут отмечены как уже взятые' : 'навык будет отмечен как уже взятый'} — выберете другие.</span>
+      </div>}
+    </>
+  }
+
   /** Главные характеристики класса: из каталога PHB, иначе ведущая из подсказок мастера. */
   const primaryAbilitiesFor = (classId: string): Array<(typeof abilityIds)[number]> => {
     const fromCatalog = catalog.phb?.classes.find((entry) => entry.id === classId)?.primary_abilities
@@ -1245,7 +1332,7 @@ export function CharacterCreationWizard({
 
   /* Правая панель — подробности текущего шага; итог героя целиком живёт на
      последнем шаге. Пока у шага нет своей панели, здесь краткий итог. */
-  const renderAside = (): ReactNode => currentStep === 'class' ? renderClassAside() : currentStep === 'race' ? renderRaceAside() : <>
+  const renderAside = (): ReactNode => currentStep === 'class' ? renderClassAside() : currentStep === 'race' ? renderRaceAside() : currentStep === 'background' ? renderBackgroundAside() : <>
     <span className="hw-kicker">ИТОГ ГЕРОЯ</span>
     <h3 className="hw-aside-title">{draft.character.trim() || 'Безымянный герой'}</h3>
     <dl className="hw-facts">
@@ -1405,123 +1492,128 @@ export function CharacterCreationWizard({
               </div>
             </section>}
           </>}
-          {currentStep === 'background' && <div className="creation-form">
-            <div className="creation-backgrounds" role="radiogroup" aria-label="Выбор предыстории">
-              {(catalog.backgrounds?.options ?? []).map((option) => {
+          {currentStep === 'background' && <>
+            <div className="hw-main-head">
+              <h3>Кем герой был раньше?</h3>
+              <p>{bonusSource === 'background'
+                ? 'Предыстория даёт прибавки к характеристикам, два навыка, инструмент, черту происхождения и вещи.'
+                : 'Предыстория даёт два навыка, инструменты или языки, особенность и личные вещи.'}</p>
+            </div>
+            <div className="hw-bg-grid" role="radiogroup" aria-label="Выбор предыстории">
+              {backgroundOptions.map((option) => {
                 const chosen = draft.backgroundId === option.id
                 return <button
                   key={option.id}
                   type="button"
                   role="radio"
-                  className={chosen ? 'selected' : ''}
+                  className="hw-card hw-bg-card"
                   aria-checked={chosen}
                   onClick={() => selectBackground(option)}
                 >
-                  <strong>{option.name}</strong>
-                  <i>{option.summary}</i>
-                  {bonusSource === 'background' && <small><b>Характеристики:</b> {option.abilityOptions.map((ability) => abilityLabels[ability as keyof typeof abilityLabels]).join(', ')}</small>}
-                  <small><b>Навыки:</b> {option.skillProficiencies.map((id) => skillNameFor(id)).join(', ')}</small>
-                  <small><b>Инструменты:</b> {[...(option.toolProficiencies ?? []).map((entry) => entry.name), ...(option.toolChoice ? [`${option.toolChoice.count} на выбор`] : [])].join(', ') || '—'}</small>
-                  {option.languageChoiceCount ? <small><b>Языки:</b> {option.languageChoiceCount} на выбор</small> : null}
-                  {option.originFeat && <small><b>Черта:</b> {option.originFeat.name}</small>}
-                  {option.feature && <small><b>Особенность:</b> {option.feature.name}</small>}
-                  <small><b>Снаряжение:</b> {option.equipment?.summary ?? '—'} · {option.equipment?.gold ?? 0} зм</small>
+                  <b>{option.name}</b>
+                  <small className="hw-accent">{option.skillProficiencies.map((id) => skillNameFor(id)).join(', ')}</small>
+                  <small>{backgroundExtraLine(option)}</small>
                 </button>
               })}
             </div>
-            {selectedBackground && bonusSource === 'background' && <div className="creation-origin-bonus">
-              <header><span>Прибавки предыстории</span><b>{originBonusReady ? 'выбрано' : 'выберите раскладку'}</b></header>
-              <div className="origin-modes">
-                {(catalog.backgrounds?.ability_modes ?? []).map((mode) => <button
-                  key={mode.id}
+            {catalog.phb && <button
+              type="button"
+              className="hw-card hw-bg-custom"
+              aria-pressed={draft.customBackground}
+              disabled={!baseBackground}
+              onClick={() => toggleCustomBackground(!draft.customBackground)}
+            >
+              <b>Своя предыстория</b>
+              <small>{baseBackground
+                ? `Два любых навыка и особенность от любой готовой; вещи — от «${baseBackground.name}».`
+                : 'Сначала выберите готовую предысторию — от неё останутся вещи.'}</small>
+            </button>}
+            {draft.customBackground && baseBackground && <section className="hw-panel" aria-label="Своя предыстория">
+              <label className="hw-field"><span>Название предыстории</span><input value={draft.customBackgroundName} onChange={(event) => patch('customBackgroundName', event.target.value)} /></label>
+              <div className="hw-block">
+                <b className="hw-block-title">Два навыка предыстории <span className="hw-count" aria-live="polite">{draft.customBackgroundSkills.length} из 2</span></b>
+                <div className="hw-filters" role="group" aria-label="Навыки своей предыстории">{allSkills.map((skill) => <button
+                  key={skill.id}
                   type="button"
-                  className={draft.backgroundAbilityMode === mode.id ? 'selected' : ''}
-                  aria-pressed={draft.backgroundAbilityMode === mode.id}
-                  onClick={() => setAbilityMode(mode.id)}
-                >{mode.label}</button>)}
+                  className="hw-chip"
+                  aria-pressed={draft.customBackgroundSkills.includes(skill.id)}
+                  onClick={() => setDraft((current) => stripRepeatedClassSkills({ ...current, customBackgroundSkills: toggleBounded(current.customBackgroundSkills, skill.id, 2) }))}
+                >{skill.name}</button>)}</div>
               </div>
-              <div className="origin-abilities">
-                {selectedBackground.abilityOptions.map((ability) => {
-                  const index = draft.backgroundAbilities.indexOf(ability)
-                  const increases = (catalog.backgrounds?.ability_modes ?? []).find((mode) => mode.id === draft.backgroundAbilityMode)?.increases ?? []
-                  return <button
-                    key={ability}
-                    type="button"
-                    className={index >= 0 ? 'selected' : ''}
-                    aria-pressed={index >= 0}
-                    onClick={() => toggleOriginAbility(ability)}
-                  >
-                    <span>{abilityLabels[ability as keyof typeof abilityLabels]}</span>
-                    <b>{index >= 0 ? `+${increases[index] ?? 1}` : '—'}</b>
-                  </button>
-                })}
-              </div>
-              {!catalog.backgrounds?.origin_feats_supported && selectedBackground.originFeat && (
-                <p className="creation-support-note">
-                  <ShieldCheck size={13} />
-                  <span><b>{selectedBackground.originFeat.name}</b> — черта записывается в лист, но движок её пока не применяет.</span>
-                </p>
-              )}
-            </div>}
-            {catalog.phb && baseBackground && <section className="creation-form">
-              <label><span><input type="checkbox" checked={draft.customBackground} onChange={(event) => {
-                setDraft((current) => ({ ...current, customBackground: event.target.checked,
-                  customBackgroundName: current.customBackgroundName || 'Своя предыстория', customBackgroundSkills: [...baseBackground.skillProficiencies],
-                  customFeatureBackground: baseBackground.id, customToolCount: 0, customVariant: '',
-                  backgroundTools: event.target.checked ? [] : (baseBackground.toolChoice?.options ?? []).slice(0, baseBackground.toolChoice?.count ?? 0).map((entry) => entry.id),
-                  backgroundLanguages: (catalog.backgrounds?.language_options ?? []).filter((entry) => !speciesLanguages.has(entry.id)).slice(0, event.target.checked ? 2 : baseBackground.languageChoiceCount ?? 0).map((entry) => entry.id),
-                }))
-              }} /> Настроить предысторию по PHB 2014</span></label>
-              {draft.customBackground && <>
-                <label>Название предыстории<input value={draft.customBackgroundName} onChange={(event) => patch('customBackgroundName', event.target.value)} /></label>
-                <fieldset><legend>Два навыка предыстории</legend>{allSkills.map((skill) => <label key={skill.id}><span><input type="checkbox" checked={draft.customBackgroundSkills.includes(skill.id)} onChange={() => patch('customBackgroundSkills', toggleBounded(draft.customBackgroundSkills, skill.id, 2))} />{skill.name}</span></label>)}</fieldset>
-                <label>Инструменты и языки<select value={draft.customToolCount} onChange={(event) => {
+              <div className="hw-field-row">
+                <label className="hw-field"><span>Инструменты и языки</span><select value={draft.customToolCount} onChange={(event) => {
                   const count = Number(event.target.value)
                   setDraft((current) => ({ ...current, customToolCount: count,
                     backgroundTools: (catalog.backgrounds?.customization?.tool_options ?? []).slice(0, count).map((entry) => entry.id),
                     backgroundLanguages: (catalog.backgrounds?.language_options ?? []).filter((entry) => !speciesLanguages.has(entry.id)).slice(0, 2 - count).map((entry) => entry.id),
                   }))
                 }}><option value={0}>Два языка</option><option value={1}>Один язык и один инструмент</option><option value={2}>Два инструмента</option></select></label>
-                <label>Особенность предыстории<select value={draft.customFeatureBackground} onChange={(event) => { patch('customFeatureBackground', event.target.value); patch('customVariant', '') }}>
+                <label className="hw-field"><span>Особенность предыстории</span><select value={draft.customFeatureBackground} onChange={(event) => { patch('customFeatureBackground', event.target.value); patch('customVariant', '') }}>
                   {backgroundOptions.map((entry) => <option key={entry.id} value={entry.id}>{entry.feature?.name ?? entry.name}</option>)}
                 </select></label>
-                <label>Вариант предыстории<select value={draft.customVariant} onChange={(event) => patch('customVariant', event.target.value)}><option value="">Основной вариант</option>
+                <label className="hw-field"><span>Вариант предыстории</span><select value={draft.customVariant} onChange={(event) => patch('customVariant', event.target.value)}><option value="">Основной вариант</option>
                   {catalog.backgrounds?.customization?.variants.filter((entry) => entry.backgroundId === draft.customFeatureBackground).map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
                 </select></label>
-                <p>Начальные вещи берутся из выбранной карточки предыстории.</p>
-              </>}
+              </div>
             </section>}
-            {selectedBackground && (toolChoiceCount > 0 || languageChoiceCount > 0) && <div className="creation-origin-bonus">
-              <header><span>Выборы предыстории</span><b>{backgroundChoicesReady ? 'готово' : 'завершите выбор'}</b></header>
-              {toolChoiceCount > 0 && <>
-                <p>Инструменты: {draft.backgroundTools.length}/{toolChoiceCount}</p>
-                <div className="origin-abilities">
-                  {(selectedBackground.toolChoice?.options ?? []).map((entry) => <button
+            {selectedBackground && bonusSource === 'background' && <section className="hw-panel" aria-label="Прибавки предыстории">
+              <header><b>Прибавки к характеристикам</b><span aria-live="polite">{originBonusReady ? 'готово' : 'выберите раскладку'}</span></header>
+              {abilityModes.length > 1 && <div className="hw-filters" role="group" aria-label="Раскладка прибавок">
+                {abilityModes.map((mode) => <button
+                  key={mode.id}
+                  type="button"
+                  className="hw-chip"
+                  aria-pressed={draft.backgroundAbilityMode === mode.id}
+                  onClick={() => setAbilityMode(mode.id)}
+                >{mode.label}</button>)}
+              </div>}
+              <div className="hw-ability-picks">
+                {selectedBackground.abilityOptions.map((ability) => {
+                  const index = draft.backgroundAbilities.indexOf(ability)
+                  return <button
+                    key={ability}
+                    type="button"
+                    className="hw-card"
+                    aria-pressed={index >= 0}
+                    onClick={() => toggleOriginAbility(ability)}
+                  >
+                    <span>{abilityLabels[ability as keyof typeof abilityLabels]}</span>
+                    <b>{index >= 0 ? `+${originIncreases[index] ?? 1}` : '—'}</b>
+                  </button>
+                })}
+              </div>
+              <p className="hw-caption">Порядок нажатия задаёт, какая характеристика получит большую прибавку.</p>
+            </section>}
+            {selectedBackground && toolChoiceCount > 0 && <section className="hw-panel" aria-label="Инструменты предыстории">
+              <header><b>{selectedBackground.name}: инструменты</b><span aria-live="polite">выбрано {draft.backgroundTools.length} из {toolChoiceCount}</span></header>
+              <div className="hw-filters">
+                {(selectedBackground.toolChoice?.options ?? []).map((entry) => <button
+                  key={entry.id}
+                  type="button"
+                  className="hw-chip"
+                  aria-pressed={draft.backgroundTools.includes(entry.id)}
+                  onClick={() => toggleBackgroundChoice('backgroundTools', entry.id, toolChoiceCount)}
+                >{entry.name}</button>)}
+              </div>
+            </section>}
+            {selectedBackground && languageChoiceCount > 0 && <section className="hw-panel" aria-label="Языки предыстории">
+              <header><b>{selectedBackground.name}: языки</b><span aria-live="polite">выбрано {draft.backgroundLanguages.length} из {languageChoiceCount}</span></header>
+              <div className="hw-filters">
+                {(catalog.backgrounds?.language_options ?? []).map((entry) => {
+                  const known = speciesLanguages.has(entry.id) && !draft.backgroundLanguages.includes(entry.id)
+                  return <button
                     key={entry.id}
                     type="button"
-                    className={draft.backgroundTools.includes(entry.id) ? 'selected' : ''}
-                    aria-pressed={draft.backgroundTools.includes(entry.id)}
-                    onClick={() => toggleBackgroundChoice('backgroundTools', entry.id, toolChoiceCount)}
-                  ><span>{entry.name}</span><b>{draft.backgroundTools.includes(entry.id) ? '✓' : '—'}</b></button>)}
-                </div>
-              </>}
-              {languageChoiceCount > 0 && <>
-                <p>Языки: {draft.backgroundLanguages.length}/{languageChoiceCount}</p>
-                <div className="origin-abilities">
-                  {(catalog.backgrounds?.language_options ?? []).map((entry) => <button
-                    key={entry.id}
-                    type="button"
-                    className={draft.backgroundLanguages.includes(entry.id) ? 'selected' : ''}
+                    className="hw-chip"
                     aria-pressed={draft.backgroundLanguages.includes(entry.id)}
-                    disabled={speciesLanguages.has(entry.id) && !draft.backgroundLanguages.includes(entry.id)}
-                    title={speciesLanguages.has(entry.id) ? 'Уже известен от расы' : undefined}
+                    disabled={known}
+                    aria-label={known ? `${entry.name}: уже известен от расы` : undefined}
                     onClick={() => toggleBackgroundChoice('backgroundLanguages', entry.id, languageChoiceCount)}
-                  ><span>{entry.name}</span><b>{draft.backgroundLanguages.includes(entry.id) ? '✓' : '—'}</b></button>)}
-                </div>
-              </>}
-            </div>}
-            {selectedBackground?.feature && !catalog.backgrounds?.background_features_supported && <p className="creation-support-note"><ShieldCheck size={13} /><span><b>{selectedBackground.feature.name}</b> сохраняется как особенность предыстории, но пока не применяется движком автоматически.</span></p>}
-          </div>}
+                  >{entry.name}{known ? ' · есть' : ''}</button>
+                })}
+              </div>
+            </section>}
+          </>}
           {currentStep === 'abilities' && <div className="creation-abilities">
             {(catalog.ability_methods?.length ?? 0) > 1 && <label>Способ определения характеристик<select value={draft.abilityMethod} onChange={(event) => {
               const method = event.target.value as CreationDraft['abilityMethod']

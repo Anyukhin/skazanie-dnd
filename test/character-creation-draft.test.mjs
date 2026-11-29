@@ -378,6 +378,16 @@ test('«Расставить как советует класс»: лучшее 
 test('навык класса, полученный от расы или предыстории, снимается из выбора класса', () => {
   assert.deepEqual(dropDuplicateClassSkills(['athletics', 'perception', 'animal_handling'], ['perception', 'animal-handling']), ['athletics'])
   assert.deepEqual(dropDuplicateClassSkills(['athletics'], []), ['athletics'])
+  // Мастер снимает повтор только в обработчиках смены расы, её выборов и
+  // предыстории — не эффектом и не при восстановлении черновика.
+  assert.match(wizard, /const stripRepeatedClassSkills = \(next: CreationDraft\): CreationDraft => \{[\s\S]{0,900}dropDuplicateClassSkills\(next\.classSkillIds, granted\)/)
+  for (const handler of ['const selectSpecies', 'const selectBackground', 'const toggleCustomBackground']) {
+    const body = wizard.slice(wizard.indexOf(handler), wizard.indexOf(handler) + 400)
+    assert.match(body, /setDraft\(\(current\) => stripRepeatedClassSkills\(\{/, handler)
+  }
+  assert.match(wizard, /return field === 'speciesChoices' \? stripRepeatedClassSkills\(updated\) : updated/)
+  assert.match(wizard, /stripRepeatedClassSkills\(\{ \.\.\.current, customBackgroundSkills: toggleBounded/)
+  assert.doesNotMatch(wizard, /useEffect\([^)]*stripRepeatedClassSkills/)
 })
 
 test('шаг магии есть только у класса, которому на 1 уровне есть что выбрать', () => {
