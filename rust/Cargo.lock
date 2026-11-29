@@ -1802,6 +1802,7 @@ dependencies = [
  "sk-combat-base",
  "sk-combat-content",
  "sk-core",
+ "sk-dice",
  "sk-economy",
  "sk-geometry",
  "sk-map-core",

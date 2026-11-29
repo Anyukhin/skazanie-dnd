@@ -1844,6 +1844,11 @@ impl AutonomousCampaignOrchestrator {
             if js::truthy(intent.get("npc_id")) {
                 put(&mut command, "npc_id", intent.get("npc_id"));
             }
+            // Встреча прихода места (4.2) берёт из таблицы места обещанный
+            // текстом прихода вариант (план 5.4).
+            if js::s(intent.get("reason")).starts_with(sk_story::campaign_loop_policy::SCENARIO_ARRIVAL_REASON_PREFIX) {
+                command.insert("scenario_arrival".into(), Value::Bool(true));
+            }
             commands.push(object(command));
             commands.push(json!({ "command_type": "StartCombat", "server_authoritative": true }));
         }

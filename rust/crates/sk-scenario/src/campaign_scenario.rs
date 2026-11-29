@@ -380,6 +380,88 @@ fn validate_attention_omens(attention: Option<&Value>, place: &str, location_ids
     Ok(())
 }
 
+/// Редакции бестиария, для которых место может держать таблицу встреч
+/// (`encounter.table.<редакция>`). Совпадает с `sk_encounters`
+/// `PLACE_TABLE_RULESETS`; существование записей и их типы проверяет
+/// `check-content` (`sk_rules` `place_encounter`), здесь — только форма.
+pub const ENCOUNTER_TABLE_RULESETS: [&str; 2] = ["srd_5_2_1", "dnd_5e_2014"];
+
+/// Форма таблицы встреч места: редакции из словаря, у каждой — от 1 до 12
+/// вариантов с уникальным id, весом 1–100 и существами `{id, min, max, name?}`
+/// (id с префиксом редакции, 0 ≤ min ≤ max ≤ 12, хотя бы одно существо с
+/// min ≥ 1 на вариант, имя в сцене — до 60 символов) и ровно один вариант
+/// встречи прихода (`arrival: true`) — то, что обещает текст прихода.
+fn validate_encounter_table(table: &Value, at: &str) -> Result<(), String> {
+    let Value::Object(by_ruleset) = table else {
+        return invalid(format!("{at}: таблица встреч — объект по редакциям"));
+    };
+    if by_ruleset.is_empty() {
+        return invalid(format!("{at}: таблица встреч пуста"));
+    }
+    for (ruleset, variants) in by_ruleset {
+        if !ENCOUNTER_TABLE_RULESETS.contains(&ruleset.as_str()) {
+            return invalid(format!("{at}: таблица встреч для неизвестной редакции {ruleset}"));
+        }
+        let Value::Array(variants) = variants else {
+            return invalid(format!("{at}/{ruleset}: варианты — список"));
+        };
+        if variants.is_empty() || variants.len() > 12 {
+            return invalid(format!("{at}/{ruleset}: от 1 до 12 вариантов"));
+        }
+        let prefix = format!("{ruleset}:");
+        let mut variant_ids = HashSet::new();
+        let mut arrivals = 0;
+        for variant in variants {
+            let variant = Some(variant);
+            let variant_id = js::s(field(variant, "id"));
+            if !id_pattern(&variant_id) || !variant_ids.insert(variant_id.clone()) {
+                return invalid(format!("{at}/{ruleset}: вариант {variant_id} — id без повторов"));
+            }
+            match field(variant, "arrival") {
+                None | Some(Value::Bool(false)) => {}
+                Some(Value::Bool(true)) => arrivals += 1,
+                Some(_) => return invalid(format!("{at}/{ruleset}/{variant_id}: arrival — true или false")),
+            }
+            if !safe_int_in(field(variant, "weight"), 1.0, 100.0) {
+                return invalid(format!("{at}/{ruleset}/{variant_id}: вес — целое 1–100"));
+            }
+            let Some(Value::Array(creatures)) = field(variant, "creatures") else {
+                return invalid(format!("{at}/{ruleset}/{variant_id}: существа — список"));
+            };
+            if creatures.is_empty() || creatures.len() > 6 {
+                return invalid(format!("{at}/{ruleset}/{variant_id}: от 1 до 6 существ"));
+            }
+            let mut creature_ids = HashSet::new();
+            let mut min_total = 0.0;
+            for creature in creatures {
+                let creature = Some(creature);
+                let creature_id = js::s(field(creature, "id"));
+                let slug = creature_id.strip_prefix(&prefix).map(|rest| rest.rsplit(':').next().unwrap_or(""));
+                if !slug.is_some_and(id_pattern) || !creature_ids.insert(creature_id.clone()) {
+                    return invalid(format!("{at}/{ruleset}/{variant_id}: существо {creature_id} — id редакции без повторов"));
+                }
+                let (min, max) = (field(creature, "min"), field(creature, "max"));
+                if !safe_int_in(min, 0.0, 12.0) || !safe_int_in(max, 1.0, 12.0) || num(min) > num(max) {
+                    return invalid(format!("{at}/{ruleset}/{variant_id}/{creature_id}: число — целые 0 ≤ min ≤ max ≤ 12"));
+                }
+                if let Some(name) = field(creature, "name") {
+                    if clean(Some(name), 60).is_empty() || js::s(Some(name)).chars().count() > 60 {
+                        return invalid(format!("{at}/{ruleset}/{variant_id}/{creature_id}: имя в сцене — непустая строка до 60 символов"));
+                    }
+                }
+                min_total += num(min);
+            }
+            if min_total < 1.0 {
+                return invalid(format!("{at}/{ruleset}/{variant_id}: вариант без обязательного существа"));
+            }
+        }
+        if arrivals != 1 {
+            return invalid(format!("{at}/{ruleset}: ровно один вариант встречи прихода (arrival: true)"));
+        }
+    }
+    Ok(())
+}
+
 /// Структура сценария. Ссылки на места и NPC мира проверяет тест каталога —
 /// здесь только форма, чтобы модуль не зависел от каталога миров.
 fn validate_scenario(scenario: &Value) -> Result<(), String> {
@@ -421,6 +503,9 @@ fn validate_scenario(scenario: &Value) -> Result<(), String> {
             && (!in_list(field(encounter, "theme"), &ENCOUNTER_THEMES) || !in_list(field(encounter, "difficulty"), &ENCOUNTER_DIFFICULTIES))
         {
             return invalid(format!("{sid}/{id}: встреча вне словаря сборщика"));
+        }
+        if let Some(table) = field(encounter, "table").filter(|value| !value.is_null()) {
+            validate_encounter_table(table, &format!("{sid}/{id}"))?;
         }
         for npc in array(field(location, "npcs")) {
             let npc = Some(npc);
@@ -560,6 +645,17 @@ fn validate_scenario(scenario: &Value) -> Result<(), String> {
         }
         if routes.iter().any(|route| !matches!(route, Value::Array(pair) if pair.len() == 2)) {
             return invalid(format!("{sid}/{reveal_id}: дорога — пара мест"));
+        }
+    }
+    if let Some(forbidden) = field(entry, "forbidden_creature_types").filter(|value| !value.is_null()) {
+        let ok = match forbidden {
+            Value::Array(types) => {
+                types.len() <= 16 && types.iter().all(|kind| text::test(re!(r"^[a-z][a-z_-]{1,31}$", "u"), &js::s(Some(kind))))
+            }
+            _ => false,
+        };
+        if !ok {
+            return invalid(format!("{sid}/forbidden_creature_types: список типов существ латиницей, не больше 16"));
         }
     }
     if let Some(attention) = field(entry, "attention").filter(|value| !value.is_null()) {
@@ -1785,6 +1881,51 @@ pub fn scenario_place_without_trouble(state: &Value) -> bool {
     let Some(card) = location_card(scenario, &here) else { return false };
     let lair = is_str(field(field(finale_beat(Some(scenario)), "boss"), "location_id"), &here);
     !lair && !js::truthy(card.get("encounter"))
+}
+
+/// Таблица встреч текущего места сценария для редакции бестиария (план
+/// Асстохана, 5.4): варианты состава с весами и пределами числа.
+pub struct PlaceEncounterTable {
+    pub location_id: String,
+    /// Тема карточки места: таблица заменяет только встречу этой темы.
+    pub theme: String,
+    pub variants: &'static [Value],
+}
+
+/// Таблица встреч места, где сейчас отряд, для редакции `ruleset`. `None` —
+/// кампания без сценария, место без карточки, без встречи или без таблицы
+/// этой редакции, логово главного противника (финал собирается по главному
+/// противнику, а не по таблице).
+pub fn scenario_place_encounter_table(state: &Value, ruleset: &str) -> Option<PlaceEncounterTable> {
+    let scenario = campaign_scenario(state)?;
+    let here = current_location_id(state);
+    if here.is_empty() || is_str(field(field(finale_beat(Some(scenario)), "boss"), "location_id"), &here) {
+        return None;
+    }
+    let encounter = location_card(scenario, &here)?.get("encounter").filter(|encounter| js::truthy(Some(encounter)))?;
+    let Some(Value::Array(variants)) = field(field(Some(encounter), "table"), ruleset) else { return None };
+    if variants.is_empty() {
+        return None;
+    }
+    Some(PlaceEncounterTable { location_id: here, theme: string_of(encounter.get("theme")), variants: variants.as_slice() })
+}
+
+/// Типы существ, которых не бывает во встречах кампании со сценарием
+/// (`forbidden_creature_types`, план 5.4: Саргат — последний в роду). Пусто
+/// без сценария и в логове главного противника: там финал.
+pub fn scenario_forbidden_creature_types(state: &Value) -> Vec<String> {
+    let Some(scenario) = campaign_scenario(state) else { return Vec::new() };
+    let here = current_location_id(state);
+    if !here.is_empty() && is_str(field(field(finale_beat(Some(scenario)), "boss"), "location_id"), &here) {
+        return Vec::new();
+    }
+    scenario_forbidden_creature_types_of(scenario)
+}
+
+/// `forbidden_creature_types` записи сценария как есть (для проверки
+/// каталога: таблицы мест не должны их содержать).
+pub fn scenario_forbidden_creature_types_of(scenario: &Value) -> Vec<String> {
+    array(scenario.get("forbidden_creature_types")).iter().filter_map(Value::as_str).map(str::to_string).collect()
 }
 
 /// Соседние по открытым дорогам места сценария со своей встречей — их имена
