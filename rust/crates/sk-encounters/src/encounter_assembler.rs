@@ -36,6 +36,10 @@ use sk_scene_base::asset_registry::list_assets;
 use sk_tactical::combat_bounds::{combat_bounds_contain, combat_bounds_useful_in, compute_combat_bounds_in};
 use sk_tactical::tactical_map::{Bounds, SIZE_CLASSES};
 
+/// Встречи по месту сценария (план Асстохана, 5.4): таблица места и кости
+/// сервера; запрещённые сценарием типы существ.
+pub mod place_table;
+
 /// `ENCOUNTER_PROPOSAL_VERSION`.
 pub const ENCOUNTER_PROPOSAL_VERSION: &str = "skazanie:encounter-proposal-v1";
 
@@ -1234,15 +1238,37 @@ impl EncounterAssembler {
             return Err(EncounterAssemblyError::new("Нет безопасных клеток для размещения противников", "NO_SAFE_PLACEMENT_CELLS").into());
         }
         if validated.classic {
-            return assemble_classic(&validated, &proposal_hash, &available);
+            return assemble_classic(&validated, &proposal_hash, &available, &no_exclusions);
         }
-        assemble_srd(&validated, &proposal_hash, &available)
+        assemble_srd(&validated, &proposal_hash, &available, &no_exclusions)
     }
 }
 
 /// `assembleEncounter(input)`.
 pub fn assemble_encounter(input: Option<&Value>) -> Result<Value, AssembleFailure> {
     EncounterAssembler.assemble(input)
+}
+
+/// Прежняя сборка без исключений: ни одна запись не убирается из ростера темы.
+fn no_exclusions(_: &Value) -> bool {
+    false
+}
+
+/// Та же сборка, что [`EncounterAssembler::assemble`], но записи, которые
+/// `excluded` отвергает (по стат-блоку SRD или записи 2014), не входят в
+/// ростер темы (`place_table::assemble_encounter_excluding`, план 5.4).
+fn assemble_with_exclusions(input: Option<&Value>, excluded: &dyn Fn(&Value) -> bool) -> Result<Value, AssembleFailure> {
+    let validated = validate_input(input)?;
+    let proposal_hash = digest(&format!("{ENCOUNTER_PROPOSAL_VERSION}\u{0}{}", validated.canonical()));
+    let bounds = spawn_bounds(&validated.cells, &validated.party);
+    let available = safe_placement_cells(&validated.cells, &validated.party, bounds.as_ref());
+    if available.is_empty() {
+        return Err(EncounterAssemblyError::new("Нет безопасных клеток для размещения противников", "NO_SAFE_PLACEMENT_CELLS").into());
+    }
+    if validated.classic {
+        return assemble_classic(&validated, &proposal_hash, &available, excluded);
+    }
+    assemble_srd(&validated, &proposal_hash, &available, excluded)
 }
 
 fn is_no_safe_placement(error: &EncounterAssemblyError) -> bool {
@@ -1263,7 +1289,7 @@ fn with_placements(prototypes: Vec<Value>, placements: &[(i64, i64)]) -> Vec<Val
         .collect()
 }
 
-fn assemble_srd(validated: &Validated, proposal_hash: &str, available: &[&Cell]) -> Result<Value, AssembleFailure> {
+fn assemble_srd(validated: &Validated, proposal_hash: &str, available: &[&Cell], excluded: &dyn Fn(&Value) -> bool) -> Result<Value, AssembleFailure> {
     let srd_budget: i64 = validated.party.iter().map(|member| XP_BUDGET_PER_CHARACTER[(member.level - 1) as usize][srd_difficulty(validated.difficulty)]).sum();
     // Умножение — единственное отличие смертельного тира от high, и оно
     // серверное: таблица SRD остаётся нетронутой.
@@ -1272,7 +1298,8 @@ fn assemble_srd(validated: &Validated, proposal_hash: &str, available: &[&Cell])
         .maximum_creatures
         .min(ENCOUNTER_ASSEMBLER_LIMITS.maximum_creatures_per_character * validated.party.len())
         .min(available.len());
-    let roster = theme_roster(validated.theme).unwrap_or_default();
+    let mut roster = theme_roster(validated.theme).unwrap_or_default();
+    roster.retain(|id| srd_block(id).is_none_or(|block| !excluded(block)));
     let mut allocation = spend_budget(&roster, budget_xp, quantity_cap, proposal_hash);
     if allocation.stat_block_ids.is_empty() {
         return Err(EncounterAssemblyError::new("Бюджет не позволяет собрать столкновение выбранной темы", "BUDGET_CANNOT_FUND_ENCOUNTER").into());
@@ -1348,8 +1375,15 @@ pub fn classic_theme_roster(theme: &str) -> Result<&'static [Value], AssembleFai
     Ok(by_theme.get(theme).map(Vec::as_slice).unwrap_or(&[]))
 }
 
-fn assemble_classic(validated: &Validated, proposal_hash: &str, available: &[&Cell]) -> Result<Value, AssembleFailure> {
-    let records = classic_theme_roster(validated.theme)?;
+fn assemble_classic(validated: &Validated, proposal_hash: &str, available: &[&Cell], excluded: &dyn Fn(&Value) -> bool) -> Result<Value, AssembleFailure> {
+    let theme_records = classic_theme_roster(validated.theme)?;
+    let kept: Vec<Value>;
+    let records: &[Value] = if theme_records.iter().any(excluded) {
+        kept = theme_records.iter().filter(|record| !excluded(record)).cloned().collect();
+        &kept
+    } else {
+        theme_records
+    };
     let content = default_dndsu_2014_content().map_err(|error| AssembleFailure::Content(error.to_string()))?;
     let quantity_cap = ENCOUNTER_ASSEMBLER_LIMITS.maximum_creatures.min(validated.party.len() * 2).min(available.len());
     let mut selection = roster_for(records, validated, proposal_hash, quantity_cap)?;

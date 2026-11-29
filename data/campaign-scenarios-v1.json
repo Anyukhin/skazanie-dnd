@@ -8,6 +8,7 @@
       "title": "Охота на Саргата",
       "source": "docs/astohan-scenario.md",
       "summary": "Отряд по приказу короля Ареса ищет молодого красного дракона Саргата, собирает преимущества у Великого Древа, в Замке Забытых Скал и в сети осведомителей и решает, чем закончится встреча в Жаровне Вулканиса.",
+      "forbidden_creature_types": ["dragon"],
       "locations": [
         {
           "location_id": "astohan-stormberg",
@@ -38,7 +39,7 @@
           "mood": "Пепел, обугленные балки и тишина, в которой слышно только ветер",
           "arrival": "От дорожной башни остались закопчённые стены. Ворота целы и распахнуты, а земля за ними выжжена до камня.",
           "objective": "Осмотреть сожжённую заставу и понять, кто впустил дракона",
-          "encounter": { "theme": "wilderness", "difficulty": "medium" },
+          "encounter": { "theme": "wilderness", "difficulty": "medium", "table": { "dnd_5e_2014": [{"id": "ash-gnolls", "weight": 3, "creatures": [{"id": "dnd_5e_2014:monster:gnoll", "min": 3, "max": 8}]}, {"id": "ash-ghouls", "weight": 3, "creatures": [{"id": "dnd_5e_2014:monster:ghast", "min": 0, "max": 1}, {"id": "dnd_5e_2014:monster:ghoul", "min": 2, "max": 6}]}, {"id": "ash-looters", "weight": 2, "creatures": [{"id": "dnd_5e_2014:monster:bandit-captain", "min": 1, "max": 1}, {"id": "dnd_5e_2014:monster:berserker", "min": 0, "max": 1}, {"id": "dnd_5e_2014:monster:bandit", "min": 2, "max": 8}]}, {"id": "ash-ogre", "weight": 2, "creatures": [{"id": "dnd_5e_2014:monster:ogre", "min": 1, "max": 2}, {"id": "dnd_5e_2014:monster:gnoll", "min": 0, "max": 4}]}], "srd_5_2_1": [{"id": "ash-gnolls", "weight": 3, "creatures": [{"id": "srd_5_2_1:gnoll-warrior", "min": 3, "max": 8}]}, {"id": "ash-ghouls", "weight": 3, "creatures": [{"id": "srd_5_2_1:ghoul", "min": 2, "max": 6}, {"id": "srd_5_2_1:zombie", "min": 0, "max": 3}]}, {"id": "ash-looters", "weight": 2, "creatures": [{"id": "srd_5_2_1:bandit-captain", "min": 1, "max": 1}, {"id": "srd_5_2_1:bandit", "min": 2, "max": 8}]}, {"id": "ash-ogre", "weight": 2, "creatures": [{"id": "srd_5_2_1:ogre", "min": 1, "max": 2}, {"id": "srd_5_2_1:gnoll-warrior", "min": 0, "max": 4}]}] } },
           "secrets": [
             {
               "id": "ash-gate",
@@ -133,7 +134,7 @@
           "mood": "Тропы, которые меняются за спиной, и шорох, похожий на дыхание",
           "arrival": "Под кронами темно даже днём. Тропы ведут к центру леса — и сами решают, кого туда пускать.",
           "objective": "Пройти через Дикий лес к Великому Древу",
-          "encounter": { "theme": "wilderness", "difficulty": "medium" },
+          "encounter": { "theme": "wilderness", "difficulty": "medium", "table": { "dnd_5e_2014": [{"id": "forest-pack", "weight": 3, "creatures": [{"id": "dnd_5e_2014:monster:dire-wolf", "min": 1, "max": 2}, {"id": "dnd_5e_2014:monster:wolf", "min": 2, "max": 6}]}, {"id": "forest-owlbear", "weight": 2, "creatures": [{"id": "dnd_5e_2014:monster:owlbear", "min": 1, "max": 2}, {"id": "dnd_5e_2014:monster:brown-bear", "min": 0, "max": 1}]}, {"id": "forest-displacers", "weight": 2, "creatures": [{"id": "dnd_5e_2014:monster:displacer-beast", "min": 1, "max": 3}]}, {"id": "forest-spiders", "weight": 2, "creatures": [{"id": "dnd_5e_2014:monster:giant-spider", "min": 2, "max": 5}]}, {"id": "forest-boars", "weight": 1, "creatures": [{"id": "dnd_5e_2014:monster:giant-boar", "min": 2, "max": 4}]}], "srd_5_2_1": [{"id": "forest-pack", "weight": 3, "creatures": [{"id": "srd_5_2_1:dire-wolf", "min": 1, "max": 2}, {"id": "srd_5_2_1:wolf", "min": 2, "max": 6}]}, {"id": "forest-owlbear", "weight": 2, "creatures": [{"id": "srd_5_2_1:owlbear", "min": 1, "max": 2}, {"id": "srd_5_2_1:brown-bear", "min": 0, "max": 1}]}, {"id": "forest-spiders", "weight": 2, "creatures": [{"id": "srd_5_2_1:giant-spider", "min": 1, "max": 3}, {"id": "srd_5_2_1:giant-wolf-spider", "min": 2, "max": 5}]}, {"id": "forest-awakened", "weight": 2, "creatures": [{"id": "srd_5_2_1:awakened-tree", "min": 1, "max": 2}, {"id": "srd_5_2_1:wolf", "min": 0, "max": 3}]}, {"id": "forest-boars", "weight": 1, "creatures": [{"id": "srd_5_2_1:giant-boar", "min": 2, "max": 4}]}] } },
           "secrets": [
             {
               "id": "forest-trent", "holders": ["astohan-trent"],
@@ -252,7 +253,7 @@
           "mood": "Тихая вода, в которой один берег отражается даже в бурю",
           "arrival": "Озеро лежит у слияния рек. Вода спокойна, но у дальнего берега что-то длинное движется под поверхностью.",
           "objective": "Обойти озеро и не стать добычей того, кто в нём живёт",
-          "encounter": { "theme": "wilderness", "difficulty": "hard" }
+          "encounter": { "theme": "wilderness", "difficulty": "hard", "table": { "dnd_5e_2014": [{"id": "lake-serpent", "weight": 4, "creatures": [{"id": "dnd_5e_2014:monster:water-elemental", "min": 1, "max": 1}, {"id": "dnd_5e_2014:monster:chuul", "min": 0, "max": 2}]}, {"id": "lake-chuuls", "weight": 3, "creatures": [{"id": "dnd_5e_2014:monster:chuul", "min": 2, "max": 4}]}, {"id": "lake-harpies", "weight": 2, "creatures": [{"id": "dnd_5e_2014:monster:harpy", "min": 3, "max": 6}, {"id": "dnd_5e_2014:monster:water-elemental", "min": 0, "max": 1}]}], "srd_5_2_1": [{"id": "lake-sahuagin", "weight": 4, "creatures": [{"id": "srd_5_2_1:sahuagin-warrior", "min": 3, "max": 8}]}, {"id": "lake-beast-and-sahuagin", "weight": 3, "creatures": [{"id": "srd_5_2_1:hippopotamus", "min": 1, "max": 1}, {"id": "srd_5_2_1:sahuagin-warrior", "min": 2, "max": 4}]}, {"id": "lake-beasts", "weight": 2, "creatures": [{"id": "srd_5_2_1:hippopotamus", "min": 1, "max": 2}]}] } }
         },
         {
           "location_id": "astohan-cursed-woods",
@@ -260,7 +261,7 @@
           "mood": "Мёртвые деревья и чужие голоса, повторяющие старые клятвы",
           "arrival": "Мёртвые деревья стоят без листвы. Между ними слышны голоса — они повторяют чужие клятвы слово в слово.",
           "objective": "Пройти мёртвый лес, не поддавшись голосам",
-          "encounter": { "theme": "undead", "difficulty": "hard" }
+          "encounter": { "theme": "undead", "difficulty": "hard", "table": { "dnd_5e_2014": [{"id": "oath-wights", "weight": 3, "creatures": [{"id": "dnd_5e_2014:monster:wight", "min": 1, "max": 2}, {"id": "dnd_5e_2014:monster:zombie", "min": 2, "max": 6}]}, {"id": "oath-banshee", "weight": 2, "creatures": [{"id": "dnd_5e_2014:monster:banshee", "min": 1, "max": 1}, {"id": "dnd_5e_2014:monster:specter", "min": 1, "max": 4}]}, {"id": "oath-ghasts", "weight": 3, "creatures": [{"id": "dnd_5e_2014:monster:ghast", "min": 1, "max": 2}, {"id": "dnd_5e_2014:monster:ghoul", "min": 2, "max": 5}]}, {"id": "oath-dead-watch", "weight": 2, "creatures": [{"id": "dnd_5e_2014:monster:minotaur-skeleton", "min": 0, "max": 1}, {"id": "dnd_5e_2014:monster:skeleton", "min": 3, "max": 8}]}], "srd_5_2_1": [{"id": "oath-ghouls", "weight": 3, "creatures": [{"id": "srd_5_2_1:ghoul", "min": 2, "max": 5}, {"id": "srd_5_2_1:zombie", "min": 0, "max": 4}]}, {"id": "oath-ogre-zombies", "weight": 2, "creatures": [{"id": "srd_5_2_1:ogre-zombie", "min": 1, "max": 2}, {"id": "srd_5_2_1:zombie", "min": 2, "max": 5}]}, {"id": "oath-dead-watch", "weight": 3, "creatures": [{"id": "srd_5_2_1:minotaur-skeleton", "min": 0, "max": 1}, {"id": "srd_5_2_1:skeleton", "min": 4, "max": 8}]}, {"id": "oath-armor", "weight": 2, "creatures": [{"id": "srd_5_2_1:animated-armor", "min": 2, "max": 4}, {"id": "srd_5_2_1:skeleton", "min": 0, "max": 4}]}] } }
         },
         {
           "location_id": "astohan-smugglers-cave",
@@ -268,7 +269,7 @@
           "mood": "Сырой камень, старые рельсы и эхо, которое отвечает не сразу",
           "arrival": "Старая шахта уходит в темноту. Свежие следы тачек говорят, что ею пользуются — и не королевские сборщики.",
           "objective": "Узнать, кто прячется в шахте и что они переправляют",
-          "encounter": { "theme": "raiders", "difficulty": "medium" },
+          "encounter": { "theme": "raiders", "difficulty": "medium", "table": { "dnd_5e_2014": [{"id": "ash-net-crew", "weight": 3, "creatures": [{"id": "dnd_5e_2014:monster:bandit-captain", "min": 1, "max": 1}, {"id": "dnd_5e_2014:monster:bandit", "min": 3, "max": 8}]}, {"id": "ash-net-blades", "weight": 3, "creatures": [{"id": "dnd_5e_2014:monster:veteran", "min": 1, "max": 2}, {"id": "dnd_5e_2014:monster:bandit", "min": 2, "max": 6}]}, {"id": "ash-net-zealots", "weight": 2, "creatures": [{"id": "dnd_5e_2014:monster:cult-fanatic", "min": 1, "max": 2}, {"id": "dnd_5e_2014:monster:cultist", "min": 2, "max": 6}]}, {"id": "ash-net-berserkers", "weight": 2, "creatures": [{"id": "dnd_5e_2014:monster:berserker", "min": 2, "max": 4}, {"id": "dnd_5e_2014:monster:bandit", "min": 0, "max": 3}]}], "srd_5_2_1": [{"id": "ash-net-crew", "weight": 3, "creatures": [{"id": "srd_5_2_1:bandit-captain", "min": 1, "max": 1}, {"id": "srd_5_2_1:bandit", "min": 3, "max": 8}]}, {"id": "ash-net-spies", "weight": 2, "creatures": [{"id": "srd_5_2_1:spy", "min": 1, "max": 2}, {"id": "srd_5_2_1:scout", "min": 2, "max": 4}, {"id": "srd_5_2_1:bandit", "min": 0, "max": 4}]}, {"id": "ash-net-boss", "weight": 3, "creatures": [{"id": "srd_5_2_1:tough-boss", "min": 1, "max": 1}, {"id": "srd_5_2_1:warrior-veteran", "min": 0, "max": 2}, {"id": "srd_5_2_1:bandit", "min": 2, "max": 5}]}, {"id": "ash-net-berserkers", "weight": 2, "creatures": [{"id": "srd_5_2_1:berserker", "min": 2, "max": 4}, {"id": "srd_5_2_1:bandit", "min": 0, "max": 3}]}] } },
           "secrets": [
             {
               "id": "smugglers-letter",
@@ -284,7 +285,7 @@
           "mood": "Острые чёрные скалы, жар из трещин и пепел вместо снега",
           "arrival": "Тропа сужается между обсидиановыми скалами. Камень тёплый, а впереди над горами поднимается дымный столб.",
           "objective": "Пройти перевал и подготовиться к встрече с драконом",
-          "encounter": { "theme": "wilderness", "difficulty": "hard" },
+          "encounter": { "theme": "wilderness", "difficulty": "hard", "table": { "dnd_5e_2014": [{"id": "pass-fire-spirits", "weight": 3, "creatures": [{"id": "dnd_5e_2014:monster:fire-elemental", "min": 1, "max": 2}, {"id": "dnd_5e_2014:monster:hell-hound", "min": 0, "max": 2}]}, {"id": "pass-hellhounds", "weight": 3, "creatures": [{"id": "dnd_5e_2014:monster:hell-hound", "min": 2, "max": 5}]}, {"id": "pass-kobold-cult", "weight": 2, "creatures": [{"id": "dnd_5e_2014:monster:cult-fanatic", "min": 1, "max": 2}, {"id": "dnd_5e_2014:monster:hell-hound", "min": 0, "max": 1}, {"id": "dnd_5e_2014:monster:kobold", "min": 3, "max": 8}]}], "srd_5_2_1": [{"id": "pass-living-obsidian", "weight": 3, "creatures": [{"id": "srd_5_2_1:earth-elemental", "min": 1, "max": 2}, {"id": "srd_5_2_1:xorn", "min": 0, "max": 1}]}, {"id": "pass-devils", "weight": 3, "creatures": [{"id": "srd_5_2_1:barbed-devil", "min": 1, "max": 2}, {"id": "srd_5_2_1:kobold", "min": 0, "max": 6}]}, {"id": "pass-kobolds", "weight": 2, "creatures": [{"id": "srd_5_2_1:bandit-captain", "min": 0, "max": 1}, {"id": "srd_5_2_1:kobold", "min": 6, "max": 12}]}] } },
           "secrets": [
             {
               "id": "pass-lair-signs",
