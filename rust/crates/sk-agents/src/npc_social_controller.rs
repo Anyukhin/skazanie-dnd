@@ -35,6 +35,8 @@ use sk_projection::viewer_projection::public_world_map_for;
 use sk_social::npc_social::{
     ensure_npc_social_state, implicit_secret_holder_ids, npc_behavior_policy, npc_known_fact_ids, npc_profile_at_world_time, npc_secret_meta, relationship_tier,
 };
+use sk_social::promise_words::{hero_promise, same_promise_text};
+use sk_social::social_memory::{fallback_memory_line, memory_brief_entries};
 use sk_social::social_words::locked_scenario_secret_fact_ids;
 use sk_story::llm_json_schemas::NPC_SOCIAL_RESPONSE_JSON_SCHEMA;
 use sk_story::campaign_dialogues::{dialogue_for, dialogue_options_for, dialogue_reveal_fact_id};
@@ -1323,8 +1325,12 @@ fn brief_for(state: &Value, profile: &Value, player_id: &str, message: Option<&V
         party.push(out);
     }
     brief.insert("recent_party_conversation".into(), Value::Array(with_reply_gists(party, 1)));
-    let memory: Vec<Value> = relevant_memory
+    // План Асстохана, 4.1: что собеседник помнит о поступках говорящего героя
+    // (`sk_social::social_memory`) — только случившееся с ним или при нём и
+    // публичный розыск; идёт первым, как самое весомое.
+    let memory: Vec<Value> = memory_brief_entries(state, &js::s(get(Some(profile), "id")), player_id)
         .into_iter()
+        .chain(relevant_memory)
         .filter(|entry| !is_str(get(Some(entry), "kind"), "conversation") || !get(Some(entry), "id").is_some_and(|id| recent_ids.iter().any(|recent| strict_eq(Some(recent), Some(id)))))
         .map(|entry| {
             if is_str(get(Some(&entry), "kind"), "conversation") && js::truthy(get(Some(&entry), "npc_reply")) {
@@ -1682,6 +1688,90 @@ fn normalized_result(raw: &Value, profile: &Value, state: &Value, player_id: &st
     Ok(out)
 }
 
+/// План Асстохана, 4.1: запасной ответ без модели начинается с того, что
+/// собеседник помнит о герое (`sk_social::social_memory::fallback_memory_line`):
+/// нападение, кража при нём, раскрытая ложь, угроза, отвергнутая взятка,
+/// розыск. Строка звучит один раз на героя, тон после неё — настороженный.
+fn with_hero_memory_line(out: &mut Map<String, Value>, state: &Value, profile: &Value, player_id: &str) {
+    let earlier = npc_earlier_replies(&social_state(state), profile, player_id, true);
+    let Some(line) = fallback_memory_line(state, &js::s(get(Some(profile), "id")), player_id, &earlier) else {
+        return;
+    };
+    let reply = format!("{line} {}", js::s(out.get("reply")));
+    let stance = match out.get("stance").and_then(Value::as_str) {
+        Some("hostile") => "hostile",
+        _ => "guarded",
+    };
+    out.insert("reply".into(), str_value(reply.clone()));
+    out.insert("stance".into(), str_value(stance));
+    if let Some(conversation) = out.get_mut("conversation").and_then(Value::as_object_mut) {
+        conversation.insert("npc_reply".into(), str_value(reply));
+        conversation.insert("stance".into(), str_value(stance));
+    }
+}
+
+/// План Асстохана, 4.4: «Обещаю…» в реплике героя — обещание собеседнику той
+/// же формы, что обещание модели (`conversation.promise`, направление
+/// `party_to_npc`), со сроком по мировым часам (`sk_social::promise_words`).
+/// Обещание модели не заменяется; проваленная проверка и Проницательность
+/// обещания не дают — как в `normalize_conversation_input`. Без модели
+/// собеседник отвечает, что запомнил слово.
+#[allow(clippy::too_many_arguments)]
+fn with_hero_promise(out: &mut Map<String, Value>, state: &Value, profile: &Value, player_id: &str, message: Option<&Value>, turn_id: Option<&Value>, check: Option<&Value>, fallback: bool) {
+    let name = js::s(get(Some(profile), "name"));
+    let Some(words) = hero_promise(&js::s(message), state, &name) else {
+        return;
+    };
+    if is_str(get(check, "skill"), "insight") || (check.is_some() && !js::truthy(get(check, "success"))) {
+        return;
+    }
+    if out.get("conversation").and_then(|conversation| conversation.get("promise")).is_some_and(|promise| !promise.is_null()) {
+        return;
+    }
+    // То же слово тому же собеседнику, пока оно в силе, второй записи не даёт.
+    let npc_id = js::s(get(Some(profile), "id"));
+    let given = arr(get(get(Some(state), "social"), "promises")).iter().any(|promise| {
+        is_str(get(Some(promise), "npc_id"), &npc_id)
+            && is_str(get(Some(promise), "hero_id"), player_id)
+            && is_str(get(Some(promise), "direction"), "party_to_npc")
+            && is_str(get(Some(promise), "status"), "open")
+            && same_promise_text(&js::s(get(Some(promise), "text")), &words.text)
+    });
+    if given {
+        if fallback {
+            let reply = format!("{name} кивает: «Это ты мне уже обещал — помню.»");
+            out.insert("reply".into(), str_value(reply.clone()));
+            if let Some(conversation) = out.get_mut("conversation").and_then(Value::as_object_mut) {
+                conversation.insert("npc_reply".into(), str_value(reply));
+            }
+        }
+        return;
+    }
+    let player = str_value(player_id);
+    let text_value = str_value(words.text.clone());
+    let promise = json!({
+        "id": stable_id("promise", &[turn_id, get(Some(profile), "id"), Some(&player), Some(&text_value)]),
+        "direction": "party_to_npc",
+        "text": words.text,
+        "due_hint": words.due_hint,
+        "visibility": out.get("visibility").cloned().unwrap_or_else(|| str_value("party")),
+    });
+    out.insert("promise".into(), promise.clone());
+    let reply = fallback.then(|| {
+        let due = if words.due_hint.is_empty() { " Срока ты не назвал — буду ждать." } else { "" };
+        format!("{name} кивает: «Ловлю на слове: {}.{due}»", words.text)
+    });
+    if let Some(reply) = &reply {
+        out.insert("reply".into(), str_value(reply.clone()));
+    }
+    if let Some(conversation) = out.get_mut("conversation").and_then(Value::as_object_mut) {
+        conversation.insert("promise".into(), promise);
+        if let Some(reply) = reply {
+            conversation.insert("npc_reply".into(), str_value(reply));
+        }
+    }
+}
+
 /// Авторский вариант Ивары работает и из свободной реплики, как карточка
 /// `ChooseDialogueOption`. Это не модельная догадка: ответ и раскрытие берутся
 /// из каталога диалогов, а доступность проверяется тем же списком вариантов.
@@ -1868,6 +1958,8 @@ impl NpcSocialController {
         }
         let Some(client) = self.llm_client.as_ref() else {
             let mut out = normalized_result(&json!({}), &profile, reply_state, &request.hero_id, message, turn_id, check, &leads)?;
+            with_hero_promise(&mut out, state, &profile, &request.hero_id, message, turn_id, check, true);
+            with_hero_memory_line(&mut out, state, &profile, &request.hero_id);
             out.insert("context_metadata".into(), context_metadata);
             out.insert("provider".into(), str_value("deterministic-social-fallback"));
             out.insert("prompt_version".into(), str_value(NPC_SOCIAL_PROMPT_VERSION));
@@ -1876,6 +1968,7 @@ impl NpcSocialController {
         let mut token_usage = Map::new();
         match self.with_model(client.as_ref(), &request, &profile, &social, &leads, &mut token_usage).await {
             Ok((mut out, repetition)) => {
+                with_hero_promise(&mut out, state, &profile, &request.hero_id, message, turn_id, check, false);
                 out.insert("context_metadata".into(), context_metadata);
                 out.insert("provider".into(), str_value(self.provider()));
                 if !token_usage.is_empty() {
@@ -1889,6 +1982,8 @@ impl NpcSocialController {
             }
             Err(error) => {
                 let mut out = normalized_result(&json!({}), &profile, reply_state, &request.hero_id, message, turn_id, check, &leads)?;
+                with_hero_promise(&mut out, state, &profile, &request.hero_id, message, turn_id, check, true);
+                with_hero_memory_line(&mut out, state, &profile, &request.hero_id);
                 out.insert("context_metadata".into(), context_metadata);
                 out.insert("provider".into(), str_value("deterministic-social-fallback"));
                 out.insert("prompt_version".into(), str_value(NPC_SOCIAL_PROMPT_VERSION));

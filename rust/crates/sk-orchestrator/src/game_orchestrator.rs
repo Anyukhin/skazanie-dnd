@@ -76,6 +76,7 @@ use sk_scenario::campaign_scenario::{scenario_narrator_brief, scenario_inspectio
 use sk_tactical::scene_interactions::{nearest_scene_object_command_with_scenario, scene_object_operation_from_text};
 use sk_social::npc_social::{ensure_npc_social_state, npc_conversation_narration, npc_profile_at_world_time, npc_social_for_viewer, relationship_tier};
 use sk_social::npc_social_check::{assert_npc_social_check_fingerprint, npc_social_check_outcome};
+use sk_social::promise_words::is_hero_promise;
 use sk_social::social_words::{build_social_outcome_policy, coin_label, free_reply_social_skill, settle_secret_turn, social_check_relationship_delta, social_deed_head};
 use sk_society::law_and_order::{guard_encounter_for, LAW_POLICY_ID};
 use sk_society::parley::{mentions_parley, parley_morale_for, parley_skill_for, truce_for, PARLEY_ABILITY, PARLEY_POLICY_ID};
@@ -2016,6 +2017,48 @@ fn social_deed_addressee(message: &str, visible_state: &Value, player_id: &str) 
             names_someone.then_some(None)
         }
         _ => None,
+    }
+}
+
+/// План Асстохана, 4.4: кому герой даёт слово. Названный собеседник рядом;
+/// без имени — тот, с кем герой говорил последним, если он здесь, иначе
+/// единственный собеседник сцены. `Err(true)` — назван кто-то, кого рядом нет;
+/// `Err(false)` — адресата не видно.
+fn promise_addressee(message: &str, visible_state: &Value, player_id: &str) -> Result<String, bool> {
+    let social_ids: HashSet<String> = list(at(Some(visible_state), &["social", "npcs"])).iter().map(|npc| js::string(npc.get("id"))).collect();
+    let mut named: Vec<String> = resolve_present_social_actors(Some(&str_value(message.to_string())), Some(visible_state))
+        .iter()
+        .map(|actor| js::string(actor.get("id")))
+        .filter(|id| social_ids.contains(id))
+        .collect();
+    named.dedup();
+    match named.as_slice() {
+        [only] => return Ok(only.clone()),
+        [] => {}
+        _ => return Err(false),
+    }
+    // Имя с заглавной сразу за глаголом («обещаю Ларсу», «клянусь королю
+    // Аресу») — адресат, которого рядом нет; имя в самом обещании — нет.
+    if text::test(re!(r"(?<![\p{L}\p{M}])(?:[Оо]бещаю|[Кк]лянусь|[Зз]арекаюсь|[Сс]лово)\s+(?:(?:[Кк]оролю|[Кк]оролеве|[Мм]аршалу|[Кк]апитану|[Хх]ранителю|[Гг]осподину|[Гг]оспоже|[Сс]таросте|[Мм]астеру|[Оо]тцу|[Бб]рату|[Сс]естре)\s+)?\p{Lu}\p{Ll}{2,}", "u"), message) {
+        return Err(true);
+    }
+    let present: Vec<String> = list(at(Some(visible_state), &["social", "npcs"]))
+        .iter()
+        .filter(scene_people_filter(visible_state))
+        .filter(|npc| !is_str(get(Some(npc), "visibility"), "gm_only"))
+        .map(|npc| js::string(get(Some(npc), "id")))
+        .filter(|id| !id.is_empty())
+        .collect();
+    let last = list(at(Some(visible_state), &["social", "conversations"]))
+        .iter()
+        .rev()
+        .find(|entry| is_str(get(Some(entry), "hero_id"), player_id))
+        .map(|entry| js::string(get(Some(entry), "npc_id")))
+        .filter(|id| present.contains(id));
+    match (last, present.as_slice()) {
+        (Some(id), _) => Ok(id),
+        (None, [only]) => Ok(only.clone()),
+        _ => Err(false),
     }
 }
 
@@ -4604,6 +4647,82 @@ impl GameOrchestrator {
                     intent = with(&intent, json!({ "intent": "improvised_action", "roleplay_speech": !acts_beyond_speech(&message), "targets": [], "missing_information": [], "requires_clarification": false }));
                 }
                 _ => {}
+            }
+        }
+        // План Асстохана, 4.4: «мои обещания» без вопросительного знака — тот же
+        // ответ списком, что у вопроса (`question_answers::promises_answer`),
+        // личный и без коммита.
+        if !has_commands && duplicate.is_none() && !original_combat && dialogue_speech.is_none() && explicit_npc_id.is_empty() {
+            if let Some(answer) = question_answers::promises_answer(&message, &visible_state, &player_id) {
+                let mut response = obj(vec![
+                    ("narration", Some(str_value(answer))),
+                    ("effects", Some(empty_effects())),
+                    ("provider", Some(str_value(question_answers::QUESTION_PROVIDER))),
+                    ("model", Some(str_value("promises"))),
+                    ("turn_id", Some(str_value(turn_id.clone()))),
+                    ("engine_mode", Some(str_value("enforce"))),
+                    ("state_version", authoritative_state.get("state_version").cloned()),
+                    ("mechanics", Some(json!([]))),
+                    ("visible_state_changes", Some(json!([]))),
+                    ("authoritative_state", Some(authoritative_state.to_value())),
+                    ("turn_consumed", Some(Value::Bool(false))),
+                    ("action_kind", Some(str_value("answer"))),
+                    ("request_kind", Some(str_value("action"))),
+                ]);
+                if pending_clarification.is_some() {
+                    set(&mut response, "resolved_action", str_value(message.clone()));
+                }
+                return Ok(response);
+            }
+        }
+        // План Асстохана, 4.4: «Обещаю Ларсу вернуться до заката» — разговор с
+        // адресатом, а обещание со сроком записывает социальный ход
+        // (`sk_social::promise_words`, `NpcPromiseRecorded`). Адресата нет —
+        // прямой ответ «кому?» без записи. Слово герою или отряду — отыгрыш.
+        if !has_commands
+            && !hostile_override
+            && out_of_combat_cast.is_none()
+            && dialogue_speech.is_none()
+            && !original_combat
+            && self.npc_social_controller.is_some()
+            && !js::is_true(intent.get("roleplay_speech"))
+            && ["improvised_action", "explore", "unknown", "ability_check", "social"].contains(&js::string(intent.get("intent")).as_str())
+            && is_hero_promise(&message)
+        {
+            let routed = is_str(intent.get("intent"), "social") && !list(intent.get("targets")).is_empty();
+            match if routed { Ok(String::new()) } else { promise_addressee(&message, &visible_state, &player_id) } {
+                Ok(npc_id) if !routed => {
+                    intent = with(&intent, json!({ "intent": "social", "targets": [npc_id], "missing_information": [], "requires_clarification": false }));
+                }
+                Ok(_) => {}
+                Err(_) if duplicate.is_some() || speech_to_party_or_air(&message, &visible_state, &player_id, &explicit_npc_id) => {}
+                Err(named_absent) => {
+                    let narration = if named_absent {
+                        "Того, кому вы даёте слово, здесь нет. Обещание даётся в лицо — назовите того, кто рядом."
+                    } else {
+                        "Кому вы даёте слово? Назовите собеседника — обещание запишется на него."
+                    };
+                    let mut response = obj(vec![
+                        ("narration", Some(str_value(narration))),
+                        ("effects", Some(empty_effects())),
+                        ("provider", Some(str_value("RulesEngine"))),
+                        ("model", Some(str_value("deterministic"))),
+                        ("turn_id", Some(str_value(turn_id.clone()))),
+                        ("engine_mode", Some(str_value("enforce"))),
+                        ("state_version", authoritative_state.get("state_version").cloned()),
+                        ("mechanics", Some(json!([]))),
+                        ("visible_state_changes", Some(json!([]))),
+                        ("authoritative_state", Some(authoritative_state.to_value())),
+                        ("turn_consumed", Some(Value::Bool(false))),
+                        ("action_kind", Some(str_value("answer"))),
+                        ("request_kind", Some(str_value("action"))),
+                        ("promise_refusal", Some(json!({ "code": if named_absent { "PROMISE_ADDRESSEE_ABSENT" } else { "PROMISE_ADDRESSEE_REQUIRED" } }))),
+                    ]);
+                    if pending_clarification.is_some() {
+                        set(&mut response, "resolved_action", str_value(message.clone()));
+                    }
+                    return Ok(response);
+                }
             }
         }
         // Песня, тост, молитва, обещание в сцену — отыгрыш без броска; просьба к

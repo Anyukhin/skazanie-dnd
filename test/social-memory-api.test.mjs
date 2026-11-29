@@ -1,0 +1,103 @@
+// План «Асстоханские равнины», задача 4.1 «Последствия видны дальше»: вторая
+// встреча после поступка героя отличается и без модели.
+//
+// Неудачник попадается на краже в зале Штормберга — Орен Фаль это видит
+// (`FreeActionCostPaid.witness_ids`, книга деяний). Следующий разговор с
+// Ореном другой: архивист сначала требует объясниться (текст запасного
+// ответа), а СЛ Убеждения выше на сдвиг «кража на глазах». Герой, который не
+// крал, говорит с Ореном как прежде; NPC, которого рядом не было, о краже не
+// знает. Память — вывод из состояния: replay и перезапуск дают ту же СЛ.
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+import { createCampaignState, normalizeCampaignState } from './kit/fixtures.mjs'
+import { addPlayer, createCampaign, expectStatus, setupAdmin, startTestServer } from './kit/http.mjs'
+import { readJournal } from './kit/journal.mjs'
+import { runnerTimeout } from './shared-runner-timeout.mjs'
+
+const OREN = 'astohan-oren'
+// `sk_social::social_words::memory_dc_shift::THEFT_WITNESSED`.
+const THEFT_WITNESSED_SHIFT = 2
+const MEMORY_LINE = /Я видел, как ты тянул руки к чужому/u
+
+const hero = (id, name) => ({
+  id, character: name, name, hp: 30, maxHp: 30, armor: 14,
+  abilities: { str: 12, dex: 12, con: 12, int: 12, wis: 12, cha: 12 },
+  inventory: [], currency: { copper: 0, silver: 0, gold: 20, platinum: 0 },
+})
+// У «везучего» любая d20 — 20, у «невезучего» — 1.
+const HEROES = [hero('lucky', 'Везунчик'), hero('unlucky', 'Неудачник')]
+const DICE = { format: 'skazanie.test-dice/1', rules: [{ actor: '^lucky$', sides: 20, value: 'max' }, { actor: '^unlucky$', sides: 20, value: 'min' }] }
+
+const ofType = (events, type) => (events ?? []).filter((event) => event.event_type === type)
+const socialCheck = (events) => ofType(events, 'AbilityCheckResolved').find((event) => event.payload?.social_check)
+
+test('память собеседника: после замеченной кражи Орен говорит иначе и строже, а кто не видел — как прежде', { timeout: runnerTimeout(240_000) }, async (t) => {
+  const code = 'SOC-MEMORY'
+  const server = await startTestServer(t, { dice: DICE, storagePrefix: 'skazanie-social-memory-' })
+  const { client: admin } = await setupAdmin(server)
+  const state = await normalizeCampaignState(await createCampaignState({ code, worldTemplateId: 'astohan-plains', rulesetId: 'dnd_5e_2014', players: HEROES, campaignMode: 'adventure' }))
+  await createCampaign(admin, { code, state: { ...state, locationMaps: undefined, messages: [], battleLog: [] } })
+  const players = Object.fromEntries(await Promise.all(['lucky', 'unlucky'].map(async (id) => [id, (await addPlayer(server, admin, code, { heroIds: [id] })).client])))
+  const narrate = (actor, action, key) => players[actor].post('/api/narrate', { campaign_id: code, actor_id: actor, action, idempotency_key: key })
+  const dcOf = async (check) => {
+    const event = (await readJournal(server, code)).events.find((entry) => entry.payload?.social_check?.check_id === check.payload.social_check.check_id)
+    return event?.payload?.social_check?.difficulty ?? event?.payload?.difficulty
+  }
+  const persuadeOren = async (actor, key) => {
+    const body = expectStatus(await narrate(actor, 'Убеждаю Орена Фаля пустить меня в архив', key))
+    const check = socialCheck(body.mechanics)
+    assert.ok(check, `проверка разговора: ${body.narration}`)
+    assert.equal(check.payload.social_check.npc_id, OREN)
+    assert.equal(check.payload.skill, 'persuasion')
+    return { body, check, dc: await dcOf(check), narration: String(body.narration) }
+  }
+
+  // Первая встреча: Везунчик уговаривает Орена — карточная СЛ, без памяти.
+  const first = await persuadeOren('lucky', 'oren-1')
+  assert.equal(first.dc, 13, 'СЛ Убеждения карточки Орена')
+  assert.doesNotMatch(first.narration, MEMORY_LINE)
+
+  // Кража на глазах: Неудачник не справляется с Ловкостью рук.
+  const theftAction = { campaignId: code, actor_id: 'unlucky', action: 'Тайком прячу старую закладку себе под плащ', idempotency_key: 'theft-1' }
+  const offer = expectStatus(await players.unlucky.post('/api/narrate', { ...theftAction, manual_roll: true }))
+  assert.equal(offer.check?.skill, 'sleight-of-hand', String(offer.narration))
+  const roll = expectStatus(await players.unlucky.post('/api/roll', { campaignId: code, playerId: 'unlucky', checkId: offer.check.check_id }))
+  const theft = expectStatus(await players.unlucky.post('/api/narrate', { ...theftAction, roll: { roll_id: roll.roll_id } }))
+  assert.equal(theft.free_action_outcome, 'check_failure', String(theft.narration))
+  const cost = ofType((await readJournal(server, code)).events, 'FreeActionCostPaid').at(-1)
+  assert.equal(cost?.payload.activity, 'theft')
+  const witnesses = cost.payload.witness_ids
+  assert.ok(witnesses.includes(OREN), `Орен среди свидетелей: ${JSON.stringify(witnesses)}`)
+  const deeds = (await readJournal(server, code)).state.world_deeds?.deeds ?? []
+  assert.ok(deeds.some((deed) => deed.kind === 'theft' && deed.actor_ids.includes('unlucky') && deed.witness_ids.includes(OREN)), JSON.stringify(deeds))
+
+  // Вторая встреча вора с Ореном: другие слова и СЛ выше.
+  const second = await persuadeOren('unlucky', 'oren-2')
+  assert.equal(second.dc, first.dc + THEFT_WITNESSED_SHIFT, 'кража на глазах дорожает Убеждение')
+  assert.match(second.narration, MEMORY_LINE, `Орен помнит кражу: ${second.narration}`)
+  // Строка звучит один раз, сдвиг остаётся.
+  const third = await persuadeOren('unlucky', 'oren-3')
+  assert.equal(third.dc, first.dc + THEFT_WITNESSED_SHIFT)
+  assert.doesNotMatch(third.narration, MEMORY_LINE, 'упрёк не повторяется дословно')
+
+  // Кто не крал — для Орена прежний.
+  const honest = await persuadeOren('lucky', 'oren-4')
+  assert.doesNotMatch(honest.narration, MEMORY_LINE)
+  assert.equal(honest.dc, first.dc, 'честному герою Орен не строже')
+
+  // Граница знания: NPC этой кампании, которого не было рядом, кражи не знает.
+  const journal = await readJournal(server, code)
+  const absent = journal.state.social.npcs.map((npc) => npc.id).filter((id) => !witnesses.includes(id))
+  assert.ok(absent.length > 0, 'в кампании есть NPC вне сцены')
+  for (const id of absent) {
+    assert.ok(!(journal.state.world_deeds?.deeds ?? []).some((deed) => deed.witness_ids.includes(id)), `${id} не свидетель`)
+  }
+
+  // Память — вывод из состояния: replay с нуля и перезапуск дают ту же СЛ.
+  const replayed = await readJournal(server, code, { useSnapshots: false })
+  assert.deepEqual(replayed.state.world_deeds, journal.state.world_deeds)
+  await server.restart()
+  const after = await persuadeOren('unlucky', 'oren-5')
+  assert.equal(after.dc, first.dc + THEFT_WITNESSED_SHIFT, 'после перезапуска Орен помнит то же')
+})

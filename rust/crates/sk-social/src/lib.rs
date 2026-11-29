@@ -10,4 +10,6 @@ mod common;
 
 pub mod npc_social;
 pub mod npc_social_check;
+pub mod promise_words;
+pub mod social_memory;
 pub mod social_words;
