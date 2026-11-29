@@ -39,6 +39,7 @@ use sk_agents::free_action_adjudication::{
     d20_check_label, explain_action_check, free_action_approach_plan, free_action_goal_is_passage, free_action_is_copy_request, has_recognized_free_action_approach, interpret_free_action, minutes_label_ru, SKILL_LABELS_RU,
 };
 use sk_agents::hostile_words::{hostile_context, hostile_words_reading, HostileReading, HOSTILE_ASSAULT_KIND, HOSTILE_FIGHT_KIND};
+use sk_agents::free_action_outcomes as outcomes;
 use sk_agents::lore_voice::LoreVoice;
 use sk_agents::narrator::{deterministic_narration, narrator_response_plan, verify_narrator_craft, Narrator, NarratorError, ProgressCallback, RenderOptions, NARRATOR_PROMPT_VERSION, NARRATOR_RECENT_TEXT_LIMIT};
 use sk_agents::npc_social_controller::NpcSocialController;
@@ -2102,6 +2103,58 @@ fn combat_text(events: &[Value], state: &Value) -> OrchestratorResult<String> {
     combat_narration(events, state, None).map_err(|error| type_error(error.to_string()))
 }
 
+/// Проверка осмотра больного или раны идёт Медициной (3.2): навык, характеристика
+/// и владение пересчитываются по герою, остальное в команде прежнее.
+fn medical_examination_plan(plan: &Value, state: &Value, player_id: &str) -> Value {
+    let commands: Vec<Value> = list(plan.get("proposed_commands"))
+        .iter()
+        .map(|command| {
+            let skill = js::s(command.get("skill"));
+            if !is_str(command.get("command_type"), "MakeAbilityCheck") || !matches!(skill.as_str(), "perception" | "investigation") {
+                return command.clone();
+            }
+            let mut next = command.clone();
+            let actor_id = nullish(command.get("actor_id"), None).map(|id| js::s(Some(id))).unwrap_or_else(|| player_id.to_string());
+            let actor = list(state.get("players")).iter().find(|hero| is_str(hero.get("id"), &actor_id));
+            let proficiency = sk_rules::checks::skills::skill_proficiency_for_actor(actor, Some(&str_value("medicine")), Some(state));
+            if let Some(fields) = next.as_object_mut() {
+                fields.insert("ability".into(), str_value("wis"));
+                fields.insert("skill".into(), str_value("medicine"));
+                for key in ["proficient", "expertise", "proficiency_bonus"] {
+                    fields.remove(key);
+                }
+                if js::truthy(Some(&proficiency)) {
+                    for (key, from) in [("proficient", "proficient"), ("expertise", "expertise"), ("proficiency_bonus", "bonus")] {
+                        if let Some(value) = proficiency.get(from).filter(|value| !value.is_null()) {
+                            fields.insert(key.into(), value.clone());
+                        }
+                    }
+                }
+            }
+            next
+        })
+        .collect();
+    with(plan, json!({ "proposed_commands": commands }))
+}
+
+/// Ответ «здесь больше нечего искать» на распознанную проверку осмотра в
+/// авторской кампании, когда записей сцены для её навыка не осталось (3.2).
+fn nothing_left_answer(state: &Value, command: &Value, message: &str) -> Option<String> {
+    if !is_str(command.get("command_type"), "MakeAbilityCheck") || js::truthy(at(Some(state), &["mechanics", "combat", "active"])) {
+        return None;
+    }
+    sk_scenario::campaign_scenario::campaign_scenario(state)?;
+    let skill = js::s(command.get("skill")).replace('_', "-");
+    let request = outcomes::record_request(message, &json!({ "skill": skill })).filter(|request| *request == outcomes::RecordRequest::Search && outcomes::place_search_here(state, message))?;
+    if has_unambiguous_authored_clue(state, &skill, message) || outcomes::scene_record_secret(state, &skill).is_some() {
+        return None;
+    }
+    let actor_id = js::s(command.get("actor_id"));
+    let hero = list(state.get("players")).iter().find(|player| js::s(get(Some(player), "id")) == actor_id);
+    let name = trim_sentence_end(or(get(hero, "character"), get(hero, "name")), 80);
+    Some(outcomes::nothing_left_text(request, &name))
+}
+
 /// `freeActionEffectText(events, state)`: слова ведущего о подтверждённых последствиях.
 fn free_action_effect_text(events: &[Value], state: &Value) -> OrchestratorResult<Vec<String>> {
     let mut texts: Vec<String> = Vec::new();
@@ -2111,6 +2164,14 @@ fn free_action_effect_text(events: &[Value], state: &Value) -> OrchestratorResul
             format!("{}: {}", damage_type_label(at(Some(event), &["payload", "damage_type"])), combat_text(std::slice::from_ref(event), state)?)
         } else if is_str(kind, "HitPointsReducedToZero") || is_str(kind, "HeroDied") {
             combat_text(std::slice::from_ref(event), state)?
+        } else if is_str(kind, "ConditionAdded")
+            && is_str(at(Some(event), &["payload", "condition"]), "hidden")
+            && is_str(at(Some(event), &["payload", "duration"]), sk_society::free_action_outcome::HIDDEN_DURATION)
+        {
+            // Исход свободного действия (3.2): герой спрятался.
+            format!("{} затаился: пока он не двинется с места и не заговорит, его не заметят.", free_action_hero_name(events, state))
+        } else if is_str(kind, "ItemGranted") && is_str(at(Some(event), &["payload", "item", "origin"]), "stolen") && !js::s(at(Some(event), &["payload", "item", "name"])).is_empty() {
+            format!("{} незаметно прибирает к рукам: {}.", free_action_hero_name(events, state), text::head(&js::s(at(Some(event), &["payload", "item", "name"])), 80))
         } else if is_discovery_fact(event) && ["party", "public"].contains(&js::string(at(Some(event), &["payload", "fact", "visibility"])).as_str()) {
             let summary = text::head(&text::squash_spaces(&js::s(at(Some(event), &["payload", "fact", "summary"]))), 600);
             if summary.is_empty() {
@@ -3369,7 +3430,8 @@ impl GameOrchestrator {
         if is_str(at(Some(&free_action), &["route_hint", "route"]), "talk") && js::truthy(at(Some(&free_action), &["route_hint", "npc_hint"])) {
             set(&mut response, "route_hint", json!({ "route": "talk", "npc_hint": js::string(at(Some(&free_action), &["route_hint", "npc_hint"])) }));
         }
-        if kind == "clarification" || kind == "counter_offer" {
+        // Прямой ответ таблицы исходов (3.2, `answer_only`) уточнения не открывает.
+        if (kind == "clarification" && !js::truthy(free_action.get("answer_only"))) || kind == "counter_offer" {
             let pending_intent = if js::truthy(free_action.get("confirmation_required")) { with(intent, json!({ "pending_step": "proposal" })) } else { intent.clone() };
             let question = if narration.is_empty() { "Уточните, как именно герой хочет поступить.".to_string() } else { narration.clone() };
             let request = obj(vec![
@@ -4589,6 +4651,11 @@ impl GameOrchestrator {
             };
             self.adjudicator.create_plan(&intent, &plan_state, &retrieved_rules).await?
         };
+        // Таблица исходов (3.2): осмотр больного или раны — Медицина, а не
+        // Восприятие из подхода разборщика намерения.
+        if !has_commands && is_str(intent.get("intent"), "ability_check") && sk_agents::nearest_check::medical_examination(&message) {
+            plan = medical_examination_plan(&plan, &authoritative_state, &player_id);
+        }
         if !has_commands
             && duplicate.is_none()
             && is_str(intent.get("intent"), "ability_check")
@@ -4838,6 +4905,26 @@ impl GameOrchestrator {
             None
         };
         let plan_check = plan_check_index.and_then(|index| list(plan.get("proposed_commands")).get(index).cloned());
+        // Таблица исходов (план Асстохана, 3.2): осмотру в авторской кампании
+        // нечего открыть — прямой ответ до броска, без коммита.
+        if let (Some(command), None) = (&plan_check, &verified_roll) {
+            if let Some(answer) = nothing_left_answer(&authoritative_state, command, &message) {
+                return Ok(obj(vec![
+                    ("narration", Some(str_value(answer))),
+                    ("effects", Some(empty_effects())),
+                    ("provider", Some(str_value("RulesEngine"))),
+                    ("model", Some(str_value("deterministic"))),
+                    ("turn_id", Some(str_value(turn_id.clone()))),
+                    ("engine_mode", Some(str_value("enforce"))),
+                    ("state_version", authoritative_state.get("state_version").cloned()),
+                    ("mechanics", Some(json!([]))),
+                    ("visible_state_changes", Some(json!([]))),
+                    ("turn_consumed", Some(Value::Bool(false))),
+                    ("action_kind", Some(str_value("answer"))),
+                    ("request_kind", Some(str_value("action"))),
+                ]));
+            }
+        }
         if let (Some(command), true, None, Some(registry)) = (&plan_check, manual_roll, &verified_roll, &self.roll_registry) {
             let actor = nullish(command.get("actor_id"), None).cloned().unwrap_or_else(|| str_value(player_id.clone()));
             let preview = preview_d20_check(
@@ -5316,6 +5403,11 @@ impl GameOrchestrator {
         };
         let search_input = |state_event: &Value| json!({ "checkEvent": state_event, "skill": skill, "actionText": message });
         let thorough = if succeeded { None } else { thorough_search_outcome(&committed_state, &search_input(&check_event)) };
+        // Провал поиска не даёт ничего, в том числе сюжетную улику (Р4); осмотр
+        // в авторской кампании открывает запись сцены и без темы (3.2).
+        let mut thorough = thorough;
+        let thorough_find_withheld = thorough.as_mut().is_some_and(outcomes::strip_failed_search_find);
+        let record_request = outcomes::record_request(message, &json!({ "skill": skill })).filter(|_| sk_scenario::campaign_scenario::campaign_scenario(&committed_state).is_some());
         let hero_name = {
             let hero = list(committed_state.get("players")).iter().find(|player| js::string(get(Some(player), "id")) == js::string(check_command.get("actor_id")));
             let character = get(hero, "character");
@@ -5332,6 +5424,10 @@ impl GameOrchestrator {
             } else {
                 details.success_detail.clone()
             }
+        } else if thorough_find_withheld {
+            outcomes::failed_search_text(&hero_name)
+        } else if thorough.is_none() && record_request.is_some() {
+            format!("{hero_name} тратит время на осмотр, но ничего не находит.")
         } else {
             narrator_failure_detail_for(&skill, thorough.as_ref(), &details.failure_detail, Some(&str_value(hero_name)))
         };
@@ -5350,12 +5446,17 @@ impl GameOrchestrator {
         while discovery_commit.is_none() && attempt < 3 {
             attempt += 1;
             let found: Vec<Value> = if succeeded {
-                free_action_discovery_commands(&base_state, &json!({ "checkEvent": check_event, "skill": skill, "actionText": message, "skillLabel": skill_label, "successDetail": details.success_detail, "surfaceDetail": details.surface_detail }))
+                let mut commands = free_action_discovery_commands(&base_state, &json!({ "checkEvent": check_event, "skill": skill, "actionText": message, "skillLabel": skill_label, "successDetail": details.success_detail, "surfaceDetail": details.surface_detail }));
+                if record_request.is_some() && !commands.iter().any(|command| is_str(command.get("command_type"), "RecordWorldFact")) {
+                    commands.extend(outcomes::scene_record_command(&base_state, &skill, &js::s(check_event.get("event_id"))));
+                }
+                commands
             } else {
                 let mut commands = free_action_surface_commands(&base_state, &json!({ "checkEvent": check_event, "skill": skill, "surfaceDetail": details.surface_detail }));
                 if let Some(thorough) = &thorough {
-                    commands.extend(list(thorough_search_outcome(&base_state, &search_input(&check_event)).as_ref().and_then(|outcome| outcome.get("commands"))).iter().cloned());
                     commands.push(obj(vec![("command_type", Some(str_value("AdvanceTime"))), ("amount", thorough.get("minutes").cloned()), ("unit", Some(str_value("minute")))]));
+                } else if record_request.is_some() {
+                    commands.push(obj(vec![("command_type", Some(str_value("AdvanceTime"))), ("amount", Some(json!(outcomes::FAILED_SEARCH_MINUTES))), ("unit", Some(str_value("minute")))]));
                 }
                 commands
             };

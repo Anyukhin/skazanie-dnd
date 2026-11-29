@@ -458,6 +458,9 @@ pub fn event_summary(event: &Value, resolve_name: &dyn Fn(Option<&Value>) -> Opt
         }
         "NpcPocketPicked" => format!("{} незаметно обчищает карман: {}", or_text(actor(), "Герой"), or_text(p("npc_name"), "прохожий")),
         "NpcAssaulted" => format!("{} набрасывается с кулаками — цель: {}. Боя нет, но свидетели это запомнят", or_text(actor(), "Герой"), or_text(p("npc_name"), "мирный человек")),
+        // Цена провала свободного действия (3.2) — запись ведущего; строка одна
+        // для шума и внимания, чтобы и сводка не выдала, следят ли за местом.
+        "FreeActionCostPaid" => format!("{} срывается, и вокруг поднимается шум", or_text(actor(), "Герой")),
         "NpcPickpocketNoticed" => format!("{} перехватывает чужую руку у своего кармана", or_text(p("npc_name"), "Прохожий")),
         "LegendaryActionUsed" => format!("{} вне очереди: «{}»", or_text(actor(), "Существо"), t(&or(p("name"), p("action_id")))),
         "LegendaryActionsReset" => format!("{} снова полно сил: легендарные действия восстановлены", or_text(target0(), "Существо")),

@@ -498,6 +498,30 @@ pub fn has_unambiguous_authored_clue(state: &Value, skill: &str, action_text: &s
         && secret_reveal_command(state, "", Some(&Value::String(skill.into())), action_text, "", true, true).is_some()
 }
 
+/// Заготовка ведущего — свидетельство хранителя: в тексте названо его имя и
+/// глагол знания. Обыск руками и глазами такую не находит (план Асстохана,
+/// 3.2: запись сцены после удачного осмотра).
+pub fn secret_is_holder_testimony(fact: &Value) -> bool {
+    testimony_of_holder(fact, &parse_secret_meta(get(Some(fact), "object")))
+}
+
+/// Находка отряда вместо заготовки ведущего — та же запись, что у удачного
+/// поиска по теме (`secret_reveal_command`): факт `discovery`/`clue`,
+/// заменяющий заготовку.
+pub fn secret_discovery_command(secret: &Value, source_event_id: &str) -> Value {
+    let mut fact = Map::new();
+    let digest = sha256(&format!("{source_event_id}\u{0}{}", tpl(get(Some(secret), "id"))));
+    fact.insert("id".into(), Value::String(format!("fact-secret-found-{}", head(&digest, 24))));
+    put(&mut fact, "subject_id", get(Some(secret), "subject_id"));
+    fact.insert("predicate".into(), json!("discovery"));
+    fact.insert("object".into(), json!("clue"));
+    fact.insert("summary".into(), Value::String(text(get(Some(secret), "summary"), 1_000)));
+    fact.insert("visibility".into(), json!("party"));
+    fact.insert("source_event_ids".into(), json!([source_event_id]));
+    put(&mut fact, "supersedes_fact_id", get(Some(secret), "id"));
+    json!({ "command_type": "RecordWorldFact", "fact": Value::Object(fact) })
+}
+
 struct NpcLead<'a> {
     npc: &'a Value,
     goal: String,

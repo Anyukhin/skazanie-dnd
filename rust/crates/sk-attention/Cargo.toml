@@ -13,3 +13,4 @@ sk-scenario = { path = "../sk-scenario" }
 sk-items = { path = "../sk-items" }
 sk-ruleset = { path = "../sk-ruleset" }
 sk-geometry = { path = "../sk-geometry" }
+sk-society = { path = "../sk-society" }

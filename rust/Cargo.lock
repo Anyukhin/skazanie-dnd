@@ -1628,6 +1628,7 @@ dependencies = [
  "sk-items",
  "sk-ruleset",
  "sk-scenario",
+ "sk-society",
 ]
 
 [[package]]

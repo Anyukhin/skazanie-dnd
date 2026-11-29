@@ -53,7 +53,7 @@ static NEAREST_PATTERNS: LazyLock<Vec<NearestPattern>> = LazyLock::new(|| {
         ),
         entry(re!(r"(?<![\p{L}\p{M}])(?:выслежива\p{L}*|выслежу|ид[уё]\p{L}*\s+по\s+след\p{L}*|читаю\s+след\p{L}*|беру\s+след)", "iu"), "wis", Some("survival"), "plausible", "minor", "след", "time"),
         entry(
-            re!(r"(?<![\p{L}\p{M}])(?:перевязыва\p{L}*|перевяжу|вправля\p{L}*|вправлю|промыва\p{L}*\s+ран\p{L}*|останавлива\p{L}*\s+кров\p{L}*|(?:щупаю|проверяю)\s+пульс)", "iu"),
+            re!(r"(?<![\p{L}\p{M}])(?:перевязыва\p{L}*|перевяжу|вправля\p{L}*|вправлю|промыва\p{L}*\s+ран\p{L}*|останавлива\p{L}*\s+кров\p{L}*|(?:щупаю|проверяю)\s+пульс|(?:ощупыва\p{L}*|прощупыва\p{L}*|смотрю)\s+[^.!?]{0,40}?(?:ран\p{L}*|ожог\p{L}*|шрам\p{L}*|больн\p{L}*))", "iu"),
             "wis", Some("medicine"), "plausible", "minor", "рана", "time",
         ),
         entry(
@@ -131,6 +131,9 @@ pub fn nearest_check_reading(value_text: &str) -> Option<Value> {
 /// остаётся Скрытностью. Прочтение модели не трогается.
 pub fn refine_pattern_reading(value_text: &str, reading: Value) -> Value {
     let from_pattern = reading.get("source").and_then(Value::as_str).is_some_and(|source| source.starts_with("deterministic-pattern"));
+    if from_pattern && reading.get("skill").and_then(Value::as_str) == Some("perception") {
+        return refine_medicine_reading(value_text, reading);
+    }
     if !from_pattern || reading.get("skill").and_then(Value::as_str) != Some("stealth") {
         return reading;
     }
@@ -149,6 +152,31 @@ pub fn refine_pattern_reading(value_text: &str, reading: Value) -> Value {
         map.insert("skill".into(), json!("sleight-of-hand"));
         map.insert("ability".into(), json!("dex"));
         map.insert("obstacle".into(), json!("чужие глаза"));
+    }
+    reading
+}
+
+/// Осмотр больного, раненого или обожжённого — Медицина, а не Восприятие
+/// (план Асстохана, 3.2): первая таблица читает «осматриваю» как осмотр
+/// обстановки. Тело и труп остаются обыском.
+pub fn medical_examination(value_text: &str) -> bool {
+    let value = clean(value_text, 1_000);
+    let narrated = text::replace_all(re!(r#"«[^»]*»|"[^"]*"|“[^”]*”|„[^“”]*[“”]"#, "gu"), &value, " ");
+    let examines = re!(r"(?<![\p{L}\p{M}])(?:осматрива\p{L}*|осмотр\p{L}*|ощупыва\p{L}*|ощупа\p{L}*|щупаю|прощупыва\p{L}*|разгляд\p{L}*|рассматрива\p{L}*|проверя\p{L}*|смотрю)(?![\p{L}\p{M}])", "iu");
+    let patient = re!(r"(?<![\p{L}\p{M}])(?:больн\p{L}*|ранен\p{L}*|ран[уыеа]?|раны|ожог\p{L}*|обожж[её]нн\p{L}*|шрам\p{L}*|рубц\p{L}*|недуг\p{L}*|хвор\p{L}*|лихорад\p{L}*|отравлен\p{L}*|увечь\p{L}*|перелом\p{L}*|ушиб\p{L}*)(?![\p{L}\p{M}])", "iu");
+    let corpse = re!(r"(?<![\p{L}\p{M}])(?:труп\p{L}*|тел[оау]|мертв\p{L}*|мёртв\p{L}*|останк\p{L}*)(?![\p{L}\p{M}])", "iu");
+    affirmed(examines, &narrated) && text::test(patient, &narrated) && !text::test(corpse, &narrated)
+}
+
+fn refine_medicine_reading(value_text: &str, reading: Value) -> Value {
+    if !medical_examination(value_text) {
+        return reading;
+    }
+    let mut reading = reading;
+    if let Some(map) = reading.as_object_mut() {
+        map.insert("skill".into(), json!("medicine"));
+        map.insert("ability".into(), json!("wis"));
+        map.insert("obstacle".into(), json!("рана"));
     }
     reading
 }
@@ -234,6 +262,7 @@ mod tests {
         expect("Ныряю у дальнего берега", "str", "athletics");
         expect("Иду по следу до самой опушки", "wis", "survival");
         expect("Перевязываю рану товарищу", "wis", "medicine");
+        expect("Смотрю ожоги на руках перевозчика", "wis", "medicine");
         expect("Ищу по деревне торговца Мартена Рыжего.", "wis", "perception");
         expect("Исследовать затопленный коридор вперёд", "int", "investigation");
     }
@@ -266,6 +295,20 @@ mod tests {
         let model = json!({ "skill": "stealth", "source": "model" });
         assert_eq!(refine_pattern_reading("незаметно краду печать", model.clone()), model);
         assert_eq!(skill("Осматриваю засов ворот"), "perception");
+    }
+
+    #[test]
+    fn examining_the_sick_or_wounded_is_medicine() {
+        use crate::free_action_adjudication::interpret_free_action;
+        let skill = |value: &str| refine_pattern_reading(value, interpret_free_action(value))["skill"].as_str().unwrap_or_default().to_string();
+        assert_eq!(skill("Осматриваю обожжённые ладони Ларса"), "medicine");
+        assert_eq!(skill("Осматриваю рану на руке стражника"), "medicine");
+        assert_eq!(skill("Внимательно осматриваю больного у очага"), "medicine");
+        assert_eq!(skill("Осматриваю шрам на шее Гедрика"), "medicine");
+        // Тело и обстановка — по-прежнему осмотр, а не лечение.
+        assert_eq!(skill("Осматриваю тело убитого стражника"), "perception");
+        assert_eq!(skill("Осматриваю засов ворот"), "perception");
+        assert!(!medical_examination("Говорю: «осмотри мою рану»"));
     }
 
     #[test]

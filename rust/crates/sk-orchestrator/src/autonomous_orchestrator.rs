@@ -34,6 +34,7 @@ use sk_agents::free_action_adjudication::{
     resolve_exploration_command, resolve_hazard_contact, resolve_inventory_transfer, resolve_pickpocket, roleplay_speech_reading, situation_fingerprint, stakes_for, unavailable_hazard_contact_reason, verify_means, FreeActionError, MundaneContext, FREE_ACTION_RESOLUTION_POLICY_VERSION, SKILL_LABELS_RU,
 };
 use sk_agents::hostile_words::{assault_narration, fight_narration, HOSTILE_ASSAULT_KIND, HOSTILE_FIGHT_KIND};
+use sk_agents::free_action_outcomes as outcomes;
 use sk_agents::lore_author::LoreAuthor;
 use sk_agents::nearest_check::{nearest_check_reading, plain_answer_for, refine_pattern_reading, PlainAnswerContext};
 use sk_agents::narrator::{Narrator, RenderOptions};
@@ -560,6 +561,17 @@ pub fn loot_owner_id(state: &Value) -> String {
 }
 
 /// Имя героя для реплики ведущего; служебный id игроку не показывается.
+/// Прямой ответ таблицы исходов (3.2) — «здесь больше нечего искать»,
+/// «такой вещи на виду нет»: ответ, а не вопрос. Пометка `answer_only`
+/// говорит оркестратору не открывать по нему уточнение, к которому
+/// приклеилась бы следующая реплика игрока.
+fn answer_only(mut reply: Value) -> Value {
+    if let Some(map) = reply.as_object_mut() {
+        map.insert("answer_only".into(), Value::Bool(true));
+    }
+    reply
+}
+
 fn hero_name_for_text(state: &Value, actor_id: &str) -> String {
     let hero = list(get(Some(state), "players")).iter().find(|entry| js::string(get(Some(entry), "id")) == actor_id);
     let name = clean(or(get(hero, "character"), get(hero, "name")), 80);
@@ -2599,7 +2611,8 @@ impl AutonomousCampaignOrchestrator {
         }
         // Карманная кража разбирается **до** обыска тела: у того в шаблоне уже
         // есть слово «карман».
-        let pickpocket = resolve_pickpocket(state, &actor_id, &action, &reading);
+        // Таблица исходов (3.2): «краду у Ларса нож» — тоже его карман.
+        let pickpocket = resolve_pickpocket(state, &actor_id, &action, &reading).or_else(|| outcomes::pocket_victim_plan(state, &actor_id, &action, &reading));
         if is_str(get(pickpocket.as_ref(), "status"), "clarification") {
             return Ok(plain(meta, "clarification", get(pickpocket.as_ref(), "narration").cloned().unwrap_or(Value::Null)));
         }
@@ -2770,6 +2783,16 @@ impl AutonomousCampaignOrchestrator {
         } else {
             contextual_resolution_for(state, &actor_id, &with_field(&reading, "plausibility", str_value("impossible_without_means")), &action)
         };
+        // Таблица исходов (план Асстохана, 3.2): «прячусь» и кража идут
+        // против пассивного Восприятия тех, кто рядом, и всегда с броском.
+        let covert = if in_combat { None } else { outcomes::covert_action(&action, &reading) };
+        let record_request = if in_combat { None } else { outcomes::record_request(&action, &reading).filter(|_| sk_scenario::campaign_scenario::campaign_scenario(state).is_some()) };
+        // Деньги, ключ, зелье или вещь каталога словами не появляются: прямой
+        // ответ до броска, без коммита и без открытого уточнения.
+        if let Some(answer) = covert.as_ref().and_then(outcomes::unseen_item_text).filter(|_| verified_roll.is_none()) {
+            return Ok(answer_only(plain(meta, "clarification", str_value(answer))));
+        }
+        let resolution = outcomes::adjust_resolution(state, covert.as_ref(), resolution);
         let attempt = attempt_fingerprint(&actor_id, &js::s(reading.get("approach_summary")), &js::s(reading.get("obstacle")));
         let repeated = previous_failed_attempt(state, &attempt);
         let objective = nullish(at(Some(state), &["scene", "objective"]), None).cloned().unwrap_or_else(|| str_value(""));
@@ -2792,6 +2815,22 @@ impl AutonomousCampaignOrchestrator {
         let outcome_policy = free_action_resolution_policy(&reading);
         let passage_destination = if !in_combat && is_str(passage_plan.get("status"), "ready") { passage_plan.get("destination").cloned() } else { None };
         let passage_available = js::truthy(passage_destination.as_ref());
+        // Осмотр в авторской кампании (3.2): записей сцены для этого способа
+        // не осталось — прямой ответ до броска, но только осмотру самого места
+        // (`place_search_here`): человек, тело, след, вещь идут к броску. Автоуспех
+        // судьи остаётся автоуспехом: запись сцены открывает только бросок
+        // (`scene_record_command` без события проверки ничего не даёт).
+        let authored_search = record_request
+            .filter(|request| *request == outcomes::RecordRequest::Search && !passage_available && sk_scenario::campaign_scenario::campaign_scenario(state).is_some());
+        if let Some(request) = authored_search {
+            let skill = js::s(reading.get("skill")).replace('_', "-");
+            if !has_unambiguous_authored_clue(state, &skill, &action) {
+                // Вторая фаза броска ответа «нечего искать» уже не даёт: бросок сделан.
+                if verified_roll.is_none() && outcomes::place_search_here(state, &action) && outcomes::scene_record_secret(state, &skill).is_none() {
+                    return Ok(answer_only(plain(meta, "clarification", str_value(outcomes::nothing_left_text(request, &hero_name_for_text(state, &actor_id))))));
+                }
+            }
+        }
         let mut stakes_input = Map::new();
         put(&mut stakes_input, "ability", reading.get("ability"));
         put(&mut stakes_input, "skill", reading.get("skill"));
@@ -3049,6 +3088,10 @@ impl AutonomousCampaignOrchestrator {
         } else {
             None
         };
+        // Провал поиска не даёт ничего, в том числе сюжетную улику (решение
+        // владельца Р4): находка тщательного поиска снимается, время остаётся.
+        let mut thorough = thorough;
+        let thorough_find_withheld = thorough.as_mut().is_some_and(outcomes::strip_failed_search_find);
         let failure_minutes = match &thorough {
             Some(thorough) => {
                 let minutes = js::number(consequence.get("minutes"));
@@ -3057,6 +3100,10 @@ impl AutonomousCampaignOrchestrator {
             }
             None => consequence.get("minutes").cloned().unwrap_or(Value::Null),
         };
+        // Провал осмотра стоит времени; провал тайного действия — шума или
+        // внимания главного противника, и одна цена вместо двух.
+        let failure_minutes = if in_combat { failure_minutes } else { outcomes::failure_minutes(record_request, failure_minutes) };
+        let covert_cost = covert.as_ref().filter(|_| !succeeded && !in_combat);
         let outcome_ruling = js::spread(&ruling, json!({ "outcome": if succeeded { "success" } else { "failure" }, "world_change": succeeded && passage_available }));
         // Внутри раунда время не идёт и цель отряда не переписывается.
         let effect_plan = if succeeded && in_combat { Some(plan_effect(&check_state)) } else { None };
@@ -3077,7 +3124,7 @@ impl AutonomousCampaignOrchestrator {
             follow_up.push(object(damage));
         }
         let minutes_value = if succeeded { outcome_policy.get("success_minutes").cloned() } else { Some(failure_minutes.clone()) };
-        if !(in_combat || js::number(minutes_value.as_ref()) <= 0.0) {
+        if !(in_combat || covert_cost.is_some() || js::number(minutes_value.as_ref()) <= 0.0) {
             let mut advance = Map::new();
             advance.insert("command_type".into(), str_value("AdvanceTime"));
             put(&mut advance, "amount", minutes_value.as_ref());
@@ -3107,7 +3154,19 @@ impl AutonomousCampaignOrchestrator {
             input.insert("skillLabel".into(), str_value(label));
             input.insert("successDetail".into(), nullish(reading.get("success_detail"), None).cloned().unwrap_or_else(|| str_value("")));
             input.insert("surfaceDetail".into(), nullish(reading.get("surface_detail"), None).cloned().unwrap_or_else(|| str_value("")));
-            follow_up.extend(free_action_discovery_commands(&check_state, &object(input)));
+            let discovery = free_action_discovery_commands(&check_state, &object(input));
+            // Удача осмотра открывает запись сцены, даже когда заявка не
+            // назвала тему (3.2).
+            let recorded = discovery.iter().any(|command| is_str(command.get("command_type"), "RecordWorldFact"));
+            follow_up.extend(discovery);
+            if !recorded && record_request.is_some() {
+                let source_event_id = js::s(check_event.as_ref().and_then(|event| event.get("event_id")));
+                follow_up.extend(outcomes::scene_record_command(&check_state, &js::s(reading.get("skill")), &source_event_id));
+            }
+            if let Some(covert) = covert.as_ref().filter(|covert| outcomes::unseen_item_text(covert).is_none()) {
+                let total = js::safe_int(at(check_event.as_ref(), &["payload", "total"]), 0);
+                follow_up.push(outcomes::success_command(&actor_id, &ruling_id, covert, total));
+            }
         } else if !in_combat {
             let mut input = Map::new();
             if check_event.is_some() {
@@ -3117,6 +3176,9 @@ impl AutonomousCampaignOrchestrator {
             input.insert("surfaceDetail".into(), nullish(reading.get("surface_detail"), None).cloned().unwrap_or_else(|| str_value("")));
             follow_up.extend(free_action_surface_commands(&check_state, &object(input)));
             follow_up.extend(list(get(thorough.as_ref(), "commands")).iter().cloned());
+            if let Some(covert) = covert_cost {
+                follow_up.push(outcomes::cost_command(&check_state, &actor_id, &ruling_id, covert));
+            }
         }
         let mut consequence_commit: Option<Value> = None;
         let mut passage_refused = false;
@@ -3160,6 +3222,8 @@ impl AutonomousCampaignOrchestrator {
             .sum();
         let failure_text = if js::truthy(consequence.get("damage_expression")) {
             format!("Неудачное движение. Герой получает {} {} урона.", js::f64_string(injury), damage_type_label_ru(consequence.get("damage_type")))
+        } else if let Some(covert) = covert_cost {
+            outcomes::cost_text(&check_state, covert)
         } else {
             js::string(consequence.get("summary"))
         };
@@ -3178,6 +3242,10 @@ impl AutonomousCampaignOrchestrator {
             } else {
                 js::s(reading.get("success_detail"))
             }
+        } else if thorough_find_withheld {
+            outcomes::failed_search_text(&hero_name)
+        } else if let Some(covert) = covert_cost {
+            outcomes::cost_text(&check_state, covert)
         } else {
             narrator_failure_detail_for(&skill_key, thorough.as_ref(), &js::s(reading.get("failure_detail")), Some(&str_value(hero_name)))
         };

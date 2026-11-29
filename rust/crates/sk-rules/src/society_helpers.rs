@@ -105,6 +105,91 @@ pub fn npc_combat_sheet_ready(state: &Value, npc_id: &str) -> bool {
     !sk_core::MechanicsSupport::is(mechanics.get("status"), sk_core::MechanicsSupport::RulingOnly) && sk_npc_world::npc_positioning::npc_placement_for(state, &id, None).is_some()
 }
 
+/// Кто может заметить героя вне боя (план Асстохана, 3.2): видимые отряду NPC
+/// сцены и живые враги на виду — с их пассивным Восприятием. У NPC без листа
+/// оно 10 (`sk_society::free_action_outcome::DEFAULT_PASSIVE_PERCEPTION`).
+pub fn free_action_observers(state: &Value) -> Vec<(String, i64)> {
+    use sk_society::free_action_outcome::DEFAULT_PASSIVE_PERCEPTION;
+    let passive = |actor: Option<&Value>| -> i64 {
+        match actor.filter(|actor| actor.get("abilities").is_some_and(Value::is_object)) {
+            Some(actor) => {
+                let value = crate::checks::saves::passive_perception(Some(actor), Some(state));
+                if value.is_finite() { value.floor() as i64 } else { DEFAULT_PASSIVE_PERCEPTION }
+            }
+            None => DEFAULT_PASSIVE_PERCEPTION,
+        }
+    };
+    let mut observers: Vec<(String, i64)> = Vec::new();
+    for npc in sk_npc_world::npc_positioning::present_scene_npcs(state) {
+        let id = js::s(npc.get("id"));
+        let hidden = npc.get("visibility").and_then(Value::as_str) == Some("gm_only") && !is_true(npc.get("reveal_on_presence"));
+        if id.is_empty() || hidden || js::is_false(npc.get("available")) {
+            continue;
+        }
+        let vital = sk_npc_world::npc_positioning::npc_vital_for(state, &Value::String(id.clone()));
+        if vital.get("alive").is_some_and(|alive| js::is_false(Some(alive))) {
+            continue;
+        }
+        let sheet = sk_npc_world::npc_positioning::npc_combat_actor_for(state, &Value::String(id.clone()));
+        observers.push((id, passive(sheet.as_ref())));
+    }
+    for enemy in state.get("enemies").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]) {
+        let hp = js::number(enemy.get("hp"));
+        if !is_living_actor(enemy) || is_true(enemy.get("hidden")) || (hp.is_finite() && hp <= 0.0) {
+            continue;
+        }
+        let id = actor_id(enemy);
+        if !id.is_empty() {
+            observers.push((id, passive(Some(enemy))));
+        }
+    }
+    observers
+}
+
+/// СЛ, чтобы спрятаться вне боя: наибольшее пассивное Восприятие тех, кто
+/// может заметить; никого нет — 10.
+pub fn free_action_hide_difficulty(state: &Value) -> i64 {
+    free_action_observers(state).iter().map(|(_, passive)| *passive).max().unwrap_or(sk_society::free_action_outcome::DEFAULT_PASSIVE_PERCEPTION)
+}
+
+/// Слова названия, которые несут смысл: без прилагательных и коротких связок.
+fn trinket_nouns(name: &str) -> Vec<String> {
+    let lower = name.to_lowercase();
+    let head = lower.split(',').next().unwrap_or_default();
+    head.split(|ch: char| !ch.is_alphabetic() && ch != '-')
+        .filter(|word| word.chars().count() >= 3)
+        .filter(|word| !["ый", "ий", "ой", "ая", "яя", "ое", "ее", "ые", "ие", "ых", "их"].iter().any(|end| word.ends_with(end)))
+        .map(str::to_string)
+        .collect()
+}
+
+/// Почему вещь с этим названием не может быть безделушкой, стащенной со
+/// сцены (`ApplyFreeActionOutcome` `pocket`, 3.2): деньги, ключ, зелье
+/// (`NOT_TRINKET_STEMS`) или предмет каталога — то есть вещь с механикой.
+/// Сверка с каталогом — по существительным названия: «меч короля» —
+/// это меч («Длинный меч»), «зелье лечения» — «Зелье лечения».
+pub fn free_action_trinket_refusal(name: &str) -> Option<&'static str> {
+    let lower = name.to_lowercase();
+    if sk_society::free_action_outcome::NOT_TRINKET_STEMS.iter().any(|stem| lower.contains(stem)) {
+        return Some("POCKET_ITEM_NOT_A_TRINKET");
+    }
+    let nouns = trinket_nouns(name);
+    if nouns.is_empty() {
+        return None;
+    }
+    let scenario = sk_items::item_catalog::SCENARIO_ITEM_CATALOG.as_object().into_iter().flatten();
+    let catalog = sk_items::item_catalog::item_catalog().iter().chain(scenario);
+    for (_, entry) in catalog {
+        for field in ["name", "display_name"] {
+            let entry_nouns = trinket_nouns(&js::s(entry.get(field)));
+            if entry_nouns.iter().any(|noun| nouns.contains(noun)) {
+                return Some("POCKET_ITEM_IS_CATALOG_ITEM");
+            }
+        }
+    }
+    None
+}
+
 /// `fenceStanceFor(state, merchantId, item)` (10768): краденое, скупщик ли
 /// торговец, скидка и отказ — одно чтение для проверки и для расчёта.
 pub fn fence_stance_for(state: &Value, merchant_id: Option<&Value>, item: Option<&Value>) -> Value {

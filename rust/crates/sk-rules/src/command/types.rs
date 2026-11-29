@@ -126,7 +126,7 @@ pub static ALLOWED_COMMAND_TYPES: LazyLock<IndexSet<&'static str>> = LazyLock::n
 
 /// Команды, которых не было в JS: они появились уже на Rust и в эталоне
 /// `ALLOWED_COMMAND_TYPES` JS (`fixtures/core.json`) не значатся.
-pub const RUST_ONLY_COMMAND_TYPES: [&str; 1] = [sk_society::npc_assault::ASSAULT_COMMAND_TYPE];
+pub const RUST_ONLY_COMMAND_TYPES: [&str; 2] = [sk_society::npc_assault::ASSAULT_COMMAND_TYPE, sk_society::free_action_outcome::OUTCOME_COMMAND_TYPE];
 
 /// `ALLOWED_COMMAND_TYPES.has(type)`.
 pub fn is_allowed_command_type(command_type: &str) -> bool {
@@ -150,6 +150,8 @@ pub const NEEDS_ACTOR_COMMAND_TYPES: &[&str] = &[
     "EquipItem", "UseItem", "TransferItem", "AttuneItem", "ActivateItem", "SetCharacterChoices", "SetSpellSelections", "LevelUp", "ImportCharacter",
     // Rust: нападение на мирного NPC (`sk_society::npc_assault`).
     "AssaultNpc",
+    // Rust: исход свободного действия (`sk_society::free_action_outcome`).
+    "ApplyFreeActionOutcome",
 ];
 
 /// `needsActor(type)`.
