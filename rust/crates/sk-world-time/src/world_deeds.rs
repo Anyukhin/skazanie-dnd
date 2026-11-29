@@ -195,9 +195,10 @@ const PROP_KIND_LABELS: [(&str, &str); 6] = [
 const FORCED_DOOR_LABEL: &str = "дверь";
 
 /// Типы событий, в которых поступок вообще может обнаружиться.
-/// Последний, `NpcAssaulted`, — событие Rust без пары в JS (нападение на
-/// мирного NPC, `sk_society::npc_assault`).
-const DEED_EVENT_TYPES: [&str; 15] = [
+/// Два последних — события Rust без пары в JS: `NpcAssaulted` (нападение на
+/// мирного NPC, `sk_society::npc_assault`) и `FreeActionCostPaid` (сорванная
+/// на виду кража, `sk_society::free_action_outcome`).
+const DEED_EVENT_TYPES: [&str; 16] = [
     "NpcDied",
     "NpcHarmed",
     "SceneObjectOperated",
@@ -213,6 +214,7 @@ const DEED_EVENT_TYPES: [&str; 15] = [
     "NpcBribeRefused",
     "LockpickNoticed",
     sk_society::npc_assault::ASSAULT_EVENT_TYPE,
+    sk_society::free_action_outcome::COST_EVENT_TYPE,
 ];
 
 /// `text(value, 180).toLocaleLowerCase('ru')`.
@@ -526,6 +528,25 @@ fn recognize_deed(state: &Value, event: &Value) -> Option<Recognized> {
             severity: None,
             witness_ids: None,
         }),
+        // Сорванная кража вещи со сцены (событие Rust): поступок, только если
+        // её видели люди сцены.
+        kind if kind == sk_society::free_action_outcome::COST_EVENT_TYPE => {
+            if text(field("activity"), 20) != "theft" {
+                return None;
+            }
+            let witness_ids = sorted(array(field("witness_ids")).iter().map(|id| text(Some(id), 120)).filter(|id| !id.is_empty()).collect());
+            if witness_ids.is_empty() {
+                return None;
+            }
+            Some(Recognized {
+                kind: "theft",
+                key: or_else(text(field("ruling_id"), 120), || text(field("hero_id"), 120)),
+                subject: or_else(text(field("item_label"), 160), || "чужая вещь".to_string()),
+                actor_ids: hero_or_actor(),
+                severity: None,
+                witness_ids: Some(witness_ids),
+            })
+        }
         "SceneObjectOperated" => {
             let what = prop_kind_label(&text(field("kind"), 40));
             let key = text(field("prop_id"), 120);

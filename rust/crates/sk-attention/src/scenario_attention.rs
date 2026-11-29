@@ -268,6 +268,14 @@ fn attention_config(state: &Value) -> Option<&'static Value> {
     campaign_scenario(state).and_then(|scenario| scenario.get("attention")).filter(|config| js::truthy(Some(config)))
 }
 
+/// Следит ли главный противник за местом, где сейчас отряд: шаг внимания
+/// там засчитывается (план Асстохана, 3.2 — цена провала свободного действия).
+pub fn scenario_place_watched(state: &Value) -> bool {
+    let Some(config) = attention_config(state) else { return false };
+    let location_id = scenario_location_id(state);
+    array(config.get("watched_location_ids")).iter().any(|entry| is_str(Some(entry), &location_id))
+}
+
 /// `clean(value, 1_000).toLocaleLowerCase('ru').replace(/ё/gu, 'е')`.
 fn folded(value: Option<&Value>) -> String {
     text::lower(&clean(value, 1_000)).replace('ё', "е")
@@ -441,6 +449,22 @@ pub fn apply_scenario_attention(ledger_input: Option<&Value>, event: Option<&Val
             event_id: prop(event, "event_id"),
         })
     };
+    // Цена провала свободного действия (план Асстохана, 3.2): громкий срыв
+    // кражи или скрытности там, где за отрядом следят, — шаг внимания. Шаг
+    // считается один раз на решение судьи и героя.
+    if event_type == sk_society::free_action_outcome::COST_EVENT_TYPE {
+        if !watched || !is_str(prop(payload, "cost"), "attention") {
+            return ledger;
+        }
+        let key = format!("free-action:{}:{}", clean(prop(payload, "ruling_id"), 160), clean(prop(payload, "hero_id"), 120));
+        return raise(ledger, config, Raise {
+            delta: 1,
+            reason: "free-action-cost".into(),
+            key,
+            location_id: location_id.clone(),
+            event_id: prop(event, "event_id"),
+        });
+    }
     if event_type == "NpcConversationRecorded" {
         let conversation = nullish(prop(payload, "conversation"), None);
         let npc_id = js::s(prop(conversation, "npc_id"));

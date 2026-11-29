@@ -308,7 +308,7 @@ fn authorized_scenario_truth_fact_ids(state: &Value) -> HashSet<String> {
     ids
 }
 
-fn scenario_truth_fact_allowed(state: &Value, fact_id: &str) -> bool {
+pub(crate) fn scenario_truth_fact_allowed(state: &Value, fact_id: &str) -> bool {
     !SCENARIO_TRUTH_FACT_IDS.contains(&fact_id) || authorized_scenario_truth_fact_ids(state).contains(fact_id)
 }
 

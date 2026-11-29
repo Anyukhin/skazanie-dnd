@@ -332,6 +332,28 @@ fn a_fight_in_a_watched_settlement_adds_two_and_the_stranger_comes_at_three() {
 }
 
 #[test]
+fn a_failed_free_action_with_the_attention_cost_raises_once_only_where_watched() {
+    // План Асстохана 3.2: цена провала «внимание» — событие журнала, и счёт
+    // выводится из него, как из расспросов и боя.
+    let cost = |kind: &str, ruling: &str| {
+        json!({ "event_id": format!("ev-{kind}-{ruling}"), "event_type": "FreeActionCostPaid", "actor_id": "attention-hero",
+            "payload": { "hero_id": "attention-hero", "cost": kind, "activity": "theft", "ruling_id": ruling } })
+    };
+    let ledger = normalize_scenario_attention_state(None);
+    let redstone = state_at("astohan-redstone", ledger.clone());
+    let first = apply_scenario_attention_event(Some(&ledger), Some(&cost("attention", "ruling-a")), &redstone);
+    assert_eq!(first["value"], json!(1));
+    assert_eq!(first["history"][0]["reason"], json!("free-action-cost"));
+    let again = apply_scenario_attention_event(Some(&first), Some(&cost("attention", "ruling-a")), &redstone);
+    assert_eq!(again["value"], json!(1), "то же решение того же героя второй раз не считается");
+    let next = apply_scenario_attention_event(Some(&again), Some(&cost("attention", "ruling-b")), &redstone);
+    assert_eq!(next["value"], json!(2));
+    assert_eq!(apply_scenario_attention_event(Some(&ledger), Some(&cost("noise", "ruling-a")), &redstone)["value"], json!(0), "шум — не внимание");
+    let watch = state_at("astohan-ash-watch", ledger.clone());
+    assert_eq!(apply_scenario_attention_event(Some(&ledger), Some(&cost("attention", "ruling-a")), &watch)["value"], json!(0), "там, где не следят, счёт стоит");
+}
+
+#[test]
 fn reveal_narration_reports_every_save_from_the_rolls() {
     let reveal = cases("narration")
         .iter()

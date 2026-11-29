@@ -6,8 +6,16 @@
 use super::*;
 use crate::pause::Flow;
 
-/// Ветка по типу команды.
+/// Ветка по типу команды; после неё — снятие скрытности исхода свободного
+/// действия (план Асстохана 3.2, `society::free_action`).
 pub(super) fn dispatch(r: &mut Resolve<'_>) -> Flow {
+    branch(r)?;
+    society::free_action::reveal_hidden_actor(r);
+    Ok(())
+}
+
+/// Ветка по типу команды.
+fn branch(r: &mut Resolve<'_>) -> Flow {
     let command_type = sk_core::js::s(r.command.get("command_type"));
     match command_type.as_str() {
         "DeclareAction" => basic::declare_action(r),
@@ -116,6 +124,8 @@ pub(super) fn dispatch(r: &mut Resolve<'_>) -> Flow {
         // Ветка Rust без метки JS (в `RESOLVE_LABELS` не входит): нападение
         // на мирного NPC, план Асстохана 3.5.
         "AssaultNpc" => society::assault::assault_npc(r),
+        // Ветка Rust без метки JS: исход свободного действия, план Асстохана 3.2.
+        "ApplyFreeActionOutcome" => society::free_action::apply_free_action_outcome(r),
         _ => basic::default_branch(r),
     }
 }

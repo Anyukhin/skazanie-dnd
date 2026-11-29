@@ -81,6 +81,18 @@ fn player_attack_target_must_be_in_scene() {
     assert!(guard::sanitize_player_combat_command(&caller, &state, &ghost, true).is_ok(), "повтор атаки сверяется без политики цели");
 }
 
+/// Исход свободного действия (3.2) ставит только сервер после броска: игрок
+/// не пришлёт себе ни скрытность, ни вещь, ни отменённую цену.
+#[test]
+fn players_cannot_send_free_action_outcomes() {
+    let user = owner();
+    let caller = Caller::new(&user, &false);
+    for outcome in ["conceal", "pocket", "cost"] {
+        let command = json!({ "command_type": "ApplyFreeActionOutcome", "actor_id": "hero", "outcome": outcome, "ruling_id": "ruling-x", "check_total": 30, "item_name": "Мешок золота" });
+        assert_eq!(code(&guard::sanitize_player_combat_command(&caller, &state(), &command, false)), Some("PLAYER_COMMAND_FORBIDDEN"), "{outcome}");
+    }
+}
+
 #[test]
 fn foreign_hero_and_hostile_summon_are_forbidden() {
     let user = owner();
