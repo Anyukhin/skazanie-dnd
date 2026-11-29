@@ -416,6 +416,15 @@
   Удачная Проницательность у хранителя даёт тему недоговорённого без текста
   улики. Сторожа — `sk-social/tests/social_outcomes.rs`,
   `test/social-outcomes-api.test.mjs`.
+- **Встречи по месту сценария.** `CreateEncounter` в месте с таблицей
+  (`encounter.table` карточки места, по редакциям бестиария) берёт состав из
+  неё: проверка команды собирает на минимальных костях, разбор — костями
+  разбора, в журнал идёт выпавший состав; replay костей не бросает. Запрет
+  типов существ — `forbidden_creature_types` сценария. Таблицы проверяются
+  при старте (`check-content`). Сторожа —
+  `sk-encounters/tests/place_tables.rs`, `sk-rules/tests/place_encounter.rs`,
+  `sk-story/tests/scenario_peaceful_places.rs`,
+  `test/place-encounters-api.test.mjs`.
 - **Развилки линий сценария.** Реестр `scenario_lines` ведут только новые
   события: `ScenarioLineResolved` (исход линии Ломара — один раз),
   `ScenarioTreatyTermsSettled` (судьба Гедрика и сумма виры),
