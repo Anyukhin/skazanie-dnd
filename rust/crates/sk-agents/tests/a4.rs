@@ -199,13 +199,22 @@ const UPSTREAM_DIVERGENCES: [&str; 3] = [
     "garbage-social-conversations-object-model",
 ];
 
+/// Выгрузка разошедшегося случая для правки эталона данными
+/// (`SK_FIXTURE_DUMP=<файл>`): номер случая, запросы к модели и итог Rust.
+fn dump_case(index: usize, calls: &Value, out: Option<&Value>) {
+    let Ok(path) = std::env::var("SK_FIXTURE_DUMP") else { return };
+    use std::io::Write;
+    let mut file = std::fs::OpenOptions::new().create(true).append(true).open(path).expect("файл выгрузки");
+    writeln!(file, "respond\t{index}\t{}", json!({ "calls": calls, "out": out })).expect("запись выгрузки");
+}
+
 #[test]
 fn respond_matches_js() {
     let cases = section("respond");
     assert!(cases.len() > 1_000, "случаев {}", cases.len());
     let mut failures = Vec::new();
     let mut upstream = [(); UPSTREAM_DIVERGENCES.len()].map(|()| BTreeSet::new());
-    for case in cases {
+    for (index, case) in cases.iter().enumerate() {
         let label = js::s(case.get("label"));
         let client = case["hasClient"].as_bool().unwrap_or(false).then(|| Scripted::new(case));
         let mut controller = NpcSocialController::new(client.as_ref().map(|client| Arc::clone(client) as Arc<dyn LlmClient>));
@@ -225,12 +234,15 @@ fn respond_matches_js() {
             continue;
         }
         if let Some(diff) = first_diff("calls", &calls, &case["calls"]) {
+            dump_case(index, &calls, outcome.as_ref().ok().and_then(|out| out.as_ref()));
             failures.push(format!("{label}: запросы к модели — {diff}"));
             continue;
         }
         match (outcome, case.get("err")) {
             (Ok(out), None) => {
-                if let Some(diff) = first_diff("out", &out.unwrap_or(Value::Null), &case["out"]) {
+                let out = out.unwrap_or(Value::Null);
+                if let Some(diff) = first_diff("out", &out, &case["out"]) {
+                    dump_case(index, &calls, Some(&out));
                     failures.push(format!("{label}: итог — {diff}"));
                 }
             }

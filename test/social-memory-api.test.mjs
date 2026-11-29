@@ -18,7 +18,7 @@ import { runnerTimeout } from './shared-runner-timeout.mjs'
 const OREN = 'astohan-oren'
 // `sk_social::social_words::memory_dc_shift::THEFT_WITNESSED`.
 const THEFT_WITNESSED_SHIFT = 2
-const MEMORY_LINE = /Я видел, как ты тянул руки к чужому/u
+const MEMORY_LINE = /Твои руки тянулись к чужому добру/u
 
 const hero = (id, name) => ({
   id, character: name, name, hp: 30, maxHp: 30, armor: 14,

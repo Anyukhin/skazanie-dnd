@@ -312,19 +312,21 @@ pub fn fallback_memory_line(state: &Value, npc_id: &str, hero_id: &str, earlier_
         let name = clean(get(npc_profile(state, npc_id), "name"), 80);
         if name.is_empty() { "Собеседник".to_string() } else { name }
     };
+    // Реплики без рода: ни пол собеседника, ни пол героя здесь не известны
+    // («видел я» у пекаря Милы — ошибка).
     let line = match entry.kind {
         // Отказ ведёт к зацепке (AGENTS.md §5): собеседник называет, что вернёт разговор.
-        RememberedKind::Assaulted => format!("{name} отшатывается: «Не подходи. Ты меня ударил — я этого не забыл. Хочешь говорить — сперва извинись как следует.»"),
-        RememberedKind::Robbed => format!("{name} прижимает руку к поясу: «Ты уже лез ко мне в карман. Верни, что взял, или заплати — тогда поговорим.»"),
+        RememberedKind::Assaulted => format!("{name} отшатывается: «Не подходи. Твой удар я помню. Хочешь говорить — сперва извинись как следует.»"),
+        RememberedKind::Robbed => format!("{name} прижимает руку к поясу: «Твою руку у себя в кармане я помню. Верни взятое или заплати — тогда поговорим.»"),
         RememberedKind::TheftWitnessed => {
-            let what = if entry.subject.is_empty() { "к чужому".to_string() } else { format!("к чужому — {}", entry.subject) };
-            format!("{name} смотрит холодно: «Я видел, как ты тянул руки {what}. Верни взятое или объяснись — тогда поговорим.»")
+            let what = if entry.subject.is_empty() { "чужому добру".to_string() } else { format!("чужому добру — {}", entry.subject) };
+            format!("{name} смотрит холодно: «Твои руки тянулись к {what}, и это было при мне. Верни взятое или объяснись — тогда поговорим.»")
         }
-        RememberedKind::LieExposed => format!("{name} щурится: «Ты мне уже лгал. Второй раз на слово не поверю — покажи, что говоришь правду.»"),
-        RememberedKind::BribeRefused => format!("{name} хмурится: «Ты уже пытался меня купить. Не выйдет — говори прямо, чего хочешь.»"),
-        RememberedKind::ThreatFailed => format!("{name} не отводит взгляда: «Ты мне уже грозил. Я не боюсь — хочешь договориться, говори по-хорошему.»"),
-        RememberedKind::Threatened => format!("{name} держится настороже: угрозу он помнит."),
-        RememberedKind::ViolenceWitnessed => format!("{name} держится поодаль: «Видел я, как ты распускаешь руки.»"),
+        RememberedKind::LieExposed => format!("{name} щурится: «Твою ложь я помню. Второй раз на слово не поверю — покажи, что говоришь правду.»"),
+        RememberedKind::BribeRefused => format!("{name} хмурится: «Купить меня не вышло в прошлый раз — не выйдет и теперь. Говори прямо, чего хочешь.»"),
+        RememberedKind::ThreatFailed => format!("{name} не отводит взгляда: «Твои угрозы я помню. Я не боюсь — хочешь договориться, говори по-хорошему.»"),
+        RememberedKind::Threatened => format!("{name} держится настороже: твою угрозу здесь помнят."),
+        RememberedKind::ViolenceWitnessed => format!("{name} держится поодаль: «Помню, как ты распускаешь руки.»"),
         RememberedKind::Wanted if memory.guard => format!("{name} кладёт руку на оружие: «Вас ищет стража. Говорить будем коротко, а с повинной ступайте к капитану.»"),
         RememberedKind::Wanted => format!("{name} косится настороженно: о вас уже говорят как о тех, кого ищет стража."),
     };

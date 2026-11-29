@@ -157,7 +157,7 @@ fn robbed_and_assaulted_npcs_remember_it_harder_and_the_shift_is_capped() {
     let memory = npc_memory_of_hero(&state, LARS, "hero");
     assert_eq!(memory.remembered[0].kind, RememberedKind::Assaulted, "нападение — сильнейшее воспоминание");
     assert_eq!(dc(&state, LARS, "hero", PERSUADE) - before, memory_dc_shift::CAP as f64, "сумма сдвигов не больше потолка");
-    assert!(fallback_memory_line(&state, LARS, "hero", &[]).expect("строка").contains("ударил"));
+    assert!(fallback_memory_line(&state, LARS, "hero", &[]).expect("строка").contains("удар я помню"));
     // Орен видел побои Ларса.
     assert!(npc_memory_of_hero(&state, OREN, "hero").has(RememberedKind::ViolenceWitnessed));
 }
@@ -191,7 +191,7 @@ fn refused_bribe_makes_the_npc_harder_to_persuade() {
     assert!(memory.has(RememberedKind::BribeRefused));
     assert_eq!(memory.bribes_given_cp, 0, "отвергнутая взятка не копится");
     assert_eq!(dc(&state, LARS, "hero", PERSUADE) - before, memory_dc_shift::BRIBE_REFUSED as f64);
-    assert!(fallback_memory_line(&state, LARS, "hero", &[]).expect("строка").contains("купить"));
+    assert!(fallback_memory_line(&state, LARS, "hero", &[]).expect("строка").contains("Купить меня не вышло"));
 }
 
 #[test]
