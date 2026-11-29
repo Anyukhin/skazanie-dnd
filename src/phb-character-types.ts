@@ -87,4 +87,10 @@ export interface PhbCharacterOptionsProps {
   featContext?: Record<string, unknown>
   value: PhbCharacterOptionsValue
   onChange: (value: PhbCharacterOptionsValue) => void
+  /**
+   * Функциональное обновление: выбор считается от текущего значения, а не от
+   * снимка в замыкании, — два щелчка в одном тике не теряют первый. Без него
+   * компонент зовёт `onChange` со значением, собранным из `value`.
+   */
+  onUpdate?: (update: (current: PhbCharacterOptionsValue) => PhbCharacterOptionsValue) => void
 }

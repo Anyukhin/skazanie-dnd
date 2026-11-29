@@ -42,6 +42,7 @@ test('рисованные эмблемы покрывают все классы
     assert.equal(tuple[2], bytes.length, `${relative}: размер разошёлся с реестром`)
   }
 
-  const component = readFileSync(new URL('../src/CharacterCreationWizard.tsx', import.meta.url), 'utf8')
+  // Эмблемы мастера создания героя живут в отдельном модуле шагов (UI-5).
+  const component = readFileSync(new URL('../src/character-creation/emblems.tsx', import.meta.url), 'utf8')
   assert.match(component, /\/assets\/ui\/class-icons\/\$\{classId\}\.webp/u)
 })

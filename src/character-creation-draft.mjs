@@ -283,14 +283,17 @@ export function pointBuyStep({ scores, ability, delta, costs, budget = 27, minim
  * характеристик. Это подсказка, а не лист — хиты, КД и бонусы при создании
  * пересчитывает сервер.
  *
- * @param {{ abilities: Readonly<Record<string, number>>, hitDie?: number | null, savingThrows?: ReadonlyArray<string>, spellcastingAbility?: string | null, primaryAbility?: string | null, proficiency?: number }} input
+ * @param {{ abilities: Readonly<Record<string, number>>, hitDie?: number | null, savingThrows?: ReadonlyArray<string>, spellcastingAbility?: string | null, primaryAbility?: string | null, proficiency?: number, hitPointBonus?: number, initiativeBonus?: number }} input
  * @returns {{ hitPoints: number | null, initiative: number, proficiency: number, savingThrows: Array<{ ability: string, bonus: number }>, attack: { ability: string, bonus: number } | null, spell: { ability: string, saveDc: number, attack: number } | null }}
  */
-export function abilityPreview({ abilities, hitDie = null, savingThrows = [], spellcastingAbility = null, primaryAbility = null, proficiency = 2 }) {
+export function abilityPreview({ abilities, hitDie = null, savingThrows = [], spellcastingAbility = null, primaryAbility = null, proficiency = 2, hitPointBonus = 0, initiativeBonus = 0 }) {
   const modifier = (/** @type {string} */ ability) => Math.floor((Number(abilities[ability] ?? 10) - 10) / 2)
   return {
-    hitPoints: hitDie ? Math.max(1, hitDie + modifier('con')) : null,
-    initiative: modifier('dex'),
+    // Прибавки к хитам за уровень (выносливость холмового дварфа, черта
+    // «Крепкий», драконья родословная) и к инициативе («Бдительный») — те же,
+    // что лист героя берёт из `speciesBenefits` и `creationBenefits`.
+    hitPoints: hitDie ? Math.max(1, hitDie + modifier('con') + (Number(hitPointBonus) || 0)) : null,
+    initiative: modifier('dex') + (Number(initiativeBonus) || 0),
     proficiency,
     savingThrows: savingThrows.map((ability) => ({ ability, bonus: modifier(ability) + proficiency })),
     attack: primaryAbility ? { ability: primaryAbility, bonus: modifier(primaryAbility) + proficiency } : null,
@@ -298,6 +301,206 @@ export function abilityPreview({ abilities, hitDie = null, savingThrows = [], sp
       ? { ability: spellcastingAbility, saveDc: 8 + proficiency + modifier(spellcastingAbility), attack: proficiency + modifier(spellcastingAbility) }
       : null,
   }
+}
+
+/**
+ * Шаг, на котором открывается восстановленный черновик. Отдельного шага
+ * подрасы больше нет — подраса выбирается на шаге расы, и черновик, закрытый
+ * на «Подрасе», открывается там же, а не с первого шага.
+ *
+ * @param {string | null | undefined} step
+ * @param {ReadonlyArray<string>} stepIds
+ * @returns {string | null}
+ */
+export function restoredStepId(step, stepIds) {
+  if (step === 'subrace') return 'race'
+  return typeof step === 'string' && stepIds.includes(step) ? step : null
+}
+
+/**
+ * Расстановка значений по порядку характеристик: лучшее — первой в порядке,
+ * следующее — второй и так далее. Этим же раскладывается кнопка «Расставить
+ * как советует класс» для стандартного массива, покупки (стандартный массив
+ * стоит ровно 27 очков) и выпавших бросков 4к6.
+ *
+ * @param {ReadonlyArray<string>} order
+ * @param {ReadonlyArray<number>} values
+ * @param {number} [fallback]
+ * @returns {Record<string, number>}
+ */
+export function assignByOrder(order, values, fallback = 10) {
+  const sorted = [...values].map(Number).sort((left, right) => right - left)
+  return Object.fromEntries(order.map((ability, index) => [ability, sorted[index] ?? fallback]))
+}
+
+const skillKey = (/** @type {unknown} */ id) => String(id).replaceAll('-', '_')
+
+/**
+ * Навыки класса без тех, что герой уже получил от расы или предыстории.
+ * Навык класса, совпавший с расовым или навыком предыстории, выбор не
+ * тратит: после смены расы или предыстории такой повтор снимается, и шаг
+ * навыков честно становится незавершённым, вместо того чтобы молча уйти в
+ * «замену повторяющихся навыков».
+ *
+ * @param {ReadonlyArray<string>} classSkillIds
+ * @param {Iterable<string>} grantedElsewhere
+ * @returns {string[]}
+ */
+export function dropDuplicateClassSkills(classSkillIds, grantedElsewhere) {
+  const granted = new Set([...grantedElsewhere].map(skillKey))
+  return classSkillIds.filter((id) => !granted.has(skillKey(id)))
+}
+
+/**
+ * Откуда у героя владение навыком — по тем же полям черновика, из которых
+ * мастер собирает документ импорта: класс, раса (свои навыки вида и выбор
+ * группы `skill`), предыстория вместе с заменами повторов и прочее (навыки
+ * домена знаний, навык домена природы, черта «Одарённый»).
+ *
+ * @param {{
+ *   classSkillIds?: ReadonlyArray<string>,
+ *   species?: { mechanics?: Record<string, unknown>, choice_groups?: ReadonlyArray<{ id: string, kind: string }> } | null,
+ *   speciesChoices?: Readonly<Record<string, ReadonlyArray<string>>>,
+ *   backgroundSkillIds?: ReadonlyArray<string>,
+ *   replacementSkillIds?: ReadonlyArray<string>,
+ *   classChoices?: Readonly<Record<string, unknown>>,
+ *   feat?: { id: string, choices?: Readonly<Record<string, unknown>> } | null,
+ * }} input
+ * @returns {{ class: string[], species: string[], background: string[], other: string[] }}
+ */
+export function creationSkillSources({ classSkillIds = [], species = null, speciesChoices = {}, backgroundSkillIds = [], replacementSkillIds = [], classChoices = {}, feat = null }) {
+  const strings = (/** @type {unknown} */ value) => Array.isArray(value) ? value.map(String) : []
+  const fixed = strings(species?.mechanics?.skill_proficiencies)
+  const chosen = (species?.choice_groups ?? []).filter((group) => group.kind === 'skill').flatMap((group) => speciesChoices[group.id] ?? [])
+  return {
+    class: classSkillIds.map(skillKey),
+    species: [...fixed, ...chosen].map(skillKey),
+    background: [...backgroundSkillIds, ...replacementSkillIds].map(skillKey),
+    other: [
+      ...strings(classChoices.knowledge_skills),
+      ...(classChoices.nature_skill ? [String(classChoices.nature_skill)] : []),
+      ...(feat?.id === 'skilled' ? strings(feat.choices?.skills) : []),
+    ].map(skillKey),
+  }
+}
+
+/**
+ * Итоговые бонусы навыков 1 уровня и пассивное восприятие — та же формула,
+ * что у листа героя (`deriveCharacterSheet`, `server/character-lifecycle.mjs`):
+ * модификатор характеристики плюс бонус мастерства, удвоенный у навыков с
+ * экспертизой, если герой владеет навыком хоть из одного источника. Сверка с
+ * библиотекой — в `test/character-creation-draft.test.mjs`. Это предпросмотр:
+ * лист при создании героя пересчитывает сервер.
+ *
+ * @param {{
+ *   abilities: Readonly<Record<string, number>>,
+ *   skills: ReadonlyArray<{ id: string, ability: string }>,
+ *   sources: Readonly<Record<string, ReadonlyArray<string>>>,
+ *   expertise?: ReadonlyArray<string>,
+ *   proficiency?: number,
+ *   passivePerceptionBonus?: number,
+ * }} input
+ * @returns {{ skills: Record<string, { ability: string, proficient: boolean, expertise: boolean, total: number, sources: string[] }>, passivePerception: number }}
+ */
+export function skillBonusPreview({ abilities, skills, sources, expertise = [], proficiency = 2, passivePerceptionBonus = 0 }) {
+  const modifier = (/** @type {string} */ ability) => Math.floor((Number(abilities[ability] ?? 10) - 10) / 2)
+  const expert = new Set(expertise.map(skillKey))
+  const bySource = Object.entries(sources).map(([source, ids]) => /** @type {const} */ ([source, new Set(ids.map(skillKey))]))
+  /** @type {Record<string, { ability: string, proficient: boolean, expertise: boolean, total: number, sources: string[] }>} */
+  const result = {}
+  for (const skill of skills) {
+    const id = skillKey(skill.id)
+    const owned = bySource.filter(([, ids]) => ids.has(id)).map(([source]) => source)
+    const proficient = owned.length > 0
+    const doubled = proficient && expert.has(id)
+    result[id] = {
+      ability: skill.ability,
+      proficient,
+      expertise: doubled,
+      total: modifier(skill.ability) + (proficient ? proficiency * (doubled ? 2 : 1) : 0),
+      sources: owned,
+    }
+  }
+  const perception = result.perception?.total ?? modifier('wis')
+  return { skills: result, passivePerception: 10 + perception + (Number(passivePerceptionBonus) || 0) }
+}
+
+/**
+ * Есть ли у героя на 1 уровне что выбрать на шаге магии. Смотрим на
+ * содержимое, а не на наличие `spell_selection`: у паладина и следопыта
+ * сервер отдаёт объект с нулями и пустым списком, и шаг показывал одно поле
+ * поиска над пустотой.
+ *
+ * @param {{ cantripLimit: number, leveledSpellCount: number }} input
+ * @returns {boolean}
+ */
+export function magicStepAvailable({ cantripLimit, leveledSpellCount }) {
+  return Number(cantripLimit) > 0 || Number(leveledSpellCount) > 0
+}
+
+const isShieldItem = (/** @type {{ catalog_id?: string }} */ item) => /(^|:)shield$/u.test(String(item.catalog_id ?? ''))
+
+/**
+ * Длинная группа «Боевой комплект» (у воина и паладина ~300 вариантов, у
+ * следопыта ~60) в два шага: сначала «оружие и щит» или «два оружия», затем
+ * само оружие. Разбор идёт по `items` варианта; итог — тот же `id` варианта
+ * каталога, что и при выборе из списка. Если хоть один вариант не ложится в
+ * одну из двух форм или два варианта дают одно и то же сочетание, разбор
+ * отказывается (`null`), и мастер оставляет обычный выпадающий список.
+ *
+ * @param {ReadonlyArray<{ id: string, label: string, items?: ReadonlyArray<{ catalog_id?: string, name?: string, quantity?: number }>, narrative_items?: ReadonlyArray<{ name?: string, type?: string, quantity?: number }> }>} options
+ * @returns {null | {
+ *   shield: Array<{ optionId: string, weapon: { id: string, name: string } }>,
+ *   pair: Array<{ optionId: string, weapons: [{ id: string, name: string }, { id: string, name: string }] }>,
+ * }}
+ */
+/**
+ * Название стартовой вещи. У части вещей каталога снаряжения (вещи
+ * предыстории, инструменты в группах выбора) есть только `catalog_id` —
+ * название тогда берётся из каталога покупок той же редакции. Без названия —
+ * null: заглушку вместо названия игрок не видит, строку пропускают.
+ */
+export function starterItemName(item, catalogItems = []) {
+  if (typeof item?.name === 'string' && item.name.trim()) return item.name
+  const id = item?.catalog_id
+  if (!id) return null
+  const found = catalogItems.find((entry) => (entry.catalog_id ?? entry.id) === id || entry.id === id)
+  return typeof found?.name === 'string' && found.name.trim() ? found.name : null
+}
+
+export function splitLoadoutOptions(options) {
+  /** @type {Array<{ optionId: string, weapon: { id: string, name: string } }>} */
+  const shield = []
+  /** @type {Array<{ optionId: string, weapons: [{ id: string, name: string }, { id: string, name: string }] }>} */
+  const pair = []
+  const seen = new Set()
+  for (const option of options) {
+    const items = option.items ?? []
+    const narrative = option.narrative_items ?? []
+    if (narrative.some((item) => item.type !== 'weapon' || !item.name)) return null
+    const shields = items.filter(isShieldItem)
+    const copies = (/** @type {{ quantity?: number }} */ item, /** @type {{ id: string, name: string }} */ weapon) =>
+      Array.from({ length: Math.max(0, Number(item.quantity ?? 1) || 0) }, () => weapon)
+    const weapons = [
+      ...items.filter((item) => !isShieldItem(item)).flatMap((item) =>
+        copies(item, { id: String(item.catalog_id ?? ''), name: String(item.name ?? item.catalog_id ?? '') })),
+      // Сеть PHB 2014 в каталоге предметов не числится и приходит описанием.
+      ...narrative.flatMap((item) => copies(item, { id: `narrative:${item.name}`, name: String(item.name) })),
+    ]
+    if (weapons.some((weapon) => !weapon.id)) return null
+    let key
+    if (shields.length === 1 && Number(shields[0].quantity ?? 1) === 1 && weapons.length === 1) {
+      key = `shield:${weapons[0].id}`
+      shield.push({ optionId: option.id, weapon: weapons[0] })
+    } else if (shields.length === 0 && weapons.length === 2) {
+      const sorted = /** @type {[{ id: string, name: string }, { id: string, name: string }]} */ ([...weapons].sort((left, right) => left.id.localeCompare(right.id, 'en')))
+      key = `pair:${sorted[0].id}+${sorted[1].id}`
+      pair.push({ optionId: option.id, weapons: sorted })
+    } else return null
+    if (seen.has(key)) return null
+    seen.add(key)
+  }
+  return { shield, pair }
 }
 
 /**
