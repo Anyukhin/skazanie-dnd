@@ -461,6 +461,10 @@ pub fn event_summary(event: &Value, resolve_name: &dyn Fn(Option<&Value>) -> Opt
         // Цена провала свободного действия (3.2) — запись ведущего; строка одна
         // для шума и внимания, чтобы и сводка не выдала, следят ли за местом.
         "FreeActionCostPaid" => format!("{} срывается, и вокруг поднимается шум", or_text(actor(), "Герой")),
+        // План Асстохана, 4.3: знак мира говорит своим авторским текстом; запись
+        // о громком поступке — только ведущему, без числа счёта.
+        "ScenarioOmenStaged" => or_text(p("text"), "Что-то в округе переменилось"),
+        "ScenarioLoudDeedNoticed" => format!("Громкий поступок замечен людьми: {}", or_text(p("deed"), "поступок")),
         "NpcPickpocketNoticed" => format!("{} перехватывает чужую руку у своего кармана", or_text(p("npc_name"), "Прохожий")),
         "LegendaryActionUsed" => format!("{} вне очереди: «{}»", or_text(actor(), "Существо"), t(&or(p("name"), p("action_id")))),
         "LegendaryActionsReset" => format!("{} снова полно сил: легендарные действия восстановлены", or_text(target0(), "Существо")),

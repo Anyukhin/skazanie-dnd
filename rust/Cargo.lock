@@ -1626,9 +1626,11 @@ dependencies = [
  "sk-core",
  "sk-geometry",
  "sk-items",
+ "sk-npc-world",
  "sk-ruleset",
  "sk-scenario",
  "sk-society",
+ "sk-world-time",
 ]
 
 [[package]]

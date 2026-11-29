@@ -315,6 +315,68 @@ fn validate_attention(attention: &Value, scenario_id: &str, location_ids: &HashS
     {
         return invalid(format!("{place}: выдох — кости, спасбросок, СЛ 5–30 и вид урона"));
     }
+    validate_attention_omens(attention, &place, location_ids)
+}
+
+/// Виды знака мира на пороге внимания (`sk_attention::attention_heard`).
+const OMEN_KINDS: [&str; 3] = ["rumor", "watcher", "informant"];
+
+/// Знаки мира на порогах внимания (план Асстохана, 4.3): необязательный
+/// список `omens`. Порог — целое от 1 до `maximum`; у каждого знака — текст
+/// места, у слуха — места и слова слуха, у чужака — места и профиль, у
+/// осведомителя — его id (знак приходит, только если он есть в `informants`).
+fn validate_attention_omens(attention: Option<&Value>, place: &str, location_ids: &HashSet<String>) -> Result<(), String> {
+    let omens = match field(attention, "omens") {
+        None | Some(Value::Null) => return Ok(()),
+        Some(Value::Array(omens)) => omens,
+        Some(_) => return invalid(format!("{place}/omens: список знаков")),
+    };
+    let maximum = num(field(attention, "maximum"));
+    let mut seen = HashSet::new();
+    for omen in omens {
+        let omen = Some(omen);
+        let id = js::s(field(omen, "id"));
+        let at = format!("{place}/omens/{id}");
+        if !id_pattern(&id) || !seen.insert(id.clone()) {
+            return invalid(format!("{at}: id знака"));
+        }
+        let threshold = field(omen, "at");
+        if !safe_int(threshold) || num(threshold) < 1.0 || num(threshold) > maximum {
+            return invalid(format!("{at}: порог знака — целое от 1 до maximum"));
+        }
+        if !in_list(field(omen, "kind"), &OMEN_KINDS) || clean_len(field(omen, "text"), 1_000) < 40 {
+            return invalid(format!("{at}: вид знака и текст места"));
+        }
+        let places = array(field(omen, "location_ids"));
+        match js::s(field(omen, "kind")).as_str() {
+            "informant" => {
+                // Знак осведомителя, которого нет в `informants`, просто не
+                // приходит: эталон JS допускает пустой список осведомителей.
+                if !id_pattern(&js::s(field(omen, "informant_id"))) {
+                    return invalid(format!("{at}: id осведомителя знака"));
+                }
+            }
+            kind => {
+                if places.is_empty() || places.iter().any(|id| !in_set(Some(id), location_ids)) {
+                    return invalid(format!("{at}: места знака должны быть карточками"));
+                }
+                if kind == "rumor" && clean_len(field(omen, "rumor"), 1_000) < 20 {
+                    return invalid(format!("{at}: слова слуха"));
+                }
+                let npc = field(omen, "npc");
+                if kind == "watcher"
+                    && (!id_pattern(&js::s(field(npc, "npc_id")))
+                        || clean(field(npc, "name"), 120).is_empty()
+                        || clean(field(npc, "role"), 80).is_empty()
+                        || clean(field(npc, "summary"), 400).is_empty()
+                        || clean(field(npc, "voice"), 240).is_empty()
+                        || array(field(npc, "goals")).is_empty())
+                {
+                    return invalid(format!("{at}: чужаку нужны id, имя, роль, облик, голос и цели"));
+                }
+            }
+        }
+    }
     Ok(())
 }
 

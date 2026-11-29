@@ -409,3 +409,29 @@ pub fn check_scenario_stranger(v: &mut Validation<'_>) -> Step {
     set_field(&mut v.command, "visibility", json!("public"));
     Ok(())
 }
+
+/// Блок Rust без оператора JS (план Асстохана, 4.3): знак мира на пороге
+/// внимания главного противника. Ставит только Режиссёр и только тот знак,
+/// который пора поставить (`scenario_omen_due`); чужаку знака — профиль из
+/// данных сценария той же проверкой, что у незнакомца.
+pub fn check_scenario_omen(v: &mut Validation<'_>) -> Step {
+    use sk_attention::attention_heard::{scenario_omen_due, scenario_omen_watcher_profile, SCENARIO_OMEN_COMMAND_TYPES};
+    if !SCENARIO_OMEN_COMMAND_TYPES.contains(&command_type(v).as_str()) {
+        return Ok(());
+    }
+    if !v.context.is_director() && !v.context.is_admin() {
+        return Err(rule("Знак мира ставит только Режиссёр", "SCENARIO_STAGE_FORBIDDEN"));
+    }
+    let wanted = v.command.get("omen_id").and_then(Value::as_str).unwrap_or_default().to_string();
+    let Some(omen) = scenario_omen_due(v.state).filter(|omen| !wanted.is_empty() && omen.get("id").and_then(Value::as_str) == Some(wanted.as_str())) else {
+        return Err(rule("Этот знак мира сейчас не к месту", "SCENARIO_OMEN_NOT_DUE"));
+    };
+    if omen.get("kind").and_then(Value::as_str) == Some("watcher") {
+        let profile = scenario_omen_watcher_profile(v.state, omen).unwrap_or(Value::Null);
+        let request = json!({ "command_type": "UpsertNpcSocialProfile", "npc": profile });
+        let validated = sk_social::npc_social::validate_npc_social_command(&request, v.state, &json!({ "isDirector": true })).map_err(|error| rule::<crate::pause::Halt>(error.message, &error.code))?;
+        set_field(&mut v.command, "npc", validated.get("npc").cloned().unwrap_or(Value::Null));
+    }
+    set_field(&mut v.command, "visibility", json!("public"));
+    Ok(())
+}
