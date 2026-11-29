@@ -517,3 +517,24 @@ export function creationChecklist(steps, validate) {
     return { id: step.id, title: step.title, done: message === '', message }
   })
 }
+
+/**
+ * Вещь предыстории по умолчанию — инструмент, которым герой владеет: артист,
+ * выбравший лютню, получает в набор лютню, а не первый инструмент списка.
+ * Группа с одним выбором меняется, только если в ней стоит выбор по
+ * умолчанию (первый вариант) или инструмент прежнего владения; другой выбор
+ * игрока остаётся как есть.
+ */
+export function alignBackgroundEquipmentWithTools(groups = [], choices = {}, previousTools = [], nextTools = []) {
+  const result = { ...choices }
+  for (const group of groups ?? []) {
+    if (!group || group.count !== 1 || !Array.isArray(group.options)) continue
+    const ids = group.options.map((option) => option.id)
+    const owned = nextTools.find((id) => ids.includes(id))
+    if (!owned) continue
+    const current = (choices ?? {})[group.id] ?? []
+    const automatic = current.length === 0 || current[0] === ids[0] || previousTools.includes(current[0])
+    if (automatic && current[0] !== owned) result[group.id] = [owned]
+  }
+  return result
+}

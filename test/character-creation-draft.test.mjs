@@ -39,6 +39,7 @@ import {
   creationSkillSources,
   skillBonusPreview,
   starterItemName,
+  alignBackgroundEquipmentWithTools,
 } from '../src/character-creation-draft.mjs'
 import { characterCreationCatalog, deriveCharacterSheet } from '../server/character-lifecycle.mjs'
 import { validateClassChoices } from '../server/character-creation-class-options.mjs'
@@ -594,4 +595,19 @@ test('после выбора расы панель подрас прокруч�
   assert.match(wizard, /subracesRef\.current\?\.scrollIntoView\(\{ block: 'nearest', behavior: reduced \? 'auto' : 'smooth' \}\)/u)
   assert.match(wizard, /<section ref=\{subracesRef\} className="hw-subraces"/u)
   assert.match(wizard, /\{chosen && <>\{' '\}<span className="hw-tag accent">выбрана<\/span><\/>\}/u)
+})
+
+test('инструмент в наборе предыстории по умолчанию совпадает с инструментом владения', () => {
+  const groups = [{ id: 'musical-instrument', count: 1, options: [{ id: 'bagpipes' }, { id: 'drum' }, { id: 'lute' }, { id: 'gladiator-trident' }] }]
+  // Выбор предыстории: первый вариант списка уступает инструменту владения.
+  assert.deepEqual(alignBackgroundEquipmentWithTools(groups, { 'musical-instrument': ['bagpipes'] }, [], ['lute']), { 'musical-instrument': ['lute'] })
+  // Смена владения тянет за собой вещь, пока игрок её не выбирал сам.
+  assert.deepEqual(alignBackgroundEquipmentWithTools(groups, { 'musical-instrument': ['lute'] }, ['lute'], ['drum']), { 'musical-instrument': ['drum'] })
+  // Явный выбор игрока (не первый вариант и не прежнее владение) остаётся.
+  assert.deepEqual(alignBackgroundEquipmentWithTools(groups, { 'musical-instrument': ['gladiator-trident'] }, ['lute'], ['drum']), { 'musical-instrument': ['gladiator-trident'] })
+  // Владение вне вариантов группы и группы с несколькими выборами не трогаются.
+  assert.deepEqual(alignBackgroundEquipmentWithTools(groups, { 'musical-instrument': ['bagpipes'] }, [], ['smiths_tools']), { 'musical-instrument': ['bagpipes'] })
+  const pair = [{ id: 'kit', count: 2, options: [{ id: 'bagpipes' }, { id: 'lute' }] }]
+  assert.deepEqual(alignBackgroundEquipmentWithTools(pair, { kit: ['bagpipes', 'lute'] }, [], ['lute']), { kit: ['bagpipes', 'lute'] })
+  assert.deepEqual(alignBackgroundEquipmentWithTools(undefined, {}, [], ['lute']), {})
 })

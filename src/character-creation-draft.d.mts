@@ -151,3 +151,10 @@ export function creationChecklist(
   steps: ReadonlyArray<{ id: string; title: string }>,
   validate: (stepId: string) => string,
 ): Array<{ id: string; title: string; done: boolean; message: string }>
+
+export function alignBackgroundEquipmentWithTools(
+  groups: ReadonlyArray<{ id: string; count: number; options: ReadonlyArray<{ id: string }> }> | undefined,
+  choices: Record<string, string[]>,
+  previousTools: ReadonlyArray<string>,
+  nextTools: ReadonlyArray<string>,
+): Record<string, string[]>

@@ -25,6 +25,7 @@ import type { RoleFilter } from './character-creation/copy'
 import {
   abilityPreview,
   addStartingPurchase,
+  alignBackgroundEquipmentWithTools,
   assignByOrder,
   clearCreationDraft,
   creationChecklist,
@@ -693,18 +694,22 @@ export function CharacterCreationWizard({
     if (choice.subraces.length > 0) setSubraceReveal((count) => count + 1)
   }
 
+  const backgroundEquipmentGroupsOf = (backgroundId: string | undefined) => catalog.starter_equipment?.backgrounds?.find((entry) => entry.background_id === backgroundId)?.choice_groups
+
   const selectBackground = (option: (typeof backgroundOptions)[number]) => {
+    const defaultTools = (option.toolChoice?.options ?? []).slice(0, option.toolChoice?.count ?? 0).map((entry) => entry.id)
+    const equipmentGroups = backgroundEquipmentGroupsOf(option.id)
     setDraft((current) => stripRepeatedClassSkills({
       ...current,
       backgroundId: option.id,
       customBackground: false,
-      backgroundEquipmentChoices: defaultChoiceRecord(catalog.starter_equipment?.backgrounds?.find((entry) => entry.background_id === option.id)?.choice_groups),
+      backgroundEquipmentChoices: alignBackgroundEquipmentWithTools(equipmentGroups, defaultChoiceRecord(equipmentGroups), [], defaultTools),
       background: option.name,
       // Раскладка по умолчанию — +2 первой из предложенных и +1 второй; её
       // можно переставить, но валидный выбор есть сразу.
       backgroundAbilityMode: 'two_one',
       backgroundAbilities: option.abilityOptions.slice(0, 2),
-      backgroundTools: (option.toolChoice?.options ?? []).slice(0, option.toolChoice?.count ?? 0).map((entry) => entry.id),
+      backgroundTools: defaultTools,
       backgroundLanguages: (catalog.backgrounds?.language_options ?? []).filter((entry) => !speciesLanguages.has(entry.id)).slice(0, option.languageChoiceCount ?? 0).map((entry) => entry.id),
       backgroundReplacementSkills: [],
     }))
@@ -749,7 +754,9 @@ export function CharacterCreationWizard({
     setDraft((current) => {
       const selected = current[field]
       const next = selected.includes(id) ? selected.filter((entry) => entry !== id) : [...selected, id].slice(-maximum)
-      return { ...current, [field]: next }
+      if (field !== 'backgroundTools') return { ...current, [field]: next }
+      const backgroundEquipmentChoices = alignBackgroundEquipmentWithTools(backgroundEquipmentGroupsOf(current.backgroundId), current.backgroundEquipmentChoices, selected, next)
+      return { ...current, backgroundTools: next, backgroundEquipmentChoices }
     })
     setError('')
   }
@@ -867,7 +874,12 @@ export function CharacterCreationWizard({
       subclass: rolledSubclass,
       phb: { schema_version: 1, classChoices: rolledClassChoices, ...(species?.id === 'human-variant' ? { feat: { id: 'tough', choices: {} } } : {}) },
       equipmentMode: 'standard', purchases: [], customBackground: false,
-      backgroundEquipmentChoices: defaultChoiceRecord(catalog.starter_equipment?.backgrounds?.find((background) => background.background_id === rolledBackground?.id)?.choice_groups),
+      backgroundEquipmentChoices: alignBackgroundEquipmentWithTools(
+        backgroundEquipmentGroupsOf(rolledBackground?.id),
+        defaultChoiceRecord(backgroundEquipmentGroupsOf(rolledBackground?.id)),
+        [],
+        rolledBackgroundTools,
+      ),
       backgroundReplacementTools: (catalog.phb?.tools ?? []).filter((tool) => !rolledToolSet.has(tool.id)).slice(0, rolledTools.length - rolledToolSet.size).map((tool) => tool.id),
       speciesOptionId: species?.id ?? current.speciesOptionId,
       speciesBonusAbilities: rolledSpeciesAbilities,

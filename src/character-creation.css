@@ -863,3 +863,20 @@
 .hero-wizard .creation-review-checklist li button{min-height:44px;border-color:var(--cw-attention-rule);border-radius:3px;color:var(--cw-heading);font:600 13px var(--f-ui)}
 @media(max-width:760px){.hw-review{grid-template-columns:minmax(0,1fr)}}
 @container (max-width:440px){.hero-wizard .creation-review-vitals{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Умения класса на шаге владений (PhbCharacterOptions): группа — панель,
+   вариант — плашка, как инструменты предыстории; чекбокс остаётся для
+   клавиатуры и чтения экрана, но не виден. */
+.hw-prof-panel .phb-character-options>section>header{display:flex;align-items:baseline;justify-content:space-between;color:var(--cw-heading);font:700 17px var(--f-serif)}
+.hw-prof-panel .phb-character-options>section>header b{color:var(--cw-accent-text);font:400 13px var(--f-ui)}
+.hw-prof-panel .creation-choice-group{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px 12px;margin:0;padding:13px 14px;border:1px solid var(--cw-rule-mid);border-radius:3px;background:var(--cw-own)}
+.hw-prof-panel .creation-choice-group>legend{float:left;padding:0;color:var(--cw-heading);font:700 17px var(--f-serif)}
+.hw-prof-panel .creation-choice-group>span[aria-live]{justify-self:end;color:var(--cw-accent-text);font-size:13px}
+.hw-prof-panel .creation-choice-group>div{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px}
+.hw-prof-panel .creation-choice-group label{position:relative;display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid var(--cw-rule-mid);border-radius:3px;color:var(--cw-text);font-size:13px;cursor:pointer}
+.hw-prof-panel .creation-choice-group label input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.hw-prof-panel .creation-choice-group label:has(input:checked){border-color:var(--cw-text);background:var(--cw-text);color:var(--cw-paper);font-weight:700}
+.hw-prof-panel .creation-choice-group label:has(input:disabled){border-style:dashed;color:var(--cw-muted);cursor:default}
+.hw-prof-panel .creation-choice-group label:has(input:focus-visible){outline:2px solid var(--cw-link);outline-offset:2px}
+.hw-prof-panel .creation-choice-group label:hover:not(:has(input:checked)):not(:has(input:disabled)){border-color:var(--cw-link);color:var(--cw-link)}
+.hw-prof-panel .creation-support-note{color:var(--cw-muted);font-size:12.5px;line-height:1.4}
