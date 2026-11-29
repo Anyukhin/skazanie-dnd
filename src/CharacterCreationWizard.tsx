@@ -33,6 +33,7 @@ import {
   firstIncompleteStepIndex,
   goldLabel,
   isRolledAssignment,
+  magicStepAvailable,
   pointBuySpent as pointBuySpentFor,
   pointBuyStep,
   mergeCreationDraft,
@@ -278,22 +279,6 @@ function abilityModifier(score: number) {
   return Math.floor((score - 10) / 2)
 }
 
-/**
- * Общий статус механики для списка — или `null`, если статусы разные.
- *
- * Статус обязан быть виден игроку (`AGENTS.md`, словарь статусов), но когда он
- * одинаков у всех до единого заклинаний, ярлык в каждой карточке перестаёт
- * что-либо различать и превращается в шум: список из тридцати «ЧАСТИЧНО» не
- * несёт информации. Одинаковый статус выносим строкой над списком, разный
- * оставляем на карточках — там он и правда различает.
- */
-function sharedSupport(spells: Array<{ mechanics_support?: MechanicsSupport | null }>) {
-  if (spells.length < 2) return null
-  const first = mechanicsSupportPresentation(spells[0].mechanics_support ?? undefined)
-  const same = spells.every((spell) => mechanicsSupportPresentation(spell.mechanics_support ?? undefined).status === first.status)
-  return same ? first : null
-}
-
 function signed(value: number) {
   return value >= 0 ? `+${value}` : String(value)
 }
@@ -377,6 +362,8 @@ export function CharacterCreationWizard({
     return () => window.removeEventListener('keydown', onKey)
   }, [busy, onClose])
   const [spellSearch, setSpellSearch] = useState('')
+  const [spellFilter, setSpellFilter] = useState('all')
+  const [spellFocus, setSpellFocus] = useState('')
   const [roleFilter, setRoleFilter] = useState<RoleFilter | 'all'>('all')
   const [profTab, setProfTab] = useState<ProficiencyTab>('skills')
   const [loadoutModes, setLoadoutModes] = useState<Record<string, 'shield' | 'pair'>>({})
@@ -457,15 +444,16 @@ export function CharacterCreationWizard({
   const visibleLeveledSpells = leveledSpells.filter(matchesQuery)
   const selectedCantrips = cantrips.filter((spell) => draft.knownSpellIds.includes(spell.id)).length
   const selectedKnownSpells = leveledSpells.filter((spell) => draft.knownSpellIds.includes(spell.id)).length
-  const selectedPreparedSpells = leveledSpells.filter((spell) => draft.preparedSpellIds.includes(spell.id)).length
   const selectedSpecies = speciesOption?.id === 'custom' ? draft.customSpecies.trim() : speciesOption?.label ?? ''
   const cantripLimit = Math.min(spellRules?.cantrips ?? 0, cantrips.length)
   const knownLimit = Math.min(spellRules?.spellsKnown ?? 0, leveledSpells.length)
   const bookLimit = Math.min(spellRules?.spellbookMinimum ?? 0, leveledSpells.length)
-  const cantripSupport = sharedSupport(cantrips)
-  const leveledSupport = sharedSupport(leveledSpells)
 
-  const steps = useMemo<Array<{ id: CreationStepId; title: string; description: string }>>(() => {
+  /* §4.4 UI-5: шаг магии есть, только если классу на 1 уровне есть что
+     выбрать. Паладин и следопыт приходят с нулевым spell_selection. В
+     навигации пропущенный шаг виден прочерком, «Дальше» и «Назад» его минуют. */
+  const magicAvailable = magicStepAvailable({ cantripLimit, leveledSpellCount: leveledSpells.length })
+  const allSteps = useMemo<Array<{ id: CreationStepId; title: string; description: string }>>(() => {
     const base = [
       { id: 'class' as const, title: 'Класс', description: 'Двенадцать классов на выбор' },
       { id: 'race' as const, title: 'Раса', description: 'Основной вид героя' },
@@ -478,13 +466,16 @@ export function CharacterCreationWizard({
     ]
     return base
   }, [abilityRollCount, draft.abilityMethod])
+  const steps = useMemo(() => magicAvailable ? allSteps : allSteps.filter((entry) => entry.id !== 'magic'), [allSteps, magicAvailable])
   const currentStep = step
   useEffect(() => { mainRef.current?.scrollTo({ top: 0 }) }, [currentStep])
   // Вкладка владений — состояние экрана, не черновика: на шаг входят с навыков.
   useEffect(() => { setProfTab('skills') }, [currentStep])
   useEffect(() => { mainRef.current?.scrollTo({ top: 0 }) }, [profTab])
   const currentStepIndex = Math.max(0, steps.findIndex((entry) => entry.id === currentStep))
-  const furthestStepIndex = Math.max(0, steps.findIndex((entry) => entry.id === furthestStep))
+  // Дальний шаг «магия» у класса без магии — значит, пройдено и снаряжение.
+  const furthestStepIndex = Math.max(0, steps.findIndex((entry) => entry.id === (furthestStep === 'magic' && !magicAvailable ? 'identity' : furthestStep)))
+  useEffect(() => { if (step === 'magic' && !magicAvailable) setStep('identity') }, [step, magicAvailable])
 
   const patch = <K extends keyof CreationDraft>(key: K, value: CreationDraft[K]) => {
     setDraft((current) => ({ ...current, [key]: value }))
@@ -595,15 +586,6 @@ export function CharacterCreationWizard({
   const starterGroups = starterProfile?.choice_groups ?? []
   const starterChoicesReady = starterGroups.every((group) => (draft.starterEquipmentChoices[group.id] ?? []).length === group.count)
   const skillNameFor = (id: string) => SKILL_LABELS[String(id)] ?? String(id)
-  const abilityBonusLabel = (profile = speciesBonusProfile) => {
-    if (!profile) return 'без прибавок'
-    const fixed = abilityIds
-      .filter((ability) => Number(profile.fixed_bonuses?.[ability] ?? 0) > 0)
-      .map((ability) => `+${profile.fixed_bonuses?.[ability]} ${abilityLabels[ability]}`)
-    const choiceCount = profile.choice_count ?? 0
-    if (choiceCount > 0) fixed.push(`+${profile.choice_amount ?? 0} к ${choiceCount} на выбор`)
-    return fixed.join(', ') || profile.label
-  }
   const originBonuses = zeroScores()
   if (bonusSource === 'species') {
     for (const ability of abilityIds) originBonuses[ability] = speciesBonusProfile?.fixed_bonuses?.[ability] ?? 0
@@ -1560,6 +1542,68 @@ export function CharacterCreationWizard({
     </>
   }
 
+  /* Магия: поиск и фильтр действуют только на показ — лимиты и счётчики
+     считаются по полному списку. «Исполняются в бою» — карточки, которые
+     движок не блокирует (mechanicsSupportPresentation). */
+  type SpellEntry = (typeof cantrips)[number]
+  const spellFilterOptions: Array<[string, string]> = [
+    ['all', 'Все'],
+    ...(cantrips.length > 0 && leveledSpells.length > 0 ? [['cantrip', 'Заговоры'], ['level1', '1 круг']] as Array<[string, string]> : []),
+    ['combat', 'Исполняются в бою'],
+  ]
+  const shownSpells = [...visibleCantrips, ...visibleLeveledSpells].filter((spell) => {
+    if (spellFilter === 'cantrip') return spell.level === 0
+    if (spellFilter === 'level1') return spell.level === 1
+    if (spellFilter === 'combat') return !mechanicsSupportPresentation(spell.mechanics_support).blocked || draft.knownSpellIds.includes(spell.id)
+    return true
+  })
+
+  /** Пул выбора: взятые заклинания плашками, пустые места — пунктиром. */
+  const renderSpellPool = (title: string, chosen: SpellEntry[], limit: number, prepared = false) => <section className={`hw-pool${chosen.length < limit && !prepared ? ' missing' : ''}`} aria-label={title}>
+    <header><b>{title}</b><span aria-live="polite">{chosen.length} из {limit}</span></header>
+    <div>
+      {chosen.map((spell) => {
+        const blocked = mechanicsSupportPresentation(spell.mechanics_support).blocked
+        return <button key={spell.id} type="button" className={`hw-slot${prepared ? ' prepared' : ''}${blocked ? ' blocked' : ''}`} onClick={() => setSpellFocus(spell.id)} aria-label={`${spell.name}${blocked ? ': в бою не исполняется' : ''} — подробнее`}>{spell.name}{blocked ? ' · не в бою' : ''}</button>
+      })}
+      {prepared
+        ? Array.from({ length: Math.max(0, limit - chosen.length) }, (_, index) => <span key={index} className="hw-slot empty">свободно</span>)
+        : chosen.length < limit && <span className="hw-slot empty">ещё {limit - chosen.length}</span>}
+    </div>
+  </section>
+
+  /** Магия: подробности заклинания, на котором последний раз был взгляд. */
+  const renderMagicAside = (): ReactNode => {
+    const spell = [...cantrips, ...leveledSpells].find((entry) => entry.id === spellFocus)
+      ?? [...cantrips, ...leveledSpells].find((entry) => draft.knownSpellIds.includes(entry.id))
+    if (!spell) return <>
+      <span className="hw-kicker">ЗАКЛИНАНИЕ</span>
+      <p className="hw-caption">Наведите на карточку или выберите заклинание — здесь появятся подробности.</p>
+    </>
+    const support = mechanicsSupportPresentation(spell.mechanics_support)
+    return <>
+      <span className="hw-kicker">{spell.level === 0 ? 'ЗАГОВОР' : '1 КРУГ'}</span>
+      <div className="hw-aside-hero">
+        <CombatIcon id={spell.id} kind="spell" hint={spell.name} size={64} />
+        <b className="hw-aside-title">{spell.name}</b>
+      </div>
+      <dl className="hw-facts">
+        {spell.casting_time && <><dt>Время</dt><dd>{spell.casting_time}</dd></>}
+        {spell.range_text && <><dt>Дальность</dt><dd>{spell.range_text}</dd></>}
+      </dl>
+      {spell.description && <p className="hw-lead">{spell.description}</p>}
+      <div className={`hw-note ${support.blocked ? 'warn' : support.status === 'verified' ? 'good' : 'info'}`}>
+        <b>{support.label}</b>
+        <span>{support.explanation}</span>
+      </div>
+      <dl className="hw-facts">
+        <dt>{spell.level === 0 ? 'Заговор' : spellRules?.mode === 'spellbook' ? 'В книге' : spellRules?.mode === 'prepared' ? 'Подготовлено' : 'Взято'}</dt>
+        <dd>{(spellRules?.mode === 'prepared' && spell.level > 0 ? draft.preparedSpellIds : draft.knownSpellIds).includes(spell.id) ? 'да' : 'нет'}</dd>
+        {spellRules?.mode === 'spellbook' && spell.level > 0 && <><dt>Подготовлено</dt><dd>{draft.preparedSpellIds.includes(spell.id) ? 'да' : 'нет'}</dd></>}
+      </dl>
+    </>
+  }
+
   /** Главные характеристики класса: из каталога PHB, иначе ведущая из подсказок мастера. */
   const primaryAbilitiesFor = (classId: string): Array<(typeof abilityIds)[number]> => {
     const fromCatalog = catalog.phb?.classes.find((entry) => entry.id === classId)?.primary_abilities
@@ -1607,7 +1651,7 @@ export function CharacterCreationWizard({
 
   /* Правая панель — подробности текущего шага; итог героя целиком живёт на
      последнем шаге. Пока у шага нет своей панели, здесь краткий итог. */
-  const renderAside = (): ReactNode => currentStep === 'class' ? renderClassAside() : currentStep === 'race' ? renderRaceAside() : currentStep === 'background' ? renderBackgroundAside() : currentStep === 'abilities' ? renderAbilitiesAside() : currentStep === 'proficiencies' ? renderProficienciesAside() : currentStep === 'equipment' ? renderEquipmentAside() : <>
+  const renderAside = (): ReactNode => currentStep === 'class' ? renderClassAside() : currentStep === 'race' ? renderRaceAside() : currentStep === 'background' ? renderBackgroundAside() : currentStep === 'abilities' ? renderAbilitiesAside() : currentStep === 'proficiencies' ? renderProficienciesAside() : currentStep === 'equipment' ? renderEquipmentAside() : currentStep === 'magic' ? renderMagicAside() : <>
     <span className="hw-kicker">ИТОГ ГЕРОЯ</span>
     <h3 className="hw-aside-title">{draft.character.trim() || 'Безымянный герой'}</h3>
     <dl className="hw-facts">
@@ -1654,7 +1698,12 @@ export function CharacterCreationWizard({
           </div>
         </header>
         <nav className="hw-steps" aria-label="Шаги создания персонажа">
-          {steps.map((entry, index) => {
+          {allSteps.map((entry, position) => {
+            const index = steps.findIndex((flow) => flow.id === entry.id)
+            if (index < 0) return <button type="button" key={entry.id} className="hw-step skipped" disabled title="На 1 уровне у этого класса нет выбора заклинаний">
+              <i aria-hidden="true">–</i>
+              <span><b>{entry.title}</b><small>нет на 1 уровне</small></span>
+            </button>
             // Галочка — только у шагов до первого незавершённого: после смены
             // класса сброшенные навыки и заклинания не прячутся за «готово».
             const verified = firstIncompleteIndex < 0 || index < firstIncompleteIndex
@@ -1662,7 +1711,7 @@ export function CharacterCreationWizard({
             const done = index < furthestStepIndex && verified
             const state = entry.id === currentStep ? 'current' : attention ? 'attention' : done ? 'done' : 'ahead'
             return <button type="button" key={entry.id} className={`hw-step ${state}`} aria-current={entry.id === currentStep ? 'step' : undefined} title={attention ? validateStepFor(entry.id) : undefined} disabled={index > furthestStepIndex} onClick={() => { setError(''); setStep(entry.id) }}>
-              <i aria-hidden="true">{attention ? '!' : done ? <Check size={13} /> : index + 1}</i>
+              <i aria-hidden="true">{attention ? '!' : done ? <Check size={13} /> : position + 1}</i>
               <span><b>{entry.title}</b><small>{attention ? 'нужно внимание' : stepSummary(entry.id, index <= furthestStepIndex)}</small></span>
             </button>
           })}
@@ -2081,26 +2130,59 @@ export function CharacterCreationWizard({
             </>)}
             {draft.equipmentMode === 'standard' && backgroundEquipmentGroups.map((group, index) => renderEquipmentGroup(group, starterGroups.filter((entry) => entry.options.length > 1).length + index + 1, 'backgroundEquipmentChoices'))}
           </div>}
-          {currentStep === 'magic' && <div className="creation-spells">
-            {catalog.phb && <p>Выбирайте заклинания PHB для листа. Статус карточки показывает, какие эффекты уже исполняются движком, а какие пока требуют решения ведущего.</p>}
-            {domainSpellIds.length > 0 && <p>Заклинания домена всегда подготовлены и не занимают лимит: {domainSpellIds.map((id) => catalog.phb?.spells.find((spell) => spell.id === id)?.name ?? id).join(', ')}.</p>}
-            {!spellRules ? <div className="creation-empty"><ShieldCheck size={24} /><strong>На 1 уровне у этого класса нет выбора заклинаний</strong><p>Доступ к магии на следующих уровнях зависит от класса и подкласса.</p></div> : <>
-              <label className="creation-spell-search">
-                <span className="visually-hidden">Поиск заклинания</span>
-                <input
-                  type="search"
-                  value={spellSearch}
-                  onChange={(event) => setSpellSearch(event.target.value)}
-                  placeholder="Название или эффект…"
-                  aria-label="Поиск заклинания по названию или эффекту"
-                />
-              </label>
-              {cantrips.length > 0 && <section><header><span>Заговоры</span><b>{selectedCantrips}/{cantripLimit}</b></header>{cantripSupport && <p className="creation-support-note"><ShieldCheck size={13} /><span><b>{cantripSupport.label}</b> — {cantripSupport.explanation}</span></p>}<div>{visibleCantrips.map((spell) => <SpellChoice key={spell.id} spell={spell} selected={draft.knownSpellIds.includes(spell.id)} showSupport={!cantripSupport} onClick={() => toggleSpell(spell.id)} />)}</div></section>}
-              {leveledSpells.length > 0 && <section><header><span>Заклинания 1 круга</span><b>{spellRules.mode === 'known' ? `${selectedKnownSpells}/${knownLimit}` : spellRules.mode === 'spellbook' ? `книга ${selectedKnownSpells}/${bookLimit}` : `подготовлено ${selectedPreparedSpells}/${preparedLimit}`}</b></header>{leveledSupport && <p className="creation-support-note"><ShieldCheck size={13} /><span><b>{leveledSupport.label}</b> — {leveledSupport.explanation}</span></p>}<div>{visibleLeveledSpells.map((spell) => {
-                const preparedMode = spellRules.mode === 'prepared'
-                const inBook = draft.knownSpellIds.includes(spell.id)
-                return <SpellChoice key={spell.id} spell={spell} showSupport={!leveledSupport} selected={preparedMode ? draft.preparedSpellIds.includes(spell.id) : inBook} secondary={spellRules.mode === 'spellbook' && inBook ? { selected: draft.preparedSpellIds.includes(spell.id), onClick: () => toggleSpell(spell.id, true) } : undefined} onClick={() => preparedMode ? toggleSpell(spell.id, true) : toggleSpell(spell.id)} />
-              })}</div></section>}
+          {currentStep === 'magic' && <div className="hw-magic">
+            {!spellRules ? <div className="hw-note"><b>На 1 уровне у этого класса нет выбора заклинаний</b><span>Доступ к магии на следующих уровнях зависит от класса и подкласса.</span></div> : <>
+              <div className="hw-pools">
+                {cantripLimit > 0 && renderSpellPool('Заговоры', cantrips.filter((spell) => draft.knownSpellIds.includes(spell.id)), cantripLimit)}
+                {spellRules.mode === 'known' && knownLimit > 0 && renderSpellPool('Заклинания 1 круга', leveledSpells.filter((spell) => draft.knownSpellIds.includes(spell.id)), knownLimit)}
+                {spellRules.mode === 'spellbook' && bookLimit > 0 && renderSpellPool('Книга заклинаний', leveledSpells.filter((spell) => draft.knownSpellIds.includes(spell.id)), bookLimit)}
+                {(spellRules.mode === 'prepared' || spellRules.mode === 'spellbook') && preparedLimit > 0 && renderSpellPool('Подготовлено', leveledSpells.filter((spell) => draft.preparedSpellIds.includes(spell.id)), preparedLimit, true)}
+              </div>
+              {domainSpellIds.length > 0 && <p className="hw-caption">Заклинания домена всегда подготовлены и не занимают лимит: {domainSpellIds.map((id) => catalog.phb?.spells.find((spell) => spell.id === id)?.name ?? id).join(', ')}.</p>}
+              <div className="hw-spell-tools">
+                <label className="hw-field hw-spell-search">
+                  <span className="visually-hidden">Поиск заклинания</span>
+                  <input
+                    type="search"
+                    value={spellSearch}
+                    onChange={(event) => setSpellSearch(event.target.value)}
+                    placeholder="Название или эффект…"
+                    aria-label="Поиск заклинания по названию или эффекту"
+                  />
+                </label>
+                <div className="hw-filters" role="group" aria-label="Фильтр заклинаний">
+                  {spellFilterOptions.map(([id, label]) => <button key={id} type="button" className="hw-chip" aria-pressed={spellFilter === id} onClick={() => setSpellFilter(id)}>{label}</button>)}
+                </div>
+              </div>
+              <div className="hw-spell-grid">{shownSpells.map((spell) => {
+                const support = mechanicsSupportPresentation(spell.mechanics_support)
+                const known = draft.knownSpellIds.includes(spell.id)
+                const prepared = draft.preparedSpellIds.includes(spell.id)
+                const preparedMode = spell.level > 0 && spellRules.mode === 'prepared'
+                const meta = [spell.level === 0 ? 'заговор' : '1 круг', spell.casting_time, spell.range_text].filter(Boolean).join(' · ')
+                return <article
+                  key={spell.id}
+                  className={`hw-spell-card${known || prepared ? ' selected' : ''}${support.blocked ? ' blocked' : ''}`}
+                  onMouseEnter={() => setSpellFocus(spell.id)}
+                  onFocus={() => setSpellFocus(spell.id)}
+                >
+                  <header>
+                    <CombatIcon id={spell.id} kind="spell" hint={spell.name} size={40} />
+                    <span><b>{spell.name}</b><small>{meta}</small></span>
+                  </header>
+                  {spell.description && <p>{spell.description}</p>}
+                  <footer>
+                    <span className={`hw-tag ${support.blocked ? 'attention' : support.status === 'verified' ? 'done' : ''}`} title={support.explanation}>{support.blocked ? 'не в бою' : support.status === 'verified' ? 'работает в бою' : 'частично'}</span>
+                    <span className="hw-spell-actions">
+                      {preparedMode
+                        ? <button type="button" className="hw-skill-action" aria-pressed={prepared} aria-label={`${prepared ? 'Убрать из подготовленных' : 'Подготовить'}: ${spell.name}`} onClick={() => { setSpellFocus(spell.id); toggleSpell(spell.id, true) }}>{prepared ? 'Подготовлено' : 'Подготовить'}</button>
+                        : <button type="button" className="hw-skill-action" aria-pressed={known} aria-label={`${known ? 'Убрать' : 'Взять'}: ${spell.name}, ${support.label}`} onClick={() => { setSpellFocus(spell.id); toggleSpell(spell.id) }}>{spellRules.mode === 'spellbook' && spell.level > 0 ? known ? 'В книге' : 'В книгу' : known ? 'Взято' : 'Взять'}</button>}
+                      {spellRules.mode === 'spellbook' && spell.level > 0 && known && <button type="button" className="hw-skill-action" aria-pressed={prepared} aria-label={`${prepared ? 'Убрать из подготовленных' : 'Подготовить'}: ${spell.name}`} onClick={() => { setSpellFocus(spell.id); toggleSpell(spell.id, true) }}>{prepared ? 'Подготовлено' : 'Подготовить'}</button>}
+                    </span>
+                  </footer>
+                </article>
+              })}</div>
+              <p className="hw-caption" aria-live="polite">Показано {shownSpells.length} из {cantrips.length + leveledSpells.length}. Уже выбранные заклинания видны при любом поиске.</p>
             </>}
           </div>}
           {currentStep === 'identity' && <div className="creation-form identity">
@@ -2181,42 +2263,4 @@ export function CharacterCreationWizard({
       </section>
     </div>
   )
-}
-
-function SpellChoice({
-  spell,
-  selected,
-  secondary,
-  showSupport = true,
-  onClick,
-}: {
-  spell: NonNullable<CharacterCreationCatalog['classes'][number]['spell_selection']>['spells'][number]
-  selected: boolean
-  secondary?: { selected: boolean; onClick: () => void }
-  showSupport?: boolean
-  onClick: () => void
-}) {
-  // Тот же словарь статусов, что и в бою: в мастере раньше печатался сырой
-  // `partial`/`heuristic`, а неисполнимые карточки можно было выбрать — игрок
-  // собирал книгу, половину которой движок потом отказывался применять.
-  const support = mechanicsSupportPresentation(spell.mechanics_support)
-  const blocked = support.blocked
-  // Список одних названий не давал понять, что заклинание делает: описание,
-  // время накладывания и дальность приходили с сервера и никуда не выводились.
-  const meta = [spell.casting_time, spell.range_text].filter(Boolean).join(' · ')
-  return <article className={`${selected ? 'selected' : ''} ${blocked ? 'blocked' : ''}`.trim()}>
-    <button
-      onClick={onClick}
-      aria-label={`${spell.name}, ${spell.level === 0 ? 'заговор' : 'заклинание 1 круга'}, ${support.label}`}
-      title={spell.description || support.explanation}
-    >
-      <CombatIcon id={spell.id} kind="spell" hint={spell.name} size={52} />
-      <span>
-        <strong>{spell.name}</strong>
-        <small>{spell.level === 0 ? 'заговор' : '1 круг'}{meta ? ` · ${meta}` : ''}{showSupport ? ` · ${support.shortLabel}` : ''}</small>
-        {spell.description && <i>{spell.description}</i>}
-      </span><Check size={14} />
-    </button>
-    {secondary && <button className={secondary.selected ? 'prepare selected' : 'prepare'} onClick={secondary.onClick}>{secondary.selected ? 'Подготовлено' : 'Подготовить'}</button>}
-  </article>
 }

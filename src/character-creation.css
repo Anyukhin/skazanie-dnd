@@ -783,3 +783,35 @@
 .hw-btn-small{min-height:44px;padding:0 12px;font-size:13px}
 .hw-list-box>li>.hw-btn-small{flex:none}
 .hw-panel .creation-purchase-warning{color:var(--cw-attention)}
+
+/* Шаг магии: пулы выбора, поиск и фильтр, карточки заклинаний в три колонки. */
+.hw-magic{display:flex;flex-direction:column;gap:14px}
+.hw-pools{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+.hw-pool{display:flex;flex-direction:column;gap:8px;padding:12px 14px;border:1px solid var(--cw-rule-mid);border-radius:3px;background:var(--cw-raised)}
+.hw-pool.missing{border-color:var(--cw-attention-rule)}
+.hw-pool>header{display:flex;justify-content:space-between;gap:8px}
+.hw-pool>header b{color:var(--cw-heading);font:700 16px var(--f-serif)}
+.hw-pool>header span{color:var(--cw-done);font-size:13px;font-weight:700;white-space:nowrap}
+.hw-pool.missing>header span{color:var(--cw-attention)}
+.hw-pool>div{display:flex;flex-wrap:wrap;gap:6px}
+.hw-slot{min-height:32px;display:inline-flex;align-items:center;padding:0 10px;border:0;border-radius:2px;background:var(--cw-tile);color:var(--cw-heading);font-size:13px;white-space:nowrap}
+.hw-slot.prepared{background:var(--cw-selected);color:var(--cw-done)}
+.hw-slot.blocked{box-shadow:inset 0 0 0 1px var(--cw-attention-rule);color:var(--cw-attention)}
+.hw-slot.empty{border:1px dashed var(--cw-rule-strong);background:transparent;color:var(--cw-secondary)}
+.hw-spell-tools{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.hw-spell-search{flex:1 1 240px}
+.hw-spell-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.hw-spell-card{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--cw-rule);border-radius:3px;background:var(--cw-raised)}
+.hw-spell-card.selected{border-color:var(--cw-accent-text);box-shadow:0 0 0 1px var(--cw-accent-text);background:var(--cw-selected)}
+.hw-spell-card.blocked:not(.selected){border-style:dashed}
+.hw-spell-card>header{display:flex;align-items:center;gap:10px;min-width:0}
+.hw-spell-card>header>span{min-width:0;display:flex;flex-direction:column}
+.hw-spell-card>header b{color:var(--cw-heading);font:700 16px/1.2 var(--f-serif)}
+.hw-spell-card>header small{color:var(--cw-secondary);font-size:12px}
+.hw-spell-card>p{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;color:var(--cw-text);font-size:13px;line-height:1.4}
+.hw-spell-card>footer{margin-top:auto;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px}
+.hw-spell-actions{display:flex;flex-wrap:wrap;gap:6px}
+.hw-step.skipped{opacity:.75}
+.hw-step.skipped i{border-style:dashed}
+@media(max-width:1440px){.hw-spell-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.hw-spell-grid{grid-template-columns:minmax(0,1fr)}}

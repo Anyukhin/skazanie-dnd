@@ -411,6 +411,17 @@ test('шаг магии есть только у класса, которому 
     assert.equal(available('wizard'), true, `${rulesetId}: волшебник`)
     assert.equal(available('warlock'), true, `${rulesetId}: колдун`)
   }
+  // Мастер: без выбора шаг выпадает из потока (Дальше/Назад, проверка, итог),
+  // в навигации остаётся прочерком, а черновик на «магии» уходит к итогу.
+  assert.match(wizard, /const magicAvailable = magicStepAvailable\(\{ cantripLimit, leveledSpellCount: leveledSpells\.length \}\)/)
+  assert.match(wizard, /const steps = useMemo\(\(\) => magicAvailable \? allSteps : allSteps\.filter\(\(entry\) => entry\.id !== 'magic'\), \[allSteps, magicAvailable\]\)/)
+  assert.match(wizard, /className="hw-step skipped" disabled/)
+  assert.match(wizard, /if \(step === 'magic' && !magicAvailable\) setStep\('identity'\)/)
+  // Выбор заклинания ищет и в расширенном списке покровителя; неисполнимое
+  // в бою помечено и в пуле, и на карточке.
+  assert.match(wizard, /const spell = \[\.\.\.cantrips, \.\.\.leveledSpells\]\.find\(\(entry\) => entry\.id === id\)/)
+  assert.match(wizard, /\{spell\.name\}\{blocked \? ' · не в бою' : ''\}/)
+  assert.match(wizard, /\['combat', 'Исполняются в бою'\]/)
 })
 
 test('длинный боевой комплект раскладывается в два шага без потери вариантов каталога', () => {
