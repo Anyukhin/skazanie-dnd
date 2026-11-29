@@ -34,20 +34,3 @@ fn catalog_matches_js() {
     });
     assert!(count > 3000);
 }
-
-/// «Знание камня» дварфов PHB 2014 — подпись особенности без механики (решение
-/// владельца 2026-11-29), как «Ремесленные знания» скального гнома.
-#[test]
-fn dwarves_list_stonecunning_without_new_mechanics() {
-    for (id, previous, next) in [
-        ("dwarf-hill", "Дварфское владение оружием", "Дополнительный максимум хитов за уровень"),
-        ("dwarf-mountain", "Дварфское владение оружием", "Владение лёгкими и средними доспехами"),
-    ] {
-        let option = m::species_option_for(id, "dnd_5e_2014").expect("редакция").expect("вид");
-        let traits: Vec<&str> = option["trait_summaries"].as_array().expect("особенности").iter().filter_map(Value::as_str).collect();
-        let at = traits.iter().position(|name| *name == "Знание камня").unwrap_or_else(|| panic!("{id}: {traits:?}"));
-        assert_eq!((traits[at - 1], traits[at + 1]), (previous, next), "{id}");
-        let mechanics = option["mechanics"].as_object().expect("механика");
-        assert!(mechanics.keys().all(|key| !key.contains("stone")), "{id}: {mechanics:?}");
-    }
-}

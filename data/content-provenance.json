@@ -167,8 +167,8 @@
     },
     {
       "path": "data/character-creation-dnd-5e-2014.json",
-      "sha256": "af2bf26a34d73e250dd5519c23f520cd05aee935db4dcd42a957105e35bcc8ad",
-      "size_bytes": 20680,
+      "sha256": "5eb73a9a344bc0b79c550e8e5603e27ee295ada01316f924f4bee462be99fb17",
+      "size_bytes": 20626,
       "source_id": "dndsu-5e14-core",
       "rights_status": "project_license_required",
       "notes": "Структурированные механические факты рас, подрас, обязательных выборов и основных особенностей PHB 2014; полные тексты источника не включены."
