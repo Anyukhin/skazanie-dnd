@@ -42,6 +42,7 @@ import {
   restoredStepId,
   sessionDraftStorage,
   skillBonusPreview,
+  splitLoadoutOptions,
   startingPurchaseBudget,
   writeCreationDraft,
 } from './character-creation-draft.mjs'
@@ -378,6 +379,7 @@ export function CharacterCreationWizard({
   const [spellSearch, setSpellSearch] = useState('')
   const [roleFilter, setRoleFilter] = useState<RoleFilter | 'all'>('all')
   const [profTab, setProfTab] = useState<ProficiencyTab>('skills')
+  const [loadoutModes, setLoadoutModes] = useState<Record<string, 'shield' | 'pair'>>({})
   const classOption = catalog.classes.find((entry) => entry.id === draft.classId) ?? catalog.classes[0]
   const speciesOption = catalog.ability_policy.species_options.find((entry) => entry.id === draft.speciesOptionId)
   const raceChoices = useMemo(() => raceChoicesFor(catalog.ability_policy.species_options), [catalog])
@@ -1450,6 +1452,114 @@ export function CharacterCreationWizard({
     </>
   }
 
+  type EquipmentGroup = { id: string; label: string; count: number; options: Array<{ id: string; label: string; summary?: string; items?: Array<{ name?: string; quantity?: number; catalog_id?: string }>; narrative_items?: Array<{ name?: string; quantity?: number; type?: string }> }> }
+  const itemLabel = (item: { name?: string; quantity?: number }) => `${item.name ?? 'Предмет'}${(item.quantity ?? 1) > 1 ? ` ×${item.quantity}` : ''}`
+  const starterFixedLabels = [
+    ...(starterProfile?.fixed_items ?? []).map(itemLabel),
+    ...(starterProfile?.fixed_narrative_items ?? []).map((item) => item.name ?? ''),
+  ].filter(Boolean)
+  const backgroundStarter = catalog.starter_equipment?.backgrounds?.find((entry) => entry.background_id === draft.backgroundId)
+  const backgroundEquipmentGroups: EquipmentGroup[] = backgroundStarter?.choice_groups ?? []
+
+  /** Выбор варианта группы: при одном варианте из группы — замена, иначе — переключение. */
+  const chooseEquipment = (field: 'starterEquipmentChoices' | 'backgroundEquipmentChoices', group: EquipmentGroup, id: string) => {
+    setDraft((current) => {
+      const selected = current[field][group.id] ?? []
+      const next = group.count === 1 ? [id] : selected.includes(id) ? selected.filter((entry) => entry !== id) : [...selected, id].slice(-group.count)
+      return { ...current, [field]: { ...current[field], [group.id]: next } }
+    })
+    setError('')
+  }
+
+  /* Длинная группа «оружие и щит или два оружия» — в два шага: сначала вид
+     комплекта, потом какое оружие. Оба шага сводятся к тому же id варианта
+     каталога, документ импорта не меняется. */
+  const renderLoadoutPicker = (group: EquipmentGroup, field: 'starterEquipmentChoices' | 'backgroundEquipmentChoices', split: NonNullable<ReturnType<typeof splitLoadoutOptions>>) => {
+    const selectedId = draft[field][group.id]?.[0] ?? ''
+    const selectedPair = split.pair.find((entry) => entry.optionId === selectedId)
+    const mode = loadoutModes[group.id] ?? (selectedPair ? 'pair' : 'shield')
+    const setMode = (next: 'shield' | 'pair') => {
+      setLoadoutModes((current) => ({ ...current, [group.id]: next }))
+      const pool = next === 'shield' ? split.shield.map((entry) => entry.optionId) : split.pair.map((entry) => entry.optionId)
+      if (!pool.includes(selectedId) && pool[0]) chooseEquipment(field, group, pool[0])
+    }
+    const firstWeapons = [...new Map(split.pair.flatMap((entry) => entry.weapons).map((weapon) => [weapon.id, weapon])).values()]
+    const pairFirst = selectedPair?.weapons[0].id ?? firstWeapons[0]?.id ?? ''
+    const partners = split.pair.filter((entry) => entry.weapons.some((weapon) => weapon.id === pairFirst))
+      .map((entry) => ({ optionId: entry.optionId, weapon: entry.weapons[0].id === pairFirst ? entry.weapons[1] : entry.weapons[0] }))
+    return <>
+      <div className="hw-choice-grid" role="radiogroup" aria-label={`${group.label}: вид комплекта`}>
+        {split.shield.length > 0 && <button type="button" role="radio" className="hw-card" aria-checked={mode === 'shield'} onClick={() => setMode('shield')}>
+          <b>Оружие и щит</b><small>{split.shield.length} {plural(split.shield.length, ['вариант', 'варианта', 'вариантов'])} оружия; щит прибавляет к КД</small>
+        </button>}
+        {split.pair.length > 0 && <button type="button" role="radio" className="hw-card" aria-checked={mode === 'pair'} onClick={() => setMode('pair')}>
+          <b>Два оружия</b><small>без щита · {firstWeapons.length} {plural(firstWeapons.length, ['вариант', 'варианта', 'вариантов'])} оружия</small>
+        </button>}
+      </div>
+      <div className="hw-field-row">
+        {mode === 'shield'
+          ? <label className="hw-field"><span>Какое оружие</span><select value={split.shield.some((entry) => entry.optionId === selectedId) ? selectedId : ''} onChange={(event) => chooseEquipment(field, group, event.target.value)}>
+            <option value="">Выберите оружие</option>
+            {split.shield.map((entry) => <option key={entry.optionId} value={entry.optionId}>{entry.weapon.name}</option>)}
+          </select></label>
+          : <>
+            <label className="hw-field"><span>Первое оружие</span><select value={pairFirst} onChange={(event) => {
+              const option = split.pair.find((entry) => entry.weapons.some((weapon) => weapon.id === event.target.value))
+              if (option) chooseEquipment(field, group, option.optionId)
+            }}>{firstWeapons.map((weapon) => <option key={weapon.id} value={weapon.id}>{weapon.name}</option>)}</select></label>
+            <label className="hw-field"><span>Второе оружие</span><select value={selectedPair ? selectedId : ''} onChange={(event) => chooseEquipment(field, group, event.target.value)}>
+              <option value="">Выберите оружие</option>
+              {partners.map((entry) => <option key={entry.optionId} value={entry.optionId}>{entry.weapon.name}</option>)}
+            </select></label>
+          </>}
+      </div>
+    </>
+  }
+
+  /** Группа снаряжения: номер, счётчик и карточки вариантов; длинная — двухшаговым выбором. */
+  const renderEquipmentGroup = (group: EquipmentGroup, number: number, field: 'starterEquipmentChoices' | 'backgroundEquipmentChoices') => {
+    const selected = draft[field][group.id] ?? []
+    const split = group.options.length > 6 && group.count === 1 ? splitLoadoutOptions(group.options) : null
+    return <section key={`${field}-${group.id}`} className="hw-panel" aria-label={group.label}>
+      <header><b>{number} · {group.label}{field === 'backgroundEquipmentChoices' ? ' · предыстория' : ''}</b><span aria-live="polite">{group.options.length === 1 ? 'всегда в наборе' : `выбрано ${selected.length} из ${group.count}`}</span></header>
+      {split ? renderLoadoutPicker(group, field, split)
+        : group.options.length > 12
+          ? <label className="hw-field"><span>Вариант</span><select aria-label={group.label} value={selected[0] ?? ''} onChange={(event) => chooseEquipment(field, group, event.target.value)}><option value="">Выберите вариант</option>{group.options.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label>
+          : <div className="hw-choice-grid">{group.options.map((option) => {
+            const contents = [...(option.items ?? []).map(itemLabel), ...(option.narrative_items ?? []).map((item) => item.name ?? '')].filter(Boolean).join(' · ')
+            return <button
+              key={option.id}
+              type="button"
+              className="hw-card"
+              aria-pressed={selected.includes(option.id)}
+              onClick={() => { if (group.options.length > 1 || !selected.includes(option.id)) chooseEquipment(field, group, option.id) }}
+            ><b>{option.label}</b>{option.summary && option.summary !== option.label && <small>{option.summary}</small>}{contents && contents !== option.label && <small className="hw-accent">{contents}</small>}</button>
+          })}</div>}
+    </section>
+  }
+
+  /** Снаряжение: только вещи и деньги. КД, атаки и вес посчитает лист при создании. */
+  const renderEquipmentAside = (): ReactNode => {
+    const chosenClassItems = starterGroups.flatMap((group) => group.options.filter((option) => (draft.starterEquipmentChoices[group.id] ?? []).includes(option.id)).map((option) => option.label))
+    const chosenBackgroundItems = backgroundEquipmentGroups.flatMap((group) => group.options.filter((option) => (draft.backgroundEquipmentChoices[group.id] ?? []).includes(option.id)).map((option) => option.label))
+    const backgroundFixed = [...(backgroundStarter?.fixed_items ?? []).map(itemLabel), ...(backgroundStarter?.fixed_narrative_items ?? []).map((item) => item.name ?? '')].filter(Boolean)
+    const gold = selectedBackground?.equipment?.gold ?? 0
+    return <>
+      <span className="hw-kicker">ГЕРОЙ В ЭТОМ СНАРЯЖЕНИИ</span>
+      {draft.equipmentMode === 'wealth'
+        ? <dl className="hw-facts">
+          <dt>Покупки</dt><dd>{reviewEquipment.join(', ') || '—'}</dd>
+          <dt>Деньги</dt><dd>{wealthRoll && !wealthRollForOtherClass ? `осталось ${goldLabel(purchaseBudget.remainingCp ?? 0)}` : 'после броска'}</dd>
+        </dl>
+        : <dl className="hw-facts">
+          <dt>От класса</dt><dd>{[...starterFixedLabels, ...chosenClassItems].join(', ') || (starterProfile ? '—' : 'набор определит сервер')}</dd>
+          {(backgroundFixed.length > 0 || chosenBackgroundItems.length > 0 || selectedBackground?.equipment?.summary) && <><dt>От предыстории</dt><dd>{[...backgroundFixed, ...chosenBackgroundItems].join(', ') || selectedBackground?.equipment?.summary}</dd></>}
+          {gold > 0 && <><dt>Деньги</dt><dd>{gold} зм</dd></>}
+        </dl>}
+      <p className="hw-caption">Класс доспеха, атаки и вес посчитает лист при создании — они зависят от того, что герой наденет.</p>
+    </>
+  }
+
   /** Главные характеристики класса: из каталога PHB, иначе ведущая из подсказок мастера. */
   const primaryAbilitiesFor = (classId: string): Array<(typeof abilityIds)[number]> => {
     const fromCatalog = catalog.phb?.classes.find((entry) => entry.id === classId)?.primary_abilities
@@ -1497,7 +1607,7 @@ export function CharacterCreationWizard({
 
   /* Правая панель — подробности текущего шага; итог героя целиком живёт на
      последнем шаге. Пока у шага нет своей панели, здесь краткий итог. */
-  const renderAside = (): ReactNode => currentStep === 'class' ? renderClassAside() : currentStep === 'race' ? renderRaceAside() : currentStep === 'background' ? renderBackgroundAside() : currentStep === 'abilities' ? renderAbilitiesAside() : currentStep === 'proficiencies' ? renderProficienciesAside() : <>
+  const renderAside = (): ReactNode => currentStep === 'class' ? renderClassAside() : currentStep === 'race' ? renderRaceAside() : currentStep === 'background' ? renderBackgroundAside() : currentStep === 'abilities' ? renderAbilitiesAside() : currentStep === 'proficiencies' ? renderProficienciesAside() : currentStep === 'equipment' ? renderEquipmentAside() : <>
     <span className="hw-kicker">ИТОГ ГЕРОЯ</span>
     <h3 className="hw-aside-title">{draft.character.trim() || 'Безымянный герой'}</h3>
     <dl className="hw-facts">
@@ -1932,51 +2042,44 @@ export function CharacterCreationWizard({
             </>}
             </div>
           </div>}
-          {currentStep === 'equipment' && <div className="creation-equipment-groups">
-            {catalog.phb && <label className="creation-form">Стартовое снаряжение<select value={draft.equipmentMode} onChange={(event) => patch('equipmentMode', event.target.value as 'standard' | 'wealth')}><option value="standard">Наборы класса и предыстории</option><option value="wealth">Стартовое богатство и покупки</option></select></label>}
-            {draft.equipmentMode === 'wealth' && <section className="creation-form">
-              <p>Этот вариант заменяет вещи и деньги класса и предыстории. Купленные предметы можно надеть в инвентаре после создания.</p>
-              {!wealthRoll ? <button type="button" disabled={busy || !onRollWealth} onClick={async () => { setBusy(true); setError(''); try { await onRollWealth?.(draft.classId) } catch (error) { setError(error instanceof Error ? error.message : 'Ошибка броска') } finally { setBusy(false) } }}>Бросить стартовое богатство</button>
+          {currentStep === 'equipment' && <div className="hw-equipment">
+            <div className="hw-main-head">
+              <h3>Снаряжение</h3>
+              {catalog.phb && <div className="hw-tabs" role="tablist" aria-label="Способ получить снаряжение">
+                <button type="button" role="tab" className="hw-tab" aria-selected={draft.equipmentMode === 'standard'} onClick={() => patch('equipmentMode', 'standard')}>Наборы класса</button>
+                <button type="button" role="tab" className="hw-tab" aria-selected={draft.equipmentMode === 'wealth'} onClick={() => patch('equipmentMode', 'wealth')}>Золото и покупки</button>
+              </div>}
+            </div>
+            {draft.equipmentMode === 'wealth' && <section className="hw-panel hw-wealth" aria-label="Стартовое богатство">
+              <p className="hw-caption">Этот вариант заменяет вещи и деньги класса и предыстории. Купленные предметы можно надеть в инвентаре после создания.</p>
+              {!wealthRoll ? <button type="button" className="hw-btn primary" disabled={busy || !onRollWealth} onClick={async () => { setBusy(true); setError(''); try { await onRollWealth?.(draft.classId) } catch (error) { setError(error instanceof Error ? error.message : 'Ошибка броска') } finally { setBusy(false) } }}>Бросить стартовое богатство</button>
                 : wealthRollForOtherClass
-                  ? <p className="creation-purchase-warning" role="alert">{wealthRollMismatchMessage} <button type="button" onClick={() => patch('equipmentMode', 'standard')}>Взять наборы класса и предыстории</button></p>
+                  ? <p className="creation-purchase-warning" role="alert">{wealthRollMismatchMessage} <button type="button" className="hw-btn" onClick={() => patch('equipmentMode', 'standard')}>Взять наборы класса и предыстории</button></p>
                 : purchaseBudget.overBudgetCp > 0
                   // Корзина дороже бюджета (например, собрана до броска): такой
                   // черновик дальше не пройдёт, и об этом сказано сразу, с суммой.
                   ? <p className="creation-purchase-warning" role="alert">Получено {wealthRoll.total_gp} зм · потрачено {goldLabel(purchaseTotal)} · корзина дороже бюджета на {goldLabel(purchaseBudget.overBudgetCp)}. Уберите покупки, чтобы идти дальше.</p>
-                  : <p>Получено {wealthRoll.total_gp} зм · потрачено {goldLabel(purchaseTotal)} · осталось {goldLabel(purchaseBudget.remainingCp ?? 0)}</p>}
-              <label>Предмет<select value={draft.purchaseId} onChange={(event) => patch('purchaseId', event.target.value)}><option value="">Выберите предмет</option>{catalog.starting_wealth?.items.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.price_cp / 100} зм</option>)}</select></label>
-              <label>Количество<input type="number" min={1} max={1000} value={draft.purchaseQuantity} onChange={(event) => patch('purchaseQuantity', Number(event.target.value))} /></label>
-              <button type="button" disabled={!draft.purchaseId || !Number.isInteger(draft.purchaseQuantity) || draft.purchaseQuantity < 1 || purchaseShortfall > 0} aria-describedby={purchaseShortfall > 0 ? 'creation-purchase-shortfall' : undefined} onClick={() => { if (purchaseShortfall > 0) return; patch('purchases', addStartingPurchase(draft.purchases, draft.purchaseId, draft.purchaseQuantity)) }}>Добавить покупку</button>
+                  : <p className="hw-wealth-budget" aria-live="polite">Получено {wealthRoll.total_gp} зм · потрачено {goldLabel(purchaseTotal)} · осталось {goldLabel(purchaseBudget.remainingCp ?? 0)}</p>}
+              <div className="hw-field-row">
+                <label className="hw-field"><span>Предмет</span><select value={draft.purchaseId} onChange={(event) => patch('purchaseId', event.target.value)}><option value="">Выберите предмет</option>{catalog.starting_wealth?.items.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.price_cp / 100} зм</option>)}</select></label>
+                <label className="hw-field hw-field-narrow"><span>Количество</span><input type="number" min={1} max={1000} value={draft.purchaseQuantity} onChange={(event) => patch('purchaseQuantity', Number(event.target.value))} /></label>
+                <button type="button" className="hw-btn hw-field-button" disabled={!draft.purchaseId || !Number.isInteger(draft.purchaseQuantity) || draft.purchaseQuantity < 1 || purchaseShortfall > 0} aria-describedby={purchaseShortfall > 0 ? 'creation-purchase-shortfall' : undefined} onClick={() => { if (purchaseShortfall > 0) return; patch('purchases', addStartingPurchase(draft.purchases, draft.purchaseId, draft.purchaseQuantity)) }}>Добавить покупку</button>
+              </div>
               {purchaseShortfall > 0 && <p id="creation-purchase-shortfall" className="creation-purchase-warning" role="status">Не хватает {goldLabel(purchaseShortfall)}: покупка стоит {goldLabel(purchaseCandidatePriceCp * draft.purchaseQuantity)}, в остатке {goldLabel(Math.max(0, purchaseBudget.remainingCp ?? 0))}.</p>}
-              {draft.purchases.map((item, index) => <div key={index}>{catalog.starting_wealth?.items.find((entry) => entry.id === item.id)?.name} ×{item.quantity} <button type="button" onClick={() => patch('purchases', draft.purchases.filter((_, at) => at !== index))}>Убрать</button></div>)}
+              {draft.purchases.length > 0 && <ul className="hw-list-box">{draft.purchases.map((item, index) => <li key={index}>
+                <span>{catalog.starting_wealth?.items.find((entry) => entry.id === item.id)?.name} ×{item.quantity}</span>
+                <button type="button" className="hw-btn hw-btn-small" onClick={() => patch('purchases', draft.purchases.filter((_, at) => at !== index))}>Убрать</button>
+              </li>)}</ul>}
             </section>}
-            {draft.equipmentMode === "standard" && catalog.starter_equipment?.backgrounds?.find((entry) => entry.background_id === draft.backgroundId)?.choice_groups.map((group) => <section className="creation-form" key={group.id}><label>{group.label} · предыстория<select value={draft.backgroundEquipmentChoices[group.id]?.[0] ?? group.options[0]?.id ?? ''} onChange={(event) => patch('backgroundEquipmentChoices', { ...draft.backgroundEquipmentChoices, [group.id]: [event.target.value] })}>{group.options.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label></section>)}
-            {draft.equipmentMode === "wealth" ? null : !starterProfile ? <div className="creation-empty"><ShieldCheck size={24} /><strong>Набор определит сервер</strong><p>Для этой редакции нет отдельных вариантов снаряжения.</p></div> : <>
-              {(starterProfile.fixed_items?.length || starterProfile.fixed_narrative_items?.length) ? <section className="creation-equipment-fixed">
-                <header><span>Всегда в наборе</span><b>закреплено классом</b></header>
-                <p>{[
-                  ...(starterProfile.fixed_items ?? []).map((item) => `${item.name ?? 'Предмет'}${(item.quantity ?? 1) > 1 ? ` ×${item.quantity}` : ''}`),
-                  ...(starterProfile.fixed_narrative_items ?? []).map((item) => item.name),
-                ].filter(Boolean).join(' · ')}</p>
-                {starterProfile.summary && <small>{starterProfile.summary}</small>}
-              </section> : null}
-              {starterGroups.map((group) => <section key={group.id} className="creation-equipment-group">
-                <header><span>{group.label}</span><b aria-live="polite">{(draft.starterEquipmentChoices[group.id] ?? []).length}/{group.count}</b></header>
-                <div>{group.options.length > 12 ? <select aria-label={group.label} value={draft.starterEquipmentChoices[group.id]?.[0] ?? ''} onChange={(event) => patch('starterEquipmentChoices', { ...draft.starterEquipmentChoices, [group.id]: [event.target.value] })}><option value="">Выберите вариант</option>{group.options.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}</select> : group.options.map((option) => {
-                  const selected = (draft.starterEquipmentChoices[group.id] ?? []).includes(option.id)
-                  return <button
-                    key={option.id}
-                    type="button"
-                    className={`creation-equipment-option ${selected ? 'selected' : ''}`}
-                    aria-pressed={selected}
-                    onClick={() => toggleCatalogChoice('starterEquipmentChoices', group.id, option.id, group.count)}
-                  ><span><Check size={15} /><strong>{option.label}</strong></span><small>{option.summary}</small><i>{[
-                    ...(option.items ?? []).map((item) => `${item.name ?? 'Предмет'}${(item.quantity ?? 1) > 1 ? ` ×${item.quantity}` : ''}`),
-                    ...(option.narrative_items ?? []).map((item) => item.name),
-                  ].filter(Boolean).join(' · ')}</i></button>
-                })}</div>
-              </section>)}
-            </>}
+            {draft.equipmentMode === 'standard' && (!starterProfile ? <div className="hw-note"><b>Набор определит сервер</b><span>Для этой редакции нет отдельных вариантов снаряжения.</span></div> : <>
+              {(starterFixedLabels.length > 0 || starterGroups.some((group) => group.options.length === 1)) && <section className="hw-panel" aria-label="Всегда в наборе">
+                <header><b>Всегда в наборе</b><span>закреплено классом</span></header>
+                <p className="hw-equipment-fixed">{[...starterFixedLabels, ...starterGroups.filter((group) => group.options.length === 1).map((group) => group.options[0].label)].join(' · ')}</p>
+                {starterProfile.summary && <p className="hw-caption">{starterProfile.summary}</p>}
+              </section>}
+              {starterGroups.filter((group) => group.options.length > 1).map((group, index) => renderEquipmentGroup(group, index + 1, 'starterEquipmentChoices'))}
+            </>)}
+            {draft.equipmentMode === 'standard' && backgroundEquipmentGroups.map((group, index) => renderEquipmentGroup(group, starterGroups.filter((entry) => entry.options.length > 1).length + index + 1, 'backgroundEquipmentChoices'))}
           </div>}
           {currentStep === 'magic' && <div className="creation-spells">
             {catalog.phb && <p>Выбирайте заклинания PHB для листа. Статус карточки показывает, какие эффекты уже исполняются движком, а какие пока требуют решения ведущего.</p>}

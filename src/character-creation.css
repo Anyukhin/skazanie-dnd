@@ -773,3 +773,13 @@
 .hw-choice-grid .hw-card{gap:4px;padding:11px 13px}
 .hw-sources dd{font-size:14px}
 @media(max-width:1280px){.hw-skill-groups{columns:1}}
+
+/* Шаг снаряжения: вкладки «наборы / золото», нумерованные группы, выбор оружия в два шага. */
+.hw-equipment{display:flex;flex-direction:column;gap:14px}
+.hw-equipment-fixed{color:var(--cw-text);font-size:14.5px;line-height:1.45}
+.hw-wealth .hw-wealth-budget{color:var(--cw-text);font-size:15px}
+.hw-field-row .hw-field-narrow{max-width:140px}
+.hw-field-button{align-self:end}
+.hw-btn-small{min-height:44px;padding:0 12px;font-size:13px}
+.hw-list-box>li>.hw-btn-small{flex:none}
+.hw-panel .creation-purchase-warning{color:var(--cw-attention)}

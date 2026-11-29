@@ -426,6 +426,13 @@ test('длинный боевой комплект раскладывается 
   assert.equal(fighter.shield.find((entry) => entry.weapon.id === 'srd_5_2_1:longsword')?.optionId, 'longsword-shield')
   assert.ok(fighter.pair.some((entry) => entry.weapons.every((weapon) => weapon.name === 'Сеть')), 'сеть PHB приходит описанием и тоже разбирается')
   assert.equal(splitLoadoutOptions([{ id: 'odd', label: 'Три меча', items: [{ catalog_id: 'a:longsword', quantity: 3 }] }]), null)
+  // Мастер: оба шага выбора сводятся к id варианта каталога; число вариантов
+  // нигде не зашито — разбор включается по длине группы, иначе карточки или список.
+  assert.match(wizard, /const split = group\.options\.length > 6 && group\.count === 1 \? splitLoadoutOptions\(group\.options\) : null/)
+  assert.match(wizard, /\{split\.shield\.map\(\(entry\) => <option key=\{entry\.optionId\} value=\{entry\.optionId\}>/)
+  assert.match(wizard, /\{partners\.map\(\(entry\) => <option key=\{entry\.optionId\} value=\{entry\.optionId\}>/)
+  // Группа из одного варианта — «всегда в наборе», а не выбор.
+  assert.match(wizard, /group\.options\.length === 1 \? 'всегда в наборе'/)
 })
 
 test('бонусы навыков и пассивное восприятие совпадают с листом героя после импорта', () => {
