@@ -288,7 +288,26 @@ pub fn build_social_outcome_policy(params: &Value) -> Option<Value> {
     let message = js::s(get(Some(or_empty(params)), "message"));
     let skill = free_reply_social_skill(&message)?;
     let named = if BRIBEABLE_SOCIAL_SKILLS.contains(&skill) { named_coin_offer(&message).map(|offer| offer.amount_cp) } else { None };
-    policy_for_skill(params, skill, named)
+    // План Асстохана, 4.1: собеседник помнит героя. Уже отданные ему монеты
+    // входят в ступень новой взятки (вторая взятка не начинает с нуля), а
+    // поступки героя сдвигают СЛ таблицей `memory_dc_shift`.
+    let state = or_empty(get(Some(or_empty(params)), "state").unwrap_or(&Value::Null));
+    let memory = crate::social_memory::npc_memory_of_hero(state, &js::s(get(Some(or_empty(params)), "npcId")), &js::s(get(Some(or_empty(params)), "heroId")));
+    let prior = named.map(|_| memory.bribes_given_cp).unwrap_or(0);
+    let mut policy = policy_for_skill(params, skill, named.map(|amount| amount + prior))?;
+    if let (Some(amount), Some(bribe)) = (named.filter(|_| prior > 0), policy.get_mut("bribe").and_then(Value::as_object_mut)) {
+        bribe.insert("amount_cp".into(), Value::from(amount));
+        bribe.insert("prior_cp".into(), Value::from(prior));
+    }
+    let shift = crate::social_memory::memory_dc_shift_for(&memory, skill);
+    if shift != 0 {
+        if let Some(map) = policy.as_object_mut() {
+            let difficulty = js::number(map.get("difficulty"));
+            map.insert("difficulty".into(), js::num((difficulty + shift as f64).clamp(1.0, 30.0)));
+            map.insert("memory_dc_shift".into(), Value::from(shift));
+        }
+    }
+    Some(policy)
 }
 
 /// Сдвиг отношения NPC к герою по исходу социальной проверки — одна таблица.
@@ -312,6 +331,35 @@ pub mod relationship_shift {
     pub const INTIMIDATION_FAILURE: i64 = -15;
     /// Раскрытый обман (провал Обмана).
     pub const DECEPTION_EXPOSED: i64 = -15;
+}
+
+/// Сдвиг СЛ проверки разговора от того, что собеседник помнит о герое (план
+/// Асстохана, 4.1, [`crate::social_memory`]) — одна таблица. Сдвиги разных
+/// воспоминаний складываются и зажаты в [`memory_dc_shift::CAP`]; ручная СЛ
+/// (`social_dcs`) сдвигается так же: память — не настроение, а поступок героя.
+/// Проницательности память не мешает: взгляд не зависит от доверия.
+pub mod memory_dc_shift {
+    /// Герой напал на него (`NpcAssaulted`): Убеждение и Обман.
+    pub const ASSAULTED: i64 = 4;
+    /// Герой обокрал его, и он заметил: Убеждение и Обман.
+    pub const ROBBED: i64 = 3;
+    /// Кража у него на глазах (он среди `witness_ids`): Убеждение и Обман.
+    pub const THEFT_WITNESSED: i64 = 2;
+    /// Нападение на другого у него на глазах: Убеждение и Обман.
+    pub const VIOLENCE_WITNESSED: i64 = 1;
+    /// Раскрытый обман (провал Обмана по нему): следующий Обман.
+    pub const LIE_EXPOSED_DECEPTION: i64 = 3;
+    /// Раскрытый обман: Убеждение.
+    pub const LIE_EXPOSED_PERSUASION: i64 = 1;
+    /// Отвергнутая взятка: следующее Убеждение.
+    pub const BRIBE_REFUSED: i64 = 2;
+    /// Проваленная угроза: следующее Запугивание — его уже не боятся.
+    pub const THREAT_FAILED: i64 = 2;
+    /// Отряд в розыске там, где живёт страж или законопослушный NPC: за
+    /// каждую ступень розыска — Убеждение и Обман.
+    pub const WANTED_PER_LEVEL: i64 = 1;
+    /// Потолок суммы сдвигов.
+    pub const CAP: i64 = 5;
 }
 
 /// Подкуп ступени щедрости: со сдвигом СЛ, а не «мелочь» ниже нижней ступени.
