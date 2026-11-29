@@ -817,3 +817,19 @@ HTTP-маршруты и живой поток (ветка `rs/fix-http`): JS и
   только `state_version` и хеши.
 
 Корпус `resolve … all` у каждой из трёх веток этапа 4 — те же 210.
+
+### Развилки линий, условия договора и составной эпилог (5.1–5.3)
+
+Правила есть только в Rust: `ResolveScenarioLine`, события
+`ScenarioLineResolved`, `ScenarioTreatyTermsSettled`, `ScenarioWergildPaid`,
+реестр состояния `scenario_lines`, сборщик `sk_scenario::scenario_epilogue`.
+Старые журналы не пересчитываются: реестра в них нет, и финал, карта и договор
+ведут себя как прежде; команда завершения кампании без составного эпилога даёт
+прежние события.
+
+- Эталоны `fixtures/` не менялись ни у одной из трёх задач.
+- Корпус `resolve … all`: 211 вместо 210. Новое расхождение одно —
+  `ChooseDialogueOption`, `corpus-41828.jsonl:41`: удачный уговор Ломара
+  теперь дописывает `ScenarioLineResolved` и два факта мира (правило новее
+  корпуса). `NegotiateScenarioTreaty` — прежнее одно, `CompleteCampaign` —
+  4 из 4 совпали.

@@ -416,6 +416,21 @@
   Удачная Проницательность у хранителя даёт тему недоговорённого без текста
   улики. Сторожа — `sk-social/tests/social_outcomes.rs`,
   `test/social-outcomes-api.test.mjs`.
+- **Развилки линий сценария.** Реестр `scenario_lines` ведут только новые
+  события: `ScenarioLineResolved` (исход линии Ломара — один раз),
+  `ScenarioTreatyTermsSettled` (судьба Гедрика и сумма виры),
+  `ScenarioWergildPaid` (списание с кошелька героя). Данные —
+  `lines.lomar` и `treaty.terms` сценария с проверкой при старте. Исход
+  открывает или заваливает лавовый ход, задаёт срок оберега и описание мест;
+  условия договора проверяются до броска. Игроку реестр не виден. Сторожа —
+  `sk-rules/tests/scenario_lines.rs`, `sk-rules/tests/treaty_terms.rs`,
+  `test/lomar-fork-api.test.mjs`, `test/treaty-terms-api.test.mjs`.
+- **Составной эпилог.** `sk_scenario::scenario_epilogue`: судьбы из
+  состояния → абзацы из `endings[].fates`, `opening` и `plains`; текст
+  записан в событии завершения с меткой `scenario-epilogue:v1`, модель не
+  зовётся. Сторожа — `sk-scenario/tests/scenario_epilogue.rs`,
+  `sk-rules/tests/scenario_epilogue_replay.rs`,
+  `test/scenario-epilogue-api.test.mjs`.
 - **Режиссёр после прихода и просьбы словами.** Стадия координатора
   последствий `director-trigger` (`sk-server` `director_acts`): встреча
   места сценария по приходу отряда — политика без модели
