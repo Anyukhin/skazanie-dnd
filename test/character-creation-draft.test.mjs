@@ -31,7 +31,18 @@ import {
   sessionDraftStorage,
   startingPurchaseBudget,
   writeCreationDraft,
+  restoredStepId,
+  assignByOrder,
+  dropDuplicateClassSkills,
+  magicStepAvailable,
+  splitLoadoutOptions,
+  creationSkillSources,
+  skillBonusPreview,
 } from '../src/character-creation-draft.mjs'
+import { characterCreationCatalog, deriveCharacterSheet } from '../server/character-lifecycle.mjs'
+import { validateClassChoices } from '../server/character-creation-class-options.mjs'
+import { resolveCharacterCreationFeat } from '../server/character-creation-feats.mjs'
+import { creationImportDocument, importCreationDocument } from './kit/creation-hero.mjs'
 
 const wizard = readFileSync(new URL('../src/CharacterCreationWizard.tsx', import.meta.url), 'utf8')
 const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
@@ -324,4 +335,121 @@ test('мастер подключает −/+, бюджет, предпросм�
   const identity = wizard.slice(wizard.indexOf("currentStep === 'identity' && <div"))
   assert.ok(identity.indexOf('creation-review-checklist') < identity.indexOf('creation-identity-name'))
   assert.ok(identity.indexOf('creation-identity-name') < identity.indexOf('creation-review-sheet'))
+})
+
+// UI-5, «Тёмный пергамент»: чистые функции нового мастера. Числа, которые
+// мастер показывает до создания героя (бонусы навыков, пассивное
+// восприятие), сверяются здесь с листом замороженной библиотеки
+// (`deriveCharacterSheet`) на импортированных героях разных классов и рас.
+test('черновик, закрытый на «Подрасе», открывается на шаге расы', () => {
+  const ids = ['class', 'race', 'background', 'abilities', 'proficiencies', 'equipment', 'magic', 'identity']
+  assert.equal(restoredStepId('subrace', ids), 'race')
+  assert.equal(restoredStepId('magic', ids), 'magic')
+  assert.equal(restoredStepId('unknown', ids), null)
+  assert.equal(restoredStepId(null, ids), null)
+})
+
+test('«Расставить как советует класс»: лучшее — первой, стандартный массив стоит ровно 27 очков', () => {
+  const catalog = characterCreationCatalog('dnd_5e_2014')
+  const scores = assignByOrder(['str', 'con', 'dex', 'wis', 'int', 'cha'], catalog.ability_policy.standard_array)
+  assert.deepEqual(scores, { str: 15, con: 14, dex: 13, wis: 12, int: 10, cha: 8 })
+  assert.equal(pointBuySpent(scores, catalog.point_buy.costs), catalog.point_buy.budget)
+  assert.deepEqual(assignByOrder(['dex', 'str'], [9, 17]), { dex: 17, str: 9 }, 'броски 4к6 — в том же порядке')
+})
+
+test('навык класса, полученный от расы или предыстории, снимается из выбора класса', () => {
+  assert.deepEqual(dropDuplicateClassSkills(['athletics', 'perception', 'animal_handling'], ['perception', 'animal-handling']), ['athletics'])
+  assert.deepEqual(dropDuplicateClassSkills(['athletics'], []), ['athletics'])
+})
+
+test('шаг магии есть только у класса, которому на 1 уровне есть что выбрать', () => {
+  for (const rulesetId of ['dnd_5e_2014', 'srd_5_2_1']) {
+    const catalog = characterCreationCatalog(rulesetId)
+    const available = (id) => {
+      const rules = catalog.classes.find((entry) => entry.id === id).spell_selection
+      return magicStepAvailable({ cantripLimit: rules?.cantrips ?? 0, leveledSpellCount: (rules?.spells ?? []).filter((spell) => spell.level === 1).length })
+    }
+    // Паладин и следопыт получают объект `spell_selection` с нулями и пустым списком.
+    assert.equal(available('paladin'), false, `${rulesetId}: паладин`)
+    assert.equal(available('ranger'), false, `${rulesetId}: следопыт`)
+    assert.equal(available('fighter'), false, `${rulesetId}: воин`)
+    assert.equal(available('wizard'), true, `${rulesetId}: волшебник`)
+    assert.equal(available('warlock'), true, `${rulesetId}: колдун`)
+  }
+})
+
+test('длинный боевой комплект раскладывается в два шага без потери вариантов каталога', () => {
+  const catalog = characterCreationCatalog('dnd_5e_2014')
+  for (const [classId, groupId] of [['fighter', 'melee-loadout'], ['paladin', 'melee-loadout'], ['ranger', 'melee']]) {
+    const group = catalog.classes.find((entry) => entry.id === classId).starter_equipment.choice_groups.find((entry) => entry.id === groupId)
+    const split = splitLoadoutOptions(group.options)
+    assert.ok(split, `${classId}: группа разбирается`)
+    const ids = [...split.shield.map((entry) => entry.optionId), ...split.pair.map((entry) => entry.optionId)]
+    assert.deepEqual([...ids].sort(), group.options.map((option) => option.id).sort(), `${classId}: каждый вариант ровно один раз`)
+  }
+  const fighter = splitLoadoutOptions(catalog.classes.find((entry) => entry.id === 'fighter').starter_equipment.choice_groups.find((entry) => entry.id === 'melee-loadout').options)
+  assert.equal(fighter.shield.find((entry) => entry.weapon.id === 'srd_5_2_1:longsword')?.optionId, 'longsword-shield')
+  assert.ok(fighter.pair.some((entry) => entry.weapons.every((weapon) => weapon.name === 'Сеть')), 'сеть PHB приходит описанием и тоже разбирается')
+  assert.equal(splitLoadoutOptions([{ id: 'odd', label: 'Три меча', items: [{ catalog_id: 'a:longsword', quantity: 3 }] }]), null)
+})
+
+test('бонусы навыков и пассивное восприятие совпадают с листом героя после импорта', () => {
+  const cases = [
+    ['dnd_5e_2014', { class: 'rogue', species: 'elf-wood', background: 'criminal', order: ['dex', 'con', 'wis', 'int', 'cha', 'str'], class_skills: ['acrobatics', 'insight', 'investigation', 'sleight_of_hand'], classChoices: { expertise: ['stealth', 'perception'] } }],
+    ['dnd_5e_2014', { class: 'bard', species: 'half-elf', background: 'entertainer', order: ['cha', 'dex', 'con', 'wis', 'int', 'str'], speciesBonus: ['dex', 'con'], class_skills: ['history', 'insight', 'persuasion'], classChoices: { instruments: ['drum', 'flute', 'lyre'] } }],
+    ['dnd_5e_2014', { class: 'barbarian', species: 'half-orc', background: 'outlander', order: ['str', 'con', 'dex', 'wis', 'cha', 'int'], class_skills: ['perception', 'animal_handling'] }],
+    ['dnd_5e_2014', { class: 'wizard', species: 'human-variant', background: 'sage', order: ['int', 'con', 'dex', 'wis', 'cha', 'str'], speciesBonus: ['int', 'con'], class_skills: ['investigation', 'insight'], feat: { id: 'observant', choices: { ability: 'wis' } } }],
+    ['dnd_5e_2014', { class: 'cleric', species: 'human-variant', background: 'acolyte', order: ['wis', 'con', 'str', 'dex', 'int', 'cha'], speciesBonus: ['wis', 'con'], class_skills: ['history', 'medicine'], subclass: 'Домен жизни', feat: { id: 'tough', choices: {} } }],
+    ['dnd_5e_2014', { class: 'sorcerer', species: 'tiefling', background: 'sage', order: ['cha', 'con', 'dex', 'wis', 'int', 'str'], class_skills: ['arcana', 'deception'], classChoices: { draconic_ancestry: 'red' } }],
+    ['dnd_5e_2014', { class: 'fighter', species: 'dwarf-hill', background: 'soldier', order: ['str', 'con', 'dex', 'wis', 'int', 'cha'], class_skills: ['perception', 'survival'], features: ['fighting-style-defense'] }],
+    ['srd_5_2_1', { class: 'fighter', species: 'dwarf', background: 'soldier', order: ['str', 'con', 'dex', 'wis', 'int', 'cha'], class_skills: ['perception', 'survival'], features: ['fighting-style-defense'] }],
+    ['srd_5_2_1', { class: 'cleric', species: 'elf', background: 'acolyte', order: ['wis', 'con', 'str', 'dex', 'int', 'cha'], class_skills: ['history', 'medicine'] }],
+  ]
+  for (const [rulesetId, recipe] of cases) {
+    const catalog = characterCreationCatalog(rulesetId)
+    const label = `${rulesetId} ${recipe.class}/${recipe.species}`
+    const built = creationImportDocument(catalog, recipe)
+    const sheet = deriveCharacterSheet(importCreationDocument(rulesetId, built.document))
+    const sources = creationSkillSources({
+      classSkillIds: recipe.class_skills, species: built.species, speciesChoices: built.speciesChoices,
+      backgroundSkillIds: built.background.skillProficiencies, replacementSkillIds: built.replacementSkills,
+      classChoices: built.classChoices, feat: recipe.feat ?? null,
+    })
+    // Мастерство и пассивная прибавка приходят в мастер из тех же проверок
+    // классовых выборов и черты, которые он уже зовёт (`validateClassChoices`,
+    // `resolveCharacterCreationFeat`).
+    const classPreview = catalog.phb ? validateClassChoices(recipe.class, { ...built.classChoices, skills: recipe.class_skills, ...(built.document.character.subclass ? { subclass: built.document.character.subclass } : {}) }, {
+      skill_proficiencies: [...sources.class, ...sources.species, ...sources.background, ...sources.other], tool_proficiencies: ['thieves_tools'],
+    }) : null
+    const feat = recipe.feat ? resolveCharacterCreationFeat(recipe.feat.id, recipe.feat.choices, {
+      abilities: built.abilities, armor: [], weapons: [], skills: [], tools: [], languages: [], canCastSpells: true,
+    }) : null
+    const allSkills = [...new Map(catalog.classes.flatMap((entry) => entry.class_skills?.options ?? []).map((skill) => [skill.id, skill])).values()]
+    const preview = skillBonusPreview({
+      abilities: built.abilities, skills: allSkills, sources,
+      expertise: classPreview?.ok ? classPreview.benefits.expertise : [],
+      passivePerceptionBonus: feat?.ok ? feat.benefits.passive_skill_bonuses?.perception ?? 0 : 0,
+    })
+    assert.equal(Object.keys(preview.skills).length, Object.keys(sheet.skills).length, `${label}: все навыки`)
+    for (const [id, skill] of Object.entries(sheet.skills)) {
+      assert.equal(preview.skills[id]?.total, skill.total, `${label}: ${id}`)
+      assert.equal(preview.skills[id]?.proficient, skill.proficient, `${label}: владение ${id}`)
+    }
+    assert.equal(preview.passivePerception, sheet.passive_perception, `${label}: пассивное восприятие`)
+    // «Что получится на 1 уровне»: хиты, инициатива и спасброски — с теми же
+    // прибавками вида, черты и класса, что видит лист.
+    const entry = catalog.classes.find((option) => option.id === recipe.class)
+    const level = abilityPreview({
+      abilities: built.abilities, hitDie: entry.hit_die,
+      savingThrows: [...new Set([...(entry.saving_throws ?? []), ...(feat?.ok ? feat.benefits.saving_throw_proficiencies ?? [] : [])])],
+      hitPointBonus: Number(built.species.mechanics?.extra_hit_points_per_level ?? 0)
+        + Number(feat?.ok ? feat.benefits.hit_point_maximum_bonus_per_level ?? 0 : 0)
+        + Number(classPreview?.ok ? classPreview.benefits.max_hit_points_bonus_per_class_level ?? 0 : 0),
+      initiativeBonus: Number(feat?.ok ? feat.benefits.initiative_bonus ?? 0 : 0),
+    })
+    assert.equal(level.hitPoints, sheet.hit_points.value, `${label}: хиты`)
+    assert.equal(level.initiative, sheet.initiative, `${label}: инициатива`)
+    for (const save of level.savingThrows) assert.equal(save.bonus, sheet.saving_throws[save.ability].total, `${label}: спасбросок ${save.ability}`)
+    assert.deepEqual(level.savingThrows.map((save) => save.ability).sort(), [...sheet.saving_throw_proficiencies].sort(), `${label}: владение спасбросками`)
+  }
 })

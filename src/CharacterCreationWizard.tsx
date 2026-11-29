@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { ArrowLeft, ArrowRight, Check, ShieldCheck, Sparkles, X } from 'lucide-react'
+import { Check, ShieldCheck, X } from 'lucide-react'
 
 import type {
   CharacterAbilityScores,
@@ -19,6 +19,8 @@ import { validateClassChoices } from '../server/character-creation-class-options
 import { astohanPilotTargetLevel, type AstohanPilotBuild } from './astohan-pilot-builds'
 import { pilotCreationChoicesFor } from './pilot-build-choices.mjs'
 import { pilotImportAlreadyStarted } from './pilot-import-state.mjs'
+import { ClassEmblem, SpeciesEmblem } from './character-creation/emblems'
+import { FIGHTING_STYLE_COPY, skillHintFor } from './character-creation/copy'
 import {
   abilityPreview,
   addStartingPurchase,
@@ -37,127 +39,6 @@ import {
   startingPurchaseBudget,
   writeCreationDraft,
 } from './character-creation-draft.mjs'
-
-/**
- * «Защита» (Defense) и «Оборона» (Protection) — разные боевые стили, но в
- * списке рядом читаются как один и тот же перевод. Названия приходят из
- * лицензированного каталога и не переписываются; различие даёт подпись.
- */
-const FEATURE_HINTS: Record<string, string> = {
-  'fighting-style-defense': '+1 к КД, пока носите доспех',
-  'fighting-style-protection': 'реакцией мешаете атаке по союзнику рядом',
-}
-
-/**
- * Что навык делает за столом. Каталог даёт только имя и характеристику, а без
- * пояснения шаг выбора превращался в угадайку по названию.
- */
-const SKILL_HINTS: Record<string, string> = {
-  acrobatics: 'Удержать равновесие, вывернуться из захвата, мягко упасть.',
-  'animal-handling': 'Успокоить зверя, править упряжкой, понять намерения животного.',
-  arcana: 'Опознать заклинание, магический предмет или след ритуала.',
-  athletics: 'Лезть, прыгать, плыть, толкать и удерживать в силовой борьбе.',
-  deception: 'Соврать убедительно, выдать себя за другого, отвести подозрение.',
-  history: 'Вспомнить события, династии, войны и происхождение реликвии.',
-  insight: 'Понять, лжёт ли собеседник и чего он хочет на самом деле.',
-  intimidation: 'Добиться своего угрозой, давлением или холодной уверенностью.',
-  investigation: 'Найти улику, вычислить тайник, восстановить ход событий.',
-  medicine: 'Стабилизировать умирающего, распознать болезнь или яд.',
-  nature: 'Знать местность, погоду, растения и повадки зверей.',
-  perception: 'Заметить спрятанное, услышать шорох, разглядеть засаду.',
-  performance: 'Захватить публику песней, речью или представлением.',
-  persuasion: 'Договориться по-доброму: убедить, расположить, примирить.',
-  religion: 'Знать божеств, обряды, символы культов и нежить.',
-  'sleight-of-hand': 'Незаметно взять, подменить или спрятать предмет. Замки открывают воровскими инструментами.',
-  stealth: 'Двигаться бесшумно и оставаться незамеченным.',
-  survival: 'Идти по следу, ориентироваться, добывать еду, читать погоду.',
-}
-
-const skillHintFor = (id: string) => SKILL_HINTS[String(id).toLowerCase().replace(/_/gu, '-')] ?? ''
-
-/**
- * Эмблема класса. Карточки различались только текстом, из-за чего выбор
- * читался как список строк. Рисунки штриховые и берут цвет от карточки,
- * поэтому подчиняются состоянию «выбрано» и не тянут за собой растровые
- * ассеты с отдельными правами.
- */
-const CLASS_EMBLEMS: Record<string, ReactNode> = {
-  // Секира с двойным лезвием.
-  barbarian: <><path d="M12 3v18" /><path d="M12 6c3-2 6-2 8 0-2 2-5 3-8 2Z" /><path d="M12 6c-3-2-6-2-8 0 2 2 5 3 8 2Z" /></>,
-  // Лютня: корпус, гриф и колки.
-  bard: <><ellipse cx="9" cy="16" rx="5" ry="5.5" /><circle cx="9" cy="16" r="1.6" /><path d="M12.5 12.5 18 6" /><path d="m17 4.5 2.5 2.5" /><path d="m19 3 2 2" /></>,
-  // Храмовый символ: солнце над крестом.
-  cleric: <><path d="M12 21V9" /><path d="M8 13h8" /><circle cx="12" cy="6" r="3" /><path d="M12 1v1.5M12 9.5V11M7 6H5.5M18.5 6H17" /></>,
-  // Дубовый лист с прожилками.
-  druid: <><path d="M12 21c0-8 4-14 9-16 1 8-3 15-9 16Z" /><path d="M12 21c-2-5-5-7-9-8 4-3 8-2 10 1" /><path d="M13 12.5 12 21" /></>,
-  // Меч и щит.
-  fighter: <><path d="M8 3v11l-2 2 3 3 3-3-2-2V3Z" /><path d="M16 5h5v6c0 4-2.5 6-5 7-2.5-1-5-3-5-7" /></>,
-  // Кулак монаха.
-  monk: <><path d="M7 11V7.5a1.5 1.5 0 0 1 3 0V11" /><path d="M10 10.5V6a1.5 1.5 0 0 1 3 0v4.5" /><path d="M13 10.5V7a1.5 1.5 0 0 1 3 0v6" /><path d="M16 11.5c0-1 2-1.5 2 .5v3c0 3-2.5 6-6 6s-6-2.5-6-6v-2c0-2 2-2 2 0" /></>,
-  // Щит с восходящим солнцем клятвы.
-  paladin: <><path d="M12 2 4 5v7c0 5.5 3.5 8.5 8 10 4.5-1.5 8-4.5 8-10V5Z" /><path d="M8 13a4 4 0 0 1 8 0" /><path d="M12 5.5V9" /></>,
-  // Лук со стрелой.
-  ranger: <><path d="M6 3c7 4 7 14 0 18" /><path d="M6 3 6 21" /><path d="M4 12h14" /><path d="m15 9 3 3-3 3" /></>,
-  // Кинжал с каплей яда.
-  rogue: <><path d="M12 2 9 9h6Z" /><path d="M12 9v9" /><path d="M9 12h6" /><path d="M12 22c1.2 0 2-.8 2-2 0-1.2-2-3-2-3s-2 1.8-2 3c0 1.2.8 2 2 2Z" /></>,
-  // Родовая искра: пламя в ладони судьбы.
-  sorcerer: <><path d="M12 2c2.5 4.5 6 6 6 10a6 6 0 0 1-12 0c0-4 3.5-5.5 6-10Z" /><path d="M12 18c-1.6 0-2.6-1-2.6-2.4 0-1.8 2.6-3.2 2.6-5.4" /></>,
-  // Око покровителя в кольце пакта.
-  warlock: <><path d="M2 12s4-6.5 10-6.5S22 12 22 12s-4 6.5-10 6.5S2 12 2 12Z" /><circle cx="12" cy="12" r="3.2" /><path d="M12 2v1.8M12 20.2V22M4 4l1.4 1.4M18.6 18.6 20 20" /></>,
-  // Раскрытая книга заклинаний.
-  wizard: <><path d="M3 5.5c3-1.5 6-1.5 9 0v14c-3-1.5-6-1.5-9 0Z" /><path d="M21 5.5c-3-1.5-6-1.5-9 0v14c3-1.5 6-1.5 9 0Z" /><path d="M12 5.5v14" /></>,
-}
-
-/**
- * Эмблемы служат запасным вариантом при ошибке загрузки портретов.
- * Авторские сгенерированные портреты и их промпты описаны в
- * docs/species-portrait-prompts.json; рисунки с dnd.su не используются.
- */
-const SPECIES_EMBLEMS: Record<string, ReactNode> = {
-  human: <><circle cx="12" cy="8" r="3.4" /><path d="M5 20c0-3.9 3.1-7 7-7s7 3.1 7 7" /></>,
-  elf: <><circle cx="12" cy="9" r="3.2" /><path d="M6 20c0-3.6 2.7-6.4 6-6.4s6 2.8 6 6.4" /><path d="M8.8 7.2 5.5 4.6M15.2 7.2l3.3-2.6" /></>,
-  dwarf: <><circle cx="12" cy="7.5" r="3" /><path d="M7 20v-3c0-2.2 2.2-4 5-4s5 1.8 5 4v3" /><path d="M9 12c.8 3 1.4 4.5 3 6 1.6-1.5 2.2-3 3-6" /></>,
-  halfling: <><circle cx="12" cy="9.5" r="3" /><path d="M7 20c0-3 2.2-5.4 5-5.4s5 2.4 5 5.4" /><path d="M6 9.5c1.5-2 3.5-3 6-3s4.5 1 6 3" /></>,
-  gnome: <><circle cx="12" cy="11" r="2.8" /><path d="M7.5 20c0-2.6 2-4.6 4.5-4.6s4.5 2 4.5 4.6" /><path d="M12 3 7 9h10Z" /></>,
-  'half-orc': <><circle cx="12" cy="8" r="3.4" /><path d="M5.5 20c0-3.7 2.9-6.6 6.5-6.6s6.5 2.9 6.5 6.6" /><path d="M9.5 10.5 9 12.5M14.5 10.5l.5 2" /></>,
-  'half-elf': <><circle cx="12" cy="8.6" r="3.3" /><path d="M5.8 20c0-3.7 2.8-6.5 6.2-6.5s6.2 2.8 6.2 6.5" /><path d="M15.1 6.9 18 4.8" /></>,
-  tiefling: <><circle cx="12" cy="10" r="3.2" /><path d="M6.5 20c0-3.2 2.5-5.6 5.5-5.6s5.5 2.4 5.5 5.6" /><path d="M8.6 7.4C7.4 5.6 7 4 7.2 2.8c1.6.5 2.9 1.7 3.6 3.2" /><path d="M15.4 7.4c1.2-1.8 1.6-3.4 1.4-4.6-1.6.5-2.9 1.7-3.6 3.2" /></>,
-  dragonborn: <><path d="M12 4c3.4 0 6 2.2 6 5 0 3.6-2.6 6.4-6 8.6-3.4-2.2-6-5-6-8.6 0-2.8 2.6-5 6-5Z" /><path d="M9.6 9h.01M14.4 9h.01" /><path d="M6 6.5 3.4 4.4M18 6.5l2.6-2.1" /></>,
-  custom: <><circle cx="12" cy="12" r="8.6" /><path d="M12 8v5" /><path d="M12 16h.01" /></>,
-}
-
-function SpeciesEmblem({ speciesId, label }: { speciesId: string; label: string }) {
-  const [failed, setFailed] = useState(false)
-  const glyph = SPECIES_EMBLEMS[speciesId]
-  if (!failed) {
-    return <span className="species-art">
-      <img
-        src={`/assets/species/${speciesId}.png`}
-        alt=""
-        aria-hidden="true"
-        loading="lazy"
-        onError={() => setFailed(true)}
-      />
-    </span>
-  }
-  return <span className="species-art">
-    {glyph
-      ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ width: '100%', height: '100%', color: '#c8a06a', padding: 12 }}>{glyph}</svg>
-      : <span>{label.slice(0, 2).toLocaleUpperCase('ru')}</span>}
-  </span>
-}
-
-function ClassEmblem({ classId }: { classId: string }) {
-  const [failed, setFailed] = useState(false)
-  const glyph = CLASS_EMBLEMS[classId]
-  return <span className="class-emblem" aria-hidden="true">
-    {!failed
-      ? <img src={`/assets/ui/class-icons/${classId}.webp`} alt="" loading="eager" decoding="async" onError={() => setFailed(true)} />
-      : glyph
-        ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">{glyph}</svg>
-        : null}
-  </span>
-}
 
 /** Ведущая характеристика класса — куда случайный герой кладёт лучшее значение. */
 const PRIMARY_ABILITY: Record<string, 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha'> = {
@@ -1264,39 +1145,71 @@ export function CharacterCreationWizard({
       : 'Скорость определяется видом. Предыстория редакции 2024 даёт прибавки к характеристикам, два владения навыками, инструмент и черту происхождения.'}</p>
   </>
 
+  /* Правая панель — подробности текущего шага; итог героя целиком живёт на
+     последнем шаге. Пока у шага нет своей панели, здесь краткий итог. */
+  const renderAside = (): ReactNode => <>
+    <span className="hw-kicker">ИТОГ ГЕРОЯ</span>
+    <h3 className="hw-aside-title">{draft.character.trim() || 'Безымянный герой'}</h3>
+    <dl className="hw-facts">
+      <dt>Класс</dt><dd>{classOption?.label ?? '—'}</dd>
+      <dt>Раса</dt><dd>{selectedSpecies || '—'}</dd>
+      <dt>Предыстория</dt><dd>{selectedBackground?.name ?? '—'}</dd>
+      <dt>Характеристики</dt><dd>{abilityIds.map((ability) => `${abilityShortLabels[ability]} ${draft.abilities[ability] ? draft.abilities[ability] + originBonusFor(ability) : '—'}`).join(' · ')}</dd>
+      <dt>Снаряжение</dt><dd>{starterGroups.flatMap((group) => group.options.filter((option) => (draft.starterEquipmentChoices[group.id] ?? []).includes(option.id)).map((option) => option.label)).join(', ') || 'серверный набор'}</dd>
+    </dl>
+  </>
+
+  const rulesetLabel = catalog.ruleset_id === 'dnd_5e_2014' ? 'D&D 5E 2014' : 'D&D 2024'
+  const currentIssue = validateStep()
+  const nextStepEntry = steps[currentStepIndex + 1]
+  const progress = Math.round(((currentStepIndex + 1) / steps.length) * 100)
+  /** Под названием шага в колонке — уже сделанный выбор или то, что предстоит. */
+  const stepSummary = (id: CreationStepId, reached: boolean): string => {
+    if (id === 'class') return classOption?.label ?? 'не выбран'
+    if (id === 'race' || id === 'subrace') return selectedSpecies || 'не выбрана'
+    if (id === 'background') return selectedBackground?.name ?? 'не выбрана'
+    if (id === 'abilities') return reached && abilityIds.every((ability) => draft.abilities[ability])
+      ? abilityIds.filter((ability) => classKeyAbilities.includes(ability) || ability === 'con').slice(0, 3).map((ability) => `${abilityShortLabels[ability]} ${finalAbilities[ability]}`).join(' · ')
+      : 'не распределены'
+    if (id === 'identity') return draft.character.trim() || 'имя и проверка'
+    return steps.find((entry) => entry.id === id)?.description ?? ''
+  }
+
   return (
     <div className="character-creation-backdrop">
-      <section className="character-creation-wizard" role="dialog" aria-modal="true" aria-labelledby="character-creation-title">
-        <header>
-          <div><Sparkles size={22} /><span><small>МЕСТО ГЕРОЯ · {slotLabel}</small><h2 id="character-creation-title">Создание персонажа</h2></span></div>
-          {/* Мастер закрывается всегда. Обязательность героя держит сервер:
-              без листа он не примет ход, и об этом сказано подсказкой ниже. */}
-          <button type="button" onClick={onClose} aria-label="Закрыть мастер" title="Закрыть"><X size={20} /></button>
+      <section className="hero-wizard" role="dialog" aria-modal="true" aria-labelledby="character-creation-title">
+        <header className="hw-header">
+          <div>
+            <span className="hw-kicker">МЕСТО ГЕРОЯ {slotLabel} · {rulesetLabel}</span>
+            <h2 id="character-creation-title">Создание персонажа</h2>
+          </div>
+          <div className="hw-header-side">
+            <div className="hw-progress">
+              <span aria-live="polite">Шаг {currentStepIndex + 1} из {steps.length} · {currentIssue ? 'нужно выбрать' : 'готово'}</span>
+              <div className="hw-progress-track" aria-hidden="true"><i style={{ width: `${progress}%` }} /></div>
+            </div>
+            {/* Мастер закрывается всегда. Обязательность героя держит сервер:
+                без листа он не примет ход, и об этом сказано подсказкой ниже. */}
+            <button type="button" className="hw-icon-button" onClick={onClose} aria-label="Закрыть мастер" title="Закрыть"><X size={18} /></button>
+          </div>
         </header>
-        <nav aria-label="Шаги создания персонажа">
+        <nav className="hw-steps" aria-label="Шаги создания персонажа">
           {steps.map((entry, index) => {
             const subraceShortcut = entry.id === 'subrace' && currentStep === 'race' && hasSubraceStep
             // Галочка — только у шагов до первого незавершённого: после смены
             // класса сброшенные навыки и заклинания не прячутся за «готово».
             const verified = firstIncompleteIndex < 0 || index < firstIncompleteIndex
             const attention = index === firstIncompleteIndex && index < furthestStepIndex && entry.id !== currentStep
-            return <button type="button" key={entry.id} className={entry.id === currentStep ? 'active' : attention ? 'attention' : index <= furthestStepIndex ? 'complete' : ''} aria-current={entry.id === currentStep ? 'step' : undefined} title={attention ? validateStepFor(entry.id) : undefined} disabled={index > furthestStepIndex && !subraceShortcut} onClick={() => { setStep(entry.id); if (subraceShortcut) setFurthestStep(entry.id) }}><i>{attention ? '!' : index < furthestStepIndex && verified ? <Check size={12} /> : index + 1}</i><span><b>{entry.title}</b><small>{attention ? 'Нужно завершить выбор' : entry.description}</small></span></button>
+            const done = index < furthestStepIndex && verified
+            const state = entry.id === currentStep ? 'current' : attention ? 'attention' : done ? 'done' : 'ahead'
+            return <button type="button" key={entry.id} className={`hw-step ${state}`} aria-current={entry.id === currentStep ? 'step' : undefined} title={attention ? validateStepFor(entry.id) : undefined} disabled={index > furthestStepIndex && !subraceShortcut} onClick={() => { setError(''); setStep(entry.id); if (subraceShortcut) setFurthestStep(entry.id) }}>
+              <i aria-hidden="true">{attention ? '!' : done ? <Check size={13} /> : index + 1}</i>
+              <span><b>{entry.title}</b><small>{attention ? 'нужно внимание' : stepSummary(entry.id, index <= furthestStepIndex)}</small></span>
+            </button>
           })}
         </nav>
-        <main ref={mainRef}>
-          {rulesetId === 'dnd_5e_2014' && <p className="creation-ruleset-note"><ShieldCheck size={15} /><span><b>D&D 5e 2014.</b> Раса и подраса дают прибавки к характеристикам; предыстория — навыки, языки, инструменты, особенность и комплект снаряжения. Некоторые особенности расы и предыстории пока нужно отыгрывать словами: игра их запомнит, но сама не применит.</span></p>}
-          <aside className="creation-summary-rail" aria-label="Итог героя">
-            <small>ИТОГ ГЕРОЯ</small>
-            <h3>{draft.character.trim() || 'Безымянный герой'}</h3>
-            <dl>
-              <div><dt>Класс</dt><dd>{classOption?.label ?? '—'}</dd></div>
-              <div><dt>Раса</dt><dd>{selectedSpecies || '—'}</dd></div>
-              <div><dt>Предыстория</dt><dd>{selectedBackground?.name ?? '—'}</dd></div>
-              <div><dt>Характеристики</dt><dd>{abilityIds.map((ability) => `${abilityShortLabels[ability]} ${draft.abilities[ability] ? draft.abilities[ability] + originBonusFor(ability) : '—'}`).join(' · ')}</dd></div>
-              <div><dt>Расовые выборы</dt><dd>{speciesChoiceGroups.flatMap((group) => group.options.filter((option) => (draft.speciesChoices[group.id] ?? []).includes(option.id)).map((option) => option.label)).join(', ') || 'нет'}</dd></div>
-              <div><dt>Снаряжение</dt><dd>{starterGroups.flatMap((group) => group.options.filter((option) => (draft.starterEquipmentChoices[group.id] ?? []).includes(option.id)).map((option) => option.label)).join(', ') || 'серверный набор'}</dd></div>
-            </dl>
-          </aside>
+        <div className="hw-stage">
+        <main ref={mainRef} className="hw-main">
           {/* Английский `entry.id` здесь раньше печатался игроку как есть. */}
           {currentStep === 'class' && pilotEnabled && pilotBuilds.length > 0 && player.characterSetupRequired && <section className="pilot-build-picker" aria-label="Готовые листы первой партии">
             <header><b>Готовый лист для первой партии</b><span>Асстохан · {astohanPilotTargetLevel}-й уровень · только проверенные действия</span></header>
@@ -1595,7 +1508,7 @@ export function CharacterCreationWizard({
                 onClick={() => patch('backgroundReplacementSkills', toggleBounded(replacementSkills, skill.id, replacementCount))}
               ><Check size={13} />{skill.name}</button>)}</div>
             </section>}
-            {featureGroups.map((group) => <section key={group.id}><header><span>{group.name}</span><b>{group.options.filter((option) => draft.selectedFeatureIds.includes(option.id)).length}/{group.choiceCount}</b></header><div>{group.options.map((option) => <button key={option.id} type="button" aria-pressed={draft.selectedFeatureIds.includes(option.id)} className={draft.selectedFeatureIds.includes(option.id) ? 'selected' : ''} aria-label={FEATURE_HINTS[option.id] ? `${option.name}: ${FEATURE_HINTS[option.id]}` : option.name} title={FEATURE_HINTS[option.id]} onClick={() => toggleFeature(group, option.id)}><Check size={13} />{option.name}{FEATURE_HINTS[option.id] && <small>{FEATURE_HINTS[option.id]}</small>}</button>)}</div></section>)}
+            {featureGroups.map((group) => <section key={group.id}><header><span>{group.name}</span><b>{group.options.filter((option) => draft.selectedFeatureIds.includes(option.id)).length}/{group.choiceCount}</b></header><div>{group.options.map((option) => <button key={option.id} type="button" aria-pressed={draft.selectedFeatureIds.includes(option.id)} className={draft.selectedFeatureIds.includes(option.id) ? 'selected' : ''} aria-label={FIGHTING_STYLE_COPY[option.id] ? `${option.name}: ${FIGHTING_STYLE_COPY[option.id]}` : option.name} title={FIGHTING_STYLE_COPY[option.id]} onClick={() => toggleFeature(group, option.id)}><Check size={13} />{option.name}{FIGHTING_STYLE_COPY[option.id] && <small>{FIGHTING_STYLE_COPY[option.id]}</small>}</button>)}</div></section>)}
             {/* Классовые выборы PHB идут после навыков: мастерство плута
                 выбирается из уже взятых владений, а прежде стояло выше них. */}
             {catalog.phb && <PhbCharacterOptions catalog={catalog.phb} classId={draft.classId} subclass={draft.subclass}
@@ -1719,31 +1632,33 @@ export function CharacterCreationWizard({
             <label><span>Предыстория и личный мотив</span><textarea aria-label="Предыстория и личный мотив" value={draft.backstory} onChange={(event) => patch('backstory', event.target.value)} maxLength={8000} rows={6} /></label>
           </div>}
         </main>
-        <footer>
-          <div className={error ? 'creation-error' : ''} role={error ? 'alert' : undefined}>
+        <aside className="hw-aside" aria-label="Подробности шага">{renderAside()}</aside>
+        </div>
+        <footer className="hw-footer">
+          <div className={`hw-footer-note${error ? ' error' : ''}`} role={error ? 'alert' : undefined}>
             {/* Обещание «вернуться позже» даётся, только когда черновику есть
                 где лежать (плейтест 2026-10-04, OB-01). */}
             {error || (required
               ? draftPersists
                 ? 'Пока герой не создан, ходить он не может. Мастер можно закрыть и вернуться позже: выбор сохранится в этой вкладке до создания героя.'
                 : 'Пока герой не создан, ходить он не может. Браузер не даёт сохранить черновик: если закрыть мастер, выбор придётся начать заново.'
-              : '')}
+              : currentIssue || (draftPersists ? 'Выбор сохраняется в этой вкладке — мастер можно закрыть и вернуться.' : ''))}
           </div>
-          <span>
+          <div className="hw-footer-actions">
             {/* Готовый герой одним нажатием: заполняет все шаги валидными
                 значениями, дальше их можно править вручную. */}
             <button
-              className="creation-roll"
+              className="hw-btn dashed"
               disabled={busy}
               title="Заполнить все шаги случайным, но корректным героем"
               type="button"
               onClick={rollRandomHero}
-            ><Sparkles size={15} />Случайный герой</button>
-            <button type="button" disabled={currentStepIndex === 0 || busy} onClick={() => setStep((current) => steps[Math.max(0, steps.findIndex((entry) => entry.id === current) - 1)]?.id ?? current)}><ArrowLeft size={15} />Назад</button>
-            {currentStepIndex < steps.length - 1
-              ? <button type="button" className="primary" onClick={next}>Дальше<ArrowRight size={15} /></button>
-              : <button type="button" className="primary" disabled={busy} onClick={() => { void submit() }}><ShieldCheck size={15} />{busy ? (selectedPilotBuild ? 'Готовим лист…' : 'Создаём героя…') : 'Создать героя'}</button>}
-          </span>
+            >Случайный герой</button>
+            <button type="button" className="hw-btn" disabled={currentStepIndex === 0 || busy} onClick={() => { setError(''); setStep((current) => steps[Math.max(0, steps.findIndex((entry) => entry.id === current) - 1)]?.id ?? current) }}>Назад</button>
+            {nextStepEntry
+              ? <button type="button" className="hw-btn primary" onClick={next}>Дальше: {nextStepEntry.title.toLocaleLowerCase('ru')}</button>
+              : <button type="button" className="hw-btn primary" disabled={busy} onClick={() => { void submit() }}><ShieldCheck size={16} />{busy ? (selectedPilotBuild ? 'Готовим лист…' : 'Создаём героя…') : 'Создать героя'}</button>}
+          </div>
         </footer>
       </section>
     </div>

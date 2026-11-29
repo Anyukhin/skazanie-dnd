@@ -86,7 +86,61 @@ export function abilityPreview(input: {
   spellcastingAbility?: string | null
   primaryAbility?: string | null
   proficiency?: number
+  hitPointBonus?: number
+  initiativeBonus?: number
 }): AbilityPreview
+
+export function restoredStepId(step: string | null | undefined, stepIds: ReadonlyArray<string>): string | null
+
+export function assignByOrder(order: ReadonlyArray<string>, values: ReadonlyArray<number>, fallback?: number): Record<string, number>
+
+export function dropDuplicateClassSkills(classSkillIds: ReadonlyArray<string>, grantedElsewhere: Iterable<string>): string[]
+
+export function creationSkillSources(input: {
+  classSkillIds?: ReadonlyArray<string>
+  species?: { mechanics?: Record<string, unknown>; choice_groups?: ReadonlyArray<{ id: string; kind: string }> } | null
+  speciesChoices?: Readonly<Record<string, ReadonlyArray<string>>>
+  backgroundSkillIds?: ReadonlyArray<string>
+  replacementSkillIds?: ReadonlyArray<string>
+  classChoices?: Readonly<Record<string, unknown>>
+  feat?: { id: string; choices?: Readonly<Record<string, unknown>> } | null
+}): { class: string[]; species: string[]; background: string[]; other: string[] }
+
+export interface SkillBonus {
+  ability: string
+  proficient: boolean
+  expertise: boolean
+  total: number
+  sources: string[]
+}
+
+export function skillBonusPreview(input: {
+  abilities: Readonly<Record<string, number>>
+  skills: ReadonlyArray<{ id: string; ability: string }>
+  sources: Readonly<Record<string, ReadonlyArray<string>>>
+  expertise?: ReadonlyArray<string>
+  proficiency?: number
+  passivePerceptionBonus?: number
+}): { skills: Record<string, SkillBonus>; passivePerception: number }
+
+export function magicStepAvailable(input: { cantripLimit: number; leveledSpellCount: number }): boolean
+
+export interface LoadoutWeapon {
+  id: string
+  name: string
+}
+
+export function splitLoadoutOptions(
+  options: ReadonlyArray<{
+    id: string
+    label: string
+    items?: ReadonlyArray<{ catalog_id?: string; name?: string; quantity?: number }>
+    narrative_items?: ReadonlyArray<{ name?: string; type?: string; quantity?: number }>
+  }>,
+): null | {
+  shield: Array<{ optionId: string; weapon: LoadoutWeapon }>
+  pair: Array<{ optionId: string; weapons: [LoadoutWeapon, LoadoutWeapon] }>
+}
 
 export function creationChecklist(
   steps: ReadonlyArray<{ id: string; title: string }>,
