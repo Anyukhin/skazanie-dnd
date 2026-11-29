@@ -61,15 +61,6 @@ pub fn treaty_terms_settled(state: &Value) -> bool {
     known(registry(state).and_then(|lines| lines.get("gedrik")).and_then(|gedrik| gedrik.get("outcome")), &GEDRIK_RECORDS).is_some()
 }
 
-/// Дала ли развилка вещь этого каталога (награда исхода линии).
-pub fn line_reward_granted(state: &Value, catalog_id: &str) -> bool {
-    registry(state)
-        .and_then(|lines| lines.get("lomar"))
-        .and_then(|lomar| lomar.get("reward_catalog_id"))
-        .and_then(Value::as_str)
-        .is_some_and(|granted| granted == catalog_id)
-}
-
 fn object(value: Option<&Value>) -> Map<String, Value> {
     match value {
         Some(Value::Object(map)) => map.clone(),
@@ -117,6 +108,7 @@ pub fn apply_scenario_lines_event(state: &mut Value, event: &Value) {
                     let mut wergild = object(lines.get("wergild"));
                     wergild.insert("due_cp".into(), json!(due));
                     wergild.insert("oath".into(), json!(js::is_true(payload.get("oath"))));
+                    wergild.insert("promised_cp".into(), json!(js::safe_int(payload.get("promised_cp"), 0).max(0)));
                     wergild.entry("paid_cp").or_insert(json!(0));
                     lines.insert("wergild".into(), Value::Object(wergild));
                 }

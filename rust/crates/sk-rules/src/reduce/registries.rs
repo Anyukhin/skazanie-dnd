@@ -90,13 +90,13 @@ fn scenario_knight(state: &mut Value, event: &Value) -> Reduced {
 
 /// Шаг Rust без строки JS (план Асстохана, 5.1 и 5.2): исходы развилок линий
 /// (`sk_scenario::line_outcomes`). Реестр `scenario_lines` пишут только новые
-/// события развилок; вира, списанная с героя, ставит его кошель
-/// `currency_after` тем же путём, что кошель короля (`set_hero_currency`).
+/// события развилок; вира, списанная с героя, ставит его кошелёк и пишет
+/// торговый журнал тем же путём, что взятка (`scenario_wergild_paid`).
 fn scenario_lines(state: &mut Value, event: &Value) -> Reduced {
     use sk_scenario::line_outcomes::{apply_scenario_lines_event, SCENARIO_WERGILD_PAID_EVENT};
     if event.get("event_type").and_then(Value::as_str) == Some(SCENARIO_WERGILD_PAID_EVENT) {
         if let Ok(paid) = serde_json::from_value::<sk_core::Event>(event.clone()) {
-            super::social::set_hero_currency(state, &paid);
+            super::social::scenario_wergild_paid(state, &paid)?;
         }
     }
     apply_scenario_lines_event(state, event);

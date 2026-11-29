@@ -77,6 +77,8 @@ pub const PLAYER_LETTER_COMMANDS: &[&str] = &sets::COURIER_LETTER_COMMAND_TYPES;
 pub const PLAYER_BLESSING_COMMANDS: &[&str] = &sets::BLESSING_COMMAND_TYPES;
 /// Вариант авторского разговора (`DIALOGUE_COMMAND_TYPE`).
 pub const PLAYER_DIALOGUE_COMMANDS: &[&str] = &[sets::DIALOGUE_COMMAND_TYPE];
+/// Развилка линии сценария (план Асстохана, 5.1; Rust, у JS набора нет).
+pub const PLAYER_SCENARIO_LINE_COMMANDS: &[&str] = &[sk_scenario::scenario_lines::LINE_COMMAND_TYPE];
 /// Жизненный цикл торговца — только отдельный маршрут администратора.
 pub const ADMIN_MERCHANT_LIFECYCLE_COMMANDS: &[&str] = &["CreateMerchant", "ConfigureMerchant", "RestockMerchant", "MoveMerchant", "SetMerchantAvailability"];
 /// Переход сцены — только серверный контур Директора.
@@ -1096,6 +1098,27 @@ pub fn sanitize_player_dialogue_command(caller: &Caller<'_>, state: &Value, inpu
     let mut command = head_of(kind, actor);
     put(&mut command, "npc_id", trimmed(nn(get(source, "npc_id"), get(source, "npcId")), 120));
     put(&mut command, "option_id", trimmed(nn(get(source, "option_id"), get(source, "optionId")), 80));
+    put(&mut command, "server_authoritative", true);
+    put_expected(&mut command, input);
+    Ok(Value::Object(command))
+}
+
+/// Развилка линии сценария (план Асстохана, 5.1): из запроса — только линия
+/// и выбор; место, просьбу мага и исход проверяет Rules Engine.
+pub fn sanitize_player_scenario_line_command(caller: &Caller<'_>, state: &Value, input: &Value) -> GuardResult<Value> {
+    let spec = Simple {
+        set: PLAYER_SCENARIO_LINE_COMMANDS,
+        forbidden: "Команда не относится к развилке сюжета",
+        fields: &["line_id", "lineId", "choice"],
+        unknown_prefix: "Команда развилки содержит запрещённые поля",
+        unknown_code: "SCENARIO_LINE_COMMAND_UNKNOWN_FIELD",
+        actor_message: "Решать на развилке можно только своим героем",
+    };
+    let (kind, actor) = simple_checks(&spec, caller, state, input)?;
+    let source = Some(input);
+    let mut command = head_of(kind, actor);
+    put(&mut command, "line_id", trimmed(nn(get(source, "line_id"), get(source, "lineId")), 40));
+    put(&mut command, "choice", trimmed(get(source, "choice"), 40));
     put(&mut command, "server_authoritative", true);
     put_expected(&mut command, input);
     Ok(Value::Object(command))

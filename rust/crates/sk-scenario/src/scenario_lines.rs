@@ -175,6 +175,9 @@ fn validate_treaty_terms(terms: &Value, place: &str, location_ids: &HashSet<Stri
     if text_len(field(wergild, "short_text")) < 20 {
         return invalid(format!("{place}/wergild: ответ при нехватке денег"));
     }
+    if !int_in(field(wergild, "oath_deadline_minutes"), 60, 525_600) || text_len(field(wergild, "promise_text")) < 20 {
+        return invalid(format!("{place}/wergild: срок клятвы (60–525 600 минут) и её слова"));
+    }
     Ok(())
 }
 
@@ -251,4 +254,71 @@ pub fn line_arrival_text(state: &Value, location_id: &str) -> Option<String> {
         .and_then(|arrival| arrival.get("text"))
         .and_then(Value::as_str)
         .map(str::to_string)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    const CATALOG: &str = include_str!("../../../../data/campaign-scenarios-v1.json");
+
+    fn astohan(registry: Value) -> Value {
+        json!({
+            "campaignConcept": { "arc": { "version": "skazanie:scenario-arc-v1", "scenario_id": "astohan-dragon-hunt", "scenario_version": 1 } },
+            "scenario_lines": registry,
+        })
+    }
+
+    /// Копия каталога с правкой раздела сценария и её ошибка разбора.
+    fn broken(edit: impl FnOnce(&mut Value)) -> String {
+        let mut raw: Value = serde_json::from_str(CATALOG).expect("каталог");
+        edit(&mut raw["scenarios"][0]);
+        crate::campaign_scenario::parse_scenario_catalog(&raw.to_string()).err().map(|error| error.to_string()).unwrap_or_default()
+    }
+
+    fn treaty_terms(scenario: &mut Value) -> &mut Value {
+        let beats = scenario["beats"].as_array_mut().expect("узлы");
+        let finale = beats.iter_mut().find(|beat| beat["kind"] == "finale").expect("финал");
+        &mut finale["treaty"]["terms"]
+    }
+
+    #[test]
+    fn broken_lines_and_terms_are_refused_with_their_path() {
+        assert_eq!(broken(|_| {}), "");
+        assert!(broken(|s| s["lines"]["lomar"]["dissuade"]["clue"] = json!("no-such-clue")).ends_with("lines/lomar/dissuade: тайна сценария и флаг разговора"));
+        assert!(broken(|s| s["lines"]["lomar"]["barrier"]["location_id"] = json!("astohan-nowhere")).contains("lines/lomar/barrier"));
+        assert!(broken(|s| {
+            s["lines"]["lomar"]["outcomes"].as_object_mut().expect("исходы").shift_remove("defeated");
+        })
+        .contains("исходы — ровно"));
+        assert!(broken(|s| s["lines"]["lomar"]["outcomes"]["dissuaded"]["hidden_route"] = json!("ajar")).contains("тайный ход — open или closed"));
+        assert!(broken(|s| s["lines"]["lomar"]["outcomes"]["barrier_broken"]["ward_rounds"] = json!(0)).contains("срок оберега"));
+        assert!(broken(|s| s["lines"]["lomar"]["outcomes"]["defeated"]["reward"]["catalog_id"] = json!("Кольцо")).contains("награда — запись каталога"));
+        assert!(broken(|s| s["lines"]["lomar"]["outcomes"]["defeated"]["facts"] = json!([])).contains("список мест пуст"));
+        assert!(broken(|s| treaty_terms(s)["wergild"]["oath_cp"] = json!(100_000)).contains("сумма с клятвой — меньше полной виры"));
+        assert!(broken(|s| treaty_terms(s)["gedrik"]["camp"]["location_id"] = json!("astohan-nowhere")).contains("gedrik/camp"));
+        assert!(broken(|s| treaty_terms(s)["gedrik"]["gone_text"] = json!("кратко")).contains("gone_text"));
+        // Разделы необязательны: сценарий без них — прежний.
+        assert_eq!(
+            broken(|s| {
+                s.as_object_mut().expect("сценарий").shift_remove("lines");
+                treaty_terms(s).take();
+            }),
+            ""
+        );
+    }
+
+    #[test]
+    fn the_outcome_reads_the_route_ward_and_arrival() {
+        let none = astohan(Value::Null);
+        assert_eq!((lomar_hidden_route_open(&none), lomar_ward_rounds(&none), line_arrival_text(&none, "astohan-wild-forest")), (None, None, None));
+        let broken = astohan(json!({ "schema_version": 1, "lomar": { "outcome": "barrier_broken" } }));
+        assert_eq!(lomar_hidden_route_open(&broken), Some(false));
+        assert_eq!(lomar_ward_rounds(&broken), Some(100));
+        assert!(line_arrival_text(&broken, "astohan-wild-forest").is_some_and(|text| text.chars().count() >= 40), "лес встречает отряд по исходу");
+        let defeated = astohan(json!({ "schema_version": 1, "lomar": { "outcome": "defeated" } }));
+        assert_eq!((lomar_hidden_route_open(&defeated), lomar_ward_rounds(&defeated)), (Some(true), None));
+        assert!(line_arrival_text(&defeated, "astohan-lomar-tower").is_some(), "пустая башня");
+    }
 }
