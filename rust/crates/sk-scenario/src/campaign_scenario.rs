@@ -624,6 +624,7 @@ fn validate_scenario(scenario: &Value) -> Result<(), String> {
             outcomes.push(outcome);
         }
     }
+    crate::scenario_epilogue::validate_epilogue_parts(endings, &sid)?;
     Ok(())
 }
 
@@ -1110,7 +1111,7 @@ fn ids_include(list: Option<&Value>, value: Option<&Value>) -> bool {
     array(list).iter().any(|entry| string_of(Some(entry)) == *wanted)
 }
 
-fn npc_defeated(state: &Value, npc_id: Option<&Value>) -> bool {
+pub(crate) fn npc_defeated(state: &Value, npc_id: Option<&Value>) -> bool {
     let vitals = field(state.get("npc_world"), "vitals");
     if js::is_false(field(field(vitals, &string_of(npc_id)), "alive")) {
         return true;
