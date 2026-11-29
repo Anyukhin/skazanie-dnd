@@ -124,11 +124,10 @@ test('обещание и поступок 3.4 в одной реплике: п�
   assert.equal(promises.length, 1, JSON.stringify(promises))
   assert.equal(promises[0].npc_id, OREN)
 
-  // «Обещаю привести стражу, если скажешь…» — обещание записано один раз, а
-  // проверка разговора, если слова её просят, та же, что без обещания.
+  // «Обещаю привести стражу, если скажешь…» — слова проверки не просят (как и
+  // без обещания: `free_reply_social_skill` их не читает), обещание записано один раз.
   const guard = await say('lucky', 'Обещаю привести стражу, если скажешь, кто листал журнал', 'word-and-ask')
-  const guardCheck = socialCheck(guard.mechanics)
-  if (guardCheck) assert.equal(guardCheck.payload.social_check.npc_id, OREN)
+  assert.equal(socialCheck(guard.mechanics), undefined, String(guard.narration))
   promises = await promisesIn()
   assert.equal(promises.length, 2, JSON.stringify(promises))
   assert.equal(promises[1].text, 'привести стражу, если скажешь, кто листал журнал')
@@ -138,13 +137,30 @@ test('обещание и поступок 3.4 в одной реплике: п�
   assert.equal(socialCheck(threat.mechanics)?.payload.skill, 'intimidation', String(threat.narration))
   assert.equal((await promisesIn()).length, 2, 'угроза — не обещание')
 
-  // Обещание словами не даёт бонуса проверке: СЛ Убеждения Орена — карточная.
-  const plain = await say('unlucky', 'Обещаю Орену Фалю помочь архиву, если пустит меня в архив', 'promise-persuade')
-  const plainCheck = socialCheck(plain.mechanics)
-  if (plainCheck) {
-    const event = (await journal()).events.find((entry) => entry.payload?.social_check?.check_id === plainCheck.payload.social_check.check_id)
-    assert.ok((event?.payload?.difficulty ?? 13) >= 13, 'обещание СЛ не снижает')
-    assert.equal(plainCheck.payload.success, false)
-    assert.equal((await promisesIn()).length, 2, 'проваленная проверка обещания не записывает')
+  // Обещание не даёт выгоды проверке: СЛ Убеждения карточная (13), «обещаю
+  // заплатить потом» — не взятка, провал обещания не записывает.
+  const dcOf = async (check) => {
+    const event = (await journal()).events.find((entry) => entry.payload?.social_check?.check_id === check.payload.social_check.check_id)
+    return event?.payload?.social_check?.difficulty ?? event?.payload?.difficulty
   }
+  const failed = await say('unlucky', 'Убеждаю Орена Фаля пустить меня в архив и обещаю вернуть книги к вечеру', 'persuade-promise-fail')
+  const failedCheck = socialCheck(failed.mechanics)
+  assert.equal(failedCheck?.payload.skill, 'persuasion', String(failed.narration))
+  assert.equal(failedCheck.payload.success, false)
+  assert.equal(await dcOf(failedCheck), 13, 'обещание СЛ не снижает')
+  assert.equal((await promisesIn()).length, 2, 'проваленная проверка обещания не записывает')
+  const later = await say('lucky', 'Убеждаю Орена Фаля пустить меня в архив, обещаю заплатить пять золотых потом', 'persuade-pay-later')
+  const laterCheck = socialCheck(later.mechanics)
+  assert.equal(laterCheck?.payload.skill, 'persuasion', String(later.narration))
+  assert.equal(await dcOf(laterCheck), 13, '«заплачу потом» — не подкуп')
+  assert.deepEqual(ofType(later.mechanics, 'NpcBribeOffered'), [], 'монеты не списаны')
+  promises = await promisesIn()
+  assert.equal(promises.length, 3, 'удачная проверка — обещание записано один раз')
+  assert.equal(promises[2].text, 'заплатить пять золотых потом')
+
+  // Исполнение словами не объявляется: обещание остаётся в силе.
+  await say('lucky', 'Я исполнил обещание и привёл стражу, Орен', 'claim-fulfilled')
+  const state = (await journal()).state
+  assert.ok(state.social.promises.every((promise) => promise.status === 'open'), JSON.stringify(state.social.promises.map((promise) => promise.status)))
+  assert.deepEqual(ofType((await journal()).events, 'NpcPromiseResolved'), [], 'ни статуса «исполнено», ни сдвига отношения')
 })

@@ -153,13 +153,24 @@ fn single_coin(word: &str) -> bool {
     text::test(re!(r"^(?:монету|монетку|монетой|монеткой|серебрушку|серебрушкой|серебряк|серебряком|медяк|медяком|медяшку|медяшкой)$", "u"), word)
 }
 
+/// Плата обещана на будущее («обещаю заплатить», «отдам потом») — слово
+/// (план Асстохана, 4.4), а не подкуп: монеты не списываются, СЛ не
+/// сдвигается.
+pub fn promised_payment(message: &str) -> bool {
+    text::test(
+        re!(r"(?<![\p{L}\p{M}])(?:обещаю|клянусь|зарекаюсь|даю\s+(?:тебе\s+|вам\s+|честное\s+)?слово)[^.!?]{0,40}?(?<![\p{L}\p{M}])(?:заплатить|отдать|дать|вручить|положить|предложить|приплатить|отсыпать)(?![\p{L}\p{M}])|(?<![\p{L}\p{M}])(?:заплачу|отдам|дам|приплачу)(?![\p{L}\p{M}])[^.!?]{0,40}(?<![\p{L}\p{M}])(?:потом|позже|после|завтра|когда)(?![\p{L}\p{M}])", "iu"),
+        &fold(message),
+    )
+}
+
 /// Сколько монет протянуто собеседнику в реплике (`даю Ларсу пять золотых`,
 /// `кладу 5 зм`, `сую десять монет`). Монета без металла — золотая, как цены
 /// D&D. Нужны глагол передачи и число (или одна монета словом); плата за
-/// переправу, ночлег или товар — торговля, а не подкуп. `None` — суммы нет.
+/// переправу, ночлег или товар — торговля, а не подкуп; обещанная на будущее
+/// плата ([`promised_payment`]) — тоже. `None` — суммы нет.
 pub fn named_coin_offer(message: &str) -> Option<CoinOffer> {
     let operative = affirmative(message);
-    if !text::test(giving_verb(), &operative) || text::test(service_payment(), &operative) {
+    if !text::test(giving_verb(), &operative) || text::test(service_payment(), &operative) || promised_payment(message) {
         return None;
     }
     let words = text::find_all(re!(r"\d+|[\p{L}\p{M}]+", "gu"), &operative);
@@ -295,6 +306,19 @@ pub fn build_social_outcome_policy(params: &Value) -> Option<Value> {
     let memory = crate::social_memory::npc_memory_of_hero(state, &js::s(get(Some(or_empty(params)), "npcId")), &js::s(get(Some(or_empty(params)), "heroId")));
     let prior = named.map(|_| memory.bribes_given_cp).unwrap_or(0);
     let mut policy = policy_for_skill(params, skill, named.map(|amount| amount + prior))?;
+    // План Асстохана, 4.4: обещанная плата — слово, а не взятка: ступени по
+    // словам («золотых») нет, СЛ без её сдвига.
+    if promised_payment(&message) {
+        if let Some(map) = policy.as_object_mut() {
+            if let Some(bribe) = map.shift_remove("bribe") {
+                let shift = js::number(bribe.get("dc_shift"));
+                let difficulty = js::number(map.get("difficulty"));
+                if shift.is_finite() {
+                    map.insert("difficulty".into(), js::num((difficulty - shift).max(1.0)));
+                }
+            }
+        }
+    }
     if let (Some(amount), Some(bribe)) = (named.filter(|_| prior > 0), policy.get_mut("bribe").and_then(Value::as_object_mut)) {
         bribe.insert("amount_cp".into(), Value::from(amount));
         bribe.insert("prior_cp".into(), Value::from(prior));

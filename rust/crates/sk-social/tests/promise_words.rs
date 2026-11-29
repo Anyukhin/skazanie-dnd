@@ -123,3 +123,20 @@ fn the_same_promise_is_recognised_in_other_words_order() {
     let words = hero_promise("Даю слово и пять золотых", &mittlayd(0), "Ларс").expect("слово");
     assert_eq!(words.text, "пять золотых");
 }
+
+#[test]
+fn promised_payment_is_a_word_not_a_bribe() {
+    use sk_social::social_words::{build_social_outcome_policy, named_coin_offer, promised_payment};
+    let state = mittlayd(0);
+    let policy = |message: &str| build_social_outcome_policy(&json!({ "state": state, "npcId": LARS, "heroId": "hero", "message": message, "turnId": "t1", "bribeReferenceCp": 2_000 }));
+    assert!(promised_payment("Обещаю заплатить пять золотых потом"));
+    assert!(promised_payment("Отдам тебе пять золотых завтра"));
+    assert!(!promised_payment("Даю Ларсу пять золотых"));
+    assert!(named_coin_offer("Обещаю Ларсу заплатить пять золотых завтра").is_none());
+    assert!(named_coin_offer("Даю Ларсу пять золотых").is_some(), "подкуп сейчас — прежний");
+    let plain = policy("Убеждаю Ларса рассказать, кто переправлялся").expect("убеждение");
+    let later = policy("Убеждаю Ларса рассказать, кто переправлялся, обещаю заплатить пять золотых потом").expect("убеждение");
+    assert!(later.get("bribe").is_none(), "{later}");
+    assert_eq!(later["difficulty"], plain["difficulty"], "обещанная плата СЛ не снижает");
+    assert!(policy("Обещаю Ларсу заплатить пять золотых завтра").is_none(), "одно обещание платы — не проверка разговора");
+}
