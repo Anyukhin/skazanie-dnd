@@ -65,6 +65,23 @@ fn feat_descriptions_are_full_rules_text() {
     assert!(joined("sentinel").contains("не имеющей этой черты"));
 }
 
+/// «Ведьмин снаряд» входит в список 1 круга волшебника PHB 2014, как у
+/// чародея и колдуна (решение владельца 2026-11-29); у жреца его нет.
+#[test]
+fn witch_bolt_is_a_phb_wizard_spell() {
+    let wizard = m::class_spell_list(&m::PHB_FIRST_LEVEL_SPELLS, "wizard").expect("список волшебника");
+    assert_eq!(wizard.len(), 30);
+    assert_eq!(wizard.last(), Some(&"witch-bolt"));
+    let card = json!({ "id": "witch-bolt", "level": 1, "classes": ["sorcerer", "warlock", "wizard"] });
+    let phb_hero = json!({ "creationBenefits": { "class": { "class_key": "wizard" } } });
+    for class_key in ["wizard", "sorcerer", "warlock"] {
+        assert!(m::is_class_spell_available(Some(&card), class_key, Some(&phb_hero)), "{class_key}");
+    }
+    assert!(!m::is_class_spell_available(Some(&card), "cleric", Some(&phb_hero)));
+    let initiate = m::resolve_character_creation_feat(Some(&json!("magic-initiate")), Some(&json!({ "class": "wizard", "cantrips": ["fire-bolt", "light"], "spell": "witch-bolt" })), None);
+    assert_eq!(initiate["ok"], json!(true), "{initiate}");
+}
+
 #[test]
 fn skilled_weapon_master_and_martial_adept_need_exact_choices() {
     let resolve = |id: &str, choices: Value| m::resolve_character_creation_feat(Some(&json!(id)), Some(&choices), None);
