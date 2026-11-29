@@ -212,6 +212,14 @@ fn complete_class_dynamic_groups(class_id: &str) -> Option<Value> {
     Some(groups)
 }
 
+/// Динамические группы, которые классы теряли со временем: по ним
+/// повторяются только записанные события. До 2026-11-29 волшебник выбирал
+/// любое простое оружие; журнал с таким выбором должен повторяться как
+/// записан, а новый выбор проверяется по текущим данным.
+fn recorded_complete_class_dynamic_groups(class_id: &str) -> Option<Value> {
+    (class_id == "wizard").then(|| json!({ "weapon": "simple" }))
+}
+
 /// `NARRATIVE_ITEM_DEFAULTS`: вес, тип и содержимое описательных вещей полного набора.
 static NARRATIVE_ITEM_DEFAULTS: LazyLock<Map<String, Value>> = LazyLock::new(|| {
     let value = json!({
@@ -934,10 +942,17 @@ fn effective_starter_option_signature(option: &Value) -> String {
 }
 
 fn merge_complete_class_profile(profile: Option<&Value>, public_catalog: bool) -> Option<Value> {
+    merge_complete_class_profile_as(profile, public_catalog, false)
+}
+
+/// `recorded` — повтор записанного события: класс, потерявший динамическую
+/// группу, раскрывает её по-прежнему (`recorded_complete_class_dynamic_groups`).
+fn merge_complete_class_profile_as(profile: Option<&Value>, public_catalog: bool, recorded: bool) -> Option<Value> {
     let class_id = field(profile, "class_id");
     let wanted = string(class_id);
     let stored = array(classic().get("complete_classes")).iter().find(|entry| template(entry.get("class_id")) == wanted);
-    let rules = coalesce(&[stored.and_then(|entry| entry.get("dynamic_groups"))]).cloned().or_else(|| complete_class_dynamic_groups(&template(class_id)));
+    let historical = if recorded { recorded_complete_class_dynamic_groups(&wanted) } else { None };
+    let rules = historical.or_else(|| coalesce(&[stored.and_then(|entry| entry.get("dynamic_groups"))]).cloned()).or_else(|| complete_class_dynamic_groups(&template(class_id)));
     let rules = match rules {
         Some(rules) if js::truthy(Some(&rules)) && js::truthy(profile) => rules,
         _ => return profile.filter(|profile| js::truthy(Some(profile))).cloned(),
@@ -1108,11 +1123,23 @@ fn resolve_group_choices(profile: &Value, choices: Option<&Value>, not_object: &
 /// selected_options, profile }` или `{ ok: false, reason }`. `choices = None` —
 /// аргумент не передан (`{}`).
 pub fn resolve_starter_equipment_choices(class_id: Option<&Value>, choices: Option<&Value>, ruleset_id: &str, complete: bool) -> Value {
+    resolve_starter_equipment_choices_as(class_id, choices, ruleset_id, complete, false)
+}
+
+/// То же для повтора записанного события: выбор, допустимый на момент
+/// записи, принимается и после сужения групп класса в данных
+/// (`recorded_complete_class_dynamic_groups`). Новые команды проверяются
+/// `resolve_starter_equipment_choices`.
+pub fn resolve_recorded_starter_equipment_choices(class_id: Option<&Value>, choices: Option<&Value>, ruleset_id: &str, complete: bool) -> Value {
+    resolve_starter_equipment_choices_as(class_id, choices, ruleset_id, complete, true)
+}
+
+fn resolve_starter_equipment_choices_as(class_id: Option<&Value>, choices: Option<&Value>, ruleset_id: &str, complete: bool, recorded: bool) -> Value {
     if ruleset_id != DND_2014_RULESET_ID {
         return json!({ "ok": true, "choices": {}, "selected_options": [], "profile": null });
     }
     let raw = classic_class_profile_by_string(class_id);
-    let Some(profile) = (if complete { merge_complete_class_profile(raw, false) } else { raw.cloned() }) else {
+    let Some(profile) = (if complete { merge_complete_class_profile_as(raw, false, recorded) } else { raw.cloned() }) else {
         return refusal("Для класса нет стартового набора 2014".into());
     };
     resolve_group_choices(&profile, choices, "starterEquipmentChoices должен быть объектом", |key| format!("Группа снаряжения {key} не принадлежит классу"))
@@ -1256,7 +1283,7 @@ fn hero_id_of(hero: Option<&Value>) -> String {
     }
 }
 
-fn classic_starter_inventory(hero: Option<&Value>, profile: &Value, policy_version: &Value, complete: bool) -> KitResult<Vec<Value>> {
+fn classic_starter_inventory(hero: Option<&Value>, profile: &Value, policy_version: &Value, complete: bool, recorded: bool) -> KitResult<Vec<Value>> {
     let hero_id = hero_id_of(hero);
     let mut class_items = Vec::new();
     if js::number(Some(policy_version)) < 2.0 {
@@ -1269,7 +1296,7 @@ fn classic_starter_inventory(hero: Option<&Value>, profile: &Value, policy_versi
             .cloned()
             .or_else(|| default_starter_equipment_choices(character_class, DND_2014_RULESET_ID, complete))
             .unwrap_or_else(js::obj);
-        let resolved = resolve_starter_equipment_choices(character_class, Some(&requested), DND_2014_RULESET_ID, complete);
+        let resolved = resolve_starter_equipment_choices_as(character_class, Some(&requested), DND_2014_RULESET_ID, complete, recorded);
         if !js::truthy(resolved.get("ok")) {
             return Err(StarterKitError::Type(string(resolved.get("reason"))));
         }
@@ -1346,11 +1373,14 @@ pub struct StarterKitOptions {
     pub starter_policy_id: Option<String>,
     /// Полный режим PHB 2014 (`complete === true`).
     pub complete: bool,
+    /// Повтор записанного события: выбор снаряжения проверяется как
+    /// `resolve_recorded_starter_equipment_choices`.
+    pub recorded: bool,
 }
 
 impl Default for StarterKitOptions {
     fn default() -> Self {
-        Self { ruleset_id: LEGACY_DEFAULT_RULESET_ID.into(), starter_policy_version: None, starter_policy_id: None, complete: false }
+        Self { ruleset_id: LEGACY_DEFAULT_RULESET_ID.into(), starter_policy_version: None, starter_policy_id: None, complete: false, recorded: false }
     }
 }
 
@@ -1367,7 +1397,7 @@ pub fn with_starter_kit(hero: Option<&Value>, options: &StarterKitOptions) -> Ki
     let hero_id = hero_id_of(hero);
     let use_complete = complete_mode_requested(hero, options.complete);
     let raw_classic_profile = classic_class_profile(class_or_profile);
-    let classic_profile = if use_complete { merge_complete_class_profile(raw_classic_profile, false) } else { raw_classic_profile.cloned() };
+    let classic_profile = if use_complete { merge_complete_class_profile_as(raw_classic_profile, false, options.recorded) } else { raw_classic_profile.cloned() };
     let selected_starter_choices = coalesce(&[path(hero, &["phbCreation", "classEquipmentChoices"]), field(hero, "starterEquipmentChoices")])
         .cloned()
         .or_else(|| default_starter_equipment_choices(class_or_profile, DND_2014_RULESET_ID, use_complete));
@@ -1403,7 +1433,7 @@ pub fn with_starter_kit(hero: Option<&Value>, options: &StarterKitOptions) -> Ki
                             }
                         }
                     }
-                    classic_starter_inventory(Some(&Value::Object(with_class)), classic_profile, &version, use_complete)?
+                    classic_starter_inventory(Some(&Value::Object(with_class)), classic_profile, &version, use_complete, options.recorded)?
                 }
                 None => vec![starter_weapon(&hero_id, weapon_key)],
             },

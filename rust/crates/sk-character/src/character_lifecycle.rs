@@ -20,7 +20,8 @@ use std::sync::LazyLock;
 use serde_json::{json, Map, Value};
 use sk_chargen::character_creation_wealth::{phb_starting_wealth_json, resolve_starting_purchases, starting_purchase_catalog, PHB_STARTING_WEALTH};
 use sk_chargen::starter_kit::{
-    complete_background_choices_for_hero, default_starter_equipment_choices, resolve_starter_equipment_choices, starter_equipment_catalog_for, starter_kit_2024_preview,
+    complete_background_choices_for_hero, default_starter_equipment_choices, resolve_recorded_starter_equipment_choices, resolve_starter_equipment_choices, starter_equipment_catalog_for,
+    starter_kit_2024_preview,
     validate_complete_background_choices, with_starter_kit, StarterKitError, StarterKitOptions, STARTER_KIT_2024_POLICY,
 };
 use sk_combat_content::combat_actions::{
@@ -2083,6 +2084,7 @@ fn apply_import(next: &Value, actor: &Value, payload: &Value, event_ruleset_id: 
             starter_policy_version: Some(defined(field("starter_equipment_policy_version")).cloned().unwrap_or_else(|| int(1))),
             starter_policy_id: field("starter_equipment_policy_id").and_then(Value::as_str).map(String::from),
             complete: false,
+            recorded: true,
         };
         updated = with_starter_kit(Some(&Value::Object(base)), &options)?;
         set_initials(&mut updated)?;
@@ -2244,7 +2246,8 @@ fn optional_text(value: Option<&Value>, field: &str, maximum: usize) -> Lifecycl
 pub struct ImportOptions<'a> {
     /// `rulesetId`; `None` — `LEGACY_DEFAULT_RULESET_ID`.
     pub ruleset_id: Option<&'a str>,
-    /// Повтор записанного события: прежние характеристики без политики.
+    /// Повтор записанного события: прежние характеристики без политики и
+    /// стартовое снаряжение, допустимое на момент записи.
     pub allow_legacy_ability_policy: bool,
     pub validate_creation_languages: bool,
     pub trusted_ability_roll: Option<&'a Value>,
@@ -2629,7 +2632,12 @@ pub fn parse_character_import(raw: Option<&Value>, options: &ImportOptions<'_>) 
     if !raw_starter_choices.is_object() {
         return invalid("starterEquipmentChoices должен быть объектом", "IMPORT_STARTER_EQUIPMENT_INVALID");
     }
-    let resolved_starter = resolve_starter_equipment_choices(Some(&json!(class_id)), Some(&raw_starter_choices), ruleset_id, phb_present);
+    // Повтор записанного события принимает выбор, допустимый на момент записи.
+    let resolved_starter = if options.allow_legacy_ability_policy {
+        resolve_recorded_starter_equipment_choices(Some(&json!(class_id)), Some(&raw_starter_choices), ruleset_id, phb_present)
+    } else {
+        resolve_starter_equipment_choices(Some(&json!(class_id)), Some(&raw_starter_choices), ruleset_id, phb_present)
+    };
     if !js::truthy(resolved_starter.get("ok")) {
         return invalid(js::s(resolved_starter.get("reason")), "IMPORT_STARTER_EQUIPMENT_INVALID");
     }

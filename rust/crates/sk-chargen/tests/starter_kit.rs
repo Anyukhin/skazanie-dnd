@@ -41,6 +41,7 @@ fn kit_options(options: Option<&Value>) -> StarterKitOptions {
         starter_policy_version: field("starterPolicyVersion").cloned(),
         starter_policy_id: field("starterPolicyId").and_then(Value::as_str).map(str::to_string),
         complete: js::is_true(field("complete")),
+        recorded: false,
     }
 }
 
@@ -286,7 +287,18 @@ fn wizard_weapon_is_quarterstaff_or_dagger_and_sorcerer_keeps_simple_weapons() {
             Err(StarterKitError::Type(message)) => assert!(message.contains("неизвестный вариант"), "{message}"),
             other => panic!("{weapon}: ожидался отказ, получено {other:?}"),
         }
+        // Повтор события, записанного до 2026-11-29, принимает прежний выбор.
+        let recorded = m::resolve_recorded_starter_equipment_choices(Some(&json!("wizard")), Some(&choices), RULESET_2014, true);
+        assert_eq!(recorded["ok"], true, "{weapon}: {recorded}");
+        let replayed = m::with_starter_kit(Some(&hero), &StarterKitOptions { recorded: true, ..options_2014() }).expect("прежний набор");
+        let catalog_id = format!("srd_5_2_1:{}", weapon.trim_start_matches("simple-weapon-"));
+        assert!(find(&replayed, |item| item["catalog_id"] == catalog_id).is_some(), "{weapon}");
     }
+    // Повтор не расширяет другие классы: у плута прежних вариантов не было.
+    let mut rogue = m::default_starter_equipment_choices(Some(&json!("rogue")), RULESET_2014, true).expect("выбор по умолчанию");
+    let first_group = rogue.as_object().and_then(|groups| groups.keys().next().cloned()).expect("группа");
+    rogue[&first_group] = json!(["simple-weapon-club"]);
+    assert_eq!(m::resolve_recorded_starter_equipment_choices(Some(&json!("rogue")), Some(&rogue), RULESET_2014, true)["ok"], false);
     let complete = catalog(true);
     let sorcerer = options(group(class_entry(&complete, "sorcerer"), "weapon"));
     assert!(sorcerer.iter().any(|option| option["id"] == "simple-weapon-club"));
