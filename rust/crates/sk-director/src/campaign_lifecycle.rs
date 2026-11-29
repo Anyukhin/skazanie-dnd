@@ -57,7 +57,7 @@ fn get<'a>(value: Option<&'a Value>, path: &[&str]) -> Option<&'a Value> {
 }
 
 /// `withoutTerminalPunctuation(value, maximum)`.
-fn without_terminal_punctuation(value: &str, maximum: usize) -> String {
+pub(crate) fn without_terminal_punctuation(value: &str, maximum: usize) -> String {
     let cleaned = clean_str(value, maximum);
     cleaned.trim_end_matches(['.', '!', '?', '…']).to_string()
 }
@@ -498,7 +498,7 @@ pub fn lifecycle_event_for_action(action: Option<&Value>, state: &Value, options
     }))
 }
 
-fn names(facts: &Value, status: &str) -> Vec<String> {
+pub(crate) fn names(facts: &Value, status: &str) -> Vec<String> {
     array(facts.get("heroes")).iter().filter(|hero| hero["status"] == status).map(|hero| js::s(hero.get("name"))).collect()
 }
 
@@ -575,10 +575,15 @@ pub fn treaty_ends_adventure(state: &Value) -> bool {
 }
 
 /// Авторский эпилог уже сохранённого исхода, выводимый в игровой комнате.
+/// Составной эпилог (план 5.3) записан в событии целиком — он и выводится;
+/// кампании, завершённые раньше, читаются прежним текстом развязки.
 pub fn authored_completed_epilogue(state: &Value) -> Option<String> {
     let lifecycle = get(Some(state), &["mechanics", "campaign_lifecycle"])?;
     if !matches!(lifecycle.get("status").and_then(Value::as_str), Some("completed" | "archived")) {
         return None;
+    }
+    if crate::scenario_epilogue::recorded_composed_epilogue(lifecycle) {
+        return lifecycle.get("epilogue").and_then(Value::as_str).filter(|text| !text.is_empty()).map(str::to_string);
     }
     let ending_id = get(Some(lifecycle), &["ending", "id"])?.as_str()?;
     let ending = scenario_ending(state)?;

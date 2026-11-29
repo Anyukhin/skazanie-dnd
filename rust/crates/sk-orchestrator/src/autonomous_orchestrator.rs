@@ -1504,10 +1504,15 @@ impl AutonomousCampaignOrchestrator {
         if !campaign_can_auto_complete(state)? {
             return Ok(None);
         }
-        // У авторской развязки есть готовый эпилог.
+        // У авторской развязки есть готовый эпилог: составной — из развязки и
+        // судеб линий (план 5.3), иначе прежний текст развязки.
+        let composed = sk_director::scenario_epilogue::scenario_campaign_epilogue(state);
         let ending = scenario_ending(state);
-        let authored = ending.as_ref().and_then(|ending| ending.get("epilogue")).and_then(Value::as_str).filter(|text| !text.is_empty());
-        let mut epilogue = str_value(authored.map(str::to_string).unwrap_or_else(|| build_deterministic_epilogue(state, None)));
+        let authored = match &composed {
+            Some(composed) => Some(composed.text.clone()),
+            None => ending.as_ref().and_then(|ending| ending.get("epilogue")).and_then(Value::as_str).filter(|text| !text.is_empty()).map(str::to_string),
+        };
+        let mut epilogue = str_value(authored.clone().unwrap_or_else(|| build_deterministic_epilogue(state, None)));
         let mut provider = str_value("deterministic");
         if let Some(narrator) = self.narrator.as_ref().filter(|_| authored.is_none()) {
             let brief = build_epilogue_narration_brief(state, None)?;
@@ -1553,11 +1558,11 @@ impl AutonomousCampaignOrchestrator {
             let committed = self.run(campaign_id, &format!("{idempotency_key}:campaign-arc"), &[object(command)])?;
             return Ok(Some(js::spread(&committed, json!({ "epilogue_provider": provider, "arc_advanced": true }))));
         }
-        let committed = self.run(
-            campaign_id,
-            &format!("{idempotency_key}:campaign-completion"),
-            &[json!({ "command_type": "CompleteCampaign", "reason": "main_thread_resolved_at_climax", "occurred_at": self.now_iso(), "epilogue": epilogue })],
-        )?;
+        let mut completion = json!({ "command_type": "CompleteCampaign", "reason": "main_thread_resolved_at_climax", "occurred_at": self.now_iso(), "epilogue": epilogue });
+        if let Some(composed) = &composed {
+            completion["epilogue_fact_keys"] = json!(composed.fact_keys);
+        }
+        let committed = self.run(campaign_id, &format!("{idempotency_key}:campaign-completion"), &[completion])?;
         Ok(Some(js::spread(&committed, json!({ "epilogue_provider": provider }))))
     }
 

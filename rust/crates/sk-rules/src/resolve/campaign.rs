@@ -132,6 +132,10 @@ pub fn complete_campaign(r: &mut Resolve<'_>) -> Flow {
     if let Some(epilogue) = r.command.get("epilogue") {
         payload.insert("epilogue".into(), epilogue.clone());
     }
+    // Составной эпилог сценария (план 5.3) несёт ключи фактов; старые команды — без них.
+    if let Some(keys) = r.command.get("epilogue_fact_keys") {
+        payload.insert("epilogue_fact_keys".into(), keys.clone());
+    }
     payload.insert("completion_policy".into(), json!("campaign-arc-completion-v1"));
     if let Some(ending) = ending {
         payload.insert("ending".into(), json!({ "id": field(&ending, "id"), "title": field(&ending, "title"), "outcome": field(&ending, "outcome") }));

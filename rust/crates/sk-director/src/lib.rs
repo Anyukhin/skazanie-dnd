@@ -21,3 +21,4 @@ pub mod campaign_lifecycle;
 pub mod director_scene_transition;
 pub mod loot_containers;
 pub mod scene_memory;
+pub mod scenario_epilogue;

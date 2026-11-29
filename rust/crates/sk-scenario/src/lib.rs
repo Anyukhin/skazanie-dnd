@@ -8,4 +8,5 @@ pub mod campaign_controls;
 pub mod campaign_scenario;
 pub mod director_requests;
 pub mod party_exit_intent;
+pub mod scenario_epilogue;
 mod util;
