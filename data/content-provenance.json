@@ -167,24 +167,24 @@
     },
     {
       "path": "data/character-creation-dnd-5e-2014.json",
-      "sha256": "5eb73a9a344bc0b79c550e8e5603e27ee295ada01316f924f4bee462be99fb17",
-      "size_bytes": 20626,
+      "sha256": "af2bf26a34d73e250dd5519c23f520cd05aee935db4dcd42a957105e35bcc8ad",
+      "size_bytes": 20680,
       "source_id": "dndsu-5e14-core",
       "rights_status": "project_license_required",
       "notes": "Структурированные механические факты рас, подрас, обязательных выборов и основных особенностей PHB 2014; полные тексты источника не включены."
     },
     {
       "path": "data/backgrounds-dnd-5e-2014.json",
-      "sha256": "cfa5bae70e6bae6ec3cb5c6d634689f342f5f12cebbee47b8df4cc16cfa694f4",
-      "size_bytes": 13784,
+      "sha256": "368651545aa2990106506772ef9e09441a8b6c121f130a1dd573bc7af01e7190",
+      "size_bytes": 14841,
       "source_id": "dndsu-5e14-core",
       "rights_status": "project_license_required",
       "notes": "Структурированные механические факты 13 предысторий PHB 2014; описания написаны для проекта."
     },
     {
       "path": "data/starter-equipment-dnd-5e-2014.json",
-      "sha256": "d4528b41b22a6c15c7a8c57bd40337c50f3f62d8c3acfb46605a0df405dac4a5",
-      "size_bytes": 44957,
+      "sha256": "36e244e9afe097c6a5109f83f7aa58a1a78929b97d36fc9f8a4300971195d399",
+      "size_bytes": 44937,
       "source_id": "dndsu-5e14-core",
       "rights_status": "project_license_required",
       "notes": "Server-validated группы поддержанных вариантов стартового снаряжения PHB 2014."
