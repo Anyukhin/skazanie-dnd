@@ -20,7 +20,8 @@ import { astohanPilotTargetLevel, type AstohanPilotBuild } from './astohan-pilot
 import { pilotCreationChoicesFor } from './pilot-build-choices.mjs'
 import { pilotImportAlreadyStarted } from './pilot-import-state.mjs'
 import { ClassEmblem, SpeciesEmblem } from './character-creation/emblems'
-import { FIGHTING_STYLE_COPY, skillHintFor } from './character-creation/copy'
+import { CLASS_COPY, FIGHTING_STYLE_COPY, ROLE_FILTERS, armorProficiencyLabel, skillHintFor, weaponProficiencyLabel } from './character-creation/copy'
+import type { RoleFilter } from './character-creation/copy'
 import {
   abilityPreview,
   addStartingPurchase,
@@ -366,6 +367,7 @@ export function CharacterCreationWizard({
     return () => window.removeEventListener('keydown', onKey)
   }, [busy, onClose])
   const [spellSearch, setSpellSearch] = useState('')
+  const [roleFilter, setRoleFilter] = useState<RoleFilter | 'all'>('all')
   const classOption = catalog.classes.find((entry) => entry.id === draft.classId) ?? catalog.classes[0]
   const speciesOption = catalog.ability_policy.species_options.find((entry) => entry.id === draft.speciesOptionId)
   const raceChoices = useMemo(() => raceChoicesFor(catalog.ability_policy.species_options), [catalog])
@@ -1145,9 +1147,54 @@ export function CharacterCreationWizard({
       : 'Скорость определяется видом. Предыстория редакции 2024 даёт прибавки к характеристикам, два владения навыками, инструмент и черту происхождения.'}</p>
   </>
 
+  /** Главные характеристики класса: из каталога PHB, иначе ведущая из подсказок мастера. */
+  const primaryAbilitiesFor = (classId: string): Array<(typeof abilityIds)[number]> => {
+    const fromCatalog = catalog.phb?.classes.find((entry) => entry.id === classId)?.primary_abilities
+    const listed = Array.isArray(fromCatalog) ? fromCatalog.map(String).filter((id): id is (typeof abilityIds)[number] => (abilityIds as readonly string[]).includes(id)) : []
+    return listed.length ? listed : PRIMARY_ABILITY[classId] ? [PRIMARY_ABILITY[classId]] : []
+  }
+
+  /** Класс: описание, таблица и то, что из каталога предстоит выбрать дальше. */
+  const renderClassAside = (): ReactNode => {
+    if (!classOption) return null
+    const copy = CLASS_COPY[classOption.id]
+    const primary = primaryAbilitiesFor(classOption.id)
+    const rules = classOption.spell_selection
+    const firstCircle = rules?.spells.filter((spell) => spell.level === 1).length ?? 0
+    const upcoming: Array<[string, string]> = [
+      ...(classOption.class_skills ? [[`Навыки класса`, `${classOption.class_skills.choice_count} из ${classOption.class_skills.options.length}`] as [string, string]] : []),
+      ...(classOption.subclass_level === 1 && classOption.subclasses.length ? [['Подкласс', `1 из ${classOption.subclasses.length}`] as [string, string]] : []),
+      ...classOption.feature_choice_groups.map((group) => [group.name, `${group.choiceCount} из ${group.options.length}`] as [string, string]),
+      ...(rules && rules.cantrips > 0 ? [['Заговоры', String(rules.cantrips)] as [string, string]] : []),
+      ...(rules && firstCircle > 0 && rules.mode === 'known' && rules.spellsKnown > 0 ? [['Заклинания 1 круга', String(rules.spellsKnown)] as [string, string]] : []),
+      ...(rules && firstCircle > 0 && rules.mode === 'spellbook' && rules.spellbookMinimum > 0 ? [['Книга заклинаний', String(rules.spellbookMinimum)] as [string, string]] : []),
+      ...(rules && firstCircle > 0 && rules.mode === 'prepared' ? [['Подготовка заклинаний', 'каждый день'] as [string, string]] : []),
+    ]
+    return <>
+      <span className="hw-kicker">ВЫБРАН КЛАСС</span>
+      <div className="hw-aside-hero">
+        <ClassEmblem classId={classOption.id} />
+        <div><b className="hw-aside-title">{classOption.label}</b>{copy && <span className="hw-accent">{copy.role}</span>}</div>
+      </div>
+      {copy && <p className="hw-lead">{copy.description}</p>}
+      <dl className="hw-facts">
+        {classOption.hit_die && <><dt>Хиты</dt><dd>к{classOption.hit_die} · на 1 уровне {classOption.hit_die} + Тел</dd></>}
+        {primary.length > 0 && <><dt>Главная</dt><dd>{primary.map((ability) => abilityLabels[ability]).join(' или ')}</dd></>}
+        {(classOption.saving_throws?.length ?? 0) > 0 && <><dt>Спасброски</dt><dd>{classOption.saving_throws?.map((ability) => abilityLabels[ability]).join(', ')}</dd></>}
+        {phbClass && <><dt>Доспехи</dt><dd>{armorProficiencyLabel(phbClass.armor_proficiencies)}</dd></>}
+        {phbClass && <><dt>Оружие</dt><dd>{weaponProficiencyLabel(phbClass.weapon_proficiencies)}</dd></>}
+      </dl>
+      {upcoming.length > 0 && <div className="hw-block">
+        <b className="hw-block-title">Что выберете дальше</b>
+        <ul className="hw-list-box">{upcoming.map(([label, value]) => <li key={label}><span>{label}</span><b>{value}</b></li>)}</ul>
+      </div>}
+      {copy && <div className="hw-note good"><b>Подойдёт, если</b><span>{copy.fit}</span></div>}
+    </>
+  }
+
   /* Правая панель — подробности текущего шага; итог героя целиком живёт на
      последнем шаге. Пока у шага нет своей панели, здесь краткий итог. */
-  const renderAside = (): ReactNode => <>
+  const renderAside = (): ReactNode => currentStep === 'class' ? renderClassAside() : <>
     <span className="hw-kicker">ИТОГ ГЕРОЯ</span>
     <h3 className="hw-aside-title">{draft.character.trim() || 'Безымянный герой'}</h3>
     <dl className="hw-facts">
@@ -1210,30 +1257,51 @@ export function CharacterCreationWizard({
         </nav>
         <div className="hw-stage">
         <main ref={mainRef} className="hw-main">
-          {/* Английский `entry.id` здесь раньше печатался игроку как есть. */}
-          {currentStep === 'class' && pilotEnabled && pilotBuilds.length > 0 && player.characterSetupRequired && <section className="pilot-build-picker" aria-label="Готовые листы первой партии">
-            <header><b>Готовый лист для первой партии</b><span>Асстохан · {astohanPilotTargetLevel}-й уровень · только проверенные действия</span></header>
-            <div>{pilotBuilds.map((recipe) => <button
-              key={recipe.id}
-              type="button"
-              className={selectedPilotBuild?.id === recipe.id ? 'selected' : ''}
-              aria-pressed={selectedPilotBuild?.id === recipe.id}
-              onClick={() => applyPilotBuild(recipe)}
-            ><strong>{recipe.label}</strong><small>{recipe.exposed_actions.length} проверенных действий · без заклинаний</small></button>)}</div>
-          </section>}
-          {currentStep === 'class' && <div className="creation-card-grid" role="radiogroup" aria-label="Выбор класса">{catalog.classes.map((entry) => {
-            const skills = entry.class_skills?.choice_count ?? 0
-            const magic = entry.spell_selection && (entry.spell_selection.cantrips > 0 || entry.spell_selection.maximumSpellLevel > 0) ? 'есть магия' : 'без магии на 1 уровне'
-            return <button
-              type="button"
-              role="radio"
-              key={entry.id}
-              className={draft.classId === entry.id ? 'selected' : ''}
-              aria-checked={draft.classId === entry.id}
-              aria-label={`${entry.label}: ${skills} навыка на выбор, ${magic}`}
-              onClick={() => selectClass(entry.id)}
-            ><ClassEmblem classId={entry.id} /><strong>{entry.label}</strong><small>{skills} навыка · {magic}</small></button>
-          })}</div>}
+          {currentStep === 'class' && <>
+            <div className="hw-main-head">
+              <h3>Кем будет ваш герой?</h3>
+              <div className="hw-filters" role="group" aria-label="Фильтр по роли">
+                {(['all', ...ROLE_FILTERS] as const).map((filter) => <button
+                  key={filter}
+                  type="button"
+                  className="hw-chip"
+                  aria-pressed={roleFilter === filter}
+                  onClick={() => setRoleFilter(filter)}
+                >{filter === 'all' ? `Все ${catalog.classes.length}` : filter}</button>)}
+              </div>
+            </div>
+            {pilotEnabled && pilotBuilds.length > 0 && player.characterSetupRequired && <section className="hw-pilots" aria-label="Готовые листы первой партии">
+              <header><b>Готовый лист для первой партии</b><span>Асстохан · {astohanPilotTargetLevel}-й уровень · только проверенные действия</span></header>
+              <div>{pilotBuilds.map((recipe) => <button
+                key={recipe.id}
+                type="button"
+                className="hw-card"
+                aria-pressed={selectedPilotBuild?.id === recipe.id}
+                onClick={() => applyPilotBuild(recipe)}
+              ><strong>{recipe.label}</strong><small>{recipe.exposed_actions.length} проверенных действий · без заклинаний</small></button>)}</div>
+            </section>}
+            <div className="hw-class-grid" role="radiogroup" aria-label="Выбор класса">{catalog.classes.filter((entry) => roleFilter === 'all' || CLASS_COPY[entry.id]?.filters.includes(roleFilter) || entry.id === draft.classId).map((entry) => {
+              const copy = CLASS_COPY[entry.id]
+              return <button
+                type="button"
+                role="radio"
+                key={entry.id}
+                className="hw-card hw-class-card"
+                aria-checked={draft.classId === entry.id}
+                onClick={() => selectClass(entry.id)}
+              >
+                <span className="hw-class-card-top">
+                  <ClassEmblem classId={entry.id} />
+                  <span><b>{entry.label}</b>{copy && <small className="hw-accent">{copy.role}</small>}{copy && <small>{copy.line}</small>}</span>
+                </span>
+                <span className="hw-tags">
+                  {entry.hit_die && <span className="hw-tag">Хиты к{entry.hit_die}</span>}
+                  <span className="hw-tag">{primaryAbilitiesFor(entry.id).map((ability) => abilityShortLabels[ability]).join('/')}</span>
+                  {copy && <span className={`hw-tag difficulty-${copy.difficulty === 'Просто' ? 'easy' : copy.difficulty === 'Сложно' ? 'hard' : 'mid'}`}>{copy.difficulty}</span>}
+                </span>
+              </button>
+            })}</div>
+          </>}
           {currentStep === 'race' && <div className="creation-form">
             <label><span>Раса</span></label>
             <div className="creation-species" role="radiogroup" aria-label="Выбор расы">
