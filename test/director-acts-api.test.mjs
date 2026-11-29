@@ -40,6 +40,10 @@ const LAKE_HELD = { director_history: [...LAKE_FOUGHT.director_history, { intent
 async function startTable(t) {
   const server = await startTestServer(t, { storagePrefix: 'skazanie-director-acts-api-', dice: DICE })
   const { client: owner } = await setupAdmin(server)
+  // Толчки при старте идут через 250 мс после `listen`: кампания «у озера
+  // без стадии», созданная раньше них, получила бы змея от толчка старта, и
+  // состояние «ждёт встреча» не сложилось бы.
+  await pause(runnerTimeout(1_000))
   return { server, owner }
 }
 
