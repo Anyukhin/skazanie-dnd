@@ -1426,10 +1426,19 @@ fn map_reveals_for(state: &Value, scenario: &Value, reveals: &[Value], world_map
     // План Асстохана, 5.1: исход линии Ломара открывает лавовый ход (Древо
     // показало дорогу) или заваливает его (барьер сломан). Без исхода ход
     // открывает улика, как раньше.
+    // Открытый ход открывает и дорогу к нему: те открытия карты, что ведут по
+    // тайному ходу (улика о лавовом ходе), — без самой улики.
     let line_route = crate::scenario_lines::lomar_hidden_route_open(state);
     if let (Some(true), Some(Value::Array(route))) = (line_route, hidden) {
+        let key = road_key(route.first(), route.get(1));
         places.extend(route.iter());
-        roads.insert(road_key(route.first(), route.get(1)));
+        roads.insert(key.clone());
+        for reveal in reveals.iter().filter(|reveal| array(reveal.get("routes")).iter().any(|road| road_key(road.get(0), road.get(1)) == key)) {
+            places.extend(array(reveal.get("locations")));
+            for road in array(reveal.get("routes")) {
+                roads.insert(road_key(road.get(0), road.get(1)));
+            }
+        }
     }
     let collapsed = match hidden {
         Some(Value::Array(route)) if scenario_attention_ready_for(state, Some(scenario)) || line_route == Some(false) => road_key(route.first(), route.get(1)),

@@ -157,6 +157,9 @@ fn dissuading_lomar_after_the_tree_story_keeps_the_forest_and_opens_the_lava_pat
     assert_eq!(facts.len(), 2, "факты леса и башни: {facts:#?}");
     assert!(facts.iter().all(|fact| fact["visibility"] == "party" && fact["predicate"] == "lore"));
     assert!(lava_road_open(&after), "лавовый ход открыт даже без улики о нём");
+    let map = apply_scenario_map_reveals(&after, &lava_map());
+    assert!(map["routes"].as_array().into_iter().flatten().any(|route| route["to"] == CAVE && route["discovered"] != false), "и дорога к пещере, где ход начинается");
+    assert!(map["locations"].as_array().into_iter().flatten().filter(|place| place["id"] == CAVE || place["id"] == LAIR).all(|place| place["known"] != false));
 
     // Без истории Древа вариант не предложен, и исхода нет.
     let blind = astohan(TOWER, "Башня Ломара");
