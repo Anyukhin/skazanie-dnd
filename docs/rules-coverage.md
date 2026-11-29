@@ -416,6 +416,21 @@
   Удачная Проницательность у хранителя даёт тему недоговорённого без текста
   улики. Сторожа — `sk-social/tests/social_outcomes.rs`,
   `test/social-outcomes-api.test.mjs`.
+- **Режиссёр после прихода и просьбы словами.** Стадия координатора
+  последствий `director-trigger` (`sk-server` `director_acts`): встреча
+  места сценария по приходу отряда — политика без модели
+  (`scenario_arrival_encounter_intent`), исполнение — `run_intent`, ключ
+  `scenario-arrival:<место>`; толчок при старте догоняет приход без стадии.
+  Просьбы игрока живыми словами (`sk_scenario::director_requests`): бой по
+  просьбе, шаг истории, вопрос об опасностях. Сторожа —
+  `sk-story/tests/scenario_arrival.rs`, `test/director-acts-api.test.mjs`.
+- **Внимание главного противника слышно.** Громкий поступок под
+  наблюдением — запись ведущего `ScenarioLoudDeedNoticed` (`gm_only`) по
+  событиям команды, +1 на вид, цель и визит, не больше 2 за визит; знаки
+  мира на порогах — `StageScenarioOmen` → `ScenarioOmenStaged`, один раз
+  на порог, ставит только Режиссёр. Сторожа —
+  `sk-attention/tests/attention_heard.rs`,
+  `sk-rules/tests/attention_heard.rs`, `test/attention-heard-api.test.mjs`.
 - **Память собеседника о поступках героя.** Вывод из состояния
   (`sk_social::social_memory`): летопись поступков, где NPC — жертва или
   свидетель, разговоры с исходом проверки (раскрытый обман, угроза), журнал

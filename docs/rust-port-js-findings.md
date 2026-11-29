@@ -795,3 +795,25 @@ HTTP-маршруты и живой поток (ветка `rs/fix-http`): JS и
 
 Запасные реплики памяти написаны без рода говорящего и героя. Корпус
 `resolve … all` — те же 210, новых расхождений нет.
+
+### Режиссёр действует сам и внимание слышно (4.2, 4.3)
+
+Оба правила есть только в Rust. Перенесённые `authorize_director_intent` и
+`fallback_director_intent` (`sk-story` `campaign_loop_policy`) не менялись:
+граница шага Режиссёра — отдельная `authorize_director_step`, встреча места
+по приходу — `scenario_arrival_encounter_intent`; эталоны `sk-story` и
+`sk-agents` сходятся. Стадия `director-trigger` координатора последствий у JS
+была без зависимости и молчала — в Rust её исполняет `sk-server`
+`director_acts`.
+
+Счёт внимания от громких поступков не пересчитывает старые события: сервер
+дописывает к событиям команды запись ведущего `ScenarioLoudDeedNoticed`, и
+редьюсер поднимает счёт только по ней — replay прежних журналов даёт прежний
+счёт. Эталон (данными):
+
+- `sk-orchestrator` `o1` — 2 прогона из 2427 (#274 `runIntent ATTENTION`,
+  #401 `astohan-redstone`): в шаг Режиссёра вставлен результат `…:omen`
+  (`StageScenarioOmen`, `UpsertWorldEntity`, `RecordRumor`), дальше меняются
+  только `state_version` и хеши.
+
+Корпус `resolve … all` у каждой из трёх веток этапа 4 — те же 210.
