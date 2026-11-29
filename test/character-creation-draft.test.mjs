@@ -347,6 +347,24 @@ test('черновик, закрытый на «Подрасе», открыва
   assert.equal(restoredStepId('magic', ids), 'magic')
   assert.equal(restoredStepId('unknown', ids), null)
   assert.equal(restoredStepId(null, ids), null)
+  // Мастер: подрасы выбираются на шаге расы, отдельного шага нет, черновик
+  // восстанавливается через ту же функцию.
+  const stepIds = wizard.match(/const CREATION_STEP_IDS[^\n]*/)?.[0] ?? ''
+  assert.match(stepIds, /'race', 'background'/)
+  assert.doesNotMatch(stepIds, /subrace/)
+  assert.doesNotMatch(wizard, /currentStep === 'subrace'/)
+  assert.match(wizard, /restoredStepId\(stored\.step, CREATION_STEP_IDS\)/)
+  assert.match(wizard, /className="hw-subraces"[\s\S]{0,400}role="radiogroup" aria-label="Выбор подрасы"/)
+})
+
+test('раса не выбрана заранее: шаг расы просит выбор, случайный герой и сборки ставят её сами', () => {
+  const initial = wizard.slice(wizard.indexOf('function initialDraft'), wizard.indexOf('function restoredCreationDraft'))
+  assert.match(initial, /speciesOptionId: '',/)
+  assert.doesNotMatch(initial, /species_options\[0\]/)
+  assert.match(wizard, /currentStep === 'race' && !speciesOption\) return 'Выберите расу\.'/)
+  // Случайный герой и сборка Асстохана заполняют расу сами.
+  assert.match(wizard, /speciesOptionId: species\?\.id/)
+  assert.match(wizard, /speciesOptionId: recipe\.species,/)
 })
 
 test('«Расставить как советует класс»: лучшее — первой, стандартный массив стоит ровно 27 очков', () => {

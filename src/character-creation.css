@@ -642,3 +642,34 @@
 @media(max-width:1440px){.hw-class-grid{gap:10px}.hw-class-card b{font-size:17px}}
 @media(max-width:1100px){.hw-class-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){.hw-class-grid,.hw-pilots>div{grid-template-columns:minmax(0,1fr)}}
+
+/* Общие поля и счётчики шагов. */
+.hw-field{display:grid;gap:6px;color:var(--cw-secondary);font:700 13px var(--f-ui)}
+.hw-count{margin-left:6px;color:var(--cw-accent-text);font:400 13px var(--f-ui)}
+
+/* Шаг расы: сетка рас, подрасы под ней, портрет в панели. */
+.hw-race-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.hw-race-card{display:grid;grid-template-columns:72px minmax(0,1fr);grid-template-rows:auto auto 1fr;column-gap:14px;row-gap:3px;align-items:start}
+.hw-race-card>.species-art{grid-row:1/4}
+.hw-race-card>b{font-size:19px;overflow-wrap:anywhere}
+.hero-wizard .species-art{width:72px;height:72px;flex:none;display:grid;place-items:center;overflow:hidden;border:1px solid var(--cw-rule-strong);border-radius:2px;background:var(--cw-sunken);color:var(--cw-accent-text)}
+.hero-wizard .species-art img{display:block;width:100%;height:100%;object-fit:cover}
+.hero-wizard .species-art svg{width:60%;height:60%}
+.hw-aside-hero .species-art{width:96px;height:96px}
+.hw-subraces{display:grid;gap:10px;padding:13px 14px;border:1px solid var(--cw-rule-mid);border-radius:3px;background:var(--cw-own)}
+.hw-subraces>header{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}
+.hw-subraces>header b{color:var(--cw-heading);font:700 17px var(--f-serif)}
+.hw-subraces>header span{color:var(--cw-secondary);font-size:13px}
+.hw-subraces>div{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}
+.hw-subraces .hw-card{gap:3px;padding:10px 12px}
+.hw-ability-picks{display:grid;grid-template-columns:repeat(auto-fill,minmax(136px,1fr));gap:6px}
+.hw-ability-picks .hw-card{min-height:44px;flex-direction:row;align-items:center;justify-content:space-between;gap:6px;padding:8px 10px;font-size:13px}
+.hw-ability-picks .hw-card b{font:700 14px var(--f-ui);color:var(--cw-accent-text)}
+.hw-traits{display:flex;flex-direction:column;gap:6px;padding-left:18px;list-style:disc;color:var(--cw-text);font-size:14px;line-height:1.4}
+@media(max-width:1440px){.hw-race-grid{gap:10px}.hw-race-card{grid-template-columns:56px minmax(0,1fr);column-gap:11px}.hw-race-card>.species-art{width:56px;height:56px}.hw-race-card>b{font-size:16px}}
+@media(max-width:1100px){.hw-race-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.hw-race-grid{grid-template-columns:minmax(0,1fr)}}
+/* Узкая колонка (1280): длинное имя расы («Драконорождённый») не влезает
+   рядом с портретом — портрет встаёт над именем. */
+@media(max-width:1366px){.hw-race-card{grid-template-columns:minmax(0,1fr);grid-template-rows:none;align-content:start}.hw-race-card>.species-art{grid-row:auto;width:48px;height:48px;margin-bottom:4px}}
+@media(max-width:760px){.hw-race-card{grid-template-columns:48px minmax(0,1fr)}.hw-race-card>.species-art{grid-row:1/4;margin-bottom:0}}

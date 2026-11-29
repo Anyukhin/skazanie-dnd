@@ -36,6 +36,7 @@ import {
   mergeCreationDraft,
   purchaseShortfallCp,
   readCreationDraft,
+  restoredStepId,
   sessionDraftStorage,
   startingPurchaseBudget,
   writeCreationDraft,
@@ -81,17 +82,18 @@ const ABILITY_HINTS: Record<(typeof abilityIds)[number], string> = {
   cha: 'Убеждение, обман, магия барда, чародея и колдуна.',
 }
 
-type CreationStepId = 'class' | 'race' | 'subrace' | 'background' | 'abilities' | 'proficiencies' | 'equipment' | 'magic' | 'identity'
-const CREATION_STEP_IDS: readonly CreationStepId[] = ['class', 'race', 'subrace', 'background', 'abilities', 'proficiencies', 'equipment', 'magic', 'identity']
-const isCreationStep = (value: unknown): value is CreationStepId => CREATION_STEP_IDS.includes(value as CreationStepId)
+/* Отдельного шага «Подраса» нет: подраса выбирается на шаге расы (UI-5).
+   Черновик, закрытый на прежнем шаге `subrace`, открывается на `race`. */
+type CreationStepId = 'class' | 'race' | 'background' | 'abilities' | 'proficiencies' | 'equipment' | 'magic' | 'identity'
+const CREATION_STEP_IDS: readonly CreationStepId[] = ['class', 'race', 'background', 'abilities', 'proficiencies', 'equipment', 'magic', 'identity']
 type SpeciesOption = CharacterCreationCatalog['ability_policy']['species_options'][number]
 type RaceChoice = { id: string; raceId: string; label: string; option: SpeciesOption; subraces: SpeciesOption[] }
 
 /**
  * `species_options` хранит итоговый выбор вида, а не отдельный каталог рас:
  * дварф и эльф представлены несколькими строками с одним `race_id`. На
- * экране сначала показываем одну карточку расы, а реальные подрасы оставляем
- * для следующего шага. Вариантный человек не имеет `subrace_label`, поэтому
+ * экране показываем одну карточку расы, а её подрасы — под сеткой на том же
+ * шаге. Вариантный человек не имеет `subrace_label`, поэтому
  * остаётся отдельным авторитетным выбором расы, без придуманной подрасы.
  */
 function raceChoicesFor(options: SpeciesOption[]): RaceChoice[] {
@@ -196,7 +198,6 @@ function recommendedStandardArray(classId: string, standardArray: number[]): Cha
 }
 
 function initialDraft(catalog: CharacterCreationCatalog): CreationDraft {
-  const initialSpecies = catalog.ability_policy.species_options[0]
   const initialClass = catalog.classes[0]
   const assigned = recommendedStandardArray(initialClass?.id ?? '', catalog.ability_policy.standard_array)
   return {
@@ -208,9 +209,10 @@ function initialDraft(catalog: CharacterCreationCatalog): CreationDraft {
     alignment: '', ideals: '', bonds: '', flaws: '',
     classId: initialClass?.id ?? '',
     subclass: '',
-    speciesOptionId: initialSpecies?.id ?? '',
+    // Раса заранее не выбрана: пока игрок не выбрал сам, прибавок нет нигде.
+    speciesOptionId: '',
     speciesBonusAbilities: [],
-    speciesChoices: defaultChoiceRecord(initialSpecies?.choice_groups),
+    speciesChoices: {},
     customSpecies: '',
     background: '',
     backgroundId: '',
@@ -246,9 +248,9 @@ function restoredCreationDraft(
   if (!stored) return null
   const draft = mergeCreationDraft(fresh, stored.draft, { abilitiesCustomized: 'boolean' })
   if (!catalog.classes.some((entry) => entry.id === draft.classId)) return null
-  if (!catalog.ability_policy.species_options.some((entry) => entry.id === draft.speciesOptionId)) return null
-  const step = isCreationStep(stored.step) ? stored.step : 'class'
-  return { draft, step, furthestStep: isCreationStep(stored.furthestStep) ? stored.furthestStep : step }
+  if (draft.speciesOptionId && !catalog.ability_policy.species_options.some((entry) => entry.id === draft.speciesOptionId)) return null
+  const step = (restoredStepId(stored.step, CREATION_STEP_IDS) ?? 'class') as CreationStepId
+  return { draft, step, furthestStep: (restoredStepId(stored.furthestStep, CREATION_STEP_IDS) ?? step) as CreationStepId }
 }
 
 /**
@@ -376,7 +378,6 @@ export function CharacterCreationWizard({
     ? choice.raceId === selectedRaceId
     : choice.option.id === speciesOption?.id)
   const subraceOptions = selectedRaceChoice?.subraces ?? []
-  const hasSubraceStep = subraceOptions.length > 0
   const abilityRoll = player.characterCreationRolls?.abilities
   const abilityRollCount = abilityRoll?.scores.length ?? 0
   const abilityRollComplete = abilityRollCount === abilityIds.length
@@ -465,17 +466,12 @@ export function CharacterCreationWizard({
       { id: 'magic' as const, title: 'Магия', description: 'Заговоры и 1 круг' },
       { id: 'identity' as const, title: 'Итог', description: 'Имя и проверка' },
     ]
-    if (!hasSubraceStep) return base
-    return [...base.slice(0, 2), { id: 'subrace' as const, title: 'Подраса', description: 'Подвид выбранной расы' }, ...base.slice(2)]
-  }, [abilityRollCount, draft.abilityMethod, hasSubraceStep])
-  const currentStep = !hasSubraceStep && step === 'subrace' ? 'race' : step
+    return base
+  }, [abilityRollCount, draft.abilityMethod])
+  const currentStep = step
   useEffect(() => { mainRef.current?.scrollTo({ top: 0 }) }, [currentStep])
   const currentStepIndex = Math.max(0, steps.findIndex((entry) => entry.id === currentStep))
-  const furthestStepIndex = Math.max(0, steps.findIndex((entry) => entry.id === (!hasSubraceStep && furthestStep === 'subrace' ? 'race' : furthestStep)))
-  useEffect(() => {
-    if (!hasSubraceStep && step === 'subrace') setStep('race')
-    if (!hasSubraceStep && furthestStep === 'subrace') setFurthestStep('race')
-  }, [furthestStep, hasSubraceStep, step])
+  const furthestStepIndex = Math.max(0, steps.findIndex((entry) => entry.id === furthestStep))
 
   const patch = <K extends keyof CreationDraft>(key: K, value: CreationDraft[K]) => {
     setDraft((current) => ({ ...current, [key]: value }))
@@ -966,12 +962,13 @@ export function CharacterCreationWizard({
     if (abilitiesReached && draft.abilityMethod === 'rolled' && !abilityRollComplete) return `Сделайте все шесть бросков 4к6 (${abilityRollCount}/6).`
     if (abilitiesReached && draft.abilityMethod !== 'point_buy' && [...abilityIds.map((ability) => draft.abilities[ability])].sort((a, b) => a - b).join(',') !== [...abilityValues].sort((a, b) => a - b).join(',')) return 'Распределите все шесть полученных значений характеристик.'
     if (!classOption) return 'Выберите поддерживаемый класс.'
-    if ((currentStep === 'race' || currentStep === 'subrace') && (!speciesOption || !selectedSpecies)) return currentStep === 'subrace' ? 'Выберите подрасу.' : 'Выберите вид.'
+    if (currentStep === 'race' && !speciesOption) return 'Выберите расу.'
+    if (currentStep === 'race' && !selectedSpecies) return 'Назовите авторский вид.'
     // Прибавки вида (редакция 2014) отмечаются на шаге вида, прибавки
     // предыстории (2024) — на шаге предыстории. Прежде шаг вида требовал и
     // прибавки предыстории, которую выбрать на нём нельзя: в кампании 2024
     // ручное создание героя вставало на втором шаге (боевой плейтест 2026-10-03).
-    if (bonusSource === 'species' && (currentStep === 'subrace' || (currentStep === 'race' && !hasSubraceStep)) && !originBonusReady) {
+    if (bonusSource === 'species' && currentStep === 'race' && !originBonusReady) {
       return `Отметьте ${speciesChoiceCount} ${plural(speciesChoiceCount, ['характеристику', 'характеристики', 'характеристик'])} для прибавок вида.`
     }
     if (currentStep === 'background' && !draft.backgroundId) return 'Выберите предысторию.'
@@ -1126,26 +1123,80 @@ export function CharacterCreationWizard({
     }
   }
 
-  const renderSpeciesDetails = () => <>
-    {speciesOption?.id === 'custom' && <label><span>Название авторского вида</span><input value={draft.customSpecies} onChange={(event) => patch('customSpecies', event.target.value)} maxLength={120} /></label>}
-    {bonusSource === 'species' && speciesOption && <div className="creation-origin-bonus">
-      <header><span>Прибавки расы и подрасы</span><b>{originBonusReady ? 'готово' : `выберите ${speciesChoiceCount}`}</b></header>
-      <p>{speciesBonusProfile?.label}</p>
-      {speciesChoiceCount > 0 && <div className="origin-abilities">
-        {speciesChoiceOptions.map((ability) => <button
-          key={ability}
-          type="button"
-          className={draft.speciesBonusAbilities.includes(ability) ? 'selected' : ''}
-          aria-pressed={draft.speciesBonusAbilities.includes(ability)}
-          onClick={() => toggleSpeciesAbility(ability)}
-        ><span>{abilityLabels[ability]}</span><b>{draft.speciesBonusAbilities.includes(ability) ? `+${speciesChoiceAmount}` : '—'}</b></button>)}
+  type BonusProfile = (typeof catalog.ability_policy.origin_bonus_profiles)[number]
+  const profileFor = (option: SpeciesOption) => catalog.ability_policy.origin_bonus_profiles.find((profile) => profile.id === option.bonus_profile_id)
+  /** Прибавки профиля метками: «+2 Лов», «+1 к 2 на выбор». */
+  const bonusTags = (profile: BonusProfile | undefined) => {
+    if (!profile) return []
+    const tags = abilityIds.filter((ability) => Number(profile.fixed_bonuses?.[ability] ?? 0) > 0)
+      .map((ability) => `+${profile.fixed_bonuses?.[ability]} ${abilityShortLabels[ability]}`)
+    if ((profile.choice_count ?? 0) > 0) tags.push(`+${profile.choice_amount ?? 0} к ${profile.choice_count} на выбор`)
+    return tags
+  }
+  /** Наименьшая прибавка к характеристике среди подрас — общая часть расы. */
+  const sharedBonus = (choice: RaceChoice, ability: (typeof abilityIds)[number]) =>
+    Math.min(...choice.subraces.map((option) => Number(profileFor(option)?.fixed_bonuses?.[ability] ?? 0)))
+  /** На карточке расы с подрасами — прибавка, общая для всех её подрас. */
+  const raceBonusLabel = (choice: RaceChoice) => {
+    if (choice.subraces.length === 0) return bonusTags(profileFor(choice.option)).join(', ')
+    return abilityIds.filter((ability) => sharedBonus(choice, ability) > 0)
+      .map((ability) => `+${sharedBonus(choice, ability)} ${abilityShortLabels[ability]}`).join(', ')
+  }
+  /** На карточке подрасы — то, что она добавляет к общей прибавке расы. */
+  const subraceBonusLabel = (choice: RaceChoice, option: SpeciesOption) => abilityIds
+    .map((ability) => [ability, Number(profileFor(option)?.fixed_bonuses?.[ability] ?? 0) - sharedBonus(choice, ability)] as const)
+    .filter(([, bonus]) => bonus > 0)
+    .map(([ability, bonus]) => `+${bonus} ${abilityLabels[ability]}`).join(', ')
+  const languageName = (id: string) => catalog.backgrounds?.language_options.find((entry) => entry.id === id)?.name
+    ?? catalog.phb?.languages.find((entry) => entry.id === id)?.name
+    ?? catalog.phb?.languages.find((entry) => entry.id === id)?.label
+    ?? (id === 'common' ? 'Общий' : id)
+
+  /** Раса: портрет, прибавки, таблица, особенности и выбор прибавок. */
+  const renderRaceAside = (): ReactNode => {
+    if (!speciesOption) return <>
+      <span className="hw-kicker">РАСА</span>
+      <p className="hw-caption">Выберите расу — здесь появятся её прибавки, скорость и особенности.</p>
+    </>
+    const tags = bonusSource === 'species' ? bonusTags(speciesBonusProfile) : []
+    const languages = speciesOption.languages ?? []
+    const extraLanguages = speciesOption.language_choice_count ?? 0
+    return <>
+      <span className="hw-kicker">ВЫБРАНА РАСА</span>
+      <div className="hw-aside-hero">
+        <SpeciesEmblem speciesId={speciesOption.id === 'elf-drow' ? speciesOption.id : speciesOption.race_id ?? speciesOption.id} label={speciesOption.label} />
+        <div>
+          <b className="hw-aside-title">{selectedSpecies || speciesOption.label}</b>
+          {tags.length > 0 && <span className="hw-tags">{tags.map((tag) => <span key={tag} className="hw-tag accent">{tag}</span>)}</span>}
+        </div>
+      </div>
+      {speciesOption.id === 'custom' && <label className="hw-field"><span>Название авторского вида</span><input value={draft.customSpecies} onChange={(event) => patch('customSpecies', event.target.value)} maxLength={120} /></label>}
+      <dl className="hw-facts">
+        <dt>Скорость</dt><dd>{speciesOption.base_speed} фт.</dd>
+        {speciesOption.size && <><dt>Размер</dt><dd>{speciesOption.size === 'small' ? 'Маленький' : 'Средний'}</dd></>}
+        {(languages.length > 0 || extraLanguages > 0) && <><dt>Языки</dt><dd>{[...languages.map(languageName), ...(extraLanguages > 0 ? [`ещё ${extraLanguages} на выбор`] : [])].join(', ')}</dd></>}
+      </dl>
+      {bonusSource === 'species' && speciesChoiceCount > 0 && <div className="hw-block">
+        <b className="hw-block-title">Прибавки на выбор <span className="hw-count" aria-live="polite">{draft.speciesBonusAbilities.length} из {speciesChoiceCount}</span></b>
+        <div className="hw-ability-picks">
+          {speciesChoiceOptions.map((ability) => <button
+            key={ability}
+            type="button"
+            className="hw-card"
+            aria-pressed={draft.speciesBonusAbilities.includes(ability)}
+            onClick={() => toggleSpeciesAbility(ability)}
+          ><span>{abilityLabels[ability]}</span><b>{draft.speciesBonusAbilities.includes(ability) ? `+${speciesChoiceAmount}` : '—'}</b></button>)}
+        </div>
       </div>}
-      {(speciesOption.trait_summaries?.length ?? 0) > 0 && <div className="creation-support-note creation-species-traits"><ShieldCheck size={13} /><div><b>Расовые особенности</b><ul>{speciesOption.trait_summaries?.map((trait) => <li key={trait}>{trait}</li>)}</ul><span>Они записываются в лист; автоматическое исполнение зависит от конкретной механики.</span></div></div>}
-    </div>}
-    <p><ShieldCheck size={17} />{bonusSource === 'species'
-      ? 'В редакции 2014 характеристики повышает раса или подраса, а предыстория отвечает за опыт, владения и начальные вещи.'
-      : 'Скорость определяется видом. Предыстория редакции 2024 даёт прибавки к характеристикам, два владения навыками, инструмент и черту происхождения.'}</p>
-  </>
+      {(speciesOption.trait_summaries?.length ?? 0) > 0 && <div className="hw-block">
+        <b className="hw-block-title">Что это даёт в игре</b>
+        <ul className="hw-traits">{speciesOption.trait_summaries?.map((trait) => <li key={trait}>{trait}</li>)}</ul>
+      </div>}
+      <p className="hw-caption">{bonusSource === 'species'
+        ? 'Особенности записываются в лист; исполнит ли их игра сама, зависит от конкретной механики.'
+        : 'Прибавки к характеристикам в этой редакции даёт предыстория — их выберете на следующем шаге.'}</p>
+    </>
+  }
 
   /** Главные характеристики класса: из каталога PHB, иначе ведущая из подсказок мастера. */
   const primaryAbilitiesFor = (classId: string): Array<(typeof abilityIds)[number]> => {
@@ -1194,7 +1245,7 @@ export function CharacterCreationWizard({
 
   /* Правая панель — подробности текущего шага; итог героя целиком живёт на
      последнем шаге. Пока у шага нет своей панели, здесь краткий итог. */
-  const renderAside = (): ReactNode => currentStep === 'class' ? renderClassAside() : <>
+  const renderAside = (): ReactNode => currentStep === 'class' ? renderClassAside() : currentStep === 'race' ? renderRaceAside() : <>
     <span className="hw-kicker">ИТОГ ГЕРОЯ</span>
     <h3 className="hw-aside-title">{draft.character.trim() || 'Безымянный герой'}</h3>
     <dl className="hw-facts">
@@ -1213,7 +1264,7 @@ export function CharacterCreationWizard({
   /** Под названием шага в колонке — уже сделанный выбор или то, что предстоит. */
   const stepSummary = (id: CreationStepId, reached: boolean): string => {
     if (id === 'class') return classOption?.label ?? 'не выбран'
-    if (id === 'race' || id === 'subrace') return selectedSpecies || 'не выбрана'
+    if (id === 'race') return selectedSpecies || 'не выбрана'
     if (id === 'background') return selectedBackground?.name ?? 'не выбрана'
     if (id === 'abilities') return reached && abilityIds.every((ability) => draft.abilities[ability])
       ? abilityIds.filter((ability) => classKeyAbilities.includes(ability) || ability === 'con').slice(0, 3).map((ability) => `${abilityShortLabels[ability]} ${finalAbilities[ability]}`).join(' · ')
@@ -1242,14 +1293,13 @@ export function CharacterCreationWizard({
         </header>
         <nav className="hw-steps" aria-label="Шаги создания персонажа">
           {steps.map((entry, index) => {
-            const subraceShortcut = entry.id === 'subrace' && currentStep === 'race' && hasSubraceStep
             // Галочка — только у шагов до первого незавершённого: после смены
             // класса сброшенные навыки и заклинания не прячутся за «готово».
             const verified = firstIncompleteIndex < 0 || index < firstIncompleteIndex
             const attention = index === firstIncompleteIndex && index < furthestStepIndex && entry.id !== currentStep
             const done = index < furthestStepIndex && verified
             const state = entry.id === currentStep ? 'current' : attention ? 'attention' : done ? 'done' : 'ahead'
-            return <button type="button" key={entry.id} className={`hw-step ${state}`} aria-current={entry.id === currentStep ? 'step' : undefined} title={attention ? validateStepFor(entry.id) : undefined} disabled={index > furthestStepIndex && !subraceShortcut} onClick={() => { setError(''); setStep(entry.id); if (subraceShortcut) setFurthestStep(entry.id) }}>
+            return <button type="button" key={entry.id} className={`hw-step ${state}`} aria-current={entry.id === currentStep ? 'step' : undefined} title={attention ? validateStepFor(entry.id) : undefined} disabled={index > furthestStepIndex} onClick={() => { setError(''); setStep(entry.id) }}>
               <i aria-hidden="true">{attention ? '!' : done ? <Check size={13} /> : index + 1}</i>
               <span><b>{entry.title}</b><small>{attention ? 'нужно внимание' : stepSummary(entry.id, index <= furthestStepIndex)}</small></span>
             </button>
@@ -1302,51 +1352,59 @@ export function CharacterCreationWizard({
               </button>
             })}</div>
           </>}
-          {currentStep === 'race' && <div className="creation-form">
-            <label><span>Раса</span></label>
-            <div className="creation-species" role="radiogroup" aria-label="Выбор расы">
+          {currentStep === 'race' && <>
+            <div className="hw-main-head">
+              <h3>Раса</h3>
+              <p>{bonusSource === 'species'
+                ? 'Раса даёт прибавки к характеристикам, скорость и врождённые особенности.'
+                : 'Вид определяет скорость и врождённые особенности. Прибавки к характеристикам в этой редакции даёт предыстория.'}</p>
+            </div>
+            <div className="hw-race-grid" role="radiogroup" aria-label="Выбор расы">
               {raceChoices.map((choice) => {
                 const selected = selectedRaceChoice?.id === choice.id
                 const option = choice.option
+                const bonus = bonusSource === 'species' ? raceBonusLabel(choice) : ''
+                const meta = [
+                  `${option.base_speed} фт.`,
+                  option.size === 'small' ? 'малый' : '',
+                  choice.subraces.length > 0 ? `${choice.subraces.length} ${plural(choice.subraces.length, ['подраса', 'подрасы', 'подрас'])}` : '',
+                ].filter(Boolean).join(' · ')
                 return <button
                   key={choice.id}
                   type="button"
                   role="radio"
-                  className={selected ? 'selected' : ''}
+                  className="hw-card hw-race-card"
                   aria-checked={selected}
                   onClick={() => selectRaceChoice(choice)}
                 >
                   <SpeciesEmblem speciesId={choice.raceId} label={choice.label} />
                   <b>{choice.label}</b>
-                  <small>{option.base_speed} фт.{option.size ? ` · ${option.size === 'small' ? 'Маленький' : 'Средний'}` : ''}</small>
-                  {choice.subraces.length > 0
-                    ? <small>{choice.subraces.length} {plural(choice.subraces.length, ['подраса', 'подрасы', 'подрас'])}</small>
-                    : option.bonus_profile_id && <small>{abilityBonusLabel(catalog.ability_policy.origin_bonus_profiles.find((profile) => profile.id === option.bonus_profile_id))}</small>}
+                  {bonus && <small className="hw-accent">{bonus}</small>}
+                  <small>{meta}</small>
                 </button>
               })}
             </div>
-            {!hasSubraceStep && renderSpeciesDetails()}
-            {hasSubraceStep && <p><ShieldCheck size={17} />У этой расы есть подрасы. Выберите одну на следующем шаге.</p>}
-          </div>}
-          {currentStep === 'subrace' && <div className="creation-form creation-subrace">
-            <label><span>Подраса</span></label>
-            <div className="creation-species creation-subrace-grid" role="radiogroup" aria-label="Выбор подрасы">
-              {subraceOptions.map((entry) => <button
-                key={entry.id}
-                type="button"
-                role="radio"
-                className={draft.speciesOptionId === entry.id ? 'selected' : ''}
-                aria-checked={draft.speciesOptionId === entry.id}
-                onClick={() => selectSpecies(entry)}
-              >
-                <SpeciesEmblem speciesId={entry.id === 'elf-drow' ? entry.id : entry.race_id ?? entry.id} label={entry.subrace_label ?? entry.label} />
-                <b>{entry.subrace_label ?? entry.label}</b>
-                <small>{entry.base_speed} фт.{entry.size ? ` · ${entry.size === 'small' ? 'Маленький' : 'Средний'}` : ''}</small>
-                {entry.bonus_profile_id && <small>{abilityBonusLabel(catalog.ability_policy.origin_bonus_profiles.find((profile) => profile.id === entry.bonus_profile_id))}</small>}
-              </button>)}
-            </div>
-            {renderSpeciesDetails()}
-          </div>}
+            {selectedRaceChoice && subraceOptions.length > 0 && <section className="hw-subraces" aria-label={`Подраса: ${selectedRaceChoice.label}`}>
+              <header><b>Подраса: {selectedRaceChoice.label}</b><span>у каждой своя прибавка и особенность</span></header>
+              <div role="radiogroup" aria-label="Выбор подрасы">
+                {subraceOptions.map((entry) => {
+                  const extra = bonusSource === 'species' ? subraceBonusLabel(selectedRaceChoice, entry) : ''
+                  return <button
+                    key={entry.id}
+                    type="button"
+                    role="radio"
+                    className="hw-card"
+                    aria-checked={draft.speciesOptionId === entry.id}
+                    onClick={() => selectSpecies(entry)}
+                  >
+                    <b>{entry.subrace_label ?? entry.label}</b>
+                    {extra && <small className="hw-accent">{extra}</small>}
+                    {entry.trait_summaries?.[0] && <small>{entry.trait_summaries[0]}</small>}
+                  </button>
+                })}
+              </div>
+            </section>}
+          </>}
           {currentStep === 'background' && <div className="creation-form">
             <div className="creation-backgrounds" role="radiogroup" aria-label="Выбор предыстории">
               {(catalog.backgrounds?.options ?? []).map((option) => {
