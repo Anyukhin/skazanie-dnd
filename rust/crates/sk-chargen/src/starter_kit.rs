@@ -204,7 +204,9 @@ fn complete_class_dynamic_groups(class_id: &str) -> Option<Value> {
         "ranger" => json!({ "melee": "two-simple-melee" }),
         "sorcerer" => json!({ "weapon": "simple" }),
         "warlock" => json!({ "ranged": "simple", "melee": "simple" }),
-        "wizard" => json!({ "weapon": "simple" }),
+        // Волшебник PHB 2014 выбирает только боевой посох или кинжал — их
+        // даёт сама группа `weapon`, динамических вариантов у него нет, как у
+        // плута (решение владельца 2026-11-29).
         _ => return None,
     };
     Some(groups)

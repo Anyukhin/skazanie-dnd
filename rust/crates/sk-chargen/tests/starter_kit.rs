@@ -248,6 +248,54 @@ fn complete_mode_accepts_dynamic_weapons_and_materializes_even_a_net() {
     assert_eq!((net["type"].clone(), net["quantity"].clone(), net["weight"].clone(), net["equipped"].clone()), (json!("weapon"), json!(1), json!(3), json!(true)));
 }
 
+/// Волшебник PHB 2014 выбирает только боевой посох или кинжал (решение
+/// владельца 2026-11-29): динамической группы простого оружия у него нет, и
+/// вариант `simple-weapon-…` — неизвестный. У чародея «любое простое оружие»
+/// осталось.
+#[test]
+fn wizard_weapon_is_quarterstaff_or_dagger_and_sorcerer_keeps_simple_weapons() {
+    for complete in [false, true] {
+        let catalog = catalog(complete);
+        let wizard = group(class_entry(&catalog, "wizard"), "weapon");
+        let ids: Vec<&str> = options(wizard).iter().filter_map(|option| option["id"].as_str()).collect();
+        assert_eq!(ids, ["quarterstaff", "dagger"], "complete={complete}");
+    }
+    let with_weapon = |class: &str, weapon: &str| {
+        let mut choices = m::default_starter_equipment_choices(Some(&json!(class)), RULESET_2014, true).expect("выбор по умолчанию");
+        choices["weapon"] = json!([weapon]);
+        (m::resolve_starter_equipment_choices(Some(&json!(class)), Some(&choices), RULESET_2014, true), choices)
+    };
+    for weapon in ["quarterstaff", "dagger"] {
+        let (resolved, choices) = with_weapon("wizard", weapon);
+        assert_eq!(resolved["ok"], true, "{weapon}: {resolved}");
+        let hero = json!({
+            "id": format!("wizard-{weapon}"), "characterClass": "wizard", "backgroundId": "sage", "inventory": [], "currency": {},
+            "starterEquipmentChoices": choices, "phbCreation": { "schema_version": 1 },
+        });
+        let hero = m::with_starter_kit(Some(&hero), &options_2014()).expect("набор");
+        assert!(find(&hero, |item| item["catalog_id"] == format!("srd_5_2_1:{weapon}") && item["equipped"] == true).is_some(), "{weapon}");
+    }
+    for weapon in ["simple-weapon-club", "simple-weapon-quarterstaff", "simple-weapon-light-crossbow"] {
+        let (resolved, choices) = with_weapon("wizard", weapon);
+        assert_eq!(resolved, json!({ "ok": false, "reason": "Оружие: неизвестный вариант" }), "{weapon}");
+        let hero = json!({
+            "id": "wizard-club", "characterClass": "wizard", "backgroundId": "sage", "inventory": [], "currency": {},
+            "starterEquipmentChoices": choices, "phbCreation": { "schema_version": 1 },
+        });
+        match m::with_starter_kit(Some(&hero), &options_2014()) {
+            Err(StarterKitError::Type(message)) => assert!(message.contains("неизвестный вариант"), "{message}"),
+            other => panic!("{weapon}: ожидался отказ, получено {other:?}"),
+        }
+    }
+    let complete = catalog(true);
+    let sorcerer = options(group(class_entry(&complete, "sorcerer"), "weapon"));
+    assert!(sorcerer.iter().any(|option| option["id"] == "simple-weapon-club"));
+    assert!(sorcerer.len() > 2);
+    for weapon in ["light-crossbow", "simple-weapon-club", "simple-weapon-dart"] {
+        assert_eq!(with_weapon("sorcerer", weapon).0["ok"], true, "{weapon}");
+    }
+}
+
 #[test]
 fn complete_mode_materializes_every_class_with_weights_and_quantities() {
     for entry in catalog(true)["classes"].as_array().expect("классы") {
