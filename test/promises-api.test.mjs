@@ -1,0 +1,150 @@
+// План «Асстоханские равнины», задача 4.4 «Обещания»: «обещаю…» в свободной
+// реплике собеседнику записывается обещанием со сроком по мировым часам —
+// тем же событием `NpcPromiseRecorded`, что обещание модели, и без модели.
+// «Что я обещал?» отвечает списком только обещаний спрашивающего. Повтор
+// ключа и повтор тех же слов записи не плодят; перезапуск и replay сходятся.
+// Обещание без адресата — прямой ответ «кому?» без записи. Обещание вместе с
+// подкупом и угроза «обещаю утопить» идут слоем 3.4, как прежде.
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+import { createCampaignState, normalizeCampaignState } from './kit/fixtures.mjs'
+import { addPlayer, createCampaign, expectStatus, setupAdmin, startTestServer } from './kit/http.mjs'
+import { readJournal } from './kit/journal.mjs'
+import { runnerTimeout } from './shared-runner-timeout.mjs'
+
+const OREN = 'astohan-oren'
+const ARES = 'astohan-ares'
+
+const hero = (id, name) => ({
+  id, character: name, name, hp: 30, maxHp: 30, armor: 14,
+  abilities: { str: 12, dex: 12, con: 12, int: 12, wis: 12, cha: 12 },
+  inventory: [], currency: { copper: 0, silver: 0, gold: 20, platinum: 0 },
+})
+const HEROES = [hero('lucky', 'Везунчик'), hero('unlucky', 'Неудачник')]
+const DICE = { format: 'skazanie.test-dice/1', rules: [{ actor: '^lucky$', sides: 20, value: 'max' }, { actor: '^unlucky$', sides: 20, value: 'min' }] }
+
+const ofType = (events, type) => (events ?? []).filter((event) => event.event_type === type)
+const socialCheck = (events) => ofType(events, 'AbilityCheckResolved').find((event) => event.payload?.social_check)
+
+/** Кампания в Штормберге, по аккаунту на героя. */
+async function table(t, code) {
+  const server = await startTestServer(t, { dice: DICE, storagePrefix: 'skazanie-promises-' })
+  const { client: admin } = await setupAdmin(server)
+  const state = await normalizeCampaignState(await createCampaignState({ code, worldTemplateId: 'astohan-plains', rulesetId: 'dnd_5e_2014', players: HEROES, campaignMode: 'adventure' }))
+  await createCampaign(admin, { code, state: { ...state, locationMaps: undefined, messages: [], battleLog: [] } })
+  const players = Object.fromEntries(await Promise.all(['lucky', 'unlucky'].map(async (id) => [id, (await addPlayer(server, admin, code, { heroIds: [id] })).client])))
+  const say = async (actor, action, key, extra = {}) => expectStatus(await players[actor].post('/api/narrate', { campaign_id: code, actor_id: actor, action, idempotency_key: key, ...extra }))
+  const journal = (options) => readJournal(server, code, options)
+  const promisesIn = async () => ofType((await journal()).events, 'NpcPromiseRecorded').map((event) => event.payload.promise)
+  return { server, say, journal, promisesIn }
+}
+
+test('обещания словами: два обещания со сроком, повтор не дублирует, «что я обещал» после перезапуска', { timeout: runnerTimeout(240_000) }, async (t) => {
+  const { server, say, journal, promisesIn } = await table(t, 'PROMISES')
+
+  const ares = await say('lucky', 'Клянусь королю Аресу, что найду предателя до конца недели', 'promise-ares')
+  assert.equal(ares.turn_consumed === false && ares.action_kind === 'answer', false, `обещание — ход разговора: ${ares.narration}`)
+  const oren = await say('lucky', 'Обещаю Орену Фалю вернуть книгу архива до заката', 'promise-oren')
+  assert.match(String(oren.narration), /Ловлю на слове: вернуть книгу архива до заката/u, String(oren.narration))
+
+  let promises = await promisesIn()
+  assert.equal(promises.length, 2, JSON.stringify(promises))
+  const [toAres, toOren] = promises
+  assert.equal(toAres.npc_id, ARES)
+  assert.equal(toAres.text, 'найду предателя до конца недели')
+  assert.equal(toOren.npc_id, OREN)
+  assert.equal(toOren.direction, 'party_to_npc')
+  assert.equal(toOren.status, 'open')
+  assert.match(toOren.due_hint, /^до заката \(через \d+ час/u)
+  const state = (await journal()).state
+  const clock = (480 + state.mechanics.world_time.elapsed_minutes) % 1440
+  assert.equal(toOren.deadline_minutes - toOren.created_at_minutes, Math.floor((1320 - clock) / 60) * 60, 'срок — закат по мировым часам, не позже его')
+  assert.ok(toAres.deadline_minutes > toOren.deadline_minutes, 'конец недели позже заката')
+
+  // Повтор ключа — прежний коммит; те же слова новым ключом — без второй записи.
+  const again = await say('lucky', 'Обещаю Орену Фалю вернуть книгу архива до заката', 'promise-oren')
+  assert.equal(again.idempotent_replay, true)
+  for (const key of ['promise-oren-2', 'promise-oren-3']) {
+    const repeat = await say('lucky', 'Обещаю Орену Фалю вернуть книгу архива до заката', key)
+    assert.match(String(repeat.narration), /уже обещал/u, String(repeat.narration))
+  }
+  assert.equal((await promisesIn()).length, 2, 'три одинаковые реплики — одно обещание')
+
+  // Без адресата — прямой ответ без записи и без открытого уточнения.
+  const before = (await journal()).current_state_version
+  const nobody = await say('unlucky', 'Обещаю вернуться к утру', 'promise-nobody')
+  assert.equal(nobody.promise_refusal?.code, 'PROMISE_ADDRESSEE_REQUIRED', String(nobody.narration))
+  assert.match(String(nobody.narration), /Кому вы даёте слово/u)
+  assert.equal(nobody.clarification, undefined)
+  const absent = await say('unlucky', 'Обещаю Ларсу вернуться к утру', 'promise-absent')
+  assert.equal(absent.promise_refusal?.code, 'PROMISE_ADDRESSEE_ABSENT', String(absent.narration))
+  assert.equal((await journal()).current_state_version, before, 'ответ «кому?» ничего не пишет')
+  // Следующая реплика к ответу не приклеивается: это новый разговор.
+  const next = await say('unlucky', 'Убеждаю Орена Фаля пустить меня в архив', 'after-nobody')
+  assert.equal(socialCheck(next.mechanics)?.payload.social_check.npc_id, OREN, String(next.narration))
+
+  const list = async (actor, action, key, extra) => String((await say(actor, action, key, extra)).narration)
+  const check = async (suffix) => {
+    const mine = await list('lucky', 'Что я обещал?', `ask-${suffix}`, { request_kind: 'question' })
+    assert.match(mine, /Орен Фаль: «вернуть книгу архива до заката» — в силе; срок — до заката/u, mine)
+    assert.match(mine, /Король Арес: «найду предателя до конца недели» — в силе/u, mine)
+    const words = await list('lucky', 'мои обещания', `mine-${suffix}`)
+    assert.equal(words, mine, '«мои обещания» без вопроса — тот же список')
+    const theirs = await list('unlucky', 'Кому я что обещал?', `theirs-${suffix}`, { request_kind: 'question' })
+    assert.equal(theirs, 'Вы пока никому ничего не обещали, и вам никто ничего не обещал.', 'чужих обещаний в ответе нет')
+  }
+  const version = (await journal()).current_state_version
+  await check('1')
+  assert.equal((await journal()).current_state_version, version, 'список — без коммита')
+
+  // Replay с нуля и перезапуск сходятся.
+  const live = (await journal()).state.social.promises
+  assert.deepEqual((await journal({ useSnapshots: false })).state.social.promises, live)
+  await server.restart()
+  assert.deepEqual((await journal()).state.social.promises, live)
+  await check('2')
+  promises = await promisesIn()
+  assert.equal(promises.length, 2)
+})
+
+test('обещание и поступок 3.4 в одной реплике: подкуп и Убеждение как прежде, обещание один раз; «обещаю утопить» — Запугивание', { timeout: runnerTimeout(240_000) }, async (t) => {
+  const { say, journal, promisesIn } = await table(t, 'PROMISES-DEEDS')
+  await say('lucky', 'Убеждаю Орена Фаля пустить меня в архив', 'talk-oren')
+
+  // «Даю слово и пять золотых» — подкуп Орена (с кем говорили) и слово.
+  const bribe = await say('lucky', 'Даю слово и пять золотых, пусть расскажет, кто листал журнал', 'word-and-gold')
+  const bribeCheck = socialCheck(bribe.mechanics)
+  assert.equal(bribeCheck?.payload.skill, 'persuasion', String(bribe.narration))
+  assert.equal(bribeCheck.payload.social_check.npc_id, OREN)
+  const offered = ofType(bribe.mechanics, 'NpcBribeOffered')
+  assert.equal(offered.length, 1)
+  assert.equal(offered[0].payload.amount_cp, 500, 'подкуп списан, как в 3.4')
+  let promises = await promisesIn()
+  assert.equal(promises.length, 1, JSON.stringify(promises))
+  assert.equal(promises[0].npc_id, OREN)
+
+  // «Обещаю привести стражу, если скажешь…» — обещание записано один раз, а
+  // проверка разговора, если слова её просят, та же, что без обещания.
+  const guard = await say('lucky', 'Обещаю привести стражу, если скажешь, кто листал журнал', 'word-and-ask')
+  const guardCheck = socialCheck(guard.mechanics)
+  if (guardCheck) assert.equal(guardCheck.payload.social_check.npc_id, OREN)
+  promises = await promisesIn()
+  assert.equal(promises.length, 2, JSON.stringify(promises))
+  assert.equal(promises[1].text, 'привести стражу, если скажешь, кто листал журнал')
+
+  // Угроза обещанием — Запугивание, обещанием не становится.
+  const threat = await say('unlucky', 'Хватаю Орена за ворот и обещаю утопить, если не скажет правду', 'threat')
+  assert.equal(socialCheck(threat.mechanics)?.payload.skill, 'intimidation', String(threat.narration))
+  assert.equal((await promisesIn()).length, 2, 'угроза — не обещание')
+
+  // Обещание словами не даёт бонуса проверке: СЛ Убеждения Орена — карточная.
+  const plain = await say('unlucky', 'Обещаю Орену Фалю помочь архиву, если пустит меня в архив', 'promise-persuade')
+  const plainCheck = socialCheck(plain.mechanics)
+  if (plainCheck) {
+    const event = (await journal()).events.find((entry) => entry.payload?.social_check?.check_id === plainCheck.payload.social_check.check_id)
+    assert.ok((event?.payload?.difficulty ?? 13) >= 13, 'обещание СЛ не снижает')
+    assert.equal(plainCheck.payload.success, false)
+    assert.equal((await promisesIn()).length, 2, 'проваленная проверка обещания не записывает')
+  }
+})

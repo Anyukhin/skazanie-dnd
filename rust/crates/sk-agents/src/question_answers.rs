@@ -706,6 +706,56 @@ fn with_premise(mut answer: Value, state: &Value) -> Value {
     answer
 }
 
+/// План Асстохана, 4.4: «что я обещал?», «кому я что обещал», «мои обещания»
+/// — список обещаний этого героя из `social.promises` проекции игрока: кому,
+/// что, срок и статус. Чужие обещания проекция уже сняла; здесь берутся только
+/// обещания спрашивающего.
+pub fn promises_answer(message: &str, state: &Value, actor_id: &str) -> Option<String> {
+    let asked = re!(r"(?:что|чего|кому)\s+(?:же\s+)?(?:я|мы)\s+(?:кому\s+|что\s+|им\s+|ему\s+|ей\s+)?(?:по|на)?обещал\p{L}*|(?:мои|наши)\s+(?:клятв\p{L}*|обещани\p{L}*)|(?:какие|список)\s+(?:у\s+(?:меня|нас)\s+)?обещани\p{L}*|(?:что|кто)\s+(?:мне|нам)\s+(?:по|на)?обещал\p{L}*|обещани\p{L}*\s+(?:героя|отряда)", "iu");
+    if !text::test(asked, &fold(message)) {
+        return None;
+    }
+    let npc_name = |id: &str| {
+        array(path(Some(state), &["social", "npcs"]))
+            .iter()
+            .find(|npc| js::s(npc.get("id")) == id)
+            .map(|npc| clean_v(npc.get("name"), 80))
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| "собеседник".to_string())
+    };
+    let elapsed = sk_social::promise_words::elapsed_of(state);
+    let line = |promise: &Value| {
+        let status = match js::s(promise.get("status")).as_str() {
+            "fulfilled" => "исполнено".to_string(),
+            "broken" if js::s(promise.get("resolution_reason")) == "deadline" => "нарушено: срок вышел".to_string(),
+            "broken" => "нарушено".to_string(),
+            "cancelled" => "отменено".to_string(),
+            _ => {
+                let due = clean_v(promise.get("due_hint"), 160);
+                match promise.get("deadline_minutes").and_then(Value::as_i64) {
+                    Some(deadline) if deadline > elapsed => format!("в силе; срок — {due}, осталось {}", sk_social::promise_words::remaining_label(deadline - elapsed)),
+                    Some(_) => "в силе, но срок уже вышел".to_string(),
+                    None if due.is_empty() => "в силе, без срока".to_string(),
+                    None => format!("в силе; срок — {due}"),
+                }
+            }
+        };
+        format!("— {}: «{}» — {status}.", npc_name(&js::s(promise.get("npc_id"))), clean_v(promise.get("text"), 300))
+    };
+    let own: Vec<&Value> = array(path(Some(state), &["social", "promises"])).iter().filter(|promise| js::s(promise.get("hero_id")) == actor_id).collect();
+    let given: Vec<String> = own.iter().filter(|promise| js::s(promise.get("direction")) == "party_to_npc").map(|promise| line(promise)).collect();
+    let received: Vec<String> = own.iter().filter(|promise| js::s(promise.get("direction")) == "npc_to_party").map(|promise| line(promise)).collect();
+    if given.is_empty() && received.is_empty() {
+        return Some("Вы пока никому ничего не обещали, и вам никто ничего не обещал.".into());
+    }
+    let mut parts = Vec::new();
+    parts.push(if given.is_empty() { "Вы пока никому ничего не обещали.".to_string() } else { format!("Ваше слово:\n{}", given.join("\n")) });
+    if !received.is_empty() {
+        parts.push(format!("Вам обещали:\n{}", received.join("\n")));
+    }
+    Some(parts.join("\n"))
+}
+
 /// Вход [`answer_question`].
 #[derive(Debug, Clone, Copy)]
 pub struct QuestionInput<'a> {
@@ -727,6 +777,9 @@ pub fn answer_question(input: QuestionInput<'_>) -> Option<Value> {
     }
     if let Some(answer) = off_game_answer(&message) {
         return Some(with_premise(reply(answer, "off-game"), input.state));
+    }
+    if let Some(answer) = promises_answer(&message, input.state, input.actor_id) {
+        return Some(with_premise(reply(answer, "promises"), input.state));
     }
     if let Some(answer) = rule_answer(&message, input.state, input.actor_id, input.retrieved_rules) {
         return Some(with_premise(reply(answer, "rule-pack"), input.state));
@@ -856,5 +909,43 @@ mod tests {
         });
         assert_eq!(addressed_npc_id("Ваше величество, кто мог открыть ворота заставы изнутри?", &state).as_deref(), Some("ares"));
         assert_eq!(addressed_npc_id("Что мы знаем о короле?", &state), None);
+    }
+
+    #[test]
+    fn promises_are_listed_for_the_asking_hero_only() {
+        let mut state = scene();
+        state["mechanics"]["world_time"] = json!({ "elapsed_minutes": 60 });
+        state["social"]["promises"] = json!([
+            { "id": "p1", "npc_id": "oren", "hero_id": "boren", "direction": "party_to_npc", "text": "вернуть книгу архива", "due_hint": "до заката (через 13 часов)", "status": "open", "deadline_minutes": 840 },
+            { "id": "p2", "npc_id": "ares", "hero_id": "boren", "direction": "party_to_npc", "text": "найти предателя", "due_hint": "", "status": "open", "deadline_minutes": null },
+            { "id": "p3", "npc_id": "ares", "hero_id": "boren", "direction": "party_to_npc", "text": "прийти к утру", "due_hint": "к утру", "status": "broken", "resolution_reason": "deadline", "deadline_minutes": 30 },
+            { "id": "p4", "npc_id": "oren", "hero_id": "boren", "direction": "npc_to_party", "text": "открыть архив", "due_hint": "завтра", "status": "fulfilled", "deadline_minutes": 1500 },
+            { "id": "p5", "npc_id": "oren", "hero_id": "mirel", "direction": "party_to_npc", "text": "чужое обещание", "due_hint": "", "status": "open", "deadline_minutes": null },
+        ]);
+        let viewer = json!({ "playerId": "boren", "isPartyMember": true });
+        for question in ["Что я обещал?", "Кому я что обещал?", "мои обещания", "Что мне обещали?"] {
+            let answer = answer_question(QuestionInput { message: question, state: &state, actor_id: "boren", viewer: Some(&viewer), retrieved_rules: None }).expect(question);
+            assert_eq!(answer["model"], "promises", "{question}");
+            let text = js::s(answer.get("narration"));
+            assert!(text.contains("Орен Фаль: «вернуть книгу архива» — в силе; срок — до заката (через 13 часов), осталось 13 ч"), "{text}");
+            assert!(text.contains("Король Арес: «найти предателя» — в силе, без срока"), "{text}");
+            assert!(text.contains("«прийти к утру» — нарушено: срок вышел"), "{text}");
+            assert!(text.contains("Вам обещали:\n— Орен Фаль: «открыть архив» — исполнено"), "{text}");
+            assert!(!text.contains("чужое обещание"), "только обещания спрашивающего: {text}");
+        }
+        let empty = answer_question(QuestionInput { message: "Что я обещал?", state: &scene(), actor_id: "boren", viewer: Some(&viewer), retrieved_rules: None }).expect("пустой список");
+        assert_eq!(js::s(empty.get("narration")), "Вы пока никому ничего не обещали, и вам никто ничего не обещал.");
+        assert_ne!(ask("Что он нам обещал за голову дракона?", None).map(|(model, _)| model).as_deref(), Some("promises"), "вопрос о чужом обещании — не список героя");
+    }
+
+    #[test]
+    fn promise_words_clock_matches_world_time() {
+        use sk_social::promise_words as words;
+        use sk_world_time::weather;
+        assert_eq!(words::CAMPAIGN_START_MINUTE_OF_DAY, weather::CAMPAIGN_START_MINUTE_OF_DAY);
+        assert_eq!(words::MINUTES_PER_DAY, weather::MINUTES_PER_DAY);
+        assert_eq!(words::MORNING_MINUTE, weather::DAY_PHASES[0].start_minute);
+        assert_eq!(words::EVENING_MINUTE, weather::DAY_PHASES[2].start_minute);
+        assert_eq!(words::NIGHT_MINUTE, weather::DAY_PHASES[3].start_minute);
     }
 }
