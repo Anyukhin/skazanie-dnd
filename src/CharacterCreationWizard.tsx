@@ -1054,7 +1054,9 @@ export function CharacterCreationWizard({
   /** Первый незавершённый шаг на итоге: к нему ведёт главная кнопка вместо «Создать». */
   const blockingStep = currentStep === 'identity' ? steps[firstIncompleteIndex] : undefined
   const blockingOtherStep = blockingStep && blockingStep.id !== 'identity' ? blockingStep : undefined
-  const reviewSpells = [...cantrips, ...leveledSpells].filter((spell) => draft.knownSpellIds.includes(spell.id)).map((spell) => spell.name)
+  // Заклинания итога: известные (заговоры, книга) и подготовленные — у жреца
+  // и друида 1 круг только подготавливается.
+  const reviewSpells = [...cantrips, ...leveledSpells].filter((spell) => draft.knownSpellIds.includes(spell.id) || draft.preparedSpellIds.includes(spell.id)).map((spell) => spell.name)
   const reviewEquipment = draft.equipmentMode === 'wealth'
     ? draft.purchases.map((item) => `${catalog.starting_wealth?.items.find((entry) => entry.id === item.id)?.name ?? item.id}${item.quantity > 1 ? ` ×${item.quantity}` : ''}`)
     : [
@@ -1446,6 +1448,15 @@ export function CharacterCreationWizard({
   ].filter(Boolean)
   const backgroundStarter = catalog.starter_equipment?.backgrounds?.find((entry) => entry.background_id === draft.backgroundId)
   const backgroundEquipmentGroups: EquipmentGroup[] = backgroundStarter?.choice_groups ?? []
+  const chosenBackgroundItems = backgroundEquipmentGroups.flatMap((group) => group.options.filter((option) => (draft.backgroundEquipmentChoices[group.id] ?? []).includes(option.id)).map((option) => option.label))
+  const backgroundFixed = [...(backgroundStarter?.fixed_items ?? []).map(itemLabel), ...(backgroundStarter?.fixed_narrative_items ?? []).map((item) => item.name ?? '')].filter(Boolean)
+  /** Снаряжение на итоге — те же строки, что в панели шага снаряжения. */
+  const reviewKit = draft.equipmentMode === 'wealth' ? reviewEquipment : [
+    ...starterFixedLabels,
+    ...starterGroups.flatMap((group) => group.options.filter((option) => (draft.starterEquipmentChoices[group.id] ?? []).includes(option.id)).map((option) => option.label)),
+    ...(backgroundFixed.length + chosenBackgroundItems.length > 0 ? [...backgroundFixed, ...chosenBackgroundItems] : selectedBackground?.equipment?.summary ? [selectedBackground.equipment.summary] : []),
+    ...((selectedBackground?.equipment?.gold ?? 0) > 0 ? [`${selectedBackground?.equipment?.gold} зм`] : []),
+  ]
 
   /** Выбор варианта группы: при одном варианте из группы — замена, иначе — переключение. */
   const chooseEquipment = (field: 'starterEquipmentChoices' | 'backgroundEquipmentChoices', group: EquipmentGroup, id: string) => {
@@ -1527,8 +1538,6 @@ export function CharacterCreationWizard({
   /** Снаряжение: только вещи и деньги. КД, атаки и вес посчитает лист при создании. */
   const renderEquipmentAside = (): ReactNode => {
     const chosenClassItems = starterGroups.flatMap((group) => group.options.filter((option) => (draft.starterEquipmentChoices[group.id] ?? []).includes(option.id)).map((option) => option.label))
-    const chosenBackgroundItems = backgroundEquipmentGroups.flatMap((group) => group.options.filter((option) => (draft.backgroundEquipmentChoices[group.id] ?? []).includes(option.id)).map((option) => option.label))
-    const backgroundFixed = [...(backgroundStarter?.fixed_items ?? []).map(itemLabel), ...(backgroundStarter?.fixed_narrative_items ?? []).map((item) => item.name ?? '')].filter(Boolean)
     const gold = selectedBackground?.equipment?.gold ?? 0
     return <>
       <span className="hw-kicker">ГЕРОЙ В ЭТОМ СНАРЯЖЕНИИ</span>
@@ -2241,7 +2250,7 @@ export function CharacterCreationWizard({
               <dl className="creation-review-lists">
                 {!selectedPilotBuild && levelOnePreview.savingThrows.length > 0 && <div><dt>Спасброски</dt><dd>{levelOnePreview.savingThrows.map((save) => `${abilityShortLabels[save.ability as (typeof abilityIds)[number]] ?? save.ability} ${signed(save.bonus)}`).join(' · ')}</dd></div>}
                 {!selectedPilotBuild && <div><dt>Навыки</dt><dd>{reviewSkills.join(' · ') || '—'}{reviewSkills.length > 0 && ` · пассивное восприятие ${skillPreview.passivePerception}`}</dd></div>}
-                <div><dt>Снаряжение</dt><dd>{reviewEquipment.join(', ') || 'набор определит сервер'}</dd></div>
+                <div><dt>Снаряжение</dt><dd>{reviewKit.join(', ') || 'набор определит сервер'}</dd></div>
                 {reviewSpells.length > 0 && <div><dt>Заклинания</dt><dd>{reviewSpells.join(', ')}</dd></div>}
               </dl>
               <p><ShieldCheck size={14} />{selectedPilotBuild

@@ -356,6 +356,10 @@ test('§4.5: на итоге «Создать героя» недоступна,
   assert.match(wizard, /className=\{`hw-btn\$\{blockingOtherStep \? '' : ' primary'\}`\} disabled=\{busy \|\| Boolean\(blockingStep\)\} onClick=\{\(\) => \{ void submit\(\) \}\}/u)
   // Навыки итога — из того же предпросмотра, что сверен с листом.
   assert.match(wizard, /\.filter\(\(skill\) => skillPreview\.skills\[skill\.id\]\?\.proficient\)/u)
+  // Заклинания итога — и подготовленные (жрец 1 круг только готовит),
+  // снаряжение — вместе с вещами предыстории.
+  assert.match(wizard, /draft\.knownSpellIds\.includes\(spell\.id\) \|\| draft\.preparedSpellIds\.includes\(spell\.id\)/u)
+  assert.match(wizard, /<dd>\{reviewKit\.join\(', '\)/u)
 })
 
 // UI-5, «Тёмный пергамент»: чистые функции нового мастера. Числа, которые
