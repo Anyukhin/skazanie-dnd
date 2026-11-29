@@ -1649,6 +1649,41 @@ pub fn scenario_encounter_for(state: &Value) -> Option<Value> {
     Some(Value::Object(result))
 }
 
+/// Встреча, которая выходит сама, когда отряд пришёл в место (план Асстохана,
+/// 4.2): у карточки места есть своя встреча (`encounter`), место не входит в
+/// узлы завязки (пролог и главы: там встреча — по просьбе, сцена начинается
+/// расследованием), это не логово главного противника (финал решают внимание
+/// и договор) и у места нет своих авторских NPC (хозяин места встречает
+/// разговором). Ответ — `{ location_id, theme, difficulty }`; была ли встреча
+/// уже и можно ли её ставить сейчас, решает политика Режиссёра
+/// (`sk_story::campaign_loop_policy::scenario_arrival_encounter_intent`).
+pub fn scenario_arrival_encounter(state: &Value) -> Option<Value> {
+    let scenario = campaign_scenario(state)?;
+    let here = current_location_id(state);
+    if here.is_empty() {
+        return None;
+    }
+    let card = location_card(scenario, &here)?;
+    let encounter = card.get("encounter").filter(|encounter| js::truthy(Some(encounter)))?;
+    if !array(card.get("npcs")).is_empty() {
+        return None;
+    }
+    let beats = array(scenario.get("beats"));
+    let opening = beats
+        .iter()
+        .filter(|beat| matches!(beat.get("kind").and_then(Value::as_str), Some("prologue" | "chapter")))
+        .any(|beat| array(beat.get("location_ids")).iter().any(|id| id.as_str() == Some(here.as_str())));
+    let lair = is_str(field(field(finale_beat(Some(scenario)), "boss"), "location_id"), &here);
+    if opening || lair {
+        return None;
+    }
+    let mut result = Map::new();
+    result.insert("location_id".into(), Value::String(here));
+    insert_raw(&mut result, "theme", field(Some(encounter), "theme"));
+    insert_raw(&mut result, "difficulty", field(Some(encounter), "difficulty"));
+    Some(Value::Object(result))
+}
+
 /// Развязка кампании по сценарию: исход боя с главным противником. Текст
 /// эпилога — авторский; модель может его переписать, но не выбрать другой исход.
 pub fn scenario_ending(state: &Value) -> Option<Value> {

@@ -227,6 +227,9 @@ async fn narrate_body(ctx: &mut RouteCtx, user: Value) -> Result<axum::response:
     }
     let request_kind = match raw_kind {
         None if body.get("npc_id").is_some_and(|id| !id.is_null() && id.as_str() != Some("")) => "action",
+        // «Что дальше?», «где тут враги?» — просьба к Режиссёру, а не вопрос
+        // о мире (план Асстохана, 4.2).
+        None if sk_scenario::director_requests::director_request(&action).is_some() => "action",
         None => infer_request_kind(Some(&Value::String(action.clone()))),
         Some(kind) => normalize_request_kind(Some(kind)),
     };
@@ -552,6 +555,14 @@ async fn turn_body(core: &Rc<GameCore>, turn: &Turn, hub: &NarrationHub, message
             execute_party_decision_tool(proposal, &mut effects, state);
             let narration = interaction_description(&effects)?;
             return Ok(director_reply(narration, effects, state));
+        }
+        // Бой по просьбе и «дальше» живыми словами — шаг Режиссёра (план
+        // Асстохана, 4.2). Уход по маршруту и решение отряда разобраны выше,
+        // нападение с названной целью словарь не узнаёт.
+        if !conversation_only && explicit_npc_id.is_empty() && request_kind == "action" && !authored_dialogue_replay && verified_roll.is_null() {
+            if let Some(result) = crate::director_acts::narrate_director_request(core, app, &services, campaign_id, idempotency_key, action, state).await? {
+                return Ok(result);
+            }
         }
         let allowed = crate::director_transition::allowed_actor_ids(app, user, campaign_id).await?;
         let mut patch = Map::new();

@@ -212,6 +212,9 @@ pub fn persist_authoritative_projection(
     }
     let proposed_version = proposed as i64;
     let _span = sk_store::perf::span("persist");
+    // Отряд пришёл в новое место — стадия Режиссёра после коммита (план 4.2).
+    // Толчок только ставит фоновую задачу: она идёт после этой записи.
+    crate::director_acts::nudge_after_commit(core, campaign_id, events);
     for _attempt in 0..3 {
         let room = {
             let _span = sk_store::perf::span("persist.get_room");

@@ -342,7 +342,7 @@ async fn assert_director_advance_ready(app: &Arc<AppState>, campaign_id: &str, s
     Ok(())
 }
 
-fn director_agent(app: &AppState) -> DirectorAgent {
+pub(crate) fn director_agent(app: &AppState) -> DirectorAgent {
     DirectorAgent::new(app.agent_llm().map(|client| RoleClient::new(client.client(), HOT_CLIENT_CLASS)))
 }
 
@@ -445,7 +445,8 @@ async fn run_advance(core: Rc<GameCore>, step: Advance) -> Result<Value, Caught>
     let player_action = body.get("player_action");
     let decision = match replayed_intent {
         Some(intent) => json!({ "intent": intent, "trace": { "mode": "idempotent-pending-transition" } }),
-        None => director_agent(&app).choose(&loaded.state, &js::s(player_action), None).await.map_err(|error| Failure::new(error.message, (!error.code.is_empty()).then_some(error.code.as_str())))?,
+        // План 4.2: ждущая встреча места идёт первой, иначе — Режиссёр.
+        None => crate::director_acts::choose_director_step(&core, &app, &campaign_id, &loaded.state, &js::s(player_action)).await?,
     };
     let key_value = Value::String(key.clone());
     let result = set.autonomous.run_intent(&campaign_id, decision.get("intent"), Some(&key_value), player_action).await.map_err(orchestrator_failure)?;
@@ -458,6 +459,8 @@ async fn run_advance(core: Rc<GameCore>, step: Advance) -> Result<Value, Caught>
     // брифу запасного рассказчика небо не показывают. Сцена незнакомца
     // сценария говорит своим авторским текстом.
     let director_narration = director_narration(&events, state, result.get("intent").and_then(|intent| get(Some(intent), "type")))?;
+    // «Пока ничего не меняется» — только с причиной и подсказкой (план 4.2).
+    let director_narration = crate::director_acts::director_line_without_stall(&director_narration, state);
     // Победу «продолжим» закрывает сцена после схватки, а уже за ней —
     // строка дележа добычи. Без живого текста — только строка.
     let recent: Vec<Value> = recent_narrator_texts(get_room(&core, &campaign_id)?.state.as_ref(), 6).into_iter().map(Value::String).collect();
@@ -511,7 +514,7 @@ fn same_value(a: Option<&Value>, b: Option<&Value>) -> bool {
 /// `scenarioStrangerNarration(events, state) || tacticalNarrationOr(events,
 /// state, (briefEvents) => directorStepNarration(type, briefEvents, state) ||
 /// deterministicNarration({ visible_events: briefEvents, … }, actorNameResolver(state)).narration)`.
-fn director_narration(events: &[Value], state: &Value, intent_type: Option<&Value>) -> Result<String, Failure> {
+pub(crate) fn director_narration(events: &[Value], state: &Value, intent_type: Option<&Value>) -> Result<String, Failure> {
     let stranger = sk_attention::scenario_attention::scenario_stranger_narration(Some(&Value::Array(events.to_vec())), state);
     if !stranger.is_empty() {
         return Ok(stranger);

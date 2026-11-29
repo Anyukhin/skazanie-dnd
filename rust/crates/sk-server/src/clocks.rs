@@ -42,8 +42,11 @@
 //!   может вернуть ошибку (трейт `CoordinatorHost`), поэтому сбой пишется в
 //!   лог тем же текстом `onError`, а повтора нет.
 //! - Стадия `encounter-completion` (`completeEncounter`, О1) — в
-//!   `routes/autonomy.rs` (С18.4). Прочие стадии без зависимости у JS
-//!   (`?.()`) — пустой результат, как там.
+//!   `routes/autonomy.rs` (С18.4). Стадия `director-trigger` — в
+//!   [`crate::director_acts`] (план Асстохана 4.2: у JS она молчала):
+//!   встреча места по приходу отряда, толчок — запись проекции с
+//!   `SceneAdvanced`. Прочие стадии без зависимости у JS (`?.()`) — пустой
+//!   результат, как там.
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -503,6 +506,9 @@ async fn run_stage(core: &Rc<GameCore>, name: &str, context: &StageContext<'_>) 
         }
         // С18.4: `completeEncounter` (378–388) — в `routes/autonomy.rs`.
         "encounter-completion" => crate::routes::autonomy::complete_encounter_stage(core, &context.campaign_id, context.stage_key.as_deref().unwrap_or("")).await,
+        // План Асстохана 4.2: у JS зависимости `runDirector` не было, стадия
+        // молчала. Здесь она ставит встречу, которую назначило место.
+        "director-trigger" => crate::director_acts::director_trigger_stage(core, &context.campaign_id, context.events).await,
         // У JS этих зависимостей нет: `context.deps.x?.(context)` — `undefined`.
         _ => Ok(None),
     }
@@ -878,6 +884,8 @@ pub fn startup_nudges(core: &Rc<GameCore>, codes: &[String]) {
     for campaign_id in codes {
         nudge_combat(core, campaign_id);
         nudge_world_clocks(core, campaign_id);
+        // План 4.2: приход записан, а стадия Режиссёра не успела до перезапуска.
+        crate::director_acts::nudge_on_startup(core, campaign_id);
         let core = core.clone();
         let code = campaign_id.clone();
         let _ = spawn_in_context(async move {
