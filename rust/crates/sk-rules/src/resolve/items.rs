@@ -286,7 +286,9 @@ pub fn use_item(r: &mut Resolve<'_>) -> Flow {
         }
     }
     if kind_is("party_fire_ward") {
-        let rounds = js::safe_int(profile.get("duration_rounds"), 10).max(1);
+        // План Асстохана, 5.1: исход линии Ломара задаёт срок оберега — минута,
+        // если мага отговорили, весь бой, если ради него сломали барьер.
+        let rounds = sk_scenario::scenario_lines::lomar_ward_rounds(&state).unwrap_or_else(|| js::safe_int(profile.get("duration_rounds"), 10)).max(1);
         let started = crate::world_clock::world_time_seconds(&state);
         let empty = json!([]);
         for hero_id in unique_strings(Some(state.get("partyMemberIds").filter(|value| !value.is_null()).unwrap_or(&empty))) {

@@ -167,6 +167,9 @@ fn provenance_free(kind: &str) -> bool {
         // Rust-команда без эталона JS: знак мира на пороге внимания (план
         // Асстохана, 4.3) — запись сценария без броска, как незнакомец без выдоха.
         || sk_attention::attention_heard::SCENARIO_OMEN_COMMAND_TYPES.contains(&kind)
+        // Rust-команда без эталона JS: действие на развилке линии (план
+        // Асстохана, 5.1) — исход по состоянию сценария, без броска.
+        || kind == sk_scenario::scenario_lines::LINE_COMMAND_TYPE
 }
 
 /// Блок 74 (7841–7843): у механического решения есть провенанс.

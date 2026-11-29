@@ -18,6 +18,8 @@ pub mod api;
 mod attack;
 // План Асстохана, 4.3: знак мира и громкий поступок под наблюдением.
 mod attention;
+// План Асстохана, 5.1 и 5.2: исходы развилок линий и условия договора.
+mod scenario_lines;
 mod basic;
 mod beast_calm;
 mod campaign;

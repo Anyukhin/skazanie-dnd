@@ -19,8 +19,8 @@ pub(super) const UNPORTED: &[&str] = &[];
 /// Все шаги по порядку. Отказ шага (там, где JS бросает) обрывает цепочку,
 /// как исключение обрывает `applyGameEvent`.
 pub(super) fn apply_registries(state: &mut Value, event: &Value) -> Reduced {
-    let steps: [fn(&mut Value, &Value) -> Reduced; 12] =
-        [world_deeds, law, tavern, blessings, offscreen_world, courier_letters, captives, scenario_attention, scenario_knight, dialogues, beasts, autonomy];
+    let steps: [fn(&mut Value, &Value) -> Reduced; 13] =
+        [world_deeds, law, tavern, blessings, offscreen_world, courier_letters, captives, scenario_attention, scenario_knight, scenario_lines, dialogues, beasts, autonomy];
     for step in steps {
         step(state, event)?;
     }
@@ -85,6 +85,21 @@ fn scenario_attention(state: &mut Value, event: &Value) -> Reduced {
 fn scenario_knight(state: &mut Value, event: &Value) -> Reduced {
     let knight = sk_world_story::scenario_knight::apply_scenario_knight_event(state.get("scenario_knight"), Some(event), state);
     state["scenario_knight"] = knight.to_json();
+    Ok(())
+}
+
+/// Шаг Rust без строки JS (план Асстохана, 5.1 и 5.2): исходы развилок линий
+/// (`sk_scenario::line_outcomes`). Реестр `scenario_lines` пишут только новые
+/// события развилок; вира, списанная с героя, ставит его кошель
+/// `currency_after` тем же путём, что кошель короля (`set_hero_currency`).
+fn scenario_lines(state: &mut Value, event: &Value) -> Reduced {
+    use sk_scenario::line_outcomes::{apply_scenario_lines_event, SCENARIO_WERGILD_PAID_EVENT};
+    if event.get("event_type").and_then(Value::as_str) == Some(SCENARIO_WERGILD_PAID_EVENT) {
+        if let Ok(paid) = serde_json::from_value::<sk_core::Event>(event.clone()) {
+            super::social::set_hero_currency(state, &paid);
+        }
+    }
+    apply_scenario_lines_event(state, event);
     Ok(())
 }
 

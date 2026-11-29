@@ -568,6 +568,8 @@ fn validate_scenario(scenario: &Value) -> Result<(), String> {
     if let Some(knight) = field(entry, "knight").filter(|value| !value.is_null()) {
         validate_knight(knight, &sid, &location_ids)?;
     }
+    // План Асстохана, 5.1 и 5.2: развилки линий и условия договора.
+    crate::scenario_lines::validate_lines(scenario, &sid, &location_ids, &clue_ids)?;
     if let Some(progression) = field(entry, "progression").filter(|value| !value.is_null()) {
         let progression = Some(progression);
         let (start, per_line, max) = (field(progression, "start_level"), field(progression, "levels_per_line"), field(progression, "max_level"));
@@ -825,6 +827,10 @@ pub fn scenario_scene_args(state: &Value, scene_args: &Value) -> Value {
     insert_raw(&mut result, "title", card.get("title"));
     insert_raw(&mut result, "mood", card.get("mood"));
     insert_raw(&mut result, "arrival", card.get("arrival"));
+    // План Асстохана, 5.1 и 5.2: место после развилки линии описано по её исходу.
+    if let Some(arrival) = crate::scenario_lines::line_arrival_text(state, &clean(card.get("location_id"), 120)) {
+        result.insert("arrival".into(), Value::String(arrival));
+    }
     // На транзитной остановке цель хранит выбранный отрядом конец маршрута.
     let scene = json!({ "location": result.get("location"), "objective": args.get("objective") });
     if crate::party_exit_intent::pending_onward_target(Some(&scene)).is_empty() {
@@ -1108,6 +1114,11 @@ fn ids_include(list: Option<&Value>, value: Option<&Value>) -> bool {
         return false;
     };
     array(list).iter().any(|entry| string_of(Some(entry)) == *wanted)
+}
+
+/// Выбыл ли NPC так, как это читают условия узлов (`npc_defeated`).
+pub fn scenario_npc_defeated(state: &Value, npc_id: &str) -> bool {
+    npc_defeated(state, Some(&Value::String(npc_id.to_string())))
 }
 
 fn npc_defeated(state: &Value, npc_id: Option<&Value>) -> bool {
@@ -1412,8 +1423,16 @@ fn map_reveals_for(state: &Value, scenario: &Value, reveals: &[Value], world_map
     // даже если отряд её уже нашёл. Это тоже вывод из состояния — счёт внимания
     // назад не идёт, поэтому завал не исчезает.
     let hidden = field(field(scenario.get("attention"), "finale"), "hidden_route");
+    // План Асстохана, 5.1: исход линии Ломара открывает лавовый ход (Древо
+    // показало дорогу) или заваливает его (барьер сломан). Без исхода ход
+    // открывает улика, как раньше.
+    let line_route = crate::scenario_lines::lomar_hidden_route_open(state);
+    if let (Some(true), Some(Value::Array(route))) = (line_route, hidden) {
+        places.extend(route.iter());
+        roads.insert(road_key(route.first(), route.get(1)));
+    }
     let collapsed = match hidden {
-        Some(Value::Array(route)) if scenario_attention_ready_for(state, Some(scenario)) => road_key(route.first(), route.get(1)),
+        Some(Value::Array(route)) if scenario_attention_ready_for(state, Some(scenario)) || line_route == Some(false) => road_key(route.first(), route.get(1)),
         _ => String::new(),
     };
     if !collapsed.is_empty() {
