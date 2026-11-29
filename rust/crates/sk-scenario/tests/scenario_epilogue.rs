@@ -1,6 +1,7 @@
 //! Составной эпилог (план Асстохана, 5.3): развязка × судьбы линий дают
-//! тексты, различающиеся по фактам; один и тот же факт — один и тот же абзац;
-//! судьба, которую состояние не называет, абзаца не даёт.
+//! тексты, различающиеся по фактам; один и тот же факт в одной развязке — один
+//! и тот же абзац; судьба, которую состояние не называет, абзаца не даёт;
+//! поражение не берёт «победных» абзацев.
 
 use std::collections::{HashMap, HashSet};
 
@@ -13,9 +14,19 @@ use sk_scenario::scenario_epilogue::{
 
 const SARGAT: &str = "astohan-sargat";
 const ENDINGS: [(&str, &str); 4] = [("slain", "enemies_defeated"), ("banished", "fled"), ("treaty", "parley"), ("defeat", "party_incapacitated")];
+const TRUTH_CLUES: [&str; 3] = ["camp-gedrik", "stormberg-journal-page", "ares-confession"];
 
 fn scenario() -> &'static Value {
     &list_campaign_scenarios()[0]
+}
+
+fn ending_data(id: &str) -> &'static Value {
+    scenario()["endings"].as_array().expect("развязки").iter().find(|entry| entry["id"] == id).expect("развязка в данных")
+}
+
+/// Варианты судьбы, которые есть у развязки.
+fn variants(id: &str, group: &str) -> Vec<&'static str> {
+    ending_data(id)["fates"][group].as_object().map(|map| map.keys().map(String::as_str).collect()).unwrap_or_default()
 }
 
 /// Логово после боя с Саргатом: исход встречи записан.
@@ -34,9 +45,28 @@ fn lair_state(outcome: &str) -> Value {
     state
 }
 
+/// Тайну рассказал её хранитель в разговоре.
 fn reveal(state: &mut Value, clue: &str) {
     let fact_id = scenario_clue_fact_id(scenario(), clue);
     state["worldMemory"]["knowledge_revealed"].as_array_mut().expect("раскрытия").push(json!({ "fact_id": fact_id }));
+}
+
+/// Тайна лежит заготовкой ведущего: её никто не нашёл.
+fn stub(state: &mut Value, clue: &str) {
+    let fact_id = scenario_clue_fact_id(scenario(), clue);
+    state["worldMemory"]["facts"].as_array_mut().expect("факты").push(json!({
+        "id": fact_id, "subject_id": "astohan-ares", "predicate": "gm_secret", "object": "truth", "summary": "Правда о походе на Вулканиса.",
+        "visibility": "gm_only", "status": "active",
+    }));
+}
+
+/// Тайну нашли поиском: факт `discovery` заменяет заготовку.
+fn discover(state: &mut Value, clue: &str) {
+    let fact_id = scenario_clue_fact_id(scenario(), clue);
+    state["worldMemory"]["facts"].as_array_mut().expect("факты").push(json!({
+        "id": format!("found-{clue}"), "subject_id": "astohan-ares", "predicate": "discovery", "object": "clue", "summary": "Находка.",
+        "visibility": "party", "supersedes_fact_id": fact_id, "status": "active",
+    }));
 }
 
 fn fates(state: &Value) -> EpilogueFates {
@@ -50,7 +80,7 @@ fn every_ending_has_composed_parts_and_keeps_the_old_text() {
         let ending = scenario_ending(&state).expect("развязка");
         assert_eq!(ending["id"], id);
         // Прежний текст развязки — запасной: им читаются старые кампании.
-        let old = scenario()["endings"].as_array().expect("развязки").iter().find(|entry| entry["id"] == id).expect("развязка в данных");
+        let old = ending_data(id);
         assert_eq!(ending["epilogue"], old["epilogue"], "{id}");
         let composed = scenario_composed_epilogue(&state).expect("составной эпилог");
         assert_eq!(composed.parts[0].key, format!("scenario-ending:{id}"));
@@ -63,17 +93,27 @@ fn every_ending_has_composed_parts_and_keeps_the_old_text() {
 }
 
 /// Таблица развязка × Ломар × Гедрик × Каэлан × правда: попарно разные тексты,
-/// а у одного факта во всех строках таблицы — один абзац.
+/// а у одного факта в одной развязке — один абзац во всех строках таблицы.
+/// Каждый абзац взят из данных своей развязки.
 #[test]
 fn ending_and_line_fates_give_texts_that_differ_by_facts() {
     let lomar: Vec<Option<&'static str>> = std::iter::once(None).chain(LOMAR_FATES.iter().copied().map(Some)).collect();
-    let gedrik: Vec<Option<&'static str>> = std::iter::once(None).chain(GEDRIK_FATES.iter().copied().map(Some)).collect();
     let mut texts: HashMap<String, Vec<String>> = HashMap::new();
     let mut paragraphs: HashMap<String, String> = HashMap::new();
     let mut rows = 0;
     for (id, outcome) in ENDINGS {
         let base = fates(&lair_state(outcome));
-        for ares in ARES_FATES {
+        let data = ending_data(id);
+        let own: HashSet<String> = std::iter::once(&data["opening"])
+            .chain(std::iter::once(&data["plains"]))
+            .chain(data["fates"].as_object().expect("судьбы").iter().filter(|(group, _)| *group != "informants").flat_map(|(_, group)| group.as_object().expect("варианты").values()))
+            .filter_map(|text| text.as_str().map(str::to_string))
+            .collect();
+        // Судьбы Гедрика — только те, что есть у развязки; «выбора не было» — None.
+        let gedrik: Vec<Option<&'static str>> = std::iter::once(None).chain(GEDRIK_FATES.iter().copied().filter(|fate| variants(id, "gedrik").contains(fate)).map(Some)).collect();
+        let ares: Vec<&'static str> = ARES_FATES.iter().copied().filter(|fate| variants(id, "ares").contains(fate)).collect();
+        assert!(!ares.is_empty(), "{id}");
+        for ares in &ares {
             for lomar in &lomar {
                 for kaelan in KAELAN_FATES {
                     for gedrik in &gedrik {
@@ -81,8 +121,9 @@ fn ending_and_line_fates_give_texts_that_differ_by_facts() {
                         let composed = compose_scenario_epilogue(scenario(), &row).expect("составной эпилог");
                         let label = format!("{id}/{ares}/{lomar:?}/{kaelan}/{gedrik:?}");
                         for part in &composed.parts {
-                            let known = paragraphs.entry(part.key.clone()).or_insert_with(|| part.text.clone());
+                            let known = paragraphs.entry(format!("{id}|{}", part.key)).or_insert_with(|| part.text.clone());
                             assert_eq!(known, &part.text, "{label}: абзац «{}» не зависит от других судеб", part.key);
+                            assert!(own.contains(&part.text), "{label}: абзац «{}» — из данных своей развязки", part.key);
                         }
                         let keys: HashSet<&str> = composed.parts.iter().map(|part| part.key.as_str()).collect();
                         assert!(keys.contains(format!("scenario-fate:ares:{ares}").as_str()), "{label}");
@@ -96,15 +137,49 @@ fn ending_and_line_fates_give_texts_that_differ_by_facts() {
             }
         }
     }
-    assert_eq!(rows, 4 * 4 * 5 * 3 * 3);
+    // Убит, изгнан, поражение: 3 правды × 5 Ломара × 3 Каэлана; договор: 2 × 5 × 3 × 3 Гедрика.
+    assert_eq!(rows, 3 * (3 * 5 * 3) + 2 * 5 * 3 * 3);
     let repeated: Vec<&Vec<String>> = texts.values().filter(|labels| labels.len() > 1).collect();
     assert!(repeated.is_empty(), "разные судьбы — разные тексты: {repeated:?}");
-    // Абзацы разных вариантов одной судьбы различаются.
-    for group in ["ares", "lomar", "kaelan", "gedrik"] {
-        let variants: Vec<&String> = paragraphs.iter().filter(|(key, _)| key.starts_with(&format!("scenario-fate:{group}:"))).map(|(_, text)| text).collect();
-        let unique: HashSet<&&String> = variants.iter().collect();
-        assert_eq!(unique.len(), variants.len(), "{group}");
+    // Абзацы разных вариантов одной судьбы в одной развязке различаются.
+    for (id, _) in ENDINGS {
+        for group in ["ares", "lomar", "kaelan", "gedrik"] {
+            let prefix = format!("{id}|scenario-fate:{group}:");
+            let variants: Vec<&String> = paragraphs.iter().filter(|(key, _)| key.starts_with(&prefix)).map(|(_, text)| text).collect();
+            let unique: HashSet<&&String> = variants.iter().collect();
+            assert_eq!(unique.len(), variants.len(), "{id}/{group}");
+        }
     }
+}
+
+/// Поражение и победы без договора не берут абзацев, которые предполагают
+/// мир с драконом: клятвы отряда, Гедрика, виры — даже если судьбы названы.
+#[test]
+fn no_victory_paragraph_outside_its_ending() {
+    for (id, outcome) in ENDINGS.iter().filter(|(id, _)| *id != "treaty") {
+        let base = fates(&lair_state(outcome));
+        for gedrik in GEDRIK_FATES {
+            let row = EpilogueFates { ares: Some("sworn"), gedrik: Some(gedrik), wergild_cp: Some(1_500), ..base.clone() };
+            let composed = compose_scenario_epilogue(scenario(), &row).expect("эпилог");
+            for prefix in ["scenario-fate:ares:", "scenario-fate:gedrik:", "scenario-fate:wergild:"] {
+                assert!(!composed.parts.iter().any(|part| part.key.starts_with(prefix)), "{id}: {prefix}");
+            }
+        }
+    }
+    // Абзацы поражения не повторяют развязку и равнины побед.
+    let mut defeat = lair_state("party_incapacitated");
+    for clue in TRUTH_CLUES {
+        reveal(&mut defeat, clue);
+    }
+    defeat["dialogues"] = json!({ "astohan-ares": { "flags": ["ares-signed-confession"] } });
+    let text = scenario_composed_epilogue(&defeat).expect("поражение").text();
+    for victory in ["slain", "banished", "treaty"] {
+        for key in ["opening", "plains"] {
+            assert!(!text.contains(ending_data(victory)[key].as_str().expect("абзац")), "{victory}.{key}: {text}");
+        }
+    }
+    assert!(text.contains(ending_data("defeat")["fates"]["ares"]["confessed"].as_str().expect("признание")));
+    assert!(!text.contains("стала ценой мира"), "{text}");
 }
 
 #[test]
@@ -119,10 +194,10 @@ fn fates_are_read_from_state() {
     assert_eq!((plain.gedrik, plain.wergild_cp), (None, None), "судьбы 5.1/5.2 ещё не подключены");
     assert!(plain.informants.is_empty());
 
-    // Правда: две улики из трёх — раскрыта, но не признана.
+    // Правда: две улики из трёх (рассказ хранителя и находка) — раскрыта, но не признана.
     let mut truth = base.clone();
     reveal(&mut truth, "camp-gedrik");
-    reveal(&mut truth, "stormberg-journal-page");
+    discover(&mut truth, "stormberg-journal-page");
     assert_eq!(fates(&truth).ares, Some("revealed"));
     // Одна улика — правда ещё скрыта.
     let mut one = base.clone();
@@ -155,9 +230,13 @@ fn fates_are_read_from_state() {
     reveal(&mut tree, "eldrin-story");
     assert_eq!(fates(&tree).lomar, None);
 
-    // Осведомители — в порядке данных, только решённые.
+    // Осведомители — в порядке данных, только решённые и раскрытые.
     let mut informants = base.clone();
     informants["scenario_attention"] = json!({ "informants": { "ferryman": "turn", "toban": "expose", "ghost": "expose" } });
+    assert!(fates(&informants).informants.is_empty(), "никого не раскрыли");
+    reveal(&mut informants, "redstone-mill");
+    assert_eq!(fates(&informants).informants, vec![("toban".to_string(), "expose")]);
+    reveal(&mut informants, "mittlayd-informant");
     assert_eq!(fates(&informants).informants, vec![("toban".to_string(), "expose"), ("ferryman".to_string(), "turn")]);
 
     // Без развязки эпилога нет.
@@ -165,6 +244,39 @@ fn fates_are_read_from_state() {
     open["autonomy"] = json!({ "encounter_outcomes": [] });
     assert_eq!(scenario_epilogue_fates(&open), None);
     assert_eq!(scenario_composed_epilogue(&open), None);
+}
+
+/// Правда лежит заготовкой ведущего, но отряд её не нашёл — судьба `hidden`.
+#[test]
+fn truth_left_as_a_stub_stays_hidden() {
+    let mut state = lair_state("enemies_defeated");
+    for clue in TRUTH_CLUES {
+        stub(&mut state, clue);
+    }
+    assert_eq!(fates(&state).ares, Some("hidden"));
+    let text = scenario_composed_epilogue(&state).expect("эпилог").text();
+    assert!(text.contains(ending_data("slain")["fates"]["ares"]["hidden"].as_str().expect("абзац")), "{text}");
+    // Найдены две из трёх — заготовка третьей не мешает.
+    discover(&mut state, "camp-gedrik");
+    discover(&mut state, "ares-confession");
+    assert_eq!(fates(&state).ares, Some("revealed"));
+}
+
+/// Нераскрытый осведомитель в эпилоге не упомянут, даже если решение по нему
+/// записано: эпилог не выдаёт тайну, которую отряд не нашёл.
+#[test]
+fn unrevealed_informant_is_not_named() {
+    let mut state = lair_state("enemies_defeated");
+    state["scenario_attention"] = json!({ "informants": { "ferryman": "turn" } });
+    let text = scenario_composed_epilogue(&state).expect("эпилог").text();
+    for word in ["Ларс", "Перевозчик", "перевозчик", "перевербован"] {
+        assert!(!text.contains(word), "{word}: {text}");
+    }
+    reveal(&mut state, "mittlayd-informant");
+    let composed = scenario_composed_epilogue(&state).expect("эпилог");
+    let lars = composed.part("scenario-fate:informant:ferryman:turn").expect("Ларс раскрыт");
+    assert!(lars.contains("Ларс"));
+    assert!(composed.npc_ids().contains(&"astohan-lars"));
 }
 
 /// Судьба не названа — абзаца нет: ни Гедрика, ни виры, ни осведомителей, ни
@@ -180,20 +292,23 @@ fn unnamed_fate_has_no_paragraph() {
         assert!(!keys.iter().any(|key| key.starts_with(prefix)), "{prefix}: {keys:?}");
     }
     let text = composed.text();
-    let shared = &scenario()["ending_fates"];
-    for paragraph in [&shared["gedrik"]["surrendered"], &shared["gedrik"]["protected"], &shared["tear"]["held"], &shared["informants"]["toban"]["expose"]] {
+    let treaty = &ending_data("treaty")["fates"];
+    for paragraph in [&treaty["gedrik"]["surrendered"], &treaty["gedrik"]["protected"], &treaty["tear"]["held"], &treaty["informants"]["toban"]["expose"]] {
         assert!(!text.contains(paragraph.as_str().expect("абзац")), "{paragraph}");
     }
-    for name in ["Ломар", "Гедрик", "Тобан", "Ларс", "Слеза"] {
+    // «Выбора не было» по Гедрику — молчание, а не «защищён».
+    for name in ["Ломар", "Гедрик", "Тобан", "Ларс", "Слеза", "вир"] {
         assert!(!text.contains(name), "{name} не назван состоянием: {text}");
     }
-    // Названная судьба — свой абзац с её фактом.
+    // Названная судьба — свой абзац с её фактом; сумма виры — из состояния.
     let named = EpilogueFates { gedrik: Some("surrendered"), wergild_cp: Some(123_456), informants: vec![("toban".into(), "turn")], tear_held: true, ..fates };
     let composed = compose_scenario_epilogue(scenario(), &named).expect("эпилог");
-    assert!(composed.part("scenario-fate:wergild:paid:123456").expect("вира").contains("1234 зм 5 см 6 мм"));
+    let wergild = composed.part("scenario-fate:wergild:paid:123456").expect("вира");
+    assert!(wergild.contains("1234 зм 5 см 6 мм") && !wergild.contains("сполна"), "{wergild}");
     assert!(composed.part("scenario-fate:gedrik:surrendered").is_some());
     assert!(composed.part("scenario-fate:informant:toban:turn").expect("Тобан").contains("Тобан"));
     assert!(composed.part("scenario-fate:tear:held").is_some());
+    assert_eq!(composed.npc_ids(), vec!["astohan-ares", "astohan-kaelan", "astohan-gedrik", "astohan-toban"]);
     assert_eq!(coins_label(500), "5 зм");
     assert_eq!(coins_label(7), "7 мм");
 }
@@ -205,21 +320,23 @@ fn ending_without_composed_parts_keeps_the_old_epilogue() {
         let ending = ending.as_object_mut().expect("развязка");
         ending.remove("opening");
         ending.remove("plains");
+        ending.remove("fates");
     }
     let fates = fates(&lair_state("enemies_defeated"));
     assert_eq!(compose_scenario_epilogue(&old, &fates), None);
 }
 
-/// У каждого осведомителя Асстохана — тексты всех трёх решений, и лишних нет.
+/// У каждой развязки — тексты всех трёх решений по каждому осведомителю
+/// Асстохана, и лишних нет.
 #[test]
 fn every_informant_has_its_fates() {
-    let informants: Vec<&str> = scenario()["attention"]["informants"].as_array().expect("осведомители").iter().filter_map(|entry| entry["id"].as_str()).collect();
-    let texts = scenario()["ending_fates"]["informants"].as_object().expect("судьбы осведомителей");
-    let mut listed: Vec<&str> = texts.keys().map(String::as_str).collect();
-    listed.sort_unstable();
-    let mut expected = informants.clone();
+    let mut expected: Vec<&str> = scenario()["attention"]["informants"].as_array().expect("осведомители").iter().filter_map(|entry| entry["id"].as_str()).collect();
     expected.sort_unstable();
-    assert_eq!(listed, expected);
+    for (id, _) in ENDINGS {
+        let mut listed = variants(id, "informants");
+        listed.sort_unstable();
+        assert_eq!(listed, expected, "{id}");
+    }
 }
 
 fn catalog() -> Value {
@@ -235,33 +352,37 @@ fn rejected(change: impl FnOnce(&mut Value)) -> String {
     }
 }
 
+fn fates_of<'a>(scenario: &'a mut Value, id: &str) -> &'a mut Value {
+    &mut scenario["endings"].as_array_mut().expect("развязки").iter_mut().find(|entry| entry["id"] == id).expect("развязка")["fates"]
+}
+
 #[test]
 fn epilogue_parts_are_validated() {
     assert!(parse_scenario_catalog(&catalog().to_string()).is_ok());
     let missing_variant = rejected(|scenario| {
-        scenario["ending_fates"]["ares"].as_object_mut().expect("ares").remove("hidden");
+        fates_of(scenario, "slain")["lomar"].as_object_mut().expect("lomar").remove("untouched");
     });
-    assert!(missing_variant.contains("ending_fates.ares"), "{missing_variant}");
-    let unknown_group = rejected(|scenario| scenario["ending_fates"]["dragon"] = json!({ "x": "Неизвестная судьба дракона в эпилоге." }));
-    assert!(unknown_group.contains("ending_fates.dragon"), "{unknown_group}");
-    let no_amount = rejected(|scenario| scenario["ending_fates"]["wergild"]["paid"] = json!("Вира уплачена сполна, и дракон доволен."));
-    assert!(no_amount.contains("ending_fates.wergild"), "{no_amount}");
+    assert!(missing_variant.contains("slain.fates.lomar"), "{missing_variant}");
+    let unknown_variant = rejected(|scenario| fates_of(scenario, "defeat")["ares"]["forgiven"] = json!("Арес прощён драконом, и равнины забыли о походе."));
+    assert!(unknown_variant.contains("defeat.fates.ares"), "{unknown_variant}");
+    let unknown_group = rejected(|scenario| fates_of(scenario, "slain")["dragon"] = json!({ "x": "Неизвестная судьба дракона в эпилоге." }));
+    assert!(unknown_group.contains("slain.fates.dragon"), "{unknown_group}");
+    let no_amount = rejected(|scenario| fates_of(scenario, "treaty")["wergild"]["paid"] = json!("Вира уплачена, и дракон доволен отрядом."));
+    assert!(no_amount.contains("treaty.fates.wergild"), "{no_amount}");
     let partial_informant = rejected(|scenario| {
-        scenario["ending_fates"]["informants"]["toban"].as_object_mut().expect("Тобан").remove("turn");
+        fates_of(scenario, "banished")["informants"]["toban"].as_object_mut().expect("Тобан").remove("turn");
     });
-    assert!(partial_informant.contains("ending_fates.informants"), "{partial_informant}");
-    let short = rejected(|scenario| scenario["ending_fates"]["kaelan"]["untouched"] = json!("Стоит."));
-    assert!(short.contains("ending_fates.kaelan"), "{short}");
+    assert!(partial_informant.contains("banished.fates.informants"), "{partial_informant}");
+    let short = rejected(|scenario| fates_of(scenario, "treaty")["kaelan"]["untouched"] = json!("Стоит."));
+    assert!(short.contains("treaty.fates.kaelan"), "{short}");
     let no_plains = rejected(|scenario| {
         scenario["endings"][1].as_object_mut().expect("развязка").remove("plains");
     });
     assert!(no_plains.contains("opening и plains"), "{no_plains}");
     let orphan = rejected(|scenario| {
-        for ending in scenario["endings"].as_array_mut().expect("развязки") {
-            let ending = ending.as_object_mut().expect("развязка");
-            ending.remove("opening");
-            ending.remove("plains");
-        }
+        let ending = scenario["endings"][0].as_object_mut().expect("развязка");
+        ending.remove("opening");
+        ending.remove("plains");
     });
-    assert!(orphan.contains("ending_fates без opening"), "{orphan}");
+    assert!(orphan.contains("opening и plains"), "{orphan}");
 }

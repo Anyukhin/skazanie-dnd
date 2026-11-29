@@ -624,7 +624,7 @@ fn validate_scenario(scenario: &Value) -> Result<(), String> {
             outcomes.push(outcome);
         }
     }
-    crate::scenario_epilogue::validate_epilogue_parts(scenario, endings, &sid)?;
+    crate::scenario_epilogue::validate_epilogue_parts(endings, &sid)?;
     Ok(())
 }
 

@@ -39,8 +39,9 @@ fn text_of(value: &Value) -> String {
     js::s(Some(value))
 }
 
-/// Летопись отряда: предложения и ключи фактов, на которых они стоят.
-fn chronicle(state: &Value) -> (Vec<String>, Vec<String>) {
+/// Летопись отряда: предложения и ключи фактов, на которых они стоят. Судьбы
+/// NPC из `covered` уже рассказаны абзацами сценария и второй раз не идут.
+fn chronicle(state: &Value, covered: &[&str]) -> (Vec<String>, Vec<String>) {
     let facts = collect_epilogue_facts(state, None);
     let mut sentences = Vec::new();
     let mut keys = Vec::new();
@@ -75,6 +76,7 @@ fn chronicle(state: &Value) -> (Vec<String>, Vec<String>) {
     }
     let fates: Vec<(String, String)> = array(facts.get("npc_fates"))
         .iter()
+        .filter(|fact| !covered.contains(&fact["subject_id"].as_str().unwrap_or_default()))
         .map(|fact| (text_of(&fact["key"]), without_terminal_punctuation(&text_of(&fact["summary"]), 240)))
         .filter(|(_, summary)| !summary.is_empty())
         .collect();
@@ -100,7 +102,7 @@ fn chronicle(state: &Value) -> (Vec<String>, Vec<String>) {
 /// сценарию, развязки нет или у неё нет составных частей.
 pub fn scenario_campaign_epilogue(state: &Value) -> Option<ScenarioEpilogue> {
     let composed = scenario_composed_epilogue(state)?;
-    let (sentences, chronicle_keys) = chronicle(state);
+    let (sentences, chronicle_keys) = chronicle(state, &composed.npc_ids());
     let mut text = composed.text();
     if !sentences.is_empty() {
         text = format!("{text} {}", sentences.join(" "));

@@ -59,6 +59,30 @@ fn scenario_epilogue_joins_fates_and_party_chronicle() {
     assert_eq!(scenario_campaign_epilogue(&json!({ "campaignConcept": {} })), None);
 }
 
+/// О ком рассказал абзац судьбы, того летопись второй раз не пересказывает;
+/// судьба NPC без своего абзаца остаётся в «подтверждённых последствиях».
+#[test]
+fn chronicle_does_not_repeat_npcs_told_by_fate_paragraphs() {
+    let mut state = lair_state("enemies_defeated");
+    state["worldMemory"]["entities"] = json!([
+        { "id": "astohan-ares", "kind": "npc", "name": "Арес", "visibility": "party" },
+        { "id": "astohan-kaelan", "kind": "npc", "name": "Каэлан", "visibility": "party" },
+        { "id": "astohan-ivara", "kind": "npc", "name": "Ивара", "visibility": "party" },
+    ]);
+    state["worldMemory"]["facts"] = json!([
+        { "id": "fate-ares", "subject_id": "astohan-ares", "predicate": "status", "summary": "Арес остался на троне", "visibility": "party", "status": "active" },
+        { "id": "fate-kaelan", "subject_id": "astohan-kaelan", "predicate": "status", "summary": "Каэлан всё ещё в замке", "visibility": "party", "status": "active" },
+        { "id": "fate-ivara", "subject_id": "astohan-ivara", "predicate": "status", "summary": "Ивара повела стражу на юг", "visibility": "party", "status": "active" },
+    ]);
+    let epilogue = scenario_campaign_epilogue(&state).expect("эпилог");
+    assert!(epilogue.text.contains("Подтверждённые последствия: Ивара повела стражу на юг."), "{}", epilogue.text);
+    for repeated in ["Арес остался на троне", "Каэлан всё ещё в замке"] {
+        assert!(!epilogue.text.contains(repeated), "{repeated}: {}", epilogue.text);
+    }
+    assert!(epilogue.fact_keys.iter().any(|key| key == "world_fact:fate-ivara"));
+    assert!(!epilogue.fact_keys.iter().any(|key| key == "world_fact:fate-ares" || key == "world_fact:fate-kaelan"), "{:?}", epilogue.fact_keys);
+}
+
 #[test]
 fn room_reads_the_recorded_composed_epilogue() {
     let state = lair_state("enemies_defeated");

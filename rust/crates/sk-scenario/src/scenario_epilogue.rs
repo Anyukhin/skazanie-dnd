@@ -3,11 +3,13 @@
 //!
 //! Эпилог складывается из абзаца развязки и абзацев судеб: Арес и правда о
 //! походе, Ломар и лес, Каэлан, равнины, осведомители, Гедрик и вира. Тексты
-//! лежат в данных сценария: у каждой развязки `opening` и `plains`, общие
-//! варианты судеб — `ending_fates` по ключам исхода. Судьбы выводятся из
-//! состояния ([`scenario_epilogue_fates`]), сборка — чистая функция данных и
-//! судеб ([`compose_scenario_epilogue`]). Абзац пишется только для судьбы,
-//! которую состояние называет: судьба не названа — абзаца нет.
+//! лежат в данных сценария, в самих развязках: у каждой — `opening`, `plains`
+//! и `fates` (варианты абзацев по ключам исхода). Набор вариантов у развязки
+//! свой: у поражения нет «победных» абзацев, Гедрик и вира есть только у
+//! договора. Судьбы выводятся из состояния ([`scenario_epilogue_fates`]),
+//! сборка — чистая функция данных и судеб ([`compose_scenario_epilogue`]).
+//! Абзац пишется только для судьбы, которую состояние называет и для которой
+//! у развязки есть вариант: иначе — молчание, а не догадка.
 //!
 //! Модуль новый, а не перенесённый с JS. Старое поле `epilogue` развязки
 //! остаётся запасным текстом: им читаются кампании, завершённые до составного
@@ -16,7 +18,7 @@
 use serde_json::Value;
 use sk_core::js;
 
-use crate::campaign_scenario::{campaign_scenario, npc_defeated, scenario_ending, scenario_progress, scenario_treaty_rules};
+use crate::campaign_scenario::{campaign_scenario, npc_defeated, scenario_ending, scenario_informant_rules, scenario_progress, scenario_treaty_rules};
 use crate::util::{array, head, is_str, js_len, squash, string_of};
 
 /// Ключ факта, которым помечен составной эпилог в `epilogue_fact_keys`
@@ -38,6 +40,11 @@ pub const INFORMANT_FATES: [&str; 3] = ["expose", "release", "turn"];
 const SIGNED_CONFESSION_FLAG: &str = "ares-signed-confession";
 /// Узел линии Ломара: пока он не пройден, линия не тронута.
 const LOMAR_LINE_BEAT: &str = "line-tree";
+/// NPC, о которых говорят абзацы судеб: общая летопись их второй раз не
+/// пересказывает.
+const ARES_NPC: &str = "astohan-ares";
+const LOMAR_NPC: &str = "astohan-lomar";
+const GEDRIK_NPC: &str = "astohan-gedrik";
 const FATE_GROUPS: [&str; 7] = ["ares", "lomar", "kaelan", "tear", "gedrik", "wergild", "informants"];
 const TEXT_MIN: usize = 20;
 const TEXT_MAX: usize = 1_000;
@@ -52,12 +59,12 @@ fn lomar_outcome(_state: &Value) -> Option<&'static str> {
     None
 }
 
-/// `"surrendered" | "protected"`.
+/// `"surrendered" | "protected"`; `None` — выбора не было.
 fn gedrik_outcome(_state: &Value) -> Option<&'static str> {
     None
 }
 
-/// Уплаченная вира в медных монетах.
+/// Фактически уплаченная отрядом вира в медных монетах.
 fn wergild_paid_cp(_state: &Value) -> Option<i64> {
     None
 }
@@ -77,15 +84,16 @@ pub struct EpilogueFates {
     pub tear_held: bool,
     pub gedrik: Option<&'static str>,
     pub wergild_cp: Option<i64>,
-    /// Решения по осведомителям в порядке данных сценария.
+    /// Решения по раскрытым осведомителям в порядке данных сценария.
     pub informants: Vec<(String, &'static str)>,
 }
 
-/// Абзац эпилога и ключ факта, на котором он стоит.
+/// Абзац эпилога, ключ факта, на котором он стоит, и NPC, о которых он.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EpiloguePart {
     pub key: String,
     pub text: String,
+    pub npc_ids: Vec<String>,
 }
 
 /// Составной эпилог: абзацы по порядку.
@@ -109,6 +117,11 @@ impl ComposedEpilogue {
     pub fn part(&self, key: &str) -> Option<&str> {
         self.parts.iter().find(|part| part.key == key).map(|part| part.text.as_str())
     }
+
+    /// NPC, о судьбе которых уже сказано в абзацах.
+    pub fn npc_ids(&self) -> Vec<&str> {
+        self.parts.iter().flat_map(|part| part.npc_ids.iter().map(String::as_str)).collect()
+    }
 }
 
 fn clean(value: Option<&Value>, maximum: usize) -> String {
@@ -119,7 +132,10 @@ fn known(list: &[&'static str], value: &str) -> Option<&'static str> {
     list.iter().find(|entry| **entry == value).copied()
 }
 
-/// Правда об Аресе. `None` — у сценария нет договора с условием правды.
+/// Правда об Аресе. «Раскрыта» — условие `truth` договора по найденным тайнам
+/// (`scenario_found_clue_ids`: находка или рассказ хранителя), как его читает
+/// сам договор; заготовка тайны в памяти мира находкой не считается.
+/// `None` — у сценария нет договора с условием правды.
 fn ares_fate(state: &Value) -> Option<&'static str> {
     let treaty = scenario_treaty_rules(state)?;
     let signed = match state.get("dialogues") {
@@ -170,11 +186,14 @@ fn tear_held(state: &Value, scenario: &Value) -> bool {
     })
 }
 
-/// Решения по осведомителям в порядке данных сценария.
-fn informant_fates(state: &Value, scenario: &Value) -> Vec<(String, &'static str)> {
+/// Решения по осведомителям в порядке данных сценария — только по тем, кого
+/// отряд раскрыл (найдена тайна осведомителя, `scenario_informant_rules`):
+/// нераскрытого эпилог не называет.
+fn informant_fates(state: &Value) -> Vec<(String, &'static str)> {
     let decided = state.get("scenario_attention").and_then(|ledger| ledger.get("informants"));
-    array(scenario.get("attention").and_then(|attention| attention.get("informants")))
+    scenario_informant_rules(state)
         .iter()
+        .filter(|informant| js::is_true(informant.get("revealed")))
         .filter_map(|informant| {
             let id = string_of(informant.get("id"));
             let outcome = clean(decided.and_then(|decided| decided.get(&id)), 20);
@@ -196,7 +215,7 @@ pub fn scenario_epilogue_fates(state: &Value) -> Option<EpilogueFates> {
         tear_held: tear_held(state, scenario),
         gedrik: gedrik_outcome(state).and_then(|outcome| known(&GEDRIK_FATES, outcome)),
         wergild_cp: wergild_paid_cp(state).filter(|amount| *amount > 0),
-        informants: informant_fates(state, scenario),
+        informants: informant_fates(state),
     })
 }
 
@@ -215,30 +234,38 @@ pub fn compose_scenario_epilogue(scenario: &Value, fates: &EpilogueFates) -> Opt
     if opening.is_empty() {
         return None;
     }
-    let shared = scenario.get("ending_fates");
-    let mut parts = vec![EpiloguePart { key: format!("scenario-ending:{}", fates.ending), text: opening }];
-    let mut push = |key: String, text: String| {
+    let variants = ending.get("fates");
+    let variant = |group: &str, fate: &str| clean(variants.and_then(|all| all.get(group)).and_then(|group| group.get(fate)), TEXT_MAX);
+    let knight = string_of(scenario.get("knight").and_then(|knight| knight.get("npc_id")));
+    let mut parts = vec![EpiloguePart { key: format!("scenario-ending:{}", fates.ending), text: opening, npc_ids: Vec::new() }];
+    let mut push = |key: String, text: String, npc: &str| {
         if !text.is_empty() {
-            parts.push(EpiloguePart { key, text });
+            parts.push(EpiloguePart { key, text, npc_ids: if npc.is_empty() { Vec::new() } else { vec![npc.to_string()] } });
         }
     };
-    let variant = |group: &str, fate: &str| clean(shared.and_then(|shared| shared.get(group)).and_then(|group| group.get(fate)), TEXT_MAX);
-    for (group, fate) in [("ares", fates.ares), ("lomar", fates.lomar), ("kaelan", fates.kaelan), ("tear", fates.tear_held.then_some("held"))] {
+    for (group, fate, npc) in [
+        ("ares", fates.ares, ARES_NPC),
+        ("lomar", fates.lomar, LOMAR_NPC),
+        ("kaelan", fates.kaelan, knight.as_str()),
+        ("tear", fates.tear_held.then_some("held"), ""),
+    ] {
         if let Some(fate) = fate {
-            push(format!("scenario-fate:{group}:{fate}"), variant(group, fate));
+            push(format!("scenario-fate:{group}:{fate}"), variant(group, fate), npc);
         }
     }
-    push(format!("scenario-fate:plains:{}", fates.ending), clean(ending.get("plains"), TEXT_MAX));
+    push(format!("scenario-fate:plains:{}", fates.ending), clean(ending.get("plains"), TEXT_MAX), "");
     if let Some(fate) = fates.gedrik {
-        push(format!("scenario-fate:gedrik:{fate}"), variant("gedrik", fate));
+        push(format!("scenario-fate:gedrik:{fate}"), variant("gedrik", fate), GEDRIK_NPC);
     }
     if let Some(amount) = fates.wergild_cp.filter(|amount| *amount > 0) {
         let text = variant("wergild", "paid");
-        push(format!("scenario-fate:wergild:paid:{amount}"), if text.is_empty() { text } else { text.replace("{amount}", &coins_label(amount)) });
+        push(format!("scenario-fate:wergild:paid:{amount}"), if text.is_empty() { text } else { text.replace("{amount}", &coins_label(amount)) }, "");
     }
-    let informants = shared.and_then(|shared| shared.get("informants"));
+    let informants = variants.and_then(|all| all.get("informants"));
+    let informant_npcs = array(scenario.get("attention").and_then(|attention| attention.get("informants")));
     for (id, fate) in &fates.informants {
-        push(format!("scenario-fate:informant:{id}:{fate}"), clean(informants.and_then(|all| all.get(id)).and_then(|entry| entry.get(*fate)), TEXT_MAX));
+        let npc = informant_npcs.iter().find(|entry| is_str(entry.get("id"), id)).map(|entry| string_of(entry.get("npc_id"))).unwrap_or_default();
+        push(format!("scenario-fate:informant:{id}:{fate}"), clean(informants.and_then(|all| all.get(id)).and_then(|entry| entry.get(*fate)), TEXT_MAX), &npc);
     }
     Some(ComposedEpilogue { parts })
 }
@@ -269,26 +296,21 @@ fn variants_ok(group: Option<&Value>, variants: &[&str]) -> bool {
     map.len() == variants.len() && variants.iter().all(|variant| text_ok(map.get(*variant)))
 }
 
-/// Составные части развязок: у каждой развязки `opening` и `plains`, если они
-/// есть хоть у одной; `ending_fates` — полные наборы вариантов известных судеб.
-pub(crate) fn validate_epilogue_parts(scenario: &Value, endings: &[Value], sid: &str) -> Result<(), String> {
-    let composed = endings.iter().any(|ending| ending.get("opening").is_some() || ending.get("plains").is_some());
-    if composed {
-        for ending in endings {
-            if !text_ok(ending.get("opening")) || !text_ok(ending.get("plains")) {
-                return invalid(format!("{sid}/{}: opening и plains — абзацы эпилога", string_of(ending.get("id"))));
-            }
-        }
-    }
-    let Some(fates) = scenario.get("ending_fates") else { return Ok(()) };
-    let Value::Object(groups) = fates else { return invalid(format!("{sid}: ending_fates")) };
-    if !composed {
-        return invalid(format!("{sid}: ending_fates без opening у развязок"));
-    }
+/// Хотя бы один вариант, все — из словаря судьбы, у каждого — текст. Так
+/// пишется судьба, часть исходов которой у развязки невозможна (клятва
+/// договора — только у договора).
+fn some_variants_ok(group: Option<&Value>, variants: &[&str]) -> bool {
+    let Some(Value::Object(map)) = group else { return false };
+    !map.is_empty() && map.iter().all(|(variant, text)| variants.contains(&variant.as_str()) && text_ok(Some(text)))
+}
+
+/// Варианты судеб одной развязки.
+fn validate_fates(fates: &Value, place: &str) -> Result<(), String> {
+    let Value::Object(groups) = fates else { return invalid(format!("{place}.fates")) };
     for (group, value) in groups {
-        let place = format!("{sid}/ending_fates.{group}");
+        let place = format!("{place}.fates.{group}");
         let ok = match group.as_str() {
-            "ares" => variants_ok(Some(value), &ARES_FATES),
+            "ares" => some_variants_ok(Some(value), &ARES_FATES),
             "lomar" => variants_ok(Some(value), &LOMAR_FATES),
             "kaelan" => variants_ok(Some(value), &KAELAN_FATES),
             "tear" => variants_ok(Some(value), &["held"]),
@@ -305,6 +327,25 @@ pub(crate) fn validate_epilogue_parts(scenario: &Value, endings: &[Value], sid: 
         };
         if !ok {
             return invalid(format!("{place}: варианты судьбы и абзацы от {TEXT_MIN} до {TEXT_MAX} знаков"));
+        }
+    }
+    Ok(())
+}
+
+/// Составные части развязок: у каждой развязки `opening` и `plains`, если они
+/// есть хоть у одной; `fates` развязки — варианты известных судеб.
+pub(crate) fn validate_epilogue_parts(endings: &[Value], sid: &str) -> Result<(), String> {
+    let composed = endings.iter().any(|ending| ["opening", "plains", "fates"].iter().any(|key| ending.get(*key).is_some()));
+    if !composed {
+        return Ok(());
+    }
+    for ending in endings {
+        let place = format!("{sid}/{}", string_of(ending.get("id")));
+        if !text_ok(ending.get("opening")) || !text_ok(ending.get("plains")) {
+            return invalid(format!("{place}: opening и plains — абзацы эпилога"));
+        }
+        if let Some(fates) = ending.get("fates") {
+            validate_fates(fates, &place)?;
         }
     }
     Ok(())
