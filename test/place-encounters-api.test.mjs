@@ -26,12 +26,16 @@ const opening = createCampaignState({
   code: 'PLACE-BASE', worldTemplateId: 'astohan-plains', campaignMode: 'adventure', rulesetId: 'dnd_5e_2014', players: PLAYERS,
 })
 
-/** Отряд уже в месте `location_id`: приход — коммитом сборки. */
+/** Отряд уже в месте `location_id`: приход — коммитом сборки. Сценарий ведёт
+ * первым шагом к озеру; другое место — та же сцена под его карточкой. */
 const arrivedAt = (location_id) => opening.then(async (state) => {
-  const { sceneArgs } = await planScene({ state, decision: `Идём в ${location_id}`, destinationLocationId: location_id })
-  return normalizeCampaignState((await resolveCommands([{
+  const { sceneArgs } = await planScene({ state, decision: `Идём в ${location_id}`, destinationLocationId: LAKE })
+  const arrived = await normalizeCampaignState((await resolveCommands([{
     command_type: 'AdvanceScene', command_id: `arrive-${location_id}`, scene_args: sceneArgs,
   }], state, { fixed: 10, context: { isAdmin: true } })).state)
+  if (location_id === LAKE) return arrived
+  const name = arrived.worldMap.locations.find((location) => location.id === location_id).name
+  return { ...arrived, scene: { ...arrived.scene, location_id, location: name, title: name }, worldMap: { ...arrived.worldMap, currentLocationId: location_id } }
 })
 
 /** Встреча прихода места уже была: следующая просьба — жребий таблицы. */
@@ -124,8 +128,12 @@ test('озеро и проклятый лес по просьбе дают св�
 
 test('в лагере Тихой Стражи драки нет: ни по просьбе, ни шагами Режиссёра', { timeout: runnerTimeout(120_000) }, async (t) => {
   const table = await astohanTable(await startTable(t), 'PLACE-CAMP', { at: arrivedAt(CAMP) })
-  const words = await table.say('fight-1', 'Ищем бой с теми, кто разорил эти земли')
+  assert.equal((await table.room()).scene.location_id, CAMP)
+  const words = await table.say('fight-1', 'ищем бой')
   assert.match(words.narration, /драться не с кем/u, 'честный отказ сценой')
+  const asked = expectStatus(await table.lada.post(`/api/campaigns/${table.code}/autonomy/advance`, { idempotency_key: 'ask-1', actor_id: 'lada', player_action: 'Ищем бой с теми, кто разорил эти земли' }))
+  assert.equal(asked.no_fight_here, true, 'просьба через шаг Режиссёра — тот же отказ')
+  assert.equal(asked.narration, words.narration, 'одна формулировка отказа')
   for (const index of [1, 2, 3]) {
     expectStatus(await table.lada.post(`/api/campaigns/${table.code}/autonomy/advance`, { idempotency_key: `step-${index}`, actor_id: 'lada' }))
   }
