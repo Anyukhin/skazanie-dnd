@@ -7,10 +7,12 @@ use super::*;
 use crate::pause::Flow;
 
 /// Ветка по типу команды; после неё — снятие скрытности исхода свободного
-/// действия (план Асстохана 3.2, `society::free_action`).
+/// действия (план Асстохана 3.2, `society::free_action`) и запись громкого
+/// поступка под наблюдением (план Асстохана 4.3, `attention`).
 pub(super) fn dispatch(r: &mut Resolve<'_>) -> Flow {
     branch(r)?;
     society::free_action::reveal_hidden_actor(r);
+    attention::notice_loud_deeds(r);
     Ok(())
 }
 
@@ -126,6 +128,8 @@ fn branch(r: &mut Resolve<'_>) -> Flow {
         "AssaultNpc" => society::assault::assault_npc(r),
         // Ветка Rust без метки JS: исход свободного действия, план Асстохана 3.2.
         "ApplyFreeActionOutcome" => society::free_action::apply_free_action_outcome(r),
+        // Ветка Rust без метки JS: знак мира на пороге внимания, план Асстохана 4.3.
+        "StageScenarioOmen" => attention::stage_scenario_omen(r),
         _ => basic::default_branch(r),
     }
 }

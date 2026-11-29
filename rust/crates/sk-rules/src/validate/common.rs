@@ -164,6 +164,9 @@ fn provenance_free(kind: &str) -> bool {
         // общества (отношение и деяние), без броска и чисел правил, как
         // команды `NPC_SOCIAL_COMMAND_TYPES`.
         || kind == sk_society::npc_assault::ASSAULT_COMMAND_TYPE
+        // Rust-команда без эталона JS: знак мира на пороге внимания (план
+        // Асстохана, 4.3) — запись сценария без броска, как незнакомец без выдоха.
+        || sk_attention::attention_heard::SCENARIO_OMEN_COMMAND_TYPES.contains(&kind)
 }
 
 /// Блок 74 (7841–7843): у механического решения есть провенанс.

@@ -14,3 +14,7 @@ sk-items = { path = "../sk-items" }
 sk-ruleset = { path = "../sk-ruleset" }
 sk-geometry = { path = "../sk-geometry" }
 sk-society = { path = "../sk-society" }
+# План Асстохана 4.3: громкий поступок читается летописью (`world_deeds`),
+# свидетели — живые NPC сцены (`npc_positioning`).
+sk-world-time = { path = "../sk-world-time" }
+sk-npc-world = { path = "../sk-npc-world" }

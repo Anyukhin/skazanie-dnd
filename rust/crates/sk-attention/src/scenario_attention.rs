@@ -264,7 +264,7 @@ pub fn normalize_scenario_attention_state(input: Option<&Value>) -> Value {
 
 /// `campaignScenario(state)?.attention ?? null` (только истинный: модуль
 /// всюду проверяет его через `!config`).
-fn attention_config(state: &Value) -> Option<&'static Value> {
+pub(crate) fn attention_config(state: &Value) -> Option<&'static Value> {
     campaign_scenario(state).and_then(|scenario| scenario.get("attention")).filter(|config| js::truthy(Some(config)))
 }
 
@@ -306,15 +306,15 @@ pub fn mentions_scenario_topic(config: Option<&Value>, text: Option<&Value>) -> 
 }
 
 /// Повод поднять счёт (`raise`).
-struct Raise<'a> {
-    delta: i64,
-    reason: String,
-    key: String,
-    location_id: String,
-    event_id: Option<&'a Value>,
+pub(crate) struct Raise<'a> {
+    pub(crate) delta: i64,
+    pub(crate) reason: String,
+    pub(crate) key: String,
+    pub(crate) location_id: String,
+    pub(crate) event_id: Option<&'a Value>,
 }
 
-fn raise(mut ledger: ScenarioAttentionState, config: &Value, change: Raise) -> ScenarioAttentionState {
+pub(crate) fn raise(mut ledger: ScenarioAttentionState, config: &Value, change: Raise) -> ScenarioAttentionState {
     if ledger.counted.contains(&change.key) {
         return ledger;
     }
@@ -392,6 +392,10 @@ pub fn apply_scenario_attention(ledger_input: Option<&Value>, event: Option<&Val
             _ => ledger,
         };
     }
+    // Знак мира на пороге внимания (план Асстохана, 4.3): ставится один раз.
+    if event_type == crate::attention_heard::SCENARIO_OMEN_EVENT {
+        return crate::attention_heard::apply_omen(ledger, event_payload);
+    }
     if event_type == SCENARIO_TREATY_CONCLUDED_EVENT {
         ledger.treaty.concluded = true;
         ledger.treaty.concluded_by = clean(prop(event, "actor_id"), 120);
@@ -430,6 +434,11 @@ pub fn apply_scenario_attention(ledger_input: Option<&Value>, event: Option<&Val
         }
         ledger.stranger.party_acted = false;
         return ledger;
+    }
+    // Громкий поступок там, где за отрядом следят (план Асстохана, 4.3):
+    // место и свидетелей сервер записал в момент поступка.
+    if event_type == crate::attention_heard::SCENARIO_LOUD_DEED_EVENT {
+        return crate::attention_heard::apply_loud_deed(ledger, config, event);
     }
     // Незнакомец открывается после первого же поступка отряда при нём:
     // реплики, шага, проверки. Иначе он не успел бы «прощупать» отряд.

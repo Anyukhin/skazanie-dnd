@@ -541,7 +541,20 @@ fn director_narration(events: &[Value], state: &Value, intent_type: Option<&Valu
     .map_err(|error| Failure::new(error.0, None))?;
     match fallback_error {
         Some(error) => Err(error),
-        None => Ok(text),
+        // План Асстохана, 4.3: знак мира на пороге внимания говорит своим
+        // авторским текстом после строки шага Режиссёра.
+        None => Ok(with_omen(text, &sk_attention::attention_heard::scenario_omen_narration(events))),
+    }
+}
+
+/// Строка шага и текст знака мира, без повтора.
+fn with_omen(text: String, omen: &str) -> String {
+    if omen.is_empty() || text.contains(omen) {
+        text
+    } else if text.trim().is_empty() {
+        omen.to_string()
+    } else {
+        format!("{text} {omen}")
     }
 }
 

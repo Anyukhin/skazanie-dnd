@@ -126,7 +126,12 @@ pub static ALLOWED_COMMAND_TYPES: LazyLock<IndexSet<&'static str>> = LazyLock::n
 
 /// Команды, которых не было в JS: они появились уже на Rust и в эталоне
 /// `ALLOWED_COMMAND_TYPES` JS (`fixtures/core.json`) не значатся.
-pub const RUST_ONLY_COMMAND_TYPES: [&str; 2] = [sk_society::npc_assault::ASSAULT_COMMAND_TYPE, sk_society::free_action_outcome::OUTCOME_COMMAND_TYPE];
+pub const RUST_ONLY_COMMAND_TYPES: [&str; 3] = [
+    sk_society::npc_assault::ASSAULT_COMMAND_TYPE,
+    sk_society::free_action_outcome::OUTCOME_COMMAND_TYPE,
+    // Знак мира на пороге внимания (план Асстохана, 4.3).
+    sk_attention::attention_heard::SCENARIO_OMEN_COMMAND_TYPES[0],
+];
 
 /// `ALLOWED_COMMAND_TYPES.has(type)`.
 pub fn is_allowed_command_type(command_type: &str) -> bool {

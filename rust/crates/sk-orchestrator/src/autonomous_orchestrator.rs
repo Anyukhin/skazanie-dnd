@@ -41,6 +41,7 @@ use sk_agents::narrator::{Narrator, RenderOptions};
 use sk_agents::player_request_router::unknown_destination_reply;
 use sk_agents::travel_phrases::onward_answer;
 use sk_attention::improvised_effects::{plan_improvised_effect, resolve_action_cost, scene_prop_intent_for, ImprovisedEffectRequest};
+use sk_attention::attention_heard::scenario_omen_commands;
 use sk_attention::scenario_attention::{scenario_stranger_npc_id, scenario_stranger_stage};
 use sk_character::encounter_rewards::{
     assert_encounter_distribution_preconditions, assert_encounter_reward_recipients, distribute_encounter_rewards, encounter_completion_stage_key, encounter_reward_response, freeze_encounter_outcome_plan, frozen_encounter_outcome_plan_from_event, loot_for_encounter_outcome,
@@ -1950,6 +1951,14 @@ impl AutonomousCampaignOrchestrator {
                 travel_events.push(event(&format!("{key}:random-encounter"), "RandomEncounterTriggered", object(payload), party, "party"));
             }
             results.push(self.commit_events(campaign_id, &format!("{key}:travel"), &travel_events)?);
+        }
+        // План Асстохана, 4.3: на пороге внимания главного противника мир подаёт
+        // знак — тем же путём, что незнакомец, но не вместо шага Режиссёра.
+        if stranger_stage.is_none() {
+            let omen = scenario_omen_commands(&self.load(campaign_id)?.state);
+            if !omen.is_empty() {
+                results.push(self.run(campaign_id, &format!("{key}:omen"), &omen)?);
+            }
         }
         loaded = self.load(campaign_id)?;
         if clean(at(Some(&loaded.state), &["scene", "objective"]), 300).is_empty() {
