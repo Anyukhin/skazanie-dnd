@@ -560,7 +560,9 @@ async fn turn_body(core: &Rc<GameCore>, turn: &Turn, hub: &NarrationHub, message
         // Бой по просьбе и «дальше» живыми словами — шаг Режиссёра (план
         // Асстохана, 4.2). Уход по маршруту и решение отряда разобраны выше,
         // нападение с названной целью словарь не узнаёт.
-        if !conversation_only && explicit_npc_id.is_empty() && request_kind == "action" && !authored_dialogue_replay && verified_roll.is_null() {
+        // Слом барьера словами (Р17) разбирает оркестратор, не Режиссёр.
+        let barrier_request = sk_scenario::line_words::is_barrier_break_request(action);
+        if !conversation_only && explicit_npc_id.is_empty() && request_kind == "action" && !authored_dialogue_replay && verified_roll.is_null() && !barrier_request {
             if let Some(result) = crate::director_acts::narrate_director_request(core, app, &services, campaign_id, idempotency_key, action, state).await? {
                 return Ok(result);
             }
@@ -569,6 +571,12 @@ async fn turn_body(core: &Rc<GameCore>, turn: &Turn, hub: &NarrationHub, message
         let mut patch = Map::new();
         let treaty_voters = crate::access::scenario_treaty_voter_snapshot(app, campaign_id, state, player_id).await?;
         patch.insert("scenarioTreatyVoters".into(), treaty_voters);
+        if barrier_request {
+            let line_voters = crate::access::scenario_line_voter_snapshot(app, campaign_id, state, player_id).await?;
+            if !line_voters.is_null() {
+                patch.insert("scenarioLineVoters".into(), line_voters);
+            }
+        }
         patch.insert("state".into(), state.clone());
         patch.insert("roomVersion".into(), Value::from(room.version));
         patch.insert("campaignId".into(), campaign_value.clone());

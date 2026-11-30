@@ -82,7 +82,7 @@ pub fn scenario_choices_for_viewer(state: &Value, actor_id: &str) -> Option<Valu
         "id": "lomar:break_barrier",
         "line_id": "lomar",
         "choice": LINE_CHOICE_BREAK_BARRIER,
-        "label": "Сломать барьер Древа",
+        "label": "Сломать барьер",
         "description": "Ломар просил разорвать связь барьера с лесом. Барьер не восстановить — решает весь отряд.",
     }]))
 }

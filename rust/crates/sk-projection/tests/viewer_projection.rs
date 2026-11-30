@@ -771,8 +771,61 @@ fn game_master_sees_armor_and_hit_chance() {
 
 #[test]
 fn projected_state_keys_match_js_list() {
-    assert_eq!(PROJECTED_STATE_KEYS.len(), 65);
+    // 66-й — `scenario_choices` (Р17): вычисленный признак доступного
+    // сценарного решения, у JS-списка его нет.
+    assert_eq!(PROJECTED_STATE_KEYS.len(), 66);
     assert!(PROJECTED_STATE_KEYS.iter().all(|key| !key.is_empty()));
     assert_eq!(REACTION_DAMAGE_PUBLIC_KEYS.len(), 12);
     assert_eq!(REACTION_DAMAGE_COMPONENT_PUBLIC_KEYS, ["damage_type", "raw_amount", "applied_amount", "temporary_hp_absorbed", "source"]);
+}
+
+/// Асстохан у Сердца Элдрина: два героя у двух игроков, Ломар просил
+/// сломать барьер (`lomar-pact`).
+fn barrier_state() -> Value {
+    json!({
+        "sessionCode": "BARRIER", "campaign": "Охота на Саргата", "partyMemberIds": ["hero", "ally"], "activePlayerId": "hero",
+        "ruleset_id": "dnd_5e_2014", "ruleset_version": "2014.1.0",
+        "campaignConcept": { "campaign_mode": "adventure", "arc": { "version": "skazanie:scenario-arc-v1", "scenario_id": "astohan-dragon-hunt", "scenario_version": 1 } },
+        "players": [
+            { "id": "hero", "name": "Борен", "character": "Борен", "hp": 20, "maxHp": 20, "armor": 14, "x": 1, "y": 1, "inventory": [] },
+            { "id": "ally", "name": "Ива", "character": "Ива", "hp": 20, "maxHp": 20, "armor": 12, "x": 2, "y": 1, "inventory": [] },
+        ],
+        "enemies": [],
+        "scene": { "turn": 1, "title": "Сердце Элдрина", "location": "Сердце Элдрина", "location_id": "astohan-eldrin-heart" },
+        "social": { "npcs": [{ "id": "astohan-lomar", "name": "Ломар", "role": "чародей", "location": "Сердце Элдрина", "location_id": "astohan-eldrin-heart", "available": true }] },
+        "dialogues": { "astohan-lomar": { "flags": ["lomar-offer", "lomar-pact"], "chosen": {}, "attempted": {}, "granted": [] } },
+        "worldMemory": { "facts": [], "knowledge_revealed": [] },
+        "engine_mode": "enforce",
+    })
+}
+
+#[test]
+fn barrier_choice_is_a_flag_for_party_viewers_only_while_available() {
+    let state = normalize_campaign_state(&barrier_state()).expect("нормализация");
+    let boren = room(&state, &json!({ "role": "player", "heroIds": ["hero"] }), "hero");
+    let iva = room(&state, &json!({ "role": "player", "heroIds": ["ally"] }), "ally");
+    let choices = boren["scenario_choices"].clone();
+    assert_eq!(choices[0]["id"], "lomar:break_barrier", "{choices:#?}");
+    assert_eq!(choices[0]["label"], "Сломать барьер");
+    assert_eq!(iva["scenario_choices"], choices, "второй игрок видит то же");
+    // Реестр линии и условия игроку не уходят.
+    assert!(boren.get("scenario_lines").is_none());
+    assert!(!text(&choices).contains("lomar-pact"));
+    // Зритель без героя отряда (посторонний аккаунт, ведущий без героя) — без кнопки.
+    let stranger = room(&state, &json!({ "role": "player", "heroIds": [] }), "");
+    assert!(stranger.get("scenario_choices").is_none(), "{:?}", stranger.get("scenario_choices"));
+    assert!(room(&state, &admin(), "").get("scenario_choices").is_none());
+    // Не у Сердца, без просьбы мага, после исхода, при открытом решении — ключа нет.
+    let mut elsewhere = barrier_state();
+    elsewhere["scene"]["location_id"] = json!("astohan-lomar-tower");
+    let mut unasked = barrier_state();
+    unasked["dialogues"] = json!({});
+    let mut settled = barrier_state();
+    settled["scenario_lines"] = json!({ "schema_version": 1, "lomar": { "outcome": "dissuaded" } });
+    let mut voting = barrier_state();
+    voting["agentInteraction"] = json!({ "id": "vote-1", "type": "vote", "status": "open", "title": "Куда идём?", "options": [] });
+    for (name, variant) in [("elsewhere", elsewhere), ("unasked", unasked), ("settled", settled), ("voting", voting)] {
+        let variant = normalize_campaign_state(&variant).expect("нормализация");
+        assert!(room(&variant, &json!({ "role": "player", "heroIds": ["hero"] }), "hero").get("scenario_choices").is_none(), "{name}");
+    }
 }

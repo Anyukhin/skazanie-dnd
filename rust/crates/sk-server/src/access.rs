@@ -251,6 +251,22 @@ pub async fn scenario_treaty_voter_snapshot(app: &crate::state::AppState, campai
     if rules["boss_location_id"] != scenario_location_id(state) {
         return Ok(Value::Null);
     }
+    assigned_voter_snapshot(app, campaign_id, state, actor_id).await
+}
+
+/// Голосующие о сломе барьера Древа (решение владельца Р17): те же
+/// назначенные героям игроки, что у договора, — только у Сердца леса, пока
+/// линия Ломара есть в кампании.
+pub async fn scenario_line_voter_snapshot(app: &crate::state::AppState, campaign_id: &str, state: &Value, actor_id: &str) -> Result<Value, Failure> {
+    let Some(line) = sk_scenario::scenario_lines::lomar_line(state) else { return Ok(Value::Null) };
+    if line["barrier"]["location_id"] != sk_scenario::campaign_scenario::scenario_location_id(state) {
+        return Ok(Value::Null);
+    }
+    assigned_voter_snapshot(app, campaign_id, state, actor_id).await
+}
+
+/// Герои отряда с назначенным аккаунтом (и сам актёр) и их голосующие.
+async fn assigned_voter_snapshot(app: &crate::state::AppState, campaign_id: &str, state: &Value, actor_id: &str) -> Result<Value, Failure> {
     let accounts = app.accounts.clone();
     let code = campaign_id.to_string();
     let actor = actor_id.to_string();

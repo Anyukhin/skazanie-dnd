@@ -408,6 +408,11 @@ pub fn advance_scene(r: &mut Resolve<'_>) -> Flow {
     if r.state.get("agentInteraction").and_then(|card| card.get("scenarioTreaty")).is_some() {
         return Err(rule("Сначала завершите решение о договоре", "PARTY_DECISION_CONFLICT"));
     }
+    // Решение о сломе барьера (Р17) исполняет сервер у Сердца леса — уход
+    // сцены его не обгоняет.
+    if r.state.get("agentInteraction").and_then(|card| card.get("scenarioLine")).is_some() {
+        return Err(rule("Сначала завершите решение отряда о барьере", "PARTY_DECISION_CONFLICT"));
+    }
     expired_summon_events(r);
     if js::truthy(r.command.get("party_decision")) {
         let decision = r.state.get("agentInteraction").cloned().unwrap_or(Value::Null);

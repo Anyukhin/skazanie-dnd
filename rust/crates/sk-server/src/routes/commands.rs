@@ -454,6 +454,10 @@ async fn execute(core: &Rc<GameCore>, state: &Arc<AppState>, admitted: &Admitted
             sanitize_player_dialogue_command(&caller, &before, command)?
         } else if has(PLAYER_SCENARIO_LINE_COMMANDS, kind) {
             sanitize_player_scenario_line_command(&caller, &before, command)?
+        } else if !admin && kind == sk_scenario::scenario_lines::LINE_COMMAND_TYPE {
+            // Один путь исхода (Р17): игрок предлагает шаг отряду, исход пишет
+            // сервер по решённому голосованию.
+            return Err(policy_error("Барьер ломают решением отряда: предложите его кнопкой «Сломать барьер» или словами", "PLAYER_COMMAND_FORBIDDEN").into());
         } else if has(PLAYER_NPC_COMBAT_COMMANDS, kind) {
             sanitize_player_npc_combat_command(&caller, &before, command)?
         } else if kind == "MakeAttack" {
@@ -641,7 +645,10 @@ async fn execute(core: &Rc<GameCore>, state: &Arc<AppState>, admitted: &Admitted
     let treaty_voters = if types_any(&["ChooseDialogueOption", "NegotiateScenarioTreaty", "ProposeParley"]) {
         crate::access::scenario_treaty_voter_snapshot(state, campaign_id, &before, &actor).await?
     } else { Value::Null };
-    let input = json!({
+    let line_voters = if types_any(PLAYER_SCENARIO_LINE_COMMANDS) {
+        crate::access::scenario_line_voter_snapshot(state, campaign_id, &before, &actor).await?
+    } else { Value::Null };
+    let mut input = json!({
         "scenarioTreatyVoters": treaty_voters,
         "state": room_state,
         "campaignId": campaign_id,
@@ -655,6 +662,11 @@ async fn execute(core: &Rc<GameCore>, state: &Arc<AppState>, admitted: &Admitted
         "manualRoll": manual_roll,
         "verifiedRoll": verified_roll,
     });
+    // Голосующие о развилке — только у предложения отряду: прочим командам
+    // вход оркестратора прежний.
+    if !line_voters.is_null() {
+        input["scenarioLineVoters"] = line_voters;
+    }
     let mut result = {
         let _span = sk_store::perf::span("cmd.orchestrator");
         set.game.handle(HandleInput::new(input)).await.map_err(orchestrator_failure)?
