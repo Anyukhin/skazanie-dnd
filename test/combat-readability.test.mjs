@@ -153,7 +153,7 @@ test('записи боя привязываются к строке летоп�
   state = step(state.cursor, [...opening, attackLine, enemyLine], log)
   assert.deepEqual(state.links, [{ messageId: 'combat-b', eventIds: ['bb-move', 'bb-attack'] }])
   // Критический удар: системная строка хода и реплика рассказчика разом — берётся системная.
-  const critLines = [...opening, attackLine, enemyLine, { id: 'combat-c', speaker: 'narrator' }, { id: 'combat-c-log', speaker: 'system' }]
+  const critLines = [...opening, attackLine, enemyLine, { id: 'combat-c', speaker: 'narrator', timestamp: '19:00' }, { id: 'combat-c-log', speaker: 'system', timestamp: '19:00' }]
   log = [...log, { id: 'crit', type: 'attack' }]
   const crit = step(state.cursor, critLines, log)
   assert.deepEqual(crit.links, [{ messageId: 'combat-c-log', eventIds: ['crit'] }])
@@ -225,4 +225,38 @@ test('короткая подпись врага сохраняет номер �
   for (const name of ['Гоблин-лучник 2', 'Огромный паук 12', 'Капитан стражи', 'Культист Тёмного пламени 3']) {
     assert.ok(short(name).length <= 8, `${name} → ${short(name)}`)
   }
+})
+
+test('устаревший снимок между кадрами не даёт привязать записи боя второй раз', () => {
+  const step = (cursor, messages, log) => readability.advanceCombatChronicle(cursor, messages, log)
+  const opening = { id: 'opening', speaker: 'narrator' }
+  const start = { id: 'combat-start', speaker: 'narrator' }
+  const enemyLog = [{ id: 'b1-move', type: 'move' }, { id: 'b1-attack', type: 'attack' }]
+  let state = step(null, [opening], [])
+  state = step(state.cursor, [opening, start], enemyLog)
+  assert.deepEqual(state.links, [{ messageId: 'combat-start', eventIds: ['b1-move', 'b1-attack'] }])
+  // Ответ команды пришёл позже живого кадра и несёт прежний журнал.
+  state = step(state.cursor, [opening], [])
+  // Удар героя: к его строке — только его запись.
+  const hit = { id: 'combat-hit', speaker: 'system' }
+  state = step(state.cursor, [opening, start, hit], [...enemyLog, { id: 'hero-attack', type: 'attack' }])
+  assert.deepEqual(state.links, [{ messageId: 'combat-hit', eventIds: ['hero-attack'] }])
+})
+
+test('после загрузки две строки разных ходов разом не привязываются', () => {
+  const step = (cursor, messages, log) => readability.advanceCombatChronicle(cursor, messages, log)
+  const opening = { id: 'opening', speaker: 'narrator', timestamp: '18:50' }
+  let state = step(null, [opening], [])
+  // Начало боя (рассказчик) и удар героя минутой позже пришли одним кадром.
+  const lines = [opening, { id: 'combat-start', speaker: 'narrator', timestamp: '18:57' }, { id: 'combat-hit', speaker: 'system', timestamp: '18:58' }]
+  state = step(state.cursor, lines, [{ id: 'b1-attack', type: 'attack' }, { id: 'hero-attack', type: 'attack' }])
+  assert.deepEqual(state.links, [])
+  assert.deepEqual(state.cursor.pending, [])
+})
+
+test('в тесной клетке от подписи врага остаётся номер', () => {
+  assert.equal(readability.shortEnemyLabel('Багбир 3', 3), '3')
+  assert.equal(readability.shortEnemyLabel('Гоблин-лучник 12', 3), '12')
+  assert.equal(readability.shortEnemyLabel('Огр', 3), 'Огр')
+  assert.equal(readability.shortEnemyLabel('Капитан стражи', 3), 'Кап')
 })

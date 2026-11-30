@@ -204,7 +204,7 @@ export type CombatChronicleCursor = {
 /** Больше записей на одну строку не бывает даже у хода шести врагов с реакциями. */
 export const COMBAT_BEATS_PER_LINE_LIMIT = 32
 
-type ChronicleMessageLike = { id: string; speaker?: string }
+type ChronicleMessageLike = { id: string; speaker?: string; timestamp?: string }
 type BattleEventLike = { id: string; type: BattleEvent['type'] }
 
 /**
@@ -212,27 +212,36 @@ type BattleEventLike = { id: string; type: BattleEvent['type'] }
  * коммитом, приходят одним обновлением комнаты: одним кадром потока или одним
  * ответом на команду. Ни у строки, ни у записи нет ссылки друг на друга, поэтому
  * привязку видит только клиент, который застал это обновление. Правила строгие:
- * ровно одна новая боевая строка (системная, если их две — ход и реплика
- * рассказчика о критическом ударе) и хотя бы одна новая запись боя. Две и
- * больше новых системных строк за раз (кадры схлопнулись) — привязки нет:
- * лучше строка без плашки, чем чужой бросок под ней. История, застанная при
- * загрузке, не привязывается вовсе.
+ * ровно одна новая боевая строка или пара «реплика рассказчика о критическом
+ * ударе + системная строка хода» с одним временем (одна минута; тогда
+ * берётся системная), и хотя бы одна новая запись боя. Иначе (кадры
+ * схлопнулись, после загрузки догнали несколько ходов) — привязки нет: лучше
+ * строка без плашки, чем чужой бросок под ней. История, застанная при загрузке,
+ * не привязывается вовсе.
  */
 export function advanceCombatChronicle(
   cursor: CombatChronicleCursor | null,
   messages: readonly ChronicleMessageLike[],
   battleLog: readonly BattleEventLike[],
 ): { cursor: CombatChronicleCursor; links: Array<{ messageId: string; eventIds: string[] }> } {
-  const messageIds = new Set(messages.map((message) => message.id))
-  const eventIds = new Set(battleLog.map((event) => event.id))
+  // Виденное копится, а не заменяется текущим снимком: устаревший снимок
+  // (ответ команды позади живого кадра) иначе «забывает» записи, и следующий
+  // кадр привязал бы их второй раз — к чужой строке.
+  const messageIds = new Set(cursor?.messageIds ?? [])
+  for (const message of messages) messageIds.add(message.id)
+  const eventIds = new Set(cursor?.eventIds ?? [])
+  for (const event of battleLog) eventIds.add(event.id)
   if (!cursor) return { cursor: { messageIds, eventIds, pending: [], pendingAge: 0 }, links: [] }
   const freshMessages = messages.filter((message) => !cursor.messageIds.has(message.id) && message.id.startsWith('combat-'))
   const freshEvents = battleLog.filter((event) => !cursor.eventIds.has(event.id) && COMBAT_BEAT_TYPES.has(event.type)).map((event) => event.id)
   const next = (pending: readonly string[], pendingAge: number) => ({ messageIds, eventIds, pending, pendingAge })
   if (freshMessages.length) {
     const systemMessages = freshMessages.filter((message) => message.speaker === 'system')
-    const target = systemMessages.length === 1 ? systemMessages[0]
-      : systemMessages.length === 0 && freshMessages.length === 1 ? freshMessages[0]
+    // Время строки — «ЧЧ:ММ» сервера; пара одного коммита стоит в одной минуте.
+    const stamps = new Set(freshMessages.map((message) => String(message.timestamp ?? '')))
+    const oneCommit = stamps.size === 1 && !stamps.has('')
+    const target = freshMessages.length === 1 ? freshMessages[0]
+      : freshMessages.length === 2 && systemMessages.length === 1 && oneCommit ? systemMessages[0]
       : null
     const pool = [...cursor.pending, ...freshEvents]
     // Строка найдена — забирает всё ожидавшее; не найдена (неоднозначно) — ожидавшее сгорает.
@@ -313,6 +322,11 @@ export function unseenBattleLogSuffix<T extends { id: string }>(events: readonly
  * Полное имя остаётся в `aria-label` и подписи при наведении.
  */
 export function shortEnemyLabel(name: string, max = 8): string {
+  if (max < 4) {
+    // Тесная клетка: номер различает одинаковых врагов, без номера — три буквы.
+    const clean = String(name ?? '').trim()
+    return /(\d+)$/u.exec(clean)?.[1] ?? clean.slice(0, max)
+  }
   const clean = String(name ?? '').trim().replace(/\s+/gu, ' ')
   if (clean.length <= max) return clean
   const numbered = /^(.*?)[\s-]*(\d+)$/u.exec(clean)

@@ -1647,6 +1647,7 @@ function TacticalBoard2D({
     <div
       className={'map-scroll tactical-scroll ' + (dragging ? 'dragging' : '')}
       data-overview={cellPixels * zoom < 24 ? 'true' : undefined}
+      data-compact-cells={cellPixels * zoom < 38 ? 'true' : undefined}
       data-catalog-revision={modelCatalogRevision}
       data-model-atlas-ready={modelPropAtlas ? 'true' : 'false'}
       data-style-model-atlas-ready={styleModelPropAtlas ? 'true' : 'false'}

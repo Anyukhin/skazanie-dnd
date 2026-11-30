@@ -37,6 +37,9 @@ export function useCombatChronicleLinks(campaignId: string, messages: readonly M
       cursor.current = { campaignId, value: null }
       setLinks({ campaignId, map: readLinks(campaignId) })
     }
+    // Пока комната грузится, снимок пуст: отметка «история» ставится по первому
+    // настоящему снимку, иначе вся летопись пришла бы «новой» одним кадром.
+    if (cursor.current.value === null && messages.length === 0) return
     const step = advanceCombatChronicle(cursor.current.value, messages, battleLog)
     cursor.current.value = step.cursor
     if (!step.links.length) return

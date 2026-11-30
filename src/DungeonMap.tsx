@@ -2972,7 +2972,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
           >
             <span className="enemy-emblem">{enemy.image ? <img src={enemy.image} alt="" /> : <EnemyGlyph kind={enemyKind ?? 'raider'} />}</span>
             <span className="enemy-nameplate">{enemy.name}</span>
-            <span className="enemy-tag" aria-hidden="true">{shortEnemyLabel(enemy.name)}</span>
+            <span className="enemy-tag" aria-hidden="true"><span className="enemy-tag-full">{shortEnemyLabel(enemy.name)}</span><span className="enemy-tag-compact">{shortEnemyLabel(enemy.name, 3)}</span></span>
             {enemyHealth?.exact && <small className="enemy-health-value">{enemyHealth.label}</small>}
             <TokenConditionIcons conditions={enemyConditions} />
           </button>

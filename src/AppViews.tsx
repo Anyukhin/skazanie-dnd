@@ -644,12 +644,15 @@ export function ChatPanel({ campaignId, connected, messages, isNarrating, intera
         ) : (() => {
           // Ход врагов одной строкой сервера раскладывается по существам из
           // записей боя; строка одного деятеля остаётся текстом с плашкой броска.
+          // Текст рассказчика (начало боя, критический удар) не заменяется:
+          // строки по существам встают под ним.
           const beats = message.speaker === 'player' ? null : combatBeatsFor?.(message.id) ?? null
+          const replacesText = Boolean(beats?.replacesText) && message.speaker === 'system'
           return (
           <article key={message.id} className={`message ${message.speaker}${beats ? ' with-beats' : ''}`}>
             <div className="message-body">
               <ChronicleMessageMeta message={message} />
-              {!beats?.replacesText && <p>{chronicleMessageText(message.text)}</p>}
+              {!replacesText && <p>{chronicleMessageText(message.text)}</p>}
               {beats?.node}
               {/* Ставки: что проверялось, против какой СЛ и чем грозил провал.
                   Сервер считал их и раньше, но игрок их не видел. */}

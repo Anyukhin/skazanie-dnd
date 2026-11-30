@@ -276,6 +276,17 @@
   pointer-events: none;
 }
 .tactical-scroll .board-cell .enemy-token:is(:hover, :focus-visible) .enemy-tag { opacity: 0; }
+/* Клетка на экране меньше ~38 px (1440×900, отдаление): имя не влезет читаемым
+   шрифтом — остаётся номер врага, как на карточках очереди ходов. */
+.enemy-tag-compact { display: none; }
+.tactical-scroll[data-compact-cells] .enemy-tag .enemy-tag-full { display: none; }
+.tactical-scroll[data-compact-cells] .enemy-tag .enemy-tag-compact { display: inline; }
+.tactical-scroll[data-compact-cells]:not([data-overview]) .board-cell .enemy-token .enemy-tag {
+  min-width: calc(12px * var(--counter-scale, 1));
+  padding: 0 calc(2px * var(--counter-scale, 1));
+  font-size: calc(9px * var(--counter-scale, 1));
+  text-align: center;
+}
 /* Значки состояний врага при подписи уходят к верхнему краю фишки. */
 .tactical-scroll:not([data-overview]) .board-cell .enemy-token .token-conditions { top: 0; bottom: auto; }
 /* Предпросмотр хода (`src/move-preview.ts`): нить маршрута через центры клеток
