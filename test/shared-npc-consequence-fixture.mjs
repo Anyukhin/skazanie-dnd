@@ -29,11 +29,11 @@ const wizard = {
  * Свидетели остаются авторскими NPC на их штатных постах, если `witnesses`
  * не отключён.
  */
-export async function palaceFixture({ kingHp = 20, witnesses = true } = {}) {
+export async function palaceFixture({ kingHp = 20, witnesses = true, campaignMode = 'persistent' } = {}) {
   const state = await createCampaignState({
     code: 'NPC-OFFICE',
     worldTemplateId: 'astohan-plains',
-    campaignMode: 'persistent',
+    campaignMode,
     players: [wizard],
   })
   // Заклинатель стоит вне двадцатифутовой сферы вокруг короля. Клетка
