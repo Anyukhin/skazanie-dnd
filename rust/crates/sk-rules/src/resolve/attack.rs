@@ -1814,10 +1814,9 @@ pub fn make_area_attack(r: &mut Resolve<'_>) -> Flow {
         .into_iter()
         .filter(|target| game::find_actor(&state, &js::string(target.npc.get("id"))).is_none())
         .collect();
-    // Мирное сюжетное лицо в области броска (Р11) — отказ, а не урон.
-    if let Some(refusal) = crate::society_helpers::protected_npc_harm_refusal(&state, &npc_affected.iter().map(|target| js::string(target.npc.get("id"))).collect::<Vec<_>>()) {
-        return Err(refusal);
-    }
+    // Мирное сюжетное лицо в области броска (Р11): герою — отказ, а не урон;
+    // ход под управлением сервера его просто не задевает.
+    let npc_affected = crate::society_helpers::spare_protected_npcs::<crate::pause::Interrupt>(&state, &actor_id, npc_affected)?;
     let mut affected_ids: Vec<String> = affected.iter().map(game::actor_id).collect();
     affected_ids.extend(npc_affected.iter().map(|target| js::string(target.npc.get("id"))));
     let affected_value = js::strings_value(affected_ids.clone());

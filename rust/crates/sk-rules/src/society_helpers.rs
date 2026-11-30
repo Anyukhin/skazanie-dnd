@@ -122,6 +122,24 @@ pub fn protected_npc_harm_refusal<E: From<sk_core::RuleError>>(state: &Value, np
     Some(crate::pause::rule(sk_scenario::protected_npcs::protected_npc_refusal(&name), sk_scenario::protected_npcs::PROTECTED_NPC_CODE))
 }
 
+/// Задетые областью NPC без мирных сюжетных лиц (Р11). Герой получает отказ
+/// ([`protected_npc_harm_refusal`]) — он выбирает, куда целить; ход врага или
+/// союзника под управлением сервера не срывается: мирное лицо из области
+/// просто выпадает.
+pub fn spare_protected_npcs<E: From<sk_core::RuleError>>(state: &Value, actor_id: &str, targets: Vec<sk_npc_world::npc_positioning::NpcTarget>) -> Result<Vec<sk_npc_world::npc_positioning::NpcTarget>, E> {
+    let protected = |target: &sk_npc_world::npc_positioning::NpcTarget| sk_scenario::protected_npcs::scenario_npc_protected(state, &js::string(target.npc.get("id")));
+    if !targets.iter().any(protected) {
+        return Ok(targets);
+    }
+    if crate::core::player_actor(state, Some(&Value::String(actor_id.to_string()))).is_some() {
+        let ids: Vec<String> = targets.iter().map(|target| js::string(target.npc.get("id"))).collect();
+        if let Some(refusal) = protected_npc_harm_refusal(state, &ids) {
+            return Err(refusal);
+        }
+    }
+    Ok(targets.into_iter().filter(|target| !protected(target)).collect())
+}
+
 /// Кто может заметить героя вне боя (план Асстохана, 3.2): видимые отряду NPC
 /// сцены и живые враги на виду — с их пассивным Восприятием. У NPC без листа
 /// оно 10 (`sk_society::free_action_outcome::DEFAULT_PASSIVE_PERCEPTION`).

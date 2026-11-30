@@ -73,11 +73,12 @@ test('прямой ответ вместо общего вопроса', { timeo
 test('честные отказы остаются своими ответами', { timeout: runnerTimeout(120_000) }, async (t) => {
   const { say } = await setup(t, 'NEAREST-KEEP')
   // Нападение и чужое заклинание вторая таблица не перехватывает: нападение
-  // на маршала с боевым листом читает слой нападения словами (3.5) — бой.
-  // Заклинание — первым: нападение начинает бой.
+  // на маршала читает слой нападения словами (3.5). Маршал — мирное лицо
+  // сюжета (решение владельца Р11): это нападение (`NpcAssaulted`), а не бой.
   const spell = await say('Колдую огненный шар и ищу, куда его метнуть')
   assert.match(String(spell.narration), /не владеет магией|Такого заклинания/u)
   const hostile = await say('Ищу глазами маршала Ивару и нападаю на неё')
-  assert.ok((hostile.mechanics ?? []).some((event) => event.event_type === 'CombatStarted'), String(hostile.narration))
+  assert.ok((hostile.mechanics ?? []).some((event) => event.event_type === 'NpcAssaulted'), String(hostile.narration))
+  assert.ok(!(hostile.mechanics ?? []).some((event) => event.event_type === 'CombatStarted'), String(hostile.narration))
   assert.doesNotMatch(String(hostile.narration), /хочет добиться: «/u)
 })

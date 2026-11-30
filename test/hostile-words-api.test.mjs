@@ -13,11 +13,11 @@ import { runnerTimeout } from './shared-runner-timeout.mjs'
 const HERO = 'boren'
 const GENERAL_QUESTION = /хочет добиться: «|не понял способ действия|Уточните цель действия/u
 
-async function astohan(t, code, { unarmed = [] } = {}) {
+async function astohan(t, code, { unarmed = [], campaignMode = 'adventure' } = {}) {
   const server = await startTestServer(t)
   const { client: admin } = await setupAdmin(server)
   const state = await createCampaignState({
-    code, worldTemplateId: 'astohan-plains', rulesetId: 'dnd_5e_2014', campaignMode: 'adventure',
+    code, worldTemplateId: 'astohan-plains', rulesetId: 'dnd_5e_2014', campaignMode,
     players: [{ id: HERO, character: 'Борен', name: 'Борен', hp: 40, maxHp: 40, armor: 16, abilities: { str: 16, cha: 12 }, inventory: [] }],
   })
   // У всех людей Штормберга есть боевой лист; мирный человек без листа (как
@@ -60,8 +60,11 @@ test('мирный NPC: нападение — событиями, повтор 
   }
 })
 
-test('боец и отсутствующий: бой с королём, прямой ответ про Ларса', { timeout: runnerTimeout(120_000) }, async (t) => {
-  const { say } = await astohan(t, 'HOSTILE-FIGHT')
+// Король в кампании по сценарию — мирное лицо (решение владельца Р11,
+// `test/protected-npc-api.test.mjs`); боец с листом — он же в вольной
+// кампании того же мира.
+test('боец и отсутствующий: бой с королём вольной кампании, прямой ответ про Ларса', { timeout: runnerTimeout(120_000) }, async (t) => {
+  const { say } = await astohan(t, 'HOSTILE-FIGHT', { campaignMode: 'persistent' })
   const absent = expectStatus(await say('Выхватываю меч и бью Ларса — раз не хочет говорить по-хорошему.', 'absent-1'))
   assert.match(String(absent.narration), /Ларс/u)
   assert.match(String(absent.narration), /нападать не на кого/u)
