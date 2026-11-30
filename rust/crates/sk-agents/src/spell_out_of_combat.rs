@@ -27,6 +27,9 @@ pub struct NamedCast {
     pub target_id: Option<String>,
     /// Вещь из снаряжения заклинателя, названная в заявке (для «Опознания»).
     pub item_id: Option<String>,
+    /// Игрок просит ритуал («ритуалом», «как ритуал», «ритуально»): команда
+    /// получает `as_ritual`, право и метку проверяют правила (Р13).
+    pub ritual: bool,
 }
 
 /// Текст без прямой речи: «…» и "…" — слова героя, а не его действие.
@@ -65,12 +68,39 @@ pub fn named_cast_out_of_combat(message: &str, state: &Value, player_id: &str) -
     if !text::test(casting_cue(), &action) {
         return None;
     }
+    let ritual = text::test(ritual_cue(), &action);
     let (spell_id, name) = match named_known_spell(Some(&Value::String(action.clone())), Some(state), Some(&Value::String(player_id.into()))) {
         Some(spell) => (spell.id, spell.name),
-        None => inflected_known_spell(&action, state, player_id)?,
+        None => match inflected_known_spell(&action, state, player_id) {
+            Some(found) => found,
+            // Книга ритуалов черты «Ритуальный заклинатель»: её заклинаний нет
+            // среди известных, и творятся они только ритуалом.
+            None if ritual => inflected_spell_among(&action, state, &ritual_book_ids(state, player_id))?,
+            None => return None,
+        },
     };
     let item_id = (spell_id == "identify").then(|| named_inventory_item(&action, state, player_id)).flatten();
-    Some(NamedCast { spell_id, name, target_id: named_party_target(&action, state, player_id), item_id })
+    Some(NamedCast { spell_id, name, target_id: named_party_target(&action, state, player_id), item_id, ritual })
+}
+
+/// Просьба о ритуале: «ритуалом», «как ритуал», «ритуал …», «ритуально».
+/// Прилагательное («ритуальный нож») ритуала не просит.
+fn ritual_cue() -> &'static sk_core::fancy_regex::Regex {
+    re!(r"(?<![\p{L}\p{M}])(?:ритуал|ритуала|ритуалом|ритуально)(?![\p{L}\p{M}])", "iu")
+}
+
+/// Заклинания книги ритуалов героя (`creationBenefits.ritual_book.rituals`).
+fn ritual_book_ids(state: &Value, player_id: &str) -> Vec<String> {
+    let Some(hero) = state.get("players").and_then(Value::as_array).and_then(|players| players.iter().find(|hero| js::s(hero.get("id")) == player_id)) else { return Vec::new() };
+    let creation = hero.get("creationBenefits");
+    [creation.and_then(|value| value.get("ritual_book")), creation.and_then(|value| value.get("static")).and_then(|value| value.get("ritual_book"))]
+        .into_iter()
+        .flatten()
+        .filter(|book| js::s(book.get("source")) == "ritual-caster")
+        .flat_map(|book| book.get("rituals").and_then(Value::as_array).cloned().unwrap_or_default())
+        .map(|id| js::s(Some(&id)))
+        .filter(|id| !id.is_empty())
+        .collect()
 }
 
 /// Герой без магии творит «заклинанием» от первого лица («Зажигаю
@@ -113,9 +143,6 @@ fn same_word_form(word: &str, part: &str) -> bool {
 fn inflected_known_spell(action: &str, state: &Value, player_id: &str) -> Option<(String, String)> {
     let players = state.get("players").and_then(Value::as_array)?;
     let hero = players.iter().find(|hero| js::s(hero.get("id")) == player_id)?;
-    let folded = text::lower(action).replace('ё', "е");
-    let words = text::find_all(re!(r"\p{L}+", "gu"), &folded);
-    let options = json!({ "rulesetId": state.get("ruleset_id").cloned().unwrap_or(Value::Null) });
     let mut ids: Vec<String> = Vec::new();
     for key in ["knownSpellIds", "preparedSpellIds"] {
         for id in hero.get(key).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default() {
@@ -125,6 +152,15 @@ fn inflected_known_spell(action: &str, state: &Value, player_id: &str) -> Option
             }
         }
     }
+    inflected_spell_among(action, state, &ids)
+}
+
+/// Заклинание из списка `ids`, названное в тексте по основам слов имени.
+fn inflected_spell_among(action: &str, state: &Value, ids: &[String]) -> Option<(String, String)> {
+    let folded = text::lower(action).replace('ё', "е");
+    let words = text::find_all(re!(r"\p{L}+", "gu"), &folded);
+    let options = json!({ "rulesetId": state.get("ruleset_id").cloned().unwrap_or(Value::Null) });
+    let ids = ids.to_vec();
     let mut best: Option<(String, String, usize)> = None;
     for id in ids {
         let card = sk_combat_content::combat_spells::canonical_combat_spell_for(Some(&Value::String(id.clone())), Some(&options));
@@ -145,6 +181,9 @@ fn inflected_known_spell(action: &str, state: &Value, player_id: &str) -> Option
 /// заклинаниям на себя цель не нужна.
 pub fn cast_command(cast: &NamedCast, card: Option<&Value>, actor_id: &str) -> Value {
     let mut command = json!({ "command_type": "CastSpell", "actor_id": actor_id, "spell_id": cast.spell_id, "server_authoritative": true });
+    if cast.ritual {
+        command["as_ritual"] = Value::Bool(true);
+    }
     let target_kind = js::s(card.and_then(|card| card.get("target")));
     let target = match (&cast.target_id, target_kind.as_str()) {
         (Some(target), _) => Some(target.clone()),
@@ -180,6 +219,12 @@ pub fn refusal_text(spell_name: &str, code: &str, message: &str) -> String {
         }
     };
     format!("{reason} Броска нет, ячейка не потрачена — опишите, чего герой хочет добиться без этого заклинания.")
+}
+
+/// Ритуал при открытой проверке героя: сначала бросок, потом десять минут.
+pub fn ritual_check_open_text(spell_name: &str) -> String {
+    let name = if spell_name.is_empty() { "заклинание".to_string() } else { format!("«{spell_name}»") };
+    format!("Ритуал {name} идёт десять минут, а у отряда открыта проверка: сначала бросьте кубик или откажитесь от неё. Броска нет, ячейка не потрачена.")
 }
 
 /// Имя героя в именительном падеже; служебный id игроку не показывается.
@@ -362,6 +407,9 @@ pub fn cast_narration(cast: &NamedCast, events: &[Value], state: &Value, actor_i
         _ => None,
     };
     parts.extend(effect);
+    if js::is_true(cast_event.get("payload").and_then(|payload| payload.get("ritual"))) {
+        parts.push("Сотворено ритуалом: на 10 минут мирового времени дольше, ячейка не потрачена.".into());
+    }
     if events.iter().any(|event| event_type(event) == "ResourceSpent" && js::s(event.get("payload").and_then(|payload| payload.get("resource"))).contains("slot")) {
         parts.push("Потрачена ячейка заклинаний.".into());
     }
@@ -472,5 +520,33 @@ mod tests {
         assert_eq!(magic_nearby(&state, "mira"), vec!["Мира: Кольцо защиты".to_string(), "Борен: Палочка магических снарядов".to_string()]);
         state["mechanics"]["positions"]["boren"] = json!({ "x": 9, "y": 1 });
         assert_eq!(magic_nearby(&state, "mira"), vec!["Мира: Кольцо защиты".to_string()], "Борен в 40 футах");
+    }
+
+    #[test]
+    fn ritual_word_with_own_spell_asks_for_a_ritual_cast() {
+        let state = state(&["detect-magic", "light"]);
+        for phrase in ["Творю ритуалом Обнаружение магии", "Колдую Обнаружение магии как ритуал", "Ритуально творю Обнаружение магии"] {
+            let cast = named_cast_out_of_combat(phrase, &state, "mira").unwrap_or_else(|| panic!("{phrase}"));
+            assert_eq!(cast.spell_id, "detect-magic", "{phrase}");
+            assert!(cast.ritual, "{phrase}");
+            assert_eq!(cast_command(&cast, None, "mira")["as_ritual"], json!(true), "{phrase}");
+        }
+        let plain = named_cast_out_of_combat("Творю Обнаружение магии", &state, "mira").expect("обычное сотворение");
+        assert!(!plain.ritual);
+        assert!(cast_command(&plain, None, "mira").get("as_ritual").is_none());
+        assert!(!named_cast_out_of_combat("Ритуальным ножом зажигаю заклинанием Свет", &state, "mira").expect("свет").ritual, "прилагательное ритуала не просит");
+        assert!(named_cast_out_of_combat("Расскажи о ритуале Древа", &state, "mira").is_none());
+        assert!(named_cast_out_of_combat("Провожу ритуал у алтаря", &state, "mira").is_none());
+        let events = [json!({ "event_type": "SpellCast", "payload": { "spell_id": "detect-magic", "ritual": true } })];
+        let cast = named_cast_out_of_combat("Творю ритуалом Обнаружение магии", &state, "mira").expect("ритуал");
+        assert!(cast_narration(&cast, &events, &state, "mira").contains("Сотворено ритуалом: на 10 минут мирового времени дольше, ячейка не потрачена."));
+    }
+
+    #[test]
+    fn ritual_book_spells_are_cast_only_as_rituals() {
+        let mut state = state(&[]);
+        state["players"][1]["creationBenefits"] = json!({ "ritual_book": { "source": "ritual-caster", "rituals": ["detect-magic"] } });
+        assert!(named_cast_out_of_combat("Творю Обнаружение магии", &state, "boren").is_none(), "без ритуала книги нет");
+        assert_eq!(named_cast_out_of_combat("Творю ритуалом Обнаружение магии", &state, "boren").map(|cast| cast.spell_id).as_deref(), Some("detect-magic"));
     }
 }

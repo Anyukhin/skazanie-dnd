@@ -861,3 +861,32 @@ HTTP-маршруты и живой поток (ветка `rs/fix-http`): JS и
 `free_action_trinket_refusal` удалены. Эталоны `o1` и `o2` не разошлись;
 сторож 3.1 (`test/nearest-check-api.test.mjs`) для фраз о печати и донесениях
 теперь ждёт ответ без броска.
+
+### Ритуалы и жемчужина «Опознания» (Р13, 30 ноября)
+
+Поведения в JS не было: ритуал (`CastSpell.as_ritual`,
+`SpellCast.payload.ritual`, причина `ritual-cast-started` у
+`ConcentrationEnded`) и постоянный товар места (`shop_staples`) появились на
+Rust. Команда без признака исполняется по-прежнему, поэтому записанные журналы
+и корпус не меняются (`resolve … all` — 211, `CastSpell` 19).
+
+Жемчужина `srd_5_2_1:material-pearl-100gp` — 146-я запись каталога предметов.
+Она добавлена и в замороженную библиотеку `server/item-catalog.mjs`: запись
+нужна инструменту `content:verify` (сверка счётчика описи покрытия с
+каталогом) и клиенту (картинка предмета); запись JS побайтно совпадает с
+записью Rust. Случайная сборка лавок её не берёт (`STAPLE_ONLY`), поэтому
+эталоны `shop-assembler` и `director-scene-transition` не разошлись.
+
+Эталоны, поправленные данными, — только случаи, где разница сводится к новой
+записи:
+
+| Эталон | Случаи | Чем пересчитан |
+|---|---|---|
+| `sk-items` `item-catalog.json` | 4 из 2883: `ITEM_CATALOG`, `ITEM_SHOP_CATALOG_IDS`, `SRD_EQUIPMENT_CATALOG`, `catalogIdsFor("shop")` | та же библиотека `server/item-catalog.mjs` |
+| `sk-chargen` `character-creation-wealth.json` | 1 из 1141: `startingPurchaseCatalog` | `server/character-creation-wealth.mjs` |
+| `sk-character` `character-lifecycle.json` | 1 из 8026: хеш `characterCreationCatalog("dnd_5e_2014")` | выгрузка Rust, дословно равная значению `server/character-creation-catalog.mjs` |
+| `sk-server` `c4.json` | 1 обмен: хеш и длина тела `/api/rulesets/dnd_5e_2014/character-creation` | выгрузка Rust (тот же хеш, что строкой выше) |
+| `sk-items-life` `content-integrity.json` | 63 случая и раздел `real`: счётчик экипировки 145 → 146, записей лавки 50 → 51, файлов ассетов 3638 → 3639; случай «матрица: счёт строкой» теперь ставит строку `"146"` | выгрузка Rust; `real` — отчёт `tools/verify-content-integrity.mjs` |
+
+Литералы теста `sk-items/tests/item_catalog.rs` (число записей и список лавки)
+обновлены вместе с каталогом.

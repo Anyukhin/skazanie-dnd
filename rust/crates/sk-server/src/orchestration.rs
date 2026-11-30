@@ -127,6 +127,10 @@ impl TurnRollRegistry for CoreRolls {
     fn invalidate_proposal(&self, proposal_id: &str, options: &Value) -> OrchestratorResult<bool> {
         self.with(|rolls| TurnRollRegistry::invalidate_proposal(rolls, proposal_id, options))
     }
+
+    fn has_open_check(&self, options: &Value) -> OrchestratorResult<bool> {
+        self.with(|rolls| TurnRollRegistry::has_open_check(rolls, options))
+    }
 }
 
 // --- поиск правил ------------------------------------------------------------

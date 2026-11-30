@@ -107,8 +107,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -138,7 +138,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -576,8 +576,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -607,7 +607,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -750,8 +750,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -781,7 +781,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -924,8 +924,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -955,7 +955,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -1440,8 +1440,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -1471,7 +1471,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -1614,8 +1614,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -1645,7 +1645,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -1788,8 +1788,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -1819,7 +1819,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -2304,8 +2304,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -2335,7 +2335,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -2478,8 +2478,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -2509,7 +2509,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -2652,8 +2652,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -2683,7 +2683,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -3168,8 +3168,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -3199,7 +3199,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -3342,8 +3342,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -3373,7 +3373,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -3516,8 +3516,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -3547,7 +3547,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -3858,8 +3858,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -3889,7 +3889,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -4033,8 +4033,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -4064,7 +4064,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -4208,8 +4208,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -4239,7 +4239,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -4559,8 +4559,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -4590,7 +4590,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -5099,8 +5099,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -5130,7 +5130,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -5249,8 +5249,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -5280,7 +5280,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -5465,8 +5465,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -5496,7 +5496,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -5637,8 +5637,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -5668,7 +5668,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -5805,8 +5805,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -5836,7 +5836,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -5978,8 +5978,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -6009,7 +6009,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -6148,8 +6148,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -6179,7 +6179,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -6324,8 +6324,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -6355,7 +6355,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -6520,8 +6520,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -6551,7 +6551,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -6935,8 +6935,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -6966,7 +6966,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -7149,8 +7149,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -7180,7 +7180,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -7290,8 +7290,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -7321,7 +7321,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -7540,8 +7540,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -7571,7 +7571,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -8183,8 +8183,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -8214,7 +8214,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -8355,8 +8355,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -8386,7 +8386,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -8528,8 +8528,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -8559,7 +8559,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -9193,8 +9193,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -9224,7 +9224,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -9475,8 +9475,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -9506,7 +9506,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -9717,8 +9717,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -9748,7 +9748,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -9891,8 +9891,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -9922,7 +9922,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -10489,8 +10489,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -10520,7 +10520,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -10718,8 +10718,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -10749,7 +10749,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -10918,8 +10918,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -10949,7 +10949,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -11201,8 +11201,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -11232,7 +11232,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -12355,8 +12355,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -12386,7 +12386,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -12532,8 +12532,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -12563,7 +12563,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -12709,8 +12709,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -12740,7 +12740,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -12886,8 +12886,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -12917,7 +12917,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -13094,8 +13094,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -13125,7 +13125,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -13341,8 +13341,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -13372,7 +13372,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -13751,8 +13751,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -13782,7 +13782,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -13928,8 +13928,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -13959,7 +13959,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -14227,8 +14227,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -14258,7 +14258,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -14514,8 +14514,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -14545,7 +14545,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -14688,8 +14688,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -14719,7 +14719,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -14863,8 +14863,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -14894,7 +14894,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -15077,8 +15077,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -15108,7 +15108,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -15364,8 +15364,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": []
      },
@@ -15689,7 +15689,7 @@
     "error": {
      "name": "ContentIntegrityError",
      "code": "COVERAGE_MATRIX_COUNT_MISMATCH",
-     "message": "Coverage count mismatch for equipment: expected 144, runtime 145",
+     "message": "Coverage count mismatch for equipment: expected 144, runtime 146",
      "details": {}
     }
    }
@@ -15706,7 +15706,7 @@
       "expected_count"
      ],
      "action": "set",
-     "value": "145"
+     "value": "146"
     }
    ],
    "outcome": {
@@ -15777,8 +15777,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -15808,7 +15808,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -15887,7 +15887,7 @@
     "error": {
      "name": "ContentIntegrityError",
      "code": "COVERAGE_MATRIX_COUNT_MISMATCH",
-     "message": "Coverage count mismatch for equipment: expected undefined, runtime 145",
+     "message": "Coverage count mismatch for equipment: expected undefined, runtime 146",
      "details": {}
     }
    }
@@ -15975,8 +15975,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -16006,7 +16006,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -16149,8 +16149,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -16180,7 +16180,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -16323,8 +16323,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -16354,7 +16354,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -16563,8 +16563,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -16594,7 +16594,7 @@
        {
         "id": "equipment",
         "coverage": "complete",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -16729,8 +16729,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -16754,7 +16754,7 @@
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -17324,7 +17324,7 @@
    "integrity": {
     "ok": true,
     "artifacts": 23,
-    "assets": 3638,
+    "assets": 3639,
     "rule_pack": {
      "ruleset_id": "srd_5_2_1",
      "pack_id": "srd_5_2_1",
@@ -17386,8 +17386,8 @@
      }
     },
     "item_catalog": {
-     "entries": 145,
-     "shop_entries": 50
+     "entries": 146,
+     "shop_entries": 51
     },
     "coverage": [
      {
@@ -17417,7 +17417,7 @@
      {
       "id": "equipment",
       "coverage": "partial",
-      "count": 145,
+      "count": 146,
       "mandatory_for_release": true
      },
      {

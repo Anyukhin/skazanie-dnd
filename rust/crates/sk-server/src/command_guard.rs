@@ -658,6 +658,10 @@ fn cast_spell(mut command: Map<String, Value>, input: &Value) -> GuardResult<Val
     if js::is_true(get(source, "knock_out")) {
         put(&mut command, "knock_out", true);
     }
+    // Ритуал (Р13): только признак, право и метку проверяют правила.
+    if js::is_true(get(source, "as_ritual")) {
+        put(&mut command, "as_ritual", true);
+    }
     Ok(Value::Object(command))
 }
 

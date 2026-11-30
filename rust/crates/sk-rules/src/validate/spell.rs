@@ -101,15 +101,25 @@ pub fn check_cast_spell(v: &mut Validation<'_>) -> Step {
     let actor_id = js::s(v.command.get("actor_id"));
     let actor = sk_core::game::find_actor(state, &actor_id);
     let options = json!({ "rulesetId": state.get("ruleset_id").cloned().unwrap_or(Value::Null) });
+    // Ритуал (Р13): карточка может прийти и из книги заклинаний или ритуалов.
+    let ritual = crate::spells::ritual::requested(&v.command);
     let spell = if sk_combat_content::combat_spells::monster_spellcasting_for(actor).is_some() {
         sk_combat_content::combat_spells::monster_combat_spell_for(actor, v.command.get("spell_id"), Some(&options))
+    } else if ritual {
+        crate::spells::ritual::ritual_spell_for(actor, v.command.get("spell_id"), Some(&options))
     } else {
         sk_combat_content::combat_spells::combat_spell_for(actor, v.command.get("spell_id"), Some(&options))
     };
     if !living(actor) {
         return Err(rule("Побеждённый участник не может творить заклинания", "ACTOR_DEFEATED"));
     }
+    if ritual {
+        crate::spells::ritual::assert_ritual_moment(state)?;
+    }
     let Some(spell) = spell else { return Err(rule("Заклинание не найдено среди доступных герою", "SPELL_NOT_AVAILABLE")) };
+    if ritual {
+        crate::spells::ritual::assert_ritual_allowed(state, actor, &spell)?;
+    }
     let combat_active = js::truthy(sk_core::game::combat(state).get("active"));
     let kind = js::string(field(&spell, "kind"));
     if !combat_active && crate::resolve::opening_strike::HARMFUL_SPELL_KINDS.contains(&kind.as_str()) {
@@ -143,7 +153,16 @@ pub fn check_cast_spell(v: &mut Validation<'_>) -> Step {
         }
     }
     let level = crate::spells::slots::spell_level(&spell);
-    let has_slot = js::truthy(field(&spell, "slotResource"));
+    if ritual {
+        // Ритуал не тратит ячейку и не усиливается: круг — собственный круг
+        // заклинания, источник применения не выбирается.
+        set_field(&mut v.command, "slot_level", Value::from(level));
+        if let Some(command) = v.command.as_object_mut() {
+            command.shift_remove("casting_resource");
+            command.shift_remove("spell_slot_resource");
+        }
+    }
+    let has_slot = js::truthy(field(&spell, "slotResource")) && !ritual;
     let requested_slot = nn(v.command.get("slot_level")).or_else(|| v.command.get("slotLevel")).cloned();
     let resolved_slot = if has_slot && !beam_or_readied {
         crate::spells::slots::choose_spell_slot(state, &actor_id, Some(&spell), requested_slot.as_ref(), v.command.get("casting_resource"))?

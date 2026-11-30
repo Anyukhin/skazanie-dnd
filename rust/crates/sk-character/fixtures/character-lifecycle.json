@@ -3934,7 +3934,7 @@
 {"fn":"parseCharacterImport","args":[{"$v":154},{"$v":153}],"error":{"name":"CharacterLifecycleValidationError","code":"IMPORT_ABILITY_ROLL_INVALID","message":"Распределение не совпадает с сохранёнными серверными бросками этого героя"}},
 {"fn":"deriveCharacterSheet","args":[{"$v":155},{"classResources2024":false}],"sha256":"9f6421e19b86dec9043b488a058a39a70d772a8f566942eca6761fc5406f4302"},
 {"fn":"validateCharacterAbilityRollCommand","args":[{"$v":156},{"$v":157},{"allowedActorIds":["hero"],"__resolve_depth":1}],"error":{"name":"CharacterLifecycleValidationError","code":"CHARACTER_ABILITIES_ALREADY_ROLLED","message":"Броски уже сохранены: распределите имеющиеся значения"}},
-{"fn":"characterCreationCatalog","args":["dnd_5e_2014"],"sha256":"0151855df8d0afd02ff2f85245410b6968f10688a63cccda1c8acbe3541cfa76"},
+{"fn":"characterCreationCatalog","args":["dnd_5e_2014"],"sha256":"6c3af9ba98227bad2a50db48e0156031d256a361236d13406d3f57f9bbad298a"},
 {"fn":"parseCharacterImport","args":[{"$v":158},{"rulesetId":"dnd_5e_2014","validateCreationLanguages":true}],"sha256":"e6e2d1345564bb0eeb89e37e233fd5cd615f16b5fe4b2673e98185adeab3f5c3"},
 {"fn":"parseCharacterImport","args":[{"$v":159},{"rulesetId":"dnd_5e_2014","validateCreationLanguages":true}],"sha256":"a9b9134becf22322b294cbf85a8f2abd0246965fb2481b225b3c8dd4e5177c2b"},
 {"fn":"parseCharacterImport","args":[{"$v":160},{"rulesetId":"dnd_5e_2014","validateCreationLanguages":true}],"sha256":"90c8bcae661fae79517020fcfae0f1d95552aa16001cd463ecda1f31bc1f48fa"},

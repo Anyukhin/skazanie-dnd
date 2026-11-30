@@ -93,6 +93,7 @@ export const ITEM_IMAGE_IDS: ReadonlySet<string> = new Set([
   'item-srd-5-2-1-material-circle-of-death-500gp',
   'item-srd-5-2-1-material-dawn-100gp',
   'item-srd-5-2-1-material-diamond-dust-100gp',
+  'item-srd-5-2-1-material-pearl-100gp',
   'item-srd-5-2-1-material-shadow-of-moil-150gp',
   'item-srd-5-2-1-material-summon-aberration-400gp',
   'item-srd-5-2-1-material-summon-beast-200gp',

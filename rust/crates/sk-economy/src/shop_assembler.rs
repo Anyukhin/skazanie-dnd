@@ -82,6 +82,12 @@ const PROVISIONS: [&str; 6] = ["srd_5_2_1:explorers-pack", "srd_5_2_1:potion-of-
 const ARMS: [&str; 7] = ["srd_5_2_1:dagger", "srd_5_2_1:longsword", "srd_5_2_1:longbow", "srd_5_2_1:shortbow", "srd_5_2_1:leather-armor", "srd_5_2_1:shield", "srd_5_2_1:arrows-20"];
 const HEALING: [&str; 5] = ["srd_5_2_1:potion-of-healing", "srd_5_2_1:rations-one-day", "srd_5_2_1:explorers-pack", "srd_5_2_1:rope-hempen-50-feet", "srd_5_2_1:torch"];
 
+/// Товар лавки, который случайная сборка темы не берёт: он появляется только
+/// постоянным товаром места (`shop_staples` сценария) или по заказу Режиссёра.
+/// Жемчужина для «Опознания» (Р13) добавлена в каталог после снятия эталонов
+/// JS; без этого исключения она перетасовала бы все лавки темы «general».
+const STAPLE_ONLY: [&str; 1] = ["srd_5_2_1:material-pearl-100gp"];
+
 /// Разрешённый каталог темы.
 fn theme_catalog(theme: &str) -> &'static [&'static str] {
     match theme {
@@ -293,7 +299,7 @@ fn desired_stock(validated: &Validated, assembly_seed: &str) -> Vec<(String, i64
     if let Some((stock, _)) = &validated.director_intent {
         return stock.clone();
     }
-    let affordable: Vec<String> = theme_catalog(validated.theme).iter().filter(|catalog_id| base_price(catalog_id) <= validated.budget_cp).map(|catalog_id| (*catalog_id).to_string()).collect();
+    let affordable: Vec<String> = theme_catalog(validated.theme).iter().filter(|catalog_id| !STAPLE_ONLY.contains(catalog_id) && base_price(catalog_id) <= validated.budget_cp).map(|catalog_id| (*catalog_id).to_string()).collect();
     deterministic_order(&affordable, assembly_seed, "default-catalog")
         .into_iter()
         .take(validated.settlement.max_skus)
@@ -302,6 +308,33 @@ fn desired_stock(validated: &Validated, assembly_seed: &str) -> Vec<(String, i64
             (catalog_id, quantity)
         })
         .collect()
+}
+
+/// Постоянный товар места (`shop_staples` карточки места сценария, решение
+/// владельца Р13) выставляется первым, и бюджет на него откладывается до
+/// прочего ассортимента; остальное распределяется прежним порядком. Модуля
+/// JS у этого слоя нет; без постоянного товара лавка собирается как прежде.
+fn allocate_with_staples(desired: &[(String, i64)], staples: &[(String, i64)], budget_cp: i64, assembly_seed: &str) -> (Vec<(String, i64)>, i64) {
+    if staples.is_empty() {
+        return allocate_stock(desired, budget_cp, assembly_seed);
+    }
+    let mut remaining = budget_cp;
+    let mut entries: Vec<(String, i64)> = Vec::new();
+    for (catalog_id, quantity) in staples {
+        if catalog_item(catalog_id).is_none() {
+            continue;
+        }
+        let unit = base_price(catalog_id);
+        let affordable = if unit > 0 { (remaining / unit).min(*quantity) } else { *quantity };
+        if affordable > 0 && !entries.iter().any(|(known, _)| known == catalog_id) {
+            remaining -= unit * affordable;
+            entries.push((catalog_id.clone(), affordable));
+        }
+    }
+    let rest: Vec<(String, i64)> = desired.iter().filter(|(catalog_id, _)| !staples.iter().any(|(staple, _)| staple == catalog_id)).cloned().collect();
+    let (allocated, spent) = allocate_stock(&rest, remaining, assembly_seed);
+    entries.extend(allocated);
+    (entries, budget_cp - remaining + spent)
 }
 
 /// Распределение бюджета: сначала по единице каждого доступного товара,
@@ -364,6 +397,12 @@ pub struct ShopAssembler;
 impl ShopAssembler {
     /// `assemble(input)`: предложение торговца или отказ контракта.
     pub fn assemble(&self, input: Option<&Value>) -> Result<Value, ShopAssemblyError> {
+        self.assemble_with_staples(input, &[])
+    }
+
+    /// Сборка с постоянным товаром места: `(catalog_id, штук)` из данных
+    /// сценария. Сид сборки от него не зависит.
+    pub fn assemble_with_staples(&self, input: Option<&Value>, staples: &[(String, i64)]) -> Result<Value, ShopAssemblyError> {
         let validated = validate_input(input)?;
         let director_value = validated.director_intent.as_ref().map_or(Value::Null, |(stock, adjustment)| {
             json!({
@@ -382,7 +421,7 @@ impl ShopAssembler {
         }));
         let assembly_seed = sha256_hex(&format!("{SHOP_PROPOSAL_VERSION}\u{0}{canonical}"));
         let desired = desired_stock(&validated, &assembly_seed);
-        let (entries, spent_cp) = allocate_stock(&desired, validated.budget_cp, &assembly_seed);
+        let (entries, spent_cp) = allocate_with_staples(&desired, staples, validated.budget_cp, &assembly_seed);
         if entries.is_empty() {
             return reject("Бюджет не позволяет выставить ни один выбранный товар", "BUDGET_CANNOT_FUND_STOCK");
         }
@@ -467,4 +506,9 @@ pub static DEFAULT_SHOP_ASSEMBLER: LazyLock<ShopAssembler> = LazyLock::new(ShopA
 /// `assembleShop(input)`.
 pub fn assemble_shop(input: Option<&Value>) -> Result<Value, ShopAssemblyError> {
     DEFAULT_SHOP_ASSEMBLER.assemble(input)
+}
+
+/// [`assemble_shop`] с постоянным товаром места (Р13).
+pub fn assemble_shop_with_staples(input: Option<&Value>, staples: &[(String, i64)]) -> Result<Value, ShopAssemblyError> {
+    DEFAULT_SHOP_ASSEMBLER.assemble_with_staples(input, staples)
 }

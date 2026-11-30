@@ -464,6 +464,31 @@ fn validate_encounter_table(table: &Value, at: &str) -> Result<(), String> {
 
 /// Структура сценария. Ссылки на места и NPC мира проверяет тест каталога —
 /// здесь только форма, чтобы модуль не зависел от каталога миров.
+/// Постоянный товар лавки места (`shop_staples`, решение владельца Р13):
+/// непустой список `{ catalog_id, quantity }`, id — запись каталога
+/// предметов, открытая лавкам, количество 1–20, без повторов.
+fn validate_shop_staples(staples: &Value, at: &str) -> Result<(), String> {
+    let Value::Array(entries) = staples else {
+        return invalid(format!("{at}: shop_staples — список"));
+    };
+    if entries.is_empty() {
+        return invalid(format!("{at}: shop_staples — пустой список"));
+    }
+    let mut seen = HashSet::new();
+    for entry in entries {
+        let catalog_id = js::s(field(Some(entry), "catalog_id"));
+        let in_shop = sk_items::item_catalog::ITEM_SHOP_CATALOG_IDS.contains(&catalog_id.as_str());
+        if !in_shop || !seen.insert(catalog_id.clone()) {
+            return invalid(format!("{at}: shop_staples — {catalog_id} не товар каталога лавок или повтор"));
+        }
+        let quantity = field(Some(entry), "quantity");
+        if !safe_int(quantity) || !(1.0..=20.0).contains(&num(quantity)) {
+            return invalid(format!("{at}: shop_staples — количество {catalog_id} от 1 до 20"));
+        }
+    }
+    Ok(())
+}
+
 fn validate_scenario(scenario: &Value) -> Result<(), String> {
     if !matches!(scenario, Value::Object(_) | Value::Array(_)) {
         return invalid("запись должна быть объектом");
@@ -506,6 +531,9 @@ fn validate_scenario(scenario: &Value) -> Result<(), String> {
         }
         if let Some(table) = field(encounter, "table").filter(|value| !value.is_null()) {
             validate_encounter_table(table, &format!("{sid}/{id}"))?;
+        }
+        if let Some(staples) = field(location, "shop_staples") {
+            validate_shop_staples(staples, &format!("{sid}/{id}"))?;
         }
         for npc in array(field(location, "npcs")) {
             let npc = Some(npc);
@@ -939,6 +967,15 @@ pub fn scenario_scene_args(state: &Value, scene_args: &Value) -> Value {
     }
     insert_raw(&mut result, "hook", card.get("objective"));
     Value::Object(result)
+}
+
+/// Постоянный товар лавки места сценария (`shop_staples`, Р13):
+/// `(catalog_id, штук)`; у места без поля и у кампании без сценария — пусто.
+pub fn scenario_shop_staples(state: &Value, location_id: &str) -> Vec<(String, i64)> {
+    let Some(card) = campaign_scenario(state).and_then(|scenario| location_card(scenario, &head(&squash(location_id), 120))) else {
+        return Vec::new();
+    };
+    array(card.get("shop_staples")).iter().map(|entry| (string_of(entry.get("catalog_id")), num(entry.get("quantity")) as i64)).collect()
 }
 
 /// NPC сценария в карточке места — собеседники, которых нет в каталоге мира
@@ -2137,6 +2174,32 @@ mod tests {
         let error = parse_scenario_catalog(&raw.to_string()).err().map(|error| error.to_string());
         assert_eq!(error.as_deref(), Some("data/campaign-scenarios-v1.json: Сценарий кампании: astohan-dragon-hunt: world_template_id"));
         assert!(parse_scenario_catalog("{").err().is_some_and(|error| error.to_string().starts_with("data/campaign-scenarios-v1.json: не JSON")));
+    }
+
+    /// Постоянный товар лавки (Р13): жемчужина в Штормберге и Митглайде;
+    /// чужой id, повтор, нулевое количество — отказ разбора с местом.
+    #[test]
+    fn shop_staples_name_shop_catalog_items_only() {
+        let scenario = scenario_for_world_template("astohan-plains").expect("Асстохан");
+        let state = json!({ "campaignConcept": { "arc": { "version": SCENARIO_ARC_VERSION, "scenario_id": scenario["id"], "scenario_version": scenario["version"] } } });
+        let pearl = "srd_5_2_1:material-pearl-100gp".to_string();
+        let staples_of = |location: &str| scenario_shop_staples(&state, location);
+        assert_eq!(staples_of("astohan-stormberg"), vec![(pearl.clone(), 2)]);
+        assert_eq!(staples_of("astohan-mittlayd"), vec![(pearl, 1)]);
+        assert!(staples_of("astohan-ash-watch").is_empty());
+        let raw: Value = serde_json::from_str(SCENARIO_CATALOG).expect("каталог");
+        for (staples, needle) in [
+            (json!([{ "catalog_id": "srd_5_2_1:pearl", "quantity": 1 }]), "srd_5_2_1:pearl не товар каталога лавок"),
+            (json!([{ "catalog_id": "scenario_astohan:kaelan-tear", "quantity": 1 }]), "не товар каталога лавок"),
+            (json!([{ "catalog_id": "srd_5_2_1:torch", "quantity": 1 }, { "catalog_id": "srd_5_2_1:torch", "quantity": 2 }]), "повтор"),
+            (json!([{ "catalog_id": "srd_5_2_1:torch", "quantity": 0 }]), "количество srd_5_2_1:torch от 1 до 20"),
+            (json!([]), "пустой список"),
+        ] {
+            let mut broken = raw.clone();
+            broken["scenarios"][0]["locations"][0]["shop_staples"] = staples;
+            let error = parse_scenario_catalog(&broken.to_string()).err().map(|error| error.to_string()).unwrap_or_default();
+            assert!(error.contains("astohan-dragon-hunt/astohan-stormberg: shop_staples") && error.contains(needle), "{error}");
+        }
     }
 
     /// Правка сценария по пути из эталона: замена значения или удаление.

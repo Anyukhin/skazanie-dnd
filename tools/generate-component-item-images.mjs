@@ -15,7 +15,7 @@ const KEYS = Object.freeze([
   'component-pouch', 'diamond-50gp',
   'druidic-focus-mistletoe', 'druidic-focus-totem', 'druidic-focus-wooden-staff', 'druidic-focus-yew-wand',
   'holy-symbol-amulet', 'holy-symbol-emblem', 'holy-symbol-reliquary',
-  'material-circle-of-death-500gp', 'material-dawn-100gp', 'material-diamond-dust-100gp', 'material-shadow-of-moil-150gp',
+  'material-circle-of-death-500gp', 'material-dawn-100gp', 'material-diamond-dust-100gp', 'material-pearl-100gp', 'material-shadow-of-moil-150gp',
   'material-summon-aberration-400gp', 'material-summon-beast-200gp', 'material-summon-celestial-500gp',
   'material-summon-construct-400gp', 'material-summon-draconic-spirit-500gp', 'material-summon-elemental-400gp',
   'material-summon-fey-300gp', 'material-summon-fiend-600gp', 'material-summon-shadowspawn-300gp', 'material-summon-undead-300gp',
@@ -171,6 +171,14 @@ function material(image, key) {
   if (key === 'material-diamond-dust-100gp') {
     vial(image, image.colors[1])
     for (const [x, y, r] of [[218, 318, 13], [251, 292, 17], [283, 328, 11], [292, 272, 8], [230, 260, 9]]) circle(image, x, y, r, image.colors[3])
+    return
+  }
+  if (key === 'material-pearl-100gp') {
+    // Жемчужина на совином пере: компонент «Опознания».
+    line(image, 150, 372, 372, 168, 26, image.colors[1]); line(image, 172, 378, 380, 190, 9, image.colors[2])
+    for (const [x, y] of [[205, 318], [250, 276], [296, 234]]) line(image, x, y, x - 34, y - 30, 10, image.colors[2])
+    circle(image, 256, 262, 84, image.colors[3]); circle(image, 256, 262, 70, image.colors[2], .45)
+    circle(image, 230, 234, 24, image.colors[3], .9)
     return
   }
   if (key === 'material-circle-of-death-500gp') {
