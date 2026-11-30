@@ -866,7 +866,12 @@ export function BattleRollTokenCallout({ event, context }: { event: BattleEvent;
   </div>
 }
 
-export function PartyQuestHud({ state }: { state: GameState }) {
+/**
+ * Задачи, обещания и нити отряда. `onResolvePromise` передаётся только
+ * ведущему: он отмечает обещание исполненным или нарушенным, отношение NPC
+ * сдвигает сервер (игроку та же команда — отказ).
+ */
+export function PartyQuestHud({ state, onResolvePromise }: { state: GameState; onResolvePromise?: (heroId: string, promiseId: string, status: 'fulfilled' | 'broken') => void }) {
   const [expanded, setExpanded] = useState(false)
   const quests = (state.worldMemory?.quests ?? []).filter((quest) => quest.status === 'active')
   const threads = (state.worldMemory?.threads ?? []).filter((thread) => (
@@ -899,6 +904,10 @@ export function PartyQuestHud({ state }: { state: GameState }) {
           <b>{npcNames.get(promise.npc_id) ?? 'Знакомый персонаж'}</b>
           <p>{promise.text}</p>
           <small>{promise.direction === 'party_to_npc' ? 'Обещал отряд' : 'Обещано отряду'}{promise.due_hint ? ` · ${promise.due_hint}` : ''}</small>
+          {onResolvePromise && <div className="promise-actions">
+            <button type="button" onClick={() => onResolvePromise(promise.hero_id, promise.id, 'fulfilled')}>Обещание исполнено</button>
+            <button type="button" onClick={() => onResolvePromise(promise.hero_id, promise.id, 'broken')}>Обещание нарушено</button>
+          </div>}
         </article>)}
       </section>}
       {threads.length > 0 && <section className="party-signal-group">

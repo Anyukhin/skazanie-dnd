@@ -168,6 +168,15 @@ export type PartyDecisionPolicy = {
   visibility: 'party'
 }
 
+/** Шаг на развилке сценария, доступный герою-зрителю (`scenario_choices`). */
+export type ScenarioChoice = {
+  id: string
+  line_id: string
+  choice: string
+  label: string
+  description: string
+}
+
 export type AgentInteraction = {
   id: string
   type: 'vote' | 'roll' | 'choice'
@@ -193,6 +202,8 @@ export type AgentInteraction = {
   questAbandonment?: { schemaVersion: 1; questId: string }
   questAcceptance?: { schemaVersion: 1; questId: string }
   scenarioTreaty?: { schemaVersion: 1; actorId: string }
+  /** Решение отряда о шаге на развилке сценария (слом барьера Древа). Исполняет сервер. */
+  scenarioLine?: { schemaVersion: 1; actorId: string; lineId: string; choice: string }
   resolutionPrompt: string
   createdAt: number
   expiresAt?: number
@@ -1919,6 +1930,12 @@ export type GameState = {
    * для героя-зрителя. Собирает сервер; вне боя и только для авторской кампании.
    */
   scene_dialogues?: Record<string, SceneDialogue>
+  /**
+   * Сценарные решения, которые герой-зритель может предложить отряду сейчас
+   * («Сломать барьер»). Сервер присылает ключ, только пока действие доступно;
+   * условия и судьба линии сюда не входят.
+   */
+  scenario_choices?: ScenarioChoice[]
   /**
    * Ходы мира за спиной отряда. Ветка одинакова у игрока и у ведущего: «Пока
    * вас не было…» — монтаж для всего стола.

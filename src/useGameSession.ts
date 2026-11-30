@@ -94,6 +94,11 @@ type TacticalCommand =
   | { command_type: 'UseItem'; actor_id: string; item_id: string; target_id?: string; charges_to_spend?: number; to?: { x: number; y: number }; use_mode?: 'spill'; weapon_id?: string }
   | { command_type: 'TransferItem'; actor_id: string; item_id: string; recipient_id: string; quantity: number }
   | { command_type: 'ChooseDialogueOption'; actor_id: string; npc_id: string; option_id: string }
+  // Шаг на развилке сценария: игрок только предлагает его отряду, исход пишет
+  // сервер по решению голосования.
+  | { command_type: 'ProposeScenarioLine'; actor_id: string; line_id: string; choice: string }
+  // Отметка ведущего: обещание исполнено или нарушено. Отношение NPC сдвигает сервер.
+  | { command_type: 'ResolveNpcPromise'; actor_id: string; promise_id: string; status: 'fulfilled' | 'broken' }
   | { command_type: 'AttuneItem'; actor_id: string; item_id: string; attuned: boolean }
   | { command_type: 'ActivateItem'; actor_id: string; item_id: string; activated: boolean }
   | { command_type: 'SetSpellBonusPreference'; actor_id: string; spell_id: 'bless'; enabled: boolean }
@@ -1369,7 +1374,7 @@ export function useGameSession(options: {
     const idle: CommandOutcome = { ok: false, error: 'Нет принятого решения, которое можно продолжить.' }
     if (!interaction || interaction.status !== 'resolved') return idle
     // Типизированное решение исполняет сервер и восстанавливает при reconnect.
-    if (interaction.questAbandonment || interaction.questAcceptance || interaction.scenarioTreaty || isAutomaticWorldTravel(interaction)) return idle
+    if (interaction.questAbandonment || interaction.questAcceptance || interaction.scenarioTreaty || interaction.scenarioLine || isAutomaticWorldTravel(interaction)) return idle
     const winner = interaction.options.find((option) => option.id === interaction.resolvedOptionId)
     if (!winner) return idle
     return submitAction(`[РЕШЕНИЕ ГРУППЫ] ${winner.label}`, playerId)
@@ -1994,6 +1999,17 @@ export function useGameSession(options: {
     return executeTacticalCommand({ command_type: 'ChooseDialogueOption', actor_id: playerId, npc_id: npcId, option_id: optionId }, 'Ответ в разговоре')
   }, [executeTacticalCommand])
 
+  // Предложить отряду шаг на развилке («Сломать барьер»): место, просьбу мага
+  // и судьбу линии проверяет сервер, решение — голосованием отряда.
+  const proposeScenarioChoice = useCallback((playerId: string, lineId: string, choice: string) => {
+    return executeTacticalCommand({ command_type: 'ProposeScenarioLine', actor_id: playerId, line_id: lineId, choice }, 'Предложить отряду решение')
+  }, [executeTacticalCommand])
+
+  // Только ведущий: итог обещания. Игроку сервер ответит отказом.
+  const resolveNpcPromise = useCallback((heroId: string, promiseId: string, status: 'fulfilled' | 'broken') => {
+    return executeTacticalCommand({ command_type: 'ResolveNpcPromise', actor_id: heroId, promise_id: promiseId, status }, status === 'fulfilled' ? 'Обещание исполнено' : 'Обещание нарушено')
+  }, [executeTacticalCommand])
+
   const attuneItem = useCallback((playerId: string, itemId: string, attuned: boolean) => {
     return executeTacticalCommand({ command_type: 'AttuneItem', actor_id: playerId, item_id: itemId, attuned }, attuned ? 'Настроиться на предмет' : 'Разорвать настройку')
   }, [executeTacticalCommand])
@@ -2469,6 +2485,8 @@ export function useGameSession(options: {
     useItem,
     transferItem,
     chooseDialogueOption,
+    proposeScenarioChoice,
+    resolveNpcPromise,
     attuneItem,
     activateItem,
     importCharacter,

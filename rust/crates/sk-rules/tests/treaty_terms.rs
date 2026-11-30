@@ -200,6 +200,21 @@ fn protection_under_oath_pays_less_now_and_swears_to_sargat_with_a_deadline() {
     let sargat = after["social"]["npcs"].as_array().into_iter().flatten().find(|npc| npc["id"] == SARGAT).cloned().unwrap_or_default();
     assert_eq!(sargat["available"], false);
     assert_eq!(after[SCENARIO_LINES_KEY]["wergild"]["oath"], true);
+
+    // Решение владельца Р17: клятву, как любое обещание, отмечает ведущий —
+    // «исполнено» или «нарушено»; игрок той же командой получает отказ.
+    let settle = |status: &str| json!({ "command_type": "ResolveNpcPromise", "command_id": format!("oath-{status}"), "promise_id": sworn["id"], "status": status });
+    assert!(resolve(&settle("fulfilled"), &after, as_hero(&["hero"])).expect_err("игрок не отмечает").contains("NPC_SOCIAL_FORBIDDEN"));
+    let gm = json!({ "isAdmin": true, "allowedActorIds": ["hero"] });
+    for (status, delta) in [("fulfilled", 8), ("broken", -15)] {
+        let marked = resolve(&settle(status), &after, gm.clone()).unwrap_or_else(|error| panic!("{status}: {error}"));
+        let settled = replayed(&after, &marked);
+        let oath = settled["social"]["promises"].as_array().into_iter().flatten().find(|promise| promise["id"] == sworn["id"]).cloned().unwrap_or_default();
+        assert_eq!(oath["status"], status);
+        let before = after["social"]["relationships"][SARGAT]["hero"].as_i64().unwrap_or(0);
+        let now = settled["social"]["relationships"][SARGAT]["hero"].as_i64().unwrap_or(0);
+        assert_eq!(now - before, delta, "{status}: отношение Саргата");
+    }
 }
 
 #[test]
