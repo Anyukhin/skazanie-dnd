@@ -8,9 +8,10 @@
 //! - цель на доске (враг сцены или NPC с боевым листом) — обычная атака
 //!   оружием героя, тем же путём, что «атакую X» ([`HostileReading::Attack`];
 //!   вне боя удар открывает бой правилом удара-открытия);
-//! - мирный собеседник без листа — нападение по месту командой `AssaultNpc`
-//!   ([`HostileReading::Assault`]): насилие при свидетелях и испорченное
-//!   отношение, без урона;
+//! - мирный собеседник без листа или мирное сюжетное лицо сценария с листом
+//!   (решение владельца Р11: король Арес, маршал Ивара) — нападение по месту
+//!   командой `AssaultNpc` ([`HostileReading::Assault`]): насилие при
+//!   свидетелях и испорченное отношение, без урона;
 //! - названного рядом нет — прямой ответ ([`HostileReading::Absent`]);
 //! - имя подходит нескольким — вопрос «кого именно» ([`HostileReading::Ambiguous`]).
 //!
@@ -332,7 +333,9 @@ pub fn hostile_context(state: &Value, actor_id: &str) -> HostileContext {
         let here = present.contains(&id) && !js::is_false(npc.get("available"));
         let kind = if !here {
             HostileTargetKind::Absent
-        } else if sk_rules::society_helpers::npc_combat_sheet_ready(state, &id) {
+        } else if sk_rules::society_helpers::npc_fights_by_rules(state, &id) {
+            // Мирное сюжетное лицо с листом (решение владельца Р11) сюда не
+            // попадает: удар по нему — нападение, а не бой.
             HostileTargetKind::Fighter
         } else {
             HostileTargetKind::Peaceful

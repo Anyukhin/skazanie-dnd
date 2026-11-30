@@ -9,6 +9,7 @@
       "source": "docs/astohan-scenario.md",
       "summary": "Отряд по приказу короля Ареса ищет молодого красного дракона Саргата, собирает преимущества у Великого Древа, в Замке Забытых Скал и в сети осведомителей и решает, чем закончится встреча в Жаровне Вулканиса.",
       "forbidden_creature_types": ["dragon"],
+      "protected_npc_ids": ["astohan-ares", "astohan-ivara", "astohan-oren", "astohan-mira", "astohan-eldrin", "astohan-lars", "astohan-toban", "astohan-gedrik"],
       "locations": [
         {
           "location_id": "astohan-stormberg",

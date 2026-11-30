@@ -5,7 +5,8 @@
 //! Нападение возможно только вне боя, на того, кто стоит в сцене и виден
 //! отряду. У кого боевой лист есть — с тем дерутся (`AttackNpc` через удар),
 //! и эта команда ему отказывает: исход по правилам боя не подменяется
-//! последствием «по месту».
+//! последствием «по месту». Исключение — мирное сюжетное лицо сценария
+//! (решение владельца Р11): с ним не дерутся, нападение на него — эта команда.
 
 use serde_json::{json, Value};
 use sk_core::js;
@@ -14,7 +15,7 @@ use sk_society::npc_assault::ASSAULT_COMMAND_TYPE;
 use super::Validation;
 use crate::core::{player_actor, same_campaign_party, slice_utf16};
 use crate::pause::{rule, Step};
-use crate::society_helpers::npc_combat_sheet_ready;
+use crate::society_helpers::npc_fights_by_rules;
 
 /// Нападение на мирного NPC: проверка и дописанный в команду `assault`.
 pub fn check_assault_npc(v: &mut Validation<'_>) -> Step {
@@ -41,7 +42,8 @@ pub fn check_assault_npc(v: &mut Validation<'_>) -> Step {
     let Some(npc) = npc else {
         return Err(rule("Этого человека нет рядом", "NPC_NOT_PRESENT"));
     };
-    if npc_combat_sheet_ready(state, &npc_id) {
+    // Мирное сюжетное лицо с листом (Р11) — тоже нападение, а не бой.
+    if npc_fights_by_rules(state, &npc_id) {
         return Err(rule("С этим NPC можно сразиться: нападение на него начинает бой", "AUTHORED_NPC_HAS_COMBAT_SHEET"));
     }
     let vital = sk_npc_world::npc_positioning::npc_vital_for(state, &Value::String(npc_id.clone()));

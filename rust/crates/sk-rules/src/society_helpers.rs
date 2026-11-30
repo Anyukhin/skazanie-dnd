@@ -105,6 +105,14 @@ pub fn npc_combat_sheet_ready(state: &Value, npc_id: &str) -> bool {
     !sk_core::MechanicsSupport::is(mechanics.get("status"), sk_core::MechanicsSupport::RulingOnly) && sk_npc_world::npc_positioning::npc_placement_for(state, &id, None).is_some()
 }
 
+/// Дерутся ли с этим NPC сцены по правилам боя: лист готов
+/// ([`npc_combat_sheet_ready`]) и это не мирное сюжетное лицо сценария
+/// (решение владельца Р11, `sk_scenario::protected_npcs`). Иначе нападение на
+/// него — `AssaultNpc`.
+pub fn npc_fights_by_rules(state: &Value, npc_id: &str) -> bool {
+    npc_combat_sheet_ready(state, npc_id) && !sk_scenario::protected_npcs::scenario_npc_protected(state, npc_id)
+}
+
 /// Кто может заметить героя вне боя (план Асстохана, 3.2): видимые отряду NPC
 /// сцены и живые враги на виду — с их пассивным Восприятием. У NPC без листа
 /// оно 10 (`sk_society::free_action_outcome::DEFAULT_PASSIVE_PERCEPTION`).
