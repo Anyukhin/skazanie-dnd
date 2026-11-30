@@ -16,19 +16,28 @@ test('кампания получает отдельные звериные си
     const size = bounds.getSize(new THREE.Vector3())
     assert.ok(size.x > .35 && size.z > .55 && size.y > .5, slug)
     assert.ok(bounds.min.y >= -.001, slug + ': лапы не должны проваливаться')
-    assert.ok(model.children.some(child => child.name.startsWith('head')), slug + ': голова')
-    assert.ok(model.children.some(child => child.name.startsWith('leg-')), slug + ': лапы')
+    const torso = model.getObjectByName('rig-torso')
+    assert.ok(torso?.isGroup, slug + ': туловище')
+    const head = torso.getObjectByName('rig-head')
+    assert.ok(head?.isGroup && head.position.z > 0, slug + ': голова впереди')
+    assert.ok(head.getObjectByName('rig-jaw')?.isGroup, slug + ': подвижная челюсть')
+    for (const side of ['left', 'right']) {
+      const front = torso.getObjectByName(`rig-leg-${side}-front`)
+      const rear = torso.getObjectByName(`rig-leg-${side}-rear`)
+      assert.ok(front?.isGroup && rear?.isGroup && front.position.z > rear.position.z, slug + ': передняя и задняя лапы')
+    }
   }
 })
 
-test('особыe признаки животных присутствуют', () => {
+test('особые признаки животных следуют подвижным частям тела', () => {
   const bear = beasts.buildAstohanBeast('brown-bear')
   const boar = beasts.buildAstohanBeast('giant-boar')
   const lion = beasts.buildAstohanBeast('lion')
   const hell = beasts.buildAstohanBeast('hell-hound')
-  assert.ok(bear.getObjectByName('tail'))
-  assert.equal(boar.children.filter(child => child.name.startsWith('tusk-')).length, 2)
-  assert.ok(lion.getObjectByName('mane'))
-  assert.ok(hell.children.some(child => child.name === 'ember-ridge'))
+  assert.equal(bear.getObjectByName('rig-head').getObjectsByProperty('name', 'rounded-ear').length, 2)
+  assert.ok(bear.getObjectByName('rig-tail')?.isGroup)
+  assert.equal(boar.getObjectByName('rig-jaw').getObjectsByProperty('name', 'tusk').length, 2)
+  assert.ok(lion.getObjectByName('rig-head').getObjectByName('mane')?.isMesh)
+  assert.ok(hell.getObjectByName('rig-torso').getObjectByName('ember-spine')?.isMesh)
   assert.equal(beasts.buildAstohanBeast('wolf'), null)
 })
