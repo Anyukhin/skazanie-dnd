@@ -2102,7 +2102,11 @@ mod tests {
         let maid = scenario_location_npcs(&json!({
             "campaignConcept": {"arc": {"version": SCENARIO_ARC_VERSION, "scenario_id": "astohan-dragon-hunt", "scenario_version": 1}},
         }), "astohan-forgotten-cliffs");
-        assert_eq!(maid.iter().find(|npc| npc["id"] == "astohan-cliffs-maid").map(|npc| npc["known_fact_ids"].clone()), Some(json!(["fact:secret:scenario:astohan-dragon-hunt:cliffs-maid"])));
+        // Служанка — второй путь к часовне (решение владельца Р14).
+        assert_eq!(
+            maid.iter().find(|npc| npc["id"] == "astohan-cliffs-maid").map(|npc| npc["known_fact_ids"].clone()),
+            Some(json!(["fact:secret:scenario:astohan-dragon-hunt:cliffs-maid", "fact:secret:scenario:astohan-dragon-hunt:cliffs-chapel"]))
+        );
         assert!(scenario_inspection_for_location_prop("astohan-ash-watch", "astohan-forgotten-cliffs:fresco-1").is_none());
     }
 

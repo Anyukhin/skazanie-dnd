@@ -289,6 +289,59 @@ fn opened_secret_is_told_by_the_server_and_passes_the_rules_boundary() {
     assert!(locked_scenario_secret_fact_ids(&state, "astohan-ares", Some(&ares), "").iter().all(|id| AUTHORED_SCENARIO_TRUTH_FACT_IDS.contains(&id.as_str())));
 }
 
+const ASH_GATE: &str = "fact:secret:scenario:astohan-dragon-hunt:ash-gate";
+
+/// Штормберг: маршал Ивара — второй путь к улике `ash-gate` Пепельной
+/// заставы (решение владельца Р14). `known` — её знание из создания кампании,
+/// `fact` — есть ли уже факт тайны (его пишет переход сцены на заставу).
+fn stormberg(known: bool, fact: bool) -> Value {
+    let mut state = mittlayd();
+    state["scene"] = json!({ "title": "Штормберг", "location": "Штормберг", "location_id": "astohan-stormberg" });
+    state["worldMemory"]["facts"] = if fact {
+        json!([{ "id": ASH_GATE, "subject": "astohan-ash-watch", "predicate": "gm_secret", "object": "Засов снят изнутри", "status": "active", "visibility": "gm" }])
+    } else {
+        json!([])
+    };
+    let known_ids = if known { json!([ASH_GATE]) } else { json!([]) };
+    state["social"]["npcs"] = json!([{ "id": "astohan-ivara", "name": "Ивара", "role": "маршал", "location": "Штормберг", "known_fact_ids": known_ids, "visibility": "party", "available": true }]);
+    let social = ensure_npc_social_state(&state["social"], &state, &NULL);
+    state["social"] = social;
+    state
+}
+
+#[test]
+fn neighbour_holder_tells_a_clue_of_another_place_only_once_its_fact_exists() {
+    let ivara = "astohan-ivara";
+    let message = "Что не так было с воротами заставы?";
+    let mut persuasion = outcome("persuasion", true);
+    persuasion["npc_id"] = json!(ivara);
+    // До заставы факта нет: рассказать нечего, но тайна заперта — модель её не назовёт.
+    let before = stormberg(true, false);
+    assert_eq!(unfound_held_secrets(&before, ivara).iter().map(|secret| secret.clue_id.as_str()).collect::<Vec<_>>(), ["ash-gate"]);
+    assert!(opened_scenario_secret(&before, ivara, Some(&persuasion), message).is_none());
+    assert!(locked_scenario_secret_fact_ids(&before, ivara, Some(&persuasion), message).contains(ASH_GATE));
+    // Отряд побывал на заставе и провалил поиск: факт есть — Ивара называет улику.
+    let after = stormberg(true, true);
+    let told = scenario_secret_turn(&after, ivara, Some(&persuasion), message, false).expect("исход");
+    let SecretTurn::Tells(secret) = &told else { panic!("ждали рассказ: {told:?}") };
+    assert_eq!(secret.fact_id, ASH_GATE);
+    assert_eq!(secret.location_id, "astohan-ash-watch");
+    let mut command = turn(json!([]), Some(&persuasion));
+    command["conversation"]["npc_id"] = json!(ivara);
+    command["conversation"]["id"] = json!("conversation:ivara");
+    apply_secret_turn(&mut command["conversation"], &told, "Ивара", "persuasion", false);
+    let validated = validate_npc_social_command(&command, &after, &json!({ "isSocialController": true, "socialCheckOutcome": persuasion })).expect("граница правил принимает");
+    let events = npc_social_events(&validated, &after);
+    assert_eq!(events.iter().filter(|event| event["event_type"] == "KnowledgeRevealed" && event["payload"]["fact_id"] == ASH_GATE).count(), 1);
+    // Кампания, созданная до хранителей: Ивара этого не знает — и не говорит.
+    let old = stormberg(false, true);
+    assert!(opened_scenario_secret(&old, ivara, Some(&persuasion), message).is_none());
+    // Провал проверки — ничего.
+    let mut failure = persuasion.clone();
+    failure["success"] = json!(false);
+    assert!(opened_scenario_secret(&after, ivara, Some(&failure), message).is_none());
+}
+
 fn js_number(value: &Value) -> f64 {
     value.as_f64().unwrap_or(f64::NAN)
 }
