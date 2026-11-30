@@ -275,3 +275,27 @@ fn ritual_flag_passes_only_on_own_cast_spell() {
     let attack = json!({ "command_type": "MakeAttack", "actor_id": "hero", "target_id": "goblin", "item_id": "sword", "as_ritual": true });
     assert!(guard::sanitize_player_combat_command(&caller, &state, &attack, false).unwrap_or_default().get("as_ritual").is_none(), "у атаки признака нет");
 }
+
+/// Решение владельца Р17: исход обещания NPC отмечает только ведущий, исход
+/// развилки пишет сервер по решению отряда. Игрок своим героем не пришлёт
+/// ни `ResolveNpcPromise`, ни прямой `ResolveScenarioLine`, ни исполнение
+/// решения; предложить отряду слом барьера — может, и из запроса уходят
+/// только линия и выбор.
+#[test]
+fn players_cannot_settle_promises_or_write_line_outcomes() {
+    let user = owner();
+    let caller = Caller::new(&user, &false);
+    for kind in ["ResolveNpcPromise", "ResolveScenarioLine", "ResolveScenarioLineDecision"] {
+        let command = json!({ "command_type": kind, "actor_id": "hero", "npc_id": "innkeeper", "promise_id": "p1", "status": "fulfilled", "line_id": "lomar", "choice": "break_barrier", "interaction_id": "x" });
+        assert_eq!(code(&guard::sanitize_player_combat_command(&caller, &state(), &command, false)), Some("PLAYER_COMMAND_FORBIDDEN"), "{kind}");
+        assert!(!guard::PLAYER_SCENARIO_LINE_COMMANDS.contains(&kind), "{kind} не в наборе игрока");
+    }
+    assert_eq!(guard::PLAYER_SCENARIO_LINE_COMMANDS, ["ProposeScenarioLine"]);
+    let proposal = json!({ "command_type": "ProposeScenarioLine", "actor_id": "hero", "line_id": "lomar", "choice": "break_barrier" });
+    let sanitized = guard::sanitize_player_scenario_line_command(&caller, &state(), &proposal).unwrap_or_default();
+    assert_eq!(sanitized, json!({ "command_type": "ProposeScenarioLine", "actor_id": "hero", "line_id": "lomar", "choice": "break_barrier", "server_authoritative": true }));
+    let forged = json!({ "command_type": "ProposeScenarioLine", "actor_id": "hero", "line_id": "lomar", "choice": "break_barrier", "outcome": "barrier_broken" });
+    assert_eq!(code(&guard::sanitize_player_scenario_line_command(&caller, &state(), &forged)), Some("SCENARIO_LINE_COMMAND_UNKNOWN_FIELD"));
+    let foreign = json!({ "command_type": "ProposeScenarioLine", "actor_id": "mage", "line_id": "lomar", "choice": "break_barrier" });
+    assert!(guard::sanitize_player_scenario_line_command(&caller, &state(), &foreign).is_err(), "чужим героем не предлагают");
+}

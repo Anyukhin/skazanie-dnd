@@ -4,8 +4,9 @@
 // * «отговорён» — удачное Убеждение в разговоре с Ломаром после истории
 //   Древа: исход `ScenarioLineResolved`, факты леса и башни видны отряду,
 //   повтор ключа не пишет второй исход, исход переживает перезапуск и replay;
-// * «барьер сломан» — команда отряда `ResolveScenarioLine` у Сердца Элдрина
-//   по просьбе мага: маг уходит, лавовый ход закрыт, второй раз — отказ,
+// * «барьер сломан» — решение отряда у Сердца Элдрина по просьбе мага
+//   (`ProposeScenarioLine` и голоса, Р17; прямой `ResolveScenarioLine`
+//   игроку закрыт): маг уходит, лавовый ход закрыт, второй раз — отказ,
 //   чужим героем — отказ;
 // * реестр `scenario_lines` (служебный) игроку не виден — отряд узнаёт исход
 //   из текста, фактов и карты.
@@ -105,20 +106,32 @@ test('барьер сломан ради Ломара: маг уходит, ис
   const { client: player } = await addPlayer(server, admin, code, { heroIds: [HERO_ID] })
   const { client: stranger } = await addPlayer(server, admin, code, { heroIds: [COMPANION.id] })
 
-  const command = { command_type: 'ResolveScenarioLine', actor_id: HERO_ID, line_id: 'lomar', choice: 'break_barrier' }
+  // Решение владельца Р17: исход пишет сервер по решению отряда, прямой
+  // `ResolveScenarioLine` игроку закрыт; игрок предлагает шаг отряду.
+  const direct = await sendCommand(player, code, 'lomar-break-direct', { command_type: 'ResolveScenarioLine', actor_id: HERO_ID, line_id: 'lomar', choice: 'break_barrier' })
+  assert.equal(direct.status, 403, direct.text)
+  assert.match(direct.text, /PLAYER_COMMAND_FORBIDDEN/u)
+  const command = { command_type: 'ProposeScenarioLine', actor_id: HERO_ID, line_id: 'lomar', choice: 'break_barrier' }
   const foreign = await sendCommand(stranger, code, 'lomar-break-foreign', command)
   assert.equal(foreign.status, 403, foreign.text)
   const forged = await sendCommand(player, code, 'lomar-break-forged', { ...command, outcome: 'defeated' })
   assert.equal(forged.status, 400, `клиент исход не выбирает: ${forged.text}`)
 
-  const answer = expectStatus(await sendCommand(player, code, 'lomar-break', command))
-  const resolved = ofType(answer.mechanics, 'ScenarioLineResolved')
+  const opened = expectStatus(await sendCommand(player, code, 'lomar-break', command))
+  const decision = opened.authoritative_state.agentInteraction
+  assert.equal(decision?.scenarioLine?.actorId, HERO_ID, JSON.stringify(opened.mechanics?.map((event) => event.event_type)))
+  assert.equal(ofType(opened.mechanics, 'ScenarioLineResolved').length, 0, 'до голосования исхода нет')
+  const repeated = expectStatus(await sendCommand(player, code, 'lomar-break', command))
+  assert.equal(repeated.idempotent_replay, true)
+  const vote = (client, heroId, key) => client.post(`/api/campaigns/${code}/party-decisions/${decision.id}/votes`, { actor_id: heroId, option_id: 'break_barrier', idempotency_key: key })
+  expectStatus(await vote(player, HERO_ID, 'lomar-break-vote-a'))
+  const answer = expectStatus(await vote(stranger, COMPANION.id, 'lomar-break-vote-b'))
+  assert.equal(answer.state.agentInteraction, null)
+  assertRegistryHidden('ответ на слом барьера', answer)
+  const resolved = ofType((await readJournal(server, code)).events, 'ScenarioLineResolved')
   assert.equal(resolved.length, 1)
   assert.equal(resolved[0].payload.outcome, 'barrier_broken')
   assert.equal(resolved[0].payload.hidden_route, 'closed')
-  assertRegistryHidden('ответ на слом барьера', answer)
-  const repeated = expectStatus(await sendCommand(player, code, 'lomar-break', command))
-  assert.equal(repeated.idempotent_replay, true)
   const again = await sendCommand(player, code, 'lomar-break-again', command)
   assert.equal(again.status, 400, again.text)
   assert.match(again.text, /SCENARIO_LINE_RESOLVED/u)

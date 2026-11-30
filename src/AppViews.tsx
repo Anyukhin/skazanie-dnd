@@ -24,7 +24,7 @@ import type {
   Account, AgentInteraction, AiHealth, AssetPreparationReport, BeastChronicleCard,
   CampaignAiModelOption, CampaignAiSettings, CampaignAiSettingsResponse,
   CampaignMode, CampaignStory, CampaignSummary, EncounterProposal, GameState, LetterChronicleCard, Merchant, Message,
-  OffscreenChronicleCard, Player, ReasoningLevelId, RulesetProfileDescriptor,
+  OffscreenChronicleCard, Player, ReasoningLevelId, RulesetProfileDescriptor, ScenarioChoice,
 } from './types'
 import { useGameSession, type EncounterAssemblyOptions, type ShopAssemblyOptions } from './useGameSession'
 
@@ -323,6 +323,9 @@ export function AgentInteractionCard({ interaction, players, playerId, canContin
   const votedVoters = new Set(Object.keys(interaction.votes).map((actorId) => interaction.voterByActorId?.[actorId] ?? actorId))
   const abstainedVoters = new Set(interaction.abstainedVoterIds ?? [])
   const treaty = Boolean(interaction.scenarioTreaty)
+  // Решение о развилке сценария, как договор, исполняет сервер: «Продолжить
+  // историю» ему не нужна.
+  const serverExecuted = treaty || Boolean(interaction.scenarioLine)
   const rosterQuorum = interaction.policy?.quorumMode === 'majority_of_roster'
   const canVote = !resolved && (!(treaty || rosterQuorum)
     || interaction.eligibleActorIds?.includes(playerId) && !abstainedVoters.has(voterId ?? playerId))
@@ -363,7 +366,29 @@ export function AgentInteractionCard({ interaction, players, playerId, canContin
         })}
       </div>}
       {canVote && interaction.type !== 'roll' && <button className="agent-abstain" onClick={onAbstain}>Воздержаться</button>}
-      {resolved && !treaty && !isAutomaticWorldTravel(interaction) && <button className="agent-continue" onClick={onContinue} disabled={!canContinue} title={canContinue ? 'Передать подтверждённое решение Рассказчику' : 'Продолжить может владелец выбранного героя'}><Sparkles size={14} />Продолжить историю: {winner?.label}</button>}
+      {resolved && !serverExecuted && !isAutomaticWorldTravel(interaction) && <button className="agent-continue" onClick={onContinue} disabled={!canContinue} title={canContinue ? 'Передать подтверждённое решение Рассказчику' : 'Продолжить может владелец выбранного героя'}><Sparkles size={14} />Продолжить историю: {winner?.label}</button>}
+    </section>
+  )
+}
+
+/**
+ * Шаг на развилке сценария, который герой может предложить отряду сейчас
+ * («Сломать барьер»). Сервер присылает его, только пока шаг доступен; нажатие
+ * открывает решение отряда — сам исход пишет сервер после голосования.
+ */
+export function ScenarioChoiceCard({ choices, canAct, onChoose }: { choices: ScenarioChoice[]; canAct: boolean; onChoose: (choice: ScenarioChoice) => void }) {
+  return (
+    <section className="agent-interaction agent-interaction--choice" aria-label="Развилка сюжета">
+      <div className="agent-interaction__head">
+        <span><BrainCircuit size={15} />Развилка сюжета</span>
+        <strong>{choices[0]?.label}</strong>
+        <p>{choices[0]?.description}</p>
+      </div>
+      <div className="agent-options">
+        {choices.map((choice) => <button key={choice.id} type="button" onClick={() => onChoose(choice)} disabled={!canAct} title={canAct ? 'Предложить отряду: решают голосованием' : 'Предложить может владелец героя'}>
+          <span>{choice.label}</span><small>Решает отряд голосованием</small>
+        </button>)}
+      </div>
     </section>
   )
 }
@@ -507,8 +532,8 @@ function ChronicleNarrationPreview({ campaignId, connected, messages, visible }:
   ))
 }
 
-export function ChatPanel({ campaignId, connected, messages, isNarrating, interaction, players, typingActorIds, currentPlayerId, canAct, combatActive, suggestedActions, sceneKey, onVote, onAbstain, onRollInteraction, onContinueInteraction, onWhy, onSpeak }: {
-  campaignId: string; connected: boolean; messages: ReturnType<typeof useGameSession>['state']['messages']; isNarrating: boolean; interaction?: AgentInteraction | null; players: Player[]; typingActorIds: string[]; currentPlayerId: string; canAct: boolean; combatActive: boolean; suggestedActions: Array<{ id: string; text: string }>; sceneKey: string; onVote: (optionId: string) => void; onAbstain: () => void; onRollInteraction: () => void; onContinueInteraction: () => void; onWhy: () => void; onSpeak?: ((text: string) => void) | null
+export function ChatPanel({ campaignId, connected, messages, isNarrating, interaction, scenarioChoices, players, typingActorIds, currentPlayerId, canAct, combatActive, suggestedActions, sceneKey, onVote, onAbstain, onRollInteraction, onContinueInteraction, onScenarioChoice, onWhy, onSpeak }: {
+  campaignId: string; connected: boolean; messages: ReturnType<typeof useGameSession>['state']['messages']; isNarrating: boolean; interaction?: AgentInteraction | null; scenarioChoices?: ScenarioChoice[]; players: Player[]; typingActorIds: string[]; currentPlayerId: string; canAct: boolean; combatActive: boolean; suggestedActions: Array<{ id: string; text: string }>; sceneKey: string; onVote: (optionId: string) => void; onAbstain: () => void; onRollInteraction: () => void; onContinueInteraction: () => void; onScenarioChoice?: (choice: ScenarioChoice) => void; onWhy: () => void; onSpeak?: ((text: string) => void) | null
 }) {
   const endRef = useRef<HTMLDivElement>(null)
   const messagesRef = useRef<HTMLDivElement>(null)
@@ -617,7 +642,8 @@ export function ChatPanel({ campaignId, connected, messages, isNarrating, intera
       {/* Групповое решение остаётся рядом с хроникой. Проверка вынесена на карту:
           она относится к текущему действию и не должна раздувать колонку истории. */}
       <div className="chat-interaction-slot">
-        {interaction ? <AgentInteractionCard interaction={interaction} players={players} playerId={currentPlayerId} canContinue={canAct} onVote={onVote} onAbstain={onAbstain} onRoll={onRollInteraction} onContinue={onContinueInteraction} /> : null}
+        {interaction ? <AgentInteractionCard interaction={interaction} players={players} playerId={currentPlayerId} canContinue={canAct} onVote={onVote} onAbstain={onAbstain} onRoll={onRollInteraction} onContinue={onContinueInteraction} />
+          : scenarioChoices?.length && onScenarioChoice ? <ScenarioChoiceCard choices={scenarioChoices} canAct={canAct} onChoose={onScenarioChoice} /> : null}
       </div>
       {/* Подсказки новичку. Закрываются на месте и не возвращаются до смены
           сцены; выключенные настройкой не приходят сюда вовсе. */}

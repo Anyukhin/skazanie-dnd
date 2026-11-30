@@ -85,7 +85,7 @@ impl Resolve<'_> {
     }
 
     /// События и броски вложенного разбора — в эту команду.
-    fn absorb(&mut self, nested: &Resolved) {
+    pub(super) fn absorb(&mut self, nested: &Resolved) {
         self.events.extend(nested.events.iter().cloned());
         self.rolls.extend(nested.rolls.iter().cloned());
     }

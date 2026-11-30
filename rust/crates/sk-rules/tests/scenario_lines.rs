@@ -353,3 +353,146 @@ fn line_rewards_come_from_the_item_catalog() {
         assert_eq!(sk_society::world_ontology::ontology_violation("fact", fact["predicate"].as_str().unwrap_or_default(), "location"), None, "{fact}");
     }
 }
+
+// --- Р17: слом барьера решением отряда ----------------------------------------
+
+fn propose(id: &str, actor: &str) -> Value {
+    json!({ "command_type": "ProposeScenarioLine", "command_id": id, "actor_id": actor, "line_id": "lomar", "choice": "break_barrier" })
+}
+
+/// Сердце Элдрина, маг просил; в отряде `heroes`.
+fn at_heart_with(heroes: &[&str]) -> Value {
+    let mut state = with_flags(astohan(HEART, "Сердце Элдрина"), &["lomar-offer", "lomar-pact"]);
+    let template = state["players"][0].clone();
+    let players: Vec<Value> = heroes
+        .iter()
+        .enumerate()
+        .map(|(index, id)| {
+            let mut hero = template.clone();
+            hero["id"] = json!(id);
+            hero["name"] = json!(format!("Герой {id}"));
+            hero["character"] = hero["name"].clone();
+            hero["x"] = json!(1 + index as i64);
+            hero
+        })
+        .collect();
+    state["players"] = json!(players);
+    state["partyMemberIds"] = json!(heroes);
+    state
+}
+
+fn party(heroes: &[&str]) -> Value {
+    json!({ "allowedActorIds": heroes, "scenarioTreatyNow": 1000 })
+}
+
+fn vote_events(state: &Value, hero: &str, option: &str) -> Vec<Value> {
+    let interaction = state["agentInteraction"]["id"].clone();
+    let cast = sk_memory::party_decision::resolve_party_vote(state, &json!({ "interactionId": interaction, "heroId": hero, "optionId": option })).expect("голос принят");
+    cast["events"].as_array().cloned().unwrap_or_default()
+}
+
+/// Голос героя `hero` за `option`, применённый к состоянию.
+fn vote(state: &Value, hero: &str, option: &str) -> Value {
+    settled(state, &vote_events(state, hero, option))
+}
+
+fn execute_with(state: &Value, context: Value) -> Result<Vec<Value>, String> {
+    let command = json!({ "command_type": "ResolveScenarioLineDecision", "command_id": "line-decision", "interaction_id": state["agentInteraction"]["id"] });
+    resolve(&command, state, context)
+}
+
+fn execute(state: &Value) -> Result<Vec<Value>, String> {
+    execute_with(state, json!({ "isDirector": true }))
+}
+
+#[test]
+fn a_lone_hero_breaks_the_barrier_after_answering_a_one_vote_decision() {
+    let state = at_heart_with(&["hero"]);
+    let events = resolve(&propose("ask-1", "hero"), &state, party(&["hero"])).expect("предложение принято");
+    assert_eq!(events.len(), 1, "{events:#?}");
+    assert_eq!(events[0]["event_type"], "PartyDecisionOpened");
+    let open = settled(&state, &events);
+    let card = &open["agentInteraction"];
+    assert_eq!(card["scenarioLine"], json!({ "schemaVersion": 1, "actorId": "hero", "lineId": "lomar", "choice": "break_barrier" }));
+    assert_eq!(card["requiredVotes"], 1, "один голос: {card:#?}");
+    assert_eq!(card["description"], "Ломар просит разорвать связь барьера Древа с лесом. Барьер не восстановить. Ломаете?");
+    assert_eq!(lomar_outcome(&open), None, "до ответа исхода нет");
+    // Пока решение открыто, второе предложение и исполнение — отказ.
+    assert!(resolve(&propose("ask-2", "hero"), &open, party(&["hero"])).expect_err("решение уже открыто").contains("PARTY_DECISION_CONFLICT"));
+    assert!(execute(&open).expect_err("решение не завершено").contains("PARTY_DECISION_REQUIRED"));
+
+    let answer = vote_events(&open, "hero", "break_barrier");
+    let answered = settled(&open, &answer);
+    assert_eq!(answered["agentInteraction"]["status"], "resolved");
+    // Исполняет только сервер: ведущий и игрок — отказ.
+    assert!(execute_with(&answered, json!({ "isAdmin": true, "allowedActorIds": ["hero"] })).expect_err("ведущий не исполняет").contains("PARTY_DECISION_FORBIDDEN"));
+    assert!(execute_with(&answered, hero()).expect_err("игрок не исполняет").contains("PARTY_DECISION_FORBIDDEN"));
+    let done = execute(&answered).expect("решение исполняется");
+    let resolved = events_of(&done, SCENARIO_LINE_RESOLVED_EVENT);
+    assert_eq!(resolved.len(), 1, "{done:#?}");
+    assert_eq!(resolved[0]["payload"]["outcome"], "barrier_broken");
+    assert_eq!(resolved[0]["payload"]["party_decision_id"], answered["agentInteraction"]["id"]);
+    assert_eq!(resolved[0]["actor_id"], "hero");
+    let consumed = events_of(&done, "PartyDecisionConsumed");
+    assert_eq!(consumed.len(), 1);
+    assert_eq!(consumed[0]["house_rule_id"], "skazanie:scenario-line-decision:v1");
+    let after = settled(&answered, &done);
+    assert_eq!(lomar_outcome(&after), Some("barrier_broken"));
+    assert!(after["agentInteraction"].is_null(), "карточка закрыта: {:#?}", after["agentInteraction"]);
+    assert_eq!(lomar_hidden_route_open(&after), Some(false));
+    // Тот же мир, что у прямой команды ведущего: факты, оберег, уход мага.
+    let direct = settled(&state, &resolve(&break_barrier("direct"), &state, gm()).expect("барьер"));
+    assert_eq!(party_facts(&after).len(), party_facts(&direct).len());
+    assert_eq!(lomar_ward_rounds(&after), lomar_ward_rounds(&direct));
+    // Replay всего пути сходится.
+    let mut all = events.clone();
+    all.extend(answer);
+    all.extend(done);
+    assert_eq!(settled(&state, &all), after);
+}
+
+#[test]
+fn two_heroes_break_the_barrier_only_by_majority_and_a_refusal_leaves_the_line_open() {
+    let state = at_heart_with(&["hero", "ally"]);
+    let open = settled(&state, &resolve(&propose("ask", "ally"), &state, party(&["hero", "ally"])).expect("предложение"));
+    assert_eq!(open["agentInteraction"]["requiredVotes"], 2, "{:#?}", open["agentInteraction"]);
+    let one = vote(&open, "ally", "break_barrier");
+    assert_eq!(one["agentInteraction"]["status"], "open", "одного голоса мало");
+    let both = vote(&one, "hero", "break_barrier");
+    let done = execute(&both).expect("исполнение");
+    assert_eq!(events_of(&done, SCENARIO_LINE_RESOLVED_EVENT)[0]["actor_id"], "ally", "ломает предложивший");
+    assert_eq!(lomar_outcome(&settled(&both, &done)), Some("barrier_broken"));
+
+    // Оба против — исхода нет, линия открыта, можно предложить снова.
+    let declined = vote(&vote(&open, "ally", "decline"), "hero", "decline");
+    let done = execute(&declined).expect("отказ исполняется");
+    assert!(events_of(&done, SCENARIO_LINE_RESOLVED_EVENT).is_empty(), "{done:#?}");
+    assert_eq!(events_of(&done, "PartyDecisionConsumed")[0]["payload"]["resolved_option_id"], "decline");
+    let after = settled(&declined, &done);
+    assert_eq!(lomar_outcome(&after), None);
+    assert!(resolve(&propose("again", "hero"), &after, party(&["hero", "ally"])).is_ok(), "предложить можно снова");
+}
+
+#[test]
+fn a_proposal_is_refused_where_the_barrier_cannot_be_broken() {
+    let elsewhere = with_flags(astohan(TOWER, "Башня Ломара"), &["lomar-offer", "lomar-pact"]);
+    assert!(resolve(&propose("p1", "hero"), &elsewhere, hero()).expect_err("не у Сердца").contains("SCENARIO_LINE_WRONG_PLACE"));
+    let unasked = astohan(HEART, "Сердце Элдрина");
+    assert!(resolve(&propose("p2", "hero"), &unasked, hero()).expect_err("маг не просил").contains("SCENARIO_LINE_NOT_ASKED"));
+    let state = at_heart_with(&["hero"]);
+    let broken = settled(&state, &resolve(&break_barrier("b"), &state, hero()).expect("барьер"));
+    assert!(resolve(&propose("p3", "hero"), &broken, hero()).expect_err("исход есть").contains("SCENARIO_LINE_RESOLVED"));
+    assert!(resolve(&propose("p4", "stranger"), &state, json!({ "allowedActorIds": ["stranger"] })).is_err(), "не герой отряда");
+    let mut plain = state.clone();
+    plain["campaignConcept"] = json!({ "campaign_mode": "adventure" });
+    assert!(resolve(&propose("p5", "hero"), &plain, hero()).expect_err("кампания без линии").contains("SCENARIO_LINE_ABSENT"));
+    // Ставшее невозможным к исполнению (отряд ушёл от Сердца до подсчёта) — без исхода, с причиной.
+    let open = settled(&state, &resolve(&propose("p6", "hero"), &state, party(&["hero"])).expect("предложение"));
+    let mut answered = vote(&open, "hero", "break_barrier");
+    answered["scene"]["location_id"] = json!(TOWER);
+    let done = execute(&answered).expect("исполнение");
+    assert!(events_of(&done, SCENARIO_LINE_RESOLVED_EVENT).is_empty(), "{done:#?}");
+    let reason = events_of(&done, "PartyDecisionConsumed")[0]["payload"]["unavailable"].clone();
+    assert!(reason.as_str().is_some_and(|text| text.contains("Сердца")), "{reason}");
+    assert_eq!(lomar_outcome(&settled(&answered, &done)), None);
+}

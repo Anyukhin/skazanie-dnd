@@ -27,7 +27,7 @@ mod movement;
 mod objects;
 mod scenario;
 pub use scenario::scenario_treaty_parley;
-pub(crate) mod scenario_lines;
+pub mod scenario_lines;
 mod scene;
 mod social_check;
 mod society;

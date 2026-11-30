@@ -135,6 +135,9 @@ fn branch(r: &mut Resolve<'_>) -> Flow {
         "StageScenarioOmen" => attention::stage_scenario_omen(r),
         // Ветка Rust без метки JS: действие отряда на развилке линии, план Асстохана 5.1.
         "ResolveScenarioLine" => scenario_lines::resolve_scenario_line(r),
+        // Ветки Rust без метки JS: развилка решением отряда (решение владельца Р17).
+        "ProposeScenarioLine" => scenario_lines::propose_scenario_line(r),
+        "ResolveScenarioLineDecision" => scenario_lines::resolve_scenario_line_decision(r),
         _ => basic::default_branch(r),
     }
 }

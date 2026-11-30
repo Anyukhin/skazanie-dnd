@@ -814,6 +814,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .party-quest-hud article ul { padding-left: 17px; }
 .party-quest-hud article > small { display: block; margin-top: 6px; color: #b87f4d; font-size: var(--fs-xs); }
 .party-quest-hud article.promise { border-left: 2px solid rgba(172,126,82,.5); padding-left: 8px; }
+.party-quest-hud .promise-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+.party-quest-hud .promise-actions button { padding: 4px 9px; border: 1px solid rgba(172,126,82,.45); border-radius: 5px; background: rgba(255,255,255,.03); color: #d8c6ae; font: 600 var(--fs-xs) var(--f-ui); cursor: pointer; }
+.party-quest-hud .promise-actions button:hover { background: rgba(172,126,82,.16); }
 .party-quest-hud article.thread { border-left: 2px solid color-mix(in srgb, var(--frame) 17.5%, var(--ally) 32.5%); padding-left: 8px; }
 .reputation-impact > p, .party-signals-empty { margin: 7px 0; color: color-mix(in srgb, var(--well) 10%, var(--muted)); font: var(--fs-xs)/1.45 var(--f-ui); }
 .reputation-impact dl { display: grid; gap: 5px; margin: 8px 0 2px; }

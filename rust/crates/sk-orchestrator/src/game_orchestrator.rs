@@ -2037,6 +2037,30 @@ fn social_deed_addressee(message: &str, visible_state: &Value, player_id: &str) 
 /// без имени — тот, с кем герой говорил последним, если он здесь, иначе
 /// единственный собеседник сцены. `Err(true)` — назван кто-то, кого рядом нет;
 /// `Err(false)` — адресата не видно.
+/// План Асстохана, 5.1 (решение владельца Р17): «ломаю барьер», «рву связь
+/// Древа с лесом» — предложение отряду `ProposeScenarioLine`, то же, что
+/// кнопка «Сломать барьер». У Сердца леса узнаётся любая такая фраза, в
+/// другом месте — только та, что называет Древо, лес или Ломара: чужой
+/// «барьер» (баррикада, заслон) остаётся прежнему пути. Кампания без линии
+/// Ломара словарь не читает.
+fn barrier_break_command(state: &Value, player_id: &str, message: &str) -> Option<Value> {
+    let line = sk_scenario::scenario_lines::lomar_line(state)?;
+    if !sk_scenario::line_words::is_barrier_break_request(message) {
+        return None;
+    }
+    let place = line.get("barrier").and_then(|barrier| barrier.get("location_id")).and_then(Value::as_str).unwrap_or_default();
+    let at_barrier = !place.is_empty() && sk_scenario::campaign_scenario::scenario_location_id(state) == place;
+    if !at_barrier && !text::test(re!(r"(?:^|[^\p{L}])(?:древ|элдрин|ломар|лес(?:а|у|ом|е)?(?:[^\p{L}]|$))", "iu"), message) {
+        return None;
+    }
+    Some(json!({
+        "command_type": sk_scenario::scenario_lines::LINE_PROPOSAL_COMMAND_TYPE,
+        "actor_id": player_id,
+        "line_id": "lomar",
+        "choice": sk_scenario::scenario_lines::LINE_CHOICE_BREAK_BARRIER,
+    }))
+}
+
 fn promise_addressee(message: &str, visible_state: &Value, player_id: &str) -> Result<String, bool> {
     let social_ids: HashSet<String> = list(at(Some(visible_state), &["social", "npcs"])).iter().map(|npc| js::string(npc.get("id"))).collect();
     let mut named: Vec<String> = resolve_present_social_actors(Some(&str_value(message.to_string())), Some(visible_state))
@@ -4146,6 +4170,10 @@ impl GameOrchestrator {
             "scenarioTreatyNow": self.now_ms(),
             "scenarioTreatyVoters": input.field("scenarioTreatyVoters"),
         });
+        // Голосующие о сломе барьера (Р17) — только когда маршрут их снял.
+        if let Some(voters) = input.field("scenarioLineVoters").filter(|voters| !voters.is_null()) {
+            rules_context["scenarioLineVoters"] = voters.clone();
+        }
         let mut turn_id = structured_command_turn_id(&campaign_id, &idempotency_key);
         let manual_roll = js::is_true(input.field("manualRoll"));
         let verified_roll = nullish(input.field("verifiedRoll"), None).cloned();
@@ -4564,6 +4592,43 @@ impl GameOrchestrator {
             input = input.with(vec![("commands", json!([{
                 "command_type": DIALOGUE_COMMAND_TYPE, "actor_id": player_id, "npc_id": npc_id, "option_id": option_id,
             }]))]);
+        }
+        // План Асстохана, 5.1 (Р17): слом барьера словами — раньше нападения,
+        // свободного действия и просьб Режиссёру. Отказ правил (не у Сердца,
+        // маг не просил, судьба решена, бой) — прямой ответ без броска и
+        // коммита; иначе — предложение отряду.
+        if !input.has_commands() && explicit_npc_id.is_empty() && verified_roll.is_none() {
+            if let Some(command) = barrier_break_command(authoritative_state.value(), &player_id, &message) {
+                if duplicate.is_none() {
+                    match self.rules_engine.validate_normalized(&command, &authoritative_state, &rules_context) {
+                        Ok(_) => {}
+                        Err(Halt::Rule(error)) => {
+                            let mut response = obj(vec![
+                                ("narration", Some(str_value(error.message.clone()))),
+                                ("effects", Some(empty_effects())),
+                                ("provider", Some(str_value("RulesEngine"))),
+                                ("model", Some(str_value("deterministic"))),
+                                ("turn_id", Some(str_value(turn_id.clone()))),
+                                ("engine_mode", Some(str_value("enforce"))),
+                                ("state_version", authoritative_state.get("state_version").cloned()),
+                                ("mechanics", Some(json!([]))),
+                                ("visible_state_changes", Some(json!([]))),
+                                ("authoritative_state", Some(authoritative_state.to_value())),
+                                ("turn_consumed", Some(Value::Bool(false))),
+                                ("action_kind", Some(str_value("answer"))),
+                                ("request_kind", Some(str_value("action"))),
+                                ("scenario_line_refusal", Some(json!({ "code": error.code }))),
+                            ]);
+                            if pending_clarification.is_some() {
+                                set(&mut response, "resolved_action", str_value(message.clone()));
+                            }
+                            return Ok(response);
+                        }
+                        Err(other) => return Err(other.into()),
+                    }
+                }
+                input = input.with(vec![("commands", json!([command]))]);
+            }
         }
         let has_commands = input.has_commands();
         let mut intent = if has_commands {

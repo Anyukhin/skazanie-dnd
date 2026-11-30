@@ -27,6 +27,13 @@ use crate::util::{array, head, is_str, js_len, squash};
 pub const LINE_COMMAND_TYPE: &str = "ResolveScenarioLine";
 /// Действие отряда у Сердца леса по просьбе Ломара.
 pub const LINE_CHOICE_BREAK_BARRIER: &str = "break_barrier";
+/// Предложение отряду решить развилку голосованием (решение владельца Р17):
+/// фраза и кнопка игрока открывают решение отряда, а не рвут барьер сразу.
+pub const LINE_PROPOSAL_COMMAND_TYPE: &str = "ProposeScenarioLine";
+/// Исполнение решённого голосования о развилке — только сервер.
+pub const LINE_DECISION_COMMAND_TYPE: &str = "ResolveScenarioLineDecision";
+/// Правило дома решения отряда о развилке.
+pub const LINE_DECISION_RULE_ID: &str = "skazanie:scenario-line-decision:v1";
 /// Выбор отряда о Гедрике в договоре.
 pub const GEDRIK_CHOICES: [&str; 3] = ["surrender", "protect", "protect_oath"];
 

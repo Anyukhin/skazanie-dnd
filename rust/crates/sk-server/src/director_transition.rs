@@ -198,7 +198,7 @@ fn pending_world_travel(state: &Value) -> Option<&Value> {
     let decision = state.get("agentInteraction")?;
     if decision["status"] != "resolved" || decision["type"] != "vote"
         || decision["id"].as_str().is_some_and(|id| id.starts_with("autonomy-"))
-        || ["questAcceptance", "questAbandonment", "scenarioTreaty"].iter().any(|field| decision.get(field).is_some())
+        || ["questAcceptance", "questAbandonment", "scenarioTreaty", "scenarioLine"].iter().any(|field| decision.get(field).is_some())
         || recorded_world_destination(state, decision).is_none() {
         return None;
     }

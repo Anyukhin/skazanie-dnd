@@ -1840,7 +1840,7 @@ fn public_autonomy_for(autonomy: Option<&Value>) -> Option<Value> {
 /// `PROJECTED_STATE_KEYS`: ключи состояния, по которым у проекции есть
 /// осознанное решение (своя публичная форма или «отдаём как есть»). Это
 /// белый список комнаты игрока: ключа нет в списке — игроку он не уходит.
-pub const PROJECTED_STATE_KEYS: [&str; 65] = [
+pub const PROJECTED_STATE_KEYS: [&str; 66] = [
     "scene",
     "adventure",
     "worldMap",
@@ -1862,6 +1862,10 @@ pub const PROJECTED_STATE_KEYS: [&str; 65] = [
     "scenario_attention",
     "scenario_knight",
     "scenario_court",
+    // Сценарные решения, доступные зрителю (Р17): признак кнопки «Сломать
+    // барьер», а не реестр `scenario_lines`; ключ есть, только пока действие
+    // доступно.
+    "scenario_choices",
     "dialogues",
     "scene_dialogues",
     "lockpicking",
@@ -2122,6 +2126,10 @@ fn insert_viewer_cards(room: &mut Map<String, Value>, state: &Value, actor_s: &s
         None => Value::Null,
     };
     room.insert("scenario_court".into(), court);
+    // Только когда действие доступно: прочие комнаты и эталоны без ключа.
+    if let Some(choices) = sk_rules::validate::scenario_lines::scenario_choices_for_viewer(state, actor_s) {
+        room.insert("scenario_choices".into(), choices);
+    }
     room.insert("scene_dialogues".into(), sk_story::campaign_dialogues::scene_dialogues_for_viewer(state, Some(&actor_value)));
     Ok(())
 }

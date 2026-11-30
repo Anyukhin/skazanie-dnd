@@ -15,7 +15,10 @@
 use serde_json::{json, Map, Value};
 use sk_core::js;
 use sk_scenario::line_outcomes::lomar_outcome;
-use sk_scenario::scenario_lines::{gedrik_presence, lomar_line, treaty_terms_rules, GedrikPresence, GEDRIK_CHOICES, LINE_CHOICE_BREAK_BARRIER, LINE_COMMAND_TYPE};
+use sk_scenario::scenario_lines::{
+    gedrik_presence, lomar_line, treaty_terms_rules, GedrikPresence, GEDRIK_CHOICES, LINE_CHOICE_BREAK_BARRIER, LINE_COMMAND_TYPE, LINE_DECISION_COMMAND_TYPE, LINE_DECISION_RULE_ID,
+    LINE_PROPOSAL_COMMAND_TYPE,
+};
 
 use super::Validation;
 use crate::core::{player_actor, same_campaign_party};
@@ -27,9 +30,82 @@ fn set_field(command: &mut Value, key: &str, value: Value) {
     }
 }
 
-/// `ResolveScenarioLine`: барьер Древа ради Ломара.
+/// Условия слома барьера героем `actor`: судьба линии не решена, герой
+/// отряда в сознании, вне боя, у Сердца леса, маг жив и сам просил. Общие у
+/// команды, предложения отряду и признака «действие доступно» в проекции.
+fn barrier_conditions(state: &Value, line: &Value, actor: Option<&Value>) -> Step {
+    if lomar_outcome(state).is_some() {
+        return Err(rule("Судьба Ломара уже решена", "SCENARIO_LINE_RESOLVED"));
+    }
+    let actor_id = js::string(actor);
+    let Some(hero) = player_actor(state, actor).filter(|_| same_campaign_party(state, &actor_id)) else {
+        return Err(rule("Решает только герой отряда", "ACTOR_FORBIDDEN"));
+    };
+    if !sk_core::game::is_living_actor(hero) {
+        return Err(rule("Герой без сознания ничего не рвёт", "ACTOR_DEFEATED"));
+    }
+    if sk_core::game::combat_active(state) {
+        return Err(rule("Посреди боя до барьера не дотянуться", "SCENARIO_LINE_IN_COMBAT"));
+    }
+    let barrier = line.get("barrier");
+    let place = barrier.and_then(|barrier| barrier.get("location_id")).and_then(Value::as_str).unwrap_or_default();
+    if sk_scenario::campaign_scenario::scenario_location_id(state) != place {
+        return Err(rule("Связь барьера с лесом рвут только у Сердца леса", "SCENARIO_LINE_WRONG_PLACE"));
+    }
+    let npc_id = line.get("npc_id").and_then(Value::as_str).unwrap_or_default();
+    if sk_scenario::campaign_scenario::scenario_npc_defeated(state, npc_id) {
+        return Err(rule("Ломара больше нет — просить за него некому", "SCENARIO_LINE_NPC_GONE"));
+    }
+    let flag = barrier.and_then(|barrier| barrier.get("flag")).and_then(Value::as_str).unwrap_or_default();
+    if !sk_story::campaign_dialogues::dialogue_flags(state).contains(flag) {
+        return Err(rule("Ломар не просил отряд рвать барьер: сначала договоритесь с ним в башне", "SCENARIO_LINE_NOT_ASKED"));
+    }
+    Ok(())
+}
+
+/// Открытое или ещё не исполненное решение отряда.
+fn decision_pending(state: &Value) -> bool {
+    state.get("agentInteraction").is_some_and(|card| !card.is_null())
+}
+
+/// Сценарные решения, доступные герою `actor_id` сейчас (решение владельца
+/// Р17): кнопка «Сломать барьер» в клиенте. Признак, а не реестр: в проекцию
+/// уходит только то, что действие можно предложить отряду, — условия и исход
+/// линии игроку по-прежнему не видны. `None` — доступного решения нет.
+pub fn scenario_choices_for_viewer(state: &Value, actor_id: &str) -> Option<Value> {
+    let line = lomar_line(state)?;
+    if actor_id.is_empty() || decision_pending(state) {
+        return None;
+    }
+    barrier_conditions(state, line, Some(&json!(actor_id))).ok()?;
+    Some(json!([{
+        "id": "lomar:break_barrier",
+        "line_id": "lomar",
+        "choice": LINE_CHOICE_BREAK_BARRIER,
+        "label": "Сломать барьер",
+        "description": "Ломар просил разорвать связь барьера с лесом. Барьер не восстановить — решает весь отряд.",
+    }]))
+}
+
+/// `ResolveScenarioLine`: барьер Древа ради Ломара. `ProposeScenarioLine` —
+/// то же действие, предложенное отряду решением (те же условия и ещё одно:
+/// другого решения отряда сейчас нет). `ResolveScenarioLineDecision` —
+/// исполнение решённого голосования, только сервер.
 pub fn check_scenario_line(v: &mut Validation<'_>) -> Step {
-    if v.command.get("command_type").and_then(Value::as_str) != Some(LINE_COMMAND_TYPE) {
+    let kind = v.command.get("command_type").and_then(Value::as_str);
+    if kind == Some(LINE_DECISION_COMMAND_TYPE) {
+        if !v.context.is_director() {
+            return Err(rule("Решение исполняет только сервер", "PARTY_DECISION_FORBIDDEN"));
+        }
+        let decision = v.state.get("agentInteraction").filter(|card| !card.is_null());
+        if !decision.is_some_and(|card| card.get("scenarioLine").is_some() && card["status"] == "resolved" && card.get("id") == v.command.get("interaction_id")) {
+            return Err(rule("Нет завершённого решения о развилке", "PARTY_DECISION_REQUIRED"));
+        }
+        set_field(&mut v.command, "house_rule_id", json!(LINE_DECISION_RULE_ID));
+        return Ok(());
+    }
+    let proposal = kind == Some(LINE_PROPOSAL_COMMAND_TYPE);
+    if kind != Some(LINE_COMMAND_TYPE) && !proposal {
         return Ok(());
     }
     let Some(line) = lomar_line(v.state) else {
@@ -40,31 +116,9 @@ pub fn check_scenario_line(v: &mut Validation<'_>) -> Step {
     if line_id != "lomar" || choice != LINE_CHOICE_BREAK_BARRIER {
         return Err(rule("Такого шага на развилке нет", "SCENARIO_LINE_CHOICE_UNKNOWN"));
     }
-    if lomar_outcome(v.state).is_some() {
-        return Err(rule("Судьба Ломара уже решена", "SCENARIO_LINE_RESOLVED"));
-    }
-    let actor_id = js::string(v.command.get("actor_id"));
-    let Some(hero) = player_actor(v.state, v.command.get("actor_id")).filter(|_| same_campaign_party(v.state, &actor_id)) else {
-        return Err(rule("Решает только герой отряда", "ACTOR_FORBIDDEN"));
-    };
-    if !sk_core::game::is_living_actor(hero) {
-        return Err(rule("Герой без сознания ничего не рвёт", "ACTOR_DEFEATED"));
-    }
-    if sk_core::game::combat_active(v.state) {
-        return Err(rule("Посреди боя до барьера не дотянуться", "SCENARIO_LINE_IN_COMBAT"));
-    }
-    let barrier = line.get("barrier");
-    let place = barrier.and_then(|barrier| barrier.get("location_id")).and_then(Value::as_str).unwrap_or_default();
-    if sk_scenario::campaign_scenario::scenario_location_id(v.state) != place {
-        return Err(rule("Связь барьера с лесом рвут только у Сердца леса", "SCENARIO_LINE_WRONG_PLACE"));
-    }
-    let npc_id = line.get("npc_id").and_then(Value::as_str).unwrap_or_default();
-    if sk_scenario::campaign_scenario::scenario_npc_defeated(v.state, npc_id) {
-        return Err(rule("Ломара больше нет — просить за него некому", "SCENARIO_LINE_NPC_GONE"));
-    }
-    let flag = barrier.and_then(|barrier| barrier.get("flag")).and_then(Value::as_str).unwrap_or_default();
-    if !sk_story::campaign_dialogues::dialogue_flags(v.state).contains(flag) {
-        return Err(rule("Ломар не просил отряд рвать барьер: сначала договоритесь с ним в башне", "SCENARIO_LINE_NOT_ASKED"));
+    barrier_conditions(v.state, line, v.command.get("actor_id"))?;
+    if proposal && decision_pending(v.state) {
+        return Err(rule("Сначала завершите текущее решение отряда", "PARTY_DECISION_CONFLICT"));
     }
     set_field(&mut v.command, "line_id", json!(line_id));
     set_field(&mut v.command, "choice", json!(choice));

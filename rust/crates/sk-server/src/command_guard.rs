@@ -78,7 +78,10 @@ pub const PLAYER_BLESSING_COMMANDS: &[&str] = &sets::BLESSING_COMMAND_TYPES;
 /// Вариант авторского разговора (`DIALOGUE_COMMAND_TYPE`).
 pub const PLAYER_DIALOGUE_COMMANDS: &[&str] = &[sets::DIALOGUE_COMMAND_TYPE];
 /// Развилка линии сценария (план Асстохана, 5.1; Rust, у JS набора нет).
-pub const PLAYER_SCENARIO_LINE_COMMANDS: &[&str] = &[sk_scenario::scenario_lines::LINE_COMMAND_TYPE];
+/// Игрок только предлагает шаг отряду (решение владельца Р17): исход пишет
+/// сервер, исполняя решённое голосование. Прямой `ResolveScenarioLine` —
+/// ведущему.
+pub const PLAYER_SCENARIO_LINE_COMMANDS: &[&str] = &[sk_scenario::scenario_lines::LINE_PROPOSAL_COMMAND_TYPE];
 /// Жизненный цикл торговца — только отдельный маршрут администратора.
 pub const ADMIN_MERCHANT_LIFECYCLE_COMMANDS: &[&str] = &["CreateMerchant", "ConfigureMerchant", "RestockMerchant", "MoveMerchant", "SetMerchantAvailability"];
 /// Переход сцены — только серверный контур Директора.
@@ -1107,8 +1110,9 @@ pub fn sanitize_player_dialogue_command(caller: &Caller<'_>, state: &Value, inpu
     Ok(Value::Object(command))
 }
 
-/// Развилка линии сценария (план Асстохана, 5.1): из запроса — только линия
-/// и выбор; место, просьбу мага и исход проверяет Rules Engine.
+/// Предложение отряду на развилке линии сценария (план Асстохана, 5.1;
+/// решение владельца Р17): из запроса — только линия и выбор; место, просьбу
+/// мага и исход проверяет Rules Engine.
 pub fn sanitize_player_scenario_line_command(caller: &Caller<'_>, state: &Value, input: &Value) -> GuardResult<Value> {
     let spec = Simple {
         set: PLAYER_SCENARIO_LINE_COMMANDS,
