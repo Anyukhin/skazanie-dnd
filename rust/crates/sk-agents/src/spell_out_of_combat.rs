@@ -521,4 +521,32 @@ mod tests {
         state["mechanics"]["positions"]["boren"] = json!({ "x": 9, "y": 1 });
         assert_eq!(magic_nearby(&state, "mira"), vec!["Мира: Кольцо защиты".to_string()], "Борен в 40 футах");
     }
+
+    #[test]
+    fn ritual_word_with_own_spell_asks_for_a_ritual_cast() {
+        let state = state(&["detect-magic", "light"]);
+        for phrase in ["Творю ритуалом Обнаружение магии", "Колдую Обнаружение магии как ритуал", "Ритуально творю Обнаружение магии"] {
+            let cast = named_cast_out_of_combat(phrase, &state, "mira").unwrap_or_else(|| panic!("{phrase}"));
+            assert_eq!(cast.spell_id, "detect-magic", "{phrase}");
+            assert!(cast.ritual, "{phrase}");
+            assert_eq!(cast_command(&cast, None, "mira")["as_ritual"], json!(true), "{phrase}");
+        }
+        let plain = named_cast_out_of_combat("Творю Обнаружение магии", &state, "mira").expect("обычное сотворение");
+        assert!(!plain.ritual);
+        assert!(cast_command(&plain, None, "mira").get("as_ritual").is_none());
+        assert!(!named_cast_out_of_combat("Ритуальным ножом зажигаю заклинанием Свет", &state, "mira").expect("свет").ritual, "прилагательное ритуала не просит");
+        assert!(named_cast_out_of_combat("Расскажи о ритуале Древа", &state, "mira").is_none());
+        assert!(named_cast_out_of_combat("Провожу ритуал у алтаря", &state, "mira").is_none());
+        let events = [json!({ "event_type": "SpellCast", "payload": { "spell_id": "detect-magic", "ritual": true } })];
+        let cast = named_cast_out_of_combat("Творю ритуалом Обнаружение магии", &state, "mira").expect("ритуал");
+        assert!(cast_narration(&cast, &events, &state, "mira").contains("Сотворено ритуалом: на 10 минут мирового времени дольше, ячейка не потрачена."));
+    }
+
+    #[test]
+    fn ritual_book_spells_are_cast_only_as_rituals() {
+        let mut state = state(&[]);
+        state["players"][1]["creationBenefits"] = json!({ "ritual_book": { "source": "ritual-caster", "rituals": ["detect-magic"] } });
+        assert!(named_cast_out_of_combat("Творю Обнаружение магии", &state, "boren").is_none(), "без ритуала книги нет");
+        assert_eq!(named_cast_out_of_combat("Творю ритуалом Обнаружение магии", &state, "boren").map(|cast| cast.spell_id).as_deref(), Some("detect-magic"));
+    }
 }

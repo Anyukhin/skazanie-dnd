@@ -257,3 +257,21 @@ fn courier_draft_comes_only_from_the_model() {
     assert_eq!(drafted["reply_draft_tone"], "warm");
     assert_eq!(drafted["reply_provider"], "MeteredLLMClient");
 }
+
+/// Ритуал (Р13): признак `as_ritual` проходит только как `true` у
+/// `CastSpell` своего героя и ничего за собой не протаскивает.
+#[test]
+fn ritual_flag_passes_only_on_own_cast_spell() {
+    let user = owner();
+    let caller = Caller::new(&user, &false);
+    let state = state();
+    let cast = json!({ "command_type": "CastSpell", "actor_id": "hero", "spell_id": "detect-magic", "as_ritual": true, "spell_slot_resource": "spell_slots_9", "ritual_minutes": 0, "free": true });
+    let sanitized = guard::sanitize_player_combat_command(&caller, &state, &cast, false).unwrap_or_default();
+    assert_eq!(sanitized, json!({ "command_type": "CastSpell", "actor_id": "hero", "server_authoritative": true, "spell_id": "detect-magic", "as_ritual": true }));
+    let text = json!({ "command_type": "CastSpell", "actor_id": "hero", "spell_id": "detect-magic", "as_ritual": "true" });
+    assert!(guard::sanitize_player_combat_command(&caller, &state, &text, false).unwrap_or_default().get("as_ritual").is_none(), "строка вместо true ритуала не просит");
+    let foreign = json!({ "command_type": "CastSpell", "actor_id": "mage", "spell_id": "detect-magic", "as_ritual": true });
+    assert_eq!(code(&guard::sanitize_player_combat_command(&caller, &state, &foreign, false)), Some("ACTOR_FORBIDDEN"));
+    let attack = json!({ "command_type": "MakeAttack", "actor_id": "hero", "target_id": "goblin", "item_id": "sword", "as_ritual": true });
+    assert!(guard::sanitize_player_combat_command(&caller, &state, &attack, false).unwrap_or_default().get("as_ritual").is_none(), "у атаки признака нет");
+}

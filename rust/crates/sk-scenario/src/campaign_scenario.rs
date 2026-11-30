@@ -2169,6 +2169,32 @@ mod tests {
         assert!(parse_scenario_catalog("{").err().is_some_and(|error| error.to_string().starts_with("data/campaign-scenarios-v1.json: не JSON")));
     }
 
+    /// Постоянный товар лавки (Р13): жемчужина в Штормберге и Митглайде;
+    /// чужой id, повтор, нулевое количество — отказ разбора с местом.
+    #[test]
+    fn shop_staples_name_shop_catalog_items_only() {
+        let scenario = scenario_for_world_template("astohan-plains").expect("Асстохан");
+        let state = json!({ "campaignConcept": { "arc": { "version": SCENARIO_ARC_VERSION, "scenario_id": scenario["id"], "scenario_version": scenario["version"] } } });
+        let pearl = "srd_5_2_1:material-pearl-100gp".to_string();
+        let staples_of = |location: &str| scenario_shop_staples(&state, location);
+        assert_eq!(staples_of("astohan-stormberg"), vec![(pearl.clone(), 2)]);
+        assert_eq!(staples_of("astohan-mittlayd"), vec![(pearl, 1)]);
+        assert!(staples_of("astohan-ash-watch").is_empty());
+        let raw: Value = serde_json::from_str(SCENARIO_CATALOG).expect("каталог");
+        for (staples, needle) in [
+            (json!([{ "catalog_id": "srd_5_2_1:pearl", "quantity": 1 }]), "srd_5_2_1:pearl не товар каталога лавок"),
+            (json!([{ "catalog_id": "scenario_astohan:kaelan-tear", "quantity": 1 }]), "не товар каталога лавок"),
+            (json!([{ "catalog_id": "srd_5_2_1:torch", "quantity": 1 }, { "catalog_id": "srd_5_2_1:torch", "quantity": 2 }]), "повтор"),
+            (json!([{ "catalog_id": "srd_5_2_1:torch", "quantity": 0 }]), "количество srd_5_2_1:torch от 1 до 20"),
+            (json!([]), "пустой список"),
+        ] {
+            let mut broken = raw.clone();
+            broken["scenarios"][0]["locations"][0]["shop_staples"] = staples;
+            let error = parse_scenario_catalog(&broken.to_string()).err().map(|error| error.to_string()).unwrap_or_default();
+            assert!(error.contains("astohan-dragon-hunt/astohan-stormberg: shop_staples") && error.contains(needle), "{error}");
+        }
+    }
+
     /// Правка сценария по пути из эталона: замена значения или удаление.
     fn mutate(original: &Value, path: &[Value], replacement: &Value) -> Value {
         if path.is_empty() {
