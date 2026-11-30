@@ -126,13 +126,16 @@ pub static ALLOWED_COMMAND_TYPES: LazyLock<IndexSet<&'static str>> = LazyLock::n
 
 /// Команды, которых не было в JS: они появились уже на Rust и в эталоне
 /// `ALLOWED_COMMAND_TYPES` JS (`fixtures/core.json`) не значатся.
-pub const RUST_ONLY_COMMAND_TYPES: [&str; 4] = [
+pub const RUST_ONLY_COMMAND_TYPES: [&str; 6] = [
     sk_society::npc_assault::ASSAULT_COMMAND_TYPE,
     sk_society::free_action_outcome::OUTCOME_COMMAND_TYPE,
     // Знак мира на пороге внимания (план Асстохана, 4.3).
     sk_attention::attention_heard::SCENARIO_OMEN_COMMAND_TYPES[0],
     // Действие отряда на развилке линии (план Асстохана, 5.1).
     sk_scenario::scenario_lines::LINE_COMMAND_TYPE,
+    // Предложение отряду решить развилку и исполнение решения (Р17).
+    sk_scenario::scenario_lines::LINE_PROPOSAL_COMMAND_TYPE,
+    sk_scenario::scenario_lines::LINE_DECISION_COMMAND_TYPE,
 ];
 
 /// `ALLOWED_COMMAND_TYPES.has(type)`.
@@ -161,6 +164,8 @@ pub const NEEDS_ACTOR_COMMAND_TYPES: &[&str] = &[
     "ApplyFreeActionOutcome",
     // Rust: действие отряда на развилке линии (`sk_scenario::scenario_lines`).
     "ResolveScenarioLine",
+    // Rust: предложение отряду решить развилку (решение владельца Р17).
+    "ProposeScenarioLine",
 ];
 
 /// `needsActor(type)`.

@@ -170,6 +170,10 @@ fn provenance_free(kind: &str) -> bool {
         // Rust-команда без эталона JS: действие на развилке линии (план
         // Асстохана, 5.1) — исход по состоянию сценария, без броска.
         || kind == sk_scenario::scenario_lines::LINE_COMMAND_TYPE
+        // Предложение отряду и исполнение решения о развилке (Р17) — запись
+        // решения отряда, без броска.
+        || kind == sk_scenario::scenario_lines::LINE_PROPOSAL_COMMAND_TYPE
+        || kind == sk_scenario::scenario_lines::LINE_DECISION_COMMAND_TYPE
 }
 
 /// Блок 74 (7841–7843): у механического решения есть провенанс.

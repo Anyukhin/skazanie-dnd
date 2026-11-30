@@ -225,6 +225,21 @@ fn quest_reference(value: Option<&Value>) -> Decided<Option<Value>> {
     Ok(Some(json!({ "schemaVersion": 1, "questId": id(get(value, "questId"), "Задание")? })))
 }
 
+/// Метка решения о развилке линии сценария (план Асстохана, 5.1; Р17):
+/// кто предложил, какая линия и какой шаг. Ветки JS нет — метка появилась
+/// на Rust; решение без метки нормализуется как прежде.
+fn scenario_line_reference(value: Option<&Value>) -> Decided<Option<Value>> {
+    if !is_num(get(value, "schemaVersion"), 1.0) {
+        return Ok(None);
+    }
+    Ok(Some(json!({
+        "schemaVersion": 1,
+        "actorId": id(get(value, "actorId"), "Инициатор")?,
+        "lineId": id(get(value, "lineId"), "Линия")?,
+        "choice": id(get(value, "choice"), "Шаг")?,
+    })))
+}
+
 /// Нормализованное решение отряда (`normalizePartyDecision`): допустимые
 /// варианты, участники и голосующие, воздержавшиеся, голоса без подделок,
 /// кворум, срок и политика. `policy` — `None`, как `{ policy: null }`.
@@ -353,6 +368,9 @@ pub fn normalize_party_decision(value: &Value, policy: Option<&Value>) -> Decide
     }
     if let Some(reference) = treaty {
         result.insert("scenarioTreaty".into(), json!({ "schemaVersion": 1, "actorId": id(reference.get("actorId"), "Переговорщик")? }));
+    }
+    if let Some(reference) = scenario_line_reference(field("scenarioLine"))? {
+        result.insert("scenarioLine".into(), reference);
     }
     result.insert("resolutionPrompt".into(), Value::String(text(field("resolutionPrompt"), 360, "")));
     result.insert("createdAt".into(), json!(created_at));

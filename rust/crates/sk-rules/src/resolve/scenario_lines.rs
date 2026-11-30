@@ -21,11 +21,11 @@ use serde_json::{json, Map, Value};
 use sk_core::js;
 use sk_economy::merchant_economy::{normalize_inventory_item, InventoryItemOptions};
 use sk_scenario::line_outcomes::{lomar_outcome, SCENARIO_LINE_RESOLVED_EVENT, SCENARIO_TREATY_TERMS_EVENT, SCENARIO_WERGILD_PAID_EVENT};
-use sk_scenario::scenario_lines::lomar_line;
+use sk_scenario::scenario_lines::{lomar_line, LINE_CHOICE_BREAK_BARRIER};
 
 use super::Resolve;
 use crate::core::{command_with, event_from, item_granted_event_from, slice_utf16, unique_strings};
-use crate::pause::Flow;
+use crate::pause::{Flow, Interrupt};
 use crate::society_helpers::npc_departure_events;
 
 fn text<'a>(value: Option<&'a Value>) -> &'a str {
@@ -36,6 +36,100 @@ fn text<'a>(value: Option<&'a Value>) -> &'a str {
 pub fn resolve_scenario_line(r: &mut Resolve<'_>) -> Flow {
     let Some(line) = lomar_line(&r.state) else { return Ok(()) };
     append_lomar_outcome(r, line, "barrier_broken")
+}
+
+/// `ProposeScenarioLine`: необратимый шаг развилки решает весь отряд
+/// (решение владельца Р17). Открывается решение отряда с меткой
+/// `scenarioLine`; один герой отвечает на него сам — это и есть вопрос
+/// «Барьер не восстановить. Ломаете?». Голосующих снимает маршрут
+/// (`scenarioLineVoters`: назначенные героям игроки, и отключённые тоже),
+/// без него голосует весь отряд по героям. Кворум и голоса фиксируются при
+/// открытии (`roster_decision_policy`), исход исполняет сервер командой
+/// `ResolveScenarioLineDecision`.
+pub fn propose_scenario_line(r: &mut Resolve<'_>) -> Flow {
+    let actor = js::string(r.command.get("actor_id"));
+    let digest = sk_core::hash::sha256_hex(js::s(r.command.get("command_id")).as_bytes());
+    let interaction = json!({
+        "id": format!("scenario-line-{}", &digest[..24]),
+        "type": "vote",
+        "createdAt": r.context.get("scenarioTreatyNow").and_then(Value::as_i64).unwrap_or(0),
+        "title": "Сломать барьер Древа?",
+        "description": "Ломар просит разорвать связь барьера Древа с лесом. Барьер не восстановить. Ломаете?",
+        "options": [{ "id": "decline", "label": "Не ломать барьер" }, { "id": LINE_CHOICE_BREAK_BARRIER, "label": "Сломать барьер" }],
+        "scenarioLine": { "schemaVersion": 1, "actorId": actor, "lineId": js::s(r.command.get("line_id")), "choice": js::s(r.command.get("choice")) },
+    });
+    let snapshot = r.context.get("scenarioLineVoters").and_then(Value::as_object).filter(|voters| voters.get("eligibleVoterIds").and_then(Value::as_array).is_some_and(|ids| !ids.is_empty()));
+    let mut options = match snapshot {
+        Some(voters) => voters.clone(),
+        None => {
+            let party = unique_strings(Some(r.state.get("partyMemberIds").filter(|ids| !ids.is_null()).unwrap_or(&json!([]))));
+            let heroes = if party.is_empty() { vec![actor.clone()] } else { party };
+            let mut fallback = Map::new();
+            fallback.insert("eligibleHeroIds".into(), json!(heroes));
+            fallback
+        }
+    };
+    options.insert("policy".into(), sk_memory::party_decision::roster_decision_policy(r.state.get("partyDecisionPolicy")));
+    let event = sk_memory::party_decision::party_decision_opened_event(&interaction, r.command.get("actor_id"), &Value::Object(options)).map_err(|error| Interrupt::Rule(error.into()))?;
+    r.events.push(event);
+    Ok(())
+}
+
+/// Решение отряда принято за шаг `choice`: вариант набрал кворум явных
+/// голосов (как договор, `scenario_treaty_decision_approved`).
+fn line_decision_approved(decision: &Value, choice: &str) -> bool {
+    let required = decision.get("requiredVotes").and_then(Value::as_u64).unwrap_or(0) as usize;
+    let votes = decision.get("votes").and_then(Value::as_object).map_or(0, |votes| votes.values().filter(|vote| vote.as_str() == Some(choice)).count());
+    text(decision.get("resolvedOptionId")) == choice && required > 0 && votes >= required
+}
+
+/// `ResolveScenarioLineDecision`: исполнение решённого голосования о
+/// развилке. Согласие — тот же `ResolveScenarioLine` от имени предложившего
+/// (а если он больше не может — первого, кто голосовал «за»), с прежними
+/// условиями; отказ или ставшее невозможным действие — только
+/// `PartyDecisionConsumed` с причиной. Бросков нет.
+pub fn resolve_scenario_line_decision(r: &mut Resolve<'_>) -> Flow {
+    let decision = r.state["agentInteraction"].clone();
+    let reference = decision.get("scenarioLine").cloned().unwrap_or(Value::Null);
+    let choice = text(reference.get("choice")).to_string();
+    let mut unavailable = None;
+    let mut broken = None;
+    if line_decision_approved(&decision, &choice) {
+        let proposer = text(reference.get("actorId")).to_string();
+        let supporters = decision.get("votes").and_then(Value::as_object).map(|votes| votes.iter().filter(|(_, vote)| vote.as_str() == Some(choice.as_str())).map(|(hero, _)| hero.clone()).collect::<Vec<_>>()).unwrap_or_default();
+        let able = |hero: &str| sk_core::game::find_actor(&r.state, hero).is_some_and(sk_core::game::is_living_actor);
+        let actor = if able(&proposer) { proposer } else { supporters.iter().find(|hero| able(hero)).cloned().unwrap_or(proposer) };
+        let input = json!({
+            "command_type": sk_scenario::scenario_lines::LINE_COMMAND_TYPE,
+            "campaign_id": r.command["campaign_id"],
+            "command_id": format!("{}:line", js::s(r.command.get("command_id"))),
+            "actor_id": actor,
+            "line_id": text(reference.get("lineId")),
+            "choice": choice,
+        });
+        let context = crate::context::Context::default().with("__resolve_depth", json!(r.context.resolve_depth()));
+        match super::resolve_command_internal(&input, &r.state, &mut r.dice, &context, &mut *r.uuid) {
+            Ok(resolved) => broken = Some(resolved),
+            Err(Interrupt::Rule(error)) => unavailable = Some(error.message),
+            Err(error) => return Err(error),
+        }
+    }
+    let mut payload = json!({ "interaction_id": decision["id"], "resolved_option_id": decision["resolvedOptionId"] });
+    if let Some(message) = unavailable {
+        payload["unavailable"] = json!(message);
+    }
+    let command = command_with(&r.command, "visibility", json!("party"));
+    r.events.push(event_from(&command, "PartyDecisionConsumed", Some(payload), decision.get("eligibleActorIds")));
+    if let Some(mut broken) = broken {
+        for event in &mut broken.events {
+            if event["event_type"] == SCENARIO_LINE_RESOLVED_EVENT {
+                event["payload"]["party_decision_id"] = decision["id"].clone();
+            }
+        }
+        r.absorb(&broken);
+        r.nested_consequences_resolved = true;
+    }
+    Ok(())
 }
 
 /// После ветки команды верхнего уровня: исход линии, к которому привели её
