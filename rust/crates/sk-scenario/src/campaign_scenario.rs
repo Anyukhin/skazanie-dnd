@@ -570,8 +570,6 @@ fn validate_scenario(scenario: &Value) -> Result<(), String> {
                     }
                     _ => return invalid(format!("{sid}/{secret_id}: inspect_prop_ids — непустой список предметов этого места")),
                 }
-            } else if js::present(field(secret, "inspect_portable")) {
-                return invalid(format!("{sid}/{secret_id}: inspect_portable — только у предмета с inspect_prop_ids"));
             }
         }
     }
