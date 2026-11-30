@@ -24,6 +24,7 @@ import { BOARD3D_LIGHTING, boardDarkness, lightingForDarkness, boardEffectLights
 import { surroundingsBackdrop } from './board3d-surroundings'
 import type { TacticalMap } from './types'
 import type { PersistentSpellEffect } from './spell-effects'
+import { paceCombatCuesPerActor, unseenBattleLogSuffix } from './combat-readability'
 
 type Props = TacticalBoardProps & { onUnavailable: (message: string) => void }
 type CameraState = { position: THREE.Vector3; target: THREE.Vector3; zoom: number }
@@ -482,6 +483,7 @@ export default function TacticalBoard3D(props: Props) {
     let knownBatch = latest.current.visualBatch?.id
     const seen = new Set(combatAnimationCuesFromBattleLog(latest.current.battleLog ?? []).map((cue) => cue.id))
     for (const cue of combatAnimationCuesFromEvents(latest.current.visualBatch?.events ?? [])) seen.add(cue.id)
+    const seenBattleEvents = new Set((latest.current.battleLog ?? []).map((event) => event.id))
     const raycaster = new THREE.Raycaster()
     const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
     const cursor = new THREE.Vector2()
@@ -1406,11 +1408,17 @@ export default function TacticalBoard3D(props: Props) {
         knownBatch = current.visualBatch.id
         fresh.push(...combatAnimationCuesFromEvents(current.visualBatch.events))
       }
-      fresh.push(...combatAnimationCuesFromBattleLog(current.battleLog ?? []))
+      // Бюджет пакета — только на новые записи журнала, как и в 2D.
+      fresh.push(...combatAnimationCuesFromBattleLog(unseenBattleLogSuffix(current.battleLog ?? [], seenBattleEvents)))
       const unseen = fresh.filter((cue) => { if (seen.has(cue.id)) return false; seen.add(cue.id); return true })
       if (seen.size > 1500) { const recent = [...seen].slice(-750); seen.clear(); recent.forEach((id) => seen.add(id)) }
       if (document.hidden || (current.animationsEnabled === false && (!current.combatAudio || current.combatAudio.getSettings().muted))) skip()
-      else if (unseen.length) { pending = [...pending, ...unseen].slice(-COMBAT_ANIMATION_QUEUE_LIMIT); setPlaying(true) }
+      else if (unseen.length) {
+        // Ход врага или NPC — не дольше ~1,2 с, как и в 2D; свой ход героя не сжимается.
+        const paced = paceCombatCuesPerActor(unseen, (actorId) => current.animationActors?.find((actor) => actor.id === actorId)?.kind !== 'hero')
+        pending = [...pending, ...paced].slice(-COMBAT_ANIMATION_QUEUE_LIMIT)
+        setPlaying(true)
+      }
       // Позиции ставятся после постановки новых реплик: фигурка, чей ход ещё
       // в очереди, ждёт на старте, а не в конечной клетке снимка.
       for (const actor of visibleActors) {
@@ -1635,6 +1643,26 @@ export default function TacticalBoard3D(props: Props) {
   useEffect(() => { runtime.current?.sync() }, [props, models, catalog, quality, roofMode, backdropStyle])
   useEffect(() => { if (props.viewResetKey !== undefined) runtime.current?.reset() }, [props.viewResetKey])
   useEffect(() => { if (props.focusRequest) runtime.current?.focus(props.focusRequest.x, props.focusRequest.y, props.focusRequest.onlyIfHidden) }, [props.focusRequest])
+  // Любая клавиша или щелчок вне доски сразу дают конечное состояние показа;
+  // событие не гасится. Щелчок по самой доске пропускает показ, как и раньше.
+  const showing = props.animationsEnabled !== false && playing
+  useEffect(() => {
+    if (!showing) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Shift' || event.key === 'Control' || event.key === 'Alt' || event.key === 'Meta') return
+      runtime.current?.skip()
+    }
+    const onPointer = (event: PointerEvent) => {
+      if (host.current?.contains(event.target as Node)) return
+      runtime.current?.skip()
+    }
+    window.addEventListener('keydown', onKey, true)
+    window.addEventListener('pointerdown', onPointer, true)
+    return () => {
+      window.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('pointerdown', onPointer, true)
+    }
+  }, [showing])
   const chooseModel = (value: string) => {
     const next = { ...models }
     if (value) next[selectedModelActor] = value; else delete next[selectedModelActor]

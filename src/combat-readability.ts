@@ -246,3 +246,63 @@ export function advanceCombatChronicle(
     ? { cursor: next([...cursor.pending, ...freshEvents], cursor.pendingAge + 1), links: [] }
     : { cursor: next(freshEvents, 0), links: [] }
 }
+
+/** Сколько поле показывает ход одного существа, которым игрок не управляет. */
+export const COMBAT_TURN_SHOW_LIMIT_MS = 1_200
+const COMBAT_CUE_FLOOR_MS = 90
+
+/** Реплика очереди анимаций в той мере, в какой её касается темп показа. */
+export type PaceableCue = { kind: string; durationMs: number; actorId?: string }
+
+/** Чей поступок показывает реплика: у удара, хода и заклинания — деятель, у вспышки урона — никто. */
+export function cueActorId(cue: PaceableCue): string | null {
+  return typeof cue.actorId === 'string' && cue.actorId ? cue.actorId : null
+}
+
+/**
+ * Ход существа — подряд идущие реплики одного деятеля вместе с вспышками урона
+ * и выбыванием после них. Ход существа, которое `paced` отмечает (враг, NPC),
+ * сжимается пропорционально до `limitMs`; сами реплики, порядок и общий бюджет
+ * очереди не меняются, свой ход героя не ускоряется.
+ */
+export function paceCombatCuesPerActor<T extends PaceableCue>(
+  cues: readonly T[],
+  paced: (actorId: string) => boolean,
+  limitMs = COMBAT_TURN_SHOW_LIMIT_MS,
+): T[] {
+  const result = [...cues]
+  let start = 0
+  while (start < result.length) {
+    const actorId = cueActorId(result[start])
+    let end = start + 1
+    while (end < result.length) {
+      const nextActor = cueActorId(result[end])
+      if (nextActor && nextActor !== actorId) break
+      end += 1
+    }
+    if (actorId && paced(actorId)) {
+      const total = result.slice(start, end).reduce((sum, cue) => sum + Math.max(0, cue.durationMs), 0)
+      if (total > limitMs) {
+        const scale = limitMs / total
+        for (let index = start; index < end; index += 1) {
+          const cue = result[index]
+          result[index] = { ...cue, durationMs: Math.max(Math.min(cue.durationMs, COMBAT_CUE_FLOOR_MS), Math.round(cue.durationMs * scale)) }
+        }
+      }
+    }
+    start = end
+  }
+  return result
+}
+
+/**
+ * Новая часть журнала боя: от первой ещё не виденной записи до конца. Очередь
+ * анимаций строится по ней, а не по всему журналу, — иначе бюджет пакета
+ * делится и на давно показанные удары, и ход врага пролетает за треть
+ * секунды. `seen` пополняется всеми записями журнала.
+ */
+export function unseenBattleLogSuffix<T extends { id: string }>(events: readonly T[], seen: Set<string>): T[] {
+  const first = events.findIndex((event) => !seen.has(event.id))
+  for (const event of events) seen.add(event.id)
+  return first < 0 ? [] : events.slice(first)
+}

@@ -177,3 +177,40 @@ test('запись без своей строки ждёт одно обновл
   state = step(state.cursor, [], [{ id: 'early', type: 'attack' }, { id: 'second', type: 'move' }, { id: 'third', type: 'move' }])
   assert.deepEqual(state.cursor.pending, ['third'])
 })
+
+test('ход врага на поле сжимается до ~1,2 с, свой ход героя и порядок реплик — нет', () => {
+  const cues = [
+    { id: 'hero-move', kind: 'move', actorId: 'hero-1', durationMs: 2000 },
+    { id: 'b3-move', kind: 'move', actorId: 'bugbear-3', durationMs: 1700 },
+    { id: 'b3-strike', kind: 'strike', actorId: 'bugbear-3', durationMs: 720 },
+    { id: 'b3-impact', kind: 'impact', targetId: 'hero-1', durationMs: 460 },
+    { id: 'b4-strike', kind: 'strike', actorId: 'bugbear-4', durationMs: 720 },
+  ]
+  const paced = readability.paceCombatCuesPerActor(cues, (actorId) => actorId !== 'hero-1')
+  assert.deepEqual(paced.map((cue) => cue.id), cues.map((cue) => cue.id))
+  assert.equal(paced[0].durationMs, 2000)
+  const bugbear3 = paced.slice(1, 4).reduce((sum, cue) => sum + cue.durationMs, 0)
+  assert.ok(bugbear3 <= readability.COMBAT_TURN_SHOW_LIMIT_MS + 3, `ход багбира 3 — ${bugbear3} мс`)
+  assert.ok(paced[3].durationMs >= 90, 'вспышка урона остаётся читаемой')
+  // Короткий ход не растягивается.
+  assert.equal(paced[4].durationMs, 720)
+  // Реплики без деятеля в начале очереди не трогаются.
+  assert.deepEqual(readability.paceCombatCuesPerActor([{ kind: 'death', targetId: 'x', durationMs: 900 }], () => true).map((cue) => cue.durationMs), [900])
+})
+
+test('очередь строится по новой части журнала: давние удары не съедают бюджет хода врага', async () => {
+  const { modules: [anim] } = await compileClientModules(['src/combat-animation.ts'])
+  const strike = (id, actorId, targetId) => ({ id, type: 'attack', actorId, targetId, roll: { total: 12, hit: false }, damage: 0, attackKind: 'melee' })
+  const history = Array.from({ length: 18 }, (_, index) => strike(`old-${index}`, `hero-${index % 2}`, 'ogre-1'))
+  const seen = new Set()
+  assert.equal(readability.unseenBattleLogSuffix(history, seen).length, 18)
+  assert.deepEqual(readability.unseenBattleLogSuffix(history, seen), [])
+  const log = [...history, strike('new-1', 'ogre-1', 'hero-0'), strike('new-2', 'ogre-2', 'hero-1')]
+  const fresh = readability.unseenBattleLogSuffix(log, seen)
+  assert.deepEqual(fresh.map((event) => event.id), ['new-1', 'new-2'])
+  // По всему журналу бюджет пакета делится на двадцать ударов, по новой части — на два.
+  const whole = anim.combatAnimationCuesFromBattleLog(log).filter((cue) => cue.id.startsWith('new-'))
+  const suffix = anim.combatAnimationCuesFromBattleLog(fresh)
+  assert.ok(whole.every((cue) => cue.durationMs < 400), JSON.stringify(whole.map((cue) => cue.durationMs)))
+  assert.ok(suffix.every((cue) => cue.durationMs >= 600), JSON.stringify(suffix.map((cue) => cue.durationMs)))
+})
