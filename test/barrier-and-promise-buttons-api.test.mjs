@@ -204,6 +204,10 @@ test('обещание отмечает ведущий: игроку отказ,
   const server = await startTestServer(t, { dice: DICE, storagePrefix: 'skazanie-promise-buttons-' })
   const { client: admin } = await setupAdmin(server)
   const state = await campaignAt(code, HEART, [HERO])
+  // Отряд уже знаком с магом (обещание даётся в разговоре): его карточка видна отряду.
+  const lomar = state.social.npcs.find((npc) => npc.id === LOMAR)
+  assert.ok(lomar, 'Ломар в списке NPC')
+  lomar.visibility = 'party'
   state.social.promises = [{
     id: 'promise-lomar-heart', npc_id: LOMAR, hero_id: HERO_ID, direction: 'party_to_npc',
     text: 'Вернуться к Ломару до заката', due_hint: 'до заката', status: 'open', visibility: 'party', created_at_minutes: 0,
