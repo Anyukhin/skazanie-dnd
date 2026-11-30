@@ -60,6 +60,8 @@ import { PartyPage } from './PartyPage'
 import { MobileTabBar, type MobilePane } from './MobileTabBar'
 import { LeaveLocationPicker, SceneTransitionBanner, sceneTransitionNotice, type SceneTransitionNotice } from './SceneTransitionOverlay'
 import { sceneChapter } from './scene-chapter'
+import { combatBeatsView } from './CombatBeats'
+import { useCombatChronicleLinks } from './useCombatChronicle'
 import { doorDirectionFromActor, doorOverlayCells, localizedQuestClockLabel, selectedAttackForecast, shouldAutoOpenCampaignModal } from './desktop-ui.mjs'
 import { boardMapArtForTheme, resolveSceneTheme, sceneIllustrationForTheme, type SceneArt, type SceneVisualTheme } from './scene-art'
 import {
@@ -85,6 +87,9 @@ import {
   visibleNpcStance,
   type ConfirmedLevelUp,
 } from './player-experience'
+
+/** Пустой журнал боя одной ссылкой: иначе `?? []` давал бы новый массив на каждый рендер. */
+const NO_BATTLE_LOG: BattleEvent[] = []
 
 // Торговли здесь нет намеренно: она открывается модальным окном поверх комнаты,
 // а не отдельным разделом. Второго пути к ней быть не должно.
@@ -1128,6 +1133,14 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
   const turnActorId = currentTurnActorId(state)
   const turnActorIds = currentTurnActorIds(state)
   const combatActive = combatTurnActive(state)
+  // Записи боя под строками летописи: плашки бросков и ход врагов по существам.
+  const combatChronicleLinks = useCombatChronicleLinks(state.sessionCode, state.messages, state.battleLog ?? NO_BATTLE_LOG)
+  const combatBeatsFor = (messageId: string) => {
+    const eventIds = combatChronicleLinks.get(messageId)
+    if (!eventIds?.length) return null
+    const wanted = new Set(eventIds)
+    return combatBeatsView(state, (state.battleLog ?? []).filter((event) => wanted.has(event.id)))
+  }
   const alertActorName = partyPlayers.find((player) => player.id === turnActorId)?.character ?? 'герой'
   const turnAlertCursor = useRef({ sessionCode: state.sessionCode, actorId: turnActorId })
 
@@ -1908,7 +1921,7 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
             chronicleStatus={roomHeaderBar}
             freeRoll={combatActive ? undefined : <DiceTray key={state.sessionCode} panel latestRoll={state.lastDiceRoll} onRoll={(sides) => rollFreeDie(activePlayer.id, sides)} />}
           >
-            <ChatPanel campaignId={state.sessionCode} connected={connectionState === 'connected'} messages={state.messages} isNarrating={state.isNarrating} interaction={state.agentInteraction} players={partyPlayers} typingActorIds={visibleTypingActorIds} currentPlayerId={activePlayer.id} canAct={canAct} combatActive={combatActive} suggestedActions={actionHints} sceneKey={`${state.scene.location}|${state.scene.title}`} onVote={(optionId) => voteAgentInteraction(activePlayer.id, optionId)} onAbstain={() => { void abstainAgentInteraction(activePlayer.id) }} onRollInteraction={() => { void rollAgentInteraction(activePlayer.id) }} onContinueInteraction={() => { void continueSceneInteraction() }} onWhy={() => { void submitAction('/why', activePlayer.id) }} onSpeak={voiceSupported && voiceMode !== 'off' ? (text) => speakNarration(text, narrationVoice) : null} />
+            <ChatPanel campaignId={state.sessionCode} connected={connectionState === 'connected'} messages={state.messages} isNarrating={state.isNarrating} interaction={state.agentInteraction} players={partyPlayers} typingActorIds={visibleTypingActorIds} currentPlayerId={activePlayer.id} canAct={canAct} combatActive={combatActive} suggestedActions={actionHints} sceneKey={`${state.scene.location}|${state.scene.title}`} onVote={(optionId) => voteAgentInteraction(activePlayer.id, optionId)} onAbstain={() => { void abstainAgentInteraction(activePlayer.id) }} onRollInteraction={() => { void rollAgentInteraction(activePlayer.id) }} onContinueInteraction={() => { void continueSceneInteraction() }} onWhy={() => { void submitAction('/why', activePlayer.id) }} onSpeak={voiceSupported && voiceMode !== 'off' ? (text) => speakNarration(text, narrationVoice) : null} combatBeatsFor={combatBeatsFor} />
           </DungeonMap>
         </div>}
         {view === 'world-map' && <WorldMapView state={state} busy={travelBlocked} onTravel={(action) => {

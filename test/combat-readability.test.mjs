@@ -58,3 +58,122 @@ test('смена оружия главной руки в «Вещах» пере
   const other = readability.nextWeaponSelection(next.memory, { actorId: 'hero-2', selectedId: 'axe', defaultId: BASE, availableIds: [], base: BASE })
   assert.deepEqual(other, { selectedId: BASE, memory: { actorId: 'hero-2', explicit: false, defaultId: BASE } })
 })
+
+const heroAttack = {
+  id: 'attack-resolved:hero:1', type: 'attack', actorId: 'hero-1', actorKind: 'player', targetId: 'ogre-1',
+  roll: { die: 14, modifier: 8, total: 22, difficulty: 16, hit: true }, rollMode: 'normal', rollDice: [14],
+  advantageReasons: [], disadvantageReasons: [], damage: 13, damageType: 'slashing', attackKind: 'melee', itemName: 'Длинный меч',
+}
+
+test('плашка броска героя: кость, бонус, итог, КД и урон — ровно из записи боя', () => {
+  const plate = readability.battleRollPlate(heroAttack)
+  assert.deepEqual(plate.dice, [{ value: 14, kept: true }])
+  assert.equal(plate.modifier, 8)
+  assert.equal(plate.total, 22)
+  assert.deepEqual(plate.against, { label: 'КД', value: 16 })
+  assert.deepEqual(plate.outcome, { label: 'попадание', tone: 'hit' })
+  assert.deepEqual(plate.damage, { amount: 13, type: 'slashing' })
+  assert.equal(plate.mode, null)
+})
+
+test('КД нет в записи — нет её и на плашке; у врага без кости остаётся один итог', () => {
+  // Проекция игрока снимает difficulty: клиент её не досчитывает.
+  const { difficulty: _hidden, ...playerRoll } = heroAttack.roll
+  assert.equal(readability.battleRollPlate({ ...heroAttack, roll: playerRoll }).against, null)
+  // Удар врага в проекции игрока: только итог и исход, помеха без костей.
+  const enemy = readability.battleRollPlate({
+    id: 'npc-attack', type: 'attack', actorId: 'bugbear-4', actorKind: 'enemy', targetId: 'hero-1',
+    roll: { total: 6, hit: false }, rollMode: 'disadvantage', damage: 0, actionName: 'Метательное копьё',
+  })
+  assert.deepEqual(enemy.dice, [])
+  assert.equal(enemy.modifier, null)
+  assert.equal(enemy.total, 6)
+  assert.equal(enemy.against, null)
+  assert.equal(enemy.mode, 'disadvantage')
+  assert.deepEqual(enemy.outcome, { label: 'промах', tone: 'miss' })
+  assert.equal(enemy.damage, null)
+})
+
+test('преимущество показывает обе кости, взятую — одну, и причину', () => {
+  const plate = readability.battleRollPlate({
+    ...heroAttack, roll: { ...heroAttack.roll, die: 17 }, rollMode: 'advantage', rollDice: [9, 17],
+    advantageReasons: ['безрассудная атака', 'безрассудная атака'],
+  })
+  assert.deepEqual(plate.dice, [{ value: 9, kept: false }, { value: 17, kept: true }])
+  assert.deepEqual(plate.reasons, ['безрассудная атака'])
+  // Две равные кости — взятой отмечена одна.
+  const equal = readability.battleRollPlate({ ...heroAttack, rollMode: 'advantage', rollDice: [14, 14] })
+  assert.deepEqual(equal.dice.map((die) => die.kept), [true, false])
+})
+
+test('спасбросок от заклинания — СЛ и исход; ход и служебные записи без плашки', () => {
+  const save = readability.battleRollPlate({
+    id: 'save', type: 'spell-save', actorId: 'goblin-1', targetId: 'goblin-1', spellName: 'Огненные ладони',
+    roll: { die: 5, modifier: 2, total: 7, difficulty: 13, hit: false }, result: 'failure', damage: 9, damageType: 'fire',
+  })
+  assert.deepEqual(save.against, { label: 'СЛ', value: 13 })
+  assert.deepEqual(save.outcome, { label: 'провал', tone: 'failure' })
+  assert.deepEqual(save.damage, { amount: 9, type: 'fire' })
+  assert.equal(readability.battleRollPlate({ id: 'm', type: 'move', actorId: 'hero-1', distanceFeet: 30 }), null)
+  assert.equal(readability.battleRollPlate({ id: 't', type: 'turn-end', actorId: 'hero-1' }), null)
+})
+
+test('ход врагов раскладывается по существам по actorId, служебные записи не считаются', () => {
+  const log = [
+    { id: 'e1', type: 'move', actorId: 'bugbear-3' },
+    { id: 'e2', type: 'attack', actorId: 'bugbear-3', targetId: 'hero-1', roll: { total: 14, hit: false } },
+    { id: 'e3', type: 'turn-end', actorId: 'bugbear-3' },
+    { id: 'e4', type: 'attack', actorId: 'bugbear-4', targetId: 'hero-1', roll: { total: 6, hit: false } },
+    { id: 'e5', type: 'turn-end', actorId: 'bugbear-4' },
+  ]
+  const groups = readability.combatBeatGroups(log)
+  assert.deepEqual(groups.map((group) => [group.actorId, group.events.map((event) => event.id)]), [
+    ['bugbear-3', ['e1', 'e2']],
+    ['bugbear-4', ['e4']],
+  ])
+})
+
+test('записи боя привязываются к строке летописи того же обновления и никогда — к чужой', () => {
+  const step = (cursor, messages, log) => readability.advanceCombatChronicle(cursor, messages, log)
+  const opening = [{ id: 'opening-1', speaker: 'narrator' }]
+  const history = [{ id: 'old-attack', type: 'attack' }]
+  // История при загрузке не привязывается.
+  let state = step(null, opening, history)
+  assert.deepEqual(state.links, [])
+  // Удар героя: одна новая строка combat-… и одна запись — привязка.
+  const attackLine = { id: 'combat-a', speaker: 'system' }
+  let log = [...history, { id: 'hero-attack', type: 'attack' }]
+  state = step(state.cursor, [...opening, attackLine], log)
+  assert.deepEqual(state.links, [{ messageId: 'combat-a', eventIds: ['hero-attack'] }])
+  // Повтор того же кадра ничего не добавляет.
+  assert.deepEqual(step(state.cursor, [...opening, attackLine], log).links, [])
+  // Ход врагов: turn-end не привязывается, ход и удары — да.
+  const enemyLine = { id: 'combat-b', speaker: 'system' }
+  log = [...log, { id: 'turn-end-hero', type: 'turn-end' }, { id: 'bb-move', type: 'move' }, { id: 'bb-attack', type: 'attack' }]
+  state = step(state.cursor, [...opening, attackLine, enemyLine], log)
+  assert.deepEqual(state.links, [{ messageId: 'combat-b', eventIds: ['bb-move', 'bb-attack'] }])
+  // Критический удар: системная строка хода и реплика рассказчика разом — берётся системная.
+  const critLines = [...opening, attackLine, enemyLine, { id: 'combat-c', speaker: 'narrator' }, { id: 'combat-c-log', speaker: 'system' }]
+  log = [...log, { id: 'crit', type: 'attack' }]
+  const crit = step(state.cursor, critLines, log)
+  assert.deepEqual(crit.links, [{ messageId: 'combat-c-log', eventIds: ['crit'] }])
+  // Кадры схлопнулись: две новые системные строки — привязки нет вовсе.
+  log = [...log, { id: 'x1', type: 'attack' }, { id: 'x2', type: 'attack' }]
+  const merged = step(crit.cursor, [...critLines, { id: 'combat-d', speaker: 'system' }, { id: 'combat-e', speaker: 'system' }], log)
+  assert.deepEqual(merged.links, [])
+  assert.deepEqual(merged.cursor.pending, [])
+})
+
+test('запись без своей строки ждёт одно обновление и сгорает, а не уходит под чужую строку', () => {
+  const step = (cursor, messages, log) => readability.advanceCombatChronicle(cursor, messages, log)
+  let state = step(null, [], [])
+  state = step(state.cursor, [], [{ id: 'early', type: 'attack' }])
+  assert.deepEqual(state.cursor.pending, ['early'])
+  // Строка пришла следующим кадром — забирает ожидавшее.
+  const caught = step(state.cursor, [{ id: 'combat-late', speaker: 'system' }], [{ id: 'early', type: 'attack' }])
+  assert.deepEqual(caught.links, [{ messageId: 'combat-late', eventIds: ['early'] }])
+  // Две волны записей без строки — первая сгорает.
+  state = step(state.cursor, [], [{ id: 'early', type: 'attack' }, { id: 'second', type: 'move' }])
+  state = step(state.cursor, [], [{ id: 'early', type: 'attack' }, { id: 'second', type: 'move' }, { id: 'third', type: 'move' }])
+  assert.deepEqual(state.cursor.pending, ['third'])
+})
