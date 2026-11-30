@@ -886,10 +886,12 @@ Rust. Команда без признака исполняется по-пре�
 | `sk-chargen` `character-creation-wealth.json` | 1 из 1141: `startingPurchaseCatalog` | `server/character-creation-wealth.mjs` |
 | `sk-character` `character-lifecycle.json` | 1 из 8026: хеш `characterCreationCatalog("dnd_5e_2014")` | выгрузка Rust, дословно равная значению `server/character-creation-catalog.mjs` |
 | `sk-server` `c4.json` | 1 обмен: хеш и длина тела `/api/rulesets/dnd_5e_2014/character-creation` | выгрузка Rust (тот же хеш, что строкой выше) |
+| `sk-scene-base` `asset-registry.json` | `rights`: число записей 3638 → 3639 и хеш списка | та же библиотека `server/asset-registry.mjs`; без записи жемчужины она даёт прежний хеш |
 | `sk-items-life` `content-integrity.json` | 63 случая и раздел `real`: счётчик экипировки 145 → 146, записей лавки 50 → 51, файлов ассетов 3638 → 3639; случай «матрица: счёт строкой» теперь ставит строку `"146"` | выгрузка Rust; `real` — отчёт `tools/verify-content-integrity.mjs` |
 
-Литералы теста `sk-items/tests/item_catalog.rs` (число записей и список лавки)
-обновлены вместе с каталогом.
+Литералы тестов `sk-items/tests/item_catalog.rs` (число записей и список лавки) и
+`sk-items-life/tests/content_integrity.rs` (146 записей, 51 в лавке) обновлены
+вместе с каталогом.
 
 ### Слом барьера решением отряда (Р17, 30 ноября)
 

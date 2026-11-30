@@ -297,9 +297,9 @@ fn real_project_report_matches_js() {
         json!({ "species_options": 15, "backgrounds": 13, "classes_with_starter_equipment": 12, "species_choice_groups": 10, "starter_choice_groups": 37, "bonus_source": "species" })
     );
     assert_eq!(integrity["character_creation_catalogs"]["srd_5_2_1"]["bonus_source"], "background");
-    assert_eq!(integrity["item_catalog"], json!({ "entries": 145, "shop_entries": 50 }));
+    assert_eq!(integrity["item_catalog"], json!({ "entries": 146, "shop_entries": 51 }));
     let category = |id: &str| integrity["coverage"].as_array().expect("покрытие").iter().find(|entry| entry["id"] == id).cloned().expect("категория");
-    assert_eq!(category("equipment")["count"], 145);
+    assert_eq!(category("equipment")["count"], 146);
     assert_eq!(category("feats")["coverage"], "missing");
 
     // Гейт выпуска закрыт, пока права и обязательное покрытие не решены.
