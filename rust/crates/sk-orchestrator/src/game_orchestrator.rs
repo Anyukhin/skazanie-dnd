@@ -43,7 +43,7 @@ use sk_agents::free_action_outcomes as outcomes;
 use sk_agents::lore_voice::LoreVoice;
 use sk_agents::narrator::{deterministic_narration, narrator_response_plan, verify_narrator_craft, Narrator, NarratorError, ProgressCallback, RenderOptions, NARRATOR_PROMPT_VERSION, NARRATOR_RECENT_TEXT_LIMIT};
 use sk_agents::npc_social_controller::NpcSocialController;
-use sk_agents::spell_out_of_combat::{cast_command as spell_cast_command, cast_narration as spell_cast_narration, named_cast_out_of_combat, no_magic_answer as spell_no_magic_answer, precheck as spell_precheck, refusal_text as spell_refusal_text, spell_with_assault_question};
+use sk_agents::spell_out_of_combat::{cast_command as spell_cast_command, cast_narration as spell_cast_narration, named_cast_out_of_combat, no_magic_answer as spell_no_magic_answer, precheck as spell_precheck, refusal_text as spell_refusal_text, ritual_check_open_text as spell_ritual_check_open_text, spell_with_assault_question};
 use sk_agents::player_request_router::{answer_known_lore, answer_table_question, KnownLoreOptions};
 use sk_agents::question_answers;
 use sk_agents_base::llm_client::{current_model_attempt_trace, with_model_attempt_trace};
@@ -333,6 +333,11 @@ pub trait TurnRollRegistry: CheckRegistry {
     fn invalidate_check(&self, check_id: &str, options: &Value) -> OrchestratorResult<bool>;
     /// `invalidateProposal(proposalId, { campaignId, actorId, reason })`.
     fn invalidate_proposal(&self, proposal_id: &str, options: &Value) -> OrchestratorResult<bool>;
+    /// `hasOpenCheck({ campaignId, stateVersion })`: открыта ли проверка героя
+    /// (ритуал Р13 её не обходит). Реестр без этого вопроса — проверок нет.
+    fn has_open_check(&self, _options: &Value) -> OrchestratorResult<bool> {
+        Ok(false)
+    }
 }
 
 impl TurnRollRegistry for Mutex<RollRegistry> {
@@ -347,6 +352,10 @@ impl TurnRollRegistry for Mutex<RollRegistry> {
     fn invalidate_proposal(&self, proposal_id: &str, options: &Value) -> OrchestratorResult<bool> {
         lock(self).invalidate_proposal(&Value::String(proposal_id.into()), options).map_err(roll_registry_error)
     }
+
+    fn has_open_check(&self, options: &Value) -> OrchestratorResult<bool> {
+        lock(self).has_open_check(options).map_err(roll_registry_error)
+    }
 }
 
 impl TurnRollRegistry for RefCell<RollRegistry> {
@@ -360,6 +369,10 @@ impl TurnRollRegistry for RefCell<RollRegistry> {
 
     fn invalidate_proposal(&self, proposal_id: &str, options: &Value) -> OrchestratorResult<bool> {
         self.borrow_mut().invalidate_proposal(&Value::String(proposal_id.into()), options).map_err(roll_registry_error)
+    }
+
+    fn has_open_check(&self, options: &Value) -> OrchestratorResult<bool> {
+        self.borrow_mut().has_open_check(options).map_err(roll_registry_error)
     }
 }
 
@@ -4947,7 +4960,13 @@ impl GameOrchestrator {
                 (Some(cast), _) => {
                     let command = list(plan.get("proposed_commands")).first().cloned().unwrap_or(Value::Null);
                     let refused = |text: String, code: String| Some((text, json!({ "spell_id": cast.spell_id, "code": code })));
+                    // Ритуал идёт десять минут: открытую проверку героя он не обходит.
+                    let open_check = match self.roll_registry.as_ref().filter(|_| cast.ritual) {
+                        Some(registry) => registry.has_open_check(&json!({ "campaignId": campaign_id, "stateVersion": authoritative_state.get("state_version").cloned().unwrap_or(Value::Null) }))?,
+                        None => false,
+                    };
                     match spell_precheck(cast, authoritative_state.value(), &player_id) {
+                        _ if open_check => refused(spell_ritual_check_open_text(&cast.name), "RITUAL_CHECK_OPEN".into()),
                         Some(text) => refused(text, "SPELL_DETAIL_REQUIRED".into()),
                         None => match self.rules_engine.validate_normalized(&command, &authoritative_state, &rules_context) {
                             Ok(_) => None,

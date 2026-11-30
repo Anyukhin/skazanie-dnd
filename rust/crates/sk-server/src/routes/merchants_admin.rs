@@ -252,7 +252,9 @@ fn shop_proposal(core: &GameCore, campaign_id: &str, room: &Room, body: &Value) 
     if let Some(intent) = body.get("director_intent").filter(|intent| !intent.is_null()) {
         input.insert("director_intent".into(), intent.clone());
     }
-    sk_economy::shop_assembler::assemble_shop(Some(&Value::Object(input))).map_err(|error| Failure::new(error.message, Some(&error.code)))
+    // Постоянный товар места сценария (Р13) — по месту текущей сцены.
+    let staples = sk_scenario::campaign_scenario::scenario_shop_staples(&authoritative, &sk_scenario::campaign_scenario::scenario_location_id(&authoritative));
+    sk_economy::shop_assembler::assemble_shop_with_staples(Some(&Value::Object(input)), &staples).map_err(|error| Failure::new(error.message, Some(&error.code)))
 }
 
 async fn assemble_try(ctx: &mut RouteCtx, admin: Value, campaign_id: String) -> Result<Value, Caught> {

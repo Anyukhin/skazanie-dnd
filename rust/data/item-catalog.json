@@ -9806,6 +9806,74 @@
   "enemy_loadout_eligible": false,
   "corpse_loot_eligible": true
  },
+ "srd_5_2_1:material-pearl-100gp": {
+  "catalog_id": "srd_5_2_1:material-pearl-100gp",
+  "source_url": "https://www.dnd.su/spells/210-identify/",
+  "source_urls": [
+   "https://www.dnd.su/spells/210-identify/"
+  ],
+  "source_version": "D&D 5e 2014 spell card · dnd.su",
+  "secondary_source_url": "https://www.dndbeyond.com/sources/dnd/basic-rules-2014/spellcasting",
+  "license": "ORIGINAL-PARAPHRASE",
+  "attribution": "Краткая формулировка материального компонента — самостоятельный парафраз карточки заклинания D&D 5e 2014; источник: dnd.su.",
+  "display_name": "Жемчужина",
+  "name": "Жемчужина",
+  "manifest_section": "spell-material",
+  "description": "Жемчужина стоимостью не менее 100 зм с пером совы — материальный компонент заклинания «Опознание»; заклинание её не расходует.",
+  "category": "material-component",
+  "type": "other",
+  "price_cp": 10000,
+  "base_price_cp": 10000,
+  "weight": 0,
+  "lifecycle": {
+   "equippable": false,
+   "equip_slot": null,
+   "transferable": true,
+   "stackable": false
+  },
+  "equip": null,
+  "combat": null,
+  "use": null,
+  "attunement": {
+   "required": false
+  },
+  "charges": null,
+  "recharge": null,
+  "crafting": {
+   "implemented": false,
+   "hooks": []
+  },
+  "material_component": {
+   "kind": "pearl",
+   "value_cp": 10000,
+   "spell_ids": [
+    "identify"
+   ]
+  },
+  "mechanics_status": "partial",
+  "limitation": "Наличие настоящего компонента проверяется по каталогу экземпляра; расходование порции выполняет обработчик заклинания после успешной проверки.",
+  "availability": {
+   "shop": true,
+   "loot": false,
+   "magic_loot": false,
+   "crafting": false
+  },
+  "source_page": 1,
+  "provenance": {
+   "source_url": "https://www.dnd.su/spells/210-identify/",
+   "source_urls": [
+    "https://www.dnd.su/spells/210-identify/"
+   ],
+   "source_version": "D&D 5e 2014 spell card · dnd.su",
+   "secondary_source_url": "https://www.dndbeyond.com/sources/dnd/basic-rules-2014/spellcasting",
+   "license": "ORIGINAL-PARAPHRASE",
+   "attribution": "Краткая формулировка материального компонента — самостоятельный парафраз карточки заклинания D&D 5e 2014; источник: dnd.su.",
+   "source_ref": "dndsu:spell:identify",
+   "source_page": 1
+  },
+  "enemy_loadout_eligible": false,
+  "corpse_loot_eligible": true
+ },
  "srd_5_2_1:longsword-plus-1": {
   "catalog_id": "srd_5_2_1:longsword-plus-1",
   "source_url": "https://media.dndbeyond.com/compendium-images/srd/5.2/SRD_CC_v5.2.1.pdf",

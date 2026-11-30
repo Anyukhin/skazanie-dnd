@@ -258,6 +258,8 @@ const SHOP_IDS: &[&str] = &[
     "srd_5_2_1:material-circle-of-death-500gp",
     "srd_5_2_1:material-summon-fiend-600gp",
     "srd_5_2_1:material-diamond-dust-100gp",
+    // Р13: жемчужина для «Опознания» — у торговцев (запись дополнена на Rust).
+    "srd_5_2_1:material-pearl-100gp",
 ];
 
 /// Магическая добыча открыта **отдельным** списком, а не редкостью и не фактом

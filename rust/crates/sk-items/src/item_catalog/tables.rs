@@ -1470,6 +1470,18 @@ pub(super) fn spell_material_components() -> Vec<Value> {
             "sourceUrls": ["https://www.dnd.su/spells/39-greater-restoration/", "https://www.dnd.su/spells/129-stoneskin/"],
             "stackable": true,
         }),
+        // Решение владельца Р13 (30 ноября): компонент «Опознания» в D&D 2014.
+        // Записи JS у неё нет — каталог дополнен уже на Rust. Заклинание её
+        // не расходует; перо совы цены не имеет и входит в ту же запись.
+        json!({
+            "id": "pearl-100gp",
+            "spellIds": ["identify"],
+            "kind": "pearl",
+            "costCp": 10000,
+            "name": "Жемчужина",
+            "description": "Жемчужина стоимостью не менее 100 зм с пером совы — материальный компонент заклинания «Опознание»; заклинание её не расходует.",
+            "sourceUrl": "https://www.dnd.su/spells/210-identify/",
+        }),
     ]
 }
 

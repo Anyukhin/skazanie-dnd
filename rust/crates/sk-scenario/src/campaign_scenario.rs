@@ -464,6 +464,31 @@ fn validate_encounter_table(table: &Value, at: &str) -> Result<(), String> {
 
 /// Структура сценария. Ссылки на места и NPC мира проверяет тест каталога —
 /// здесь только форма, чтобы модуль не зависел от каталога миров.
+/// Постоянный товар лавки места (`shop_staples`, решение владельца Р13):
+/// непустой список `{ catalog_id, quantity }`, id — запись каталога
+/// предметов, открытая лавкам, количество 1–20, без повторов.
+fn validate_shop_staples(staples: &Value, at: &str) -> Result<(), String> {
+    let Value::Array(entries) = staples else {
+        return invalid(format!("{at}: shop_staples — список"));
+    };
+    if entries.is_empty() {
+        return invalid(format!("{at}: shop_staples — пустой список"));
+    }
+    let mut seen = HashSet::new();
+    for entry in entries {
+        let catalog_id = js::s(field(Some(entry), "catalog_id"));
+        let in_shop = sk_items::item_catalog::ITEM_SHOP_CATALOG_IDS.contains(&catalog_id.as_str());
+        if !in_shop || !seen.insert(catalog_id.clone()) {
+            return invalid(format!("{at}: shop_staples — {catalog_id} не товар каталога лавок или повтор"));
+        }
+        let quantity = field(Some(entry), "quantity");
+        if !safe_int(quantity) || !(1.0..=20.0).contains(&num(quantity)) {
+            return invalid(format!("{at}: shop_staples — количество {catalog_id} от 1 до 20"));
+        }
+    }
+    Ok(())
+}
+
 fn validate_scenario(scenario: &Value) -> Result<(), String> {
     if !matches!(scenario, Value::Object(_) | Value::Array(_)) {
         return invalid("запись должна быть объектом");
@@ -506,6 +531,9 @@ fn validate_scenario(scenario: &Value) -> Result<(), String> {
         }
         if let Some(table) = field(encounter, "table").filter(|value| !value.is_null()) {
             validate_encounter_table(table, &format!("{sid}/{id}"))?;
+        }
+        if let Some(staples) = field(location, "shop_staples") {
+            validate_shop_staples(staples, &format!("{sid}/{id}"))?;
         }
         for npc in array(field(location, "npcs")) {
             let npc = Some(npc);
@@ -935,6 +963,15 @@ pub fn scenario_scene_args(state: &Value, scene_args: &Value) -> Value {
     }
     insert_raw(&mut result, "hook", card.get("objective"));
     Value::Object(result)
+}
+
+/// Постоянный товар лавки места сценария (`shop_staples`, Р13):
+/// `(catalog_id, штук)`; у места без поля и у кампании без сценария — пусто.
+pub fn scenario_shop_staples(state: &Value, location_id: &str) -> Vec<(String, i64)> {
+    let Some(card) = campaign_scenario(state).and_then(|scenario| location_card(scenario, &head(&squash(location_id), 120))) else {
+        return Vec::new();
+    };
+    array(card.get("shop_staples")).iter().map(|entry| (string_of(entry.get("catalog_id")), num(entry.get("quantity")) as i64)).collect()
 }
 
 /// NPC сценария в карточке места — собеседники, которых нет в каталоге мира

@@ -378,8 +378,13 @@ fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
     let actor = sk_core::game::find_actor(&state, &actor_id).cloned();
     let from = crate::tactical_geometry::actor_point(&state, &actor_id);
     let ruleset_options = json!({ "rulesetId": state.get("ruleset_id").cloned().unwrap_or(Value::Null) });
+    // Ритуал (Р13): признак проверен в `validate::spell`; здесь — без ячейки
+    // и на 10 минут дольше.
+    let ritual = crate::spells::ritual::requested(&r.command);
     let raw_spell = if sk_combat_content::combat_spells::monster_spellcasting_for(actor.as_ref()).is_some() {
         sk_combat_content::combat_spells::monster_combat_spell_for(actor.as_ref(), r.command.get("spell_id"), Some(&ruleset_options))
+    } else if ritual {
+        crate::spells::ritual::ritual_spell_for(actor.as_ref(), r.command.get("spell_id"), Some(&ruleset_options))
     } else {
         sk_combat_content::combat_spells::combat_spell_for(actor.as_ref(), r.command.get("spell_id"), Some(&ruleset_options))
     };
@@ -397,12 +402,14 @@ fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
     let combat = sk_core::game::combat(&state).clone();
     let combat_active = js::truthy(combat.get("active"));
     let actor_targets = json!([actor_id]);
-    if !combat_active && field(&spell, "actionType").and_then(Value::as_str) == Some("long_cast") {
+    if !combat_active && (ritual || field(&spell, "actionType").and_then(Value::as_str) == Some("long_cast")) {
         let existing = at(sk_core::game::mechanics(&state).get("concentration"), &actor_id);
         if let Some(effect_id) = at(existing, "effect_id").filter(|value| js::truthy(Some(value))) {
-            r.push_ruled(&[rule_ids::CONCENTRATION], "ConcentrationEnded", json!({ "reason": "long-cast-started", "effect_id": effect_id }), actor_targets.clone());
+            let reason = if ritual { "ritual-cast-started" } else { "long-cast-started" };
+            r.push_ruled(&[rule_ids::CONCENTRATION], "ConcentrationEnded", json!({ "reason": reason, "effect_id": effect_id }), actor_targets.clone());
         }
-        let minutes = crate::core::casting_time_minutes(field(&spell, "castingTime"));
+        let extra = if ritual { crate::spells::ritual::RITUAL_EXTRA_MINUTES } else { 0.0 };
+        let minutes = crate::core::casting_time_minutes(field(&spell, "castingTime")) + extra;
         if minutes > 0.0 {
             let source = r.command_with_rules(&[rule_ids::RESOURCE]);
             r.append_world_time_consequences(&source, Some(&js::num(minutes)), Some(&json!("minute")), crate::resolve::world_time::TimeAdvanceOptions::default())?;
@@ -441,7 +448,7 @@ fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
     let effect_id = format!("{spell_id}:{}", template(command.get("command_id")));
     let component_events = crate::spells::components::spell_component_cost_events(&state, &command, Some(&spell), &r.context)?;
     r.events.extend(component_events);
-    let spent_slot_resource = if r.context.truthy("additionalBeam") || r.context.truthy("readiedRelease") {
+    let spent_slot_resource = if ritual || r.context.truthy("additionalBeam") || r.context.truthy("readiedRelease") {
         None
     } else {
         nn(command.get("spell_slot_resource")).or_else(|| field(&spell, "slotResource")).cloned()
@@ -554,6 +561,9 @@ fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
     }
     if additional_or_readied {
         payload.insert("economy_consumed".into(), Value::Bool(false));
+    }
+    if ritual {
+        payload.insert("ritual".into(), Value::Bool(true));
     }
     put(&mut payload, "level", field(&spell, "level"));
     put(&mut payload, "slot_level", nn(command.get("slot_level")).or_else(|| field(&spell, "level")));
