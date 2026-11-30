@@ -682,6 +682,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .board-canvas { display: block; width: 100%; height: 100%; }
 .board-effects-canvas { position: absolute; z-index: 9; inset: 0; display: block; width: 100%; height: 100%; pointer-events: none; }
 .animation-ghosted { opacity: 0 !important; }
+.animation-acting { filter: drop-shadow(0 0 6px rgba(243, 207, 134, .95)) drop-shadow(0 0 2px rgba(243, 207, 134, .95)); z-index: 6; }
+.enemy-token.animation-acting { filter: drop-shadow(0 0 6px rgba(255, 143, 122, .95)) drop-shadow(0 0 2px rgba(255, 143, 122, .95)); }
 .board-animation-skip { position: absolute; z-index: 10; top: 8px; right: 8px; min-height: 26px; padding: 0 9px; border: 1px solid color-mix(in srgb, var(--text2) 7.6%, var(--acc2) 30.4%); border-radius: 5px; background: color-mix(in srgb, var(--rail-bg) 90%, transparent); color: color-mix(in srgb, var(--text) 55%, var(--acc)); font: 700 var(--fs-xs) var(--f-ui); letter-spacing: .04em; transform: scale(var(--counter-scale, 1)); transform-origin: top right; box-shadow: 0 5px 14px rgba(0,0,0,.4); }
 .board-animation-skip:hover { border-color: rgba(230,180,111,.7); background: color-mix(in srgb, var(--rail-bg) 75.2%, var(--acc) 18.8%); color: #f0cca0; }
 .board-cells { position: absolute; inset: 0; display: grid; pointer-events: none; }
@@ -1229,6 +1231,38 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .message.system .message-meta strong { color: color-mix(in srgb, var(--spent) 55%, var(--text2)); font: 700 var(--fs-xs) var(--f-ui); letter-spacing: .04em; }
 .message.system .message-meta time { color: color-mix(in srgb, var(--well) 70%, var(--text)); font-size: var(--fs-xs); }
 .message.system .message-body p { color: color-mix(in srgb, var(--panel) 50%, var(--text)); font: var(--fs-sm)/1.4 var(--f-ui); }
+/* Бросок под строкой боя (задача И1). Строка хода с костями не гасится, как
+   прочие системные: это главное, что игрок читает в бою. Числа — табличные,
+   чтобы итоги соседних строк стояли столбиком. */
+.message.system.with-beats { opacity: 1; }
+.combat-beat-plates { display: grid; gap: 3px; margin-top: 4px; }
+.battle-roll { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; max-width: 100%; margin-top: 3px; padding: 3px 8px; border-left: 2px solid color-mix(in srgb, var(--panel) 40%, var(--text2)); border-radius: 0 4px 4px 0; background: rgba(255,255,255,.035); color: color-mix(in srgb, var(--panel) 30%, var(--text)); font: var(--fs-xs)/1.45 var(--f-ui); font-variant-numeric: tabular-nums; }
+.battle-roll.hit, .battle-roll.success { border-left-color: #7fae7a; }
+.battle-roll.crit { border-left-color: #e2b65a; }
+.battle-roll.miss, .battle-roll.failure { border-left-color: #b9685d; }
+.battle-roll-formula { display: inline-flex; align-items: baseline; gap: 4px; white-space: nowrap; }
+.battle-roll-formula svg { align-self: center; color: color-mix(in srgb, var(--text2) 60%, var(--acc)); }
+.battle-roll-die { color: var(--text2); }
+.battle-roll-formula b.kept { color: var(--text); font-weight: 700; }
+.battle-roll-formula b.dropped { color: var(--text2); font-weight: 400; text-decoration: line-through; }
+.battle-roll-formula strong { color: var(--text); }
+.battle-roll-against { color: var(--text2); white-space: nowrap; }
+.battle-roll em { font-style: normal; font-weight: 700; white-space: nowrap; }
+.battle-roll.hit em, .battle-roll.success em { color: #9fcf98; }
+.battle-roll.crit em { color: #f0c96d; }
+.battle-roll.miss em, .battle-roll.failure em { color: #e09586; }
+.battle-roll-damage { color: #e6a58f; white-space: nowrap; }
+.battle-roll-mode { flex-basis: 100%; color: var(--text2); font-size: var(--fs-xxs, var(--fs-xs)); }
+/* Ход врагов по существам: имя — своей строкой и цветом стороны, поступки под ним. */
+.combat-beats { display: grid; gap: 6px; margin: 4px 0 0; padding: 0; list-style: none; }
+.combat-beat { display: grid; gap: 2px; padding-left: 8px; border-left: 2px solid color-mix(in srgb, var(--panel) 50%, var(--text2)); }
+.combat-beat.enemy { border-left-color: #c86c5d; }
+.combat-beat.ally { border-left-color: #7fae7a; }
+.combat-beat-name { color: var(--text); font: 700 var(--fs-sm)/1.3 var(--f-ui); }
+.combat-beat.enemy .combat-beat-name { color: #eaa192; }
+.combat-beat ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.combat-beat ul > li > span { color: color-mix(in srgb, var(--panel) 35%, var(--text)); font: var(--fs-sm)/1.4 var(--f-ui); }
+.combat-beat .battle-roll { margin-top: 2px; }
 /* Врезка «Пока вас не было…». Единственная системная запись, которую не гасят:
    пока отряд спал, мир сделал ход, и пропустить его нельзя. Холодный синий
    отделяет её и от золота рассказчика, и от охры боевых записей — это не

@@ -19,6 +19,8 @@ import { campaignClockLabel, localizedQuestClockLabel } from './desktop-ui.mjs'
 import { journalQuestFocus } from './journal-quests.mjs'
 import { isAutomaticWorldTravel } from './director-decision.mjs'
 import { journalChapterNumber } from './scene-chapter'
+import { BattleRollPlateView, type CombatBeatsView } from './CombatBeats'
+import { battleRollPlate } from './combat-readability'
 import type { AtmosphereSettings } from './atmosphere-audio'
 import type {
   Account, AgentInteraction, AiHealth, AssetPreparationReport, BeastChronicleCard,
@@ -532,8 +534,10 @@ function ChronicleNarrationPreview({ campaignId, connected, messages, visible }:
   ))
 }
 
-export function ChatPanel({ campaignId, connected, messages, isNarrating, interaction, scenarioChoices, players, typingActorIds, currentPlayerId, canAct, combatActive, suggestedActions, sceneKey, onVote, onAbstain, onRollInteraction, onContinueInteraction, onScenarioChoice, onWhy, onSpeak }: {
+export function ChatPanel({ campaignId, connected, messages, isNarrating, interaction, scenarioChoices, players, typingActorIds, currentPlayerId, canAct, combatActive, suggestedActions, sceneKey, onVote, onAbstain, onRollInteraction, onContinueInteraction, onScenarioChoice, onWhy, onSpeak, combatBeatsFor }: {
   campaignId: string; connected: boolean; messages: ReturnType<typeof useGameSession>['state']['messages']; isNarrating: boolean; interaction?: AgentInteraction | null; scenarioChoices?: ScenarioChoice[]; players: Player[]; typingActorIds: string[]; currentPlayerId: string; canAct: boolean; combatActive: boolean; suggestedActions: Array<{ id: string; text: string }>; sceneKey: string; onVote: (optionId: string) => void; onAbstain: () => void; onRollInteraction: () => void; onContinueInteraction: () => void; onScenarioChoice?: (choice: ScenarioChoice) => void; onWhy: () => void; onSpeak?: ((text: string) => void) | null
+  /** Записи боя под строкой летописи: плашки бросков и строки по существам (`combatBeatsView`). */
+  combatBeatsFor?: (messageId: string) => CombatBeatsView | null
 }) {
   const endRef = useRef<HTMLDivElement>(null)
   const messagesRef = useRef<HTMLDivElement>(null)
@@ -663,11 +667,19 @@ export function ChatPanel({ campaignId, connected, messages, isNarrating, intera
           <LetterChronicleEntry key={message.id} card={message.letter} timestamp={message.timestamp} />
         ) : message.beast ? (
           <BeastChronicleEntry key={message.id} card={message.beast} timestamp={message.timestamp} />
-        ) : (
-          <article key={message.id} className={`message ${message.speaker}`}>
+        ) : (() => {
+          // Ход врагов одной строкой сервера раскладывается по существам из
+          // записей боя; строка одного деятеля остаётся текстом с плашкой броска.
+          // Текст рассказчика (начало боя, критический удар) не заменяется:
+          // строки по существам встают под ним.
+          const beats = message.speaker === 'player' ? null : combatBeatsFor?.(message.id) ?? null
+          const replacesText = Boolean(beats?.replacesText) && message.speaker === 'system'
+          return (
+          <article key={message.id} className={`message ${message.speaker}${beats ? ' with-beats' : ''}`}>
             <div className="message-body">
               <ChronicleMessageMeta message={message} />
-              <p>{chronicleMessageText(message.text)}</p>
+              {!replacesText && <p>{chronicleMessageText(message.text)}</p>}
+              {beats?.node}
               {/* Ставки: что проверялось, против какой СЛ и чем грозил провал.
                   Сервер считал их и раньше, но игрок их не видел. */}
               {message.stakes?.difficulty != null && (
@@ -695,7 +707,8 @@ export function ChatPanel({ campaignId, connected, messages, isNarrating, intera
               )}
             </div>
           </article>
-        ))}
+          )
+        })())}
         <ChronicleNarrationPreview key={campaignId} campaignId={campaignId} connected={connected} messages={messages} visible={chronicleMatchesFilter('narrator', filter)} />
         {typingActorIds.length > 0 && <div className="typing player-typing"><span /><span /><span /> {typingActorIds.map((actorId) => players.find((player) => player.id === actorId)?.character ?? actorId).join(', ')} формулирует намерение…</div>}
         {isNarrating && <div className="typing"><span /><span /><span /> Рассказчик меняет мир…</div>}
@@ -867,7 +880,8 @@ export function JournalView({ state, onAbandonQuest, onAcceptQuest, questBusy = 
             <header><Swords size={15} /><strong>Боевая хроника</strong><span>{battleLog.length}</span></header>
             {battleLog.map((event) => <article className="combat-journal-entry" key={event.id}>
               <i>{event.round ?? event.sceneTurn ?? '·'}</i>
-              <div><small>{event.type === 'attack' ? 'Атака' : event.type === 'move' ? 'Перемещение' : event.type === 'turn-end' ? 'ХОД' : event.type === 'npc-item' ? 'СНАРЯЖЕНИЕ' : event.type.startsWith('death-save') || event.type === 'hero-stabilized' ? 'Судьба героя' : event.type.startsWith('concentration-') ? 'Концентрация' : 'Бой'}</small><p>{battleEventText(state, event)}</p></div>
+              <div><small>{event.type === 'attack' ? 'Атака' : event.type === 'move' ? 'Перемещение' : event.type === 'turn-end' ? 'ХОД' : event.type === 'npc-item' ? 'СНАРЯЖЕНИЕ' : event.type.startsWith('death-save') || event.type === 'hero-stabilized' ? 'Судьба героя' : event.type.startsWith('concentration-') ? 'Концентрация' : 'Бой'}</small><p>{battleEventText(state, event)}</p>
+                {(() => { const plate = battleRollPlate(event); return plate ? <BattleRollPlateView plate={plate} /> : null })()}</div>
             </article>)}
           </section>}
         </div>

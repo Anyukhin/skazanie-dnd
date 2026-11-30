@@ -36,6 +36,7 @@ import { actorPresentationCenter, boardCameraKey } from './tactical-ui'
 import { moveDifficultPath, moveReachFill, moveReachOutline, moveRoutePath, type BoardMovePreview } from './move-preview'
 import { cellAt, revealedAt } from './tactical-map-client'
 import type { CombatAudio } from './combat-audio'
+import { cueActorId, paceCombatCuesPerActor, unseenBattleLogSuffix } from './combat-readability'
 import { BoardMiniMap, useMinimapPreference } from './hud-parts'
 import { Crosshair, Map as MapIcon } from 'lucide-react'
 import './tactical-board.css'
@@ -672,6 +673,7 @@ function TacticalBoard2D({
   const previousConditionKeys = useRef(new Set(conditionEntries))
   const initialBattleCues = useRef(combatAnimationCuesFromBattleLog(battleLog ?? []))
   const seenAnimationIds = useRef(new Set(initialBattleCues.current.map((cue) => cue.id)))
+  const seenBattleEventIds = useRef(new Set((battleLog ?? []).map((event) => event.id)))
   const processedVisualBatches = useRef(new Set(visualBatch ? [visualBatch.id] : []))
   const [animationQueue, setAnimationQueue] = useState<CombatAnimationCue[]>([])
   const [activeAnimation, setActiveAnimation] = useState<CombatAnimationCue | null>(null)
@@ -866,8 +868,32 @@ function TacticalBoard2D({
     // после возврата уже подтверждённые ходы не должны проигрываться заново.
     if (!fresh.length || (typeof document !== 'undefined' && document.hidden)) return
     if (animationsEnabled === false && (!combatAudio || combatAudio.getSettings().muted)) return
-    setAnimationQueue((current) => [...current, ...fresh].slice(-COMBAT_ANIMATION_QUEUE_LIMIT))
+    // Ход врага или NPC на поле — не дольше ~1,2 с; свой ход героя не сжимается.
+    const paced = paceCombatCuesPerActor(fresh, (actorId) => animationActorsRef.current.find((actor) => actor.id === actorId)?.kind !== 'hero')
+    setAnimationQueue((current) => [...current, ...paced].slice(-COMBAT_ANIMATION_QUEUE_LIMIT))
   }, [animationsEnabled, combatAudio])
+
+  // Любая клавиша или щелчок вне доски сразу дают конечное состояние показа.
+  // Событие не гасится: ввод идёт своим путём. Щелчок по самой доске ловит
+  // onClickCapture ниже, как и раньше.
+  const animationShowing = animationsEnabled !== false && activeAnimation !== null
+  useEffect(() => {
+    if (!animationShowing || typeof window === 'undefined') return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Shift' || event.key === 'Control' || event.key === 'Alt' || event.key === 'Meta') return
+      skipAnimations()
+    }
+    const onPointer = (event: PointerEvent) => {
+      if (frameRef.current?.parentElement?.contains(event.target as Node)) return
+      skipAnimations()
+    }
+    window.addEventListener('keydown', onKey, true)
+    window.addEventListener('pointerdown', onPointer, true)
+    return () => {
+      window.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('pointerdown', onPointer, true)
+    }
+  }, [animationShowing, skipAnimations])
 
   const battleLogKey = (battleLog ?? []).map((event) => `${event.id}:${event.damage ?? ''}:${event.hpAfter ?? ''}`).join('|')
   useEffect(() => {
@@ -875,7 +901,7 @@ function TacticalBoard2D({
       processedVisualBatches.current.add(visualBatch.id)
       enqueueAnimations(combatAnimationCuesFromEvents(visualBatch.events))
     }
-    enqueueAnimations(combatAnimationCuesFromBattleLog(battleLog ?? []))
+    enqueueAnimations(combatAnimationCuesFromBattleLog(unseenBattleLogSuffix(battleLog ?? [], seenBattleEventIds.current)))
   }, [battleLogKey, enqueueAnimations, visualBatch?.id])
 
   useEffect(() => {
@@ -916,6 +942,7 @@ function TacticalBoard2D({
         for (const cue of combatAnimationCuesFromEvents(batch.events)) seenAnimationIds.current.add(cue.id)
       }
       for (const cue of combatAnimationCuesFromBattleLog(latestBattleLogRef.current)) seenAnimationIds.current.add(cue.id)
+      unseenBattleLogSuffix(latestBattleLogRef.current, seenBattleEventIds.current)
       previousConditionKeys.current = new Set(latestConditionKeysRef.current)
     }
     const onVisibilityChange = () => {
@@ -1015,6 +1042,61 @@ function TacticalBoard2D({
     return center
   }
 
+  /** Кто сейчас действует: кольцо вокруг шайбы и имя над ней, пока идёт его показ. */
+  const drawActingMark = (context: CanvasRenderingContext2D, center: BoardPoint, cellSize: number, actorId: string) => {
+    const actor = actorAt(actorId)
+    const ring = actor?.kind === 'enemy' ? '#ff8f7a' : actor?.kind === 'hero' ? '#f3cf86' : '#d9d0b8'
+    const radius = Math.max(9, cellSize * .4)
+    context.save()
+    context.beginPath()
+    context.arc(center.x, center.y, radius, 0, Math.PI * 2)
+    context.lineWidth = Math.max(2, cellSize * .06)
+    context.strokeStyle = ring
+    context.shadowBlur = cellSize * .25
+    context.shadowColor = ring
+    context.stroke()
+    context.shadowBlur = 0
+    const label = String(actor?.label ?? '').trim()
+    if (label) {
+      context.font = `800 ${Math.max(12, Math.round(cellSize * .27))}px 'Alegreya Sans', sans-serif`
+      context.textAlign = 'center'
+      context.textBaseline = 'bottom'
+      const y = center.y - radius - Math.max(3, cellSize * .06)
+      context.lineWidth = Math.max(3, cellSize * .07)
+      context.strokeStyle = 'rgba(18, 12, 9, .95)'
+      context.strokeText(label, center.x, y)
+      context.fillStyle = ring
+      context.fillText(label, center.x, y)
+    }
+    context.restore()
+  }
+
+  /** Путь шага: пунктир по клеткам маршрута и отметка конечной клетки. */
+  const drawRouteTrail = (context: CanvasRenderingContext2D, route: readonly BoardPoint[], cellSize: number, actorId: string, revealed: (point: BoardPoint) => boolean) => {
+    const points = route.filter(revealed)
+    if (points.length < 2) return
+    const actor = actorAt(actorId)
+    const color = actor?.kind === 'enemy' ? 'rgba(255, 143, 122, .75)' : 'rgba(243, 207, 134, .75)'
+    context.save()
+    context.beginPath()
+    points.forEach((point, index) => {
+      const at = { x: (point.x + .5) * cellSize, y: (point.y + .5) * cellSize }
+      if (index === 0) context.moveTo(at.x, at.y)
+      else context.lineTo(at.x, at.y)
+    })
+    context.setLineDash([cellSize * .16, cellSize * .12])
+    context.lineWidth = Math.max(2, cellSize * .07)
+    context.lineCap = 'round'
+    context.strokeStyle = color
+    context.stroke()
+    context.setLineDash([])
+    const last = points[points.length - 1]
+    context.beginPath()
+    context.arc((last.x + .5) * cellSize, (last.y + .5) * cellSize, cellSize * .2, 0, Math.PI * 2)
+    context.stroke()
+    context.restore()
+  }
+
   const drawFloatingText = (
     context: CanvasRenderingContext2D,
     position: BoardPoint,
@@ -1054,6 +1136,12 @@ function TacticalBoard2D({
     const ghosted = [...(frameRef.current?.querySelectorAll<HTMLElement>('[data-actor-id]') ?? [])]
       .filter((element) => ghostIds.includes(String(element.dataset.actorId)))
     ghosted.forEach((element) => element.classList.add('animation-ghosted'))
+    // Заклинание и прочие реплики, где фигурка стоит на месте: её жетон подсвечен.
+    const actingId = animationsEnabled !== false ? cueActorId(activeAnimation) : null
+    const acting = actingId && !ghostIds.includes(actingId)
+      ? [...(frameRef.current?.querySelectorAll<HTMLElement>('[data-actor-id]') ?? [])].filter((element) => element.dataset.actorId === actingId)
+      : []
+    acting.forEach((element) => element.classList.add('animation-acting'))
 
     const frame = (now: number) => {
       if (cancelled) return
@@ -1111,8 +1199,10 @@ function TacticalBoard2D({
           x: from.x + (to.x - from.x) * local,
           y: from.y + (to.y - from.y) * local,
         }
+        drawRouteTrail(context, route, cellSize, activeAnimation.actorId, (point) => revealedAt(scene.map, point.x, point.y))
         if (revealedAt(scene.map, Math.floor(position.x), Math.floor(position.y))) {
-          drawActor(context, position, cellSize, activeAnimation.actorId)
+          const center = drawActor(context, position, cellSize, activeAnimation.actorId)
+          drawActingMark(context, center, cellSize, activeAnimation.actorId)
         }
       } else if (activeAnimation.kind === 'strike') {
         const actor = actorAt(activeAnimation.actorId)
@@ -1143,7 +1233,8 @@ function TacticalBoard2D({
             if (revealedAt(scene.map, x, y)) context.rect(x * cellSize, y * cellSize, cellSize, cellSize)
           }
           context.clip()
-          drawActor(context, { x: from.x + dx / length * lunge, y: from.y + dy / length * lunge }, cellSize, activeAnimation.actorId)
+          const actingCenter = drawActor(context, { x: from.x + dx / length * lunge, y: from.y + dy / length * lunge }, cellSize, activeAnimation.actorId)
+          drawActingMark(context, actingCenter, cellSize, activeAnimation.actorId)
           const angle = Math.atan2(end.y - source.y, end.x - source.x)
           if (projectile && !reduced && phase >= launch && phase < impact) {
             const travel = (phase - launch) / (impact - launch)
@@ -1306,6 +1397,7 @@ function TacticalBoard2D({
       cancelled = true
       cancelAnimationFrame(frameHandle)
       ghosted.forEach((element) => element.classList.remove('animation-ghosted'))
+      acting.forEach((element) => element.classList.remove('animation-acting'))
     }
   }, [activeAnimation, clearEffectsCanvas, prepareEffectsContext])
 
@@ -1555,6 +1647,7 @@ function TacticalBoard2D({
     <div
       className={'map-scroll tactical-scroll ' + (dragging ? 'dragging' : '')}
       data-overview={cellPixels * zoom < 24 ? 'true' : undefined}
+      data-compact-cells={cellPixels * zoom < 38 ? 'true' : undefined}
       data-catalog-revision={modelCatalogRevision}
       data-model-atlas-ready={modelPropAtlas ? 'true' : 'false'}
       data-style-model-atlas-ready={styleModelPropAtlas ? 'true' : 'false'}
