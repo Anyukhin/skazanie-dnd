@@ -14,7 +14,7 @@ use sk_society::free_action_outcome::{COST_ACTIVITIES, COST_KINDS, OUTCOME_COMMA
 use super::Validation;
 use crate::core::{player_actor, same_campaign_party, slice_utf16};
 use crate::pause::{rule, Step};
-use crate::society_helpers::{free_action_hide_difficulty, free_action_observers, free_action_trinket_refusal};
+use crate::society_helpers::{free_action_hide_difficulty, free_action_observers, free_action_scene_take, free_action_scene_take_owned};
 
 /// Источник решения судьи свободного действия.
 const RULING_SOURCE: &str = "free-action-adjudication";
@@ -38,9 +38,9 @@ pub fn check_free_action_outcome(v: &mut Validation<'_>) -> Step {
     }
     let state = v.state;
     let actor_id = js::s(v.command.get("actor_id"));
-    let Some(actor) = player_actor(state, v.command.get("actor_id")).filter(|actor| sk_core::game::is_living_actor(actor)) else {
+    if !player_actor(state, v.command.get("actor_id")).is_some_and(|actor| sk_core::game::is_living_actor(actor)) {
         return Err(rule("Исход действия бывает только у живого героя отряда", "ACTOR_DEFEATED"));
-    };
+    }
     if !same_campaign_party(state, &actor_id) {
         return Err(rule("Исход действия бывает только у героя отряда", "ACTOR_FORBIDDEN"));
     }
@@ -77,21 +77,17 @@ pub fn check_free_action_outcome(v: &mut Validation<'_>) -> Step {
             if skill != "sleight_of_hand" {
                 return Err(rule("Стащить вещь можно только проверкой Ловкости рук", "RULING_SKILL_MISMATCH"));
             }
-            let name = sk_core::text::trim(&js::s(v.command.get("item_name"))).to_string();
-            if name.is_empty() {
-                return Err(rule("Не названо, что именно герой взял", "ITEM_NAME_REQUIRED"));
+            // Со сцены тайком берут только вещь, которую сцена знает: предмет
+            // карты этого места, объявленный переносным в данных сценария. Имя
+            // вещи — подпись из данных; слова заявки вещь не создают.
+            let prop_id = js::s(v.command.get("prop_id"));
+            let Some(take) = (!prop_id.is_empty()).then(|| free_action_scene_take(state, &prop_id)).flatten() else {
+                return Err(rule("Такой вещи здесь на виду нет: тайком берут только то, что лежит в этом месте", "POCKET_ITEM_NOT_IN_SCENE"));
+            };
+            if free_action_scene_take_owned(state, &take) {
+                return Err(rule("Эту вещь отряд уже взял", "OUTCOME_ALREADY_APPLIED"));
             }
-            // Со сцены тайком берут только безделушку без механики: деньги,
-            // ключи, зелья и предметы каталога словами заявки не появляются.
-            if let Some(code) = free_action_trinket_refusal(&name) {
-                return Err(rule("Такой вещи на виду нет: тайком со сцены можно прибрать только мелочь без цены и силы", code));
-            }
-            let item_id = format!("stolen:{}", slice_utf16(&ruling_id, 120));
-            let owned = actor.get("inventory").and_then(Value::as_array).is_some_and(|items| items.iter().any(|item| js::s(item.get("id")) == item_id));
-            if owned {
-                return Err(rule("Эта вещь уже у героя", "OUTCOME_ALREADY_APPLIED"));
-            }
-            json!({ "item_id": item_id, "name": slice_utf16(&name, 80) })
+            json!({ "item_id": take.item_id(), "name": slice_utf16(&take.label, 80), "prop_id": take.prop_id })
         }
         _ => {
             let cost = js::s(v.command.get("cost"));

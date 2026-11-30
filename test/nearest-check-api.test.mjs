@@ -29,11 +29,8 @@ test('незнакомый способ получает карточку бро
   const { say } = await setup(t, 'NEAREST-CHECK')
   const cases = [
     ['Отхожу к двери и подслушиваю, о чём шепчутся маршал и посланница', 'perception'],
-    ['Тайком прячу одно из донесений себе за пазуху', 'sleight-of-hand'],
     ['Ставлю у дверей растяжку из верёвки с колокольчиками', 'survival'],
     ['Хватаю Орена Фаля за грудки и прижимаю к стеллажу', 'intimidation'],
-    // Первая таблица читала это как Скрытность по слову «незаметно»: прячут вещь, а не себя.
-    ['Пока все смотрят на карту, незаметно краду со стола королевскую печать', 'sleight-of-hand'],
     ['Прячусь за высоким стеллажом, чтобы меня никто не видел', 'stealth'],
   ]
   for (const [action, skill] of cases) {
@@ -42,6 +39,16 @@ test('незнакомый способ получает карточку бро
     assert.equal(body.free_action_outcome, 'check_required', `${action}: ${String(body.narration).slice(0, 200)}`)
     assert.equal(body.check?.skill, skill, action)
     assert.equal(body.turn_consumed, false, 'карточка броска ничего не расходует')
+  }
+  // Кража — только вещи, которую знает сцена: печати и донесений в галерее
+  // на карте нет, поэтому ответ приходит без броска и без общего вопроса.
+  // Слово «незаметно» при этом не делает заявку Скрытностью: прячут вещь.
+  for (const action of ['Тайком прячу одно из донесений себе за пазуху', 'Пока все смотрят на карту, незаметно краду со стола королевскую печать']) {
+    const body = await say(action)
+    assert.doesNotMatch(String(body.narration ?? ''), GENERAL_QUESTION, action)
+    assert.match(String(body.narration ?? ''), /здесь на виду нет/u, action)
+    assert.equal(body.check, undefined, `${action}: без броска`)
+    assert.equal(body.turn_consumed, false, action)
   }
 })
 

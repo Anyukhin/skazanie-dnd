@@ -53,6 +53,7 @@
               "inspect_prop_ids": ["astohan-ash-watch:burnt-journal"],
               "inspect_label": "обгоревший журнал",
               "inspect_alias": "журнал",
+              "inspect_portable": true,
               "topic": "обгоревший журнал сборщика налогов",
               "skills": ["investigation", "perception"],
               "clue": "Под обломками караулки — обгоревший журнал сборщика налогов. Последняя ночёвка вычеркнута чужой рукой: «двор у старой мельницы, Редстоуновка»."
@@ -189,6 +190,7 @@
               ],
               "inspect_label": "дневник палача",
               "inspect_alias": "дневник",
+              "inspect_portable": true,
               "topic": "дневник палача в темнице",
               "skills": ["investigation", "history"],
               "clue": "Дневник палача из темницы: казнь Каэлана мечом «Лунный Судья» и страх перед глазами, «что светились даже после удара»."

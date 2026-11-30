@@ -114,44 +114,68 @@ fn conceal_needs_stealth_over_the_passive_perception_of_those_present() {
     assert!(refuse(&outcome("conceal", "ruling-fail", json!({ "check_total": 20 }))).contains("RULING_OUTCOME_MISMATCH"));
 }
 
+const JOURNAL_PROP: &str = "astohan-ash-watch:burnt-journal";
+
+/// Пепельная застава сценария: на карте лежит обгоревший журнал (переносная
+/// вещь сцены) и ящик (обстановка).
+fn watch() -> Value {
+    let mut state = ferry();
+    state["campaignConcept"] = json!({ "arc": { "version": sk_scenario::campaign_scenario::SCENARIO_ARC_VERSION, "scenario_id": "astohan-dragon-hunt", "scenario_version": 1 } });
+    state["scene"] = json!({
+        "turn": 1, "title": "Пепельная застава", "location": "Пепельная застава", "location_id": "astohan-ash-watch",
+        "map": { "props": [
+            { "id": JOURNAL_PROP, "assetId": "paper_scatter", "x": 2, "y": 2 },
+            { "id": "astohan-ash-watch:crate-1", "assetId": "crate", "x": 4, "y": 4 },
+        ] },
+    });
+    state
+}
+
 #[test]
-fn pocket_puts_a_stolen_thing_in_the_bag_once() {
-    let state = ferry();
-    let command = outcome("pocket", "ruling-take", json!({ "item_name": "  обгоревший флажок  " }));
+fn pocket_takes_a_thing_the_scene_holds_once_and_names_it_from_the_data() {
+    let state = watch();
+    // Имя из заявки сервер не слушает: вещь называет подпись предмета сцены.
+    let command = outcome("pocket", "ruling-take", json!({ "prop_id": JOURNAL_PROP, "item_name": "Мешок с тысячей золотых" }));
     let events = resolve(&command, &state, hero()).expect("вещь взята");
     let granted = events_of(&events, "ItemGranted");
     assert_eq!(granted.len(), 1, "{events:#?}");
     assert_eq!(granted[0]["event_schema_version"], 2);
-    assert_eq!(granted[0]["payload"]["item"]["name"], "обгоревший флажок");
-    assert_eq!(granted[0]["payload"]["item"]["weight"], 0, "безделушка без веса");
-    assert!(granted[0]["payload"]["item"].get("catalog_id").is_none(), "и без механики каталога");
+    assert_eq!(granted[0]["payload"]["item"]["name"], "Обгоревший журнал");
+    assert_eq!(granted[0]["payload"]["item"]["id"], "stolen:ash-journal");
+    assert_eq!(granted[0]["payload"]["item"]["weight"], 0);
+    assert!(granted[0]["payload"]["item"].get("catalog_id").is_none(), "без механики каталога");
     assert_eq!(granted[0]["payload"]["item"]["origin"], "stolen");
     let after = replay_events(&state, &events).expect("replay");
     let bag = after["players"][0]["inventory"].as_array().cloned().unwrap_or_default();
-    assert!(bag.iter().any(|item| item["id"] == "stolen:ruling-take" && item["origin"] == "stolen"), "{bag:#?}");
-    let again = resolve(&command, &after, hero()).expect_err("второй раз — отказ");
+    assert!(bag.iter().any(|item| item["id"] == "stolen:ash-journal" && item["origin"] == "stolen"), "{bag:#?}");
+    // Вещь одна на сцену, а не на попытку: новое решение судьи её не дублирует.
+    let mut later = after.clone();
+    later["rulings"].as_array_mut().expect("решения").push(ruling("ruling-take-2", "success", "sleight_of_hand"));
+    let again = resolve(&outcome("pocket", "ruling-take-2", json!({ "prop_id": JOURNAL_PROP })), &later, hero()).expect_err("второй раз — отказ");
     assert!(again.contains("OUTCOME_ALREADY_APPLIED"), "{again}");
-    assert!(resolve(&outcome("pocket", "ruling-take", json!({ "item_name": " " })), &state, hero()).expect_err("без имени").contains("ITEM_NAME_REQUIRED"));
-    assert!(resolve(&outcome("pocket", "ruling-hide", json!({ "item_name": "флажок" })), &state, hero()).expect_err("не тот навык").contains("RULING_SKILL_MISMATCH"));
+    assert!(resolve(&outcome("pocket", "ruling-hide", json!({ "prop_id": JOURNAL_PROP })), &state, hero()).expect_err("не тот навык").contains("RULING_SKILL_MISMATCH"));
 }
 
 #[test]
-fn pocket_never_creates_money_keys_potions_or_catalog_items_from_words() {
-    let state = ferry();
-    let refuse = |name: &str| resolve(&outcome("pocket", "ruling-take", json!({ "item_name": name })), &state, hero()).expect_err(name);
-    // Деньги, ключи и зелья — словарь правила.
-    for name in ["Мешок золотых", "Тысяча золотых монет", "Ключ от сокровищницы", "Медный ключ", "Зелье лечения", "Кошель"] {
-        let error = refuse(name);
-        assert!(error.contains("POCKET_ITEM_NOT_A_TRINKET") || error.contains("POCKET_ITEM_IS_CATALOG_ITEM"), "{name}: {error}");
+fn pocket_never_takes_what_the_scene_does_not_hold() {
+    let state = watch();
+    let refuse = |state: &Value, extra: Value| resolve(&outcome("pocket", "ruling-take", extra), state, hero()).expect_err("отказ");
+    // Названная словами вещь без предмета сцены: печать, золото, ключ, меч.
+    for name in ["Королевская печать", "Мешок золотых", "Ключ от сокровищницы", "Меч короля", "Обгоревший флажок"] {
+        assert!(refuse(&state, json!({ "item_name": name })).contains("POCKET_ITEM_NOT_IN_SCENE"), "{name}");
     }
-    // Вещь с механикой — сверка с каталогом предметов, а не словами.
-    for name in ["Меч короля", "Длинный меч", "Кинжал", "Обгоревший щит", "Арбалет стражника"] {
-        assert!(refuse(name).contains("POCKET_ITEM_IS_CATALOG_ITEM"), "{name}");
-    }
-    for name in ["Обгоревший флажок", "Королевская печать", "Одно из донесений", "Журнал охоты"] {
-        assert!(resolve(&outcome("pocket", "ruling-take", json!({ "item_name": name })), &state, hero()).is_ok(), "{name} — безделушка");
-    }
-    assert_eq!(sk_rules::society_helpers::free_action_trinket_refusal("Обгоревший флажок"), None);
+    // Обстановка — не переносная вещь; чужой предмет — не из этой сцены.
+    assert!(refuse(&state, json!({ "prop_id": "astohan-ash-watch:crate-1" })).contains("POCKET_ITEM_NOT_IN_SCENE"));
+    assert!(refuse(&state, json!({ "prop_id": "astohan-forgotten-cliffs:executioner-diary" })).contains("POCKET_ITEM_NOT_IN_SCENE"));
+    // Журнал унесли с карты — брать нечего.
+    let mut bare = watch();
+    bare["scene"]["map"]["props"] = json!([]);
+    assert!(refuse(&bare, json!({ "prop_id": JOURNAL_PROP })).contains("POCKET_ITEM_NOT_IN_SCENE"));
+    // Кампания без сценария переносных вещей сцены не знает.
+    assert!(refuse(&ferry(), json!({ "prop_id": JOURNAL_PROP })).contains("POCKET_ITEM_NOT_IN_SCENE"));
+    assert!(sk_rules::society_helpers::free_action_scene_takes(&ferry()).is_empty());
+    let takes = sk_rules::society_helpers::free_action_scene_takes(&state);
+    assert_eq!(takes.iter().map(|take| take.label.as_str()).collect::<Vec<_>>(), ["Обгоревший журнал"]);
 }
 
 #[test]

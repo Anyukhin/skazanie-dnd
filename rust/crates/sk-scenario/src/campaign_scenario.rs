@@ -557,6 +557,10 @@ fn validate_scenario(scenario: &Value) -> Result<(), String> {
                         if clean(field(secret, "inspect_label"), 120).is_empty() {
                             return invalid(format!("{sid}/{secret_id}: inspect_label — подпись предмета"));
                         }
+                        // Переносная вещь сцены: её можно тайком взять (план 3.2).
+                        if js::present(field(secret, "inspect_portable")) && !matches!(field(secret, "inspect_portable"), Some(Value::Bool(_))) {
+                            return invalid(format!("{sid}/{secret_id}: inspect_portable — да или нет"));
+                        }
                         for prop_id in ids {
                             let prop_id = clean(Some(prop_id), 200);
                             if !inspect_prop_ids.insert(prop_id.clone()) {
@@ -566,6 +570,8 @@ fn validate_scenario(scenario: &Value) -> Result<(), String> {
                     }
                     _ => return invalid(format!("{sid}/{secret_id}: inspect_prop_ids — непустой список предметов этого места")),
                 }
+            } else if js::present(field(secret, "inspect_portable")) {
+                return invalid(format!("{sid}/{secret_id}: inspect_portable — только у предмета с inspect_prop_ids"));
             }
         }
     }
@@ -1053,6 +1059,9 @@ fn inspection_value(scenario: &Value, secret: &Value, prop_id: &str) -> Option<V
     insert_raw(&mut result, "label", secret.get("inspect_label"));
     let alias = clean(secret.get("inspect_alias"), 120);
     if !alias.is_empty() { result.insert("alias".into(), Value::String(alias)); }
+    if secret.get("inspect_portable").and_then(Value::as_bool) == Some(true) {
+        result.insert("portable".into(), Value::Bool(true));
+    }
     result.insert("prop_id".into(), Value::String(prop_id));
     Some(Value::Object(result))
 }

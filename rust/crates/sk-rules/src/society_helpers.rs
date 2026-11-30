@@ -152,42 +152,72 @@ pub fn free_action_hide_difficulty(state: &Value) -> i64 {
     free_action_observers(state).iter().map(|(_, passive)| *passive).max().unwrap_or(sk_society::free_action_outcome::DEFAULT_PASSIVE_PERCEPTION)
 }
 
-/// Слова названия, которые несут смысл: без прилагательных и коротких связок.
-fn trinket_nouns(name: &str) -> Vec<String> {
-    let lower = name.to_lowercase();
-    let head = lower.split(',').next().unwrap_or_default();
-    head.split(|ch: char| !ch.is_alphabetic() && ch != '-')
-        .filter(|word| word.chars().count() >= 3)
-        .filter(|word| !["ый", "ий", "ой", "ая", "яя", "ое", "ее", "ые", "ие", "ых", "их"].iter().any(|end| word.ends_with(end)))
-        .map(str::to_string)
-        .collect()
+/// Вещь сцены, которую можно тайком взять (план Асстохана 3.2, решение
+/// владельца 30 ноября): предмет карты этого места, который авторская улика
+/// объявила переносным (`inspect_portable`). Имя вещи — подпись из данных
+/// сценария, а не слова заявки: игрок не создаёт вещь, назвав её.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SceneTake {
+    pub prop_id: String,
+    pub clue_id: String,
+    /// Подпись предмета с заглавной буквы — имя вещи в сумке.
+    pub label: String,
+    /// Короткое имя, которым предмет называют в заявке.
+    pub alias: String,
 }
 
-/// Почему вещь с этим названием не может быть безделушкой, стащенной со
-/// сцены (`ApplyFreeActionOutcome` `pocket`, 3.2): деньги, ключ, зелье
-/// (`NOT_TRINKET_STEMS`) или предмет каталога — то есть вещь с механикой.
-/// Сверка с каталогом — по существительным названия: «меч короля» —
-/// это меч («Длинный меч»), «зелье лечения» — «Зелье лечения».
-pub fn free_action_trinket_refusal(name: &str) -> Option<&'static str> {
-    let lower = name.to_lowercase();
-    if sk_society::free_action_outcome::NOT_TRINKET_STEMS.iter().any(|stem| lower.contains(stem)) {
-        return Some("POCKET_ITEM_NOT_A_TRINKET");
+impl SceneTake {
+    /// Id украденной вещи: один на предмет сцены, а не на попытку.
+    pub fn item_id(&self) -> String {
+        format!("stolen:{}", self.clue_id)
     }
-    let nouns = trinket_nouns(name);
-    if nouns.is_empty() {
+}
+
+fn capitalized(value: &str) -> String {
+    let mut chars = value.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
+fn scene_props(state: &Value) -> &[Value] {
+    state.get("scene").and_then(|scene| scene.get("map")).and_then(|map| map.get("props")).and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[])
+}
+
+/// Переносные вещи сцены: по одной на улику, в порядке предметов карты.
+pub fn free_action_scene_takes(state: &Value) -> Vec<SceneTake> {
+    let location_id = sk_scenario::campaign_scenario::scenario_location_id(state);
+    let mut takes: Vec<SceneTake> = Vec::new();
+    for prop in scene_props(state) {
+        let prop_id = js::s(prop.get("id"));
+        let Some(clue) = sk_scenario::campaign_scenario::scenario_inspection_for_prop(state, &location_id, &prop_id) else { continue };
+        let label = js::s(clue.get("label")).trim().to_string();
+        let clue_id = js::s(clue.get("clue_id"));
+        if !is_true(clue.get("portable")) || label.is_empty() || clue_id.is_empty() || takes.iter().any(|take| take.clue_id == clue_id) {
+            continue;
+        }
+        takes.push(SceneTake { prop_id, clue_id, label: capitalized(&label), alias: js::s(clue.get("alias")).trim().to_string() });
+    }
+    takes
+}
+
+/// Переносная вещь сцены по id предмета карты (любого из предметов её улики).
+pub fn free_action_scene_take(state: &Value, prop_id: &str) -> Option<SceneTake> {
+    if !scene_props(state).iter().any(|prop| js::s(prop.get("id")) == prop_id) {
         return None;
     }
-    let scenario = sk_items::item_catalog::SCENARIO_ITEM_CATALOG.as_object().into_iter().flatten();
-    let catalog = sk_items::item_catalog::item_catalog().iter().chain(scenario);
-    for (_, entry) in catalog {
-        for field in ["name", "display_name"] {
-            let entry_nouns = trinket_nouns(&js::s(entry.get(field)));
-            if entry_nouns.iter().any(|noun| nouns.contains(noun)) {
-                return Some("POCKET_ITEM_IS_CATALOG_ITEM");
-            }
-        }
-    }
-    None
+    let location_id = sk_scenario::campaign_scenario::scenario_location_id(state);
+    let clue_id = js::s(sk_scenario::campaign_scenario::scenario_inspection_for_prop(state, &location_id, prop_id)?.get("clue_id"));
+    free_action_scene_takes(state).into_iter().find(|take| take.clue_id == clue_id)
+}
+
+/// Вещь уже у кого-то из героев: второй раз её со сцены не взять.
+pub fn free_action_scene_take_owned(state: &Value, take: &SceneTake) -> bool {
+    let item_id = take.item_id();
+    state.get("players").and_then(Value::as_array).is_some_and(|players| {
+        players.iter().any(|player| player.get("inventory").and_then(Value::as_array).is_some_and(|items| items.iter().any(|item| js::s(item.get("id")) == item_id)))
+    })
 }
 
 /// `fenceStanceFor(state, merchantId, item)` (10768): краденое, скупщик ли

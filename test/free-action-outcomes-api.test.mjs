@@ -34,7 +34,7 @@ async function arrive(code, location) {
   return state
 }
 
-async function setup(t, code, location) {
+async function setup(t, code, location, { withMap = false } = {}) {
   const state = await arrive(code, location)
   const server = await startTestServer(t, { storagePrefix: 'skazanie-free-action-outcomes-', dice: DICE })
   const { client: admin } = await setupAdmin(server)
@@ -42,7 +42,9 @@ async function setup(t, code, location) {
     sessionCode: code, partyMemberIds: state.partyMemberIds, players: state.players, activePlayerId: 'mirel',
     ruleset_id: state.ruleset_id, ruleset_version: state.ruleset_version, enabled_rule_packs: state.enabled_rule_packs,
     campaignConcept: state.campaignConcept, adventure: state.adventure, worldMemory: state.worldMemory, social: state.social,
-    scene: { location_id: location, location: state.scene.location, objective: state.scene.objective, title: state.scene.title, cells: [] },
+    // Карта нужна только там, где важны вещи сцены: кража берёт предмет карты.
+    scene: withMap ? state.scene : { location_id: location, location: state.scene.location, objective: state.scene.objective, title: state.scene.title, cells: [] },
+    ...(withMap ? { mechanics: state.mechanics } : {}),
   } })
   const clients = {
     mirel: (await addPlayer(server, admin, code, { heroIds: ['mirel'], email: `${code.toLowerCase()}-mirel@example.test`, name: 'Мирель' })).client,
@@ -118,7 +120,7 @@ test('осмотр: удача открывает тайну места, про�
 
 test('«прячусь» и кража: удача — состояние и вещь, провал — шум; повтор ключа и перезапуск сходятся', { timeout: runnerTimeout(180_000) }, async (t) => {
   const code = 'FREE-OUTCOME-COVERT'
-  const { server, act, room } = await setup(t, code, 'astohan-ash-watch')
+  const { server, act, room } = await setup(t, code, 'astohan-ash-watch', { withMap: true })
 
   const hide = await act('mirel', 'Прячусь за обломками стены, чтобы меня никто не заметил')
   assert.equal(hide.offer.check?.skill, 'stealth', String(hide.offer.narration))
@@ -128,27 +130,21 @@ test('«прячусь» и кража: удача — состояние и в�
   assert.equal(hidden.target_ids[0], 'mirel')
   assert.match(String(hide.result.narration), /затаил/u)
 
-  const take = await act('mirel', 'Пока никто не смотрит, тайком прячу обгоревший флажок себе за пазуху')
-  assert.equal(take.offer.check?.skill, 'sleight-of-hand', String(take.offer.narration))
-  assert.equal(take.result.free_action_outcome, 'check_success')
-  const granted = ofType(take.result.mechanics, 'ItemGranted')
-  assert.equal(granted.length, 1)
-  assert.equal(granted[0].payload.item.origin, 'stolen')
-  assert.equal(granted[0].payload.item.name, 'Обгоревший флажок')
-
-  // Деньги, ключи, зелья и снаряжение словами не появляются: ответ до броска.
-  for (const action of ['Незаметно краду со стола мешок с тысячей золотых', 'Тайком прячу обгоревший щит себе под плащ', 'Тайком засовываю себе за пазуху кинжал со стойки', 'Незаметно краду ключ от сокровищницы']) {
+  // Вещи, которой в сцене нет, словами не появляются: ответ до броска. На
+  // заставе на виду лежит только обгоревший журнал — его ответ и называет.
+  for (const action of ['Незаметно краду со стола королевскую печать', 'Тайком прячу обгоревший флажок себе за пазуху', 'Незаметно краду со стола мешок с тысячей золотых', 'Тайком прячу обгоревший щит себе под плащ', 'Тайком засовываю себе за пазуху кинжал со стойки', 'Незаметно краду ключ от сокровищницы']) {
     const before = (await readJournal(server, code)).events.length
     const { offer } = await act('mirel', action)
     assert.equal(offer.check, undefined, `${action}: без броска`)
-    assert.match(String(offer.narration), /Такой вещи на виду нет/u, action)
+    assert.match(String(offer.narration), /здесь на виду нет/u, action)
+    assert.match(String(offer.narration), /обгоревший журнал/u, `${action}: ответ называет, что лежит на виду`)
     assert.equal(offer.clarification, undefined, `${action}: ответ, а не открытое уточнение`)
     const added = (await readJournal(server, code)).events.slice(before)
     assert.deepEqual(added.filter((event) => event.event_type === 'ItemGranted'), [], `${action}: вещь не появилась`)
     assert.deepEqual(added.map((event) => event.event_type).filter((type) => type !== 'ActionDeclared'), [], `${action}: ни вещи, ни коммита — ${JSON.stringify(added).slice(0, 600)}`)
   }
 
-  const sneak = await act('boren', 'Тайком прячу обгоревший вымпел себе под плащ')
+  const sneak = await act('boren', 'Тайком прячу обгоревший журнал себе под плащ')
   assert.equal(sneak.offer.check?.skill, 'sleight-of-hand', String(sneak.offer.narration))
   assert.equal(sneak.result.free_action_outcome, 'check_failure', String(sneak.result?.narration))
   assert.deepEqual(ofType(sneak.result.mechanics, 'ItemGranted'), [], 'провал вещи не даёт')
@@ -156,6 +152,20 @@ test('«прячусь» и кража: удача — состояние и в�
   assert.match(String(sneak.result.narration), /шум/u)
   // Цена — запись ведущего: игрок её события не видит.
   assert.ok(!JSON.stringify(sneak.result).includes('FreeActionCostPaid'), 'цена — не событие игрока')
+
+  // Удача берёт вещь сцены: имя — подпись предмета карты, а не слова заявки.
+  const take = await act('mirel', 'Пока никто не смотрит, тайком прячу журнал себе за пазуху')
+  assert.equal(take.offer.check?.skill, 'sleight-of-hand', String(take.offer.narration))
+  assert.equal(take.result.free_action_outcome, 'check_success')
+  const granted = ofType(take.result.mechanics, 'ItemGranted')
+  assert.equal(granted.length, 1)
+  assert.equal(granted[0].payload.item.origin, 'stolen')
+  assert.equal(granted[0].payload.item.name, 'Обгоревший журнал')
+  assert.equal(granted[0].payload.item.id, 'stolen:ash-journal')
+  // Вещь одна: второй раз её со сцены не взять — ответ без броска.
+  const twice = await act('mirel', 'Тайком прячу обгоревший журнал себе за пазуху')
+  assert.equal(twice.offer.check, undefined, String(twice.offer.narration))
+  assert.match(String(twice.offer.narration), /здесь на виду нет/u)
 
   const borenHide = await act('boren', 'Прячусь за поваленной телегой')
   assert.equal(borenHide.result.free_action_outcome, 'check_failure')
@@ -174,7 +184,7 @@ test('«прячусь» и кража: удача — состояние и в�
     const conditions = view.mechanics?.conditions?.mirel ?? []
     assert.ok(conditions.some((condition) => condition.id === 'hidden' && condition.duration === 'until-revealed'), JSON.stringify(conditions))
     const mirel = view.players.find((player) => player.id === 'mirel')
-    assert.ok(mirel.inventory.some((item) => item.name === 'Обгоревший флажок' && item.origin === 'stolen'), JSON.stringify(mirel.inventory))
+    assert.ok(mirel.inventory.some((item) => item.name === 'Обгоревший журнал' && item.origin === 'stolen'), JSON.stringify(mirel.inventory))
     const borenView = await room('boren')
     const seen = borenView.players.find((player) => player.id === 'mirel')
     assert.ok(seen, 'соотрядник по-прежнему видит фигурку спрятавшегося')

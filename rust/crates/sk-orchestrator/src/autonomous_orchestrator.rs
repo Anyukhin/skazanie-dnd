@@ -2804,11 +2804,11 @@ impl AutonomousCampaignOrchestrator {
         };
         // Таблица исходов (план Асстохана, 3.2): «прячусь» и кража идут
         // против пассивного Восприятия тех, кто рядом, и всегда с броском.
-        let covert = if in_combat { None } else { outcomes::covert_action(&action, &reading) };
+        let covert = if in_combat { None } else { outcomes::covert_action(&action, &reading).map(|covert| outcomes::ground_pocket(state, &action, covert)) };
         let record_request = if in_combat { None } else { outcomes::record_request(&action, &reading).filter(|_| sk_scenario::campaign_scenario::campaign_scenario(state).is_some()) };
         // Деньги, ключ, зелье или вещь каталога словами не появляются: прямой
         // ответ до броска, без коммита и без открытого уточнения.
-        if let Some(answer) = covert.as_ref().and_then(outcomes::unseen_item_text).filter(|_| verified_roll.is_none()) {
+        if let Some(answer) = covert.as_ref().and_then(|covert| outcomes::unseen_item_text(state, covert)).filter(|_| verified_roll.is_none()) {
             return Ok(answer_only(plain(meta, "clarification", str_value(answer))));
         }
         let resolution = outcomes::adjust_resolution(state, covert.as_ref(), resolution);
@@ -3183,7 +3183,7 @@ impl AutonomousCampaignOrchestrator {
                 let source_event_id = js::s(check_event.as_ref().and_then(|event| event.get("event_id")));
                 follow_up.extend(outcomes::scene_record_command(&check_state, &js::s(reading.get("skill")), &source_event_id));
             }
-            if let Some(covert) = covert.as_ref().filter(|covert| outcomes::unseen_item_text(covert).is_none()) {
+            if let Some(covert) = covert.as_ref().filter(|covert| outcomes::unseen_item_text(&check_state, covert).is_none()) {
                 let total = js::safe_int(at(check_event.as_ref(), &["payload", "total"]), 0);
                 follow_up.push(outcomes::success_command(&actor_id, &ruling_id, covert, total));
             }

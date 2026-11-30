@@ -264,8 +264,10 @@ pub fn failed_search_text(hero_name: &str) -> String {
 pub enum Covert {
     /// Герой прячется или крадётся сам.
     Conceal,
-    /// Герой стаскивает вещь со сцены; `item` — как она названа.
-    Pocket { item: String },
+    /// Герой стаскивает вещь со сцены; `item` — как она названа (у вещи
+    /// сцены — подпись из данных), `prop_id` — предмет карты, если сцена
+    /// такую вещь знает ([`ground_pocket`]).
+    Pocket { item: String, prop_id: Option<String> },
 }
 
 fn hides_self(value: &str) -> bool {
@@ -366,7 +368,7 @@ pub fn covert_action(action: &str, reading: &Value) -> Option<Covert> {
         if text::test(re!(r"(?<![\p{L}\p{M}])(?:сво\p{L}*|мо[йюеёя]\p{L}*)(?![\p{L}\p{M}])", "iu"), &object) {
             return None;
         }
-        return Some(Covert::Pocket { item: stolen_item_label(action).unwrap_or_else(|| "Чужая вещь".to_string()) });
+        return Some(Covert::Pocket { item: stolen_item_label(action).unwrap_or_else(|| "Чужая вещь".to_string()), prop_id: None });
     }
     None
 }
@@ -392,13 +394,37 @@ pub fn pocket_victim_plan(state: &Value, actor_id: &str, action: &str, reading: 
     }))
 }
 
-/// Ответ до броска, когда названную вещь со сцены тайком не взять: деньги,
-/// ключ, зелье, предмет каталога (`sk-rules` `free_action_trinket_refusal`).
-pub fn unseen_item_text(covert: &Covert) -> Option<String> {
-    let Covert::Pocket { item } = covert else { return None };
-    sk_rules::society_helpers::free_action_trinket_refusal(item)?;
+/// Привязка кражи к сцене (решение владельца 30 ноября): игрок не создаёт
+/// вещь, назвав её. Взять можно только переносную вещь этого места
+/// (`sk-rules` `free_action_scene_takes`): заявка называет её подписью или
+/// коротким именем, и вещь ещё не у отряда. Тогда кража получает предмет
+/// карты и имя из данных; иначе остаётся без предмета — и до броска не доходит
+/// ([`unseen_item_text`]).
+pub fn ground_pocket(state: &Value, action: &str, covert: Covert) -> Covert {
+    let Covert::Pocket { item, .. } = &covert else { return covert };
+    let value = narrated(action);
+    let named = sk_rules::society_helpers::free_action_scene_takes(state).into_iter().find(|take| {
+        let names: Vec<String> = [take.label.clone(), take.alias.clone()].into_iter().filter(|name| !name.is_empty()).collect();
+        crate::free_action_adjudication::mentions_reference(&value, &names) && !sk_rules::society_helpers::free_action_scene_take_owned(state, take)
+    });
+    match named {
+        Some(take) => Covert::Pocket { item: take.label, prop_id: Some(take.prop_id) },
+        None => Covert::Pocket { item: item.clone(), prop_id: None },
+    }
+}
+
+/// Ответ до броска, когда названной вещи в сцене нет: что здесь лежит на
+/// виду и как берут остальное. `None` — кража привязана к вещи сцены.
+pub fn unseen_item_text(state: &Value, covert: &Covert) -> Option<String> {
+    let Covert::Pocket { item, prop_id: None } = covert else { return None };
+    let in_view: Vec<String> = sk_rules::society_helpers::free_action_scene_takes(state)
+        .into_iter()
+        .filter(|take| !sk_rules::society_helpers::free_action_scene_take_owned(state, take))
+        .map(|take| text::lower(&take.label))
+        .collect();
+    let here = if in_view.is_empty() { "Сейчас такого на виду нет.".to_string() } else { format!("На виду лежит: {}.", in_view.join(", ")) };
     Some(format!(
-        "Такой вещи на виду нет: «{item}» так просто со сцены не прибрать. Тайком можно взять только мелочь без цены и силы; деньги, ключи, зелья и снаряжение берут у хозяина — из его кармана — или из добычи. Попытка ничего не расходует."
+        "«{item}» здесь на виду нет: тайком можно взять только то, что действительно лежит в этом месте. {here} Вещи из сундуков берут обыском, а в чужой карман лезут, назвав хозяина. Попытка ничего не расходует."
     ))
 }
 
@@ -427,7 +453,7 @@ pub fn adjust_resolution(state: &Value, covert: Option<&Covert>, resolution: Val
 pub fn success_command(actor_id: &str, ruling_id: &str, covert: &Covert, check_total: i64) -> Value {
     match covert {
         Covert::Conceal => json!({ "command_type": OUTCOME_COMMAND_TYPE, "actor_id": actor_id, "outcome": "conceal", "ruling_id": ruling_id, "check_total": check_total }),
-        Covert::Pocket { item } => json!({ "command_type": OUTCOME_COMMAND_TYPE, "actor_id": actor_id, "outcome": "pocket", "ruling_id": ruling_id, "item_name": item }),
+        Covert::Pocket { item, prop_id } => json!({ "command_type": OUTCOME_COMMAND_TYPE, "actor_id": actor_id, "outcome": "pocket", "ruling_id": ruling_id, "item_name": item, "prop_id": prop_id }),
     }
 }
 
@@ -445,7 +471,7 @@ pub fn failure_cost(state: &Value) -> &'static str {
 pub fn cost_command(state: &Value, actor_id: &str, ruling_id: &str, covert: &Covert) -> Value {
     let (activity, item) = match covert {
         Covert::Conceal => ("stealth", String::new()),
-        Covert::Pocket { item } => ("theft", item.clone()),
+        Covert::Pocket { item, .. } => ("theft", item.clone()),
     };
     json!({
         "command_type": OUTCOME_COMMAND_TYPE, "actor_id": actor_id, "outcome": "cost", "ruling_id": ruling_id,
