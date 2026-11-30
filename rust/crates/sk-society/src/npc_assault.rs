@@ -15,8 +15,18 @@
 pub const ASSAULT_COMMAND_TYPE: &str = "AssaultNpc";
 /// Тип события нападения.
 pub const ASSAULT_EVENT_TYPE: &str = "NpcAssaulted";
-/// Версия правила в `payload.policy_id`.
-pub const ASSAULT_POLICY_ID: &str = "skazanie:npc-assault-v1";
+/// Версия правила в `payload.policy_id` новых событий. С `v2` (решение
+/// владельца Р12) нападение при свидетелях сверх самого пострадавшего стоит
+/// закону [`ASSAULT_WITNESSED_WANTED_POINTS`] очков — сразу первая ступень
+/// розыска («приметили»).
+pub const ASSAULT_POLICY_ID: &str = "skazanie:npc-assault-v2";
+/// Прежняя версия: такое событие журнала закон читает как обычное насилие
+/// (`violence`, 1 очко) — replay старых кампаний даёт прежний розыск.
+pub const ASSAULT_POLICY_ID_V1: &str = "skazanie:npc-assault-v1";
+/// Очки розыска за нападение `v2` при свидетелях: порог первой ступени
+/// (`law_and_order::WANTED_LEVEL_THRESHOLDS[1]`). Общие пороги и очки прочих
+/// преступлений не меняются.
+pub const ASSAULT_WITNESSED_WANTED_POINTS: i64 = 2;
 /// Сдвиг отношения пострадавшего к герою: из нейтрального — в недружелюбное.
 pub const ASSAULT_RELATIONSHIP_DELTA: i64 = -25;
 /// Причина в `NpcRelationshipAdjusted.payload.reason`.

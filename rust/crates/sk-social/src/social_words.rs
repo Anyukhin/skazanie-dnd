@@ -29,7 +29,7 @@ use std::collections::HashSet;
 use serde_json::Value;
 use sk_core::fancy_regex::Regex;
 use sk_core::{js, re, text};
-use sk_scenario::campaign_scenario::{campaign_scenario, scenario_clue_fact_id, scenario_found_clue_ids};
+use sk_scenario::campaign_scenario::{campaign_scenario, scenario_clue_fact_id, scenario_found_clue_ids, scenario_location_id};
 
 use crate::common::{array, clean, get, is_str, or_empty};
 use crate::npc_social_check::{classify_npc_social_check, policy_for_skill, BRIBEABLE_SOCIAL_SKILLS, NPC_SOCIAL_CHECK_SKILLS};
@@ -435,6 +435,8 @@ pub struct HeldSecret {
     pub clue: String,
     /// Навыки, которыми её добывают.
     pub skills: Vec<String>,
+    /// Место карточки, где лежит тайна (`location_id`).
+    pub location_id: String,
 }
 
 /// Ненайденные тайны хранителя в порядке сценария: отряд не узнал их находкой,
@@ -465,6 +467,7 @@ pub fn unfound_held_secrets(state: &Value, npc_id: &str) -> Vec<HeldSecret> {
                 topic: clean(secret.get("topic"), 160),
                 clue: clean(secret.get("clue"), 600),
                 skills: array(secret.get("skills")).iter().map(|skill| js::s(Some(skill))).collect(),
+                location_id: clean(location.get("location_id"), 120),
             });
         }
     }
@@ -497,14 +500,44 @@ fn asked_or_first(secrets: Vec<HeldSecret>, message: &str) -> Option<HeldSecret>
 /// хода у него — Убеждение, Запугивание, Обман или навык из `skills` тайны.
 /// Одна за проверку: та, чью тему называет реплика, иначе первая ненайденная.
 /// Авторские правды ([`AUTHORED_SCENARIO_TRUTH_FACT_IDS`]) так не открываются.
+///
+/// Тайну чужого места (решение владельца Р14: второй путь к улике — хранитель
+/// в соседнем месте) хранитель называет, только когда её факт уже есть в
+/// памяти мира и входит в его знание (`npc_known_fact_ids`): граница правил
+/// `RecordNpcSocialTurn` иначе отвергла бы ход (`NPC_SOCIAL_FACT_FORBIDDEN`).
+/// Тайна своего места открывается, как прежде.
 pub fn opened_scenario_secret(state: &Value, npc_id: &str, check: Option<&Value>, message: &str) -> Option<HeldSecret> {
     let skill = successful_skill(check, npc_id)?;
+    let here = scenario_location_id(state);
+    let mut tellable: Option<HashSet<String>> = None;
+    let mut can_tell = |secret: &HeldSecret| -> bool {
+        if !secret.location_id.is_empty() && secret.location_id == here {
+            return true;
+        }
+        tellable.get_or_insert_with(|| tellable_fact_ids(state, npc_id)).contains(&secret.fact_id)
+    };
     let openable: Vec<HeldSecret> = unfound_held_secrets(state, npc_id)
         .into_iter()
         .filter(|secret| !AUTHORED_SCENARIO_TRUTH_FACT_IDS.contains(&secret.fact_id.as_str()))
         .filter(|secret| SECRET_PRESSURE_SKILLS.contains(&skill.as_str()) || secret.skills.iter().any(|entry| entry == &skill))
+        .filter(|secret| can_tell(secret))
         .collect();
     asked_or_first(openable, message)
+}
+
+/// Факты, которые NPC может произнести сейчас: активные в памяти мира и
+/// входящие в его знание — та же граница, что у `validate_npc_social_command`.
+fn tellable_fact_ids(state: &Value, npc_id: &str) -> HashSet<String> {
+    let Some(profile) = array(get(get(Some(state), "social"), "npcs")).iter().find(|npc| is_str(npc.get("id"), npc_id)).cloned() else {
+        return HashSet::new();
+    };
+    let known = crate::npc_social::npc_known_fact_ids(state, &profile);
+    array(get(get(Some(state), "worldMemory"), "facts"))
+        .iter()
+        .filter(|fact| is_str(fact.get("status"), "active"))
+        .map(|fact| js::s(fact.get("id")))
+        .filter(|id| known.contains(id))
+        .collect()
 }
 
 /// Тайны сценария, которые NPC-хранитель в этом ответе раскрыть не может: все

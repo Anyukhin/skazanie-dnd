@@ -104,13 +104,39 @@ fn every_scenario_node_closes_by_two_independent_paths() {
     }
 }
 
-/// Улики с одним источником: узел они не запирают (у него есть другие
-/// пути), но их самих после провала откроет только другой герой. Список —
-/// для владельца; тест держит его неизменным, чтобы новая такая улика была
-/// замечена.
+/// Улик с одним источником нет (решение владельца Р14): у каждой улики,
+/// которую требует узел, — не меньше двух источников, и после провала поиска
+/// её откроет хранитель или предмет карты, а не только другой герой.
+/// Исключений нет: новая улика с одним источником краснит тест.
 #[test]
 fn single_source_clues_are_listed() {
-    let scenario = list_campaign_scenarios().iter().find(|scenario| scenario["id"] == "astohan-plains").or_else(|| list_campaign_scenarios().first()).expect("сценарий");
-    let single: Vec<String> = clue_sources(scenario).into_iter().filter(|(_, found)| found.len() < 2).map(|(clue, _)| clue).collect();
-    assert_eq!(single, ["ash-gate", "ash-seal", "cliffs-chapel", "pass-lair-signs", "redstone-tower-rumor", "smugglers-letter"], "{single:?}");
+    for scenario in list_campaign_scenarios() {
+        let sources = clue_sources(scenario);
+        let mut required = BTreeSet::new();
+        for beat in scenario["beats"].as_array().into_iter().flatten() {
+            if let Some(condition) = beat.get("complete_when").filter(|condition| condition.is_object()) {
+                clue_ids(condition, &mut required);
+            }
+        }
+        assert!(!required.is_empty(), "{}: узлы требуют улик", scenario["id"]);
+        let single: Vec<&String> = required.iter().filter(|clue| sources.get(*clue).is_none_or(|found| found.len() < 2)).collect();
+        assert!(single.is_empty(), "{}: улики узлов с одним источником: {single:?}", scenario["id"]);
+        // И вне узлов: прежние шесть (`ash-gate`, `ash-seal`, `cliffs-chapel`,
+        // `pass-lair-signs`, `redstone-tower-rumor`, `smugglers-letter`)
+        // получили хранителей, других улик с одним источником нет.
+        let loose: Vec<&String> = sources.iter().filter(|(_, found)| found.len() < 2).map(|(clue, _)| clue).collect();
+        assert!(loose.is_empty(), "{}: улики с одним источником: {loose:?}", scenario["id"]);
+    }
+}
+
+/// Id улик, на которые опирается условие узла.
+fn clue_ids(condition: &Value, into: &mut BTreeSet<String>) {
+    for list in ["any", "all", "of"] {
+        for entry in condition[list].as_array().into_iter().flatten() {
+            clue_ids(entry, into);
+        }
+    }
+    if let Some(clue) = condition["clue"].as_str() {
+        into.insert(clue.to_string());
+    }
 }

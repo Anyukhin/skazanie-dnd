@@ -12,6 +12,8 @@ pub mod line_outcomes;
 // План Асстохана, 5.1 (решение владельца Р17): слом барьера живыми словами.
 pub mod line_words;
 pub mod party_exit_intent;
+// Решение владельца Р11: мирные сюжетные лица — нападение, а не бой.
+pub mod protected_npcs;
 pub mod scenario_epilogue;
 pub mod scenario_lines;
 mod util;

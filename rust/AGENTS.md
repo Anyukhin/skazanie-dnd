@@ -254,9 +254,10 @@ node eval/astohan-seeds.mjs --seeds 2-3   # Асстохан ботом без �
 - `reducer` — 1 из 6831: `corpus-14232.jsonl:4`, исправленный
   `NpcRelationshipAdjusted` сразу пишет `relationship_tiers` (`rs/fix-saves`).
 
-Список выше устарел: на 29 ноября 2026 `resolve … all` даёт 210 (база
-ветки `claude/astohan-next` — 198, ещё 12 `CastSpell` — карточки пяти
-заклинаний задачи 3.3). Разбор по деревьям и неразобранный остаток — в
+Список выше устарел: на 1 декабря 2026 `resolve … all` даёт 230 (база
+ветки `claude/astohan-next` — 198; 12 `CastSpell` — карточки пяти заклинаний
+задачи 3.3; 1 `ChooseDialogueOption` — развилка Ломара; 4 `AttackNpc` и 15
+`AdvanceScene` — мирные лица и хранители улик, решения Р11 и Р14). Разбор по деревьям и неразобранный остаток — в
 `docs/rust-port-js-findings.md`, «Сверка с корпусом v2 на 29 ноября 2026».
 Корпус лежит вне git (`tmp/corpus-v2`); сравнивать с прогоном базы ветки.
 

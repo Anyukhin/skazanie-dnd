@@ -28,7 +28,24 @@ pub fn check_attack_npc(v: &mut Validation<'_>) -> Step {
     if command_type(v) != "AttackNpc" {
         return Ok(());
     }
-    validate_attack_npc_command(&mut v.command, v.state)
+    validate_attack_npc_command(&mut v.command, v.state)?;
+    // Решение владельца Р11: с мирным сюжетным лицом не дерутся — ни кнопкой
+    // нападения, ни ударом-открытием, ни заклинанием вне боя (все они идут
+    // сюда). Остальные отказы прежнего правила — раньше этого.
+    refuse_protected_npc(v.state, &js::s(v.command.get("npc_id")))
+}
+
+/// Отказ правил для боя с мирным сюжетным лицом (Р11).
+fn refuse_protected_npc(state: &Value, npc_id: &str) -> Step {
+    if !sk_scenario::protected_npcs::scenario_npc_protected(state, npc_id) {
+        return Ok(());
+    }
+    let name = array_of(state.get("social").and_then(|social| social.get("npcs")))
+        .iter()
+        .find(|npc| js::s(npc.get("id")) == npc_id.trim())
+        .map(|npc| js::s(npc.get("name")))
+        .unwrap_or_default();
+    Err(rule(&sk_scenario::protected_npcs::protected_npc_refusal(&name), sk_scenario::protected_npcs::PROTECTED_NPC_CODE))
 }
 
 /// Блок 48 (6925–6943): сборка встречи.
@@ -48,6 +65,10 @@ pub fn check_encounter_lifecycle(v: &mut Validation<'_>) -> Step {
     if game::combat_active(v.state) {
         return Err(rule("Нельзя создать новое столкновение во время активного боя", "ENCOUNTER_DURING_COMBAT"));
     }
+    // Встреча с мирным сюжетным лицом (Р11) не собирается ни для ведущего, ни
+    // для Режиссёра: бой с ним сценарий не открывает.
+    let authored_npc_id = js::s(crate::core::coalesce(&[v.command.get("npc_id"), v.command.get("authored_npc_id")]));
+    refuse_protected_npc(v.state, &authored_npc_id)?;
     let status = js::s(game::mechanics(v.state).get("encounter").and_then(|encounter| encounter.get("status")));
     if array_of(v.state.get("enemies")).iter().any(game::is_living_actor) || matches!(status.as_str(), "staged" | "active") {
         return Err(rule("В текущей сцене уже есть незавершённое столкновение", "ENCOUNTER_ALREADY_PRESENT"));

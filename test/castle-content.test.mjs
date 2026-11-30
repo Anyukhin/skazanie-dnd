@@ -31,15 +31,21 @@ test('Замок содержит физический дневник и кух�
   assert.equal(castle.npcs.length, 1)
   assert.equal(castle.npcs[0].id, 'astohan-cliffs-maid')
   assert.ok(castle.npcs[0].tags.includes('anchor:astohan-forgotten-cliffs:kitchen_stove-49'))
+  // Служанка — второй путь к часовне (решение владельца Р14): она хранит и
+  // улику `cliffs-chapel`, а не только свою.
   assert.deepEqual(scenarioClueFactIdsKnownBy(scenario, 'astohan-cliffs-maid'), [
     'fact:secret:scenario:astohan-dragon-hunt:cliffs-maid',
+    'fact:secret:scenario:astohan-dragon-hunt:cliffs-chapel',
   ])
   const sceneNpcs = scenarioLocationNpcs({ campaignConcept: { arc: {
     version: 'skazanie:scenario-arc-v1', scenario_id: 'astohan-dragon-hunt', scenario_version: 1,
   } } }, 'astohan-forgotten-cliffs')
   const maid = sceneNpcs.find((npc) => npc.id === 'astohan-cliffs-maid')
   assert.ok(maid)
-  assert.deepEqual(maid.known_fact_ids, ['fact:secret:scenario:astohan-dragon-hunt:cliffs-maid'])
+  assert.deepEqual(maid.known_fact_ids, [
+    'fact:secret:scenario:astohan-dragon-hunt:cliffs-maid',
+    'fact:secret:scenario:astohan-dragon-hunt:cliffs-chapel',
+  ])
   assert.ok(maid.tags.includes('anchor:astohan-forgotten-cliffs:kitchen_stove-49'))
 
   const diaryProp = map.props.find((prop) => prop.id === 'astohan-forgotten-cliffs:executioner-diary')

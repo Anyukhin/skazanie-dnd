@@ -2071,7 +2071,7 @@ fn admin_room(state: &Value, actor: &Value) -> R<Value> {
         .collect();
     room.insert("merchants".into(), Value::Array(merchants));
     room.insert("scene".into(), admin_scene_for(get(source, "scene"), &scenario_id));
-    room.insert("scene_npcs".into(), Value::Array(scene_npcs));
+    room.insert("scene_npcs".into(), Value::Array(protected_npcs_peaceful(state, scene_npcs)));
     // Герои — с производными полями (урок 2: в состоянии — пустые слоты).
     let players = sk_rules::derived::materialized_players(state);
     room.insert("players".into(), Value::Array(player_items_with_capabilities(players.as_ref(), "", &js::s(get(source, "ruleset_id")), source)?));
@@ -2269,6 +2269,18 @@ mod viewer_memo_tests {
     }
 }
 
+/// Мирное сюжетное лицо сценария (решение владельца Р11) боем не начинается:
+/// флаг `can_start_combat` у его фишки — `false`, и клиент не предлагает по
+/// нему удар-открытие. Отказ в правилах — `sk-rules` (`SCENARIO_NPC_PROTECTED`).
+fn protected_npcs_peaceful(state: &Value, mut scene_npcs: Vec<Value>) -> Vec<Value> {
+    for npc in &mut scene_npcs {
+        if npc.get("can_start_combat") == Some(&Value::Bool(true)) && sk_scenario::protected_npcs::scenario_npc_protected(state, &js::s(npc.get("id"))) {
+            npc["can_start_combat"] = Value::Bool(false);
+        }
+    }
+    scene_npcs
+}
+
 /// Следующий шаг выводится из уже открытой зрителю памяти.
 fn apply_astohan_journal_guidance(state: &Value, scene: &mut Value, memory: &mut Value) {
     let concept = state.get("campaignConcept");
@@ -2432,7 +2444,7 @@ fn player_room(raw_state: &Value, user: Option<&Value>, actor: &Value) -> R<Valu
     room.insert("worldMemory".into(), compact_public_memory(memory, user));
     // Карточка зрителя со `state` — без копии состояния в неё (Ск4).
     room.insert("social".into(), sk_social::npc_social::npc_social_for_viewer_in(get(source, "social").unwrap_or(&Value::Null), &viewer_card, state));
-    room.insert("scene_npcs".into(), Value::Array(scene_npcs));
+    room.insert("scene_npcs".into(), Value::Array(protected_npcs_peaceful(state, scene_npcs)));
     if js::truthy(get(source, "world_offices")) {
         let offices = sk_world_life::world_offices::offices_for_viewer(source, &json!({ "isPartyMember": true, "playerId": actor_s }));
         room.insert("world_offices".into(), Value::Array(offices));

@@ -698,6 +698,8 @@ fn validate_scenario(scenario: &Value) -> Result<(), String> {
     }
     // План Асстохана, 5.1 и 5.2: развилки линий и условия договора.
     crate::scenario_lines::validate_lines(scenario, &sid, &location_ids, &clue_ids)?;
+    // Решение владельца Р11: мирные сюжетные лица.
+    crate::protected_npcs::validate_protected_npcs(scenario, &sid)?;
     if let Some(progression) = field(entry, "progression").filter(|value| !value.is_null()) {
         let progression = Some(progression);
         let (start, per_line, max) = (field(progression, "start_level"), field(progression, "levels_per_line"), field(progression, "max_level"));
@@ -2144,7 +2146,11 @@ mod tests {
         let maid = scenario_location_npcs(&json!({
             "campaignConcept": {"arc": {"version": SCENARIO_ARC_VERSION, "scenario_id": "astohan-dragon-hunt", "scenario_version": 1}},
         }), "astohan-forgotten-cliffs");
-        assert_eq!(maid.iter().find(|npc| npc["id"] == "astohan-cliffs-maid").map(|npc| npc["known_fact_ids"].clone()), Some(json!(["fact:secret:scenario:astohan-dragon-hunt:cliffs-maid"])));
+        // Служанка — второй путь к часовне (решение владельца Р14).
+        assert_eq!(
+            maid.iter().find(|npc| npc["id"] == "astohan-cliffs-maid").map(|npc| npc["known_fact_ids"].clone()),
+            Some(json!(["fact:secret:scenario:astohan-dragon-hunt:cliffs-maid", "fact:secret:scenario:astohan-dragon-hunt:cliffs-chapel"]))
+        );
         assert!(scenario_inspection_for_location_prop("astohan-ash-watch", "astohan-forgotten-cliffs:fresco-1").is_none());
     }
 

@@ -9,6 +9,7 @@
       "source": "docs/astohan-scenario.md",
       "summary": "Отряд по приказу короля Ареса ищет молодого красного дракона Саргата, собирает преимущества у Великого Древа, в Замке Забытых Скал и в сети осведомителей и решает, чем закончится встреча в Жаровне Вулканиса.",
       "forbidden_creature_types": ["dragon"],
+      "protected_npc_ids": ["astohan-ares", "astohan-ivara", "astohan-oren", "astohan-mira", "astohan-eldrin", "astohan-lars", "astohan-toban", "astohan-gedrik"],
       "locations": [
         {
           "location_id": "astohan-stormberg",
@@ -35,6 +36,7 @@
           ]
         },
         {
+          "npcs": [{"id": "astohan-halvar", "name": "Хальвар", "role": "дозорный сожжённой заставы", "summary": "Сухой немолодой дозорный в прожжённом плаще королевской стражи. В ночь пожара он стоял на дальнем посту у перевала и вернулся к пепелищу один; с тех пор ночует у дорожного столба и каждый закат смотрит на горы.", "voice": "Говорит вполголоса и коротко, как на посту, а о товарищах молчит.", "speech_profile": {"pace": "скупо, с паузами", "lexicon": "пост, перевал, закат и «я видел сам»", "mannerism": "щурится на горы, прежде чем ответить"}, "social_dcs": {"persuasion": 14, "deception": 14, "intimidation": 15, "insight": 13}, "goals": ["дожить до смены и доложить о пожаре", "увидеть, как кто-нибудь всё-таки дойдёт до логова"], "beliefs": ["дракон живёт по часам, как гарнизон", "кто впустил зверя, тот и ответит"], "tags": ["sentry", "survivor", "scenario-npc", "anchor:astohan-ash-watch:signpost-pass"]}],
           "location_id": "astohan-ash-watch",
           "title": "Глава 1 · Пепельная застава",
           "mood": "Пепел, обугленные балки и тишина, в которой слышно только ветер",
@@ -43,7 +45,7 @@
           "encounter": { "theme": "wilderness", "difficulty": "medium", "table": {"dnd_5e_2014": [{"id": "ash-gnolls", "arrival": true, "weight": 3, "creatures": [{"id": "dnd_5e_2014:monster:gnoll", "min": 3, "max": 7}, {"id": "dnd_5e_2014:monster:ogre", "min": 0, "max": 2}]}, {"id": "ash-ghouls", "weight": 3, "creatures": [{"id": "dnd_5e_2014:monster:ghast", "min": 1, "max": 2}, {"id": "dnd_5e_2014:monster:ghoul", "min": 2, "max": 6}]}, {"id": "ash-looters", "weight": 2, "creatures": [{"id": "dnd_5e_2014:monster:bandit-captain", "min": 1, "max": 2}, {"id": "dnd_5e_2014:monster:berserker", "min": 0, "max": 2}, {"id": "dnd_5e_2014:monster:bandit", "min": 2, "max": 6}]}, {"id": "ash-ogre", "weight": 2, "creatures": [{"id": "dnd_5e_2014:monster:ogre", "min": 1, "max": 3}, {"id": "dnd_5e_2014:monster:gnoll", "min": 0, "max": 4}]}], "srd_5_2_1": [{"id": "ash-gnolls", "arrival": true, "weight": 3, "creatures": [{"id": "srd_5_2_1:gnoll-warrior", "min": 3, "max": 6}, {"id": "srd_5_2_1:ogre", "min": 1, "max": 3}, {"id": "srd_5_2_1:ettin", "min": 0, "max": 1}]}, {"id": "ash-ghouls", "weight": 3, "creatures": [{"id": "srd_5_2_1:ghoul", "min": 3, "max": 6}, {"id": "srd_5_2_1:ogre-zombie", "min": 1, "max": 3}, {"id": "srd_5_2_1:minotaur-skeleton", "min": 0, "max": 2}]}, {"id": "ash-looters", "weight": 2, "creatures": [{"id": "srd_5_2_1:tough-boss", "min": 0, "max": 1}, {"id": "srd_5_2_1:bandit-captain", "min": 1, "max": 2}, {"id": "srd_5_2_1:berserker", "min": 1, "max": 4}, {"id": "srd_5_2_1:bandit", "min": 2, "max": 4}]}, {"id": "ash-ogre", "weight": 2, "creatures": [{"id": "srd_5_2_1:ogre", "min": 2, "max": 6}, {"id": "srd_5_2_1:gnoll-warrior", "min": 0, "max": 4}]}]} },
           "secrets": [
             {
-              "id": "ash-gate",
+              "id": "ash-gate", "holders": ["astohan-ivara"],
               "topic": "ворота заставы и следы когтей",
               "skills": ["investigation", "survival", "perception"],
               "clue": "Засов ворот снят изнутри, а не выбит; следы когтей начинаются уже за стенами. Дракона впустил кто-то из своих.",
@@ -60,7 +62,7 @@
               "clue": "Под обломками караулки — обгоревший журнал сборщика налогов. Последняя ночёвка вычеркнута чужой рукой: «двор у старой мельницы, Редстоуновка»."
             },
             {
-              "id": "ash-seal",
+              "id": "ash-seal", "holders": ["astohan-oren"],
               "topic": "чешуя с печатью на пепле",
               "skills": ["arcana", "history", "perception"],
               "clue": "В пепле лежит чешуйка с выжженным знаком — печатью Вулканиса, дракона, которого король Арес убил тридцать лет назад."
@@ -99,7 +101,7 @@
               "clue": "Мельник Тобан прячет в мельнице клетку с почтовыми стрижами и записки с описанием приезжих. Дракон держит его семью у себя в залог."
             },
             {
-              "id": "redstone-tower-rumor",
+              "id": "redstone-tower-rumor", "holders": ["astohan-toban"],
               "topic": "маг из башни у Редстоуновки",
               "skills": ["insight", "history", "perception"],
               "clue": "Маг из башни появился лет пять назад и всё время ходил в Дикий лес, пока однажды не вернулся из него обожжённым и злым. С тех пор лес его не пускает."
@@ -211,7 +213,7 @@
               "clue": "Три фрески библиотеки: Каэлан подносит корону дракону, его казнь проклятым мечом и голова, спрятанная в «сердце камня». Подпись: «Голова спит там, где пали небеса»."
             },
             {
-              "id": "cliffs-chapel",
+              "id": "cliffs-chapel", "holders": ["astohan-cliffs-maid"],
               "topic": "мозаика падающих звёзд в часовне",
               "skills": ["investigation", "religion", "perception"],
               "clue": "В разрушенной часовне пол выложен мозаикой падающих звёзд, а алтарь замурован свежее остальных камней. Голова Каэлана — внутри."
@@ -276,7 +278,7 @@
           "encounter": { "theme": "raiders", "difficulty": "medium", "table": {"dnd_5e_2014": [{"id": "ash-net-crew", "arrival": true, "weight": 3, "creatures": [{"id": "dnd_5e_2014:monster:bandit-captain", "min": 1, "max": 2}, {"id": "dnd_5e_2014:monster:berserker", "min": 0, "max": 2}, {"id": "dnd_5e_2014:monster:bandit", "min": 2, "max": 6}]}, {"id": "ash-net-blades", "weight": 3, "creatures": [{"id": "dnd_5e_2014:monster:veteran", "min": 1, "max": 3}, {"id": "dnd_5e_2014:monster:bandit", "min": 2, "max": 6}]}, {"id": "ash-net-zealots", "weight": 2, "creatures": [{"id": "dnd_5e_2014:monster:cult-fanatic", "min": 1, "max": 3}, {"id": "dnd_5e_2014:monster:cultist", "min": 2, "max": 6}]}, {"id": "ash-net-berserkers", "weight": 2, "creatures": [{"id": "dnd_5e_2014:monster:berserker", "min": 2, "max": 4}, {"id": "dnd_5e_2014:monster:bandit", "min": 0, "max": 3}]}], "srd_5_2_1": [{"id": "ash-net-crew", "arrival": true, "weight": 3, "creatures": [{"id": "srd_5_2_1:bandit-captain", "min": 1, "max": 2}, {"id": "srd_5_2_1:tough-boss", "min": 0, "max": 1}, {"id": "srd_5_2_1:bandit", "min": 3, "max": 6}]}, {"id": "ash-net-spies", "weight": 2, "creatures": [{"id": "srd_5_2_1:spy", "min": 1, "max": 3}, {"id": "srd_5_2_1:warrior-veteran", "min": 0, "max": 2}, {"id": "srd_5_2_1:scout", "min": 2, "max": 4}]}, {"id": "ash-net-boss", "weight": 3, "creatures": [{"id": "srd_5_2_1:tough-boss", "min": 1, "max": 1}, {"id": "srd_5_2_1:warrior-veteran", "min": 0, "max": 3}, {"id": "srd_5_2_1:bandit", "min": 2, "max": 5}]}, {"id": "ash-net-berserkers", "weight": 2, "creatures": [{"id": "srd_5_2_1:berserker", "min": 2, "max": 6}, {"id": "srd_5_2_1:bandit", "min": 0, "max": 3}]}]} },
           "secrets": [
             {
-              "id": "smugglers-letter",
+              "id": "smugglers-letter", "holders": ["astohan-toban"],
               "topic": "тайник контрабандистов Пепельной сети",
               "skills": ["investigation", "perception"],
               "clue": "В тайнике контрабандистов — письмо для дракона: список людей, расспрашивавших о Вулканисе, и среди них «старый солдат из Тихой Стражи»."
@@ -292,7 +294,7 @@
           "encounter": { "theme": "wilderness", "difficulty": "hard", "table": {"dnd_5e_2014": [{"id": "pass-fire-spirits", "arrival": true, "weight": 3, "creatures": [{"id": "dnd_5e_2014:monster:fire-elemental", "min": 1, "max": 2}, {"id": "dnd_5e_2014:monster:hell-hound", "min": 0, "max": 2}]}, {"id": "pass-hellhounds", "weight": 3, "creatures": [{"id": "dnd_5e_2014:monster:hell-hound", "min": 2, "max": 5}]}, {"id": "pass-kobold-cult", "weight": 2, "creatures": [{"id": "dnd_5e_2014:monster:cult-fanatic", "min": 1, "max": 3}, {"id": "dnd_5e_2014:monster:hell-hound", "min": 0, "max": 2}, {"id": "dnd_5e_2014:monster:kobold", "min": 3, "max": 6}]}], "srd_5_2_1": [{"id": "pass-living-obsidian", "arrival": true, "weight": 3, "creatures": [{"id": "srd_5_2_1:earth-elemental", "min": 1, "max": 3}, {"id": "srd_5_2_1:xorn", "min": 0, "max": 1}]}, {"id": "pass-devils", "weight": 3, "creatures": [{"id": "srd_5_2_1:barbed-devil", "min": 1, "max": 3}, {"id": "srd_5_2_1:kobold", "min": 0, "max": 4}]}, {"id": "pass-kobolds", "weight": 2, "creatures": [{"id": "srd_5_2_1:tough-boss", "min": 0, "max": 1}, {"id": "srd_5_2_1:bandit-captain", "min": 0, "max": 2}, {"id": "srd_5_2_1:kobold", "min": 6, "max": 10}]}]} },
           "secrets": [
             {
-              "id": "pass-lair-signs",
+              "id": "pass-lair-signs", "holders": ["astohan-halvar"],
               "topic": "следы у входа в логово",
               "skills": ["survival", "perception", "investigation"],
               "clue": "У перевала обглоданные кости скота и оплавленный камень: Саргат возвращается в логово с охоты на закате и спит после еды."

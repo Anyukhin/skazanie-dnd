@@ -108,11 +108,15 @@ fn reveal_digest(result: &Value, input: &Value) -> Value {
 struct Diff {
     checked: usize,
     failures: Vec<String>,
+    /// Намеренная правка поведения: `SK_FIXTURE_DUMP=<файл>` сохраняет итог
+    /// Rust разошедшихся значений (`что\tвход\t<json>`) — им эталон правится
+    /// данными.
+    dump: Vec<String>,
 }
 
 impl Diff {
     fn new() -> Self {
-        Self { checked: 0, failures: Vec::new() }
+        Self { checked: 0, failures: Vec::new(), dump: Vec::new() }
     }
 
     fn check(&mut self, what: &str, input: &str, actual: Value, expected: &Value) {
@@ -122,11 +126,15 @@ impl Diff {
         self.checked += 1;
         let same = actual == *expected && serde_json::to_string(&actual).ok() == serde_json::to_string(expected).ok();
         if !same {
+            self.dump.push(format!("{what}\t{input}\t{actual}"));
             self.failures.push(format!("{what} [{input}]:\n    rust: {actual}\n    js:   {expected}"));
         }
     }
 
     fn finish(self, label: &str) {
+        if let Ok(path) = std::env::var("SK_FIXTURE_DUMP") {
+            let _ = std::fs::write(path, self.dump.join("\n"));
+        }
         let shown: Vec<&String> = self.failures.iter().take(30).collect();
         assert!(
             self.failures.is_empty(),

@@ -242,12 +242,21 @@ fn corpus_matches_js() {
     let cases = section("corpus");
     assert!(cases.len() > 1000, "корпус полон: {}", cases.len());
     let mut failures = Vec::new();
+    // Намеренная правка поведения: `SK_FIXTURE_DUMP=<файл>` сохраняет выход Rust
+    // разошедшихся случаев (`индекс\t<json>`) — им эталон правится данными.
+    let mut dump: Vec<String> = Vec::new();
     for (index, entry) in cases.iter().enumerate() {
         let name = entry["fn"].as_str().unwrap_or("");
         let got = run(name, &with_state(entry, states));
         if let Some(mismatch) = compare(entry, &got) {
+            if let Ok(Some(value)) = &got {
+                dump.push(format!("{index}\t{}", js::stringify(value)));
+            }
             failures.push(format!("#{index} {name} state {} viewer {}: {mismatch}", entry["state"], js::stringify(&entry["args"][1])));
         }
+    }
+    if let Ok(path) = std::env::var("SK_FIXTURE_DUMP") {
+        let _ = std::fs::write(path, dump.join("\n"));
     }
     report("corpus", &failures, cases.len());
 }
