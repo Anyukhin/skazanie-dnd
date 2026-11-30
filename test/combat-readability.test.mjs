@@ -214,3 +214,15 @@ test('очередь строится по новой части журнала:
   assert.ok(whole.every((cue) => cue.durationMs < 400), JSON.stringify(whole.map((cue) => cue.durationMs)))
   assert.ok(suffix.every((cue) => cue.durationMs >= 600), JSON.stringify(suffix.map((cue) => cue.durationMs)))
 })
+
+test('короткая подпись врага сохраняет номер и не длиннее восьми знаков', () => {
+  const short = readability.shortEnemyLabel
+  assert.equal(short('Багбир 1'), 'Багбир 1')
+  assert.equal(short('Гоблин-лучник 2'), 'Гоблин 2')
+  assert.equal(short('Огромный паук 12'), 'Огро. 12')
+  assert.equal(short('Капитан стражи'), 'Капитан')
+  assert.equal(short('Скелет'), 'Скелет')
+  for (const name of ['Гоблин-лучник 2', 'Огромный паук 12', 'Капитан стражи', 'Культист Тёмного пламени 3']) {
+    assert.ok(short(name).length <= 8, `${name} → ${short(name)}`)
+  }
+})

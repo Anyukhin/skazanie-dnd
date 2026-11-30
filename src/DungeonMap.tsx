@@ -144,7 +144,7 @@ import { combatActionTargetGuard } from './tactical-command-guard.mjs'
 import { sceneMapContentSignature } from './scene-map-cache'
 import { circularGridPointLineOfEffect, createSpellTargetRenderer, maskSpellAreaCells, spellPreviewActors } from './spell-targeting'
 import type { CombatAudio } from './combat-audio'
-import { defaultWeaponSelectionId, nextWeaponSelection, type WeaponChoiceMemory } from './combat-readability'
+import { defaultWeaponSelectionId, nextWeaponSelection, shortEnemyLabel, type WeaponChoiceMemory } from './combat-readability'
 import { doorDirectionFromActor, doorOverlayCells, selectedAttackForecast } from './desktop-ui.mjs'
 import { boardMapArtForMap, locationOverviewFor, resolveSceneTheme } from './scene-art'
 import { LocationOverview } from './LocationOverview'
@@ -2972,6 +2972,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
           >
             <span className="enemy-emblem">{enemy.image ? <img src={enemy.image} alt="" /> : <EnemyGlyph kind={enemyKind ?? 'raider'} />}</span>
             <span className="enemy-nameplate">{enemy.name}</span>
+            <span className="enemy-tag" aria-hidden="true">{shortEnemyLabel(enemy.name)}</span>
             {enemyHealth?.exact && <small className="enemy-health-value">{enemyHealth.label}</small>}
             <TokenConditionIcons conditions={enemyConditions} />
           </button>

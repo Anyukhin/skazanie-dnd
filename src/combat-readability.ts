@@ -306,3 +306,19 @@ export function unseenBattleLogSuffix<T extends { id: string }>(events: readonly
   for (const event of events) seen.add(event.id)
   return first < 0 ? [] : events.slice(first)
 }
+
+/**
+ * Короткая подпись врага на 2D-поле: имя целиком, если влезает, иначе первое
+ * слово (усечённое) и номер — номер различает одинаковых врагов и не режется.
+ * Полное имя остаётся в `aria-label` и подписи при наведении.
+ */
+export function shortEnemyLabel(name: string, max = 8): string {
+  const clean = String(name ?? '').trim().replace(/\s+/gu, ' ')
+  if (clean.length <= max) return clean
+  const numbered = /^(.*?)[\s-]*(\d+)$/u.exec(clean)
+  const number = numbered ? numbered[2] : ''
+  const base = (numbered ? numbered[1] : clean).split(/[\s-]/u)[0] || clean
+  const room = Math.max(3, max - (number ? number.length + 1 : 0))
+  const head = base.length <= room ? base : `${base.slice(0, room - 1)}.`
+  return number ? `${head} ${number}` : head
+}

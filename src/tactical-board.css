@@ -233,11 +233,51 @@
    поселения клетка — 11 px, герой сжимался до неё, а разбойник оставался 44 px
    и накрывал четыре клетки: не видно, где он стоит и куда по нему кликать. */
 .tactical-scroll .board-cell .enemy-token:not(.large-actor) {
-  --enemy-token-border: 1px;
+  --enemy-token-border: 2px;
   width: min(calc(var(--cell) * .9), 44px);
   height: min(calc(var(--cell) * .98), 48px);
   border-width: var(--enemy-token-border);
 }
+/* Враг на 2D-поле не сливается с полом и с героями (И1): яркая кромка щита
+   цвета врага, портрет без затемнения и тёмный ореол по контуру. `:where`
+   держит вес ниже наведения, фокуса и прицела — их фильтры остаются. */
+.tactical-scroll .enemy-token:is([data-enemy-kind="raider"], :not([data-enemy-kind])) { --enemy-accent: var(--enemy); }
+:where(.tactical-scroll .board-cell) .enemy-token { filter: drop-shadow(0 0 1px var(--enemy-accent)) drop-shadow(0 0 1px var(--enemy-accent)) drop-shadow(0 0 1.5px rgba(0,0,0,.95)) drop-shadow(0 2px 3px rgba(0,0,0,.6)); }
+.tactical-scroll .board-cell .enemy-token::before { border-color: color-mix(in srgb, var(--enemy-accent), white 12%); }
+.tactical-scroll .board-cell .enemy-emblem img { filter: saturate(.95) contrast(1.08) brightness(1.04); }
+/* Недоступная цель (не ваш ход, далеко) отличается курсором и приглушением,
+   но не тонет в полу: прежние grayscale .35 и brightness .78 гасили всех
+   врагов почти всё время боя. */
+.tactical-scroll .board-cell .enemy-token.unavailable-target { filter: drop-shadow(0 0 1px var(--enemy-accent)) drop-shadow(0 0 1.5px rgba(0,0,0,.95)) saturate(.8) brightness(.93); }
+.tactical-scroll .board-cell .enemy-token.unavailable-target:is(:hover, :focus-visible) { filter: drop-shadow(0 0 1px var(--enemy-accent)) drop-shadow(0 0 1.5px rgba(0,0,0,.95)) brightness(1.08); }
+.tactical-scroll .board-cell .enemy-token.animation-acting { filter: drop-shadow(0 0 6px rgba(255, 143, 122, .95)) drop-shadow(0 0 2px rgba(255, 143, 122, .95)); }
+/* Короткая подпись врага: при обычном масштабе, на нижнем крае своей фишки и
+   не шире клетки — подписи соседей не накрывают друг друга и чужие фишки. */
+.enemy-tag { display: none; }
+.tactical-scroll:not([data-overview]) .board-cell .enemy-token .enemy-tag {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  bottom: 0;
+  display: block;
+  box-sizing: border-box;
+  height: auto;
+  min-height: 0;
+  max-width: var(--cell);
+  overflow: hidden;
+  padding: 0 1px;
+  border: 1px solid color-mix(in srgb, var(--enemy-accent), white 10%);
+  border-radius: 3px;
+  background: rgba(20, 10, 8, .9);
+  color: #ffe6da;
+  font: 700 min(9.5px, calc(var(--cell) * .235))/1.15 var(--f-ui);
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.tactical-scroll .board-cell .enemy-token:is(:hover, :focus-visible) .enemy-tag { opacity: 0; }
+/* Значки состояний врага при подписи уходят к верхнему краю фишки. */
+.tactical-scroll:not([data-overview]) .board-cell .enemy-token .token-conditions { top: 0; bottom: auto; }
 /* Предпросмотр хода (`src/move-preview.ts`): нить маршрута через центры клеток
    и контур досягаемости. Толщина в долях клетки — слой масштабируется вместе с
    картой. Сверх скорости путь не уходит: дальше контура клетки не кликаются. */
