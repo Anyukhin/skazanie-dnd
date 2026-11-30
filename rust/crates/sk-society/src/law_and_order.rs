@@ -411,6 +411,26 @@ pub fn wanted_feed(state: &Value) -> Vec<Value> {
 // Преступление из уже подтверждённого поступка
 // ---------------------------------------------------------------------------
 
+/// Очки нападения на мирного NPC (решение владельца Р12; события Rust, у JS
+/// пары нет): событие `NpcAssaulted` правила `v2`, которое видели не только
+/// сам пострадавший, стоит [`crate::npc_assault::ASSAULT_WITNESSED_WANTED_POINTS`]
+/// — сразу первая ступень розыска. Прежние события (`v1`) и нападение с глазу
+/// на глаз — `points` вида преступления, как раньше: replay не меняется.
+fn assault_wanted_points(event: &Value, deed: &Value, points: i64) -> i64 {
+    use crate::npc_assault::{ASSAULT_EVENT_TYPE, ASSAULT_POLICY_ID, ASSAULT_WITNESSED_WANTED_POINTS};
+    let payload = get(Some(event), "payload");
+    if !is_str(get(Some(event), "event_type"), ASSAULT_EVENT_TYPE) || !is_str(get(payload, "policy_id"), ASSAULT_POLICY_ID) {
+        return points;
+    }
+    let victim = text(get(payload, "npc_id"), 120);
+    let witnessed = array(get(Some(deed), "witness_ids")).iter().map(|id| text(Some(id), 120)).any(|id| !id.is_empty() && id != victim);
+    if witnessed {
+        points.max(ASSAULT_WITNESSED_WANTED_POINTS)
+    } else {
+        points
+    }
+}
+
 /// Преступление из последней записи летописи поступков (`crimeFromDeedLedger`).
 /// Вызывается редьюсером после редьюсера летописи.
 pub fn crime_from_deed_ledger(state: &Value, event: &Value) -> Option<Value> {
@@ -427,7 +447,7 @@ pub fn crime_from_deed_ledger(state: &Value, event: &Value) -> Option<Value> {
     if js::is_true(get(Some(deed), "secret")) {
         return None;
     }
-    let points = wanted_crime_points(&text(get(Some(deed), "kind"), 40)).unwrap_or(0);
+    let points = assault_wanted_points(event, deed, wanted_crime_points(&text(get(Some(deed), "kind"), 40)).unwrap_or(0));
     if points <= 0 {
         return None;
     }

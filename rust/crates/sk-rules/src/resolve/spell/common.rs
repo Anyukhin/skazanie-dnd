@@ -475,6 +475,13 @@ fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
     let affected = if zone_only_cast { Vec::new() } else { crate::areas::shape::spell_targets_at(&state, &command, &spell) };
     let affected_ids: Vec<String> = affected.iter().map(actor_id_of).collect();
     let npc_affected = if zone_only_cast { Vec::new() } else { crate::areas::shape::npc_spell_targets_at(&state, &command, &spell) };
+    // Вредное заклинание, задевающее мирное сюжетное лицо (Р11), — отказ, а
+    // не урон; лечение и усиление его не касаются.
+    if crate::resolve::opening_strike::HARMFUL_SPELL_KINDS.contains(&js::string(field(&spell, "kind")).as_str()) {
+        if let Some(refusal) = crate::society_helpers::protected_npc_harm_refusal(&state, &npc_affected.iter().map(|target| js::string(target.npc.get("id"))).collect::<Vec<_>>()) {
+            return Err(refusal);
+        }
+    }
     let mut all_affected_ids: Vec<Value> = affected_ids.iter().cloned().map(Value::String).collect();
     all_affected_ids.extend(npc_affected.iter().map(|target| Value::String(js::string(target.npc.get("id")))));
     let wounded_target = affected.first().is_some_and(|target| sk_core::game::actor_hp(target) < crate::core::actor_max_hp(Some(target)));

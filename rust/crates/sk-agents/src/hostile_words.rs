@@ -384,6 +384,12 @@ pub fn assault_narration(hero_name: &str, before: &Value, after: &Value, events:
         let witnesses = js::safe_int(crime.get("witnesses"), 0);
         let seen = if witnesses > 0 { "Свидетели запомнили побои" } else { "Побои не остались незамеченными" };
         parts.push(if region.is_empty() { format!("{seen}: за отрядом числится насилие.") } else { format!("{seen}: в крае «{region}» за отрядом теперь числится насилие, и стража об этом узнает.") });
+        // Решение владельца Р12: розыск объявлен сразу — по состоянию после
+        // события, а не по словам.
+        let level = sk_society::law_and_order::wanted_level_here;
+        if level(after) >= 1 && level(before) < 1 {
+            parts.push("Отряд в розыске: стража его приметила, торговцы поднимут цену, а патруль остановит при следующей встрече.".to_string());
+        }
     } else {
         // Деяние этого нападения — новое в книге деяний (id событий в ней
         // появляются только при коммите).
