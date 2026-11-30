@@ -425,3 +425,458 @@
 .creation-review-lists dd{margin:0;color:#ead3b2;font:500 var(--fs-sm) var(--f-ui);line-height:1.45}
 .creation-review-sheet>p{display:flex;align-items:center;gap:8px;margin:0;color:#a8988a;font:500 var(--fs-xs) var(--f-ui)}
 @media (max-width:900px){.creation-review-scores{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+/* ==== Мастер создания героя: «Тёмный пергамент», акцент «старое золото» (UI-5) ====
+   Свой корень `.hero-wizard`: правила выше (`.character-creation-wizard`) остаются
+   окну развития героя, которое делит с мастером часть разметки. Цвета — только
+   локальные переменные; глобальные токены игры не трогаем. */
+.hero-wizard{
+  --cw-paper:#1b1612;--cw-raised:#221c16;--cw-sunken:#16120e;--cw-tile:#2b241c;--cw-own:#261e17;--cw-selected:#2a2216;--cw-track:#332a21;
+  --cw-text:#e8dcc4;--cw-heading:#f4ead6;--cw-secondary:#c2b59d;--cw-muted:#a89a84;
+  --cw-rule:rgba(232,220,196,.3);--cw-rule-mid:rgba(232,220,196,.4);--cw-rule-strong:rgba(232,220,196,.5);
+  --cw-accent:#b8893a;--cw-on-accent:#1b1612;--cw-accent-text:#d9ad5c;--cw-link:#ecc77a;
+  --cw-done:#8fbf9a;--cw-attention:#e6a5a0;--cw-attention-bg:rgba(230,165,160,.1);--cw-attention-rule:rgba(230,165,160,.4);
+  --cw-background-tag:#a6c2e2;
+  width:min(1840px,100%);height:min(1150px,calc(100vh - 24px));box-sizing:border-box;
+  display:grid;grid-template-columns:248px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;
+  overflow:hidden;border:1px solid var(--cw-rule);border-radius:3px;background:var(--cw-paper);color:var(--cw-text);
+  font:400 15px/1.4 var(--f-ui);box-shadow:0 28px 90px #000;
+}
+.hero-wizard *,.hero-wizard *::before,.hero-wizard *::after{box-sizing:border-box}
+.hero-wizard :where(h2,h3,h4,p,ul,ol,dl,dd,fieldset){margin:0}
+.hero-wizard :where(ul,ol){padding:0;list-style:none}
+.hero-wizard :where(button){font:inherit;color:inherit;cursor:pointer}
+.hero-wizard :where(button:disabled){cursor:not-allowed}
+.hero-wizard :where(select,input:not([type=radio]):not([type=checkbox]),textarea){width:100%;min-width:0;min-height:44px;padding:9px 12px;border:1px solid var(--cw-rule-strong);border-radius:3px;outline:0;color:var(--cw-text);background:var(--cw-sunken);font:400 15px/1.4 var(--f-ui);color-scheme:dark}
+.hero-wizard :where(textarea){min-height:88px;resize:vertical}
+.hero-wizard :where(select:focus,input:focus,textarea:focus){border-color:var(--cw-accent-text)}
+.hero-wizard :where(option,optgroup){color:var(--cw-text);background:var(--cw-sunken)}
+.hero-wizard :where(input[type=radio],input[type=checkbox]){accent-color:var(--cw-accent);color-scheme:dark}
+.hero-wizard :where(button,input,select,textarea,summary,a):focus-visible{outline:2px solid var(--cw-link);outline-offset:2px}
+
+/* Шапка и подвал отделены двойной линейкой. */
+.hw-header{grid-column:1/-1;min-height:76px;display:flex;align-items:center;justify-content:space-between;gap:20px;padding:10px 32px;border-bottom:3px double var(--cw-rule-strong)}
+.hw-header>div:first-child{display:flex;flex-direction:column;gap:2px;min-width:0}
+.hw-header h2{color:var(--cw-heading);font:700 28px/1.15 var(--f-serif)}
+.hw-kicker{color:var(--cw-muted);font:400 12px/1.3 var(--f-ui);letter-spacing:.16em;text-transform:uppercase}
+.hw-header-side{display:flex;align-items:center;gap:20px}
+.hw-progress{display:flex;flex-direction:column;align-items:flex-end;gap:6px;color:var(--cw-muted);font-size:13px}
+.hw-progress-track{width:220px;height:4px;background:var(--cw-track)}
+.hw-progress-track i{display:block;height:4px;background:var(--cw-accent)}
+.hw-icon-button{width:44px;height:44px;flex:none;display:grid;place-items:center;padding:0;border:1px solid var(--cw-rule-strong);border-radius:3px;background:transparent;color:var(--cw-text)}
+.hw-icon-button:hover{border-color:var(--cw-link);color:var(--cw-link)}
+
+/* Колонка шагов: пройден ✓, текущий, впереди, «нужно внимание» !, «шага нет» –. */
+.hw-steps{grid-row:2;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:4px;padding:20px 14px;border-right:1px solid var(--cw-rule);background:var(--cw-sunken)}
+.hw-step{display:flex;align-items:center;gap:12px;min-height:52px;padding:8px 11px;border:1px solid transparent;border-radius:3px;background:transparent;color:var(--cw-muted);text-align:left}
+.hw-step>i{width:26px;height:26px;flex:none;display:grid;place-items:center;border:1px solid currentColor;border-radius:50%;font:700 13px var(--f-serif);font-style:normal}
+.hw-step>span{min-width:0;display:flex;flex-direction:column;gap:1px}
+.hw-step b{font:700 15px/1.2 var(--f-serif)}
+.hw-step small{overflow:hidden;color:var(--cw-muted);font-size:12px;text-overflow:ellipsis;white-space:nowrap}
+.hw-step.current{border-color:var(--cw-rule-strong);background:var(--cw-raised);color:var(--cw-heading)}
+.hw-step.current>i{border-color:var(--cw-accent-text);background:var(--cw-accent);color:var(--cw-on-accent)}
+.hw-step.current small{color:var(--cw-secondary)}
+.hw-step.done{color:var(--cw-done)}
+.hw-step.attention{color:var(--cw-attention)}
+.hw-step.attention small{color:var(--cw-attention)}
+.hw-step.skipped{color:var(--cw-muted)}
+.hw-step.skipped>i{border-style:dashed}
+.hw-step:hover:not(:disabled):not(.current){border-color:var(--cw-rule)}
+.hw-step:disabled{opacity:1}
+
+/* Середина и правая панель. На узком окне панель уходит под середину, и
+   прокрутка становится общей. */
+.hw-stage{grid-row:2;min-width:0;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 360px}
+.hw-main{min-width:0;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:16px;padding:24px 32px}
+.hw-aside{min-width:0;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:14px;padding:24px 26px;border-left:1px solid var(--cw-rule);background:var(--cw-raised)}
+.hw-aside-title{color:var(--cw-heading);font:700 30px/1.1 var(--f-serif)}
+
+.hw-footer{grid-column:1/-1;min-height:76px;display:flex;align-items:center;justify-content:space-between;gap:20px;padding:10px 32px;border-top:3px double var(--cw-rule-strong);background:var(--cw-sunken)}
+.hw-footer-note{min-width:0;color:var(--cw-muted);font-size:13px;line-height:1.4}
+.hw-footer-note.error{color:var(--cw-attention)}
+.hw-footer-actions{display:flex;flex:none;gap:10px}
+
+/* Кнопки-«плашки». */
+.hw-btn{min-height:44px;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 18px;border:1px solid var(--cw-rule-strong);border-radius:3px;background:transparent;color:var(--cw-text);font:400 15px var(--f-ui);white-space:nowrap}
+.hw-btn:hover:not(:disabled){border-color:var(--cw-link);color:var(--cw-link)}
+.hw-btn.primary{padding:0 22px;border-color:var(--cw-accent);background:var(--cw-accent);color:var(--cw-on-accent);font-weight:700}
+.hw-btn.primary:hover:not(:disabled){border-color:var(--cw-link);background:var(--cw-link);color:var(--cw-on-accent)}
+.hw-btn.dashed{border-style:dashed;border-color:var(--cw-text)}
+.hw-btn:disabled,.hw-btn.primary:disabled{border-color:var(--cw-track);background:var(--cw-track);color:var(--cw-muted)}
+.hw-btn.small{min-height:36px;padding:0 13px;font-size:13px}
+
+/* Таблица «название — значение» с пунктирными строками. */
+.hw-facts{display:grid;grid-template-columns:minmax(96px,auto) minmax(0,1fr);column-gap:12px;font-size:14px}
+.hw-facts>dt,.hw-facts>dd{padding:6px 0;border-bottom:1px dotted var(--cw-rule-mid)}
+.hw-facts>dt{color:var(--cw-muted)}
+.hw-facts>dd{color:var(--cw-text)}
+.hw-facts>dt:nth-last-of-type(1),.hw-facts>dd:last-child{border-bottom:0}
+
+@media(max-width:1440px){
+  .hero-wizard{grid-template-columns:224px minmax(0,1fr)}
+  .hw-stage{grid-template-columns:minmax(0,1fr) 320px}
+  .hw-main{padding:20px 24px}
+  .hw-aside{padding:20px}
+  .hw-header,.hw-footer{padding:8px 24px}
+}
+@media(max-width:1100px){
+  .hw-stage{grid-template-columns:minmax(0,1fr);overflow:auto}
+  .hw-main,.hw-aside{overflow:visible}
+  .hw-aside{border-left:0;border-top:1px solid var(--cw-rule)}
+  .hw-progress-track{width:140px}
+}
+@media(max-width:760px){
+  .hero-wizard{width:100%;height:100dvh;border-radius:0;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto}
+  .hw-header{padding:8px 14px}
+  .hw-header h2{font-size:22px}
+  .hw-progress{display:none}
+  .hw-steps{grid-row:2;flex-direction:row;overflow-x:auto;padding:6px;border-right:0;border-bottom:1px solid var(--cw-rule)}
+  .hw-step{min-width:44px;padding:6px}
+  .hw-step>span{display:none}
+  .hw-stage{grid-row:3}
+  .hw-main{padding:14px}
+  .hw-footer{flex-wrap:wrap;padding:8px 10px}
+  .hw-footer-note{flex-basis:100%}
+  .hw-footer-actions{width:100%}
+  .hw-footer-actions .hw-btn{flex:1;min-width:0;padding:0 8px;font-size:13px;white-space:normal}
+}
+
+/* Разметка, общая с окном развития героя и выборами PHB
+   (`PhbCharacterOptions`), внутри мастера получает палитру пергамента. */
+.hero-wizard .creation-form{display:grid;gap:14px;max-width:none}
+.hero-wizard .creation-form label,.hero-wizard .creation-form legend{display:grid;gap:6px;color:var(--cw-secondary);font:700 13px var(--f-ui);letter-spacing:.02em}
+.hero-wizard .creation-form p,.hero-wizard .creation-empty p{display:flex;align-items:center;gap:8px;color:var(--cw-muted);font:400 13px/1.45 var(--f-ui)}
+.hero-wizard .creation-choices{display:grid;gap:18px}
+.hero-wizard .creation-choices section{display:grid;gap:10px}
+.hero-wizard .creation-choices section>header{display:flex;align-items:baseline;justify-content:space-between;gap:12px;color:var(--cw-heading);font:700 17px var(--f-serif)}
+.hero-wizard .creation-choices section>header b{color:var(--cw-accent-text);font:700 13px var(--f-ui)}
+.hero-wizard .creation-choices section>div{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px}
+.hero-wizard .creation-choices section button{min-height:44px;display:flex;align-items:flex-start;gap:9px;padding:10px 12px;border:1px solid var(--cw-rule);border-radius:3px;background:var(--cw-raised);color:var(--cw-text);text-align:left}
+.hero-wizard .creation-choices section button svg{flex:none;margin-top:2px;opacity:0}
+.hero-wizard .creation-choices section button b{color:var(--cw-text);font:700 15px/1.25 var(--f-serif)}
+.hero-wizard .creation-choices section button small,.hero-wizard .creation-choices section button i{color:var(--cw-secondary);font:400 12.5px/1.35 var(--f-ui);font-style:normal}
+.hero-wizard .creation-choices section button.selected,.hero-wizard .creation-choices section button[aria-pressed=true]{border-color:var(--cw-accent-text);box-shadow:0 0 0 1px var(--cw-accent-text);background:var(--cw-selected);color:var(--cw-heading)}
+.hero-wizard .creation-choices section button.selected svg,.hero-wizard .creation-choices section button[aria-pressed=true] svg{opacity:1;color:var(--cw-accent-text)}
+.hero-wizard .creation-choices section button:disabled{border-color:var(--cw-track);background:transparent;color:var(--cw-muted)}
+.hero-wizard .creation-choices section button:hover:not(:disabled){border-color:var(--cw-link)}
+.hero-wizard .creation-support-note{display:flex;align-items:flex-start;gap:8px;margin:0;padding:9px 12px;border:1px solid var(--cw-rule);border-radius:3px;background:var(--cw-sunken);color:var(--cw-secondary)}
+.hero-wizard .creation-support-note>span{font:400 13px/1.45 var(--f-ui)}
+.hero-wizard .creation-support-note b{color:var(--cw-heading)}
+.hero-wizard .creation-empty{display:grid;place-items:center;gap:8px;padding:40px 20px;color:var(--cw-secondary);text-align:center}
+.hero-wizard .creation-empty strong{color:var(--cw-heading);font:700 22px var(--f-serif)}
+.hero-wizard .phb-feat-current{border-left:0;border:1px solid var(--cw-rule);border-radius:3px;background:var(--cw-own)}
+.hero-wizard .phb-feat-current>span{color:var(--cw-accent-text)}
+.hero-wizard .phb-feat-current strong,.hero-wizard .phb-feat-card-heading strong{color:var(--cw-heading)}
+.hero-wizard .phb-feat-current p,.hero-wizard .phb-feat-card-summary,.hero-wizard .phb-feat-description{color:var(--cw-secondary)}
+.hero-wizard .phb-feat-card{border:1px solid var(--cw-rule);border-radius:3px;background:var(--cw-raised);color:var(--cw-text)}
+.hero-wizard .phb-feat-card:hover:not(.disabled){border-color:var(--cw-link);background:var(--cw-raised);transform:none}
+.hero-wizard .phb-feat-card.selected{border-color:var(--cw-accent-text);box-shadow:0 0 0 1px var(--cw-accent-text);background:var(--cw-selected)}
+.hero-wizard .phb-feat-card-heading .phb-feat-card-english,.hero-wizard .phb-feat-card-requirement{color:var(--cw-muted)}
+.hero-wizard .phb-feat-card-requirement.met{color:var(--cw-done)}
+.hero-wizard .phb-feat-card-requirement.unmet{color:var(--cw-attention)}
+.hero-wizard .phb-feat-description>summary{color:var(--cw-accent-text)}
+.hero-wizard .phb-feat-filter label>span{color:var(--cw-secondary)}
+.hero-wizard .phb-feat-filter-count{color:var(--cw-accent-text)}
+.hero-wizard .phb-feat-empty{border:1px dashed var(--cw-rule-strong);border-radius:3px;background:transparent;color:var(--cw-secondary)}
+
+/* Общие части шагов: заголовок с фильтром, карточки выбора, метки, блоки панели. */
+.hw-main-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 16px}
+.hw-main-head h3{color:var(--cw-heading);font:700 26px/1.2 var(--f-serif)}
+.hw-main-head p{flex-basis:100%;color:var(--cw-secondary);font-size:14px}
+.hw-filters{display:flex;flex-wrap:wrap;gap:6px}
+.hw-chip{min-height:44px;padding:0 14px;border:1px solid var(--cw-rule-mid);border-radius:3px;background:transparent;color:var(--cw-text);font-size:13px}
+.hw-chip[aria-pressed=true],.hw-chip[aria-selected=true]{border-color:var(--cw-text);background:var(--cw-text);color:var(--cw-paper);font-weight:700}
+.hw-chip:hover:not(:disabled):not([aria-pressed=true]):not([aria-selected=true]){border-color:var(--cw-link);color:var(--cw-link)}
+.hw-card{min-width:0;display:flex;flex-direction:column;gap:8px;padding:13px;border:1px solid var(--cw-rule);border-radius:3px;background:var(--cw-raised);color:var(--cw-text);text-align:left}
+.hw-card:hover:not(:disabled){border-color:var(--cw-rule-strong)}
+.hw-card[aria-checked=true],.hw-card[aria-pressed=true],.hw-card.selected{border-color:var(--cw-accent-text);box-shadow:0 0 0 1px var(--cw-accent-text);background:var(--cw-selected)}
+.hw-card:disabled{border-color:var(--cw-track);background:transparent;color:var(--cw-muted)}
+.hw-card b,.hw-card strong{color:var(--cw-heading);font:700 17px/1.2 var(--f-serif)}
+.hw-card small{color:var(--cw-secondary);font-size:12.5px;line-height:1.35}
+.hw-accent{color:var(--cw-accent-text)}
+.hw-card small.hw-accent{color:var(--cw-accent-text);font-size:12px}
+.hw-tags{display:flex;flex-wrap:wrap;gap:6px}
+.hw-tag{padding:2px 8px;border:1px solid var(--cw-rule-mid);border-radius:2px;color:var(--cw-text);font-size:12px;line-height:1.4}
+.hw-tag.difficulty-easy,.hw-tag.done{border-color:var(--cw-done);color:var(--cw-done)}
+.hw-tag.difficulty-hard,.hw-tag.accent{border-color:var(--cw-accent-text);color:var(--cw-accent-text)}
+.hw-tag.attention{border-color:var(--cw-attention-rule);color:var(--cw-attention)}
+.hw-tag.background{border-color:var(--cw-background-tag);color:var(--cw-background-tag)}
+[aria-checked=true] .hw-tag:not([class*=difficulty-]){border-color:var(--cw-text);font-weight:700}
+
+.hw-class-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.hw-class-card{min-height:138px;justify-content:space-between}
+.hw-class-card-top{display:flex;gap:12px;min-width:0}
+.hw-class-card-top>span:last-child{min-width:0;display:flex;flex-direction:column;gap:2px}
+.hw-class-card b{font-size:19px;line-height:1.15}
+.hero-wizard .class-emblem{width:56px;height:56px;flex:none;display:block;overflow:hidden;border:1px solid var(--cw-rule-strong);border-radius:2px;background:var(--cw-sunken);color:var(--cw-accent-text)}
+.hero-wizard .class-emblem img,.hero-wizard .class-emblem svg{display:block;width:100%;height:100%;object-fit:cover}
+.hero-wizard .class-emblem svg{padding:9px}
+
+.hw-pilots{display:grid;gap:10px;padding:13px 14px;border:1px solid var(--cw-rule-mid);border-radius:3px;background:var(--cw-own)}
+.hw-pilots>header{display:grid;gap:2px}
+.hw-pilots>header b{color:var(--cw-heading);font:700 17px var(--f-serif)}
+.hw-pilots>header span{color:var(--cw-secondary);font-size:13px}
+.hw-pilots>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.hw-pilots .hw-card{gap:3px;padding:10px 12px}
+
+.hw-aside-hero{display:flex;align-items:center;gap:14px}
+.hw-aside-hero>div{min-width:0;display:flex;flex-direction:column;gap:2px}
+.hw-aside-hero .class-emblem{width:84px;height:84px}
+.hw-lead{color:var(--cw-text);font:italic 400 15px/1.45 var(--f-serif)}
+.hw-block{display:flex;flex-direction:column;gap:6px}
+.hw-block-title{color:var(--cw-heading);font:700 16px var(--f-serif)}
+.hw-list-box{display:flex;flex-direction:column;border:1px solid var(--cw-rule-mid);font-size:14px}
+.hw-list-box>li{display:flex;justify-content:space-between;gap:12px;padding:8px 12px;border-bottom:1px solid var(--cw-rule)}
+.hw-list-box>li:last-child{border-bottom:0}
+.hw-list-box b{flex:none;color:var(--cw-accent-text)}
+.hw-note{display:flex;flex-direction:column;gap:4px;padding:12px 14px;border:1px solid var(--cw-rule-mid);border-radius:3px;background:var(--cw-paper);font-size:14px;line-height:1.4}
+.hw-note>b{font-size:13px;color:var(--cw-heading)}
+.hw-note.good{margin-top:auto;border-color:var(--cw-done)}
+.hw-note.good>b{color:var(--cw-done)}
+.hw-note.info{border-color:var(--cw-background-tag)}
+.hw-note.info>b{color:var(--cw-background-tag)}
+.hw-note.warn{border-color:var(--cw-attention-rule);background:var(--cw-attention-bg)}
+.hw-note.warn>b{color:var(--cw-attention)}
+.hw-caption{color:var(--cw-muted);font-size:12.5px;line-height:1.4}
+
+@media(max-width:1440px){.hw-class-grid{gap:10px}.hw-class-card b{font-size:17px}}
+@media(max-width:1100px){.hw-class-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.hw-class-grid,.hw-pilots>div{grid-template-columns:minmax(0,1fr)}}
+
+/* Общие поля и счётчики шагов. */
+.hw-field{display:grid;gap:6px;color:var(--cw-secondary);font:700 13px var(--f-ui)}
+.hw-count{margin-left:6px;color:var(--cw-accent-text);font:400 13px var(--f-ui)}
+
+/* Шаг расы: сетка рас, подрасы под ней, портрет в панели. */
+.hw-race-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.hw-race-card{display:grid;grid-template-columns:72px minmax(0,1fr);grid-template-rows:auto auto 1fr;column-gap:14px;row-gap:3px;align-items:start}
+.hw-race-card>.species-art{grid-row:1/4}
+.hw-race-card>b{font-size:19px;overflow-wrap:anywhere}
+.hero-wizard .species-art{position:relative;width:72px;height:72px;flex:none;display:grid;place-items:center;overflow:hidden;border:1px solid var(--cw-rule-strong);border-radius:2px;background:var(--cw-sunken);color:var(--cw-accent-text)}
+/* Пока портрет грузится, видна эмблема на тоне плитки; портрет проявляется поверх. */
+.hero-wizard .species-art img{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:cover;opacity:0}
+.hero-wizard .species-art.ready img{opacity:1}
+@media(prefers-reduced-motion:no-preference){.hero-wizard .species-art img{transition:opacity .2s ease}}
+.hero-wizard .species-art svg{width:60%;height:60%}
+.hw-aside-hero .species-art{width:96px;height:96px}
+.hw-subraces{display:grid;gap:10px;padding:13px 14px;border:1px solid var(--cw-rule-mid);border-radius:3px;background:var(--cw-own)}
+.hw-subraces>header{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}
+.hw-subraces>header b{color:var(--cw-heading);font:700 17px var(--f-serif)}
+.hw-subraces>header span{color:var(--cw-secondary);font-size:13px}
+.hw-subraces>div{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}
+.hw-subraces .hw-card{gap:3px;padding:10px 12px}
+.hw-subraces .hw-card>b{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 8px}
+.hw-subraces .hw-card>b .hw-tag{font:700 11px var(--f-ui)}
+.hw-ability-picks{display:grid;grid-template-columns:repeat(auto-fill,minmax(136px,1fr));gap:6px}
+.hw-ability-picks .hw-card{min-height:44px;flex-direction:row;align-items:center;justify-content:space-between;gap:6px;padding:8px 10px;font-size:13px}
+.hw-ability-picks .hw-card b{font:700 14px var(--f-ui);color:var(--cw-accent-text)}
+.hw-traits{display:flex;flex-direction:column;gap:6px;padding-left:18px;list-style:disc;color:var(--cw-text);font-size:14px;line-height:1.4}
+@media(max-width:1440px){.hw-race-grid{gap:10px}.hw-race-card{grid-template-columns:56px minmax(0,1fr);column-gap:11px}.hw-race-card>.species-art{width:56px;height:56px}.hw-race-card>b{font-size:16px}}
+@media(max-width:1100px){.hw-race-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.hw-race-grid{grid-template-columns:minmax(0,1fr)}}
+/* Узкая колонка (1280): длинное имя расы («Драконорождённый») не влезает
+   рядом с портретом — портрет встаёт над именем. */
+@media(max-width:1366px){.hw-race-card{grid-template-columns:minmax(0,1fr);grid-template-rows:none;align-content:start}.hw-race-card>.species-art{grid-row:auto;width:48px;height:48px;margin-bottom:4px}}
+@media(max-width:760px){.hw-race-card{grid-template-columns:48px minmax(0,1fr)}.hw-race-card>.species-art{grid-row:1/4;margin-bottom:0}}
+
+/* Шаг предыстории: компактные карточки, «своя» пунктиром, блоки выбора под сеткой. */
+.hw-bg-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.hw-bg-card{gap:3px;padding:11px 13px;min-height:44px}
+.hw-bg-custom{gap:3px;padding:11px 13px;border-style:dashed;background:transparent}
+.hw-bg-custom:disabled b{color:var(--cw-muted)}
+.hw-panel{display:grid;gap:10px;padding:13px 14px;border:1px solid var(--cw-rule-mid);border-radius:3px;background:var(--cw-own)}
+.hw-panel>header{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px}
+.hw-panel>header b{color:var(--cw-heading);font:700 17px var(--f-serif)}
+.hw-panel>header span{color:var(--cw-accent-text);font-size:13px}
+.hw-field-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+.hw-note>b .hw-tag{margin-left:8px;font-weight:400}
+.hw-chip:disabled{border-style:dashed;color:var(--cw-muted)}
+@media(max-width:1440px){.hw-bg-grid{gap:8px}}
+@media(max-width:1100px){.hw-bg-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.hw-bg-grid{grid-template-columns:minmax(0,1fr)}}
+
+/* Шаг характеристик: вкладки способа, бюджет, карточки 3×2, предпросмотр в панели. */
+.hw-tabs{display:inline-flex;flex-wrap:wrap;gap:2px;padding:3px;border:1px solid var(--cw-rule-mid);border-radius:3px;background:var(--cw-sunken)}
+.hw-tab{min-height:44px;padding:0 14px;border:0;border-radius:2px;background:transparent;color:var(--cw-secondary);font-size:14px;white-space:nowrap}
+.hw-tab[aria-selected=true]{background:var(--cw-accent);color:var(--cw-on-accent);font-weight:700}
+.hw-tab:hover:not([aria-selected=true]){color:var(--cw-link)}
+.hero-wizard .creation-point-budget{grid-template-columns:auto minmax(0,1fr);gap:8px 20px;margin:0;padding:13px 16px;border:1px solid var(--cw-rule-mid);border-radius:3px;background:var(--cw-own)}
+.hero-wizard .creation-point-budget small{color:var(--cw-secondary);font:400 13px var(--f-ui)}
+.hero-wizard .creation-point-budget strong{color:var(--cw-heading);font:700 28px var(--f-serif)}
+.hero-wizard .creation-point-budget strong.spent-all{color:var(--cw-done)}
+.hero-wizard .creation-point-budget strong span{color:var(--cw-secondary);font:400 15px var(--f-ui)}
+.hero-wizard .creation-point-budget p{grid-column:1/-1;color:var(--cw-secondary);font:400 13px/1.4 var(--f-ui)}
+.hero-wizard .creation-point-cells{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
+.hero-wizard .creation-point-cells i{background:var(--cw-track)}
+.hero-wizard .creation-point-cells i.spent{background:var(--cw-accent)}
+.hero-wizard .creation-roll-panel{margin:0;border:1px solid var(--cw-rule-mid);border-radius:3px;background:var(--cw-own)}
+.hero-wizard .creation-roll-panel>header{color:var(--cw-heading)}
+.hero-wizard .creation-roll-panel>header b{color:var(--cw-accent-text)}
+.hero-wizard .creation-roll-panel>p,.hw-method-note{color:var(--cw-secondary);font-size:14px;line-height:1.45}
+.hw-roll-button{align-self:flex-start}
+.hw-ability-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.hw-ability-card{display:flex;flex-direction:column;gap:8px;padding:14px 16px;border:1px solid var(--cw-rule-mid);border-radius:3px;background:var(--cw-raised)}
+.hw-ability-card.key{border-color:var(--cw-rule-strong);background:var(--cw-own)}
+.hw-ability-card>header{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.hw-ability-card>header b{color:var(--cw-heading);font:700 18px var(--f-serif)}
+.hw-ability-card>header em{color:var(--cw-accent-text);font:700 12px var(--f-ui);white-space:nowrap}
+.hw-ability-card>header em.bonus{color:var(--cw-done)}
+.hw-ability-card>small{color:var(--cw-secondary);font-size:13px;line-height:1.35}
+.hw-ability-body{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.hw-ability-total{display:flex;align-items:baseline;gap:8px}
+.hw-ability-total strong{color:var(--cw-heading);font:700 34px/1 var(--f-serif)}
+.hw-ability-total span{color:var(--cw-accent-text);font:700 16px var(--f-ui)}
+.hw-ability-body select{width:auto;min-width:120px}
+.hw-stepper{display:flex;align-items:center;gap:6px}
+.hw-stepper button{width:44px;height:44px;flex:none;border:1px solid var(--cw-rule-strong);border-radius:3px;background:var(--cw-tile);color:var(--cw-heading);font-size:22px;line-height:1}
+.hw-stepper button:disabled{border-color:var(--cw-track);background:transparent;color:var(--cw-muted)}
+.hw-stepper output{min-width:28px;text-align:center;color:var(--cw-text);font:700 17px var(--f-ui)}
+.hw-preview dd{display:flex;flex-direction:column;gap:1px}
+.hw-preview dd b{color:var(--cw-heading);font:700 24px/1.1 var(--f-serif)}
+.hw-preview dd small{color:var(--cw-secondary);font-size:12.5px}
+.hw-preview-saves{color:var(--cw-text);font-size:15px}
+@media(max-width:1440px){.hw-ability-grid{gap:10px}.hw-ability-card{padding:12px}}
+@media(max-width:1280px){.hw-ability-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.hw-ability-grid{grid-template-columns:minmax(0,1fr)}}
+/* Крупные числа мастера — прописные: у Alegreya старостильный ноль похож на «о».
+   Шорткат `font` сбрасывает начертание цифр, поэтому правило стоит после него. */
+.hero-wizard :is(.creation-point-budget strong,.hw-ability-total strong,.hw-ability-total span,.hw-preview dd b,.hw-stepper output){font-variant-numeric:lining-nums}
+
+/* Шаг владений: вкладки со счётчиками, навыки по характеристикам в две колонки. */
+.hw-proficiencies{display:flex;flex-direction:column;gap:16px}
+.hw-tabs-wide{align-self:flex-start}
+.hw-tab small{margin-left:8px;color:inherit;font-size:12px;opacity:.85}
+.hw-tab small.ready::before{content:"✓ "}
+.hw-prof-panel{display:flex;flex-direction:column;gap:14px}
+.hw-skill-table{display:grid;gap:10px}
+.hw-skill-legend{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;color:var(--cw-secondary);font-size:12.5px}
+.hw-skill-legend b{margin-right:auto;color:var(--cw-heading);font:700 17px var(--f-serif)}
+.hw-skill-legend span{display:inline-flex;align-items:center;gap:5px}
+.hw-skill-legend i{width:9px;height:9px;border-radius:50%;background:currentColor}
+.hw-skill-groups{columns:2;column-gap:20px}
+.hw-skill-group{break-inside:avoid;display:flex;flex-direction:column;margin-bottom:14px}
+.hw-skill-group h4{padding:0 0 6px;border-bottom:1px solid var(--cw-rule-mid);color:var(--cw-heading);font:700 16px var(--f-serif)}
+.hw-skill-group h4 small{margin-left:6px;color:var(--cw-secondary);font:400 12.5px var(--f-ui)}
+.hw-skill-row{min-height:48px;display:grid;grid-template-columns:40px minmax(0,1fr) auto 84px;align-items:center;gap:10px;padding:4px 0;border-bottom:1px solid var(--cw-rule)}
+.hw-skill-bonus{color:var(--cw-muted);font:700 16px var(--f-ui);font-variant-numeric:lining-nums;text-align:right}
+.hw-skill-row.proficient .hw-skill-bonus{color:var(--cw-heading)}
+.hw-skill-name{min-width:0;display:flex;flex-direction:column}
+.hw-skill-name b{color:var(--cw-text);font:400 15px var(--f-ui)}
+.hw-skill-row.proficient .hw-skill-name b{color:var(--cw-heading);font-weight:700}
+.hw-skill-name em{color:var(--cw-accent-text);font-style:normal;font-weight:400;font-size:12px}
+.hw-skill-name small{color:var(--cw-secondary);font-size:12px;line-height:1.3}
+.hw-source{font-size:12px;font-weight:700;white-space:nowrap}
+.src-class{color:var(--cw-accent-text)}
+.src-species{color:var(--cw-done)}
+.src-background{color:var(--cw-background-tag)}
+.src-other{color:var(--cw-secondary)}
+.hw-skill-action{min-height:44px;padding:0 10px;border:1px solid var(--cw-rule-strong);border-radius:3px;background:transparent;color:var(--cw-text);font-size:13px}
+.hw-skill-action[aria-pressed=true]{border-color:var(--cw-accent-text);background:var(--cw-selected);color:var(--cw-accent-text);font-weight:700}
+.hw-skill-action:disabled{border-style:dashed;border-color:var(--cw-track);color:var(--cw-muted)}
+.hw-skill-action:hover:not(:disabled){border-color:var(--cw-link);color:var(--cw-link)}
+.hw-choice-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px}
+.hw-choice-grid .hw-card{gap:4px;padding:11px 13px}
+.hw-sources dd{font-size:14px}
+@media(max-width:1280px){.hw-skill-groups{columns:1}}
+
+/* Шаг снаряжения: вкладки «наборы / золото», нумерованные группы, выбор оружия в два шага. */
+.hw-equipment{display:flex;flex-direction:column;gap:14px}
+.hw-equipment-fixed{color:var(--cw-text);font-size:14.5px;line-height:1.45}
+.hw-wealth .hw-wealth-budget{color:var(--cw-text);font-size:15px}
+.hw-field-row .hw-field-narrow{max-width:140px}
+.hw-field-button{align-self:end}
+.hw-btn-small{min-height:44px;padding:0 12px;font-size:13px}
+.hw-list-box>li>.hw-btn-small{flex:none}
+.hw-panel .creation-purchase-warning{color:var(--cw-attention)}
+
+/* Шаг магии: пулы выбора, поиск и фильтр, карточки заклинаний в три колонки. */
+.hw-magic{display:flex;flex-direction:column;gap:14px}
+.hw-pools{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+.hw-pool{display:flex;flex-direction:column;gap:8px;padding:12px 14px;border:1px solid var(--cw-rule-mid);border-radius:3px;background:var(--cw-raised)}
+.hw-pool.missing{border-color:var(--cw-attention-rule)}
+.hw-pool>header{display:flex;justify-content:space-between;gap:8px}
+.hw-pool>header b{color:var(--cw-heading);font:700 16px var(--f-serif)}
+.hw-pool>header span{color:var(--cw-done);font-size:13px;font-weight:700;white-space:nowrap}
+.hw-pool.missing>header span{color:var(--cw-attention)}
+.hw-pool>div{display:flex;flex-wrap:wrap;gap:6px}
+.hw-slot{min-height:32px;display:inline-flex;align-items:center;padding:0 10px;border:0;border-radius:2px;background:var(--cw-tile);color:var(--cw-heading);font-size:13px;white-space:nowrap}
+.hw-slot.prepared{background:var(--cw-selected);color:var(--cw-done)}
+.hw-slot.blocked{box-shadow:inset 0 0 0 1px var(--cw-attention-rule);color:var(--cw-attention)}
+.hw-slot.empty{border:1px dashed var(--cw-rule-strong);background:transparent;color:var(--cw-secondary)}
+.hw-spell-tools{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.hw-spell-search{flex:1 1 240px}
+.hw-spell-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.hw-spell-card{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--cw-rule);border-radius:3px;background:var(--cw-raised)}
+.hw-spell-card.selected{border-color:var(--cw-accent-text);box-shadow:0 0 0 1px var(--cw-accent-text);background:var(--cw-selected)}
+.hw-spell-card.blocked:not(.selected){border-style:dashed}
+.hw-spell-card>header{display:flex;align-items:center;gap:10px;min-width:0}
+.hw-spell-card>header>span{min-width:0;display:flex;flex-direction:column}
+.hw-spell-card>header b{color:var(--cw-heading);font:700 16px/1.2 var(--f-serif)}
+.hw-spell-card>header small{color:var(--cw-secondary);font-size:12px}
+.hw-spell-card>p{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;color:var(--cw-text);font-size:13px;line-height:1.4}
+.hw-spell-card>footer{margin-top:auto;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px}
+.hw-spell-actions{display:flex;flex-wrap:wrap;gap:6px}
+.hw-step.skipped{opacity:.75}
+.hw-step.skipped i{border-style:dashed}
+@media(max-width:1440px){.hw-spell-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.hw-spell-grid{grid-template-columns:minmax(0,1fr)}}
+
+/* Итог: форма слева, лист героя справа; «перед созданием» — в панели. */
+.hw-review{display:grid;grid-template-columns:minmax(200px,2fr) minmax(0,3fr);gap:18px;align-items:start}
+.hw-review-form{display:flex;flex-direction:column;gap:12px}
+.hw-review-form .creation-identity-name input{color:var(--cw-heading);font:700 19px var(--f-serif)}
+.hw-review-more{padding:0 12px;border:1px solid var(--cw-rule);border-radius:3px}
+.hw-review-more>summary{min-height:44px;display:flex;align-items:center;color:var(--cw-link);font:700 14px var(--f-ui);cursor:pointer}
+.hw-review-more[open]{display:flex;flex-direction:column;gap:10px;padding-bottom:12px}
+.hero-wizard .creation-review-sheet{container-type:inline-size;gap:14px;padding:18px;border:1px solid var(--cw-rule-mid);border-radius:3px;background:var(--cw-raised)}
+.hero-wizard .creation-review-sheet header b{color:var(--cw-heading);font:700 26px/1.15 var(--f-serif);overflow-wrap:anywhere}
+.hero-wizard .creation-review-sheet header span{color:var(--cw-secondary);font:500 14px var(--f-ui)}
+.hero-wizard .creation-review-vitals{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.hero-wizard .creation-review-vitals>div{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px;border:1px solid var(--cw-rule);border-radius:3px;background:var(--cw-sunken)}
+.hero-wizard .creation-review-vitals dt{color:var(--cw-muted);font:700 11px var(--f-ui);letter-spacing:.03em;text-transform:uppercase}
+.hero-wizard .creation-review-vitals dd{margin:0;color:var(--cw-heading);font:700 26px var(--f-serif);font-variant-numeric:lining-nums}
+.hero-wizard .creation-review-vitals small{color:var(--cw-secondary);font-size:12px}
+.hero-wizard .creation-review-scores>div{border:1px solid var(--cw-rule);border-radius:3px;background:var(--cw-sunken)}
+.hero-wizard .creation-review-scores span{color:var(--cw-muted);font:700 12px var(--f-ui)}
+.hero-wizard .creation-review-scores b{color:var(--cw-heading);font:700 22px var(--f-serif);font-variant-numeric:lining-nums}
+.hero-wizard .creation-review-scores small{color:var(--cw-accent-text);font:700 13px var(--f-ui)}
+.hero-wizard .creation-review-lists{gap:0}
+.hero-wizard .creation-review-lists>div{display:grid;grid-template-columns:96px minmax(0,1fr);gap:12px;padding:8px 0;border-top:1px solid var(--cw-rule)}
+.hero-wizard .creation-review-lists dt{color:var(--cw-muted);font:700 13px var(--f-ui)}
+.hero-wizard .creation-review-lists dd{color:var(--cw-text);font:500 14px/1.45 var(--f-ui)}
+.hero-wizard .creation-review-sheet>p{color:var(--cw-secondary);font:500 13px var(--f-ui)}
+.hero-wizard .creation-review-checklist{padding:0;border:0;background:transparent}
+.hero-wizard .creation-review-checklist header{gap:8px;margin-bottom:10px}
+.hero-wizard .creation-review-checklist header span{color:var(--cw-muted);font:700 12px var(--f-ui);letter-spacing:.12em;text-transform:uppercase}
+.hero-wizard .creation-review-checklist header b{color:var(--cw-attention);font:700 13px var(--f-ui)}
+.hero-wizard .creation-review-checklist.ready header b{color:var(--cw-done)}
+.hero-wizard .creation-review-checklist ul{grid-template-columns:minmax(0,1fr);gap:4px}
+.hero-wizard .creation-review-checklist li{min-height:48px;padding:2px 8px;border-radius:3px}
+.hero-wizard .creation-review-checklist li.missing{background:var(--cw-attention-bg)}
+.hero-wizard .creation-review-checklist li i{border:1px solid currentColor;background:transparent;color:var(--cw-done)}
+.hero-wizard .creation-review-checklist li.missing i{background:transparent;color:var(--cw-attention)}
+.hero-wizard .creation-review-checklist li.skipped i{border-style:dashed;color:var(--cw-muted)}
+.hero-wizard .creation-review-checklist li span b{color:var(--cw-text);font:600 14px var(--f-ui)}
+.hero-wizard .creation-review-checklist li.skipped span b{color:var(--cw-muted)}
+.hero-wizard .creation-review-checklist li span small{color:var(--cw-secondary);font-size:12px}
+.hero-wizard .creation-review-checklist li.missing span small{color:var(--cw-attention)}
+.hero-wizard .creation-review-checklist li button{min-height:44px;border-color:var(--cw-attention-rule);border-radius:3px;color:var(--cw-heading);font:600 13px var(--f-ui)}
+@media(max-width:760px){.hw-review{grid-template-columns:minmax(0,1fr)}}
+@container (max-width:440px){.hero-wizard .creation-review-vitals{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Умения класса на шаге владений (PhbCharacterOptions): группа — панель,
+   вариант — плашка, как инструменты предыстории; чекбокс остаётся для
+   клавиатуры и чтения экрана, но не виден. */
+.hw-prof-panel .phb-character-options>section>header{display:flex;align-items:baseline;justify-content:space-between;color:var(--cw-heading);font:700 17px var(--f-serif)}
+.hw-prof-panel .phb-character-options>section>header b{color:var(--cw-accent-text);font:400 13px var(--f-ui)}
+.hw-prof-panel .creation-choice-group{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px 12px;margin:0;padding:13px 14px;border:1px solid var(--cw-rule-mid);border-radius:3px;background:var(--cw-own)}
+.hw-prof-panel .creation-choice-group>legend{float:left;padding:0;color:var(--cw-heading);font:700 17px var(--f-serif)}
+.hw-prof-panel .creation-choice-group>span[aria-live]{justify-self:end;color:var(--cw-accent-text);font-size:13px}
+.hw-prof-panel .creation-choice-group>div{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px}
+.hw-prof-panel .creation-choice-group label{position:relative;display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid var(--cw-rule-mid);border-radius:3px;color:var(--cw-text);font-size:13px;cursor:pointer}
+.hw-prof-panel .creation-choice-group label input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.hw-prof-panel .creation-choice-group label:has(input:checked){border-color:var(--cw-text);background:var(--cw-text);color:var(--cw-paper);font-weight:700}
+.hw-prof-panel .creation-choice-group label:has(input:disabled){border-style:dashed;color:var(--cw-muted);cursor:default}
+.hw-prof-panel .creation-choice-group label:has(input:focus-visible){outline:2px solid var(--cw-link);outline-offset:2px}
+.hw-prof-panel .creation-choice-group label:hover:not(:has(input:checked)):not(:has(input:disabled)){border-color:var(--cw-link);color:var(--cw-link)}
+.hw-prof-panel .creation-support-note{color:var(--cw-muted);font-size:12.5px;line-height:1.4}

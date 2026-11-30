@@ -547,6 +547,109 @@ fn background_bonuses_2024_require_a_background() {
 
 // IMPORT_PHB_CREATION_REQUIRED сверяется эталоном (документы 2014 без phbCreation).
 
+// ---------------------------------------------------------------------------
+// Каталог PHB 2014 по Книге игрока (решение владельца 2026-11-29): оружие
+// волшебника, «Ведьмин снаряд», полные группы инструментов предысторий.
+// ---------------------------------------------------------------------------
+
+/// Документ волшебника PHB 2014 (человек, стандартный набор) с выбором
+/// предыстории и стартового оружия.
+fn phb_wizard_document(background_id: &str, tools: Value, languages: Value, weapon: &str, known_spells: Value) -> Value {
+    let base_scores = json!({ "str": 8, "dex": 14, "con": 13, "int": 15, "wis": 12, "cha": 10 });
+    let character = json!({
+        "character": "Мира", "characterClass": "wizard", "species": "Человек", "level": 1, "experience": 0,
+        "abilities": { "str": 9, "dex": 15, "con": 14, "int": 16, "wis": 13, "cha": 11 },
+        "abilityGeneration": {
+            "policyId": "skazanie.character-abilities.dnd-5e-2014", "policyVersion": 2, "method": "standard_array", "baseScores": base_scores,
+            "originBonusProfileId": "human", "originBonuses": { "str": 1, "dex": 1, "con": 1, "int": 1, "wis": 1, "cha": 1 }, "speciesOptionId": "human",
+        },
+        "speciesChoices": { "extra-language": ["dwarvish"] },
+        "baseSpeed": 30, "hitPointIncreases": [],
+        "classSkillProficiencies": ["investigation", "medicine"], "selectedFeatureIds": [],
+        "knownSpellIds": known_spells, "preparedSpellIds": ["magic-missile"],
+        "backgroundId": background_id,
+        "backgroundChoices": { "tools": tools, "languages": languages, "replacementSkills": [], "replacementTools": [] },
+        "phbCreation": { "schema_version": 1, "classChoices": {} },
+        "starterEquipmentChoices": { "weapon": [weapon], "focus": ["component-pouch"], "pack": ["scholars-pack"] },
+    });
+    json!({ "schema": CHARACTER_IMPORT_SCHEMA, "schema_version": CHARACTER_IMPORT_SCHEMA_VERSION, "character": character })
+}
+
+fn wizard_spells(first_level: &[&str]) -> Value {
+    let mut spells = vec!["fire-bolt", "mage-hand", "light"];
+    spells.extend_from_slice(first_level);
+    json!(spells)
+}
+
+const WIZARD_SPELLS: [&str; 6] = ["magic-missile", "shield", "mage-armor", "sleep", "detect-magic", "witch-bolt"];
+
+fn import_2014(document: Value) -> LifecycleResult<Value> {
+    let state = slot_state(json!({ "ruleset_id": "dnd_5e_2014" }));
+    let validated = import_into(&state, document, player())?;
+    apply_character_lifecycle_event(&state, &character_import_event(Some(&validated))?)
+}
+
+#[test]
+fn phb_wizard_takes_witch_bolt_and_only_staff_or_dagger() {
+    for weapon in ["quarterstaff", "dagger"] {
+        let after = import_2014(phb_wizard_document("sage", json!([]), json!(["giant", "gnomish"]), weapon, wizard_spells(&WIZARD_SPELLS)))
+            .unwrap_or_else(|error| panic!("{weapon}: {error:?}"));
+        let hero = &after["players"][0];
+        assert_eq!(hero["characterSetupRequired"], false);
+        assert!(hero["knownSpellIds"].as_array().is_some_and(|known| known.contains(&json!("witch-bolt"))), "{}", hero["knownSpellIds"]);
+        assert!(hero["inventory"].as_array().is_some_and(|items| items.iter().any(|item| item["catalog_id"] == format!("srd_5_2_1:{weapon}"))), "{weapon}");
+    }
+    let simple = import_2014(phb_wizard_document("sage", json!([]), json!(["giant", "gnomish"]), "simple-weapon-club", wizard_spells(&WIZARD_SPELLS))).unwrap_err();
+    assert!(simple.message.contains("неизвестный вариант"), "{simple:?}");
+    // Заклинание не из списка волшебника по-прежнему отклоняется.
+    let mut foreign = WIZARD_SPELLS;
+    foreign[5] = "cure-wounds";
+    assert!(import_2014(phb_wizard_document("sage", json!([]), json!(["giant", "gnomish"]), "quarterstaff", wizard_spells(&foreign))).is_err());
+}
+
+#[test]
+fn phb_backgrounds_grant_every_phb_tool_of_their_group() {
+    for (background_id, tool, languages) in [
+        ("noble", "three_dragon_ante", json!(["giant"])),
+        ("soldier", "three_dragon_ante", json!([])),
+        ("entertainer", "bagpipes", json!([])),
+        ("entertainer", "dulcimer", json!([])),
+        ("outlander", "pan_flute", json!(["giant"])),
+        ("outlander", "shawm", json!(["giant"])),
+        ("guild-artisan", "cobblers_tools", json!(["giant"])),
+        ("guild-artisan", "glassblowers_tools", json!(["giant"])),
+        ("guild-artisan", "jewelers_tools", json!(["giant"])),
+        ("folk-hero", "painters_supplies", json!([])),
+        ("folk-hero", "potters_tools", json!([])),
+        ("folk-hero", "weavers_tools", json!([])),
+    ] {
+        let after = import_2014(phb_wizard_document(background_id, json!([tool]), languages, "quarterstaff", wizard_spells(&WIZARD_SPELLS)))
+            .unwrap_or_else(|error| panic!("{background_id}/{tool}: {error:?}"));
+        let hero = &after["players"][0];
+        let tools = hero["backgroundBenefits"]["tool_proficiencies"].as_array().cloned().unwrap_or_default();
+        assert!(tools.contains(&json!(tool)), "{background_id}/{tool}: {tools:?}");
+    }
+}
+
+/// До 2026-11-29 волшебник PHB брал любое простое оружие. Записанное тогда
+/// событие повторяется как записано, хотя новая команда такой выбор отклоняет.
+#[test]
+fn recorded_wizard_simple_weapon_event_still_replays() {
+    let state = slot_state(json!({ "ruleset_id": "dnd_5e_2014" }));
+    let validated = import_into(&state, phb_wizard_document("sage", json!([]), json!(["giant", "gnomish"]), "quarterstaff", wizard_spells(&WIZARD_SPELLS)), player()).unwrap();
+    let text = serde_json::to_string(&character_import_event(Some(&validated)).unwrap()).unwrap();
+    assert!(text.contains("\"quarterstaff\""));
+    // Событие в той форме, в какой его писала прежняя команда.
+    let recorded: Value = serde_json::from_str(&text.replace("\"quarterstaff\"", "\"simple-weapon-club\"")).unwrap();
+    let replayed = apply_character_lifecycle_event(&state, &recorded).expect("прежнее событие повторяется");
+    let hero = &replayed["players"][0];
+    assert_eq!(hero["characterSetupRequired"], false);
+    let items = hero["inventory"].as_array().cloned().unwrap_or_default();
+    assert!(items.iter().any(|item| item["catalog_id"] == "srd_5_2_1:club"), "{items:?}");
+    assert!(!items.iter().any(|item| item["catalog_id"] == "srd_5_2_1:quarterstaff"), "{items:?}");
+    assert_eq!(apply_character_lifecycle_event(&state, &recorded).unwrap(), replayed);
+}
+
 #[test]
 fn missing_event_actor_names_the_event_type() {
     let error = apply_character_lifecycle_event(&json!({ "players": [] }), &json!({ "event_type": "CharacterImported", "target_ids": ["nobody"] })).unwrap_err();

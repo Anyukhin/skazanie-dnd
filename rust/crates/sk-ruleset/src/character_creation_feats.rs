@@ -105,7 +105,7 @@ pub const PHB_FIRST_LEVEL_SPELLS: [ClassSpellList; 6] = [
         "color-spray", "disguise-self", "expeditious-retreat", "false-life", "feather-fall", "find-familiar", "fog-cloud",
         "grease", "identify", "illusory-script", "jump", "longstrider", "mage-armor", "magic-missile", "protection-from-evil-and-good",
         "ray-of-sickness", "shield", "silent-image", "sleep", "tasha-s-hideous-laughter", "tenser-s-floating-disk",
-        "thunderwave", "unseen-servant",
+        "thunderwave", "unseen-servant", "witch-bolt",
     ]),
 ];
 
