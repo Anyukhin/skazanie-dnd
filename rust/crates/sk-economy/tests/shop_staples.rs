@@ -32,6 +32,17 @@ fn staples_come_first_and_rest_of_the_shop_keeps_its_order() {
 }
 
 #[test]
+fn general_shops_without_staples_never_pick_the_pearl() {
+    for (settlement, budget) in [("village", 1_000_000), ("town", 50_000), ("city", 1_000_000)] {
+        for seed in 0..20 {
+            let input = json!({ "location": "Рынок", "settlement_type": settlement, "theme": "general", "seed": format!("general-{seed}"), "budget_cp": budget });
+            let shop = assemble_shop(Some(&input)).expect("лавка");
+            assert!(stock(&shop).iter().all(|(id, _)| id != PEARL), "{settlement} {seed}");
+        }
+    }
+}
+
+#[test]
 fn staples_fit_the_budget_and_unknown_ids_are_skipped() {
     let poor = assemble_shop_with_staples(Some(&input(15_000)), &[(PEARL.to_string(), 2)]).expect("лавка");
     assert_eq!(stock(&poor)[0], (PEARL.to_string(), 1), "на вторую жемчужину бюджета нет");

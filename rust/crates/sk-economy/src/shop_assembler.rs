@@ -82,6 +82,12 @@ const PROVISIONS: [&str; 6] = ["srd_5_2_1:explorers-pack", "srd_5_2_1:potion-of-
 const ARMS: [&str; 7] = ["srd_5_2_1:dagger", "srd_5_2_1:longsword", "srd_5_2_1:longbow", "srd_5_2_1:shortbow", "srd_5_2_1:leather-armor", "srd_5_2_1:shield", "srd_5_2_1:arrows-20"];
 const HEALING: [&str; 5] = ["srd_5_2_1:potion-of-healing", "srd_5_2_1:rations-one-day", "srd_5_2_1:explorers-pack", "srd_5_2_1:rope-hempen-50-feet", "srd_5_2_1:torch"];
 
+/// Товар лавки, который случайная сборка темы не берёт: он появляется только
+/// постоянным товаром места (`shop_staples` сценария) или по заказу Режиссёра.
+/// Жемчужина для «Опознания» (Р13) добавлена в каталог после снятия эталонов
+/// JS; без этого исключения она перетасовала бы все лавки темы «general».
+const STAPLE_ONLY: [&str; 1] = ["srd_5_2_1:material-pearl-100gp"];
+
 /// Разрешённый каталог темы.
 fn theme_catalog(theme: &str) -> &'static [&'static str] {
     match theme {
@@ -293,7 +299,7 @@ fn desired_stock(validated: &Validated, assembly_seed: &str) -> Vec<(String, i64
     if let Some((stock, _)) = &validated.director_intent {
         return stock.clone();
     }
-    let affordable: Vec<String> = theme_catalog(validated.theme).iter().filter(|catalog_id| base_price(catalog_id) <= validated.budget_cp).map(|catalog_id| (*catalog_id).to_string()).collect();
+    let affordable: Vec<String> = theme_catalog(validated.theme).iter().filter(|catalog_id| !STAPLE_ONLY.contains(catalog_id) && base_price(catalog_id) <= validated.budget_cp).map(|catalog_id| (*catalog_id).to_string()).collect();
     deterministic_order(&affordable, assembly_seed, "default-catalog")
         .into_iter()
         .take(validated.settlement.max_skus)
