@@ -82,8 +82,11 @@ test('мирное лицо сюжета: удар по королю — нап�
     assert.equal(refusalCode(strike), 'SCENARIO_NPC_PROTECTED', strike.text)
     const version = (await readJournal(server, CODE)).current_state_version
     const encounter = await admin.post(`/api/campaigns/${CODE}/encounters/assemble`, { npc_id: IVARA, theme: 'raiders', difficulty: 'medium', seed: 'protected-marshal', idempotency_key: 'encounter-marshal', expected_state_version: version })
+    // Маршрут ведущего NPC в запросе не принимает вовсе; `CreateEncounter`
+    // с `npc_id` от ведущего и Режиссёра отвергает движок
+    // (`sk-rules/tests/protected_npc.rs`).
     assert.ok(encounter.status >= 400, encounter.text)
-    assert.equal(refusalCode(encounter), 'SCENARIO_NPC_PROTECTED', encounter.text)
+    assert.ok(['SCENARIO_NPC_PROTECTED', 'UNEXPECTED_ENCOUNTER_FIELD'].includes(refusalCode(encounter)), encounter.text)
     assert.equal((await readJournal(server, CODE)).events.length, before, 'отказы ничего не пишут')
   })
 
@@ -116,12 +119,25 @@ test('мирное лицо сюжета: удар по королю — нап�
   })
 })
 
-test('огненный шар по тронному залу с королём — отказ без расхода ячейки; в вольной кампании — как прежде', { timeout: runnerTimeout(120_000) }, async (t) => {
+/** Тронный зал в бою: рядом с королём — налётчик, инициатива брошена. */
+async function palaceInCombat(campaignMode) {
+  const fixture = await palaceFixture({ kingHp: 20, witnesses: false, campaignMode })
+  const state = fixture.state
+  const taken = new Set([...state.npc_world.placements.map((entry) => `${entry.x}:${entry.y}`), `${fixture.casterPoint.x}:${fixture.casterPoint.y}`])
+  const cell = state.scene.cells.find((entry) => entry.type === 'floor' && Math.max(Math.abs(entry.x - fixture.kingPoint.x), Math.abs(entry.y - fixture.kingPoint.y)) === 1 && !taken.has(`${entry.x}:${entry.y}`))
+  assert.ok(cell, 'у короля есть свободная клетка')
+  state.enemies = [{ id: 'palace-raider', name: 'Налётчик', hp: 11, maxHp: 11, armor: 12, speed: 30, attackBonus: 3, damageDice: 6, damageBonus: 1, abilities: { str: 12, dex: 12, con: 12, int: 10, wis: 10, cha: 10 }, x: cell.x, y: cell.y, alive: true }]
+  const started = await resolveCommands([{ command_type: 'StartCombat', command_id: 'palace-combat' }], await normalizeCampaignState(state), { dice: [20, 1, 1, 1], context: { isAdmin: true } })
+  assert.equal(started.state.mechanics.combat.active, true)
+  return { fixture, state: started.state }
+}
+
+test('огненный шар в бою по тронному залу с королём — отказ без расхода ячейки; в вольной кампании — как прежде', { timeout: runnerTimeout(120_000) }, async (t) => {
   const server = await startTestServer(t, { storagePrefix: 'skazanie-protected-fireball-' })
   const { client: admin } = await setupAdmin(server)
   for (const [code, campaignMode] of [['PROTECTED-FIREBALL', 'adventure'], ['FREE-FIREBALL', 'persistent']]) {
-    const fixture = await palaceFixture({ kingHp: 20, witnesses: false, campaignMode })
-    await createCampaign(admin, { code, state: { ...fixture.state, sessionCode: code } })
+    const { fixture, state } = await palaceInCombat(campaignMode)
+    await createCampaign(admin, { code, state: { ...state, sessionCode: code } })
     const { client: owner } = await addPlayer(server, admin, code, { heroIds: [fixture.heroId], email: `${code.toLowerCase()}@example.test`, name: 'Испытатель' })
     const before = await readJournal(server, code)
     const cast = await sendCommand(owner, code, `${code}-fireball`, { command_type: 'CastSpell', actor_id: fixture.heroId, spell_id: 'fireball', to: fixture.kingPoint })
@@ -132,7 +148,7 @@ test('огненный шар по тронному залу с королём �
       assert.equal(after.events.length, before.events.length, 'ни ячейки, ни урона')
     } else {
       assert.equal(cast.status, 200, cast.text)
-      assert.ok(ofType(cast.body.mechanics, 'SpellCast').length === 1, 'вне сценария шар летит, как прежде')
+      assert.equal(ofType(cast.body.mechanics, 'SpellCast').length, 1, 'вне сценария шар летит, как прежде')
     }
   }
 })
