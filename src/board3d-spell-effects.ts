@@ -2,7 +2,8 @@ import * as THREE from 'three'
 import { actorPresentationCenter, actorPresentationSize } from './tactical-ui'
 import { terrainHeightAt } from './board3d-terrain'
 import { cellAt, edgeBetween, revealedAt } from './tactical-map-client'
-import { projectileEndpoints, projectileVolley, spellBurstCells, spellChannelTargetIds, spellEffectPalette, spellIdFromEffect, type PersistentSpellEffect, type SpellEffectDetail } from './spell-effects'
+import { isSpellAnimationCue, projectileEndpoints, projectileVolley, spellBurstCells, spellChannelTargetIds, spellEffectPalette, spellIdFromEffect, targetOutcomeIsConfirmed, type PersistentSpellEffect, type SpellEffectDetail } from './spell-effects'
+import { createAstohanSpellLook3D } from './astohan-spell-look-3d'
 import type { ActorFootprint, TacticalMap } from './types'
 import type { BoardPoint, CombatAnimationCue, SpellAnimationCue } from './combat-animation'
 
@@ -54,7 +55,7 @@ export function actorGroundHeight(map: TacticalMap, actor: SpellEffectActor, anc
   return height
 }
 
-function visualPoint(map: TacticalMap, point: BoardPoint, actor?: SpellEffectActor | null, height = .7) {
+export function visualPoint(map: TacticalMap, point: BoardPoint, actor?: SpellEffectActor | null, height = .7) {
   const center = actor ? actorPresentationCenter(map, actor, point) : { x: point.x + .5, y: point.y + .5 }
   const ground = actor ? actorGroundHeight(map, actor, point) : terrainHeightAt(map, point.x, point.y)
   return new THREE.Vector3(center.x, ground + height, center.y)
@@ -189,7 +190,7 @@ function visible(map: TacticalMap, point: BoardPoint | null | undefined) {
   return Boolean(point && revealedAt(map, Math.floor(point.x), Math.floor(point.y)))
 }
 
-function visiblePath(map: TacticalMap, from: BoardPoint, to: BoardPoint) {
+export function visiblePath(map: TacticalMap, from: BoardPoint, to: BoardPoint) {
   const steps = Math.max(1, Math.ceil(Math.max(Math.abs(to.x - from.x), Math.abs(to.y - from.y)) * 2))
   let previous: BoardPoint | null = null
   for (let index = 0; index <= steps; index += 1) {
@@ -562,6 +563,8 @@ function createProjectile(
     root.add(impact, flash)
     group.add(root)
     const miss = targetOutcomeIsMiss(cue, path.targetId)
+    const target = actorFor(actors, path.targetId)
+    const confirmed = !!target && visible(map, target) && targetOutcomeIsConfirmed(cue, path.targetId)
     const horizontal = new THREE.Vector3(path.to.x - path.from.x, 0, path.to.z - path.from.z)
     const direction = horizontal.lengthSq() > 1e-8 ? horizontal.normalize() : new THREE.Vector3(1, 0, 0)
     const side = new THREE.Vector3(direction.z, 0, -direction.x)
@@ -571,7 +574,7 @@ function createProjectile(
       ? path.to.clone().addScaledVector(direction, 1.15).addScaledVector(side, .55 * sign).add(new THREE.Vector3(0, -.22, 0))
       : path.to
     const fan = path.count > 1 ? (path.index - (path.count - 1) / 2) * look.spread : 0
-    return { ...path, root, orb, halo, impact, flash, trail, miss, end, side, fan, seed: noise(path.index + 3) * Math.PI * 2 }
+    return { ...path, root, orb, halo, impact, flash, trail, miss, confirmed, end, side, fan, seed: noise(path.index + 3) * Math.PI * 2 }
   })
   type Entry = typeof entries[number]
   const pathPoint = (entry: Entry, flight: number, target: THREE.Vector3) => {
@@ -614,12 +617,14 @@ function createProjectile(
         const impact = Math.sin(Math.PI * hitPhase)
         const landed = progress >= entry.arrival && impact > 0 && !entry.miss && visible(map, { x: entry.to.x, y: entry.to.z })
         entry.impact.position.copy(entry.to)
-        entry.impact.scale.setScalar(.55 + easeOutCubic(hitPhase) * 1.6)
+        // На конце открытого пути остаётся нейтральный след. Вспышка
+        // попадания и свет доступны только при известном исходе.
+        entry.impact.scale.setScalar((entry.confirmed ? 1 : .55) * (.55 + easeOutCubic(hitPhase) * 1.6))
         entry.impact.visible = landed
         entry.flash.position.copy(entry.to)
         entry.flash.scale.setScalar(Math.max(.05, 1.6 * (1 - hitPhase) * (.4 + .6 * easeOutCubic(hitPhase / .25))))
-        entry.flash.visible = landed && hitPhase < .9
-        if (landed && (1 - hitPhase) > impactStrength) { impactStrength = 1 - hitPhase; impactLight = scratchD.copy(entry.to) }
+        entry.flash.visible = landed && entry.confirmed && hitPhase < .9
+        if (landed && entry.confirmed && (1 - hitPhase) > impactStrength) { impactStrength = 1 - hitPhase; impactLight = scratchD.copy(entry.to) }
       }
       if (flightLight) lights.add(flightLight, look.light, 2.2, 4)
       if (impactLight) lights.add(impactLight, look.light, (family === 'necrotic' ? 1.6 : 3.8) * impactStrength ** 1.5, family === 'necrotic' ? 3 : 4.5)
@@ -634,7 +639,7 @@ function createProjectile(
   }
 }
 
-function beamPoints(cue: Extract<SpellAnimationCue, { kind: 'beam' }>, actors: readonly SpellEffectActor[]) {
+export function beamPoints(cue: Extract<SpellAnimationCue, { kind: 'beam' }>, actors: readonly SpellEffectActor[]) {
   const source = actorFor(actors, cue.actorId)
   const from = cue.from ?? source
   if (!from) return [] as Array<{ point?: BoardPoint; actor?: SpellEffectActor | null; targetId?: string }>
@@ -651,9 +656,9 @@ function beamPoints(cue: Extract<SpellAnimationCue, { kind: 'beam' }>, actors: r
 }
 
 type BeamPoint = { point?: BoardPoint; actor?: SpellEffectActor | null; targetId?: string }
-type LineSegment = { from: THREE.Vector3; midpoint: THREE.Vector3; to: THREE.Vector3; targetId?: string }
+type LineSegment = { from: THREE.Vector3; midpoint: THREE.Vector3; to: THREE.Vector3; targetId?: string; targetActor?: SpellEffectActor | null }
 
-function lineSegments(
+export function lineSegments(
   points: ReadonlyArray<BeamPoint>,
   map: TacticalMap,
   chain: boolean,
@@ -673,7 +678,7 @@ function lineSegments(
       const lateral = new THREE.Vector3(to.z - from.z, 0, -(to.x - from.x)).normalize().multiplyScalar((pronouncedCurve ? .95 : .12) + (index % 2) * (pronouncedCurve ? .14 : .05))
       midpoint.add(lateral)
       if (pronouncedCurve) midpoint.y += .3
-      return { from, midpoint, to, targetId: next.targetId }
+      return { from, midpoint, to, targetId: next.targetId, targetActor: next.actor }
     })
     .filter((segment): segment is LineSegment => Boolean(segment))
 }
@@ -717,8 +722,9 @@ function createLineEffect(
     : null
   const pieceCount = detail === 'full' ? 6 : detail === 'reduced' ? 4 : 2
   const rerolls = detail === 'full' ? 7 : detail === 'reduced' ? 5 : 3
-  const lines = segments.map(({ from, midpoint, to, targetId }, segmentIndex) => {
+  const lines = segments.map(({ from, midpoint, to, targetId, targetActor }, segmentIndex) => {
     const miss = targetOutcomeIsMiss(cue, targetId)
+    const confirmed = !!targetActor && visible(map, targetActor) && targetOutcomeIsConfirmed(cue, targetId)
     const horizontal = new THREE.Vector3(to.x - from.x, 0, to.z - from.z)
     const direction = horizontal.lengthSq() > 1e-8 ? horizontal.clone().normalize() : new THREE.Vector3(1, 0, 0)
     const side = new THREE.Vector3(direction.z, 0, -direction.x)
@@ -767,7 +773,7 @@ function createLineEffect(
         return mesh
       })
       : []
-    return { line, glow: glowLine, hit, flash, from, midpoint, to, end, miss, side, targetId, jagged, lightningPieces, branches, tubePieces, whipPieces, seed: segmentIndex * 31.7 + 5, bucket: -1 }
+    return { line, glow: glowLine, hit, flash, from, midpoint, to, end, miss, confirmed, side, targetId, jagged, lightningPieces, branches, tubePieces, whipPieces, seed: segmentIndex * 31.7 + 5, bucket: -1 }
   })
   type LineEntry = typeof lines[number]
   const boltDirection = new THREE.Vector3()
@@ -883,11 +889,11 @@ function createLineEffect(
         }
         const hitVisible = struck && local < 1 && !entry.miss && visible(map, { x: entry.to.x, y: entry.to.z })
         hit.position.copy(entry.to)
-        hit.scale.setScalar(.55 + Math.sin(Math.PI * strike) * .85)
+        hit.scale.setScalar((entry.confirmed ? 1 : .55) * (.55 + Math.sin(Math.PI * strike) * .85))
         hit.visible = hitVisible || (lightning && struck && !entry.miss && lightningFade > .02 && visible(map, { x: entry.to.x, y: entry.to.z }))
         flash.position.copy(entry.to)
         flash.scale.setScalar(Math.max(.05, 1.5 * (1 - strike) * (.45 + .55 * easeOutCubic(strike / .2))))
-        flash.visible = hit.visible && strike < .95
+        flash.visible = hit.visible && entry.confirmed && strike < .95
         if (!lightning && flash.visible && 1 - strike > lightStrength) { lightStrength = 1 - strike; lightAt = lightPoint.copy(entry.to) }
       })
       if (lightAt) lights.add(lightAt, lightColor, lightning ? 4.6 * lightStrength : 3 * lightStrength ** 1.5, lightning ? 5 : 4)
@@ -1084,9 +1090,8 @@ function createGuardianOfFaith(
     color: '#f1d58b', emissive: '#7d5e2d', emissiveIntensity: 1.1,
     transparent: true, opacity: .8, roughness: .42, metalness: .32, depthWrite: false,
   }))
-  const ring = new THREE.Mesh(track(new THREE.TorusGeometry(Math.max(.7, (Number(cue.sizeFeet) || 10) / 10), .025, 6, detail === 'full' ? 28 : 16)), gold)
-  ring.rotation.x = -Math.PI / 2
-  group.add(ring)
+  // Охватываемые клетки рисует общий слой проекции. Фигура Стража
+  // обозначает известный центр и не достраивает вокруг себя окружность.
   const torso = new THREE.Mesh(track(new THREE.CapsuleGeometry(.23, .72, 3, detail === 'full' ? 8 : 6)), ghost)
   torso.position.set(center.x, center.y + .64, center.z)
   group.add(torso)
@@ -1423,6 +1428,8 @@ function createChannel(
   const source = isTeleport ? cue.from : sourceActor
   if (isTeleport && cue.from && !visible(map, cue.from)) return null
   const targetActor = actorFor(actors, cue.targetId ?? cue.actorId)
+  if (cue.targetId && cue.targetId !== cue.actorId && !isTeleport && cue.channelType !== 'summon'
+    && (!targetActor || !visible(map, targetActor))) return null
   const target = cue.position ?? targetActor ?? actorFor(actors, cue.actorId)
   if (!target || !visible(map, target)) return null
   const detail = detailOf(cue)
@@ -2120,7 +2127,22 @@ export function createSpellEffect3D(
   actors: readonly SpellEffectActor[],
   map: TacticalMap,
 ): SpellEffect3D | null {
-  return withoutFrustumCulling(createSpellEffect3DUnculled(cue, actors, map))
+  const native = createSpellEffect3DUnculled(cue, actors, map)
+  if (!native || !isSpellAnimationCue(cue)) return withoutFrustumCulling(native)
+  const signature = createAstohanSpellLook3D(cue, actors, map, detailOf(cue), styleFor(cue).family)
+  if (!signature) return withoutFrustumCulling(native)
+  native.group.add(signature.group)
+  return withoutFrustumCulling({
+    group: native.group,
+    update(progress) {
+      native.update(progress)
+      signature.update(progress)
+    },
+    dispose() {
+      signature.dispose()
+      native.dispose()
+    },
+  })
 }
 
 /** Постоянный 3D-слой из публичной проекции. Сейчас только Страж веры имеет
@@ -2130,8 +2152,8 @@ export function createPersistentSpellEffect3D(
   actors: readonly SpellEffectActor[],
   map: TacticalMap,
 ): SpellEffect3D | null {
-  if (effect.kind !== 'area' || effect.spellId !== 'guardian-of-faith') return null
-  return createSpellEffect3D({
+  if (effect.kind !== 'area' || effect.spellId !== 'guardian-of-faith' || !effect.center || !visible(map, effect.center)) return null
+  return withoutFrustumCulling(createSpellEffect3DUnculled({
     id: `persistent:${effect.id}`,
     kind: 'burst',
     actorId: effect.actorId ?? '',
@@ -2149,7 +2171,7 @@ export function createPersistentSpellEffect3D(
     motion: 'reduced',
     detail: 'reduced',
     durationMs: 1,
-  }, actors, map)
+  }, actors, map))
 }
 
 function createSpellEffect3DUnculled(

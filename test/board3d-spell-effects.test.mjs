@@ -40,6 +40,7 @@ function map(hidden = []) {
   return JSON.parse(JSON.stringify(serializeTacticalMap(value)))
 }
 const actors = [{ id: 'mage', x: 1, y: 6 }, { id: 'target', x: 6, y: 6 }]
+const nativeChildren = (group) => group.children.filter((child) => !child.children.some((mesh) => mesh.isInstancedMesh))
 
 test('Скороход, Прыжок и Ускорение имеют разные движущиеся объекты в 3D', async () => {
   const { decodeTacticalMap } = await import(pathToFileURL(join(buildDir, 'src/tactical-map-client.mjs')).href)
@@ -152,16 +153,17 @@ test('Скороход рисует один подтверждённый cue у
   const cue = { id: 'longstrider-cast', kind: 'channel', actorId: 'mage', targetId: 'mage', targetIds: ['mage', 'target', 'missing'], spellId: 'longstrider', school: 'transmutation', channelType: 'cast', durationMs: 400 }
   const visible = createSpellEffect3D(cue, actors, decodeTacticalMap(map()))
   assert.ok(visible)
-  assert.equal(visible.group.children.length, 2)
+  const visibleTargets = nativeChildren(visible.group)
+  assert.equal(visibleTargets.length, 2)
   visible.update(.6)
-  assert.ok(visible.group.children.every((effect) => effect.visible))
+  assert.ok(visibleTargets.every((effect) => effect.visible))
   visible.dispose()
   const hidden = createSpellEffect3D(cue, actors, decodeTacticalMap(map([{ x: 6, y: 6 }])))
   assert.ok(hidden)
-  assert.equal(hidden.group.children.length, 1)
+  assert.equal(nativeChildren(hidden.group).length, 1)
   hidden.dispose()
   const neutral = createSpellEffect3D({ ...cue, targetIds: ['npc'] }, [{ id: 'npc', x: 2, y: 2, kind: 'neutral' }], decodeTacticalMap(map()))
-  assert.equal(neutral.group.children.length, 1)
+  assert.equal(nativeChildren(neutral.group).length, 1)
   neutral.dispose()
   assert.equal(createSpellEffect3D({ ...cue, targetIds: [] }, actors, decodeTacticalMap(map())), null)
 })
@@ -620,28 +622,35 @@ test('lightning beam использует ломаные world-width сегме�
   assert.equal(disposed, resources.size)
 })
 
-test('targetOutcomes suppresses only explicit spell misses', async () => {
+test('3D spell contact uses only the event outcome for flash and impact light', async () => {
   const { decodeTacticalMap } = await import(pathToFileURL(join(buildDir, 'src/tactical-map-client.mjs')).href)
   const board = decodeTacticalMap(map())
-  const miss = createSpellEffect3D({
-    id: 'ray-miss', kind: 'projectile', actorId: 'mage', targetIds: ['target'], spellId: 'ray-of-frost', school: 'evocation',
-    from: { x: 1, y: 6 }, to: { x: 6, y: 6 }, projectileCount: 1, durationMs: 520, detail: 'minimal', targetOutcomes: { target: 'miss' },
-  }, actors, board)
-  assert.ok(miss)
-  miss.update(.9)
-  const missRoot = miss.group.children[0]
-  assert.equal(missRoot.children.some((child) => child.geometry?.type === 'TorusGeometry' && child.visible), false, 'explicit miss has no impact ring')
-  miss.dispose()
-
-  const unknown = createSpellEffect3D({
-    id: 'ray-unknown', kind: 'projectile', actorId: 'mage', targetIds: ['target'], spellId: 'ray-of-frost', school: 'evocation',
-    from: { x: 1, y: 6 }, to: { x: 6, y: 6 }, projectileCount: 1, durationMs: 520, detail: 'minimal',
-  }, actors, board)
-  assert.ok(unknown)
-  unknown.update(.9)
-  const unknownRoot = unknown.group.children[0]
-  assert.equal(unknownRoot.children.some((child) => child.geometry?.type === 'TorusGeometry' && child.visible), true, 'unknown outcome keeps impact ring')
-  unknown.dispose()
+  const common = { actorId: 'mage', targetIds: ['target'], school: 'evocation', durationMs: 520, detail: 'full' }
+  const cues = [
+    { ...common, kind: 'projectile', spellId: 'ray-of-frost', projectileCount: 1 },
+    { ...common, kind: 'beam', spellId: 'eldritch-blast', chain: false },
+  ]
+  for (const cue of cues) {
+    let neutralRingScale
+    for (const outcome of [undefined, 'miss', 'blocked', 'hit', 'critical']) {
+      const id = cue.spellId + ':' + (outcome ?? 'unknown')
+      const targetOutcomes = outcome === undefined ? undefined : { target: outcome }
+      const effect = createSpellEffect3D({ ...cue, id, targetOutcomes }, actors, board)
+      assert.ok(effect, id)
+      effect.update(.8)
+      const children = nativeChildren(effect.group)
+      const meshes = cue.kind === 'projectile' ? children[0].children : children
+      const ring = meshes.find((child) => child.geometry?.type === 'TorusGeometry')
+      const confirmed = outcome === 'hit' || outcome === 'critical'
+      assert.equal(ring?.visible, outcome === undefined || confirmed, id)
+      if (outcome === undefined) neutralRingScale = ring.scale.x
+      if (confirmed) assert.ok(ring.scale.x > neutralRingScale, id + ' confirmed ring is stronger')
+      assert.equal(meshes.some((child) => child.geometry?.type === 'SphereGeometry' && child.visible), confirmed, id + ' flash')
+      const lights = effect.group.userData.lights
+      assert.deepEqual(lights.map(({ x, z }) => [x, z]), confirmed ? [[6.5, 6.5]] : [], id + ' impact light')
+      effect.dispose()
+    }
+  }
 })
 
 test('3D gallery sanity проходит все карточки каталога 0–6 без необъяснимой null geometry', async () => {
@@ -812,9 +821,10 @@ test('снаряды распределяются по всем целям, а �
     projectileCount: 2, durationMs: 520, detail: 'reduced',
   }, twoTargets, board)
   assert.ok(splash)
-  assert.equal(splash.group.children.length, 2)
+  const splashProjectiles = nativeChildren(splash.group)
+  assert.equal(splashProjectiles.length, 2)
   splash.update(.95)
-  const impacts = splash.group.children.map((root) => root.children.find((child) => child.geometry?.type === 'TorusGeometry').position)
+  const impacts = splashProjectiles.map((root) => root.children.find((child) => child.geometry?.type === 'TorusGeometry').position)
   assert.deepEqual(impacts.map((point) => [point.x, point.z]).sort(), [[6.5, 4.5], [6.5, 8.5]])
   splash.dispose()
 
@@ -822,7 +832,7 @@ test('снаряды распределяются по всем целям, а �
     id: 'magic-missile-upcast', kind: 'projectile', actorId: 'mage', targetIds: ['target'], spellId: 'magic-missile', school: 'evocation',
     projectileCount: 5, durationMs: 520, detail: 'full',
   }, actors, board)
-  assert.equal(missile.group.children.length, 5, 'ячейка 3-го круга — пять дротиков')
+  assert.equal(nativeChildren(missile.group).length, 5, 'ячейка 3-го круга — пять дротиков')
   missile.dispose()
 })
 
@@ -872,7 +882,7 @@ test('эффекты не пересчитывают bounding sphere кажды�
 const LIGHT_CUES = [
   { id: 'light-fireball', kind: 'burst', actorId: 'mage', targetIds: [], spellId: 'fireball', school: 'evocation', center: { x: 6, y: 6 }, shape: 'sphere', sizeFeet: 20, durationMs: 1000 },
   { id: 'light-fire-bolt', kind: 'projectile', actorId: 'mage', targetIds: ['target'], spellId: 'fire-bolt', school: 'evocation', projectileCount: 1, durationMs: 520 },
-  { id: 'light-missile', kind: 'projectile', actorId: 'mage', targetIds: ['target'], spellId: 'magic-missile', school: 'evocation', projectileCount: 3, durationMs: 520 },
+  { id: 'light-missile', kind: 'projectile', actorId: 'mage', targetIds: ['target'], spellId: 'magic-missile', school: 'evocation', projectileCount: 3, durationMs: 520, targetOutcomes: { target: 'hit' } },
   { id: 'light-chain', kind: 'beam', actorId: 'mage', targetIds: ['target'], spellId: 'chain-lightning', school: 'evocation', chain: false, durationMs: 560 },
   { id: 'light-bolt-line', kind: 'burst', actorId: 'mage', targetIds: [], spellId: 'lightning-bolt', school: 'evocation', origin: { x: 1, y: 6 }, center: { x: 2, y: 6 }, shape: 'line', originMode: 'self', sizeFeet: 40, durationMs: 480 },
   { id: 'light-heal', kind: 'channel', actorId: 'mage', targetId: 'target', spellId: 'cure-wounds', school: 'evocation', channelType: 'healing', durationMs: 480 },

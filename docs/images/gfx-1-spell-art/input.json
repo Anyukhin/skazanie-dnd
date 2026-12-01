@@ -1,0 +1,164 @@
+{
+  "spells": [
+    {
+      "id": "magic-missile",
+      "label": "Волшебная стрела"
+    },
+    {
+      "id": "fire-bolt",
+      "label": "Огненный снаряд"
+    },
+    {
+      "id": "sacred-flame",
+      "label": "Священное пламя"
+    },
+    {
+      "id": "guiding-bolt",
+      "label": "Направляющий снаряд"
+    },
+    {
+      "id": "healing-word",
+      "label": "Лечащее слово"
+    },
+    {
+      "id": "cure-wounds",
+      "label": "Лечение ран"
+    },
+    {
+      "id": "bless",
+      "label": "Благословение"
+    },
+    {
+      "id": "bane",
+      "label": "Порча"
+    },
+    {
+      "id": "shield",
+      "label": "Щит"
+    },
+    {
+      "id": "mage-armor",
+      "label": "Доспехи мага"
+    },
+    {
+      "id": "thunderwave",
+      "label": "Волна грома"
+    },
+    {
+      "id": "burning-hands",
+      "label": "Огненные ладони"
+    },
+    {
+      "id": "sleep",
+      "label": "Усыпление"
+    },
+    {
+      "id": "web",
+      "label": "Паутина"
+    },
+    {
+      "id": "hold-person",
+      "label": "Удержание личности"
+    },
+    {
+      "id": "spiritual-weapon",
+      "label": "Божественное оружие"
+    },
+    {
+      "id": "spirit-guardians",
+      "label": "Духовные стражи"
+    },
+    {
+      "id": "lightning-bolt",
+      "label": "Молния"
+    },
+    {
+      "id": "fireball",
+      "label": "Огненный шар"
+    },
+    {
+      "id": "counterspell",
+      "label": "Контрзаклинание"
+    },
+    {
+      "id": "haste",
+      "label": "Ускорение"
+    },
+    {
+      "id": "misty-step",
+      "label": "Туманный шаг"
+    },
+    {
+      "id": "eldritch-blast",
+      "label": "Мистический заряд"
+    },
+    {
+      "id": "hex",
+      "label": "Сглаз"
+    },
+    {
+      "id": "hunter-s-mark",
+      "label": "Метка охотника"
+    },
+    {
+      "id": "entangle",
+      "label": "Опутывание"
+    },
+    {
+      "id": "moonbeam",
+      "label": "Лунный луч"
+    },
+    {
+      "id": "faerie-fire",
+      "label": "Огонь фей"
+    },
+    {
+      "id": "scorching-ray",
+      "label": "Палящий луч"
+    },
+    {
+      "id": "shatter",
+      "label": "Дребезги"
+    },
+    {
+      "id": "cone-of-cold",
+      "label": "Конус холода"
+    },
+    {
+      "id": "wall-of-fire",
+      "label": "Огненная стена"
+    },
+    {
+      "id": "ice-storm",
+      "label": "Град"
+    },
+    {
+      "id": "banishment",
+      "label": "Изгнание"
+    },
+    {
+      "id": "invisibility",
+      "label": "Невидимость"
+    },
+    {
+      "id": "darkness",
+      "label": "Тьма"
+    },
+    {
+      "id": "revivify",
+      "label": "Возрождение"
+    },
+    {
+      "id": "flame-strike",
+      "label": "Небесный огонь"
+    },
+    {
+      "id": "call-lightning",
+      "label": "Призыв молнии"
+    },
+    {
+      "id": "silence",
+      "label": "Тишина"
+    }
+  ]
+}

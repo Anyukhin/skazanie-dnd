@@ -1,0 +1,484 @@
+{
+  "viewport": {
+    "width": 1920,
+    "height": 1080,
+    "deviceScaleFactor": 1
+  },
+  "sheets": {
+    "figures": null,
+    "spells": {
+      "columns": 4,
+      "clip": {
+        "x": 230,
+        "y": 110,
+        "width": 1460,
+        "height": 840
+      },
+      "displayScale": 0.5,
+      "gutter": 8,
+      "maxRows": 8,
+      "pages": [
+        {
+          "file": "spells-sheet-01.png",
+          "bytes": 7841651,
+          "displayScale": 0.5,
+          "gutter": 8,
+          "cell": {
+            "width": 730,
+            "height": 420
+          },
+          "rows": [
+            {
+              "id": "magic-missile",
+              "label": "Волшебная стрела",
+              "columns": [
+                "windup",
+                "flight",
+                "impact",
+                "aftermath"
+              ]
+            },
+            {
+              "id": "fire-bolt",
+              "label": "Огненный снаряд",
+              "columns": [
+                "windup",
+                "flight",
+                "impact",
+                "aftermath"
+              ]
+            },
+            {
+              "id": "sacred-flame",
+              "label": "Священное пламя",
+              "columns": [
+                "windup",
+                "flight",
+                "impact",
+                "aftermath"
+              ]
+            },
+            {
+              "id": "guiding-bolt",
+              "label": "Направляющий снаряд",
+              "columns": [
+                "windup",
+                "flight",
+                "impact",
+                "aftermath"
+              ]
+            },
+            {
+              "id": "healing-word",
+              "label": "Лечащее слово",
+              "columns": [
+                "windup",
+                "flight",
+                "impact",
+                "aftermath"
+              ]
+            },
+            {
+              "id": "cure-wounds",
+              "label": "Лечение ран",
+              "columns": [
+                "windup",
+                "flight",
+                "impact",
+                "aftermath"
+              ]
+            },
+            {
+              "id": "bless",
+              "label": "Благословение",
+              "columns": [
+                "windup",
+                "flight",
+                "impact",
+                "aftermath"
+              ]
+            },
+            {
+              "id": "bane",
+              "label": "Порча",
+              "columns": [
+                "windup",
+                "flight",
+                "impact",
+                "aftermath"
+              ]
+            }
+          ]
+        },
+        {
+          "file": "spells-sheet-02.png",
+          "bytes": 7135842,
+          "displayScale": 0.5,
+          "gutter": 8,
+          "cell": {
+            "width": 730,
+            "height": 420
+          },
+          "rows": [
+            {
+              "id": "shield",
+              "label": "Щит",
+              "columns": [
+                "windup",
+                "flight",
+                "impact",
+                "aftermath"
+              ]
+            },
+            {
+              "id": "mage-armor",
+              "label": "Доспехи мага",
+              "columns": [
+                "windup",
+                "flight",
+                "impact",
+                "aftermath"
+              ]
+            },
+            {
+              "id": "thunderwave",
+              "label": "Волна грома",
+              "columns": [
+                "windup",
+                "flight",
+                "impact",
+                "aftermath"
+              ]
+            },
+            {
+              "id": "burning-hands",
+              "label": "Огненные ладони",
+              "columns": [
+                "windup",
+                "flight",
+                "impact",
+                "aftermath"
+              ]
+            },
+            {
+              "id": "sleep",
+              "label": "Усыпление",
+              "columns": [
+                "windup",
+                "flight",
+                "impact",
+                "aftermath"
+              ]
+            },
+            {
+              "id": "web",
+              "label": "Паутина",
+              "columns": [
+                "windup",
+                "flight",
+                "impact",
+                "aftermath"
+              ]
+            },
+            {
+              "id": "hold-person",
+              "label": "Удержание личности",
+              "columns": [
+                "windup",
+                "flight",
+                "impact",
+                "aftermath"
+              ]
+            },
+            {
+              "id": "spiritual-weapon",
+              "label": "Божественное оружие",
+              "columns": [
+                "windup",
+                "flight",
+                "impact",
+                "aftermath"
+              ]
+            }
+          ]
+        },
+        {
+          "file": "spells-sheet-03.png",
+          "bytes": 7655200,
+          "displayScale": 0.5,
+          "gutter": 8,
+          "cell": {
+            "width": 730,
+            "height": 420
+          },
+          "rows": [
+            {
+              "id": "spirit-guardians",
+              "label": "Духовные стражи",
+              "columns": [
+                "windup",
+                "flight",
+                "impact",
+                "aftermath"
+              ]
+            },
+            {
+              "id": "lightning-bolt",
+              "label": "Молния",
+              "columns": [
+                "windup",
+                "flight",
+                "impact",
+                "aftermath"
+              ]
+            },
+            {
+              "id": "fireball",
+              "label": "Огненный шар",
+              "columns": [
+                "windup",
+                "flight",
+                "impact",
+                "aftermath"
+              ]
+            },
+            {
+              "id": "counterspell",
+              "label": "Контрзаклинание",
+              "columns": [
+                "windup",
+                "flight",
+                "impact",
+                "aftermath"
+              ]
+            },
+            {
+              "id": "haste",
+              "label": "Ускорение",
+              "columns": [
+                "windup",
+                "flight",
+                "impact",
+                "aftermath"
+              ]
+            },
+            {
+              "id": "misty-step",
+              "label": "Туманный шаг",
+              "columns": [
+                "windup",
+                "flight",
+                "impact",
+                "aftermath"
+              ]
+            },
+            {
+              "id": "eldritch-blast",
+              "label": "Мистический заряд",
+              "columns": [
+                "windup",
+                "flight",
+                "impact",
+                "aftermath"
+              ]
+            },
+            {
+              "id": "hex",
+              "label": "Сглаз",
+              "columns": [
+                "windup",
+                "flight",
+                "impact",
+                "aftermath"
+              ]
+            }
+          ]
+        },
+        {
+          "file": "spells-sheet-04.png",
+          "bytes": 6160325,
+          "displayScale": 0.5,
+          "gutter": 8,
+          "cell": {
+            "width": 730,
+            "height": 420
+          },
+          "rows": [
+            {
+              "id": "hunter-s-mark",
+              "label": "Метка охотника",
+              "columns": [
+                "windup",
+                "flight",
+                "impact",
+                "aftermath"
+              ]
+            },
+            {
+              "id": "entangle",
+              "label": "Опутывание",
+              "columns": [
+                "windup",
+                "flight",
+                "impact",
+                "aftermath"
+              ]
+            },
+            {
+              "id": "moonbeam",
+              "label": "Лунный луч",
+              "columns": [
+                "windup",
+                "flight",
+                "impact",
+                "aftermath"
+              ]
+            },
+            {
+              "id": "faerie-fire",
+              "label": "Огонь фей",
+              "columns": [
+                "windup",
+                "flight",
+                "impact",
+                "aftermath"
+              ]
+            },
+            {
+              "id": "scorching-ray",
+              "label": "Палящий луч",
+              "columns": [
+                "windup",
+                "flight",
+                "impact",
+                "aftermath"
+              ]
+            },
+            {
+              "id": "shatter",
+              "label": "Дребезги",
+              "columns": [
+                "windup",
+                "flight",
+                "impact",
+                "aftermath"
+              ]
+            },
+            {
+              "id": "cone-of-cold",
+              "label": "Конус холода",
+              "columns": [
+                "windup",
+                "flight",
+                "impact",
+                "aftermath"
+              ]
+            },
+            {
+              "id": "wall-of-fire",
+              "label": "Огненная стена",
+              "columns": [
+                "windup",
+                "flight",
+                "impact",
+                "aftermath"
+              ]
+            }
+          ]
+        },
+        {
+          "file": "spells-sheet-05.png",
+          "bytes": 4616122,
+          "displayScale": 0.5,
+          "gutter": 8,
+          "cell": {
+            "width": 730,
+            "height": 420
+          },
+          "rows": [
+            {
+              "id": "ice-storm",
+              "label": "Град",
+              "columns": [
+                "windup",
+                "flight",
+                "impact",
+                "aftermath"
+              ]
+            },
+            {
+              "id": "banishment",
+              "label": "Изгнание",
+              "columns": [
+                "windup",
+                "flight",
+                "impact",
+                "aftermath"
+              ]
+            },
+            {
+              "id": "invisibility",
+              "label": "Невидимость",
+              "columns": [
+                "windup",
+                "flight",
+                "impact",
+                "aftermath"
+              ]
+            },
+            {
+              "id": "darkness",
+              "label": "Тьма",
+              "columns": [
+                "windup",
+                "flight",
+                "impact",
+                "aftermath"
+              ]
+            },
+            {
+              "id": "revivify",
+              "label": "Возрождение",
+              "columns": [
+                "windup",
+                "flight",
+                "impact",
+                "aftermath"
+              ]
+            },
+            {
+              "id": "flame-strike",
+              "label": "Небесный огонь",
+              "columns": [
+                "windup",
+                "flight",
+                "impact",
+                "aftermath"
+              ]
+            },
+            {
+              "id": "call-lightning",
+              "label": "Призыв молнии",
+              "columns": [
+                "windup",
+                "flight",
+                "impact",
+                "aftermath"
+              ]
+            },
+            {
+              "id": "silence",
+              "label": "Тишина",
+              "columns": [
+                "windup",
+                "flight",
+                "impact",
+                "aftermath"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

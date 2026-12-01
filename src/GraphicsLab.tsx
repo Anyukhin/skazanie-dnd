@@ -1,11 +1,14 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import monsters from '../data/compendia/dnd_5e_2014/monsters.json'
 import { availableActorModels, DEFAULT_ACTOR_MODEL_MANIFEST, loadActorModelManifest, type ActorPose } from './actor-models'
 import { campaignEnemySpecies } from './astohan-enemy-figures'
 import { ASTOHAN_HERO_FIGURES } from './astohan-hero-figures'
 import { COMBAT_EFFECTS_ATTACK_ENTRIES, COMBAT_EFFECTS_SPELL_ENTRIES, buildPreviewEvents, previewActors } from './CombatEffectsLab'
-import { persistentSpellEffectsFromProjection } from './spell-effects'
+import { DEFAULT_BOARD_PALETTE, TILE_CELLS, drawBoardEffects, drawTerrainTile, visibleTiles, type BoardScene } from './board-render'
+import { combatAnimationCuesFromEvents, combatAnimationUsesReducedMotion, type SpellAnimationCue } from './combat-animation'
+import { createPersistentSpellEffectsRenderer, createSpellEffectRenderer, isSpellAnimationCue, persistentSpellEffectsFromProjection, systemPrefersReducedMotion, type PersistentSpellEffect } from './spell-effects'
+import { actorPresentationCenter } from './tactical-ui'
 import TacticalBoard3D from './TacticalBoard3D'
 import type { BoardAnimationActor } from './TacticalBoard'
 import { tacticalMapFromCells } from './tactical-map-client'
@@ -66,6 +69,7 @@ type CombatScene = {
   defeated?: boolean
   active?: boolean
   statuses?: boolean
+  persistentSpells?: boolean
   subjects?: string[]
 }
 
@@ -78,6 +82,7 @@ const COMBAT_SCENES: Record<string, CombatScene> = {
   fled: { label: 'Сбежал', condition: 'fled', defeated: true },
   prone: { label: 'Сбит с ног', condition: 'prone' },
   statuses: { label: 'Состояния и концентрация', statuses: true },
+  'persistent-spells': { label: 'Длящиеся заклинания', persistentSpells: true },
   move: { label: 'Перемещение', event: {
     event_type: 'ActorMoved', actor_id: 'fighter',
     payload: { from: { x: 7, y: 5 }, to: { x: 9, y: 5 }, path: [{ x: 8, y: 5 }, { x: 9, y: 5 }] },
@@ -148,6 +153,30 @@ function figureFor(id: string): BoardAnimationActor | null {
   return actor
 }
 
+const persistentConditions = {
+  ally: [{ id: 'bless-d4', spell_id: 'bless', source_actor: 'cleric', effect_id: 'bless:lab' }],
+  enemy: [{ id: 'hexed:warlock', spell_id: 'hex', source_actor: 'warlock', effect_id: 'hex:lab' }],
+  'enemy-2': [{ id: 'hunters-mark:ranger', spell_id: 'hunter-s-mark', source_actor: 'ranger', effect_id: 'hunter-s-mark:lab' }],
+}
+const webAreaId = 'area-public-v1:c7378e59f648134dbbfb9160'
+const persistentSpellPreview = persistentSpellEffectsFromProjection([{
+  id: webAreaId, effect_id: webAreaId, spell_id: 'web', source_actor: 'caster', area_shape: 'cube', radius_feet: 20,
+  center: { x: 8, y: 4 },
+  cells: [{ x: 7, y: 4 }, { x: 8, y: 4 }, { x: 9, y: 4 }, { x: 7, y: 5 }, { x: 9, y: 5 }, { x: 7, y: 6 }, { x: 8, y: 6 }],
+}], {
+  caster: { effect_id: webAreaId }, cleric: { effect_id: 'bless:lab' },
+  warlock: { effect_id: 'hex:lab' }, ranger: { effect_id: 'hunter-s-mark:lab' },
+}, persistentConditions)
+const persistentActors = [
+  { ...previewActors()[0], x: 4, y: 4 },
+  { ...figureFor('hero:cleric')!, id: 'cleric', label: 'Жрец', x: 4, y: 7 },
+  { ...figureFor('hero:warlock')!, id: 'warlock', label: 'Колдун', x: 10, y: 3 },
+  { ...figureFor('hero:ranger')!, id: 'ranger', label: 'Следопыт', x: 12, y: 8 },
+  { ...previewActors()[1], x: 8, y: 8 },
+  { ...previewActors()[2], x: 11, y: 5 },
+  { ...previewActors()[3], x: 13, y: 5 },
+]
+
 const benchmarkExtras: BoardAnimationActor[] = [
   [5, 3, 'Волк', 'beast'], [7, 3, 'Гоблин', 'humanoid'], [9, 3, 'Багбир', 'humanoid'], [11, 4, 'Скелет', 'undead'],
   [5, 8, 'Орк', 'humanoid'], [7, 8, 'Хобгоблин', 'humanoid'], [9, 8, 'Гнолл', 'humanoid'], [12, 7, 'Зомби', 'undead'],
@@ -155,7 +184,7 @@ const benchmarkExtras: BoardAnimationActor[] = [
 
 let revision = 0
 function readQuery() { return { params: new URLSearchParams(location.search), revision: ++revision } }
-function canvas() { return document.querySelector<HTMLCanvasElement>('.board3d-canvas') }
+function canvas() { return document.querySelector<HTMLCanvasElement>('.board3d-canvas, .graphics-lab-canvas-2d') }
 function setQuery(query: string) {
   const url = new URL(location.href)
   url.search = query
@@ -163,14 +192,126 @@ function setQuery(query: string) {
   window.dispatchEvent(new PopStateEvent('popstate'))
 }
 
+const captureIn2D = new URLSearchParams(location.search).get('renderer') === '2d'
+
 Object.assign(window, { graphicsLab: {
-  setQuery,
+  setQuery: captureIn2D ? (query: string) => {
+    // Скрипт съёмки передаёт только сцену и фазу. Вид берём из исходного URL.
+    const next = new URLSearchParams(query)
+    if (next.get('capture') === '1' && !next.has('renderer')) next.set('renderer', '2d')
+    setQuery(next.toString())
+  } : setQuery,
   ready: () => canvas()?.dataset.labRevision === String(revision) && canvas()?.dataset.labReady === 'true',
   stats: () => {
     const view = canvas()
     return view ? { ...view.dataset, width: String(view.width), height: String(view.height) } : null
   },
 } })
+
+const labCellSize = 74
+const lab2DScene: BoardScene = { map, palette: DEFAULT_BOARD_PALETTE, cellSize: labCellSize, lighting: false }
+
+function drawLabActor(context: CanvasRenderingContext2D, actor: BoardAnimationActor) {
+  const center = actorPresentationCenter(map, actor)
+  const x = center.x * labCellSize
+  const y = center.y * labCellSize
+  context.beginPath()
+  context.arc(x, y, labCellSize * .19, 0, Math.PI * 2)
+  context.fillStyle = actor.color ?? '#d6a55a'
+  context.fill()
+  context.strokeStyle = '#f7ead8'
+  context.lineWidth = 2
+  context.stroke()
+  context.font = '600 14px system-ui'
+  context.textAlign = 'center'
+  context.strokeStyle = '#242119'
+  context.lineWidth = 4
+  context.strokeText(actor.label, x, y + 47)
+  context.fillStyle = '#f7ead8'
+  context.fillText(actor.label, x, y + 47)
+}
+
+function GraphicsLab2D({ actors, events, effects, progress, revision }: {
+  actors: BoardAnimationActor[]
+  events: GameEvent[] | undefined
+  effects: readonly PersistentSpellEffect[] | undefined
+  progress: number | undefined
+  revision: number
+}) {
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const cues = useMemo(() => combatAnimationCuesFromEvents(events ?? []).filter(isSpellAnimationCue), [events])
+  useEffect(() => {
+    const canvas = canvasRef.current
+    const context = canvas?.getContext('2d')
+    if (!canvas || !context) return
+    const terrain = document.createElement('canvas')
+    terrain.width = canvas.width
+    terrain.height = canvas.height
+    const floor = terrain.getContext('2d')
+    if (!floor) return
+    const tileSize = TILE_CELLS * labCellSize
+    for (const tile of visibleTiles(map, { x: 0, y: 0, width: WIDTH, height: HEIGHT })) {
+      floor.save()
+      floor.translate(tile.tileX * tileSize, tile.tileY * tileSize)
+      floor.beginPath()
+      floor.rect(0, 0, tileSize, tileSize)
+      floor.clip()
+      drawTerrainTile(floor, lab2DScene, tile)
+      floor.restore()
+    }
+
+    const persistentLayer = effects?.length
+      ? [createPersistentSpellEffectsRenderer(effects, actors, { reducedMotion: systemPrefersReducedMotion() })]
+      : []
+    const paint = (cue?: SpellAnimationCue, cueProgress = 0) => {
+      context.clearRect(0, 0, canvas.width, canvas.height)
+      context.drawImage(terrain, 0, 0)
+      drawBoardEffects(context, lab2DScene, persistentLayer)
+      for (const actor of actors) drawLabActor(context, actor)
+      if (cue) {
+        drawBoardEffects(context, lab2DScene, [createSpellEffectRenderer({
+          cue, progress: cueProgress, actors, reducedMotion: combatAnimationUsesReducedMotion(cue),
+        })])
+      }
+      canvas.dataset.labRenderer = '2d'
+      canvas.dataset.labRevision = String(revision)
+      canvas.dataset.labActors = String(actors.length)
+      canvas.dataset.labCue = cue?.kind ?? ''
+      canvas.dataset.labPersistentEffects = String(effects?.length ?? 0)
+      canvas.dataset.labEffects = String(Boolean(cue || persistentLayer.length))
+      canvas.dataset.labReady = 'true'
+    }
+    const cue = cues[0]
+    if (progress != null || !cue) {
+      paint(cue, progress)
+      return
+    }
+    let nextFrame: number
+    let cueIndex = 0
+    let startedAt = performance.now()
+    const animate = (now: number) => {
+      const activeCue = cues[cueIndex]
+      if (!activeCue) {
+        paint()
+        return
+      }
+      const duration = Math.max(combatAnimationUsesReducedMotion(activeCue) ? 120 : 1, activeCue.durationMs)
+      const currentProgress = Math.max(0, Math.min(1, (now - startedAt) / duration))
+      paint(activeCue, currentProgress)
+      if (currentProgress >= 1) {
+        cueIndex += 1
+        startedAt = now
+      }
+      nextFrame = requestAnimationFrame(animate)
+    }
+    nextFrame = requestAnimationFrame(animate)
+    return () => cancelAnimationFrame(nextFrame)
+  }, [actors, cues, effects, progress, revision])
+
+  return <canvas ref={canvasRef} className="graphics-lab-canvas-2d" aria-label="Арена проверки заклинаний"
+    width={WIDTH * labCellSize} height={HEIGHT * labCellSize}
+    style={{ position: 'absolute', inset: 0, margin: 'auto', width: '96%', maxWidth: WIDTH * labCellSize, height: '100%', objectFit: 'contain' }} />
+}
 
 function GraphicsLab() {
   const [{ params, revision }, setLocation] = useState(readQuery)
@@ -193,6 +334,9 @@ function GraphicsLab() {
   const selection = benchmark ? 'fireball' : params.get(mode) ?? 'ogre'
   const sceneId = mode === 'figure' && selection.startsWith('combat:') ? selection.slice('combat:'.length) : ''
   const scene = Object.hasOwn(COMBAT_SCENES, sceneId) ? COMBAT_SCENES[sceneId] : undefined
+  const canUse2D = !benchmark && (mode === 'spell' || Boolean(scene?.spell || scene?.persistentSpells))
+  const renderer2D = canUse2D && params.get('renderer') === '2d'
+  const persistentEnded = params.get('ended') === '1'
   const entry = scene?.spell ? spells.get(scene.spell) : scene?.attack ? attacks.get(scene.attack)
     : mode === 'spell' ? spells.get(selection) : mode === 'attack' ? attacks.get(selection) : undefined
   const figure = useMemo(() => mode === 'figure' && !scene ? figureFor(selection) : null, [mode, scene, selection])
@@ -211,6 +355,7 @@ function GraphicsLab() {
   const outcome = scene?.outcome ?? params.get('outcome') ?? 'hit'
   const actors = useMemo(() => {
     if (empty) return []
+    if (scene?.persistentSpells) return persistentActors
     if (!entry) {
       if (!scene) return figure ? [figure] : []
       const fighter = { ...figureFor('hero:fighter')!, id: 'fighter', defeated: scene.defeated, x: sceneId === 'move' ? 9 : 8 }
@@ -222,6 +367,11 @@ function GraphicsLab() {
   }, [entry, empty, figure, benchmark, scene, sceneId])
   const conditions = useMemo(() => scene?.statuses ? conditionPreview
     : scene?.condition ? { fighter: [{ id: scene.condition }] } : undefined, [scene])
+  const persistentEffects = scene?.statuses ? persistentPreview
+    : scene?.persistentSpells && !empty && !persistentEnded ? persistentSpellPreview : undefined
+  const persistentRenderers = useMemo(() => scene?.persistentSpells && persistentEffects?.length
+    ? [createPersistentSpellEffectsRenderer(persistentEffects, actors, { reducedMotion: systemPrefersReducedMotion() })]
+    : undefined, [scene, persistentEffects, actors])
   const focusRequest = useMemo(() => scene && actors.length ? {
     x: actors.reduce((sum, actor) => sum + actor.x, 0) / actors.length,
     y: actors.reduce((sum, actor) => sum + actor.y, 0) / actors.length,
@@ -259,8 +409,9 @@ function GraphicsLab() {
 
   const options = (entries: readonly (readonly [string, string])[]) => entries.map(([id, label]) => <option value={id} key={id}>{label}</option>)
   const missing = !empty && !entry && !figure && !scene ? `В каталоге стенда нет «${selection}».` : ''
+  const boardError = (!renderer2D && error) || missing
   return <main className={`graphics-lab${capture ? ' graphics-lab-capture' : ''}`}>
-    {!capture && <form className="graphics-lab-controls" aria-label="Стенд 3D" onSubmit={event => event.preventDefault()}>
+    {!capture && <form className="graphics-lab-controls" aria-label="Графический стенд" onSubmit={event => event.preventDefault()}>
       <label>Режим<select value={mode} onChange={event => changeMode(event.target.value as Mode)}>
         <option value="figure">Фигурка</option><option value="spell">Заклинание</option><option value="attack">Атака</option>
       </select></label>
@@ -277,6 +428,12 @@ function GraphicsLab() {
         </> : mode === 'spell' ? options(COMBAT_EFFECTS_SPELL_ENTRIES.map(spell => [spell.spell.id, spell.spell.name]))
           : options(COMBAT_EFFECTS_ATTACK_ENTRIES.map(attack => [attack.id, attack.name]))}
       </select></label>
+      {canUse2D && <label>Вид<select value={renderer2D ? '2d' : '3d'} onChange={event => change({ renderer: event.target.value })}>
+        <option value="3d">3D</option><option value="2d">2D</option>
+      </select></label>}
+      {scene?.persistentSpells && <button type="button" onClick={() => change({ ended: persistentEnded ? '' : '1' })}>
+        {persistentEnded ? 'Вернуть эффекты' : 'Снять эффекты'}
+      </button>}
       {figure && <label>Поза<select value={pose} onChange={event => change({ pose: event.target.value, at: '' })}>{options(Object.entries(POSES))}</select></label>}
       {hasAction && <label>Фаза<select value={live ? 'play' : phase} onChange={event => change({ phase: event.target.value, at: '' })}>
           {options(Object.entries(PHASES).map(([id, [label]]) => [id, label]))}<option value="play">Проигрывание</option>
@@ -288,13 +445,14 @@ function GraphicsLab() {
       {hasAction && <button type="button" onClick={() => { setReplay(value => value + 1); change({ phase: 'play', at: '' }) }}>Проиграть</button>}
     </form>}
     <div className="graphics-lab-stage">
-      <TacticalBoard3D map={map} columns={WIDTH} rows={HEIGHT} irregular={false} ariaLabel="Ровная арена" themeKey="graphics-lab" artUrl={null}
+      {renderer2D ? <GraphicsLab2D actors={actors} events={visualBatch?.events} effects={persistentEffects} progress={cueProgress} revision={revision} />
+        : <TacticalBoard3D map={map} columns={WIDTH} rows={HEIGHT} irregular={false} ariaLabel="Ровная арена" themeKey="graphics-lab" artUrl={null}
         cells={[]} overlayCells={[]} animationActors={actors} conditions={conditions} conditionVersion={revision}
-        persistentSpellEffects={scene?.statuses ? persistentPreview : undefined} focusRequest={focusRequest}
+        persistentSpellEffects={persistentEffects} effectRenderers={persistentRenderers} focusRequest={focusRequest}
         visualBatch={visualBatch} onUnavailable={setError} campaignId="graphics-lab" viewResetKey={!hasAction ? 'figure' : live ? 'play' : 'action'}
         lab={{ revision, figurePose: figure ? { pose, progress: figureProgress } : undefined, cueProgress, benchmark,
-          projectedPoses: Boolean(scene), activeActorId: scene?.active ? 'fighter' : undefined }} />
-      {(error || missing) && <p className="board-view-error" role="alert">{error || missing}</p>}
+          projectedPoses: Boolean(scene), activeActorId: scene?.active ? 'fighter' : undefined }} />}
+      {boardError && <p className="board-view-error" role="alert">{boardError}</p>}
     </div>
   </main>
 }

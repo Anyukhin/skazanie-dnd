@@ -6,7 +6,13 @@ import type { BoardPoint, CombatAnimationCue, SpellAnimationCue } from './combat
 import { revealedAt } from './tactical-map-client'
 import { actorFootprintCells, actorPresentationCenter, areaCellsForActor } from './tactical-ui'
 import { maskSpellAreaCells } from './spell-targeting'
+import { astohanSpellLook, type SpellLook } from './astohan-spell-design'
+import { drawAstohanSpellLook2D } from './astohan-spell-look-2d'
 import type { ActorFootprint, AreaGeometryVersion, TacticalMap } from './types'
+import {
+  drawPersistentConcentrationLinks, drawPersistentSpellMark, persistentSpellEffectsWithConditions,
+  persistentSpellVisibleCells, type PersistentSpellMark, type ProjectedSpellConditions,
+} from './astohan-persistent-spells'
 
 export type MagicSchool =
   | 'abjuration'
@@ -848,6 +854,8 @@ export type SpellVisualAuditEntry = {
   kind: SpellVisualKind
   soundFamily: SpellSoundFamily
   visualVariant?: SpellVisualVariant
+  signature: string
+  channelForm?: SpellLook['channel']
   note: string
   mechanicsSupport: 'verified' | 'partial' | 'heuristic' | 'ruling-only'
 }
@@ -857,6 +865,7 @@ export function spellVisualAudit(): SpellVisualAuditEntry[] {
   return catalogSpells.map((spell) => {
     const override = overrideSpells[spell.id]
     const profile = spellVisualProfile(spell.id)
+    const look = astohanSpellLook(spell.id, profile.family, profile.kind === 'channel' ? 'cast' : undefined)
     if (!profile.familyNote || !profile.soundFamily) throw new Error(`Нет audit metadata для ${spell.id}`)
     return {
       id: spell.id,
@@ -866,6 +875,8 @@ export function spellVisualAudit(): SpellVisualAuditEntry[] {
       kind: profile.kind,
       soundFamily: profile.soundFamily,
       visualVariant: profile.visualVariant,
+      signature: look.key,
+      channelForm: look.channel,
       note: profile.familyNote,
       mechanicsSupport: override?.mechanicsSupport ?? (override ? 'partial' : 'heuristic'),
     }
@@ -947,6 +958,8 @@ export type SpellEffectRenderInput = {
   detail?: SpellEffectDetail
   frameDurationMs?: number
   reducedMotion?: boolean
+  /** На 3D-доске этот же рисунок строится объёмом поверх исходного слоя. */
+  signature?: boolean
 }
 
 export type PersistentSpellEffect =
@@ -972,6 +985,8 @@ export type PersistentSpellEffect =
       spellId: string
       school?: MagicSchool
       radiusFeet: number
+      center?: BoardPoint
+      cells?: BoardPoint[]
     }
   | {
       id: string
@@ -979,7 +994,12 @@ export type PersistentSpellEffect =
       actorId: string
       spellId?: string
       school?: MagicSchool
+      effectId?: string
+      center?: BoardPoint
+      cells?: BoardPoint[]
+      targetIds?: string[]
     }
+  | PersistentSpellMark
 
 type ProjectedSpellArea = {
   id: string
@@ -1010,12 +1030,13 @@ function projectedAreaShape(value: unknown): AreaShape | undefined {
 export function persistentSpellEffectsFromProjection(
   activeEffects: readonly ProjectedSpellArea[],
   concentration: ProjectedConcentration,
+  conditions?: ProjectedSpellConditions,
 ): PersistentSpellEffect[] {
   const result: PersistentSpellEffect[] = []
   const effectsById = new Map(activeEffects.map((effect) => [String(effect.effect_id ?? effect.id), effect]))
   for (const effect of activeEffects) {
+    // Пустой spell_id — публичная область с неизвестным заклинанием.
     const spellId = normalizeId(effect.spell_id ?? spellIdFromEffect(effect.effect_id ?? effect.id))
-    if (!spellId) continue
     const projectedShape = projectedAreaShape(effect.area_shape)
     const profile = spellVisualProfile(spellId, {
       areaShape: projectedShape,
@@ -1030,6 +1051,8 @@ export function persistentSpellEffectsFromProjection(
         spellId,
         school: profile.school,
         radiusFeet: Math.max(5, Number(effect.radius_feet) || profile.radiusFeet || 5),
+        center: effect.center,
+        cells: effect.cells,
       })
       continue
     }
@@ -1053,17 +1076,21 @@ export function persistentSpellEffectsFromProjection(
   }
   for (const [actorId, focus] of Object.entries(concentration)) {
     const effectId = String(focus?.effect_id ?? '')
+    if (!actorId || !effectId) continue
     const activeEffect = effectsById.get(effectId)
-    const spellId = normalizeId(activeEffect?.spell_id ?? spellIdFromEffect(effectId))
-    if (!actorId || !spellId) continue
+    const spellId = normalizeId(activeEffect?.spell_id
+      ?? (effectId.startsWith('area-public-v1:') ? '' : spellIdFromEffect(effectId)))
     result.push({
       id: `persistent:concentration:${actorId}:${effectId}`,
       kind: 'concentration',
       actorId,
+      effectId,
       spellId,
+      center: activeEffect?.center,
+      cells: activeEffect?.cells,
     })
   }
-  return result
+  return persistentSpellEffectsWithConditions(result, conditions)
 }
 
 const clamp01 = (value: number) => Math.max(0, Math.min(1, Number(value) || 0))
@@ -1073,7 +1100,7 @@ function actorPoint(actors: readonly SpellEffectActor[], actorId: string | undef
   return actorId ? actors.find((actor) => actor.id === actorId) ?? null : null
 }
 
-function pointCenter(
+export function pointCenter(
   point: BoardPoint,
   cellSize: number,
   scene?: BoardScene,
@@ -1086,11 +1113,11 @@ function pointCenter(
   return { x: center.x * cellSize, y: center.y * cellSize }
 }
 
-function visiblePoint(scene: BoardScene, point: BoardPoint | null | undefined): point is BoardPoint {
+export function visiblePoint(scene: BoardScene, point: BoardPoint | null | undefined): point is BoardPoint {
   return Boolean(point && revealedAt(scene.map, Math.floor(point.x), Math.floor(point.y)))
 }
 
-function trajectoryVisible(
+export function trajectoryVisible(
   scene: BoardScene,
   from: BoardPoint,
   to: BoardPoint,
@@ -1100,12 +1127,27 @@ function trajectoryVisible(
 ) {
   const start = pointCenter(from, 1, scene, fromActor)
   const finish = pointCenter(to, 1, scene, toActor, targetGridOrigin)
-  const steps = Math.max(1, Math.ceil(Math.max(Math.abs(to.x - from.x), Math.abs(to.y - from.y))))
-  for (let index = 0; index <= steps; index += 1) {
-    const progress = index / steps
-    const x = start.x + (finish.x - start.x) * progress
-    const y = start.y + (finish.y - start.y) * progress
-    if (!revealedAt(scene.map, Math.floor(x), Math.floor(y))) return false
+  if (!visiblePoint(scene, start) || !visiblePoint(scene, finish)) return false
+  let x = Math.floor(start.x)
+  let y = Math.floor(start.y)
+  const endX = Math.floor(finish.x)
+  const endY = Math.floor(finish.y)
+  const dx = finish.x - start.x
+  const dy = finish.y - start.y
+  const stepX = Math.sign(dx)
+  const stepY = Math.sign(dy)
+  const spanX = 1 / Math.abs(dx)
+  const spanY = 1 / Math.abs(dy)
+  let nextX = stepX ? Math.abs(x + Number(stepX > 0) - start.x) * spanX : Infinity
+  let nextY = stepY ? Math.abs(y + Number(stepY > 0) - start.y) * spanY : Infinity
+  // Граница клетки может оказаться между двумя равноудалёнными точками луча.
+  while (x !== endX || y !== endY) {
+    const crossX = x !== endX && (y === endY || nextX <= nextY)
+    const crossY = y !== endY && (x === endX || nextY <= nextX)
+    if (crossX && crossY && (!revealedAt(scene.map, x + stepX, y) || !revealedAt(scene.map, x, y + stepY))) return false
+    if (crossX) { x += stepX; nextX += spanX }
+    if (crossY) { y += stepY; nextY += spanY }
+    if (!revealedAt(scene.map, x, y)) return false
   }
   return true
 }
@@ -1165,10 +1207,16 @@ function drawRing(
   context.restore()
 }
 
-function targetOutcomeIsMiss(cue: SpellAnimationCue, targetId: string | undefined) {
+export function targetOutcomeIsMiss(cue: SpellAnimationCue, targetId: string | undefined) {
   if (!targetId) return false
   const outcome = cue.targetOutcomes?.[targetId]
   return outcome === 'miss' || outcome === 'blocked'
+}
+
+/** Яркий контакт с фигурой показывает только подтверждённое попадание. */
+export function targetOutcomeIsConfirmed(cue: SpellAnimationCue, targetId: string | undefined) {
+  const outcome = targetId ? cue.targetOutcomes?.[targetId] : undefined
+  return outcome === 'hit' || outcome === 'critical'
 }
 
 type ProjectileEndpoint = { targetId?: string; to: BoardPoint; toActor: SpellEffectActor | null }
@@ -1205,6 +1253,22 @@ export function projectileVolley(projectileCount: number, targetCount: number, m
     lane: Math.floor(index / targets),
     lanes: Math.floor(count / targets) + (index % targets < count % targets ? 1 : 0),
   }))
+}
+
+export function projectileCurve(start: BoardPoint, end: BoardPoint, cellSize: number, lane: number, lanes: number) {
+  const dx = end.x - start.x
+  const dy = end.y - start.y
+  const length = Math.max(1, Math.hypot(dx, dy))
+  const spread = (lane - (lanes - 1) / 2) * cellSize * .22
+  const bend = Math.min(cellSize * 1.2, length * .16) + spread
+  const control = {
+    x: (start.x + end.x) / 2 - dy / length * bend,
+    y: (start.y + end.y) / 2 + dx / length * bend,
+  }
+  return (t: number) => ({
+    x: (1 - t) ** 2 * start.x + 2 * (1 - t) * t * control.x + t ** 2 * end.x,
+    y: (1 - t) ** 2 * start.y + 2 * (1 - t) * t * control.y + t ** 2 * end.y,
+  })
 }
 
 function drawFireballFlight(
@@ -1246,7 +1310,8 @@ function drawProjectile(
 ) {
   const { from, fromActor, targets } = projectileEndpoints(cue, input.actors)
   if (!visiblePoint(scene, from)) return
-  const endpoints = targets.filter(({ to, toActor }) => visiblePoint(scene, to)
+  const endpoints = targets.filter(({ to, toActor, targetId }) => (!targetId || visiblePoint(scene, toActor))
+    && visiblePoint(scene, to)
     && trajectoryVisible(scene, from, to, fromActor, toActor, cue.targetGridOrigin))
   if (!endpoints.length) return
   const style = spellStyle(cue)
@@ -1255,31 +1320,22 @@ function drawProjectile(
   const ends = endpoints.map(({ to, toActor, targetId }) => ({
     end: pointCenter(to, scene.cellSize, scene, toActor, cue.targetGridOrigin),
     missed: targetOutcomeIsMiss(cue, targetId),
+    confirmed: targetOutcomeIsConfirmed(cue, targetId),
   }))
   if (detail === 'minimal') {
-    for (const { end, missed } of ends) {
-      if (!missed) drawRing(context, end, scene.cellSize * .28, style.primary, .78, Math.max(2, scene.cellSize * .055))
+    for (const { end, missed, confirmed } of ends) {
+      if (!missed) drawRing(context, end, scene.cellSize * (confirmed ? .28 : .18), style.primary,
+        confirmed ? .78 : .48, Math.max(1, scene.cellSize * .045))
     }
     return
   }
   const volley = projectileVolley(cue.projectileCount, ends.length, detail === 'full' ? 5 : 2)
   const steps = detail === 'full' ? 10 : 5
   for (const [projectile, { target, lane, lanes }] of volley.entries()) {
-    const { end, missed } = ends[target]
+    const { end, missed, confirmed } = ends[target]
     if (missed && progress >= 1) continue
-    const dx = end.x - start.x
-    const dy = end.y - start.y
-    const length = Math.max(1, Math.hypot(dx, dy))
     const volleyProgress = clamp01(progress - projectile * .035)
-    const spread = (lane - (lanes - 1) / 2) * scene.cellSize * .22
-    const control = {
-      x: (start.x + end.x) / 2 - dy / length * (Math.min(scene.cellSize * 1.2, length * .16) + spread),
-      y: (start.y + end.y) / 2 + dx / length * (Math.min(scene.cellSize * 1.2, length * .16) + spread),
-    }
-    const at = (t: number) => ({
-      x: (1 - t) ** 2 * start.x + 2 * (1 - t) * t * control.x + t ** 2 * end.x,
-      y: (1 - t) ** 2 * start.y + 2 * (1 - t) * t * control.y + t ** 2 * end.y,
-    })
+    const at = projectileCurve(start, end, scene.cellSize, lane, lanes)
     const head = at(volleyProgress)
     const tailStart = Math.max(0, volleyProgress - (detail === 'full' ? .28 : .16))
     context.save()
@@ -1293,6 +1349,11 @@ function drawProjectile(
       else context.lineTo(pathPoint.x, pathPoint.y)
     }
     context.stroke()
+    if (progress >= 1 && !confirmed) {
+      drawRing(context, end, scene.cellSize * .18, style.primary, .48, Math.max(1, scene.cellSize * .035))
+      context.restore()
+      continue
+    }
     context.fillStyle = style.primary
     context.beginPath()
     const headRadius = Math.max(3, scene.cellSize * .11)
@@ -1918,24 +1979,24 @@ function drawBurst(
   const fireball = cue.spellId === 'fireball'
   if (fireball && !reducedMotion && detail !== 'minimal') {
     drawFireballFlight(context, scene, cue, input, detail, Math.min(1, baseProgress / .56))
-    if (baseProgress < .56) return
+    if (baseProgress < .56) return []
   }
-  if (!cells.length) return
+  if (!cells.length) return cells
   const progress = fireball && !reducedMotion ? clamp01((baseProgress - .56) / .44) : baseProgress
   if (cue.spellId === 'web') {
     drawWebBurst(context, scene, cells, style, progress, detail)
-    return
+    return cells
   }
   if (cue.shape === 'line' && (cue.spellId === 'lightning-bolt' || cue.damageType === 'lightning')) {
     const origin = cue.origin ?? actorPoint(input.actors, cue.actorId)
     const directedCells = origin ? [...cells].sort((left, right) =>
       Math.hypot(left.x - origin.x, left.y - origin.y) - Math.hypot(right.x - origin.x, right.y - origin.y)) : cells
     drawLightningBurst(context, scene, directedCells, style, progress, detail)
-    return
+    return cells
   }
   if (style.family === 'cold') {
     drawColdBurst(context, scene, cells, style, progress, detail)
-    return
+    return cells
   }
   const motion = envelope(style, progress)
   const size = scene.cellSize
@@ -1957,6 +2018,7 @@ function drawBurst(
   context.restore()
   drawAreaBoundary(context, scene, cells, style, alpha, detail)
   drawBurstMaterial(context, scene, cells, style, detail, progress)
+  return cells
 }
 
 type BeamPoint = { point?: BoardPoint; actor?: SpellEffectActor | null; targetId?: string }
@@ -1994,7 +2056,18 @@ function visibleBeamSegment(
 ): segment is { from: BeamPoint & { point: BoardPoint }; to: BeamPoint & { point: BoardPoint } } {
   return Boolean(segment.from.point && segment.to.point
     && visiblePoint(scene, segment.from.point)
-    && visiblePoint(scene, segment.to.point))
+    && visiblePoint(scene, segment.to.point)
+    && (!segment.from.targetId || visiblePoint(scene, segment.from.actor))
+    && (!segment.to.targetId || visiblePoint(scene, segment.to.actor))
+    && trajectoryVisible(scene, segment.from.point, segment.to.point, segment.from.actor, segment.to.actor))
+}
+
+export function visibleSpellBeamSegments(
+  scene: BoardScene,
+  cue: Extract<SpellAnimationCue, { kind: 'beam' }>,
+  actors: readonly SpellEffectActor[],
+) {
+  return beamSegments(cue, beamPoints(cue, actors)).filter((segment) => visibleBeamSegment(scene, segment))
 }
 
 function drawBeam(
@@ -2004,7 +2077,7 @@ function drawBeam(
   input: SpellEffectRenderInput,
   detail: SpellEffectDetail,
 ) {
-  const segments = beamSegments(cue, beamPoints(cue, input.actors)).filter((segment) => visibleBeamSegment(scene, segment))
+  const segments = visibleSpellBeamSegments(scene, cue, input.actors)
   if (!segments.length) return
   const style = spellStyle(cue)
   const progress = input.reducedMotion || cue.motion === 'reduced' ? 1 : clamp01(input.progress)
@@ -2054,9 +2127,12 @@ function drawBeam(
   if (detail === 'full') drawPath(style.secondary, Math.max(5, scene.cellSize * .14), .28)
   drawPath(style.primary, Math.max(2, scene.cellSize * (detail === 'minimal' ? .045 : .07)), .9)
   if (cue.chain && detail !== 'minimal') {
-    for (let index = 0; index < Math.min(completeSegments + 1, screen.length); index += 1) {
-      if (targetOutcomeIsMiss(cue, segments[index].to.targetId)) continue
-      drawRing(context, screen[index].to, scene.cellSize * .18, style.secondary, .75, Math.max(1, scene.cellSize * .035))
+    for (let index = 0; index < completeSegments; index += 1) {
+      const targetId = segments[index].to.targetId
+      if (targetOutcomeIsMiss(cue, targetId)) continue
+      const confirmed = targetOutcomeIsConfirmed(cue, targetId)
+      drawRing(context, screen[index].to, scene.cellSize * (confirmed ? .22 : .14),
+        confirmed ? style.secondary : style.primary, confirmed ? .75 : .46, Math.max(1, scene.cellSize * .035))
     }
   }
 }
@@ -2109,15 +2185,12 @@ function drawGuardianOfFaith(
   effect: Extract<PersistentSpellEffect, { kind: 'area' }>,
   detail: SpellEffectDetail,
 ) {
-  const anchor = effect.center ?? effect.cells?.[0]
-  if (!visiblePoint(scene, anchor)) return
-  const center = pointCenter(anchor!, scene.cellSize, scene)
+  if (!visiblePoint(scene, effect.center)) return
+  const center = pointCenter(effect.center, scene.cellSize)
   const size = scene.cellSize
-  const radius = Math.max(size * .55, (effect.sizeFeet / 5) * size)
   const stone = '#8b91a6', edge = '#f1d58b', shadow = '#3a4158'
   context.save()
   context.globalAlpha = detail === 'minimal' ? .56 : .78
-  drawRing(context, center, radius, edge, .72, Math.max(2, size * .045), [Math.max(3, size * .11), Math.max(2, size * .06)])
   context.fillStyle = shadow
   context.strokeStyle = stone
   context.lineWidth = Math.max(2, size * .055)
@@ -2278,7 +2351,10 @@ function drawChannel(
   input: SpellEffectRenderInput,
   detail: SpellEffectDetail,
 ) {
-  const targetActor = actorPoint(input.actors, cue.targetId) ?? actorPoint(input.actors, cue.actorId)
+  const targetId = cue.targetId ?? cue.targetIds?.[0]
+  const targetActor = actorPoint(input.actors, targetId ?? cue.actorId)
+  const ground = cue.position && (cue.channelType === 'summon' || (cue.channelType === 'teleport' && targetId === cue.actorId))
+  if (targetId && ((!ground && !visiblePoint(scene, targetActor)) || targetOutcomeIsMiss(cue, targetId))) return
   const target = cue.position ?? targetActor
   if (!visiblePoint(scene, target)) return
   const center = pointCenter(target, scene.cellSize, scene, cue.position ? null : targetActor)
@@ -2360,8 +2436,9 @@ export function drawSpellEffect(
 ) {
   const detail = cueDetail(input)
   const cue = input.cue
+  let burstCells: readonly BoardPoint[] | undefined
   if (cue.kind === 'projectile') drawProjectile(context, scene, cue, input, detail)
-  else if (cue.kind === 'burst') drawBurst(context, scene, cue, input, detail)
+  else if (cue.kind === 'burst') burstCells = drawBurst(context, scene, cue, input, detail)
   else if (cue.kind === 'beam') drawBeam(context, scene, cue, input, detail)
   else if (cue.kind === 'aura') drawAura(context, scene, cue, input, detail)
   else if (cue.spellId === 'longstrider') {
@@ -2369,6 +2446,7 @@ export function drawSpellEffect(
       if (actorPoint(input.actors, targetId)) drawChannel(context, scene, { ...cue, targetId, position: undefined }, input, detail)
     }
   } else drawChannel(context, scene, cue, input, detail)
+  if (input.signature !== false) drawAstohanSpellLook2D(context, scene, input, detail, spellStyle(cue).family, burstCells)
 }
 
 /** Готовая точка подключения к публичному `drawBoardEffects`. */
@@ -2376,73 +2454,78 @@ export function createSpellEffectRenderer(input: SpellEffectRenderInput): BoardE
   return (context, scene) => drawSpellEffect(context, scene, input)
 }
 
-/**
- * Длящиеся ауры и концентрация не принадлежат очереди: этот renderer строится
- * из текущей проекции и остаётся на доске до исчезновения состояния.
- */
+function drawPersistentSpellArea(
+  context: BoardContext2D,
+  scene: BoardScene,
+  effect: Extract<PersistentSpellEffect, { kind: 'area' | 'aura' }>,
+  detail: SpellEffectDetail,
+) {
+  const cue: Extract<SpellAnimationCue, { kind: 'burst' }> = {
+    id: effect.id,
+    kind: 'burst',
+    actorId: effect.actorId ?? '',
+    targetIds: [],
+    spellId: effect.spellId,
+    school: effect.school ?? spellVisualProfile(effect.spellId).school,
+    center: effect.center,
+    shape: effect.kind === 'area' ? effect.shape : 'sphere',
+    sizeFeet: effect.kind === 'area' ? effect.sizeFeet : effect.radiusFeet,
+    durationMs: 1,
+  }
+  const style = spellStyle(cue)
+  const size = scene.cellSize
+  const guardian = effect.kind === 'area' && effect.spellId === 'guardian-of-faith'
+  if (!effect.cells?.length && !guardian && visiblePoint(scene, effect.center)) {
+    drawRing(context, pointCenter(effect.center, size), size * .22, style.secondary, .85, Math.max(1, size * .048))
+  }
+  const cells = persistentSpellVisibleCells(scene.map, effect.cells ?? [])
+  if (cells.length) {
+    context.save()
+    context.fillStyle = style.fill
+    context.globalAlpha = .65
+    context.beginPath()
+    for (const cell of cells) context.rect(cell.x * size, cell.y * size, size, size)
+    context.fill()
+    context.restore()
+    drawAreaBoundary(context, scene, cells, style, .7, detail)
+    if (effect.spellId === 'web') drawWebBurst(context, scene, cells, style, .68, detail)
+    else if (style.family === 'cold') drawColdBurst(context, scene, cells, style, .68, detail)
+    else if (effect.spellId && !guardian) {
+      drawAstohanSpellLook2D(context, scene, { cue, actors: [], progress: .68, reducedMotion: true }, detail, style.family, cells)
+    }
+  }
+  if (guardian) drawGuardianOfFaith(context, scene, effect, detail)
+}
+
+/** Слой живёт вместе с публичной проекцией и не зависит от очереди показа. */
 export function createPersistentSpellEffectsRenderer(
   effects: readonly PersistentSpellEffect[],
   actors: readonly SpellEffectActor[],
   options: { detail?: SpellEffectDetail; reducedMotion?: boolean } = {},
 ): BoardEffectRenderer {
+  const detail = options.detail ?? (options.reducedMotion ? 'minimal' : 'reduced')
   return (context, scene) => {
     for (const effect of effects) {
-      const profile = spellVisualProfile(effect.spellId ?? '', { school: effect.school })
-      if (effect.kind === 'area') {
-        if (effect.spellId === 'guardian-of-faith') {
-          drawGuardianOfFaith(context, scene, effect, options.detail ?? (options.reducedMotion ? 'minimal' : 'reduced'))
-          continue
-        }
-        const carrier = actorPoint(actors, effect.actorId)
-        const cue: Extract<SpellAnimationCue, { kind: 'burst' }> = {
+      if (effect.kind === 'mark') {
+        drawPersistentSpellMark(context, scene, effect, actors)
+      } else if (effect.kind === 'concentration') {
+        drawPersistentConcentrationLinks(context, scene, effect, actors)
+        const cue: Extract<SpellAnimationCue, { kind: 'aura' }> = {
           id: effect.id,
-          kind: 'burst',
-          actorId: effect.actorId ?? '',
-          targetIds: [],
-          spellId: effect.spellId,
-          school: effect.school ?? profile.school,
-          origin: carrier ?? effect.center,
-          center: effect.center,
-          cells: effect.cells,
-          shape: effect.shape,
-          originMode: effect.originMode,
-          sizeFeet: effect.sizeFeet,
-          areaSideFeet: effect.areaSideFeet ?? profile.areaSideFeet,
-          geometryVersion: effect.geometryVersion,
-          gridOrigin: effect.gridOrigin,
+          kind: 'aura',
+          actorId: effect.actorId,
+          spellId: effect.spellId ?? '',
+          school: effect.school ?? spellVisualProfile(effect.spellId ?? '').school,
+          radiusFeet: 0,
+          auraType: 'concentration',
+          active: true,
           durationMs: 1,
-          motion: 'reduced',
-          detail: options.detail,
+          detail,
         }
-        drawBurst(context, scene, cue, {
-          cue,
-          progress: .68,
-          actors,
-          detail: options.detail,
-          reducedMotion: true,
-        }, options.detail ?? (options.reducedMotion ? 'minimal' : 'reduced'))
-        continue
+        drawAura(context, scene, cue, { cue, progress: .5, actors, reducedMotion: true }, detail)
+      } else {
+        drawPersistentSpellArea(context, scene, effect, detail)
       }
-      const cue: Extract<SpellAnimationCue, { kind: 'aura' }> = {
-        id: effect.id,
-        kind: 'aura',
-        actorId: effect.actorId,
-        spellId: effect.spellId ?? '',
-        school: effect.school ?? profile.school,
-        radiusFeet: effect.kind === 'aura' ? effect.radiusFeet : 0,
-        auraType: effect.kind === 'aura' ? 'spell' : 'concentration',
-        active: true,
-        durationMs: 1,
-        motion: options.reducedMotion ? 'reduced' : 'full',
-        detail: options.detail,
-      }
-      drawAura(context, scene, cue, {
-        cue,
-        progress: .5,
-        actors,
-        detail: options.detail,
-        reducedMotion: options.reducedMotion,
-      }, options.detail ?? (options.reducedMotion ? 'minimal' : 'reduced'))
     }
   }
 }

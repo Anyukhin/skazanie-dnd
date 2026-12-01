@@ -86,6 +86,7 @@ function recordingContext() {
     rotate(angle) { ops.push({ op: 'rotate', angle }) },
     beginPath() { ops.push({ op: 'beginPath' }) },
     closePath() { ops.push({ op: 'closePath' }) },
+    rect(x, y, width, height) { ops.push({ op: 'rect', x, y, width, height }) },
     moveTo(x, y) { ops.push({ op: 'moveTo', x, y }) },
     lineTo(x, y) { ops.push({ op: 'lineTo', x, y }) },
     arc(x, y, radius) { ops.push({ op: 'arc', x, y, radius, strokeStyle: styles.strokeStyle }) },
@@ -463,6 +464,41 @@ test('2D chain lightning keeps a missing primary as a gap instead of connecting 
   })
   assert.equal(context.ops.some((operation) => operation.op === 'lineTo'), false)
 })
+
+test('2D луч не пересекает нераскрытую клетку даже между шагами выборки', () => {
+  const cue = {
+    id: 'beam-fog', kind: 'beam', actorId: 'mage', targetIds: ['foe'], spellId: 'scorching-ray',
+    school: 'evocation', chain: false, durationMs: 500,
+  }
+  const input = { cue, actors: [actor('mage', 1, 1), actor('foe', 5, 3)], progress: .75, reducedMotion: false }
+  const visible = recordingContext()
+  effects.drawSpellEffect(visible, scene(), input)
+  assert.ok(visible.ops.some((operation) => operation.op === 'lineTo'))
+  const hidden = recordingContext()
+  effects.drawSpellEffect(hidden, scene(8, 8, [{ x: 2, y: 1 }]), input)
+  assert.equal(hidden.ops.some((operation) => operation.op === 'lineTo'), false)
+})
+
+test('channel показывает явную цель только при её видимости, сохраняя эффекты клетки и на себе', () => {
+  const cast = {
+    id: 'hidden-channel', kind: 'channel', actorId: 'mage', targetId: 'other',
+    spellId: 'bless', school: 'enchantment', channelType: 'cast', durationMs: 480,
+  }
+  const mage = actor('mage', 1, 1)
+  const other = actor('other', 4, 1)
+  const board = scene()
+  const nearby = scene(8, 8, [{ x: 4, y: 1 }])
+  const arcs = (cue, actors, where = board) => {
+    const context = recordingContext()
+    effects.drawSpellEffect(context, where, { cue, actors, progress: .55, reducedMotion: false })
+    return context.ops.filter(({ op }) => op === 'arc')
+  }
+  assert.deepEqual(arcs(cast, [mage]), [])
+  assert.deepEqual(arcs({ ...cast, position: { x: 3, y: 1 } }, [mage, other], nearby), [])
+  assert.ok(arcs({ ...cast, targetId: undefined }, [mage]).some(({ x }) => x === 36))
+  assert.ok(arcs({ ...cast, channelType: 'summon', position: { x: 3, y: 1 } }, [mage]).some(({ x }) => x === 84))
+})
+
 test('каталог выбирает школу, геометрию и характер ключевых заклинаний', () => {
   assert.deepEqual(
     ['magic-missile', 'fire-bolt', 'hail-of-thorns'].map((id) => effects.spellVisualProfile(id).kind),
@@ -1156,6 +1192,21 @@ test('явные miss и blocked не получают 2D вспышку поп�
   const beamContext = recordingContext()
   effects.drawSpellEffect(beamContext, scene(), { cue: beam, actors, progress: 1, detail: 'full', reducedMotion: false })
   assert.equal(beamContext.ops.some((operation) => operation.op === 'arc'), false)
+
+  const renderEnd = (cue) => {
+    const context = recordingContext()
+    effects.drawSpellEffect(context, scene(), { cue, actors, progress: 1, detail: 'full', reducedMotion: false })
+    return context.ops
+  }
+  const unknownProjectile = renderEnd({ ...projectile, targetOutcomes: undefined })
+  const hitProjectile = renderEnd({ ...projectile, targetOutcomes: { target: 'hit' } })
+  assert.ok(unknownProjectile.some(({ op }) => op === 'arc'))
+  assert.equal(unknownProjectile.some(({ op }) => op === 'fill'), false)
+  assert.ok(hitProjectile.some(({ op }) => op === 'fill'))
+
+  const unknownBeam = renderEnd({ ...beam, targetOutcomes: undefined })
+  const criticalBeam = renderEnd({ ...beam, targetOutcomes: { other: 'critical' } })
+  assert.ok(criticalBeam.find(({ op }) => op === 'arc').radius > unknownBeam.find(({ op }) => op === 'arc').radius)
 })
 
 test('линия молнии, лёд и паутина получают собственный рисунок по реальным клеткам', () => {
@@ -1264,14 +1315,16 @@ test('teleport channel рисует departure и arrival portals без физи
   assert.ok(arrival.ops.some((operation) => operation.op === 'arc' && operation.x === 108), 'портал должен появляться у position')
 })
 
-test('постоянный renderer показывает радиус ауры и метку концентрации', () => {
+test('постоянная аура показывает опубликованные клетки и метку концентрации', () => {
   const context = recordingContext()
+  const center = { x: 3, y: 3 }
   const persistent = effects.createPersistentSpellEffectsRenderer([
-    { id: 'aura', kind: 'aura', actorId: 'cleric', spellId: 'aura-of-life', radiusFeet: 30 },
+    { id: 'aura', kind: 'aura', actorId: 'cleric', spellId: 'aura-of-life', radiusFeet: 30,
+      center, cells: [center, { x: 4, y: 3 }] },
     { id: 'focus', kind: 'concentration', actorId: 'cleric', spellId: 'aura-of-life' },
   ], [actor('cleric', 3, 3)], { detail: 'reduced', reducedMotion: false })
-  render.drawBoardEffects(context, scene(), [persistent])
-  assert.ok(context.ops.some((operation) => operation.op === 'arc' && operation.radius > 100))
+  render.drawBoardEffects(context, scene(8, 8, [{ x: 4, y: 3 }]), [persistent])
+  assert.deepEqual(context.ops.filter(({ op }) => op === 'rect'), [{ op: 'rect', x: 72, y: 72, width: 24, height: 24 }])
   assert.ok(context.ops.some((operation) => operation.op === 'fillText' && operation.text === 'К'))
 })
 
@@ -1281,7 +1334,7 @@ test('постоянный Страж веры показывает силуэт
     { id: 'faith', kind: 'area', spellId: 'guardian-of-faith', center: { x: 3, y: 3 }, shape: 'sphere', sizeFeet: 10 },
   ], [actor('cleric', 2, 2)], { detail: 'reduced', reducedMotion: true })
   render.drawBoardEffects(context, scene(), [renderer])
-  assert.ok(context.ops.some(operation => operation.op === 'arc'), 'у стража есть граница области')
+  assert.ok(context.ops.some(operation => operation.op === 'arc'), 'у стража видна голова')
   assert.ok(context.ops.some(operation => operation.op === 'lineTo'), 'у стража есть силуэт оружия или щита')
   const fog = recordingContext()
   const hiddenScene = scene(8, 8, [{ x: 3, y: 3 }])
@@ -1334,6 +1387,61 @@ test('проекция сохраняет точные клетки област
   assert.equal(context.ops.filter((operation) => operation.op === 'strokeRect').length, 2)
 })
 
+test('неопознанная зона не получает лишних клеток, старая зона получает только знак центра', () => {
+  const projected = effects.persistentSpellEffectsFromProjection([
+    { id: 'area-public-v1:area', spell_id: '', cells: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 3, y: 1 }] },
+    { id: 'old-zone', spell_id: 'web', source_actor: 'druid', center: { x: 4, y: 3 }, radius_feet: 20 },
+  ], {})
+  const context = recordingContext()
+  const renderer = effects.createPersistentSpellEffectsRenderer(projected, [actor('druid', 4, 3)], { reducedMotion: true })
+  render.drawBoardEffects(context, scene(8, 8, [{ x: 1, y: 0 }]), [renderer])
+  assert.deepEqual(context.ops.filter(({ op }) => op === 'rect').map(({ x, y }) => [x, y]), [[0, 0], [72, 24]])
+  assert.deepEqual(context.ops.filter(({ op }) => op === 'arc').map(({ x, y }) => [x, y]), [[108, 84]])
+})
+
+test('знаки Благословения, Сглаза и Метки и связь концентрации следуют публичной проекции', () => {
+  const bless = 'spell:bless:cast'
+  const areaId = 'area-public-v1:zone'
+  const actors = [actor('cleric', 1, 1), actor('ally', 5, 1), actor('ranger', 1, 4),
+    actor('marked', 4, 4), actor('hexed', 4, 5), actor('hidden', 6, 2)]
+  const concentration = {
+    cleric: { effect_id: bless },
+    ranger: { effect_id: areaId },
+    'caster-outside-projection': { effect_id: 'spell:hex:cast' },
+  }
+  const conditions = {
+    ally: [{ id: 'bless-d4', spell_id: 'bless', effect_id: bless, source_actor: 'cleric' }, 'bless-d4'],
+    hidden: [{ id: 'bless-d4', effect_id: bless, source_actor: 'cleric' }],
+    marked: [{ id: 'hunters-mark:ranger', source_actor: 'ranger' }],
+    hexed: [{ id: 'hexed:caster-outside-projection', spell_id: 'hex', effect_id: 'spell:hex:cast' }],
+  }
+  const projected = effects.persistentSpellEffectsFromProjection([{
+    id: areaId, effect_id: areaId, spell_id: 'moonbeam', source_actor: 'ranger',
+    cells: [{ x: 5, y: 4 }, { x: 6, y: 4 }],
+  }], concentration, conditions)
+  const marks = projected.filter(({ kind }) => kind === 'mark')
+  assert.deepEqual(marks.map(({ actorId, spellId }) => [actorId, spellId]), [
+    ['ally', 'bless'], ['hidden', 'bless'], ['marked', 'hunter-s-mark'], ['hexed', 'hex'],
+  ])
+  const visible = scene(8, 8, [{ x: 6, y: 2 }])
+  const markShapes = marks.map((mark) => {
+    const context = recordingContext()
+    render.drawBoardEffects(context, visible, [effects.createPersistentSpellEffectsRenderer([mark], actors)])
+    return context.ops.filter(({ op }) => op === 'lineTo').length
+  })
+  assert.equal(markShapes[1], 0)
+  assert.equal(new Set(markShapes).size, 4)
+  const focus = projected.filter(({ kind }) => kind === 'concentration')
+  const drawLinks = (board) => {
+    const context = recordingContext()
+    render.drawBoardEffects(context, board, [effects.createPersistentSpellEffectsRenderer(focus, actors)])
+    return context.ops.filter(({ op }) => op === 'lineTo').map(({ x, y }) => [x, y])
+  }
+  assert.deepEqual(drawLinks(visible), [[132, 36], [132, 108]])
+  assert.deepEqual(drawLinks(scene(8, 8, [{ x: 6, y: 2 }, { x: 3, y: 1 }])), [[132, 108]])
+  assert.deepEqual(effects.persistentSpellEffectsFromProjection([], {}, {}), [])
+})
+
 test('пакет не превышает 1,8 с и деградирует до доступной детализации', () => {
   const cues = Array.from({ length: 20 }, (_, index) => ({
     id: `impact-${index}`,
@@ -1369,17 +1477,21 @@ test('reduced motion превращает пакет и projectile в стати
   assert.equal(cues[0].detail, 'minimal')
   assert.equal(cues[0].motion, 'reduced')
 
-  const context = recordingContext()
-  render.drawBoardEffects(context, scene(), [
-    effects.createSpellEffectRenderer({
-      cue: cues[0],
-      progress: .1,
-      actors: [actor('mage', 1, 1), actor('goblin', 4, 1)],
-      reducedMotion: true,
-    }),
-  ])
-  assert.equal(context.ops.some((operation) => operation.op === 'lineTo'), false, 'снаряд не должен лететь при reduced motion')
-  assert.ok(context.ops.some((operation) => operation.op === 'arc'), 'статическая точка попадания остаётся видимой')
+  const frame = (progress) => {
+    const context = recordingContext()
+    render.drawBoardEffects(context, scene(), [
+      effects.createSpellEffectRenderer({
+        cue: cues[0],
+        progress,
+        actors: [actor('mage', 1, 1), actor('goblin', 4, 1)],
+        reducedMotion: true,
+      }),
+    ])
+    return context.ops
+  }
+  const early = frame(.1)
+  assert.deepEqual(early, frame(.9), 'рисунок снаряда остаётся неподвижным при reduced motion')
+  assert.ok(early.some(({ op, x, y }) => op === 'arc' && x === 108 && y === 36), 'край траектории остаётся видимым')
 })
 
 test('молния, направленная влево, начинает раскрываться у заклинателя', () => {

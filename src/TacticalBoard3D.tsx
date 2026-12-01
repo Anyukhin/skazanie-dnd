@@ -347,7 +347,7 @@ export default function TacticalBoard3D(props: Props) {
       const desired = new Map(projected
         .filter((effect) => {
           if (effect.kind !== 'area' || effect.spellId !== 'guardian-of-faith') return false
-          const anchor = effect.center ?? effect.cells?.[0]
+          const anchor = effect.center
           return anchor && revealedAt(map, anchor.x, anchor.y)
         })
         .map((effect) => [effect.id, effect]))
@@ -1102,7 +1102,7 @@ export default function TacticalBoard3D(props: Props) {
       const board = boardScene(spell.canvas), context = spell.canvas.getContext('2d')
       if (board && context) {
         context.clearRect(0, 0, spell.canvas.width, spell.canvas.height)
-        if (effectProgress != null && isSpellAnimationCue(cue)) drawBoardEffects(context, board, [createSpellEffectRenderer({ cue, progress: effectProgress, actors: current.animationActors ?? [], reducedMotion: reduced, detail: cue.detail ?? 'full' })])
+        if (effectProgress != null && isSpellAnimationCue(cue)) drawBoardEffects(context, board, [createSpellEffectRenderer({ cue, progress: effectProgress, actors: current.animationActors ?? [], reducedMotion: reduced, detail: cue.detail ?? 'full', signature: false })])
         spell.texture.needsUpdate = true
       }
       const resultActor = 'targetId' in cue && cue.targetId ? actorAt(cue.targetId) : 'actorId' in cue ? actorAt(cue.actorId) : null

@@ -1,0 +1,204 @@
+[
+  {
+    "name": "persistent-active-2d",
+    "query": "figure=combat%3Apersistent-spells&renderer=2d&capture=1",
+    "stats": {
+      "labRenderer": "2d",
+      "labRevision": "2",
+      "labActors": "7",
+      "labCue": "",
+      "labPersistentEffects": "8",
+      "labEffects": "true",
+      "labReady": "true",
+      "width": "1258",
+      "height": "814",
+      "canvas": {
+        "x": 331,
+        "y": 0,
+        "width": 1258,
+        "height": 1080
+      },
+      "viewport": {
+        "width": 1920,
+        "height": 1080,
+        "deviceScaleFactor": 1
+      }
+    }
+  },
+  {
+    "name": "persistent-ended-2d",
+    "query": "figure=combat%3Apersistent-spells&renderer=2d&capture=1&ended=1",
+    "stats": {
+      "labRenderer": "2d",
+      "labRevision": "3",
+      "labActors": "7",
+      "labCue": "",
+      "labPersistentEffects": "0",
+      "labEffects": "false",
+      "labReady": "true",
+      "width": "1258",
+      "height": "814",
+      "canvas": {
+        "x": 331,
+        "y": 0,
+        "width": 1258,
+        "height": 1080
+      },
+      "viewport": {
+        "width": 1920,
+        "height": 1080,
+        "deviceScaleFactor": 1
+      }
+    }
+  },
+  {
+    "name": "persistent-restored-2d",
+    "query": "figure=combat%3Apersistent-spells&renderer=2d&capture=1",
+    "stats": {
+      "labRenderer": "2d",
+      "labRevision": "4",
+      "labActors": "7",
+      "labCue": "",
+      "labPersistentEffects": "8",
+      "labEffects": "true",
+      "labReady": "true",
+      "width": "1258",
+      "height": "814",
+      "canvas": {
+        "x": 331,
+        "y": 0,
+        "width": 1258,
+        "height": 1080
+      },
+      "viewport": {
+        "width": 1920,
+        "height": 1080,
+        "deviceScaleFactor": 1
+      }
+    }
+  },
+  {
+    "name": "persistent-active-3d",
+    "query": "figure=combat%3Apersistent-spells&renderer=3d&capture=1",
+    "stats": {
+      "engine": "three.js r186",
+      "gpu": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5080 (0x00002C02) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "quality": "balanced",
+      "pixelRatio": "1",
+      "coolness": "0.00",
+      "darkness": "0.00",
+      "sunIntensity": "2.85",
+      "previewCellCount": "0",
+      "previewGeometryVertexCount": "0",
+      "rebuilds": "1",
+      "rebuildReason": "initial",
+      "syncReason": "reference-same",
+      "prepMs": "111.40",
+      "created": "19",
+      "disposed": "9",
+      "referenceSame": "3",
+      "contentChanged": "0",
+      "catalogRevision": "pr79",
+      "locationId": "",
+      "modelFetches": "15",
+      "modelCacheHits": "18",
+      "modelParses": "15",
+      "modelCachedBytes": "7444468",
+      "modelEntries": "8",
+      "modelPending": "0",
+      "labRevision": "5",
+      "labReady": "true",
+      "labActors": "7",
+      "labCue": "",
+      "labEffects": "false",
+      "labEffectVisible": "false",
+      "labMarkers": "4",
+      "labErrors": "",
+      "drawCalls": "488",
+      "triangles": "927921",
+      "frames": "11",
+      "fps": "0.3",
+      "renderMs": "33.6",
+      "renderP95Ms": "331.70",
+      "frameP95Ms": "14.20",
+      "memoryGeometries": "126",
+      "memoryTextures": "110",
+      "queueLength": "0",
+      "width": "1920",
+      "height": "1080",
+      "canvas": {
+        "x": 0,
+        "y": 0,
+        "width": 1920,
+        "height": 1080
+      },
+      "viewport": {
+        "width": 1920,
+        "height": 1080,
+        "deviceScaleFactor": 1
+      }
+    }
+  },
+  {
+    "name": "persistent-ended-3d",
+    "query": "figure=combat%3Apersistent-spells&renderer=3d&capture=1&ended=1",
+    "stats": {
+      "engine": "three.js r186",
+      "gpu": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5080 (0x00002C02) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "quality": "balanced",
+      "pixelRatio": "1",
+      "coolness": "0.00",
+      "darkness": "0.00",
+      "sunIntensity": "2.85",
+      "previewCellCount": "0",
+      "previewGeometryVertexCount": "0",
+      "rebuilds": "1",
+      "rebuildReason": "initial",
+      "syncReason": "reference-same",
+      "prepMs": "111.40",
+      "created": "26",
+      "disposed": "16",
+      "referenceSame": "4",
+      "contentChanged": "0",
+      "catalogRevision": "pr79",
+      "locationId": "",
+      "modelFetches": "15",
+      "modelCacheHits": "18",
+      "modelParses": "15",
+      "modelCachedBytes": "7444468",
+      "modelEntries": "8",
+      "modelPending": "0",
+      "labRevision": "6",
+      "labReady": "true",
+      "labActors": "7",
+      "labCue": "",
+      "labEffects": "false",
+      "labEffectVisible": "false",
+      "labMarkers": "0",
+      "labErrors": "",
+      "drawCalls": "484",
+      "triangles": "927913",
+      "frames": "12",
+      "fps": "0.3",
+      "renderMs": "33.6",
+      "renderP95Ms": "331.70",
+      "frameP95Ms": "14.20",
+      "memoryGeometries": "126",
+      "memoryTextures": "110",
+      "queueLength": "0",
+      "width": "1920",
+      "height": "1080",
+      "canvas": {
+        "x": 0,
+        "y": 0,
+        "width": 1920,
+        "height": 1080
+      },
+      "viewport": {
+        "width": 1920,
+        "height": 1080,
+        "deviceScaleFactor": 1
+      }
+    }
+  }
+]
