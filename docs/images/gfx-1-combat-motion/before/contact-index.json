@@ -1,0 +1,243 @@
+{
+  "viewport": {
+    "width": 1920,
+    "height": 1080,
+    "deviceScaleFactor": 1
+  },
+  "sheets": {
+    "figures": {
+      "columns": 6,
+      "clip": {
+        "x": 760,
+        "y": 306,
+        "width": 450,
+        "height": 520
+      },
+      "displayScale": 1,
+      "gutter": 8,
+      "maxRows": 8,
+      "pages": [
+        {
+          "file": "figures-sheet-01.png",
+          "bytes": 4475472,
+          "displayScale": 1,
+          "gutter": 8,
+          "cell": {
+            "width": 450,
+            "height": 520
+          },
+          "rows": [
+            {
+              "id": "combat:idle",
+              "label": "Покой",
+              "columns": [
+                "idle"
+              ]
+            },
+            {
+              "id": "combat:active-turn",
+              "label": "Ход бойца",
+              "columns": [
+                "idle"
+              ]
+            },
+            {
+              "id": "combat:dead",
+              "label": "Мёртв",
+              "columns": [
+                "idle"
+              ]
+            },
+            {
+              "id": "combat:unconscious",
+              "label": "Без сознания",
+              "columns": [
+                "idle"
+              ]
+            },
+            {
+              "id": "combat:surrendered",
+              "label": "Сдался",
+              "columns": [
+                "idle"
+              ]
+            },
+            {
+              "id": "combat:fled",
+              "label": "Сбежал",
+              "columns": [
+                "idle"
+              ]
+            },
+            {
+              "id": "combat:prone",
+              "label": "Сбит с ног",
+              "columns": [
+                "idle"
+              ]
+            },
+            {
+              "id": "combat:statuses",
+              "label": "Состояния и концентрация",
+              "columns": [
+                "idle"
+              ]
+            }
+          ]
+        },
+        {
+          "file": "figures-sheet-02.png",
+          "bytes": 4984979,
+          "displayScale": 1,
+          "gutter": 8,
+          "cell": {
+            "width": 450,
+            "height": 520
+          },
+          "rows": [
+            {
+              "id": "combat:move",
+              "label": "Перемещение",
+              "columns": [
+                "flight"
+              ]
+            },
+            {
+              "id": "combat:damage",
+              "label": "Получение урона",
+              "columns": [
+                "impact"
+              ]
+            },
+            {
+              "id": "combat:death",
+              "label": "Гибель",
+              "columns": [
+                "impact",
+                "aftermath"
+              ]
+            },
+            {
+              "id": "combat:strike-hit",
+              "label": "Удар · попадание",
+              "columns": [
+                "impact"
+              ]
+            },
+            {
+              "id": "combat:strike-miss",
+              "label": "Удар · промах",
+              "columns": [
+                "impact"
+              ]
+            },
+            {
+              "id": "combat:strike-block",
+              "label": "Удар · блок",
+              "columns": [
+                "impact"
+              ]
+            },
+            {
+              "id": "combat:strike-critical",
+              "label": "Удар · критическое попадание",
+              "columns": [
+                "impact"
+              ]
+            },
+            {
+              "id": "combat:projectile",
+              "label": "Выстрел из лука",
+              "columns": [
+                "flight",
+                "impact"
+              ]
+            }
+          ]
+        },
+        {
+          "file": "figures-sheet-03.png",
+          "bytes": 9693350,
+          "displayScale": 1,
+          "gutter": 8,
+          "cell": {
+            "width": 450,
+            "height": 520
+          },
+          "rows": [
+            {
+              "id": "combat:thrown",
+              "label": "Метание копья",
+              "columns": [
+                "flight",
+                "impact"
+              ]
+            },
+            {
+              "id": "combat:cast-projectile",
+              "label": "Волшебная стрела",
+              "columns": [
+                "windup",
+                "impact",
+                "aftermath"
+              ]
+            },
+            {
+              "id": "combat:cast-burst",
+              "label": "Огненный шар",
+              "columns": [
+                "windup",
+                "impact",
+                "aftermath"
+              ]
+            },
+            {
+              "id": "combat:cast-beam",
+              "label": "Молния",
+              "columns": [
+                "windup",
+                "impact",
+                "aftermath"
+              ]
+            },
+            {
+              "id": "combat:healing",
+              "label": "Лечащее слово",
+              "columns": [
+                "windup",
+                "impact"
+              ]
+            },
+            {
+              "id": "combat:summon",
+              "label": "Божественное оружие",
+              "columns": [
+                "windup",
+                "impact"
+              ]
+            },
+            {
+              "id": "combat:cast-ray",
+              "label": "Ведьмин снаряд",
+              "columns": [
+                "windup",
+                "impact",
+                "aftermath"
+              ]
+            },
+            {
+              "id": "combat:cast-aura",
+              "label": "Духовные стражи",
+              "columns": [
+                "windup",
+                "impact",
+                "aftermath"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "spells": null
+  }
+}

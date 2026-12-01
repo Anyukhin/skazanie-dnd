@@ -5,17 +5,20 @@ import { availableActorModels, DEFAULT_ACTOR_MODEL_MANIFEST, loadActorModelManif
 import { campaignEnemySpecies } from './astohan-enemy-figures'
 import { ASTOHAN_HERO_FIGURES } from './astohan-hero-figures'
 import { COMBAT_EFFECTS_ATTACK_ENTRIES, COMBAT_EFFECTS_SPELL_ENTRIES, buildPreviewEvents, previewActors } from './CombatEffectsLab'
+import { persistentSpellEffectsFromProjection } from './spell-effects'
 import TacticalBoard3D from './TacticalBoard3D'
 import type { BoardAnimationActor } from './TacticalBoard'
 import { tacticalMapFromCells } from './tactical-map-client'
-import type { ActorAppearance, ActorFootprint } from './types'
+import type { ActorAppearance, ActorFootprint, GameEvent } from './types'
 import './board3d.css'
 import './graphics-lab.css'
 
 const POSES: Record<ActorPose, string> = {
   idle: 'Покой', walk: 'Шаг', attack: 'Удар', 'ranged-attack': 'Выстрел',
   hit: 'Попадание', death: 'Гибель', cast: 'Колдовство', spawn: 'Появление',
+  unconscious: 'Без сознания', surrendered: 'Сдался', fled: 'Сбежал', prone: 'Сбит с ног',
 }
+const RESTING_POSES = new Set<ActorPose>(['death', 'unconscious', 'surrendered', 'fled', 'prone'])
 const PHASES = {
   windup: ['Замах', .06], flight: ['Полёт', .32], impact: ['Удар', .72], aftermath: ['Остаток', .94],
 } as const
@@ -52,6 +55,60 @@ const statBlocks = new Map(monsters.monsters.map(monster => [monster.id, monster
 const statBlocksBySlug = new Map(monsters.monsters.map(monster => [monster.id.split(':').at(-1), monster]))
 const spells = new Map(COMBAT_EFFECTS_SPELL_ENTRIES.map(entry => [entry.spell.id, entry]))
 const attacks = new Map(COMBAT_EFFECTS_ATTACK_ENTRIES.map(entry => [entry.id, entry]))
+
+type CombatScene = {
+  label: string
+  attack?: string
+  spell?: string
+  outcome?: 'hit' | 'miss' | 'blocked' | 'critical'
+  event?: GameEvent
+  condition?: string
+  defeated?: boolean
+  active?: boolean
+  statuses?: boolean
+  subjects?: string[]
+}
+
+const COMBAT_SCENES: Record<string, CombatScene> = {
+  idle: { label: 'Покой' },
+  'active-turn': { label: 'Ход бойца', active: true },
+  dead: { label: 'Мёртв', condition: 'dead', defeated: true },
+  unconscious: { label: 'Без сознания', condition: 'unconscious', defeated: true },
+  surrendered: { label: 'Сдался', condition: 'surrendered', defeated: true },
+  fled: { label: 'Сбежал', condition: 'fled', defeated: true },
+  prone: { label: 'Сбит с ног', condition: 'prone' },
+  statuses: { label: 'Состояния и концентрация', statuses: true },
+  move: { label: 'Перемещение', event: {
+    event_type: 'ActorMoved', actor_id: 'fighter',
+    payload: { from: { x: 7, y: 5 }, to: { x: 9, y: 5 }, path: [{ x: 8, y: 5 }, { x: 9, y: 5 }] },
+  } },
+  damage: { label: 'Получение урона', event: {
+    event_type: 'DamageApplied', actor_id: 'caster', target_ids: ['fighter'], payload: { applied_amount: 7, hp_after: 11 },
+  } },
+  death: { label: 'Гибель', condition: 'dead', defeated: true, event: { event_type: 'HeroDied', target_ids: ['fighter'] } },
+  'strike-hit': { label: 'Удар · попадание', attack: 'longsword', outcome: 'hit' },
+  'strike-miss': { label: 'Удар · промах', attack: 'longsword', outcome: 'miss' },
+  'strike-block': { label: 'Удар · блок', attack: 'longsword', outcome: 'blocked' },
+  'strike-critical': { label: 'Удар · критическое попадание', attack: 'longsword', outcome: 'critical' },
+  projectile: { label: 'Выстрел из лука', attack: 'longbow' },
+  thrown: { label: 'Метание копья', attack: 'javelin:thrown' },
+  'cast-projectile': { label: 'Волшебная стрела', spell: 'magic-missile', subjects: ['caster', 'enemy'] },
+  'cast-burst': { label: 'Огненный шар', spell: 'fireball', subjects: ['caster', 'enemy', 'enemy-2'] },
+  'cast-beam': { label: 'Молния', spell: 'lightning-bolt', subjects: ['caster', 'enemy', 'enemy-2'] },
+  'cast-ray': { label: 'Ведьмин снаряд', spell: 'witch-bolt', subjects: ['caster', 'enemy'] },
+  'cast-aura': { label: 'Духовные стражи', spell: 'spirit-guardians', subjects: ['caster', 'ally'] },
+  healing: { label: 'Лечащее слово', spell: 'healing-word', subjects: ['caster', 'ally'] },
+  summon: { label: 'Божественное оружие', spell: 'spiritual-weapon', subjects: ['caster', 'summon'] },
+}
+
+const conditionPreview = {
+  fighter: [{ id: 'stunned' }, { id: 'poisoned' }],
+  caster: [{ id: 'bless' }],
+}
+const persistentPreview = persistentSpellEffectsFromProjection([{
+  id: 'lab-web', spell_id: 'web', source_actor: 'caster', area_shape: 'cube', radius_feet: 10,
+  center: { x: 9, y: 6 }, cells: [{ x: 9, y: 6 }, { x: 9, y: 7 }, { x: 10, y: 6 }, { x: 10, y: 7 }],
+}], { caster: { effect_id: 'lab-web' } })
 
 function configuredOption<T extends Record<string, unknown>>(options: T, candidate: string | null, fallback: keyof T) {
   return candidate && Object.hasOwn(options, candidate) ? candidate as keyof T : fallback
@@ -134,33 +191,59 @@ function GraphicsLab() {
   const benchmark = params.get('benchmark') === '1'
   const mode: Mode = benchmark || params.has('spell') ? 'spell' : params.has('attack') ? 'attack' : 'figure'
   const selection = benchmark ? 'fireball' : params.get(mode) ?? 'ogre'
-  const entry = mode === 'spell' ? spells.get(selection) : mode === 'attack' ? attacks.get(selection) : undefined
-  const figure = useMemo(() => mode === 'figure' ? figureFor(selection) : null, [mode, selection])
+  const sceneId = mode === 'figure' && selection.startsWith('combat:') ? selection.slice('combat:'.length) : ''
+  const scene = Object.hasOwn(COMBAT_SCENES, sceneId) ? COMBAT_SCENES[sceneId] : undefined
+  const entry = scene?.spell ? spells.get(scene.spell) : scene?.attack ? attacks.get(scene.attack)
+    : mode === 'spell' ? spells.get(selection) : mode === 'attack' ? attacks.get(selection) : undefined
+  const figure = useMemo(() => mode === 'figure' && !scene ? figureFor(selection) : null, [mode, scene, selection])
   const empty = params.get('empty') === '1'
   const pose = configuredOption(POSES, params.get('pose'), 'idle')
-  const phase = configuredOption(PHASES, params.get('phase'), 'windup')
-  const live = !benchmark && params.get('phase') === 'play'
-  const cueProgress = !entry || live ? undefined
-    : queryProgress(params.get('at'), PHASES[benchmark ? 'impact' : phase][1])
-  const figureProgress = queryProgress(params.get('at'), pose === 'death' ? .98 : .42)
-  const outcome = params.get('outcome') ?? 'hit'
+  const hasAction = Boolean(entry || scene?.event)
+  // Скрипт съёмки фигур передаёт фазу как pose и всегда добавляет at=0.42.
+  const phaseValue = params.get('phase') ?? (scene ? params.get('pose') : null)
+  const phase = configuredOption(PHASES, phaseValue, scene ? 'impact' : 'windup')
+  const live = !benchmark && hasAction && phaseValue === 'play'
+  const sceneFrame = entry?.type === 'attack' && entry.attackKind === 'melee' && phase === 'impact' ? .48 : PHASES[phase][1]
+  const cueProgress = !hasAction || live ? undefined
+    : scene ? queryProgress(capture ? null : params.get('at'), sceneFrame)
+      : queryProgress(params.get('at'), PHASES[benchmark ? 'impact' : phase][1])
+  const figureProgress = queryProgress(params.get('at'), RESTING_POSES.has(pose) ? .98 : .42)
+  const outcome = scene?.outcome ?? params.get('outcome') ?? 'hit'
   const actors = useMemo(() => {
     if (empty) return []
-    if (!entry) return figure ? [figure] : []
+    if (!entry) {
+      if (!scene) return figure ? [figure] : []
+      const fighter = { ...figureFor('hero:fighter')!, id: 'fighter', defeated: scene.defeated, x: sceneId === 'move' ? 9 : 8 }
+      return scene.statuses ? [fighter, { ...previewActors()[0], x: 7, y: 5 }] : [fighter]
+    }
     const base = previewActors(entry).filter(actor => actor.id !== 'summon' || (entry.type === 'spell' && entry.family === 'summon'))
+    if (scene) return base.filter(actor => (scene.subjects ?? ['caster', 'enemy']).includes(actor.id))
     return benchmark ? [...base, ...benchmarkExtras] : base
-  }, [entry, empty, figure, benchmark])
+  }, [entry, empty, figure, benchmark, scene, sceneId])
+  const conditions = useMemo(() => scene?.statuses ? conditionPreview
+    : scene?.condition ? { fighter: [{ id: scene.condition }] } : undefined, [scene])
+  const focusRequest = useMemo(() => scene && actors.length ? {
+    x: actors.reduce((sum, actor) => sum + actor.x, 0) / actors.length,
+    y: actors.reduce((sum, actor) => sum + actor.y, 0) / actors.length,
+    nonce: revision,
+  } : undefined, [scene, actors, revision])
   const visualBatch = useMemo(() => {
-    if (!entry || empty) return null
+    if (empty) return null
+    const preview = entry ? buildPreviewEvents(entry, replay) : scene?.event ? [scene.event] : []
+    if (!preview.length) return null
     const id = `graphics-lab:${mode}:${selection}:${outcome}:${benchmark}:${live}:${replay}`
-    const events = buildPreviewEvents(entry, replay).map(event => ({
-      ...event, event_id: `${id}:${event.event_id}`, command_id: id,
+    const events = preview.map((event, index) => ({
+      ...event, event_id: `${id}:${event.event_id ?? index}`, command_id: id,
       payload: event.event_type === 'AttackResolved' ? {
         ...event.payload, hit: outcome === 'hit' || outcome === 'critical', critical: outcome === 'critical', blocked: outcome === 'blocked',
       } : event.payload,
     }))
+    if (scene?.attack && (outcome === 'hit' || outcome === 'critical')) events.push({
+      event_id: `${id}:damage`, command_id: id, event_type: 'DamageApplied',
+      actor_id: 'caster', target_ids: ['enemy'], payload: { applied_amount: outcome === 'critical' ? 16 : 8, hp_after: 2 },
+    })
     return { id, events, npcTurns: [] }
-  }, [entry, empty, benchmark, live, mode, outcome, replay, selection])
+  }, [entry, empty, benchmark, live, mode, outcome, replay, scene, selection])
 
   function change(changes: Record<string, string>) {
     const next = new URLSearchParams(params)
@@ -175,7 +258,7 @@ function GraphicsLab() {
   }
 
   const options = (entries: readonly (readonly [string, string])[]) => entries.map(([id, label]) => <option value={id} key={id}>{label}</option>)
-  const missing = !empty && !entry && !figure ? `В каталоге стенда нет «${selection}».` : ''
+  const missing = !empty && !entry && !figure && !scene ? `В каталоге стенда нет «${selection}».` : ''
   return <main className={`graphics-lab${capture ? ' graphics-lab-capture' : ''}`}>
     {!capture && <form className="graphics-lab-controls" aria-label="Стенд 3D" onSubmit={event => event.preventDefault()}>
       <label>Режим<select value={mode} onChange={event => changeMode(event.target.value as Mode)}>
@@ -183,6 +266,7 @@ function GraphicsLab() {
       </select></label>
       <label>{mode === 'figure' ? 'Фигурка' : 'Действие'}<select value={selection} onChange={event => change({ [mode]: event.target.value })}>
         {mode === 'figure' ? <>
+          <optgroup label="Боевые сценарии">{options(Object.entries(COMBAT_SCENES).map(([id, item]) => [`combat:${id}`, item.label]))}</optgroup>
           <optgroup label="Враги Асстохана">{options(Object.entries(campaignEnemySpecies).map(([id, [label]]) => [id, label]))}</optgroup>
           <optgroup label="Сюжетные лица">{options(Object.entries(NPCS).map(([id, [label]]) => [`npc:${id}`, label]))}</optgroup>
           <optgroup label="Герои по классу">{options(Object.entries(ASTOHAN_HERO_FIGURES).map(([id, hero]) => [`hero:${id}`, hero.label]))}</optgroup>
@@ -193,20 +277,23 @@ function GraphicsLab() {
         </> : mode === 'spell' ? options(COMBAT_EFFECTS_SPELL_ENTRIES.map(spell => [spell.spell.id, spell.spell.name]))
           : options(COMBAT_EFFECTS_ATTACK_ENTRIES.map(attack => [attack.id, attack.name]))}
       </select></label>
-      {mode === 'figure' ? <label>Поза<select value={pose} onChange={event => change({ pose: event.target.value, at: '' })}>{options(Object.entries(POSES))}</select></label>
-        : <label>Фаза<select value={params.get('phase') === 'play' ? 'play' : phase} onChange={event => change({ phase: event.target.value, at: '' })}>
+      {figure && <label>Поза<select value={pose} onChange={event => change({ pose: event.target.value, at: '' })}>{options(Object.entries(POSES))}</select></label>}
+      {hasAction && <label>Фаза<select value={live ? 'play' : phase} onChange={event => change({ phase: event.target.value, at: '' })}>
           {options(Object.entries(PHASES).map(([id, [label]]) => [id, label]))}<option value="play">Проигрывание</option>
         </select></label>}
       {mode === 'attack' && <label>Исход<select value={outcome} onChange={event => change({ outcome: event.target.value })}>
         {options([['hit', 'Попадание'], ['miss', 'Промах'], ['critical', 'Крит'], ['blocked', 'Блок']])}
       </select></label>}
-      {mode === 'figure' && <label>Кадр<input type="range" min="0" max="0.999" step=".001" value={figureProgress} onChange={event => change({ at: event.target.value })} /></label>}
-      {mode !== 'figure' && <button type="button" onClick={() => { setReplay(value => value + 1); change({ phase: 'play', at: '' }) }}>Проиграть</button>}
+      {figure && <label>Кадр<input type="range" min="0" max="0.999" step=".001" value={figureProgress} onChange={event => change({ at: event.target.value })} /></label>}
+      {hasAction && <button type="button" onClick={() => { setReplay(value => value + 1); change({ phase: 'play', at: '' }) }}>Проиграть</button>}
     </form>}
     <div className="graphics-lab-stage">
       <TacticalBoard3D map={map} columns={WIDTH} rows={HEIGHT} irregular={false} ariaLabel="Ровная арена" themeKey="graphics-lab" artUrl={null}
-        cells={[]} overlayCells={[]} animationActors={actors} visualBatch={visualBatch} onUnavailable={setError} campaignId="graphics-lab" viewResetKey={mode === 'figure' ? 'figure' : live ? 'play' : 'action'}
-        lab={{ revision, figurePose: figure ? { pose, progress: figureProgress } : undefined, cueProgress, benchmark }} />
+        cells={[]} overlayCells={[]} animationActors={actors} conditions={conditions} conditionVersion={revision}
+        persistentSpellEffects={scene?.statuses ? persistentPreview : undefined} focusRequest={focusRequest}
+        visualBatch={visualBatch} onUnavailable={setError} campaignId="graphics-lab" viewResetKey={!hasAction ? 'figure' : live ? 'play' : 'action'}
+        lab={{ revision, figurePose: figure ? { pose, progress: figureProgress } : undefined, cueProgress, benchmark,
+          projectedPoses: Boolean(scene), activeActorId: scene?.active ? 'fighter' : undefined }} />
       {(error || missing) && <p className="board-view-error" role="alert">{error || missing}</p>}
     </div>
   </main>

@@ -4,6 +4,7 @@ import {
 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { ActorPose } from './actor-models'
+import { combatConditionLean, isCombatConditionPose, preparePoseGrounding, type CombatConditionPose } from './astohan-combat-poses'
 
 export function addAstohanJoint(parent: Group, name: string, position: [number, number, number] = [0, 0, 0]): Group {
   const pivot = new Group()
@@ -131,6 +132,29 @@ function buildJoint(node: Group, index: number) {
   return { node, role, name, side, stride, position: node.position.clone(), rotation: node.rotation.clone() }
 }
 
+function applyConditionToJoint(joint: ReturnType<typeof buildJoint>, pose: CombatConditionPose, amount: number, upright: boolean) {
+  const { node, role, side, stride, name } = joint
+  const prone = pose === 'prone', unconscious = pose === 'unconscious', surrender = pose === 'surrendered'
+  if (role === 'head') {
+    node.rotation.x += amount * (surrender ? .32 : unconscious ? .28 : prone ? upright ? -.15 : .42 : -.25)
+  } else if (role === 'arm' || role === 'elbow') {
+    const forearm = role === 'elbow'
+    node.rotation.x -= amount * (surrender ? forearm ? .92 : 1.05 : unconscious ? forearm ? 1.1 : .90 : prone ? forearm ? .35 : 1.95 : -.72 * side)
+    node.rotation.z += amount * side * (surrender ? forearm ? .1 : -.85 : unconscious ? forearm ? .35 : 1.05 : prone ? -.38 : -.1)
+  } else if (role === 'leg') {
+    if (!upright && (prone || surrender)) {
+      node.rotation.x += amount * (name.endsWith('-rear') ? .85 : -.76)
+      node.rotation.z -= amount * side * (prone ? 1.1 : .40)
+    } else {
+      node.rotation.x += amount * (surrender ? side < 0 ? -.78 : .50 : unconscious ? -.86 + side * .27 : prone ? .15 : -.84 * stride)
+    }
+  } else if (role === 'wing') {
+    node.rotation.z += side * amount * (pose === 'fled' ? -.48 : .65)
+  } else if (role === 'tail') {
+    node.rotation.y += amount * (unconscious ? .64 : prone ? -.27 : pose === 'fled' ? -.25 : .23)
+  }
+}
+
 /** Смещения задаются относительно исходной позы. Стенд и доска берут один и тот же кадр. */
 export function prepareAstohanFigureRig(motion: Group, figure: Group): ((pose: ActorPose, progress: number) => void) | undefined {
   const pivots: Group[] = []
@@ -142,12 +166,24 @@ export function prepareAstohanFigureRig(motion: Group, figure: Group): ((pose: A
   const dimensions = standing.getSize(new Vector3())
   const rootScale = motion.getWorldScale(new Vector3()).y || 1
   const lift = figure.userData.floating === true ? dimensions.y / rootScale * .15 : 0
-  const floor = standing.min.y - motion.getWorldPosition(new Vector3()).y
-  const floorBox = new Box3()
-  const world = new Vector3()
+  const upright = !joints.some(joint => joint.role === 'leg' && joint.name.startsWith('leg-'))
+  const groundPose = preparePoseGrounding(motion, figure)
 
   return (pose, progress) => {
     const t = Math.min(1, Math.max(0, progress))
+    if (isCombatConditionPose(pose)) {
+      const [pitch, roll] = combatConditionLean(pose, upright)
+      motion.position.set(0, 0, 0)
+      // Подвёрнутое плечо позволяет крупным фигуркам лечь с оружием в руке.
+      motion.rotation.set((pose === 'unconscious' && upright ? 1 : pitch) * t, 0, roll * t)
+      for (const joint of joints) {
+        joint.node.rotation.copy(joint.rotation)
+        joint.node.position.copy(joint.position)
+        applyConditionToJoint(joint, pose, t, upright)
+      }
+      groundPose()
+      return
+    }
     const wave = Math.sin(2 * Math.PI * t)
     const offsetWave = Math.cos(2 * Math.PI * t)
     const pulse = Math.sin(Math.PI * t)
@@ -191,13 +227,7 @@ export function prepareAstohanFigureRig(motion: Group, figure: Group): ((pose: A
         node.rotation.y += name.startsWith('swirl-') ? wave * .17 + (attack || cast ? pulse * .7 : fall) : 0
       }
     }
-    if (death) {
-      // Падение происходит в клетке. Размер модели и высоту пола задаёт доска.
-      motion.updateWorldMatrix(true, false)
-      motion.parent?.getWorldPosition(world)
-      floorBox.setFromObject(figure, true)
-      motion.position.y += (world.y + floor - floorBox.min.y) / (motion.getWorldScale(world).y || rootScale)
-    }
+    if (death) groundPose()
   }
 }
 
