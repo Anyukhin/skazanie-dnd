@@ -26,9 +26,18 @@ const opening = createCampaignState({
   code: 'PLACE-BASE', worldTemplateId: 'astohan-plains', campaignMode: 'adventure', rulesetId: 'dnd_5e_2014', players: PLAYERS,
 })
 
+// Р29: та же кампания на SRD 5.2.1 — у озера змея играет гигантский крокодил.
+const openingSrd = createCampaignState({
+  code: 'PLACE-SRD', worldTemplateId: 'astohan-plains', campaignMode: 'adventure', rulesetId: 'srd_5_2_1', players: PLAYERS,
+})
+const CROCODILE = 'srd_5_2_1:giant-crocodile'
+// Попадание без крита (d20 = 14, +8) и наименьший урон: герои переживают
+// укус, и опутывание укуса видно в журнале. Состав — на минимумах таблицы.
+const CROCODILE_DICE = { format: 'skazanie.test-dice/1', rules: [{ sides: 20, value: 14 }, { value: 'min' }] }
+
 /** Отряд уже в месте `location_id`: приход — коммитом сборки. Сценарий ведёт
  * первым шагом к озеру; другое место — та же сцена под его карточкой. */
-const arrivedAt = (location_id) => opening.then(async (state) => {
+const arrivedAt = (location_id, start = opening) => start.then(async (state) => {
   const { sceneArgs } = await planScene({ state, decision: `Идём в ${location_id}`, destinationLocationId: LAKE })
   const arrived = await normalizeCampaignState((await resolveCommands([{
     command_type: 'AdvanceScene', command_id: `arrive-${location_id}`, scene_args: sceneArgs,
@@ -44,8 +53,8 @@ const arrivalHeld = (location_id) => ({ director_history: [
   { intent: { type: 'continue_exploration', reason: 'Отряд осматривается.' } },
 ] })
 
-async function startTable(t) {
-  const server = await startTestServer(t, { storagePrefix: 'skazanie-place-encounters-api-', dice: DICE })
+async function startTable(t, dice = DICE) {
+  const server = await startTestServer(t, { storagePrefix: 'skazanie-place-encounters-api-', dice })
   const { client: owner } = await setupAdmin(server)
   await pause(runnerTimeout(1_000))
   return { server, owner }
@@ -105,6 +114,78 @@ test('у озера по приходу выходит морской змей, 
   assert.equal(restarted.mechanics.encounter?.id, view.mechanics.encounter.id)
   assert.deepEqual(restarted.enemies.map((enemy) => [enemy.id, enemy.name]), view.enemies.map((enemy) => [enemy.id, enemy.name]), 'после перезапуска тот же состав')
   assert.equal((await table.events()).length, before, 'перезапуск ничего не дописывает')
+})
+
+test('SRD 5.2.1: у озера змей — гигантский крокодил, повтор ключа и перезапуск сходятся, бой идёт серверной тактикой', { timeout: runnerTimeout(180_000) }, async (t) => {
+  const table = await astohanTable(await startTable(t, CROCODILE_DICE), 'PLACE-CROC', { at: arrivedAt(LAKE, openingSrd) })
+  const first = await table.say('go-1', 'продолжим')
+  assert.equal(first.intent?.type, 'request_encounter')
+  assert.equal(first.intent?.reason, `scenario-arrival:${LAKE}`)
+  let events = await table.events()
+  const [encounter] = staged(events)
+  assert.equal(encounter.place_table?.ruleset_id, 'srd_5_2_1', JSON.stringify(encounter.place_table))
+  assert.equal(encounter.place_table.variant_id, 'lake-serpent', 'приход даёт обещанного змея')
+  assert.equal(encounter.place_table.arrival, true)
+  const serpents = encounter.enemies.filter((enemy) => enemy.stat_block_id === CROCODILE)
+  assert.equal(serpents.length, 1, `один змей: ${encounter.enemies.map((enemy) => enemy.stat_block_id)}`)
+  const [serpent] = serpents
+  assert.equal(serpent.name, 'Морской змей 1')
+  assert.equal(serpent.creature_type, 'beast')
+  assert.equal(serpent.footprint?.size, 3, 'огромное существо — 3×3')
+  assert.deepEqual([serpent.hp, serpent.armor, serpent.provenance?.source_page], [85, 14, 350], 'лист SRD 5.2.1, с. 350')
+  for (const enemy of encounter.enemies) {
+    assert.ok([CROCODILE, 'srd_5_2_1:sahuagin-warrior'].includes(enemy.stat_block_id), `змей и сахуагины, а не ${enemy.stat_block_id}`)
+  }
+  assert.ok(encounter.enemies.length <= 5, `два героя — не больше пяти: ${encounter.enemies.length}`)
+  assert.ok(encounter.threat.spent_xp <= encounter.threat.budget_xp, 'в бюджете')
+  const view = await table.room()
+  assert.ok(view.enemies.some((enemy) => enemy.name === 'Морской змей 1'), `игрок видит змея: ${view.enemies.map((enemy) => enemy.name)}`)
+
+  const repeat = await table.say('go-1', 'продолжим')
+  assert.equal(repeat.idempotent_replay, true, 'повтор ключа — прежний ход')
+  events = await table.events()
+  assert.equal(count(events, 'EncounterCreated'), 1, 'повтор ключа не бросает кости заново')
+  const before = events.length
+  await table.server.restart()
+  await pause(500)
+  const restarted = await table.room()
+  assert.equal(restarted.mechanics.encounter?.id, view.mechanics.encounter.id)
+  assert.deepEqual(restarted.enemies.map((enemy) => [enemy.id, enemy.name]), view.enemies.map((enemy) => [enemy.id, enemy.name]), 'после перезапуска тот же состав')
+  assert.equal((await table.events()).length, before, 'перезапуск ничего не дописывает')
+
+  // Бой: ходы героев ведущий завершает, ходы врагов делает серверная тактика.
+  let sequence = 0
+  const command = async (value) => table.owner.post(`/api/campaigns/${table.code}/commands`, {
+    idempotency_key: `croc-${sequence += 1}`, message: `Крокодил: ${value.command_type}`, command: value,
+  })
+  // Встреча прихода сама открывает бой; иначе его начинает ведущий.
+  if (!restarted.mechanics?.combat?.active) expectStatus(await command({ command_type: 'StartCombat', actor_id: 'lada' }))
+  for (let step = 0; step < 16; step += 1) {
+    const state = await table.room()
+    const combat = state.mechanics?.combat
+    if (!combat?.active) break
+    const active = combat.initiative?.[combat.active_index]?.actor_id
+    if (!['lada', 'gleb'].includes(active)) { await pause(200); continue }
+    expectStatus(await command({ command_type: 'EndTurn', actor_id: active }))
+    events = await table.events()
+    if (events.some((event) => event.actor_id === serpent.id && event.event_type === 'AttackResolved')) break
+  }
+  events = await table.events()
+  const strikes = events.filter((event) => event.actor_id === serpent.id && event.event_type === 'AttackResolved')
+  const effects = events.filter((event) => event.actor_id === serpent.id && event.event_type === 'ConditionAdded')
+  t.diagnostic(`змей: ${strikes.map((event) => `${event.payload.action_id}→${event.target_ids}:${event.payload.hit ? 'попал' : 'мимо'}`).join(', ')}; состояния: ${effects.map((event) => `${event.payload.condition}/${event.payload.escape_dc ?? '-'}`).join(', ')}`)
+  // Мультиатака одного хода: укус и хвост (SRD 5.2.1, с. 350).
+  assert.deepEqual(strikes.map((event) => event.payload.action_id).sort(), ['bite', 'tail'], 'укус и удар хвостом за ход')
+  assert.ok(strikes.every((event) => event.payload.hit && event.payload.total === 22), 'серверный бросок 14 + 8')
+  const bitten = strikes.find((event) => event.payload.action_id === 'bite')
+  assert.equal(bitten.payload.damage_expression, '3d10+5')
+  const restrained = effects.find((event) => event.payload.condition === 'restrained')
+  assert.ok(restrained, 'укус опутывает цель')
+  assert.equal(restrained.payload.escape_dc, 15, 'СЛ высвобождения из листа')
+  assert.deepEqual(restrained.target_ids, bitten.target_ids)
+  const tail = strikes.find((event) => event.payload.action_id === 'tail')
+  assert.deepEqual([tail.payload.damage_expression, tail.payload.range_feet], ['3d8+5', 10])
+  assert.ok(effects.some((event) => event.payload.condition === 'prone' && event.payload.action_id === 'tail'), 'хвост сбивает с ног')
 })
 
 test('озеро и проклятый лес по просьбе дают свои составы, без драконов и толпы', { timeout: runnerTimeout(180_000) }, async (t) => {
