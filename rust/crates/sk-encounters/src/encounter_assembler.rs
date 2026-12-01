@@ -147,7 +147,7 @@ fn srd_xp(id: &str) -> i64 {
 }
 
 /// Размеры SRD-профилей: источник площади, а не вход сборщика.
-const SRD_5_2_1_MONSTER_SIZES: [(&str, &str); 50] = [
+const SRD_5_2_1_MONSTER_SIZES: [(&str, &str); 51] = [
     ("srd_5_2_1:goblin-minion", "small"),
     ("srd_5_2_1:goblin-warrior", "small"),
     ("srd_5_2_1:skeleton", "medium"),
@@ -198,7 +198,14 @@ const SRD_5_2_1_MONSTER_SIZES: [(&str, &str); 50] = [
     ("srd_5_2_1:wyvern", "large"),
     ("srd_5_2_1:manticore", "large"),
     ("srd_5_2_1:tough-boss", "medium"),
+    ("srd_5_2_1:giant-crocodile", "huge"),
 ];
+
+/// Существа только для таблиц мест сценария: в случайные темы они не входят,
+/// и `generic` (весь allowlist) их пропускает. Гигантский крокодил (Р29, SRD
+/// 5.2.1, с. 350) — «Морской змей» Озера Двух Отражений; он добавлен после
+/// снятия эталонов JS, и без этого исключения перетасовал бы сборку `generic`.
+pub const SRD_5_2_1_SCENARIO_ONLY: [&str; 1] = ["srd_5_2_1:giant-crocodile"];
 
 /// `SRD_5_2_1_MONSTER_SIZES[id] ?? 'medium'` — метадата площади профиля.
 fn srd_footprint(id: &str) -> Value {
@@ -214,7 +221,8 @@ pub const ENCOUNTER_THEMES: [&str; 13] =
     ["goblinoids", "undead", "beasts", "raiders", "warband", "law", "vermin", "ambush", "crypt", "cave", "wilderness", "cult", "generic"];
 
 /// Темы — состав ростера, а не отдельный бестиарий: каждая перечисляет
-/// подмножество того же allowlist. `generic` — весь allowlist по порядку.
+/// подмножество того же allowlist. `generic` — весь allowlist по порядку,
+/// кроме существ только для сценария ([`SRD_5_2_1_SCENARIO_ONLY`]).
 const THEME_ROSTERS: [(&str, &[&str]); 12] = [
     ("goblinoids", &["srd_5_2_1:goblin-minion", "srd_5_2_1:goblin-warrior", "srd_5_2_1:hobgoblin", "srd_5_2_1:kobold", "srd_5_2_1:bugbear"]),
     ("undead", &["srd_5_2_1:skeleton", "srd_5_2_1:zombie", "srd_5_2_1:ghoul", "srd_5_2_1:minotaur-skeleton", "srd_5_2_1:ogre-zombie"]),
@@ -390,7 +398,9 @@ const THEME_ROSTERS: [(&str, &[&str]); 12] = [
 /// `THEMES[theme]`: состав темы или `None`, если темы нет.
 fn theme_roster(theme: &str) -> Option<Vec<&'static str>> {
     if theme == "generic" {
-        return Some(SRD_5_2_1_MONSTER_ALLOWLIST.as_object().map(|map| map.keys().map(String::as_str).collect()).unwrap_or_default());
+        return Some(
+            SRD_5_2_1_MONSTER_ALLOWLIST.as_object().map(|map| map.keys().map(String::as_str).filter(|id| !SRD_5_2_1_SCENARIO_ONLY.contains(id)).collect()).unwrap_or_default(),
+        );
     }
     THEME_ROSTERS.iter().find(|(key, _)| *key == theme).map(|(_, ids)| ids.to_vec())
 }

@@ -300,6 +300,8 @@ fn real_project_report_matches_js() {
     assert_eq!(integrity["item_catalog"], json!({ "entries": 146, "shop_entries": 51 }));
     let category = |id: &str| integrity["coverage"].as_array().expect("покрытие").iter().find(|entry| entry["id"] == id).cloned().expect("категория");
     assert_eq!(category("equipment")["count"], 146);
+    // 50 существ снято с JS; 51-е — гигантский крокодил (Р29).
+    assert_eq!(category("monsters")["count"], 51);
     assert_eq!(category("feats")["coverage"], "missing");
 
     // Гейт выпуска закрыт, пока права и обязательное покрытие не решены.
