@@ -22,22 +22,31 @@
       { "id": "calligraphers_supplies", "name": "Инструменты каллиграфа", "catalogId": "srd_5_2_1:calligraphers-supplies" },
       { "id": "carpenters_tools", "name": "Инструменты плотника", "catalogId": "srd_5_2_1:carpenters-tools" },
       { "id": "cartographers_tools", "name": "Инструменты картографа", "catalogId": "srd_5_2_1:cartographers-tools" },
+      { "id": "cobblers_tools", "name": "Инструменты сапожника", "catalogId": "srd_5_2_1:cobblers-tools" },
       { "id": "cooks_utensils", "name": "Кухонная утварь", "catalogId": "srd_5_2_1:cooks-utensils" },
+      { "id": "glassblowers_tools", "name": "Инструменты стеклодува", "catalogId": "srd_5_2_1:glassblowers-tools" },
+      { "id": "jewelers_tools", "name": "Инструменты ювелира", "catalogId": "srd_5_2_1:jewelers-tools" },
       { "id": "leatherworkers_tools", "name": "Инструменты кожевника", "catalogId": "srd_5_2_1:leatherworkers-tools" },
       { "id": "masons_tools", "name": "Инструменты каменщика", "catalogId": "srd_5_2_1:masons-tools" },
+      { "id": "painters_supplies", "name": "Принадлежности художника", "catalogId": "srd_5_2_1:painters-supplies" },
+      { "id": "potters_tools", "name": "Инструменты гончара", "catalogId": "srd_5_2_1:potters-tools" },
       { "id": "smiths_tools", "name": "Инструменты кузнеца", "catalogId": "srd_5_2_1:smiths-tools" },
       { "id": "tinkers_tools", "name": "Инструменты ремонтника", "catalogId": "srd_5_2_1:tinkers-tools" },
+      { "id": "weavers_tools", "name": "Инструменты ткача", "catalogId": "srd_5_2_1:weavers-tools" },
       { "id": "woodcarvers_tools", "name": "Инструменты резчика по дереву", "catalogId": "srd_5_2_1:woodcarvers-tools" }
     ],
     "gaming": [
       { "id": "dice_set", "name": "Набор игральных костей" },
       { "id": "playing_cards", "name": "Набор карт" },
-      { "id": "dragonchess", "name": "Драконьи шахматы" }
+      { "id": "dragonchess", "name": "Драконьи шахматы" },
+      { "id": "three_dragon_ante", "name": "Ставка трёх драконов" }
     ],
     "musical": [
       { "id": "lute", "name": "Лютня" }, { "id": "flute", "name": "Флейта" },
       { "id": "drum", "name": "Барабан" }, { "id": "horn", "name": "Рожок" },
-      { "id": "lyre", "name": "Лира" }, { "id": "viol", "name": "Виола" }
+      { "id": "lyre", "name": "Лира" }, { "id": "viol", "name": "Виола" },
+      { "id": "bagpipes", "name": "Волынка" }, { "id": "dulcimer", "name": "Цимбалы" },
+      { "id": "pan_flute", "name": "Свирель" }, { "id": "shawm", "name": "Шалмей" }
     ]
   },
   "backgrounds": [

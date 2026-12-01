@@ -257,7 +257,7 @@
     { "class_id": "rogue", "dynamic_groups": {} },
     { "class_id": "sorcerer", "dynamic_groups": { "weapon": "simple" } },
     { "class_id": "warlock", "dynamic_groups": { "ranged": "simple", "melee": "simple" } },
-    { "class_id": "wizard", "dynamic_groups": { "weapon": "simple" } }
+    { "class_id": "wizard", "dynamic_groups": {} }
   ],
   "complete_backgrounds": [
     {
