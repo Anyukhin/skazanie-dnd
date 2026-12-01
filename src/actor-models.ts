@@ -34,6 +34,8 @@ import { addGhostMaidGlbOverlays, buildGhostMaidModel } from './ghost-maid-model
 import { applyAstohanNpcFigure, astohanNpcModelKey } from './astohan-npc-figures'
 import { astohanHeroFigureEntry, decorateAstohanHeroFigure } from './astohan-hero-figures'
 import { authoredEnemyEntry, buildCampaignEnemy, dressCampaignEnemy } from './astohan-enemy-figures'
+import { prepareAstohanFigureRig } from './astohan-figure-rig'
+import { prepareAstohanGlb } from './astohan-glb-figures'
 import { buildCampaignSummon, isCampaignSummonKey } from './astohan-summon-figures'
 import { buildAshTraveler } from './astohan-ash-traveler'
 import { buildAstohanKaelan } from './astohan-kaelan'
@@ -114,6 +116,8 @@ export type ActorModelManifestEntry = {
   equipmentUrl?: string | null
   /** Высота в клетках; отсутствие значения означает 1.4. */
   height?: number
+  /** У авторской модели рост может быть уже задан для её категории. */
+  nativeStature?: ActorStature
   /**
    * `builtin` — костюм уже вылеплен в модели (KayKit 2.0): слой экипировки v2
    * рисует только вещи в руках и фокус, без доспеха, плаща и украшений поверх
@@ -152,6 +156,8 @@ export type ActorModel = Group & {
   source: 'glb' | 'procedural'
   /** Высота после нормализации. Нижняя точка модели находится на y = 0. */
   modelHeight: number
+  /** Авторские суставы процедурной фигуры обновляются в свободной стойке. */
+  animatedIdle?: boolean
   /** Последнее явно установленное снаряжение; у legacy-модели может быть undefined. */
   equipment?: ActorEquipment
   appearance?: ActorAppearance
@@ -291,8 +297,8 @@ function isStature(value: unknown): value is ActorStature {
  * `appearance.stature` — так полурослик ниже человека, а крыса ниже волка.
  * Высота профиля в манифесте — рост его собственного размера.
  */
-export function figureHeightFor(profileHeight: number, profile: ActorModelProfile, side: number, stature?: ActorStature): number {
-  const native = PROFILE_STATURE[profile] ?? 'medium'
+export function figureHeightFor(profileHeight: number, profile: ActorModelProfile, side: number, stature?: ActorStature, nativeStature?: ActorStature): number {
+  const native = nativeStature ?? PROFILE_STATURE[profile] ?? 'medium'
   const bySide = STATURE_BY_SIDE[Math.round(side)]
   const own = bySide ?? (stature === 'tiny' || stature === 'small' || stature === 'medium' ? stature : native)
   return own === native ? profileHeight : profileHeight * STATURE_HEIGHT[own] / STATURE_HEIGHT[native]
@@ -1454,9 +1460,9 @@ function bodyBounds(root: Group): Box3 {
   return result
 }
 
-function fitToHeight(root: Group, targetHeight: number, centerHorizontal = true): number {
+function fitToHeight(root: Group, targetHeight: number, centerHorizontal = true, precise = false): number {
   root.updateMatrixWorld(true)
-  const bounds = bodyBounds(root)
+  const bounds = precise ? new Box3().setFromObject(root, true) : bodyBounds(root)
   const currentHeight = bounds.max.y - bounds.min.y
   if (!Number.isFinite(currentHeight) || currentHeight <= .0001) throw new Error('У модели нет положительной высоты')
   const factor = targetHeight / currentHeight
@@ -1727,17 +1733,32 @@ function enableActorShadows(root: Group): void {
   })
 }
 
-function addProceduralMethods(model: ActorModel, rig: Rig) {
-  const setPose = (pose: ActorPose, progress?: number) => applyProceduralPose(rig, pose, progress == null ? 0 : progress, model.appearance, model.profile)
+function addProceduralMethods(model: ActorModel, rig: Rig, authoredPose?: (pose: ActorPose, progress: number) => void) {
+  let idleCycle = 0
+  let playingIdle = false
+  const apply = authoredPose ?? ((pose, progress) => applyProceduralPose(rig, pose, progress, model.appearance, model.profile))
+  const setPose = (pose: ActorPose, progress?: number) => {
+    const nextIdle = Boolean(authoredPose && pose === 'idle' && progress == null)
+    if (playingIdle && nextIdle) return
+    playingIdle = nextIdle
+    idleCycle = 0
+    apply(pose, progress ?? 0)
+  }
   model.setPose = setPose
-  model.update = () => undefined
-  model.idle = (progress = 0) => applyProceduralPose(rig, 'idle', progress - Math.floor(progress), model.appearance, model.profile)
-  model.walk = (progress = 0) => applyProceduralPose(rig, 'walk', progress - Math.floor(progress), model.appearance, model.profile)
+  model.animatedIdle = Boolean(authoredPose)
+  model.update = (deltaSeconds) => {
+    if (!playingIdle || !Number.isFinite(deltaSeconds) || deltaSeconds <= 0) return
+    idleCycle = (idleCycle + Math.min(deltaSeconds, .25) / 2.8) % 1
+    apply('idle', idleCycle)
+  }
+  model.idle = (progress = 0) => setPose('idle', progress - Math.floor(progress))
+  model.walk = (progress = 0) => setPose('walk', progress - Math.floor(progress))
   model.attack = (progress = 0) => setPose('attack', progress)
   model.rangedAttack = (progress = 0) => setPose('ranged-attack', progress)
   model.cast = (progress = 0) => setPose('cast', progress)
   model.hit = (progress = 0) => setPose('hit', progress)
   model.death = (progress = 0) => setPose('death', progress)
+  if (authoredPose) setPose('idle')
 }
 
 /** Слоты, которые остаются видимыми поверх вылепленного костюма модели. */
@@ -1905,6 +1926,7 @@ async function createGlbModel(input: NormalizedActorModelInput, entry: ActorMode
   let mixer: AnimationMixer | undefined
   let model: ActorModel | undefined
   try {
+    const clips = prepareAstohanGlb(root, gltf.animations ?? [], entry.key)
     enableActorShadows(root)
     if (entry.profile === 'ghost-maid') addGhostMaidGlbOverlays(root)
     decorateAstohanHeroFigure(root, input)
@@ -1921,7 +1943,7 @@ async function createGlbModel(input: NormalizedActorModelInput, entry: ActorMode
     const quaterniusLeft = objectByName(root, 'hand_l', 'Fist.L', 'FistL')
     const quaterniusRight = objectByName(root, 'hand_r', 'Fist.R', 'FistR')
     const socketKind = kaykitLeft || kaykitRight ? 'kaykit' : entry.profile === 'goblin' || entry.profile === 'skeleton' ? 'native' : quaterniusLeft || quaterniusRight ? 'quaternius' : 'native'
-    const idleClip = gltf.animations?.find((clip) => clipPose(clip) === 'idle')
+    const idleClip = clips.find((clip) => clipPose(clip) === 'idle')
     const calibrationMixer = idleClip ? new AnimationMixer(root) : undefined
     const calibrationAction = calibrationMixer && idleClip ? calibrationMixer.clipAction(idleClip).reset().setLoop(LoopOnce, 1).play() : undefined
     if (calibrationMixer && calibrationAction) {
@@ -1948,11 +1970,11 @@ async function createGlbModel(input: NormalizedActorModelInput, entry: ActorMode
       calibrationAction?.stop()
       calibrationMixer?.uncacheRoot(root)
     }
-    mixer = gltf.animations?.length ? new AnimationMixer(root) : undefined
+    mixer = clips.length ? new AnimationMixer(root) : undefined
     const actions = mixer ? new Map<ActorPose, AnimationAction>() : undefined
     const styledActions = mixer ? new Map<string, AnimationAction>() : undefined
     if (mixer && actions && styledActions) {
-      const infos = gltf.animations.map((clip) => ({ clip, info: actorClipInfo(clip.name) }))
+      const infos = clips.map((clip) => ({ clip, info: actorClipInfo(clip.name) }))
       for (const { clip, info } of infos) {
         if (!info) continue
         if (info.style) {
@@ -1997,10 +2019,12 @@ export function createProceduralActorModel(input: ActorModelInput, manifest: Act
     const root = new Group()
     const rig = newRig(root)
     rig.motion.add(creature)
+    const authoredEnemy = entry.key.startsWith('astohan-figure-')
+    fitToHeight(root, targetHeight, true, authoredEnemy)
+    const authoredPose = authoredEnemy ? prepareAstohanFigureRig(rig.motion, creature) : undefined
     enableActorShadows(root)
-    fitToHeight(root, targetHeight)
     const model = decorateModel(root, normalized, entry, 'procedural', targetHeight, rig)
-    addProceduralMethods(model, rig)
+    addProceduralMethods(model, rig, authoredPose)
     return model
   }
   const built = entry.profile === 'elder-tree'

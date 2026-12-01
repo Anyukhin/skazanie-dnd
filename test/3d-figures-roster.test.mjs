@@ -40,28 +40,30 @@ test('опись фиксирует отдельные маршруты огра
   const visual = (slug) => roster.astohan.find((row) => row.slug === slug).visual
   assert.equal(visual('ogre').kind, 'primitives')
   assert.equal(visual('bugbear').kind, 'primitives')
-  assert.equal(visual('orc').kind, 'human')
-  assert.equal(visual('orc').modelKey, 'hero-male')
+  assert.equal(visual('orc').kind, 'primitives')
+  assert.equal(visual('orc').modelKey, 'astohan-figure-orc')
   assert.equal(visual('wolf').kind, 'glb')
   assert.equal(visual('zombie').kind, 'primitives')
 })
 
-test('клипы GLB и процедурные позы различаются по движению конечностей', () => {
+test('клипы GLB и процедурные позы двигают конечности', () => {
   const wolf = roster.astohan.find((row) => row.slug === 'wolf').visual
   assert.equal(wolf.poses.attack.available, true)
   assert.equal(wolf.poses.attack.limbMovement, true)
   assert.equal(wolf.poses.cast.available, false)
   const ogre = roster.astohan.find((row) => row.slug === 'ogre').visual
   assert.equal(ogre.poses.attack.available, true)
-  assert.equal(ogre.poses.attack.limbMovement, false)
+  assert.equal(ogre.poses.attack.limbMovement, true)
+  assert.equal(roster.astohan.find((row) => row.slug === 'giant-rat').visual.poses.hit.limbMovement, true)
 })
 
-test('темы встреч и шесть авторских сцен привязаны к описи', () => {
-  assert.equal(roster.authoredEncounters.length, 6)
+test('темы встреч, шесть локаций и финальная засада привязаны к описи', () => {
+  assert.equal(roster.authoredEncounters.length, 7)
   assert.equal(roster.encounterSizes['ogre-zombie'], 'large')
   assert.ok(roster.encounterThemes.wilderness.includes('wolf'))
   assert.ok(roster.astohan.find((row) => row.slug === 'ogre').authoredEncounters.some((entry) => entry.locationId === 'astohan-smugglers-cave'))
   assert.ok(roster.astohan.find((row) => row.slug === 'zombie').authoredEncounters.some((entry) => entry.locationId === 'astohan-cursed-woods'))
+  assert.ok(roster.astohan.find((row) => row.slug === 'barbed-devil').authoredEncounters.some((entry) => entry.theme === 'warband' && entry.locationId === 'astohan-vulkanis-brazier'))
 })
 
 test('работы идут от более частых в сценарии видов и затем переходят к компендиям', () => {

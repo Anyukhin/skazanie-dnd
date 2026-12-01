@@ -198,7 +198,7 @@ function actorHeight(map: TacticalMap, actor: BoardAnimationActor, catalog: Acto
   // D&D (`figureHeightFor`), модель сохраняет пропорции своего профиля.
   const entry = resolveModelProfile(actor, catalog)
   const stature = actor.appearance?.version === 2 ? actor.appearance.stature : undefined
-  return figureHeightFor(entry.height ?? 1.25, entry.profile, actorPresentationSize(map, actor), stature)
+  return figureHeightFor(entry.height ?? 1.25, entry.profile, actorPresentationSize(map, actor), stature, entry.nativeStature)
 }
 
 /** Только представление. Обработчики клеток и целей принадлежат общему DungeonMap. */
@@ -1201,7 +1201,7 @@ export default function TacticalBoard3D(props: Props) {
         // Движение следует частоте экрана без искусственной паузы между кадрами.
         // При reduced motion, выключенных анимациях и скрытой вкладке цикл спит.
         else if (fpsEnabled.current || (!lab && motionAllowed && BOARD3D_QUALITY[settings.current.quality].idle
-          && (terrain?.animated || [...actorViews.values()].some((actor) => !actor.defeated && actor.model.source === 'glb' && actor.model.idle)))) {
+          && (terrain?.animated || [...actorViews.values()].some(({ defeated, model }) => !defeated && (model.animatedIdle || (model.source === 'glb' && model.idle)))))) {
           invalidate()
         }
       } catch {

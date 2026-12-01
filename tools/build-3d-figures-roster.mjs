@@ -14,8 +14,8 @@ import { fileURLToPath } from 'node:url'
 import { classicMonstersForTheme } from '../server/encounter-assembler.mjs'
 import { compileClientModules } from '../test/kit/client-ts.mjs'
 
-const { modules: [actorModels, enemyFigures] } = await compileClientModules([
-  'src/actor-models.ts', 'src/astohan-enemy-figures.ts',
+const { modules: [actorModels, enemyFigures, glbFigures] } = await compileClientModules([
+  'src/actor-models.ts', 'src/astohan-enemy-figures.ts', 'src/astohan-glb-figures.ts',
 ], { prefix: 'figures-roster-' })
 
 export const ROSTER_VERSION = 1
@@ -53,11 +53,19 @@ function parseRustEncounterThemes(root) {
 function parseAuthoredEncounters(path) {
   const source = readJson(path)
   const records = []
-  for (const scenario of source.scenarios ?? []) for (const location of scenario.locations ?? []) {
-    if (!location.encounter) continue
-    records.push({
-      scenarioId: scenario.id, locationId: location.location_id, title: location.title ?? location.location_id,
-      theme: location.encounter.theme, difficulty: location.encounter.difficulty,
+  for (const scenario of source.scenarios ?? []) {
+    for (const location of scenario.locations ?? []) {
+      if (!location.encounter) continue
+      records.push({
+        scenarioId: scenario.id, locationId: location.location_id, title: location.title ?? location.location_id,
+        theme: location.encounter.theme, difficulty: location.encounter.difficulty,
+      })
+    }
+    const ambush = scenario.attention?.finale?.ready_ambush
+    const finale = scenario.beats?.find(beat => beat.kind === 'finale' && beat.boss?.location_id)
+    if (ambush && finale) records.push({
+      scenarioId: scenario.id, locationId: finale.boss.location_id, title: `${finale.title}, условная засада`,
+      theme: ambush.theme, difficulty: ambush.difficulty,
     })
   }
   return records
@@ -130,6 +138,12 @@ function glbPoseSummary(entry, root) {
     current.limbMovement ||= hasLimbMovement(animation, parsed.nodes)
     byPose.set(pose, current)
   }
+  if (byPose.has('idle') && !byPose.has('hit')) {
+    const joints = new Set(glbFigures.astohanGlbHitJoints(entry.key))
+    if (parsed.nodes.some(node => joints.has(node.name))) {
+      byPose.set('hit', { clips: ['Astohan_Hit'], limbMovement: true })
+    }
+  }
   return {
     status: parsed.status,
     clips: parsed.animations.map((animation) => animation.name),
@@ -140,9 +154,10 @@ function glbPoseSummary(entry, root) {
   }
 }
 
-function sizeMetrics(size, profile, baseHeight, humanHeight) {
+function sizeMetrics(size, profile, baseHeight, humanHeight, nativeStature) {
   if (!size || !DND_SIZE_FEET[size] || !Number.isFinite(baseHeight)) return null
-  const figureHeightCells = actorModels.figureHeightFor(baseHeight, profile, FOOTPRINT_SIDE[size])
+  const stature = size === 'tiny' || size === 'small' ? size : undefined
+  const figureHeightCells = actorModels.figureHeightFor(baseHeight, profile, FOOTPRINT_SIDE[size], stature, nativeStature)
   const figureFeet = figureHeightCells * DND_SIZE_FEET.medium / humanHeight
   return {
     category: size, categoryFeet: DND_SIZE_FEET[size],
@@ -186,7 +201,7 @@ function modelRoute(input, creatureSlug, manifest, root, glbCache) {
   const glb = entry.url ? glbCache.get(entry.url) : null
   return {
     kind, label: ROUTE_LABELS[kind], dedicated, modelKey: entry.key,
-    profile: entry.profile, baseHeightCells: entry.height ?? 1.25,
+    profile: entry.profile, baseHeightCells: entry.height ?? 1.25, nativeStature: entry.nativeStature,
     glbStatus: glb?.status ?? null, poses: glb?.poses ?? proceduralPoses(input, manifest),
   }
 }
@@ -204,7 +219,7 @@ function rowFor({ id, kind, slugValue, label, size, creatureType, statBlockId, v
   return {
     id, kind, slug: slugValue, label, size: size ?? null, creatureType: creatureType ?? null,
     ...(statBlockId ? { statBlockId } : {}), visual,
-    sizeMetrics: sizeMetrics(size, visual.profile, visual.baseHeightCells, humanHeight),
+    sizeMetrics: sizeMetrics(size, visual.profile, visual.baseHeightCells, humanHeight, visual.nativeStature),
     encounterThemes: themes, authoredEncounters: authored,
   }
 }
@@ -297,10 +312,10 @@ export function renderRosterMarkdown(roster) {
     + 'Импортируйте buildFigureCaptureManifest() из tools/build-3d-figures-roster.mjs. Он возвращает стабильный объект с полями version, poses и figures. У каждой записи есть id, label, kind, slug, figure, modelKey, route, size, poses, poseIds, missingPoses и query. Параметр slug/figure — простой slug для «Асстохана» и stat:<полный id стат-блока> для компендия. Все шесть поз ' + poseNames + ' попадают в query, даже если клип отсутствует.\n\n'
     + 'Порядок поз — `idle`, `walk`, `attack`, `hit`, `death`, `cast`. `✓` отмечает клип с дорожкой сустава или изменение положения части процедурной фигуры при выборке такта, `·` отмечает позу без такого движения, `—` — отсутствие клипа. В последнем случае на листах видна запасная поза рендерера.\n\n'
     + '## Темы таблицы встреч\n\n| Тема | Стат-блоков | Идентификаторы таблицы |\n| --- | ---: | --- |\n' + themeRows + '\n\n'
-    + '## Авторские столкновения сценария\n\nВсего записей с явным encounter — ' + roster.authoredEncounters.length + '.\n\n| Локация | Название | Тема | Сложность |\n| --- | --- | --- | --- |\n' + authoredRows + '\n\n'
+    + '## Авторские столкновения сценария\n\nВсего встреч с тематическим набором — ' + roster.authoredEncounters.length + '.\n\n| Локация | Название | Тема | Сложность |\n| --- | --- | --- | --- |\n' + authoredRows + '\n\n'
     + 'Механики сюжетных NPC из campaign-worlds-v1.json сохранены для сверки.\n\n| NPC | Локация | Подпись | Сложность |\n| --- | --- | --- | --- |\n' + namedRows + '\n\n'
     + rows('Виды «Асстохана»', roster.astohan) + '\n' + rows('Стат-блоки D&D 5e 2014', roster.compendium)
-    + '\nКлюч модели вычисляет `resolveModelProfile`, шкалу высоты — `figureHeightFor`. Модель человека включает гуманоидный GLB с накладками или общий гуманоидный профиль. Для строки «нет отдельной фигуры» ключ указывает на запасную модель. Состав тематических наборов 2014 вычисляется через `classicMonstersForTheme` с теми же правилами отбора, что и в Rust. Таблица наборов SRD 5.2.1 выше взята из `THEME_ROSTERS` и `srd_5_2_1_monsters.json`. Шесть авторских столкновений используют `location.encounter` из сценария.\n'
+    + '\nКлюч модели вычисляет `resolveModelProfile`, шкалу высоты — `figureHeightFor`. У паука, крысы, скелета и дракона отмечен клип попадания, который загрузчик строит по суставам GLB. Модель человека включает гуманоидный GLB с накладками или общий гуманоидный профиль. Для строки «нет отдельной фигуры» ключ указывает на запасную модель. Состав тематических наборов 2014 вычисляется через `classicMonstersForTheme` с теми же правилами отбора, что и в Rust. Таблица наборов SRD 5.2.1 выше взята из `THEME_ROSTERS` и `srd_5_2_1_monsters.json`. Шесть авторских столкновений используют `location.encounter`, финальная засада — `attention.finale.ready_ambush`.\n'
 }
 
 export function buildFigureCaptureManifest(roster = buildRoster()) {
