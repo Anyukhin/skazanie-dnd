@@ -109,6 +109,8 @@ type PhysicalAnimationCue =
   | {
       kind: 'impact'
       targetId: string
+      /** Участник подтверждённого события урона, если присутствует в проекции. */
+      sourceActorId?: string
       amount: number | null
       tone: 'damage' | 'healing' | 'miss'
       damageType?: string
@@ -1224,6 +1226,7 @@ export function combatAnimationCuesFromEvents(
         id: eventId(event),
         kind: 'impact',
         targetId,
+        ...(actorId ? { sourceActorId: actorId } : {}),
         amount,
         tone: 'damage',
         damageType: String(payload.damage_type ?? '') || undefined,
@@ -1524,6 +1527,7 @@ export function combatAnimationCuesFromBattleLog(
         id: String(event.id),
         kind: 'impact',
         targetId: event.targetId,
+        ...(event.actorId ? { sourceActorId: event.actorId } : {}),
         amount: safeAmount(event.damage),
         tone: 'damage',
         damageType: event.damageType,
