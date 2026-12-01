@@ -221,11 +221,7 @@ pub fn plain_answer_for(value_text: &str, context: &PlainAnswerContext) -> Optio
         });
         if !named {
             let names: Vec<String> = context.npc_names.iter().take(6).map(|name| clean(name, 60)).filter(|name| !name.is_empty()).collect();
-            return Some(if names.is_empty() {
-                "Эти слова некому услышать: рядом никого, кто бы ответил. Попытка ничего не расходует.".to_string()
-            } else {
-                format!("Того, к кому обращены эти слова, рядом нет. Здесь можно поговорить: {}. Попытка ничего не расходует.", names.join(", "))
-            });
+            return Some(sk_rules::scene_view::absence_text(&sk_rules::scene_view::Absence::SpeechAddressee { names }));
         }
     }
     None

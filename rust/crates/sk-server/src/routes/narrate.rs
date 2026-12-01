@@ -561,10 +561,14 @@ async fn turn_body(core: &Rc<GameCore>, turn: &Turn, hub: &NarrationHub, message
         // Асстохана, 4.2). Уход по маршруту и решение отряда разобраны выше,
         // нападение с названной целью словарь не узнаёт.
         // Слом барьера словами (Р17) разбирает оркестратор, не Режиссёр.
-        let barrier_request = sk_scenario::line_words::is_barrier_break_request(action);
-        if !conversation_only && explicit_npc_id.is_empty() && request_kind == "action" && !authored_dialogue_replay && verified_roll.is_null() && !barrier_request {
-            if let Some(result) = crate::director_acts::narrate_director_request(core, app, &services, campaign_id, idempotency_key, action, state).await? {
-                return Ok(result);
+        // Старшее прочтение маршрута — таблица `request_reading`.
+        let route = sk_orchestrator::request_reading::RouteClaims::of(action);
+        let barrier_request = route.pick() == sk_orchestrator::request_reading::ReadingKind::BarrierBreak;
+        if let Some(request) = route.director_request() {
+            if !conversation_only && explicit_npc_id.is_empty() && request_kind == "action" && !authored_dialogue_replay && verified_roll.is_null() {
+                if let Some(result) = crate::director_acts::narrate_director_request(core, app, &services, campaign_id, idempotency_key, action, request, state).await? {
+                    return Ok(result);
+                }
             }
         }
         let allowed = crate::director_transition::allowed_actor_ids(app, user, campaign_id).await?;

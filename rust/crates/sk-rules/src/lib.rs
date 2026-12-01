@@ -55,6 +55,8 @@ pub mod schema;
 pub mod scene;
 pub mod scene_maps;
 pub mod society_helpers;
+// Общий слой привязки заявки к сцене (решение владельца 30 ноября): кто и что здесь есть.
+pub mod scene_view;
 
 // Р5: заклинания-помощники, реакции.
 pub mod reactions;

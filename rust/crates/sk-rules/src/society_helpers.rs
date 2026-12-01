@@ -155,12 +155,9 @@ pub fn free_action_observers(state: &Value) -> Vec<(String, i64)> {
         }
     };
     let mut observers: Vec<(String, i64)> = Vec::new();
-    for npc in sk_npc_world::npc_positioning::present_scene_npcs(state) {
+    // Опись сцены: NPC этого места, видимые отряду и доступные.
+    for npc in crate::scene_view::npcs_here(state) {
         let id = js::s(npc.get("id"));
-        let hidden = npc.get("visibility").and_then(Value::as_str) == Some("gm_only") && !is_true(npc.get("reveal_on_presence"));
-        if id.is_empty() || hidden || js::is_false(npc.get("available")) {
-            continue;
-        }
         let vital = sk_npc_world::npc_positioning::npc_vital_for(state, &Value::String(id.clone()));
         if vital.get("alive").is_some_and(|alive| js::is_false(Some(alive))) {
             continue;

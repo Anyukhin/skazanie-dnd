@@ -21,7 +21,8 @@
 
 use serde_json::Value;
 use sk_core::fancy_regex::Regex;
-use sk_core::{game, js, re, text};
+use sk_core::{js, re, text};
+use sk_rules::scene_view::{self, absence_text, Absence, PersonKind, PersonRef};
 
 use crate::free_action_adjudication::clean;
 
@@ -199,19 +200,41 @@ fn nearby_line(context: &HostileContext) -> String {
         .filter(|name| !name.is_empty())
         .collect();
     let enemies: Vec<String> = context.candidates.iter().filter(|candidate| candidate.kind == HostileTargetKind::Enemy).take(6).map(|candidate| clean(&candidate.name, 60)).filter(|name| !name.is_empty()).collect();
-    let people = if names.is_empty() { "Рядом никого нет.".to_string() } else { format!("Рядом: {}.", names.join(", ")) };
-    if enemies.is_empty() {
-        people
-    } else if names.is_empty() {
-        format!("На виду враги: {}.", enemies.join(", "))
-    } else {
-        format!("{people} На виду враги: {}.", enemies.join(", "))
-    }
+    scene_view::nearby_line(&names, &enemies)
 }
 
 /// Прочтение заявки о нападении; `None` — глагола нападения нет или фраза
 /// остаётся прежним путям (удар без цели, цель вне доски в бою).
 pub fn hostile_words_reading(value_text: &str, context: &HostileContext) -> Option<HostileReading> {
+    let (target, ranged) = hostile_target(value_text, context)?;
+    let candidate = |id: &str| context.candidates.iter().find(|candidate| candidate.id == id);
+    Some(match target {
+        PersonRef::Several(ids) => {
+            let names: Vec<String> = ids.iter().filter_map(|id| candidate(id)).take(6).map(|candidate| clean(&candidate.name, 60)).collect();
+            HostileReading::Ambiguous { text: format!("Кого именно — {}? Назовите цель точнее или выберите её на карте. Попытка ничего не расходует.", names_line(&names)) }
+        }
+        PersonRef::One(id) => {
+            let target = candidate(&id)?;
+            match target.kind {
+                HostileTargetKind::Fighter if !context.in_combat && !target.adjacent && !ranged => HostileReading::Fight { npc_id: target.id.clone() },
+                HostileTargetKind::Enemy | HostileTargetKind::Fighter => HostileReading::Attack { target_id: target.id.clone() },
+                HostileTargetKind::Peaceful => HostileReading::Assault { npc_id: target.id.clone() },
+                HostileTargetKind::Absent => return None,
+            }
+        }
+        PersonRef::Absent { id: Some(_), name, location } => HostileReading::Absent { text: absence_text(&Absence::HostileElsewhere { name: clean(&name, 80), place: clean(&location, 120), nearby: nearby_line(context) }) },
+        PersonRef::Absent { id: None, name, .. } => HostileReading::Absent { text: absence_text(&Absence::HostileUnknown { quote: name, nearby: nearby_line(context) }) },
+        PersonRef::Unnamed => HostileReading::Absent { text: absence_text(&Absence::HostileNobody { nearby: nearby_line(context) }) },
+        PersonRef::Implied { .. } => return None,
+    })
+}
+
+/// Цель нападения в общей форме ссылки на человека (`sk_rules::scene_view`)
+/// и признак выстрела; `None` — глагола нападения нет или фраза остаётся
+/// прежним путям. Названный, но отсутствующий в сцене — `Absent` с id; имя,
+/// которого никто не носит, — `Absent` без id (как названо); открытое
+/// нападение без цели — `Unnamed`.
+fn hostile_target(value_text: &str, context: &HostileContext) -> Option<(PersonRef, bool)> {
     let value = clean(value_text, 1_000);
     // Слова в кавычках — речь героя, а не его действие.
     let narrated = text::replace_all(re!(r#"«[^»]*»|"[^"]*"|“[^”]*”|„[^“”]*[“”]"#, "gu"), &value, " ");
@@ -246,21 +269,14 @@ pub fn hostile_words_reading(value_text: &str, context: &HostileContext) -> Opti
             }
         }
         if chosen.len() > 1 {
-            let names: Vec<String> = chosen.iter().take(6).map(|candidate| clean(&candidate.name, 60)).collect();
-            return Some(HostileReading::Ambiguous { text: format!("Кого именно — {}? Назовите цель точнее или выберите её на карте. Попытка ничего не расходует.", names_line(&names)) });
+            return Some((PersonRef::Several(chosen.iter().map(|candidate| candidate.id.clone()).collect()), ranged));
         }
         let target = chosen[0];
-        return Some(match target.kind {
-            HostileTargetKind::Fighter if !context.in_combat && !target.adjacent && !ranged => HostileReading::Fight { npc_id: target.id.clone() },
-            HostileTargetKind::Enemy | HostileTargetKind::Fighter => HostileReading::Attack { target_id: target.id.clone() },
-            HostileTargetKind::Peaceful => HostileReading::Assault { npc_id: target.id.clone() },
-            HostileTargetKind::Absent => {
-                let name = clean(&target.name, 80);
-                let place = clean(&target.location, 120);
-                let where_text = if place.is_empty() { format!("{name} не здесь") } else { format!("{name} не здесь, а в другом месте: {place}") };
-                HostileReading::Absent { text: format!("{where_text}. Нападать не на кого. {} Попытка ничего не расходует.", nearby_line(context)) }
-            }
-        });
+        let reference = match target.kind {
+            HostileTargetKind::Absent => PersonRef::Absent { id: Some(target.id.clone()), name: target.name.clone(), location: target.location.clone() },
+            _ => PersonRef::One(target.id.clone()),
+        };
+        return Some((reference, ranged));
     }
     if context.in_combat {
         return None;
@@ -302,54 +318,33 @@ pub fn hostile_words_reading(value_text: &str, context: &HostileContext) -> Opti
         let end = last.start + narrated[last.start..].find(|ch: char| !ch.is_alphanumeric() && ch != '\u{301}').unwrap_or(narrated.len() - last.start);
         clean(&narrated[first..end], 80)
     });
-    let text = match quote.filter(|quote| !quote.is_empty()) {
-        Some(quote) => format!("«{quote}» здесь нет: никого с таким именем на виду — нападать не на кого. {} Попытка ничего не расходует.", nearby_line(context)),
-        None => format!("Здесь не на кого нападать: врагов на виду нет. {} Попытка ничего не расходует.", nearby_line(context)),
-    };
-    Some(HostileReading::Absent { text })
+    Some((
+        match quote.filter(|quote| !quote.is_empty()) {
+            Some(quote) => PersonRef::Absent { id: None, name: quote, location: String::new() },
+            None => PersonRef::Unnamed,
+        },
+        ranged,
+    ))
 }
 
-/// Цели нападения в сцене: живые враги, NPC сцены (с листом и без) и
-/// известные отряду NPC в других местах. `actor_id` — нападающий герой.
+/// Цели нападения в сцене по описи сцены (`sk_rules::scene_view::board_people`):
+/// живые враги, NPC сцены (с листом и без) и известные отряду NPC в других
+/// местах. `actor_id` — нападающий герой. Мирное сюжетное лицо с листом
+/// (решение владельца Р11) — мирный, а не боец: удар по нему — нападение.
 pub fn hostile_context(state: &Value, actor_id: &str) -> HostileContext {
-    let in_combat = js::is_true(js::path(state, &["mechanics", "combat", "active"])) || game::combat_active(state);
-    let hero_at = game::actor_position(state, actor_id);
-    let mut candidates: Vec<HostileCandidate> = Vec::new();
-    for enemy in state.get("enemies").and_then(Value::as_array).into_iter().flatten().filter(|enemy| game::is_living_actor(enemy)) {
-        let id = js::s(enemy.get("id"));
-        let name = js::s(enemy.get("name"));
-        if !id.is_empty() && !name.is_empty() {
-            candidates.push(HostileCandidate { id, name, kind: HostileTargetKind::Enemy, location: String::new(), adjacent: false });
-        }
-    }
-    let present: Vec<String> = sk_npc_world::npc_positioning::present_scene_npcs(state).iter().map(|npc| js::string(npc.get("id"))).collect();
-    for npc in state.get("social").and_then(|social| social.get("npcs")).and_then(Value::as_array).into_iter().flatten() {
-        let id = js::string(npc.get("id"));
-        let name = text::trim(&js::s(npc.get("name"))).to_string();
-        let hidden = npc.get("visibility").and_then(Value::as_str) == Some("gm_only") && !js::is_true(npc.get("reveal_on_presence"));
-        if id.is_empty() || name.is_empty() || hidden || candidates.iter().any(|candidate| candidate.id == id) {
-            continue;
-        }
-        let here = present.contains(&id) && !js::is_false(npc.get("available"));
-        let kind = if !here {
-            HostileTargetKind::Absent
-        } else if sk_rules::society_helpers::npc_fights_by_rules(state, &id) {
-            // Мирное сюжетное лицо с листом (решение владельца Р11) сюда не
-            // попадает: удар по нему — нападение, а не бой.
-            HostileTargetKind::Fighter
-        } else {
-            HostileTargetKind::Peaceful
-        };
-        let location = if here { String::new() } else { text::trim(&js::s(npc.get("location"))).to_string() };
-        // Пост NPC — одна клетка; рядом — соседняя клетка по Чебышёву.
-        let adjacent = kind == HostileTargetKind::Fighter
-            && sk_npc_world::npc_positioning::npc_placement_for(state, &Value::String(id.clone()), None).zip(hero_at).is_some_and(|(post, hero)| {
-                let (x, y) = (js::number(post.get("x")), js::number(post.get("y")));
-                (x - hero.x as f64).abs().max((y - hero.y as f64).abs()) <= 1.0
-            });
-        candidates.push(HostileCandidate { id, name, kind, location, adjacent });
-    }
-    HostileContext { in_combat, candidates }
+    let candidates = scene_view::board_people(state, actor_id)
+        .into_iter()
+        .map(|person| {
+            let kind = match person.kind {
+                PersonKind::Enemy => HostileTargetKind::Enemy,
+                _ if !person.here => HostileTargetKind::Absent,
+                PersonKind::Fighter => HostileTargetKind::Fighter,
+                PersonKind::Peaceful | PersonKind::Protected => HostileTargetKind::Peaceful,
+            };
+            HostileCandidate { id: person.id, name: person.name, kind, location: person.location, adjacent: kind == HostileTargetKind::Fighter && person.adjacent }
+        })
+        .collect();
+    HostileContext { in_combat: scene_view::combat_active(state), candidates }
 }
 
 /// Ступень отношения словами.
