@@ -12,3 +12,5 @@
 
 pub mod autonomous_orchestrator;
 pub mod game_orchestrator;
+// Прочтение заявки: перечень прочтений и таблица старшинства (решение владельца 30 ноября).
+pub mod request_reading;

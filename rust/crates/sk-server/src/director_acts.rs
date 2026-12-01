@@ -35,7 +35,7 @@ use std::sync::Arc;
 
 use serde_json::{json, Map, Value};
 use sk_core::js;
-use sk_scenario::director_requests::{director_request, DirectorRequest};
+use sk_scenario::director_requests::DirectorRequest;
 use sk_story::campaign_loop_policy::{authorize_director_step, scenario_arrival_encounter_intent, SCENARIO_ARRIVAL_REASON_PREFIX};
 
 use crate::clocks::{run_post_commit, PostCommitRequest};
@@ -338,8 +338,9 @@ pub(crate) fn dangers_answer(state: &Value) -> String {
 /// закрыта. Шаг — тот же, что у `POST /autonomy/advance`: завершение
 /// прошлой встречи, выбор Режиссёра (без модели — серверная политика),
 /// `run_intent` под ключом заявки; повтор ключа возвращает прежний ход.
-pub async fn narrate_director_request(core: &Rc<GameCore>, app: &Arc<AppState>, services: &Orchestration, campaign_id: &str, idempotency_key: &str, action: &str, room_state: &Value) -> Result<Option<Value>, Failure> {
-    let Some(request) = director_request(action) else { return Ok(None) };
+/// Вид просьбы `request` прочитан маршрутом (`request_reading::RouteClaims`).
+#[allow(clippy::too_many_arguments)]
+pub async fn narrate_director_request(core: &Rc<GameCore>, app: &Arc<AppState>, services: &Orchestration, campaign_id: &str, idempotency_key: &str, action: &str, request: DirectorRequest, room_state: &Value) -> Result<Option<Value>, Failure> {
     let key = sk_core::text::slice(idempotency_key, 0, Some(120));
     if key.is_empty() {
         return Ok(None);
