@@ -414,6 +414,7 @@ export type BoardAnimationActor = {
   /** Публичная форма временно перекрывает сохранённый выбор фигурки героя. */
   shapeModelKey?: string
   archetype?: string
+  species?: string
   appearance?: ActorAppearance
   /** Серверная квадратная площадь; отсутствие у старых акторов означает 1×1. */
   footprint?: ActorFootprint

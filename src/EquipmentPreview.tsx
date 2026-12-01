@@ -3,10 +3,12 @@ import { RotateCcw } from 'lucide-react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import {
+  actorFigureHeight,
   availableActorModels,
   createActorModel,
   DEFAULT_ACTOR_MODEL_MANIFEST,
   loadActorModelManifest,
+  resolveModelProfile,
   type ActorModel,
   type ActorModelManifest,
 } from './actor-models'
@@ -42,6 +44,7 @@ const MODEL_STORAGE_PREFIX = 'skazanie-3d-models:'
  * не ту фигуру, что видят игроки.
  */
 const DEFAULT_MODEL_KEY = ''
+const PREVIEW_HEIGHT = 1.4
 const AUTO_CHOICE = { key: DEFAULT_MODEL_KEY, label: 'По персонажу' }
 const FALLBACK_CHOICES = [AUTO_CHOICE]
 
@@ -71,6 +74,7 @@ function previewModelInput(player: Player, modelKey: string, appearance?: ActorA
     kind: 'hero' as const,
     modelKey,
     archetype: player.characterClass ?? player.role ?? 'fighter',
+    species: player.species,
     color: player.color,
     appearance,
   }
@@ -111,6 +115,10 @@ function useEquipmentPreviewRuntime(
   equipmentBase: boolean,
 ) {
   const runtimeRef = useRef<PreviewRuntime | null>(null)
+  const appearance = appearanceRef.current
+  const defaultProfile = modelKey ? undefined : appearance?.profile
+  const defaultStature = !modelKey && appearance?.version === 2 ? appearance.stature : undefined
+  const defaultSpecies = modelKey ? undefined : player.species
 
   // equipmentBase выбирает сам GLB основы (у KayKit для appearance v2 — отдельный
   // файл без встроенной брони), поэтому смена версии внешности пересоздаёт модель,
@@ -201,7 +209,9 @@ function useEquipmentPreviewRuntime(
       const verticalHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
       const horizontalHalf = verticalHalf * Math.max(0.2, camera.aspect)
       const width = Math.max(size.x, size.z)
-      const distance = Math.max(1.2, Math.max(Math.max(size.y, 0.8) / (2 * verticalHalf), width / (2 * horizontalHalf)) * 1.14 + width * 0.5)
+      // Общий масштаб кадра сохраняет разницу в росте маленького и среднего героя.
+      const frameHeight = (runtime.model?.modelHeight ?? PREVIEW_HEIGHT) < PREVIEW_HEIGHT ? PREVIEW_HEIGHT : 0.8
+      const distance = Math.max(1.2, Math.max(Math.max(size.y, frameHeight) / (2 * verticalHalf), width / (2 * horizontalHalf)) * 1.14 + width * 0.5)
       camera.position.copy(center).add(new THREE.Vector3(0.52, 0.13, 1).normalize().multiplyScalar(distance))
       camera.near = 0.05
       camera.far = Math.max(20, distance * 8)
@@ -271,12 +281,10 @@ function useEquipmentPreviewRuntime(
 
     const load = async () => {
       try {
-        const loaded = await createActorModel(previewModelInput(player, modelKey, appearanceRef.current), {
-          manifest: manifest ?? DEFAULT_ACTOR_MODEL_MANIFEST,
-          modelKey,
-          height: 1.4,
-          signal: abort.signal,
-        })
+        const input = previewModelInput(player, modelKey, appearanceRef.current)
+        const catalog = manifest ?? DEFAULT_ACTOR_MODEL_MANIFEST
+        const height = modelKey ? PREVIEW_HEIGHT : actorFigureHeight(input, resolveModelProfile(input, catalog), 1, PREVIEW_HEIGHT)
+        const loaded = await createActorModel(input, { manifest: catalog, height, signal: abort.signal })
         if (disposed) {
           disposeModel(loaded)
           return
@@ -313,7 +321,7 @@ function useEquipmentPreviewRuntime(
       element.replaceChildren()
       runtimeRef.current = null
     }
-  }, [equipmentBase, host, manifest, modelKey, onModelReady, player.character, player.characterClass, player.color, player.id, player.role])
+  }, [defaultProfile, defaultSpecies, defaultStature, equipmentBase, host, manifest, modelKey, onModelReady, player.character, player.characterClass, player.color, player.id, player.role])
 
   return runtimeRef
 }

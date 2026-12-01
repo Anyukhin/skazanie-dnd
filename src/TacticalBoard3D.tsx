@@ -15,7 +15,7 @@ import { combatAudioSpatialFromScreen } from './combat-audio'
 import type { Board3DRoofMode } from './board3d-roofs'
 import { boardCameraFitZoom, shouldInitialFitBoardCamera } from './board3d-camera'
 import { createTerrainSurfaceGeometry, terrainHeightAt, visibleTerrainHeightRange } from './board3d-terrain'
-import { createActorModel, createProceduralActorModel, figureHeightFor, getModelAssetDiagnostics, loadActorModelManifest, availableActorModels, resolveModelProfile, DEFAULT_ACTOR_MODEL_MANIFEST, type ActorModel, type ActorModelManifest, type ActorPose } from './actor-models'
+import { actorFigureHeight, createActorModel, createProceduralActorModel, getModelAssetDiagnostics, loadActorModelManifest, availableActorModels, resolveModelProfile, DEFAULT_ACTOR_MODEL_MANIFEST, type ActorModel, type ActorModelManifest, type ActorPose } from './actor-models'
 import { LEGACY_CATALOG_REVISION } from './prop-model-catalog'
 import { mapSignaturesFor } from './board3d-scene-signature'
 import { BOARD3D_QUALITY, board3DQuality, cueForQuality, type Board3DQuality } from './board3d-quality'
@@ -191,14 +191,6 @@ function actorGround(map: TacticalMap | null | undefined, actor: BoardAnimationA
     height = Math.max(height, terrainHeightAt(map ?? null, anchor.x + x, anchor.y + y))
   }
   return height
-}
-
-function actorHeight(map: TacticalMap, actor: BoardAnimationActor, catalog: ActorModelManifest): number {
-  // Площадь — правило, рост — представление: рост идёт по категории размера
-  // D&D (`figureHeightFor`), модель сохраняет пропорции своего профиля.
-  const entry = resolveModelProfile(actor, catalog)
-  const stature = actor.appearance?.version === 2 ? actor.appearance.stature : undefined
-  return figureHeightFor(entry.height ?? 1.25, entry.profile, actorPresentationSize(map, actor), stature, entry.nativeStature)
 }
 
 /** Только представление. Обработчики клеток и целей принадлежат общему DungeonMap. */
@@ -1340,14 +1332,16 @@ export default function TacticalBoard3D(props: Props) {
         const modelKey = actor.shapeModelKey ?? settings.current.models[actor.id] ?? actor.modelKey
         const side = actorPresentationSize(map, actor)
         const stature = actor.appearance?.version === 2 ? actor.appearance.stature ?? '' : ''
-        const key = `${modelKey}:${actor.appearance?.version ?? ''}:${actor.appearance?.profile ?? ''}:${stature}:${actor.archetype}:${actor.kind}:${actor.label}:${actor.color}:${side}`
+        const key = `${modelKey}:${actor.shapeModelKey ?? ''}:${actor.appearance?.version ?? ''}:${actor.appearance?.profile ?? ''}:${stature}:${actor.species ?? ''}:${actor.archetype}:${actor.kind}:${actor.label}:${actor.color}:${side}`
         let view = actorViews.get(actor.id)
         if (view && view.key !== key) {
           disposeActorView(actor.id, view); view = undefined
         }
         if (!view) {
           const input = { ...actor, modelKey }
-          const height = actorHeight(map, input, settings.current.catalog)
+          const entry = resolveModelProfile(input, settings.current.catalog)
+          // У публичной формы свой рост. Внешность героя остаётся входом для экипировки.
+          const height = actorFigureHeight(actor.shapeModelKey ? { ...input, appearance: undefined } : input, entry, side, entry.height ?? 1.25)
           const model = createProceduralActorModel(input, settings.current.catalog, height)
           model.onEquipmentChange = invalidate
           const cue = latest.current.animationsEnabled === false ? undefined : active?.cue
@@ -1359,7 +1353,6 @@ export default function TacticalBoard3D(props: Props) {
           root.add(ring); scene.add(root)
           view = { root, model, ring, key, defeated: Boolean(actor.defeated), height, abort: new AbortController() }; actorViews.set(actor.id, view)
           diagnostics.created += 1
-          const entry = resolveModelProfile(input, settings.current.catalog)
           if (entry.url) {
             const expected = view
             expected.loading = true

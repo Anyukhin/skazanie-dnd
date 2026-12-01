@@ -11,7 +11,7 @@ import {
   type Object3D,
 } from 'three'
 import type { ActorModelManifestEntry, ActorModelInput, ActorModelProfile, NormalizedActorModelInput } from './actor-models'
-import type { DndClassKey } from './types'
+import type { ActorStature, DndClassKey } from './types'
 
 /**
  * Публичный класс героя и выбранный локальный GLB. Ручной `modelKey` имеет
@@ -41,15 +41,31 @@ export function astohanHeroClass(input: Pick<ActorModelInput, 'kind' | 'archetyp
   return input.kind === 'hero' ? classKey(input.archetype) : null
 }
 
+export function publicFigureStature(input: Pick<ActorModelInput, 'kind' | 'appearance' | 'species'>): ActorStature | undefined {
+  if (input.appearance?.version === 2 && input.appearance.stature) return input.appearance.stature
+  if (input.kind === 'hero' && /(?:^|[^\p{L}])(?:полурослик|гном|halfling|gnome)(?=$|[^\p{L}])/iu.test(input.species ?? '')) return 'small'
+  return undefined
+}
+
+export function astohanHeroWidthScale(input: NormalizedActorModelInput, entry: ActorModelManifestEntry): number {
+  if (input.kind !== 'hero' || input.modelKey === entry.key || !['warrior', 'mage', 'rogue'].includes(entry.profile)) return 1
+  return /(?:^|[^\p{L}])(?:дварф|dwarf)(?=$|[^\p{L}])/iu.test(input.species ?? '') ? 1.22 : 1
+}
+
 /** Возвращает запись только когда её публичный профиль совместим с внешностью. */
 export function astohanHeroFigureEntry(
   input: NormalizedActorModelInput | ActorModelInput,
   models: readonly ActorModelManifestEntry[],
 ): ActorModelManifestEntry | null {
+  if (input.kind !== 'hero') return null
   const key = astohanHeroClass(input)
-  if (!key) return null
-  const spec = ASTOHAN_HERO_FIGURES[key]
-  if (input.appearance?.profile && input.appearance.profile !== spec.profile) return null
+  const spec = key ? ASTOHAN_HERO_FIGURES[key] : undefined
+  const profile = input.appearance?.profile ?? spec?.profile
+  if (profile === 'mage' && publicFigureStature(input) === 'small') {
+    const smallMage = models.find((candidate) => candidate.key === 'mage-female' && candidate.profile === profile && candidate.url)
+    if (smallMage) return smallMage
+  }
+  if (!spec || profile !== spec.profile) return null
   const entry = models.find((candidate) => candidate.key === spec.key)
   if (!entry || entry.profile !== spec.profile || !entry.url) return null
   return entry

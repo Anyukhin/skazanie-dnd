@@ -32,7 +32,7 @@ import { normalizePublicLoadout } from '../server/equipment-visuals.mjs'
 import { eldrinBarkTexture, eldrinOakGeometry } from './board3d-eldrin'
 import { addGhostMaidGlbOverlays, buildGhostMaidModel } from './ghost-maid-model'
 import { applyAstohanNpcFigure, astohanNpcModelKey } from './astohan-npc-figures'
-import { astohanHeroFigureEntry, decorateAstohanHeroFigure } from './astohan-hero-figures'
+import { astohanHeroFigureEntry, astohanHeroWidthScale, decorateAstohanHeroFigure, publicFigureStature } from './astohan-hero-figures'
 import { authoredEnemyEntry, buildCampaignEnemy, dressCampaignEnemy } from './astohan-enemy-figures'
 import { prepareAstohanFigureRig } from './astohan-figure-rig'
 import { prepareAstohanGlb } from './astohan-glb-figures'
@@ -80,6 +80,8 @@ export type ActorModelInput = {
   kind: ActorKind
   modelKey?: string
   archetype?: string
+  /** Публичная раса из карточки героя. */
+  species?: string
   /** Локальный акцент игрока из карточки персонажа. */
   color?: string
   /** Разрешённая сервером внешность; при наличии имеет приоритет над fuzzy. */
@@ -304,6 +306,14 @@ export function figureHeightFor(profileHeight: number, profile: ActorModelProfil
   return own === native ? profileHeight : profileHeight * STATURE_HEIGHT[own] / STATURE_HEIGHT[native]
 }
 
+export function actorFigureHeight(input: ActorModelInput, entry: ActorModelManifestEntry, side: number, baseHeight = entry.height ?? DEFAULT_HEIGHT): number {
+  const stature = publicFigureStature({
+    kind: input.kind, appearance: input.appearance,
+    species: input.modelKey === entry.key ? undefined : input.species,
+  })
+  return figureHeightFor(baseHeight, entry.profile, side, stature, entry.nativeStature)
+}
+
 /**
  * Проверяет путь до модели до того, как он попадёт в fetch. Внешние CDN,
  * data-URL и `..` намеренно запрещены: каталог ассетов должен быть локальным.
@@ -393,6 +403,7 @@ export function normalizeActorInput(input: ActorModelInput): NormalizedActorMode
     kind: isActorKind(input.kind) ? input.kind : 'neutral',
     ...(text(input.modelKey) ? { modelKey: text(input.modelKey) } : {}),
     ...(text(input.archetype) ? { archetype: text(input.archetype) } : {}),
+    ...(text(input.species) ? { species: text(input.species) } : {}),
     ...(text(input.color) ? { color: text(input.color) } : {}),
     ...(appearance ? { appearance } : {}),
   }
@@ -1460,19 +1471,20 @@ function bodyBounds(root: Group): Box3 {
   return result
 }
 
-function fitToHeight(root: Group, targetHeight: number, centerHorizontal = true, precise = false): number {
+function fitToHeight(root: Group, targetHeight: number, centerHorizontal = true, precise = false, widthScale = 1): number {
   root.updateMatrixWorld(true)
   const bounds = precise ? new Box3().setFromObject(root, true) : bodyBounds(root)
   const currentHeight = bounds.max.y - bounds.min.y
   if (!Number.isFinite(currentHeight) || currentHeight <= .0001) throw new Error('У модели нет положительной высоты')
   const factor = targetHeight / currentHeight
-  root.scale.setScalar(factor)
+  const width = factor * widthScale
+  root.scale.set(width, factor, width)
   // У процедурной миниатюры центр всей AABB совпадает с основанием. У GLB
   // оружие, плащ или посох могут быть асимметричны: сохраняем origin rig-а,
   // иначе feet/pelvis съезжают с центра тактической клетки.
   if (centerHorizontal) {
-    root.position.x -= ((bounds.min.x + bounds.max.x) / 2) * factor
-    root.position.z -= ((bounds.min.z + bounds.max.z) / 2) * factor
+    root.position.x -= ((bounds.min.x + bounds.max.x) / 2) * width
+    root.position.z -= ((bounds.min.z + bounds.max.z) / 2) * width
   }
   root.position.y -= bounds.min.y * factor
   root.updateMatrixWorld(true)
@@ -1930,7 +1942,7 @@ async function createGlbModel(input: NormalizedActorModelInput, entry: ActorMode
     enableActorShadows(root)
     if (entry.profile === 'ghost-maid') addGhostMaidGlbOverlays(root)
     decorateAstohanHeroFigure(root, input)
-    fitToHeight(root, targetHeight, false)
+    fitToHeight(root, targetHeight, false, false, astohanHeroWidthScale(input, entry))
     dressCampaignEnemy(root, input)
     if (!input.modelKey) applyAstohanNpcFigure(root, input, 'glb')
     // Запрос может быть отменён уже после parse callback. Не отдаём компоненту
@@ -2041,7 +2053,7 @@ export function createProceduralActorModel(input: ActorModelInput, manifest: Act
   decorateAstohanHeroFigure(body, normalized)
   built.root.add(body)
   const equipmentController = createProceduralEquipment(built.rig, entry.profile, PALETTES[entry.profile], normalized)
-  fitToHeight(built.root, targetHeight)
+  fitToHeight(built.root, targetHeight, true, false, astohanHeroWidthScale(normalized, entry))
   if (!normalized.modelKey) applyAstohanNpcFigure(built.root, normalized)
   dressCampaignEnemy(built.root, normalized)
   const model = decorateModel(built.root, normalized, entry, 'procedural', targetHeight, built.rig, undefined, undefined, equipmentController)
