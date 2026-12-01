@@ -281,7 +281,8 @@ fn names_without_ordinal(proposal: &Value) -> Vec<String> {
 #[test]
 fn exports_srd_catalog_with_fixed_provenance() {
     let allowlist = ea::SRD_5_2_1_MONSTER_ALLOWLIST.as_object().expect("объект");
-    assert_eq!(allowlist.len(), 50);
+    // 50 существ снято с JS; 51-е — гигантский крокодил (Р29), только для сценария.
+    assert_eq!(allowlist.len(), 51);
     assert_eq!(ea::DND_SU_BESTIARY_SOURCE["url"], "https://dnd.su/bestiary/");
     assert_eq!(ea::SRD_5_2_1_SOURCE["version"], "5.2.1");
     assert_eq!(ea::SRD_5_2_1_SOURCE["encounter_budget_page"], 202);

@@ -219,9 +219,9 @@ fn the_arrival_encounter_is_always_the_promised_variant() {
         }
     }
     // Озеро обещает змея: замена на листе водяного элементаля (2014) и
-    // бегемота (SRD 5.2.1) зовётся в сцене «Морской змей».
+    // гигантского крокодила (SRD 5.2.1, Р29) зовётся в сцене «Морской змей».
     let (place, theme, difficulty, table) = table_places(&scenario).into_iter().find(|(id, ..)| id == "astohan-mirror-lake").expect("озеро");
-    for (ruleset, sheet) in [("dnd_5e_2014", "dnd_5e_2014:monster:water-elemental"), ("srd_5_2_1", "srd_5_2_1:hippopotamus")] {
+    for (ruleset, sheet) in [("dnd_5e_2014", "dnd_5e_2014:monster:water-elemental"), ("srd_5_2_1", "srd_5_2_1:giant-crocodile")] {
         let request = input(ruleset, &theme, &difficulty, 4, 7, &format!("{place}:arrival"));
         let proposal = assemble(&request, table[ruleset].as_array().expect("варианты"), &banned, true, 3).expect("змей");
         let serpent = proposal["enemies"].as_array().into_iter().flatten().find(|enemy| enemy["stat_block_id"] == sheet).unwrap_or_else(|| panic!("{ruleset}: нет змея в {proposal}"));

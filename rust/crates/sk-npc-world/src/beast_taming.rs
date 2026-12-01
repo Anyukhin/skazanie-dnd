@@ -30,7 +30,9 @@ pub const BEAST_STATUSES: [&str; 2] = ["wild", "companion"];
 pub const BEAST_PLAYER_COMMAND_TYPES: [&str; 3] = ["CalmBeast", "FeedBeast", "ScareWithBeast"];
 pub const BEAST_COMMAND_TYPES: [&str; 3] = BEAST_PLAYER_COMMAND_TYPES;
 /// `BEAST_TAMING_DIETS` — закрытый список приручаемых и их повадка.
-pub const BEAST_TAMING_DIETS: [(&str, &str); 9] = [
+/// Гигантский крокодил (Р29) — хищник; записан после снятия эталонов JS и в
+/// замороженной библиотеке `server/beast-taming.mjs` стоит так же.
+pub const BEAST_TAMING_DIETS: [(&str, &str); 10] = [
     ("srd_5_2_1:wolf", "predator"),
     ("srd_5_2_1:dire-wolf", "predator"),
     ("srd_5_2_1:lion", "predator"),
@@ -40,6 +42,7 @@ pub const BEAST_TAMING_DIETS: [(&str, &str); 9] = [
     ("srd_5_2_1:giant-boar", "herbivore"),
     ("srd_5_2_1:ankylosaurus", "herbivore"),
     ("srd_5_2_1:hippopotamus", "herbivore"),
+    ("srd_5_2_1:giant-crocodile", "predator"),
 ];
 pub const BEAST_DIETS: [&str; 2] = ["predator", "herbivore"];
 pub const BEAST_BASE_DC: i64 = 10;
