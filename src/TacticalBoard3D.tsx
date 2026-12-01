@@ -25,7 +25,16 @@ import { surroundingsBackdrop } from './board3d-surroundings'
 import type { TacticalMap } from './types'
 import type { PersistentSpellEffect } from './spell-effects'
 
-type Props = TacticalBoardProps & { onUnavailable: (message: string) => void }
+type Props = TacticalBoardProps & {
+  onUnavailable: (message: string) => void
+  /** Управление кадром отдельного стенда. У игровой доски этого параметра нет. */
+  lab?: {
+    revision: number
+    figurePose?: { pose: ActorPose; progress: number }
+    cueProgress?: number
+    benchmark?: boolean
+  }
+}
 type CameraState = { position: THREE.Vector3; target: THREE.Vector3; zoom: number }
 const cameras = new Map<string, CameraState>()
 const FPS_STORAGE_KEY = 'skazanie-3d-fps'
@@ -205,6 +214,7 @@ export default function TacticalBoard3D(props: Props) {
   const [models, setModels] = useState(() => readModels(modelStorageKey))
   const [catalog, setCatalog] = useState<ActorModelManifest>(DEFAULT_ACTOR_MODEL_MANIFEST)
   const [quality, setQuality] = useState<Board3DQuality>(() => {
+    if (props.lab) return 'balanced'
     try { return board3DQuality(localStorage.getItem(QUALITY_STORAGE_KEY)) } catch { return 'balanced' }
   })
   const [roofMode, setRoofMode] = useState<Board3DRoofMode>(() => {
@@ -216,7 +226,7 @@ export default function TacticalBoard3D(props: Props) {
   // Автоснижение качества: только пока игрок сам его не выбирал. Большая
   // нарисованная карта на «Обычном» тяжела для встроенной видеокарты
   // (Митглайд 84×70: ~12 кадров на Iris Xe против ~56 на «Экономном»).
-  const autoQuality = useRef((() => { try { return localStorage.getItem(QUALITY_STORAGE_KEY) === null } catch { return false } })())
+  const autoQuality = useRef((() => { try { return !props.lab && localStorage.getItem(QUALITY_STORAGE_KEY) === null } catch { return false } })())
   const [qualityNote, setQualityNote] = useState('')
   const lowerQuality = useRef<(next: Board3DQuality) => void>(() => {})
   lowerQuality.current = (next) => {
@@ -382,11 +392,15 @@ export default function TacticalBoard3D(props: Props) {
         light.distance = next.distance
       })
     }
-    type ActorView = { root: THREE.Group; model: ActorModel; key: string; defeated: boolean; height: number; ring: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>; abort: AbortController }
+    type ActorView = { root: THREE.Group; model: ActorModel; key: string; defeated: boolean; height: number; ring: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>; abort: AbortController; loading?: boolean; loadError?: string }
     // Тающая крона над фигурками (`board3d-see-through`).
     const crownTarget = new THREE.Vector3()
     const crownTargets: Array<{ x: number; y: number; z: number }> = []
     const actorViews = new Map<string, ActorView>()
+    function labActorsReady() {
+      return settings.current.catalog !== DEFAULT_ACTOR_MODEL_MANIFEST
+        && [...actorViews.values()].every(({ loading, model }) => !loading && model.equipmentStatus !== 'loading')
+    }
     let terrain: ReturnType<typeof createBoard3DScene> | null = null
     let terrainSignature = ''
     let terrainStyle = ''
@@ -473,9 +487,11 @@ export default function TacticalBoard3D(props: Props) {
       started: number
       effect: ReturnType<typeof createCombatEffect3D> | null
     } | null = null
-    let knownBatch = latest.current.visualBatch?.id
+    let knownBatch = latest.current.lab ? undefined : latest.current.visualBatch?.id
     const seen = new Set(combatAnimationCuesFromBattleLog(latest.current.battleLog ?? []).map((cue) => cue.id))
-    for (const cue of combatAnimationCuesFromEvents(latest.current.visualBatch?.events ?? [])) seen.add(cue.id)
+    if (!latest.current.lab) {
+      for (const cue of combatAnimationCuesFromEvents(latest.current.visualBatch?.events ?? [])) seen.add(cue.id)
+    }
     const raycaster = new THREE.Raycaster()
     const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
     const cursor = new THREE.Vector2()
@@ -900,7 +916,9 @@ export default function TacticalBoard3D(props: Props) {
     }
     function animate(now: number) {
       const current = latest.current
+      const fixedProgress = current.lab?.cueProgress
       if (!active && pending.length && current.map) {
+        if (current.lab && !labActorsReady()) return
         const cue = cueForQuality(pending.shift()!, settings.current.quality)
         const cueReducedMotion = combatAnimationUsesReducedMotion(cue)
         const audioActor = cue.kind === 'strike'
@@ -931,7 +949,7 @@ export default function TacticalBoard3D(props: Props) {
         if (current.animationsEnabled !== false && cue.kind === 'strike' && model) applyStrikeAppearance(model, cue)
         const startPose = poseForCue(cue)
         if (current.animationsEnabled !== false && startPose) model?.setPose(startPose, 0)
-        if (current.animationsEnabled !== false && !cueReducedMotion) {
+        if (current.animationsEnabled !== false && !cueReducedMotion && fixedProgress == null) {
           followCue(cue)
           shakeFor(cue, now)
         }
@@ -940,7 +958,7 @@ export default function TacticalBoard3D(props: Props) {
       if (!active) return
       const { cue } = active
       const reduced = combatAnimationUsesReducedMotion(cue)
-      const progress = Math.min(1, (now - active.started) / (reduced ? 120 : Math.max(1, cue.durationMs)))
+      const progress = fixedProgress ?? Math.min(1, (now - active.started) / (reduced ? 120 : Math.max(1, cue.durationMs)))
       if (current.animationsEnabled === false) {
         // Анимации выключили посреди реплики: без восстановления фигурка
         // осталась бы замороженной в середине шага или замаха.
@@ -949,7 +967,7 @@ export default function TacticalBoard3D(props: Props) {
         if (progress >= 1) { active = null; restoreActors(); if (!pending.length) setPlaying(false) }
         return
       }
-      const turnStep = 1 - Math.exp(-Math.max(0, now - lastAnimateAt) / 55)
+      const turnStep = fixedProgress == null ? 1 - Math.exp(-Math.max(0, now - lastAnimateAt) / 55) : 1
       lastAnimateAt = now
       // Поворот догоняет направление по кратчайшей дуге: на углах маршрута
       // фигурка разворачивается за пару кадров, а не рывком.
@@ -1063,7 +1081,7 @@ export default function TacticalBoard3D(props: Props) {
         floating.style.left = `${screen.x}px`; floating.style.top = `${screen.y}px`
         floating.style.opacity = String(Math.min(1, (1 - progress) * 4))
       } else floating.textContent = ''
-      if (progress >= 1) {
+      if (progress >= 1 && fixedProgress == null) {
         active.effect?.dispose()
         active = null
         applyEffectLights(null)
@@ -1082,6 +1100,11 @@ export default function TacticalBoard3D(props: Props) {
         const delta = Math.min(.05, (now - previousTime) / 1000 || 0)
         const motionAllowed = latest.current.animationsEnabled !== false
           && !(active ? combatAnimationUsesReducedMotion(active.cue) : systemPrefersReducedMotion())
+        const lab = latest.current.lab
+        if (lab && !active) {
+          const { pose, progress } = lab.figurePose ?? { pose: 'idle', progress: 0 }
+          for (const actor of actorViews.values()) actor.model.setPose(pose, progress)
+        }
         animate(now)
         if (motionAllowed) terrain?.animate(now)
         if (motionAllowed) {
@@ -1124,6 +1147,18 @@ export default function TacticalBoard3D(props: Props) {
           terrain.setSeeThroughTargets(crownTargets)
         }
         pipeline.render()
+        if (lab) {
+          const data = renderer.domElement.dataset
+          data.labRevision = String(lab.revision)
+          data.labReady = String(labActorsReady() && (!pending.length || active != null)
+            && (lab.cueProgress == null || active != null))
+          data.labActors = String(actorViews.size)
+          data.labCue = active?.cue.kind ?? ''
+          data.labEffects = String(active?.effect != null)
+          data.labErrors = [...actorViews.values()].flatMap(({ loadError, model }) => [loadError, model.equipmentError?.message]).filter(Boolean).join('\n')
+          data.drawCalls = String(renderer.info.render.calls)
+          data.triangles = String(renderer.info.render.triangles)
+        }
         if (shake) camera.position.sub(shake)
         trackPointShadowDisposal()
         renderedFrames += 1
@@ -1162,10 +1197,10 @@ export default function TacticalBoard3D(props: Props) {
           }
           measuredFrames = 0; measuredRenderMs = 0; measuredSince = now
         }
-        if (active || pending.length || cameraGoal || shakeUntil > now) invalidate()
+        if (lab?.benchmark || (active && lab?.cueProgress == null) || pending.length || cameraGoal || shakeUntil > now) invalidate()
         // Движение следует частоте экрана без искусственной паузы между кадрами.
         // При reduced motion, выключенных анимациях и скрытой вкладке цикл спит.
-        else if (fpsEnabled.current || (motionAllowed && BOARD3D_QUALITY[settings.current.quality].idle
+        else if (fpsEnabled.current || (!lab && motionAllowed && BOARD3D_QUALITY[settings.current.quality].idle
           && (terrain?.animated || [...actorViews.values()].some((actor) => !actor.defeated && actor.model.source === 'glb' && actor.model.idle)))) {
           invalidate()
         }
@@ -1188,7 +1223,8 @@ export default function TacticalBoard3D(props: Props) {
       camera.far = Math.max(500, distance * 4)
       camera.updateProjectionMatrix()
       controls.update()
-      camera.zoom = boardCameraFitZoom(camera, { minX, minY, maxX, maxY }, element.clientWidth, element.clientHeight, heights)
+      camera.zoom = latest.current.lab?.figurePose ? 1
+        : boardCameraFitZoom(camera, { minX, minY, maxX, maxY }, element.clientWidth, element.clientHeight, heights)
       camera.updateProjectionMatrix()
       controls.update()
       invalidate()
@@ -1326,6 +1362,7 @@ export default function TacticalBoard3D(props: Props) {
           const entry = resolveModelProfile(input, settings.current.catalog)
           if (entry.url) {
             const expected = view
+            expected.loading = true
             void createActorModel(input, { manifest: settings.current.catalog, height, signal: AbortSignal.any([sceneAbort.signal, view.abort.signal]) }).then((loaded) => {
               diagnostics.created += 1
               if (disposed || actorViews.get(actor.id) !== expected) { loaded.dispose(); diagnostics.disposed += 1; return }
@@ -1357,9 +1394,15 @@ export default function TacticalBoard3D(props: Props) {
                 loaded.setPose(defeated ? 'death' : 'idle', defeated ? 1 : undefined)
               }
               loaded.update(.001)
-              if (loaded.source !== 'glb') setModelWarning(`Модель «${entry.name_ru ?? entry.key}» недоступна. Используется встроенная фигурка.`)
+              if (loaded.source !== 'glb') {
+                expected.loadError = `Модель «${entry.name_ru ?? entry.key}» недоступна.`
+                setModelWarning(`${expected.loadError} Используется встроенная фигурка.`)
+              }
               invalidate()
-            }).catch(() => { /* Отмена при уходе с карты не является ошибкой игрока. */ })
+            }).catch(() => { /* Отмена при уходе с карты не является ошибкой игрока. */ }).finally(() => {
+              expected.loading = false
+              if (latest.current.lab) invalidate()
+            })
           }
         }
         if (current.animationsEnabled === false || !(active?.cue.kind === 'strike' && active.cue.actorId === actor.id)) view.model.setAppearance(actor.appearance)
@@ -1380,6 +1423,12 @@ export default function TacticalBoard3D(props: Props) {
         }
       }
       const fresh: CombatAnimationCue[] = []
+      if (current.lab && current.visualBatch?.id !== knownBatch) {
+        skip()
+        seen.clear()
+        for (const view of actorViews.values()) view.root.rotation.y = 0
+        knownBatch = undefined
+      }
       if (current.visualBatch && current.visualBatch.id !== knownBatch) {
         knownBatch = current.visualBatch.id
         fresh.push(...combatAnimationCuesFromEvents(current.visualBatch.events))
@@ -1688,7 +1737,7 @@ export default function TacticalBoard3D(props: Props) {
       {props.movePreview.label.note && <small>{props.movePreview.label.note}</small>}
       {props.movePreview.label.risk && <small className="risk">{props.movePreview.label.risk}</small>}
     </span>}
-    {props.animationsEnabled !== false && playing && <button type="button" className="board3d-skip" onClick={() => runtime.current?.skip()}>Пропустить анимацию</button>}
+    {props.animationsEnabled !== false && playing && props.lab?.cueProgress == null && <button type="button" className="board3d-skip" onClick={() => runtime.current?.skip()}>Пропустить анимацию</button>}
     <p className="board3d-help">Перетащить — сдвиг · Правая кнопка — поворот · {props.wheelZoomRequiresAltKey ? 'Alt + колесо' : 'Колесо'} — масштаб</p>
   </div>
 }

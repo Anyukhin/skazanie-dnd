@@ -84,6 +84,18 @@ function spellEntry(id) {
   return { type: 'spell', spell: merged, support: 'heuristic', family: palette.family, soundFamily: palette.soundFamily }
 }
 
+test('исходные 40 заклинаний 3D-стенда имеют уникальные карточки и такты показа', () => {
+  const selection = JSON.parse(readFileSync(join(repositoryRoot, 'src', 'graphics-lab-spells.json'), 'utf8'))
+  const entries = new Map(lab.COMBAT_EFFECTS_SPELL_ENTRIES.map(entry => [entry.spell.id, entry]))
+  assert.equal(new Set(selection).size, 40)
+  assert.equal(selection.length, 40)
+  for (const id of selection) {
+    const entry = entries.get(id)
+    assert.ok(entry, `${id}: карточка в стенде`)
+    auditCues(animation.combatAnimationCuesFromEvents(lab.buildPreviewEvents(entry, 1)), id)
+  }
+})
+
 test('галерея строит production cue и sound profile для всех 439 заклинаний кругов 0-6', () => {
   assert.equal(catalog.length, 439)
   assert.equal(new Set(catalog.map((spell) => spell.id)).size, catalog.length)

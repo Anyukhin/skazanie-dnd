@@ -1,0 +1,377 @@
+{
+  "figures": [
+    {
+      "slug": "stat:dnd_5e_2014:monster:goblin",
+      "label": "Гоблин"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:kobold",
+      "label": "Кобольд"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:hobgoblin",
+      "label": "Хобгоблин"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:bugbear",
+      "label": "Багбир"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:orc",
+      "label": "Орк"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:bandit",
+      "label": "Разбойник"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:bandit-captain",
+      "label": "Капитан разбойников"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:guard",
+      "label": "Стражник"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:cultist",
+      "label": "Культист"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:cult-fanatic",
+      "label": "Фанатик культа"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:acolyte",
+      "label": "Прислужник"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:mage",
+      "label": "Маг"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:skeleton",
+      "label": "Скелет"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:zombie",
+      "label": "Зомби"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:ghoul",
+      "label": "Упырь"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:ogre",
+      "label": "Огр"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:troll",
+      "label": "Тролль"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:wolf",
+      "label": "Волк"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:dire-wolf",
+      "label": "Лютый волк"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:giant-spider",
+      "label": "Гигантский паук"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:mimic",
+      "label": "Мимик"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:gelatinous-cube",
+      "label": "Студенистый куб"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:owlbear",
+      "label": "Совомед"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:young-red-dragon",
+      "label": "Молодой красный дракон"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:gnoll",
+      "label": "Гнолл"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:harpy",
+      "label": "Гарпия"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:giant-boar",
+      "label": "Гигантский кабан"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:minotaur",
+      "label": "Минотавр"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:veteran",
+      "label": "Ветеран"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:manticore",
+      "label": "Мантикора"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:hill-giant",
+      "label": "Холмовой великан"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:fire-elemental",
+      "label": "Огненный элементаль"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:displacer-beast",
+      "label": "Ускользающий зверь"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:wyvern",
+      "label": "Виверна"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:commoner",
+      "label": "Обыватель"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:crawling-claw",
+      "label": "Ползающая рука"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:homunculus",
+      "label": "Гомункул"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:lemure",
+      "label": "Лемур"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:awakened-shrub",
+      "label": "Пробуждённый куст"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:giant-fire-beetle",
+      "label": "Гигантский огненный жук"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:hyena",
+      "label": "Гиена"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:jackal",
+      "label": "Шакал"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:spider",
+      "label": "Паук"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:scorpion",
+      "label": "Скорпион"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:animated-armor",
+      "label": "Оживлённый доспех"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:brown-bear",
+      "label": "Бурый медведь"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:imp",
+      "label": "Бес"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:lion",
+      "label": "Лев"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:specter",
+      "label": "Спектр"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:berserker",
+      "label": "Берсерк"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:ghast",
+      "label": "Вурдалак"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:minotaur-skeleton",
+      "label": "Скелет минотавра"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:wererat",
+      "label": "Веркрыса"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:basilisk",
+      "label": "Василиск"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:hell-hound",
+      "label": "Адская гончая"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:werewolf",
+      "label": "Вервольф"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:wight",
+      "label": "Умертвие"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:mummy",
+      "label": "Мумия"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:banshee",
+      "label": "Баньши"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:black-pudding",
+      "label": "Чёрная слизь"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:ghost",
+      "label": "Привидение"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:ettin",
+      "label": "Эттин"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:succubus",
+      "label": "Суккуб / Инкуб"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:red-dragon-wyrmling",
+      "label": "Вирмлинг красного дракона"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:chuul",
+      "label": "Чууль"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:couatl",
+      "label": "Коатль"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:flameskull",
+      "label": "Пылающий череп"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:helmed-horror",
+      "label": "Шлемоносный ужас"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:air-elemental",
+      "label": "Воздушный элементаль"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:earth-elemental",
+      "label": "Земляной элементаль"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:water-elemental",
+      "label": "Водяной элементаль"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:flesh-golem",
+      "label": "Мясной голем"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:vampire-spawn",
+      "label": "Порождение вампира"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:barbed-devil",
+      "label": "Шипастый дьявол"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:gorgon",
+      "label": "Горгона"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:chimera",
+      "label": "Химера"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:cyclops",
+      "label": "Циклоп"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:medusa",
+      "label": "Медуза"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:mammoth",
+      "label": "Мамонт"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:vrock",
+      "label": "Врок"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:drider",
+      "label": "Драук"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:young-white-dragon",
+      "label": "Молодой белый дракон"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:young-brass-dragon",
+      "label": "Молодой латунный дракон"
+    },
+    {
+      "slug": "stat:dnd_5e_2014:monster:giant-rat",
+      "label": "Гигантская крыса"
+    },
+    {
+      "slug": "npc:ares"
+    },
+    {
+      "slug": "npc:ivara"
+    },
+    {
+      "slug": "npc:oren"
+    },
+    {
+      "slug": "npc:mira"
+    },
+    {
+      "slug": "npc:lomar"
+    },
+    {
+      "slug": "npc:kaelan"
+    },
+    {
+      "slug": "npc:sargat"
+    },
+    {
+      "slug": "npc:lars"
+    },
+    {
+      "slug": "npc:toban"
+    },
+    {
+      "slug": "npc:gedrik"
+    },
+    {
+      "slug": "npc:trent"
+    },
+    {
+      "slug": "hero:cleric",
+      "label": "Жрец"
+    }
+  ]
+}

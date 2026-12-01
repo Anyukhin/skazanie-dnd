@@ -231,6 +231,8 @@ const spellEntries: SpellEntry[] = catalog
     return { type: 'spell', spell: merged, support: supportForSpell(merged), family: palette.family, soundFamily: soundFamilyForSpell(merged.id, merged) }
   })
 
+export const COMBAT_EFFECTS_SPELL_ENTRIES = spellEntries
+
 const AREA_SHAPE_LABELS: Record<NonNullable<CatalogSpell['areaShape']>, string> = {
   sphere: 'сфера', cylinder: 'цилиндр', cone: 'конус', cube: 'куб', line: 'линия',
 }

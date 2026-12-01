@@ -65,6 +65,8 @@ const species: Readonly<Record<string, readonly [string, string]>> = {
   'zombie': ['Зомби', 'undead'],
 }
 
+export { species as campaignEnemySpecies }
+
 const existing: Readonly<Record<string,string>> = {
   wolf:'wolf', spider:'spider', 'giant-spider':'spider', 'giant-rat':'rat',
   goblin:'goblin-quaternius', skeleton:'skeleton-quaternius',

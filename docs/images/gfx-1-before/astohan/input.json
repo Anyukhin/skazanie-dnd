@@ -1,0 +1,378 @@
+{
+  "figures": [
+    {
+      "slug": "air-elemental",
+      "label": "Воздушный элементаль"
+    },
+    {
+      "slug": "awakened-shrub",
+      "label": "Пробуждённый куст"
+    },
+    {
+      "slug": "bandit",
+      "label": "Разбойник"
+    },
+    {
+      "slug": "bandit-captain",
+      "label": "Капитан разбойников"
+    },
+    {
+      "slug": "banshee",
+      "label": "Баньши"
+    },
+    {
+      "slug": "barbed-devil",
+      "label": "Шипастый дьявол"
+    },
+    {
+      "slug": "basilisk",
+      "label": "Василиск"
+    },
+    {
+      "slug": "berserker",
+      "label": "Берсерк"
+    },
+    {
+      "slug": "brown-bear",
+      "label": "Бурый медведь"
+    },
+    {
+      "slug": "bugbear",
+      "label": "Багбир"
+    },
+    {
+      "slug": "chimera",
+      "label": "Химера"
+    },
+    {
+      "slug": "couatl",
+      "label": "Коатль"
+    },
+    {
+      "slug": "crawling-claw",
+      "label": "Ползающая рука"
+    },
+    {
+      "slug": "cyclops",
+      "label": "Циклоп"
+    },
+    {
+      "slug": "dire-wolf",
+      "label": "Лютый волк"
+    },
+    {
+      "slug": "displacer-beast",
+      "label": "Ускользающий зверь"
+    },
+    {
+      "slug": "ettin",
+      "label": "Эттин"
+    },
+    {
+      "slug": "flameskull",
+      "label": "Пылающий череп"
+    },
+    {
+      "slug": "ghast",
+      "label": "Вурдалак"
+    },
+    {
+      "slug": "ghost",
+      "label": "Привидение"
+    },
+    {
+      "slug": "ghoul",
+      "label": "Упырь"
+    },
+    {
+      "slug": "giant-boar",
+      "label": "Гигантский кабан"
+    },
+    {
+      "slug": "giant-rat",
+      "label": "Гигантская крыса"
+    },
+    {
+      "slug": "giant-spider",
+      "label": "Гигантский паук"
+    },
+    {
+      "slug": "gnoll",
+      "label": "Гнолл"
+    },
+    {
+      "slug": "goblin",
+      "label": "Гоблин"
+    },
+    {
+      "slug": "gorgon",
+      "label": "Горгона"
+    },
+    {
+      "slug": "harpy",
+      "label": "Гарпия"
+    },
+    {
+      "slug": "hell-hound",
+      "label": "Адская гончая"
+    },
+    {
+      "slug": "hill-giant",
+      "label": "Холмовой великан"
+    },
+    {
+      "slug": "hobgoblin",
+      "label": "Хобгоблин"
+    },
+    {
+      "slug": "hyena",
+      "label": "Гиена"
+    },
+    {
+      "slug": "jackal",
+      "label": "Шакал"
+    },
+    {
+      "slug": "lion",
+      "label": "Лев"
+    },
+    {
+      "slug": "manticore",
+      "label": "Мантикора"
+    },
+    {
+      "slug": "minotaur-skeleton",
+      "label": "Скелет минотавра"
+    },
+    {
+      "slug": "mummy",
+      "label": "Мумия"
+    },
+    {
+      "slug": "ogre",
+      "label": "Огр"
+    },
+    {
+      "slug": "orc",
+      "label": "Орк"
+    },
+    {
+      "slug": "owlbear",
+      "label": "Совомед"
+    },
+    {
+      "slug": "red-dragon-wyrmling",
+      "label": "Вирмлинг красного дракона"
+    },
+    {
+      "slug": "skeleton",
+      "label": "Скелет"
+    },
+    {
+      "slug": "specter",
+      "label": "Спектр"
+    },
+    {
+      "slug": "spider",
+      "label": "Паук"
+    },
+    {
+      "slug": "troll",
+      "label": "Тролль"
+    },
+    {
+      "slug": "vampire-spawn",
+      "label": "Порождение вампира"
+    },
+    {
+      "slug": "veteran",
+      "label": "Ветеран"
+    },
+    {
+      "slug": "water-elemental",
+      "label": "Водяной элементаль"
+    },
+    {
+      "slug": "wight",
+      "label": "Умертвие"
+    },
+    {
+      "slug": "wolf",
+      "label": "Волк"
+    },
+    {
+      "slug": "wyvern",
+      "label": "Виверна"
+    },
+    {
+      "slug": "young-red-dragon",
+      "label": "Молодой красный дракон"
+    },
+    {
+      "slug": "zombie",
+      "label": "Зомби"
+    }
+  ],
+  "spells": [
+    {
+      "id": "magic-missile",
+      "label": "Волшебная стрела"
+    },
+    {
+      "id": "fire-bolt",
+      "label": "Огненный снаряд"
+    },
+    {
+      "id": "sacred-flame",
+      "label": "Священное пламя"
+    },
+    {
+      "id": "guiding-bolt",
+      "label": "Направляющий снаряд"
+    },
+    {
+      "id": "healing-word",
+      "label": "Лечащее слово"
+    },
+    {
+      "id": "cure-wounds",
+      "label": "Лечение ран"
+    },
+    {
+      "id": "bless",
+      "label": "Благословение"
+    },
+    {
+      "id": "bane",
+      "label": "Порча"
+    },
+    {
+      "id": "shield",
+      "label": "Щит"
+    },
+    {
+      "id": "mage-armor",
+      "label": "Доспехи мага"
+    },
+    {
+      "id": "thunderwave",
+      "label": "Волна грома"
+    },
+    {
+      "id": "burning-hands",
+      "label": "Огненные ладони"
+    },
+    {
+      "id": "sleep",
+      "label": "Усыпление"
+    },
+    {
+      "id": "web",
+      "label": "Паутина"
+    },
+    {
+      "id": "hold-person",
+      "label": "Удержание личности"
+    },
+    {
+      "id": "spiritual-weapon",
+      "label": "Божественное оружие"
+    },
+    {
+      "id": "spirit-guardians",
+      "label": "Духовные стражи"
+    },
+    {
+      "id": "lightning-bolt",
+      "label": "Молния"
+    },
+    {
+      "id": "fireball",
+      "label": "Огненный шар"
+    },
+    {
+      "id": "counterspell",
+      "label": "Контрзаклинание"
+    },
+    {
+      "id": "haste",
+      "label": "Ускорение"
+    },
+    {
+      "id": "misty-step",
+      "label": "Туманный шаг"
+    },
+    {
+      "id": "eldritch-blast",
+      "label": "Мистический заряд"
+    },
+    {
+      "id": "hex",
+      "label": "Сглаз"
+    },
+    {
+      "id": "hunter-s-mark",
+      "label": "Метка охотника"
+    },
+    {
+      "id": "entangle",
+      "label": "Опутывание"
+    },
+    {
+      "id": "moonbeam",
+      "label": "Лунный луч"
+    },
+    {
+      "id": "faerie-fire",
+      "label": "Огонь фей"
+    },
+    {
+      "id": "scorching-ray",
+      "label": "Палящий луч"
+    },
+    {
+      "id": "shatter",
+      "label": "Дребезги"
+    },
+    {
+      "id": "cone-of-cold",
+      "label": "Конус холода"
+    },
+    {
+      "id": "wall-of-fire",
+      "label": "Огненная стена"
+    },
+    {
+      "id": "ice-storm",
+      "label": "Град"
+    },
+    {
+      "id": "banishment",
+      "label": "Изгнание"
+    },
+    {
+      "id": "invisibility",
+      "label": "Невидимость"
+    },
+    {
+      "id": "darkness",
+      "label": "Тьма"
+    },
+    {
+      "id": "revivify",
+      "label": "Возрождение"
+    },
+    {
+      "id": "flame-strike",
+      "label": "Небесный огонь"
+    },
+    {
+      "id": "call-lightning",
+      "label": "Призыв молнии"
+    },
+    {
+      "id": "silence",
+      "label": "Тишина"
+    }
+  ]
+}
