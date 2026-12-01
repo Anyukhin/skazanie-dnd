@@ -30,6 +30,46 @@ test('серверная внешность, ручной выбор и стар
   assert.equal(models.resolveModelProfile({ id: 'enemy', label: 'Гоблин', kind: 'enemy', archetype: 'goblin' }, manifest).profile, 'goblin')
 })
 
+test('маленький заклинатель получает фигуру без бороды по публичному размеру или расе', () => {
+  const cleric = { id: 'cleric', label: 'Жрец', kind: 'hero', archetype: 'cleric' }
+  const appearance = { version: 2, profile: 'mage', equipment: 'unarmed', loadout: {} }
+  const keyFor = (fields) => models.resolveModelProfile({ ...cleric, ...fields }, manifest).key
+  assert.equal(keyFor({ species: 'Легконогий полурослик' }), 'mage-female')
+  assert.equal(keyFor({ species: 'forest-gnome', appearance }), 'mage-female')
+  assert.equal(keyFor({ appearance: { ...appearance, stature: 'small' } }), 'mage-female')
+  assert.equal(keyFor({ species: 'Полурослик', appearance: { ...appearance, stature: 'medium' } }), 'mage-male')
+  assert.equal(keyFor({ species: 'Полурослик', appearance: { ...appearance, profile: 'warrior' } }), 'hero-male')
+  assert.equal(keyFor({ species: 'Полурослик', modelKey: 'mage-male' }), 'mage-male')
+  assert.equal(keyFor({ species: 'Полурослик', modelKey: 'wolf' }), 'wolf')
+  assert.equal(keyFor({ label: 'Жрица-полурослик', species: 'Человек' }), 'mage-male')
+  const reducedManifest = { ...manifest, models: manifest.models.filter((entry) => entry.key !== 'mage-female') }
+  assert.equal(models.resolveModelProfile({ ...cleric, species: 'Гном' }, reducedManifest).key, 'mage-male')
+})
+
+test('рост на доске и в примерке учитывает размер ровно один раз, дварф шире человека', () => {
+  const fighter = { id: 'fighter', label: 'Воин', kind: 'hero', archetype: 'fighter' }
+  const appearance = { version: 2, profile: 'warrior', equipment: 'unarmed', loadout: {} }
+  const entry = models.resolveModelProfile(fighter, manifest)
+  const small = { ...fighter, species: 'Скальный гном', appearance: { ...appearance, stature: 'small' } }
+  assert.equal(models.actorFigureHeight(small, entry, 1), entry.height * .65)
+  assert.equal(models.actorFigureHeight(small, entry, 1, 1.4), 1.4 * .65)
+  assert.equal(models.actorFigureHeight({ ...small, appearance }, entry, 1), entry.height * .65)
+  assert.equal(models.actorFigureHeight({ ...small, appearance: { ...appearance, stature: 'medium' } }, entry, 1), entry.height)
+  assert.equal(models.actorFigureHeight(small, entry, 2), entry.height * 1.7)
+  const human = models.createProceduralActorModel({ ...fighter, species: 'Человек' }, manifest)
+  const dwarf = models.createProceduralActorModel({ ...fighter, species: 'Горный дварф' }, manifest)
+  const manual = models.createProceduralActorModel({ ...fighter, species: 'Горный дварф', modelKey: entry.key }, manifest)
+  try {
+    assert.equal(dwarf.modelKey, human.modelKey)
+    assert.ok(dwarf.scale.x / dwarf.scale.y > 1.1)
+    assert.ok(dwarf.scale.z / dwarf.scale.y > 1.1)
+    assert.equal(human.scale.x, human.scale.y)
+    assert.equal(manual.scale.x, manual.scale.y)
+  } finally {
+    for (const model of [human, dwarf, manual]) model.dispose()
+  }
+})
+
 test('class-specific детали героя не попадают в выбор целей', () => {
   for (const [classKey, detailName] of [['cleric', 'cleric-medallion'], ['druid', 'druid-leaf-focus'], ['bard', 'bard-lute-body'], ['monk', 'monk-sash'], ['warlock', 'warlock-arcane-orb'], ['fighter', 'fighter-shoulder'], ['wizard', 'wizard-spellbook'], ['rogue', 'rogue-scarf'], ['ranger', 'ranger-feather']]) {
     const root = new Group()

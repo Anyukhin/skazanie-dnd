@@ -8,7 +8,7 @@ import { COMBAT_EFFECTS_ATTACK_ENTRIES, COMBAT_EFFECTS_SPELL_ENTRIES, buildPrevi
 import TacticalBoard3D from './TacticalBoard3D'
 import type { BoardAnimationActor } from './TacticalBoard'
 import { tacticalMapFromCells } from './tactical-map-client'
-import type { ActorFootprint } from './types'
+import type { ActorAppearance, ActorFootprint } from './types'
 import './board3d.css'
 import './graphics-lab.css'
 
@@ -23,10 +23,20 @@ type Phase = keyof typeof PHASES
 type Mode = 'figure' | 'spell' | 'attack'
 
 const NPCS = {
-  ares: 'Король Арес', ivara: 'Маршал Ивара Тейн', oren: 'Орен Фаль', mira: 'Мира Венн',
-  lomar: 'Ломар', kaelan: 'Каэлан Вердант', sargat: 'Саргат', lars: 'Ларс', toban: 'Тобан',
-  gedrik: 'Гедрик Сол', trent: 'Трент', 'ash-traveler': 'Незнакомец в пепельном плаще',
-}
+  ares: ['Король Арес', 'король Валедора и прославленный драконоборец', 1],
+  ivara: ['Маршал Ивара Тейн', 'командующая гарнизоном Штормберга', 1],
+  oren: ['Орен Фаль', 'хранитель Архива Сломанного Клыка', 1],
+  mira: ['Мира Венн', 'посланница Редстоуновки', 1],
+  lomar: ['Ломар', 'чародей и исследователь бессмертия', 1],
+  kaelan: ['Каэлан Вердант', 'Дуннахан Замка Забытых Скал', 1],
+  sargat: ['Саргат', 'молодой красный дракон и наследник Вулканиса', 2],
+  lars: ['Ларс', 'перевозчик Митглайда', 1],
+  toban: ['Тобан', 'мельник Редстоуновки', 1],
+  gedrik: ['Гедрик Сол', 'комендант лагеря Тихой Стражи', 1],
+  trent: ['Трент', 'страж Дикого леса', 1],
+  'ash-traveler': ['Незнакомец в пепельном плаще', 'путник', 1],
+} as const
+const HERO_SPECIES = { human: 'человек', halfling: 'полурослик', gnome: 'гном', dwarf: 'дварф' } as const
 const SUMMONS = {
   'spiritual-weapon': 'Божественное оружие', beast: 'Зверь', animal: 'Животное', fey: 'Фея',
   'lesser-demon': 'Малый демон', shadowspawn: 'Порождение тени', undead: 'Нежить',
@@ -56,20 +66,29 @@ function figureFor(id: string): BoardAnimationActor | null {
   const group = separator < 0 ? '' : id.slice(0, separator), key = id.slice(separator + 1)
   const spec = Object.hasOwn(campaignEnemySpecies, id) ? campaignEnemySpecies[id] : undefined
   const stat = group === 'stat' ? statBlocks.get(key) : statBlocksBySlug.get(id)
-  const hero = group === 'hero' && Object.hasOwn(ASTOHAN_HERO_FIGURES, key) ? ASTOHAN_HERO_FIGURES[key as keyof typeof ASTOHAN_HERO_FIGURES] : undefined
+  const [heroClass, heroSpecies] = group === 'hero' ? key.split(':') : []
+  const hero = heroClass && Object.hasOwn(ASTOHAN_HERO_FIGURES, heroClass)
+    ? ASTOHAN_HERO_FIGURES[heroClass as keyof typeof ASTOHAN_HERO_FIGURES] : undefined
+  const species = hero && heroSpecies && Object.hasOwn(HERO_SPECIES, heroSpecies) ? heroSpecies as keyof typeof HERO_SPECIES : undefined
   const npc = group === 'npc' && Object.hasOwn(NPCS, key) ? NPCS[key as keyof typeof NPCS] : undefined
   const summon = group === 'summon' && Object.hasOwn(SUMMONS, key) ? SUMMONS[key as keyof typeof SUMMONS] : undefined
   const modelKey = group === 'model' ? key : summon ? `astohan-summon-${key}` : undefined
-  const label = spec?.[0] ?? stat?.name_ru ?? hero?.label ?? npc ?? summon ?? modelKey
+  const label = spec?.[0] ?? stat?.name_ru ?? hero?.label ?? npc?.[0] ?? summon ?? modelKey
   if (!label) return null
-  const size: ActorFootprint['size'] = stat?.size === 'large' ? 2 : stat?.size === 'huge' ? 3 : stat?.size === 'gargantuan' ? 4 : 1
-  return {
+  const size: ActorFootprint['size'] = npc?.[2] ?? (stat?.size === 'large' ? 2 : stat?.size === 'huge' ? 3 : stat?.size === 'gargantuan' ? 4 : 1)
+  const kind: BoardAnimationActor['kind'] = hero || group === 'model' ? 'hero' : summon ? 'summon' : npc ? 'neutral' : 'enemy'
+  const appearance: ActorAppearance | undefined = hero && (species === 'halfling' || species === 'gnome') ? {
+    version: 2, profile: hero.profile === 'mage' ? 'mage' : hero.profile === 'rogue' ? 'rogue' : 'warrior',
+    equipment: 'unknown', loadout: {}, stature: 'small',
+  } : undefined
+  const actor = {
     id, x: Math.floor((WIDTH - size) / 2), y: Math.floor((HEIGHT - size) / 2), label,
-    kind: hero || group === 'model' ? 'hero' : summon ? 'summon' : npc ? 'neutral' : 'enemy',
-    archetype: spec?.[1] ?? stat?.creature_type ?? (hero ? key : undefined),
+    kind, species, appearance,
+    archetype: spec?.[1] ?? stat?.creature_type ?? npc?.[1] ?? (hero ? heroClass : undefined),
     shapeModelKey: modelKey,
-    color: '#bc9260', footprint: { version: 1, size },
+    color: '#bc9260', footprint: { version: 1 as const, size },
   }
+  return actor
 }
 
 const benchmarkExtras: BoardAnimationActor[] = [
@@ -165,8 +184,9 @@ function GraphicsLab() {
       <label>{mode === 'figure' ? 'Фигурка' : 'Действие'}<select value={selection} onChange={event => change({ [mode]: event.target.value })}>
         {mode === 'figure' ? <>
           <optgroup label="Враги Асстохана">{options(Object.entries(campaignEnemySpecies).map(([id, [label]]) => [id, label]))}</optgroup>
-          <optgroup label="Сюжетные лица">{options(Object.entries(NPCS).map(([id, label]) => [`npc:${id}`, label]))}</optgroup>
+          <optgroup label="Сюжетные лица">{options(Object.entries(NPCS).map(([id, [label]]) => [`npc:${id}`, label]))}</optgroup>
           <optgroup label="Герои по классу">{options(Object.entries(ASTOHAN_HERO_FIGURES).map(([id, hero]) => [`hero:${id}`, hero.label]))}</optgroup>
+          <optgroup label="Жрец по расе">{options(Object.entries(HERO_SPECIES).map(([id, label]) => [`hero:cleric:${id}`, `Жрец · ${label}`]))}</optgroup>
           <optgroup label="Призванные существа">{options(Object.entries(SUMMONS).map(([id, label]) => [`summon:${id}`, label]))}</optgroup>
           <optgroup label="Каталог моделей">{options(availableActorModels(manifest).map(model => [`model:${model.key}`, model.label]))}</optgroup>
           <optgroup label="Стат-блоки 2014">{options(monsters.monsters.map(monster => [`stat:${monster.id}`, monster.name_ru]))}</optgroup>
