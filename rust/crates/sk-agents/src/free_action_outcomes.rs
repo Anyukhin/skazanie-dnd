@@ -20,6 +20,7 @@
 
 use serde_json::{json, Value};
 use sk_core::{js, re, text};
+use sk_rules::scene_view::{self, Absence, ThingRef};
 use sk_society::free_action_outcome::OUTCOME_COMMAND_TYPE;
 
 use crate::free_action_adjudication::clean;
@@ -403,12 +404,17 @@ pub fn pocket_victim_plan(state: &Value, actor_id: &str, action: &str, reading: 
 pub fn ground_pocket(state: &Value, action: &str, covert: Covert) -> Covert {
     let Covert::Pocket { item, .. } = &covert else { return covert };
     let value = narrated(action);
-    let named = sk_rules::society_helpers::free_action_scene_takes(state).into_iter().find(|take| {
-        let names: Vec<String> = [take.label.clone(), take.alias.clone()].into_iter().filter(|name| !name.is_empty()).collect();
-        crate::free_action_adjudication::mentions_reference(&value, &names) && !sk_rules::society_helpers::free_action_scene_take_owned(state, take)
-    });
-    match named {
-        Some(take) => Covert::Pocket { item: take.label, prop_id: Some(take.prop_id) },
+    // Опись сцены: переносные вещи этого места, которых ещё нет у отряда.
+    let things = scene_view::scene_things(state, "");
+    let takeable = scene_view::takeable_things(&things);
+    let named = match scene_view::thing_ref(&takeable, item, |names| crate::free_action_adjudication::mentions_reference(&value, names)) {
+        ThingRef::One(thing) => Some(thing),
+        // Несколько названных — первая по карте, как прежде.
+        ThingRef::Several(named) => named.first().copied(),
+        ThingRef::Absent { .. } | ThingRef::Unnamed => None,
+    };
+    match named.and_then(|thing| thing.take.as_ref()) {
+        Some(take) => Covert::Pocket { item: take.label.clone(), prop_id: Some(take.prop_id.clone()) },
         None => Covert::Pocket { item: item.clone(), prop_id: None },
     }
 }
@@ -417,15 +423,9 @@ pub fn ground_pocket(state: &Value, action: &str, covert: Covert) -> Covert {
 /// виду и как берут остальное. `None` — кража привязана к вещи сцены.
 pub fn unseen_item_text(state: &Value, covert: &Covert) -> Option<String> {
     let Covert::Pocket { item, prop_id: None } = covert else { return None };
-    let in_view: Vec<String> = sk_rules::society_helpers::free_action_scene_takes(state)
-        .into_iter()
-        .filter(|take| !sk_rules::society_helpers::free_action_scene_take_owned(state, take))
-        .map(|take| text::lower(&take.label))
-        .collect();
-    let here = if in_view.is_empty() { "Сейчас такого на виду нет.".to_string() } else { format!("На виду лежит: {}.", in_view.join(", ")) };
-    Some(format!(
-        "«{item}» здесь на виду нет: тайком можно взять только то, что действительно лежит в этом месте. {here} Вещи из сундуков берут обыском, а в чужой карман лезут, назвав хозяина. Попытка ничего не расходует."
-    ))
+    let things = scene_view::scene_things(state, "");
+    let in_view: Vec<String> = scene_view::takeable_things(&things).iter().filter_map(|thing| thing.take.as_ref()).map(|take| text::lower(&take.label)).collect();
+    Some(scene_view::absence_text(&Absence::Thing { item: item.clone(), in_view }))
 }
 
 /// Решение о проверке для тайного действия: СЛ — пассивное Восприятие тех,

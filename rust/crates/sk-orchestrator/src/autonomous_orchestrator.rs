@@ -2749,12 +2749,7 @@ impl AutonomousCampaignOrchestrator {
             // честный ответ с тем, что можно сделать.
             let is_revealed = |prop: &Value| revealed.test(prop);
             let unknown_place = unknown_destination_reply(&action, state, Some(&is_revealed));
-            let scene_location = clean_lower(at(Some(state), &["scene", "location"]), 180);
-            let npc_names: Vec<String> = list(at(Some(state), &["social", "npcs"]))
-                .iter()
-                .filter(|npc| !js::is_false(get(Some(npc), "available")) && !is_str(get(Some(npc), "visibility"), "gm_only") && clean_lower(get(Some(npc), "location"), 180) == scene_location)
-                .map(|npc| js::s(get(Some(npc), "name")))
-                .collect();
+            let npc_names: Vec<String> = sk_rules::scene_view::speaker_names(state);
             let plain_context = PlainAnswerContext { hero_name: hero_name_for_text(state, &actor_id), in_combat: js::is_true(at(Some(state), &["mechanics", "combat", "active"])), npc_names: npc_names.clone() };
             let mundane = if unknown_place.is_empty() {
                 mundane_action_outcome(

@@ -149,11 +149,7 @@ fn hero_field(state: &Value, hero: &Value, field: &str) -> Value {
 /// величество, …», «Орен, …»): `id` этого NPC. `visible_state` — проекция
 /// игрока с социальным слоем.
 pub fn addressed_npc_id(message: &str, visible_state: &Value) -> Option<String> {
-    let (npc_id, utterance) = sk_story::intent_parser::direct_dialogue_speech(message, visible_state, "")?;
-    if npc_id.is_empty() || text::trim(&utterance).is_empty() {
-        return None;
-    }
-    array(path(Some(visible_state), &["social", "npcs"])).iter().any(|npc| js::string(npc.get("id")) == npc_id && visible_to_party(npc)).then_some(npc_id)
+    sk_rules::scene_view::addressed_partner_id(message, visible_state)
 }
 
 // ---------------------------------------------------------------------------
@@ -644,12 +640,8 @@ fn known_lines(state: &Value, viewer: Option<&Value>, actor_id: &str, message: &
 
 /// Кого из присутствующих можно спросить: сначала тех, чей профиль касается темы.
 fn present_leads(state: &Value, topic: &Topic) -> Vec<String> {
-    let location = fold(&clean_v(path(Some(state), &["scene", "location"]), 160));
-    let scene_ids: Vec<String> = array(state.get("scene_npcs")).iter().filter(|npc| !js::is_false(npc.get("alive"))).map(|npc| js::string(npc.get("id"))).collect();
-    let mut present: Vec<(usize, usize, String)> = array(path(Some(state), &["social", "npcs"]))
-        .iter()
-        .filter(|npc| visible_to_party(npc) && !js::is_false(npc.get("available")))
-        .filter(|npc| scene_ids.contains(&js::string(npc.get("id"))) || (!location.is_empty() && fold(&clean_v(npc.get("location"), 160)) == location))
+    let mut present: Vec<(usize, usize, String)> = sk_rules::scene_view::question_leads(state)
+        .into_iter()
         .enumerate()
         .filter_map(|(index, npc)| {
             let name = clean_v(npc.get("name"), 80);

@@ -71,6 +71,7 @@ use sk_rules::normalized::NormalizedState;
 use sk_rules::pause::Halt;
 use sk_rules::preview_checks::{preview_d20_check, preview_tavern_dice_roll, shrine_prayer_refusal_for};
 use sk_rules::resolve::api::RulesEngine;
+use sk_rules::scene_view::{self, Absence, PartnerAbsence, PersonRef};
 use sk_rules::summary::{actor_name_resolver, event_summary, NameResolver};
 use sk_scenario::campaign_scenario::{scenario_narrator_brief, scenario_inspection_for_prop};
 use sk_tactical::scene_interactions::{nearest_scene_object_command_with_scenario, scene_object_operation_from_text};
@@ -83,7 +84,7 @@ use sk_society::parley::{mentions_parley, parley_morale_for, parley_skill_for, t
 use sk_society::quest_consequences::{knowledge_gate_visible, quest_state_for_viewer};
 use sk_store::{CommitRequest, CommitResult, StoreError};
 use sk_story::campaign_dialogues::{dialogue_check_line, dialogue_option_for_utterance, DIALOGUE_COMMAND_TYPE, DIALOGUE_EVENT};
-use sk_story::intent_parser::{action_sequence, build_rule_queries, direct_dialogue_speech, infer_request_kind, named_known_spell, normalize_request_kind, resolve_present_social_actors, same_name_token, IntentParser};
+use sk_story::intent_parser::{action_sequence, build_rule_queries, direct_dialogue_speech, infer_request_kind, named_known_spell, normalize_request_kind, same_name_token, IntentParser};
 use sk_tactics::adjudicator::Adjudicator;
 use sk_tactics::security::{build_narration_brief, project_visible_state, redact_trace, validate_allowed_commands, verify_narration, SecurityValidationError};
 use sk_world_story::scene_canon::scene_canon_for;
@@ -1742,21 +1743,17 @@ fn human_missing_information(values: Option<&Value>, state: &Value, intent: &Val
         let names = available_npc_names(state, intent.get("actor_id"));
         let absent = intent.get("absent_npc");
         if js::truthy(get(absent, "name")) {
-            let name = template(get(absent, "name"));
-            let why = if is_str(get(absent, "reason"), "combat") {
-                format!("{name} сейчас не ответит: идёт схватка.")
+            let reason = if is_str(get(absent, "reason"), "combat") {
+                PartnerAbsence::Combat
             } else if is_str(get(absent, "reason"), "not_here") {
-                "Того, кого вы назвали, рядом нет.".to_string()
+                PartnerAbsence::NotHere
             } else if is_str(get(absent, "reason"), "elsewhere") && js::truthy(get(absent, "location")) {
-                format!("{name} — не здесь, а в другом месте: {}.", template(get(absent, "location")))
+                PartnerAbsence::Elsewhere(template(get(absent, "location")))
             } else {
-                format!("{name} сейчас не ответит.")
+                PartnerAbsence::Unavailable
             };
-            if is_str(get(absent, "reason"), "combat") {
-                return why;
-            }
             let others: Vec<String> = names.into_iter().filter(|other| Some(other.as_str()) != get(absent, "name").and_then(Value::as_str)).collect();
-            return if others.is_empty() { format!("{why} Рядом никого, кто бы ответил.") } else { format!("{why} Здесь можно поговорить: {}.", others.join(", ")) };
+            return scene_view::absence_text(&Absence::Partner { name: template(get(absent, "name")), reason, others });
         }
         return if names.is_empty() { "Рядом никого, кто бы ответил: люди — там, где жильё и дорога.".into() } else { format!("Кому это — {}?", names.join(", ")) };
     }
@@ -1813,8 +1810,7 @@ fn merge_clarification_action(original: &Value, answer: &str) -> String {
 }
 
 fn scene_people_filter(state: &Value) -> impl Fn(&&Value) -> bool + '_ {
-    let location = place_key(at(Some(state), &["scene", "location"]));
-    move |npc: &&Value| !js::is_false(get(Some(npc), "available")) && (location.is_empty() || !js::truthy(get(Some(npc), "location")) || place_key(get(Some(npc), "location")) == location)
+    move |npc: &&Value| scene_view::at_scene_place(state, npc)
 }
 
 /// `speechToPartyOrAir(message, state, playerId, explicitNpcId)`: реплика
@@ -1996,40 +1992,16 @@ fn performance_sound(message: &str) -> &'static str {
 fn social_deed_addressee(message: &str, visible_state: &Value, player_id: &str) -> Option<Option<String>> {
     free_reply_social_skill(message)?;
     let head = social_deed_head(message);
-    let social_ids: HashSet<String> = list(at(Some(visible_state), &["social", "npcs"])).iter().map(|npc| js::string(npc.get("id"))).collect();
-    let named: Vec<String> = resolve_present_social_actors(Some(&str_value(head)), Some(visible_state))
-        .iter()
-        .map(|actor| js::string(actor.get("id")))
-        .filter(|id| social_ids.contains(id))
-        .collect();
-    match named.as_slice() {
-        [only] => Some(Some(only.clone())),
-        [] => {
-            let pronoun = re!(r"(?<![\p{L}\p{M}])(?:его|её|ее|ему|ей|него|неё|нее|нему|ней|ним|нём|нем|им|он|она|тебе|тебя|тобой)(?![\p{L}\p{M}])", "iu");
-            if text::test(pronoun, message) {
-                let present: Vec<String> = list(at(Some(visible_state), &["social", "npcs"]))
-                    .iter()
-                    .filter(scene_people_filter(visible_state))
-                    .filter(|npc| !is_str(get(Some(npc), "visibility"), "gm_only"))
-                    .map(|npc| js::string(get(Some(npc), "id")))
-                    .filter(|id| !id.is_empty())
-                    .collect();
-                if let [only] = present.as_slice() {
-                    return Some(Some(only.clone()));
-                }
-                let last = list(at(Some(visible_state), &["social", "conversations"]))
-                    .iter()
-                    .rev()
-                    .find(|entry| is_str(get(Some(entry), "hero_id"), player_id))
-                    .map(|entry| js::string(get(Some(entry), "npc_id")))
-                    .filter(|id| present.contains(id));
-                return last.map(Some);
-            }
-            // Имя с заглавной не в начале реплики, но здесь такого нет.
-            let names_someone = !text::find_all(re!(r"(?<=[\p{L}\p{M},]\s)\p{Lu}\p{Ll}{2,}", "gu"), head).is_empty();
-            names_someone.then_some(None)
-        }
-        _ => None,
+    let pronoun = scene_view::mentions_partner_pronoun(message);
+    // Имя с заглавной не в начале реплики, но здесь такого нет.
+    let names_someone = !text::find_all(re!(r"(?<=[\p{L}\p{M},]\s)\p{Lu}\p{Ll}{2,}", "gu"), head).is_empty();
+    match scene_view::partner_ref(&head, visible_state, player_id, scene_view::ReferenceCues { names_absent: !pronoun && names_someone, implied: pronoun }) {
+        PersonRef::One(id) => Some(Some(id)),
+        PersonRef::Absent { .. } => Some(None),
+        // Поступок предпочитает единственного собеседника сцены последнему
+        // (обещание — наоборот; расхождение слоёв, держат эталоны).
+        PersonRef::Implied { only, last } => only.or(last).map(Some),
+        PersonRef::Several(_) | PersonRef::Unnamed => None,
     }
 }
 
@@ -2062,40 +2034,16 @@ fn barrier_break_command(state: &Value, player_id: &str, message: &str) -> Optio
 }
 
 fn promise_addressee(message: &str, visible_state: &Value, player_id: &str) -> Result<String, bool> {
-    let social_ids: HashSet<String> = list(at(Some(visible_state), &["social", "npcs"])).iter().map(|npc| js::string(npc.get("id"))).collect();
-    let mut named: Vec<String> = resolve_present_social_actors(Some(&str_value(message.to_string())), Some(visible_state))
-        .iter()
-        .map(|actor| js::string(actor.get("id")))
-        .filter(|id| social_ids.contains(id))
-        .collect();
-    named.dedup();
-    match named.as_slice() {
-        [only] => return Ok(only.clone()),
-        [] => {}
-        _ => return Err(false),
-    }
     // Имя с заглавной сразу за глаголом («обещаю Ларсу», «клянусь королю
     // Аресу») — адресат, которого рядом нет; имя в самом обещании — нет.
-    if text::test(re!(r"(?<![\p{L}\p{M}])(?:[Оо]бещаю|[Кк]лянусь|[Зз]арекаюсь|[Сс]лово)\s+(?:(?:[Кк]оролю|[Кк]оролеве|[Мм]аршалу|[Кк]апитану|[Хх]ранителю|[Гг]осподину|[Гг]оспоже|[Сс]таросте|[Мм]астеру|[Оо]тцу|[Бб]рату|[Сс]естре)\s+)?\p{Lu}\p{Ll}{2,}", "u"), message) {
-        return Err(true);
-    }
-    let present: Vec<String> = list(at(Some(visible_state), &["social", "npcs"]))
-        .iter()
-        .filter(scene_people_filter(visible_state))
-        .filter(|npc| !is_str(get(Some(npc), "visibility"), "gm_only"))
-        .map(|npc| js::string(get(Some(npc), "id")))
-        .filter(|id| !id.is_empty())
-        .collect();
-    let last = list(at(Some(visible_state), &["social", "conversations"]))
-        .iter()
-        .rev()
-        .find(|entry| is_str(get(Some(entry), "hero_id"), player_id))
-        .map(|entry| js::string(get(Some(entry), "npc_id")))
-        .filter(|id| present.contains(id));
-    match (last, present.as_slice()) {
-        (Some(id), _) => Ok(id),
-        (None, [only]) => Ok(only.clone()),
-        _ => Err(false),
+    let names_absent = text::test(re!(r"(?<![\p{L}\p{M}])(?:[Оо]бещаю|[Кк]лянусь|[Зз]арекаюсь|[Сс]лово)\s+(?:(?:[Кк]оролю|[Кк]оролеве|[Мм]аршалу|[Кк]апитану|[Хх]ранителю|[Гг]осподину|[Гг]оспоже|[Сс]таросте|[Мм]астеру|[Оо]тцу|[Бб]рату|[Сс]естре)\s+)?\p{Lu}\p{Ll}{2,}", "u"), message);
+    match scene_view::partner_ref(message, visible_state, player_id, scene_view::ReferenceCues { names_absent, implied: true }) {
+        PersonRef::One(id) => Ok(id),
+        PersonRef::Absent { .. } => Err(true),
+        // Обещание даётся тому, с кем герой говорил последним, а не
+        // единственному в сцене (поступок — наоборот).
+        PersonRef::Implied { only, last } => last.or(only).ok_or(false),
+        PersonRef::Several(_) | PersonRef::Unnamed => Err(false),
     }
 }
 
@@ -4776,9 +4724,9 @@ impl GameOrchestrator {
                 Err(_) if duplicate.is_some() || speech_to_party_or_air(&message, &visible_state, &player_id, &explicit_npc_id) => {}
                 Err(named_absent) => {
                     let narration = if named_absent {
-                        "Того, кому вы даёте слово, здесь нет. Обещание даётся в лицо — назовите того, кто рядом."
+                        scene_view::absence_text(&Absence::PromiseAddressee)
                     } else {
-                        "Кому вы даёте слово? Назовите собеседника — обещание запишется на него."
+                        "Кому вы даёте слово? Назовите собеседника — обещание запишется на него.".to_string()
                     };
                     let mut response = obj(vec![
                         ("narration", Some(str_value(narration))),
