@@ -455,8 +455,11 @@ impl ReadingInput<'_> {
 /// Нападение словами (план Асстохана 3.5). Прыжок или подход с ударом — свои
 /// манёвры; «рядом нет» — только про того, кого нет и на доске.
 pub fn read_assault(input: &ReadingInput<'_>, intent: &Value) -> Option<HostileReading> {
+    if input.structured {
+        return None;
+    }
     let maneuver_words = matches!(sk_story::intent_parser::classify_free_action_kind(Some(&Value::String(input.message.to_string()))), Some("compound_maneuver" | "compound_ranged_attack" | "approach_attack"));
-    if input.structured || maneuver_words || input.authored_object || input.authored_speech || js::truthy(intent.get("free_action_kind")) {
+    if maneuver_words || input.authored_object || input.authored_speech || js::truthy(intent.get("free_action_kind")) {
         return None;
     }
     let kind = intent_kind(intent);
