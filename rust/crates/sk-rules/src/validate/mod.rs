@@ -129,6 +129,8 @@ pub const BLOCKS: &[Block] = &[
     Block { index: 64, lines: "—", name: "check_assault_npc", check: assault::check_assault_npc },
     // Блок Rust без оператора JS: исход свободного действия (план Асстохана, 3.2).
     Block { index: 64, lines: "—", name: "check_free_action_outcome", check: free_action_outcome::check_free_action_outcome },
+    // Блок Rust без оператора JS: чтение украденной вещи из сумки (решение владельца Р19).
+    Block { index: 64, lines: "—", name: "check_read_carried_thing", check: free_action_outcome::check_read_carried_thing },
     Block { index: 65, lines: "7201–7221", name: "check_grant_item", check: items::check_grant_item },
     Block { index: 66, lines: "7222–7301", name: "check_make_attack", check: attack::check_make_attack },
     Block { index: 67, lines: "7302–7316", name: "check_change_weapon", check: attack::check_change_weapon },
@@ -177,8 +179,9 @@ mod tests {
         sorted.sort_unstable();
         assert_eq!(indices, sorted, "блоки идут в порядке операторов JS");
         // 68 блоков JS и блоки Rust `check_assault_npc`, `check_free_action_outcome`,
-        // `check_scenario_omen`, `check_scenario_line`, `check_scenario_treaty_terms`.
-        assert_eq!(BLOCKS.len(), 73);
+        // `check_scenario_omen`, `check_scenario_line`, `check_scenario_treaty_terms`,
+        // `check_read_carried_thing`.
+        assert_eq!(BLOCKS.len(), 74);
         assert_eq!(BLOCKS.first().map(|block| block.index), Some(2));
         assert_eq!(BLOCKS.last().map(|block| block.index), Some(78));
     }

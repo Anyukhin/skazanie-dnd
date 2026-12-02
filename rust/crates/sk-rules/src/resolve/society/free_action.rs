@@ -5,9 +5,13 @@
 //! - `conceal`: `ConditionAdded` `hidden` с длительностью `until-revealed` и
 //!   итогом Скрытности (его читает внезапность боя);
 //! - `pocket`: `ItemGranted` — вещь со сцены в сумку героя, происхождение
-//!   `stolen` (чужим не видно);
+//!   `stolen` (чужим не видно), и `SceneThingPocketed` — вещь уходит с карты
+//!   у всех (решение владельца Р19, редьюсер — `reduce::free_action`);
 //! - `cost`: `FreeActionCostPaid` (всегда `gm_only`) — шум или внимание
 //!   главного противника; любой срыв выдаёт спрятавшегося героя.
+//!
+//! Ветка `ReadCarriedThing` ([`read_carried_thing`]) — чтение украденной
+//! вещи в любом месте: факт находки улики, как при осмотре на месте.
 //!
 //! Здесь же [`reveal_hidden_actor`]: шаг, слово, заклинание и нападение
 //! снимают скрытность этого исхода, смена места и отдых — у всех, начало боя
@@ -15,7 +19,7 @@
 
 use serde_json::{json, Value};
 use sk_core::js;
-use sk_society::free_action_outcome::{COST_EVENT_TYPE, HIDDEN_DURATION, OUTCOME_POLICY_ID, REVEALING_COMMAND_TYPES};
+use sk_society::free_action_outcome::{COST_EVENT_TYPE, HIDDEN_DURATION, OUTCOME_POLICY_ID, POCKETED_EVENT_TYPE, READ_EVENT_TYPE, REVEALING_COMMAND_TYPES};
 
 use super::super::Resolve;
 use super::{elapsed_minutes, with_visibility};
@@ -65,6 +69,17 @@ pub fn apply_free_action_outcome(r: &mut Resolve<'_>) -> Flow {
             });
             let source = command_with(&r.command, "visibility", json!("party"));
             r.events.push(item_granted_event_from(&source, Some(json!({ "item": item })), Some(&targets)));
+            // Р19: вещь уходит с карты у всех. Кто её унёс, событие не
+            // называет: краденое чужим не видно.
+            let payload = json!({
+                "schema_version": 1,
+                "clue_id": record.get("clue_id").cloned().unwrap_or(Value::Null),
+                "location_id": sk_scenario::campaign_scenario::scenario_location_id(&r.state),
+                "marked_prop_ids": record.get("marked_prop_ids").cloned().unwrap_or_else(|| json!([])),
+                "removed_prop_ids": record.get("removed_prop_ids").cloned().unwrap_or_else(|| json!([])),
+                "policy_id": OUTCOME_POLICY_ID,
+            });
+            r.events.push(event_from(&source, POCKETED_EVENT_TYPE, Some(payload), Some(&json!([]))));
         }
         _ => {
             let cost = js::s(record.get("cost"));
@@ -92,6 +107,49 @@ pub fn apply_free_action_outcome(r: &mut Resolve<'_>) -> Flow {
             r.events.push(event_from(&with_visibility(&r.command, "gm_only"), COST_EVENT_TYPE, Some(payload), Some(&targets)));
         }
     }
+    Ok(())
+}
+
+/// `ReadCarriedThing`: украденная вещь прочитана в любом месте (решение
+/// владельца Р19). Улика открывается тем же фактом находки, что при осмотре
+/// её предмета на месте (`OperateSceneObject` `inspect`): `WorldFactRecorded`
+/// с `predicate: discovery`, заменяющий тайну сценария; источник факта —
+/// событие чтения. Бросков нет — replay сходится.
+pub fn read_carried_thing(r: &mut Resolve<'_>) -> Flow {
+    let Some(record) = r.command.get("carried_thing").filter(|value| value.is_object()).cloned() else {
+        return Err(Interrupt::from(Fault::type_error("Cannot read properties of undefined (reading 'carried_thing')")));
+    };
+    let actor_id = js::s(r.command.get("actor_id"));
+    let fact_id = js::s(record.get("fact_id"));
+    let digest = sk_core::hash::sha256_hex(format!("{}\u{0}{}", js::s(r.command.get("command_id")), fact_id));
+    let digest = &digest[..24];
+    let event_id = format!("carried-thing-read:{digest}");
+    let party = with_visibility(&r.command, "party");
+    let payload = json!({
+        "schema_version": 1,
+        "hero_id": actor_id,
+        "item_id": record.get("item_id").cloned().unwrap_or(Value::Null),
+        "clue_id": record.get("clue_id").cloned().unwrap_or(Value::Null),
+        "label": record.get("label").cloned().unwrap_or(Value::Null),
+        "location_id": sk_scenario::campaign_scenario::scenario_location_id(&r.state),
+        "at_minutes": elapsed_minutes(&r.state),
+        "policy_id": OUTCOME_POLICY_ID,
+    });
+    let mut read = event_from(&party, READ_EVENT_TYPE, Some(payload), Some(&json!([actor_id])));
+    read["event_id"] = Value::String(event_id.clone());
+    r.events.push(read);
+    let discovery = json!({
+        "id": format!("fact-secret-found-{digest}"),
+        "subject_id": record.get("subject_id").cloned().unwrap_or(Value::Null),
+        "predicate": "discovery",
+        "object": "clue",
+        "summary": record.get("clue").cloned().unwrap_or(Value::Null),
+        "visibility": "party",
+        "source_event_ids": [event_id],
+        "supersedes_fact_id": fact_id,
+        "status": "active",
+    });
+    r.events.push(event_from(&party, "WorldFactRecorded", Some(json!({ "fact": discovery })), Some(&json!([]))));
     Ok(())
 }
 

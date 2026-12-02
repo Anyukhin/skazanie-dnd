@@ -20,9 +20,15 @@
 //! - **Вещи.** [`scene_things`] — предметы карты сцены с подписью, видом
 //!   ([`ThingKind`]), авторской уликой, переносной вещью и досягаемостью;
 //!   ссылка на вещь — [`ThingRef`] ([`thing_ref`]).
-//! - **«Этого здесь нет»** — одна функция [`absence_text`] на человека, вещь и
-//!   адресата слов; вид причины — [`Absence`]. Тексты прежние: их держат
-//!   эталоны и контракт, выравнивать их — следующая задача.
+//! - **Укрытие** (решение владельца Р18) — [`hiding_cover`]: есть ли рядом с
+//!   героем обстановка, стена или закрытая дверь, темнота, что закрыли бы его
+//!   от наблюдателей тайного действия, и где ближайшее такое место
+//!   ([`hiding_spot_text`]). Темнота — только по освещённости зоны клетки
+//!   карты (`lightLevel: dark`); ночь канона сцены и тёмное зрение не
+//!   учитываются.
+//! - **«Этого здесь нет»** — одна функция [`absence_text`] на человека, вещь,
+//!   адресата слов и укрытие; вид причины — [`Absence`]. Прежние тексты
+//!   держат эталоны и контракт, выравнивать их — следующая задача.
 //!
 //! Понятий «здесь» сейчас несколько, и опись их не выравнивает — это прежнее
 //! поведение, которое держат эталоны. Каждое названо своей функцией:
@@ -449,6 +455,251 @@ pub fn thing_ref<'a>(candidates: &[&'a SceneThing], spoken: &str, names_it: impl
 }
 
 // ---------------------------------------------------------------------------
+// Укрытие (решение владельца Р18)
+// ---------------------------------------------------------------------------
+
+/// Что закрывает героя от чужих глаз.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CoverKind {
+    /// Предмет обстановки, за которым можно присесть: предмет карты с
+    /// укрытием (`cover` половинное и больше или `blocksSight`) либо старая
+    /// «фича» клетки из `TERRAIN_COVER` — тот же признак, что даёт укрытие в
+    /// бою. Подпись — русское имя предмета.
+    Furnishing(String),
+    /// Стена или закрытая дверь между тем, кто смотрит, и героем.
+    Wall,
+    /// Тёмная зона карты (`lightLevel: dark` зоны клетки).
+    Darkness,
+}
+
+/// Клетка, где можно укрыться от всех, кто смотрит.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HidingSpot {
+    pub x: i64,
+    pub y: i64,
+    /// Шагов от героя (шаг — в соседнюю клетку, по диагонали тоже).
+    pub steps: i64,
+    pub cover: CoverKind,
+}
+
+/// Есть ли у героя укрытие от тех, кто может его заметить ([`hiding_cover`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HidingCover {
+    /// Судить нечем: у сцены нет тактической карты или герой не стоит на ней.
+    /// Поведение прежнее — проверка Скрытности.
+    Unknown,
+    /// Прятаться не от кого: поведение прежнее.
+    NoWatchers,
+    /// Укрытие в клетке героя или в шаге от неё.
+    Near(HidingSpot),
+    /// Рядом укрыться негде: кто смотрит и ближайшее укрытие в
+    /// [`HIDING_HINT_STEPS`] шагах, если оно есть.
+    Exposed { watchers: Vec<String>, nearest: Option<HidingSpot> },
+}
+
+/// Укрытие «рядом» — не дальше шага.
+pub const HIDING_REACH_STEPS: i64 = 1;
+/// Дальше этого ближайшее укрытие не подсказывается.
+pub const HIDING_HINT_STEPS: i64 = 3;
+
+/// Тот, кто может заметить героя: имя и клетка, если она известна.
+struct Watcher {
+    name: String,
+    at: Option<sk_geometry::Point>,
+}
+
+fn hiding_watchers(state: &Value) -> Vec<Watcher> {
+    crate::society_helpers::free_action_observers(state)
+        .into_iter()
+        .map(|(id, _)| {
+            let enemy = state.get("enemies").and_then(Value::as_array).and_then(|enemies| enemies.iter().find(|enemy| game::actor_id(enemy) == id));
+            let (name, at) = match enemy {
+                Some(enemy) => (js::s(enemy.get("name")), crate::tactical_geometry::actor_point(state, &id)),
+                None => {
+                    let name = social_npcs(state).iter().find(|npc| js::s(npc.get("id")) == id).map(|npc| text::trim(&js::s(npc.get("name"))).to_string()).unwrap_or_default();
+                    let at = sk_npc_world::npc_positioning::npc_placement_for(state, &Value::String(id.clone()), None).map(|post| sk_geometry::Point::new(js::number(post.get("x")), js::number(post.get("y"))));
+                    (name, at.filter(|point| point.x.is_finite() && point.y.is_finite()))
+                }
+            };
+            Watcher { name: if name.is_empty() { id } else { name }, at }
+        })
+        .collect()
+}
+
+/// Укрытие обстановки по клеткам: подпись и закрывает ли предмет обзор целиком.
+fn furnishing_cover(state: &Value, map: &sk_tactical::tactical_map::TacticalMap) -> std::collections::HashMap<(i64, i64), (String, bool)> {
+    use sk_tactical::tactical_map::Cover;
+    let mut by_cell = std::collections::HashMap::new();
+    let label_of = |asset: &str| {
+        let label = sk_tactical::scene_interactions::scene_object_label_for(Some(&Value::String(asset.to_string())));
+        if label.is_empty() { "обстановка".to_string() } else { label }
+    };
+    for prop in &map.props {
+        if prop.cover == Cover::None && !prop.blocks_sight {
+            continue;
+        }
+        let cells: Vec<(i64, i64)> = if prop.footprint.is_empty() {
+            vec![(prop.x.floor() as i64, prop.y.floor() as i64)]
+        } else {
+            prop.footprint.iter().map(|cell| (cell.x as i64, cell.y as i64)).collect()
+        };
+        for cell in cells {
+            let entry = by_cell.entry(cell).or_insert_with(|| (label_of(&prop.asset_id), prop.blocks_sight));
+            entry.1 |= prop.blocks_sight;
+        }
+    }
+    // Старые «фичи» клеток (`TERRAIN_COVER`) прикрывают так же, как в бою.
+    for cell in state.get("scene").and_then(|scene| scene.get("cells")).and_then(Value::as_array).into_iter().flatten() {
+        let feature = js::s(cell.get("feature"));
+        if feature.is_empty() || !crate::tactical_geometry::TERRAIN_COVER.iter().any(|(name, _)| *name == feature) {
+            continue;
+        }
+        let (x, y) = (js::number(cell.get("x")), js::number(cell.get("y")));
+        if x.is_finite() && y.is_finite() {
+            by_cell.entry((x as i64, y as i64)).or_insert_with(|| (label_of(&feature), false));
+        }
+    }
+    by_cell
+}
+
+/// Клетка в тёмной зоне карты.
+fn dark_cell(map: &sk_tactical::tactical_map::TacticalMap, x: i64, y: i64) -> bool {
+    let Some(cell) = sk_tactical::tactical_map::cell_at(map, x, y) else { return false };
+    !cell.zone.is_empty() && map.zones.iter().any(|zone| zone.id == cell.zone && zone.light_level == "dark")
+}
+
+/// Что закрывает клетку `spot` от `watcher`; `None` — его взгляд её достаёт.
+fn screened_from(scene: &crate::tactical_geometry::Scene<'_>, covers: &std::collections::HashMap<(i64, i64), (String, bool)>, spot: (i64, i64), watcher: &Watcher) -> Option<CoverKind> {
+    use crate::tactical_geometry as geometry;
+    let near = |cell: (i64, i64)| (cell.0 - spot.0).abs().max((cell.1 - spot.1).abs()) <= 1;
+    let Some(at) = watcher.at else {
+        // Где он стоит — неизвестно: прячет только обстановка вплотную.
+        return (-1..=1).flat_map(|dx| (-1..=1).map(move |dy| (dx, dy))).filter(|offset| *offset != (0, 0)).find_map(|(dx, dy)| covers.get(&(spot.0 + dx, spot.1 + dy))).map(|(label, _)| CoverKind::Furnishing(label.clone()));
+    };
+    let target = sk_geometry::Point::new(spot.0 as f64, spot.1 as f64);
+    let at = sk_geometry::Point::new(at.x.floor(), at.y.floor());
+    if at == target {
+        return None;
+    }
+    if geometry::trajectory_details_in(scene, at, target).blocked {
+        return Some(CoverKind::Wall);
+    }
+    let line = geometry::line_cells(at, target);
+    line[..line.len().saturating_sub(1)].iter().map(|point| (point.x as i64, point.y as i64)).find_map(|cell| {
+        let (label, blocks_sight) = covers.get(&cell)?;
+        (*blocks_sight || near(cell)).then(|| CoverKind::Furnishing(label.clone()))
+    })
+}
+
+/// Клетки, куда герой дойдёт за `limit` шагов (шаг — в соседнюю клетку, по
+/// диагонали тоже, если угол не перекрыт стеной), с числом шагов, по порядку
+/// обхода. Клетка героя — первая, с нулём шагов.
+fn hiding_spots_within(state: &Value, scene: &crate::tactical_geometry::Scene<'_>, map: &sk_tactical::tactical_map::TacticalMap, actor_id: &str, from: (i64, i64), limit: i64) -> Vec<((i64, i64), i64)> {
+    use crate::tactical_geometry as geometry;
+    let props = geometry::prop_movement_positions(Some(map));
+    let occupied = geometry::occupied_positions(state, Some(actor_id), true);
+    let point = |cell: (i64, i64)| sk_geometry::Point::new(cell.0 as f64, cell.1 as f64);
+    let standable = |cell: (i64, i64)| {
+        let key = geometry::key(cell.0 as f64, cell.1 as f64);
+        geometry::is_walkable_cell(scene.cell(point(cell))) && !props.contains(&key) && !occupied.contains(&key)
+    };
+    let step_open = |a: (i64, i64), b: (i64, i64)| !geometry::map_step_blocked(map, point(a), point(b));
+    let mut seen: Vec<((i64, i64), i64)> = vec![(from, 0)];
+    let mut cursor = 0;
+    while cursor < seen.len() {
+        let (current, steps) = seen[cursor];
+        cursor += 1;
+        if steps >= limit {
+            continue;
+        }
+        for (dx, dy) in [(0, -1), (1, 0), (0, 1), (-1, 0), (1, -1), (1, 1), (-1, 1), (-1, -1)] {
+            let next = (current.0 + dx, current.1 + dy);
+            if seen.iter().any(|(cell, _)| *cell == next) || !standable(next) {
+                continue;
+            }
+            let open = if dx == 0 || dy == 0 {
+                step_open(current, next)
+            } else {
+                [(current.0 + dx, current.1), (current.0, current.1 + dy)].into_iter().any(|corner| step_open(current, corner) && step_open(corner, next))
+            };
+            if open {
+                seen.push((next, steps + 1));
+            }
+        }
+    }
+    seen
+}
+
+/// Укрытие героя `actor_id` вне боя: может ли он спрятаться там, где стоит
+/// или в шаге от этого места, от всех, кто может его заметить
+/// (`society_helpers::free_action_observers`). Клетка укрыта от того, кто
+/// смотрит, если между ними стена или закрытая дверь (линия обзора карты
+/// `trajectory_details`), если на линии вплотную к клетке стоит обстановка с
+/// укрытием (или где угодно на линии — обстановка, закрывающая обзор), или
+/// если клетка в тёмной зоне карты. У того, чья клетка неизвестна, прячет
+/// только обстановка вплотную или темнота. Чистая функция состояния.
+pub fn hiding_cover(state: &Value, actor_id: &str) -> HidingCover {
+    let Some(map) = crate::tactical_geometry::scene_tactical_map(state) else { return HidingCover::Unknown };
+    let Some(hero) = game::actor_position(state, actor_id) else { return HidingCover::Unknown };
+    if sk_tactical::tactical_map::cell_at(&map, hero.x, hero.y).is_none() {
+        return HidingCover::Unknown;
+    }
+    let watchers = hiding_watchers(state);
+    if watchers.is_empty() {
+        return HidingCover::NoWatchers;
+    }
+    let scene = crate::tactical_geometry::Scene::new(state);
+    // Линия обзора читает клетки сцены: без них стену от пола не отличить.
+    if scene.cells().is_empty() {
+        return HidingCover::Unknown;
+    }
+    let covers = furnishing_cover(state, &map);
+    let mut nearest: Option<HidingSpot> = None;
+    for (spot, steps) in hiding_spots_within(state, &scene, &map, actor_id, (hero.x, hero.y), HIDING_HINT_STEPS) {
+        let cover = if dark_cell(&map, spot.0, spot.1) {
+            Some(CoverKind::Darkness)
+        } else {
+            let screens: Vec<Option<CoverKind>> = watchers.iter().map(|watcher| screened_from(&scene, &covers, spot, watcher)).collect();
+            screens.iter().all(Option::is_some).then(|| screens.into_iter().flatten().next()).flatten()
+        };
+        let Some(cover) = cover else { continue };
+        let found = HidingSpot { x: spot.0, y: spot.1, steps, cover };
+        if steps <= HIDING_REACH_STEPS {
+            return HidingCover::Near(found);
+        }
+        if nearest.is_none() {
+            nearest = Some(found);
+        }
+    }
+    HidingCover::Exposed { watchers: watchers.into_iter().map(|watcher| watcher.name).collect(), nearest }
+}
+
+/// Где укрыться, словами: «бочка, в двух шагах к северу» (север — меньший `y`).
+pub fn hiding_spot_text(hero_x: i64, hero_y: i64, spot: &HidingSpot) -> String {
+    let what = match &spot.cover {
+        CoverKind::Furnishing(label) => label.clone(),
+        CoverKind::Wall => "угол за стеной".to_string(),
+        CoverKind::Darkness => "тёмный угол".to_string(),
+    };
+    let (dx, dy) = (spot.x - hero_x, spot.y - hero_y);
+    let north_south = if dy.abs() * 2 < dx.abs() { "" } else if dy < 0 { "север" } else if dy > 0 { "юг" } else { "" };
+    let east_west = if dx.abs() * 2 < dy.abs() { "" } else if dx > 0 { "восток" } else if dx < 0 { "запад" } else { "" };
+    let side = match (north_south, east_west) {
+        ("", "") => String::new(),
+        (side, "") | ("", side) => format!(" к {side}у"),
+        (first, second) => format!(" к {}о-{second}у", first),
+    };
+    let steps = match spot.steps {
+        0 | 1 => "в шаге".to_string(),
+        2 => "в двух шагах".to_string(),
+        3 => "в трёх шагах".to_string(),
+        4 => "в четырёх шагах".to_string(),
+        other => format!("в {other} шагах"),
+    };
+    format!("{what}, {steps}{side}")
+}
+
+// ---------------------------------------------------------------------------
 // «Этого здесь нет»
 // ---------------------------------------------------------------------------
 
@@ -485,6 +736,9 @@ pub enum Absence {
     /// Реплика в кавычках тому, кого рядом нет (ближайшая проверка 3.1):
     /// с кем здесь можно поговорить.
     SpeechAddressee { names: Vec<String> },
+    /// Спрятаться негде (решение владельца Р18): кто смотрит и где ближайшее
+    /// укрытие ([`hiding_spot_text`]), если оно есть.
+    Cover { watchers: Vec<String>, nearest: Option<String> },
 }
 
 /// Строка «кто рядом» для ответа о нападении: мирные и бойцы, затем враги.
@@ -532,6 +786,14 @@ pub fn absence_text(absence: &Absence) -> String {
             } else {
                 format!("Того, к кому обращены эти слова, рядом нет. Здесь можно поговорить: {}. Попытка ничего не расходует.", names.join(", "))
             }
+        }
+        Absence::Cover { watchers, nearest } => {
+            let seen = if watchers.is_empty() { String::new() } else { format!(" На виду: {}.", watchers.join(", ")) };
+            let hint = match nearest {
+                Some(place) => format!(" Ближайшее укрытие — {place}: сначала нужно туда дойти."),
+                None => " Поблизости укрыться тоже негде.".to_string(),
+            };
+            format!("Здесь негде укрыться: рядом нет ни обстановки, ни стены, ни темноты, что закрыли бы от чужих глаз.{seen}{hint} Попытка ничего не расходует.")
         }
     }
 }

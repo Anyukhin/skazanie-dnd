@@ -126,9 +126,11 @@ pub static ALLOWED_COMMAND_TYPES: LazyLock<IndexSet<&'static str>> = LazyLock::n
 
 /// Команды, которых не было в JS: они появились уже на Rust и в эталоне
 /// `ALLOWED_COMMAND_TYPES` JS (`fixtures/core.json`) не значатся.
-pub const RUST_ONLY_COMMAND_TYPES: [&str; 6] = [
+pub const RUST_ONLY_COMMAND_TYPES: [&str; 7] = [
     sk_society::npc_assault::ASSAULT_COMMAND_TYPE,
     sk_society::free_action_outcome::OUTCOME_COMMAND_TYPE,
+    // Чтение украденной вещи из сумки (решение владельца Р19).
+    sk_society::free_action_outcome::READ_COMMAND_TYPE,
     // Знак мира на пороге внимания (план Асстохана, 4.3).
     sk_attention::attention_heard::SCENARIO_OMEN_COMMAND_TYPES[0],
     // Действие отряда на развилке линии (план Асстохана, 5.1).
@@ -162,6 +164,8 @@ pub const NEEDS_ACTOR_COMMAND_TYPES: &[&str] = &[
     "AssaultNpc",
     // Rust: исход свободного действия (`sk_society::free_action_outcome`).
     "ApplyFreeActionOutcome",
+    // Rust: чтение украденной вещи из сумки (решение владельца Р19).
+    "ReadCarriedThing",
     // Rust: действие отряда на развилке линии (`sk_scenario::scenario_lines`).
     "ResolveScenarioLine",
     // Rust: предложение отряду решить развилку (решение владельца Р17).

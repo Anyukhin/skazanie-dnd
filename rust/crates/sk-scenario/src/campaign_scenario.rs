@@ -1058,7 +1058,47 @@ pub fn scenario_inspection_for_prop(state: &Value, location_id: &str, prop_id: &
     if indexed_scenario.get("id") != scenario.get("id") || indexed_scenario.get("version") != scenario.get("version") {
         return None;
     }
+    // Переносную вещь унесли (решение владельца Р19): предмет карты, на
+    // котором она лежала, к улике больше не ведёт — её читают из сумки.
+    if scene_prop_pocketed(state, prop_id) || (secret.get("inspect_portable").and_then(Value::as_bool) == Some(true) && portable_clue_carried(state, &js::s(secret.get("id")))) {
+        return None;
+    }
     inspection_value(&scenario, secret, prop_id)
+}
+
+/// Состояние записи взаимодействия предмета карты, с которого переносную вещь
+/// улики унесли кражей (`SceneThingPocketed`, решение владельца Р19).
+pub const POCKETED_PROP_STATE: &str = "pocketed";
+
+/// Id украденной переносной вещи улики: один на улику, а не на попытку.
+pub fn stolen_clue_item_id(clue_id: &str) -> String {
+    format!("stolen:{clue_id}")
+}
+
+/// С предмета карты унесли переносную вещь улики.
+pub fn scene_prop_pocketed(state: &Value, prop_id: &str) -> bool {
+    js::path(state, &["mechanics", "scene_interactions", prop_id, "state"]).and_then(Value::as_str) == Some(POCKETED_PROP_STATE)
+}
+
+/// Переносная вещь улики `clue_id` у кого-то из героев.
+pub fn portable_clue_carried(state: &Value, clue_id: &str) -> bool {
+    let item_id = stolen_clue_item_id(clue_id);
+    array(state.get("players")).iter().any(|player| array(player.get("inventory")).iter().any(|item| js::s(item.get("id")) == item_id))
+}
+
+/// Переносная улика активного сценария по id её вещи в сумке
+/// (`stolen:<clue_id>`): данные для чтения улики из сумки (Р19) — те же,
+/// что дал бы осмотр её предмета на месте.
+pub fn scenario_portable_clue_for_item(state: &Value, item_id: &str) -> Option<Value> {
+    let scenario = campaign_scenario(state)?;
+    let clue_id = item_id.strip_prefix("stolen:")?;
+    array(scenario.get("locations")).iter().flat_map(|location| array(location.get("secrets")).iter()).find_map(|secret| {
+        if js::s(secret.get("id")) != clue_id || secret.get("inspect_portable").and_then(Value::as_bool) != Some(true) {
+            return None;
+        }
+        let prop_id = array(secret.get("inspect_prop_ids")).iter().filter_map(Value::as_str).next().unwrap_or(clue_id);
+        inspection_value(scenario, secret, prop_id)
+    })
 }
 
 /// То же сопоставление для построения affordance карты до появления состояния

@@ -201,7 +201,7 @@ pub struct SceneTake {
 impl SceneTake {
     /// Id украденной вещи: один на предмет сцены, а не на попытку.
     pub fn item_id(&self) -> String {
-        format!("stolen:{}", self.clue_id)
+        sk_scenario::campaign_scenario::stolen_clue_item_id(&self.clue_id)
     }
 }
 
@@ -242,6 +242,27 @@ pub fn free_action_scene_take(state: &Value, prop_id: &str) -> Option<SceneTake>
     let location_id = sk_scenario::campaign_scenario::scenario_location_id(state);
     let clue_id = js::s(sk_scenario::campaign_scenario::scenario_inspection_for_prop(state, &location_id, prop_id)?.get("clue_id"));
     free_action_scene_takes(state).into_iter().find(|take| take.clue_id == clue_id)
+}
+
+/// Предметы карты улики переносной вещи (решение владельца Р19): все, что к
+/// ней ведут (`marked`, после кражи — уже нет), и те, что уходят с карты
+/// вместе с вещью (`removed`): предметы без `blocksMove` — бумаги, свёрток, а
+/// не стол, на котором они лежали. Если вся улика на обстановке — уходит
+/// предмет самой кражи. Порядок карты.
+pub fn free_action_scene_take_props(state: &Value, take: &SceneTake) -> (Vec<String>, Vec<String>) {
+    let location_id = sk_scenario::campaign_scenario::scenario_location_id(state);
+    let of_clue: Vec<&Value> = scene_props(state)
+        .iter()
+        .filter(|prop| {
+            sk_scenario::campaign_scenario::scenario_inspection_for_prop(state, &location_id, &js::s(prop.get("id"))).is_some_and(|clue| js::s(clue.get("clue_id")) == take.clue_id)
+        })
+        .collect();
+    let marked: Vec<String> = of_clue.iter().map(|prop| js::s(prop.get("id"))).collect();
+    let mut removed: Vec<String> = of_clue.iter().filter(|prop| !is_true(prop.get("blocksMove"))).map(|prop| js::s(prop.get("id"))).collect();
+    if removed.is_empty() {
+        removed.push(take.prop_id.clone());
+    }
+    (marked, removed)
 }
 
 /// Вещь уже у кого-то из героев: второй раз её со сцены не взять.
