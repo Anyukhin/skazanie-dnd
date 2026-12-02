@@ -164,6 +164,9 @@ fn provenance_free(kind: &str) -> bool {
         // общества (отношение и деяние), без броска и чисел правил, как
         // команды `NPC_SOCIAL_COMMAND_TYPES`.
         || kind == sk_society::npc_assault::ASSAULT_COMMAND_TYPE
+        // Rust-команда без эталона JS: чтение украденной вещи (Р19) — факт
+        // находки, как у записи памяти мира, без броска и чисел правил.
+        || kind == sk_society::free_action_outcome::READ_COMMAND_TYPE
         // Rust-команда без эталона JS: знак мира на пороге внимания (план
         // Асстохана, 4.3) — запись сценария без броска, как незнакомец без выдоха.
         || sk_attention::attention_heard::SCENARIO_OMEN_COMMAND_TYPES.contains(&kind)

@@ -49,3 +49,22 @@ pub const DEFAULT_PASSIVE_PERCEPTION: i64 = 10;
 /// Команды, которыми спрятавшийся герой себя выдаёт: шаг, слово, заклинание,
 /// нападение.
 pub const REVEALING_COMMAND_TYPES: [&str; 6] = ["MoveActor", "ChooseDialogueOption", "RecordNpcSocialTurn", "CastSpell", "AttackNpc", "AssaultNpc"];
+
+// --- укрытие и украденная вещь (решения владельца Р18, Р19) ----------------------
+
+/// Отказ `conceal`, когда рядом с героем нет укрытия от тех, кто смотрит (Р18).
+pub const HIDE_NO_COVER_CODE: &str = "HIDE_NO_COVER";
+/// Событие удачной кражи вещи сцены (Р19): предмет уходит с карты, предметы
+/// карты, к которым была привязана её улика, к ней больше не ведут. Пишется
+/// только новыми командами `pocket`; записанные журналы применяются как
+/// раньше.
+pub const POCKETED_EVENT_TYPE: &str = "SceneThingPocketed";
+/// Команда чтения украденной вещи из сумки (Р19): улика открывается в любом
+/// месте тем же фактом находки, что и осмотр предмета на месте.
+pub const READ_COMMAND_TYPE: &str = "ReadCarriedThing";
+/// Событие чтения вещи из сумки: источник факта находки.
+pub const READ_EVENT_TYPE: &str = "CarriedThingRead";
+/// Отказ чтения: в сумке героя нет такой вещи улики.
+pub const READ_UNKNOWN_CODE: &str = "CARRIED_THING_UNKNOWN";
+/// Отказ чтения: улика уже известна отряду.
+pub const READ_ALREADY_CODE: &str = "CARRIED_THING_ALREADY_READ";

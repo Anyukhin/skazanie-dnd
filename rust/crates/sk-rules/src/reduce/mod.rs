@@ -3,7 +3,8 @@
 //!
 //! Событие применяется к состоянию той же JSON-формы, что в JS. Порядок, как в
 //! JS: замена состояния (`LegacyStateImported`, `CampaignRewound`) до
-//! `switch`; ветка события по таблице меток (`table.rs`, 190 меток); общие
+//! `switch`; ветка события по таблице меток (`table.rs`, 190 меток), а у
+//! событий Rust без метки JS — своя (`free_action.rs`); общие
 //! шаги — память карты сцены, реестры-выводы из журнала (`registries.rs`),
 //! версия состояния и тактический ход.
 //!
@@ -19,6 +20,7 @@ mod character;
 mod combat;
 mod conditions;
 mod effects;
+mod free_action;
 mod items;
 mod memory;
 mod merchants;
@@ -88,7 +90,8 @@ pub fn apply_event_checked(state: &mut Value, event: &Event) -> Reduced {
     }
     let branch = match handler(&event.event_type) {
         Some(apply) => apply(state, event),
-        None => Ok(()),
+        // События Rust без метки JS: своя ветка, если она есть.
+        None => free_action::handler(&event.event_type).map_or(Ok(()), |apply| apply(state, event)),
     };
     crate::scene_maps::remember_current_scene_map(state);
     let event_json = serde_json::to_value(event).unwrap_or(Value::Null);

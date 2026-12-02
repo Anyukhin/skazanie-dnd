@@ -4589,7 +4589,14 @@ impl GameOrchestrator {
             self.intent_parser.parse(&message, &player_id, &visible_state).await?
         };
         let intent_kind = |intent: &Value| js::s(intent.get("intent"));
+        // Р19: «читаю журнал» о краденой вещи с записями в своей сумке — чтение
+        // в любом месте, а не осмотр предмета сцены и не вопрос хранителю.
+        let carried_read = if !has_commands && dialogue_speech.is_none() { sk_agents::free_action_outcomes::carried_read(&original_state, &player_id, &message) } else { None };
+        if let Some(read) = &carried_read {
+            intent = with(&intent, json!({ "intent": "improvised_action", "free_action_kind": sk_agents::free_action_outcomes::CARRIED_READ_KIND, "targets": [], "carried_item_id": read.item_id, "missing_information": [], "requires_clarification": false }));
+        }
         let authored_scene_object = if !has_commands
+            && carried_read.is_none()
             && ["ability_check", "improvised_action", "unknown", "explore"].contains(&js::s(intent.get("intent")).as_str())
         {
             authored_scene_object_command_for(&original_state, &player_id, &message)

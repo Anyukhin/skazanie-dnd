@@ -9,12 +9,12 @@
 
 use serde_json::{json, Value};
 use sk_core::js;
-use sk_society::free_action_outcome::{COST_ACTIVITIES, COST_KINDS, OUTCOME_COMMAND_TYPE, OUTCOME_KINDS};
+use sk_society::free_action_outcome::{COST_ACTIVITIES, COST_KINDS, HIDE_NO_COVER_CODE, OUTCOME_COMMAND_TYPE, OUTCOME_KINDS, READ_ALREADY_CODE, READ_COMMAND_TYPE, READ_UNKNOWN_CODE};
 
 use super::Validation;
 use crate::core::{player_actor, same_campaign_party, slice_utf16};
 use crate::pause::{rule, Step};
-use crate::society_helpers::{free_action_hide_difficulty, free_action_observers, free_action_scene_take, free_action_scene_take_owned};
+use crate::society_helpers::{free_action_hide_difficulty, free_action_observers, free_action_scene_take, free_action_scene_take_owned, free_action_scene_take_props};
 
 /// Источник решения судьи свободного действия.
 const RULING_SOURCE: &str = "free-action-adjudication";
@@ -65,6 +65,11 @@ pub fn check_free_action_outcome(v: &mut Validation<'_>) -> Step {
             if skill != "stealth" {
                 return Err(rule("Спрятаться можно только проверкой Скрытности", "RULING_SKILL_MISMATCH"));
             }
+            // Р18: спрятаться можно, только если рядом есть укрытие от тех, кто
+            // смотрит. Без карты или позиции судить нечем — как прежде.
+            if let Some(text) = crate::scene_view::no_cover_text(state, &actor_id) {
+                return Err(rule(text, HIDE_NO_COVER_CODE));
+            }
             let total = js::safe_int(v.command.get("check_total"), i64::MIN);
             let difficulty = free_action_hide_difficulty(state);
             if total == i64::MIN || total < difficulty {
@@ -87,7 +92,10 @@ pub fn check_free_action_outcome(v: &mut Validation<'_>) -> Step {
             if free_action_scene_take_owned(state, &take) {
                 return Err(rule("Эту вещь отряд уже взял", "OUTCOME_ALREADY_APPLIED"));
             }
-            json!({ "item_id": take.item_id(), "name": slice_utf16(&take.label, 80), "prop_id": take.prop_id })
+            // Р19: вещь уходит с карты, а предметы карты её улики к ней больше
+            // не ведут — ровно эти id пишет событие кражи.
+            let (marked, removed) = free_action_scene_take_props(state, &take);
+            json!({ "item_id": take.item_id(), "name": slice_utf16(&take.label, 80), "prop_id": take.prop_id, "clue_id": take.clue_id, "marked_prop_ids": marked, "removed_prop_ids": removed })
         }
         _ => {
             let cost = js::s(v.command.get("cost"));
@@ -107,6 +115,55 @@ pub fn check_free_action_outcome(v: &mut Validation<'_>) -> Step {
     };
     if let Some(map) = v.command.as_object_mut() {
         map.insert("free_action_outcome".into(), record);
+    }
+    Ok(())
+}
+
+/// `ReadCarriedThing` — чтение украденной вещи из сумки (решение владельца
+/// Р19): вещь улики (`stolen:<clue_id>`) лежит в сумке самого героя, улика
+/// ещё не известна отряду, а её тайна записана в памяти мира. Блока JS нет.
+/// В команду дописываются данные улики — те же, что дал бы осмотр её предмета
+/// на месте.
+pub fn check_read_carried_thing(v: &mut Validation<'_>) -> Step {
+    if js::s(v.command.get("command_type")) != READ_COMMAND_TYPE {
+        return Ok(());
+    }
+    let state = v.state;
+    let actor_id = js::s(v.command.get("actor_id"));
+    let Some(actor) = player_actor(state, v.command.get("actor_id")).filter(|actor| sk_core::game::is_living_actor(actor)) else {
+        return Err(rule("Читать может только живой герой отряда", "ACTOR_DEFEATED"));
+    };
+    if !same_campaign_party(state, &actor_id) {
+        return Err(rule("Читать может только герой отряда", "ACTOR_FORBIDDEN"));
+    }
+    if sk_core::game::combat_active(state) {
+        return Err(rule("Идёт бой: читать некогда", "COMBAT_ACTIVE"));
+    }
+    let item_id = js::s(v.command.get("item_id"));
+    let carried = actor.get("inventory").and_then(Value::as_array).is_some_and(|items| items.iter().any(|item| js::s(item.get("id")) == item_id));
+    let clue = (carried && !item_id.is_empty()).then(|| sk_scenario::campaign_scenario::scenario_portable_clue_for_item(state, &item_id)).flatten();
+    let Some(clue) = clue else {
+        return Err(rule("В сумке героя нет такой вещи с записями", READ_UNKNOWN_CODE));
+    };
+    let clue_id = js::s(clue.get("clue_id"));
+    if sk_scenario::campaign_scenario::scenario_found_clue_ids(state).contains(&clue_id) {
+        return Err(rule("Эти записи уже прочитаны: отряд знает, что в них", READ_ALREADY_CODE));
+    }
+    let fact_id = js::s(clue.get("fact_id"));
+    let facts = state.get("worldMemory").and_then(|memory| memory.get("facts")).and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
+    let Some(subject_id) = facts.iter().find(|fact| js::s(fact.get("id")) == fact_id).map(|fact| js::s(fact.get("subject_id"))).filter(|subject| !subject.is_empty()) else {
+        return Err(rule("В этих записях нечего прочесть", READ_UNKNOWN_CODE));
+    };
+    let record = json!({
+        "item_id": item_id,
+        "clue_id": clue_id,
+        "fact_id": fact_id,
+        "subject_id": subject_id,
+        "clue": clue.get("clue").cloned().unwrap_or(Value::Null),
+        "label": clue.get("label").cloned().unwrap_or(Value::Null),
+    });
+    if let Some(map) = v.command.as_object_mut() {
+        map.insert("carried_thing".into(), record);
     }
     Ok(())
 }

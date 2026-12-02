@@ -34,8 +34,14 @@ async function arrive(code, location) {
   return state
 }
 
-async function setup(t, code, location, { withMap = false } = {}) {
+async function setup(t, code, location, { withMap = false, positions = {} } = {}) {
   const state = await arrive(code, location)
+  // Р18: спрятаться можно только у укрытия — героев ставят к нему заранее.
+  for (const [id, [x, y]] of Object.entries(positions)) {
+    const player = state.players.find((entry) => entry.id === id)
+    Object.assign(player, { x, y })
+    if (state.mechanics?.positions?.[id]) Object.assign(state.mechanics.positions[id], { x, y })
+  }
   const server = await startTestServer(t, { storagePrefix: 'skazanie-free-action-outcomes-', dice: DICE })
   const { client: admin } = await setupAdmin(server)
   await createCampaign(admin, { code, state: {
@@ -120,7 +126,8 @@ test('осмотр: удача открывает тайну места, про�
 
 test('«прячусь» и кража: удача — состояние и вещь, провал — шум; повтор ключа и перезапуск сходятся', { timeout: runnerTimeout(180_000) }, async (t) => {
   const code = 'FREE-OUTCOME-COVERT'
-  const { server, act, room } = await setup(t, code, 'astohan-ash-watch', { withMap: true })
+  // Мирель и Борен — у груды камней заставы (61–62, 26–27): за ней можно укрыться.
+  const { server, act, room } = await setup(t, code, 'astohan-ash-watch', { withMap: true, positions: { mirel: [61, 28], boren: [60, 28] } })
 
   const hide = await act('mirel', 'Прячусь за обломками стены, чтобы меня никто не заметил')
   assert.equal(hide.offer.check?.skill, 'stealth', String(hide.offer.narration))
