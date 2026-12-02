@@ -37,7 +37,7 @@ use sk_social::npc_social::{
 };
 use sk_social::promise_words::{hero_promise, same_promise_text};
 use sk_social::social_memory::{fallback_memory_line, memory_brief_entries};
-use sk_social::social_words::locked_scenario_secret_fact_ids;
+use sk_social::secret_topics::topic_locked_scenario_secret_fact_ids;
 use sk_story::llm_json_schemas::NPC_SOCIAL_RESPONSE_JSON_SCHEMA;
 use sk_story::campaign_dialogues::{dialogue_for, dialogue_options_for, dialogue_reveal_fact_id};
 use sk_tactics::security::build_data_only_context;
@@ -1937,7 +1937,7 @@ impl NpcSocialController {
         // успешной проверки. Запертая тайна не попадает ни в бриф модели, ни в
         // запасной ответ, ни в раскрытые факты; зацепка «знаю, но просто так не
         // скажу» остаётся — её считают по полному состоянию.
-        let locked = locked_scenario_secret_fact_ids(state, &js::s(get(Some(&profile), "id")), check, &js::s(message));
+        let locked = topic_locked_scenario_secret_fact_ids(state, &js::s(get(Some(&profile), "id")), check, &js::s(message));
         let gated;
         let reply_state = if locked.is_empty() {
             state

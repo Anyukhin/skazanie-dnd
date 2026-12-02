@@ -3177,6 +3177,8 @@ impl AutonomousCampaignOrchestrator {
         }
         // Удачный осмотр по делу оставляет улику; часы двигает Режиссёр.
         let skill_key = text::replace_all(re!(r"_", "gu"), &js::s(reading.get("skill")), "-");
+        // Решение владельца Р22: удача косвенного навыка — наблюдение и зацепка, а не улика.
+        let mut observation: Option<outcomes::SceneObservation> = None;
         if succeeded && !in_combat {
             let label = SKILL_LABELS_RU.iter().find(|(key, _)| *key == skill_key).map_or("", |(_, label)| *label);
             let mut input = Map::new();
@@ -3197,6 +3199,9 @@ impl AutonomousCampaignOrchestrator {
             if !recorded && record_request.is_some() {
                 let source_event_id = js::s(check_event.as_ref().and_then(|event| event.get("event_id")));
                 follow_up.extend(outcomes::scene_record_command(&check_state, &js::s(reading.get("skill")), &source_event_id));
+            }
+            if !outcomes::reveals_scenario_clue(&follow_up) {
+                observation = outcomes::scene_observation(&check_state, &skill_key, record_request);
             }
             if let Some(covert) = covert.as_ref().filter(|covert| outcomes::unseen_item_text(&check_state, covert).is_none() && outcomes::no_cover_text(&check_state, &actor_id, covert).is_none()) {
                 let total = js::safe_int(at(check_event.as_ref(), &["payload", "total"]), 0);
@@ -3273,7 +3278,7 @@ impl AutonomousCampaignOrchestrator {
             String::new()
         } else if succeeded {
             if passage_refused || discovery_skill {
-                String::new()
+                observation.as_ref().filter(|_| !passage_refused).map(outcomes::SceneObservation::detail).unwrap_or_default()
             } else {
                 js::s(reading.get("success_detail"))
             }

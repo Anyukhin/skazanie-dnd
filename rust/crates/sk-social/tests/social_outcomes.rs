@@ -55,7 +55,7 @@ fn outcome(skill: &str, success: bool) -> Value {
 fn turn(disclosed: Value, check: Option<&Value>) -> Value {
     let mut conversation = json!({
         "id": "conversation:lars", "npc_id": LARS, "hero_id": "hero",
-        "player_message": "Кто смотрит с неба?", "npc_reply": "Ладно, слушай.",
+        "player_message": "Кому ты светишь плошкой с пристани?", "npc_reply": "Ладно, слушай.",
         "stance": "guarded", "disclosed_fact_ids": disclosed, "relationship_delta": 0, "visibility": "party",
     });
     if let Some(check) = check {
@@ -329,6 +329,7 @@ fn neighbour_holder_tells_a_clue_of_another_place_only_once_its_fact_exists() {
     let mut command = turn(json!([]), Some(&persuasion));
     command["conversation"]["npc_id"] = json!(ivara);
     command["conversation"]["id"] = json!("conversation:ivara");
+    command["conversation"]["player_message"] = json!(message);
     apply_secret_turn(&mut command["conversation"], &told, "Ивара", "persuasion", false);
     let validated = validate_npc_social_command(&command, &after, &json!({ "isSocialController": true, "socialCheckOutcome": persuasion })).expect("граница правил принимает");
     let events = npc_social_events(&validated, &after);

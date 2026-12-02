@@ -11,5 +11,7 @@ mod common;
 pub mod npc_social;
 pub mod npc_social_check;
 pub mod promise_words;
+// Решение владельца Р21: тайна хранителя — только по теме реплики.
+pub mod secret_topics;
 pub mod social_memory;
 pub mod social_words;
