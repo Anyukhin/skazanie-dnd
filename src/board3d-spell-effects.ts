@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { createAstohanSpellLook3D, usesPrimaryAstohanSpellLook3D } from './astohan-spell-look-3d'
+import { createShowcaseSpellEffect3D } from './spell-showcase-3d'
 import { actorPresentationCenter, actorPresentationSize } from './tactical-ui'
 import { terrainHeightAt } from './board3d-terrain'
 import { cellAt, edgeBetween, revealedAt } from './tactical-map-client'
@@ -2129,6 +2130,9 @@ export function createSpellEffect3D(
   actors: readonly SpellEffectActor[],
   map: TacticalMap,
 ): SpellEffect3D | null {
+  // Образцовые эффекты (как «Огненный шар»): свой вид целиком, без штампов.
+  const showcase = createShowcaseSpellEffect3D(cue, actors, map)
+  if (showcase) return withoutFrustumCulling(showcase)
   if (!isSpellAnimationCue(cue) || spellIdFromEffect(cue.spellId) === 'fireball') {
     return withoutFrustumCulling(createSpellEffect3DUnculled(cue, actors, map))
   }

@@ -41,6 +41,8 @@ function map(hidden = []) {
 }
 const actors = [{ id: 'mage', x: 1, y: 6 }, { id: 'target', x: 6, y: 6 }]
 const authored = (effect) => effect?.group.userData.astohanPrimary === true
+// Образцовый эффект (src/spell-showcase-3d.ts): свой вид целиком, как у «Огненного шара».
+const showcase = (effect) => effect?.group.userData.showcase
 const assertAuthoredVolume = (effect, label) => {
   assert.ok(effect, label)
   effect.update(.6)
@@ -371,7 +373,9 @@ test('объёмная молния продолжается за выбранн
     origin: { x: 1, y: 6 }, center: { x: 2, y: 6 }, shape: 'line', originMode: 'self', sizeFeet: 40, durationMs: 480,
   }, actors, decodeTacticalMap(map()))
   assert.ok(bolt)
-  if (authored(bolt)) {
+  if (showcase(bolt)) {
+    assert.deepEqual(bolt.group.userData.reach, [9.5, 6.5])
+  } else if (authored(bolt)) {
     assertAuthoredVolume(bolt, 'lightning-bolt')
   } else {
     bolt.update(1)
@@ -482,7 +486,9 @@ test('линия не пересекает стену, а крупный зак�
     origin: { x: 1, y: 6 }, center: { x: 8, y: 6 }, shape: 'line', originMode: 'self', sizeFeet: 40, durationMs: 480,
   }, actors, blocked)
   assert.ok(throughWall, 'видимая часть луча до стены остаётся в 3D')
-  if (authored(throughWall)) {
+  if (showcase(throughWall)) {
+    assert.deepEqual(throughWall.group.userData.reach, [3.5, 6.5], 'разряд обрывается перед blocksSight edge и не проходит сквозь него')
+  } else if (authored(throughWall)) {
     assertAuthoredVolume(throughWall, 'lightning-bolt-wall')
   } else {
     throughWall.update(1)
@@ -837,7 +843,9 @@ test('3D-Молния видима по клеткам луча, а не по п
     origin: { x: 1, y: 1 }, center: { x: 8, y: 3 }, shape: 'line', originMode: 'self', sizeFeet: 40, durationMs: 480,
   }, [{ id: 'mage', x: 1, y: 1 }], board)
   assert.ok(bolt, 'луч по восьми направлениям не должен пропадать из-за прямой до клика')
-  if (authored(bolt)) {
+  if (showcase(bolt)) {
+    assert.deepEqual(bolt.group.userData.reach, [9.5, 9.5])
+  } else if (authored(bolt)) {
     assertAuthoredVolume(bolt, 'diagonal lightning')
   } else {
     bolt.update(1)
@@ -890,7 +898,9 @@ test('снаряды распределяются по всем целям, а �
     id: 'magic-missile-upcast', kind: 'projectile', actorId: 'mage', targetIds: ['target'], spellId: 'magic-missile', school: 'evocation',
     projectileCount: 5, durationMs: 520, detail: 'full',
   }, actors, board)
-  if (authored(missile)) {
+  if (showcase(missile)) {
+    assert.equal(missile.group.userData.projectiles, 5, 'ячейка 3-го круга — пять стрел')
+  } else if (authored(missile)) {
     assertAuthoredVolume(missile, 'magic-missile')
   } else {
     assert.equal(projectileRoots(missile).length, 5, 'ячейка 3-го круга — пять дротиков')
@@ -1003,6 +1013,7 @@ test('контракт света эффекта: не больше двух и�
       assert.ok(seen.size <= 2, `${cue.id}: источники берутся из постоянного пула`)
       if (detail === 'minimal') assert.equal(lit, 0, `${cue.id}: на минимальной детализации света нет`)
       else if (LIGHT_CUES.includes(base)) assert.ok(lit > 0, `${cue.id}: эффект должен подсветить сцену`)
+      else if (showcase(effect)) assert.ok(lit > 0, `${cue.id}: образцовый эффект подсвечивает сцену`)
       else if (base.id === 'quiet-authored-heal') assert.equal(lit, 0, cue.id)
       effect.dispose()
     }

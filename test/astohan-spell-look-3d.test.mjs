@@ -75,6 +75,9 @@ test('восемь событий дают разные основные объ�
   const board = map()
   for (const [left, right] of pairs) {
     const ids = [left, right]
+    // Пара с образцовым эффектом (src/spell-showcase-3d.ts) различается уже
+    // приёмом: его держит test/spell-showcase-3d.test.mjs.
+    if (ids.some((id) => board3d.createSpellEffect3D(cast(id), actors, board)?.group.userData.showcase)) continue
     const effects = ids.map((id) => {
       const cue = cast(id, { outcome: id === 'guiding-bolt' ? 'hit' : undefined })
       const family = rules.spellEffectPalette(id).family
