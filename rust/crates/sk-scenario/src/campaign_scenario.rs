@@ -1035,6 +1035,8 @@ pub fn scenario_secrets_for(state: &Value, location_id: &str) -> Vec<Value> {
     };
     array(card.get("secrets"))
         .iter()
+        // Р19: переносную улику унесли — на месте её больше не найти поиском.
+        .filter(|secret| !portable_secret_taken(state, secret))
         .map(|secret| {
             let mut entry = Map::new();
             entry.insert("fact_id".into(), Value::String(clue_fact_id_of(scenario, secret.get("id"))));
@@ -1073,6 +1075,25 @@ pub const POCKETED_PROP_STATE: &str = "pocketed";
 /// Id украденной переносной вещи улики: один на улику, а не на попытку.
 pub fn stolen_clue_item_id(clue_id: &str) -> String {
     format!("stolen:{clue_id}")
+}
+
+/// Переносная улика сценария (`inspect_portable`) унесена со сцены: её предмет
+/// отмечен кражей или вещь лежит в сумке героя (решение владельца Р19).
+fn portable_secret_taken(state: &Value, secret: &Value) -> bool {
+    secret.get("inspect_portable").and_then(Value::as_bool) == Some(true)
+        && (portable_clue_carried(state, &js::s(secret.get("id"))) || array(secret.get("inspect_prop_ids")).iter().filter_map(Value::as_str).any(|prop_id| scene_prop_pocketed(state, prop_id)))
+}
+
+/// Факты-заготовки переносных улик активного сценария, которые унесли со
+/// сцены: поиск на месте их не открывает (решение владельца Р19).
+pub fn taken_portable_clue_fact_ids(state: &Value) -> Vec<String> {
+    let Some(scenario) = campaign_scenario(state) else { return Vec::new() };
+    array(scenario.get("locations"))
+        .iter()
+        .flat_map(|location| array(location.get("secrets")).iter())
+        .filter(|secret| portable_secret_taken(state, secret))
+        .map(|secret| clue_fact_id_of(scenario, secret.get("id")))
+        .collect()
 }
 
 /// С предмета карты унесли переносную вещь улики.

@@ -422,11 +422,15 @@ fn secret_reveal_command(state: &Value, source_event_id: &str, skill: Option<&Va
         spoken.retain(|stem| !place.contains(stem));
     }
     let search_skill = has_str(&SEARCH_SKILLS, &normalized_skill);
+    // Р19: унесённую переносную улику на месте не найти ни осмотром, ни по
+    // теме заявки — её читают из сумки (`ReadCarriedThing`).
+    let taken = sk_scenario::campaign_scenario::taken_portable_clue_fact_ids(state);
     let candidates: Vec<Candidate> = array(get(memory, "facts"))
         .iter()
         .filter(|fact| js::truthy(Some(fact)) && is_str(get(Some(fact), "predicate"), GM_SECRET_PREDICATE))
         .filter(|fact| is_str(get(Some(fact), "status"), "active"))
         .filter(|fact| !secret_already_told(state, fact))
+        .filter(|fact| !taken.contains(&s(get(Some(fact), "id"))))
         .map(|fact| {
             let meta = parse_secret_meta(get(Some(fact), "object"));
             let topic = if authored_scenario { secret_stems(&meta.topic) } else { secret_stems(&format!("{} {}", meta.topic, tpl(get(Some(fact), "summary")))) };

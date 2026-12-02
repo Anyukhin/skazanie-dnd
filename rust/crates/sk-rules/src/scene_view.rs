@@ -526,13 +526,36 @@ fn hiding_watchers(state: &Value) -> Vec<Watcher> {
         .collect()
 }
 
+/// Слово укрытия по id ассета, у которого нет подписи предмета сцены
+/// (`scene_object_label_for`): камни, деревья и кусты на природе.
+fn cover_word(asset: &str) -> &'static str {
+    const WORDS: [(&str, &str); 14] = [
+        ("boulder", "валун"),
+        ("rock", "камни"),
+        ("stone", "камни"),
+        ("stalagmite", "сталагмит"),
+        ("tree", "дерево"),
+        ("trunk", "ствол дерева"),
+        ("stump", "пень"),
+        ("log", "бревно"),
+        ("bush", "кусты"),
+        ("shrub", "кусты"),
+        ("hedge", "живая изгородь"),
+        ("rubble", "обломки"),
+        ("ruin", "развалины"),
+        ("fence", "ограда"),
+    ];
+    let asset = text::lower(asset);
+    WORDS.iter().find(|(key, _)| asset.contains(key)).map_or("обстановка", |(_, word)| word)
+}
+
 /// Укрытие обстановки по клеткам: подпись и закрывает ли предмет обзор целиком.
 fn furnishing_cover(state: &Value, map: &sk_tactical::tactical_map::TacticalMap) -> std::collections::HashMap<(i64, i64), (String, bool)> {
     use sk_tactical::tactical_map::Cover;
     let mut by_cell = std::collections::HashMap::new();
     let label_of = |asset: &str| {
         let label = sk_tactical::scene_interactions::scene_object_label_for(Some(&Value::String(asset.to_string())));
-        if label.is_empty() { "обстановка".to_string() } else { label }
+        if label.is_empty() { cover_word(asset).to_string() } else { label }
     };
     for prop in &map.props {
         if prop.cover == Cover::None && !prop.blocks_sight {
