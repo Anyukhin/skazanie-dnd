@@ -699,6 +699,16 @@ pub fn hiding_spot_text(hero_x: i64, hero_y: i64, spot: &HidingSpot) -> String {
     format!("{what}, {steps}{side}")
 }
 
+/// Ответ «здесь негде укрыться» ([`Absence::Cover`]) для героя на виду без
+/// укрытия рядом; `None` — укрытие есть, прятаться не от кого или судить
+/// нечем (прежнее поведение). Один текст и у разбора заявки, и у правила.
+pub fn no_cover_text(state: &Value, actor_id: &str) -> Option<String> {
+    let HidingCover::Exposed { watchers, nearest } = hiding_cover(state, actor_id) else { return None };
+    let hero = game::actor_position(state, actor_id);
+    let nearest = nearest.zip(hero).map(|(spot, hero)| hiding_spot_text(hero.x, hero.y, &spot));
+    Some(absence_text(&Absence::Cover { watchers, nearest }))
+}
+
 // ---------------------------------------------------------------------------
 // «Этого здесь нет»
 // ---------------------------------------------------------------------------

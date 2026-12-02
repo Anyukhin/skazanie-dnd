@@ -67,10 +67,8 @@ pub fn check_free_action_outcome(v: &mut Validation<'_>) -> Step {
             }
             // Р18: спрятаться можно, только если рядом есть укрытие от тех, кто
             // смотрит. Без карты или позиции судить нечем — как прежде.
-            if let crate::scene_view::HidingCover::Exposed { watchers, nearest } = crate::scene_view::hiding_cover(state, &actor_id) {
-                let hero = sk_core::game::actor_position(state, &actor_id);
-                let nearest = nearest.zip(hero).map(|(spot, hero)| crate::scene_view::hiding_spot_text(hero.x, hero.y, &spot));
-                return Err(rule(crate::scene_view::absence_text(&crate::scene_view::Absence::Cover { watchers, nearest }), HIDE_NO_COVER_CODE));
+            if let Some(text) = crate::scene_view::no_cover_text(state, &actor_id) {
+                return Err(rule(text, HIDE_NO_COVER_CODE));
             }
             let total = js::safe_int(v.command.get("check_total"), i64::MIN);
             let difficulty = free_action_hide_difficulty(state);

@@ -148,11 +148,17 @@ fn pocket_takes_a_thing_the_scene_holds_once_and_names_it_from_the_data() {
     let after = replay_events(&state, &events).expect("replay");
     let bag = after["players"][0]["inventory"].as_array().cloned().unwrap_or_default();
     assert!(bag.iter().any(|item| item["id"] == "stolen:ash-journal" && item["origin"] == "stolen"), "{bag:#?}");
-    // Вещь одна на сцену, а не на попытку: новое решение судьи её не дублирует.
+    // Р19: вещь уходит со сцены — отметка предмета; кто унёс, событие не говорит.
+    let pocketed = events_of(&events, "SceneThingPocketed");
+    assert_eq!(pocketed.len(), 1, "{events:#?}");
+    assert_eq!(pocketed[0]["payload"]["clue_id"], "ash-journal");
+    assert_eq!(pocketed[0]["payload"]["marked_prop_ids"], json!([JOURNAL_PROP]));
+    assert_eq!(after["mechanics"]["scene_interactions"][JOURNAL_PROP]["state"], "pocketed");
+    // Вещь одна на сцену, а не на попытку: после кражи на сцене её больше нет.
     let mut later = after.clone();
     later["rulings"].as_array_mut().expect("решения").push(ruling("ruling-take-2", "success", "sleight_of_hand"));
     let again = resolve(&outcome("pocket", "ruling-take-2", json!({ "prop_id": JOURNAL_PROP })), &later, hero()).expect_err("второй раз — отказ");
-    assert!(again.contains("OUTCOME_ALREADY_APPLIED"), "{again}");
+    assert!(again.contains("POCKET_ITEM_NOT_IN_SCENE"), "{again}");
     assert!(resolve(&outcome("pocket", "ruling-hide", json!({ "prop_id": JOURNAL_PROP })), &state, hero()).expect_err("не тот навык").contains("RULING_SKILL_MISMATCH"));
 }
 

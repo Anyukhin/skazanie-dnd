@@ -2234,6 +2234,21 @@ impl AutonomousCampaignOrchestrator {
                 Err(error) => Err(error),
             };
         }
+        // Р19: украденная вещь с записями читается в любом месте — тот же факт
+        // находки, что при осмотре на месте. Повтор — короткий ответ без события.
+        if kind_is(outcomes::CARRIED_READ_KIND) {
+            if let Some(read) = outcomes::carried_read(state, &actor_id, &action) {
+                if read.already_read {
+                    return Ok(answer_only(plain(meta, "clarification", str_value(outcomes::carried_reread_text(&read)))));
+                }
+                let attempt = run(vec![declaration.clone(), Some(outcomes::carried_read_command(&actor_id, &read))]).and_then(|commit| verify_duplicate(Some(&commit), false).map(|_| commit));
+                return match attempt {
+                    Ok(commit) => Ok(committed_reply(meta, "carried_thing_read", str_value(outcomes::carried_read_text(&hero_name_for_text(state, &actor_id), &read)), &commit)),
+                    Err(error) if error.is_rules_validation() => Ok(answer_only(plain(meta, "clarification", str_value(format!("{}. Попытка ничего не расходует.", error.message()))))),
+                    Err(error) => Err(error),
+                };
+            }
+        }
         if let Some(transfer) = resolve_inventory_transfer(state, &actor_id, &action, &json!({})).filter(|transfer| is_str(transfer.get("status"), "command")) {
             let commit = run(vec![declaration.clone(), transfer.get("command").cloned()])?;
             verify_duplicate(Some(&commit), false)?;
@@ -2806,6 +2821,11 @@ impl AutonomousCampaignOrchestrator {
         if let Some(answer) = covert.as_ref().and_then(|covert| outcomes::unseen_item_text(state, covert)).filter(|_| verified_roll.is_none()) {
             return Ok(answer_only(plain(meta, "clarification", str_value(answer))));
         }
+        // Р18: «прячусь» на виду, когда рядом нечем укрыться, — ответ до броска
+        // и без цены: где ближайшее укрытие.
+        if let Some(answer) = covert.as_ref().and_then(|covert| outcomes::no_cover_text(state, &actor_id, covert)).filter(|_| verified_roll.is_none()) {
+            return Ok(answer_only(plain(meta, "clarification", str_value(answer))));
+        }
         let resolution = outcomes::adjust_resolution(state, covert.as_ref(), resolution);
         let attempt = attempt_fingerprint(&actor_id, &js::s(reading.get("approach_summary")), &js::s(reading.get("obstacle")));
         let repeated = previous_failed_attempt(state, &attempt);
@@ -3178,7 +3198,7 @@ impl AutonomousCampaignOrchestrator {
                 let source_event_id = js::s(check_event.as_ref().and_then(|event| event.get("event_id")));
                 follow_up.extend(outcomes::scene_record_command(&check_state, &js::s(reading.get("skill")), &source_event_id));
             }
-            if let Some(covert) = covert.as_ref().filter(|covert| outcomes::unseen_item_text(&check_state, covert).is_none()) {
+            if let Some(covert) = covert.as_ref().filter(|covert| outcomes::unseen_item_text(&check_state, covert).is_none() && outcomes::no_cover_text(&check_state, &actor_id, covert).is_none()) {
                 let total = js::safe_int(at(check_event.as_ref(), &["payload", "total"]), 0);
                 follow_up.push(outcomes::success_command(&actor_id, &ruling_id, covert, total));
             }

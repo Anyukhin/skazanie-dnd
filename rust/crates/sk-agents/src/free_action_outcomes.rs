@@ -14,7 +14,11 @@
 //!   Восприятие присутствующих ([`adjust_resolution`]); удача — команда
 //!   `ApplyFreeActionOutcome` (`conceal` или `pocket`), провал — цена
 //!   ([`cost_command`]): шум, а там, где за отрядом следит главный противник, —
-//!   его внимание;
+//!   его внимание; «прячусь» на виду без укрытия рядом отвечается до броска
+//!   ([`no_cover_text`], решение владельца Р18);
+//! - **чтение украденного** ([`carried_read`], решение владельца Р19):
+//!   «читаю журнал» о переносной улике в сумке героя — команда
+//!   `ReadCarriedThing` в любом месте, повтор — короткий ответ без события;
 //! - провал осмотра стоит времени ([`failure_minutes`]) и ничего не открывает
 //!   (решение владельца Р4).
 
@@ -428,6 +432,17 @@ pub fn unseen_item_text(state: &Value, covert: &Covert) -> Option<String> {
     Some(scene_view::absence_text(&Absence::Thing { item: item.clone(), in_view }))
 }
 
+/// «Прячусь» на виду, когда рядом нечем укрыться (решение владельца Р18):
+/// ответ до броска и без цены — «здесь негде укрыться» с ближайшим укрытием
+/// (`sk-rules` `scene_view::no_cover_text`). `None` — укрытие рядом есть,
+/// прятаться не от кого или карты нет: прежняя проверка Скрытности.
+pub fn no_cover_text(state: &Value, actor_id: &str, covert: &Covert) -> Option<String> {
+    if !matches!(covert, Covert::Conceal) || sk_core::game::combat_active(state) {
+        return None;
+    }
+    scene_view::no_cover_text(state, actor_id)
+}
+
 /// Решение о проверке для тайного действия: СЛ — пассивное Восприятие тех,
 /// кто рядом (не меньше назначенной судьёй для кражи); без броска тайное не
 /// удаётся. Встречное предложение остаётся встречным.
@@ -489,6 +504,76 @@ pub fn cost_text(state: &Value, covert: &Covert) -> String {
     // местом главный противник (внимание игроку не видно, AGENTS.md §5).
     let _ = state;
     format!("{what}.")
+}
+
+// --- чтение украденного -----------------------------------------------------------------
+
+/// `free_action_kind` заявки «читаю украденное»: его ставит разбор заявки
+/// (`sk-orchestrator`), исполняет автономный оркестратор.
+pub const CARRIED_READ_KIND: &str = "carried_thing_read";
+
+/// Украденная вещь с записями, которую герой читает (решение владельца Р19).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CarriedRead {
+    /// Предмет в сумке героя (`stolen:<clue_id>`).
+    pub item_id: String,
+    /// Как вещь названа в данных сценария.
+    pub label: String,
+    /// Текст улики.
+    pub clue: String,
+    /// Улика уже открыта: ответ короткий, без события.
+    pub already_read: bool,
+}
+
+fn reads_something(value: &str) -> bool {
+    text::test(
+        re!(r"(?<![\p{L}\p{M}])(?:читаю|прочитаю|прочту|прочесть|прочитать|почитаю|вчитыва\p{L}*|перечитыва\p{L}*|перечитаю|зачитыва\p{L}*|открываю|раскрываю|листаю|пролистыва\p{L}*|пролистаю|изучаю|разбираю|просматриваю)(?![\p{L}\p{M}])", "iu"),
+        value,
+    )
+}
+
+/// Герой читает украденную вещь со своими записями — «читаю журнал»,
+/// «открываю дневник» — в любом месте. Вещь должна лежать в его сумке и быть
+/// переносной уликой сценария (`sk_scenario` `scenario_portable_clue_for_item`);
+/// слова игрока ничего не создают. `None` — заявка не о такой вещи: дальше её
+/// читают прежние слои (осмотр предмета на месте и прочее).
+pub fn carried_read(state: &Value, actor_id: &str, action: &str) -> Option<CarriedRead> {
+    if sk_core::game::combat_active(state) {
+        return None;
+    }
+    let value = narrated(action);
+    if !reads_something(&value) {
+        return None;
+    }
+    let hero = state.get("players").and_then(Value::as_array)?.iter().find(|player| js::s(player.get("id")) == actor_id)?;
+    let found = sk_scenario::campaign_scenario::scenario_found_clue_ids(state);
+    hero.get("inventory").and_then(Value::as_array)?.iter().find_map(|item| {
+        let item_id = js::s(item.get("id"));
+        let clue = sk_scenario::campaign_scenario::scenario_portable_clue_for_item(state, &item_id)?;
+        let names: Vec<String> = [js::s(item.get("name")), js::s(clue.get("label")), js::s(clue.get("alias"))].into_iter().filter(|name| !name.is_empty()).collect();
+        if !crate::free_action_adjudication::mentions_reference(&value, &names) {
+            return None;
+        }
+        let label = names.first().cloned().unwrap_or_default();
+        Some(CarriedRead { item_id, label, clue: js::s(clue.get("clue")), already_read: found.contains(&js::s(clue.get("clue_id"))) })
+    })
+}
+
+/// Команда чтения украденной вещи.
+pub fn carried_read_command(actor_id: &str, read: &CarriedRead) -> Value {
+    json!({ "command_type": sk_society::free_action_outcome::READ_COMMAND_TYPE, "actor_id": actor_id, "item_id": read.item_id })
+}
+
+/// Слова ведущего о прочитанном: что открылось.
+pub fn carried_read_text(hero_name: &str, read: &CarriedRead) -> String {
+    let hero = clean(hero_name, 80);
+    let hero = if hero.is_empty() { "Герой".to_string() } else { hero };
+    format!("{hero} раскрывает украденное — «{}» — и вчитывается. {}", text::lower(&read.label), read.clue)
+}
+
+/// Короткий ответ на повторное чтение: нового в записях нет, событий тоже.
+pub fn carried_reread_text(read: &CarriedRead) -> String {
+    format!("Записи — «{}» — уже прочитаны до последней строки, нового там нет. Отряд помнит главное: {}", text::lower(&read.label), read.clue)
 }
 
 #[cfg(test)]
@@ -575,5 +660,53 @@ mod tests {
         assert_eq!(failure_minutes(Some(RecordRequest::Search), json!(0)), json!(FAILED_SEARCH_MINUTES));
         assert_eq!(failure_minutes(Some(RecordRequest::Search), json!(30)), json!(30));
         assert_eq!(failure_minutes(None, json!(0)), json!(0));
+    }
+
+    /// Мирель с украденным журналом заставы в сумке, далеко от заставы.
+    fn carrying(found: bool) -> Value {
+        let scenario = json!({ "version": sk_scenario::campaign_scenario::SCENARIO_ARC_VERSION, "scenario_id": "astohan-dragon-hunt", "scenario_version": 1 });
+        let mut state = json!({
+            "campaignConcept": { "arc": scenario },
+            "scene": { "location": "Митглайд", "location_id": "astohan-mittlayd" },
+            "players": [{ "id": "hero", "character": "Мирель", "inventory": [{ "id": "stolen:ash-journal", "name": "Обгоревший журнал", "quantity": 1, "origin": "stolen" }] }],
+            "worldMemory": { "facts": [], "knowledge_revealed": [] },
+        });
+        if found {
+            let data = sk_scenario::campaign_scenario::campaign_scenario(&state).expect("сценарий").clone();
+            let fact_id = sk_scenario::campaign_scenario::scenario_clue_fact_id(&data, "ash-journal");
+            state["worldMemory"]["facts"] = json!([{ "id": "found", "predicate": "discovery", "object": "clue", "supersedes_fact_id": fact_id, "status": "active" }]);
+        }
+        state
+    }
+
+    #[test]
+    fn a_carried_stolen_journal_is_read_by_name_anywhere() {
+        let state = carrying(false);
+        for action in ["Читаю журнал", "Открываю обгоревший журнал и листаю последние страницы", "Перечитываю журнал при свете костра"] {
+            let read = carried_read(&state, "hero", action).unwrap_or_else(|| panic!("{action}"));
+            assert_eq!(read.item_id, "stolen:ash-journal");
+            assert!(!read.already_read);
+            assert!(read.clue.contains("Редстоуновка"), "{read:?}");
+        }
+        // Не чтение, не та вещь, чужая сумка, слова в кавычках — не этот слой.
+        for action in ["Осматриваю журнал", "Читаю дневник палача", "Говорю Ларсу: «читаю журнал»", "Иду к реке"] {
+            assert!(carried_read(&state, "hero", action).is_none(), "{action}");
+        }
+        assert!(carried_read(&state, "ally", "Читаю журнал").is_none());
+        let command = carried_read_command("hero", &carried_read(&state, "hero", "Читаю журнал").expect("чтение"));
+        assert_eq!(command, json!({ "command_type": "ReadCarriedThing", "actor_id": "hero", "item_id": "stolen:ash-journal" }));
+        // Повтор — короткий ответ с тем, что отряд уже знает.
+        let again = carried_read(&carrying(true), "hero", "Читаю журнал").expect("чтение");
+        assert!(again.already_read);
+        assert!(carried_reread_text(&again).contains("нового там нет"), "{}", carried_reread_text(&again));
+        assert!(carried_read_text("Мирель", &again).starts_with("Мирель раскрывает украденное"));
+    }
+
+    #[test]
+    fn hiding_without_cover_is_answered_only_for_concealment() {
+        // Без карты судить нечем — прежняя проверка.
+        let state = json!({ "players": [{ "id": "hero", "x": 1, "y": 1 }], "scene": {} });
+        assert!(no_cover_text(&state, "hero", &Covert::Conceal).is_none());
+        assert!(no_cover_text(&state, "hero", &Covert::Pocket { item: "Свеча".into(), prop_id: None }).is_none());
     }
 }
