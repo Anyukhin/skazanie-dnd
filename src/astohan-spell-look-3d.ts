@@ -19,6 +19,9 @@ type Stamp = {
   start: number
   end: number
   cell?: boolean
+  flat?: boolean
+  inset?: number
+  verticalStretch?: number
   motion?: Motion
   linger?: boolean
 }
@@ -226,24 +229,40 @@ function stage(cue: SpellAnimationCue, actors: readonly Actor[], map: TacticalMa
     if (!focus) return result
     const maximum = detail === 'full' ? 512 : detail === 'reduced' ? 256 : 128
     const count = Math.min(cells.length, maximum)
+    const wall = cue.spellId === 'wall-of-fire'
+    const entangle = cue.spellId === 'entangle'
+    const silence = cue.spellId === 'silence'
+    const flat = cue.spellId === 'lightning-bolt' || entangle || silence
+    const focusRow = Math.floor(focus.y)
     for (let index = 0; index < count; index += 1) {
       const point = cells[Math.floor(index * cells.length / count)]
       const distance = Math.hypot(point.x - focus.x, point.y - focus.y)
       const delay = Math.min(.18, distance * .017)
       const yaw = Math.atan2(point.x - focus.x, point.y - focus.y)
       const pitch = cue.shape === 'line' || cue.shape === 'cylinder' ? .54 : 0
-      const wall = cue.spellId === 'wall-of-fire'
-      const flat = cue.spellId === 'lightning-bolt' || cue.spellId === 'entangle' || cue.spellId === 'silence'
       const cellScale = wall ? 1.54 : flat ? 1.62 : 1.3
-      body.push(stamp(visualPoint(map, point, undefined, wall ? .62 : .34), { cell: true, start: .08 + delay, scale: cellScale, pitch, yaw }))
-      if (flat) {
-        body[body.length - 1].from.y = wall ? .62 : .08
-        body[body.length - 1].pitch = 0
-        body[body.length - 1].yaw = 0
-      }
-      traces.push(residue(visualPoint(map, point, undefined, wall ? .22 : .16), {
-        cell: true, start: .49 + delay * .5, scale: wall ? 1.38 : flat ? 1.28 : 1.16, yaw, linger: wall || cue.spellId === 'silence',
+      const flatYaw = (entangle && (point.x + point.y) % 2) || (silence && point.y % 2) ? UPRIGHT : 0
+      let inset: number | undefined
+      if (entangle) inset = .84
+      else if (silence && Math.abs(point.y - focusRow) % 3 === 1) inset = .42
+      body.push(stamp(visualPoint(map, point, undefined, flat ? .10 : wall ? .62 : .34), {
+        cell: true, flat, inset, start: .08 + delay, scale: cellScale,
+        pitch: flat ? 0 : pitch, yaw: flat ? flatYaw : yaw,
       }))
+      let residueYaw = yaw
+      if (wall) residueYaw = .66
+      else if (silence) residueYaw = UPRIGHT
+      traces.push(residue(visualPoint(map, point, undefined, wall ? .70 : .16), {
+        cell: true, flat: silence, start: silence ? .75 : .49 + delay * .5, scale: wall ? 1.38 : flat ? 1.28 : 1.16,
+        yaw: residueYaw, pitch: wall ? UPRIGHT : 0, verticalStretch: wall ? 2.1 : undefined,
+        linger: wall || silence,
+      }))
+      // Угли остаются у основания уже после того, как поднялись языки пламени.
+      if (wall && count + index < maximum) {
+        traces.push(residue(visualPoint(map, point, undefined, .12), {
+          cell: true, flat: true, start: .76 + delay * .25, scale: 1.25, linger: true,
+        }))
+      }
     }
     return result
   }
@@ -335,10 +354,12 @@ function ink(strokes: readonly SpellLookStroke[], primary: string, accent: strin
   const highlight = new THREE.Color(accent)
   const outline = main.clone().multiplyScalar(.24)
   let radius = .01
+  let planarExtent = .01
   const vertex = (x: number, y: number, z: number, color: THREE.Color) => {
     vertices.push(x, y, z)
     colors.push(color.r, color.g, color.b)
     radius = Math.max(radius, Math.hypot(x, y, z))
+    planarExtent = Math.max(planarExtent, Math.abs(x), Math.abs(z))
   }
   const edge = (ax: number, az: number, bx: number, bz: number, width: number, y: number, color: THREE.Color) => {
     const dx = bx - ax, dz = bz - az
@@ -374,13 +395,14 @@ function ink(strokes: readonly SpellLookStroke[], primary: string, accent: strin
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3))
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
-  return { geometry, radius }
+  return { geometry, radius, planarExtent }
+}
+
+function solid(points: readonly SpellLookPoint[], accent = false): SpellLookStroke {
+  return { points, closed: true, fill: true, accent }
 }
 
 function burstCellStrokes(spellId: string): readonly SpellLookStroke[] | undefined {
-  const solid = (points: SpellLookPoint[], accent = false): SpellLookStroke => ({
-    points, closed: true, fill: true, accent,
-  })
   if (spellId === 'thunderwave') {
     return [
       solid([[-.48, -.14], [-.38, -.34], [-.18, -.46], [.18, -.46], [.38, -.34], [.48, -.14],
@@ -398,23 +420,23 @@ function burstCellStrokes(spellId: string): readonly SpellLookStroke[] | undefin
   }
   if (spellId === 'lightning-bolt') {
     return [
-      solid([[-.48, -.32], [-.20, -.48], [.48, .28], [.48, .48], [.20, .48], [-.48, -.28]]),
-      { points: [[-.42, -.24], [-.06, -.04], [.36, .34]], accent: true, width: .15 },
+      solid([[-.49, -.49], [.19, -.49], [.25, -.23], [.49, .01],
+        [.49, .49], [-.19, .49], [-.25, .23], [-.49, -.01]]),
+      { points: [[-.39, -.34], [-.10, -.08], [.02, -.23], [.25, .03], [.39, -.08]], accent: true, width: .15 },
     ]
   }
   if (spellId === 'entangle') {
     return [
-      solid([[-.48, -.18], [-.18, -.18], [-.18, -.48], [.18, -.48], [.18, -.18],
-        [.48, -.18], [.48, .18], [.18, .18], [.18, .48], [-.18, .48], [-.18, .18], [-.48, .18]]),
-      solid([[-.44, -.34], [-.25, -.44], [-.34, -.25]], true),
-      solid([[.32, .25], [.44, .35], [.35, .44]], true),
+      solid([[-.49, -.49], [.49, -.49], [.49, -.06], [-.06, -.06], [-.06, .49], [-.49, .49]]),
+      { points: [[-.43, -.02], [-.25, .12], [-.04, .05], [.15, .23]], accent: true, width: .14 },
+      { points: [[.08, -.43], [.22, -.25], [.14, -.04], [.33, .13]], width: .11 },
     ]
   }
   if (spellId === 'silence') {
     return [
-      solid([[-.46, -.40], [-.30, -.46], [.46, .30], [.40, .46], [-.30, -.30]]),
-      solid([[-.46, .40], [-.40, .46], [.46, -.30], [.30, -.46], [-.30, .30]]),
-      { points: [[-.38, 0], [.38, 0]], accent: true, width: .18 },
+      solid([[-.49, -.09], [-.33, -.41], [.16, -.49], [.47, -.30],
+        [.49, .10], [.28, .42], [-.11, .49], [-.41, .29]]),
+      { points: [[-.39, -.34], [.39, .34]], accent: true, width: .13 },
     ]
   }
   if (spellId === 'wall-of-fire') {
@@ -425,6 +447,31 @@ function burstCellStrokes(spellId: string): readonly SpellLookStroke[] | undefin
     ]
   }
   return undefined
+}
+
+function shapedResidue(id: string, original: readonly SpellLookStroke[]): readonly SpellLookStroke[] {
+  if (id === 'wall-of-fire') {
+    return [
+      solid([[-.49, .43], [-.49, -.42], [-.36, -.49], [-.17, -.42], [.04, -.49],
+        [.28, -.43], [.49, -.49], [.49, .43], [.15, .48], [-.20, .44]], true),
+      { points: [[-.40, .21], [-.15, .03], [.10, .13], [.32, -.15]], width: .14 },
+    ]
+  }
+  if (id === 'silence') {
+    return [
+      solid([[-.49, -.41], [.49, -.41], [.49, -.07], [-.49, -.13]]),
+      solid([[-.49, .10], [.49, .18], [.49, .42], [-.49, .42]]),
+      { points: [[-.42, -.24], [.42, -.20]], accent: true, width: .09 },
+    ]
+  }
+  if (id === 'banishment') {
+    return [
+      solid([[-.72, -.65], [-.12, -.72], [.70, -.42], [.55, .43], [.18, .69],
+        [-.61, .52], [-.75, .10]]),
+      ...original,
+    ]
+  }
+  return original
 }
 
 function fogScale(map: TacticalMap, point: THREE.Vector3, radius: number, withinCell?: boolean) {
@@ -460,6 +507,7 @@ export function createAstohanSpellLook3D(cue: SpellAnimationCue, actors: readonl
   const primary = look.primary ?? palette.primary
   const accent = look.accent ?? palette.secondary
   const group = new THREE.Group()
+  if (id === 'silence' && cue.kind === 'burst') group.userData.ownsAreaSurface = true
   group.visible = false
   const pose = new THREE.Object3D()
   const still = combatAnimationUsesReducedMotion(cue)
@@ -467,7 +515,9 @@ export function createAstohanSpellLook3D(cue: SpellAnimationCue, actors: readonl
   const span = look.span ?? 1.56
   const batch = (strokes: readonly SpellLookStroke[], stamps: Stamp[], isResidue: boolean) => {
     if (!stamps.length || !strokes.length) return null
-    const { geometry, radius } = ink(strokes, primary, accent, detail)
+    const bodyColor = id === 'lightning-bolt' && !isResidue ? '#39425e' : primary
+    const front = isResidue && id === 'wall-of-fire' ? '#fff0bf' : accent
+    const { geometry, radius, planarExtent } = ink(strokes, id === 'silence' ? '#353c50' : bodyColor, front, detail)
     const material = new THREE.MeshBasicMaterial({
       vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, toneMapped: false,
     })
@@ -478,10 +528,17 @@ export function createAstohanSpellLook3D(cue: SpellAnimationCue, actors: readonl
     mesh.visible = false
     mesh.renderOrder = isResidue ? 2 : 3
     group.add(mesh)
-    return { geometry, radius, material, mesh, stamps, isResidue }
+    return { geometry, radius, planarExtent, material, mesh, stamps, isResidue }
   }
   const burstStrokes = cue.kind === 'burst' ? burstCellStrokes(id) : undefined
-  const layers = [batch(burstStrokes ?? look.strokes, stages.body, false), batch(look.residue, stages.residue, true)]
+  const riftStrokes = id === 'banishment' ? [
+    solid([[-.71, -.77], [.56, -.72], [.88, -.33], [.72, .47], [.24, .79], [-.59, .76], [-.88, .29], [-.82, -.40]]),
+    ...look.strokes,
+  ] : look.strokes
+  const layers = [
+    batch(burstStrokes ?? riftStrokes, stages.body, false),
+    batch(shapedResidue(id, look.residue), stages.residue, true),
+  ]
   return {
     group,
     update(progressValue: number) {
@@ -492,15 +549,14 @@ export function createAstohanSpellLook3D(cue: SpellAnimationCue, actors: readonl
       let visible = false
       for (const layer of layers) {
         if (!layer) continue
-        const { mesh, material, radius, isResidue } = layer
+        const { mesh, material, radius, planarExtent, isResidue } = layer
         let count = 0
         const baseOpacity = isResidue
           ? .94 * ease((progress - .44) / .14) * (1 - ease((progress - .85) / .15))
           : Math.max(frame.opacity, .77 * ease(progress / .16) * (1 - ease((progress - .7) / .25)))
+        const lingerOpacity = (id === 'wall-of-fire' ? 1 : .78) * (1 - ease((progress - .98) / .02))
         for (const value of layer.stamps) {
-          const opacity = isResidue && value.linger
-            ? .78 * (1 - ease((progress - .98) / .02))
-            : baseOpacity
+          const opacity = isResidue && value.linger ? lingerOpacity : baseOpacity
           if (progress <= value.start || progress >= value.end || opacity < .015) continue
           const t = clamp((progress - value.start) / (value.end - value.start))
           const phase = still ? .7 : t
@@ -525,22 +581,23 @@ export function createAstohanSpellLook3D(cue: SpellAnimationCue, actors: readonl
             if (motion === 'veil') { pitch += phase * -.46; yaw += phase * .55; pose.position.y += phase * .6 }
             if (motion === 'descend') { sx = .74 + phase * .16; sz = 1.5 - phase * .3 }
           } else if (motion === 'rift' || motion === 'descend') sz = 1.32
+          sz *= value.verticalStretch ?? 1
           const intro = still ? 1 : Math.min(1, .35 + ease(t / .22) * .65)
           const size = (span * .5 / radius) * value.scale * intro * (isResidue ? 1 : Math.max(.74, frame.scale))
           if (!isResidue && !value.cell && !motion) pose.position.y += frame.rise * .54
-          if (!isResidue && !motion) yaw += frame.rotation * .53
+          if (!isResidue && !motion && !value.flat) yaw += frame.rotation * .53
           // У стоячей плоскости большая часть длины уходит вверх, а не за край клетки.
-          const extent = size * radius * Math.max(sx, Math.hypot(Math.cos(pitch) * sz, Math.sin(pitch) * sy))
-          const fit = fogScale(map, pose.position, extent, value.cell)
+          const extent = value.flat ? size * planarExtent
+            : size * radius * Math.max(sx, Math.hypot(Math.cos(pitch) * sz, Math.sin(pitch) * sy))
+          const fit = fogScale(map, pose.position, extent, value.cell) * (value.inset ?? 1)
           if (fit < .035) continue
           pose.rotation.set(pitch, yaw % TAU, 0, 'YXZ')
           pose.scale.set(size * sx * fit, size * sy * fit, size * sz * fit)
           pose.updateMatrix()
           mesh.setMatrixAt(count++, pose.matrix)
         }
-        const lingerOpacity = isResidue && layer.stamps.some((stamp) => stamp.linger)
-          ? .78 * (1 - ease((progress - .98) / .02)) : 0
-        material.opacity = Math.max(baseOpacity, lingerOpacity)
+        material.opacity = isResidue && layer.stamps.some((stamp) => stamp.linger)
+          ? Math.max(baseOpacity, lingerOpacity) : baseOpacity
         mesh.count = count
         mesh.visible = count > 0
         if (count) mesh.instanceMatrix.needsUpdate = true

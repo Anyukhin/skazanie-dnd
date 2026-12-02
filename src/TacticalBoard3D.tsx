@@ -1221,6 +1221,7 @@ export default function TacticalBoard3D(props: Props) {
         context.clearRect(0, 0, spell.canvas.width, spell.canvas.height)
         const primaryVolume = active.effect?.group.userData.astohanPrimary === true
         const authoredFloor = primaryVolume
+          && active.effect?.group.userData.ownsAreaSurface !== true
           && (cue.kind === 'burst' || (cue.kind === 'aura' && cue.auraType === 'spell'))
         if (current.lab?.effectOff !== true && effectProgress != null && isSpellAnimationCue(cue)
           && (!primaryVolume || authoredFloor)) drawBoardEffects(context, board, [createSpellEffectRenderer(

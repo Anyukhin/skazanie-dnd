@@ -176,6 +176,37 @@ test('объёмный след покрывает точные раскрыты
   }
 })
 
+test('плоские разряды остаются над рельефом и внутри каждой открытой клетки', () => {
+  const cells = [{ x: 6, y: 5 }, { x: 7, y: 5 }]
+  const board = map((value) => {
+    setCell(value, 6, 5, { elevation: 10 })
+    setCell(value, 7, 5, { elevation: 5 })
+  })
+  const cue = cast('lightning-bolt', { payload: { center: cells[0], area_shape: 'line', cells } })
+  const effect = primary(cue, board)
+  assert.ok(effect)
+  effect.update(.72)
+  const [body] = effect.group.children
+  assert.equal(body.count, 2)
+  const matrix = new Matrix4()
+  const vertex = new Vector3()
+  const positions = body.geometry.getAttribute('position')
+  for (let index = 0; index < body.count; ++index) {
+    body.getMatrixAt(index, matrix)
+    const { x, y, z } = new Vector3().setFromMatrixPosition(matrix)
+    const column = Math.floor(x), row = Math.floor(z)
+    assert.equal(row, 5)
+    assert.ok(Math.abs(y - (column === 6 ? 2.1 : 1.1)) < .001, 'печать лежит на высоте своей клетки')
+    assert.ok(Math.abs(matrix.elements[2]) < .001 && Math.abs(matrix.elements[8]) < .001, 'печать не разворачивается')
+    for (let part = 0; part < positions.count; ++part) {
+      vertex.fromBufferAttribute(positions, part).applyMatrix4(matrix)
+      assert.equal(Math.floor(vertex.x), column)
+      assert.equal(Math.floor(vertex.z), row)
+    }
+  }
+  effect.dispose()
+})
+
 test('неподвижный вариант сохраняет форму, а Огненный шар остаётся штатным', () => {
   const board = map()
   const cue = { ...cast('banishment'), motion: 'reduced' }
