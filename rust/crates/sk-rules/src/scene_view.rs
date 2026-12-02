@@ -181,15 +181,57 @@ pub fn last_partner_id(visible_state: &Value, player_id: &str, present: &[String
 /// Собеседники сцены, названные в тексте: имя, первое имя, алиас или роль
 /// (`intent_parser::resolve_present_social_actors` — равные по силе
 /// совпадения остаются все), только те, у кого есть социальная запись.
+///
+/// Обращение по должности (решение владельца Р25): слова роли — поле `role`
+/// и метки профиля (`tags`, русские алиасы должности в данных мира), склонения
+/// — сопоставлением основ того же разбора. Имя старше должности: если равных
+/// совпадений несколько, а имя с заглавной названо только у части из них
+/// («Спрашиваю Орена о короле»: «Король» — первое слово имени Ареса, но в
+/// реплике оно со строчной), остаются названные по имени.
 pub fn named_partner_ids(text_value: &str, visible_state: &Value) -> Vec<String> {
     let social_ids: Vec<String> = social_npcs(visible_state).iter().map(|npc| js::string(npc.get("id"))).collect();
-    let mut named: Vec<String> = sk_story::intent_parser::resolve_present_social_actors(Some(&Value::String(text_value.to_string())), Some(visible_state))
-        .iter()
-        .map(|actor| js::string(actor.get("id")))
-        .filter(|id| social_ids.contains(id))
+    let actors: Vec<Value> = sk_story::intent_parser::resolve_present_social_actors(Some(&Value::String(text_value.to_string())), Some(visible_state))
+        .into_iter()
+        .filter(|actor| social_ids.contains(&js::string(actor.get("id"))))
         .collect();
+    let by_name: Vec<&Value> = if actors.len() > 1 { actors.iter().filter(|actor| named_by_capitalized_name(text_value, actor)).collect() } else { Vec::new() };
+    let chosen: Vec<&Value> = if by_name.is_empty() || by_name.len() == actors.len() { actors.iter().collect() } else { by_name };
+    let mut named: Vec<String> = chosen.iter().map(|actor| js::string(actor.get("id"))).collect();
     named.dedup();
     named
+}
+
+/// Слово с заглавной в тексте — одно из слов имени собеседника в любом падеже.
+fn named_by_capitalized_name(text_value: &str, actor: &Value) -> bool {
+    let name_words: Vec<String> = text::find_all(re!(r"\p{L}+", "gu"), &text::lower(&js::s(actor.get("name"))));
+    text::find_all(re!(r"(?<![\p{L}\p{M}])\p{Lu}\p{Ll}+", "gu"), text_value)
+        .iter()
+        .map(|word| text::lower(word))
+        .any(|word| name_words.iter().any(|part| sk_story::intent_parser::same_name_token(part, &word)))
+}
+
+/// Названные в тексте NPC, которых отряд знает, но которых здесь нет:
+/// имя или слова роли (то же сопоставление, что [`named_partner_ids`]) у
+/// записи социального слоя вне сцены. Пусто — никого такого не названо.
+pub fn named_absent_ids(text_value: &str, visible_state: &Value) -> Vec<String> {
+    let present = talk_partner_ids(visible_state);
+    let known: Vec<Value> = social_npcs(visible_state).iter().filter(|npc| npc.get("visibility").and_then(Value::as_str) != Some("gm_only")).cloned().collect();
+    // Без места сцены разбор считает собеседником каждого.
+    let everywhere = serde_json::json!({ "social": { "npcs": known } });
+    sk_story::intent_parser::resolve_present_social_actors(Some(&Value::String(text_value.to_string())), Some(&everywhere))
+        .iter()
+        .map(|actor| js::string(actor.get("id")))
+        .filter(|id| !id.is_empty() && !present.contains(id))
+        .collect()
+}
+
+/// Кандидаты уточнения «кому именно» (`target_candidates` намерения): имя и
+/// должность каждого названного собеседника, в порядке `ids`.
+pub fn partner_candidates(ids: &[String], visible_state: &Value) -> Vec<Value> {
+    ids.iter()
+        .filter_map(|id| social_npcs(visible_state).iter().find(|npc| js::string(npc.get("id")) == *id))
+        .map(|npc| serde_json::json!({ "id": js::string(npc.get("id")), "name": js::s(npc.get("name")), "role": js::s(npc.get("role")) }))
+        .collect()
 }
 
 /// Ссылка из текста на человека — одна форма на все слои.

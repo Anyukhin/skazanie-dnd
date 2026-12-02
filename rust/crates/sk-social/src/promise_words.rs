@@ -13,10 +13,16 @@
 //! часам: «до заката (через 13 часов)». Сама функция, перенесённая с JS, не
 //! меняется — у обещаний модели и у прежних журналов срок тот же.
 //!
-//! Без срока в словах подсказки нет, и обещание бессрочно
-//! (`deadline_minutes: null`) — как обещание модели с нераспознанной
-//! подсказкой и как письмо курьера без срока: другого срока по умолчанию у
-//! обещаний нет.
+//! Без срока в словах обещание героя получает срок по умолчанию — три дня
+//! мирового времени (решение владельца Р23): подсказка
+//! [`DEFAULT_PROMISE_DUE_HINT`], которую прежняя функция разбирает в
+//! [`DEFAULT_PROMISE_DUE_DAYS`] суток, а собеседник называет срок в ответе
+//! ([`DEFAULT_DUE_REPLY`]). Минута срока считается при записи и лежит в
+//! событии (`NpcPromiseRecorded.payload.promise.deadline_minutes`), поэтому
+//! прежние обещания без срока (`due_hint: ""`, `deadline_minutes: null`) в
+//! записанных журналах при replay остаются бессрочными; эта подсказка в
+//! событии — метка нового правила. Обещание модели с нераспознанной
+//! подсказкой и письмо курьера без срока по-прежнему бессрочны.
 
 use serde_json::Value;
 use sk_core::fancy_regex::Regex;
@@ -41,12 +47,25 @@ pub const NIGHT_MINUTE: i64 = 1_320;
 /// Дней в неделе.
 pub const DAYS_PER_WEEK: i64 = 7;
 
+/// Срок обещания героя, если он не назвал своего (решение владельца Р23):
+/// суток мирового времени от минуты обещания.
+pub const DEFAULT_PROMISE_DUE_DAYS: i64 = 3;
+/// Подсказка срока по умолчанию: прежняя `promise_due_offset_minutes` читает
+/// её как [`DEFAULT_PROMISE_DUE_DAYS`] суток, а ответ «что я обещал» — как
+/// «срок — три дня». В событии она же — метка правила Р23.
+pub const DEFAULT_PROMISE_DUE_HINT: &str = "три дня (через 3 дня)";
+/// Как собеседник называет срок по умолчанию в запасном ответе.
+pub const DEFAULT_DUE_REPLY: &str = "Три дня. Я запомню.";
+
 /// Слова обещания героя: что обещано и подсказка срока (`due_hint` формы
-/// обещания; пустая — бессрочно).
+/// обещания). Без срока в словах — [`DEFAULT_PROMISE_DUE_HINT`] и
+/// `default_due`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HeroPromise {
     pub text: String,
     pub due_hint: String,
+    /// Срок не назван героем: три дня по умолчанию (Р23).
+    pub default_due: bool,
 }
 
 fn fold(value: &str) -> String {
@@ -244,11 +263,15 @@ pub fn promise_due_hint(message: &str, state: &Value) -> String {
 }
 
 /// Обещание героя из реплики: что и к какому сроку. `None` — реплика не
-/// обещание. Имя адресата из начала обещанного убирается.
+/// обещание. Имя адресата из начала обещанного убирается. Срок не назван —
+/// три дня ([`DEFAULT_PROMISE_DUE_HINT`], решение владельца Р23).
 pub fn hero_promise(message: &str, state: &Value, npc_name: &str) -> Option<HeroPromise> {
     let promised = hero_promise_text(message)?;
     let promised = without_addressee(&promised, npc_name);
-    Some(HeroPromise { text: promised, due_hint: promise_due_hint(message, state) })
+    let spoken = promise_due_hint(message, state);
+    let default_due = spoken.is_empty();
+    let due_hint = if default_due { DEFAULT_PROMISE_DUE_HINT.to_string() } else { spoken };
+    Some(HeroPromise { text: promised, due_hint, default_due })
 }
 
 /// Сколько осталось до срока словами: «13 ч», «40 мин», «2 дн 3 ч».

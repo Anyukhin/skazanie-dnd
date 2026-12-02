@@ -492,6 +492,47 @@ pub fn read_promise_list(input: &ReadingInput<'_>) -> Option<String> {
     sk_agents::question_answers::promises_answer(input.message, input.visible_state, input.player_id)
 }
 
+/// Собеседник социального прочтения (обещание, поступок) — по описи сцены
+/// (`sk_rules::scene_view::partner_ref`), одна форма для слоёв.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Partner {
+    /// Назван (именем, должностью или подразумевается) один присутствующий.
+    One(String),
+    /// Назван тот, кого здесь нет.
+    Absent,
+    /// Подходят несколько присутствующих (решение владельца Р25: «стражник»
+    /// при двух стражниках): уточнение с именами.
+    Several(Vec<String>),
+}
+
+/// Поля намерения «кому именно — …» для нескольких подходящих собеседников
+/// (`ambiguous_npc` и `target_candidates`, как у разбора намерения).
+pub fn ambiguous_partner_intent(ids: &[String], visible_state: &Value) -> Value {
+    serde_json::json!({
+        "intent": "social",
+        "targets": [],
+        "missing_information": ["ambiguous_npc"],
+        "requires_clarification": true,
+        "target_candidates": sk_rules::scene_view::partner_candidates(ids, visible_state),
+    })
+}
+
+/// Имя старше должности (Р25): разбор намерения оставил выбор между равными
+/// совпадениями (`ambiguous_npc`: «Спрашиваю Орена о короле» — «король» и
+/// первое слово имени «Король Арес»), но с заглавной назван только один из
+/// них (`scene_view::named_partner_ids`) — он и собеседник.
+pub fn named_over_role(intent: &Value, message: &str, visible_state: &Value) -> Option<String> {
+    let missing = intent.get("missing_information").and_then(Value::as_array)?;
+    if !missing.iter().any(|entry| entry.as_str() == Some("ambiguous_npc")) {
+        return None;
+    }
+    let candidates: Vec<String> = intent.get("target_candidates").and_then(Value::as_array)?.iter().map(|candidate| js::string(candidate.get("id"))).collect();
+    match sk_rules::scene_view::named_partner_ids(message, visible_state).as_slice() {
+        [only] if candidates.contains(only) => Some(only.clone()),
+        _ => None,
+    }
+}
+
 /// Чем кончилось прочтение обещания.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PromiseReading {
@@ -505,6 +546,8 @@ pub enum PromiseReading {
     Passed,
     /// Адресата нет: `true` — назван отсутствующий, `false` — не назван.
     NoAddressee(bool),
+    /// Подходят несколько присутствующих (Р25): уточнение с именами.
+    Several(Vec<String>),
 }
 
 /// Обещание словами (4.4): кому герой даёт слово.
@@ -522,16 +565,18 @@ pub fn read_promise(input: &ReadingInput<'_>, intent: &Value) -> PromiseReading 
     if intent_kind(intent) == "social" && targets_len(intent) > 0 {
         return PromiseReading::Routed;
     }
-    match crate::game_orchestrator::promise_addressee(input.message, input.visible_state, input.player_id) {
-        Ok(npc_id) => PromiseReading::Addressee(npc_id),
-        Err(_) if input.replay || crate::game_orchestrator::speech_to_party_or_air(input.message, input.visible_state, input.player_id, if input.explicit_npc { "explicit" } else { "" }) => PromiseReading::Passed,
-        Err(named_absent) => PromiseReading::NoAddressee(named_absent),
+    let partner = crate::game_orchestrator::promise_addressee(input.message, input.visible_state, input.player_id);
+    match partner {
+        Some(Partner::One(npc_id)) => PromiseReading::Addressee(npc_id),
+        Some(Partner::Several(ids)) => PromiseReading::Several(ids),
+        _ if input.replay || crate::game_orchestrator::speech_to_party_or_air(input.message, input.visible_state, input.player_id, if input.explicit_npc { "explicit" } else { "" }) => PromiseReading::Passed,
+        named_absent => PromiseReading::NoAddressee(named_absent == Some(Partner::Absent)),
     }
 }
 
-/// Социальный поступок словами (3.4): `Some(Some(id))` — собеседник,
-/// `Some(None)` — назван тот, кого рядом нет.
-pub fn read_social_deed(input: &ReadingInput<'_>, intent: &Value) -> Option<Option<String>> {
+/// Социальный поступок словами (3.4) и оскорбление без броска (Р24):
+/// собеседник, отсутствующий или несколько подходящих (Р25).
+pub fn read_social_deed(input: &ReadingInput<'_>, intent: &Value) -> Option<Partner> {
     if input.structured
         || input.explicit_npc
         || input.authored_speech
@@ -614,7 +659,7 @@ pub fn phrase_claims(input: &ReadingInput<'_>, intent: &Value, request_kind: &st
         claims.claim(K::PromiseList);
     }
     match read_promise(input, intent) {
-        PromiseReading::Addressee(_) => claims.claim(K::Promise),
+        PromiseReading::Addressee(_) | PromiseReading::Several(_) => claims.claim(K::Promise),
         PromiseReading::NoAddressee(_) => claims.claim(K::PromiseNoAddressee),
         _ => {}
     }

@@ -25,6 +25,7 @@
 //! не меняются: без новых слов ответ тот же, что у JS.
 
 use std::collections::HashSet;
+use std::sync::LazyLock;
 
 use serde_json::Value;
 use sk_core::fancy_regex::Regex;
@@ -290,6 +291,29 @@ pub fn social_deed_head(message: &str) -> &str {
     }
 }
 
+/// Бранное слово в адрес собеседника — основа, любая форма: «лжец» и
+/// «лжецом», «трус» и «трусом», «свинья» и «свиньёй».
+const INSULT_NOUN: &str = r"(?:лжец|лгун|брехун|трус|свинь|свинот|крыс[аеуыо]|мраз|сволоч|ублюд|дура[кч]|идиот|болван|тупиц|кретин|подон|негодя|мерзав|скотин|урод[аеуыо]?(?![\p{L}\p{M}])|уродом|пидар|пидор|козл|козел|ничтожеств|шавк|падал|холоп|хам(?![\p{L}\p{M}])|хамом|невеж)\p{L}*";
+
+/// Оскорбление словами (решение владельца Р24): «оскорбляю», «обзываю»,
+/// «плюю под ноги», «называю лжецом / трусом / свиньёй» — или прямая брань с
+/// обращением («ты трус!», «Орен, вы лжец»). Без броска: поступок, а не
+/// проверка. Отрицание («не называю его трусом») не считается.
+pub fn insult_words(message: &str) -> bool {
+    let operative = affirmative(message);
+    let verb = re!(r"(?<![\p{L}\p{M}])(?:оскорбля\p{L}*|оскорбил\p{L}*|оскорблю|оскорбить|обзыва\p{L}*|обозвал\p{L}*|обзову|обозвать|облаива\p{L}*|осыпаю\s+бранью|бранюсь|поношу)(?![\p{L}\p{M}])", "iu");
+    let spit = re!(r"(?<![\p{L}\p{M}])(?:плюю|плюнул\p{L}*|плюну|сплевываю|сплюнул\p{L}*|сплюну)[^.!?]{0,30}(?:под\s+ноги|в\s+лицо|в\s+сторону|ему|ей|им|в\s+(?:его|ее|их)\s+сторону)", "iu");
+    static CALLING: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(&text::js_regex_source(&format!(r"(?<![\p{{L}}\p{{M}}])(?:называю|назвал\p{{L}}*|назову|обзываю|величаю|зову)(?![\p{{L}}\p{{M}}])[^.!?]{{0,60}}?(?<![\p{{L}}\p{{M}}]){INSULT_NOUN}"), "iu")).expect("образец брани")
+    });
+    // Прямая брань с обращением — и в кавычках: «Ты трус, король!»
+    static DIRECT: LazyLock<Regex> = LazyLock::new(|| {
+        let epithet = r"(?:просто|всего\s+лишь|жалк\p{L}*|грязн\p{L}*|паршив\p{L}*|подл\p{L}*|стар\p{L}*|трусл\p{L}*|лжив\p{L}*|вонюч\p{L}*|последн\p{L}*)";
+        Regex::new(&text::js_regex_source(&format!(r"(?<![\p{{L}}\p{{M}}])(?<!не\s)(?:ты|вы)(?:\s+{epithet}){{0,2}}\s*[,—–-]?\s*(?<![\p{{L}}\p{{M}}]){INSULT_NOUN}"), "iu")).expect("образец брани с обращением")
+    });
+    text::test(verb, &operative) || text::test(spit, &operative) || text::test(&CALLING, &operative) || text::test(&DIRECT, &fold(message))
+}
+
 /// Политика проверки разговора для свободной реплики: та же, что у
 /// [`crate::npc_social_check::build_npc_social_check_policy`], но навык — по
 /// [`free_reply_social_skill`], а названная сумма подкупа под Убеждение
@@ -355,6 +379,31 @@ pub mod relationship_shift {
     pub const INTIMIDATION_FAILURE: i64 = -15;
     /// Раскрытый обман (провал Обмана).
     pub const DECEPTION_EXPOSED: i64 = -15;
+    /// Оскорбление словами (решение владельца Р24): без броска, столько же,
+    /// сколько отвергнутая взятка — «неподкупный оскорблён».
+    pub const INSULTED: i64 = BRIBE_REFUSED;
+}
+
+/// Социальный поступок без броска, который сервер пишет в разговор
+/// (`conversation.deed` команды `RecordNpcSocialTurn`).
+pub mod conversation_deed {
+    /// Оскорбление присутствующего собеседника (решение владельца Р24).
+    pub const INSULT: &str = "insult";
+    /// Все поступки — граница правил разговора.
+    pub const ALL: [&str; 1] = [INSULT];
+}
+
+/// Сдвиг отношения от поступка без броска в разговоре: оскорбление —
+/// [`relationship_shift::INSULTED`]. Иного поступка нет — `None`.
+pub fn conversation_deed_relationship_delta(conversation: &Value) -> Option<i64> {
+    is_str(conversation.get("deed"), conversation_deed::INSULT).then_some(relationship_shift::INSULTED)
+}
+
+/// Холодный ответ запасного рассказчика на оскорбление (Р24): без броска,
+/// отказ с зацепкой — что вернёт разговор (AGENTS.md §5).
+pub fn insult_reply(name: &str) -> String {
+    let who = if name.is_empty() { "Собеседник" } else { name };
+    format!("{who} отвечает ледяным тоном: «Я это запомню. Хочешь говорить дальше — начни с извинения.»")
 }
 
 /// Сдвиг СЛ проверки разговора от того, что собеседник помнит о герое (план
@@ -379,6 +428,8 @@ pub mod memory_dc_shift {
     pub const BRIBE_REFUSED: i64 = 2;
     /// Проваленная угроза: следующее Запугивание — его уже не боятся.
     pub const THREAT_FAILED: i64 = 2;
+    /// Оскорбление (Р24): Убеждение и Обман, как кража у него на глазах.
+    pub const INSULTED: i64 = 2;
     /// Отряд в розыске там, где живёт страж или законопослушный NPC: за
     /// каждую ступень розыска — Убеждение и Обман.
     pub const WANTED_PER_LEVEL: i64 = 1;
