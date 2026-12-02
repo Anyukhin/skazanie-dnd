@@ -3,7 +3,7 @@
 // Р18: «прячусь» на виду, когда рядом нечем укрыться, — ответ без броска и без
 // цены: «здесь негде укрыться» и где ближайшее укрытие. У укрытия — прежняя
 // проверка Скрытности. Р19: украденный журнал уходит с карты у всех, поиск на
-// месте его больше не находит, а прочитать его можно где угодно — один
+// месте его больше не находит, а прочитать его можно в другом месте — один
 // раз, тем же фактом находки, что при осмотре. Повтор ключа и перезапуск
 // сходятся. Кости: у Мирель каждая d20 — 20, у Борена — 1.
 import assert from 'node:assert/strict'
@@ -50,7 +50,7 @@ async function setup(t, code) {
     sessionCode: code, partyMemberIds: state.partyMemberIds, players: state.players, activePlayerId: 'mirel',
     ruleset_id: state.ruleset_id, ruleset_version: state.ruleset_version, enabled_rule_packs: state.enabled_rule_packs,
     campaignConcept: state.campaignConcept, adventure: state.adventure, worldMemory: state.worldMemory, social: state.social,
-    scene: state.scene, mechanics: state.mechanics,
+    worldMap: state.worldMap, scene: state.scene, mechanics: state.mechanics,
   } })
   const clients = {
     admin,
@@ -73,6 +73,18 @@ async function setup(t, code) {
   const journal = async () => (await readJournal(server, code)).events
   const scenario = await campaignScenario(state)
   return { server, clients, act, room, journal, scenario }
+}
+
+const STORMBERG = 'astohan-stormberg'
+
+/** Переход после голоса ставит сервер: ждём его в комнате. */
+async function waitFor(read, check, { timeoutMs = runnerTimeout(15_000) } = {}) {
+  const until = Date.now() + timeoutMs
+  for (;;) {
+    const view = await read()
+    if (check(view) || Date.now() > until) return view
+    await new Promise((done) => setTimeout(done, 100))
+  }
 }
 
 const ofType = (events, type) => (events ?? []).filter((event) => event.event_type === type)
@@ -117,7 +129,7 @@ test('«прячусь» на виду: без укрытия — ответ б�
   await check()
 })
 
-test('краденый журнал уходит с карты у всех, поиск его больше не находит, а прочесть его можно один раз', { timeout: runnerTimeout(240_000) }, async (t) => {
+test('краденый журнал уходит с карты у всех, поиск его не находит, а прочесть его можно в Штормберге один раз', { timeout: runnerTimeout(240_000) }, async (t) => {
   const code = 'STOLEN-ASH-JOURNAL'
   const { server, clients, act, room, journal, scenario } = await setup(t, code)
   const journalFact = await scenarioClueFactId(scenario, 'ash-journal')
@@ -156,9 +168,23 @@ test('краденый журнал уходит с карты у всех, по
   assert.ok(found.length > 0, 'остальные тайны заставы находятся')
   assert.ok(!found.includes(journalFact), 'унесённый журнал поиском не находится')
 
-  // Читать можно где угодно: место чтения правило не проверяет (в другом
-  // месте — `sk-rules/tests/cover_and_stolen_things.rs`); переход между
-  // местами по HTTP — голосование отряда, здесь он не нужен.
+  // Отряд голосует за дорогу назад в Штормберг — журнал читают уже там.
+  const view = await room('mirel')
+  const named = (id) => view.worldMap.locations.find((entry) => entry.id === id).name
+  expectStatus(await clients.mirel.post('/api/narrate', {
+    campaignId: code, actor_id: 'mirel', idempotency_key: 'travel-offer',
+    action: `[ГЛОБАЛЬНАЯ КАРТА] [destination_location_id=${encodeURIComponent(STORMBERG)}] Отряд предлагает отправиться из «${named(LOCATION)}» в «${named(STORMBERG)}». Выбранный путь: ${named(LOCATION)} → ${named(STORMBERG)}.`,
+  }))
+  const vote = (await room('mirel')).agentInteraction
+  assert.equal(vote?.status, 'open', 'дорогу решает голосование отряда')
+  for (const hero of ['mirel', 'boren']) {
+    const path = `/api/campaigns/${code}/party-decisions/${encodeURIComponent(vote.id)}/votes`
+    const reply = expectStatus(await clients[hero].post(path, { actor_id: hero, option_id: vote.options[0].id, idempotency_key: `vote-${hero}` }))
+    if (reply.state?.agentInteraction?.status !== 'open') break
+  }
+  const arrived = await waitFor(() => room('mirel'), (state) => state.scene?.location_id === STORMBERG)
+  assert.equal(arrived.scene.location_id, STORMBERG, 'отряд в Штормберге')
+  assert.ok(!arrived.mechanics?.combat?.active, 'в Штормберге не бой')
 
   // Без своей вещи чтение ничего не открывает: журнал в сумке Мирель, а тема
   // заявки унесённую улику на месте не находит.
