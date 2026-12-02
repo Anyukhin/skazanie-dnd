@@ -117,6 +117,11 @@ fn on_topic_success_tells_the_secret_once() {
         topic_secret_turn(&after, OREN, Some(&insight), "Слежу за Ореном, когда спрашиваю о печати на пепле", false),
         Some(TopicTurn::Secret(SecretTurn::Withholds { topic: "чешуя с печатью на пепле".into() }))
     );
+    // Проницательность не о тайне — как прежде, тема первой недоговорённой.
+    assert_eq!(
+        topic_secret_turn(&after, OREN, Some(&insight), "Слежу за Ореном, не врёт ли он", false),
+        Some(TopicTurn::Secret(SecretTurn::Withholds { topic: "вырванная страница журнала похода на Вулканиса".into() }))
+    );
 }
 
 #[test]

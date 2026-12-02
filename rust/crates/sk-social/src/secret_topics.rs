@@ -132,12 +132,13 @@ pub enum TopicTurn {
 /// Исход удачной проверки для тайн хранителя (Р21):
 ///
 /// - реплика о теме тайны, которую он может назвать, — тайна;
-/// - реплика о теме запертой авторской правды или тайны, которой не открывает
-///   этот навык, — прежний ответ: удачная Проницательность слышит
-///   недоговорённое, нажим ничего не добавляет;
-/// - реплика не о тайне — зацепка о первой тайне, которую он может назвать
-///   (сперва те, что открывает проверка, затем авторские правды);
-/// - тайн нет — удачная Проницательность слышит, что скрывать нечего.
+/// - удачная Проницательность без открытой тайны — как прежде: тема
+///   недоговорённого (о чём спросили, иначе первая тайна), а тайн нет —
+///   «ничего не скрывает»;
+/// - нажим (Убеждение, Запугивание, Обман) о теме запертой авторской правды —
+///   ничего сверх ответа;
+/// - нажим не о тайне — зацепка о первой тайне, которую он может назвать
+///   (сперва те, что открывает проверка, затем авторские правды).
 ///
 /// Провал — `None`. `hides_other` — у собеседника есть иные непрозвучавшие
 /// секреты ведущего (не сценария): тогда «ничего не скрывает» не говорится.
@@ -147,27 +148,25 @@ pub fn topic_secret_turn(state: &Value, npc_id: &str, check: Option<&Value>, mes
     }
     let skill = successful_skill(check, npc_id)?;
     let secrets = topical_secrets(state, npc_id);
-    let insight = skill == "insight";
-    if let Some(asked) = secrets.iter().find(|secret| secret.asked(message)) {
-        return (insight && !asked.held.topic.is_empty()).then(|| TopicTurn::Secret(SecretTurn::Withholds { topic: asked.held.topic.clone() }));
+    let asked = secrets.iter().find(|secret| secret.asked(message));
+    // Проницательность читает человека, а не спрашивает: её удача, как прежде,
+    // слышит тему недоговорённого — это и есть её зацепка.
+    if skill == "insight" {
+        return match asked.or(secrets.first()) {
+            Some(secret) if !secret.held.topic.is_empty() => Some(TopicTurn::Secret(SecretTurn::Withholds { topic: secret.held.topic.clone() })),
+            Some(_) => None,
+            None if hides_other => None,
+            None => Some(TopicTurn::Secret(SecretTurn::NothingHidden)),
+        };
     }
-    let lead = secrets
+    if asked.is_some() {
+        return None;
+    }
+    secrets
         .iter()
         .filter(|secret| secret.tellable && !secret.lead.is_empty())
         .min_by_key(|secret| secret.authored())
-        .map(|secret| TopicTurn::Lead { clue_id: secret.held.clue_id.clone(), lead: secret.lead.clone() });
-    if lead.is_some() {
-        return lead;
-    }
-    if !insight {
-        return None;
-    }
-    match secrets.first() {
-        Some(secret) if !secret.held.topic.is_empty() => Some(TopicTurn::Secret(SecretTurn::Withholds { topic: secret.held.topic.clone() })),
-        Some(_) => None,
-        None if hides_other => None,
-        None => Some(TopicTurn::Secret(SecretTurn::NothingHidden)),
-    }
+        .map(|secret| TopicTurn::Lead { clue_id: secret.held.clue_id.clone(), lead: secret.lead.clone() })
 }
 
 /// Есть ли у собеседника непрозвучавший секрет ведущего вне сценария.

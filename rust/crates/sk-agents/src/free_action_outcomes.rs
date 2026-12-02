@@ -213,6 +213,66 @@ pub fn scene_record_command(state: &Value, skill: &str, source_event_id: &str) -
     scene_record_secret(state, skill).map(|secret| sk_memory::world_memory::secret_discovery_command(secret, source_event_id))
 }
 
+/// Наблюдение косвенным навыком (решение владельца Р22): что видит герой у
+/// улики места, когда его навык её не открывает, и куда смотреть дальше.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SceneObservation {
+    /// Id тайны сценария, к которой ведёт наблюдение.
+    pub clue_id: String,
+    /// Что видит герой — без вывода.
+    pub text: String,
+    /// Зацепка: «Стоит осмотреть …», «стоит расспросить …».
+    pub lead: String,
+}
+
+impl SceneObservation {
+    /// Деталь исхода для рассказа: наблюдение и зацепка.
+    pub fn detail(&self) -> String {
+        if self.lead.is_empty() {
+            self.text.clone()
+        } else {
+            format!("{} {}", self.text, self.lead)
+        }
+    }
+}
+
+/// Наблюдение удачного осмотра косвенным навыком (Р22). Полную улику даёт
+/// прямой способ — навык из `skills` улики или родственный ему обыск
+/// ([`scene_record_secret`]); удача другого навыка у ненайденной улики этого
+/// места даёт её наблюдение (`observations` в данных сценария), а находкой
+/// улику не делает. `None` — запись сцены есть, наблюдения для навыка нет или
+/// заявка — не осмотр (воспоминание, след): тогда прежний ответ.
+pub fn scene_observation(state: &Value, skill: &str, request: Option<RecordRequest>) -> Option<SceneObservation> {
+    let skill = skill.replace('_', "-");
+    if request != Some(RecordRequest::Search) || !sk_scenario::clue_topics::OBSERVATION_SKILLS.contains(&skill.as_str()) || sk_core::game::combat_active(state) {
+        return None;
+    }
+    sk_scenario::campaign_scenario::campaign_scenario(state)?;
+    if scene_record_secret(state, &skill).is_some() {
+        return None;
+    }
+    let location_id = sk_scenario::campaign_scenario::scenario_location_id(state);
+    let found = sk_scenario::campaign_scenario::scenario_found_clue_ids(state);
+    let facts = state.get("worldMemory").and_then(|memory| memory.get("facts")).and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
+    sk_scenario::campaign_scenario::scenario_secrets_for(state, &location_id).iter().find_map(|secret| {
+        let clue_id = js::s(secret.get("clue_id"));
+        let fact_id = js::s(secret.get("fact_id"));
+        if found.contains(&clue_id) || !facts.iter().any(|fact| js::s(fact.get("id")) == fact_id && js::s(fact.get("predicate")) == "gm_secret" && js::s(fact.get("status")) == "active") {
+            return None;
+        }
+        let observation = sk_scenario::clue_topics::scenario_clue_observation(state, &clue_id, &skill)?;
+        Some(SceneObservation { clue_id, text: observation.text, lead: observation.lead })
+    })
+}
+
+/// Открывают ли команды находки улику сценария: факт, заменяющий её тайну.
+pub fn reveals_scenario_clue(commands: &[Value]) -> bool {
+    commands.iter().any(|command| {
+        js::s(command.get("command_type")) == "RecordWorldFact"
+            && js::s(command.get("fact").and_then(|fact| fact.get("supersedes_fact_id"))).starts_with("fact:secret:scenario:")
+    })
+}
+
 /// Ответ до броска, когда записей сцены для этого способа не осталось.
 pub fn nothing_left_text(request: RecordRequest, hero_name: &str, place: &str) -> String {
     let hero = clean(hero_name, 80);

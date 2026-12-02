@@ -5688,9 +5688,18 @@ impl GameOrchestrator {
             }
         };
         let discovery_skill = DISCOVERY_SKILLS.contains(&skill.as_str());
+        // Решение владельца Р22: удача косвенного навыка — наблюдение и зацепка, а не улика.
+        let observation = if succeeded && discovery_skill && discovery_commit.is_none() {
+            outcomes::scene_observation(&committed_state, &skill, record_request).filter(|_| {
+                let input = json!({ "checkEvent": check_event, "skill": skill, "actionText": message, "skillLabel": "", "successDetail": details.success_detail, "surfaceDetail": details.surface_detail });
+                !outcomes::reveals_scenario_clue(&free_action_discovery_commands(&committed_state, &input))
+            })
+        } else {
+            None
+        };
         let outcome_detail = if succeeded {
             if discovery_skill {
-                String::new()
+                observation.as_ref().map(outcomes::SceneObservation::detail).unwrap_or_default()
             } else {
                 details.success_detail.clone()
             }
