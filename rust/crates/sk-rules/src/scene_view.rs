@@ -621,6 +621,55 @@ mod tests {
         assert_eq!(nearby_line(&["Орен Фаль".into()], &["Огр".into()]), "Рядом: Орен Фаль. На виду враги: Огр.");
     }
 
+    /// Зал Штормберга: король, маршал, архивист и двое стражников.
+    fn stormberg() -> Value {
+        let npc = |id: &str, name: &str, role: &str, tags: Value| json!({ "id": id, "name": name, "role": role, "tags": tags, "location": "Штормберг", "visibility": "party" });
+        json!({
+            "scene": { "location": "Штормберг" },
+            "social": {
+                "npcs": [
+                    npc("ares", "Король Арес", "король Валедора и прославленный драконоборец", json!(["king", "драконоборец"])),
+                    npc("ivara", "Маршал Ивара Тейн", "командующая гарнизоном Штормберга", json!(["marshal", "командующая", "командующую", "командующей", "командующему"])),
+                    npc("oren", "Орен Фаль", "хранитель Архива Сломанного Клыка", json!(["archivist", "архивист"])),
+                    npc("bran", "Бран Кольт", "стражник галереи", json!(["guard"])),
+                    npc("tora", "Тора Вейл", "стражник галереи", json!(["guard"])),
+                    { "id": "lars", "name": "Ларс", "role": "перевозчик", "location": "Митглайд", "visibility": "party" },
+                ],
+                "conversations": [],
+            },
+        })
+    }
+
+    #[test]
+    fn partners_are_named_by_role_and_a_name_beats_a_role() {
+        // Решение владельца Р25: слова должности — из `role` и меток данных.
+        let state = stormberg();
+        let named = |text: &str| named_partner_ids(text, &state);
+        assert_eq!(named("Спрашиваю короля о награде"), vec!["ares".to_string()]);
+        assert_eq!(named("Обещаю маршалу вернуться"), vec!["ivara".to_string()]);
+        assert_eq!(named("Докладываю командующей"), vec!["ivara".to_string()]);
+        assert_eq!(named("Называю архивиста лжецом"), vec!["oren".to_string()]);
+        assert_eq!(named("Говорю хранителю архива"), vec!["oren".to_string()]);
+        assert_eq!(named("Кланяюсь драконоборцу"), vec!["ares".to_string()]);
+        // Двое с одной должностью — оба.
+        assert_eq!(named("Спрашиваю стражника о дороге"), vec!["bran".to_string(), "tora".to_string()]);
+        assert_eq!(partner_ref("Спрашиваю стражника о дороге", &state, "hero", ReferenceCues::default()), PersonRef::Several(vec!["bran".into(), "tora".into()]));
+        // Имя старше должности: «король» со строчной — тема.
+        assert_eq!(named("Спрашиваю Орена о короле"), vec!["oren".to_string()]);
+        assert_eq!(named("Спрашиваю Брана о дороге"), vec!["bran".to_string()]);
+        let candidates = partner_candidates(&["bran".into(), "tora".into()], &state);
+        assert_eq!(candidates[0]["name"], "Бран Кольт");
+        assert_eq!(candidates[1]["role"], "стражник галереи");
+    }
+
+    #[test]
+    fn a_known_npc_elsewhere_is_named_absent() {
+        let state = stormberg();
+        assert_eq!(named_absent_ids("Ларсу", &state), vec!["lars".to_string()]);
+        assert!(named_absent_ids("королю", &state).is_empty(), "король здесь");
+        assert!(named_absent_ids("стражу", &state).is_empty());
+    }
+
     #[test]
     fn pronouns_point_at_a_partner() {
         assert!(mentions_partner_pronoun("Хватаю его за ворот"));

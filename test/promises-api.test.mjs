@@ -9,7 +9,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { createCampaignState, normalizeCampaignState } from './kit/fixtures.mjs'
-import { addPlayer, createCampaign, expectStatus, setupAdmin, startTestServer } from './kit/http.mjs'
+import { addPlayer, createCampaign, expectStatus, sendCommand, setupAdmin, startTestServer } from './kit/http.mjs'
 import { readJournal } from './kit/journal.mjs'
 import { runnerTimeout } from './shared-runner-timeout.mjs'
 
@@ -27,17 +27,18 @@ const DICE = { format: 'skazanie.test-dice/1', rules: [{ actor: '^lucky$', sides
 const ofType = (events, type) => (events ?? []).filter((event) => event.event_type === type)
 const socialCheck = (events) => ofType(events, 'AbilityCheckResolved').find((event) => event.payload?.social_check)
 
-/** Кампания в Штормберге, по аккаунту на героя. */
-async function table(t, code) {
+/** Кампания в Штормберге, по аккаунту на героя; `prepare` правит состояние до создания. */
+async function table(t, code, prepare = () => {}) {
   const server = await startTestServer(t, { dice: DICE, storagePrefix: 'skazanie-promises-' })
   const { client: admin } = await setupAdmin(server)
   const state = await normalizeCampaignState(await createCampaignState({ code, worldTemplateId: 'astohan-plains', rulesetId: 'dnd_5e_2014', players: HEROES, campaignMode: 'adventure' }))
+  prepare(state)
   await createCampaign(admin, { code, state: { ...state, locationMaps: undefined, messages: [], battleLog: [] } })
   const players = Object.fromEntries(await Promise.all(['lucky', 'unlucky'].map(async (id) => [id, (await addPlayer(server, admin, code, { heroIds: [id] })).client])))
   const say = async (actor, action, key, extra = {}) => expectStatus(await players[actor].post('/api/narrate', { campaign_id: code, actor_id: actor, action, idempotency_key: key, ...extra }))
   const journal = (options) => readJournal(server, code, options)
   const promisesIn = async () => ofType((await journal()).events, 'NpcPromiseRecorded').map((event) => event.payload.promise)
-  return { server, say, journal, promisesIn }
+  return { server, admin, say, journal, promisesIn }
 }
 
 test('обещания словами: два обещания со сроком, повтор не дублирует, «что я обещал» после перезапуска', { timeout: runnerTimeout(240_000) }, async (t) => {
@@ -163,4 +164,47 @@ test('обещание и поступок 3.4 в одной реплике: п�
   const state = (await journal()).state
   assert.ok(state.social.promises.every((promise) => promise.status === 'open'), JSON.stringify(state.social.promises.map((promise) => promise.status)))
   assert.deepEqual(ofType((await journal()).events, 'NpcPromiseResolved'), [], 'ни статуса «исполнено», ни сдвига отношения')
+})
+
+test('обещание без срока — три дня: NPC называет срок, по сроку ломается тем же путём; прежнее обещание без срока остаётся без срока', { timeout: runnerTimeout(240_000) }, async (t) => {
+  // Решение владельца Р23. Прежнее обещание без срока — запись кампании до
+  // правила: новое правило его не трогает.
+  const { server, admin, say, journal, promisesIn } = await table(t, 'PROMISES-DEFAULT', (state) => {
+    state.social.promises = [{
+      id: 'promise:before-r23', npc_id: ARES, hero_id: 'unlucky', direction: 'party_to_npc', text: 'помочь с обороной',
+      due_hint: '', visibility: 'party', status: 'open', source_conversation_id: '', created_at_minutes: 0, deadline_minutes: null,
+    }]
+  })
+
+  const reply = await say('lucky', 'Обещаю Орену Фалю вернуться с головой дракона', 'promise-dragon')
+  assert.match(String(reply.narration), /Ловлю на слове: вернуться с головой дракона\. Три дня\. Я запомню\./u, String(reply.narration))
+  const recorded = (await promisesIn()).at(-1)
+  assert.equal(recorded.npc_id, OREN)
+  assert.equal(recorded.due_hint, 'три дня (через 3 дня)', 'правило срока видно в событии')
+  assert.equal(recorded.deadline_minutes - recorded.created_at_minutes, 3 * 1_440)
+
+  const advance = async (key, minutes) => expectStatus(await sendCommand(admin, 'PROMISES-DEFAULT', key, { command_type: 'AdvanceTime', actor_id: 'lucky', amount: minutes, unit: 'minute' }))
+  const now = (await journal()).state.mechanics.world_time.elapsed_minutes
+  const early = await advance('almost-three-days', recorded.deadline_minutes - now - 1)
+  assert.deepEqual(ofType(early.mechanics, 'NpcPromiseResolved'), [], 'до срока обещание в силе')
+  const due = await advance('three-days', 1)
+  const broken = ofType(due.mechanics, 'NpcPromiseResolved')
+  assert.equal(broken.length, 1, JSON.stringify(due.mechanics?.map((event) => event.event_type)))
+  assert.equal(broken[0].payload.promise_id, recorded.id)
+  assert.equal(broken[0].payload.resolution_reason, 'deadline', 'тот же путь, что у названного срока')
+  const relationship = ofType(due.mechanics, 'NpcRelationshipAdjusted').find((event) => event.payload.npc_id === OREN)
+  assert.ok(relationship && relationship.payload.delta < 0, JSON.stringify(due.mechanics))
+
+  const later = await advance('a-year-later', 365 * 1_440)
+  assert.deepEqual(ofType(later.mechanics, 'NpcPromiseResolved'), [], 'обещание без срока не ломается')
+  const promises = (await journal()).state.social.promises
+  const old = promises.find((promise) => promise.id === 'promise:before-r23')
+  assert.equal(old.status, 'open')
+  assert.equal(old.deadline_minutes, null, 'прежнее обещание без срока так и осталось без срока')
+  assert.equal(promises.find((promise) => promise.id === recorded.id).status, 'broken')
+
+  // Replay с нуля и перезапуск сходятся.
+  assert.deepEqual((await journal({ useSnapshots: false })).state.social.promises, promises)
+  await server.restart()
+  assert.deepEqual((await journal()).state.social.promises, promises)
 })

@@ -110,3 +110,60 @@ test('память собеседника: после замеченной кр�
   const after = await persuadeOren('unlucky', 'oren-5')
   assert.equal(after.dc, first.dc + ROBBED_SHIFT, 'после перезапуска Орен помнит то же')
 })
+
+// Решение владельца Р24: оскорбление присутствующего — поступок без броска.
+// `sk_social::social_words::relationship_shift::INSULTED` и `memory_dc_shift::INSULTED`.
+const INSULT_RELATIONSHIP = -10
+const INSULTED_SHIFT = 2
+const INSULT_LINE = /Твои слова в мой адрес я помню/u
+
+test('оскорбление: отношение вниз без броска, при следующей встрече Орен холоден и строже, а честный герой — как прежде', { timeout: runnerTimeout(240_000) }, async (t) => {
+  const code = 'SOC-INSULT'
+  const server = await startTestServer(t, { dice: DICE, storagePrefix: 'skazanie-social-insult-' })
+  const { client: admin } = await setupAdmin(server)
+  const state = await normalizeCampaignState(await createCampaignState({ code, worldTemplateId: 'astohan-plains', rulesetId: 'dnd_5e_2014', players: HEROES, campaignMode: 'adventure' }))
+  await createCampaign(admin, { code, state: { ...state, locationMaps: undefined, messages: [], battleLog: [] } })
+  const players = Object.fromEntries(await Promise.all(['lucky', 'unlucky'].map(async (id) => [id, (await addPlayer(server, admin, code, { heroIds: [id] })).client])))
+  const narrate = (actor, action, key) => players[actor].post('/api/narrate', { campaign_id: code, actor_id: actor, action, idempotency_key: key })
+  const persuadeOren = async (actor, key) => {
+    const body = expectStatus(await narrate(actor, 'Убеждаю Орена Фаля пустить меня в архив', key))
+    const check = socialCheck(body.mechanics)
+    assert.ok(check, `проверка разговора: ${body.narration}`)
+    const event = (await readJournal(server, code)).events.find((entry) => entry.payload?.social_check?.check_id === check.payload.social_check.check_id)
+    return { dc: event?.payload?.social_check?.difficulty ?? event?.payload?.difficulty, narration: String(body.narration) }
+  }
+
+  const first = await persuadeOren('lucky', 'oren-1')
+  assert.equal(first.dc, 13)
+
+  // Оскорбление: без броска, отношение вниз, холодный ответ.
+  const before = (await readJournal(server, code)).events.length
+  const insult = expectStatus(await narrate('unlucky', 'Называю Орена Фаля лжецом', 'insult-1'))
+  const events = (await readJournal(server, code)).events.slice(before)
+  assert.deepEqual(ofType(events, 'AbilityCheckResolved'), [], `без броска: ${insult.narration}`)
+  const dropped = ofType(events, 'NpcRelationshipAdjusted')
+  assert.equal(dropped.length, 1, JSON.stringify(events.map((event) => event.event_type)))
+  assert.deepEqual([dropped[0].payload.npc_id, dropped[0].payload.hero_id, dropped[0].payload.reason, dropped[0].payload.delta], [OREN, 'unlucky', 'insult', INSULT_RELATIONSHIP])
+  assert.match(String(insult.narration), /ледяным тоном/u, String(insult.narration))
+  assert.doesNotMatch(String(insult.narration), INSULT_LINE, 'упрёк — со следующей встречи')
+
+  // Вторая встреча: слова другие, СЛ выше; третья — без повтора упрёка.
+  const second = await persuadeOren('unlucky', 'oren-2')
+  assert.equal(second.dc, first.dc + INSULTED_SHIFT, 'оскорблённый Орен строже')
+  assert.match(second.narration, INSULT_LINE, second.narration)
+  const third = await persuadeOren('unlucky', 'oren-3')
+  assert.equal(third.dc, first.dc + INSULTED_SHIFT)
+  assert.doesNotMatch(third.narration, INSULT_LINE, 'упрёк звучит один раз')
+
+  // Честный герой — как прежде.
+  const honest = await persuadeOren('lucky', 'oren-4')
+  assert.equal(honest.dc, first.dc)
+  assert.doesNotMatch(honest.narration, INSULT_LINE)
+
+  // Replay и перезапуск дают ту же память.
+  const journal = await readJournal(server, code)
+  assert.deepEqual((await readJournal(server, code, { useSnapshots: false })).state.social, journal.state.social)
+  await server.restart()
+  const after = await persuadeOren('unlucky', 'oren-5')
+  assert.equal(after.dc, first.dc + INSULTED_SHIFT, 'после перезапуска Орен помнит оскорбление')
+})
