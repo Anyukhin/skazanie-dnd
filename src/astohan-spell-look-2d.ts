@@ -265,7 +265,7 @@ function lookIndex(key: string) {
 
 const DISTINCT_AREA_SHAPES = new Set([
   'thunderwave', 'shatter', 'sleep', 'web', 'faerie-fire', 'silence',
-  'family-venom-cloud', 'family-wind-funnel', 'family-thunderbolt',
+  'call-lightning', 'darkness', 'family-venom-cloud', 'family-wind-funnel', 'family-thunderbolt',
 ])
 
 function drawBurst(paint: SpellPaint, cue: Extract<SpellAnimationCue, { kind: 'burst' }>, cells: readonly BoardPoint[]) {
@@ -451,6 +451,23 @@ function drawDistinctBurst(
         context.moveTo(x + cell * .05, center.y)
         context.lineTo(x + cell * .95, center.y)
         context.stroke()
+      } else if (spellId === 'darkness') {
+        const edge = aftermath ? .81 : .97
+        const reflected = (spot.x + spot.y) % 2
+        const px = (column: number) => x + (reflected ? 1 - column : column) * cell
+        context.beginPath()
+        context.moveTo(px(.18), y + cell * .02)
+        context.lineTo(px(edge), y + cell * .02)
+        context.lineTo(px(edge - .29), y + cell * .32)
+        context.lineTo(px(edge - .37), y + cell * .56)
+        context.lineTo(px(edge - .18), y + cell * .78)
+        context.lineTo(px(edge), y + cell * .98)
+        context.lineTo(px(.18), y + cell * .98)
+        context.lineTo(px(.02), y + cell * .55)
+        context.closePath()
+        context.fillStyle = INK
+        context.globalAlpha = aftermath ? .58 : .94
+        context.fill()
       } else if (spellId === 'faerie-fire') {
         context.fillStyle = accent
         context.globalAlpha = aftermath ? .46 : .78
@@ -467,8 +484,14 @@ function drawDistinctBurst(
         context.globalAlpha = aftermath ? .66 : .94
         context.lineWidth = Math.max(1.5, cell * .055)
         context.stroke()
-      } else if (spellId === 'family-thunderbolt') {
+      } else if (spellId === 'call-lightning' || spellId === 'family-thunderbolt') {
         const direction = (spot.x + spot.y) % 2 ? -1 : 1
+        if (spellId === 'call-lightning') {
+          const lane = direction < 0 ? .03 : .39
+          context.fillStyle = INK
+          context.globalAlpha = aftermath ? .50 : .90
+          context.fillRect(x + cell * lane, y + cell * .02, cell * .58, cell * .96)
+        }
         const py = (offset: number) => center.y + direction * offset * cell
         context.beginPath()
         context.moveTo(x, py(-.22))
