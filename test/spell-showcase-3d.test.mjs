@@ -43,7 +43,7 @@ function visibleParts(effect) {
 
 test('у пяти образцовых заклинаний свой эффект, и доска берёт именно его', () => {
   const board = map()
-  assert.deepEqual(Object.keys(showcase.SHOWCASE_SPELLS).sort(), Object.keys(CUES).sort())
+  for (const spellId of Object.keys(CUES)) assert.equal(showcase.SHOWCASE_SPELLS[spellId], CUES[spellId].kind, spellId)
   for (const spellId of Object.keys(CUES)) {
     const effect = board3d.createSpellEffect3D(cue(spellId), actors, board)
     assert.ok(effect, spellId)
