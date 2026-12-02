@@ -1256,8 +1256,9 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
     () => persistentSpellEffectsFromProjection(
       state.mechanics?.active_effects ?? [],
       state.mechanics?.concentration ?? {},
+      state.mechanics?.conditions,
     ),
-    [state.mechanics?.active_effects, state.mechanics?.concentration],
+    [state.mechanics?.active_effects, state.mechanics?.concentration, state.mechanics?.conditions],
   )
   const boardEffectRenderers = useMemo<BoardEffectRenderer[]>(() => {
     const activeEffects = state.mechanics?.active_effects ?? []

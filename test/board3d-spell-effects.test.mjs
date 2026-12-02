@@ -620,28 +620,38 @@ test('lightning beam использует ломаные world-width сегме�
   assert.equal(disposed, resources.size)
 })
 
-test('targetOutcomes suppresses only explicit spell misses', async () => {
+test('нейтральное кольцо допустимо, вспышка и свет требуют видимого подтверждённого попадания', async () => {
   const { decodeTacticalMap } = await import(pathToFileURL(join(buildDir, 'src/tactical-map-client.mjs')).href)
   const board = decodeTacticalMap(map())
-  const miss = createSpellEffect3D({
-    id: 'ray-miss', kind: 'projectile', actorId: 'mage', targetIds: ['target'], spellId: 'ray-of-frost', school: 'evocation',
-    from: { x: 1, y: 6 }, to: { x: 6, y: 6 }, projectileCount: 1, durationMs: 520, detail: 'minimal', targetOutcomes: { target: 'miss' },
-  }, actors, board)
-  assert.ok(miss)
-  miss.update(.9)
-  const missRoot = miss.group.children[0]
-  assert.equal(missRoot.children.some((child) => child.geometry?.type === 'TorusGeometry' && child.visible), false, 'explicit miss has no impact ring')
-  miss.dispose()
+  const common = { actorId: 'mage', targetIds: ['target'], school: 'evocation', durationMs: 520, detail: 'full' }
+  const nativeCues = [
+    { ...common, kind: 'projectile', spellId: 'ray-of-frost', projectileCount: 1, to: { x: 6, y: 6 } },
+    { ...common, kind: 'beam', spellId: 'eldritch-blast', chain: false, points: [{ x: 6, y: 6 }] },
+  ]
+  for (const cue of nativeCues) {
+    let neutralRingScale
+    for (const outcome of [undefined, 'miss', 'blocked', 'hit', 'critical']) {
+      const id = cue.spellId + ':' + (outcome ?? 'unknown')
+      const targetOutcomes = outcome === undefined ? undefined : { target: outcome }
+      const effect = createSpellEffect3D({ ...cue, id, targetOutcomes }, actors, board)
+      assert.ok(effect, id)
+      effect.update(.8)
+      const meshes = cue.kind === 'projectile' ? effect.group.children[0].children : effect.group.children
+      const ring = meshes.find((child) => child.geometry?.type === 'TorusGeometry')
+      const confirmed = outcome === 'hit' || outcome === 'critical'
+      assert.equal(ring?.visible, outcome === undefined || confirmed, id)
+      if (outcome === undefined) neutralRingScale = ring.scale.x
+      if (confirmed) assert.ok(ring.scale.x > neutralRingScale, id)
+      assert.equal(meshes.some((mesh) => mesh.geometry?.type === 'SphereGeometry' && mesh.visible), confirmed, id)
+      assert.deepEqual(effect.group.userData.lights.map(({ x, z }) => [x, z]), confirmed ? [[6.5, 6.5]] : [], id)
+      effect.dispose()
+    }
 
-  const unknown = createSpellEffect3D({
-    id: 'ray-unknown', kind: 'projectile', actorId: 'mage', targetIds: ['target'], spellId: 'ray-of-frost', school: 'evocation',
-    from: { x: 1, y: 6 }, to: { x: 6, y: 6 }, projectileCount: 1, durationMs: 520, detail: 'minimal',
-  }, actors, board)
-  assert.ok(unknown)
-  unknown.update(.9)
-  const unknownRoot = unknown.group.children[0]
-  assert.equal(unknownRoot.children.some((child) => child.geometry?.type === 'TorusGeometry' && child.visible), true, 'unknown outcome keeps impact ring')
-  unknown.dispose()
+    const confirmed = { ...cue, id: cue.spellId + ':absent', targetOutcomes: { target: 'hit' } }
+    assert.equal(createSpellEffect3D(confirmed, actors.slice(0, 1), board), null)
+    const hidden = [{ ...actors[1], x: 7 }]
+    assert.equal(createSpellEffect3D(confirmed, [actors[0], ...hidden], decodeTacticalMap(map(hidden))), null)
+  }
 })
 
 test('3D gallery sanity проходит все карточки каталога 0–6 без необъяснимой null geometry', async () => {
@@ -812,9 +822,12 @@ test('снаряды распределяются по всем целям, а �
     projectileCount: 2, durationMs: 520, detail: 'reduced',
   }, twoTargets, board)
   assert.ok(splash)
-  assert.equal(splash.group.children.length, 2)
+  const projectileRoots = (effect) => effect.group.children.filter((root) =>
+    root.children.some((child) => child.geometry?.type === 'TorusGeometry'))
+  const roots = projectileRoots(splash)
+  assert.equal(roots.length, 2)
   splash.update(.95)
-  const impacts = splash.group.children.map((root) => root.children.find((child) => child.geometry?.type === 'TorusGeometry').position)
+  const impacts = roots.map((root) => root.children.find((child) => child.geometry?.type === 'TorusGeometry').position)
   assert.deepEqual(impacts.map((point) => [point.x, point.z]).sort(), [[6.5, 4.5], [6.5, 8.5]])
   splash.dispose()
 
@@ -822,7 +835,7 @@ test('снаряды распределяются по всем целям, а �
     id: 'magic-missile-upcast', kind: 'projectile', actorId: 'mage', targetIds: ['target'], spellId: 'magic-missile', school: 'evocation',
     projectileCount: 5, durationMs: 520, detail: 'full',
   }, actors, board)
-  assert.equal(missile.group.children.length, 5, 'ячейка 3-го круга — пять дротиков')
+  assert.equal(projectileRoots(missile).length, 5, 'ячейка 3-го круга — пять дротиков')
   missile.dispose()
 })
 
@@ -872,13 +885,14 @@ test('эффекты не пересчитывают bounding sphere кажды�
 const LIGHT_CUES = [
   { id: 'light-fireball', kind: 'burst', actorId: 'mage', targetIds: [], spellId: 'fireball', school: 'evocation', center: { x: 6, y: 6 }, shape: 'sphere', sizeFeet: 20, durationMs: 1000 },
   { id: 'light-fire-bolt', kind: 'projectile', actorId: 'mage', targetIds: ['target'], spellId: 'fire-bolt', school: 'evocation', projectileCount: 1, durationMs: 520 },
-  { id: 'light-missile', kind: 'projectile', actorId: 'mage', targetIds: ['target'], spellId: 'magic-missile', school: 'evocation', projectileCount: 3, durationMs: 520 },
+  { id: 'light-missile', kind: 'projectile', actorId: 'mage', targetIds: ['target'], spellId: 'magic-missile', school: 'evocation', projectileCount: 3, durationMs: 520, targetOutcomes: { target: 'hit' } },
   { id: 'light-chain', kind: 'beam', actorId: 'mage', targetIds: ['target'], spellId: 'chain-lightning', school: 'evocation', chain: false, durationMs: 560 },
   { id: 'light-bolt-line', kind: 'burst', actorId: 'mage', targetIds: [], spellId: 'lightning-bolt', school: 'evocation', origin: { x: 1, y: 6 }, center: { x: 2, y: 6 }, shape: 'line', originMode: 'self', sizeFeet: 40, durationMs: 480 },
-  { id: 'light-heal', kind: 'channel', actorId: 'mage', targetId: 'target', spellId: 'cure-wounds', school: 'evocation', channelType: 'healing', durationMs: 480 },
+  { id: 'light-native-heal', kind: 'channel', actorId: 'mage', targetId: 'target', spellId: 'mass-cure-wounds', school: 'evocation', channelType: 'healing', durationMs: 480 },
   { id: 'light-teleport', kind: 'channel', actorId: 'mage', from: { x: 1, y: 6 }, position: { x: 6, y: 6 }, spellId: 'misty-step', school: 'conjuration', channelType: 'teleport', durationMs: 480 },
 ]
 const QUIET_CUES = [
+  { id: 'quiet-authored-heal', kind: 'channel', actorId: 'mage', targetId: 'target', spellId: 'cure-wounds', school: 'evocation', channelType: 'healing', durationMs: 480 },
   { id: 'quiet-aura', kind: 'aura', actorId: 'mage', spellId: 'spirit-guardians', school: 'conjuration', radiusFeet: 15, auraType: 'spell', active: true, durationMs: 440 },
   { id: 'quiet-shield', kind: 'channel', actorId: 'mage', targetId: 'mage', spellId: 'shield', school: 'abjuration', channelType: 'cast', durationMs: 480 },
   { id: 'quiet-hold', kind: 'channel', actorId: 'mage', targetId: 'target', spellId: 'hold-person', school: 'enchantment', channelType: 'cast', durationMs: 480 },
@@ -920,6 +934,7 @@ test('контракт света эффекта: не больше двух и�
       assert.ok(seen.size <= 2, `${cue.id}: источники берутся из постоянного пула`)
       if (detail === 'minimal') assert.equal(lit, 0, `${cue.id}: на минимальной детализации света нет`)
       else if (LIGHT_CUES.includes(base)) assert.ok(lit > 0, `${cue.id}: эффект должен подсветить сцену`)
+      else if (base.id === 'quiet-authored-heal') assert.equal(lit, 0, cue.id)
       effect.dispose()
     }
   }

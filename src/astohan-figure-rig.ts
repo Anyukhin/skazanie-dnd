@@ -25,7 +25,7 @@ function materialStyle(material: MeshStandardMaterial) {
   // Цвет и оттенок металла дают рисунок фигурки. Эмиссия и прозрачность
   // отделены, чтобы стекло, призрачная ткань и угли не изменили вид.
   return [material.transparent, material.opacity, material.depthWrite, material.side, material.alphaTest,
-    material.emissive.getHex(), material.emissiveIntensity].join(':')
+    material.emissive.getHex(), material.emissiveIntensity, material.roughness, material.metalness].join(':')
 }
 
 function paintMesh(mesh: Mesh, material: MeshStandardMaterial, local: Matrix4): BufferGeometry {
@@ -81,7 +81,7 @@ function batchPaintedParts(figure: Group, pivots: ReadonlySet<Object3D>) {
       if (!merged) continue
       const style = sources[0].material
       const surface = new MeshStandardMaterial({
-        vertexColors: true, roughness: .84, metalness: .05, side: style.side,
+        vertexColors: true, roughness: style.roughness, metalness: style.metalness, side: style.side,
         transparent: style.transparent, opacity: style.opacity, depthWrite: style.depthWrite,
         alphaTest: style.alphaTest, emissive: style.emissive, emissiveIntensity: style.emissiveIntensity,
       })
@@ -168,8 +168,9 @@ export function prepareAstohanFigureRig(motion: Group, figure: Group): ((pose: A
   const lift = figure.userData.floating === true ? dimensions.y / rootScale * .15 : 0
   const upright = !joints.some(joint => joint.role === 'leg' && joint.name.startsWith('leg-'))
   const groundPose = preparePoseGrounding(motion, figure)
+  let priming = false
 
-  return (pose, progress) => {
+  const applyPose = (pose: ActorPose, progress: number) => {
     const t = Math.min(1, Math.max(0, progress))
     if (isCombatConditionPose(pose)) {
       const [pitch, roll] = combatConditionLean(pose, upright)
@@ -181,7 +182,15 @@ export function prepareAstohanFigureRig(motion: Group, figure: Group): ((pose: A
         joint.node.position.copy(joint.position)
         applyConditionToJoint(joint, pose, t, upright)
       }
-      groundPose()
+      if (!priming) {
+        const key = `${pose}:condition`
+        groundPose.prime(key, () => {
+          priming = true
+          try { applyPose(pose, 1) } finally { priming = false }
+          return () => { priming = true; try { applyPose(pose, t) } finally { priming = false } }
+        })
+        groundPose.apply(key, t)
+      }
       return
     }
     const wave = Math.sin(2 * Math.PI * t)
@@ -227,8 +236,16 @@ export function prepareAstohanFigureRig(motion: Group, figure: Group): ((pose: A
         node.rotation.y += name.startsWith('swirl-') ? wave * .17 + (attack || cast ? pulse * .7 : fall) : 0
       }
     }
-    if (death) groundPose()
+    if (death && !priming) {
+      groundPose.prime('death', () => {
+        priming = true
+        try { applyPose(pose, 1) } finally { priming = false }
+        return () => { priming = true; try { applyPose(pose, t) } finally { priming = false } }
+      })
+      groundPose.apply('death', t)
+    }
   }
+  return applyPose
 }
 
 function walkOrIdle(walking: boolean, idle: boolean, wave: number) {

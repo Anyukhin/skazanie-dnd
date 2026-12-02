@@ -6,8 +6,8 @@ import { actorFootprintSize, actorPresentationCenter, actorPresentationSize, boa
 import { cellAt, revealedAt } from './tactical-map-client'
 import { DEFAULT_BOARD_PALETTE, boardPaletteFrom, drawBoardEffects, drawBoardOverlay, type BoardScene } from './board-render'
 import { moveDifficultPath, moveReachFill, moveReachOutline, moveRoutePath } from './move-preview'
-import { COMBAT_ANIMATION_QUEUE_LIMIT, combatAnimationCuesFromBattleLog, combatAnimationCuesFromEvents, combatAnimationUsesReducedMotion, shouldDeferDefeat, attackOutcome, strikeImpactProgress, strikeMotionProgress, strikeUsesProjectile, type CombatAnimationCue } from './combat-animation'
-import { createSpellEffectRenderer, isSpellAnimationCue, systemPrefersReducedMotion } from './spell-effects'
+import { COMBAT_ANIMATION_QUEUE_LIMIT, combatAnimationCuesFromBattleLog, combatAnimationCuesFromEvents, combatAnimationUsesReducedMotion, shouldDeferDefeat, attackOutcome, strikeImpactProgress, strikeMotionProgress, strikeUsesProjectile, type CombatAnimationCue, type SpellAnimationCue } from './combat-animation'
+import { createSpellEffectRenderer, isSpellAnimationCue, persistentSpellLayers, systemPrefersReducedMotion, type SpellEffectActor, type SpellEffectRenderInput } from './spell-effects'
 import { createCombatEffect3D } from './board3d-effects'
 import { combatRestPose } from './astohan-combat-poses'
 import { combatCastFrame, combatDodgeReaction, combatHitReaction } from './astohan-combat-motion'
@@ -36,6 +36,9 @@ type Props = TacticalBoardProps & {
     figurePose?: { pose: ActorPose; progress: number }
     cueProgress?: number
     benchmark?: boolean
+    continuous?: boolean
+    effectOff?: boolean
+    viewOffset?: { x: number; y: number; width: number; height: number }
     projectedPoses?: boolean
     activeActorId?: string
   }
@@ -125,13 +128,85 @@ function usesProjectedFigure(cue: CombatAnimationCue) {
   return 'spellId' in cue && cue.spellId === 'guardian-of-faith' && cue.kind === 'burst'
 }
 
-function poseForCue(cue: CombatAnimationCue, fallen: ActorPose = 'death'): ActorPose | null {
+export function poseForCue(cue: CombatAnimationCue, fallen: ActorPose = 'death'): ActorPose | null {
   if (cue.kind === 'move') return 'walk'
   if (cue.kind === 'strike') return strikeUsesProjectile(cue) ? 'ranged-attack' : 'attack'
   if (cue.kind === 'death') return fallen
   if (cue.kind === 'impact') return cue.tone === 'damage' ? 'hit' : null
-  if (cue.kind === 'condition') return null
+  if (cue.kind === 'condition') {
+    if (cue.condition === 'dead') return 'death'
+    if (cue.condition === 'unconscious') return 'unconscious'
+    if (cue.condition === 'surrendered') return 'surrendered'
+    if (cue.condition === 'fled') return 'fled'
+    if (cue.condition === 'prone') return 'prone'
+    return null
+  }
   return isSpellAnimationCue(cue) && combatCastFrame(cue, 0).poseProgress != null ? 'cast' : null
+}
+
+/** Reduced motion uses the shared floor renderer, so native 3D stays off. */
+export function shouldCreateSpellEffect3D(animationsEnabled: boolean | undefined, reducedMotion: boolean, projectedFigure: boolean) {
+  return animationsEnabled !== false && !reducedMotion && !projectedFigure
+}
+
+/** Половой слой остаётся общим с 2D: reduced или отсутствие native держит подпись. */
+export function spellFloorRenderInput(
+  cue: SpellAnimationCue,
+  progress: number,
+  actors: readonly SpellEffectActor[],
+  reducedMotion: boolean,
+  hasNative: boolean,
+): SpellEffectRenderInput & { signature?: boolean } {
+  return {
+    cue,
+    progress,
+    actors,
+    reducedMotion,
+    detail: cue.detail ?? 'full',
+    signature: reducedMotion || !hasNative,
+  }
+}
+
+/** Damage never lifts a figure which is already in a resting combat pose. */
+export function shouldApplyHitPose(restPose: ActorPose | undefined) {
+  return restPose === 'idle'
+}
+
+export function suppressBoardCueVisuals(
+  active: { visualsSuppressed?: boolean },
+  animationsEnabled: boolean | undefined,
+  clear: () => void,
+) {
+  if (active.visualsSuppressed) return true
+  if (animationsEnabled !== false) return false
+  active.visualsSuppressed = true
+  clear()
+  return true
+}
+
+export function impactOriginForCue(
+  cue: Extract<CombatAnimationCue, { kind: 'impact' }>,
+  map: TacticalMap | null | undefined,
+  source: BoardAnimationActor | undefined,
+  sourceVisible: boolean,
+) {
+  if (!cue.from || !map || !revealedAt(map, Math.floor(cue.from.x), Math.floor(cue.from.y))) return undefined
+  if (cue.fromIsAreaCenter) return { x: cue.from.x + .5, y: cue.from.y + .5 }
+  if (source && sourceVisible) return actorPresentationCenter(map, source, cue.from)
+  return { x: cue.from.x + .5, y: cue.from.y + .5 }
+}
+
+export function shouldContinueBoard3DAnimation(input: {
+  fpsEnabled: boolean
+  active: boolean
+  pending: number
+  cameraGoal: boolean
+  shakeUntil: number
+  now: number
+  labBenchmark: boolean
+}) {
+  return input.fpsEnabled || input.active || input.pending > 0 || input.cameraGoal
+    || input.shakeUntil > input.now || input.labBenchmark
 }
 
 type MoveCue = Extract<CombatAnimationCue, { kind: 'move' }>
@@ -405,6 +480,7 @@ export default function TacticalBoard3D(props: Props) {
         && [...actorViews.values()].every(({ loading, model }) => !loading && model.equipmentStatus !== 'loading')
     }
     let terrain: ReturnType<typeof createBoard3DScene> | null = null
+    let viewOffsetKey = ''
     let terrainSignature = ''
     let terrainStyle = ''
     let lastMap: TacticalMap | null = null
@@ -489,7 +565,11 @@ export default function TacticalBoard3D(props: Props) {
       cue: CombatAnimationCue
       started: number
       effect: ReturnType<typeof createCombatEffect3D> | null
+      visualsSuppressed?: boolean
     } | null = null
+    function currentVisualCue() {
+      return latest.current.animationsEnabled === false || active?.visualsSuppressed ? undefined : active?.cue
+    }
     let knownBatch = latest.current.lab ? undefined : latest.current.visualBatch?.id
     const seen = new Set(combatAnimationCuesFromBattleLog(latest.current.battleLog ?? []).map((cue) => cue.id))
     if (!latest.current.lab) {
@@ -727,7 +807,17 @@ export default function TacticalBoard3D(props: Props) {
       context.save()
       clipVisible(context, board)
       drawBoardOverlay(context, board, current.overlayCells)
-      drawBoardEffects(context, board, current.effectRenderers ?? [])
+      const presentedActors = presentedSpellActors(board.map)
+      for (const renderer of current.effectRenderers ?? []) {
+        const layers = persistentSpellLayers(renderer)
+        if (!layers) renderer(context, board)
+        else {
+          layers.areas(context, board)
+          if (!active || active.visualsSuppressed || current.animationsEnabled === false) {
+            layers.actors(context, board, presentedActors)
+          }
+        }
+      }
       for (const actor of current.animationActors ?? []) {
         const side = actorPresentationSize(current.map, actor)
         if (side <= 1) continue
@@ -882,7 +972,7 @@ export default function TacticalBoard3D(props: Props) {
     /** Ставит фигурку в покое: в клетку снимка или в старт ещё не показанного хода. */
     function placeActor(actor: BoardAnimationActor, view: ActorView) {
       const map = latest.current.map
-      const queued = latest.current.animationsEnabled === false ? null : queuedStartCell(actor.id, [active?.cue, ...pending])
+      const queued = latest.current.animationsEnabled === false ? null : queuedStartCell(actor.id, [currentVisualCue(), ...pending])
       const anchor = queued ? { ...actor, ...queued } : actor
       const center = actorPresentationCenter(map, actor, anchor)
       view.root.position.set(center.x, actorGround(map, actor, anchor), center.y)
@@ -902,8 +992,8 @@ export default function TacticalBoard3D(props: Props) {
       const current = latest.current
       const projected = projectedPose(actor)
       const waiting = current.animationsEnabled !== false
-        && (actor.defeated || projected === 'death' || projected === 'unconscious')
-        && shouldDeferDefeat(actor.id, active?.cue, pending)
+        && projected !== 'idle'
+        && shouldDeferDefeat(actor.id, currentVisualCue(), pending)
       const pose = waiting ? 'idle' : projected
       if (!force && view.restPose === pose) return
       view.restPose = pose
@@ -921,6 +1011,13 @@ export default function TacticalBoard3D(props: Props) {
         settleActor(actor, view, true)
       }
     }
+    function presentedSpellActors(map: TacticalMap): readonly SpellEffectActor[] {
+      return (latest.current.animationActors ?? []).flatMap((actor) => {
+        const view = actorViews.get(actor.id)
+        if (!view?.root.visible || !revealedAt(map, Math.floor(actor.x), Math.floor(actor.y))) return []
+        return [{ ...actor, displayCenter: { x: view.root.position.x, y: view.root.position.z } }]
+      })
+    }
     function applyReaction(view: ActorView, { x, y, lean }: ReturnType<typeof combatHitReaction>) {
       view.root.position.x += x - (view.reactionX ?? 0)
       view.root.position.z += y - (view.reactionZ ?? 0)
@@ -936,13 +1033,25 @@ export default function TacticalBoard3D(props: Props) {
       pending = []
       active?.effect?.dispose()
       active = null
+      clearCuePresentation()
+      restoreActors()
+      paintOverlay()
+      setPlaying(false)
+      invalidate()
+    }
+    function clearCuePresentation() {
       applyEffectLights(null)
       spell.canvas.getContext('2d')?.clearRect(0, 0, spell.canvas.width, spell.canvas.height)
       spell.texture.needsUpdate = true
       floating.textContent = ''
+    }
+    function hideActiveCueVisuals() {
+      active?.effect?.dispose()
+      if (active) active.effect = null
+      shakeUntil = 0
+      clearCuePresentation()
       restoreActors()
-      setPlaying(false)
-      invalidate()
+      paintOverlay()
     }
     function animate(now: number) {
       const current = latest.current
@@ -970,10 +1079,11 @@ export default function TacticalBoard3D(props: Props) {
         active = {
           cue,
           started: now,
-          effect: current.animationsEnabled === false || cueReducedMotion || usesProjectedFigure(cue) ? null : createSpellEffect3D(cue, current.animationActors ?? [], current.map)
+          effect: !shouldCreateSpellEffect3D(current.animationsEnabled, cueReducedMotion, usesProjectedFigure(cue)) ? null : createSpellEffect3D(cue, current.animationActors ?? [], current.map)
             ?? createCombatEffect3D(cue, current.animationActors ?? [], current.map),
         }
         if (active.effect) scene.add(active.effect.group)
+        paintOverlay()
         const actorId = 'actorId' in cue ? cue.actorId : 'targetId' in cue ? cue.targetId : ''
         const model = actorViews.get(actorId)?.model
         if (current.animationsEnabled !== false && cue.kind === 'strike' && model) applyStrikeAppearance(model, cue)
@@ -987,12 +1097,14 @@ export default function TacticalBoard3D(props: Props) {
       const { cue } = active
       const reduced = combatAnimationUsesReducedMotion(cue)
       const progress = fixedProgress ?? Math.min(1, (now - active.started) / (reduced ? 120 : Math.max(1, cue.durationMs)))
-      if (current.animationsEnabled === false) {
-        // Анимации выключили посреди реплики: без восстановления фигурка
-        // осталась бы замороженной в середине шага или замаха.
-        if (active.effect) { active.effect.dispose(); active.effect = null; restoreActors() }
-        floating.textContent = ''
-        if (progress >= 1) { active = null; restoreActors(); if (!pending.length) setPlaying(false) }
+      if (suppressBoardCueVisuals(active, current.animationsEnabled, hideActiveCueVisuals)) {
+        // Звуковой такт доигрывает. Следующая реплика снова проверит настройку.
+        if (progress >= 1) {
+          active = null
+          restoreActors()
+          paintOverlay()
+          if (!pending.length) setPlaying(false)
+        }
         return
       }
       const spellFrame = isSpellAnimationCue(cue) ? combatCastFrame(cue, progress, reduced) : null
@@ -1068,14 +1180,18 @@ export default function TacticalBoard3D(props: Props) {
         if (target && figure?.root.visible) {
           const sourceId = cue.kind === 'strike' ? cue.actorId : cue.sourceActorId
           const source = sourceId ? actorAt(sourceId) : undefined
-          const sourceAnchor = cue.kind === 'strike' ? cue.from ?? source : source
-          const from = source && sourceAnchor && actorViews.get(source.id)?.root.visible
-            && current.map && revealedAt(current.map, sourceAnchor.x, sourceAnchor.y)
-            ? actorPresentationCenter(current.map, source, sourceAnchor) : undefined
+          const sourceAnchor = cue.kind === 'strike' ? cue.from ?? source : cue.from
+          const from = cue.kind === 'impact'
+            ? impactOriginForCue(cue, current.map, source, Boolean(source && actorViews.get(source.id)?.root.visible))
+            : source && sourceAnchor && actorViews.get(source.id)?.root.visible
+              && current.map && revealedAt(current.map, sourceAnchor.x, sourceAnchor.y)
+              ? actorPresentationCenter(current.map, source, sourceAnchor) : undefined
           const to = { x: figure.root.position.x - (figure.reactionX ?? 0), y: figure.root.position.z - (figure.reactionZ ?? 0) }
           const recoil = Math.min(1, (progress - contact) / (1 - contact))
-          figure.model.setPose('hit', recoil)
-          applyReaction(figure, combatHitReaction(from, to, recoil, result === 'critical'))
+          if (shouldApplyHitPose(figure.restPose)) {
+            figure.model.setPose('hit', recoil)
+            applyReaction(figure, combatHitReaction(from, to, recoil, result === 'critical'))
+          }
         }
       }
       // Промах читается уклонением, как в BG3: цель к моменту удара шагает вбок
@@ -1095,14 +1211,23 @@ export default function TacticalBoard3D(props: Props) {
         }
       }
       if (active.effect) {
-        active.effect.group.visible = effectProgress != null
+        active.effect.group.visible = effectProgress != null && current.lab?.effectOff !== true
         if (effectProgress != null) active.effect.update(effectProgress)
+        if (current.lab?.effectOff === true) active.effect.group.visible = false
       }
-      applyEffectLights(active.effect?.group.visible ? active.effect.group : null)
+      applyEffectLights(current.lab?.effectOff === true ? null : active.effect?.group.visible ? active.effect.group : null)
       const board = boardScene(spell.canvas), context = spell.canvas.getContext('2d')
       if (board && context) {
         context.clearRect(0, 0, spell.canvas.width, spell.canvas.height)
-        if (effectProgress != null && isSpellAnimationCue(cue)) drawBoardEffects(context, board, [createSpellEffectRenderer({ cue, progress: effectProgress, actors: current.animationActors ?? [], reducedMotion: reduced, detail: cue.detail ?? 'full' })])
+        const primaryVolume = active.effect?.group.userData.astohanPrimary === true
+        if (current.lab?.effectOff !== true && effectProgress != null && isSpellAnimationCue(cue)
+          && (!primaryVolume || cue.kind === 'burst')) drawBoardEffects(context, board, [createSpellEffectRenderer(
+          spellFloorRenderInput(cue, effectProgress, current.animationActors ?? [], reduced, active.effect != null),
+        )])
+        if (current.lab?.effectOff !== true) {
+          const actors = current.map ? presentedSpellActors(current.map) : []
+          for (const renderer of current.effectRenderers ?? []) persistentSpellLayers(renderer)?.actors(context, board, actors)
+        }
         spell.texture.needsUpdate = true
       }
       const resultActor = 'targetId' in cue && cue.targetId ? actorAt(cue.targetId) : 'actorId' in cue ? actorAt(cue.actorId) : null
@@ -1140,6 +1265,7 @@ export default function TacticalBoard3D(props: Props) {
         active = null
         applyEffectLights(null)
         restoreActors()
+        paintOverlay()
         floating.textContent = ''
         context?.clearRect(0, 0, spell.canvas.width, spell.canvas.height)
         spell.texture.needsUpdate = true
@@ -1155,19 +1281,20 @@ export default function TacticalBoard3D(props: Props) {
         const motionAllowed = latest.current.animationsEnabled !== false
           && !(active ? combatAnimationUsesReducedMotion(active.cue) : systemPrefersReducedMotion())
         const lab = latest.current.lab
+        syncViewOffset()
         if (lab && !active && !lab.projectedPoses) {
           const { pose, progress } = lab.figurePose ?? { pose: 'idle', progress: 0 }
           for (const actor of actorViews.values()) actor.model.setPose(pose, progress)
         }
         animate(now)
-        if (motionAllowed) terrain?.animate(now)
-        if (motionAllowed) {
-          const cue = latest.current.animationsEnabled === false ? undefined : active?.cue
+        if (motionAllowed && (active || pending.length)) terrain?.animate(now)
+        if (motionAllowed && active && !active.visualsSuppressed) {
+          const cue = currentVisualCue()
           for (const [id, actor] of actorViews) {
-            if (BOARD3D_QUALITY[settings.current.quality].idle || (cue && (
+            if (cue && (
               ('actorId' in cue && cue.actorId === id) || ('targetId' in cue && cue.targetId === id)
               || ('targetIds' in cue && cue.targetIds?.includes(id))
-            ))) actor.model.update(delta)
+            )) actor.model.update(delta)
           }
         }
         if (previousTime && now - previousTime < 250) frameSamples.push(now - previousTime)
@@ -1202,7 +1329,7 @@ export default function TacticalBoard3D(props: Props) {
         }
         for (const view of actorViews.values()) {
           if (view.activeTurn) {
-            const pulse = motionAllowed && !lab && BOARD3D_QUALITY[settings.current.quality].idle
+            const pulse = motionAllowed && !lab && active
               ? .05 * (1 + Math.sin(now / 270)) : .05
             view.ring.scale.setScalar(1.08 + pulse)
             view.ring.material.opacity = .92 + pulse * .7
@@ -1222,6 +1349,7 @@ export default function TacticalBoard3D(props: Props) {
           data.labCue = active?.cue.kind ?? ''
           data.labEffects = String(active?.effect != null)
           data.labEffectVisible = String(active?.effect?.group.visible === true)
+          data.labEffectOff = String(lab.effectOff === true)
           data.labMarkers = String([...actorViews.values()].filter(view => view.marker?.anchor.visible).length)
           data.labErrors = [...actorViews.values()].flatMap(({ loadError, model }) => [loadError, model.equipmentError?.message]).filter(Boolean).join('\n')
           data.drawCalls = String(renderer.info.render.calls)
@@ -1250,6 +1378,15 @@ export default function TacticalBoard3D(props: Props) {
           renderer.domElement.dataset.memoryGeometries = String(renderer.info.memory.geometries)
           renderer.domElement.dataset.memoryTextures = String(renderer.info.memory.textures)
           renderer.domElement.dataset.queueLength = String(pending.length + (active ? 1 : 0))
+           renderer.domElement.dataset.idle = shouldContinueBoard3DAnimation({
+             fpsEnabled: fpsEnabled.current,
+             active: active != null,
+             pending: pending.length,
+             cameraGoal: cameraGoal != null,
+             shakeUntil,
+             now,
+             labBenchmark: Boolean(lab?.benchmark && lab?.continuous !== false),
+           }) ? 'active' : 'sleep'
           publishModelDiagnostics()
           // Медиана интервала между кадрами непрерывной отрисовки (анимация,
           // камера): простой без движения сюда не попадает и за тормоза не идёт.
@@ -1265,13 +1402,15 @@ export default function TacticalBoard3D(props: Props) {
           }
           measuredFrames = 0; measuredRenderMs = 0; measuredSince = now
         }
-        if (lab?.benchmark || (active && lab?.cueProgress == null) || pending.length || cameraGoal || shakeUntil > now) invalidate()
-        // Движение следует частоте экрана без искусственной паузы между кадрами.
-        // При reduced motion, выключенных анимациях и скрытой вкладке цикл спит.
-        else if (fpsEnabled.current || (!lab && motionAllowed && BOARD3D_QUALITY[settings.current.quality].idle
-          && (terrain?.animated || [...actorViews.values()].some(({ defeated, model }) => !defeated && (model.animatedIdle || (model.source === 'glb' && model.idle)))))) {
-          invalidate()
-        }
+        if (shouldContinueBoard3DAnimation({
+          fpsEnabled: fpsEnabled.current,
+          active: active != null,
+          pending: pending.length,
+          cameraGoal: cameraGoal != null,
+          shakeUntil,
+          now,
+          labBenchmark: Boolean(lab?.benchmark && lab?.continuous !== false),
+        })) invalidate()
       } catch {
         latest.current.onUnavailable('Не удалось отрисовать 3D-карту.')
       }
@@ -1336,7 +1475,7 @@ export default function TacticalBoard3D(props: Props) {
       if (active && (mapChanged || styleChanged || qualityChanged)) {
         active.effect?.dispose()
         active.cue = cueForQuality(active.cue, qualityKey)
-        active.effect = current.animationsEnabled === false || combatAnimationUsesReducedMotion(active.cue) || usesProjectedFigure(active.cue) ? null : createSpellEffect3D(active.cue, current.animationActors ?? [], map)
+        active.effect = active.visualsSuppressed || !shouldCreateSpellEffect3D(current.animationsEnabled, combatAnimationUsesReducedMotion(active.cue), usesProjectedFigure(active.cue)) ? null : createSpellEffect3D(active.cue, current.animationActors ?? [], map)
           ?? createCombatEffect3D(active.cue, current.animationActors ?? [], map)
         if (active.effect) scene.add(active.effect.group)
       }
@@ -1421,7 +1560,7 @@ export default function TacticalBoard3D(props: Props) {
           const height = actorFigureHeight(actor.shapeModelKey ? { ...input, appearance: undefined } : input, entry, side, entry.height ?? 1.25)
           const model = createProceduralActorModel(input, settings.current.catalog, height)
           model.onEquipmentChange = invalidate
-          const cue = latest.current.animationsEnabled === false ? undefined : active?.cue
+          const cue = currentVisualCue()
           if (cue?.kind === 'strike' && cue.actorId === actor.id) applyStrikeAppearance(model, cue)
           const root = new THREE.Group()
           root.rotation.order = 'YXZ'
@@ -1442,7 +1581,7 @@ export default function TacticalBoard3D(props: Props) {
               loaded.onEquipmentChange = invalidate
               labelsDirty = true
               const currentActor = latest.current.animationActors?.find((item) => item.id === actor.id) ?? actor
-              const cue = latest.current.animationsEnabled === false ? undefined : active?.cue
+              const cue = currentVisualCue()
               const acting = cueActsOnActor(cue, actor.id)
               if (cue?.kind === 'strike' && cue.actorId === actor.id) applyStrikeAppearance(loaded, cue)
               else loaded.setAppearance(currentActor.appearance)
@@ -1460,7 +1599,8 @@ export default function TacticalBoard3D(props: Props) {
             })
           }
         }
-        if (current.animationsEnabled === false || !(active?.cue.kind === 'strike' && active.cue.actorId === actor.id)) view.model.setAppearance(actor.appearance)
+        const cue = currentVisualCue()
+        if (!(cue?.kind === 'strike' && cue.actorId === actor.id)) view.model.setAppearance(actor.appearance)
         view.root.visible = true
         view.defeated = Boolean(actor.defeated)
         const conditions = current.conditions?.[actor.id]
@@ -1514,7 +1654,7 @@ export default function TacticalBoard3D(props: Props) {
       // в очереди, ждёт на старте, а не в конечной клетке снимка.
       for (const actor of visibleActors) {
         const view = actorViews.get(actor.id)
-        const animating = current.animationsEnabled !== false && cueActsOnActor(active?.cue, actor.id)
+        const animating = cueActsOnActor(currentVisualCue(), actor.id)
         if (view && !animating) {
           placeActor(actor, view)
           settleActor(actor, view)
@@ -1541,6 +1681,16 @@ export default function TacticalBoard3D(props: Props) {
         reset()
       }
       invalidate()
+    }
+    function syncViewOffset() {
+      const view = latest.current.lab?.viewOffset
+      const width = Math.max(1, element.clientWidth), height = Math.max(1, element.clientHeight)
+      const key = view ? `${width}:${height}:${view.x}:${view.y}:${view.width}:${view.height}` : `${width}:${height}:none`
+      if (key === viewOffsetKey) return
+      viewOffsetKey = key
+      if (view) camera.setViewOffset(width, height, view.x, view.y, view.width, view.height)
+      else camera.clearViewOffset()
+      camera.updateProjectionMatrix()
     }
     const observer = new ResizeObserver(resize)
     observer.observe(element)

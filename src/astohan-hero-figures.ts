@@ -61,10 +61,6 @@ export function astohanHeroFigureEntry(
   const key = astohanHeroClass(input)
   const spec = key ? ASTOHAN_HERO_FIGURES[key] : undefined
   const profile = input.appearance?.profile ?? spec?.profile
-  if (profile === 'mage' && publicFigureStature(input) === 'small') {
-    const smallMage = models.find((candidate) => candidate.key === 'mage-female' && candidate.profile === profile && candidate.url)
-    if (smallMage) return smallMage
-  }
   if (!spec || profile !== spec.profile) return null
   const entry = models.find((candidate) => candidate.key === spec.key)
   if (!entry || entry.profile !== spec.profile || !entry.url) return null

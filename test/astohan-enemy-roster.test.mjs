@@ -9,6 +9,7 @@ import {actorAppearanceFor} from '../server/actor-appearance.mjs'
 const {modules:[models,figures]} = await compileClientModules(['src/actor-models.ts','src/astohan-enemy-figures.ts'])
 const manifest=JSON.parse(readFileSync(new URL('../public/assets/models/manifest.json',import.meta.url)))
 const rights = JSON.parse(readFileSync(new URL('../data/asset-rights.json', import.meta.url)))
+const rustAppearanceFixture = JSON.parse(readFileSync(new URL('../rust/crates/sk-scene-base/fixtures/equipment-appearance.json', import.meta.url)))
 const scenario=JSON.parse(readFileSync(new URL('../data/campaign-scenarios-v1.json',import.meta.url))).scenarios.find(s=>s.id==='astohan-dragon-hunt')
 const themes=new Set(scenario.locations.flatMap(l=>l.encounter?[l.encounter.theme]:[]))
 themes.add(scenario.attention.finale.ready_ambush.theme)
@@ -78,5 +79,65 @@ test('размер из проекции не масштабирует уже у
     const entry = models.resolveModelProfile({ id:'visible', label:monster.name_ru, kind:'enemy', archetype:monster.creature_type, appearance }, manifest)
     assert.equal(entry.nativeStature, monster.size, slug)
     assert.equal(models.figureHeightFor(entry.height, entry.profile, 1, appearance.stature, entry.nativeStature), entry.height, slug)
+  }
+})
+
+test('позы проверяют конечности отдельно: удар вперёд, ноги в противофазе, смерть у пола', () => {
+  const model = models.createProceduralActorModel({
+    id: 'limb-contract',
+    label: 'Проверочный враг',
+    kind: 'enemy',
+    modelKey: 'warrior',
+    appearance: { version: 2, profile: 'warrior', equipment: 'sword', loadout: {} },
+  }, manifest)
+  try {
+    const hand = model.getObjectByName('right-hand')
+    const leftLeg = model.getObjectByName('rig-leftLeg')
+    const rightLeg = model.getObjectByName('rig-rightLeg')
+    const torso = model.getObjectByName('rig-torso')
+    assert.ok(hand && leftLeg && rightLeg && torso, 'процедурный риг должен объявить конечности и корпус')
+    const world = (object) => object.getWorldPosition(new Vector3())
+    model.setPose('idle', 0)
+    model.update(0)
+    const idleHand = world(hand).clone()
+    model.setPose('attack', .5)
+    model.update(0)
+    assert.ok(world(hand).z - idleHand.z > .025, 'конец оружейной руки должен уйти вперёд по +Z')
+
+    model.setPose('walk', .25)
+    model.update(0)
+    assert.ok(Math.abs(world(leftLeg).x - world(rightLeg).x) > .05, 'ноги должны оставаться раздельными по ширине')
+    assert.ok(leftLeg.rotation.x * rightLeg.rotation.x < 0, 'ноги в ходьбе идут в противофазе')
+
+    model.setPose('death', 1)
+    model.update(0)
+    const bounds = new Box3().setFromObject(model)
+    assert.ok(bounds.min.y < .02, 'смерть должна опустить корпус к полу')
+    assert.ok(world(torso).y < 1, 'корпус мёртвой фигуры ниже стойки')
+  } finally {
+    model.dispose()
+  }
+})
+
+test('рост фигуры сверяется с публичной Rust-проекцией, а не с замороженным JS-сервером', () => {
+  const cases = rustAppearanceFixture.appearances
+    .filter(({ kind, stature }) => kind === 'enemy' && stature)
+    .slice(0, 16)
+  assert.ok(cases.length >= 8)
+  for (const entry of cases) {
+    const actor = entry.actor
+    const input = {
+      id: 'rust-projection-fixture',
+      label: actor.name ?? actor.role ?? 'Неизвестный враг',
+      kind: 'enemy',
+      archetype: actor.creature_type,
+      appearance: entry.appearance,
+    }
+    const selected = models.resolveModelProfile(input, manifest)
+    const height = models.figureHeightFor(selected.height ?? 1, selected.profile, 1, entry.stature, selected.nativeStature)
+    assert.equal(entry.appearance.stature ?? entry.stature, entry.stature, `${input.label}: fixture projection`)
+    assert.ok(Number.isFinite(height) && height > 0, `${input.label}: finite projected height`)
+    assert.equal(models.figureHeightFor(selected.height ?? 1, selected.profile, 1, entry.stature, selected.nativeStature), height,
+      `${input.label}: same public stature must be deterministic`)
   }
 })

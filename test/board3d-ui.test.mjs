@@ -19,10 +19,11 @@ copyFileSync(join(root, 'server', 'equipment-visuals.mjs'), join(buildDir, 'serv
 test.after(() => rmSync(buildDir, { recursive: true, force: true }))
 const compiler = fileURLToPath(new URL('../node_modules/typescript/bin/tsc', import.meta.url))
 const sourcePath = fileURLToPath(new URL('../src/TacticalBoard3D.tsx', import.meta.url))
+const frameSourcePath = fileURLToPath(new URL('../src/astohan-spell-frame.ts', import.meta.url))
 const compiled = spawnSync(process.execPath, [
   compiler, '--ignoreConfig', '--target', 'ES2022', '--module', 'ESNext', '--moduleResolution', 'Bundler',
   '--lib', 'ES2022,DOM', '--strict', '--skipLibCheck', '--jsx', 'react-jsx', '--resolveJsonModule',
-  '--esModuleInterop', '--noUncheckedSideEffectImports', 'false', '--rootDir', root, '--outDir', buildDir, sourcePath,
+  '--esModuleInterop', '--noUncheckedSideEffectImports', 'false', '--rootDir', root, '--outDir', buildDir, sourcePath, frameSourcePath,
 ], { encoding: 'utf8' })
 assert.equal(compiled.status, 0, compiled.stderr || compiled.stdout)
 
@@ -44,8 +45,13 @@ for (const path of emittedFiles(buildDir).filter((candidate) => candidate.endsWi
   rmSync(path)
 }
 
-const { default: TacticalBoard3D, targetPreviewCells, moveRoute, queuedStartCell, nameplateShifts } = await import(pathToFileURL(join(buildDir, 'src', 'TacticalBoard3D.mjs')).href)
+const {
+  default: TacticalBoard3D, targetPreviewCells, moveRoute, queuedStartCell, nameplateShifts,
+  poseForCue, shouldApplyHitPose, shouldContinueBoard3DAnimation, shouldCreateSpellEffect3D, spellFloorRenderInput, impactOriginForCue,
+  suppressBoardCueVisuals,
+} = await import(pathToFileURL(join(buildDir, 'src', 'TacticalBoard3D.mjs')).href)
 const quality = await import(pathToFileURL(join(buildDir, 'src', 'board3d-quality.mjs')).href)
+const { spellActorsForAnimationFrame } = await import(pathToFileURL(join(buildDir, 'src', 'astohan-spell-frame.mjs')).href)
 
 test('профиль качества сохраняет событие и не повышает уже ограниченную детализацию', () => {
   const cue = Object.freeze({ id: 'committed-hit', kind: 'strike', actorId: 'hero', targetId: 'enemy', hit: true, amount: 8, durationMs: 800, detail: 'minimal' })
@@ -262,4 +268,52 @@ test('промах читается уклонением: цель шагает 
   assert.match(dodge, /cue\.kind === 'strike' && result === 'miss'/u)
   assert.match(dodge, /applyReaction\(targetView, combatDodgeReaction\(sourceCenter, targetCenter, progress, contact, side\)\)/u)
   assert.match(dodge, /!reduced/u, 'уменьшенное движение уклонения не показывает')
+})
+
+test('уменьшенное движение сохраняет 3D-эффект, а состояние применяется своей cue', () => {
+  assert.equal(shouldCreateSpellEffect3D(true, true, false), false, 'reduced cue использует общий floor renderer')
+  assert.equal(shouldCreateSpellEffect3D(false, true, false), false, 'выключенная очередь не создаёт эффект')
+  assert.equal(spellFloorRenderInput({ id: 'reduced', kind: 'channel', actorId: 'caster', targetId: 'target', spellId: 'jump', school: 'transmutation', channelType: 'cast', durationMs: 500 }, .4, [], true, false).signature, true)
+  assert.equal(spellFloorRenderInput({ id: 'native', kind: 'channel', actorId: 'caster', targetId: 'target', spellId: 'jump', school: 'transmutation', channelType: 'cast', durationMs: 500 }, .4, [], false, true).signature, false)
+  assert.equal(shouldCreateSpellEffect3D(true, false, true), false, 'проецируемая фигура не дублирует эффект')
+  assert.equal(poseForCue({ kind: 'condition', targetId: 'goblin', condition: 'prone' }), 'prone')
+  assert.equal(poseForCue({ kind: 'condition', targetId: 'goblin', condition: 'surrendered' }), 'surrendered')
+  assert.equal(poseForCue({ kind: 'condition', targetId: 'goblin', condition: 'fled' }), 'fled')
+  assert.equal(shouldApplyHitPose('idle'), true)
+  assert.equal(shouldApplyHitPose('prone'), false)
+  assert.equal(shouldApplyHitPose('unconscious'), false)
+  assert.equal(impactOriginForCue({ kind: 'impact', targetId: 'target', sourceActorId: 'caster', amount: 4, tone: 'damage' }, mapForUi(), { id: 'caster', x: 2, y: 2, label: 'Caster', kind: 'hero' }, true), undefined)
+  assert.deepEqual(impactOriginForCue({ kind: 'impact', targetId: 'target', sourceActorId: 'caster', from: { x: 2, y: 2 }, amount: 4, tone: 'damage' }, mapForUi(), undefined, false), { x: 2.5, y: 2.5 })
+})
+
+test('простой 3D-стол засыпает и просыпается только для реальной работы', () => {
+  const idle = { fpsEnabled: false, active: false, pending: 0, cameraGoal: false, shakeUntil: 0, now: 10, labBenchmark: false }
+  assert.equal(shouldContinueBoard3DAnimation(idle), false)
+  assert.equal(shouldContinueBoard3DAnimation({ ...idle, active: true }), true)
+  assert.equal(shouldContinueBoard3DAnimation({ ...idle, pending: 1 }), true)
+  assert.equal(shouldContinueBoard3DAnimation({ ...idle, fpsEnabled: true }), true)
+})
+
+test('2D-метка использует центр нарисованной фигуры и пропадает в промежутке телепорта', () => {
+  const mover = { id: 'mover', x: 7, y: 2 }
+  const observer = { id: 'observer', x: 1, y: 3 }
+  const center = { x: 2.75, y: 2.5 }
+  assert.deepEqual(
+    spellActorsForAnimationFrame([mover, observer], ['mover'], new Map([['mover', center]])),
+    [{ ...mover, displayCenter: center }, observer],
+  )
+  assert.deepEqual(spellActorsForAnimationFrame([mover, observer], ['mover'], new Map()), [observer])
+  assert.deepEqual(spellActorsForAnimationFrame([mover, observer], [], new Map()), [mover, observer])
+})
+
+test('выключение посреди такта очищает визуальный слой один раз и не подавляет следующий такт', () => {
+  const current = {}
+  const restore = []
+  const clear = () => restore.push('cleared')
+  assert.equal(suppressBoardCueVisuals(current, true, clear), false)
+  assert.equal(suppressBoardCueVisuals(current, false, clear), true)
+  assert.equal(suppressBoardCueVisuals(current, false, clear), true)
+  assert.equal(suppressBoardCueVisuals(current, true, clear), true)
+  assert.deepEqual(restore, ['cleared'])
+  assert.equal(suppressBoardCueVisuals({}, true, clear), false)
 })

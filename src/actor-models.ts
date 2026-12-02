@@ -32,9 +32,9 @@ import { normalizePublicLoadout } from '../server/equipment-visuals.mjs'
 import { eldrinBarkTexture, eldrinOakGeometry } from './board3d-eldrin'
 import { addGhostMaidGlbOverlays, buildGhostMaidModel } from './ghost-maid-model'
 import { applyAstohanNpcFigure, astohanNpcModelKey } from './astohan-npc-figures'
-import { astohanHeroFigureEntry, astohanHeroWidthScale, decorateAstohanHeroFigure, publicFigureStature } from './astohan-hero-figures'
+import { astohanHeroFigureEntry, decorateAstohanHeroFigure, publicFigureStature } from './astohan-hero-figures'
 import { authoredEnemyEntry, buildCampaignEnemy, dressCampaignEnemy } from './astohan-enemy-figures'
-import { combatConditionLean, isCombatConditionPose, preparePoseGrounding, type CombatConditionPose } from './astohan-combat-poses'
+import { combatConditionLean, isCombatConditionPose, preparePoseGrounding, type CombatConditionPose, type PoseGrounding } from './astohan-combat-poses'
 import { prepareAstohanFigureRig } from './astohan-figure-rig'
 import { prepareAstohanGlb } from './astohan-glb-figures'
 import { buildCampaignSummon, isCampaignSummonKey } from './astohan-summon-figures'
@@ -1493,24 +1493,59 @@ function bodyBounds(root: Group): Box3 {
   return result
 }
 
-function fitToHeight(root: Group, targetHeight: number, centerHorizontal = true, precise = false, widthScale = 1): number {
+function fitToHeight(root: Group, targetHeight: number, centerHorizontal = true, precise = false): number {
   root.updateMatrixWorld(true)
   const bounds = precise ? new Box3().setFromObject(root, true) : bodyBounds(root)
   const currentHeight = bounds.max.y - bounds.min.y
   if (!Number.isFinite(currentHeight) || currentHeight <= .0001) throw new Error('У модели нет положительной высоты')
   const factor = targetHeight / currentHeight
-  const width = factor * widthScale
-  root.scale.set(width, factor, width)
+  root.scale.setScalar(factor)
   // У процедурной миниатюры центр всей AABB совпадает с основанием. У GLB
   // оружие, плащ или посох могут быть асимметричны: сохраняем origin rig-а,
   // иначе feet/pelvis съезжают с центра тактической клетки.
   if (centerHorizontal) {
-    root.position.x -= ((bounds.min.x + bounds.max.x) / 2) * width
-    root.position.z -= ((bounds.min.z + bounds.max.z) / 2) * width
+    root.position.x -= ((bounds.min.x + bounds.max.x) / 2) * factor
+    root.position.z -= ((bounds.min.z + bounds.max.z) / 2) * factor
   }
   root.position.y -= bounds.min.y * factor
   root.updateMatrixWorld(true)
   return targetHeight
+}
+
+const DWARF_SPECIES = /(?:^|[^\p{L}])(?:дварф|dwarf)(?=$|[^\p{L}])/iu
+type DwarfProportionState = {
+  parts: Array<{ node: Object3D; scale: Vector3 }>
+  arms: Array<{ node: Object3D; x: number }>
+}
+const DWARF_PROPORTION_STATES = new WeakMap<Object3D, DwarfProportionState>()
+
+/**
+ * Расширяет только костяной силуэт автоматического дварфа. Масштаб корня
+ * остаётся равномерным, а оружие и кисти следуют за смещёнными плечами.
+ */
+function applyDwarfHeroProportions(root: Group, input: NormalizedActorModelInput, entry: ActorModelManifestEntry, rig?: Rig) {
+  if (input.kind !== 'hero' || input.modelKey || !['warrior', 'mage', 'rogue'].includes(entry.profile)
+    || !DWARF_SPECIES.test(input.species ?? '')) return
+  const torso = objectByName(root, 'rig-torso', 'spine_03', 'spine_02', 'chest')
+  const pelvis = objectByName(root, 'rig-pelvis', 'pelvis', 'hips')
+  const left = objectByName(root, 'rig-leftArm', 'upperarm_l', 'upperarm.l')
+  const right = objectByName(root, 'rig-rightArm', 'upperarm_r', 'upperarm.r')
+  let state = DWARF_PROPORTION_STATES.get(root)
+  if (!state) {
+    state = {
+      parts: [torso, pelvis].filter((node): node is Object3D => Boolean(node)).map(node => ({ node, scale: node.scale.clone() })),
+      arms: [left, right].filter((node): node is Object3D => Boolean(node)).map(node => ({ node, x: node.position.x })),
+    }
+    DWARF_PROPORTION_STATES.set(root, state)
+  }
+  for (const { node, scale } of state.parts) {
+    node.scale.set(scale.x * 1.10, scale.y, scale.z * 1.04)
+  }
+  for (const { node, x } of state.arms) {
+    node.position.x = x * 1.14
+    rig?.rest.get(node)?.position.copy(node.position)
+  }
+  root.updateMatrixWorld(true)
 }
 
 /**
@@ -1568,6 +1603,17 @@ type GlbPoseOverlay = {
 /** Направление в кадре тела фигурки: +X — её левая рука, +Y — вверх, +Z — вперёд. */
 type BodyDirection = readonly [number, number, number]
 
+// Позы GLB вызываются из одного синхронного кадра. Общие scratch-объекты
+// убирают краткоживущие Vector3/Quaternion на каждый сустав.
+const POINT_BONE_SCRATCH = {
+  from: new Vector3(),
+  current: new Vector3(),
+  direction: new Vector3(),
+  turn: new Quaternion(),
+  target: new Quaternion(),
+  parent: new Quaternion(),
+}
+
 function lerpDirection(from: BodyDirection, to: BodyDirection, share: number): BodyDirection {
   return [from[0] + (to[0] - from[0]) * share, from[1] + (to[1] - from[1]) * share, from[2] + (to[2] - from[2]) * share]
 }
@@ -1579,12 +1625,15 @@ function lerpDirection(from: BodyDirection, to: BodyDirection, share: number): B
  */
 function pointBoneAt(bone: Object3D, joint: Object3D, worldDirection: Vector3): void {
   bone.updateWorldMatrix(true, true)
-  const from = bone.getWorldPosition(new Vector3())
-  const current = joint.getWorldPosition(new Vector3()).sub(from)
+  const { from, current, direction, turn, target, parent } = POINT_BONE_SCRATCH
+  bone.getWorldPosition(from)
+  joint.getWorldPosition(current).sub(from)
   if (current.lengthSq() < 1e-10 || worldDirection.lengthSq() < 1e-10) return
-  const turn = new Quaternion().setFromUnitVectors(current.normalize(), worldDirection.clone().normalize())
-  const target = turn.multiply(bone.getWorldQuaternion(new Quaternion()))
-  const parent = bone.parent?.getWorldQuaternion(new Quaternion()) ?? new Quaternion()
+  direction.copy(worldDirection).normalize()
+  turn.setFromUnitVectors(current.normalize(), direction)
+  target.copy(bone.getWorldQuaternion(target)).premultiply(turn)
+  if (bone.parent) bone.parent.getWorldQuaternion(parent)
+  else parent.identity()
   bone.quaternion.copy(parent.invert().multiply(target))
   bone.updateWorldMatrix(false, true)
 }
@@ -1759,6 +1808,21 @@ function createGlbConditionPose(motion: Group, equipmentRig: EquipmentRig) {
   const ground = preparePoseGrounding(motion)
   const body = new Quaternion()
   const direction = new Vector3()
+  const boneWorld = new Vector3()
+  const jointWorld = new Vector3()
+  let priming = false
+  const snapshot = () => ({
+    position: motion.position.clone(),
+    rotation: motion.rotation.clone(),
+    scale: motion.scale.clone(),
+    joints: joints.map(({ joint }) => joint.quaternion.clone()),
+  })
+  const restoreSnapshot = (state: ReturnType<typeof snapshot>) => {
+    motion.position.copy(state.position)
+    motion.rotation.copy(state.rotation)
+    motion.scale.copy(state.scale)
+    joints.forEach(({ joint }, index) => joint.quaternion.copy(state.joints[index]))
+  }
   return {
     reset() {
       motion.position.set(0, 0, 0)
@@ -1774,7 +1838,7 @@ function createGlbConditionPose(motion: Group, equipmentRig: EquipmentRig) {
             const bone = parts[i], joint = parts[i + 1]
             if (!bone || !joint) continue
             bone.updateWorldMatrix(true, true)
-            const current = joint.getWorldPosition(new Vector3()).sub(bone.getWorldPosition(new Vector3())).normalize()
+            const current = joint.getWorldPosition(jointWorld).sub(bone.getWorldPosition(boneWorld)).normalize()
             direction.set(x * mirror, y, z).normalize().applyQuaternion(body).lerp(current, 1 - progress)
             pointBoneAt(bone, joint, direction)
           }
@@ -1796,7 +1860,16 @@ function createGlbConditionPose(motion: Group, equipmentRig: EquipmentRig) {
       const spiderOnFloor = spiderLegs.length && (pose === 'unconscious' || pose === 'prone')
       if (spiderOnFloor && pose === 'unconscious') motion.scale.y = 1 - .36 * progress
       motion.rotation.set((spiderOnFloor ? .05 : pitch) * progress, 0, (spiderOnFloor ? pose === 'prone' ? 0 : .08 : roll) * progress)
-      ground()
+      if (!priming) {
+        const key = `${pose}:condition`
+        ground.prime(key, () => {
+          const before = snapshot()
+          priming = true
+          try { this.apply(pose, 1) } finally { priming = false }
+          return () => restoreSnapshot(before)
+        })
+        ground.apply(key, progress)
+      }
     },
   }
 }
@@ -1849,7 +1922,8 @@ function addProceduralMethods(model: ActorModel, rig: Rig, authoredPose?: (pose:
   let playingIdle = false
   let lastPose: ActorPose | undefined
   let lastFrame: number | undefined
-  let groundPose: (() => void) | undefined
+  let groundPose: PoseGrounding | undefined
+  let priming = false
   model.animatedIdle = Boolean(authoredPose || rig.parts.has('head') || rig.parts.has('torso'))
   const apply = authoredPose ?? ((pose, progress) => {
     const grounded = pose === 'death' || isCombatConditionPose(pose)
@@ -1858,7 +1932,14 @@ function addProceduralMethods(model: ActorModel, rig: Rig, authoredPose?: (pose:
       groundPose = preparePoseGrounding(rig.motion)
     }
     applyProceduralPose(rig, pose, progress, model.appearance, model.profile)
-    if (grounded) groundPose?.()
+    if (grounded && groundPose && !priming) {
+      groundPose.prime(pose, () => {
+        priming = true
+        try { apply(pose, 1) } finally { priming = false }
+        return () => { priming = true; try { apply(pose, progress) } finally { priming = false } }
+      })
+      groundPose.apply(pose, progress)
+    }
   })
   const setPose = (pose: ActorPose, progress?: number) => {
     const condition = isCombatConditionPose(pose)
@@ -1948,7 +2029,7 @@ function decorateModel(root: Group, input: NormalizedActorModelInput, entry: Act
     wardrobe.rig.orientHeld('left', null)
     wardrobe.rig.orientHeld('right', null)
   }
-  const setGlbPose = (pose: ActorPose, progress?: number) => {
+  const setGlbPoseInternal = (pose: ActorPose, progress?: number) => {
     if (disposed) return
     const style = pose === 'attack' ? attackClipStyle(model.appearance) : pose === 'ranged-attack' ? rangedClipStyle(model.appearance) : null
     const requestedAction = (style ? styledActions?.get(`${pose}:${style}`) : undefined) ?? actions?.get(pose)
@@ -2047,10 +2128,15 @@ function decorateModel(root: Group, input: NormalizedActorModelInput, entry: Act
       equipmentController?.refresh()
     } else action.paused = false
   }
+  const setGlbPose = (pose: ActorPose, progress?: number) => {
+    setGlbPoseInternal(pose, progress)
+    applyDwarfHeroProportions(root, input, entry)
+  }
   model.setPose = source === 'glb' ? setGlbPose : model.setPose
   model.update = (deltaSeconds: number) => {
     if (!disposed && !appliedCondition && mixer && Number.isFinite(deltaSeconds) && deltaSeconds > 0) mixer.update(Math.min(deltaSeconds, .25))
     equipmentController?.refresh()
+    if (source === 'glb') applyDwarfHeroProportions(root, input, entry)
   }
   if (source === 'glb') for (const pose of ACTOR_POSES) {
     if (pose === 'ranged-attack') model.rangedAttack = (progress?: number) => setGlbPose(pose, progress)
@@ -2101,7 +2187,7 @@ async function createGlbModel(input: NormalizedActorModelInput, entry: ActorMode
     enableActorShadows(root)
     if (entry.profile === 'ghost-maid') addGhostMaidGlbOverlays(root)
     decorateAstohanHeroFigure(root, input)
-    fitToHeight(root, targetHeight, false, false, astohanHeroWidthScale(input, entry))
+    fitToHeight(root, targetHeight, false, false)
     dressCampaignEnemy(root, input)
     if (!input.modelKey) applyAstohanNpcFigure(root, input, 'glb')
     // Запрос может быть отменён уже после parse callback. Не отдаём компоненту
@@ -2164,6 +2250,7 @@ async function createGlbModel(input: NormalizedActorModelInput, entry: ActorMode
     const attackPose = createGlbAttackPose(root)
     model = decorateModel(root, input, entry, 'glb', targetHeight, motion, mixer, actions, equipmentController, aimPose, attackPose, loadoutController, styledActions)
     if (calibrationAction) { model.setPose('idle', 0); model.update(.001) }
+    applyDwarfHeroProportions(root, input, entry)
     return model
   } catch (error) {
     if (model) model.dispose()
@@ -2212,7 +2299,8 @@ export function createProceduralActorModel(input: ActorModelInput, manifest: Act
   decorateAstohanHeroFigure(body, normalized)
   built.root.add(body)
   const equipmentController = createProceduralEquipment(built.rig, entry.profile, PALETTES[entry.profile], normalized)
-  fitToHeight(built.root, targetHeight, true, false, astohanHeroWidthScale(normalized, entry))
+  fitToHeight(built.root, targetHeight, true, false)
+  applyDwarfHeroProportions(built.root, normalized, entry, built.rig)
   if (!normalized.modelKey) applyAstohanNpcFigure(built.root, normalized)
   dressCampaignEnemy(built.root, normalized)
   const model = decorateModel(built.root, normalized, entry, 'procedural', targetHeight, undefined, undefined, undefined, equipmentController)

@@ -1,0 +1,648 @@
+import { astohanSpellLook, astohanSpellLookFrame, type SpellLook, type SpellLookStroke } from './astohan-spell-design'
+import type { BoardContext2D, BoardScene } from './board-render'
+import type { BoardPoint, SpellAnimationCue } from './combat-animation'
+import {
+  pointCenter, projectileEndpoints, projectileVolley, spellBurstCells, spellEffectPalette,
+  systemPrefersReducedMotion, targetOutcomeIsConfirmed, targetOutcomeIsMiss, trajectoryVisible,
+  visiblePoint, visibleSpellBeamSegments,
+  type SpellEffectActor, type SpellEffectDetail, type SpellEffectFamily, type SpellEffectRenderInput,
+} from './spell-effects'
+import { revealedAt } from './tactical-map-client'
+import { areaCellsForActor } from './tactical-ui'
+
+const TAU = Math.PI * 2
+const INK = '#241927'
+const unit = (value: number) => Math.max(0, Math.min(1, value))
+const positive = (value: number) => Math.max(0, value)
+const mix = (from: BoardPoint, to: BoardPoint, t: number): BoardPoint => ({
+  x: from.x + (to.x - from.x) * t,
+  y: from.y + (to.y - from.y) * t,
+})
+
+type SpellPaint = {
+  context: BoardContext2D
+  scene: BoardScene
+  look: SpellLook
+  primary: string
+  accent: string
+  cell: number
+  phase: number
+  detail: SpellEffectDetail
+  still: boolean
+}
+
+function path(context: BoardContext2D, points: readonly BoardPoint[], closed = false) {
+  context.beginPath()
+  context.moveTo(points[0].x, points[0].y)
+  for (let index = 1; index < points.length; index += 1) context.lineTo(points[index].x, points[index].y)
+  if (closed) context.closePath()
+}
+
+function outline(context: BoardContext2D, color: string, width: number, alpha: number) {
+  context.globalAlpha = alpha
+  context.lineWidth = Math.max(1, width)
+  context.strokeStyle = color
+  context.stroke()
+}
+
+function fill(context: BoardContext2D, color: string, alpha: number) {
+  context.globalAlpha = alpha
+  context.fillStyle = color
+  context.fill()
+}
+
+function arc(
+  paint: SpellPaint, center: BoardPoint, radius: number, from: number, to: number,
+  width: number, color = paint.accent, alpha = .86,
+) {
+  const { context } = paint
+  context.beginPath()
+  context.arc(center.x, center.y, Math.max(1, radius), from, to)
+  outline(context, INK, width + paint.cell * .045, alpha * .72)
+  outline(context, color, width, alpha)
+}
+
+function silhouette(
+  paint: SpellPaint, strokes: readonly SpellLookStroke[], center: BoardPoint, radius: number,
+  options: { angle?: number; alpha?: number; squish?: number } = {},
+) {
+  const { context, detail, cell, primary, accent } = paint
+  const { angle = 0, alpha = .92, squish = 1 } = options
+  if (alpha < .045) return
+  const limit = detail === 'minimal' ? 2 : detail === 'reduced' ? 4 : strokes.length
+  context.save()
+  context.translate(center.x, center.y)
+  if (angle) context.rotate(angle)
+  for (let index = 0; index < Math.min(limit, strokes.length); index += 1) {
+    const stroke = strokes[index]
+    if (!stroke.points.length) continue
+    context.beginPath()
+    for (const [point, [x, y]] of stroke.points.entries()) {
+      if (point === 0) context.moveTo(x * radius * squish, y * radius)
+      else context.lineTo(x * radius * squish, y * radius)
+    }
+    if (stroke.closed) context.closePath()
+    const color = stroke.accent ? accent : primary
+    if (stroke.fill) fill(context, color, alpha * (stroke.accent ? .86 : .52))
+    const width = radius * (stroke.width ?? .095)
+    outline(context, INK, width + Math.min(cell * .11, radius * .16), alpha * .77)
+    outline(context, color, width, alpha)
+  }
+  context.restore()
+}
+
+/** Любая широкая форма обрезается видимыми клетками, включая её обводку. */
+function withRevealedCells(paint: SpellPaint, bounds: readonly BoardPoint[], padding: number, draw: () => void) {
+  const { context, scene, cell } = paint
+  const rawLeft = Math.floor((Math.min(...bounds.map(({ x }) => x)) - padding) / cell)
+  const rawTop = Math.floor((Math.min(...bounds.map(({ y }) => y)) - padding) / cell)
+  const rawRight = Math.floor((Math.max(...bounds.map(({ x }) => x)) + padding) / cell)
+  const rawBottom = Math.floor((Math.max(...bounds.map(({ y }) => y)) + padding) / cell)
+  const left = Math.max(0, rawLeft), top = Math.max(0, rawTop)
+  const right = Math.min(scene.map.width - 1, rawRight), bottom = Math.min(scene.map.height - 1, rawBottom)
+  context.save()
+  context.beginPath()
+  for (let y = top; y <= bottom; y += 1) {
+    let start = left
+    for (let x = left; x <= right + 1; x += 1) {
+      if (x <= right && revealedAt(scene.map, x, y)) continue
+      if (x > start) context.rect(start * cell, y * cell, (x - start) * cell, cell)
+      start = x + 1
+    }
+  }
+  context.clip()
+  draw()
+  context.restore()
+}
+
+function withExactCells(paint: SpellPaint, cells: readonly BoardPoint[], draw: () => void) {
+  const visible = cells.filter((cell) => revealedAt(paint.scene.map, Math.floor(cell.x), Math.floor(cell.y)))
+  if (!visible.length) return
+  const { context, cell } = paint
+  context.save()
+  context.beginPath()
+  for (const spot of visible) context.rect(spot.x * cell, spot.y * cell, cell, cell)
+  context.clip()
+  draw()
+  context.restore()
+}
+
+function center(paint: SpellPaint, point: BoardPoint, actor?: SpellEffectActor | null, origin?: BoardPoint) {
+  if (actor?.displayCenter && !origin && actor.x === point.x && actor.y === point.y
+    && visiblePoint(paint.scene, actor.displayCenter)) {
+    return { x: actor.displayCenter.x * paint.cell, y: actor.displayCenter.y * paint.cell }
+  }
+  return pointCenter(point, paint.cell, paint.scene, actor, origin)
+}
+
+function trail(
+  paint: SpellPaint, at: (t: number) => BoardPoint, from: number, to: number, width: number,
+  alpha: number, swell = 1,
+) {
+  if (to <= from || alpha < .05) return
+  const count = paint.detail === 'full' ? 10 : paint.detail === 'reduced' ? 6 : 3
+  const rim: BoardPoint[] = [], underside: BoardPoint[] = []
+  for (let index = 0; index <= count; index += 1) {
+    const fraction = index / count
+    const t = from + (to - from) * fraction
+    const head = at(t), prior = at(Math.max(0, t - .012)), next = at(Math.min(1, t + .012))
+    const direction = Math.atan2(next.y - prior.y, next.x - prior.x)
+    const half = width * (.15 + fraction * .65 + Math.sin(Math.PI * fraction) * .32 * swell)
+    const nx = -Math.sin(direction) * half, ny = Math.cos(direction) * half
+    rim.push({ x: head.x + nx, y: head.y + ny })
+    underside.push({ x: head.x - nx, y: head.y - ny })
+  }
+  path(paint.context, [...rim, ...underside.reverse()], true)
+  fill(paint.context, paint.primary, alpha)
+  outline(paint.context, INK, paint.cell * .045, alpha * .66)
+}
+
+function drawProjectiles(paint: SpellPaint, cue: Extract<SpellAnimationCue, { kind: 'projectile' }>, actors: readonly SpellEffectActor[]) {
+  const { look, scene, cell, phase, still, detail } = paint
+  const { from, fromActor, targets } = projectileEndpoints(cue, actors)
+  if (!visiblePoint(scene, from)) return
+  const endpoints = targets.filter(({ to, toActor, targetId }) => (!targetId || visiblePoint(scene, toActor))
+    && visiblePoint(scene, to) && trajectoryVisible(scene, from, to, fromActor, toActor, cue.targetGridOrigin))
+  if (!endpoints.length) return
+  const start = center(paint, from, fromActor)
+  const volley = projectileVolley(cue.projectileCount, endpoints.length, detail === 'full' ? 6 : detail === 'reduced' ? 4 : 3)
+  const aftermath = !still && phase >= .81
+  const guided = look.delivery === 'bolt'
+  for (const [index, { target, lane, lanes }] of volley.entries()) {
+    const { to, toActor, targetId } = endpoints[target]
+    const end = center(paint, to, toActor, cue.targetGridOrigin)
+    const angle = Math.atan2(end.y - start.y, end.x - start.x)
+    const confirmed = !targetId || targetOutcomeIsConfirmed(cue, targetId)
+    const missed = targetOutcomeIsMiss(cue, targetId)
+    const radius = cell * (look.span ?? 1.35) * (lanes > 1 ? .32 : .47)
+    const length = Math.hypot(end.x - start.x, end.y - start.y)
+    const clearance = radius * 1.1 + cell * (missed ? .79 : .46)
+    const stop = confirmed ? 1 : Math.min(missed ? .76 : .89, unit(1 - clearance / Math.max(1, length)))
+    const flight = still ? .56 : unit((phase - .025 - index * .025) / .64)
+    const wave = (lane - (lanes - 1) / 2) * .92
+    const curve = guided ? .09 : look.motion.turn * .5
+    const at = (t: number) => {
+      const point = mix(start, end, t)
+      const bend = Math.sin(t * Math.PI) * (wave + curve) * cell
+      return { x: point.x - Math.sin(angle) * bend, y: point.y + Math.cos(angle) * bend }
+    }
+    const head = at(stop * flight)
+    const tailAt = stop * Math.max(0, flight - (guided ? .55 : .43))
+    const frame = astohanSpellLookFrame(look, phase, detail, still)
+    const turn = at(aftermath ? stop * .5 : (stop * flight + tailAt) * .5)
+    withRevealedCells(paint, [start, turn, head], cell * 1.42, () => {
+      if (aftermath) {
+        const residue = look.residue.length ? look.residue : look.strokes
+        const anchor = at(confirmed ? .97 : stop * .83)
+        trail(paint, at, Math.max(.02, stop - .68), stop * .9, cell * (guided ? .22 : .17), .24)
+        silhouette(paint, residue, anchor, radius * 1.06, { angle, alpha: .66 })
+        if (detail === 'full') silhouette(paint, residue, at(stop * .45), radius * .52, { angle, alpha: .41 })
+        return
+      }
+      trail(paint, at, tailAt, stop * flight, cell * (guided ? .39 : lanes > 1 ? .15 : .27), .67)
+      if (guided) {
+        const knotCount = detail === 'minimal' ? 1 : 3
+        for (let knot = 1; knot <= knotCount; knot += 1) {
+          const t = positive(stop * flight - knot * .12)
+          if (t > 0) silhouette(paint, look.residue, at(t), radius * (.48 - knot * .07), { angle, alpha: .84 })
+        }
+      }
+      silhouette(paint, look.strokes, head, radius * frame.scale, { angle: angle + frame.rotation, alpha: .93 })
+    })
+  }
+}
+
+function drawBeams(paint: SpellPaint, cue: Extract<SpellAnimationCue, { kind: 'beam' }>, actors: readonly SpellEffectActor[]) {
+  const { look, scene, cell, phase, still, detail } = paint
+  const segments = visibleSpellBeamSegments(scene, cue, actors)
+  const aftermath = !still && phase >= .81
+  const reach = still ? 1 : unit((phase - .04) / .63)
+  for (const [index, { from, to }] of segments.entries()) {
+    if ((from.targetId && !visiblePoint(scene, from.actor)) || (to.targetId && !visiblePoint(scene, to.actor))) continue
+    const first = center(paint, from.point, from.actor)
+    const last = center(paint, to.point, to.actor)
+    const confirmed = targetOutcomeIsConfirmed(cue, to.targetId)
+    const stop = confirmed ? 1 : targetOutcomeIsMiss(cue, to.targetId) ? .8 : .94
+    const fraction = Math.min(stop, unit(reach * segments.length - index))
+    if (!fraction) continue
+    const angle = Math.atan2(last.y - first.y, last.x - first.x)
+    const bend = look.motion.turn * cell * .66
+    const at = (t: number) => {
+      const p = mix(first, last, t)
+      const delta = Math.sin(t * Math.PI * 4) * Math.sin(t * Math.PI) * bend
+      return { x: p.x - Math.sin(angle) * delta, y: p.y + Math.cos(angle) * delta }
+    }
+    const end = at(fraction)
+    withRevealedCells(paint, [first, end], cell * 1.34, () => {
+      trail(paint, at, 0, fraction, cell * (aftermath ? .12 : .31), aftermath ? .32 : .73, 2)
+      const repeats = detail === 'minimal' ? 1 : detail === 'reduced' ? 2 : 3
+      const strokes = aftermath && look.residue.length ? look.residue : look.strokes
+      for (let i = 1; i <= repeats; i += 1) {
+        silhouette(paint, strokes, at(fraction * i / (repeats + 1)), cell * (look.span ?? 1.4) * .31,
+          { angle: angle + look.motion.turn, alpha: aftermath ? .58 : .86 })
+      }
+      if (confirmed && fraction === 1 && !aftermath) {
+        silhouette(paint, look.strokes, end, cell * (look.span ?? 1.4) * .44, { angle, alpha: .88 })
+      }
+    })
+  }
+}
+
+const AREA_VERTICES = [
+  [[.01, .02], [.61, .02], [.98, .51], [.65, .95], [.01, .95], [.27, .50]],
+  [[.02, .14], [.98, .14], [.98, .44], [.66, .56], [.98, .72], [.98, .89], [.02, .89]],
+  [[.02, .06], [.41, .13], [.72, .48], [.97, .19], [.97, .94], [.59, .85], [.28, .52], [.02, .83]],
+  [[.02, .06], [.97, .06], [.68, .33], [.86, .67], [.57, .94], [.19, .86], [.33, .48]],
+  [[.14, .01], [.84, .01], [.97, .36], [.81, .66], [.93, .97], [.31, .97], [.06, .72], [.21, .30]],
+  [[.02, .03], [.98, .03], [.79, .38], [.39, .44], [.74, .64], [.91, .95], [.02, .95]],
+] as const
+
+function lookIndex(key: string) {
+  let value = 0
+  for (const character of key) value = (value * 31 + character.charCodeAt(0)) >>> 0
+  return value
+}
+
+function drawBurst(paint: SpellPaint, cue: Extract<SpellAnimationCue, { kind: 'burst' }>, cells: readonly BoardPoint[]) {
+  const { context, scene, look, cell, phase, still, detail } = paint
+  const visible = cells.filter((candidate) => visiblePoint(scene, candidate))
+  if (!visible.length) return
+  const origin = cue.origin
+  const midpoint = Math.floor(visible.length / 2)
+  const reference = visiblePoint(scene, cue.center) ? cue.center : visible[midpoint]
+  const start = (cue.shape === 'line' || cue.shape === 'cone' || cue.originMode === 'self')
+    && visiblePoint(scene, origin) ? origin : reference
+  const direction = Math.atan2(reference.y - start.y, reference.x - start.x)
+  const key = lookIndex(look.key)
+  const aftermath = !still && phase >= .81
+  const expansion = still ? 1 : .15 + .85 * unit((phase - .04) / .60)
+  const count = Math.max(1, Math.ceil(visible.length * expansion))
+  const active = count === visible.length ? visible : visible.sort((a, b) =>
+    Math.hypot(a.x - start.x, a.y - start.y) - Math.hypot(b.x - start.x, b.y - start.y)).slice(0, count)
+
+  if (['thunderwave', 'shatter', 'sleep', 'web', 'faerie-fire', 'silence'].includes(cue.spellId)) {
+    drawDistinctBurst(paint, cue.spellId, active, visible, aftermath)
+    return
+  }
+
+  context.save()
+  context.beginPath()
+  for (const spot of visible) context.rect(spot.x * cell, spot.y * cell, cell, cell)
+  context.clip()
+
+  // Сплошная среда растёт по опубликованному контуру, а узор прорезает её на самой карте.
+  context.beginPath()
+  for (const spot of active) {
+    const corners = AREA_VERTICES[(key + (spot.x + spot.y) * (key % 2)) % AREA_VERTICES.length]
+    const rotate = (Math.floor(key / AREA_VERTICES.length) + (spot.x - spot.y) % 2 + 4) % 4
+    for (let index = 0; index < corners.length; index += 1) {
+      const [x, y] = corners[index]
+      const lift = aftermath ? .14 : (1 - phase) * (cue.shape === 'line' ? .16 : .1)
+      const column = rotate === 0 ? x : rotate === 1 ? 1 - y : rotate === 2 ? 1 - x : y
+      const row = rotate === 0 ? y : rotate === 1 ? x : rotate === 2 ? 1 - y : 1 - x
+      const px = (spot.x + column) * cell, py = (spot.y + row * (1 - lift) + lift * .5) * cell
+      if (index) context.lineTo(px, py)
+      else context.moveTo(px, py)
+    }
+    context.closePath()
+  }
+  fill(context, INK, aftermath ? .48 : .68)
+  fill(context, aftermath ? paint.primary : paint.accent, aftermath ? .32 : .42 + phase * .14)
+
+  const spread = Math.min(active.length, detail === 'full' ? 22 : detail === 'reduced' ? 12 : 6)
+  const strokes = aftermath && look.residue.length ? look.residue : look.strokes
+  const frame = astohanSpellLookFrame(look, phase, detail, still)
+  for (let index = 0; index < spread; index += 1) {
+    const spot = active[Math.floor((index + .5) * active.length / spread)]
+    silhouette(paint, strokes, center(paint, spot), cell * (aftermath ? .55 : .64) * frame.scale,
+      { angle: direction + frame.rotation, alpha: aftermath ? .66 : .86 })
+  }
+  // Крупный фокус читается как форма этого заклинания и остаётся внутри той же маски клеток.
+  const focus = active.length === visible.length ? reference : active[Math.floor(active.length / 2)]
+  silhouette(paint, strokes, center(paint, focus), cell * (look.span ?? 1.5) * .79 * frame.scale,
+    { angle: direction + frame.rotation, alpha: aftermath ? .58 : .9 })
+  context.restore()
+}
+
+function drawDistinctBurst(
+  paint: SpellPaint,
+  spellId: string,
+  active: readonly BoardPoint[],
+  visible: readonly BoardPoint[],
+  aftermath: boolean,
+) {
+  const { context, cell, primary, accent } = paint
+  withExactCells(paint, visible, () => {
+    for (const spot of active) {
+      const x = spot.x * cell
+      const y = spot.y * cell
+      const center = { x: x + cell * .5, y: y + cell * .5 }
+      context.save()
+      if (spellId === 'thunderwave') {
+        context.fillStyle = primary
+        context.globalAlpha = aftermath ? .42 : .82
+        context.fillRect(x, y + cell * .24, cell, cell * .52)
+        context.fillStyle = accent
+        context.globalAlpha = aftermath ? .55 : .88
+        context.fillRect(x + cell * .08, y + cell * .40, cell * .84, cell * .11)
+      } else if (spellId === 'shatter') {
+        const shardWidth = aftermath ? .09 : .21
+        context.fillStyle = INK
+        context.globalAlpha = aftermath ? .62 : .94
+        for (const mirror of [false, true]) {
+          const corners = [[0, 0], [shardWidth, 0], [1, 1 - shardWidth], [1, 1], [1 - shardWidth, 1], [0, shardWidth]]
+          context.beginPath()
+          for (const [index, [column, row]] of corners.entries()) {
+            const px = x + (mirror ? 1 - column : column) * cell
+            const py = y + row * cell
+            if (index) context.lineTo(px, py)
+            else context.moveTo(px, py)
+          }
+          context.closePath()
+          context.fill()
+        }
+        context.fillStyle = accent
+        context.globalAlpha = aftermath ? .46 : .76
+        context.beginPath()
+        context.moveTo(center.x, y + cell * .04)
+        context.lineTo(x + cell * .63, center.y)
+        context.lineTo(center.x, y + cell * .96)
+        context.lineTo(x + cell * .37, center.y)
+        context.closePath()
+        context.fill()
+        context.strokeStyle = primary
+        context.globalAlpha = aftermath ? .72 : .94
+        context.lineWidth = Math.max(1.5, cell * .055)
+        context.beginPath()
+        context.moveTo(x + cell * .15, y + cell * .18)
+        context.lineTo(x + cell * .85, y + cell * .82)
+        context.moveTo(x + cell * .85, y + cell * .18)
+        context.lineTo(x + cell * .15, y + cell * .82)
+        context.stroke()
+      } else if (spellId === 'sleep') {
+        context.fillStyle = INK
+        context.globalAlpha = aftermath ? .60 : .93
+        const edge = aftermath ? .47 : .87
+        context.beginPath()
+        context.moveTo(x + cell * .12, y)
+        context.lineTo(x + cell * edge, y)
+        context.lineTo(x + cell * (edge - .19), y + cell * .45)
+        context.lineTo(x + cell * (edge - .08), y + cell * .82)
+        context.lineTo(x + cell * edge, y + cell)
+        context.lineTo(x + cell * .12, y + cell)
+        context.lineTo(x + cell * .03, y + cell * .58)
+        context.closePath()
+        context.fill()
+        context.strokeStyle = primary
+        context.globalAlpha = aftermath ? .48 : .84
+        context.lineWidth = Math.max(2, cell * .10)
+        context.beginPath()
+        context.arc(center.x - cell * .02, center.y + cell * .08, cell * .31, Math.PI * .15, Math.PI * 1.25)
+        context.stroke()
+        context.strokeStyle = accent
+        context.lineWidth = Math.max(1.5, cell * .06)
+        context.beginPath()
+        context.arc(center.x + cell * .14, center.y - cell * .12, cell * .18, Math.PI * 1.05, Math.PI * 1.86)
+        context.stroke()
+      } else if (spellId === 'web') {
+        const rim = cell * (aftermath ? .105 : .205)
+        context.fillStyle = INK
+        context.globalAlpha = aftermath ? .6 : .92
+        context.beginPath()
+        context.rect(x, y, cell, cell)
+        context.moveTo(x + rim, y + rim)
+        context.lineTo(x + rim, y + cell - rim)
+        context.lineTo(x + cell - rim, y + cell - rim)
+        context.lineTo(x + cell - rim, y + rim)
+        context.closePath()
+        context.fill()
+        context.strokeStyle = primary
+        context.globalAlpha = aftermath ? .56 : .9
+        context.lineWidth = Math.max(1.2, cell * .045)
+        context.beginPath()
+        context.moveTo(x + cell * .06, y + cell * .08)
+        context.lineTo(x + cell * .94, y + cell * .92)
+        context.moveTo(x + cell * .94, y + cell * .08)
+        context.lineTo(x + cell * .06, y + cell * .92)
+        context.moveTo(center.x, y + cell * .05)
+        context.lineTo(center.x, y + cell * .95)
+        context.moveTo(x + cell * .05, center.y)
+        context.lineTo(x + cell * .95, center.y)
+        context.stroke()
+      } else if (spellId === 'faerie-fire') {
+        context.fillStyle = accent
+        context.globalAlpha = aftermath ? .46 : .78
+        context.beginPath()
+        context.moveTo(x + cell * .08, y + cell * .08)
+        context.lineTo(x + cell * .92, y + cell * .08)
+        context.lineTo(x + cell * .62, center.y)
+        context.lineTo(x + cell * .92, y + cell * .92)
+        context.lineTo(x + cell * .08, y + cell * .92)
+        context.lineTo(x + cell * .38, center.y)
+        context.closePath()
+        context.fill()
+        context.strokeStyle = primary
+        context.globalAlpha = aftermath ? .66 : .94
+        context.lineWidth = Math.max(1.5, cell * .055)
+        context.stroke()
+      } else {
+        context.fillStyle = primary
+        context.globalAlpha = aftermath ? .46 : .78
+        context.fillRect(x + cell * .04, y + cell * .22, cell * .92, cell * .56)
+        context.fillStyle = accent
+        context.globalAlpha = aftermath ? .64 : .96
+        context.fillRect(x + cell * .18, y + cell * .42, cell * .64, cell * .12)
+      }
+      context.restore()
+    }
+  })
+}
+
+function drawAura(paint: SpellPaint, cue: Extract<SpellAnimationCue, { kind: 'aura' }>, actors: readonly SpellEffectActor[]) {
+  const { context, primary, scene, detail, look, cell, phase, still } = paint
+  const actor = actors.find(({ id }) => id === cue.actorId)
+  const position = cue.center ?? actor
+  if (!visiblePoint(scene, position)) return
+  const middle = center(paint, position, cue.center ? null : actor)
+  const radius = Math.max(cell * .62, cue.radiusFeet / 5 * cell)
+  const spread = radius * (still ? .86 : .67 + .28 * Math.sin(phase * Math.PI / 2))
+  const marks = detail === 'full' ? 7 : detail === 'reduced' ? 5 : 3
+  const fade = cue.active ? .86 : .78 * (1 - phase)
+  const aftermath = !still && phase >= .81
+  const strokes = aftermath && look.residue.length ? look.residue : look.strokes
+  if (cue.spellId === 'spirit-guardians' && actor) {
+    const cells = areaCellsForActor({
+      shape: 'sphere',
+      origin: cue.center ?? actor,
+      target: cue.center ?? actor,
+      originMode: 'self',
+      sizeFeet: cue.radiusFeet,
+      bounds: { minX: 0, minY: 0, maxX: scene.map.width - 1, maxY: scene.map.height - 1 },
+    }, actor, scene.map)
+    withExactCells(paint, cells, () => {
+      for (const spot of cells) {
+        const x = spot.x * cell
+        const y = spot.y * cell
+        context.save()
+        context.fillStyle = primary
+        context.globalAlpha = aftermath ? .44 : .74
+        context.fillRect(x, y + cell * .18, cell, cell * .64)
+        context.fillStyle = paint.accent
+        context.globalAlpha = aftermath ? .58 : .88
+        context.fillRect(x + cell * .12, y + cell * .45, cell * .76, cell * .10)
+        silhouette(paint, strokes, { x: x + cell * .5, y: y + cell * .5 }, cell * .33,
+          { angle: still ? 0 : phase * .4, alpha: aftermath ? .52 : .76 })
+        context.restore()
+      }
+    })
+    return
+  }
+  withRevealedCells(paint, [middle], spread + cell, () => {
+    for (let index = 0; index < marks; index += 1) {
+      const angle = index * TAU / marks + (still ? 0 : phase * look.motion.turn)
+      const spot = { x: middle.x + Math.cos(angle) * spread, y: middle.y + Math.sin(angle) * spread }
+      const slice = TAU / marks * (aftermath ? .42 : .83)
+      arc(paint, middle, spread, angle - slice / 2, angle + slice / 2, cell * .11, paint.primary, fade)
+      silhouette(paint, strokes, spot, cell * (look.span ?? 1.4) * .47, { angle: angle + Math.PI / 2, alpha: fade })
+    }
+  })
+}
+
+function stampChannel(paint: SpellPaint, home: BoardPoint, source: BoardPoint | undefined) {
+  const { context, look, cell, phase, detail, still } = paint
+  const aftermath = !still && phase >= .81
+  const body = aftermath && look.residue.length ? look.residue : look.strokes
+  const frame = astohanSpellLookFrame(look, phase, detail, still)
+  const radius = cell * (look.span ?? 1.48) * .55 * Math.max(aftermath ? .84 : .76, frame.scale)
+  const alpha = aftermath ? .72 : .91
+  const direction = source ? Math.atan2(home.y - source.y, home.x - source.x) : 0
+  const options = { angle: frame.rotation, alpha }
+
+  switch (look.delivery) {
+    case 'ripple': {
+      const from = source ?? home
+      const local = aftermath ? .88 : still ? .7 : unit(phase * 1.52)
+      const size = detail === 'minimal' ? 2 : 4
+      for (let index = 0; index < size; index += 1) {
+        const t = Math.max(.05, local - index * .19)
+        const wave = mix(from, home, t)
+        arc(paint, wave, radius * (.64 + index * .22), direction - 1.05, direction + 1.05,
+          cell * (.135 - index * .018), index % 2 ? paint.primary : paint.accent, alpha - index * .09)
+      }
+      if (!aftermath && phase > .38) silhouette(paint, body, home, radius * .64, options)
+      break
+    }
+    case 'touch': {
+      if (source && !aftermath && Math.hypot(source.x - home.x, source.y - home.y) <= cell * 2) {
+        trail(paint, (t) => mix(source, home, t), .15, .88, cell * .19, .52)
+      }
+      silhouette(paint, body, home, radius * (aftermath ? .88 : 1.04), { ...options, angle: direction * .18 })
+      break
+    }
+    case 'collapse': {
+      const gap = cell * (aftermath ? .72 : .29 + .56 * (1 - unit(phase * 1.4)))
+      for (const side of [-1, 1]) {
+        const point = { x: home.x + side * gap, y: home.y }
+        silhouette(paint, body, point, radius * (aftermath ? .62 : .84),
+          { angle: side * (.37 + frame.rotation), squish: .72, alpha })
+      }
+      break
+    }
+    case 'trail': {
+      const count = detail === 'minimal' ? 2 : 3
+      for (let index = count - 1; index >= 0; index -= 1) {
+        const align = direction + frame.rotation
+        const distance = (index - (aftermath ? 0 : .4)) * cell * .55
+        const echo = { x: home.x - Math.cos(align) * distance, y: home.y - Math.sin(align) * distance }
+        silhouette(paint, body, echo, radius * (1 - index * .15), { alpha: alpha - index * .14, angle: align })
+      }
+      break
+    }
+    case 'rift': {
+      const slit = aftermath ? .15 : .24 + .48 * Math.sin(phase * Math.PI)
+      silhouette(paint, body, home, radius * 1.16, { ...options, squish: slit })
+      if (!aftermath) arc(paint, home, radius * .9, .08 * TAU, .40 * TAU, cell * .08, paint.primary, .6)
+      break
+    }
+    case 'veil': {
+      const offset = radius * (aftermath ? .56 : .28 + phase * .28)
+      silhouette(paint, body, { x: home.x - offset, y: home.y }, radius * .84,
+        { ...options, squish: 1.1, angle: -.19 })
+      silhouette(paint, body, { x: home.x + offset, y: home.y }, radius * .84,
+        { alpha: alpha * .6, squish: 1.1, angle: .17 })
+      break
+    }
+    case 'descend': {
+      const height = cell * (still ? .64 : aftermath ? .23 : 1.28 - unit(phase * 1.38) * .93)
+      const candle = { x: home.x, y: home.y - height }
+      if (!aftermath) trail(paint, (t) => ({ x: home.x, y: candle.y - cell * (.82 - t * .82) }),
+        0, 1, cell * .24, .69)
+      silhouette(paint, body, candle, radius, options)
+      break
+    }
+    default:
+      silhouette(paint, body, home, radius, options)
+  }
+  context.globalAlpha = 1
+}
+
+function drawChannel(paint: SpellPaint, cue: Extract<SpellAnimationCue, { kind: 'channel' }>, actors: readonly SpellEffectActor[]) {
+  const { context, scene, look, cell, phase, still, detail } = paint
+  const caster = actors.find(({ id }) => id === cue.actorId)
+  const fullTargets = cue.targetIds?.length ? [...new Set(cue.targetIds)] : [cue.targetId ?? cue.actorId]
+  const targets = fullTargets.slice(0, detail === 'full' ? 8 : detail === 'reduced' ? 5 : 3)
+  const start = visiblePoint(scene, caster) ? center(paint, caster, caster) : undefined
+  const teleports = cue.channelType === 'teleport'
+  for (const targetId of targets) {
+    const recipient = actors.find(({ id }) => id === targetId)
+    const usePosition = cue.position && targets.length === 1 && cue.spellId !== 'longstrider'
+    const ground = usePosition && (cue.channelType === 'summon' || targetId === cue.actorId)
+    const position = usePosition ? cue.position : recipient
+    if ((!ground && !visiblePoint(scene, recipient)) || !visiblePoint(scene, position) || targetOutcomeIsMiss(cue, targetId)) continue
+    if (teleports && cue.from && !visiblePoint(scene, cue.from)) continue
+    const here = center(paint, position, usePosition ? null : recipient)
+    const departure = teleports && cue.from && !still && phase < .45 ? center(paint, cue.from, caster) : undefined
+    if (teleports && cue.from && !still && phase >= .45 && phase < .52) continue
+    const place = departure ?? here
+    const visibleSource = (look.delivery === 'ripple' || look.delivery === 'touch')
+      && start && caster && trajectoryVisible(scene, caster, position, caster, recipient) ? start : undefined
+    withRevealedCells(paint, visibleSource ? [place, visibleSource] : [place], cell * 2.25, () => {
+      stampChannel(paint, place, visibleSource)
+      if (cue.channelType !== 'healing' || detail === 'minimal' || phase > .82) return
+      context.globalAlpha = .96
+      context.fillStyle = paint.accent
+      context.font = `800 ${Math.max(11, Math.round(cell * .32))}px 'Alegreya Sans', sans-serif`
+      context.textAlign = 'center'
+      context.textBaseline = 'middle'
+      context.fillText(cue.amount == null ? 'ЛЕЧЕНИЕ' : '+' + cue.amount, place.x, place.y - cell * 1.1)
+    })
+  }
+}
+
+/** Рисует основной эффект поверх доски. Возвращает false для нативных исключений. */
+export function drawAstohanSpellLook2D(
+  context: BoardContext2D, scene: BoardScene, input: SpellEffectRenderInput,
+  detail: SpellEffectDetail, family: SpellEffectFamily, burstCells?: readonly BoardPoint[],
+): boolean {
+  const { cue, actors } = input
+  const look = astohanSpellLook(cue.spellId, family, cue.kind === 'channel' ? cue.channelType : undefined)
+  if (look.native || cue.spellId === 'fireball' || (cue.kind === 'aura' && cue.auraType === 'concentration')) return false
+  const still = cue.motion === 'reduced' || (input.reducedMotion ?? systemPrefersReducedMotion())
+  const palette = spellEffectPalette(cue.spellId, { school: cue.school, visualFamily: family })
+  const paint = {
+    context, scene, look, primary: look.primary ?? palette.primary, accent: look.accent ?? palette.secondary,
+    cell: scene.cellSize, phase: still ? .66 : unit(Number(input.progress) || 0), detail, still,
+  }
+  context.save()
+  const canvas = context as BoardContext2D & Pick<CanvasRenderingContext2D, 'lineJoin' | 'lineCap'>
+  canvas.lineJoin = 'round'
+  canvas.lineCap = 'round'
+  context.setLineDash([])
+  if (cue.kind === 'projectile') drawProjectiles(paint, cue, actors)
+  else if (cue.kind === 'beam') drawBeams(paint, cue, actors)
+  else if (cue.kind === 'burst') drawBurst(paint, cue, burstCells ?? spellBurstCells(scene.map, cue, actors))
+  else if (cue.kind === 'aura') drawAura(paint, cue, actors)
+  else drawChannel(paint, cue, actors)
+  context.restore()
+  return true
+}

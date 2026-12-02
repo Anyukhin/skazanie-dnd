@@ -13,12 +13,14 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync, mkdirSync, statSy
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { createServer } from 'node:net'
 
 import { decodePng, encodePng } from './png-codec.mjs'
 
 const VIEWPORT = Object.freeze({ width: 1920, height: 1080, deviceScaleFactor: 1 })
+const CLOSE_SIZE = 512
+const CLOSE_CLIP = Object.freeze({ x: (VIEWPORT.width - CLOSE_SIZE) / 2, y: (VIEWPORT.height - CLOSE_SIZE) / 2, width: CLOSE_SIZE, height: CLOSE_SIZE })
 const DEFAULT_FIGURE_CLIP = Object.freeze({ x: 760, y: 306, width: 400, height: 400 })
 const DEFAULT_SPELL_CLIP = Object.freeze({ x: 230, y: 110, width: 1460, height: 840 })
 const DEFAULT_FIGURE_POSES = Object.freeze(['idle', 'walk', 'attack', 'hit', 'death', 'cast'])
@@ -37,6 +39,7 @@ function parseArgs(argv) {
     out: resolve('tmp', 'graphics-lab-captures'),
     manifest: null, spellsFile: null, recompose: null, figures: [], spells: [], poses: [...DEFAULT_FIGURE_POSES], phases: [...DEFAULT_SPELL_PHASES],
     benchmark: false, software: false, cdp: null, browser: null, port: null,
+    evidence: false, evidenceVersion: 'after', renderer: null, framing: null, idle: false,
     timeoutMs: 30_000, warmupMs: 3_000, minFrames: 240, sampleMs: 250, durationMs: 3_000, columns: null, figureColumns: 6, spellColumns: 4,
     figureClip: { ...DEFAULT_FIGURE_CLIP }, spellClip: { ...DEFAULT_SPELL_CLIP }, figureSheetScale: 1, spellSheetScale: .5, sheetGutter: 8,
   }
@@ -62,6 +65,11 @@ function parseArgs(argv) {
     else if (arg === '--spells' || arg === '--spell') options.spells.push(...list(value(index++, arg)))
     else if (arg === '--poses') options.poses = list(value(index++, arg))
     else if (arg === '--phases') options.phases = list(value(index++, arg))
+    else if (arg === '--idle') options.idle = true
+    else if (arg === '--evidence-version') options.evidenceVersion = value(index++, arg)
+    else if (arg === '--evidence') options.evidence = true
+    else if (arg === '--renderer') options.renderer = value(index++, arg)
+    else if (arg === '--framing') options.framing = resolve(value(index++, arg))
     else if (arg === '--benchmark') options.benchmark = true
     else if (arg === '--software' || arg === '--allow-software') options.software = true
     else if (arg === '--cdp') options.cdp = value(index++, arg)
@@ -91,6 +99,11 @@ function parseArgs(argv) {
   --poses a,b            позы, по умолчанию idle,walk,attack,hit,death,cast
   --phases a,b           фазы, по умолчанию windup,flight,impact,aftermath
   --benchmark            снять сцену из 12 фигур и один fireball
+  --idle                 замерить частоту кадров и GPU на арене в простое
+  --evidence-version VAL пометить набор кадров before или after, по умолчанию after
+  --evidence             снять активные и выключенные эффекты, рабочий вид и крупный план
+  --renderer 2d|3d       вид доски для заклинаний, по умолчанию 3d
+  --framing FILE         повторить камеры из evidence.json предыдущего прогона
   --warmup-ms N          прогрев benchmark, по умолчанию 3000
   --min-frames N         минимум кадров после прогрева, по умолчанию 240
   --out DIR              каталог PNG и JSON
@@ -124,6 +137,12 @@ function parseArgs(argv) {
   if (!Number.isFinite(options.spellSheetScale) || options.spellSheetScale <= 0) fail('--spell-sheet-scale должен быть положительным')
   if (!Number.isInteger(options.sheetGutter) || options.sheetGutter < 0) fail('--sheet-gutter должен быть неотрицательным целым')
   if (options.columns != null) options.figureColumns = options.spellColumns = options.columns
+  options.renderer ??= new URL(options.url).searchParams.get('renderer') ?? '3d'
+  if (!['2d', '3d'].includes(options.renderer)) fail('--renderer принимает 2d или 3d')
+  if (options.evidence && (options.benchmark || options.recompose || options.idle)) fail('--evidence несовместим с --benchmark, --idle и --recompose')
+  if (options.idle && (options.benchmark || options.recompose)) fail('--idle несовместим с --benchmark и --recompose')
+  if (!['before', 'after'].includes(options.evidenceVersion)) fail('--evidence-version принимает before или after')
+  if (options.framing && !options.evidence) fail('--framing требует --evidence')
   return options
 }
 
@@ -473,7 +492,9 @@ function writeSheetPages(groups, prefix, columns, clip, outDir, displayScale, gu
 }
 
 async function captureEntry(client, options, kind, id, phase, outDir, rows) {
-  const query = queryFor(kind, id, phase)
+  const params = new URLSearchParams(queryFor(kind, id, phase))
+  if (kind === 'spell' && options.renderer === '2d') params.set('renderer', '2d')
+  const query = params.toString()
   await setQuery(client, query, options.timeoutMs)
   const result = await capture(client, kind === 'figure' ? options.figureClip : options.spellClip)
   const file = join(outDir, `${safeName(kind)}-${safeName(id)}-${safeName(phase)}.png`)
@@ -483,6 +504,183 @@ async function captureEntry(client, options, kind, id, phase, outDir, rows) {
   return { png: result.png, label: `${kind}:${id}:${phase}`, file }
 }
 
+function differenceBounds(activePng, offPng) {
+  const active = decodePng(activePng)
+  const off = decodePng(offPng)
+  if (active.width !== off.width || active.height !== off.height) fail('Размеры парных кадров различаются')
+  let minX = active.width, minY = active.height, maxX = -1, maxY = -1
+  for (let y = 0; y < active.height; y += 1) {
+    for (let x = 0; x < active.width; x += 1) {
+      const index = (y * active.width + x) * 4
+      const red = active.data[index] - off.data[index]
+      const green = active.data[index + 1] - off.data[index + 1]
+      const blue = active.data[index + 2] - off.data[index + 2]
+      const alpha = active.data[index + 3] - off.data[index + 3]
+      if (Math.abs(.2126 * red + .7152 * green + .0722 * blue) < 12 && Math.abs(alpha) < 8) continue
+      minX = Math.min(minX, x)
+      minY = Math.min(minY, y)
+      maxX = Math.max(maxX, x)
+      maxY = Math.max(maxY, y)
+    }
+  }
+  return maxX < 0 ? null : { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 }
+}
+
+function projectedAreaMask(png) {
+  const { width, height, data } = decodePng(png)
+  const mask = new Uint8Array(data.length)
+  for (let index = 0; index < data.length; index += 4) {
+    const red = data[index], green = data[index + 1], blue = data[index + 2]
+    if (red < 145 || blue < 145 || red - green < 45 || blue - green < 45) continue
+    mask.fill(255, index, index + 4)
+  }
+  return encodePng({ width, height, data: mask })
+}
+function evidenceViewOffset(bounds) {
+  if (!bounds) return { x: 0, y: 0, width: VIEWPORT.width, height: VIEWPORT.height }
+  // Наибольшая сторона габарита занимает около 48 % квадратного снимка.
+  // Так луч не растягивается, даже если занимает мало площади.
+  const zoom = CLOSE_SIZE * .48 / Math.max(8, bounds.width, bounds.height)
+  const width = VIEWPORT.width / zoom
+  const height = VIEWPORT.height / zoom
+  return { x: bounds.x + (bounds.width - width) / 2, y: bounds.y + (bounds.height - height) / 2, width, height }
+}
+
+function evidencePairStats(active, effectOff) {
+  const bounds = differenceBounds(active.png, effectOff.png)
+  const { width, height } = active.clip
+  return {
+    effectBounds: bounds,
+    span: bounds ? Math.max(bounds.width / width, bounds.height / height) : 0,
+    boundingBoxArea: bounds ? bounds.width * bounds.height / (width * height) : 0,
+  }
+}
+
+function evidenceKey({ renderer, spellId, phase }) {
+  return `${renderer}:${spellId}:${phase}`
+}
+
+async function captureEvidencePhase(client, options, spell, phase, framing) {
+  const { renderer } = options
+  const spellId = spell.id
+  const params = new URLSearchParams(queryFor('spell', spellId, phase))
+  params.set('renderer', renderer)
+  if (spellId === 'guiding-bolt') params.set('spellHit', '1')
+  const shot = async (clip, effectOff) => {
+    params.set('effectOff', effectOff ? '1' : '0')
+    const query = params.toString()
+    // Перезагрузка страницы между ready и снимком не должна попасть в пару.
+    const expectedUrl = JSON.stringify('?' + query)
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await waitFor(client, 'Boolean(window.graphicsLab)', options.timeoutMs, 'graphicsLab API')
+      await setQuery(client, query, options.timeoutMs)
+      const frame = await capture(client, clip)
+      const sameScene = await client.evaluate(`location.search === ${expectedUrl} && Boolean(window.graphicsLab?.ready())`)
+      if (!sameScene || frame.stats.labReady !== 'true') continue
+      if (frame.stats.labErrors && attempt < 2) {
+        console.warn(`${spellId}:${phase}: повтор загрузки моделей (${attempt + 1}/2)`)
+        await client.command('Page.reload')
+        await sleep(250)
+        continue
+      }
+      validateStats(frame.stats, 'figure', `${spellId}:${phase}`)
+      if (!frame.stats.labCue) fail(`${spellId}:${phase}: у заклинания нет labCue`)
+      if (frame.stats.labEffectOff !== String(effectOff)) fail(`${spellId}:${phase}: стенд не подтвердил effectOff=${effectOff}`)
+      if (effectOff && frame.stats.labEffectVisible === 'true') fail(`${spellId}:${phase}: выключенный эффект остался видимым`)
+      if (renderer === '2d' && frame.stats.labRenderer !== '2d') fail(`${spellId}:${phase}: ожидался рендерер 2D`)
+      return frame
+    }
+    fail(`${spellId}:${phase}: страница перезагрузилась во время съёмки`)
+  }
+  const boardActive = await shot(VIEWPORT, false)
+  const boardOff = await shot(VIEWPORT, true)
+  const boardMetrics = evidencePairStats(boardActive, boardOff)
+  const row = {
+    renderer, spellId, phase, version: options.evidenceVersion, family: boardActive.stats.labFamily, kind: boardActive.stats.labCue,
+    ordinaryEffectBounds: boardMetrics.effectBounds, effectCreated: boardActive.stats.labEffects === 'true',
+  }
+  const fixedFrame = framing.get(evidenceKey(row))
+  if (options.framing && !fixedFrame) fail(`В --framing нет камеры для ${evidenceKey(row)}`)
+  const viewOffset = fixedFrame ?? evidenceViewOffset(boardMetrics.effectBounds)
+  params.set('viewOffset', [viewOffset.x, viewOffset.y, viewOffset.width, viewOffset.height].join(','))
+  const closeActive = await shot(CLOSE_CLIP, false)
+  const closeOff = await shot(CLOSE_CLIP, true)
+
+  const prefix = `${safeName(renderer)}-${safeName(spellId)}-${safeName(phase)}`
+  const pair = (format, active, off, metrics, camera) => {
+    const activeFile = `${prefix}-${format}-active.png`
+    const effectOff = `${prefix}-${format}-off.png`
+    writeFileSync(join(options.out, activeFile), active.png)
+    writeFileSync(join(options.out, effectOff), off.png)
+    return { ...row, format, active: activeFile, effectOff, ...metrics, clip: active.clip, ...(camera ? { viewOffset: camera } : {}) }
+  }
+  const close = pair('close', closeActive, closeOff, evidencePairStats(closeActive, closeOff), viewOffset)
+  const board = phase === 'impact' ? pair('board', boardActive, boardOff, boardMetrics) : null
+  const areaCellCount = Number(boardActive.stats.labAreaCellCount ?? 0)
+  if (board && areaCellCount > 0) {
+    params.delete('viewOffset')
+    params.set('evidenceArea', '1')
+    const area = await shot(VIEWPORT, true)
+    const areaReference = `${prefix}-board-area.png`
+    const projectedMask = `${prefix}-board-area-mask.png`
+    writeFileSync(join(options.out, areaReference), area.png)
+    writeFileSync(join(options.out, projectedMask), projectedAreaMask(area.png))
+    Object.assign(board, { area: true, areaReference, projectedMask, areaCellCount })
+  }
+  return {
+    rows: board ? [close, board] : [close],
+    contactCell: { png: closeActive.png, label: `spell:${spellId}:${phase}` },
+  }
+}
+function nvidiaGpuUtilization() {
+  return new Promise(resolve => {
+    execFile('nvidia-smi', ['--query-gpu=utilization.gpu', '--format=csv,noheader,nounits'],
+      { timeout: 500, windowsHide: true }, (error, stdout) => {
+        const value = stdout.trim().split(/\r?\n/u)[0]
+        resolve(!error && /^\d+$/u.test(value) ? Number(value) : null)
+      })
+  })
+}
+
+async function captureIdle(client, options) {
+  const query = 'benchmark=idle&capture=1'
+  await setQuery(client, query, options.timeoutMs)
+  await sleep(options.warmupMs)
+  const first = await pageStats(client)
+  const gpu = assertHardware(first, false)
+  if (first.labArenaActors !== '12') fail('Простой: стенд не подтвердил 12 фигур')
+  const firstFrame = numberValue(first.frames)
+  if (firstFrame == null || firstFrame < 1) fail('Простой: нет счётчика отрисованных кадров')
+  const began = performance.now()
+  const deadline = began + options.durationMs
+  const gpuSamples = []
+  let collectGpu = true
+  while (performance.now() < deadline) {
+    if (collectGpu) {
+      const sample = await nvidiaGpuUtilization()
+      collectGpu = sample != null
+      if (sample != null) gpuSamples.push(sample)
+    }
+    await sleep(Math.max(0, Math.min(options.sampleMs, deadline - performance.now())))
+  }
+  const last = await pageStats(client)
+  const elapsedMs = performance.now() - began
+  const lastFrame = numberValue(last.frames)
+  if (lastFrame == null || lastFrame < firstFrame) fail('Простой: сбросился счётчик отрисованных кадров')
+  const frame = await capture(client, VIEWPORT)
+  const png = join(options.out, 'idle.png')
+  writeFileSync(png, frame.png)
+  const frames = lastFrame - firstFrame
+  const report = {
+    query, gpu, file: relativeFile(options.out, png), actors: 12, elapsedMs,
+    warmupMs: options.warmupMs, firstFrame, lastFrame, frames, framesPerSecond: frames * 1000 / elapsedMs,
+    gpuUtilizationPercent: { median: median(gpuSamples), samples: gpuSamples, source: gpuSamples.length ? 'nvidia-smi' : null },
+    modelDiagnostics: { entries: last.modelEntries ?? null, pending: last.modelPending ?? null, parses: last.modelParses ?? null },
+    viewport: last.viewport,
+  }
+  writeFileSync(join(options.out, 'idle.json'), `${JSON.stringify(report, null, 2)}\n`)
+  return statsSnapshot(frame.stats, query, 'idle', png, frame.clip, options.out)
+}
 async function captureBenchmark(client, options, outDir, rows) {
   const baselines = []
   for (const baseline of [
@@ -550,6 +748,9 @@ function recompose(outDir, options) {
   const captures = JSON.parse(readFileSync(capturesPath, 'utf8'))
   const rows = Array.isArray(captures.captures) ? captures.captures : []
   const captureMap = new Map(rows.map((row) => [row.label, row]))
+  for (const row of captures.evidence ?? []) {
+    if (row.format === 'close') captureMap.set(`spell:${row.spellId}:${row.phase}`, { file: row.active })
+  }
   const groups = (entries, kind, phaseKey) => (Array.isArray(entries) ? entries : []).map((entry) => {
     const id = kind === 'figure' ? entry.slug : entry.id
     const phases = Array.isArray(entry[phaseKey]) ? entry[phaseKey] : []
@@ -566,7 +767,7 @@ function recompose(outDir, options) {
   const spellGroups = groups(captures.spells, 'spell', 'phases')
   const sheets = {
     figures: figureGroups.length ? writeSheetPages(figureGroups, 'figures-sheet', options.figureColumns, captures.sheets?.figures?.clip ?? DEFAULT_FIGURE_CLIP, outDir, options.figureSheetScale, options.sheetGutter) : null,
-    spells: spellGroups.length ? writeSheetPages(spellGroups, 'spells-sheet', options.spellColumns, captures.sheets?.spells?.clip ?? DEFAULT_SPELL_CLIP, outDir, options.spellSheetScale, options.sheetGutter) : null,
+    spells: spellGroups.length ? writeSheetPages(spellGroups, 'spells-sheet', options.spellColumns, captures.sheets?.spells?.clip ?? DEFAULT_SPELL_CLIP, outDir, captures.evidence ? 1 : options.spellSheetScale, options.sheetGutter) : null,
   }
   writeFileSync(join(outDir, 'contact-index.json'), `${JSON.stringify({ viewport: captures.viewport || VIEWPORT, sheets }, null, 2)}\n`)
   writeFileSync(capturesPath, `${JSON.stringify({ ...captures, sheets }, null, 2)}\n`)
@@ -575,12 +776,24 @@ function recompose(outDir, options) {
 
 async function run(options) {
   const manifest = readManifest(options)
-  if (!manifest.figures.length && !manifest.spells.length && !options.benchmark) fail('Нужен --manifest, --figures, --spells или --benchmark')
+  if (!manifest.figures.length && !manifest.spells.length && !options.benchmark && !options.idle) fail('Нужен --manifest, --figures, --spells, --benchmark или --idle')
+  if (options.evidence && !manifest.spells.length) fail('--evidence требует хотя бы одно заклинание')
+  const reference = options.framing ? JSON.parse(readFileSync(options.framing, 'utf8')).evidence : []
+  if (!Array.isArray(reference)) fail('--framing должен содержать массив evidence')
+  const framing = new Map()
+  for (const row of reference) {
+    if (row.format !== 'close') continue
+    const offset = row.viewOffset
+    if (!offset || ![offset.x, offset.y, offset.width, offset.height].every(Number.isFinite)
+      || offset.width <= 0 || offset.height <= 0) fail('Ошибка камеры --framing для ' + evidenceKey(row))
+    framing.set(evidenceKey(row), offset)
+  }
   mkdirSync(options.out, { recursive: true })
   const { endpoint, process: browser, profile } = await launchBrowser(options)
   let target = null
   let client = null
   const rows = []
+  const evidence = []
   const figureGroups = []
   const spellGroups = []
   try {
@@ -598,7 +811,7 @@ async function run(options) {
       const ext = gl?.getExtension('WEBGL_debug_renderer_info')
       return gl ? String(gl.getParameter(ext?.UNMASKED_RENDERER_WEBGL || gl.RENDERER)) : ''
     })()`)
-    if (softwareRenderer(hardware) && (!options.software || options.benchmark)) fail(`Обнаружен программный WebGL рендерер «${hardware}». Benchmark требует аппаратный GPU, а для сравнительной картинки передайте --software`, 2)
+    if (softwareRenderer(hardware) && (!options.software || options.benchmark || options.idle)) fail(`Обнаружен программный WebGL рендерер «${hardware}». Benchmark требует аппаратный GPU, а для сравнительной картинки передайте --software`, 2)
     for (const figure of manifest.figures) {
       const group = { id: figure.slug, label: figure.label, cells: [] }
       for (const pose of figure.poses) group.cells.push(await captureEntry(client, options, 'figure', figure.slug, pose, options.out, rows))
@@ -606,17 +819,36 @@ async function run(options) {
     }
     for (const spell of manifest.spells) {
       const group = { id: spell.id, label: spell.label, cells: [] }
-      for (const phase of spell.phases) group.cells.push(await captureEntry(client, options, 'spell', spell.id, phase, options.out, rows))
+      for (const phase of spell.phases) {
+        if (options.evidence) {
+          const result = await captureEvidencePhase(client, options, spell, phase, framing)
+          evidence.push(...result.rows)
+          group.cells.push(result.contactCell)
+        } else {
+          group.cells.push(await captureEntry(client, options, 'spell', spell.id, phase, options.out, rows))
+        }
+      }
       spellGroups.push(group)
     }
     if (options.benchmark) await captureBenchmark(client, options, options.out, rows)
+    if (options.idle) rows.push(await captureIdle(client, options))
     const sheets = {
       figures: figureGroups.length ? writeSheetPages(figureGroups, 'figures-sheet', options.figureColumns, options.figureClip, options.out, options.figureSheetScale, options.sheetGutter) : null,
-      spells: spellGroups.length ? writeSheetPages(spellGroups, 'spells-sheet', options.spellColumns, options.spellClip, options.out, options.spellSheetScale, options.sheetGutter) : null,
+      spells: spellGroups.length ? writeSheetPages(spellGroups, 'spells-sheet', options.spellColumns,
+        options.evidence ? CLOSE_CLIP : options.spellClip, options.out, options.evidence ? 1 : options.spellSheetScale, options.sheetGutter) : null,
     }
     writeFileSync(join(options.out, 'contact-index.json'), `${JSON.stringify({ viewport: VIEWPORT, sheets }, null, 2)}\n`)
-    writeFileSync(join(options.out, 'captures.json'), `${JSON.stringify({ url: options.url, viewport: VIEWPORT, hardware, softwareAllowed: options.software, figures: manifest.figures, spells: manifest.spells, sheets, captures: rows }, null, 2)}\n`)
-    console.log(`Снято ${rows.length} кадров в ${options.out}`)
+    writeFileSync(join(options.out, 'captures.json'), `${JSON.stringify({ url: options.url, viewport: VIEWPORT, hardware, softwareAllowed: options.software, figures: manifest.figures, spells: manifest.spells, sheets, captures: rows, ...(options.evidence ? { evidence } : {}) }, null, 2)}\n`)
+    if (options.evidence) {
+      const spells = manifest.spells.map((spell) => {
+        const row = evidence.find(entry => entry.spellId === spell.id && entry.format === 'board')
+          ?? evidence.find(entry => entry.spellId === spell.id)
+        return { ...spell, family: row?.family, kind: row?.kind, area: row?.area === true }
+      })
+      const manifestOut = { version: 1, viewport: VIEWPORT, renderer: options.renderer, spells, evidence }
+      writeFileSync(join(options.out, 'evidence.json'), `${JSON.stringify(manifestOut, null, 2)}\n`)
+    }
+    console.log(`Снято ${rows.length + evidence.length * 2} кадров в ${options.out}`)
   } finally {
     if (browser && client) {
       await Promise.race([client.command('Browser.close').catch(() => {}), sleep(1000)])

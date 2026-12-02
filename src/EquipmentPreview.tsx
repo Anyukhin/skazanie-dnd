@@ -15,6 +15,7 @@ import {
 import type { ActorAppearance, InventoryItem, Player } from './types'
 import { itemVisualForCatalogId, publicLoadoutForItems } from '../server/equipment-visuals.mjs'
 import type { PublicLoadout } from '../server/equipment-visuals.mjs'
+import { EQUIPMENT_PREVIEW_HEIGHT as PREVIEW_HEIGHT, fitPreviewCamera, replacePreviewModel } from './astohan-equipment-preview-camera'
 import './equipment-preview.css'
 
 type PreviewRuntime = {
@@ -31,8 +32,10 @@ type PreviewRuntime = {
   intersectionVisible: boolean
   documentVisible: boolean
   reducedMotion: boolean
+  modelIdentity?: string
+  replaceModel: (identity: string) => void
   renderNow: () => void
-  fitCamera: () => void
+  fitCamera: (options?: { preserveView?: boolean }) => void
 }
 
 type PreviewStatus = 'loading' | 'ready' | 'fallback' | 'error' | 'equipment-error' | 'unavailable'
@@ -44,7 +47,6 @@ const MODEL_STORAGE_PREFIX = 'skazanie-3d-models:'
  * не ту фигуру, что видят игроки.
  */
 const DEFAULT_MODEL_KEY = ''
-const PREVIEW_HEIGHT = 1.4
 const AUTO_CHOICE = { key: DEFAULT_MODEL_KEY, label: 'По персонажу' }
 const FALLBACK_CHOICES = [AUTO_CHOICE]
 
@@ -115,10 +117,20 @@ function useEquipmentPreviewRuntime(
   equipmentBase: boolean,
 ) {
   const runtimeRef = useRef<PreviewRuntime | null>(null)
+  const previewInputRef = useRef({ player, modelKey, manifest })
+  previewInputRef.current = { player, modelKey, manifest }
   const appearance = appearanceRef.current
   const defaultProfile = modelKey ? undefined : appearance?.profile
   const defaultStature = !modelKey && appearance?.version === 2 ? appearance.stature : undefined
   const defaultSpecies = modelKey ? undefined : player.species
+  const figureIdentity = JSON.stringify({
+    player: [player.id, player.character, player.characterClass, player.role, player.color, player.species],
+    modelKey,
+    profile: defaultProfile,
+    stature: defaultStature,
+    equipmentBase,
+    catalog: manifest ? 'loaded' : 'default',
+  })
 
   // equipmentBase выбирает сам GLB основы (у KayKit для appearance v2 — отдельный
   // файл без встроенной брони), поэтому смена версии внешности пересоздаёт модель,
@@ -127,7 +139,6 @@ function useEquipmentPreviewRuntime(
     const element = host.current
     if (!element) return undefined
     let disposed = false
-    const abort = new AbortController()
     const scene = new THREE.Scene()
     // Холст прозрачный: под фигурой — свет панели куклы, а не тёмный прямоугольник.
     scene.background = null
@@ -190,6 +201,7 @@ function useEquipmentPreviewRuntime(
       intersectionVisible: true,
       documentVisible: document.visibilityState !== 'hidden',
       reducedMotion,
+      replaceModel: () => undefined,
       renderNow: () => undefined,
       fitCamera: () => undefined,
     }
@@ -198,27 +210,13 @@ function useEquipmentPreviewRuntime(
     const renderNow = () => renderer.render(scene, camera)
     runtime.renderNow = renderNow
 
-    const fitCamera = () => {
+    const fitCamera = (options: { preserveView?: boolean } = {}) => {
       actor.updateMatrixWorld(true)
       const bounds = new THREE.Box3().setFromObject(actor)
       if (bounds.isEmpty()) return
       const center = bounds.getCenter(new THREE.Vector3())
       const size = bounds.getSize(new THREE.Vector3())
-      // Кадр подгоняется и по высоте, и по ширине холста: в узкой колонке
-      // куклы щит и древко иначе обрезались краем.
-      const verticalHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
-      const horizontalHalf = verticalHalf * Math.max(0.2, camera.aspect)
-      const width = Math.max(size.x, size.z)
-      // Общий масштаб кадра сохраняет разницу в росте маленького и среднего героя.
-      const frameHeight = (runtime.model?.modelHeight ?? PREVIEW_HEIGHT) < PREVIEW_HEIGHT ? PREVIEW_HEIGHT : 0.8
-      const distance = Math.max(1.2, Math.max(Math.max(size.y, frameHeight) / (2 * verticalHalf), width / (2 * horizontalHalf)) * 1.14 + width * 0.5)
-      camera.position.copy(center).add(new THREE.Vector3(0.52, 0.13, 1).normalize().multiplyScalar(distance))
-      camera.near = 0.05
-      camera.far = Math.max(20, distance * 8)
-      camera.updateProjectionMatrix()
-      controls.target.copy(center)
-      controls.saveState()
-      controls.update()
+      fitPreviewCamera(camera, controls, center, size, runtime.model?.modelHeight, options)
       renderNow()
     }
     runtime.fitCamera = fitCamera
@@ -279,33 +277,56 @@ function useEquipmentPreviewRuntime(
     schedule()
     setStatus('loading')
 
-    const load = async () => {
+    let modelAbort: AbortController | undefined
+    let loadingIdentity: string | undefined
+    const load = async (identity: string, preserveView: boolean) => {
+      modelAbort?.abort()
+      const currentAbort = new AbortController()
+      modelAbort = currentAbort
+      loadingIdentity = identity
       try {
-        const input = previewModelInput(player, modelKey, appearanceRef.current)
-        const catalog = manifest ?? DEFAULT_ACTOR_MODEL_MANIFEST
-        const height = modelKey ? PREVIEW_HEIGHT : actorFigureHeight(input, resolveModelProfile(input, catalog), 1, PREVIEW_HEIGHT)
-        const loaded = await createActorModel(input, { manifest: catalog, height, signal: abort.signal })
-        if (disposed) {
+        const current = previewInputRef.current
+        const input = previewModelInput(current.player, current.modelKey, appearanceRef.current)
+        const catalog = current.manifest ?? DEFAULT_ACTOR_MODEL_MANIFEST
+        const height = current.modelKey ? PREVIEW_HEIGHT : actorFigureHeight(input, resolveModelProfile(input, catalog), 1, PREVIEW_HEIGHT)
+        const loaded = await createActorModel(input, { manifest: catalog, height, signal: currentAbort.signal })
+        if (disposed || currentAbort.signal.aborted) {
           disposeModel(loaded)
           return
         }
         loaded.setPose('idle', 0)
-        actor.add(loaded)
-        runtime.model = loaded
-        loaded.onEquipmentChange = () => { fitCamera(); renderNow(); schedule() }
+        replacePreviewModel(runtime, loaded)
+        runtime.modelIdentity = identity
+        modelAbort = undefined
+        loadingIdentity = undefined
+        loaded.onEquipmentChange = () => { fitCamera({ preserveView: true }); renderNow(); schedule() }
         onModelReady()
-        fitCamera()
+        fitCamera({ preserveView })
         renderNow()
       } catch {
-        if (disposed || abort.signal.aborted) return
+        if (disposed || currentAbort.signal.aborted) return
+        modelAbort = undefined
+        loadingIdentity = undefined
         setStatus('error')
       }
     }
-    void load()
+    runtime.replaceModel = (identity) => {
+      if (disposed || loadingIdentity === identity) return
+      if (runtime.modelIdentity === identity) {
+        modelAbort?.abort()
+        modelAbort = undefined
+        loadingIdentity = undefined
+        onModelReady()
+        return
+      }
+      setStatus('loading')
+      void load(identity, Boolean(runtime.model))
+    }
+    void load(figureIdentity, false)
 
     return () => {
       disposed = true
-      abort.abort()
+      modelAbort?.abort()
       if (runtime.frameId) window.cancelAnimationFrame(runtime.frameId)
       runtime.resizeObserver?.disconnect()
       runtime.intersectionObserver?.disconnect()
@@ -321,7 +342,11 @@ function useEquipmentPreviewRuntime(
       element.replaceChildren()
       runtimeRef.current = null
     }
-  }, [defaultProfile, defaultSpecies, defaultStature, equipmentBase, host, manifest, modelKey, onModelReady, player.character, player.characterClass, player.color, player.id, player.role])
+  }, [host, onModelReady])
+
+  useEffect(() => {
+    runtimeRef.current?.replaceModel(figureIdentity)
+  }, [figureIdentity])
 
   return runtimeRef
 }
@@ -378,7 +403,7 @@ export function EquipmentStage({ player, campaignId = '', appearance }: { player
     model.setAppearance(appearanceRef.current)
     void model.equipmentReady.then(() => {
       if (runtimeRef.current?.model !== expected) return
-      runtime.fitCamera()
+      runtime.fitCamera({ preserveView: true })
       setStatus(expected.equipmentStatus === 'error' ? 'equipment-error' : expected.source === 'glb' ? 'ready' : 'fallback')
     }).catch(() => {
       if (runtimeRef.current?.model === expected) setStatus('equipment-error')

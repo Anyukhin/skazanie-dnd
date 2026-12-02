@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { Box3, Group } from 'three'
+import { Box3, BoxGeometry, Group, Mesh, MeshBasicMaterial } from 'three'
 import { compileClientModules } from './kit/client-ts.mjs'
 
-const { modules: [{ combatRestPose }, { createActorModel, createProceduralActorModel }] } = await compileClientModules([
+const { modules: [{ combatRestPose, preparePoseGrounding }, { createActorModel, createProceduralActorModel }] } = await compileClientModules([
   'src/astohan-combat-poses.ts',
   'src/actor-models.ts',
 ])
@@ -23,6 +23,34 @@ test('поза опирается на открытые состояния, а �
   assert.equal(combatRestPose(enemy, conditions('fled', 'frightened')), 'fled')
   assert.equal(combatRestPose({ kind: 'hero' }, conditions('prone')), 'prone')
   assert.equal(combatRestPose({ kind: 'hero' }, conditions('poisoned', 'concentrating')), 'idle')
+})
+
+test('опора кэширует повторный кадр позы и меряет новый кадр отдельно', () => {
+  const root = new Group()
+  const motion = new Group()
+  const mesh = new Mesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial())
+  motion.add(mesh)
+  root.add(motion)
+  const grounding = preparePoseGrounding(motion, root)
+  const initial = grounding.stats.measurements
+  grounding.prime('death', () => {
+    motion.rotation.z = 1
+    return () => { motion.rotation.z = 0 }
+  })
+  const firstFrame = grounding.stats.measurements
+  grounding.apply('death', 0)
+  grounding.apply('death', .5)
+  grounding.apply('death', 1)
+  assert.equal(grounding.stats.measurements, firstFrame)
+  assert.equal(grounding.stats.cacheHits, 3)
+  grounding.prime('death', () => {
+    motion.rotation.z = .5
+    return () => { motion.rotation.z = 0 }
+  })
+  assert.equal(grounding.stats.measurements, firstFrame)
+  assert.equal(initial, 1)
+  mesh.geometry.dispose()
+  mesh.material.dispose()
 })
 
 function figureBounds(motion) {

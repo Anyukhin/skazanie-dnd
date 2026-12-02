@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
 import test from 'node:test'
 import * as THREE from 'three'
 
 import { compileClientModules } from './kit/client-ts.mjs'
 
 const { modules: [figures, models] } = await compileClientModules(['src/astohan-npc-figures.ts', 'src/actor-models.ts'])
+const manifest = JSON.parse(readFileSync(new URL('../public/assets/models/manifest.json', import.meta.url), 'utf8'))
 
 function actor() {
   const root = new THREE.Group()
@@ -93,4 +97,76 @@ test('Ивара и Мира выбирают женскую базу, ручн�
   assert.equal(figures.astohanNpcModelKey({ kind: 'neutral', label: 'Маршал Ивара Тейн', archetype: 'командующая гарнизоном' }), 'hero-female')
   assert.equal(figures.astohanNpcModelKey({ kind: 'neutral', label: 'Мира Венн', archetype: 'посланница' }), 'hero-female')
   assert.equal(figures.astohanNpcModelKey({ kind: 'neutral', label: 'Мира Венн', archetype: 'посланница' }), 'hero-female')
+})
+
+test('дворовые NPC проходят через настоящую GLB-ветку с костюмами на костях', async () => {
+  const previousSelf = globalThis.self
+  const previousCreateImageBitmap = globalThis.createImageBitmap
+  globalThis.self = globalThis
+  globalThis.createImageBitmap = async () => ({ width: 4, height: 4, close() {} })
+  try {
+    const cases = [
+      ['Король Арес', 'hero-male', 'astohan-npc-crown'],
+      ['Маршал Ивара Тейн', 'hero-female', 'astohan-npc-marshal-half-cloak'],
+      ['Орен Фаль', 'hero-male', 'astohan-npc-spectacles-left'],
+      ['Мира Венн', 'hero-female', 'astohan-npc-rider-braid'],
+    ]
+    for (const [label, modelKey, accessory] of cases) {
+      const entry = manifest.models.find((candidate) => candidate.key === modelKey)
+      assert.ok(entry?.url, `${label}: GLB manifest`)
+      const bytes = readFileSync(join(fileURLToPath(new URL('../public/', import.meta.url)), entry.url.slice(1)))
+      const model = await models.createActorModel({
+        id: `glb-${label}`,
+        label,
+        kind: 'neutral',
+        archetype: 'humanoid',
+      }, {
+        manifest,
+        fetcher: async () => new Response(bytes, { status: 200, headers: { 'content-type': 'model/gltf-binary' } }),
+      })
+      try {
+        assert.equal(model.source, 'glb', `${label}: production source`)
+        assert.equal(model.modelKey, modelKey, `${label}: public model choice`)
+        const part = model.getObjectByName(accessory)
+        assert.ok(part, `${label}: accessory`)
+        assert.ok(part.parent?.isBone, `${label}: accessory must follow a GLB bone`)
+        const bounds = new THREE.Box3().setFromObject(model)
+        assert.ok(bounds.max.y > bounds.min.y && bounds.min.y >= -.001, `${label}: finite GLB bounds`)
+      } finally {
+        model.dispose()
+      }
+    }
+  } finally {
+    if (previousSelf === undefined) delete globalThis.self
+    else globalThis.self = previousSelf
+    if (previousCreateImageBitmap === undefined) delete globalThis.createImageBitmap
+    else globalThis.createImageBitmap = previousCreateImageBitmap
+  }
+})
+
+test('те же четыре NPC проходят процедурную ветку и сохраняют отдельные силуэты', () => {
+  const cases = [
+    ['Король Арес', 'astohan-npc-crown'],
+    ['Маршал Ивара Тейн', 'astohan-npc-marshal-half-cloak'],
+    ['Орен Фаль', 'astohan-npc-spectacles-left'],
+    ['Мира Венн', 'astohan-npc-rider-braid'],
+  ]
+  for (const [label, accessory] of cases) {
+    const model = models.createProceduralActorModel({
+      id: `procedural-${label}`,
+      label,
+      kind: 'neutral',
+      archetype: 'humanoid',
+    }, manifest)
+    try {
+      assert.equal(model.source, 'procedural', `${label}: procedural source`)
+      assert.equal(model.getObjectByName(accessory)?.userData.board3dPickable, false, `${label}: accessory pickability`)
+      const bounds = new THREE.Box3().setFromObject(model)
+      assert.ok(bounds.max.y > 1.1, `${label}: procedural height ${bounds.max.y}`)
+      assert.ok(bounds.min.y >= -.001, `${label}: procedural floor ${bounds.min.y}`)
+      assert.ok(bounds.max.x - bounds.min.x < 3, `${label}: procedural width ${bounds.max.x - bounds.min.x}`)
+    } finally {
+      model.dispose()
+    }
+  }
 })
