@@ -757,6 +757,8 @@ fn validate_scenario(scenario: &Value) -> Result<(), String> {
         }
     }
     crate::scenario_epilogue::validate_epilogue_parts(endings, &sid)?;
+    // Решения владельца Р21 и Р22: темы тайн хранителей и наблюдения.
+    crate::clue_topics::validate_clue_topics(scenario, &sid)?;
     Ok(())
 }
 

@@ -1852,9 +1852,10 @@ pub fn validate_npc_social_command(command: &Value, state: &Value, context: &Val
         }
         let normalized = normalize_conversation_input(get(Some(command), "conversation"), state, command, context)?;
         let mut conversation = normalized.conversation;
-        // План Асстохана, 3.4: тайну сценария раскрывает сервер после проверки, а не текст модели.
+        // План Асстохана, 3.4: тайну сценария раскрывает сервер после проверки, а не текст модели;
+        // решение владельца Р21 — только когда реплика касается её темы.
         if social_controller {
-            crate::social_words::withhold_locked_scenario_secrets(&mut conversation, state, get(Some(context), "socialCheckOutcome"));
+            crate::secret_topics::withhold_off_topic_scenario_secrets(&mut conversation, state, get(Some(context), "socialCheckOutcome"));
         }
         result.insert("conversation".into(), conversation.clone());
         // План Асстохана, 3.4: исход проверки двигает отношение серверной дельтой

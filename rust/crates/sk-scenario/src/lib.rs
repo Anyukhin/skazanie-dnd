@@ -6,6 +6,8 @@
 
 pub mod campaign_controls;
 pub mod campaign_scenario;
+// Решения владельца Р21 и Р22: тема тайны хранителя и наблюдение косвенным навыком.
+pub mod clue_topics;
 pub mod director_requests;
 // План Асстохана, 5.1 и 5.2: исходы развилок линий и их данные.
 pub mod line_outcomes;

@@ -77,7 +77,8 @@ use sk_scenario::campaign_scenario::{scenario_narrator_brief, scenario_inspectio
 use sk_tactical::scene_interactions::{nearest_scene_object_command_with_scenario, scene_object_operation_from_text};
 use sk_social::npc_social::{ensure_npc_social_state, npc_conversation_narration, npc_profile_at_world_time, npc_social_for_viewer, relationship_tier};
 use sk_social::npc_social_check::{assert_npc_social_check_fingerprint, npc_social_check_outcome};
-use sk_social::social_words::{build_social_outcome_policy, coin_label, free_reply_social_skill, settle_secret_turn, social_check_relationship_delta, social_deed_head};
+use sk_social::secret_topics::settle_topic_secret_turn;
+use sk_social::social_words::{build_social_outcome_policy, coin_label, free_reply_social_skill, social_check_relationship_delta, social_deed_head};
 use sk_society::law_and_order::{guard_encounter_for, LAW_POLICY_ID};
 use sk_society::parley::{mentions_parley, parley_morale_for, parley_skill_for, truce_for, PARLEY_ABILITY, PARLEY_POLICY_ID};
 use sk_society::quest_consequences::{knowledge_gate_visible, quest_state_for_viewer};
@@ -5301,7 +5302,7 @@ impl GameOrchestrator {
                 if js::truthy(Some(&check_outcome)) {
                     let fallback_reply = is_str(social_turn.get("provider"), "deterministic-social-fallback");
                     if let Some(conversation) = social_turn.get_mut("conversation").filter(|conversation| conversation.is_object()) {
-                        settle_secret_turn(conversation, social_base_state.value(), npc_id, Some(&check_outcome), &message, fallback_reply);
+                        settle_topic_secret_turn(conversation, social_base_state.value(), npc_id, Some(&check_outcome), &message, fallback_reply);
                     }
                     let delta = social_check_relationship_delta(&check_outcome, policy.as_ref().and_then(|policy| policy.get("bribe")));
                     set(&mut rules_context, "socialOutcomeRelationshipDelta", json!(delta));
