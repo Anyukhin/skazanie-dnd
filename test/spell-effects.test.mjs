@@ -617,7 +617,10 @@ test('каждое семейство имеет читаемый Canvas-сле�
       }, actors: [actor('mage', 1, 1)], progress: .75, detail: 'full', reducedMotion: false,
     })
     assert.ok(
-      context.ops.some((operation) => operation.op === 'lineTo' || operation.op === 'arc' || operation.op === 'strokeRect'),
+      context.ops.some((operation) => (
+        operation.op === 'lineTo' || operation.op === 'arc'
+        || ((operation.op === 'fillRect' || operation.op === 'strokeRect') && operation.width > 0 && operation.height > 0)
+      )),
       `${family} (${spellId}) не оставил читаемого Canvas-следа`,
     )
   }

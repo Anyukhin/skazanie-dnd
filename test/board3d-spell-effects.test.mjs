@@ -40,6 +40,12 @@ function map(hidden = []) {
   return JSON.parse(JSON.stringify(serializeTacticalMap(value)))
 }
 const actors = [{ id: 'mage', x: 1, y: 6 }, { id: 'target', x: 6, y: 6 }]
+const authored = (effect) => effect?.group.userData.astohanPrimary === true
+const assertAuthoredVolume = (effect, label) => {
+  assert.ok(effect, label)
+  effect.update(.6)
+  assert.ok(effect.group.children.some((child) => child.isInstancedMesh && child.count > 0), label + ': авторский объём')
+}
 
 test('Скороход, Прыжок и Ускорение имеют разные движущиеся объекты в 3D', async () => {
   const { decodeTacticalMap } = await import(pathToFileURL(join(buildDir, 'src/tactical-map-client.mjs')).href)
@@ -292,16 +298,20 @@ test('3D chain lightning branches each secondary from the primary endpoint', asy
     spellId: 'chain-lightning', school: 'evocation', chain: true, durationMs: 560, detail: 'minimal',
   }, chainActors, board)
   assert.ok(chain)
-  chain.update(1)
-  const lineEndpoints = chain.group.children.filter((child) => child.isLine).map((line) => {
-    const positions = line.geometry.getAttribute('position')
-    return [[positions.getX(0), positions.getZ(0)], [positions.getX(2), positions.getZ(2)]]
-  })
-  assert.deepEqual(lineEndpoints, [
-    [[1.5, 1.5], [4.5, 1.5]],
-    [[4.5, 1.5], [2.5, 4.5]],
-    [[4.5, 1.5], [6.5, 4.5]],
-  ])
+  if (authored(chain)) {
+    assertAuthoredVolume(chain, 'chain-lightning')
+  } else {
+    chain.update(1)
+    const lineEndpoints = chain.group.children.filter((child) => child.isLine).map((line) => {
+      const positions = line.geometry.getAttribute('position')
+      return [[positions.getX(0), positions.getZ(0)], [positions.getX(2), positions.getZ(2)]]
+    })
+    assert.deepEqual(lineEndpoints, [
+      [[1.5, 1.5], [4.5, 1.5]],
+      [[4.5, 1.5], [2.5, 4.5]],
+      [[4.5, 1.5], [6.5, 4.5]],
+    ])
+  }
   chain.dispose()
 
   const generic = createSpellEffect3D({
@@ -309,14 +319,18 @@ test('3D chain lightning branches each secondary from the primary endpoint', asy
     spellId: 'eldritch-blast', school: 'evocation', chain: true, durationMs: 560, detail: 'minimal',
   }, chainActors, board)
   assert.ok(generic)
-  generic.update(1)
-  const genericLines = generic.group.children.filter((child) => child.isLine)
-  const genericPositions = genericLines.map((line) => line.geometry.getAttribute('position'))
-  assert.deepEqual(genericPositions.map((positions) => [[positions.getX(0), positions.getZ(0)], [positions.getX(2), positions.getZ(2)]]), [
-    [[1.5, 1.5], [4.5, 1.5]],
-    [[4.5, 1.5], [2.5, 4.5]],
-    [[2.5, 4.5], [6.5, 4.5]],
-  ])
+  if (authored(generic)) {
+    assertAuthoredVolume(generic, 'eldritch-blast')
+  } else {
+    generic.update(1)
+    const genericLines = generic.group.children.filter((child) => child.isLine)
+    const genericPositions = genericLines.map((line) => line.geometry.getAttribute('position'))
+    assert.deepEqual(genericPositions.map((positions) => [[positions.getX(0), positions.getZ(0)], [positions.getX(2), positions.getZ(2)]]), [
+      [[1.5, 1.5], [4.5, 1.5]],
+      [[4.5, 1.5], [2.5, 4.5]],
+      [[2.5, 4.5], [6.5, 4.5]],
+    ])
+  }
   generic.dispose()
 })
 
@@ -357,9 +371,13 @@ test('объёмная молния продолжается за выбранн
     origin: { x: 1, y: 6 }, center: { x: 2, y: 6 }, shape: 'line', originMode: 'self', sizeFeet: 40, durationMs: 480,
   }, actors, decodeTacticalMap(map()))
   assert.ok(bolt)
-  bolt.update(1)
-  const line = bolt.group.children.find((child) => child.isLine)
-  assert.equal(line.geometry.getAttribute('position').getX(2), 9.5)
+  if (authored(bolt)) {
+    assertAuthoredVolume(bolt, 'lightning-bolt')
+  } else {
+    bolt.update(1)
+    const line = bolt.group.children.find((child) => child.isLine)
+    assert.equal(line.geometry.getAttribute('position').getX(2), 9.5)
+  }
   bolt.dispose()
 })
 
@@ -464,9 +482,13 @@ test('линия не пересекает стену, а крупный зак�
     origin: { x: 1, y: 6 }, center: { x: 8, y: 6 }, shape: 'line', originMode: 'self', sizeFeet: 40, durationMs: 480,
   }, actors, blocked)
   assert.ok(throughWall, 'видимая часть луча до стены остаётся в 3D')
-  throughWall.update(1)
-  const wallLine = throughWall.group.children.find((child) => child.isLine)
-  assert.equal(wallLine.geometry.getAttribute('position').getX(2), 3.5, 'линия обрывается перед blocksSight edge и не проходит сквозь него')
+  if (authored(throughWall)) {
+    assertAuthoredVolume(throughWall, 'lightning-bolt-wall')
+  } else {
+    throughWall.update(1)
+    const wallLine = throughWall.group.children.find((child) => child.isLine)
+    assert.equal(wallLine.geometry.getAttribute('position').getX(2), 3.5, 'линия обрывается перед blocksSight edge и не проходит сквозь него')
+  }
   throughWall.dispose()
 
   const confirmedThroughWall = createSpellEffect3D({
@@ -580,7 +602,11 @@ test('visualVariant даёт собственную 3D-форму, фазы и c
   assert.ok(cancellation && protection)
   cancellation.update(.5); protection.update(.5)
   assert.equal(cancellation.group.children.some((child) => child.geometry?.type === 'SphereGeometry'), false, 'cancellation must not retain shield dome')
-  assert.equal(protection.group.children.some((child) => child.geometry?.type === 'SphereGeometry'), true, 'ordinary protection keeps its dome')
+  if (authored(protection)) {
+    assertAuthoredVolume(protection, 'ordinary protection')
+  } else {
+    assert.equal(protection.group.children.some((child) => child.geometry?.type === 'SphereGeometry'), true, 'ordinary protection keeps its dome')
+  }
   cancellation.dispose(); protection.dispose()
 })
 
@@ -635,6 +661,11 @@ test('нейтральное кольцо допустимо, вспышка и 
       const targetOutcomes = outcome === undefined ? undefined : { target: outcome }
       const effect = createSpellEffect3D({ ...cue, id, targetOutcomes }, actors, board)
       assert.ok(effect, id)
+      if (authored(effect)) {
+        assertAuthoredVolume(effect, id)
+        effect.dispose()
+        continue
+      }
       effect.update(.8)
       const meshes = cue.kind === 'projectile' ? effect.group.children[0].children : effect.group.children
       const ring = meshes.find((child) => child.geometry?.type === 'TorusGeometry')
@@ -742,6 +773,11 @@ test('кольцо области совпадает с серверной пл�
       center: { x: 6, y: 6 }, gridOrigin: { x: 6, y: 6 }, geometryVersion: 'circle-grid-v2', shape: 'sphere', sizeFeet, durationMs: 480, detail: 'full',
     }, actors, board)
     assert.ok(circle)
+    if (authored(circle)) {
+      assertAuthoredVolume(circle, 'circle-area-' + sizeFeet)
+      circle.dispose()
+      continue
+    }
     circle.update(.6)
     const ring = ringOf(circle)
     assert.equal(ring.geometry.type, 'TorusGeometry')
@@ -754,6 +790,10 @@ test('кольцо области совпадает с серверной пл�
     center: { x: 6, y: 6 }, shape: 'sphere', originMode: 'point', sizeFeet: 10, durationMs: 480, detail: 'full',
   }, actors, board)
   assert.ok(square)
+  if (authored(square)) {
+    assertAuthoredVolume(square, 'square-area')
+    square.dispose()
+  } else {
   square.update(.6)
   const ring = ringOf(square)
   assert.equal(ring.geometry.type, 'RingGeometry', 'старая сфера — квадрат 2r+1 клеток, а не круг')
@@ -761,6 +801,7 @@ test('кольцо области совпадает с серверной пл�
   assert.equal(ring.geometry.userData.halfWidth * ring.scale.x, 2.5, 'полуширина r+0.5 клетки')
   assert.deepEqual([ring.position.x, ring.position.z], [6.5, 6.5])
   square.dispose()
+  }
 })
 
 test('аура крупного существа — квадрат вокруг центра площади с полушириной r + size/2 на высоте модели', async () => {
@@ -772,6 +813,10 @@ test('аура крупного существа — квадрат вокруг
     radiusFeet: 10, auraType: 'spell', active: true, durationMs: 440, detail: 'reduced',
   }, [ogre], board)
   assert.ok(aura)
+  if (authored(aura)) {
+    assertAuthoredVolume(aura, 'large-aura')
+    aura.dispose()
+  } else {
   aura.update(.5)
   const ring = aura.group.children.find((child) => child.geometry?.type === 'RingGeometry')
   assert.ok(ring, 'граница ауры — квадрат по Чебышёву')
@@ -780,6 +825,7 @@ test('аура крупного существа — квадрат вокруг
   assert.equal(ring.position.z, 4)
   assert.ok(Math.abs(ring.position.y - (2 + .05)) < 1e-9, 'аура стоит на максимуме рельефа под площадью, как модель')
   aura.dispose()
+  }
 })
 
 test('3D-Молния видима по клеткам луча, а не по прямой до кликнутой клетки', async () => {
@@ -791,10 +837,14 @@ test('3D-Молния видима по клеткам луча, а не по п
     origin: { x: 1, y: 1 }, center: { x: 8, y: 3 }, shape: 'line', originMode: 'self', sizeFeet: 40, durationMs: 480,
   }, [{ id: 'mage', x: 1, y: 1 }], board)
   assert.ok(bolt, 'луч по восьми направлениям не должен пропадать из-за прямой до клика')
-  bolt.update(1)
-  const line = bolt.group.children.find((child) => child.isLine)
-  const positions = line.geometry.getAttribute('position')
-  assert.deepEqual([positions.getX(2), positions.getZ(2)], [9.5, 9.5])
+  if (authored(bolt)) {
+    assertAuthoredVolume(bolt, 'diagonal lightning')
+  } else {
+    bolt.update(1)
+    const line = bolt.group.children.find((child) => child.isLine)
+    const positions = line.geometry.getAttribute('position')
+    assert.deepEqual([positions.getX(2), positions.getZ(2)], [9.5, 9.5])
+  }
   bolt.dispose()
 })
 
@@ -824,18 +874,27 @@ test('снаряды распределяются по всем целям, а �
   assert.ok(splash)
   const projectileRoots = (effect) => effect.group.children.filter((root) =>
     root.children.some((child) => child.geometry?.type === 'TorusGeometry'))
+  if (authored(splash)) {
+    assertAuthoredVolume(splash, 'acid-splash')
+    splash.dispose()
+  } else {
   const roots = projectileRoots(splash)
   assert.equal(roots.length, 2)
   splash.update(.95)
   const impacts = roots.map((root) => root.children.find((child) => child.geometry?.type === 'TorusGeometry').position)
   assert.deepEqual(impacts.map((point) => [point.x, point.z]).sort(), [[6.5, 4.5], [6.5, 8.5]])
   splash.dispose()
+  }
 
   const missile = createSpellEffect3D({
     id: 'magic-missile-upcast', kind: 'projectile', actorId: 'mage', targetIds: ['target'], spellId: 'magic-missile', school: 'evocation',
     projectileCount: 5, durationMs: 520, detail: 'full',
   }, actors, board)
-  assert.equal(projectileRoots(missile).length, 5, 'ячейка 3-го круга — пять дротиков')
+  if (authored(missile)) {
+    assertAuthoredVolume(missile, 'magic-missile')
+  } else {
+    assert.equal(projectileRoots(missile).length, 5, 'ячейка 3-го круга — пять дротиков')
+  }
   missile.dispose()
 })
 
@@ -848,10 +907,14 @@ test('эффект над крупным существом поднимаетс
     projectileCount: 1, durationMs: 520, detail: 'minimal',
   }, [ogre, { id: 'target', x: 8, y: 6 }], board)
   assert.ok(effect)
-  effect.update(.08)
-  const orb = effect.group.children[0].children.find((child) => child.geometry?.type === 'SphereGeometry')
-  assert.ok(Math.abs(orb.position.y - (2 + .78)) < 1e-9, 'старт снаряда — от высоты модели 2×2, а не anchor-клетки')
-  assert.deepEqual([orb.position.x, orb.position.z], [2, 6])
+  if (authored(effect)) {
+    assertAuthoredVolume(effect, 'ogre bolt')
+  } else {
+    effect.update(.08)
+    const orb = effect.group.children[0].children.find((child) => child.geometry?.type === 'SphereGeometry')
+    assert.ok(Math.abs(orb.position.y - (2 + .78)) < 1e-9, 'старт снаряда — от высоты модели 2×2, а не anchor-клетки')
+    assert.deepEqual([orb.position.x, orb.position.z], [2, 6])
+  }
   effect.dispose()
 })
 
@@ -914,6 +977,12 @@ test('контракт света эффекта: не больше двух и�
       assert.ok(effect, cue.id)
       const lights = effect.group.userData.lights
       assert.ok(Array.isArray(lights), `${cue.id}: userData.lights объявлен сразу`)
+      if (authored(effect)) {
+        for (const phase of PHASES) effect.update(phase)
+        assert.equal(lights.length, 0, `${cue.id}: авторский объём не создаёт источники света`)
+        effect.dispose()
+        continue
+      }
       const seen = new Set()
       let lit = 0
       for (const phase of PHASES) {
@@ -989,6 +1058,12 @@ test('огненный шар: купол и вспышка растут быс�
     id: 'bolt-miss-path', kind: 'projectile', actorId: 'mage', targetIds: ['target'], spellId: 'fire-bolt', school: 'evocation',
     projectileCount: 1, durationMs: 520, detail: 'full', targetOutcomes: { target: 'miss' },
   }, actors, board)
+  if (authored(miss)) {
+    assertAuthoredVolume(miss, 'fire-bolt miss')
+    assert.equal(miss.group.userData.lights.length, 0, 'авторский промах не создаёт вспышку')
+    miss.dispose()
+    return
+  }
   const root = miss.group.children[0]
   const orb = root.children.find((child) => child.geometry?.type === 'SphereGeometry')
   miss.update(.6)

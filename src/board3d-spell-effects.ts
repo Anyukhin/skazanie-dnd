@@ -3,7 +3,7 @@ import { createAstohanSpellLook3D, usesPrimaryAstohanSpellLook3D } from './astoh
 import { actorPresentationCenter, actorPresentationSize } from './tactical-ui'
 import { terrainHeightAt } from './board3d-terrain'
 import { cellAt, edgeBetween, revealedAt } from './tactical-map-client'
-import { isSpellAnimationCue, projectileEndpoints, projectileVolley, spellBurstCells, spellChannelTargetIds, spellEffectPalette, spellIdFromEffect, spellUsesAstohanLook, targetOutcomeIsConfirmed, type PersistentSpellEffect, type SpellEffectDetail } from './spell-effects'
+import { hasAuthoredSpellLook, isSpellAnimationCue, projectileEndpoints, projectileVolley, spellBurstCells, spellChannelTargetIds, spellEffectPalette, spellIdFromEffect, spellUsesAstohanLook, targetOutcomeIsConfirmed, type PersistentSpellEffect, type SpellEffectDetail } from './spell-effects'
 import type { ActorFootprint, TacticalMap } from './types'
 import type { BoardPoint, CombatAnimationCue, SpellAnimationCue } from './combat-animation'
 
@@ -2133,10 +2133,13 @@ export function createSpellEffect3D(
     return withoutFrustumCulling(createSpellEffect3DUnculled(cue, actors, map))
   }
   const style = styleFor(cue)
-  const look = spellUsesAstohanLook(cue.spellId, style.visualVariant)
+  const environmentalChannel = style.family === 'environment' && cue.kind === 'channel'
+  const look = environmentalChannel || spellUsesAstohanLook(cue.spellId, style.visualVariant)
     ? createAstohanSpellLook3D(cue, actors, map, detailOf(cue), style.family)
     : null
-  if (usesPrimaryAstohanSpellLook3D(cue, style.family)) {
+  const familyPrimary = look && (environmentalChannel || (style.family === 'poison' && cue.kind === 'burst')
+    || (style.family === 'enchantment' && cue.kind === 'channel'))
+  if (hasAuthoredSpellLook(cue.spellId) || usesPrimaryAstohanSpellLook3D(cue, style.family) || familyPrimary) {
     if (look) look.group.userData.astohanPrimary = true
     return withoutFrustumCulling(look)
   }

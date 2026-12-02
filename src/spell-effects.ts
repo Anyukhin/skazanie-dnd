@@ -2435,8 +2435,12 @@ function drawChannel(
 
 const authoredSpellLooks = new Set(graphicsLabSpells)
 
+export function hasAuthoredSpellLook(spellId: string) {
+  return authoredSpellLooks.has(spellId)
+}
+
 export function spellUsesAstohanLook(spellId: string, specializedVariant: unknown) {
-  return !specializedVariant || authoredSpellLooks.has(spellId)
+  return !specializedVariant || hasAuthoredSpellLook(spellId)
 }
 
 /** Чистая отрисовка одной реплики. Состояние canvas изолирует drawBoardEffects. */
@@ -2449,7 +2453,8 @@ export function drawSpellEffect(
   const cue = input.cue
   const style = spellStyle(cue)
   const cells = cue.kind === 'burst' ? spellBurstCells(scene.map, cue, input.actors) : undefined
-  if (input.signature !== false && spellUsesAstohanLook(cue.spellId, style.visualVariant)
+  const usesFamilyLightning = cue.kind === 'burst' && style.family === 'lightning'
+  if (input.signature !== false && (usesFamilyLightning || spellUsesAstohanLook(cue.spellId, style.visualVariant))
     && drawAstohanSpellLook2D(context, scene, input, detail, style.family, cells)) return
   if (cue.kind === 'projectile') drawProjectile(context, scene, cue, input, detail)
   else if (cue.kind === 'burst') drawBurst(context, scene, cue, input, detail, cells)

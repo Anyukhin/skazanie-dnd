@@ -1,8 +1,10 @@
 import * as THREE from 'three'
-import { astohanSpellLook, astohanSpellLookFrame, type SpellLook, type SpellLookStroke } from './astohan-spell-design'
+import { astohanSpellLook, astohanSpellLookFrame, type SpellLook, type SpellLookPoint, type SpellLookStroke } from './astohan-spell-design'
 import { beamPoints, lineSegments, visiblePath, visualPoint } from './board3d-spell-effects'
 import { combatAnimationUsesReducedMotion, type BoardPoint, type SpellAnimationCue } from './combat-animation'
 import { projectileEndpoints, projectileVolley, spellBurstCells, spellEffectPalette, spellIdFromEffect, type SpellEffectDetail, type SpellEffectFamily } from './spell-effects'
+import { areaCellsForActor } from './tactical-ui'
+import type { AreaGeometry } from './area-geometry'
 import { revealedAt } from './tactical-map-client'
 import type { ActorFootprint, TacticalMap } from './types'
 
@@ -18,6 +20,7 @@ type Stamp = {
   end: number
   cell?: boolean
   motion?: Motion
+  linger?: boolean
 }
 type Staging = { body: Stamp[]; residue: Stamp[] }
 
@@ -95,6 +98,26 @@ function stageLocal(
   const move = look.delivery
   const result = outcome(cue, recipientId)
   if ((result === 'miss' || result === 'blocked') && move !== 'descend') return
+  if (cue.spellId === 'hex') {
+    body.push(stamp(display(1.08), { pitch: .16, yaw: .42, scale: 1.58, start: .08, end: .9, motion: 'collapse' }))
+    body.push(stamp(display(.72), { pitch: 1.08, yaw: -.72, scale: 1.22, start: .18, end: .76, motion: 'collapse' }))
+    traces.push(residue(display(.28), { pitch: .12, yaw: .3, scale: 1.56, start: .4, motion: 'collapse' }))
+    traces.push(residue(floor, { pitch: 0, yaw: -.52, scale: 1.18, start: .46, motion: 'collapse' }))
+    return
+  }
+  if (cue.spellId === 'hunter-s-mark') {
+    body.push(stamp(air, { pitch: .68, yaw: -.3, scale: 1.62, start: .06, end: .9 }))
+    body.push(stamp(display(.72), { pitch: 1.12, yaw: .2, scale: 1.02, start: .2, end: .78 }))
+    traces.push(residue(display(.25), { pitch: .08, yaw: -.22, scale: 1.48, start: .42 }))
+    return
+  }
+  if (cue.spellId === 'silence') {
+    body.push(stamp(air, { pitch: .42, yaw: -.8, scale: 1.72, start: .08, end: .9, motion: 'collapse' }))
+    body.push(stamp(display(.68), { pitch: 1.16, yaw: .48, scale: 1.22, start: .18, end: .76, motion: 'collapse' }))
+    traces.push(residue(floor, { pitch: .06, yaw: .1, scale: 1.66, start: .42, motion: 'collapse' }))
+    traces.push(residue(display(.3), { pitch: .8, yaw: -.65, scale: 1.08, start: .48, motion: 'collapse' }))
+    return
+  }
   if (move === 'ripple') {
     const origin = source && revealed(map, source) ? visualPoint(map, source, undefined, .96) : null
     if (origin && origin.distanceTo(air) > .1 && routeRevealed(map, origin, air)) {
@@ -136,10 +159,33 @@ function stageLocal(
     return
   }
   if (move === 'rift') {
-    body.push(stamp(display(1.34), { pitch: UPRIGHT, yaw: -.62, scale: 1.12, end: .91, motion: 'rift' }))
-    body.push(stamp(display(1.12), { pitch: .25, yaw: .54, scale: .88, start: .15, end: .78, motion: 'rift' }))
-    traces.push(residue(display(.63), { pitch: 1.36, yaw: -.62, scale: 1.22, motion: 'rift', start: .42 }))
-    traces.push(residue(display(.22), { pitch: .2, yaw: .18, scale: 1.34, motion: 'rift', start: .46 }))
+    if (cue.spellId === 'banishment' && source) {
+      const routeStart = visualPoint(map, source, undefined, .58)
+      if (routeRevealed(map, routeStart, air)) {
+        body.push(pathStamp(routeStart, air, { pitch: .46, yaw: -.58, scale: .72, start: .32, end: .88, motion: 'rift' }))
+        traces.push(pathStamp(routeStart, air, { pitch: .18, yaw: .42, scale: .56, start: .5, end: 1.08, motion: 'rift', linger: true }))
+        const dx = air.x - routeStart.x
+        const dz = air.z - routeStart.z
+        const length = Math.max(.001, Math.hypot(dx, dz))
+        const lateral = new THREE.Vector3(-dz / length, 0, dx / length)
+        for (const offset of [-.26, .26]) {
+          const start = routeStart.clone().addScaledVector(lateral, offset)
+          const end = air.clone().addScaledVector(lateral, offset)
+          body.push(pathStamp(start, end, { pitch: .24, yaw: -.58, scale: .42, start: .38, end: .9, motion: 'rift' }))
+          traces.push(pathStamp(start, end, { pitch: .1, yaw: .42, scale: .36, start: .52, end: 1.06, motion: 'rift', linger: true }))
+        }
+      }
+    }
+    body.push(stamp(display(1.34), { pitch: UPRIGHT, yaw: -.62, scale: 1.34, end: .93, motion: 'rift' }))
+    body.push(stamp(display(1.12), { pitch: .25, yaw: .54, scale: 1.08, start: .12, end: .82, motion: 'rift' }))
+    body.push(stamp(display(.92), { pitch: .76, yaw: -.18, scale: .86, start: .2, end: .74, motion: 'rift' }))
+    if (cue.spellId === 'banishment') {
+      body.push(stamp(display(1.02), { pitch: .94, yaw: -1.1, scale: 1.52, start: .13, end: .88, motion: 'rift' }))
+    }
+    traces.push(residue(display(.63), { pitch: 1.36, yaw: -.62, scale: 1.48, motion: 'rift', start: .38, linger: true }))
+    traces.push(residue(display(.22), { pitch: .2, yaw: .18, scale: 1.56, motion: 'rift', start: .42, linger: true }))
+    if (cue.spellId === 'banishment') traces.push(residue(display(.18), { pitch: .1, yaw: -.8, scale: 1.8, motion: 'rift', start: .44, linger: true }))
+    traces.push(residue(floor.clone().add(new THREE.Vector3(.6, 0, 0)), { pitch: .08, yaw: .52, scale: 1.18, motion: 'rift', start: .47 }))
     return
   }
   if (move === 'veil') {
@@ -186,8 +232,18 @@ function stage(cue: SpellAnimationCue, actors: readonly Actor[], map: TacticalMa
       const delay = Math.min(.18, distance * .017)
       const yaw = Math.atan2(point.x - focus.x, point.y - focus.y)
       const pitch = cue.shape === 'line' || cue.shape === 'cylinder' ? .54 : 0
-      body.push(stamp(visualPoint(map, point, undefined, .34), { cell: true, start: .08 + delay, scale: 1.3, pitch, yaw }))
-      traces.push(residue(visualPoint(map, point, undefined, .16), { cell: true, start: .49 + delay * .5, scale: 1.16, yaw }))
+      const wall = cue.spellId === 'wall-of-fire'
+      const flat = cue.spellId === 'lightning-bolt' || cue.spellId === 'entangle' || cue.spellId === 'silence'
+      const cellScale = wall ? 1.54 : flat ? 1.62 : 1.3
+      body.push(stamp(visualPoint(map, point, undefined, wall ? .62 : .34), { cell: true, start: .08 + delay, scale: cellScale, pitch, yaw }))
+      if (flat) {
+        body[body.length - 1].from.y = wall ? .62 : .08
+        body[body.length - 1].pitch = 0
+        body[body.length - 1].yaw = 0
+      }
+      traces.push(residue(visualPoint(map, point, undefined, wall ? .22 : .16), {
+        cell: true, start: .49 + delay * .5, scale: wall ? 1.38 : flat ? 1.28 : 1.16, yaw, linger: wall || cue.spellId === 'silence',
+      }))
     }
     return result
   }
@@ -218,7 +274,30 @@ function stage(cue: SpellAnimationCue, actors: readonly Actor[], map: TacticalMa
 
   if (cue.kind === 'aura') {
     const center = cue.center ?? caster
-    if (cue.auraType === 'spell' && revealed(map, center)) stageLocal(body, traces, cue, look, map, center, cue.center ? undefined : caster, caster, cue.actorId, detail)
+    if (cue.auraType === 'spell' && revealed(map, center)) {
+      if (cue.spellId === 'spirit-guardians' && caster) {
+        const geometry: AreaGeometry = {
+          shape: 'sphere',
+          origin: { x: caster.x, y: caster.y },
+          originMode: 'point',
+          sizeFeet: cue.radiusFeet,
+        }
+        const cells = areaCellsForActor(geometry, caster, map)
+          .filter((cell) => revealed(map, cell))
+          .slice(0, detail === 'full' ? 512 : detail === 'reduced' ? 256 : 128)
+        for (const cell of cells) {
+          body.push(stamp(visualPoint(map, cell, undefined, .13), {
+            cell: true, scale: 1.34, pitch: .06, yaw: Math.atan2(cell.x - caster.x, cell.y - caster.y),
+          }))
+          traces.push(residue(visualPoint(map, cell, undefined, .08), {
+            cell: true, start: .44, scale: 1.05, pitch: 0,
+            yaw: Math.atan2(cell.x - caster.x, cell.y - caster.y),
+          }))
+        }
+      } else {
+        stageLocal(body, traces, cue, look, map, center, cue.center ? undefined : caster, caster, cue.actorId, detail)
+      }
+    }
     return result
   }
 
@@ -298,6 +377,56 @@ function ink(strokes: readonly SpellLookStroke[], primary: string, accent: strin
   return { geometry, radius }
 }
 
+function burstCellStrokes(spellId: string): readonly SpellLookStroke[] | undefined {
+  const solid = (points: SpellLookPoint[], accent = false): SpellLookStroke => ({
+    points, closed: true, fill: true, accent,
+  })
+  if (spellId === 'thunderwave') {
+    return [
+      solid([[-.48, -.14], [-.38, -.34], [-.18, -.46], [.18, -.46], [.38, -.34], [.48, -.14],
+        [.35, -.02], [.18, .04], [-.18, .04], [-.35, -.02]]),
+      { points: [[-.43, -.06], [-.22, .13], [.22, .13], [.43, -.06]], accent: true, width: .16 },
+    ]
+  }
+  if (spellId === 'burning-hands') {
+    return [
+      solid([[-.08, .46], [-.24, .20], [-.43, -.30], [-.30, -.24], [-.25, -.46], [-.08, -.16],
+        [0, -.48], [.08, -.16], [.25, -.46], [.30, -.24], [.43, -.30], [.24, .20], [.08, .46]]),
+      solid([[-.37, .18], [-.24, .04], [-.13, .18], [-.23, .32]], true),
+      solid([[.37, .18], [.24, .04], [.13, .18], [.23, .32]], true),
+    ]
+  }
+  if (spellId === 'lightning-bolt') {
+    return [
+      solid([[-.48, -.32], [-.20, -.48], [.48, .28], [.48, .48], [.20, .48], [-.48, -.28]]),
+      { points: [[-.42, -.24], [-.06, -.04], [.36, .34]], accent: true, width: .15 },
+    ]
+  }
+  if (spellId === 'entangle') {
+    return [
+      solid([[-.48, -.18], [-.18, -.18], [-.18, -.48], [.18, -.48], [.18, -.18],
+        [.48, -.18], [.48, .18], [.18, .18], [.18, .48], [-.18, .48], [-.18, .18], [-.48, .18]]),
+      solid([[-.44, -.34], [-.25, -.44], [-.34, -.25]], true),
+      solid([[.32, .25], [.44, .35], [.35, .44]], true),
+    ]
+  }
+  if (spellId === 'silence') {
+    return [
+      solid([[-.46, -.40], [-.30, -.46], [.46, .30], [.40, .46], [-.30, -.30]]),
+      solid([[-.46, .40], [-.40, .46], [.46, -.30], [.30, -.46], [-.30, .30]]),
+      { points: [[-.38, 0], [.38, 0]], accent: true, width: .18 },
+    ]
+  }
+  if (spellId === 'wall-of-fire') {
+    return [
+      solid([[-.46, -.42], [-.33, -.35], [-.24, -.05], [-.11, -.34], [0, -.46], [.12, -.13],
+        [.25, -.38], [.46, -.3], [.34, .04], [.45, .42], [.18, .35], [0, .48], [-.18, .35], [-.45, .44], [-.33, .08]]),
+      { points: [[-.42, .23], [-.18, .08], [0, .3], [.18, .08], [.42, .24]], accent: true, width: .16 },
+    ]
+  }
+  return undefined
+}
+
 function fogScale(map: TacticalMap, point: THREE.Vector3, radius: number, withinCell?: boolean) {
   const x = Math.floor(point.x), z = Math.floor(point.z)
   if (!revealedAt(map, x, z)) return 0
@@ -351,7 +480,8 @@ export function createAstohanSpellLook3D(cue: SpellAnimationCue, actors: readonl
     group.add(mesh)
     return { geometry, radius, material, mesh, stamps, isResidue }
   }
-  const layers = [batch(look.strokes, stages.body, false), batch(look.residue, stages.residue, true)]
+  const burstStrokes = cue.kind === 'burst' ? burstCellStrokes(id) : undefined
+  const layers = [batch(burstStrokes ?? look.strokes, stages.body, false), batch(look.residue, stages.residue, true)]
   return {
     group,
     update(progressValue: number) {
@@ -364,9 +494,13 @@ export function createAstohanSpellLook3D(cue: SpellAnimationCue, actors: readonl
         if (!layer) continue
         const { mesh, material, radius, isResidue } = layer
         let count = 0
-        const opacity = isResidue ? .94 * ease((progress - .44) / .14) * (1 - ease((progress - .85) / .15))
+        const baseOpacity = isResidue
+          ? .94 * ease((progress - .44) / .14) * (1 - ease((progress - .85) / .15))
           : Math.max(frame.opacity, .77 * ease(progress / .16) * (1 - ease((progress - .7) / .25)))
         for (const value of layer.stamps) {
+          const opacity = isResidue && value.linger
+            ? .78 * (1 - ease((progress - .98) / .02))
+            : baseOpacity
           if (progress <= value.start || progress >= value.end || opacity < .015) continue
           const t = clamp((progress - value.start) / (value.end - value.start))
           const phase = still ? .7 : t
@@ -404,7 +538,9 @@ export function createAstohanSpellLook3D(cue: SpellAnimationCue, actors: readonl
           pose.updateMatrix()
           mesh.setMatrixAt(count++, pose.matrix)
         }
-        material.opacity = opacity
+        const lingerOpacity = isResidue && layer.stamps.some((stamp) => stamp.linger)
+          ? .78 * (1 - ease((progress - .98) / .02)) : 0
+        material.opacity = Math.max(baseOpacity, lingerOpacity)
         mesh.count = count
         mesh.visible = count > 0
         if (count) mesh.instanceMatrix.needsUpdate = true

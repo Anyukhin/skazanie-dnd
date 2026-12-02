@@ -428,24 +428,17 @@ function workingMetrics(spell, baseDir, thresholds, loadImage) {
   }
 }
 
-function pairFamilyMetrics(spells, results, thresholds) {
+const SILHOUETTE_PHASES = ['impact', 'aftermath']
+
+function pairFamilyMetrics(spells, silhouettes, thresholds) {
   const pairs = []
   for (let left = 0; left < spells.length; left += 1) for (let right = left + 1; right < spells.length; right += 1) {
     const a = spells[left]
     const b = spells[right]
     if (a.family !== b.family || a.kind !== b.kind) continue
     const phaseRows = {}
-    for (const phase of ['impact', 'aftermath']) {
-      const leftPair = results[left].closeup.masks.after[phase]
-      const rightPair = results[right].closeup.masks.after[phase]
-      if (!leftPair || !rightPair || leftPair.status !== STATUS.INFO || rightPair.status !== STATUS.INFO) {
-        phaseRows[phase] = { status: STATUS.MISSING, iou: null }
-        continue
-      }
-      const value = maskIoU(
-        canonicalMask(leftPair.mask, leftPair.width, leftPair.height),
-        canonicalMask(rightPair.mask, rightPair.width, rightPair.height),
-      )
+    for (const phase of SILHOUETTE_PHASES) {
+      const value = maskIoU(silhouettes.get(a.id)?.[phase], silhouettes.get(b.id)?.[phase])
       phaseRows[phase] = { status: statusAtMost(value, thresholds.iouMax), iou: value }
     }
     pairs.push({
@@ -461,7 +454,7 @@ function pairFamilyMetrics(spells, results, thresholds) {
   return pairs
 }
 
-function familyRepresentatives(spells, results, thresholds) {
+function familyRepresentatives(spells, silhouettes, thresholds) {
   const representatives = new Map()
   for (const spell of spells) if (!representatives.has(spell.family)) representatives.set(spell.family, spell)
   const rows = []
@@ -470,14 +463,9 @@ function familyRepresentatives(spells, results, thresholds) {
     const pool = candidates.length ? candidates : [...representatives.values()].filter((candidate) => candidate.id !== spell.id)
     let nearest = null
     for (const candidate of pool) {
-      const left = results.find((result) => result.spellId === spell.id)?.closeup.masks.after
-      const right = results.find((result) => result.spellId === candidate.id)?.closeup.masks.after
-      const values = ['impact', 'aftermath'].map((phase) => {
-        const a = left?.[phase]
-        const b = right?.[phase]
-        return a?.status === STATUS.INFO && b?.status === STATUS.INFO
-          ? maskIoU(canonicalMask(a.mask, a.width, a.height), canonicalMask(b.mask, b.width, b.height)) : null
-      })
+      const left = silhouettes.get(spell.id)
+      const right = silhouettes.get(candidate.id)
+      const values = SILHOUETTE_PHASES.map((phase) => maskIoU(left?.[phase], right?.[phase]))
       if (values.some((value) => value == null)) continue
       const score = Math.max(...values)
       if (!nearest || score > nearest.maxIoU) nearest = {
@@ -505,8 +493,14 @@ export function analyzeManifest(manifest, options = {}) {
   const thresholds = normalizeThresholds(manifest.thresholds)
   const baseDir = options.baseDir ?? process.cwd()
   const loadImage = options.loadImage ?? readImage
+  const silhouettes = new Map()
   const results = manifest.spells.map((spell) => {
-    const closeup = closeupMetrics(spell, baseDir, thresholds, loadImage)
+    const { masks, ...closeup } = closeupMetrics(spell, baseDir, thresholds, loadImage)
+    silhouettes.set(spell.id, Object.fromEntries(SILHOUETTE_PHASES.map((phase) => {
+      const pair = masks.after[phase]
+      const mask = pair?.status === STATUS.INFO ? canonicalMask(pair.mask, pair.width, pair.height) : null
+      return [phase, mask]
+    })))
     const working = workingMetrics(spell, baseDir, thresholds, loadImage)
     if (spell.__evidenceErrors?.length) {
       closeup.status = STATUS.MISSING
@@ -521,12 +515,8 @@ export function analyzeManifest(manifest, options = {}) {
       working,
     }
   })
-  const familyPairs = pairFamilyMetrics(manifest.spells, results, thresholds)
-  const familyReps = familyRepresentatives(manifest.spells, results, thresholds)
-  const reportSpells = results.map((result) => ({
-    ...result,
-    closeup: { ...result.closeup, masks: undefined },
-  }))
+  const familyPairs = pairFamilyMetrics(manifest.spells, silhouettes, thresholds)
+  const familyReps = familyRepresentatives(manifest.spells, silhouettes, thresholds)
   const statuses = [
     ...results.flatMap((result) => [result.closeup.status, result.working.status]),
     ...familyPairs.map((pair) => pair.status),
@@ -537,7 +527,7 @@ export function analyzeManifest(manifest, options = {}) {
   return {
     version: 1,
     thresholds,
-    spells: reportSpells,
+    spells: results,
     familyPairs,
     familyRepresentatives: familyReps,
     summary: {

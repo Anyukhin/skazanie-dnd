@@ -263,6 +263,11 @@ function lookIndex(key: string) {
   return value
 }
 
+const DISTINCT_AREA_SHAPES = new Set([
+  'thunderwave', 'shatter', 'sleep', 'web', 'faerie-fire', 'silence',
+  'family-venom-cloud', 'family-wind-funnel', 'family-thunderbolt',
+])
+
 function drawBurst(paint: SpellPaint, cue: Extract<SpellAnimationCue, { kind: 'burst' }>, cells: readonly BoardPoint[]) {
   const { context, scene, look, cell, phase, still, detail } = paint
   const visible = cells.filter((candidate) => visiblePoint(scene, candidate))
@@ -280,8 +285,9 @@ function drawBurst(paint: SpellPaint, cue: Extract<SpellAnimationCue, { kind: 'b
   const active = count === visible.length ? visible : visible.sort((a, b) =>
     Math.hypot(a.x - start.x, a.y - start.y) - Math.hypot(b.x - start.x, b.y - start.y)).slice(0, count)
 
-  if (['thunderwave', 'shatter', 'sleep', 'web', 'faerie-fire', 'silence'].includes(cue.spellId)) {
-    drawDistinctBurst(paint, cue.spellId, active, visible, aftermath)
+  const areaShape = DISTINCT_AREA_SHAPES.has(cue.spellId) ? cue.spellId : look.key
+  if (DISTINCT_AREA_SHAPES.has(areaShape)) {
+    drawDistinctBurst(paint, areaShape, active, visible, aftermath)
     return
   }
 
@@ -332,11 +338,27 @@ function drawDistinctBurst(
   aftermath: boolean,
 ) {
   const { context, cell, primary, accent } = paint
+  const wind = spellId === 'family-wind-funnel'
+  const poison = spellId === 'family-venom-cloud'
+  const windX = wind ? visible.reduce((sum, spot) => sum + spot.x, 0) / visible.length : 0
+  const windY = wind ? visible.reduce((sum, spot) => sum + spot.y, 0) / visible.length : 0
   withExactCells(paint, visible, () => {
     for (const spot of active) {
       const x = spot.x * cell
       const y = spot.y * cell
       const center = { x: x + cell * .5, y: y + cell * .5 }
+      const windAngle = wind ? Math.atan2(spot.y - windY, spot.x - windX)
+        - .58 * Math.hypot(spot.x - windX, spot.y - windY) : 0
+      const cloudBand = ((spot.y - 2 * spot.x) % 3 + 3) % 3
+      if ((wind && Math.cos(2 * windAngle) < -.22) || (poison && cloudBand === 0)) {
+        context.save()
+        context.globalAlpha = .15
+        context.strokeStyle = primary
+        context.lineWidth = Math.max(1, cell * .025)
+        context.strokeRect(x + 1, y + 1, cell - 2, cell - 2)
+        context.restore()
+        continue
+      }
       context.save()
       if (spellId === 'thunderwave') {
         context.fillStyle = primary
@@ -445,6 +467,54 @@ function drawDistinctBurst(
         context.globalAlpha = aftermath ? .66 : .94
         context.lineWidth = Math.max(1.5, cell * .055)
         context.stroke()
+      } else if (spellId === 'family-thunderbolt') {
+        const direction = (spot.x + spot.y) % 2 ? -1 : 1
+        const py = (offset: number) => center.y + direction * offset * cell
+        context.beginPath()
+        context.moveTo(x, py(-.22))
+        context.lineTo(x + cell * .28, py(.14))
+        context.lineTo(x + cell * .47, py(-.15))
+        context.lineTo(x + cell * .70, py(.20))
+        context.lineTo(x + cell, py(-.08))
+        context.moveTo(x + cell * .47, py(-.15))
+        context.lineTo(x + cell * .63, py(-.43))
+        context.strokeStyle = INK
+        context.globalAlpha = aftermath ? .65 : .91
+        context.lineWidth = cell * (aftermath ? .12 : .20)
+        context.stroke()
+        context.strokeStyle = accent
+        context.globalAlpha = aftermath ? .46 : .88
+        context.lineWidth = Math.max(1, cell * .064)
+        context.stroke()
+      } else if (spellId === 'family-venom-cloud') {
+        context.fillStyle = INK
+        context.globalAlpha = aftermath ? .50 : .88
+        context.beginPath()
+        context.moveTo(x, y + cell * .46)
+        context.lineTo(x + cell * .15, y + cell * .21)
+        context.lineTo(x + cell * .41, y + cell * .27)
+        context.lineTo(x + cell * .64, y + cell * .10)
+        context.lineTo(x + cell * .90, y + cell * .29)
+        context.lineTo(x + cell, y + cell * .48)
+        context.lineTo(x + cell, y + cell * .92)
+        context.lineTo(x, y + cell * .92)
+        context.closePath()
+        context.fill()
+        silhouette(paint, aftermath ? paint.look.residue : paint.look.strokes, center, cell * .63, { alpha: .8 })
+      } else if (spellId === 'family-wind-funnel') {
+        context.fillStyle = INK
+        context.globalAlpha = aftermath ? .52 : .87
+        context.beginPath()
+        context.moveTo(x + cell * .14, y)
+        context.lineTo(x + cell * .86, y)
+        context.lineTo(x + cell * .67, y + cell * .56)
+        context.lineTo(x + cell * .89, y + cell)
+        context.lineTo(x + cell * .11, y + cell)
+        context.lineTo(x + cell * .33, y + cell * .56)
+        context.closePath()
+        context.fill()
+        silhouette(paint, aftermath ? paint.look.residue : paint.look.strokes, center, cell * .74,
+          { angle: (spot.x + spot.y) % 2 ? -.25 : .25, alpha: .88 })
       } else {
         context.fillStyle = primary
         context.globalAlpha = aftermath ? .46 : .78

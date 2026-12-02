@@ -285,3 +285,35 @@ test('сборщик разрешает имена PNG относительно 
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('представители семи способов показа сравниваются по типу канала', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gfx-spell-channel-groups-'))
+  try {
+    const roles = ['touch', 'blessing', 'curse', 'summon', 'travel', 'divination', 'focus']
+    const active = writeFrame(dir, 'active.png', 8, 8, square)
+    const effectOff = writeFrame(dir, 'off.png', 8, 8)
+    const phases = ['windup', 'flight', 'impact', 'aftermath']
+    const rows = roles.flatMap((type) => phases.map((phase) => ({
+      renderer: '2d', spellId: 'spell-' + type, family: 'healing', kind: 'channel',
+      format: 'close', phase, active, effectOff,
+    })))
+    const before = join(dir, 'before.json'), after = join(dir, 'after.json')
+    const selection = join(dir, 'selection.json')
+    writeFileSync(before, JSON.stringify({ evidence: rows }))
+    writeFileSync(after, JSON.stringify({ evidence: rows }))
+    const channelForms = Object.fromEntries(roles.map((role) => [role, 'spell-' + role]))
+    writeFileSync(selection, JSON.stringify({ channelForms }))
+    const options = {
+      renderer: '2d', before: [before], after: [after], allowPartial: true,
+      representatives: selection, group: 'channel',
+    }
+    assert.deepEqual(assemble({ ...options, allowPartial: false }).spells.map(({ family }) => family), roles)
+    writeFileSync(after, JSON.stringify({ evidence: rows.filter(({ spellId }) => spellId !== 'spell-focus') }))
+    assert.ok(assemble(options).evidence.every(
+      ({ spellId, version }) => spellId !== 'spell-focus' || version === 'before',
+    ))
+    assert.throws(() => assemble({ ...options, allowPartial: false }), /отсутствует/u)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
