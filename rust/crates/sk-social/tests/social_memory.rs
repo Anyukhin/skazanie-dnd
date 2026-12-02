@@ -227,3 +227,82 @@ fn memory_is_a_pure_function_of_state() {
     assert_eq!(npc_memory_of_hero(&state, LARS, "hero"), npc_memory_of_hero(&state.clone(), LARS, "hero"));
     assert_eq!(memory_brief_entries(&state, LARS, "hero"), memory_brief_entries(&state, LARS, "hero"));
 }
+
+#[test]
+fn insult_words_are_read_from_an_insult_to_someone_not_from_talk_about_it() {
+    for message in [
+        "Называю архивиста лжецом",
+        "Оскорбляю посланницу",
+        "Обзываю его трусом",
+        "Плюю ему под ноги",
+        "Ты жалкий трус!",
+        "Вы — лжец, ваше величество",
+    ] {
+        assert!(insult_words(message), "{message}");
+    }
+    for message in [
+        "Спрашиваю, кто назвал его лжецом",
+        "Ты не трус, я знаю",
+        "Убеждаю Ларса рассказать, кто переправлялся",
+        "Говорю, что трусость стражи нас погубит",
+    ] {
+        assert!(!insult_words(message), "{message}");
+    }
+}
+
+/// Оскорбление — разговор социального хода с поступком `insult` (Р24).
+fn insult_turn(state: &Value, hero: &str, options: &Value) -> Vec<Value> {
+    let validated = validate_npc_social_command(&insult_command(hero), state, options).expect("оскорбление принято");
+    npc_social_events(&validated, state)
+}
+
+fn insult_command(hero: &str) -> Value {
+    json!({
+        "command_type": "RecordNpcSocialTurn", "command_id": "cmd-insult", "actor_id": hero,
+        "conversation": {
+            "id": "conversation:insult", "npc_id": LARS, "hero_id": hero,
+            "player_message": "Называю Ларса лжецом", "npc_reply": insult_reply("Ларс"),
+            "stance": "hostile", "disclosed_fact_ids": [], "relationship_delta": 0, "visibility": "party", "deed": "insult",
+        },
+    })
+}
+
+#[test]
+fn insult_drops_the_relationship_without_a_roll_and_is_remembered_once() {
+    let state = mittlayd();
+    let persuade_before = dc(&state, LARS, "hero", PERSUADE);
+    let threat_before = dc(&state, LARS, "hero", THREAT);
+    let events = insult_turn(&state, "hero", &json!({ "isSocialController": true }));
+    assert!(events.iter().all(|event| event["event_type"] != "AbilityCheckResolved"), "без броска");
+    let adjusted: Vec<&Value> = events.iter().filter(|event| event["event_type"] == "NpcRelationshipAdjusted").collect();
+    assert_eq!(adjusted.len(), 1, "{events:?}");
+    assert_eq!(adjusted[0]["payload"]["reason"], "insult");
+    assert_eq!(adjusted[0]["payload"]["delta"], relationship_shift::INSULTED);
+    assert_eq!(relationship_shift::INSULTED, relationship_shift::BRIBE_REFUSED, "по аналогии с отвергнутой взяткой");
+
+    let mut after = state.clone();
+    for event in &events {
+        after["social"] = apply_npc_social_event(&after["social"], event, &after, &NULL);
+    }
+    let memory = npc_memory_of_hero(&after, LARS, "hero");
+    assert!(memory.has(RememberedKind::Insulted));
+    assert_eq!(dc(&after, LARS, "hero", PERSUADE) - persuade_before, memory_dc_shift::INSULTED as f64);
+    assert_eq!(dc(&after, LARS, "hero", THREAT), threat_before, "угроза от оскорбления не дорожает");
+    let line = fallback_memory_line(&after, LARS, "hero", &[]).expect("строка при следующей встрече");
+    assert!(line.contains("извинись"), "{line}");
+    assert!(fallback_memory_line(&after, LARS, "hero", &[line.clone()]).is_none(), "упрёк звучит один раз");
+    let brief = memory_brief_entries(&after, LARS, "hero");
+    assert!(brief.iter().any(|entry| entry["deed"] == "insulted"), "{brief:?}");
+    // Честный герой и другой NPC — как прежде.
+    assert!(npc_memory_of_hero(&after, LARS, "mirel").is_empty());
+    assert_eq!(dc(&after, LARS, "mirel", PERSUADE), persuade_before);
+    assert!(npc_memory_of_hero(&after, OREN, "hero").is_empty());
+}
+
+#[test]
+fn only_the_social_controller_records_an_insult_deed() {
+    // Поступок пишет только сервер (контроллер разговора): та же команда не
+    // от контроллера отклоняется целиком, сдвига отношения нет.
+    let refused = validate_npc_social_command(&insult_command("hero"), &mittlayd(), &json!({})).expect_err("не контроллер");
+    assert_eq!(refused.code, "NPC_SOCIAL_FORBIDDEN");
+}

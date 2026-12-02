@@ -78,7 +78,7 @@ use sk_tactical::scene_interactions::{nearest_scene_object_command_with_scenario
 use sk_social::npc_social::{ensure_npc_social_state, npc_conversation_narration, npc_profile_at_world_time, npc_social_for_viewer, relationship_tier};
 use sk_social::npc_social_check::{assert_npc_social_check_fingerprint, npc_social_check_outcome};
 use sk_social::secret_topics::settle_topic_secret_turn;
-use sk_social::social_words::{build_social_outcome_policy, coin_label, free_reply_social_skill, social_check_relationship_delta, social_deed_head};
+use sk_social::social_words::{build_social_outcome_policy, coin_label, free_reply_social_skill, insult_words, social_check_relationship_delta, social_deed_head};
 use sk_society::law_and_order::{guard_encounter_for, LAW_POLICY_ID};
 use sk_society::parley::{mentions_parley, parley_morale_for, parley_skill_for, truce_for, PARLEY_ABILITY, PARLEY_POLICY_ID};
 use sk_society::quest_consequences::{knowledge_gate_visible, quest_state_for_viewer};
@@ -1988,21 +1988,35 @@ fn performance_sound(message: &str) -> &'static str {
 /// собеседник сцены, которого видит отряд, — до предмета разговора
 /// (`social_deed_head`). Без имени, но с местоимением («хватаю его за ворот») —
 /// единственный собеседник сцены или тот, с кем герой говорил последним.
-/// `Some(None)` — назван кто-то, кого здесь нет («соблазнить Бранна»): это
+/// `Partner::Absent` — назван кто-то, кого здесь нет («соблазнить Бранна»): это
 /// разговор, и ответ — кто здесь есть, а не переспрос цели.
-pub(crate) fn social_deed_addressee(message: &str, visible_state: &Value, player_id: &str) -> Option<Option<String>> {
-    free_reply_social_skill(message)?;
+///
+/// Оскорбление (решение владельца Р24, `social_words::insult_words`) — тот же
+/// поступок, но без броска; оскорбление того, кого здесь нет, — не поступок
+/// (прежний путь). Названо несколько подходящих (Р25: «стражник» при двух
+/// стражниках) — [`request_reading::Partner::Several`], уточнение с именами.
+pub(crate) fn social_deed_addressee(message: &str, visible_state: &Value, player_id: &str) -> Option<request_reading::Partner> {
+    use request_reading::Partner;
+    let insult = free_reply_social_skill(message).is_none() && insult_words(message);
+    if !insult {
+        free_reply_social_skill(message)?;
+    }
     let head = social_deed_head(message);
-    let pronoun = scene_view::mentions_partner_pronoun(message);
-    // Имя с заглавной не в начале реплики, но здесь такого нет.
+    // Оскорбление всегда обращено к кому-то: «Ты трус!», «плюю под ноги».
+    let pronoun = scene_view::mentions_partner_pronoun(message) || insult;
+    // Имя с заглавной не в начале реплики, но здесь такого нет; у оскорбления —
+    // и должность того, кто есть в мире, но не здесь (Р25).
     let names_someone = !text::find_all(re!(r"(?<=[\p{L}\p{M},]\s)\p{Lu}\p{Ll}{2,}", "gu"), head).is_empty();
-    match scene_view::partner_ref(&head, visible_state, player_id, scene_view::ReferenceCues { names_absent: !pronoun && names_someone, implied: pronoun }) {
-        PersonRef::One(id) => Some(Some(id)),
-        PersonRef::Absent { .. } => Some(None),
+    let names_absent = (!pronoun && names_someone) || (insult && !scene_view::named_absent_ids(head, visible_state).is_empty());
+    match scene_view::partner_ref(head, visible_state, player_id, scene_view::ReferenceCues { names_absent, implied: pronoun }) {
+        PersonRef::One(id) => Some(Partner::One(id)),
+        PersonRef::Absent { .. } if insult => None,
+        PersonRef::Absent { .. } => Some(Partner::Absent),
+        PersonRef::Several(ids) => Some(Partner::Several(ids)),
         // Поступок предпочитает единственного собеседника сцены последнему
         // (обещание — наоборот; расхождение слоёв, держат эталоны).
-        PersonRef::Implied { only, last } => only.or(last).map(Some),
-        PersonRef::Several(_) | PersonRef::Unnamed => None,
+        PersonRef::Implied { only, last } => only.or(last).map(Partner::One),
+        PersonRef::Unnamed => None,
     }
 }
 
@@ -2034,17 +2048,24 @@ pub(crate) fn barrier_break_command(state: &Value, player_id: &str, message: &st
     }))
 }
 
-pub(crate) fn promise_addressee(message: &str, visible_state: &Value, player_id: &str) -> Result<String, bool> {
+/// Кому герой даёт слово: `None` — адресата не видно. Названо несколько
+/// подходящих (Р25) — `Several`, уточнение с именами.
+pub(crate) fn promise_addressee(message: &str, visible_state: &Value, player_id: &str) -> Option<request_reading::Partner> {
+    use request_reading::Partner;
     // Имя с заглавной сразу за глаголом («обещаю Ларсу», «клянусь королю
     // Аресу») — адресат, которого рядом нет; имя в самом обещании — нет.
-    let names_absent = text::test(re!(r"(?<![\p{L}\p{M}])(?:[Оо]бещаю|[Кк]лянусь|[Зз]арекаюсь|[Сс]лово)\s+(?:(?:[Кк]оролю|[Кк]оролеве|[Мм]аршалу|[Кк]апитану|[Хх]ранителю|[Гг]осподину|[Гг]оспоже|[Сс]таросте|[Мм]астеру|[Оо]тцу|[Бб]рату|[Сс]естре)\s+)?\p{Lu}\p{Ll}{2,}", "u"), message);
+    // Так же должность за глаголом, если её носит тот, кто есть в мире, но не
+    // здесь (решение владельца Р25: «обещаю королю…» вне Штормберга).
+    let names_absent = text::test(re!(r"(?<![\p{L}\p{M}])(?:[Оо]бещаю|[Кк]лянусь|[Зз]арекаюсь|[Сс]лово)\s+(?:(?:[Кк]оролю|[Кк]оролеве|[Мм]аршалу|[Кк]апитану|[Хх]ранителю|[Гг]осподину|[Гг]оспоже|[Сс]таросте|[Мм]астеру|[Оо]тцу|[Бб]рату|[Сс]естре)\s+)?\p{Lu}\p{Ll}{2,}", "u"), message)
+        || text::capture(re!(r"(?<![\p{L}\p{M}])(?:обещаю|клянусь|зарекаюсь)\s+(\p{L}+)", "iu"), message, 1).is_some_and(|word| !scene_view::named_absent_ids(&word, visible_state).is_empty());
     match scene_view::partner_ref(message, visible_state, player_id, scene_view::ReferenceCues { names_absent, implied: true }) {
-        PersonRef::One(id) => Ok(id),
-        PersonRef::Absent { .. } => Err(true),
+        PersonRef::One(id) => Some(Partner::One(id)),
+        PersonRef::Absent { .. } => Some(Partner::Absent),
+        PersonRef::Several(ids) => Some(Partner::Several(ids)),
         // Обещание даётся тому, с кем герой говорил последним, а не
         // единственному в сцене (поступок — наоборот).
-        PersonRef::Implied { only, last } => last.or(only).ok_or(false),
-        PersonRef::Several(_) | PersonRef::Unnamed => Err(false),
+        PersonRef::Implied { only, last } => last.or(only).map(Partner::One),
+        PersonRef::Unnamed => None,
     }
 }
 
@@ -4589,11 +4610,17 @@ impl GameOrchestrator {
         } else {
             self.intent_parser.parse(&message, &player_id, &visible_state).await?
         };
+        // Р25: имя старше должности — равные совпадения разбора, из которых с
+        // заглавной назван один, решаются в его пользу без уточнения.
+        if let Some(npc_id) = (!has_commands).then(|| request_reading::named_over_role(&intent, &message, &visible_state)).flatten() {
+            intent = with(&intent, json!({ "targets": [npc_id], "mentioned_entities": [npc_id], "missing_information": [], "requires_clarification": false, "target_candidates": null }));
+        }
         let intent_kind = |intent: &Value| js::s(intent.get("intent"));
         // Р19: «читаю журнал» о краденой вещи с записями в своей сумке — чтение
         // в любом месте, а не осмотр предмета сцены и не вопрос хранителю.
-        let carried_read = if !has_commands && dialogue_speech.is_none() { sk_agents::free_action_outcomes::carried_read(&original_state, &player_id, &message) } else { None };
+        let carried_read = request_reading::read_carried_thing(has_commands, dialogue_speech.is_some(), &original_state, &player_id, &message);
         if let Some(read) = &carried_read {
+            readings.claim(ReadingKind::CarriedRead);
             intent = with(&intent, json!({ "intent": "improvised_action", "free_action_kind": sk_agents::free_action_outcomes::CARRIED_READ_KIND, "targets": [], "carried_item_id": read.item_id, "missing_information": [], "requires_clarification": false }));
         }
         let authored_scene_object = if !has_commands
@@ -4709,6 +4736,11 @@ impl GameOrchestrator {
                 readings.claim(ReadingKind::Promise);
                 intent = with(&intent, json!({ "intent": "social", "targets": [npc_id], "missing_information": [], "requires_clarification": false }));
             }
+            // Р25: «обещаю стражнику» при двух стражниках — уточнение с именами.
+            PromiseReading::Several(ids) => {
+                readings.claim(ReadingKind::Promise);
+                intent = with(&intent, request_reading::ambiguous_partner_intent(ids, &visible_state));
+            }
             PromiseReading::NoAddressee(_) => readings.claim(ReadingKind::PromiseNoAddressee),
             PromiseReading::None | PromiseReading::Routed | PromiseReading::Passed => {}
         }
@@ -4720,6 +4752,7 @@ impl GameOrchestrator {
             && !original_combat
             && ["improvised_action", "explore", "unknown", "social"].contains(&js::string(intent.get("intent")).as_str())
             && !(is_str(intent.get("intent"), "social") && !list(intent.get("targets")).is_empty())
+            && !matches!(promise, PromiseReading::Several(_))
         {
             let nearby_npc_id = nearby_social_npc_id(&message, &visible_state);
             let performance = text::test(performance_pattern(), &message);
@@ -4738,13 +4771,17 @@ impl GameOrchestrator {
             readings.claim(ReadingKind::SocialDeed);
         }
         match deed {
-            Some(Some(npc_id)) => {
+            Some(request_reading::Partner::One(npc_id)) => {
                 intent = with(&intent, json!({ "intent": "social", "targets": [npc_id], "missing_information": [], "requires_clarification": false }));
+            }
+            // Р25: подходят несколько присутствующих — «Кому именно — …?» с именами.
+            Some(request_reading::Partner::Several(ids)) => {
+                intent = with(&intent, request_reading::ambiguous_partner_intent(&ids, &visible_state));
             }
             // Назван тот, кого рядом нет («соблазнить Бранна»): прямой ответ, кто
             // здесь есть, — без открытого уточнения, к которому приклеится
             // следующая реплика (прогон Асстохана по сидам давал петлю «Кому это —»).
-            Some(None) => {
+            Some(request_reading::Partner::Absent) => {
                 intent = with(&intent, json!({ "intent": "social", "targets": [], "missing_information": ["npc_id"], "requires_clarification": true, "absent_npc": { "name": "названный", "reason": "not_here" } }));
             }
             None => {}

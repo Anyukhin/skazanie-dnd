@@ -140,3 +140,70 @@ fn promised_payment_is_a_word_not_a_bribe() {
     assert_eq!(later["difficulty"], plain["difficulty"], "обещанная плата СЛ не снижает");
     assert!(policy("Обещаю Ларсу заплатить пять золотых завтра").is_none(), "одно обещание платы — не проверка разговора");
 }
+
+/// Разговор с обещанием `words` — как его записывает социальный ход.
+fn promise_events(state: &Value, message: &str, text: &str, due_hint: &str) -> Vec<Value> {
+    let command = json!({
+        "command_type": "RecordNpcSocialTurn", "command_id": "cmd-default", "actor_id": "hero",
+        "conversation": {
+            "id": "conversation:default", "npc_id": LARS, "hero_id": "hero",
+            "player_message": message, "npc_reply": "Ларс кивает: «Ловлю на слове.»",
+            "stance": "neutral", "disclosed_fact_ids": [], "relationship_delta": 0, "visibility": "party",
+            "promise": { "id": "promise:default", "direction": "party_to_npc", "text": text, "due_hint": due_hint, "visibility": "party" },
+        },
+    });
+    let validated = validate_npc_social_command(&command, state, &json!({ "isSocialController": true })).expect("разговор с обещанием принят");
+    npc_social_events(&validated, state)
+}
+
+fn applied(state: &Value, events: &[Value]) -> Value {
+    let mut after = state.clone();
+    for event in events {
+        after["social"] = apply_npc_social_event(&after["social"], event, &after, &NULL);
+    }
+    after
+}
+
+#[test]
+fn a_promise_without_a_named_deadline_gets_three_days_and_breaks_the_same_way() {
+    // Решение владельца Р23: срок по умолчанию — три дня мирового времени.
+    let state = mittlayd(60);
+    let words = hero_promise("Обещаю вернуться с головой дракона", &state, "Ларс").expect("обещание");
+    assert!(words.default_due, "срок не назван");
+    assert_eq!(words.text, "вернуться с головой дракона");
+    assert_eq!(words.due_hint, DEFAULT_PROMISE_DUE_HINT);
+    assert_eq!(promise_due_offset_minutes(&Value::String(words.due_hint.clone())), Some(DEFAULT_PROMISE_DUE_DAYS * 1_440), "подсказку читает прежняя функция");
+    let named = hero_promise("Обещаю Ларсу вернуться до заката", &state, "Ларс").expect("обещание");
+    assert!(!named.default_due, "названный срок — свой");
+
+    let events = promise_events(&state, "Обещаю вернуться с головой дракона", &words.text, &words.due_hint);
+    let promise = &events.iter().find(|event| event["event_type"] == "NpcPromiseRecorded").expect("обещание записано")["payload"]["promise"];
+    assert_eq!(promise["due_hint"], DEFAULT_PROMISE_DUE_HINT, "правило срока видно в событии");
+    assert_eq!(promise["deadline_minutes"], 60 + 3 * 1_440);
+    let after = applied(&state, &events);
+    assert!(npc_promise_deadline_events(&after, &json!(3 * 1_440 - 1)).is_empty(), "до срока обещание в силе");
+    let broken: Vec<Value> = npc_promise_deadline_events(&after, &json!(3 * 1_440)).into_iter().filter(|event| event["event_type"] == "NpcPromiseResolved").collect();
+    assert_eq!(broken.len(), 1, "по сроку — то же нарушение, что у названного срока");
+    assert_eq!(broken[0]["payload"]["resolution_reason"], "deadline");
+}
+
+#[test]
+fn an_old_recorded_promise_without_a_deadline_stays_without_one() {
+    // Журнал до Р23: событие без срока. Replay его не пересчитывает, и срок не
+    // наступает никогда — новое правило только для новых событий.
+    let state = mittlayd(60);
+    let old = json!({
+        "event_type": "NpcPromiseRecorded",
+        "payload": { "promise": {
+            "id": "promise:old", "npc_id": LARS, "hero_id": "hero", "direction": "party_to_npc", "text": "помочь",
+            "due_hint": "", "visibility": "party", "status": "open", "source_conversation_id": "conversation:old",
+            "created_at_minutes": 0, "deadline_minutes": null,
+        } },
+    });
+    let after = applied(&state, &[old]);
+    let promises = after["social"]["promises"].as_array().expect("обещания");
+    assert_eq!(promises.len(), 1);
+    assert_eq!(promises[0]["deadline_minutes"], Value::Null, "старое обещание без срока");
+    assert_eq!(promises[0]["due_hint"], "");
+    assert!(npc_promise_deadline_events(&after, &json!(365 * 1_440)).is_empty(), "без срока не ломается и через год");
+}

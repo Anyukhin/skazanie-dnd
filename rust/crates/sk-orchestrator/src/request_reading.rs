@@ -55,6 +55,9 @@ pub enum ReadingKind {
     Promise,
     /// Социальный поступок словами (3.4): подкуп, нажим делом, обман, Проницательность.
     SocialDeed,
+    /// Чтение унесённой вещи (Р19): краденая улика из своей сумки читается
+    /// в любом месте.
+    CarriedRead,
     /// Тайное действие (3.2): «прячусь», кража вещи сцены.
     SecretAction,
     /// Осмотр, след, воспоминание (3.2): удача открывает запись сцены.
@@ -86,6 +89,7 @@ impl ReadingKind {
             Self::NoMagic => "no_magic",
             Self::Promise => "promise",
             Self::SocialDeed => "social_deed",
+            Self::CarriedRead => "carried_read",
             Self::SecretAction => "secret_action",
             Self::SceneRecord => "scene_record",
             Self::NearestCheck => "nearest_check",
@@ -139,6 +143,10 @@ use ReadingKind as K;
 /// Прочтения после разбора намерения — свободное действие уступает им всем:
 /// до него доходит только заявка, которую ни один из них не прочёл.
 const AFTER_PARSE: &[ReadingKind] = &[K::BarrierBreak, K::PromiseList, K::SpellAndAssault, K::Spell, K::Assault, K::PromiseNoAddressee, K::NoMagic, K::Promise, K::SocialDeed];
+
+/// То же и чтение унесённой вещи: заявку о своей краденой вещи тайное
+/// действие, запись сцены и ближайшая проверка не читают.
+const BEFORE_SCENE_LAYERS: &[ReadingKind] = &[K::BarrierBreak, K::PromiseList, K::SpellAndAssault, K::Spell, K::Assault, K::PromiseNoAddressee, K::NoMagic, K::Promise, K::SocialDeed, K::CarriedRead];
 
 /// Таблица старшинства прочтений. Порядок строк — старшинство.
 pub const READING_TABLE: &[ReadingRow] = &[
@@ -253,11 +261,21 @@ pub const READING_TABLE: &[ReadingRow] = &[
         why: "Поступок словами с собеседником — разговор с проверкой; удар и заклинание читаются раньше, обещание — тоже.",
     },
     ReadingRow {
-        kind: K::SecretAction,
+        kind: K::CarriedRead,
         stage: ReadingStage::FreeAction,
         rank: Some(12),
         skips_after: AFTER_PARSE,
         yields_to: AFTER_PARSE,
+        with: &[],
+        layer: "sk_agents::free_action_outcomes::carried_read",
+        why: "Краденая вещь с записями в своей сумке читается в любом месте (Р19): это не осмотр предмета сцены, не тайное действие и не проверка по глаголу.",
+    },
+    ReadingRow {
+        kind: K::SecretAction,
+        stage: ReadingStage::FreeAction,
+        rank: Some(13),
+        skips_after: BEFORE_SCENE_LAYERS,
+        yields_to: BEFORE_SCENE_LAYERS,
         with: &[K::NearestCheck],
         layer: "sk_agents::free_action_outcomes::covert_action",
         why: "Скрытность и Ловкость рук против пассивного Восприятия; кража — только вещи сцены или кармана названного.",
@@ -265,9 +283,9 @@ pub const READING_TABLE: &[ReadingRow] = &[
     ReadingRow {
         kind: K::SceneRecord,
         stage: ReadingStage::FreeAction,
-        rank: Some(13),
-        skips_after: AFTER_PARSE,
-        yields_to: AFTER_PARSE,
+        rank: Some(14),
+        skips_after: BEFORE_SCENE_LAYERS,
+        yields_to: BEFORE_SCENE_LAYERS,
         with: &[K::NearestCheck],
         layer: "sk_agents::free_action_outcomes::record_request",
         why: "Осмотр, след и воспоминание открывают запись сцены; с тайным действием не пересекается по навыкам.",
@@ -275,9 +293,9 @@ pub const READING_TABLE: &[ReadingRow] = &[
     ReadingRow {
         kind: K::NearestCheck,
         stage: ReadingStage::FreeAction,
-        rank: Some(14),
-        skips_after: AFTER_PARSE,
-        yields_to: AFTER_PARSE,
+        rank: Some(15),
+        skips_after: BEFORE_SCENE_LAYERS,
+        yields_to: BEFORE_SCENE_LAYERS,
         with: &[K::SecretAction, K::SceneRecord],
         layer: "sk_agents::nearest_check::nearest_check_reading",
         why: "Навык по глаголу вместо общего вопроса; исход проверки решают тайное действие и запись сцены.",
@@ -492,6 +510,47 @@ pub fn read_promise_list(input: &ReadingInput<'_>) -> Option<String> {
     sk_agents::question_answers::promises_answer(input.message, input.visible_state, input.player_id)
 }
 
+/// Собеседник социального прочтения (обещание, поступок) — по описи сцены
+/// (`sk_rules::scene_view::partner_ref`), одна форма для слоёв.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Partner {
+    /// Назван (именем, должностью или подразумевается) один присутствующий.
+    One(String),
+    /// Назван тот, кого здесь нет.
+    Absent,
+    /// Подходят несколько присутствующих (решение владельца Р25: «стражник»
+    /// при двух стражниках): уточнение с именами.
+    Several(Vec<String>),
+}
+
+/// Поля намерения «кому именно — …» для нескольких подходящих собеседников
+/// (`ambiguous_npc` и `target_candidates`, как у разбора намерения).
+pub fn ambiguous_partner_intent(ids: &[String], visible_state: &Value) -> Value {
+    serde_json::json!({
+        "intent": "social",
+        "targets": [],
+        "missing_information": ["ambiguous_npc"],
+        "requires_clarification": true,
+        "target_candidates": sk_rules::scene_view::partner_candidates(ids, visible_state),
+    })
+}
+
+/// Имя старше должности (Р25): разбор намерения оставил выбор между равными
+/// совпадениями (`ambiguous_npc`: «Спрашиваю Орена о короле» — «король» и
+/// первое слово имени «Король Арес»), но с заглавной назван только один из
+/// них (`scene_view::named_partner_ids`) — он и собеседник.
+pub fn named_over_role(intent: &Value, message: &str, visible_state: &Value) -> Option<String> {
+    let missing = intent.get("missing_information").and_then(Value::as_array)?;
+    if !missing.iter().any(|entry| entry.as_str() == Some("ambiguous_npc")) {
+        return None;
+    }
+    let candidates: Vec<String> = intent.get("target_candidates").and_then(Value::as_array)?.iter().map(|candidate| js::string(candidate.get("id"))).collect();
+    match sk_rules::scene_view::named_partner_ids(message, visible_state).as_slice() {
+        [only] if candidates.contains(only) => Some(only.clone()),
+        _ => None,
+    }
+}
+
 /// Чем кончилось прочтение обещания.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PromiseReading {
@@ -505,6 +564,8 @@ pub enum PromiseReading {
     Passed,
     /// Адресата нет: `true` — назван отсутствующий, `false` — не назван.
     NoAddressee(bool),
+    /// Подходят несколько присутствующих (Р25): уточнение с именами.
+    Several(Vec<String>),
 }
 
 /// Обещание словами (4.4): кому герой даёт слово.
@@ -522,16 +583,18 @@ pub fn read_promise(input: &ReadingInput<'_>, intent: &Value) -> PromiseReading 
     if intent_kind(intent) == "social" && targets_len(intent) > 0 {
         return PromiseReading::Routed;
     }
-    match crate::game_orchestrator::promise_addressee(input.message, input.visible_state, input.player_id) {
-        Ok(npc_id) => PromiseReading::Addressee(npc_id),
-        Err(_) if input.replay || crate::game_orchestrator::speech_to_party_or_air(input.message, input.visible_state, input.player_id, if input.explicit_npc { "explicit" } else { "" }) => PromiseReading::Passed,
-        Err(named_absent) => PromiseReading::NoAddressee(named_absent),
+    let partner = crate::game_orchestrator::promise_addressee(input.message, input.visible_state, input.player_id);
+    match partner {
+        Some(Partner::One(npc_id)) => PromiseReading::Addressee(npc_id),
+        Some(Partner::Several(ids)) => PromiseReading::Several(ids),
+        _ if input.replay || crate::game_orchestrator::speech_to_party_or_air(input.message, input.visible_state, input.player_id, if input.explicit_npc { "explicit" } else { "" }) => PromiseReading::Passed,
+        named_absent => PromiseReading::NoAddressee(named_absent == Some(Partner::Absent)),
     }
 }
 
-/// Социальный поступок словами (3.4): `Some(Some(id))` — собеседник,
-/// `Some(None)` — назван тот, кого рядом нет.
-pub fn read_social_deed(input: &ReadingInput<'_>, intent: &Value) -> Option<Option<String>> {
+/// Социальный поступок словами (3.4) и оскорбление без броска (Р24):
+/// собеседник, отсутствующий или несколько подходящих (Р25).
+pub fn read_social_deed(input: &ReadingInput<'_>, intent: &Value) -> Option<Partner> {
     if input.structured
         || input.explicit_npc
         || input.authored_speech
@@ -576,6 +639,15 @@ pub fn free_action_claims(message: &str, state: &Value) -> Claims {
     claims
 }
 
+/// Чтение унесённой вещи (Р19): заявка словами о краденой улике из своей
+/// сумки. Структурная команда и авторская реплика диалога так не читаются.
+pub fn read_carried_thing(structured: bool, authored_speech: bool, state: &Value, player_id: &str, message: &str) -> Option<sk_agents::free_action_outcomes::CarriedRead> {
+    if structured || authored_speech {
+        return None;
+    }
+    sk_agents::free_action_outcomes::carried_read(state, player_id, message)
+}
+
 // ---------------------------------------------------------------------------
 // Все слои независимо — для сторожа
 // ---------------------------------------------------------------------------
@@ -614,14 +686,19 @@ pub fn phrase_claims(input: &ReadingInput<'_>, intent: &Value, request_kind: &st
         claims.claim(K::PromiseList);
     }
     match read_promise(input, intent) {
-        PromiseReading::Addressee(_) => claims.claim(K::Promise),
+        PromiseReading::Addressee(_) | PromiseReading::Several(_) => claims.claim(K::Promise),
         PromiseReading::NoAddressee(_) => claims.claim(K::PromiseNoAddressee),
         _ => {}
     }
     if read_social_deed(input, intent).is_some() {
         claims.claim(K::SocialDeed);
     }
-    if ["improvised_action", "unknown", "explore"].contains(&intent_kind(intent).as_str()) {
+    // Чтение унесённой вещи само делает заявку свободным действием.
+    let carried = read_carried_thing(input.structured, input.authored_speech, input.original_state, input.player_id, input.message).is_some();
+    if carried {
+        claims.claim(K::CarriedRead);
+    }
+    if carried || ["improvised_action", "unknown", "explore"].contains(&intent_kind(intent).as_str()) {
         claims.0 |= free_action_claims(input.message, input.state).0;
     }
     claims

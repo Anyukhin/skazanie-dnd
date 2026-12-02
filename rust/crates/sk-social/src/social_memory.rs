@@ -7,7 +7,8 @@
 //! хранилища и без чтения журнала:
 //!
 //! - разговоры `social.conversations` с исходом проверки (`check`): проваленный
-//!   Обман по нему — раскрытая ложь, Запугивание по нему — угроза;
+//!   Обман по нему — раскрытая ложь, Запугивание по нему — угроза; разговор с
+//!   поступком `deed: insult` — оскорбление (решение владельца Р24);
 //! - экономический журнал `economyLog` (запись `bribe` события
 //!   `NpcBribeOffered`): отвергнутая взятка и сумма уже отданных ему монет;
 //! - летопись поступков `world_deeds.deeds`: нападение на него (он — `subject`
@@ -47,6 +48,8 @@ pub enum RememberedKind {
     LieExposed,
     /// Он отверг взятку героя.
     BribeRefused,
+    /// Герой оскорбил его (решение владельца Р24): разговор с `deed: insult`.
+    Insulted,
     /// Проваленная угроза.
     ThreatFailed,
     /// Угроза, перед которой он отступил.
@@ -66,6 +69,7 @@ impl RememberedKind {
             Self::TheftWitnessed => "theft_witnessed",
             Self::LieExposed => "lie_exposed",
             Self::BribeRefused => "bribe_refused",
+            Self::Insulted => "insulted",
             Self::ThreatFailed => "threat_failed",
             Self::Threatened => "threatened",
             Self::ViolenceWitnessed => "violence_witnessed",
@@ -175,6 +179,11 @@ pub fn npc_memory_of_hero(state: &Value, npc_id: &str, hero_id: &str) -> NpcMemo
         if !is_str(conversation.get("npc_id"), npc_id) || !is_str(conversation.get("hero_id"), hero_id) {
             continue;
         }
+        // Оскорбление без броска (Р24): поступок, записанный сервером в разговор.
+        if is_str(conversation.get("deed"), crate::social_words::conversation_deed::INSULT) {
+            push(&mut found, RememberedKind::Insulted, String::new(), String::new());
+            continue;
+        }
         let Some(check) = conversation.get("check").filter(|check| check.is_object()) else { continue };
         let success = js::is_true(check.get("success"));
         let kind = match js::s(check.get("skill")).as_str() {
@@ -236,6 +245,7 @@ pub fn memory_dc_shift_for(memory: &NpcMemoryOfHero, skill: &str) -> i64 {
             RememberedKind::LieExposed if skill == "deception" => LIE_EXPOSED_DECEPTION,
             RememberedKind::LieExposed if skill == "persuasion" => LIE_EXPOSED_PERSUASION,
             RememberedKind::BribeRefused if skill == "persuasion" => BRIBE_REFUSED,
+            RememberedKind::Insulted if talk => INSULTED,
             RememberedKind::ThreatFailed if skill == "intimidation" => THREAT_FAILED,
             RememberedKind::Wanted if talk => WANTED_PER_LEVEL * memory.wanted_level,
             _ => 0,
@@ -278,6 +288,7 @@ pub fn memory_brief_entries(state: &Value, npc_id: &str, hero_id: &str) -> Vec<V
                 RememberedKind::ViolenceWitnessed => (with_place(format!("Ты видел, как {hero} поднял(а) руку на человека"), &entry.place), "держится настороже"),
                 RememberedKind::LieExposed => (format!("{hero} тебе солгал(а), и ты это понял"), "не верит на слово"),
                 RememberedKind::BribeRefused => (format!("{hero} пытался(лась) тебя подкупить, ты отказал"), "оскорблён"),
+                RememberedKind::Insulted => (format!("{hero} оскорбил(а) тебя в лицо"), "оскорблён, держится холодно, ждёт извинения"),
                 RememberedKind::ThreatFailed => (format!("{hero} тебе угрожал(а), но ты не испугался"), "враждебен, угроз больше не боится"),
                 RememberedKind::Threatened => (format!("{hero} тебе угрожал(а), и ты уступил"), "боится, но затаил обиду"),
                 RememberedKind::Wanted => {
@@ -324,6 +335,7 @@ pub fn fallback_memory_line(state: &Value, npc_id: &str, hero_id: &str, earlier_
         }
         RememberedKind::LieExposed => format!("{name} щурится: «Твою ложь я помню. Второй раз на слово не поверю — покажи, что говоришь правду.»"),
         RememberedKind::BribeRefused => format!("{name} хмурится: «Купить меня не вышло в прошлый раз — не выйдет и теперь. Говори прямо, чего хочешь.»"),
+        RememberedKind::Insulted => format!("{name} держится холодно: «Твои слова в мой адрес я помню. Сперва извинись — тогда поговорим.»"),
         RememberedKind::ThreatFailed => format!("{name} не отводит взгляда: «Твои угрозы я помню. Я не боюсь — хочешь договориться, говори по-хорошему.»"),
         RememberedKind::Threatened => format!("{name} держится настороже: твою угрозу здесь помнят."),
         RememberedKind::ViolenceWitnessed => format!("{name} держится поодаль: «Помню, как ты распускаешь руки.»"),

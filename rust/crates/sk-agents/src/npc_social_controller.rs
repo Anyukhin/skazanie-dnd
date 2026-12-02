@@ -1710,6 +1710,29 @@ fn with_hero_memory_line(out: &mut Map<String, Value>, state: &Value, profile: &
     }
 }
 
+/// Решение владельца Р24: оскорбление собеседнику (`sk_social::social_words::insult_words`)
+/// без проверки хода — поступок без броска. Сервер пишет его в разговор
+/// (`deed: insult`: граница правил двигает отношение таблицей и собеседник
+/// запоминает), тон — враждебный, запасной ответ — холодный, с зацепкой,
+/// что вернёт разговор. Слова модели остаются её словами.
+fn with_insult(out: &mut Map<String, Value>, profile: &Value, message: Option<&Value>, check: Option<&Value>, fallback: bool) {
+    if check.is_some() || !sk_social::social_words::insult_words(&js::s(message)) {
+        return;
+    }
+    let reply = fallback.then(|| sk_social::social_words::insult_reply(&js::s(get(Some(profile), "name"))));
+    out.insert("stance".into(), str_value("hostile"));
+    if let Some(reply) = &reply {
+        out.insert("reply".into(), str_value(reply.clone()));
+    }
+    if let Some(conversation) = out.get_mut("conversation").and_then(Value::as_object_mut) {
+        conversation.insert("deed".into(), str_value(sk_social::social_words::conversation_deed::INSULT));
+        conversation.insert("stance".into(), str_value("hostile"));
+        if let Some(reply) = reply {
+            conversation.insert("npc_reply".into(), str_value(reply));
+        }
+    }
+}
+
 /// План Асстохана, 4.4: «Обещаю…» в реплике героя — обещание собеседнику той
 /// же формы, что обещание модели (`conversation.promise`, направление
 /// `party_to_npc`), со сроком по мировым часам (`sk_social::promise_words`).
@@ -1719,7 +1742,11 @@ fn with_hero_memory_line(out: &mut Map<String, Value>, state: &Value, profile: &
 #[allow(clippy::too_many_arguments)]
 fn with_hero_promise(out: &mut Map<String, Value>, state: &Value, profile: &Value, player_id: &str, message: Option<&Value>, turn_id: Option<&Value>, check: Option<&Value>, fallback: bool) {
     let name = js::s(get(Some(profile), "name"));
-    let Some(words) = hero_promise(&js::s(message), state, &name) else {
+    // Обращение по должности (Р25): «обещаю архивисту…» — слово роли из меток
+    // профиля тоже снимается с начала обещанного.
+    let role_words: Vec<String> = arr(get(Some(profile), "tags")).iter().map(|tag| js::s(Some(tag))).filter(|tag| !tag.is_empty() && tag.chars().all(|ch| ch.is_alphabetic() && !ch.is_ascii())).collect();
+    let addressee = if role_words.is_empty() { name.clone() } else { format!("{name} {}", role_words.join(" ")) };
+    let Some(words) = hero_promise(&js::s(message), state, &addressee) else {
         return;
     };
     if is_str(get(check, "skill"), "insight") || (check.is_some() && !js::truthy(get(check, "success"))) {
@@ -1757,10 +1784,17 @@ fn with_hero_promise(out: &mut Map<String, Value>, state: &Value, profile: &Valu
         "visibility": out.get("visibility").cloned().unwrap_or_else(|| str_value("party")),
     });
     out.insert("promise".into(), promise.clone());
-    let reply = fallback.then(|| {
-        let due = if words.due_hint.is_empty() { " Срока ты не назвал — буду ждать." } else { "" };
-        format!("{name} кивает: «Ловлю на слове: {}.{due}»", words.text)
-    });
+    // Решение владельца Р23: срок не назван — три дня, и собеседник называет
+    // его сам; с моделью срок дописывается к её словам.
+    let due = if words.default_due { format!(" {}", sk_social::promise_words::DEFAULT_DUE_REPLY) } else { String::new() };
+    let reply = if fallback {
+        Some(format!("{name} кивает: «Ловлю на слове: {}.{due}»", words.text))
+    } else if words.default_due {
+        let said = js::s(out.get("reply"));
+        Some(if said.trim().is_empty() { sk_social::promise_words::DEFAULT_DUE_REPLY.to_string() } else { format!("{}{due}", said.trim_end()) })
+    } else {
+        None
+    };
     if let Some(reply) = &reply {
         out.insert("reply".into(), str_value(reply.clone()));
     }
@@ -1959,6 +1993,7 @@ impl NpcSocialController {
         let Some(client) = self.llm_client.as_ref() else {
             let mut out = normalized_result(&json!({}), &profile, reply_state, &request.hero_id, message, turn_id, check, &leads)?;
             with_hero_promise(&mut out, state, &profile, &request.hero_id, message, turn_id, check, true);
+            with_insult(&mut out, &profile, message, check, true);
             with_hero_memory_line(&mut out, state, &profile, &request.hero_id);
             out.insert("context_metadata".into(), context_metadata);
             out.insert("provider".into(), str_value("deterministic-social-fallback"));
@@ -1969,6 +2004,7 @@ impl NpcSocialController {
         match self.with_model(client.as_ref(), &request, &profile, &social, &leads, &mut token_usage).await {
             Ok((mut out, repetition)) => {
                 with_hero_promise(&mut out, state, &profile, &request.hero_id, message, turn_id, check, false);
+                with_insult(&mut out, &profile, message, check, false);
                 out.insert("context_metadata".into(), context_metadata);
                 out.insert("provider".into(), str_value(self.provider()));
                 if !token_usage.is_empty() {
@@ -1983,6 +2019,7 @@ impl NpcSocialController {
             Err(error) => {
                 let mut out = normalized_result(&json!({}), &profile, reply_state, &request.hero_id, message, turn_id, check, &leads)?;
                 with_hero_promise(&mut out, state, &profile, &request.hero_id, message, turn_id, check, true);
+                with_insult(&mut out, &profile, message, check, true);
                 with_hero_memory_line(&mut out, state, &profile, &request.hero_id);
                 out.insert("context_metadata".into(), context_metadata);
                 out.insert("provider".into(), str_value("deterministic-social-fallback"));

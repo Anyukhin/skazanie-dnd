@@ -187,15 +187,57 @@ pub fn last_partner_id(visible_state: &Value, player_id: &str, present: &[String
 /// Собеседники сцены, названные в тексте: имя, первое имя, алиас или роль
 /// (`intent_parser::resolve_present_social_actors` — равные по силе
 /// совпадения остаются все), только те, у кого есть социальная запись.
+///
+/// Обращение по должности (решение владельца Р25): слова роли — поле `role`
+/// и метки профиля (`tags`, русские алиасы должности в данных мира), склонения
+/// — сопоставлением основ того же разбора. Имя старше должности: если равных
+/// совпадений несколько, а имя с заглавной названо только у части из них
+/// («Спрашиваю Орена о короле»: «Король» — первое слово имени Ареса, но в
+/// реплике оно со строчной), остаются названные по имени.
 pub fn named_partner_ids(text_value: &str, visible_state: &Value) -> Vec<String> {
     let social_ids: Vec<String> = social_npcs(visible_state).iter().map(|npc| js::string(npc.get("id"))).collect();
-    let mut named: Vec<String> = sk_story::intent_parser::resolve_present_social_actors(Some(&Value::String(text_value.to_string())), Some(visible_state))
-        .iter()
-        .map(|actor| js::string(actor.get("id")))
-        .filter(|id| social_ids.contains(id))
+    let actors: Vec<Value> = sk_story::intent_parser::resolve_present_social_actors(Some(&Value::String(text_value.to_string())), Some(visible_state))
+        .into_iter()
+        .filter(|actor| social_ids.contains(&js::string(actor.get("id"))))
         .collect();
+    let by_name: Vec<&Value> = if actors.len() > 1 { actors.iter().filter(|actor| named_by_capitalized_name(text_value, actor)).collect() } else { Vec::new() };
+    let chosen: Vec<&Value> = if by_name.is_empty() || by_name.len() == actors.len() { actors.iter().collect() } else { by_name };
+    let mut named: Vec<String> = chosen.iter().map(|actor| js::string(actor.get("id"))).collect();
     named.dedup();
     named
+}
+
+/// Слово с заглавной в тексте — одно из слов имени собеседника в любом падеже.
+fn named_by_capitalized_name(text_value: &str, actor: &Value) -> bool {
+    let name_words: Vec<String> = text::find_all(re!(r"\p{L}+", "gu"), &text::lower(&js::s(actor.get("name"))));
+    text::find_all(re!(r"(?<![\p{L}\p{M}])\p{Lu}\p{Ll}+", "gu"), text_value)
+        .iter()
+        .map(|word| text::lower(word))
+        .any(|word| name_words.iter().any(|part| sk_story::intent_parser::same_name_token(part, &word)))
+}
+
+/// Названные в тексте NPC, которых отряд знает, но которых здесь нет:
+/// имя или слова роли (то же сопоставление, что [`named_partner_ids`]) у
+/// записи социального слоя вне сцены. Пусто — никого такого не названо.
+pub fn named_absent_ids(text_value: &str, visible_state: &Value) -> Vec<String> {
+    let present = talk_partner_ids(visible_state);
+    let known: Vec<Value> = social_npcs(visible_state).iter().filter(|npc| npc.get("visibility").and_then(Value::as_str) != Some("gm_only")).cloned().collect();
+    // Без места сцены разбор считает собеседником каждого.
+    let everywhere = serde_json::json!({ "social": { "npcs": known } });
+    sk_story::intent_parser::resolve_present_social_actors(Some(&Value::String(text_value.to_string())), Some(&everywhere))
+        .iter()
+        .map(|actor| js::string(actor.get("id")))
+        .filter(|id| !id.is_empty() && !present.contains(id))
+        .collect()
+}
+
+/// Кандидаты уточнения «кому именно» (`target_candidates` намерения): имя и
+/// должность каждого названного собеседника, в порядке `ids`.
+pub fn partner_candidates(ids: &[String], visible_state: &Value) -> Vec<Value> {
+    ids.iter()
+        .filter_map(|id| social_npcs(visible_state).iter().find(|npc| js::string(npc.get("id")) == *id))
+        .map(|npc| serde_json::json!({ "id": js::string(npc.get("id")), "name": js::s(npc.get("name")), "role": js::s(npc.get("role")) }))
+        .collect()
 }
 
 /// Ссылка из текста на человека — одна форма на все слои.
@@ -872,6 +914,57 @@ mod tests {
         assert_eq!(absence_text(&Absence::Partner { name: "Ларс".into(), reason: PartnerAbsence::Combat, others: vec![] }), "Ларс сейчас не ответит: идёт схватка.");
         assert_eq!(absence_text(&Absence::HostileNobody { nearby: nearby_line(&[], &[]) }), "Здесь не на кого нападать: врагов на виду нет. Рядом никого нет. Попытка ничего не расходует.");
         assert_eq!(nearby_line(&["Орен Фаль".into()], &["Огр".into()]), "Рядом: Орен Фаль. На виду враги: Огр.");
+    }
+
+    /// Зал Штормберга: король, маршал, архивист и двое стражников.
+    fn stormberg() -> Value {
+        let npc = |id: &str, name: &str, role: &str, tags: Value| json!({ "id": id, "name": name, "role": role, "tags": tags, "location": "Штормберг", "visibility": "party" });
+        json!({
+            "scene": { "location": "Штормберг" },
+            "social": {
+                "npcs": [
+                    npc("ares", "Король Арес", "король Валедора и прославленный драконоборец", json!(["king"])),
+                    npc("ivara", "Маршал Ивара Тейн", "командующая гарнизоном Штормберга", json!(["marshal", "командующая", "командующую", "командующей", "командующему"])),
+                    npc("oren", "Орен Фаль", "хранитель Архива Сломанного Клыка", json!(["archivist", "архивист"])),
+                    npc("bran", "Бран Кольт", "стражник галереи", json!(["guard"])),
+                    npc("tora", "Тора Вейл", "стражник галереи", json!(["guard"])),
+                    { "id": "lars", "name": "Ларс", "role": "перевозчик", "location": "Митглайд", "visibility": "party" },
+                ],
+                "conversations": [],
+            },
+        })
+    }
+
+    #[test]
+    fn partners_are_named_by_role_and_a_name_beats_a_role() {
+        // Решение владельца Р25: слова должности — из `role` и меток данных.
+        let state = stormberg();
+        let named = |text: &str| named_partner_ids(text, &state);
+        assert_eq!(named("Спрашиваю короля о награде"), vec!["ares".to_string()]);
+        assert_eq!(named("Обещаю маршалу вернуться"), vec!["ivara".to_string()]);
+        assert_eq!(named("Докладываю командующей"), vec!["ivara".to_string()]);
+        assert_eq!(named("Называю архивиста лжецом"), vec!["oren".to_string()]);
+        assert_eq!(named("Говорю хранителю архива"), vec!["oren".to_string()]);
+        // «Дракон» — не должность: слово роли без метки ищется только в голове
+        // роли («король»), иначе «доносит дракону» звало бы драконоборца.
+        assert!(named("Кто доносит дракону?").is_empty());
+        // Двое с одной должностью — оба.
+        assert_eq!(named("Спрашиваю стражника о дороге"), vec!["bran".to_string(), "tora".to_string()]);
+        assert_eq!(partner_ref("Спрашиваю стражника о дороге", &state, "hero", ReferenceCues::default()), PersonRef::Several(vec!["bran".into(), "tora".into()]));
+        // Имя старше должности: «король» со строчной — тема.
+        assert_eq!(named("Спрашиваю Орена о короле"), vec!["oren".to_string()]);
+        assert_eq!(named("Спрашиваю Брана о дороге"), vec!["bran".to_string()]);
+        let candidates = partner_candidates(&["bran".into(), "tora".into()], &state);
+        assert_eq!(candidates[0]["name"], "Бран Кольт");
+        assert_eq!(candidates[1]["role"], "стражник галереи");
+    }
+
+    #[test]
+    fn a_known_npc_elsewhere_is_named_absent() {
+        let state = stormberg();
+        assert_eq!(named_absent_ids("Ларсу", &state), vec!["lars".to_string()]);
+        assert!(named_absent_ids("королю", &state).is_empty(), "король здесь");
+        assert!(named_absent_ids("стражу", &state).is_empty());
     }
 
     #[test]
