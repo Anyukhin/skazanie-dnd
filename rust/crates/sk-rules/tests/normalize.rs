@@ -21,15 +21,41 @@ fn digest(value: &Value) -> String {
     hash::sha256_hex(js::stringify(&sk_rules::derived::materialized_state(value)))
 }
 
+/// Намеренная правка поведения: `SK_FIXTURE_DUMP=<файл>` сохраняет итог Rust
+/// расходящихся случаев (`индекс\t{"sha": хеш, "value": состояние в форме JS}`),
+/// чтобы поправить эталон данными; `SK_FIXTURE_DUMP_CASES=1,2` добавляет
+/// названные случаи и без расхождения — для сверки прежних и новых данных.
+fn dump_named(index: usize) -> bool {
+    std::env::var("SK_FIXTURE_DUMP_CASES").is_ok_and(|cases| cases.split(',').any(|case| case.trim() == index.to_string()))
+}
+
+fn dump_case(dump: &mut Vec<String>, index: usize, normalized: &Value) {
+    if std::env::var_os("SK_FIXTURE_DUMP").is_some() {
+        let value = sk_rules::derived::materialized_state(normalized);
+        dump.push(format!("{index}\t{}", js::stringify(&serde_json::json!({ "sha": hash::sha256_hex(js::stringify(&value)), "value": value }))));
+    }
+}
+
+fn write_dump(dump: &[String]) {
+    if let Ok(path) = std::env::var("SK_FIXTURE_DUMP") {
+        let _ = std::fs::write(path, dump.join("\n"));
+    }
+}
+
 #[test]
 fn synthetic_states_match_js() {
     let states = SYNTHETIC["states"].as_array().expect("состояния");
     let cases = SYNTHETIC["cases"].as_array().expect("случаи");
     let mut failures = Vec::new();
+    let mut dump = Vec::new();
     for (index, (state, case)) in states.iter().zip(cases).enumerate() {
         match (normalize_campaign_state(state), case.get("throws").and_then(Value::as_str)) {
             (Ok(normalized), None) => {
-                if digest(&normalized) != case["sha"].as_str().unwrap_or_default() {
+                let differs = digest(&normalized) != case["sha"].as_str().unwrap_or_default();
+                if differs || dump_named(index) {
+                    dump_case(&mut dump, index, &normalized);
+                }
+                if differs {
                     failures.push(format!("#{index}: итог расходится"));
                 }
             }
@@ -42,6 +68,7 @@ fn synthetic_states_match_js() {
             (Err(error), None) => failures.push(format!("#{index}: Rust бросает «{error}»")),
         }
     }
+    write_dump(&dump);
     assert!(failures.is_empty(), "{} из {}:\n{}", failures.len(), cases.len(), failures.join("\n"));
 }
 

@@ -195,7 +195,10 @@ const PROP_KIND_LABELS: [(&str, &str); 6] = [
 const FORCED_DOOR_LABEL: &str = "дверь";
 
 /// Типы событий, в которых поступок вообще может обнаружиться.
-const DEED_EVENT_TYPES: [&str; 14] = [
+/// Два последних — события Rust без пары в JS: `NpcAssaulted` (нападение на
+/// мирного NPC, `sk_society::npc_assault`) и `FreeActionCostPaid` (сорванная
+/// на виду кража, `sk_society::free_action_outcome`).
+const DEED_EVENT_TYPES: [&str; 16] = [
     "NpcDied",
     "NpcHarmed",
     "SceneObjectOperated",
@@ -210,6 +213,8 @@ const DEED_EVENT_TYPES: [&str; 14] = [
     "MerchantDenouncedThief",
     "NpcBribeRefused",
     "LockpickNoticed",
+    sk_society::npc_assault::ASSAULT_EVENT_TYPE,
+    sk_society::free_action_outcome::COST_EVENT_TYPE,
 ];
 
 /// `text(value, 180).toLocaleLowerCase('ru')`.
@@ -511,6 +516,35 @@ fn recognize_deed(state: &Value, event: &Value) -> Option<Recognized> {
                 actor_ids: vec![text(coalesce(field("source_actor_id"), event_actor), 120)],
                 severity: None,
                 witness_ids: None,
+            })
+        }
+        // Нападение на мирного NPC без боевого листа: побои при свидетелях
+        // сцены, без урона (событие Rust).
+        kind if kind == sk_society::npc_assault::ASSAULT_EVENT_TYPE => Some(Recognized {
+            kind: "violence",
+            key: text(field("npc_id"), 120),
+            subject: or_else(text(field("npc_name"), 160), || npc_name_for(state, field("npc_id"))),
+            actor_ids: hero_or_actor(),
+            severity: None,
+            witness_ids: None,
+        }),
+        // Сорванная кража вещи со сцены (событие Rust): поступок, только если
+        // её видели люди сцены.
+        kind if kind == sk_society::free_action_outcome::COST_EVENT_TYPE => {
+            if text(field("activity"), 20) != "theft" {
+                return None;
+            }
+            let witness_ids = sorted(array(field("witness_ids")).iter().map(|id| text(Some(id), 120)).filter(|id| !id.is_empty()).collect());
+            if witness_ids.is_empty() {
+                return None;
+            }
+            Some(Recognized {
+                kind: "theft",
+                key: or_else(text(field("ruling_id"), 120), || text(field("hero_id"), 120)),
+                subject: or_else(text(field("item_label"), 160), || "чужая вещь".to_string()),
+                actor_ids: hero_or_actor(),
+                severity: None,
+                witness_ids: Some(witness_ids),
             })
         }
         "SceneObjectOperated" => {

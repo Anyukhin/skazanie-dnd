@@ -189,6 +189,11 @@ fn head(text: &str) -> String {
 pub fn check(fixture: &Fixture, mut run: impl FnMut(&str, &Args) -> Outcome) -> Summary {
     let mut failures: Vec<String> = Vec::new();
     let mut summary = Summary::default();
+    // Намеренная правка поведения или данных: `SK_FIXTURE_DUMP=<файл>` сохраняет
+    // ответы Rust разошедшихся случаев (`индекс\t{"sha256", "text"}` или
+    // `{"error"}`) — ими эталон правится данными (`rust/AGENTS.md` §1).
+    let dumping = std::env::var_os("SK_FIXTURE_DUMP").is_some();
+    let mut dump: Vec<String> = Vec::new();
     for (index, case) in fixture.cases.iter().enumerate() {
         let name = case["fn"].as_str().unwrap_or_default();
         let args = Args(
@@ -205,10 +210,25 @@ pub fn check(fixture: &Fixture, mut run: impl FnMut(&str, &Args) -> Outcome) -> 
             run(name, &args)
         };
         summary.calls += 1;
+        let dumped = dumping.then(|| match &actual {
+            Ok(value) => {
+                let text = value.as_ref().map_or_else(|| UNDEFINED.to_string(), js::stringify);
+                serde_json::json!({ "sha256": hash::sha256_hex(&text), "text": text })
+            }
+            Err(error) => serde_json::json!({ "error": { "name": error.name, "code": error.code, "message": error.message } }),
+        });
         match compare(name, case, actual) {
             Ok(crash) => summary.js_crashes += usize::from(crash),
-            Err(mismatch) => failures.push(format!("случай #{index}\n  {mismatch}")),
+            Err(mismatch) => {
+                if let Some(dumped) = dumped {
+                    dump.push(format!("{index}\t{dumped}"));
+                }
+                failures.push(format!("случай #{index}\n  {mismatch}"));
+            }
         }
+    }
+    if let Ok(path) = std::env::var("SK_FIXTURE_DUMP") {
+        let _ = std::fs::write(path, dump.join("\n"));
     }
     if !failures.is_empty() {
         let limit = std::env::var("SK_FAILURES").ok().and_then(|value| value.parse().ok()).unwrap_or(12);

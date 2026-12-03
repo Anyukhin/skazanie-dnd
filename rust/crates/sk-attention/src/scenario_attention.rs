@@ -264,8 +264,16 @@ pub fn normalize_scenario_attention_state(input: Option<&Value>) -> Value {
 
 /// `campaignScenario(state)?.attention ?? null` (только истинный: модуль
 /// всюду проверяет его через `!config`).
-fn attention_config(state: &Value) -> Option<&'static Value> {
+pub(crate) fn attention_config(state: &Value) -> Option<&'static Value> {
     campaign_scenario(state).and_then(|scenario| scenario.get("attention")).filter(|config| js::truthy(Some(config)))
+}
+
+/// Следит ли главный противник за местом, где сейчас отряд: шаг внимания
+/// там засчитывается (план Асстохана, 3.2 — цена провала свободного действия).
+pub fn scenario_place_watched(state: &Value) -> bool {
+    let Some(config) = attention_config(state) else { return false };
+    let location_id = scenario_location_id(state);
+    array(config.get("watched_location_ids")).iter().any(|entry| is_str(Some(entry), &location_id))
 }
 
 /// `clean(value, 1_000).toLocaleLowerCase('ru').replace(/ё/gu, 'е')`.
@@ -298,15 +306,15 @@ pub fn mentions_scenario_topic(config: Option<&Value>, text: Option<&Value>) -> 
 }
 
 /// Повод поднять счёт (`raise`).
-struct Raise<'a> {
-    delta: i64,
-    reason: String,
-    key: String,
-    location_id: String,
-    event_id: Option<&'a Value>,
+pub(crate) struct Raise<'a> {
+    pub(crate) delta: i64,
+    pub(crate) reason: String,
+    pub(crate) key: String,
+    pub(crate) location_id: String,
+    pub(crate) event_id: Option<&'a Value>,
 }
 
-fn raise(mut ledger: ScenarioAttentionState, config: &Value, change: Raise) -> ScenarioAttentionState {
+pub(crate) fn raise(mut ledger: ScenarioAttentionState, config: &Value, change: Raise) -> ScenarioAttentionState {
     if ledger.counted.contains(&change.key) {
         return ledger;
     }
@@ -384,6 +392,10 @@ pub fn apply_scenario_attention(ledger_input: Option<&Value>, event: Option<&Val
             _ => ledger,
         };
     }
+    // Знак мира на пороге внимания (план Асстохана, 4.3): ставится один раз.
+    if event_type == crate::attention_heard::SCENARIO_OMEN_EVENT {
+        return crate::attention_heard::apply_omen(ledger, event_payload);
+    }
     if event_type == SCENARIO_TREATY_CONCLUDED_EVENT {
         ledger.treaty.concluded = true;
         ledger.treaty.concluded_by = clean(prop(event, "actor_id"), 120);
@@ -423,6 +435,11 @@ pub fn apply_scenario_attention(ledger_input: Option<&Value>, event: Option<&Val
         ledger.stranger.party_acted = false;
         return ledger;
     }
+    // Громкий поступок там, где за отрядом следят (план Асстохана, 4.3):
+    // место и свидетелей сервер записал в момент поступка.
+    if event_type == crate::attention_heard::SCENARIO_LOUD_DEED_EVENT {
+        return crate::attention_heard::apply_loud_deed(ledger, config, event);
+    }
     // Незнакомец открывается после первого же поступка отряда при нём:
     // реплики, шага, проверки. Иначе он не успел бы «прощупать» отряд.
     if ledger.stranger.stage == "arrived"
@@ -441,6 +458,22 @@ pub fn apply_scenario_attention(ledger_input: Option<&Value>, event: Option<&Val
             event_id: prop(event, "event_id"),
         })
     };
+    // Цена провала свободного действия (план Асстохана, 3.2): громкий срыв
+    // кражи или скрытности там, где за отрядом следят, — шаг внимания. Шаг
+    // считается один раз на решение судьи и героя.
+    if event_type == sk_society::free_action_outcome::COST_EVENT_TYPE {
+        if !watched || !is_str(prop(payload, "cost"), "attention") {
+            return ledger;
+        }
+        let key = format!("free-action:{}:{}", clean(prop(payload, "ruling_id"), 160), clean(prop(payload, "hero_id"), 120));
+        return raise(ledger, config, Raise {
+            delta: 1,
+            reason: "free-action-cost".into(),
+            key,
+            location_id: location_id.clone(),
+            event_id: prop(event, "event_id"),
+        });
+    }
     if event_type == "NpcConversationRecorded" {
         let conversation = nullish(prop(payload, "conversation"), None);
         let npc_id = js::s(prop(conversation, "npc_id"));
@@ -741,7 +774,10 @@ pub fn scenario_finale_tactics(state: &Value, enemy_ids: &[String]) -> Option<Sc
     let route = array(finale_config.get("hidden_route"));
     let on_route = |value: Option<&Value>| route.iter().take(2).any(|entry| strict_eq(Some(entry), value)) || (route.len() < 2 && value.is_none());
     let came_from = scenario_previous_location_id(state);
-    let hidden_entry = !came_from.is_empty() && on_route(Some(&Value::String(came_from))) && on_route(boss_location);
+    // План Асстохана, 5.1: ход, заваленный исходом линии Ломара, внезапности
+    // не даёт — отряд входит обычным путём.
+    let route_closed = sk_scenario::scenario_lines::lomar_hidden_route_open(state) == Some(false);
+    let hidden_entry = !route_closed && !came_from.is_empty() && on_route(Some(&Value::String(came_from))) && on_route(boss_location);
     if hidden_entry {
         return Some(ScenarioFinaleTactics { readiness: "unaware", surprise: "enemies", ambush: None, reason: "hidden-route" });
     }

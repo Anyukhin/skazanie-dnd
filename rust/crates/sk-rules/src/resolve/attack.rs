@@ -1388,6 +1388,8 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
     if !hit && !intercepted_by_image && (configured.is_some() || js::present(command.get("damage_amount"))) {
         if let Some(target_position) = target_at {
             let collateral = sk_npc_world::npc_positioning::npc_miss_collateral_target(&state, Some(&point_json(target_position)), Some(&js::num(attack_total)), Some(&js::num(armor_class)));
+            // Промах мимо мирного сюжетного лица (Р11) его не ранит: удар уходит в сторону.
+            let collateral = collateral.filter(|collateral| !sk_scenario::protected_npcs::scenario_npc_protected(&state, &js::string(collateral.npc.get("id"))));
             if let Some(collateral) = collateral {
                 let collateral_roll = match configured {
                     Some(expression) => {
@@ -1812,6 +1814,9 @@ pub fn make_area_attack(r: &mut Resolve<'_>) -> Flow {
         .into_iter()
         .filter(|target| game::find_actor(&state, &js::string(target.npc.get("id"))).is_none())
         .collect();
+    // Мирное сюжетное лицо в области броска (Р11): герою — отказ, а не урон;
+    // ход под управлением сервера его просто не задевает.
+    let npc_affected = crate::society_helpers::spare_protected_npcs::<crate::pause::Interrupt>(&state, &actor_id, npc_affected)?;
     let mut affected_ids: Vec<String> = affected.iter().map(game::actor_id).collect();
     affected_ids.extend(npc_affected.iter().map(|target| js::string(target.npc.get("id"))));
     let affected_value = js::strings_value(affected_ids.clone());

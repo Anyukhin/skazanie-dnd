@@ -408,6 +408,11 @@ pub fn advance_scene(r: &mut Resolve<'_>) -> Flow {
     if r.state.get("agentInteraction").and_then(|card| card.get("scenarioTreaty")).is_some() {
         return Err(rule("Сначала завершите решение о договоре", "PARTY_DECISION_CONFLICT"));
     }
+    // Решение о сломе барьера (Р17) исполняет сервер у Сердца леса — уход
+    // сцены его не обгоняет.
+    if r.state.get("agentInteraction").and_then(|card| card.get("scenarioLine")).is_some() {
+        return Err(rule("Сначала завершите решение отряда о барьере", "PARTY_DECISION_CONFLICT"));
+    }
     expired_summon_events(r);
     if js::truthy(r.command.get("party_decision")) {
         let decision = r.state.get("agentInteraction").cloned().unwrap_or(Value::Null);
@@ -452,6 +457,9 @@ pub fn advance_scene(r: &mut Resolve<'_>) -> Flow {
     put(&mut payload, "party_decision", r.command.get("party_decision"));
     put(&mut payload, "request_fingerprint", r.command.get("request_fingerprint"));
     payload.insert("summon_lifecycle_version".into(), json!(crate::constants::SUMMON_LIFECYCLE_VERSION));
+    if r.state["mechanics"]["encounter"]["status"] == "ended" {
+        payload.insert("encounter_departure_version".into(), json!(1));
+    }
     let mut scene_event = event_from(&r.command, "SceneAdvanced", Some(Value::Object(payload)), Some(&position_actors(&positions)));
     scene_event["event_id"] = json!(scene_event_id);
     r.events.push(scene_event.clone());

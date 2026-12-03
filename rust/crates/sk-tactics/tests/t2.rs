@@ -94,6 +94,18 @@ fn same(expected: &Value, actual: &Value) -> bool {
     }
 }
 
+/// Намеренная правка поведения: `SK_FIXTURE_DUMP=<файл>` дописывает в файл
+/// ответы Rust разошедшихся случаев — ими эталон правится данными
+/// (`rust/AGENTS.md` §1).
+fn dump_line(line: String) {
+    use std::io::Write;
+    if let Ok(path) = std::env::var("SK_FIXTURE_DUMP") {
+        if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+            let _ = writeln!(file, "{line}");
+        }
+    }
+}
+
 fn clip(value: &Value) -> String {
     let text = js::stringify(value);
     text.chars().take(1500).collect()
@@ -112,6 +124,7 @@ fn check_source(prefix: &str) {
         let actual = run(&f, &args_of(case));
         let expected = case.get("o").cloned().unwrap_or(Value::Null);
         if !same(&expected, &actual) {
+            dump_line(format!("t2\t{index}\t{}", js::stringify(&actual)));
             failures.push(format!("#{index} {source} {f}\n  JS:   {}\n  Rust: {}", clip(&expected), clip(&actual)));
         }
     }
@@ -293,7 +306,7 @@ fn engine_acceptance(f: &str, state: &Value, ok: &Value) -> Value {
             .map(|(index, command)| js::spread(command, json!({ "campaign_id": "T2", "command_id": format!("t2:{}", index + 1) })))
             .collect();
         let context = Context::from_json(&json!({ "isDirector": true, "serverAuthoritativeCombat": true, "allowedActorIds": ids }));
-        let mut engine = RulesEngine { dice: Box::new(dice()), uuid: Box::new(sk_rules::context::sequence_uuids("t2")) };
+        let mut engine = RulesEngine { dice: Box::new(dice()), uuid: Box::new(sk_rules::context::sequence_uuids("t2")), terrain_marks: false };
         return accepted(engine.resolve_plan(&json!({ "proposed_commands": commands }), state, &context).map(|plan| plan.events.len()));
     }
     let command = js::spread(ok.get("command").unwrap_or(&Value::Null), json!({ "campaign_id": "T2", "command_id": "t2:1" }));

@@ -38,9 +38,9 @@ pub struct TimeAdvanceOptions {
 /// Кости правил как `sk_dice::Dice` для модулей нижних волн: бросок идёт
 /// через кости разбора (и попадает в стенограмму), остановка разбора
 /// сохраняется и поднимается после вызова.
-struct DiceBridge<'a> {
-    inner: &'a mut dyn RulesDice,
-    halt: Option<Halt>,
+pub(crate) struct DiceBridge<'a> {
+    pub(crate) inner: &'a mut dyn RulesDice,
+    pub(crate) halt: Option<Halt>,
 }
 
 impl sk_dice::Dice for DiceBridge<'_> {

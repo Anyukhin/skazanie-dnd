@@ -112,6 +112,7 @@ fn engine_with(dice: Box<dyn RulesDice>) -> RefCell<RulesEngine> {
             uuid += 1;
             format!("uuid-{uuid}")
         }),
+        terrain_marks: false,
     })
 }
 
@@ -274,6 +275,130 @@ fn scheduler_moves_attacks_and_returns_control_to_a_living_hero() {
     let wolf: Vec<Value> = result.events.iter().filter(|event| event["actor_id"] == json!("wolf")).cloned().collect();
     assert_eq!(event_types(&wolf), ["CombatRoundTimeMarked", "ActorMoved", "AttackResolved", "DieRolled", "DamageApplied", "TurnEnded", "TimeAdvanced", "TurnStarted"]);
     assert_eq!(sk_rules::world_clock::world_time_seconds(&result.state), 6.0);
+}
+
+fn two_targets_on_npc_turn() -> Value {
+    let mut state = fixture();
+    let mut second = state["players"][0].clone();
+    second["id"] = json!("second");
+    second["x"] = json!(4);
+    state["players"][0]["x"] = json!(2);
+    state["players"].as_array_mut().expect("герои").push(second);
+    state["partyMemberIds"] = json!(["hero", "second"]);
+    state["mechanics"]["positions"]["hero"] = json!({ "x": 2, "y": 1 });
+    state["mechanics"]["positions"]["second"] = json!({ "x": 4, "y": 1 });
+    state["mechanics"]["combat"]["active_index"] = json!(1);
+    state["mechanics"]["combat"]["initiative"].as_array_mut().expect("очередь").push(json!({ "actor_id": "second", "total": 5 }));
+    state
+}
+
+struct BlockedAttacks<'a> {
+    inner: RefCell<RulesEngine>,
+    target: Option<String>,
+    changed_head: Option<(&'a EventStore, &'a str)>,
+    attempts: RefCell<Vec<String>>,
+}
+
+impl NpcRulesEngine for BlockedAttacks<'_> {
+    fn resolve_plan(&self, commands: &[Value], state: &Value, context: &Value) -> Result<Value, Halt> {
+        if let Some(attack) = commands.iter().find(|command| command["command_type"] == "MakeAttack") {
+            let target = js::s(attack.get("target_id"));
+            self.attempts.borrow_mut().push(target.clone());
+            if self.target.as_ref().is_none_or(|rejected| rejected == &target) {
+                if let Some((journal, campaign)) = self.changed_head {
+                    journal.commit(CommitRequest {
+                        campaign_id: campaign.into(), expected_state_version: 0, idempotency_key: "concurrent".into(),
+                        events: vec![json!({ "event_type": "ObjectiveUpdated", "payload": { "objective": "Другая команда" } })],
+                        ..Default::default()
+                    }).expect("параллельный коммит");
+                }
+                return Err(Halt::Rule(sk_core::RuleError::new("TRAJECTORY_BLOCKED", "Путь атаки закрыт")));
+            }
+        }
+        self.inner.resolve_plan(commands, state, context)
+    }
+}
+
+#[test]
+fn rejected_attack_tries_the_other_legal_target() {
+    let code = "NPC-TRY-OTHER";
+    let journal = store();
+    let state = two_targets_on_npc_turn();
+    let planned = plan_npc_turn(&state, "wolf").expect("первый план");
+    let first_target = planned.iter().find_map(|command| command.get("target_id")).and_then(Value::as_str).expect("цель").to_string();
+    initialize(&journal, code, state);
+    let rules = BlockedAttacks { inner: bounded(), target: Some(first_target.clone()), changed_head: None, attempts: RefCell::new(Vec::new()) };
+    let outcome = block_on(run_npc_turn_scheduler(run(code, &journal, &rules, None))).expect("план с другой целью");
+    let attempts = rules.attempts.borrow();
+    assert_eq!(attempts.len(), 2);
+    assert_eq!(attempts[0], first_target);
+    assert_ne!(attempts[0], attempts[1]);
+    let attack = outcome.events.iter().find(|event| event["event_type"] == "AttackResolved").expect("атака");
+    assert_eq!(attack["target_ids"][0], attempts[1]);
+}
+
+#[test]
+fn scheduler_exhausts_alternatives_then_ends_the_npc_turn_once() {
+    let code = "NPC-NO-TARGET";
+    let journal = store();
+    initialize(&journal, code, two_targets_on_npc_turn());
+    let rules = BlockedAttacks { inner: bounded(), target: None, changed_head: None, attempts: RefCell::new(Vec::new()) };
+    let outcome = block_on(run_npc_turn_scheduler(run(code, &journal, &rules, None))).expect("конечный ход");
+    assert_eq!(rules.attempts.borrow().len(), 2);
+    assert!(!event_types(&outcome.events).contains(&"AttackResolved".into()));
+    let ended: Vec<_> = outcome.events.iter().filter(|event| event["event_type"] == "TurnEnded").collect();
+    assert_eq!(ended.len(), 1);
+    assert_eq!(ended[0]["payload"]["auto_skip_reason"], "npc-no-target");
+    let repeated = block_on(run_npc_turn_scheduler(run(code, &journal, &rules, None))).expect("повтор");
+    assert!(repeated.events.is_empty());
+    assert_eq!(rules.attempts.borrow().len(), 2);
+}
+
+#[test]
+fn scheduler_leaves_a_newer_turn_version_in_place_after_a_refused_plan() {
+    let code = "NPC-CONFLICT";
+    let journal = store();
+    initialize(&journal, code, two_targets_on_npc_turn());
+    let rules = BlockedAttacks { inner: bounded(), target: Some("hero".into()), changed_head: Some((&journal, code)), attempts: RefCell::new(Vec::new()) };
+    let result = block_on(run_npc_turn_scheduler(run(code, &journal, &rules, None)));
+    assert_eq!(result.expect_err("устаревшие варианты не исполняются").code(), Some("STATE_VERSION_CONFLICT"));
+    let events = journal.get_events(code, 0, None).expect("журнал");
+    assert_eq!(event_types(&events), ["ObjectiveUpdated"]);
+}
+
+/// Движок, отвергающий любую атаку кодом, которого нет среди тактических.
+struct RefusedAttacks {
+    inner: RefCell<RulesEngine>,
+    code: &'static str,
+    attempts: Cell<usize>,
+}
+
+impl NpcRulesEngine for RefusedAttacks {
+    fn resolve_plan(&self, commands: &[Value], state: &Value, context: &Value) -> Result<Value, Halt> {
+        if commands.iter().any(|command| command["command_type"] == "MakeAttack") {
+            self.attempts.set(self.attempts.get() + 1);
+            return Err(Halt::Rule(sk_core::RuleError::new(self.code, "План врага отвергнут правилами")));
+        }
+        self.inner.resolve_plan(commands, state, context)
+    }
+}
+
+/// Ход врага конечен при любом отказе правил, а не только при закрытой
+/// траектории: у хода NPC нет таймера, и повтор отвергнутого плана держал бы
+/// бой вечно.
+#[test]
+fn any_rules_refusal_still_ends_the_npc_turn() {
+    for code in ["ACTION_UNAVAILABLE", "INVALID_TARGET", "WEAPON_NOT_EQUIPPED"] {
+        let campaign = format!("NPC-REFUSED-{code}");
+        let journal = store();
+        initialize(&journal, &campaign, two_targets_on_npc_turn());
+        let rules = RefusedAttacks { inner: bounded(), code, attempts: Cell::new(0) };
+        let outcome = block_on(run_npc_turn_scheduler(run(&campaign, &journal, &rules, None))).unwrap_or_else(|error| panic!("{code}: ход не закончился: {:?}", error.code()));
+        assert_eq!(rules.attempts.get(), 2, "{code}: обе цели опробованы");
+        let ended: Vec<_> = outcome.events.iter().filter(|event| event["event_type"] == "TurnEnded").collect();
+        assert_eq!(ended.len(), 1, "{code}");
+        assert_eq!(ended[0]["payload"]["auto_skip_reason"], "npc-no-target", "{code}");
+    }
 }
 
 #[test]
@@ -624,6 +749,7 @@ fn an_expired_deadline_commits_one_replay_safe_auto_skip() {
     let skipped: Vec<&Value> = events.iter().filter(|event| event["event_type"] == json!("TurnEnded") && event["payload"]["auto_skipped"] == json!(true)).collect();
     assert_eq!(skipped.len(), 1);
     assert_eq!(skipped[0]["payload"]["auto_skip_reason"], json!("turn-timeout"));
+    assert!(skipped[0]["payload"].get("seat_unclaimed").is_none(), "у героя есть игрок: отметки пустого места нет");
     let key = js::s(skipped[0].get("idempotency_key"));
     let parts: Vec<&str> = key.split(':').collect();
     assert_eq!(&parts[..4], ["turn-timeout", "TIMEOUT-REPLAY", "r1", "i0"], "{key}");
@@ -737,6 +863,27 @@ fn an_unclaimed_hero_seat_gets_the_short_deadline() {
         assert_eq!(host.timers.borrow().last().map(|timer| timer.1), Some(expected), "{campaign}");
         assert_eq!(coordinator.clock_for(campaign).map(|clock| clock["duration_ms"].clone()), Some(json!(expected as i64)));
     }
+}
+
+/// Пропуск хода героя без игрока несёт отметку пустого места: хроника пишет
+/// «у героя нет игрока», а не «время хода вышло».
+#[test]
+fn an_unclaimed_seat_auto_skip_is_marked_in_the_event() {
+    let start = ms("2026-07-30T12:00:00.000Z");
+    let clock = Arc::new(AtomicU64::new(start as u64));
+    let journal = store_at(clock.clone());
+    record_turn_start(&journal, "SEAT-SKIP", clock_fixture("hero", false), "hero");
+    clock.store((start + 5_000) as u64, Ordering::SeqCst);
+    let host = TestHost { now: Cell::new((start + 5_000) as f64), skip_npc: true, unclaimed: true, ..TestHost::default() };
+    let engine = dice(&[]);
+    let coordinator = CombatTurnCoordinator::new(&journal, &engine, None, &host, &settings(120_000));
+    block_on(coordinator.settle_now("SEAT-SKIP"));
+    assert!(host.errors.borrow().is_empty());
+    let events = journal.get_events("SEAT-SKIP", 0, None).expect("события");
+    let skipped: Vec<&Value> = events.iter().filter(|event| event["event_type"] == json!("TurnEnded") && event["payload"]["auto_skipped"] == json!(true)).collect();
+    assert_eq!(skipped.len(), 1);
+    assert_eq!(skipped[0]["payload"]["auto_skip_reason"], json!("turn-timeout"));
+    assert_eq!(skipped[0]["payload"]["seat_unclaimed"], json!(true));
 }
 
 #[test]

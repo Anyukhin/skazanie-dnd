@@ -678,7 +678,28 @@ export const SRD_5_2_1_MONSTER_ALLOWLIST = deepFreeze({
       { id: 'heavy-crossbow', name: 'Тяжёлый арбалет', kind: 'ranged', attack_modifier: 4, damage_expression: '2d10+2', damage_type: 'piercing', range_feet: 400, normal_range_feet: 100 },
     ],
   },
+  // Р29: «Морской змей» Озера Двух Отражений, только по таблице места
+  // (`SRD_5_2_1_SCENARIO_ONLY`). Запись совпадает с Rust
+  // (`rust/crates/sk-encounters/src/srd_5_2_1_monsters.json`) значение в значение.
+  'srd_5_2_1:giant-crocodile': {
+    name: 'Гигантский крокодил', hp: 85, armor: 14, speed: 30, abilities: { str: 21, dex: 9, con: 17, int: 2, wis: 10, cha: 7 },
+    initiative_bonus: -1, attackBonus: 8, damageDice: 10, damageBonus: 5,
+    challenge_rating: '5', xp: 1800, source_page: 350, creature_type: 'beast',
+    source_url: 'https://dnd.su/bestiary/21330-giant-crocodile/', image: '/assets/enemies/giant-crocodile.png',
+    traits: [{ id: 'multiattack', name: 'Мультиатака', action_counts: { bite: 1, tail: 1 } }],
+    action_profiles: [
+      { id: 'bite', name: 'Укус', kind: 'melee', attack_modifier: 8, damage_expression: '3d10+5', damage_type: 'piercing', range_feet: 5, on_hit: { condition: 'restrained', duration: 'until-next-turn', escape_dc: 15, target_size_max: 'large' } },
+      { id: 'tail', name: 'Хвост', kind: 'melee', attack_modifier: 8, damage_expression: '3d8+5', damage_type: 'bludgeoning', range_feet: 10, on_hit: { condition: 'prone', duration: 'until-next-turn', target_size_max: 'large' } },
+    ],
+  },
 })
+
+/**
+ * Существа только для таблиц мест сценария: в случайные темы они не входят, и
+ * `generic` (весь allowlist) их пропускает. Крокодил добавлен после снятия
+ * эталонов сборщика; без исключения он перетасовал бы сборку `generic`.
+ */
+export const SRD_5_2_1_SCENARIO_ONLY = Object.freeze(['srd_5_2_1:giant-crocodile'])
 
 /** Размеры SRD-профилей: источник площади, а не вход сборщика. */
 const SRD_5_2_1_MONSTER_SIZES = deepFreeze({
@@ -732,6 +753,7 @@ const SRD_5_2_1_MONSTER_SIZES = deepFreeze({
   'srd_5_2_1:wyvern': 'large',
   'srd_5_2_1:manticore': 'large',
   'srd_5_2_1:tough-boss': 'medium',
+  'srd_5_2_1:giant-crocodile': 'huge',
 })
 
 /**
@@ -772,7 +794,7 @@ const THEMES = deepFreeze({
   // культа собиралась из волков и гоблинов, и судья читал её «из ниоткуда»
   // (замеры 10–16, 2026-10-11).
   cult: ['srd_5_2_1:bandit', 'srd_5_2_1:spy', 'srd_5_2_1:bandit-captain', 'srd_5_2_1:tough-boss'],
-  generic: Object.keys(SRD_5_2_1_MONSTER_ALLOWLIST),
+  generic: Object.keys(SRD_5_2_1_MONSTER_ALLOWLIST).filter(id => !SRD_5_2_1_SCENARIO_ONLY.includes(id)),
 })
 
 export const ENCOUNTER_THEMES = Object.freeze(Object.keys(THEMES))

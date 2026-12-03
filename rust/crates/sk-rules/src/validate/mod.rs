@@ -15,16 +15,19 @@
 //! `combat_lifecycle`, `objects` — Р11, `actor_turn` — Р3, `vitals` — Р2.
 
 mod actor_turn;
+mod assault;
 mod attack;
 mod campaign;
 mod combat_action;
 mod combat_lifecycle;
 pub mod common;
+mod free_action_outcome;
 mod items;
 mod movement;
 mod objects;
 mod scenario;
 pub use scenario::scenario_treaty_parley;
+pub mod scenario_lines;
 mod scene;
 mod social_check;
 mod society;
@@ -80,8 +83,14 @@ pub const BLOCKS: &[Block] = &[
     Block { index: 20, lines: "6503–6526", name: "check_dialogue", check: scenario::check_dialogue },
     Block { index: 21, lines: "6527–6549", name: "check_scenario_armory", check: scenario::check_scenario_armory },
     Block { index: 22, lines: "6550–6579", name: "check_scenario_treaty", check: scenario::check_scenario_treaty },
+    // Блок Rust без оператора JS: условия договора — Гедрик и вира (план Асстохана, 5.2).
+    Block { index: 22, lines: "—", name: "check_scenario_treaty_terms", check: scenario_lines::check_scenario_treaty_terms },
     Block { index: 23, lines: "6580–6619", name: "check_scenario_knight", check: scenario::check_scenario_knight },
     Block { index: 24, lines: "6620–6640", name: "check_scenario_stranger", check: scenario::check_scenario_stranger },
+    // Блок Rust без оператора JS: знак мира на пороге внимания (план Асстохана, 4.3).
+    Block { index: 24, lines: "—", name: "check_scenario_omen", check: scenario::check_scenario_omen },
+    // Блок Rust без оператора JS: развилка линии сценария (план Асстохана, 5.1).
+    Block { index: 24, lines: "—", name: "check_scenario_line", check: scenario_lines::check_scenario_line },
     Block { index: 25, lines: "6641–6679", name: "check_blessing", check: society::check_blessing },
     Block { index: 26, lines: "6683", name: "check_courier_letter", check: society::check_courier_letter },
     Block { index: 27, lines: "6684–6693", name: "check_character_build", check: campaign::check_character_build },
@@ -116,6 +125,12 @@ pub const BLOCKS: &[Block] = &[
     Block { index: 62, lines: "7061–7063", name: "check_reduce_hit_point_maximum", check: vitals::check_reduce_hit_point_maximum },
     Block { index: 63, lines: "7064–7156", name: "check_trade", check: trade::check_trade },
     Block { index: 64, lines: "7171–7200", name: "check_pickpocket", check: trade::check_pickpocket },
+    // Блок Rust без оператора JS: нападение на мирного NPC (план Асстохана, 3.5).
+    Block { index: 64, lines: "—", name: "check_assault_npc", check: assault::check_assault_npc },
+    // Блок Rust без оператора JS: исход свободного действия (план Асстохана, 3.2).
+    Block { index: 64, lines: "—", name: "check_free_action_outcome", check: free_action_outcome::check_free_action_outcome },
+    // Блок Rust без оператора JS: чтение украденной вещи из сумки (решение владельца Р19).
+    Block { index: 64, lines: "—", name: "check_read_carried_thing", check: free_action_outcome::check_read_carried_thing },
     Block { index: 65, lines: "7201–7221", name: "check_grant_item", check: items::check_grant_item },
     Block { index: 66, lines: "7222–7301", name: "check_make_attack", check: attack::check_make_attack },
     Block { index: 67, lines: "7302–7316", name: "check_change_weapon", check: attack::check_change_weapon },
@@ -163,7 +178,10 @@ mod tests {
         let mut sorted = indices.clone();
         sorted.sort_unstable();
         assert_eq!(indices, sorted, "блоки идут в порядке операторов JS");
-        assert_eq!(BLOCKS.len(), 68);
+        // 68 блоков JS и блоки Rust `check_assault_npc`, `check_free_action_outcome`,
+        // `check_scenario_omen`, `check_scenario_line`, `check_scenario_treaty_terms`,
+        // `check_read_carried_thing`.
+        assert_eq!(BLOCKS.len(), 74);
         assert_eq!(BLOCKS.first().map(|block| block.index), Some(2));
         assert_eq!(BLOCKS.last().map(|block| block.index), Some(78));
     }

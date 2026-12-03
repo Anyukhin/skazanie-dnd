@@ -130,6 +130,7 @@ import { ReactionAskMark, ReactionModesPanel, reactionIconId, reactionModeTitle 
 import { TacticalBoard, type BoardAnimationActor, type BoardCellHint, type BoardCellNode } from './TacticalBoard'
 import { moveRiskPoint, type BoardMovePreview } from './move-preview'
 import { drawLingeringSpellEffects, type BoardAreaEffect, type BoardEffectRenderer, type BoardOverlayCell } from './board-render'
+import { burningGroundCells, createTerrainMarksRenderer, terrainMarkCells } from './terrain-marks'
 import { CIRCULAR_AREA_GEOMETRY_VERSION, gridOriginForTargetCell } from './area-geometry'
 import {
   createPersistentSpellEffectsRenderer,
@@ -144,6 +145,7 @@ import { combatActionTargetGuard } from './tactical-command-guard.mjs'
 import { sceneMapContentSignature } from './scene-map-cache'
 import { circularGridPointLineOfEffect, createSpellTargetRenderer, maskSpellAreaCells, spellPreviewActors } from './spell-targeting'
 import type { CombatAudio } from './combat-audio'
+import { defaultWeaponSelectionId, nextWeaponSelection, shortEnemyLabel, type WeaponChoiceMemory } from './combat-readability'
 import { doorDirectionFromActor, doorOverlayCells, selectedAttackForecast } from './desktop-ui.mjs'
 import { boardMapArtForMap, locationOverviewFor, resolveSceneTheme } from './scene-art'
 import { LocationOverview } from './LocationOverview'
@@ -172,6 +174,7 @@ import {
   DetailHeader,
   EnemyGlyph,
   enemyHealthPresentation,
+  visibleWeaponFireLine,
   enemyVisualKind,
   hasClearActorLineOfFire,
   hasClearBoardTrajectory,
@@ -832,7 +835,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
     ...players.map((player) => {
       const shape = state.mechanics?.shapes?.[player.id]?.form
       const shapeModelKey = publicShapeModelKey(shape)
-      return { id: player.id, x: player.x, y: player.y, label: shape?.name ?? player.character, color: player.color, kind: 'hero' as const, archetype: player.characterClass ?? player.role, modelKey: shapeModelKey, shapeModelKey, footprint: player.footprint, defeated: player.hp <= 0 }
+      return { id: player.id, x: player.x, y: player.y, label: shape?.name ?? player.character, color: player.color, kind: 'hero' as const, archetype: player.characterClass ?? player.role, species: shape ? undefined : player.species, modelKey: shapeModelKey, shapeModelKey, footprint: player.footprint, defeated: player.hp <= 0 }
     }),
     ...(state.enemies ?? []).map((enemy) => ({ id: enemy.id, x: enemy.x, y: enemy.y, label: enemy.name, color: '#c86c5d', kind: 'enemy' as const, archetype: enemy.creature_type, footprint: enemy.footprint, defeated: enemy.alive === false })),
     ...(state.actors ?? []).map((actor) => ({ id: actor.id, x: actor.x, y: actor.y, label: actor.name, color: '#70a78b', kind: 'summon' as const, modelKey: summonModelKey(actor), footprint: actor.footprint, defeated: actor.alive === false })),
@@ -1256,9 +1259,20 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
     () => persistentSpellEffectsFromProjection(
       state.mechanics?.active_effects ?? [],
       state.mechanics?.concentration ?? {},
+      state.mechanics?.conditions,
     ),
-    [state.mechanics?.active_effects, state.mechanics?.concentration],
+    [state.mechanics?.active_effects, state.mechanics?.concentration, state.mechanics?.conditions],
   )
+  // Следы стихий (этап Г2): выжженная земля, иней, кислота; горящие клетки — отдельно для пламени 3D.
+  const terrainCells = useMemo(
+    () => terrainMarkCells(state.mechanics?.terrain_marks, {
+      combatActive: state.mechanics?.combat?.active === true,
+      round: Number(state.mechanics?.combat?.round ?? 0),
+      minute: Number(state.mechanics?.world_time?.elapsed_minutes ?? 0),
+    }, boardMap?.locationId),
+    [state.mechanics?.terrain_marks, state.mechanics?.combat?.active, state.mechanics?.combat?.round, state.mechanics?.world_time?.elapsed_minutes, boardMap?.locationId],
+  )
+  const burningGround = useMemo(() => burningGroundCells(terrainCells), [terrainCells])
   const boardEffectRenderers = useMemo<BoardEffectRenderer[]>(() => {
     const activeEffects = state.mechanics?.active_effects ?? []
     const effects: BoardAreaEffect[] = activeEffects
@@ -1286,6 +1300,10 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
     const renderers: BoardEffectRenderer[] = informative.length
       ? [(context, scene) => drawLingeringSpellEffects(context, scene, informative)]
       : []
+    // След лежит на земле — под областями заклинаний и подсказками.
+    if (terrainCells.length) {
+      renderers.unshift(createTerrainMarksRenderer(terrainCells, { now: () => performance.now(), reducedMotion: systemPrefersReducedMotion() }))
+    }
     if (persistentSpells.length) {
       const reducedMotion = systemPrefersReducedMotion()
       renderers.push(createPersistentSpellEffectsRenderer(
@@ -1295,7 +1313,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
       ))
     }
     return renderers
-  }, [persistentSpellEffects, state.mechanics?.active_effects, players, state.enemies, state.actors])
+  }, [persistentSpellEffects, state.mechanics?.active_effects, players, state.enemies, state.actors, terrainCells])
   /* Двери остаются видимыми на всей раскрытой карте, даже если до них ещё
      нужно дойти: иначе закрытая дверь выглядит как обычная стена и игрок не
      понимает, почему путь обрывается. Сервер всё равно проверяет близость;
@@ -1690,18 +1708,26 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
   /* Удар из исследования по нейтральному NPC: актёра у него ещё нет, есть
      фишка сцены. Табличке и подписи хватает имени и клетки. */
   const pendingNpcTarget = pendingTargetId && !pendingTarget ? sceneNpcs.find((npc) => npc.id === pendingTargetId) ?? null : null
-  const projectileTarget = pendingPoint ?? aimCell
-  const projectileEnd = pendingTarget ?? projectileTarget
-  const trajectoryStart = active
+  const rangedWeaponAiming = enemyAiming && selected && combatMode === 'weapon' && attackRangeFeet > CELL_FEET
+  const inspectedEnemyId = inspectedTarget?.team === 'enemy' ? inspectedTarget.id : null
+  const hoveredWeaponTarget = rangedWeaponAiming
+    ? state.enemies?.find(enemy => enemy.id === inspectedEnemyId
+      || aimCell && actorFootprintCells(enemy).some(cell => cell.x === aimCell.x && cell.y === aimCell.y)) ?? null
+    : null
+  const projectileTarget = pendingPoint ?? (rangedWeaponAiming ? null : aimCell)
+  const targetedActor = pendingTarget ?? hoveredWeaponTarget
+  const projectileEnd = targetedActor ?? projectileTarget
+  const fireLine = active && targetedActor && combatMode === 'weapon' && attackRangeFeet > CELL_FEET
+    ? visibleWeaponFireLine(state, active, targetedActor, selectedItem?.id ?? null)
+    : null
+  const blockedCell = fireLine?.obstruction ?? null
+  const trajectoryStart = fireLine ? { x: fireLine.start.x + .5, y: fireLine.start.y + .5 } : active
     ? boardMap ? actorPresentationCenter(boardMap, active) : { x: active.x + .5, y: active.y + .5 }
     : null
-  const trajectoryEnd = projectileEnd
-    ? pendingTarget && boardMap
-      ? actorPresentationCenter(boardMap, pendingTarget)
-      : { x: projectileEnd.x + .5, y: projectileEnd.y + .5 }
-    : null
-  const trajectory = trajectoryStart && trajectoryEnd
-    ? { x1: trajectoryStart.x / columns * 100, y1: trajectoryStart.y / rows * 100, x2: trajectoryEnd.x / columns * 100, y2: trajectoryEnd.y / rows * 100 }
+  const trajectoryEnd = blockedCell ?? fireLine?.end ?? projectileEnd
+  const trajectory = trajectoryStart && trajectoryEnd && (!targetedActor || fireLine)
+    ? { x1: trajectoryStart.x / columns * 100, y1: trajectoryStart.y / rows * 100,
+      x2: (trajectoryEnd.x + .5) / columns * 100, y2: (trajectoryEnd.y + .5) / rows * 100, blockedCell }
     : null
   const activeConditions = (state.mechanics?.conditions?.[turnActorId] ?? []).map(conditionPresentation)
   const pendingTargetName = pendingTarget
@@ -1747,9 +1773,27 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
     if (savedHotbarSpellIds().length) return
     setHotbarSpellIds(defaultHotbarSpellIds)
   }, [defaultHotbarKey])
+  /* Оружие по умолчанию — главная рука героя. Как и книга заклинаний выше, вещи
+     приходят позже места героя (готовый лист в уже открытой вкладке), а эффект
+     по одному `turnActorId` их не видел: воин с длинным мечом бил кулаком, пока
+     не выберет меч на панели (обход 2026-11-30). Выбор теперь следует за
+     главной рукой, пока игрок сам не выбрал другое (`nextWeaponSelection`). */
+  const weaponDefaultId = defaultWeaponSelectionId(combatItems, BASE_ATTACK_ID)
+  const weaponAvailableKey = combatItems.map((item) => item.id).join('|')
+  const weaponChoiceMemory = useRef<WeaponChoiceMemory | null>(null)
   useEffect(() => {
-    const defaultItem = combatItems.find((item) => item.equipped) ?? combatItems[0]
-    setSelectedItemId(defaultItem?.id ?? BASE_ATTACK_ID)
+    const next = nextWeaponSelection(weaponChoiceMemory.current, {
+      actorId: turnActorId, selectedId: selectedItemId, defaultId: weaponDefaultId,
+      availableIds: combatItems.map((item) => item.id), base: BASE_ATTACK_ID,
+    })
+    weaponChoiceMemory.current = next.memory
+    if (next.selectedId !== selectedItemId) setSelectedItemId(next.selectedId)
+  }, [turnActorId, weaponDefaultId, weaponAvailableKey])
+  const chooseWeapon = (itemId: string) => {
+    weaponChoiceMemory.current = { actorId: turnActorId, explicit: true, defaultId: weaponDefaultId }
+    setSelectedItemId(itemId)
+  }
+  useEffect(() => {
     const saved = savedHotbarSpellIds()
     const eligible = saved.filter((id) => spells.some((spell) => spell.id === id && spell.prepared !== false && spellActionType(spell) !== 'reaction'))
     const defaults = defaultHotbarSpellIds
@@ -2944,6 +2988,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
           >
             <span className="enemy-emblem">{enemy.image ? <img src={enemy.image} alt="" /> : <EnemyGlyph kind={enemyKind ?? 'raider'} />}</span>
             <span className="enemy-nameplate">{enemy.name}</span>
+            <span className="enemy-tag" aria-hidden="true"><span className="enemy-tag-full">{shortEnemyLabel(enemy.name)}</span><span className="enemy-tag-compact">{shortEnemyLabel(enemy.name, 3)}</span></span>
             {enemyHealth?.exact && <small className="enemy-health-value">{enemyHealth.label}</small>}
             <TokenConditionIcons conditions={enemyConditions} />
           </button>
@@ -3300,12 +3345,12 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
   const heroConcentration = activeHero ? heroStatusForActor(state, activeHero.id).concentration : null
   const deckTiles: Array<{ id: string; node: React.ReactElement; cost?: TileCost; section: HotbarSection }> = []
   if (activeDeck === 'common') deckTiles.push({ id: 'movement', cost: 'movement', section: 'action', node: <button className="action-tile movement-tile" disabled={!selected || !movementAvailable || remainingFeet <= 0 || actionsLocked || !combatActive} onClick={() => { setSelectedCombatActionId(''); setCombatMode('weapon') }} title="Перемещение — выберите подсвеченную клетку на карте"><CombatIcon id="movement" kind="movement" hint="перемещение" /><strong>Перемещение</strong><small>{remainingFeet} фт</small><i className="action-cost movement">движение</i></button> })
-  if (inDeck('weapon')) deckTiles.push({ id: BASE_ATTACK_ID, cost: 'action', section: 'action', node: <button className={`action-tile weapon ${combatMode === 'weapon' && weaponTargeting && weaponSelectionId === BASE_ATTACK_ID ? 'selected' : ''}`} disabled={!selected || !weaponAttackReady || actionsLocked || (!combatActive && !explorationStrikeAvailable)} onClick={() => { setSelectedItemId(BASE_ATTACK_ID); setCombatMode('weapon'); setWeaponArmed(true) }} title={`Базовая атака · ${baseRangeFeet} фт${combatActive ? '' : explorationStrikeAvailable ? ` · ${explorationStrikeHint(freeOpeningStrike)}` : ` · ${NO_FOE_HINT}`}`}><CombatIcon id={BASE_ATTACK_ID} kind="weapon" hint="базовая атака оружием" /><strong>Базовая атака</strong><small>{baseRangeFeet} фт</small><i className="action-cost action">действие</i></button> })
+  if (inDeck('weapon')) deckTiles.push({ id: BASE_ATTACK_ID, cost: 'action', section: 'action', node: <button className={`action-tile weapon ${combatMode === 'weapon' && weaponTargeting && weaponSelectionId === BASE_ATTACK_ID ? 'selected' : ''}`} disabled={!selected || !weaponAttackReady || actionsLocked || (!combatActive && !explorationStrikeAvailable)} onClick={() => { chooseWeapon(BASE_ATTACK_ID); setCombatMode('weapon'); setWeaponArmed(true) }} title={`Базовая атака · ${baseRangeFeet} фт${combatActive ? '' : explorationStrikeAvailable ? ` · ${explorationStrikeHint(freeOpeningStrike)}` : ` · ${NO_FOE_HINT}`}`}><CombatIcon id={BASE_ATTACK_ID} kind="weapon" hint="базовая атака оружием" /><strong>Базовая атака</strong><small>{baseRangeFeet} фт</small><i className="action-cost action">действие</i></button> })
   /* Колчан объясняется той же кнопкой, что и всё остальное на панели: пустой —
      плитка гаснет и в подсказке названа причина, ровно как у потраченной ячейки
      или занятого действия. Числа берутся из серверной проекции, поэтому
      счётчик не может обещать выстрел, в котором движок откажет. */
-  if (inDeck('weapon')) combatItems.filter((item) => item.type === 'weapon').forEach((item) => { const ammunition = ammunitionSupplyFor(activeHero?.inventory, item); const quiverEmpty = Boolean(ammunition && ammunition.shots <= 0); const ammunitionLabel = ammunition ? `${ammunition.shots}×${ammunition.unit}` : ''; deckTiles.push({ id: item.id, cost: 'action', section: 'action', node: <button key={item.id} className={`action-tile weapon ${combatMode === 'weapon' && weaponTargeting && selectedItemId === item.id ? 'selected' : ''}`} disabled={!selected || !weaponAttackReady || actionsLocked || quiverEmpty || (!combatActive && !explorationStrikeAvailable)} onClick={() => { setSelectedItemId(item.id); setCombatMode('weapon'); setWeaponArmed(true) }} title={`${quiverEmpty ? `${item.name}: колчан пуст — для выстрела нужен боеприпас «${ammunition?.unit}»` : ammunition ? `${item.name} ${ammunitionLabel}: ${item.description || item.properties}` : `${item.name}: ${item.description || item.properties}`}${combatActive ? '' : explorationStrikeAvailable ? ` · ${explorationStrikeHint(freeOpeningStrike)}` : ` · ${NO_FOE_HINT}`}`}><CombatIcon id={item.id} kind="weapon" hint={`${item.name} ${item.combat?.kind ?? ''} ${item.combat?.damageType ?? ''}`} /><strong>{item.name}</strong><small>{item.combat?.damage ?? 'атака'} · {item.combat?.normalRange ?? 5} фт{ammunition ? ` · ${ammunitionLabel}` : ''}</small>{ammunition && <em>{ammunition.shots}</em>}<i className="action-cost action">действие</i></button> }) })
+  if (inDeck('weapon')) combatItems.filter((item) => item.type === 'weapon').forEach((item) => { const ammunition = ammunitionSupplyFor(activeHero?.inventory, item); const quiverEmpty = Boolean(ammunition && ammunition.shots <= 0); const ammunitionLabel = ammunition ? `${ammunition.shots}×${ammunition.unit}` : ''; deckTiles.push({ id: item.id, cost: 'action', section: 'action', node: <button key={item.id} className={`action-tile weapon ${combatMode === 'weapon' && weaponTargeting && selectedItemId === item.id ? 'selected' : ''}`} disabled={!selected || !weaponAttackReady || actionsLocked || quiverEmpty || (!combatActive && !explorationStrikeAvailable)} onClick={() => { chooseWeapon(item.id); setCombatMode('weapon'); setWeaponArmed(true) }} title={`${quiverEmpty ? `${item.name}: колчан пуст — для выстрела нужен боеприпас «${ammunition?.unit}»` : ammunition ? `${item.name} ${ammunitionLabel}: ${item.description || item.properties}` : `${item.name}: ${item.description || item.properties}`}${combatActive ? '' : explorationStrikeAvailable ? ` · ${explorationStrikeHint(freeOpeningStrike)}` : ` · ${NO_FOE_HINT}`}`}><CombatIcon id={item.id} kind="weapon" hint={`${item.name} ${item.combat?.kind ?? ''} ${item.combat?.damageType ?? ''}`} /><strong>{item.name}</strong><small>{item.combat?.damage ?? 'атака'} · {item.combat?.normalRange ?? 5} фт{ammunition ? ` · ${ammunitionLabel}` : ''}</small>{ammunition && <em>{ammunition.shots}</em>}<i className="action-cost action">действие</i></button> }) })
   if (activeDeck === 'magic' || (activeDeck === 'all' && spells.length > 0)) deckTiles.push({ id: 'spellbook', section: 'spell', node: <button className="action-tile spellbook-tile" onClick={() => setSpellbookOpen(true)} disabled={tacticalBusy} title={`Открыть книгу заклинаний. ${heroSpellLine}. Весь каталог — отдельной вкладкой внутри`}><CombatIcon id="spellbook" kind="spellbook" hint="книга заклинаний" /><strong>Книга</strong><small>{heroSpellTileLabel(heroSpellTally)}</small></button> })
   const slotFilteredSpells = slotLevelFilter
     ? hotbarSpells.filter((spell) => spell.level > 0 && spell.level <= slotLevelFilter)
@@ -3365,7 +3410,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
   if (combatActive && !truce && (activeDeck === 'all' || activeDeck === 'common')) deckTiles.push({ id: 'propose-parley', cost: 'action', section: 'action', node: <button className="action-tile parley-hotbar" disabled={!canAct || tacticalBusy || narrating || Boolean(state.pendingCheck) || !actionReady} onClick={() => { void onProposeParley('persuasion') }}
     title={canAct && !actionReady ? 'Действие на этом ходу уже потрачено: переговоры станут доступны в следующий ход' : parleyAttempted ? 'Повторный окрик в этом бою идёт с помехой. Тратит действие; отклик решает мораль противника' : 'Проверка Убеждения против серверной СЛ по морали противника. Тратит действие'}
   ><CombatIcon id="parley" kind="action" hint="переговоры перемирие поговорить" /><strong>{parleyAttempted ? 'Переговоры (помеха)' : 'Переговоры'}</strong><small>Убеждение</small><i className="action-cost action">действие</i></button> })
-  if (inDeck('items')) combatItems.filter((item) => item.type !== 'weapon').forEach((item) => deckTiles.push({ id: item.id, cost: 'action', section: 'items', node: <button key={item.id} className={`action-tile item ${combatMode === 'weapon' && selectedItemId === item.id ? 'selected' : ''}`} disabled={!selected || !actionReady || actionsLocked} onClick={() => { setSelectedItemId(item.id); setCombatMode('weapon') }} title={`${item.name} — ${item.description}`}><CombatIcon id={item.id} kind="item" hint={`${item.name} ${item.type} ${item.combat?.kind ?? ''} ${item.combat?.damageType ?? ''}`} /><strong>{item.name}</strong><small>{item.quantity} шт. · {item.combat?.radius ? `радиус ${item.combat.radius} фт` : 'предмет'}</small><i className="action-cost action">действие</i></button> }))
+  if (inDeck('items')) combatItems.filter((item) => item.type !== 'weapon').forEach((item) => deckTiles.push({ id: item.id, cost: 'action', section: 'items', node: <button key={item.id} className={`action-tile item ${combatMode === 'weapon' && selectedItemId === item.id ? 'selected' : ''}`} disabled={!selected || !actionReady || actionsLocked} onClick={() => { chooseWeapon(item.id); setCombatMode('weapon') }} title={`${item.name} — ${item.description}`}><CombatIcon id={item.id} kind="item" hint={`${item.name} ${item.type} ${item.combat?.kind ?? ''} ${item.combat?.damageType ?? ''}`} /><strong>{item.name}</strong><small>{item.quantity} шт. · {item.combat?.radius ? `радиус ${item.combat.radius} фт` : 'предмет'}</small><i className="action-cost action">действие</i></button> }))
   const tileOrderKey = `${turnActorId}:${activeDeck}`
   const savedTileOrder = tileOrder[tileOrderKey] ?? []
   const orderedTiles = savedTileOrder.length
@@ -3611,6 +3656,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
         artUrl={mapArt && scenicBackdrop && (!fortressMap || mapArt.mode === 'map') ? mapArt.url : null}
         artMode={mapArt?.mode}
         lighting={boardLighting}
+        nighttime={(state.weather_by_actor?.[active?.id ?? ''] ?? state.weather)?.phase === 'night'}
         ariaLabel={`Тактическая карта, вид сверху. Колесо меняет масштаб, перетаскивание двигает полотно, двойной клик центрирует. Активный участник: ${activeName}`}
         cells={boardCells}
         cellHints={boardHints}
@@ -3618,6 +3664,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
         movePreview={movePreview}
         effectRenderers={aimingEffectRenderers}
         persistentSpellEffects={persistentSpellEffects}
+        burningGround={burningGround}
         onCancelAiming={spellAiming ? clearPrepared : undefined}
         onConfirmAiming={multiTargetSpell && (missileSpell ? missileCanCast : spellTargetIds.length > 0 && !pendingCommand) ? confirmSpellTargetSelection : undefined}
         targetHint={pointSpellSelected && previewBlastCenter && !areaTargetSelectionActive && (spellAimReason || spellAffectedAllies.length) ? {
@@ -3642,7 +3689,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
           if (areaTargetSelectionActive) return
           const cell = point && state.scene.cells.find((candidate) => candidate.x === point.x && candidate.y === point.y)
           setAimCell(cell?.revealed && (cell.type === 'floor' || cell.type === 'door') ? { x: cell.x, y: cell.y } : null)
-        } : undefined}
+        } : rangedWeaponAiming ? setAimCell : undefined}
         battleLog={animatedBattleLog}
         visualBatch={visualBatch}
         animationActors={animationActors}
@@ -3658,7 +3705,10 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
         levelIndex={sceneLevelIndex}
         onBackgroundActivate={() => { setOpenTokenLabelId(null); setSelectedSceneObjectId(null) }}
         decoration={trajectory && !spellAreaPreviewSelected
-          ? <svg className="projectile-trajectory" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><line x1={trajectory.x1} y1={trajectory.y1} x2={trajectory.x2} y2={trajectory.y2} /></svg>
+          ? <svg className={`projectile-trajectory${trajectory.blockedCell ? ' blocked' : ''}`} viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+            <line x1={trajectory.x1} y1={trajectory.y1} x2={trajectory.x2} y2={trajectory.y2} />
+            {trajectory.blockedCell && <rect x={trajectory.blockedCell.x / columns * 100} y={trajectory.blockedCell.y / rows * 100} width={100 / columns} height={100 / rows} />}
+          </svg>
           : null}
       />
       <div className="map-scale-plate">1 клетка = 5 футов</div>
@@ -4465,6 +4515,10 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
           if (!text) return
           const outcome = await onFreeAction(text, requestKind)
           if (outcome.ok) updateFreeText('')
+          // Вопрос задан — следующая реплика снова действие: иначе заявка
+          // «иду к воротам» уходила ведущему как ещё один вопрос. Обсуждение
+          // с отрядом остаётся включённым: там пишут несколько реплик подряд.
+          if (outcome.ok && requestKind === 'question') setRequestKind('action')
         }}
       >
 

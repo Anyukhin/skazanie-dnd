@@ -96,6 +96,183 @@ pub fn npc_relationship_events_from(command: &Value, state: &Value, npc_id: Opti
     events
 }
 
+/// Можно ли с этим NPC сцены сразиться по правилам: у него есть проверенный
+/// боевой лист и пост на карте — то, без чего `AttackNpc` откажет. Нет листа —
+/// нападение на него идёт командой `AssaultNpc` (план Асстохана, 3.5).
+pub fn npc_combat_sheet_ready(state: &Value, npc_id: &str) -> bool {
+    let id = Value::String(npc_id.to_string());
+    let Some(mechanics) = sk_npc_world::npc_positioning::npc_mechanics_for(state, &id) else { return false };
+    !sk_core::MechanicsSupport::is(mechanics.get("status"), sk_core::MechanicsSupport::RulingOnly) && sk_npc_world::npc_positioning::npc_placement_for(state, &id, None).is_some()
+}
+
+/// Дерутся ли с этим NPC сцены по правилам боя: лист готов
+/// ([`npc_combat_sheet_ready`]) и это не мирное сюжетное лицо сценария
+/// (решение владельца Р11, `sk_scenario::protected_npcs`). Иначе нападение на
+/// него — `AssaultNpc`.
+pub fn npc_fights_by_rules(state: &Value, npc_id: &str) -> bool {
+    npc_combat_sheet_ready(state, npc_id) && !sk_scenario::protected_npcs::scenario_npc_protected(state, npc_id)
+}
+
+/// Отказ правил, если вредное действие задело бы мирное сюжетное лицо (Р11):
+/// огненный шар по тронному залу, брошенная склянка. `None` — среди
+/// задетых таких нет.
+pub fn protected_npc_harm_refusal<E: From<sk_core::RuleError>>(state: &Value, npc_ids: &[String]) -> Option<E> {
+    let id = npc_ids.iter().find(|id| sk_scenario::protected_npcs::scenario_npc_protected(state, id))?;
+    let name = state.get("social").and_then(|social| social.get("npcs")).and_then(Value::as_array).and_then(|npcs| npcs.iter().find(|npc| js::s(npc.get("id")) == *id)).map(|npc| js::s(npc.get("name"))).unwrap_or_default();
+    Some(crate::pause::rule(sk_scenario::protected_npcs::protected_npc_refusal(&name), sk_scenario::protected_npcs::PROTECTED_NPC_CODE))
+}
+
+/// Задетые областью NPC без мирных сюжетных лиц (Р11). Герой получает отказ
+/// ([`protected_npc_harm_refusal`]) — он выбирает, куда целить; ход врага или
+/// союзника под управлением сервера не срывается: мирное лицо из области
+/// просто выпадает.
+pub fn spare_protected_npcs<E: From<sk_core::RuleError>>(state: &Value, actor_id: &str, targets: Vec<sk_npc_world::npc_positioning::NpcTarget>) -> Result<Vec<sk_npc_world::npc_positioning::NpcTarget>, E> {
+    let protected = |target: &sk_npc_world::npc_positioning::NpcTarget| sk_scenario::protected_npcs::scenario_npc_protected(state, &js::string(target.npc.get("id")));
+    if !targets.iter().any(protected) {
+        return Ok(targets);
+    }
+    if crate::core::player_actor(state, Some(&Value::String(actor_id.to_string()))).is_some() {
+        let ids: Vec<String> = targets.iter().map(|target| js::string(target.npc.get("id"))).collect();
+        if let Some(refusal) = protected_npc_harm_refusal(state, &ids) {
+            return Err(refusal);
+        }
+    }
+    Ok(targets.into_iter().filter(|target| !protected(target)).collect())
+}
+
+/// Кто может заметить героя вне боя (план Асстохана, 3.2): видимые отряду NPC
+/// сцены и живые враги на виду — с их пассивным Восприятием. У NPC без листа
+/// оно 10 (`sk_society::free_action_outcome::DEFAULT_PASSIVE_PERCEPTION`).
+pub fn free_action_observers(state: &Value) -> Vec<(String, i64)> {
+    use sk_society::free_action_outcome::DEFAULT_PASSIVE_PERCEPTION;
+    let passive = |actor: Option<&Value>| -> i64 {
+        match actor.filter(|actor| actor.get("abilities").is_some_and(Value::is_object)) {
+            Some(actor) => {
+                let value = crate::checks::saves::passive_perception(Some(actor), Some(state));
+                if value.is_finite() { value.floor() as i64 } else { DEFAULT_PASSIVE_PERCEPTION }
+            }
+            None => DEFAULT_PASSIVE_PERCEPTION,
+        }
+    };
+    let mut observers: Vec<(String, i64)> = Vec::new();
+    // Опись сцены: NPC этого места, видимые отряду и доступные.
+    for npc in crate::scene_view::npcs_here(state) {
+        let id = js::s(npc.get("id"));
+        let vital = sk_npc_world::npc_positioning::npc_vital_for(state, &Value::String(id.clone()));
+        if vital.get("alive").is_some_and(|alive| js::is_false(Some(alive))) {
+            continue;
+        }
+        let sheet = sk_npc_world::npc_positioning::npc_combat_actor_for(state, &Value::String(id.clone()));
+        observers.push((id, passive(sheet.as_ref())));
+    }
+    for enemy in state.get("enemies").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]) {
+        let hp = js::number(enemy.get("hp"));
+        if !is_living_actor(enemy) || is_true(enemy.get("hidden")) || (hp.is_finite() && hp <= 0.0) {
+            continue;
+        }
+        let id = actor_id(enemy);
+        if !id.is_empty() {
+            observers.push((id, passive(Some(enemy))));
+        }
+    }
+    observers
+}
+
+/// СЛ, чтобы спрятаться вне боя: наибольшее пассивное Восприятие тех, кто
+/// может заметить; никого нет — 10.
+pub fn free_action_hide_difficulty(state: &Value) -> i64 {
+    free_action_observers(state).iter().map(|(_, passive)| *passive).max().unwrap_or(sk_society::free_action_outcome::DEFAULT_PASSIVE_PERCEPTION)
+}
+
+/// Вещь сцены, которую можно тайком взять (план Асстохана 3.2, решение
+/// владельца 30 ноября): предмет карты этого места, который авторская улика
+/// объявила переносным (`inspect_portable`). Имя вещи — подпись из данных
+/// сценария, а не слова заявки: игрок не создаёт вещь, назвав её.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SceneTake {
+    pub prop_id: String,
+    pub clue_id: String,
+    /// Подпись предмета с заглавной буквы — имя вещи в сумке.
+    pub label: String,
+    /// Короткое имя, которым предмет называют в заявке.
+    pub alias: String,
+}
+
+impl SceneTake {
+    /// Id украденной вещи: один на предмет сцены, а не на попытку.
+    pub fn item_id(&self) -> String {
+        sk_scenario::campaign_scenario::stolen_clue_item_id(&self.clue_id)
+    }
+}
+
+fn capitalized(value: &str) -> String {
+    let mut chars = value.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
+fn scene_props(state: &Value) -> &[Value] {
+    state.get("scene").and_then(|scene| scene.get("map")).and_then(|map| map.get("props")).and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[])
+}
+
+/// Переносные вещи сцены: по одной на улику, в порядке предметов карты.
+pub fn free_action_scene_takes(state: &Value) -> Vec<SceneTake> {
+    let location_id = sk_scenario::campaign_scenario::scenario_location_id(state);
+    let mut takes: Vec<SceneTake> = Vec::new();
+    for prop in scene_props(state) {
+        let prop_id = js::s(prop.get("id"));
+        let Some(clue) = sk_scenario::campaign_scenario::scenario_inspection_for_prop(state, &location_id, &prop_id) else { continue };
+        let label = js::s(clue.get("label")).trim().to_string();
+        let clue_id = js::s(clue.get("clue_id"));
+        if !is_true(clue.get("portable")) || label.is_empty() || clue_id.is_empty() || takes.iter().any(|take| take.clue_id == clue_id) {
+            continue;
+        }
+        takes.push(SceneTake { prop_id, clue_id, label: capitalized(&label), alias: js::s(clue.get("alias")).trim().to_string() });
+    }
+    takes
+}
+
+/// Переносная вещь сцены по id предмета карты (любого из предметов её улики).
+pub fn free_action_scene_take(state: &Value, prop_id: &str) -> Option<SceneTake> {
+    if !scene_props(state).iter().any(|prop| js::s(prop.get("id")) == prop_id) {
+        return None;
+    }
+    let location_id = sk_scenario::campaign_scenario::scenario_location_id(state);
+    let clue_id = js::s(sk_scenario::campaign_scenario::scenario_inspection_for_prop(state, &location_id, prop_id)?.get("clue_id"));
+    free_action_scene_takes(state).into_iter().find(|take| take.clue_id == clue_id)
+}
+
+/// Предметы карты улики переносной вещи (решение владельца Р19): все, что к
+/// ней ведут (`marked`, после кражи — уже нет), и те, что уходят с карты
+/// вместе с вещью (`removed`): предметы без `blocksMove` — бумаги, свёрток, а
+/// не стол, на котором они лежали. Если вся улика на обстановке — уходит
+/// предмет самой кражи. Порядок карты.
+pub fn free_action_scene_take_props(state: &Value, take: &SceneTake) -> (Vec<String>, Vec<String>) {
+    let location_id = sk_scenario::campaign_scenario::scenario_location_id(state);
+    let of_clue: Vec<&Value> = scene_props(state)
+        .iter()
+        .filter(|prop| {
+            sk_scenario::campaign_scenario::scenario_inspection_for_prop(state, &location_id, &js::s(prop.get("id"))).is_some_and(|clue| js::s(clue.get("clue_id")) == take.clue_id)
+        })
+        .collect();
+    let marked: Vec<String> = of_clue.iter().map(|prop| js::s(prop.get("id"))).collect();
+    let mut removed: Vec<String> = of_clue.iter().filter(|prop| !is_true(prop.get("blocksMove"))).map(|prop| js::s(prop.get("id"))).collect();
+    if removed.is_empty() {
+        removed.push(take.prop_id.clone());
+    }
+    (marked, removed)
+}
+
+/// Вещь уже у кого-то из героев: второй раз её со сцены не взять.
+pub fn free_action_scene_take_owned(state: &Value, take: &SceneTake) -> bool {
+    let item_id = take.item_id();
+    state.get("players").and_then(Value::as_array).is_some_and(|players| {
+        players.iter().any(|player| player.get("inventory").and_then(Value::as_array).is_some_and(|items| items.iter().any(|item| js::s(item.get("id")) == item_id)))
+    })
+}
+
 /// `fenceStanceFor(state, merchantId, item)` (10768): краденое, скупщик ли
 /// торговец, скидка и отказ — одно чтение для проверки и для расчёта.
 pub fn fence_stance_for(state: &Value, merchant_id: Option<&Value>, item: Option<&Value>) -> Value {

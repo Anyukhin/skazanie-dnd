@@ -276,6 +276,29 @@ pub(super) fn parley_settled(state: &mut Value, event: &Event) -> Reduced {
     Ok(())
 }
 
+/// `ScenarioWergildPaid` (Rust, план Асстохана 5.2): вира за Гедрика с
+/// кошелька героя — тем же путём, что взятка: кошелёк, производное героя и
+/// запись в торговом журнале.
+pub(super) fn scenario_wergild_paid(state: &mut Value, event: &Event) -> Reduced {
+    let target = target_of(event);
+    let payload = &event.payload;
+    let currency = sk_economy::merchant_economy::normalize_currency(payload.get("currency_after"));
+    replace_actor(state, &target, |actor| {
+        if let Some(map) = actor.as_object_mut() {
+            map.insert("currency".into(), currency.clone());
+        }
+    });
+    refresh_player_derived_state(state, std::slice::from_ref(&target))?;
+    let entry = Entry::new()
+        .set("type", "wergild")
+        .set("actorId", target_value(event))
+        .opt("npcId", payload.get("npc_id").cloned())
+        .set("amountCp", safe_int(payload.get("paid_cp"), 0))
+        .build();
+    append_economy_log(state, event, entry);
+    Ok(())
+}
+
 /// `NpcBribeOffered` (26803–26811).
 pub(super) fn npc_bribe_offered(state: &mut Value, event: &Event) -> Reduced {
     let target = target_of(event);

@@ -6,7 +6,7 @@ import {
   Swords, Target, Users, Volume2, VolumeX, X, Check, SlidersHorizontal, Store, Wifi, WifiOff, Lock, Shield, Bell, BellOff, Gavel,
 } from 'lucide-react'
 
-import { fetchWithTimeout } from './ai-client'
+import { fetchWithTimeout, subscribeNarrationPreview } from './ai-client'
 import { SERVER_WIDTH_KEY } from './dungeon-map-parts'
 import { PaletteSettingsCard } from './hud-parts'
 import {
@@ -17,13 +17,16 @@ import { chronicleFollowAfterScroll, chronicleMatchesFilter, chronicleMessageTex
 import type { NarrationVoiceMode } from './narration-tts.mjs'
 import { campaignClockLabel, localizedQuestClockLabel } from './desktop-ui.mjs'
 import { journalQuestFocus } from './journal-quests.mjs'
+import { isAutomaticWorldTravel } from './director-decision.mjs'
 import { journalChapterNumber } from './scene-chapter'
+import { BattleRollPlateView, type CombatBeatsView } from './CombatBeats'
+import { battleRollPlate } from './combat-readability'
 import type { AtmosphereSettings } from './atmosphere-audio'
 import type {
   Account, AgentInteraction, AiHealth, AssetPreparationReport, BeastChronicleCard,
   CampaignAiModelOption, CampaignAiSettings, CampaignAiSettingsResponse,
   CampaignMode, CampaignStory, CampaignSummary, EncounterProposal, GameState, LetterChronicleCard, Merchant, Message,
-  OffscreenChronicleCard, Player, ReasoningLevelId, RulesetProfileDescriptor,
+  OffscreenChronicleCard, Player, ReasoningLevelId, RulesetProfileDescriptor, ScenarioChoice,
 } from './types'
 import { useGameSession, type EncounterAssemblyOptions, type ShopAssemblyOptions } from './useGameSession'
 
@@ -322,7 +325,12 @@ export function AgentInteractionCard({ interaction, players, playerId, canContin
   const votedVoters = new Set(Object.keys(interaction.votes).map((actorId) => interaction.voterByActorId?.[actorId] ?? actorId))
   const abstainedVoters = new Set(interaction.abstainedVoterIds ?? [])
   const treaty = Boolean(interaction.scenarioTreaty)
-  const canVote = !resolved && (!treaty || eligibleActors.includes(playerId) && !abstainedVoters.has(voterId ?? playerId))
+  // Решение о развилке сценария, как договор, исполняет сервер: «Продолжить
+  // историю» ему не нужна.
+  const serverExecuted = treaty || Boolean(interaction.scenarioLine)
+  const rosterQuorum = interaction.policy?.quorumMode === 'majority_of_roster'
+  const canVote = !resolved && (!(treaty || rosterQuorum)
+    || interaction.eligibleActorIds?.includes(playerId) && !abstainedVoters.has(voterId ?? playerId))
   return (
     <section className={['agent-interaction', 'agent-interaction--' + interaction.type, resolved ? 'resolved' : ''].join(' ')} aria-label="Групповое решение">
       <div className="agent-interaction__head">
@@ -331,7 +339,9 @@ export function AgentInteractionCard({ interaction, players, playerId, canContin
         <p>{interaction.description}</p>
         <small className="agent-interaction__policy">{treaty
           ? `Для согласия нужно ${quorum} голосов за ${ttlSeconds} с. Без кворума игра продолжится.`
-          : `Один голос на аккаунт · активны ${activeVoters} · отключение = воздержание · автоисход через ${ttlSeconds} с`}</small>
+          : rosterQuorum
+            ? `Нужно ${quorum} голосов за ${ttlSeconds} с. Голоса сохраняются при переподключении.`
+            : `Один голос на аккаунт · активны ${activeVoters} · отключение = воздержание · автоисход через ${ttlSeconds} с`}</small>
       </div>
       {interaction.type === 'roll' ? (
         <button className="agent-roll" onClick={onRoll} disabled={resolved}>
@@ -358,7 +368,29 @@ export function AgentInteractionCard({ interaction, players, playerId, canContin
         })}
       </div>}
       {canVote && interaction.type !== 'roll' && <button className="agent-abstain" onClick={onAbstain}>Воздержаться</button>}
-      {resolved && !treaty && <button className="agent-continue" onClick={onContinue} disabled={!canContinue} title={canContinue ? 'Передать подтверждённое решение Рассказчику' : 'Продолжить может владелец выбранного героя'}><Sparkles size={14} />Продолжить историю: {winner?.label}</button>}
+      {resolved && !serverExecuted && !isAutomaticWorldTravel(interaction) && <button className="agent-continue" onClick={onContinue} disabled={!canContinue} title={canContinue ? 'Передать подтверждённое решение Рассказчику' : 'Продолжить может владелец выбранного героя'}><Sparkles size={14} />Продолжить историю: {winner?.label}</button>}
+    </section>
+  )
+}
+
+/**
+ * Шаг на развилке сценария, который герой может предложить отряду сейчас
+ * («Сломать барьер»). Сервер присылает его, только пока шаг доступен; нажатие
+ * открывает решение отряда — сам исход пишет сервер после голосования.
+ */
+export function ScenarioChoiceCard({ choices, canAct, onChoose }: { choices: ScenarioChoice[]; canAct: boolean; onChoose: (choice: ScenarioChoice) => void }) {
+  return (
+    <section className="agent-interaction agent-interaction--choice" aria-label="Развилка сюжета">
+      <div className="agent-interaction__head">
+        <span><BrainCircuit size={15} />Развилка сюжета</span>
+        <strong>{choices[0]?.label}</strong>
+        <p>{choices[0]?.description}</p>
+      </div>
+      <div className="agent-options">
+        {choices.map((choice) => <button key={choice.id} type="button" onClick={() => onChoose(choice)} disabled={!canAct} title={canAct ? 'Предложить отряду: решают голосованием' : 'Предложить может владелец героя'}>
+          <span>{choice.label}</span><small>Решает отряд голосованием</small>
+        </button>)}
+      </div>
     </section>
   )
 }
@@ -370,6 +402,15 @@ export function stakesTitle(stakes: NonNullable<Message['stakes']>) {
   const both = skill && ability ? `${skill} (${ability})` : name
   const category = stakes.difficulty_category ? DIFFICULTY_LABELS[stakes.difficulty_category] ?? '' : ''
   return `${both} · СЛ ${stakes.difficulty}${category ? ` · ${category}` : ''}`
+}
+
+function ChronicleMessageMeta({ message }: { message: Message }) {
+  return <div className="message-meta">
+    <strong>{message.author}</strong><time>{message.timestamp}</time>
+    {(message.narrationOrigin === 'template' || message.narrationOrigin === 'interrupted') && (
+      <span className="message-origin">Ответ без модели</span>
+    )}
+  </div>
 }
 
 /**
@@ -450,8 +491,53 @@ export function BeastChronicleEntry({ card, timestamp }: { card: BeastChronicleC
   </article>
 }
 
-export function ChatPanel({ messages, isNarrating, interaction, players, typingActorIds, currentPlayerId, canAct, combatActive, suggestedActions, sceneKey, onVote, onAbstain, onRollInteraction, onContinueInteraction, onWhy, onSpeak }: {
-  messages: ReturnType<typeof useGameSession>['state']['messages']; isNarrating: boolean; interaction?: AgentInteraction | null; players: Player[]; typingActorIds: string[]; currentPlayerId: string; canAct: boolean; combatActive: boolean; suggestedActions: Array<{ id: string; text: string }>; sceneKey: string; onVote: (optionId: string) => void; onAbstain: () => void; onRollInteraction: () => void; onContinueInteraction: () => void; onWhy: () => void; onSpeak?: ((text: string) => void) | null
+function ChronicleNarrationPreview({ campaignId, connected, messages, visible }: {
+  campaignId: string; connected: boolean; messages: Message[]; visible: boolean
+}) {
+  const [pending, setPending] = useState(() => new Map<string, string>())
+  const canonicalIds = useMemo(() => new Set(messages.map((message) => message.id)), [messages])
+
+  useEffect(() => {
+    if (!connected) {
+      setPending((current) => current.size ? new Map() : current)
+      return
+    }
+    return subscribeNarrationPreview(campaignId, ({ messageId, phase, text, replayed }) => {
+      if (phase === 'start' || (replayed && phase !== 'streaming')) return
+      setPending((current) => {
+        if (phase === 'aborted' || !text) {
+          if (!current.has(messageId)) return current
+          const next = new Map(current)
+          next.delete(messageId)
+          return next
+        }
+        return current.get(messageId) === text ? current : new Map(current).set(messageId, text)
+      })
+    })
+  }, [campaignId, connected])
+
+  useEffect(() => {
+    setPending((current) => {
+      if (![...current.keys()].some((id) => canonicalIds.has(id))) return current
+      return new Map([...current].filter(([id]) => !canonicalIds.has(id)))
+    })
+  }, [canonicalIds])
+
+  if (!connected || !visible) return null
+  return [...pending].filter(([id]) => !canonicalIds.has(id)).map(([id, text]) => (
+    <article className="message narrator" data-narration-preview key={id}>
+      <div className="message-body">
+        <div className="message-meta"><strong>Рассказчик</strong></div>
+        <p aria-live="polite">{chronicleMessageText(text)}</p>
+      </div>
+    </article>
+  ))
+}
+
+export function ChatPanel({ campaignId, connected, messages, isNarrating, interaction, scenarioChoices, players, typingActorIds, currentPlayerId, canAct, combatActive, suggestedActions, sceneKey, onVote, onAbstain, onRollInteraction, onContinueInteraction, onScenarioChoice, onWhy, onSpeak, combatBeatsFor }: {
+  campaignId: string; connected: boolean; messages: ReturnType<typeof useGameSession>['state']['messages']; isNarrating: boolean; interaction?: AgentInteraction | null; scenarioChoices?: ScenarioChoice[]; players: Player[]; typingActorIds: string[]; currentPlayerId: string; canAct: boolean; combatActive: boolean; suggestedActions: Array<{ id: string; text: string }>; sceneKey: string; onVote: (optionId: string) => void; onAbstain: () => void; onRollInteraction: () => void; onContinueInteraction: () => void; onScenarioChoice?: (choice: ScenarioChoice) => void; onWhy: () => void; onSpeak?: ((text: string) => void) | null
+  /** Записи боя под строкой летописи: плашки бросков и строки по существам (`combatBeatsView`). */
+  combatBeatsFor?: (messageId: string) => CombatBeatsView | null
 }) {
   const endRef = useRef<HTMLDivElement>(null)
   const messagesRef = useRef<HTMLDivElement>(null)
@@ -560,7 +646,8 @@ export function ChatPanel({ messages, isNarrating, interaction, players, typingA
       {/* Групповое решение остаётся рядом с хроникой. Проверка вынесена на карту:
           она относится к текущему действию и не должна раздувать колонку истории. */}
       <div className="chat-interaction-slot">
-        {interaction ? <AgentInteractionCard interaction={interaction} players={players} playerId={currentPlayerId} canContinue={canAct} onVote={onVote} onAbstain={onAbstain} onRoll={onRollInteraction} onContinue={onContinueInteraction} /> : null}
+        {interaction ? <AgentInteractionCard interaction={interaction} players={players} playerId={currentPlayerId} canContinue={canAct} onVote={onVote} onAbstain={onAbstain} onRoll={onRollInteraction} onContinue={onContinueInteraction} />
+          : scenarioChoices?.length && onScenarioChoice ? <ScenarioChoiceCard choices={scenarioChoices} canAct={canAct} onChoose={onScenarioChoice} /> : null}
       </div>
       {/* Подсказки новичку. Закрываются на месте и не возвращаются до смены
           сцены; выключенные настройкой не приходят сюда вовсе. */}
@@ -580,11 +667,19 @@ export function ChatPanel({ messages, isNarrating, interaction, players, typingA
           <LetterChronicleEntry key={message.id} card={message.letter} timestamp={message.timestamp} />
         ) : message.beast ? (
           <BeastChronicleEntry key={message.id} card={message.beast} timestamp={message.timestamp} />
-        ) : (
-          <article key={message.id} className={`message ${message.speaker}`}>
+        ) : (() => {
+          // Ход врагов одной строкой сервера раскладывается по существам из
+          // записей боя; строка одного деятеля остаётся текстом с плашкой броска.
+          // Текст рассказчика (начало боя, критический удар) не заменяется:
+          // строки по существам встают под ним.
+          const beats = message.speaker === 'player' ? null : combatBeatsFor?.(message.id) ?? null
+          const replacesText = Boolean(beats?.replacesText) && message.speaker === 'system'
+          return (
+          <article key={message.id} className={`message ${message.speaker}${beats ? ' with-beats' : ''}`}>
             <div className="message-body">
-              <div className="message-meta"><strong>{message.author}</strong><time>{message.timestamp}</time></div>
-              <p>{chronicleMessageText(message.text)}</p>
+              <ChronicleMessageMeta message={message} />
+              {!replacesText && <p>{chronicleMessageText(message.text)}</p>}
+              {beats?.node}
               {/* Ставки: что проверялось, против какой СЛ и чем грозил провал.
                   Сервер считал их и раньше, но игрок их не видел. */}
               {message.stakes?.difficulty != null && (
@@ -612,7 +707,9 @@ export function ChatPanel({ messages, isNarrating, interaction, players, typingA
               )}
             </div>
           </article>
-        ))}
+          )
+        })())}
+        <ChronicleNarrationPreview key={campaignId} campaignId={campaignId} connected={connected} messages={messages} visible={chronicleMatchesFilter('narrator', filter)} />
         {typingActorIds.length > 0 && <div className="typing player-typing"><span /><span /><span /> {typingActorIds.map((actorId) => players.find((player) => player.id === actorId)?.character ?? actorId).join(', ')} формулирует намерение…</div>}
         {isNarrating && <div className="typing"><span /><span /><span /> Рассказчик меняет мир…</div>}
         <div ref={endRef} />
@@ -775,7 +872,7 @@ export function JournalView({ state, onAbandonQuest, onAcceptQuest, questBusy = 
           {state.messages.map((message, index) => (
             <article className={`journal-entry ${message.speaker}`} key={message.id}>
               <div className="journal-marker">{message.speaker === 'narrator' ? <Sparkles size={15} /> : index + 1}</div>
-              <div><div className="message-meta"><strong>{message.author}</strong><time>{message.timestamp}</time></div><p>{message.text}</p>
+              <div><ChronicleMessageMeta message={message} /><p>{message.text}</p>
               {message.roll && <span className={`compact-roll ${message.roll.success ? 'success' : ''}`}><Dices size={14} />{message.roll.label}: <b>{message.roll.total}</b></span>}</div>
             </article>
           ))}
@@ -783,7 +880,8 @@ export function JournalView({ state, onAbandonQuest, onAcceptQuest, questBusy = 
             <header><Swords size={15} /><strong>Боевая хроника</strong><span>{battleLog.length}</span></header>
             {battleLog.map((event) => <article className="combat-journal-entry" key={event.id}>
               <i>{event.round ?? event.sceneTurn ?? '·'}</i>
-              <div><small>{event.type === 'attack' ? 'Атака' : event.type === 'move' ? 'Перемещение' : event.type === 'turn-end' ? 'ХОД' : event.type === 'npc-item' ? 'СНАРЯЖЕНИЕ' : event.type.startsWith('death-save') || event.type === 'hero-stabilized' ? 'Судьба героя' : event.type.startsWith('concentration-') ? 'Концентрация' : 'Бой'}</small><p>{battleEventText(state, event)}</p></div>
+              <div><small>{event.type === 'attack' ? 'Атака' : event.type === 'move' ? 'Перемещение' : event.type === 'turn-end' ? 'ХОД' : event.type === 'npc-item' ? 'СНАРЯЖЕНИЕ' : event.type.startsWith('death-save') || event.type === 'hero-stabilized' ? 'Судьба героя' : event.type.startsWith('concentration-') ? 'Концентрация' : 'Бой'}</small><p>{battleEventText(state, event)}</p>
+                {(() => { const plate = battleRollPlate(event); return plate ? <BattleRollPlateView plate={plate} /> : null })()}</div>
             </article>)}
           </section>}
         </div>

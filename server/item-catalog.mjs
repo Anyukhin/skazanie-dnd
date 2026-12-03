@@ -207,6 +207,8 @@ const SHOP_IDS = new Set([
   'srd_5_2_1:material-circle-of-death-500gp',
   'srd_5_2_1:material-summon-fiend-600gp',
   'srd_5_2_1:material-diamond-dust-100gp',
+  // Р13 (решение владельца 30 ноября 2026): жемчужина для «Опознания».
+  'srd_5_2_1:material-pearl-100gp',
 ])
 
 /**
@@ -1314,6 +1316,16 @@ const SPELL_MATERIAL_COMPONENTS = [
     sourceUrls: ['https://www.dnd.su/spells/39-greater-restoration/', 'https://www.dnd.su/spells/129-stoneskin/'],
     stackable: true,
   },
+  // Р13: компонент «Опознания» в D&D 2014. Заклинание её не расходует; перо
+  // совы цены не имеет и входит в ту же запись. Поведение — в Rust
+  // (`sk-items` `item_catalog/tables.rs`), здесь запись для клиента и
+  // инструментов контента.
+  {
+    id: 'pearl-100gp', spellIds: ['identify'], kind: 'pearl', costCp: 10_000,
+    name: 'Жемчужина',
+    description: 'Жемчужина стоимостью не менее 100 зм с пером совы — материальный компонент заклинания «Опознание»; заклинание её не расходует.',
+    sourceUrl: 'https://www.dnd.su/spells/210-identify/',
+  },
 ].map(spellMaterialEntry)
 
 const MAGIC_ITEMS = [
@@ -1819,8 +1831,8 @@ const ENTRIES = [
   ...MAGIC_ITEMS,
 ].map((entry) => ({ ...entry, ...lootMetadata(entry) }))
 
-if (ENTRIES.length !== 145) {
-  throw new Error(`Item catalog manifest must contain 145 entries, got ${ENTRIES.length}`)
+if (ENTRIES.length !== 146) {
+  throw new Error(`Item catalog manifest must contain 146 entries, got ${ENTRIES.length}`)
 }
 
 {

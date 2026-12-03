@@ -135,7 +135,7 @@ fn unsupported_fields_traits_and_spells_are_refused() {
     assert!(with("traits", json!([{ "id": "instant-victory", "name": "Победа" }])).message.contains("не исполняется планировщиком"));
     let action = valid["action_profiles"][0].clone();
     assert!(with("action_profiles", json!([action.clone(), action])).message.contains("повторяющийся id"));
-    let spells = json!({ "ability": "int", "save_dc": 15, "attack_bonus": 7, "spells": [{ "id": "detect-magic", "uses": 1 }] });
+    let spells = json!({ "ability": "int", "save_dc": 15, "attack_bonus": 7, "spells": [{ "id": "fly", "uses": 1 }] });
     assert!(with("spellcasting", spells).message.contains("не имеет исполнимой серверной механики"));
     assert_eq!(m::safe_authored_npc_mechanics(Some(&json!({ "profile_id": "broken" }))), None);
     assert_eq!(m::safe_authored_npc_mechanics(None), None);

@@ -109,6 +109,12 @@ type PhysicalAnimationCue =
   | {
       kind: 'impact'
       targetId: string
+      /** Участник подтверждённого события урона, если присутствует в проекции. */
+      sourceActorId?: string
+      /** Публичная клетка источника в момент события или центр области. */
+      from?: BoardPoint
+      /** `from` обозначает центр клетки области, а не anchor актёра. */
+      fromIsAreaCenter?: boolean
       amount: number | null
       tone: 'damage' | 'healing' | 'miss'
       damageType?: string
@@ -265,9 +271,9 @@ export function shouldDeferDefeat(
   activeCue: CombatAnimationCue | undefined,
   pendingCues: readonly CombatAnimationCue[],
 ): boolean {
-  if (activeCue?.kind === 'death' && activeCue.targetId === actorId) return false
+  if ((activeCue?.kind === 'death' || activeCue?.kind === 'condition') && activeCue.targetId === actorId) return false
   const sequence = activeCue ? [activeCue, ...pendingCues] : pendingCues
-  return sequence.some((cue) => (cue.kind === 'strike' || cue.kind === 'impact' || cue.kind === 'death') && cue.targetId === actorId)
+  return sequence.some((cue) => (cue.kind === 'strike' || cue.kind === 'impact' || cue.kind === 'death' || cue.kind === 'condition') && cue.targetId === actorId)
 }
 
 /** Не держим больше старых эффектов, чем игрок ещё способен связать с ходом. */
@@ -905,6 +911,7 @@ export function combatAnimationCuesFromEvents(
   const consumedDamage = new Set<GameEvent>()
   const spellCastByCommand = new Map<string, GameEvent>()
   const areaCommands = new Set<string>()
+  const areaOriginsByCommand = new Map<string, BoardPoint>()
   const teleportMovesByCommand = new Map<string, GameEvent>()
   const spellTargetOutcomesByCommand = new Map<string, Record<string, AttackOutcome>>()
   const enervationRepeatCommands = new Set<string>()
@@ -912,6 +919,22 @@ export function combatAnimationCuesFromEvents(
   const hailBurstByCommand = new Map<string, GameEvent[]>()
   const projectileCountByCommand = new Map<string, number>()
   for (const event of events) {
+    if (event.command_id && event.event_type === 'SpellAreaCreated') {
+      const effect = event.payload?.effect && typeof event.payload.effect === 'object'
+        ? event.payload.effect as Record<string, unknown>
+        : event.payload ?? {}
+      const center = point(effect.center)
+      if (center) areaOriginsByCommand.set(String(event.command_id), center)
+    }
+    if (event.command_id && event.event_type === 'SpellCast') {
+      const payload = event.payload ?? {}
+      const isArea = payload.area_shape != null || payload.area_origin != null
+        || payload.radius_feet != null || payload.area_side_feet != null || payload.area_geometry_version != null
+      if (isArea) {
+        const center = point(payload.center) ?? point(payload.to)
+        if (center && !areaOriginsByCommand.has(String(event.command_id))) areaOriginsByCommand.set(String(event.command_id), center)
+      }
+    }
     const confirmedProjectiles = Math.floor(Number(event.payload?.projectile_count))
     if (event.command_id && Number.isFinite(confirmedProjectiles) && confirmedProjectiles > 0) {
       const commandId = String(event.command_id)
@@ -1220,10 +1243,16 @@ export function combatAnimationCuesFromEvents(
       }
       if (!targetId) continue
       const amount = safeAmount(payload.applied_amount)
+      const areaOrigin = event.command_id ? areaOriginsByCommand.get(String(event.command_id)) : undefined
+      const eventOrigin = point(payload.from) ?? point(payload.origin)
+      const from = areaOrigin ?? eventOrigin
       cues.push({
         id: eventId(event),
         kind: 'impact',
         targetId,
+        ...(actorId ? { sourceActorId: actorId } : {}),
+        ...(from ? { from } : {}),
+        ...(areaOrigin ? { fromIsAreaCenter: true } : {}),
         amount,
         tone: 'damage',
         damageType: String(payload.damage_type ?? '') || undefined,
@@ -1520,10 +1549,14 @@ export function combatAnimationCuesFromBattleLog(
     }
     if (event.type === 'spell-damage' && event.spellId === 'magic-missile' && event.blocked === true) continue
     if (event.type === 'spell-damage' && event.targetId) {
+      const from = event.area ? { x: event.area.x, y: event.area.y } : event.from
       cues.push({
         id: String(event.id),
         kind: 'impact',
         targetId: event.targetId,
+        ...(event.actorId ? { sourceActorId: event.actorId } : {}),
+        ...(from ? { from } : {}),
+        ...(event.area ? { fromIsAreaCenter: true } : {}),
         amount: safeAmount(event.damage),
         tone: 'damage',
         damageType: event.damageType,

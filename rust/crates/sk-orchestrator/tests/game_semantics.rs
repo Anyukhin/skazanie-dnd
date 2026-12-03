@@ -103,7 +103,7 @@ fn setup() -> Setup {
         }),
         Box::new(|| "2026-08-01T10:00:00.000Z".to_string()),
     );
-    let rules = Arc::new(RefCell::new(RulesEngine { dice: Box::new(ServiceDice::new(dice)), uuid: Box::new(sk_core::hash::uuid_v4) }));
+    let rules = Arc::new(RefCell::new(RulesEngine { dice: Box::new(ServiceDice::new(dice)), uuid: Box::new(sk_core::hash::uuid_v4), terrain_marks: false }));
     let traces = Arc::new(FileTraceStore::new(temp_dir()).expect("трассы"));
     Setup { journal, rules, traces }
 }

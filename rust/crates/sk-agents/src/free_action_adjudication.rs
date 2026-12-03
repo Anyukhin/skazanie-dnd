@@ -1098,7 +1098,7 @@ fn word_stem(value: &str) -> String {
     word
 }
 
-fn mentions_reference(value: &str, values: &[String]) -> bool {
+pub(crate) fn mentions_reference(value: &str, values: &[String]) -> bool {
     let message = normalized_words(value);
     let stems: Vec<String> = message.iter().map(|word| word_stem(word)).collect();
     values.iter().any(|candidate| {
@@ -1123,11 +1123,11 @@ fn current_social_actors_from(state: &Value, social: Option<&Value>) -> Vec<Valu
         .collect()
 }
 
-fn current_social_actors(state: &Value) -> Vec<Value> {
+pub(crate) fn current_social_actors(state: &Value) -> Vec<Value> {
     current_social_actors_from(state, prop(Some(state), "social"))
 }
 
-fn reference_names(actor: &Value) -> Vec<String> {
+pub(crate) fn reference_names(actor: &Value) -> Vec<String> {
     let actor = Some(actor);
     let mut values: Vec<Option<&Value>> = ["id", "name", "character", "label", "role"].iter().map(|key| prop(actor, key)).collect();
     values.extend(arr(prop(actor, "aliases")).iter().map(Some));

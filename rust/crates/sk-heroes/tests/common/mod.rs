@@ -82,10 +82,18 @@ fn args_of(case: &Value) -> Args {
 pub fn check(source: &str, mut run: impl FnMut(&str, &Args) -> Outcome) -> usize {
     let cases = cases(source);
     let mut failures: Vec<String> = Vec::new();
+    // Намеренная правка поведения: `SK_FIXTURE_DUMP=<файл>` сохраняет ответы
+    // Rust разошедшихся случаев (`индекс\t{"value"|"error": …}`) — ими эталон
+    // правится данными (`rust/AGENTS.md` §1).
+    let mut dump: Vec<String> = Vec::new();
     for (index, case) in cases.iter().enumerate() {
         let name = case["fn"].as_str().unwrap_or_default();
         let args = args_of(case);
         let actual = run(name, &args);
+        let dumped = match &actual {
+            Ok(value) => serde_json::json!({ "value": value.clone().unwrap_or_else(|| Value::String(UNDEFINED.into())) }),
+            Err(error) => serde_json::json!({ "error": { "name": error.name, "code": error.code, "message": error.message, "runtime": error.runtime } }),
+        };
         let mismatch = match (case.get("error"), actual) {
             (Some(expected), Err(actual)) => {
                 let same_kind = expected["name"].as_str() == Some(actual.name.as_str())
@@ -108,11 +116,17 @@ pub fn check(source: &str, mut run: impl FnMut(&str, &Args) -> Outcome) -> usize
                 }
             }
         };
+        if mismatch.is_some() {
+            dump.push(format!("{index}\t{}", js::stringify(&dumped)));
+        }
         if let Some(mismatch) = mismatch {
             let shown_args = js::stringify(&case["args"]);
             let shown_args: String = shown_args.chars().take(600).collect();
             failures.push(format!("#{index} {name}({shown_args}):\n  {mismatch}"));
         }
+    }
+    if let Ok(path) = std::env::var("SK_FIXTURE_DUMP") {
+        let _ = std::fs::write(path, dump.join("\n"));
     }
     assert!(
         failures.is_empty(),

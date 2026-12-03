@@ -9,7 +9,9 @@
 mod common;
 
 pub mod campaign_stories;
+pub mod free_action_outcome;
 pub mod law_and_order;
+pub mod npc_assault;
 pub mod parley;
 pub mod post_commit_coordinator;
 pub mod quest_consequences;

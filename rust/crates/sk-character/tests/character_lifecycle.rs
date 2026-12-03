@@ -115,6 +115,7 @@ fn fixture_matches_js() {
     let cases = fixture["cases"].as_array().expect("случаи");
     assert!(cases.len() > 5_000, "мало случаев: {}", cases.len());
     let mut failures = Vec::new();
+    let mut dump: Vec<String> = Vec::new();
     for (index, case) in cases.iter().enumerate() {
         let name = case["fn"].as_str().expect("имя");
         let args: Vec<Option<Value>> = case["args"].as_array().expect("аргументы").iter().map(|arg| resolve(fixture, arg)).collect();
@@ -133,6 +134,19 @@ fn fixture_matches_js() {
                 }
             }
         };
+        // Намеренная правка поведения: `SK_FIXTURE_DUMP=<файл>` сохраняет
+        // ответы Rust разошедшихся случаев — ими эталон правится данными;
+        // `SK_FIXTURE_DUMP_CASES=1,2` добавляет названные случаи и без
+        // расхождения — для сверки прежних и новых данных.
+        let named = std::env::var("SK_FIXTURE_DUMP_CASES").is_ok_and(|list| list.split(',').any(|item| item.trim() == index.to_string()));
+        if !ok || named {
+            let dumped = match &outcome {
+                Ok(Some(value)) => json!({ "value": value }),
+                Ok(None) => json!({ "undefined": true }),
+                Err(error) => json!({ "error": { "name": error.name, "code": error.code, "message": error.message } }),
+            };
+            dump.push(format!("{index}\t{}", js::stringify(&dumped)));
+        }
         if !ok {
             failures.push(format!(
                 "#{index} {name}: ожидалось {}, получено {}",
@@ -144,6 +158,9 @@ fn fixture_matches_js() {
                 }
             ));
         }
+    }
+    if let Ok(path) = std::env::var("SK_FIXTURE_DUMP") {
+        let _ = std::fs::write(path, dump.join("\n"));
     }
     let mut by_fn = std::collections::BTreeMap::<String, usize>::new();
     for failure in &failures {

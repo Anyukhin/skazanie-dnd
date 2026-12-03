@@ -89,7 +89,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -107,8 +107,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -132,13 +132,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -558,7 +558,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -576,8 +576,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -601,13 +601,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -732,7 +732,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -750,8 +750,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -775,13 +775,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -906,7 +906,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -924,8 +924,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -949,13 +949,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -1422,7 +1422,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -1440,8 +1440,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -1465,13 +1465,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -1596,7 +1596,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -1614,8 +1614,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -1639,13 +1639,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -1770,7 +1770,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -1788,8 +1788,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -1813,13 +1813,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -2286,7 +2286,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -2304,8 +2304,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -2329,13 +2329,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -2460,7 +2460,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -2478,8 +2478,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -2503,13 +2503,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -2634,7 +2634,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -2652,8 +2652,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -2677,13 +2677,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -3150,7 +3150,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -3168,8 +3168,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -3193,13 +3193,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -3324,7 +3324,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -3342,8 +3342,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -3367,13 +3367,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -3498,7 +3498,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -3516,8 +3516,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -3541,13 +3541,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -3840,7 +3840,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -3858,8 +3858,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -3883,13 +3883,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -4015,7 +4015,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -4033,8 +4033,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -4058,13 +4058,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -4190,7 +4190,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -4208,8 +4208,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -4233,13 +4233,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -4541,7 +4541,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -4559,8 +4559,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -4584,13 +4584,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -5081,7 +5081,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -5099,8 +5099,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -5124,13 +5124,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -5231,7 +5231,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -5249,8 +5249,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -5274,13 +5274,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -5447,7 +5447,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -5465,8 +5465,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -5490,13 +5490,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -5619,7 +5619,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -5637,8 +5637,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -5662,13 +5662,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -5787,7 +5787,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -5805,8 +5805,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -5830,13 +5830,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -5960,7 +5960,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -5978,8 +5978,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -6003,13 +6003,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -6130,7 +6130,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -6148,8 +6148,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -6173,13 +6173,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -6306,7 +6306,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -6324,8 +6324,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -6349,13 +6349,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -6502,7 +6502,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -6520,8 +6520,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -6545,13 +6545,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -6917,7 +6917,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -6935,8 +6935,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -6960,13 +6960,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -7131,7 +7131,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -7149,8 +7149,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -7174,13 +7174,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -7272,7 +7272,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -7290,8 +7290,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -7315,13 +7315,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -7522,7 +7522,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -7540,8 +7540,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -7565,13 +7565,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -8165,7 +8165,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -8183,8 +8183,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -8208,13 +8208,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -8337,7 +8337,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -8355,8 +8355,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -8380,13 +8380,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -8510,7 +8510,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -8528,8 +8528,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -8553,13 +8553,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -9175,7 +9175,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -9193,8 +9193,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -9218,13 +9218,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -9457,7 +9457,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -9475,8 +9475,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -9500,13 +9500,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -9699,7 +9699,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -9717,8 +9717,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -9742,13 +9742,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -9873,7 +9873,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -9891,8 +9891,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -9916,13 +9916,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -10489,8 +10489,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -10514,13 +10514,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -10718,8 +10718,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -10743,13 +10743,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -10900,7 +10900,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 257
+       "overrides": 260
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -10918,8 +10918,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -10943,13 +10943,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -11183,7 +11183,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 316,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -11201,8 +11201,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -11226,13 +11226,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -12337,7 +12337,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -12355,8 +12355,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -12380,13 +12380,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -12514,7 +12514,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -12532,8 +12532,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -12557,13 +12557,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -12691,7 +12691,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -12709,8 +12709,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -12734,13 +12734,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -12868,7 +12868,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -12886,8 +12886,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -12911,13 +12911,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -13076,7 +13076,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -13094,8 +13094,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -13119,13 +13119,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -13323,7 +13323,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -13341,8 +13341,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -13366,13 +13366,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -13733,7 +13733,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -13751,8 +13751,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -13776,13 +13776,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -13910,7 +13910,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -13928,8 +13928,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -13953,13 +13953,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -14209,7 +14209,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -14227,8 +14227,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -14252,13 +14252,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -14496,7 +14496,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -14514,8 +14514,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -14539,13 +14539,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -14670,7 +14670,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -14688,8 +14688,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -14713,13 +14713,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -14845,7 +14845,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -14863,8 +14863,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -14888,13 +14888,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -15059,7 +15059,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -15077,8 +15077,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -15102,13 +15102,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -15346,7 +15346,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -15364,8 +15364,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": []
      },
@@ -15689,7 +15689,7 @@
     "error": {
      "name": "ContentIntegrityError",
      "code": "COVERAGE_MATRIX_COUNT_MISMATCH",
-     "message": "Coverage count mismatch for equipment: expected 144, runtime 145",
+     "message": "Coverage count mismatch for equipment: expected 144, runtime 146",
      "details": {}
     }
    }
@@ -15706,7 +15706,7 @@
       "expected_count"
      ],
      "action": "set",
-     "value": "145"
+     "value": "146"
     }
    ],
    "outcome": {
@@ -15759,7 +15759,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -15777,8 +15777,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -15802,13 +15802,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -15887,7 +15887,7 @@
     "error": {
      "name": "ContentIntegrityError",
      "code": "COVERAGE_MATRIX_COUNT_MISMATCH",
-     "message": "Coverage count mismatch for equipment: expected undefined, runtime 145",
+     "message": "Coverage count mismatch for equipment: expected undefined, runtime 146",
      "details": {}
     }
    }
@@ -15957,7 +15957,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -15975,8 +15975,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -16000,13 +16000,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -16131,7 +16131,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -16149,8 +16149,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -16174,13 +16174,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -16305,7 +16305,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -16323,8 +16323,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -16348,13 +16348,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -16545,7 +16545,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -16563,8 +16563,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -16588,13 +16588,13 @@
        {
         "id": "monsters",
         "coverage": "complete",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "complete",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -16711,7 +16711,7 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 258
+       "overrides": 261
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
@@ -16729,8 +16729,8 @@
        }
       },
       "item_catalog": {
-       "entries": 145,
-       "shop_entries": 50
+       "entries": 146,
+       "shop_entries": 51
       },
       "coverage": [
        {
@@ -16748,13 +16748,13 @@
        {
         "id": "monsters",
         "coverage": "partial",
-        "count": 50,
+        "count": 51,
         "mandatory_for_release": true
        },
        {
         "id": "equipment",
         "coverage": "partial",
-        "count": 145,
+        "count": 146,
         "mandatory_for_release": true
        },
        {
@@ -17324,7 +17324,7 @@
    "integrity": {
     "ok": true,
     "artifacts": 23,
-    "assets": 3638,
+    "assets": 3640,
     "rule_pack": {
      "ruleset_id": "srd_5_2_1",
      "pack_id": "srd_5_2_1",
@@ -17368,7 +17368,7 @@
      "classes": 12,
      "subclasses": 114,
      "actions": 340,
-     "overrides": 258
+     "overrides": 261
     },
     "character_creation_catalogs": {
      "dnd_5e_2014": {
@@ -17386,8 +17386,8 @@
      }
     },
     "item_catalog": {
-     "entries": 145,
-     "shop_entries": 50
+     "entries": 146,
+     "shop_entries": 51
     },
     "coverage": [
      {
@@ -17411,13 +17411,13 @@
      {
       "id": "monsters",
       "coverage": "partial",
-      "count": 50,
+      "count": 51,
       "mandatory_for_release": true
      },
      {
       "id": "equipment",
       "coverage": "partial",
-      "count": 145,
+      "count": 146,
       "mandatory_for_release": true
      },
      {

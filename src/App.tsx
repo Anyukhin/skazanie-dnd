@@ -60,6 +60,8 @@ import { PartyPage } from './PartyPage'
 import { MobileTabBar, type MobilePane } from './MobileTabBar'
 import { LeaveLocationPicker, SceneTransitionBanner, sceneTransitionNotice, type SceneTransitionNotice } from './SceneTransitionOverlay'
 import { sceneChapter } from './scene-chapter'
+import { combatBeatsView } from './CombatBeats'
+import { useCombatChronicleLinks } from './useCombatChronicle'
 import { doorDirectionFromActor, doorOverlayCells, localizedQuestClockLabel, selectedAttackForecast, shouldAutoOpenCampaignModal } from './desktop-ui.mjs'
 import { boardMapArtForTheme, resolveSceneTheme, sceneIllustrationForTheme, type SceneArt, type SceneVisualTheme } from './scene-art'
 import {
@@ -85,6 +87,9 @@ import {
   visibleNpcStance,
   type ConfirmedLevelUp,
 } from './player-experience'
+
+/** Пустой журнал боя одной ссылкой: иначе `?? []` давал бы новый массив на каждый рендер. */
+const NO_BATTLE_LOG: BattleEvent[] = []
 
 // Торговли здесь нет намеренно: она открывается модальным окном поверх комнаты,
 // а не отдельным разделом. Второго пути к ней быть не должно.
@@ -406,8 +411,21 @@ function SceneHeader({ title, location, objective, turn, chapter, illustration, 
   // Готовой картинки у локации может и не быть — это норма, а не ошибка.
   // Поэтому изображение грузится незаметно и проявляется только после
   // `onLoad`: пока его нет, шапка выглядит ровно как раньше.
-  const [locationArtReady, setLocationArtReady] = useState(false)
-  useEffect(() => { setLocationArtReady(false) }, [locationArtUrl])
+  const [cachedLocationArt, setCachedLocationArt] = useState('')
+  const [loadedLocationArt, setLoadedLocationArt] = useState('')
+  useEffect(() => {
+    if (!scenicBackdrop || !locationArtUrl) return
+    const controller = new AbortController()
+    void fetch(`${locationArtUrl}?availability=1`, { cache: 'no-store', signal: controller.signal })
+      .then(async response => response.ok ? await response.json() as { available: boolean } : null)
+      .then(result => {
+        if (!controller.signal.aborted) setCachedLocationArt(result?.available ? locationArtUrl : '')
+      })
+      .catch(error => {
+        if (!controller.signal.aborted) console.warn('Не удалось проверить иллюстрацию локации:', error)
+      })
+    return () => controller.abort()
+  }, [locationArtUrl, scenicBackdrop])
   const objectiveRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (!objectiveExpanded) return
@@ -424,13 +442,13 @@ function SceneHeader({ title, location, objective, turn, chapter, illustration, 
         {/* Иллюстрация самого места ложится поверх библиотечной подложки в тот
             же кадр: рамка и затемнение у них общие — шапка остаётся одной
             карточкой, а не обрастает вторым блоком. */}
-        {locationArtUrl && <img
-          className={`scene-location-art ${locationArtReady ? 'ready' : ''}`}
+        {locationArtUrl && cachedLocationArt === locationArtUrl && <img
+          className={`scene-location-art ${loadedLocationArt === locationArtUrl ? 'ready' : ''}`}
           src={locationArtUrl}
           alt=""
           decoding="async"
-          onLoad={() => setLocationArtReady(true)}
-          onError={() => setLocationArtReady(false)}
+          onLoad={() => setLoadedLocationArt(locationArtUrl)}
+          onError={() => setLoadedLocationArt('')}
         />}
       </span>}
       {/* Подписи у иллюстрации нет: она печатала ровно то же `location`, что
@@ -859,11 +877,15 @@ function pendingCheckKey(check: Pick<PendingCheck, 'check_id' | 'playerId' | 'ac
 function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; onAccountRefresh: () => Promise<Account | null>; onLogout: () => void }) {
   // Сервер отозвал живой поток (аудит PR #131, LIVE-01/02): один раз сверяем
   // аккаунт. Завершённый вход вернёт `user: null`, и откроется экран входа.
-  const gameSession = useGameSession({ accountId: account.id, onAccessRevoked: onAccountRefresh })
+  const gameSession = useGameSession({
+    accountId: account.id,
+    initialCampaignIds: account.role === 'admin' ? undefined : new Set(account.campaignMemberships?.map(membership => membership.campaignId)),
+    onAccessRevoked: onAccountRefresh,
+  })
   const { confirmPendingAction, cancelPendingAction } = gameSession
   const { advanceAdventure, directorBusy } = gameSession
   const { pendingTacticalCommand, retryPendingTacticalCommand } = gameSession
-  const { state, combatVisualBatch, connectionState, tacticalBusy, tacticalError, merchantBusy, merchantError, directorError, merchantView, merchantNarration, clearTacticalError, submitAction, rollPendingCheck, cancelPendingCheck, rollFreeDie, voteAgentInteraction, abstainAgentInteraction, rollAgentInteraction, continueAgentInteraction, startCombat, attackNpc, startRest, spendHitPointDie, completeRest, movePlayer, attackEnemy, throwAreaItem, castSpell, useCombatAction, setSpellBonusPreference, setReactionPreference, changeWeapon, operateDoor, operateSceneObject, captiveAction, lootContainer, beastAction, resolveGuardEncounter, proposeParley, settleParley, openTavernDiceRound, answerTavernDiceRound, leaveTavernDiceRound, orderTavernDrink, sendLetter, receiveNpcBlessing, useLevelTransition, finishMapTurn, resolveHeroDeath, equipItem, useItem, transferItem, chooseDialogueOption, attuneItem, activateItem, importCharacter, applyPilotBuild, levelUpCharacter, switchCampaign, loadMerchant, bargainWithMerchant, buyFromMerchant, sellToMerchant, appraiseWithMerchant, purchaseMerchantService, assembleMerchant, assembleEncounter, moveMerchant, setMerchantAvailability, updatePlayer, updateWorld } = gameSession
+  const { state, combatVisualBatch, connectionState, tacticalBusy, tacticalError, merchantBusy, merchantError, directorError, merchantView, merchantNarration, clearTacticalError, submitAction, rollPendingCheck, cancelPendingCheck, rollFreeDie, voteAgentInteraction, abstainAgentInteraction, rollAgentInteraction, continueAgentInteraction, startCombat, attackNpc, startRest, spendHitPointDie, completeRest, movePlayer, attackEnemy, throwAreaItem, castSpell, useCombatAction, setSpellBonusPreference, setReactionPreference, changeWeapon, operateDoor, operateSceneObject, captiveAction, lootContainer, beastAction, resolveGuardEncounter, proposeParley, settleParley, openTavernDiceRound, answerTavernDiceRound, leaveTavernDiceRound, orderTavernDrink, sendLetter, receiveNpcBlessing, useLevelTransition, finishMapTurn, resolveHeroDeath, equipItem, useItem, transferItem, chooseDialogueOption, proposeScenarioChoice, resolveNpcPromise, attuneItem, activateItem, importCharacter, applyPilotBuild, levelUpCharacter, switchCampaign, loadMerchant, bargainWithMerchant, buyFromMerchant, sellToMerchant, appraiseWithMerchant, purchaseMerchantService, assembleMerchant, assembleEncounter, moveMerchant, setMerchantAvailability, updatePlayer, updateWorld } = gameSession
   const [checkDiceScene, setCheckDiceScene] = useState<PendingCheckDiceScene | null>(null)
   const checkDiceSceneRef = useRef<PendingCheckDiceScene | null>(null)
   const checkDiceTimerRef = useRef<number | null>(null)
@@ -1042,14 +1064,14 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
     [sceneLocationKey, sceneTheme],
   )
   // Иллюстрация локации отдаётся **только из кеша кампании**: во время игры
-  // картинки не генерируются, их готовит ведущий заранее. Нет в кеше — сервер
-  // честно отвечает 404, и шапка остаётся с библиотечной подложкой.
+  // картинки не генерируются, их готовит ведущий заранее. Шапка проверяет
+  // наличие картинки в кеше, чтобы запрашивать только подготовленный файл.
   //
   // Старые сцены могут не иметь канонического location_id. Для них запасной
   // источник иллюстрации — текущая точка карты мира.
   const locationArtId = state.scene.location_id ?? state.worldMap?.currentLocationId ?? ''
   const locationArtUrl = locationArtId
-    ? `/api/campaigns/${state.sessionCode}/locations/${encodeURIComponent(locationArtId)}/illustration`
+    ? `/api/campaigns/${encodeURIComponent(state.sessionCode)}/locations/${encodeURIComponent(locationArtId)}/illustration`
     : ''
   const joinAttempted = useRef(false)
   const isAdmin = account.role === 'admin'
@@ -1111,6 +1133,14 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
   const turnActorId = currentTurnActorId(state)
   const turnActorIds = currentTurnActorIds(state)
   const combatActive = combatTurnActive(state)
+  // Записи боя под строками летописи: плашки бросков и ход врагов по существам.
+  const combatChronicleLinks = useCombatChronicleLinks(state.sessionCode, state.messages, state.battleLog ?? NO_BATTLE_LOG)
+  const combatBeatsFor = (messageId: string) => {
+    const eventIds = combatChronicleLinks.get(messageId)
+    if (!eventIds?.length) return null
+    const wanted = new Set(eventIds)
+    return combatBeatsView(state, (state.battleLog ?? []).filter((event) => wanted.has(event.id)))
+  }
   const alertActorName = partyPlayers.find((player) => player.id === turnActorId)?.character ?? 'герой'
   const turnAlertCursor = useRef({ sessionCode: state.sessionCode, actorId: turnActorId })
 
@@ -1887,11 +1917,11 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
             narrating={state.isNarrating}
             foreignTurn={combatActive && !canControlHero && !canControlSummon ? { turnName: turnActorName, heroName: activePlayer.character } : null}
             playerHud={<PlayerHud player={hudHero} combatActive={combatActive} status={heroStatusByHero[(hudHero).id]} hazards={((state.mechanics as { hazards?: Record<string, Array<{ id: string; label?: string; severity?: string; description?: string }>> } | undefined)?.hazards?.[(hudHero).id] ?? [])} onCharacter={() => openHeroEditor((hudHero).id)} onInventory={() => navigate('inventory')} />}
-            statusContent={<><SceneHeader {...state.scene} chapter={state.adventure?.chapter ?? 1} illustration={sceneIllustration} illustrationKey={sceneLocationKey} locationArtUrl={locationArtUrl} scenicBackdrop={scenicBackdrop} wantedSigns={state.law?.signs ?? []} weather={state.weather_by_actor?.[activePlayer.id] ?? state.weather} combat={combatActive}><PartyQuestHud state={state} /></SceneHeader>{roomHeaderBar}</>}
+            statusContent={<><SceneHeader {...state.scene} chapter={state.adventure?.chapter ?? 1} illustration={sceneIllustration} illustrationKey={sceneLocationKey} locationArtUrl={locationArtUrl} scenicBackdrop={scenicBackdrop} wantedSigns={state.law?.signs ?? []} weather={state.weather_by_actor?.[activePlayer.id] ?? state.weather} combat={combatActive}><PartyQuestHud state={state} onResolvePromise={isAdmin ? (heroId, promiseId, status) => { void resolveNpcPromise(heroId, promiseId, status) } : undefined} /></SceneHeader>{roomHeaderBar}</>}
             chronicleStatus={roomHeaderBar}
             freeRoll={combatActive ? undefined : <DiceTray key={state.sessionCode} panel latestRoll={state.lastDiceRoll} onRoll={(sides) => rollFreeDie(activePlayer.id, sides)} />}
           >
-            <ChatPanel messages={state.messages} isNarrating={state.isNarrating} interaction={state.agentInteraction} players={partyPlayers} typingActorIds={visibleTypingActorIds} currentPlayerId={activePlayer.id} canAct={canAct} combatActive={combatActive} suggestedActions={actionHints} sceneKey={`${state.scene.location}|${state.scene.title}`} onVote={(optionId) => voteAgentInteraction(activePlayer.id, optionId)} onAbstain={() => { void abstainAgentInteraction(activePlayer.id) }} onRollInteraction={() => { void rollAgentInteraction(activePlayer.id) }} onContinueInteraction={() => { void continueSceneInteraction() }} onWhy={() => { void submitAction('/why', activePlayer.id) }} onSpeak={voiceSupported && voiceMode !== 'off' ? (text) => speakNarration(text, narrationVoice) : null} />
+            <ChatPanel campaignId={state.sessionCode} connected={connectionState === 'connected'} messages={state.messages} isNarrating={state.isNarrating} interaction={state.agentInteraction} scenarioChoices={state.scenario_choices} players={partyPlayers} typingActorIds={visibleTypingActorIds} currentPlayerId={activePlayer.id} canAct={canAct} combatActive={combatActive} suggestedActions={actionHints} sceneKey={`${state.scene.location}|${state.scene.title}`} onVote={(optionId) => voteAgentInteraction(activePlayer.id, optionId)} onAbstain={() => { void abstainAgentInteraction(activePlayer.id) }} onRollInteraction={() => { void rollAgentInteraction(activePlayer.id) }} onContinueInteraction={() => { void continueSceneInteraction() }} onScenarioChoice={(choice) => { void proposeScenarioChoice(activePlayer.id, choice.line_id, choice.choice) }} onWhy={() => { void submitAction('/why', activePlayer.id) }} onSpeak={voiceSupported && voiceMode !== 'off' ? (text) => speakNarration(text, narrationVoice) : null} combatBeatsFor={combatBeatsFor} />
           </DungeonMap>
         </div>}
         {view === 'world-map' && <WorldMapView state={state} busy={travelBlocked} onTravel={(action) => {
@@ -2099,7 +2129,7 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
 function App() {
   const auth = useAuth()
   if (!auth.user) return <AuthScreen loading={auth.loading} error={auth.error} setupRequired={auth.setupRequired} onLogin={auth.login} onRegister={auth.register} onSetupAdmin={auth.setupAdmin} />
-  return <GameApp account={auth.user} onAccountRefresh={auth.refresh} onLogout={auth.logout} />
+  return <GameApp key={auth.user.id} account={auth.user} onAccountRefresh={auth.refresh} onLogout={auth.logout} />
 }
 
 export default App

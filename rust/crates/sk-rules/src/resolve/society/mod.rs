@@ -4,9 +4,11 @@
 //!
 //! Здесь же — общие помощники веток общества.
 
+pub mod assault;
 pub mod beasts;
 pub mod blessings;
 pub mod captives;
+pub mod free_action;
 pub mod law;
 pub mod letters;
 pub mod loot;

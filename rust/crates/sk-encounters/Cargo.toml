@@ -16,6 +16,9 @@ sk-economy = { path = "../sk-economy" }
 sk-combat-base = { path = "../sk-combat-base" }
 sk-combat-content = { path = "../sk-combat-content" }
 sk-geometry = { path = "../sk-geometry" }
+# Встречи по месту (`encounter_assembler::place_table`): вариант и число
+# существ выбирают кости сервера.
+sk-dice.workspace = true
 # Контекст агентов (`agent_context`): настилы карты, режим кампании и
 # замысел без скрытых историй.
 sk-map-core = { path = "../sk-map-core" }

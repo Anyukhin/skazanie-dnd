@@ -13,7 +13,7 @@ use serde_json::{json, Map, Value};
 use sk_core::{hash, js, re, text as jstext};
 use sk_economy::merchant_economy::merchant_is_at_location;
 use sk_economy::scene_commerce::normalize_scene_shop_intent;
-use sk_economy::shop_assembler::{assemble_shop, ShopAssemblyError};
+use sk_economy::shop_assembler::{assemble_shop_with_staples, ShopAssemblyError};
 use sk_story::campaign_loop_policy::plan_server_travel;
 
 use crate::adventure_director::{create_scene_transition, head16, nullish, prop, strict_equal, DirectorError};
@@ -316,7 +316,11 @@ pub fn build_director_transition_commands(input: DirectorTransitionInput<'_>) ->
     travel_options.insert("idempotencyKey".into(), json!(fingerprint));
     let travel = plan_server_travel(state, &Value::Object(travel_options));
     let duration = js::number(travel.get("duration_minutes"));
-    let travel_minutes = if duration.is_nan() { 0.0 } else { duration.max(0.0) };
+    let travel_minutes = if let Some(route_ids) = prop(input.scene_args, "travel_route").and_then(Value::as_array) {
+        let destination = prop(provisional_scene, "location_id").and_then(Value::as_str).unwrap_or_default();
+        sk_story::campaign_loop_policy::checked_world_route_minutes(state, route_ids, destination)
+            .ok_or_else(|| DirectorTransitionError::new("Путь к выбранной точке сейчас закрыт", "PARTY_TRAVEL_UNAVAILABLE"))? as f64
+    } else if duration.is_nan() { 0.0 } else { duration.max(0.0) };
     let kind = scene_kind(input.scene_args, &provisional);
     let normalized_shop_intent = commerce_for_scene(normalize_scene_shop_intent(input.shop_intent, input.scene_args), kind);
     let mut canonical = plain(input.scene_args).cloned().unwrap_or_default();
@@ -409,7 +413,9 @@ pub fn build_director_transition_commands(input: DirectorTransitionInput<'_>) ->
         if let Some(budget) = normalized_shop_intent.get("budget_cp") {
             shop_input.insert("budget_cp".into(), budget.clone());
         }
-        shop_proposal = assemble_shop(Some(&Value::Object(shop_input)))?;
+        // Постоянный товар места сценария (Р13: жемчужина для «Опознания»).
+        let staples = sk_scenario::campaign_scenario::scenario_shop_staples(state, prop(transition_scene, "location_id").and_then(Value::as_str).unwrap_or_default());
+        shop_proposal = assemble_shop_with_staples(Some(&Value::Object(shop_input)), &staples)?;
         commands.push(json!({
             "command_type": "CreateMerchant",
             "merchant": lifecycle_merchant_from_proposal(shop_proposal.get("merchant")),

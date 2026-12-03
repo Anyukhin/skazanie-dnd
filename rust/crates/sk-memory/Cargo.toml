@@ -11,3 +11,4 @@ serde_json.workspace = true
 thiserror.workspace = true
 sk-core.workspace = true
 sk-society = { path = "../sk-society" }
+sk-scenario = { path = "../sk-scenario" }

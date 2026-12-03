@@ -11,6 +11,7 @@ export type Message = {
   author: string
   text: string
   timestamp: string
+  narrationOrigin?: 'model' | 'template' | 'interrupted'
   roll?: { roll_id?: string; value: number; modifier: number; total: number; difficulty?: number; label: string; success: boolean; ability?: string | null; actor_id?: string }
   /** Ставки хода: что проверялось, против какой СЛ и чем грозил провал. */
   stakes?: { skill?: string; ability?: string; difficulty?: number; difficulty_category?: string; on_failure?: string }
@@ -161,10 +162,19 @@ export type PartyDecisionPolicy = {
   policyVersion: string
   voterScope: 'account' | 'hero'
   decisionTtlMs: number
-  quorumMode: 'majority_of_active_voters'
-  disconnectAction: 'abstain'
-  expiryResolution: 'plurality_first_option'
+  quorumMode: 'majority_of_active_voters' | 'majority_of_roster'
+  disconnectAction: 'abstain' | 'retain'
+  expiryResolution: 'plurality_first_option' | 'cancel_without_majority'
   visibility: 'party'
+}
+
+/** Шаг на развилке сценария, доступный герою-зрителю (`scenario_choices`). */
+export type ScenarioChoice = {
+  id: string
+  line_id: string
+  choice: string
+  label: string
+  description: string
 }
 
 export type AgentInteraction = {
@@ -192,6 +202,8 @@ export type AgentInteraction = {
   questAbandonment?: { schemaVersion: 1; questId: string }
   questAcceptance?: { schemaVersion: 1; questId: string }
   scenarioTreaty?: { schemaVersion: 1; actorId: string }
+  /** Решение отряда о шаге на развилке сценария (слом барьера Древа). Исполняет сервер. */
+  scenarioLine?: { schemaVersion: 1; actorId: string; lineId: string; choice: string }
   resolutionPrompt: string
   createdAt: number
   expiresAt?: number
@@ -1919,6 +1931,12 @@ export type GameState = {
    */
   scene_dialogues?: Record<string, SceneDialogue>
   /**
+   * Сценарные решения, которые герой-зритель может предложить отряду сейчас
+   * («Сломать барьер»). Сервер присылает ключ, только пока действие доступно;
+   * условия и судьба линии сюда не входят.
+   */
+  scenario_choices?: ScenarioChoice[]
+  /**
    * Ходы мира за спиной отряда. Ветка одинакова у игрока и у ведущего: «Пока
    * вас не было…» — монтаж для всего стола.
    */
@@ -2874,6 +2892,10 @@ export type GameMechanics = Record<string, unknown> & {
     recovery_minutes_remaining?: number
   }>
   concentration?: Record<string, { effect_id?: string; source_rule_ids?: string[] }>
+  /** Следы стихий на карте (этап Г2): игроку — только открытые клетки текущей карты. */
+  terrain_marks?: import('./terrain-marks').TerrainMark[]
+  /** Мировые часы: по ним гаснет горение следа вне боя. */
+  world_time?: { elapsed_minutes?: number }
   /** Чужой облик существа (Дикий облик, Превращение): чей и какой. */
   shapes?: Record<string, { form?: { id?: string; name?: string; wild_shape?: boolean } }>
   /** Временные хиты по участникам; у неопознанного врага ключа нет. */
@@ -2988,6 +3010,7 @@ export type AiTurnResult = {
   explanation_url?: string
   idempotent_replay?: boolean
   narration_message_id?: string | null
+  narration_origin?: Message['narrationOrigin']
   turn_consumed?: boolean
   room_version?: number
   agent_trace?: Array<{ agent: string; mode?: string; output?: Record<string, unknown> }>

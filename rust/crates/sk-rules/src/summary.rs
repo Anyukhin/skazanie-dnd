@@ -457,6 +457,30 @@ pub fn event_summary(event: &Value, resolve_name: &dyn Fn(Option<&Value>) -> Opt
             }
         }
         "NpcPocketPicked" => format!("{} незаметно обчищает карман: {}", or_text(actor(), "Герой"), or_text(p("npc_name"), "прохожий")),
+        "NpcAssaulted" => format!("{} набрасывается с кулаками — цель: {}. Боя нет, но свидетели это запомнят", or_text(actor(), "Герой"), or_text(p("npc_name"), "мирный человек")),
+        // Цена провала свободного действия (3.2) — запись ведущего; строка одна
+        // для шума и внимания, чтобы и сводка не выдала, следят ли за местом.
+        "FreeActionCostPaid" => format!("{} срывается, и вокруг поднимается шум", or_text(actor(), "Герой")),
+        // Решение владельца Р19: украденная вещь уходит с карты, а прочитать её
+        // можно в любом месте. Кто унёс вещь, строка не называет.
+        "SceneThingPocketed" => "Вещи больше нет на прежнем месте".to_string(),
+        // Этап Г2: след стихии на карте — косметика, строка называет только вид.
+        "TerrainMarked" => match p("mark").as_ref().and_then(|mark| mark.get("kind")).and_then(Value::as_str) {
+            Some("frost") => "Земля покрывается инеем".to_string(),
+            Some("acid") => "На земле шипит кислота".to_string(),
+            _ if p("mark").as_ref().and_then(|mark| mark.get("burning_cells")).and_then(Value::as_array).is_some_and(|cells| !cells.is_empty()) => "Земля выжжена, трава горит".to_string(),
+            _ => "Земля выжжена".to_string(),
+        },
+        "CarriedThingRead" => format!("{} читает украденное: {}", or_text(actor(), "Герой"), or_text(p("label"), "записи")),
+        // План Асстохана, 4.3: знак мира говорит своим авторским текстом; запись
+        // о громком поступке — только ведущему, без числа счёта.
+        "ScenarioOmenStaged" => or_text(p("text"), "Что-то в округе переменилось"),
+        "ScenarioLoudDeedNoticed" => format!("Громкий поступок замечен людьми: {}", or_text(p("deed"), "поступок")),
+        // План Асстохана, 5.1 и 5.2: исход развилки и условия договора говорят
+        // авторским текстом сценария.
+        "ScenarioLineResolved" => or_text(p("text"), "Судьба линии решена"),
+        "ScenarioTreatyTermsSettled" => or_text(p("text"), "Условия договора приняты"),
+        "ScenarioWergildPaid" => format!("{} вносит виру: {} мм", or_text(actor(), "Герой"), t(&or(p("paid_cp"), None))),
         "NpcPickpocketNoticed" => format!("{} перехватывает чужую руку у своего кармана", or_text(p("npc_name"), "Прохожий")),
         "LegendaryActionUsed" => format!("{} вне очереди: «{}»", or_text(actor(), "Существо"), t(&or(p("name"), p("action_id")))),
         "LegendaryActionsReset" => format!("{} снова полно сил: легендарные действия восстановлены", or_text(target0(), "Существо")),

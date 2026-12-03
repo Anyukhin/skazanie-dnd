@@ -227,6 +227,10 @@ async fn narrate_body(ctx: &mut RouteCtx, user: Value) -> Result<axum::response:
     }
     let request_kind = match raw_kind {
         None if body.get("npc_id").is_some_and(|id| !id.is_null() && id.as_str() != Some("")) => "action",
+        // «Что дальше?», «где тут враги?» без выбранного режима — заявка к
+        // Режиссёру: шаг истории или ответ об опасностях места (план
+        // Асстохана, 4.2). Явно выбранный «Вопрос» остаётся вопросом.
+        None if sk_scenario::director_requests::director_request(&action).is_some() => "action",
         None => infer_request_kind(Some(&Value::String(action.clone()))),
         Some(kind) => normalize_request_kind(Some(kind)),
     };
@@ -425,6 +429,12 @@ async fn turn_body(core: &Rc<GameCore>, turn: &Turn, hub: &NarrationHub, message
     let progress: NarrationProgress = {
         let (hub, transport, campaign, id) = (hub.clone(), transport.clone(), campaign_id.clone(), message_id.to_string());
         Arc::new(move |text: &str, _progress: &Value| {
+            // Рассказ свободной заявки начала заранее не объявляет: кадр
+            // начала уходит вместе с первой проверенной фразой модели.
+            let announced = lock(&transport).started;
+            if !announced && hub.start(&campaign, &id).is_ok() {
+                lock(&transport).started = true;
+            }
             if hub.progress(&campaign, &id, text).is_ok() {
                 lock(&transport).last_progress = text.to_string();
             }
@@ -524,7 +534,7 @@ async fn turn_body(core: &Rc<GameCore>, turn: &Turn, hub: &NarrationHub, message
         }
         match director_resolution {
             Some(resolution) if resolution.get("type").and_then(Value::as_str) == Some("scene_request") => {
-                return execute_director_scene_transition(TransitionInput { core, app, services: &services, campaign_id, room_state: state.clone(), user, action, idempotency_key, resolution }).await;
+                return execute_director_scene_transition(TransitionInput { core, app, services: &services, campaign_id, room_state: state.clone(), user, actor_id: None, action, idempotency_key, resolution }).await;
             }
             Some(resolution) if resolution.get("type").and_then(Value::as_str) == Some("narration") => {
                 return Ok(director_reply(resolution.get("narration").cloned().unwrap_or(Value::Null), empty_effects(), state));
@@ -547,10 +557,30 @@ async fn turn_body(core: &Rc<GameCore>, turn: &Turn, hub: &NarrationHub, message
             let narration = interaction_description(&effects)?;
             return Ok(director_reply(narration, effects, state));
         }
+        // Бой по просьбе и «дальше» живыми словами — шаг Режиссёра (план
+        // Асстохана, 4.2). Уход по маршруту и решение отряда разобраны выше,
+        // нападение с названной целью словарь не узнаёт.
+        // Слом барьера словами (Р17) разбирает оркестратор, не Режиссёр.
+        // Старшее прочтение маршрута — таблица `request_reading`.
+        let route = sk_orchestrator::request_reading::RouteClaims::of(action);
+        let barrier_request = route.pick() == sk_orchestrator::request_reading::ReadingKind::BarrierBreak;
+        if let Some(request) = route.director_request() {
+            if !conversation_only && explicit_npc_id.is_empty() && request_kind == "action" && !authored_dialogue_replay && verified_roll.is_null() {
+                if let Some(result) = crate::director_acts::narrate_director_request(core, app, &services, campaign_id, idempotency_key, action, request, state).await? {
+                    return Ok(result);
+                }
+            }
+        }
         let allowed = crate::director_transition::allowed_actor_ids(app, user, campaign_id).await?;
         let mut patch = Map::new();
         let treaty_voters = crate::access::scenario_treaty_voter_snapshot(app, campaign_id, state, player_id).await?;
         patch.insert("scenarioTreatyVoters".into(), treaty_voters);
+        if barrier_request {
+            let line_voters = crate::access::scenario_line_voter_snapshot(app, campaign_id, state, player_id).await?;
+            if !line_voters.is_null() {
+                patch.insert("scenarioLineVoters".into(), line_voters);
+            }
+        }
         patch.insert("state".into(), state.clone());
         patch.insert("roomVersion".into(), Value::from(room.version));
         patch.insert("campaignId".into(), campaign_value.clone());
@@ -574,8 +604,15 @@ async fn turn_body(core: &Rc<GameCore>, turn: &Turn, hub: &NarrationHub, message
         for key in ["commands", "requestCommands", "commandCapability"] {
             js::delete(&mut fields, key);
         }
-        let input = HandleInput { fields, director_capability: false, on_narration_start: Some(start.clone()), on_narration_progress: Some(progress.clone()) };
-        let mut result = services.game.handle(input).await.map_err(orchestrator_failure)?;
+        let public_narration = !conversation_only && explicit_npc_id.is_empty() && !text::trim_start(action).starts_with('/');
+        let input = HandleInput {
+            fields, director_capability: false,
+            on_narration_start: public_narration.then(|| start.clone()),
+            on_narration_progress: public_narration.then(|| progress.clone()),
+        };
+        let mut result = sk_agents_base::llm_client::with_model_attempt_trace_budget(
+            app.config.ai_turn_timeout_ms, app.config.ai_local_reserve_ms, services.game.handle(input),
+        ).await.map_err(orchestrator_failure)?;
         // Судья свободных действий понял заявку как переход: коммита не было;
         // открывается та же карточка решения отряда, что и у фразы ухода.
         if result.get("free_action_outcome").and_then(Value::as_str) == Some("route_travel") {
@@ -618,6 +655,19 @@ async fn turn_body(core: &Rc<GameCore>, turn: &Turn, hub: &NarrationHub, message
     let journal_key = if private_narration { format!("{idempotency_key}:private:{player_id}") } else { idempotency_key.clone() };
     // Приглашение к броску не является событием истории.
     let check_required = js::truthy(result.get("check")) || js::truthy(result.get("action_proposal"));
+    let narration_origin = if meta_command {
+        None
+    } else {
+        match result.pointer("/verification/origin/source").and_then(Value::as_str) {
+            Some("llm") => Some("model"),
+            Some("template") => {
+                let stopped = matches!(result.pointer("/verification/provider_error").and_then(Value::as_str),
+                    Some("NARRATION_DEADLINE" | "LLM_TIMEOUT" | "LLM_ABORTED" | "LLM_TURN_DEADLINE" | "LLM_ATTEMPT_BUDGET" | "LLM_ATTEMPT_INTERRUPTED"));
+                Some(if stopped { "interrupted" } else { "template" })
+            }
+            _ => None,
+        }
+    };
     let journal_narration_id = (!check_required && !text::trim(&js::s(result.get("narration"))).is_empty()).then(|| narration_message_id(&journal_key));
     let narration_entry = journal_narration_id.as_ref().map(|id| {
         let mut entry = Map::new();
@@ -626,6 +676,9 @@ async fn turn_body(core: &Rc<GameCore>, turn: &Turn, hub: &NarrationHub, message
             entry.insert("text".into(), narration.clone());
         }
         entry.insert("speaker".into(), json!(if meta_command { "system" } else { "narrator" }));
+        if let Some(origin) = narration_origin {
+            entry.insert("narrationOrigin".into(), json!(origin));
+        }
         let author = if meta_command {
             Some(json!("Разбор правил"))
         } else if request_kind == "question" {
@@ -665,18 +718,25 @@ async fn turn_body(core: &Rc<GameCore>, turn: &Turn, hub: &NarrationHub, message
     // Летопись пишется отдельным шагом и всегда.
     let entries: Vec<Value> = [player_entry, narration_entry].into_iter().flatten().collect();
     let journaled = append_room_journal(core, campaign_id, &entries)?;
-    let canonical_narration = match &journal_narration_id {
-        Some(id) => {
-            let written = get(journaled.as_ref().and_then(|room| room.state.as_ref()), "messages").and_then(Value::as_array).and_then(|messages| messages.iter().find(|message| js::string(message.get("id")) == *id)).and_then(|message| message.get("text")).filter(|text| !text.is_null());
-            Some(Value::String(js::string(written.or(result.get("narration")))))
-        }
-        None => result.get("narration").cloned(),
+    let canonical_entry = journal_narration_id.as_ref().and_then(|id| {
+        get(journaled.as_ref().and_then(|room| room.state.as_ref()), "messages")
+            .and_then(Value::as_array)
+            .and_then(|messages| messages.iter().find(|message| js::string(message.get("id")) == *id))
+    });
+    let canonical_narration = if journal_narration_id.is_some() {
+        let written = get(canonical_entry, "text").filter(|text| !text.is_null());
+        Some(Value::String(js::string(written.or(result.get("narration")))))
+    } else {
+        result.get("narration").cloned()
     };
     let mut patch = Map::new();
     patch.insert("request_kind".into(), json!(request_kind));
     patch.insert("narration".into(), canonical_narration.clone().unwrap_or(Value::Null));
     if let Some(id) = &journal_narration_id {
         patch.insert("narration_message_id".into(), Value::String(id.clone()));
+        if let Some(origin) = get(canonical_entry, "narrationOrigin") {
+            patch.insert("narration_origin".into(), origin.clone());
+        }
     }
     if let Some(engine_state) = &authoritative {
         let canonical = journaled.as_ref().and_then(|room| room.state.clone()).or_else(|| projected.as_ref().and_then(|room| room.state.clone())).unwrap_or_else(|| engine_state.clone());

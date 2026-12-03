@@ -160,6 +160,23 @@ fn provenance_free(kind: &str) -> bool {
         || CHARACTER_BUILD_COMMAND_TYPES.contains(&kind)
         || ITEM_LIFECYCLE_COMMAND_TYPES.contains(&kind)
         || CHARACTER_LIFECYCLE_COMMAND_TYPES.contains(&kind)
+        // Rust-команда без эталона JS: нападение на мирного NPC — запись
+        // общества (отношение и деяние), без броска и чисел правил, как
+        // команды `NPC_SOCIAL_COMMAND_TYPES`.
+        || kind == sk_society::npc_assault::ASSAULT_COMMAND_TYPE
+        // Rust-команда без эталона JS: чтение украденной вещи (Р19) — факт
+        // находки, как у записи памяти мира, без броска и чисел правил.
+        || kind == sk_society::free_action_outcome::READ_COMMAND_TYPE
+        // Rust-команда без эталона JS: знак мира на пороге внимания (план
+        // Асстохана, 4.3) — запись сценария без броска, как незнакомец без выдоха.
+        || sk_attention::attention_heard::SCENARIO_OMEN_COMMAND_TYPES.contains(&kind)
+        // Rust-команда без эталона JS: действие на развилке линии (план
+        // Асстохана, 5.1) — исход по состоянию сценария, без броска.
+        || kind == sk_scenario::scenario_lines::LINE_COMMAND_TYPE
+        // Предложение отряду и исполнение решения о развилке (Р17) — запись
+        // решения отряда, без броска.
+        || kind == sk_scenario::scenario_lines::LINE_PROPOSAL_COMMAND_TYPE
+        || kind == sk_scenario::scenario_lines::LINE_DECISION_COMMAND_TYPE
 }
 
 /// Блок 74 (7841–7843): у механического решения есть провенанс.

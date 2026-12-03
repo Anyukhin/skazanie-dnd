@@ -25,16 +25,18 @@ export function continuesOnwardRoute(text, scene, { npcId = '', requestKind = 'a
   return isRouteContinuation(text) && Boolean(pendingOnwardTarget(scene))
 }
 
-/** Именованное нападение и составная заявка остаются обычным действием героя. */
+/**
+ * Короткий путь клиента для четырёх точных фраз. Живые формулировки
+ * («давай подерёмся», «где тут враги», «что дальше») читает сервер: словарь —
+ * `sk_scenario::director_requests`, заявка уходит обычным `/api/narrate`.
+ * Именованное нападение и составная заявка остаются обычным действием героя.
+ */
 export function isEncounterRequest(text, { npcId = '', requestKind = 'action' } = {}) {
   if (npcId || requestKind !== 'action') return false
   return /^(?:мы )?(?:ищем бой|хочу бой|начать бой|начинаем бой)$/u.test(normalizedRequest(text))
 }
 
-/** Это лишь выбор клиентского маршрута. Сервер проверяет происхождение решения. */
-export function isDirectorPartyDecision(interaction) {
-  return interaction?.type === 'vote' && String(interaction?.id ?? '').startsWith('autonomy-')
-}
+export { isDirectorPartyDecision } from './director-decision.mjs'
 
 /**
  * Решение отряда уже принято и ждёт только продолжения. Тогда «продолжим» в

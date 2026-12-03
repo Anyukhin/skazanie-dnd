@@ -17,6 +17,7 @@ fn real_data_passes_every_catalog_check() {
     for file in [
         "data/campaign-scenarios-v1.json",
         "data/campaign-dialogues-v1.json",
+        "data/npc-voices-v1.json",
         "data/authored-location-maps-v1.json",
         "data/campaign-worlds-v1.json",
         "data/backgrounds-srd-5-2-1.json",

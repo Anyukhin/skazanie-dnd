@@ -252,6 +252,9 @@ pub fn journal_entry_at(entry: &Value, now_ms: i64) -> Value {
     stored.insert("timestamp".into(), Value::String(clock_label(now_ms)));
     stored.insert("text".into(), Value::String(text::head(&js::string(field("text")), 2000)));
     stored.insert("turnConsumed".into(), Value::Bool(js::truthy(field("turnConsumed"))));
+    if let Some(origin @ ("model" | "template" | "interrupted")) = field("narrationOrigin").and_then(Value::as_str).filter(|_| speaker == "narrator") {
+        stored.insert("narrationOrigin".into(), Value::String(origin.into()));
+    }
     if js::truthy(field("knowledge_gate")) {
         stored.insert("knowledge_gate".into(), field("knowledge_gate").cloned().unwrap_or(Value::Null));
     }
@@ -329,6 +332,58 @@ fn scenario_treaty_chronicle_entry(event: &Value) -> Option<Value> {
     Some(json!({ "id": format!("treaty-decision:{}", js::s(event.get("event_id"))), "speaker": "narrator", "author": "Рассказчик", "text": text, "turnConsumed": false }))
 }
 
+/// Решение отряда о сломе барьера (Р17): исход линии, отказ отряда, ставший
+/// невозможным шаг или истёкшее без кворума голосование.
+fn scenario_line_chronicle_entry(event: &Value) -> Option<Value> {
+    let payload = &event["payload"];
+    let text = match event["event_type"].as_str() {
+        Some(sk_scenario::line_outcomes::SCENARIO_LINE_RESOLVED_EVENT) if payload.get("party_decision_id").is_some() => payload["text"].as_str()
+            .unwrap_or("Отряд сломал барьер Древа."),
+        Some("PartyDecisionConsumed") if event["house_rule_id"] == sk_scenario::scenario_lines::LINE_DECISION_RULE_ID => match payload["unavailable"].as_str() {
+            Some(reason) => reason,
+            None if payload["resolved_option_id"] == "decline" => "Отряд решил не ломать барьер Древа.",
+            None => return None,
+        },
+        Some("PartyDecisionConsumed") if is_scenario_line_decision(payload) && payload["reason"] == "quorum_not_reached" => "Решение о барьере отменено: отряд не набрал кворум.",
+        _ => return None,
+    };
+    Some(json!({ "id": format!("line-decision:{}", js::s(event.get("event_id"))), "speaker": "narrator", "author": "Рассказчик", "text": text, "turnConsumed": false }))
+}
+
+/// Решение отряда о развилке линии (`propose_scenario_line`).
+fn is_scenario_line_decision(payload: &Value) -> bool {
+    payload["interaction_id"].as_str().is_some_and(|id| id.starts_with("scenario-line-"))
+}
+
+fn travel_decision_chronicle_entry(event: &Value) -> Option<Value> {
+    if event["event_type"] != "PartyDecisionConsumed" || is_scenario_line_decision(&event["payload"]) {
+        return None;
+    }
+    let text = match event["payload"]["reason"].as_str()? {
+        "quorum_not_reached" | "travel_legacy_no_quorum" => "Переход отменён: отряд не набрал кворум.",
+        "travel_invalid_choice" => "Переход отменён: выбранный вариант исчез из решения отряда.",
+        "travel_route_unavailable" => "Переход отменён: путь к выбранной точке закрыт.",
+        "travel_roster_unavailable" => "Переход отменён: участники решения больше не могут его исполнить.",
+        "travel_stayed" => "Отряд решил остаться.",
+        _ => return None,
+    };
+    Some(json!({
+        "id": format!("travel-decision:{}", js::s(event.get("event_id"))),
+        "speaker": "system", "author": "Решение отряда", "text": text, "turnConsumed": false,
+    }))
+}
+
+fn npc_no_target_chronicle_entry(event: &Value) -> Option<Value> {
+    if event["event_type"] != "TurnEnded" || event["payload"]["auto_skip_reason"] != sk_rules::constants::NPC_NO_TARGET_SKIP {
+        return None;
+    }
+    let event_id = event.get("event_id")?.as_str()?;
+    Some(json!({
+        "id": combat_message_id(&format!("npc-no-target:{event_id}")),
+        "speaker": "system", "author": "Система боя", "text": "Враг не нашёл цели.", "turnConsumed": true,
+    }))
+}
+
 /// `journalCandidatesFor(events, journalMessage)` (3372–3381): карточки из
 /// событий (ход мира, почта, зверь, решение отряда, сюжет, контора) и
 /// переданная маршрутом реплика (одна запись или список — `.flat()`).
@@ -340,6 +395,9 @@ pub fn journal_candidates_for(events: &[Value], journal_message: Option<&Value>)
     candidates.extend(events.iter().filter_map(sk_npc_world::beast_taming::beast_chronicle_entry));
     candidates.extend(events.iter().filter_map(sk_character::quest_decisions::quest_decision_chronicle_entry));
     candidates.extend(events.iter().filter_map(scenario_treaty_chronicle_entry));
+    candidates.extend(events.iter().filter_map(scenario_line_chronicle_entry));
+    candidates.extend(events.iter().filter_map(npc_no_target_chronicle_entry));
+    candidates.extend(events.iter().filter_map(travel_decision_chronicle_entry));
     candidates.extend(events.iter().filter_map(sk_society::campaign_stories::campaign_story_chronicle_entry));
     candidates.extend(events.iter().filter_map(|event| sk_world_life::world_offices::office_chronicle_entry(event, &empty)));
     match journal_message {

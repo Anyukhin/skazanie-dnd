@@ -49,6 +49,13 @@ pub fn check_npc_world(v: &mut Validation<'_>) -> Step {
     match sk_npc_world::npc_positioning::validate_npc_world_command(&v.command, v.state, &v.context.json()) {
         Ok(patch) => {
             assign(&mut v.command, patch);
+            // Урон мирному сюжетному лицу (Р11) командой ведущего — тоже отказ:
+            // убить короля посреди сюжета нельзя.
+            if command_type(v) == "HarmNpc" {
+                if let Some(refusal) = crate::society_helpers::protected_npc_harm_refusal(v.state, &[js::s(v.command.get("npc_id"))]) {
+                    return Err(refusal);
+                }
+            }
             Ok(())
         }
         Err(error) => Err(rule(error.message, &error.code)),

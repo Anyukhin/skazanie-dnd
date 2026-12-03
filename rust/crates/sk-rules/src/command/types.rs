@@ -120,8 +120,25 @@ pub static ALLOWED_COMMAND_TYPES: LazyLock<IndexSet<&'static str>> = LazyLock::n
     set.extend(["SetCharacterChoices", "SetSpellSelections", "SetSpellBonusPreference", "SetReactionPreference"]);
     set.extend(["EquipItem", "UseItem", "TransferItem", "AttuneItem", "ActivateItem", "LevelUp", "ImportCharacter", "RollCharacterAbilities", "RollCharacterWealth"]);
     set.extend(["CompleteCampaign", "AdvanceCampaignArc", "ResolveQuestDecision", "ResolveScenarioTreatyDecision"]);
+    set.extend(RUST_ONLY_COMMAND_TYPES);
     set
 });
+
+/// Команды, которых не было в JS: они появились уже на Rust и в эталоне
+/// `ALLOWED_COMMAND_TYPES` JS (`fixtures/core.json`) не значатся.
+pub const RUST_ONLY_COMMAND_TYPES: [&str; 7] = [
+    sk_society::npc_assault::ASSAULT_COMMAND_TYPE,
+    sk_society::free_action_outcome::OUTCOME_COMMAND_TYPE,
+    // Чтение украденной вещи из сумки (решение владельца Р19).
+    sk_society::free_action_outcome::READ_COMMAND_TYPE,
+    // Знак мира на пороге внимания (план Асстохана, 4.3).
+    sk_attention::attention_heard::SCENARIO_OMEN_COMMAND_TYPES[0],
+    // Действие отряда на развилке линии (план Асстохана, 5.1).
+    sk_scenario::scenario_lines::LINE_COMMAND_TYPE,
+    // Предложение отряду решить развилку и исполнение решения (Р17).
+    sk_scenario::scenario_lines::LINE_PROPOSAL_COMMAND_TYPE,
+    sk_scenario::scenario_lines::LINE_DECISION_COMMAND_TYPE,
+];
 
 /// `ALLOWED_COMMAND_TYPES.has(type)`.
 pub fn is_allowed_command_type(command_type: &str) -> bool {
@@ -143,6 +160,16 @@ pub const NEEDS_ACTOR_COMMAND_TYPES: &[&str] = &[
     "ChooseDialogueOption",
     "BargainWithMerchant", "AppraiseItem", "BuyItem", "SellItem", "PurchaseMerchantService",
     "EquipItem", "UseItem", "TransferItem", "AttuneItem", "ActivateItem", "SetCharacterChoices", "SetSpellSelections", "LevelUp", "ImportCharacter",
+    // Rust: нападение на мирного NPC (`sk_society::npc_assault`).
+    "AssaultNpc",
+    // Rust: исход свободного действия (`sk_society::free_action_outcome`).
+    "ApplyFreeActionOutcome",
+    // Rust: чтение украденной вещи из сумки (решение владельца Р19).
+    "ReadCarriedThing",
+    // Rust: действие отряда на развилке линии (`sk_scenario::scenario_lines`).
+    "ResolveScenarioLine",
+    // Rust: предложение отряду решить развилку (решение владельца Р17).
+    "ProposeScenarioLine",
 ];
 
 /// `needsActor(type)`.

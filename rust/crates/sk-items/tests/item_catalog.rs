@@ -96,7 +96,7 @@ fn inventories_match_js() {
 
 const EXPECTED_ATTRIBUTION: &str = "This work includes material from the System Reference Document 5.2.1 (“SRD 5.2.1”) by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.";
 
-const SHOP_PRICES: [(&str, i64); 50] = [
+const SHOP_PRICES: [(&str, i64); 51] = [
     ("srd_5_2_1:dagger", 200),
     ("srd_5_2_1:longsword", 1_500),
     ("srd_5_2_1:longbow", 5_000),
@@ -137,6 +137,8 @@ const SHOP_PRICES: [(&str, i64); 50] = [
     ("srd_5_2_1:material-circle-of-death-500gp", 50_000),
     ("srd_5_2_1:material-summon-fiend-600gp", 60_000),
     ("srd_5_2_1:material-diamond-dust-100gp", 10_000),
+    // Р13: жемчужина для «Опознания», записи JS у неё нет.
+    ("srd_5_2_1:material-pearl-100gp", 10_000),
     ("srd_5_2_1:bagpipes", 3_000),
     ("srd_5_2_1:drum", 600),
     ("srd_5_2_1:dulcimer", 2_500),
@@ -158,13 +160,13 @@ fn sorted(mut values: Vec<String>) -> Vec<String> {
     values
 }
 
-/// Проверки манифеста, которые JS делает при импорте модуля: ровно 145
-/// записей, уникальные id, список снаряжения противника ссылается только на
-/// известные записи.
+/// Проверки манифеста, которые JS делает при импорте модуля: 145 записей JS
+/// и жемчужина Р13, уникальные id, список снаряжения противника ссылается
+/// только на известные записи.
 #[test]
 fn manifest_has_agreed_entries_and_full_provenance() {
     let catalog = m::item_catalog();
-    assert_eq!(catalog.len(), 145);
+    assert_eq!(catalog.len(), 146);
     let mut sections = std::collections::BTreeMap::new();
     for entry in catalog.values() {
         *sections.entry(entry["manifest_section"].as_str().unwrap_or_default().to_string()).or_insert(0) += 1;
@@ -177,7 +179,7 @@ fn manifest_has_agreed_entries_and_full_provenance() {
         ("other-tool", 1),
         ("practical-gear", 23),
         ("spellcasting-component", 24),
-        ("spell-material", 14),
+        ("spell-material", 15),
         ("magic-item", 10),
     ]
     .into_iter()

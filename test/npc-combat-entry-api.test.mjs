@@ -79,9 +79,11 @@ test('обычный игрок начинает бой с видимым NPC ч
   const cookie = sessionCookie(owner)
   assert.ok(cookie)
 
+  // Вольная кампания мира Асстохана: в кампании по сценарию король — мирное
+  // лицо сюжета (решение владельца Р11, `test/protected-npc-api.test.mjs`).
   const created = await request(baseUrl, '/api/campaigns', {
     method: 'POST', cookie,
-    body: { code: SESSION, name: 'NPC combat entry', bootstrap: { partyName: 'Тестовый отряд', worldTemplateId: 'astohan-plains', players: [hero(), { ...hero(), id: 'npc-entry-companion', character: 'Спутник' }] } },
+    body: { code: SESSION, name: 'NPC combat entry', bootstrap: { partyName: 'Тестовый отряд', worldTemplateId: 'astohan-plains', campaignMode: 'persistent', players: [hero(), { ...hero(), id: 'npc-entry-companion', character: 'Спутник' }] } },
   })
   assert.equal(created.status, 201, created.text)
   const initial = await request(baseUrl, `/api/rooms/${SESSION}`, { cookie })

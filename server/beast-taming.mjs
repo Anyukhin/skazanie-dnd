@@ -88,6 +88,8 @@ export const BEAST_TAMING_DIETS = Object.freeze({
   'srd_5_2_1:giant-boar': 'herbivore',
   'srd_5_2_1:ankylosaurus': 'herbivore',
   'srd_5_2_1:hippopotamus': 'herbivore',
+  // Р29: гигантский крокодил — хищник; та же запись, что в Rust (`beast_taming.rs`).
+  'srd_5_2_1:giant-crocodile': 'predator',
 })
 
 export const BEAST_DIETS = Object.freeze(['predator', 'herbivore'])

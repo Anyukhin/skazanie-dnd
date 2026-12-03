@@ -247,7 +247,10 @@ fn bootstrap_matches_js() {
     let cases = section("bootstrap");
     assert!(cases.len() > 150);
     let mut failures = Vec::new();
-    for case in cases {
+    // Намеренная правка поведения: `SK_FIXTURE_DUMP=<файл>` сохраняет состояние
+    // Rust разошедшихся случаев (`индекс\t<json>`) — им эталон правится данными.
+    let mut dump: Vec<String> = Vec::new();
+    for (index, case) in cases.iter().enumerate() {
         let label = js::s(case.get("label"));
         let client = client_of(&case["llm"], true);
         let lore = client_of(&case["lore"], false);
@@ -282,6 +285,7 @@ fn bootstrap_matches_js() {
                                     js::stringify(&case["summary"])
                                 ),
                             };
+                            dump.push(format!("{index}\t{}", js::stringify(&state)));
                             failures.push(format!("{label}: состояние расходится — {detail}"));
                         }
                     }
@@ -294,6 +298,9 @@ fn bootstrap_matches_js() {
                 }
             }
         }
+    }
+    if let Ok(path) = std::env::var("SK_FIXTURE_DUMP") {
+        let _ = std::fs::write(path, dump.join("\n"));
     }
     assert!(failures.is_empty(), "{} из {} случаев:\n{}", failures.len(), cases.len(), failures.join("\n"));
 }

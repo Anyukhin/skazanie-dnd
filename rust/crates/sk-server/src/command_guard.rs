@@ -77,6 +77,11 @@ pub const PLAYER_LETTER_COMMANDS: &[&str] = &sets::COURIER_LETTER_COMMAND_TYPES;
 pub const PLAYER_BLESSING_COMMANDS: &[&str] = &sets::BLESSING_COMMAND_TYPES;
 /// Вариант авторского разговора (`DIALOGUE_COMMAND_TYPE`).
 pub const PLAYER_DIALOGUE_COMMANDS: &[&str] = &[sets::DIALOGUE_COMMAND_TYPE];
+/// Развилка линии сценария (план Асстохана, 5.1; Rust, у JS набора нет).
+/// Игрок только предлагает шаг отряду (решение владельца Р17): исход пишет
+/// сервер, исполняя решённое голосование. Прямой `ResolveScenarioLine` —
+/// ведущему.
+pub const PLAYER_SCENARIO_LINE_COMMANDS: &[&str] = &[sk_scenario::scenario_lines::LINE_PROPOSAL_COMMAND_TYPE];
 /// Жизненный цикл торговца — только отдельный маршрут администратора.
 pub const ADMIN_MERCHANT_LIFECYCLE_COMMANDS: &[&str] = &["CreateMerchant", "ConfigureMerchant", "RestockMerchant", "MoveMerchant", "SetMerchantAvailability"];
 /// Переход сцены — только серверный контур Директора.
@@ -656,6 +661,10 @@ fn cast_spell(mut command: Map<String, Value>, input: &Value) -> GuardResult<Val
     if js::is_true(get(source, "knock_out")) {
         put(&mut command, "knock_out", true);
     }
+    // Ритуал (Р13): только признак, право и метку проверяют правила.
+    if js::is_true(get(source, "as_ritual")) {
+        put(&mut command, "as_ritual", true);
+    }
     Ok(Value::Object(command))
 }
 
@@ -1096,6 +1105,28 @@ pub fn sanitize_player_dialogue_command(caller: &Caller<'_>, state: &Value, inpu
     let mut command = head_of(kind, actor);
     put(&mut command, "npc_id", trimmed(nn(get(source, "npc_id"), get(source, "npcId")), 120));
     put(&mut command, "option_id", trimmed(nn(get(source, "option_id"), get(source, "optionId")), 80));
+    put(&mut command, "server_authoritative", true);
+    put_expected(&mut command, input);
+    Ok(Value::Object(command))
+}
+
+/// Предложение отряду на развилке линии сценария (план Асстохана, 5.1;
+/// решение владельца Р17): из запроса — только линия и выбор; место, просьбу
+/// мага и исход проверяет Rules Engine.
+pub fn sanitize_player_scenario_line_command(caller: &Caller<'_>, state: &Value, input: &Value) -> GuardResult<Value> {
+    let spec = Simple {
+        set: PLAYER_SCENARIO_LINE_COMMANDS,
+        forbidden: "Команда не относится к развилке сюжета",
+        fields: &["line_id", "lineId", "choice"],
+        unknown_prefix: "Команда развилки содержит запрещённые поля",
+        unknown_code: "SCENARIO_LINE_COMMAND_UNKNOWN_FIELD",
+        actor_message: "Решать на развилке можно только своим героем",
+    };
+    let (kind, actor) = simple_checks(&spec, caller, state, input)?;
+    let source = Some(input);
+    let mut command = head_of(kind, actor);
+    put(&mut command, "line_id", trimmed(nn(get(source, "line_id"), get(source, "lineId")), 40));
+    put(&mut command, "choice", trimmed(get(source, "choice"), 40));
     put(&mut command, "server_authoritative", true);
     put_expected(&mut command, input);
     Ok(Value::Object(command))

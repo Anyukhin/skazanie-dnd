@@ -36,6 +36,10 @@ use sk_scene_base::asset_registry::list_assets;
 use sk_tactical::combat_bounds::{combat_bounds_contain, combat_bounds_useful_in, compute_combat_bounds_in};
 use sk_tactical::tactical_map::{Bounds, SIZE_CLASSES};
 
+/// Встречи по месту сценария (план Асстохана, 5.4): таблица места и кости
+/// сервера; запрещённые сценарием типы существ.
+pub mod place_table;
+
 /// `ENCOUNTER_PROPOSAL_VERSION`.
 pub const ENCOUNTER_PROPOSAL_VERSION: &str = "skazanie:encounter-proposal-v1";
 
@@ -143,7 +147,7 @@ fn srd_xp(id: &str) -> i64 {
 }
 
 /// Размеры SRD-профилей: источник площади, а не вход сборщика.
-const SRD_5_2_1_MONSTER_SIZES: [(&str, &str); 50] = [
+const SRD_5_2_1_MONSTER_SIZES: [(&str, &str); 51] = [
     ("srd_5_2_1:goblin-minion", "small"),
     ("srd_5_2_1:goblin-warrior", "small"),
     ("srd_5_2_1:skeleton", "medium"),
@@ -194,7 +198,14 @@ const SRD_5_2_1_MONSTER_SIZES: [(&str, &str); 50] = [
     ("srd_5_2_1:wyvern", "large"),
     ("srd_5_2_1:manticore", "large"),
     ("srd_5_2_1:tough-boss", "medium"),
+    ("srd_5_2_1:giant-crocodile", "huge"),
 ];
+
+/// Существа только для таблиц мест сценария: в случайные темы они не входят,
+/// и `generic` (весь allowlist) их пропускает. Гигантский крокодил (Р29, SRD
+/// 5.2.1, с. 350) — «Морской змей» Озера Двух Отражений; он добавлен после
+/// снятия эталонов JS, и без этого исключения перетасовал бы сборку `generic`.
+pub const SRD_5_2_1_SCENARIO_ONLY: [&str; 1] = ["srd_5_2_1:giant-crocodile"];
 
 /// `SRD_5_2_1_MONSTER_SIZES[id] ?? 'medium'` — метадата площади профиля.
 fn srd_footprint(id: &str) -> Value {
@@ -210,7 +221,8 @@ pub const ENCOUNTER_THEMES: [&str; 13] =
     ["goblinoids", "undead", "beasts", "raiders", "warband", "law", "vermin", "ambush", "crypt", "cave", "wilderness", "cult", "generic"];
 
 /// Темы — состав ростера, а не отдельный бестиарий: каждая перечисляет
-/// подмножество того же allowlist. `generic` — весь allowlist по порядку.
+/// подмножество того же allowlist. `generic` — весь allowlist по порядку,
+/// кроме существ только для сценария ([`SRD_5_2_1_SCENARIO_ONLY`]).
 const THEME_ROSTERS: [(&str, &[&str]); 12] = [
     ("goblinoids", &["srd_5_2_1:goblin-minion", "srd_5_2_1:goblin-warrior", "srd_5_2_1:hobgoblin", "srd_5_2_1:kobold", "srd_5_2_1:bugbear"]),
     ("undead", &["srd_5_2_1:skeleton", "srd_5_2_1:zombie", "srd_5_2_1:ghoul", "srd_5_2_1:minotaur-skeleton", "srd_5_2_1:ogre-zombie"]),
@@ -386,7 +398,9 @@ const THEME_ROSTERS: [(&str, &[&str]); 12] = [
 /// `THEMES[theme]`: состав темы или `None`, если темы нет.
 fn theme_roster(theme: &str) -> Option<Vec<&'static str>> {
     if theme == "generic" {
-        return Some(SRD_5_2_1_MONSTER_ALLOWLIST.as_object().map(|map| map.keys().map(String::as_str).collect()).unwrap_or_default());
+        return Some(
+            SRD_5_2_1_MONSTER_ALLOWLIST.as_object().map(|map| map.keys().map(String::as_str).filter(|id| !SRD_5_2_1_SCENARIO_ONLY.contains(id)).collect()).unwrap_or_default(),
+        );
     }
     THEME_ROSTERS.iter().find(|(key, _)| *key == theme).map(|(_, ids)| ids.to_vec())
 }
@@ -1224,25 +1238,38 @@ pub struct EncounterAssembler;
 impl EncounterAssembler {
     /// `new EncounterAssembler().assemble(input)`.
     pub fn assemble(&self, input: Option<&Value>) -> Result<Value, AssembleFailure> {
-        let validated = validate_input(input)?;
-        let proposal_hash = digest(&format!("{ENCOUNTER_PROPOSAL_VERSION}\u{0}{}", validated.canonical()));
-        // Подрайон выводится из проверенного входа, а не принимается извне:
-        // иначе клетку появления можно было бы подсказать запросом.
-        let bounds = spawn_bounds(&validated.cells, &validated.party);
-        let available = safe_placement_cells(&validated.cells, &validated.party, bounds.as_ref());
-        if available.is_empty() {
-            return Err(EncounterAssemblyError::new("Нет безопасных клеток для размещения противников", "NO_SAFE_PLACEMENT_CELLS").into());
-        }
-        if validated.classic {
-            return assemble_classic(&validated, &proposal_hash, &available);
-        }
-        assemble_srd(&validated, &proposal_hash, &available)
+        assemble_with_exclusions(input, &no_exclusions)
     }
 }
 
 /// `assembleEncounter(input)`.
 pub fn assemble_encounter(input: Option<&Value>) -> Result<Value, AssembleFailure> {
     EncounterAssembler.assemble(input)
+}
+
+/// Прежняя сборка без исключений: ни одна запись не убирается из ростера темы.
+fn no_exclusions(_: &Value) -> bool {
+    false
+}
+
+/// Сборка по теме; записи, которые `excluded` отвергает (по стат-блоку SRD
+/// или записи 2014), не входят в ростер темы
+/// (`place_table::assemble_encounter_excluding`, план 5.4). Без исключений —
+/// прежняя [`EncounterAssembler::assemble`].
+fn assemble_with_exclusions(input: Option<&Value>, excluded: &dyn Fn(&Value) -> bool) -> Result<Value, AssembleFailure> {
+    let validated = validate_input(input)?;
+    let proposal_hash = digest(&format!("{ENCOUNTER_PROPOSAL_VERSION}\u{0}{}", validated.canonical()));
+    // Подрайон выводится из проверенного входа, а не принимается извне:
+    // иначе клетку появления можно было бы подсказать запросом.
+    let bounds = spawn_bounds(&validated.cells, &validated.party);
+    let available = safe_placement_cells(&validated.cells, &validated.party, bounds.as_ref());
+    if available.is_empty() {
+        return Err(EncounterAssemblyError::new("Нет безопасных клеток для размещения противников", "NO_SAFE_PLACEMENT_CELLS").into());
+    }
+    if validated.classic {
+        return assemble_classic(&validated, &proposal_hash, &available, excluded);
+    }
+    assemble_srd(&validated, &proposal_hash, &available, excluded)
 }
 
 fn is_no_safe_placement(error: &EncounterAssemblyError) -> bool {
@@ -1263,7 +1290,7 @@ fn with_placements(prototypes: Vec<Value>, placements: &[(i64, i64)]) -> Vec<Val
         .collect()
 }
 
-fn assemble_srd(validated: &Validated, proposal_hash: &str, available: &[&Cell]) -> Result<Value, AssembleFailure> {
+fn assemble_srd(validated: &Validated, proposal_hash: &str, available: &[&Cell], excluded: &dyn Fn(&Value) -> bool) -> Result<Value, AssembleFailure> {
     let srd_budget: i64 = validated.party.iter().map(|member| XP_BUDGET_PER_CHARACTER[(member.level - 1) as usize][srd_difficulty(validated.difficulty)]).sum();
     // Умножение — единственное отличие смертельного тира от high, и оно
     // серверное: таблица SRD остаётся нетронутой.
@@ -1272,7 +1299,8 @@ fn assemble_srd(validated: &Validated, proposal_hash: &str, available: &[&Cell])
         .maximum_creatures
         .min(ENCOUNTER_ASSEMBLER_LIMITS.maximum_creatures_per_character * validated.party.len())
         .min(available.len());
-    let roster = theme_roster(validated.theme).unwrap_or_default();
+    let mut roster = theme_roster(validated.theme).unwrap_or_default();
+    roster.retain(|id| srd_block(id).is_none_or(|block| !excluded(block)));
     let mut allocation = spend_budget(&roster, budget_xp, quantity_cap, proposal_hash);
     if allocation.stat_block_ids.is_empty() {
         return Err(EncounterAssemblyError::new("Бюджет не позволяет собрать столкновение выбранной темы", "BUDGET_CANNOT_FUND_ENCOUNTER").into());
@@ -1342,11 +1370,23 @@ fn roster_for(records: &[Value], validated: &Validated, proposal_hash: &str, qua
     select_encounter_roster(RosterRequest { records, party_levels: &levels, difficulty: validated.difficulty, seed: Some(&seed), maximum_creatures: Some(&maximum) })
 }
 
-fn assemble_classic(validated: &Validated, proposal_hash: &str, available: &[&Cell]) -> Result<Value, AssembleFailure> {
+/// Кандидаты MM14 из той же темы, по которой собирается встреча.
+pub fn classic_theme_roster(theme: &str) -> Result<&'static [Value], AssembleFailure> {
     let by_theme = CLASSIC_BY_THEME.as_ref().map_err(|error| AssembleFailure::Content(error.clone()))?;
+    Ok(by_theme.get(theme).map(Vec::as_slice).unwrap_or(&[]))
+}
+
+fn assemble_classic(validated: &Validated, proposal_hash: &str, available: &[&Cell], excluded: &dyn Fn(&Value) -> bool) -> Result<Value, AssembleFailure> {
+    let theme_records = classic_theme_roster(validated.theme)?;
+    let kept: Vec<Value>;
+    let records: &[Value] = if theme_records.iter().any(excluded) {
+        kept = theme_records.iter().filter(|record| !excluded(record)).cloned().collect();
+        &kept
+    } else {
+        theme_records
+    };
     let content = default_dndsu_2014_content().map_err(|error| AssembleFailure::Content(error.to_string()))?;
     let quantity_cap = ENCOUNTER_ASSEMBLER_LIMITS.maximum_creatures.min(validated.party.len() * 2).min(available.len());
-    let records = by_theme.get(validated.theme).map(Vec::as_slice).unwrap_or(&[]);
     let mut selection = roster_for(records, validated, proposal_hash, quantity_cap)?;
     let proposal_id = format!("encounter-proposal-{}", &proposal_hash[..24]);
     let build = |selected: &[Value]| -> Result<Vec<Value>, AssembleFailure> {

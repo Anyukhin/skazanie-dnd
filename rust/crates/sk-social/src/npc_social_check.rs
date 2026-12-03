@@ -184,11 +184,21 @@ fn string_param(params: &Value, key: &str) -> String {
 /// `params` — `{ state, npcId, heroId, message, turnId, bribeTierId,
 /// bribeReferenceCp }`, как в JS.
 pub fn build_npc_social_check_policy(params: &Value) -> Option<Value> {
+    let message = get(Some(or_empty(params)), "message").unwrap_or(&Value::Null);
+    let skill = classify_npc_social_check(message)?;
+    policy_for_skill(params, skill, None)
+}
+
+/// Тело [`build_npc_social_check_policy`] для уже известного навыка.
+/// `named_bribe_cp` — сумма, названная в реплике (план Асстохана, 3.4,
+/// `social_words`): под Убеждение она — сама взятка, и ступень (сдвиг СЛ)
+/// меряется ею, а не словами фразы; без названной суммы политика та же, что
+/// у JS.
+pub(crate) fn policy_for_skill(params: &Value, skill: &'static str, named_bribe_cp: Option<i64>) -> Option<Value> {
     let params = or_empty(params);
     let source = Some(params);
     let state = or_empty(get(source, "state").unwrap_or(empty()));
     let message = get(source, "message").unwrap_or(&Value::Null);
-    let skill = classify_npc_social_check(message)?;
     let social = ensure_npc_social_state(&element(get(Some(state), "social")), state, &Value::Null);
     let npc_id = string_param(params, "npcId");
     let persisted = array(social.get("npcs")).iter().find(|npc| is_str(npc.get("id"), &npc_id))?;
@@ -208,7 +218,22 @@ pub fn build_npc_social_check_policy(params: &Value) -> Option<Value> {
         let requested = get(source, "bribeTierId");
         let tier_id = if js::truthy(requested) { element(requested) } else { Value::String(classify_bribe_tier(message).to_string()) };
         let reference = get(source, "bribeReferenceCp").cloned().unwrap_or_else(|| Value::from(0));
-        bribe_tier_by_id(&tier_id, &reference)
+        match named_bribe_cp {
+            None => bribe_tier_by_id(&tier_id, &reference),
+            // Названная сумма — сама взятка, и ступень меряется ею, а не словами:
+            // наибольшая ступень, чья сумма от опорной не больше названной. Меньше
+            // нижней ступени — мелочь: монеты отданы, но СЛ не сдвигается.
+            Some(amount) => {
+                let amount = amount.max(0);
+                let mut tier = sk_society::underworld::bribe_tier_amounts(&reference)
+                    .into_iter()
+                    .filter(|tier| js::number(tier.get("amount_cp")) <= amount as f64)
+                    .last()
+                    .unwrap_or_else(|| json!({ "id": "token", "label": "мелочь", "share_bps": 0, "dc_shift": 0 }));
+                js::assign(&mut tier, json!({ "amount_cp": amount }));
+                Some(tier)
+            }
+        }
     } else {
         None
     };

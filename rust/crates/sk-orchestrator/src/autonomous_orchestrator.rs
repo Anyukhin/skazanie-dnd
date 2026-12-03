@@ -33,10 +33,15 @@ use sk_agents::free_action_adjudication::{
     free_action_resolution_policy, free_action_success_promise, harmless_free_action_reading, has_recognized_free_action_approach, impossible_manual_feat_refusal, interpret_free_action, loot_approach_destination, mundane_action_outcome, passage_destination_place, previous_failed_attempt, resolve_corpse_search,
     resolve_exploration_command, resolve_hazard_contact, resolve_inventory_transfer, resolve_pickpocket, roleplay_speech_reading, situation_fingerprint, stakes_for, unavailable_hazard_contact_reason, verify_means, FreeActionError, MundaneContext, FREE_ACTION_RESOLUTION_POLICY_VERSION, SKILL_LABELS_RU,
 };
+use sk_agents::hostile_words::{assault_narration, fight_narration, HOSTILE_ASSAULT_KIND, HOSTILE_FIGHT_KIND};
+use sk_agents::free_action_outcomes as outcomes;
 use sk_agents::lore_author::LoreAuthor;
+use sk_agents::nearest_check::{nearest_check_reading, plain_answer_for, refine_pattern_reading, PlainAnswerContext};
 use sk_agents::narrator::{Narrator, RenderOptions};
 use sk_agents::player_request_router::unknown_destination_reply;
+use sk_agents::travel_phrases::onward_answer;
 use sk_attention::improvised_effects::{plan_improvised_effect, resolve_action_cost, scene_prop_intent_for, ImprovisedEffectRequest};
+use sk_attention::attention_heard::scenario_omen_commands;
 use sk_attention::scenario_attention::{scenario_stranger_npc_id, scenario_stranger_stage};
 use sk_character::encounter_rewards::{
     assert_encounter_distribution_preconditions, assert_encounter_reward_recipients, distribute_encounter_rewards, encounter_completion_stage_key, encounter_reward_response, freeze_encounter_outcome_plan, frozen_encounter_outcome_plan_from_event, loot_for_encounter_outcome,
@@ -66,7 +71,7 @@ use sk_social::npc_social::npc_profile_at_world_time;
 use sk_society::campaign_stories::{campaign_mode_for, PERSISTENT_WORLD_OBJECTIVE};
 use sk_store::executor::Journal;
 use sk_store::{CommitRequest, CommitResult, EventStore, LoadOptions, Loaded, StoreError, StoreResult};
-use sk_story::campaign_loop_policy::{assemble_social_npc, authorize_director_intent, completed_downtime, director_progress_fingerprint, next_world_map_destination, pacing_for_director_intent, plan_server_travel};
+use sk_story::campaign_loop_policy::{assemble_social_npc, authorize_director_step, completed_downtime, director_progress_fingerprint, next_world_map_destination, pacing_for_director_intent, plan_server_travel};
 use sk_story::intent_parser::classify_free_action_kind;
 use sk_tactical::scene_interactions::{nearest_scene_object_command_with_scenario, scene_interaction_narration};
 use sk_tactics::party_tactics::{plan_hero_reaction, plan_hero_turn};
@@ -557,6 +562,17 @@ pub fn loot_owner_id(state: &Value) -> String {
 }
 
 /// Имя героя для реплики ведущего; служебный id игроку не показывается.
+/// Прямой ответ таблицы исходов (3.2) — «здесь больше нечего искать»,
+/// «такой вещи на виду нет»: ответ, а не вопрос. Пометка `answer_only`
+/// говорит оркестратору не открывать по нему уточнение, к которому
+/// приклеилась бы следующая реплика игрока.
+fn answer_only(mut reply: Value) -> Value {
+    if let Some(map) = reply.as_object_mut() {
+        map.insert("answer_only".into(), Value::Bool(true));
+    }
+    reply
+}
+
 fn hero_name_for_text(state: &Value, actor_id: &str) -> String {
     let hero = list(get(Some(state), "players")).iter().find(|entry| js::string(get(Some(entry), "id")) == actor_id);
     let name = clean(or(get(hero, "character"), get(hero, "name")), 80);
@@ -1182,6 +1198,8 @@ pub struct UnknownAction {
     pub intent: Option<Value>,
     pub verified_roll: Option<Value>,
     pub confirmed_action: bool,
+    /// Прочтение завершённой заявки из проверенной серверной трассы.
+    pub replay_reading: Option<Value>,
 }
 
 impl UnknownAction {
@@ -1197,6 +1215,7 @@ impl UnknownAction {
             intent: field("intent").filter(|value| !value.is_null()).cloned(),
             verified_roll: field("verifiedRoll").filter(|value| !value.is_null()).cloned(),
             confirmed_action: js::truthy(field("confirmedAction")),
+            replay_reading: None,
         }
     }
 }
@@ -1485,10 +1504,15 @@ impl AutonomousCampaignOrchestrator {
         if !campaign_can_auto_complete(state)? {
             return Ok(None);
         }
-        // У авторской развязки есть готовый эпилог.
+        // У авторской развязки есть готовый эпилог: составной — из развязки и
+        // судеб линий (план 5.3), иначе прежний текст развязки.
+        let composed = sk_director::scenario_epilogue::scenario_campaign_epilogue(state);
         let ending = scenario_ending(state);
-        let authored = ending.as_ref().and_then(|ending| ending.get("epilogue")).and_then(Value::as_str).filter(|text| !text.is_empty());
-        let mut epilogue = str_value(authored.map(str::to_string).unwrap_or_else(|| build_deterministic_epilogue(state, None)));
+        let authored = match &composed {
+            Some(composed) => Some(composed.text.clone()),
+            None => ending.as_ref().and_then(|ending| ending.get("epilogue")).and_then(Value::as_str).filter(|text| !text.is_empty()).map(str::to_string),
+        };
+        let mut epilogue = str_value(authored.clone().unwrap_or_else(|| build_deterministic_epilogue(state, None)));
         let mut provider = str_value("deterministic");
         if let Some(narrator) = self.narrator.as_ref().filter(|_| authored.is_none()) {
             let brief = build_epilogue_narration_brief(state, None)?;
@@ -1534,11 +1558,11 @@ impl AutonomousCampaignOrchestrator {
             let committed = self.run(campaign_id, &format!("{idempotency_key}:campaign-arc"), &[object(command)])?;
             return Ok(Some(js::spread(&committed, json!({ "epilogue_provider": provider, "arc_advanced": true }))));
         }
-        let committed = self.run(
-            campaign_id,
-            &format!("{idempotency_key}:campaign-completion"),
-            &[json!({ "command_type": "CompleteCampaign", "reason": "main_thread_resolved_at_climax", "occurred_at": self.now_iso(), "epilogue": epilogue })],
-        )?;
+        let mut completion = json!({ "command_type": "CompleteCampaign", "reason": "main_thread_resolved_at_climax", "occurred_at": self.now_iso(), "epilogue": epilogue });
+        if let Some(composed) = &composed {
+            completion["epilogue_fact_keys"] = json!(composed.fact_keys);
+        }
+        let committed = self.run(campaign_id, &format!("{idempotency_key}:campaign-completion"), &[completion])?;
         Ok(Some(js::spread(&committed, json!({ "epilogue_provider": provider }))))
     }
 
@@ -1691,7 +1715,7 @@ impl AutonomousCampaignOrchestrator {
             None => {
                 let mut context = Map::new();
                 context.insert("playerAction".into(), player_action.cloned().unwrap_or_else(|| str_value("")));
-                authorize_director_intent(&loaded.state, Some(&proposed), Some(&object(context)))?
+                authorize_director_step(&loaded.state, Some(&proposed), Some(&object(context)))?
             }
         };
         let intent = authorization.get("intent").cloned().unwrap_or(Value::Null);
@@ -1820,6 +1844,11 @@ impl AutonomousCampaignOrchestrator {
             if js::truthy(intent.get("npc_id")) {
                 put(&mut command, "npc_id", intent.get("npc_id"));
             }
+            // Встреча прихода места (4.2) берёт из таблицы места обещанный
+            // текстом прихода вариант (план 5.4).
+            if js::s(intent.get("reason")).starts_with(sk_story::campaign_loop_policy::SCENARIO_ARRIVAL_REASON_PREFIX) {
+                command.insert("scenario_arrival".into(), Value::Bool(true));
+            }
             commands.push(object(command));
             commands.push(json!({ "command_type": "StartCombat", "server_authoritative": true }));
         }
@@ -1932,6 +1961,14 @@ impl AutonomousCampaignOrchestrator {
                 travel_events.push(event(&format!("{key}:random-encounter"), "RandomEncounterTriggered", object(payload), party, "party"));
             }
             results.push(self.commit_events(campaign_id, &format!("{key}:travel"), &travel_events)?);
+        }
+        // План Асстохана, 4.3: на пороге внимания главного противника мир подаёт
+        // знак — тем же путём, что незнакомец, но не вместо шага Режиссёра.
+        if stranger_stage.is_none() {
+            let omen = scenario_omen_commands(&self.load(campaign_id)?.state);
+            if !omen.is_empty() {
+                results.push(self.run(campaign_id, &format!("{key}:omen"), &omen)?);
+            }
         }
         loaded = self.load(campaign_id)?;
         if clean(at(Some(&loaded.state), &["scene", "objective"]), 300).is_empty() {
@@ -2173,6 +2210,45 @@ impl AutonomousCampaignOrchestrator {
             return Ok(plain(None, "clarification", str_value(narration)));
         }
         verify_duplicate(previous_commit.as_ref(), false)?;
+        // Нападение на мирного NPC (план Асстохана 3.5): насилие и отношение —
+        // событиями, без урона и без броска.
+        // Боец не вплотную — бой открывает `AttackNpc`, удар идёт в свой ход.
+        if kind_is(HOSTILE_ASSAULT_KIND) || kind_is(HOSTILE_FIGHT_KIND) {
+            let fight = kind_is(HOSTILE_FIGHT_KIND);
+            let npc_id = list(get(request.intent.as_ref(), "targets")).first().map(|target| js::string(Some(target))).unwrap_or_default();
+            let command_type = if fight { "AttackNpc" } else { sk_society::npc_assault::ASSAULT_COMMAND_TYPE };
+            let command = json!({ "command_type": command_type, "actor_id": actor_id, "npc_id": npc_id });
+            let attempt = run(vec![declaration.clone(), Some(command)]).and_then(|commit| verify_duplicate(Some(&commit), false).map(|_| commit));
+            return match attempt {
+                Ok(commit) => {
+                    let hero_name = actor.map(|actor| js::s(nullish(actor.get("character"), actor.get("name")))).unwrap_or_default();
+                    let after = commit.get("state").unwrap_or(state);
+                    if fight {
+                        let npc_name = list(at(Some(state), &["social", "npcs"])).iter().find(|npc| js::string(npc.get("id")) == npc_id).map(|npc| js::s(npc.get("name"))).unwrap_or_default();
+                        return Ok(committed_reply(meta, "npc_fight", str_value(fight_narration(&hero_name, &npc_name)), &commit));
+                    }
+                    let narration = assault_narration(&hero_name, state, after, list(commit.get("events")));
+                    Ok(committed_reply(meta, "npc_assault", str_value(narration), &commit))
+                }
+                Err(error) if error.is_rules_validation() => Ok(plain(None, "clarification", str_value(format!("{} Попытка ничего не расходует.", error.message())))),
+                Err(error) => Err(error),
+            };
+        }
+        // Р19: украденная вещь с записями читается в любом месте — тот же факт
+        // находки, что при осмотре на месте. Повтор — короткий ответ без события.
+        if kind_is(outcomes::CARRIED_READ_KIND) {
+            if let Some(read) = outcomes::carried_read(state, &actor_id, &action) {
+                if read.already_read {
+                    return Ok(answer_only(plain(meta, "clarification", str_value(outcomes::carried_reread_text(&read)))));
+                }
+                let attempt = run(vec![declaration.clone(), Some(outcomes::carried_read_command(&actor_id, &read))]).and_then(|commit| verify_duplicate(Some(&commit), false).map(|_| commit));
+                return match attempt {
+                    Ok(commit) => Ok(committed_reply(meta, "carried_thing_read", str_value(outcomes::carried_read_text(&hero_name_for_text(state, &actor_id), &read)), &commit)),
+                    Err(error) if error.is_rules_validation() => Ok(answer_only(plain(meta, "clarification", str_value(format!("{}. Попытка ничего не расходует.", error.message()))))),
+                    Err(error) => Err(error),
+                };
+            }
+        }
         if let Some(transfer) = resolve_inventory_transfer(state, &actor_id, &action, &json!({})).filter(|transfer| is_str(transfer.get("status"), "command")) {
             let commit = run(vec![declaration.clone(), transfer.get("command").cloned()])?;
             verify_duplicate(Some(&commit), false)?;
@@ -2367,7 +2443,7 @@ impl AutonomousCampaignOrchestrator {
         let stored_reading = if is_str(get(roll_context, "kind"), "free_action") && js::s(get(roll_context, "action_fingerprint")) == digest_text(&action) {
             nullish(get(roll_context, "reading"), None).cloned()
         } else {
-            None
+            previous_commit.as_ref().and(request.replay_reading.clone())
         };
         if verified_roll.is_some() {
             assert_free_action_confirmation(roll_context, &action, Some(&Value::from(loaded.state_version)))?;
@@ -2388,6 +2464,8 @@ impl AutonomousCampaignOrchestrator {
             (None, Some(adjudicator)) => adjudicator.read(state, &actor_id, &action, &deterministic_reading).await?,
             (None, None) => deterministic_reading.clone(),
         };
+        // Спрятать или стащить вещь — Ловкость рук, а не Скрытность (3.1).
+        let proposed_reading = refine_pattern_reading(&action, proposed_reading);
         // Бриф мог быть собран до параллельного коммита: прочтение к
         // изменившейся сцене не применяется, кроме фоновой записи памяти.
         let may_await = local_reading.is_none() && self.action_adjudicator.as_ref().is_some_and(|adjudicator| adjudicator.awaits_model());
@@ -2567,7 +2645,8 @@ impl AutonomousCampaignOrchestrator {
         }
         // Карманная кража разбирается **до** обыска тела: у того в шаблоне уже
         // есть слово «карман».
-        let pickpocket = resolve_pickpocket(state, &actor_id, &action, &reading);
+        // Таблица исходов (3.2): «краду у Ларса нож» — тоже его карман.
+        let pickpocket = resolve_pickpocket(state, &actor_id, &action, &reading).or_else(|| outcomes::pocket_victim_plan(state, &actor_id, &action, &reading));
         if is_str(get(pickpocket.as_ref(), "status"), "clarification") {
             return Ok(plain(meta, "clarification", get(pickpocket.as_ref(), "narration").cloned().unwrap_or(Value::Null)));
         }
@@ -2685,13 +2764,9 @@ impl AutonomousCampaignOrchestrator {
             // честный ответ с тем, что можно сделать.
             let is_revealed = |prop: &Value| revealed.test(prop);
             let unknown_place = unknown_destination_reply(&action, state, Some(&is_revealed));
-            let scene_location = clean_lower(at(Some(state), &["scene", "location"]), 180);
+            let npc_names: Vec<String> = sk_rules::scene_view::speaker_names(state);
+            let plain_context = PlainAnswerContext { hero_name: hero_name_for_text(state, &actor_id), in_combat: js::is_true(at(Some(state), &["mechanics", "combat", "active"])), npc_names: npc_names.clone() };
             let mundane = if unknown_place.is_empty() {
-                let npc_names = list(at(Some(state), &["social", "npcs"]))
-                    .iter()
-                    .filter(|npc| !js::is_false(get(Some(npc), "available")) && !is_str(get(Some(npc), "visibility"), "gm_only") && clean_lower(get(Some(npc), "location"), 180) == scene_location)
-                    .map(|npc| js::s(get(Some(npc), "name")))
-                    .collect();
                 mundane_action_outcome(
                     &action,
                     &MundaneContext {
@@ -2705,13 +2780,31 @@ impl AutonomousCampaignOrchestrator {
             } else {
                 None
             };
-            let mundane_text = get(mundane.as_ref(), "narration").filter(|value| js::truthy(Some(value))).cloned();
-            let fallback = "Я не понял способ действия. Опишите, что именно делает герой, с чем или с кем он взаимодействует и какого результата хочет добиться.";
-            let question = if !unknown_place.is_empty() { str_value(unknown_place.clone()) } else { mundane_text.clone().unwrap_or_else(|| str_value(fallback)) };
-            let narration = if !unknown_place.is_empty() { str_value(unknown_place) } else { mundane_text.unwrap_or_else(|| str_value(format!("{fallback} Попытка ничего не расходует."))) };
-            let mut reply = plain(meta, "clarification", narration);
-            insert_after(&mut reply, "kind", "clarification_question", question);
-            return Ok(reply);
+            // Ближайшая проверка вместо переспроса (план Асстохана, 3.1): общий
+            // вопрос «чего герой хочет добиться» и «не понял» уступают второй
+            // таблице «глагол → навык». Честные отказы — незнакомое место,
+            // нападение на мирного, невозможный подвиг, чужое заклинание —
+            // остаются своими ответами.
+            let general_question = unknown_place.is_empty() && mundane.as_ref().is_none_or(|outcome| is_str(outcome.get("kind"), "flavor"));
+            // Прямой ответ важнее и проверки, и общего вопроса: конец хода вне
+            // боя, слова тому, кого рядом нет, нечитаемый текст. Это ответ, а не
+            // вопрос: уточнение не открывается, и следующая реплика игрока к
+            // этой заявке не приклеивается.
+            if let Some(answer) = general_question.then(|| plain_answer_for(&action, &plain_context).or_else(|| onward_answer(&action, state))).flatten() {
+                return Ok(plain(meta, "clarification", str_value(answer)));
+            }
+            match general_question.then(|| nearest_check_reading(&action)).flatten() {
+                Some(nearest) => reading = bind_free_action_reading_to_state(state, &actor_id, &action, &nearest, false)?,
+                None => {
+                    let mundane_text = get(mundane.as_ref(), "narration").filter(|value| js::truthy(Some(value))).cloned();
+                    let fallback = "Я не понял способ действия. Опишите, что именно делает герой, с чем или с кем он взаимодействует и какого результата хочет добиться.";
+                    let question = if !unknown_place.is_empty() { str_value(unknown_place.clone()) } else { mundane_text.clone().unwrap_or_else(|| str_value(fallback)) };
+                    let narration = if !unknown_place.is_empty() { str_value(unknown_place) } else { mundane_text.unwrap_or_else(|| str_value(format!("{fallback} Попытка ничего не расходует."))) };
+                    let mut reply = plain(meta, "clarification", narration);
+                    insert_after(&mut reply, "kind", "clarification_question", question);
+                    return Ok(reply);
+                }
+            }
         }
         let means = verify_means(state, &actor_id, reading.get("required_means"));
         let resolution = if js::truthy(means.get("satisfied")) {
@@ -2719,6 +2812,21 @@ impl AutonomousCampaignOrchestrator {
         } else {
             contextual_resolution_for(state, &actor_id, &with_field(&reading, "plausibility", str_value("impossible_without_means")), &action)
         };
+        // Таблица исходов (план Асстохана, 3.2): «прячусь» и кража идут
+        // против пассивного Восприятия тех, кто рядом, и всегда с броском.
+        let covert = if in_combat { None } else { outcomes::covert_action(&action, &reading).map(|covert| outcomes::ground_pocket(state, &action, covert)) };
+        let record_request = if in_combat { None } else { outcomes::record_request(&action, &reading).filter(|_| sk_scenario::campaign_scenario::campaign_scenario(state).is_some()) };
+        // Деньги, ключ, зелье или вещь каталога словами не появляются: прямой
+        // ответ до броска, без коммита и без открытого уточнения.
+        if let Some(answer) = covert.as_ref().and_then(|covert| outcomes::unseen_item_text(state, covert)).filter(|_| verified_roll.is_none()) {
+            return Ok(answer_only(plain(meta, "clarification", str_value(answer))));
+        }
+        // Р18: «прячусь» на виду, когда рядом нечем укрыться, — ответ до броска
+        // и без цены: где ближайшее укрытие.
+        if let Some(answer) = covert.as_ref().and_then(|covert| outcomes::no_cover_text(state, &actor_id, covert)).filter(|_| verified_roll.is_none()) {
+            return Ok(answer_only(plain(meta, "clarification", str_value(answer))));
+        }
+        let resolution = outcomes::adjust_resolution(state, covert.as_ref(), resolution);
         let attempt = attempt_fingerprint(&actor_id, &js::s(reading.get("approach_summary")), &js::s(reading.get("obstacle")));
         let repeated = previous_failed_attempt(state, &attempt);
         let objective = nullish(at(Some(state), &["scene", "objective"]), None).cloned().unwrap_or_else(|| str_value(""));
@@ -2741,6 +2849,23 @@ impl AutonomousCampaignOrchestrator {
         let outcome_policy = free_action_resolution_policy(&reading);
         let passage_destination = if !in_combat && is_str(passage_plan.get("status"), "ready") { passage_plan.get("destination").cloned() } else { None };
         let passage_available = js::truthy(passage_destination.as_ref());
+        // Осмотр в авторской кампании (3.2): записей сцены для этого способа
+        // не осталось — прямой ответ до броска, но только осмотру самого места
+        // (`place_search_here`): человек, тело, след, вещь идут к броску. Автоуспех
+        // судьи остаётся автоуспехом: запись сцены открывает только бросок
+        // (`scene_record_command` без события проверки ничего не даёт).
+        let authored_search = record_request
+            .filter(|request| *request != outcomes::RecordRequest::Recall && !passage_available && sk_scenario::campaign_scenario::campaign_scenario(state).is_some());
+        if let Some(request) = authored_search {
+            let skill = js::s(reading.get("skill")).replace('_', "-");
+            if !has_unambiguous_authored_clue(state, &skill, &action) {
+                // Вторая фаза броска ответа «нечего искать» уже не даёт: бросок сделан.
+                if verified_roll.is_none() && outcomes::nothing_left_applies(state, &action, request) && outcomes::scene_record_secret(state, &skill).is_none() {
+                    let place = js::s(at(Some(state), &["scene", "location"]));
+                    return Ok(answer_only(plain(meta, "clarification", str_value(outcomes::nothing_left_text(request, &hero_name_for_text(state, &actor_id), &place)))));
+                }
+            }
+        }
         let mut stakes_input = Map::new();
         put(&mut stakes_input, "ability", reading.get("ability"));
         put(&mut stakes_input, "skill", reading.get("skill"));
@@ -2998,6 +3123,10 @@ impl AutonomousCampaignOrchestrator {
         } else {
             None
         };
+        // Провал поиска не даёт ничего, в том числе сюжетную улику (решение
+        // владельца Р4): находка тщательного поиска снимается, время остаётся.
+        let mut thorough = thorough;
+        let thorough_find_withheld = thorough.as_mut().is_some_and(outcomes::strip_failed_search_find);
         let failure_minutes = match &thorough {
             Some(thorough) => {
                 let minutes = js::number(consequence.get("minutes"));
@@ -3006,6 +3135,10 @@ impl AutonomousCampaignOrchestrator {
             }
             None => consequence.get("minutes").cloned().unwrap_or(Value::Null),
         };
+        // Провал осмотра стоит времени; провал тайного действия — шума или
+        // внимания главного противника, и одна цена вместо двух.
+        let failure_minutes = if in_combat { failure_minutes } else { outcomes::failure_minutes(record_request, failure_minutes) };
+        let covert_cost = covert.as_ref().filter(|_| !succeeded && !in_combat);
         let outcome_ruling = js::spread(&ruling, json!({ "outcome": if succeeded { "success" } else { "failure" }, "world_change": succeeded && passage_available }));
         // Внутри раунда время не идёт и цель отряда не переписывается.
         let effect_plan = if succeeded && in_combat { Some(plan_effect(&check_state)) } else { None };
@@ -3026,7 +3159,7 @@ impl AutonomousCampaignOrchestrator {
             follow_up.push(object(damage));
         }
         let minutes_value = if succeeded { outcome_policy.get("success_minutes").cloned() } else { Some(failure_minutes.clone()) };
-        if !(in_combat || js::number(minutes_value.as_ref()) <= 0.0) {
+        if !(in_combat || covert_cost.is_some() || js::number(minutes_value.as_ref()) <= 0.0) {
             let mut advance = Map::new();
             advance.insert("command_type".into(), str_value("AdvanceTime"));
             put(&mut advance, "amount", minutes_value.as_ref());
@@ -3044,6 +3177,8 @@ impl AutonomousCampaignOrchestrator {
         }
         // Удачный осмотр по делу оставляет улику; часы двигает Режиссёр.
         let skill_key = text::replace_all(re!(r"_", "gu"), &js::s(reading.get("skill")), "-");
+        // Решение владельца Р22: удача косвенного навыка — наблюдение и зацепка, а не улика.
+        let mut observation: Option<outcomes::SceneObservation> = None;
         if succeeded && !in_combat {
             let label = SKILL_LABELS_RU.iter().find(|(key, _)| *key == skill_key).map_or("", |(_, label)| *label);
             let mut input = Map::new();
@@ -3056,7 +3191,22 @@ impl AutonomousCampaignOrchestrator {
             input.insert("skillLabel".into(), str_value(label));
             input.insert("successDetail".into(), nullish(reading.get("success_detail"), None).cloned().unwrap_or_else(|| str_value("")));
             input.insert("surfaceDetail".into(), nullish(reading.get("surface_detail"), None).cloned().unwrap_or_else(|| str_value("")));
-            follow_up.extend(free_action_discovery_commands(&check_state, &object(input)));
+            let discovery = free_action_discovery_commands(&check_state, &object(input));
+            // Удача осмотра открывает запись сцены, даже когда заявка не
+            // назвала тему (3.2).
+            let recorded = discovery.iter().any(|command| is_str(command.get("command_type"), "RecordWorldFact"));
+            follow_up.extend(discovery);
+            if !recorded && record_request.is_some() {
+                let source_event_id = js::s(check_event.as_ref().and_then(|event| event.get("event_id")));
+                follow_up.extend(outcomes::scene_record_command(&check_state, &js::s(reading.get("skill")), &source_event_id));
+            }
+            if !outcomes::reveals_scenario_clue(&follow_up) {
+                observation = outcomes::scene_observation(&check_state, &skill_key, record_request);
+            }
+            if let Some(covert) = covert.as_ref().filter(|covert| outcomes::unseen_item_text(&check_state, covert).is_none() && outcomes::no_cover_text(&check_state, &actor_id, covert).is_none()) {
+                let total = js::safe_int(at(check_event.as_ref(), &["payload", "total"]), 0);
+                follow_up.push(outcomes::success_command(&actor_id, &ruling_id, covert, total));
+            }
         } else if !in_combat {
             let mut input = Map::new();
             if check_event.is_some() {
@@ -3066,6 +3216,9 @@ impl AutonomousCampaignOrchestrator {
             input.insert("surfaceDetail".into(), nullish(reading.get("surface_detail"), None).cloned().unwrap_or_else(|| str_value("")));
             follow_up.extend(free_action_surface_commands(&check_state, &object(input)));
             follow_up.extend(list(get(thorough.as_ref(), "commands")).iter().cloned());
+            if let Some(covert) = covert_cost {
+                follow_up.push(outcomes::cost_command(&check_state, &actor_id, &ruling_id, covert));
+            }
         }
         let mut consequence_commit: Option<Value> = None;
         let mut passage_refused = false;
@@ -3109,6 +3262,8 @@ impl AutonomousCampaignOrchestrator {
             .sum();
         let failure_text = if js::truthy(consequence.get("damage_expression")) {
             format!("Неудачное движение. Герой получает {} {} урона.", js::f64_string(injury), damage_type_label_ru(consequence.get("damage_type")))
+        } else if let Some(covert) = covert_cost {
+            outcomes::cost_text(&check_state, covert)
         } else {
             js::string(consequence.get("summary"))
         };
@@ -3123,10 +3278,14 @@ impl AutonomousCampaignOrchestrator {
             String::new()
         } else if succeeded {
             if passage_refused || discovery_skill {
-                String::new()
+                observation.as_ref().filter(|_| !passage_refused).map(outcomes::SceneObservation::detail).unwrap_or_default()
             } else {
                 js::s(reading.get("success_detail"))
             }
+        } else if thorough_find_withheld {
+            outcomes::failed_search_text(&hero_name)
+        } else if let Some(covert) = covert_cost {
+            outcomes::cost_text(&check_state, covert)
         } else {
             narrator_failure_detail_for(&skill_key, thorough.as_ref(), &js::s(reading.get("failure_detail")), Some(&str_value(hero_name)))
         };

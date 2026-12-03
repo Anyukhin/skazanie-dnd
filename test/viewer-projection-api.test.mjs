@@ -105,6 +105,10 @@ test('non-admin room and Director response cannot expose private world memory', 
   assert.equal(transitioned.body.mechanics.some((event) => event.event_type === 'SceneAdvanced'), true)
   assert.equal(transitioned.body.authoritative_state.merchants.every((merchant) => merchant.location === 'Большой город Норвин'), true)
   assert.equal(transitioned.body.authoritative_state.merchants.every((merchant) => merchant.bargains === undefined), true)
+  // `scenario_choices` (Р17) — вычисленный признак доступного шага сценария,
+  // а не реестр `scenario_lines`: в кампании без развилки его нет вовсе.
+  assert.equal(Object.hasOwn(transitioned.body.authoritative_state, 'scenario_choices'), false)
+  assert.equal(Object.hasOwn(transitioned.body.authoritative_state, 'scenario_lines'), false)
 
   const socialNpc = transitioned.body.authoritative_state.merchants[0]
   const socialAction = '\u0433\u043e\u0432\u043e\u0440\u044e \u0441 ' + socialNpc.name

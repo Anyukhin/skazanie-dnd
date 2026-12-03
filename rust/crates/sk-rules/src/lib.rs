@@ -32,6 +32,8 @@ pub mod world_clock;
 pub mod areas;
 pub mod geometry;
 pub mod scene_map_sync;
+// Этап Г2 плана: следы стихий на карте (событие `TerrainMarked`).
+pub mod terrain_marks;
 pub mod speed;
 pub mod tactical_geometry;
 pub mod targets;
@@ -55,6 +57,8 @@ pub mod schema;
 pub mod scene;
 pub mod scene_maps;
 pub mod society_helpers;
+// Общий слой привязки заявки к сцене (решение владельца 30 ноября): кто и что здесь есть.
+pub mod scene_view;
 
 // Р5: заклинания-помощники, реакции.
 pub mod reactions;

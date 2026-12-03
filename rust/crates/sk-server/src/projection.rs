@@ -212,6 +212,9 @@ pub fn persist_authoritative_projection(
     }
     let proposed_version = proposed as i64;
     let _span = sk_store::perf::span("persist");
+    // Отряд пришёл в новое место — стадия Режиссёра после коммита (план 4.2).
+    // Толчок только ставит фоновую задачу: она идёт после этой записи.
+    crate::director_acts::nudge_after_commit(core, campaign_id, events);
     for _attempt in 0..3 {
         let room = {
             let _span = sk_store::perf::span("persist.get_room");
@@ -275,7 +278,7 @@ pub fn persist_authoritative_projection(
 /// держит `rulesEngine` с общим `diceService`). `pub(crate)` — С13: команды
 /// карты (`routes::map_import`) идут через тот же исполнитель.
 pub(crate) fn with_rules_plan<T>(core: &GameCore, operation: impl FnOnce(&sk_store::executor::ResolvePlan<'_>) -> T) -> T {
-    let engine = std::cell::RefCell::new(sk_rules::resolve::api::RulesEngine::new(Box::new(sk_rules::dice_record::ServiceDice::new(core.dice.clone()))));
+    let engine = std::cell::RefCell::new(sk_rules::resolve::api::RulesEngine::new(Box::new(sk_rules::dice_record::ServiceDice::new(core.dice.clone()))).with_terrain_marks());
     let resolve = |commands: &[Value], state: &Value, context: &Value| -> Result<Value, sk_core::RuleError> {
         let plan = json!({ "proposed_commands": commands });
         match engine.borrow_mut().resolve_plan(&plan, state, &sk_rules::context::Context::from_json(context)) {
@@ -313,13 +316,33 @@ fn scenario_treaty_decision_pending(state: &Value) -> bool {
         && state["mechanics"]["campaign_lifecycle"]["status"] == "active"
 }
 
+/// Решённое голосование о развилке линии (`scenarioLine`, решение владельца
+/// Р17) ждёт исполнения сервером.
+fn scenario_line_decision_pending(state: &Value) -> bool {
+    state["agentInteraction"].get("scenarioLine").is_some() && state["agentInteraction"]["status"] == "resolved"
+        && state["mechanics"]["campaign_lifecycle"]["status"] == "active"
+}
+
 fn finish_scenario_treaty_decision(core: &GameCore, campaign_id: &str, state: &Value) -> Result<bool, Failure> {
     if !scenario_treaty_decision_pending(state) {
         return Ok(false);
     }
+    finish_resolved_decision(core, campaign_id, state, "scenario-treaty-decision", "ResolveScenarioTreatyDecision")
+}
+
+fn finish_scenario_line_decision(core: &GameCore, campaign_id: &str, state: &Value) -> Result<bool, Failure> {
+    if !scenario_line_decision_pending(state) {
+        return Ok(false);
+    }
+    finish_resolved_decision(core, campaign_id, state, "scenario-line-decision", sk_scenario::scenario_lines::LINE_DECISION_COMMAND_TYPE)
+}
+
+/// Исполнить решённое голосование командой сервера `command_type` под ключом
+/// `<prefix>:<id решения>`: повтор ключа — прежний коммит.
+fn finish_resolved_decision(core: &GameCore, campaign_id: &str, state: &Value, prefix: &str, command_type: &str) -> Result<bool, Failure> {
     let interaction_id = &state["agentInteraction"]["id"];
-    let key = format!("scenario-treaty-decision:{}", js::s(Some(interaction_id)));
-    let commands = [json!({ "command_type": "ResolveScenarioTreatyDecision", "interaction_id": interaction_id })];
+    let key = format!("{prefix}:{}", js::s(Some(interaction_id)));
+    let commands = [json!({ "command_type": command_type, "interaction_id": interaction_id })];
     let journal = HookedJournal(&core.events);
     let resolved = with_rules_plan(core, |resolve| AuthoritativeExecutor::new(&journal)
         .execute_commands(campaign_id, &key, &commands, &json!({ "isDirector": true }), resolve))
@@ -336,7 +359,7 @@ fn reconcile_inner(core: &Rc<GameCore>, campaign_id: &str, now_ms: i64) -> Resul
     // комната совпадает с головой — голова читается по ссылке, без копии
     // состояния. Любое действие — прежний путь целиком.
     let quiet = core.events.inspect(campaign_id, &LoadOptions::default(), |state, _| -> Result<bool, Failure> {
-        Ok(!expiry_pending(state, now_ms)? && !sk_character::quest_decisions::quest_decision_pending(Some(state)) && !scenario_treaty_decision_pending(state))
+        Ok(!expiry_pending(state, now_ms)? && !sk_character::quest_decisions::quest_decision_pending(Some(state)) && !scenario_treaty_decision_pending(state) && !scenario_line_decision_pending(state))
     })??;
     if quiet {
         let pending = core.events.pending_projection(campaign_id, false)?;
@@ -368,7 +391,8 @@ fn reconcile_inner(core: &Rc<GameCore>, campaign_id: &str, now_ms: i64) -> Resul
     let journal = HookedJournal(&core.events);
     let quest = with_rules_plan(core, |resolve| sk_character::quest_decisions::finish_quest_decision(&AuthoritativeExecutor::new(&journal), campaign_id, Some(&authoritative.state), resolve));
     if quest.map_err(|error| Failure::new(error.message().to_string(), Some(error.code())))?.is_some()
-        || finish_scenario_treaty_decision(core, campaign_id, &authoritative.state)? {
+        || finish_scenario_treaty_decision(core, campaign_id, &authoritative.state)?
+        || finish_scenario_line_decision(core, campaign_id, &authoritative.state)? {
         authoritative = load()?;
     }
     let pending = core.events.pending_projection(campaign_id, false)?;
@@ -442,18 +466,30 @@ pub async fn persist_interaction_projection(core: Rc<GameCore>, accounts: Arc<Ac
     if eligible.is_empty() {
         eligible.extend(party_members.iter().cloned());
     }
-    let snapshot = {
+    let stable_travel = interaction["type"] == "vote" && interaction.get("destinationLocationId").and_then(Value::as_str)
+        .is_some_and(|destination| !destination.is_empty());
+    let policy = stable_travel.then(|| sk_memory::party_decision::roster_decision_policy(state.get("partyDecisionPolicy")));
+    let (snapshot, eligible) = {
         let campaign = campaign_id.to_string();
         let snapshot_state = state.clone();
-        let heroes = eligible.clone();
-        crate::core::blocking(move || crate::access::party_voter_snapshot(&accounts, &campaign, &snapshot_state, &heroes)).await??
+        let policy_for_snapshot = policy.clone();
+        crate::core::blocking(move || -> Result<(Value, Vec<String>), Failure> {
+            if let Some(policy) = policy_for_snapshot {
+                let memberships = accounts.list_campaign_memberships(&campaign)?;
+                let eligible = crate::access::claimed_party_heroes(&memberships, &party_members);
+                let snapshot = crate::access::party_voter_snapshot_with(&memberships, &campaign, &json!({ "partyDecisionPolicy": policy }), &eligible);
+                return Ok((snapshot, eligible));
+            }
+            let snapshot = crate::access::party_voter_snapshot(&accounts, &campaign, &snapshot_state, &eligible)?;
+            Ok((snapshot, eligible))
+        }).await??
     };
     let mut decision_options = Map::new();
     decision_options.insert("eligibleHeroIds".into(), js::strings_value(eligible));
     decision_options.insert("eligibleVoterIds".into(), snapshot.get("eligibleVoterIds").cloned().unwrap_or(Value::Null));
     decision_options.insert("voterByHeroId".into(), snapshot.get("voterByHeroId").cloned().unwrap_or(Value::Null));
-    if let Some(policy) = state.get("partyDecisionPolicy") {
-        decision_options.insert("policy".into(), policy.clone());
+    if let Some(policy) = policy.or_else(|| state.get("partyDecisionPolicy").cloned()) {
+        decision_options.insert("policy".into(), policy);
     }
     let opened = sk_memory::party_decision::party_decision_opened_event(interaction, None, &Value::Object(decision_options)).map_err(party_failure)?;
     let journal = HookedJournal(&core.events);

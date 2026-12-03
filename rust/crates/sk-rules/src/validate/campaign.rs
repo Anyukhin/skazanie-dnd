@@ -167,6 +167,15 @@ pub fn check_complete_campaign(v: &mut Validation<'_>) -> Step {
     if epilogue.is_empty() {
         return Err(rule("Финал требует связного эпилога", "CAMPAIGN_EPILOGUE_REQUIRED"));
     }
+    // Ключи фактов эпилога (план 5.3): составной эпилог сценария помечает
+    // ими, из чего он собран. Поле необязательное; без него команда — прежняя.
+    if let Some(keys) = v.command.get("epilogue_fact_keys") {
+        let cleaned: Vec<Value> = match keys {
+            Value::Array(list) => list.iter().map(|key| clean_or_empty(Some(key), 240)).filter(|key| !key.is_empty()).take(64).map(Value::String).collect(),
+            _ => Vec::new(),
+        };
+        set_field(&mut v.command, "epilogue_fact_keys", Value::Array(cleaned));
+    }
     let reason = slice_utf16(&or_text(v.command.get("reason"), "main_thread_resolved_at_climax"), 240);
     set_field(&mut v.command, "reason", Value::String(reason));
     let occurred_at = slice_utf16(&or_text(v.command.get("occurred_at"), ""), 40);

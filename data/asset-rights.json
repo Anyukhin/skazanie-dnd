@@ -3640,7 +3640,9 @@
     ["maps/story/astohan-cliffs-frescoes-v1.webp", "8f58756416a420522067d3e4c0654c6290d099bd45c1b374edd61b3c2f4a156f", 316390],
     ["npcs/astohan/astohan-gedrik-v1.png", "d046061a7b9babaf956b04bfe4259a1193b8b47e647c8ea4058bb80ec7ec862d", 408862],
     ["models/cethiel/dragon-hd-7177312bcc7c9183dd3e/dragon.glb", "7177312bcc7c9183dd3ea461a2501077fdf8bd0081e944e6cad08721ae3971f2", 1567088],
-    ["models/cethiel/dragon-hd-7177312bcc7c9183dd3e/NOTICE.json", "fcf75176ac90a6881cf04b880e289ce029c66b2d93b24d3422b3a8d6e775ab3f", 1469]
+    ["models/cethiel/dragon-hd-7177312bcc7c9183dd3e/NOTICE.json", "fcf75176ac90a6881cf04b880e289ce029c66b2d93b24d3422b3a8d6e775ab3f", 1469],
+    ["items/item-srd-5-2-1-material-pearl-100gp.png", "d91263cc337b1c3e5409e658ce483809cf7d5e710ded8891ef3c8645db97313a", 291738],
+    ["enemies/giant-crocodile.png", "e3f26e517276c2e89743d66d868b7b5e649c78a86cbd5599e0c0fd02167b0c76", 362670]
   ],
   "rights_status": "review_required",
   "distribution": "blocked",

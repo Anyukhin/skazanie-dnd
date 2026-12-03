@@ -9,3 +9,4 @@ publish.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sk-core.workspace = true
+sk-items = { path = "../sk-items" }

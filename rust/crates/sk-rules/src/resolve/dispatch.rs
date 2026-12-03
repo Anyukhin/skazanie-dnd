@@ -6,8 +6,21 @@
 use super::*;
 use crate::pause::Flow;
 
-/// Ветка по типу команды.
+/// Ветка по типу команды; после неё — снятие скрытности исхода свободного
+/// действия (план Асстохана 3.2, `society::free_action`) и запись громкого
+/// поступка под наблюдением (план Асстохана 4.3, `attention`).
 pub(super) fn dispatch(r: &mut Resolve<'_>) -> Flow {
+    branch(r)?;
+    society::free_action::reveal_hidden_actor(r);
+    attention::notice_loud_deeds(r);
+    // План Асстохана, 5.1: исход линии, к которому привели события команды
+    // (Ломар отговорён в разговоре, пал в бою).
+    scenario_lines::notice_line_outcomes(r);
+    Ok(())
+}
+
+/// Ветка по типу команды.
+fn branch(r: &mut Resolve<'_>) -> Flow {
     let command_type = sk_core::js::s(r.command.get("command_type"));
     match command_type.as_str() {
         "DeclareAction" => basic::declare_action(r),
@@ -113,6 +126,20 @@ pub(super) fn dispatch(r: &mut Resolve<'_>) -> Flow {
         "EquipItem" | "TransferItem" | "AttuneItem" | "ActivateItem" => items::item_lifecycle(r),
         "UseItem" => items::use_item(r),
         "RecordRuling" => basic::record_ruling(r),
+        // Ветка Rust без метки JS (в `RESOLVE_LABELS` не входит): нападение
+        // на мирного NPC, план Асстохана 3.5.
+        "AssaultNpc" => society::assault::assault_npc(r),
+        // Ветка Rust без метки JS: исход свободного действия, план Асстохана 3.2.
+        "ApplyFreeActionOutcome" => society::free_action::apply_free_action_outcome(r),
+        // Ветка Rust без метки JS: чтение украденной вещи из сумки (решение владельца Р19).
+        "ReadCarriedThing" => society::free_action::read_carried_thing(r),
+        // Ветка Rust без метки JS: знак мира на пороге внимания, план Асстохана 4.3.
+        "StageScenarioOmen" => attention::stage_scenario_omen(r),
+        // Ветка Rust без метки JS: действие отряда на развилке линии, план Асстохана 5.1.
+        "ResolveScenarioLine" => scenario_lines::resolve_scenario_line(r),
+        // Ветки Rust без метки JS: развилка решением отряда (решение владельца Р17).
+        "ProposeScenarioLine" => scenario_lines::propose_scenario_line(r),
+        "ResolveScenarioLineDecision" => scenario_lines::resolve_scenario_line_decision(r),
         _ => basic::default_branch(r),
     }
 }

@@ -731,6 +731,10 @@ fn safe_conversation(value: &Value, options: &Value) -> Value {
     if let Some(check) = safe_social_check(get(source, "check")) {
         conversation.insert("check".into(), check);
     }
+    // Поступок без броска (Р24): поле есть только у новых разговоров с ним.
+    if let Some(deed) = one_of(get(source, "deed"), &crate::social_words::conversation_deed::ALL) {
+        conversation.insert("deed".into(), string_value(deed));
+    }
     Value::Object(conversation)
 }
 
@@ -1570,8 +1574,8 @@ const PROFILE_FIELDS: [&str; 19] = [
     "id", "name", "role", "location", "location_id", "public_summary", "voice", "speech_profile", "goals", "beliefs", "known_fact_ids", "social_dcs", "visibility",
     "reveal_on_presence", "available", "tags", "schedule", "inventory", "dossier",
 ];
-const CONVERSATION_FIELDS: [&str; 12] = [
-    "id", "npc_id", "hero_id", "player_message", "npc_reply", "stance", "disclosed_fact_ids", "disclosed_claim_ids", "relationship_delta", "visibility", "promise", "check",
+const CONVERSATION_FIELDS: [&str; 13] = [
+    "id", "npc_id", "hero_id", "player_message", "npc_reply", "stance", "disclosed_fact_ids", "disclosed_claim_ids", "relationship_delta", "visibility", "promise", "check", "deed",
 ];
 const PROMISE_FIELDS: [&str; 5] = ["id", "direction", "text", "due_hint", "visibility"];
 
@@ -1774,6 +1778,13 @@ fn normalize_conversation_input(input: Option<&Value>, state: &Value, command: &
     if let Some(check) = &canonical {
         draft.insert("check".into(), check.clone());
     }
+    // Поступок без броска (решение владельца Р24, `social_words::conversation_deed`)
+    // пишет только серверный контроллер разговора и только без проверки хода.
+    if canonical.is_none() && js::is_true(get(Some(context), "isSocialController")) {
+        if let Some(deed) = one_of(value.get("deed"), &crate::social_words::conversation_deed::ALL) {
+            draft.insert("deed".into(), string_value(deed));
+        }
+    }
     let conversation = safe_conversation(&Value::Object(draft), &NULL);
     if str_field(&conversation, "player_message").is_empty() || str_field(&conversation, "npc_reply").is_empty() {
         return fail("Разговор должен содержать реплику героя и ответ NPC", "NPC_SOCIAL_CONTENT_REQUIRED");
@@ -1851,9 +1862,25 @@ pub fn validate_npc_social_command(command: &Value, state: &Value, context: &Val
             return fail("Социальный результат не подтверждён серверным контроллером", "NPC_SOCIAL_FORBIDDEN");
         }
         let normalized = normalize_conversation_input(get(Some(command), "conversation"), state, command, context)?;
-        let conversation = normalized.conversation;
+        let mut conversation = normalized.conversation;
+        // План Асстохана, 3.4: тайну сценария раскрывает сервер после проверки, а не текст модели;
+        // решение владельца Р21 — только когда реплика касается её темы.
+        if social_controller {
+            crate::secret_topics::withhold_off_topic_scenario_secrets(&mut conversation, state, get(Some(context), "socialCheckOutcome"));
+        }
         result.insert("conversation".into(), conversation.clone());
-        result.insert("relationship_delta".into(), Value::from(normalized.relationship_delta));
+        // План Асстохана, 3.4: исход проверки двигает отношение серверной дельтой
+        // (`social_words::relationship_shift`) мимо зажима ±2 дельты модели.
+        let outcome_delta = if social_controller && js::truthy(get(Some(context), "socialCheckOutcome")) {
+            get(Some(context), "socialOutcomeRelationshipDelta").and_then(Value::as_i64)
+        } else if social_controller {
+            // Решение владельца Р24: оскорбление без броска двигает отношение
+            // серверной дельтой той же таблицы (`relationship_shift::INSULTED`).
+            crate::social_words::conversation_deed_relationship_delta(&conversation)
+        } else {
+            None
+        };
+        result.insert("relationship_delta".into(), Value::from(outcome_delta.unwrap_or(normalized.relationship_delta)));
         result.insert("promise".into(), normalized.promise.unwrap_or(Value::Null));
         result.insert("actor_id".into(), element(conversation.get("hero_id")));
         result.insert("target_ids".into(), json!([element(conversation.get("npc_id"))]));
@@ -2028,7 +2055,9 @@ pub fn npc_social_events(command: &Value, state: &Value) -> Vec<Value> {
                 "visibility": "specific_player",
             }));
         }
-        let reason = string_value("conversation");
+        // Поступок без броска (Р24) — своя причина сдвига отношения.
+        let deed = js::s(get(conversation, "deed"));
+        let reason = string_value(if deed.is_empty() { "conversation" } else { &deed });
         events.extend(relationship_events(state, npc_id, hero_id, get(source, "relationship_delta"), Some(&reason), None, None).0);
         let promise = get(source, "promise");
         if js::truthy(promise) {

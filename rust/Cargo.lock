@@ -1626,8 +1626,11 @@ dependencies = [
  "sk-core",
  "sk-geometry",
  "sk-items",
+ "sk-npc-world",
  "sk-ruleset",
  "sk-scenario",
+ "sk-society",
+ "sk-world-time",
 ]
 
 [[package]]
@@ -1799,6 +1802,7 @@ dependencies = [
  "sk-combat-base",
  "sk-combat-content",
  "sk-core",
+ "sk-dice",
  "sk-economy",
  "sk-geometry",
  "sk-map-core",
@@ -1897,6 +1901,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sk-core",
+ "sk-scenario",
  "sk-society",
  "thiserror",
 ]
@@ -2090,6 +2095,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sk-core",
+ "sk-items",
 ]
 
 [[package]]
@@ -2151,6 +2157,7 @@ dependencies = [
  "sk-tactical",
  "sk-tactics",
  "sk-talespire",
+ "sk-themes",
  "sk-turns",
  "sk-world-life",
  "sk-world-story",
@@ -2184,6 +2191,7 @@ dependencies = [
  "serde_json",
  "sk-core",
  "sk-dice",
+ "sk-scenario",
  "sk-society",
 ]
 

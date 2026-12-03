@@ -28,6 +28,7 @@ import {
 import { withLootTakenRecord } from './loot-panel-rules.mjs'
 import { forgetSceneMaps, latestSceneMapHash, resolveSceneMap } from './scene-map-cache'
 import { canIssueUiTacticalCommand } from './tactical-command-guard.mjs'
+import { isAutomaticWorldTravel } from './director-decision.mjs'
 import { stagedCommandsForPilotBuild, type AstohanPilotBuild } from './astohan-pilot-builds'
 import {
   clearPendingNarrate,
@@ -93,6 +94,11 @@ type TacticalCommand =
   | { command_type: 'UseItem'; actor_id: string; item_id: string; target_id?: string; charges_to_spend?: number; to?: { x: number; y: number }; use_mode?: 'spill'; weapon_id?: string }
   | { command_type: 'TransferItem'; actor_id: string; item_id: string; recipient_id: string; quantity: number }
   | { command_type: 'ChooseDialogueOption'; actor_id: string; npc_id: string; option_id: string }
+  // Шаг на развилке сценария: игрок только предлагает его отряду, исход пишет
+  // сервер по решению голосования.
+  | { command_type: 'ProposeScenarioLine'; actor_id: string; line_id: string; choice: string }
+  // Отметка ведущего: обещание исполнено или нарушено. Отношение NPC сдвигает сервер.
+  | { command_type: 'ResolveNpcPromise'; actor_id: string; promise_id: string; status: 'fulfilled' | 'broken' }
   | { command_type: 'AttuneItem'; actor_id: string; item_id: string; attuned: boolean }
   | { command_type: 'ActivateItem'; actor_id: string; item_id: string; activated: boolean }
   | { command_type: 'SetSpellBonusPreference'; actor_id: string; spell_id: 'bless'; enabled: boolean }
@@ -291,9 +297,11 @@ function transportFetch(input: RequestInfo | URL, init: RequestInit = {}) {
   return fetch(input, memoryTransportRequestInit(init))
 }
 
-function loadState(): GameState {
+function loadState(initialCampaignIds?: ReadonlySet<string>): GameState {
   const requested = new URLSearchParams(window.location.search).get('room')?.toUpperCase()
-  const selected = requested || localStorage.getItem(ACTIVE_CAMPAIGN_KEY)?.toUpperCase()
+  const inviting = requested && new URLSearchParams(window.location.hash.slice(1)).has('invite')
+  const pendingInvite = inviting && initialCampaignIds && !initialCampaignIds.has(requested)
+  const selected = pendingInvite ? '' : requested || localStorage.getItem(ACTIVE_CAMPAIGN_KEY)?.toUpperCase()
   // Пока комната не выбрана, показываем пустую оболочку, а не демо-мир.
   if (!selected) return structuredClone(emptyState)
   // Never restore a viewer-specific campaign projection from a cross-account
@@ -303,6 +311,8 @@ function loadState(): GameState {
 
 export function useGameSession(options: {
   accountId?: string
+  /** Членство для решения, требуется ли вступление по ссылке-приглашению. */
+  initialCampaignIds?: ReadonlySet<string>
   /**
    * Сервер отозвал живой поток (аудит PR #131, LIVE-01/02). Обычно это
    * обновление аккаунта через `/api/auth/me`: завершённый вход вернёт экран
@@ -313,7 +323,7 @@ export function useGameSession(options: {
   const accountId = String(options.accountId ?? '').trim()
   const onAccessRevokedRef = useRef(options.onAccessRevoked)
   onAccessRevokedRef.current = options.onAccessRevoked
-  const [state, setState] = useState<GameState>(loadState)
+  const [state, setState] = useState<GameState>(() => loadState(options.initialCampaignIds))
   const [connectionState, setConnectionState] = useState<ConnectionState>('connecting')
   const [lastDialogueAnswer, setLastDialogueAnswer] = useState('')
   const [pendingClarification, setPendingClarification] = useState<ActionClarification | null>(null)
@@ -790,6 +800,7 @@ export function useGameSession(options: {
       author: metaCommand ? 'Разбор правил' : 'Рассказчик',
       timestamp: new Intl.DateTimeFormat('ru', { hour: '2-digit', minute: '2-digit' }).format(new Date()),
       text: aiResult.narration, roll: aiResult.effects.roll ?? roll, turnConsumed: metaCommand ? undefined : consumesTurn,
+      ...(aiResult.narration_origin ? { narrationOrigin: aiResult.narration_origin } : {}),
       // Ставки приходили в ответе, но нигде не показывались: игрок узнавал СЛ
       // и цену провала только из объяснения `/why`, если додумывался спросить.
       ...(aiResult.stakes ? { stakes: aiResult.stakes } : {}),
@@ -1363,7 +1374,7 @@ export function useGameSession(options: {
     const idle: CommandOutcome = { ok: false, error: 'Нет принятого решения, которое можно продолжить.' }
     if (!interaction || interaction.status !== 'resolved') return idle
     // Типизированное решение исполняет сервер и восстанавливает при reconnect.
-    if (interaction.questAbandonment || interaction.questAcceptance || interaction.scenarioTreaty) return idle
+    if (interaction.questAbandonment || interaction.questAcceptance || interaction.scenarioTreaty || interaction.scenarioLine || isAutomaticWorldTravel(interaction)) return idle
     const winner = interaction.options.find((option) => option.id === interaction.resolvedOptionId)
     if (!winner) return idle
     return submitAction(`[РЕШЕНИЕ ГРУППЫ] ${winner.label}`, playerId)
@@ -1988,6 +1999,17 @@ export function useGameSession(options: {
     return executeTacticalCommand({ command_type: 'ChooseDialogueOption', actor_id: playerId, npc_id: npcId, option_id: optionId }, 'Ответ в разговоре')
   }, [executeTacticalCommand])
 
+  // Предложить отряду шаг на развилке («Сломать барьер»): место, просьбу мага
+  // и судьбу линии проверяет сервер, решение — голосованием отряда.
+  const proposeScenarioChoice = useCallback((playerId: string, lineId: string, choice: string) => {
+    return executeTacticalCommand({ command_type: 'ProposeScenarioLine', actor_id: playerId, line_id: lineId, choice }, 'Предложить отряду решение')
+  }, [executeTacticalCommand])
+
+  // Только ведущий: итог обещания. Игроку сервер ответит отказом.
+  const resolveNpcPromise = useCallback((heroId: string, promiseId: string, status: 'fulfilled' | 'broken') => {
+    return executeTacticalCommand({ command_type: 'ResolveNpcPromise', actor_id: heroId, promise_id: promiseId, status }, status === 'fulfilled' ? 'Обещание исполнено' : 'Обещание нарушено')
+  }, [executeTacticalCommand])
+
   const attuneItem = useCallback((playerId: string, itemId: string, attuned: boolean) => {
     return executeTacticalCommand({ command_type: 'AttuneItem', actor_id: playerId, item_id: itemId, attuned }, attuned ? 'Настроиться на предмет' : 'Разорвать настройку')
   }, [executeTacticalCommand])
@@ -2463,6 +2485,8 @@ export function useGameSession(options: {
     useItem,
     transferItem,
     chooseDialogueOption,
+    proposeScenarioChoice,
+    resolveNpcPromise,
     attuneItem,
     activateItem,
     importCharacter,

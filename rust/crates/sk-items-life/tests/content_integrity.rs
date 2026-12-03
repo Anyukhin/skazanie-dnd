@@ -234,7 +234,10 @@ fn spoiled_copies_match_js() {
     let cases = FIXTURE["cases"].as_array().expect("случаи");
     assert!(cases.len() > 250, "случаев {}", cases.len());
     let mut failures = Vec::new();
-    for case in cases {
+    // Намеренная правка поведения: `SK_FIXTURE_DUMP=<файл>` сохраняет итог Rust
+    // разошедшихся случаев (`индекс\t<json>`) — им эталон правится данными.
+    let mut dump: Vec<String> = Vec::new();
+    for (index, case) in cases.iter().enumerate() {
         let touched = workspace.apply(case["ops"].as_array().expect("ops"));
         if case.get("seal") != Some(&Value::Bool(false)) {
             workspace.seal();
@@ -242,9 +245,15 @@ fn spoiled_copies_match_js() {
         let actual = outcome(verify_content_integrity(&workspace.root), &workspace.root);
         let expected = expected_outcome(&case["outcome"], &workspace);
         if actual != expected {
+            dump.push(format!("{index}\t{}", js::stringify(&actual)));
+        }
+        if actual != expected {
             failures.push(format!("{}\n  JS:   {}\n  Rust: {}", case["name"], js::stringify(&expected), js::stringify(&actual)));
         }
         workspace.reset(&touched);
+    }
+    if let Ok(path) = std::env::var("SK_FIXTURE_DUMP") {
+        let _ = std::fs::write(path, dump.join("\n"));
     }
     assert!(failures.is_empty(), "расхождений {}:\n{}", failures.len(), failures.join("\n"));
 }
@@ -270,6 +279,10 @@ fn declared_artifacts_match_js() {
 fn real_project_report_matches_js() {
     let root = project_root();
     let report = verify_content_integrity(&root).unwrap_or_else(|error| panic!("{error}"));
+    // `SK_FIXTURE_REAL_DUMP=<файл>` — настоящая опись Rust для правки эталона данными.
+    if let Ok(path) = std::env::var("SK_FIXTURE_REAL_DUMP") {
+        let _ = std::fs::write(path, js::stringify(&json!({ "ok": report })));
+    }
     assert_eq!(json!({ "ok": report }), FIXTURE["real"]);
     let integrity = &report["integrity"];
     assert_eq!(integrity["ok"], true);
@@ -284,9 +297,11 @@ fn real_project_report_matches_js() {
         json!({ "species_options": 15, "backgrounds": 13, "classes_with_starter_equipment": 12, "species_choice_groups": 10, "starter_choice_groups": 37, "bonus_source": "species" })
     );
     assert_eq!(integrity["character_creation_catalogs"]["srd_5_2_1"]["bonus_source"], "background");
-    assert_eq!(integrity["item_catalog"], json!({ "entries": 145, "shop_entries": 50 }));
+    assert_eq!(integrity["item_catalog"], json!({ "entries": 146, "shop_entries": 51 }));
     let category = |id: &str| integrity["coverage"].as_array().expect("покрытие").iter().find(|entry| entry["id"] == id).cloned().expect("категория");
-    assert_eq!(category("equipment")["count"], 145);
+    assert_eq!(category("equipment")["count"], 146);
+    // 50 существ снято с JS; 51-е — гигантский крокодил (Р29).
+    assert_eq!(category("monsters")["count"], 51);
     assert_eq!(category("feats")["coverage"], "missing");
 
     // Гейт выпуска закрыт, пока права и обязательное покрытие не решены.

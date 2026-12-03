@@ -315,11 +315,180 @@ fn validate_attention(attention: &Value, scenario_id: &str, location_ids: &HashS
     {
         return invalid(format!("{place}: выдох — кости, спасбросок, СЛ 5–30 и вид урона"));
     }
+    validate_attention_omens(attention, &place, location_ids)
+}
+
+/// Виды знака мира на пороге внимания (`sk_attention::attention_heard`).
+const OMEN_KINDS: [&str; 3] = ["rumor", "watcher", "informant"];
+
+/// Знаки мира на порогах внимания (план Асстохана, 4.3): необязательный
+/// список `omens`. Порог — целое от 1 до `maximum`; у каждого знака — текст
+/// места, у слуха — места и слова слуха, у чужака — места и профиль, у
+/// осведомителя — его id (знак приходит, только если он есть в `informants`).
+fn validate_attention_omens(attention: Option<&Value>, place: &str, location_ids: &HashSet<String>) -> Result<(), String> {
+    let omens = match field(attention, "omens") {
+        None | Some(Value::Null) => return Ok(()),
+        Some(Value::Array(omens)) => omens,
+        Some(_) => return invalid(format!("{place}/omens: список знаков")),
+    };
+    let maximum = num(field(attention, "maximum"));
+    let mut seen = HashSet::new();
+    for omen in omens {
+        let omen = Some(omen);
+        let id = js::s(field(omen, "id"));
+        let at = format!("{place}/omens/{id}");
+        if !id_pattern(&id) || !seen.insert(id.clone()) {
+            return invalid(format!("{at}: id знака"));
+        }
+        let threshold = field(omen, "at");
+        if !safe_int(threshold) || num(threshold) < 1.0 || num(threshold) > maximum {
+            return invalid(format!("{at}: порог знака — целое от 1 до maximum"));
+        }
+        if !in_list(field(omen, "kind"), &OMEN_KINDS) || clean_len(field(omen, "text"), 1_000) < 40 {
+            return invalid(format!("{at}: вид знака и текст места"));
+        }
+        let places = array(field(omen, "location_ids"));
+        match js::s(field(omen, "kind")).as_str() {
+            "informant" => {
+                // Знак осведомителя, которого нет в `informants`, просто не
+                // приходит: эталон JS допускает пустой список осведомителей.
+                if !id_pattern(&js::s(field(omen, "informant_id"))) {
+                    return invalid(format!("{at}: id осведомителя знака"));
+                }
+            }
+            kind => {
+                if places.is_empty() || places.iter().any(|id| !in_set(Some(id), location_ids)) {
+                    return invalid(format!("{at}: места знака должны быть карточками"));
+                }
+                if kind == "rumor" && clean_len(field(omen, "rumor"), 1_000) < 20 {
+                    return invalid(format!("{at}: слова слуха"));
+                }
+                let npc = field(omen, "npc");
+                if kind == "watcher"
+                    && (!id_pattern(&js::s(field(npc, "npc_id")))
+                        || clean(field(npc, "name"), 120).is_empty()
+                        || clean(field(npc, "role"), 80).is_empty()
+                        || clean(field(npc, "summary"), 400).is_empty()
+                        || clean(field(npc, "voice"), 240).is_empty()
+                        || array(field(npc, "goals")).is_empty())
+                {
+                    return invalid(format!("{at}: чужаку нужны id, имя, роль, облик, голос и цели"));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Редакции бестиария, для которых место может держать таблицу встреч
+/// (`encounter.table.<редакция>`). Совпадает с `sk_encounters`
+/// `PLACE_TABLE_RULESETS`; существование записей и их типы проверяет
+/// `check-content` (`sk_rules` `place_encounter`), здесь — только форма.
+pub const ENCOUNTER_TABLE_RULESETS: [&str; 2] = ["srd_5_2_1", "dnd_5e_2014"];
+
+/// Форма таблицы встреч места: редакции из словаря, у каждой — от 1 до 12
+/// вариантов с уникальным id, весом 1–100 и существами `{id, min, max, name?}`
+/// (id с префиксом редакции, 0 ≤ min ≤ max ≤ 12, хотя бы одно существо с
+/// min ≥ 1 на вариант, имя в сцене — до 60 символов) и ровно один вариант
+/// встречи прихода (`arrival: true`) — то, что обещает текст прихода.
+fn validate_encounter_table(table: &Value, at: &str) -> Result<(), String> {
+    let Value::Object(by_ruleset) = table else {
+        return invalid(format!("{at}: таблица встреч — объект по редакциям"));
+    };
+    if by_ruleset.is_empty() {
+        return invalid(format!("{at}: таблица встреч пуста"));
+    }
+    for (ruleset, variants) in by_ruleset {
+        if !ENCOUNTER_TABLE_RULESETS.contains(&ruleset.as_str()) {
+            return invalid(format!("{at}: таблица встреч для неизвестной редакции {ruleset}"));
+        }
+        let Value::Array(variants) = variants else {
+            return invalid(format!("{at}/{ruleset}: варианты — список"));
+        };
+        if variants.is_empty() || variants.len() > 12 {
+            return invalid(format!("{at}/{ruleset}: от 1 до 12 вариантов"));
+        }
+        let prefix = format!("{ruleset}:");
+        let mut variant_ids = HashSet::new();
+        let mut arrivals = 0;
+        for variant in variants {
+            let variant = Some(variant);
+            let variant_id = js::s(field(variant, "id"));
+            if !id_pattern(&variant_id) || !variant_ids.insert(variant_id.clone()) {
+                return invalid(format!("{at}/{ruleset}: вариант {variant_id} — id без повторов"));
+            }
+            match field(variant, "arrival") {
+                None | Some(Value::Bool(false)) => {}
+                Some(Value::Bool(true)) => arrivals += 1,
+                Some(_) => return invalid(format!("{at}/{ruleset}/{variant_id}: arrival — true или false")),
+            }
+            if !safe_int_in(field(variant, "weight"), 1.0, 100.0) {
+                return invalid(format!("{at}/{ruleset}/{variant_id}: вес — целое 1–100"));
+            }
+            let Some(Value::Array(creatures)) = field(variant, "creatures") else {
+                return invalid(format!("{at}/{ruleset}/{variant_id}: существа — список"));
+            };
+            if creatures.is_empty() || creatures.len() > 6 {
+                return invalid(format!("{at}/{ruleset}/{variant_id}: от 1 до 6 существ"));
+            }
+            let mut creature_ids = HashSet::new();
+            let mut min_total = 0.0;
+            for creature in creatures {
+                let creature = Some(creature);
+                let creature_id = js::s(field(creature, "id"));
+                let slug = creature_id.strip_prefix(&prefix).map(|rest| rest.rsplit(':').next().unwrap_or(""));
+                if !slug.is_some_and(id_pattern) || !creature_ids.insert(creature_id.clone()) {
+                    return invalid(format!("{at}/{ruleset}/{variant_id}: существо {creature_id} — id редакции без повторов"));
+                }
+                let (min, max) = (field(creature, "min"), field(creature, "max"));
+                if !safe_int_in(min, 0.0, 12.0) || !safe_int_in(max, 1.0, 12.0) || num(min) > num(max) {
+                    return invalid(format!("{at}/{ruleset}/{variant_id}/{creature_id}: число — целые 0 ≤ min ≤ max ≤ 12"));
+                }
+                if let Some(name) = field(creature, "name") {
+                    if clean(Some(name), 60).is_empty() || js::s(Some(name)).chars().count() > 60 {
+                        return invalid(format!("{at}/{ruleset}/{variant_id}/{creature_id}: имя в сцене — непустая строка до 60 символов"));
+                    }
+                }
+                min_total += num(min);
+            }
+            if min_total < 1.0 {
+                return invalid(format!("{at}/{ruleset}/{variant_id}: вариант без обязательного существа"));
+            }
+        }
+        if arrivals != 1 {
+            return invalid(format!("{at}/{ruleset}: ровно один вариант встречи прихода (arrival: true)"));
+        }
+    }
     Ok(())
 }
 
 /// Структура сценария. Ссылки на места и NPC мира проверяет тест каталога —
 /// здесь только форма, чтобы модуль не зависел от каталога миров.
+/// Постоянный товар лавки места (`shop_staples`, решение владельца Р13):
+/// непустой список `{ catalog_id, quantity }`, id — запись каталога
+/// предметов, открытая лавкам, количество 1–20, без повторов.
+fn validate_shop_staples(staples: &Value, at: &str) -> Result<(), String> {
+    let Value::Array(entries) = staples else {
+        return invalid(format!("{at}: shop_staples — список"));
+    };
+    if entries.is_empty() {
+        return invalid(format!("{at}: shop_staples — пустой список"));
+    }
+    let mut seen = HashSet::new();
+    for entry in entries {
+        let catalog_id = js::s(field(Some(entry), "catalog_id"));
+        let in_shop = sk_items::item_catalog::ITEM_SHOP_CATALOG_IDS.contains(&catalog_id.as_str());
+        if !in_shop || !seen.insert(catalog_id.clone()) {
+            return invalid(format!("{at}: shop_staples — {catalog_id} не товар каталога лавок или повтор"));
+        }
+        let quantity = field(Some(entry), "quantity");
+        if !safe_int(quantity) || !(1.0..=20.0).contains(&num(quantity)) {
+            return invalid(format!("{at}: shop_staples — количество {catalog_id} от 1 до 20"));
+        }
+    }
+    Ok(())
+}
+
 fn validate_scenario(scenario: &Value) -> Result<(), String> {
     if !matches!(scenario, Value::Object(_) | Value::Array(_)) {
         return invalid("запись должна быть объектом");
@@ -359,6 +528,12 @@ fn validate_scenario(scenario: &Value) -> Result<(), String> {
             && (!in_list(field(encounter, "theme"), &ENCOUNTER_THEMES) || !in_list(field(encounter, "difficulty"), &ENCOUNTER_DIFFICULTIES))
         {
             return invalid(format!("{sid}/{id}: встреча вне словаря сборщика"));
+        }
+        if let Some(table) = field(encounter, "table").filter(|value| !value.is_null()) {
+            validate_encounter_table(table, &format!("{sid}/{id}"))?;
+        }
+        if let Some(staples) = field(location, "shop_staples") {
+            validate_shop_staples(staples, &format!("{sid}/{id}"))?;
         }
         for npc in array(field(location, "npcs")) {
             let npc = Some(npc);
@@ -409,6 +584,10 @@ fn validate_scenario(scenario: &Value) -> Result<(), String> {
                     }) => {
                         if clean(field(secret, "inspect_label"), 120).is_empty() {
                             return invalid(format!("{sid}/{secret_id}: inspect_label — подпись предмета"));
+                        }
+                        // Переносная вещь сцены: её можно тайком взять (план 3.2).
+                        if js::present(field(secret, "inspect_portable")) && !matches!(field(secret, "inspect_portable"), Some(Value::Bool(_))) {
+                            return invalid(format!("{sid}/{secret_id}: inspect_portable — да или нет"));
                         }
                         for prop_id in ids {
                             let prop_id = clean(Some(prop_id), 200);
@@ -500,12 +679,27 @@ fn validate_scenario(scenario: &Value) -> Result<(), String> {
             return invalid(format!("{sid}/{reveal_id}: дорога — пара мест"));
         }
     }
+    if let Some(forbidden) = field(entry, "forbidden_creature_types").filter(|value| !value.is_null()) {
+        let ok = match forbidden {
+            Value::Array(types) => {
+                types.len() <= 16 && types.iter().all(|kind| text::test(re!(r"^[a-z][a-z_-]{1,31}$", "u"), &js::s(Some(kind))))
+            }
+            _ => false,
+        };
+        if !ok {
+            return invalid(format!("{sid}/forbidden_creature_types: список типов существ латиницей, не больше 16"));
+        }
+    }
     if let Some(attention) = field(entry, "attention").filter(|value| !value.is_null()) {
         validate_attention(attention, &sid, &location_ids)?;
     }
     if let Some(knight) = field(entry, "knight").filter(|value| !value.is_null()) {
         validate_knight(knight, &sid, &location_ids)?;
     }
+    // План Асстохана, 5.1 и 5.2: развилки линий и условия договора.
+    crate::scenario_lines::validate_lines(scenario, &sid, &location_ids, &clue_ids)?;
+    // Решение владельца Р11: мирные сюжетные лица.
+    crate::protected_npcs::validate_protected_npcs(scenario, &sid)?;
     if let Some(progression) = field(entry, "progression").filter(|value| !value.is_null()) {
         let progression = Some(progression);
         let (start, per_line, max) = (field(progression, "start_level"), field(progression, "levels_per_line"), field(progression, "max_level"));
@@ -562,6 +756,9 @@ fn validate_scenario(scenario: &Value) -> Result<(), String> {
             outcomes.push(outcome);
         }
     }
+    crate::scenario_epilogue::validate_epilogue_parts(endings, &sid)?;
+    // Решения владельца Р21 и Р22: темы тайн хранителей и наблюдения.
+    crate::clue_topics::validate_clue_topics(scenario, &sid)?;
     Ok(())
 }
 
@@ -763,6 +960,10 @@ pub fn scenario_scene_args(state: &Value, scene_args: &Value) -> Value {
     insert_raw(&mut result, "title", card.get("title"));
     insert_raw(&mut result, "mood", card.get("mood"));
     insert_raw(&mut result, "arrival", card.get("arrival"));
+    // План Асстохана, 5.1 и 5.2: место после развилки линии описано по её исходу.
+    if let Some(arrival) = crate::scenario_lines::line_arrival_text(state, &clean(card.get("location_id"), 120)) {
+        result.insert("arrival".into(), Value::String(arrival));
+    }
     // На транзитной остановке цель хранит выбранный отрядом конец маршрута.
     let scene = json!({ "location": result.get("location"), "objective": args.get("objective") });
     if crate::party_exit_intent::pending_onward_target(Some(&scene)).is_empty() {
@@ -770,6 +971,15 @@ pub fn scenario_scene_args(state: &Value, scene_args: &Value) -> Value {
     }
     insert_raw(&mut result, "hook", card.get("objective"));
     Value::Object(result)
+}
+
+/// Постоянный товар лавки места сценария (`shop_staples`, Р13):
+/// `(catalog_id, штук)`; у места без поля и у кампании без сценария — пусто.
+pub fn scenario_shop_staples(state: &Value, location_id: &str) -> Vec<(String, i64)> {
+    let Some(card) = campaign_scenario(state).and_then(|scenario| location_card(scenario, &head(&squash(location_id), 120))) else {
+        return Vec::new();
+    };
+    array(card.get("shop_staples")).iter().map(|entry| (string_of(entry.get("catalog_id")), num(entry.get("quantity")) as i64)).collect()
 }
 
 /// NPC сценария в карточке места — собеседники, которых нет в каталоге мира
@@ -827,6 +1037,8 @@ pub fn scenario_secrets_for(state: &Value, location_id: &str) -> Vec<Value> {
     };
     array(card.get("secrets"))
         .iter()
+        // Р19: переносную улику унесли — на месте её больше не найти поиском.
+        .filter(|secret| !portable_secret_taken(state, secret))
         .map(|secret| {
             let mut entry = Map::new();
             entry.insert("fact_id".into(), Value::String(clue_fact_id_of(scenario, secret.get("id"))));
@@ -850,7 +1062,66 @@ pub fn scenario_inspection_for_prop(state: &Value, location_id: &str, prop_id: &
     if indexed_scenario.get("id") != scenario.get("id") || indexed_scenario.get("version") != scenario.get("version") {
         return None;
     }
+    // Переносную вещь унесли (решение владельца Р19): предмет карты, на
+    // котором она лежала, к улике больше не ведёт — её читают из сумки.
+    if scene_prop_pocketed(state, prop_id) || (secret.get("inspect_portable").and_then(Value::as_bool) == Some(true) && portable_clue_carried(state, &js::s(secret.get("id")))) {
+        return None;
+    }
     inspection_value(&scenario, secret, prop_id)
+}
+
+/// Состояние записи взаимодействия предмета карты, с которого переносную вещь
+/// улики унесли кражей (`SceneThingPocketed`, решение владельца Р19).
+pub const POCKETED_PROP_STATE: &str = "pocketed";
+
+/// Id украденной переносной вещи улики: один на улику, а не на попытку.
+pub fn stolen_clue_item_id(clue_id: &str) -> String {
+    format!("stolen:{clue_id}")
+}
+
+/// Переносная улика сценария (`inspect_portable`) унесена со сцены: её предмет
+/// отмечен кражей или вещь лежит в сумке героя (решение владельца Р19).
+fn portable_secret_taken(state: &Value, secret: &Value) -> bool {
+    secret.get("inspect_portable").and_then(Value::as_bool) == Some(true)
+        && (portable_clue_carried(state, &js::s(secret.get("id"))) || array(secret.get("inspect_prop_ids")).iter().filter_map(Value::as_str).any(|prop_id| scene_prop_pocketed(state, prop_id)))
+}
+
+/// Факты-заготовки переносных улик активного сценария, которые унесли со
+/// сцены: поиск на месте их не открывает (решение владельца Р19).
+pub fn taken_portable_clue_fact_ids(state: &Value) -> Vec<String> {
+    let Some(scenario) = campaign_scenario(state) else { return Vec::new() };
+    array(scenario.get("locations"))
+        .iter()
+        .flat_map(|location| array(location.get("secrets")).iter())
+        .filter(|secret| portable_secret_taken(state, secret))
+        .map(|secret| clue_fact_id_of(scenario, secret.get("id")))
+        .collect()
+}
+
+/// С предмета карты унесли переносную вещь улики.
+pub fn scene_prop_pocketed(state: &Value, prop_id: &str) -> bool {
+    js::path(state, &["mechanics", "scene_interactions", prop_id, "state"]).and_then(Value::as_str) == Some(POCKETED_PROP_STATE)
+}
+
+/// Переносная вещь улики `clue_id` у кого-то из героев.
+pub fn portable_clue_carried(state: &Value, clue_id: &str) -> bool {
+    let item_id = stolen_clue_item_id(clue_id);
+    array(state.get("players")).iter().any(|player| array(player.get("inventory")).iter().any(|item| js::s(item.get("id")) == item_id))
+}
+
+/// Переносная улика активного сценария по id её вещи в сумке
+/// (`stolen:<clue_id>`): данные для чтения улики из сумки (Р19) — те же,
+/// что дал бы осмотр её предмета на месте.
+pub fn scenario_portable_clue_for_item(state: &Value, item_id: &str) -> Option<Value> {
+    let scenario = campaign_scenario(state)?;
+    let clue_id = item_id.strip_prefix("stolen:")?;
+    array(scenario.get("locations")).iter().flat_map(|location| array(location.get("secrets")).iter()).find_map(|secret| {
+        if js::s(secret.get("id")) != clue_id || secret.get("inspect_portable").and_then(Value::as_bool) != Some(true) {
+            return None;
+        }
+        let prop_id = array(secret.get("inspect_prop_ids")).iter().filter_map(Value::as_str).next().unwrap_or(clue_id);
+        inspection_value(scenario, secret, prop_id)
+    })
 }
 
 /// То же сопоставление для построения affordance карты до появления состояния
@@ -888,6 +1159,9 @@ fn inspection_value(scenario: &Value, secret: &Value, prop_id: &str) -> Option<V
     insert_raw(&mut result, "label", secret.get("inspect_label"));
     let alias = clean(secret.get("inspect_alias"), 120);
     if !alias.is_empty() { result.insert("alias".into(), Value::String(alias)); }
+    if secret.get("inspect_portable").and_then(Value::as_bool) == Some(true) {
+        result.insert("portable".into(), Value::Bool(true));
+    }
     result.insert("prop_id".into(), Value::String(prop_id));
     Some(Value::Object(result))
 }
@@ -1048,7 +1322,12 @@ fn ids_include(list: Option<&Value>, value: Option<&Value>) -> bool {
     array(list).iter().any(|entry| string_of(Some(entry)) == *wanted)
 }
 
-fn npc_defeated(state: &Value, npc_id: Option<&Value>) -> bool {
+/// Выбыл ли NPC так, как это читают условия узлов (`npc_defeated`).
+pub fn scenario_npc_defeated(state: &Value, npc_id: &str) -> bool {
+    npc_defeated(state, Some(&Value::String(npc_id.to_string())))
+}
+
+pub(crate) fn npc_defeated(state: &Value, npc_id: Option<&Value>) -> bool {
     let vitals = field(state.get("npc_world"), "vitals");
     if js::is_false(field(field(vitals, &string_of(npc_id)), "alive")) {
         return true;
@@ -1350,8 +1629,25 @@ fn map_reveals_for(state: &Value, scenario: &Value, reveals: &[Value], world_map
     // даже если отряд её уже нашёл. Это тоже вывод из состояния — счёт внимания
     // назад не идёт, поэтому завал не исчезает.
     let hidden = field(field(scenario.get("attention"), "finale"), "hidden_route");
+    // План Асстохана, 5.1: исход линии Ломара открывает лавовый ход (Древо
+    // показало дорогу) или заваливает его (барьер сломан). Без исхода ход
+    // открывает улика, как раньше.
+    // Открытый ход открывает и дорогу к нему: те открытия карты, что ведут по
+    // тайному ходу (улика о лавовом ходе), — без самой улики.
+    let line_route = crate::scenario_lines::lomar_hidden_route_open(state);
+    if let (Some(true), Some(Value::Array(route))) = (line_route, hidden) {
+        let key = road_key(route.first(), route.get(1));
+        places.extend(route.iter());
+        roads.insert(key.clone());
+        for reveal in reveals.iter().filter(|reveal| array(reveal.get("routes")).iter().any(|road| road_key(road.get(0), road.get(1)) == key)) {
+            places.extend(array(reveal.get("locations")));
+            for road in array(reveal.get("routes")) {
+                roads.insert(road_key(road.get(0), road.get(1)));
+            }
+        }
+    }
     let collapsed = match hidden {
-        Some(Value::Array(route)) if scenario_attention_ready_for(state, Some(scenario)) => road_key(route.first(), route.get(1)),
+        Some(Value::Array(route)) if scenario_attention_ready_for(state, Some(scenario)) || line_route == Some(false) => road_key(route.first(), route.get(1)),
         _ => String::new(),
     };
     if !collapsed.is_empty() {
@@ -1649,6 +1945,121 @@ pub fn scenario_encounter_for(state: &Value) -> Option<Value> {
     Some(Value::Object(result))
 }
 
+/// Встреча, которая выходит сама, когда отряд пришёл в место (план Асстохана,
+/// 4.2): у карточки места есть своя встреча (`encounter`), место не входит в
+/// узлы завязки (пролог и главы: там встреча — по просьбе, сцена начинается
+/// расследованием), это не логово главного противника (финал решают внимание
+/// и договор) и у места нет своих авторских NPC (хозяин места встречает
+/// разговором). Ответ — `{ location_id, theme, difficulty }`; была ли встреча
+/// уже и можно ли её ставить сейчас, решает политика Режиссёра
+/// (`sk_story::campaign_loop_policy::scenario_arrival_encounter_intent`).
+pub fn scenario_arrival_encounter(state: &Value) -> Option<Value> {
+    let scenario = campaign_scenario(state)?;
+    let here = current_location_id(state);
+    if here.is_empty() {
+        return None;
+    }
+    let card = location_card(scenario, &here)?;
+    let encounter = card.get("encounter").filter(|encounter| js::truthy(Some(encounter)))?;
+    if !array(card.get("npcs")).is_empty() {
+        return None;
+    }
+    let beats = array(scenario.get("beats"));
+    let opening = beats
+        .iter()
+        .filter(|beat| matches!(beat.get("kind").and_then(Value::as_str), Some("prologue" | "chapter")))
+        .any(|beat| array(beat.get("location_ids")).iter().any(|id| id.as_str() == Some(here.as_str())));
+    let lair = is_str(field(field(finale_beat(Some(scenario)), "boss"), "location_id"), &here);
+    if opening || lair {
+        return None;
+    }
+    let mut result = Map::new();
+    result.insert("location_id".into(), Value::String(here));
+    insert_raw(&mut result, "theme", field(Some(encounter), "theme"));
+    insert_raw(&mut result, "difficulty", field(Some(encounter), "difficulty"));
+    insert_raw(&mut result, "arrival", card.get("arrival"));
+    Some(Value::Object(result))
+}
+
+/// Место сценария без своей встречи (план 4.2): бой по просьбе здесь не
+/// собирается — драться не с кем. Логово главного противника — не такое
+/// место: там финал.
+pub fn scenario_place_without_trouble(state: &Value) -> bool {
+    let Some(scenario) = campaign_scenario(state) else { return false };
+    let here = current_location_id(state);
+    let Some(card) = location_card(scenario, &here) else { return false };
+    let lair = is_str(field(field(finale_beat(Some(scenario)), "boss"), "location_id"), &here);
+    !lair && !js::truthy(card.get("encounter"))
+}
+
+/// Таблица встреч текущего места сценария для редакции бестиария (план
+/// Асстохана, 5.4): варианты состава с весами и пределами числа.
+pub struct PlaceEncounterTable {
+    pub location_id: String,
+    /// Тема карточки места: таблица заменяет только встречу этой темы.
+    pub theme: String,
+    pub variants: &'static [Value],
+}
+
+/// Таблица встреч места, где сейчас отряд, для редакции `ruleset`. `None` —
+/// кампания без сценария, место без карточки, без встречи или без таблицы
+/// этой редакции, логово главного противника (финал собирается по главному
+/// противнику, а не по таблице).
+pub fn scenario_place_encounter_table(state: &Value, ruleset: &str) -> Option<PlaceEncounterTable> {
+    let scenario = campaign_scenario(state)?;
+    let here = current_location_id(state);
+    if here.is_empty() || is_str(field(field(finale_beat(Some(scenario)), "boss"), "location_id"), &here) {
+        return None;
+    }
+    let encounter = location_card(scenario, &here)?.get("encounter").filter(|encounter| js::truthy(Some(encounter)))?;
+    let Some(Value::Array(variants)) = field(field(Some(encounter), "table"), ruleset) else { return None };
+    if variants.is_empty() {
+        return None;
+    }
+    Some(PlaceEncounterTable { location_id: here, theme: string_of(encounter.get("theme")), variants: variants.as_slice() })
+}
+
+/// Типы существ, которых не бывает во встречах кампании со сценарием
+/// (`forbidden_creature_types`, план 5.4: Саргат — последний в роду). Пусто
+/// без сценария и в логове главного противника: там финал.
+pub fn scenario_forbidden_creature_types(state: &Value) -> Vec<String> {
+    let Some(scenario) = campaign_scenario(state) else { return Vec::new() };
+    let here = current_location_id(state);
+    if !here.is_empty() && is_str(field(field(finale_beat(Some(scenario)), "boss"), "location_id"), &here) {
+        return Vec::new();
+    }
+    scenario_forbidden_creature_types_of(scenario)
+}
+
+/// `forbidden_creature_types` записи сценария как есть (для проверки
+/// каталога: таблицы мест не должны их содержать).
+pub fn scenario_forbidden_creature_types_of(scenario: &Value) -> Vec<String> {
+    array(scenario.get("forbidden_creature_types")).iter().filter_map(Value::as_str).map(str::to_string).collect()
+}
+
+/// Соседние по открытым дорогам места сценария со своей встречей — их имена
+/// с карты мира (план 4.2: «ближайшие неприятности — …»).
+pub fn scenario_trouble_nearby(state: &Value) -> Vec<String> {
+    let Some(scenario) = campaign_scenario(state) else { return Vec::new() };
+    let here = current_location_id(state);
+    let map = state.get("worldMap");
+    let mut names: Vec<String> = Vec::new();
+    for route in array(field(map, "routes")) {
+        if js::is_false(route.get("discovered")) {
+            continue;
+        }
+        let other = if is_str(route.get("from"), &here) { route.get("to") } else if is_str(route.get("to"), &here) { route.get("from") } else { continue };
+        let other = string_of(other);
+        let Some(card) = location_card(scenario, &other).filter(|card| js::truthy(card.get("encounter"))) else { continue };
+        let listed = array(field(map, "locations")).iter().find(|location| is_str(location.get("id"), &other)).map(|location| string_of(location.get("name")));
+        let name = listed.filter(|name| !name.is_empty()).unwrap_or_else(|| string_of(card.get("title")));
+        if !name.is_empty() && !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names
+}
+
 /// Развязка кампании по сценарию: исход боя с главным противником. Текст
 /// эпилога — авторский; модель может его переписать, но не выбрать другой исход.
 pub fn scenario_ending(state: &Value) -> Option<Value> {
@@ -1798,7 +2209,11 @@ mod tests {
         let maid = scenario_location_npcs(&json!({
             "campaignConcept": {"arc": {"version": SCENARIO_ARC_VERSION, "scenario_id": "astohan-dragon-hunt", "scenario_version": 1}},
         }), "astohan-forgotten-cliffs");
-        assert_eq!(maid.iter().find(|npc| npc["id"] == "astohan-cliffs-maid").map(|npc| npc["known_fact_ids"].clone()), Some(json!(["fact:secret:scenario:astohan-dragon-hunt:cliffs-maid"])));
+        // Служанка — второй путь к часовне (решение владельца Р14).
+        assert_eq!(
+            maid.iter().find(|npc| npc["id"] == "astohan-cliffs-maid").map(|npc| npc["known_fact_ids"].clone()),
+            Some(json!(["fact:secret:scenario:astohan-dragon-hunt:cliffs-maid", "fact:secret:scenario:astohan-dragon-hunt:cliffs-chapel"]))
+        );
         assert!(scenario_inspection_for_location_prop("astohan-ash-watch", "astohan-forgotten-cliffs:fresco-1").is_none());
     }
 
@@ -1828,6 +2243,32 @@ mod tests {
         let error = parse_scenario_catalog(&raw.to_string()).err().map(|error| error.to_string());
         assert_eq!(error.as_deref(), Some("data/campaign-scenarios-v1.json: Сценарий кампании: astohan-dragon-hunt: world_template_id"));
         assert!(parse_scenario_catalog("{").err().is_some_and(|error| error.to_string().starts_with("data/campaign-scenarios-v1.json: не JSON")));
+    }
+
+    /// Постоянный товар лавки (Р13): жемчужина в Штормберге и Митглайде;
+    /// чужой id, повтор, нулевое количество — отказ разбора с местом.
+    #[test]
+    fn shop_staples_name_shop_catalog_items_only() {
+        let scenario = scenario_for_world_template("astohan-plains").expect("Асстохан");
+        let state = json!({ "campaignConcept": { "arc": { "version": SCENARIO_ARC_VERSION, "scenario_id": scenario["id"], "scenario_version": scenario["version"] } } });
+        let pearl = "srd_5_2_1:material-pearl-100gp".to_string();
+        let staples_of = |location: &str| scenario_shop_staples(&state, location);
+        assert_eq!(staples_of("astohan-stormberg"), vec![(pearl.clone(), 2)]);
+        assert_eq!(staples_of("astohan-mittlayd"), vec![(pearl, 1)]);
+        assert!(staples_of("astohan-ash-watch").is_empty());
+        let raw: Value = serde_json::from_str(SCENARIO_CATALOG).expect("каталог");
+        for (staples, needle) in [
+            (json!([{ "catalog_id": "srd_5_2_1:pearl", "quantity": 1 }]), "srd_5_2_1:pearl не товар каталога лавок"),
+            (json!([{ "catalog_id": "scenario_astohan:kaelan-tear", "quantity": 1 }]), "не товар каталога лавок"),
+            (json!([{ "catalog_id": "srd_5_2_1:torch", "quantity": 1 }, { "catalog_id": "srd_5_2_1:torch", "quantity": 2 }]), "повтор"),
+            (json!([{ "catalog_id": "srd_5_2_1:torch", "quantity": 0 }]), "количество srd_5_2_1:torch от 1 до 20"),
+            (json!([]), "пустой список"),
+        ] {
+            let mut broken = raw.clone();
+            broken["scenarios"][0]["locations"][0]["shop_staples"] = staples;
+            let error = parse_scenario_catalog(&broken.to_string()).err().map(|error| error.to_string()).unwrap_or_default();
+            assert!(error.contains("astohan-dragon-hunt/astohan-stormberg: shop_staples") && error.contains(needle), "{error}");
+        }
     }
 
     /// Правка сценария по пути из эталона: замена значения или удаление.

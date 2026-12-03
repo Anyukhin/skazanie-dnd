@@ -378,8 +378,13 @@ fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
     let actor = sk_core::game::find_actor(&state, &actor_id).cloned();
     let from = crate::tactical_geometry::actor_point(&state, &actor_id);
     let ruleset_options = json!({ "rulesetId": state.get("ruleset_id").cloned().unwrap_or(Value::Null) });
+    // Ритуал (Р13): признак проверен в `validate::spell`; здесь — без ячейки
+    // и на 10 минут дольше.
+    let ritual = crate::spells::ritual::requested(&r.command);
     let raw_spell = if sk_combat_content::combat_spells::monster_spellcasting_for(actor.as_ref()).is_some() {
         sk_combat_content::combat_spells::monster_combat_spell_for(actor.as_ref(), r.command.get("spell_id"), Some(&ruleset_options))
+    } else if ritual {
+        crate::spells::ritual::ritual_spell_for(actor.as_ref(), r.command.get("spell_id"), Some(&ruleset_options))
     } else {
         sk_combat_content::combat_spells::combat_spell_for(actor.as_ref(), r.command.get("spell_id"), Some(&ruleset_options))
     };
@@ -397,12 +402,14 @@ fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
     let combat = sk_core::game::combat(&state).clone();
     let combat_active = js::truthy(combat.get("active"));
     let actor_targets = json!([actor_id]);
-    if !combat_active && field(&spell, "actionType").and_then(Value::as_str) == Some("long_cast") {
+    if !combat_active && (ritual || field(&spell, "actionType").and_then(Value::as_str) == Some("long_cast")) {
         let existing = at(sk_core::game::mechanics(&state).get("concentration"), &actor_id);
         if let Some(effect_id) = at(existing, "effect_id").filter(|value| js::truthy(Some(value))) {
-            r.push_ruled(&[rule_ids::CONCENTRATION], "ConcentrationEnded", json!({ "reason": "long-cast-started", "effect_id": effect_id }), actor_targets.clone());
+            let reason = if ritual { "ritual-cast-started" } else { "long-cast-started" };
+            r.push_ruled(&[rule_ids::CONCENTRATION], "ConcentrationEnded", json!({ "reason": reason, "effect_id": effect_id }), actor_targets.clone());
         }
-        let minutes = crate::core::casting_time_minutes(field(&spell, "castingTime"));
+        let extra = if ritual { crate::spells::ritual::RITUAL_EXTRA_MINUTES } else { 0.0 };
+        let minutes = crate::core::casting_time_minutes(field(&spell, "castingTime")) + extra;
         if minutes > 0.0 {
             let source = r.command_with_rules(&[rule_ids::RESOURCE]);
             r.append_world_time_consequences(&source, Some(&js::num(minutes)), Some(&json!("minute")), crate::resolve::world_time::TimeAdvanceOptions::default())?;
@@ -441,7 +448,7 @@ fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
     let effect_id = format!("{spell_id}:{}", template(command.get("command_id")));
     let component_events = crate::spells::components::spell_component_cost_events(&state, &command, Some(&spell), &r.context)?;
     r.events.extend(component_events);
-    let spent_slot_resource = if r.context.truthy("additionalBeam") || r.context.truthy("readiedRelease") {
+    let spent_slot_resource = if ritual || r.context.truthy("additionalBeam") || r.context.truthy("readiedRelease") {
         None
     } else {
         nn(command.get("spell_slot_resource")).or_else(|| field(&spell, "slotResource")).cloned()
@@ -475,6 +482,14 @@ fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
     let affected = if zone_only_cast { Vec::new() } else { crate::areas::shape::spell_targets_at(&state, &command, &spell) };
     let affected_ids: Vec<String> = affected.iter().map(actor_id_of).collect();
     let npc_affected = if zone_only_cast { Vec::new() } else { crate::areas::shape::npc_spell_targets_at(&state, &command, &spell) };
+    // Вредное заклинание, задевающее мирное сюжетное лицо (Р11): герою —
+    // отказ, а не урон; заклинание под управлением сервера лицо не задевает.
+    // Лечение и усиление его не касаются.
+    let npc_affected = if crate::resolve::opening_strike::HARMFUL_SPELL_KINDS.contains(&js::string(field(&spell, "kind")).as_str()) {
+        crate::society_helpers::spare_protected_npcs::<crate::pause::Interrupt>(&state, &actor_id, npc_affected)?
+    } else {
+        npc_affected
+    };
     let mut all_affected_ids: Vec<Value> = affected_ids.iter().cloned().map(Value::String).collect();
     all_affected_ids.extend(npc_affected.iter().map(|target| Value::String(js::string(target.npc.get("id")))));
     let wounded_target = affected.first().is_some_and(|target| sk_core::game::actor_hp(target) < crate::core::actor_max_hp(Some(target)));
@@ -554,6 +569,9 @@ fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
     }
     if additional_or_readied {
         payload.insert("economy_consumed".into(), Value::Bool(false));
+    }
+    if ritual {
+        payload.insert("ritual".into(), Value::Bool(true));
     }
     put(&mut payload, "level", field(&spell, "level"));
     put(&mut payload, "slot_level", nn(command.get("slot_level")).or_else(|| field(&spell, "level")));
@@ -689,7 +707,10 @@ fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
         burn_flammable_areas(r, &state, &cast, if js::truthy(cae) { center.as_ref() } else { None })?;
     }
     dispatch_kind(r, &mut cast)?;
-    super::summon::additional_beams(r, &cast)
+    super::summon::additional_beams(r, &cast)?;
+    // Этап Г2: площадное заклинание со стихийным уроном оставляет след на карте.
+    crate::terrain_marks::push_cast_mark(&mut r.events, &r.context, &state, &cast.command, &cast.spell, &js::string(Some(&cast.damage_type)), &cast.spell_cast_event_id);
+    Ok(())
 }
 
 /// Ветка по виду заклинания (17242–18778).

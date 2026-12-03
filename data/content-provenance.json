@@ -144,8 +144,8 @@
     },
     {
       "path": "data/dndsu-spell-mechanics-overrides.json",
-      "sha256": "3f23f7d62680f882bd5c537366e8f016e7c76ced2715ddcdd2d9dcd56702ddcf",
-      "size_bytes": 273948,
+      "sha256": "e33f88c8327bccf410a6d9efc22a18bc42b6691d04afd13b086e1edeac83a7bf",
+      "size_bytes": 276659,
       "source_id": "dndsu-compatibility-index",
       "rights_status": "review_required"
     },

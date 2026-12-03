@@ -45,6 +45,18 @@ impl CampaignRooms for MemoryRooms<'_> {
     }
 }
 
+/// Намеренная правка поведения: `SK_FIXTURE_DUMP=<файл>` дописывает в файл
+/// ответы Rust разошедшихся случаев — ими эталон правится данными
+/// (`rust/AGENTS.md` §1).
+fn dump_line(line: String) {
+    use std::io::Write;
+    if let Ok(path) = std::env::var("SK_FIXTURE_DUMP") {
+        if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+            let _ = writeln!(file, "{line}");
+        }
+    }
+}
+
 fn outcome(result: Result<Value, CombatLabSetupError>) -> Value {
     match result {
         Ok(value) => json!({ "ok": hash::sha256_hex(js::stringify(&value)) }),
@@ -76,12 +88,23 @@ fn run_case(case: &Value) -> Value {
         Some("catalog") => combat_lab_catalog(&sources),
         other => panic!("неизвестный вид {other:?}"),
     };
+    // Сверка прежних и новых данных: `SK_FIXTURE_DUMP_CASES=1,2` выгружает
+    // полное значение названных случаев (`t3value\t<индекс>\t<json>`).
+    if let Ok(value) = &result {
+        let named = std::env::var("SK_FIXTURE_DUMP_CASES").is_ok_and(|cases| cases.split(',').any(|item| item.trim() == case["__index"].to_string()));
+        if named {
+            dump_line(format!("t3value\t{}\t{}", case["__index"], js::stringify(value)));
+        }
+    }
     if let (Ok(value), Some(full)) = (&result, DATA["full"].as_array().and_then(|full| full.iter().find(|entry| entry["index"] == case["__index"]))) {
         if value != &full["value"] {
             let actual = serde_json::to_string_pretty(value).unwrap_or_default();
             let expected = serde_json::to_string_pretty(&full["value"]).unwrap_or_default();
             let first = actual.lines().zip(expected.lines()).position(|(a, b)| a != b);
-            panic!("случай {}: полный эталон расходится, первая разная строка {first:?}", case["__index"]);
+            dump_line(format!("t3full\t{}\t{}", case["__index"], js::stringify(value)));
+            if std::env::var_os("SK_FIXTURE_DUMP").is_none() {
+                panic!("случай {}: полный эталон расходится, первая разная строка {first:?}", case["__index"]);
+            }
         }
     }
     outcome(result)
@@ -105,6 +128,7 @@ fn every_case_matches_js() {
         let actual = run_case(&case);
         let wanted = expected(&case);
         if actual != wanted {
+            dump_line(format!("t3case\t{index}\t{}", js::stringify(&actual)));
             failures.push(format!("#{index} {} {}\n  вход: {}\n  ждали: {}\n  вышло: {}", case["kind"], case["loader"], js::stringify(&case["input"]).chars().take(300).collect::<String>(), wanted, actual));
         }
     }

@@ -1,0 +1,552 @@
+//! Заклинание, названное в свободной заявке вне боя (план Асстохана, 3.3).
+//!
+//! Модуля JS у этого файла нет: он появился уже на Rust. В бою названное
+//! заклинание узнаёт разбор намерения (`sk_story::intent_parser`); вне боя та же
+//! фраза уходила в свободное действие и получала проверку навыка по глаголу
+//! («зажигаю» — Ловкость рук). Здесь — слой перед свободным действием: фраза,
+//! где герой творит заклинание и называет своё заклинание, становится командой
+//! `CastSpell`, которую проверяют и исполняют правила. Таблицы свободного
+//! действия и их эталоны он не меняет.
+//!
+//! Заклинание узнаёт [`named_known_spell`] — та же функция, что в бою. Слово
+//! действия обязательно: «при свете лампы читаю письмо» не творит «Свет», даже
+//! если герой его знает. Прямая речь героя («…говорю: „Я знаю Свет“») не
+//! считается.
+
+use serde_json::{json, Value};
+use sk_core::{js, re, text};
+use sk_story::intent_parser::{named_known_spell, same_name_token};
+
+/// Названное заклинание вне боя: карточка и цель.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NamedCast {
+    pub spell_id: String,
+    pub name: String,
+    /// Герой отряда, названный целью; `None` — цель по карточке (сам
+    /// заклинатель для заклинаний на союзника и на себя).
+    pub target_id: Option<String>,
+    /// Вещь из снаряжения заклинателя, названная в заявке (для «Опознания»).
+    pub item_id: Option<String>,
+    /// Игрок просит ритуал («ритуалом», «как ритуал», «ритуально»): команда
+    /// получает `as_ritual`, право и метку проверяют правила (Р13).
+    pub ritual: bool,
+}
+
+/// Текст без прямой речи: «…» и "…" — слова героя, а не его действие.
+fn without_speech(message: &str) -> String {
+    let unquoted = text::replace_all(re!(r"«[^«»]*»", "gu"), message, " ");
+    text::replace_all(re!(r#""[^"]*"|„[^„“]*“"#, "gu"), &unquoted, " ")
+}
+
+/// Слово сотворения: «колдую», «накладываю», «заклинанием», «зажигаю».
+fn casting_cue() -> &'static sk_core::fancy_regex::Regex {
+    re!(
+        r"(?<![\p{L}\p{M}])(?:заклинани\p{L}*|заклята\p{L}*|колду\p{L}*|наколд\p{L}*|сотвор\p{L}*|творю|твори\p{L}*|кастую|кастану|накладыва\p{L}*|наложу|налагаю|призыва\p{L}*|призову|произнош\p{L}*|произнесу|зажига\p{L}*|зажгу|засвеч\p{L}*|ритуал\p{L}*)(?![\p{L}\p{M}])",
+        "iu"
+    )
+}
+
+/// Герой отряда (не сам заклинатель), названный в тексте по имени.
+fn named_party_target(message: &str, state: &Value, player_id: &str) -> Option<String> {
+    let folded = text::lower(message).replace('ё', "е");
+    let words = text::find_all(re!(r"\p{L}{3,}", "gu"), &folded);
+    state.get("players").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default().iter().filter(|hero| js::s(hero.get("id")) != player_id).find_map(|hero| {
+        let name = text::lower(&js::s(hero.get("character").filter(|value| js::truthy(Some(value))).or(hero.get("name")))).replace('ё', "е");
+        let parts = text::find_all(re!(r"\p{L}{3,}", "gu"), &name);
+        let first = parts.first()?;
+        words.iter().any(|word| same_name_token(word, first)).then(|| js::s(hero.get("id")))
+    })
+}
+
+/// Заклинание героя, названное вне боя вместе со словом сотворения; `None` —
+/// фраза не о сотворении своего заклинания.
+pub fn named_cast_out_of_combat(message: &str, state: &Value, player_id: &str) -> Option<NamedCast> {
+    if js::truthy(state.get("mechanics").and_then(|mechanics| mechanics.get("combat")).and_then(|combat| combat.get("active"))) {
+        return None;
+    }
+    let action = without_speech(message);
+    if !text::test(casting_cue(), &action) {
+        return None;
+    }
+    let ritual = text::test(ritual_cue(), &action);
+    let (spell_id, name) = match named_known_spell(Some(&Value::String(action.clone())), Some(state), Some(&Value::String(player_id.into()))) {
+        Some(spell) => (spell.id, spell.name),
+        None => match inflected_known_spell(&action, state, player_id) {
+            Some(found) => found,
+            // Книга ритуалов черты «Ритуальный заклинатель»: её заклинаний нет
+            // среди известных, и творятся они только ритуалом.
+            None if ritual => inflected_spell_among(&action, state, &ritual_book_ids(state, player_id))?,
+            None => return None,
+        },
+    };
+    let item_id = (spell_id == "identify").then(|| named_inventory_item(&action, state, player_id)).flatten();
+    Some(NamedCast { spell_id, name, target_id: named_party_target(&action, state, player_id), item_id, ritual })
+}
+
+/// Просьба о ритуале: «ритуалом», «как ритуал», «ритуал …», «ритуально».
+/// Прилагательное («ритуальный нож») ритуала не просит.
+fn ritual_cue() -> &'static sk_core::fancy_regex::Regex {
+    re!(r"(?<![\p{L}\p{M}])(?:ритуал|ритуала|ритуалом|ритуально)(?![\p{L}\p{M}])", "iu")
+}
+
+/// Заклинания книги ритуалов героя (`creationBenefits.ritual_book.rituals`).
+fn ritual_book_ids(state: &Value, player_id: &str) -> Vec<String> {
+    let Some(hero) = state.get("players").and_then(Value::as_array).and_then(|players| players.iter().find(|hero| js::s(hero.get("id")) == player_id)) else { return Vec::new() };
+    let creation = hero.get("creationBenefits");
+    [creation.and_then(|value| value.get("ritual_book")), creation.and_then(|value| value.get("static")).and_then(|value| value.get("ritual_book"))]
+        .into_iter()
+        .flatten()
+        .filter(|book| js::s(book.get("source")) == "ritual-caster")
+        .flat_map(|book| book.get("rituals").and_then(Value::as_array).cloned().unwrap_or_default())
+        .map(|id| js::s(Some(&id)))
+        .filter(|id| !id.is_empty())
+        .collect()
+}
+
+/// Герой без магии творит «заклинанием» от первого лица («Зажигаю
+/// заклинанием Свет»): честный ответ вместо проверки навыка по глаголу. Формы
+/// «читаю заклинание», «колдую» уже отвечает `mundane_action_outcome`.
+pub fn no_magic_answer(message: &str, state: &Value, player_id: &str) -> Option<String> {
+    if js::truthy(state.get("mechanics").and_then(|mechanics| mechanics.get("combat")).and_then(|combat| combat.get("active"))) {
+        return None;
+    }
+    let action = text::trim(&without_speech(message)).to_string();
+    let first_person = text::test(re!(r"^(?:я\s+)?\p{L}+[юу](?:сь)?(?![\p{L}\p{M}])", "iu"), &action);
+    if !first_person || !text::test(re!(r"(?<![\p{L}\p{M}])заклинани(?:ем|ями)(?![\p{L}\p{M}])", "iu"), &action) {
+        return None;
+    }
+    let hero = state.get("players").and_then(Value::as_array)?.iter().find(|hero| js::s(hero.get("id")) == player_id)?;
+    let options = json!({ "rulesetId": state.get("ruleset_id").cloned().unwrap_or(Value::Null) });
+    if !sk_combat_content::combat_spells::combat_spells_for(Some(hero), Some(&options)).is_empty() {
+        return None;
+    }
+    let name = hero_name(state, player_id);
+    Some(format!("{name} не владеет магией: заклинаний у героя нет. Опишите, как добиться своего руками, словом или снаряжением. Попытка ничего не расходует."))
+}
+
+/// Слово текста — форма слова имени: у длинного слова совпадает основа без
+/// двух последних букв («волшебная» — «волшебную»), у короткого меняется
+/// только последняя буква («рука» — «руку», но не «свет» — «свеча»).
+fn same_word_form(word: &str, part: &str) -> bool {
+    let part: Vec<char> = part.chars().collect();
+    let word: Vec<char> = word.chars().collect();
+    if part.len() > 5 {
+        return word.len() >= part.len() - 2 && word[..part.len() - 2] == part[..part.len() - 2];
+    }
+    word.len() == part.len() && word[..part.len() - 1] == part[..part.len() - 1]
+}
+
+/// Своё заклинание, названное в косвенном падеже: «Волшебную руку»,
+/// «Маскировкой». [`named_known_spell`] сравнивает пять первых букв, и
+/// короткое слово имени («рука» — «руку») ей не видно; здесь каждое слово
+/// имени ищется по основе. При нескольких — самое длинное имя.
+fn inflected_known_spell(action: &str, state: &Value, player_id: &str) -> Option<(String, String)> {
+    let players = state.get("players").and_then(Value::as_array)?;
+    let hero = players.iter().find(|hero| js::s(hero.get("id")) == player_id)?;
+    let mut ids: Vec<String> = Vec::new();
+    for key in ["knownSpellIds", "preparedSpellIds"] {
+        for id in hero.get(key).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default() {
+            let id = js::s(Some(id));
+            if !id.is_empty() && !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+    }
+    inflected_spell_among(action, state, &ids)
+}
+
+/// Заклинание из списка `ids`, названное в тексте по основам слов имени.
+fn inflected_spell_among(action: &str, state: &Value, ids: &[String]) -> Option<(String, String)> {
+    let folded = text::lower(action).replace('ё', "е");
+    let words = text::find_all(re!(r"\p{L}+", "gu"), &folded);
+    let options = json!({ "rulesetId": state.get("ruleset_id").cloned().unwrap_or(Value::Null) });
+    let ids = ids.to_vec();
+    let mut best: Option<(String, String, usize)> = None;
+    for id in ids {
+        let card = sk_combat_content::combat_spells::canonical_combat_spell_for(Some(&Value::String(id.clone())), Some(&options));
+        let name = js::s(card.as_ref().and_then(|card| card.get("name")));
+        let parts: Vec<String> = text::find_all(re!(r"\p{L}{3,}", "gu"), &text::lower(&name).replace('ё', "е"));
+        if parts.is_empty() || !parts.iter().all(|part| words.iter().any(|word| same_word_form(word, part))) {
+            continue;
+        }
+        if best.as_ref().is_none_or(|(_, _, length)| parts.len() > *length) {
+            best = Some((id, name, parts.len()));
+        }
+    }
+    best.map(|(id, name, _)| (id, name))
+}
+
+/// Команда `CastSpell` для названного заклинания. Цель: названный герой
+/// отряда, иначе для заклинаний на союзника или существо — сам заклинатель;
+/// заклинаниям на себя цель не нужна.
+pub fn cast_command(cast: &NamedCast, card: Option<&Value>, actor_id: &str) -> Value {
+    let mut command = json!({ "command_type": "CastSpell", "actor_id": actor_id, "spell_id": cast.spell_id, "server_authoritative": true });
+    if cast.ritual {
+        command["as_ritual"] = Value::Bool(true);
+    }
+    let target_kind = js::s(card.and_then(|card| card.get("target")));
+    let target = match (&cast.target_id, target_kind.as_str()) {
+        (Some(target), _) => Some(target.clone()),
+        (None, "ally" | "creature") => Some(actor_id.to_string()),
+        _ => None,
+    };
+    if let Some(target) = target {
+        command["target_id"] = Value::String(target);
+    }
+    command
+}
+
+/// Своё заклинание и нападение словами в одной заявке: ни одно не
+/// перехватывает другое молча, ведущий спрашивает, что сначала. Возвращает
+/// текст и id заклинания.
+pub fn spell_with_assault_question(cast: &NamedCast) -> (String, String) {
+    let name = &cast.name;
+    (
+        format!("В одной заявке и «{name}», и нападение — что сначала? Напишите одно: сотворить «{name}» или ударить. Броска нет, ячейка не потрачена."),
+        cast.spell_id.clone(),
+    )
+}
+
+/// Отказ правил сотворению вне боя — словами ведущего. Ничего не потрачено:
+/// проверка шла до коммита.
+pub fn refusal_text(spell_name: &str, code: &str, message: &str) -> String {
+    let name = if spell_name.is_empty() { "заклинание".to_string() } else { format!("«{spell_name}»") };
+    let reason = match code {
+        "MECHANICS_NOT_VERIFIED" | "RULING_REQUIRED" => format!("У заклинания {name} пока нет механики вне боя: сервер не умеет исполнить его эффект."),
+        _ => {
+            let message = text::replace_first(re!(r"[.!]*$", "u"), text::trim(message), "");
+            if message.is_empty() { format!("{name} сейчас не сотворить.") } else { format!("{name} сейчас не сотворить: {}.", lower_first(&message)) }
+        }
+    };
+    format!("{reason} Броска нет, ячейка не потрачена — опишите, чего герой хочет добиться без этого заклинания.")
+}
+
+/// Ритуал при открытой проверке героя: сначала бросок, потом десять минут.
+pub fn ritual_check_open_text(spell_name: &str) -> String {
+    let name = if spell_name.is_empty() { "заклинание".to_string() } else { format!("«{spell_name}»") };
+    format!("Ритуал {name} идёт десять минут, а у отряда открыта проверка: сначала бросьте кубик или откажитесь от неё. Броска нет, ячейка не потрачена.")
+}
+
+/// Имя героя в именительном падеже; служебный id игроку не показывается.
+fn hero_name(state: &Value, id: &str) -> String {
+    let hero = state.get("players").and_then(Value::as_array).and_then(|players| players.iter().find(|hero| js::s(hero.get("id")) == id));
+    let name = text::trim(&js::s(hero.and_then(|hero| hero.get("character").filter(|value| js::truthy(Some(value))).or(hero.get("name"))))).to_string();
+    if name.is_empty() { "Герой".into() } else { name }
+}
+
+fn event_type(event: &Value) -> String {
+    js::s(event.get("event_type"))
+}
+
+/// Снаряжение героя.
+fn inventory_of<'a>(state: &'a Value, actor_id: &str) -> &'a [Value] {
+    state
+        .get("players")
+        .and_then(Value::as_array)
+        .and_then(|players| players.iter().find(|hero| js::s(hero.get("id")) == actor_id))
+        .and_then(|hero| hero.get("inventory"))
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+}
+
+fn item_key(item: &Value) -> String {
+    let id = js::s(item.get("id"));
+    if id.is_empty() { js::s(item.get("instance_id")) } else { id }
+}
+
+fn item_name(item: &Value) -> String {
+    let name = text::trim(&js::s(item.get("display_name").filter(|value| js::truthy(Some(value))).or(item.get("name")))).to_string();
+    if name.is_empty() { "вещь".into() } else { name }
+}
+
+/// Вещь снаряжения, названная в заявке: все слова имени по форме; при
+/// нескольких — самое длинное имя.
+fn named_inventory_item(action: &str, state: &Value, actor_id: &str) -> Option<String> {
+    let folded = text::lower(action).replace('ё', "е");
+    let words = text::find_all(re!(r"\p{L}+", "gu"), &folded);
+    let mut best: Option<(String, usize)> = None;
+    for item in inventory_of(state, actor_id) {
+        let parts: Vec<String> = text::find_all(re!(r"\p{L}{3,}", "gu"), &text::lower(&item_name(item)).replace('ё', "е"));
+        if parts.is_empty() || !parts.iter().all(|part| words.iter().any(|word| same_word_form(word, part))) {
+            continue;
+        }
+        if best.as_ref().is_none_or(|(_, length)| parts.len() > *length) {
+            best = Some((item_key(item), parts.len()));
+        }
+    }
+    best.map(|(id, _)| id)
+}
+
+/// Ответ до правил, когда заявке не хватает предмета заклинания; `None` —
+/// можно творить.
+pub fn precheck(cast: &NamedCast, state: &Value, actor_id: &str) -> Option<String> {
+    if cast.spell_id != "identify" || cast.item_id.is_some() {
+        return None;
+    }
+    let caster = hero_name(state, actor_id);
+    let names: Vec<String> = inventory_of(state, actor_id).iter().map(item_name).take(6).collect();
+    Some(if names.is_empty() {
+        format!("Для «{}» нужна вещь в руках, а у героя по имени {caster} снаряжение пусто. Броска нет, ячейка не потрачена.", cast.name)
+    } else {
+        format!("Какую вещь опознаёт {caster}? Назовите её: {}. Броска нет, ячейка не потрачена.", names.join(", "))
+    })
+}
+
+fn catalog_of(item: &Value) -> Option<&'static Value> {
+    sk_items::item_catalog::catalog_item(&js::s(item.get("catalog_id")))
+}
+
+fn is_magic_item(item: &Value) -> bool {
+    js::truthy(item.get("magic_item")) || js::is_true(item.get("magical")) || catalog_of(item).is_some_and(|entry| js::truthy(entry.get("magic_item")))
+}
+
+fn feet_between(left: (f64, f64), right: (f64, f64)) -> f64 {
+    (left.0 - right.0).abs().max((left.1 - right.1).abs()) * 5.0
+}
+
+fn hero_point(state: &Value, id: &str) -> Option<(f64, f64)> {
+    sk_core::game::actor_position(state, id).map(|point| (point.x as f64, point.y as f64))
+}
+
+/// Что чувствует «Обнаружение магии» в 30 футах: магические вещи героев и
+/// останки, в которых лежит магия. Только из состояния и каталога.
+pub fn magic_nearby(state: &Value, actor_id: &str) -> Vec<String> {
+    let Some(origin) = hero_point(state, actor_id) else { return Vec::new() };
+    let mut found = Vec::new();
+    for hero in state.get("players").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default() {
+        let id = js::s(hero.get("id"));
+        if hero_point(state, &id).is_none_or(|point| feet_between(origin, point) > 30.0) {
+            continue;
+        }
+        let items: Vec<String> = inventory_of(state, &id).iter().filter(|item| is_magic_item(item)).map(item_name).collect();
+        if !items.is_empty() {
+            found.push(format!("{}: {}", hero_name(state, &id), items.join(", ")));
+        }
+    }
+    for container in sk_director::loot_containers::loot_containers_in_scene(state, false).unwrap_or_default() {
+        let point = (js::number(container.get("x")), js::number(container.get("y")));
+        if !point.0.is_finite() || !point.1.is_finite() || feet_between(origin, point) > 30.0 {
+            continue;
+        }
+        if container.get("items").and_then(Value::as_array).is_some_and(|items| items.iter().any(is_magic_item)) {
+            let name = text::trim(&js::s(container.get("name"))).to_string();
+            found.push(if name.is_empty() { "в останках поблизости — что-то магическое".into() } else { format!("в «{name}» — что-то магическое") });
+        }
+    }
+    found
+}
+
+/// Свойства вещи для «Опознания»: имя, редкость, настройка, заряды, описание.
+fn identified_properties(item: &Value) -> String {
+    let catalog = catalog_of(item);
+    let name = item_name(item);
+    if !is_magic_item(item) {
+        return format!("«{name}» — обычная вещь: магии в ней нет.");
+    }
+    let mut facts: Vec<String> = Vec::new();
+    let rarity = text::trim(&js::s(item.get("rarity").filter(|value| js::truthy(Some(value))).or_else(|| catalog.and_then(|entry| entry.get("rarity"))))).to_string();
+    if !rarity.is_empty() {
+        facts.push(format!("редкость — {rarity}"));
+    }
+    let attunement = catalog.and_then(|entry| entry.get("attunement")).and_then(|attunement| attunement.get("required"));
+    if js::is_true(attunement) {
+        facts.push("нужна настройка".into());
+    } else if attunement.is_some() {
+        facts.push("настройка не нужна".into());
+    }
+    match item.get("charges") {
+        Some(Value::Object(charges)) if charges.get("current").is_some() => {
+            facts.push(format!("зарядов {} из {}", js::s(charges.get("current")), js::s(charges.get("max").or(charges.get("maximum")))));
+        }
+        Some(number @ Value::Number(_)) => facts.push(format!("зарядов {}", js::s(Some(number)))),
+        _ => {}
+    }
+    let description = text::trim(&js::s(item.get("description").filter(|value| js::truthy(Some(value))).or_else(|| catalog.and_then(|entry| entry.get("description"))))).to_string();
+    let mut line = format!("«{name}» — магическая вещь");
+    if !facts.is_empty() {
+        line.push_str(&format!(": {}", facts.join(", ")));
+    }
+    line.push('.');
+    if !description.is_empty() {
+        line.push(' ');
+        line.push_str(&text::head(&description, 300));
+    }
+    line
+}
+
+/// Текст ведущего о сотворённом вне боя заклинании — только из
+/// зафиксированных событий и состояния после коммита.
+pub fn cast_narration(cast: &NamedCast, events: &[Value], state: &Value, actor_id: &str) -> String {
+    let caster = hero_name(state, actor_id);
+    let cast_event = events.iter().find(|event| event_type(event) == "SpellCast");
+    let Some(cast_event) = cast_event else { return String::new() };
+    let spell_id = js::s(cast_event.get("payload").and_then(|payload| payload.get("spell_id")));
+    let spell_id = if spell_id.is_empty() { cast.spell_id.clone() } else { spell_id };
+    let added = |condition: &str| events.iter().find(|event| event_type(event) == "ConditionAdded" && js::s(event.get("payload").and_then(|payload| payload.get("condition"))) == condition);
+    let target_of = |event: Option<&Value>| {
+        let id = js::s(event.and_then(|event| event.get("target_ids")).and_then(Value::as_array).and_then(|ids| ids.first()));
+        if id.is_empty() { caster.clone() } else { hero_name(state, &id) }
+    };
+    let mut parts = vec![format!("{caster} творит «{}».", cast.name)];
+    let effect = match spell_id.as_str() {
+        "light" => added("light").map(|event| format!("{} светится ярким светом на 20 футов и тусклым ещё на 20; огонёк держится час по мировым часам.", target_of(Some(event)))),
+        "guidance" => added("guidance-d4").map(|event| format!("{} может добавить 1к4 к ближайшей проверке характеристики — пока {caster} держит концентрацию, до минуты.", target_of(Some(event)))),
+        "mage-hand" => added("mage-hand").map(|_| format!("Рядом появляется призрачная рука и держится минуту: поднять, открыть или перенести вещь до 10 фунтов в 30 футах. Что сделать рукой, {caster} решает следующей заявкой.")),
+        "prestidigitation" => Some("Случается мелкое чудо — искры, запах, чистка или подогрев; следа в правилах оно не оставляет.".to_string()),
+        "comprehend-languages" => added("comprehend-languages").map(|_| format!("Час по мировым часам {caster} понимает буквальный смысл любой речи и письма.")),
+        "detect-magic" => added("detect-magic").map(|_| {
+            let found = magic_nearby(state, actor_id);
+            if found.is_empty() {
+                "В 30 футах магии нет — ни в вещах отряда, ни в том, что лежит рядом. Чутьё держится до 10 минут, пока не прервётся концентрация.".to_string()
+            } else {
+                format!("В 30 футах чувствуется магия: {}. Чутьё держится до 10 минут, пока не прервётся концентрация.", found.join("; "))
+            }
+        }),
+        "identify" => cast.item_id.as_ref().and_then(|id| inventory_of(state, actor_id).iter().find(|item| item_key(item) == *id)).map(identified_properties),
+        _ => None,
+    };
+    parts.extend(effect);
+    if js::is_true(cast_event.get("payload").and_then(|payload| payload.get("ritual"))) {
+        parts.push("Сотворено ритуалом: на 10 минут мирового времени дольше, ячейка не потрачена.".into());
+    }
+    if events.iter().any(|event| event_type(event) == "ResourceSpent" && js::s(event.get("payload").and_then(|payload| payload.get("resource"))).contains("slot")) {
+        parts.push("Потрачена ячейка заклинаний.".into());
+    }
+    parts.join(" ")
+}
+
+fn lower_first(value: &str) -> String {
+    let mut chars = value.chars();
+    match chars.next() {
+        Some(first) => first.to_lowercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn state(known: &[&str]) -> Value {
+        json!({
+            "ruleset_id": "dnd_5e_2014",
+            "players": [
+                { "id": "mira", "character": "Мира", "characterClass": "wizard", "knownSpellIds": known },
+                { "id": "boren", "character": "Борен", "characterClass": "fighter" },
+            ],
+            "mechanics": { "combat": { "active": false } },
+        })
+    }
+
+    #[test]
+    fn named_spell_with_casting_word_becomes_a_cast() {
+        let state = state(&["light", "guidance"]);
+        let cast = named_cast_out_of_combat("Зажигаю заклинанием Свет на навершии посоха", &state, "mira").expect("свет");
+        assert_eq!(cast.spell_id, "light");
+        assert_eq!(cast.target_id, None);
+        assert!(named_cast_out_of_combat("зажигаю свет на посохе", &state, "mira").is_some());
+    }
+
+    #[test]
+    fn without_casting_word_or_in_speech_it_is_not_a_cast() {
+        let state = state(&["light"]);
+        assert!(named_cast_out_of_combat("При свете лампы читаю письмо", &state, "mira").is_none());
+        assert!(named_cast_out_of_combat("Говорю Борену: «Я могу колдовать Свет»", &state, "mira").is_none());
+        assert!(named_cast_out_of_combat("Зажигаю заклинанием Свет", &state, "boren").is_none(), "у воина заклинания нет");
+        let mut combat = state.clone();
+        combat["mechanics"]["combat"]["active"] = Value::Bool(true);
+        assert!(named_cast_out_of_combat("Зажигаю заклинанием Свет", &combat, "mira").is_none(), "бой разбирает разбор намерения");
+    }
+
+    #[test]
+    fn named_hero_is_the_target() {
+        let state = state(&["light"]);
+        let cast = named_cast_out_of_combat("Накладываю Свет на щит Борена", &state, "mira").expect("свет");
+        assert_eq!(cast.target_id.as_deref(), Some("boren"));
+        let command = cast_command(&cast, Some(&json!({ "target": "ally" })), "mira");
+        assert_eq!(command["target_id"], "boren");
+        let own = cast_command(&NamedCast { target_id: None, ..cast.clone() }, Some(&json!({ "target": "ally" })), "mira");
+        assert_eq!(own["target_id"], "mira");
+        let personal = cast_command(&NamedCast { target_id: None, ..cast }, Some(&json!({ "target": "self" })), "mira");
+        assert!(personal.get("target_id").is_none());
+    }
+
+    #[test]
+    fn refusal_names_the_missing_mechanics() {
+        let text = refusal_text("Маскировка", "MECHANICS_NOT_VERIFIED", "Механика заклинания ещё не проверена для авторитетного боя");
+        assert!(text.starts_with("У заклинания «Маскировка» пока нет механики вне боя"), "{text}");
+        assert!(text.contains("ячейка не потрачена"));
+        let slot = refusal_text("Опознание", "INSUFFICIENT_RESOURCE", "Нет доступной ячейки подходящего уровня");
+        assert!(slot.starts_with("«Опознание» сейчас не сотворить: нет доступной ячейки подходящего уровня."), "{slot}");
+    }
+
+    #[test]
+    fn inflected_names_are_recognised_but_not_lookalikes() {
+        let state = state(&["mage-hand", "light", "disguise-self"]);
+        assert_eq!(named_cast_out_of_combat("Колдую Волшебную руку", &state, "mira").map(|cast| cast.spell_id).as_deref(), Some("mage-hand"));
+        assert_eq!(named_cast_out_of_combat("Накладываю Маскировку", &state, "mira").map(|cast| cast.spell_id).as_deref(), Some("disguise-self"));
+        assert!(named_cast_out_of_combat("Зажигаю свечу на столе", &state, "mira").is_none(), "«свеча» — не «Свет»");
+    }
+
+    #[test]
+    fn identify_needs_a_named_item_from_the_inventory() {
+        let mut state = state(&["identify"]);
+        state["players"][0]["inventory"] = json!([
+            { "id": "ring", "catalog_id": "srd_5_2_1:ring-of-protection", "name": "Кольцо защиты", "rarity": "редкий" },
+            { "id": "staff", "catalog_id": "srd_5_2_1:quarterstaff", "name": "Боевой посох" },
+        ]);
+        let unnamed = named_cast_out_of_combat("Творю Опознание", &state, "mira").expect("опознание");
+        assert_eq!(unnamed.item_id, None);
+        let question = precheck(&unnamed, &state, "mira").expect("вопрос о вещи");
+        assert!(question.contains("Кольцо защиты, Боевой посох"), "{question}");
+        let ring = named_cast_out_of_combat("Творю Опознание над кольцом защиты", &state, "mira").expect("опознание");
+        assert_eq!(ring.item_id.as_deref(), Some("ring"));
+        assert_eq!(precheck(&ring, &state, "mira"), None);
+        let events = [json!({ "event_type": "SpellCast", "payload": { "spell_id": "identify" } }), json!({ "event_type": "ResourceSpent", "payload": { "resource": "spell_slots_1" } })];
+        let text = cast_narration(&ring, &events, &state, "mira");
+        assert!(text.contains("«Кольцо защиты» — магическая вещь: редкость — редкий, нужна настройка."), "{text}");
+        assert!(text.ends_with("Потрачена ячейка заклинаний."), "{text}");
+        let staff = named_cast_out_of_combat("Опознаю заклинанием Опознание боевой посох", &state, "mira").expect("опознание");
+        assert!(cast_narration(&staff, &events, &state, "mira").contains("«Боевой посох» — обычная вещь"));
+    }
+
+    #[test]
+    fn detect_magic_reports_party_items_within_thirty_feet() {
+        let mut state = state(&["detect-magic"]);
+        state["players"][0]["inventory"] = json!([{ "id": "ring", "catalog_id": "srd_5_2_1:ring-of-protection", "name": "Кольцо защиты" }]);
+        state["players"][1]["inventory"] = json!([{ "id": "wand", "catalog_id": "srd_5_2_1:wand-of-magic-missiles", "name": "Палочка магических снарядов" }]);
+        state["mechanics"]["positions"] = json!({ "mira": { "x": 1, "y": 1 }, "boren": { "x": 4, "y": 1 } });
+        assert_eq!(magic_nearby(&state, "mira"), vec!["Мира: Кольцо защиты".to_string(), "Борен: Палочка магических снарядов".to_string()]);
+        state["mechanics"]["positions"]["boren"] = json!({ "x": 9, "y": 1 });
+        assert_eq!(magic_nearby(&state, "mira"), vec!["Мира: Кольцо защиты".to_string()], "Борен в 40 футах");
+    }
+
+    #[test]
+    fn ritual_word_with_own_spell_asks_for_a_ritual_cast() {
+        let state = state(&["detect-magic", "light"]);
+        for phrase in ["Творю ритуалом Обнаружение магии", "Колдую Обнаружение магии как ритуал", "Ритуально творю Обнаружение магии"] {
+            let cast = named_cast_out_of_combat(phrase, &state, "mira").unwrap_or_else(|| panic!("{phrase}"));
+            assert_eq!(cast.spell_id, "detect-magic", "{phrase}");
+            assert!(cast.ritual, "{phrase}");
+            assert_eq!(cast_command(&cast, None, "mira")["as_ritual"], json!(true), "{phrase}");
+        }
+        let plain = named_cast_out_of_combat("Творю Обнаружение магии", &state, "mira").expect("обычное сотворение");
+        assert!(!plain.ritual);
+        assert!(cast_command(&plain, None, "mira").get("as_ritual").is_none());
+        assert!(!named_cast_out_of_combat("Ритуальным ножом зажигаю заклинанием Свет", &state, "mira").expect("свет").ritual, "прилагательное ритуала не просит");
+        assert!(named_cast_out_of_combat("Расскажи о ритуале Древа", &state, "mira").is_none());
+        assert!(named_cast_out_of_combat("Провожу ритуал у алтаря", &state, "mira").is_none());
+        let events = [json!({ "event_type": "SpellCast", "payload": { "spell_id": "detect-magic", "ritual": true } })];
+        let cast = named_cast_out_of_combat("Творю ритуалом Обнаружение магии", &state, "mira").expect("ритуал");
+        assert!(cast_narration(&cast, &events, &state, "mira").contains("Сотворено ритуалом: на 10 минут мирового времени дольше, ячейка не потрачена."));
+    }
+
+    #[test]
+    fn ritual_book_spells_are_cast_only_as_rituals() {
+        let mut state = state(&[]);
+        state["players"][1]["creationBenefits"] = json!({ "ritual_book": { "source": "ritual-caster", "rituals": ["detect-magic"] } });
+        assert!(named_cast_out_of_combat("Творю Обнаружение магии", &state, "boren").is_none(), "без ритуала книги нет");
+        assert_eq!(named_cast_out_of_combat("Творю ритуалом Обнаружение магии", &state, "boren").map(|cast| cast.spell_id).as_deref(), Some("detect-magic"));
+    }
+}

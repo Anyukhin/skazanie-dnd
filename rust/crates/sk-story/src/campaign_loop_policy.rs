@@ -292,10 +292,12 @@ pub fn affirmative_player_action(value: Option<&Value>, kind: &str) -> bool {
         return false;
     }
     match kind {
+        // Живые формулировки боя по просьбе (план Асстохана, 4.2) — серверный
+        // словарь `sk_scenario::director_requests`.
         "encounter" => jstext::test(
             re!(r"^(?:мы\s+)?(?:ищем бой|хочу бой|начать бой|начинаем бой|вступаем в бой|атакуем|нападаем|сражаемся)(?=$|[\s,.!?:;])", "u"),
             &text,
-        ),
+        ) || sk_scenario::director_requests::is_encounter_request(&text),
         "transition" => jstext::test(re!(r"^(?:перейти|уйти|продолжить (?:путь|подтвержд[ёе]нный переход))(?=$|[\s,.!?:;])", "u"), &text),
         _ => false,
     }
@@ -695,6 +697,98 @@ pub fn scenario_encounter_intent(state: &Value, intent: &Value) -> Result<Value,
         set("difficulty", planned.get("difficulty").cloned());
     }
     normalize(Value::Object(merged))
+}
+
+/// Метка встречи по приходу в причине намерения: `scenario-arrival:<место>`.
+/// По ней история Режиссёра помнит, что встреча места уже выходила.
+pub const SCENARIO_ARRIVAL_REASON_PREFIX: &str = "scenario-arrival:";
+
+/// Встреча места, которая ждёт отряд (план Асстохана, 4.2), — готовое
+/// намерение `request_encounter` с темой и сложностью карточки места и меткой
+/// в причине, или `None`. Ставится, когда отряд стоит в месте со своей
+/// встречей ([`sk_scenario::campaign_scenario::scenario_arrival_encounter`]),
+/// кампания идёт, боя, живых врагов и открытой проверки нет, решение отряда
+/// не открыто, в этой сцене встречи ещё не было (`SceneAdvanced` снимает
+/// `mechanics.encounter`, так что любая встреча здесь — уже встреча этого
+/// прихода: победа, бегство, договор) и метки этого места нет в истории
+/// Режиссёра. Прежние функции политики эта не меняет: её признаёт только
+/// [`authorize_director_step`].
+pub fn scenario_arrival_encounter_intent(state: &Value) -> Option<Value> {
+    let arrival = sk_scenario::campaign_scenario::scenario_arrival_encounter(state)?;
+    let location_id = js::s(arrival.get("location_id"));
+    let lifecycle = js::s(path(state, &["mechanics", "campaign_lifecycle", "status"]));
+    if !(lifecycle.is_empty() || lifecycle == "active") || combat_active(state) {
+        return None;
+    }
+    if js::truthy(path(state, &["mechanics", "encounter"])) || js::truthy(state.get("pendingCheck")) {
+        return None;
+    }
+    let enemy_standing = array(state.get("enemies")).iter().any(|enemy| {
+        let hp = match get(Some(enemy), "hp") {
+            None | Some(Value::Null) => 1.0,
+            hp => js::number(hp),
+        };
+        !js::is_false(get(Some(enemy), "alive")) && hp > 0.0
+    });
+    if enemy_standing || is_str(path(state, &["agentInteraction", "status"]), "open") {
+        return None;
+    }
+    let reason = format!("{SCENARIO_ARRIVAL_REASON_PREFIX}{location_id}");
+    let held = array(path(state, &["autonomy", "director_history"])).iter().any(|entry| {
+        let intent = match get(Some(entry), "intent") {
+            None | Some(Value::Null) => entry,
+            Some(intent) => intent,
+        };
+        is_str(get(Some(intent), "type"), "request_encounter") && is_str(get(Some(intent), "reason"), &reason)
+    });
+    if held {
+        return None;
+    }
+    normalize(json!({ "type": "request_encounter", "theme": arrival.get("theme"), "difficulty": arrival.get("difficulty"), "reason": reason })).ok()
+}
+
+/// Граница шага Режиссёра с встречей места (план Асстохана, 4.2): намерение
+/// с меткой прихода текущего места проходит, пока
+/// [`scenario_arrival_encounter_intent`] его ждёт, — фаза темпа и защита от
+/// застоя его не снимают: место само назначило встречу. Сцена незнакомца
+/// сценария идёт первой. Любое другое намерение решает прежний
+/// [`authorize_director_intent`] без изменений.
+pub fn authorize_director_step(state: &Value, proposed_intent: Option<&Value>, context: Option<&Value>) -> Result<Value, DirectorIntentError> {
+    let reason = js::s(proposed_intent.and_then(|intent| intent.get("reason")));
+    let arrival = if reason.starts_with(SCENARIO_ARRIVAL_REASON_PREFIX) && scenario_stranger_stage(state).is_none() { scenario_arrival_encounter_intent(state) } else { None };
+    let Some(intent) = arrival.filter(|arrival| is_str(arrival.get("reason"), &reason)) else {
+        return authorize_director_intent(state, proposed_intent, context).and_then(|decision| peaceful_place_guard(state, decision));
+    };
+    let proposed = normalize_director_intent(proposed_intent)?;
+    let availability = available_intent_types(state);
+    Ok(json!({
+        "intent": intent,
+        "proposed_intent": proposed,
+        "replaced": false,
+        "phase": availability.phase,
+        "allowed_types": availability.types,
+        "reason": "scenario_arrival_encounter",
+        "policy": if availability.arc.is_some() { "director-intent-policy-one-evening-v1" } else { "director-intent-policy-v1" },
+    }))
+}
+
+/// Мирное место сценария (план Асстохана, 5.4, находка П8): в месте без своей
+/// встречи (поселение, башня, лагерь) Режиссёр встречу не ставит — ни шагом
+/// темпа, ни предложением модели (отказ по просьбе игрока ловит только
+/// утвердительную просьбу о бое, предложение модели шло мимо). Встреча заменяется
+/// следующей зацепкой; бой по просьбе игрока здесь уже получил отказ сценой
+/// раньше (`sk-server` `director_acts`, «бой по просьбе в мирном месте»).
+fn peaceful_place_guard(state: &Value, decision: Value) -> Result<Value, DirectorIntentError> {
+    let intent = decision.get("intent");
+    let encounter = is_str(get(intent, "type"), "request_encounter") && !js::truthy(get(intent, "npc_id"));
+    if !encounter || !sk_scenario::campaign_scenario::scenario_place_without_trouble(state) {
+        return Ok(decision);
+    }
+    let mut decision = spread_source(&decision);
+    decision.insert("intent".into(), intent_for_type("offer_next_hook", state, None)?);
+    decision.insert("replaced".into(), Value::Bool(true));
+    decision.insert("reason".into(), json!("scenario_peaceful_place"));
+    Ok(Value::Object(decision))
 }
 
 /// Граница Режиссёра на сервере (`authorizeDirectorIntent`): модель предлагает
@@ -1156,6 +1250,36 @@ struct TravelFacts {
     no_route: bool,
 }
 
+fn route_is_wild(graph: &Graph<'_>, route: &Value) -> bool {
+    WILD_ROUTE_KINDS.contains(&jstext::lower(&clean(route.get("kind"), 30)).as_str())
+        || route_endpoints(graph, route).iter().any(|location| WILD_BIOMES.contains(&location_biome(graph, Some(location)).as_str()))
+}
+
+/// Стоимость заявленного пути по отрезкам. Каждый отрезок должен быть открыт.
+pub fn checked_world_route_minutes(state: &Value, route_ids: &[Value], destination_id: &str) -> Option<i64> {
+    let graph = world_travel_graph(state)?;
+    let origin = graph_location(&graph, Some(&json!(graph.current_location_id)), path(state, &["scene", "location"]))?;
+    if route_ids.len() < 2 || route_ids.first() != origin.get("id") || route_ids.last().and_then(Value::as_str) != Some(destination_id) {
+        return None;
+    }
+    let mut total = 0;
+    for segment in route_ids.windows(2) {
+        let (from, to) = (segment[0].as_str()?, segment[1].as_str()?);
+        let location = graph.by_id.get(to)?;
+        if js::is_false(location.get("known")) || js::is_true(location.get("hidden")) || is_str(location.get("visibility"), "gm_only") {
+            return None;
+        }
+        let route = graph.routes.iter().find(|route| {
+            let (a,b) = route_ends(route);
+            ((a == from && b == to) || (a == to && b == from))
+                && !js::is_true(route.get("hidden")) && !is_str(route.get("visibility"), "gm_only")
+        })?;
+        let band = distance_band_for(segment_distance(&graph, route));
+        total += travel_base_minutes(band) + if route_is_wild(&graph, route) { 30 } else { 0 };
+    }
+    Some(total)
+}
+
 fn graph_travel_facts(graph: &Graph<'_>, origin: &Value, destination: &Value) -> TravelFacts {
     let Some(segments) = route_path(graph, &clean(origin.get("id"), 120), &clean(destination.get("id"), 120)) else {
         let biome = path_biome(graph, &[origin, destination], destination);
@@ -1173,10 +1297,7 @@ fn graph_travel_facts(graph: &Graph<'_>, origin: &Value, destination: &Value) ->
     let danger_risk = segments
         .iter()
         .fold(0.0, |worst, route| js_max(worst, route_danger_risk(&jstext::lower(&clean(route.get("danger"), 40)))));
-    let wilderness = segments.iter().any(|route| {
-        WILD_ROUTE_KINDS.contains(&jstext::lower(&clean(route.get("kind"), 30)).as_str())
-            || route_endpoints(graph, route).iter().any(|location| WILD_BIOMES.contains(&location_biome(graph, Some(location)).as_str()))
-    });
+    let wilderness = segments.iter().any(|route| route_is_wild(graph, route));
     let along: Vec<&Value> = segments.iter().flat_map(|route| route_endpoints(graph, route)).collect();
     let biome = path_biome(graph, &along, destination);
     TravelFacts {

@@ -1,0 +1,187 @@
+{
+  "figures": [
+    {
+      "slug": "combat:idle",
+      "label": "Покой",
+      "poses": [
+        "idle"
+      ]
+    },
+    {
+      "slug": "combat:active-turn",
+      "label": "Ход бойца",
+      "poses": [
+        "idle"
+      ]
+    },
+    {
+      "slug": "combat:dead",
+      "label": "Мёртв",
+      "poses": [
+        "idle"
+      ]
+    },
+    {
+      "slug": "combat:unconscious",
+      "label": "Без сознания",
+      "poses": [
+        "idle"
+      ]
+    },
+    {
+      "slug": "combat:surrendered",
+      "label": "Сдался",
+      "poses": [
+        "idle"
+      ]
+    },
+    {
+      "slug": "combat:fled",
+      "label": "Сбежал",
+      "poses": [
+        "idle"
+      ]
+    },
+    {
+      "slug": "combat:prone",
+      "label": "Сбит с ног",
+      "poses": [
+        "idle"
+      ]
+    },
+    {
+      "slug": "combat:statuses",
+      "label": "Состояния и концентрация",
+      "poses": [
+        "idle"
+      ]
+    },
+    {
+      "slug": "combat:move",
+      "label": "Перемещение",
+      "poses": [
+        "flight"
+      ]
+    },
+    {
+      "slug": "combat:damage",
+      "label": "Получение урона",
+      "poses": [
+        "impact"
+      ]
+    },
+    {
+      "slug": "combat:death",
+      "label": "Гибель",
+      "poses": [
+        "impact",
+        "aftermath"
+      ]
+    },
+    {
+      "slug": "combat:strike-hit",
+      "label": "Удар · попадание",
+      "poses": [
+        "impact"
+      ]
+    },
+    {
+      "slug": "combat:strike-miss",
+      "label": "Удар · промах",
+      "poses": [
+        "impact"
+      ]
+    },
+    {
+      "slug": "combat:strike-block",
+      "label": "Удар · блок",
+      "poses": [
+        "impact"
+      ]
+    },
+    {
+      "slug": "combat:strike-critical",
+      "label": "Удар · критическое попадание",
+      "poses": [
+        "impact"
+      ]
+    },
+    {
+      "slug": "combat:projectile",
+      "label": "Выстрел из лука",
+      "poses": [
+        "flight",
+        "impact"
+      ]
+    },
+    {
+      "slug": "combat:thrown",
+      "label": "Метание копья",
+      "poses": [
+        "flight",
+        "impact"
+      ]
+    },
+    {
+      "slug": "combat:cast-projectile",
+      "label": "Волшебная стрела",
+      "poses": [
+        "windup",
+        "impact",
+        "aftermath"
+      ]
+    },
+    {
+      "slug": "combat:cast-burst",
+      "label": "Огненный шар",
+      "poses": [
+        "windup",
+        "impact",
+        "aftermath"
+      ]
+    },
+    {
+      "slug": "combat:cast-beam",
+      "label": "Молния",
+      "poses": [
+        "windup",
+        "impact",
+        "aftermath"
+      ]
+    },
+    {
+      "slug": "combat:healing",
+      "label": "Лечащее слово",
+      "poses": [
+        "windup",
+        "impact"
+      ]
+    },
+    {
+      "slug": "combat:summon",
+      "label": "Божественное оружие",
+      "poses": [
+        "windup",
+        "impact"
+      ]
+    },
+    {
+      "slug": "combat:cast-ray",
+      "label": "Ведьмин снаряд",
+      "poses": [
+        "windup",
+        "impact",
+        "aftermath"
+      ]
+    },
+    {
+      "slug": "combat:cast-aura",
+      "label": "Духовные стражи",
+      "poses": [
+        "windup",
+        "impact",
+        "aftermath"
+      ]
+    }
+  ]
+}

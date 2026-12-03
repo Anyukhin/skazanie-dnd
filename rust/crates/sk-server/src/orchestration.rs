@@ -127,6 +127,10 @@ impl TurnRollRegistry for CoreRolls {
     fn invalidate_proposal(&self, proposal_id: &str, options: &Value) -> OrchestratorResult<bool> {
         self.with(|rolls| TurnRollRegistry::invalidate_proposal(rolls, proposal_id, options))
     }
+
+    fn has_open_check(&self, options: &Value) -> OrchestratorResult<bool> {
+        self.with(|rolls| TurnRollRegistry::has_open_check(rolls, options))
+    }
 }
 
 // --- поиск правил ------------------------------------------------------------
@@ -201,18 +205,19 @@ fn build(core: &Rc<GameCore>, state: &Arc<AppState>) -> Result<Orchestration, Fa
     let storage: &Path = &state.config.storage_dir;
     let llm: Option<Arc<dyn LlmClient>> = state.agent_llm().map(|client| client.client());
     let lore: Option<Arc<dyn LlmClient>> = state.lore_llm().map(|client| client.client());
-    let rules = Arc::new(RefCell::new(RulesEngine::new(Box::new(sk_rules::dice_record::ServiceDice::new(core.dice.clone())))));
+    let rules = Arc::new(RefCell::new(RulesEngine::new(Box::new(sk_rules::dice_record::ServiceDice::new(core.dice.clone()))).with_terrain_marks()));
     let journal = Arc::new(CoreJournal(core.events.clone()));
     let rolls = Arc::new(CoreRolls(Rc::downgrade(core)));
     let narrator = Arc::new(Narrator::new(match &llm {
         Some(client) => NarratorConfig::with_client(client.clone(), HOT_CLIENT_CLASS),
         None => NarratorConfig::default(),
-    }));
+    }).with_timeout_ms(state.config.ai_narrator_timeout_ms).with_living_voice());
     let creative = CriticalNarrationCoordinator::new(narrator.clone());
     let npc_controller = NpcMoraleAgent::new(llm.clone().map(|client| RoleClient::new(client, HOT_CLIENT_CLASS)));
-    let npc_social = Arc::new(NpcSocialController::new(llm.clone()).with_provider_name(HOT_CLIENT_CLASS));
+    let npc_social = Arc::new(NpcSocialController::new(llm.clone()).with_provider_name(HOT_CLIENT_CLASS).with_living_voice());
     let lore_author = Arc::new(LoreAuthor::new(lore));
-    let action_adjudicator = Arc::new(ActionAdjudicator::new(llm.clone(), None, None));
+    let action_adjudicator = Arc::new(ActionAdjudicator::new(llm.clone(), Some(json!(state.config.ai_adjudicator_timeout_ms)), None)
+        .with_compact_prompt(state.config.ai_compact_adjudicator_prompt));
     // `new AutonomousCampaignOrchestrator({ eventStore, rulesEngine, narrator,
     // actionAdjudicator, loreAuthor, rollRegistry })` (401).
     let autonomous = Arc::new(
@@ -238,7 +243,9 @@ fn build(core: &Rc<GameCore>, state: &Arc<AppState>) -> Result<Orchestration, Fa
     options.lore_voice = Some(Arc::new(LoreVoice::new(llm.clone(), None)));
     options.roll_registry = Some(rolls.clone());
     options.clarification_registry = Some(clarifications.clone());
-    let game = GameOrchestrator::new(options).map_err(orchestrator_failure)?;
+    let mut game = GameOrchestrator::new(options).map_err(orchestrator_failure)?;
+    game.campaign_recall = true;
+    game.living_voice = true;
     let scene_architect = SceneArchitectAgent::new(llm.clone().map(|client| RoleClient::new(client, HOT_CLIENT_CLASS)));
     Ok(Orchestration { rules, journal, rolls, game, autonomous, narrator, creative, npc_controller, npc_social, scene_architect, clarifications, has_model: llm.is_some() })
 }

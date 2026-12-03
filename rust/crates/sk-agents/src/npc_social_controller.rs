@@ -35,6 +35,10 @@ use sk_projection::viewer_projection::public_world_map_for;
 use sk_social::npc_social::{
     ensure_npc_social_state, implicit_secret_holder_ids, npc_behavior_policy, npc_known_fact_ids, npc_profile_at_world_time, npc_secret_meta, relationship_tier,
 };
+use sk_social::npc_voices::{is_smalltalk, npc_voices, Insight, Line, Manner};
+use sk_social::promise_words::{hero_promise, same_promise_text};
+use sk_social::social_memory::{fallback_memory_line, memory_brief_entries};
+use sk_social::secret_topics::topic_locked_scenario_secret_fact_ids;
 use sk_story::llm_json_schemas::NPC_SOCIAL_RESPONSE_JSON_SCHEMA;
 use sk_story::campaign_dialogues::{dialogue_for, dialogue_options_for, dialogue_reveal_fact_id};
 use sk_tactics::security::build_data_only_context;
@@ -60,11 +64,8 @@ const REPEAT_WORD_RUN: usize = 6;
 
 // Три финальные правды авторской арки нельзя выдавать свободным ответом NPC:
 // они открываются только authored dialogue или подтверждённой находкой.
-const SCENARIO_TRUTH_FACT_IDS: [&str; 3] = [
-    "fact:secret:scenario:astohan-dragon-hunt:ares-confession",
-    "fact:secret:scenario:astohan-dragon-hunt:stormberg-journal-page",
-    "fact:secret:scenario:astohan-dragon-hunt:camp-gedrik",
-];
+// Список один на сервер: им же граница 3.4 не даёт проверке их открыть.
+const SCENARIO_TRUTH_FACT_IDS: [&str; 3] = sk_social::social_words::AUTHORED_SCENARIO_TRUTH_FACT_IDS;
 
 const STANCES: [&str; 4] = ["friendly", "neutral", "guarded", "hostile"];
 const DIRECTIONS: [&str; 2] = ["npc_to_party", "party_to_npc"];
@@ -310,8 +311,19 @@ fn authorized_scenario_truth_fact_ids(state: &Value) -> HashSet<String> {
     ids
 }
 
-fn scenario_truth_fact_allowed(state: &Value, fact_id: &str) -> bool {
+pub(crate) fn scenario_truth_fact_allowed(state: &Value, fact_id: &str) -> bool {
     !SCENARIO_TRUTH_FACT_IDS.contains(&fact_id) || authorized_scenario_truth_fact_ids(state).contains(fact_id)
+}
+
+/// Состояние для ответа хранителя без запертых тайн сценария (план Асстохана,
+/// 3.4, `sk_social::social_words::locked_scenario_secret_fact_ids`): факта нет —
+/// его нет ни в брифе, ни в запасном ответе, ни среди раскрываемых id.
+fn without_locked_facts(state: &Value, locked: &HashSet<String>) -> Value {
+    let mut gated = state.clone();
+    if let Some(facts) = gated.get_mut("worldMemory").and_then(|memory| memory.get_mut("facts")).and_then(Value::as_array_mut) {
+        facts.retain(|fact| !locked.contains(&js::s(fact.get("id"))));
+    }
+    gated
 }
 
 /// Факты, которые NPC знает и может произнести.
@@ -1314,8 +1326,12 @@ fn brief_for(state: &Value, profile: &Value, player_id: &str, message: Option<&V
         party.push(out);
     }
     brief.insert("recent_party_conversation".into(), Value::Array(with_reply_gists(party, 1)));
-    let memory: Vec<Value> = relevant_memory
+    // План Асстохана, 4.1: что собеседник помнит о поступках говорящего героя
+    // (`sk_social::social_memory`) — только случившееся с ним или при нём и
+    // публичный розыск; идёт первым, как самое весомое.
+    let memory: Vec<Value> = memory_brief_entries(state, &js::s(get(Some(profile), "id")), player_id)
         .into_iter()
+        .chain(relevant_memory)
         .filter(|entry| !is_str(get(Some(entry), "kind"), "conversation") || !get(Some(entry), "id").is_some_and(|id| recent_ids.iter().any(|recent| strict_eq(Some(recent), Some(id)))))
         .map(|entry| {
             if is_str(get(Some(&entry), "kind"), "conversation") && js::truthy(get(Some(&entry), "npc_reply")) {
@@ -1397,7 +1413,11 @@ fn fallback_disclosure(
     hooks: &[Value],
     earlier_replies: &[String],
     leads: &[Value],
+    living: bool,
 ) -> Disclosure {
+    if living {
+        return living_disclosure(profile, facts, claims, check, memory, message, hooks, earlier_replies, leads);
+    }
     let repeat_index = earlier_reply_index(earlier_replies);
     let already_said = |value: &str| earlier_replies.iter().any(|reply| reply.contains(value)) || sentence_repeats(value, &repeat_index);
     let usable_lead = leads.iter().find(|lead| !is_str(get(Some(lead), "kind"), "self") && !already_said(&lead_line(lead)));
@@ -1435,7 +1455,7 @@ fn fallback_disclosure(
             return Disclosure::say(format!("{name} повторяет: «{}»", clean(get(Some(remembered), "npc_reply"), 500)));
         }
     }
-    if let Some((fact_id, reply)) = fallback_answer(profile, message, hooks, facts, &already_said) {
+    if let Some((fact_id, reply)) = fallback_answer(profile, message, hooks, facts, &already_said, None) {
         return Disclosure { reply, claim_ids: Vec::new(), fact_ids: fact_id.into_iter().collect() };
     }
     let summary_of = |claim: &Value| js::s(get(Some(claim), "summary"));
@@ -1452,6 +1472,93 @@ fn fallback_disclosure(
         return Disclosure::say(format!("{name} качает головой: «Больше мне сказать нечего. {}»", lead_line(lead)));
     }
     Disclosure::say(format!("{name} качает головой: «Больше мне сказать нечего.»"))
+}
+
+/// Запасной ответ голосом собеседника (`sk_social::npc_voices`): тот же
+/// порядок решений, что у [`fallback_disclosure`], — тайна после успеха,
+/// сведения по вопросу, слух, убеждение, зацепка, — но отказ, согласие,
+/// уклонение и «не знаю» звучат словами характера, а житейский вопрос
+/// получает житейский ответ. Сведений каталог не добавляет: всё, что
+/// собеседник сообщает по существу, по-прежнему взято из его знаний.
+#[allow(clippy::too_many_arguments)] // тот же вход, что у запасного ответа JS
+fn living_disclosure(
+    profile: &Value,
+    facts: &[Value],
+    claims: &[Value],
+    check: Option<&Value>,
+    memory: &[Value],
+    message: Option<&Value>,
+    hooks: &[Value],
+    earlier_replies: &[String],
+    leads: &[Value],
+) -> Disclosure {
+    let repeat_index = earlier_reply_index(earlier_replies);
+    let already_said = |value: &str| earlier_replies.iter().any(|reply| reply.contains(value)) || sentence_repeats(value, &repeat_index);
+    // Своя реплика — повтор, только если прозвучала дословно: у коротких фраз
+    // характера общие слова, и по основам они «повторяли» бы друг друга.
+    let line_said = |line: &str| earlier_replies.iter().any(|reply| reply.contains(line));
+    let usable_lead = leads.iter().find(|lead| !is_str(get(Some(lead), "kind"), "self") && !already_said(&lead_line(lead)));
+    let own_secret_asked = leads.iter().any(|lead| is_str(get(Some(lead), "kind"), "self") && is_str(get(Some(lead), "match"), "question"));
+    let name = js::string(get(Some(profile), "name"));
+    let voice = npc_voices().voice_for(profile);
+    let asked = clean(message, 1_000);
+    let seed = format!("{}\u{0}{asked}\u{0}{}", js::s(get(Some(profile), "id")), earlier_replies.len());
+    let own = |manner: Manner, slot: Line, lead: bool| -> Disclosure {
+        let line = voice.line(slot, &seed, &line_said);
+        let body = match usable_lead.filter(|_| lead) {
+            Some(lead) => format!("{line} {}", lead_line(lead)),
+            None => line.to_string(),
+        };
+        Disclosure::say(voice.spoken(manner, &name, &seed, &body))
+    };
+    if is_str(get(check, "skill"), "insight") {
+        let kind = if js::truthy(get(check, "success")) { Insight::Tell } else { Insight::Blank };
+        return Disclosure::say(voice.insight(kind, &name, &seed));
+    }
+    if js::truthy(get(check, "success")) {
+        let secret = if own_secret_asked { fallback_secret_answer(profile, message, facts, &already_said) } else { None };
+        if let Some((id, sentence)) = secret {
+            return Disclosure { reply: voice.spoken(Manner::Yields, &name, &seed, &sentence), claim_ids: Vec::new(), fact_ids: vec![id] };
+        }
+        return own(Manner::Agrees, Line::Accept, true);
+    }
+    if check.is_some() {
+        return own(Manner::Refuses, Line::Refuse, true);
+    }
+    let request = lower(&asked);
+    if text::test(re!(r"(?:напомни|вспомни|сигнал|договор|обещал|что мы)", "iu"), &request) {
+        let remembered = memory.iter().find(|entry| is_str(get(Some(entry), "kind"), "conversation") && js::truthy(get(Some(entry), "npc_reply")));
+        if let Some(remembered) = remembered {
+            return Disclosure::say(format!("{name} повторяет: «{}»", clean(get(Some(remembered), "npc_reply"), 500)));
+        }
+    }
+    if let Some((fact_id, reply)) = fallback_answer(profile, message, hooks, facts, &already_said, Some(&voice.manner(Manner::Says, &name, &seed))) {
+        return Disclosure { reply, claim_ids: Vec::new(), fact_ids: fact_id.into_iter().collect() };
+    }
+    if text::test(re!(r"(?:пообещ|обещани|помоги|помочь|помощ|проведи|передай|открой|одолж|выруч)", "iu"), &request) {
+        return own(Manner::Says, Line::AskHelp, false);
+    }
+    let summary_of = |claim: &Value| js::s(get(Some(claim), "summary"));
+    let rumor = claims.iter().find(|claim| is_str(get(Some(claim), "kind"), "rumor") && !already_said(&summary_of(claim)));
+    if is_smalltalk(&asked) {
+        // Житейский вопрос — житейский ответ; слух, если он есть, идёт следом,
+        // как в живом разговоре: «да всё по-старому… а слыхали?»
+        let chat = own(Manner::Says, Line::Smalltalk, false);
+        return match rumor {
+            Some(rumor) => Disclosure { reply: format!("{} И, помолчав, добавляет тише: «{}»", chat.reply, js::string(get(Some(rumor), "summary"))), claim_ids: vec![js::string(get(Some(rumor), "id"))], fact_ids: Vec::new() },
+            None => chat,
+        };
+    }
+    if let Some(rumor) = rumor {
+        return Disclosure { reply: voice.spoken(Manner::Confides, &name, &seed, &js::string(get(Some(rumor), "summary"))), claim_ids: vec![js::string(get(Some(rumor), "id"))], fact_ids: Vec::new() };
+    }
+    if let Some(belief) = claims.iter().find(|claim| !already_said(&summary_of(claim))) {
+        return Disclosure { reply: voice.spoken(Manner::Says, &name, &seed, &js::string(get(Some(belief), "summary"))), claim_ids: vec![js::string(get(Some(belief), "id"))], fact_ids: Vec::new() };
+    }
+    if own_secret_asked {
+        return own(Manner::Evades, Line::Evasive, false);
+    }
+    own(Manner::Declines, Line::Nothing, true)
 }
 
 /// Предложения текста для запасного ответа: `clean(…, 1000)`, разбивка, `clean(…, 320)`.
@@ -1496,7 +1603,9 @@ fn fallback_question_stems(profile: &Value, message: Option<&Value>) -> Vec<Stri
 
 /// Лучшее совпавшее с вопросом предложение из публичных зацепок о собеседнике
 /// и открытых фактов: `(fact_id, reply)`.
-fn fallback_answer(profile: &Value, message: Option<&Value>, hooks: &[Value], facts: &[Value], already_said: &dyn Fn(&str) -> bool) -> Option<(Option<String>, String)> {
+/// `manner` — ремарка голоса собеседника («Орен Фаль говорит неторопливо»);
+/// без неё — прежнее «{имя} отвечает».
+fn fallback_answer(profile: &Value, message: Option<&Value>, hooks: &[Value], facts: &[Value], already_said: &dyn Fn(&str) -> bool, manner: Option<&str>) -> Option<(Option<String>, String)> {
     let stems = fallback_question_stems(profile, message);
     if stems.is_empty() {
         return None;
@@ -1528,8 +1637,13 @@ fn fallback_answer(profile: &Value, message: Option<&Value>, hooks: &[Value], fa
                 let predicate = text::slice(&sentence, (char_len(&name) + 1) as i64, None);
                 format!("{name} говорит, что {predicate}")
             } else {
-                let verb = if fact_id.is_some() { "отвечает" } else { "подтверждает" };
-                format!("{name} {verb}: «{sentence}»")
+                match manner.filter(|_| fact_id.is_some()) {
+                    Some(manner) => format!("{manner}: «{sentence}»"),
+                    None => {
+                        let verb = if fact_id.is_some() { "отвечает" } else { "подтверждает" };
+                        format!("{name} {verb}: «{sentence}»")
+                    }
+                }
             };
             if already_said(&reply) {
                 continue;
@@ -1572,7 +1686,7 @@ fn raw_ids(raw: &Value, key: &str) -> Vec<String> {
 }
 
 #[allow(clippy::too_many_arguments)] // повторяет сигнатуру JS-функции
-fn normalized_result(raw: &Value, profile: &Value, state: &Value, player_id: &str, message: Option<&Value>, turn_id: Option<&Value>, check: Option<&Value>, leads: &[Value]) -> R<Map<String, Value>> {
+fn normalized_result(raw: &Value, profile: &Value, state: &Value, player_id: &str, message: Option<&Value>, turn_id: Option<&Value>, check: Option<&Value>, leads: &[Value], living: bool) -> R<Map<String, Value>> {
     let social = social_state(state);
     let social = &social;
     let facts = npc_facts(state, profile, message, 500, false)?;
@@ -1589,7 +1703,7 @@ fn normalized_result(raw: &Value, profile: &Value, state: &Value, player_id: &st
         let answer_facts = npc_facts(state, profile, Some(&stems), 4_000, true)?;
         let answer_hooks = public_hooks_naming_npc(state, profile);
         let earlier = npc_earlier_replies(social, profile, player_id, true);
-        let fallback = fallback_disclosure(profile, &answer_facts, &claims, check, &memory, message, &answer_hooks, &earlier, leads);
+        let fallback = fallback_disclosure(profile, &answer_facts, &claims, check, &memory, message, &answer_hooks, &earlier, leads, living);
         (answer_facts, fallback)
     } else {
         (Vec::new(), Disclosure::say(String::new()))
@@ -1671,6 +1785,124 @@ fn normalized_result(raw: &Value, profile: &Value, state: &Value, player_id: &st
     out.insert("visibility".into(), str_value(visibility));
     out.insert("conversation".into(), Value::Object(conversation));
     Ok(out)
+}
+
+/// План Асстохана, 4.1: запасной ответ без модели начинается с того, что
+/// собеседник помнит о герое (`sk_social::social_memory::fallback_memory_line`):
+/// нападение, кража при нём, раскрытая ложь, угроза, отвергнутая взятка,
+/// розыск. Строка звучит один раз на героя, тон после неё — настороженный.
+fn with_hero_memory_line(out: &mut Map<String, Value>, state: &Value, profile: &Value, player_id: &str) {
+    let earlier = npc_earlier_replies(&social_state(state), profile, player_id, true);
+    let Some(line) = fallback_memory_line(state, &js::s(get(Some(profile), "id")), player_id, &earlier) else {
+        return;
+    };
+    let reply = format!("{line} {}", js::s(out.get("reply")));
+    let stance = match out.get("stance").and_then(Value::as_str) {
+        Some("hostile") => "hostile",
+        _ => "guarded",
+    };
+    out.insert("reply".into(), str_value(reply.clone()));
+    out.insert("stance".into(), str_value(stance));
+    if let Some(conversation) = out.get_mut("conversation").and_then(Value::as_object_mut) {
+        conversation.insert("npc_reply".into(), str_value(reply));
+        conversation.insert("stance".into(), str_value(stance));
+    }
+}
+
+/// Решение владельца Р24: оскорбление собеседнику (`sk_social::social_words::insult_words`)
+/// без проверки хода — поступок без броска. Сервер пишет его в разговор
+/// (`deed: insult`: граница правил двигает отношение таблицей и собеседник
+/// запоминает), тон — враждебный, запасной ответ — холодный, с зацепкой,
+/// что вернёт разговор. Слова модели остаются её словами.
+fn with_insult(out: &mut Map<String, Value>, profile: &Value, message: Option<&Value>, check: Option<&Value>, fallback: bool) {
+    if check.is_some() || !sk_social::social_words::insult_words(&js::s(message)) {
+        return;
+    }
+    let reply = fallback.then(|| sk_social::social_words::insult_reply(&js::s(get(Some(profile), "name"))));
+    out.insert("stance".into(), str_value("hostile"));
+    if let Some(reply) = &reply {
+        out.insert("reply".into(), str_value(reply.clone()));
+    }
+    if let Some(conversation) = out.get_mut("conversation").and_then(Value::as_object_mut) {
+        conversation.insert("deed".into(), str_value(sk_social::social_words::conversation_deed::INSULT));
+        conversation.insert("stance".into(), str_value("hostile"));
+        if let Some(reply) = reply {
+            conversation.insert("npc_reply".into(), str_value(reply));
+        }
+    }
+}
+
+/// План Асстохана, 4.4: «Обещаю…» в реплике героя — обещание собеседнику той
+/// же формы, что обещание модели (`conversation.promise`, направление
+/// `party_to_npc`), со сроком по мировым часам (`sk_social::promise_words`).
+/// Обещание модели не заменяется; проваленная проверка и Проницательность
+/// обещания не дают — как в `normalize_conversation_input`. Без модели
+/// собеседник отвечает, что запомнил слово.
+#[allow(clippy::too_many_arguments)]
+fn with_hero_promise(out: &mut Map<String, Value>, state: &Value, profile: &Value, player_id: &str, message: Option<&Value>, turn_id: Option<&Value>, check: Option<&Value>, fallback: bool) {
+    let name = js::s(get(Some(profile), "name"));
+    // Обращение по должности (Р25): «обещаю архивисту…» — слово роли из меток
+    // профиля тоже снимается с начала обещанного.
+    let role_words: Vec<String> = arr(get(Some(profile), "tags")).iter().map(|tag| js::s(Some(tag))).filter(|tag| !tag.is_empty() && tag.chars().all(|ch| ch.is_alphabetic() && !ch.is_ascii())).collect();
+    let addressee = if role_words.is_empty() { name.clone() } else { format!("{name} {}", role_words.join(" ")) };
+    let Some(words) = hero_promise(&js::s(message), state, &addressee) else {
+        return;
+    };
+    if is_str(get(check, "skill"), "insight") || (check.is_some() && !js::truthy(get(check, "success"))) {
+        return;
+    }
+    if out.get("conversation").and_then(|conversation| conversation.get("promise")).is_some_and(|promise| !promise.is_null()) {
+        return;
+    }
+    // То же слово тому же собеседнику, пока оно в силе, второй записи не даёт.
+    let npc_id = js::s(get(Some(profile), "id"));
+    let given = arr(get(get(Some(state), "social"), "promises")).iter().any(|promise| {
+        is_str(get(Some(promise), "npc_id"), &npc_id)
+            && is_str(get(Some(promise), "hero_id"), player_id)
+            && is_str(get(Some(promise), "direction"), "party_to_npc")
+            && is_str(get(Some(promise), "status"), "open")
+            && same_promise_text(&js::s(get(Some(promise), "text")), &words.text)
+    });
+    if given {
+        if fallback {
+            let reply = format!("{name} кивает: «Это ты мне уже обещал — помню.»");
+            out.insert("reply".into(), str_value(reply.clone()));
+            if let Some(conversation) = out.get_mut("conversation").and_then(Value::as_object_mut) {
+                conversation.insert("npc_reply".into(), str_value(reply));
+            }
+        }
+        return;
+    }
+    let player = str_value(player_id);
+    let text_value = str_value(words.text.clone());
+    let promise = json!({
+        "id": stable_id("promise", &[turn_id, get(Some(profile), "id"), Some(&player), Some(&text_value)]),
+        "direction": "party_to_npc",
+        "text": words.text,
+        "due_hint": words.due_hint,
+        "visibility": out.get("visibility").cloned().unwrap_or_else(|| str_value("party")),
+    });
+    out.insert("promise".into(), promise.clone());
+    // Решение владельца Р23: срок не назван — три дня, и собеседник называет
+    // его сам; с моделью срок дописывается к её словам.
+    let due = if words.default_due { format!(" {}", sk_social::promise_words::DEFAULT_DUE_REPLY) } else { String::new() };
+    let reply = if fallback {
+        Some(format!("{name} кивает: «Ловлю на слове: {}.{due}»", words.text))
+    } else if words.default_due {
+        let said = js::s(out.get("reply"));
+        Some(if said.trim().is_empty() { sk_social::promise_words::DEFAULT_DUE_REPLY.to_string() } else { format!("{}{due}", said.trim_end()) })
+    } else {
+        None
+    };
+    if let Some(reply) = &reply {
+        out.insert("reply".into(), str_value(reply.clone()));
+    }
+    if let Some(conversation) = out.get_mut("conversation").and_then(Value::as_object_mut) {
+        conversation.insert("promise".into(), promise);
+        if let Some(reply) = reply {
+            conversation.insert("npc_reply".into(), str_value(reply));
+        }
+    }
 }
 
 /// Авторский вариант Ивары работает и из свободной реплики, как карточка
@@ -1767,6 +1999,10 @@ pub struct NpcSocialController {
     /// Имя класса клиента JS (`llmClient.constructor.name`), которое уходит в
     /// `provider`: `MeteredLLMClient`, `FallbackLLMClient`, `FakeLLM`.
     provider_name: String,
+    /// Живая речь без модели: запасной ответ словами характера собеседника
+    /// (`sk_social::npc_voices`). Включает сервер; без неё — прежний текст,
+    /// на котором стоят эталоны JS.
+    living_voice: bool,
 }
 
 /// Разобранный вход `respond({ state, playerId, npcId, message, turnId,
@@ -1783,7 +2019,13 @@ struct RespondInput<'a> {
 impl NpcSocialController {
     /// `new NpcSocialController({ llmClient })`.
     pub fn new(llm_client: Option<Arc<dyn LlmClient>>) -> Self {
-        Self { llm_client, provider_name: String::new() }
+        Self { llm_client, provider_name: String::new(), living_voice: false }
+    }
+
+    /// Запасной ответ — голосом собеседника из каталога голосов.
+    pub fn with_living_voice(mut self) -> Self {
+        self.living_voice = true;
+        self
     }
 
     /// Имя класса клиента для поля `provider` (`constructor.name`); пустое — `llm`.
@@ -1834,19 +2076,34 @@ impl NpcSocialController {
             state,
             &AgentContextOptions { role: Some(&role), actor_id: Some(player_id), target_id: get(Some(&profile), "id"), contract_version: Some(&contract) },
         );
-        let facts = npc_facts(state, &profile, message, 500, false)?;
+        // План Асстохана, 3.4: тайну сценария хранитель раскрывает только после
+        // успешной проверки. Запертая тайна не попадает ни в бриф модели, ни в
+        // запасной ответ, ни в раскрытые факты; зацепка «знаю, но просто так не
+        // скажу» остаётся — её считают по полному состоянию.
+        let locked = topic_locked_scenario_secret_fact_ids(state, &js::s(get(Some(&profile), "id")), check, &js::s(message));
+        let gated;
+        let reply_state = if locked.is_empty() {
+            state
+        } else {
+            gated = without_locked_facts(state, &locked);
+            &gated
+        };
+        let facts = npc_facts(reply_state, &profile, message, 500, false)?;
         let hero_id = js::string(Some(player_id));
         let leads = conversation_leads(state, &profile, message, Some(&social), &hero_id)?;
-        let request = RespondInput { state, hero_id, message, turn_id, check, just_seen };
+        let request = RespondInput { state: reply_state, hero_id, message, turn_id, check, just_seen };
         if let Some(authored) = authored_free_dialogue_response(state, &profile, &request.hero_id, &js::s(message)) {
-            let mut out = normalized_result(&authored, &profile, state, &request.hero_id, message, turn_id, check, &leads)?;
+            let mut out = normalized_result(&authored, &profile, state, &request.hero_id, message, turn_id, check, &leads, self.living_voice)?;
             out.insert("context_metadata".into(), context_metadata);
             out.insert("provider".into(), str_value("deterministic-authored-dialogue"));
             out.insert("prompt_version".into(), str_value("campaign-dialogues/v1"));
             return Ok(Some(Value::Object(out)));
         }
         let Some(client) = self.llm_client.as_ref() else {
-            let mut out = normalized_result(&json!({}), &profile, state, &request.hero_id, message, turn_id, check, &leads)?;
+            let mut out = normalized_result(&json!({}), &profile, reply_state, &request.hero_id, message, turn_id, check, &leads, self.living_voice)?;
+            with_hero_promise(&mut out, state, &profile, &request.hero_id, message, turn_id, check, true);
+            with_insult(&mut out, &profile, message, check, true);
+            with_hero_memory_line(&mut out, state, &profile, &request.hero_id);
             out.insert("context_metadata".into(), context_metadata);
             out.insert("provider".into(), str_value("deterministic-social-fallback"));
             out.insert("prompt_version".into(), str_value(NPC_SOCIAL_PROMPT_VERSION));
@@ -1855,6 +2112,8 @@ impl NpcSocialController {
         let mut token_usage = Map::new();
         match self.with_model(client.as_ref(), &request, &profile, &social, &leads, &mut token_usage).await {
             Ok((mut out, repetition)) => {
+                with_hero_promise(&mut out, state, &profile, &request.hero_id, message, turn_id, check, false);
+                with_insult(&mut out, &profile, message, check, false);
                 out.insert("context_metadata".into(), context_metadata);
                 out.insert("provider".into(), str_value(self.provider()));
                 if !token_usage.is_empty() {
@@ -1867,7 +2126,10 @@ impl NpcSocialController {
                 Ok(Some(Value::Object(out)))
             }
             Err(error) => {
-                let mut out = normalized_result(&json!({}), &profile, state, &request.hero_id, message, turn_id, check, &leads)?;
+                let mut out = normalized_result(&json!({}), &profile, reply_state, &request.hero_id, message, turn_id, check, &leads, self.living_voice)?;
+                with_hero_promise(&mut out, state, &profile, &request.hero_id, message, turn_id, check, true);
+                with_insult(&mut out, &profile, message, check, true);
+                with_hero_memory_line(&mut out, state, &profile, &request.hero_id);
                 out.insert("context_metadata".into(), context_metadata);
                 out.insert("provider".into(), str_value("deterministic-social-fallback"));
                 out.insert("prompt_version".into(), str_value(NPC_SOCIAL_PROMPT_VERSION));
@@ -1964,7 +2226,7 @@ impl NpcSocialController {
             result = js::spread(&result, json!({ "reply": unlooped }));
             repetition = repetition.or(Some("referral-trimmed"));
         }
-        let out = normalized_result(&result, profile, state, &request.hero_id, request.message, request.turn_id, request.check, leads)?;
+        let out = normalized_result(&result, profile, state, &request.hero_id, request.message, request.turn_id, request.check, leads, self.living_voice)?;
         Ok((out, repetition))
     }
 }

@@ -305,7 +305,8 @@ fn functions_match_js() {
     let calls = DATA["calls"].as_array().expect("вызовы");
     let mut failures = Vec::new();
     let mut checked = 0;
-    for case in calls {
+    let mut dump = Dump::default();
+    for (index, case) in calls.iter().enumerate() {
         let f = case["f"].as_str().expect("имя");
         if !selected(f) {
             continue;
@@ -317,15 +318,42 @@ fn functions_match_js() {
         };
         let args = Args::new(state, &case["a"]);
         let raw = run_call(f, &args);
+        let full_value = raw.as_ref().ok().cloned();
         let full = if std::env::var_os("SK_R3_FULL").is_some() { format!(" полностью {}", raw.as_ref().map(js::stringify).unwrap_or_default().chars().take(1500).collect::<String>()) } else { String::new() };
         let actual = outcome(raw);
         let expected = expected_outcome(&case["o"]);
-        if js::stringify(&actual) != js::stringify(&expected) {
+        let differs = js::stringify(&actual) != js::stringify(&expected);
+        dump.push(index, differs, &actual, full_value.as_ref());
+        if differs {
             failures.push(format!("{f} s={} a={}: Rust {} ожидалось {}{full}", case["s"], js::stringify(&case["a"]).chars().take(300).collect::<String>(), actual, expected));
         }
     }
     assert!(checked > 0 || std::env::var_os("SK_R3_ONLY").is_some(), "эталон пуст");
+    dump.write();
     report(&failures, checked);
+}
+
+/// Намеренная правка поведения: `SK_FIXTURE_DUMP=<файл>` сохраняет ответы Rust
+/// расходящихся вызовов (`индекс\t{"o": исход, "value": полный итог}`), чтобы
+/// поправить эталон данными; `SK_FIXTURE_DUMP_CASES=1,2` добавляет названные
+/// вызовы и без расхождения — для сверки прежних и новых данных.
+#[derive(Default)]
+struct Dump(Vec<String>);
+
+impl Dump {
+    fn push(&mut self, index: usize, differs: bool, outcome: &Value, value: Option<&Value>) {
+        let Some(_) = std::env::var_os("SK_FIXTURE_DUMP") else { return };
+        let named = std::env::var("SK_FIXTURE_DUMP_CASES").is_ok_and(|cases| cases.split(',').any(|case| case.trim() == index.to_string()));
+        if differs || named {
+            self.0.push(format!("{index}\t{}", js::stringify(&json!({ "o": outcome, "value": value }))));
+        }
+    }
+
+    fn write(&self) {
+        if let Ok(path) = std::env::var("SK_FIXTURE_DUMP") {
+            let _ = std::fs::write(path, self.0.join("\n"));
+        }
+    }
 }
 
 fn sequence(values: &Value) -> ServiceDice<DiceService<SequenceRng>> {

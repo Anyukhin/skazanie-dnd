@@ -385,6 +385,7 @@ fn engine(seed: u32) -> RefCell<RulesEngine> {
             uuid += 1;
             format!("uuid-{uuid}")
         }),
+        terrain_marks: false,
     })
 }
 
@@ -678,10 +679,31 @@ fn orchestrator_runs_match() {
         }
         if aligned {
             if !reducer_divergence {
-                tally.check(format!("{label} итог"), &json!({ "ok": case["final"] }), &json!({ "ok": actual.final_state }));
+                aligned &= tally.check(format!("{label} итог"), &json!({ "ok": case["final"] }), &json!({ "ok": actual.final_state }));
             }
-            tally.check(format!("{label} модель"), &json!({ "ok": case["calls"] }), &json!({ "ok": actual.calls }));
+            aligned &= tally.check(format!("{label} модель"), &json!({ "ok": case["calls"] }), &json!({ "ok": actual.calls }));
+        }
+        if !aligned {
+            dump_run(index, json!({ "o": actual.outcomes, "final": actual.final_state, "calls": actual.calls }));
         }
     });
+    write_dump();
     tally.finish("прогоны оркестратора");
+}
+
+/// Намеренная правка поведения: `SK_FIXTURE_DUMP=<файл>` сохраняет ответы
+/// Rust разошедшихся прогонов (строка — номер прогона, табуляция, JSON), чтобы
+/// поправить эталон данными (`rust/AGENTS.md` §1).
+static DUMP: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn dump_run(index: usize, actual: Value) {
+    if std::env::var_os("SK_FIXTURE_DUMP").is_some() {
+        DUMP.lock().expect("выгрузка").push(format!("{index}\t{}", js::stringify(&actual)));
+    }
+}
+
+fn write_dump() {
+    if let Ok(path) = std::env::var("SK_FIXTURE_DUMP") {
+        let _ = std::fs::write(path, DUMP.lock().expect("выгрузка").join("\n"));
+    }
 }
