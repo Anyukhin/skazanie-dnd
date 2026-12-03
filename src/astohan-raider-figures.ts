@@ -1,16 +1,20 @@
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { addAstohanJoint } from './astohan-figure-rig'
 
-/** Внешние слои человекоподобных противников. Их оружие и публичный
- * loadout остаются владельцу модели. */
 export type RaiderSlug = 'bandit' | 'bandit-captain' | 'veteran' | 'berserker' | 'orc' | 'gnoll' | 'hobgoblin' | 'bugbear'
 type RaiderInput = { kind?: string; label?: string; archetype?: string }
-const SUPPORTED = new Set<RaiderSlug>(['bandit', 'bandit-captain', 'veteran', 'berserker', 'orc', 'gnoll', 'hobgoblin', 'bugbear'])
+type Point = [number, number, number]
 
-function text(value: unknown) {
-  return String(value ?? '').toLocaleLowerCase('ru-RU').replace(/ё/gu, 'е')
-}
+const iron = '#505961'
+const steel = '#9baab1'
+const leather = '#513529'
+const ironwood = '#624333'
+const ivory = '#e1cb9e'
+const dark = '#252326'
+
 function slugOf(value: unknown) {
-  return text(value).replace(/[^a-zа-я0-9]+/gu, '-')
+  return String(value ?? '').toLocaleLowerCase('ru-RU').replace(/ё/gu, 'е').replace(/[^a-zа-я0-9]+/gu, '-')
 }
 
 export function raiderSlug(input: RaiderInput): RaiderSlug | null {
@@ -27,160 +31,377 @@ export function raiderSlug(input: RaiderInput): RaiderSlug | null {
     ?? match(/разбойник|bandit|бандит/u, 'bandit')
 }
 
-function material(color: string, options: THREE.MeshStandardMaterialParameters = {}) {
-  return new THREE.MeshStandardMaterial({ color, roughness: .82, metalness: .03, ...options })
-}
-function bone(root: THREE.Object3D, names: readonly string[]) {
-  let result: THREE.Object3D | undefined
-  root.traverse(object => { if (!result && names.includes(object.name)) result = object })
-  return result ?? root
-}
-function add(root: THREE.Object3D, object: THREE.Object3D, name: string) {
-  object.name = 'astohan-raider-' + name
-  object.userData.board3dPickable = false
-  object.traverse(child => { child.userData.board3dPickable = false })
-  const mesh = object as THREE.Mesh
-  if (mesh.isMesh) { mesh.castShadow = true; mesh.receiveShadow = true }
-  root.add(object)
-  return object
-}
-function strap(root: THREE.Object3D, name: string, color: string, position: [number, number, number], rotation: [number, number, number]) {
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(.045, .58, .024), material(color, { roughness: .9 }))
+function part(parent: THREE.Object3D, name: string, geometry: THREE.BufferGeometry, color: string, position: Point, rotation: Point = [0, 0, 0]) {
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color, roughness: .85, flatShading: true }))
+  mesh.name = 'astohan-raider-' + name
   mesh.position.set(...position)
   mesh.rotation.set(...rotation)
-  return add(root, mesh, name)
+  mesh.castShadow = true
+  mesh.receiveShadow = true
+  mesh.userData.board3dPickable = false
+  parent.add(mesh)
+  return mesh
 }
 
-function raiderHumanoid(root: THREE.Object3D, style: RaiderSlug) {
-  const torso = bone(root, ['spine_03', 'spine_02', 'spine_01', 'torso', 'rig-torso'])
-  const head = bone(root, ['Head', 'head', 'rig-head'])
-  const chest = style === 'veteran' || style === 'bandit-captain' ? '#66727a' : style === 'berserker' ? '#5c4439' : '#523a2d'
-  const trim = style === 'bandit-captain' ? '#a44734' : style === 'veteran' ? '#936b35' : '#76543b'
-  const dark = style === 'orc' || style === 'hobgoblin' ? '#31373c' : '#222629'
-  strap(torso, 'cross-strap-left', chest, [-.10, -.02, .13], [0, 0, -.28])
-  strap(torso, 'cross-strap-right', trim, [.10, -.02, .135], [0, 0, .28])
-  const belt = new THREE.Mesh(new THREE.TorusGeometry(.205, .025, 7, 18), material(trim, { roughness: .72 }))
-  belt.rotation.x = Math.PI / 2
-  belt.position.set(0, -.17, 0)
-  add(torso, belt, 'belt')
-  if (style === 'bandit-captain' || style === 'veteran') {
-    const pauldron = new THREE.Mesh(new THREE.SphereGeometry(.12, 8, 5), material(chest, { metalness: .22, roughness: .6 }))
-    pauldron.scale.set(1.45, .55, 1.2)
-    pauldron.position.set(-.20, .12, 0)
-    add(torso, pauldron, 'shoulder')
-  }
-  if (style === 'bandit-captain') {
-    const hat = new THREE.Mesh(new THREE.CylinderGeometry(.205, .175, .12, 5), material('#68352f'))
-    hat.scale.z = 1.17
-    hat.rotation.y = Math.PI / 5
-    hat.position.set(0, .16, .012)
-    add(head, hat, 'captain-hat')
-  }
-  if (style === 'veteran') {
-    const shield = new THREE.Mesh(new THREE.CylinderGeometry(.22, .16, .052, 7), material('#6e796b', { metalness: .18 }))
-    shield.rotation.x = Math.PI / 2
-    shield.scale.z = 1.40
-    shield.position.set(.22, -.025, -.19)
-    add(torso, shield, 'veteran-backplate')
-  }
-  if (style === 'berserker') {
-    const fur = material('#896451', { roughness: 1 })
-    for (const side of [-1, 1]) {
-      const shoulder = new THREE.Mesh(new THREE.SphereGeometry(.17, 8, 5), fur)
-      shoulder.scale.set(1.32, .73, .92)
-      shoulder.position.set(side * .27, .15, 0)
-      shoulder.rotation.z = side * -.38
-      add(torso, shoulder, 'fur-shoulder-' + side)
-    }
-  }
-  if (style === 'bandit') {
-    const hood = new THREE.Mesh(new THREE.SphereGeometry(.17, 9, 6), material(dark, { roughness: .94 }))
-    hood.scale.set(1.12, .86, .92)
-    hood.position.set(0, .075, -.045)
-    add(head, hood, 'hood')
-  }
-  if (style === 'orc') {
-    const skin = material('#6a7442', { roughness: .91 })
-    const tusk = material('#c9b993', { roughness: .94 })
-    const jaw = new THREE.Mesh(new THREE.SphereGeometry(.17, 10, 7), skin)
-    jaw.scale.set(1.24, .62, .81)
-    jaw.position.set(0, -.062, .11)
-    add(head, jaw, 'orc-jaw')
-    for (const side of [-1, 1]) {
-      const tooth = new THREE.Mesh(new THREE.ConeGeometry(.040, .16, 6), tusk)
-      tooth.position.set(side * .095, -.036, .218)
-      tooth.rotation.z = side * -.28
-      add(head, tooth, 'tusk-' + side)
-      const ear = new THREE.Mesh(new THREE.ConeGeometry(.073, .196, 6), skin)
-      ear.position.set(side * .18, .03, -.02)
-      ear.rotation.z = side * -1.13
-      add(head, ear, 'orc-ear-' + side)
-    }
-    const hide = new THREE.Mesh(new THREE.BoxGeometry(.34, .23, .36), material('#5c4c32'))
-    hide.position.set(-.244, .10, .008)
-    hide.rotation.z = .45
-    add(torso, hide, 'orc-hide-shoulder')
-  }
-  if (style === 'hobgoblin') {
-    const helmet = new THREE.Mesh(new THREE.CylinderGeometry(.15, .205, .18, 7), material('#5e4236', { metalness: .14 }))
-    helmet.position.set(0, .095, -.025)
-    add(head, helmet, 'hobgoblin-helmet')
-    const crest = new THREE.Mesh(new THREE.BoxGeometry(.082, .27, .30), material('#a1442f', { roughness: .74 }))
-    crest.position.set(0, .253, -.035)
-    add(head, crest, 'crest')
-  }
-  root.userData.astohanRaiderStyle = style
+function block(parent: THREE.Object3D, name: string, color: string, position: Point, size: Point, rotation?: Point) {
+  return part(parent, name, new THREE.BoxGeometry(...size), color, position, rotation)
 }
 
-function customGnoll() {
+function oval(parent: THREE.Object3D, name: string, color: string, position: Point, radii: Point, rotation?: Point) {
+  const geometry = new THREE.SphereGeometry(1, 8, 5)
+  geometry.scale(...radii)
+  return part(parent, name, geometry, color, position, rotation)
+}
+
+function taper(parent: THREE.Object3D, name: string, color: string, start: Point, end: Point, startRadius: number, endRadius: number, sides = 7) {
+  const from = new THREE.Vector3(...start)
+  const to = new THREE.Vector3(...end)
+  const direction = to.clone().sub(from)
+  const mesh = part(parent, name, new THREE.CylinderGeometry(endRadius, startRadius, direction.length(), sides), color, from.lerp(to, .5).toArray())
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize())
+  return mesh
+}
+
+function plate(parent: THREE.Object3D, name: string, color: string, position: Point, outline: readonly [number, number][], depth: number, rotation?: Point) {
+  const shape = new THREE.Shape()
+  shape.moveTo(...outline[0])
+  for (const point of outline.slice(1)) shape.lineTo(...point)
+  shape.closePath()
+  const geometry = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false })
+  geometry.translate(0, 0, -depth / 2)
+  return part(parent, name, geometry, color, position, rotation)
+}
+
+function figure(slug: RaiderSlug, height: number, hipWidth: number, hipZ: number, head: Point) {
   const root = new THREE.Group()
-  const fur = material('#69564b', { roughness: .94 })
-  const dark = material('#382a27', { roughness: .98 })
-  const boneMaterial = material('#d2bd91', { roughness: .9 })
-  const body = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), fur)
-  body.scale.set(.42, .64, .31); body.position.set(0, .74, 0)
-  add(root, body, 'gnoll-body')
-  const snout = new THREE.Mesh(new THREE.ConeGeometry(.15, .38, 8), dark)
-  snout.rotation.x = Math.PI / 2; snout.position.set(0, 1.15, .29); add(root, snout, 'gnoll-muzzle')
+  root.name = 'astohan-raider-' + slug
+  root.userData.astohanRaiderStyle = slug
+  const torso = addAstohanJoint(root, 'torso', [0, height, hipZ])
+  const skull = addAstohanJoint(torso, 'head', head)
+  const leftLeg = addAstohanJoint(root, 'leftLeg', [-hipWidth, height, hipZ])
+  const rightLeg = addAstohanJoint(root, 'rightLeg', [hipWidth, height, hipZ])
+  return { root, torso, skull, legs: [leftLeg, rightLeg] as const }
+}
+
+function arm(torso: THREE.Group, side: -1 | 1, shoulder: Point, elbow: Point, hand: Point, radius: number, skin: string, wrapping: string) {
+  const upper = addAstohanJoint(torso, side < 0 ? 'leftArm' : 'rightArm', shoulder)
+  const forearm = addAstohanJoint(upper, side < 0 ? 'leftForearm' : 'rightForearm', elbow)
+  taper(upper, 'upper-arm', skin, [0, 0, 0], elbow, radius, radius * .72)
+  oval(upper, 'deltoid', skin, [0, -.045, 0], [radius * 1.02, radius * 1.13, radius])
+  taper(forearm, 'forearm', wrapping, [0, .025, 0], hand, radius * .8, radius * .54)
+  oval(forearm, 'fist', skin, hand, [radius * .68, radius * .71, radius * .66])
+  return { upper, forearm }
+}
+
+function boot(leg: THREE.Group, height: number, radius: number, knee: Point, ankle: Point, trousers: string, greave: string) {
+  taper(leg, 'thigh', trousers, [0, .04, 0], knee, radius, radius * .78)
+  taper(leg, 'greave', greave, knee, ankle, radius * .77, radius * .64)
+  block(leg, 'boot', leather, [ankle[0], .054 - height, ankle[2] + .050], [radius * 1.8, .108, radius * 2.5])
+}
+
+function belt(torso: THREE.Group, radius: number, height: number, depth: number, buckle: string) {
+  const band = taper(torso, 'belt', leather, [0, height - .035, 0], [0, height + .025, 0], radius, radius)
+  band.scale.z = depth / radius
+  block(torso, 'buckle', buckle, [0, height, depth], [.086, .075, .036])
+}
+
+function tusks(jaw: THREE.Group, width: number, length: number, depth: number) {
   for (const side of [-1, 1]) {
-    const ear = new THREE.Mesh(new THREE.ConeGeometry(.10, .34, 6), fur)
-    ear.position.set(side * .20, 1.35, 0); ear.rotation.z = side * -.42; add(root, ear, 'gnoll-ear-' + side)
-    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(.08, .40, 4, 8), fur)
-    arm.position.set(side * .38, .75, .05); arm.rotation.z = side * -.38; add(root, arm, 'gnoll-arm-' + side)
-    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(.073, .37, 4, 8), dark)
-    leg.position.set(side * .16, .26, .02); leg.rotation.x = -.34; add(root, leg, 'gnoll-leg-' + side)
-    const tooth = new THREE.Mesh(new THREE.ConeGeometry(.025, .13, 5), boneMaterial)
-    tooth.position.set(side * .07, 1.10, .41); tooth.rotation.x = Math.PI; add(root, tooth, 'gnoll-tooth-' + side)
+    taper(jaw, 'tusk', ivory, [side * width, 0, depth], [side * (width + .025), length, depth + .025], .031, 0, 5)
+  }
+}
+
+function brow(skull: THREE.Group, width: number, y: number, z: number, skin: string, eyes: string) {
+  for (const side of [-1, 1]) {
+    block(skull, 'eye-socket', dark, [side * width, y, z], [.057, .040, .025], [0, side * .22, side * .20])
+    block(skull, 'eye', eyes, [side * width, y, z + .014], [.029, .019, .012], [0, side * .22, side * .20])
+    block(skull, 'heavy-brow', skin, [side * width, y + .035, z + .008], [.094, .041, .063], [0, side * .26, side * .28])
+  }
+}
+
+function bugbear() {
+  const fur = '#8e5836'
+  const mane = '#523227'
+  const tips = '#b37b50'
+  const { root, torso, skull, legs } = figure('bugbear', .68, .158, -.025, [0, .61, .15])
+  taper(torso, 'thick-torso', fur, [0, .02, 0], [0, .57, 0], .19, .345).scale.z = .70
+  oval(torso, 'hunched-shoulders', mane, [0, .50, -.095], [.36, .22, .242])
+  oval(torso, 'chest', tips, [0, .29, .117], [.234, .275, .135])
+  for (const [x, y, z] of [[-.142, .385, .213], [.148, .327, .209], [-.062, .279, .241]] as const) {
+    taper(torso, 'ragged-chest-fur', fur, [x, y, z], [x * 1.22, y - .185, z - .031], .065, 0, 5)
+  }
+  belt(torso, .218, .03, .154, '#af8252')
+
+  oval(skull, 'skull', mane, [0, .118, -.044], [.221, .191, .164])
+  oval(skull, 'face', fur, [0, .067, .067], [.171, .137, .138])
+  oval(skull, 'nose', dark, [0, .078, .190], [.077, .036, .034])
+  brow(skull, .083, .123, .169, mane, '#e8a447')
+  const jaw = addAstohanJoint(skull, 'jaw', [0, -.007, .106])
+  oval(jaw, 'jaw', '#a06546', [0, -.029, .016], [.142, .071, .104])
+  tusks(jaw, .088, .079, .079)
+
+  for (const [index, side] of ([-1, 1] as const).entries()) {
+    taper(skull, 'pointed-ear', fur, [side * .155, .104, -.035], [side * .326, .266, -.023], .087, 0, 5)
+    taper(skull, 'ear-fold', tips, [side * .189, .136, .027], [side * .294, .238, .006], .042, 0, 5)
+    const hand: Point = [side * .06, -.259, .096]
+    const { upper, forearm } = arm(torso, side, [side * .308, .465, -.010], [side * .111, -.300, .022], hand, .133, fur, mane)
+    for (const z of [-.084, .069]) {
+      taper(upper, 'ragged-shoulder-fur', z < 0 ? mane : tips, [side * .037, .020, z], [side * .153, -.243, z + .055], .103, 0, 5)
+    }
+    taper(forearm, 'forearm-fur', fur, [side * .026, -.035, .037], [side * .073, -.211, .090], .083, 0, 5)
+    boot(legs[index], .68, .132, [side * .070, -.281, .054], [side * .102, -.580, -.024], mane, fur)
+    if (side < 0) continue
+
+    const mount = new THREE.Group()
+    mount.position.set(...hand)
+    mount.rotation.set(.62, 0, -.38)
+    forearm.add(mount)
+    taper(mount, 'morningstar-handle', ironwood, [0, -.123, 0], [0, .407, 0], .036, .032)
+    taper(mount, 'morningstar-ferrule', steel, [0, .316, 0], [0, .381, 0], .048, .046)
+    oval(mount, 'morningstar-head', iron, [0, .441, 0], [.122, .122, .116])
+    for (const direction of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0, -1]] as const) {
+      const [x, y, z] = direction
+      taper(mount, 'morningstar-spike', steel, [x * .064, .441 + y * .064, z * .064], [x * .174, .441 + y * .174, z * .174], .053, 0, 5)
+    }
   }
   return root
 }
-function customBugbear() {
-  const root = new THREE.Group()
-  const fur = material('#745643', { roughness: 1 })
-  const dark = material('#332a28', { roughness: .94 })
-  const body = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), fur)
-  body.scale.set(.46, .72, .34); body.position.set(0, .81, 0); add(root, body, 'bugbear-body')
-  const head = new THREE.Mesh(new THREE.SphereGeometry(.25, 10, 6), fur)
-  head.position.set(0, 1.48, .02); head.scale.set(1.08, 1, .98); add(root, head, 'bugbear-head')
-  const jaw = new THREE.Mesh(new THREE.SphereGeometry(.16, 9, 5), dark)
-  jaw.scale.set(1.1, .55, .86); jaw.position.set(0, 1.40, .18); add(root, jaw, 'bugbear-jaw')
-  for (const side of [-1, 1]) {
-    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(.09, .53, 4, 8), fur)
-    arm.position.set(side * .43, .73, 0); arm.rotation.z = side * -.28; add(root, arm, 'bugbear-arm-' + side)
-    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(.126, .28, 4, 8), dark)
-    leg.position.set(side * .22, .26, .04); leg.rotation.z = side * .23; add(root, leg, 'bugbear-leg-' + side)
-    const ear = new THREE.Mesh(new THREE.ConeGeometry(.10, .23, 6), fur)
-    ear.position.set(side * .24, 1.57, .01); ear.rotation.z = side * -.35; add(root, ear, 'bugbear-ear-' + side)
+
+function orc() {
+  const skin = '#6f8345'
+  const jawSkin = '#8f9c54'
+  const cloth = '#793d31'
+  const { root, torso, skull, legs } = figure('orc', .69, .146, 0, [0, .609, .038])
+  taper(torso, 'stocky-chest', skin, [0, .035, 0], [0, .55, 0], .198, .298).scale.z = .72
+  block(torso, 'diagonal-harness', leather, [-.011, .325, .176], [.089, .54, .084], [-.07, -.08, -.58])
+  plate(torso, 'red-loincloth', cloth, [0, -.02, .141], [[-.16, .058], [.17, .058], [.114, -.25], [-.098, -.21]], .037)
+  belt(torso, .223, .045, .147, steel)
+
+  oval(skull, 'squared-skull', skin, [0, .08, 0], [.194, .195, .159])
+  block(skull, 'square-jaw', jawSkin, [0, -.045, .074], [.264, .143, .212], [.06, 0, 0])
+  oval(skull, 'broad-nose', jawSkin, [0, .054, .145], [.075, .055, .070])
+  brow(skull, .078, .094, .135, skin, '#e1b159')
+  const jaw = addAstohanJoint(skull, 'jaw', [0, -.063, .045])
+  tusks(jaw, .105, .150, .116)
+  oval(skull, 'hair-knot', dark, [0, .23, -.096], [.087, .12, .09], [-.35, 0, 0])
+
+  for (const [index, side] of ([-1, 1] as const).entries()) {
+    taper(skull, 'ear', skin, [side * .151, .064, -.015], [side * .234, .137, -.033], .055, 0, 5)
+    const hand: Point = [side * .026, -.223, .122]
+    const { upper, forearm } = arm(torso, side, [side * .278, .465, -.007], [side * .064, -.26, .049], hand, .111, skin, leather)
+    boot(legs[index], .69, .115, [side * .04, -.309, .038], [side * .061, -.586, 0], '#424337', iron)
+    if (side < 0) {
+      oval(upper, 'riveted-shoulder', iron, [-.036, .033, -.009], [.155, .103, .154], [0, 0, -.33])
+      block(upper, 'shoulder-rim', steel, [-.111, .026, .100], [.115, .028, .059], [0, .25, -.36])
+      continue
+    }
+
+    const axe = new THREE.Group()
+    axe.position.set(...hand)
+    axe.rotation.set(.38, .25, -.44)
+    forearm.add(axe)
+    taper(axe, 'axe-haft', ironwood, [0, -.252, 0], [0, .510, 0], .031, .035)
+    plate(axe, 'axe-blade', iron, [0, .395, 0], [[-.072, -.071], [.049, -.069], [.202, -.178], [.278, -.100], [.284, .080], [.224, .175], [.041, .073], [-.072, .071]], .061)
+    plate(axe, 'axe-edge', steel, [0, .395, 0], [[.202, -.178], [.278, -.100], [.284, .080], [.224, .175], [.205, .119], [.239, .068], [.231, -.078], [.172, -.142]], .064)
   }
   return root
 }
+
+function hobgoblin() {
+  const skin = '#aa5d3c'
+  const red = '#9c322b'
+  const brass = '#c29654'
+  const { root, torso, skull, legs } = figure('hobgoblin', .83, .121, 0, [0, .608, .017])
+  taper(torso, 'marching-coat', red, [0, -.21, 0], [0, .50, 0], .177, .237).scale.z = .68
+  for (const y of [.192, .279, .366]) {
+    block(torso, 'lamellar-row', iron, [0, y, .134], [.362 + y * .15, .089, .09], [-.18, 0, 0])
+    block(torso, 'lamellar-binding', brass, [0, y + .032, .185], [.299 + y * .15, .014, .012])
+  }
+  belt(torso, .188, .093, .136, brass)
+
+  oval(skull, 'narrow-long-skull', skin, [0, .095, .007], [.143, .191, .131])
+  oval(skull, 'nose', '#c4794d', [0, .072, .128], [.045, .055, .051])
+  brow(skull, .065, .108, .111, '#804432', '#f2bd65')
+  block(skull, 'mouth', '#4c2b28', [0, -.019, .104], [.082, .026, .020])
+  oval(skull, 'helmet', iron, [0, .177, -.022], [.159, .126, .154])
+  plate(skull, 'helmet-plume', red, [0, .240, -.03], [[-.133, -.035], [.128, -.045], [.103, .073], [.025, .114], [-.103, .066]], .053, [0, Math.PI / 2, 0])
+  block(skull, 'helmet-band', brass, [0, .166, .108], [.239, .026, .049])
+
+  for (const [index, side] of ([-1, 1] as const).entries()) {
+    taper(skull, 'long-ear', skin, [side * .112, .076, -.026], [side * .248, .122, -.047], .049, 0, 5)
+    const hand: Point = [side * .014, -.22, .154]
+    const { upper, forearm } = arm(torso, side, [side * .211, .415, -.012], [side * .071, -.266, .012], hand, .079, red, iron)
+    oval(upper, 'shoulder-plate', steel, [side * .023, .017, .006], [.105, .072, .112], [0, 0, side * .38])
+    boot(legs[index], .83, .091, [side * .016, -.357, .039], [side * .065, -.742, 0], '#393841', iron)
+    if (side < 0) {
+      const shield = new THREE.Group()
+      shield.position.set(-.043, -.120, .127)
+      shield.rotation.y = -.29
+      forearm.add(shield)
+      plate(shield, 'shield-rim', brass, [0, 0, 0], [[-.185, .216], [.185, .216], [.185, -.055], [0, -.283], [-.185, -.055]], .059)
+      plate(shield, 'shield-field', red, [0, -.003, .032], [[-.159, .189], [.159, .189], [.159, -.045], [0, -.241], [-.159, -.045]], .019)
+      oval(shield, 'shield-boss', iron, [0, .053, .05], [.072, .072, .041])
+      continue
+    }
+
+    const sword = new THREE.Group()
+    sword.position.set(...hand)
+    sword.rotation.set(.67, .25, -.27)
+    forearm.add(sword)
+    taper(sword, 'sword-grip', leather, [0, -.098, 0], [0, .107, 0], .029, .026)
+    block(sword, 'sword-guard', brass, [0, .093, 0], [.170, .041, .050], [0, 0, -.09])
+    plate(sword, 'sword-blade', steel, [0, .091, 0], [[-.049, 0], [.049, 0], [.044, .442], [0, .552], [-.033, .431]], .038)
+  }
+  return root
+}
+
+function gnoll() {
+  const fur = '#b48f54'
+  const tawny = '#d0ad71'
+  const mane = '#4d3831'
+  const { root, torso, skull, legs } = figure('gnoll', .76, .138, -.095, [0, .495, .209])
+  torso.rotation.x = .27
+  taper(torso, 'sloping-chest', fur, [0, -.037, -.03], [0, .525, -.01], .149, .257).scale.z = .93
+  oval(torso, 'arched-back', mane, [0, .376, -.139], [.246, .247, .142])
+  for (const y of [.22, .34, .46, .55]) {
+    taper(torso, 'mane', mane, [0, y, -.173], [0, y + .09, -.333], .082, 0, 5)
+  }
+  plate(torso, 'hide-kilt', '#785044', [0, -.019, .131], [[-.152, .102], [.156, .069], [.113, -.156], [.024, -.128], [-.087, -.219]], .044)
+  belt(torso, .174, .015, .135, ivory)
+  const tail = addAstohanJoint(root, 'tail', [0, .748, -.184])
+  taper(tail, 'short-tail', mane, [0, 0, 0], [0, -.187, -.237], .076, .012, 6)
+
+  oval(skull, 'hyena-skull', fur, [0, .072, -.003], [.167, .157, .181])
+  const muzzle = taper(skull, 'hyena-muzzle', '#786047', [0, .027, .091], [0, -.038, .390], .114, .066)
+  muzzle.scale.z = .72
+  oval(skull, 'nose', dark, [0, -.030, .373], [.072, .049, .045])
+  brow(skull, .093, .105, .111, mane, '#e0a34d')
+  const jaw = addAstohanJoint(skull, 'jaw', [0, -.042, .087])
+  oval(jaw, 'lower-jaw', tawny, [0, -.035, .139], [.100, .043, .170], [.11, 0, 0])
+
+  for (const [index, side] of ([-1, 1] as const).entries()) {
+    oval(skull, 'rounded-ear', mane, [side * .140, .212, -.068], [.080, .126, .049], [0, side * .3, side * -.24])
+    oval(skull, 'ear-fold', tawny, [side * .152, .218, -.036], [.046, .083, .026], [0, side * .30, side * -.22])
+    taper(skull, 'fang', ivory, [side * .078, -.010, .264], [side * .087, -.088, .272], .021, 0, 5)
+
+    const hand: Point = [side * -.025, -.224, .099]
+    const { upper, forearm } = arm(torso, side, [side * .228, .397, .025], [side * .093, -.257, -.037], hand, .094, fur, tawny)
+    oval(upper, 'fur-spot', mane, [side * .081, -.078, .046], [.047, .049, .041])
+    oval(upper, 'fur-spot', mane, [side * .101, -.168, .067], [.035, .037, .023])
+    const leg = legs[index]
+    const knee: Point = [side * .066, -.278, .134]
+    const hock: Point = [side * .104, -.525, -.084]
+    const paw: Point = [side * .122, -.696, .078]
+    taper(leg, 'hyena-thigh', fur, [0, .034, 0], knee, .104, .072)
+    taper(leg, 'reversed-shin', tawny, knee, hock, .074, .049)
+    taper(leg, 'metatarsus', mane, hock, paw, .053, .054)
+    block(leg, 'paw', mane, [paw[0], -.711, .110], [.125, .098, .211])
+    if (side < 0) continue
+
+    const spear = new THREE.Group()
+    spear.position.set(...hand)
+    spear.rotation.set(.41, .37, -.53)
+    forearm.add(spear)
+    taper(spear, 'spear-shaft', '#594435', [0, -.461, 0], [0, .745, 0], .031, .027)
+    block(spear, 'spear-binding', ivory, [0, .642, 0], [.061, .096, .061], [0, .54, 0])
+    plate(spear, 'spearhead', steel, [0, .715, 0], [[-.029, -.058], [-.105, .027], [0, .271], [.102, .034], [.029, -.058]], .052)
+  }
+  return root
+}
+
 export function buildAstohanRaider(slug: string): THREE.Group | null {
-  if (slug === 'gnoll') return customGnoll()
-  if (slug === 'bugbear') return customBugbear()
-  return null
+  switch (slug) {
+    case 'bugbear': return bugbear()
+    case 'orc': return orc()
+    case 'hobgoblin': return hobgoblin()
+    case 'gnoll': return gnoll()
+    default: return null
+  }
 }
-/** Накладка следует костям выбранного локального GLB или процедурного тела. */
+
+function bone(root: THREE.Group, ...names: string[]) {
+  for (const name of names) {
+    const match = root.getObjectByName(name)
+    if (match) return match
+  }
+  return root
+}
+
+/** Объединяет части одного костюма на кости, сохраняя цвета ткани и металла. */
+function mergeCostume(parent: THREE.Object3D, first: number, name: string) {
+  const parts = parent.children.slice(first) as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>[]
+  if (parts.length < 2) return
+  const geometries = parts.map(mesh => {
+    mesh.updateMatrix()
+    const geometry = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone()
+    geometry.applyMatrix4(mesh.matrix)
+    const colors = new Float32Array(geometry.attributes.position.count * 3)
+    for (let index = 0; index < colors.length; index += 3) mesh.material.color.toArray(colors, index)
+    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+    return geometry
+  })
+  const geometry = mergeGeometries(geometries)
+  for (const temporary of geometries) temporary.dispose()
+  if (!geometry) return
+  const mesh = part(parent, name, geometry, '#ffffff', [0, 0, 0])
+  mesh.material.vertexColors = true
+  for (const source of parts) {
+    source.removeFromParent()
+    source.geometry.dispose()
+    source.material.dispose()
+  }
+}
+
+/** Костюм следует костям модели человека и её резервной фигурки. */
 export function decorateRaider(root: THREE.Group, slug: string): void {
-  if (!SUPPORTED.has(slug as RaiderSlug) || slug === 'gnoll' || slug === 'bugbear') return
-  raiderHumanoid(root, slug as RaiderSlug)
+  if (slug !== 'bandit' && slug !== 'bandit-captain' && slug !== 'veteran' && slug !== 'berserker') return
+  const torso = bone(root, 'spine_03', 'spine_02', 'spine_01', 'rig-torso')
+  const head = bone(root, 'Head', 'head', 'rig-head')
+  const torsoStart = torso.children.length
+  const headStart = head.children.length
+  const procedural = head.name === 'rig-head'
+  const headY = procedural ? .080 : .168
+  const shoulderY = procedural ? .177 : .186
+  const front = procedural ? -1 : 1
+  const trim = slug === 'bandit-captain' ? '#b68547' : '#775641'
+  const strap = part(torso, 'belt', new THREE.TorusGeometry(.203, .028, 6, 12), trim, [0, -.175, 0], [Math.PI / 2, 0, 0])
+  strap.scale.y = .80
+
+  if (slug === 'bandit') {
+    const hood = '#333d36'
+    oval(head, 'hood', hood, [0, headY - .030, -.056 * front], [.146, .188, .112])
+    taper(head, 'hood-peak', hood, [0, headY + .057, -.017 * front], [0, headY + .183, -.068 * front], .111, .016, 6)
+    block(head, 'scarf', '#69745c', [0, headY - .133, .09 * front], [.211, .069, .113], [0, 0, -.12])
+    block(torso, 'cross-strap', '#855e3f', [.007, .072, .157 * front], [.054, .462, .081], [0, 0, -.56])
+  } else if (slug === 'bandit-captain') {
+    const claret = '#8c433e'
+    const brim = taper(head, 'captain-brim', '#473636', [0, headY + .011, .013 * front], [0, headY + .050, .013 * front], .215, .183, 8)
+    brim.scale.z = .78
+    brim.rotation.z = .16
+    oval(head, 'captain-hat', '#563d39', [0, headY + .073, 0], [.13, .10, .107], [0, 0, .16])
+    taper(head, 'captain-feather', '#b45c4a', [-.110, headY + .053, 0], [-.226, headY + .233, -.073 * front], .063, 0, 5).scale.z = .58
+    plate(torso, 'captain-mantle', claret, [.012, shoulderY, -.132 * front], [[-.28, .013], [.238, .040], [.26, -.154], [.167, -.492], [-.206, -.405]], .066, [front * .22, 0, .13])
+    oval(torso, 'captain-epaulet', trim, [-.225, shoulderY, 0], [.146, .071, .126], [0, 0, -.22])
+  } else if (slug === 'veteran') {
+    const enamel = '#465c69'
+    oval(head, 'helmet', iron, [0, headY + .031, -.025 * front], [.146, .133, .133])
+    block(head, 'helmet-rim', steel, [0, headY, .087 * front], [.237, .041, .066])
+    for (const side of [-1, 1]) {
+      block(head, 'helmet-cheek', iron, [side * .105, headY - .060, .058 * front], [.058, .109, .101], [0, side * .15, side * -.18])
+      block(torso, 'square-pauldron', iron, [side * .288, shoulderY - .015, 0], [.206, .135, .268], [0, side * .16, side * -.38])
+      block(torso, 'pauldron-rim', steel, [side * .311, shoulderY - .055, .120 * front], [.190, .045, .056], [0, side * .16, side * -.38])
+    }
+    taper(torso, 'steel-gorget', enamel, [0, shoulderY - .035, 0], [0, shoulderY + .043, 0], .192, .155, 8).scale.z = .78
+  } else {
+    const fur = '#755038'
+    oval(torso, 'pelt-mantle', fur, [-.170, shoulderY, -.038 * front], [.256, .106, .199], [0, 0, .12])
+    for (const x of [-.324, -.222, -.112]) {
+      taper(torso, 'ragged-pelt', '#98683e', [x, shoulderY + .009, .103 * front], [x - .043, shoulderY - .253, .126 * front], .076, 0, 5)
+    }
+    plate(head, 'berserker-hair', '#a55a34', [0, headY + .071, -.053 * front], [[-.155, -.055], [.107, -.031], [.159, .093], [.053, .064], [.063, .166], [-.008, .103], [-.049, .132]], .086, [0, front * Math.PI / 2, 0])
+    block(head, 'war-band', '#68352c', [0, headY - .023, .096 * front], [.204, .041, .041], [0, 0, -.18])
+  }
+  mergeCostume(torso, torsoStart, 'belt')
+  if (head !== torso) mergeCostume(head, headStart, 'headwear')
+  root.userData.astohanRaiderStyle = slug
 }

@@ -1,0 +1,744 @@
+{
+  "viewport": {
+    "width": 1920,
+    "height": 1080,
+    "deviceScaleFactor": 1
+  },
+  "sheets": {
+    "figures": {
+      "columns": 6,
+      "clip": {
+        "x": 760,
+        "y": 306,
+        "width": 400,
+        "height": 400
+      },
+      "displayScale": 1,
+      "gutter": 8,
+      "maxRows": 8,
+      "pages": [
+        {
+          "file": "figures-sheet-01.png",
+          "bytes": 5248870,
+          "displayScale": 1,
+          "gutter": 8,
+          "cell": {
+            "width": 400,
+            "height": 400
+          },
+          "rows": [
+            {
+              "id": "air-elemental",
+              "label": "Воздушный элементаль",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "awakened-shrub",
+              "label": "Пробуждённый куст",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "bandit",
+              "label": "Разбойник",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "bandit-captain",
+              "label": "Капитан разбойников",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "banshee",
+              "label": "Баньши",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "barbed-devil",
+              "label": "Шипастый дьявол",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "basilisk",
+              "label": "Василиск",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "berserker",
+              "label": "Берсерк",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            }
+          ]
+        },
+        {
+          "file": "figures-sheet-02.png",
+          "bytes": 5054399,
+          "displayScale": 1,
+          "gutter": 8,
+          "cell": {
+            "width": 400,
+            "height": 400
+          },
+          "rows": [
+            {
+              "id": "brown-bear",
+              "label": "Бурый медведь",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "bugbear",
+              "label": "Багбир",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "chimera",
+              "label": "Химера",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "couatl",
+              "label": "Коатль",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "crawling-claw",
+              "label": "Ползающая рука",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "cyclops",
+              "label": "Циклоп",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "dire-wolf",
+              "label": "Лютый волк",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "displacer-beast",
+              "label": "Ускользающий зверь",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            }
+          ]
+        },
+        {
+          "file": "figures-sheet-03.png",
+          "bytes": 5199618,
+          "displayScale": 1,
+          "gutter": 8,
+          "cell": {
+            "width": 400,
+            "height": 400
+          },
+          "rows": [
+            {
+              "id": "ettin",
+              "label": "Эттин",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "flameskull",
+              "label": "Пылающий череп",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "ghast",
+              "label": "Вурдалак",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "ghost",
+              "label": "Привидение",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "ghoul",
+              "label": "Упырь",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "giant-boar",
+              "label": "Гигантский кабан",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "giant-rat",
+              "label": "Гигантская крыса",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "giant-spider",
+              "label": "Гигантский паук",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            }
+          ]
+        },
+        {
+          "file": "figures-sheet-04.png",
+          "bytes": 4416636,
+          "displayScale": 1,
+          "gutter": 8,
+          "cell": {
+            "width": 400,
+            "height": 400
+          },
+          "rows": [
+            {
+              "id": "gnoll",
+              "label": "Гнолл",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "goblin",
+              "label": "Гоблин",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "gorgon",
+              "label": "Горгона",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "harpy",
+              "label": "Гарпия",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "hell-hound",
+              "label": "Адская гончая",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "hill-giant",
+              "label": "Холмовой великан",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "hobgoblin",
+              "label": "Хобгоблин",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "hyena",
+              "label": "Гиена",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            }
+          ]
+        },
+        {
+          "file": "figures-sheet-05.png",
+          "bytes": 5200894,
+          "displayScale": 1,
+          "gutter": 8,
+          "cell": {
+            "width": 400,
+            "height": 400
+          },
+          "rows": [
+            {
+              "id": "jackal",
+              "label": "Шакал",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "lion",
+              "label": "Лев",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "manticore",
+              "label": "Мантикора",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "minotaur-skeleton",
+              "label": "Скелет минотавра",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "mummy",
+              "label": "Мумия",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "ogre",
+              "label": "Огр",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "orc",
+              "label": "Орк",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "owlbear",
+              "label": "Совомед",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            }
+          ]
+        },
+        {
+          "file": "figures-sheet-06.png",
+          "bytes": 4647909,
+          "displayScale": 1,
+          "gutter": 8,
+          "cell": {
+            "width": 400,
+            "height": 400
+          },
+          "rows": [
+            {
+              "id": "red-dragon-wyrmling",
+              "label": "Вирмлинг красного дракона",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "skeleton",
+              "label": "Скелет",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "specter",
+              "label": "Спектр",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "spider",
+              "label": "Паук",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "troll",
+              "label": "Тролль",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "vampire-spawn",
+              "label": "Порождение вампира",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "veteran",
+              "label": "Ветеран",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "water-elemental",
+              "label": "Водяной элементаль",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            }
+          ]
+        },
+        {
+          "file": "figures-sheet-07.png",
+          "bytes": 2838498,
+          "displayScale": 1,
+          "gutter": 8,
+          "cell": {
+            "width": 400,
+            "height": 400
+          },
+          "rows": [
+            {
+              "id": "wight",
+              "label": "Умертвие",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "wolf",
+              "label": "Волк",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "wyvern",
+              "label": "Виверна",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "young-red-dragon",
+              "label": "Молодой красный дракон",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "zombie",
+              "label": "Зомби",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "spells": null
+  }
+}

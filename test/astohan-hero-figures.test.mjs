@@ -30,6 +30,86 @@ test('серверная внешность, ручной выбор и стар
   assert.equal(models.resolveModelProfile({ id: 'enemy', label: 'Гоблин', kind: 'enemy', archetype: 'goblin' }, manifest).profile, 'goblin')
 })
 
+test('маленький заклинатель не получает выведенную из роста гендерную модель', () => {
+  const cleric = { id: 'cleric', label: 'Жрец', kind: 'hero', archetype: 'cleric' }
+  const appearance = { version: 2, profile: 'mage', equipment: 'unarmed', loadout: {} }
+  const keyFor = (fields) => models.resolveModelProfile({ ...cleric, ...fields }, manifest).key
+  assert.equal(keyFor({ species: 'Легконогий полурослик' }), 'mage-male')
+  assert.equal(keyFor({ species: 'forest-gnome', appearance }), 'mage-male')
+  assert.equal(keyFor({ appearance: { ...appearance, stature: 'small' } }), 'mage-male')
+  assert.equal(keyFor({ species: 'Полурослик', appearance: { ...appearance, stature: 'medium' } }), 'mage-male')
+  assert.equal(keyFor({ species: 'Полурослик', appearance: { ...appearance, profile: 'warrior' } }), 'hero-male')
+  assert.equal(keyFor({ species: 'Полурослик', modelKey: 'mage-male' }), 'mage-male')
+  assert.equal(keyFor({ species: 'Полурослик', modelKey: 'wolf' }), 'wolf')
+  assert.equal(keyFor({ label: 'Жрица-полурослик', species: 'Человек' }), 'mage-male')
+  const reducedManifest = { ...manifest, models: manifest.models.filter((entry) => entry.key !== 'mage-female') }
+  assert.equal(models.resolveModelProfile({ ...cleric, species: 'Гном' }, reducedManifest).key, 'mage-male')
+})
+
+test('рост на доске и в примерке учитывает размер ровно один раз, дварф шире костями', () => {
+  const fighter = { id: 'fighter', label: 'Воин', kind: 'hero', archetype: 'fighter' }
+  const appearance = { version: 2, profile: 'warrior', equipment: 'unarmed', loadout: {} }
+  const entry = models.resolveModelProfile(fighter, manifest)
+  const small = { ...fighter, species: 'Скальный гном', appearance: { ...appearance, stature: 'small' } }
+  assert.equal(models.actorFigureHeight(small, entry, 1), entry.height * .65)
+  assert.equal(models.actorFigureHeight(small, entry, 1, 1.4), 1.4 * .65)
+  assert.equal(models.actorFigureHeight({ ...small, appearance }, entry, 1), entry.height * .65)
+  assert.equal(models.actorFigureHeight({ ...small, appearance: { ...appearance, stature: 'medium' } }, entry, 1), entry.height)
+  assert.equal(models.actorFigureHeight(small, entry, 2), entry.height * 1.7)
+  const human = models.createProceduralActorModel({ ...fighter, species: 'Человек' }, manifest)
+  const dwarf = models.createProceduralActorModel({ ...fighter, species: 'Горный дварф' }, manifest)
+  const manual = models.createProceduralActorModel({ ...fighter, species: 'Горный дварф', modelKey: entry.key }, manifest)
+  try {
+    assert.equal(dwarf.modelKey, human.modelKey)
+    assert.equal(dwarf.scale.x, dwarf.scale.y)
+    assert.equal(dwarf.scale.z, dwarf.scale.y)
+    assert.ok(dwarf.getObjectByName('rig-torso')?.scale.x > 1)
+    assert.ok(dwarf.getObjectByName('rig-rightArm')?.position.x > human.getObjectByName('rig-rightArm')?.position.x)
+    assert.equal(dwarf.getObjectByName('rig-rightArm')?.scale.x, 1)
+    assert.equal(human.scale.x, human.scale.y)
+    assert.equal(manual.scale.x, manual.scale.y)
+  } finally {
+    for (const model of [human, dwarf, manual]) model.dispose()
+  }
+})
+
+test('автоматический дварф в Quaternius GLB расширяет кости, а не корень и оружие', async () => {
+  const previousSelf = globalThis.self
+  const previousCreateImageBitmap = globalThis.createImageBitmap
+  globalThis.self = globalThis
+  globalThis.createImageBitmap = async () => ({ width: 4, height: 4, close() {} })
+  const entry = manifest.models.find((item) => item.key === 'hero-male')
+  const bytes = readFileSync(new URL('../public' + entry.url, import.meta.url))
+  const make = (species) => models.createActorModel({ id: species, label: 'Воин', kind: 'hero', archetype: 'fighter', species }, {
+    manifest,
+    loader: new GLTFLoader(),
+    fetcher: async () => new Response(bytes, { status: 200 }),
+  })
+  const human = await make('Человек')
+  const dwarf = await make('Горный дварф')
+  try {
+    assert.equal(human.source, 'glb')
+    assert.equal(dwarf.source, 'glb')
+    assert.equal(dwarf.scale.x, dwarf.scale.y)
+    assert.equal(dwarf.scale.z, dwarf.scale.y)
+    assert.ok(dwarf.getObjectByName('spine_03')?.scale.x > 1)
+    assert.ok(Math.abs((dwarf.getObjectByName('upperarm_r')?.position.x ?? 0))
+      > Math.abs(human.getObjectByName('upperarm_r')?.position.x ?? 0))
+    assert.ok(Math.abs((dwarf.getObjectByName('upperarm_r')?.scale.x ?? 1) - 1) < 1e-4)
+    const shoulder = Math.abs(dwarf.getObjectByName('upperarm_r')?.position.x ?? 0)
+    for (const pose of ['idle', 'attack', 'ranged-attack', 'hit', 'death']) {
+      dwarf.setPose(pose, pose === 'death' ? 1 : 0)
+      assert.ok(Math.abs(Math.abs(dwarf.getObjectByName('upperarm_r')?.position.x ?? 0) - shoulder) < 1e-4, pose)
+    }
+  } finally {
+    human.dispose()
+    dwarf.dispose()
+    if (previousSelf === undefined) delete globalThis.self; else globalThis.self = previousSelf
+    if (previousCreateImageBitmap === undefined) delete globalThis.createImageBitmap
+    else globalThis.createImageBitmap = previousCreateImageBitmap
+  }
+})
+
 test('class-specific детали героя не попадают в выбор целей', () => {
   for (const [classKey, detailName] of [['cleric', 'cleric-medallion'], ['druid', 'druid-leaf-focus'], ['bard', 'bard-lute-body'], ['monk', 'monk-sash'], ['warlock', 'warlock-arcane-orb'], ['fighter', 'fighter-shoulder'], ['wizard', 'wizard-spellbook'], ['rogue', 'rogue-scarf'], ['ranger', 'ranger-feather']]) {
     const root = new Group()

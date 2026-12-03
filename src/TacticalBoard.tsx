@@ -20,9 +20,11 @@ import {
   createSpellEffectBudgetController,
   createSpellEffectRenderer,
   isSpellAnimationCue,
+  persistentSpellLayers,
   systemPrefersReducedMotion,
 } from './spell-effects'
 import type { PersistentSpellEffect } from './spell-effects'
+import { spellActorsForAnimationFrame } from './astohan-spell-frame'
 import {
   DOOR_SWING_MS,
   ambientFrameWanted,
@@ -415,6 +417,7 @@ export type BoardAnimationActor = {
   /** Публичная форма временно перекрывает сохранённый выбор фигурки героя. */
   shapeModelKey?: string
   archetype?: string
+  species?: string
   appearance?: ActorAppearance
   /** Серверная квадратная площадь; отсутствие у старых акторов означает 1×1. */
   footprint?: ActorFootprint
@@ -660,6 +663,8 @@ function TacticalBoard2D({
   const hovered = useRef<string | null>(null)
   const animationActorsRef = useRef(animationActors ?? [])
   animationActorsRef.current = animationActors ?? []
+  const effectRenderersRef = useRef(effectRenderers)
+  effectRenderersRef.current = effectRenderers
   const spellEffectBudgetRef = useRef<ReturnType<typeof createSpellEffectBudgetController> | null>(null)
   if (!spellEffectBudgetRef.current) spellEffectBudgetRef.current = createSpellEffectBudgetController()
   const latestBattleLogRef = useRef(battleLog ?? [])
@@ -833,9 +838,12 @@ function TacticalBoard2D({
       )
     }
     drawBoardOverlay(context, scene, overlayCells)
-    drawBoardEffects(context, scene, effectRenderers ?? [])
+    const activeVisuals = animationsEnabled !== false && activeAnimation
+    drawBoardEffects(context, scene, activeVisuals
+      ? (effectRenderers ?? []).map((renderer) => persistentSpellLayers(renderer)?.areas ?? renderer)
+      : effectRenderers ?? [])
     drawMapDecorations(context, scene)
-  }, [map, columns, rows, cellPixels, zoom, overlayCells, effectRenderers, assetsVersion, boardScene, viewportInCells])
+  }, [map, columns, rows, cellPixels, zoom, overlayCells, effectRenderers, assetsVersion, boardScene, viewportInCells, activeAnimation, animationsEnabled])
 
   useEffect(() => { paint() }, [paint, pan.x, pan.y])
 
@@ -1169,6 +1177,13 @@ function TacticalBoard2D({
         return
       }
 
+      const drawnCenters = new Map<string, BoardPoint>()
+      const drawFrameActor = (position: BoardPoint, actorId: string, alpha = 1) => {
+        const center = drawActor(context, position, cellSize, actorId, alpha)
+        if (alpha > 0) drawnCenters.set(actorId, { x: center.x / cellSize, y: center.y / cellSize })
+        return center
+      }
+
       if (spellCue) {
         const budget = spellEffectBudgetRef.current
         drawBoardEffects(context, scene, [
@@ -1187,7 +1202,7 @@ function TacticalBoard2D({
           const position = reduced || progress >= .6 ? activeAnimation.position : activeAnimation.from
           if (position && (reduced || progress < .4 || progress >= .6) && revealedAt(scene.map, position.x, position.y)) {
             const alpha = reduced ? 1 : progress < .4 ? 1 - progress / .4 : (progress - .6) / .4
-            drawActor(context, position, cellSize, activeAnimation.actorId, alpha)
+            drawFrameActor(position, activeAnimation.actorId, alpha)
           }
         }
       } else if (activeAnimation.kind === 'move') {
@@ -1203,7 +1218,7 @@ function TacticalBoard2D({
         }
         drawRouteTrail(context, route, cellSize, activeAnimation.actorId, (point) => revealedAt(scene.map, point.x, point.y))
         if (revealedAt(scene.map, Math.floor(position.x), Math.floor(position.y))) {
-          const center = drawActor(context, position, cellSize, activeAnimation.actorId)
+          const center = drawFrameActor(position, activeAnimation.actorId)
           drawActingMark(context, center, cellSize, activeAnimation.actorId)
         }
       } else if (activeAnimation.kind === 'strike') {
@@ -1235,7 +1250,7 @@ function TacticalBoard2D({
             if (revealedAt(scene.map, x, y)) context.rect(x * cellSize, y * cellSize, cellSize, cellSize)
           }
           context.clip()
-          const actingCenter = drawActor(context, { x: from.x + dx / length * lunge, y: from.y + dy / length * lunge }, cellSize, activeAnimation.actorId)
+          const actingCenter = drawFrameActor({ x: from.x + dx / length * lunge, y: from.y + dy / length * lunge }, activeAnimation.actorId)
           drawActingMark(context, actingCenter, cellSize, activeAnimation.actorId)
           const angle = Math.atan2(end.y - source.y, end.x - source.x)
           if (projectile && !reduced && phase >= launch && phase < impact) {
@@ -1353,7 +1368,7 @@ function TacticalBoard2D({
         const target = actorAt(activeAnimation.targetId)
         if (target && revealedAt(scene.map, target.x, target.y)) {
           const alpha = Math.max(0, 1 - eased)
-          const center = drawActor(context, target, cellSize, activeAnimation.targetId, alpha)
+          const center = drawFrameActor(target, activeAnimation.targetId, alpha)
           context.save()
           context.globalAlpha = Math.min(1, progress * 3) * alpha
           context.strokeStyle = '#d9c2b2'
@@ -1385,6 +1400,12 @@ function TacticalBoard2D({
           context.restore()
           drawFloatingText(context, target, cellSize, activeAnimation.label.toLocaleUpperCase('ru'), '#d8b9e8', progress, activeAnimation.targetId)
         }
+      }
+
+      const layers = (effectRenderersRef.current ?? []).flatMap((renderer) => persistentSpellLayers(renderer) ?? [])
+      if (layers.length) {
+        const presentedActors = spellActorsForAnimationFrame(animationActorsRef.current, ghostIds, drawnCenters)
+        for (const layer of layers) layer.actors(context, scene, presentedActors)
       }
 
       if (progress >= 1) {

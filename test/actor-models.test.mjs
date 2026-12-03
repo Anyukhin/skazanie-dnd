@@ -1309,18 +1309,20 @@ test('вариант фигурки внутри серверного профи
   // Скелет — Quaternius с человеческими пропорциями, без чиби-вариантов по имени.
   for (const label of ['Скелет', 'Скелет-маг', 'Скелет-лучник', 'Скелет-прислужник']) assert.equal(resolve(enemy(label, 'skeleton')), 'skeleton-quaternius', label)
   assert.equal(resolve(enemy('Гоблин', 'goblin')), 'goblin-quaternius')
-  assert.equal(resolve(enemy('Бандит', 'warrior')), 'hero-male', 'обычный гуманоид получает нейтральную основу')
+  assert.equal(resolve(enemy('Бандит', 'warrior')), 'traveler', 'у разбойника своя экипировка и облегчённая основа')
   assert.equal(resolve(enemy('Существо', 'warrior')), 'hero-male', 'замаскированный враг не получает вариант')
   // Класс врага профиль не уточняет: читается только показанное имя.
   assert.equal(resolve({ ...enemy('Существо', 'warrior'), archetype: 'barbarian' }), 'hero-male')
   // Асстоханский class-specific путь может открыть закреплённые ручные GLB
-  // автоматически. Остальные auto=false записи остаются ручным выбором.
+  // автоматически. Названные люди из набора разбойников используют Путника.
   const manual = new Set(manifest.models.filter((entry) => entry.auto === false).map((entry) => entry.key))
   for (const key of manifest.models.map((entry) => entry.key)) if (key.startsWith('kaykit-')) assert.ok(manual.has(key), `${key}: KayKit только ручным выбором`)
   for (const profile of ['warrior', 'mage', 'rogue', 'skeleton', 'goblin', 'beast']) {
     for (const archetype of manifest.models.flatMap((entry) => entry.archetypes ?? [])) {
       if (!Object.hasOwn(classFigures, archetype)) assert.equal(manual.has(resolve(hero(archetype, profile))), false, `${profile}/${archetype}`)
-      assert.equal(manual.has(resolve({ id: 'x', label: archetype, kind: 'enemy', archetype })), false, `enemy ${archetype}`)
+      const selected = resolve({ id: 'x', label: archetype, kind: 'enemy', archetype })
+      if (['bandit', 'bandit-captain', 'veteran', 'berserker'].includes(archetype)) assert.equal(selected, 'traveler')
+      else assert.equal(manual.has(selected), false, `enemy ${archetype}`)
     }
   }
   // Старые и KayKit-ключи, сохранённые в браузере игрока, продолжают открываться.

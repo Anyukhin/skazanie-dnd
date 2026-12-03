@@ -1,0 +1,217 @@
+{
+  "viewport": {
+    "width": 1920,
+    "height": 1080,
+    "deviceScaleFactor": 1
+  },
+  "sheets": {
+    "figures": {
+      "columns": 6,
+      "clip": {
+        "x": 760,
+        "y": 306,
+        "width": 400,
+        "height": 400
+      },
+      "displayScale": 1,
+      "gutter": 8,
+      "maxRows": 8,
+      "pages": [
+        {
+          "file": "figures-sheet-01.png",
+          "bytes": 4116821,
+          "displayScale": 1,
+          "gutter": 8,
+          "cell": {
+            "width": 400,
+            "height": 400
+          },
+          "rows": [
+            {
+              "id": "npc:ares",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "npc:ivara",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "npc:oren",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "npc:mira",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "npc:lomar",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "npc:kaelan",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "npc:sargat",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "npc:lars",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            }
+          ]
+        },
+        {
+          "file": "figures-sheet-02.png",
+          "bytes": 3438928,
+          "displayScale": 1,
+          "gutter": 8,
+          "cell": {
+            "width": 400,
+            "height": 400
+          },
+          "rows": [
+            {
+              "id": "npc:toban",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "npc:gedrik",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "npc:trent",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "hero:cleric:human",
+              "label": "Жрец · человек",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "hero:cleric:halfling",
+              "label": "Жрец · полурослик",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "hero:cleric:gnome",
+              "label": "Жрец · гном",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            },
+            {
+              "id": "hero:cleric:dwarf",
+              "label": "Жрец · дварф",
+              "columns": [
+                "idle",
+                "walk",
+                "attack",
+                "hit",
+                "death",
+                "cast"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "spells": null
+  }
+}
