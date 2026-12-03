@@ -321,7 +321,10 @@ test('3D chain lightning branches each secondary from the primary endpoint', asy
     spellId: 'eldritch-blast', school: 'evocation', chain: true, durationMs: 560, detail: 'minimal',
   }, chainActors, board)
   assert.ok(generic)
-  if (authored(generic)) {
+  if (showcase(generic)) {
+    // Образцовый «Мистический заряд» бьёт от заклинателя в каждую цель — по жгуту на цель.
+    assert.equal(generic.group.userData.beams, 3)
+  } else if (authored(generic)) {
     assertAuthoredVolume(generic, 'eldritch-blast')
   } else {
     generic.update(1)
@@ -667,6 +670,17 @@ test('нейтральное кольцо допустимо, вспышка и 
       const targetOutcomes = outcome === undefined ? undefined : { target: outcome }
       const effect = createSpellEffect3D({ ...cue, id, targetOutcomes }, actors, board)
       assert.ok(effect, id)
+      if (showcase(effect)) {
+        // Образцовый эффект: свет удара на цели — только по подтверждённому попаданию.
+        let struck = false
+        for (const phase of PHASES.filter((value) => value > .4)) {
+          effect.update(phase)
+          if (effect.group.userData.lights.some(({ x, z }) => x === 6.5 && z === 6.5)) struck = true
+        }
+        assert.equal(struck, outcome === 'hit' || outcome === 'critical', id)
+        effect.dispose()
+        continue
+      }
       if (authored(effect)) {
         assertAuthoredVolume(effect, id)
         effect.dispose()

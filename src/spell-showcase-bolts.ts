@@ -14,7 +14,7 @@
  */
 
 import * as THREE from 'three'
-import { effectLightRig, visiblePath, visualPoint } from './board3d-spell-effects'
+import { beamPoints, effectLightRig, visiblePath, visualPoint } from './board3d-spell-effects'
 import { terrainHeightAt } from './board3d-terrain'
 import { projectileEndpoints } from './spell-effects'
 import {
@@ -23,7 +23,9 @@ import {
   type Actor, type Effect, type ProjectileCue, type ShowcaseTable,
 } from './spell-showcase-kit'
 import type { TacticalMap } from './types'
-import type { SpellAnimationCue } from './combat-animation'
+import type { BoardPoint, SpellAnimationCue } from './combat-animation'
+
+type BeamCue = Extract<SpellAnimationCue, { kind: 'beam' }>
 
 type Outcome = 'hit' | 'miss' | 'unknown'
 
@@ -55,6 +57,22 @@ type Shot = {
   index: number
 }
 
+/** Цель снаряда или луча: точка груди, пол, направление; промах уходит за цель на пол. */
+function makeShot(map: TacticalMap, hand: THREE.Vector3, point: BoardPoint, toActor: Actor | null | undefined, outcome: Outcome, index: number): Shot {
+  const to = visualPoint(map, point, toActor, .8)
+  const flat = new THREE.Vector3(to.x - hand.x, 0, to.z - hand.z)
+  const forward = flat.lengthSq() > 1e-8 ? flat.normalize() : new THREE.Vector3(1, 0, 0)
+  const side = new THREE.Vector3(forward.z, 0, -forward.x)
+  const floor = visualPoint(map, point, toActor, .03)
+  let end = to
+  if (outcome === 'miss') {
+    end = to.clone().addScaledVector(forward, 1.25).addScaledVector(side, index % 2 ? -.4 : .4)
+    end.y = terrainHeightAt(map, Math.floor(end.x), Math.floor(end.z)) + .06
+    floor.set(end.x, end.y - .03, end.z)
+  }
+  return { to, end, floor, forward, side, outcome, index }
+}
+
 /**
  * Снаряды к видимым целям: туман и стены — как у прежнего пути
  * (`createProjectile`). Промах уходит за цель и падает на пол.
@@ -65,21 +83,22 @@ function projectileShots(cue: ProjectileCue, actors: readonly Actor[], map: Tact
   const reachable = targets.filter(({ to, toActor, targetId }) => (!targetId || visible(map, toActor)) && visible(map, to) && visiblePath(map, origin, to))
   if (!reachable.length) return null
   const hand = visualPoint(map, origin, source, handHeight)
-  const shots = reachable.slice(0, Math.max(1, maximum)).map(({ to: point, toActor, targetId }, index): Shot => {
-    const to = visualPoint(map, point, toActor, .8)
-    const outcome = toActor ? outcomeOf(cue, targetId) : 'unknown'
-    const flat = new THREE.Vector3(to.x - hand.x, 0, to.z - hand.z)
-    const forward = flat.lengthSq() > 1e-8 ? flat.normalize() : new THREE.Vector3(1, 0, 0)
-    const side = new THREE.Vector3(forward.z, 0, -forward.x)
-    const floor = visualPoint(map, point, toActor, .03)
-    let end = to
-    if (outcome === 'miss') {
-      end = to.clone().addScaledVector(forward, 1.25).addScaledVector(side, index % 2 ? -.4 : .4)
-      end.y = terrainHeightAt(map, Math.floor(end.x), Math.floor(end.z)) + .06
-      floor.set(end.x, end.y - .03, end.z)
-    }
-    return { to, end, floor, forward, side, outcome, index }
-  })
+  const shots = reachable.slice(0, Math.max(1, maximum)).map(({ to: point, toActor, targetId }, index) => makeShot(map, hand, point, toActor, toActor ? outcomeOf(cue, targetId) : 'unknown', index))
+  return { hand, shots }
+}
+
+/**
+ * Лучи к видимым целям — по тем же точкам, что и прежний путь (`beamPoints`):
+ * от заклинателя к каждой цели, без цепочки. Скрытая цель или стена — луча нет.
+ */
+function beamShots(cue: BeamCue, actors: readonly Actor[], map: TacticalMap, handHeight: number) {
+  const [start, ...rest] = beamPoints(cue, actors)
+  if (!start?.point || !visible(map, start.point)) return null
+  const origin = start.point
+  const reachable = rest.filter((entry) => entry.point && (!entry.targetId || visible(map, entry.actor)) && visible(map, entry.point) && visiblePath(map, origin, entry.point))
+  if (!reachable.length) return null
+  const hand = visualPoint(map, origin, start.actor, handHeight)
+  const shots = reachable.map((entry, index) => makeShot(map, hand, entry.point!, entry.actor, entry.actor ? outcomeOf(cue, entry.targetId) : 'unknown', index))
   return { hand, shots }
 }
 
@@ -483,8 +502,293 @@ function createGuidingBolt(cue: ProjectileCue, actors: readonly Actor[], map: Ta
   }
 }
 
+// ---------------------------------------------------------------------------
+// Палящий луч
+// ---------------------------------------------------------------------------
+
+function createScorchingRay(cue: BeamCue, actors: readonly Actor[], map: TacticalMap): Effect | null {
+  const found = beamShots(cue, actors, map, 1)
+  if (!found) return null
+  const { hand, shots } = found
+  const detail = detailOf(cue)
+  const { track, material, dispose } = resources()
+  const group = new THREE.Group()
+  const lights = effectLightRig(group, detail)
+  // Известный исход — такт разрешённой атаки: по лучу на цель (залп из трёх атак
+  // доска проигрывает тремя тактами подряд). Без исходов такт изображает всё
+  // заклинание — три луча один за другим.
+  const resolved = shots.some((shot) => shot.outcome !== 'unknown')
+  const count = Math.min(byDetail(detail, 6, 4, 3), resolved ? shots.length : Math.max(3, shots.length))
+  group.userData.rays = count
+  const sprayPer = byDetail(detail, 5, 4, 2)
+  const emberPer = byDetail(detail, 4, 2, 1)
+
+  const coreMaterial = material(additive(glow('#fff0c8', 2), 1))
+  const haloMaterial = material(additive(glow('#ff6a1c', 1.2), .5))
+  const trailMaterial = material(additive(glow('#ff7a2a', 1.1), .6))
+  const flashMaterial = material(additive(glow('#ffb050', 1.4), .6))
+  const sprayMaterial = material(additive(glow('#ffd080', 2.2), .95))
+  const scorchMaterial = material(additive(glow('#ff5a1a', 1.3), .8, { vertexColors: true }))
+  const emberMaterial = material(additive(glow('#ffb860', 2.4), 1))
+  const rod = track(rodGeometry(1, 6))
+  const ball = track(new THREE.SphereGeometry(1, byDetail(detail, 12, 9, 7), 7))
+  const core = batch(group, rod, coreMaterial, count)
+  const halo = batch(group, rod, haloMaterial, count)
+  const trail = batch(group, rod, trailMaterial, count * 2)
+  const flash = batch(group, ball, flashMaterial, count)
+  const spray = batch(group, rod, sprayMaterial, count * sprayPer)
+  const scorch = batch(group, track(softDiscGeometry(byDetail(detail, 14, 10, 8))), scorchMaterial, count)
+  const embers = batch(group, track(new THREE.SphereGeometry(1, 5, 4)), emberMaterial, count * emberPer)
+
+  // Залп растянут до кадра удара: последний луч бьёт около 0,6 хода эффекта.
+  const gap = count > 1 ? Math.min(.2, .4 / (count - 1)) : 0
+  const rays = Array.from({ length: count }, (_, index) => {
+    const shot = shots[index % shots.length]
+    const lane = count === 1 ? 0 : index / (count - 1) * 2 - 1
+    const seed = noise(index * 4.7 + 3) * 6.28
+    // Каждый луч бьёт в свою точку: соседние вспышки не сливаются в одну.
+    const at = shot.outcome === 'miss' ? shot.end.clone() : shot.to.clone().addScaledVector(shot.side, lane * .13).setY(shot.to.y + signed(index * 3.1) * .14)
+    const fire = .12 + index * gap
+    return {
+      shot, at, seed,
+      start: hand.clone().addScaledVector(shot.side, lane * .1).addScaledVector(shot.forward, .15),
+      bow: (index % 2 ? -1 : 1) * (.12 + .1 * Math.abs(lane)),
+      fire,
+      arrival: fire + .09,
+      // Подпалина — на полу перед целью, у каждого луча своя.
+      burn: shot.outcome === 'miss' ? shot.floor.clone() : shot.floor.clone().addScaledVector(shot.forward, -.32 - .1 * noise(index * 2.3)).addScaledVector(shot.side, lane * .28),
+    }
+  })
+  type Ray = typeof rays[number]
+  const path = (ray: Ray, t: number, target: THREE.Vector3) => {
+    const u = clamp01(t)
+    target.lerpVectors(ray.start, ray.at, u).addScaledVector(ray.shot.side, Math.sin(Math.PI * u) * ray.bow)
+    return target
+  }
+
+  return {
+    group,
+    update(progressValue) {
+      const progress = clamp01(progressValue)
+      lights.clear()
+      group.visible = progress > 0 && progress < 1
+      let headLevel = 0
+      let flashLevel = 0
+      rays.forEach((ray, index) => {
+        const t = (progress - ray.fire) / (ray.arrival - ray.fire)
+        // Росчерк: короткий яркий отрезок летит от руки к цели, а не стоит линией.
+        if (t > 0 && t < 1.25) {
+          const head = Math.min(1, t)
+          const tail = clamp01(t - .38)
+          path(ray, tail, pointA)
+          path(ray, head, pointB)
+          const level = t < 1 ? 1 : 1 - (t - 1) / .25
+          core.stretch(index, pointA, pointB, .022, level)
+          halo.stretch(index, pointA, pointB, .075, level)
+          if (level > headLevel) { headLevel = level; lightB.copy(pointB) }
+        } else { core.hide(index); halo.hide(index) }
+        // Тающий след росчерка — двумя звеньями, чтобы он гнулся по дуге.
+        const cool = 1 - clamp01((progress - ray.fire) / .5)
+        for (let piece = 0; piece < 2; piece += 1) {
+          const slot = index * 2 + piece
+          if (t <= 0 || cool <= .02) { trail.hide(slot); continue }
+          const reach = Math.min(1, t)
+          path(ray, reach * piece / 2, pointA)
+          path(ray, reach * (piece + 1) / 2, pointB)
+          trail.stretch(slot, pointA, pointB, .016, cool * cool)
+        }
+        // Удар: вспышка и брызги искр назад к заклинателю.
+        const hit = (progress - ray.arrival) / .36
+        if (hit > 0 && hit < 1) {
+          const burst = Math.exp(-hit * 3.5)
+          flash.place(index, ray.at, (ray.shot.outcome === 'miss' ? .18 : .28) * (.6 + .4 * easeOutCubic(hit * 6)), undefined, undefined, burst)
+          if (ray.shot.outcome === 'hit' && burst > flashLevel) { flashLevel = burst; lightA.copy(ray.at) }
+        } else flash.hide(index)
+        for (let k = 0; k < sprayPer; k += 1) {
+          const slot = index * sprayPer + k
+          const age = hit * 1.4 - k * .05
+          if (age <= 0 || age >= 1) { spray.hide(slot); continue }
+          const angle = ray.seed + k * 2.4
+          pointD.copy(ray.shot.forward).multiplyScalar(-.7).addScaledVector(ray.shot.side, Math.cos(angle)).addScaledVector(UP, .3 + .7 * Math.abs(Math.sin(angle))).normalize()
+          pointA.copy(ray.at).addScaledVector(pointD, .05 + .45 * age)
+          pointB.copy(ray.at).addScaledVector(pointD, .2 + .8 * age)
+          pointA.y -= .25 * age * age; pointB.y -= .35 * age * age
+          spray.stretch(slot, pointA, pointB, .02 * (1 - .5 * age), 1 - age)
+        }
+        // Подпалина: вспыхивает с ударом и остывает до конца.
+        const smoulder = smoothstep(ray.arrival, ray.arrival + .05, progress) * (1 - smoothstep(.9, 1, progress))
+        if (smoulder > .02) {
+          const shimmer = .75 + .25 * Math.sin(progress * 37 + ray.seed * 3)
+          const breathe = .26 * (1 + .08 * Math.sin(progress * 23 + ray.seed))
+          scorch.place(index, ray.burn, breathe, 1, breathe, smoulder * shimmer * (.55 + .45 * Math.exp(-Math.max(0, hit) * 2)))
+        } else scorch.hide(index)
+        for (let k = 0; k < emberPer; k += 1) {
+          const slot = index * emberPer + k
+          // Жар поднимается над подпалиной до самого конца, а не только сразу после удара.
+          const born = ray.arrival + .05 + (k + noise(index * 3 + k)) / emberPer * Math.max(.1, .66 - ray.arrival)
+          const age = (progress - born) / .3
+          if (age <= 0 || age >= 1 || progress > .985) { embers.hide(slot); continue }
+          pointA.copy(ray.burn).addScaledVector(ray.shot.side, signed(slot * 2.9) * .12 + Math.sin(age * 6 + slot) * .04)
+          pointA.y += .04 + age * (.45 + noise(slot) * .3)
+          embers.place(slot, pointA, .017, undefined, undefined, Math.sin(Math.PI * age) ** .6)
+        }
+      })
+      core.commit(); halo.commit(); trail.commit(); flash.commit(); spray.commit(); scorch.commit(); embers.commit()
+      if (headLevel > .05) lights.add(lightB, '#ff8a3a', 2.6 * headLevel, 4)
+      if (flashLevel > .05) lights.add(lightA, '#ff8a3a', 3 * flashLevel, 4)
+      else if (progress < rays[0].fire) lights.add(hand, '#ff8a3a', 1.4 * smoothstep(0, rays[0].fire, progress), 3)
+    },
+    dispose() { dispose(group) },
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Мистический заряд
+// ---------------------------------------------------------------------------
+
+function createEldritchBlast(cue: BeamCue, actors: readonly Actor[], map: TacticalMap): Effect | null {
+  const found = beamShots(cue, actors, map, 1)
+  if (!found) return null
+  const { hand, shots: all } = found
+  const detail = detailOf(cue)
+  const shots = all.slice(0, byDetail(detail, 6, 4, 3))
+  const { track, material, dispose } = resources()
+  const group = new THREE.Group()
+  const lights = effectLightRig(group, detail)
+  const count = shots.length
+  group.userData.beams = count
+  const strands = byDetail(detail, 3, 2, 2)
+  const links = byDetail(detail, 12, 9, 6)
+  const motesPer = byDetail(detail, 14, 8, 4)
+
+  const coreMaterial = material(additive(glow('#f2dcff', 1.8), .95))
+  const bodyMaterial = material(additive(glow('#8a3cff', 1.2), .5))
+  const strandMaterial = material(additive(glow('#c46bff', 1.5), .85))
+  const axisMaterial = material(additive(glow('#6a2ad8', 1.2), .45))
+  const ringMaterial = material(additive(glow('#d08cff', 1.7), .9))
+  const moteMaterial = material(additive(glow('#e2b8ff', 2.2), 1))
+  const floorMaterial = material(additive(glow('#7a34e0', 1.2), .6, { vertexColors: true }))
+  const ball = track(new THREE.SphereGeometry(1, byDetail(detail, 12, 9, 7), 7))
+  const rod = track(rodGeometry(1, 5))
+  const core = batch(group, ball, coreMaterial, count)
+  const body = batch(group, ball, bodyMaterial, count)
+  const rope = batch(group, rod, strandMaterial, count * strands * links)
+  const axis = batch(group, rod, axisMaterial, count)
+  const rings = batch(group, track(new THREE.TorusGeometry(1, .06, 6, byDetail(detail, 32, 22, 14))), ringMaterial, count * 2)
+  const motes = batch(group, track(new THREE.OctahedronGeometry(1, 0)), moteMaterial, count * motesPer)
+  const floor = batch(group, track(softDiscGeometry(byDetail(detail, 14, 10, 8))), floorMaterial, count)
+
+  const entries = shots.map((shot) => ({
+    ...shot,
+    launch: .08 + shot.index * .05,
+    arrival: .34 + shot.index * .05,
+    seed: noise(shot.index * 6.1 + 4) * 6.28,
+    // Промах уходит мимо и дальше за цель; удар — в грудь.
+    stop: shot.outcome === 'miss' ? shot.to.clone().addScaledVector(shot.forward, 1.8).addScaledVector(shot.side, shot.index % 2 ? -.45 : .45) : shot.to,
+    // Отдача кольца — от заклинателя за цель: кольцо стоит поперёк пути.
+    facing: new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), shot.forward),
+  }))
+  type Entry = typeof entries[number]
+  const up = new THREE.Vector3(0, 1, 0)
+  /** Точка жгута: доля пути, нить, общий поворот; радиус завихрения сужается к голове. */
+  const twist = (entry: Entry, head: THREE.Vector3, s: number, strand: number, turn: number, swell: number, target: THREE.Vector3) => {
+    target.lerpVectors(hand, head, s)
+    const angle = s * Math.PI * 2 * 2.2 + strand * Math.PI * 2 / strands + turn + entry.seed
+    const radius = (.05 + .07 * Math.sin(Math.PI * Math.min(1, s * 1.1))) * swell
+    return target.addScaledVector(entry.side, Math.cos(angle) * radius).addScaledVector(up, Math.sin(angle) * radius)
+  }
+
+  return {
+    group,
+    update(progressValue) {
+      const progress = clamp01(progressValue)
+      lights.clear()
+      group.visible = progress > 0 && progress < 1
+      let headLevel = 0
+      let impact = 0
+      entries.forEach((entry, index) => {
+        const t = (progress - entry.launch) / (entry.arrival - entry.launch)
+        const reach = easeOutCubic(clamp01(t))
+        pointE.lerpVectors(hand, entry.stop, reach)
+        // Замах: тёмный сгусток в руке, вокруг него кружат искры (из слоя пылинок).
+        if (t <= 0) {
+          const ready = smoothstep(0, entry.launch, progress)
+          pointA.copy(hand).addScaledVector(entry.forward, .15)
+          core.place(index, pointA, .05 * ready)
+          body.place(index, pointA, .14 * ready, undefined, undefined, ready)
+          if (index === 0) { headLevel = .6 * ready; lightB.copy(pointA) }
+        } else if (t < 1) {
+          core.place(index, pointE, .07 * (1 + .15 * Math.sin(progress * 80)))
+          body.place(index, pointE, .17)
+          if (index === 0) { headLevel = 1; lightB.copy(pointE) }
+        } else { core.hide(index); body.hide(index) }
+        // Жгут: нити закручиваются вокруг оси и вращаются; после удара держатся
+        // мгновение и расплетаются, расходясь и тая.
+        const hold = 1 - smoothstep(entry.arrival + .14, entry.arrival + .34, progress)
+        const swell = 1 + 3 * smoothstep(entry.arrival + .12, entry.arrival + .34, progress)
+        const turn = progress * 26
+        for (let strand = 0; strand < strands; strand += 1) for (let link = 0; link < links; link += 1) {
+          const slot = (index * strands + strand) * links + link
+          if (t <= 0 || hold <= .02) { rope.hide(slot); continue }
+          const s0 = link / links, s1 = (link + 1) / links
+          twist(entry, pointE, s0, strand, turn, swell, pointA)
+          twist(entry, pointE, s1, strand, turn, swell, pointB)
+          // Ближе к руке жгут тусклее: глаз ведёт к голове заряда.
+          rope.stretch(slot, pointA, pointB, .016, hold * (.45 + .55 * s1))
+        }
+        if (t > 0 && hold > .02) axis.stretch(index, hand, pointE, .05, hold * (.6 + .4 * Math.sin(progress * 60) ** 2))
+        else axis.hide(index)
+        // Удар с отдачей: два кольца срываются с цели и уходят за неё, расширяясь.
+        for (let k = 0; k < 2; k += 1) {
+          const slot = index * 2 + k
+          const age = (progress - entry.arrival - k * .1) / .4
+          if (entry.outcome === 'miss' || age <= 0 || age >= 1) { rings.hide(slot); continue }
+          const push = easeOutCubic(age)
+          pointA.copy(entry.to).addScaledVector(entry.forward, .1 + 1.5 * push * (k ? .8 : 1))
+          const radius = (.2 + .62 * push) * (k ? .75 : 1) * (entry.outcome === 'hit' ? 1 : .75)
+          rings.place(slot, pointA, radius, radius, radius, (1 - age) ** 1.2, entry.facing)
+        }
+        const flash = t >= 1 ? Math.exp(-(progress - entry.arrival) * 14) : 0
+        if (t >= 1 && entry.outcome !== 'miss' && flash > .05) {
+          body.place(index, entry.to, .32 * (entry.outcome === 'hit' ? 1 : .7), undefined, undefined, flash)
+          core.place(index, entry.to, .1 * flash + .001)
+          if (entry.outcome === 'hit' && flash > impact) { impact = flash; lightA.copy(entry.to) }
+        }
+        // Остаток: пылинки силы уносит дальше от заклинателя, на полу тает отсвет.
+        for (let k = 0; k < motesPer; k += 1) {
+          const slot = index * motesPer + k
+          const charging = k < 3 && progress < entry.launch
+          if (charging) {
+            const angle = progress * 30 + k * Math.PI * 2 / 3
+            pointA.copy(hand).addScaledVector(entry.forward, .15).addScaledVector(entry.side, Math.cos(angle) * .2).addScaledVector(up, Math.sin(angle) * .2)
+            motes.place(slot, pointA, .025, undefined, undefined, smoothstep(0, entry.launch, progress))
+            continue
+          }
+          const born = entry.arrival + .06 + noise(k * 2.7 + index) * .4
+          const age = (progress - born) / .32
+          if (age <= 0 || age >= 1 || progress > .985) { motes.hide(slot); continue }
+          const s = .35 + noise(k * 5.1) * .65
+          pointA.lerpVectors(hand, entry.stop, s)
+          pointA.addScaledVector(entry.forward, age * (.4 + noise(k) * .5)).addScaledVector(entry.side, signed(k * 1.9) * (.1 + .25 * age))
+          pointA.y += signed(k * 3.7) * .12 + age * .3
+          motes.place(slot, pointA, .04 * (1 - .4 * age), undefined, undefined, Math.sin(Math.PI * age) ** .5)
+        }
+        const glowLevel = (entry.outcome === 'miss' ? 0 : 1) * smoothstep(entry.arrival, entry.arrival + .08, progress) * (1 - smoothstep(.86, .99, progress))
+        if (glowLevel > .02) floor.place(index, entry.floor, .55 + .25 * smoothstep(entry.arrival, entry.arrival + .5, progress), 1, .55 + .25 * smoothstep(entry.arrival, entry.arrival + .5, progress), glowLevel * (.5 + .5 * Math.exp(-(progress - entry.arrival) * 4)))
+        else floor.hide(index)
+      })
+      core.commit(); body.commit(); rope.commit(); axis.commit(); rings.commit(); motes.commit(); floor.commit()
+      if (headLevel > .05) lights.add(lightB, '#a070ff', 2.4 * headLevel, 4)
+      if (impact > .05) lights.add(lightA, '#b080ff', 3.2 * impact, 4.5)
+    },
+    dispose() { dispose(group) },
+  }
+}
+
 /** Заклинания пачки: вид такта и создатель эффекта. */
 export const BOLT_SHOWCASE: ShowcaseTable = {
   'fire-bolt': { kind: 'projectile', create: (cue, actors, map) => cue.kind === 'projectile' ? createFireBolt(cue, actors, map) : null },
   'guiding-bolt': { kind: 'projectile', create: (cue, actors, map) => cue.kind === 'projectile' ? createGuidingBolt(cue, actors, map) : null },
+  'scorching-ray': { kind: 'beam', create: (cue, actors, map) => cue.kind === 'beam' ? createScorchingRay(cue, actors, map) : null },
+  'eldritch-blast': { kind: 'beam', create: (cue, actors, map) => cue.kind === 'beam' ? createEldritchBlast(cue, actors, map) : null },
 }

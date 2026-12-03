@@ -19,6 +19,8 @@ function map(edit = () => {}) {
 const CUES = {
   'fire-bolt': { kind: 'projectile', actorId: 'mage', targetIds: ['foe'], school: 'evocation', projectileCount: 1, targetOutcomes: { foe: 'hit' } },
   'guiding-bolt': { kind: 'projectile', actorId: 'mage', targetIds: ['foe'], school: 'evocation', projectileCount: 1, targetOutcomes: { foe: 'hit' } },
+  'scorching-ray': { kind: 'beam', actorId: 'mage', targetIds: ['foe'], school: 'evocation', chain: false, targetOutcomes: { foe: 'hit' } },
+  'eldritch-blast': { kind: 'beam', actorId: 'mage', targetIds: ['foe'], school: 'evocation', chain: false, targetOutcomes: { foe: 'hit' } },
 }
 const cue = (spellId, extra = {}) => ({ id: spellId, spellId, durationMs: 700, ...CUES[spellId], ...extra })
 const PHASES = Array.from({ length: 41 }, (_, index) => index / 40)
@@ -114,7 +116,7 @@ test('бюджет пачки: слои — InstancedMesh, не больше 16 
 test('туман войны: скрытая цель или заклинатель — эффекта нет, прежний путь решает сам', () => {
   const hiddenFoe = map((value) => setCell(value, 6, 6, { revealed: false }))
   const hiddenMage = map((value) => setCell(value, 1, 6, { revealed: false }))
-  for (const spellId of ['fire-bolt', 'guiding-bolt']) {
+  for (const spellId of ['fire-bolt', 'guiding-bolt', 'scorching-ray', 'eldritch-blast']) {
     assert.equal(showcase.createShowcaseSpellEffect3D(cue(spellId), actors, hiddenFoe), null, `${spellId}: скрытая цель`)
     assert.equal(showcase.createShowcaseSpellEffect3D(cue(spellId), actors, hiddenMage), null, `${spellId}: скрытый заклинатель`)
   }
@@ -173,4 +175,48 @@ test('«Направляющий снаряд»: сияющая метка де�
   assert.ok(peak(hit, 4) >= 4)
   assert.equal(peak(miss, 4), 0)
   hit.dispose(); unknown.dispose(); miss.dispose()
+})
+
+test('«Палящий луч»: без исходов — три выстрела один за другим, такт атаки — один', () => {
+  const board = map()
+  const spell = showcase.createShowcaseSpellEffect3D(cue('scorching-ray', { targetOutcomes: undefined }), actors, board)
+  const attack = showcase.createShowcaseSpellEffect3D(cue('scorching-ray'), actors, board)
+  assert.equal(spell.group.userData.rays, 3)
+  assert.equal(attack.group.userData.rays, 1)
+  // Росчерк (слой 0) — короткий отрезок: в каждый момент летит не больше одного,
+  // и он заметно короче пути до цели.
+  const streak = spell.group.children.filter((child) => child.isInstancedMesh)[0]
+  const flights = new Set()
+  for (const phase of PHASES) {
+    spell.update(phase)
+    assert.ok(drawn(streak) <= 1, `@${phase}: один росчерк за раз`)
+    for (let index = 0; index < streak.count; index += 1) {
+      const length = streak.instanceMatrix.array[index * 16 + 5] ** 2 + streak.instanceMatrix.array[index * 16 + 4] ** 2 + streak.instanceMatrix.array[index * 16 + 6] ** 2
+      if (length > 1e-6) { flights.add(index); assert.ok(Math.sqrt(length) < 3.5, 'росчерк, а не стоячая линия') }
+    }
+  }
+  assert.equal(flights.size, 3, 'каждый из трёх лучей пролетает')
+  // У каждого луча своя вспышка (слой 3).
+  let flashes = 0
+  const flash = spell.group.children.filter((child) => child.isInstancedMesh)[3]
+  for (let index = 0; index < 3; index += 1) {
+    for (const phase of PHASES) { spell.update(phase); if (Math.abs(flash.instanceMatrix.array[index * 16]) > 1e-6) { flashes += 1; break } }
+  }
+  assert.equal(flashes, 3)
+  spell.dispose(); attack.dispose()
+})
+
+test('«Мистический заряд»: кольца отдачи уходят от заклинателя за цель, у промаха их нет', () => {
+  const board = map()
+  const hit = showcase.createShowcaseSpellEffect3D(cue('eldritch-blast'), actors, board)
+  const miss = showcase.createShowcaseSpellEffect3D(cue('eldritch-blast', { targetOutcomes: { foe: 'miss' } }), actors, board)
+  const rings = (effect) => effect.group.children.filter((child) => child.isInstancedMesh)[4]
+  hit.update(.5)
+  const early = rings(hit).instanceMatrix.array[12]
+  hit.update(.66)
+  const late = rings(hit).instanceMatrix.array[12]
+  assert.ok(early > 6.5 && late > early, 'кольцо за целью и уходит дальше')
+  assert.ok(peak(hit, 4) >= 1)
+  assert.equal(peak(miss, 4), 0)
+  hit.dispose(); miss.dispose()
 })
