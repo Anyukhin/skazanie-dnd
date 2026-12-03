@@ -76,6 +76,7 @@ test('у площадных заклинаний пачки свой эффек�
     assert.equal(effect.group.userData.showcase, spellId)
     assert.notEqual(effect.group.userData.astohanPrimary, true, `${spellId}: без слоя штампов`)
     assert.ok(Array.isArray(effect.group.userData.lights), `${spellId}: контракт света`)
+    if (CUES[spellId].kind === 'burst') assert.ok(effect.group.userData.area.cells.length > 0, `${spellId}: область — клетки сервера`)
     effect.dispose()
   }
 })

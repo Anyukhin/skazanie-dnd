@@ -779,6 +779,12 @@ test('кольцо области совпадает с серверной пл�
       center: { x: 6, y: 6 }, gridOrigin: { x: 6, y: 6 }, geometryVersion: 'circle-grid-v2', shape: 'sphere', sizeFeet, durationMs: 480, detail: 'full',
     }, actors, board)
     assert.ok(circle)
+    if (showcase(circle)) {
+      const xs = circle.group.userData.area.cells.map(([x]) => x)
+      assert.deepEqual([6 - Math.min(...xs), Math.max(...xs) + 1 - 6], [sizeFeet / 5, sizeFeet / 5], `${sizeFeet} фт: область — r клеток от пересечения gridOrigin`)
+      circle.dispose()
+      continue
+    }
     if (authored(circle)) {
       assertAuthoredVolume(circle, 'circle-area-' + sizeFeet)
       circle.dispose()
@@ -796,7 +802,12 @@ test('кольцо области совпадает с серверной пл�
     center: { x: 6, y: 6 }, shape: 'sphere', originMode: 'point', sizeFeet: 10, durationMs: 480, detail: 'full',
   }, actors, board)
   assert.ok(square)
-  if (authored(square)) {
+  if (showcase(square)) {
+    const cells = square.group.userData.area.cells
+    assert.equal(cells.length, 25, 'старая сфера — квадрат 2r+1 клеток, а не круг')
+    assert.ok(cells.every(([x, y]) => x >= 4 && x <= 8 && y >= 4 && y <= 8), 'полуширина r+0.5 клетки вокруг (6.5, 6.5)')
+    square.dispose()
+  } else if (authored(square)) {
     assertAuthoredVolume(square, 'square-area')
     square.dispose()
   } else {
@@ -819,7 +830,13 @@ test('аура крупного существа — квадрат вокруг
     radiusFeet: 10, auraType: 'spell', active: true, durationMs: 440, detail: 'reduced',
   }, [ogre], board)
   assert.ok(aura)
-  if (authored(aura)) {
+  if (showcase(aura)) {
+    const { center, halfWidth, height } = aura.group.userData.area
+    assert.equal(halfWidth, 3, '10 фт + половина площади 2×2')
+    assert.deepEqual(center, [4, 4])
+    assert.ok(Math.abs(height - 2) < 1e-9, 'аура стоит на максимуме рельефа под площадью, как модель')
+    aura.dispose()
+  } else if (authored(aura)) {
     assertAuthoredVolume(aura, 'large-aura')
     aura.dispose()
   } else {

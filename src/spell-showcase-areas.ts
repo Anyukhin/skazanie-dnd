@@ -54,7 +54,11 @@ type Area = {
   floor: THREE.Vector3[]
 }
 
-/** Область такта: клетки сервера, середина и радиус. Скрытая клетка — `null`. */
+/**
+ * Область такта: клетки сервера (`openCells`), середина и радиус. Скрытая
+ * клетка — `null`. Эффект кладёт клетки в `group.userData.area.cells`, чтобы
+ * проверки сверяли нарисованное с площадью сервера.
+ */
 function areaOf(cue: BurstCue, actors: readonly Actor[], map: TacticalMap): Area | null {
   const cells = openCells(map, cue, actors)
   if (!cells) return null
@@ -212,6 +216,7 @@ function createThunderwave(cue: BurstCue, actors: readonly Actor[], map: Tactica
   const detail = detailOf(cue)
   const { track, material, dispose } = resources()
   const group = new THREE.Group()
+  group.userData.area = { cells: area.cells.map((cell) => [cell.x, cell.y]) }
   const lights = effectLightRig(group, detail)
 
   const fronts = byDetail(detail, 3, 2, 2)
@@ -349,6 +354,7 @@ function createShatter(cue: BurstCue, actors: readonly Actor[], map: TacticalMap
   const detail = detailOf(cue)
   const { track, material, dispose } = resources()
   const group = new THREE.Group()
+  group.userData.area = { cells: area.cells.map((cell) => [cell.x, cell.y]) }
   const lights = effectLightRig(group, detail)
   const ground = area.center.y
   const heart = area.center.clone().setY(ground + 1.05)
@@ -499,6 +505,7 @@ function createFlameStrike(cue: BurstCue, actors: readonly Actor[], map: Tactica
   const detail = detailOf(cue)
   const { track, material, dispose } = resources()
   const group = new THREE.Group()
+  group.userData.area = { cells: area.cells.map((cell) => [cell.x, cell.y]) }
   const lights = effectLightRig(group, detail)
   const ground = area.center.y
   const reach = Math.max(1.2, area.radius - .15)
@@ -626,6 +633,7 @@ function createIceStorm(cue: BurstCue, actors: readonly Actor[], map: TacticalMa
   const detail = detailOf(cue)
   const { track, material, dispose } = resources()
   const group = new THREE.Group()
+  group.userData.area = { cells: area.cells.map((cell) => [cell.x, cell.y]) }
   const lights = effectLightRig(group, detail)
   const ground = area.center.y
   const sky = 2.8
@@ -735,6 +743,7 @@ function createCallLightning(cue: BurstCue, actors: readonly Actor[], map: Tacti
   const detail = detailOf(cue)
   const { track, material, dispose } = resources()
   const group = new THREE.Group()
+  group.userData.area = { cells: area.cells.map((cell) => [cell.x, cell.y]) }
   const lights = effectLightRig(group, detail)
   const ground = area.center.y
   const sky = 3.1
@@ -909,6 +918,7 @@ function createMoonbeam(cue: BurstCue, actors: readonly Actor[], map: TacticalMa
   const detail = detailOf(cue)
   const { track, material, dispose } = resources()
   const group = new THREE.Group()
+  group.userData.area = { cells: area.cells.map((cell) => [cell.x, cell.y]) }
   const lights = effectLightRig(group, detail)
   const ground = area.center.y
   const radius = Math.max(.6, area.radius - .35)
@@ -993,6 +1003,7 @@ function createSleep(cue: BurstCue, actors: readonly Actor[], map: TacticalMap):
   const detail = detailOf(cue)
   const { track, material, dispose } = resources()
   const group = new THREE.Group()
+  group.userData.area = { cells: area.cells.map((cell) => [cell.x, cell.y]) }
   const lights = effectLightRig(group, detail)
   const ground = area.center.y
   const reach = Math.max(1.2, area.radius - .3)
@@ -1089,6 +1100,7 @@ function createWeb(cue: BurstCue, actors: readonly Actor[], map: TacticalMap): E
   const detail = detailOf(cue)
   const { track, material, dispose } = resources()
   const group = new THREE.Group()
+  group.userData.area = { cells: area.cells.map((cell) => [cell.x, cell.y]) }
   const lights = effectLightRig(group, detail)
   const ground = area.center.y
   const keys = cellKeys(area)
@@ -1221,6 +1233,7 @@ function createEntangle(cue: BurstCue, actors: readonly Actor[], map: TacticalMa
   const detail = detailOf(cue)
   const { track, material, dispose } = resources()
   const group = new THREE.Group()
+  group.userData.area = { cells: area.cells.map((cell) => [cell.x, cell.y]) }
   const lights = effectLightRig(group, detail)
   const ground = area.center.y
   const segments = byDetail(detail, 6, 5, 4)
@@ -1341,6 +1354,7 @@ function createFaerieFire(cue: BurstCue, actors: readonly Actor[], map: Tactical
   const detail = detailOf(cue)
   const { track, material, dispose } = resources()
   const group = new THREE.Group()
+  group.userData.area = { cells: area.cells.map((cell) => [cell.x, cell.y]) }
   const lights = effectLightRig(group, detail)
   const ground = area.center.y
   const keys = cellKeys(area)
@@ -1435,6 +1449,7 @@ function createDarkness(cue: BurstCue, actors: readonly Actor[], map: TacticalMa
   const detail = detailOf(cue)
   const { track, material, dispose } = resources()
   const group = new THREE.Group()
+  group.userData.area = { cells: area.cells.map((cell) => [cell.x, cell.y]) }
   const lights = effectLightRig(group, detail)
   const ground = area.center.y
   const keys = cellKeys(area)
@@ -1525,6 +1540,7 @@ function createSilence(cue: BurstCue, actors: readonly Actor[], map: TacticalMap
   const detail = detailOf(cue)
   const { track, material, dispose } = resources()
   const group = new THREE.Group()
+  group.userData.area = { cells: area.cells.map((cell) => [cell.x, cell.y]) }
   const lights = effectLightRig(group, detail)
   const ground = area.center.y
   const reach = Math.max(1, area.radius - .35)
@@ -1604,6 +1620,7 @@ function createWallOfFire(cue: BurstCue, actors: readonly Actor[], map: Tactical
   const detail = detailOf(cue)
   const { track, material, dispose } = resources()
   const group = new THREE.Group()
+  group.userData.area = { cells: area.cells.map((cell) => [cell.x, cell.y]) }
   const lights = effectLightRig(group, detail)
   // Клетки стены по порядку вдоль самой длинной оси; середина — точка, откуда стена вспыхивает.
   const spanX = Math.max(...area.cells.map((cell) => cell.x)) - Math.min(...area.cells.map((cell) => cell.x))
@@ -1748,6 +1765,8 @@ function createSpiritGuardians(cue: AuraCue, actors: readonly Actor[], map: Tact
   const group = new THREE.Group()
   const lights = effectLightRig(group, detail)
   const ground = caster ? visualPoint(map, anchor, caster, 0).y : terrainHeightAt(map, anchor.x, anchor.y)
+  // Граница ауры для проверок: квадрат по Чебышёву вокруг центра площади, на высоте модели.
+  group.userData.area = { center: [middle.x, middle.y], halfWidth: half, height: ground }
   const center = new THREE.Vector3(middle.x, ground, middle.y)
   const orbit = Math.max(.9, half * .72)
   const count = byDetail(detail, 6, 4, 3)
