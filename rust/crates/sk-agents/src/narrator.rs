@@ -1142,6 +1142,19 @@ pub fn narrator_memory_focus(brief: &Value) -> Option<Value> {
     let fact_joined = joined(&fact_values);
     let current_joined = joined(&current_values);
 
+    // Припомненное по словам игрока, месту и собеседникам из всей истории
+    // кампании (`sk_memory::recall`) — точнее, чем совпадение со словами сцены.
+    if let Some(top) = arr(prop(story, "recalled")).first().filter(|entry| js::truthy(prop(Some(entry), "cue")) && js::number(prop(Some(entry), "score")) >= sk_memory::recall::RECALL_THRESHOLD) {
+        let top = Some(top);
+        return Some(json!({
+            "kind": st(prop(top, "kind"), 40),
+            "label": st(prop(top, "label"), 160),
+            "cue": st(prop(top, "cue"), 500),
+            "recalled": true,
+            "score": prop(top, "score").cloned().unwrap_or(Value::Null),
+        }));
+    }
+
     let mut promises: Vec<Value> = arr(prop(story, "open_promises"))
         .iter()
         .map(|entry| {
@@ -1320,6 +1333,8 @@ fn brief_for_narrator_prompt(brief: &Value) -> Value {
     let story = Some(&story);
     let mut prompt_story = object_or_empty(story);
     prompt_story.shift_remove("npc_dossiers");
+    // Припомненное доходит до модели одной записью — `memory_focus`.
+    prompt_story.shift_remove("recalled");
     let viewer_heroes: Vec<&Value> = arr(prop(story, "heroes")).iter().filter(|hero| js::truthy(prop(Some(hero), "is_viewer"))).collect();
     let viewer_ids: IndexSet<String> = viewer_heroes.iter().map(|hero| js::s(prop(Some(hero), "id"))).filter(|id| !id.is_empty()).collect();
     let viewer_names: IndexSet<String> = viewer_heroes.iter().map(|hero| text::lower(&st(prop(Some(hero), "name"), 120))).filter(|name| !name.is_empty()).collect();
@@ -1463,6 +1478,18 @@ fn memory_focus_reminder(focus: Option<&Value>, variant: usize) -> String {
     let Some(focus) = focus else { return String::new() };
     let label = js::s(prop(Some(focus), "label"));
     let cue = js::s(prop(Some(focus), "cue"));
+    // Припомненный эпизод (`sk_memory::recall`) — готовая фраза, которая сама
+    // называет, о ком и о чём речь.
+    if js::is_true(prop(Some(focus), "recalled")) {
+        let cue = text::replace_first(re!(r"[.!?…]+$", "u"), &cue, "");
+        return [
+            format!("Вспоминается: {cue}"),
+            format!("Прошлое напоминает о себе: {cue}"),
+            format!("Отряд помнит: {cue}"),
+            format!("Не забыто: {cue}"),
+        ][variant % 4]
+            .clone();
+    }
     match js::s(prop(Some(focus), "kind")).as_str() {
         "promise" => [
             format!("Открытым остаётся обещание — {label}: {cue}"),

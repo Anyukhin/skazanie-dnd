@@ -18,4 +18,6 @@
 mod jsv;
 
 pub mod party_decision;
+// Этап А2 плана: припоминание по всей истории кампании.
+pub mod recall;
 pub mod world_memory;

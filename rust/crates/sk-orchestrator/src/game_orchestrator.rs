@@ -1039,6 +1039,31 @@ pub fn narration_story_context(state: &Value, viewer: &Value, events: &[Value]) 
     }))
 }
 
+/// Припоминание (`sk_memory::recall`, этап А2 плана): что из всей истории
+/// кампании относится к словам игрока, месту и собеседникам. Записи ложатся в
+/// `story_context.recalled`; пусто — ключа нет. Разговор и обещание этого же
+/// хода не «вспоминаются».
+pub fn attach_recalled(story_context: &mut Value, state: &Value, message: &str, events: &[Value]) {
+    let present: Vec<String> = list(story_context.get("present_npcs")).iter().map(|npc| js::string(npc.get("id"))).filter(|id| !id.is_empty()).collect();
+    let mut fresh: Vec<String> = Vec::new();
+    for event in events {
+        for key in ["conversation", "promise", "deed", "fact", "summary"] {
+            let id = js::s(at(Some(event), &["payload", key, "id"]));
+            if !id.is_empty() {
+                fresh.push(id);
+            }
+        }
+    }
+    let scene = state.get("scene");
+    let location_id = js::s(get(scene, "location_id"));
+    let location_name = js::s(or(get(scene, "location"), get(scene, "title")));
+    let cue = sk_memory::recall::RecallCue { text: message, location_id: &location_id, location_name: &location_name, present_npc_ids: &present, exclude_ids: &fresh };
+    let recalled = sk_memory::recall::recall(state, &cue, sk_memory::recall::RECALL_LIMIT);
+    if !recalled.is_empty() {
+        set(story_context, "recalled", Value::Array(recalled));
+    }
+}
+
 /// Сколько реакций NPC разрешено Рассказчику.
 pub const NPC_REACTION_LIMIT: usize = 3;
 
@@ -2849,6 +2874,9 @@ struct TraceAliases {
 
 /// `GameOrchestrator`.
 pub struct GameOrchestrator {
+    /// Припоминание по всей истории кампании (`attach_recalled`): включает
+    /// сервер; эталоны JS сверяют контекст рассказчика без него.
+    pub campaign_recall: bool,
     pub intent_parser: Arc<dyn IntentReader>,
     pub rule_retriever: Option<Arc<dyn RuleSearch>>,
     pub adjudicator: Arc<dyn PlanAdjudicator>,
@@ -2909,6 +2937,7 @@ impl GameOrchestrator {
             }
         };
         Ok(Self {
+            campaign_recall: false,
             intent_parser: options.intent_parser.unwrap_or_else(|| Arc::new(IntentParser)),
             rule_retriever: options.rule_retriever,
             adjudicator: options.adjudicator.unwrap_or_else(|| Arc::new(Adjudicator)),
@@ -3289,7 +3318,10 @@ impl GameOrchestrator {
             constraints.push(str_value("no-unconfirmed-world-changes"));
         }
         constraints.extend(list(free_action.get("narration_constraints")).iter().cloned());
-        let story_context = narration_story_context(&state, viewer, &public_events)?;
+        let mut story_context = narration_story_context(&state, viewer, &public_events)?;
+        if self.campaign_recall {
+            attach_recalled(&mut story_context, &state, message, &public_events);
+        }
         let reading = free_action.get("reading");
         let message_value = str_value(message);
         let mut player_intent = json!({
@@ -5491,7 +5523,10 @@ impl GameOrchestrator {
         set(&mut engine_result, "events", Value::Array(committed_events.clone()));
         set(&mut engine_result, "rolls", Value::Array(all_rolls.clone()));
         let changes = visible_changes(&committed_events);
-        let story_context = narration_story_context(&committed_state, &viewer, &public_events)?;
+        let mut story_context = narration_story_context(&committed_state, &viewer, &public_events)?;
+        if self.campaign_recall {
+            attach_recalled(&mut story_context, &committed_state, &message, &public_events);
+        }
         let mut player_intent = json!({ "action": message, "constraints": constraints_of(&message) });
         if js::truthy(plan.get("wait")) {
             set(&mut player_intent, "wait", json!({ "until": js::s(at(Some(&plan), &["wait", "label"])), "already": js::is_true(at(Some(&plan), &["wait", "already"])) }));

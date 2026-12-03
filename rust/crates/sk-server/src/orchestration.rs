@@ -243,7 +243,8 @@ fn build(core: &Rc<GameCore>, state: &Arc<AppState>) -> Result<Orchestration, Fa
     options.lore_voice = Some(Arc::new(LoreVoice::new(llm.clone(), None)));
     options.roll_registry = Some(rolls.clone());
     options.clarification_registry = Some(clarifications.clone());
-    let game = GameOrchestrator::new(options).map_err(orchestrator_failure)?;
+    let mut game = GameOrchestrator::new(options).map_err(orchestrator_failure)?;
+    game.campaign_recall = true;
     let scene_architect = SceneArchitectAgent::new(llm.clone().map(|client| RoleClient::new(client, HOT_CLIENT_CLASS)));
     Ok(Orchestration { rules, journal, rolls, game, autonomous, narrator, creative, npc_controller, npc_social, scene_architect, clarifications, has_model: llm.is_some() })
 }
