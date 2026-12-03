@@ -10,6 +10,7 @@ import { COMBAT_ANIMATION_QUEUE_LIMIT, combatAnimationCuesFromBattleLog, combatA
 import { createSpellEffectRenderer, isSpellAnimationCue, systemPrefersReducedMotion } from './spell-effects'
 import { createCombatEffect3D } from './board3d-effects'
 import { createPersistentSpellEffect3D, createSpellEffect3D } from './board3d-spell-effects'
+import { createBurningGround3D } from './board3d-terrain-marks'
 import { BOARD3D_WALL_HEIGHT, createBoard3DScene, nearestPropPickTarget } from './board3d-scene'
 import { combatAudioSpatialFromScreen } from './combat-audio'
 import type { Board3DRoofMode } from './board3d-roofs'
@@ -296,6 +297,18 @@ export default function TacticalBoard3D(props: Props) {
     const scene = new THREE.Scene()
     const persistentSpellVisuals = new Map<string, { signature: string; effect: ReturnType<typeof createPersistentSpellEffect3D> }>()
     let persistentVisualMap: TacticalMap | null = null
+    // Горящая земля (следы стихий): пламя пересобирается, когда меняется набор клеток.
+    let burningGround: ReturnType<typeof createBurningGround3D> | null = null
+    let burningGroundKey = ''
+    const syncBurningGround = (map: TacticalMap) => {
+      const cells = latest.current.burningGround ?? []
+      const key = cells.length ? map.locationId + ':' + cells.map((cell) => cell.x + ',' + cell.y).join(';') : ''
+      if (key === burningGroundKey) return
+      burningGroundKey = key
+      burningGround?.dispose()
+      burningGround = cells.length ? createBurningGround3D(cells, map) : null
+      if (burningGround) scene.add(burningGround.group)
+    }
     let backdrop = createBoardBackdropTexture()
     let backdropKey = ''
     scene.background = backdrop ?? new THREE.Color('#191914')
@@ -1106,6 +1119,7 @@ export default function TacticalBoard3D(props: Props) {
           && !(active ? combatAnimationUsesReducedMotion(active.cue) : systemPrefersReducedMotion())
         animate(now)
         if (motionAllowed) terrain?.animate(now)
+        if (motionAllowed) burningGround?.update(now / 1000)
         if (motionAllowed) {
           const cue = latest.current.animationsEnabled === false ? undefined : active?.cue
           for (const [id, actor] of actorViews) {
@@ -1146,6 +1160,8 @@ export default function TacticalBoard3D(props: Props) {
           terrain.setSeeThroughTargets(crownTargets)
         }
         pipeline.render()
+        // Пламя живёт само: пока земля горит, доска не засыпает.
+        if (burningGround && motionAllowed) invalidate()
         if (shake) camera.position.sub(shake)
         trackPointShadowDisposal()
         renderedFrames += 1
@@ -1324,6 +1340,7 @@ export default function TacticalBoard3D(props: Props) {
         disposeActorView(id, view)
       }
       syncPersistentSpellVisuals(map)
+      syncBurningGround(map)
       for (const actor of visibleActors) {
         const modelKey = actor.shapeModelKey ?? settings.current.models[actor.id] ?? actor.modelKey
         const side = actorPresentationSize(map, actor)
@@ -1629,6 +1646,7 @@ export default function TacticalBoard3D(props: Props) {
       renderer.domElement.removeEventListener('webglcontextlost', contextLost)
       active?.effect?.dispose()
       for (const entry of persistentSpellVisuals.values()) entry.effect?.dispose()
+      burningGround?.dispose()
       persistentSpellVisuals.clear()
       if (terrain) { terrain.dispose(); diagnostics.disposed += 1 }
       for (const [id, view] of actorViews) disposeActorView(id, view)

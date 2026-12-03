@@ -2892,6 +2892,10 @@ export type GameMechanics = Record<string, unknown> & {
     recovery_minutes_remaining?: number
   }>
   concentration?: Record<string, { effect_id?: string; source_rule_ids?: string[] }>
+  /** Следы стихий на карте (этап Г2): игроку — только открытые клетки текущей карты. */
+  terrain_marks?: import('./terrain-marks').TerrainMark[]
+  /** Мировые часы: по ним гаснет горение следа вне боя. */
+  world_time?: { elapsed_minutes?: number }
   /** Чужой облик существа (Дикий облик, Превращение): чей и какой. */
   shapes?: Record<string, { form?: { id?: string; name?: string; wild_shape?: boolean } }>
   /** Временные хиты по участникам; у неопознанного врага ключа нет. */

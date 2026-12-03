@@ -130,6 +130,7 @@ import { ReactionAskMark, ReactionModesPanel, reactionIconId, reactionModeTitle 
 import { TacticalBoard, type BoardAnimationActor, type BoardCellHint, type BoardCellNode } from './TacticalBoard'
 import { moveRiskPoint, type BoardMovePreview } from './move-preview'
 import { drawLingeringSpellEffects, type BoardAreaEffect, type BoardEffectRenderer, type BoardOverlayCell } from './board-render'
+import { burningGroundCells, createTerrainMarksRenderer, terrainMarkCells } from './terrain-marks'
 import { CIRCULAR_AREA_GEOMETRY_VERSION, gridOriginForTargetCell } from './area-geometry'
 import {
   createPersistentSpellEffectsRenderer,
@@ -1261,6 +1262,16 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
     ),
     [state.mechanics?.active_effects, state.mechanics?.concentration],
   )
+  // Следы стихий (этап Г2): выжженная земля, иней, кислота; горящие клетки — отдельно для пламени 3D.
+  const terrainCells = useMemo(
+    () => terrainMarkCells(state.mechanics?.terrain_marks, {
+      combatActive: state.mechanics?.combat?.active === true,
+      round: Number(state.mechanics?.combat?.round ?? 0),
+      minute: Number(state.mechanics?.world_time?.elapsed_minutes ?? 0),
+    }, boardMap?.locationId),
+    [state.mechanics?.terrain_marks, state.mechanics?.combat?.active, state.mechanics?.combat?.round, state.mechanics?.world_time?.elapsed_minutes, boardMap?.locationId],
+  )
+  const burningGround = useMemo(() => burningGroundCells(terrainCells), [terrainCells])
   const boardEffectRenderers = useMemo<BoardEffectRenderer[]>(() => {
     const activeEffects = state.mechanics?.active_effects ?? []
     const effects: BoardAreaEffect[] = activeEffects
@@ -1288,6 +1299,10 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
     const renderers: BoardEffectRenderer[] = informative.length
       ? [(context, scene) => drawLingeringSpellEffects(context, scene, informative)]
       : []
+    // След лежит на земле — под областями заклинаний и подсказками.
+    if (terrainCells.length) {
+      renderers.unshift(createTerrainMarksRenderer(terrainCells, { now: () => performance.now(), reducedMotion: systemPrefersReducedMotion() }))
+    }
     if (persistentSpells.length) {
       const reducedMotion = systemPrefersReducedMotion()
       renderers.push(createPersistentSpellEffectsRenderer(
@@ -1297,7 +1312,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
       ))
     }
     return renderers
-  }, [persistentSpellEffects, state.mechanics?.active_effects, players, state.enemies, state.actors])
+  }, [persistentSpellEffects, state.mechanics?.active_effects, players, state.enemies, state.actors, terrainCells])
   /* Двери остаются видимыми на всей раскрытой карте, даже если до них ещё
      нужно дойти: иначе закрытая дверь выглядит как обычная стена и игрок не
      понимает, почему путь обрывается. Сервер всё равно проверяет близость;
@@ -3648,6 +3663,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
         movePreview={movePreview}
         effectRenderers={aimingEffectRenderers}
         persistentSpellEffects={persistentSpellEffects}
+        burningGround={burningGround}
         onCancelAiming={spellAiming ? clearPrepared : undefined}
         onConfirmAiming={multiTargetSpell && (missileSpell ? missileCanCast : spellTargetIds.length > 0 && !pendingCommand) ? confirmSpellTargetSelection : undefined}
         targetHint={pointSpellSelected && previewBlastCenter && !areaTargetSelectionActive && (spellAimReason || spellAffectedAllies.length) ? {

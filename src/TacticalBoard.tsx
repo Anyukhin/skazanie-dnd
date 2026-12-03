@@ -479,6 +479,8 @@ export type TacticalBoardProps = {
   effectRenderers?: readonly BoardEffectRenderer[]
   /** Снимок постоянных областей для 3D-слоя, синхронный с 2D проекцией. */
   persistentSpellEffects?: readonly PersistentSpellEffect[]
+  /** Клетки, где сейчас горит земля (следы стихий): объёмное пламя 3D-доски. */
+  burningGround?: readonly { x: number; y: number; seed: number }[]
   decoration?: React.ReactNode
   battleLog?: BattleEvent[]
   visualBatch?: CombatVisualBatch | null

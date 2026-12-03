@@ -1,0 +1,198 @@
+/**
+ * Следы стихий на карте (этап Г2 плана `docs/vision-plan.md`).
+ *
+ * Сервер пишет след событием `TerrainMarked` в `mechanics.terrain_marks`
+ * (`rust/crates/sk-rules/src/terrain_marks.rs`) и отдаёт игроку только
+ * открытые ему клетки текущей карты. Здесь — чтение следа и его рисунок на
+ * земле: выжженная земля, иней, лужа кислоты. Слой один для 2D-доски и для
+ * покрытия пола в 3D; объёмное пламя горящей травы — `board3d-terrain-marks.ts`.
+ *
+ * След — косметика: правил у него нет, клетка под ним ведёт себя как раньше.
+ */
+
+import type { BoardContext2D, BoardEffectRenderer } from './board-render'
+
+export type TerrainMarkKind = 'scorch' | 'frost' | 'acid'
+
+export type TerrainMark = {
+  id: string
+  kind: string
+  location_id?: string
+  damage_type?: string
+  spell_id?: string | null
+  cells?: ReadonlyArray<{ x: number; y: number }>
+  burning_cells?: ReadonlyArray<{ x: number; y: number }>
+  round?: number | null
+  minute?: number | null
+  burn_until_round?: number | null
+  burn_until_minute?: number | null
+}
+
+/** Часы состояния, по которым решается, горит ли след. */
+export type TerrainClock = { combatActive: boolean; round: number; minute: number }
+
+/** Клетка следа для рисунка: вид, горит ли сейчас, зерно разброса. */
+export type TerrainMarkCell = { x: number; y: number; kind: TerrainMarkKind; burning: boolean; seed: number }
+
+const KINDS: ReadonlySet<string> = new Set(['scorch', 'frost', 'acid'])
+
+/** Детерминированный шум клетки: рисунок следа не дрожит между кадрами. */
+export function terrainNoise(seed: number) {
+  const value = Math.sin(seed * 12.9898 + 78.233) * 43758.5453
+  return value - Math.floor(value)
+}
+
+/**
+ * Горит ли след сейчас — то же правило, что `terrain_marks::burning_now` на
+ * сервере: в бою — пока не прошли раунды следа, вне боя — пока не вышла его
+ * минута; след, оставленный вне боя, раундов не имеет и горит до минуты.
+ */
+export function terrainMarkBurning(mark: TerrainMark, clock: TerrainClock) {
+  if (!mark.burning_cells?.length) return false
+  const minuteLeft = typeof mark.burn_until_minute === 'number' && clock.minute < mark.burn_until_minute
+  if (clock.combatActive && typeof mark.burn_until_round === 'number') return clock.round <= mark.burn_until_round && minuteLeft
+  return minuteLeft
+}
+
+/**
+ * Клетки следов текущей карты в порядке появления: поздний след перекрывает
+ * ранний (сервер и сам стирает клетки под новым следом — здесь это страховка
+ * для сырого состояния ведущего).
+ */
+export function terrainMarkCells(
+  marks: ReadonlyArray<TerrainMark> | null | undefined,
+  clock: TerrainClock,
+  locationId?: string | null,
+): TerrainMarkCell[] {
+  const byCell = new Map<string, TerrainMarkCell>()
+  for (const mark of marks ?? []) {
+    if (!mark || !KINDS.has(mark.kind)) continue
+    if (locationId != null && mark.location_id != null && mark.location_id !== locationId) continue
+    const burning = terrainMarkBurning(mark, clock)
+    const alight = new Set((burning ? mark.burning_cells ?? [] : []).map((cell) => `${cell.x},${cell.y}`))
+    for (const cell of mark.cells ?? []) {
+      if (!Number.isFinite(cell.x) || !Number.isFinite(cell.y)) continue
+      const key = `${cell.x},${cell.y}`
+      byCell.delete(key)
+      byCell.set(key, {
+        x: cell.x, y: cell.y, kind: mark.kind as TerrainMarkKind, burning: alight.has(key),
+        seed: terrainNoise(cell.x * 31.7 + cell.y * 17.3 + 5.1),
+      })
+    }
+  }
+  return [...byCell.values()]
+}
+
+/** Клетки, где сейчас горит: для объёмного пламени 3D-доски. */
+export function burningGroundCells(cells: ReadonlyArray<TerrainMarkCell>) {
+  return cells.filter((cell) => cell.burning).map(({ x, y, seed }) => ({ x, y, seed }))
+}
+
+type Blot = { dx: number; dy: number; radius: number; alpha: number }
+
+/** Пятно клетки: несколько кругов с разбросом — край получается неровным. */
+function blots(seed: number, count: number, spread: number, radius: number, alpha: number): Blot[] {
+  return Array.from({ length: count }, (_, index) => ({
+    dx: (terrainNoise(seed * 91 + index * 3.1) - .5) * spread,
+    dy: (terrainNoise(seed * 57 + index * 7.7) - .5) * spread,
+    radius: radius * (.62 + .5 * terrainNoise(seed * 13 + index * 5.3)),
+    alpha: alpha * (.7 + .3 * terrainNoise(seed * 29 + index)),
+  }))
+}
+
+function disc(context: BoardContext2D, x: number, y: number, radius: number) {
+  context.beginPath()
+  context.arc(x, y, Math.max(.5, radius), 0, Math.PI * 2)
+  context.fill()
+}
+
+/** Мягкий круг без градиента канвы: вложенные полупрозрачные диски. */
+function softDisc(context: BoardContext2D, x: number, y: number, radius: number, alpha: number) {
+  for (const [share, weight] of [[1, .28], [.78, .34], [.52, .38]] as const) {
+    context.globalAlpha = alpha * weight
+    disc(context, x, y, radius * share)
+  }
+}
+
+function drawScorch(context: BoardContext2D, cell: TerrainMarkCell, size: number, flicker: number) {
+  const cx = (cell.x + .5) * size, cy = (cell.y + .5) * size
+  context.fillStyle = '#17110c'
+  for (const blot of blots(cell.seed, 4, .55, .46, .62)) softDisc(context, cx + blot.dx * size, cy + blot.dy * size, blot.radius * size, blot.alpha)
+  // Пепел: светлые крупинки поверх сажи.
+  context.fillStyle = '#8f8676'
+  for (let index = 0; index < 4; index += 1) {
+    context.globalAlpha = .34
+    disc(context, cx + (terrainNoise(cell.seed * 71 + index) - .5) * size * .8, cy + (terrainNoise(cell.seed * 43 + index * 2.3) - .5) * size * .8, size * .022)
+  }
+  if (!cell.burning) return
+  // Жар под пламенем: тлеющее пятно и угли.
+  context.fillStyle = '#ff6a1c'
+  softDisc(context, cx, cy, size * .44, .34 + .12 * flicker)
+  context.fillStyle = '#ffc45a'
+  for (let index = 0; index < 5; index += 1) {
+    context.globalAlpha = .55 + .35 * terrainNoise(cell.seed * 7 + index + Math.floor(flicker * 6))
+    disc(context, cx + (terrainNoise(cell.seed * 19 + index * 1.7) - .5) * size * .7, cy + (terrainNoise(cell.seed * 23 + index * 4.1) - .5) * size * .7, size * .028)
+  }
+}
+
+function drawFrost(context: BoardContext2D, cell: TerrainMarkCell, size: number) {
+  const cx = (cell.x + .5) * size, cy = (cell.y + .5) * size
+  context.fillStyle = '#dff4ff'
+  for (const blot of blots(cell.seed, 4, .5, .47, .4)) softDisc(context, cx + blot.dx * size, cy + blot.dy * size, blot.radius * size, blot.alpha)
+  // Кристаллы инея: короткие лучи из двух-трёх точек клетки.
+  context.strokeStyle = '#f4fbff'
+  context.lineWidth = Math.max(1, size * .018)
+  for (let star = 0; star < 3; star += 1) {
+    const sx = cx + (terrainNoise(cell.seed * 37 + star * 2.9) - .5) * size * .64
+    const sy = cy + (terrainNoise(cell.seed * 53 + star * 6.1) - .5) * size * .64
+    const reach = size * (.07 + .06 * terrainNoise(cell.seed * 11 + star))
+    const turn = terrainNoise(cell.seed * 17 + star) * Math.PI
+    context.globalAlpha = .7
+    context.beginPath()
+    for (let ray = 0; ray < 3; ray += 1) {
+      const angle = turn + ray * Math.PI / 3
+      context.moveTo(sx - Math.cos(angle) * reach, sy - Math.sin(angle) * reach)
+      context.lineTo(sx + Math.cos(angle) * reach, sy + Math.sin(angle) * reach)
+    }
+    context.stroke()
+  }
+}
+
+function drawAcid(context: BoardContext2D, cell: TerrainMarkCell, size: number) {
+  const cx = (cell.x + .5) * size, cy = (cell.y + .5) * size
+  context.fillStyle = '#3c5a12'
+  for (const blot of blots(cell.seed, 3, .42, .44, .5)) softDisc(context, cx + blot.dx * size, cy + blot.dy * size, blot.radius * size, blot.alpha)
+  context.fillStyle = '#b6e23a'
+  for (const blot of blots(cell.seed + 3, 3, .38, .3, .46)) softDisc(context, cx + blot.dx * size, cy + blot.dy * size, blot.radius * size, blot.alpha)
+  // Пузыри.
+  context.strokeStyle = '#e9ff9a'
+  context.lineWidth = Math.max(1, size * .014)
+  for (let index = 0; index < 3; index += 1) {
+    context.globalAlpha = .75
+    context.beginPath()
+    context.arc(cx + (terrainNoise(cell.seed * 61 + index) - .5) * size * .5, cy + (terrainNoise(cell.seed * 67 + index * 3.3) - .5) * size * .5, size * (.03 + .025 * terrainNoise(cell.seed + index)), 0, Math.PI * 2)
+    context.stroke()
+  }
+}
+
+/**
+ * Рисунок следов на земле. `now` — время в миллисекундах для мерцания жара;
+ * при уменьшенном движении жар стоит неподвижно.
+ */
+export function createTerrainMarksRenderer(
+  cells: ReadonlyArray<TerrainMarkCell>,
+  options: { now?: () => number; reducedMotion?: boolean } = {},
+): BoardEffectRenderer {
+  return (context, scene) => {
+    if (!cells.length) return
+    const size = scene.cellSize
+    const time = options.reducedMotion ? 0 : (options.now?.() ?? 0) / 1000
+    for (const cell of cells) {
+      const flicker = options.reducedMotion ? .5 : .5 + .5 * Math.sin(time * 7 + cell.seed * 40)
+      if (cell.kind === 'frost') drawFrost(context, cell, size)
+      else if (cell.kind === 'acid') drawAcid(context, cell, size)
+      else drawScorch(context, cell, size, flicker)
+    }
+    context.globalAlpha = 1
+  }
+}
