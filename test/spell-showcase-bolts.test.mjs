@@ -23,6 +23,8 @@ const CUES = {
   'eldritch-blast': { kind: 'beam', actorId: 'mage', targetIds: ['foe'], school: 'evocation', chain: false, targetOutcomes: { foe: 'hit' } },
   'sacred-flame': { kind: 'channel', channelType: 'cast', actorId: 'mage', targetId: 'foe', targetIds: ['foe'], targetOutcomes: { foe: 'hit' } },
   'healing-word': { kind: 'channel', channelType: 'healing', actorId: 'mage', targetId: 'ally', amount: 7 },
+  'misty-step': { kind: 'channel', channelType: 'teleport', actorId: 'mage', targetId: 'mage', from: { x: 1, y: 6 }, position: { x: 4, y: 8 } },
+  'spiritual-weapon': { kind: 'channel', channelType: 'summon', actorId: 'mage', targetId: 'weapon', position: { x: 4, y: 5 } },
 }
 const cue = (spellId, extra = {}) => ({ id: spellId, spellId, durationMs: 700, ...CUES[spellId], ...extra })
 const PHASES = Array.from({ length: 41 }, (_, index) => index / 40)
@@ -287,4 +289,71 @@ test('«Лечащее слово»: волны летят от заклинат
   const self = showcase.createShowcaseSpellEffect3D(cue('healing-word', { actorId: 'ally' }), actors, board)
   assert.equal(self.group.userData.spoken, false)
   effect.dispose(); self.dispose()
+})
+
+/** Средняя точка нарисованных экземпляров слоя в диапазоне [from, to). */
+function centroid(layer, from = 0, to = layer.count) {
+  const a = layer.instanceMatrix.array
+  let x = 0, z = 0, n = 0
+  for (let index = from; index < to; index += 1) {
+    const offset = index * 16
+    if (Math.hypot(a[offset], a[offset + 1], a[offset + 2]) <= 1e-6) continue
+    x += a[offset + 12]; z += a[offset + 14]; n += 1
+  }
+  return n ? [x / n, z / n, n] : null
+}
+
+test('«Туманный шаг»: фигура рассыпается туманом на месте ухода, нить тянется, туман собирается на месте прибытия', () => {
+  const board = map()
+  const effect = showcase.createShowcaseSpellEffect3D(cue('misty-step'), actors, board)
+  assert.equal(effect.group.userData.departs, true)
+  const mist = effect.group.children.filter((child) => child.isInstancedMesh)[0]
+  const puffs = 10
+  effect.update(.12)
+  const leaving = centroid(mist, 0, puffs)
+  assert.ok(leaving && Math.hypot(leaving[0] - 1.5, leaving[1] - 6.5) < 1, `туман ухода у точки ухода: ${leaving}`)
+  assert.equal(centroid(mist, puffs, puffs * 2), null, 'на месте прибытия ещё пусто')
+  effect.update(.62)
+  const arriving = centroid(mist, puffs, puffs * 2)
+  assert.ok(arriving && Math.hypot(arriving[0] - 4.5, arriving[1] - 8.5) < .8, `туман собирается у точки прибытия: ${arriving}`)
+  // Нить: клубы по пути между точками.
+  effect.update(.3)
+  const thread = centroid(mist, puffs * 2)
+  assert.ok(thread && thread[0] > 1.8 && thread[0] < 4.2, `нить между точками: ${thread}`)
+  effect.dispose()
+  // Скрытая точка ухода — прежний путь (эффекта нет); скрытая точка прибытия — тоже.
+  assert.equal(showcase.createShowcaseSpellEffect3D(cue('misty-step'), actors, map((value) => setCell(value, 1, 6, { revealed: false }))), null)
+  assert.equal(showcase.createShowcaseSpellEffect3D(cue('misty-step'), actors, map((value) => setCell(value, 4, 8, { revealed: false }))), null)
+  // Без точки ухода — только сбор тумана на месте прибытия.
+  const arrival = showcase.createShowcaseSpellEffect3D(cue('misty-step', { from: undefined }), actors, board)
+  assert.ok(arrival)
+  assert.equal(arrival.group.userData.departs, false)
+  arrival.dispose()
+})
+
+test('«Духовное оружие»: оружие из звеньев собирается из света и делает замах от заклинателя', () => {
+  const board = map()
+  const effect = showcase.createShowcaseSpellEffect3D(cue('spiritual-weapon'), actors, board)
+  const layers = effect.group.children.filter((child) => child.isInstancedMesh)
+  const [links, flanges] = layers
+  effect.update(.08)
+  assert.equal(drawn(links), 0, 'в начале оружия ещё нет')
+  effect.update(.24)
+  const partial = drawn(links)
+  effect.update(.45)
+  assert.ok(partial > 0 && partial < drawn(links), 'звенья загораются по одному')
+  assert.ok(drawn(flanges) >= 6, 'у навершия есть рёбра')
+  // Навершие (шип — последний стержень рёбер) до замаха позади, после — впереди по линии маг → оружие (+x).
+  const tip = () => flanges.instanceMatrix.array[(flanges.count - 1) * 16 + 12]
+  effect.update(.4)
+  const raised = tip()
+  effect.update(.6)
+  const struck = tip()
+  assert.ok(struck - raised > .8, `замах вперёд: ${raised.toFixed(2)} → ${struck.toFixed(2)}`)
+  effect.dispose()
+  // Призыв без заклинателя в кадре — оружие всё равно видно; другой тип такта — прежний путь.
+  assert.ok(showcase.createShowcaseSpellEffect3D(cue('spiritual-weapon'), actors, map((value) => setCell(value, 1, 6, { revealed: false }))))
+  assert.equal(showcase.createShowcaseSpellEffect3D(cue('spiritual-weapon'), actors, map((value) => setCell(value, 4, 5, { revealed: false }))), null)
+  assert.equal(showcase.createShowcaseSpellEffect3D(cue('spiritual-weapon', { channelType: 'cast' }), actors, board), null)
+  assert.equal(showcase.createShowcaseSpellEffect3D(cue('healing-word', { channelType: 'cast' }), actors, board), null)
 })
