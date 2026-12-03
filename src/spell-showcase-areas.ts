@@ -150,6 +150,24 @@ function stripGeometry(columns: number) {
   return geometry
 }
 
+/**
+ * Луч сверху: открытый цилиндр высотой 1 с мягким нижним краем (свет не
+ * обрезан в воздухе, пока спускается) и затуханием кверху.
+ */
+function beamGeometry(segments: number) {
+  const geometry = new THREE.CylinderGeometry(1, 1, 1, segments, 12, true)
+  geometry.translate(0, .5, 0)
+  const positions = geometry.getAttribute('position') as THREE.BufferAttribute
+  const colors = new Float32Array(positions.count * 3)
+  for (let index = 0; index < positions.count; index += 1) {
+    const y = clamp01(positions.getY(index))
+    const level = smoothstep(0, .14, y) * (1 - y) ** 2.4
+    colors[index * 3] = colors[index * 3 + 1] = colors[index * 3 + 2] = level
+  }
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+  return geometry
+}
+
 /** Осколок: вытянутый октаэдр с основанием в нуле вдоль +Y. */
 function shardGeometry() {
   const geometry = new THREE.OctahedronGeometry(1, 0)
@@ -859,6 +877,319 @@ function createCallLightning(cue: BurstCue, actors: readonly Actor[], map: Tacti
   }
 }
 
+/** Край области по лучу из середины: последняя точка, ещё лежащая в клетках сервера. */
+function areaEdge(area: Area, keys: ReadonlySet<string>, angle: number, inset = .08) {
+  const dx = Math.cos(angle), dz = Math.sin(angle)
+  let last = 0
+  for (let r = .05; r < area.radius + 1; r += .05) {
+    if (!keys.has(`${Math.floor(area.center.x + dx * r)},${Math.floor(area.center.z + dz * r)}`)) break
+    last = r
+  }
+  return Math.max(.3, last - inset)
+}
+
+function cellKeys(area: Area) {
+  return new Set(area.cells.map((cell) => `${cell.x},${cell.y}`))
+}
+
+// ---------------------------------------------------------------------------
+// Лунный луч
+// ---------------------------------------------------------------------------
+
+function createMoonbeam(cue: BurstCue, actors: readonly Actor[], map: TacticalMap): Effect | null {
+  const area = areaOf(cue, actors, map)
+  if (!area || !visible(map, { x: area.center.x, y: area.center.z })) return null
+  const detail = detailOf(cue)
+  const { track, material, dispose } = resources()
+  const group = new THREE.Group()
+  const lights = effectLightRig(group, detail)
+  const ground = area.center.y
+  const radius = Math.max(.6, area.radius - .35)
+  const tall = 4.6
+  const segments = byDetail(detail, 24, 16, 10)
+
+  const beamMaterial = material(additive(glow('#a9c2ff', 1.4), .45, { vertexColors: true, side: THREE.DoubleSide }))
+  const innerMaterial = material(additive(glow('#eef3ff', 1.4), .35, { vertexColors: true, side: THREE.DoubleSide }))
+  const poolMaterial = material(additive(glow('#c8d8ff', 1), .42, { vertexColors: true }))
+  const rimMaterial = material(additive(glow('#dbe6ff', 1.3), .6, { vertexColors: true }))
+  const moteMaterial = material(additive(glow('#f4f8ff', 2.4), 1))
+  // Столб светлый у пола и тает кверху; второй, узкий — сердцевина луча.
+  const beam = new THREE.Mesh(track(beamGeometry(segments)), beamMaterial)
+  const inner = new THREE.Mesh(beam.geometry, innerMaterial)
+  const pool = new THREE.Mesh(track(softDiscGeometry(segments)), poolMaterial)
+  pool.position.copy(area.center).setY(ground + .04)
+  const rim = new THREE.Mesh(track(bandGeometry(.12, byDetail(detail, 48, 32, 20))), rimMaterial)
+  rim.position.copy(area.center).setY(ground + .05)
+  group.add(beam, inner, pool, rim)
+  const moteCount = byDetail(detail, 34, 20, 8)
+  const motes = batch(group, track(new THREE.SphereGeometry(1, 5, 4)), moteMaterial, moteCount)
+  const dust = Array.from({ length: moteCount }, (_, index) => ({
+    angle: index * 2.39996, r: Math.sqrt(noise(index * 3.7)) * radius * .9, phase: noise(index * 5.1), speed: .55 + noise(index * 2.3) * .5, size: .02 + noise(index * 7.3) * .025,
+  }))
+  const lightPoint = area.center.clone().setY(ground + 1.3)
+
+  return {
+    group,
+    update(progressValue) {
+      const progress = clamp01(progressValue)
+      lights.clear()
+      group.visible = progress > 0 && progress < 1
+      // Луч спускается сверху до пола, стоит и в конце уходит вверх.
+      const descend = easeOutCubic(clamp01((progress - .02) / .36))
+      // В конце луч не уходит вверх, а тает и сужается на месте: без жёсткого среза в воздухе.
+      const lift = smoothstep(.84, 1, progress)
+      const bottom = ground + (tall - .3) * (1 - descend)
+      const height = Math.max(.001, ground + tall - bottom)
+      const glowLevel = smoothstep(0, .08, progress) * (1 - lift)
+      const breathe = 1 + .04 * Math.sin(progress * 14)
+      beam.position.copy(area.center).setY(bottom)
+      beam.scale.set(radius * breathe * (1 - .35 * lift), height, radius * breathe * (1 - .35 * lift))
+      beamMaterial.opacity = .45 * glowLevel
+      beam.visible = glowLevel > .02 && height > .05
+      inner.position.copy(beam.position)
+      inner.scale.set(radius * .45, height, radius * .45)
+      innerMaterial.opacity = .35 * glowLevel * (.8 + .2 * Math.sin(progress * 23))
+      inner.visible = beam.visible
+      // Пятно и обод света на полу появляются, когда луч достаёт до пола.
+      const touch = smoothstep(.28, .42, progress)
+      const flare = Math.exp(-(((progress - .4) / .07) ** 2))
+      const fade = 1 - smoothstep(.9, 1, progress)
+      pool.scale.setScalar(Math.max(.001, radius * (1.05 + .25 * flare)))
+      poolMaterial.opacity = .42 * touch * fade * (.85 + .15 * Math.sin(progress * 11))
+      pool.visible = poolMaterial.opacity > .01
+      rim.scale.setScalar(Math.max(.001, radius * (1 + .35 * flare)))
+      rimMaterial.opacity = .6 * touch * fade * (1 - .4 * lift)
+      rim.visible = rimMaterial.opacity > .01
+      // Пылинки медленно опускаются в столбе и гаснут у пола.
+      dust.forEach((mote, index) => {
+        const cycle = (progress * mote.speed * 1.6 + mote.phase) % 1
+        const y = ground + .05 + (1 - cycle) * 2.6
+        if (!beam.visible || y < bottom || fade <= .02) { motes.hide(index); return }
+        const angle = mote.angle + progress * 1.2
+        pointA.set(area.center.x + Math.cos(angle) * mote.r, y, area.center.z + Math.sin(angle) * mote.r)
+        motes.place(index, pointA, mote.size, undefined, undefined, Math.sin(Math.PI * cycle) ** .6 * glowLevel)
+      })
+      motes.commit()
+      if (glowLevel > .04) lights.add(lightPoint, '#c4d4ff', (1.2 + 1.4 * touch + 1.2 * flare) * glowLevel, radius * 2 + 2.5)
+    },
+    dispose() { dispose(group) },
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Усыпление
+// ---------------------------------------------------------------------------
+
+function createSleep(cue: BurstCue, actors: readonly Actor[], map: TacticalMap): Effect | null {
+  const area = areaOf(cue, actors, map)
+  if (!area || !visible(map, { x: area.center.x, y: area.center.z })) return null
+  const detail = detailOf(cue)
+  const { track, material, dispose } = resources()
+  const group = new THREE.Group()
+  const lights = effectLightRig(group, detail)
+  const ground = area.center.y
+  const reach = Math.max(1.2, area.radius - .3)
+  const keys = cellKeys(area)
+
+  const hazeMaterial = material(additive(glow('#c9a2ff', .8), .4, { vertexColors: true }))
+  const waveMaterial = material(additive(glow('#e3c8ff', 1.2), .55, { vertexColors: true }))
+  const pollenMaterial = material(additive(glow('#f0d8ff', 2), 1))
+  const pinkMaterial = material(additive(glow('#ffc4ec', 1.8), 1))
+  const dreamMaterial = material(additive(glow('#f6ecff', 2.2), 1))
+  const disc = track(softDiscGeometry(byDetail(detail, 20, 14, 10)))
+  const haze = new THREE.Mesh(disc, hazeMaterial)
+  haze.position.copy(area.center).setY(ground + .05)
+  const wave = new THREE.Mesh(track(bandGeometry(.3, byDetail(detail, 48, 32, 20))), waveMaterial)
+  wave.position.copy(area.center).setY(ground + .08)
+  group.add(haze, wave)
+  const grain = track(new THREE.SphereGeometry(1, 5, 4))
+  const count = byDetail(detail, 64, 36, 12)
+  const pollen = batch(group, grain, pollenMaterial, Math.ceil(count / 2))
+  const pink = batch(group, grain, pinkMaterial, Math.floor(count / 2))
+  const grains = Array.from({ length: count }, (_, index) => {
+    const angle = index * 2.39996 + signed(index * 1.3) * .2
+    const target = areaEdge(area, keys, angle, .2) * Math.sqrt(.08 + .92 * noise(index * 4.1))
+    return { angle, target, born: .02 + noise(index * 6.6) * .3, lift: .9 + noise(index * 2.2) * .9, swirl: signed(index * 8.1) * 1.4, size: .045 + noise(index * 3.9) * .035 }
+  })
+  // Над попавшими — по три огонька, всплывают и гаснут по очереди.
+  const sleepers = areaTargets(cue, actors, map)
+  const dreams = batch(group, grain, dreamMaterial, Math.max(1, sleepers.length * 3))
+  const lightPoint = area.center.clone().setY(ground + 1.2)
+
+  const place = (index: number, position: THREE.Vector3, size: number, level: number) => {
+    if (index % 2) pink.place(index >> 1, position, size, undefined, undefined, level)
+    else pollen.place(index >> 1, position, size, undefined, undefined, level)
+  }
+  const hide = (index: number) => { if (index % 2) pink.hide(index >> 1); else pollen.hide(index >> 1) }
+
+  return {
+    group,
+    update(progressValue) {
+      const progress = clamp01(progressValue)
+      lights.clear()
+      group.visible = progress > 0 && progress < 1
+      // Облачко пыльцы раскрывается над серединой, расходится и мягко оседает.
+      const bloom = easeOutCubic(progress / .55)
+      const fade = 1 - smoothstep(.86, 1, progress)
+      haze.scale.setScalar(Math.max(.001, reach * (.3 + .75 * bloom)))
+      hazeMaterial.opacity = .32 * smoothstep(0, .2, progress) * fade
+      haze.visible = hazeMaterial.opacity > .01
+      const sweep = clamp01((progress - .08) / .55)
+      wave.scale.setScalar(Math.max(.001, .3 + reach * easeOutCubic(sweep)))
+      waveMaterial.opacity = .55 * Math.sin(Math.PI * sweep) * fade
+      wave.visible = sweep > 0 && sweep < 1
+      grains.forEach((entry, index) => {
+        const t = clamp01((progress - entry.born) / .55)
+        if (t <= 0 || fade <= .02) { hide(index); return }
+        // Путь: вверх-наружу из середины, затем вниз по спирали к своей точке на полу.
+        const out = easeOutCubic(t)
+        const angle = entry.angle + entry.swirl * (1 - out)
+        const r = entry.target * out
+        const x = area.center.x + Math.cos(angle) * r, z = area.center.z + Math.sin(angle) * r
+        const y = ground + .06 + entry.lift * Math.sin(Math.PI * Math.min(1, t * 1.15)) * (1 - t * .6) + (t >= 1 ? 0 : .25 * (1 - t))
+        pointA.set(x, y, z)
+        const twinkle = t >= 1 ? .45 + .55 * Math.max(0, Math.sin(progress * 30 + index * 1.7)) : 1
+        place(index, pointA, entry.size * (t >= 1 ? .8 : 1), twinkle * Math.min(1, t * 4) * fade)
+      })
+      sleepers.forEach((sleeper, target) => {
+        for (let wisp = 0; wisp < 3; wisp += 1) {
+          const slot = target * 3 + wisp
+          const born = .4 + wisp * .1 + sleeper.seed * .05
+          const age = clamp01((progress - born) / .42)
+          if (age <= 0 || age >= 1 || fade <= .02) { dreams.hide(slot); continue }
+          // Огонёк всплывает над головой зигзагом и плавно гаснет.
+          pointA.copy(sleeper.chest)
+          pointA.y += .55 + age * .7
+          pointA.x += Math.sin(age * 7 + wisp * 2) * .12
+          pointA.z += Math.cos(age * 5 + wisp) * .06
+          dreams.place(slot, pointA, .055 + .03 * (1 - age), undefined, undefined, Math.sin(Math.PI * age) ** .7 * fade)
+        }
+      })
+      pollen.commit(); pink.commit(); dreams.commit()
+      if (progress < 1) lights.add(lightPoint, '#d6b4ff', 1.6 * smoothstep(0, .2, progress) * fade, reach * 2 + 1)
+    },
+    dispose() { dispose(group) },
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Паутина
+// ---------------------------------------------------------------------------
+
+function createWeb(cue: BurstCue, actors: readonly Actor[], map: TacticalMap): Effect | null {
+  const area = areaOf(cue, actors, map)
+  if (!area || !visible(map, { x: area.center.x, y: area.center.z })) return null
+  const detail = detailOf(cue)
+  const { track, material, dispose } = resources()
+  const group = new THREE.Group()
+  const lights = effectLightRig(group, detail)
+  const ground = area.center.y
+  const keys = cellKeys(area)
+  const spokes = byDetail(detail, 12, 10, 6)
+  const loops = byDetail(detail, 4, 3, 2)
+
+  const threadMaterial = material(additive(glow('#f2f2ea', 1.25), .85))
+  const sheenMaterial = material(additive(glow('#d8e6ff', 1), .3))
+  const dewMaterial = material(additive(glow('#ffffff', 2.4), 1))
+  const shadowMaterial = material(shade('#ffffff', .35))
+  const flashMaterial = material(additive(glow('#f6f6ff', 1.8), .8))
+  // Пелена под сетью чуть темнит пол: белые нити видны и на светлом камне.
+  const shadow = new THREE.Mesh(track(softDiscGeometry(byDetail(detail, 20, 14, 10))), shadowMaterial)
+  shadow.position.copy(area.center).setY(ground + .03)
+  const flash = new THREE.Mesh(track(new THREE.SphereGeometry(1, byDetail(detail, 10, 8, 6), 6)), flashMaterial)
+  const hub = area.center.clone().setY(ground + .32)
+  flash.position.copy(hub)
+  group.add(shadow, flash)
+  const rod = track(rodGeometry(1, 4))
+  const threads = batch(group, rod, threadMaterial, spokes * 2 + spokes * loops)
+  const sheen = detail === 'minimal' ? null : batch(group, rod, sheenMaterial, spokes)
+  const dew = batch(group, track(new THREE.SphereGeometry(1, 5, 4)), dewMaterial, byDetail(detail, 24, 14, 6))
+  // Луч: от ступицы к краю области. Угловые лучи цепляются выше — как за опоры.
+  const rays = Array.from({ length: spokes }, (_, index) => {
+    const angle = index / spokes * Math.PI * 2 + .2
+    const reach = areaEdge(area, keys, angle)
+    const corner = Math.abs(Math.sin(angle * 2)) > .85
+    const x = area.center.x + Math.cos(angle) * reach, z = area.center.z + Math.sin(angle) * reach
+    const anchor = new THREE.Vector3(x, terrainHeightAt(map, x, z) + (corner ? .62 : .04), z)
+    return { anchor, delay: noise(index * 3.1) * .08 }
+  })
+  /** Точка нити на луче `ray` на доле пути `f`: нить провисает к полу. */
+  const along = (ray: number, f: number, target: THREE.Vector3, sag = 1) => {
+    target.lerpVectors(hub, rays[ray].anchor, f)
+    target.y -= Math.sin(Math.PI * f) * .14 * sag
+    return target
+  }
+  const loopAt = Array.from({ length: loops }, (_, index) => .22 + .72 * (index + 1) / (loops + 1))
+  const dewSpots = Array.from({ length: dew.mesh.count }, (_, index) => ({ ray: index % spokes, f: loopAt[index % loops] }))
+  const lightPoint = hub.clone().setY(ground + .9)
+
+  return {
+    group,
+    update(progressValue) {
+      const progress = clamp01(progressValue)
+      lights.clear()
+      group.visible = progress > 0 && progress < 1
+      const fade = 1 - smoothstep(.9, 1, progress)
+      // Комок нитей в середине лопается, лучи выстреливают к краям.
+      const pop = smoothstep(0, .06, progress) * (1 - smoothstep(.08, .2, progress))
+      flash.scale.setScalar(Math.max(.001, .08 + .2 * pop))
+      flashMaterial.opacity = .8 * pop
+      flash.visible = pop > .02
+      shadowMaterial.opacity = .35 * smoothstep(.1, .4, progress) * fade
+      shadow.scale.setScalar(Math.max(.001, area.radius * .95))
+      shadow.visible = shadowMaterial.opacity > .01
+      let tension = 0
+      rays.forEach((ray, index) => {
+        const shoot = easeOutCubic(clamp01((progress - .04 - ray.delay) / .2))
+        if (shoot <= 0) { threads.hide(index * 2); threads.hide(index * 2 + 1); return }
+        // Пока летит, нить прямая; долетев, она провисает.
+        const sag = smoothstep(.85, 1, shoot)
+        along(index, .5 * shoot, pointA, sag)
+        along(index, shoot, pointB, sag)
+        threads.stretch(index * 2, hub, pointA, .014, fade)
+        threads.stretch(index * 2 + 1, pointA, pointB, .014, fade)
+        tension = Math.max(tension, shoot)
+      })
+      // Круги сети ткутся от середины наружу.
+      for (let loop = 0; loop < loops; loop += 1) {
+        const weave = clamp01((progress - .2 - loop * .07) / .14)
+        for (let index = 0; index < spokes; index += 1) {
+          const slot = spokes * 2 + loop * spokes + index
+          const piece = clamp01(weave * spokes - index)
+          if (piece <= 0) { threads.hide(slot); continue }
+          along(index, loopAt[loop], pointA)
+          along((index + 1) % spokes, loopAt[loop], pointB)
+          pointB.lerp(pointA, 1 - piece)
+          threads.stretch(slot, pointA, pointB, .011, fade)
+        }
+      }
+      threads.commit()
+      // Блик бежит по лучам — нити натянуты и липкие.
+      if (sheen) {
+        const run = (progress * 1.6) % 1
+        rays.forEach((ray, index) => {
+          if (progress < .3 || fade <= .02) { sheen.hide(index); return }
+          along(index, Math.max(0, run - .18), pointA)
+          along(index, Math.min(1, run + .02), pointB)
+          sheen.stretch(index, pointA, pointB, .05, fade)
+        })
+        sheen.commit()
+      }
+      dewSpots.forEach((spot, index) => {
+        const born = .32 + loopAt[index % loops] * .2
+        if (progress < born || fade <= .02) { dew.hide(index); return }
+        along(spot.ray, spot.f, pointA)
+        const glint = .35 + .65 * Math.max(0, Math.sin(progress * 18 + index * 2.3))
+        dew.place(index, pointA, .022 + .012 * glint, undefined, undefined, glint * fade)
+      })
+      dew.commit()
+      if (pop > .05) lights.add(hub, '#eef0ff', 1.8 * pop, 3)
+      else if (tension > .05) lights.add(lightPoint, '#e8ecff', .8 * fade, area.radius * 2 + 1)
+    },
+    dispose() { dispose(group) },
+  }
+}
+
 const spinEuler = new THREE.Euler()
 const spinQuaternion = new THREE.Quaternion()
 /** Вращение осколка в полёте без выделения памяти. */
@@ -872,4 +1203,7 @@ export const AREA_SHOWCASE: ShowcaseTable = {
   'flame-strike': { kind: 'burst', create: (cue, actors, map) => cue.kind === 'burst' ? createFlameStrike(cue, actors, map) : null },
   'ice-storm': { kind: 'burst', create: (cue, actors, map) => cue.kind === 'burst' ? createIceStorm(cue, actors, map) : null },
   'call-lightning': { kind: 'burst', create: (cue, actors, map) => cue.kind === 'burst' ? createCallLightning(cue, actors, map) : null },
+  moonbeam: { kind: 'burst', create: (cue, actors, map) => cue.kind === 'burst' ? createMoonbeam(cue, actors, map) : null },
+  sleep: { kind: 'burst', create: (cue, actors, map) => cue.kind === 'burst' ? createSleep(cue, actors, map) : null },
+  web: { kind: 'burst', create: (cue, actors, map) => cue.kind === 'burst' ? createWeb(cue, actors, map) : null },
 }
