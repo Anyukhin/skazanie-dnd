@@ -211,10 +211,10 @@ fn build(core: &Rc<GameCore>, state: &Arc<AppState>) -> Result<Orchestration, Fa
     let narrator = Arc::new(Narrator::new(match &llm {
         Some(client) => NarratorConfig::with_client(client.clone(), HOT_CLIENT_CLASS),
         None => NarratorConfig::default(),
-    }).with_timeout_ms(state.config.ai_narrator_timeout_ms));
+    }).with_timeout_ms(state.config.ai_narrator_timeout_ms).with_living_voice());
     let creative = CriticalNarrationCoordinator::new(narrator.clone());
     let npc_controller = NpcMoraleAgent::new(llm.clone().map(|client| RoleClient::new(client, HOT_CLIENT_CLASS)));
-    let npc_social = Arc::new(NpcSocialController::new(llm.clone()).with_provider_name(HOT_CLIENT_CLASS));
+    let npc_social = Arc::new(NpcSocialController::new(llm.clone()).with_provider_name(HOT_CLIENT_CLASS).with_living_voice());
     let lore_author = Arc::new(LoreAuthor::new(lore));
     let action_adjudicator = Arc::new(ActionAdjudicator::new(llm.clone(), Some(json!(state.config.ai_adjudicator_timeout_ms)), None)
         .with_compact_prompt(state.config.ai_compact_adjudicator_prompt));
@@ -245,6 +245,7 @@ fn build(core: &Rc<GameCore>, state: &Arc<AppState>) -> Result<Orchestration, Fa
     options.clarification_registry = Some(clarifications.clone());
     let mut game = GameOrchestrator::new(options).map_err(orchestrator_failure)?;
     game.campaign_recall = true;
+    game.living_voice = true;
     let scene_architect = SceneArchitectAgent::new(llm.clone().map(|client| RoleClient::new(client, HOT_CLIENT_CLASS)));
     Ok(Orchestration { rules, journal, rolls, game, autonomous, narrator, creative, npc_controller, npc_social, scene_architect, clarifications, has_model: llm.is_some() })
 }

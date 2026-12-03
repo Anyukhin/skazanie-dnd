@@ -41,7 +41,7 @@ use sk_agents::free_action_adjudication::{
 use sk_agents::hostile_words::{HostileReading, HOSTILE_ASSAULT_KIND, HOSTILE_FIGHT_KIND};
 use sk_agents::free_action_outcomes as outcomes;
 use sk_agents::lore_voice::LoreVoice;
-use sk_agents::narrator::{deterministic_narration, narrator_response_plan, verify_narrator_craft, Narrator, NarratorError, ProgressCallback, RenderOptions, NARRATOR_PROMPT_VERSION, NARRATOR_RECENT_TEXT_LIMIT};
+use sk_agents::narrator::{deterministic_narration, living_deterministic_narration, narrator_response_plan, verify_narrator_craft, Narrator, NarratorError, ProgressCallback, RenderOptions, NARRATOR_PROMPT_VERSION, NARRATOR_RECENT_TEXT_LIMIT};
 use sk_agents::npc_social_controller::NpcSocialController;
 use sk_agents::spell_out_of_combat::{cast_command as spell_cast_command, cast_narration as spell_cast_narration, precheck as spell_precheck, refusal_text as spell_refusal_text, ritual_check_open_text as spell_ritual_check_open_text, spell_with_assault_question};
 use sk_agents::player_request_router::{answer_known_lore, answer_table_question, KnownLoreOptions};
@@ -1692,14 +1692,24 @@ fn cached_narration(trace: Option<&Value>, brief: &Value, known_rule_ids: &[Valu
     Ok(Some(json!({ "narration": narration, "verification": verification, "prompt_version": prompt_version, "provider": provider })))
 }
 
-fn fallback_narration(brief: &Value, resolver: &NameResolver) -> OrchestratorResult<Value> {
+/// `living` — недавние ответы кампании, когда сервер включил живую речь
+/// (`GameOrchestrator::living_voice`): тот же подтверждённый исход словами
+/// ведущего и без повтора недавнего. `None` — прежний текст эталонов JS.
+fn fallback_narration(brief: &Value, resolver: &NameResolver, living: Option<&[String]>) -> OrchestratorResult<Value> {
     let resolve = |id: Option<&Value>| resolver.resolve(id);
-    deterministic_narration(brief, Some(&resolve), &[]).map_err(security_error)
+    match living {
+        Some(recent) => {
+            let recent: Vec<Value> = recent.iter().map(|text| str_value(text.clone())).collect();
+            living_deterministic_narration(brief, Some(&resolve), &recent)
+        }
+        None => deterministic_narration(brief, Some(&resolve), &[]),
+    }
+    .map_err(security_error)
 }
 
 /// `deterministicReplayNarration(brief, knownRuleIds, resolveName)`.
-fn deterministic_replay_narration(brief: &Value, known_rule_ids: &[Value], resolver: &NameResolver) -> OrchestratorResult<Value> {
-    let fallback = fallback_narration(brief, resolver)?;
+fn deterministic_replay_narration(brief: &Value, known_rule_ids: &[Value], resolver: &NameResolver, living: Option<&[String]>) -> OrchestratorResult<Value> {
+    let fallback = fallback_narration(brief, resolver, living)?;
     let text_value = js::s(fallback.get("narration"));
     let verification = verify_narrator_craft(&text_value, brief, &verify_text(&text_value, brief, known_rule_ids)?, &[]);
     let verification = with(&verification, json!({ "response_plan": narrator_response_plan(brief), "origin": { "source": "template", "reason": "replay_fallback", "elapsed_ms": 0 } }));
@@ -1707,15 +1717,15 @@ fn deterministic_replay_narration(brief: &Value, known_rule_ids: &[Value], resol
 }
 
 /// `deterministicMechanicsNarration(brief, knownRuleIds, resolveName)`.
-fn deterministic_mechanics_narration(brief: &Value, known_rule_ids: &[Value], resolver: &NameResolver) -> OrchestratorResult<Value> {
-    let fallback = fallback_narration(brief, resolver)?;
+fn deterministic_mechanics_narration(brief: &Value, known_rule_ids: &[Value], resolver: &NameResolver, living: Option<&[String]>) -> OrchestratorResult<Value> {
+    let fallback = fallback_narration(brief, resolver, living)?;
     let verification = verify_text(&js::s(fallback.get("narration")), brief, known_rule_ids)?;
     Ok(with(&fallback, json!({ "verification": verification, "prompt_version": "mechanics-log/v1", "provider": "deterministic-mechanics" })))
 }
 
 /// `deterministicNarratorResponse(narrator, events, state, brief, knownRuleIds)`.
-fn deterministic_narrator_response(narrator: &dyn DeterministicNarrator, events: &[Value], state: &Value, brief: &Value, known_rule_ids: &[Value]) -> OrchestratorResult<Value> {
-    let fallback = fallback_narration(brief, &actor_name_resolver(state))?;
+fn deterministic_narrator_response(narrator: &dyn DeterministicNarrator, events: &[Value], state: &Value, brief: &Value, known_rule_ids: &[Value], living: Option<&[String]>) -> OrchestratorResult<Value> {
+    let fallback = fallback_narration(brief, &actor_name_resolver(state), living)?;
     let rendered = render_deterministic_narration(narrator, events, state, &js::s(fallback.get("narration")));
     let verification = verify_text(&rendered.narration, brief, known_rule_ids)?;
     Ok(json!({ "narration": rendered.narration, "prompt_version": rendered.prompt_version, "provider": rendered.provider, "verification": verification }))
@@ -2391,7 +2401,7 @@ fn free_action_hero_name(events: &[Value], state: &Value) -> String {
 }
 
 fn free_action_passage_narration(events: &[Value], state: &Value) -> String {
-    format!("{} остаётся где стоял: прохода туда отсюда нет — нужна дверь, проём или лестница рядом.", free_action_hero_name(events, state))
+    format!("{} остаётся на месте: прохода туда отсюда нет — нужна дверь, проём или лестница рядом.", free_action_hero_name(events, state))
 }
 
 fn knowledge_goal_pattern() -> &'static fancy_regex::Regex {
@@ -2877,6 +2887,9 @@ pub struct GameOrchestrator {
     /// Припоминание по всей истории кампании (`attach_recalled`): включает
     /// сервер; эталоны JS сверяют контекст рассказчика без него.
     pub campaign_recall: bool,
+    /// Живая речь без модели: запасной рассказ оркестратора — словами ведущего
+    /// (`sk_agents::living_narration`). Включает сервер; эталоны JS идут без неё.
+    pub living_voice: bool,
     pub intent_parser: Arc<dyn IntentReader>,
     pub rule_retriever: Option<Arc<dyn RuleSearch>>,
     pub adjudicator: Arc<dyn PlanAdjudicator>,
@@ -2938,6 +2951,7 @@ impl GameOrchestrator {
         };
         Ok(Self {
             campaign_recall: false,
+            living_voice: false,
             intent_parser: options.intent_parser.unwrap_or_else(|| Arc::new(IntentParser)),
             rule_retriever: options.rule_retriever,
             adjudicator: options.adjudicator.unwrap_or_else(|| Arc::new(Adjudicator)),
@@ -5617,14 +5631,16 @@ impl GameOrchestrator {
         let resolver = actor_name_resolver(&committed_state);
         let explicit_combat_maneuver = maneuver;
         let deterministic_narrator: Option<Arc<dyn DeterministicNarrator>> = if explicit_combat_maneuver { Some(COMBAT_NARRATOR.clone()) } else { deterministic_narrator_for(&committed_events) };
+        let living_recent = if self.living_voice { Some(self.recent_narrations_for(&campaign_id)?) } else { None };
+        let living = living_recent.as_deref();
         let deterministic_response = match &deterministic_narrator {
-            Some(narrator) => Some(deterministic_narrator_response(narrator.as_ref(), &committed_events, &committed_state, &brief, &resolved_rule_ids)?),
+            Some(narrator) => Some(deterministic_narrator_response(narrator.as_ref(), &committed_events, &committed_state, &brief, &resolved_rule_ids, living)?),
             None => None,
         };
         let replay_fallback = match (&deterministic_response, &stored_social) {
             (Some(response), _) => response.clone(),
             (None, Some(social)) => social.clone(),
-            (None, None) => deterministic_replay_narration(&brief, &resolved_rule_ids, &resolver)?,
+            (None, None) => deterministic_replay_narration(&brief, &resolved_rule_ids, &resolver, living)?,
         };
         // Проваленная проверка навыка поиска не даёт модели права превращать
         // неподтверждённый `failure_detail` в сюжетную улику.
@@ -5643,7 +5659,7 @@ impl GameOrchestrator {
         } else if let Some(social) = &stored_social {
             social.clone()
         } else if structured_mechanics {
-            deterministic_mechanics_narration(&brief, &resolved_rule_ids, &resolver)?
+            deterministic_mechanics_narration(&brief, &resolved_rule_ids, &resolver, living)?
         } else {
             let narrator = self.narrator.as_ref().ok_or_else(|| type_error("Cannot read properties of null (reading 'render')"))?;
             let recent = self.recent_narrations_for(&campaign_id)?;

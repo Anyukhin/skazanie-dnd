@@ -10,6 +10,8 @@ mod common;
 
 pub mod npc_social;
 pub mod npc_social_check;
+// Голоса собеседников без модели: каталог `data/npc-voices-v1.json`.
+pub mod npc_voices;
 pub mod promise_words;
 // Решение владельца Р21: тайна хранителя — только по теме реплики.
 pub mod secret_topics;

@@ -33,6 +33,8 @@ pub mod free_action_adjudication;
 pub mod free_action_outcomes;
 pub mod hero_hooks;
 pub mod hostile_words;
+// Живая речь рассказчика без модели (Rust-only, включает сервер).
+pub mod living_narration;
 pub mod lore_author;
 pub mod lore_voice;
 pub mod nearest_check;

@@ -25,6 +25,7 @@
 | --- | --- | --- | --- | --- |
 | `data/campaign-scenarios-v1.json` | `sk-scenario` `campaign_scenario` | `Vec<Value>` | перенос `validateScenario` JS: версия схемы, id, места, тайны, узлы, условия, рыцарь, внимание, развязки, один сценарий на мир | `LazyLock`, паника |
 | `data/campaign-dialogues-v1.json` | `sk-story` `campaign_dialogues` | типы `Dialogue`, `DialogueOption` (`normalize_dialogues`) | версия, id, `scenario_id`/`npc_id`, приветствие, варианты, проверки, флаги | `LazyLock`, паника |
+| `data/npc-voices-v1.json` | `sk-social` `npc_voices` | `VoiceCatalog` (общий голос, типажи по роли, именные голоса) | версия, неизвестные поля, полнота реплик у каждого голоса, `{name}` в ремарках типажей, реплика принадлежит одному голосу, основы роли не короче четырёх букв | `LazyLock<Result>`, паника |
 | `data/authored-location-maps-v1.json` | `sk-map-core` `authored_location_maps` | `IndexMap<id, Value>` (сериализованная карта) | версия, id места, маркер `tilesetId`, `validate_tactical_map` | `LazyLock`, паника |
 | `data/campaign-worlds-v1.json` | `sk-world-time` `world_template_catalog` | `Vec<Value>` | перенос проверки JS: четыре шаблона, граф карты мира, NPC, картинки в `public/` корня данных | `LazyLock<Result>`, 500 запроса |
 | `data/backgrounds-srd-5-2-1.json`, `data/backgrounds-dnd-5e-2014.json` | `sk-ruleset` `backgrounds` | `Value` | новое: схема, `rulesetId`, `id` (уникален) и `name` предыстории, группа инструментов есть в `toolChoiceGroups` | `LazyLock`, битый JSON — молча `null` |
