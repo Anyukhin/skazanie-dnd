@@ -917,7 +917,12 @@ test('эффект над крупным существом поднимаетс
     projectileCount: 1, durationMs: 520, detail: 'minimal',
   }, [ogre, { id: 'target', x: 8, y: 6 }], board)
   assert.ok(effect)
-  if (authored(effect)) {
+  if (showcase(effect)) {
+    // Образцовый снаряд набухает в руке: первая деталь — сгусток на высоте модели 2×2.
+    effect.update(.03)
+    const core = effect.group.children.find((child) => child.isInstancedMesh)
+    assert.ok(Math.abs(core.instanceMatrix.array[13] - (2 + 1.02)) < 1e-6, 'старт снаряда — от высоты модели 2×2, а не anchor-клетки')
+  } else if (authored(effect)) {
     assertAuthoredVolume(effect, 'ogre bolt')
   } else {
     effect.update(.08)
@@ -1069,6 +1074,15 @@ test('огненный шар: купол и вспышка растут быс�
     id: 'bolt-miss-path', kind: 'projectile', actorId: 'mage', targetIds: ['target'], spellId: 'fire-bolt', school: 'evocation',
     projectileCount: 1, durationMs: 520, detail: 'full', targetOutcomes: { target: 'miss' },
   }, actors, board)
+  if (showcase(miss)) {
+    // После прилёта у образцового промаха нет света удара.
+    for (const phase of PHASES.filter((value) => value > .5)) {
+      miss.update(phase)
+      assert.equal(miss.group.userData.lights.length, 0, 'у промаха нет вспышки попадания')
+    }
+    miss.dispose()
+    return
+  }
   if (authored(miss)) {
     assertAuthoredVolume(miss, 'fire-bolt miss')
     assert.equal(miss.group.userData.lights.length, 0, 'авторский промах не создаёт вспышку')
