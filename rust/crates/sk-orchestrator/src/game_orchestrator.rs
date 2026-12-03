@@ -4678,6 +4678,7 @@ impl GameOrchestrator {
             authored_object: authored_scene_object.is_some(),
             replay: duplicate.is_some(),
             social_controller: self.npc_social_controller.is_some(),
+            recall: self.campaign_recall,
         };
         // Нападение словами (план Асстохана 3.5): удар по цели на доске — атака,
         // по мирному NPC — `AssaultNpc`, по отсутствующему — прямой ответ.
@@ -4821,7 +4822,33 @@ impl GameOrchestrator {
         // Старшее прочтение — один раз (`request_reading::READING_TABLE`). Список
         // обещаний и обещание без адресата отвечают сразу; отказы заклинаний —
         // после плана, как прежде.
+        // «Вспоминаю…» — ответ из памяти кампании (этап А2), без броска и коммита.
+        let recollection = if readings.asks(ReadingKind::Recollection) { request_reading::read_recollection(&reading_input) } else { None };
+        if recollection.is_some() {
+            readings.claim(ReadingKind::Recollection);
+        }
         let reading = readings.pick();
+        if let (ReadingKind::Recollection, Some(answer)) = (reading, recollection) {
+            let mut response = obj(vec![
+                ("narration", Some(str_value(answer))),
+                ("effects", Some(empty_effects())),
+                ("provider", Some(str_value(question_answers::QUESTION_PROVIDER))),
+                ("model", Some(str_value("recollection"))),
+                ("turn_id", Some(str_value(turn_id.clone()))),
+                ("engine_mode", Some(str_value("enforce"))),
+                ("state_version", authoritative_state.get("state_version").cloned()),
+                ("mechanics", Some(json!([]))),
+                ("visible_state_changes", Some(json!([]))),
+                ("authoritative_state", Some(authoritative_state.to_value())),
+                ("turn_consumed", Some(Value::Bool(false))),
+                ("action_kind", Some(str_value("answer"))),
+                ("request_kind", Some(str_value("action"))),
+            ]);
+            if pending_clarification.is_some() {
+                set(&mut response, "resolved_action", str_value(message.clone()));
+            }
+            return Ok(response);
+        }
         match (reading, promise_list, &promise) {
             (ReadingKind::PromiseList, Some(answer), _) => {
                 let mut response = obj(vec![

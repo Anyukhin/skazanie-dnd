@@ -129,6 +129,7 @@ fn every_phrase_reads_one_way_or_the_table_says_why() {
             authored_speech: false,
             authored_object: false,
             replay: false,
+            recall: true,
             social_controller: true,
         };
         let claims = phrase_claims(&input, &intent, &kind);
