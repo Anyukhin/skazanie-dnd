@@ -19,19 +19,26 @@
 import * as THREE from 'three'
 import { effectLightRig, visualPoint } from './board3d-spell-effects'
 import { terrainHeightAt } from './board3d-terrain'
+import { cellAt } from './tactical-map-client'
+import { actorPresentationCenter, actorPresentationSize } from './tactical-ui'
 import {
   clamp01, smoothstep, easeOutCubic, noise, signed, pointA, pointB, pointC, glow, additive, resources, batch, rodGeometry, softDiscGeometry, flameGeometry, columnGeometry,
   actorFor, visible, detailOf, byDetail, openCells, spread,
   type Actor, type Effect, type BurstCue, type ShowcaseTable,
 } from './spell-showcase-kit'
 import type { TacticalMap } from './types'
-import type { BoardPoint } from './combat-animation'
+import type { BoardPoint, SpellAnimationCue } from './combat-animation'
+
+type AuraCue = Extract<SpellAnimationCue, { kind: 'aura' }>
 
 // ---------------------------------------------------------------------------
 // Общие детали пачки
 // ---------------------------------------------------------------------------
 
 const FORWARD_Z = new THREE.Vector3(0, 0, 1)
+const UP_AXIS = new THREE.Vector3(0, 1, 0)
+const pointD = new THREE.Vector3()
+const pointE = new THREE.Vector3()
 const turn = new THREE.Quaternion()
 
 /** Когда фронт, идущий по `1 − (1 − t)^1,7`, проходит долю пути `fraction`. */
@@ -1508,6 +1515,334 @@ function createDarkness(cue: BurstCue, actors: readonly Actor[], map: TacticalMa
   }
 }
 
+// ---------------------------------------------------------------------------
+// Тишина
+// ---------------------------------------------------------------------------
+
+function createSilence(cue: BurstCue, actors: readonly Actor[], map: TacticalMap): Effect | null {
+  const area = areaOf(cue, actors, map)
+  if (!area || !visible(map, { x: area.center.x, y: area.center.z })) return null
+  const detail = detailOf(cue)
+  const { track, material, dispose } = resources()
+  const group = new THREE.Group()
+  const lights = effectLightRig(group, detail)
+  const ground = area.center.y
+  const reach = Math.max(1, area.radius - .35)
+  const tall = Math.min(2.4, reach * .62)
+  const segments = byDetail(detail, 32, 22, 14)
+
+  const domeMaterial = material(additive(glow('#b9c8de', .9), .35, { vertexColors: true, side: THREE.DoubleSide }))
+  const rippleMaterial = material(additive(glow('#dbe5f2', 1.3), .7))
+  const floorRippleMaterial = material(additive(glow('#c3d0e2', 1.1), .55, { vertexColors: true }))
+  const hushMaterial = material(shade('#ffffff', .22))
+  const dropMaterial = material(additive(glow('#eef3fa', 1.8), .85))
+  const dome = new THREE.Mesh(track(shellGeometry(segments, true, 3)), domeMaterial)
+  dome.position.copy(area.center).setY(ground)
+  // Внутри звук «выключен»: пол под куполом чуть приглушён, без искр.
+  const hush = new THREE.Mesh(track(softDiscGeometry(segments)), hushMaterial)
+  hush.position.copy(area.center).setY(ground + .03)
+  const drop = new THREE.Mesh(track(new THREE.SphereGeometry(1, byDetail(detail, 10, 8, 6), 6)), dropMaterial)
+  group.add(dome, hush, drop)
+  // Круги по куполу: тонкое кольцо скользит от макушки к полу и гаснет, как круг по воде.
+  const ringGeometry = track(new THREE.TorusGeometry(1, .006, 4, segments * 2))
+  ringGeometry.rotateX(Math.PI / 2)
+  const rippleCount = byDetail(detail, 4, 3, 2)
+  const ripples = batch(group, ringGeometry, rippleMaterial, rippleCount)
+  const floorRipples = batch(group, track(bandGeometry(.12, segments * 2)), floorRippleMaterial, rippleCount)
+  const top = area.center.clone().setY(ground + tall)
+
+  return {
+    group,
+    update(progressValue) {
+      const progress = clamp01(progressValue)
+      lights.clear()
+      group.visible = progress > 0 && progress < 1
+      // Капля падает в макушку — купол раскрывается от неё вниз и вширь.
+      const fall = clamp01(progress / .14)
+      drop.position.copy(top).setY(ground + tall + 1.6 * (1 - fall * fall))
+      drop.scale.setScalar(Math.max(.001, .07 * (1 - smoothstep(.12, .18, progress))))
+      dropMaterial.opacity = .85 * smoothstep(0, .05, progress)
+      drop.visible = progress < .18
+      const open = easeOutCubic(clamp01((progress - .12) / .34))
+      const fade = 1 - smoothstep(.9, 1, progress)
+      dome.scale.set(Math.max(.001, reach * (.2 + .8 * open)), Math.max(.001, tall * (.3 + .7 * open)), Math.max(.001, reach * (.2 + .8 * open)))
+      domeMaterial.opacity = .35 * smoothstep(.12, .25, progress) * fade
+      dome.visible = domeMaterial.opacity > .01
+      hush.scale.setScalar(Math.max(.001, reach * (.2 + .9 * open)))
+      hushMaterial.opacity = .22 * smoothstep(.15, .4, progress) * fade
+      hush.visible = hushMaterial.opacity > .01
+      for (let index = 0; index < rippleCount; index += 1) {
+        // Круги идут один за другим; первый — сразу за каплей, затем реже и слабее.
+        const start = .13 + index * .17
+        const t = clamp01((progress - start) / .4)
+        if (t <= 0 || t >= 1 || fade <= .02) { ripples.hide(index); floorRipples.hide(index); continue }
+        const theta = t * Math.PI / 2
+        const r = reach * Math.sin(theta) * Math.max(.2, open)
+        const y = tall * Math.cos(theta) * Math.max(.3, open)
+        const level = Math.sin(Math.PI * t) ** .8 * (1 - index * .15) * fade
+        ripples.place(index, pointA.copy(area.center).setY(ground + y), Math.max(.001, r), 1, Math.max(.001, r), level)
+        // На полу — свой круг, догоняющий купол.
+        const spread01 = easeOutCubic(t)
+        floorRipples.place(index, pointB.copy(area.center).setY(ground + .05), Math.max(.001, reach * spread01), 1, Math.max(.001, reach * spread01), level * .8)
+      }
+      ripples.commit(); floorRipples.commit()
+      if (domeMaterial.opacity > .03) lights.add(top, '#c9d6ea', 1.1 * fade * (.6 + .4 * open), reach * 2 + 1)
+    },
+    dispose() { dispose(group) },
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Огненная стена
+// ---------------------------------------------------------------------------
+
+function createWallOfFire(cue: BurstCue, actors: readonly Actor[], map: TacticalMap): Effect | null {
+  const area = areaOf(cue, actors, map)
+  if (!area) return null
+  const caster = actorFor(actors, cue.actorId)
+  const origin = cue.origin ?? caster
+  const detail = detailOf(cue)
+  const { track, material, dispose } = resources()
+  const group = new THREE.Group()
+  const lights = effectLightRig(group, detail)
+  // Клетки стены по порядку вдоль самой длинной оси; середина — точка, откуда стена вспыхивает.
+  const spanX = Math.max(...area.cells.map((cell) => cell.x)) - Math.min(...area.cells.map((cell) => cell.x))
+  const spanZ = Math.max(...area.cells.map((cell) => cell.y)) - Math.min(...area.cells.map((cell) => cell.y))
+  const order = area.floor.map((point, index) => ({ point, index, key: spanX >= spanZ ? point.x + point.z * .01 : point.z + point.x * .01 })).sort((left, right) => left.key - right.key)
+  const line = order.map((entry) => entry.point)
+  const along = new THREE.Vector3(spanX >= spanZ ? 1 : 0, 0, spanX >= spanZ ? 0 : 1)
+  // Жар — по ту сторону стены, что дальше от заклинателя (её выбирают «от себя»).
+  const across = new THREE.Vector3(-along.z, 0, along.x)
+  if (origin && (origin.x + .5 - area.center.x) * across.x + (origin.y + .5 - area.center.z) * across.z > 0) across.multiplyScalar(-1)
+  const perCell = byDetail(detail, 3, 2, 1)
+  const flame = track(flameGeometry(byDetail(detail, 9, 7, 5)))
+  const outerMaterial = material(additive(glow('#ff4a14', 1.05), .5, { vertexColors: true, side: THREE.DoubleSide }))
+  const bodyMaterial = material(additive(glow('#ff9a36', 1.05), .42, { vertexColors: true, side: THREE.DoubleSide }))
+  const coreMaterial = material(additive(glow('#fff0c0', 1.1), .34, { vertexColors: true, side: THREE.DoubleSide }))
+  const baseMaterial = material(additive(glow('#ff6a1e', 1.3), .75, { vertexColors: true }))
+  const heatMaterial = material(additive(glow('#ff5a1a', .9), .4, { vertexColors: true }))
+  const emberMaterial = material(additive(glow('#ffb04a', 2.6), 1))
+  const tongueCount = line.length * perCell
+  const outer = batch(group, flame, outerMaterial, tongueCount)
+  const body = batch(group, flame, bodyMaterial, tongueCount)
+  const core = batch(group, flame, coreMaterial, tongueCount)
+  const disc = track(softDiscGeometry(byDetail(detail, 14, 10, 8)))
+  const base = batch(group, disc, baseMaterial, line.length)
+  const heat = batch(group, disc, heatMaterial, line.length)
+  // Полотно огня по клеткам: языки стоят на сплошной завесе, а не бусинами.
+  const curtainMaterial = material(additive(glow('#ff6a22', 1.2), .5, { vertexColors: true, side: THREE.DoubleSide }))
+  const curtain = batch(group, track(wallGeometry(4, 6, 0)), curtainMaterial, line.length)
+  const curtainTurn = new THREE.Quaternion().setFromUnitVectors(FORWARD_Z, across)
+  const embers = batch(group, track(new THREE.SphereGeometry(1, 5, 4)), emberMaterial, byDetail(detail, 36, 20, 8))
+  const middle = (line.length - 1) / 2
+  const tongues = Array.from({ length: tongueCount }, (_, index) => {
+    const cell = Math.floor(index / perCell)
+    const copy = index % perCell
+    const offset = perCell === 1 ? 0 : (copy / (perCell - 1) - .5) * .62
+    const seed = noise(index * 3.7) * 40
+    return {
+      cell,
+      foot: line[cell].clone().addScaledVector(along, offset + signed(index * 5.3) * .08).addScaledVector(across, signed(index * 2.1) * .12),
+      height: 1.25 + noise(index * 7.1) * .75,
+      width: .15 + noise(index * 4.4) * .06,
+      delay: Math.abs(cell - middle) / Math.max(1, line.length) * .36 + noise(index * 9.2) * .04,
+      seed,
+    }
+  })
+  const lean = new THREE.Vector3()
+  const lightA = new THREE.Vector3(), lightB = new THREE.Vector3()
+  lightA.copy(line[Math.floor(line.length * .25)]).setY(line[0].y + 1)
+  lightB.copy(line[Math.min(line.length - 1, Math.floor(line.length * .75))]).setY(line[0].y + 1)
+
+  return {
+    group,
+    update(progressValue) {
+      const progress = clamp01(progressValue)
+      lights.clear()
+      group.visible = progress > 0 && progress < 1
+      // Стена вспыхивает от середины к концам, ревёт и к концу такта оседает до ровного горения.
+      const fade = 1 - smoothstep(.9, 1, progress)
+      tongues.forEach((tongue, index) => {
+        const rise = easeOutCubic(clamp01((progress - .04 - tongue.delay) / .2))
+        if (rise <= .02 || fade <= .02) { outer.hide(index); body.hide(index); core.hide(index); return }
+        const roar = 1 + .35 * Math.exp(-(((progress - .1 - tongue.delay - .18) / .1) ** 2))
+        const settle = 1 - .25 * smoothstep(.6, .9, progress)
+        const lick = .85 + .15 * Math.sin(progress * 44 + tongue.seed) + .08 * signed(Math.floor(progress * 24) + tongue.seed)
+        const height = tongue.height * rise * roar * settle * lick
+        // Языки клонятся в сторону жара.
+        lean.copy(across).multiplyScalar(.12 * height + .05 * Math.sin(progress * 17 + tongue.seed))
+        pointA.copy(tongue.foot)
+        pointB.copy(tongue.foot).add(lean).setY(tongue.foot.y + height)
+        outer.stretch(index, pointA, pointB, tongue.width * (.9 + .1 * lick), fade)
+        pointB.copy(tongue.foot).addScaledVector(lean, .8).setY(tongue.foot.y + height * .78)
+        body.stretch(index, pointA, pointB, tongue.width * .62, fade)
+        pointB.copy(tongue.foot).addScaledVector(lean, .6).setY(tongue.foot.y + height * .52)
+        core.stretch(index, pointA, pointB, tongue.width * .36, fade)
+      })
+      line.forEach((point, index) => {
+        const lit = smoothstep(0, .15, progress - .04 - Math.abs(index - middle) / Math.max(1, line.length) * .36) * fade
+        if (lit <= .02) { base.hide(index); heat.hide(index); curtain.hide(index); return }
+        const shimmer = .8 + .2 * Math.sin(progress * 30 + index * 1.7)
+        base.place(index, point, .55, 1, .55, lit * shimmer)
+        const sheet = (.95 + .25 * Math.sin(progress * 23 + index * 2.9)) * (1 - .25 * smoothstep(.6, .9, progress))
+        curtain.place(index, pointA.copy(point).setY(point.y - .01), 1.25, sheet * lit, 1, lit * shimmer, curtainTurn)
+        // Жар растекается по полу на ту сторону.
+        pointA.copy(point).addScaledVector(across, .9 + .15 * Math.sin(progress * 8 + index)).setY(point.y + .01)
+        heat.place(index, pointA, .8, 1, .8, lit * .8)
+      })
+      for (let index = 0; index < embers.mesh.count; index += 1) {
+        const born = .12 + noise(index * 2.3) * .72
+        const age = clamp01((progress - born) / .28)
+        if (age <= 0 || age >= 1) { embers.hide(index); continue }
+        const point = line[index % line.length]
+        pointA.copy(point).addScaledVector(across, .15 + age * .55).addScaledVector(along, signed(index * 4.1) * .4)
+        pointA.y += .5 + age * (1.1 + noise(index) * .7)
+        embers.place(index, pointA, .026 * (1 - .5 * age), undefined, undefined, Math.sin(Math.PI * age) ** .6)
+      }
+      outer.commit(); body.commit(); core.commit(); base.commit(); heat.commit(); curtain.commit(); embers.commit()
+      const heatLevel = smoothstep(.05, .3, progress) * fade * (.86 + .14 * Math.sin(progress * 60))
+      if (heatLevel > .04) {
+        lights.add(lightA, '#ff8a3a', 2.4 * heatLevel, 4.5)
+        lights.add(lightB, '#ff7a2a', 2.2 * heatLevel, 4.5)
+      }
+    },
+    dispose() { dispose(group) },
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Духовные стражи
+// ---------------------------------------------------------------------------
+
+/** Квадратная полоса на полу (чебышёвская аура): полуширина 1, светится середина полосы. */
+function squareBandGeometry(width: number) {
+  const geometry = new THREE.RingGeometry((1 - width) * Math.SQRT2, Math.SQRT2, 4, 2, Math.PI / 4)
+  geometry.rotateX(-Math.PI / 2)
+  const positions = geometry.getAttribute('position') as THREE.BufferAttribute
+  const colors = new Float32Array(positions.count * 3)
+  // Вершины идут кольцами изнутри наружу: светится среднее кольцо.
+  for (let index = 0; index < positions.count; index += 1) {
+    const level = Math.floor(index / 5) === 1 ? 1 : 0
+    colors[index * 3] = colors[index * 3 + 1] = colors[index * 3 + 2] = level
+  }
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+  return geometry
+}
+
+function createSpiritGuardians(cue: AuraCue, actors: readonly Actor[], map: TacticalMap): Effect | null {
+  const caster = actorFor(actors, cue.actorId)
+  const anchor = cue.center ?? caster
+  if (!anchor || !visible(map, anchor)) return null
+  const size = caster ? actorPresentationSize(map, caster, anchor) : 1
+  const middle = caster ? actorPresentationCenter(map, caster, anchor) : { x: anchor.x + .5, y: anchor.y + .5 }
+  const half = Math.max(.65, Number(cue.radiusFeet) / 5 || 1) + size / 2
+  // Частично скрытая аура остаётся прежнему пути: стражи не летают по туману.
+  for (let y = Math.floor(middle.y - half); y < Math.ceil(middle.y + half); y += 1) {
+    for (let x = Math.floor(middle.x - half); x < Math.ceil(middle.x + half); x += 1) {
+      const cell = cellAt(map, x, y)
+      if (cell && !cell.revealed) return null
+    }
+  }
+  const detail = detailOf(cue)
+  const { track, material, dispose } = resources()
+  const group = new THREE.Group()
+  const lights = effectLightRig(group, detail)
+  const ground = caster ? visualPoint(map, anchor, caster, 0).y : terrainHeightAt(map, anchor.x, anchor.y)
+  const center = new THREE.Vector3(middle.x, ground, middle.y)
+  const orbit = Math.max(.9, half * .72)
+  const count = byDetail(detail, 6, 4, 3)
+  const trailPieces = byDetail(detail, 6, 4, 2)
+
+  const bodyMaterial = material(additive(glow('#ffe9b8', 1.1), .5, { vertexColors: true, side: THREE.DoubleSide }))
+  const headMaterial = material(additive(glow('#fff6dc', 2), .85))
+  const wingMaterial = material(additive(glow('#ffd88a', 1.3), .55, { vertexColors: true, side: THREE.DoubleSide }))
+  const trailMaterial = material(additive(glow('#ffd27a', 1.4), .6))
+  const borderMaterial = material(additive(glow('#ffd98f', 1.2), .55, { vertexColors: true }))
+  const floorMaterial = material(additive(glow('#ffcf7a', .7), .2, { vertexColors: true }))
+  const flame = track(flameGeometry(byDetail(detail, 8, 6, 5)))
+  // Тело — язык пламени остриём вниз: развевающийся призрачный плащ.
+  const bodies = batch(group, flame, bodyMaterial, count)
+  const heads = batch(group, track(new THREE.SphereGeometry(1, byDetail(detail, 10, 8, 6), 6)), headMaterial, count)
+  const wings = batch(group, flame, wingMaterial, count * 2)
+  const trails = batch(group, track(rodGeometry(1, 4)), trailMaterial, count * trailPieces)
+  const border = new THREE.Mesh(track(squareBandGeometry(.06)), borderMaterial)
+  border.position.copy(center).setY(ground + .05)
+  border.scale.setScalar(half)
+  const floor = new THREE.Mesh(track(softDiscGeometry(byDetail(detail, 20, 14, 10))), floorMaterial)
+  floor.position.copy(center).setY(ground + .03)
+  floor.scale.setScalar(half * 1.2)
+  group.add(border, floor)
+  const spirits = Array.from({ length: count }, (_, index) => ({ phase: index / count * Math.PI * 2, height: .75 + noise(index * 3.1) * .35, bob: noise(index * 5.7) * 6 }))
+  const tilt = new THREE.Quaternion()
+  const wingTurn = new THREE.Quaternion()
+  const heading = new THREE.Vector3()
+  const chest = center.clone().setY(ground + 1.1)
+  const spin = 2.6
+
+  /** Где страж в момент `t`: выходит спиралью из носителя и кружит по орбите. */
+  const position = (spirit: typeof spirits[number], t: number, target: THREE.Vector3) => {
+    const out = easeOutCubic(clamp01((t - .02) / .34))
+    const angle = spirit.phase + t * spin * Math.PI * 2 * .5 + (1 - out) * 1.5
+    const r = orbit * (.15 + .85 * out)
+    return target.set(center.x + Math.cos(angle) * r, ground + (.4 + (spirit.height - .4) * out) + .08 * Math.sin(t * 12 + spirit.bob), center.z + Math.sin(angle) * r)
+  }
+
+  return {
+    group,
+    update(progressValue) {
+      const progress = clamp01(progressValue)
+      lights.clear()
+      group.visible = progress > 0 && progress < 1
+      const appear = smoothstep(0, .12, progress)
+      const fade = cue.active === false ? 1 - progress : 1 - smoothstep(.88, 1, progress)
+      const level = appear * fade
+      spirits.forEach((spirit, index) => {
+        if (level <= .02) {
+          bodies.hide(index); heads.hide(index); wings.hide(index * 2); wings.hide(index * 2 + 1)
+          for (let piece = 0; piece < trailPieces; piece += 1) trails.hide(index * trailPieces + piece)
+          return
+        }
+        position(spirit, progress, pointA)
+        position(spirit, Math.max(0, progress - .015), pointB)
+        heading.subVectors(pointA, pointB).setY(0)
+        if (heading.lengthSq() < 1e-8) heading.set(1, 0, 0)
+        heading.normalize()
+        // Плащ свисает вниз и назад, против хода.
+        pointC.copy(pointA).addScaledVector(heading, -.38).setY(pointA.y - .8)
+        bodies.stretch(index, pointA, pointC, .24, level)
+        // Голова и два крыла-языка, раскинутые в стороны.
+        heads.place(index, pointD.copy(pointA).setY(pointA.y + .12), .11, .13, .11, level)
+        for (let side = 0; side < 2; side += 1) {
+          const sign = side ? 1 : -1
+          pointE.set(-heading.z * sign, .35, heading.x * sign).normalize()
+          tilt.setFromUnitVectors(UP_AXIS, pointE)
+          const flap = .8 + .2 * Math.sin(progress * 30 + spirit.bob + side)
+          wingTurn.copy(tilt)
+          wings.place(index * 2 + side, pointD.copy(pointA).setY(pointA.y - .02), .12, .5 * flap, .06, level * .9, wingTurn)
+        }
+        // След: несколько звеньев по пройденной дуге.
+        for (let piece = 0; piece < trailPieces; piece += 1) {
+          const slot = index * trailPieces + piece
+          position(spirit, Math.max(0, progress - .02 * piece), pointB)
+          position(spirit, Math.max(0, progress - .02 * (piece + 1)), pointC)
+          pointB.y -= .1; pointC.y -= .1
+          trails.stretch(slot, pointC, pointB, .045 * (1 - piece / trailPieces), level * (1 - piece / trailPieces) ** 1.2)
+        }
+      })
+      bodies.commit(); heads.commit(); wings.commit(); trails.commit()
+      // Граница ауры на полу: проступает, когда стражи вышли на орбиту.
+      const edge = smoothstep(.15, .4, progress) * fade
+      borderMaterial.opacity = .55 * edge * (.85 + .15 * Math.sin(progress * 12))
+      border.visible = borderMaterial.opacity > .01
+      floorMaterial.opacity = .2 * edge
+      floor.visible = floorMaterial.opacity > .01
+      if (level > .04) lights.add(chest, '#ffe2a6', 1.8 * level, half * 2 + 1)
+      if (progress >= 1) lights.clear()
+    },
+    dispose() { dispose(group) },
+  }
+}
+
 /** Купол тьмы: полусфера, темнее к краю, с прозрачным сумраком сверху. */
 function darkShellGeometry(segments: number) {
   const geometry = new THREE.SphereGeometry(1, segments, Math.max(4, Math.floor(segments / 2)), 0, Math.PI * 2, 0, Math.PI / 2)
@@ -1540,4 +1875,7 @@ export const AREA_SHOWCASE: ShowcaseTable = {
   entangle: { kind: 'burst', create: (cue, actors, map) => cue.kind === 'burst' ? createEntangle(cue, actors, map) : null },
   'faerie-fire': { kind: 'burst', create: (cue, actors, map) => cue.kind === 'burst' ? createFaerieFire(cue, actors, map) : null },
   darkness: { kind: 'burst', create: (cue, actors, map) => cue.kind === 'burst' ? createDarkness(cue, actors, map) : null },
+  silence: { kind: 'burst', create: (cue, actors, map) => cue.kind === 'burst' ? createSilence(cue, actors, map) : null },
+  'wall-of-fire': { kind: 'burst', create: (cue, actors, map) => cue.kind === 'burst' ? createWallOfFire(cue, actors, map) : null },
+  'spirit-guardians': { kind: 'aura', create: (cue, actors, map) => cue.kind === 'aura' ? createSpiritGuardians(cue, actors, map) : null },
 }
