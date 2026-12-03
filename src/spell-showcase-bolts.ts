@@ -991,8 +991,8 @@ function createHealingWord(cue: ChannelCue, actors: readonly Actor[], map: Tacti
   const facing = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), forward)
   const level = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2)
 
-  const waveMaterial = material(additive(glow('#ffe7a6', 1.6), .85))
-  const flashMaterial = material(additive(glow('#ffe2a0', 1.05), .42))
+  const waveMaterial = material(additive(glow('#ffe0a0', 1.3), .75))
+  const flashMaterial = material(additive(glow('#ffd890', .95), .34))
   const rippleMaterial = material(additive(glow('#c8f5a8', 1.5), .8))
   const moteMaterial = material(additive(glow('#fff1b8', 2.2), 1))
   const floorMaterial = material(additive(glow('#e8d27a', 1.1), .5, { vertexColors: true }))
@@ -1037,14 +1037,14 @@ function createHealingWord(cue: ChannelCue, actors: readonly Actor[], map: Tacti
       }
       // У губ — короткое тёплое свечение слова.
       const say = mouth ? smoothstep(0, .06, progress) * (1 - smoothstep(.2, .32, progress)) : 0
-      if (say > .02 && mouth) flash.place(1, mouth, .07 * say, undefined, undefined, .6 * say)
+      if (say > .02 && mouth) flash.place(1, mouth, .05 * say, undefined, undefined, .4 * say)
       else flash.hide(1)
       // Короткая тёплая вспышка на груди цели.
       const bloom = (progress - arrival) / .3
       const flare = smoothstep(0, .12, bloom) * (1 - smoothstep(.55, 1, bloom))
       if (bloom > 0 && bloom < 1) {
         const swell = .45 + .55 * easeOutCubic(Math.min(1, bloom * 3))
-        flash.place(0, chest, .27 * swell, .36 * swell, .27 * swell, flare)
+        flash.place(0, chest, .23 * swell, .32 * swell, .23 * swell, flare)
       } else flash.hide(0)
       // По полу от ног расходятся две ряби.
       for (let k = 0; k < 2; k += 1) {
@@ -1068,8 +1068,8 @@ function createHealingWord(cue: ChannelCue, actors: readonly Actor[], map: Tacti
       if (warm > .02) floor.place(0, feet, .55, 1, .55, warm * (.5 + .5 * Math.exp(-Math.max(0, progress - arrival) * 4)))
       else floor.hide(0)
       waves.commit(); flash.commit(); ripples.commit(); motes.commit(); floor.commit()
-      if (waveLight > 0) lights.add(lightB, '#ffe2a0', 1.8, 3.5)
-      else if (say > .05 && mouth) lights.add(mouth, '#ffe2a0', 1.4 * say, 3)
+      if (waveLight > 0) lights.add(lightB, '#ffe2a0', 1.3, 3.5)
+      else if (say > .05 && mouth) lights.add(mouth, '#ffe2a0', 1 * say, 3)
       if (bloom > 0 && bloom < 1) lights.add(chest, '#ffe8b0', .6 + 2.4 * flare, 3.5)
       else if (warm > .05) lights.add(chest, '#ffe8b0', .8 * warm, 3)
     },
