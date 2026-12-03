@@ -321,7 +321,10 @@ test('3D chain lightning branches each secondary from the primary endpoint', asy
     spellId: 'eldritch-blast', school: 'evocation', chain: true, durationMs: 560, detail: 'minimal',
   }, chainActors, board)
   assert.ok(generic)
-  if (authored(generic)) {
+  if (showcase(generic)) {
+    // Образцовый «Мистический заряд» бьёт от заклинателя в каждую цель — по жгуту на цель.
+    assert.equal(generic.group.userData.beams, 3)
+  } else if (authored(generic)) {
     assertAuthoredVolume(generic, 'eldritch-blast')
   } else {
     generic.update(1)
@@ -667,6 +670,17 @@ test('нейтральное кольцо допустимо, вспышка и 
       const targetOutcomes = outcome === undefined ? undefined : { target: outcome }
       const effect = createSpellEffect3D({ ...cue, id, targetOutcomes }, actors, board)
       assert.ok(effect, id)
+      if (showcase(effect)) {
+        // Образцовый эффект: свет удара на цели — только по подтверждённому попаданию.
+        let struck = false
+        for (const phase of PHASES.filter((value) => value > .4)) {
+          effect.update(phase)
+          if (effect.group.userData.lights.some(({ x, z }) => x === 6.5 && z === 6.5)) struck = true
+        }
+        assert.equal(struck, outcome === 'hit' || outcome === 'critical', id)
+        effect.dispose()
+        continue
+      }
       if (authored(effect)) {
         assertAuthoredVolume(effect, id)
         effect.dispose()
@@ -934,7 +948,12 @@ test('эффект над крупным существом поднимаетс
     projectileCount: 1, durationMs: 520, detail: 'minimal',
   }, [ogre, { id: 'target', x: 8, y: 6 }], board)
   assert.ok(effect)
-  if (authored(effect)) {
+  if (showcase(effect)) {
+    // Образцовый снаряд набухает в руке: первая деталь — сгусток на высоте модели 2×2.
+    effect.update(.03)
+    const core = effect.group.children.find((child) => child.isInstancedMesh)
+    assert.ok(Math.abs(core.instanceMatrix.array[13] - (2 + 1.02)) < 1e-6, 'старт снаряда — от высоты модели 2×2, а не anchor-клетки')
+  } else if (authored(effect)) {
     assertAuthoredVolume(effect, 'ogre bolt')
   } else {
     effect.update(.08)
@@ -1086,6 +1105,15 @@ test('огненный шар: купол и вспышка растут быс�
     id: 'bolt-miss-path', kind: 'projectile', actorId: 'mage', targetIds: ['target'], spellId: 'fire-bolt', school: 'evocation',
     projectileCount: 1, durationMs: 520, detail: 'full', targetOutcomes: { target: 'miss' },
   }, actors, board)
+  if (showcase(miss)) {
+    // После прилёта у образцового промаха нет света удара.
+    for (const phase of PHASES.filter((value) => value > .5)) {
+      miss.update(phase)
+      assert.equal(miss.group.userData.lights.length, 0, 'у промаха нет вспышки попадания')
+    }
+    miss.dispose()
+    return
+  }
   if (authored(miss)) {
     assertAuthoredVolume(miss, 'fire-bolt miss')
     assert.equal(miss.group.userData.lights.length, 0, 'авторский промах не создаёт вспышку')

@@ -54,7 +54,7 @@ test('у пяти образцовых заклинаний свой эффек�
   }
   // Чужой вид такта остаётся прежнему пути.
   assert.equal(showcase.createShowcaseSpellEffect3D({ ...cue('cure-wounds'), kind: 'projectile', targetIds: ['ally'], projectileCount: 1 }, actors, board), null)
-  assert.equal(showcase.createShowcaseSpellEffect3D({ ...cue('magic-missile'), spellId: 'fire-bolt' }, actors, board), null)
+  assert.equal(showcase.createShowcaseSpellEffect3D({ ...cue('magic-missile'), spellId: 'ray-of-frost' }, actors, board), null)
 })
 
 test('эффект виден в полёте, ударе и остатке, числа конечны, к концу всё гаснет', () => {
