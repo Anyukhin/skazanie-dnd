@@ -265,6 +265,226 @@
       "url": "/assets/audio/combat/spell-wind-impact.ogg",
       "durationMs": 900,
       "sourceId": "oga-various-sfx-cc0"
+    },
+    "action-ui-click-1": {
+      "url": "/assets/audio/actions/action-ui-click-1.ogg",
+      "durationMs": 100,
+      "sourceId": "kenney-interface-sounds-cc0"
+    },
+    "action-ui-click-2": {
+      "url": "/assets/audio/actions/action-ui-click-2.ogg",
+      "durationMs": 94,
+      "sourceId": "kenney-ui-audio-cc0"
+    },
+    "action-ui-click-3": {
+      "url": "/assets/audio/actions/action-ui-click-3.ogg",
+      "durationMs": 86,
+      "sourceId": "kenney-ui-audio-cc0"
+    },
+    "action-ui-tab-1": {
+      "url": "/assets/audio/actions/action-ui-tab-1.ogg",
+      "durationMs": 43,
+      "sourceId": "kenney-interface-sounds-cc0"
+    },
+    "action-ui-tab-2": {
+      "url": "/assets/audio/actions/action-ui-tab-2.ogg",
+      "durationMs": 62,
+      "sourceId": "kenney-interface-sounds-cc0"
+    },
+    "action-ui-confirm-1": {
+      "url": "/assets/audio/actions/action-ui-confirm-1.ogg",
+      "durationMs": 290,
+      "sourceId": "kenney-interface-sounds-cc0"
+    },
+    "action-ui-confirm-2": {
+      "url": "/assets/audio/actions/action-ui-confirm-2.ogg",
+      "durationMs": 322,
+      "sourceId": "kenney-interface-sounds-cc0"
+    },
+    "action-ui-deny-1": {
+      "url": "/assets/audio/actions/action-ui-deny-1.ogg",
+      "durationMs": 107,
+      "sourceId": "kenney-interface-sounds-cc0"
+    },
+    "action-ui-deny-2": {
+      "url": "/assets/audio/actions/action-ui-deny-2.ogg",
+      "durationMs": 139,
+      "sourceId": "kenney-interface-sounds-cc0"
+    },
+    "action-dice-roll-1": {
+      "url": "/assets/audio/actions/action-dice-roll-1.ogg",
+      "durationMs": 374,
+      "sourceId": "kenney-casino-audio-cc0"
+    },
+    "action-dice-roll-2": {
+      "url": "/assets/audio/actions/action-dice-roll-2.ogg",
+      "durationMs": 640,
+      "sourceId": "kenney-casino-audio-cc0"
+    },
+    "action-dice-roll-3": {
+      "url": "/assets/audio/actions/action-dice-roll-3.ogg",
+      "durationMs": 433,
+      "sourceId": "kenney-casino-audio-cc0"
+    },
+    "action-turn-start-1": {
+      "url": "/assets/audio/actions/action-turn-start-1.ogg",
+      "durationMs": 123,
+      "sourceId": "kenney-interface-sounds-cc0"
+    },
+    "action-step-1": {
+      "url": "/assets/audio/actions/action-step-1.ogg",
+      "durationMs": 234,
+      "sourceId": "kenney-rpg-audio-cc0"
+    },
+    "action-step-2": {
+      "url": "/assets/audio/actions/action-step-2.ogg",
+      "durationMs": 276,
+      "sourceId": "kenney-rpg-audio-cc0"
+    },
+    "action-step-3": {
+      "url": "/assets/audio/actions/action-step-3.ogg",
+      "durationMs": 242,
+      "sourceId": "kenney-rpg-audio-cc0"
+    },
+    "action-step-4": {
+      "url": "/assets/audio/actions/action-step-4.ogg",
+      "durationMs": 256,
+      "sourceId": "kenney-rpg-audio-cc0"
+    },
+    "action-step-earth-1": {
+      "url": "/assets/audio/actions/action-step-earth-1.ogg",
+      "durationMs": 272,
+      "sourceId": "kenney-rpg-audio-cc0"
+    },
+    "action-step-earth-2": {
+      "url": "/assets/audio/actions/action-step-earth-2.ogg",
+      "durationMs": 242,
+      "sourceId": "kenney-rpg-audio-cc0"
+    },
+    "action-step-earth-3": {
+      "url": "/assets/audio/actions/action-step-earth-3.ogg",
+      "durationMs": 256,
+      "sourceId": "kenney-rpg-audio-cc0"
+    },
+    "action-step-stone-1": {
+      "url": "/assets/audio/actions/action-step-stone-1.ogg",
+      "durationMs": 106,
+      "sourceId": "kenney-impact-sounds-cc0"
+    },
+    "action-step-stone-2": {
+      "url": "/assets/audio/actions/action-step-stone-2.ogg",
+      "durationMs": 108,
+      "sourceId": "kenney-impact-sounds-cc0"
+    },
+    "action-step-stone-3": {
+      "url": "/assets/audio/actions/action-step-stone-3.ogg",
+      "durationMs": 113,
+      "sourceId": "kenney-impact-sounds-cc0"
+    },
+    "action-step-stone-4": {
+      "url": "/assets/audio/actions/action-step-stone-4.ogg",
+      "durationMs": 110,
+      "sourceId": "kenney-impact-sounds-cc0"
+    },
+    "action-step-wood-1": {
+      "url": "/assets/audio/actions/action-step-wood-1.ogg",
+      "durationMs": 274,
+      "sourceId": "kenney-impact-sounds-cc0"
+    },
+    "action-step-wood-2": {
+      "url": "/assets/audio/actions/action-step-wood-2.ogg",
+      "durationMs": 252,
+      "sourceId": "kenney-impact-sounds-cc0"
+    },
+    "action-step-wood-3": {
+      "url": "/assets/audio/actions/action-step-wood-3.ogg",
+      "durationMs": 251,
+      "sourceId": "kenney-impact-sounds-cc0"
+    },
+    "action-step-wood-4": {
+      "url": "/assets/audio/actions/action-step-wood-4.ogg",
+      "durationMs": 252,
+      "sourceId": "kenney-impact-sounds-cc0"
+    },
+    "action-step-grass-1": {
+      "url": "/assets/audio/actions/action-step-grass-1.ogg",
+      "durationMs": 778,
+      "sourceId": "kenney-impact-sounds-cc0"
+    },
+    "action-step-grass-2": {
+      "url": "/assets/audio/actions/action-step-grass-2.ogg",
+      "durationMs": 674,
+      "sourceId": "kenney-impact-sounds-cc0"
+    },
+    "action-step-grass-3": {
+      "url": "/assets/audio/actions/action-step-grass-3.ogg",
+      "durationMs": 692,
+      "sourceId": "kenney-impact-sounds-cc0"
+    },
+    "action-step-grass-4": {
+      "url": "/assets/audio/actions/action-step-grass-4.ogg",
+      "durationMs": 669,
+      "sourceId": "kenney-impact-sounds-cc0"
+    },
+    "action-door-open-1": {
+      "url": "/assets/audio/actions/action-door-open-1.ogg",
+      "durationMs": 919,
+      "sourceId": "kenney-rpg-audio-cc0"
+    },
+    "action-door-open-2": {
+      "url": "/assets/audio/actions/action-door-open-2.ogg",
+      "durationMs": 1413,
+      "sourceId": "kenney-rpg-audio-cc0"
+    },
+    "action-door-close-1": {
+      "url": "/assets/audio/actions/action-door-close-1.ogg",
+      "durationMs": 672,
+      "sourceId": "kenney-rpg-audio-cc0"
+    },
+    "action-door-close-2": {
+      "url": "/assets/audio/actions/action-door-close-2.ogg",
+      "durationMs": 603,
+      "sourceId": "kenney-rpg-audio-cc0"
+    },
+    "action-door-unlock-1": {
+      "url": "/assets/audio/actions/action-door-unlock-1.ogg",
+      "durationMs": 261,
+      "sourceId": "kenney-rpg-audio-cc0"
+    },
+    "action-chest-open-1": {
+      "url": "/assets/audio/actions/action-chest-open-1.ogg",
+      "durationMs": 598,
+      "sourceId": "kenney-rpg-audio-cc0"
+    },
+    "action-chest-open-2": {
+      "url": "/assets/audio/actions/action-chest-open-2.ogg",
+      "durationMs": 820,
+      "sourceId": "kenney-rpg-audio-cc0"
+    },
+    "action-loot-take-1": {
+      "url": "/assets/audio/actions/action-loot-take-1.ogg",
+      "durationMs": 792,
+      "sourceId": "kenney-rpg-audio-cc0"
+    },
+    "action-loot-take-2": {
+      "url": "/assets/audio/actions/action-loot-take-2.ogg",
+      "durationMs": 314,
+      "sourceId": "kenney-rpg-audio-cc0"
+    },
+    "action-loot-take-3": {
+      "url": "/assets/audio/actions/action-loot-take-3.ogg",
+      "durationMs": 296,
+      "sourceId": "kenney-rpg-audio-cc0"
+    },
+    "action-death-fall-1": {
+      "url": "/assets/audio/actions/action-death-fall-1.ogg",
+      "durationMs": 530,
+      "sourceId": "kenney-impact-sounds-cc0"
+    },
+    "action-death-fall-2": {
+      "url": "/assets/audio/actions/action-death-fall-2.ogg",
+      "durationMs": 544,
+      "sourceId": "kenney-impact-sounds-cc0"
     }
   },
   "profiles": {
@@ -1060,5 +1280,85 @@
         "spell-force-impact"
       ]
     }
+  },
+  "actions": {
+    "ui:click": [
+      "action-ui-click-1",
+      "action-ui-click-2",
+      "action-ui-click-3"
+    ],
+    "ui:tab": [
+      "action-ui-tab-1",
+      "action-ui-tab-2"
+    ],
+    "ui:confirm": [
+      "action-ui-confirm-1",
+      "action-ui-confirm-2"
+    ],
+    "ui:deny": [
+      "action-ui-deny-1",
+      "action-ui-deny-2"
+    ],
+    "dice:roll": [
+      "action-dice-roll-1",
+      "action-dice-roll-2",
+      "action-dice-roll-3"
+    ],
+    "turn:start": [
+      "action-turn-start-1"
+    ],
+    "step": [
+      "action-step-1",
+      "action-step-2",
+      "action-step-3",
+      "action-step-4"
+    ],
+    "step:earth": [
+      "action-step-earth-1",
+      "action-step-earth-2",
+      "action-step-earth-3"
+    ],
+    "step:stone": [
+      "action-step-stone-1",
+      "action-step-stone-2",
+      "action-step-stone-3",
+      "action-step-stone-4"
+    ],
+    "step:wood": [
+      "action-step-wood-1",
+      "action-step-wood-2",
+      "action-step-wood-3",
+      "action-step-wood-4"
+    ],
+    "step:grass": [
+      "action-step-grass-1",
+      "action-step-grass-2",
+      "action-step-grass-3",
+      "action-step-grass-4"
+    ],
+    "door:open": [
+      "action-door-open-1",
+      "action-door-open-2"
+    ],
+    "door:close": [
+      "action-door-close-1",
+      "action-door-close-2"
+    ],
+    "door:unlock": [
+      "action-door-unlock-1"
+    ],
+    "chest:open": [
+      "action-chest-open-1",
+      "action-chest-open-2"
+    ],
+    "loot:take": [
+      "action-loot-take-1",
+      "action-loot-take-2",
+      "action-loot-take-3"
+    ],
+    "death:fall": [
+      "action-death-fall-1",
+      "action-death-fall-2"
+    ]
   }
 }

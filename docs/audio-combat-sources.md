@@ -13,8 +13,11 @@
 | --- | --- | --- | --- |
 | `oga-jc-fantasy-sfx-vol1-ccby4` | [JC Sounds — Fantasy SFX Pack Vol 1](https://opengameart.org/content/jc-sounds-fantasy-sfx-pack-vol-1), автор JC Sounds | CC BY 4.0 | Огонь, лёд, электричество, лечение, некротика, щит, телепортация, меч, лук |
 | `kenney-sci-fi-sounds-cc0` | [Kenney Sci-fi Sounds](https://kenney.nl/assets/sci-fi-sounds) | CC0 | Кислота и силовое поле |
-| `kenney-impact-sounds-cc0` | [Kenney Impact Sounds](https://kenney.nl/assets/impact-sounds) | CC0 | Удар, безоружный бой, металлическое попадание |
-| `kenney-rpg-audio-cc0` | [Kenney RPG Audio](https://kenney.nl/assets/rpg-audio) | CC0 | Тканевый rustle для сети |
+| `kenney-impact-sounds-cc0` | [Kenney Impact Sounds](https://kenney.nl/assets/impact-sounds) | CC0 | Удар, безоружный бой, металлическое попадание; шаги по камню, дереву и траве, падение тела (звуки действий) |
+| `kenney-rpg-audio-cc0` | [Kenney RPG Audio](https://kenney.nl/assets/rpg-audio) | CC0 | Тканевый rustle для сети; шаги, двери, засов, скрип крышки, монеты (звуки действий) |
+| `kenney-interface-sounds-cc0` | [Kenney Interface Sounds](https://kenney.nl/assets/interface-sounds) | CC0 | Щелчки, вкладки, подтверждение, отказ, сигнал своего хода |
+| `kenney-ui-audio-cc0` | [Kenney UI Audio](https://kenney.nl/assets/ui-audio) | CC0 | Два варианта щелчка кнопки |
+| `kenney-casino-audio-cc0` | [Kenney Casino Audio](https://kenney.nl/assets/casino-audio) | CC0 | Бросок кости |
 | `oga-various-sfx-cc0` | [Various Sound Effects](https://opengameart.org/content/various-sound-effects-0), автор Spring Spring | CC0 | Гром, взрыв, яд, вода, ветер, рой, копьё, бросок, камень для пращи, записанный выстрел и промах |
 | `oga-earth-element-cc0` | [Earth Element Magic Spell](https://opengameart.org/content/earth-element-magic-spell), автор qubodup | CC0 | Земля |
 | `oga-fantasy-magic-cc0` | [Fantasy Magic Spell](https://opengameart.org/content/fantasy-magic-spell), автор Almitory | CC0 | Психический импульс |
@@ -79,9 +82,9 @@ radiant/healing). Это не один общий beep: фазы и матери
 
 Молчат по-прежнему события без записи: наложение состояния, урон вне реплики
 заклинания или удара (ловушки, падение). Смерть, шаги и прочие действия
-получили код (раздел ниже), но не записи.
+звучат записями раздела ниже.
 
-## Звуки действий (код с 2026-12-04, записей пока нет)
+## Звуки действий (с 2026-12-04)
 
 Этап Д1 `docs/vision-plan.md`. Тот же движок `src/combat-audio.ts` — общая
 шина, лимит голосов, mute и громкость «Звуки боя»; нового проигрывателя и
@@ -124,36 +127,39 @@ radiant/healing). Это не один общий beep: фазы и матери
 команда; панорамы у них нет (центр). Перемена при смене места или этажа, дверь,
 впервые показанная туманом, и новый контейнер не звучат.
 
-**Нужные записи.** Конвейер тот же: OGG моно 44,1 кГц, −18 LUFS, права в
-`data/asset-rights.json`. Имена файлов наборов указаны как ожидаемые — сверить
-при загрузке.
+**Записи (с 2026-12-04).** 44 клипа в `public/assets/audio/actions/`, все из наборов
+Kenney (CC0), скачанных со страниц `kenney.nl/assets/<набор>` 4 декабря 2026
+с согласия владельца. Обработка FFmpeg: сведение в моно, 44,1 кГц, срез
+начальной тишины (порог −55 дБ), пик приведён к −2 дБFS, OGG Vorbis `-q:a 5`.
+`loudnorm` здесь не применяется: записи длятся 0,04–1,4 с, а интегральную
+громкость EBU R128 на таком отрезке измерить нельзя; иерархию задают уровни
+семейств выше. Синтеза и склейки нет — каждая запись соответствует одному
+исходному файлу.
 
-| Ключ | Вариантов | Какая запись подойдёт |
-| --- | --- | --- |
-| `ui:click` | 3 | короткий сухой щелчок, Kenney Interface Sounds (`click_*`, `select_*`) |
-| `ui:tab` | 2 | мягкое перелистывание или щелчок другого тембра, Kenney Interface Sounds / RPG Audio (`bookFlip*`) |
-| `ui:confirm` | 2 | короткое подтверждение, Kenney Interface Sounds (`confirmation_*`) |
-| `ui:deny` | 2 | короткий отказ, Kenney Interface Sounds (`error_*`) |
-| `dice:roll` | 3 | кость по столу, Kenney Casino Audio (бросок костей) |
-| `turn:start` | 1 | заметный, но не громкий сигнал: металлический `metalLatch` или колокольчик, Kenney RPG Audio / Interface Sounds |
-| `step` | 4 | общий шаг, Kenney RPG Audio (`footstep0*`) — запасной для всех материалов |
-| `step:stone` | 4 | Kenney Impact Sounds (`footstep_concrete_*`) |
-| `step:wood` | 4 | Kenney Impact Sounds (`footstep_wood_*`) |
-| `step:grass` | 4 | Kenney Impact Sounds (`footstep_grass_*`) |
-| `step:earth` | 3 | Kenney Impact Sounds (`footstep_carpet_*` как глухой грунт) или `footstep_snow_*` |
-| `step:sand`, `step:metal`, `step:ice`, `step:rubble`, `step:mud` | 0–3 | необязательны: без записи звучат запасным (земля, камень, вода) |
-| `step:water` | 3 | плеск шага; в наборах Kenney, вероятно, нет — запасной `step` |
-| `door:open` | 2 | Kenney RPG Audio (`doorOpen_*`, `creak*`) |
-| `door:close` | 2 | Kenney RPG Audio (`doorClose_*`) |
-| `door:unlock` | 1 | щелчок замка, Kenney RPG Audio (`metalLatch`) |
-| `door:break` | 1 | треск дерева, Kenney Impact Sounds (`impactPlank_*`); без записи — `door:open` |
-| `chest:open` | 2 | скрип крышки, Kenney RPG Audio (`creak*`) |
-| `loot:take` | 3 | монеты и ткань, Kenney RPG Audio (`handleCoins*`, `cloth*`, `dropLeather`) |
-| `death:fall` | 2 | глухое падение тела, Kenney Impact Sounds (`impactSoft_heavy_*`) или RPG Audio (`dropLeather`) |
+| Ключ | Вариантов | Набор Kenney и исходные файлы |
+| --- | ---: | --- |
+| `ui:click` | 3 | Interface Sounds, UI Audio: `click_001`, `click1`, `click3` |
+| `ui:tab` | 2 | Interface Sounds: `select_001`, `select_007` |
+| `ui:confirm` | 2 | Interface Sounds: `confirmation_001`, `confirmation_003` |
+| `ui:deny` | 2 | Interface Sounds: `error_004`, `error_008` |
+| `dice:roll` | 3 | Casino Audio: `die-throw-1`, `die-throw-2`, `die-throw-4` |
+| `turn:start` | 1 | Interface Sounds: `bong_001` |
+| `step` | 4 | RPG Audio: `footstep00`, `footstep01`, `footstep02`, `footstep03` |
+| `step:earth` | 3 | RPG Audio: `footstep05`, `footstep06`, `footstep07` |
+| `step:stone` | 4 | Impact Sounds: `footstep_concrete_000`, `footstep_concrete_001`, `footstep_concrete_002`, `footstep_concrete_003` |
+| `step:wood` | 4 | Impact Sounds: `footstep_wood_000`, `footstep_wood_001`, `footstep_wood_002`, `footstep_wood_003` |
+| `step:grass` | 4 | Impact Sounds: `footstep_grass_000`, `footstep_grass_001`, `footstep_grass_002`, `footstep_grass_003` |
+| `door:open` | 2 | RPG Audio: `doorOpen_1`, `doorOpen_2` |
+| `door:close` | 2 | RPG Audio: `doorClose_1`, `doorClose_2` |
+| `door:unlock` | 1 | RPG Audio: `metalLatch` |
+| `chest:open` | 2 | RPG Audio: `creak1`, `creak2` |
+| `loot:take` | 3 | RPG Audio: `handleCoins`, `handleCoins2`, `handleSmallLeather` |
+| `death:fall` | 2 | Impact Sounds: `impactSoft_heavy_000`, `impactSoft_heavy_003` |
 
-Когда записи появятся, тест «Ни один клип manifest не висит без профиля» в
-`test/combat-audio.test.mjs` должен учитывать и раздел `actions`: клипы
-действий иначе считаются висящими.
+Без своей записи остаются `step:sand`, `step:metal`, `step:ice`,
+`step:rubble`, `step:mud`, `step:water` и `door:break`: в наборах нет
+плеска и треска двери, они звучат запасным ключом семейства. Записи на слух
+владельцем ещё не приняты.
 
 ## Автоматическая проверка
 
