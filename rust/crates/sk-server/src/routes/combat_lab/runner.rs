@@ -235,7 +235,7 @@ fn sequence(prefix: &'static str) -> impl FnMut() -> String {
 
 fn engine(seed: u32, rolls: Rc<RefCell<Vec<Value>>>) -> RefCell<RulesEngine> {
     let dice = DiceService::new(LabRng { state: seed, rolls }, Box::new(sequence("roll")), Box::new(|| NOW.to_string()));
-    RefCell::new(RulesEngine::new(Box::new(ServiceDice::new(dice))).with_terrain_marks())
+    RefCell::new(RulesEngine::new(Box::new(ServiceDice::new(dice))))
 }
 
 fn store() -> StoreResult<EventStore> {
