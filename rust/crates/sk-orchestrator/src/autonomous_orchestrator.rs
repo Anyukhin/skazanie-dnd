@@ -164,6 +164,21 @@ impl OrchestratorError {
     }
 }
 
+/// Убрать из перехода случайную встречу дороги, которой негде встать:
+/// команды `CreateEncounter` и `StartCombat` уходят, а путь (`TravelResolved`)
+/// помечается `random_encounter: false` и `encounter_skipped`. `false` — у
+/// перехода не было случайной встречи, убирать нечего.
+fn drop_travel_encounter(commands: &mut Vec<Value>, travel: &mut Option<Value>) -> bool {
+    let Some(Value::Object(planned)) = travel.as_mut() else { return false };
+    if !js::truthy(planned.get("random_encounter")) {
+        return false;
+    }
+    planned.insert("random_encounter".into(), Value::Bool(false));
+    planned.insert("encounter_skipped".into(), Value::String("no_safe_placement".into()));
+    commands.retain(|command| !matches!(command.get("command_type").and_then(Value::as_str), Some("CreateEncounter" | "StartCombat")));
+    true
+}
+
 impl std::fmt::Display for OrchestratorError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(formatter, "{}: {}", self.name(), self.message())
@@ -1942,7 +1957,19 @@ impl AutonomousCampaignOrchestrator {
             return Ok(json!({ "intent": intent, "authorization": authorization, "results": results, "pending_party_decision": true, "state": loaded.state, "state_version": loaded.state_version, "admin_commands": 0 }));
         }
         if !commands.is_empty() {
-            results.push(self.run(campaign_id, &format!("{key}:commands"), &commands)?);
+            let ran = match self.run(campaign_id, &format!("{key}:commands"), &commands) {
+                // Случайной встрече дороги негде встать на карте нового места
+                // (все свободные клетки у отряда или за дверями): переход идёт
+                // без неё, а не отказывает. Иначе тот же сид встречи отвергал
+                // бы подтверждённый переход на каждом шаге Режиссёра, и сюжет
+                // вставал (стенд В1, «Пояс Непогашенной Звезды»). Пропуск
+                // записан в `TravelResolved` (`encounter_skipped`).
+                Err(error) if error.code() == Some("NO_SAFE_PLACEMENT_CELLS") && drop_travel_encounter(&mut commands, &mut travel) => {
+                    self.run(campaign_id, &format!("{key}:commands"), &commands)
+                }
+                other => other,
+            };
+            results.push(ran?);
         }
         let source_events: Vec<Value> = results.iter().flat_map(|result| list(result.get("events")).iter().cloned()).collect();
         if let Some(resolution) = self.resolve_triggered_quests(campaign_id, &key, &source_events)? {
@@ -3977,4 +4004,32 @@ fn unchanged_first(reply: &Value) -> Value {
         }
     }
     Value::Object(next)
+}
+
+#[cfg(test)]
+mod travel_encounter_tests {
+    use serde_json::json;
+
+    #[test]
+    fn unplaceable_travel_encounter_is_dropped_from_the_transition() {
+        let mut commands = vec![
+            json!({ "command_type": "AdvanceTime", "amount": 60 }),
+            json!({ "command_type": "AdvanceScene", "scene_args": {} }),
+            json!({ "command_type": "CreateEncounter", "theme": "wilderness" }),
+            json!({ "command_type": "StartCombat", "server_authoritative": true }),
+        ];
+        let mut travel = Some(json!({ "travel_id": "t", "random_encounter": true, "encounter": { "theme": "wilderness" } }));
+        assert!(super::drop_travel_encounter(&mut commands, &mut travel));
+        let kinds: Vec<&str> = commands.iter().map(|command| command["command_type"].as_str().unwrap_or_default()).collect();
+        assert_eq!(kinds, ["AdvanceTime", "AdvanceScene"]);
+        let travel = travel.expect("путь");
+        assert_eq!(travel["random_encounter"], json!(false));
+        assert_eq!(travel["encounter_skipped"], json!("no_safe_placement"));
+        // Без случайной встречи отказ размещения — прежний отказ, а не пропуск.
+        let mut quiet = Some(json!({ "travel_id": "t", "random_encounter": false }));
+        let mut kept = commands.clone();
+        assert!(!super::drop_travel_encounter(&mut kept, &mut quiet));
+        assert!(!super::drop_travel_encounter(&mut kept, &mut None));
+        assert_eq!(kept, commands);
+    }
 }
