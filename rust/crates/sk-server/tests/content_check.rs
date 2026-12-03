@@ -16,6 +16,7 @@ fn real_data_passes_every_catalog_check() {
     let files: Vec<&str> = catalogs().iter().flat_map(|catalog| catalog.files.iter().copied()).collect();
     for file in [
         "data/campaign-scenarios-v1.json",
+        "data/scenario-skeletons-v1.json",
         "data/campaign-dialogues-v1.json",
         "data/authored-location-maps-v1.json",
         "data/campaign-worlds-v1.json",

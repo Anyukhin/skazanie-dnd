@@ -762,6 +762,18 @@ fn validate_scenario(scenario: &Value) -> Result<(), String> {
     Ok(())
 }
 
+/// Проверка одной записи сценария — та же, что у каталога: сценарий,
+/// собранный по сиду ([`crate::scenario_builder`]), проходит её без
+/// послаблений.
+pub fn validate_campaign_scenario(scenario: &Value) -> Result<(), String> {
+    validate_scenario(scenario)
+}
+
+/// Тема встречи из словаря сборщика встреч.
+pub(crate) fn encounter_theme_known(theme: &str) -> bool {
+    ENCOUNTER_THEMES.contains(&theme)
+}
+
 /// Разбор каталога сценариев: версия схемы, проверка каждой записи, по одному
 /// сценарию на мир.
 fn load_scenarios(raw: &Value) -> Result<Vec<Value>, String> {

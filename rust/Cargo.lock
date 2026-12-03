@@ -2094,7 +2094,9 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "sk-combat-base",
  "sk-core",
+ "sk-heroes",
  "sk-items",
 ]
 
@@ -2135,6 +2137,7 @@ dependencies = [
  "sk-economy",
  "sk-encounters",
  "sk-geometry",
+ "sk-heroes",
  "sk-infra",
  "sk-items",
  "sk-map-core",

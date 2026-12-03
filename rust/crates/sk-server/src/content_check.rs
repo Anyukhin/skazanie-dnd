@@ -21,7 +21,7 @@ use std::path::PathBuf;
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
-use serde_json::json;
+use serde_json::{json, Value};
 use sk_core::content::{ContentError, ContentResult};
 
 /// Каталог для общей проверки: подпись, файлы от корня репозитория и проверка.
@@ -77,6 +77,50 @@ fn rule_packs() -> ContentResult<()> {
     Ok(())
 }
 
+/// Скелеты сюжетов (этап В1): каталог разбирается, и каждый скелет с
+/// каждым своим противником собирается в каждом мире без авторского
+/// сценария — для отряда первого и десятого уровня. Сценарий проходит
+/// проверку каталога сценариев, лист противника — проверку авторского листа
+/// NPC. Отказ называет мир, скелет и противника.
+fn scenario_skeletons() -> ContentResult<()> {
+    use sk_scenario::scenario_builder::{build_generated_scenario_with, check_skeleton_catalog, skeleton_boss_monsters, skeleton_ids, BuildChoice, ScenarioBuildInput, WorldNpc, SKELETON_CATALOG_FILE};
+    check_skeleton_catalog()?;
+    let worlds = sk_world_time::world_template_catalog::list_world_templates().map_err(|error| ContentError::new(SKELETON_CATALOG_FILE, error.message))?;
+    for preview in worlds {
+        let id = preview.get("id").cloned().unwrap_or(Value::Null);
+        if sk_scenario::campaign_scenario::scenario_for_world_template(id.as_str().unwrap_or_default()).is_some() {
+            continue;
+        }
+        let world = sk_world_time::world_template_catalog::get_world_template(Some(&id)).map_err(|error| ContentError::new(SKELETON_CATALOG_FILE, error.message))?;
+        let scene = &world["opening"]["scene"];
+        let start = scene["locationId"].as_str().or_else(|| scene["location_id"].as_str()).unwrap_or_default().to_string();
+        let npcs: Vec<WorldNpc> = world["opening"]["npcs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .enumerate()
+            .map(|(index, npc)| WorldNpc { id: npc["id"].as_str().map(str::to_string).unwrap_or_else(|| format!("npc-check-{}", index + 1)), location_id: npc["location_id"].as_str().unwrap_or_default().to_string() })
+            .collect();
+        for skeleton in skeleton_ids() {
+            for boss in skeleton_boss_monsters(&skeleton) {
+                for level in [1, 10] {
+                    let record = format!("{}/{skeleton}/{boss}/{level}", js_id(&id));
+                    let input = ScenarioBuildInput { template: &world, seed: "content-check", start_location_id: &start, party_level: level, world_npcs: &npcs };
+                    let built = build_generated_scenario_with(&input, BuildChoice { skeleton: Some(&skeleton), boss: Some(&boss) })
+                        .map_err(|message| ContentError::at(SKELETON_CATALOG_FILE, record.clone(), message))?;
+                    sk_heroes::authored_npc::normalize_authored_npc_mechanics(built.boss_npc.get("mechanics"))
+                        .map_err(|error| ContentError::at(SKELETON_CATALOG_FILE, record, error.message))?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn js_id(value: &Value) -> String {
+    value.as_str().unwrap_or_default().to_string()
+}
+
 /// Все каталоги, которые читает сервер.
 pub fn catalogs() -> Vec<Catalog> {
     use sk_ruleset::{backgrounds, character_creation_catalog, character_progression};
@@ -85,6 +129,8 @@ pub fn catalogs() -> Vec<Catalog> {
         // План Асстохана, 5.4: существа таблиц встреч мест — в бестиарии,
         // исполнимы в бою и не запрещённого сценарием типа.
         Catalog { name: "встречи мест", files: &[sk_scenario::campaign_scenario::SCENARIO_CATALOG_FILE, "data/compendia/dnd_5e_2014/monsters.json"], check: sk_rules::combat::place_encounter::check_place_encounter_tables },
+        // Этап В1: сценарий по сиду для мира без авторского сценария.
+        Catalog { name: "скелеты сюжетов", files: &[sk_scenario::scenario_builder::SKELETON_CATALOG_FILE, sk_world_time::world_template_catalog::WORLD_TEMPLATE_CATALOG_FILE], check: scenario_skeletons },
         Catalog { name: "диалоги", files: &[sk_story::campaign_dialogues::DIALOGUES_FILE], check: sk_story::campaign_dialogues::check_dialogue_catalog },
         Catalog { name: "карты мест", files: &[sk_map_core::authored_location_maps::AUTHORED_LOCATION_MAP_CATALOG_FILE], check: sk_map_core::authored_location_maps::check_authored_location_map_catalog },
         Catalog { name: "миры", files: &[sk_world_time::world_template_catalog::WORLD_TEMPLATE_CATALOG_FILE], check: sk_world_time::world_template_catalog::check_world_template_catalog },

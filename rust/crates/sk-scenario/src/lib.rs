@@ -16,6 +16,9 @@ pub mod line_words;
 pub mod party_exit_intent;
 // Решение владельца Р11: мирные сюжетные лица — нападение, а не бой.
 pub mod protected_npcs;
+// Этап В1: сценарий по сиду для мира без авторского сценария.
+pub mod scenario_boss;
+pub mod scenario_builder;
 pub mod scenario_epilogue;
 pub mod scenario_lines;
 mod util;
