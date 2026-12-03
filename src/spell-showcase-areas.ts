@@ -20,7 +20,7 @@ import * as THREE from 'three'
 import { effectLightRig, visualPoint } from './board3d-spell-effects'
 import { terrainHeightAt } from './board3d-terrain'
 import {
-  clamp01, smoothstep, easeOutCubic, noise, signed, pointA, pointB, pointC, glow, additive, resources, batch, rodGeometry, softDiscGeometry,
+  clamp01, smoothstep, easeOutCubic, noise, signed, pointA, pointB, pointC, glow, additive, resources, batch, rodGeometry, softDiscGeometry, flameGeometry, columnGeometry,
   actorFor, visible, detailOf, byDetail, openCells, spread,
   type Actor, type Effect, type BurstCue, type ShowcaseTable,
 } from './spell-showcase-kit'
@@ -72,6 +72,15 @@ function areaTargets(cue: BurstCue, actors: readonly Actor[], map: TacticalMap):
     if (!actor || !visible(map, actor) || outcome === 'miss' || outcome === 'blocked') return []
     return [{ feet: visualPoint(map, actor, actor, .02), chest: visualPoint(map, actor, actor, .8), seed: noise(index * 4.7 + 1.3) }]
   })
+}
+
+/**
+ * Тень: вычитающее смешение — затемняет то, что за ней, на цвет × вершинный
+ * цвет × непрозрачность. Мягкое пятно с таким материалом — тёмное облако или
+ * сумрак без чёрного края.
+ */
+function shade(color: THREE.ColorRepresentation, opacity: number) {
+  return new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.SubtractiveBlending, premultipliedAlpha: true, depthWrite: false, vertexColors: true })
 }
 
 /** Плоское кольцо на полу: светится середина полосы, края гаснут. */
@@ -455,6 +464,401 @@ function createShatter(cue: BurstCue, actors: readonly Actor[], map: TacticalMap
   }
 }
 
+// ---------------------------------------------------------------------------
+// Небесный огонь
+// ---------------------------------------------------------------------------
+
+function createFlameStrike(cue: BurstCue, actors: readonly Actor[], map: TacticalMap): Effect | null {
+  const area = areaOf(cue, actors, map)
+  if (!area || !visible(map, { x: area.center.x, y: area.center.z })) return null
+  const detail = detailOf(cue)
+  const { track, material, dispose } = resources()
+  const group = new THREE.Group()
+  const lights = effectLightRig(group, detail)
+  const ground = area.center.y
+  const reach = Math.max(1.2, area.radius - .15)
+  const sky = 5.2
+  const columnRadius = Math.min(1.25, .3 + reach * .32)
+  const segments = byDetail(detail, 20, 14, 10)
+
+  const outerMaterial = material(additive(glow('#ff6a1e', 1.3), .55, { vertexColors: true, side: THREE.DoubleSide }))
+  const coreMaterial = material(additive(glow('#fff1c4', 1.6), .6, { vertexColors: true, side: THREE.DoubleSide }))
+  const crownMaterial = material(additive(glow('#ffe7a6', 1.3), .6, { vertexColors: true }))
+  const ringMaterial = material(additive(glow('#ff9a3c', 1.5), .85, { vertexColors: true }))
+  const sheetMaterial = material(additive(glow('#ff5a1a', 1), .5, { vertexColors: true }))
+  const tongueMaterial = material(additive(glow('#ffa040', 1.1), .5, { vertexColors: true, side: THREE.DoubleSide }))
+  const smoulderMaterial = material(additive(glow('#ff5a1a', 1.2), .8, { vertexColors: true }))
+  const emberMaterial = material(additive(glow('#ffb04a', 2.6), 1))
+  const column = new THREE.Mesh(track(columnGeometry(1, .8, 1, segments)), outerMaterial)
+  const core = new THREE.Mesh(track(columnGeometry(1, .7, 1, segments)), coreMaterial)
+  // Венец света в небе: из него падает огонь — это не взрыв на земле, а удар сверху.
+  const disc = track(softDiscGeometry(byDetail(detail, 20, 14, 10)))
+  const crown = new THREE.Mesh(disc, crownMaterial)
+  crown.position.copy(area.center).setY(ground + sky)
+  const ring = new THREE.Mesh(track(bandGeometry(.3, byDetail(detail, 48, 32, 20))), ringMaterial)
+  ring.position.copy(area.center).setY(ground + .05)
+  const sheet = new THREE.Mesh(disc, sheetMaterial)
+  sheet.position.copy(area.center).setY(ground + .04)
+  group.add(column, core, crown, ring, sheet)
+  const tongueCount = byDetail(detail, 16, 10, 6)
+  const tongues = batch(group, track(flameGeometry(byDetail(detail, 8, 6, 5))), tongueMaterial, tongueCount)
+  const smoulderCells = spread(area.floor, byDetail(detail, 22, 14, 6))
+  const smoulder = batch(group, disc, smoulderMaterial, smoulderCells.length)
+  const embers = batch(group, track(new THREE.SphereGeometry(1, 5, 4)), emberMaterial, byDetail(detail, 30, 16, 6))
+  const lanes = Array.from({ length: tongueCount }, (_, index) => ({ angle: index / tongueCount * Math.PI * 2 + signed(index * 2.7) * .18, seed: noise(index * 5.3) * 30, lift: .7 + noise(index * 3.1) * .6 }))
+  const scatter = smoulderCells.map((cell, index) => ({
+    point: cell.clone().add(pointA.set(signed(index * 2.9) * .28, .005, signed(index * 6.1) * .28)),
+    reach: Math.hypot(cell.x - area.center.x, cell.z - area.center.z) / reach,
+    size: .3 + .18 * noise(index * 4.4),
+  }))
+  const strike = .26
+  const lightPoint = area.center.clone().setY(ground + 1.2)
+
+  return {
+    group,
+    update(progressValue) {
+      const progress = clamp01(progressValue)
+      lights.clear()
+      group.visible = progress > 0 && progress < 1
+      // Венец разгорается в небе, столб падает из него и бьёт в пол.
+      const gather = smoothstep(0, .12, progress) * (1 - smoothstep(.45, .7, progress))
+      crown.scale.setScalar(Math.max(.001, columnRadius * (1.2 + .6 * gather)))
+      crownMaterial.opacity = .6 * gather
+      crown.visible = gather > .02
+      const fall = easeOutCubic(clamp01((progress - .06) / (strike - .06)) ** 1.6)
+      const after = clamp01((progress - strike) / (1 - strike))
+      // После удара столб держится, редеет и уходит вверх.
+      const rise = smoothstep(.25, .6, after)
+      const bottom = ground + (sky - .2) * (1 - fall) + rise * 3.2
+      const top = ground + sky + .3
+      const height = Math.max(.001, top - bottom)
+      const hold = (1 - smoothstep(.3, .6, after)) * smoothstep(.04, .12, progress)
+      const pulse = 1 + .08 * Math.sin(progress * 70)
+      column.position.copy(area.center).setY(bottom)
+      column.scale.set(columnRadius * pulse * (1 + .25 * Math.exp(-((after / .08) ** 2)) * (after > 0 ? 1 : 0)), height, columnRadius * pulse)
+      outerMaterial.opacity = .55 * hold
+      column.visible = hold > .02 && height > .05
+      core.position.copy(column.position)
+      core.scale.set(columnRadius * .42, height, columnRadius * .42)
+      coreMaterial.opacity = .6 * hold * (1 - .5 * smoothstep(0, .3, after))
+      core.visible = column.visible
+      // Удар: кольцо огня расходится по полу до края области.
+      const spread01 = easeOutCubic(after / .38)
+      const burning = after > 0 ? 1 : 0
+      ring.scale.setScalar(Math.max(.001, .4 + (reach - .2) * spread01))
+      ringMaterial.opacity = .85 * burning * (1 - smoothstep(.3, .62, after))
+      ring.visible = ringMaterial.opacity > .01
+      sheet.scale.setScalar(Math.max(.001, .5 + reach * spread01))
+      sheetMaterial.opacity = .5 * burning * (Math.exp(-after * 3) + .2 * (1 - smoothstep(.6, 1, after)))
+      sheet.visible = sheetMaterial.opacity > .01
+      lanes.forEach((lane, index) => {
+        const level = burning * (1 - smoothstep(.35, .65, after))
+        if (level <= .02) { tongues.hide(index); return }
+        const radius = .4 + (reach - .2) * spread01
+        pointA.set(area.center.x + Math.cos(lane.angle) * radius, ground + .02, area.center.z + Math.sin(lane.angle) * radius)
+        const lick = .8 + .2 * Math.sin(progress * 50 + lane.seed)
+        const size = (.16 + .1 * (1 - spread01)) * lick
+        tongues.place(index, pointA, size, (.5 + .5 * lane.lift) * lick * (1 - .4 * spread01), size, level)
+      })
+      // Тление клеток: загораются фронтом кольца, остывают к концу.
+      const cooling = 1 - smoothstep(.88, 1, progress)
+      scatter.forEach((entry, index) => {
+        const lit = smoothstep(entry.reach - .1, entry.reach + .05, spread01) * cooling * burning
+        if (lit <= .02) { smoulder.hide(index); return }
+        const shimmer = .65 + .35 * Math.sin(progress * 36 + index * 2.3)
+        smoulder.place(index, entry.point, entry.size, 1, entry.size, lit * shimmer * .75)
+      })
+      for (let index = 0; index < embers.mesh.count; index += 1) {
+        const born = strike + noise(index * 2.3) * .55
+        const age = clamp01((progress - born) / .3)
+        if (age <= 0 || age >= 1) { embers.hide(index); continue }
+        const entry = scatter[index % scatter.length]
+        pointA.copy(entry.point)
+        pointA.x += Math.sin(age * 5 + index) * .1
+        pointA.y += .1 + age * (.8 + noise(index) * .9)
+        embers.place(index, pointA, .026 * (1 - age * .5), undefined, undefined, Math.sin(Math.PI * age) ** .6)
+      }
+      tongues.commit(); smoulder.commit(); embers.commit()
+      if (progress < strike) lights.add(lightPoint.set(area.center.x, Math.max(ground + 1, bottom), area.center.z), '#ffb066', 1.2 + 2.2 * fall, reach * 2 + 1)
+      else {
+        const peak = Math.exp(-after * 5)
+        lights.add(lightPoint.set(area.center.x, ground + 1.2, area.center.z), '#ff8a3a', 1.2 + 2.3 * peak + 1.2 * hold, reach * 2 + 1.5)
+        if (cooling > .05 && after > .45) lights.add(pointC.copy(area.center).setY(ground + .5), '#ff6a2a', .7 * cooling, reach + 1.5)
+      }
+      if (progress >= 1) lights.clear()
+    },
+    dispose() { dispose(group) },
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Град
+// ---------------------------------------------------------------------------
+
+function createIceStorm(cue: BurstCue, actors: readonly Actor[], map: TacticalMap): Effect | null {
+  const area = areaOf(cue, actors, map)
+  if (!area || !visible(map, { x: area.center.x, y: area.center.z })) return null
+  const detail = detailOf(cue)
+  const { track, material, dispose } = resources()
+  const group = new THREE.Group()
+  const lights = effectLightRig(group, detail)
+  const ground = area.center.y
+  const sky = 2.8
+  const reach = Math.max(1.2, area.radius)
+
+  const cloudMaterial = material(additive(glow('#a8d8ff', .8), .35, { vertexColors: true }))
+  const stoneMaterial = material(new THREE.MeshStandardMaterial({ color: '#e8f6ff', emissive: '#5aa6e0', emissiveIntensity: .55, roughness: .25, metalness: 0, flatShading: true, transparent: true, opacity: .95 }))
+  const streakMaterial = material(additive(glow('#cfeeff', 1.3), .55))
+  const splashMaterial = material(additive(glow('#e6f8ff', 1.6), .85, { vertexColors: true }))
+  const frostMaterial = material(additive(glow('#bfeaff', 1.05), .7, { vertexColors: true }))
+  const chipMaterial = material(additive(glow('#f4fdff', 2.4), 1))
+  const disc = track(softDiscGeometry(byDetail(detail, 16, 12, 8)))
+  // Холодная дымка у пола: сверху она смотрелась бы пятном вне доски.
+  const cloud = new THREE.Mesh(disc, cloudMaterial)
+  cloud.position.copy(area.center).setY(ground + .05)
+  group.add(cloud)
+  const count = byDetail(detail, 46, 28, 10)
+  const stones = batch(group, track(new THREE.IcosahedronGeometry(1, 0)), stoneMaterial, count)
+  const streaks = batch(group, track(rodGeometry(1, 4)), streakMaterial, count)
+  const splashes = batch(group, track(bandGeometry(.35, byDetail(detail, 16, 12, 8))), splashMaterial, count)
+  const frostCells = spread(area.floor, byDetail(detail, 40, 24, 10))
+  const frost = batch(group, disc, frostMaterial, frostCells.length)
+  const chips = batch(group, track(new THREE.SphereGeometry(1, 4, 3)), chipMaterial, byDetail(detail, 36, 18, 6))
+  const slant = new THREE.Vector3(.35, 0, .22)
+  const hail = Array.from({ length: count }, (_, index) => {
+    const cell = area.floor[Math.floor(noise(index * 3.7 + .2) * area.floor.length)]
+    const land = cell.clone().add(pointA.set(signed(index * 5.1) * .4, 0, signed(index * 2.3) * .4))
+    return { land, born: .04 + .66 * (index / count) + signed(index * 9.3) * .03, size: .14 + noise(index * 1.9) * .1, spin: noise(index * 4.4) * 6 }
+  })
+  const fallTime = .11
+  const frostAt = frostCells.map((cell, index) => ({
+    point: cell.clone().add(pointA.set(signed(index * 3.3) * .3, .004, signed(index * 7.1) * .3)),
+    born: .1 + .6 * noise(index * 6.7),
+    size: .34 + .2 * noise(index * 2.1),
+  }))
+  const lightPoint = area.center.clone().setY(ground + 1.4)
+
+  return {
+    group,
+    update(progressValue) {
+      const progress = clamp01(progressValue)
+      lights.clear()
+      group.visible = progress > 0 && progress < 1
+      const overcast = smoothstep(0, .14, progress) * (1 - smoothstep(.72, .95, progress))
+      cloud.scale.setScalar(Math.max(.001, reach * (.45 + .4 * overcast)))
+      cloudMaterial.opacity = .28 * overcast
+      cloud.visible = overcast > .02
+      let impacts = 0
+      hail.forEach((stone, index) => {
+        const t = (progress - stone.born) / fallTime
+        if (t <= 0) { stones.hide(index); streaks.hide(index); splashes.hide(index); return }
+        if (t < 1) {
+          // Градина летит косо сверху, за ней — светлый след.
+          pointA.copy(stone.land).addScaledVector(slant, (1 - t) * sky * .4).setY(stone.land.y + .06 + (1 - t * t) * sky)
+          stones.place(index, pointA, stone.size, stone.size * 1.15, stone.size, 1, quaternionSpin(stone.spin + t * 6))
+          pointB.copy(pointA).addScaledVector(slant, .4 * 1.4).setY(pointA.y + 1.4)
+          streaks.stretch(index, pointA, pointB, .045, .8)
+          splashes.hide(index)
+          return
+        }
+        // Удар: градина лежит, тает; брызги расходятся кольцом.
+        const age = (progress - stone.born - fallTime) / .2
+        streaks.hide(index)
+        const melt = 1 - smoothstep(.85, 1, progress)
+        pointA.copy(stone.land).setY(stone.land.y + stone.size * .5)
+        stones.place(index, pointA, stone.size * .85, stone.size * .6, stone.size * .85, melt, quaternionSpin(stone.spin))
+        if (age < 1) {
+          impacts += 1 - age
+          splashes.place(index, pointB.copy(stone.land).setY(stone.land.y + .03), .15 + .55 * easeOutCubic(age), 1, .15 + .55 * easeOutCubic(age), 1 - age)
+        } else splashes.hide(index)
+      })
+      stoneMaterial.opacity = .95 * (1 - smoothstep(.88, 1, progress))
+      // Наледь копится на полу и держится до конца.
+      const thaw = 1 - smoothstep(.9, 1, progress)
+      frostAt.forEach((entry, index) => {
+        const grow = smoothstep(entry.born, entry.born + .15, progress) * thaw
+        if (grow <= .02) { frost.hide(index); return }
+        frost.place(index, entry.point, entry.size * (.6 + .4 * grow), 1, entry.size * (.6 + .4 * grow), grow * .7)
+      })
+      // Осколки льда отскакивают от пола.
+      for (let index = 0; index < chips.mesh.count; index += 1) {
+        const stone = hail[(index * 5) % hail.length]
+        const age = (progress - stone.born - fallTime) / .16
+        if (age <= 0 || age >= 1) { chips.hide(index); continue }
+        const angle = index * 2.4 + stone.spin
+        pointA.copy(stone.land)
+        pointA.x += Math.cos(angle) * .3 * age; pointA.z += Math.sin(angle) * .3 * age
+        pointA.y += .04 + Math.sin(Math.PI * age) * .22
+        chips.place(index, pointA, .02, undefined, undefined, 1 - age)
+      }
+      stones.commit(); streaks.commit(); splashes.commit(); frost.commit(); chips.commit()
+      const storm = Math.min(1, impacts * .5)
+      if (overcast > .05) lights.add(lightPoint, '#a8d8ff', 1 + 1.6 * storm + .6 * overcast, reach * 1.8 + 1)
+      if (thaw > .05 && progress > .5) lights.add(pointC.copy(area.center).setY(ground + .4), '#bfeaff', .8 * thaw, reach + 1)
+    },
+    dispose() { dispose(group) },
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Призыв молнии
+// ---------------------------------------------------------------------------
+
+function createCallLightning(cue: BurstCue, actors: readonly Actor[], map: TacticalMap): Effect | null {
+  const area = areaOf(cue, actors, map)
+  if (!area || !visible(map, { x: area.center.x, y: area.center.z })) return null
+  const detail = detailOf(cue)
+  const { track, material, dispose } = resources()
+  const group = new THREE.Group()
+  const lights = effectLightRig(group, detail)
+  const ground = area.center.y
+  const sky = 3.1
+  const reach = Math.max(1, area.radius)
+  const strikes = [.24, .58]
+
+  // Туча — обычное (не световое) смешение: тёмная, она закрывает небо над областью.
+  const cloudMaterial = material(shade('#ffffff', .85))
+  const flickerMaterial = material(additive(glow('#9fc8ff', 1.1), .5, { vertexColors: true }))
+  const coreMaterial = material(additive(glow('#f1fbff', 3.4), 1))
+  const haloMaterial = material(additive(glow('#4f9fff', 1.25), .42))
+  const forkMaterial = material(additive(glow('#bfe9ff', 2.2), .9))
+  const flashMaterial = material(additive(glow('#dff6ff', 2.4), .9))
+  const ringMaterial = material(additive(glow('#9fd2ff', 1.6), .8, { vertexColors: true }))
+  const scorchMaterial = material(additive(glow('#7fc6ff', 1.3), .75, { vertexColors: true }))
+  const puff = track(softDiscGeometry(byDetail(detail, 16, 12, 8)))
+  const puffCount = byDetail(detail, 11, 8, 5)
+  const cloud = batch(group, puff, cloudMaterial, puffCount)
+  const glows = batch(group, puff, flickerMaterial, puffCount)
+  const puffs = Array.from({ length: puffCount }, (_, index) => {
+    const angle = index * 2.39996
+    const r = index === 0 ? 0 : (.35 + .65 * Math.sqrt(index / puffCount)) * (reach + .3)
+    return { at: new THREE.Vector3(area.center.x + Math.cos(angle) * r, ground + sky + signed(index * 3.3) * .15, area.center.z + Math.sin(angle) * r), size: .65 + noise(index * 2.2) * .4, seed: noise(index * 7.1) * 6 }
+  })
+  const joints = byDetail(detail, 10, 8, 5)
+  const forks = byDetail(detail, 4, 3, 0)
+  const rod = track(rodGeometry(1, 6))
+  const core = batch(group, rod, coreMaterial, joints)
+  const halo = batch(group, rod, haloMaterial, joints)
+  const forkRods = batch(group, rod, forkMaterial, Math.max(1, forks * 2 + byDetail(detail, 6, 4, 2)))
+  const crawlStart = forks * 2
+  const flash = new THREE.Mesh(track(new THREE.SphereGeometry(1, byDetail(detail, 12, 9, 7), 6)), flashMaterial)
+  flash.position.copy(area.center).setY(ground + .25)
+  const ring = new THREE.Mesh(track(bandGeometry(.25, byDetail(detail, 40, 28, 18))), ringMaterial)
+  ring.position.copy(area.center).setY(ground + .05)
+  group.add(flash, ring)
+  const scorch = batch(group, track(softDiscGeometry(byDetail(detail, 14, 10, 8))), scorchMaterial, area.floor.length)
+  const path = Array.from({ length: joints + 1 }, () => new THREE.Vector3())
+  const forkEnds = Array.from({ length: forks }, () => ({ anchor: 1, elbow: new THREE.Vector3(), end: new THREE.Vector3() }))
+  const top = area.center.clone().setY(ground + sky - .35)
+  const hit = area.center.clone().setY(ground + .03)
+  let bucket = -1
+  const roll = (next: number) => {
+    bucket = next
+    for (let index = 0; index <= joints; index += 1) {
+      const t = index / joints
+      path[index].lerpVectors(top, hit, t)
+      if (index === 0 || index === joints) continue
+      const swing = Math.sin(Math.PI * t) ** .4 * .38
+      path[index].x += signed(index * 7.13 + next * 13.7) * swing
+      path[index].z += signed(index * 3.91 + next * 5.3) * swing
+    }
+    forkEnds.forEach((fork, index) => {
+      fork.anchor = 2 + Math.floor(noise(index * 9.1 + next * 2.3) * (joints - 3))
+      const start = path[fork.anchor]
+      const angle = noise(index * 4.7 + next * 1.9) * Math.PI * 2
+      const out = .5 + noise(index * 5.7 + next * 4.1) * .7
+      fork.end.set(start.x + Math.cos(angle) * out, start.y - .5 - noise(index + next) * .7, start.z + Math.sin(angle) * out)
+      fork.elbow.lerpVectors(start, fork.end, .5)
+      fork.elbow.x += Math.cos(angle + 1.4) * .15; fork.elbow.z += Math.sin(angle + 1.4) * .15
+    })
+  }
+  const cellReach = area.floor.map((point) => Math.hypot(point.x - area.center.x, point.z - area.center.z) / reach)
+
+  return {
+    group,
+    update(progressValue) {
+      const progress = clamp01(progressValue)
+      lights.clear()
+      group.visible = progress > 0 && progress < 1
+      // Туча собирается над областью и в конце расходится.
+      const gather = smoothstep(0, .16, progress) * (1 - smoothstep(.9, 1, progress))
+      // Какой удар сейчас: молния держится ~0,1 хода, перерисовываясь.
+      let strength = 0
+      let strike = -1
+      strikes.forEach((at, index) => {
+        const local = (progress - at) / .12
+        if (local < 0 || local > 1) return
+        const level = (local < .15 ? local / .15 : 1) * (1 - smoothstep(.45, 1, local)) * (.7 + .3 * noise(Math.floor(progress * 90)))
+        if (level > strength) { strength = level; strike = index }
+      })
+      const next = strike < 0 ? -1 : strike * 10 + Math.floor(progress * 40)
+      if (strike >= 0 && next !== bucket) roll(next)
+      const rumble = gather * (.25 + .75 * Math.max(strength, .5 * noise(Math.floor(progress * 30) * 3.7) * (noise(Math.floor(progress * 30)) > .6 ? 1 : 0)))
+      cloudMaterial.opacity = .85 * gather
+      flickerMaterial.opacity = .45 * rumble * rumble
+      puffs.forEach((entry, index) => {
+        if (gather <= .02) { cloud.hide(index); glows.hide(index); return }
+        const swell = entry.size * (.55 + .45 * gather) * (1 + .05 * Math.sin(progress * 9 + entry.seed))
+        pointA.copy(entry.at)
+        pointA.x += Math.sin(progress * 2 + entry.seed) * .12
+        cloud.place(index, pointA, swell * 1.5, 1, swell * 1.5)
+        pointA.y -= .12
+        glows.place(index, pointA, swell * 1.1, 1, swell * 1.1, noise(index * 3 + Math.floor(progress * 26)) > .45 ? 1 : .3)
+      })
+      cloud.commit(); glows.commit()
+      coreMaterial.opacity = strength
+      haloMaterial.opacity = .42 * strength
+      forkMaterial.opacity = .9
+      for (let index = 0; index < joints; index += 1) {
+        if (strength <= .02) { core.hide(index); halo.hide(index); continue }
+        core.stretch(index, path[index], path[index + 1], .04)
+        halo.stretch(index, path[index], path[index + 1], .16)
+      }
+      forkEnds.forEach((fork, index) => {
+        if (strength <= .05 || (index + bucket) % 3 === 0) { forkRods.hide(index * 2); forkRods.hide(index * 2 + 1); return }
+        forkRods.stretch(index * 2, path[fork.anchor], fork.elbow, .016, strength)
+        forkRods.stretch(index * 2 + 1, fork.elbow, fork.end, .012, strength)
+      })
+      // Удар в пол: вспышка, кольцо и опалённые клетки, по ним ползут дуги.
+      const sinceFirst = clamp01((progress - strikes[0]) / (1 - strikes[0]))
+      const sinceLast = Math.max(0, progress - (progress >= strikes[1] ? strikes[1] : strikes[0]))
+      const blast = progress >= strikes[0] ? Math.exp(-((sinceLast / .05) ** 2)) : 0
+      flash.scale.setScalar(Math.max(.001, .2 + .55 * blast))
+      flashMaterial.opacity = .9 * blast
+      flash.visible = blast > .02
+      const wave = clamp01(sinceLast / .22)
+      ring.scale.setScalar(Math.max(.001, .3 + (reach + .2) * easeOutCubic(wave)))
+      ringMaterial.opacity = .8 * (1 - wave) ** 1.2 * (progress >= strikes[0] ? 1 : 0)
+      ring.visible = ringMaterial.opacity > .01
+      const cooling = 1 - smoothstep(.88, 1, progress)
+      area.floor.forEach((point, index) => {
+        const lit = progress >= strikes[0] ? smoothstep(cellReach[index] - .2, cellReach[index] + .1, easeOutCubic(clamp01(sinceFirst * 6))) * cooling : 0
+        if (lit <= .02) { scorch.hide(index); return }
+        const shimmer = .55 + .45 * noise(index * 2.7 + Math.floor(progress * 30))
+        scorch.place(index, point, .42 * (1 - .4 * cellReach[index]), 1, .42 * (1 - .4 * cellReach[index]), lit * shimmer * (.5 + .5 * blast))
+      })
+      scorch.commit()
+      const residue = progress >= strikes[0] ? smoothstep(0, .05, sinceFirst) * cooling : 0
+      const hop = Math.floor(progress * 46)
+      for (let index = crawlStart; index < forkRods.mesh.count; index += 1) {
+        const from = area.floor[Math.floor(noise(index * 6.1 + hop * 1.7) * area.floor.length)]
+        const to = area.floor[Math.floor(noise(index * 2.9 + hop * 3.1) * area.floor.length)]
+        if (residue <= .05 || from === to || noise(index * 3.3 + hop) < .35 || strength > .3) { forkRods.hide(index); continue }
+        pointA.copy(from); pointA.y += .04
+        pointB.lerpVectors(from, to, .6); pointB.y += .12 + noise(index + hop) * .2
+        forkRods.stretch(index, pointA, pointB, .011, residue)
+      }
+      core.commit(); halo.commit(); forkRods.commit()
+      if (strength > .03) {
+        lights.add(pointA.lerpVectors(top, hit, .7), '#a8dcff', 3.4 * strength, reach * 2 + 2)
+        lights.add(top, '#a8dcff', 1.5 * strength, 4)
+      } else if (rumble > .1) lights.add(top, '#8fb8ff', 1.4 * rumble, 4)
+      if (strength <= .03 && residue > .05) lights.add(pointC.copy(area.center).setY(ground + .5), '#7fc6ff', .9 * residue, reach + 2)
+    },
+    dispose() { dispose(group) },
+  }
+}
+
 const spinEuler = new THREE.Euler()
 const spinQuaternion = new THREE.Quaternion()
 /** Вращение осколка в полёте без выделения памяти. */
@@ -465,4 +869,7 @@ function quaternionSpin(angle: number) {
 export const AREA_SHOWCASE: ShowcaseTable = {
   thunderwave: { kind: 'burst', create: (cue, actors, map) => cue.kind === 'burst' ? createThunderwave(cue, actors, map) : null },
   shatter: { kind: 'burst', create: (cue, actors, map) => cue.kind === 'burst' ? createShatter(cue, actors, map) : null },
+  'flame-strike': { kind: 'burst', create: (cue, actors, map) => cue.kind === 'burst' ? createFlameStrike(cue, actors, map) : null },
+  'ice-storm': { kind: 'burst', create: (cue, actors, map) => cue.kind === 'burst' ? createIceStorm(cue, actors, map) : null },
+  'call-lightning': { kind: 'burst', create: (cue, actors, map) => cue.kind === 'burst' ? createCallLightning(cue, actors, map) : null },
 }
