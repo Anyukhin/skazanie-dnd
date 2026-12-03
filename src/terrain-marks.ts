@@ -117,7 +117,7 @@ function softDisc(context: BoardContext2D, x: number, y: number, radius: number,
 function drawScorch(context: BoardContext2D, cell: TerrainMarkCell, size: number, flicker: number) {
   const cx = (cell.x + .5) * size, cy = (cell.y + .5) * size
   context.fillStyle = '#17110c'
-  for (const blot of blots(cell.seed, 4, .55, .46, .62)) softDisc(context, cx + blot.dx * size, cy + blot.dy * size, blot.radius * size, blot.alpha)
+  for (const blot of blots(cell.seed, 5, .8, .6, .46)) softDisc(context, cx + blot.dx * size, cy + blot.dy * size, blot.radius * size, blot.alpha)
   // Пепел: светлые крупинки поверх сажи.
   context.fillStyle = '#8f8676'
   for (let index = 0; index < 4; index += 1) {
@@ -138,7 +138,7 @@ function drawScorch(context: BoardContext2D, cell: TerrainMarkCell, size: number
 function drawFrost(context: BoardContext2D, cell: TerrainMarkCell, size: number) {
   const cx = (cell.x + .5) * size, cy = (cell.y + .5) * size
   context.fillStyle = '#dff4ff'
-  for (const blot of blots(cell.seed, 4, .5, .47, .4)) softDisc(context, cx + blot.dx * size, cy + blot.dy * size, blot.radius * size, blot.alpha)
+  for (const blot of blots(cell.seed, 5, .9, .66, .2)) softDisc(context, cx + blot.dx * size, cy + blot.dy * size, blot.radius * size, blot.alpha)
   // Кристаллы инея: короткие лучи из двух-трёх точек клетки.
   context.strokeStyle = '#f4fbff'
   context.lineWidth = Math.max(1, size * .018)
@@ -147,7 +147,7 @@ function drawFrost(context: BoardContext2D, cell: TerrainMarkCell, size: number)
     const sy = cy + (terrainNoise(cell.seed * 53 + star * 6.1) - .5) * size * .64
     const reach = size * (.07 + .06 * terrainNoise(cell.seed * 11 + star))
     const turn = terrainNoise(cell.seed * 17 + star) * Math.PI
-    context.globalAlpha = .7
+    context.globalAlpha = .55
     context.beginPath()
     for (let ray = 0; ray < 3; ray += 1) {
       const angle = turn + ray * Math.PI / 3
@@ -161,9 +161,9 @@ function drawFrost(context: BoardContext2D, cell: TerrainMarkCell, size: number)
 function drawAcid(context: BoardContext2D, cell: TerrainMarkCell, size: number) {
   const cx = (cell.x + .5) * size, cy = (cell.y + .5) * size
   context.fillStyle = '#3c5a12'
-  for (const blot of blots(cell.seed, 3, .42, .44, .5)) softDisc(context, cx + blot.dx * size, cy + blot.dy * size, blot.radius * size, blot.alpha)
+  for (const blot of blots(cell.seed, 4, .7, .58, .36)) softDisc(context, cx + blot.dx * size, cy + blot.dy * size, blot.radius * size, blot.alpha)
   context.fillStyle = '#b6e23a'
-  for (const blot of blots(cell.seed + 3, 3, .38, .3, .46)) softDisc(context, cx + blot.dx * size, cy + blot.dy * size, blot.radius * size, blot.alpha)
+  for (const blot of blots(cell.seed + 3, 3, .5, .36, .4)) softDisc(context, cx + blot.dx * size, cy + blot.dy * size, blot.radius * size, blot.alpha)
   // Пузыри.
   context.strokeStyle = '#e9ff9a'
   context.lineWidth = Math.max(1, size * .014)
