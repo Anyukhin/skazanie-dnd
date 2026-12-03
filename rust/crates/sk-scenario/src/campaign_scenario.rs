@@ -898,9 +898,20 @@ fn insert_raw(map: &mut Map<String, Value>, key: &str, value: Option<&Value>) {
     }
 }
 
+/// Ключ состояния со сценарием, который сборщик собрал при создании кампании
+/// (этап В1, [`crate::scenario_builder`]). Сценарий лежит в начальном снимке
+/// кампании целиком: replay и перезапуск читают его оттуда, а не собирают
+/// заново, поэтому правка сборщика старые кампании не меняет. Ключа нет в
+/// белом списке проекции игрока — сценарий видит только ведущий.
+pub const GENERATED_SCENARIO_STATE_KEY: &str = "campaign_scenario";
+
 /// Сценарий кампании или `None`. Версия сценария записана в арке при создании
 /// кампании; другая версия каталога не подменяет историю, начатую по старой.
-pub fn campaign_scenario(state: &Value) -> Option<&'static Value> {
+///
+/// Сначала — авторский каталог (Асстохан читается как раньше); id, которого
+/// в каталоге нет, ищется в состоянии кампании: сценарий, собранный по сиду
+/// (`campaign_scenario`), с тем же id и версией, что в арке.
+pub fn campaign_scenario(state: &Value) -> Option<&Value> {
     let concept = state.get("campaignConcept");
     let arc = field(concept, "arc");
     if !js::truthy(arc) || !is_str(field(arc, "version"), SCENARIO_ARC_VERSION) {
@@ -909,8 +920,11 @@ pub fn campaign_scenario(state: &Value) -> Option<&'static Value> {
     if is_str(field(concept, "campaign_mode"), "persistent") {
         return None;
     }
-    let scenario = scenarios().iter().find(|entry| strict_eq(entry.get("id"), field(arc, "scenario_id")))?;
-    strict_eq(scenario.get("version"), field(arc, "scenario_version")).then_some(scenario)
+    if let Some(scenario) = scenarios().iter().find(|entry| strict_eq(entry.get("id"), field(arc, "scenario_id"))) {
+        return strict_eq(scenario.get("version"), field(arc, "scenario_version")).then_some(scenario);
+    }
+    let generated = state.get(GENERATED_SCENARIO_STATE_KEY).filter(|value| value.is_object())?;
+    (strict_eq(generated.get("id"), field(arc, "scenario_id")) && strict_eq(generated.get("version"), field(arc, "scenario_version"))).then_some(generated)
 }
 
 /// Id факта тайны сценария: `fact:secret:scenario:<сценарий>:<тайна>`.
@@ -1415,7 +1429,7 @@ pub fn scenario_milestone_level(state: &Value) -> Option<i64> {
     Some(level as i64)
 }
 
-fn progression_part(state: &Value, key: &str) -> Option<&'static Value> {
+fn progression_part<'a>(state: &'a Value, key: &str) -> Option<&'a Value> {
     let part = campaign_scenario(state).and_then(|scenario| scenario.get("progression")).and_then(|progression| progression.get(key));
     js::truthy(part).then_some(part).flatten()
 }
@@ -2006,18 +2020,18 @@ pub fn scenario_place_without_trouble(state: &Value) -> bool {
 
 /// Таблица встреч текущего места сценария для редакции бестиария (план
 /// Асстохана, 5.4): варианты состава с весами и пределами числа.
-pub struct PlaceEncounterTable {
+pub struct PlaceEncounterTable<'a> {
     pub location_id: String,
     /// Тема карточки места: таблица заменяет только встречу этой темы.
     pub theme: String,
-    pub variants: &'static [Value],
+    pub variants: &'a [Value],
 }
 
 /// Таблица встреч места, где сейчас отряд, для редакции `ruleset`. `None` —
 /// кампания без сценария, место без карточки, без встречи или без таблицы
 /// этой редакции, логово главного противника (финал собирается по главному
 /// противнику, а не по таблице).
-pub fn scenario_place_encounter_table(state: &Value, ruleset: &str) -> Option<PlaceEncounterTable> {
+pub fn scenario_place_encounter_table<'a>(state: &'a Value, ruleset: &str) -> Option<PlaceEncounterTable<'a>> {
     let scenario = campaign_scenario(state)?;
     let here = current_location_id(state);
     if here.is_empty() || is_str(field(field(finale_beat(Some(scenario)), "boss"), "location_id"), &here) {

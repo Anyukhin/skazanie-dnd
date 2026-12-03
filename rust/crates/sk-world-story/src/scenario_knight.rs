@@ -40,7 +40,7 @@ const PROFILE_FIELDS: [&str; 18] = [
 ];
 
 /// `campaignScenario(state)?.knight ?? null`.
-fn knight_config(state: &Value) -> Option<&'static Value> {
+fn knight_config(state: &Value) -> Option<&Value> {
     campaign_scenario(state)?.get("knight").filter(|config| !config.is_null())
 }
 
