@@ -1,9 +1,468 @@
 /**
  * Образцовые 3D-эффекты: площадные заклинания и ауры.
  * Приём и правила — `src/spell-showcase-kit.ts`, образцы — `src/spell-showcase-3d.ts`.
- * Заклинания пачки: thunderwave, sleep, web, entangle, moonbeam, faerie-fire, shatter, wall-of-fire, ice-storm, darkness, flame-strike, call-lightning, silence, spirit-guardians.
+ *
+ * Область здесь — одно явление, а не значок на клетку: волна, купол, столб,
+ * стена или россыпь с разбросом по клеткам. Середина прозрачна, яркое — край,
+ * пол и контур, поэтому фигурки внутри области остаются видны.
+ *
+ * - «Волна грома» — три выгнутые стенки сжатого воздуха катятся от рук через
+ *   куб, поднимая пыль с пола;
+ * - «Дребезги» — звонкая сфера сжимается и лопается: осколки разлетаются и
+ *   ложатся на пол, по полу бегут трещины.
+ *
+ * Клетки области — только `openCells` (клетки сервера, туман отдаёт эффект
+ * прежнему пути), цели — `cue.targetIds`; цель с исходом «промах» или
+ * «перехвачено» не отмечается.
  */
 
-import type { ShowcaseTable } from './spell-showcase-kit'
+import * as THREE from 'three'
+import { effectLightRig, visualPoint } from './board3d-spell-effects'
+import { terrainHeightAt } from './board3d-terrain'
+import {
+  clamp01, smoothstep, easeOutCubic, noise, signed, pointA, pointB, pointC, glow, additive, resources, batch, rodGeometry, softDiscGeometry,
+  actorFor, visible, detailOf, byDetail, openCells, spread,
+  type Actor, type Effect, type BurstCue, type ShowcaseTable,
+} from './spell-showcase-kit'
+import type { TacticalMap } from './types'
+import type { BoardPoint } from './combat-animation'
 
-export const AREA_SHOWCASE: ShowcaseTable = {}
+// ---------------------------------------------------------------------------
+// Общие детали пачки
+// ---------------------------------------------------------------------------
+
+const FORWARD_Z = new THREE.Vector3(0, 0, 1)
+const turn = new THREE.Quaternion()
+
+/** Когда фронт, идущий по `1 − (1 − t)^1,7`, проходит долю пути `fraction`. */
+const frontInverse = (fraction: number) => 1 - (1 - clamp01(fraction)) ** (1 / 1.7)
+
+type Area = {
+  cells: BoardPoint[]
+  /** Середина области на полу. */
+  center: THREE.Vector3
+  /** Радиус области в клетках: до дальнего края самой дальней клетки. */
+  radius: number
+  /** Точки пола в середине каждой клетки. */
+  floor: THREE.Vector3[]
+}
+
+/** Область такта: клетки сервера, середина и радиус. Скрытая клетка — `null`. */
+function areaOf(cue: BurstCue, actors: readonly Actor[], map: TacticalMap): Area | null {
+  const cells = openCells(map, cue, actors)
+  if (!cells) return null
+  let sumX = 0, sumZ = 0
+  for (const cell of cells) { sumX += cell.x + .5; sumZ += cell.y + .5 }
+  const cx = sumX / cells.length, cz = sumZ / cells.length
+  const radius = cells.reduce((maximum, cell) => Math.max(maximum, Math.hypot(cell.x + .5 - cx, cell.y + .5 - cz) + .5), .5)
+  const floor = cells.map((cell) => new THREE.Vector3(cell.x + .5, terrainHeightAt(map, cell.x, cell.y) + .03, cell.y + .5))
+  return { cells, center: new THREE.Vector3(cx, terrainHeightAt(map, cx, cz), cz), radius, floor }
+}
+
+type AreaTarget = { feet: THREE.Vector3; chest: THREE.Vector3; seed: number }
+
+/**
+ * Существа области: видимые цели такта. Исход «промах» или «перехвачено»
+ * значит, что заклинание их не взяло, — такие цели не отмечаются.
+ */
+function areaTargets(cue: BurstCue, actors: readonly Actor[], map: TacticalMap): AreaTarget[] {
+  return cue.targetIds.flatMap((id, index) => {
+    const actor = actorFor(actors, id)
+    const outcome = cue.targetOutcomes?.[id]
+    if (!actor || !visible(map, actor) || outcome === 'miss' || outcome === 'blocked') return []
+    return [{ feet: visualPoint(map, actor, actor, .02), chest: visualPoint(map, actor, actor, .8), seed: noise(index * 4.7 + 1.3) }]
+  })
+}
+
+/** Плоское кольцо на полу: светится середина полосы, края гаснут. */
+function bandGeometry(width: number, segments: number) {
+  const geometry = new THREE.RingGeometry(Math.max(.001, 1 - width), 1, segments, 2)
+  geometry.rotateX(-Math.PI / 2)
+  const positions = geometry.getAttribute('position') as THREE.BufferAttribute
+  const colors = new Float32Array(positions.count * 3)
+  for (let index = 0; index < positions.count; index += 1) {
+    const r = Math.hypot(positions.getX(index), positions.getZ(index))
+    const across = clamp01(1 - Math.abs((r - (1 - width / 2)) / (width / 2)))
+    colors[index * 3] = colors[index * 3 + 1] = colors[index * 3 + 2] = across ** 1.4
+  }
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+  return geometry
+}
+
+/**
+ * Оболочка: сфера (или полусфера) с ярким краем и прозрачной серединой — при
+ * взгляде сверху фигурки внутри видны.
+ */
+function shellGeometry(segments: number, hemisphere: boolean, power = 2.2) {
+  const geometry = new THREE.SphereGeometry(1, segments, Math.max(4, Math.floor(segments / 2)), 0, Math.PI * 2, 0, hemisphere ? Math.PI / 2 : Math.PI)
+  const normals = geometry.getAttribute('normal') as THREE.BufferAttribute
+  const colors = new Float32Array(normals.count * 3)
+  for (let index = 0; index < normals.count; index += 1) {
+    const level = .04 + .96 * (1 - Math.abs(normals.getY(index))) ** power
+    colors[index * 3] = colors[index * 3 + 1] = colors[index * 3 + 2] = level
+  }
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+  return geometry
+}
+
+/**
+ * Стенка: полотно шириной 1 (x от −½ до ½) и высотой 1 (y от 0), выгнутое
+ * вперёд по +Z на `bulge`. Гаснет к верху и к краям.
+ */
+function wallGeometry(columns: number, rows: number, bulge: number) {
+  const geometry = new THREE.PlaneGeometry(1, 1, columns, rows)
+  geometry.translate(0, .5, 0)
+  const positions = geometry.getAttribute('position') as THREE.BufferAttribute
+  const colors = new Float32Array(positions.count * 3)
+  for (let index = 0; index < positions.count; index += 1) {
+    const x = positions.getX(index), y = positions.getY(index)
+    positions.setZ(index, bulge * (1 - (2 * x) ** 2))
+    // Яркие низ и гребень, прозрачная середина: стенку видно как полотно, а не пятно.
+    const level = Math.max((1 - y) ** 2.2, .75 * Math.exp(-(((y - .86) / .1) ** 2)), .16) * (1 - (2 * x) ** 4)
+    colors[index * 3] = colors[index * 3 + 1] = colors[index * 3 + 2] = level
+  }
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+  geometry.computeVertexNormals()
+  return geometry
+}
+
+/** Полоса на полу вдоль X (ширина 1) глубиной 1 по Z: яркая середина, гаснет к краям. */
+function stripGeometry(columns: number) {
+  const geometry = new THREE.PlaneGeometry(1, 1, columns, 2)
+  geometry.rotateX(-Math.PI / 2)
+  const positions = geometry.getAttribute('position') as THREE.BufferAttribute
+  const colors = new Float32Array(positions.count * 3)
+  for (let index = 0; index < positions.count; index += 1) {
+    const x = positions.getX(index), z = positions.getZ(index)
+    const level = (1 - Math.abs(2 * z)) * (1 - (2 * x) ** 4)
+    colors[index * 3] = colors[index * 3 + 1] = colors[index * 3 + 2] = level
+  }
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+  return geometry
+}
+
+/** Осколок: вытянутый октаэдр с основанием в нуле вдоль +Y. */
+function shardGeometry() {
+  const geometry = new THREE.OctahedronGeometry(1, 0)
+  geometry.translate(0, 1, 0)
+  geometry.scale(1, .5, 1)
+  return geometry
+}
+
+// ---------------------------------------------------------------------------
+// Волна грома
+// ---------------------------------------------------------------------------
+
+function createThunderwave(cue: BurstCue, actors: readonly Actor[], map: TacticalMap): Effect | null {
+  const caster = actorFor(actors, cue.actorId)
+  const origin = cue.origin ?? caster
+  const area = areaOf(cue, actors, map)
+  if (!origin || !area || !visible(map, origin)) return null
+  const hands = visualPoint(map, origin, caster, .95)
+  const forward = new THREE.Vector3(area.center.x - hands.x, 0, area.center.z - hands.z)
+  if (forward.lengthSq() < 1e-4) return null
+  forward.normalize()
+  const side = new THREE.Vector3(-forward.z, 0, forward.x)
+  // Куб по осям сетки: проекция клетки на направление — её середина ± полуширина.
+  const reachHalf = .5 * (Math.abs(forward.x) + Math.abs(forward.z))
+  let near = Infinity, far = -Infinity, width = .5
+  for (const cell of area.cells) {
+    const dx = cell.x + .5 - hands.x, dz = cell.y + .5 - hands.z
+    const along = dx * forward.x + dz * forward.z
+    near = Math.min(near, along - reachHalf)
+    far = Math.max(far, along + reachHalf)
+    width = Math.max(width, Math.abs(dx * side.x + dz * side.z) + reachHalf)
+  }
+  near = Math.max(.2, near)
+  const ground = area.center.y
+  const detail = detailOf(cue)
+  const { track, material, dispose } = resources()
+  const group = new THREE.Group()
+  const lights = effectLightRig(group, detail)
+
+  const fronts = byDetail(detail, 3, 2, 2)
+  const wallMaterial = material(additive(glow('#c9d3ff', 1.4), .62, { vertexColors: true, side: THREE.DoubleSide }))
+  const edgeMaterial = material(additive(glow('#eef1ff', 2.2), .85))
+  const ringMaterial = material(additive(glow('#dfe5ff', 1.5), .6))
+  const stripMaterial = material(additive(glow('#a9b8ff', 1.3), .6, { vertexColors: true }))
+  const dustMaterial = material(additive(glow('#cdb690', 1.25), .72, { vertexColors: true }))
+  const grainMaterial = material(additive(glow('#e2d1ae', 1.3), .9))
+  const flashMaterial = material(additive(glow('#e9ecff', 2), .85))
+  const walls = batch(group, track(wallGeometry(byDetail(detail, 14, 10, 6), 8, .35)), wallMaterial, fronts)
+  // Гребень фронта: тонкий яркий стержень по низу стенки — читается сверху.
+  const crest = batch(group, track(rodGeometry(1, 5)), edgeMaterial, fronts * 4)
+  const strips = batch(group, track(stripGeometry(byDetail(detail, 10, 8, 4))), stripMaterial, fronts)
+  const dustCells = spread(area.floor, byDetail(detail, 18, 12, 6))
+  // Пыль — два слоя на клетку: пятно на полу и облачко над ним.
+  const puffs = batch(group, track(softDiscGeometry(byDetail(detail, 12, 9, 7))), dustMaterial, dustCells.length * 2)
+  const grains = batch(group, track(new THREE.SphereGeometry(1, 5, 4)), grainMaterial, byDetail(detail, 34, 18, 6))
+  const ringGeometry = track(new THREE.TorusGeometry(1, .03, 5, byDetail(detail, 28, 18, 12)))
+  const ring = new THREE.Mesh(ringGeometry, ringMaterial)
+  ring.position.copy(hands).addScaledVector(forward, .3)
+  ring.quaternion.setFromUnitVectors(FORWARD_Z, forward)
+  const flash = new THREE.Mesh(track(new THREE.SphereGeometry(1, byDetail(detail, 12, 9, 7), 6)), flashMaterial)
+  flash.position.copy(hands).addScaledVector(forward, .25)
+  group.add(ring, flash)
+  const yaw = new THREE.Quaternion().setFromUnitVectors(FORWARD_Z, forward)
+  const crestLeft = new THREE.Vector3(), crestRight = new THREE.Vector3()
+  const dust = dustCells.map((cell, index) => ({
+    cell,
+    along: (cell.x - hands.x) * forward.x + (cell.z - hands.z) * forward.z,
+    jitter: new THREE.Vector3(signed(index * 3.1) * .38, 0, signed(index * 5.7) * .38),
+    scale: .65 + .7 * noise(index * 8.9 + 2),
+  }))
+  const grainSeeds = Array.from({ length: grains.mesh.count }, (_, index) => {
+    const cell = area.floor[Math.floor(noise(index * 2.3 + .4) * area.floor.length)]
+    return {
+      cell,
+      along: (cell.x - hands.x) * forward.x + (cell.z - hands.z) * forward.z,
+      dx: signed(index * 4.1) * .4, dz: signed(index * 6.3) * .4, lift: .3 + noise(index * 1.9) * .55,
+    }
+  })
+  const span = Math.max(.5, far - near)
+  // Где фронт в момент `progress`: доля пути и сама дистанция от рук.
+  const frontAt = (index: number, progress: number) => clamp01((progress - .08 - index * .1) / .62)
+  const lightPoint = new THREE.Vector3()
+
+  return {
+    group,
+    update(progressValue) {
+      const progress = clamp01(progressValue)
+      lights.clear()
+      group.visible = progress > 0 && progress < 1
+      // Хлопок у рук: воздух сжимается и бьёт вперёд кольцом.
+      const clap = smoothstep(0, .08, progress) * (1 - smoothstep(.1, .22, progress))
+      flash.scale.setScalar(Math.max(.001, .1 + .22 * clap))
+      flashMaterial.opacity = .85 * clap
+      flash.visible = clap > .02
+      const burst = clamp01((progress - .05) / .2)
+      ring.scale.setScalar(Math.max(.001, .12 + .45 * easeOutCubic(burst)))
+      ringMaterial.opacity = .6 * (1 - burst)
+      ring.visible = burst > 0 && burst < 1
+      let lead = 0
+      let leadDistance = near
+      for (let index = 0; index < fronts; index += 1) {
+        const t = frontAt(index, progress)
+        const fade = smoothstep(0, .1, t) * (1 - smoothstep(.7, 1, t)) * (1 - index * .16)
+        // Дошедший до края фронт оставляет на полу дрожащую полосу до конца эффекта.
+        const echo = smoothstep(.7, 1, t) * (1 - smoothstep(.88, 1, progress)) * .5 * (1 - index * .25)
+        if (fade <= .01) {
+          walls.hide(index); for (let rod = 0; rod < 4; rod += 1) crest.hide(index * 4 + rod)
+          if (echo > .01) {
+            pointB.copy(hands).addScaledVector(forward, far + .1 - index * .3).setY(ground + .03)
+            strips.place(index, pointB, 2 * width, 1, .7 + .2 * Math.sin(progress * 60 + index), echo, yaw)
+          } else strips.hide(index)
+          continue
+        }
+        const distance = near - .25 + (span + .25) * (1 - (1 - t) ** 1.7)
+        const across = 2 * width * (.72 + .28 * t)
+        const height = (1.15 - .3 * t) * (1 - index * .12)
+        pointA.copy(hands).addScaledVector(forward, distance).setY(ground + .02)
+        walls.place(index, pointA, across, height, 1, fade, yaw)
+        crestLeft.copy(pointA).addScaledVector(side, -across * .46).addScaledVector(forward, .35 * .2).setY(ground + .07)
+        crestRight.copy(pointA).addScaledVector(side, across * .46).addScaledVector(forward, .35 * .2).setY(ground + .07)
+        pointB.copy(pointA).addScaledVector(forward, .35).setY(ground + .07)
+        // Гребень — дуга из двух звеньев: края стенки и её выгнутая середина.
+        crest.stretch(index * 4, crestLeft, pointB, .026, fade)
+        crest.stretch(index * 4 + 1, pointB, crestRight, .026, fade)
+        // Верхний гребень на высоте стенки: видно, что фронт — полотно, а не черта.
+        const top = height * .86
+        crestLeft.y += top; crestRight.y += top; pointB.y += top
+        crest.stretch(index * 4 + 2, crestLeft, pointB, .018, fade * .8)
+        crest.stretch(index * 4 + 3, pointB, crestRight, .018, fade * .8)
+        strips.place(index, pointB.setY(ground + .03), across, 1, .9, fade, yaw)
+        if (fade > lead) { lead = fade; leadDistance = distance }
+      }
+      walls.commit(); crest.commit(); strips.commit()
+      // Пыль: клетка взметается, когда через неё проходит первый фронт, и медленно оседает.
+      const settle = 1 - smoothstep(.86, 1, progress)
+      const firstFront = near - .25 + (span + .25) * (1 - (1 - frontAt(0, progress)) ** 1.7)
+      dust.forEach((entry, index) => {
+        const hit = clamp01((firstFront - entry.along + .3) / .6)
+        if (hit <= 0 || settle <= .02) { puffs.hide(index * 2); puffs.hide(index * 2 + 1); return }
+        const passed = .08 + .62 * frontInverse(clamp01((entry.along - near + .25) / (span + .25)))
+        const age = clamp01((progress - passed) / .5)
+        pointA.copy(entry.cell).add(entry.jitter).addScaledVector(forward, .45 * easeOutCubic(age))
+        const size = (.4 + .45 * easeOutCubic(age)) * entry.scale
+        puffs.place(index * 2, pointA, size, 1, size, hit * (1 - .3 * age) * settle * .85)
+        // Облачко поднимается, расплывается и к концу оседает обратно.
+        pointA.y += .1 + .38 * Math.sin(Math.PI * Math.min(1, age * 1.4)) * (1 - .4 * age)
+        puffs.place(index * 2 + 1, pointA, size * .8, 1, size * .8, hit * (1 - .4 * age) * settle * .6)
+      })
+      grainSeeds.forEach((grain, index) => {
+        const born = .08 + .62 * frontInverse(clamp01((grain.along - near + .25) / (span + .25))) + noise(index * 7.7) * .05
+        const age = clamp01((progress - born) / .45)
+        if (age <= 0 || age >= 1) { grains.hide(index); return }
+        const rise = Math.sin(Math.PI * Math.min(1, age * 1.6)) * grain.lift * (1 - age * .5)
+        pointA.copy(grain.cell).addScaledVector(forward, .6 * easeOutCubic(age)).add(pointC.set(grain.dx * age, rise + .04, grain.dz * age))
+        grains.place(index, pointA, .022 * (1 - .4 * age), undefined, undefined, (1 - age) ** .7)
+      })
+      puffs.commit(); grains.commit()
+      if (lead > .04) lights.add(lightPoint.copy(hands).addScaledVector(forward, leadDistance).setY(ground + .8), '#c3ccff', 1.9 * lead, width * 2 + 2)
+      if (clap > .05 || burst < .6) lights.add(hands, '#dfe4ff', 2.2 * Math.max(clap, .6 * (1 - burst)), 3)
+    },
+    dispose() { dispose(group) },
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Дребезги
+// ---------------------------------------------------------------------------
+
+function createShatter(cue: BurstCue, actors: readonly Actor[], map: TacticalMap): Effect | null {
+  const area = areaOf(cue, actors, map)
+  if (!area || !visible(map, { x: area.center.x, y: area.center.z })) return null
+  const detail = detailOf(cue)
+  const { track, material, dispose } = resources()
+  const group = new THREE.Group()
+  const lights = effectLightRig(group, detail)
+  const ground = area.center.y
+  const heart = area.center.clone().setY(ground + 1.05)
+  const reach = Math.max(1.2, area.radius - .2)
+
+  const shellMaterial = material(additive(glow('#cbb8ff', 1.35), .55, { vertexColors: true }))
+  const coreMaterial = material(additive(glow('#f6f0ff', 2.6), .9))
+  const waveMaterial = material(additive(glow('#d9ccff', 1.4), .6, { vertexColors: true, side: THREE.DoubleSide }))
+  const floorWaveMaterial = material(additive(glow('#bda8ff', 1.5), .8, { vertexColors: true }))
+  const crackMaterial = material(additive(glow('#e4d9ff', 2.2), .9))
+  const crackHaloMaterial = material(additive(glow('#9d7cff', 1.1), .35))
+  const glassMaterial = material(new THREE.MeshStandardMaterial({ color: '#e6deff', emissive: '#7a5fd6', emissiveIntensity: .7, roughness: .18, metalness: 0, flatShading: true, transparent: true, opacity: .9 }))
+  const glintMaterial = material(additive(glow('#ffffff', 2.6), 1))
+  const segments = byDetail(detail, 22, 16, 10)
+  const sphereShell = track(shellGeometry(segments, false, 1.6))
+  const sphere = new THREE.Mesh(sphereShell, shellMaterial)
+  sphere.position.copy(heart)
+  const core = new THREE.Mesh(track(new THREE.SphereGeometry(1, byDetail(detail, 12, 9, 7), 6)), coreMaterial)
+  core.position.copy(heart)
+  // Звуковая волна: сферическая оболочка после хлопка, яркая по краю.
+  const wave = detail === 'minimal' ? null : new THREE.Mesh(sphereShell, waveMaterial)
+  if (wave) wave.position.copy(heart)
+  const floorWave = new THREE.Mesh(track(bandGeometry(.22, byDetail(detail, 48, 32, 20))), floorWaveMaterial)
+  floorWave.position.copy(area.center).setY(ground + .05)
+  group.add(sphere, core, floorWave)
+  if (wave) group.add(wave)
+
+  // Трещины: зигзаги от середины к краю области, по три-четыре звена.
+  const crackCount = byDetail(detail, 9, 7, 5)
+  const crackJoints = 4
+  const crackPath = Array.from({ length: crackCount }, (_, crack) => {
+    const angle = crack / crackCount * Math.PI * 2 + signed(crack * 3.3) * .3
+    const length = reach * (.7 + .3 * noise(crack * 5.1))
+    return Array.from({ length: crackJoints + 1 }, (_, joint) => {
+      const t = joint / crackJoints
+      const wobble = joint === 0 ? 0 : signed(crack * 9.7 + joint * 2.3) * .35
+      const a = angle + wobble * (1 - t * .5) * .5
+      const r = length * t
+      const x = area.center.x + Math.cos(a) * r, z = area.center.z + Math.sin(a) * r
+      return new THREE.Vector3(x, terrainHeightAt(map, x, z) + .035, z)
+    })
+  })
+  const cracks = batch(group, track(rodGeometry(1, 4)), crackMaterial, crackCount * crackJoints)
+  const crackHalo = batch(group, cracks.mesh.geometry, crackHaloMaterial, crackCount * crackJoints)
+  // Осколки: разлетаются от сферы и ложатся на пол внутри области.
+  const shardCount = byDetail(detail, 30, 18, 8)
+  const shards = batch(group, track(shardGeometry()), glassMaterial, shardCount)
+  const flight = Array.from({ length: shardCount }, (_, index) => {
+    const angle = index * 2.39996 + signed(index * 1.7) * .2
+    const distance = reach * (.35 + .62 * noise(index * 4.3))
+    const x = area.center.x + Math.cos(angle) * distance, z = area.center.z + Math.sin(angle) * distance
+    const land = new THREE.Vector3(x, terrainHeightAt(map, x, z) + .03, z)
+    const spin = new THREE.Quaternion().setFromEuler(new THREE.Euler(signed(index) * 3, angle, signed(index * 2.2) * 3))
+    // Лежащий осколок — плашмя на полу, повёрнут вдоль полёта.
+    const rest = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2, 0, -angle + Math.PI / 2))
+    return { land, spin, rest, arc: .45 + noise(index * 2.9) * .9, size: .08 + noise(index * 6.1) * .06, delay: noise(index * 8.3) * .14 }
+  })
+  const glints = batch(group, track(new THREE.SphereGeometry(1, 5, 4)), glintMaterial, byDetail(detail, 16, 10, 4))
+  const pop = .36
+  const lightPoint = heart.clone()
+
+  return {
+    group,
+    update(progressValue) {
+      const progress = clamp01(progressValue)
+      lights.clear()
+      group.visible = progress > 0 && progress < 1
+      // Сфера звона: появляется крупной и сжимается, дрожа, до хлопка.
+      const gather = smoothstep(0, .12, progress)
+      const squeeze = clamp01(progress / pop)
+      const tremble = 1 + .06 * Math.sin(progress * 140) * squeeze
+      const before = progress < pop
+      sphere.scale.setScalar(Math.max(.001, (1.15 - .8 * squeeze ** 1.6) * tremble))
+      shellMaterial.opacity = .55 * gather * (before ? 1 : 0)
+      sphere.visible = before && gather > .02
+      // Хлопок: короткая белая вспышка на месте сферы.
+      const after = clamp01((progress - pop) / (1 - pop))
+      const bang = Math.exp(-((after / .07) ** 2))
+      core.scale.setScalar(Math.max(.001, before ? .1 + .14 * squeeze : .25 + .7 * (1 - bang) * bang + .45 * bang))
+      coreMaterial.opacity = before ? .5 + .4 * squeeze : .9 * bang
+      core.visible = coreMaterial.opacity > .02
+      const swell = easeOutCubic(after / .5)
+      if (wave) {
+        wave.scale.setScalar(Math.max(.001, .4 + reach * .95 * swell))
+        waveMaterial.opacity = .5 * (1 - smoothstep(.1, .55, after)) * (before ? 0 : 1)
+        wave.visible = !before && waveMaterial.opacity > .01
+      }
+      floorWave.scale.setScalar(Math.max(.001, .3 + reach * swell))
+      floorWaveMaterial.opacity = .85 * (1 - smoothstep(.2, .6, after))
+      floorWave.visible = !before && floorWaveMaterial.opacity > .01
+      // Трещины бегут от середины за хлопком и остывают до конца.
+      const run = easeOutCubic(after / .3)
+      const cool = 1 - smoothstep(.85, 1, progress)
+      crackMaterial.opacity = .9 * (.35 + .65 * Math.exp(-after * 3)) * cool
+      crackHaloMaterial.opacity = .35 * (.25 + .75 * Math.exp(-after * 3)) * cool
+      crackPath.forEach((path, crack) => {
+        for (let joint = 0; joint < crackJoints; joint += 1) {
+          const slot = crack * crackJoints + joint
+          const piece = clamp01(run * crackJoints - joint)
+          if (before || piece <= 0) { cracks.hide(slot); crackHalo.hide(slot); continue }
+          pointA.lerpVectors(path[joint], path[joint + 1], piece)
+          const thin = 1 - joint / crackJoints * .5
+          cracks.stretch(slot, path[joint], pointA, .022 * thin, 1)
+          crackHalo.stretch(slot, path[joint], pointA, .09 * thin, 1)
+        }
+      })
+      // Осколки летят дугой, падают и лежат, к концу тают.
+      const melt = 1 - smoothstep(.88, 1, progress)
+      glassMaterial.opacity = .9 * melt
+      flight.forEach((shard, index) => {
+        const t = clamp01((after - shard.delay) / .42)
+        if (before || t <= 0 || melt <= .02) { shards.hide(index); return }
+        pointA.lerpVectors(heart, shard.land, easeOutCubic(t))
+        pointA.y = heart.y + (shard.land.y - heart.y) * t * t + Math.sin(Math.PI * t) * shard.arc * (1 - t)
+        if (t < 1) {
+          turn.copy(shard.spin).multiply(quaternionSpin(t * 9 + index))
+          shards.place(index, pointA, shard.size, shard.size * 2.4, shard.size, 1, turn)
+        } else shards.place(index, pointA, shard.size, shard.size * 2.4, shard.size, 1, shard.rest)
+      })
+      // Блики: лежащие осколки вспыхивают по одному.
+      for (let index = 0; index < glints.mesh.count; index += 1) {
+        const shard = flight[(index * 7) % flight.length]
+        const beat = Math.floor(progress * 24 + index * 1.7)
+        const blink = Math.max(0, Math.sin((progress * 24 + index * 1.7 - beat) * Math.PI))
+        const live = after > .5 && melt > .05 && noise(beat * 3.1 + index) > .45
+        if (!live) { glints.hide(index); continue }
+        pointA.copy(shard.land).setY(shard.land.y + .06)
+        glints.place(index, pointA, .035 * blink, undefined, undefined, blink * melt)
+      }
+      cracks.commit(); crackHalo.commit(); shards.commit(); glints.commit()
+      if (before) lights.add(lightPoint, '#c9b6ff', 1.6 * gather * (.6 + .4 * squeeze), 4)
+      else {
+        lights.add(lightPoint, '#d6c8ff', 3.4 * bang + .9 * Math.exp(-after * 4), reach * 2 + 1.5)
+        if (cool > .05 && after > .3) lights.add(pointC.copy(area.center).setY(ground + .5), '#a990ff', .7 * cool * (1 - .5 * after), reach + 2)
+      }
+    },
+    dispose() { dispose(group) },
+  }
+}
+
+const spinEuler = new THREE.Euler()
+const spinQuaternion = new THREE.Quaternion()
+/** Вращение осколка в полёте без выделения памяти. */
+function quaternionSpin(angle: number) {
+  return spinQuaternion.setFromEuler(spinEuler.set(angle, angle * .7, 0))
+}
+
+export const AREA_SHOWCASE: ShowcaseTable = {
+  thunderwave: { kind: 'burst', create: (cue, actors, map) => cue.kind === 'burst' ? createThunderwave(cue, actors, map) : null },
+  shatter: { kind: 'burst', create: (cue, actors, map) => cue.kind === 'burst' ? createShatter(cue, actors, map) : null },
+}
