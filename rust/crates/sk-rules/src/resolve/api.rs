@@ -402,12 +402,29 @@ fn resolve_plan_inner(commands: &[Value], initial_state: NormalizedState, dice: 
 pub struct RulesEngine {
     pub dice: Box<dyn RulesDice>,
     pub uuid: Box<dyn FnMut() -> String>,
+    /// Следы стихий на карте (`crate::terrain_marks`): включает сервер.
+    pub terrain_marks: bool,
 }
 
 impl RulesEngine {
     /// `new RulesEngine({ diceService })`; UUID — `randomUUID`.
     pub fn new(dice: Box<dyn RulesDice>) -> Self {
-        Self { dice, uuid: Box::new(crate::context::random_uuid) }
+        Self { dice, uuid: Box::new(crate::context::random_uuid), terrain_marks: false }
+    }
+
+    /// Движок сервера: площадные заклинания оставляют следы стихий на карте.
+    pub fn with_terrain_marks(mut self) -> Self {
+        self.terrain_marks = true;
+        self
+    }
+
+    /// Контекст разбора с возможностями движка.
+    fn engine_context<'c>(&self, context: &'c Context) -> std::borrow::Cow<'c, Context> {
+        if self.terrain_marks && !context.is_true(crate::terrain_marks::CONTEXT_KEY) {
+            std::borrow::Cow::Owned(context.with(crate::terrain_marks::CONTEXT_KEY, Value::Bool(true)))
+        } else {
+            std::borrow::Cow::Borrowed(context)
+        }
     }
 
     /// `validate(command, state, context)`.
@@ -423,7 +440,8 @@ impl RulesEngine {
 
     /// `resolve(command, state, context)`.
     pub fn resolve(&mut self, command: &Value, state: &Value, context: &Context) -> Result<Outcome, Halt> {
-        resolve_command(command, state, &mut *self.dice, context, &mut *self.uuid)
+        let context = self.engine_context(context);
+        resolve_command(command, state, &mut *self.dice, &context, &mut *self.uuid)
     }
 
     /// `resolvePlan(plan, state, context)`.
@@ -433,7 +451,8 @@ impl RulesEngine {
             _ => Vec::new(),
         };
         let stop = matches!(plan.get("maneuver").and_then(Value::as_str), Some("approach_attack" | "long_jump_attack" | "swing_attack"));
-        resolve_commands(&commands, state, &mut *self.dice, context, stop, &mut *self.uuid)
+        let context = self.engine_context(context);
+        resolve_commands(&commands, state, &mut *self.dice, &context, stop, &mut *self.uuid)
     }
 
     /// [`Self::resolve_plan`] над нормализованным состоянием.
@@ -443,7 +462,8 @@ impl RulesEngine {
             _ => Vec::new(),
         };
         let stop = matches!(plan.get("maneuver").and_then(Value::as_str), Some("approach_attack" | "long_jump_attack" | "swing_attack"));
-        resolve_commands_normalized(&commands, state, &mut *self.dice, context, stop, &mut *self.uuid)
+        let context = self.engine_context(context);
+        resolve_commands_normalized(&commands, state, &mut *self.dice, &context, stop, &mut *self.uuid)
     }
 
     /// `authorizeDirectorIntent(intent, state)`.

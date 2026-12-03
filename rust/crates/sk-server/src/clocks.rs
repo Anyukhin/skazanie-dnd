@@ -177,7 +177,7 @@ pub fn run_merchant_economy_clock(core: &GameCore, campaign_id: &str) -> Result<
         }
         let mut projected = Value::clone(&loaded.state);
         let mut events: Vec<Value> = Vec::new();
-        let mut engine = RulesEngine::new(Box::new(sk_rules::dice_record::ServiceDice::new(core.dice.clone())));
+        let mut engine = RulesEngine::new(Box::new(sk_rules::dice_record::ServiceDice::new(core.dice.clone()))).with_terrain_marks();
         for plan in &plans {
             let Some(merchant) = sk_economy::merchant_economy::find_merchant(&projected, plan.get("merchant_id")).cloned() else { continue };
             if let Some(restock) = sk_economy::merchant_economy::merchant_restock_command_from_plan(Some(&merchant), Some(plan)) {

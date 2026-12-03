@@ -16,7 +16,11 @@
 //! поверхностей, если владелец её захочет, — отдельное правило дома.
 //!
 //! Событие `TerrainMarked` пишется в том же коммите, что `SpellCast`
-//! ([`push_cast_mark`]), и лежит в `mechanics.terrain_marks`. Раздел
+//! ([`push_cast_mark`]), и лежит в `mechanics.terrain_marks`. Пишет его
+//! только движок сервера: возможность включается на `RulesEngine`
+//! (`with_terrain_marks`) и доходит до разбора полем контекста
+//! [`CONTEXT_KEY`]. Прямой разбор без этого поля следа не оставляет — так
+//! эталоны JS (`r9`, `r10`, корпус) сверяют разбор заклинаний как раньше. Раздел
 //! необязателен: в состоянии без следов его нет, поэтому старые кампании,
 //! снимки и нормализация не меняются. Клетки — по той же геометрии, что
 //! цели заклинания (`areas::shape`), и только существующие проходимые клетки
@@ -39,6 +43,8 @@ use sk_geometry::Point;
 
 /// Тип события следа.
 pub const EVENT_TYPE: &str = "TerrainMarked";
+/// Поле контекста разбора: движок сервера умеет оставлять следы.
+pub const CONTEXT_KEY: &str = "terrainMarks";
 /// Раздел `mechanics` со следами.
 pub const STATE_KEY: &str = "terrain_marks";
 /// Версия формы следа в событии.
@@ -200,7 +206,10 @@ pub fn cast_mark(state: &Value, command: &Value, spell: &Value, damage_type: &st
 }
 
 /// Событие следа сотворённого заклинания — в тот же коммит, что `SpellCast`.
-pub(crate) fn push_cast_mark(events: &mut Vec<Value>, state: &Value, command: &Value, spell: &Value, damage_type: &str, source_event_id: &str) {
+pub(crate) fn push_cast_mark(events: &mut Vec<Value>, context: &crate::context::Context, state: &Value, command: &Value, spell: &Value, damage_type: &str, source_event_id: &str) {
+    if !context.is_true(CONTEXT_KEY) {
+        return;
+    }
     let Some(mark) = cast_mark(state, command, spell, damage_type, source_event_id) else { return };
     let rules = crate::core::command_with_rules(command, &[crate::command::rules::rule_ids::CONDITIONS]);
     events.push(crate::core::event_from(&rules, EVENT_TYPE, Some(json!({ "mark": mark })), Some(&json!([]))));

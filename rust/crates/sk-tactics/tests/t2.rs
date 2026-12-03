@@ -306,7 +306,7 @@ fn engine_acceptance(f: &str, state: &Value, ok: &Value) -> Value {
             .map(|(index, command)| js::spread(command, json!({ "campaign_id": "T2", "command_id": format!("t2:{}", index + 1) })))
             .collect();
         let context = Context::from_json(&json!({ "isDirector": true, "serverAuthoritativeCombat": true, "allowedActorIds": ids }));
-        let mut engine = RulesEngine { dice: Box::new(dice()), uuid: Box::new(sk_rules::context::sequence_uuids("t2")) };
+        let mut engine = RulesEngine { dice: Box::new(dice()), uuid: Box::new(sk_rules::context::sequence_uuids("t2")), terrain_marks: false };
         return accepted(engine.resolve_plan(&json!({ "proposed_commands": commands }), state, &context).map(|plan| plan.events.len()));
     }
     let command = js::spread(ok.get("command").unwrap_or(&Value::Null), json!({ "campaign_id": "T2", "command_id": "t2:1" }));

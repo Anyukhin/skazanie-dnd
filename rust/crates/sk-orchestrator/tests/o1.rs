@@ -385,6 +385,7 @@ fn engine(seed: u32) -> RefCell<RulesEngine> {
             uuid += 1;
             format!("uuid-{uuid}")
         }),
+        terrain_marks: false,
     })
 }
 

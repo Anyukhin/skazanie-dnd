@@ -112,6 +112,7 @@ fn engine_with(dice: Box<dyn RulesDice>) -> RefCell<RulesEngine> {
             uuid += 1;
             format!("uuid-{uuid}")
         }),
+        terrain_marks: false,
     })
 }
 

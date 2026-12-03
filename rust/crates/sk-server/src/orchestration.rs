@@ -205,7 +205,7 @@ fn build(core: &Rc<GameCore>, state: &Arc<AppState>) -> Result<Orchestration, Fa
     let storage: &Path = &state.config.storage_dir;
     let llm: Option<Arc<dyn LlmClient>> = state.agent_llm().map(|client| client.client());
     let lore: Option<Arc<dyn LlmClient>> = state.lore_llm().map(|client| client.client());
-    let rules = Arc::new(RefCell::new(RulesEngine::new(Box::new(sk_rules::dice_record::ServiceDice::new(core.dice.clone())))));
+    let rules = Arc::new(RefCell::new(RulesEngine::new(Box::new(sk_rules::dice_record::ServiceDice::new(core.dice.clone()))).with_terrain_marks()));
     let journal = Arc::new(CoreJournal(core.events.clone()));
     let rolls = Arc::new(CoreRolls(Rc::downgrade(core)));
     let narrator = Arc::new(Narrator::new(match &llm {

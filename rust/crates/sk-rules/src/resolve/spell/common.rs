@@ -709,7 +709,7 @@ fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
     dispatch_kind(r, &mut cast)?;
     super::summon::additional_beams(r, &cast)?;
     // Этап Г2: площадное заклинание со стихийным уроном оставляет след на карте.
-    crate::terrain_marks::push_cast_mark(&mut r.events, &state, &cast.command, &cast.spell, &js::string(Some(&cast.damage_type)), &cast.spell_cast_event_id);
+    crate::terrain_marks::push_cast_mark(&mut r.events, &r.context, &state, &cast.command, &cast.spell, &js::string(Some(&cast.damage_type)), &cast.spell_cast_event_id);
     Ok(())
 }
 
