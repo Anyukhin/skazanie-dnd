@@ -1,5 +1,7 @@
 import { attackOutcome, attackVisualStyleForActor, strikeImpactProgress, strikeLaunchProgress, strikeUsesProjectile, type AttackActorVisual, type AttackOutcome, type AttackVisualStyle, type CombatAnimationCue, type SpellAnimationCue } from './combat-animation'
 import { spellEffectPalette, type MagicSchool, type SpellSoundFamily } from './spell-effects'
+import { actionAudioFamily, actionAudioKeyCandidates, moveStepAudioPlan, type ActionAudioFamily } from './action-audio'
+import type { BoardPoint } from './combat-animation'
 
 export type CombatAudioPhase = 'start' | 'launch' | 'contact' | 'complete'
 
@@ -30,6 +32,11 @@ export type CombatAudioStructuredManifest = {
   version: 1
   clips: Readonly<Record<string, CombatAudioClip>>
   profiles: Readonly<Record<string, Readonly<Record<string, string | readonly string[]>>>>
+  /**
+   * Звуки действий вне боевых реплик (`src/action-audio.ts`): ключ → id
+   * клипов из того же `clips`. Раздел необязателен; без него действия молчат.
+   */
+  actions?: Readonly<Record<string, string | readonly string[]>>
 }
 
 /** Единственный runtime-контракт записанных боевых клипов. */
@@ -76,10 +83,34 @@ export type CombatAudioSchedule = {
   cancel(): void
 }
 
+export type CombatAudioActionOptions = {
+  /** Положение источника на экране; без него — по центру. */
+  spatial?: CombatAudioSpatial | null
+  /** Устойчивый seed разброса; без него каждое нажатие звучит чуть иначе. */
+  seed?: string
+}
+
+export type CombatAudioStepOptions = {
+  /** Ключ шага по клетке (`stepAudioKeyForCell`); `null` — клетка молчит. */
+  keyAt: (point: BoardPoint) => string | null | undefined
+  /** Положение шага на экране в момент звучания, а не планирования. */
+  spatialAt?: (point: BoardPoint) => CombatAudioSpatial | null | undefined
+  /** Кривая хода доски, чтобы шаг попадал в кадр перехода клетки. */
+  easing?: (progress: number) => number
+}
+
 export type CombatAudio = {
   unlock(): Promise<boolean>
   isUnlocked(): boolean
   schedule(cue: CombatAnimationCue, options?: CombatAudioCueOptions): CombatAudioSchedule | null
+  /**
+   * Звук действия (`src/action-audio.ts`) из раздела `actions` манифеста.
+   * `false` — тишина: нет записи, звук выключен, вкладка скрыта, контекст не
+   * открыт жестом или повтор слишком частый. Исключений не бросает.
+   */
+  playAction(key: string, options?: CombatAudioActionOptions): Promise<boolean>
+  /** Шаги подтверждённого перемещения: по звуку на клетку маршрута. */
+  scheduleSteps(cue: CombatAnimationCue, options: CombatAudioStepOptions): CombatAudioSchedule | null
   playCue(cue: CombatAnimationCue, phase?: CombatAudioPhase, options?: CombatAudioCueOptions): Promise<boolean>
   preload(cues: readonly CombatAnimationCue[]): Promise<void>
   cancel(id?: string): void
@@ -119,7 +150,54 @@ export const COMBAT_AUDIO_PHASE_LEVEL_DB: Readonly<Record<string, number>> = Obj
   blocked: -2,
   miss: -4,
   complete: -6,
+  /** Падение без своего профиля звучит записью `death:fall` раздела `actions`. */
+  death: -1,
 })
+
+/**
+ * Уровни звуков действий относительно попадания, дБ, по семейству ключа
+ * (`actionAudioFamily`). Записи приводятся к тем же -18 LUFS, что и боевые,
+ * поэтому иерархию снова задаёт воспроизведение:
+ * - `ui` (-16) — отклик кнопки слышен рядом с речью и не спорит с боем:
+ *   щелчок на уровне удара утомляет за десяток нажатий;
+ * - `step` (-14) — шаги идут сериями по пять-десять, громче — шум под ногами
+ *   заглушает удар, который за ними следует;
+ * - `dice` (-9) и `loot` (-9) — событие для всего стола, но не удар;
+ * - `chest` (-7), `door` (-6) — скрип и стук предмета мира, чуть тише удара;
+ * - `turn` (-5) — «твой ход» должен быть замечен, но не громче попадания;
+ * - `death` (-1) — падение тела сопоставимо с ударом, который его вызвал.
+ */
+export const COMBAT_AUDIO_ACTION_LEVEL_DB: Readonly<Record<ActionAudioFamily, number>> = Object.freeze({
+  ui: -16,
+  step: -14,
+  dice: -9,
+  loot: -9,
+  chest: -7,
+  door: -6,
+  turn: -5,
+  death: COMBAT_AUDIO_PHASE_LEVEL_DB.death,
+})
+
+/**
+ * Наименьший промежуток между двумя звуками одного семейства, мс. Шаг по
+ * клетке у длинного пути идёт раз в ~100 мс, а двойной щелчок — ещё чаще:
+ * без порога это пулемёт. Ход и падение не повторяются чаще смысла.
+ */
+export const COMBAT_AUDIO_ACTION_THROTTLE_MS: Readonly<Record<ActionAudioFamily, number>> = Object.freeze({
+  ui: 70,
+  step: 90,
+  dice: 250,
+  loot: 200,
+  chest: 200,
+  door: 200,
+  turn: 1_500,
+  death: 120,
+})
+
+/** Действия не приглушают атмосферу — кроме падения, у него вес удара. */
+const ACTION_DUCK_DEPTH: Readonly<Partial<Record<ActionAudioFamily, number>>> = Object.freeze({ death: .3 })
+/** Шаг, чей таймер проспал фоновую вкладку дольше этого, уже не звучит. */
+const STEP_STALE_MS = 250
 /** Подложка крита (`criticalLayer`) — тело удара под основной записью. */
 const CRITICAL_LAYER_LEVEL_DB = -5
 /** Случайный разброс повтора: ±5 % скорости и ±1.5 дБ громкости. */
@@ -131,7 +209,7 @@ const CRITICAL_RATE = .97
 export const COMBAT_AUDIO_MAX_PAN = .7
 const MIN_SPATIAL_GAIN = .5
 /** Насколько убирается атмосфера под громкой фазой. */
-const DUCK_DEPTH: Readonly<Record<string, number>> = Object.freeze({ impact: .35, critical: .5, blocked: .3 })
+const DUCK_DEPTH: Readonly<Record<string, number>> = Object.freeze({ impact: .35, critical: .5, blocked: .3, death: ACTION_DUCK_DEPTH.death ?? 0 })
 
 /**
  * Профили намеренно конечны: десятки карт заклинаний делят записанный звук по
@@ -328,6 +406,24 @@ export function combatAudioProfile(
   const candidates = unique(profileCandidates(cue, options.actor))
   const aliases = profilePhaseAliases(cue, phase)
   const resolved = profileClipIds(manifest, candidates, aliases)
+  if (!resolved.clipIds.length && cue.kind === 'death' && phase === 'start') {
+    // Своего профиля у падения нет: его записывает раздел действий. Звучит
+    // тем же путём реплики (дедупликация, отмена, окно), но уровнем падения.
+    const action = combatAudioActionClips(manifest, 'death:fall')
+    if (action.clipIds.length) {
+      const urls = profileUrls(manifest, action.clipIds)
+      return {
+        key: `action:${action.key}`,
+        url: urls[0] ?? '',
+        candidates: urls,
+        clipIds: action.clipIds,
+        intent: 'death',
+        soundPhase: 'action',
+        layerClipIds: [],
+        layerUrls: [],
+      }
+    }
+  }
   const urls = profileUrls(manifest, resolved.clipIds)
   const intent = aliases[0] ?? resolved.soundPhase
   const layerClipIds = intent === 'critical' && resolved.clipIds.length
@@ -343,6 +439,30 @@ export function combatAudioProfile(
     layerClipIds,
     layerUrls: profileUrls(manifest, layerClipIds),
   }
+}
+
+/**
+ * Записи действия по ключу: первый из ключа и его запасных
+ * (`actionAudioKeyCandidates`), у которого в разделе `actions` есть клип с
+ * адресом. Нет раздела, ключа или клипа — пустой список, без исключений.
+ */
+export function combatAudioActionClips(
+  manifest: CombatAudioManifest | null | undefined,
+  key: string,
+): { key: string; clipIds: string[] } {
+  const actions = manifest?.actions
+  if (!manifest || !actions || typeof actions !== 'object' || Array.isArray(actions)) return { key, clipIds: [] }
+  for (const candidate of actionAudioKeyCandidates(key)) {
+    const clipIds = phaseClipIds(actions, candidate).filter((clipId) => clipUrl(manifest, clipId))
+    if (clipIds.length) return { key: candidate, clipIds }
+  }
+  return { key, clipIds: [] }
+}
+
+/** Линейный уровень действия по семейству ключа; неизвестный ключ — тишина. */
+export function combatAudioActionGain(key: string): number {
+  const family = actionAudioFamily(key)
+  return family ? combatAudioDbToGain(COMBAT_AUDIO_ACTION_LEVEL_DB[family]) : 0
 }
 
 /** Линейный множитель громкости из децибел. */
@@ -658,6 +778,8 @@ export function createCombatAudio(options: {
    * атмосферы может на это время приглушить петлю. Не вызывается в mute.
    */
   onDuck?: (request: CombatAudioDuckRequest) => void
+  /** Часы порога частоты действий; в тестах — управляемые. */
+  now?: () => number
 } = {}): CombatAudio {
   let settings = normalizeCombatAudioSettings({
     ...options.settings,
@@ -688,10 +810,19 @@ export function createCombatAudio(options: {
   const scheduledCueIds = new Set<string>()
   const cancelledCueIds = new Set<string>()
   const directCueIds = new Set<string>()
-  type ActiveVoice = { cueId: string; url: string; gain: GainNode; nodes: AudioNode[] }
+  /**
+   * `action` — голос звука действия. Его не снимает `cancel()` пропуска
+   * анимации или смены раздела: щелчок кнопки «Карта» иначе обрывался бы
+   * переходом, который сам и вызвал. Снимают mute, скрытие вкладки и dispose.
+   */
+  type ActiveVoice = { cueId: string; url: string; gain: GainNode; nodes: AudioNode[]; action: boolean }
   const active = new Map<AudioBufferSourceNode, ActiveVoice>()
   /** Последний звучавший вариант фазы профиля — следующий удар возьмёт другой. */
   const lastClipByProfile = new Map<string, string>()
+  /** Когда последний раз звучало семейство действий — порог частоты. */
+  const lastActionAt = new Map<ActionAudioFamily, number>()
+  const actionNow = options.now ?? monotonicNowMs
+  let actionSequence = 0
   const buffers = new Map<string, AudioBuffer>()
   const loading = new Map<string, Promise<AudioBuffer | null>>()
   const failed = new Set<string>()
@@ -817,6 +948,7 @@ export function createCombatAudio(options: {
     pan: number,
     windowMs: number,
     now: number,
+    action = false,
   ): { playableMs: number } | null => {
     if (!context || !effectsBus) return null
     const variation = combatAudioVariation(seed, intent)
@@ -845,7 +977,7 @@ export function createCombatAudio(options: {
       }
     }
     output.connect(effectsBus)
-    active.set(source, { cueId, url: loaded.choice.url, gain, nodes })
+    active.set(source, { cueId, url: loaded.choice.url, gain, nodes, action })
     source.addEventListener('ended', () => {
       active.delete(source)
       disconnectVoice(source, nodes)
@@ -952,7 +1084,8 @@ export function createCombatAudio(options: {
       entry.timers.forEach((timer) => clearScheduleTimer(timer))
       scheduled.delete(scheduleId)
     }
-    for (const [source, { cueId }] of active) {
+    for (const [source, { cueId, action }] of active) {
+      if (action) continue
       if (id && cueId !== id && !cueIds.has(cueId)) continue
       cueIds.add(cueId)
       try { source.stop(context?.currentTime ?? 0) } catch {}
@@ -961,9 +1094,66 @@ export function createCombatAudio(options: {
     for (const cueId of cueIds) remember(cancelledCueIds, cueId)
   }
 
+  const stopActionVoices = () => {
+    for (const [source, voice] of active) {
+      if (!voice.action) continue
+      try { source.stop(context?.currentTime ?? 0) } catch {}
+      active.delete(source)
+    }
+  }
+
   const setVisibleState = (value: boolean) => {
     visible = value === true
+    // Скрытие снимает и отложенные реплики, и звучащие действия.
     if (!visible) cancel()
+    if (!visible) stopActionVoices()
+  }
+
+  const actionAudible = () => !disposed && visible && externalVisibility() && !settings.muted
+    && Boolean(context && effectsBus && context.state === 'running')
+
+  /**
+   * Одно звучание действия. Порог частоты занимается до загрузки манифеста и
+   * декодирования: очередь из десяти шагов, пришедшая разом, не проскочит его,
+   * пока первая запись ещё грузится.
+   */
+  const playActionNow = async (
+    key: string,
+    actionOptions: CombatAudioActionOptions = {},
+    allowed: () => boolean = () => true,
+  ): Promise<boolean> => {
+    try {
+      const family = actionAudioFamily(key)
+      if (!family || !actionAudible() || !allowed()) return false
+      const now = actionNow()
+      const last = lastActionAt.get(family)
+      if (last !== undefined && now - last < COMBAT_AUDIO_ACTION_THROTTLE_MS[family]) return false
+      lastActionAt.set(family, now)
+      const runtimeManifest = await loadManifest()
+      if (!runtimeManifest || !allowed() || !actionAudible()) return false
+      const resolved = combatAudioActionClips(runtimeManifest, key)
+      if (!resolved.clipIds.length) return false
+      const variantKey = `action:${resolved.key}`
+      const seed = actionOptions.seed ?? `${key}#${++actionSequence}`
+      const choices = resolved.clipIds.map((clipId) => ({ clipId, url: clipUrl(runtimeManifest, clipId) }))
+      const previous = choices.find((choice) => choice.clipId === lastClipByProfile.get(variantKey))
+      const loaded = await loadFirst(combatAudioClipOrder(choices, seed, previous))
+      if (!loaded || !allowed() || !actionAudible() || !context) return false
+      const spatial = combatAudioPhaseSpatial('start', { source: actionOptions.spatial ?? null })
+      const started = startVoice(
+        `action:${family}`, loaded, `${seed}:${loaded.choice.clipId}`, 'action',
+        combatAudioActionGain(key) * spatial.gain, spatial.pan, MAX_AUDIO_TAIL_MS, context.currentTime, true,
+      )
+      if (!started) return false
+      lastClipByProfile.set(variantKey, loaded.choice.clipId)
+      const duckDepth = ACTION_DUCK_DEPTH[family] ?? 0
+      if (duckDepth > 0 && options.onDuck) {
+        try { options.onDuck({ depth: duckDepth, holdMs: started.playableMs }) } catch {}
+      }
+      return true
+    } catch {
+      return false
+    }
   }
 
   const visibilityListener = () => {
@@ -1047,6 +1237,50 @@ export function createCombatAudio(options: {
         cancel: () => cancel(id),
       }
     },
+    playAction(key, actionOptions = {}) {
+      if (!this.isUnlocked()) return Promise.resolve(false)
+      return playActionNow(key, actionOptions)
+    },
+    scheduleSteps(cue, stepOptions) {
+      if (cue.kind !== 'move' || !this.isUnlocked() || !actionAudible() || !isAudible(cue)) return null
+      // Событие и следующая за ним запись журнала — одно перемещение.
+      const dedupeKey = `steps:${cue.id}`
+      if (seenCueIds.has(dedupeKey)) return null
+      let plan: ReturnType<typeof moveStepAudioPlan>
+      try {
+        plan = moveStepAudioPlan(cue, stepOptions.keyAt, { easing: stepOptions.easing })
+      } catch {
+        return null
+      }
+      remember(seenCueIds, dedupeKey)
+      if (!plan.length) return null
+      const id = `combat-audio-${++scheduleSequence}`
+      const entry = { cueId: cue.id, timers: new Set<CombatAudioTimer>(), pending: 0, cancelled: false }
+      const startedAt = monotonicNowMs()
+      scheduled.set(id, entry)
+      const settle = () => {
+        if (!entry.timers.size && !entry.pending) scheduled.delete(id)
+      }
+      for (const step of plan) {
+        const timer = scheduleTimer(() => {
+          entry.timers.delete(timer)
+          if (entry.cancelled || !scheduled.has(id)) return
+          if (monotonicNowMs() > startedAt + step.atMs + STEP_STALE_MS) {
+            settle()
+            return
+          }
+          let spatial: CombatAudioSpatial | null | undefined
+          try { spatial = stepOptions.spatialAt?.(step.point) } catch { spatial = null }
+          entry.pending += 1
+          void playActionNow(step.key, { spatial, seed: `${cue.id}:step:${step.index}` }, () => !entry.cancelled).finally(() => {
+            entry.pending -= 1
+            settle()
+          })
+        }, step.atMs)
+        entry.timers.add(timer)
+      }
+      return { id, cancel: () => cancel(id) }
+    },
     playCue(cue, phase, cueOptions = {}) {
       if (phase === undefined) return Promise.resolve(Boolean(this.schedule(cue, cueOptions)))
       if (!this.isUnlocked()) return Promise.resolve(false)
@@ -1072,6 +1306,7 @@ export function createCombatAudio(options: {
       settings = { ...settings, muted: muted === true }
       setBusVolume()
       if (settings.muted) cancel()
+      if (settings.muted) stopActionVoices()
       return { ...settings }
     },
     setEffectsVolume(volume) {
@@ -1103,6 +1338,8 @@ export function createCombatAudio(options: {
         try { await context.close() } catch {}
       }
       context = null
+      stopActionVoices()
+      lastActionAt.clear()
       buffers.clear()
       loading.clear()
       failed.clear()
