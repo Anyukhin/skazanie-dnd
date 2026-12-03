@@ -1190,6 +1190,337 @@ function createWeb(cue: BurstCue, actors: readonly Actor[], map: TacticalMap): E
   }
 }
 
+// ---------------------------------------------------------------------------
+// Опутывание
+// ---------------------------------------------------------------------------
+
+type Vine = { base: THREE.Vector3; joints: THREE.Vector3[]; born: number; grow: number; width: number; seed: number }
+
+/** Побег: закрученная вверх кривая из `segments` звеньев; `around` — радиус витка вокруг оси. */
+function vineOf(base: THREE.Vector3, seed: number, segments: number, height: number, around: number, turns: number, born: number, grow: number, width: number): Vine {
+  const start = noise(seed * 3.3) * Math.PI * 2
+  const joints = Array.from({ length: segments + 1 }, (_, joint) => {
+    const s = joint / segments
+    const angle = start + s * turns * Math.PI * 2
+    const r = around * (.35 + .65 * Math.sin(Math.PI * Math.min(1, s * 1.3)))
+    return new THREE.Vector3(Math.cos(angle) * r, height * s ** .9, Math.sin(angle) * r)
+  })
+  return { base, joints, born, grow, width, seed }
+}
+
+function createEntangle(cue: BurstCue, actors: readonly Actor[], map: TacticalMap): Effect | null {
+  const area = areaOf(cue, actors, map)
+  if (!area || !visible(map, { x: area.center.x, y: area.center.z })) return null
+  const detail = detailOf(cue)
+  const { track, material, dispose } = resources()
+  const group = new THREE.Group()
+  const lights = effectLightRig(group, detail)
+  const ground = area.center.y
+  const segments = byDetail(detail, 6, 5, 4)
+
+  // Побеги — настоящие стебли (освещаемый материал), магия — светящиеся споры и пятна.
+  const stemMaterial = material(new THREE.MeshStandardMaterial({ color: '#4c7f2a', emissive: '#1f4a10', emissiveIntensity: .55, roughness: .75, metalness: 0, transparent: true, opacity: 1 }))
+  const leafMaterial = material(new THREE.MeshStandardMaterial({ color: '#79b83f', emissive: '#2f6a18', emissiveIntensity: .5, roughness: .7, metalness: 0, flatShading: true, transparent: true, opacity: 1, side: THREE.DoubleSide }))
+  const mossMaterial = material(additive(glow('#7cd25a', .8), .4, { vertexColors: true }))
+  const sporeMaterial = material(additive(glow('#d9ff9a', 2.1), 1))
+  const bindMaterial = material(additive(glow('#a6ff7a', 1.4), .7, { vertexColors: true }))
+  const fieldCells = spread(area.floor, byDetail(detail, 16, 12, 6))
+  const vines: Vine[] = []
+  fieldCells.forEach((cell, index) => {
+    const copies = byDetail(detail, 3, 2, 1)
+    for (let copy = 0; copy < copies; copy += 1) {
+      const seed = index * 7.1 + copy * 13.3
+      const base = cell.clone().add(pointA.set(signed(seed) * .35, -.01, signed(seed + 2) * .35))
+      vines.push(vineOf(base, seed, segments, .55 + noise(seed + 1) * .6, .12 + noise(seed + 3) * .14, .6 + noise(seed + 4) * .7, .04 + noise(seed + 5) * .2, .22 + noise(seed + 6) * .1, .045 + noise(seed + 7) * .02))
+    }
+  })
+  // У попавших — по два побега, обвивающих ноги.
+  const bound = areaTargets(cue, actors, map)
+  bound.forEach((target, index) => {
+    for (let copy = 0; copy < 2; copy += 1) {
+      const seed = 101 + index * 5.3 + copy * 2.9
+      const base = target.feet.clone().add(pointA.set(copy ? .12 : -.12, -.01, copy ? -.06 : .06))
+      vines.push(vineOf(base, seed, segments, .72, .28, 1.6 + copy * .3, .22 + copy * .06, .3, .045))
+    }
+  })
+  const rod = track(rodGeometry(1, 5))
+  const stems = batch(group, rod, stemMaterial, vines.length * segments)
+  const leafGeometry = track(new THREE.SphereGeometry(1, 5, 3))
+  const leaves = batch(group, leafGeometry, leafMaterial, vines.length * 2)
+  const moss = batch(group, track(softDiscGeometry(byDetail(detail, 12, 9, 7))), mossMaterial, fieldCells.length)
+  const spores = batch(group, track(new THREE.SphereGeometry(1, 5, 4)), sporeMaterial, byDetail(detail, 26, 14, 6))
+  const binds = batch(group, track(bandGeometry(.3, byDetail(detail, 24, 16, 12))), bindMaterial, Math.max(1, bound.length))
+  const leafTurn = new THREE.Quaternion()
+  const lightPoint = area.center.clone().setY(ground + .9)
+  const joint = (vine: Vine, index: number, sway: number, target: THREE.Vector3) => {
+    const rel = vine.joints[index]
+    const s = index / segments
+    return target.set(vine.base.x + rel.x + sway * s * s, vine.base.y + rel.y, vine.base.z + rel.z + sway * .6 * s * s)
+  }
+
+  return {
+    group,
+    update(progressValue) {
+      const progress = clamp01(progressValue)
+      lights.clear()
+      group.visible = progress > 0 && progress < 1
+      const wilt = smoothstep(.9, 1, progress)
+      stemMaterial.opacity = leafMaterial.opacity = 1 - wilt
+      vines.forEach((vine, index) => {
+        // Рост: побег выходит из пола звено за звеном, с небольшим перехлёстом.
+        const grow = clamp01((progress - vine.born) / vine.grow)
+        const reach = (grow < 1 ? grow * (1 + .12 * Math.sin(Math.PI * grow)) : 1) * segments
+        const sway = .05 * Math.sin(progress * 9 + vine.seed) * Math.min(1, grow * 2)
+        for (let piece = 0; piece < segments; piece += 1) {
+          const slot = index * segments + piece
+          const part = clamp01(reach - piece)
+          if (part <= 0 || wilt >= .98) { stems.hide(slot); continue }
+          joint(vine, piece, sway, pointA)
+          joint(vine, Math.min(segments, piece + 1), sway, pointB)
+          pointB.lerp(pointA, 1 - part)
+          stems.stretch(slot, pointA, pointB, vine.width * (1 - piece / segments * .7), 1)
+        }
+        // Два листа: на середине и у кончика, раскрываются за ростом.
+        for (let leaf = 0; leaf < 2; leaf += 1) {
+          const slot = index * 2 + leaf
+          const at = leaf ? segments - 1 : Math.floor(segments / 2)
+          const open = clamp01(reach - at - .5)
+          if (open <= 0 || wilt >= .98) { leaves.hide(slot); continue }
+          joint(vine, at, sway, pointA)
+          leafTurn.setFromEuler(spinEuler.set(.5 + leaf * .4, vine.seed + leaf * 2.4, .3))
+          const size = .1 * open
+          leaves.place(slot, pointA, size, size * .25, size * 1.8, 1, leafTurn)
+        }
+      })
+      stems.commit(); leaves.commit()
+      // Пол под побегами зеленеет; споры поднимаются и гаснут.
+      const glowLevel = smoothstep(.02, .25, progress) * (1 - smoothstep(.8, 1, progress))
+      mossMaterial.opacity = .4 * glowLevel
+      fieldCells.forEach((cell, index) => {
+        if (glowLevel <= .02) { moss.hide(index); return }
+        moss.place(index, cell, .48 + .1 * Math.sin(progress * 7 + index), 1, .48 + .1 * Math.sin(progress * 7 + index), .6 + .4 * noise(index * 3.9))
+      })
+      for (let index = 0; index < spores.mesh.count; index += 1) {
+        const born = .08 + noise(index * 2.7) * .7
+        const age = clamp01((progress - born) / .3)
+        if (age <= 0 || age >= 1) { spores.hide(index); continue }
+        const cell = fieldCells[index % fieldCells.length]
+        pointA.copy(cell)
+        pointA.x += signed(index * 4.1) * .4 + Math.sin(age * 6 + index) * .06
+        pointA.z += signed(index * 6.7) * .4
+        pointA.y += .1 + age * (.6 + noise(index) * .5)
+        spores.place(index, pointA, .024, undefined, undefined, Math.sin(Math.PI * age) ** .6)
+      }
+      // Кольцо у ног попавшего: путы затянулись.
+      bound.forEach((target, index) => {
+        const tight = smoothstep(.3, .5, progress) * (1 - wilt)
+        if (tight <= .02) { binds.hide(index); return }
+        binds.place(index, pointA.copy(target.feet).setY(target.feet.y + .03), .42 - .08 * tight, 1, .42 - .08 * tight, tight * (.7 + .3 * Math.sin(progress * 20)))
+      })
+      moss.commit(); spores.commit(); binds.commit()
+      if (glowLevel > .04) lights.add(lightPoint, '#9fe07a', 1.3 * glowLevel, area.radius * 2 + 1)
+    },
+    dispose() { dispose(group) },
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Огонь фей
+// ---------------------------------------------------------------------------
+
+function createFaerieFire(cue: BurstCue, actors: readonly Actor[], map: TacticalMap): Effect | null {
+  const area = areaOf(cue, actors, map)
+  if (!area || !visible(map, { x: area.center.x, y: area.center.z })) return null
+  const detail = detailOf(cue)
+  const { track, material, dispose } = resources()
+  const group = new THREE.Group()
+  const lights = effectLightRig(group, detail)
+  const ground = area.center.y
+  const keys = cellKeys(area)
+  const marked = areaTargets(cue, actors, map)
+
+  const colors = ['#86a8ff', '#c48cff', '#8cffd2']
+  const sparkMaterials = colors.map((color) => material(additive(glow(color, 2.2), 1)))
+  const outlineMaterial = material(additive(glow('#b7a2ff', 1.3), .55, { vertexColors: true }))
+  const floorMaterial = material(additive(glow('#9f8cff', 1), .5, { vertexColors: true }))
+  const spark = track(new THREE.OctahedronGeometry(1, 0))
+  const perColor = byDetail(detail, 18, 11, 4)
+  const sparks = sparkMaterials.map((entry) => batch(group, spark, entry, perColor))
+  // Контур цели: светящаяся оболочка, яркая по бокам, — существо «обведено».
+  const outlines = batch(group, track(shellGeometry(byDetail(detail, 16, 12, 8), false, 3)), outlineMaterial, Math.max(1, marked.length))
+  const pools = batch(group, track(softDiscGeometry(byDetail(detail, 14, 10, 8))), floorMaterial, Math.max(1, marked.length))
+  const total = perColor * colors.length
+  const motes = Array.from({ length: total }, (_, index) => {
+    const angle = index * 2.39996
+    const r = areaEdge(area, keys, angle, .15) * Math.sqrt(.1 + .9 * noise(index * 4.3))
+    const owner = marked.length ? (index % 3 === 2 ? -1 : index % marked.length) : -1
+    return {
+      drift: new THREE.Vector3(area.center.x + Math.cos(angle) * r, 0, area.center.z + Math.sin(angle) * r),
+      owner,
+      // Место на контуре цели: высота и угол обхода.
+      height: .08 + noise(index * 6.1) * 1.15,
+      spin: noise(index * 7.7) * Math.PI * 2,
+      born: noise(index * 2.2) * .12,
+      flutter: noise(index * 9.4) * 6,
+    }
+  })
+  const lightPoint = area.center.clone().setY(ground + 1)
+
+  return {
+    group,
+    update(progressValue) {
+      const progress = clamp01(progressValue)
+      lights.clear()
+      group.visible = progress > 0 && progress < 1
+      const fade = 1 - smoothstep(.9, 1, progress)
+      motes.forEach((mote, index) => {
+        const layer = sparks[index % colors.length]
+        const slot = Math.floor(index / colors.length)
+        const t = clamp01((progress - mote.born) / .34)
+        if (t <= 0 || fade <= .02) { layer.hide(slot); return }
+        // Взлёт из середины и россыпь по области — огоньки порхают, опускаясь.
+        const scatter = easeOutCubic(t)
+        pointA.lerpVectors(pointB.copy(area.center).setY(ground + .9), pointC.copy(mote.drift).setY(ground + .25 + .55 * (1 - scatter) + .35 * Math.sin(Math.PI * scatter)), scatter)
+        pointA.x += Math.sin(progress * 14 + mote.flutter) * .08
+        pointA.y += Math.sin(progress * 19 + mote.flutter) * .05
+        let level = 1
+        if (mote.owner >= 0) {
+          // Затем огонёк летит к цели и садится на её контур, обходя его.
+          const target = marked[mote.owner]
+          const settle = easeOutCubic(clamp01((progress - .34 - mote.born * .5) / .24))
+          const angle = mote.spin + progress * 2.2
+          const radius = .3 * (1 - .25 * Math.abs(mote.height - .6))
+          pointB.set(target.feet.x + Math.cos(angle) * radius, target.feet.y + mote.height, target.feet.z + Math.sin(angle) * radius)
+          pointA.lerp(pointB, settle)
+        } else if (t >= 1) {
+          // Свободные огоньки садятся на пол и гаснут.
+          const land = smoothstep(.34, .6, progress)
+          pointA.y -= (pointA.y - ground - .05) * land
+          level = 1 - .7 * land
+        }
+        const twinkle = .55 + .45 * Math.sin(progress * 26 + mote.flutter * 3)
+        layer.place(slot, pointA, .055 * (.8 + .4 * twinkle), .08 * (.8 + .4 * twinkle), .055 * (.8 + .4 * twinkle), level * twinkle * fade, quaternionSpin(progress * 6 + mote.flutter))
+      })
+      sparks.forEach((layer) => layer.commit())
+      const glowOn = smoothstep(.42, .62, progress) * fade
+      marked.forEach((target, index) => {
+        if (glowOn <= .02) { outlines.hide(index); pools.hide(index); return }
+        const pulse = 1 + .05 * Math.sin(progress * 16 + index)
+        pointA.copy(target.feet).setY(target.feet.y + .62)
+        outlines.place(index, pointA, .36 * pulse, .68 * pulse, .36 * pulse, glowOn)
+        pools.place(index, pointB.copy(target.feet).setY(target.feet.y + .03), .55, 1, .55, glowOn * .8)
+      })
+      outlines.commit(); pools.commit()
+      const level = Math.max(smoothstep(0, .1, progress) * (1 - smoothstep(.4, .6, progress)), glowOn * .8)
+      if (level > .04) lights.add(marked.length && glowOn > .3 ? pointC.copy(marked[0].chest) : lightPoint, '#b49cff', 1.8 * level, area.radius * 2 + 1)
+    },
+    dispose() { dispose(group) },
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Тьма
+// ---------------------------------------------------------------------------
+
+function createDarkness(cue: BurstCue, actors: readonly Actor[], map: TacticalMap): Effect | null {
+  const area = areaOf(cue, actors, map)
+  if (!area || !visible(map, { x: area.center.x, y: area.center.z })) return null
+  const detail = detailOf(cue)
+  const { track, material, dispose } = resources()
+  const group = new THREE.Group()
+  const lights = effectLightRig(group, detail)
+  const ground = area.center.y
+  const keys = cellKeys(area)
+  const reach = Math.max(1, area.radius - .3)
+
+  // Тьма — вычитающее смешение: гасит пол и фигурки под оболочкой, но край мягкий.
+  const shellMaterial = material(shade('#ffffff', .55))
+  const poolMaterial = material(shade('#ffffff', .45))
+  const smokeMaterial = material(shade('#ffffff', .6))
+  const rimMaterial = material(additive(glow('#8f7cff', 1), .25, { vertexColors: true }))
+  const wispMaterial = material(additive(glow('#b9a8ff', 1.4), .7))
+  const segments = byDetail(detail, 24, 16, 10)
+  // Оболочка темнее к краю (там, где взгляд идёт по касательной), середина — сумрак.
+  const shell = new THREE.Mesh(track(darkShellGeometry(segments)), shellMaterial)
+  shell.position.copy(area.center).setY(ground)
+  const disc = track(softDiscGeometry(byDetail(detail, 18, 14, 10)))
+  const pool = new THREE.Mesh(disc, poolMaterial)
+  pool.position.copy(area.center).setY(ground + .03)
+  const rim = new THREE.Mesh(track(bandGeometry(.1, byDetail(detail, 56, 36, 20))), rimMaterial)
+  rim.position.copy(area.center).setY(ground + .05)
+  group.add(shell, pool, rim)
+  // Клубы по краю: слои тёмного дыма на разной высоте, медленно ворочаются.
+  const puffCount = byDetail(detail, 30, 18, 8)
+  const smoke = batch(group, disc, smokeMaterial, puffCount)
+  const puffs = Array.from({ length: puffCount }, (_, index) => {
+    const angle = index / puffCount * Math.PI * 2 + signed(index * 3.1) * .15
+    return { angle, edge: areaEdge(area, keys, angle, .1), height: .1 + noise(index * 4.7) * 1.5, size: .75 + noise(index * 2.3) * .6, seed: noise(index * 7.9) * 6 }
+  })
+  const wisps = batch(group, track(rodGeometry(1, 4)), wispMaterial, byDetail(detail, 14, 8, 4))
+
+  return {
+    group,
+    update(progressValue) {
+      const progress = clamp01(progressValue)
+      lights.clear()
+      group.visible = progress > 0 && progress < 1
+      // Тьма вытекает из точки и заполняет сферу; к концу такта она остаётся густой.
+      const spread01 = easeOutCubic(clamp01((progress - .02) / .4))
+      const fade = 1 - smoothstep(.9, 1, progress)
+      const radius = Math.max(.05, reach * (.15 + .85 * spread01))
+      shell.scale.set(radius, radius * .8, radius)
+      shellMaterial.opacity = .55 * smoothstep(0, .12, progress) * fade
+      shell.visible = shellMaterial.opacity > .01
+      pool.scale.setScalar(Math.max(.001, radius * 1.15))
+      poolMaterial.opacity = .45 * smoothstep(0, .12, progress) * fade
+      pool.visible = poolMaterial.opacity > .01
+      rim.scale.setScalar(Math.max(.001, radius + .15))
+      rimMaterial.opacity = .25 * smoothstep(.1, .3, progress) * fade * (.8 + .2 * Math.sin(progress * 9))
+      rim.visible = rimMaterial.opacity > .01
+      puffs.forEach((puff, index) => {
+        const out = clamp01(spread01 * 1.1 - .05)
+        if (out <= .02 || fade <= .02) { smoke.hide(index); return }
+        const churn = Math.sin(progress * 5 + puff.seed)
+        const angle = puff.angle + progress * .5 * (index % 2 ? 1 : -1)
+        const r = puff.edge * out * (.92 + .06 * churn)
+        pointA.set(area.center.x + Math.cos(angle) * r, ground + puff.height * out * (.9 + .1 * churn), area.center.z + Math.sin(angle) * r)
+        const size = puff.size * (.7 + .3 * out) * (1 + .12 * churn)
+        smoke.place(index, pointA, size, 1, size, .85)
+      })
+      smoke.commit()
+      // Лиловые нити втягиваются с края внутрь: свет уходит в тьму.
+      for (let index = 0; index < wisps.mesh.count; index += 1) {
+        const born = .15 + noise(index * 3.7) * .7
+        const age = clamp01((progress - born) / .25)
+        if (age <= 0 || age >= 1 || fade <= .02) { wisps.hide(index); continue }
+        const angle = index * 2.39996 + progress * .7
+        const edge = areaEdge(area, keys, angle, .2) * spread01
+        const height = .2 + noise(index * 5.5) * .9
+        pointA.set(area.center.x + Math.cos(angle) * edge * (1 - .55 * age), ground + height, area.center.z + Math.sin(angle) * edge * (1 - .55 * age))
+        pointB.set(area.center.x + Math.cos(angle + .15) * edge * (1 - .55 * age + .25), ground + height + .05, area.center.z + Math.sin(angle + .15) * edge * (1 - .55 * age + .25))
+        wisps.stretch(index, pointA, pointB, .012, Math.sin(Math.PI * age))
+      }
+      wisps.commit()
+      // Светиться тьме нечем: только холодный отблеск края, и тот слабый.
+      if (rimMaterial.opacity > .05) lights.add(pointC.copy(area.center).setY(ground + .3), '#7a68ff', .6 * fade, reach * 2 + 1)
+    },
+    dispose() { dispose(group) },
+  }
+}
+
+/** Купол тьмы: полусфера, темнее к краю, с прозрачным сумраком сверху. */
+function darkShellGeometry(segments: number) {
+  const geometry = new THREE.SphereGeometry(1, segments, Math.max(4, Math.floor(segments / 2)), 0, Math.PI * 2, 0, Math.PI / 2)
+  const normals = geometry.getAttribute('normal') as THREE.BufferAttribute
+  const colors = new Float32Array(normals.count * 3)
+  for (let index = 0; index < normals.count; index += 1) {
+    const level = .35 + .65 * (1 - Math.abs(normals.getY(index))) ** 1.5
+    colors[index * 3] = colors[index * 3 + 1] = colors[index * 3 + 2] = level
+  }
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+  return geometry
+}
+
 const spinEuler = new THREE.Euler()
 const spinQuaternion = new THREE.Quaternion()
 /** Вращение осколка в полёте без выделения памяти. */
@@ -1206,4 +1537,7 @@ export const AREA_SHOWCASE: ShowcaseTable = {
   moonbeam: { kind: 'burst', create: (cue, actors, map) => cue.kind === 'burst' ? createMoonbeam(cue, actors, map) : null },
   sleep: { kind: 'burst', create: (cue, actors, map) => cue.kind === 'burst' ? createSleep(cue, actors, map) : null },
   web: { kind: 'burst', create: (cue, actors, map) => cue.kind === 'burst' ? createWeb(cue, actors, map) : null },
+  entangle: { kind: 'burst', create: (cue, actors, map) => cue.kind === 'burst' ? createEntangle(cue, actors, map) : null },
+  'faerie-fire': { kind: 'burst', create: (cue, actors, map) => cue.kind === 'burst' ? createFaerieFire(cue, actors, map) : null },
+  darkness: { kind: 'burst', create: (cue, actors, map) => cue.kind === 'burst' ? createDarkness(cue, actors, map) : null },
 }
