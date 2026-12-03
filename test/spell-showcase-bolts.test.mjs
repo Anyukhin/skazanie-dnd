@@ -21,6 +21,8 @@ const CUES = {
   'guiding-bolt': { kind: 'projectile', actorId: 'mage', targetIds: ['foe'], school: 'evocation', projectileCount: 1, targetOutcomes: { foe: 'hit' } },
   'scorching-ray': { kind: 'beam', actorId: 'mage', targetIds: ['foe'], school: 'evocation', chain: false, targetOutcomes: { foe: 'hit' } },
   'eldritch-blast': { kind: 'beam', actorId: 'mage', targetIds: ['foe'], school: 'evocation', chain: false, targetOutcomes: { foe: 'hit' } },
+  'sacred-flame': { kind: 'channel', channelType: 'cast', actorId: 'mage', targetId: 'foe', targetIds: ['foe'], targetOutcomes: { foe: 'hit' } },
+  'healing-word': { kind: 'channel', channelType: 'healing', actorId: 'mage', targetId: 'ally', amount: 7 },
 }
 const cue = (spellId, extra = {}) => ({ id: spellId, spellId, durationMs: 700, ...CUES[spellId], ...extra })
 const PHASES = Array.from({ length: 41 }, (_, index) => index / 40)
@@ -120,6 +122,15 @@ test('туман войны: скрытая цель или заклинател
     assert.equal(showcase.createShowcaseSpellEffect3D(cue(spellId), actors, hiddenFoe), null, `${spellId}: скрытая цель`)
     assert.equal(showcase.createShowcaseSpellEffect3D(cue(spellId), actors, hiddenMage), null, `${spellId}: скрытый заклинатель`)
   }
+  // Пламя сходит сверху, слово без говорящего расходится от цели: им виден только адресат.
+  const hiddenAlly = map((value) => setCell(value, 2, 8, { revealed: false }))
+  assert.equal(showcase.createShowcaseSpellEffect3D(cue('sacred-flame'), actors, hiddenFoe), null, 'sacred-flame: скрытая цель')
+  assert.equal(showcase.createShowcaseSpellEffect3D(cue('healing-word'), actors, hiddenAlly), null, 'healing-word: скрытая цель')
+  const unseen = showcase.createShowcaseSpellEffect3D(cue('healing-word'), actors, hiddenMage)
+  assert.ok(unseen, 'healing-word: скрытый заклинатель — волны у цели')
+  assert.equal(unseen.group.userData.spoken, false, 'healing-word: от скрытого заклинателя слово не летит')
+  unseen.dispose()
+  assert.ok(showcase.createShowcaseSpellEffect3D(cue('sacred-flame'), actors, hiddenMage), 'sacred-flame: столб сверху виден и без заклинателя')
 })
 
 /** Пиковое число нарисованных экземпляров слоя по всем фазам. */
@@ -219,4 +230,61 @@ test('«Мистический заряд»: кольца отдачи уход�
   assert.ok(peak(hit, 4) >= 1)
   assert.equal(peak(miss, 4), 0)
   hit.dispose(); miss.dispose()
+})
+
+test('«Священное пламя»: столб сходит сверху на цель, при удачном спасброске бьёт рядом', () => {
+  const board = map()
+  const hit = showcase.createShowcaseSpellEffect3D(cue('sacred-flame'), actors, board)
+  const saved = showcase.createShowcaseSpellEffect3D(cue('sacred-flame', { targetOutcomes: { foe: 'miss' } }), actors, board)
+  const unknown = showcase.createShowcaseSpellEffect3D(cue('sacred-flame', { targetOutcomes: undefined }), actors, board)
+  const [hx, hz] = hit.group.userData.strike
+  const [sx, sz] = saved.group.userData.strike
+  assert.ok(Math.hypot(hx - 6.5, hz - 6.5) < .01, 'попадание — в клетку цели')
+  assert.deepEqual(unknown.group.userData.strike, hit.group.userData.strike, 'неизвестный исход — тоже по цели')
+  assert.ok(Math.hypot(sx - 6.5, sz - 6.5) > .6, 'спасбросок — столб рядом с целью')
+  // Столб (первая деталь не из пачек) падает: его нижний край опускается от неба к голове.
+  const column = (effect) => effect.group.children.find((child) => !child.isInstancedMesh)
+  const bottoms = [.1, .16, .22].map((phase) => { hit.update(phase); return column(hit).position.y })
+  assert.ok(bottoms[0] > bottoms[1] && bottoms[1] > bottoms[2], `столб опускается: ${bottoms.map((v) => v.toFixed(2))}`)
+  assert.ok(bottoms[0] > 2, 'начинается высоко над целью')
+  // Стекание по фигуре (слой языков) есть только при попадании.
+  const dripLayer = 3
+  assert.ok(peak(hit, dripLayer) >= 4, 'огонь стекает по цели')
+  assert.ok(peak(saved, dripLayer) === 0, 'промах по цели не стекает')
+  for (const effect of [hit, saved, unknown]) effect.dispose()
+})
+
+test('«Лечащее слово»: волны летят от заклинателя к цели и вспыхивают на ней, остаток оседает вниз', () => {
+  const board = map()
+  const effect = showcase.createShowcaseSpellEffect3D(cue('healing-word'), actors, board)
+  assert.equal(effect.group.userData.spoken, true)
+  const waves = effect.group.children.filter((child) => child.isInstancedMesh)[0]
+  const centre = (phase) => {
+    effect.update(phase)
+    const a = waves.instanceMatrix.array
+    return [a[12], a[14]]
+  }
+  const early = centre(.1)
+  const late = centre(.26)
+  // Первая волна идёт от мага (1.5, 6.5) к союзнику (2.5, 8.5).
+  assert.ok(late[1] > early[1] && late[0] > early[0], `волна движется к цели: ${early} → ${late}`)
+  // Пылинки остатка опускаются, а не поднимаются, как у «Лечения ран».
+  const motes = effect.group.children.filter((child) => child.isInstancedMesh)[3]
+  const heights = (phase) => {
+    effect.update(phase)
+    const a = motes.instanceMatrix.array
+    const list = []
+    for (let index = 0; index < motes.count; index += 1) if (Math.hypot(a[index * 16], a[index * 16 + 1], a[index * 16 + 2]) > 1e-6) list.push([index, a[index * 16 + 13]])
+    return new Map(list)
+  }
+  const before = heights(.7)
+  const after = heights(.74)
+  let falling = 0
+  let shared = 0
+  for (const [index, y] of before) if (after.has(index)) { shared += 1; if (after.get(index) < y) falling += 1 }
+  assert.ok(shared > 0 && falling === shared, `пылинки оседают: ${falling}/${shared}`)
+  // Лечение себя: волн от говорящего нет, они сходятся к цели.
+  const self = showcase.createShowcaseSpellEffect3D(cue('healing-word', { actorId: 'ally' }), actors, board)
+  assert.equal(self.group.userData.spoken, false)
+  effect.dispose(); self.dispose()
 })

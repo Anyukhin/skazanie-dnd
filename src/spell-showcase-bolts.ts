@@ -18,9 +18,9 @@ import { beamPoints, effectLightRig, visiblePath, visualPoint } from './board3d-
 import { terrainHeightAt } from './board3d-terrain'
 import { projectileEndpoints } from './spell-effects'
 import {
-  clamp01, smoothstep, easeOutCubic, noise, signed, pointA, pointB, pointC, glow, additive, resources, batch, rodGeometry, softDiscGeometry, flameGeometry,
-  visible, detailOf, byDetail, UP,
-  type Actor, type Effect, type ProjectileCue, type ShowcaseTable,
+  clamp01, smoothstep, easeOutCubic, noise, signed, pointA, pointB, pointC, glow, additive, resources, batch, rodGeometry, softDiscGeometry, flameGeometry, columnGeometry,
+  actorFor, visible, detailOf, byDetail, UP,
+  type Actor, type ChannelCue, type Effect, type ProjectileCue, type ShowcaseTable,
 } from './spell-showcase-kit'
 import type { TacticalMap } from './types'
 import type { BoardPoint, SpellAnimationCue } from './combat-animation'
@@ -786,9 +786,289 @@ function createEldritchBlast(cue: BeamCue, actors: readonly Actor[], map: Tactic
 }
 
 /** Заклинания пачки: вид такта и создатель эффекта. */
+// ---------------------------------------------------------------------------
+// Священное пламя
+// ---------------------------------------------------------------------------
+
+function createSacredFlame(cue: ChannelCue, actors: readonly Actor[], map: TacticalMap): Effect | null {
+  if (cue.channelType !== 'cast') return null
+  const targetActor = actorFor(actors, cue.targetId)
+  if (cue.targetId && !visible(map, targetActor)) return null
+  const point = targetActor ?? cue.position
+  if (!point || !visible(map, point)) return null
+  const detail = detailOf(cue)
+  const { track, material, dispose } = resources()
+  const group = new THREE.Group()
+  const lights = effectLightRig(group, detail)
+  const outcome = targetActor ? outcomeOf(cue, cue.targetId) : 'unknown'
+  const feet = visualPoint(map, point, targetActor, .03)
+  const caster = actorFor(actors, cue.actorId)
+  // Спасбросок удался — столб бьёт рядом, со стороны от заклинателя.
+  const away = new THREE.Vector3(caster ? feet.x - (caster.x + .5) : 1, 0, caster ? feet.z - (caster.y + .5) : 0)
+  if (away.lengthSq() < 1e-6) away.set(1, 0, 0)
+  away.normalize()
+  const side = new THREE.Vector3(away.z, 0, -away.x)
+  const ground = outcome === 'miss' ? feet.clone().addScaledVector(side, .78).addScaledVector(away, .2) : feet.clone()
+  if (outcome === 'miss') ground.y = terrainHeightAt(map, Math.floor(ground.x), Math.floor(ground.z)) + .03
+  const onTarget = outcome !== 'miss'
+  group.userData.strike = [ground.x, ground.z]
+  const top = ground.clone().setY(ground.y + 2.7)
+  const head = ground.clone().setY(ground.y + (onTarget ? 1.45 : .1))
+  const segments = byDetail(detail, 16, 12, 8)
+  const dripCount = onTarget ? byDetail(detail, 9, 6, 3) : 1
+  const candleCount = byDetail(detail, 10, 7, 4)
+  const moteCount = byDetail(detail, 16, 9, 4)
+
+  const sparkMaterial = material(additive(glow('#fffbe8', 2), 1))
+  const glowMaterial = material(additive(glow('#ffcf66', 1.15), .45))
+  const rodMaterial = material(additive(glow('#fff3c8', 1.2), .65))
+  const columnMaterial = material(additive(glow('#ffd47a', 1.1), .4, { vertexColors: true, side: THREE.DoubleSide }))
+  const dripMaterial = material(additive(glow('#ffc964', 1.15), .48, { vertexColors: true, side: THREE.DoubleSide }))
+  const candleMaterial = material(additive(glow('#ffc860', 1.3), .62, { vertexColors: true, side: THREE.DoubleSide }))
+  const floorMaterial = material(additive(glow('#ffc85a', 1.2), .6, { vertexColors: true }))
+  const moteMaterial = material(additive(glow('#fff2c0', 2.2), 1))
+  const ball = track(new THREE.SphereGeometry(1, byDetail(detail, 12, 9, 7), 7))
+  const flame = track(flameGeometry(byDetail(detail, 9, 7, 6)))
+  const sparks = batch(group, ball, sparkMaterial, 2)
+  const halos = batch(group, ball, glowMaterial, 2)
+  const rod = batch(group, track(rodGeometry(1, 6)), rodMaterial, 1)
+  const column = new THREE.Mesh(track(columnGeometry(.34, .2, 1, segments)), columnMaterial)
+  group.add(column)
+  // Пламя, стекающее по фигуре: светлый край внизу сползает от головы к ногам.
+  const sheathMaterial = material(additive(glow('#ffbe55', 1.1), .38, { vertexColors: true, side: THREE.DoubleSide }))
+  const sheath = new THREE.Mesh(track(columnGeometry(.3, .24, 1, segments)), sheathMaterial)
+  group.add(sheath)
+  const drips = batch(group, flame, dripMaterial, dripCount)
+  const candles = batch(group, flame, candleMaterial, candleCount)
+  const floor = batch(group, track(softDiscGeometry(byDetail(detail, 16, 12, 8))), floorMaterial, 1)
+  const motes = batch(group, track(new THREE.OctahedronGeometry(1, 0)), moteMaterial, moteCount)
+  const flip = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI)
+
+  return {
+    group,
+    update(progressValue) {
+      const progress = clamp01(progressValue)
+      lights.clear()
+      group.visible = progress > 0 && progress < 1
+      // Над целью собирается звезда, столб огня падает сверху вниз до головы
+      // (до пола при промахе), огонь стекает по фигуре и остаётся свечами у ног.
+      const gather = smoothstep(0, .1, progress) * (1 - smoothstep(.2, .34, progress))
+      const fall = easeOutCubic((progress - .07) / .17)
+      const burn = smoothstep(.07, .12, progress) * (1 - smoothstep(.54, .74, progress))
+      pointA.lerpVectors(top, onTarget ? head : ground, fall)
+      if (gather > .02) {
+        sparks.place(0, top, .07 * (.5 + .5 * gather) * (1 + .15 * Math.sin(progress * 70)))
+        halos.place(0, top, .24 * gather, undefined, undefined, gather)
+      } else { sparks.hide(0); halos.hide(0) }
+      // Нижний конец столба — яркая капля огня.
+      if (burn > .02 && fall < 1) {
+        sparks.place(1, pointA, .06 * burn)
+        halos.place(1, pointA, .2 * burn, undefined, undefined, burn)
+      } else if (burn > .02) {
+        const splash = Math.exp(-(progress - .24) * 9)
+        halos.place(1, pointA, (.22 + .2 * (1 - splash)) * burn, undefined, undefined, splash * burn)
+        sparks.hide(1)
+      } else { sparks.hide(1); halos.hide(1) }
+      if (burn > .02) rod.stretch(0, pointA, top, .02 * (1 - .4 * fall * smoothstep(.3, .6, progress)), burn)
+      else rod.hide(0)
+      const pillar = burn * (1 - .5 * smoothstep(.28, .6, progress))
+      // Столб тянется от звезды до нижнего конца огня; ниже головы его не пускает фигура.
+      column.position.set(ground.x, pointA.y, ground.z)
+      const widen = 1 - .3 * smoothstep(.28, .6, progress)
+      column.scale.set(widen, Math.max(.001, top.y - pointA.y), widen)
+      columnMaterial.opacity = .4 * pillar
+      column.visible = pillar > .02 && fall > .02
+      // Чехол пламени: от головы вниз до фронта стекания, потом гаснет сверху.
+      const flow = easeOutCubic((progress - .22) / .3)
+      const sheathLevel = onTarget ? smoothstep(.2, .26, progress) * (1 - smoothstep(.62, .84, progress)) : 0
+      if (sheathLevel > .02) {
+        const front = ground.y + 1.4 - 1.36 * flow
+        const roof = ground.y + 1.45 - .9 * smoothstep(.55, .84, progress)
+        sheath.position.set(ground.x, front, ground.z)
+        sheath.scale.set(1 + .15 * flow, Math.max(.02, roof - front), 1 + .15 * flow)
+        sheathMaterial.opacity = .38 * sheathLevel
+        sheath.visible = roof - front > .03
+      } else sheath.visible = false
+      // Стекает по фигуре: языки висят остриём вниз и сползают от головы к ногам.
+      for (let k = 0; k < dripCount; k += 1) {
+        const life = (progress - .2 - k * .03) / .55
+        if (!onTarget || life <= 0 || life >= 1) { drips.hide(k); continue }
+        const angle = k / dripCount * Math.PI * 2 + k * .7
+        const slide = easeOutCubic(life)
+        const level = Math.sin(Math.PI * life) ** .6
+        const radius = .2 + .06 * noise(k * 2.3) + .06 * slide
+        pointB.copy(ground).addScaledVector(side, Math.cos(angle) * radius).addScaledVector(away, Math.sin(angle) * radius)
+        pointB.y = ground.y + 1.4 - 1.05 * slide + .1 * noise(k)
+        const length = (.4 + .25 * noise(k * 4.1)) * level
+        pointC.copy(pointB)
+        pointC.y += length
+        drips.place(k, pointC, .1, length, .1, level, flip)
+      }
+      // Свечи у ног: зажигаются, когда огонь стёк, мерцают и гаснут к концу.
+      const lit = smoothstep(onTarget ? .36 : .24, onTarget ? .52 : .36, progress) * (1 - smoothstep(.9, .995, progress))
+      for (let k = 0; k < candleCount; k += 1) {
+        if (lit <= .02) { candles.hide(k); continue }
+        const angle = k / candleCount * Math.PI * 2 + .3
+        const radius = (onTarget ? .4 : .3) + .05 * noise(k * 1.7)
+        pointB.copy(ground).addScaledVector(side, Math.cos(angle) * radius).addScaledVector(away, Math.sin(angle) * radius)
+        const flicker = .75 + .25 * Math.sin(progress * 50 + k * 2.6) + .1 * signed(Math.floor(progress * 30) + k)
+        pointC.copy(pointB).addScaledVector(side, .03 * Math.sin(progress * 31 + k))
+        pointC.y += (.28 + .14 * noise(k * 3.3)) * (.45 + .55 * lit) * flicker
+        candles.stretch(k, pointB, pointC, .07, lit)
+      }
+      const pool = smoothstep(.2, .3, progress) * (1 - smoothstep(.84, .99, progress))
+      if (pool > .02) floor.place(0, ground, (onTarget ? .62 : .5) * (1 + .04 * Math.sin(progress * 20)), 1, (onTarget ? .62 : .5) * (1 + .04 * Math.sin(progress * 20)), pool * (.55 + .45 * Math.exp(-Math.max(0, progress - .24) * 5)))
+      else floor.hide(0)
+      // Искры: собираются к звезде, затем поднимаются от свечей.
+      for (let k = 0; k < moteCount; k += 1) {
+        const converging = k < Math.ceil(moteCount / 3)
+        if (converging) {
+          const age = (progress - noise(k * 2.1) * .06) / .18
+          if (age <= 0 || age >= 1) { motes.hide(k); continue }
+          const angle = k * 2.4
+          pointB.copy(top).addScaledVector(side, Math.cos(angle) * .7 * (1 - age)).addScaledVector(away, Math.sin(angle) * .7 * (1 - age))
+          pointB.y += .3 * (1 - age)
+          motes.place(k, pointB, .025, undefined, undefined, Math.sin(Math.PI * age))
+          continue
+        }
+        const born = .3 + noise(k * 3.7) * .5
+        const age = (progress - born) / .34
+        if (age <= 0 || age >= 1 || progress > .985) { motes.hide(k); continue }
+        const angle = k * 1.9
+        const radius = (onTarget ? .4 : .3) * (1 - .3 * age)
+        pointB.copy(ground).addScaledVector(side, Math.cos(angle + age) * radius).addScaledVector(away, Math.sin(angle + age) * radius)
+        pointB.y += .15 + age * (.9 + noise(k) * .5)
+        motes.place(k, pointB, .024 * (1 - .4 * age), undefined, undefined, Math.sin(Math.PI * age) ** .5)
+      }
+      sparks.commit(); halos.commit(); rod.commit(); drips.commit(); candles.commit(); floor.commit(); motes.commit()
+      if (gather > .05) lights.add(top, '#ffe2a0', 2 * gather, 3.5)
+      if (burn > .05) lights.add(pointD.copy(ground).setY(ground.y + 1), '#ffd88a', (onTarget ? 3.2 : 2.4) * burn, 4)
+      else if (lit > .05) lights.add(pointD.copy(ground).setY(ground.y + .4), '#ffd88a', .9 * lit, 3)
+    },
+    dispose() { dispose(group) },
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Лечащее слово
+// ---------------------------------------------------------------------------
+
+function createHealingWord(cue: ChannelCue, actors: readonly Actor[], map: TacticalMap): Effect | null {
+  if (cue.channelType !== 'healing') return null
+  const targetActor = actorFor(actors, cue.targetId ?? cue.actorId)
+  if (cue.targetId && !visible(map, targetActor)) return null
+  const target = cue.position ?? targetActor
+  if (!target || !visible(map, target)) return null
+  const detail = detailOf(cue)
+  const { track, material, dispose } = resources()
+  const group = new THREE.Group()
+  const lights = effectLightRig(group, detail)
+  const actor = cue.position ? null : targetActor
+  const feet = visualPoint(map, target, actor, .03)
+  const chest = feet.clone().setY(feet.y + .95)
+  const caster = actorFor(actors, cue.actorId)
+  // Слово летит от губ заклинателя; лечение себя или скрытый заклинатель — волны расходятся от цели.
+  const spoken = caster && caster.id !== targetActor?.id && visible(map, caster) && visiblePath(map, caster, target)
+  const mouth = spoken ? visualPoint(map, caster, caster, 1.25) : null
+  group.userData.spoken = Boolean(mouth)
+  const waveCount = byDetail(detail, 4, 3, 2)
+  const moteCount = byDetail(detail, 18, 10, 4)
+  const forward = new THREE.Vector3(1, 0, 0)
+  if (mouth) forward.subVectors(chest, mouth).normalize()
+  const facing = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), forward)
+  const level = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2)
+
+  const waveMaterial = material(additive(glow('#ffe7a6', 1.6), .85))
+  const flashMaterial = material(additive(glow('#ffe2a0', 1.05), .42))
+  const rippleMaterial = material(additive(glow('#c8f5a8', 1.5), .8))
+  const moteMaterial = material(additive(glow('#fff1b8', 2.2), 1))
+  const floorMaterial = material(additive(glow('#e8d27a', 1.1), .5, { vertexColors: true }))
+  const ring = track(new THREE.TorusGeometry(1, .045, 6, byDetail(detail, 36, 26, 16)))
+  const waves = batch(group, ring, waveMaterial, waveCount)
+  const flash = batch(group, track(new THREE.SphereGeometry(1, byDetail(detail, 12, 9, 7), 7)), flashMaterial, 2)
+  const ripples = batch(group, ring, rippleMaterial, 2)
+  const motes = batch(group, track(new THREE.OctahedronGeometry(1, 0)), moteMaterial, moteCount)
+  const floor = batch(group, track(softDiscGeometry(byDetail(detail, 14, 10, 8))), floorMaterial, 1)
+  // Последняя волна доходит к .5 при любой детализации: вспышка видна в кадре удара.
+  const travel = .24
+  const gap = waveCount > 1 ? (.5 - .05 - travel) / (waveCount - 1) : 0
+  const arrival = .5
+
+  return {
+    group,
+    update(progressValue) {
+      const progress = clamp01(progressValue)
+      lights.clear()
+      group.visible = progress > 0 && progress < 1
+      // Волны-кольца слова: от губ к цели, растут в пути и смыкаются на груди.
+      let waveLight = 0
+      for (let k = 0; k < waveCount; k += 1) {
+        const born = .05 + k * gap
+        const t = (progress - born) / travel
+        if (t <= 0 || t >= 1.2) { waves.hide(k); continue }
+        if (mouth) {
+          const u = Math.min(1, t)
+          pointA.lerpVectors(mouth, chest, u)
+          pointA.y += Math.sin(Math.PI * u) * .12
+          // У цели кольцо смыкается вокруг груди и гаснет.
+          const radius = t < 1 ? .16 + .3 * Math.sin(Math.PI * u * .8) : .34 * (1 - (t - 1) / .2) + .06
+          const fade = t < 1 ? Math.min(1, t * 6) : 1 - (t - 1) / .2
+          waves.place(k, pointA, radius, radius, radius, fade * (1 - .15 * k), facing)
+          if (t < 1) { waveLight = 1; lightB.copy(pointA) }
+        } else {
+          // Без говорящего волны сходятся к цели снаружи.
+          const radius = .95 * (1 - easeOutCubic(Math.min(1, t))) + .3
+          pointA.copy(chest).setY(chest.y - .3 + .3 * Math.min(1, t))
+          waves.place(k, pointA, radius, radius, radius, Math.min(1, t * 4) * (t < 1 ? 1 : 1 - (t - 1) / .2), level)
+        }
+      }
+      // У губ — короткое тёплое свечение слова.
+      const say = mouth ? smoothstep(0, .06, progress) * (1 - smoothstep(.2, .32, progress)) : 0
+      if (say > .02 && mouth) flash.place(1, mouth, .07 * say, undefined, undefined, .6 * say)
+      else flash.hide(1)
+      // Короткая тёплая вспышка на груди цели.
+      const bloom = (progress - arrival) / .3
+      const flare = smoothstep(0, .12, bloom) * (1 - smoothstep(.55, 1, bloom))
+      if (bloom > 0 && bloom < 1) {
+        const swell = .45 + .55 * easeOutCubic(Math.min(1, bloom * 3))
+        flash.place(0, chest, .27 * swell, .36 * swell, .27 * swell, flare)
+      } else flash.hide(0)
+      // По полу от ног расходятся две ряби.
+      for (let k = 0; k < 2; k += 1) {
+        const t = (progress - arrival - .04 - k * .12) / .38
+        if (t <= 0 || t >= 1) { ripples.hide(k); continue }
+        const radius = .3 + 1.05 * easeOutCubic(t)
+        ripples.place(k, pointA.copy(feet).setY(feet.y + .04), radius, radius, radius, (1 - t) ** 2, level)
+      }
+      // Остаток: тёплые пылинки медленно оседают сверху вокруг цели — не поднимаются,
+      // как у «Лечения ран», а опускаются, как отзвук.
+      for (let k = 0; k < moteCount; k += 1) {
+        const born = arrival - .04 + noise(k * 2.7) * .42
+        const age = (progress - born) / .4
+        if (age <= 0 || age >= 1 || progress > .985) { motes.hide(k); continue }
+        const angle = k * 2.39 + age * .8
+        const radius = .3 + .25 * noise(k * 5.3)
+        pointA.set(feet.x + Math.cos(angle) * radius, feet.y + 1.7 - age * (1.4 + .2 * noise(k)), feet.z + Math.sin(angle) * radius)
+        motes.place(k, pointA, .036 * (1 - .3 * age), undefined, undefined, Math.sin(Math.PI * age) ** .5 * (.7 + .3 * Math.sin(progress * 40 + k)))
+      }
+      const warm = smoothstep(arrival, arrival + .08, progress) * (1 - smoothstep(.84, .99, progress))
+      if (warm > .02) floor.place(0, feet, .55, 1, .55, warm * (.5 + .5 * Math.exp(-Math.max(0, progress - arrival) * 4)))
+      else floor.hide(0)
+      waves.commit(); flash.commit(); ripples.commit(); motes.commit(); floor.commit()
+      if (waveLight > 0) lights.add(lightB, '#ffe2a0', 1.8, 3.5)
+      else if (say > .05 && mouth) lights.add(mouth, '#ffe2a0', 1.4 * say, 3)
+      if (bloom > 0 && bloom < 1) lights.add(chest, '#ffe8b0', .6 + 2.4 * flare, 3.5)
+      else if (warm > .05) lights.add(chest, '#ffe8b0', .8 * warm, 3)
+    },
+    dispose() { dispose(group) },
+  }
+}
+
 export const BOLT_SHOWCASE: ShowcaseTable = {
   'fire-bolt': { kind: 'projectile', create: (cue, actors, map) => cue.kind === 'projectile' ? createFireBolt(cue, actors, map) : null },
   'guiding-bolt': { kind: 'projectile', create: (cue, actors, map) => cue.kind === 'projectile' ? createGuidingBolt(cue, actors, map) : null },
   'scorching-ray': { kind: 'beam', create: (cue, actors, map) => cue.kind === 'beam' ? createScorchingRay(cue, actors, map) : null },
   'eldritch-blast': { kind: 'beam', create: (cue, actors, map) => cue.kind === 'beam' ? createEldritchBlast(cue, actors, map) : null },
+  'sacred-flame': { kind: 'channel', create: (cue, actors, map) => cue.kind === 'channel' ? createSacredFlame(cue, actors, map) : null },
+  'healing-word': { kind: 'channel', create: (cue, actors, map) => cue.kind === 'channel' ? createHealingWord(cue, actors, map) : null },
 }
