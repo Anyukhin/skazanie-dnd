@@ -30,6 +30,7 @@ import { forgetSceneMaps, latestSceneMapHash, resolveSceneMap } from './scene-ma
 import { canIssueUiTacticalCommand } from './tactical-command-guard.mjs'
 import { isAutomaticWorldTravel } from './director-decision.mjs'
 import { stagedCommandsForPilotBuild, type AstohanPilotBuild } from './astohan-pilot-builds'
+import { nextRandomAdvancementCommand } from './random-hero-advancement'
 import {
   clearPendingNarrate,
   clearPendingPartyDecision,
@@ -2070,6 +2071,29 @@ export function useGameSession(options: {
     }
   }, [executeCharacterBuild, levelUpCharacter])
 
+  /**
+   * Случайный герой в кампании с повышенным стартом: выборы каждого уровня
+   * делает `nextRandomAdvancementCommand` по свежему листу, а проверяет и
+   * применяет сервер — тем же путём, что ручную подготовку в редакторе.
+   * Повтор после сбоя продолжает с того уровня, где подготовка остановилась.
+   */
+  const advanceRandomHero = useCallback(async (playerId: string, targetLevel: number) => {
+    for (let step = 0; step < 80; step += 1) {
+      const current = stateRef.current
+      const player = current.players.find((candidate) => candidate.id === playerId)
+      if (!player) throw new Error('Герой не найден в кампании.')
+      const command = nextRandomAdvancementCommand(player, targetLevel, current.ruleset_id ?? 'srd_5_2_1')
+      if (!command) return
+      if (command.command_type === 'LevelUp') {
+        const outcome = await levelUpCharacter(playerId, command.expected_level)
+        if (!outcome.ok) throw new Error(outcome.error || 'Не удалось повысить уровень героя.')
+        continue
+      }
+      await executeCharacterBuild([command])
+    }
+    throw new Error('Подготовка героя не сошлась: откройте развитие героя и завершите выбор вручную.')
+  }, [executeCharacterBuild, levelUpCharacter])
+
   const setSpellBonusPreference = useCallback((playerId: string, enabled: boolean) => {
     return executeTacticalCommand({ command_type: 'SetSpellBonusPreference', actor_id: playerId, spell_id: 'bless', enabled }, enabled ? 'Использовать бонус Благословения' : 'Не использовать бонус Благословения')
   }, [executeTacticalCommand])
@@ -2494,6 +2518,7 @@ export function useGameSession(options: {
     rollCharacterWealth,
     levelUpCharacter,
     applyPilotBuild,
+    advanceRandomHero,
     switchCampaign,
     loadMerchant,
     bargainWithMerchant,
