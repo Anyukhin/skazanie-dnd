@@ -1,0 +1,158 @@
+// Разбор 4 декабря 2026 (два плейтеста «Асстоханских равнин» без модели):
+// на одной сцене три разных результата.
+//
+// - Действие с предметом и целью-выяснением («подношу к свету и проверяю,
+//   вскрывали ли их») — проверка навыка, а не «чего герой хочет добиться»; исход
+//   говорит о названном, а находка о другом идёт следом как попутная.
+// - Вопрос, условие или предложение присутствующему косвенной речью
+//   («спрашиваю Ареса, устроит ли…») — разговор с ним; о своём решении он
+//   отвечает по существу, а не «не знаю, спроси другого» и не «о прошлом
+//   отвечаю только на точные вопросы».
+// - «Вспоминаю, зачем Арес позвал нас» читает только известное: ни события,
+//   ни улики; нечего вспомнить — честное «пока ничего не знаете».
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+import { createCampaignState } from './kit/fixtures.mjs'
+import { addPlayer, createCampaign, expectStatus, setupAdmin, startTestServer } from './kit/http.mjs'
+import { readJournal } from './kit/journal.mjs'
+import { runnerTimeout } from './shared-runner-timeout.mjs'
+
+const HERO = 'boren'
+const GENERAL_QUESTION = /хочет добиться: «|не понял способ действия/u
+const BRUSH_OFF = /Спроси тех, кто был на месте|Об этом мне не докладывали|Пустой вопрос|О прошлом я отвечаю только на точные вопросы/u
+// Позиция Ареса — данные каталога диалогов (`stances`), а не текст теста.
+const ARES_STANCE = /тишина на юге/u
+// Кость d20 прижата к 15: Расследование и Восприятие Борена против СЛ 10 и 15 проходят.
+const DICE = { format: 'skazanie.test-dice/1', rules: [{ sides: 20, value: 15 }] }
+
+async function setup(t, code) {
+  const server = await startTestServer(t, { dice: DICE })
+  const { client: admin } = await setupAdmin(server)
+  const state = await createCampaignState({
+    code, worldTemplateId: 'astohan-plains', rulesetId: 'dnd_5e_2014', campaignMode: 'adventure',
+    players: [{ id: HERO, character: 'Борен', name: 'Борен', hp: 40, maxHp: 40, armor: 16, abilities: { str: 16, int: 12, wis: 12, cha: 12 }, inventory: [] }],
+  })
+  await createCampaign(admin, { code, state })
+  const { client: player } = await addPlayer(server, admin, code, { heroIds: [HERO] })
+  let serial = 0
+  const narrate = async (action, extra = {}) => expectStatus(await player.post('/api/narrate', { campaign_id: code, actor_id: HERO, action, idempotency_key: `ipr-${++serial}`, ...extra }))
+  const ask = (action) => narrate(action, { request_kind: 'question' })
+  const roll = async (action) => {
+    const offer = await narrate(action)
+    assert.doesNotMatch(String(offer.narration ?? ''), GENERAL_QUESTION, action)
+    assert.equal(offer.free_action_outcome, 'check_required', `${action}: ${String(offer.narration).slice(0, 200)}`)
+    const rolled = expectStatus(await player.post('/api/roll', { campaignId: code, playerId: HERO, checkId: offer.check.check_id }))
+    const result = await narrate(action, { roll: { roll_id: rolled.roll_id } })
+    return { offer, result }
+  }
+  const journal = async () => (await readJournal(server, code)).events
+  return { narrate, ask, roll, journal }
+}
+
+const discoveries = (events) => (events ?? []).filter((event) => event.event_type === 'WorldFactRecorded' && event.payload?.fact?.predicate === 'discovery')
+
+test('цель-выяснение — проверка, и исход говорит о названном предмете', { timeout: runnerTimeout(180_000) }, async (t) => {
+  const { narrate, roll } = await setup(t, 'IPR-INQUIRY')
+  for (const [action, skill] of [
+    ['Подношу донесения к свету и проверяю, вскрывали ли их', 'investigation'],
+    ['Нюхаю вино в кубке: хочу понять, не отравлено ли оно', 'perception'],
+    // «Жаровня» без силового глагола — не опрокидывание (Атлетика, СЛ 20).
+    ['Трогаю пепел в жаровне, чтобы узнать, давно ли её погасили', 'investigation'],
+  ]) {
+    const { offer, result } = await roll(action)
+    assert.equal(offer.check.skill, skill, action)
+    assert.equal(offer.check.difficulty, 10, `${action}: неочевидное, но лёгкое`)
+    assert.equal(result.free_action_outcome, 'check_success', action)
+    const narration = String(result.narration)
+    // Ответ о названном — словами игрока, без выдуманного факта о предмете.
+    assert.match(narration, /^Борен ищет ответ на вопрос «[^»]+», но ничего определённого на этот счёт не находит\./u, `${action}: ${narration}`)
+    const found = discoveries(result.mechanics)
+    if (found.length) assert.match(narration, /Зато попутно замечает другое\. \S/u, `${action}: находка — попутная`)
+  }
+
+  // Осмотр без вопроса — сначала о самом предмете, находка о воротах заставы
+  // (тайна темы «донесение о сожжённой Пепельной заставе») — попутная.
+  // Своя кампания: броски выше могли открыть ту же находку раньше.
+  const bare = await (await setup(t, 'IPR-SEALS')).narrate('Осматриваю печати на донесениях')
+  const bareText = String(bare.narration)
+  assert.ok(discoveries(bare.mechanics).length, `находка есть — иначе проверка ничего не доказывает: ${bareText}`)
+  assert.match(bareText, /^Борен осматривает печати на донесениях, но ничего определённого о самом предмете не находит\. Зато попутно замечает другое\. \S/u, bareText)
+
+  // Тот же класс через проверку плана: «осматриваю печати — их вскрывали?».
+  const seals = await narrate('Осматриваю печати на донесениях — их вскрывали?')
+  assert.match(String(seals.narration), /^Борен ищет ответ на вопрос «их вскрывали», но ничего определённого/u, String(seals.narration))
+  // Находка уже открыта — о печатях честное «ничего определённого».
+  if (discoveries(seals.mechanics).length) assert.match(String(seals.narration), /попутно/u)
+
+  // Без цели — честный переспрос, как прежде.
+  const vague = await narrate('Делаю что-нибудь')
+  assert.match(String(vague.narration), GENERAL_QUESTION, String(vague.narration))
+})
+
+test('предложение и вопрос о своём решении — разговор с названным, ответ по существу', { timeout: runnerTimeout(180_000) }, async (t) => {
+  const { narrate, ask } = await setup(t, 'IPR-PROPOSAL')
+  for (const [say, action] of [
+    [ask, 'Спрашиваю Ареса, устроит ли его перемирие с драконом вместо его головы'],
+    [ask, 'Ваше величество, а если мы принесём не голову дракона, а перемирие с ним — вас это устроит?'],
+    [narrate, 'Спрашиваю короля, согласится ли он на мир с драконом'],
+    [narrate, 'Предлагаю Аресу перемирие с Саргатом — устроит ли это корону?'],
+    [narrate, 'Арес, а если мы заключим с драконом договор?'],
+  ]) {
+    const body = await say(action)
+    assert.equal(body.action_kind, 'social', `${action}: ${String(body.narration).slice(0, 200)}`)
+    assert.match(String(body.narration), /^Король Арес/u, action)
+    assert.match(String(body.narration), ARES_STANCE, action)
+    assert.doesNotMatch(String(body.narration), BRUSH_OFF, action)
+  }
+  // Вопрос о сведениях после предложения — по-прежнему о сведениях.
+  const past = await narrate('Спрашиваю Ареса, что было на заставе')
+  assert.doesNotMatch(String(past.narration), ARES_STANCE, 'позиция о мире не отвечает на вопрос о прошлом')
+
+  // Без авторской позиции — своим голосом и о своём решении, без «спроси другого».
+  for (const [action, who] of [
+    ['Уточняю у маршала Ивары, согласится ли она выпустить гарнизон за стены ночью', /^Маршал Ивара Тейн/u],
+    ['Спрашиваю Орена Фаля, позволит ли он вынести летопись из архива', /^Орен Фаль/u],
+  ]) {
+    const body = await narrate(action)
+    assert.equal(body.action_kind, 'social', action)
+    assert.match(String(body.narration), who, action)
+    assert.doesNotMatch(String(body.narration), /Об этом больше знает|спроси(?:те)? (?:тех|у)/iu, action)
+  }
+
+  // Отказы: собеседника здесь нет, собеседник не назван.
+  const absent = await narrate('Спрашиваю Ларса, устроит ли его перемирие с драконом')
+  assert.doesNotMatch(String(absent.narration), /^Ларс/u, String(absent.narration))
+  assert.doesNotMatch(String(absent.narration), ARES_STANCE)
+  const nobody = await narrate('Спрашиваю, устроит ли кого-нибудь перемирие с драконом')
+  assert.doesNotMatch(String(nobody.narration), ARES_STANCE, 'без адресата позиция Ареса не звучит')
+})
+
+test('воспоминание читает только известное и ничего не открывает', { timeout: runnerTimeout(180_000) }, async (t) => {
+  const { narrate, ask, journal } = await setup(t, 'IPR-RECALL')
+  const before = (await journal()).length
+  for (const say of [narrate, ask]) {
+    const body = await say('Вспоминаю, зачем Арес позвал нас в галерею')
+    assert.equal(body.model, 'recollection', String(body.narration))
+    assert.equal(body.turn_consumed, false)
+    assert.deepEqual(body.mechanics, [])
+    assert.match(String(body.narration), /^Борен перебирает в памяти: об этом вы пока ничего не знаете\./u, String(body.narration))
+    assert.doesNotMatch(String(body.narration), /клятв|страниц/u, 'тайна Ареса не открывается')
+  }
+  for (const action of ['Напоминаю себе, что поручил нам король', 'Припоминаю, что король говорил о драконе']) {
+    const body = await narrate(action)
+    assert.equal(body.model, 'recollection', action)
+    assert.doesNotMatch(String(body.narration), GENERAL_QUESTION, action)
+  }
+  assert.equal((await journal()).length, before, 'воспоминание не пишет в журнал ни улики, ни факта')
+
+  // Поговорили — теперь есть что вспомнить, и вспоминается сказанное.
+  const talk = await narrate('Арес, а если мы заключим с драконом договор?')
+  assert.match(String(talk.narration), ARES_STANCE)
+  const after = (await journal()).length
+  const recalled = await narrate('Вспоминаю, что король говорил о договоре с драконом')
+  assert.equal(recalled.model, 'recollection')
+  assert.match(String(recalled.narration), /^Борен вспоминает\./u, String(recalled.narration))
+  assert.match(String(recalled.narration), ARES_STANCE)
+  assert.equal((await journal()).length, after)
+})

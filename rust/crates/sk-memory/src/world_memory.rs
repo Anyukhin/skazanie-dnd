@@ -868,6 +868,10 @@ pub fn narrator_failure_detail_for(skill: &str, thorough: Option<&Value>, detail
 /// записать их нужно отдельным коммитом после проверки. `input` —
 /// `{ checkEvent, skill, actionText, goalSummary, skillLabel, successDetail, surfaceDetail }`.
 pub fn free_action_discovery_commands(state: &Value, input: &Value) -> Vec<Value> {
+    // Заявка-воспоминание читает только известное: ни улики, ни факта.
+    if crate::recall::memory_recollection_cue(&js::s(input.get("actionText"))) {
+        return Vec::new();
+    }
     let found = discovery_commands_for(state, input);
     if found.is_empty() {
         free_action_surface_commands(state, input)

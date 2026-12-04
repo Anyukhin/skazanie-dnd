@@ -40,7 +40,7 @@ use sk_social::promise_words::{hero_promise, same_promise_text};
 use sk_social::social_memory::{fallback_memory_line, memory_brief_entries};
 use sk_social::secret_topics::topic_locked_scenario_secret_fact_ids;
 use sk_story::llm_json_schemas::NPC_SOCIAL_RESPONSE_JSON_SCHEMA;
-use sk_story::campaign_dialogues::{dialogue_for, dialogue_options_for, dialogue_reveal_fact_id};
+use sk_story::campaign_dialogues::{dialogue_for, dialogue_options_for, dialogue_reveal_fact_id, dialogue_stance_for};
 use sk_tactics::security::build_data_only_context;
 
 /// Версия контракта социальной роли NPC.
@@ -1525,6 +1525,16 @@ fn living_disclosure(
     if check.is_some() {
         return own(Manner::Refuses, Line::Refuse, true);
     }
+    // Три вида реплики (разбор 4 декабря 2026). Предложение или вопрос о его
+    // будущем решении («устроит ли вас мир с драконом», «предлагаю перемирие»)
+    // — не вопрос о прошлом (уклонение «о прошлом — только на точные вопросы»)
+    // и не о сведениях («не знаю, спроси тех, кто был на месте», прежний
+    // разговор по слову «договор»): без авторской позиции (`stances`) он
+    // просит назвать, чего от него хотят. Вопрос о прошлом и о сведениях идут
+    // ниже, как прежде.
+    if proposes_future(&asked) {
+        return own(Manner::Says, Line::AskHelp, false);
+    }
     let request = lower(&asked);
     if text::test(re!(r"(?:напомни|вспомни|сигнал|договор|обещал|что мы)", "iu"), &request) {
         let remembered = memory.iter().find(|entry| is_str(get(Some(entry), "kind"), "conversation") && js::truthy(get(Some(entry), "npc_reply")));
@@ -1558,7 +1568,40 @@ fn living_disclosure(
     if own_secret_asked {
         return own(Manner::Evades, Line::Evasive, false);
     }
+    // Мнение («что вы думаете о Саргате?») — после сведений: факт по теме
+    // лучше общего «скажи точно». Своё мнение — не «спроси другого».
+    if asks_own_decision(&asked) {
+        return own(Manner::Says, Line::AskHelp, false);
+    }
     own(Manner::Declines, Line::Nothing, true)
+}
+
+fn narrated_words(message: &str) -> String {
+    text::replace_all(re!(r#"«[^»]*»|"[^"]*"|“[^”]*”|„[^“”]*[“”]"#, "gu"), message, " ")
+}
+
+/// Предложение собеседнику или вопрос о его будущем решении, согласии:
+/// «устроит ли вас», «согласится ли он», «примете ли», «а если
+/// мы…», «предлагаю перемирие». Не вопрос о прошлом и не о сведениях.
+pub fn proposes_future(message: &str) -> bool {
+    text::test(
+        re!(
+            r"(?<![\p{L}\p{M}])(?:устро(?:ит|ят|ило|ит\s+ли)|согла(?:сит\p{L}*|сен|сна|сны|шает\p{L}*|шаешь\p{L}*)|прим(?:ет|ете|ешь|ут)|позвол(?:ит|ите|ишь)|разреш(?:ит|ите|ишь)|одобр(?:ит|ите|ишь|яет\p{L}*)|пойд(?:ёт|ет|ёте|ете|ёшь|ешь)\s+на|готов[ыа]?\s+(?:ли\s+)?(?:на|к|пойти|принять|отпустить|заплатить)|(?:а|что)\s+если|предлага(?:ю|ем)|ваше\s+решение|тво[её]\s+решение)(?![\p{L}\p{M}])",
+            "iu"
+        ),
+        &narrated_words(message),
+    )
+}
+
+/// Реплика спрашивает собеседника о его собственном решении, согласии или
+/// отношении: всё, что [`proposes_future`], и мнение — «что вы думаете о…»,
+/// «вы бы пошли…».
+pub fn asks_own_decision(message: &str) -> bool {
+    proposes_future(message)
+        || text::test(
+            re!(r"(?<![\p{L}\p{M}])(?:(?:что|как)\s+(?:вы|ты|он|она)\s+(?:дума\p{L}*|скаж\p{L}*|реш\p{L}*|относ\p{L}*|смотр\p{L}*)|(?:вы|ты|он|она)\s+бы)(?![\p{L}\p{M}])", "iu"),
+            &narrated_words(message),
+        )
 }
 
 /// Предложения текста для запасного ответа: `clean(…, 1000)`, разбивка, `clean(…, 320)`.
@@ -1934,6 +1977,31 @@ fn authored_free_dialogue_response(state: &Value, profile: &Value, hero_id: &str
     }))
 }
 
+/// Позиция собеседника по теме реплики (`stances` каталога диалогов, разбор
+/// 4 декабря 2026): «Арес, устроит ли вас мир с драконом?» — ответ его словами,
+/// а не «не знаю, спроси маршала». Только без проверки: исход броска говорит
+/// своим путём. Сведений не раскрывает.
+fn authored_stance_response(state: &Value, profile: &Value, message: Option<&Value>, check: Option<&Value>) -> Option<Value> {
+    if check.is_some() {
+        return None;
+    }
+    let npc_id = js::s(get(Some(profile), "id"));
+    let asked = clean(message, 1_000);
+    let stance = dialogue_stance_for(state, &npc_id, &asked)?;
+    let name = js::string(get(Some(profile), "name"));
+    let line = stance.reply.trim_start_matches(|ch: char| ch == '—' || ch == '–' || ch == '-' || ch.is_whitespace());
+    let seed = format!("{npc_id}\u{0}{asked}\u{0}{}", stance.id);
+    Some(json!({
+        "reply": npc_voices().voice_for(profile).spoken(Manner::Says, &name, &seed, line),
+        "stance": "neutral",
+        "confidence": 1,
+        "disclosed_fact_ids": [],
+        "disclosed_claim_ids": [],
+        "relationship_delta": 0,
+        "promise": null,
+    }))
+}
+
 // --- проверка ответа модели --------------------------------------------------------
 
 fn finite_number(value: &Value) -> bool {
@@ -2092,7 +2160,8 @@ impl NpcSocialController {
         let hero_id = js::string(Some(player_id));
         let leads = conversation_leads(state, &profile, message, Some(&social), &hero_id)?;
         let request = RespondInput { state: reply_state, hero_id, message, turn_id, check, just_seen };
-        if let Some(authored) = authored_free_dialogue_response(state, &profile, &request.hero_id, &js::s(message)) {
+        let authored = authored_free_dialogue_response(state, &profile, &request.hero_id, &js::s(message)).or_else(|| authored_stance_response(state, &profile, message, check));
+        if let Some(authored) = authored {
             let mut out = normalized_result(&authored, &profile, state, &request.hero_id, message, turn_id, check, &leads, self.living_voice)?;
             out.insert("context_metadata".into(), context_metadata);
             out.insert("provider".into(), str_value("deterministic-authored-dialogue"));
