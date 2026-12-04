@@ -452,3 +452,37 @@ test('материал стены кладёт фактуру по мировы�
   assert.equal(material.customProgramCacheKey(), 'board3d-wall-triplanar-v1')
   material.dispose()
 })
+
+test('подвижная створка (Д3) в стиле пакета: свой узел на петле, доски там же, где у статичной', () => {
+  const pack = style.validateGraphicsStylePack(manifest())
+  const map = wallMap()
+  const options = { wallHeight: .95, thickness: 1 / 6, loadTexture: (_url, done) => { done(); return new THREE.Texture() } }
+  const plankCenters = (root, filter = () => true) => {
+    root.updateMatrixWorld(true)
+    const points = []
+    root.traverse((mesh) => {
+      if (mesh.name !== 'wall-box:planks:swap' || !filter(mesh)) return
+      const matrix = new THREE.Matrix4()
+      for (let index = 0; index < mesh.count; index += 1) {
+        mesh.getMatrixAt(index, matrix)
+        points.push(new THREE.Vector3().setFromMatrixPosition(matrix.premultiply(mesh.matrixWorld)))
+      }
+    })
+    return points.sort((a, b) => a.x - b.x || a.z - b.z)
+  }
+  const plain = walls.buildStyledEdges(map, pack, options)
+  const live = walls.buildStyledEdges(map, pack, { ...options, liveDoors: new Set(['hall-door', 'keep-door']) })
+  const inside = (mesh) => { for (let node = mesh; node; node = node.parent) if (node.name.startsWith('door-swing:')) return true; return false }
+  assert.equal(plankCenters(live.group, (mesh) => !inside(mesh)).length, 0, 'доски подвижных дверей не остались в общем меше')
+  const expected = plankCenters(plain.group)
+  const actual = plankCenters(live.group)
+  assert.equal(actual.length, expected.length)
+  actual.forEach((point, index) => assert.ok(point.distanceTo(expected[index]) < 1e-6, `доска ${index}`))
+  // Поворот закрытой створки на openYaw уводит её туда же, куда статичная открытая.
+  const hall = live.group.getObjectByName('door-swing:hall-door').getObjectByName('door-swing-leaf')
+  assert.equal(hall.rotation.y, 0)
+  hall.rotation.y = hall.userData.openYaw
+  const swung = plankCenters(live.group.getObjectByName('door-swing:hall-door'))
+  assert.ok(swung.every((point) => point.z > 4.01 && Math.abs(point.x - 1.25) < .01), 'открытая створка у петли, в соседней клетке')
+  plain.dispose(); live.dispose()
+})
