@@ -230,7 +230,8 @@ impl Resolve<'_> {
             extend(&mut payload, tail);
         }
         self.push_ruled(&[rule_ids::CONDITIONS], "ActorMoved", Value::Object(payload), json!([moved_id]));
-        self.forced_entry(moved_id, &point_value(from), &point_json(last))
+        self.forced_entry(moved_id, &point_value(from), &point_json(last))?;
+        self.burning_forced_entry(moved_id, path)
     }
 }
 

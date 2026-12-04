@@ -486,6 +486,8 @@ impl Resolve<'_> {
                         let state = working.clone();
                         let entry = self.area_entry_consequences(&state, &id, from_value.as_ref(), Some(&to_value), Some("forced-entry"))?;
                         push_all(&mut events, &mut working, entry)?;
+                        let burning = crate::burning_surface::entry_events(&working, &self.command, &id, &path, None, "forced-entry");
+                        push_all(&mut events, &mut working, burning)?;
                     }
                 }
             }

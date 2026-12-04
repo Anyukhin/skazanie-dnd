@@ -432,6 +432,12 @@ pub fn end_turn(r: &mut Resolve<'_>) -> Flow {
     let area_start = r.area_turn_consequences(&start_state.clone(), Some(&next_id), Some("turn-start"))?;
     r.events.extend(area_start);
     start_state = r.project_events()?;
+    // Ход в горящей траве поджигает до тика урона ниже (`burning_surface`).
+    let burning_start = crate::burning_surface::turn_start_events(&start_state, &command, &next_key);
+    if !burning_start.is_empty() {
+        r.events.extend(burning_start);
+        start_state = r.project_events()?;
+    }
     // Ужас проклятого рыцаря: герой в его радиусе бросает спасбросок в начале
     // своего хода, пока голова не возвращена.
     let knight_id = sk_world_story::scenario_knight::scenario_knight_state(&start_state).and_then(|knight| knight.get("npc_id").cloned()).filter(|value| js::truthy(Some(value)));
@@ -547,7 +553,16 @@ pub fn end_turn(r: &mut Resolve<'_>) -> Flow {
         let event = event_from(
             &command_with_rules(&command_with(&command, "actor_id", Value::String(damage_source)), &[rule_ids::DAMAGE]),
             "DamageApplied",
-            Some(spread_defined(&payload, vec![("spell_id", spell_id.clone()), ("recurring", Some(Value::Bool(true))), ("trigger", Some(Value::String("turn-start".into())))])),
+            Some(spread_defined(
+                &payload,
+                vec![
+                    ("spell_id", spell_id.clone()),
+                    ("recurring", Some(Value::Bool(true))),
+                    ("trigger", Some(Value::String("turn-start".into()))),
+                    // Урон горящей травы помечен источником: рассказчик и строка хода узнают его по полю.
+                    ("source", (condition.get("id").and_then(Value::as_str) == Some(crate::burning_surface::CONDITION_ID)).then(|| Value::String(crate::burning_surface::SOURCE.into()))),
+                ],
+            )),
             Some(&next_targets),
         );
         push_applied(r, &mut start_state, event)?;

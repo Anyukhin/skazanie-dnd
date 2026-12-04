@@ -565,6 +565,10 @@ fn attack_condition_reason(payload: &Value) -> JsResult<String> {
 /// Сколько строк уезжает в ленту за один ход.
 const MAX_NARRATION_LINES: usize = 8;
 
+/// Источник «Горит» от горящей травы — `sk_rules::burning_surface::SOURCE`
+/// (рассказчик от правил не зависит, строка повторена).
+const BURNING_SURFACE_SOURCE: &str = "burning-surface";
+
 /// Текст хода двумя частями: что сделал отряд (`main`) и что стало с небом (`sky`).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct NarrationParts {
@@ -1281,6 +1285,23 @@ fn tactical_narration_lines(list: &[Value], state: &Value, options: Option<&Valu
                 meaningful.push(format!("{} не действует на {target}.", damage_type_label(field("damage_type"))));
             }
             "ConditionImmunityResolved" => meaningful.push(format!("{target} не поддаётся: состояние не пристаёт к такому существу.")),
+            // Горящая трава (правило дома, `sk_rules::burning_surface`): только то,
+            // что записано событием, — загорелся, погас, получил урон.
+            "DamageApplied" if is_str(field("source"), BURNING_SURFACE_SOURCE) && js::number(field("applied_amount")) > 0.0 => {
+                let amount = n(js::number(field("applied_amount")));
+                meaningful.push(if target_is_enemy {
+                    format!("{target} горит: {amount} урона огнём.")
+                } else {
+                    format!("{target} горит: {amount} урона огнём; ОЗ {} → {}.", n(num_or0(field("hp_before"))), n(num_or0(field("hp_after"))))
+                });
+            }
+            "ConditionAdded" if is_str(field("source"), BURNING_SURFACE_SOURCE) => meaningful.push(if js::is_true(field("renewed")) {
+                format!("{target} снова в огне: пламя разгорается с новой силой.")
+            } else {
+                format!("{target} загорается от горящей травы.")
+            }),
+            "ConditionRemoved" if is_str(field("source"), BURNING_SURFACE_SOURCE) && is_str(field("trigger"), "doused") => meaningful.push(format!("Вода гасит пламя: {target} больше не горит.")),
+            "ConditionRemoved" if is_str(field("source"), BURNING_SURFACE_SOURCE) && is_str(field("trigger"), "potion") => meaningful.push(format!("Зелье гасит пламя: {target} больше не горит.")),
             "DamageApplied" if js::number(field("applied_amount")) > 0.0 => {
                 let amount = js::number(field("applied_amount"));
                 let hp = || format!("; ОЗ {} → {}", n(num_or0(field("hp_before"))), n(num_or0(field("hp_after"))));

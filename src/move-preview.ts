@@ -20,10 +20,11 @@ export type BoardMovePreview = {
   /** Клетки, куда хватает движения этого хода, ключами `x,y`; пусто — контура нет. */
   reach: readonly string[]
   /**
-   * Итог у цели: цена, остаток движения, доплата за трудную местность и
-   * предупреждение об атаке по возможности — каждое своей строкой.
+   * Итог у цели: цена, остаток движения, доплата за трудную местность,
+   * предупреждение об атаке по возможности и о проходе через огонь — каждое
+   * своей строкой.
    */
-  label?: { main: string; sub?: string; note?: string; risk?: string }
+  label?: { main: string; sub?: string; note?: string; risk?: string; fire?: string }
   /**
    * Где маршрут выходит из досягаемости врага — середина шага, в долях
    * клетки. Там встаёт метка атаки по возможности.
@@ -119,6 +120,17 @@ export function moveReachFill(preview: Pick<BoardMovePreview, 'start' | 'reach'>
     if (Number.isFinite(x) && Number.isFinite(y)) d += `M${x} ${y} h1 v1 h-1 Z `
   }
   return d.trim()
+}
+
+/**
+ * Сколько шагов маршрута входят в горящую траву; `burning` — ключи `x,y`
+ * горящих сейчас клеток. В бою такой шаг поджигает героя — правило дома «как
+ * в BG3» (`rust/crates/sk-rules/src/burning_surface.rs`), поэтому предпросмотр
+ * предупреждает о нём заранее.
+ */
+export function moveFireSteps(path: ReadonlyArray<MovePreviewPoint>, burning: ReadonlySet<string>): number {
+  if (!burning.size) return 0
+  return path.filter((step) => burning.has(`${step.x},${step.y}`)).length
 }
 
 /**
