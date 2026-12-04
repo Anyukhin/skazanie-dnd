@@ -1,0 +1,651 @@
+/**
+ * Семейный вид заклинания на плоской доске (этап Г3).
+ *
+ * Тот же ответ, что у 3D (`spell-showcase-families.ts`): форма доставки
+ * задаёт рисунок и движение, стихия — цвет и поведение частиц. Свет
+ * складывается режимом `lighter`: светящиеся пятна, кольца и штрихи поверх
+ * пола, без заливки клеток и без значков. След на полу — россыпь мягких
+ * пятен по клеткам области, а не плитка.
+ */
+
+import type { BoardContext2D, BoardScene } from './board-render'
+import type { BoardPoint, SpellAnimationCue } from './combat-animation'
+import { familyBeat, spellFamilyOf, type ElementMotion, type SpellFamily } from './spell-families'
+import {
+  hasAuthoredSpellLook, pointCenter, projectileEndpoints, spellBurstCells, spellChannelTargetIds, systemPrefersReducedMotion,
+  targetOutcomeIsConfirmed, targetOutcomeIsMiss, trajectoryVisible, spellIdFromEffect, visiblePoint, visibleSpellBeamSegments,
+  type SpellEffectActor, type SpellEffectDetail, type SpellEffectRenderInput,
+} from './spell-effects'
+
+const TAU = Math.PI * 2
+const clamp01 = (value: number) => Math.max(0, Math.min(1, value))
+const smoothstep = (from: number, to: number, value: number) => {
+  const t = clamp01((value - from) / (to - from))
+  return t * t * (3 - 2 * t)
+}
+const easeOut = (value: number) => 1 - (1 - clamp01(value)) ** 3
+const noise = (seed: number) => {
+  const value = Math.sin(seed * 127.1 + 311.7) * 43758.5453
+  return value - Math.floor(value)
+}
+const signed = (seed: number) => noise(seed) * 2 - 1
+const bell = (value: number, at: number, width: number) => Math.exp(-(((value - at) / width) ** 2))
+
+type Paint = {
+  context: BoardContext2D
+  scene: BoardScene
+  family: SpellFamily
+  cell: number
+  t: number
+  detail: SpellEffectDetail
+  /** Общий хвост: всё семейство гаснет к концу такта. */
+  fade: number
+}
+
+type Kind<K extends SpellAnimationCue['kind']> = Extract<SpellAnimationCue, { kind: K }>
+
+const byDetail = <T>(detail: SpellEffectDetail, full: T, reduced: T, minimal: T) => (detail === 'minimal' ? minimal : detail === 'reduced' ? reduced : full)
+
+// ---------------------------------------------------------------------------
+// Свет: пятна, кольца, штрихи
+// ---------------------------------------------------------------------------
+
+/** Мягкое пятно: три слоя убывающего радиуса складываются в свечение. */
+function glow(paint: Paint, at: BoardPoint, radius: number, color: string, alpha: number) {
+  if (alpha < .02 || radius < .5) return
+  // Широкая вспышка светом ядра выбеливает клетку: снаружи — цвет тела,
+  // светлое ядро остаётся маленьким.
+  if (color === paint.family.palette.core && radius > paint.cell * .18) {
+    glow(paint, at, radius, paint.family.palette.body, alpha * .75)
+    glow(paint, at, paint.cell * .16, color, alpha)
+    return
+  }
+  const { context } = paint
+  context.fillStyle = color
+  for (const [scale, weight] of [[1, .16], [.62, .3], [.32, .7]] as const) {
+    context.globalAlpha = clamp01(alpha * weight)
+    context.beginPath()
+    context.arc(at.x, at.y, radius * scale, 0, TAU)
+    context.fill()
+  }
+}
+
+function ring(paint: Paint, at: BoardPoint, radius: number, width: number, color: string, alpha: number, from = 0, to = TAU) {
+  if (alpha < .02 || radius < .5) return
+  const { context } = paint
+  context.strokeStyle = color
+  context.beginPath()
+  context.arc(at.x, at.y, radius, from, to)
+  context.globalAlpha = clamp01(alpha * .3)
+  context.lineWidth = Math.max(1, width * 2.4)
+  context.stroke()
+  context.globalAlpha = clamp01(alpha)
+  context.lineWidth = Math.max(1, width)
+  context.stroke()
+}
+
+function polyline(paint: Paint, points: readonly BoardPoint[], width: number, color: string, alpha: number, closed = false) {
+  if (alpha < .02 || points.length < 2) return
+  const { context } = paint
+  context.strokeStyle = color
+  context.beginPath()
+  context.moveTo(points[0].x, points[0].y)
+  for (let index = 1; index < points.length; index += 1) context.lineTo(points[index].x, points[index].y)
+  if (closed) context.closePath()
+  context.globalAlpha = clamp01(alpha * .3)
+  context.lineWidth = Math.max(1, width * 2.6)
+  context.stroke()
+  context.globalAlpha = clamp01(alpha)
+  context.lineWidth = Math.max(1, width)
+  context.stroke()
+}
+
+const lerp = (from: BoardPoint, to: BoardPoint, t: number): BoardPoint => ({ x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t })
+
+/** Место частицы стихии: огонь всплывает, холод оседает, молния скачет, яд стелется. */
+function moteAt(motion: ElementMotion, anchor: BoardPoint, age: number, seed: number, spread: number): BoardPoint {
+  const angle = noise(seed * 3.1) * TAU
+  const out = spread * (.3 + .7 * noise(seed * 5.7))
+  const a = clamp01(age)
+  switch (motion) {
+    case 'rise': return { x: anchor.x + Math.cos(angle) * out * .6 + Math.sin(a * 9 + seed) * spread * .08, y: anchor.y - a * spread * 1.1 }
+    case 'fall': return { x: anchor.x + Math.cos(angle) * out, y: anchor.y + Math.sin(angle) * out * .5 + a * spread * .6 }
+    case 'jitter': {
+      const step = Math.floor(a * 6)
+      return { x: anchor.x + Math.cos(angle) * out * a + signed(step + seed * 9) * spread * .2, y: anchor.y + Math.sin(angle) * out * a + signed(step * 3 + seed) * spread * .2 }
+    }
+    case 'ripple': return { x: anchor.x + Math.cos(angle) * spread * easeOut(a), y: anchor.y + Math.sin(angle) * spread * easeOut(a) }
+    case 'drip': return { x: anchor.x + Math.cos(angle) * out * .5, y: anchor.y + a * a * spread }
+    case 'drift': return { x: anchor.x + Math.cos(angle + a * 1.4) * out * (.5 + a), y: anchor.y + Math.sin(angle + a * 1.4) * out * (.5 + a) * .7 }
+    case 'pull': return { x: anchor.x + Math.cos(angle + a * 2) * out * (1 - a), y: anchor.y + Math.sin(angle + a * 2) * out * (1 - a) }
+    case 'spiral': return { x: anchor.x + Math.cos(angle + a * 7) * out * (.3 + a), y: anchor.y + Math.sin(angle + a * 7) * out * (.3 + a) }
+    case 'glint': case 'facet': case 'float': default:
+      return { x: anchor.x + Math.cos(angle) * out, y: anchor.y + Math.sin(angle) * out - a * spread * .3 }
+  }
+}
+
+/** Частица: искра, кристалл или клочок — по стихии. */
+function mote(paint: Paint, at: BoardPoint, size: number, alpha: number, seed: number, color = paint.family.palette.body) {
+  if (alpha < .03) return
+  const { context, family } = paint
+  if (family.motion === 'facet' || family.motion === 'fall' || family.matter === 'stone' || family.matter === 'blade') {
+    // Грань: ромбик со светлой кромкой (кристалл, осколок, лезвие).
+    const turn = noise(seed * 2.3) * TAU
+    const points = [0, 1, 2, 3].map((index) => ({
+      x: at.x + Math.cos(turn + index * TAU / 4) * size * (index % 2 ? .55 : 1.2),
+      y: at.y + Math.sin(turn + index * TAU / 4) * size * (index % 2 ? .55 : 1.2),
+    }))
+    context.fillStyle = color
+    context.globalAlpha = clamp01(alpha * .8)
+    context.beginPath()
+    context.moveTo(points[0].x, points[0].y)
+    for (const point of points.slice(1)) context.lineTo(point.x, point.y)
+    context.closePath()
+    context.fill()
+    glow(paint, at, size * 2.2, family.palette.halo, alpha * .5)
+    return
+  }
+  if (family.motion === 'glint') {
+    // Блик: крестик с ореолом.
+    polyline(paint, [{ x: at.x - size * 1.6, y: at.y }, { x: at.x + size * 1.6, y: at.y }], size * .35, family.palette.core, alpha)
+    polyline(paint, [{ x: at.x, y: at.y - size * 1.6 }, { x: at.x, y: at.y + size * 1.6 }], size * .35, family.palette.core, alpha)
+  }
+  glow(paint, at, size * 2.4, color, alpha)
+}
+
+function burstOfMotes(paint: Paint, anchor: BoardPoint, count: number, age: number, spread: number, strength: number, seed: number) {
+  for (let index = 0; index < count; index += 1) {
+    const local = (age - noise(index * 1.7 + seed) * .25) / .75
+    if (local <= 0 || local >= 1) continue
+    const point = moteAt(paint.family.motion, anchor, local, index * .37 + seed, spread)
+    mote(paint, point, paint.cell * .045, Math.sin(Math.PI * local) * strength * paint.fade, index + seed)
+  }
+}
+
+/** След на клетках: мягкие пятна вразброс, по одному на клетку. */
+function residue(paint: Paint, cells: readonly BoardPoint[], level: number, limit: number) {
+  if (level < .02) return
+  const { cell, family } = paint
+  const step = Math.max(1, Math.ceil(cells.length / limit))
+  for (let index = 0; index < cells.length; index += step) {
+    const spot = cells[index]
+    const at = { x: (spot.x + .5 + signed(index * 2.9) * .22) * cell, y: (spot.y + .5 + signed(index * 4.1) * .22) * cell }
+    glow(paint, at, cell * (.26 + .12 * noise(index * 3.3)), family.palette.residue, level * .55 * (.6 + .4 * noise(index)))
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Формы
+// ---------------------------------------------------------------------------
+
+const actorFor = (actors: readonly SpellEffectActor[], id: string | undefined) => (id ? actors.find((actor) => actor.id === id) ?? null : null)
+
+function centerOf(paint: Paint, point: BoardPoint, actor?: SpellEffectActor | null) {
+  if (actor?.displayCenter && visiblePoint(paint.scene, actor.displayCenter)) return { x: actor.displayCenter.x * paint.cell, y: actor.displayCenter.y * paint.cell }
+  return pointCenter(point, paint.cell, paint.scene, actor)
+}
+
+function drawBolt(paint: Paint, cue: Kind<'projectile'>, actors: readonly SpellEffectActor[]) {
+  const { from, fromActor, targets } = projectileEndpoints(cue, actors)
+  if (!from || !visiblePoint(paint.scene, from)) return false
+  const shots = targets.filter(({ to, toActor }) => visiblePoint(paint.scene, to) && trajectoryVisible(paint.scene, from, to, fromActor, toActor)).slice(0, byDetail(paint.detail, 5, 4, 3))
+  if (!shots.length) return false
+  const { t, cell, family } = paint
+  const start = centerOf(paint, from, fromActor)
+  const arc = family.motion === 'rise' || family.motion === 'drip' || family.motion === 'scatter' ? .5 : .15
+  shots.forEach((shot, index) => {
+    const miss = targetOutcomeIsMiss(cue, shot.targetId)
+    const hit = !miss && targetOutcomeIsConfirmed(cue, shot.targetId)
+    let end = centerOf(paint, shot.to, shot.toActor)
+    if (miss) end = lerp(start, end, 1.25)
+    const launch = .08 + index * .06, arrival = launch + .27
+    const at = (k: number) => {
+      const point = lerp(start, end, k)
+      point.y -= Math.sin(Math.PI * k) * arc * cell
+      if (family.motion === 'jitter') { point.x += signed(Math.floor(k * 7) + index) * cell * .12 * Math.sin(Math.PI * k); point.y += signed(Math.floor(k * 7) * 3 + index) * cell * .12 * Math.sin(Math.PI * k) }
+      if (family.motion === 'pull' || family.motion === 'spiral') point.x += Math.sin(k * TAU * 1.5 + index) * cell * .2 * Math.sin(Math.PI * k)
+      return point
+    }
+    if (t < launch) glow(paint, start, cell * .22 * smoothstep(0, launch, t), family.palette.body, .8)
+    const k = clamp01((t - launch) / (arrival - launch))
+    if (t >= launch && k < 1) {
+      const fade = miss ? 1 - smoothstep(.8, 1, k) : 1
+      const tail = Array.from({ length: 8 }, (_, piece) => at(Math.max(0, k - piece * .045)))
+      polyline(paint, tail, cell * .07, family.palette.body, .75 * fade)
+      glow(paint, at(k), cell * .3, family.palette.body, .95 * fade)
+      glow(paint, at(k), cell * .1, family.palette.core, fade)
+      for (let grain = 0; grain < 4; grain += 1) {
+        const born = (grain + .5) / 4 * k
+        mote(paint, moteAt(family.motion, at(born), (k - born) * 2, grain + index, cell * .25), cell * .035, (1 - (k - born) * 2) * .8, grain)
+      }
+    }
+    const struck = (t - arrival) / .22
+    if (struck >= 0 && struck < 1 && !miss) {
+      const strength = hit ? 1 : .6
+      ring(paint, end, cell * (.15 + .5 * easeOut(struck)) * strength, cell * .05, family.palette.halo, (1 - struck) * strength)
+      if (hit) glow(paint, end, cell * (.3 + .25 * easeOut(struck)), family.palette.core, 1 - struck)
+    }
+    burstOfMotes(paint, end, byDetail(paint.detail, 10, 6, 3), (t - arrival) / .45, cell * (miss ? .3 : .5), miss ? .4 : hit ? 1 : .7, index * 5)
+    if (t > arrival) glow(paint, end, cell * .32, family.palette.residue, .35 * smoothstep(arrival, arrival + .1, t) * paint.fade * (miss ? .4 : 1))
+  })
+  return true
+}
+
+function drawRay(paint: Paint, cue: Kind<'beam'>, actors: readonly SpellEffectActor[]) {
+  const segments = visibleSpellBeamSegments(paint.scene, cue, actors)
+  if (!segments.length) return false
+  const { t, cell, family } = paint
+  segments.forEach((segment, index) => {
+    if (!segment.from.point || !segment.to.point) return
+    const from = centerOf(paint, segment.from.point, segment.from.actor)
+    const to = centerOf(paint, segment.to.point, segment.to.actor)
+    const start = .18 + index * .05
+    const grow = smoothstep(start, start + .08, t)
+    const hold = 1 - smoothstep(.72, .88, t)
+    if (grow <= 0) { glow(paint, from, cell * .25 * smoothstep(0, start, t), family.palette.body, .7); return }
+    const reach = lerp(from, to, grow)
+    // Жгут: ломаный у молнии, ровный и дышащий у остальных.
+    const pieces = family.motion === 'jitter' ? 9 : 2
+    const path = Array.from({ length: pieces + 1 }, (_, piece) => {
+      const point = lerp(from, reach, piece / pieces)
+      if (family.motion === 'jitter' && piece > 0 && piece < pieces) {
+        const swap = Math.floor(t * 30)
+        point.x += signed(piece * 7 + swap) * cell * .14
+        point.y += signed(piece * 3 + swap * 5) * cell * .14
+      }
+      return point
+    })
+    const breathe = 1 + .2 * Math.sin(t * 60 + index)
+    polyline(paint, path, cell * .12 * breathe, family.palette.body, .7 * hold)
+    polyline(paint, path, cell * .04, family.palette.core, .95 * hold)
+    // Витки бегут по лучу к цели.
+    for (let knot = 0; knot < 4; knot += 1) {
+      const along = (t * 3 + knot / 4) % 1
+      if (along > grow) continue
+      glow(paint, lerp(from, to, along), cell * .16, family.palette.halo, .7 * hold)
+    }
+    if (grow >= 1) {
+      const contact = smoothstep(start + .08, start + .14, t)
+      glow(paint, to, cell * (.3 + .1 * Math.sin(t * 40)), family.palette.core, contact * hold * (targetOutcomeIsMiss(cue, segment.to.targetId) ? .3 : 1))
+      burstOfMotes(paint, to, byDetail(paint.detail, 8, 5, 3), (t - start - .1) / .6, cell * .45, .9, index * 3)
+      glow(paint, to, cell * .34, family.palette.residue, .3 * paint.fade * (1 - hold * .5))
+    }
+  })
+  return true
+}
+
+type Area = { cells: readonly BoardPoint[]; center: BoardPoint; radius: number }
+
+function areaOf(paint: Paint, cue: Kind<'burst'>, actors: readonly SpellEffectActor[], cells?: readonly BoardPoint[]): Area | null {
+  const list = cells ?? spellBurstCells(paint.scene.map, cue, actors)
+  if (!list.length) return null
+  let sumX = 0, sumY = 0
+  for (const spot of list) { sumX += spot.x + .5; sumY += spot.y + .5 }
+  const cx = sumX / list.length, cy = sumY / list.length
+  const radius = list.reduce((maximum, spot) => Math.max(maximum, Math.hypot(spot.x + .5 - cx, spot.y + .5 - cy) + .5), .5)
+  return { cells: list, center: { x: cx * paint.cell, y: cy * paint.cell }, radius: radius * paint.cell }
+}
+
+function drawBlast(paint: Paint, area: Area) {
+  const { t, cell, family, detail } = paint
+  const cloudy = family.motion === 'drift' || family.matter === 'swarm'
+  // Стягивание частиц к середине — замах.
+  const gather = byDetail(detail, 12, 8, 4)
+  for (let index = 0; index < gather; index += 1) {
+    const age = (t - .04 - index * .006) / .3
+    if (age <= 0 || age >= 1) continue
+    const angle = index / gather * TAU + noise(index) * .6
+    const radius = area.radius * (1 - easeOut(age)) * .9
+    mote(paint, { x: area.center.x + Math.cos(angle) * radius, y: area.center.y + Math.sin(angle) * radius }, cell * .04, Math.sin(Math.PI * age) ** .5, index)
+  }
+  const bang = bell(t, .38, .07)
+  glow(paint, area.center, cell * (.3 + (cloudy ? .5 : .8) * bang) + area.radius * .3 * smoothstep(.34, .5, t), family.palette.body, (cloudy ? .45 : .8) * Math.max(bang, .5 * smoothstep(.3, .4, t) * (1 - smoothstep(.55, .78, t))))
+  if (!cloudy) glow(paint, area.center, cell * .35 * bang, family.palette.core, bang)
+  const front = easeOut((t - .36) / .3)
+  if (t > .36) ring(paint, area.center, area.radius * (.2 + .85 * front), cell * .08, family.palette.halo, .8 * (1 - front * .7) * (1 - smoothstep(.7, .85, t)))
+  burstOfMotes(paint, area.center, byDetail(detail, 20, 12, 6), (t - .38) / .5, area.radius * .9, 1, 11)
+  residue(paint, area.cells, smoothstep(.4, .5, t) * paint.fade, byDetail(detail, 28, 18, 10))
+}
+
+function drawCone(paint: Paint, area: Area, origin: BoardPoint | null) {
+  const { t, cell, family, detail } = paint
+  const from = origin ?? area.center
+  const reach = Math.max(cell, ...area.cells.map((spot) => Math.hypot((spot.x + .5) * cell - from.x, (spot.y + .5) * cell - from.y)))
+  const heading = Math.atan2(area.center.y - from.y, area.center.x - from.x)
+  const spread = Math.min(1.2, Math.max(.4, Math.asin(Math.min(1, area.radius / Math.max(cell, reach)))))
+  glow(paint, from, cell * .3 * smoothstep(0, .12, t) * (1 - smoothstep(.2, .32, t)), family.palette.core, .9)
+  const run = easeOut((t - .16) / .4)
+  const fade = 1 - smoothstep(.62, .82, t)
+  // Фронт веером: три дуги разной дальности бегут от рук.
+  for (let wave = 0; wave < 3; wave += 1) {
+    const r = reach * clamp01(run - wave * .12)
+    if (r <= cell * .2) continue
+    ring(paint, from, r, cell * (.09 - wave * .02), wave ? family.palette.halo : family.palette.body, fade * (1 - wave * .25), heading - spread, heading + spread)
+  }
+  polyline(paint, [from, { x: from.x + Math.cos(heading - spread) * reach * run, y: from.y + Math.sin(heading - spread) * reach * run }], cell * .03, family.palette.halo, .5 * fade)
+  polyline(paint, [from, { x: from.x + Math.cos(heading + spread) * reach * run, y: from.y + Math.sin(heading + spread) * reach * run }], cell * .03, family.palette.halo, .5 * fade)
+  const grains = byDetail(detail, 18, 12, 6)
+  for (let index = 0; index < grains; index += 1) {
+    const angle = heading + signed(index * 3.3) * spread
+    const along = clamp01(run - noise(index * 1.9) * .3) * reach
+    if (along <= 0) continue
+    const point = moteAt(family.motion, { x: from.x + Math.cos(angle) * along, y: from.y + Math.sin(angle) * along }, (t - .2) * 1.5, index, cell * .3)
+    mote(paint, point, cell * .04, fade * .9, index)
+  }
+  residue(paint, area.cells, smoothstep(.34, .45, t) * paint.fade, byDetail(detail, 24, 16, 8))
+}
+
+function drawLine(paint: Paint, area: Area, origin: BoardPoint | null) {
+  const { t, cell, family, detail } = paint
+  const from = origin ?? area.center
+  const ordered = [...area.cells].sort((a, b) => Math.hypot(a.x - from.x / cell, a.y - from.y / cell) - Math.hypot(b.x - from.x / cell, b.y - from.y / cell))
+  const last = ordered[ordered.length - 1]
+  const end = { x: (last.x + .5) * cell, y: (last.y + .5) * cell }
+  const run = easeOut((t - .12) / .3)
+  const hold = 1 - smoothstep(.66, .86, t)
+  const head = lerp(from, end, run)
+  polyline(paint, [from, head], cell * .16, family.palette.body, .7 * hold)
+  polyline(paint, [from, head], cell * .05, family.palette.core, .95 * hold)
+  if (run > 0 && run < 1) glow(paint, head, cell * .4, family.palette.core, .9)
+  const grains = byDetail(detail, 16, 10, 5)
+  for (let index = 0; index < grains; index += 1) {
+    const along = (index + .5) / grains
+    if (along > run) continue
+    mote(paint, moteAt(family.motion, lerp(from, end, along), (t - .12 - along * .3) * 2, index, cell * .35), cell * .04, hold * .9, index)
+  }
+  residue(paint, ordered.filter((_, index) => index / ordered.length <= run), smoothstep(.3, .4, t) * paint.fade, byDetail(detail, 20, 14, 8))
+}
+
+function drawField(paint: Paint, area: Area) {
+  const { t, cell, family, detail } = paint
+  const draw = smoothstep(.12, .42, t)
+  ring(paint, area.center, area.radius * (1.06 - .06 * draw), cell * .06, family.palette.body, .75 * paint.fade * (.8 + .2 * Math.sin(t * 18)), -Math.PI / 2, -Math.PI / 2 + TAU * draw)
+  const sweep = clamp01((t - .3) / .45)
+  if (sweep > 0 && sweep < 1) ring(paint, area.center, area.radius * (1 - .85 * easeOut(sweep)), cell * .05, family.palette.halo, .6 * Math.sin(Math.PI * sweep))
+  const settle = byDetail(detail, 24, 14, 7)
+  for (let index = 0; index < settle; index += 1) {
+    const spot = area.cells[(index * 7) % area.cells.length]
+    const born = .08 + noise(index * 3.9) * .3
+    const age = (t - born) / .55
+    if (age <= 0 || age >= 1) continue
+    const anchor = { x: (spot.x + .5 + signed(index) * .3) * cell, y: (spot.y + .5 + signed(index * 2) * .3) * cell }
+    const point = moteAt(family.motion, anchor, age * .4, index, cell * .3)
+    point.y -= cell * .8 * (1 - easeOut(Math.min(1, age * 1.6)))
+    mote(paint, point, cell * .045, Math.sin(Math.PI * age) ** .4 * paint.fade, index)
+  }
+  residue(paint, area.cells, smoothstep(.3, .5, t) * paint.fade, byDetail(detail, 30, 18, 10))
+}
+
+function drawColumn(paint: Paint, area: Area) {
+  const { t, cell, family } = paint
+  // Сверху вниз: кольца сходятся к середине, затем удар светом и круг на полу.
+  for (let index = 0; index < 3; index += 1) {
+    const k = clamp01((t - .08 - index * .06) / .26)
+    if (k <= 0 || k >= 1) continue
+    ring(paint, area.center, area.radius * (1.3 - k), cell * .05, family.palette.halo, Math.sin(Math.PI * k) * .8)
+  }
+  const strike = bell(t, .38, .06)
+  glow(paint, area.center, area.radius * (.5 + .4 * strike), family.palette.body, .6 * strike + .35 * smoothstep(.36, .44, t) * (1 - smoothstep(.62, .84, t)))
+  glow(paint, area.center, cell * .4, family.palette.core, strike)
+  ring(paint, area.center, area.radius, cell * .07, family.palette.body, .8 * smoothstep(.34, .42, t) * paint.fade)
+  burstOfMotes(paint, area.center, byDetail(paint.detail, 16, 10, 5), (t - .38) / .5, area.radius, 1, 7)
+  residue(paint, area.cells, smoothstep(.38, .46, t) * paint.fade, byDetail(paint.detail, 24, 16, 8))
+}
+
+function drawAura(paint: Paint, cue: Kind<'aura'>, actors: readonly SpellEffectActor[]) {
+  const owner = actorFor(actors, cue.actorId)
+  if (!owner || !visiblePoint(paint.scene, owner)) return false
+  const { t, cell, family, detail } = paint
+  const center = centerOf(paint, owner, owner)
+  const radius = Math.max(1, (Number(cue.radiusFeet) || 10) / 5) * cell + cell * .5
+  const spread = easeOut((t - .1) / .4)
+  ring(paint, center, radius * spread, cell * .08, family.palette.body, .8 * (1 - spread * .4) * paint.fade)
+  ring(paint, center, radius * .5 * spread, cell * .04, family.palette.halo, .5 * paint.fade)
+  const orbit = byDetail(detail, 12, 8, 4)
+  for (let index = 0; index < orbit; index += 1) {
+    const angle = index / orbit * TAU + t * 4
+    const r = radius * spread * (.7 + .25 * noise(index))
+    mote(paint, { x: center.x + Math.cos(angle) * r, y: center.y + Math.sin(angle) * r }, cell * .045, .9 * paint.fade * smoothstep(.12, .3, t), index)
+  }
+  glow(paint, center, cell * .45, family.palette.residue, .4 * smoothstep(.2, .4, t) * paint.fade)
+  return true
+}
+
+type ChannelTarget = { center: BoardPoint; id?: string }
+
+function channelTargets(paint: Paint, cue: Kind<'channel'>, actors: readonly SpellEffectActor[], limit: number): ChannelTarget[] {
+  const result: ChannelTarget[] = []
+  for (const id of spellChannelTargetIds(cue)) {
+    if (result.length >= limit) break
+    const actor = actorFor(actors, id)
+    if (actor && visiblePoint(paint.scene, actor)) result.push({ center: centerOf(paint, actor, actor), id })
+  }
+  if (!result.length && cue.position && visiblePoint(paint.scene, cue.position)) result.push({ center: pointCenter(cue.position, paint.cell, paint.scene) })
+  return result
+}
+
+function drawChannelForm(paint: Paint, cue: Kind<'channel'>, actors: readonly SpellEffectActor[]) {
+  const { family, cell, detail } = paint
+  const t = paint.t
+  const caster = actorFor(actors, cue.actorId)
+  const source = caster && visiblePoint(paint.scene, caster) ? centerOf(paint, caster, caster) : null
+  if (family.form === 'teleport') {
+    const to = cue.position && visiblePoint(paint.scene, cue.position) ? pointCenter(cue.position, cell, paint.scene) : null
+    const from = cue.from && visiblePoint(paint.scene, cue.from) ? pointCenter(cue.from, cell, paint.scene) : source
+    if (!to && !from) return false
+    if (from) {
+      const fold = smoothstep(.1, .45, t)
+      ring(paint, from, cell * (.8 - .7 * fold), cell * .06, family.palette.body, (1 - smoothstep(.45, .55, t)) * .9)
+      glow(paint, from, cell * .4 * bell(t, .45, .06), family.palette.core, 1)
+    }
+    if (to) {
+      const open = smoothstep(.45, .7, t)
+      ring(paint, to, cell * (.1 + .7 * open), cell * .06, family.palette.body, open * paint.fade)
+      glow(paint, to, cell * .45 * bell(t, .5, .08), family.palette.core, 1)
+      burstOfMotes(paint, to, byDetail(detail, 10, 6, 3), (t - .48) / .5, cell * .6, 1, 3)
+      glow(paint, to, cell * .4, family.palette.residue, .35 * open * paint.fade)
+    }
+    return true
+  }
+  const targets = channelTargets(paint, cue, actors, 6)
+  if (!targets.length) return false
+  targets.forEach((target, index) => {
+    const at = target.center
+    const delay = index * .04
+    const local = t - delay
+    const fade = paint.fade
+    switch (family.form) {
+      case 'touch': case 'strike': {
+        // Касание: рука → цель короткой дугой; удар по цели: витки сходятся на голове.
+        if (family.form === 'touch' && source) {
+          const reach = smoothstep(.1, .3, local)
+          polyline(paint, [source, lerp(source, at, reach)], cell * .07, family.palette.body, .8 * (1 - smoothstep(.45, .6, local)))
+        } else {
+          for (let swirl = 0; swirl < 3; swirl += 1) {
+            const k = clamp01((local - .12 - swirl * .05) / .26)
+            if (k <= 0 || k >= 1) continue
+            ring(paint, at, cell * (.9 - .7 * k), cell * .04, family.palette.halo, Math.sin(Math.PI * k), swirl * 2 + k * 6, swirl * 2 + k * 6 + Math.PI * 1.2)
+          }
+        }
+        const contact = bell(local, .4, .06)
+        glow(paint, at, cell * (.3 + .25 * contact), family.palette.core, contact)
+        if (local > .36) ring(paint, at, cell * (.2 + .5 * easeOut((local - .36) / .3)), cell * .05, family.palette.body, (1 - smoothstep(.36, .7, local)) * .9)
+        burstOfMotes(paint, at, byDetail(detail, 10, 6, 3), (local - .38) / .5, cell * .5, 1, index * 7)
+        glow(paint, at, cell * .34, family.palette.residue, .35 * smoothstep(.4, .5, local) * fade)
+        break
+      }
+      case 'heal': {
+        ring(paint, at, cell * (.2 + .35 * easeOut((local - .2) / .3)), cell * .05, family.palette.body, .8 * smoothstep(.15, .3, local) * fade)
+        for (let grain = 0; grain < byDetail(detail, 10, 6, 3); grain += 1) {
+          const age = ((local - .2) * 1.4 + noise(grain * 3.1)) % 1
+          if (local < .2) continue
+          const point = { x: at.x + signed(grain * 5.1) * cell * .35, y: at.y + cell * .3 - age * cell * .8 }
+          mote(paint, point, cell * .04, Math.sin(Math.PI * age) * fade, grain, family.palette.core)
+        }
+        glow(paint, at, cell * .5, family.palette.body, .45 * bell(local, .45, .12) + .2 * fade * smoothstep(.3, .5, local))
+        break
+      }
+      case 'ward': {
+        // Оберег: шестигранник поворачивается и встаёт вокруг цели.
+        const rise = easeOut((local - .15) / .3)
+        const turn = local * 2
+        const r = cell * (.7 - .15 * rise)
+        const hex = Array.from({ length: 6 }, (_, side) => ({ x: at.x + Math.cos(turn + side * TAU / 6) * r, y: at.y + Math.sin(turn + side * TAU / 6) * r }))
+        polyline(paint, hex, cell * .05, family.palette.body, .85 * rise * fade, true)
+        for (let glint = 0; glint < 3; glint += 1) {
+          const k = (local * 2 + glint / 3) % 1
+          glow(paint, lerp(hex[glint * 2], hex[(glint * 2 + 1) % 6], k), cell * .1, family.palette.core, .8 * rise * fade)
+        }
+        glow(paint, at, cell * .5, family.palette.residue, .25 * rise * fade)
+        break
+      }
+      case 'empower': {
+        // Усиление: две спирали частиц поднимаются вокруг цели, у ног кольцо,
+        // над головой всплывают шевроны «вверх».
+        ring(paint, at, cell * .46, cell * .05, family.palette.body, .7 * smoothstep(.15, .3, local) * fade)
+        for (let chevron = 0; chevron < 2; chevron += 1) {
+          const k = clamp01((local - .25 - chevron * .12) / .45)
+          if (k <= 0 || k >= 1) continue
+          const y = at.y - cell * (.15 + .45 * easeOut(k))
+          const w = cell * (.2 - .04 * chevron)
+          polyline(paint, [{ x: at.x - w, y: y + w * .6 }, { x: at.x, y }, { x: at.x + w, y: y + w * .6 }], cell * .045, family.palette.core, Math.sin(Math.PI * k) * fade)
+        }
+        const count = byDetail(detail, 14, 9, 5)
+        for (let grain = 0; grain < count; grain += 1) {
+          const k = ((local - .15) * 1.2 + grain / count) % 1
+          if (local < .15) continue
+          const angle = k * TAU * 1.5 + (grain % 2) * Math.PI
+          const point = { x: at.x + Math.cos(angle) * cell * .45, y: at.y + Math.sin(angle) * cell * .2 + cell * .3 - k * cell * .7 }
+          mote(paint, point, cell * .04, Math.sin(Math.PI * k) * fade, grain)
+        }
+        glow(paint, at, cell * .45, family.palette.residue, .3 * smoothstep(.3, .5, local) * fade)
+        break
+      }
+      case 'hex': {
+        // Сковывание: печать над целью, три кольца сжимаются оковами.
+        const mark = bell(local, .18, .07)
+        ring(paint, { x: at.x, y: at.y - cell * .45 }, cell * (.12 + .1 * mark), cell * .04, family.palette.core, mark)
+        for (let band = 0; band < 3; band += 1) {
+          const k = easeOut((local - .2 - band * .07) / .38)
+          if (k <= 0) continue
+          ring(paint, at, cell * (.8 - .45 * k + band * .06), cell * .045, family.palette.body, (.5 + .5 * k) * fade)
+        }
+        glow(paint, at, cell * .4, family.palette.residue, .25 * smoothstep(.35, .55, local) * fade)
+        break
+      }
+      case 'charm': {
+        // Чары: нить от заклинателя к цели и тающие витки вокруг головы.
+        if (source) {
+          const reach = smoothstep(.12, .4, local)
+          const mid = lerp(source, at, .5)
+          mid.y -= cell * .6
+          const curve = Array.from({ length: 10 }, (_, piece) => {
+            const k = piece / 9 * reach
+            const a = lerp(source, mid, k), b = lerp(mid, at, k)
+            return lerp(a, b, k)
+          })
+          polyline(paint, curve, cell * .04, family.palette.body, .8 * (1 - smoothstep(.6, .8, local)))
+        }
+        for (let swirl = 0; swirl < 2; swirl += 1) {
+          const k = smoothstep(.35, .55, local)
+          ring(paint, { x: at.x, y: at.y - cell * .35 }, cell * (.18 + swirl * .1), cell * .035, family.palette.halo, k * fade, local * 6 + swirl * 2, local * 6 + swirl * 2 + Math.PI * 1.4)
+        }
+        burstOfMotes(paint, { x: at.x, y: at.y - cell * .3 }, byDetail(detail, 8, 5, 3), (local - .4) / .55, cell * .4, .9, index)
+        break
+      }
+      case 'fear': {
+        // Страх: шипы наружу из цели, два удара сердца кольцом.
+        const thrust = easeOut((local - .2) / .14)
+        const reach = thrust * (1 - .5 * smoothstep(.6, .82, local)) * fade
+        const spikes = byDetail(detail, 9, 7, 5)
+        for (let spike = 0; spike < spikes; spike += 1) {
+          if (reach <= .02) break
+          const angle = spike / spikes * TAU + index
+          const length = cell * (.45 + .25 * noise(spike * 3.7)) * reach * (1 + .1 * Math.sin(local * 70 + spike))
+          polyline(paint, [at, { x: at.x + Math.cos(angle) * length, y: at.y + Math.sin(angle) * length }], cell * .04, family.palette.halo, .9 * fade)
+        }
+        // До удара кольцо тревоги сжимается к цели.
+        const creep = clamp01((local - .04) / .22)
+        if (creep > 0 && creep < 1) ring(paint, at, cell * (1 - .45 * creep), cell * .04, family.palette.halo, Math.sin(Math.PI * creep) * .7)
+        const beat = Math.max(bell(local, .32, .04), bell(local, .5, .04))
+        ring(paint, at, cell * (.6 - .2 * beat), cell * .05, family.palette.body, beat)
+        break
+      }
+      case 'summon': {
+        // Призыв: круг чертится по дуге, засечки-руны, частицы поднимаются.
+        const draw = smoothstep(.1, .4, local)
+        ring(paint, at, cell * .7, cell * .05, family.palette.body, .9 * fade, -Math.PI / 2, -Math.PI / 2 + TAU * draw)
+        for (let tick = 0; tick < 8; tick += 1) {
+          if (tick / 8 > draw) continue
+          const angle = -Math.PI / 2 + tick / 8 * TAU
+          polyline(paint, [{ x: at.x + Math.cos(angle) * cell * .55, y: at.y + Math.sin(angle) * cell * .55 }, { x: at.x + Math.cos(angle) * cell * .8, y: at.y + Math.sin(angle) * cell * .8 }], cell * .03, family.palette.halo, .8 * fade)
+        }
+        glow(paint, at, cell * .6, family.palette.core, .8 * bell(local, .45, .07))
+        burstOfMotes(paint, at, byDetail(detail, 10, 6, 3), (local - .4) / .55, cell * .6, 1, 9)
+        break
+      }
+      default: {
+        // Знак: вращающийся круг с засечками вокруг цели.
+        const open = easeOut((local - .1) / .3)
+        const turn = local * 3
+        ring(paint, at, cell * .65 * open, cell * .04, family.palette.body, .85 * fade)
+        ring(paint, at, cell * .45 * open, cell * .03, family.palette.halo, .7 * fade, turn, turn + Math.PI * 1.5)
+        for (let tick = 0; tick < 6; tick += 1) {
+          const angle = turn * -1 + tick / 6 * TAU
+          glow(paint, { x: at.x + Math.cos(angle) * cell * .65 * open, y: at.y + Math.sin(angle) * cell * .65 * open }, cell * .08, family.palette.core, .8 * open * fade)
+        }
+      }
+    }
+  })
+  return true
+}
+
+// ---------------------------------------------------------------------------
+// Вход
+// ---------------------------------------------------------------------------
+
+/**
+ * Рисует семейный вид заклинания. Возвращает `false`, если у заклинания нет
+ * семейства (авторский эффект, особая прежняя форма, аура концентрации) или
+ * рисовать нечего (туман) — тогда доска рисует прежним путём.
+ */
+export function drawFamilySpellLook2D(
+  context: BoardContext2D, scene: BoardScene, input: SpellEffectRenderInput,
+  detail: SpellEffectDetail, burstCells?: readonly BoardPoint[],
+): boolean {
+  const { cue, actors } = input
+  // Авторский плоский вид (сорок заклинаний стенда) выше семейства;
+  // такт без заклинания (зелье, способность) рисуется прежним путём.
+  const spellId = spellIdFromEffect(cue.spellId)
+  if (!spellId || hasAuthoredSpellLook(spellId)) return false
+  const family = spellFamilyOf(cue)
+  if (!family) return false
+  const still = cue.motion === 'reduced' || (input.reducedMotion ?? systemPrefersReducedMotion())
+  // Без движения показываем кадр удара: форма читается без анимации.
+  const t = still ? .45 : familyBeat(clamp01(Number(input.progress) || 0))
+  if (!still && (t <= 0 || t >= 1)) return true
+  const paint: Paint = { context, scene, family, cell: scene.cellSize, t, detail, fade: still ? 1 : 1 - smoothstep(.84, 1, t) }
+  context.save()
+  context.setLineDash([])
+  context.globalCompositeOperation = 'lighter'
+  let drawn = false
+  if (cue.kind === 'projectile') drawn = drawBolt(paint, cue, actors)
+  else if (cue.kind === 'beam') drawn = drawRay(paint, cue, actors)
+  else if (cue.kind === 'aura') drawn = drawAura(paint, cue, actors)
+  else if (cue.kind === 'channel') drawn = drawChannelForm(paint, cue, actors)
+  else {
+    const area = areaOf(paint, cue, actors, burstCells)
+    if (area) {
+      const caster = actorFor(actors, cue.actorId)
+      const origin = caster && visiblePoint(scene, caster) ? centerOf(paint, caster, caster) : null
+      drawn = true
+      if (family.form === 'cone') drawCone(paint, area, origin)
+      else if (family.form === 'line') drawLine(paint, area, origin)
+      else if (family.form === 'column') drawColumn(paint, area)
+      else if (family.form === 'field') drawField(paint, area)
+      else drawBlast(paint, area)
+    }
+  }
+  context.restore()
+  return drawn
+}

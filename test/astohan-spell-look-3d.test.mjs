@@ -77,7 +77,11 @@ test('восемь событий дают разные основные объ�
     const ids = [left, right]
     // Пара с образцовым эффектом (src/spell-showcase-3d.ts) различается уже
     // приёмом: его держит test/spell-showcase-3d.test.mjs.
-    if (ids.some((id) => board3d.createSpellEffect3D(cast(id), actors, board)?.group.userData.showcase)) continue
+    // Семейный эффект (src/spell-showcase-families.ts) держит test/spell-showcase-families.test.mjs.
+    if (ids.some((id) => {
+      const data = board3d.createSpellEffect3D(cast(id), actors, board)?.group.userData
+      return data?.showcase || data?.family
+    })) continue
     const effects = ids.map((id) => {
       const cue = cast(id, { outcome: id === 'guiding-bolt' ? 'hit' : undefined })
       const family = rules.spellEffectPalette(id).family
@@ -231,6 +235,7 @@ test('неподвижный вариант сохраняет форму, а О
 test('все сорок каталожных событий доходят до штатного 3D-показа', () => {
   const board = map()
   const signatures = new Set()
+  let familyShown = 0
   const cells = [{ x: 8, y: 5 }, { x: 8, y: 6 }, { x: 9, y: 5 }, { x: 9, y: 6 }]
   for (const spellId of spellIds) {
     const profile = rules.spellVisualProfile(spellId)
@@ -242,7 +247,10 @@ test('все сорок каталожных событий доходят до 
     })
     const effect = board3d.createSpellEffect3D(cue, actors, board)
     assert.ok(effect, spellId)
-    if (spellId !== 'fireball') {
+    // Без своего эффекта заклинание из сорока показывается семейным (форма × стихия):
+    // соседи по семейству совпадают формой, их различие — долг этапа Г1.
+    if (effect.group.userData.family) familyShown += 1
+    else if (spellId !== 'fireball') {
       const captured = []
       for (const progress of phases) {
         effect.update(progress)
@@ -257,5 +265,5 @@ test('все сорок каталожных событий доходят до 
     }
     effect.dispose()
   }
-  assert.equal(signatures.size, 39)
+  assert.equal(signatures.size + familyShown, 39)
 })

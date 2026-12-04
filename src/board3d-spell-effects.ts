@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { createAstohanSpellLook3D, usesPrimaryAstohanSpellLook3D } from './astohan-spell-look-3d'
 import { createShowcaseSpellEffect3D } from './spell-showcase-3d'
+import { createFamilySpellEffect3D } from './spell-showcase-families'
 import { actorPresentationCenter, actorPresentationSize } from './tactical-ui'
 import { terrainHeightAt } from './board3d-terrain'
 import { cellAt, edgeBetween, revealedAt } from './tactical-map-client'
@@ -2136,6 +2137,11 @@ export function createSpellEffect3D(
   if (!isSpellAnimationCue(cue) || spellIdFromEffect(cue.spellId) === 'fireball') {
     return withoutFrustumCulling(createSpellEffect3DUnculled(cue, actors, map))
   }
+  // Семейный эффект (форма × стихия, `spell-showcase-families.ts`) — у всех
+  // заклинаний без авторского. Туман или нечитаемый такт дают null, и тогда
+  // остаётся прежний путь ниже.
+  const family = createFamilySpellEffect3D(cue, actors, map)
+  if (family) return withoutFrustumCulling(family)
   const style = styleFor(cue)
   const environmentalChannel = style.family === 'environment' && cue.kind === 'channel'
   const look = environmentalChannel || spellUsesAstohanLook(cue.spellId, style.visualVariant)

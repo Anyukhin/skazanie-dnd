@@ -9,6 +9,7 @@ import { maskSpellAreaCells } from './spell-targeting'
 import type { ActorFootprint, AreaGeometryVersion, TacticalMap } from './types'
 import { astohanSpellLook, type SpellLook } from './astohan-spell-design'
 import { drawAstohanSpellLook2D } from './astohan-spell-look-2d'
+import { drawFamilySpellLook2D } from './spell-family-look-2d'
 import graphicsLabSpells from './graphics-lab-spells.json'
 import {
   drawPersistentConcentrationLinks, drawPersistentSpellMark, persistentSpellEffectsWithConditions,
@@ -2455,6 +2456,8 @@ export function drawSpellEffect(
   const style = spellStyle(cue)
   const cells = cue.kind === 'burst' ? spellBurstCells(scene.map, cue, input.actors) : undefined
   const usesFamilyLightning = cue.kind === 'burst' && style.family === 'lightning'
+  // Семейный вид (Г3) — у заклинаний без авторского эффекта и без особой прежней формы.
+  if (input.signature !== false && drawFamilySpellLook2D(context, scene, input, detail, cells)) return
   if (input.signature !== false && (usesFamilyLightning || spellUsesAstohanLook(cue.spellId, style.visualVariant))
     && drawAstohanSpellLook2D(context, scene, input, detail, style.family, cells)) return
   if (cue.kind === 'projectile') drawProjectile(context, scene, cue, input, detail)
