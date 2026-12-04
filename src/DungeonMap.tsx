@@ -3344,22 +3344,25 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
      фильтр обязаны читать одно и то же значение. */
   /* Счётчики вкладок — сколько плиток лежит в каждой колоде, по тем же
      правилам отбора, что и сами плитки ниже. */
+  /* Плитка перемещения — только в бою: вне боя шаги не считаются, и погашенная
+     плитка «Перемещение» лишь занимала место (плейтест 2026-12-04). */
+  const movementTileCount = combatActive ? 1 : 0
   const deckCounts: Record<CombatDeck, number> = {
     all: 0,
-    common: 1 + combatActions.filter((action) => action.category === 'common' && action.actionType !== 'reaction').length,
+    common: movementTileCount + combatActions.filter((action) => action.category === 'common' && action.actionType !== 'reaction').length,
     weapon: 1 + combatItems.filter((item) => item.type === 'weapon').length,
     magic: hotbarSpells.length,
     class: combatActions.filter((action) => action.category === 'class' && action.actionType !== 'reaction').length,
     items: combatItems.filter((item) => item.type !== 'weapon').length,
   }
   // «Все» — сумма колод без плитки движения: шаги видны кольцом у «Завершить ход».
-  deckCounts.all = deckCounts.common - 1 + deckCounts.weapon + deckCounts.magic + (spells.length ? 1 : 0) + deckCounts.class + deckCounts.items
+  deckCounts.all = deckCounts.common - movementTileCount + deckCounts.weapon + deckCounts.magic + (spells.length ? 1 : 0) + deckCounts.class + deckCounts.items
   /* Плитка попадает и в свою колоду, и в общий вид «Все». */
   const inDeck = (deck: CombatDeck) => activeDeck === deck || activeDeck === 'all'
   /* Заклинание, которое герой держит сейчас: его плитка обводится кольцом. */
   const heroConcentration = activeHero ? heroStatusForActor(state, activeHero.id).concentration : null
   const deckTiles: Array<{ id: string; node: React.ReactElement; cost?: TileCost; section: HotbarSection }> = []
-  if (activeDeck === 'common') deckTiles.push({ id: 'movement', cost: 'movement', section: 'action', node: <button className="action-tile movement-tile" disabled={!selected || !movementAvailable || remainingFeet <= 0 || actionsLocked || !combatActive} onClick={() => { setSelectedCombatActionId(''); setCombatMode('weapon') }} title="Перемещение — выберите подсвеченную клетку на карте"><CombatIcon id="movement" kind="movement" hint="перемещение" /><strong>Перемещение</strong><small>{remainingFeet} фт</small><i className="action-cost movement">движение</i></button> })
+  if (activeDeck === 'common' && combatActive) deckTiles.push({ id: 'movement', cost: 'movement', section: 'action', node: <button className="action-tile movement-tile" disabled={!selected || !movementAvailable || remainingFeet <= 0 || actionsLocked || !combatActive} onClick={() => { setSelectedCombatActionId(''); setCombatMode('weapon') }} title="Перемещение — выберите подсвеченную клетку на карте"><CombatIcon id="movement" kind="movement" hint="перемещение" /><strong>Перемещение</strong><small>{remainingFeet} фт</small><i className="action-cost movement">движение</i></button> })
   if (inDeck('weapon')) deckTiles.push({ id: BASE_ATTACK_ID, cost: 'action', section: 'action', node: <button className={`action-tile weapon ${combatMode === 'weapon' && weaponTargeting && weaponSelectionId === BASE_ATTACK_ID ? 'selected' : ''}`} disabled={!selected || !weaponAttackReady || actionsLocked || (!combatActive && !explorationStrikeAvailable)} onClick={() => { chooseWeapon(BASE_ATTACK_ID); setCombatMode('weapon'); setWeaponArmed(true) }} title={`Базовая атака · ${baseRangeFeet} фт${combatActive ? '' : explorationStrikeAvailable ? ` · ${explorationStrikeHint(freeOpeningStrike)}` : ` · ${NO_FOE_HINT}`}`}><CombatIcon id={BASE_ATTACK_ID} kind="weapon" hint="базовая атака оружием" /><strong>Базовая атака</strong><small>{baseRangeFeet} фт</small><i className="action-cost action">действие</i></button> })
   /* Колчан объясняется той же кнопкой, что и всё остальное на панели: пустой —
      плитка гаснет и в подсказке названа причина, ровно как у потраченной ячейки
@@ -4594,8 +4597,10 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
             и реакции (щелчок — показать только плитки этой цены), классовые
             запасы и ячейки по кругам (щелчок — только заклинания круга). */}
         <div className="hud-tray" role="group" aria-label={`Ресурсы хода: ${railName}`}>
-          {/* Заклинателю лоток нужен под ячейки шести кругов — подпись уступает им место. */}
-          {!combatActive && spellSlotPools(railResources).levels.length === 0 && <span className="hud-tray-note">Вне боя — ходы не считаются</span>}
+          {/* Вне боя камней хода нет. Прежняя подпись «Вне боя — ходы не
+              считаются» занимала целый ряд панели (плейтест 2026-12-04):
+              теперь у героя без ячеек и запасов лоток пуст и не рисуется
+              (`.hud-tray:empty`), у заклинателя в нём только ячейки. */}
           {combatActive && !(ownHero && ownDeathSaves) && <div className="hero-cluster-pips" role="group" aria-label="Экономика хода">
             {railPips.map((pip) => <button type="button" key={pip.id}
               className={`hero-pip ${pip.id} ${pip.ready ? 'ready' : 'spent'} ${costFilter === pip.id ? 'filtering' : ''}${spendCost === pip.id && pip.ready ? ' will-spend' : ''}`}
