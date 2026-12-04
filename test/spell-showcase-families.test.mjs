@@ -7,8 +7,9 @@ import { compileClientModules } from './kit/client-ts.mjs'
 // Семейные эффекты (этап Г3): у каждого заклинания каталога без авторского
 // эффекта — эффект своего семейства (форма × стихия) в приёме «Огненного шара».
 
-const { modules: [board3d, showcase, families, familyLook, effects, mapClient] } = await compileClientModules([
+const { modules: [board3d, showcase, families, familyLook, effects, mapClient, look2d] } = await compileClientModules([
   'src/board3d-spell-effects.ts', 'src/spell-showcase-3d.ts', 'src/spell-families.ts', 'src/spell-showcase-families.ts', 'src/spell-effects.ts', 'src/tactical-map-client.ts',
+  'src/spell-family-look-2d.ts',
 ], { args: ['--resolveJsonModule'] })
 
 const catalog = JSON.parse(readFileSync(new URL('../data/dndsu-spells-0-6.json', import.meta.url), 'utf8')).spells
@@ -278,4 +279,71 @@ test('семейства разводят соседей: стихия меня�
   }
   assert.notEqual(geometryOf('produce-flame'), geometryOf('ray-of-frost'))
   assert.equal(familyLook.createFamilySpellEffect3D({ id: 'x', kind: 'aura', actorId: 'mage', spellId: 'hex', school: 'necromancy', radiusFeet: 0, auraType: 'concentration', active: true, durationMs: 1 }, actors, MAP), null, 'знак концентрации — не семейство')
+})
+
+
+/** Контекст-магнитофон: что и каким режимом нарисовано на плоской доске. */
+function recorder() {
+  const ops = []
+  const state = { fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1, globalCompositeOperation: 'source-over', font: '', textAlign: 'start', textBaseline: 'alphabetic' }
+  const context = { ...state, ops }
+  for (const op of ['save', 'restore', 'translate', 'rotate', 'beginPath', 'closePath', 'clip', 'rect', 'moveTo', 'lineTo', 'setLineDash', 'drawImage', 'clearRect', 'strokeRect']) {
+    context[op] = (...args) => ops.push({ op, args })
+  }
+  context.arc = (x, y, radius) => ops.push({ op: 'arc', radius, mode: context.globalCompositeOperation })
+  context.fill = () => ops.push({ op: 'fill', mode: context.globalCompositeOperation, alpha: context.globalAlpha })
+  context.stroke = () => ops.push({ op: 'stroke', mode: context.globalCompositeOperation, alpha: context.globalAlpha })
+  context.fillRect = (...args) => ops.push({ op: 'fillRect', args })
+  context.fillText = (text) => ops.push({ op: 'fillText', text })
+  return context
+}
+
+const scene2d = { map: MAP, cellSize: 32, palette: {} }
+
+test('2D: семейный вид светится режимом lighter, без плиток на клетку и без значков, гаснет к концу', () => {
+  const seen = new Map()
+  for (const spell of catalog) {
+    if (effects.hasAuthoredSpellLook(spell.id) || special(spell.id)) continue
+    const cue = cueFor(spell)
+    const family = families.spellFamilyOf(cue)
+    if (!family || seen.has(family.key)) continue
+    seen.set(family.key, spell.id)
+    const signature = []
+    for (const progress of [.3, .6, .8]) {
+      const context = recorder()
+      effects.drawSpellEffect(context, scene2d, { cue, progress, actors, detail: 'full', reducedMotion: false })
+      const paints = context.ops.filter((op) => op.op === 'fill' || op.op === 'stroke')
+      assert.ok(paints.length > 0, `${spell.id}: на ${progress} нечего показать`)
+      assert.ok(paints.every((op) => op.mode === 'lighter'), `${spell.id}: свет складывается, а не закрашивает`)
+      assert.equal(context.ops.some((op) => op.op === 'fillRect' || op.op === 'rect' || op.op === 'fillText' || op.op === 'drawImage'), false, `${spell.id}: без плиток, подписей и значков`)
+      signature.push(JSON.stringify(context.ops, (key, value) => (typeof value === 'number' ? Math.round(value * 100) / 100 : value)))
+    }
+    assert.equal(new Set(signature).size, 3, `${spell.id}: кадры такта различаются`)
+    const end = recorder()
+    effects.drawSpellEffect(end, scene2d, { cue, progress: 1, actors, detail: 'full', reducedMotion: false })
+    assert.equal(end.ops.some((op) => op.op === 'fill' || op.op === 'stroke'), false, `${spell.id}: к концу такта гаснет`)
+  }
+  assert.ok(seen.size >= 30, `семейств в каталоге: ${seen.size}`)
+})
+
+test('2D: авторский плоский вид и такт без заклинания идут прежним путём', () => {
+  for (const id of ['fireball', 'bless', 'shield', 'hold-person', 'cure-wounds']) {
+    if (!effects.hasAuthoredSpellLook(id)) continue
+    const context = recorder()
+    assert.equal(look2d.drawFamilySpellLook2D(context, scene2d, { cue: cueFor(catalog.find((spell) => spell.id === id)), progress: .5, actors }, 'full'), false, id)
+  }
+  const potion = { id: 'potion', kind: 'channel', actorId: 'mage', targetId: 'mage', channelType: 'healing', durationMs: 600 }
+  assert.equal(look2d.drawFamilySpellLook2D(recorder(), scene2d, { cue: potion, progress: .5, actors }, 'full'), false)
+})
+
+test('2D: формы различаются рисунком — набор операций у соседей по стихии разный', () => {
+  const shapeOf = (id) => {
+    const context = recorder()
+    effects.drawSpellEffect(context, scene2d, { cue: cueFor(catalog.find((spell) => spell.id === id)), progress: .66, actors, detail: 'full', reducedMotion: false })
+    const count = (name) => context.ops.filter((op) => op.op === name).length
+    return `arc:${count('arc')} line:${count('lineTo')} fill:${count('fill')} stroke:${count('stroke')}`
+  }
+  const ids = ['chill-touch', 'witch-bolt', 'frost-fingers', 'aganazzar-s-scorcher', 'erupting-earth', 'grease', 'vicious-mockery', 'mass-cure-wounds', 'charm-person', 'cause-fear', 'summon-beast', 'dimension-door', 'detect-magic']
+  const shapes = new Set(ids.map(shapeOf))
+  assert.equal(shapes.size, ids.length, [...shapes].join(' | '))
 })

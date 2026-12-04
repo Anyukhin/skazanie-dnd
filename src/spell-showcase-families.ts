@@ -49,7 +49,7 @@ import { terrainHeightAt } from './board3d-terrain'
 import { actorPresentationCenter, actorPresentationSize } from './tactical-ui'
 import { cellAt } from './tactical-map-client'
 import { projectileEndpoints, spellIdFromEffect } from './spell-effects'
-import { spellFamilyOf, type ElementMotion, type SpellFamily, type SpellForm } from './spell-families'
+import { familyBeat, spellFamilyOf, type ElementMotion, type SpellFamily, type SpellForm } from './spell-families'
 import {
   clamp01, smoothstep, easeOutCubic, noise, signed, pointA, pointB, pointC, glow, additive, resources, batch,
   rodGeometry, softDiscGeometry, fanGeometry, flameGeometry, columnGeometry, actorFor, visible, detailOf, byDetail,
@@ -367,21 +367,6 @@ function anyDrawn(mesh: THREE.InstancedMesh) {
     if (values[offset] !== 0 || values[offset + 5] !== 0 || values[offset + 10] !== 0) return true
   }
   return false
-}
-
-// Такт семейства: подготовка и полёт занимают первые семь десятых доли,
-// удар приходится на неё (как у авторских эффектов и кадра «удар» стенда),
-// след держится до последних процентов и гаснет в самом конце.
-const BEATS: readonly (readonly [number, number])[] = [[0, 0], [.3, .18], [.72, .4], [.92, .78], [1, 1]]
-export function familyBeat(progress: number) {
-  for (let index = 1; index < BEATS.length; index += 1) {
-    const [p1, t1] = BEATS[index]
-    if (progress <= p1) {
-      const [p0, t0] = BEATS[index - 1]
-      return t0 + (t1 - t0) * (progress - p0) / (p1 - p0)
-    }
-  }
-  return 1
 }
 
 function finish(rig: Rig, update: (progress: number) => void): Effect {

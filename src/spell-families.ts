@@ -268,3 +268,18 @@ export function spellFamilyOf(cue: SpellAnimationCue): SpellFamily | null {
     palette: colors, key: form + ':' + (matter ?? element),
   }
 }
+
+// Такт семейства (общий для 2D и 3D): подготовка и полёт занимают первые семь десятых доли,
+// удар приходится на неё (как у авторских эффектов и кадра «удар» стенда),
+// след держится до последних процентов и гаснет в самом конце.
+const BEATS: readonly (readonly [number, number])[] = [[0, 0], [.3, .18], [.72, .4], [.92, .78], [1, 1]]
+export function familyBeat(progress: number) {
+  for (let index = 1; index < BEATS.length; index += 1) {
+    const [p1, t1] = BEATS[index]
+    if (progress <= p1) {
+      const [p0, t0] = BEATS[index - 1]
+      return t0 + (t1 - t0) * (progress - p0) / (p1 - p0)
+    }
+  }
+  return 1
+}

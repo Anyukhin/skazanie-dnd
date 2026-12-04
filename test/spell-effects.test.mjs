@@ -202,7 +202,8 @@ test('продолжение Обессиливания даёт один ист
   const healing = cues.find((cue) => cue.kind === 'channel' && cue.channelType === 'healing')
   assert.equal(healing?.spellId, 'enervation')
   const context = recordingContext()
-  effects.drawSpellEffect(context, scene(), { cue: beams[0], progress: 1, actors: [actor('caster', 1, 1), actor('target', 5, 1)] })
+  // Семейный вид (Г3) к концу такта гаснет целиком: луч проверяется в разгаре.
+  effects.drawSpellEffect(context, scene(), { cue: beams[0], progress: .6, actors: [actor('caster', 1, 1), actor('target', 5, 1)] })
   assert.ok(context.ops.some((operation) => operation.op === 'lineTo'), 'beam cue должен дойти до renderer')
 })
 
@@ -516,7 +517,8 @@ test('прямые save-уроны получают направленный cue
     const cue = kind === 'beam'
       ? { id: `direct-${spellId}`, kind, actorId: 'mage', targetIds: ['target'], spellId, school: 'evocation', chain: false, durationMs: 560 }
       : { id: `direct-${spellId}`, kind, actorId: 'mage', targetId: 'target', spellId, school: 'evocation', channelType: 'cast', durationMs: 520 }
-    effects.drawSpellEffect(context, scene(), { cue, actors: [actor('mage', 1, 1), actor('target', 5, 1)], progress: 1, detail: 'full', reducedMotion: false })
+    // Семейный вид (Г3) к концу такта гаснет целиком: рисунок проверяется в разгаре.
+    effects.drawSpellEffect(context, scene(), { cue, actors: [actor('mage', 1, 1), actor('target', 5, 1)], progress: .6, detail: 'full', reducedMotion: false })
     assert.ok(context.ops.some((operation) => operation.op === 'lineTo' || operation.op === 'arc'), `${spellId}: направленный рисунок`)
   }
 })
