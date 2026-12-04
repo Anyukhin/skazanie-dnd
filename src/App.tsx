@@ -36,6 +36,7 @@ import { chronicleMatchesFilter, isChronicleNearBottom, type ChronicleFilter } f
 import { atmosphereScreenAttenuation, atmosphereScreenFor } from './atmosphere-screen.mjs'
 import { createScreenMusic, type ScreenMusicPlayer } from './screen-music'
 import { createCombatAudio, DEFAULT_COMBAT_AUDIO_SETTINGS, normalizeCombatAudioSettings, type CombatAudio } from './combat-audio'
+import { actionAudioKeyForElement, turnStartAudioKey } from './action-audio'
 import { normalizeVoiceMode, pickNarrationVoice, shouldAutoSpeak, type NarrationVoiceMode } from './narration-tts.mjs'
 import { cancelNarration, observeVoices, russianVoiceAvailable, speakNarration } from './narration-speech'
 import { currentTacticalTurn, mapGridDimensions } from './tactical-engine'
@@ -1439,6 +1440,21 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
   }, [combatAudio, combatEffectsVolume, atmosphereSettings.muted])
   useEffect(() => { combatAudio?.cancel() }, [combatAudio, view, state.sessionCode])
   useEffect(() => {
+    if (!combatAudio) return
+    // Отклик кнопок и вкладок — один делегированный слушатель на всё
+    // приложение, включая окна в порталах. Перехват (capture), чтобы
+    // stopPropagation внутри кнопки не глушил звук. Что звучит, решает
+    // `actionAudioKeyForElement`: `data-sound` переопределяет, отключённое молчит.
+    const onClick = (event: MouseEvent) => {
+      const target = event.target instanceof Element ? event.target : null
+      const key = actionAudioKeyForElement(target)
+      if (key) void combatAudio.playAction(key)
+    }
+    document.addEventListener('click', onClick, true)
+    return () => document.removeEventListener('click', onClick, true)
+  }, [combatAudio])
+  const playDiceSettled = useCallback(() => { void combatAudio?.playAction('dice:roll') }, [combatAudio])
+  useEffect(() => {
     const cursor = turnAlertCursor.current
     if (cursor.sessionCode !== state.sessionCode) {
       cursor.sessionCode = state.sessionCode
@@ -1447,7 +1463,11 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
       return
     }
     if (cursor.actorId === turnActorId) return
+    const previousActorId = cursor.actorId
     cursor.actorId = turnActorId
+    // Звук хода — у видимой вкладки; скрытую будят заголовок и уведомление ниже.
+    const turnSound = turnStartAudioKey({ previousActorId, actorId: turnActorId, combatActive, controlledActorIds: accessibleHeroIds })
+    if (turnSound) void combatAudio?.playAction(turnSound)
     if (!combatActive || !accessibleHeroIds.includes(turnActorId)) {
       if (document.hidden) document.title = normalDocumentTitle.current
       return
@@ -1469,7 +1489,7 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
     } catch {
       // Заголовок и звук остаются корректным fallback даже при сбое API ОС.
     }
-  }, [accessibleHeroIds, alertActorName, combatActive, turnActorId, state.sessionCode])
+  }, [accessibleHeroIds, alertActorName, combatActive, combatAudio, turnActorId, state.sessionCode])
   useEffect(() => {
     atmosphereAudioRef.current?.setMood(normalizeAtmosphereMood(sceneTheme), 1.8)
   }, [sceneTheme])
@@ -1848,7 +1868,7 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
           {/* Вне боя свободный бросок — большой кнопкой в панели (`freeRoll`),
               в бою — кнопкой у мини-карты. Один экземпляр за раз: иначе сцена
               чужого броска открылась бы дважды. */}
-          {combatActive && <DiceTray key={state.sessionCode} compact latestRoll={state.lastDiceRoll} onRoll={(sides) => rollFreeDie(activePlayer.id, sides)} />}
+          {combatActive && <DiceTray key={state.sessionCode} compact latestRoll={state.lastDiceRoll} onRoll={(sides) => rollFreeDie(activePlayer.id, sides)} onRollSettled={playDiceSettled} />}
           <DungeonMap
             state={state}
             players={partyPlayers}
@@ -1919,7 +1939,7 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
             playerHud={<PlayerHud player={hudHero} combatActive={combatActive} status={heroStatusByHero[(hudHero).id]} hazards={((state.mechanics as { hazards?: Record<string, Array<{ id: string; label?: string; severity?: string; description?: string }>> } | undefined)?.hazards?.[(hudHero).id] ?? [])} onCharacter={() => openHeroEditor((hudHero).id)} onInventory={() => navigate('inventory')} />}
             statusContent={<><SceneHeader {...state.scene} chapter={state.adventure?.chapter ?? 1} illustration={sceneIllustration} illustrationKey={sceneLocationKey} locationArtUrl={locationArtUrl} scenicBackdrop={scenicBackdrop} wantedSigns={state.law?.signs ?? []} weather={state.weather_by_actor?.[activePlayer.id] ?? state.weather} combat={combatActive}><PartyQuestHud state={state} onResolvePromise={isAdmin ? (heroId, promiseId, status) => { void resolveNpcPromise(heroId, promiseId, status) } : undefined} /></SceneHeader>{roomHeaderBar}</>}
             chronicleStatus={roomHeaderBar}
-            freeRoll={combatActive ? undefined : <DiceTray key={state.sessionCode} panel latestRoll={state.lastDiceRoll} onRoll={(sides) => rollFreeDie(activePlayer.id, sides)} />}
+            freeRoll={combatActive ? undefined : <DiceTray key={state.sessionCode} panel latestRoll={state.lastDiceRoll} onRoll={(sides) => rollFreeDie(activePlayer.id, sides)} onRollSettled={playDiceSettled} />}
           >
             <ChatPanel campaignId={state.sessionCode} connected={connectionState === 'connected'} messages={state.messages} isNarrating={state.isNarrating} interaction={state.agentInteraction} scenarioChoices={state.scenario_choices} players={partyPlayers} typingActorIds={visibleTypingActorIds} currentPlayerId={activePlayer.id} canAct={canAct} combatActive={combatActive} suggestedActions={actionHints} sceneKey={`${state.scene.location}|${state.scene.title}`} onVote={(optionId) => voteAgentInteraction(activePlayer.id, optionId)} onAbstain={() => { void abstainAgentInteraction(activePlayer.id) }} onRollInteraction={() => { void rollAgentInteraction(activePlayer.id) }} onContinueInteraction={() => { void continueSceneInteraction() }} onScenarioChoice={(choice) => { void proposeScenarioChoice(activePlayer.id, choice.line_id, choice.choice) }} onWhy={() => { void submitAction('/why', activePlayer.id) }} onSpeak={voiceSupported && voiceMode !== 'off' ? (text) => speakNarration(text, narrationVoice) : null} combatBeatsFor={combatBeatsFor} />
           </DungeonMap>
@@ -1989,6 +2009,7 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
         reducedMotion={reducedMotion}
         title="Проверка"
         playerName={checkDiceScene.label}
+        onSettled={playDiceSettled}
         onClose={closeCheckDiceScene}
       />}
       <div className={`scene-overlay-layer ${view === 'room' ? 'beside-server-column' : ''}`}>

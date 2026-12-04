@@ -37,7 +37,8 @@ import { DETAIL_ASSET_ROOT, DETAIL_PROP_ATLAS_MANIFEST } from './detail-props'
 import { actorPresentationCenter, boardCameraKey } from './tactical-ui'
 import { moveDifficultPath, moveReachFill, moveReachOutline, moveRoutePath, type BoardMovePreview } from './move-preview'
 import { cellAt, revealedAt } from './tactical-map-client'
-import type { CombatAudio } from './combat-audio'
+import { combatAudioSpatialFromScreen, type CombatAudio } from './combat-audio'
+import { stepAudioKeyForCell } from './action-audio'
 import { cueActorId, paceCombatCuesPerActor, unseenBattleLogSuffix } from './combat-readability'
 import { BoardMiniMap, useMinimapPreference } from './hud-parts'
 import { Crosshair, Map as MapIcon } from 'lucide-react'
@@ -970,13 +971,30 @@ function TacticalBoard2D({
     const audioActor = next.kind === 'strike'
       ? animationActorsRef.current.find((actor) => actor.id === next.actorId)
       : undefined
-    combatAudio?.schedule(
-      { ...next, durationMs: next.motion === 'reduced' ? Math.max(120, next.durationMs) : next.durationMs },
-      audioActor ? { actor: audioActor } : undefined,
-    )
+    const audioCue = { ...next, durationMs: next.motion === 'reduced' ? Math.max(120, next.durationMs) : next.durationMs }
+    combatAudio?.schedule(audioCue, audioActor ? { actor: audioActor } : undefined)
+    if (audioCue.kind === 'move' && map) {
+      // Шаг — на каждую клетку маршрута, материалом клетки, куда ступают.
+      // Кривая та же, что у рисунка хода ниже (ease-out cubic), панорама — по
+      // месту клетки в окне браузера в момент шага.
+      combatAudio?.scheduleSteps(audioCue, {
+        keyAt: (point) => stepAudioKeyForCell(cellAt(map, point.x, point.y)),
+        easing: (progress) => 1 - Math.pow(1 - progress, 3),
+        spatialAt: (point) => {
+          const rect = canvasRef.current?.getBoundingClientRect()
+          if (!rect || !rect.width || !rect.height || typeof window === 'undefined') return null
+          return combatAudioSpatialFromScreen({
+            x: rect.left + (point.x + .5) / Math.max(1, columns) * rect.width,
+            y: rect.top + (point.y + .5) / Math.max(1, rows) * rect.height,
+            width: window.innerWidth,
+            height: window.innerHeight,
+          })
+        },
+      })
+    }
     setAnimationQueue(rest)
     setActiveAnimation(next)
-  }, [activeAnimation, animationQueue, combatAudio])
+  }, [activeAnimation, animationQueue, combatAudio, map, columns, rows])
 
   const actorAt = (id: string) => animationActorsRef.current.find((actor) => actor.id === id)
 
@@ -1722,6 +1740,7 @@ function TacticalBoard2D({
     >
       <div
         ref={frameRef}
+        data-sound="none"
         className={`board-frame ${irregular ? 'irregular' : ''} ${levelShift ? `level-change-${levelShift}` : ''}`}
         data-animation-playing={animationsEnabled !== false && Boolean(activeAnimation || animationQueue.length)}
         style={{ '--board-columns': columns, '--board-rows': rows, width: `calc(var(--cell) * ${columns})`, height: `calc(var(--cell) * ${rows})` } as React.CSSProperties}

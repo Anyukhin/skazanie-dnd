@@ -13,6 +13,8 @@ type DiceTrayProps = {
   compact?: boolean
   /** Вариант для нижней панели вне боя: большая круглая кнопка и ряд костей. */
   panel?: boolean
+  /** Кость легла с подтверждённым значением — свой бросок или чужой. */
+  onRollSettled?: () => void
 }
 
 /* Кости меню; сервер отдельно проверяет допустимое число граней. */
@@ -65,7 +67,7 @@ function D20({ value }: { value: number }) {
 }
 
 /** Свободная кость с серверным результатом; lastDiceRoll приносит броски остальных игроков. */
-export function DiceTray({ latestRoll, onRoll, disabled = false, compact = false, panel = false }: DiceTrayProps) {
+export function DiceTray({ latestRoll, onRoll, disabled = false, compact = false, panel = false, onRollSettled }: DiceTrayProps) {
   const reducedMotion = usePrefersReducedMotion()
   const [visibleRoll, setVisibleRoll] = useState<DiceRollEvent | null>(() => latestRoll ?? null)
   const [displayValue, setDisplayValue] = useState(() => latestRoll?.value ?? 20)
@@ -146,7 +148,7 @@ export function DiceTray({ latestRoll, onRoll, disabled = false, compact = false
   }
 
   const rolling = phase === 'rolling'
-  const scene = sceneOpen && <DiceRollScene sides={sides} value={visibleRoll?.value ?? sides} rolling={rolling} reducedMotion={reducedMotion} playerName={rolling ? undefined : visibleRoll?.playerName} onClose={() => setSceneOpen(false)} />
+  const scene = sceneOpen && <DiceRollScene sides={sides} value={visibleRoll?.value ?? sides} rolling={rolling} reducedMotion={reducedMotion} playerName={rolling ? undefined : visibleRoll?.playerName} onSettled={onRollSettled} onClose={() => setSceneOpen(false)} />
   const status = error
     ? error
     : rolling

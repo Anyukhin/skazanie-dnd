@@ -145,6 +145,7 @@ import { combatActionTargetGuard } from './tactical-command-guard.mjs'
 import { sceneMapContentSignature } from './scene-map-cache'
 import { circularGridPointLineOfEffect, createSpellTargetRenderer, maskSpellAreaCells, spellPreviewActors } from './spell-targeting'
 import type { CombatAudio } from './combat-audio'
+import { sceneActionAudioCues, sceneAudioSnapshot, type SceneAudioSnapshot } from './action-audio'
 import { defaultWeaponSelectionId, nextWeaponSelection, shortEnemyLabel, type WeaponChoiceMemory } from './combat-readability'
 import { doorDirectionFromActor, doorOverlayCells, selectedAttackForecast } from './desktop-ui.mjs'
 import { boardMapArtForMap, locationOverviewFor, resolveSceneTheme } from './scene-art'
@@ -885,6 +886,20 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
   // отказывает `ACTION_SPENT`: без этого признака кнопка звала обыскивать в
   // ходу, где действие уже потрачено.
   const lootActionSpent = state.loot_containers?.action_spent === true
+  // Дверь, сундук и взятая добыча звучат по смене проекции сервера, а не по
+  // своему нажатию: так их слышит каждый игрок за столом, и отклонённая
+  // команда не звучит. Панорамы нет — доска здесь не знает экранных координат.
+  const sceneAudioRef = useRef<SceneAudioSnapshot | null>(null)
+  useEffect(() => {
+    const next = sceneAudioSnapshot({
+      sceneKey: `${state.sessionCode}|${boardMap?.locationId || sceneLocationId}|${boardMap?.levelIndex ?? 0}`,
+      map: boardMap,
+      lootContainers: sceneLoot,
+    })
+    const cues = sceneActionAudioCues(sceneAudioRef.current, next)
+    sceneAudioRef.current = next
+    for (const cue of cues) void combatAudio?.playAction(cue.key, { seed: `${cue.id}:${state.state_version ?? ''}` })
+  }, [boardMap, sceneLoot, state.sessionCode, sceneLocationId, combatAudio])
   const lootByCell = useMemo(
     () => new Map(sceneLoot.filter((container) => container.x != null && container.y != null)
       .map((container) => [`${container.x},${container.y}`, container])),

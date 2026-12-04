@@ -852,8 +852,11 @@ test('каждая семья и стиль атаки звучат реальн
       assert.ok(![profile.critical].flat().includes(clipId), `attack:${style}: подложка крита не должна дублировать основную запись`)
     }
   }
-  // Ни один клип manifest не висит без профиля.
-  const used = new Set(Object.values(manifest.profiles).flatMap((profile) => phases.flatMap((phase) => [profile[phase] ?? []].flat())))
+  // Ни один клип manifest не висит без профиля или звука действия.
+  const used = new Set([
+    ...Object.values(manifest.profiles).flatMap((profile) => phases.flatMap((phase) => [profile[phase] ?? []].flat())),
+    ...Object.values(manifest.actions ?? {}).flat(),
+  ])
   assert.deepEqual(Object.keys(manifest.clips).filter((clipId) => !used.has(clipId)), [])
 })
 

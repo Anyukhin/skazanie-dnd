@@ -16,6 +16,7 @@ import { createPersistentSpellEffect3D, createSpellEffect3D } from './board3d-sp
 import { createBurningGround3D } from './board3d-terrain-marks'
 import { BOARD3D_WALL_HEIGHT, createBoard3DScene, nearestPropPickTarget } from './board3d-scene'
 import { combatAudioSpatialFromScreen } from './combat-audio'
+import { stepAudioKeyForCell } from './action-audio'
 import type { Board3DRoofMode } from './board3d-roofs'
 import { boardCameraFitZoom, shouldInitialFitBoardCamera } from './board3d-camera'
 import { createTerrainSurfaceGeometry, terrainHeightAt, visibleTerrainHeightRange } from './board3d-terrain'
@@ -1109,10 +1110,21 @@ export default function TacticalBoard3D(props: Props) {
         }
         const sourceId = 'actorId' in cue ? cue.actorId : undefined
         const targetId = 'targetId' in cue && cue.targetId ? cue.targetId : 'targetIds' in cue ? cue.targetIds?.[0] : undefined
+        const audioCue = { ...cue, durationMs: cueReducedMotion ? Math.max(120, cue.durationMs) : cue.durationMs }
         current.combatAudio?.schedule(
-          { ...cue, durationMs: cueReducedMotion ? Math.max(120, cue.durationMs) : cue.durationMs },
+          audioCue,
           { ...(audioActor ? { actor: audioActor } : {}), spatial: { source: spatialFor(sourceId), target: spatialFor(targetId) } },
         )
+        const stepMap = current.map
+        if (audioCue.kind === 'move' && stepMap) {
+          // Шаг — на клетку маршрута, материалом клетки, куда ступают. Ход здесь
+          // ровный (без кривой), панорама — по фигурке в момент шага: камера
+          // ведёт идущего, и место на экране меняется по пути.
+          current.combatAudio?.scheduleSteps(audioCue, {
+            keyAt: (point) => stepAudioKeyForCell(cellAt(stepMap, point.x, point.y)),
+            spatialAt: () => spatialFor(audioCue.actorId),
+          })
+        }
         active = {
           cue,
           started: now,
