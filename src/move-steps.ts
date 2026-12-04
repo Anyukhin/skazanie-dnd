@@ -140,27 +140,27 @@ export type ScreenBox = { left: number; top: number; width: number; height: numb
 /**
  * Сдвиг поля (в экранных пикселях), чтобы идущий не ушёл за край. Пока все
  * точки внутри поля с отступом `margin` (доля стороны), сдвига нет. Иначе
- * поле встаёт так, чтобы весь путь был виден по центру; путь шире поля —
- * по центру встаёт конечная клетка.
+ * поле сдвигается ровно настолько, чтобы путь вошёл в поле с отступом:
+ * камера доводит, а не перецентрирует. Путь шире поля — по центру встаёт
+ * конечная клетка.
  */
-export function followShift(view: ScreenBox, points: readonly StepPoint[], margin = .14): { dx: number; dy: number } | null {
+export function followShift(view: ScreenBox, points: readonly StepPoint[], margin = .1): { dx: number; dy: number } | null {
   if (!points.length || view.width <= 0 || view.height <= 0) return null
-  const insetX = view.width * margin
-  const insetY = view.height * margin
-  const inside = points.every((point) => point.x >= view.left + insetX && point.x <= view.left + view.width - insetX
-    && point.y >= view.top + insetY && point.y <= view.top + view.height - insetY)
-  if (inside) return null
-  const xs = points.map((point) => point.x)
-  const ys = points.map((point) => point.y)
-  const spanX = Math.max(...xs) - Math.min(...xs)
-  const spanY = Math.max(...ys) - Math.min(...ys)
-  const last = points[points.length - 1]
-  const centerX = spanX <= view.width - insetX * 2 ? (Math.max(...xs) + Math.min(...xs)) / 2 : last.x
-  const centerY = spanY <= view.height - insetY * 2 ? (Math.max(...ys) + Math.min(...ys)) / 2 : last.y
-  return {
-    dx: Math.round(view.left + view.width / 2 - centerX),
-    dy: Math.round(view.top + view.height / 2 - centerY),
+  const axis = (values: number[], start: number, size: number, last: number) => {
+    const inset = size * margin
+    const low = start + inset
+    const high = start + size - inset
+    const min = Math.min(...values)
+    const max = Math.max(...values)
+    if (max - min > high - low) return start + size / 2 - last
+    if (min < low) return low - min
+    if (max > high) return high - max
+    return 0
   }
+  const last = points[points.length - 1]
+  const dx = Math.round(axis(points.map((point) => point.x), view.left, view.width, last.x))
+  const dy = Math.round(axis(points.map((point) => point.y), view.top, view.height, last.y))
+  return dx === 0 && dy === 0 ? null : { dx, dy }
 }
 
 /**

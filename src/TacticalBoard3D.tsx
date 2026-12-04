@@ -594,15 +594,19 @@ export default function TacticalBoard3D(props: Props) {
       const now = performance.now()
       swings = liveSwings(swings, now)
       if (latest.current.animationsEnabled === false || systemPrefersReducedMotion() || latest.current.lab) return
+      // Смена двери пересобирает сцену, и сборка занимает заметное время:
+      // поворот отсчитывается с первого кадра после неё (NaN — «ещё не начат»),
+      // иначе створка проскакивает половину хода невидимой.
       swings = [
         ...swings.filter((swing) => !doors.some((change) => change.id === swing.id) && !lids.some((change) => change.id === swing.id)),
-        ...doors.map((change) => ({ ...change, kind: 'door' as const, startedAt: now })),
-        ...lids.map((change) => ({ ...change, kind: 'lid' as const, startedAt: now })),
+        ...doors.map((change) => ({ ...change, kind: 'door' as const, startedAt: Number.NaN })),
+        ...lids.map((change) => ({ ...change, kind: 'lid' as const, startedAt: Number.NaN })),
       ]
     }
     const updateSwings = (now: number) => {
       if (!swings.length) return
       for (const swing of swings) {
+        if (Number.isNaN(swing.startedAt)) swing.startedAt = now
         const openness = swingOpenness(swing, (now - swing.startedAt) / swingDuration(swing.kind))
         if (swing.kind === 'door') {
           const leaf = swingTarget(`door-swing:${swing.id}`)?.getObjectByName('door-swing-leaf')

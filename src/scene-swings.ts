@@ -79,12 +79,16 @@ export function swingOpens(change: Pick<SwingChange, 'to'>): boolean {
   return OPEN_DOOR_STATES.has(change.to) || OPEN_CONTAINER_STATES.has(change.to)
 }
 
-/** Доля поворота 0…1 со слабым перехлёстом в конце: створка доходит и чуть отыгрывает. */
+/**
+ * Доля поворота 0…1: створка трогается с места, разгоняется и в конце чуть
+ * перехлёстывает (около 5 %) и отыгрывает. Середина хода — около середины
+ * времени, чтобы поворот был виден весь, а не проскакивал в первой трети.
+ */
 export function swingEase(progress: number): number {
   const t = Math.max(0, Math.min(1, Number(progress) || 0))
   if (t === 0 || t === 1) return t
-  const c = 1.2
-  return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2)
+  const smooth = t * t * (3 - 2 * t)
+  return smooth + .3 * Math.sin(Math.PI * t) * t * t
 }
 
 /**
@@ -102,7 +106,10 @@ export function swingDuration(kind: ActiveSwing['kind']): number {
   return kind === 'door' ? DOOR_SWING_MS : LID_SWING_MS
 }
 
-/** Оставить только недоигранные повороты. */
+/**
+ * Оставить только недоигранные повороты. `startedAt: NaN` — поворот ждёт
+ * первого кадра после пересборки сцены и ещё не начат.
+ */
 export function liveSwings<T extends ActiveSwing>(swings: readonly T[], now: number): T[] {
-  return swings.filter((swing) => now - swing.startedAt < swingDuration(swing.kind))
+  return swings.filter((swing) => Number.isNaN(swing.startedAt) || now - swing.startedAt < swingDuration(swing.kind))
 }

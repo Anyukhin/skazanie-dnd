@@ -108,7 +108,8 @@ test('Камера за идущим: ждёт, пока игрок сам дв�
   const view = { left: 0, top: 0, width: 1000, height: 600 }
   assert.equal(followShift(view, [{ x: 400, y: 300 }, { x: 600, y: 300 }]), null)
   const shift = followShift(view, [{ x: 900, y: 300 }, { x: 1100, y: 300 }])
-  assert.deepEqual(shift, { dx: -500, dy: 0 }, 'весь путь встаёт по центру')
+  assert.deepEqual(shift, { dx: -200, dy: 0 }, 'поле доводит путь до отступа, а не перецентрирует')
+  assert.deepEqual(followShift(view, [{ x: 500, y: 20 }, { x: 500, y: 100 }]), { dx: 0, dy: 40 })
   const far = followShift(view, [{ x: 0, y: 300 }, { x: 3000, y: 300 }])
   assert.deepEqual(far, { dx: -2500, dy: 0 }, 'путь шире поля — по центру финиш')
 
@@ -143,11 +144,16 @@ test('Кривая створки: от закрытого к открытому
   assert.ok(Math.abs(swings.swingOpenness({ to: 'closed' }, 1)) < 1e-12)
   const peak = Math.max(...Array.from({ length: 101 }, (_, index) => swings.swingEase(index / 100)))
   assert.ok(peak > 1 && peak < 1.12, `отыгрыш ${peak}`)
+  // Поворот виден весь: к трети времени створка не открыта и наполовину,
+  // середина хода — около середины времени.
+  assert.ok(swings.swingEase(1 / 3) < .5 && Math.abs(swings.swingEase(.5) - .5) < .15)
   const live = swings.liveSwings([
     { kind: 'door', id: 'a', from: 'closed', to: 'open', startedAt: 0 },
     { kind: 'lid', id: 'b', from: 'closed', to: 'open', startedAt: 0 },
   ], swings.DOOR_SWING_MS + 1)
   assert.deepEqual(live.map((swing) => swing.id), ['b'], 'крышка дольше створки')
+  const pending = swings.liveSwings([{ kind: 'door', id: 'c', from: 'closed', to: 'open', startedAt: Number.NaN }], 1e9)
+  assert.equal(pending.length, 1, 'поворот, ждущий кадра после пересборки, не выбрасывается')
 })
 
 test('Отказ встаёт у места нажатия, не выходит за окно и забывает старое нажатие', () => {

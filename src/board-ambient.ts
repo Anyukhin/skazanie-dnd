@@ -260,7 +260,9 @@ function drawDoorSwings(
     const hingeX = (vertical ? door.x + 1 : door.x) * size
     const hingeY = (vertical ? door.y : door.y + 1) * size
     context.save()
-    context.globalAlpha = 0.9
+    // Открытую дверь доска рисует без створки: створка тает в конце хода,
+    // а не пропадает рывком.
+    context.globalAlpha = 0.9 * (opening && progress > .75 ? (1 - progress) / .25 : 1)
     context.fillStyle = scene.palette.door
     context.translate(hingeX, hingeY)
     context.rotate(vertical ? turn : -turn)
@@ -283,19 +285,23 @@ function drawLidSwings(
   const size = scene.cellSize
   for (const swing of swings) {
     const prop = scene.map.props.find((entry) => entry.id === swing.propId)
-    if (!prop || !prop.footprint.length) continue
-    if (!prop.footprint.some((cell) => revealedAt(scene.map, cell.x, cell.y))) continue
+    if (!prop) continue
+    // Запись без футпринта доска рисует вокруг точки x/y (`propSpanInCells`
+    // в board-render.ts): крышка встаёт туда же, размером около клетки.
+    const cells = prop.footprint.length ? prop.footprint : [{ x: Math.floor(prop.x), y: Math.floor(prop.y) }]
+    if (!cells.some((cell) => revealedAt(scene.map, cell.x, cell.y))) continue
     const progress = Math.max(0, Math.min(1, (timeMs - swing.startedAt) / BOARD_LID_SWING_MS))
     if (progress >= 1) continue
     const eased = swingEase(progress)
     const openness = Math.max(0, Math.min(1.1, swingOpens({ to: swing.state }) ? eased : 1 - eased))
-    const xs = prop.footprint.map((cell) => cell.x)
-    const ys = prop.footprint.map((cell) => cell.y)
-    const centerX = (Math.min(...xs) + Math.max(...xs) + 1) / 2 * size
-    const centerY = (Math.min(...ys) + Math.max(...ys) + 1) / 2 * size
+    const xs = cells.map((cell) => cell.x)
+    const ys = cells.map((cell) => cell.y)
+    const fromFootprint = prop.footprint.length > 0
+    const centerX = fromFootprint ? (Math.min(...xs) + Math.max(...xs) + 1) / 2 * size : prop.x * size
+    const centerY = fromFootprint ? (Math.min(...ys) + Math.max(...ys) + 1) / 2 * size : prop.y * size
     const quarter = Math.round((((prop.rotation % 360) + 360) % 360) / 90) % 2 === 1
-    const spanX = (Math.max(...xs) - Math.min(...xs) + 1) * size
-    const spanY = (Math.max(...ys) - Math.min(...ys) + 1) * size
+    const spanX = (fromFootprint ? Math.max(...xs) - Math.min(...xs) + 1 : .55) * size
+    const spanY = (fromFootprint ? Math.max(...ys) - Math.min(...ys) + 1 : .55) * size
     const width = (quarter ? spanY : spanX) * 0.78
     const depth = (quarter ? spanX : spanY) * 0.52
     // Последняя доля времени — растворение, чтобы не было рывка к тайлу.

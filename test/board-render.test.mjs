@@ -1467,7 +1467,7 @@ test('крышка сундука откидывается к петле и ра
     return context.ops.filter((item) => item.op === 'fillRect' && item.value === scene.palette.prop).map((item) => item.height)
   }
   const start = lidHeights(1_000)
-  const late = lidHeights(1_000 + ambient.BOARD_LID_SWING_MS * .6)
+  const late = lidHeights(1_000 + ambient.BOARD_LID_SWING_MS * .75)
   assert.equal(start.length, 1, 'крышка — одно полотно')
   assert.ok(late[0] < start[0] * .3, `открываясь, крышка сжимается к петле: ${start[0]} → ${late[0]}`)
   assert.ok(ambient.ambientFrameWanted(scene.map, { timeMs: 1_100, lidSwings: [swing] }))
@@ -1481,6 +1481,15 @@ test('крышка сундука откидывается к петле и ра
   const fogged = recordingContext()
   ambient.drawAmbientEffects(fogged, { ...scene, map: decoded(hidden) }, { timeMs: 1_100, lidSwings: [swing] })
   assert.equal(fogged.ops.filter((item) => item.op === 'fillRect').length, 0)
+  // Сундук без футпринта доска рисует вокруг точки x/y — крышка там же.
+  const bare = createTacticalMap({ width: 6, height: 6, fill: { passable: true, revealed: true } })
+  addProp(bare, { id: 'chest-a', assetId: 'chest', x: 3, y: 2, state: 'open' })
+  const bareScene = { ...scene, map: decoded(bare) }
+  const bareOps = recordingContext()
+  ambient.drawAmbientEffects(bareOps, bareScene, { timeMs: 1_100, lidSwings: [swing] })
+  const moved = bareOps.ops.find((item) => item.op === 'translate')
+  assert.ok(bareOps.ops.some((item) => item.op === 'fillRect' && item.value === scene.palette.prop), 'крышка без футпринта рисуется')
+  assert.deepEqual([moved?.x, moved?.y], [3 * 32, 2 * 32])
 })
 
 test('кадр живого слоя воспроизводим: одно и то же время даёт тот же рисунок', () => {
