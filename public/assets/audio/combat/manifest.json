@@ -485,6 +485,814 @@
       "url": "/assets/audio/actions/action-death-fall-2.ogg",
       "durationMs": 544,
       "sourceId": "kenney-impact-sounds-cc0"
+    },
+    "sig-lightning-bolt-impact": {
+      "url": "/assets/audio/combat/sig-lightning-bolt-impact.ogg",
+      "durationMs": 1760,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4",
+      "sourceIds": [
+        "oga-jc-fantasy-sfx-vol1-ccby4",
+        "oga-various-sfx-cc0"
+      ]
+    },
+    "sig-lightning-bolt-sparks": {
+      "url": "/assets/audio/combat/sig-lightning-bolt-sparks.ogg",
+      "durationMs": 767,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4",
+      "sourceIds": [
+        "oga-jc-fantasy-sfx-vol1-ccby4",
+        "kenney-interface-sounds-cc0"
+      ]
+    },
+    "sig-burning-hands-roar": {
+      "url": "/assets/audio/combat/sig-burning-hands-roar.ogg",
+      "durationMs": 1537,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4",
+      "sourceIds": [
+        "oga-jc-fantasy-sfx-vol1-ccby4",
+        "oga-short-wind-cc0"
+      ]
+    },
+    "sig-fire-smoulder": {
+      "url": "/assets/audio/combat/sig-fire-smoulder.ogg",
+      "durationMs": 1375,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4",
+      "sourceIds": [
+        "oga-jc-fantasy-sfx-vol1-ccby4",
+        "kenney-casino-audio-cc0"
+      ]
+    },
+    "sig-cone-of-cold-inhale": {
+      "url": "/assets/audio/combat/sig-cone-of-cold-inhale.ogg",
+      "durationMs": 700,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4",
+      "sourceIds": [
+        "oga-jc-fantasy-sfx-vol1-ccby4",
+        "oga-short-wind-cc0"
+      ]
+    },
+    "sig-cone-of-cold-blast": {
+      "url": "/assets/audio/combat/sig-cone-of-cold-blast.ogg",
+      "durationMs": 1800,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4",
+      "sourceIds": [
+        "oga-jc-fantasy-sfx-vol1-ccby4",
+        "oga-various-sfx-cc0"
+      ]
+    },
+    "sig-ice-crackle": {
+      "url": "/assets/audio/combat/sig-ice-crackle.ogg",
+      "durationMs": 671,
+      "sourceId": "kenney-impact-sounds-cc0"
+    },
+    "sig-cure-wounds-bloom": {
+      "url": "/assets/audio/combat/sig-cure-wounds-bloom.ogg",
+      "durationMs": 1600,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4",
+      "sourceIds": [
+        "oga-jc-fantasy-sfx-vol1-ccby4",
+        "kenney-interface-sounds-cc0"
+      ]
+    },
+    "sig-magic-missile-orbit": {
+      "url": "/assets/audio/combat/sig-magic-missile-orbit.ogg",
+      "durationMs": 825,
+      "sourceId": "kenney-sci-fi-sounds-cc0",
+      "sourceIds": [
+        "kenney-sci-fi-sounds-cc0",
+        "kenney-interface-sounds-cc0"
+      ]
+    },
+    "sig-magic-missile-volley": {
+      "url": "/assets/audio/combat/sig-magic-missile-volley.ogg",
+      "durationMs": 486,
+      "sourceId": "oga-various-sfx-cc0"
+    },
+    "sig-magic-missile-impact": {
+      "url": "/assets/audio/combat/sig-magic-missile-impact.ogg",
+      "durationMs": 494,
+      "sourceId": "oga-various-sfx-cc0",
+      "sourceIds": [
+        "oga-various-sfx-cc0",
+        "kenney-impact-sounds-cc0"
+      ]
+    },
+    "sig-fire-bolt-impact": {
+      "url": "/assets/audio/combat/sig-fire-bolt-impact.ogg",
+      "durationMs": 1232,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4",
+      "sourceIds": [
+        "oga-jc-fantasy-sfx-vol1-ccby4",
+        "kenney-impact-sounds-cc0"
+      ]
+    },
+    "sig-guiding-bolt-flight": {
+      "url": "/assets/audio/combat/sig-guiding-bolt-flight.ogg",
+      "durationMs": 492,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4",
+      "sourceIds": [
+        "oga-jc-fantasy-sfx-vol1-ccby4",
+        "kenney-interface-sounds-cc0",
+        "kenney-sci-fi-sounds-cc0"
+      ]
+    },
+    "sig-guiding-bolt-impact": {
+      "url": "/assets/audio/combat/sig-guiding-bolt-impact.ogg",
+      "durationMs": 900,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4",
+      "sourceIds": [
+        "oga-jc-fantasy-sfx-vol1-ccby4",
+        "kenney-impact-sounds-cc0",
+        "oga-various-sfx-cc0"
+      ]
+    },
+    "sig-guiding-bolt-mark": {
+      "url": "/assets/audio/combat/sig-guiding-bolt-mark.ogg",
+      "durationMs": 692,
+      "sourceId": "kenney-interface-sounds-cc0"
+    },
+    "sig-scorching-ray-shot": {
+      "url": "/assets/audio/combat/sig-scorching-ray-shot.ogg",
+      "durationMs": 294,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4"
+    },
+    "sig-scorching-ray-impact": {
+      "url": "/assets/audio/combat/sig-scorching-ray-impact.ogg",
+      "durationMs": 609,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4",
+      "sourceIds": [
+        "oga-jc-fantasy-sfx-vol1-ccby4",
+        "kenney-impact-sounds-cc0"
+      ]
+    },
+    "sig-eldritch-blast-cast": {
+      "url": "/assets/audio/combat/sig-eldritch-blast-cast.ogg",
+      "durationMs": 951,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4",
+      "sourceIds": [
+        "oga-jc-fantasy-sfx-vol1-ccby4",
+        "kenney-sci-fi-sounds-cc0"
+      ]
+    },
+    "sig-eldritch-blast-beam": {
+      "url": "/assets/audio/combat/sig-eldritch-blast-beam.ogg",
+      "durationMs": 1186,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4",
+      "sourceIds": [
+        "oga-jc-fantasy-sfx-vol1-ccby4",
+        "kenney-sci-fi-sounds-cc0"
+      ]
+    },
+    "sig-eldritch-blast-impact": {
+      "url": "/assets/audio/combat/sig-eldritch-blast-impact.ogg",
+      "durationMs": 900,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4",
+      "sourceIds": [
+        "oga-jc-fantasy-sfx-vol1-ccby4",
+        "oga-various-sfx-cc0",
+        "kenney-impact-sounds-cc0"
+      ]
+    },
+    "sig-sacred-flame-impact": {
+      "url": "/assets/audio/combat/sig-sacred-flame-impact.ogg",
+      "durationMs": 1741,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4",
+      "sourceIds": [
+        "oga-jc-fantasy-sfx-vol1-ccby4",
+        "kenney-impact-sounds-cc0"
+      ]
+    },
+    "sig-healing-word-say": {
+      "url": "/assets/audio/combat/sig-healing-word-say.ogg",
+      "durationMs": 499,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4",
+      "sourceIds": [
+        "oga-jc-fantasy-sfx-vol1-ccby4",
+        "kenney-interface-sounds-cc0"
+      ]
+    },
+    "sig-healing-word-waves": {
+      "url": "/assets/audio/combat/sig-healing-word-waves.ogg",
+      "durationMs": 321,
+      "sourceId": "kenney-interface-sounds-cc0"
+    },
+    "sig-misty-step-vanish": {
+      "url": "/assets/audio/combat/sig-misty-step-vanish.ogg",
+      "durationMs": 796,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4",
+      "sourceIds": [
+        "oga-jc-fantasy-sfx-vol1-ccby4",
+        "oga-short-wind-cc0",
+        "kenney-interface-sounds-cc0"
+      ]
+    },
+    "sig-misty-step-arrive": {
+      "url": "/assets/audio/combat/sig-misty-step-arrive.ogg",
+      "durationMs": 900,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4",
+      "sourceIds": [
+        "oga-jc-fantasy-sfx-vol1-ccby4",
+        "oga-various-sfx-cc0",
+        "kenney-interface-sounds-cc0"
+      ]
+    },
+    "sig-spiritual-weapon-form": {
+      "url": "/assets/audio/combat/sig-spiritual-weapon-form.ogg",
+      "durationMs": 700,
+      "sourceId": "kenney-rpg-audio-cc0",
+      "sourceIds": [
+        "kenney-rpg-audio-cc0",
+        "oga-various-sfx-cc0",
+        "kenney-interface-sounds-cc0"
+      ]
+    },
+    "sig-spiritual-weapon-swing": {
+      "url": "/assets/audio/combat/sig-spiritual-weapon-swing.ogg",
+      "durationMs": 741,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4",
+      "sourceIds": [
+        "oga-jc-fantasy-sfx-vol1-ccby4",
+        "oga-various-sfx-cc0"
+      ]
+    },
+    "sig-spiritual-weapon-strike": {
+      "url": "/assets/audio/combat/sig-spiritual-weapon-strike.ogg",
+      "durationMs": 697,
+      "sourceId": "kenney-impact-sounds-cc0"
+    },
+    "sig-thunderwave-clap": {
+      "url": "/assets/audio/combat/sig-thunderwave-clap.ogg",
+      "durationMs": 457,
+      "sourceId": "kenney-impact-sounds-cc0",
+      "sourceIds": [
+        "kenney-impact-sounds-cc0",
+        "oga-various-sfx-cc0"
+      ]
+    },
+    "sig-thunderwave-boom": {
+      "url": "/assets/audio/combat/sig-thunderwave-boom.ogg",
+      "durationMs": 1720,
+      "sourceId": "oga-various-sfx-cc0"
+    },
+    "sig-shatter-ring": {
+      "url": "/assets/audio/combat/sig-shatter-ring.ogg",
+      "durationMs": 300,
+      "sourceId": "kenney-impact-sounds-cc0",
+      "sourceIds": [
+        "kenney-impact-sounds-cc0",
+        "kenney-interface-sounds-cc0"
+      ]
+    },
+    "sig-shatter-burst": {
+      "url": "/assets/audio/combat/sig-shatter-burst.ogg",
+      "durationMs": 897,
+      "sourceId": "kenney-impact-sounds-cc0",
+      "sourceIds": [
+        "kenney-impact-sounds-cc0",
+        "oga-various-sfx-cc0"
+      ]
+    },
+    "sig-shatter-shards": {
+      "url": "/assets/audio/combat/sig-shatter-shards.ogg",
+      "durationMs": 727,
+      "sourceId": "kenney-impact-sounds-cc0"
+    },
+    "sig-flame-strike-crown": {
+      "url": "/assets/audio/combat/sig-flame-strike-crown.ogg",
+      "durationMs": 600,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4"
+    },
+    "sig-flame-strike-impact": {
+      "url": "/assets/audio/combat/sig-flame-strike-impact.ogg",
+      "durationMs": 1741,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4",
+      "sourceIds": [
+        "oga-jc-fantasy-sfx-vol1-ccby4",
+        "oga-various-sfx-cc0",
+        "kenney-impact-sounds-cc0"
+      ]
+    },
+    "sig-ice-storm-gather": {
+      "url": "/assets/audio/combat/sig-ice-storm-gather.ogg",
+      "durationMs": 1184,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4",
+      "sourceIds": [
+        "oga-jc-fantasy-sfx-vol1-ccby4",
+        "oga-short-wind-cc0"
+      ]
+    },
+    "sig-ice-storm-hail": {
+      "url": "/assets/audio/combat/sig-ice-storm-hail.ogg",
+      "durationMs": 1567,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4",
+      "sourceIds": [
+        "oga-jc-fantasy-sfx-vol1-ccby4",
+        "kenney-impact-sounds-cc0"
+      ]
+    },
+    "sig-call-lightning-rumble": {
+      "url": "/assets/audio/combat/sig-call-lightning-rumble.ogg",
+      "durationMs": 1800,
+      "sourceId": "oga-various-sfx-cc0",
+      "sourceIds": [
+        "oga-various-sfx-cc0",
+        "oga-short-wind-cc0"
+      ]
+    },
+    "sig-call-lightning-strike": {
+      "url": "/assets/audio/combat/sig-call-lightning-strike.ogg",
+      "durationMs": 1800,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4",
+      "sourceIds": [
+        "oga-jc-fantasy-sfx-vol1-ccby4",
+        "oga-various-sfx-cc0"
+      ]
+    },
+    "sig-call-lightning-second": {
+      "url": "/assets/audio/combat/sig-call-lightning-second.ogg",
+      "durationMs": 1800,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4",
+      "sourceIds": [
+        "oga-jc-fantasy-sfx-vol1-ccby4",
+        "oga-various-sfx-cc0"
+      ]
+    },
+    "sig-moonbeam-descend": {
+      "url": "/assets/audio/combat/sig-moonbeam-descend.ogg",
+      "durationMs": 1125,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4",
+      "sourceIds": [
+        "oga-jc-fantasy-sfx-vol1-ccby4",
+        "kenney-interface-sounds-cc0"
+      ]
+    },
+    "sig-moonbeam-touch": {
+      "url": "/assets/audio/combat/sig-moonbeam-touch.ogg",
+      "durationMs": 1412,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4",
+      "sourceIds": [
+        "oga-jc-fantasy-sfx-vol1-ccby4",
+        "kenney-impact-sounds-cc0",
+        "kenney-interface-sounds-cc0"
+      ]
+    },
+    "sig-sleep-pollen": {
+      "url": "/assets/audio/combat/sig-sleep-pollen.ogg",
+      "durationMs": 907,
+      "sourceId": "kenney-rpg-audio-cc0",
+      "sourceIds": [
+        "kenney-rpg-audio-cc0",
+        "oga-fantasy-magic-cc0"
+      ]
+    },
+    "sig-sleep-wave": {
+      "url": "/assets/audio/combat/sig-sleep-wave.ogg",
+      "durationMs": 1599,
+      "sourceId": "oga-short-wind-cc0",
+      "sourceIds": [
+        "oga-short-wind-cc0",
+        "kenney-interface-sounds-cc0",
+        "oga-magic-words-cc0"
+      ]
+    },
+    "sig-web-snap": {
+      "url": "/assets/audio/combat/sig-web-snap.ogg",
+      "durationMs": 300,
+      "sourceId": "kenney-interface-sounds-cc0",
+      "sourceIds": [
+        "kenney-interface-sounds-cc0",
+        "kenney-rpg-audio-cc0"
+      ]
+    },
+    "sig-web-strands": {
+      "url": "/assets/audio/combat/sig-web-strands.ogg",
+      "durationMs": 415,
+      "sourceId": "kenney-interface-sounds-cc0",
+      "sourceIds": [
+        "kenney-interface-sounds-cc0",
+        "kenney-rpg-audio-cc0"
+      ]
+    },
+    "sig-web-stretch": {
+      "url": "/assets/audio/combat/sig-web-stretch.ogg",
+      "durationMs": 576,
+      "sourceId": "kenney-rpg-audio-cc0",
+      "sourceIds": [
+        "kenney-rpg-audio-cc0",
+        "kenney-interface-sounds-cc0"
+      ]
+    },
+    "sig-entangle-stir": {
+      "url": "/assets/audio/combat/sig-entangle-stir.ogg",
+      "durationMs": 926,
+      "sourceId": "kenney-impact-sounds-cc0",
+      "sourceIds": [
+        "kenney-impact-sounds-cc0",
+        "oga-earth-element-cc0"
+      ]
+    },
+    "sig-entangle-grow": {
+      "url": "/assets/audio/combat/sig-entangle-grow.ogg",
+      "durationMs": 1005,
+      "sourceId": "kenney-rpg-audio-cc0",
+      "sourceIds": [
+        "kenney-rpg-audio-cc0",
+        "kenney-impact-sounds-cc0"
+      ]
+    },
+    "sig-entangle-bind": {
+      "url": "/assets/audio/combat/sig-entangle-bind.ogg",
+      "durationMs": 722,
+      "sourceId": "kenney-rpg-audio-cc0",
+      "sourceIds": [
+        "kenney-rpg-audio-cc0",
+        "kenney-impact-sounds-cc0"
+      ]
+    },
+    "sig-faerie-fire-sparks": {
+      "url": "/assets/audio/combat/sig-faerie-fire-sparks.ogg",
+      "durationMs": 308,
+      "sourceId": "kenney-interface-sounds-cc0"
+    },
+    "sig-faerie-fire-settle": {
+      "url": "/assets/audio/combat/sig-faerie-fire-settle.ogg",
+      "durationMs": 692,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4",
+      "sourceIds": [
+        "oga-jc-fantasy-sfx-vol1-ccby4",
+        "kenney-interface-sounds-cc0"
+      ]
+    },
+    "spell-darkness-cast": {
+      "url": "/assets/audio/combat/spell-darkness-cast.ogg",
+      "durationMs": 1800,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4"
+    },
+    "spell-darkness-impact": {
+      "url": "/assets/audio/combat/spell-darkness-impact.ogg",
+      "durationMs": 1800,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4",
+      "sourceIds": [
+        "oga-jc-fantasy-sfx-vol1-ccby4",
+        "oga-short-wind-cc0"
+      ]
+    },
+    "sig-silence-drop": {
+      "url": "/assets/audio/combat/sig-silence-drop.ogg",
+      "durationMs": 415,
+      "sourceId": "kenney-interface-sounds-cc0"
+    },
+    "sig-silence-hush": {
+      "url": "/assets/audio/combat/sig-silence-hush.ogg",
+      "durationMs": 897,
+      "sourceId": "kenney-impact-sounds-cc0",
+      "sourceIds": [
+        "kenney-impact-sounds-cc0",
+        "oga-various-sfx-cc0"
+      ]
+    },
+    "sig-wall-of-fire-rise": {
+      "url": "/assets/audio/combat/sig-wall-of-fire-rise.ogg",
+      "durationMs": 1788,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4"
+    },
+    "sig-wall-of-fire-roar": {
+      "url": "/assets/audio/combat/sig-wall-of-fire-roar.ogg",
+      "durationMs": 1375,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4",
+      "sourceIds": [
+        "oga-jc-fantasy-sfx-vol1-ccby4",
+        "kenney-casino-audio-cc0"
+      ]
+    },
+    "sig-spirit-guardians-rise": {
+      "url": "/assets/audio/combat/sig-spirit-guardians-rise.ogg",
+      "durationMs": 1200,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4",
+      "sourceIds": [
+        "oga-jc-fantasy-sfx-vol1-ccby4",
+        "kenney-interface-sounds-cc0",
+        "oga-short-wind-cc0"
+      ]
+    },
+    "sig-spirit-guardians-orbit": {
+      "url": "/assets/audio/combat/sig-spirit-guardians-orbit.ogg",
+      "durationMs": 1800,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4",
+      "sourceIds": [
+        "oga-jc-fantasy-sfx-vol1-ccby4",
+        "oga-short-wind-cc0",
+        "kenney-impact-sounds-cc0"
+      ]
+    },
+    "spell-radiant-cast": {
+      "url": "/assets/audio/combat/spell-radiant-cast.ogg",
+      "durationMs": 900,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4",
+      "sourceIds": [
+        "oga-jc-fantasy-sfx-vol1-ccby4",
+        "kenney-impact-sounds-cc0"
+      ]
+    },
+    "spell-radiant-impact": {
+      "url": "/assets/audio/combat/spell-radiant-impact.ogg",
+      "durationMs": 1480,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4",
+      "sourceIds": [
+        "oga-jc-fantasy-sfx-vol1-ccby4",
+        "kenney-impact-sounds-cc0",
+        "oga-various-sfx-cc0"
+      ]
+    },
+    "spell-light-cast": {
+      "url": "/assets/audio/combat/spell-light-cast.ogg",
+      "durationMs": 692,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4",
+      "sourceIds": [
+        "oga-jc-fantasy-sfx-vol1-ccby4",
+        "kenney-interface-sounds-cc0"
+      ]
+    },
+    "spell-light-impact": {
+      "url": "/assets/audio/combat/spell-light-impact.ogg",
+      "durationMs": 539,
+      "sourceId": "kenney-interface-sounds-cc0"
+    },
+    "spell-restoration-cast": {
+      "url": "/assets/audio/combat/spell-restoration-cast.ogg",
+      "durationMs": 778,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4",
+      "sourceIds": [
+        "oga-jc-fantasy-sfx-vol1-ccby4",
+        "kenney-interface-sounds-cc0"
+      ]
+    },
+    "spell-illusion-cast": {
+      "url": "/assets/audio/combat/spell-illusion-cast.ogg",
+      "durationMs": 562,
+      "sourceId": "kenney-interface-sounds-cc0",
+      "sourceIds": [
+        "kenney-interface-sounds-cc0",
+        "oga-fantasy-magic-cc0"
+      ]
+    },
+    "spell-illusion-impact": {
+      "url": "/assets/audio/combat/spell-illusion-impact.ogg",
+      "durationMs": 949,
+      "sourceId": "kenney-interface-sounds-cc0",
+      "sourceIds": [
+        "kenney-interface-sounds-cc0",
+        "oga-magic-words-cc0"
+      ]
+    },
+    "spell-divination-cast": {
+      "url": "/assets/audio/combat/spell-divination-cast.ogg",
+      "durationMs": 738,
+      "sourceId": "kenney-rpg-audio-cc0",
+      "sourceIds": [
+        "kenney-rpg-audio-cc0",
+        "kenney-interface-sounds-cc0",
+        "oga-fantasy-magic-cc0"
+      ]
+    },
+    "spell-divination-impact": {
+      "url": "/assets/audio/combat/spell-divination-impact.ogg",
+      "durationMs": 536,
+      "sourceId": "kenney-impact-sounds-cc0",
+      "sourceIds": [
+        "kenney-impact-sounds-cc0",
+        "kenney-interface-sounds-cc0"
+      ]
+    },
+    "spell-enchantment-cast": {
+      "url": "/assets/audio/combat/spell-enchantment-cast.ogg",
+      "durationMs": 700,
+      "sourceId": "kenney-interface-sounds-cc0",
+      "sourceIds": [
+        "kenney-interface-sounds-cc0",
+        "oga-fantasy-magic-cc0"
+      ]
+    },
+    "spell-communication-cast": {
+      "url": "/assets/audio/combat/spell-communication-cast.ogg",
+      "durationMs": 1060,
+      "sourceId": "kenney-rpg-audio-cc0",
+      "sourceIds": [
+        "kenney-rpg-audio-cc0",
+        "kenney-interface-sounds-cc0"
+      ]
+    },
+    "spell-communication-impact": {
+      "url": "/assets/audio/combat/spell-communication-impact.ogg",
+      "durationMs": 332,
+      "sourceId": "kenney-interface-sounds-cc0"
+    },
+    "spell-environment-cast": {
+      "url": "/assets/audio/combat/spell-environment-cast.ogg",
+      "durationMs": 1200,
+      "sourceId": "kenney-impact-sounds-cc0",
+      "sourceIds": [
+        "kenney-impact-sounds-cc0",
+        "oga-short-wind-cc0"
+      ]
+    },
+    "spell-flight-cast": {
+      "url": "/assets/audio/combat/spell-flight-cast.ogg",
+      "durationMs": 1177,
+      "sourceId": "kenney-rpg-audio-cc0",
+      "sourceIds": [
+        "kenney-rpg-audio-cc0",
+        "oga-short-wind-cc0"
+      ]
+    },
+    "spell-flight-impact": {
+      "url": "/assets/audio/combat/spell-flight-impact.ogg",
+      "durationMs": 897,
+      "sourceId": "kenney-rpg-audio-cc0",
+      "sourceIds": [
+        "kenney-rpg-audio-cc0",
+        "oga-various-sfx-cc0"
+      ]
+    },
+    "spell-mobility-cast": {
+      "url": "/assets/audio/combat/spell-mobility-cast.ogg",
+      "durationMs": 621,
+      "sourceId": "kenney-rpg-audio-cc0",
+      "sourceIds": [
+        "kenney-rpg-audio-cc0",
+        "oga-various-sfx-cc0"
+      ]
+    },
+    "spell-mobility-impact": {
+      "url": "/assets/audio/combat/spell-mobility-impact.ogg",
+      "durationMs": 269,
+      "sourceId": "kenney-impact-sounds-cc0",
+      "sourceIds": [
+        "kenney-impact-sounds-cc0",
+        "kenney-rpg-audio-cc0"
+      ]
+    },
+    "spell-invisibility-cast": {
+      "url": "/assets/audio/combat/spell-invisibility-cast.ogg",
+      "durationMs": 781,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4",
+      "sourceIds": [
+        "oga-jc-fantasy-sfx-vol1-ccby4",
+        "kenney-interface-sounds-cc0"
+      ]
+    },
+    "spell-invisibility-impact": {
+      "url": "/assets/audio/combat/spell-invisibility-impact.ogg",
+      "durationMs": 258,
+      "sourceId": "kenney-interface-sounds-cc0"
+    },
+    "spell-transmutation-cast": {
+      "url": "/assets/audio/combat/spell-transmutation-cast.ogg",
+      "durationMs": 954,
+      "sourceId": "kenney-rpg-audio-cc0",
+      "sourceIds": [
+        "kenney-rpg-audio-cc0",
+        "oga-earth-element-cc0"
+      ]
+    },
+    "spell-control-impact": {
+      "url": "/assets/audio/combat/spell-control-impact.ogg",
+      "durationMs": 504,
+      "sourceId": "kenney-rpg-audio-cc0"
+    },
+    "spell-utility-cast": {
+      "url": "/assets/audio/combat/spell-utility-cast.ogg",
+      "durationMs": 280,
+      "sourceId": "kenney-rpg-audio-cc0",
+      "sourceIds": [
+        "kenney-rpg-audio-cc0",
+        "kenney-interface-sounds-cc0"
+      ]
+    },
+    "spell-poison-impact": {
+      "url": "/assets/audio/combat/spell-poison-impact.ogg",
+      "durationMs": 1250,
+      "sourceId": "kenney-sci-fi-sounds-cc0",
+      "sourceIds": [
+        "kenney-sci-fi-sounds-cc0",
+        "oga-various-sfx-cc0"
+      ]
+    },
+    "spell-flame-burst": {
+      "url": "/assets/audio/combat/spell-flame-burst.ogg",
+      "durationMs": 1720,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4",
+      "sourceIds": [
+        "oga-jc-fantasy-sfx-vol1-ccby4",
+        "oga-various-sfx-cc0",
+        "kenney-impact-sounds-cc0"
+      ]
+    },
+    "spell-frost-burst": {
+      "url": "/assets/audio/combat/spell-frost-burst.ogg",
+      "durationMs": 1567,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4",
+      "sourceIds": [
+        "oga-jc-fantasy-sfx-vol1-ccby4",
+        "kenney-impact-sounds-cc0",
+        "oga-various-sfx-cc0"
+      ]
+    },
+    "spell-electric-burst": {
+      "url": "/assets/audio/combat/spell-electric-burst.ogg",
+      "durationMs": 1760,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4",
+      "sourceIds": [
+        "oga-jc-fantasy-sfx-vol1-ccby4",
+        "oga-various-sfx-cc0"
+      ]
+    },
+    "spell-acid-burst": {
+      "url": "/assets/audio/combat/spell-acid-burst.ogg",
+      "durationMs": 1400,
+      "sourceId": "kenney-sci-fi-sounds-cc0",
+      "sourceIds": [
+        "kenney-sci-fi-sounds-cc0",
+        "oga-various-sfx-cc0"
+      ]
+    },
+    "spell-necrotic-burst": {
+      "url": "/assets/audio/combat/spell-necrotic-burst.ogg",
+      "durationMs": 1800,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4",
+      "sourceIds": [
+        "oga-jc-fantasy-sfx-vol1-ccby4",
+        "oga-various-sfx-cc0"
+      ]
+    },
+    "spell-radiant-burst": {
+      "url": "/assets/audio/combat/spell-radiant-burst.ogg",
+      "durationMs": 1741,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4",
+      "sourceIds": [
+        "oga-jc-fantasy-sfx-vol1-ccby4",
+        "kenney-impact-sounds-cc0",
+        "oga-various-sfx-cc0"
+      ]
+    },
+    "spell-force-burst": {
+      "url": "/assets/audio/combat/spell-force-burst.ogg",
+      "durationMs": 897,
+      "sourceId": "oga-various-sfx-cc0",
+      "sourceIds": [
+        "oga-various-sfx-cc0",
+        "kenney-impact-sounds-cc0"
+      ]
+    },
+    "spell-acid-launch": {
+      "url": "/assets/audio/combat/spell-acid-launch.ogg",
+      "durationMs": 492,
+      "sourceId": "oga-various-sfx-cc0",
+      "sourceIds": [
+        "oga-various-sfx-cc0",
+        "kenney-sci-fi-sounds-cc0"
+      ]
+    },
+    "spell-necrotic-launch": {
+      "url": "/assets/audio/combat/spell-necrotic-launch.ogg",
+      "durationMs": 600,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4",
+      "sourceIds": [
+        "oga-jc-fantasy-sfx-vol1-ccby4",
+        "oga-various-sfx-cc0"
+      ]
+    },
+    "spell-radiant-launch": {
+      "url": "/assets/audio/combat/spell-radiant-launch.ogg",
+      "durationMs": 477,
+      "sourceId": "oga-jc-fantasy-sfx-vol1-ccby4",
+      "sourceIds": [
+        "oga-jc-fantasy-sfx-vol1-ccby4",
+        "oga-various-sfx-cc0"
+      ]
+    },
+    "spell-force-launch": {
+      "url": "/assets/audio/combat/spell-force-launch.ogg",
+      "durationMs": 495,
+      "sourceId": "oga-various-sfx-cc0",
+      "sourceIds": [
+        "oga-various-sfx-cc0",
+        "kenney-sci-fi-sounds-cc0"
+      ]
+    },
+    "spell-psychic-launch": {
+      "url": "/assets/audio/combat/spell-psychic-launch.ogg",
+      "durationMs": 475,
+      "sourceId": "oga-various-sfx-cc0",
+      "sourceIds": [
+        "oga-various-sfx-cc0",
+        "oga-fantasy-magic-cc0"
+      ]
+    },
+    "spell-poison-launch": {
+      "url": "/assets/audio/combat/spell-poison-launch.ogg",
+      "durationMs": 491,
+      "sourceId": "oga-various-sfx-cc0"
     }
   },
   "profiles": {
@@ -566,7 +1374,7 @@
         "spell-poison-cast"
       ],
       "impact": [
-        "spell-acid-impact"
+        "spell-poison-impact"
       ],
       "miss": [
         "attack-miss"
@@ -588,13 +1396,13 @@
     },
     "spell:radiant": {
       "cast": [
-        "spell-healing-cast"
+        "spell-radiant-cast"
       ],
       "launch": [
-        "spell-healing-cast"
+        "spell-radiant-cast"
       ],
       "impact": [
-        "spell-healing-impact"
+        "spell-radiant-impact"
       ],
       "miss": [
         "attack-miss"
@@ -664,7 +1472,7 @@
         "spell-psychic-cast"
       ],
       "impact": [
-        "spell-necrotic-impact"
+        "spell-control-impact"
       ],
       "miss": [
         "attack-miss"
@@ -700,10 +1508,10 @@
     },
     "spell:environment": {
       "cast": [
-        "spell-wind-cast"
+        "spell-environment-cast"
       ],
       "launch": [
-        "spell-wind-cast"
+        "spell-environment-cast"
       ],
       "impact": [
         "spell-wind-impact"
@@ -784,7 +1592,7 @@
     },
     "spell:utility": {
       "cast": [
-        "spell-psychic-cast"
+        "spell-utility-cast"
       ],
       "launch": [
         "spell-force-cast"
@@ -798,13 +1606,13 @@
     },
     "spell:light": {
       "cast": [
-        "spell-healing-cast"
+        "spell-light-cast"
       ],
       "launch": [
-        "spell-healing-cast"
+        "spell-light-cast"
       ],
       "impact": [
-        "spell-healing-impact"
+        "spell-light-impact"
       ],
       "miss": [
         "attack-miss"
@@ -812,13 +1620,13 @@
     },
     "spell:darkness": {
       "cast": [
-        "spell-necrotic-cast"
+        "spell-darkness-cast"
       ],
       "launch": [
-        "spell-necrotic-cast"
+        "spell-darkness-cast"
       ],
       "impact": [
-        "spell-necrotic-impact"
+        "spell-darkness-impact"
       ],
       "miss": [
         "attack-miss"
@@ -826,13 +1634,13 @@
     },
     "spell:illusion": {
       "cast": [
-        "spell-psychic-cast"
+        "spell-illusion-cast"
       ],
       "launch": [
-        "spell-psychic-cast"
+        "spell-illusion-cast"
       ],
       "impact": [
-        "spell-psychic-impact"
+        "spell-illusion-impact"
       ],
       "miss": [
         "attack-miss"
@@ -840,13 +1648,13 @@
     },
     "spell:divination": {
       "cast": [
-        "spell-psychic-cast"
+        "spell-divination-cast"
       ],
       "launch": [
-        "spell-psychic-cast"
+        "spell-divination-cast"
       ],
       "impact": [
-        "spell-psychic-impact"
+        "spell-divination-impact"
       ],
       "miss": [
         "attack-miss"
@@ -854,10 +1662,10 @@
     },
     "spell:enchantment": {
       "cast": [
-        "spell-psychic-cast"
+        "spell-enchantment-cast"
       ],
       "launch": [
-        "spell-psychic-cast"
+        "spell-enchantment-cast"
       ],
       "impact": [
         "spell-psychic-impact"
@@ -868,10 +1676,10 @@
     },
     "spell:restoration": {
       "cast": [
-        "spell-healing-cast"
+        "spell-restoration-cast"
       ],
       "launch": [
-        "spell-healing-cast"
+        "spell-restoration-cast"
       ],
       "impact": [
         "spell-healing-impact"
@@ -882,13 +1690,13 @@
     },
     "spell:invisibility": {
       "cast": [
-        "spell-ward-cast"
+        "spell-invisibility-cast"
       ],
       "launch": [
-        "spell-ward-cast"
+        "spell-invisibility-cast"
       ],
       "impact": [
-        "spell-ward-impact"
+        "spell-invisibility-impact"
       ],
       "miss": [
         "attack-miss"
@@ -896,13 +1704,13 @@
     },
     "spell:mobility": {
       "cast": [
-        "spell-teleport-out"
+        "spell-mobility-cast"
       ],
       "launch": [
-        "spell-teleport-out"
+        "spell-mobility-cast"
       ],
       "impact": [
-        "spell-teleport-in"
+        "spell-mobility-impact"
       ],
       "miss": [
         "attack-miss"
@@ -910,13 +1718,13 @@
     },
     "spell:flight": {
       "cast": [
-        "spell-wind-cast"
+        "spell-flight-cast"
       ],
       "launch": [
-        "spell-wind-cast"
+        "spell-flight-cast"
       ],
       "impact": [
-        "spell-wind-impact"
+        "spell-flight-impact"
       ],
       "miss": [
         "attack-miss"
@@ -924,10 +1732,10 @@
     },
     "spell:transmutation": {
       "cast": [
-        "spell-earth-cast"
+        "spell-transmutation-cast"
       ],
       "launch": [
-        "spell-earth-cast"
+        "spell-transmutation-cast"
       ],
       "impact": [
         "spell-earth-impact"
@@ -938,13 +1746,13 @@
     },
     "spell:communication": {
       "cast": [
-        "spell-psychic-cast"
+        "spell-communication-cast"
       ],
       "launch": [
-        "spell-psychic-cast"
+        "spell-communication-cast"
       ],
       "impact": [
-        "spell-psychic-impact"
+        "spell-communication-impact"
       ],
       "miss": [
         "attack-miss"
@@ -1278,6 +2086,350 @@
       ],
       "critical": [
         "spell-force-impact"
+      ]
+    },
+    "spell-id:lightning-bolt": {
+      "cast": [
+        "spell-electric-cast"
+      ],
+      "impact": [
+        "sig-lightning-bolt-impact"
+      ],
+      "complete": [
+        "sig-lightning-bolt-sparks"
+      ]
+    },
+    "spell-id:burning-hands": {
+      "cast": [
+        "spell-flame-cast"
+      ],
+      "launch": [
+        "sig-burning-hands-roar"
+      ],
+      "complete": [
+        "sig-fire-smoulder"
+      ]
+    },
+    "spell-id:cone-of-cold": {
+      "cast": [
+        "sig-cone-of-cold-inhale"
+      ],
+      "launch": [
+        "sig-cone-of-cold-blast"
+      ],
+      "complete": [
+        "sig-ice-crackle"
+      ]
+    },
+    "spell-id:cure-wounds": {
+      "cast": [
+        "spell-healing-cast"
+      ],
+      "impact": [
+        "sig-cure-wounds-bloom"
+      ]
+    },
+    "spell-id:magic-missile": {
+      "cast": [
+        "sig-magic-missile-orbit"
+      ],
+      "launch": [
+        "sig-magic-missile-volley"
+      ],
+      "impact": [
+        "sig-magic-missile-impact"
+      ]
+    },
+    "spell-id:fire-bolt": {
+      "cast": [
+        "spell-flame-cast"
+      ],
+      "launch": [
+        "spell-flame-launch"
+      ],
+      "impact": [
+        "sig-fire-bolt-impact"
+      ],
+      "complete": [
+        "sig-fire-smoulder"
+      ]
+    },
+    "spell-id:guiding-bolt": {
+      "cast": [
+        "spell-radiant-cast"
+      ],
+      "launch": [
+        "sig-guiding-bolt-flight"
+      ],
+      "impact": [
+        "sig-guiding-bolt-impact"
+      ],
+      "complete": [
+        "sig-guiding-bolt-mark"
+      ]
+    },
+    "spell-id:scorching-ray": {
+      "cast": [
+        "spell-flame-cast"
+      ],
+      "launch": [
+        "sig-scorching-ray-shot"
+      ],
+      "impact": [
+        "sig-scorching-ray-impact"
+      ],
+      "complete": [
+        "sig-fire-smoulder"
+      ]
+    },
+    "spell-id:eldritch-blast": {
+      "cast": [
+        "sig-eldritch-blast-cast"
+      ],
+      "launch": [
+        "sig-eldritch-blast-beam"
+      ],
+      "impact": [
+        "sig-eldritch-blast-impact"
+      ]
+    },
+    "spell-id:sacred-flame": {
+      "cast": [
+        "spell-radiant-cast"
+      ],
+      "impact": [
+        "sig-sacred-flame-impact"
+      ],
+      "complete": [
+        "sig-fire-smoulder"
+      ]
+    },
+    "spell-id:healing-word": {
+      "cast": [
+        "sig-healing-word-say"
+      ],
+      "launch": [
+        "sig-healing-word-waves"
+      ],
+      "impact": [
+        "spell-healing-impact"
+      ]
+    },
+    "spell-id:misty-step": {
+      "cast": [
+        "sig-misty-step-vanish"
+      ],
+      "impact": [
+        "sig-misty-step-arrive"
+      ]
+    },
+    "spell-id:spiritual-weapon": {
+      "cast": [
+        "sig-spiritual-weapon-form"
+      ],
+      "launch": [
+        "sig-spiritual-weapon-swing"
+      ],
+      "impact": [
+        "sig-spiritual-weapon-strike"
+      ]
+    },
+    "spell-id:thunderwave": {
+      "cast": [
+        "sig-thunderwave-clap"
+      ],
+      "launch": [
+        "sig-thunderwave-boom"
+      ]
+    },
+    "spell-id:shatter": {
+      "cast": [
+        "sig-shatter-ring"
+      ],
+      "impact": [
+        "sig-shatter-burst"
+      ],
+      "complete": [
+        "sig-shatter-shards"
+      ]
+    },
+    "spell-id:flame-strike": {
+      "cast": [
+        "sig-flame-strike-crown"
+      ],
+      "impact": [
+        "sig-flame-strike-impact"
+      ],
+      "complete": [
+        "sig-fire-smoulder"
+      ]
+    },
+    "spell-id:ice-storm": {
+      "cast": [
+        "sig-ice-storm-gather"
+      ],
+      "impact": [
+        "sig-ice-storm-hail"
+      ],
+      "complete": [
+        "sig-ice-crackle"
+      ]
+    },
+    "spell-id:call-lightning": {
+      "cast": [
+        "sig-call-lightning-rumble"
+      ],
+      "impact": [
+        "sig-call-lightning-strike"
+      ],
+      "complete": [
+        "sig-call-lightning-second"
+      ]
+    },
+    "spell-id:moonbeam": {
+      "cast": [
+        "sig-moonbeam-descend"
+      ],
+      "impact": [
+        "sig-moonbeam-touch"
+      ]
+    },
+    "spell-id:sleep": {
+      "cast": [
+        "sig-sleep-pollen"
+      ],
+      "impact": [
+        "sig-sleep-wave"
+      ]
+    },
+    "spell-id:web": {
+      "cast": [
+        "sig-web-snap"
+      ],
+      "impact": [
+        "sig-web-strands"
+      ],
+      "complete": [
+        "sig-web-stretch"
+      ]
+    },
+    "spell-id:entangle": {
+      "cast": [
+        "sig-entangle-stir"
+      ],
+      "impact": [
+        "sig-entangle-grow"
+      ],
+      "complete": [
+        "sig-entangle-bind"
+      ]
+    },
+    "spell-id:faerie-fire": {
+      "cast": [
+        "sig-faerie-fire-sparks"
+      ],
+      "impact": [
+        "sig-faerie-fire-settle"
+      ]
+    },
+    "spell-id:darkness": {
+      "cast": [
+        "spell-darkness-cast"
+      ],
+      "impact": [
+        "spell-darkness-impact"
+      ]
+    },
+    "spell-id:silence": {
+      "cast": [
+        "sig-silence-drop"
+      ],
+      "impact": [
+        "sig-silence-hush"
+      ]
+    },
+    "spell-id:wall-of-fire": {
+      "cast": [
+        "spell-flame-cast"
+      ],
+      "impact": [
+        "sig-wall-of-fire-rise"
+      ],
+      "complete": [
+        "sig-wall-of-fire-roar"
+      ]
+    },
+    "spell-id:spirit-guardians": {
+      "cast": [
+        "sig-spirit-guardians-rise"
+      ],
+      "complete": [
+        "sig-spirit-guardians-orbit"
+      ]
+    },
+    "spell:flame:burst": {
+      "impact": [
+        "spell-flame-burst"
+      ]
+    },
+    "spell:frost:burst": {
+      "impact": [
+        "spell-frost-burst"
+      ]
+    },
+    "spell:electric:burst": {
+      "impact": [
+        "spell-electric-burst"
+      ]
+    },
+    "spell:acid:burst": {
+      "impact": [
+        "spell-acid-burst"
+      ]
+    },
+    "spell:necrotic:burst": {
+      "impact": [
+        "spell-necrotic-burst"
+      ]
+    },
+    "spell:radiant:burst": {
+      "impact": [
+        "spell-radiant-burst"
+      ]
+    },
+    "spell:force:burst": {
+      "impact": [
+        "spell-force-burst"
+      ]
+    },
+    "spell:acid:projectile": {
+      "launch": [
+        "spell-acid-launch"
+      ]
+    },
+    "spell:necrotic:projectile": {
+      "launch": [
+        "spell-necrotic-launch"
+      ]
+    },
+    "spell:radiant:projectile": {
+      "launch": [
+        "spell-radiant-launch"
+      ]
+    },
+    "spell:force:projectile": {
+      "launch": [
+        "spell-force-launch"
+      ]
+    },
+    "spell:psychic:projectile": {
+      "launch": [
+        "spell-psychic-launch"
+      ]
+    },
+    "spell:poison:projectile": {
+      "launch": [
+        "spell-poison-launch"
       ]
     }
   },

@@ -30,7 +30,12 @@ test('аудит перечисляет весь spell corpus, canonical weapons
   assert.equal(new Set(sharedIds).size, sharedIds.length)
   assert.ok(sharedIds.every((id) => report.spells.some((spell) => spell.id === id)))
   assert.equal(report.spells.find((spell) => spell.id === 'silence')?.visualProfile.visualVariant, 'silence')
-  assert.equal(report.spells.find((spell) => spell.id === 'silence')?.sound.intentionalSilence, true)
+  // С 2026-12-05 у «Тишины» свой звук: щелчок и глохнущий шорох, когда купол
+  // накрывает место (src/spell-audio.ts). Тишина семьи осталась у прочих видов
+  // такта (test/combat-audio.test.mjs).
+  assert.equal(report.spells.find((spell) => spell.id === 'silence')?.sound.intentionalSilence, false)
+  assert.equal(report.spells.find((spell) => spell.id === 'silence')?.sound.ownProfile, true)
+  assert.equal(report.spells.filter((spell) => spell.sound.ownProfile).length, 27)
   const firearm = report.weapons.find((weapon) => weapon.key === 'musket')
   const bludgeon = report.weapons.find((weapon) => weapon.key === 'club')
   assert.deepEqual(firearm?.sound.phases.find((phase) => phase.phase === 'start')?.clipIds, [], 'gunshot не должен звучать до launch')
