@@ -27,7 +27,7 @@
 use serde_json::Value;
 use sk_agents::hostile_words::{hostile_context, hostile_words_reading, HostileReading};
 use sk_agents::spell_out_of_combat::{named_cast_out_of_combat, no_magic_answer, NamedCast};
-use sk_core::{js, re, text};
+use sk_core::js;
 use sk_scenario::director_requests::{director_request, DirectorRequest};
 
 /// Прочтение заявки — одно на слой разбора.
@@ -520,24 +520,34 @@ pub fn read_no_magic(input: &ReadingInput<'_>, intent: &Value) -> Option<String>
 /// «Вспоминаю…», «напомни…» (этап А2 плана): ответ из памяти всей кампании
 /// (`sk_memory::recall`) — без броска и коммита. Книжное знание («вспоминаю,
 /// что читал о драконах») — не память кампании, а проверка навыка: её читает
-/// запись сцены. Ничего не вспомнилось — заявку читают прежние слои.
+/// запись сцены. Что считается памятью — `sk_memory::recall::memory_recollection_cue`.
+///
+/// Ничего не вспомнилось — честный ответ «об этом вы пока ничего не знаете» и
+/// то, что отряду известно по соседству (`party_known_lore`), а не прежние
+/// слои: свободное действие со словом «вспоминаю» уходило в автоуспех Истории
+/// и открывало тайну темы (разбор 4 декабря 2026).
 pub fn read_recollection(input: &ReadingInput<'_>) -> Option<String> {
     if !input.recall || input.structured || input.replay || input.original_combat() || input.authored_speech || input.explicit_npc {
         return None;
     }
-    if !text::test(re!(r"(?<![\p{L}\p{M}])(?:вспомина\p{L}*|вспомн\p{L}*|припомина\p{L}*|припомн\p{L}*|напомни\p{L}*|напомина\p{L}*)(?![\p{L}\p{M}])", "iu"), input.message) {
-        return None;
-    }
-    if text::test(re!(r"(?<![\p{L}\p{M}])(?:чита\p{L}*|прочита\p{L}*|книг\p{L}*|легенд\p{L}*|предани\p{L}*|сказани\p{L}*|учил\p{L}*|учени\p{L}*|изуча\p{L}*|летопис\p{L}*|трактат\p{L}*)(?![\p{L}\p{M}])", "iu"), input.message) {
+    recollection_answer(input.state, input.visible_state, input.player_id, input.message)
+}
+
+/// Ответ на заявку-воспоминание — тот же в поле действия и в режиме
+/// «Вопрос»: из памяти кампании или честное «пока ничего не знаете» с тем,
+/// что известно рядом. `None` — реплика не обращение к памяти. Ничего не
+/// записывает.
+pub fn recollection_answer(state: &Value, visible_state: &Value, player_id: &str, message: &str) -> Option<String> {
+    if !sk_memory::recall::memory_recollection_cue(message) {
         return None;
     }
     // Явный вопрос к памяти — по словам игрока: кто рядом и где стоит герой,
     // здесь не повод (иначе в ответ попадает всё о присутствующих).
-    let cue = sk_memory::recall::RecallCue { text: input.message, ..Default::default() };
-    let recalled = sk_memory::recall::recall(input.state, &cue, sk_memory::recall::RECALL_LIMIT);
-    let hero = input.state.get("players").and_then(Value::as_array).and_then(|players| players.iter().find(|player| js::s(player.get("id")) == input.player_id)).map(|player| js::s(player.get("character").or_else(|| player.get("name")))).filter(|name| !name.is_empty()).unwrap_or_else(|| "Герой".to_string());
+    let cue = sk_memory::recall::RecallCue { text: message, ..Default::default() };
+    let recalled = sk_memory::recall::recall(state, &cue, sk_memory::recall::RECALL_LIMIT);
+    let hero = state.get("players").and_then(Value::as_array).and_then(|players| players.iter().find(|player| js::s(player.get("id")) == player_id)).map(|player| js::s(player.get("character").or_else(|| player.get("name")))).filter(|name| !name.is_empty()).unwrap_or_else(|| "Герой".to_string());
     if recalled.is_empty() {
-        return None;
+        return Some(nothing_recalled(state, visible_state, player_id, message, &hero));
     }
     let lines: Vec<String> = recalled
         .iter()
@@ -549,6 +559,23 @@ pub fn read_recollection(input: &ReadingInput<'_>) -> Option<String> {
         })
         .collect();
     Some(format!("{hero} вспоминает. {}", lines.join(" ")))
+}
+
+/// Вспомнить нечего: так и сказать, а рядом — то, что отряд знает по теме
+/// (находки, слова собеседников, крючок приключения, к кому идти). Только
+/// видимое игроку: проекция и память мира через зрителя-участника отряда.
+fn nothing_recalled(state: &Value, visible_state: &Value, player_id: &str, message: &str, hero: &str) -> String {
+    let mut known_state = visible_state.clone();
+    if let (Some(target), Some(memory)) = (known_state.as_object_mut(), state.get("worldMemory")) {
+        target.insert("worldMemory".into(), memory.clone());
+    }
+    let viewer = serde_json::json!({ "playerId": player_id, "isPartyMember": true });
+    let options = sk_agents::player_request_router::KnownLoreOptions { viewer: Some(viewer), actor_id: None };
+    let known = sk_agents::player_request_router::party_known_lore(message, &known_state, &options);
+    let around = js::s(known.get("narration"));
+    let around = around.strip_prefix("Пока ничего подтверждённого об этом не известно.").unwrap_or(&around).trim();
+    let head = format!("{hero} перебирает в памяти: об этом вы пока ничего не знаете.");
+    if around.is_empty() { head } else { format!("{head} {around}") }
 }
 
 /// «Мои обещания» без вопросительного знака (4.4).

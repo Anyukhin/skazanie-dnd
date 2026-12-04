@@ -68,6 +68,11 @@ pub enum RecordRequest {
 /// Заявка, удача которой должна открыть запись сцены; `None` — другое
 /// действие (подслушать, выследить, перевязать, прочесть человека).
 pub fn record_request(action: &str, reading: &Value) -> Option<RecordRequest> {
+    // Память кампании («вспоминаю, зачем нас позвали») записей сцены не
+    // открывает; книжное знание — открывает, как проверка.
+    if sk_memory::recall::memory_recollection_cue(action) {
+        return None;
+    }
     let skill = dashed(reading.get("skill"));
     if !RECORD_SKILLS.contains(&skill.as_str()) || social(reading) {
         return None;
@@ -86,6 +91,11 @@ pub fn record_request(action: &str, reading: &Value) -> Option<RecordRequest> {
     }
     if SEARCH_SKILLS.contains(&skill.as_str()) && follows_tracks(&value) {
         return Some(RecordRequest::Track);
+    }
+    // Цель-выяснение («подношу к свету и проверяю, вскрывали ли») ищет так же,
+    // как осмотр; «иду по следам, чтобы понять, куда ведут» — всё ещё след.
+    if SEARCH_SKILLS.contains(&skill.as_str()) && crate::nearest_check::inquiry_goal(action) {
+        return Some(RecordRequest::Search);
     }
     (!SEARCH_SKILLS.contains(&skill.as_str()) && text::test(recall, &value)).then_some(RecordRequest::Recall)
 }

@@ -610,6 +610,8 @@ pub fn narrator_response_plan(brief: &Value) -> Value {
         }
     } else if roleplay {
         "Слова героя уже прозвучали и услышаны — не повторяй, не пересказывай и не глуши их («слова тонут в грохоте»). Ответь на них как ведущий одной-двумя фразами: дай отозваться месту через new_element (если он есть) — деталь, которой ещё не было, и пусть она откликается на сказанное или подталкивает к следующему шагу; если сказанное касается предыстории героя, пусть деталь отзовётся ей. Взгляд или жест из permitted_npc_reactions — только если такого не было в recent_narrations. За других героев отряда не отвечай и решений за них не принимай.".into()
+    } else if discovered && !text::trim(&js::s(prop(intent, "inquiry_detail"))).is_empty() {
+        "Не пересказывая заявку, сначала сказать, что на вопрос героя о названном предмете ответа нет (player_intent.inquiry_detail, своими словами, без новых фактов о предмете), затем назвать находку из события WorldFactRecorded (predicate discovery) как попутную. Сверх находки сведений и согласия NPC не добавлять.".into()
     } else if discovered {
         "Не пересказывая заявку, сразу назвать находку из события WorldFactRecorded (predicate discovery) — то, что герой нашёл или узнал, своими словами и вещественно; добавить, как откликается место или люди рядом (только permitted_npc_reactions). Сверх находки сведений и согласия NPC не добавлять.".into()
     } else if free_outcome == Some("success") {
@@ -3083,6 +3085,10 @@ fn deterministic_narration_candidate(brief: &Value, resolve: NameResolver<'_>, v
             .filter(|summary| !summary.is_empty())
             .collect()
     };
+    // Находка не ответила на вопрос заявки («их вскрывали?»): сначала ответ о
+    // названном, потом находка как попутная (`player_intent.inquiry_detail`).
+    let inquiry_detail = st(prop(intent, "inquiry_detail"), 400);
+    let summaries: Vec<String> = if discovery && !inquiry_detail.is_empty() { std::iter::once(inquiry_detail).chain(summaries).collect() } else { summaries };
     let combat_turn = events.iter().any(|event| COMBAT_TURN_EVENTS.contains(&event_type_text(event).as_str()));
     let framing = plan_flag(&plan, "include_scene_detail").then(|| match living {
         Some(recent) => living_framing(brief, variant, recent),
