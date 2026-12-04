@@ -1,0 +1,209 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+import { assignByOrder } from '../src/character-creation-draft.mjs'
+import { pilotCreationChoicesFor } from '../src/pilot-build-choices.mjs'
+import { compileClientModules } from './kit/client-ts.mjs'
+import { addPlayer, createCampaign, expectStatus, registerUser, sendCommand, startTestServer } from './kit/http.mjs'
+import { runnerTimeout } from './shared-runner-timeout.mjs'
+
+/*
+ * Внешний плейтест Асстохана (2026-12-04): «Случайный герой» в кампании
+ * 7-го уровня собирал только первый уровень, и герой оставался на нём в
+ * поэтапной подготовке. Теперь мастер доводит его до стартового уровня
+ * `nextRandomAdvancementCommand` — командами `SetCharacterChoices`,
+ * `SetSpellSelections` и `LevelUp`, которые проверяет и считает сервер. Тест
+ * гоняет этот выбор против бинаря для каждого класса: в Асстохане (2014,
+ * 7-й уровень) и в «Своём мире» (5.2.1, 5-й уровень).
+ */
+
+const PRIMARY = {
+  barbarian: 'str', bard: 'cha', cleric: 'wis', druid: 'wis', fighter: 'str', monk: 'dex',
+  paladin: 'str', ranger: 'dex', rogue: 'dex', sorcerer: 'cha', warlock: 'cha', wizard: 'int',
+}
+
+/** Детерминированный генератор вместо `Math.random`: прогон воспроизводим. */
+function seeded(seed) {
+  let value = seed >>> 0
+  return () => {
+    value = (value + 0x6d2b79f5) >>> 0
+    let mixed = Math.imul(value ^ (value >>> 15), 1 | value)
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+/**
+ * Лист первого уровня класса — те же поля, что отправляет мастер; каталог
+ * создания приходит от сервера (`/api/rulesets/:id/character-creation`).
+ * Стандартный массив — ведущая характеристика, затем Телосложение; варианты
+ * групп и заклинания — первые по каталогу.
+ */
+function levelOneDocument(catalog, classId, name) {
+  const entry = catalog.classes.find((option) => option.id === classId)
+  const phb = Boolean(catalog.phb)
+  const species = catalog.ability_policy.species_options.find((option) => option.id === 'human')
+  const background = catalog.backgrounds.options.find((option) => option.id === (phb ? 'sage' : 'guide'))
+  const backgroundSkills = new Set((background.skillProficiencies ?? []).map((id) => id.replaceAll('-', '_')))
+  const classSkills = (entry.class_skills?.options ?? []).map((skill) => skill.id)
+    .filter((id) => !backgroundSkills.has(id.replaceAll('-', '_'))).slice(0, entry.class_skills?.choice_count ?? 0)
+  const primary = PRIMARY[classId]
+  const order = [primary, 'con', ...['dex', 'wis', 'str', 'int', 'cha'].filter((ability) => ability !== primary && ability !== 'con')]
+  const choices = pilotCreationChoicesFor(catalog, { class: classId, species: species.id, background: background.id, class_skills: classSkills })
+  const classChoices = !phb ? {}
+    : classId === 'bard' ? { instruments: ['lute', 'drum', 'flute'] }
+      : classId === 'rogue' ? { expertise: classSkills.slice(0, 2) }
+        : classId === 'ranger' ? { favored_enemy: { type: 'undead', language: null }, natural_explorer: 'forest' }
+          : classId === 'sorcerer' ? { draconic_ancestry: 'red' } : choices.classChoices
+  const subclass = entry.subclass_level === 1 ? (classId === 'cleric' && phb ? 'Домен жизни' : entry.subclasses[0]?.name) : undefined
+  const profile = catalog.ability_policy.bonus_source === 'species'
+    ? catalog.ability_policy.origin_bonus_profiles.find((option) => option.id === species.bonus_profile_id)
+    : null
+  const mode = catalog.backgrounds.ability_modes[0]
+  const baseScores = assignByOrder(order, catalog.ability_policy.standard_array)
+  const originBonuses = { str: 0, dex: 0, con: 0, int: 0, wis: 0, cha: 0 }
+  if (profile) for (const [ability, bonus] of Object.entries(profile.fixed_bonuses ?? {})) originBonuses[ability] += bonus
+  else background.abilityOptions.slice(0, mode.increases.length).forEach((ability, index) => { originBonuses[ability] += mode.increases[index] })
+  const abilities = Object.fromEntries(Object.entries(baseScores).map(([ability, score]) => [ability, Math.min(20, score + originBonuses[ability])]))
+  const rules = entry.spell_selection
+  const cantrips = (rules?.spells ?? []).filter((spell) => spell.level === 0).slice(0, rules?.cantrips ?? 0).map((spell) => spell.id)
+  const firstCircle = (rules?.spells ?? []).filter((spell) => spell.level === 1)
+  const leveled = firstCircle.slice(0, rules?.mode === 'known' ? rules.spellsKnown : rules?.mode === 'spellbook' ? rules.spellbookMinimum : 0).map((spell) => spell.id)
+  const prepared = rules?.mode === 'prepared' ? firstCircle.slice(0, 1).map((spell) => spell.id) : rules?.mode === 'spellbook' ? leveled.slice(0, 1) : []
+  const equipment = catalog.starter_equipment?.backgrounds?.find((option) => option.background_id === background.id)
+  const firstOptions = (groups = []) => Object.fromEntries(groups.map((group) => [group.id, group.options.slice(0, group.count).map((option) => option.id)]))
+  return {
+    schema: catalog.import_schema,
+    schema_version: catalog.import_schema_version,
+    character: {
+      character: name, name, role: `${entry.label} · ур. 1`, characterClass: classId,
+      species: species.label, background: background.name, backgroundId: background.id,
+      level: 1, experience: 0, abilities, baseSpeed: species.base_speed, hitPointIncreases: [],
+      abilityGeneration: {
+        policyId: catalog.ability_policy.policy_id, policyVersion: catalog.ability_policy.policy_version,
+        method: 'standard_array', baseScores, originBonusProfileId: profile ? profile.id : mode.id,
+        originBonuses, speciesOptionId: species.id,
+      },
+      ...(profile ? {} : { backgroundAbilityChoice: { mode: mode.id, abilities: background.abilityOptions.slice(0, mode.increases.length) } }),
+      classSkillProficiencies: classSkills,
+      selectedFeatureIds: (entry.feature_choice_groups ?? []).flatMap((group) => group.options.slice(0, group.choiceCount).map((option) => option.id)),
+      ...(subclass ? { subclass } : {}),
+      knownSpellIds: [...cantrips, ...leveled], preparedSpellIds: prepared,
+      speciesChoices: choices.speciesChoices,
+      backgroundChoices: {
+        tools: choices.backgroundTools, languages: choices.backgroundLanguages, replacementSkills: choices.backgroundReplacementSkills,
+        ...(phb ? { replacementTools: choices.backgroundReplacementTools } : {}),
+      },
+      ...(phb ? { phbCreation: { schema_version: 1, classChoices, backgroundEquipmentChoices: firstOptions(equipment?.choice_groups) } } : {}),
+      starterEquipmentChoices: firstOptions(entry.starter_equipment?.choice_groups),
+    },
+  }
+}
+
+const view = async (client, code, actorId) => expectStatus(await client.get(`/api/rooms/${code}`)).state.players.find((entry) => entry.id === actorId)
+
+async function advance(next, client, code, actorId, target, rulesetId, random) {
+  for (let step = 0; step < 60; step += 1) {
+    const hero = await view(client, code, actorId)
+    const command = next(hero, target, rulesetId, random)
+    if (!command) return { hero, steps: step }
+    const response = await sendCommand(client, code, `random-${actorId}-${step}`, command)
+    assert.equal(response.status, 200, `${code}/${actorId} шаг ${step} ${command.command_type}: ${JSON.stringify(response.body)}`)
+  }
+  throw new Error(`${code}/${actorId}: подготовка не сошлась за 60 шагов`)
+}
+
+function assertCompleteHero(hero, { target, label }) {
+  assert.equal(hero.level, target, `${label}: уровень`)
+  assert.equal(hero.characterSetupRequired, false, `${label}: подготовка закрыта`)
+  assert.equal(hero.characterSetupStage, undefined, `${label}: стадии подготовки нет`)
+  assert.equal(hero.hp, hero.maxHp, `${label}: хиты полные`)
+  assert.equal(hero.hitPointIncreases.length, target - 1, `${label}: хиты за каждый уровень`)
+  if (target >= 3) assert.ok(hero.subclass, `${label}: подкласс`)
+  if (target >= 4) assert.ok(hero.abilityScoreIncreases?.['4'] || hero.levelFeats?.['4'], `${label}: улучшение 4-го уровня`)
+}
+
+const SETUPS = [
+  { rulesetId: 'dnd_5e_2014', target: 7, bootstrap: { worldTemplateId: 'astohan-plains', campaignMode: 'adventure' }, prefix: 'RNDA' },
+  { rulesetId: 'srd_5_2_1', target: 5, bootstrap: { campaignMode: 'adventure', world: { premise: 'Пограничный городок у старого тракта' } }, prefix: 'RNDW' },
+]
+
+test('случайный герой в кампании с повышенным стартом доходит до стартового уровня каждым классом', { timeout: runnerTimeout(600_000) }, async (t) => {
+  const server = await startTestServer(t)
+  const { modules: [client] } = await compileClientModules(['src/random-hero-advancement.ts'], { args: ['--resolveJsonModule', 'src/phb-rules.d.ts'] })
+  const next = client.nextRandomAdvancementCommand
+  const { client: owner } = await registerUser(server)
+  for (const { rulesetId, target, bootstrap, prefix } of SETUPS) {
+    const catalog = expectStatus(await owner.get(`/api/rulesets/${rulesetId}/character-creation`))
+    const classes = catalog.classes.map((entry) => entry.id)
+    for (let start = 0; start < classes.length; start += 4) {
+      const group = classes.slice(start, start + 4)
+      const code = `${prefix}-${start / 4 + 1}`
+      await createCampaign(owner, { code, bootstrap: { ...bootstrap, rulesetId, startLevel: target, slotCount: group.length } })
+      for (const [index, classId] of group.entries()) {
+        const actorId = `hero-slot-${index + 1}`
+        const label = `${rulesetId} ${classId}`
+        const player = index === 0 ? owner : (await addPlayer(server, owner, code, { heroIds: [actorId] })).client
+        const document = levelOneDocument(catalog, classId, `Случайный ${classId}`)
+        expectStatus(await sendCommand(player, code, `import-${actorId}`, { command_type: 'ImportCharacter', actor_id: actorId, document }))
+        const imported = await view(player, code, actorId)
+        // Так было после импорта: первый уровень и поэтапная подготовка.
+        assert.equal(imported.level, 1, label)
+        assert.equal(imported.characterSetupStage, 'leveling', label)
+        const { hero } = await advance(next, player, code, actorId, target, rulesetId, seeded(start * 31 + index + target))
+        assertCompleteHero(hero, { target, label })
+        assert.ok(hero.maxHp > imported.maxHp, `${label}: хиты выросли`)
+        // Выбор после подготовки ничего не меняет: повтор не шлёт команд.
+        assert.equal(next(hero, target, rulesetId, seeded(7)), null, `${label}: подготовка закончена`)
+        const casting = hero.combatSpells?.length > 0 || (hero.knownSpellIds ?? []).length > 0
+        if (['bard', 'cleric', 'druid', 'sorcerer', 'warlock', 'wizard'].includes(classId)) {
+          assert.ok(casting, `${label}: заклинания выбраны`)
+          if (['cleric', 'druid', 'wizard'].includes(classId)) assert.ok((hero.preparedSpellIds ?? []).length > 0, `${label}: заклинания подготовлены`)
+        }
+      }
+    }
+  }
+
+  // Подготовка переживает перезапуск: уровень и выборы — из журнала.
+  await server.restart()
+  const reloaded = await view(owner, 'RNDA-1', 'hero-slot-1')
+  assertCompleteHero(reloaded, { target: 7, label: 'после перезапуска' })
+})
+
+test('случайная подготовка идёт тем же путём прав и повторов, что ручная', { timeout: runnerTimeout(120_000) }, async (t) => {
+  const server = await startTestServer(t)
+  const { modules: [client] } = await compileClientModules(['src/random-hero-advancement.ts'], { args: ['--resolveJsonModule', 'src/phb-rules.d.ts'] })
+  const next = client.nextRandomAdvancementCommand
+  const { client: owner } = await registerUser(server)
+  const catalog = expectStatus(await owner.get('/api/rulesets/dnd_5e_2014/character-creation'))
+  const code = 'RND-RIGHTS'
+  await createCampaign(owner, { code, bootstrap: { worldTemplateId: 'astohan-plains', campaignMode: 'adventure', rulesetId: 'dnd_5e_2014', startLevel: 7, slotCount: 2 } })
+  const { client: stranger } = await addPlayer(server, owner, code, { heroIds: ['hero-slot-2'] })
+  expectStatus(await sendCommand(owner, code, 'import', { command_type: 'ImportCharacter', actor_id: 'hero-slot-1', document: levelOneDocument(catalog, 'fighter', 'Борен') }))
+
+  // Недоготовленный герой не действует в мире — только команды подготовки.
+  const blocked = await sendCommand(owner, code, 'early-move', { command_type: 'MoveActor', actor_id: 'hero-slot-1', to: { x: 1, y: 1 } })
+  assert.equal(blocked.body?.code, 'CHARACTER_SETUP_REQUIRED')
+
+  // Чужой игрок не может повысить и выбрать за владельца.
+  const random = seeded(11)
+  const first = next(await view(owner, code, 'hero-slot-1'), 7, 'dnd_5e_2014', random)
+  assert.ok(first)
+  const forbidden = await sendCommand(stranger, code, 'stranger-step', first)
+  assert.notEqual(forbidden.status, 200)
+  assert.equal((await view(owner, code, 'hero-slot-1')).level, 1)
+
+  // Шаг с тем же ключом не применяется дважды.
+  const levelUp = { command_type: 'LevelUp', actor_id: 'hero-slot-1', expected_level: 1 }
+  const raised = expectStatus(await sendCommand(owner, code, 'level-1', levelUp))
+  const retry = expectStatus(await sendCommand(owner, code, 'level-1', levelUp))
+  assert.equal(retry.idempotent_replay, true)
+  assert.equal(retry.state_version, raised.state_version)
+  assert.equal((await view(owner, code, 'hero-slot-1')).level, 2)
+
+  // Подготовка продолжается с того места, где остановилась.
+  const { hero } = await advance(next, owner, code, 'hero-slot-1', 7, 'dnd_5e_2014', random)
+  assertCompleteHero(hero, { target: 7, label: 'fighter после повтора' })
+  const early = await sendCommand(owner, code, 'past-start', { command_type: 'LevelUp', actor_id: 'hero-slot-1', expected_level: 7 })
+  assert.equal(early.body?.code, 'LEVEL_UP_PROGRESSION_REQUIRED')
+})

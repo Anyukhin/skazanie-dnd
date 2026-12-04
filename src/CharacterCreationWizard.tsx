@@ -19,6 +19,7 @@ import { validateClassChoices } from '../server/character-creation-class-options
 import { astohanPilotTargetLevel, type AstohanPilotBuild } from './astohan-pilot-builds'
 import { pilotCreationChoicesFor } from './pilot-build-choices.mjs'
 import { pilotImportAlreadyStarted } from './pilot-import-state.mjs'
+import { PRIMARY_ABILITY } from './random-hero-advancement'
 import { ClassEmblem, SpeciesEmblem } from './character-creation/emblems'
 import { CLASS_COPY, FIGHTING_STYLE_COPY, ROLE_FILTERS, armorProficiencyLabel, skillHintFor, skillShortHintFor, weaponProficiencyLabel } from './character-creation/copy'
 import type { RoleFilter } from './character-creation/copy'
@@ -51,11 +52,6 @@ import {
 } from './character-creation-draft.mjs'
 
 /** Ведущая характеристика класса — куда случайный герой кладёт лучшее значение. */
-const PRIMARY_ABILITY: Record<string, 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha'> = {
-  barbarian: 'str', bard: 'cha', cleric: 'wis', druid: 'wis', fighter: 'str', monk: 'dex',
-  paladin: 'str', ranger: 'dex', rogue: 'dex', sorcerer: 'cha', warlock: 'cha', wizard: 'int',
-}
-
 const RANDOM_NAMES = [
   'Ална Верес', 'Борен Тихая Сталь', 'Виден Кром', 'Гелла Ржавый Ключ', 'Дарен Ольховый',
   'Ивета Соль', 'Кирем Двухпалый', 'Лисса Пепел', 'Мирон Заречный', 'Нэда Стужа',
@@ -294,6 +290,8 @@ export function CharacterCreationWizard({
   pilotEnabled = false,
   pilotBuilds = [],
   onApplyPilotBuild,
+  startLevel = 1,
+  onAdvanceRandomHero,
   required = false,
   onClose,
   onImport,
@@ -309,6 +307,10 @@ export function CharacterCreationWizard({
   pilotEnabled?: boolean
   pilotBuilds?: AstohanPilotBuild[]
   onApplyPilotBuild?: (build: AstohanPilotBuild) => Promise<void>
+  /** Стартовый уровень кампании: случайный герой доводится до него. */
+  startLevel?: number
+  /** Случайные выборы уровней 2…startLevel через серверные команды подготовки. */
+  onAdvanceRandomHero?: () => Promise<void>
   required?: boolean
   onClose: () => void
   onImport: (source: string, options?: { deferDevelopment?: boolean }) => Promise<void>
@@ -335,6 +337,12 @@ export function CharacterCreationWizard({
   const [furthestStep, setFurthestStep] = useState<CreationStepId>(restored?.furthestStep ?? 'class')
   const [draft, setDraft] = useState<CreationDraft>(() => restored?.draft ?? freshDraft())
   const [selectedPilotBuild, setSelectedPilotBuild] = useState<AstohanPilotBuild | null>(null)
+  /* Внешний плейтест Асстохана (2026-12-04): «Случайный герой» собирал только
+     первый уровень, и в кампании 7-го уровня герой оставался на 1-м. Теперь
+     после импорта он доводится до стартового уровня случайными выборами —
+     пока игрок не начал собирать класс руками. */
+  const [randomAdvancement, setRandomAdvancement] = useState(false)
+  const advancesRandomly = !selectedPilotBuild && randomAdvancement && startLevel > 1 && Boolean(onAdvanceRandomHero)
   // Нетронутый мастер черновиком не считается: запись стирается, и следующее
   // открытие начинается с чистого листа, как и раньше.
   useEffect(() => {
@@ -531,6 +539,7 @@ export function CharacterCreationWizard({
       character: /^Место героя \d+$/u.test(String(current.character ?? '').trim()) ? '' : current.character || '',
     }))
     setSelectedPilotBuild(recipe)
+    setRandomAdvancement(false)
     setStep('identity')
     setFurthestStep('identity')
     setError('')
@@ -907,6 +916,10 @@ export function CharacterCreationWizard({
     // где имя и кнопка создания, — прежде приходилось девять раз жать «Дальше».
     setStep('identity')
     setFurthestStep('identity')
+    // Случайный герой заменяет готовый лист целиком, а выборы уровней после
+    // первого тоже делает случайно (`advancesRandomly`).
+    setSelectedPilotBuild(null)
+    setRandomAdvancement(true)
     setError('')
   }
 
@@ -914,6 +927,7 @@ export function CharacterCreationWizard({
     // Класс, выбранный руками, отменяет готовый лист: иначе при создании к
     // герою применились бы подкласс, стиль боя и навыки прежнего рецепта.
     setSelectedPilotBuild(null)
+    setRandomAdvancement(false)
     setDraft((current) => ({
       ...current,
       classId,
@@ -1196,9 +1210,17 @@ export function CharacterCreationWizard({
     try {
       const importedPilot = selectedPilotBuild ? pilotImportAlreadyStarted(player, selectedPilotBuild) : false
       const resumePilot = Boolean(selectedPilotBuild && importedPilot)
-      if (!resumePilot) {
-        if (selectedPilotBuild) await onImport(JSON.stringify(document), { deferDevelopment: true })
+      // Повтор после отказа на середине подготовки не импортирует героя заново.
+      const resumeRandom = advancesRandomly && player.characterSetupStage === 'leveling'
+      if (!resumePilot && !resumeRandom) {
+        if (selectedPilotBuild || advancesRandomly) await onImport(JSON.stringify(document), { deferDevelopment: true })
         else await onImport(JSON.stringify(document))
+      }
+      if (advancesRandomly && onAdvanceRandomHero) {
+        await onAdvanceRandomHero()
+        clearCreationDraft(draftStorage, draftKey)
+        onClose()
+        return
       }
       if (!selectedPilotBuild || !onApplyPilotBuild) {
         clearCreationDraft(draftStorage, draftKey)
@@ -2293,7 +2315,9 @@ export function CharacterCreationWizard({
                 <b>{draft.character.trim() || 'Безымянный герой'}</b>
                 <span>{[selectedPilotBuild
                   ? `${classOption?.label ?? ''} · ${astohanPilotTargetLevel}-й уровень · ${selectedPilotBuild.subclass}`
-                  : `${classOption?.label ?? ''} 1 уровня${draft.subclass ? ` (${draft.subclass})` : ''}`,
+                  : advancesRandomly
+                    ? `${classOption?.label ?? ''} · ${startLevel}-й уровень · случайное развитие`
+                    : `${classOption?.label ?? ''} 1 уровня${draft.subclass ? ` (${draft.subclass})` : ''}`,
                 selectedSpecies, selectedBackground?.name].filter(Boolean).join(' · ')}</span>
               </header>
               {!selectedPilotBuild && <dl className="creation-review-vitals">
@@ -2311,6 +2335,8 @@ export function CharacterCreationWizard({
               </dl>
               <p><ShieldCheck size={14} />{selectedPilotBuild
                 ? 'Итоговые характеристики и бонусы появятся в листе героя после создания.'
+                : advancesRandomly
+                ? `Здесь — первый уровень. Подкласс, улучшения и заклинания уровней 2–${startLevel} выберутся случайно, а проверит и посчитает их сервер.`
                 : 'Предварительно — лист при создании пересчитает сервер: хиты, КД, атаки и бонусы.'}</p>
             </section>
           </div>}
@@ -2348,7 +2374,7 @@ export function CharacterCreationWizard({
                 {/* §4.5: пока выбор не завершён, «Создать» недоступна, а главная
                     кнопка ведёт к первому незавершённому шагу. */}
                 {blockingOtherStep && <button type="button" className="hw-btn primary" onClick={() => { setError(''); setStep(blockingOtherStep.id) }}>К шагу «{blockingOtherStep.title}»</button>}
-                <button type="button" className={`hw-btn${blockingOtherStep ? '' : ' primary'}`} disabled={busy || Boolean(blockingStep)} onClick={() => { void submit() }}><ShieldCheck size={16} />{busy ? (selectedPilotBuild ? 'Готовим лист…' : 'Создаём героя…') : 'Создать героя'}</button>
+                <button type="button" className={`hw-btn${blockingOtherStep ? '' : ' primary'}`} disabled={busy || Boolean(blockingStep)} onClick={() => { void submit() }}><ShieldCheck size={16} />{busy ? (selectedPilotBuild || advancesRandomly ? 'Готовим лист…' : 'Создаём героя…') : 'Создать героя'}</button>
               </>}
           </div>
         </footer>
