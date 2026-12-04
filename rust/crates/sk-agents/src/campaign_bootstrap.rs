@@ -548,8 +548,129 @@ fn fallback_situation_text(situation: &str) -> String {
     )
 }
 
-/// `fallbackOpening({ name, partyName, world, heroes, entropy, inspiration })`.
-fn fallback_opening(name: &str, party_name: &str, world: &Map<String, Value>, heroes: &[Value], entropy: &str, inspiration: Option<&CampaignInspiration>) -> Value {
+// --- варианты запасного пролога ---------------------------------------------------
+//
+// Без модели пролог собирается из вводных владельца и вариантов ниже. Выбор —
+// по сиду кампании (код, мир, герои): повтор того же запроса даёт тот же
+// пролог, другая кампания — другой. Слова вариантов не называют предметов
+// карты (`scene_requirements`) и помещений (`OPENING_INTERIOR_PLACES`), а
+// жители не угрожают и не обещают угроз: угроза бывает только из вводных и
+// звучит молвой.
+
+/// Житель первой сцены: карточка и строка, которой он входит в пролог.
+struct OpeningNpc {
+    name: &'static str,
+    role: &'static str,
+    summary: &'static str,
+    voice: &'static str,
+    goals: [&'static str; 2],
+    belief: &'static str,
+    intro: &'static str,
+}
+
+const fn opening_npc(name: &'static str, role: &'static str, summary: &'static str, voice: &'static str, goals: [&'static str; 2], belief: &'static str, intro: &'static str) -> OpeningNpc {
+    OpeningNpc { name, role, summary, voice, goals, belief, intro }
+}
+
+const FANTASY_NPCS: [OpeningNpc; 8] = [
+    opening_npc("Мира Ветрокрыл", "проводница", "Местная проводница знает здешние дороги и примечает всё, что на них меняется.", "Говорит коротко, внимательно и по делу.", ["Довести путников целыми", "Понять, что меняется в округе"], "Обещания важнее красивых слов", "Мира Ветрокрыл, местная проводница, уже приглядывается к новым лицам: дороги здесь она знает лучше всех."),
+    opening_npc("Тарас Гловач", "отставной стражник", "Много лет служил в страже, а теперь по старой привычке присматривает за округой.", "Ворчит, но слушает внимательно и ничего не забывает.", ["Сохранить в округе порядок", "Понять, кому из приезжих можно верить"], "Чужак — не враг, пока не доказал обратного", "Отставной стражник Тарас Гловач провожает чужаков долгим взглядом: старая служба не отпускает."),
+    opening_npc("Веселина Ряска", "травница", "Собирает травы по всей округе, лечит соседей и слышит больше, чем рассказывает.", "Говорит мягко, с прибаутками, но каждое слово ловит цепко.", ["Помочь тем, кому худо", "Сберечь свои тропы и поляны"], "Беду лечат вовремя, а не потом", "Травница Веселина Ряска с любопытством оглядывает пришлых — у неё на всё есть своё мнение и пара советов в придачу."),
+    opening_npc("Ждан Перевертень", "перевозчик", "Возит людей и поклажу по окрестным дорогам и знает, о чём болтают на каждой стоянке.", "Балагурит, торгуется по мелочи и легко сходится с людьми.", ["Заработать на честной поездке", "Узнать новости раньше других"], "Дорога сама показывает, кто чего стоит", "Перевозчик Ждан Перевертень уже прикидывает, не нужны ли новым людям попутчик и свежие сплетни."),
+    opening_npc("Евдокия Лисовая", "охотница", "Ходит по окрестным угодьям и замечает чужие следы раньше других.", "Немногословна, смотрит прямо и ждёт того же от собеседника.", ["Прокормить своих", "Знать, кто бродит по её угодьям"], "Суеты не прощают ни звери, ни люди", "Охотница Евдокия Лисовая молча кивает отряду: она заметила их задолго до того, как они её."),
+    opening_npc("Савва Полуночник", "ночной сторож", "Не спит ночами и видит то, что днём остаётся незамеченным.", "Говорит медленно, будто взвешивает каждое слово.", ["Дожить до спокойных времён", "Разобраться в странностях, которые он примечает"], "Тишина говорит больше, чем крик", "Ночной сторож Савва Полуночник зевает в рукав, но глаза у него цепкие и ничего не упускают."),
+    opening_npc("Яся Пустоцвет", "посыльная", "Бегает с поручениями по всей округе и первой узнаёт свежие новости.", "Тараторит, перескакивает с одного на другое и смеётся невпопад.", ["Заработать пару монет", "Разузнать, кто такие новые люди"], "Кто первым узнал, тот и в выигрыше", "Посыльная Яся Пустоцвет уже вертится рядом: ей не терпится узнать, кто такие новые люди."),
+    opening_npc("Гордей Сказец", "бродячий сказитель", "Ходит из края в край, собирает истории и платит за ночлег песнями.", "Говорит нараспев и любит красивое слово, но в людях разбирается трезво.", ["Найти историю, которую ещё никто не рассказывал", "Не остаться без ночлега"], "Любая правда со временем становится сказкой", "Бродячий сказитель Гордей Сказец разглядывает отряд с интересом — похоже, уже прикидывает, какую песню о нём сложит."),
+];
+
+const FUTURE_NPCS: [OpeningNpc; 4] = [
+    opening_npc("Ирма Корсак", "диспетчер станции", "Следит за прибытием и отбытием кораблей и знает в лицо всех, кто здесь бывает.", "Говорит чётко, будто зачитывает сводку.", ["Удержать станцию в порядке", "Понять, кто и зачем прибыл"], "Порядок держится на мелочах", "Диспетчер Ирма Корсак отмечает прибытие отряда и задерживает на нём взгляд дольше обычного."),
+    opening_npc("Тео Ланц", "техник-ремонтник", "Чинит всё, что ломается на станции, и потому бывает везде.", "Шутит невпопад и объясняет сложное на пальцах.", ["Не дать системам станции отказать", "Найти, кто бы помог с работой"], "Любую поломку можно понять, если не спешить", "Техник Тео Ланц вытирает руки о комбинезон и с любопытством разглядывает новых людей."),
+    opening_npc("Сая Мерид", "станционный врач", "Лечит экипажи и гостей станции и умеет хранить чужие тайны.", "Говорит спокойно и негромко, никогда не торопит.", ["Сберечь здоровье всех на борту", "Узнать, откуда прибыли новые люди"], "Помощь нужна всем, без разбора", "Станционный врач Сая Мерид приветливо кивает прибывшим и сразу замечает, кто из них устал больше других."),
+    opening_npc("Нико Варг", "пилот-перевозчик", "Возит грузы и пассажиров между станциями и собирает новости в каждом доке.", "Говорит развязно, но держит слово.", ["Найти выгодный рейс", "Не влезть в чужие неприятности"], "Хороший пилот знает, когда улетать", "Пилот Нико Варг лениво салютует отряду: новые лица здесь — всегда повод для разговора."),
+];
+
+const MODERN_NPCS: [OpeningNpc; 4] = [
+    opening_npc("Ника Белова", "журналистка", "Пишет для местной газеты и всегда ищет историю, о которой ещё никто не знает.", "Задаёт вопросы быстрее, чем успевает выслушать ответы.", ["Найти настоящую историю", "Узнать, кто такие новые люди"], "Правда всегда где-то рядом", "Журналистка Ника Белова уже держит наготове блокнот и с интересом поглядывает на отряд."),
+    opening_npc("Лев Орлик", "таксист", "Колесит по району днём и ночью и знает его как свои пять пальцев.", "Любит поворчать на жизнь, но плохого не посоветует.", ["Дотянуть смену", "Не упустить выгодного пассажира"], "Город сам всё расскажет, если уметь слушать", "Таксист Лев Орлик высовывается из окна машины: новые люди в районе — это всегда интересно."),
+    opening_npc("Анна Штерн", "букинистка", "Держит магазинчик старых книг и знает о прошлом района больше любого справочника.", "Говорит тихо, с иронией и любит точные слова.", ["Сохранить своё дело", "Узнать, что ищут новые люди"], "Всё новое — это хорошо забытое старое", "Букинистка Анна Штерн поправляет очки и рассматривает отряд так, будто это редкое издание."),
+    opening_npc("Гордей Ясин", "частный сыщик", "Берётся за дела, от которых отказалась полиция, и умеет ждать.", "Говорит негромко и короткими фразами.", ["Закрыть дело, которое не даёт покоя", "Понять, можно ли доверять новым людям"], "У каждого есть причина что-то скрывать", "Частный сыщик Гордей Ясин стоит в стороне и, кажется, уже составил мнение о каждом из отряда."),
+];
+
+const WASTELAND_NPCS: [OpeningNpc; 4] = [
+    opening_npc("Ржавка", "сборщица утиля", "Обшаривает развалины в поисках полезного хлама и знает каждую тропу между ними.", "Говорит грубовато и прямо, торгуется за каждую мелочь.", ["Найти что-нибудь ценное", "Пережить ещё один сезон"], "Всё сломанное ещё можно починить", "Сборщица утиля по прозвищу Ржавка оценивает отряд взглядом, будто прикидывает, что с него можно выменять."),
+    opening_npc("Кира Пылевая", "разведчица", "Ходит далеко за пределы поселения и возвращается с вестями.", "Говорит отрывисто и ценит тех, кто умеет молчать.", ["Найти безопасный путь", "Узнать, откуда пришли новые люди"], "В пустошах выживает тот, кто смотрит под ноги", "Разведчица Кира Пылевая отряхивает пыль с плаща и молча кивает новым людям."),
+    opening_npc("Матвей Броня", "механик", "Чинит моторы и насосы поселения — без него здесь всё давно бы встало.", "Ворчит на всех, но помогает каждому.", ["Добыть запчасти", "Найти помощников понадёжнее"], "Руки важнее громких слов", "Механик Матвей Броня не отрывается от работы, но краем глаза следит за новыми людьми."),
+    opening_npc("Тиса Полынь", "знахарка", "Лечит людей тем, что удаётся вырастить, найти или выменять.", "Говорит ласково, но спорить с ней бесполезно.", ["Сберечь больных поселения", "Найти редкие лекарства"], "В пустошах каждая жизнь на счету", "Знахарка Тиса Полынь улыбается отряду — первой из всех, кто здесь его встретил."),
+];
+
+const OPENING_TITLES: [&str; 8] = ["Точка пересечения", "Первая встреча", "Новые лица", "Перекрёсток судеб", "Начало пути", "Незнакомцы", "Первый шаг", "Сошедшиеся дороги"];
+
+const OPENING_OBJECTIVES: [&str; 5] = [
+    "Разобраться в происходящем и решить, кому можно доверять",
+    "Расспросить местных и понять, что здесь на самом деле случилось",
+    "Отделить правду от слухов и выбрать первый шаг",
+    "Найти первого союзника и узнать, с чего всё началось",
+    "Осмотреться, познакомиться с местными и решить, куда двинуться дальше",
+];
+
+const OPENING_MOODS: [&str; 5] = [
+    "Атмосфера полна тайн и обещает открытия",
+    "Вокруг течёт обычная жизнь, но в ней чувствуется скрытое напряжение",
+    "Здесь всё кажется привычным — до первого внимательного взгляда",
+    "Над этим местом висит выжидательная тишина",
+    "Воздух полон ожидания, будто что-то вот-вот начнётся",
+];
+
+/// Последний абзац; `{heroes}` — имена героев или «одного героя, которому…».
+const OPENING_CLOSINGS: [&str; 4] = [
+    "Здесь впервые сходятся пути героев: {heroes}. У каждого есть причина не пройти мимо, но решение о первом шаге остаётся за отрядом.",
+    "Это история героев: {heroes}. Пока они лишь присматриваются друг к другу; что делать дальше, решать им самим.",
+    "Сюда судьба приводит героев: {heroes}. Каким будет первый шаг, решает отряд.",
+    "Отсюда начинается дорога героев: {heroes}. Куда она свернёт, решит сам отряд.",
+];
+
+/// Вариант по сиду: `salt` разводит выборы одной кампании.
+fn seeded_index(seed: &str, salt: &str, length: usize) -> usize {
+    let digest = hash::sha256(format!("fallback-opening\u{0}{salt}\u{0}{seed}").as_bytes());
+    u32::from_be_bytes([digest[0], digest[1], digest[2], digest[3]]) as usize % length
+}
+
+/// Жители по теме сцены: станция, современный город, пустошь, иначе фэнтези.
+fn opening_npc_pool(theme: &FallbackTheme) -> &'static [OpeningNpc] {
+    let value = lower(&theme.theme);
+    if text::test(re!(r"футурист|орбит|косм", "u"), &value) {
+        &FUTURE_NPCS
+    } else if text::test(re!(r"современ", "u"), &value) {
+        &MODERN_NPCS
+    } else if text::test(re!(r"постапок|пустош", "u"), &value) {
+        &WASTELAND_NPCS
+    } else {
+        &FANTASY_NPCS
+    }
+}
+
+/// Слова владельца законченным предложением.
+fn as_sentence(value: &str) -> String {
+    let value = text::trim(value).to_string();
+    if value.is_empty() || value.ends_with(['.', '!', '?', '…', '»', '“', '"']) {
+        value
+    } else {
+        format!("{value}.")
+    }
+}
+
+/// Основа мира в прологе: угроза — слухом, остальное — как сказал владелец.
+fn fallback_premise_text(premise: &str) -> String {
+    if text::test(opening_threat(), premise) {
+        return format!("О здешних краях ходят слухи: „{}“ — правда ли это, пока никто не проверял.", text::replace_all(re!(r"[\s.!?…]+$", "u"), premise, ""));
+    }
+    capitalize(Some(&string(as_sentence(premise))))
+}
+
+/// `fallbackOpening({ name, partyName, world, heroes, entropy, inspiration })`
+/// плюс `seed` кампании для выбора вариантов.
+fn fallback_opening(name: &str, party_name: &str, world: &Map<String, Value>, heroes: &[Value], entropy: &str, seed: &str, inspiration: Option<&CampaignInspiration>) -> Value {
     let theme = fallback_theme(world, entropy, inspiration);
     let starting = world_text(world, "startingLocation");
     let location = if starting.is_empty() { theme.location.clone() } else { starting };
@@ -571,7 +692,9 @@ fn fallback_opening(name: &str, party_name: &str, world: &Map<String, Value>, he
             own
         }
     };
-    let tone = or(world_text(world, "tone"), "Атмосфера полна тайн и обещает открытия");
+    let own_tone = text::replace_all(title_tail(), &world_text(world, "tone"), "");
+    let tone = or(own_tone.clone(), OPENING_MOODS[seeded_index(seed, "mood", OPENING_MOODS.len())]);
+    let own_premise = world_text(world, "premise");
     let premise = {
         let own = world_text(world, "premise");
         let seeded = match inspiration.and_then(|inspiration| inspiration.hook).filter(|hook| !hook.is_empty()) {
@@ -592,7 +715,28 @@ fn fallback_opening(name: &str, party_name: &str, world: &Map<String, Value>, he
             "Привычный порядок нарушает событие, которое может навсегда изменить этот мир.".to_string()
         }
     };
-    let situation = or(world_text(world, "openingSituation"), &premise);
+    let own_situation = world_text(world, "openingSituation");
+    let situation = or(own_situation.clone(), &premise);
+    let npc = {
+        let pool = opening_npc_pool(&theme);
+        &pool[seeded_index(seed, "npc", pool.len())]
+    };
+    let narration = {
+        let place = format!("{location}. {}.", capitalize(Some(&string(tone.clone()))));
+        let told = fallback_situation_text(&as_sentence(&situation));
+        // Основа мира — отдельной строкой, если первую сцену владелец описал сам.
+        let premise_line = if !own_premise.is_empty() && !own_situation.is_empty() && own_premise != own_situation { fallback_premise_text(&own_premise) } else { String::new() };
+        let closing = OPENING_CLOSINGS[seeded_index(seed, "closing", OPENING_CLOSINGS.len())].replace("{heroes}", &hero_names);
+        let joined = |parts: &[&str]| parts.iter().map(|part| text::trim(part)).filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" ");
+        // Первый абзац — место и вводные: по нему сервер решает, внутри ли помещения стартует отряд.
+        let paragraphs = match seeded_index(seed, "layout", 4) {
+            0 => vec![joined(&[&place, &told]), premise_line, npc.intro.to_string(), closing],
+            1 => vec![told, joined(&[&place, &premise_line]), joined(&[npc.intro, &closing])],
+            2 => vec![place, joined(&[&told, &premise_line]), npc.intro.to_string(), closing],
+            _ => vec![joined(&[&place, &told]), joined(&[&premise_line, npc.intro, &closing])],
+        };
+        paragraphs.into_iter().filter(|paragraph| !paragraph.is_empty()).collect::<Vec<_>>().join("\n\n")
+    };
     let visual = starting_visual_spec(&theme, world);
     let mut map = Map::new();
     map.insert("layout".into(), string(theme.layout.clone()));
@@ -608,21 +752,21 @@ fn fallback_opening(name: &str, party_name: &str, world: &Map<String, Value>, he
         "worldSummary": format!("{name} — самостоятельный мир в {era}, жанр: {genre}. {premise}"),
         "worldHistory": format!("Земли вокруг {location} менялись задолго до появления героев. {premise} Теперь старые дороги, границы и забытые места снова определяют судьбы тех, кто здесь живёт."),
         "worldMap": {},
-        "openingNarration": format!("{location}. {tone}. {}\n\nЗдесь впервые сходятся пути героев: {hero_names}. У каждого есть причина не пройти мимо, но решение о первом шаге остаётся за отрядом.", fallback_situation_text(&situation)),
+        "openingNarration": narration,
         "scene": {
-            "title": "Точка пересечения", "location": location,
+            "title": OPENING_TITLES[seeded_index(seed, "title", OPENING_TITLES.len())], "location": location,
             "mood": tone,
-            "objective": "Разобраться в происходящем и решить, кому можно доверять",
+            "objective": OPENING_OBJECTIVES[seeded_index(seed, "objective", OPENING_OBJECTIVES.len())],
             "theme": theme.theme, "danger": theme.danger,
             "map": Value::Object(map),
         },
         "hook": situation,
         "npcs": [{
-            "name": "Мира Ветрокрыл", "role": "проводница и очевидец",
-            "summary": "Местная проводница знает дороги и следит за переменами вокруг.",
-            "voice": "Говорит коротко, внимательно и по делу.",
-            "goals": ["Защитить путников", "Понять источник угрозы"],
-            "beliefs": ["Обещания важнее красивых слов"],
+            "name": npc.name, "role": npc.role,
+            "summary": npc.summary,
+            "voice": npc.voice,
+            "goals": npc.goals,
+            "beliefs": [npc.belief],
         }],
     })
 }
@@ -1166,13 +1310,6 @@ impl CampaignBootstrapper {
         };
         let world_value = Value::Object(world.clone());
         let inspiration = if world_template.is_some() { None } else { Some(self.inspiration(&world_value)?) };
-        let hero_values = heroes.clone();
-        let fallback = fallback_opening(&campaign_name, &group_name, &world, &hero_values, &campaign_code, inspiration.as_ref());
-        let mut opening = match &world_template {
-            Some(template) => normalize_opening(&world_template_opening(Some(template), &json!({ "campaignName": campaign_name, "partyName": group_name }))?, &fallback, true),
-            None => fallback.clone(),
-        };
-        let mut generated_by = if world_template.is_some() { "authored-world-template" } else { "local-storyteller" };
         let template_label = match &world_template {
             Some(template) => format!("{}@{}", js::string(template.get("id")), js::string(template.get("version"))),
             None => String::new(),
@@ -1185,6 +1322,13 @@ impl CampaignBootstrapper {
         });
         let seed = text::head(&sha_hex(&js::stringify(&seed_source)), 24);
         let seed12 = text::head(&seed, 12);
+        let hero_values = heroes.clone();
+        let fallback = fallback_opening(&campaign_name, &group_name, &world, &hero_values, &campaign_code, &seed, inspiration.as_ref());
+        let mut opening = match &world_template {
+            Some(template) => normalize_opening(&world_template_opening(Some(template), &json!({ "campaignName": campaign_name, "partyName": group_name }))?, &fallback, true),
+            None => fallback.clone(),
+        };
+        let mut generated_by = if world_template.is_some() { "authored-world-template" } else { "local-storyteller" };
         let requested_canon = if world_template.is_some() { None } else { Some(requested_opening_canon(Some(&world_value))) };
         let start_canon = campaign_start_canon(Some(&string(seed.clone())), requested_canon.as_ref());
         let start_minutes = start_canon.get("elapsed_minutes").cloned().unwrap_or(Value::Null);

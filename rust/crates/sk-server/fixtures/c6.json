@@ -504,7 +504,7 @@
       "status": 201,
       "body_norm": {
         "version": 1,
-        "state": "<sha256:b61dcae9c81eaa3ff4d4090b33ceb9f814367cb87534c0f04b172737cda0e7c1:610622>",
+        "state": "<sha256:0e0b52fbc0bc43be3eaf69e1e6acba905afe9e9051d7a121239d0f8f817d1992:611751>",
         "updatedAt": "<time>",
         "user": {
           "id": "<uuid>",
@@ -4042,7 +4042,7 @@
       "status": 201,
       "body_norm": {
         "version": 1,
-        "state": "<sha256:c6e3d964b47dc78065c35a40b5f561fb346f2b5334380bc7e9ea288a9a09e077:185300>",
+        "state": "<sha256:7ccd47015980d2bb783dbe81047f14fdf3514082b6e549e07259f649761d9143:185762>",
         "updatedAt": "<time>",
         "user": {
           "id": "<uuid>",
