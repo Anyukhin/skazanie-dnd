@@ -46,3 +46,16 @@ test('catalog-driven choices make all four pilot imports valid', () => {
     assert.equal(afterImport.players[0].characterSetupStage, 'leveling', recipe.id)
   }
 })
+test('случайный герой в кампании с повышенным стартом доводится до стартового уровня серверной подготовкой', () => {
+  // Мастер: после импорта первого уровня — подготовка, а не редактор развития.
+  assert.match(wizard, /const advancesRandomly = !selectedPilotBuild && randomAdvancement && startLevel > 1/u)
+  assert.match(wizard, /if \(selectedPilotBuild \|\| advancesRandomly\) await onImport\(JSON\.stringify\(document\), \{ deferDevelopment: true \}\)/u)
+  assert.match(wizard, /if \(advancesRandomly && onAdvanceRandomHero\) \{\s*await onAdvanceRandomHero\(\)/u)
+  // Ручной выбор класса и готовый лист отменяют случайное развитие.
+  assert.match(wizard, /setSelectedPilotBuild\(null\)\s*setRandomAdvancement\(false\)/u)
+  assert.match(app, /startLevel=\{state\.character_start_level \?\? 1\}/u)
+  assert.match(app, /await advanceRandomHero\(creatingPlayerId, state\.character_start_level \?\? 1\)/u)
+  // Выборы и повышения идут теми же командами, что у ручного героя.
+  assert.match(session, /nextRandomAdvancementCommand\(player, targetLevel, current\.ruleset_id \?\? 'srd_5_2_1'\)/u)
+  assert.match(session, /const advanceRandomHero = useCallback[\s\S]{0,900}levelUpCharacter\(playerId, command\.expected_level\)[\s\S]{0,300}executeCharacterBuild\(\[command\]\)/u)
+})

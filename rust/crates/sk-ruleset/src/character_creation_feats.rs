@@ -109,6 +109,25 @@ pub const PHB_FIRST_LEVEL_SPELLS: [ClassSpellList; 6] = [
     ]),
 ];
 
+/// Заклинания 1 круга PHB 2014 полузаклинателей. Следопыт и паладин колдуют
+/// со 2-го уровня, поэтому в таблицах создания героя 1-го уровня
+/// (`PHB_FIRST_LEVEL_SPELLS`: черты, каталог мастера) их нет. Без этого списка
+/// `is_class_spell_available` не давал им ни одного заклинания 1 круга, и
+/// следопыт PHB застревал на 2-м уровне поэтапной подготовки: сервер требовал
+/// два известных заклинания, а выбрать было нечего (плейтест Асстохана,
+/// 2026-12-04). Списки — «Книга игрока» 2014, гл. 11.
+pub const PHB_HALF_CASTER_FIRST_LEVEL_SPELLS: [ClassSpellList; 2] = [
+    ("paladin", &[
+        "bless", "command", "compelled-duel", "cure-wounds", "detect-evil-and-good", "detect-magic",
+        "detect-poison-and-disease", "divine-favor", "heroism", "protection-from-evil-and-good",
+        "purify-food-and-drink", "searing-smite", "shield-of-faith", "thunderous-smite", "wrathful-smite",
+    ]),
+    ("ranger", &[
+        "alarm", "animal-friendship", "cure-wounds", "detect-magic", "detect-poison-and-disease", "ensnaring-strike",
+        "fog-cloud", "goodberry", "hail-of-thorns", "hunter-s-mark", "jump", "longstrider", "speak-with-animals",
+    ]),
+];
+
 /// `PHB_RITUALS`: ритуалы 1 круга PHB 2014 по классам.
 pub const PHB_RITUALS: [ClassSpellList; 6] = [
     ("bard", &["comprehend-languages", "detect-magic", "identify", "illusory-script", "speak-with-animals", "unseen-servant"]),
@@ -629,8 +648,9 @@ fn feat_by_id(id: &str) -> Option<&'static Value> {
 
 /// `isClassSpellAvailable(spell, classKey, actor)`: общая для клиента и
 /// сервера проверка доступности классового заклинания. Для героев PHB
-/// заговоры и первый круг ограничены списками редакции 2014; расширенные
-/// списки и высшие круги остаются доступны.
+/// заговоры и первый круг ограничены списками редакции 2014 (у следопыта и
+/// паладина — `PHB_HALF_CASTER_FIRST_LEVEL_SPELLS`); расширенные списки и
+/// высшие круги остаются доступны.
 pub fn is_class_spell_available(spell: Option<&Value>, class_key: &str, actor: Option<&Value>) -> bool {
     let id = js::s(defined(prop(spell, "id")));
     let classes = array(prop(spell, "classes"));
@@ -646,7 +666,8 @@ pub fn is_class_spell_available(spell: Option<&Value>, class_key: &str, actor: O
         return class_spell_list(&PHB_CANTRIPS, class_key).is_some_and(|list| list.contains(&id.as_str()));
     }
     if level == 1.0 {
-        return class_spell_list(&PHB_FIRST_LEVEL_SPELLS, class_key).is_some_and(|list| list.contains(&id.as_str()));
+        let list = class_spell_list(&PHB_FIRST_LEVEL_SPELLS, class_key).or_else(|| class_spell_list(&PHB_HALF_CASTER_FIRST_LEVEL_SPELLS, class_key));
+        return list.is_some_and(|list| list.contains(&id.as_str()));
     }
     includes_str(classes, class_key)
 }

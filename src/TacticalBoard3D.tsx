@@ -2045,6 +2045,7 @@ export default function TacticalBoard3D(props: Props) {
       {props.movePreview.label.sub && <small>{props.movePreview.label.sub}</small>}
       {props.movePreview.label.note && <small>{props.movePreview.label.note}</small>}
       {props.movePreview.label.risk && <small className="risk">{props.movePreview.label.risk}</small>}
+      {props.movePreview.label.fire && <small className="risk">{props.movePreview.label.fire}</small>}
     </span>}
     {props.animationsEnabled !== false && playing && props.lab?.cueProgress == null && <button type="button" className="board3d-skip" onClick={() => runtime.current?.skip()}>Пропустить анимацию</button>}
     <p className="board3d-help">Перетащить — сдвиг · Правая кнопка — поворот · {props.wheelZoomRequiresAltKey ? 'Alt + колесо' : 'Колесо'} — масштаб</p>

@@ -293,6 +293,18 @@ impl Resolve<'_> {
         Ok(self.projector.project(&self.events)?)
     }
 
+    /// Вынужденное перемещение в горящую траву (`burning_surface`): толчок,
+    /// отталкивающее заклинание или удар с отбрасыванием по пути `path`.
+    pub(crate) fn burning_forced_entry(&mut self, moved_id: &str, path: &[sk_geometry::Point]) -> crate::pause::Flow {
+        if path.is_empty() || !sk_core::game::combat_active(&self.state) {
+            return Ok(());
+        }
+        let state = self.project_events()?;
+        let events = crate::burning_surface::entry_events(&state, &self.command, moved_id, path, None, "forced-entry");
+        self.events.extend(events);
+        Ok(())
+    }
+
     /// Вероломство: удар под перемирием (13114–13139). Разрыв уговора идёт в
     /// журнал **перед** самим ударом.
     fn append_truce_broken(&mut self) {

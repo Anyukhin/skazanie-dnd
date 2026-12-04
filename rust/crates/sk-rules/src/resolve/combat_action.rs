@@ -1346,7 +1346,14 @@ fn extinguish(r: &mut Resolve<'_>, a: &Act) -> Flow {
     let own = a.id() == "extinguish-self";
     let target_id = if own { a.actor_id.clone() } else { a.target_key.clone() };
     let target_value = if own { a.actor_value() } else { a.target.clone() };
-    let flames = conditions_of(&a.state, &target_id).iter().find(|condition| EXTINGUISHABLE_FLAME_CONDITIONS.contains(&condition_name(condition).as_str())).cloned();
+    // Кроме пламени заклинаний и алхимического огня гаснет и «Горит» от горящей травы (`burning_surface`).
+    let flames = conditions_of(&a.state, &target_id)
+        .iter()
+        .find(|condition| {
+            let name = condition_name(condition);
+            EXTINGUISHABLE_FLAME_CONDITIONS.contains(&name.as_str()) || name == crate::burning_surface::CONDITION_ID
+        })
+        .cloned();
     let Some(flames) = flames else {
         return Err(rule("На цели нет горящего пламени", "FLAMES_NOT_ACTIVE"));
     };
@@ -1672,6 +1679,7 @@ fn shove(r: &mut Resolve<'_>, a: &Act) -> Flow {
         let entered = reduce_events(&state, &r.events)?;
         let consequences = r.area_entry_consequences(&entered, &a.target_key, Some(&pushed_from), Some(&point_json(last)), Some("forced-entry"))?;
         r.events.extend(consequences);
+        r.burning_forced_entry(&a.target_key, &path)?;
     }
     Ok(())
 }
