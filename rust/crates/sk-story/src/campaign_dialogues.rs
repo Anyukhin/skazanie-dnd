@@ -379,12 +379,93 @@ pub fn normalize_dialogues(raw: &Value) -> Result<Vec<Dialogue>, String> {
     Ok(dialogues)
 }
 
+/// Позиция собеседника по теме (`stances` каталога, разбор 4 декабря 2026):
+/// что он сам думает о предложении или решении, которое касается его, — «устроит
+/// ли вас мир с драконом». Отвечает на свободную реплику ему, когда слова
+/// реплики задевают каждую группу темы. Сведений не раскрывает и событий не
+/// пишет: это авторская реплика характера.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DialogueStance {
+    pub id: String,
+    /// О чём позиция — для людей и отчётов.
+    pub about: String,
+    /// Группы начал слов: каждая должна совпасть хотя бы одним словом реплики.
+    /// Начало короче четырёх букв — только целое слово («мир», но не «Мира»).
+    pub topic: Vec<Vec<String>>,
+    pub reply: String,
+}
+
+impl DialogueStance {
+    /// Задевают ли слова реплики (нижний регистр, `ё` → `е`) каждую группу темы.
+    fn matches(&self, words: &[String]) -> bool {
+        self.topic.iter().all(|group| group.iter().any(|entry| words.iter().any(|word| word == entry || (entry.chars().count() >= 4 && word.starts_with(entry.as_str())))))
+    }
+}
+
+fn folded_words(value: &str) -> Vec<String> {
+    text::find_all(sk_core::re!(r"\p{L}+", "gu"), &text::lower(value).replace('ё', "е"))
+}
+
+/// Проверяет позиции собеседников: ключ — id диалога каталога.
+pub fn normalize_stances(raw: &Value, dialogues: &[Dialogue]) -> Result<Vec<(String, Vec<DialogueStance>)>, String> {
+    let entries = match raw.get("stances") {
+        None | Some(Value::Null) => return Ok(Vec::new()),
+        Some(Value::Object(entries)) => entries,
+        Some(_) => return invalid("stances: ожидается объект".into()),
+    };
+    let mut result = Vec::with_capacity(entries.len());
+    for (dialogue_id, list) in entries {
+        if !dialogues.iter().any(|dialogue| dialogue.id == *dialogue_id) {
+            return invalid(format!("stances.{dialogue_id}: нет такого диалога"));
+        }
+        let Value::Array(items) = list else {
+            return invalid(format!("stances.{dialogue_id}: ожидается список"));
+        };
+        let mut seen = IndexSet::new();
+        let mut stances = Vec::with_capacity(items.len());
+        for item in items {
+            let id = clean(item.get("id"), 80);
+            if !id_ok(&id) || !seen.insert(id.clone()) {
+                return invalid(format!("stances.{dialogue_id}: id позиции «{id}»"));
+            }
+            let place = format!("stances.{dialogue_id}.{id}");
+            let reply = clean(item.get("reply"), 1_200);
+            if reply.is_empty() {
+                return invalid(format!("{place}: нет ответа"));
+            }
+            let Some(Value::Array(groups)) = item.get("topic") else {
+                return invalid(format!("{place}: нет темы"));
+            };
+            let mut topic = Vec::with_capacity(groups.len());
+            for group in groups {
+                let Value::Array(entries) = group else {
+                    return invalid(format!("{place}: группа темы — список"));
+                };
+                let words: Vec<String> = entries.iter().map(|entry| text::lower(&clean(Some(entry), 40)).replace('ё', "е")).collect();
+                if words.is_empty() || words.iter().any(|word| word.chars().count() < 3 || !word.chars().all(|ch| ('а'..='я').contains(&ch))) {
+                    return invalid(format!("{place}: в группе темы нужны начала слов из трёх и больше русских букв"));
+                }
+                topic.push(words);
+            }
+            if topic.is_empty() {
+                return invalid(format!("{place}: нет темы"));
+            }
+            stances.push(DialogueStance { id, about: clean(item.get("about"), 200), topic, reply });
+        }
+        result.push((dialogue_id.clone(), stances));
+    }
+    Ok(result)
+}
+
 /// Путь каталога диалогов от корня репозитория.
 pub const DIALOGUES_FILE: &str = "data/campaign-dialogues-v1.json";
 
 /// Разбор и проверка каталога диалогов из текста (для тестов — сломанные копии).
 pub fn parse_dialogue_catalog(text: &str) -> ContentResult<Vec<Dialogue>> {
-    normalize_dialogues(&content::parse_json(DIALOGUES_FILE, text)?).map_err(|message| ContentError::new(DIALOGUES_FILE, message))
+    let raw = content::parse_json(DIALOGUES_FILE, text)?;
+    let dialogues = normalize_dialogues(&raw).map_err(|message| ContentError::new(DIALOGUES_FILE, message))?;
+    normalize_stances(&raw, &dialogues).map_err(|message| ContentError::new(DIALOGUES_FILE, message))?;
+    Ok(dialogues)
 }
 
 static RAW_DIALOGUE_CATALOG: LazyLock<ContentResult<Value>> = LazyLock::new(|| content::parse_json(DIALOGUES_FILE, DIALOGUES_SOURCE));
@@ -393,9 +474,25 @@ static PARSED: LazyLock<ContentResult<Vec<Dialogue>>> = LazyLock::new(|| {
     normalize_dialogues(raw).map_err(|message| ContentError::new(DIALOGUES_FILE, message))
 });
 
+static PARSED_STANCES: LazyLock<ContentResult<Vec<(String, Vec<DialogueStance>)>>> = LazyLock::new(|| {
+    let raw = RAW_DIALOGUE_CATALOG.as_ref().map_err(Clone::clone)?;
+    let dialogues = PARSED.as_ref().map_err(Clone::clone)?;
+    normalize_stances(raw, dialogues).map_err(|message| ContentError::new(DIALOGUES_FILE, message))
+});
+
 /// Проверка встроенного каталога диалогов (сервер зовёт её до приёма запросов).
 pub fn check_dialogue_catalog() -> ContentResult<()> {
-    PARSED.as_ref().map(|_| ()).map_err(Clone::clone)
+    PARSED.as_ref().map(|_| ()).map_err(Clone::clone)?;
+    PARSED_STANCES.as_ref().map(|_| ()).map_err(Clone::clone)
+}
+
+/// Позиция собеседника по теме реплики (`stances` каталога) в этой кампании:
+/// только у диалога её сценария. Первая позиция, тему которой задевает реплика.
+pub fn dialogue_stance_for(state: &Value, npc_id: &str, message: &str) -> Option<&'static DialogueStance> {
+    let dialogue = dialogue_for(state, Some(&Value::from(npc_id)))?;
+    let stances = PARSED_STANCES.as_ref().ok()?.iter().find(|(id, _)| *id == dialogue.id)?;
+    let words = folded_words(message);
+    stances.1.iter().find(|stance| stance.matches(&words))
 }
 
 /// Каталог диалогов (`data/campaign-dialogues-v1.json`). Данные поставляются

@@ -680,6 +680,51 @@ fn directly_addressed_actors<'a>(message: &str, state: Option<&'a Value>) -> Vec
         .collect()
 }
 
+/// Начало косвенной речи к собеседнику: «спрашиваю Ареса, …», «предлагаю
+/// Аресу …», «уточняю у маршала Ивары, …».
+fn indirect_address_opening() -> &'static Regex {
+    jre!(r"^(?:я\s+|мы\s+)?(?:спрашиваю|спрашиваем|спрошу|спросим|переспрашиваю|расспрашиваю|расспрашиваем|предлагаю|предлагаем|уточняю|уточняем|интересуюсь|интересуемся|узна(?:ю|ём|ем)|задаю\s+вопрос|обращаюсь|обращаемся)(?:\s+(?:у|к))?\s+(?=\p{L})", "iu")
+}
+
+/// Слово входит в имя, прозвище или должность собеседника.
+fn names_actor_word(actor: &Value, word: &str) -> bool {
+    social_aliases_for(actor).iter().any(|name| word_tokens(name).iter().any(|token| same_name_token(token, word)))
+}
+
+fn indirect_addressed<'a>(message: &str, state: Option<&'a Value>) -> Option<(&'a Value, String)> {
+    let message = normalized_str(message);
+    let opening = indirect_address_opening().find(&message).ok().flatten()?;
+    let rest = &message[opening.end()..];
+    // Собеседник назван первым словом после глагола; следующие слова, пока они
+    // из его имени или должности, — тоже обращение («маршала Ивары Тейн»).
+    let words: Vec<(usize, usize)> = jre!(r"\p{L}[\p{L}\p{M}-]*", "gu").find_iter(rest).filter_map(Result::ok).map(|found| (found.start(), found.end())).collect();
+    let (first_start, first_end) = *words.first()?;
+    if first_start != 0 {
+        return None;
+    }
+    let candidates = resolve_present(&rest[..first_end], state);
+    let [actor] = candidates.as_slice() else {
+        return None;
+    };
+    let actor: &'a Value = actor;
+    let mut end = first_end;
+    for &(start, word_end) in &words[1..] {
+        if !rest[end..start].chars().all(char::is_whitespace) || !names_actor_word(actor, &text::lower(&rest[start..word_end])) {
+            break;
+        }
+        end = word_end;
+    }
+    let utterance = rest[end..].trim_start_matches(|ch: char| ch.is_whitespace() || matches!(ch, ',' | ':' | ';' | '—' | '–' | '-')).trim().to_string();
+    (utterance.chars().any(char::is_alphabetic)).then_some((actor, utterance))
+}
+
+/// Косвенная речь к присутствующему собеседнику («спрашиваю Ареса, устроит ли
+/// его…», «предлагаю Аресу перемирие…»): `(id, слова после имени)`. Назван
+/// никто, несколько подходящих или после имени ничего нет — `None`.
+pub fn indirect_dialogue_speech(message: &str, visible_state: &Value) -> Option<(String, String)> {
+    indirect_addressed(message, Some(visible_state)).map(|(actor, utterance)| (js::s(actor.get("id")), utterance))
+}
+
 pub fn direct_dialogue_speech(message: &str, visible_state: &Value, selected_npc_id: &str) -> Option<(String, String)> {
     // Старое досье добавляло имя и роль. Сверяем имя с выбранным видимым NPC.
     let legacy_speech = (!selected_npc_id.is_empty() && message.starts_with("Обращаюсь к ")).then(|| present_social_actors(Some(visible_state))).and_then(|actors| {
@@ -790,7 +835,11 @@ pub fn parse_intent(message: Option<&Value>, player_id: Option<&Value>, visible_
     let social_skill = bounded_social_skill(classify_npc_social_check(&text_value), &text).or(if watched.is_empty() { None } else { Some("insight") });
     let free_action_kind = classify_free_action_text(&normalized_str(&operative));
     let addressed = directly_addressed_actors(&text, state);
-    let spoken = !addressed.is_empty() || text::test(explicit_npc_speech(), &text) || text::test(spoken_opening(), &text);
+    // Косвенная речь к названному присутствующему («спрашиваю Ареса, устроит
+    // ли…», «предлагаю Аресу перемирие…») — разговор с ним, а не действие
+    // (разбор 4 декабря 2026).
+    let indirect = if addressed.is_empty() { indirect_addressed(&text, state).map(|(actor, _)| actor) } else { None };
+    let spoken = !addressed.is_empty() || indirect.is_some() || text::test(explicit_npc_speech(), &text) || text::test(spoken_opening(), &text);
     // Цель в придаточном («…, чтобы осмотреть двор сверху») — не само действие.
     let main_clause = split(jre!(r",?\s+(?:чтобы|дабы)\s+", "u"), &operative).into_iter().next().unwrap_or_default();
     let patterns = intent_patterns();
@@ -893,6 +942,8 @@ pub fn parse_intent(message: Option<&Value>, player_id: Option<&Value>, visible_
     let social_targets: Vec<&Value> = if intent == "social" {
         if !addressed.is_empty() {
             addressed
+        } else if let Some(actor) = indirect {
+            vec![actor]
         } else if !watched.is_empty() {
             watched
         } else {

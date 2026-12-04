@@ -2486,8 +2486,13 @@ fn deterministic_free_action_narration(free_action: &Value, message: &str, event
             });
         }
     }
+    // Ответ о названном в заявке (`inquiry_detail`, разбор 4 декабря 2026):
+    // удача без находки — «ничего определённого», с находкой не по вопросу —
+    // сначала это, находка следом.
+    let inquiry_detail = text::trim(&js::s(free_action.get("inquiry_detail"))).to_string();
     if !roleplay_speech && !unconfirmed_passage && unconfirmed_free_action_disclosure(free_action, message, events) {
-        let mut parts = vec![free_action_unchanged_scene_narration(free_action, message, events, state)];
+        let lead = if inquiry_detail.is_empty() { free_action_unchanged_scene_narration(free_action, message, events, state) } else { inquiry_detail.clone() };
+        let mut parts = vec![lead];
         parts.extend(free_action_effect_text(events, state)?);
         parts.push(free_action_time_text(events));
         return Ok(parts.into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" "));
@@ -2560,6 +2565,9 @@ fn deterministic_free_action_narration(free_action: &Value, message: &str, event
     let discovered = !failed && events.iter().any(is_discovery_fact);
     if discovered && !effects.is_empty() {
         parts.clear();
+        if !inquiry_detail.is_empty() {
+            parts.push(inquiry_detail);
+        }
     }
     parts.extend(effects);
     let time = free_action_time_text(events);
@@ -3355,6 +3363,9 @@ impl GameOrchestrator {
         }
         if js::truthy(free_action.get("thorough_search")) {
             set(&mut player_intent, "thorough_search", str_value(js::string(free_action.get("thorough_search"))));
+        }
+        if js::truthy(free_action.get("inquiry_detail")) {
+            set(&mut player_intent, "inquiry_detail", str_value(text::head(&js::string(free_action.get("inquiry_detail")), 300)));
         }
         let in_combat = js::truthy(at(Some(&state), &["mechanics", "combat", "active"]));
         if !in_combat {
@@ -4338,6 +4349,29 @@ impl GameOrchestrator {
         }
         if request_kind != "action" {
             let non_action_state = campaign_state_for_viewer(Some(&authoritative_state), Some(&user), Some(&str_value(player_id.clone()))).map_err(projection_error)?.unwrap_or_else(|| json!({}));
+            // «Вспоминаю, зачем Арес позвал нас» в режиме «Вопрос» — тот же ответ
+            // из памяти, что в поле действия (`request_reading::recollection_answer`),
+            // а не предпросмотр проверки (разбор 4 декабря 2026).
+            let recollection = (request_kind == "question" && self.campaign_recall && head.question_check_id.is_empty() && head.question_proposal_id.is_empty())
+                .then(|| request_reading::recollection_answer(&authoritative_state, &non_action_state, &player_id, &raw_message))
+                .flatten();
+            if let Some(answer) = recollection {
+                return Ok(obj(vec![
+                    ("narration", Some(str_value(answer))),
+                    ("effects", Some(empty_effects())),
+                    ("provider", Some(str_value(question_answers::QUESTION_PROVIDER))),
+                    ("model", Some(str_value("recollection"))),
+                    ("turn_id", Some(str_value(turn_id.clone()))),
+                    ("engine_mode", Some(str_value("enforce"))),
+                    ("state_version", authoritative_state.get("state_version").cloned()),
+                    ("mechanics", Some(json!([]))),
+                    ("visible_state_changes", Some(json!([]))),
+                    ("authoritative_state", Some(non_action_state)),
+                    ("turn_consumed", Some(Value::Bool(false))),
+                    ("action_kind", Some(str_value("answer"))),
+                    ("request_kind", Some(str_value("question"))),
+                ]));
+            }
             return self.non_action_response(&campaign_id, &player_id, &request_kind, &raw_message, pending_clarification.as_ref(), &head.question_check_id, &head.question_proposal_id, &non_action_state, &turn_id, &viewer, &idempotency_key, started).await;
         }
         let constraints = constraints_of(&message);
@@ -4802,7 +4836,9 @@ impl GameOrchestrator {
             && !matches!(promise, PromiseReading::Several(_))
         {
             let nearby_npc_id = nearby_social_npc_id(&message, &visible_state);
-            let performance = text::test(performance_pattern(), &message);
+            // «Поднимаю кубок к окну и смотрю, нет ли в вине осадка» — осмотр
+            // с целью, а не тост (разбор 4 декабря 2026).
+            let performance = text::test(performance_pattern(), &message) && !sk_agents::nearest_check::inquiry_goal(&message);
             if !nearby_npc_id.is_empty() && !performance {
                 intent = with(&intent, json!({ "intent": "social", "targets": [nearby_npc_id], "missing_information": [], "requires_clarification": false }));
             } else if !js::is_true(intent.get("roleplay_speech")) && performance && !acts_beyond_speech(&message) {
@@ -5575,6 +5611,9 @@ impl GameOrchestrator {
         if js::truthy(committed.get("outcome_detail")) {
             set(&mut player_intent, "outcome_detail", str_value(text::head(&js::string(committed.get("outcome_detail")), 300)));
         }
+        if js::truthy(committed.get("inquiry_detail")) {
+            set(&mut player_intent, "inquiry_detail", str_value(text::head(&js::string(committed.get("inquiry_detail")), 300)));
+        }
         if js::truthy(committed.get("thorough_search")) {
             set(&mut player_intent, "thorough_search", str_value(js::string(committed.get("thorough_search"))));
         }
@@ -5830,9 +5869,18 @@ impl GameOrchestrator {
         } else if thorough.is_none() && record_request.is_some() {
             format!("{hero_name} тратит время на осмотр, но ничего не находит.")
         } else {
-            narrator_failure_detail_for(&skill, thorough.as_ref(), &details.failure_detail, Some(&str_value(hero_name)))
+            narrator_failure_detail_for(&skill, thorough.as_ref(), &details.failure_detail, Some(&str_value(hero_name.clone())))
         };
         let mut committed = committed;
+        // Удача без находки, а о названном в заявке данных нет: так и сказать
+        // (разбор 4 декабря 2026), а не «нового это не приносит».
+        let nothing_found = sk_agents::nearest_check::inquiry_question(message)
+            .filter(|_| succeeded && discovery_skill && outcome_detail.is_empty())
+            .map(|question| sk_agents::nearest_check::inquiry_nothing_text(&hero_name, &question));
+        let without_discovery = |committed: Value| match &nothing_found {
+            Some(text) => with(&committed, json!({ "outcome_detail": text })),
+            None => committed,
+        };
         if !outcome_detail.is_empty() {
             committed = with(&committed, json!({ "outcome_detail": outcome_detail }));
         }
@@ -5863,7 +5911,7 @@ impl GameOrchestrator {
             };
             let commands: Vec<Value> = found.iter().enumerate().map(|(index, command)| with(command, json!({ "campaign_id": campaign_id, "command_id": format!("{discovery_key}:{}", index + 1) }))).collect();
             if commands.is_empty() {
-                return Ok(committed);
+                return Ok(without_discovery(committed));
             }
             let director_context = with(rules_context, json!({ "isDirector": true }));
             let outcome = self
@@ -5883,9 +5931,19 @@ impl GameOrchestrator {
                 }
             }
         }
-        let Some(discovery) = discovery_commit else { return Ok(committed) };
+        let Some(discovery) = discovery_commit else { return Ok(without_discovery(committed)) };
         let mut events = list(committed.get("events")).to_vec();
         events.extend(list(discovery.get("events")).iter().cloned());
+        // Исход говорит о названном (разбор 4 декабря 2026): «осматриваю печати —
+        // их вскрывали?» получил улику о воротах заставы и ни слова о печатях.
+        // Находка не отвечает на вопрос заявки — сначала об этом, словами
+        // ведущего и без новых фактов, потом находка как попутная.
+        let found = discovery_detail_texts(list(discovery.get("events")));
+        let inquiry = succeeded.then(|| sk_agents::nearest_check::unanswered_inquiry_detail(&hero_name, message, &found)).flatten();
+        let committed = match inquiry {
+            Some(detail) => with(&committed, json!({ "inquiry_detail": detail })),
+            None => committed,
+        };
         Ok(with(&committed, obj(vec![("state", discovery.get("state").cloned()), ("state_version", discovery.get("state_version").cloned()), ("events", Some(Value::Array(events)))])))
     }
 

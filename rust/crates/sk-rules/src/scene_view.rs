@@ -303,10 +303,14 @@ fn visible_to_party(entry: &Value) -> bool {
 }
 
 /// Вопрос начинается обращением к присутствующему собеседнику («Ваше
-/// величество, …», «Орен, …»): `id` этого NPC
-/// (`intent_parser::direct_dialogue_speech`), если отряд его видит.
+/// величество, …», «Орен, …») или косвенной речью к нему («спрашиваю Ареса,
+/// …», «уточняю у маршала Ивары, …»): `id` этого NPC
+/// (`intent_parser::direct_dialogue_speech`, `indirect_dialogue_speech`), если
+/// отряд его видит.
 pub fn addressed_partner_id(message: &str, visible_state: &Value) -> Option<String> {
-    let (npc_id, utterance) = sk_story::intent_parser::direct_dialogue_speech(message, visible_state, "")?;
+    // Косвенная речь — тоже обращение: «Спрашиваю Ареса, устроит ли его…»
+    // (разбор 4 декабря 2026).
+    let (npc_id, utterance) = sk_story::intent_parser::direct_dialogue_speech(message, visible_state, "").or_else(|| sk_story::intent_parser::indirect_dialogue_speech(message, visible_state))?;
     if npc_id.is_empty() || text::trim(&utterance).is_empty() {
         return None;
     }

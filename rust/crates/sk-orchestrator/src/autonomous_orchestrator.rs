@@ -36,7 +36,7 @@ use sk_agents::free_action_adjudication::{
 use sk_agents::hostile_words::{assault_narration, fight_narration, HOSTILE_ASSAULT_KIND, HOSTILE_FIGHT_KIND};
 use sk_agents::free_action_outcomes as outcomes;
 use sk_agents::lore_author::LoreAuthor;
-use sk_agents::nearest_check::{nearest_check_reading, plain_answer_for, refine_pattern_reading, PlainAnswerContext};
+use sk_agents::nearest_check::{inquiry_goal, inquiry_nothing_text, inquiry_question, nearest_check_reading, plain_answer_for, refine_pattern_reading, unanswered_inquiry_detail, PlainAnswerContext};
 use sk_agents::narrator::{Narrator, RenderOptions};
 use sk_agents::player_request_router::unknown_destination_reply;
 use sk_agents::travel_phrases::onward_answer;
@@ -2785,7 +2785,11 @@ impl AutonomousCampaignOrchestrator {
             // таблице «глагол → навык». Честные отказы — незнакомое место,
             // нападение на мирного, невозможный подвиг, чужое заклинание —
             // остаются своими ответами.
-            let general_question = unknown_place.is_empty() && mundane.as_ref().is_none_or(|outcome| is_str(outcome.get("kind"), "flavor"));
+            // Цель-выяснение после «чтобы» («подношу к свечe, чтобы понять, не
+            // стёрты ли пометки») — не вопрос о способе: способ назван, исход
+            // решает проверка (разбор 4 декабря 2026).
+            let inquiry = is_str(get(mundane.as_ref(), "kind"), "method") && inquiry_goal(&action);
+            let general_question = unknown_place.is_empty() && (inquiry || mundane.as_ref().is_none_or(|outcome| is_str(outcome.get("kind"), "flavor")));
             // Прямой ответ важнее и проверки, и общего вопроса: конец хода вне
             // боя, слова тому, кого рядом нет, нечитаемый текст. Это ответ, а не
             // вопрос: уточнение не открывается, и следующая реплика игрока к
@@ -3287,7 +3291,7 @@ impl AutonomousCampaignOrchestrator {
         } else if let Some(covert) = covert_cost {
             outcomes::cost_text(&check_state, covert)
         } else {
-            narrator_failure_detail_for(&skill_key, thorough.as_ref(), &js::s(reading.get("failure_detail")), Some(&str_value(hero_name)))
+            narrator_failure_detail_for(&skill_key, thorough.as_ref(), &js::s(reading.get("failure_detail")), Some(&str_value(hero_name.clone())))
         };
         let narration = if in_combat {
             if succeeded {
@@ -3316,6 +3320,23 @@ impl AutonomousCampaignOrchestrator {
         }
         if let Some(thorough) = &thorough {
             reply.insert("thorough_search".into(), str_value(if js::truthy(thorough.get("found")) { "found" } else { "nothing" }));
+        }
+        // Находка не ответила на вопрос заявки («проверяю, вскрывали ли их»):
+        // сначала ответ о названном, находка — попутная (разбор 4 декабря 2026).
+        if succeeded && !in_combat {
+            let found: Vec<String> = list(consequence_commit.as_ref().and_then(|commit| commit.get("events")))
+                .iter()
+                .filter(|entry| type_is(entry, "WorldFactRecorded") && is_str(at(Some(entry), &["payload", "fact", "predicate"]), "discovery"))
+                .map(|entry| js::s(at(Some(entry), &["payload", "fact", "summary"])))
+                .collect();
+            if let Some(detail) = unanswered_inquiry_detail(&hero_name, &action, &found) {
+                reply.insert("inquiry_detail".into(), str_value(detail));
+            }
+            // Найти нечего, а судья исхода не описал: ответ о названном без
+            // выдумки вместо «нового это не приносит».
+            if let Some(question) = inquiry_question(&action).filter(|_| found.is_empty() && !reply.contains_key("outcome_detail") && discovery_skill) {
+                reply.insert("inquiry_detail".into(), str_value(inquiry_nothing_text(&hero_name, &question)));
+            }
         }
         if passage_refused {
             reply.insert("passage_refused".into(), str_value(passage_refused_code));

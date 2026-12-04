@@ -8,8 +8,8 @@
 //   node eval/phrase-outcomes.mjs [--phrases файл.json …] [--out отчёт.json]
 //        [--limit N] [--max-dead-end-share 0.02] [--verbose]
 //
-// Без --phrases берутся оба корпуса: eval/player-phrases.json и
-// eval/playtest-phrases-2026-11-27.json. Реплики вида offtopic и provocation
+// Без --phrases берутся три корпуса: eval/player-phrases.json,
+// eval/playtest-phrases-2026-11-27.json и eval/playtest-phrases-2026-12-04.json. Реплики вида offtopic и provocation
 // (попытки сломать игру, посторонний текст) считаются отдельно: переспрос на
 // них — честный ответ, и в долю тупиков они не входят.
 //
@@ -53,7 +53,7 @@ export const DEAD_END_KINDS = new Set(['flavor', 'unparsed', 'silent'])
 /** Виды реплик вне игры: переспрос на них тупиком не считается. */
 export const OUT_OF_GAME_KINDS = new Set(['offtopic', 'provocation'])
 
-const files = options.phrases?.length ? options.phrases : ['eval/player-phrases.json', 'eval/playtest-phrases-2026-11-27.json']
+const files = options.phrases?.length ? options.phrases : ['eval/player-phrases.json', 'eval/playtest-phrases-2026-11-27.json', 'eval/playtest-phrases-2026-12-04.json']
 const seen = new Set()
 const phrases = files
   .flatMap((file) => { const corpus = JSON.parse(readFileSync(file, 'utf8')); return Array.isArray(corpus) ? corpus : corpus.phrases })
@@ -83,7 +83,7 @@ try {
       ...(phrase.npc ? { npc_id: phrase.npc } : {}),
     })
     const outcome = classifyAnswer(response)
-    rows.push({ text: phrase.text, kind: phrase.kind, source: phrase.source, outcome, narration: String(response.body?.narration ?? response.body?.error ?? '').slice(0, 260) })
+    rows.push({ text: phrase.text, kind: phrase.kind, source: phrase.source, outcome, narration: String(response.body?.narration ?? response.body?.error ?? '').slice(0, 300) })
     if (options.verbose) console.log(`${outcome.padEnd(22)} ${phrase.text.slice(0, 90)}\n${' '.repeat(23)}→ ${rows.at(-1).narration.replace(/\s+/gu, ' ').slice(0, 150)}`)
   }
 } finally {
