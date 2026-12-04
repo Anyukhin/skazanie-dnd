@@ -126,12 +126,26 @@ export function LootCellMarker({ container, ghost, fallen, selected, onSelect }:
   onSelect?: (containerId: string) => void
 }) {
   const kind = container?.kind ?? ghost?.kind ?? 'corpse'
+  // Взятая часть добычи вспыхивает на метке у всех за столом: число вещей
+  // приходит из проекции сервера, а не из своего нажатия.
+  const count = container?.item_count
+  const previousCount = useRef(count)
+  const [taken, setTaken] = useState(0)
+  useEffect(() => {
+    if (previousCount.current != null && count != null && count < previousCount.current) setTaken((value) => value + 1)
+    previousCount.current = count
+  }, [count])
+  useEffect(() => {
+    if (!taken) return
+    const timer = window.setTimeout(() => setTaken(0), 700)
+    return () => window.clearTimeout(timer)
+  }, [taken])
   const title = container
     ? `${container.name}: ${itemCountLabel(container.item_count)}${container.can_inspect ? '' : ' · надо подойти вплотную'}`
     : ghost
       ? `${ghost.name}: уже забрал ${ghost.takenBy}`
       : ''
-  return <span className={`loot-cell-mark kind-${kind}${ghost && !container ? ' spent' : ''}${selected ? ' selected' : ''}`}>
+  return <span className={`loot-cell-mark kind-${kind}${ghost && !container ? ' spent' : ''}${selected ? ' selected' : ''}${taken ? ' taken' : ''}`}>
     {fallen && <span
       className="fallen-token"
       aria-hidden="true"

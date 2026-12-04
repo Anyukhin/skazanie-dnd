@@ -162,6 +162,11 @@ export type ActorModel = Group & {
   modelHeight: number
   /** Суставы процедурной фигуры обновляются в свободной стойке. */
   animatedIdle?: boolean
+  /**
+   * Есть ли у фигурки цикл ходьбы (клип GLB или суставы процедурной).
+   * `false` — GLB без клипа: доска сама покачивает её на каждом шаге.
+   */
+  walkCycle?: boolean
   /** Последнее явно установленное снаряжение; у legacy-модели может быть undefined. */
   equipment?: ActorEquipment
   appearance?: ActorAppearance
@@ -1970,6 +1975,7 @@ function addProceduralMethods(model: ActorModel, rig: Rig, authoredPose?: (pose:
   }
   model.idle = (progress = 0) => setPose('idle', progress - Math.floor(progress))
   model.walk = (progress = 0) => setPose('walk', progress - Math.floor(progress))
+  model.walkCycle = true
   model.attack = (progress = 0) => setPose('attack', progress)
   model.rangedAttack = (progress = 0) => setPose('ranged-attack', progress)
   model.cast = (progress = 0) => setPose('cast', progress)
@@ -2255,6 +2261,8 @@ async function createGlbModel(input: NormalizedActorModelInput, entry: ActorMode
     const aimPose = createGlbAimPose(root)
     const attackPose = createGlbAttackPose(root)
     model = decorateModel(root, input, entry, 'glb', targetHeight, motion, mixer, actions, equipmentController, aimPose, attackPose, loadoutController, styledActions)
+    // Без клипа ходьбы доска покачивает фигурку сама (`walkCycle`).
+    model.walkCycle = Boolean(actions?.has('walk'))
     if (calibrationAction) { model.setPose('idle', 0); model.update(.001) }
     applyDwarfHeroProportions(root, input, entry)
     return model

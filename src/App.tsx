@@ -18,6 +18,7 @@ import {
   REPUTATION_TIER_LABELS, UI_SCALE_PRESETS, battleEventText, canonicalLocationKey, clampUiScale, damageTypeLabel,
   hasHeroPortrait, heroFaceMode, heroFaceStyle, locationsMatch, useDialogEscape,
 } from './app-shared'
+import { ActionRefusal, useActionAnchor, useRefusalPlacement } from './ActionRefusal'
 import { combatTurnActive, currentTurnActorId, currentTurnActorIds } from './game-session-state.mjs'
 import { AdminView, AgentInteractionCard, CampaignModal, ChatPanel, JournalView, SettingsView } from './AppViews'
 import { CombatTurnClock, DungeonMap, heroStatusFor, heroStatusSummary, type HeroStatus } from './DungeonMap'
@@ -893,6 +894,9 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
   const checkRollInFlightRef = useRef<string | null>(null)
   const [checkRollBusy, setCheckRollBusy] = useState(false)
   const reducedMotion = systemPrefersReducedMotion()
+  // Отказ команды — у места действия, если игрок только что нажал на поле.
+  const actionAnchor = useActionAnchor()
+  const refusalAnchor = useRefusalPlacement(tacticalError, actionAnchor)
   const clearCheckDiceTimer = useCallback(() => {
     if (checkDiceTimerRef.current !== null) window.clearTimeout(checkDiceTimerRef.current)
     checkDiceTimerRef.current = null
@@ -2059,8 +2063,9 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
         { text: characterCreationError },
         { text: joinError },
         { text: lifecycleError },
-        { text: tacticalError, onDismiss: clearTacticalError },
+        { text: refusalAnchor ? null : tacticalError, onDismiss: clearTacticalError },
       ]} />
+      <ActionRefusal text={tacticalError} anchor={refusalAnchor} onDismiss={clearTacticalError} />
       {selectedMerchant && <MerchantScreen key={merchantContext + selectedMerchant.id} merchant={selectedMerchant} player={activePlayer} sceneLocation={state.scene.location} stateVersion={state.state_version ?? 0} view={merchantView} narration={merchantNarration} busy={merchantBusy} error={merchantError} onLoad={loadMerchant} onBargain={bargainWithMerchant} onBuy={buyFromMerchant} onSell={sellToMerchant} onAppraise={appraiseWithMerchant} onService={purchaseMerchantService} onClose={() => setMerchantSelection(null)} />}
       {inviteOpen && <InviteModal code={state.sessionCode} onClose={() => setInviteOpen(false)} />}
       {mapImportOpen && canManageLifecycle && <MapImportModal

@@ -1101,11 +1101,25 @@ function animatedHingeOf(parent: THREE.Object3D | null | undefined) {
   return hinge
 }
 
+/**
+ * Петля крышки предмета-контейнера, если у модели она есть: доска
+ * откидывает её по смене состояния (`src/scene-swings.ts`). Угол открытой
+ * крышки — `CONTAINER_LID_OPEN_X`.
+ */
+export function containerLidOf(object: THREE.Object3D | null | undefined): THREE.Object3D | undefined {
+  return animatedHingeOf(object)
+}
+
+export const CONTAINER_LID_OPEN_X = -Math.PI / 2
+
 function applyContainerState(parent: THREE.Group, kind: string, state: string) {
   if (kind !== 'chest' && kind !== 'sarcophagus') return
   const hinge = animatedHingeOf(parent)
   if (!hinge) return
-  hinge.rotation.x = openContainerState(state) ? -Math.PI / 2 : 0
+  hinge.rotation.x = openContainerState(state) ? CONTAINER_LID_OPEN_X : 0
+  // Крышка остаётся отдельным узлом и не сливается в общий экземплярный меш
+  // (`batchEnvironmentMeshes`): доска откидывает её при смене состояния.
+  hinge.userData.animated = true
   parent.userData.containerVisualState = openContainerState(state) ? 'open' : 'closed'
 }
 

@@ -938,3 +938,50 @@ test('сцена без window не ждёт набор местности и р
   assert.equal(scene.group.getObjectByName('landscape-rocks').userData.rockSource, 'procedural')
   scene.dispose()
 })
+
+test('подвижная створка (Д3) на петле совпадает со статичной в обоих положениях', () => {
+  const box = (object) => { let root = object; while (root.parent) root = root.parent; root.updateMatrixWorld(true); return new THREE.Box3().setFromObject(object) }
+  const near = (left, right) => left.min.distanceTo(right.min) < .03 && left.max.distanceTo(right.max) < .03
+  // Открытая статичная створка чуть уже закрытой (0,52 против 0,58): сравниваем середину.
+  const sameCenter = (left, right) => left.getCenter(new THREE.Vector3()).distanceTo(right.getCenter(new THREE.Vector3())) < .04
+  for (const dir of ['e', 's']) {
+    const revealed = dir === 'e' ? [{ x: 1, y: 1 }, { x: 2, y: 1 }] : [{ x: 1, y: 1 }, { x: 1, y: 2 }]
+    for (const state of ['closed', 'open']) {
+      const staticMap = mapOf({ revealed })
+      setDoor(staticMap, { id: 'door-live', x: 1, y: 1, dir, state })
+      const plain = scene3d.createBoard3DScene(staticMap)
+      const live = scene3d.createBoard3DScene(staticMap, { liveDoors: new Set(['door-live']) })
+      const staticLeaf = objectsNamed(plain.group, `door-leaf:1,1,${dir}:${state}`)[0]
+      const pivot = live.group.getObjectByName('door-swing:door-live')
+      assert.ok(staticLeaf && pivot, `${dir}/${state}`)
+      assert.equal(objectsNamed(live.group, `door-leaf:1,1,${dir}:${state}`).length, 0, 'статичной створки рядом нет')
+      const swing = pivot.getObjectByName('door-swing-leaf')
+      assert.equal(swing.userData.animated, true)
+      assert.ok((state === 'closed' ? near : sameCenter)(box(swing), box(staticLeaf)), `${dir}/${state}: живая створка там же, где статичная`)
+      // Поворот к другому положению приводит створку туда, где стоит статичная другого состояния.
+      const otherMap = mapOf({ revealed })
+      setDoor(otherMap, { id: 'door-live', x: 1, y: 1, dir, state: state === 'open' ? 'closed' : 'open' })
+      const other = scene3d.createBoard3DScene(otherMap)
+      swing.rotation.y = state === 'open' ? 0 : swing.userData.openYaw
+      assert.ok(sameCenter(box(swing), box(objectsNamed(other.group, `door-leaf:1,1,${dir}:${state === 'open' ? 'closed' : 'open'}`)[0])), `${dir}: поворот ${state} → другое положение`)
+      plain.dispose(); live.dispose(); other.dispose()
+    }
+  }
+})
+
+test('крышка сундука (Д3) — отдельный узел вне общего меша: доска откидывает её по смене состояния', async () => {
+  const props3d = await build.load('src/board3d-props.ts')
+  for (const state of ['closed', 'open']) {
+    const map = mapOf({ revealed: [{ x: 1, y: 1 }] })
+    addProp(map, { id: 'chest-a', assetId: 'chest', x: 1.5, y: 1.5, footprint: [{ x: 1, y: 1 }], state })
+    const scene = scene3d.createBoard3DScene(map)
+    const lid = props3d.containerLidOf(scene.group.getObjectByName('prop:chest-a'))
+    assert.ok(lid, state)
+    assert.equal(lid.userData.animated, true)
+    assert.equal(lid.rotation.x, state === 'open' ? props3d.CONTAINER_LID_OPEN_X : 0)
+    let meshes = 0
+    lid.traverse((object) => { if (object.isMesh) meshes += 1 })
+    assert.ok(meshes > 0, 'крышка не слита в экземплярный меш')
+    scene.dispose()
+  }
+})

@@ -6,6 +6,8 @@ import { actorFootprintSize, actorPresentationCenter, actorPresentationSize, boa
 import { cellAt, revealedAt } from './tactical-map-client'
 import { DEFAULT_BOARD_PALETTE, boardPaletteFrom, drawBoardEffects, drawBoardOverlay, type BoardScene } from './board-render'
 import { moveDifficultPath, moveReachFill, moveReachOutline, moveRoutePath } from './move-preview'
+import { doorSwingChanges, lidSwingChanges, liveSwings, propHasLid, stateSnapshot, swingDuration, swingOpenness, type ActiveSwing } from './scene-swings'
+import { cameraFollowAllowed, catchUpDurationMs, moveRoutePoints, moveStepFrame, walkerNearFrameEdge } from './move-steps'
 import { COMBAT_ANIMATION_QUEUE_LIMIT, combatAnimationCuesFromBattleLog, combatAnimationCuesFromEvents, combatAnimationUsesReducedMotion, shouldDeferDefeat, attackOutcome, strikeImpactProgress, strikeMotionProgress, strikeUsesProjectile, type CombatAnimationCue, type SpellAnimationCue } from './combat-animation'
 import { createSpellEffectRenderer, isSpellAnimationCue, persistentSpellLayers, systemPrefersReducedMotion, type SpellEffectActor, type SpellEffectRenderInput } from './spell-effects'
 import { createCombatEffect3D } from './board3d-effects'
@@ -15,6 +17,7 @@ import { createCombatMarker } from './astohan-combat-markers'
 import { createPersistentSpellEffect3D, createSpellEffect3D } from './board3d-spell-effects'
 import { createBurningGround3D } from './board3d-terrain-marks'
 import { BOARD3D_WALL_HEIGHT, createBoard3DScene, nearestPropPickTarget } from './board3d-scene'
+import { CONTAINER_LID_OPEN_X, containerLidOf } from './board3d-props'
 import { combatAudioSpatialFromScreen } from './combat-audio'
 import { stepAudioKeyForCell } from './action-audio'
 import type { Board3DRoofMode } from './board3d-roofs'
@@ -220,12 +223,7 @@ type MoveCue = Extract<CombatAnimationCue, { kind: 'move' }>
  * приходила раньше и стояла в позе ходьбы. Соседние дубли схлопываются.
  */
 export function moveRoute(cue: Pick<MoveCue, 'from' | 'to' | 'path'>): Array<{ x: number; y: number }> {
-  const route = [cue.from]
-  for (const step of [...cue.path, cue.to]) {
-    const last = route[route.length - 1]
-    if (last.x !== step.x || last.y !== step.y) route.push(step)
-  }
-  return route
+  return moveRoutePoints(cue)
 }
 
 /** Шагов цикла ходьбы на клетку: клип не растягивается на весь путь. */
@@ -561,10 +559,67 @@ export default function TacticalBoard3D(props: Props) {
     // Ручное управление не отбирается: цель сбрасывается, как только игрок
     // сам двигает камеру.
     let cameraGoal: THREE.Vector3 | null = null
+    // Когда игрок последний раз сам вёл камеру и ведёт ли сейчас: показ хода
+    // после этого её не трогает (`cameraFollowAllowed`).
+    let lastUserCameraAt: number | null = null
+    let userCameraActive = false
+    // Створки и крышки в движении — по смене проекции сервера (`src/scene-swings.ts`).
+    let swings: ActiveSwing[] = []
+    let swingScene = ''
+    let previousDoorStates: Map<string, string> | null = null
+    let previousLidStates: Map<string, string> | null = null
+    const swingTargets = new Map<string, THREE.Object3D>()
+    const swingTarget = (name: string) => {
+      const root = terrain?.group
+      if (!root) return undefined
+      const cached = swingTargets.get(name)
+      // Подгрузка моделей пересобирает часть сцены: узел ищется заново, если
+      // прежний уже отцеплен от неё.
+      let attached = false
+      for (let node: THREE.Object3D | null = cached ?? null; node; node = node.parent) if (node === root) { attached = true; break }
+      if (cached && attached) return cached
+      const found = root.getObjectByName(name)
+      if (found) swingTargets.set(name, found)
+      else swingTargets.delete(name)
+      return found
+    }
+    const noteSceneSwings = (map: TacticalMap) => {
+      const scene = `${map.locationId ?? ''}:${map.levelIndex ?? 0}`
+      const sameScene = scene === swingScene
+      swingScene = scene
+      const doors = sameScene ? doorSwingChanges(previousDoorStates, map.doors) : []
+      const lids = sameScene ? lidSwingChanges(previousLidStates, map.props) : []
+      previousDoorStates = stateSnapshot(map.doors)
+      previousLidStates = stateSnapshot(map.props.filter(propHasLid))
+      const now = performance.now()
+      swings = liveSwings(swings, now)
+      if (latest.current.animationsEnabled === false || systemPrefersReducedMotion() || latest.current.lab) return
+      swings = [
+        ...swings.filter((swing) => !doors.some((change) => change.id === swing.id) && !lids.some((change) => change.id === swing.id)),
+        ...doors.map((change) => ({ ...change, kind: 'door' as const, startedAt: now })),
+        ...lids.map((change) => ({ ...change, kind: 'lid' as const, startedAt: now })),
+      ]
+    }
+    const updateSwings = (now: number) => {
+      if (!swings.length) return
+      for (const swing of swings) {
+        const openness = swingOpenness(swing, (now - swing.startedAt) / swingDuration(swing.kind))
+        if (swing.kind === 'door') {
+          const leaf = swingTarget(`door-swing:${swing.id}`)?.getObjectByName('door-swing-leaf')
+          if (leaf) leaf.rotation.y = Number(leaf.userData.openYaw ?? 0) * openness
+        } else {
+          const lid = containerLidOf(swingTarget(`prop:${swing.id}`))
+          if (lid) lid.rotation.x = CONTAINER_LID_OPEN_X * openness
+        }
+      }
+      swings = liveSwings(swings, now)
+      if (!swings.length) swingTargets.clear()
+    }
     let shakeUntil = 0
     let shakeStrength = 0
     const SHAKE_MS = 280
     const followCue = (cue: CombatAnimationCue) => {
+      if (!cameraFollowAllowed(performance.now(), lastUserCameraAt, userCameraActive)) return
       const focusId = cue.kind === 'strike' || cue.kind === 'impact' || cue.kind === 'death'
         ? ('targetId' in cue && cue.targetId ? cue.targetId : 'actorId' in cue ? cue.actorId : '')
         : 'actorId' in cue ? cue.actorId : ''
@@ -1096,7 +1151,10 @@ export default function TacticalBoard3D(props: Props) {
       const fixedProgress = current.lab?.cueProgress
       if (!active && pending.length && current.map) {
         if (current.lab && !labActorsReady()) return
-        const cue = cueForQuality(pending.shift()!, settings.current.quality)
+        const queued = pending.shift()!
+        // Хвост очереди (автоход нескольких врагов) догоняет игру ускорением.
+        const backlogMs = pending.reduce((sum, entry) => sum + Math.max(0, entry.durationMs), 0)
+        const cue = cueForQuality(current.lab ? queued : { ...queued, durationMs: catchUpDurationMs(queued.durationMs, backlogMs) } as CombatAnimationCue, settings.current.quality)
         const cueReducedMotion = combatAnimationUsesReducedMotion(cue)
         const audioActor = cue.kind === 'strike'
           ? current.animationActors?.find((actor) => actor.id === cue.actorId)
@@ -1170,19 +1228,35 @@ export default function TacticalBoard3D(props: Props) {
       if (!reduced && cue.kind === 'move' && view && current.map) {
         const route = moveRoute(cue)
         if (route.length < 2) route.push(route[0])
-        const travel = progress * (route.length - 1)
-        walkPhase = (travel * WALK_CYCLES_PER_CELL) % 1
-        const index = Math.min(route.length - 2, Math.floor(travel))
-        const from = route[index], to = route[index + 1]
-        const x = from.x + (to.x - from.x) * (travel - index), y = from.y + (to.y - from.y) * (travel - index)
+        // Клетка за клеткой по маршруту сервера, с толчком шага внутри клетки;
+        // шаг звука стоит на середине перехода (`moveStepFrame`).
+        const step = moveStepFrame(route, progress)
+        walkPhase = (step.travel * WALK_CYCLES_PER_CELL) % 1
+        const from = route[step.segment], to = route[step.segment + 1] ?? from
+        const { x, y } = step
+        const along = Math.abs(to.x - from.x) + Math.abs(to.y - from.y) > 0
+          ? Math.min(1, Math.hypot(x - from.x, y - from.y) / Math.hypot(to.x - from.x, to.y - from.y)) : 1
         const actor = actorAt(cue.actorId)
-        view.root.visible = revealedAt(current.map, Math.floor(x), Math.floor(y))
+        view.root.visible = revealedAt(current.map, Math.round(x), Math.round(y))
           && (!actor || actorPresentationSize(current.map, actor, { x, y }) === actorFootprintSize(actor))
         const center = actor ? actorPresentationCenter(current.map, actor, { x, y }) : { x: x + .5, y: y + .5 }
         const fromHeight = actor ? actorGround(current.map, actor, { ...actor, ...from }) : terrainHeightAt(current.map, from.x, from.y)
         const toHeight = actor ? actorGround(current.map, actor, { ...actor, ...to }) : terrainHeightAt(current.map, to.x, to.y)
-        view.root.position.set(center.x, fromHeight + (toHeight - fromHeight) * (travel - index), center.y)
-        if (to.x !== from.x || to.y !== from.y) face(view.root, Math.atan2(to.x - from.x, to.y - from.y))
+        // Фигурка без клипа ходьбы приподнимается на каждом шаге — иначе она
+        // скользила бы в стойке.
+        const bob = view.model.walkCycle === false ? step.lift * .045 : 0
+        view.root.position.set(center.x, fromHeight + (toHeight - fromHeight) * along + bob, center.y)
+        if (step.heading != null) face(view.root, step.heading)
+        // Камера ведёт идущего, когда он подходит к краю кадра, но не спорит с
+        // игроком, который сам двигает камеру.
+        if (fixedProgress == null && current.animationsEnabled !== false
+          && cameraFollowAllowed(now, lastUserCameraAt, userCameraActive)) {
+          const ahead = new THREE.Vector3(view.root.position.x, controls.target.y, view.root.position.z)
+          if (walkerNearFrameEdge(ahead.clone().project(camera))) {
+            const end = actor ? actorPresentationCenter(current.map, actor, cue.to) : { x: cue.to.x + .5, y: cue.to.y + .5 }
+            cameraGoal = new THREE.Vector3((ahead.x + end.x) / 2, controls.target.y, (ahead.z + end.y) / 2)
+          }
+        }
       } else if (cue.kind === 'channel' && cue.channelType === 'teleport' && view && current.map) {
         const position = reduced || visualPhase >= .6 ? cue.position : cue.from
         view.root.visible = Boolean(position && (reduced || visualPhase < .4 || visualPhase >= .6) && revealedAt(current.map, position.x, position.y))
@@ -1352,6 +1426,7 @@ export default function TacticalBoard3D(props: Props) {
         }
         if (previousTime && now - previousTime < 250) frameSamples.push(now - previousTime)
         previousTime = now
+        updateSwings(now)
         if (cameraGoal) {
           // Плавный подъезд: каждый кадр — доля оставшегося пути.
           const step = new THREE.Vector3(cameraGoal.x - controls.target.x, 0, cameraGoal.z - controls.target.z)
@@ -1437,7 +1512,7 @@ export default function TacticalBoard3D(props: Props) {
              fpsEnabled: fpsEnabled.current,
              active: active != null,
              pending: pending.length,
-             cameraGoal: cameraGoal != null,
+             cameraGoal: cameraGoal != null || swings.length > 0,
              shakeUntil,
              now,
              labBenchmark: Boolean(lab?.benchmark && lab?.continuous !== false),
@@ -1461,7 +1536,7 @@ export default function TacticalBoard3D(props: Props) {
           fpsEnabled: fpsEnabled.current,
           active: active != null,
           pending: pending.length,
-          cameraGoal: cameraGoal != null,
+          cameraGoal: cameraGoal != null || swings.length > 0,
           shakeUntil,
           now,
           labBenchmark: Boolean(lab?.benchmark && lab?.continuous !== false),
@@ -1524,6 +1599,9 @@ export default function TacticalBoard3D(props: Props) {
       if (contentChanged) diagnostics.contentChanged += 1
       lastMap = map
       const mapChanged = terrainSignature !== signatures.staticKey
+      // Дверь и сундук сравниваются до пересборки: подвижной створке нужен
+      // свой узел в новой сцене.
+      if (mapChanged) noteSceneSwings(map)
       const styleChanged = terrainStyle !== style
       const backdropChanged = lastBackdropStyle !== settings.current.backdropStyle
       // Смена качества эффекта не требует пересборки неподвижного окружения.
@@ -1574,7 +1652,7 @@ export default function TacticalBoard3D(props: Props) {
           }
         }
         if (mapChanged || styleChanged) {
-          terrain = createBoard3DScene(map, { palette, lighting: current.lighting, pointLightShadows: profile.pointLightShadows, roofMode: settings.current.roofMode, backdropStyle: settings.current.backdropStyle, artUrl: current.artUrl, artMode: current.artMode, artOverlayOpacity: pipeline.active ? BOARD3D_LIGHTING.linearArtOverlayOpacity : undefined, landscapeDetail: profile.detail, darkness, floorParallax: profile.detail !== 'minimal', floorRelief: profile.floorRelief, grassStyle: profile.grassStyle, onReady: invalidate })
+          terrain = createBoard3DScene(map, { liveDoors: new Set(swings.filter((swing) => swing.kind === 'door').map((swing) => swing.id)), palette, lighting: current.lighting, pointLightShadows: profile.pointLightShadows, roofMode: settings.current.roofMode, backdropStyle: settings.current.backdropStyle, artUrl: current.artUrl, artMode: current.artMode, artOverlayOpacity: pipeline.active ? BOARD3D_LIGHTING.linearArtOverlayOpacity : undefined, landscapeDetail: profile.detail, darkness, floorParallax: profile.detail !== 'minimal', floorRelief: profile.floorRelief, grassStyle: profile.grassStyle, onReady: invalidate })
           diagnostics.created += 1
           diagnostics.rebuilds += 1
           diagnostics.rebuildReason = !terrainSignature ? 'initial' : mapChanged ? 'content-changed' : 'style-changed'
@@ -1906,7 +1984,8 @@ export default function TacticalBoard3D(props: Props) {
     const cameraChanged = () => { labelsDirty = true; invalidate() }
     controls.addEventListener('change', cameraChanged)
     // Игрок взял камеру сам — подъезд к действию больше не тянет её обратно.
-    controls.addEventListener('start', () => { cameraGoal = null })
+    controls.addEventListener('start', () => { cameraGoal = null; userCameraActive = true; lastUserCameraAt = performance.now() })
+    controls.addEventListener('end', () => { userCameraActive = false; lastUserCameraAt = performance.now() })
     runtime.current = { sync, refresh: invalidate, skip, reset,
       turn(angle) { camera.position.sub(controls.target).applyAxisAngle(new THREE.Vector3(0, 1, 0), angle).add(controls.target); controls.update(); invalidate() },
       zoom(factor) { labelsDirty = true; camera.zoom = THREE.MathUtils.clamp(camera.zoom * factor, controls.minZoom, controls.maxZoom); camera.updateProjectionMatrix(); invalidate() },

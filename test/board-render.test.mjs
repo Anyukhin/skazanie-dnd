@@ -1419,7 +1419,7 @@ test('prefers-reduced-motion выключает и мерцание, и блик
     'при reduced-motion цикл не должен заводиться вовсе')
 })
 
-test('створка двери поворачивается 150 мс и после этого цикл не нужен', () => {
+test('створка двери поворачивается DOOR_SWING_MS и после этого цикл не нужен', () => {
   const map = createTacticalMap({ width: 8, height: 8, fill: { passable: true, revealed: true } })
   setEdge(map, 2, 2, 3, 2, { kind: 'door', doorId: 'door-a' })
   setDoor(map, { id: 'door-a', x: 2, y: 2, dir: 'e', state: 'open' })
@@ -1446,12 +1446,41 @@ test('створка двери поворачивается 150 мс и пос�
   assert.ok(Math.abs(closing.ops.filter((item) => item.op === 'rotate')[0].angle - Math.PI / 2) < 1e-9,
     'закрытие начинается с раскрытого положения')
 
-  // Через 150 мс анимация кончилась: дальше дверь дорисовывает тайловый кэш.
+  // Поворот заметен глазу (Д3), но не тормозит ход: от трети до половины секунды.
+  assert.ok(ambient.DOOR_SWING_MS >= 300 && ambient.DOOR_SWING_MS <= 500, String(ambient.DOOR_SWING_MS))
+  // Через DOOR_SWING_MS анимация кончилась: дальше дверь дорисовывает тайловый кэш.
   const done = recordingContext()
   ambient.drawAmbientEffects(done, scene, { timeMs: 1_000 + ambient.DOOR_SWING_MS, doorSwings: [swing] })
   assert.deepEqual(done.ops, [])
-  assert.equal(ambient.ambientFrameWanted(scene.map, { timeMs: 1_150, doorSwings: [swing] }), false,
+  assert.equal(ambient.ambientFrameWanted(scene.map, { timeMs: 1_000 + ambient.DOOR_SWING_MS, doorSwings: [swing] }), false,
     'догоревшая створка не должна держать цикл живым')
+})
+
+test('крышка сундука откидывается к петле и растворяется к концу; цикл живёт, пока она движется', () => {
+  const map = createTacticalMap({ width: 6, height: 6, fill: { passable: true, revealed: true } })
+  addProp(map, { id: 'chest-a', assetId: 'chest', x: 2.5, y: 2.5, footprint: [{ x: 2, y: 2 }], state: 'open' })
+  const scene = { map: decoded(map), palette: render.DEFAULT_BOARD_PALETTE, cellSize: 32 }
+  const swing = { propId: 'chest-a', state: 'open', startedAt: 1_000 }
+  const lidHeights = (timeMs) => {
+    const context = recordingContext()
+    ambient.drawAmbientEffects(context, scene, { timeMs, lidSwings: [swing] })
+    return context.ops.filter((item) => item.op === 'fillRect' && item.value === scene.palette.prop).map((item) => item.height)
+  }
+  const start = lidHeights(1_000)
+  const late = lidHeights(1_000 + ambient.BOARD_LID_SWING_MS * .6)
+  assert.equal(start.length, 1, 'крышка — одно полотно')
+  assert.ok(late[0] < start[0] * .3, `открываясь, крышка сжимается к петле: ${start[0]} → ${late[0]}`)
+  assert.ok(ambient.ambientFrameWanted(scene.map, { timeMs: 1_100, lidSwings: [swing] }))
+  const done = recordingContext()
+  ambient.drawAmbientEffects(done, scene, { timeMs: 1_000 + ambient.BOARD_LID_SWING_MS, lidSwings: [swing] })
+  assert.deepEqual(done.ops, [])
+  assert.equal(ambient.ambientFrameWanted(scene.map, { timeMs: 1_000 + ambient.BOARD_LID_SWING_MS, lidSwings: [swing] }), false)
+  // Под туманом крышка не рисуется.
+  const hidden = createTacticalMap({ width: 6, height: 6, fill: { passable: true, revealed: false } })
+  addProp(hidden, { id: 'chest-a', assetId: 'chest', x: 2.5, y: 2.5, footprint: [{ x: 2, y: 2 }], state: 'open' })
+  const fogged = recordingContext()
+  ambient.drawAmbientEffects(fogged, { ...scene, map: decoded(hidden) }, { timeMs: 1_100, lidSwings: [swing] })
+  assert.equal(fogged.ops.filter((item) => item.op === 'fillRect').length, 0)
 })
 
 test('кадр живого слоя воспроизводим: одно и то же время даёт тот же рисунок', () => {
