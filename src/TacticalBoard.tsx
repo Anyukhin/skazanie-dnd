@@ -599,6 +599,7 @@ function MovePreviewMarks({ preview, columns }: { preview: BoardMovePreview; col
         {label.sub && <small>{label.sub}</small>}
         {label.note && <small>{label.note}</small>}
         {label.risk && <small className="risk">{label.risk}</small>}
+        {label.fire && <small className="risk">{label.fire}</small>}
       </span>}
     </>
   )

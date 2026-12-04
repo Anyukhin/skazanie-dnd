@@ -232,6 +232,8 @@ pub fn use_item(r: &mut Resolve<'_>) -> Flow {
         insert_present(&mut payload, "item_id", item.get("id"));
         insert_present(&mut payload, "item_name", item.get("name"));
         r.events.push(event_from(&command_with_rules(&command, &[rule_ids::HEALING]), "HealingApplied", Some(Value::Object(payload)), Some(&target_targets(&command))));
+        // Зелье гасит «Горит», как в BG3 (`burning_surface`).
+        r.events.extend(crate::burning_surface::doused_events(&state, &command, &target_id, "potion"));
     }
     if kind_is("stabilize") {
         let mut payload = Map::new();

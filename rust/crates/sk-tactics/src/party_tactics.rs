@@ -1341,7 +1341,8 @@ fn action_command(actor_id: &str, action_id: &Value, extra: Vec<(&str, Value)>) 
 }
 
 fn has_extinguishable_flames(state: &Value, actor_id: &str) -> Result<bool, Halt> {
-    Ok(condition_ids(state, actor_id)?.iter().any(|condition| EXTINGUISHABLE_FLAME_CONDITIONS.contains(&condition.as_str())))
+    // И «Горит» от горящей травы — его тушит то же действие (`sk_rules::burning_surface`).
+    Ok(condition_ids(state, actor_id)?.iter().any(|condition| EXTINGUISHABLE_FLAME_CONDITIONS.contains(&condition.as_str()) || condition == sk_rules::burning_surface::CONDITION_ID))
 }
 
 fn add_action_candidates(candidates: &mut Candidates<'_, '_>, actor: &Value) -> Result<(), Halt> {

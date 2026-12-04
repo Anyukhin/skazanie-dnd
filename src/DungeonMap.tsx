@@ -128,7 +128,7 @@ import { spellRangeLabel } from './SpellDetail'
 import { CombatIcon } from './CombatIcon'
 import { ReactionAskMark, ReactionModesPanel, reactionIconId, reactionModeTitle } from './ReactionModes'
 import { TacticalBoard, type BoardAnimationActor, type BoardCellHint, type BoardCellNode } from './TacticalBoard'
-import { moveRiskPoint, type BoardMovePreview } from './move-preview'
+import { moveFireSteps, moveRiskPoint, type BoardMovePreview } from './move-preview'
 import { drawLingeringSpellEffects, type BoardAreaEffect, type BoardEffectRenderer, type BoardOverlayCell } from './board-render'
 import { burningGroundCells, createTerrainMarksRenderer, terrainMarkCells } from './terrain-marks'
 import { CIRCULAR_AREA_GEOMETRY_VERSION, gridOriginForTargetCell } from './area-geometry'
@@ -1288,6 +1288,8 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
     [state.mechanics?.terrain_marks, state.mechanics?.combat?.active, state.mechanics?.combat?.round, state.mechanics?.world_time?.elapsed_minutes, boardMap?.locationId],
   )
   const burningGround = useMemo(() => burningGroundCells(terrainCells), [terrainCells])
+  // Горящие клетки для предупреждения в предпросмотре хода: вход в огонь в бою поджигает.
+  const burningKeys = useMemo(() => new Set(burningGround.map((cell) => `${cell.x},${cell.y}`)), [burningGround])
   const boardEffectRenderers = useMemo<BoardEffectRenderer[]>(() => {
     const activeEffects = state.mechanics?.active_effects ?? []
     const effects: BoardAreaEffect[] = activeEffects
@@ -2058,6 +2060,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
     const path = routePath.map((step) => ({ x: step.x, y: step.y, difficult: isDifficultTerrain(state, step, boardMap) }))
     const threatened = (point: { x: number; y: number }) => opportunityThreats.some((threat) => actorDistanceFeet(threat, point) <= CELL_FEET)
     const risk = path.length && opportunityThreats.length ? moveRiskPoint({ start, path }, threatened) : null
+    const fireSteps = combatActive ? moveFireSteps(path, burningKeys) : 0
     const route = maneuverPath ? null : previewRoute
     return {
       start,
@@ -2069,6 +2072,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
         ...(combatActive ? { sub: `останется ${Math.max(0, remainingFeet - route.costFeet)} фт` } : {}),
         ...(route.difficultTerrainFeet > 0 ? { note: `трудная местность +${route.difficultTerrainFeet} фт` } : {}),
         ...(risk ? { risk: 'атака по возможности' } : {}),
+        ...(fireSteps > 0 ? { fire: 'через огонь — загорится' } : {}),
       } : undefined,
     }
   })()

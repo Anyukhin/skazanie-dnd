@@ -381,6 +381,8 @@ pub fn end_combat(r: &mut Resolve<'_>) -> Flow {
     let mut payload = Map::new();
     insert_present(&mut payload, "round", combat.get("round"));
     payload.insert("reason".into(), json!(reason));
+    // «Горит» живёт только в бою: вне боя ходов и тиков нет (`burning_surface`).
+    r.events.extend(crate::burning_surface::combat_end_events(&after_end_round, &command));
     r.events.push(event_from(&command, "CombatEnded", Some(Value::Object(payload)), Some(&Value::Array(initiative_ids))));
     let encounter = game::mechanics(&state).get("encounter").cloned();
     let status = js::s(at(encounter.as_ref(), "status"));

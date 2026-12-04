@@ -804,3 +804,16 @@ test('реакция-заклинание предлагает усиление 
   assert.deepEqual(tacticalUi.reactionSlotChoices({ id: 'opportunity-attack' }, [1, 2]), [], 'не заклинание — без выбора')
   assert.deepEqual(tacticalUi.reactionSlotChoices({ id: 'cast:shield', slot_level: 1 }, []), [1])
 })
+
+test('«Горит» от горящей травы: подпись, действующее правило, ходы урона и знак', () => {
+  const entered = tacticalUi.conditionPresentation({ id: 'ablaze', duration: 'rounds:4' })
+  assert.equal(entered.label, 'Горит')
+  assert.equal(entered.status, 'implemented')
+  assert.match(entered.explanation, /1к4 урона огнём/u)
+  // Раунд вычитается в начале хода до урона: rounds:4 — впереди три хода урона.
+  assert.equal(entered.duration, 'урон ещё 3 хода')
+  assert.equal(tacticalUi.conditionPresentation({ id: 'ablaze', duration: 'rounds:2' }).duration, 'урон ещё 1 ход')
+  assert.equal(tacticalUi.conditionPresentation({ id: 'ablaze', duration: 'rounds:1' }).duration, 'догорает')
+  assert.equal(tacticalUi.conditionIconUrl('ablaze'), '/assets/ui/action-icons/extinguish-self.png')
+  assert.equal(tacticalUi.tokenConditionGlyph('ablaze', entered.label), '♨')
+})

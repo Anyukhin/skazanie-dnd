@@ -200,18 +200,9 @@ pub fn move_actor(r: &mut Resolve<'_>) -> Flow {
             let cost = crate::geometry::terrain::movement_step_cost_for(&state, &actor_id, None);
             let step = |point: Point, map: Option<&sk_tactical::tactical_map::TacticalMap>| cost.step_cost_on(point, map);
             let path = shortest_tactical_path(&state, &actor_id, to, PathOptions { allow_occupied_destination: false, step_cost: Some(&step), tactical_map: Some(cost.map()) });
-            let Some(path) = path.filter(|path| !path.is_empty()) else {
+            let Some(mut path) = path.filter(|path| !path.is_empty()) else {
                 return Err(rule("До клетки назначения нет свободного пути", "PATH_BLOCKED"));
             };
-            if !reaction_movement {
-                if let Some(start) = from {
-                    crate::geometry::movement::assert_voluntary_movement_path(&state, &actor_id, start, to, &path)?;
-                }
-            }
-            distance = path.len() as f64 * 5.0;
-            // Цена пути — тот же предикат, что у взвешенного поиска и у
-            // планировщика NPC.
-            movement_cost = path.iter().fold(0.0, |total, point| total + cost.step_cost_on(*point, cost.map()));
             let speed = effective_speed_feet(&state, actor.unwrap_or(&Value::Null), &actor_id);
             let bonus = movement_bonus_feet(&state, &actor_id, speed);
             let aggressive = command.get("monster_ability").and_then(Value::as_str) == Some("aggressive")
@@ -222,6 +213,23 @@ pub fn move_actor(r: &mut Resolve<'_>) -> Flow {
             let aggressive_bonus = if aggressive { speed } else { 0 };
             // В бою скорость за ход ограничена; вне боя ведущий подытоживает путь.
             let limit = speed as f64 + if reaction_movement { 0.0 } else { (bonus + aggressive_bonus) as f64 };
+            // Существо сервера обходит горящую траву, если обход укладывается
+            // в его движение (`burning_surface`); путь игрока не меняется.
+            if is_enemy || r.context.truthy("isNpcScheduler") {
+                let budget = if combat_active { limit - movement_spent } else { f64::INFINITY };
+                if let Some(detour) = crate::burning_surface::fire_avoiding_path(&state, &actor_id, to, &path, false, budget) {
+                    path = detour;
+                }
+            }
+            if !reaction_movement {
+                if let Some(start) = from {
+                    crate::geometry::movement::assert_voluntary_movement_path(&state, &actor_id, start, to, &path)?;
+                }
+            }
+            distance = path.len() as f64 * 5.0;
+            // Цена пути — тот же предикат, что у взвешенного поиска и у
+            // планировщика NPC.
+            movement_cost = path.iter().fold(0.0, |total, point| total + cost.step_cost_on(*point, cost.map()));
             if combat_active && movement_spent + movement_cost > limit {
                 return Err(rule("Недостаточно скорости для этого перемещения", "SPEED_EXCEEDED"));
             }
@@ -387,6 +395,11 @@ pub fn move_actor(r: &mut Resolve<'_>) -> Flow {
     let from_value = from_json.clone().unwrap_or(Value::Null);
     let consequences = r.area_entry_consequences(&entered, &actor_id, Some(&from_value), Some(&to_json), None)?;
     r.events.extend(consequences);
+    if combat_active && (crate::burning_surface::is_burning(&entered, &actor_id) || !crate::burning_surface::burning_cells(&entered).is_empty()) {
+        let walked = r.project_events()?;
+        let burning = crate::burning_surface::entry_events(&walked, &command, &actor_id, route.points(), Some(to), "area-enter");
+        r.events.extend(burning);
+    }
     let mover_conditions = condition_ids_for(&state, &actor_id);
     let booming = sk_core::game::conditions(&state, &actor_id).iter().find(|condition| condition_name(condition).starts_with("booming-blade-move:")).cloned();
     if let Some(booming) = booming.filter(|_| distance > 0.0) {

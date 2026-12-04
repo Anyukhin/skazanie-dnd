@@ -692,6 +692,14 @@ fn candidate_positions(state: &Value, enemy: &Value, budget_feet: f64, anchor: O
                 })
         })
         .collect();
+    // Клетки в горящей траве — только если других нет (`burning_surface`).
+    let fire = sk_rules::burning_surface::burning_cells(state);
+    let reachable = if fire.is_empty() {
+        reachable
+    } else {
+        let cool: Vec<Point> = reachable.iter().copied().filter(|cell| !sk_rules::burning_surface::anchor_in_fire(state, &fire, &enemy_id, *cell)).collect();
+        if cool.is_empty() { reachable } else { cool }
+    };
     let reference = anchor.unwrap_or(from);
     let direction = if far { -1.0 } else { 1.0 };
     let order = sorted_indices(reachable.len(), |left, right| {
@@ -1031,6 +1039,12 @@ pub fn target_candidates<'a>(state: &'a Value, enemy: &Value) -> Result<Vec<Cand
         let target_id = id_of(target);
         let target_at = actor_point(state, &target_id);
         let mut route = shortest_tactical_path(state, &enemy_id, target_at.unwrap_or(Point::new(f64::NAN, f64::NAN)), PathOptions { allow_occupied_destination: true, ..PathOptions::default() });
+        // Горящую траву враг обходит, если обход вообще есть (`burning_surface`).
+        if let (Some(found), Some(at)) = (&route, target_at) {
+            if let Some(detour) = sk_rules::burning_surface::fire_avoiding_path(state, &enemy_id, at, found, true, f64::INFINITY) {
+                route = Some(detour);
+            }
+        }
         if let Some(found) = &route {
             if large && found.len() > 1 {
                 let stop = stop.get_or_init(|| StopBlocked::new(state, &enemy_id));
@@ -1151,13 +1165,14 @@ fn flee_destination(state: &Value, enemy: &Value, source_id: &str) -> Option<Poi
     let cost = movement_step_cost_for(state, &enemy_id, None);
     let stop = StopBlocked::new(state, &enemy_id);
     let here = distance_between(state, &enemy_id, source_id, Some(from), Some(source_at));
+    let fire = sk_rules::burning_surface::burning_cells(state);
     let mut best: Option<(f64, Point)> = None;
     for cell in scene_cells(state) {
         if !js::truthy(cell.get("revealed")) || !walkable_type(Some(cell)) {
             continue;
         }
         let destination = cell_point(cell);
-        if stop.blocked(destination) {
+        if stop.blocked(destination) || sk_rules::burning_surface::anchor_in_fire(state, &fire, &enemy_id, destination) {
             continue;
         }
         let distance = distance_between(state, &enemy_id, source_id, Some(destination), Some(source_at));
@@ -1211,13 +1226,14 @@ fn retreat_destination(state: &Value, enemy: &Value, target: &Value, range_feet:
     }
     let cost = movement_step_cost_for(state, &enemy_id, None);
     let stop = StopBlocked::new(state, &enemy_id);
+    let fire = sk_rules::burning_surface::burning_cells(state);
     let mut best: Option<(f64, Point)> = None;
     for cell in scene_cells(state) {
         if !js::truthy(cell.get("revealed")) || !walkable_type(Some(cell)) {
             continue;
         }
         let point = cell_point(cell);
-        if stop.blocked(point) {
+        if stop.blocked(point) || sk_rules::burning_surface::anchor_in_fire(state, &fire, &enemy_id, point) {
             continue;
         }
         let Some(path) = plain_path(state, &enemy_id, Some(point)) else { continue };

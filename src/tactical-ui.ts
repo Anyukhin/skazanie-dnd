@@ -647,11 +647,13 @@ const CONDITION_LABELS: Record<string, string> = {
   // (`publicConditionsFor`, `server/viewer-projection.mjs`), поэтому подписи
   // тоже две — своё оружие герой знает по имени, чужое видно только на глаз.
   'weapon-coated': 'Клинок смазан чем-то тёмным',
+  // Горящая трава, правило дома «как в BG3» (`rust/crates/sk-rules/src/burning_surface.rs`).
+  ablaze: 'Горит',
 }
 
 const IMPLEMENTED_CONDITIONS = new Set([
   'dead', 'unconscious', 'disengaged', 'bless', 'bless-d4', 'bane', 'minor-blessing', 'beacon-of-hope', 'death-ward',
-  'aura-of-life', 'aura-of-protection', 'metamagic-quickened', 'fled', 'surrendered', 'longstrider',
+  'aura-of-life', 'aura-of-protection', 'metamagic-quickened', 'fled', 'surrendered', 'longstrider', 'ablaze',
 ])
 
 const PARTIAL_CONDITIONS = new Set([
@@ -737,6 +739,18 @@ function conditionDurationLabel(duration: string) {
   return CONDITION_DURATION_LABELS[duration] ?? duration.replace(/^rounds:/, 'раундов: ')
 }
 
+/**
+ * Срок «Горит»: сервер пишет `rounds:N`, и раунд вычитается в начале хода до
+ * урона, поэтому ходов с уроном впереди на один меньше, чем в записи.
+ */
+function burningDurationLabel(duration: string) {
+  const rounds = /^rounds:(\d+)$/u.exec(duration)
+  if (!rounds) return conditionDurationLabel(duration)
+  const left = Number(rounds[1]) - 1
+  if (left <= 0) return 'догорает'
+  return `урон ещё ${left} ${left === 1 ? 'ход' : left < 5 ? 'хода' : 'ходов'}`
+}
+
 function enabledContractCondition(id: string) {
   if (id.startsWith('protected-from-energy:')) {
     const damageType = ELEMENT_DAMAGE_LABELS[id.slice('protected-from-energy:'.length).toLocaleLowerCase('ru')] ?? 'стихии'
@@ -781,6 +795,8 @@ export function conditionPresentation(condition: { id: string; duration?: string
   const statusLabel = status === 'implemented' ? 'эффект работает' : status === 'partial' ? 'эффект частичный' : 'только маркер'
   const explanation = contract?.explanation ?? (id === 'resistance-d4'
     ? 'Добавляет 1к4 к одному спасброску — до или после броска.'
+    : id === 'ablaze'
+      ? 'Горящая трава подожгла существо: 1к4 урона огнём в начале каждого его хода, три хода. Тушат союзник рядом действием, вода и зелье лечения.'
     : id.startsWith('absorbing-element-rider:')
       ? `Следующая собственная ближняя атака может израсходовать ${absorbingElementLabel(id).replace('Стихийный заряд: ', 'заряд ')}; заряд действует до конца следующего собственного хода.`
       : id.startsWith('absorbing-element:')
@@ -801,7 +817,7 @@ export function conditionPresentation(condition: { id: string; duration?: string
     status,
     statusLabel,
     explanation,
-    duration: duration ? conditionDurationLabel(String(duration)) : null,
+    duration: duration ? (id === 'ablaze' ? burningDurationLabel(String(duration)) : conditionDurationLabel(String(duration))) : null,
   }
 }
 
@@ -821,6 +837,7 @@ export const TOKEN_CONDITION_GLYPHS: Record<string, string> = {
   // Смазанный ядом клинок противника. Без своего знака под фишку уезжала
   // первая буква подписи, а «К» о яде не говорит ничего.
   'weapon-coated': '☠',
+  ablaze: '♨',
 }
 
 export const TOKEN_CONDITION_PRIORITY = ['paralyzed', 'restrained', 'prone', 'frightened']
@@ -859,6 +876,8 @@ export const CONDITION_ICON_ACTION_ALIASES: Readonly<Record<string, string>> = O
   'metamagic-quickened': 'quickened-spell',
   'favored-foe': 'favored-foe',
   'hunters-mark': 'hunters-mark',
+  // «Горит»: пламя на рукаве — та же картинка, что у «Потушить пламя».
+  ablaze: 'extinguish-self',
 })
 
 function conditionIconKey(id: string) {
