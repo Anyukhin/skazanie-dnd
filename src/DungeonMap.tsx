@@ -382,7 +382,8 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
   dialogueBusy: boolean
   dialogueDraft?: { id: number; text: string; kind: PlayerRequestKind } | null
   onFreeAction: (text: string, kind?: PlayerRequestKind) => Promise<CommandOutcome>
-  onNpcAction: (text: string, npcId: string) => Promise<CommandOutcome>
+  /** `speech` — реплика из окна разговора: сервер читает её только как речь собеседнику. */
+  onNpcAction: (text: string, npcId: string, options?: { speech?: boolean }) => Promise<CommandOutcome>
   onCaptiveAction: (captiveId: string, action: CaptiveAction, skill?: CaptiveInterrogationSkill) => Promise<CommandOutcome>
   onLootContainer: (containerId: string, lines: Array<{ item_instance_id: string; quantity: number }>, recipientId?: string) => Promise<CommandOutcome>
   onBeastAction: (beastId: string, action: BeastAction) => Promise<CommandOutcome>
@@ -2329,7 +2330,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
     event.preventDefault()
     const text = npcDialogueText.trim()
     if (!text || !dossierSceneNpc || !dossierCanTalk) return
-    const outcome = await onNpcAction(text, dossierSceneNpc.id)
+    const outcome = await onNpcAction(text, dossierSceneNpc.id, { speech: true })
     if (outcome.ok) setNpcDialogueText('')
   }
 

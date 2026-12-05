@@ -87,26 +87,32 @@ const intent = { campaignId: 'RETRY-1', actorId: 'hero-a', action: 'Провер
 
 test('форма досье отправляет речь и npc_id, а незавершённый запрос старого досье сохраняет своё тело', async () => {
   const submitNpcDialogue = boardSource.slice(boardSource.indexOf('const submitNpcDialogue'), boardSource.indexOf('const dossierDialogue'))
-  assert.match(submitNpcDialogue, /onNpcAction\(text, dossierSceneNpc\.id\)/u)
+  // Окно разговора (решение владельца 5 декабря 2026): реплика уходит с
+  // признаком `npc_dialogue` — сервер читает её только как речь собеседнику.
+  assert.match(submitNpcDialogue, /onNpcAction\(text, dossierSceneNpc\.id, \{ speech: true \}\)/u)
   assert.match(sessionSource, /narrateRequestAction\(text\.trim\(\), narrateRecovery\)/u)
+  assert.match(sessionSource, /npcDialogue: narrateRecovery \? narrateRecovery\.npcDialogue === true : intent\.npcDialogue/u)
 
-  const talk = { ...intent, npcId: 'astohan-ares', action: 'Какое поручение вы даёте нам?' }
+  const talk = { ...intent, npcId: 'astohan-ares', action: 'Какое поручение вы даёте нам?', npcDialogue: true }
   const wrapped = `Обращаюсь к Король Арес (король Валедора и прославленный драконоборец): ${talk.action}`
-  const pending = narrateRecoveryFor(null, { ...talk, action: wrapped }, { newKey: () => 'old-dialogue', manualRoll: true })
+  const { npcDialogue: _flag, ...legacyTalk } = talk
+  const pending = narrateRecoveryFor(null, { ...legacyTalk, action: wrapped }, { newKey: () => 'old-dialogue', manualRoll: true })
   const recovered = narrateRecoveryFor(pending, talk, { newKey: () => 'unexpected' })
   assert.equal(recovered.requestId, 'old-dialogue')
+  assert.equal(recovered.npcDialogue, undefined, 'старая запись признака окна не получает')
   assert.equal(narrateRecoveryFor(pending, { ...talk, npcId: 'astohan-ivara' }, { newKey: () => 'other-npc' }).requestId, 'other-npc')
   const fresh = narrateRecoveryFor(null, talk, { newKey: () => 'new-dialogue' })
+  assert.equal(fresh.npcDialogue, true)
 
   const server = installNarrateServer(() => new Response(JSON.stringify({ narration: 'Найдите Саргата.', effects: {} })))
   try {
     for (const recovery of [fresh, recovered]) {
       await client.narrateWithAgent(state, narrateRequestAction(talk.action, recovery), 'Герой', undefined, recovery.requestId, talk.actorId, {
-        requestKind: talk.requestKind, npcId: talk.npcId, manualRoll: recovery.manualRoll,
+        requestKind: talk.requestKind, npcId: talk.npcId, npcDialogue: recovery.npcDialogue === true, manualRoll: recovery.manualRoll,
       })
     }
     const expectBody = { campaign_id: state.sessionCode, actor_id: talk.actorId, npc_id: 'astohan-ares', request_kind: 'action' }
-    assert.deepEqual(server.bodies[0], { ...expectBody, action: talk.action, idempotency_key: 'new-dialogue' })
+    assert.deepEqual(server.bodies[0], { ...expectBody, npc_dialogue: true, action: talk.action, idempotency_key: 'new-dialogue' })
     assert.deepEqual(server.bodies[1], { ...expectBody, action: wrapped, idempotency_key: 'old-dialogue', manual_roll: true })
   } finally {
     server.restore()

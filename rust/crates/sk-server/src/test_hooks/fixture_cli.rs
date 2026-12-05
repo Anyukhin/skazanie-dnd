@@ -472,6 +472,7 @@ pub fn call(name: &str, args: &[Value]) -> Result<Value, Failure> {
                 question_check_id: field("questionCheckId"),
                 question_proposal_id: field("questionProposalId"),
                 operation: field("operation"),
+                npc_dialogue: fields.get("npcDialogue").is_some_and(|value| value == &Value::Bool(true)),
             };
             Ok(Value::String(sk_orchestrator::game_orchestrator::narration_request_fingerprint(&request)))
         }

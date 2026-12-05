@@ -1919,7 +1919,7 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
                 && isEncounterRequest(text, { requestKind: kind ?? 'action' })))
               ? advanceAdventure(text, activePlayer.id)
               : submitAction(text, activePlayer.id, undefined, kind)}
-            onNpcAction={(text, npcId) => submitAction(text, activePlayer.id, npcId)}
+            onNpcAction={(text, npcId, options) => submitAction(text, activePlayer.id, npcId, 'action', options?.speech === true)}
             onCaptiveAction={(captiveId, action, skill) => captiveAction(activePlayer.id, captiveId, action, skill)}
             onLootContainer={(containerId, lines, recipientId) => lootContainer(activePlayer.id, containerId, lines, recipientId)}
             onBeastAction={(beastId, action) => beastAction(activePlayer.id, beastId, action)}

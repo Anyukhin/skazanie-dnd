@@ -819,7 +819,9 @@ export function useGameSession(options: {
     }
   }, [])
 
-  const submitAction = useCallback(async (text: string, actorId?: string, npcId?: string, requestKind: PlayerRequestKind = 'action'): Promise<CommandOutcome> => {
+  // `npcDialogue` — реплика из окна разговора с `npcId`: сервер читает её только
+  // как речь собеседнику, без проверки навыка и иного маршрута действия.
+  const submitAction = useCallback(async (text: string, actorId?: string, npcId?: string, requestKind: PlayerRequestKind = 'action', npcDialogue = false): Promise<CommandOutcome> => {
     const conversationOnly = requestKind !== 'action'
     if (!text.trim() || busy.current || tacticalBusyRef.current || merchantBusyRef.current || directorBusyRef.current || state.isNarrating || (!conversationOnly && (state.pendingCheck || state.pendingAction))) {
       return { ok: false, error: 'Сейчас нельзя отправить это действие.' }
@@ -857,6 +859,7 @@ export function useGameSession(options: {
       const question = requestKind === 'question'
       const intent = {
         campaignId: state.sessionCode, actorId: player.id, action: text.trim(), requestKind, npcId,
+        npcDialogue: Boolean(npcId) && npcDialogue && requestKind === 'action',
         clarificationId: continuation?.id, supersedesCheckId: edited?.checkId, supersedesProposalId: edited?.proposalId,
         questionCheckId: question ? state.pendingCheck?.check_id : undefined,
         questionProposalId: question ? state.pendingAction?.proposal.id : undefined,
@@ -876,7 +879,8 @@ export function useGameSession(options: {
           undefined,
           narrateRecovery?.requestId,
           player.id,
-          { npcId, requestKind, clarificationId: intent.clarificationId,
+          // Признак окна — из записи: повтор старой записи уходит прежним телом.
+          { npcId, npcDialogue: narrateRecovery ? narrateRecovery.npcDialogue === true : intent.npcDialogue, requestKind, clarificationId: intent.clarificationId,
             supersedesCheckId: intent.supersedesCheckId, supersedesProposalId: intent.supersedesProposalId,
             questionCheckId: intent.questionCheckId, questionProposalId: intent.questionProposalId,
             manualRoll: narrateRecovery?.manualRoll },

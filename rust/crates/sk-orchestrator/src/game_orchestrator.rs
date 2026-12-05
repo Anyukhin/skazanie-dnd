@@ -1535,6 +1535,9 @@ pub struct RequestFingerprint {
     pub question_check_id: String,
     pub question_proposal_id: String,
     pub operation: String,
+    /// Реплика из окна разговора: речь собеседнику `npc_id`, а не свободное
+    /// действие (решение владельца 5 декабря 2026). `false` — прежний отпечаток.
+    pub npc_dialogue: bool,
 }
 
 impl Default for RequestFingerprint {
@@ -1551,6 +1554,7 @@ impl Default for RequestFingerprint {
             question_check_id: String::new(),
             question_proposal_id: String::new(),
             operation: String::new(),
+            npc_dialogue: false,
         }
     }
 }
@@ -1574,7 +1578,15 @@ pub fn narration_request_fingerprint(fields: &RequestFingerprint) -> String {
     if !fields.operation.is_empty() {
         source.push_str(&format!("\0operation:{}", fields.operation));
     }
+    if fields.npc_dialogue {
+        source.push_str("\0channel:npc_dialogue");
+    }
     sha256(&source)
+}
+
+/// Поле запроса «реплика из окна разговора» (`npcDialogue` / `npc_dialogue`).
+pub fn npc_dialogue_requested(fields: &Value) -> bool {
+    js::is_true(nullish(fields.get("npcDialogue"), fields.get("npc_dialogue")))
 }
 
 fn legacy_narration_request_fingerprint(fields: &RequestFingerprint) -> String {
@@ -1595,7 +1607,7 @@ pub fn authored_narration_replay_matches(events: &[Value], campaign_id: &str, pl
         supersedes_proposal_id: field("supersedesProposalId", "supersedes_proposal_id", 300),
         question_check_id: field("questionCheckId", "question_check_id", 200),
         question_proposal_id: field("questionProposalId", "question_proposal_id", 300),
-        operation: MESSAGE_REQUEST_OPERATION.into(), ..Default::default()
+        operation: MESSAGE_REQUEST_OPERATION.into(), npc_dialogue: !npc_id.is_empty() && npc_dialogue_requested(body), ..Default::default()
     })
 }
 
@@ -4564,6 +4576,7 @@ impl GameOrchestrator {
             message,
             idempotency_key,
             explicit_npc_id,
+            npc_dialogue: head.npc_dialogue,
             direct_speech,
             addressed_authored_speech,
             user,
@@ -4595,6 +4608,7 @@ impl GameOrchestrator {
             message,
             idempotency_key,
             explicit_npc_id,
+            npc_dialogue,
             direct_speech,
             addressed_authored_speech,
             user,
@@ -4687,6 +4701,12 @@ impl GameOrchestrator {
         let has_commands = input.has_commands();
         let mut intent = if has_commands {
             json!({ "actor_id": player_id, "intent": "structured_commands", "approach": "api", "targets": [], "mentioned_entities": [], "missing_information": [], "requires_clarification": false, "confidence": 1, "raw_message": message })
+        } else if npc_dialogue {
+            // Окно разговора (решение владельца 5 декабря 2026): написанное там —
+            // всегда речь этому собеседнику. Глагол «искать» или «осматривать» в
+            // вопросе не делает из реплики проверку навыка, переход или удар;
+            // разбор намерения не зовётся, прочтения действия ниже её не берут.
+            json!({ "actor_id": player_id, "intent": "social", "approach": "npc_dialogue", "targets": [explicit_npc_id], "mentioned_entities": [explicit_npc_id], "missing_information": [], "requires_clarification": false, "confidence": 1, "raw_message": message })
         } else {
             self.intent_parser.parse(&message, &player_id, &visible_state).await?
         };
@@ -4698,7 +4718,7 @@ impl GameOrchestrator {
         let intent_kind = |intent: &Value| js::s(intent.get("intent"));
         // Р19: «читаю журнал» о краденой вещи с записями в своей сумке — чтение
         // в любом месте, а не осмотр предмета сцены и не вопрос хранителю.
-        let carried_read = request_reading::read_carried_thing(has_commands, dialogue_speech.is_some(), &original_state, &player_id, &message);
+        let carried_read = request_reading::read_carried_thing(has_commands, dialogue_speech.is_some() || npc_dialogue, &original_state, &player_id, &message);
         if let Some(read) = &carried_read {
             readings.claim(ReadingKind::CarriedRead);
             intent = with(&intent, json!({ "intent": "improvised_action", "free_action_kind": sk_agents::free_action_outcomes::CARRIED_READ_KIND, "targets": [], "carried_item_id": read.item_id, "missing_information": [], "requires_clarification": false }));
@@ -4730,7 +4750,8 @@ impl GameOrchestrator {
         };
         // Нападение словами (план Асстохана 3.5): удар по цели на доске — атака,
         // по мирному NPC — `AssaultNpc`, по отсутствующему — прямой ответ.
-        let hostile_reading = if readings.asks(ReadingKind::Assault) { request_reading::read_assault(&reading_input, &intent) } else { None };
+        // Угроза в окне разговора — слова собеседнику, а не удар.
+        let hostile_reading = if readings.asks(ReadingKind::Assault) && !npc_dialogue { request_reading::read_assault(&reading_input, &intent) } else { None };
         if hostile_reading.is_some() {
             readings.claim(ReadingKind::Assault);
         }
@@ -6083,6 +6104,8 @@ struct RequestHead {
     question_proposal_id: String,
     idempotency_key: String,
     npc_id: String,
+    /// Реплика из окна разговора с `npc_id` (`npcDialogue`): всегда речь.
+    npc_dialogue: bool,
 }
 
 impl RequestHead {
@@ -6097,14 +6120,15 @@ impl RequestHead {
             campaign_id: js::s(coalesce(&[input.field("campaignId"), input.field("campaign_id"), original_state.get("sessionCode"), original_state.get("campaign_id")])),
             player_id: js::s(coalesce(&[input.field("playerId"), input.field("player_id"), original_state.get("activePlayerId")])),
             message,
-            request_kind,
             clarification_id: trimmed("clarificationId", "clarification_id", 8_000),
             supersedes_check_id: trimmed("supersedesCheckId", "supersedes_check_id", 200),
             supersedes_proposal_id: trimmed("supersedesProposalId", "supersedes_proposal_id", 300),
             question_check_id: trimmed("questionCheckId", "question_check_id", 200),
             question_proposal_id: trimmed("questionProposalId", "question_proposal_id", 300),
             idempotency_key: js::s(input.either("idempotencyKey", "idempotency_key")),
+            npc_dialogue: request_kind == "action" && npc_dialogue_requested(&input.fields) && !trimmed("npcId", "npc_id", 120).is_empty(),
             npc_id: trimmed("npcId", "npc_id", 120),
+            request_kind,
         }
     }
 
@@ -6121,6 +6145,7 @@ impl RequestHead {
             question_check_id: self.question_check_id.clone(),
             question_proposal_id: self.question_proposal_id.clone(),
             operation: operation.into(),
+            npc_dialogue: self.npc_dialogue,
         }
     }
 }
@@ -6133,6 +6158,8 @@ struct HandleContext {
     message: String,
     idempotency_key: String,
     explicit_npc_id: String,
+    /// Реплика из окна разговора: речь `explicit_npc_id`, без разбора действия.
+    npc_dialogue: bool,
     direct_speech: Option<(String, String)>,
     addressed_authored_speech: bool,
     user: Value,
