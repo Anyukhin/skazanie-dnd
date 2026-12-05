@@ -1490,9 +1490,90 @@ test('молния, направленная влево, начинает рас
       origin: { x: 6, y: 3 }, center: { x: 5, y: 3 }, shape: 'line', originMode: 'self', sizeFeet: 25, durationMs: 480 },
     actors: [actor('mage', 6, 3)], progress: .3, reducedMotion: false, detail: 'reduced', signature: false,
   })
+  // Под объёмной молнией пол светится от рук заклинателя: между центром его
+  // клетки и первой клеткой полосы, на оси.
   const start = context.ops.find((operation) => operation.op === 'moveTo')
-  assert.equal(start.x, 5.5 * 24)
+  assert.ok(start.x > 5.5 * 24 && start.x < 6.5 * 24, `начало ${start.x}`)
   assert.equal(start.y, 3.5 * 24)
+  assert.equal(context.ops.some((operation) => operation.op === 'set' && operation.property === 'strokeStyle' && operation.value === '#ffffff'), false,
+    'под объёмом 3D на полу нет второй ломаной — только свечение')
+})
+
+function boltPaths(ops) {
+  const paths = []
+  let current = null
+  for (const operation of ops) {
+    if (operation.op === 'beginPath') current = null
+    else if (operation.op === 'moveTo') { current = [{ x: operation.x, y: operation.y }]; paths.push(current) }
+    else if (operation.op === 'lineTo' && current) current.push({ x: operation.x, y: operation.y })
+  }
+  return paths
+}
+
+function lightningFrame(progress, overrides = {}, cueOverrides = {}) {
+  const context = recordingContext()
+  effects.drawSpellEffect(context, scene(10, 10), {
+    cue: { id: 'knight-bolt', kind: 'burst', actorId: 'mage', targetIds: ['orc'], spellId: 'lightning-bolt', school: 'evocation',
+      origin: { x: 1, y: 1 }, center: { x: 3, y: 2 }, shape: 'line', originMode: 'self', sizeFeet: 35, durationMs: 700, ...cueOverrides },
+    actors: [actor('mage', 1, 1), actor('orc', 5, 3)], progress, reducedMotion: false, detail: 'full', ...overrides,
+  })
+  return context.ops
+}
+
+test('молния «конём» — светящаяся ломаная вдоль оси без плиток и значков по клеткам', () => {
+  const ops = lightningFrame(.3)
+  for (const forbidden of ['fillRect', 'strokeRect', 'drawImage', 'fillText']) {
+    assert.equal(ops.some((operation) => operation.op === forbidden), false, `${forbidden} — признак плитки или значка`)
+  }
+  assert.ok(ops.some((operation) => operation.op === 'set' && operation.property === 'globalCompositeOperation' && operation.value === 'lighter'),
+    'свет складывается аддитивно')
+  assert.ok(ops.some((operation) => operation.op === 'set' && operation.property === 'strokeStyle' && operation.value === '#ffffff'), 'белое ядро')
+  // Ось: от центра клетки (1,1) через центр (3,2), под углом atan(1/2), а не по клеткам.
+  const cell = 24
+  const origin = { x: 1.5 * cell, y: 1.5 * cell }
+  const length = Math.hypot(2, 1)
+  const direction = { x: 2 / length, y: 1 / length }
+  const across = (point) => Math.abs((point.x - origin.x) * direction.y - (point.y - origin.y) * direction.x)
+  const along = (point) => (point.x - origin.x) * direction.x + (point.y - origin.y) * direction.y
+  const trunk = boltPaths(ops).reduce((longest, path) => (path.length > longest.length ? path : longest), [])
+  assert.ok(trunk.length >= 8, 'ствол — ломаная из многих звеньев')
+  assert.ok(trunk.every((point) => across(point) <= cell * .5 + 1e-6), 'ствол держится в полосе шириной 5 футов')
+  assert.ok(along(trunk[0]) > 0 && along(trunk[0]) < cell * .5, 'ствол начинается у рук заклинателя')
+  assert.ok(along(trunk.at(-1)) > cell * 6, 'ствол добегает до конца полосы')
+  const offsets = trunk.map(across)
+  assert.ok(Math.max(...offsets) > cell * .08, 'ствол ломаный, а не прямая')
+  // Отростки: короткие пути, отходящие от ствола.
+  const branches = boltPaths(ops).filter((path) => path.length === 6)
+  assert.ok(branches.length >= 2 && branches.length <= 3, `отростков ${branches.length}`)
+})
+
+test('форма молнии детерминирована сидом, а мерцание даёт новую форму каждой вспышке', () => {
+  const trunkOf = (ops) => JSON.stringify(boltPaths(ops).reduce((longest, path) => (path.length > longest.length ? path : longest), []))
+  assert.deepEqual(lightningFrame(.3), lightningFrame(.3), 'тот же такт и миг — те же операции')
+  assert.notEqual(trunkOf(lightningFrame(.2)), trunkOf(lightningFrame(.36)), 'вспышки различаются формой')
+  assert.notEqual(trunkOf(lightningFrame(.3)), trunkOf(lightningFrame(.3, {}, { id: 'other-bolt' })), 'другой такт — другая форма')
+  const sparksNearOrc = (ops) => ops.filter((operation) => operation.op === 'lineTo'
+    && Math.hypot(operation.x - 5.5 * 24, operation.y - 3.5 * 24) < 24 * 1.4).length
+  assert.ok(sparksNearOrc(lightningFrame(.2)) > sparksNearOrc(lightningFrame(.1)), 'искры на задетой цели после удара')
+  assert.equal(lightningFrame(.999).filter((operation) => operation.op === 'stroke').length, 0, 'к концу такта разряд погас')
+})
+
+test('reduced motion и minimal: молния без мерцания — одна мягкая вспышка одной формы', () => {
+  const geometry = (ops) => JSON.stringify(ops.filter((operation) => operation.op === 'moveTo' || operation.op === 'lineTo'))
+  const still = lightningFrame(.1, { reducedMotion: true }, { motion: 'reduced' })
+  assert.ok(still.some((operation) => operation.op === 'stroke'))
+  assert.deepEqual(still, lightningFrame(.9, { reducedMotion: true }, { motion: 'reduced' }), 'без движения кадр не зависит от времени')
+  const minimal = [.25, .4, .55].map((progress) => lightningFrame(progress, { detail: 'minimal' }))
+  assert.ok(minimal.every((ops) => ops.some((operation) => operation.op === 'stroke')))
+  assert.equal(new Set(minimal.map(geometry)).size, 1, 'на minimal форма одна на весь показ')
+  const alpha = (ops) => Math.max(...ops.filter((operation) => operation.op === 'set' && operation.property === 'globalAlpha').map((operation) => operation.value))
+  assert.ok(alpha(minimal[1]) >= alpha(minimal[0]) && alpha(minimal[1]) >= alpha(minimal[2]), 'яркость — один колокол')
+})
+
+test('дыхание молнией существа рисуется той же светящейся линией', () => {
+  const ops = lightningFrame(.3, {}, { id: 'blue-dragon-breath', spellId: 'monster-area', damageType: 'lightning' })
+  assert.ok(ops.some((operation) => operation.op === 'set' && operation.property === 'strokeStyle' && operation.value === '#ffffff'))
+  assert.equal(ops.some((operation) => operation.op === 'fillRect' || operation.op === 'strokeRect'), false)
 })
 
 test('системная prefers-reduced-motion применяется без отдельной настройки приложения', () => {

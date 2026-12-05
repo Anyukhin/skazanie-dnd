@@ -10,6 +10,7 @@ import type { ActorFootprint, AreaGeometryVersion, TacticalMap } from './types'
 import { astohanSpellLook, type SpellLook } from './astohan-spell-design'
 import { drawAstohanSpellLook2D } from './astohan-spell-look-2d'
 import { drawFamilySpellLook2D } from './spell-family-look-2d'
+import { drawLightningLine2D, isLightningLineCue } from './lightning-line-2d'
 import graphicsLabSpells from './graphics-lab-spells.json'
 import {
   drawPersistentConcentrationLinks, drawPersistentSpellMark, persistentSpellEffectsWithConditions,
@@ -1790,56 +1791,6 @@ function drawColdBurst(
   context.restore()
 }
 
-function drawLightningBurst(
-  context: BoardContext2D,
-  scene: BoardScene,
-  cells: readonly BoardPoint[],
-  style: SpellEffectStyle,
-  progress: number,
-  detail: SpellEffectDetail,
-) {
-  if (!cells.length) return
-  const points = cells.map((cell) => pointCenter(cell, scene.cellSize))
-  const count = Math.max(1, Math.ceil(points.length * clamp01(progress)))
-  const drawPath = (color: string, width: number, alpha: number) => {
-    context.save()
-    context.globalAlpha = alpha
-    context.strokeStyle = color
-    context.lineWidth = width
-    let groupStart = 0
-    while (groupStart < count) {
-      context.beginPath()
-      context.moveTo(points[groupStart].x, points[groupStart].y)
-      let groupEnd = groupStart
-      for (let index = groupStart + 1; index < count; index += 1) {
-        const previous = cells[index - 1]
-        const current = cells[index]
-        if (Math.abs(current.x - previous.x) > 1 || Math.abs(current.y - previous.y) > 1) break
-        const dx = points[index].x - points[index - 1].x
-        const dy = points[index].y - points[index - 1].y
-        const length = Math.max(1, Math.hypot(dx, dy))
-        const kink = (index % 2 ? 1 : -1) * scene.cellSize * .12
-        const middle = {
-          x: (points[index - 1].x + points[index].x) / 2 - dy / length * kink,
-          y: (points[index - 1].y + points[index].y) / 2 + dx / length * kink,
-        }
-        context.lineTo(middle.x, middle.y)
-        context.lineTo(points[index].x, points[index].y)
-        groupEnd = index
-      }
-      context.stroke()
-      groupStart = groupEnd + 1
-    }
-    context.restore()
-  }
-  if (detail === 'full') drawPath(style.secondary, Math.max(5, scene.cellSize * .16), .32)
-  drawPath(style.primary, Math.max(2, scene.cellSize * (detail === 'minimal' ? .055 : .075)), .95)
-  if (detail !== 'minimal') {
-    const head = points[Math.min(count - 1, points.length - 1)]
-    drawRing(context, head, scene.cellSize * .18, style.secondary, .88, Math.max(1, scene.cellSize * .035))
-  }
-}
-
 function drawAreaBoundary(
   context: BoardContext2D,
   scene: BoardScene,
@@ -1994,13 +1945,6 @@ function drawBurst(
   const progress = fireball && !reducedMotion ? clamp01((baseProgress - .56) / .44) : baseProgress
   if (cue.spellId === 'web') {
     drawWebBurst(context, scene, cells, style, progress, detail)
-    return
-  }
-  if (cue.shape === 'line' && (cue.spellId === 'lightning-bolt' || cue.damageType === 'lightning')) {
-    const origin = cue.origin ?? actorPoint(input.actors, cue.actorId)
-    const directedCells = origin ? [...cells].sort((left, right) =>
-      Math.hypot(left.x - origin.x, left.y - origin.y) - Math.hypot(right.x - origin.x, right.y - origin.y)) : cells
-    drawLightningBurst(context, scene, directedCells, style, progress, detail)
     return
   }
   if (style.family === 'cold') {
@@ -2460,6 +2404,12 @@ export function drawSpellEffect(
   const cue = input.cue
   const style = spellStyle(cue)
   const cells = cue.kind === 'burst' ? spellBurstCells(scene.map, cue, input.actors) : undefined
+  // Линия-разряд — светящаяся ломаная вдоль оси, а не силуэты по клеткам (решение
+  // владельца 2026-12-05). Под объёмной молнией 3D пол получает только свечение.
+  if (isLightningLineCue(cue, style.family)) {
+    drawLightningLine2D(context, scene, input, detail, { floorOnly: input.signature === false, cells })
+    return
+  }
   const usesFamilyLightning = cue.kind === 'burst' && style.family === 'lightning'
   // Семейный вид (Г3) — у заклинаний без авторского эффекта и без особой прежней формы.
   if (input.signature !== false && drawFamilySpellLook2D(context, scene, input, detail, cells)) return
