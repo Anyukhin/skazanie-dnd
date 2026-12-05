@@ -168,6 +168,30 @@ fn bonus_map(value: Option<&Value>, allowed: &[&str]) -> Value {
     Value::Object(result)
 }
 
+/// Сопротивления и иммунитеты к урону: виды урона и записи с условием
+/// («кроме магического / серебряного / адамантинового оружия») — в той форме,
+/// которую исполняет урон и принимает лист авторского NPC. Чужой вид урона
+/// не переносится; словарь условий проверяет лист авторского NPC
+/// (`sk_heroes::authored_npc`), а сторож — `boss_sheets_pass_authored_npc_validation`.
+fn damage_defenses(value: Option<&Value>) -> Value {
+    let mut result: Vec<Value> = Vec::new();
+    for entry in value.and_then(Value::as_array).into_iter().flatten() {
+        let kept = match entry {
+            Value::String(kind) => DAMAGE_TYPES.contains(&kind.as_str()).then(|| json!(kind)),
+            Value::Object(map) => {
+                let condition = map.get("condition").and_then(Value::as_str).filter(|condition| !condition.trim().is_empty());
+                let types: Vec<&str> = map.get("types").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).filter(|kind| DAMAGE_TYPES.contains(kind)).collect();
+                condition.filter(|_| !types.is_empty()).map(|condition| json!({ "types": types, "condition": condition }))
+            }
+            _ => None,
+        };
+        if let Some(kept) = kept.filter(|kept| !result.contains(kept)) {
+            result.push(kept);
+        }
+    }
+    Value::Array(result)
+}
+
 fn enum_list(value: Option<&Value>, allowed: &[&str]) -> Value {
     let mut result: Vec<Value> = Vec::new();
     for entry in value.and_then(Value::as_array).into_iter().flatten() {
@@ -270,8 +294,9 @@ pub fn boss_mechanics(short_id: &str, party_level: i64, difficulty: &str, tactic
     sheet.insert("abilities".into(), Value::Object(abilities));
     sheet.insert("skills".into(), bonus_map(monster.get("skills"), &SKILLS));
     sheet.insert("saving_throws".into(), bonus_map(monster.get("saving_throws"), &ABILITIES));
-    for key in ["damage_vulnerabilities", "damage_resistances", "damage_immunities"] {
-        sheet.insert(key.into(), enum_list(monster.get(key), &DAMAGE_TYPES));
+    sheet.insert("damage_vulnerabilities".into(), enum_list(monster.get("damage_vulnerabilities"), &DAMAGE_TYPES));
+    for key in ["damage_resistances", "damage_immunities"] {
+        sheet.insert(key.into(), damage_defenses(monster.get(key)));
     }
     sheet.insert("condition_immunities".into(), enum_list(monster.get("condition_immunities"), &CONDITIONS));
     sheet.insert("traits".into(), Value::Array(traits));

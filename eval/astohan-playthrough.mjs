@@ -94,12 +94,16 @@ const MINUTES = Number(option('minutes', 20))
 const PORT = Number(option('port', await freePort()))
 const STAMP = new Date().toISOString().replace(/[:.]/gu, '-').slice(0, 19)
 const OUT = resolve(ROOT, option('out', join('tmp', 'astohan-playtest', `${STAMP}${LIVE ? '-live' : ''}${IMPL === 'rust' ? '-rust' : ''}${option('template', 'astohan-plains') === 'astohan-plains' ? '' : `-${option('template', '')}`}`)))
-const CODE = 'ASTOHAN-RUN'
 // `--template <id>` — любой шаблон мира из `data/campaign-worlds-v1.json`
 // (этап В1): тот же бот, без авторских шагов Асстохана — сюжет ведёт
 // Режиссёр по сценарию кампании (сгенерированному или вечерней арке).
 const TEMPLATE_ID = option('template', 'astohan-plains')
 const AUTHORED = TEMPLATE_ID === 'astohan-plains'
+// Сценарий неавторского мира собирается по сиду кампании (код, мир, герои):
+// с одним кодом все сиды костей шли бы по одному сюжету. Поэтому код
+// неавторского прогона несёт сид — разные сиды дают разные сюжеты, один сид
+// повторяет свой. Асстохан — с прежним кодом.
+const CODE = AUTHORED ? 'ASTOHAN-RUN' : `RUN-${SEED ?? 'NOSEED'}`
 if (!AUTHORED && (FINALE_COMBAT || DIRECT_ROUTE || flag('treaty'))) {
   throw new Error('--finale-combat, --direct-route и --treaty есть только у Асстохана')
 }
@@ -1439,7 +1443,27 @@ function scenarioCluesOf(full) {
   const total = scenario
     ? (scenario.locations ?? []).reduce((sum, location) => sum + (location.secrets ?? []).length, 0)
     : null
-  return { scenario_id: full?.campaignConcept?.arc?.scenario_id ?? null, found: found.size, total }
+  return { scenario_id: full?.campaignConcept?.arc?.scenario_id ?? null, found: found.size, total, outline: scenarioOutline(full) }
+}
+
+/** Сюжет кампании для сравнения сидов: название, скелет, главы, места, хранители, противник, развязки. */
+function scenarioOutline(full) {
+  const scenario = full?.campaign_scenario
+  if (!scenario) return null
+  const places = new Map((full?.worldMap?.locations ?? []).map((location) => [location.id, location.name]))
+  const npcs = new Map((full?.social?.npcs ?? []).map((npc) => [npc.id, npc.name]))
+  const finale = (scenario.beats ?? []).find((beat) => beat.kind === 'finale')
+  return {
+    title: scenario.title ?? scenario.id,
+    skeleton: scenario.generated?.skeleton ?? null,
+    boss: { monster: scenario.generated?.boss_monster ?? null, name: npcs.get(finale?.boss?.npc_id) ?? finale?.boss?.npc_id ?? null, lair: places.get(finale?.boss?.location_id) ?? finale?.boss?.location_id ?? null },
+    chapters: (scenario.beats ?? []).map((beat) => `${beat.title ?? beat.id}: ${(beat.location_ids ?? []).map((id) => places.get(id) ?? id).join(', ')}`),
+    keepers: [...new Set((scenario.locations ?? []).flatMap((card) => (card.secrets ?? []).flatMap((secret) => (secret.holders ?? []).map((id) => {
+      const name = npcs.get(id) ?? (card.npcs ?? []).find((npc) => npc.id === id)?.name ?? id
+      return `${name} (${places.get(card.location_id) ?? card.location_id})`
+    }))))],
+    endings: (scenario.endings ?? []).map((ending) => ending.title ?? ending.id),
+  }
 }
 
 // Реальные фразы игроков. Уход из сцены и нападение на NPC бот не говорит:
