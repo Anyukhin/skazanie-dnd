@@ -41,28 +41,23 @@ test('незученный заговор в развитии героя пре�
   assert.doesNotMatch(inventory, /\{spell\.level === 0 \? 'Изучен' : 'Выбрать'\}/u)
 })
 
-test('линия «от себя» наводится по врагу, только если он на одном из восьми лучей', async () => {
-  // Дважды за вечер «Молния», наведённая щелчком по врагу наискосок, ушла
-  // по ближайшей диагонали мимо него и сожгла ячейку 3-го круга.
+test('линия «от себя» идёт к врагу под любым углом и наводится по нему', async () => {
+  // Вечер вдвоём 2026-12-05: «Молния», наведённая по врагу наискосок, ушла по
+  // ближайшей диагонали мимо него. Теперь линия свободная, как в BG3 и по
+  // правилам 5e: щелчок задаёт направление, клетка врага в линии.
   const { compileClientModules } = await import('./kit/client-ts.mjs')
   const { modules: [geometry] } = await compileClientModules(['src/area-geometry.ts'])
+  assert.equal(geometry.onEightWayRay, undefined, 'заплатка восьми лучей убрана')
   const origin = { x: 61, y: 30 }
-  assert.equal(geometry.onEightWayRay(origin, { x: 58, y: 35 }), false, 'случай вечера: (61,30) → (58,35)')
-  assert.equal(geometry.onEightWayRay(origin, { x: 61, y: 30 }), false)
-  for (const point of [{ x: 61, y: 40 }, { x: 50, y: 30 }, { x: 56, y: 35 }, { x: 64, y: 27 }]) {
-    assert.equal(geometry.onEightWayRay(origin, point), true)
-  }
-  // Сверка с предпросмотром: на луче клетка входит в линию, вне луча — нет.
-  for (let x = 51; x <= 71; x += 1) {
-    for (let y = 20; y <= 40; y += 1) {
-      const point = { x, y }
+  for (let x = 41; x <= 81; x += 1) {
+    for (let y = 10; y <= 50; y += 1) {
       if (x === origin.x && y === origin.y) continue
+      const point = { x, y }
       const cells = geometry.areaCells({ shape: 'line', origin, target: point, originMode: 'self', sizeFeet: 100, cellFeet: 5, bounds: { minX: 0, minY: 0, maxX: 99, maxY: 99 } })
-      const covered = cells.some((cell) => cell.x === x && cell.y === y)
-      assert.equal(covered, geometry.onEightWayRay(origin, point), `клетка ${x},${y}`)
+      assert.ok(cells.some((cell) => cell.x === x && cell.y === y), `клетка ${x},${y} в линии к ней`)
     }
   }
-  assert.match(map, /const selfLineMissesEnemy = Boolean\(enemy && active && combatMode === 'magic' && selectedSpell\?\.areaShape === 'line'/u)
-  assert.match(map, /const canPointSpellHere = !selfLineMissesEnemy && Boolean\(/u)
-  assert.match(map, /: selfLineMissesEnemy \? SELF_LINE_OFF_RAY_REASON/u)
+  const evening = geometry.areaCells({ shape: 'line', origin, target: { x: 58, y: 35 }, originMode: 'self', sizeFeet: 100, cellFeet: 5 })
+  assert.ok(evening.some((cell) => cell.x === 58 && cell.y === 35), 'случай вечера: (61,30) → (58,35)')
+  assert.doesNotMatch(map, /selfLineMissesEnemy|onEightWayRay|SELF_LINE_OFF_RAY_REASON/u)
 })

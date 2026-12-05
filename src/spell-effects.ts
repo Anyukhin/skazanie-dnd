@@ -5,7 +5,7 @@ import type { BoardContext2D, BoardEffectRenderer, BoardScene } from './board-re
 import type { BoardPoint, CombatAnimationCue, SpellAnimationCue } from './combat-animation'
 import { revealedAt } from './tactical-map-client'
 import { actorFootprintCells, actorPresentationCenter, areaCellsForActor } from './tactical-ui'
-import { maskSpellAreaCells } from './spell-targeting'
+import { maskSpellAreaCells, selfLineObstacles } from './spell-targeting'
 import type { ActorFootprint, AreaGeometryVersion, TacticalMap } from './types'
 import { astohanSpellLook, type SpellLook } from './astohan-spell-design'
 import { drawAstohanSpellLook2D } from './astohan-spell-look-2d'
@@ -1409,6 +1409,7 @@ export function spellBurstCells(
     damageType: cue.damageType,
   })
   const originMode = cue.originMode ?? profile.areaOrigin
+  const selfLine = cue.shape === 'line' && originMode === 'self'
   const geometry = {
     shape: cue.shape,
     origin,
@@ -1419,6 +1420,8 @@ export function spellBurstCells(
     ...(cue.gridOrigin ? { gridOrigin: cue.gridOrigin } : {}),
     ...(profile.areaSideFeet ? { sideFeet: profile.areaSideFeet } : {}),
     bounds: { minX: 0, minY: 0, maxX: map.width - 1, maxY: map.height - 1 },
+    // Линия «от себя» обрывается на первой преграде, как серверный `self_line_cells`.
+    ...(selfLine ? selfLineObstacles(map) : {}),
   }
   // Область строится от клетки заклинателя в момент каста (серверный `from`),
   // а не от его текущей позиции: к началу анимации он мог уже сдвинуться.
@@ -1437,7 +1440,9 @@ export function spellBurstCells(
       ? { gridOrigin: cue.gridOrigin ?? gridOriginForTargetCell(center) }
       : {}),
   })
-  const lineOfEffectCells = cells.filter((cell) => masked.has(`${cell.x},${cell.y}`))
+  // Линия «от себя» уже оборвана преградой; проверка до каждой клетки срезала
+  // бы боковые клетки полосы, которые сервер задевает.
+  const lineOfEffectCells = selfLine ? cells : cells.filter((cell) => masked.has(`${cell.x},${cell.y}`))
   return includeHidden ? lineOfEffectCells : lineOfEffectCells.filter(visible)
 }
 

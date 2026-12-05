@@ -131,7 +131,7 @@ import { TacticalBoard, type BoardAnimationActor, type BoardCellHint, type Board
 import { moveFireSteps, moveRiskPoint, type BoardMovePreview } from './move-preview'
 import { drawLingeringSpellEffects, type BoardAreaEffect, type BoardEffectRenderer, type BoardOverlayCell } from './board-render'
 import { burningGroundCells, createTerrainMarksRenderer, terrainMarkCells } from './terrain-marks'
-import { CIRCULAR_AREA_GEOMETRY_VERSION, SELF_LINE_OFF_RAY_REASON, gridOriginForTargetCell, onEightWayRay } from './area-geometry'
+import { CIRCULAR_AREA_GEOMETRY_VERSION, gridOriginForTargetCell } from './area-geometry'
 import {
   createPersistentSpellEffectsRenderer,
   persistentSpellEffectsFromProjection,
@@ -143,7 +143,7 @@ import { cellAt, doorsReachableFrom, sceneTacticalMap } from './tactical-map-cli
 import { publicShapeModelKey, summonModelKey } from './astohan-actor-figures'
 import { combatActionTargetGuard } from './tactical-command-guard.mjs'
 import { sceneMapContentSignature } from './scene-map-cache'
-import { circularGridPointLineOfEffect, createSpellTargetRenderer, maskSpellAreaCells, spellPreviewActors } from './spell-targeting'
+import { circularGridPointLineOfEffect, createSpellTargetRenderer, maskSpellAreaCells, selfLineObstacles, spellPreviewActors } from './spell-targeting'
 import type { CombatAudio } from './combat-audio'
 import { sceneActionAudioCues, sceneAudioSnapshot, type SceneAudioSnapshot } from './action-audio'
 import { defaultWeaponSelectionId, nextWeaponSelection, shortEnemyLabel, type WeaponChoiceMemory } from './combat-readability'
@@ -2174,6 +2174,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
         .filter((cell) => cell.revealed !== false && (cell.type === 'floor' || cell.type === 'door'))
         .map((cell) => boardPositionKey(cell.x, cell.y)),
     )
+    const selfLine = previewBlastShape === 'line' && selectedSpell?.areaOrigin === 'self'
     const geometryCells = areaCellsForActor({
         shape: previewBlastShape,
         origin: active,
@@ -2186,8 +2187,13 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
         cellFeet: CELL_FEET,
         bounds: { minX: 0, minY: 0, maxX: columns - 1, maxY: rows - 1 },
         isWalkable: (point) => previewWalkableKeys.has(boardPositionKey(point.x, point.y)),
+        // Линия «от себя» обрывается на тех же преградах, что серверный
+        // `self_line_cells`, и на тумане — предпросмотр не раскрывает карту.
+        ...(selfLine && boardMap ? selfLineObstacles(boardMap, true) : {}),
       }, active, boardMap)
-    if (!boardMap) return new Set(geometryCells.map((point) => boardPositionKey(point.x, point.y)))
+    // Отдельная проверка линии действия до каждой клетки срезала бы боковые
+    // клетки полосы, которые сервер задевает.
+    if (!boardMap || selfLine) return new Set(geometryCells.map((point) => boardPositionKey(point.x, point.y)))
     const profile = selectedSpell
       ? spellVisualProfile(selectedSpell.id, selectedSpell)
       : null
@@ -2590,13 +2596,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
     const commandRangeVisible = Boolean(selected && targetRangeFeet > 0 && (enemyAiming || spellEconomyReady))
     const cellInCommandRange = Boolean(commandRangeVisible && active && cell.revealed && (cell.type === 'floor' || cell.type === 'door') && actorDistanceFeet(active, cell) <= targetRangeFeet && (targetRangeFeet <= CELL_FEET || hasClearBoardTrajectory(state, active, cell)))
     const moveUnavailable = Boolean(selected && movementAvailable && active && cell.revealed && (cell.type === 'floor' || cell.type === 'door') && !occupied && !canMoveHere && moveReason)
-    // Линия «от себя» (Молния) идёт по одному из восьми направлений от клетки
-    // героя — так считают и сервер (`wall_cells`), и предпросмотр. Щелчок по
-    // врагу вне этих лучей тратил ячейку впустую: линия уходила наискось мимо
-    // него (вечер вдвоём, 2026-12-05). По такому врагу заклинание не наводится.
-    const selfLineMissesEnemy = Boolean(enemy && active && combatMode === 'magic' && selectedSpell?.areaShape === 'line'
-      && selectedSpell.areaOrigin === 'self' && !onEightWayRay(active, cell))
-    const canPointSpellHere = !selfLineMissesEnemy && Boolean(selected && combatMode === 'magic' && selectedSpell?.target === 'point' && spellEconomyReady && (!selectTargetsInAreaSpell || !areaSpellPoint) && active && actorDistanceFeet(active, cell) <= selectedSpellRange && clearPointSpellLineOfEffect(cell) && cell.revealed && (cell.type === 'floor' || cell.type === 'door') && (!['summon', 'teleport'].includes(selectedSpellKind ?? '') || !occupied))
+    const canPointSpellHere = Boolean(selected && combatMode === 'magic' && selectedSpell?.target === 'point' && spellEconomyReady && (!selectTargetsInAreaSpell || !areaSpellPoint) && active && actorDistanceFeet(active, cell) <= selectedSpellRange && clearPointSpellLineOfEffect(cell) && cell.revealed && (cell.type === 'floor' || cell.type === 'door') && (!['summon', 'teleport'].includes(selectedSpellKind ?? '') || !occupied))
     const canSummonHere = Boolean(canPointSpellHere && selectedSpellKind === 'summon')
     const canAimHere = canThrowHere || canPointSpellHere
     const canPreviewSpellHere = Boolean(spellAreaPreviewSelected && cell.revealed && (cell.type === 'floor' || cell.type === 'door'))
@@ -2714,7 +2714,6 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
       ? enemyForecast?.cover_bonus
         ? `Допустимая цель · ${enemyForecast.cover_label ?? 'укрытие'} +${enemyForecast.cover_bonus} к КД`
         : attackDistanceFeet > normalRangeFeet && combatMode === 'weapon' ? 'Допустимая цель · дальний диапазон с помехой' : 'Допустимая цель'
-      : selfLineMissesEnemy ? SELF_LINE_OFF_RAY_REASON
       : trajectoryBlockReason ?? enemyTargetCheck?.reason ?? 'Выбранная команда не подходит для этой цели'
     const enemyConditions = enemy ? (state.mechanics?.conditions?.[enemy.id] ?? []).map(conditionPresentation) : []
     const enemyHighGround = enemyForecast?.advantage_sources.includes('позиция выше цели')

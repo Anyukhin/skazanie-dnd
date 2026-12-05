@@ -905,26 +905,31 @@ test('аура крупного существа — квадрат вокруг
   }
 })
 
-test('3D-Молния видима по клеткам луча, а не по прямой до кликнутой клетки', async () => {
+test('3D-Молния летит по оси к выбранной клетке и обрывается на стене, как серверная линия', async () => {
   const { decodeTacticalMap } = await import(pathToFileURL(join(buildDir, 'src/tactical-map-client.mjs')).href)
-  // Прямая (1,1)→(8,3) задевает стену (5,2), а сервер ведёт луч по диагонали (1,1)→(9,9).
-  const board = decodeTacticalMap(decodedMap((value) => setCell(value, 5, 2, { passable: false })))
-  const bolt = createSpellEffect3D({
-    id: 'diagonal-bolt', kind: 'burst', actorId: 'mage', targetIds: [], spellId: 'lightning-bolt', school: 'evocation',
-    origin: { x: 1, y: 1 }, center: { x: 8, y: 3 }, shape: 'line', originMode: 'self', sizeFeet: 40, durationMs: 480,
-  }, [{ id: 'mage', x: 1, y: 1 }], board)
-  assert.ok(bolt, 'луч по восьми направлениям не должен пропадать из-за прямой до клика')
-  if (showcase(bolt)) {
-    assert.deepEqual(bolt.group.userData.reach, [9.5, 9.5])
-  } else if (authored(bolt)) {
-    assertAuthoredVolume(bolt, 'diagonal lightning')
-  } else {
-    bolt.update(1)
-    const line = bolt.group.children.find((child) => child.isLine)
-    const positions = line.geometry.getAttribute('position')
-    assert.deepEqual([positions.getX(2), positions.getZ(2)], [9.5, 9.5])
+  // Линия «от себя» свободная (2026-12-05): ось (1,1) → (8,3) на полную длину
+  // 40 футов кончается в (9,3); стена (5,2) на оси обрывает её после (4,2).
+  for (const [label, board, reach] of [
+    ['open', decodeTacticalMap(decodedMap((value) => value)), [9.5, 3.5]],
+    ['wall', decodeTacticalMap(decodedMap((value) => setCell(value, 5, 2, { passable: false }))), [4.5, 2.5]],
+  ]) {
+    const bolt = createSpellEffect3D({
+      id: `free-bolt-${label}`, kind: 'burst', actorId: 'mage', targetIds: [], spellId: 'lightning-bolt', school: 'evocation',
+      origin: { x: 1, y: 1 }, center: { x: 8, y: 3 }, shape: 'line', originMode: 'self', sizeFeet: 40, durationMs: 480,
+    }, [{ id: 'mage', x: 1, y: 1 }], board)
+    assert.ok(bolt, `${label}: луч не пропадает`)
+    if (showcase(bolt)) {
+      assert.deepEqual(bolt.group.userData.reach, reach, label)
+    } else if (authored(bolt)) {
+      assertAuthoredVolume(bolt, `free lightning ${label}`)
+    } else {
+      bolt.update(1)
+      const line = bolt.group.children.find((child) => child.isLine)
+      const positions = line.geometry.getAttribute('position')
+      assert.deepEqual([positions.getX(2), positions.getZ(2)], reach, label)
+    }
+    bolt.dispose()
   }
-  bolt.dispose()
 })
 
 test('исход промаха берётся у той же цели, к которой летит снаряд', async () => {
