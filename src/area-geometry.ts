@@ -140,6 +140,20 @@ function lineCells(
 }
 
 /**
+ * Лежит ли клетка на одном из восьми лучей от `origin`: по прямой или ровно
+ * по диагонали. Только по таким лучам идёт линия «от себя» (`lineCells` выше
+ * и серверный `wall_cells`); клетка самого источника лучу не принадлежит.
+ */
+export function onEightWayRay(origin: AreaPoint, point: AreaPoint) {
+  const dx = point.x - origin.x
+  const dy = point.y - origin.y
+  if (dx === 0 && dy === 0) return false
+  return dx === 0 || dy === 0 || Math.abs(dx) === Math.abs(dy)
+}
+
+export const SELF_LINE_OFF_RAY_REASON = 'Линия идёт от героя только по прямой или диагонали — эта цель не на линии'
+
+/**
  * Возвращает уникальные клетки в стабильном порядке: сверху вниз, слева
  * направо. Клетка источника не входит в конус, линию и направленный куб —
  * это совпадает с серверными `positionInCone`, `wallCells` и

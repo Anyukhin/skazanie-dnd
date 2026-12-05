@@ -919,7 +919,15 @@ export function combatAnimationCuesFromEvents(
   const beamAttacksByCommand = new Map<string, GameEvent[]>()
   const hailBurstByCommand = new Map<string, GameEvent[]>()
   const projectileCountByCommand = new Map<string, number>()
+  // Урон по спасброску журнал вписывает в строку `spell-save` (её id — id
+  // события спасброска). Импульс живого пакета берёт тот же id, чтобы журнал
+  // у других игроков и пакет у заклинателя не проигрывали попадание дважды.
+  const spellSaveByCommandTarget = new Map<string, GameEvent>()
+  const saveImpactAliased = new Set<GameEvent>()
   for (const event of events) {
+    if (event.command_id && event.event_type === 'SpellSavingThrowResolved') {
+      spellSaveByCommandTarget.set(`${String(event.command_id)}|${targetIdFor(event)}`, event)
+    }
     if (event.command_id && event.event_type === 'SpellAreaCreated') {
       const effect = event.payload?.effect && typeof event.payload.effect === 'object'
         ? event.payload.effect as Record<string, unknown>
@@ -1247,8 +1255,13 @@ export function combatAnimationCuesFromEvents(
       const areaOrigin = event.command_id ? areaOriginsByCommand.get(String(event.command_id)) : undefined
       const eventOrigin = point(payload.from) ?? point(payload.origin)
       const from = areaOrigin ?? eventOrigin
+      const save = event.command_id ? spellSaveByCommandTarget.get(`${String(event.command_id)}|${targetId}`) : undefined
+      const saveAlias = save && !saveImpactAliased.has(save) && String(save.payload?.spell_id ?? '') === String(payload.spell_id ?? '')
+        ? save
+        : undefined
+      if (saveAlias) saveImpactAliased.add(saveAlias)
       cues.push({
-        id: eventId(event),
+        id: saveAlias ? eventId(saveAlias, 'save-impact') : eventId(event),
         kind: 'impact',
         targetId,
         ...(actorId ? { sourceActorId: actorId } : {}),
@@ -1259,7 +1272,7 @@ export function combatAnimationCuesFromEvents(
         damageType: String(payload.damage_type ?? '') || undefined,
         durationMs: BASE_DURATIONS.impact,
       })
-      if (Number(payload.hp_after) === 0) cues.push({ id: eventId(event, 'death'), kind: 'death', targetId, durationMs: BASE_DURATIONS.death })
+      if (Number(payload.hp_after) === 0) cues.push({ id: saveAlias ? eventId(saveAlias, 'save-death') : eventId(event, 'death'), kind: 'death', targetId, durationMs: BASE_DURATIONS.death })
       continue
     }
 
@@ -1353,6 +1366,9 @@ export function combatAnimationCuesFromBattleLog(
   }
   const multiBeamBattleCommands = new Set<string>()
   for (const [root, attacks] of beamAttacksByCommand) if (attacks.length > 1) multiBeamBattleCommands.add(root)
+  // Центр области последнего заклинания каждого заклинателя: импульс
+  // спасброска летит из него, как в живом пакете (`SpellCast`).
+  const spellAreaCenterByCaster = new Map<string, BoardPoint>()
 
   for (const event of events) {
     if (event.auraSourceId) {
@@ -1422,6 +1438,9 @@ export function combatAnimationCuesFromBattleLog(
       continue
     }
     if (event.type === 'spell' && event.actorId && event.spellId) {
+      const casterKey = `${event.actorId}|${event.spellId}`
+      if (event.area) spellAreaCenterByCaster.set(casterKey, { x: event.area.x, y: event.area.y })
+      else spellAreaCenterByCaster.delete(casterKey)
       const profile = spellVisualProfile(event.spellId, { damageType: event.damageType })
       const family = spellEffectPalette(event.spellId, { damageType: event.damageType }).family
       if (profile.kind === 'beam' && multiBeamBattleCommands.has(battleLogBeamCommandRoot(event))) continue
@@ -1546,6 +1565,26 @@ export function combatAnimationCuesFromBattleLog(
         durationMs: BASE_DURATIONS.strike,
       })
       if (event.hpAfter === 0) cues.push({ id: `${event.id}:death`, kind: 'death', targetId: event.targetId, durationMs: BASE_DURATIONS.death })
+      continue
+    }
+    // Урон заклинания со спасброском журнал пишет в саму строку `spell-save`,
+    // отдельной `spell-damage` нет: без этого импульса второй игрок видел
+    // вспышку «Молнии», но не попадание и не падение цели (вечер вдвоём,
+    // 2026-12-05). Id совпадает с живым пакетом заклинателя.
+    if (event.type === 'spell-save' && event.targetId && event.damage != null) {
+      const areaCenter = event.actorId && event.spellId ? spellAreaCenterByCaster.get(`${event.actorId}|${event.spellId}`) : undefined
+      cues.push({
+        id: `${event.id}:save-impact`,
+        kind: 'impact',
+        targetId: event.targetId,
+        ...(event.actorId ? { sourceActorId: event.actorId } : {}),
+        ...(areaCenter ? { from: areaCenter, fromIsAreaCenter: true } : {}),
+        amount: safeAmount(event.damage),
+        tone: 'damage',
+        damageType: event.damageType,
+        durationMs: BASE_DURATIONS.impact,
+      })
+      if (event.hpAfter === 0) cues.push({ id: `${event.id}:save-death`, kind: 'death', targetId: event.targetId, durationMs: BASE_DURATIONS.death })
       continue
     }
     if (event.type === 'spell-damage' && event.spellId === 'magic-missile' && event.blocked === true) continue

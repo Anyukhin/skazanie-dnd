@@ -131,7 +131,7 @@ import { TacticalBoard, type BoardAnimationActor, type BoardCellHint, type Board
 import { moveFireSteps, moveRiskPoint, type BoardMovePreview } from './move-preview'
 import { drawLingeringSpellEffects, type BoardAreaEffect, type BoardEffectRenderer, type BoardOverlayCell } from './board-render'
 import { burningGroundCells, createTerrainMarksRenderer, terrainMarkCells } from './terrain-marks'
-import { CIRCULAR_AREA_GEOMETRY_VERSION, gridOriginForTargetCell } from './area-geometry'
+import { CIRCULAR_AREA_GEOMETRY_VERSION, SELF_LINE_OFF_RAY_REASON, gridOriginForTargetCell, onEightWayRay } from './area-geometry'
 import {
   createPersistentSpellEffectsRenderer,
   persistentSpellEffectsFromProjection,
@@ -1073,6 +1073,10 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
   const selectedGiftItem = transferableGiftItems.find((item) => item.id === selectedGiftItemId) ?? null
   const selectedGiftAvailable = Math.max(0, Math.floor(Number(selectedGiftItem?.quantity ?? 0)))
   const dossierWaiting = Boolean(dialogueBusy || narrating)
+  // Открытая проверка ведущего блокирует ввод, а её карточка лежит под окном
+  // разговора: окно должно назвать причину и вывести к проверке (вечер
+  // вдвоём, 2026-12-05 — «Собеседник сейчас недоступен» без объяснений).
+  const dossierProposalPending = Boolean(state.pendingCheck || state.pendingAction)
   const dossierCanTalk = Boolean(
     dossierSceneNpc?.alive
     && dossierSocialNpc?.available !== false
@@ -1968,6 +1972,9 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
     if (!selected || !selectedSpell || !spellEconomyReady) return
     if (multiTargetSpell) return
     if (autoAttackRoll || explicitSpellSource) void issueSpell({ targetId, ...(knockOut && knockoutEligible ? { knockOut: true } : {}) })
+    /* Плашка цели обещает то же, что у удара: второй щелчок по той же цели
+       подтверждает (вечер вдвоём, 2026-12-05 — щелчок молча не срабатывал). */
+    else if (pendingCommand?.kind === 'spell-target' && pendingCommand.targetId === targetId) void confirmPreparedCommand()
     else setPendingCommand({ kind: 'spell-target', targetId })
   }
   const castAtCell = (x: number, y: number) => {
@@ -2009,7 +2016,8 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
   const useActionAtTarget = (targetId: string) => {
     if (!selected || !selectedCombatAction || !selectedActionEconomyReady) return
     if (!combatActionTargetGuard(selectedCombatAction, targetId).allowed) return
-    setPendingCommand({ kind: 'action-target', targetId })
+    if (pendingCommand?.kind === 'action-target' && pendingCommand.targetId === targetId) void confirmPreparedCommand()
+    else setPendingCommand({ kind: 'action-target', targetId })
   }
   const selectCombatAction = (action: CombatAction) => {
     if (mechanicsSupportPresentation(action.mechanicsSupport, action.supportNote).blocked) return
@@ -2582,7 +2590,13 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
     const commandRangeVisible = Boolean(selected && targetRangeFeet > 0 && (enemyAiming || spellEconomyReady))
     const cellInCommandRange = Boolean(commandRangeVisible && active && cell.revealed && (cell.type === 'floor' || cell.type === 'door') && actorDistanceFeet(active, cell) <= targetRangeFeet && (targetRangeFeet <= CELL_FEET || hasClearBoardTrajectory(state, active, cell)))
     const moveUnavailable = Boolean(selected && movementAvailable && active && cell.revealed && (cell.type === 'floor' || cell.type === 'door') && !occupied && !canMoveHere && moveReason)
-    const canPointSpellHere = Boolean(selected && combatMode === 'magic' && selectedSpell?.target === 'point' && spellEconomyReady && (!selectTargetsInAreaSpell || !areaSpellPoint) && active && actorDistanceFeet(active, cell) <= selectedSpellRange && clearPointSpellLineOfEffect(cell) && cell.revealed && (cell.type === 'floor' || cell.type === 'door') && (!['summon', 'teleport'].includes(selectedSpellKind ?? '') || !occupied))
+    // Линия «от себя» (Молния) идёт по одному из восьми направлений от клетки
+    // героя — так считают и сервер (`wall_cells`), и предпросмотр. Щелчок по
+    // врагу вне этих лучей тратил ячейку впустую: линия уходила наискось мимо
+    // него (вечер вдвоём, 2026-12-05). По такому врагу заклинание не наводится.
+    const selfLineMissesEnemy = Boolean(enemy && active && combatMode === 'magic' && selectedSpell?.areaShape === 'line'
+      && selectedSpell.areaOrigin === 'self' && !onEightWayRay(active, cell))
+    const canPointSpellHere = !selfLineMissesEnemy && Boolean(selected && combatMode === 'magic' && selectedSpell?.target === 'point' && spellEconomyReady && (!selectTargetsInAreaSpell || !areaSpellPoint) && active && actorDistanceFeet(active, cell) <= selectedSpellRange && clearPointSpellLineOfEffect(cell) && cell.revealed && (cell.type === 'floor' || cell.type === 'door') && (!['summon', 'teleport'].includes(selectedSpellKind ?? '') || !occupied))
     const canSummonHere = Boolean(canPointSpellHere && selectedSpellKind === 'summon')
     const canAimHere = canThrowHere || canPointSpellHere
     const canPreviewSpellHere = Boolean(spellAreaPreviewSelected && cell.revealed && (cell.type === 'floor' || cell.type === 'door'))
@@ -2700,6 +2714,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
       ? enemyForecast?.cover_bonus
         ? `Допустимая цель · ${enemyForecast.cover_label ?? 'укрытие'} +${enemyForecast.cover_bonus} к КД`
         : attackDistanceFeet > normalRangeFeet && combatMode === 'weapon' ? 'Допустимая цель · дальний диапазон с помехой' : 'Допустимая цель'
+      : selfLineMissesEnemy ? SELF_LINE_OFF_RAY_REASON
       : trajectoryBlockReason ?? enemyTargetCheck?.reason ?? 'Выбранная команда не подходит для этой цели'
     const enemyConditions = enemy ? (state.mechanics?.conditions?.[enemy.id] ?? []).map(conditionPresentation) : []
     const enemyHighGround = enemyForecast?.advantage_sources.includes('позиция выше цели')
@@ -3919,13 +3934,17 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
                     </ol>
                     {tacticalError && <p className="npc-gift-error">{tacticalError}</p>}
                   </div>}
+                  {dossierProposalPending && !combatActive && <p className="npc-dialog-pending-check" role="status">
+                    Ведущий ждёт ответа на проверку — разговор продолжится после неё.
+                    <button type="button" onClick={() => setNpcDossier(null)}>К проверке</button>
+                  </p>}
                   <form onSubmit={submitNpcDialogue}>
                     <input
                       ref={npcDialogueInputRef}
                       value={npcDialogueText}
                       onChange={(event) => setNpcDialogueText(event.target.value)}
                       disabled={!dossierCanTalk}
-                      placeholder={dossierWaiting ? 'Ожидаем ответ собеседника…' : dossierCanTalk ? `Сказать ${dossierSceneNpc.name}…` : combatActive ? 'Разговор недоступен во время боя' : 'Собеседник сейчас недоступен'}
+                      placeholder={dossierWaiting ? 'Ожидаем ответ собеседника…' : dossierCanTalk ? `Сказать ${dossierSceneNpc.name}…` : combatActive ? 'Разговор недоступен во время боя' : dossierProposalPending ? 'Сначала ответьте на проверку ведущего' : 'Собеседник сейчас недоступен'}
                       aria-label={`Реплика для ${dossierSceneNpc.name}`}
                     />
                     <button type="submit" disabled={!dossierCanTalk || !npcDialogueText.trim()}><Send size={15} />Сказать</button>
