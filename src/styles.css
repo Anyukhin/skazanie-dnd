@@ -1471,12 +1471,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .atmosphere-settings-title > span { display: grid; }
 .atmosphere-settings-title b { color: color-mix(in srgb, var(--muted) 5%, var(--text2)); font: 600 var(--fs-lg) var(--f-serif); }
 .atmosphere-settings-title small { color: color-mix(in srgb, var(--rail-bg) 50%, var(--text2)); font-size: var(--fs-sm); }
-.atmosphere-range { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 7px 12px; padding: 11px 0; border-bottom: 1px solid var(--line); }
-.atmosphere-range > span { display: grid; }
-.atmosphere-range b { color: color-mix(in srgb, var(--muted) 70%, var(--text)); font: 600 var(--fs-lg) var(--f-serif); }
-.atmosphere-range small { margin-top: 2px; color: color-mix(in srgb, var(--bg) 35%, var(--muted)); font-size: var(--fs-sm); }
-.atmosphere-range output { align-self: center; color: #b88a56; font: 700 var(--fs-sm) var(--f-ui); font-variant-numeric: tabular-nums; }
-.atmosphere-range input { grid-column: 1 / -1; width: 100%; accent-color: #a46d37; cursor: pointer; }
 .atmosphere-settings .setting-row { padding-bottom: 10px; border-bottom: 0; }
 .notification-permission { width: 100%; min-height: 54px; display: grid; grid-template-columns: 31px minmax(0, 1fr); align-items: center; gap: 10px; padding: 10px 0; border: 0; border-top: 1px solid var(--line); background: transparent; color: color-mix(in srgb, var(--spent) 60%, var(--acc2)); text-align: left; cursor: pointer; }
 .notification-permission > span { display: grid; gap: 2px; }

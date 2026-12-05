@@ -11,9 +11,14 @@ export type CombatAudioSettings = {
   effectsVolume: number
 }
 
+/**
+ * Эффекты по умолчанию звучат тихо (решение владельца 5 декабря 2026): новый
+ * игрок слышит удар и шаг, не открывая настроек. Сохранённый выбор игрока
+ * живёт в `src/atmosphere-audio.ts` (`effectsVolume`, `effectsMuted`).
+ */
 export const DEFAULT_COMBAT_AUDIO_SETTINGS: Readonly<CombatAudioSettings> = Object.freeze({
-  muted: true,
-  effectsVolume: 0.72,
+  muted: false,
+  effectsVolume: 0.25,
 })
 
 export type CombatAudioProfile = {
@@ -119,6 +124,12 @@ export type CombatAudio = {
   preload(cues: readonly CombatAnimationCue[]): Promise<void>
   cancel(id?: string): void
   setMuted(muted: boolean): CombatAudioSettings
+  /**
+   * Проверка эффектов по кнопке «Проверить»: одна короткая запись удара на
+   * выбранной громкости — даже если эффекты выключены. Вызывается из жеста и
+   * заодно разблокирует Web Audio. `true` — запись загружена и запущена.
+   */
+  preview(): Promise<boolean>
   setVolume(volume: number): CombatAudioSettings
   setEffectsVolume(volume: number): CombatAudioSettings
   setVisible(visible: boolean): void
@@ -251,7 +262,7 @@ export function normalizeCombatAudioSettings(value: unknown): CombatAudioSetting
     ? value as Partial<CombatAudioSettings>
     : {}
   return {
-    muted: source.muted !== false,
+    muted: source.muted === true,
     effectsVolume: clampVolume(source.effectsVolume, DEFAULT_COMBAT_AUDIO_SETTINGS.effectsVolume),
   }
 }
@@ -394,6 +405,36 @@ function profileClipIds(
 
 function unique(values: readonly string[]): string[] {
   return [...new Set(values)]
+}
+
+/**
+ * Записи кнопки «Проверить» у эффектов: удар мечом, «Молния», «Огненный
+ * снаряд» — короткие и узнаваемые, из тех же профилей, что звучат в бою.
+ * Повторное нажатие берёт следующую, чтобы игрок услышал разные эффекты.
+ */
+export const COMBAT_AUDIO_PREVIEW_PROFILES: readonly (readonly [string, string])[] = Object.freeze([
+  ['attack:slash', 'impact'],
+  ['spell-id:lightning-bolt', 'impact'],
+  ['spell-id:fire-bolt', 'impact'],
+] as const)
+
+/**
+ * Клипы проверки по порядку попыток: сначала профиль под номером `attempt`,
+ * затем остальные по кругу. Пустой список — в манифесте нет ни одной записи
+ * проверки, и кнопка честно сообщит, что звук не загрузился.
+ */
+export function combatAudioPreviewClipIds(manifest: CombatAudioManifest | null | undefined, attempt = 0): string[] {
+  if (!manifest?.profiles || !manifest.clips) return []
+  const count = COMBAT_AUDIO_PREVIEW_PROFILES.length
+  const start = ((Math.floor(Number(attempt)) || 0) % count + count) % count
+  const ids: string[] = []
+  for (let offset = 0; offset < count; offset += 1) {
+    const [key, phase] = COMBAT_AUDIO_PREVIEW_PROFILES[(start + offset) % count]
+    const profile = manifest.profiles[key]
+    if (!profile) continue
+    for (const clipId of phaseClipIds(profile, phase)) if (clipUrl(manifest, clipId)) ids.push(clipId)
+  }
+  return unique(ids)
 }
 
 function clipUrl(manifest: CombatAudioManifest, clipId: string): string {
@@ -849,6 +890,8 @@ export function createCombatAudio(options: {
   let context: AudioContext | null = null
   let effectsBus: GainNode | null = null
   let masterCompressor: DynamicsCompressorNode | null = null
+  /** Проверка выключенных эффектов: шина открыта до этого момента AudioContext. */
+  let previewOpenUntil = 0
   let disposed = false
   let visible = true
   let scheduleSequence = 0
@@ -895,7 +938,11 @@ export function createCombatAudio(options: {
 
   const setBusVolume = () => {
     if (!effectsBus || !context) return
-    gainSet(effectsBus, settings.muted ? 0 : settings.effectsVolume, context.currentTime)
+    const now = context.currentTime
+    // Ползунок, сдвинутый во время проверки выключенных эффектов, слышен сразу.
+    const previewing = settings.muted && previewOpenUntil > now
+    gainSet(effectsBus, settings.muted && !previewing ? 0 : settings.effectsVolume, now)
+    if (previewing) effectsBus.gain.setValueAtTime(0, previewOpenUntil)
   }
 
   const remember = (set: Set<string>, value: string) => {
@@ -1212,36 +1259,68 @@ export function createCombatAudio(options: {
   const documentObject = globalThis.document
   documentObject?.addEventListener('visibilitychange', visibilityListener)
 
-  return {
-    async unlock() {
-      if (disposed) return false
-      if (!context) {
-        try { context = factory() } catch { return false }
-        if (!context) return false
-        effectsBus = context.createGain()
-        if (typeof context.createDynamicsCompressor === 'function') {
-          try {
-            masterCompressor = context.createDynamicsCompressor()
-            configureMasterCompressor(masterCompressor)
-            effectsBus.connect(masterCompressor).connect(context.destination)
-          } catch {
-            masterCompressor = null
-            effectsBus.connect(context.destination)
-          }
-        } else {
+  const unlock = async (): Promise<boolean> => {
+    if (disposed) return false
+    if (!context) {
+      try { context = factory() } catch { return false }
+      if (!context) return false
+      effectsBus = context.createGain()
+      if (typeof context.createDynamicsCompressor === 'function') {
+        try {
+          masterCompressor = context.createDynamicsCompressor()
+          configureMasterCompressor(masterCompressor)
+          effectsBus.connect(masterCompressor).connect(context.destination)
+        } catch {
+          masterCompressor = null
           effectsBus.connect(context.destination)
         }
-        setBusVolume()
+      } else {
+        effectsBus.connect(context.destination)
       }
+      setBusVolume()
+    }
+    try {
+      if (context.state !== 'running' && context.state !== 'closed') await context.resume()
+    } catch {
+      return false
+    }
+    // Manifest грузится после жеста; старт боя не ждёт сеть, а его фазовые
+    // timers дождутся того же promise внутри playLoaded.
+    void loadManifest()
+    return context.state === 'running'
+  }
+
+  let previewAttempt = 0
+
+  return {
+    unlock,
+    async preview() {
       try {
-        if (context.state !== 'running' && context.state !== 'closed') await context.resume()
+        if (!(await unlock())) return false
+        const runtimeManifest = await loadManifest()
+        if (!runtimeManifest || disposed || !context || !effectsBus) return false
+        const choices = combatAudioPreviewClipIds(runtimeManifest, previewAttempt)
+          .map((clipId) => ({ clipId, url: clipUrl(runtimeManifest, clipId) }))
+        previewAttempt += 1
+        const loaded = await loadFirst(choices)
+        if (!loaded || disposed || !context || !effectsBus) return false
+        const now = context.currentTime
+        const started = startVoice(
+          'audio-preview', loaded, `preview:${loaded.choice.clipId}`, 'impact',
+          combatAudioPhaseGain('impact'), 0, MAX_AUDIO_TAIL_MS, now, true,
+        )
+        if (!started) return false
+        if (settings.muted) {
+          // Выключенные эффекты звучат только эту запись: шина открывается на
+          // выбранную громкость и сама закрывается после её конца.
+          previewOpenUntil = now + started.playableMs / 1000 + .05
+          gainSet(effectsBus, settings.effectsVolume, now)
+          effectsBus.gain.setValueAtTime(0, previewOpenUntil)
+        }
+        return true
       } catch {
         return false
       }
-      // Manifest грузится после жеста; старт боя не ждёт сеть, а его фазовые
-      // timers дождутся того же promise внутри playLoaded.
-      void loadManifest()
-      return context.state === 'running'
     },
     isUnlocked() {
       return Boolean(context && context.state !== 'closed' && context.state !== 'suspended')
@@ -1353,6 +1432,8 @@ export function createCombatAudio(options: {
     cancel,
     setMuted(muted) {
       settings = { ...settings, muted: muted === true }
+      // «Без звука» действует сразу, в том числе посреди проверки.
+      previewOpenUntil = 0
       setBusVolume()
       if (settings.muted) cancel()
       if (settings.muted) stopActionVoices()
