@@ -132,6 +132,7 @@ pub fn catalogs() -> Vec<Catalog> {
         // Этап В1: сценарий по сиду для мира без авторского сценария.
         Catalog { name: "скелеты сюжетов", files: &[sk_scenario::scenario_builder::SKELETON_CATALOG_FILE, sk_world_time::world_template_catalog::WORLD_TEMPLATE_CATALOG_FILE], check: scenario_skeletons },
         Catalog { name: "диалоги", files: &[sk_story::campaign_dialogues::DIALOGUES_FILE], check: sk_story::campaign_dialogues::check_dialogue_catalog },
+        Catalog { name: "голоса собеседников", files: &[sk_social::npc_voices::NPC_VOICES_FILE], check: sk_social::npc_voices::check_npc_voices },
         Catalog { name: "карты мест", files: &[sk_map_core::authored_location_maps::AUTHORED_LOCATION_MAP_CATALOG_FILE], check: sk_map_core::authored_location_maps::check_authored_location_map_catalog },
         Catalog { name: "миры", files: &[sk_world_time::world_template_catalog::WORLD_TEMPLATE_CATALOG_FILE], check: sk_world_time::world_template_catalog::check_world_template_catalog },
         Catalog { name: "предыстории", files: &[backgrounds::CURRENT_CATALOG_FILE, backgrounds::CLASSIC_CATALOG_FILE], check: backgrounds::check_background_catalogs },

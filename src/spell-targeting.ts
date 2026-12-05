@@ -68,6 +68,19 @@ function openCell(map: TacticalMap, point: BoardPoint) {
   return Boolean(cell && (cell.passable === true || cell.surface === 'water'))
 }
 
+/**
+ * Преграды линии «от себя» — те же, что у серверного `self_line_cells`
+ * (`wall_cells`): непрозрачная клетка и закрытая кромка обрывают линию.
+ * `visibleOnly` дополнительно обрывает её на тумане — предпросмотр не
+ * раскрывает карту за ним.
+ */
+export function selfLineObstacles(map: TacticalMap, visibleOnly = false) {
+  return {
+    isWalkable: (point: BoardPoint) => openCell(map, point) && (!visibleOnly || revealedAt(map, point.x, point.y)),
+    isBlockedStep: (from: BoardPoint, to: BoardPoint) => sightEdgeBlocked(map, from, to),
+  }
+}
+
 function clearStraightLoE(map: TacticalMap, origin: BoardPoint, target: BoardPoint) {
   if (!openCell(map, target)) return false
   let previous = origin

@@ -53,3 +53,11 @@ test('атака по возможности — на шаге, который �
   assert.deepEqual(preview.moveRiskPoint({ start, path: around }, threatened), { x: 3, y: 2.5 })
   assert.equal(preview.moveRiskPoint({ start, path: [{ x: 2, y: 2 }] }, threatened), null, 'остался рядом — атаки нет')
 })
+
+test('проход через горящую траву считается по шагам маршрута, стартовая клетка не в счёт', () => {
+  const burning = new Set(['2,0', '3,0'])
+  const path = [{ x: 1, y: 0 }, { x: 2, y: 0 }, { x: 3, y: 0 }, { x: 4, y: 0 }]
+  assert.equal(preview.moveFireSteps(path, burning), 2)
+  assert.equal(preview.moveFireSteps([{ x: 1, y: 1 }, { x: 2, y: 1 }], burning), 0, 'мимо огня — предупреждения нет')
+  assert.equal(preview.moveFireSteps(path, new Set()), 0, 'огня на карте нет')
+})

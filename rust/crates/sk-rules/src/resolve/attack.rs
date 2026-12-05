@@ -1668,6 +1668,7 @@ fn next_weapon_hit(r: &mut Resolve<'_>, state: &Value, hit: &NextWeaponHit<'_>) 
                 let to_value = point_json(last);
                 let consequences = r.area_entry_consequences(&moved_state, target_id, Some(&from_value), Some(&to_value), Some("forced-entry"))?;
                 r.events.extend(consequences);
+                r.burning_forced_entry(target_id, &path)?;
             }
         }
         if js::truthy(next.get("proneOnFailedSave")) {

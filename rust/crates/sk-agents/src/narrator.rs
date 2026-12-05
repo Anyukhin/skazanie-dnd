@@ -33,6 +33,7 @@ use sk_tactics::security::{assert_narration_brief, build_data_only_context, Dete
 
 use crate::creative_director::CriticalNarrator;
 use crate::free_action_adjudication::{ability_label_ru, skill_label_ru};
+use crate::living_narration;
 
 /// Версия контракта Рассказчика.
 pub const NARRATOR_PROMPT_VERSION: &str = "narrator/v14";
@@ -609,6 +610,8 @@ pub fn narrator_response_plan(brief: &Value) -> Value {
         }
     } else if roleplay {
         "Слова героя уже прозвучали и услышаны — не повторяй, не пересказывай и не глуши их («слова тонут в грохоте»). Ответь на них как ведущий одной-двумя фразами: дай отозваться месту через new_element (если он есть) — деталь, которой ещё не было, и пусть она откликается на сказанное или подталкивает к следующему шагу; если сказанное касается предыстории героя, пусть деталь отзовётся ей. Взгляд или жест из permitted_npc_reactions — только если такого не было в recent_narrations. За других героев отряда не отвечай и решений за них не принимай.".into()
+    } else if discovered && !text::trim(&js::s(prop(intent, "inquiry_detail"))).is_empty() {
+        "Не пересказывая заявку, сначала сказать, что на вопрос героя о названном предмете ответа нет (player_intent.inquiry_detail, своими словами, без новых фактов о предмете), затем назвать находку из события WorldFactRecorded (predicate discovery) как попутную. Сверх находки сведений и согласия NPC не добавлять.".into()
     } else if discovered {
         "Не пересказывая заявку, сразу назвать находку из события WorldFactRecorded (predicate discovery) — то, что герой нашёл или узнал, своими словами и вещественно; добавить, как откликается место или люди рядом (только permitted_npc_reactions). Сверх находки сведений и согласия NPC не добавлять.".into()
     } else if free_outcome == Some("success") {
@@ -1142,6 +1145,19 @@ pub fn narrator_memory_focus(brief: &Value) -> Option<Value> {
     let fact_joined = joined(&fact_values);
     let current_joined = joined(&current_values);
 
+    // Припомненное по словам игрока, месту и собеседникам из всей истории
+    // кампании (`sk_memory::recall`) — точнее, чем совпадение со словами сцены.
+    if let Some(top) = arr(prop(story, "recalled")).first().filter(|entry| js::truthy(prop(Some(entry), "cue")) && js::number(prop(Some(entry), "score")) >= sk_memory::recall::RECALL_THRESHOLD) {
+        let top = Some(top);
+        return Some(json!({
+            "kind": st(prop(top, "kind"), 40),
+            "label": st(prop(top, "label"), 160),
+            "cue": st(prop(top, "cue"), 500),
+            "recalled": true,
+            "score": prop(top, "score").cloned().unwrap_or(Value::Null),
+        }));
+    }
+
     let mut promises: Vec<Value> = arr(prop(story, "open_promises"))
         .iter()
         .map(|entry| {
@@ -1320,6 +1336,8 @@ fn brief_for_narrator_prompt(brief: &Value) -> Value {
     let story = Some(&story);
     let mut prompt_story = object_or_empty(story);
     prompt_story.shift_remove("npc_dossiers");
+    // Припомненное доходит до модели одной записью — `memory_focus`.
+    prompt_story.shift_remove("recalled");
     let viewer_heroes: Vec<&Value> = arr(prop(story, "heroes")).iter().filter(|hero| js::truthy(prop(Some(hero), "is_viewer"))).collect();
     let viewer_ids: IndexSet<String> = viewer_heroes.iter().map(|hero| js::s(prop(Some(hero), "id"))).filter(|id| !id.is_empty()).collect();
     let viewer_names: IndexSet<String> = viewer_heroes.iter().map(|hero| text::lower(&st(prop(Some(hero), "name"), 120))).filter(|name| !name.is_empty()).collect();
@@ -1463,6 +1481,18 @@ fn memory_focus_reminder(focus: Option<&Value>, variant: usize) -> String {
     let Some(focus) = focus else { return String::new() };
     let label = js::s(prop(Some(focus), "label"));
     let cue = js::s(prop(Some(focus), "cue"));
+    // Припомненный эпизод (`sk_memory::recall`) — готовая фраза, которая сама
+    // называет, о ком и о чём речь.
+    if js::is_true(prop(Some(focus), "recalled")) {
+        let cue = text::replace_first(re!(r"[.!?…]+$", "u"), &cue, "");
+        return [
+            format!("Вспоминается: {cue}"),
+            format!("Прошлое напоминает о себе: {cue}"),
+            format!("Отряд помнит: {cue}"),
+            format!("Не забыто: {cue}"),
+        ][variant % 4]
+            .clone();
+    }
     match js::s(prop(Some(focus), "kind")).as_str() {
         "promise" => [
             format!("Открытым остаётся обещание — {label}: {cue}"),
@@ -2548,6 +2578,44 @@ struct Framing {
     quest: String,
 }
 
+/// Вступление сцены живой речью (`living_narration`): то же место, одна
+/// примета и кто рядом, — но без «В сцене присутствуют» и без повтора того,
+/// что уже прозвучало в недавних ответах.
+fn living_framing(brief: &Value, variant: usize, recent: &[String]) -> Framing {
+    let scene = scene_of(brief);
+    let story = prop(environment(brief), "story_context");
+    let anchors = sensory_anchors_for(brief, None);
+    let location = st(or(prop(scene, "location"), prop(scene, "title")), 120);
+    let mood = whole_clause(&st(prop(scene, "mood"), 400), 90);
+    let names: Vec<String> = arr(prop(story, "present_npcs")).iter().map(|npc| st(prop(Some(npc), "name"), 60)).filter(|name| !name.is_empty()).take(2).collect();
+    let mut opening = Vec::new();
+    if !location.is_empty() && !living_narration::recently_said(recent, &location) {
+        let mood_is_sentence = text::test(re!(r"^[А-ЯЁ]", "u"), &mood) || text::test(re!(r"[.!?…]$", "u"), &mood);
+        let described = if mood.is_empty() {
+            narration_sentence(&location)
+        } else if mood_is_sentence {
+            format!("{} {}", narration_sentence(&location), narration_sentence(&mood))
+        } else {
+            narration_sentence(&format!("{location}, {mood}"))
+        };
+        opening.push(if variant % 2 == 0 { described } else { narration_sentence(&location) });
+    }
+    let slot = ["sound", "light", "smell", "touch"][variant % 4];
+    let sensory = js::s(prop(Some(&anchors), slot));
+    if !sensory.is_empty() && !living_narration::recently_said(recent, &sensory) {
+        let mut chars = sensory.chars();
+        let first: String = chars.next().map(|ch| ch.to_uppercase().collect()).unwrap_or_default();
+        opening.push(narration_sentence(&format!("{first}{}", chars.as_str())));
+    }
+    // Кто рядом, говорится один раз: пока имена звучат в недавних ответах,
+    // игрок и так помнит, с кем он в комнате.
+    if names.iter().any(|name| !living_narration::recently_said(recent, name)) {
+        opening.push(living_narration::people_line(&names, variant));
+    }
+    let quest = st(arr(prop(story, "active_quests")).first().and_then(|quest| prop(Some(quest), "title")), 120);
+    Framing { opening: opening.join(" "), quest }
+}
+
 fn deterministic_framing(brief: &Value, variant: usize) -> Framing {
     let scene = scene_of(brief);
     let story = prop(environment(brief), "story_context");
@@ -2957,7 +3025,21 @@ fn without_visible_numbers(value: &str) -> String {
 const ROUTINE_NARRATION_EVENTS: [&str; 5] = ["TurnStarted", "TurnEnded", "DieRolled", "CombatRoundTimeMarked", "ResourceSpent"];
 const COMBAT_TURN_EVENTS: [&str; 7] = ["TurnStarted", "TurnEnded", "AttackResolved", "AreaAttackResolved", "HitPointsReducedToZero", "DeathSavingThrowRolled", "CombatRoundTimeMarked"];
 
-fn deterministic_narration_candidate(brief: &Value, resolve: NameResolver<'_>, variant: usize, arc_recap: Option<&Value>) -> String {
+/// Исход проверки словами ведущего или `None`, если исход неизвестен.
+fn living_check_summary(event: &Value, resolve: NameResolver<'_>, variant: usize) -> Option<String> {
+    let payload = prop(Some(event), "payload");
+    let success = confirmed_outcome(payload, "success")? == "успехом";
+    let actor = prop(Some(event), "actor_id");
+    let resolved = if js::truthy(actor) { resolve(actor) } else { None };
+    let hero = resolved.as_ref().filter(|name| js::truthy(Some(name)) && !strict_eq(Some(name), Some(&string_value(js::string(actor))))).map(|name| st(Some(name), 120));
+    let hero = hero.filter(|name| !name.is_empty()).unwrap_or_else(|| "Герой".to_string());
+    let skill = js::s(prop(payload, "skill")).replace('_', "-");
+    Some(living_narration::check_line(&skill, success, &hero, variant))
+}
+
+/// `living` — недавние ответы, когда сервер включил живую речь
+/// (`Narrator::with_living_voice`); `None` — прежний текст.
+fn deterministic_narration_candidate(brief: &Value, resolve: NameResolver<'_>, variant: usize, arc_recap: Option<&Value>, living: Option<&[String]>) -> String {
     let plan = narrator_response_plan(brief);
     let events = events_of(brief);
     let all_outcome: Vec<&Value> = events.iter().filter(|event| !is_declaration_event(event)).collect();
@@ -2994,11 +3076,32 @@ fn deterministic_narration_candidate(brief: &Value, resolve: NameResolver<'_>, v
         vec![without_visible_numbers(&outcome_detail)]
     } else {
         let source = if ordered.len() > 4 && !essential.is_empty() { &essential } else { &ordered };
-        source.iter().map(|event| without_visible_numbers(&qualitative_event_summary(event, resolve))).filter(|summary| !summary.is_empty()).collect()
+        source
+            .iter()
+            .map(|event| {
+                let spoken = if living.is_some() && event_type(event) == Some("AbilityCheckResolved") { living_check_summary(event, resolve, variant) } else { None };
+                spoken.unwrap_or_else(|| without_visible_numbers(&qualitative_event_summary(event, resolve)))
+            })
+            .filter(|summary| !summary.is_empty())
+            .collect()
     };
+    // Находка не ответила на вопрос заявки («их вскрывали?»): сначала ответ о
+    // названном, потом находка как попутная (`player_intent.inquiry_detail`).
+    let inquiry_detail = st(prop(intent, "inquiry_detail"), 400);
+    let summaries: Vec<String> = if discovery && !inquiry_detail.is_empty() { std::iter::once(inquiry_detail).chain(summaries).collect() } else { summaries };
     let combat_turn = events.iter().any(|event| COMBAT_TURN_EVENTS.contains(&event_type_text(event).as_str()));
-    let framing = plan_flag(&plan, "include_scene_detail").then(|| deterministic_framing(brief, variant));
-    let memory = if plan_flag(&plan, "include_memory") { without_visible_numbers(&memory_focus_reminder(narrator_memory_focus(brief).as_ref(), variant)) } else { String::new() };
+    let framing = plan_flag(&plan, "include_scene_detail").then(|| match living {
+        Some(recent) => living_framing(brief, variant, recent),
+        None => deterministic_framing(brief, variant),
+    });
+    let focus = if plan_flag(&plan, "include_memory") { narrator_memory_focus(brief) } else { None };
+    // Напоминание из памяти звучит один раз: пока оно стоит в недавних
+    // ответах, повторять его каждым ходом — значит заглушать сцену.
+    let focus = focus.filter(|focus| {
+        let cue = text::replace_first(re!(r"[.!?…]+$", "u"), &js::s(prop(Some(focus), "cue")), "");
+        !living.is_some_and(|recent| living_narration::recently_said(recent, &without_visible_numbers(&cue)))
+    });
+    let memory = without_visible_numbers(&memory_focus_reminder(focus.as_ref(), variant));
     let recap_text = without_visible_numbers(&st(prop(arc_recap, "epilogue"), 480));
     let recap = if recap_text.is_empty() { String::new() } else { format!("В прошлый раз: {}. Теперь:", trim_final_punctuation(&recap_text)) };
     let quest = framing.as_ref().map(|framing| framing.quest.clone()).unwrap_or_default();
@@ -3029,10 +3132,18 @@ fn deterministic_narration_candidate(brief: &Value, resolve: NameResolver<'_>, v
 /// из самого брифа; из четырёх вариантов выбирается наименее похожий на
 /// недавние ответы.
 pub fn deterministic_narration(brief: &Value, resolve_name: Option<NameResolver<'_>>, recent: &[Value]) -> Result<Value, SecurityValidationError> {
-    deterministic_narration_with(brief, None, resolve_name, recent)
+    deterministic_narration_with(brief, None, resolve_name, recent, false)
 }
 
-fn deterministic_narration_with(brief: &Value, arc_override: Option<&Option<Value>>, resolve_name: Option<NameResolver<'_>>, recent: &[Value]) -> Result<Value, SecurityValidationError> {
+/// То же живой речью (`living_narration`): исход проверки — словами
+/// ведущего, вступление сцены — без протокола и без повтора недавнего.
+pub fn living_deterministic_narration(brief: &Value, resolve_name: Option<NameResolver<'_>>, recent: &[Value]) -> Result<Value, SecurityValidationError> {
+    deterministic_narration_with(brief, None, resolve_name, recent, true)
+}
+
+fn deterministic_narration_with(brief: &Value, arc_override: Option<&Option<Value>>, resolve_name: Option<NameResolver<'_>>, recent: &[Value], living: bool) -> Result<Value, SecurityValidationError> {
+    let heard = bounded_recent_narrations(recent);
+    let living = living.then_some(heard.as_slice());
     assert_narration_brief(Some(brief))?;
     let own_resolver = brief_name_resolver(brief);
     let resolve: NameResolver<'_> = match resolve_name {
@@ -3042,10 +3153,10 @@ fn deterministic_narration_with(brief: &Value, arc_override: Option<&Option<Valu
     let base = deterministic_narration_variant(brief);
     let variants: Vec<usize> = std::iter::once(base).chain((0..4).filter(|variant| *variant != base)).collect();
     let arc_recap = arc_recap_with(brief, arc_override, &ArcRecapOptions { recent_narrations: recent, ..ArcRecapOptions::default() });
-    let mut narration = deterministic_narration_candidate(brief, resolve, variants[0], arc_recap.as_ref());
+    let mut narration = deterministic_narration_candidate(brief, resolve, variants[0], arc_recap.as_ref(), living);
     let mut overlap = closest_recent_narration(&narration, recent).score;
     for variant in variants.into_iter().skip(1) {
-        let candidate = deterministic_narration_candidate(brief, resolve, variant, arc_recap.as_ref());
+        let candidate = deterministic_narration_candidate(brief, resolve, variant, arc_recap.as_ref(), living);
         let candidate_overlap = closest_recent_narration(&candidate, recent).score;
         if candidate_overlap >= overlap {
             continue;
@@ -3403,6 +3514,9 @@ pub struct Narrator {
     default_timeout_ms: f64,
     feedback_memory: Mutex<IndexMap<String, FeedbackEntry>>,
     arc_recap_memory: Mutex<IndexSet<String>>,
+    /// Живая речь без модели (`living_narration`). Включает сервер; без неё
+    /// серверный текст прежний — на нём стоят эталоны JS.
+    living_voice: bool,
 }
 
 /// Что собрал `render` для итога (`_result`).
@@ -3433,11 +3547,18 @@ impl Narrator {
             default_timeout_ms: NARRATOR_DEFAULT_TIMEOUT_MS as f64,
             feedback_memory: Mutex::new(IndexMap::new()),
             arc_recap_memory: Mutex::new(IndexSet::new()),
+            living_voice: false,
         }
     }
 
     pub fn with_timeout_ms(mut self, timeout_ms: f64) -> Self {
         self.default_timeout_ms = timeout_ms;
+        self
+    }
+
+    /// Серверный текст без модели — живой речью ведущего.
+    pub fn with_living_voice(mut self) -> Self {
+        self.living_voice = true;
         self
     }
 
@@ -3633,7 +3754,7 @@ impl Narrator {
             }
             result
         };
-        let fallback_text = || -> Result<String, NarratorError> { Ok(js::s(prop(Some(&deterministic_narration_with(brief, arc, None, &recent)?), "narration"))) };
+        let fallback_text = || -> Result<String, NarratorError> { Ok(js::s(prop(Some(&deterministic_narration_with(brief, arc, None, &recent, self.living_voice)?), "narration"))) };
 
         let Some(client) = self.llm_client.as_ref() else {
             let narration = fallback_text()?;

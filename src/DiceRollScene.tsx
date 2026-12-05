@@ -13,11 +13,27 @@ type Props = {
   playerName?: string
   title?: string
   actualResult?: DiceRollResult | null
+  /**
+   * Кость легла: значение пришло от сервера и показано. Зовётся один раз на
+   * бросок — по переходу из броска к результату или сразу, если сцена открыта
+   * уже с результатом. Здесь звучит `dice:roll`.
+   */
+  onSettled?: () => void
   onClose: () => void
 }
 
-export function DiceRollScene({ sides, value, rolling, reducedMotion, playerName, title = 'Свободный бросок', actualResult, onClose }: Props) {
+export function DiceRollScene({ sides, value, rolling, reducedMotion, playerName, title = 'Свободный бросок', actualResult, onSettled, onClose }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null)
+  const settled = useRef(false)
+  const onSettledRef = useRef(onSettled)
+  onSettledRef.current = onSettled
+  useEffect(() => {
+    // Сцена остаётся открытой между бросками подряд: новый бросок снова ждёт своего результата.
+    if (rolling) settled.current = false
+    if (rolling || settled.current) return
+    settled.current = true
+    onSettledRef.current?.()
+  }, [rolling])
   const dialog = useRef<HTMLDialogElement>(null)
   const angle = useRef(0)
   const titleId = useId()

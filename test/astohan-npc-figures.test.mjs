@@ -1,30 +1,39 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
 import test from 'node:test'
 import * as THREE from 'three'
 
 import { compileClientModules } from './kit/client-ts.mjs'
 
-const { modules: [figures] } = await compileClientModules(['src/astohan-npc-figures.ts'])
+const { modules: [figures, models] } = await compileClientModules(['src/astohan-npc-figures.ts', 'src/actor-models.ts'])
+const manifest = JSON.parse(readFileSync(new URL('../public/assets/models/manifest.json', import.meta.url), 'utf8'))
 
 function actor() {
   const root = new THREE.Group()
   const head = new THREE.Bone(); head.name = 'Head'
   const spine = new THREE.Bone(); spine.name = 'spine_02'
-  root.add(head, spine)
+  const arm = new THREE.Bone(); arm.name = 'lowerarm_r'
+  root.add(head, spine, arm)
   return root
 }
 
 test('именованные NPC Асстохана получают различимые публичные варианты', () => {
   const cases = [
-    ['Король Арес', 'король', 'ares', 'astohan-npc-crown'],
-    ['Орен Фаль', 'хранитель Архива', 'oren', 'astohan-npc-spectacles-left'],
-    ['Ломар', 'чародей', 'lomar', 'astohan-npc-cape'],
-    ['Гедрик Сол', 'комендант лагеря', 'gedrik', 'astohan-npc-npc-sash'],
+    ['Король Арес', 'король', 'ares', ['crown', 'mantle-ermine']],
+    ['Маршал Ивара Тейн', 'командующая', 'ivara', ['marshal-half-cloak']],
+    ['Орен Фаль', 'хранитель Архива', 'oren', ['spectacles-left', 'archive-robe']],
+    ['Мира Венн', 'посланница', 'mira', ['rider-braid', 'riding-bow']],
+    ['Ломар', 'чародей', 'lomar', ['lomar-long-hair', 'lomar-bronze-robe']],
+    ['Ларс', 'перевозчик', 'lars', ['lars-river-vest', 'mooring-rope']],
+    ['Тобан', 'мельник', 'toban', ['miller-cap', 'miller-apron']],
+    ['Гедрик Сол', 'комендант лагеря', 'gedrik', ['gedrik-grey-hair', 'steel-cuirass', 'gedrik-field-cuff']],
   ]
-  for (const [label, archetype, style, part] of cases) {
+  for (const [label, archetype, style, parts] of cases) {
     const root = actor()
-    assert.equal(figures.applyAstohanNpcFigure(root, { id: 'opaque', label, archetype, kind: 'neutral' }), style)
-    assert.ok(root.getObjectByName(part), `${label}: ${part}`)
+    assert.equal(figures.applyAstohanNpcFigure(root, { id: 'opaque', label, archetype, kind: 'neutral' }, 'glb'), style)
+    for (const part of parts) assert.ok(root.getObjectByName(`astohan-npc-${part}`), `${label}: ${part}`)
     root.traverse(object => { if (object.isMesh) assert.equal(object.userData.board3dPickable, false) })
   }
 })
@@ -37,10 +46,15 @@ test('имя замаскированной фигуры не раскрывае
 
 test('роль Трента остаётся профилем древнего дерева', () => {
   assert.equal(figures.astohanNpcStyle({ label: 'Трент', archetype: 'страж Дикого леса' }), 'trent')
-  const root = actor()
-  figures.applyAstohanNpcFigure(root, { id: 'opaque', label: 'Трент', archetype: 'страж Дикого леса', kind: 'neutral' })
-  assert.ok(root.getObjectByName('astohan-npc-oak-bark-shield-left'))
-  assert.ok(root.getObjectByName('astohan-npc-resin-eye-left'))
+  const root = models.createProceduralActorModel({ id: 'opaque', label: 'Трент', archetype: 'страж Дикого леса', kind: 'neutral' })
+  try {
+    const face = root.getObjectByName('elder-tree-face')
+    const eyes = root.getObjectByName('astohan-npc-trent-resin-face')
+    assert.equal(eyes?.parent, face)
+    assert.equal(root.getObjectByName('astohan-npc-trent-bark-shoulders')?.parent, face)
+    const front = new THREE.Box3().setFromObject(eyes).getCenter(new THREE.Vector3())
+    assert.ok(front.z > face.getWorldPosition(new THREE.Vector3()).z, 'смола направлена по +Z')
+  } finally { root.dispose() }
 })
 
 test('Каэлан получает всадника, коня и призрачную голову', () => {
@@ -56,7 +70,7 @@ test('Каэлан получает всадника, коня и призрач
 test('ростер именованных NPC кампании покрывает все публичные варианты', () => {
   const expected = new Map([
     ['Король Арес', 'ares'], ['Маршал Ивара Тейн', 'ivara'], ['Орен Фаль', 'oren'], ['Мира Венн', 'mira'],
-    ['Ломар', 'lomar'], ['Каэлан Вердант', 'kaelan'], ['Саргат', 'sargat'], ['Ларс', 'lars'], ['Тобан', 'toban'], ['Гедрик Сол', 'gedrik'],
+    ['Ломар', 'lomar'], ['Каэлан Вердант', 'kaelan'], ['Саргат', 'sargat'], ['Ларс', 'lars'], ['Тобан', 'toban'], ['Гедрик Сол', 'gedrik'], ['Трент', 'trent'],
   ])
   for (const [label, style] of expected) assert.equal(figures.astohanNpcStyle({ label, archetype: '' }), style)
 })
@@ -70,15 +84,89 @@ test('частичные совпадения имён и общая роль н
 
 test('аксессуары NPC прикреплены к костям, а габарит остаётся миниатюрным', () => {
   const root = actor()
-  figures.applyAstohanNpcFigure(root, { id: 'npc', label: 'Король Арес', archetype: 'король', kind: 'neutral' })
+  figures.applyAstohanNpcFigure(root, { id: 'npc', label: 'Король Арес', archetype: 'король', kind: 'neutral' }, 'glb')
   assert.equal(root.getObjectByName('astohan-npc-crown')?.parent?.name, 'Head')
   assert.equal(root.getObjectByName('astohan-npc-cape')?.parent?.name, 'spine_02')
   const bounds = new THREE.Box3().setFromObject(root)
-  assert.ok(bounds.max.y < 2 && bounds.max.x - bounds.min.x < 1)
+  const crown = new THREE.Box3().setFromObject(root.getObjectByName('astohan-npc-crown'))
+  assert.ok(crown.max.y > 1.96, 'венец выступает над волосами базовой модели')
+  assert.ok(bounds.max.y < 2.3 && bounds.max.x - bounds.min.x < 1.4)
 })
 
 test('Ивара и Мира выбирают женскую базу, ручной ключ остаётся приоритетом', () => {
   assert.equal(figures.astohanNpcModelKey({ kind: 'neutral', label: 'Маршал Ивара Тейн', archetype: 'командующая гарнизоном' }), 'hero-female')
   assert.equal(figures.astohanNpcModelKey({ kind: 'neutral', label: 'Мира Венн', archetype: 'посланница' }), 'hero-female')
   assert.equal(figures.astohanNpcModelKey({ kind: 'neutral', label: 'Мира Венн', archetype: 'посланница' }), 'hero-female')
+})
+
+test('дворовые NPC проходят через настоящую GLB-ветку с костюмами на костях', async () => {
+  const previousSelf = globalThis.self
+  const previousCreateImageBitmap = globalThis.createImageBitmap
+  globalThis.self = globalThis
+  globalThis.createImageBitmap = async () => ({ width: 4, height: 4, close() {} })
+  try {
+    const cases = [
+      ['Король Арес', 'hero-male', 'astohan-npc-crown'],
+      ['Маршал Ивара Тейн', 'hero-female', 'astohan-npc-marshal-half-cloak'],
+      ['Орен Фаль', 'hero-male', 'astohan-npc-spectacles-left'],
+      ['Мира Венн', 'hero-female', 'astohan-npc-rider-braid'],
+    ]
+    for (const [label, modelKey, accessory] of cases) {
+      const entry = manifest.models.find((candidate) => candidate.key === modelKey)
+      assert.ok(entry?.url, `${label}: GLB manifest`)
+      const bytes = readFileSync(join(fileURLToPath(new URL('../public/', import.meta.url)), entry.url.slice(1)))
+      const model = await models.createActorModel({
+        id: `glb-${label}`,
+        label,
+        kind: 'neutral',
+        archetype: 'humanoid',
+      }, {
+        manifest,
+        fetcher: async () => new Response(bytes, { status: 200, headers: { 'content-type': 'model/gltf-binary' } }),
+      })
+      try {
+        assert.equal(model.source, 'glb', `${label}: production source`)
+        assert.equal(model.modelKey, modelKey, `${label}: public model choice`)
+        const part = model.getObjectByName(accessory)
+        assert.ok(part, `${label}: accessory`)
+        assert.ok(part.parent?.isBone, `${label}: accessory must follow a GLB bone`)
+        const bounds = new THREE.Box3().setFromObject(model)
+        assert.ok(bounds.max.y > bounds.min.y && bounds.min.y >= -.001, `${label}: finite GLB bounds`)
+      } finally {
+        model.dispose()
+      }
+    }
+  } finally {
+    if (previousSelf === undefined) delete globalThis.self
+    else globalThis.self = previousSelf
+    if (previousCreateImageBitmap === undefined) delete globalThis.createImageBitmap
+    else globalThis.createImageBitmap = previousCreateImageBitmap
+  }
+})
+
+test('те же четыре NPC проходят процедурную ветку и сохраняют отдельные силуэты', () => {
+  const cases = [
+    ['Король Арес', 'astohan-npc-crown'],
+    ['Маршал Ивара Тейн', 'astohan-npc-marshal-half-cloak'],
+    ['Орен Фаль', 'astohan-npc-spectacles-left'],
+    ['Мира Венн', 'astohan-npc-rider-braid'],
+  ]
+  for (const [label, accessory] of cases) {
+    const model = models.createProceduralActorModel({
+      id: `procedural-${label}`,
+      label,
+      kind: 'neutral',
+      archetype: 'humanoid',
+    }, manifest)
+    try {
+      assert.equal(model.source, 'procedural', `${label}: procedural source`)
+      assert.equal(model.getObjectByName(accessory)?.userData.board3dPickable, false, `${label}: accessory pickability`)
+      const bounds = new THREE.Box3().setFromObject(model)
+      assert.ok(bounds.max.y > 1.1, `${label}: procedural height ${bounds.max.y}`)
+      assert.ok(bounds.min.y >= -.001, `${label}: procedural floor ${bounds.min.y}`)
+      assert.ok(bounds.max.x - bounds.min.x < 3, `${label}: procedural width ${bounds.max.x - bounds.min.x}`)
+    } finally {
+      model.dispose()
+    }
+  }
 })

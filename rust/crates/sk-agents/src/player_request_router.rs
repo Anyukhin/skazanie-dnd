@@ -901,6 +901,21 @@ pub fn answer_known_lore(action: &str, state: &Value, options: &KnownLoreOptions
     if let Some(backstory) = hero_backstory_answer(action, state, &actor_text) {
         return Some(backstory);
     }
+    Some(known_lore_summary(action, state, viewer, actor.as_ref(), asks_direction))
+}
+
+/// Сводка известного отряду о теме реплики — та же, что у Хранителя знаний
+/// (`answer_known_lore`), без отбора по роли: находки, слова собеседников,
+/// факты, крючок приключения и к кому идти. Только видимое `viewer`; ничего
+/// не открывает и событий не пишет. Ответ на «вспоминаю…», когда в истории
+/// кампании о теме ничего нет (разбор 4 декабря 2026).
+pub fn party_known_lore(action: &str, state: &Value, options: &KnownLoreOptions) -> Value {
+    let viewer = options.viewer.as_ref().filter(|viewer| js::truthy(Some(viewer)));
+    let actor = coalesce(get(viewer, "playerId"), options.actor_id.as_ref()).cloned();
+    known_lore_summary(action, state, viewer, actor.as_ref(), false)
+}
+
+fn known_lore_summary(action: &str, state: &Value, viewer: Option<&Value>, actor: Option<&Value>, asks_direction: bool) -> Value {
     let adventure = get(Some(state), "adventure");
     let campaign_premise = sk_encounters::agent_context::campaign_concept_for_agent(state, None);
     let scene = get(Some(state), "scene");
@@ -941,10 +956,10 @@ pub fn answer_known_lore(action: &str, state: &Value, options: &KnownLoreOptions
                 if objective.is_empty() { "исследовать обстановку и найти новую зацепку" } else { &objective }
             )
         };
-        return Some(json!({
+        return json!({
             "narration": narration, "effects": empty_effects(), "provider": "AgentWorldkeeper", "agent_context": { "campaign_premise": campaign_premise },
             "model": "campaign-memory", "turn_consumed": false, "action_kind": "free",
-        }));
+        });
     }
     let asked = question_stems(action);
     let relevance = |value: &str| if asked.is_empty() { 0 } else { question_stems(value).iter().filter(|stem| asked.contains(*stem)).count() };
@@ -992,7 +1007,7 @@ pub fn answer_known_lore(action: &str, state: &Value, options: &KnownLoreOptions
     let conversations = array(path(Some(state), &["social", "conversations"]));
     let heard: Vec<(String, String)> = conversations
         .iter()
-        .filter(|entry| is_str(get(Some(entry), "visibility"), "party") || strict_eq(get(Some(entry), "hero_id"), actor.as_ref()))
+        .filter(|entry| is_str(get(Some(entry), "visibility"), "party") || strict_eq(get(Some(entry), "hero_id"), actor))
         .map(|entry| (npc_names.get(&js::string(get(Some(entry), "npc_id"))).cloned().unwrap_or_default(), heard_sentence(get(Some(entry), "npc_reply"))))
         .filter(|(who, line)| !who.is_empty() && !line.is_empty())
         .collect();
@@ -1081,7 +1096,7 @@ pub fn answer_known_lore(action: &str, state: &Value, options: &KnownLoreOptions
     } else {
         format!("Пока ничего подтверждённого об этом не известно. {lead}")
     };
-    Some(json!({
+    json!({
         "narration": narration,
         "effects": empty_effects(),
         "provider": "AgentWorldkeeper",
@@ -1097,7 +1112,7 @@ pub fn answer_known_lore(action: &str, state: &Value, options: &KnownLoreOptions
             "hook": if answered { String::new() } else { hook.clone() },
             "unknown": topical && !found_has_score && heard_lines.is_empty(),
         },
-    }))
+    })
 }
 
 /// `resolvePartyDecision(action, state)`: исход подтверждённого решения

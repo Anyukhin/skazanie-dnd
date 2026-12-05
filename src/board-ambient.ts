@@ -2,6 +2,7 @@ import type { TacticalDoorState, TacticalMap } from './types'
 import { LIGHT_SOURCE_ASSETS, lightSourceAssetId } from './board-lighting'
 import { cellAt, revealedAt } from './tactical-map-client'
 import { clipLightSource } from './board-render'
+import { DOOR_SWING_MS as SCENE_DOOR_SWING_MS, LID_SWING_MS, swingEase, swingOpens } from './scene-swings'
 import type { BoardContext2D, BoardScene, BoardViewport } from './board-render'
 
 /**
@@ -17,7 +18,8 @@ import type { BoardContext2D, BoardScene, BoardViewport } from './board-render'
  *
  * - мерцание огня у предметов из `LIGHT_SOURCE_ASSETS`;
  * - блики на поверхности воды;
- * - короткий поворот створки при смене состояния двери.
+ * - поворот створки при смене состояния двери и крышки сундука
+ *   (`src/scene-swings.ts`: по смене проекции сервера, одинаково у всех).
  *
  * Первые два выключаются `prefers-reduced-motion`, третий тоже: у пользователя,
  * который просил не двигать картинку, дверь просто мгновенно перерисуется
@@ -41,8 +43,11 @@ export const WATER_GLINT_PERIOD_MS = 7_000
 
 export const WATER_GLINT_ALPHA = 0.13
 
-/** Длительность поворота створки двери. */
-export const DOOR_SWING_MS = 150
+/** Длительность поворота створки двери (общая с 3D, `src/scene-swings.ts`). */
+export const DOOR_SWING_MS = SCENE_DOOR_SWING_MS
+
+/** Длительность откидывания крышки сундука. */
+export const BOARD_LID_SWING_MS = LID_SWING_MS
 
 /** Цвет блика на воде: холодный, светлее самой воды. */
 const WATER_GLINT_COLOR = '#cfe8ef'
@@ -52,6 +57,13 @@ export type BoardDoorSwing = {
   doorId: string
   state: TacticalDoorState
   /** Момент начала в той же шкале, что и `timeMs` кадра. */
+  startedAt: number
+}
+
+/** Крышка сундука или саркофага в движении. `state` — новое состояние предмета. */
+export type BoardLidSwing = {
+  propId: string
+  state: string
   startedAt: number
 }
 
@@ -240,18 +252,77 @@ function drawDoorSwings(
     const progress = Math.max(0, Math.min(1, (timeMs - swing.startedAt) / DOOR_SWING_MS))
     if (progress >= 1) continue
     const opening = swing.state === 'open' || swing.state === 'broken'
-    // Открытие уводит створку от косяка, закрытие — возвращает к нему.
-    const turn = (opening ? progress : 1 - progress) * (Math.PI / 2)
+    // Открытие уводит створку от косяка, закрытие — возвращает к нему;
+    // в конце створка чуть отыгрывает, как настоящая.
+    const eased = swingEase(progress)
+    const turn = (opening ? eased : 1 - eased) * (Math.PI / 2)
     const vertical = door.dir === 'e'
     const hingeX = (vertical ? door.x + 1 : door.x) * size
     const hingeY = (vertical ? door.y : door.y + 1) * size
     context.save()
-    context.globalAlpha = 0.9
+    // Открытую дверь доска рисует без створки: створка тает в конце хода,
+    // а не пропадает рывком.
+    context.globalAlpha = 0.9 * (opening && progress > .75 ? (1 - progress) / .25 : 1)
     context.fillStyle = scene.palette.door
     context.translate(hingeX, hingeY)
     context.rotate(vertical ? turn : -turn)
     if (vertical) context.fillRect(-thickness / 2, 0, thickness, size)
     else context.fillRect(0, -thickness / 2, size, thickness)
+    context.restore()
+    context.globalAlpha = 1
+  }
+}
+
+/**
+ * Крышка в движении. Сверху крышка — доска над ящиком, петля у задней
+ * стенки: открываясь, она поворачивается к петле, и её видимая глубина
+ * сжимается до ребра, а из-под неё проступает тёплый отсвет нутра. Через
+ * `BOARD_LID_SWING_MS` предмет дорисовывает тайловый кэш в новом состоянии.
+ */
+function drawLidSwings(
+  context: BoardContext2D, scene: BoardScene, swings: readonly BoardLidSwing[], timeMs: number,
+) {
+  const size = scene.cellSize
+  for (const swing of swings) {
+    const prop = scene.map.props.find((entry) => entry.id === swing.propId)
+    if (!prop) continue
+    // Запись без футпринта доска рисует вокруг точки x/y (`propSpanInCells`
+    // в board-render.ts): крышка встаёт туда же, размером около клетки.
+    const cells = prop.footprint.length ? prop.footprint : [{ x: Math.floor(prop.x), y: Math.floor(prop.y) }]
+    if (!cells.some((cell) => revealedAt(scene.map, cell.x, cell.y))) continue
+    const progress = Math.max(0, Math.min(1, (timeMs - swing.startedAt) / BOARD_LID_SWING_MS))
+    if (progress >= 1) continue
+    const eased = swingEase(progress)
+    const openness = Math.max(0, Math.min(1.1, swingOpens({ to: swing.state }) ? eased : 1 - eased))
+    const xs = cells.map((cell) => cell.x)
+    const ys = cells.map((cell) => cell.y)
+    const fromFootprint = prop.footprint.length > 0
+    const centerX = fromFootprint ? (Math.min(...xs) + Math.max(...xs) + 1) / 2 * size : prop.x * size
+    const centerY = fromFootprint ? (Math.min(...ys) + Math.max(...ys) + 1) / 2 * size : prop.y * size
+    const quarter = Math.round((((prop.rotation % 360) + 360) % 360) / 90) % 2 === 1
+    const spanX = (fromFootprint ? Math.max(...xs) - Math.min(...xs) + 1 : .55) * size
+    const spanY = (fromFootprint ? Math.max(...ys) - Math.min(...ys) + 1 : .55) * size
+    const width = (quarter ? spanY : spanX) * 0.78
+    const depth = (quarter ? spanX : spanY) * 0.52
+    // Последняя доля времени — растворение, чтобы не было рывка к тайлу.
+    const fade = progress > 0.8 ? 1 - (progress - 0.8) / 0.2 : 1
+    context.save()
+    context.translate(centerX, centerY)
+    context.rotate((prop.rotation * Math.PI) / 180)
+    const hingeY = -depth / 2
+    // Отсвет нутра: чем шире щель, тем ярче; полупрозрачный, не плашка.
+    context.globalAlpha = 0.26 * Math.min(1, openness) * fade
+    context.fillStyle = scene.palette.lightWarm
+    context.fillRect(-width * 0.43, hingeY + depth * 0.1, width * 0.86, depth * 0.8)
+    // Сама крышка: видимая глубина — косинус угла поворота у петли.
+    const visible = depth * Math.cos(Math.min(Math.PI / 2, openness * Math.PI / 2))
+    const lifted = Math.max(0, openness - 1) * depth
+    context.globalAlpha = 0.92 * fade
+    context.fillStyle = scene.palette.prop
+    context.strokeStyle = scene.palette.propAccent
+    context.lineWidth = Math.max(1, size * 0.04)
+    context.fillRect(-width / 2, hingeY - lifted, width, Math.max(1, visible))
+    context.strokeRect(-width / 2, hingeY - lifted, width, Math.max(1, visible))
     context.restore()
     context.globalAlpha = 1
   }
@@ -263,6 +334,7 @@ export type AmbientFrameOptions = {
   view?: BoardViewport
   reducedMotion?: boolean
   doorSwings?: readonly BoardDoorSwing[]
+  lidSwings?: readonly BoardLidSwing[]
 }
 
 /**
@@ -276,13 +348,15 @@ export type AmbientFrameOptions = {
 export function drawAmbientEffects(context: BoardContext2D, scene: BoardScene, options: AmbientFrameOptions) {
   if (options.reducedMotion === true) return
   const swings = (options.doorSwings ?? []).filter((swing) => options.timeMs - swing.startedAt < DOOR_SWING_MS)
+  const lids = (options.lidSwings ?? []).filter((swing) => options.timeMs - swing.startedAt < BOARD_LID_SWING_MS)
   const fires = ambientFires(scene.map, options.view)
   const water = ambientWaterCells(scene.map, options.view)
-  if (!fires.length && !water.length && !swings.length) return
+  if (!fires.length && !water.length && !swings.length && !lids.length) return
   context.save()
   if (fires.length) drawFireFlicker(context, scene, fires, options.timeMs)
   if (water.length) drawWaterGlints(context, scene, water, options.timeMs)
   if (swings.length) drawDoorSwings(context, scene, swings, options.timeMs)
+  if (lids.length) drawLidSwings(context, scene, lids, options.timeMs)
   // Прозрачность возвращается руками: поддельный контекст тестов не обязан
   // хранить стек состояний.
   context.globalAlpha = 1
@@ -300,5 +374,6 @@ export function ambientFrameWanted(
 ) {
   if (options.reducedMotion === true) return false
   const swings = (options.doorSwings ?? []).some((swing) => options.timeMs - swing.startedAt < DOOR_SWING_MS)
+    || (options.lidSwings ?? []).some((swing) => options.timeMs - swing.startedAt < BOARD_LID_SWING_MS)
   return swings || hasAmbientMotion(map, options.view)
 }

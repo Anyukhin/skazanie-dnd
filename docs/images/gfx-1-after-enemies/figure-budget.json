@@ -1,0 +1,281 @@
+{
+  "gpu": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5080 (0x00002C02) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "viewport": {
+    "width": 1920,
+    "height": 1080,
+    "deviceScaleFactor": 1
+  },
+  "poseCount": 6,
+  "comparison": "maximum above empty arena",
+  "hero": {
+    "drawCalls": 43,
+    "triangles": 78076
+  },
+  "figures": [
+    {
+      "id": "air-elemental",
+      "drawCalls": 31,
+      "triangles": 7040
+    },
+    {
+      "id": "awakened-shrub",
+      "drawCalls": 27,
+      "triangles": 4800
+    },
+    {
+      "id": "bandit",
+      "drawCalls": 43,
+      "triangles": 69760
+    },
+    {
+      "id": "bandit-captain",
+      "drawCalls": 43,
+      "triangles": 70056
+    },
+    {
+      "id": "banshee",
+      "drawCalls": 43,
+      "triangles": 3504
+    },
+    {
+      "id": "barbed-devil",
+      "drawCalls": 43,
+      "triangles": 7896
+    },
+    {
+      "id": "basilisk",
+      "drawCalls": 43,
+      "triangles": 9200
+    },
+    {
+      "id": "berserker",
+      "drawCalls": 43,
+      "triangles": 69832
+    },
+    {
+      "id": "brown-bear",
+      "drawCalls": 35,
+      "triangles": 6256
+    },
+    {
+      "id": "bugbear",
+      "drawCalls": 39,
+      "triangles": 5632
+    },
+    {
+      "id": "chimera",
+      "drawCalls": 43,
+      "triangles": 14816
+    },
+    {
+      "id": "couatl",
+      "drawCalls": 27,
+      "triangles": 11312
+    },
+    {
+      "id": "crawling-claw",
+      "drawCalls": 27,
+      "triangles": 1728
+    },
+    {
+      "id": "cyclops",
+      "drawCalls": 35,
+      "triangles": 8912
+    },
+    {
+      "id": "dire-wolf",
+      "drawCalls": 35,
+      "triangles": 5168
+    },
+    {
+      "id": "displacer-beast",
+      "drawCalls": 43,
+      "triangles": 11568
+    },
+    {
+      "id": "ettin",
+      "drawCalls": 39,
+      "triangles": 12352
+    },
+    {
+      "id": "flameskull",
+      "drawCalls": 39,
+      "triangles": 2256
+    },
+    {
+      "id": "ghast",
+      "drawCalls": 43,
+      "triangles": 5056
+    },
+    {
+      "id": "ghost",
+      "drawCalls": 37,
+      "triangles": 1912
+    },
+    {
+      "id": "ghoul",
+      "drawCalls": 43,
+      "triangles": 4416
+    },
+    {
+      "id": "giant-boar",
+      "drawCalls": 35,
+      "triangles": 5376
+    },
+    {
+      "id": "giant-rat",
+      "drawCalls": 11,
+      "triangles": 16256
+    },
+    {
+      "id": "giant-spider",
+      "drawCalls": 11,
+      "triangles": 11088
+    },
+    {
+      "id": "gnoll",
+      "drawCalls": 43,
+      "triangles": 6848
+    },
+    {
+      "id": "goblin",
+      "drawCalls": 19,
+      "triangles": 10088
+    },
+    {
+      "id": "gorgon",
+      "drawCalls": 35,
+      "triangles": 7968
+    },
+    {
+      "id": "harpy",
+      "drawCalls": 35,
+      "triangles": 13168
+    },
+    {
+      "id": "hell-hound",
+      "drawCalls": 35,
+      "triangles": 5984
+    },
+    {
+      "id": "hill-giant",
+      "drawCalls": 35,
+      "triangles": 8880
+    },
+    {
+      "id": "hobgoblin",
+      "drawCalls": 35,
+      "triangles": 5232
+    },
+    {
+      "id": "hyena",
+      "drawCalls": 35,
+      "triangles": 7248
+    },
+    {
+      "id": "jackal",
+      "drawCalls": 35,
+      "triangles": 5152
+    },
+    {
+      "id": "lion",
+      "drawCalls": 35,
+      "triangles": 6400
+    },
+    {
+      "id": "manticore",
+      "drawCalls": 43,
+      "triangles": 10560
+    },
+    {
+      "id": "minotaur-skeleton",
+      "drawCalls": 43,
+      "triangles": 6864
+    },
+    {
+      "id": "mummy",
+      "drawCalls": 39,
+      "triangles": 3888
+    },
+    {
+      "id": "ogre",
+      "drawCalls": 39,
+      "triangles": 9088
+    },
+    {
+      "id": "orc",
+      "drawCalls": 39,
+      "triangles": 4528
+    },
+    {
+      "id": "owlbear",
+      "drawCalls": 31,
+      "triangles": 9120
+    },
+    {
+      "id": "red-dragon-wyrmling",
+      "drawCalls": 7,
+      "triangles": 5288
+    },
+    {
+      "id": "skeleton",
+      "drawCalls": 7,
+      "triangles": 7480
+    },
+    {
+      "id": "specter",
+      "drawCalls": 37,
+      "triangles": 2552
+    },
+    {
+      "id": "spider",
+      "drawCalls": 11,
+      "triangles": 11088
+    },
+    {
+      "id": "troll",
+      "drawCalls": 39,
+      "triangles": 8048
+    },
+    {
+      "id": "vampire-spawn",
+      "drawCalls": 43,
+      "triangles": 3696
+    },
+    {
+      "id": "veteran",
+      "drawCalls": 43,
+      "triangles": 70032
+    },
+    {
+      "id": "water-elemental",
+      "drawCalls": 23,
+      "triangles": 4448
+    },
+    {
+      "id": "wight",
+      "drawCalls": 39,
+      "triangles": 3120
+    },
+    {
+      "id": "wolf",
+      "drawCalls": 19,
+      "triangles": 8088
+    },
+    {
+      "id": "wyvern",
+      "drawCalls": 39,
+      "triangles": 7360
+    },
+    {
+      "id": "young-red-dragon",
+      "drawCalls": 7,
+      "triangles": 5288
+    },
+    {
+      "id": "zombie",
+      "drawCalls": 39,
+      "triangles": 2848
+    }
+  ]
+}

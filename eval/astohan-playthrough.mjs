@@ -591,7 +591,7 @@ async function say(actorId, action, { label = '', requestKind, npcId, expect = '
     if (text) { note(`> ${short(text, 1400)}`); narrations.push({ kind: 'reply', action, label, text, origin: answer.narration_origin }) }
     if (text && answer.provider === 'NpcSocialController') {
       stats.npcReplies += 1
-      if (NPC_BRUSH_OFF.test(text)) {
+      if (isNpcBrushOff(text)) {
         stats.npcBrushOffs += 1
         if (stats.npcBrushOffSamples.length < 3) stats.npcBrushOffSamples.push(`«${short(action, 70)}» → «${short(text, 110)}»`)
       }
@@ -669,9 +669,27 @@ async function sayFollowUp(body, account, steps) {
 }
 
 /**
- * Отписка собеседника: запасные реплики без сведений
- * (`fallbackDisclosure` в `server/npc-social-controller.mjs`).
+ * Реплики голосов без сведений (`data/npc-voices-v1.json`): отказ, согласие
+ * без ответа, «не знаю», уклонение, «назовите дело». Житейский ответ на
+ * житейский вопрос отпиской не считается. С живой речью сервер говорит ими
+ * вместо прежних общих фраз, поэтому счёт отписок берёт их из каталога —
+ * иначе смена слов выглядела бы как исчезновение отписок.
  */
+function voiceBrushOffLines() {
+  const catalog = JSON.parse(readFileSync(new URL('../data/npc-voices-v1.json', import.meta.url), 'utf8'))
+  const voices = [catalog.default, ...catalog.archetypes, ...catalog.characters]
+  const lines = voices.flatMap((voice) => ['accept', 'refuse', 'nothing', 'evasive', 'ask_help'].flatMap((slot) => voice.lines?.[slot] ?? []))
+  const remarks = voices.flatMap((voice) => [...(voice.insight?.tell ?? []), ...(voice.insight?.blank ?? [])].map((line) => line.replace(/^\{name\}\s*/u, '')))
+  return [...lines, ...remarks]
+}
+const VOICE_BRUSH_OFF = voiceBrushOffLines()
+
+/**
+ * Отписка собеседника: запасные реплики без сведений — прежние общие
+ * (`fallback_disclosure` в `sk-agents` `npc_social_controller`) и голосом
+ * характера (`living_disclosure`).
+ */
+const isNpcBrushOff = (text) => NPC_BRUSH_OFF.test(text) || VOICE_BRUSH_OFF.some((line) => text.includes(line))
 const NPC_BRUSH_OFF = /(?:Больше мне сказать нечего|Может, что-то и знаю\. Но просто так такое не рассказывают|Ладно\. Говори, я слушаю|Нет\. Меня это не убеждает|отвечает уклончиво, и за словами угадывается|по лицу ничего не прочесть|Обещать пока нечего)/u
 
 const answersSeen = new Map()

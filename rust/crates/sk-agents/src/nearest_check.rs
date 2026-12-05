@@ -101,16 +101,216 @@ fn knowledge_skill(value: &str) -> &'static str {
 
 /// Глагол найден и не отрицается: «не читаю журнал», «не буду лезть в воду» —
 /// отказ от действия, а не действие.
-fn affirmed(pattern: &Regex, value: &str) -> bool {
+fn negated_before(before: &str) -> bool {
     let negation = re!(r"(?<![\p{L}\p{M}])(?:не|ни)\s+(?:(?:буду|будем|стану|станем|хочу|хотим|собираюсь|собираемся|намерен\p{L}*)\s+)?$", "iu");
-    pattern.find_iter(value).filter_map(Result::ok).any(|found| !text::test(negation, &value[..found.start()]))
+    text::test(negation, before)
 }
 
-/// Прочтение по второй таблице; `None` — глагол не узнан и здесь.
+fn affirmed(pattern: &Regex, value: &str) -> bool {
+    pattern.find_iter(value).filter_map(Result::ok).any(|found| !negated_before(&value[..found.start()]))
+}
+
+/// Глагол выяснения, за которым идёт косвенный вопрос: «проверяю, вскрывали ли
+/// их», «хочу понять, не отравлено ли вино», «чтобы узнать, что внутри»,
+/// «смотрю, нет ли осадка». «Узнаю у Ивары…» — расспрос, а не выяснение.
+fn inquiry_pattern() -> &'static Regex {
+    re!(
+        r"(?<![\p{L}\p{M}])(?:проверя\p{L}*|провер(?:ю|им|ить|ь)|выясня\p{L}*|выясн(?:ю|им|ить)|понять|пойму|разобраться|разберусь|узнать|узна(?:ю|ем|ём)(?!\s+у(?![\p{L}\p{M}]))|убеди(?:ться|тся)|убежда(?:юсь|емся)|удостовери\p{L}*|определи(?:ть|м)|определя\p{L}*|смотр(?:ю|им)|посмотр(?:еть|ю|им)|гляжу|глядим|взгляну(?:ть)?|приглядыва\p{L}*|всматрива\p{L}*|вглядыва\p{L}*|слуша(?:ю|ем)|прислушива\p{L}*|нюха(?:ю|ем)|принюхива\p{L}*)(?![\p{L}\p{M}])[\s,:—–-]+(?:[^.!?]{0,80}?(?<![\p{L}\p{M}])ли(?![\p{L}\p{M}])|(?:кто|что|чем|где|когда|откуда|куда|как|сколько|как(?:ой|ая|ое|ие|ого|ую)|чей|чья|чь[её]|чьи)(?![\p{L}\p{M}]))",
+        "iu"
+    )
+}
+
+/// Слова в кавычках — речь героя, а не его действие.
+fn narrated_text(value_text: &str) -> String {
+    let value = clean(value_text, 1_000);
+    text::replace_all(re!(r#"«[^»]*»|"[^"]*"|“[^”]*”|„[^“”]*[“”]"#, "gu"), &value, " ")
+}
+
+/// В заявке названа цель-выяснение (класс «делаю X с предметом, чтобы
+/// узнать Y»): способ и цель уже есть, переспрашивать нечего — нужна проверка.
+///
+/// Не цель-выяснение: голый глагол без действия до него («Я проверяю, сколько
+/// детей у меня в инвентаре», «Смотрим на дверь — выйдет ли кто-нибудь?») —
+/// его читает прежняя таблица или общий вопрос; ожидание события («ждём
+/// темноты и смотрим, выйдет ли кто-нибудь») — время и наблюдение, как прежде
+/// (эталоны оркестратора o1 #46, o2 #68 и прогоны корпуса).
+pub fn inquiry_goal(value_text: &str) -> bool {
+    let narrated = narrated_text(value_text);
+    let waits = re!(
+        r"(?<![\p{L}\p{M}])(?:жд(?:у|ём|ем|ать)|подожд\p{L}*|дожида\p{L}*|выжида\p{L}*|караул(?:ю|им|ить)|подкараулива\p{L}*|стерег(?:у|ём|ем)|стереж(?:ём|ем)|сторож(?:у|им)|след(?:им|ить)|слежу|наблюда(?:ю|ем|ть))(?![\p{L}\p{M}])",
+        "iu"
+    );
+    if text::test(waits, &narrated) {
+        return false;
+    }
+    // Совпадения перекрываются («нюхаю вино: хочу понять, не…»): каждое
+    // следующее ищется со следующего символа после начала предыдущего.
+    let mut from = 0;
+    while let Ok(Some(found)) = inquiry_pattern().find_from_pos(&narrated, from) {
+        let before = &narrated[..found.start()];
+        if !negated_before(before) && acts_before(before) {
+            return true;
+        }
+        from = found.start() + narrated[found.start()..].chars().next().map_or(1, char::len_utf8);
+    }
+    false
+}
+
+/// До глагола выяснения названо действие: «подношу донесения к свету и
+/// проверяю», «нюхаю вино: хочу понять». Местоимения, связки и «хочу» — не
+/// действие.
+fn acts_before(before: &str) -> bool {
+    const FILLER: &[&str] = &[
+        "я", "мы", "и", "а", "но", "ну", "вот", "сам", "сама", "сами", "потом", "затем", "сначала", "тогда", "теперь", "снова", "ещё", "еще", "тоже", "также",
+        "внимательно", "осторожно", "тихо", "быстро", "хочу", "хотим", "пытаюсь", "пытаемся", "попытаюсь", "пробую", "пробуем", "стараюсь", "чтобы",
+    ];
+    before
+        .split(|ch: char| !ch.is_alphabetic())
+        .filter(|word| !word.is_empty())
+        .any(|word| !FILLER.contains(&word.to_lowercase().as_str()))
+}
+
+/// Что именно игрок хочет выяснить — его словами: «вскрывали ли их» из
+/// «проверяю, вскрывали ли их», «их вскрывали» из «осматриваю печати — их
+/// вскрывали?». `None` — вопроса в заявке нет. Нужен исходу проверки: он
+/// говорит о названном, а не подменяет ответ уликой о другом (разбор 4
+/// декабря 2026).
+pub fn inquiry_question(value_text: &str) -> Option<String> {
+    let narrated = narrated_text(value_text);
+    let tidy = |clause: &str| -> Option<String> {
+        let clause = clause.trim().trim_matches(|ch: char| ",:;—–-?!. ".contains(ch)).trim();
+        (clause.chars().any(char::is_alphabetic) && clause.chars().count() <= 160).then(|| clause.to_string())
+    };
+    if inquiry_goal(value_text) {
+        // Глагол выяснения, за которым сразу вопрос: «нюхаю вино: хочу понять,
+        // не отравлено ли оно» — вопрос после «понять», а не после «нюхаю».
+        let verb = re!(
+            r"(?<![\p{L}\p{M}])(?:проверя\p{L}*|провер(?:ю|им|ить|ь)|выясня\p{L}*|выясн(?:ю|им|ить)|понять|пойму|разобраться|разберусь|узнать|узна(?:ю|ем|ём)|убеди(?:ться|тся)|убежда(?:юсь|емся)|удостовери\p{L}*|определи(?:ть|м)|определя\p{L}*|смотр(?:ю|им)|посмотр(?:еть|ю|им)|гляжу|глядим|взгляну(?:ть)?|приглядыва\p{L}*|всматрива\p{L}*|вглядыва\p{L}*|слуша(?:ю|ем)|прислушива\p{L}*|нюха(?:ю|ем)|принюхива\p{L}*)(?![\p{L}\p{M}])[\s,:—–-]+",
+            "iu"
+        );
+        let asks = re!(r"^(?:[^.!?]{0,80}?(?<![\p{L}\p{M}])ли(?![\p{L}\p{M}])|(?:кто|что|чем|где|когда|откуда|куда|как|сколько|как(?:ой|ая|ое|ие|ого|ую)|чей|чья|чь[её]|чьи)(?![\p{L}\p{M}]))", "iu");
+        let ends: Vec<usize> = verb.find_iter(&narrated).filter_map(Result::ok).map(|found| found.end()).collect();
+        for end in ends.into_iter().rev() {
+            let rest = narrated[end..].split(['.', '!', '?']).next().unwrap_or_default();
+            if text::test(asks, rest) {
+                return tidy(rest);
+            }
+        }
+    }
+    // «Осматриваю печати на донесениях — их вскрывали?»: вопрос после тире
+    // или двоеточия в конце заявки.
+    let asked = re!(r"[—–:]\s*([^—–:.!?]+)\?\s*$", "u");
+    asked.captures(narrated.trim()).ok().flatten().and_then(|caps| caps.get(1)).and_then(|found| tidy(found.as_str()))
+}
+
+/// Ответил ли найденный текст на вопрос заявки: общая основа значимого слова
+/// вопроса («вскрывали» — «вскрыта»). Местоимения и частицы не в счёт.
+pub fn inquiry_answered(question: &str, found: &str) -> bool {
+    const SKIP: &[&str] = &["ли", "не", "ни", "их", "его", "её", "ее", "они", "она", "оно", "он", "это", "этот", "эта", "там", "тут", "здесь", "нет", "был", "была", "было", "были", "уже", "ещё", "еще", "что", "кто", "как", "где"];
+    let stem = |word: &str| -> String { word.chars().take(5).collect() };
+    let words = |value: &str| -> Vec<String> {
+        text::find_all(re!(r"\p{L}+", "gu"), &value.to_lowercase().replace('ё', "е")).into_iter().filter(|word| word.chars().count() >= 4 && !SKIP.contains(&word.as_str())).collect()
+    };
+    let found_stems: std::collections::HashSet<String> = words(found).iter().map(|word| stem(word)).collect();
+    words(question).iter().any(|word| found_stems.contains(&stem(word)))
+}
+
+/// Первая фраза исхода, когда найденное не отвечает на вопрос заявки: ответ
+/// о названном словами ведущего, без новых фактов — данных о нём нет; находка
+/// идёт следом как попутная.
+pub fn inquiry_unanswered_text(hero: &str, question: &str) -> String {
+    format!("{hero} ищет ответ на вопрос «{question}», но ничего определённого на этот счёт не находит. Зато попутно замечает другое.")
+}
+
+/// Осмотренный предмет словами игрока: «Осматриваю печати на донесениях» →
+/// («печати на донесениях», «печати»). Главное слово — первое после глагола
+/// осмотра; место целиком («осматриваю зал», «осматриваюсь») — не предмет:
+/// находка места и есть ответ о нём.
+pub fn inspected_object(value_text: &str) -> Option<(String, String)> {
+    let narrated = narrated_text(value_text);
+    let inspect = re!(
+        r"^\s*(?:я\s+|мы\s+)?(?:(?:внимательно|тщательно|осторожно|ещё раз|еще раз|снова)\s+)*(?:осматрива(?:ю|ем)|осмотр(?:ю|им)|разглядыва(?:ю|ем)|рассматрива(?:ю|ем)|изуча(?:ю|ем)|обследу(?:ю|ем))\s+(?:(?:внимательно|тщательно|осторожно|ещё раз|еще раз|снова)\s+)*([^.,!?—–:;]+)",
+        "iu"
+    );
+    let captured = inspect.captures(&narrated).ok().flatten().and_then(|caps| caps.get(1)).map(|found| found.as_str().to_string())?;
+    // «Осматриваю корму и ищу метку владельца»: предмет — до союза.
+    let conjunction = re!(r"\s+(?:и|а|но|чтобы|пока|затем|потом)\s+", "iu");
+    let cut = conjunction.find(&captured).ok().flatten().map_or(captured.len(), |found| found.start());
+    let object = captured[..cut].trim().to_string();
+    let head = object.split_whitespace().next()?.to_lowercase();
+    const PLACE: &[&str] = &[
+        "место", "местность", "округу", "окрестности", "вокруг", "всё", "все", "зал", "комнату", "помещение", "площадь", "двор", "улицу", "лагерь", "поляну", "пещеру", "территорию",
+        "здание", "дом", "окрестность", "обстановку", "пространство", "себя",
+    ];
+    (object.chars().count() <= 80 && head.chars().count() >= 3 && !PLACE.contains(&head.as_str())).then_some((object, head))
+}
+
+/// Первая фраза исхода, когда находка удачной проверки не о названном: ни
+/// вопрос заявки («проверяю, вскрывали ли их»), ни осмотренный предмет
+/// («осматриваю печати на донесениях») в найденном не звучат. Тогда сначала
+/// ответ о названном — без новых фактов, — а находка следом как попутная.
+pub fn unanswered_inquiry_detail(hero: &str, value_text: &str, found: &[String]) -> Option<String> {
+    if found.is_empty() {
+        return None;
+    }
+    if let Some(question) = inquiry_question(value_text) {
+        return (!found.iter().any(|line| inquiry_answered(&question, line))).then(|| inquiry_unanswered_text(hero, &question));
+    }
+    let (object, head) = inspected_object(value_text)?;
+    // Основа главного слова — без окончания: «корму» — «корме», «печати» — «печать».
+    let stem: String = head.replace('ё', "е").chars().take((head.chars().count().saturating_sub(1)).clamp(3, 5)).collect();
+    let mentions = |line: &String| line.to_lowercase().replace('ё', "е").split(|ch: char| !ch.is_alphabetic()).any(|word| word.starts_with(&stem));
+    (!found.iter().any(mentions))
+        .then(|| format!("{hero} осматривает {object}, но ничего определённого о самом предмете не находит. Зато попутно замечает другое."))
+}
+
+/// То же без находки: удача проверки, а о названном в данных сцены ничего нет
+/// — так и сказать, ничего не выдумывая.
+pub fn inquiry_nothing_text(hero: &str, question: &str) -> String {
+    format!("{hero} ищет ответ на вопрос «{question}», но ничего определённого на этот счёт не находит.")
+}
+
+/// Проверка по цели-выяснению: Медицина для раны и недуга, Внимательность для
+/// «смотрю/слушаю/нюхаю», иначе Расследование. Неочевидное за броском: риск
+/// «minor», СЛ лёгкая (10); провал стоит времени и ничего не открывает.
+pub fn inquiry_check_reading(value_text: &str) -> Option<Value> {
+    if !inquiry_goal(value_text) {
+        return None;
+    }
+    let narrated = narrated_text(value_text);
+    let senses = re!(
+        r"(?<![\p{L}\p{M}])(?:смотр(?:ю|им)|посмотр(?:еть|ю|им)|гляжу|глядим|взгляну(?:ть)?|приглядыва\p{L}*|всматрива\p{L}*|вглядыва\p{L}*|слуша(?:ю|ем)|прислушива\p{L}*|нюха(?:ю|ем)|принюхива\p{L}*)(?![\p{L}\p{M}])[\s,:—–-]",
+        "iu"
+    );
+    let (ability, skill, obstacle) = if medical_examination(value_text) {
+        ("wis", "medicine", "рана")
+    } else if affirmed(senses, &narrated) {
+        ("wis", "perception", "неприметные признаки")
+    } else {
+        ("int", "investigation", "скрытые признаки")
+    };
+    let mut input = Map::new();
+    input.insert("ability".into(), json!(ability));
+    input.insert("skill".into(), json!(skill));
+    input.insert("plausibility".into(), json!("trivial"));
+    input.insert("risk".into(), json!("minor"));
+    input.insert("obstacle".into(), json!(obstacle));
+    input.insert("effect".into(), json!("none"));
+    input.insert("consequence_type".into(), json!("time"));
+    input.insert("source".into(), json!(NEAREST_CHECK_SOURCE));
+    Some(normalize_free_action_reading(&Value::Object(input), &clean(value_text, 1_000)))
+}
+
+/// Прочтение по второй таблице; `None` — глагол не узнан и здесь. Цель-выяснение
+/// ([`inquiry_check_reading`]) старше глагола: «бросаю монету в колодец и
+/// слушаю, есть ли вода» — проверка Внимательности, а не бросок.
 pub fn nearest_check_reading(value_text: &str) -> Option<Value> {
+    if let Some(reading) = inquiry_check_reading(value_text) {
+        return Some(reading);
+    }
     let value = clean(value_text, 1_000);
     // Слова в кавычках — речь героя, а не его действие.
-    let narrated = text::replace_all(re!(r#"«[^»]*»|"[^"]*"|“[^”]*”|„[^“”]*[“”]"#, "gu"), &value, " ");
+    let narrated = narrated_text(value_text);
     let found = NEAREST_PATTERNS.iter().find(|pattern| affirmed(pattern.test, &narrated))?;
     let mut input = Map::new();
     input.insert("ability".into(), json!(found.ability));
@@ -129,7 +329,36 @@ pub fn nearest_check_reading(value_text: &str) -> Option<Value> {
 /// «незаметно», хотя прячут вещь, а не себя — это Ловкость рук (находка
 /// плейтеста 27.11.2026). Заявка, где герой прячется или крадётся сам,
 /// остаётся Скрытностью. Прочтение модели не трогается.
+///
+/// Осмотр с целью-выяснением («простукиваю стену и проверяю, нет ли за ней
+/// пустоты») — проверка, а не автоуспех: ответ на «есть ли» решает бросок
+/// ([`inquiry_goal`], разбор 4 декабря 2026). Сложность прежняя.
 pub fn refine_pattern_reading(value_text: &str, reading: Value) -> Value {
+    let mut reading = refine_pattern_skill(value_text, reading);
+    let from_pattern = reading.get("source").and_then(Value::as_str).is_some_and(|source| source.starts_with("deterministic-pattern"));
+    // «Трогаю пепел в жаровне, чтобы узнать, давно ли её погасили»: первая
+    // таблица видит в «жаровне» опрокидывание (Атлетика, СЛ 20), хотя силы в
+    // заявке нет. Цель-выяснение без силового глагола — проверка выяснения.
+    let forceful = re!(
+        r"(?<![\p{L}\p{M}])(?:опрокид\p{L}*|сбива\p{L}*|сбить|собью|толка\p{L}*|толкну\p{L}*|рывк\p{L}*|рвану\p{L}*|поднож\p{L}*|сталкива\p{L}*|столкн\p{L}*|спихива\p{L}*|спихну\p{L}*|взлам\p{L}*|взлома\p{L}*|выбива\p{L}*|выбью|лома\p{L}*|слома\p{L}*|прыга\p{L}*|прыгн\p{L}*|перепрыг\p{L}*|лезу|залеза\p{L}*|залез\p{L}*|карабка\p{L}*|подтягива\p{L}*|баррикад\p{L}*|подпира\p{L}*|держ\p{L}*|тащ\p{L}*|волоку|тяну|бросаю|кидаю|швыря\p{L}*|бегу|бежим|ныря\p{L}*|плыв\p{L}*)(?![\p{L}\p{M}])",
+        "iu"
+    );
+    let athletic = matches!(reading.get("skill").and_then(Value::as_str), Some("athletics" | "acrobatics"));
+    if from_pattern && athletic && inquiry_goal(value_text) && !affirmed(forceful, &narrated_text(value_text)) {
+        if let Some(inquiry) = inquiry_check_reading(value_text) {
+            return inquiry;
+        }
+    }
+    let searching = matches!(reading.get("skill").and_then(Value::as_str), Some("perception" | "investigation" | "medicine"));
+    if from_pattern && searching && reading.get("risk").and_then(Value::as_str) == Some("none") && inquiry_goal(value_text) {
+        if let Some(map) = reading.as_object_mut() {
+            map.insert("risk".into(), json!("minor"));
+        }
+    }
+    reading
+}
+
+fn refine_pattern_skill(value_text: &str, reading: Value) -> Value {
     let from_pattern = reading.get("source").and_then(Value::as_str).is_some_and(|source| source.starts_with("deterministic-pattern"));
     if from_pattern && reading.get("skill").and_then(Value::as_str) == Some("perception") {
         return refine_medicine_reading(value_text, reading);

@@ -1,6 +1,6 @@
 {
   "about": "Прочтения фраз корпусов eval/ на прологе Асстохана (request_reading::phrase_claims). Пересоздать: SKAZANIE_UPDATE_READINGS=1 cargo test --release -p sk-orchestrator --test request_reading_exclusivity",
-  "phrases": 114,
+  "phrases": 138,
   "rows": [
     {
       "text": "Осмотреть обелиск и символы на нем",
@@ -860,6 +860,212 @@
       "text": "Обращаюсь к маршалу Иваре Тейн: «Дайте нам десяток ваших людей — устроим дракону засаду у Пепельной заставы».",
       "request_kind": "action",
       "intent": "social",
+      "claims": [],
+      "reading": "prior"
+    },
+    {
+      "text": "Спрашиваю Ареса, устроит ли его перемирие с драконом вместо его головы",
+      "request_kind": "question",
+      "intent": "social",
+      "claims": [
+        "question_to_present"
+      ],
+      "reading": "question_to_present"
+    },
+    {
+      "text": "Ваше величество, а если мы принесём не голову дракона, а перемирие с ним — вас это устроит?",
+      "request_kind": "question",
+      "intent": "social",
+      "claims": [
+        "question_to_present"
+      ],
+      "reading": "question_to_present"
+    },
+    {
+      "text": "Арес, вас устроит мир с драконом вместо его головы?",
+      "request_kind": "question",
+      "intent": "social",
+      "claims": [
+        "question_to_present"
+      ],
+      "reading": "question_to_present"
+    },
+    {
+      "text": "Подношу донесения к свету и проверяю, вскрывали ли их",
+      "request_kind": "action",
+      "intent": "improvised_action",
+      "claims": [
+        "scene_record",
+        "nearest_check"
+      ],
+      "reading": "scene_record"
+    },
+    {
+      "text": "Беру донесения, подношу печати к свету: хочу понять, вскрывали ли их до нас",
+      "request_kind": "action",
+      "intent": "improvised_action",
+      "claims": [
+        "scene_record",
+        "nearest_check"
+      ],
+      "reading": "scene_record"
+    },
+    {
+      "text": "Осматриваю печати на донесениях — их вскрывали?",
+      "request_kind": "action",
+      "intent": "ability_check",
+      "claims": [],
+      "reading": "prior"
+    },
+    {
+      "text": "Провожу пальцем по краю печати, проверяя, не подделана ли она",
+      "request_kind": "action",
+      "intent": "improvised_action",
+      "claims": [
+        "scene_record",
+        "nearest_check"
+      ],
+      "reading": "scene_record"
+    },
+    {
+      "text": "Нюхаю вино в кубке: хочу понять, не отравлено ли оно",
+      "request_kind": "action",
+      "intent": "improvised_action",
+      "claims": [
+        "scene_record",
+        "nearest_check"
+      ],
+      "reading": "scene_record"
+    },
+    {
+      "text": "Подношу карту к свече, чтобы понять, не стёрты ли на ней пометки",
+      "request_kind": "action",
+      "intent": "improvised_action",
+      "claims": [
+        "scene_record",
+        "nearest_check"
+      ],
+      "reading": "scene_record"
+    },
+    {
+      "text": "Поднимаю кубок к окну и смотрю, нет ли в вине осадка",
+      "request_kind": "action",
+      "intent": "improvised_action",
+      "claims": [
+        "scene_record",
+        "nearest_check"
+      ],
+      "reading": "scene_record"
+    },
+    {
+      "text": "Трогаю пепел в жаровне, чтобы узнать, давно ли её погасили",
+      "request_kind": "action",
+      "intent": "improvised_action",
+      "claims": [],
+      "reading": "prior"
+    },
+    {
+      "text": "Простукиваю стену за троном и проверяю, нет ли за ней пустоты",
+      "request_kind": "action",
+      "intent": "improvised_action",
+      "claims": [
+        "scene_record"
+      ],
+      "reading": "scene_record"
+    },
+    {
+      "text": "Спрашиваю короля, согласится ли он на мир с драконом",
+      "request_kind": "action",
+      "intent": "social",
+      "claims": [],
+      "reading": "prior"
+    },
+    {
+      "text": "Предлагаю Аресу перемирие с Саргатом — устроит ли это корону?",
+      "request_kind": "action",
+      "intent": "social",
+      "claims": [],
+      "reading": "prior"
+    },
+    {
+      "text": "Уточняю у маршала Ивары, согласится ли она выпустить гарнизон за стены ночью",
+      "request_kind": "action",
+      "intent": "social",
+      "claims": [],
+      "reading": "prior"
+    },
+    {
+      "text": "Спрашиваю Орена Фаля, позволит ли он вынести летопись из архива",
+      "request_kind": "question",
+      "intent": "social",
+      "claims": [
+        "question_to_present"
+      ],
+      "reading": "question_to_present"
+    },
+    {
+      "text": "Спрашиваю Миру Венн, что если Редстоуновка приютит беженцев с заставы",
+      "request_kind": "question",
+      "intent": "social",
+      "claims": [
+        "question_to_present"
+      ],
+      "reading": "question_to_present"
+    },
+    {
+      "text": "Вспоминаю, зачем Арес позвал нас в галерею",
+      "request_kind": "action",
+      "intent": "improvised_action",
+      "claims": [
+        "recollection"
+      ],
+      "reading": "recollection"
+    },
+    {
+      "text": "Припоминаю, что король говорил о драконе",
+      "request_kind": "action",
+      "intent": "social",
+      "claims": [
+        "recollection"
+      ],
+      "reading": "recollection"
+    },
+    {
+      "text": "Напомни, что нам поручил король",
+      "request_kind": "question",
+      "intent": "improvised_action",
+      "claims": [],
+      "reading": "prior"
+    },
+    {
+      "text": "Напоминаю себе, зачем мы пришли в Штормберг",
+      "request_kind": "action",
+      "intent": "improvised_action",
+      "claims": [
+        "recollection"
+      ],
+      "reading": "recollection"
+    },
+    {
+      "text": "Арес, а если мы заключим с драконом договор?",
+      "request_kind": "action",
+      "intent": "social",
+      "claims": [],
+      "reading": "prior"
+    },
+    {
+      "text": "Ваше величество, а если дракон уйдёт с равнин без боя — вас это устроит?",
+      "request_kind": "question",
+      "intent": "social",
+      "claims": [
+        "question_to_present"
+      ],
+      "reading": "question_to_present"
+    },
+    {
+      "text": "Осматриваю печати на донесениях",
+      "request_kind": "action",
+      "intent": "ability_check",
       "claims": [],
       "reading": "prior"
     }

@@ -464,6 +464,13 @@ pub fn event_summary(event: &Value, resolve_name: &dyn Fn(Option<&Value>) -> Opt
         // Решение владельца Р19: украденная вещь уходит с карты, а прочитать её
         // можно в любом месте. Кто унёс вещь, строка не называет.
         "SceneThingPocketed" => "Вещи больше нет на прежнем месте".to_string(),
+        // Этап Г2: след стихии на карте — косметика, строка называет только вид.
+        "TerrainMarked" => match p("mark").as_ref().and_then(|mark| mark.get("kind")).and_then(Value::as_str) {
+            Some("frost") => "Земля покрывается инеем".to_string(),
+            Some("acid") => "На земле шипит кислота".to_string(),
+            _ if p("mark").as_ref().and_then(|mark| mark.get("burning_cells")).and_then(Value::as_array).is_some_and(|cells| !cells.is_empty()) => "Земля выжжена, трава горит".to_string(),
+            _ => "Земля выжжена".to_string(),
+        },
         "CarriedThingRead" => format!("{} читает украденное: {}", or_text(actor(), "Герой"), or_text(p("label"), "записи")),
         // План Асстохана, 4.3: знак мира говорит своим авторским текстом; запись
         // о громком поступке — только ведущему, без числа счёта.

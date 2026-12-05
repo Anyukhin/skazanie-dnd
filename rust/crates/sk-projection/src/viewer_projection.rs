@@ -2564,6 +2564,15 @@ fn player_mechanics(
     if plain(mechanics).is_some_and(|map| map.contains_key("active_effects")) {
         out.insert("active_effects".into(), public_active_effects_for(state, get(mechanics, "active_effects"), cells, visible));
     }
+    // Следы стихий (этап Г2): только текущая карта и только открытые игроку клетки.
+    if out.contains_key(sk_rules::terrain_marks::STATE_KEY) {
+        let marks = sk_rules::terrain_marks::public_marks(state, &|x, y| cells.contains(&format!("{x},{y}")));
+        if marks.as_array().is_some_and(Vec::is_empty) {
+            out.shift_remove(sk_rules::terrain_marks::STATE_KEY);
+        } else {
+            out.insert(sk_rules::terrain_marks::STATE_KEY.into(), marks);
+        }
+    }
     if plain(mechanics).is_some_and(|map| map.contains_key("concentration")) {
         out.insert("concentration".into(), public_concentration_for(get(mechanics, "concentration"), enemies, visible, get(get(source, "mechanics"), "active_effects")));
     }

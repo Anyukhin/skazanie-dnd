@@ -41,6 +41,8 @@ pub enum ReadingKind {
     QuestionToPresent,
     /// «Что я обещал?» без вопросительного знака (4.4): список обещаний.
     PromiseList,
+    /// «Вспоминаю…» (этап А2): ответ из памяти всей кампании, без броска.
+    Recollection,
     /// Своё заклинание и нападение в одной фразе (3.3, 3.5): ведущий спрашивает, что сначала.
     SpellAndAssault,
     /// Своё заклинание вне боя (3.3): сотворение по правилам, в том числе ритуалом.
@@ -82,6 +84,7 @@ impl ReadingKind {
             Self::DirectorRequest => "director_request",
             Self::QuestionToPresent => "question_to_present",
             Self::PromiseList => "promise_list",
+            Self::Recollection => "recollection",
             Self::SpellAndAssault => "spell_and_assault",
             Self::Spell => "spell",
             Self::Assault => "assault",
@@ -142,11 +145,11 @@ use ReadingKind as K;
 
 /// Прочтения после разбора намерения — свободное действие уступает им всем:
 /// до него доходит только заявка, которую ни один из них не прочёл.
-const AFTER_PARSE: &[ReadingKind] = &[K::BarrierBreak, K::PromiseList, K::SpellAndAssault, K::Spell, K::Assault, K::PromiseNoAddressee, K::NoMagic, K::Promise, K::SocialDeed];
+const AFTER_PARSE: &[ReadingKind] = &[K::BarrierBreak, K::PromiseList, K::Recollection, K::SpellAndAssault, K::Spell, K::Assault, K::PromiseNoAddressee, K::NoMagic, K::Promise, K::SocialDeed];
 
 /// То же и чтение унесённой вещи: заявку о своей краденой вещи тайное
 /// действие, запись сцены и ближайшая проверка не читают.
-const BEFORE_SCENE_LAYERS: &[ReadingKind] = &[K::BarrierBreak, K::PromiseList, K::SpellAndAssault, K::Spell, K::Assault, K::PromiseNoAddressee, K::NoMagic, K::Promise, K::SocialDeed, K::CarriedRead];
+const BEFORE_SCENE_LAYERS: &[ReadingKind] = &[K::BarrierBreak, K::PromiseList, K::Recollection, K::SpellAndAssault, K::Spell, K::Assault, K::PromiseNoAddressee, K::NoMagic, K::Promise, K::SocialDeed, K::CarriedRead];
 
 /// Таблица старшинства прочтений. Порядок строк — старшинство.
 pub const READING_TABLE: &[ReadingRow] = &[
@@ -191,11 +194,21 @@ pub const READING_TABLE: &[ReadingRow] = &[
         why: "Личный ответ без коммита: «мои обещания» не нападение и не заклинание, даже если слова похожи.",
     },
     ReadingRow {
-        kind: K::SpellAndAssault,
+        kind: K::Recollection,
         stage: ReadingStage::AfterParse,
         rank: Some(5),
-        skips_after: &[K::BarrierBreak],
+        skips_after: &[K::BarrierBreak, K::PromiseList],
         yields_to: &[K::BarrierBreak, K::PromiseList],
+        with: &[],
+        layer: "request_reading::read_recollection",
+        why: "«Вспоминаю…» — вопрос к памяти кампании: ведущий отвечает из истории без броска и коммита, даже если в словах есть удар, заклинание или обещание из прошлого.",
+    },
+    ReadingRow {
+        kind: K::SpellAndAssault,
+        stage: ReadingStage::AfterParse,
+        rank: Some(6),
+        skips_after: &[K::BarrierBreak],
+        yields_to: &[K::BarrierBreak, K::PromiseList, K::Recollection],
         with: &[K::Spell, K::Assault],
         layer: "sk_agents::spell_out_of_combat::spell_with_assault_question",
         why: "Ни заклинание, ни удар не перехватывают другое молча: ведущий спрашивает, что сначала.",
@@ -203,9 +216,9 @@ pub const READING_TABLE: &[ReadingRow] = &[
     ReadingRow {
         kind: K::Spell,
         stage: ReadingStage::AfterParse,
-        rank: Some(6),
+        rank: Some(7),
         skips_after: &[K::BarrierBreak],
-        yields_to: &[K::BarrierBreak, K::PromiseList],
+        yields_to: &[K::BarrierBreak, K::PromiseList, K::Recollection],
         with: &[K::Assault, K::SpellAndAssault],
         layer: "sk_agents::spell_out_of_combat::named_cast_out_of_combat",
         why: "Названное своё заклинание — сотворение по правилам, а не проверка навыка по глаголу; вместе с ударом — вопрос «что сначала».",
@@ -213,9 +226,9 @@ pub const READING_TABLE: &[ReadingRow] = &[
     ReadingRow {
         kind: K::Assault,
         stage: ReadingStage::AfterParse,
-        rank: Some(7),
+        rank: Some(8),
         skips_after: &[K::BarrierBreak],
-        yields_to: &[K::BarrierBreak, K::PromiseList],
+        yields_to: &[K::BarrierBreak, K::PromiseList, K::Recollection],
         with: &[K::Spell, K::SpellAndAssault],
         layer: "sk_agents::hostile_words::hostile_words_reading",
         why: "Удар — не социальный поступок и не обещание: «хватаю и бью» читается нападением.",
@@ -223,9 +236,9 @@ pub const READING_TABLE: &[ReadingRow] = &[
     ReadingRow {
         kind: K::PromiseNoAddressee,
         stage: ReadingStage::AfterParse,
-        rank: Some(8),
-        skips_after: &[K::BarrierBreak, K::PromiseList, K::SpellAndAssault, K::Spell, K::Assault],
-        yields_to: &[K::BarrierBreak, K::PromiseList, K::SpellAndAssault, K::Spell, K::Assault],
+        rank: Some(9),
+        skips_after: &[K::BarrierBreak, K::PromiseList, K::Recollection, K::SpellAndAssault, K::Spell, K::Assault],
+        yields_to: &[K::BarrierBreak, K::PromiseList, K::Recollection, K::SpellAndAssault, K::Spell, K::Assault],
         with: &[],
         layer: "game_orchestrator::promise_addressee",
         why: "Обещание даётся в лицо: без адресата — прямой ответ раньше прочих отказов слоя заклинаний.",
@@ -233,9 +246,9 @@ pub const READING_TABLE: &[ReadingRow] = &[
     ReadingRow {
         kind: K::NoMagic,
         stage: ReadingStage::AfterParse,
-        rank: Some(9),
+        rank: Some(10),
         skips_after: &[K::BarrierBreak, K::SpellAndAssault, K::Spell, K::Assault],
-        yields_to: &[K::BarrierBreak, K::PromiseList, K::SpellAndAssault, K::Spell, K::Assault, K::PromiseNoAddressee],
+        yields_to: &[K::BarrierBreak, K::PromiseList, K::Recollection, K::SpellAndAssault, K::Spell, K::Assault, K::PromiseNoAddressee],
         with: &[],
         layer: "sk_agents::spell_out_of_combat::no_magic_answer",
         why: "Ответ «магии у героя нет» до броска и коммита; обещание адресату и поступок с ним не отменяют ответа.",
@@ -243,9 +256,9 @@ pub const READING_TABLE: &[ReadingRow] = &[
     ReadingRow {
         kind: K::Promise,
         stage: ReadingStage::AfterParse,
-        rank: Some(10),
-        skips_after: &[K::BarrierBreak, K::PromiseList, K::SpellAndAssault, K::Spell, K::Assault],
-        yields_to: &[K::BarrierBreak, K::PromiseList, K::SpellAndAssault, K::Spell, K::Assault, K::NoMagic],
+        rank: Some(11),
+        skips_after: &[K::BarrierBreak, K::PromiseList, K::Recollection, K::SpellAndAssault, K::Spell, K::Assault],
+        yields_to: &[K::BarrierBreak, K::PromiseList, K::Recollection, K::SpellAndAssault, K::Spell, K::Assault, K::NoMagic],
         with: &[],
         layer: "game_orchestrator::promise_addressee",
         why: "Обещание адресату — разговор с ним; адресат без имени — тот, с кем герой говорил последним.",
@@ -253,9 +266,9 @@ pub const READING_TABLE: &[ReadingRow] = &[
     ReadingRow {
         kind: K::SocialDeed,
         stage: ReadingStage::AfterParse,
-        rank: Some(11),
-        skips_after: &[K::BarrierBreak, K::PromiseList, K::PromiseNoAddressee, K::SpellAndAssault, K::Spell, K::Assault, K::Promise],
-        yields_to: &[K::BarrierBreak, K::PromiseList, K::PromiseNoAddressee, K::SpellAndAssault, K::Spell, K::Assault, K::NoMagic, K::Promise],
+        rank: Some(12),
+        skips_after: &[K::BarrierBreak, K::PromiseList, K::Recollection, K::PromiseNoAddressee, K::SpellAndAssault, K::Spell, K::Assault, K::Promise],
+        yields_to: &[K::BarrierBreak, K::PromiseList, K::Recollection, K::PromiseNoAddressee, K::SpellAndAssault, K::Spell, K::Assault, K::NoMagic, K::Promise],
         with: &[],
         layer: "game_orchestrator::social_deed_addressee",
         why: "Поступок словами с собеседником — разговор с проверкой; удар и заклинание читаются раньше, обещание — тоже.",
@@ -263,7 +276,7 @@ pub const READING_TABLE: &[ReadingRow] = &[
     ReadingRow {
         kind: K::CarriedRead,
         stage: ReadingStage::FreeAction,
-        rank: Some(12),
+        rank: Some(13),
         skips_after: AFTER_PARSE,
         yields_to: AFTER_PARSE,
         with: &[],
@@ -273,7 +286,7 @@ pub const READING_TABLE: &[ReadingRow] = &[
     ReadingRow {
         kind: K::SecretAction,
         stage: ReadingStage::FreeAction,
-        rank: Some(13),
+        rank: Some(14),
         skips_after: BEFORE_SCENE_LAYERS,
         yields_to: BEFORE_SCENE_LAYERS,
         with: &[K::NearestCheck],
@@ -283,7 +296,7 @@ pub const READING_TABLE: &[ReadingRow] = &[
     ReadingRow {
         kind: K::SceneRecord,
         stage: ReadingStage::FreeAction,
-        rank: Some(14),
+        rank: Some(15),
         skips_after: BEFORE_SCENE_LAYERS,
         yields_to: BEFORE_SCENE_LAYERS,
         with: &[K::NearestCheck],
@@ -293,7 +306,7 @@ pub const READING_TABLE: &[ReadingRow] = &[
     ReadingRow {
         kind: K::NearestCheck,
         stage: ReadingStage::FreeAction,
-        rank: Some(15),
+        rank: Some(16),
         skips_after: BEFORE_SCENE_LAYERS,
         yields_to: BEFORE_SCENE_LAYERS,
         with: &[K::SecretAction, K::SceneRecord],
@@ -314,7 +327,7 @@ pub const READING_TABLE: &[ReadingRow] = &[
         kind: K::NearbyTalk,
         stage: ReadingStage::AfterParse,
         rank: None,
-        skips_after: &[K::BarrierBreak, K::Assault, K::PromiseList, K::PromiseNoAddressee],
+        skips_after: &[K::BarrierBreak, K::Assault, K::PromiseList, K::Recollection, K::PromiseNoAddressee],
         yields_to: &[],
         with: &[],
         layer: "game_orchestrator::nearby_social_npc_id",
@@ -446,6 +459,8 @@ pub struct ReadingInput<'a> {
     pub replay: bool,
     /// Социальный ход доступен (есть контроллер собеседников).
     pub social_controller: bool,
+    /// Припоминание по истории кампании включено (сервер).
+    pub recall: bool,
 }
 
 fn intent_kind(intent: &Value) -> String {
@@ -500,6 +515,67 @@ pub fn read_spell(input: &ReadingInput<'_>, intent: &Value, assault: bool) -> Op
 /// Заклинание у героя, который его не творит (3.3): прямой ответ.
 pub fn read_no_magic(input: &ReadingInput<'_>, intent: &Value) -> Option<String> {
     input.spell_gate(intent, false).then(|| no_magic_answer(input.message, input.state, input.player_id)).flatten()
+}
+
+/// «Вспоминаю…», «напомни…» (этап А2 плана): ответ из памяти всей кампании
+/// (`sk_memory::recall`) — без броска и коммита. Книжное знание («вспоминаю,
+/// что читал о драконах») — не память кампании, а проверка навыка: её читает
+/// запись сцены. Что считается памятью — `sk_memory::recall::memory_recollection_cue`.
+///
+/// Ничего не вспомнилось — честный ответ «об этом вы пока ничего не знаете» и
+/// то, что отряду известно по соседству (`party_known_lore`), а не прежние
+/// слои: свободное действие со словом «вспоминаю» уходило в автоуспех Истории
+/// и открывало тайну темы (разбор 4 декабря 2026).
+pub fn read_recollection(input: &ReadingInput<'_>) -> Option<String> {
+    if !input.recall || input.structured || input.replay || input.original_combat() || input.authored_speech || input.explicit_npc {
+        return None;
+    }
+    recollection_answer(input.state, input.visible_state, input.player_id, input.message)
+}
+
+/// Ответ на заявку-воспоминание — тот же в поле действия и в режиме
+/// «Вопрос»: из памяти кампании или честное «пока ничего не знаете» с тем,
+/// что известно рядом. `None` — реплика не обращение к памяти. Ничего не
+/// записывает.
+pub fn recollection_answer(state: &Value, visible_state: &Value, player_id: &str, message: &str) -> Option<String> {
+    if !sk_memory::recall::memory_recollection_cue(message) {
+        return None;
+    }
+    // Явный вопрос к памяти — по словам игрока: кто рядом и где стоит герой,
+    // здесь не повод (иначе в ответ попадает всё о присутствующих).
+    let cue = sk_memory::recall::RecallCue { text: message, ..Default::default() };
+    let recalled = sk_memory::recall::recall(state, &cue, sk_memory::recall::RECALL_LIMIT);
+    let hero = state.get("players").and_then(Value::as_array).and_then(|players| players.iter().find(|player| js::s(player.get("id")) == player_id)).map(|player| js::s(player.get("character").or_else(|| player.get("name")))).filter(|name| !name.is_empty()).unwrap_or_else(|| "Герой".to_string());
+    if recalled.is_empty() {
+        return Some(nothing_recalled(state, visible_state, player_id, message, &hero));
+    }
+    let lines: Vec<String> = recalled
+        .iter()
+        .map(|entry| {
+            // Фраза кончается знаком сама — или знаком внутри закрывающей кавычки.
+            let cue = js::s(entry.get("cue"));
+            let bare = cue.trim_end_matches('»');
+            if bare.ends_with(['.', '!', '?', '…']) { cue } else { format!("{cue}.") }
+        })
+        .collect();
+    Some(format!("{hero} вспоминает. {}", lines.join(" ")))
+}
+
+/// Вспомнить нечего: так и сказать, а рядом — то, что отряд знает по теме
+/// (находки, слова собеседников, крючок приключения, к кому идти). Только
+/// видимое игроку: проекция и память мира через зрителя-участника отряда.
+fn nothing_recalled(state: &Value, visible_state: &Value, player_id: &str, message: &str, hero: &str) -> String {
+    let mut known_state = visible_state.clone();
+    if let (Some(target), Some(memory)) = (known_state.as_object_mut(), state.get("worldMemory")) {
+        target.insert("worldMemory".into(), memory.clone());
+    }
+    let viewer = serde_json::json!({ "playerId": player_id, "isPartyMember": true });
+    let options = sk_agents::player_request_router::KnownLoreOptions { viewer: Some(viewer), actor_id: None };
+    let known = sk_agents::player_request_router::party_known_lore(message, &known_state, &options);
+    let around = js::s(known.get("narration"));
+    let around = around.strip_prefix("Пока ничего подтверждённого об этом не известно.").unwrap_or(&around).trim();
+    let head = format!("{hero} перебирает в памяти: об этом вы пока ничего не знаете.");
+    if around.is_empty() { head } else { format!("{head} {around}") }
 }
 
 /// «Мои обещания» без вопросительного знака (4.4).
@@ -684,6 +760,9 @@ pub fn phrase_claims(input: &ReadingInput<'_>, intent: &Value, request_kind: &st
     }
     if read_promise_list(input).is_some() {
         claims.claim(K::PromiseList);
+    }
+    if read_recollection(input).is_some() {
+        claims.claim(K::Recollection);
     }
     match read_promise(input, intent) {
         PromiseReading::Addressee(_) | PromiseReading::Several(_) => claims.claim(K::Promise),

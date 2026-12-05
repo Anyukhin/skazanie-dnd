@@ -18,6 +18,7 @@ import {
   REPUTATION_TIER_LABELS, UI_SCALE_PRESETS, battleEventText, canonicalLocationKey, clampUiScale, damageTypeLabel,
   hasHeroPortrait, heroFaceMode, heroFaceStyle, locationsMatch, useDialogEscape,
 } from './app-shared'
+import { ActionRefusal, useActionAnchor, useRefusalPlacement } from './ActionRefusal'
 import { combatTurnActive, currentTurnActorId, currentTurnActorIds } from './game-session-state.mjs'
 import { AdminView, AgentInteractionCard, CampaignModal, ChatPanel, JournalView, SettingsView } from './AppViews'
 import { CombatTurnClock, DungeonMap, heroStatusFor, heroStatusSummary, type HeroStatus } from './DungeonMap'
@@ -35,7 +36,9 @@ import { awaitsDecisionContinuation, continuesOnwardRoute, isAdventureContinuati
 import { chronicleMatchesFilter, isChronicleNearBottom, type ChronicleFilter } from './chat-chronicle.mjs'
 import { atmosphereScreenAttenuation, atmosphereScreenFor } from './atmosphere-screen.mjs'
 import { createScreenMusic, type ScreenMusicPlayer } from './screen-music'
-import { createCombatAudio, DEFAULT_COMBAT_AUDIO_SETTINGS, normalizeCombatAudioSettings, type CombatAudio } from './combat-audio'
+import { createCombatAudio, type CombatAudio } from './combat-audio'
+import { AudioMixerIntro, type AudioMixPatch } from './AudioMixer'
+import { actionAudioKeyForElement, turnStartAudioKey } from './action-audio'
 import { normalizeVoiceMode, pickNarrationVoice, shouldAutoSpeak, type NarrationVoiceMode } from './narration-tts.mjs'
 import { cancelNarration, observeVoices, russianVoiceAvailable, speakNarration } from './narration-speech'
 import { currentTacticalTurn, mapGridDimensions } from './tactical-engine'
@@ -65,10 +68,13 @@ import { useCombatChronicleLinks } from './useCombatChronicle'
 import { doorDirectionFromActor, doorOverlayCells, localizedQuestClockLabel, selectedAttackForecast, shouldAutoOpenCampaignModal } from './desktop-ui.mjs'
 import { boardMapArtForTheme, resolveSceneTheme, sceneIllustrationForTheme, type SceneArt, type SceneVisualTheme } from './scene-art'
 import {
+  ATMOSPHERE_MOOD_LABELS,
   createAtmosphereAudio,
   loadAtmosphereSettings,
   normalizeAtmosphereMood,
+  normalizeAtmosphereSettings,
   saveAtmosphereSettings,
+  shouldShowAudioMixerIntro,
   type AtmosphereAudio,
   type AtmosphereSettings,
 } from './atmosphere-audio'
@@ -885,13 +891,16 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
   const { confirmPendingAction, cancelPendingAction } = gameSession
   const { advanceAdventure, directorBusy } = gameSession
   const { pendingTacticalCommand, retryPendingTacticalCommand } = gameSession
-  const { state, combatVisualBatch, connectionState, tacticalBusy, tacticalError, merchantBusy, merchantError, directorError, merchantView, merchantNarration, clearTacticalError, submitAction, rollPendingCheck, cancelPendingCheck, rollFreeDie, voteAgentInteraction, abstainAgentInteraction, rollAgentInteraction, continueAgentInteraction, startCombat, attackNpc, startRest, spendHitPointDie, completeRest, movePlayer, attackEnemy, throwAreaItem, castSpell, useCombatAction, setSpellBonusPreference, setReactionPreference, changeWeapon, operateDoor, operateSceneObject, captiveAction, lootContainer, beastAction, resolveGuardEncounter, proposeParley, settleParley, openTavernDiceRound, answerTavernDiceRound, leaveTavernDiceRound, orderTavernDrink, sendLetter, receiveNpcBlessing, useLevelTransition, finishMapTurn, resolveHeroDeath, equipItem, useItem, transferItem, chooseDialogueOption, proposeScenarioChoice, resolveNpcPromise, attuneItem, activateItem, importCharacter, applyPilotBuild, levelUpCharacter, switchCampaign, loadMerchant, bargainWithMerchant, buyFromMerchant, sellToMerchant, appraiseWithMerchant, purchaseMerchantService, assembleMerchant, assembleEncounter, moveMerchant, setMerchantAvailability, updatePlayer, updateWorld } = gameSession
+  const { state, combatVisualBatch, connectionState, tacticalBusy, tacticalError, merchantBusy, merchantError, directorError, merchantView, merchantNarration, clearTacticalError, submitAction, rollPendingCheck, cancelPendingCheck, rollFreeDie, voteAgentInteraction, abstainAgentInteraction, rollAgentInteraction, continueAgentInteraction, startCombat, attackNpc, startRest, spendHitPointDie, completeRest, movePlayer, attackEnemy, throwAreaItem, castSpell, useCombatAction, setSpellBonusPreference, setReactionPreference, changeWeapon, operateDoor, operateSceneObject, captiveAction, lootContainer, beastAction, resolveGuardEncounter, proposeParley, settleParley, openTavernDiceRound, answerTavernDiceRound, leaveTavernDiceRound, orderTavernDrink, sendLetter, receiveNpcBlessing, useLevelTransition, finishMapTurn, resolveHeroDeath, equipItem, useItem, transferItem, chooseDialogueOption, proposeScenarioChoice, resolveNpcPromise, attuneItem, activateItem, importCharacter, applyPilotBuild, advanceRandomHero, levelUpCharacter, switchCampaign, loadMerchant, bargainWithMerchant, buyFromMerchant, sellToMerchant, appraiseWithMerchant, purchaseMerchantService, assembleMerchant, assembleEncounter, moveMerchant, setMerchantAvailability, updatePlayer, updateWorld } = gameSession
   const [checkDiceScene, setCheckDiceScene] = useState<PendingCheckDiceScene | null>(null)
   const checkDiceSceneRef = useRef<PendingCheckDiceScene | null>(null)
   const checkDiceTimerRef = useRef<number | null>(null)
   const checkRollInFlightRef = useRef<string | null>(null)
   const [checkRollBusy, setCheckRollBusy] = useState(false)
   const reducedMotion = systemPrefersReducedMotion()
+  // Отказ команды — у места действия, если игрок только что нажал на поле.
+  const actionAnchor = useActionAnchor()
+  const refusalAnchor = useRefusalPlacement(tacticalError, actionAnchor)
   const clearCheckDiceTimer = useCallback(() => {
     if (checkDiceTimerRef.current !== null) window.clearTimeout(checkDiceTimerRef.current)
     checkDiceTimerRef.current = null
@@ -1029,12 +1038,6 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
   const [combatAnimations, setCombatAnimations] = useState(() => window.localStorage.getItem(COMBAT_ANIMATIONS_KEY) !== 'false')
   const [atmosphereSettings, setAtmosphereSettings] = useState(loadAtmosphereSettings)
   const [combatAudio, setCombatAudio] = useState<CombatAudio | null>(null)
-  const [combatEffectsVolume, setCombatEffectsVolume] = useState(() => {
-    try {
-      const saved = window.localStorage.getItem('skazanie-combat-effects-volume-v1')
-      return saved == null ? DEFAULT_COMBAT_AUDIO_SETTINGS.effectsVolume : normalizeCombatAudioSettings({ effectsVolume: saved }).effectsVolume
-    } catch { return DEFAULT_COMBAT_AUDIO_SETTINGS.effectsVolume }
-  })
   const [voiceMode, setVoiceMode] = useState<NarrationVoiceMode>(() => normalizeVoiceMode(window.localStorage.getItem(NARRATION_VOICE_KEY)))
   // Подсказки по умолчанию включены: их и просили ради новичков за столом.
   // Выключенные не доезжают до панели вовсе, а не прячутся стилем.
@@ -1398,7 +1401,9 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
     }
   }, [])
   useEffect(() => {
-    const audio = createAtmosphereAudio({ settings: atmosphereSettings })
+    // Хранит настройки App (`updateAudioSettings`): у движка фона только
+    // музыка, и своя запись затёрла бы выбор эффектов.
+    const audio = createAtmosphereAudio({ settings: atmosphereSettings, storage: null })
     atmosphereAudioRef.current = audio
     const removeUnlockListeners = () => {
       window.removeEventListener('pointerdown', unlock)
@@ -1421,7 +1426,7 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
   }, [])
   useEffect(() => {
     // Громкий контакт в бою на миг приглушает атмосферную петлю.
-    const audio = createCombatAudio({ volume: combatEffectsVolume, muted: atmosphereSettings.muted, onDuck: ({ depth, holdMs }) => atmosphereAudioRef.current?.duck(depth, holdMs / 1000) })
+    const audio = createCombatAudio({ volume: atmosphereSettings.effectsVolume, muted: atmosphereSettings.effectsMuted, onDuck: ({ depth, holdMs }) => atmosphereAudioRef.current?.duck(depth, holdMs / 1000) })
     setCombatAudio(audio)
     const unlock = () => { void audio.unlock() }
     window.addEventListener('pointerdown', unlock)
@@ -1432,12 +1437,35 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
       void audio.dispose()
     }
   }, [])
+  // Эффекты слушают только свои ручки: выключенная музыка их не глушит.
   useEffect(() => {
-    combatAudio?.setMuted(atmosphereSettings.muted)
-    combatAudio?.setVolume(combatEffectsVolume)
-    try { window.localStorage.setItem('skazanie-combat-effects-volume-v1', String(combatEffectsVolume)) } catch { /* Настройка необязательна. */ }
-  }, [combatAudio, combatEffectsVolume, atmosphereSettings.muted])
+    if (!combatAudio) return
+    if (combatAudio.getSettings().muted !== atmosphereSettings.effectsMuted) combatAudio.setMuted(atmosphereSettings.effectsMuted)
+    combatAudio.setVolume(atmosphereSettings.effectsVolume)
+  }, [combatAudio, atmosphereSettings.effectsVolume, atmosphereSettings.effectsMuted])
+  useEffect(() => {
+    const audio = atmosphereAudioRef.current
+    if (!audio) return
+    const current = audio.getSettings()
+    if (current.muted !== atmosphereSettings.muted) audio.setMuted(atmosphereSettings.muted)
+    if (current.ambientVolume !== atmosphereSettings.ambientVolume) audio.setAmbientVolume(atmosphereSettings.ambientVolume)
+  }, [atmosphereSettings.ambientVolume, atmosphereSettings.muted])
   useEffect(() => { combatAudio?.cancel() }, [combatAudio, view, state.sessionCode])
+  useEffect(() => {
+    if (!combatAudio) return
+    // Отклик кнопок и вкладок — один делегированный слушатель на всё
+    // приложение, включая окна в порталах. Перехват (capture), чтобы
+    // stopPropagation внутри кнопки не глушил звук. Что звучит, решает
+    // `actionAudioKeyForElement`: `data-sound` переопределяет, отключённое молчит.
+    const onClick = (event: MouseEvent) => {
+      const target = event.target instanceof Element ? event.target : null
+      const key = actionAudioKeyForElement(target)
+      if (key) void combatAudio.playAction(key)
+    }
+    document.addEventListener('click', onClick, true)
+    return () => document.removeEventListener('click', onClick, true)
+  }, [combatAudio])
+  const playDiceSettled = useCallback(() => { void combatAudio?.playAction('dice:roll') }, [combatAudio])
   useEffect(() => {
     const cursor = turnAlertCursor.current
     if (cursor.sessionCode !== state.sessionCode) {
@@ -1447,7 +1475,11 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
       return
     }
     if (cursor.actorId === turnActorId) return
+    const previousActorId = cursor.actorId
     cursor.actorId = turnActorId
+    // Звук хода — у видимой вкладки; скрытую будят заголовок и уведомление ниже.
+    const turnSound = turnStartAudioKey({ previousActorId, actorId: turnActorId, combatActive, controlledActorIds: accessibleHeroIds })
+    if (turnSound) void combatAudio?.playAction(turnSound)
     if (!combatActive || !accessibleHeroIds.includes(turnActorId)) {
       if (document.hidden) document.title = normalDocumentTitle.current
       return
@@ -1469,7 +1501,7 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
     } catch {
       // Заголовок и звук остаются корректным fallback даже при сбое API ОС.
     }
-  }, [accessibleHeroIds, alertActorName, combatActive, turnActorId, state.sessionCode])
+  }, [accessibleHeroIds, alertActorName, combatActive, combatAudio, turnActorId, state.sessionCode])
   useEffect(() => {
     atmosphereAudioRef.current?.setMood(normalizeAtmosphereMood(sceneTheme), 1.8)
   }, [sceneTheme])
@@ -1582,17 +1614,15 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
     setMerchantSelection({ id: merchantId, context: merchantContext })
     if (window.innerWidth <= 680) setSidebarCollapsed(true)
   }
-  const changeAmbientVolume = (value: number) => {
-    const next = atmosphereAudioRef.current?.setAmbientVolume(value)
-      ?? saveAtmosphereSettings({ ...atmosphereSettings, ambientVolume: value })
-    setAtmosphereSettings(next)
-  }
-  const changeAtmosphereMuted = (muted: boolean) => {
-    combatAudio?.setMuted(muted)
-    const next = atmosphereAudioRef.current?.setMuted(muted)
-      ?? saveAtmosphereSettings({ ...atmosphereSettings, muted })
-    setAtmosphereSettings(next)
-  }
+  // Единственный писатель настроек звука: движки фона и эффектов получают
+  // значения из состояния эффектами выше, а в localStorage пишет только он.
+  const updateAudioSettings = useCallback((patch: AudioMixPatch & { mixerIntroDone?: boolean }) => {
+    setAtmosphereSettings((current) => saveAtmosphereSettings(normalizeAtmosphereSettings({ ...current, ...patch })))
+  }, [])
+  const previewMusic = useCallback(() => atmosphereAudioRef.current?.preview() ?? Promise.resolve(false), [])
+  const previewEffects = useCallback(() => combatAudio?.preview() ?? Promise.resolve(false), [combatAudio])
+  const changeEffectsMuted = (effectsMuted: boolean) => updateAudioSettings({ effectsMuted })
+  const audioPlaceLabel = ATMOSPHERE_MOOD_LABELS[normalizeAtmosphereMood(sceneTheme)]
   const requestTurnNotifications = async () => {
     if (!('Notification' in window)) {
       setNotificationPermission('unsupported')
@@ -1620,7 +1650,7 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
   // занимал демо-мир, и новый аккаунт попадал в чужую историю. Проверка стоит
   // после всех хуков и до первого обращения к activePlayer.
   if (!state.sessionCode || !activePlayer) {
-    if (isAdmin && view === 'combat-lab') return <div className="app no-campaign"><main className="game-main"><button className="combat-lab-back" onClick={() => navigate('room')}>Вернуться к кампаниям</button><CombatLabView combatAudio={combatAudio ?? undefined} soundMuted={atmosphereSettings.muted} onSoundMutedChange={changeAtmosphereMuted} /></main></div>
+    if (isAdmin && view === 'combat-lab') return <div className="app no-campaign"><main className="game-main"><button className="combat-lab-back" onClick={() => navigate('room')}>Вернуться к кампаниям</button><CombatLabView combatAudio={combatAudio ?? undefined} soundMuted={atmosphereSettings.effectsMuted} onSoundMutedChange={changeEffectsMuted} /></main></div>
     const loadingCampaign = state.campaign === 'Загрузка кампании…' && connectionState !== 'offline' && connectionState !== 'revoked' && !joinError
     return (
       <div className="app no-campaign">
@@ -1848,7 +1878,7 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
           {/* Вне боя свободный бросок — большой кнопкой в панели (`freeRoll`),
               в бою — кнопкой у мини-карты. Один экземпляр за раз: иначе сцена
               чужого броска открылась бы дважды. */}
-          {combatActive && <DiceTray key={state.sessionCode} compact latestRoll={state.lastDiceRoll} onRoll={(sides) => rollFreeDie(activePlayer.id, sides)} />}
+          {combatActive && <DiceTray key={state.sessionCode} compact latestRoll={state.lastDiceRoll} onRoll={(sides) => rollFreeDie(activePlayer.id, sides)} onRollSettled={playDiceSettled} />}
           <DungeonMap
             state={state}
             players={partyPlayers}
@@ -1895,7 +1925,7 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
                 && isEncounterRequest(text, { requestKind: kind ?? 'action' })))
               ? advanceAdventure(text, activePlayer.id)
               : submitAction(text, activePlayer.id, undefined, kind)}
-            onNpcAction={(text, npcId) => submitAction(text, activePlayer.id, npcId)}
+            onNpcAction={(text, npcId, options) => submitAction(text, activePlayer.id, npcId, 'action', options?.speech === true)}
             onCaptiveAction={(captiveId, action, skill) => captiveAction(activePlayer.id, captiveId, action, skill)}
             onLootContainer={(containerId, lines, recipientId) => lootContainer(activePlayer.id, containerId, lines, recipientId)}
             onBeastAction={(beastId, action) => beastAction(activePlayer.id, beastId, action)}
@@ -1919,7 +1949,7 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
             playerHud={<PlayerHud player={hudHero} combatActive={combatActive} status={heroStatusByHero[(hudHero).id]} hazards={((state.mechanics as { hazards?: Record<string, Array<{ id: string; label?: string; severity?: string; description?: string }>> } | undefined)?.hazards?.[(hudHero).id] ?? [])} onCharacter={() => openHeroEditor((hudHero).id)} onInventory={() => navigate('inventory')} />}
             statusContent={<><SceneHeader {...state.scene} chapter={state.adventure?.chapter ?? 1} illustration={sceneIllustration} illustrationKey={sceneLocationKey} locationArtUrl={locationArtUrl} scenicBackdrop={scenicBackdrop} wantedSigns={state.law?.signs ?? []} weather={state.weather_by_actor?.[activePlayer.id] ?? state.weather} combat={combatActive}><PartyQuestHud state={state} onResolvePromise={isAdmin ? (heroId, promiseId, status) => { void resolveNpcPromise(heroId, promiseId, status) } : undefined} /></SceneHeader>{roomHeaderBar}</>}
             chronicleStatus={roomHeaderBar}
-            freeRoll={combatActive ? undefined : <DiceTray key={state.sessionCode} panel latestRoll={state.lastDiceRoll} onRoll={(sides) => rollFreeDie(activePlayer.id, sides)} />}
+            freeRoll={combatActive ? undefined : <DiceTray key={state.sessionCode} panel latestRoll={state.lastDiceRoll} onRoll={(sides) => rollFreeDie(activePlayer.id, sides)} onRollSettled={playDiceSettled} />}
           >
             <ChatPanel campaignId={state.sessionCode} connected={connectionState === 'connected'} messages={state.messages} isNarrating={state.isNarrating} interaction={state.agentInteraction} scenarioChoices={state.scenario_choices} players={partyPlayers} typingActorIds={visibleTypingActorIds} currentPlayerId={activePlayer.id} canAct={canAct} combatActive={combatActive} suggestedActions={actionHints} sceneKey={`${state.scene.location}|${state.scene.title}`} onVote={(optionId) => voteAgentInteraction(activePlayer.id, optionId)} onAbstain={() => { void abstainAgentInteraction(activePlayer.id) }} onRollInteraction={() => { void rollAgentInteraction(activePlayer.id) }} onContinueInteraction={() => { void continueSceneInteraction() }} onScenarioChoice={(choice) => { void proposeScenarioChoice(activePlayer.id, choice.line_id, choice.choice) }} onWhy={() => { void submitAction('/why', activePlayer.id) }} onSpeak={voiceSupported && voiceMode !== 'off' ? (text) => speakNarration(text, narrationVoice) : null} combatBeatsFor={combatBeatsFor} />
           </DungeonMap>
@@ -1966,9 +1996,9 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
           onAttune={(itemId, attuned) => attuneItem(activePlayer.id, itemId, attuned)}
           onActivate={(itemId, activated) => activateItem(activePlayer.id, itemId, activated)}
         />}
-        {view === 'settings' && <SettingsView combatEffectsVolume={combatEffectsVolume} onCombatEffectsVolumeChange={setCombatEffectsVolume} health={aiHealth} campaignAi={campaignAi} currentRulesetId={state.ruleset_id} campaignAiBusy={campaignAiBusy} campaignAiError={campaignAiError} uiScale={uiScale} autoAttackRoll={autoAttackRoll} scenicBackdrop={scenicBackdrop} boardLighting={boardLighting} combatAnimations={combatAnimations} atmosphereSettings={atmosphereSettings} notificationPermission={notificationPermission} voiceMode={voiceMode} voiceSupported={voiceSupported} onVoiceModeChange={setVoiceMode} actionHintsEnabled={actionHintsEnabled} onActionHintsEnabledChange={setActionHintsEnabled} onCampaignAiChange={(patch) => { void updateCampaignAi(patch) }} onCampaignRulesetChange={(rulesetId) => { void updateCampaignRuleset(rulesetId) }} onCampaignHouseRuleChange={(houseRuleId, enabled) => { void updateCampaignHouseRule(houseRuleId, enabled) }} onUiScaleChange={setUiScale} onAutoAttackRollChange={setAutoAttackRoll} onScenicBackdropChange={setScenicBackdrop} onBoardLightingChange={setBoardLighting} onCombatAnimationsChange={setCombatAnimations} onAmbientVolumeChange={changeAmbientVolume} onAtmosphereMutedChange={changeAtmosphereMuted} onRequestNotifications={() => { void requestTurnNotifications() }} />}
+        {view === 'settings' && <SettingsView audioPlaceLabel={audioPlaceLabel} onAudioSettingsChange={updateAudioSettings} onPreviewMusic={previewMusic} onPreviewEffects={previewEffects} health={aiHealth} campaignAi={campaignAi} currentRulesetId={state.ruleset_id} campaignAiBusy={campaignAiBusy} campaignAiError={campaignAiError} uiScale={uiScale} autoAttackRoll={autoAttackRoll} scenicBackdrop={scenicBackdrop} boardLighting={boardLighting} combatAnimations={combatAnimations} atmosphereSettings={atmosphereSettings} notificationPermission={notificationPermission} voiceMode={voiceMode} voiceSupported={voiceSupported} onVoiceModeChange={setVoiceMode} actionHintsEnabled={actionHintsEnabled} onActionHintsEnabledChange={setActionHintsEnabled} onCampaignAiChange={(patch) => { void updateCampaignAi(patch) }} onCampaignRulesetChange={(rulesetId) => { void updateCampaignRuleset(rulesetId) }} onCampaignHouseRuleChange={(houseRuleId, enabled) => { void updateCampaignHouseRule(houseRuleId, enabled) }} onUiScaleChange={setUiScale} onAutoAttackRollChange={setAutoAttackRoll} onScenicBackdropChange={setScenicBackdrop} onBoardLightingChange={setBoardLighting} onCombatAnimationsChange={setCombatAnimations} onRequestNotifications={() => { void requestTurnNotifications() }} />}
         {view === 'admin' && isAdmin && <AdminView account={account} state={state} onUpdateWorld={updateWorld} onAssembleEncounter={assembleEncounter} onAssembleMerchant={assembleMerchant} onMoveMerchant={moveMerchant} onSetMerchantAvailability={setMerchantAvailability} />}
-        {view === 'combat-lab' && isAdmin && <CombatLabView combatAudio={combatAudio ?? undefined} soundMuted={atmosphereSettings.muted} onSoundMutedChange={changeAtmosphereMuted} />}
+        {view === 'combat-lab' && isAdmin && <CombatLabView combatAudio={combatAudio ?? undefined} soundMuted={atmosphereSettings.effectsMuted} onSoundMutedChange={changeEffectsMuted} />}
       </main>
       <MobileTabBar view={view} pane={mobilePane} messageCount={state.messages.length}
         onScene={() => { setMobilePane('scene'); if (view !== 'room') navigate('room') }}
@@ -1989,10 +2019,21 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
         reducedMotion={reducedMotion}
         title="Проверка"
         playerName={checkDiceScene.label}
+        onSettled={playDiceSettled}
         onClose={closeCheckDiceScene}
       />}
       <div className={`scene-overlay-layer ${view === 'room' ? 'beside-server-column' : ''}`}>
         {sceneNotice && <SceneTransitionBanner key={sceneNotice.key} notice={sceneNotice} onClose={closeSceneNotice} />}
+        {/* Плашка выбора звука — один раз, при первом входе в комнату
+            кампании; «Готово» запоминает выбор на этом устройстве. */}
+        {view === 'room' && !campaignsOpen && !creatingPlayerId && shouldShowAudioMixerIntro(atmosphereSettings) && <AudioMixerIntro
+          settings={atmosphereSettings}
+          placeLabel={audioPlaceLabel}
+          onChange={updateAudioSettings}
+          onPreviewMusic={previewMusic}
+          onPreviewEffects={previewEffects}
+          onDone={() => updateAudioSettings({ mixerIntroDone: true })}
+        />}
         {leavePickerOpen && view === 'room' && !combatActive && <LeaveLocationPicker
           state={state}
           busy={travelBlocked}
@@ -2038,8 +2079,9 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
         { text: characterCreationError },
         { text: joinError },
         { text: lifecycleError },
-        { text: tacticalError, onDismiss: clearTacticalError },
+        { text: refusalAnchor ? null : tacticalError, onDismiss: clearTacticalError },
       ]} />
+      <ActionRefusal text={tacticalError} anchor={refusalAnchor} onDismiss={clearTacticalError} />
       {selectedMerchant && <MerchantScreen key={merchantContext + selectedMerchant.id} merchant={selectedMerchant} player={activePlayer} sceneLocation={state.scene.location} stateVersion={state.state_version ?? 0} view={merchantView} narration={merchantNarration} busy={merchantBusy} error={merchantError} onLoad={loadMerchant} onBargain={bargainWithMerchant} onBuy={buyFromMerchant} onSell={sellToMerchant} onAppraise={appraiseWithMerchant} onService={purchaseMerchantService} onClose={() => setMerchantSelection(null)} />}
       {inviteOpen && <InviteModal code={state.sessionCode} onClose={() => setInviteOpen(false)} />}
       {mapImportOpen && canManageLifecycle && <MapImportModal
@@ -2071,6 +2113,15 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
           // и сообщение об ошибке повторного запуска.
           setEditingPlayerId(null)
           await applyPilotBuild(creatingPlayerId, build)
+          setEditorInitialTab('sheet')
+          setEditorRequestLevelUp(false)
+        }}
+        startLevel={state.character_start_level ?? 1}
+        onAdvanceRandomHero={async () => {
+          // Как у готового листа: мастер открыт до конца подготовки, редактор
+          // развития не перекрывает прогресс и сообщение об отказе сервера.
+          setEditingPlayerId(null)
+          await advanceRandomHero(creatingPlayerId, state.character_start_level ?? 1)
           setEditorInitialTab('sheet')
           setEditorRequestLevelUp(false)
         }}

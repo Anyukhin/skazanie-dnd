@@ -7,6 +7,7 @@ import type { CombatAudio } from './combat-audio'
 import { areaCells, type AreaBounds, type AreaShape } from './area-geometry'
 import { modelKeysForEquipmentSlot } from '../server/equipment-visuals.mjs'
 import { spellEffectPalette, spellVisualProfile, type SpellEffectFamily, type SpellSoundFamily } from './spell-effects'
+import { SPELL_AUDIO_SIGNATURES } from './spell-audio'
 import { tacticalMapFromCells } from './tactical-map-client'
 import { TacticalBoard, type BoardAnimationActor, type BoardCellNode } from './TacticalBoard'
 import type { ActorAppearance, CombatSpell, CombatVisualBatch, GameEvent, MapCell } from './types'
@@ -62,6 +63,9 @@ const SOUND_LABELS: Record<SpellSoundFamily, string> = {
   communication: 'связь', earth: 'земля', wind: 'ветер', water: 'вода', swarm: 'рой', weapon: 'оружие',
   silence: 'тишина', utility: 'утилита',
 }
+
+/** Фазы своего звука заклинания (`src/spell-audio.ts`) в подписи стенда. */
+const SOUND_PHASE_LABELS = { start: 'замах', launch: 'выпуск', contact: 'удар', complete: 'остаток' } as const
 
 const MODEL_LABELS: Readonly<Record<string, string>> = {
   club: 'Дубина', dagger: 'Кинжал', greatclub: 'Большая дубина', handaxe: 'Ручной топор', javelin: 'Метательное копьё',
@@ -230,6 +234,8 @@ const spellEntries: SpellEntry[] = catalog
     const palette = spellEffectPalette(merged.id, spellHints(merged))
     return { type: 'spell', spell: merged, support: supportForSpell(merged), family: palette.family, soundFamily: soundFamilyForSpell(merged.id, merged) }
   })
+
+export const COMBAT_EFFECTS_SPELL_ENTRIES = spellEntries
 
 const AREA_SHAPE_LABELS: Record<NonNullable<CatalogSpell['areaShape']>, string> = {
   sphere: 'сфера', cylinder: 'цилиндр', cone: 'конус', cube: 'куб', line: 'линия',
@@ -463,6 +469,7 @@ export function CombatEffectsLab({ combatAudio, soundMuted: soundMutedProp, onSo
   const events = useMemo(() => current ? buildPreviewEvents(current, replay) : [], [current, replay])
   const cues = useMemo(() => combatAnimationCuesFromEvents(events), [events])
   const soundFamily = current?.type === 'spell' ? current.soundFamily : null
+  const ownSound = current?.type === 'spell' ? SPELL_AUDIO_SIGNATURES[current.spell.id] : undefined
   const areaMeta = useMemo(() => current?.type === 'spell' ? previewAreaMeta(current.spell) : null, [current])
 
   useEffect(() => {
@@ -548,7 +555,7 @@ export function CombatEffectsLab({ combatAudio, soundMuted: soundMutedProp, onSo
         <footer className="combat-effects-lab-stage-meta">
           <span>Вид: 2D / 3D, переключатель на карте</span>
           {areaMeta && <span>Размер каста: {areaMeta.shape}, {areaMeta.sizeFeet} футов{areaMeta.clipped ? ' · окно превью обрезано' : ''}</span>}
-          <span>{soundFamily ? `Звук: ${SOUND_LABELS[soundFamily]} после нажатия` : 'Звук: профиль физической атаки после нажатия'}</span>
+          <span>{ownSound ? `Звук: свой — ${ownSound.steps.map((step) => SOUND_PHASE_LABELS[step.phase]).join(', ')}` : soundFamily ? `Звук: ${SOUND_LABELS[soundFamily]} после нажатия` : 'Звук: профиль физической атаки после нажатия'}</span>
           <span>Эффектов: {cues.length}</span>
         </footer>
       </div>

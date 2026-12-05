@@ -102,8 +102,27 @@ export const PHB_FIRST_LEVEL_SPELLS = Object.freeze({
 })
 
 /**
+ * Первый круг PHB 2014 следопыта и паладина — копия Rust
+ * `PHB_HALF_CASTER_FIRST_LEVEL_SPELLS` (`sk-ruleset`). Они колдуют со 2-го
+ * уровня и в таблицах создания героя 1-го уровня не стоят; без этого списка
+ * редактор не показывал им заклинаний 1 круга.
+ */
+export const PHB_HALF_CASTER_FIRST_LEVEL_SPELLS = Object.freeze({
+  paladin: Object.freeze([
+    'bless', 'command', 'compelled-duel', 'cure-wounds', 'detect-evil-and-good', 'detect-magic',
+    'detect-poison-and-disease', 'divine-favor', 'heroism', 'protection-from-evil-and-good',
+    'purify-food-and-drink', 'searing-smite', 'shield-of-faith', 'thunderous-smite', 'wrathful-smite',
+  ]),
+  ranger: Object.freeze([
+    'alarm', 'animal-friendship', 'cure-wounds', 'detect-magic', 'detect-poison-and-disease', 'ensnaring-strike',
+    'fog-cloud', 'goodberry', 'hail-of-thorns', 'hunter-s-mark', 'jump', 'longstrider', 'speak-with-animals',
+  ]),
+})
+
+/**
  * Общая для клиента и сервера проверка доступности классового заклинания.
- * Для героев PHB заговоры и первый круг ограничены списками редакции 2014;
+ * Для героев PHB заговоры и первый круг ограничены списками редакции 2014
+ * (у следопыта и паладина — `PHB_HALF_CASTER_FIRST_LEVEL_SPELLS`);
  * расширенные списки и заклинания более высоких кругов остаются доступны.
  */
 export function isClassSpellAvailable(spell, classKey, actor = null) {
@@ -113,7 +132,7 @@ export function isClassSpellAvailable(spell, classKey, actor = null) {
   const expanded = Array.isArray(actor.creationBenefits.expanded_spells) ? actor.creationBenefits.expanded_spells : []
   if (expanded.includes(id)) return true
   if (Number(spell?.level) === 0) return PHB_CANTRIPS[classKey]?.includes(id) === true
-  if (Number(spell?.level) === 1) return PHB_FIRST_LEVEL_SPELLS[classKey]?.includes(id) === true
+  if (Number(spell?.level) === 1) return (PHB_FIRST_LEVEL_SPELLS[classKey] ?? PHB_HALF_CASTER_FIRST_LEVEL_SPELLS[classKey])?.includes(id) === true
   return classes.includes(classKey)
 }
 

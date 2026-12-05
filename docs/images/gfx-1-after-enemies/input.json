@@ -1,0 +1,216 @@
+{
+  "figures": [
+    {
+      "slug": "air-elemental",
+      "label": "Воздушный элементаль"
+    },
+    {
+      "slug": "awakened-shrub",
+      "label": "Пробуждённый куст"
+    },
+    {
+      "slug": "bandit",
+      "label": "Разбойник"
+    },
+    {
+      "slug": "bandit-captain",
+      "label": "Капитан разбойников"
+    },
+    {
+      "slug": "banshee",
+      "label": "Баньши"
+    },
+    {
+      "slug": "barbed-devil",
+      "label": "Шипастый дьявол"
+    },
+    {
+      "slug": "basilisk",
+      "label": "Василиск"
+    },
+    {
+      "slug": "berserker",
+      "label": "Берсерк"
+    },
+    {
+      "slug": "brown-bear",
+      "label": "Бурый медведь"
+    },
+    {
+      "slug": "bugbear",
+      "label": "Багбир"
+    },
+    {
+      "slug": "chimera",
+      "label": "Химера"
+    },
+    {
+      "slug": "couatl",
+      "label": "Коатль"
+    },
+    {
+      "slug": "crawling-claw",
+      "label": "Ползающая рука"
+    },
+    {
+      "slug": "cyclops",
+      "label": "Циклоп"
+    },
+    {
+      "slug": "dire-wolf",
+      "label": "Лютый волк"
+    },
+    {
+      "slug": "displacer-beast",
+      "label": "Ускользающий зверь"
+    },
+    {
+      "slug": "ettin",
+      "label": "Эттин"
+    },
+    {
+      "slug": "flameskull",
+      "label": "Пылающий череп"
+    },
+    {
+      "slug": "ghast",
+      "label": "Вурдалак"
+    },
+    {
+      "slug": "ghost",
+      "label": "Привидение"
+    },
+    {
+      "slug": "ghoul",
+      "label": "Упырь"
+    },
+    {
+      "slug": "giant-boar",
+      "label": "Гигантский кабан"
+    },
+    {
+      "slug": "giant-rat",
+      "label": "Гигантская крыса"
+    },
+    {
+      "slug": "giant-spider",
+      "label": "Гигантский паук"
+    },
+    {
+      "slug": "gnoll",
+      "label": "Гнолл"
+    },
+    {
+      "slug": "goblin",
+      "label": "Гоблин"
+    },
+    {
+      "slug": "gorgon",
+      "label": "Горгона"
+    },
+    {
+      "slug": "harpy",
+      "label": "Гарпия"
+    },
+    {
+      "slug": "hell-hound",
+      "label": "Адская гончая"
+    },
+    {
+      "slug": "hill-giant",
+      "label": "Холмовой великан"
+    },
+    {
+      "slug": "hobgoblin",
+      "label": "Хобгоблин"
+    },
+    {
+      "slug": "hyena",
+      "label": "Гиена"
+    },
+    {
+      "slug": "jackal",
+      "label": "Шакал"
+    },
+    {
+      "slug": "lion",
+      "label": "Лев"
+    },
+    {
+      "slug": "manticore",
+      "label": "Мантикора"
+    },
+    {
+      "slug": "minotaur-skeleton",
+      "label": "Скелет минотавра"
+    },
+    {
+      "slug": "mummy",
+      "label": "Мумия"
+    },
+    {
+      "slug": "ogre",
+      "label": "Огр"
+    },
+    {
+      "slug": "orc",
+      "label": "Орк"
+    },
+    {
+      "slug": "owlbear",
+      "label": "Совомед"
+    },
+    {
+      "slug": "red-dragon-wyrmling",
+      "label": "Вирмлинг красного дракона"
+    },
+    {
+      "slug": "skeleton",
+      "label": "Скелет"
+    },
+    {
+      "slug": "specter",
+      "label": "Спектр"
+    },
+    {
+      "slug": "spider",
+      "label": "Паук"
+    },
+    {
+      "slug": "troll",
+      "label": "Тролль"
+    },
+    {
+      "slug": "vampire-spawn",
+      "label": "Порождение вампира"
+    },
+    {
+      "slug": "veteran",
+      "label": "Ветеран"
+    },
+    {
+      "slug": "water-elemental",
+      "label": "Водяной элементаль"
+    },
+    {
+      "slug": "wight",
+      "label": "Умертвие"
+    },
+    {
+      "slug": "wolf",
+      "label": "Волк"
+    },
+    {
+      "slug": "wyvern",
+      "label": "Виверна"
+    },
+    {
+      "slug": "young-red-dragon",
+      "label": "Молодой красный дракон"
+    },
+    {
+      "slug": "zombie",
+      "label": "Зомби"
+    }
+  ]
+}

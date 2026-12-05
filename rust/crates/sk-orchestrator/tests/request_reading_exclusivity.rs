@@ -1,6 +1,7 @@
 //! Сторож исключительности прочтений (общий слой привязки заявки к сцене,
 //! решение владельца 30 ноября): каждая фраза корпусов
-//! `eval/player-phrases.json` и `eval/playtest-phrases-2026-11-27.json` на
+//! `eval/player-phrases.json`, `eval/playtest-phrases-2026-11-27.json` и
+//! `eval/playtest-phrases-2026-12-04.json` на
 //! прологе «Асстоханских равнин» спрашивается всеми слоями независимо
 //! (`request_reading::phrase_claims`). Проверяется:
 //!
@@ -55,7 +56,7 @@ fn golden_path() -> PathBuf {
 fn phrases() -> Vec<Value> {
     let mut seen: Vec<String> = Vec::new();
     let mut phrases = Vec::new();
-    for file in ["eval/player-phrases.json", "eval/playtest-phrases-2026-11-27.json"] {
+    for file in ["eval/player-phrases.json", "eval/playtest-phrases-2026-11-27.json", "eval/playtest-phrases-2026-12-04.json"] {
         let content = std::fs::read_to_string(repo_root().join(file)).unwrap_or_else(|error| panic!("{file}: {error}"));
         let corpus: Value = serde_json::from_str(&content).expect("корпус фраз");
         let list = corpus.as_array().cloned().or_else(|| corpus["phrases"].as_array().cloned()).expect("фразы");
@@ -129,6 +130,7 @@ fn every_phrase_reads_one_way_or_the_table_says_why() {
             authored_speech: false,
             authored_object: false,
             replay: false,
+            recall: true,
             social_controller: true,
         };
         let claims = phrase_claims(&input, &intent, &kind);

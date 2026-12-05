@@ -776,9 +776,13 @@ test('линия крупного заклинателя идёт только �
   }, large, map)
   assert.deepEqual(bolt, [{ x: 2, y: 1 }, { x: 3, y: 1 }, { x: 4, y: 1 }, { x: 5, y: 1 }], 'один луч от (1,1), без второго ряда площади')
   const diagonal = tacticalUi.areaCellsForActor({
+    shape: 'line', origin: large, target: { x: 5, y: 5 }, originMode: 'self', sizeFeet: 15, cellFeet: 5, bounds,
+  }, large, map)
+  assert.deepEqual(diagonal, [{ x: 2, y: 2 }, { x: 3, y: 3 }, { x: 4, y: 4 }], 'ровная диагональ — по клетке на шаг')
+  const slanted = tacticalUi.areaCellsForActor({
     shape: 'line', origin: large, target: { x: 7, y: 3 }, originMode: 'self', sizeFeet: 15, cellFeet: 5, bounds,
   }, large, map)
-  assert.deepEqual(diagonal, [{ x: 2, y: 2 }, { x: 3, y: 3 }, { x: 4, y: 4 }], 'то же из восьми направлений и тот же шаг')
+  assert.deepEqual(slanted, [{ x: 2, y: 1 }, { x: 3, y: 2 }, { x: 4, y: 2 }], 'под иным углом — по оси от anchor к цели')
   const wall = tacticalUi.areaCellsForActor({
     shape: 'line', origin: large, target: { x: 6, y: 1 }, originMode: 'point', sizeFeet: 15, cellFeet: 5, bounds,
   }, large, map)
@@ -803,4 +807,17 @@ test('реакция-заклинание предлагает усиление 
   assert.deepEqual(tacticalUi.reactionSlotChoices({ ...absorb, slot_level: 3 }, [1, 3]), [3], 'ниже предложенной — нельзя')
   assert.deepEqual(tacticalUi.reactionSlotChoices({ id: 'opportunity-attack' }, [1, 2]), [], 'не заклинание — без выбора')
   assert.deepEqual(tacticalUi.reactionSlotChoices({ id: 'cast:shield', slot_level: 1 }, []), [1])
+})
+
+test('«Горит» от горящей травы: подпись, действующее правило, ходы урона и знак', () => {
+  const entered = tacticalUi.conditionPresentation({ id: 'ablaze', duration: 'rounds:4' })
+  assert.equal(entered.label, 'Горит')
+  assert.equal(entered.status, 'implemented')
+  assert.match(entered.explanation, /1к4 урона огнём/u)
+  // Раунд вычитается в начале хода до урона: rounds:4 — впереди три хода урона.
+  assert.equal(entered.duration, 'урон ещё 3 хода')
+  assert.equal(tacticalUi.conditionPresentation({ id: 'ablaze', duration: 'rounds:2' }).duration, 'урон ещё 1 ход')
+  assert.equal(tacticalUi.conditionPresentation({ id: 'ablaze', duration: 'rounds:1' }).duration, 'догорает')
+  assert.equal(tacticalUi.conditionIconUrl('ablaze'), '/assets/ui/action-icons/extinguish-self.png')
+  assert.equal(tacticalUi.tokenConditionGlyph('ablaze', entered.label), '♨')
 })

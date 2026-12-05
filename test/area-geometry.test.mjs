@@ -79,7 +79,7 @@ test('направленный куб имеет заданное ребро, а
     target: { x: 5, y: 4 },
     originMode: 'self',
     sizeFeet: 15,
-  })), ['2,2', '3,3', '4,4'])
+  })), ['2,2', '3,2', '3,3', '4,3'], 'линия «от себя» идёт по оси к цели, а не по ближайшей диагонали')
   assert.deepEqual(
     geometry.areaCells({ shape: 'line', origin: { x: 1, y: 1 }, target: { x: 1, y: 1 }, sizeFeet: 30 }),
     [],
@@ -108,6 +108,34 @@ test('self-линия останавливается перед первой н�
     sizeFeet: 30,
     isWalkable: (point) => point.x < 4,
   })), ['2,1', '3,1'])
+})
+
+test('линия «от себя» совпадает с серверной формулой на эталоне free-line-cases', async () => {
+  // Эталон пишет и сверяет `rust/crates/sk-rules/tests/free_line.rs`
+  // (`self_line_cells`): все направления в квадрате 15×15, пологие углы и обрыв.
+  const { readFile } = await import('node:fs/promises')
+  const fixture = JSON.parse(await readFile(new URL('./fixtures/free-line-cases.json', import.meta.url), 'utf8'))
+  assert.ok(fixture.cases.length > 200)
+  for (const entry of fixture.cases) {
+    const [ox, oy] = entry.origin
+    const [tx, ty] = entry.toward
+    const blocked = new Set(entry.blocked.map(([x, y]) => `${x},${y}`))
+    const cells = geometry.selfLineCells({ x: ox, y: oy }, { x: tx, y: ty }, entry.length, (_previous, next) => !blocked.has(`${next.x},${next.y}`))
+    assert.deepEqual(cells.map((cell) => [cell.x, cell.y]), entry.cells, `${entry.origin} → ${entry.toward}, длина ${entry.length}`)
+    const area = geometry.areaCells({
+      shape: 'line', origin: { x: ox, y: oy }, target: { x: tx, y: ty }, originMode: 'self', sizeFeet: entry.length * 5,
+      isWalkable: (point) => !blocked.has(`${point.x},${point.y}`),
+    })
+    assert.deepEqual(new Set(keys(area)), new Set(entry.cells.map(([x, y]) => `${x},${y}`)))
+  }
+})
+
+test('линию «от себя» обрывает закрытая кромка, как серверный sight_edge_blocked', () => {
+  const cells = geometry.areaCells({
+    shape: 'line', origin: { x: 0, y: 0 }, target: { x: 2, y: 1 }, originMode: 'self', sizeFeet: 40,
+    isBlockedStep: (from, to) => from.x === 2 && to.x === 3,
+  })
+  assert.deepEqual(keys(cells), ['1,0', '1,1', '2,1'])
 })
 
 test('предпросмотр стены чётной длины не добавляет лишние пять футов', () => {

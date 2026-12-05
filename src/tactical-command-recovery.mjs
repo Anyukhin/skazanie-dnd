@@ -196,6 +196,9 @@ function narrateIntent(value) {
     const id = text(value[field], max)
     if (id) intent[field] = id
   }
+  // Реплика из окна разговора — та же фраза, но другой маршрут на сервере:
+  // повтор должен уйти с тем же признаком, иначе прежний ключ даст конфликт.
+  if (value.npcDialogue === true && intent.npcId && intent.requestKind === 'action') intent.npcDialogue = true
   return intent
 }
 
@@ -220,6 +223,9 @@ export function narrateIntentMatches(pending, intent) {
     && left.actorId === right.actorId
     && (left.action === right.action || legacyNpcUtterance(left) === right.action)
     && left.requestKind === right.requestKind
+    // Запись старого досье («Обращаюсь к …:») признака окна не знала: она
+    // повторяется своим телом, без признака (`narrateRequestAction`).
+    && ((left.npcDialogue === true) === (right.npcDialogue === true) || legacyNpcUtterance(left) === right.action)
     && Object.keys(NARRATE_ID_LIMITS).every((field) => (left[field] ?? '') === (right[field] ?? ''))
 }
 

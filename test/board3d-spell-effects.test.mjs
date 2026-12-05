@@ -40,6 +40,16 @@ function map(hidden = []) {
   return JSON.parse(JSON.stringify(serializeTacticalMap(value)))
 }
 const actors = [{ id: 'mage', x: 1, y: 6 }, { id: 'target', x: 6, y: 6 }]
+const authored = (effect) => effect?.group.userData.astohanPrimary === true
+// Образцовый эффект (src/spell-showcase-3d.ts): свой вид целиком, как у «Огненного шара».
+// Семейный эффект (src/spell-showcase-families.ts) — тот же приём и те же правила.
+const showcase = (effect) => effect?.group.userData.showcase ?? effect?.group.userData.family
+const family = (effect) => effect?.group.userData.family
+const assertAuthoredVolume = (effect, label) => {
+  assert.ok(effect, label)
+  effect.update(.6)
+  assert.ok(effect.group.children.some((child) => child.isInstancedMesh && child.count > 0), label + ': авторский объём')
+}
 
 test('Скороход, Прыжок и Ускорение имеют разные движущиеся объекты в 3D', async () => {
   const { decodeTacticalMap } = await import(pathToFileURL(join(buildDir, 'src/tactical-map-client.mjs')).href)
@@ -77,6 +87,19 @@ test('generic mobility spell сохраняет короткую дугу и о�
   const effect = createSpellEffect3D({ id: 'spider-climb', kind: 'channel', actorId: 'mage', targetId: 'target', targetIds: ['target'],
     spellId: 'spider-climb', school: 'transmutation', channelType: 'cast', durationMs: 500, motion: 'reduced' }, actors, board)
   assert.ok(effect)
+  if (family(effect)) {
+    // Без особой формы движение — семейство «усиление»: витки движутся, эффект не замирает.
+    assert.equal(effect.group.userData.form, 'empower')
+    const frame = (progress) => {
+      effect.update(progress)
+      const values = []
+      effect.group.traverse((object) => { if (object.isInstancedMesh && object.visible) values.push(...object.instanceMatrix.array) })
+      return values
+    }
+    assert.notDeepEqual(frame(.2), frame(.7), 'generic mobility не должен замерзать вместе с особыми вариантами')
+    effect.dispose()
+    return
+  }
   const snapshot = (progress) => {
     effect.update(progress)
     const objects = []
@@ -108,6 +131,9 @@ test('мобильность в 3D получает контрастный ко�
       spellId, school: 'transmutation', channelType: 'cast', durationMs: 500 }
     const effect = createSpellEffect3D(cue, actors, board)
     assert.ok(effect)
+    // «Ускорение» — одно из сорока авторских: прежний вид был штампом, теперь
+    // это семейный эффект (усиление), его проверяет test/spell-showcase-families.test.mjs.
+    if (family(effect)) { effect.dispose(); continue }
     effect.update(.62)
     const mobilityObjects = []
     effect.group.traverse((object) => {
@@ -292,16 +318,27 @@ test('3D chain lightning branches each secondary from the primary endpoint', asy
     spellId: 'chain-lightning', school: 'evocation', chain: true, durationMs: 560, detail: 'minimal',
   }, chainActors, board)
   assert.ok(chain)
-  chain.update(1)
-  const lineEndpoints = chain.group.children.filter((child) => child.isLine).map((line) => {
-    const positions = line.geometry.getAttribute('position')
-    return [[positions.getX(0), positions.getZ(0)], [positions.getX(2), positions.getZ(2)]]
-  })
-  assert.deepEqual(lineEndpoints, [
-    [[1.5, 1.5], [4.5, 1.5]],
-    [[4.5, 1.5], [2.5, 4.5]],
-    [[4.5, 1.5], [6.5, 4.5]],
-  ])
+  if (family(chain)) {
+    // Семейный луч ветвит вторичные цели от первой, как и прежний путь.
+    assert.deepEqual(chain.group.userData.segments, [
+      [[1.5, 1.5], [4.5, 1.5]],
+      [[4.5, 1.5], [2.5, 4.5]],
+      [[4.5, 1.5], [6.5, 4.5]],
+    ])
+  } else if (authored(chain)) {
+    assertAuthoredVolume(chain, 'chain-lightning')
+  } else {
+    chain.update(1)
+    const lineEndpoints = chain.group.children.filter((child) => child.isLine).map((line) => {
+      const positions = line.geometry.getAttribute('position')
+      return [[positions.getX(0), positions.getZ(0)], [positions.getX(2), positions.getZ(2)]]
+    })
+    assert.deepEqual(lineEndpoints, [
+      [[1.5, 1.5], [4.5, 1.5]],
+      [[4.5, 1.5], [2.5, 4.5]],
+      [[4.5, 1.5], [6.5, 4.5]],
+    ])
+  }
   chain.dispose()
 
   const generic = createSpellEffect3D({
@@ -309,14 +346,21 @@ test('3D chain lightning branches each secondary from the primary endpoint', asy
     spellId: 'eldritch-blast', school: 'evocation', chain: true, durationMs: 560, detail: 'minimal',
   }, chainActors, board)
   assert.ok(generic)
-  generic.update(1)
-  const genericLines = generic.group.children.filter((child) => child.isLine)
-  const genericPositions = genericLines.map((line) => line.geometry.getAttribute('position'))
-  assert.deepEqual(genericPositions.map((positions) => [[positions.getX(0), positions.getZ(0)], [positions.getX(2), positions.getZ(2)]]), [
-    [[1.5, 1.5], [4.5, 1.5]],
-    [[4.5, 1.5], [2.5, 4.5]],
-    [[2.5, 4.5], [6.5, 4.5]],
-  ])
+  if (showcase(generic)) {
+    // Образцовый «Мистический заряд» бьёт от заклинателя в каждую цель — по жгуту на цель.
+    assert.equal(generic.group.userData.beams, 3)
+  } else if (authored(generic)) {
+    assertAuthoredVolume(generic, 'eldritch-blast')
+  } else {
+    generic.update(1)
+    const genericLines = generic.group.children.filter((child) => child.isLine)
+    const genericPositions = genericLines.map((line) => line.geometry.getAttribute('position'))
+    assert.deepEqual(genericPositions.map((positions) => [[positions.getX(0), positions.getZ(0)], [positions.getX(2), positions.getZ(2)]]), [
+      [[1.5, 1.5], [4.5, 1.5]],
+      [[4.5, 1.5], [2.5, 4.5]],
+      [[2.5, 4.5], [6.5, 4.5]],
+    ])
+  }
   generic.dispose()
 })
 
@@ -357,9 +401,15 @@ test('объёмная молния продолжается за выбранн
     origin: { x: 1, y: 6 }, center: { x: 2, y: 6 }, shape: 'line', originMode: 'self', sizeFeet: 40, durationMs: 480,
   }, actors, decodeTacticalMap(map()))
   assert.ok(bolt)
-  bolt.update(1)
-  const line = bolt.group.children.find((child) => child.isLine)
-  assert.equal(line.geometry.getAttribute('position').getX(2), 9.5)
+  if (showcase(bolt)) {
+    assert.deepEqual(bolt.group.userData.reach, [9.5, 6.5])
+  } else if (authored(bolt)) {
+    assertAuthoredVolume(bolt, 'lightning-bolt')
+  } else {
+    bolt.update(1)
+    const line = bolt.group.children.find((child) => child.isLine)
+    assert.equal(line.geometry.getAttribute('position').getX(2), 9.5)
+  }
   bolt.dispose()
 })
 
@@ -464,9 +514,15 @@ test('линия не пересекает стену, а крупный зак�
     origin: { x: 1, y: 6 }, center: { x: 8, y: 6 }, shape: 'line', originMode: 'self', sizeFeet: 40, durationMs: 480,
   }, actors, blocked)
   assert.ok(throughWall, 'видимая часть луча до стены остаётся в 3D')
-  throughWall.update(1)
-  const wallLine = throughWall.group.children.find((child) => child.isLine)
-  assert.equal(wallLine.geometry.getAttribute('position').getX(2), 3.5, 'линия обрывается перед blocksSight edge и не проходит сквозь него')
+  if (showcase(throughWall)) {
+    assert.deepEqual(throughWall.group.userData.reach, [3.5, 6.5], 'разряд обрывается перед blocksSight edge и не проходит сквозь него')
+  } else if (authored(throughWall)) {
+    assertAuthoredVolume(throughWall, 'lightning-bolt-wall')
+  } else {
+    throughWall.update(1)
+    const wallLine = throughWall.group.children.find((child) => child.isLine)
+    assert.equal(wallLine.geometry.getAttribute('position').getX(2), 3.5, 'линия обрывается перед blocksSight edge и не проходит сквозь него')
+  }
   throughWall.dispose()
 
   const confirmedThroughWall = createSpellEffect3D({
@@ -579,8 +635,15 @@ test('visualVariant даёт собственную 3D-форму, фазы и c
   }, actors, board)
   assert.ok(cancellation && protection)
   cancellation.update(.5); protection.update(.5)
-  assert.equal(cancellation.group.children.some((child) => child.geometry?.type === 'SphereGeometry'), false, 'cancellation must not retain shield dome')
-  assert.equal(protection.group.children.some((child) => child.geometry?.type === 'SphereGeometry'), true, 'ordinary protection keeps its dome')
+  if (family(cancellation)) assert.equal(cancellation.group.userData.form, 'glyph', 'отмена магии — знак, а не щит')
+  else assert.equal(cancellation.group.children.some((child) => child.geometry?.type === 'SphereGeometry'), false, 'cancellation must not retain shield dome')
+  if (family(protection)) {
+    assert.equal(protection.group.userData.form, 'ward', 'обычная защита — оберег')
+  } else if (authored(protection)) {
+    assertAuthoredVolume(protection, 'ordinary protection')
+  } else {
+    assert.equal(protection.group.children.some((child) => child.geometry?.type === 'SphereGeometry'), true, 'ordinary protection keeps its dome')
+  }
   cancellation.dispose(); protection.dispose()
 })
 
@@ -609,6 +672,18 @@ test('lightning beam использует ломаные world-width сегме�
     from: { x: 1, y: 6 }, points: [{ x: 6, y: 6 }, { x: 8, y: 6 }], chain: true, durationMs: 560, detail: 'full',
   }, chainActors, board)
   assert.ok(effect)
+  if (family(effect)) {
+    // Семейный луч молнии: два отрезка цепи из ломаных звеньев, ресурсы освобождаются.
+    assert.equal(effect.group.userData.segments.length, 2)
+    effect.update(.62)
+    assert.ok(effect.group.children.some((child) => child.isInstancedMesh && child.geometry?.type === 'CylinderGeometry' && child.visible), 'у молнии видны звенья')
+    const familyResources = new Set(effect.group.children.flatMap((child) => [child.geometry, child.material]).filter(Boolean))
+    let released = 0
+    familyResources.forEach((resource) => resource.addEventListener('dispose', () => released++))
+    effect.dispose()
+    assert.equal(released, familyResources.size)
+    return
+  }
   effect.update(.62)
   assert.ok(effect.group.children.some((child) => child.type === 'Mesh' && child.geometry?.type === 'CylinderGeometry' && child.visible), 'lightning должен иметь объёмный blue core')
   effect.update(.9)
@@ -620,28 +695,54 @@ test('lightning beam использует ломаные world-width сегме�
   assert.equal(disposed, resources.size)
 })
 
-test('targetOutcomes suppresses only explicit spell misses', async () => {
+test('нейтральное кольцо допустимо, вспышка и свет требуют видимого подтверждённого попадания', async () => {
   const { decodeTacticalMap } = await import(pathToFileURL(join(buildDir, 'src/tactical-map-client.mjs')).href)
   const board = decodeTacticalMap(map())
-  const miss = createSpellEffect3D({
-    id: 'ray-miss', kind: 'projectile', actorId: 'mage', targetIds: ['target'], spellId: 'ray-of-frost', school: 'evocation',
-    from: { x: 1, y: 6 }, to: { x: 6, y: 6 }, projectileCount: 1, durationMs: 520, detail: 'minimal', targetOutcomes: { target: 'miss' },
-  }, actors, board)
-  assert.ok(miss)
-  miss.update(.9)
-  const missRoot = miss.group.children[0]
-  assert.equal(missRoot.children.some((child) => child.geometry?.type === 'TorusGeometry' && child.visible), false, 'explicit miss has no impact ring')
-  miss.dispose()
+  const common = { actorId: 'mage', targetIds: ['target'], school: 'evocation', durationMs: 520, detail: 'full' }
+  const nativeCues = [
+    { ...common, kind: 'projectile', spellId: 'ray-of-frost', projectileCount: 1, to: { x: 6, y: 6 } },
+    { ...common, kind: 'beam', spellId: 'eldritch-blast', chain: false, points: [{ x: 6, y: 6 }] },
+  ]
+  for (const cue of nativeCues) {
+    let neutralRingScale
+    for (const outcome of [undefined, 'miss', 'blocked', 'hit', 'critical']) {
+      const id = cue.spellId + ':' + (outcome ?? 'unknown')
+      const targetOutcomes = outcome === undefined ? undefined : { target: outcome }
+      const effect = createSpellEffect3D({ ...cue, id, targetOutcomes }, actors, board)
+      assert.ok(effect, id)
+      if (showcase(effect)) {
+        // Образцовый эффект: свет удара на цели — только по подтверждённому попаданию.
+        let struck = false
+        for (const phase of PHASES.filter((value) => value > .4)) {
+          effect.update(phase)
+          if (effect.group.userData.lights.some(({ x, z }) => x === 6.5 && z === 6.5)) struck = true
+        }
+        assert.equal(struck, outcome === 'hit' || outcome === 'critical', id)
+        effect.dispose()
+        continue
+      }
+      if (authored(effect)) {
+        assertAuthoredVolume(effect, id)
+        effect.dispose()
+        continue
+      }
+      effect.update(.8)
+      const meshes = cue.kind === 'projectile' ? effect.group.children[0].children : effect.group.children
+      const ring = meshes.find((child) => child.geometry?.type === 'TorusGeometry')
+      const confirmed = outcome === 'hit' || outcome === 'critical'
+      assert.equal(ring?.visible, outcome === undefined || confirmed, id)
+      if (outcome === undefined) neutralRingScale = ring.scale.x
+      if (confirmed) assert.ok(ring.scale.x > neutralRingScale, id)
+      assert.equal(meshes.some((mesh) => mesh.geometry?.type === 'SphereGeometry' && mesh.visible), confirmed, id)
+      assert.deepEqual(effect.group.userData.lights.map(({ x, z }) => [x, z]), confirmed ? [[6.5, 6.5]] : [], id)
+      effect.dispose()
+    }
 
-  const unknown = createSpellEffect3D({
-    id: 'ray-unknown', kind: 'projectile', actorId: 'mage', targetIds: ['target'], spellId: 'ray-of-frost', school: 'evocation',
-    from: { x: 1, y: 6 }, to: { x: 6, y: 6 }, projectileCount: 1, durationMs: 520, detail: 'minimal',
-  }, actors, board)
-  assert.ok(unknown)
-  unknown.update(.9)
-  const unknownRoot = unknown.group.children[0]
-  assert.equal(unknownRoot.children.some((child) => child.geometry?.type === 'TorusGeometry' && child.visible), true, 'unknown outcome keeps impact ring')
-  unknown.dispose()
+    const confirmed = { ...cue, id: cue.spellId + ':absent', targetOutcomes: { target: 'hit' } }
+    assert.equal(createSpellEffect3D(confirmed, actors.slice(0, 1), board), null)
+    const hidden = [{ ...actors[1], x: 7 }]
+    assert.equal(createSpellEffect3D(confirmed, [actors[0], ...hidden], decodeTacticalMap(map(hidden))), null)
+  }
 })
 
 test('3D gallery sanity проходит все карточки каталога 0–6 без необъяснимой null geometry', async () => {
@@ -732,6 +833,17 @@ test('кольцо области совпадает с серверной пл�
       center: { x: 6, y: 6 }, gridOrigin: { x: 6, y: 6 }, geometryVersion: 'circle-grid-v2', shape: 'sphere', sizeFeet, durationMs: 480, detail: 'full',
     }, actors, board)
     assert.ok(circle)
+    if (showcase(circle)) {
+      const xs = circle.group.userData.area.cells.map(([x]) => x)
+      assert.deepEqual([6 - Math.min(...xs), Math.max(...xs) + 1 - 6], [sizeFeet / 5, sizeFeet / 5], `${sizeFeet} фт: область — r клеток от пересечения gridOrigin`)
+      circle.dispose()
+      continue
+    }
+    if (authored(circle)) {
+      assertAuthoredVolume(circle, 'circle-area-' + sizeFeet)
+      circle.dispose()
+      continue
+    }
     circle.update(.6)
     const ring = ringOf(circle)
     assert.equal(ring.geometry.type, 'TorusGeometry')
@@ -744,6 +856,15 @@ test('кольцо области совпадает с серверной пл�
     center: { x: 6, y: 6 }, shape: 'sphere', originMode: 'point', sizeFeet: 10, durationMs: 480, detail: 'full',
   }, actors, board)
   assert.ok(square)
+  if (showcase(square)) {
+    const cells = square.group.userData.area.cells
+    assert.equal(cells.length, 25, 'старая сфера — квадрат 2r+1 клеток, а не круг')
+    assert.ok(cells.every(([x, y]) => x >= 4 && x <= 8 && y >= 4 && y <= 8), 'полуширина r+0.5 клетки вокруг (6.5, 6.5)')
+    square.dispose()
+  } else if (authored(square)) {
+    assertAuthoredVolume(square, 'square-area')
+    square.dispose()
+  } else {
   square.update(.6)
   const ring = ringOf(square)
   assert.equal(ring.geometry.type, 'RingGeometry', 'старая сфера — квадрат 2r+1 клеток, а не круг')
@@ -751,6 +872,7 @@ test('кольцо области совпадает с серверной пл�
   assert.equal(ring.geometry.userData.halfWidth * ring.scale.x, 2.5, 'полуширина r+0.5 клетки')
   assert.deepEqual([ring.position.x, ring.position.z], [6.5, 6.5])
   square.dispose()
+  }
 })
 
 test('аура крупного существа — квадрат вокруг центра площади с полушириной r + size/2 на высоте модели', async () => {
@@ -762,6 +884,16 @@ test('аура крупного существа — квадрат вокруг
     radiusFeet: 10, auraType: 'spell', active: true, durationMs: 440, detail: 'reduced',
   }, [ogre], board)
   assert.ok(aura)
+  if (showcase(aura)) {
+    const { center, halfWidth, height } = aura.group.userData.area
+    assert.equal(halfWidth, 3, '10 фт + половина площади 2×2')
+    assert.deepEqual(center, [4, 4])
+    assert.ok(Math.abs(height - 2) < 1e-9, 'аура стоит на максимуме рельефа под площадью, как модель')
+    aura.dispose()
+  } else if (authored(aura)) {
+    assertAuthoredVolume(aura, 'large-aura')
+    aura.dispose()
+  } else {
   aura.update(.5)
   const ring = aura.group.children.find((child) => child.geometry?.type === 'RingGeometry')
   assert.ok(ring, 'граница ауры — квадрат по Чебышёву')
@@ -770,22 +902,34 @@ test('аура крупного существа — квадрат вокруг
   assert.equal(ring.position.z, 4)
   assert.ok(Math.abs(ring.position.y - (2 + .05)) < 1e-9, 'аура стоит на максимуме рельефа под площадью, как модель')
   aura.dispose()
+  }
 })
 
-test('3D-Молния видима по клеткам луча, а не по прямой до кликнутой клетки', async () => {
+test('3D-Молния летит по оси к выбранной клетке и обрывается на стене, как серверная линия', async () => {
   const { decodeTacticalMap } = await import(pathToFileURL(join(buildDir, 'src/tactical-map-client.mjs')).href)
-  // Прямая (1,1)→(8,3) задевает стену (5,2), а сервер ведёт луч по диагонали (1,1)→(9,9).
-  const board = decodeTacticalMap(decodedMap((value) => setCell(value, 5, 2, { passable: false })))
-  const bolt = createSpellEffect3D({
-    id: 'diagonal-bolt', kind: 'burst', actorId: 'mage', targetIds: [], spellId: 'lightning-bolt', school: 'evocation',
-    origin: { x: 1, y: 1 }, center: { x: 8, y: 3 }, shape: 'line', originMode: 'self', sizeFeet: 40, durationMs: 480,
-  }, [{ id: 'mage', x: 1, y: 1 }], board)
-  assert.ok(bolt, 'луч по восьми направлениям не должен пропадать из-за прямой до клика')
-  bolt.update(1)
-  const line = bolt.group.children.find((child) => child.isLine)
-  const positions = line.geometry.getAttribute('position')
-  assert.deepEqual([positions.getX(2), positions.getZ(2)], [9.5, 9.5])
-  bolt.dispose()
+  // Линия «от себя» свободная (2026-12-05): ось (1,1) → (8,3) на полную длину
+  // 40 футов кончается в (9,3); стена (5,2) на оси обрывает её после (4,2).
+  for (const [label, board, reach] of [
+    ['open', decodeTacticalMap(decodedMap((value) => value)), [9.5, 3.5]],
+    ['wall', decodeTacticalMap(decodedMap((value) => setCell(value, 5, 2, { passable: false }))), [4.5, 2.5]],
+  ]) {
+    const bolt = createSpellEffect3D({
+      id: `free-bolt-${label}`, kind: 'burst', actorId: 'mage', targetIds: [], spellId: 'lightning-bolt', school: 'evocation',
+      origin: { x: 1, y: 1 }, center: { x: 8, y: 3 }, shape: 'line', originMode: 'self', sizeFeet: 40, durationMs: 480,
+    }, [{ id: 'mage', x: 1, y: 1 }], board)
+    assert.ok(bolt, `${label}: луч не пропадает`)
+    if (showcase(bolt)) {
+      assert.deepEqual(bolt.group.userData.reach, reach, label)
+    } else if (authored(bolt)) {
+      assertAuthoredVolume(bolt, `free lightning ${label}`)
+    } else {
+      bolt.update(1)
+      const line = bolt.group.children.find((child) => child.isLine)
+      const positions = line.geometry.getAttribute('position')
+      assert.deepEqual([positions.getX(2), positions.getZ(2)], reach, label)
+    }
+    bolt.dispose()
+  }
 })
 
 test('исход промаха берётся у той же цели, к которой летит снаряд', async () => {
@@ -812,17 +956,34 @@ test('снаряды распределяются по всем целям, а �
     projectileCount: 2, durationMs: 520, detail: 'reduced',
   }, twoTargets, board)
   assert.ok(splash)
-  assert.equal(splash.group.children.length, 2)
+  const projectileRoots = (effect) => effect.group.children.filter((root) =>
+    root.children.some((child) => child.geometry?.type === 'TorusGeometry'))
+  if (family(splash)) {
+    assert.equal(splash.group.userData.shots, 2, 'по снаряду на цель')
+    splash.dispose()
+  } else if (authored(splash)) {
+    assertAuthoredVolume(splash, 'acid-splash')
+    splash.dispose()
+  } else {
+  const roots = projectileRoots(splash)
+  assert.equal(roots.length, 2)
   splash.update(.95)
-  const impacts = splash.group.children.map((root) => root.children.find((child) => child.geometry?.type === 'TorusGeometry').position)
+  const impacts = roots.map((root) => root.children.find((child) => child.geometry?.type === 'TorusGeometry').position)
   assert.deepEqual(impacts.map((point) => [point.x, point.z]).sort(), [[6.5, 4.5], [6.5, 8.5]])
   splash.dispose()
+  }
 
   const missile = createSpellEffect3D({
     id: 'magic-missile-upcast', kind: 'projectile', actorId: 'mage', targetIds: ['target'], spellId: 'magic-missile', school: 'evocation',
     projectileCount: 5, durationMs: 520, detail: 'full',
   }, actors, board)
-  assert.equal(missile.group.children.length, 5, 'ячейка 3-го круга — пять дротиков')
+  if (showcase(missile)) {
+    assert.equal(missile.group.userData.projectiles, 5, 'ячейка 3-го круга — пять стрел')
+  } else if (authored(missile)) {
+    assertAuthoredVolume(missile, 'magic-missile')
+  } else {
+    assert.equal(projectileRoots(missile).length, 5, 'ячейка 3-го круга — пять дротиков')
+  }
   missile.dispose()
 })
 
@@ -835,10 +996,19 @@ test('эффект над крупным существом поднимаетс
     projectileCount: 1, durationMs: 520, detail: 'minimal',
   }, [ogre, { id: 'target', x: 8, y: 6 }], board)
   assert.ok(effect)
-  effect.update(.08)
-  const orb = effect.group.children[0].children.find((child) => child.geometry?.type === 'SphereGeometry')
-  assert.ok(Math.abs(orb.position.y - (2 + .78)) < 1e-9, 'старт снаряда — от высоты модели 2×2, а не anchor-клетки')
-  assert.deepEqual([orb.position.x, orb.position.z], [2, 6])
+  if (showcase(effect)) {
+    // Образцовый снаряд набухает в руке: первая деталь — сгусток на высоте модели 2×2.
+    effect.update(.03)
+    const core = effect.group.children.find((child) => child.isInstancedMesh)
+    assert.ok(Math.abs(core.instanceMatrix.array[13] - (2 + 1.02)) < 1e-6, 'старт снаряда — от высоты модели 2×2, а не anchor-клетки')
+  } else if (authored(effect)) {
+    assertAuthoredVolume(effect, 'ogre bolt')
+  } else {
+    effect.update(.08)
+    const orb = effect.group.children[0].children.find((child) => child.geometry?.type === 'SphereGeometry')
+    assert.ok(Math.abs(orb.position.y - (2 + .78)) < 1e-9, 'старт снаряда — от высоты модели 2×2, а не anchor-клетки')
+    assert.deepEqual([orb.position.x, orb.position.z], [2, 6])
+  }
   effect.dispose()
 })
 
@@ -872,13 +1042,14 @@ test('эффекты не пересчитывают bounding sphere кажды�
 const LIGHT_CUES = [
   { id: 'light-fireball', kind: 'burst', actorId: 'mage', targetIds: [], spellId: 'fireball', school: 'evocation', center: { x: 6, y: 6 }, shape: 'sphere', sizeFeet: 20, durationMs: 1000 },
   { id: 'light-fire-bolt', kind: 'projectile', actorId: 'mage', targetIds: ['target'], spellId: 'fire-bolt', school: 'evocation', projectileCount: 1, durationMs: 520 },
-  { id: 'light-missile', kind: 'projectile', actorId: 'mage', targetIds: ['target'], spellId: 'magic-missile', school: 'evocation', projectileCount: 3, durationMs: 520 },
+  { id: 'light-missile', kind: 'projectile', actorId: 'mage', targetIds: ['target'], spellId: 'magic-missile', school: 'evocation', projectileCount: 3, durationMs: 520, targetOutcomes: { target: 'hit' } },
   { id: 'light-chain', kind: 'beam', actorId: 'mage', targetIds: ['target'], spellId: 'chain-lightning', school: 'evocation', chain: false, durationMs: 560 },
   { id: 'light-bolt-line', kind: 'burst', actorId: 'mage', targetIds: [], spellId: 'lightning-bolt', school: 'evocation', origin: { x: 1, y: 6 }, center: { x: 2, y: 6 }, shape: 'line', originMode: 'self', sizeFeet: 40, durationMs: 480 },
-  { id: 'light-heal', kind: 'channel', actorId: 'mage', targetId: 'target', spellId: 'cure-wounds', school: 'evocation', channelType: 'healing', durationMs: 480 },
+  { id: 'light-native-heal', kind: 'channel', actorId: 'mage', targetId: 'target', spellId: 'mass-cure-wounds', school: 'evocation', channelType: 'healing', durationMs: 480 },
   { id: 'light-teleport', kind: 'channel', actorId: 'mage', from: { x: 1, y: 6 }, position: { x: 6, y: 6 }, spellId: 'misty-step', school: 'conjuration', channelType: 'teleport', durationMs: 480 },
 ]
 const QUIET_CUES = [
+  { id: 'quiet-authored-heal', kind: 'channel', actorId: 'mage', targetId: 'target', spellId: 'cure-wounds', school: 'evocation', channelType: 'healing', durationMs: 480 },
   { id: 'quiet-aura', kind: 'aura', actorId: 'mage', spellId: 'spirit-guardians', school: 'conjuration', radiusFeet: 15, auraType: 'spell', active: true, durationMs: 440 },
   { id: 'quiet-shield', kind: 'channel', actorId: 'mage', targetId: 'mage', spellId: 'shield', school: 'abjuration', channelType: 'cast', durationMs: 480 },
   { id: 'quiet-hold', kind: 'channel', actorId: 'mage', targetId: 'target', spellId: 'hold-person', school: 'enchantment', channelType: 'cast', durationMs: 480 },
@@ -900,6 +1071,12 @@ test('контракт света эффекта: не больше двух и�
       assert.ok(effect, cue.id)
       const lights = effect.group.userData.lights
       assert.ok(Array.isArray(lights), `${cue.id}: userData.lights объявлен сразу`)
+      if (authored(effect)) {
+        for (const phase of PHASES) effect.update(phase)
+        assert.equal(lights.length, 0, `${cue.id}: авторский объём не создаёт источники света`)
+        effect.dispose()
+        continue
+      }
       const seen = new Set()
       let lit = 0
       for (const phase of PHASES) {
@@ -920,6 +1097,8 @@ test('контракт света эффекта: не больше двух и�
       assert.ok(seen.size <= 2, `${cue.id}: источники берутся из постоянного пула`)
       if (detail === 'minimal') assert.equal(lit, 0, `${cue.id}: на минимальной детализации света нет`)
       else if (LIGHT_CUES.includes(base)) assert.ok(lit > 0, `${cue.id}: эффект должен подсветить сцену`)
+      else if (showcase(effect)) assert.ok(lit > 0, `${cue.id}: образцовый эффект подсвечивает сцену`)
+      else if (base.id === 'quiet-authored-heal') assert.equal(lit, 0, cue.id)
       effect.dispose()
     }
   }
@@ -974,6 +1153,21 @@ test('огненный шар: купол и вспышка растут быс�
     id: 'bolt-miss-path', kind: 'projectile', actorId: 'mage', targetIds: ['target'], spellId: 'fire-bolt', school: 'evocation',
     projectileCount: 1, durationMs: 520, detail: 'full', targetOutcomes: { target: 'miss' },
   }, actors, board)
+  if (showcase(miss)) {
+    // После прилёта у образцового промаха нет света удара.
+    for (const phase of PHASES.filter((value) => value > .5)) {
+      miss.update(phase)
+      assert.equal(miss.group.userData.lights.length, 0, 'у промаха нет вспышки попадания')
+    }
+    miss.dispose()
+    return
+  }
+  if (authored(miss)) {
+    assertAuthoredVolume(miss, 'fire-bolt miss')
+    assert.equal(miss.group.userData.lights.length, 0, 'авторский промах не создаёт вспышку')
+    miss.dispose()
+    return
+  }
   const root = miss.group.children[0]
   const orb = root.children.find((child) => child.geometry?.type === 'SphereGeometry')
   miss.update(.6)

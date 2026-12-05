@@ -1,5 +1,6 @@
 import { normalizePublicLoadout } from '../server/equipment-visuals.mjs'
 import type { AreaGeometryVersion, BattleEvent, GameEvent, PublicLoadout } from './types'
+import { moveDurationMs, moveRoutePoints } from './move-steps'
 import { spellEffectPalette, spellIdFromEffect, spellVisualProfile, systemPrefersReducedMotion, type MagicSchool, type SpellEffectDetail, type SpellEffectFamily } from './spell-effects'
 
 export type BoardPoint = { x: number; y: number }
@@ -109,6 +110,12 @@ type PhysicalAnimationCue =
   | {
       kind: 'impact'
       targetId: string
+      /** Участник подтверждённого события урона, если присутствует в проекции. */
+      sourceActorId?: string
+      /** Публичная клетка источника в момент события или центр области. */
+      from?: BoardPoint
+      /** `from` обозначает центр клетки области, а не anchor актёра. */
+      fromIsAreaCenter?: boolean
       amount: number | null
       tone: 'damage' | 'healing' | 'miss'
       damageType?: string
@@ -265,9 +272,9 @@ export function shouldDeferDefeat(
   activeCue: CombatAnimationCue | undefined,
   pendingCues: readonly CombatAnimationCue[],
 ): boolean {
-  if (activeCue?.kind === 'death' && activeCue.targetId === actorId) return false
+  if ((activeCue?.kind === 'death' || activeCue?.kind === 'condition') && activeCue.targetId === actorId) return false
   const sequence = activeCue ? [activeCue, ...pendingCues] : pendingCues
-  return sequence.some((cue) => (cue.kind === 'strike' || cue.kind === 'impact' || cue.kind === 'death') && cue.targetId === actorId)
+  return sequence.some((cue) => (cue.kind === 'strike' || cue.kind === 'impact' || cue.kind === 'death' || cue.kind === 'condition') && cue.targetId === actorId)
 }
 
 /** Не держим больше старых эффектов, чем игрок ещё способен связать с ходом. */
@@ -281,9 +288,6 @@ export const COMBAT_ANIMATION_QUEUE_LIMIT = 20
 export const COMBAT_ANIMATION_BATCH_BUDGET_MS = 5_000
 
 const BASE_DURATIONS = {
-  moveMin: 320,
-  moveMax: 2_000,
-  moveMsPerCell: 170,
   strike: 720,
   impact: 460,
   death: 900,
@@ -819,9 +823,12 @@ function conditionLabel(condition: string) {
     ?? condition.split('-').filter(Boolean).map((part) => part.charAt(0).toLocaleUpperCase('ru') + part.slice(1)).join(' ')
 }
 
-/** Шаг идёт со скоростью, а не за фиксированное время: длинный путь — дольше. */
-function moveDuration(pathLength: number) {
-  return Math.min(BASE_DURATIONS.moveMax, Math.max(BASE_DURATIONS.moveMin, pathLength * BASE_DURATIONS.moveMsPerCell))
+/**
+ * Шаг идёт со скоростью, а не за фиксированное время: длинный путь — дольше,
+ * но каждая клетка в нём короче (`moveDurationMs`, `src/move-steps.ts`).
+ */
+function moveDuration(path: readonly BoardPoint[], from: BoardPoint, to: BoardPoint) {
+  return moveDurationMs(moveRoutePoints({ from, to, path }).length - 1)
 }
 
 type BattleLogVisualFields = {
@@ -905,13 +912,38 @@ export function combatAnimationCuesFromEvents(
   const consumedDamage = new Set<GameEvent>()
   const spellCastByCommand = new Map<string, GameEvent>()
   const areaCommands = new Set<string>()
+  const areaOriginsByCommand = new Map<string, BoardPoint>()
   const teleportMovesByCommand = new Map<string, GameEvent>()
   const spellTargetOutcomesByCommand = new Map<string, Record<string, AttackOutcome>>()
   const enervationRepeatCommands = new Set<string>()
   const beamAttacksByCommand = new Map<string, GameEvent[]>()
   const hailBurstByCommand = new Map<string, GameEvent[]>()
   const projectileCountByCommand = new Map<string, number>()
+  // Урон по спасброску журнал вписывает в строку `spell-save` (её id — id
+  // события спасброска). Импульс живого пакета берёт тот же id, чтобы журнал
+  // у других игроков и пакет у заклинателя не проигрывали попадание дважды.
+  const spellSaveByCommandTarget = new Map<string, GameEvent>()
+  const saveImpactAliased = new Set<GameEvent>()
   for (const event of events) {
+    if (event.command_id && event.event_type === 'SpellSavingThrowResolved') {
+      spellSaveByCommandTarget.set(`${String(event.command_id)}|${targetIdFor(event)}`, event)
+    }
+    if (event.command_id && event.event_type === 'SpellAreaCreated') {
+      const effect = event.payload?.effect && typeof event.payload.effect === 'object'
+        ? event.payload.effect as Record<string, unknown>
+        : event.payload ?? {}
+      const center = point(effect.center)
+      if (center) areaOriginsByCommand.set(String(event.command_id), center)
+    }
+    if (event.command_id && event.event_type === 'SpellCast') {
+      const payload = event.payload ?? {}
+      const isArea = payload.area_shape != null || payload.area_origin != null
+        || payload.radius_feet != null || payload.area_side_feet != null || payload.area_geometry_version != null
+      if (isArea) {
+        const center = point(payload.center) ?? point(payload.to)
+        if (center && !areaOriginsByCommand.has(String(event.command_id))) areaOriginsByCommand.set(String(event.command_id), center)
+      }
+    }
     const confirmedProjectiles = Math.floor(Number(event.payload?.projectile_count))
     if (event.command_id && Number.isFinite(confirmedProjectiles) && confirmedProjectiles > 0) {
       const commandId = String(event.command_id)
@@ -1043,7 +1075,7 @@ export function combatAnimationCuesFromEvents(
         from,
         to,
         path: resolvedPath,
-        durationMs: moveDuration(resolvedPath.length),
+        durationMs: moveDuration(resolvedPath, from, to),
       })
       continue
     }
@@ -1220,16 +1252,27 @@ export function combatAnimationCuesFromEvents(
       }
       if (!targetId) continue
       const amount = safeAmount(payload.applied_amount)
+      const areaOrigin = event.command_id ? areaOriginsByCommand.get(String(event.command_id)) : undefined
+      const eventOrigin = point(payload.from) ?? point(payload.origin)
+      const from = areaOrigin ?? eventOrigin
+      const save = event.command_id ? spellSaveByCommandTarget.get(`${String(event.command_id)}|${targetId}`) : undefined
+      const saveAlias = save && !saveImpactAliased.has(save) && String(save.payload?.spell_id ?? '') === String(payload.spell_id ?? '')
+        ? save
+        : undefined
+      if (saveAlias) saveImpactAliased.add(saveAlias)
       cues.push({
-        id: eventId(event),
+        id: saveAlias ? eventId(saveAlias, 'save-impact') : eventId(event),
         kind: 'impact',
         targetId,
+        ...(actorId ? { sourceActorId: actorId } : {}),
+        ...(from ? { from } : {}),
+        ...(areaOrigin ? { fromIsAreaCenter: true } : {}),
         amount,
         tone: 'damage',
         damageType: String(payload.damage_type ?? '') || undefined,
         durationMs: BASE_DURATIONS.impact,
       })
-      if (Number(payload.hp_after) === 0) cues.push({ id: eventId(event, 'death'), kind: 'death', targetId, durationMs: BASE_DURATIONS.death })
+      if (Number(payload.hp_after) === 0) cues.push({ id: saveAlias ? eventId(saveAlias, 'save-death') : eventId(event, 'death'), kind: 'death', targetId, durationMs: BASE_DURATIONS.death })
       continue
     }
 
@@ -1323,6 +1366,9 @@ export function combatAnimationCuesFromBattleLog(
   }
   const multiBeamBattleCommands = new Set<string>()
   for (const [root, attacks] of beamAttacksByCommand) if (attacks.length > 1) multiBeamBattleCommands.add(root)
+  // Центр области последнего заклинания каждого заклинателя: импульс
+  // спасброска летит из него, как в живом пакете (`SpellCast`).
+  const spellAreaCenterByCaster = new Map<string, BoardPoint>()
 
   for (const event of events) {
     if (event.auraSourceId) {
@@ -1365,7 +1411,7 @@ export function combatAnimationCuesFromBattleLog(
         from: event.from,
         to: event.to,
         path,
-        durationMs: moveDuration(path.length),
+        durationMs: moveDuration(path, event.from, event.to),
       })
       continue
     }
@@ -1392,6 +1438,9 @@ export function combatAnimationCuesFromBattleLog(
       continue
     }
     if (event.type === 'spell' && event.actorId && event.spellId) {
+      const casterKey = `${event.actorId}|${event.spellId}`
+      if (event.area) spellAreaCenterByCaster.set(casterKey, { x: event.area.x, y: event.area.y })
+      else spellAreaCenterByCaster.delete(casterKey)
       const profile = spellVisualProfile(event.spellId, { damageType: event.damageType })
       const family = spellEffectPalette(event.spellId, { damageType: event.damageType }).family
       if (profile.kind === 'beam' && multiBeamBattleCommands.has(battleLogBeamCommandRoot(event))) continue
@@ -1518,12 +1567,36 @@ export function combatAnimationCuesFromBattleLog(
       if (event.hpAfter === 0) cues.push({ id: `${event.id}:death`, kind: 'death', targetId: event.targetId, durationMs: BASE_DURATIONS.death })
       continue
     }
+    // Урон заклинания со спасброском журнал пишет в саму строку `spell-save`,
+    // отдельной `spell-damage` нет: без этого импульса второй игрок видел
+    // вспышку «Молнии», но не попадание и не падение цели (вечер вдвоём,
+    // 2026-12-05). Id совпадает с живым пакетом заклинателя.
+    if (event.type === 'spell-save' && event.targetId && event.damage != null) {
+      const areaCenter = event.actorId && event.spellId ? spellAreaCenterByCaster.get(`${event.actorId}|${event.spellId}`) : undefined
+      cues.push({
+        id: `${event.id}:save-impact`,
+        kind: 'impact',
+        targetId: event.targetId,
+        ...(event.actorId ? { sourceActorId: event.actorId } : {}),
+        ...(areaCenter ? { from: areaCenter, fromIsAreaCenter: true } : {}),
+        amount: safeAmount(event.damage),
+        tone: 'damage',
+        damageType: event.damageType,
+        durationMs: BASE_DURATIONS.impact,
+      })
+      if (event.hpAfter === 0) cues.push({ id: `${event.id}:save-death`, kind: 'death', targetId: event.targetId, durationMs: BASE_DURATIONS.death })
+      continue
+    }
     if (event.type === 'spell-damage' && event.spellId === 'magic-missile' && event.blocked === true) continue
     if (event.type === 'spell-damage' && event.targetId) {
+      const from = event.area ? { x: event.area.x, y: event.area.y } : event.from
       cues.push({
         id: String(event.id),
         kind: 'impact',
         targetId: event.targetId,
+        ...(event.actorId ? { sourceActorId: event.actorId } : {}),
+        ...(from ? { from } : {}),
+        ...(event.area ? { fromIsAreaCenter: true } : {}),
         amount: safeAmount(event.damage),
         tone: 'damage',
         damageType: event.damageType,

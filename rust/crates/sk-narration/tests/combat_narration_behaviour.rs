@@ -166,3 +166,40 @@ fn condition_entry_without_side_does_not_print_undefined() {
     assert!(mixed.contains("с преимуществом (цель "), "{mixed}");
     assert!(!mixed.contains("undefined"), "{mixed}");
 }
+
+/// Горящая трава (правило дома, `sk_rules::burning_surface`): строка хода
+/// говорит только то, что записано, — загорелся, получил урон огнём, погас.
+/// Числа ОЗ врага остаются закрытыми, как у прочего урона.
+#[test]
+fn burning_grass_lines_name_only_the_recorded_result() {
+    let ignited = narrate(
+        &[
+            event("ActorMoved", json!({ "from": { "x": 1, "y": 1 }, "to": { "x": 3, "y": 1 }, "distance": 10 }), &["hero"]),
+            event("ConditionAdded", json!({ "condition": "ablaze", "source": "burning-surface", "duration": "rounds:4", "renewed": false }), &["hero"]),
+        ],
+        &state(),
+    );
+    assert!(ignited.contains("Лира загорается от горящей травы."), "{ignited}");
+    let burned = narrate(
+        &[
+            event("TurnStarted", json!({ "round": 2, "active_index": 0 }), &["hero"]),
+            event("DamageApplied", json!({ "source": "burning-surface", "applied_amount": 3, "hp_before": 24, "hp_after": 21, "damage_type": "fire", "recurring": true, "trigger": "turn-start" }), &["hero"]),
+            event("DamageApplied", json!({ "source": "burning-surface", "applied_amount": 2, "hp_before": 20, "hp_after": 18, "damage_type": "fire", "recurring": true, "trigger": "turn-start" }), &["wolf"]),
+        ],
+        &state(),
+    );
+    assert!(burned.contains("Лира горит: 3 урона огнём; ОЗ 24 → 21."), "{burned}");
+    assert!(burned.contains("Волк горит: 2 урона огнём."), "{burned}");
+    assert!(!burned.contains("20 → 18"), "{burned}");
+    let doused = narrate(
+        &[
+            event("ActorMoved", json!({ "from": { "x": 3, "y": 1 }, "to": { "x": 4, "y": 1 }, "distance": 5 }), &["hero"]),
+            event("ConditionRemoved", json!({ "condition": "ablaze", "source": "burning-surface", "trigger": "doused" }), &["hero"]),
+        ],
+        &state(),
+    );
+    assert!(doused.contains("Вода гасит пламя: Лира больше не горит."), "{doused}");
+    // Ноль урона (иммунитет) — без строки «горит».
+    let immune = narrate(&[event("DamageApplied", json!({ "source": "burning-surface", "applied_amount": 0, "raw_amount": 3, "immune": true, "damage_type": "fire" }), &["wolf"])], &state());
+    assert!(!immune.contains("горит:"), "{immune}");
+}

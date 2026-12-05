@@ -549,6 +549,8 @@ async function runMvpScenario(t) {
   assert.equal(forgedIntent.status, 403, forgedIntent.text)
 
   mvpStage('autonomy pre-combat')
+  // Житель первой сцены запасного пролога выбирается по сиду кампании.
+  const sceneNpc = String(ownerRoom.body.state.social.npcs[0].name)
   const intentTypes = []
   let resolvedChecks = 0
   for (let turn = 1; turn <= 4; turn += 1) {
@@ -571,7 +573,7 @@ async function runMvpScenario(t) {
     const playerActions = turn === 1
       ? ['Я внимательно осматриваю следы и ищу скрытый проход.']
       : turn === 2
-        ? ['Я убеждаю Миру Ветрокрыл рассказать всё, что она знает.', 'Я запугиваю Миру Ветрокрыл, требуя назвать источник угрозы.']
+        ? [`Я убеждаю ${sceneNpc} рассказать всё, что знает.`, `Я запугиваю ${sceneNpc}, требуя назвать источник угрозы.`]
         : []
     let actionState = advanced.body.state
     for (let actionIndex = 0; actionIndex < playerActions.length; actionIndex += 1) {

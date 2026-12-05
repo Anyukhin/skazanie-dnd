@@ -708,7 +708,9 @@ test('cast снаряда с тем же клипом, что и launch в ту 
   const thunder = { id: 'thunder-bolt', kind: 'projectile', actorId: 'mage', targetIds: ['goblin'], spellId: 'thunderwave', school: 'evocation', projectileCount: 1, durationMs: 600 }
   const flame = { ...thunder, id: 'fire-bolt', spellId: 'fire-bolt' }
   assert.deepEqual(resolveCombatAudioPlan(thunder, manifest).map((entry) => entry.duplicateOf ?? null), ['launch', null, null])
-  assert.deepEqual(resolveCombatAudioPlan(flame, manifest).map((entry) => entry.duplicateOf ?? null), [null, null, null])
+  // У «Огненного снаряда» свой план фаз (src/spell-audio.ts): замах, выпуск,
+  // попадание и остаток — четыре фазы, и ни одна не совпадает с соседней.
+  assert.deepEqual(resolveCombatAudioPlan(flame, manifest).map((entry) => entry.duplicateOf ?? null), [null, null, null, null])
   assert.equal(combatAudioDuplicatePhase(thunder, 'start', manifest), 'launch')
   // Ничего не пропало из плана: аудит покрытия видит все три фазы с клипами.
   assert.ok(resolveCombatAudioPlan(thunder, manifest).every((entry) => entry.clipIds.length))
@@ -818,9 +820,11 @@ test('заклинание без смысловой семьи звучит м�
   for (const [school, family] of Object.entries(COMBAT_AUDIO_SCHOOL_FAMILIES)) {
     assert.ok(manifest.profiles[`spell:${family}`], `школа ${school} → отсутствующий профиль spell:${family}`)
   }
-  // Известная семья не проваливается в соседний профиль: silence молчит.
-  const silence = { ...unknown, id: 'silence', spellId: 'silence', school: 'illusion' }
+  // Известная семья не проваливается в соседний профиль: silence вне своего
+  // образцового эффекта (не площадью) молчит, а площадь звучит каплей и куполом.
+  const silence = { id: 'silence', kind: 'channel', actorId: 'mage', targetId: 'mage', spellId: 'silence', school: 'illusion', channelType: 'cast', durationMs: 480 }
   assert.deepEqual(combatAudioProfile(silence, 'contact', manifest).clipIds, [])
+  assert.equal(combatAudioProfile({ ...unknown, id: 'silence-area', spellId: 'silence', school: 'illusion' }, 'contact', manifest).key, 'spell-id:silence')
 })
 
 test('каждая семья и стиль атаки звучат реально существующими файлами', () => {
@@ -832,7 +836,8 @@ test('каждая семья и стиль атаки звучат реальн
     assert.ok(statSync(path).size > 0, `пустой файл ${path}`)
     return path
   }
-  const phases = ['cast', 'launch', 'impact', 'miss', 'critical', 'blocked', 'criticalLayer']
+  // `complete` — остаток образцового эффекта (тление, хруст льда, второй удар).
+  const phases = ['cast', 'launch', 'impact', 'miss', 'critical', 'blocked', 'criticalLayer', 'complete']
   for (const profile of Object.values(manifest.profiles)) {
     for (const phase of phases) for (const clipId of [profile[phase] ?? []].flat()) fileFor(clipId)
   }
@@ -852,8 +857,11 @@ test('каждая семья и стиль атаки звучат реальн
       assert.ok(![profile.critical].flat().includes(clipId), `attack:${style}: подложка крита не должна дублировать основную запись`)
     }
   }
-  // Ни один клип manifest не висит без профиля.
-  const used = new Set(Object.values(manifest.profiles).flatMap((profile) => phases.flatMap((phase) => [profile[phase] ?? []].flat())))
+  // Ни один клип manifest не висит без профиля или звука действия.
+  const used = new Set([
+    ...Object.values(manifest.profiles).flatMap((profile) => phases.flatMap((phase) => [profile[phase] ?? []].flat())),
+    ...Object.values(manifest.actions ?? {}).flat(),
+  ])
   assert.deepEqual(Object.keys(manifest.clips).filter((clipId) => !used.has(clipId)), [])
 })
 
@@ -862,7 +870,8 @@ test('план реального manifest для каждого заклина�
   for (const entry of spellVisualAudit()) {
     const cue = { id: `audit:${entry.id}`, kind: 'burst', actorId: 'mage', targetIds: ['t'], spellId: entry.id, school: entry.school, shape: 'sphere', sizeFeet: 10, durationMs: 600 }
     for (const step of resolveCombatAudioPlan(cue, manifest)) {
-      if (entry.soundFamily === 'silence') { assert.deepEqual(step.urls, []); continue }
+      // Площадь «Тишины» — образцовый эффект со своей каплей; остальная семья молчит.
+      if (entry.soundFamily === 'silence' && step.profileKey === 'spell:silence') { assert.deepEqual(step.urls, []); continue }
       assert.ok(step.urls.length, `${entry.id}/${step.phase} без записи`)
       for (const url of step.urls) assert.ok(statSync(join(repositoryRoot, 'public', url.replace(/^\//u, ''))).size > 0)
     }

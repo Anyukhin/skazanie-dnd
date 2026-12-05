@@ -91,6 +91,10 @@ pub fn apply_event_checked(state: &mut Value, event: &Event) -> Reduced {
     let branch = match handler(&event.event_type) {
         Some(apply) => apply(state, event),
         // События Rust без метки JS: своя ветка, если она есть.
+        None if event.event_type == crate::terrain_marks::EVENT_TYPE => {
+            crate::terrain_marks::apply_marked(state, event);
+            Ok(())
+        }
         None => free_action::handler(&event.event_type).map_or(Ok(()), |apply| apply(state, event)),
     };
     crate::scene_maps::remember_current_scene_map(state);

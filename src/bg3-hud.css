@@ -1026,6 +1026,22 @@
   .party-overlay .player-card.active .avatar { width: 66px; height: 66px; }
   .party-overlay .player-card .hero-face-initials { font-size: var(--fs-lg); }
 }
+/* Окно 930×700 (плейтест 2026-12-04): доска ниже 350 px, и даже малые портреты
+   закрывали «Легенду доски». */
+@media (min-width: 761px) and (max-height: 760px) {
+  .party-overlay { gap: 5px; margin-top: 52px; }
+  .party-overlay .player-card .avatar { width: 50px; height: 50px; }
+  .party-overlay .player-card.active .avatar { width: 56px; height: 56px; }
+  /* Инициалы без портрета — над полосой хитов, а не под ней. */
+  .party-overlay .player-card .avatar > .hero-face-initials { place-items: start center; padding-top: 6px; font-size: var(--fs-sm); }
+}
+/* Кость боя под мини-картой (top: 296px) на доске ниже 420 px ложилась на
+   плашку «1 клетка = 5 футов» и фигуры у края — в невысоком окне она слева от
+   плашки у нижнего края доски, а список костей раскрывается вверх. */
+@media (min-width: 761px) and (max-height: 800px) {
+  .game-area > .dice-tray.dice-tray--compact { top: auto; bottom: 44px; right: 158px; }
+  .game-area > .dice-tray.dice-tray--compact .dice-tray__menu { top: auto; bottom: calc(100% + 8px); }
+}
 
 /* Узкий стол (до 1600 px): плиткам нужна ширина, поэтому герой — портретом
    с именем и кнопками, без столбца характеристик (они в листе героя), а
@@ -1041,6 +1057,59 @@
   .game-area .turn-rail-hero .hud-actions > button:nth-child(2) { flex: none; }
   .game-area .turn-rail-side .end-turn-ring { width: calc(124px * var(--ui-readable-scale, 1)); height: calc(124px * var(--ui-readable-scale, 1)); }
   .game-area .turn-rail > .hotbar-decks > .hotbar-tabs button { padding: 0 9px; font-size: 14px; }
+}
+
+/* Совсем узкий стол (до 1133 px, плейтест 2026-12-04 в окне 930×700): колонка
+   хода в полный размер не помещалась рядом с героем, плитки сжимались до
+   ширины 30 px, а «Отдых и режимы» и свободный бросок ложились на «Своё
+   действие» и уходили под хронику. Портрет, кольцо хода и кость — меньше,
+   подписи под кольцом переносятся по его ширине, ярлык «Свободный бросок»
+   снят: кнопка и так подписана «Бросок d20». */
+@media (min-width: 761px) and (max-width: 1133px) {
+  .game-area .turn-rail, .game-area .turn-rail[data-rows="2"] { --hud-portrait: calc(96px * var(--ui-readable-scale, 1)); }
+  .game-area .turn-rail-hero .hud-identity strong { font-size: 16px; }
+  .game-area .turn-rail-hero .hud-actions { flex-wrap: wrap; }
+  .game-area .turn-rail-hero .hud-actions > button:first-child { flex-basis: 100%; }
+  .game-area .turn-rail > .turn-rail-side { gap: 10px; }
+  .game-area .turn-rail-side .end-turn-ring,
+  .game-area .turn-rail[data-rows="2"] .turn-rail-side .end-turn-ring { width: calc(108px * var(--ui-readable-scale, 1)); height: calc(108px * var(--ui-readable-scale, 1)); }
+  .game-area .turn-rail-side .end-turn-ring .end-turn-hotbar { font-size: 13px; }
+  .game-area .turn-rail-side :is(.end-turn-tag, .end-turn-move) { max-width: calc(108px * var(--ui-readable-scale, 1)); white-space: normal; text-align: center; }
+  .game-area .turn-rail-side .dice-tray--panel .dice-tray__tag { display: none; }
+  .game-area .turn-rail-side .dice-tray--panel .dice-tray__big,
+  .game-area .turn-rail[data-rows="2"] .turn-rail-side .dice-tray--panel .dice-tray__big { width: calc(88px * var(--ui-readable-scale, 1)); height: calc(88px * var(--ui-readable-scale, 1)); }
+  .game-area .turn-rail-side .dice-tray--panel .dice-tray__sides { flex-wrap: wrap; justify-content: center; max-width: 104px; }
+  .game-area .turn-rail-side .dice-tray--panel > em { max-width: 104px; }
+}
+/* Узкий стол с открытой хроникой: на панель остаётся меньше 700 px, и всё
+   место отдаётся плиткам. Героя в панели нет: портрет и хиты — на карточке
+   отряда у края доски, лист героя и вещи — в «Отряде» и «Вещах» слева.
+   «Своё действие» не нужно — поле ввода хроники стоит рядом. Лоток ресурсов —
+   над плитками. Колонка хода — узкой колонкой справа во всю высоту: вне боя
+   «Отдых и режимы» над костью, в бою реакции и переключатели значками без
+   заголовков (имя группы — в подсказке и для чтения с экрана) рядом с кольцом. */
+@media (min-width: 901px) and (max-width: 1133px) {
+  .game-area:not(:has(> .server-column[data-collapsed="true"])) .turn-rail {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto auto;
+    grid-template-areas: 'tray side' 'main side' 'decks side';
+  }
+  .game-area:not(:has(> .server-column[data-collapsed="true"])) .turn-rail > .turn-rail-hero,
+  .game-area:not(:has(> .server-column[data-collapsed="true"])) .turn-rail :is(.own-action-tile, .own-action-divider) { display: none; }
+  .game-area:not(:has(> .server-column[data-collapsed="true"])) .turn-rail > .combat-hotbar { padding-inline: 8px; }
+  .game-area:not(:has(> .server-column[data-collapsed="true"])) .turn-rail-side .hud-side-title:not(.hud-modes > *) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .game-area:not(:has(> .server-column[data-collapsed="true"])) .turn-rail-side .hotbar-hero-cluster { padding: 6px; }
+  .game-area:not(:has(> .server-column[data-collapsed="true"])) .turn-rail-side .hud-reaction-grid { grid-template-columns: repeat(2, 36px); gap: 4px; }
+  .game-area:not(:has(> .server-column[data-collapsed="true"])) .turn-rail-side .hud-reaction { width: 36px; height: 36px; }
+  .game-area:not(:has(> .server-column[data-collapsed="true"])) .turn-rail-side .hud-reaction .combat-icon { width: 34px; height: 34px; }
+  .game-area:not(:has(> .server-column[data-collapsed="true"])) .turn-rail-side .end-turn-ring { width: calc(96px * var(--ui-readable-scale, 1)); height: calc(96px * var(--ui-readable-scale, 1)); }
+  .game-area:not(:has(> .server-column[data-collapsed="true"])) .turn-rail-side :is(.end-turn-tag, .end-turn-move) { max-width: calc(96px * var(--ui-readable-scale, 1)); }
+  .game-area:not(:has(> .server-column[data-collapsed="true"])) .turn-rail-side:has(> .free-roll-dock) { flex-direction: column; align-items: center; justify-content: center; gap: 8px; }
+  .game-area:not(:has(> .server-column[data-collapsed="true"])) .turn-rail[data-rows] .turn-rail-side .hud-mode-grid { grid-template-columns: repeat(2, 40px); }
+  .game-area:not(:has(> .server-column[data-collapsed="true"])) .turn-rail-side .hud-purse > span:not(.hud-purse-coin) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .game-area:not(:has(> .server-column[data-collapsed="true"])) .turn-rail-side .dice-tray--panel .dice-tray__big { width: calc(72px * var(--ui-readable-scale, 1)); height: calc(72px * var(--ui-readable-scale, 1)); box-shadow: 0 0 0 4px var(--rail-bg), 0 0 0 6px color-mix(in srgb, var(--acc2) 40%, transparent); }
+  .game-area:not(:has(> .server-column[data-collapsed="true"])) .turn-rail-side .dice-tray--panel .dice-tray__big .dice-tray__die { display: none; }
+  .game-area:not(:has(> .server-column[data-collapsed="true"])) .turn-rail-side .dice-tray--panel > em { display: none; }
 }
 
 /* ---------------- детали макета боя ----------------
@@ -1061,7 +1130,6 @@
 
   .game-area .hud-tray .hero-pip.will-spend { box-shadow: 0 0 0 2px #f6e7c8, 0 0 10px rgba(246, 231, 200, .7); }
   .game-area .hud-tray .hud-slot > i.spend { background: color-mix(in srgb, var(--bonus) 35%, transparent); outline: 1px dashed #f6e7c8; box-shadow: 0 0 8px rgba(246, 231, 200, .7); }
-  .game-area .turn-rail > .hud-tray > .hud-tray-note { color: var(--text2); font: 600 14px var(--f-display); white-space: nowrap; }
 
   .game-area .turn-rail-side .end-turn-ring .step { stroke: #f6e7c8; opacity: .85; }
 

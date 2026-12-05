@@ -10,18 +10,28 @@ test('создаёт узнаваемые профили крупных чудо
   for (const slug of slugs) {
     const group = creatures.buildAstohanChimeraFamily(slug)
     assert.ok(group, slug)
-    group.updateMatrixWorld(true)
-    const bounds = new THREE.Box3().setFromObject(group)
+    const bounds = new THREE.Box3().setFromObject(group, true)
     assert.ok(bounds.min.y >= -.02 && bounds.max.y > .7, slug)
     assert.ok(bounds.getSize(new THREE.Vector3()).z > .3, slug)
+    const head = group.getObjectByName('rig-torso')?.getObjectByName('rig-head')
+    assert.ok(head?.isGroup && head.position.z > 0, slug + ': голова впереди')
     group.traverse(node => { if (node.isMesh) assert.equal(node.userData.board3dPickable, false) })
   }
 })
 
-test('крылатые и составные формы имеют специальные части', () => {
+test('перепончатые крылья, головы химеры и жало виверны следуют своим шарнирам', () => {
   const chimera = creatures.buildAstohanChimeraFamily('chimera')
   const wyvern = creatures.buildAstohanChimeraFamily('wyvern')
-  assert.equal(chimera.children.filter(child => child.name.startsWith('wing-membrane')).length, 2)
-  assert.equal(wyvern.children.filter(child => child.name.startsWith('wing-membrane')).length, 2)
-  assert.ok(chimera.getObjectByName('dragon-head'))
+  for (const group of [chimera, wyvern]) {
+    const torso = group.getObjectByName('rig-torso')
+    for (const side of ['left', 'right']) {
+      const wing = torso.getObjectByName(`rig-wing-${side}`)
+      assert.ok(wing?.isGroup && wing.getObjectByName('membrane')?.isMesh, group.name + ': ' + side)
+    }
+  }
+  const torso = chimera.getObjectByName('rig-torso')
+  assert.ok(torso.getObjectByName('rig-head').getObjectByName('dragon-skull')?.isMesh)
+  assert.ok(torso.getObjectByName('rig-head-goat').getObjectByName('goat-horn')?.isMesh)
+  assert.ok(torso.getObjectByName('rig-head-lion').getObjectByName('lion-mane')?.isMesh)
+  assert.ok(wyvern.getObjectByName('rig-tail').getObjectByName('rig-tail-sting')?.getObjectByName('hooked-stinger')?.isMesh)
 })

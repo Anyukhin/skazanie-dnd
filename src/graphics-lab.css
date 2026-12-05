@@ -1,0 +1,14 @@
+* { box-sizing: border-box; }
+body { margin: 0; color: #e7dcc8; background: #242119; font: 14px system-ui, sans-serif; }
+.graphics-lab { display: flex; flex-direction: column; min-height: 100dvh; }
+.graphics-lab-controls { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: end; padding: 12px 16px; border-bottom: 1px solid #675940; }
+.graphics-lab-controls label { display: grid; gap: 4px; }
+.graphics-lab-controls select, .graphics-lab-controls button {
+  min-height: 34px; max-width: min(320px, 80vw); padding: 4px 8px; border: 1px solid #79664a;
+  border-radius: 3px; font: inherit; color: inherit; background: #191914;
+}
+.graphics-lab-controls button { cursor: pointer; }
+.graphics-lab-controls :focus-visible { outline: 2px solid #e1ba74; outline-offset: 2px; }
+.graphics-lab-controls input { height: 30px; margin: 0; accent-color: #e1ba74; }
+.graphics-lab-stage { position: relative; flex: 1; min-height: 320px; }
+.graphics-lab-capture :is(.board3d-tools, .board3d-help, .board3d-skip, .board3d-fps) { display: none; }

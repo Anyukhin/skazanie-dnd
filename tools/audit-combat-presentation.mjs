@@ -11,7 +11,9 @@ const REPOSITORY_ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const SPELL_COUNT = 439
 const WEAPON_COUNT = 39
 const ATTACK_MODEL_COUNT = 40
-const PROFILE_KEY = /^(?:spell|attack):[a-z0-9-]+$/u
+// `spell:<семья>`, `spell:<семья>:<вид показа>`, `attack:<стиль>` и свой
+// профиль образцового заклинания `spell-id:<заклинание>` (src/spell-audio.ts).
+const PROFILE_KEY = /^(?:(?:spell|attack):[a-z0-9-]+|spell:[a-z0-9-]+:(?:projectile|burst|beam|aura|channel)|spell-id:[a-z0-9-]+)$/u
 const LOCAL_ASSET = /^\/assets\//u
 
 function readJson(path) {
@@ -129,6 +131,7 @@ export function loadPresentationRuntime(root = REPOSITORY_ROOT) {
     spell: import(pathToFileURL(join(tempRoot, 'src', 'spell-effects.mjs')).href),
     animation: import(pathToFileURL(join(tempRoot, 'src', 'combat-animation.mjs')).href),
     audio: import(pathToFileURL(join(tempRoot, 'src', 'combat-audio.mjs')).href),
+    spellAudio: import(pathToFileURL(join(tempRoot, 'src', 'spell-audio.mjs')).href),
     cleanup,
   }
 }
@@ -474,10 +477,10 @@ async function auditCombatPresentation(options = {}) {
   const root = resolve(options.root ?? REPOSITORY_ROOT)
   const issues = []
   const runtimeBundle = options.runtime
-    ? { spell: Promise.resolve(options.runtime.spell), animation: Promise.resolve(options.runtime.animation), audio: Promise.resolve(options.runtime.audio), cleanup: () => {} }
+    ? { spell: Promise.resolve(options.runtime.spell), animation: Promise.resolve(options.runtime.animation), audio: Promise.resolve(options.runtime.audio), spellAudio: Promise.resolve(options.runtime.spellAudio ?? null), cleanup: () => {} }
     : loadPresentationRuntime(root)
   try {
-    const [spell, animation, audio] = await Promise.all([runtimeBundle.spell, runtimeBundle.animation, runtimeBundle.audio])
+    const [spell, animation, audio, spellAudio] = await Promise.all([runtimeBundle.spell, runtimeBundle.animation, runtimeBundle.audio, runtimeBundle.spellAudio])
     const catalogPayload = readJson(join(root, 'data', 'dndsu-spells-0-6.json'))
     const mechanicsPayload = readJson(join(root, 'data', 'dndsu-spell-mechanics-overrides.json'))
     const mechanicsOverrides = mechanicsPayload?.spells && typeof mechanicsPayload.spells === 'object' ? mechanicsPayload.spells : {}
@@ -529,14 +532,19 @@ async function auditCombatPresentation(options = {}) {
       const intentionalSilence = manifest ? plan.every((entry) => explicitSilentPhase(manifest, entry)) : false
       for (const entry of plan) planEntries.push({ ...entry, intentionalSilence: explicitSilentPhase(manifest, entry) })
       const expectedProfileKey = soundProfileKey(profile.soundFamily)
-      if (expectedProfileKey && cue && plan.some((entry) => entry.profileKey !== expectedProfileKey)) issues.push(issue('audio.sound-family-mismatch', `Resolver использует не soundFamily профиля для ${id}`, { spellId: id, expectedProfileKey, actual: [...new Set(plan.map((entry) => entry.profileKey))] }))
+      // Семья звучит своим профилем, уточнённым видом показа; у образцового
+      // заклинания с тем же видом такта — свой профиль `spell-id:<id>`.
+      const allowedProfileKeys = expectedProfileKey && cue
+        ? new Set([expectedProfileKey, `${expectedProfileKey}:${cue.kind}`, ...(spellAudio?.spellAudioSignature(cue) ? [spellAudio.spellAudioProfileKey(id)] : [])])
+        : null
+      if (allowedProfileKeys && plan.some((entry) => !allowedProfileKeys.has(entry.profileKey))) issues.push(issue('audio.sound-family-mismatch', `Resolver использует не soundFamily профиля для ${id}`, { spellId: id, expectedProfileKey, actual: [...new Set(plan.map((entry) => entry.profileKey))] }))
       return {
         id,
         level: catalogSpell.level,
         mechanicsSupport: visual?.mechanicsSupport,
         visualProfile: { family: profile.family, familyNote: profile.familyNote, soundFamily: profile.soundFamily, visualVariant: profile.visualVariant, kind: profile.kind, areaShape: profile.areaShape, areaOrigin: profile.areaOrigin, areaSideFeet: profile.areaSideFeet, sizeFeet: profile.sizeFeet, radiusFeet: profile.radiusFeet, projectileCount: profile.projectileCount, chain: profile.chain, requiresWeaponAttack: profile.requiresWeaponAttack, spreadsAroundCorners: profile.spreadsAroundCorners },
         cue: cue ? { kind: cue.kind, durationMs: cue.durationMs, renderFamily: profile.family } : null,
-        sound: { profileKey: expectedProfileKey, intentionalSilence, phases: plan.map((entry) => ({ phase: entry.phase, atMs: entry.atMs, clipIds: entry.clipIds, urls: entry.urls })) },
+        sound: { profileKey: expectedProfileKey, ownProfile: plan.some((entry) => entry.profileKey.startsWith('spell-id:')), intentionalSilence, phases: plan.map((entry) => ({ phase: entry.phase, atMs: entry.atMs, clipIds: entry.clipIds, urls: entry.urls })) },
       }
     })
 

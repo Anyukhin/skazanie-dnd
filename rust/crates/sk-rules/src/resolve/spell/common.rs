@@ -230,7 +230,8 @@ impl Resolve<'_> {
             extend(&mut payload, tail);
         }
         self.push_ruled(&[rule_ids::CONDITIONS], "ActorMoved", Value::Object(payload), json!([moved_id]));
-        self.forced_entry(moved_id, &point_value(from), &point_json(last))
+        self.forced_entry(moved_id, &point_value(from), &point_json(last))?;
+        self.burning_forced_entry(moved_id, path)
     }
 }
 
@@ -707,7 +708,10 @@ fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
         burn_flammable_areas(r, &state, &cast, if js::truthy(cae) { center.as_ref() } else { None })?;
     }
     dispatch_kind(r, &mut cast)?;
-    super::summon::additional_beams(r, &cast)
+    super::summon::additional_beams(r, &cast)?;
+    // Этап Г2: площадное заклинание со стихийным уроном оставляет след на карте.
+    crate::terrain_marks::push_cast_mark(&mut r.events, &r.context, &state, &cast.command, &cast.spell, &js::string(Some(&cast.damage_type)), &cast.spell_cast_event_id);
+    Ok(())
 }
 
 /// Ветка по виду заклинания (17242–18778).

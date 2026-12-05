@@ -2508,7 +2508,7 @@
               "match": null
             }
           ],
-          "narration": "Снято состояние: silvery-fortune. Добавлено состояние: silvery-fortune. Ведьма использует реакцию «Искусная острота». Ведьма подтверждает реакцию. reaction-http. Ровный шум ветра снаружи.",
+          "narration": "Снято состояние: silvery-fortune. Добавлено состояние: silvery-fortune. Ведьма использует реакцию «Искусная острота». Ведьма подтверждает реакцию. Прохладный воздух с горечью дыма.",
           "response_plan": {
             "version": "narrator-response-plan/v2",
             "mode": "world_narration",

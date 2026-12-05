@@ -1,0 +1,53 @@
+{
+  "figures": [
+    {
+      "slug": "npc:ares"
+    },
+    {
+      "slug": "npc:ivara"
+    },
+    {
+      "slug": "npc:oren"
+    },
+    {
+      "slug": "npc:mira"
+    },
+    {
+      "slug": "npc:lomar"
+    },
+    {
+      "slug": "npc:kaelan"
+    },
+    {
+      "slug": "npc:sargat"
+    },
+    {
+      "slug": "npc:lars"
+    },
+    {
+      "slug": "npc:toban"
+    },
+    {
+      "slug": "npc:gedrik"
+    },
+    {
+      "slug": "npc:trent"
+    },
+    {
+      "slug": "hero:cleric:human",
+      "label": "Жрец · человек"
+    },
+    {
+      "slug": "hero:cleric:halfling",
+      "label": "Жрец · полурослик"
+    },
+    {
+      "slug": "hero:cleric:gnome",
+      "label": "Жрец · гном"
+    },
+    {
+      "slug": "hero:cleric:dwarf",
+      "label": "Жрец · дварф"
+    }
+  ]
+}

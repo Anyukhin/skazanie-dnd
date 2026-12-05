@@ -82,6 +82,26 @@ fn witch_bolt_is_a_phb_wizard_spell() {
     assert_eq!(initiate["ok"], json!(true), "{initiate}");
 }
 
+/// Следопыт и паладин PHB 2014 получают первый круг своего списка «Книги
+/// игрока»: без него следопыт застревал на 2-м уровне поэтапной подготовки
+/// (плейтест Асстохана, 2026-12-04). Заклинания других книг каталога
+/// (`beast-bond`, `ceremony`) в список PHB не входят, а таблицы создания
+/// героя 1-го уровня и черт полузаклинателей не знают.
+#[test]
+fn phb_half_casters_have_their_first_level_spells() {
+    let phb_hero = json!({ "creationBenefits": { "class": { "class_key": "ranger" } } });
+    let card = |id: &str, classes: Value| json!({ "id": id, "level": 1, "classes": classes });
+    for (class_key, id) in [("ranger", "hunter-s-mark"), ("ranger", "cure-wounds"), ("paladin", "bless"), ("paladin", "divine-favor")] {
+        assert!(m::is_class_spell_available(Some(&card(id, json!([class_key]))), class_key, Some(&phb_hero)), "{class_key}/{id}");
+    }
+    assert!(!m::is_class_spell_available(Some(&card("beast-bond", json!(["druid", "ranger"]))), "ranger", Some(&phb_hero)));
+    assert!(!m::is_class_spell_available(Some(&card("ceremony", json!(["cleric", "paladin"]))), "paladin", Some(&phb_hero)));
+    assert!(!m::is_class_spell_available(Some(&card("hunter-s-mark", json!(["ranger"]))), "wizard", Some(&phb_hero)));
+    assert!(m::class_spell_list(&m::PHB_FIRST_LEVEL_SPELLS, "ranger").is_none());
+    assert_eq!(m::class_spell_list(&m::PHB_HALF_CASTER_FIRST_LEVEL_SPELLS, "ranger").map(<[_]>::len), Some(13));
+    assert_eq!(m::class_spell_list(&m::PHB_HALF_CASTER_FIRST_LEVEL_SPELLS, "paladin").map(<[_]>::len), Some(15));
+}
+
 #[test]
 fn skilled_weapon_master_and_martial_adept_need_exact_choices() {
     let resolve = |id: &str, choices: Value| m::resolve_character_creation_feat(Some(&json!(id)), Some(&choices), None);
