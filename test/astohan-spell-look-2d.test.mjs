@@ -127,9 +127,10 @@ test('линейная область разворачивается от зак
   })
   const windup = frame(cue, .06)
   const impact = frame(cue, .72)
-  const firstFill = drawing => drawing.shapes.find(({ kind }) => kind === 'fill').points
-  assert.ok(firstFill(windup).every(([x]) => x >= 6 * size))
-  assert.ok(firstFill(impact).some(([x]) => x < 4 * size))
+  // «Молния» — светящаяся ломаная вдоль оси: заряд у рук, затем разряд до конца полосы.
+  const allPoints = drawing => drawing.shapes.flatMap(({ points }) => points)
+  assert.ok(allPoints(windup).length && allPoints(windup).every(([x]) => x >= 6 * size))
+  assert.ok(allPoints(impact).some(([x]) => x < 4 * size))
   const normalizedClips = drawing => drawing.clips.map((clip) => [...clip].sort((left, right) => left[0] - right[0] || left[1] - right[1]))
   assert.deepEqual(normalizedClips(windup), normalizedClips(impact))
 })
