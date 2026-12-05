@@ -32,6 +32,8 @@ export type NarrateIntent = {
   action: string
   requestKind?: 'action' | 'question' | 'discussion'
   npcId?: string
+  /** Реплика из окна разговора с `npcId`: другая заявка, чем та же фраза кнопкой. */
+  npcDialogue?: boolean
   clarificationId?: string
   supersedesCheckId?: string
   supersedesProposalId?: string

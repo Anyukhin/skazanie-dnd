@@ -321,6 +321,7 @@ fn pure_outcome(case: &Value) -> Value {
                 question_check_id: param(field(0, "questionCheckId"), ""),
                 question_proposal_id: param(field(0, "questionProposalId"), ""),
                 operation: param(field(0, "operation"), ""),
+                npc_dialogue: false,
             };
             Ok(json!(narration_request_fingerprint(&fields)))
         }

@@ -212,8 +212,23 @@ struct Turn {
     state: Value,
     player_id: String,
     explicit_npc_id: String,
+    /// Реплика из окна разговора с `explicit_npc_id` — всегда речь ему.
+    npc_dialogue: bool,
     authored_dialogue_replay: bool,
     idempotency_key: String,
+}
+
+/// Поле `npc_dialogue` (или `npcDialogue`): только логическое значение.
+fn npc_dialogue_flag(body: &Value) -> Result<bool, ApiError> {
+    let mut flag = false;
+    for key in ["npc_dialogue", "npcDialogue"] {
+        match body.get(key) {
+            None | Some(Value::Null) => {}
+            Some(Value::Bool(value)) => flag |= *value,
+            Some(_) => return Err(ApiError::coded(StatusCode::BAD_REQUEST, "npc_dialogue должен быть логическим значением", "NPC_DIALOGUE_INVALID")),
+        }
+    }
+    Ok(flag)
 }
 
 async fn narrate_body(ctx: &mut RouteCtx, user: Value) -> Result<axum::response::Response, Caught> {
@@ -238,6 +253,19 @@ async fn narrate_body(ctx: &mut RouteCtx, user: Value) -> Result<axum::response:
     let truthy = |key: &str| js::truthy(body.get(key));
     if conversation_only && (truthy("roll") || truthy("confirmed_proposal_id") || truthy("supersedes_check_id") || truthy("supersedes_proposal_id")) {
         return Err(ApiError::coded(StatusCode::BAD_REQUEST, "Вопрос и обсуждение не могут подтверждать или изменять игровые действия", "NON_ACTION_EXECUTION_FORBIDDEN").into());
+    }
+    let npc_dialogue = npc_dialogue_flag(&body)?;
+    if npc_dialogue {
+        if conversation_only {
+            return Err(ApiError::coded(StatusCode::BAD_REQUEST, "Реплика собеседнику идёт заявкой, а не вопросом ведущему или обсуждением", "NPC_DIALOGUE_KIND_INVALID").into());
+        }
+        let named = body.get("npc_id").and_then(Value::as_str).is_some_and(|id| !text::trim(id).is_empty());
+        if !named {
+            return Err(ApiError::coded(StatusCode::BAD_REQUEST, "Реплика из окна разговора обращена к выбранному собеседнику: нужен npc_id", "NPC_DIALOGUE_TARGET_REQUIRED").into());
+        }
+        if truthy("roll") || truthy("confirmed_proposal_id") || truthy("supersedes_check_id") || truthy("supersedes_proposal_id") || truthy("clarification_id") {
+            return Err(ApiError::coded(StatusCode::BAD_REQUEST, "Реплика собеседнику не подтверждает и не меняет игровые действия", "NPC_DIALOGUE_EXECUTION_FORBIDDEN").into());
+        }
     }
     if ["state", "player", "engine_mode", "engineMode", "mode"].iter().any(|key| body.get(*key).is_some()) {
         return Err(ApiError::coded(StatusCode::BAD_REQUEST, "Legacy payload удалён: состояние, игрок и режим определяются сервером", "LEGACY_PAYLOAD_RETIRED").into());
@@ -331,7 +359,7 @@ async fn narrate_body(ctx: &mut RouteCtx, user: Value) -> Result<axum::response:
     if state.limits.exceeds_rate(&format!("narrate:{}", js::string(user.get("id"))), 40, None) {
         return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "Слишком много ходов за короткое время").into());
     }
-    let turn = Turn { app: state.clone(), user, body, action, request_kind, conversation_only, campaign_id, room, state: trusted, player_id, explicit_npc_id, authored_dialogue_replay, idempotency_key };
+    let turn = Turn { app: state.clone(), user, body, action, request_kind, conversation_only, campaign_id, room, state: trusted, player_id, explicit_npc_id, npc_dialogue, authored_dialogue_replay, idempotency_key };
     let run_span = sk_store::perf::span("narrate.run_turn");
     let answered = state.core.call(move |core| Box::pin(async move { run_turn(core, turn).await })).await?;
     drop(run_span);
@@ -415,7 +443,7 @@ fn interaction_description(effects: &Value) -> Result<Value, Failure> {
 }
 
 async fn turn_body(core: &Rc<GameCore>, turn: &Turn, hub: &NarrationHub, message_id: &str, transport: &Arc<Mutex<Transport>>, reservation: &mut Option<Value>) -> Result<Value, Caught> {
-    let Turn { app, user, body, action, request_kind, conversation_only, campaign_id, room, state, player_id, explicit_npc_id, authored_dialogue_replay, idempotency_key } = turn;
+    let Turn { app, user, body, action, request_kind, conversation_only, campaign_id, room, state, player_id, explicit_npc_id, npc_dialogue, authored_dialogue_replay, idempotency_key } = turn;
     let (conversation_only, request_kind) = (*conversation_only, *request_kind);
     let mut authored_dialogue_replay = *authored_dialogue_replay;
     let start: NarrationStart = {
@@ -592,6 +620,8 @@ async fn turn_body(core: &Rc<GameCore>, turn: &Turn, hub: &NarrationHub, message
         patch.insert("requestKind".into(), json!(request_kind));
         patch.insert("idempotencyKey".into(), Value::String(idempotency_key.clone()));
         patch.insert("npcId".into(), Value::String(explicit_npc_id.clone()));
+        // Проверенный признак окна разговора — поверх сырого поля тела.
+        patch.insert("npcDialogue".into(), Value::Bool(*npc_dialogue && !explicit_npc_id.is_empty()));
         patch.insert("authoredDialogueReplay".into(), Value::Bool(authored_dialogue_replay));
         patch.insert("verifiedRoll".into(), verified_roll.clone());
         patch.insert("manualRoll".into(), Value::Bool(body.get("manual_roll") == Some(&Value::Bool(true))));

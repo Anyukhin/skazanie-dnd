@@ -387,9 +387,64 @@ pub fn active_area_effects_at_in<'a>(scene: &Scene<'a>, position: Option<Point>,
     active_effects(scene.state).iter().filter(|effect| position_in_effect_in(scene, position, effect, actor)).collect()
 }
 
+/// Клетки линии «от себя» шириной 5 футов в любом направлении, по порядку от
+/// заклинателя (решение владельца 2026-12-05: линия как в BG3 и по правилам
+/// 5e, а не по восьми лучам). Ту же формулу повторяет клиент
+/// (`selfLineCells` в `src/area-geometry.ts`), сверка — эталон
+/// `test/fixtures/free-line-cases.json`.
+///
+/// Ось идёт от центра клетки `origin` через центр клетки `toward`: выбранная
+/// клетка задаёт только направление, линия всегда полной длины. Клетка входит,
+/// если её центр лежит впереди заклинателя и не дальше 2,5 фута от оси, а по
+/// главной оси она не дальше `length` шагов — длина меряется как все
+/// расстояния на сетке (диагональ — 5 футов). Прямая и ровная диагональ дают
+/// одну клетку на шаг (как прежние восемь лучей), иной угол — одну или две.
+/// Порядок — по шагу главной оси, внутри шага — по проекции на ось; соседние
+/// в порядке клетки — соседи по сетке. `passable(previous, next)` обрывает
+/// линию на первой преграде. Арифметика целочисленная: равенств на границе
+/// полосы у целых направлений не бывает.
+pub fn self_line_cells(origin: Point, toward: Point, length: f64, passable: impl Fn(Point, Point) -> bool) -> Vec<Point> {
+    let (a, b) = (toward.x - origin.x, toward.y - origin.y);
+    if !is_safe(a) || !is_safe(b) || (a == 0.0 && b == 0.0) {
+        return Vec::new();
+    }
+    let (a, b) = (a as i128, b as i128);
+    let norm = a * a + b * b;
+    let x_major = a.abs() >= b.abs();
+    let (major, minor) = if x_major { (a, b) } else { (b, a) };
+    let mut line = Vec::new();
+    let mut previous = origin;
+    let mut step: i128 = 1;
+    while (step as f64) <= length {
+        let along = major.signum() * step;
+        // ⌊along·minor / major⌋: ось пересекает шаг между `center` и `center + 1`.
+        let center = (along * minor * major.signum()).div_euclid(major.abs());
+        let mut row: Vec<(i128, Point)> = Vec::with_capacity(2);
+        for side in center - 1..=center + 2 {
+            let (dx, dy) = if x_major { (along, side) } else { (side, along) };
+            let cross = dx * b - dy * a;
+            let dot = dx * a + dy * b;
+            if dot > 0 && 4 * cross * cross <= norm {
+                row.push((dot, Point::new(origin.x + dx as f64, origin.y + dy as f64)));
+            }
+        }
+        row.sort_by_key(|(dot, _)| *dot);
+        for (_, point) in row {
+            if !passable(previous, point) {
+                return line;
+            }
+            line.push(point);
+            previous = point;
+        }
+        step += 1;
+    }
+    line
+}
+
 /// `wallCells(state, command, spell)`: клетки стены или луча — от
-/// заклинателя (`areaOrigin: 'self'`) или поперёк направления к выбранной
-/// клетке; линия обрывается на непрозрачной клетке и закрытой кромке.
+/// заклинателя (`areaOrigin: 'self'`, [`self_line_cells`]) или поперёк
+/// направления к выбранной клетке; линия обрывается на непрозрачной клетке и
+/// закрытой кромке.
 pub fn wall_cells(state: &Value, command: &Value, spell: &Value) -> Vec<Point> {
     wall_cells_in(&Scene::new(state), command, spell)
 }
@@ -411,18 +466,7 @@ pub fn wall_cells_in(scene: &Scene<'_>, command: &Value, spell: &Value) -> Vec<P
     let transparent = |point: Point| is_transparent_cell(scene.cell(point));
     let mut line = Vec::new();
     if spell.get("areaOrigin").and_then(Value::as_str) == Some("self") {
-        let mut previous = origin;
-        let mut step = 1.0;
-        while step <= length {
-            let point = Point::new(origin.x + step_x * step, origin.y + step_y * step);
-            if !transparent(point) || sight_edge_blocked(map, previous, point) {
-                break;
-            }
-            line.push(point);
-            previous = point;
-            step += 1.0;
-        }
-        return line;
+        return self_line_cells(origin, to, length, |previous, point| transparent(point) && !sight_edge_blocked(map, previous, point));
     }
     if !transparent(to) {
         return Vec::new();

@@ -220,6 +220,17 @@ test('narrate: другое намерение получает новый кл�
     assert.equal(next.requestId, `new-key-${label}`, label)
   }
 
+  // Та же фраза тому же собеседнику из окна разговора и кнопкой меню — разные
+  // заявки (на сервере разные маршруты); повтор из окна сохраняет признак.
+  const button = narrateRecoveryFor(null, { ...narrateIntent, npcId: 'npc-guard' }, { newKey: () => 'button-key' })
+  const spoken = { ...narrateIntent, npcId: 'npc-guard', npcDialogue: true }
+  assert.equal(narrateIntentMatches(button, spoken), false, 'окно разговора')
+  const speech = narrateRecoveryFor(button, spoken, { newKey: () => 'speech-key' })
+  assert.equal(speech.requestId, 'speech-key')
+  assert.equal(speech.npcDialogue, true)
+  assert.equal(narrateRecoveryFor(speech, spoken, { newKey: () => 'unused' }).requestId, 'speech-key')
+  assert.equal(narrateRecoveryFor(null, { ...narrateIntent, npcDialogue: true }, { newKey: () => 'k' }).npcDialogue, undefined, 'без собеседника признака нет')
+
   const storage = memoryStorage()
   const key = pendingNarrateStorageKey('account-a', narrateIntent.campaignId)
   writePendingNarrate(storage, key, pending)

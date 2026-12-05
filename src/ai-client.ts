@@ -144,6 +144,8 @@ export interface NarrateOptions {
   questionProposalId?: string
   confirmedProposalId?: string
   npcId?: string
+  /** Реплика из окна разговора с `npcId` — только речь собеседнику (`npc_dialogue`). */
+  npcDialogue?: boolean
   /**
    * Режим броска, записанный при первой попытке. Повтор после неизвестного
    * исхода отправляет его как был, а не по текущей настройке (аудит PR #131,
@@ -237,6 +239,7 @@ export async function narrateWithAgent(
         idempotency_key: idempotencyKey,
         ...(actorId ? { actor_id: actorId } : {}),
         ...(options.npcId ? { npc_id: options.npcId } : {}),
+        ...(options.npcId && options.npcDialogue ? { npc_dialogue: true } : {}),
         ...(options.requestKind && options.requestKind !== 'action'
           ? { request_kind: options.requestKind }
           : roll || options.confirmedProposalId || options.clarificationId || options.supersedesCheckId || options.supersedesProposalId || options.npcId ? { request_kind: 'action' } : {}),

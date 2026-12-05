@@ -143,7 +143,14 @@ function spellsCommand(player: Player, rulesetId: string, random: Random): Rando
   const knownLeveled = known.filter((id) => levelOf(id) > 0)
   const knownTarget = rules.mode === 'known' ? rules.spellsKnown : rules.mode === 'spellbook' ? rules.spellbookMinimum : knownLeveled.length
   const keptLeveled = knownLeveled.slice(0, knownTarget)
-  const nextLeveled = [...keptLeveled, ...pick(leveledPool.filter((id) => !keptLeveled.includes(id)), knownTarget - keptLeveled.length)]
+  // Новое известное заклинание уровня берётся из старшего доступного круга:
+  // иначе выбор первого уровня сохранялся до седьмого, и случайный чародей
+  // 7-го уровня не знал ни одного заклинания 3–4 круга при полных ячейках
+  // (вечер вдвоём, 2026-12-05). Исполнимые карточки по-прежнему впереди.
+  const pickLeveled = (pool: string[], count: number) => shuffled(pool, random)
+    .sort((left, right) => Number(rank(left) === 2) - Number(rank(right) === 2) || levelOf(right) - levelOf(left) || rank(left) - rank(right))
+    .slice(0, Math.max(0, count))
+  const nextLeveled = [...keptLeveled, ...pickLeveled(leveledPool.filter((id) => !keptLeveled.includes(id)), knownTarget - keptLeveled.length)]
   const nextKnown = [...nextCantrips, ...nextLeveled]
 
   const preparePool = rules.mode === 'prepared' ? leveledPool : rules.mode === 'spellbook' ? nextLeveled : []

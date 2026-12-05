@@ -1,4 +1,21 @@
-export const ATMOSPHERE_SETTINGS_KEY = 'skazanie:atmosphere-audio:v1'
+/**
+ * Настройки звука на этом устройстве: музыка (петля места и музыка мастеров)
+ * и эффекты (бой, заклинания, шаги, двери, кости) — у каждого своя громкость
+ * и свой «без звука». Вторая версия ключа появилась вместе с разделением
+ * (решение владельца 5 декабря 2026): прежний ключ читается один раз как
+ * источник перехода, а плашку выбора звука видят все — и новые, и прежние
+ * игроки.
+ */
+export const ATMOSPHERE_SETTINGS_KEY = 'skazanie:atmosphere-audio:v2'
+/** Прежний общий ключ: громкость фона и один «без звука» на всё. */
+export const LEGACY_ATMOSPHERE_SETTINGS_KEY = 'skazanie:atmosphere-audio:v1'
+/** Прежняя отдельная громкость «Звуков боя» (без своего «без звука»). */
+export const LEGACY_COMBAT_EFFECTS_VOLUME_KEY = 'skazanie-combat-effects-volume-v1'
+/**
+ * Прежнее значение по умолчанию той громкости. Клиент записывал его при
+ * каждом запуске, поэтому само по себе оно выбором игрока не считается.
+ */
+const LEGACY_COMBAT_EFFECTS_DEFAULT = 0.72
 
 /**
  * Настроения атмосферы — ровно те места, у которых есть записанная петля в
@@ -14,14 +31,41 @@ export const ATMOSPHERE_MOODS = [
 
 export type AtmosphereMood = typeof ATMOSPHERE_MOODS[number]
 
+/** Подписи мест для кнопки проверки музыки: «звучит фон: лес». */
+export const ATMOSPHERE_MOOD_LABELS: Readonly<Record<AtmosphereMood, string>> = Object.freeze({
+  building: 'дом',
+  temple: 'храм',
+  crypt: 'склеп',
+  cave: 'пещера',
+  forest: 'лес',
+  road: 'дорога',
+  settlement: 'поселение',
+})
+
 export type AtmosphereSettings = {
+  /** Громкость музыки: петля места и музыка экранов мастеров. */
   ambientVolume: number
+  /** Музыка выключена. */
   muted: boolean
+  /** Громкость эффектов: бой, заклинания, звуки действий. */
+  effectsVolume: number
+  /** Эффекты выключены. */
+  effectsMuted: boolean
+  /** Плашка выбора звука закрыта кнопкой «Готово» и больше не показывается. */
+  mixerIntroDone: boolean
 }
 
+/**
+ * По умолчанию музыка молчит, а эффекты звучат тихо: новый игрок слышит удар
+ * и шаг, но фон не включается без его выбора. 0.25 — около трети прежней
+ * громкости эффектов (0.72), которую слышал тот, кто включал звук.
+ */
 export const DEFAULT_ATMOSPHERE_SETTINGS: Readonly<AtmosphereSettings> = Object.freeze({
   ambientVolume: 0.28,
   muted: true,
+  effectsVolume: 0.25,
+  effectsMuted: false,
+  mixerIntroDone: false,
 })
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem'>
@@ -42,6 +86,13 @@ export type AtmosphereAudio = {
   duck(depth: number, holdSeconds: number): void
   setAmbientVolume(volume: number): AtmosphereSettings
   setMuted(muted: boolean): AtmosphereSettings
+  /**
+   * Проверка музыки по кнопке «Проверить»: несколько секунд петли текущего
+   * места на выбранной громкости — даже если музыка выключена. Вызывается из
+   * жеста, поэтому заодно разблокирует Web Audio. `true` — запись загружена
+   * и звучит; `false` — контекст не открылся или запись не загрузилась.
+   */
+  preview(seconds?: number): Promise<boolean>
   getSettings(): AtmosphereSettings
   dispose(): Promise<void>
 }
@@ -64,6 +115,10 @@ const MAX_DUCK_HOLD_SECONDS = 4
 const DUCK_ATTACK_SECONDS = 0.04
 const DUCK_RELEASE_SECONDS = 0.35
 
+/** Проверка музыки: сколько звучит фон места и как гаснет после. */
+const PREVIEW_SECONDS = 4
+const PREVIEW_RELEASE_SECONDS = 0.45
+
 /**
  * Множитель фона в момент `at` для приглушения `depth`, держащегося до
  * `until`. Чистая функция — её проверяет тест без AudioContext.
@@ -81,9 +136,10 @@ export function clampAtmosphereVolume(value: unknown, fallback = 0): number {
 }
 
 /**
- * Сохранённые настройки старого образца несли ещё `effectsVolume` — громкость
- * синтезированных эффектов. Поле молча отбрасывается: эффектов больше нет, а
- * ломать сохранённую громкость фона из-за лишнего ключа не за что.
+ * Настройки второй версии. `effectsVolume` снова нужен — это громкость
+ * записанных эффектов (`src/combat-audio.ts`); прежде поле отбрасывалось,
+ * потому что принадлежало удалённому синтезу. Музыка без явного «включено»
+ * молчит, эффекты без явного «выключено» звучат.
  */
 export function normalizeAtmosphereSettings(value: unknown): AtmosphereSettings {
   const source = value && typeof value === 'object' && !Array.isArray(value)
@@ -92,7 +148,39 @@ export function normalizeAtmosphereSettings(value: unknown): AtmosphereSettings 
   return {
     ambientVolume: clampAtmosphereVolume(source.ambientVolume, DEFAULT_ATMOSPHERE_SETTINGS.ambientVolume),
     muted: source.muted !== false,
+    effectsVolume: clampAtmosphereVolume(source.effectsVolume, DEFAULT_ATMOSPHERE_SETTINGS.effectsVolume),
+    effectsMuted: source.effectsMuted === true,
+    mixerIntroDone: source.mixerIntroDone === true,
   }
+}
+
+/**
+ * Переход с общего переключателя. Громкость фона и прежний «без звука»
+ * становятся настройками музыки: кто фон не включал, по-прежнему его не
+ * слышит. Эффекты получают новое значение по умолчанию (звучат тихо), кроме
+ * громкости «Звуков боя», которую игрок сам сдвинул с прежних 0.72. Старое
+ * поле `effectsVolume` первой версии — громкость удалённого синтеза — не
+ * переносится. Плашку выбора звука прежний игрок увидит один раз, уже с
+ * подставленными значениями.
+ */
+export function migrateLegacyAtmosphereSettings(legacy: unknown, legacyCombatEffectsVolume?: unknown): AtmosphereSettings {
+  const source = legacy && typeof legacy === 'object' && !Array.isArray(legacy)
+    ? legacy as { ambientVolume?: unknown; muted?: unknown }
+    : {}
+  const combat = legacyCombatEffectsVolume == null || legacyCombatEffectsVolume === '' ? Number.NaN : Number(legacyCombatEffectsVolume)
+  const chosenEffects = Number.isFinite(combat) && Math.abs(combat - LEGACY_COMBAT_EFFECTS_DEFAULT) > 1e-6
+  return normalizeAtmosphereSettings({
+    ambientVolume: source.ambientVolume,
+    muted: source.muted,
+    effectsVolume: chosenEffects ? combat : DEFAULT_ATMOSPHERE_SETTINGS.effectsVolume,
+    effectsMuted: false,
+    mixerIntroDone: false,
+  })
+}
+
+/** Показывать ли плашку выбора звука при входе в комнату кампании. */
+export function shouldShowAudioMixerIntro(settings: Pick<AtmosphereSettings, 'mixerIntroDone'>): boolean {
+  return settings.mixerIntroDone !== true
 }
 
 function defaultStorage(): StorageLike | null {
@@ -103,11 +191,20 @@ function defaultStorage(): StorageLike | null {
   }
 }
 
+const parseStored = (raw: string | null): unknown => {
+  if (!raw) return null
+  try { return JSON.parse(raw) } catch { return null }
+}
+
 export function loadAtmosphereSettings(storage: StorageLike | null = defaultStorage()): AtmosphereSettings {
   if (!storage) return { ...DEFAULT_ATMOSPHERE_SETTINGS }
   try {
-    const raw = storage.getItem(ATMOSPHERE_SETTINGS_KEY)
-    return raw ? normalizeAtmosphereSettings(JSON.parse(raw)) : { ...DEFAULT_ATMOSPHERE_SETTINGS }
+    const current = parseStored(storage.getItem(ATMOSPHERE_SETTINGS_KEY))
+    if (current) return normalizeAtmosphereSettings(current)
+    const legacy = parseStored(storage.getItem(LEGACY_ATMOSPHERE_SETTINGS_KEY))
+    const legacyCombat = storage.getItem(LEGACY_COMBAT_EFFECTS_VOLUME_KEY)
+    if (legacy || legacyCombat != null) return migrateLegacyAtmosphereSettings(legacy, legacyCombat)
+    return { ...DEFAULT_ATMOSPHERE_SETTINGS }
   } catch {
     return { ...DEFAULT_ATMOSPHERE_SETTINGS }
   }
@@ -170,6 +267,9 @@ export function createAtmosphereAudio(options: {
   // оно держится. Это множитель поверх громкости игрока, как и экран.
   let duckDepth = 0
   let duckUntil = 0
+  // Проверка музыки: до этого момента AudioContext выключенная музыка звучит
+  // на выбранной громкости, потом шина плавно возвращается к тишине.
+  let previewUntil = 0
   let disposed = false
   const activeSources = new Set<AudioScheduledSourceNode>()
 
@@ -189,15 +289,18 @@ export function createAtmosphereAudio(options: {
     // Приглушение экрана — множитель поверх пользовательской громкости, а не
     // её замена: настройка звука остаётся единственным местом, где игрок
     // задаёт уровень, а экран лишь решает, во сколько раз тише сейчас уместно.
-    const ambient = settings.muted ? 0 : settings.ambientVolume * (waiting ? 0.62 : 1) * screenAttenuation
+    const previewing = settings.muted && previewUntil > at
+    const ambient = settings.muted && !previewing ? 0 : settings.ambientVolume * (waiting ? 0.62 : 1) * screenAttenuation
     ambientBus.gain.cancelScheduledValues(at)
     const duckScale = atmosphereDuckScale(duckDepth, duckUntil, at)
     if (duckScale < 1) {
       ambientBus.gain.setTargetAtTime(ambient * duckScale, at, Math.min(glideSeconds, DUCK_ATTACK_SECONDS))
       ambientBus.gain.setTargetAtTime(ambient, duckUntil, DUCK_RELEASE_SECONDS)
-      return
+    } else {
+      ambientBus.gain.setTargetAtTime(ambient, at, glideSeconds)
     }
-    ambientBus.gain.setTargetAtTime(ambient, at, glideSeconds)
+    // Конец проверки при выключенной музыке: фон гаснет сам, без вызова.
+    if (previewing) ambientBus.gain.setTargetAtTime(0, previewUntil, PREVIEW_RELEASE_SECONDS)
   }
 
   /**
@@ -209,27 +312,36 @@ export function createAtmosphereAudio(options: {
    */
   const ambienceBuffers = new Map<AtmosphereMood, AudioBuffer>()
   const ambienceFailed = new Set<AtmosphereMood>()
-  const ambienceLoading = new Set<AtmosphereMood>()
+  const ambienceLoading = new Map<AtmosphereMood, Promise<AudioBuffer | null>>()
 
-  const loadAmbience = async (mood: AtmosphereMood) => {
-    if (!context || disposed) return
-    if (ambienceBuffers.has(mood) || ambienceFailed.has(mood) || ambienceLoading.has(mood)) return
-    ambienceLoading.add(mood)
-    try {
-      const response = await fetch(`/assets/audio/ambience/${mood}.ogg`)
-      if (!response.ok) throw new Error(`ambience ${mood}: ${response.status}`)
-      const encoded = await response.arrayBuffer()
-      const decoded = await context.decodeAudioData(encoded)
-      if (disposed) return
-      ambienceBuffers.set(mood, decoded)
-      // Настроение могло смениться, пока файл летел: запускаем только то,
-      // что должно играть прямо сейчас.
-      if (desiredMood === mood) startAmbientLayer(mood, 1.2)
-    } catch {
-      ambienceFailed.add(mood)
-    } finally {
-      ambienceLoading.delete(mood)
-    }
+  const loadAmbience = (mood: AtmosphereMood): Promise<AudioBuffer | null> => {
+    const ready = ambienceBuffers.get(mood)
+    if (ready) return Promise.resolve(ready)
+    if (!context || disposed || ambienceFailed.has(mood)) return Promise.resolve(null)
+    const pending = ambienceLoading.get(mood)
+    if (pending) return pending
+    const audioContext = context
+    const request = (async () => {
+      try {
+        const response = await fetch(`/assets/audio/ambience/${mood}.ogg`)
+        if (!response.ok) throw new Error(`ambience ${mood}: ${response.status}`)
+        const encoded = await response.arrayBuffer()
+        const decoded = await audioContext.decodeAudioData(encoded)
+        if (disposed) return null
+        ambienceBuffers.set(mood, decoded)
+        // Настроение могло смениться, пока файл летел: запускаем только то,
+        // что должно играть прямо сейчас.
+        if (desiredMood === mood) startAmbientLayer(mood, 1.2)
+        return decoded
+      } catch {
+        ambienceFailed.add(mood)
+        return null
+      } finally {
+        ambienceLoading.delete(mood)
+      }
+    })()
+    ambienceLoading.set(mood, request)
+    return request
   }
 
   const startAmbientLayer = (mood: AtmosphereMood, fadeSeconds: number) => {
@@ -267,27 +379,44 @@ export function createAtmosphereAudio(options: {
     }
   }
 
-  return {
-    async unlock() {
-      if (disposed) return false
-      if (!context) {
-        try {
-          context = factory()
-        } catch {
-          return false
-        }
-        if (!context) return false
-        ambientBus = context.createGain()
-        ambientBus.connect(context.destination)
-        updateBus(context.currentTime)
-      }
+  const unlock = async (): Promise<boolean> => {
+    if (disposed) return false
+    if (!context) {
       try {
-        if (context.state !== 'running' && context.state !== 'closed') await context.resume()
+        context = factory()
       } catch {
         return false
       }
-      if (!currentLayer) startAmbientLayer(desiredMood, 0.25)
-      return context.state === 'running'
+      if (!context) return false
+      ambientBus = context.createGain()
+      ambientBus.connect(context.destination)
+      updateBus(context.currentTime)
+    }
+    try {
+      if (context.state !== 'running' && context.state !== 'closed') await context.resume()
+    } catch {
+      return false
+    }
+    if (!currentLayer) startAmbientLayer(desiredMood, 0.25)
+    return context.state === 'running'
+  }
+
+  return {
+    unlock,
+    async preview(seconds = PREVIEW_SECONDS) {
+      if (!(await unlock()) || !context) return false
+      const mood = desiredMood
+      const recorded = await loadAmbience(mood)
+      if (!recorded || disposed || !context || !ambientBus) return false
+      // Петля уже могла звучать беззвучно (музыка выключена) — тогда новый
+      // слой не нужен; иначе она стартует из готового буфера.
+      if (desiredMood === mood) startAmbientLayer(mood, 0.25)
+      if (currentLayer?.mood !== mood) return false
+      const now = context.currentTime
+      const hold = Number.isFinite(Number(seconds)) ? Math.max(1, Math.min(10, Number(seconds))) : PREVIEW_SECONDS
+      previewUntil = now + hold
+      updateBus(now, 0.12)
+      return true
     },
     isUnlocked() {
       return context?.state === 'running'
@@ -330,6 +459,8 @@ export function createAtmosphereAudio(options: {
     },
     setMuted(muted) {
       settings = { ...settings, muted: muted === true }
+      // «Без звука» действует сразу, в том числе посреди проверки.
+      previewUntil = 0
       updateBus()
       return remember()
     },

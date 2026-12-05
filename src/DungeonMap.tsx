@@ -143,7 +143,7 @@ import { cellAt, doorsReachableFrom, sceneTacticalMap } from './tactical-map-cli
 import { publicShapeModelKey, summonModelKey } from './astohan-actor-figures'
 import { combatActionTargetGuard } from './tactical-command-guard.mjs'
 import { sceneMapContentSignature } from './scene-map-cache'
-import { circularGridPointLineOfEffect, createSpellTargetRenderer, maskSpellAreaCells, spellPreviewActors } from './spell-targeting'
+import { circularGridPointLineOfEffect, createSpellTargetRenderer, maskSpellAreaCells, selfLineObstacles, spellPreviewActors } from './spell-targeting'
 import type { CombatAudio } from './combat-audio'
 import { sceneActionAudioCues, sceneAudioSnapshot, type SceneAudioSnapshot } from './action-audio'
 import { defaultWeaponSelectionId, nextWeaponSelection, shortEnemyLabel, type WeaponChoiceMemory } from './combat-readability'
@@ -382,7 +382,8 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
   dialogueBusy: boolean
   dialogueDraft?: { id: number; text: string; kind: PlayerRequestKind } | null
   onFreeAction: (text: string, kind?: PlayerRequestKind) => Promise<CommandOutcome>
-  onNpcAction: (text: string, npcId: string) => Promise<CommandOutcome>
+  /** `speech` — реплика из окна разговора: сервер читает её только как речь собеседнику. */
+  onNpcAction: (text: string, npcId: string, options?: { speech?: boolean }) => Promise<CommandOutcome>
   onCaptiveAction: (captiveId: string, action: CaptiveAction, skill?: CaptiveInterrogationSkill) => Promise<CommandOutcome>
   onLootContainer: (containerId: string, lines: Array<{ item_instance_id: string; quantity: number }>, recipientId?: string) => Promise<CommandOutcome>
   onBeastAction: (beastId: string, action: BeastAction) => Promise<CommandOutcome>
@@ -1073,6 +1074,10 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
   const selectedGiftItem = transferableGiftItems.find((item) => item.id === selectedGiftItemId) ?? null
   const selectedGiftAvailable = Math.max(0, Math.floor(Number(selectedGiftItem?.quantity ?? 0)))
   const dossierWaiting = Boolean(dialogueBusy || narrating)
+  // Открытая проверка ведущего блокирует ввод, а её карточка лежит под окном
+  // разговора: окно должно назвать причину и вывести к проверке (вечер
+  // вдвоём, 2026-12-05 — «Собеседник сейчас недоступен» без объяснений).
+  const dossierProposalPending = Boolean(state.pendingCheck || state.pendingAction)
   const dossierCanTalk = Boolean(
     dossierSceneNpc?.alive
     && dossierSocialNpc?.available !== false
@@ -1968,6 +1973,9 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
     if (!selected || !selectedSpell || !spellEconomyReady) return
     if (multiTargetSpell) return
     if (autoAttackRoll || explicitSpellSource) void issueSpell({ targetId, ...(knockOut && knockoutEligible ? { knockOut: true } : {}) })
+    /* Плашка цели обещает то же, что у удара: второй щелчок по той же цели
+       подтверждает (вечер вдвоём, 2026-12-05 — щелчок молча не срабатывал). */
+    else if (pendingCommand?.kind === 'spell-target' && pendingCommand.targetId === targetId) void confirmPreparedCommand()
     else setPendingCommand({ kind: 'spell-target', targetId })
   }
   const castAtCell = (x: number, y: number) => {
@@ -2009,7 +2017,8 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
   const useActionAtTarget = (targetId: string) => {
     if (!selected || !selectedCombatAction || !selectedActionEconomyReady) return
     if (!combatActionTargetGuard(selectedCombatAction, targetId).allowed) return
-    setPendingCommand({ kind: 'action-target', targetId })
+    if (pendingCommand?.kind === 'action-target' && pendingCommand.targetId === targetId) void confirmPreparedCommand()
+    else setPendingCommand({ kind: 'action-target', targetId })
   }
   const selectCombatAction = (action: CombatAction) => {
     if (mechanicsSupportPresentation(action.mechanicsSupport, action.supportNote).blocked) return
@@ -2166,6 +2175,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
         .filter((cell) => cell.revealed !== false && (cell.type === 'floor' || cell.type === 'door'))
         .map((cell) => boardPositionKey(cell.x, cell.y)),
     )
+    const selfLine = previewBlastShape === 'line' && selectedSpell?.areaOrigin === 'self'
     const geometryCells = areaCellsForActor({
         shape: previewBlastShape,
         origin: active,
@@ -2178,8 +2188,13 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
         cellFeet: CELL_FEET,
         bounds: { minX: 0, minY: 0, maxX: columns - 1, maxY: rows - 1 },
         isWalkable: (point) => previewWalkableKeys.has(boardPositionKey(point.x, point.y)),
+        // Линия «от себя» обрывается на тех же преградах, что серверный
+        // `self_line_cells`, и на тумане — предпросмотр не раскрывает карту.
+        ...(selfLine && boardMap ? selfLineObstacles(boardMap, true) : {}),
       }, active, boardMap)
-    if (!boardMap) return new Set(geometryCells.map((point) => boardPositionKey(point.x, point.y)))
+    // Отдельная проверка линии действия до каждой клетки срезала бы боковые
+    // клетки полосы, которые сервер задевает.
+    if (!boardMap || selfLine) return new Set(geometryCells.map((point) => boardPositionKey(point.x, point.y)))
     const profile = selectedSpell
       ? spellVisualProfile(selectedSpell.id, selectedSpell)
       : null
@@ -2321,7 +2336,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
     event.preventDefault()
     const text = npcDialogueText.trim()
     if (!text || !dossierSceneNpc || !dossierCanTalk) return
-    const outcome = await onNpcAction(text, dossierSceneNpc.id)
+    const outcome = await onNpcAction(text, dossierSceneNpc.id, { speech: true })
     if (outcome.ok) setNpcDialogueText('')
   }
 
@@ -3919,13 +3934,17 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
                     </ol>
                     {tacticalError && <p className="npc-gift-error">{tacticalError}</p>}
                   </div>}
+                  {dossierProposalPending && !combatActive && <p className="npc-dialog-pending-check" role="status">
+                    Ведущий ждёт ответа на проверку — разговор продолжится после неё.
+                    <button type="button" onClick={() => setNpcDossier(null)}>К проверке</button>
+                  </p>}
                   <form onSubmit={submitNpcDialogue}>
                     <input
                       ref={npcDialogueInputRef}
                       value={npcDialogueText}
                       onChange={(event) => setNpcDialogueText(event.target.value)}
                       disabled={!dossierCanTalk}
-                      placeholder={dossierWaiting ? 'Ожидаем ответ собеседника…' : dossierCanTalk ? `Сказать ${dossierSceneNpc.name}…` : combatActive ? 'Разговор недоступен во время боя' : 'Собеседник сейчас недоступен'}
+                      placeholder={dossierWaiting ? 'Ожидаем ответ собеседника…' : dossierCanTalk ? `Сказать ${dossierSceneNpc.name}…` : combatActive ? 'Разговор недоступен во время боя' : dossierProposalPending ? 'Сначала ответьте на проверку ведущего' : 'Собеседник сейчас недоступен'}
                       aria-label={`Реплика для ${dossierSceneNpc.name}`}
                     />
                     <button type="submit" disabled={!dossierCanTalk || !npcDialogueText.trim()}><Send size={15} />Сказать</button>
