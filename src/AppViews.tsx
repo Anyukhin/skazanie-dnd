@@ -3,7 +3,7 @@ import type React from 'react'
 import {
   BrainCircuit, ChevronDown, ChevronRight, Dices, Ear, Flame, Globe2, HelpCircle, History, Hourglass,
   Mail, MailOpen, MailX, MapPin, Moon, PawPrint, Plus, RefreshCw, ScrollText, Send, ShieldCheck, Soup, Sparkles,
-  Swords, Target, Users, Volume2, VolumeX, X, Check, SlidersHorizontal, Store, Wifi, WifiOff, Lock, Shield, Bell, BellOff, Gavel,
+  Swords, Target, Users, Volume2, X, Check, SlidersHorizontal, Store, Wifi, WifiOff, Lock, Shield, Bell, BellOff, Gavel,
 } from 'lucide-react'
 
 import { fetchWithTimeout, subscribeNarrationPreview } from './ai-client'
@@ -22,6 +22,7 @@ import { journalChapterNumber } from './scene-chapter'
 import { BattleRollPlateView, type CombatBeatsView } from './CombatBeats'
 import { battleRollPlate } from './combat-readability'
 import type { AtmosphereSettings } from './atmosphere-audio'
+import { AudioMixControls, type AudioMixPatch } from './AudioMixer'
 import type {
   Account, AgentInteraction, AiHealth, AssetPreparationReport, BeastChronicleCard,
   CampaignAiModelOption, CampaignAiSettings, CampaignAiSettingsResponse,
@@ -1377,16 +1378,7 @@ export function ToggleRow({ icon, title, description, value, onChange }: { icon:
   return <button className="setting-row" onClick={onChange} aria-pressed={value}><span className="setting-icon">{icon}</span><span><b>{title}</b><small>{description}</small></span><i className={value ? 'on' : ''}><u /></i></button>
 }
 
-export function AtmosphereRange({ label, description, value, onChange }: { label: string; description: string; value: number; onChange: (value: number) => void }) {
-  const percent = Math.round(value * 100)
-  return <label className="atmosphere-range">
-    <span><b>{label}</b><small>{description}</small></span>
-    <output>{percent}%</output>
-    <input type="range" min="0" max="100" step="1" value={percent} onInput={(event) => onChange(Number(event.currentTarget.value) / 100)} aria-label={`${label}, громкость`} />
-  </label>
-}
-
-export function SettingsView({ health, campaignAi, currentRulesetId, campaignAiBusy, campaignAiError, uiScale, autoAttackRoll, scenicBackdrop, boardLighting, combatAnimations, atmosphereSettings, combatEffectsVolume, onCombatEffectsVolumeChange, notificationPermission, voiceMode, voiceSupported, actionHintsEnabled, onCampaignAiChange, onCampaignRulesetChange, onCampaignHouseRuleChange, onUiScaleChange, onAutoAttackRollChange, onScenicBackdropChange, onBoardLightingChange, onCombatAnimationsChange, onAmbientVolumeChange, onAtmosphereMutedChange, onRequestNotifications, onVoiceModeChange, onActionHintsEnabledChange }: {
+export function SettingsView({ health, campaignAi, currentRulesetId, campaignAiBusy, campaignAiError, uiScale, autoAttackRoll, scenicBackdrop, boardLighting, combatAnimations, atmosphereSettings, audioPlaceLabel, onAudioSettingsChange, onPreviewMusic, onPreviewEffects, notificationPermission, voiceMode, voiceSupported, actionHintsEnabled, onCampaignAiChange, onCampaignRulesetChange, onCampaignHouseRuleChange, onUiScaleChange, onAutoAttackRollChange, onScenicBackdropChange, onBoardLightingChange, onCombatAnimationsChange, onRequestNotifications, onVoiceModeChange, onActionHintsEnabledChange }: {
   health: AiHealth | null
   campaignAi: CampaignAiSettingsResponse | null
   currentRulesetId?: string | null
@@ -1398,8 +1390,10 @@ export function SettingsView({ health, campaignAi, currentRulesetId, campaignAiB
   boardLighting: boolean
   combatAnimations: boolean
   atmosphereSettings: AtmosphereSettings
-  combatEffectsVolume: number
-  onCombatEffectsVolumeChange: (value: number) => void
+  audioPlaceLabel: string
+  onAudioSettingsChange: (patch: AudioMixPatch) => void
+  onPreviewMusic: () => Promise<boolean>
+  onPreviewEffects: () => Promise<boolean>
   notificationPermission: NotificationPermission | 'unsupported'
   voiceMode: NarrationVoiceMode
   voiceSupported: boolean
@@ -1412,8 +1406,6 @@ export function SettingsView({ health, campaignAi, currentRulesetId, campaignAiB
   onScenicBackdropChange: (value: boolean) => void
   onBoardLightingChange: (value: boolean) => void
   onCombatAnimationsChange: (value: boolean) => void
-  onAmbientVolumeChange: (value: number) => void
-  onAtmosphereMutedChange: (value: boolean) => void
   onRequestNotifications: () => void
   onVoiceModeChange: (value: NarrationVoiceMode) => void
   onActionHintsEnabledChange: (value: boolean) => void
@@ -1576,10 +1568,8 @@ export function SettingsView({ health, campaignAi, currentRulesetId, campaignAiB
             </label>
           )}
           <div className="atmosphere-settings" role="group" aria-label="Звук и музыка">
-            <div className="atmosphere-settings-title"><Volume2 size={17} /><span><b>Звук и музыка</b><small>Записанная атмосфера места и музыка мастеров</small></span></div>
-            <AtmosphereRange label="Фоновая атмосфера" description="Записанный звук текущего места и музыка мастеров" value={atmosphereSettings.ambientVolume} onChange={onAmbientVolumeChange} />
-            <AtmosphereRange label="Звуки боя" description="Удары, выстрелы и магия" value={combatEffectsVolume} onChange={onCombatEffectsVolumeChange} />
-            <ToggleRow icon={atmosphereSettings.muted ? <VolumeX size={17} /> : <Volume2 size={17} />} title="Выключить весь звук" description="Настройки громкости сохранятся на этом устройстве" value={atmosphereSettings.muted} onChange={() => onAtmosphereMutedChange(!atmosphereSettings.muted)} />
+            <div className="atmosphere-settings-title"><Volume2 size={17} /><span><b>Звук и музыка</b><small>Музыка и эффекты включаются раздельно; выбор хранится на этом устройстве</small></span></div>
+            <AudioMixControls settings={atmosphereSettings} placeLabel={audioPlaceLabel} onChange={onAudioSettingsChange} onPreviewMusic={onPreviewMusic} onPreviewEffects={onPreviewEffects} />
             <button
               className={`notification-permission ${notificationPermission}`}
               disabled={notificationPermission === 'unsupported' || notificationPermission === 'denied'}

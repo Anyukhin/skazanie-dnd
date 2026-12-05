@@ -1,0 +1,97 @@
+/* Плашка выбора звука при первом входе в комнату и те же ручки в настройках.
+   Вид — как у панелей стола (выбор пути, смена сцены): тёмный колодец,
+   золотая кайма, мягкая тень.
+
+   Место плашки — правый край поля под мини-картой и подписью места: там нет
+   ни фигурок отряда (левый край), ни цели сцены (верх по центру), ни нижней
+   панели. Низ ограничен высотой панели (`--hud-rail-h` ставит доска) и
+   подписью масштаба в правом нижнем углу поля. */
+
+.audio-mixer-intro {
+  position: absolute;
+  z-index: 55;
+  right: 16px;
+  top: calc(var(--status) + 262px);
+  width: min(360px, calc(100% - 32px));
+  max-height: calc(100% - var(--status) - 262px - var(--hud-rail-h, 214px) - 64px);
+  display: grid;
+  gap: 9px;
+  padding: 13px 16px 12px;
+  overflow: auto;
+  border: 1px solid color-mix(in srgb, var(--acc) 11.5%, var(--acc2) 34.5%);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--well) 94%, transparent);
+  color: color-mix(in srgb, var(--text) 85%, var(--acc));
+  box-shadow: 0 22px 70px rgba(0,0,0,.72), inset 0 1px rgba(255,244,220,.06);
+  backdrop-filter: blur(14px);
+  animation: audio-mixer-arrive .3s ease-out;
+}
+@keyframes audio-mixer-arrive { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+.audio-mixer-intro > header { display: flex; align-items: center; gap: 10px; color: color-mix(in srgb, var(--text) 20%, var(--acc)); }
+.audio-mixer-intro > header > span { display: grid; gap: 1px; }
+.audio-mixer-intro > header small { color: #9a8468; font: 700 var(--fs-xxs) var(--f-label); letter-spacing: .16em; }
+.audio-mixer-intro > header strong { color: #f3e3c7; font: 600 var(--fs-lg) var(--f-serif); }
+.audio-mixer-intro > p { margin: 0; color: color-mix(in srgb, var(--text2) 80%, var(--acc2)); font: var(--fs-sm)/1.35 var(--f-ui); }
+.audio-mixer-intro > footer { display: flex; justify-content: flex-end; }
+.audio-mixer-done { min-width: 112px; min-height: 34px; padding: 0 16px; border: 1px solid color-mix(in srgb, var(--acc) 70%, var(--acc2)); border-radius: 5px; background: color-mix(in srgb, var(--acc) 26%, var(--well)); color: #f6e7cc; font: 600 var(--fs-sm) var(--f-ui); cursor: pointer; }
+.audio-mixer-done:hover { background: color-mix(in srgb, var(--acc) 40%, var(--well)); }
+.audio-mixer-done:focus-visible { outline: 2px solid var(--acc2); outline-offset: 2px; }
+
+.audio-mix-controls-group { display: grid; }
+.audio-mix-channel { display: grid; gap: 6px; padding: 9px 0 8px; border-top: 1px solid var(--line); }
+.audio-mix-head { display: grid; grid-template-columns: 28px minmax(0,1fr) auto; align-items: center; gap: 9px; }
+.audio-mix-icon { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 5px; background: rgba(255,255,255,.03); color: color-mix(in srgb, var(--spent) 50%, var(--acc2)); }
+.audio-mix-name { display: grid; min-width: 0; }
+.audio-mix-name b { color: color-mix(in srgb, var(--muted) 60%, var(--text)); font: 600 var(--fs-md) var(--f-serif); }
+.audio-mix-name small { overflow: hidden; color: color-mix(in srgb, var(--bg) 35%, var(--muted)); font-size: var(--fs-xs); white-space: nowrap; text-overflow: ellipsis; }
+.audio-mix-name small.audio-mix-status { color: color-mix(in srgb, var(--text2) 55%, var(--acc2)); }
+.audio-mix-name small.audio-mix-status.failed { color: #d98a6a; }
+.audio-mix-switch { display: inline-flex; align-items: center; gap: 7px; padding: 4px 6px; border: 0; border-radius: 6px; background: transparent; color: color-mix(in srgb, var(--muted) 70%, var(--text)); font: 600 var(--fs-xs) var(--f-ui); cursor: pointer; }
+.audio-mix-switch:hover { background: rgba(255,255,255,.04); }
+.audio-mix-switch:focus-visible, .audio-mix-preview:focus-visible { outline: 2px solid var(--acc2); outline-offset: 2px; }
+.audio-mix-switch > i { position: relative; width: 31px; height: 17px; border-radius: 9px; background: color-mix(in srgb, var(--well) 75%, var(--muted)); transition: .2s; }
+.audio-mix-switch > i u { position: absolute; left: 3px; top: 3px; width: 11px; height: 11px; border-radius: 50%; background: color-mix(in srgb, var(--rail-bg) 25%, var(--muted)); transition: .2s; }
+.audio-mix-switch > i.on { background: color-mix(in srgb, var(--well) 55%, var(--acc)); }
+.audio-mix-switch > i.on u { left: 17px; background: color-mix(in srgb, var(--text) 10%, var(--acc)); }
+.audio-mix-controls { display: grid; grid-template-columns: minmax(0,1fr) 40px auto; align-items: center; gap: 9px; padding-left: 37px; }
+.audio-mix-controls input { width: 100%; accent-color: #a46d37; cursor: pointer; }
+.audio-mix-channel.muted .audio-mix-controls input { accent-color: color-mix(in srgb, var(--muted) 70%, #a46d37); }
+.audio-mix-controls output { color: #b88a56; font: 700 var(--fs-sm) var(--f-ui); font-variant-numeric: tabular-nums; text-align: right; }
+.audio-mix-channel.muted .audio-mix-controls output { color: color-mix(in srgb, var(--muted) 80%, #b88a56); }
+.audio-mix-preview { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border: 1px solid color-mix(in srgb, var(--acc) 30%, var(--line)); border-radius: 5px; background: color-mix(in srgb, var(--panel-soft) 80%, var(--acc) 6%); color: color-mix(in srgb, var(--text) 75%, var(--acc2)); font: 600 var(--fs-xs) var(--f-ui); cursor: pointer; white-space: nowrap; }
+.audio-mix-preview:hover:not(:disabled) { border-color: color-mix(in srgb, var(--acc) 60%, var(--line)); color: #f3e3c7; }
+.audio-mix-preview:disabled { opacity: .6; cursor: progress; }
+
+/* В настройках ручки стоят внутри прежней рамки «Звук и музыка». */
+.atmosphere-settings .audio-mix-channel:first-child { border-top: 0; }
+
+/* Низкое окно (ноутбук, окно в пол-экрана): под мини-картой места нет, а
+   нижняя панель и хроника — то, что нельзя закрыть. Плашка сжимается
+   (без пояснения, «Готово» — в заголовке) и встаёт в верх поля правее
+   столбца фигурок отряда и под кнопками вида. Она закрывает заголовок и цель
+   сцены на поле — оба повторены в хронике справа. Слой оверлеев сдвинут на
+   ширину развёрнутого меню, поэтому привязка — к окну, от узкой ленты меню. */
+@media (max-height: 1059px), (max-width: 1100px) {
+  .audio-mixer-intro {
+    position: fixed;
+    top: calc(var(--status) + 52px);
+    right: auto;
+    left: calc(var(--rail-w, 84px) + 100px);
+    width: min(400px, calc(100vw - var(--rail-w, 84px) - 112px - var(--server-column, 320px)));
+    max-height: calc(100vh - var(--status) - 60px - var(--hud-rail-h, 214px));
+    grid-template-columns: minmax(0,1fr) auto;
+    gap: 6px 10px;
+    padding: 10px 14px 8px;
+  }
+  .audio-mixer-intro > header { grid-column: 1; grid-row: 1; }
+  .audio-mixer-intro > footer { grid-column: 2; grid-row: 1; align-self: center; }
+  .audio-mixer-intro > p { display: none; }
+  .audio-mixer-intro .audio-mix-controls-group { grid-column: 1 / -1; grid-row: 2; }
+  .audio-mixer-intro .audio-mix-channel { padding: 6px 0 5px; gap: 4px; }
+  .audio-mixer-intro .audio-mix-name small:not(.audio-mix-status) { display: none; }
+  .audio-mixer-done { min-width: 0; min-height: 30px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .audio-mixer-intro { animation: none; }
+}

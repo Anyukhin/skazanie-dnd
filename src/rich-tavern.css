@@ -155,7 +155,7 @@
 .party-button, .party-hero-actions button, .travel-button, .quest-abandon-button, .admin-save,
 .admin-card-head button, .inventory-toolbar button, .item-actions button, .character-actions-bar button,
 .combat-lab-page button:not(.board-cell):not(.combat-lab-modes button), .world-map-location-inspector .city-overview-open,
-.settings-card button:not(.setting-row):not(.ui-scale-value):not(.role-button), .world-map-tools button {
+.settings-card button:not(.setting-row):not(.ui-scale-value):not(.role-button):not(.audio-mix-switch), .world-map-tools button {
   border: 1px solid var(--rt-line);
   border-radius: 4px;
   background: linear-gradient(180deg, color-mix(in srgb, var(--raise) 80%, var(--acc) 20%), var(--panel));
