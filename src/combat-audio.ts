@@ -1,7 +1,8 @@
 import { attackOutcome, attackVisualStyleForActor, strikeImpactProgress, strikeLaunchProgress, strikeUsesProjectile, type AttackActorVisual, type AttackOutcome, type AttackVisualStyle, type CombatAnimationCue, type SpellAnimationCue } from './combat-animation'
-import { spellEffectPalette, type MagicSchool, type SpellSoundFamily } from './spell-effects'
+import { spellEffectPalette, spellIdFromEffect, type MagicSchool, type SpellSoundFamily } from './spell-effects'
 import { actionAudioFamily, actionAudioKeyCandidates, moveStepAudioPlan, type ActionAudioFamily } from './action-audio'
 import type { BoardPoint } from './combat-animation'
+import { spellAudioFamilyKindKey, spellAudioProfileKey, spellAudioSignature } from './spell-audio'
 
 export type CombatAudioPhase = 'start' | 'launch' | 'contact' | 'complete'
 
@@ -25,7 +26,10 @@ export type CombatAudioProfile = {
 export type CombatAudioClip = {
   url: string
   durationMs?: number
+  /** Источник записи; у склейки — источник с условием атрибуции, если он есть. */
   sourceId?: string
+  /** Все источники склейки нескольких записей (`docs/audio-combat-sources.md`). */
+  sourceIds?: readonly string[]
 }
 
 export type CombatAudioStructuredManifest = {
@@ -212,8 +216,10 @@ const MIN_SPATIAL_GAIN = .5
 const DUCK_DEPTH: Readonly<Record<string, number>> = Object.freeze({ impact: .35, critical: .5, blocked: .3, death: ACTION_DUCK_DEPTH.death ?? 0 })
 
 /**
- * Профили намеренно конечны: десятки карт заклинаний делят записанный звук по
- * семейству и фазе, а не получают по отдельному файлу. `soundFamily` — общий
+ * Профили намеренно конечны: сотни карт заклинаний делят записанный звук по
+ * семейству, виду показа и фазе (`spell:<семья>:<вид>`, затем
+ * `spell:<семья>`); свой профиль `spell-id:<id>` есть только у заклинаний со
+ * своим образцовым эффектом (`src/spell-audio.ts`). `soundFamily` — общий
  * контракт с визуальным renderer; earth/wind/water/swarm/weapon не сводятся к
  * utility.
  */
@@ -294,21 +300,34 @@ export const COMBAT_AUDIO_SCHOOL_FAMILIES: Readonly<Record<MagicSchool, SpellSou
   transmutation: 'transmutation',
 })
 
+/**
+ * Свой профиль заклинания — только там, где у него свой эффект: тот же вид
+ * такта и без подмены стихии (`visualFamily`: выбранная стихия звучит
+ * семейством этой стихии, а не материалом образца).
+ */
+function spellSignatureCandidates(cue: SpellAnimationCue): string[] {
+  if (cue.visualFamily || !spellAudioSignature(cue)) return []
+  return [spellAudioProfileKey(spellIdFromEffect(cue.spellId))]
+}
+
 function spellSoundFamilyCandidates(cue: SpellAnimationCue): string[] {
   const damageType = 'damageType' in cue ? cue.damageType : undefined
+  // Пустой вид урона не передаётся: иначе он затирает вид урона из каталога, и
+  // звук расходится с картинкой (`chromatic-orb` без выбора звучал кислотой).
   const hints = {
     school: cue.school,
-    damageType,
+    ...(damageType ? { damageType } : {}),
     ...(cue.visualFamily ? { visualFamily: cue.visualFamily } : {}),
   } as Parameters<typeof spellEffectPalette>[1]
   const palette = spellEffectPalette(cue.spellId, {
     ...hints,
   })
-  // Известная семья — ровно один профиль: пустая фаза (например, `silence`)
-  // обязана остаться тишиной, а не провалиться в соседний профиль.
-  if (palette.soundFamily) return [`spell:${palette.soundFamily}`]
+  const own = spellSignatureCandidates(cue)
+  // Известная семья не проваливается в соседнюю: вид показа лишь уточняет её,
+  // а фаза из `silentPhases` (например, у `silence`) обрывает поиск тишиной.
+  if (palette.soundFamily) return [...own, spellAudioFamilyKindKey(palette.soundFamily, cue.kind), `spell:${palette.soundFamily}`]
   const bySchool = COMBAT_AUDIO_SCHOOL_FAMILIES[cue.school]
-  return [...(bySchool ? [`spell:${bySchool}`] : []), 'spell:school', 'spell:utility']
+  return [...own, ...(bySchool ? [`spell:${bySchool}`] : []), 'spell:school', 'spell:utility']
 }
 
 function profileCandidates(cue: CombatAnimationCue, actor?: AttackActorVisual | null): string[] {
@@ -351,6 +370,11 @@ function phaseClipIds(profile: Readonly<Record<string, string | readonly string[
   return Array.isArray(value) ? value.filter((clipId) => typeof clipId === 'string' && clipId) : typeof value === 'string' && value ? [value] : []
 }
 
+/** Фаза объявлена намеренной тишиной профиля: дальше по цепочке не искать. */
+function phaseIsSilent(profile: Readonly<Record<string, string | readonly string[]>>, phase: string): boolean {
+  return phaseClipIds(profile, 'silentPhases').includes(phase)
+}
+
 function profileClipIds(
   manifest: CombatAudioManifest,
   keys: readonly string[],
@@ -362,6 +386,7 @@ function profileClipIds(
     for (const phase of phases) {
       const clipIds = phaseClipIds(profile, phase)
       if (clipIds.length) return { key, clipIds, soundPhase: phase }
+      if (phaseIsSilent(profile, phase)) return { key, clipIds: [], soundPhase: phase }
     }
   }
   return { key: keys[0] ?? 'combat:unknown', clipIds: [], soundPhase: phases[0] ?? 'impact' }
@@ -657,7 +682,25 @@ export function resolveCombatAudioPlan(
   })
 }
 
-function phasePlan(cue: CombatAnimationCue): Array<{ phase: CombatAudioPhase; progress: number }> {
+type PhasePlanEntry = {
+  phase: CombatAudioPhase
+  progress: number
+  /**
+   * Доля такта, до которой звучит подготовка или полёт образцового эффекта:
+   * до удара, а без удара — полным хвостом. Без поля окно — до следующей фазы.
+   */
+  holdUntil?: number
+}
+
+function phasePlan(cue: CombatAnimationCue): PhasePlanEntry[] {
+  const signature = isSpellCue(cue) ? spellAudioSignature(cue) : null
+  if (signature) {
+    return signature.steps.map(({ phase, progress }) => {
+      if (phase === 'contact' || phase === 'complete') return { phase, progress }
+      const contact = signature.steps.find((step) => step.phase === 'contact' && step.progress > progress)
+      return { phase, progress, holdUntil: contact ? contact.progress : Number.POSITIVE_INFINITY }
+    })
+  }
   if (cue.kind === 'strike') {
     const plan: Array<{ phase: CombatAudioPhase; progress: number }> = [{ phase: 'start', progress: 0 }]
     if (strikeUsesProjectile(cue)) {
@@ -685,11 +728,17 @@ function phasePlan(cue: CombatAnimationCue): Array<{ phase: CombatAudioPhase; pr
 function phaseWindowMs(
   cue: CombatAnimationCue,
   index: number,
-  plan: readonly { phase: CombatAudioPhase; progress: number }[],
+  plan: readonly PhasePlanEntry[],
 ): number {
   const current = plan[index]
   if (!current || current.phase === 'contact' || current.phase === 'complete') return MAX_AUDIO_TAIL_MS
   const durationMs = Math.max(1, Number(cue.durationMs) || 0)
+  if (current.holdUntil !== undefined) {
+    // Подготовка образца звучит под полётом до удара: замах и выпуск — слои
+    // одного движения. Короткое окно не обрывает запись раньше 120 мс.
+    const holdMs = (current.holdUntil - current.progress) * durationMs
+    return Math.max(PHASE_MIN_WINDOW_MS, Math.min(MAX_AUDIO_TAIL_MS, holdMs))
+  }
   const next = plan[index + 1]
   if (!next) return MAX_AUDIO_TAIL_MS
   const deltaMs = (next.progress - current.progress) * durationMs

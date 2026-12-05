@@ -58,6 +58,8 @@ const STORY_FRESCO_ATLAS_URL = '/assets/maps/story/astohan-cliffs-frescoes-v1.we
 
 export type Board3DOptions = {
   lighting?: boolean
+  /** Двери, чья створка сейчас поворачивается: собираются подвижным узлом. */
+  liveDoors?: ReadonlySet<string>
   /** Окрестности за краем карты (`board3d-surroundings.ts`); по умолчанию включены. */
   surroundings?: boolean
   backdropStyle?: BoardBackdropStyle
@@ -438,7 +440,7 @@ function addFallbackLibraryPortal(resources: OwnedResources, map: TacticalMap, p
   parent.add(group)
 }
 
-function addEdgeScene(resources: OwnedResources, map: TacticalMap, parent: THREE.Group, palette: BoardPalette, detail: LandscapeDetail = 'reduced') {
+function addEdgeScene(resources: OwnedResources, map: TacticalMap, parent: THREE.Group, palette: BoardPalette, detail: LandscapeDetail = 'reduced', liveDoors?: ReadonlySet<string>) {
   // На «Экономном» стена — гладкий блок цвета кладки, без отдельных камней.
   const dressed = detail !== 'minimal'
   const wallPieces: EdgePiece[] = []
@@ -622,7 +624,23 @@ function addEdgeScene(resources: OwnedResources, map: TacticalMap, parent: THREE
       : new THREE.BoxGeometry(0.035, 0.035, 0.64)
     mesh(resources, doorTrimGroup, `door-trim:${edge.x},${edge.y},${edge.dir}`, trimLintel, trimMaterial, [baseX, floorY + BOARD3D_WALL_HEIGHT - 0.08, baseZ])
 
-    if (state === 'open') {
+    if (edge.doorId && liveDoors?.has(edge.doorId) && state !== 'broken') {
+      // Створка в движении (`src/scene-swings.ts`): та же закрытая створка,
+      // подвешенная на петле у края проёма; доска поворачивает
+      // `door-swing-leaf` от 0 к `openYaw` и обратно.
+      const pivot = new THREE.Group()
+      pivot.name = `door-swing:${edge.doorId}`
+      pivot.position.set(horizontal ? edge.x + 0.22 : baseX, floorY, horizontal ? baseZ : edge.y + 0.22)
+      const swing = new THREE.Group()
+      swing.name = 'door-swing-leaf'
+      const openYaw = horizontal ? -Math.PI / 2 : Math.PI / 2
+      swing.userData = { animated: true, openYaw }
+      swing.rotation.y = state === 'open' ? openYaw : 0
+      pivot.add(swing)
+      const closedLeaf = horizontal ? new THREE.BoxGeometry(0.58, leafHeight, 0.1) : new THREE.BoxGeometry(0.1, leafHeight, 0.58)
+      mesh(resources, swing, `door-leaf:${edge.x},${edge.y},${edge.dir}:live`, closedLeaf, leafMaterial, horizontal ? [0.28, leafHeight / 2, 0] : [0, leafHeight / 2, 0.28])
+      doorGroup.add(pivot)
+    } else if (state === 'open') {
       // Петля стоит на краю проёма: створка уходит в соседнюю клетку и оставляет
       // середину прохода свободной.
       const openLeaf = edge.dir === 'e' ? new THREE.BoxGeometry(0.52, leafHeight, 0.09) : new THREE.BoxGeometry(0.09, leafHeight, 0.52)
@@ -1234,7 +1252,7 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
       })
     }
   }
-  const styledEdgeOptions = { wallHeight: BOARD3D_WALL_HEIGHT, thickness: BOARD3D_WALL_THICKNESS, stoneCourses: landscapeDetail !== 'minimal', structuralAssets: structuralAssets as PropModelAssets | null, onTexture: roofTextureReady }
+  const styledEdgeOptions = { liveDoors: options.liveDoors, wallHeight: BOARD3D_WALL_HEIGHT, thickness: BOARD3D_WALL_THICKNESS, stoneCourses: landscapeDetail !== 'minimal', structuralAssets: structuralAssets as PropModelAssets | null, onTexture: roofTextureReady }
   const styledWallLayer = (pack: GraphicsStylePack) => {
     const layer = buildStyledEdges(map, pack, styledEdgeOptions)
     wallWindows(layer.group)
@@ -1244,7 +1262,7 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
     styledEdges = styledWallLayer(initialPack)
     group.add(styledEdges.group)
   } else {
-    addEdgeScene(resources, map, edgeLayer, palette, options.landscapeDetail ?? 'reduced')
+    addEdgeScene(resources, map, edgeLayer, palette, options.landscapeDetail ?? 'reduced', options.liveDoors)
     wallWindows(edgeLayer)
     group.add(edgeLayer)
   }

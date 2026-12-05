@@ -42,7 +42,9 @@ function map(hidden = []) {
 const actors = [{ id: 'mage', x: 1, y: 6 }, { id: 'target', x: 6, y: 6 }]
 const authored = (effect) => effect?.group.userData.astohanPrimary === true
 // Образцовый эффект (src/spell-showcase-3d.ts): свой вид целиком, как у «Огненного шара».
-const showcase = (effect) => effect?.group.userData.showcase
+// Семейный эффект (src/spell-showcase-families.ts) — тот же приём и те же правила.
+const showcase = (effect) => effect?.group.userData.showcase ?? effect?.group.userData.family
+const family = (effect) => effect?.group.userData.family
 const assertAuthoredVolume = (effect, label) => {
   assert.ok(effect, label)
   effect.update(.6)
@@ -85,6 +87,19 @@ test('generic mobility spell сохраняет короткую дугу и о�
   const effect = createSpellEffect3D({ id: 'spider-climb', kind: 'channel', actorId: 'mage', targetId: 'target', targetIds: ['target'],
     spellId: 'spider-climb', school: 'transmutation', channelType: 'cast', durationMs: 500, motion: 'reduced' }, actors, board)
   assert.ok(effect)
+  if (family(effect)) {
+    // Без особой формы движение — семейство «усиление»: витки движутся, эффект не замирает.
+    assert.equal(effect.group.userData.form, 'empower')
+    const frame = (progress) => {
+      effect.update(progress)
+      const values = []
+      effect.group.traverse((object) => { if (object.isInstancedMesh && object.visible) values.push(...object.instanceMatrix.array) })
+      return values
+    }
+    assert.notDeepEqual(frame(.2), frame(.7), 'generic mobility не должен замерзать вместе с особыми вариантами')
+    effect.dispose()
+    return
+  }
   const snapshot = (progress) => {
     effect.update(progress)
     const objects = []
@@ -116,6 +131,9 @@ test('мобильность в 3D получает контрастный ко�
       spellId, school: 'transmutation', channelType: 'cast', durationMs: 500 }
     const effect = createSpellEffect3D(cue, actors, board)
     assert.ok(effect)
+    // «Ускорение» — одно из сорока авторских: прежний вид был штампом, теперь
+    // это семейный эффект (усиление), его проверяет test/spell-showcase-families.test.mjs.
+    if (family(effect)) { effect.dispose(); continue }
     effect.update(.62)
     const mobilityObjects = []
     effect.group.traverse((object) => {
@@ -300,7 +318,14 @@ test('3D chain lightning branches each secondary from the primary endpoint', asy
     spellId: 'chain-lightning', school: 'evocation', chain: true, durationMs: 560, detail: 'minimal',
   }, chainActors, board)
   assert.ok(chain)
-  if (authored(chain)) {
+  if (family(chain)) {
+    // Семейный луч ветвит вторичные цели от первой, как и прежний путь.
+    assert.deepEqual(chain.group.userData.segments, [
+      [[1.5, 1.5], [4.5, 1.5]],
+      [[4.5, 1.5], [2.5, 4.5]],
+      [[4.5, 1.5], [6.5, 4.5]],
+    ])
+  } else if (authored(chain)) {
     assertAuthoredVolume(chain, 'chain-lightning')
   } else {
     chain.update(1)
@@ -610,8 +635,11 @@ test('visualVariant даёт собственную 3D-форму, фазы и c
   }, actors, board)
   assert.ok(cancellation && protection)
   cancellation.update(.5); protection.update(.5)
-  assert.equal(cancellation.group.children.some((child) => child.geometry?.type === 'SphereGeometry'), false, 'cancellation must not retain shield dome')
-  if (authored(protection)) {
+  if (family(cancellation)) assert.equal(cancellation.group.userData.form, 'glyph', 'отмена магии — знак, а не щит')
+  else assert.equal(cancellation.group.children.some((child) => child.geometry?.type === 'SphereGeometry'), false, 'cancellation must not retain shield dome')
+  if (family(protection)) {
+    assert.equal(protection.group.userData.form, 'ward', 'обычная защита — оберег')
+  } else if (authored(protection)) {
     assertAuthoredVolume(protection, 'ordinary protection')
   } else {
     assert.equal(protection.group.children.some((child) => child.geometry?.type === 'SphereGeometry'), true, 'ordinary protection keeps its dome')
@@ -644,6 +672,18 @@ test('lightning beam использует ломаные world-width сегме�
     from: { x: 1, y: 6 }, points: [{ x: 6, y: 6 }, { x: 8, y: 6 }], chain: true, durationMs: 560, detail: 'full',
   }, chainActors, board)
   assert.ok(effect)
+  if (family(effect)) {
+    // Семейный луч молнии: два отрезка цепи из ломаных звеньев, ресурсы освобождаются.
+    assert.equal(effect.group.userData.segments.length, 2)
+    effect.update(.62)
+    assert.ok(effect.group.children.some((child) => child.isInstancedMesh && child.geometry?.type === 'CylinderGeometry' && child.visible), 'у молнии видны звенья')
+    const familyResources = new Set(effect.group.children.flatMap((child) => [child.geometry, child.material]).filter(Boolean))
+    let released = 0
+    familyResources.forEach((resource) => resource.addEventListener('dispose', () => released++))
+    effect.dispose()
+    assert.equal(released, familyResources.size)
+    return
+  }
   effect.update(.62)
   assert.ok(effect.group.children.some((child) => child.type === 'Mesh' && child.geometry?.type === 'CylinderGeometry' && child.visible), 'lightning должен иметь объёмный blue core')
   effect.update(.9)
@@ -913,7 +953,10 @@ test('снаряды распределяются по всем целям, а �
   assert.ok(splash)
   const projectileRoots = (effect) => effect.group.children.filter((root) =>
     root.children.some((child) => child.geometry?.type === 'TorusGeometry'))
-  if (authored(splash)) {
+  if (family(splash)) {
+    assert.equal(splash.group.userData.shots, 2, 'по снаряду на цель')
+    splash.dispose()
+  } else if (authored(splash)) {
     assertAuthoredVolume(splash, 'acid-splash')
     splash.dispose()
   } else {

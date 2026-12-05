@@ -1,5 +1,6 @@
 import { normalizePublicLoadout } from '../server/equipment-visuals.mjs'
 import type { AreaGeometryVersion, BattleEvent, GameEvent, PublicLoadout } from './types'
+import { moveDurationMs, moveRoutePoints } from './move-steps'
 import { spellEffectPalette, spellIdFromEffect, spellVisualProfile, systemPrefersReducedMotion, type MagicSchool, type SpellEffectDetail, type SpellEffectFamily } from './spell-effects'
 
 export type BoardPoint = { x: number; y: number }
@@ -287,9 +288,6 @@ export const COMBAT_ANIMATION_QUEUE_LIMIT = 20
 export const COMBAT_ANIMATION_BATCH_BUDGET_MS = 5_000
 
 const BASE_DURATIONS = {
-  moveMin: 320,
-  moveMax: 2_000,
-  moveMsPerCell: 170,
   strike: 720,
   impact: 460,
   death: 900,
@@ -825,9 +823,12 @@ function conditionLabel(condition: string) {
     ?? condition.split('-').filter(Boolean).map((part) => part.charAt(0).toLocaleUpperCase('ru') + part.slice(1)).join(' ')
 }
 
-/** Шаг идёт со скоростью, а не за фиксированное время: длинный путь — дольше. */
-function moveDuration(pathLength: number) {
-  return Math.min(BASE_DURATIONS.moveMax, Math.max(BASE_DURATIONS.moveMin, pathLength * BASE_DURATIONS.moveMsPerCell))
+/**
+ * Шаг идёт со скоростью, а не за фиксированное время: длинный путь — дольше,
+ * но каждая клетка в нём короче (`moveDurationMs`, `src/move-steps.ts`).
+ */
+function moveDuration(path: readonly BoardPoint[], from: BoardPoint, to: BoardPoint) {
+  return moveDurationMs(moveRoutePoints({ from, to, path }).length - 1)
 }
 
 type BattleLogVisualFields = {
@@ -1066,7 +1067,7 @@ export function combatAnimationCuesFromEvents(
         from,
         to,
         path: resolvedPath,
-        durationMs: moveDuration(resolvedPath.length),
+        durationMs: moveDuration(resolvedPath, from, to),
       })
       continue
     }
@@ -1394,7 +1395,7 @@ export function combatAnimationCuesFromBattleLog(
         from: event.from,
         to: event.to,
         path,
-        durationMs: moveDuration(path.length),
+        durationMs: moveDuration(path, event.from, event.to),
       })
       continue
     }

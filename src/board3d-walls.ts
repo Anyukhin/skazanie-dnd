@@ -521,6 +521,13 @@ export type StyledEdgeOptions = {
   onTexture?: () => void
   /** Подмена загрузчика в тестах. */
   loadTexture?: WallTextureLoader
+  /**
+   * Двери, чья створка сейчас поворачивается (`src/scene-swings.ts`). Их
+   * створка собирается отдельным узлом `door-swing:<id>` с петлёй в начале
+   * координат, и доска поворачивает его; остальные двери — в общих
+   * экземплярных мешах, как прежде.
+   */
+  liveDoors?: ReadonlySet<string>
 }
 
 /**
@@ -569,6 +576,7 @@ export function buildStyledEdges(map: TacticalMap, pack: GraphicsStylePack, opti
     return material
   }
   const leafGeometry = new Set<THREE.BufferGeometry>()
+  const liveLeaves = new Map<string, { pivot: THREE.Group; swing: THREE.Group }>()
   const structuralGroup = new THREE.Group()
   structuralGroup.name = 'structural-edges'
   const stoneCourseGroup = new THREE.Group()
@@ -774,21 +782,36 @@ export function buildStyledEdges(map: TacticalMap, pack: GraphicsStylePack, opti
     for (const side of [-1, 1]) box(frame, 'timber', [side * .28, H / 2, 0], [.1, H, T + .04], TIMBER, undefined, false, 'doors')
     box(frame, 'timber', [0, H - .05, 0], [.66, .1, T + .05], TIMBER, undefined, false, 'doors')
     const leafHeight = H - .13
-    const leaf = (matrix: THREE.Matrix4, part: [number, number, number], size: [number, number, number], look: string, color: string | THREE.Color, rotation?: [number, number, number], swap = false) => {
-      add('box', look, matrix.clone().multiply(local(part, size, rotation)), color, swap, 'doors')
+    const leaf = (matrix: THREE.Matrix4, part: [number, number, number], size: [number, number, number], look: string, color: string | THREE.Color, rotation?: [number, number, number], swap = false, target = 'doors') => {
+      add('box', look, matrix.clone().multiply(local(part, size, rotation)), color, swap, target)
     }
-    const leafPieces = (matrix: THREE.Matrix4, locked: boolean) => {
+    const leafPieces = (matrix: THREE.Matrix4, locked: boolean, target = 'doors') => {
       for (let index = 0; index < 4; index += 1) {
         const shade = .86 + cellNoise(seed, index, 9) * .2
-        leaf(matrix, [-.1875 + index * .125, leafHeight / 2, 0], [.12, leafHeight - (index % 2) * .012, .06], 'planks', new THREE.Color(shade, shade, shade), undefined, true)
+        leaf(matrix, [-.1875 + index * .125, leafHeight / 2, 0], [.12, leafHeight - (index % 2) * .012, .06], 'planks', new THREE.Color(shade, shade, shade), undefined, true, target)
       }
-      for (const y of [.17, leafHeight - .17]) leaf(matrix, [0, y, 0], [.5, .045, .075], 'iron', IRON)
+      for (const y of [.17, leafHeight - .17]) leaf(matrix, [0, y, 0], [.5, .045, .075], 'iron', IRON, undefined, false, target)
       for (const side of [-1, 1]) {
-        add('ring', 'iron', matrix.clone().multiply(local([.15, leafHeight * .48, side * .05], [.034, .034, .034])), IRON, false, 'doors')
-        if (locked) leaf(matrix, [.15, leafHeight * .48 - .075, side * .05], [.06, .07, .03], 'iron', '#8a6a3a')
+        add('ring', 'iron', matrix.clone().multiply(local([.15, leafHeight * .48, side * .05], [.034, .034, .034])), IRON, false, target)
+        if (locked) leaf(matrix, [.15, leafHeight * .48 - .075, side * .05], [.06, .07, .03], 'iron', '#8a6a3a', undefined, false, target)
       }
     }
-    if (state === 'open') {
+    if (edge.doorId && options.liveDoors?.has(edge.doorId) && state !== 'broken') {
+      // Створка в движении: петля — в начале координат узла, доска
+      // поворачивает `door-swing-leaf` от закрытой (0) к `openYaw`.
+      const openSign = edge.dir === 's' ? 1 : -1
+      const target = `door-live:${edge.doorId}`
+      leafPieces(new THREE.Matrix4().makeTranslation(.25, 0, 0), state === 'locked', target)
+      const pivot = new THREE.Group()
+      pivot.name = `door-swing:${edge.doorId}`
+      pivot.applyMatrix4(frame.clone().multiply(new THREE.Matrix4().makeTranslation(-.25, 0, 0)))
+      const swing = new THREE.Group()
+      swing.name = 'door-swing-leaf'
+      swing.userData = { animated: true, openYaw: -openSign * Math.PI / 2 }
+      swing.rotation.y = state === 'open' ? -openSign * Math.PI / 2 : 0
+      pivot.add(swing)
+      liveLeaves.set(target, { pivot, swing })
+    } else if (state === 'open') {
       // Петля у края проёма: створка уходит в соседнюю клетку (+x или +z),
       // середина прохода свободна.
       const openSign = edge.dir === 's' ? 1 : -1
@@ -839,8 +862,11 @@ export function buildStyledEdges(map: TacticalMap, pack: GraphicsStylePack, opti
     mesh.receiveShadow = true
     mesh.computeBoundingSphere()
     instances += bucket.items.length
+    const live = key.startsWith('door-live:') ? liveLeaves.get(key.slice(0, key.indexOf('|'))) : undefined
+    if (live) { live.swing.add(mesh); continue }
     ;(key.startsWith('doors|') ? doorsGroup : key.startsWith('stone-course|') ? stoneCourseGroup : key.startsWith('library-portal|') ? libraryPortalGroup : wallsGroup).add(mesh)
   }
+  for (const { pivot } of liveLeaves.values()) doorsGroup.add(pivot)
   if (wallsGroup.children.length) group.add(wallsGroup)
   if (doorsGroup.children.length) group.add(doorsGroup)
   if (stoneCourseGroup.children.length) group.add(stoneCourseGroup)

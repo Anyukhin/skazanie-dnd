@@ -4653,7 +4653,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
           «исследование», а колоды и плитки не рендерились вовсе: игрок не видел, чем
           вообще владеет герой, пока не бросит инициативу. Место под панель в сетке
           зарезервировано всегда, поэтому показывать арсенал ничего не стоит. */}
-      <section className={`tactical-control combat-hotbar ${combatActive ? '' : 'out-of-combat'}`} aria-label={combatActive ? `Панель боевых действий: ${activeName}` : `Панель действий вне боя: ${activeName}`}>
+      <section className={`tactical-control combat-hotbar ${combatActive ? '' : 'out-of-combat'}`} data-busy={tacticalBusy ? 'true' : undefined} aria-busy={tacticalBusy || undefined} aria-label={combatActive ? `Панель боевых действий: ${activeName}` : `Панель действий вне боя: ${activeName}`}>
         <div className="hotbar-main">
           {/* Кнопки хода живут внутри карточки действий, прижатые к её правому
               краю: они завершают тот же выбор, что и плитки, а отдельной колонкой

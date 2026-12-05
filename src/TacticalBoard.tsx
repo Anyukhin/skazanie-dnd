@@ -26,15 +26,19 @@ import {
 import type { PersistentSpellEffect } from './spell-effects'
 import { spellActorsForAnimationFrame } from './astohan-spell-frame'
 import {
+  BOARD_LID_SWING_MS,
   DOOR_SWING_MS,
   ambientFrameWanted,
   drawAmbientEffects,
   hasAmbientMotion,
   type BoardDoorSwing,
+  type BoardLidSwing,
 } from './board-ambient'
+import { doorSwingChanges, lidSwingChanges, propHasLid, stateSnapshot } from './scene-swings'
 import { LEGACY_CATALOG_REVISION, loadPropModelCatalog, type PropModelCatalog } from './prop-model-catalog'
 import { DETAIL_ASSET_ROOT, DETAIL_PROP_ATLAS_MANIFEST } from './detail-props'
 import { actorPresentationCenter, boardCameraKey } from './tactical-ui'
+import { cameraFollowAllowed, catchUpDurationMs, followShift, moveRoutePoints, moveStepFrame } from './move-steps'
 import { moveDifficultPath, moveReachFill, moveReachOutline, moveRoutePath, type BoardMovePreview } from './move-preview'
 import { cellAt, revealedAt } from './tactical-map-client'
 import { combatAudioSpatialFromScreen, type CombatAudio } from './combat-audio'
@@ -966,9 +970,40 @@ function TacticalBoard2D({
     return () => document.removeEventListener('visibilitychange', onVisibilityChange)
   }, [skipAnimations])
 
+  /*
+   * Камера за идущим: если маршрут уходит за край поля, поле плавно
+   * переезжает, чтобы путь был виден. Игрок, который только что сам тянул
+   * или приближал карту, камеру сохраняет (`cameraFollowAllowed`).
+   */
+  const lastUserPanAt = useRef<number | null>(null)
+  const followWalker = (route: readonly BoardPoint[]) => {
+    if (!cameraFollowAllowed(performance.now(), lastUserPanAt.current, drag.current != null)) return
+    const frame = frameRef.current
+    const scroll = frame?.closest('.map-scroll') as HTMLElement | null | undefined
+    const viewport = scroll?.parentElement
+    if (!frame || !scroll || !viewport) return
+    const rect = frame.getBoundingClientRect()
+    const view = viewport.getBoundingClientRect()
+    if (!rect.width || !rect.height) return
+    const points = route.map((point) => ({
+      x: rect.left + (point.x + .5) * rect.width / Math.max(1, columns),
+      y: rect.top + (point.y + .5) * rect.height / Math.max(1, rows),
+    }))
+    const shift = followShift(view, points)
+    if (!shift) return
+    // Переезд дольше обычного перехода поля: камера ведёт, а не прыгает.
+    scroll.style.transition = 'transform .45s cubic-bezier(.25,.6,.35,1)'
+    window.setTimeout(() => { scroll.style.transition = '' }, 480)
+    setPan((current) => ({ x: current.x + shift.dx, y: current.y + shift.dy }))
+  }
+
   useEffect(() => {
     if (activeAnimation || !animationQueue.length) return
-    const [next, ...rest] = animationQueue
+    const [queued, ...rest] = animationQueue
+    // Автоход нескольких врагов не копится очередью: длинный хвост догоняет
+    // игру ускорением следующей реплики, звук получает ту же длительность.
+    const backlogMs = rest.reduce((sum, cue) => sum + Math.max(0, cue.durationMs), 0)
+    const next = { ...queued, durationMs: catchUpDurationMs(queued.durationMs, backlogMs) } as CombatAnimationCue
     const audioActor = next.kind === 'strike'
       ? animationActorsRef.current.find((actor) => actor.id === next.actorId)
       : undefined
@@ -976,11 +1011,10 @@ function TacticalBoard2D({
     combatAudio?.schedule(audioCue, audioActor ? { actor: audioActor } : undefined)
     if (audioCue.kind === 'move' && map) {
       // Шаг — на каждую клетку маршрута, материалом клетки, куда ступают.
-      // Кривая та же, что у рисунка хода ниже (ease-out cubic), панорама — по
-      // месту клетки в окне браузера в момент шага.
+      // Время клетки ровное, как у рисунка хода ниже (`moveStepFrame`):
+      // середина перехода — момент шага. Панорама — по месту клетки в окне.
       combatAudio?.scheduleSteps(audioCue, {
         keyAt: (point) => stepAudioKeyForCell(cellAt(map, point.x, point.y)),
-        easing: (progress) => 1 - Math.pow(1 - progress, 3),
         spatialAt: (point) => {
           const rect = canvasRef.current?.getBoundingClientRect()
           if (!rect || !rect.width || !rect.height || typeof window === 'undefined') return null
@@ -993,6 +1027,7 @@ function TacticalBoard2D({
         },
       })
     }
+    if (next.kind === 'move' && next.motion !== 'reduced' && animationsEnabled !== false) followWalker(moveRoutePoints(next))
     setAnimationQueue(rest)
     setActiveAnimation(next)
   }, [activeAnimation, animationQueue, combatAudio, map, columns, rows])
@@ -1225,19 +1260,28 @@ function TacticalBoard2D({
           }
         }
       } else if (activeAnimation.kind === 'move') {
-        const route = [activeAnimation.from, ...activeAnimation.path]
-        const travel = eased * Math.max(1, route.length - 1)
-        const index = Math.min(route.length - 2, Math.floor(travel))
-        const local = Math.min(1, travel - index)
-        const from = route[Math.max(0, index)] ?? activeAnimation.from
-        const to = route[Math.min(route.length - 1, index + 1)] ?? activeAnimation.to
-        const position = {
-          x: from.x + (to.x - from.x) * local,
-          y: from.y + (to.y - from.y) * local,
-        }
+        // Клетка за клеткой по подтверждённому маршруту, с толчком и подъёмом
+        // шага (`moveStepFrame`); при «уменьшить движение» фишка сразу на месте.
+        const route = moveRoutePoints(activeAnimation)
+        const step = activeAnimation.motion === 'reduced'
+          ? moveStepFrame(route, 1)
+          : moveStepFrame(route, progress)
+        const position = { x: step.x, y: step.y }
         drawRouteTrail(context, route, cellSize, activeAnimation.actorId, (point) => revealedAt(scene.map, point.x, point.y))
-        if (revealedAt(scene.map, Math.floor(position.x), Math.floor(position.y))) {
-          const center = drawFrameActor(position, activeAnimation.actorId)
+        if (revealedAt(scene.map, Math.round(position.x), Math.round(position.y))) {
+          const lift = step.lift * .07
+          if (lift > 0) {
+            // Тень остаётся на полу, фишка приподнимается: шаг, а не скольжение.
+            const ground = screenPoint(position, cellSize, activeAnimation.actorId)
+            context.save()
+            context.globalAlpha = .28 * step.lift
+            context.fillStyle = '#0d0907'
+            context.beginPath()
+            context.ellipse(ground.x, ground.y + cellSize * .2, cellSize * .26, cellSize * .09, 0, 0, Math.PI * 2)
+            context.fill()
+            context.restore()
+          }
+          const center = drawFrameActor({ x: position.x, y: position.y - lift }, activeAnimation.actorId)
           drawActingMark(context, center, cellSize, activeAnimation.actorId)
         }
       } else if (activeAnimation.kind === 'strike') {
@@ -1452,19 +1496,29 @@ function TacticalBoard2D({
    */
   const doorSwingsRef = useRef<BoardDoorSwing[]>([])
   const [ambientTick, setAmbientTick] = useState(0)
+  const lidSwingsRef = useRef<BoardLidSwing[]>([])
   const doorStateSignature = (map?.doors ?? []).map((door) => `${door.id}:${door.state}`).join(',')
-  const previousDoorStates = useRef(new Map<string, string>())
+    + '|' + (map?.props ?? []).filter(propHasLid).map((prop) => `${prop.id}:${prop.state}`).join(',')
+  const previousDoorStates = useRef<Map<string, string> | null>(null)
+  const previousLidStates = useRef<Map<string, string> | null>(null)
   useEffect(() => {
-    const next = new Map((map?.doors ?? []).map((door) => [door.id, String(door.state)]))
-    const changed = [...next].filter(([id, state]) => (
-      previousDoorStates.current.has(id) && previousDoorStates.current.get(id) !== state
-    ))
-    previousDoorStates.current = next
-    if (!changed.length) return
-    const startedAt = performance.now()
+    // Створка и крышка двигаются по смене проекции сервера: так их видит
+    // каждый игрок, а не только тот, кто нажал (`src/scene-swings.ts`).
+    const doors = doorSwingChanges(previousDoorStates.current, map?.doors)
+    const lids = lidSwingChanges(previousLidStates.current, map?.props)
+    previousDoorStates.current = stateSnapshot(map?.doors)
+    previousLidStates.current = stateSnapshot((map?.props ?? []).filter(propHasLid))
+    if (!doors.length && !lids.length) return
+    // Отсчёт начинает первый кадр живого слоя: если холст сейчас занят
+    // боевой анимацией, створка повернётся сразу после неё, а не пропадёт.
+    const startedAt = Number.NaN
     doorSwingsRef.current = [
       ...doorSwingsRef.current,
-      ...changed.map(([doorId, state]) => ({ doorId, state, startedAt } as BoardDoorSwing)),
+      ...doors.map((change) => ({ doorId: change.id, state: change.to, startedAt } as BoardDoorSwing)),
+    ]
+    lidSwingsRef.current = [
+      ...lidSwingsRef.current,
+      ...lids.map((change) => ({ propId: change.id, state: change.to, startedAt })),
     ]
     // Тик будит цикл: сама смена состояния двери на видимость огня и воды не
     // влияет, и без него створка осталась бы неанимированной на тихой карте.
@@ -1478,10 +1532,11 @@ function TacticalBoard2D({
     if (!map || cellPixels <= 0) return
     if (animationsEnabled === false || systemPrefersReducedMotion()) {
       doorSwingsRef.current = []
+      lidSwingsRef.current = []
       clearEffectsCanvas()
       return
     }
-    if (!hasAmbientMotion(map, viewportInCells()) && !doorSwingsRef.current.length) {
+    if (!hasAmbientMotion(map, viewportInCells()) && !doorSwingsRef.current.length && !lidSwingsRef.current.length) {
       clearEffectsCanvas()
       return
     }
@@ -1492,8 +1547,10 @@ function TacticalBoard2D({
       if (cancelled) return
       const prepared = prepareEffectsContext()
       if (!prepared) return
-      doorSwingsRef.current = doorSwingsRef.current.filter((swing) => now - swing.startedAt < DOOR_SWING_MS)
-      const options = { timeMs: now, view: viewportInCells(), doorSwings: doorSwingsRef.current }
+      const started = <T extends { startedAt: number }>(swing: T) => Number.isNaN(swing.startedAt) ? { ...swing, startedAt: now } : swing
+      doorSwingsRef.current = doorSwingsRef.current.map(started).filter((swing) => now - swing.startedAt < DOOR_SWING_MS)
+      lidSwingsRef.current = lidSwingsRef.current.map(started).filter((swing) => now - swing.startedAt < BOARD_LID_SWING_MS)
+      const options = { timeMs: now, view: viewportInCells(), doorSwings: doorSwingsRef.current, lidSwings: lidSwingsRef.current }
       prepared.context.clearRect(0, 0, prepared.canvas.width, prepared.canvas.height)
       drawAmbientEffects(prepared.context, prepared.scene, options)
       // Движение кончилось — цикл засыпает, а не крутится вхолостую.
@@ -1613,7 +1670,7 @@ function TacticalBoard2D({
     event.preventDefault()
     const deltaX = event.clientX - drag.current.startX
     const deltaY = event.clientY - drag.current.startY
-    if (Math.hypot(deltaX, deltaY) > 3) drag.current.moved = true
+    if (Math.hypot(deltaX, deltaY) > 3) { drag.current.moved = true; lastUserPanAt.current = performance.now() }
     setPan({ x: drag.current.startPanX + deltaX, y: drag.current.startPanY + deltaY })
   }
   const stopPan = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -1629,6 +1686,7 @@ function TacticalBoard2D({
     event.preventDefault()
     const direction = Math.sign(event.deltaY)
     if (!direction) return
+    lastUserPanAt.current = performance.now()
     // Даже карта 96×64 должна приближаться до различимых клеток и фишек.
     const maximumZoom = Math.max(3, 48 / Math.max(6, cellPixels))
     setZoom((value) => Math.max(.65, Math.min(maximumZoom, Number((value - direction * .12).toFixed(2)))))
