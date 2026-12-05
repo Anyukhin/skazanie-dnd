@@ -1504,3 +1504,140 @@ test('кадр живого слоя воспроизводим: одно и т�
   ambient.drawAmbientEffects(later, scene, { timeMs: 4_321 + ambient.FIRE_FLICKER_PERIOD_MS / 4 })
   assert.notDeepEqual(later.ops, first.ops, 'через четверть периода картинка обязана измениться')
 })
+
+// --- Д4: приёмы нарисованной боевой карты ----------------------------------
+
+/**
+ * Поддельный контекст с градиентами и тенью холста. Настоящий холст их имеет,
+ * и доска тогда рисует мягкие тени, свечение и контуры; без них — прежний путь
+ * из заливок, его стерегут тесты выше.
+ */
+function paintingContext() {
+  const context = recordingContext()
+  const gradient = (op, args) => {
+    const made = { op, args, stops: [], addColorStop(at, color) { made.stops.push([at, color]) } }
+    context.ops.push({ op, args, gradient: made })
+    return made
+  }
+  context.createLinearGradient = (...args) => gradient('linearGradient', args)
+  context.createRadialGradient = (...args) => gradient('radialGradient', args)
+  context.shadowColor = 'rgba(0,0,0,0)'
+  context.shadowBlur = 0
+  context.shadowOffsetX = 0
+  context.shadowOffsetY = 0
+  const drawImage = context.drawImage
+  context.drawImage = (...args) => {
+    drawImage(...args)
+    context.ops.at(-1).shadow = { color: context.shadowColor, blur: context.shadowBlur, x: context.shadowOffsetX, y: context.shadowOffsetY }
+  }
+  return context
+}
+
+test('трава заходит на тропу волнистыми языками, а не по линейке клетки', () => {
+  const build = (withWall) => {
+    const map = createTacticalMap({ width: 6, height: 4, locationId: 'blend', seed: 'blend' })
+    for (let y = 0; y < 4; y += 1) {
+      for (let x = 0; x < 6; x += 1) setCell(map, x, y, { passable: true, revealed: true, material: x < 3 ? 'grass' : 'earth' })
+      if (withWall) setEdge(map, 2, y, 3, y, { kind: 'wall', blocksMove: true, blocksSight: true })
+    }
+    return { map: decoded(map), palette: render.DEFAULT_BOARD_PALETTE, cellSize: 32 }
+  }
+  const scene = build(false)
+  const context = recordingContext()
+  render.drawFloorTiles(context, scene, { tileX: 0, tileY: 0 })
+  const grassColors = new Set([0, 1, 2, 3].map((y) => render.boardFillColor({ kind: 'floor', cell: client.cellAt(scene.map, 2, y) }, scene.palette, false)))
+  const tongues = context.ops.filter((item) => item.op === 'fill')
+  assert.ok(tongues.every((item) => grassColors.has(item.value)), 'язык закрашен покрытием соседней травы')
+  // Четыре ряда стыка, по два слоя языка в каждом.
+  assert.equal(tongues.length, 8, 'у каждой клетки тропы вдоль стыка — язык травы в два слоя')
+  const seam = 3 * scene.cellSize
+  const points = context.ops.filter((item) => item.op === 'lineTo' || item.op === 'moveTo')
+  assert.ok(points.every((item) => item.x >= seam - 1e-9 && item.x <= seam + scene.cellSize * render.GROUND_BLEND_DEPTH + 1e-9),
+    'язык лежит в клетке тропы у самого стыка и не глубже своей доли')
+  const depths = new Set(points.filter((item) => item.x > seam).map((item) => item.x.toFixed(2)))
+  assert.ok(depths.size > 4, 'кромка неровная: глубина языка меняется вдоль стыка')
+  assert.equal(context.ops.some((item) => item.op === 'fillRect' && item.width !== item.height), false,
+    'на стыке с травой нет шахматных полос дизеринга')
+  const again = recordingContext()
+  render.drawFloorTiles(again, scene, { tileX: 0, tileY: 0 })
+  assert.deepEqual(again.ops, context.ops, 'кромка детерминирована и не меняется от перерисовки')
+
+  const walled = recordingContext()
+  render.drawFloorTiles(walled, build(true), { tileX: 0, tileY: 0 })
+  assert.equal(walled.ops.some((item) => item.op === 'fill'), false, 'через стену трава не заходит')
+})
+
+test('стена отбрасывает мягкую тень: к юго-востоку шире, у основания с другой стороны уже', () => {
+  const map = createTacticalMap({ width: 4, height: 4, locationId: 'soft-wall', seed: 'soft-wall', theme: 'crypt' })
+  addZone(map, { id: 'hall', kind: 'interior', material: 'stone' })
+  for (let y = 0; y < 4; y += 1) for (let x = 0; x < 4; x += 1) setCell(map, x, y, { passable: true, revealed: true, material: 'stone', zone: 'hall' })
+  setEdge(map, 1, 1, 1, 2, { kind: 'wall', blocksMove: true, blocksSight: true })
+  const scene = { map: decoded(map), palette: render.DEFAULT_BOARD_PALETTE, cellSize: 40 }
+  const context = paintingContext()
+  render.drawLightShading(context, scene, { tileX: 0, tileY: 0 })
+  const bands = context.ops.filter((item) => item.op === 'fillRect' && item.value?.op === 'linearGradient')
+  assert.equal(bands.length, 2, 'две полосы у единственной стены')
+  const below = bands.find((item) => item.y === 2 * 40)
+  const above = bands.find((item) => item.y + item.height === 2 * 40)
+  assert.ok(below && above, 'полосы прижаты к стене с обеих сторон')
+  assert.ok(Math.abs(below.height - 40 * render.WALL_CAST_SHADOW_CELLS) < 1e-6, 'падающая тень к югу шире')
+  assert.ok(Math.abs(above.height - 40 * render.WALL_AO_CELLS) < 1e-6, 'с северной стороны — узкое затемнение основания')
+  assert.ok(below.value.stops.at(-1)[1].endsWith(',0)'), 'тень спадает до нуля, без ступеньки')
+})
+
+test('огонь светит плавным пятном без колец', () => {
+  const map = createTacticalMap({ width: 8, height: 8, locationId: 'glow', seed: 'glow', theme: 'crypt' })
+  for (let y = 0; y < 8; y += 1) for (let x = 0; x < 8; x += 1) setCell(map, x, y, { passable: true, revealed: true, material: 'stone' })
+  addProp(map, { id: 'torch', assetId: 'torch_wall', x: 3.5, y: 3.5, footprint: [{ x: 3, y: 3 }] })
+  const palette = { ...render.DEFAULT_BOARD_PALETTE, lightWarm: '#ffa500' }
+  const context = paintingContext()
+  render.drawLightShading(context, { map: decoded(map), palette, cellSize: 32 }, { tileX: 0, tileY: 0 })
+  assert.equal(context.ops.filter((item) => item.op === 'fill' && item.value === '#ffa500').length, 0, 'колец ореола нет')
+  const glow = context.ops.find((item) => item.op === 'radialGradient')
+  assert.ok(glow, 'свечение — радиальный градиент')
+  assert.equal(glow.gradient.stops.length, render.WARM_GLOW_STOPS.length)
+  assert.ok(context.ops.some((item) => item.op === 'fillRect' && item.value === glow.gradient), 'пятно залито градиентом')
+  assert.equal(context.globalCompositeOperation, 'source-over', 'режим наложения возвращён')
+})
+
+test('предмет получает тень по силуэту и тёмный контур, наклейка — нет', () => {
+  const map = createTacticalMap({ width: 6, height: 4, fill: { passable: true, revealed: true } })
+  addProp(map, { id: 'prop-crate', assetId: 'crate', x: 1.5, y: 1.5, footprint: [{ x: 1, y: 1 }], blocksMove: true })
+  addProp(map, { id: 'prop-rug', assetId: 'rug', x: 4, y: 2, footprint: [] })
+  const atlas = stubAtlas({ crate: { x: 0, y: 0, w: 96, h: 96 }, rug: { x: 0, y: 0, w: 96, h: 96 } })
+  const context = paintingContext()
+  render.drawProps(context, { map: decoded(map), palette: render.DEFAULT_BOARD_PALETTE, cellSize: 40, propAtlas: atlas }, { tileX: 0, tileY: 0 })
+  const images = context.ops.filter((item) => item.op === 'drawImage')
+  assert.equal(images.length, 3, 'ящик рисуется дважды (тень и контур), ковёр — один раз')
+  const [cast, outline, rug] = images
+  assert.ok(cast.shadow.x > 0 && cast.shadow.y > 0 && cast.shadow.blur > 0, 'тень ящика падает к юго-востоку')
+  assert.equal(cast.shadow.color, render.PROP_SHADOW_COLOR)
+  assert.ok(outline.shadow.x === 0 && outline.shadow.y === 0 && outline.shadow.blur > 0, 'контур — тень без сдвига')
+  assert.equal(outline.shadow.color, render.PROP_OUTLINE_COLOR)
+  assert.equal(rug.shadow.blur, 0, 'наклейка на полу без тени и контура')
+  assert.equal(context.ops.some((item) => item.op === 'fill' && String(item.value).startsWith('rgba(12,9,6')), false,
+    'овальное пятно под предметом не нужно, когда есть тень по силуэту')
+  assert.equal(context.shadowBlur, 0, 'тень холста выключена после предмета')
+})
+
+test('сетка лежит только на проходимых клетках, глубь массива темнеет', () => {
+  const map = createTacticalMap({ width: 5, height: 5, locationId: 'grid', seed: 'grid' })
+  addZone(map, { id: 'hall', kind: 'interior', material: 'stone' })
+  for (let y = 0; y < 5; y += 1) {
+    for (let x = 0; x < 5; x += 1) setCell(map, x, y, { passable: x === 0, revealed: true, material: 'stone', zone: 'hall' })
+  }
+  const scene = { map: decoded(map), palette: render.DEFAULT_BOARD_PALETTE, cellSize: 32 }
+  const grid = recordingContext()
+  render.drawGrid(grid, scene, { tileX: 0, tileY: 0 })
+  assert.equal(grid.ops.filter((item) => item.op === 'strokeRect').length, 5, 'сетка только в столбце пола')
+  const terrain = { cellsPerTile: 8, floors: new Map([['stone', { image: {}, width: 64, height: 64 }]]), surfaces: new Map(), walls: new Map([['stone', { image: {}, width: 64, height: 64 }]]), key: 'stub' }
+  const floors = recordingContext()
+  render.drawFloorTiles(floors, { ...scene, terrain }, { tileX: 0, tileY: 0 })
+  const deepColor = render.shade(scene.palette.wall, -0.85)
+  const deepFills = floors.ops.filter((item) => item.op === 'fillRect' && item.value === deepColor)
+  const whole = deepFills.filter((item) => item.width === 32 && item.height === 32 && Math.abs(item.alpha - render.MASS_DEPTH_ALPHA) < 1e-9)
+  // Клетки x = 3..4 со всех углов окружены толщей: 2 × 5 = 10 сплошных заливок.
+  assert.equal(whole.length, 10, 'глубь массива затемнена целиком')
+  assert.ok(deepFills.some((item) => item.alpha < render.MASS_DEPTH_ALPHA - 1e-9), 'к полу чернота спадает плавно')
+  assert.ok(deepFills.every((item) => item.x >= 32), 'на клетку пола чернота не ложится')
+})
