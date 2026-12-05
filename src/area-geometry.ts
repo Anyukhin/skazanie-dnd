@@ -43,6 +43,8 @@ export type AreaGeometry = {
   bounds?: AreaBounds
   /** Та же проверка проходимости, которую сервер применяет к клеткам луча/стены. */
   isWalkable?: (point: AreaPoint) => boolean
+  /** Закрытая кромка между соседними клетками (серверный `sight_edge_blocked`) — обрывает линию «от себя». */
+  isBlockedStep?: (from: AreaPoint, to: AreaPoint) => boolean
 }
 
 export type AreaActor<TTeam extends string = 'ally' | 'enemy'> = AreaPoint & {
@@ -103,26 +105,71 @@ function pointCubeCellCount(sizeFeet: number, cellFeet: number, sideFeet?: numbe
   return Math.max(1, Math.floor(side / cellFeet))
 }
 
+/**
+ * Клетки линии «от себя» шириной 5 футов в любом направлении, по порядку от
+ * заклинателя, — та же формула, что серверный `self_line_cells`
+ * (`rust/crates/sk-rules/src/areas/shape.rs`); сверка — эталон
+ * `test/fixtures/free-line-cases.json`.
+ *
+ * Ось идёт от центра клетки `origin` через центр клетки `toward`; щелчок задаёт
+ * только направление, линия всегда полной длины. Клетка входит, если её центр
+ * лежит впереди и не дальше 2,5 фута от оси, а по главной оси она не дальше
+ * `lengthCells` шагов (диагональ — 5 футов, как все расстояния на сетке).
+ * Прямая и ровная диагональ дают одну клетку на шаг, иной угол — одну или две.
+ * Порядок — по шагу главной оси, внутри шага — по проекции на ось.
+ * `passable(previous, next)` обрывает линию на первой преграде.
+ */
+export function selfLineCells(
+  origin: AreaPoint,
+  toward: AreaPoint,
+  lengthCells: number,
+  passable: (previous: AreaPoint, next: AreaPoint) => boolean = () => true,
+): AreaPoint[] {
+  const a = Number(toward.x) - Number(origin.x)
+  const b = Number(toward.y) - Number(origin.y)
+  if (!Number.isSafeInteger(a) || !Number.isSafeInteger(b) || (!a && !b)) return []
+  const norm = a * a + b * b
+  const xMajor = Math.abs(a) >= Math.abs(b)
+  const major = xMajor ? a : b
+  const minor = xMajor ? b : a
+  const result: AreaPoint[] = []
+  let previous = { x: origin.x, y: origin.y }
+  for (let step = 1; step <= lengthCells; step += 1) {
+    const along = Math.sign(major) * step
+    const center = Math.floor(along * minor / major)
+    const row: Array<{ point: AreaPoint; dot: number }> = []
+    for (let side = center - 1; side <= center + 2; side += 1) {
+      const dx = xMajor ? along : side
+      const dy = xMajor ? side : along
+      const cross = dx * b - dy * a
+      const dot = dx * a + dy * b
+      if (dot > 0 && 4 * cross * cross <= norm) row.push({ point: { x: origin.x + dx, y: origin.y + dy }, dot })
+    }
+    row.sort((left, right) => left.dot - right.dot)
+    for (const { point } of row) {
+      if (!passable(previous, point)) return result
+      result.push(point)
+      previous = point
+    }
+  }
+  return result
+}
+
 function lineCells(
   origin: AreaPoint,
   target: AreaPoint | undefined,
   lengthCells: number,
   originMode: 'self' | 'point',
   isWalkable: (point: AreaPoint) => boolean,
+  isBlockedStep?: (from: AreaPoint, to: AreaPoint) => boolean,
 ) {
   const direction = directionFrom(origin, target)
-  if (!direction) return []
+  if (!direction || !target) return []
+  if (originMode === 'self') {
+    return selfLineCells(origin, target, lengthCells, (previous, point) => isWalkable(point) && !isBlockedStep?.(previous, point))
+  }
   const stepX = Math.sign(direction.x)
   const stepY = Math.sign(direction.y)
-  if (originMode === 'self') {
-    const result: AreaPoint[] = []
-    for (let step = 1; step <= lengthCells; step += 1) {
-      const point = { x: origin.x + stepX * step, y: origin.y + stepY * step }
-      if (!isWalkable(point)) break
-      result.push(point)
-    }
-    return result
-  }
 
   const acrossX = -stepY || 0
   const acrossY = stepX || 0
@@ -138,20 +185,6 @@ function lineCells(
   }
   return result
 }
-
-/**
- * Лежит ли клетка на одном из восьми лучей от `origin`: по прямой или ровно
- * по диагонали. Только по таким лучам идёт линия «от себя» (`lineCells` выше
- * и серверный `wall_cells`); клетка самого источника лучу не принадлежит.
- */
-export function onEightWayRay(origin: AreaPoint, point: AreaPoint) {
-  const dx = point.x - origin.x
-  const dy = point.y - origin.y
-  if (dx === 0 && dy === 0) return false
-  return dx === 0 || dy === 0 || Math.abs(dx) === Math.abs(dy)
-}
-
-export const SELF_LINE_OFF_RAY_REASON = 'Линия идёт от героя только по прямой или диагонали — эта цель не на линии'
 
 /**
  * Возвращает уникальные клетки в стабильном порядке: сверху вниз, слева
@@ -188,6 +221,7 @@ export function areaCells(geometry: AreaGeometry): AreaPoint[] {
       cells,
       geometry.originMode ?? 'point',
       geometry.isWalkable ?? ((point) => inBounds(point, geometry.bounds)),
+      geometry.isBlockedStep,
     )
   } else {
     const directedCube = selfCube

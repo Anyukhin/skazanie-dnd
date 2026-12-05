@@ -932,7 +932,7 @@ function createBurstLine(
   const origin = cue.origin ?? source
   if (!origin) return null
   // Видимость проверяется по тем же клеткам, что рисуются: луч сервера идёт
-  // по одному из восьми направлений, а не по прямой до кликнутой клетки.
+  // полосой в 5 футов на полную длину, а не до кликнутой клетки.
   const cells = burstCellsWithoutFog(map, cue, actors)
   const chebyshev = (point: BoardPoint) => Math.max(Math.abs(point.x - origin.x), Math.abs(point.y - origin.y))
   // Рисуется непрерывный от заклинателя отрезок до первой скрытой клетки.
