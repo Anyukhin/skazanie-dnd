@@ -355,6 +355,36 @@ fn architect_rejects_invented_place_when_roads_are_known() {
 }
 
 #[test]
+fn architect_places_a_v9_fountain_after_travel_to_a_known_location() {
+    let state = world_state();
+    let llm = RecordingLlm::new(
+        vec![Reply::Json(json!({
+            "location": "Вейр", "map": { "design": { "landmarks": [{ "kind": "fountain", "role": "focus" }] } },
+        }))],
+        Some("stub"),
+    );
+    let request = PlanRequest { destination_hint: "Вейр".into(), decision: "Уходим в Вейр".into(), ..PlanRequest::default() };
+    let plan = block_on(SceneArchitectAgent::new(Some(role_client(&llm))).plan(&state, &request));
+    let calls = llm.calls();
+    assert_eq!(calls.len(), 1);
+    let input = &calls[0]["input"];
+    let prompt = input["messages"][0]["content"].as_str().expect("промпт");
+    assert!(prompt.starts_with("PROMPT_ID: map_architect/v9\n"));
+    assert!(!prompt.contains('\r'));
+    let properties = &input["jsonSchema"]["schema"]["properties"]["map"]["properties"];
+    let kinds = properties["design"]["properties"]["landmarks"]["items"]["properties"]["kind"]["enum"].as_array().expect("словарь якорей");
+    assert_eq!(kinds.len(), 45);
+    assert!(kinds.contains(&json!("fountain")));
+    let args = &plan["sceneArgs"];
+    assert_eq!(args["map"]["design"]["landmarks"], json!([{ "id": "fountain", "role": "focus", "count": 1 }]));
+    let transition = sk_director::adventure_director::create_scene_transition(args, &state).expect("переход по маршруту");
+    let scene = &transition["scene"];
+    assert_eq!(scene["map_requirements"]["focus"], "fountain");
+    let props = scene["map"]["props"].as_array().expect("предметы карты новой сцены");
+    assert!(props.iter().any(|prop| prop["assetId"] == "fountain"));
+}
+
+#[test]
 fn architect_keeps_only_bounded_model_fields_and_strips_secret_holders() {
     let state = world_state();
     let llm = RecordingLlm::new(
@@ -428,7 +458,7 @@ fn roles_table_and_routing() {
     assert_eq!(roles["director"]["prompt_id"], json!(["director/v4_story", "director/v4_chaos"]));
     assert!(roles["worldkeeper"].get("prompt_id").is_none());
     assert!(roles["game_master"].get("prompt_id").is_none());
-    assert_eq!(roles["map_architect"]["prompt_id"], "map_architect/v8");
+    assert_eq!(roles["map_architect"]["prompt_id"], "map_architect/v9");
     assert_eq!(router::select_agent_role("Расскажи про легенду маяка"), "worldkeeper");
     assert_eq!(router::select_agent_role("Можно ли атаковать дважды?"), "game_master");
     assert_eq!(router::select_agent_role("[РЕШЕНИЕ ГРУППЫ] Уходим"), "director");
