@@ -10,6 +10,66 @@ use sk_tactical::tactical_map::{self as tm, CellPatch, EdgePatch, MapResult, Ove
 use super::graph::scene_graph_for_theme;
 use super::{clamp, random_for, Result, DIRS};
 
+type Cell = (i64, i64);
+
+/// Широкий зал за развилкой: от устья в него можно пройти штреком или
+/// боковым гротом в обход цельного массива. Ходы сходятся с разных сторон.
+fn carve_cave_network(
+    width: i64,
+    height: i64,
+    count: usize,
+    random: &mut dyn FnMut() -> f64,
+    carve: &mut impl FnMut(&mut dyn FnMut() -> f64, f64, f64, f64, bool),
+) -> Vec<Cell> {
+    let reflect = random() < 0.5;
+    let bend = random();
+    let broad = random() < 0.5;
+    let point = |x: f64, y: f64| {
+        let y = if reflect { 1.0 - y } else { y };
+        (js::round(x * (width - 1) as f64) as i64, js::round(y * (height - 1) as f64) as i64)
+    };
+    let scale = (width.min(height) as f64 / 26.0).clamp(0.75, 1.7);
+    let mouth = point(0.14, 0.50 + bend * 0.08);
+    let adit = point(0.32 + bend * 0.08, 0.28 + bend * 0.04);
+    let hall = point(0.65 + bend * 0.05, 0.49 - bend * 0.05);
+    let branch = point(0.31 + bend * 0.04, 0.75 + bend * 0.04);
+    let spur = point(0.48 + bend * 0.03, if broad { 0.86 } else { 0.79 });
+    let tail = point(0.86, if broad { 0.73 } else { 0.23 });
+    for (center, radius) in [(mouth, 2.65), (adit, 2.5), (hall, 4.65), (branch, 2.55), (spur, if broad { 2.35 } else { 1.5 })] {
+        carve(random, center.0 as f64, center.1 as f64, radius * scale, false);
+    }
+    let mut tunnel = |from: Cell, to: Cell, radius: f64| {
+        let (mut x, mut y) = from;
+        while (x, y) != to {
+            let dx = to.0 - x;
+            let dy = to.1 - y;
+            let cross = dx.abs() as f64 / (dx.abs() + dy.abs()) as f64;
+            if dx != 0 && (dy == 0 || random() < cross) {
+                x += dx.signum();
+            } else {
+                y += dy.signum();
+            }
+            let ragged = (radius * scale + random() * 0.45).max(1.0);
+            carve(random, x as f64, y as f64, ragged, false);
+        }
+    };
+    tunnel(mouth, adit, 1.05);
+    tunnel(adit, point(0.52, 0.31), 1.20);
+    tunnel(point(0.52, 0.31), hall, 1.45);
+    tunnel(mouth, branch, 1.35);
+    tunnel(branch, spur, 1.15);
+    tunnel(spur, point(0.59, 0.69), 1.05);
+    tunnel(point(0.59, 0.69), hall, 1.15);
+    let mut centers = vec![mouth, adit, hall];
+    if count > 3 {
+        tunnel(hall, tail, 1.18);
+        centers.push(tail);
+        carve(random, tail.0 as f64, tail.1 as f64, 3.0 * scale, false);
+        carve(random, (tail.0 - 1) as f64, (tail.1 + if broad == reflect { -2 } else { 2 }) as f64, 1.8 * scale, false);
+    }
+    centers
+}
+
 /// Размер и сид раскладки (`{ seed, width, height, locationId }`). Ширина и
 /// высота — числа JS (дробные округляются, как `Math.round`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -90,7 +150,7 @@ pub fn layout_organic_cave(theme: &Value, options: &LayoutOptions<'_>) -> Result
         height: safe_height,
         location_id: options.location_id,
         seed,
-        generator: Some(("theme-cave-organic", "2")),
+        generator: Some(("theme-cave-organic", if theme_label == "cave" { "3" } else { "2" })),
         theme: theme_label,
         size_class: if safe_width * safe_height <= arena_limits().max_cells { "arena" } else { "area" },
         ..TacticalMapOptions::default()
@@ -142,6 +202,9 @@ pub fn layout_organic_cave(theme: &Value, options: &LayoutOptions<'_>) -> Result
     };
 
     let count = graph.zones.len();
+    let centers = if theme_label == "cave" && (3..=4).contains(&count) {
+        carve_cave_network(safe_width, safe_height, count, &mut random, &mut carve_disc)
+    } else {
     let vertical_room = 2f64.max(7f64.min((safe_height as f64 * 0.26).floor()));
     let mut centers: Vec<(i64, i64)> = Vec::new();
     let pi = std::f64::consts::PI;
@@ -180,6 +243,9 @@ pub fn layout_organic_cave(theme: &Value, options: &LayoutOptions<'_>) -> Result
         }
         carve_disc(&mut random, target.0 as f64, target.1 as f64, 1.8, false);
     }
+
+        centers
+    };
 
     let entrance_y = centers.first().map_or(safe_height.div_euclid(2), |center| center.1);
     let entrance_reach = centers.first().map_or(2, |center| center.0);

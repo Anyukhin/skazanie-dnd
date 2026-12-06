@@ -127,7 +127,7 @@ fn entry_controls_spawn_and_hall_reveal_keeping_props() {
     let revealed_in = |map: &TacticalMap, zone: &str| tm::cells(map).filter(|cell| cell.zone == zone && cell.revealed).count();
     let outside = party(&exterior);
     let inside = party(&interior);
-    assert_eq!(tm::cell_at(&exterior, outside.0, outside.1).map(|cell| cell.zone), Some("yard"));
+    assert_eq!(tm::cell_at(&exterior, outside.0, outside.1).map(|cell| cell.zone), Some("path"));
     assert_eq!(tm::cell_at(&interior, inside.0, inside.1).map(|cell| cell.zone), Some("hall"));
     assert!(revealed_in(&interior, "hall") > 0);
     for zone in ["kitchen", "store"] {
@@ -143,10 +143,10 @@ fn reference_map_is_valid_with_three_rooms_and_yard() {
     assert!(tm::validate_tactical_map(&map).errors.is_empty());
     let mut labelled: Vec<&str> = map.zones.iter().filter(|zone| !zone.label.is_empty()).map(|zone| zone.id.as_str()).collect();
     labelled.sort_unstable();
-    assert_eq!(labelled, ["hall", "kitchen", "store", "yard"]);
+    assert_eq!(labelled, ["forecourt", "hall", "kitchen", "store", "yard"]);
     assert_eq!(map.zones.iter().find(|zone| zone.id == "yard").map(|zone| zone.kind.as_str()), Some("exterior"));
     let counts = passable_counts(&map);
-    for zone in ["hall", "kitchen", "store", "yard"] {
+    for zone in ["forecourt", "hall", "kitchen", "store", "yard"] {
         assert!(counts.get(zone).copied().unwrap_or(0) > 4, "в зоне {zone} мало клеток");
     }
     assert!(counts["hall"] > counts["kitchen"], "общий зал обязан быть крупнее кухни");
@@ -223,7 +223,7 @@ fn overlays_and_legacy_cells() {
     assert!(map.overlays.compass && map.overlays.scale_bar);
     let mut labels: Vec<&str> = map.overlays.room_labels.iter().map(|label| label.zone_id.as_str()).collect();
     labels.sort_unstable();
-    assert_eq!(labels, ["hall", "kitchen", "store", "yard"]);
+    assert_eq!(labels, ["forecourt", "hall", "kitchen", "store", "yard"]);
     let cells = tm::legacy_cells_from_tactical_map(&map);
     assert_eq!(cells.len() as i64, map.width * map.height);
     assert!(cells.iter().any(|cell| cell["type"] == "wall" || cell.get("walls").is_some()), "стены обязаны читаться старым кодом");
@@ -542,9 +542,30 @@ fn large_plot_grows_yard_not_rooms() {
 fn yard_is_farmstead_of_its_use() {
     for seed in ["yard-a", "yard-b", "yard-c"] {
         let tavern = build(json!({ "seed": seed, "width": 36, "height": 30, "design": { "building_use": "tavern", "climate": "temperate" } })).map;
-        assert!(assets_in(&tavern, "yard").contains("hitching_post"), "{seed}: у трактира нет коновязи");
+        assert!(assets_in(&tavern, "forecourt").contains("hitching_post"), "{seed}: у трактира нет коновязи");
         let house = build(json!({ "seed": seed, "width": 36, "height": 30, "design": { "building_use": "dwelling", "climate": "temperate" } })).map;
-        assert!(assets_in(&house, "yard").contains("garden_bed"), "{seed}: у дома нет огорода");
+        assert!(assets_in(&house, "forecourt").contains("garden_bed"), "{seed}: у дома нет огорода");
+    }
+}
+
+#[test]
+fn building_plots_distinguish_uses_and_keep_a_route_from_the_gate() {
+    for (use_, court) in [
+        ("dwelling", "Огород"), ("tavern", "Коновязь"), ("shop", "Торговый навес"), ("manor", "Парадный сад"),
+        ("smithy", "Кузнечный двор"), ("barracks", "Учебный двор"), ("mill", "Погрузочный двор"),
+    ] {
+        let mut layouts = HashSet::new();
+        for seed in ["s1", "s2", "s3", "s7", "s13"] {
+            let map = build(json!({ "seed": seed, "design": { "building_use": use_ } })).map;
+            assert_eq!(map.zones.iter().find(|zone| zone.id == "forecourt").map(|zone| zone.label.as_str()), Some(court), "{use_}/{seed}");
+            let (x, y) = party(&map);
+            let reached = tm::reachable_cells(&map, x, y, true, None);
+            assert!(tm::cells(&map).filter(|cell| cell.zone == "forecourt" && reached.contains(&(cell.x, cell.y))).count() >= 16, "{use_}/{seed}");
+            assert!(audit_tactical_map(&map).problems.is_empty(), "{use_}/{seed}");
+            let (left, top, right, bottom) = zone_bounds(&map, "hall");
+            layouts.insert((right - left, bottom - top));
+        }
+        assert!(layouts.len() >= 2, "{use_}: одинаковый зал на всех участках");
     }
 }
 
@@ -652,7 +673,31 @@ fn smithy_and_barracks_are_buildings_of_their_use() {
     assert!(smithy.zones.iter().any(|zone| zone.label == "Кузня") && assets.contains("forge") && assets.contains("anvil"), "в кузне нет горна и наковальни");
     let (_, barracks) = pipeline_maps("quality/place/Казарма городской стражи").remove(0);
     assert_eq!(barracks.generator.id, "building-with-yard");
-    assert!(barracks.zones.iter().any(|zone| zone.label == "Спальня стражи") && barracks.props.iter().any(|prop| prop.asset_id == "bunk_bed"));
+    assert!(barracks.zones.iter().any(|zone| zone.label == "Спальня стражи"));
+    assert!(asset_list_in(&barracks, "barracks").iter().filter(|asset| *asset == "barracks_bed").count() >= 2);
+    assert!(assets_in(&barracks, "armory").contains("weapon_rack"));
+    assert!(assets_in(&barracks, "hall").contains("training_dummy"));
+}
+
+#[test]
+fn mills_put_the_wheel_in_water_against_the_workroom() {
+    for seed in ["s1", "s2", "s3", "s7", "s13"] {
+        let built = build(json!({"seed": seed, "design": {"building_use": "mill"}}));
+        let map = &built.map;
+        let audit = audit_tactical_map(map);
+        assert!(audit.problems.is_empty(), "{seed}: {:?}", audit.problems);
+        assert!(!matches!(built.fallback, "safe_room" | "no_props"), "{seed}: {}", built.fallback);
+        let wheel = map.props.iter().find(|prop| prop.asset_id == "water_wheel").expect("водяное колесо");
+        let (x, y) = (wheel.x.floor() as i64, wheel.y.floor() as i64);
+        assert!((y - 1..=y + 1).all(|row| tm::cell_at(map, x, row).is_some_and(|at| at.surface == "water")));
+        assert!([-1, 1].into_iter().any(|dx| {
+            tm::cell_at(map, x + dx, y).is_some_and(|cell| cell.zone == "hall")
+                && tm::edge_between(map, x, y, x + dx, y).unwrap().is_some_and(|edge| edge.kind == EdgeKind::Wall)
+        }), "{seed}: ось колеса должна примыкать к глухой стене мельницы");
+        assert!(assets_in(map, "hall").contains("millstone"), "{seed}: {:?}", assets_in(map, "hall"));
+        assert!(tm::cells(map).any(|cell| cell.y == 0 && cell.surface == "water"), "{seed}");
+        assert!(tm::cells(map).any(|cell| cell.y == map.height - 1 && cell.surface == "water"), "{seed}");
+    }
 }
 
 #[test]

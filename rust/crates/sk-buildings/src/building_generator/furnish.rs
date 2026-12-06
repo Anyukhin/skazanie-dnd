@@ -95,17 +95,17 @@ pub(crate) fn design_prop_plans_json(design: &Design, rooms: &[RoomPlan], includ
             add("workshop", "workshop", &["table_long", "shelf_wall", "crate"], &["table_long", "shelf_wall", "crate", "barrel", "chest"], interior, 28.0, None);
         }
         "smithy" => {
-            add("hall", "forge", &["firewood_stack", "barrel"], &["bucket", "crate", "shelf_wall", "firewood_stack", "chest"], interior, 26.0, None);
+            add("hall", "forge", &["forge", "anvil", "quench_tub", "grindstone"], &["coal_pile", "tool_rack", "workbench", "firewood_stack", "bucket"], interior, 24.0, None);
             add("store", "store", &["crate_stack", "barrel", "chest"], &["crate_stack", "barrel", "sack", "crate"], interior, 26.0, None);
             add("bedroom", "bedroom", &["bed", "chest"], &["bed", "chest", "night_table"], interior, 24.0, None);
         }
         "barracks" => {
-            add("hall", "guardroom", &["table_long", "bench", "chest", "torch_wall"], &["table_long", "bench", "chair", "banner", "barrel"], interior, 24.0, None);
-            add("barracks", "barracks", &["bunk_bed", "bunk_bed", "chest"], &["bunk_bed", "chest", "washbasin"], interior, 30.0, None);
-            add("armory", "store", &["chest", "crate_stack", "barrel"], &["chest", "crate", "barrel", "shelf_wall"], interior, 28.0, None);
+            add("hall", "guardroom", &["war_table", "training_dummy", "weapon_rack", "torch_wall"], &["map_table", "guard_brazier", "banner", "bench"], interior, 21.0, Some(&[("jailer_desk", 0), ("table_long", 0), ("table_small", 0), ("weapon_rack", 1), ("weapon_rack_wall", 0)]));
+            add("barracks", "barracks", &["barracks_bed", "barracks_bed", "barracks_bed", "footlocker"], &["barracks_bed", "footlocker", "washbasin"], interior, 28.0, Some(&[("bunk_bed", 0), ("bed", 0), ("barracks_bed", 5)]));
+            add("armory", "store", &["weapon_rack", "ammo_crates", "armor_stand"], &["chest", "ammo_crates", "weapon_rack", "shield_display"], interior, 25.0, Some(&[("weapon_rack", 2)]));
         }
         "mill" => {
-            add("hall", "mill", &["sack", "sack", "barrel"], &["sack", "crate", "barrel", "barrel_stack", "basket"], interior, 26.0, None);
+            add("hall", "mill", &["millstone", "flour_bin", "grain_sacks", "sack"], &["sack", "crate", "barrel", "barrel_stack", "basket"], interior, 24.0, Some(&[("millstone", 0)]));
             add("store", "store", &["sack", "crate_stack"], &["sack", "crate", "barrel"], interior, 26.0, None);
             add("bedroom", "bedroom", &["bed", "chest"], &["bed", "chest", "table_small", "chair"], interior, 24.0, None);
         }
@@ -147,7 +147,7 @@ pub(crate) fn design_prop_plans_json(design: &Design, rooms: &[RoomPlan], includ
     };
     let yard_by_use: &[&str] = match design.use_ {
         "tavern" => &["hitching_post", "water_trough"],
-        "dwelling" | "mill" => &["garden_bed"],
+        "dwelling" => &["garden_bed"],
         "manor" => &["flower_bed"],
         _ => &[],
     };
@@ -167,6 +167,9 @@ pub(crate) fn design_prop_plans_json(design: &Design, rooms: &[RoomPlan], includ
     drop(add);
     if let Some(yard) = plans.iter_mut().find(|plan| plan["zoneId"] == "yard") {
         js::assign(yard, json!({ "extraThemes": ["farm"] }));
+    }
+    if let Some(armory) = plans.iter_mut().find(|plan| plan["zoneId"] == "armory") {
+        js::assign(armory, json!({ "extraThemes": ["barracks"] }));
     }
     plans
 }

@@ -164,6 +164,7 @@ const TEMPLE: &[&str] = &["temple"];
 const CRYPT: &[&str] = &["crypt", "dungeon", "graveyard"];
 const CAVE: &[&str] = &["cave"];
 const WILD: &[&str] = &["forest", "road", "settlement", "exterior", "graveyard"];
+const RUINS: &[&str] = &["ruins"];
 
 /// Короткая запись: всё, что не указано, берёт значения по умолчанию.
 fn entry(id: &str) -> AssetEntry {
@@ -296,13 +297,13 @@ fn declared() -> Vec<AssetEntry> {
         entry("tree_oak").themes(&[YARD, WILD]).fp(2, 2).blocks_move().blocks_sight().cover("three_quarters").destructible().hp(40.0).scale(0.8, 1.4),
         entry("tree_pine").themes(&[YARD, WILD]).fp(2, 2).blocks_move().blocks_sight().cover("three_quarters").destructible().hp(30.0).scale(0.8, 1.5),
         entry("tree_birch").themes(&[YARD, WILD]).blocks_move().blocks_sight().cover("half").destructible().hp(22.0).scale(0.85, 1.35),
-        entry("tree_dead").themes(&[YARD, WILD]).blocks_move().cover("half").destructible().hp(18.0).scale(0.8, 1.3),
+        entry("tree_dead").themes(&[YARD, WILD, RUINS]).blocks_move().cover("half").destructible().hp(18.0).scale(0.8, 1.3),
         entry("tree_stump").themes(&[YARD, WILD]).cover("half").scale(0.8, 1.2),
-        entry("bush").themes(&[YARD, WILD]).blocks_sight().cover("half").scale(0.75, 1.35),
+        entry("bush").themes(&[YARD, WILD, RUINS]).blocks_sight().cover("half").scale(0.75, 1.35),
         entry("shrub").themes(&[YARD, WILD]).cover("half").scale(0.75, 1.3),
         entry("grass_tuft").themes(&[YARD, WILD]).kind("decal").fp(0, 0).scale(0.7, 1.4),
         entry("flowers").themes(&[YARD, WILD]).kind("decal").fp(0, 0).scale(0.7, 1.3),
-        entry("rock_small").themes(&[YARD, WILD]).cover("half").scale(0.7, 1.3),
+        entry("rock_small").themes(&[YARD, WILD, RUINS]).cover("half").scale(0.7, 1.3),
         entry("boulder").themes(&[YARD, WILD]).blocks_move().blocks_sight().cover("three_quarters").scale(0.85, 1.4),
         entry("woodpile").themes(&[YARD, WILD]).anchor("wall").fp(2, 1).blocks_move().cover("half").destructible().hp(12.0).interactive(),
         entry("cart").themes(&[YARD, WILD]).fp(2, 1).blocks_move().cover("half").destructible().hp(20.0).interactive(),
@@ -340,12 +341,12 @@ fn declared() -> Vec<AssetEntry> {
         entry("cave_pool").themes(&[CAVE]).fp(2, 2).blocks_move().cover("none"),
         entry("mushroom_cluster").themes(&[CAVE]).fp(0, 0).scale(0.7, 1.4),
         entry("ore_vein").themes(&[CAVE]).kind("decal").fp(0, 0).anchor("wall").interactive(),
-        entry("rubble_heap").themes(&[CAVE]).cover("half").scale(0.8, 1.3),
+        entry("rubble_heap").themes(&[CAVE, RUINS]).cover("half").scale(0.8, 1.3),
 
         // --- Лес, дорога, поселение --------------------------------------------
         entry("tree_spruce").themes(&[WILD]).fp(2, 2).blocks_move().blocks_sight().cover("three_quarters").destructible().hp(35.0).scale(0.8, 1.4),
         entry("fallen_log").themes(&[WILD]).fp(2, 1).cover("half"),
-        entry("fern").themes(&[WILD]).kind("decal").fp(0, 0).scale(0.7, 1.3),
+        entry("fern").themes(&[WILD, RUINS]).kind("decal").fp(0, 0).scale(0.7, 1.3),
         entry("milestone").themes(&[WILD]).anchor("wall").cover("half"),
         entry("roadside_shrine").themes(&[WILD]).anchor("wall").blocks_move().cover("half").interactive(),
         entry("market_stall").themes(&[&["settlement"], &["exterior"]]).fp(2, 2).blocks_move().cover("half").interactive(),

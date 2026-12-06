@@ -3,21 +3,26 @@
 
 use serde_json::{json, Map, Value};
 use sk_buildings::building_generator::{build_ares_fortress_scene, build_building_scene, ensure_declared_transitions};
+use sk_core::fancy_regex::Regex;
 use sk_core::{js, text};
 use sk_map_core::authored_location_maps::authored_location_map_for;
 use sk_map_core::room_floors::{apply_room_floors, RoomContext, RoomFloorsOptions};
-use sk_map_core::scene_features::{deepest_room, raise_dais, DaisOptions};
+use sk_map_core::scene_features::{raise_dais, DaisOptions};
 use sk_map_core::thin_walls::{thin_walls, ThinWallsOptions};
 use sk_props::prop_placement::{ensure_prop_access, place_colonnade, place_props, ZonePlacementPlan};
-use sk_props::scene_dressing::{mark_low_furniture, place_ruins_field, place_vignettes, roughen_ground, vignettes_named_by, RoughKind, RoughOptions, RuinsFieldOptions, VignetteOptions};
-use sk_settlements::graph_layout::{build_scene_from_graph, GraphLayoutOptions};
+use sk_props::scene_dressing::{mark_low_furniture, place_ruins_field, place_vignettes, place_vignettes_with_focus, roughen_ground, vignettes_named_by, RoughKind, RoughOptions, RuinsFieldOptions, VignetteOptions};
+use sk_scene_base::asset_registry::asset_by_id;
+use sk_scene_base::scene_requirements::{normalize_scene_requirements, requirement_assets, scene_requirements_from_text};
+use sk_settlements::graph_layout::GraphLayoutOptions;
+use sk_settlements::scene_program_layout::program_focus_outdoors;
 use sk_settlements::settlement_generator::{build_settlement_scene, LARGE_HOUSE_FLOOR};
 use sk_tactical::tactical_map::{self as tm, TacticalMap};
 
 use super::catalog::{theme_by_id, theme_for, theme_min_size, SceneTheme, CAMP_INTERIOR_OFF};
 use super::cave::{layout_organic_cave, outline_impassable_cells, LayoutOptions};
-use super::graph::{add_shortcut_loops, partition_prison_cells, pierce_walls, scene_graph_for_theme, ShortcutLock, ShortcutOptions};
-use super::open::{dress_water_edges, layout_open, place_grave_rows, place_nature_cover, place_ruin_fragments, roughen_open_terrain};
+use super::graph::{build_themed_floor_plan, furnish_ritual_hall, partition_prison_cells, pierce_walls};
+use super::open::{dress_natural_ground, dress_water_edges, layout_open, place_grave_rows, place_nature_cover, place_ruin_fragments, roughen_open_terrain};
+use super::temple::{furnish_surface_temple, open_temple_exterior};
 use super::{Result, ThemeError};
 
 /// Этаж, который объявил сам генератор (двухэтажная постройка поселения).
@@ -159,7 +164,7 @@ pub fn build_themed_scene(options: &Value) -> Result<ThemedScene> {
     } else {
         None
     };
-    let definition = chosen.unwrap_or_else(|| theme_for(&json!({ "location": location, "theme": theme, "sceneKind": scene_kind })));
+    let definition = chosen.unwrap_or_else(|| theme_for(&json!({ "location": location, "theme": theme, "description": description, "sceneKind": scene_kind })));
     let def = definition.json();
     if let Some(minimum) = theme_min_size(definition.id) {
         let number_or_zero = |value: &Value| {
@@ -180,6 +185,11 @@ pub fn build_themed_scene(options: &Value) -> Result<ThemedScene> {
     }
 
     let id_value = json!(definition.id);
+    if definition.kind == "ruins" {
+        let options = LayoutOptions { seed: &seed, width: js::number(Some(&width)), height: js::number(Some(&height)), location_id: text_or_empty(&location_id) };
+        let map = super::ruins::build_ruins(&options, field(&design, "climate").and_then(Value::as_str).unwrap_or(""))?;
+        return Ok(ThemedScene { map, theme: definition.id.into(), warnings: Vec::new(), levels: None });
+    }
     if definition.kind == "fortress" {
         let built = build_ares_fortress_scene(&generator_options(&[("seed", &seed_value), ("width", &width), ("height", &height), ("locationId", &location_id), ("theme", &id_value)]))?;
         return Ok(ThemedScene { map: built.map, theme: definition.id.into(), warnings: built.warnings, levels: None });
@@ -230,7 +240,7 @@ pub fn build_themed_scene(options: &Value) -> Result<ThemedScene> {
     }
 
     if definition.kind == "graph" {
-        return build_graph_scene(definition, &GraphInput { seed: &seed, width: &width, height: &height, location_id: &location_id, location: &location, theme: &theme, scene_text: &scene_text });
+        return build_graph_scene(definition, &GraphInput { seed: &seed, width: &width, height: &height, location_id: &location_id, location: &location, theme: &theme, scene_kind: text_or_empty(&scene_kind), scene_text: &scene_text, program: field(options, "program") });
     }
 
     if definition.kind == "settlement" {
@@ -251,7 +261,19 @@ pub fn build_themed_scene(options: &Value) -> Result<ThemedScene> {
     if design.is_null() {
         return Err(ThemeError::type_error("climate"));
     }
-    build_open_scene(definition, &OpenInput { seed: &seed, width: &width, height: &height, location_id: &location_id, location: &location, theme: &theme, design: &design, scene_text: &scene_text, ruins_asked })
+    build_open_scene(definition, &OpenInput {
+        seed: &seed,
+        width: &width,
+        height: &height,
+        location_id: &location_id,
+        location: &location,
+        theme: &theme,
+        design: &design,
+        description: &description,
+        scene_text: &scene_text,
+        ruins_asked,
+        program: field(options, "program"),
+    })
 }
 
 struct GraphInput<'a> {
@@ -261,7 +283,9 @@ struct GraphInput<'a> {
     location_id: &'a Value,
     location: &'a Value,
     theme: &'a Value,
+    scene_kind: &'a str,
     scene_text: &'a str,
+    program: Option<&'a Value>,
 }
 
 fn prop_plans(def: &Value) -> &[Value] {
@@ -319,49 +343,36 @@ fn build_graph_scene(definition: &'static SceneTheme, input: &GraphInput<'_>) ->
         return Ok(ThemedScene { map, theme: definition.id.into(), warnings: Vec::new(), levels: None });
     }
 
-    let graph = scene_graph_for_theme(def, seed)?;
-    let mut built = build_scene_from_graph(&graph, &GraphLayoutOptions { seed, width, height, location_id, theme: definition.id, material: definition.material().unwrap_or("stone") })?;
-    let locked = js::truthy(def.get("locked"));
-    let goal_door = if locked { built.map.doors.iter().find(|door| door.state == "locked" && door.key_item_id.as_deref().is_some_and(|key| !key.is_empty())).cloned() } else { None };
-    let locks: Vec<(String, ShortcutLock)> = goal_door
-        .as_ref()
-        .map(|door| vec![(graph.goal_zone_id.clone(), ShortcutLock { lock_dc: door.lock_dc, key_item_id: door.key_item_id.clone() })])
-        .unwrap_or_default();
-    let exclude: Vec<String> = if locked && goal_door.is_none() { vec![graph.goal_zone_id.clone()] } else { Vec::new() };
-    add_shortcut_loops(&mut built.map, &ShortcutOptions { exclude: exclude.clone(), locks: locks.clone(), limit: 2, ..ShortcutOptions::default() })?;
+    let surface_temple = definition.id == "temple" && !matches!(input.scene_kind, "cave" | "dungeon" | "crypt")
+        && !text::test(sk_core::re!(r"подземн|(?:высечен|вырублен)[^.!?]{0,30}в (?:толще|скале|скалах|горе)|храм[^.!?]{0,24}(?:в пещере|под землёй)", "u"), input.scene_text);
+    let temple_square = surface_temple && input.program.is_some_and(program_focus_outdoors);
+    let width = if temple_square { width.max(40.0) } else { width };
+    let mut built = build_themed_floor_plan(def, &GraphLayoutOptions { seed, width, height, location_id, theme: definition.id, material: definition.material().unwrap_or("stone") }, surface_temple)?;
+    thin_walls(&mut built.map, &ThinWallsOptions::default())?;
+    outline_impassable_cells(&mut built.map)?;
     if definition.id == "crypt" {
         pierce_walls(&mut built.map, "grate", 13, 3)?;
     }
-    if definition.id == "temple" {
+    if surface_temple {
+        open_temple_exterior(&mut built.map, temple_square)?;
+    } else if definition.id == "temple" {
         pierce_walls(&mut built.map, "loophole", 11, 4)?;
-    }
-    if definition.id == "dungeon" || definition.id == "crypt" {
-        if let Some(deepest) = deepest_room(&built.map) {
-            if deepest.doors < 2 {
-                add_shortcut_loops(
-                    &mut built.map,
-                    &ShortcutOptions { only: deepest.zone_id.clone(), min_detour: 6, limit: 1, id_prefix: "second-entrance".into(), locks: locks.clone(), exclude: exclude.clone() },
-                )?;
-            }
-        }
-    }
-    thin_walls(&mut built.map, &ThinWallsOptions::default())?;
-    // Корпус храма стоит посреди породы (`compactArea`), а тонкие стены рёбер
-    // к породе не ставят: без них у храма не было наружного контура, и 3D не
-    // давало ему крыши (#184).
-    if definition.id == "temple" {
-        outline_impassable_cells(&mut built.map)?;
     }
     if definition.id == "dungeon" {
         if let Some(cells_zone) = built.map.zones.iter().find(|zone| zone.label == "Камеры").map(|zone| zone.id.clone()) {
             partition_prison_cells(&mut built.map, &cells_zone)?;
         }
     }
-    let dais: Vec<String> = built.map.zones.iter().filter(|zone| zone.label == "Алтарная" || zone.label == "Погребальная").map(|zone| zone.id.clone()).collect();
-    for zone_id in dais {
-        raise_dais(&mut built.map, &zone_id, &DaisOptions::default())?;
-    }
     apply_room_floors(&mut built.map, &RoomFloorsOptions { context: RoomContext { use_: definition.id, architecture: definition.material().unwrap_or("stone") }, ..RoomFloorsOptions::default() })?;
+    if surface_temple {
+        let font_by_altar = text::test(sk_core::re!(r"перед алтар[её]м[^.!?]{0,40}купел", "u"), input.scene_text);
+        let requirements = input.program.filter(|program| !program.is_null()).map_or_else(|| scene_requirements_from_text(&json!(input.scene_text)), normalize_scene_requirements);
+        furnish_surface_temple(&mut built.map, font_by_altar, requirements.iter().any(|item| item.id == "incense_burner"))?;
+    } else if matches!(definition.id, "crypt" | "temple") {
+        let requirements = input.program.filter(|program| !program.is_null()).map_or_else(|| scene_requirements_from_text(&json!(input.scene_text)), normalize_scene_requirements);
+        let with_reliquary = definition.id == "temple" || requirements.iter().any(|item| item.id == "reliquary");
+        furnish_ritual_hall(&mut built.map, with_reliquary)?;
+    }
     let labelled: Vec<(String, String)> = built.map.zones.iter().filter(|zone| !zone.label.is_empty()).map(|zone| (zone.id.clone(), zone.label.clone())).collect();
     let plans = prop_plans(def);
     let zone_size = |map: &TacticalMap, zone_id: &str| tm::cells(map).filter(|cell| cell.passable && cell.zone == zone_id).count();
@@ -374,11 +385,11 @@ fn build_graph_scene(definition: &'static SceneTheme, input: &GraphInput<'_>) ->
         let declined = colonnade == Some(&Value::Bool(false)) && (size as f64) < SPACIOUS_HALL_CELLS as f64 * 2.5;
         let never = colonnade.and_then(Value::as_str) == Some("never");
         let spacious = label != "Камеры" && !declined && !never && size >= SPACIOUS_HALL_CELLS;
-        if asked || spacious {
+        if !surface_temple && (asked || spacious) {
             place_colonnade(&mut built.map, zone_id, "pillar", "colonnade");
         }
     }
-    let dressed: Vec<String> = labelled.iter().filter(|(id, label)| *id != graph.goal_zone_id && label != "Камеры").map(|(id, _)| id.clone()).collect();
+    let dressed: Vec<String> = labelled.iter().filter(|(_, label)| !matches!(label.as_str(), "Камеры" | "Тайник" | "Погребальная")).map(|(id, _)| id.clone()).collect();
     if definition.id == "crypt" {
         place_vignettes(&mut built.map, &VignetteOptions { seed, set: "crypt", zones: Some(&dressed), limit: 1, text: input.scene_text, hug_walls: false });
     }
@@ -395,15 +406,30 @@ fn build_graph_scene(definition: &'static SceneTheme, input: &GraphInput<'_>) ->
         .iter()
         .filter(|zone| !zone.label.is_empty())
         .enumerate()
-        .map(|(index, zone)| {
-            let plan = if plans.is_empty() { &empty } else { &plans[index % plans.len()] };
+        .filter_map(|(index, zone)| {
+            if surface_temple && matches!(zone.label.as_str(), "Неф" | "Алтарная") {
+                return None;
+            }
+            let plan_index = if zone.label == "Оссуарий" { 1 } else { index };
+            let plan = if plans.is_empty() { &empty } else { &plans[plan_index % plans.len()] };
             let mut entry = plan.as_object().cloned().unwrap_or_default();
             entry.insert("zoneId".into(), json!(zone.id));
             entry.insert("theme".into(), either(plan.get("theme"), def.get("assetTheme")).unwrap_or(json!(definition.id)));
             entry.insert("density".into(), either(plan.get("density"), def.get("density")).unwrap_or(json!(12)));
             insert_or_remove(&mut entry, "require", either(plan.get("require"), def.get("require")));
             insert_or_remove(&mut entry, "prefer", either(plan.get("prefer"), def.get("prefer")));
-            Value::Object(entry)
+            if surface_temple && zone.label == "Притвор" {
+                entry.insert("density".into(), json!(4));
+                entry.insert("require".into(), json!(["statue"]));
+                entry.insert("caps".into(), spread(&entry["caps"], &json!({ "brazier": 0, "candelabra": 0, "font_basin": 0 })));
+            }
+            if matches!(zone.label.as_str(), "Погребальная" | "Алтарная") {
+                let require = if zone.label == "Погребальная" { json!(["urn"]) } else { json!(["statue"]) };
+                entry.insert("require".into(), require);
+                entry.insert("density".into(), json!(8));
+                entry.insert("caps".into(), spread(&entry["caps"], &json!({ "sarcophagus": 1, "brazier": 2, "altar": 1, "reliquary": 1 })));
+            }
+            Some(Value::Object(entry))
         })
         .collect();
     let mut map = built.map;
@@ -547,7 +573,8 @@ fn build_settlement_branch(definition: &'static SceneTheme, built: sk_settlement
     };
     let asset_theme = either(def.get("assetTheme"), None).unwrap_or(json!(definition.id));
     let mut zones: Vec<Value> = Vec::new();
-    let river_like = is(design, "topology", "river") || is(design, "topology", "harbor");
+    let harbor = map.zones.iter().any(|zone| zone.id == "quay");
+    let river_like = is(design, "topology", "river") || (is(design, "topology", "harbor") && !harbor);
     let mut prefer: Vec<Value> = if urban {
         strings(&["tree_oak", "tree_birch", "bush", "woodpile", "flowers", "village_fence", "rock_small", "shrub", "flower_bed", "rain_barrel"]).as_array().cloned().unwrap_or_default()
     } else if market {
@@ -564,7 +591,7 @@ fn build_settlement_branch(definition: &'static SceneTheme, built: sk_settlement
     if river_like {
         prefer.extend(["fish_rack", "fishing_nets", "mooring_post", "rowboat"].iter().map(|item| json!(item)));
     }
-    if is(design, "topology", "harbor") {
+    if is(design, "topology", "harbor") && !harbor {
         prefer.extend(["mooring_bollard", "cargo_net", "fishing_crates", "lobster_cage", "sail_bundle"].iter().map(|item| json!(item)));
     }
     let common_caps = if has_square && !urban {
@@ -583,6 +610,16 @@ fn build_settlement_branch(definition: &'static SceneTheme, built: sk_settlement
         ("prefer", Value::Array(prefer)),
         ("caps", common_caps),
     ]));
+    if harbor {
+        zones.push(object(vec![
+            ("zoneId", json!("quay")),
+            ("theme", json!("harbor")),
+            ("density", json!(5)),
+            ("require", strings(&["lamp_post", "fishing_crates", "cargo_net", "fish_rack"])),
+            ("prefer", strings(&["fishing_crates", "cargo_net", "fish_rack", "lobster_cage", "sail_bundle", "barrel"])),
+            ("caps", json!({ "rowboat": 0, "mooring_post": 0, "water_wheel": 0, "stone_steps": 0, "fishing_crates": 3, "cargo_net": 2, "fish_rack": 2, "lamp_post": 3, "lobster_cage": 2 })),
+        ]));
+    }
     if has_square {
         let require: &[&str] = if urban {
             &["fountain", "market_stall", "market_stall", "market_stall", "lamp_post", "notice_board"]
@@ -728,8 +765,41 @@ struct OpenInput<'a> {
     location: &'a Value,
     theme: &'a Value,
     design: &'a Value,
+    description: &'a Value,
     scene_text: &'a str,
     ruins_asked: bool,
+    program: Option<&'a Value>,
+}
+
+/// Учитывает сюжетное описание только для ближайшего места.
+///
+/// Название и тема уже задают канон сцены. Описание добавляет геометрию, если
+/// прямо говорит о ней, но фразы о далёком, прежнем или отсутствующем объекте
+/// не превращаются в воду, пропасть или лагерь под ногами отряда.
+fn description_has_present_cue(description: &str, cue: &Regex) -> bool {
+    let source = text::lower(description);
+    let suppressed_before = sk_core::re!(
+        r"(?:нет|не\s+(?:было|видно|осталось)|без|отсутств\p{L}*|далек\p{L}*|вдал\p{L}*|поодаль|прежн\p{L}*|прошл\p{L}*|бывш\p{L}*|раньше|когда[- ]то|след\p{L}*|остат\p{L}*)[^.!?…;,:—]{0,32}$",
+        "u"
+    );
+    let suppressed_after = sk_core::re!(
+        r"^[^.!?…;,:—]{0,32}(?:нет|не\s+(?:было|видно|осталось)|без|отсутств\p{L}*|далек\p{L}*|вдал\p{L}*|поодаль|прежн\p{L}*|прошл\p{L}*|бывш\p{L}*|раньше|когда[- ]то|след\p{L}*|остат\p{L}*)",
+        "u"
+    );
+
+    for sentence in source.split(|character: char| matches!(character, '.' | '!' | '?' | '…' | ';')) {
+        for matched in cue.find_iter(sentence).filter_map(|match_result| match_result.ok()) {
+            let before = &sentence[..matched.start()];
+            let after = &sentence[matched.end()..];
+            let before_tail: String = before.chars().rev().take(48).collect::<String>().chars().rev().collect();
+            let after_head: String = after.chars().take(48).collect();
+            if text::test(suppressed_before, &before_tail) || text::test(suppressed_after, &after_head) {
+                continue;
+            }
+            return true;
+        }
+    }
+    false
 }
 
 fn build_open_scene(definition: &'static SceneTheme, input: &OpenInput<'_>) -> Result<ThemedScene> {
@@ -740,17 +810,44 @@ fn build_open_scene(definition: &'static SceneTheme, input: &OpenInput<'_>) -> R
     let cold = is(design, "climate", "cold");
     let wetland = is(design, "climate", "wetland");
     let place_text = text::lower(&format!("{} {}", template(input.location), template(input.theme)));
-    let chasm_scene = text::test(sk_core::re!(r"ущель|пропаст|обрыв|расщелин|разлом|бездн", "u"), &place_text);
-    let bridge_scene = text::test(sk_core::re!(r"(?<![а-яё])мост|переправ|(?<![а-яё])брод", "u"), &place_text);
-    let pond_scene = text::test(sk_core::re!(r"оазис|пруд|озер|озёр|родник|источник", "u"), &place_text);
-    let camp_scene = text::test(sk_core::re!(r"лагер|стоянк|бивак|привал|разбойн|бандит", "u"), &place_text);
+    let description = template(input.description);
+    let chasm_name_cue = sk_core::re!(r"ущель|пропаст|обрыв|расщелин|разлом|бездн", "u");
+    let chasm_description_cue = sk_core::re!(
+        r"ущель\p{L}*|пропаст(?:ь|и|ью|ей|ям|ями|ях)?(?!\p{L})|обрыв(?:а|у|ом|е|ы|ов|ам|ами|ах)?(?!\p{L})|расщелин\p{L}*|разлом(?:а|у|ом|е|ы|ов|ам|ами|ах)?(?!\p{L})|бездн\p{L}*",
+        "u"
+    );
+    let bridge_name_cue = sk_core::re!(r"(?<![а-яё])мост|переправ|(?<![а-яё])брод", "u");
+    let bridge_description_cue = sk_core::re!(
+        r"мост(?:а|у|ом|е|ы|ов|ам|ами|ах)?(?!\p{L})|переправ(?:а|ы|у|ой|е|ам|ами|ах)?(?!\p{L})|брод(?:а|у|ом|е|ы|ов|ам|ами|ах)?(?!\p{L})",
+        "u"
+    );
+    let pond_name_cue = sk_core::re!(r"оазис|пруд|озер|озёр|родник|источник\s+вод|водо[её]м|залив", "u");
+    let ford_cue = sk_core::re!(r"(?<!\p{L})брод(?:а|у|ом|е|ы|ов|ам|ами|ах)?(?!\p{L})", "u");
+    let pond_description_cue = sk_core::re!(
+        r"оазис(?:а|у|ом|е|ы|ов|ам|ами|ах)?(?!\p{L})|пруд(?:а|у|ом|е|ы|ов|ам|ами|ах)?(?!\p{L})|озер(?:о|а|у|ом|е|ы|ов|ам|ами|ах)?(?!\p{L})|озёр(?:о|а|у|ом|е|ы|ов|ам|ами|ах)?(?!\p{L})|родник(?:а|у|ом|е|и|ов|ам|ами|ах)?(?!\p{L})|источник(?:а|у|ом|е|и|ов|ам|ами|ах)?\s+(?:вод\p{L}*|пресн\p{L}*\s+вод\p{L}*)",
+        "u"
+    );
+    let camp_name_cue = sk_core::re!(r"лагер|стоянк|бивак|привал|разбойн|бандит", "u");
+    let camp_description_cue = sk_core::re!(
+        r"лагер(?:ь|я|ю|ем|е|и|ей|ям|ями|ях)?(?!\p{L})|стоянк(?:а|и|у|ой|е|ам|ами|ах)?(?!\p{L})|бивак(?:а|у|ом|е|и|ов|ам|ами|ах)?(?!\p{L})|привал(?:а|у|ом|е|ы|ов|ам|ами|ах)?(?!\p{L})",
+        "u"
+    );
+    let chasm_scene = text::test(chasm_name_cue, &place_text) || description_has_present_cue(&description, chasm_description_cue);
+    let bridge_scene = text::test(bridge_name_cue, &place_text) || description_has_present_cue(&description, bridge_description_cue);
+    let pond_scene = js::truthy(field(design, "waterBody")) || text::test(pond_name_cue, &place_text) || description_has_present_cue(&description, pond_description_cue);
+    let camp_scene = text::test(camp_name_cue, &place_text) || description_has_present_cue(&description, camp_description_cue);
     let river_topology = is(design, "topology", "river");
+    let crossing_scene = !chasm_scene && (river_topology || bridge_scene);
     let forest = definition.id == "forest";
     let graves = js::truthy(def.get("graves"));
+    let natural = !graves && !chasm_scene && (!camp_scene || pond_scene || crossing_scene);
     let mut terrain = def.as_object().cloned().unwrap_or_default();
     terrain.insert("chasm".into(), json!(chasm_scene));
-    terrain.insert("river".into(), json!(!chasm_scene && (river_topology || bridge_scene)));
-    terrain.insert("pond".into(), json!(pond_scene));
+    terrain.insert("river".into(), json!(crossing_scene));
+    terrain.insert("ford".into(), json!(text::test(ford_cue, &place_text) || description_has_present_cue(&description, ford_cue)));
+    terrain.insert("pond".into(), json!(pond_scene || wetland));
+    terrain.insert("largeLake".into(), json!(text::test(sk_core::re!(r"оз[её]р|залив", "u"), &place_text) || js::truthy(field(design, "waterBody"))));
+    terrain.insert("naturalTerrain".into(), json!(natural));
     let road = if js::truthy(def.get("road")) { def.get("road").cloned().unwrap_or(json!(true)) } else { json!(river_topology || bridge_scene || chasm_scene) };
     terrain.insert("road".into(), road);
     let architecture = field(design, "architecture").and_then(Value::as_str).filter(|value| ["stone", "marble", "metal"].contains(value));
@@ -814,14 +911,14 @@ fn build_open_scene(definition: &'static SceneTheme, input: &OpenInput<'_>) -> R
     let terrain = Value::Object(terrain);
     let width = js::number(Some(input.width));
     let height = js::number(Some(input.height));
-    let (mut map, layout) = layout_open(&terrain, &LayoutOptions { seed, width, height, location_id: text_or_empty(input.location_id) })?;
-    let layout = Some(&layout);
+    let (mut map, open_layout) = layout_open(&terrain, &LayoutOptions { seed, width, height, location_id: text_or_empty(input.location_id) })?;
+    let layout = Some(&open_layout);
     if graves {
-        place_grave_rows(&mut map, seed)?;
+        place_grave_rows(&mut map, &open_layout, seed)?;
     }
     let temperate = !arid && !cold && !wetland;
     let ruin_fragments = if input.ruins_asked && !camp_scene && !graves { place_ruin_fragments(&mut map, layout, seed, 4)? } else { 0 };
-    if !camp_scene && ruin_fragments == 0 {
+    if !camp_scene && ruin_fragments == 0 && (!natural || input.ruins_asked) {
         place_ruins_field(&mut map, &RuinsFieldOptions { seed, zone: "field", asked: input.ruins_asked, chance: 0.4 });
     }
     let field_zone = ["field".to_string()];
@@ -834,9 +931,14 @@ fn build_open_scene(definition: &'static SceneTheme, input: &OpenInput<'_>) -> R
         }
     }
     if !camp_scene {
-        place_vignettes(&mut map, &VignetteOptions { seed, set: "wild", zones: Some(&field_zone), limit: 1, text: input.scene_text, hug_walls: false });
+        let woodland_glade = map.zones.iter().any(|zone| zone.id == "square" && zone.label == "Лесная поляна");
+        let focus = input.program.and_then(|program| program["focus"].as_str()).filter(|_| woodland_glade).and_then(|id| requirement_assets(id).into_iter().next());
+        let stage_zones = ["field".to_string(), "square".to_string()];
+        let zones = if focus.is_some() { &stage_zones[..] } else { &field_zone[..] };
+        let options = VignetteOptions { seed, set: "wild", zones: Some(zones), limit: if natural { 0 } else { 1 }, text: input.scene_text, hug_walls: false };
+        place_vignettes_with_focus(&mut map, &options, focus.map(|asset| (asset, "square")));
     }
-    if !graves {
+    if !graves && !natural {
         let assets: &[&str] = if arid {
             &["desert_boulders", "boulder", "rock_cluster"]
         } else if cold {
@@ -861,7 +963,7 @@ fn build_open_scene(definition: &'static SceneTheme, input: &OpenInput<'_>) -> R
     let caps = if arid && pond_scene {
         spread(&wild_caps, &json!({ "boulder": 5, "tree_dead": 4, "tree_stump": 2 }))
     } else if graves {
-        spread(&wild_caps, &json!({ "grave": 4, "sarcophagus": 0, "crypt_niche": 0, "urn": 2, "altar": 0, "brazier": 0, "cobweb": 0, "bone_pile": 1 }))
+        spread(&wild_caps, &json!({ "grave": 4, "roadside_shrine": 0, "statue": 0, "sarcophagus": 0, "crypt_niche": 0, "urn": 2, "altar": 0, "brazier": 0, "cobweb": 0, "bone_pile": 1 }))
     } else {
         wild_caps.clone()
     };
@@ -879,6 +981,9 @@ fn build_open_scene(definition: &'static SceneTheme, input: &OpenInput<'_>) -> R
     insert_opt(&mut zone, "require", terrain.get("require").cloned());
     insert_opt(&mut zone, "prefer", terrain.get("prefer").cloned());
     zone.insert("caps".into(), caps);
+    if graves {
+        zone.insert("require".into(), json!(["tree_dead"]));
+    }
     if camp_scene {
         let mut extra = vec!["interior", "camp"];
         extra.extend_from_slice(climate_themes);
@@ -894,8 +999,56 @@ fn build_open_scene(definition: &'static SceneTheme, input: &OpenInput<'_>) -> R
         zone.insert("extraThemes".into(), strings(climate_themes));
     }
     let max = max_props(&map);
-    place_props(&mut map, &format!("{seed}:props"), &plans_of(&[Value::Object(zone)]), max)?;
-    dress_water_edges(&mut map, seed)?;
+    if natural && !camp_scene {
+        let density = field(design, "density").and_then(Value::as_str).unwrap_or("");
+        let trees = [
+            ("tree_spruce", sk_core::re!(r"(?<!\p{L})(?:ел(?:ь|и|ью|ям|ями|ях|ей)|[её]лк\p{L}*|ел[оь]в\p{L}*|ельник\p{L}*)(?!\p{L})", "u")),
+            ("tree_birch", sk_core::re!(r"(?<!\p{L})бер[её]з\p{L}*(?!\p{L})", "u")),
+            ("tree_oak", sk_core::re!(r"(?<!\p{L})дуб(?:а|у|ом|е|ы|ов|ам|ами|ах)?(?!\p{L})", "u")),
+        ];
+        let named_trees: Vec<_> = trees.into_iter().filter_map(|(id, cue)| {
+            (text::test(cue, &place_text) || description_has_present_cue(&description, cue)).then_some(id)
+        }).collect();
+        dress_natural_ground(&mut map, &open_layout, seed, &terrain, density, &named_trees)?;
+    } else {
+        place_props(&mut map, &format!("{seed}:props"), &plans_of(&[Value::Object(zone)]), max)?;
+    }
+    if !natural {
+        dress_water_edges(&mut map, seed)?;
+    }
+    if map.zones.iter().any(|zone| zone.id == "square") {
+        let requirements = input.program.map_or_else(Vec::new, normalize_scene_requirements);
+        let required: Vec<&str> = if graves {
+            vec!["roadside_shrine", "statue"]
+        } else {
+            requirements.iter().filter_map(|requirement| {
+                let assets = requirement_assets(&requirement.id);
+                let have = assets.iter().map(|asset| already(&map, asset)).sum::<i64>();
+                if have as f64 >= requirement.count { None } else { assets.into_iter().next() }
+            }).collect()
+        };
+        if !required.is_empty() {
+            let themes: Vec<&str> = required.iter().filter_map(|id| asset_by_id(id)).filter_map(|asset| asset.themes.first().map(String::as_str)).collect();
+            let plans = plans_of(&[json!({ "zoneId": "square", "theme": "exterior", "extraThemes": themes, "density": 0, "require": required })]);
+            let limit = (map.props.len() + required.len()) as i64;
+            place_props(&mut map, &format!("{seed}:shore-stage"), &plans, limit.min(max))?;
+        }
+    }
+    if natural && !camp_scene {
+        let assets: &[&str] = if arid {
+            &["desert_boulders", "tree_dead"]
+        } else if cold {
+            &["snowy_boulder", "tree_spruce", "tree_pine"]
+        } else if wetland {
+            &["rotten_log", "tree_dead", "mossy_rock"]
+        } else if forest {
+            &["boulder", "tree_oak", "tree_birch"]
+        } else {
+            &["boulder", "tree_oak", "mossy_rock"]
+        };
+        let target = if forest && temperate { 0.28 } else { 0.22 };
+        place_nature_cover(&mut map, layout, seed, assets, target)?;
+    }
     ensure_prop_access(&mut map);
     if !graves {
         let thick = forest || wetland;

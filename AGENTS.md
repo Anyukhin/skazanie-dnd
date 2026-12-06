@@ -134,8 +134,8 @@ JS-сервер, его тесты и инструменты.
 | `server/npc-controller.mjs` | `prompts/npc_controller/v1.txt` | мораль и перелом боя NPC |
 | `server/npc-social-controller.mjs` | `prompts/npc_controller/social_v8.txt` | социальные сцены; зацепки карты о собеседнике (`public_hooks_naming_npc`), встречные зацепки (`leads`), карточка героя (`speaking_hero`), антиповтор (`already_said`) |
 | `server/narrator.mjs` | `prompts/narrator/v14.txt` | текст после commit, живой ответ на слова и поступки игрока; якоря карты (`landmarks`, `landmarks_absent`); сюжет сценария (`scenario`) |
-| `server/scene-architect.mjs` | `prompts/map_architect/v8.txt` | новые области, заготовки (`secrets`), якоря (`map.design.landmarks`) |
-| `server/campaign-bootstrap.mjs` | `prompts/campaign_creator/v8.txt` | исходная ситуация, заготовки (`secrets`), якоря первой карты |
+| `server/scene-architect.mjs` | `prompts/map_architect/v9.txt` | новые области, заготовки (`secrets`), якоря (`map.design.landmarks`) |
+| `server/campaign-bootstrap.mjs` | `prompts/campaign_creator/v9.txt` | исходная ситуация, заготовки (`secrets`), якоря первой карты |
 | `server/action-adjudicator.mjs` | `prompts/action_adjudicator/v10.txt` | прочтение свободного действия, маршрут (`check`/`travel`/`talk`/`clarify`) и деталь успеха (`success_detail`) |
 | `server/campaign-recap.mjs` | `prompts/recap/v1.txt` | рекап «в прошлой серии» |
 | `server/lore-voice.mjs` | `prompts/lore_keeper/v2.txt` | порядок известных сведений в ответе «что мы знаем». Текст свидетельства и имя говорящего берутся из материала `answerKnownLore` |

@@ -38,13 +38,13 @@
   },
   {
    "role": "campaign_creator",
-   "promptId": "campaign_creator/v8",
+   "promptId": "campaign_creator/v9",
    "module": "campaign-bootstrap.mjs",
    "loads": true
   },
   {
    "role": "scene_architect",
-   "promptId": "map_architect/v8",
+   "promptId": "map_architect/v9",
    "module": "scene-architect.mjs",
    "loads": true
   },
@@ -138,10 +138,10 @@
    "descriptor": null
   },
   {
-   "promptId": "campaign_creator/v8",
+   "promptId": "campaign_creator/v9",
    "descriptor": {
     "role": "campaign_creator",
-    "promptId": "campaign_creator/v8",
+    "promptId": "campaign_creator/v9",
     "module": "campaign-bootstrap.mjs",
     "loads": true
    }
@@ -231,10 +231,10 @@
    "descriptor": null
   },
   {
-   "promptId": "map_architect/v8",
+   "promptId": "map_architect/v9",
    "descriptor": {
     "role": "scene_architect",
-    "promptId": "map_architect/v8",
+    "promptId": "map_architect/v9",
     "module": "scene-architect.mjs",
     "loads": true
    }

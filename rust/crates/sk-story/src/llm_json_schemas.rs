@@ -88,10 +88,12 @@ fn named(name: &str, schema: Value) -> Value {
 }
 
 const DANGERS: [&str; 3] = ["низкая", "средняя", "высокая"];
-const SCENE_LANDMARK_KINDS: [&str; 30] = [
+const SCENE_LANDMARK_KINDS: [&str; 45] = [
     "shelter", "platform", "threshold_stone", "crate", "chest", "campfire", "hearth", "well", "statue", "altar",
     "shrine", "cart", "market_stall", "haystack", "trough", "fence", "barrels", "signpost", "milestone", "lantern",
     "grave", "table", "bench", "brazier", "cauldron", "oak", "notice_board", "forge", "mooring", "rowboat",
+    "broken_obelisk", "reliquary", "millstone", "cradle", "telescope", "training_dummy", "scales_table", "font_basin",
+    "mine_cart", "dock_crane", "swamp_totem", "nomad_tent", "incense_burner", "fountain", "sarcophagus",
 ];
 const LANDMARK_ROLES: [&str; 5] = ["focus", "npc_post", "clue", "entry", "dressing"];
 const SHOP_SETTLEMENT_TYPES: [&str; 5] = ["village", "town", "city", "outpost", "traveling"];
@@ -156,7 +158,7 @@ pub static NPC_SOCIAL_RESPONSE_JSON_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
     )
 });
 
-/// Создание кампании (`prompts/campaign_creator`): перечисления — из формата
+/// Создание кампании (`prompts/campaign_creator/v9.txt`): перечисления — из формата
 /// промпта, совпадают с allowlist `normalizeOpening`.
 pub static CAMPAIGN_CREATION_JSON_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
     let world_map = strict_object(vec![
@@ -273,7 +275,7 @@ pub static CAMPAIGN_CREATION_JSON_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
     )
 });
 
-/// План новой сцены (`prompts/map_architect/v8.txt`).
+/// План новой сцены (`prompts/map_architect/v9.txt`).
 pub static SCENE_ARCHITECT_JSON_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
     let landmarks = strict_object(vec![
         ("kind", string_enum(&SCENE_LANDMARK_KINDS)),

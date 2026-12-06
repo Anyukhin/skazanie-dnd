@@ -270,6 +270,9 @@ pub fn scene_map_design_for(input: &Value) -> Value {
     if arcane {
         result.insert("arcane".into(), Value::Bool(true));
     }
+    if let Some(landmarks) = explicit.get("landmarks") {
+        result.insert("landmarks".into(), landmarks.clone());
+    }
     Value::Object(result)
 }
 

@@ -15,6 +15,9 @@ use sk_tactical::tactical_map::{
 use super::cave::{arena_limits, area_limits, safe_side, theme_text, LayoutOptions};
 use super::{clamp, js_max, js_min, random_for, shuffled, Result, DIRS};
 
+mod natural;
+pub(crate) use natural::dress_natural_ground;
+
 /// Шаг уровня рельефа открытой местности, в футах.
 pub const OPEN_TERRAIN_LEVEL_FEET: i64 = 5;
 
@@ -26,6 +29,7 @@ pub const OPEN_TERRAIN_MIN_PLATEAU: usize = 6;
 
 /// Версия генератора открытой местности.
 pub const OPEN_TERRAIN_GENERATOR_VERSION: &str = "4";
+const NATURAL_TERRAIN_GENERATOR_VERSION: &str = "5";
 
 type Cell = (i64, i64);
 
@@ -142,7 +146,7 @@ pub fn apply_open_terrain_relief(theme: &Value, seed: &str, terrain_cells: &mut 
             let distance = v8math::hypot((cx - hill.x) / hill.rx, (cy - hill.y) / hill.ry) * (1.0 + v8math::sin(angle * 3.0 + hill.phase) * 0.12);
             tier = tier.max(js::round(hill.peak as f64 * clamp((1.25 - distance) / 0.85, 0.0, 1.0)) as i64);
         }
-        if cell.patch.surface_is("water") || cell.patch.zone == "crossing" {
+        if cell.patch.surface_is("water") || matches!(cell.patch.zone.as_str(), "crossing" | "square") {
             tier = 0;
         }
         if (layout.on_road_at)(cell.x, cell.y) {
@@ -260,6 +264,11 @@ pub(crate) fn layout_open(theme: &Value, options: &LayoutOptions<'_>) -> Result<
     let safe_height = safe_side(options.height, 12, area.max_height);
     let seed = options.seed;
     let theme_id = js::string(theme.get("id"));
+    let natural = js::truthy(theme.get("naturalTerrain"));
+    let river = js::truthy(theme.get("river"));
+    let lake = natural && !river && js::truthy(theme.get("pond"));
+    let cemetery = js::truthy(theme.get("graves"));
+    let woodland_trail = natural && theme_id == "forest" && theme.get("material").and_then(Value::as_str) == Some("grass");
     let mut random = random_for(&format!("open:{theme_id}:{seed}"));
     let generator_id = format!("theme-{theme_id}");
     let mut map = tm::create_tactical_map(&TacticalMapOptions {
@@ -267,7 +276,7 @@ pub(crate) fn layout_open(theme: &Value, options: &LayoutOptions<'_>) -> Result<
         height: safe_height,
         location_id: options.location_id,
         seed,
-        generator: Some((&generator_id, OPEN_TERRAIN_GENERATOR_VERSION)),
+        generator: Some((&generator_id, if natural || cemetery { NATURAL_TERRAIN_GENERATOR_VERSION } else { OPEN_TERRAIN_GENERATOR_VERSION })),
         theme: theme.get("id").and_then(Value::as_str).unwrap_or(""),
         size_class: if safe_width * safe_height <= arena_limits().max_cells { "arena" } else { "area" },
         ..TacticalMapOptions::default()
@@ -285,7 +294,7 @@ pub(crate) fn layout_open(theme: &Value, options: &LayoutOptions<'_>) -> Result<
 
     let pi = std::f64::consts::PI;
     let (width_f, height_f) = (safe_width as f64, safe_height as f64);
-    let road_flag = js::truthy(theme.get("road"));
+    let road_flag = !lake && (js::truthy(theme.get("road")) || woodland_trail || cemetery);
     let road_y = safe_height.div_euclid(2);
     let phase = random() * pi * 2.0;
     let bend = 1 + (random() * js_max(1.0, height_f * 0.09)).floor() as i64;
@@ -296,7 +305,15 @@ pub(crate) fn layout_open(theme: &Value, options: &LayoutOptions<'_>) -> Result<
         let wave = js::round(v8math::sin(x as f64 / js_max(1.0, width_f - 1.0) * pi * 2.0 + phase) * bend as f64) as i64;
         (road_y + shift + wave).min(safe_height - 4).max(3)
     };
-    let on_road_at = |x: i64, y: i64| road_flag && ((y - trail_y(x)).abs() <= 1 || (fork && (x - fork_x).abs() <= 1 && y <= trail_y(x)));
+    let grave_focus_x = safe_width * 3 / 4;
+    let on_road_at = |x: i64, y: i64| {
+        if cemetery {
+            return x <= grave_focus_x && (y - trail_y(x)).abs() <= 1;
+        }
+        let fork_center = if natural { fork_x + (trail_y(fork_x) - y).max(0) / 2 } else { fork_x };
+        let width = if woodland_trail && !river || natural && !river && v8math::sin(x as f64 * 0.39 + phase) > 0.52 { 0 } else { 1 };
+        road_flag && ((y - trail_y(x)).abs() <= width || (fork && (x - fork_center).abs() <= if woodland_trail { 0 } else { 1 } && y <= trail_y(x)))
+    };
     let material = theme_text(theme, "material");
     let theme_surface = theme.get("surface").filter(|value| !value.is_null()).map(|value| js::string(Some(value)));
     let mud = theme.get("surface").and_then(Value::as_str) == Some("mud");
@@ -306,10 +323,11 @@ pub(crate) fn layout_open(theme: &Value, options: &LayoutOptions<'_>) -> Result<
         for x in 0..safe_width {
             let on_road = on_road_at(x, y);
             let (yf, xf) = (y as f64, x as f64);
-            let left = 1 + ((1.0 + v8math::sin(yf * 0.29 + phase)) * 1.2).floor() as i64;
-            let right = safe_width - 2 - ((1.0 + v8math::cos(yf * 0.23 + phase)) * 1.2).floor() as i64;
-            let top = 1 + ((1.0 + v8math::cos(xf * 0.25 + phase)) * 1.2).floor() as i64;
-            let bottom = safe_height - 2 - ((1.0 + v8math::sin(xf * 0.31 + phase)) * 1.2).floor() as i64;
+            let margin = if natural { 0 } else { 1 };
+            let left = margin + ((1.0 + v8math::sin(yf * 0.29 + phase)) * 1.2).floor() as i64;
+            let right = safe_width - 1 - margin - ((1.0 + v8math::cos(yf * 0.23 + phase)) * 1.2).floor() as i64;
+            let top = margin + ((1.0 + v8math::cos(xf * 0.25 + phase)) * 1.2).floor() as i64;
+            let bottom = safe_height - 1 - margin - ((1.0 + v8math::sin(xf * 0.31 + phase)) * 1.2).floor() as i64;
             let present = on_road || (x >= left && x <= right && y >= top && y <= bottom);
             if !present {
                 continue;
@@ -354,8 +372,10 @@ pub(crate) fn layout_open(theme: &Value, options: &LayoutOptions<'_>) -> Result<
         if on_road_at(key.0, key.1) || near_entrance(key.0, key.1) {
             continue;
         }
-        if let Some(cell) = terrain.get_mut(key) {
-            cell.patch.rock();
+        if !natural || rim_noise() < 0.58 {
+            if let Some(cell) = terrain.get_mut(key) {
+                cell.patch.rock();
+            }
         }
     }
     let edge_set: HashSet<Cell> = edge_cells.iter().copied().collect();
@@ -370,7 +390,7 @@ pub(crate) fn layout_open(theme: &Value, options: &LayoutOptions<'_>) -> Result<
             let near = (key.0 + dx, key.1 + dy);
             edge_set.contains(&near) && terrain.get(&near).is_some_and(|edge| !edge.patch.passable)
         });
-        if beside_rim && rim_noise() < if forest { 0.08 } else { 0.32 } {
+        if beside_rim && rim_noise() < if natural || forest { 0.08 } else { 0.32 } {
             if let Some(cell) = terrain.get_mut(key) {
                 cell.patch.rock();
             }
@@ -396,7 +416,13 @@ pub(crate) fn layout_open(theme: &Value, options: &LayoutOptions<'_>) -> Result<
         }
         zone
     };
-    if js::truthy(theme.get("chasm")) {
+    let mut waterfront_paths = HashSet::new();
+    if natural && (river || lake) {
+        let options = natural::WaterfrontOptions {
+            seed, theme, entrance_y, river, trail_y: &trail_y, on_road_at: &on_road_at,
+        };
+        waterfront_paths = natural::shape_waterfront(&mut map, &mut terrain, &options)?;
+    } else if js::truthy(theme.get("chasm")) {
         tm::add_zone(&mut map, &crossing_zone())?;
         let chasm_x = (width_f * (0.45 + random() * 0.15)).floor() as i64;
         let chasm_phase = random() * pi * 2.0;
@@ -419,7 +445,7 @@ pub(crate) fn layout_open(theme: &Value, options: &LayoutOptions<'_>) -> Result<
             }
             terrain.shift_remove(&key);
         }
-    } else if js::truthy(theme.get("river")) {
+    } else if river {
         tm::add_zone(&mut map, &water_zone("Река", Some("river")))?;
         tm::add_zone(&mut map, &crossing_zone())?;
         let river_x = (width_f * (0.45 + random() * 0.15)).floor() as i64;
@@ -454,7 +480,7 @@ pub(crate) fn layout_open(theme: &Value, options: &LayoutOptions<'_>) -> Result<
                 }
             }
         }
-    } else if js::truthy(theme.get("pond")) || (forest && random() < 0.55) {
+    } else if !natural && (js::truthy(theme.get("pond")) || (forest && random() < 0.55)) {
         tm::add_zone(&mut map, &water_zone("Пруд", None))?;
         let pond_x = (width_f * (0.55 + random() * 0.25)).floor() as i64;
         let pond_side = if random() < 0.5 { -1 } else { 1 };
@@ -473,6 +499,33 @@ pub(crate) fn layout_open(theme: &Value, options: &LayoutOptions<'_>) -> Result<
                 patch.surface = Some("water".into());
                 patch.zone = "water".into();
                 patch.move_cost = 1.0;
+            }
+        }
+    }
+    if cemetery {
+        tm::add_zone(&mut map, &json!({ "id": "path", "kind": "exterior", "label": "Кладбищенская аллея", "material": "earth" }))?;
+        tm::add_zone(&mut map, &json!({ "id": "square", "kind": "exterior", "label": "Площадка у памятника", "floor": "cobble", "material": "stone" }))?;
+        for cell in terrain.values_mut().filter(|cell| cell.patch.passable) {
+            if (cell.x - grave_focus_x).abs() <= 2 && (cell.y - trail_y(grave_focus_x)).abs() <= 2 {
+                cell.patch.zone = "square".into();
+                cell.patch.material = Some("stone".into());
+                waterfront_paths.insert((cell.x, cell.y));
+            } else if on_road_at(cell.x, cell.y) {
+                cell.patch.zone = "path".into();
+            }
+        }
+    } else if woodland_trail && !river && !lake {
+        let clearing_x = (width_f * (0.45 + 0.15 * (1.0 + v8math::cos(phase)) / 2.0)).round() as i64;
+        let clearing_y = trail_y(clearing_x);
+        let clearing_width = (safe_width / 6).clamp(2, 8);
+        let clearing_height = (safe_height / 8).clamp(2, 6);
+        tm::add_zone(&mut map, &json!({ "id": "square", "kind": "exterior", "label": "Лесная поляна", "material": "grass" }))?;
+        for cell in terrain.values_mut().filter(|cell| cell.patch.passable) {
+            let dx = (cell.x - clearing_x) as f64 / clearing_width as f64;
+            let dy = (cell.y - clearing_y) as f64 / clearing_height as f64;
+            if dx * dx + dy * dy < 1.0 {
+                cell.patch.zone = "square".into();
+                waterfront_paths.insert((cell.x, cell.y));
             }
         }
     }
@@ -522,9 +575,10 @@ pub(crate) fn layout_open(theme: &Value, options: &LayoutOptions<'_>) -> Result<
         }
     }
     if !js::truthy(theme.get("flat")) {
-        apply_open_terrain_relief(theme, seed, &mut kept, &ReliefLayout { width: safe_width, height: safe_height, entrance_y, on_road_at: &on_road_at });
+        let path = |x, y| on_road_at(x, y) || waterfront_paths.contains(&(x, y));
+        apply_open_terrain_relief(theme, seed, &mut kept, &ReliefLayout { width: safe_width, height: safe_height, entrance_y, on_road_at: &path });
     }
-    let mut road: HashSet<Cell> = HashSet::new();
+    let mut road = waterfront_paths;
     for cell in kept.values() {
         tm::set_cell(&mut map, cell.x, cell.y, &cell.patch.cell_patch())?;
         if cell.patch.passable && on_road_at(cell.x, cell.y) {
@@ -612,36 +666,37 @@ fn reach_size(map: &TacticalMap, from: Cell, blocked: &HashSet<Cell>) -> usize {
     tm::reachable_cells(map, from.0, from.1, true, Some(blocked)).len()
 }
 
-/// `placeGraveRows(map, seed)`: надгробия 2×1 рядами через клетку посреди участка.
-pub(crate) fn place_grave_rows(map: &mut TacticalMap, seed: &str) -> MapResult<()> {
+/// Ряды внутри семейных участков расходятся от аллеи к краям.
+pub(crate) fn place_grave_rows(map: &mut TacticalMap, layout: &OpenLayout, seed: &str) -> MapResult<()> {
     let Some(asset) = asset_by_id("grave") else { return Ok(()) };
     let mut random = random_for(&format!("graves:{seed}"));
-    let entrance = party(map);
     let free = |map: &TacticalMap, x: i64, y: i64| {
         let Some(cell) = tm::cell_at(map, x, y) else { return false };
         if !cell.passable || cell.surface == "water" || cell.material == "earth" || cell.zone != "field" {
             return false;
         }
-        if entrance.is_some_and(|(ex, ey)| (x - ex).abs() <= 6 && (y - ey).abs() <= 3) {
+        if layout.road.contains(&(x, y)) || near_party_entrance(map, Some(layout), x, y, 0) {
             return false;
         }
         DIRS.iter().all(|(dx, dy)| tm::cell_passable(map, x + dx, y + dy))
     };
     let mut placed = 0;
-    let offset_x = (random() * 2.0).floor() as i64;
-    let mut y = 4;
-    while y < map.height - 4 {
-        let mut x = 6 + offset_x;
-        while x < map.width - 5 {
-            if !free(map, x, y) || !free(map, x + 1, y) || random() < 0.18 {
-                x += 3;
-                continue;
+    let middle_x = map.width / 2;
+    let middle_y = layout.entrance_y.clamp(5, map.height - 5);
+    let plots = [(4, middle_x - 1, 2, middle_y - 2), (middle_x + 1, map.width - 2, 3, middle_y - 2),
+        (3, middle_x - 1, middle_y + 3, map.height - 2), (middle_x + 2, map.width - 2, middle_y + 4, map.height - 2)];
+    for (plot, (left, right, top, bottom)) in plots.into_iter().enumerate() {
+        let offset = (random() * 2.0).floor() as i64;
+        for y in ((top + offset)..bottom).step_by(2) {
+            for x in ((left + offset)..right - 1).step_by(3) {
+                if !free(map, x, y) || !free(map, x + 1, y) || random() < 0.12 {
+                    continue;
+                }
+                placed += 1;
+                let turn = if plot < 2 { 0.0 } else { 180.0 };
+                tm::add_prop(map, &asset_prop(&format!("grave-row-{placed}"), asset, (x + 1) as f64, y as f64 + 0.5, turn, 1.0, &[(x, y), (x + 1, y)]))?;
             }
-            placed += 1;
-            tm::add_prop(map, &asset_prop(&format!("grave-row-{placed}"), asset, (x + 1) as f64, y as f64 + 0.5, 0.0, 1.0, &[(x, y), (x + 1, y)]))?;
-            x += 3;
         }
-        y += 3;
     }
     Ok(())
 }
@@ -729,7 +784,10 @@ pub(crate) fn place_nature_cover(map: &mut TacticalMap, layout: Option<&OpenLayo
     let mut random = random_for(&format!("nature-cover:{seed}"));
     let empty = HashSet::new();
     let road = layout.map_or(&empty, |layout| &layout.road);
-    let limit = 3i64.max(js::round((map.width * map.height) as f64 / 45.0) as i64);
+    let natural = map.generator.version == NATURAL_TERRAIN_GENERATOR_VERSION;
+    let area_per_prop = if natural { 30.0 } else { 45.0 };
+    let min_distance = if natural { 1.0 } else { 2.0 };
+    let limit = 3i64.max(js::round((map.width * map.height) as f64 / area_per_prop) as i64);
     let mut counts: HashMap<String, usize> = HashMap::new();
     let mut placed: i64 = 0;
     let mut rejected: HashSet<Cell> = HashSet::new();
@@ -812,7 +870,7 @@ pub(crate) fn place_nature_cover(map: &mut TacticalMap, layout: Option<&OpenLayo
                     let cell = tm::cell_at(map, cx, cy);
                     let within = cx >= x && cx < x + w && cy >= y && cy < y + h;
                     if !within {
-                        if cell.is_some_and(|cell| cell.passable && (blocking.contains(&(cx, cy)) || cell.zone == "crossing")) {
+                        if cell.is_some_and(|cell| cell.passable && (cell.zone == "crossing" || !natural && blocking.contains(&(cx, cy)))) {
                             return false;
                         }
                         continue;
@@ -845,11 +903,10 @@ pub(crate) fn place_nature_cover(map: &mut TacticalMap, layout: Option<&OpenLayo
         let mut found: Option<CoverSpot> = None;
         for asset_id in &order {
             let Some(asset) = asset_by_id(asset_id) else { continue };
-            // В JS ширина и высота предмета здесь затеняют размеры карты, и
-            // индекс дали `distance[cy * width + cx]` считается по ширине
-            // предмета — перенесено как есть (раздел «Замечено в JS» отчёта).
             let asset_width = js_max(1.0, asset.base_footprint.w);
             let asset_height = js_max(1.0, asset.base_footprint.h);
+            // Индекс унаследованной раскладки сохраняет ширину предмета из JS.
+            let stride = if natural { width as f64 } else { asset_width };
             let turns: &[f64] = if asset_width == asset_height { &[0.0] } else { &[0.0, 90.0] };
             for rotation in turns {
                 let (w, h) = if *rotation != 0.0 { (asset_height as i64, asset_width as i64) } else { (asset_width as i64, asset_height as i64) };
@@ -860,12 +917,12 @@ pub(crate) fn place_nature_cover(map: &mut TacticalMap, layout: Option<&OpenLayo
                         let mut nearest = f64::INFINITY;
                         for cy in y..y + h {
                             for cx in x..x + w {
-                                let index = cy as f64 * asset_width + cx as f64;
+                                let index = cy as f64 * stride + cx as f64;
                                 let far = distance.get(index as usize).filter(|_| index >= 0.0).map_or(f64::NAN, |value| f64::from(*value));
                                 nearest = js_min(nearest, if far < 0.0 { 99.0 } else { far });
                             }
                         }
-                        let skip = nearest < 2.0 || found.as_ref().is_some_and(|found| js_min(nearest, 12.0) + 0.9 <= found.score);
+                        let skip = nearest < min_distance || found.as_ref().is_some_and(|found| js_min(nearest, 12.0) + 0.9 <= found.score);
                         if skip || !fits(map, x, y, w, h) {
                             x += 1;
                             continue;
@@ -891,7 +948,7 @@ pub(crate) fn place_nature_cover(map: &mut TacticalMap, layout: Option<&OpenLayo
             }
         }
         let Some(best) = found else { break };
-        if best.score < 2.0 {
+        if best.score < min_distance {
             break;
         }
         let Some(asset) = asset_by_id(&best.asset_id) else { break };
@@ -905,7 +962,7 @@ pub(crate) fn place_nature_cover(map: &mut TacticalMap, layout: Option<&OpenLayo
         for cy in best.y - 1..=best.y + best.h {
             for cx in best.x - 1..=best.x + best.w {
                 let open_cell = tm::cell_at(map, cx, cy).is_some_and(|cell| cell.passable && cell.surface != "water");
-                if !open_cell || (inside(cx, cy) && wall_side[(cy * width + cx) as usize] != 0) {
+                if !open_cell || (natural && blocking.contains(&(cx, cy))) || (inside(cx, cy) && wall_side[(cy * width + cx) as usize] != 0) {
                     tight = true;
                 }
             }

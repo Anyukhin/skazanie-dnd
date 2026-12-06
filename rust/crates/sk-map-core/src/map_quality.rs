@@ -390,7 +390,7 @@ pub fn audit_tactical_map(map: &TacticalMap) -> MapReport {
 
     // --- двери поселения выходят к дороге ---
     if map.zones.iter().any(|zone| zone.id == "street") {
-        let road = |x: i64, y: i64| matches!(tm::cell_at(map, x, y).map(|cell| cell.zone), Some("street" | "square" | "path"));
+        let road = |x: i64, y: i64| tm::cell_at(map, x, y).is_some_and(|cell| cell.passable && matches!(cell.zone, "street" | "square" | "path" | "quay" | "pier"));
         for door in &map.doors {
             let sides = [(door.x, door.y), tm::edge_neighbor(door.x, door.y, door.dir)];
             let outside = sides.iter().copied().find(|(x, y)| kind_at(*x, *y) == Some("exterior") && tm::cell_passable(map, *x, *y));
@@ -398,7 +398,10 @@ pub fn audit_tactical_map(map: &TacticalMap) -> MapReport {
             if !sides.iter().any(|(x, y)| kind_at(*x, *y) == Some("interior")) {
                 continue;
             }
-            let touches = road(ox, oy) || SIDES.iter().any(|(dx, dy)| road(ox + dx, oy + dy));
+            let touches = road(ox, oy) || SIDES.iter().any(|(dx, dy)| {
+                let (x, y) = (ox + dx, oy + dy);
+                road(x, y) && tm::edge_between(map, ox, oy, x, y).ok().flatten().is_none_or(|edge| edge.kind != EdgeKind::Ledge || !edge.blocks_move)
+            });
             if !touches {
                 problems.push(MapProblem::new("DOOR_OFF_ROAD", format!("{}@{ox},{oy}", door.id)));
             }

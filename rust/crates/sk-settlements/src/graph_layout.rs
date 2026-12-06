@@ -823,6 +823,10 @@ fn floor_variant(seed: &str, x: i64, y: i64) -> i64 {
 /// `layoutSceneGraph(graph, options)`: собирает карту по графу зон. Всё, что
 /// не помещение, — сплошная порода; связи графа — проёмы и двери.
 pub fn layout_scene_graph(graph: &SceneGraph, options: &GraphLayoutOptions<'_>) -> MapResult<GraphLayoutResult> {
+    layout_graph(graph, options, None)
+}
+
+fn layout_graph(graph: &SceneGraph, options: &GraphLayoutOptions<'_>, floor_plan: Option<ChamberPlan>) -> MapResult<GraphLayoutResult> {
     let area = tm::size_class("area").unwrap_or(tm::SIZE_CLASSES[1].1);
     let arena = tm::size_class("arena").unwrap_or(tm::SIZE_CLASSES[0].1);
     let safe_width = safe_side(options.width, area.max_width);
@@ -837,7 +841,7 @@ pub fn layout_scene_graph(graph: &SceneGraph, options: &GraphLayoutOptions<'_>) 
         height: safe_height,
         location_id: options.location_id,
         seed,
-        generator: Some((GRAPH_LAYOUT.id, GRAPH_LAYOUT.version)),
+        generator: Some((GRAPH_LAYOUT.id, if floor_plan.is_some() { "4" } else { GRAPH_LAYOUT.version })),
         theme: options.theme,
         size_class: if safe_width * safe_height <= arena.max_cells { "arena" } else { "area" },
         ..TacticalMapOptions::default()
@@ -880,7 +884,9 @@ pub fn layout_scene_graph(graph: &SceneGraph, options: &GraphLayoutOptions<'_>) 
 
     // Склеп — камеры в скале и ходы между ними. Не уместились — прежнее
     // разбиение: лучше просторный склеп, чем склеп без помещения.
-    let planned = if options.theme == "crypt" {
+    let planned = if floor_plan.is_some() {
+        floor_plan
+    } else if options.theme == "crypt" {
         let mut crypt_random = random_for(&format!("{CHAMBER_RANDOM_SALT}:{seed}"));
         plan_chambers(graph, safe_width, safe_height, &mut crypt_random)?
     } else {
@@ -1072,13 +1078,23 @@ pub struct SceneFromGraph {
 /// достижима и по клеткам. Негодный граф — карта всё равно собирается, а
 /// замечания стадии 1 возвращаются вместо проверки.
 pub fn build_scene_from_graph(graph: &SceneGraph, options: &GraphLayoutOptions<'_>) -> MapResult<SceneFromGraph> {
+    build_graph(graph, options, None)
+}
+
+/// Собирает заданные комнаты и ходы с теми же правилами рёбер, дверей и
+/// проверкой достижимости, что у автоматически размещённых комнат.
+pub fn build_scene_from_floor_plan(graph: &SceneGraph, options: &GraphLayoutOptions<'_>, plan: ChamberPlan) -> MapResult<SceneFromGraph> {
+    build_graph(graph, options, Some(plan))
+}
+
+fn build_graph(graph: &SceneGraph, options: &GraphLayoutOptions<'_>, plan: Option<ChamberPlan>) -> MapResult<SceneFromGraph> {
     let graph_report = validate_scene_graph(graph);
     if !graph_report.ok {
-        let built = layout_scene_graph(graph, options)?;
+        let built = layout_graph(graph, options, plan)?;
         let errors = graph_report.errors.into_iter().map(|issue| LayoutIssue { code: issue.code, message: issue.message, at: issue.at }).collect();
         return Ok(SceneFromGraph { map: built.map, warnings: Vec::new(), errors });
     }
-    let built = layout_scene_graph(graph, options)?;
+    let built = layout_graph(graph, options, plan)?;
     let mut errors: Vec<LayoutIssue> =
         tm::validate_tactical_map(&built.map).errors.into_iter().map(|issue| LayoutIssue { code: issue.code, message: issue.message, at: issue.at }).collect();
 

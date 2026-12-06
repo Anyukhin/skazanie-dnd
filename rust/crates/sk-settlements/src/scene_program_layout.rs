@@ -183,6 +183,15 @@ fn footprint_at(x: i64, y: i64, width: f64, height: f64) -> Vec<Point> {
     footprint
 }
 
+fn footprint_crosses_edge(map: &TacticalMap, footprint: &[Point]) -> bool {
+    footprint.iter().any(|point| {
+        [(1, 0), (0, 1)].into_iter().any(|(dx, dy)| {
+            let target = Point::new(point.x + dx, point.y + dy);
+            footprint.contains(&target) && edge_between(map, point.x, point.y, target.x, target.y).ok().flatten().is_some_and(|edge| edge.blocks_move)
+        })
+    })
+}
+
 /// Место на площади ценой декора (`roomOnSquare`).
 struct SquareRoom {
     x: i64,
@@ -217,6 +226,9 @@ fn room_on_square(map: &TacticalMap, width: f64, height: f64, taken: &HashSet<Ce
     let mut best: Option<(SquareRoom, f64)> = None;
     for &(cx, cy) in &square {
         let footprint = footprint_at(cx, cy, width, height);
+        if footprint_crosses_edge(map, &footprint) {
+            continue;
+        }
         let keys: IndexSet<Cell> = footprint.iter().map(|point| (point.x, point.y)).collect();
         let unusable = keys.iter().any(|key| {
             !in_square.contains(key)
@@ -322,6 +334,8 @@ pub fn place_scene_focus(map: &mut TacticalMap, assets: &[&str], seed: &str) -> 
     let mut cramped: HashSet<usize> = standing.iter().copied().filter(|index| !promised_prop(&map.props[*index])).collect();
     let mut taken: HashSet<Cell> = blocked.clone();
     taken.extend(door_approaches(map));
+    // Неблокирующий реквизит тоже занимает клетки своего следа.
+    let occupied: HashSet<Cell> = map.props.iter().flat_map(|prop| prop.footprint.iter().map(|point| (point.x, point.y))).collect();
     let width = footprint_size(asset.base_footprint.w);
     let height = footprint_size(asset.base_footprint.h);
     let tie = u64::from(hash_number(&format!("{seed}:{SCENE_PROGRAM_LAYOUT_VERSION}:focus")));
@@ -335,7 +349,10 @@ pub fn place_scene_focus(map: &mut TacticalMap, assets: &[&str], seed: &str) -> 
     let mut best: Option<Best> = None;
     for (index, &(cx, cy)) in cells.iter().enumerate() {
         let footprint = footprint_at(cx, cy, width, height);
-        if footprint.iter().any(|point| !open.contains(&(point.x, point.y)) || taken.contains(&(point.x, point.y))) {
+        if footprint.iter().any(|point| {
+            let key = (point.x, point.y);
+            !open.contains(&key) || taken.contains(&key) || occupied.contains(&key)
+        }) || footprint_crosses_edge(map, &footprint) {
             continue;
         }
         // Высокий предмет перед окном заслоняет и свет, и обзор.

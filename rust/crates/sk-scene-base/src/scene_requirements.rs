@@ -60,7 +60,7 @@ type KindRow = (&'static str, &'static str, &'static str, &'static [&'static str
 
 /// Окончания существительных сведены в явные списки, а не в `\p{L}*`: иначе
 /// «навес» ловил бы «навеселе», а «стол» — «столицу».
-const KIND_TABLE: [KindRow; 30] = [
+const KIND_TABLE: &[KindRow] = &[
     ("shelter", "навес", r"навес(?:а|у|ом|е|ы|ов|ам|ами|ах)?(?!\p{L})", &["market_awning"], None, true),
     ("platform", "настил", r"(?:настил|помост)(?:а|у|ом|е|ы|ов|ам|ами|ах)?(?!\p{L})|мостк(?:и|ов|ам|ами|ах)(?!\p{L})", &[], Some("platform"), true),
     ("threshold_stone", "камни на пороге", r"(?:камн(?:и|ей|ям|ями|ях)|камень|камнем|камня)\s+(?:у|на|перед|под)\s+порог\p{L}*|порожн\p{L}*\s+камн\p{L}*|порог(?:е|ах|ам|и|а|у)?\s+(?:\p{L}+\s+){0,2}камн(?:и|ей|ям|ями|ях)(?!\p{L})", &["path_stone", "ledge_step"], None, true),
@@ -92,6 +92,23 @@ const KIND_TABLE: [KindRow; 30] = [
     // Замер 31 (2026-10-11): причал — по словам сцены, лодка — только якорем модели.
     ("mooring", "причал", r"(?:причал|пирс)(?:а|у|ом|е|ы|ов|ам|ами|ах)?(?!\p{L})|пристан(?:ь|и|ью|ей|ям|ями|ях)(?!\p{L})|кнехт\p{L}*|швартов\p{L}*\s+тумб\p{L}*", &["mooring_post"], None, true),
     ("rowboat", "лодка", r"(?:лодк|баркас|шлюпк|ялик|плоскодонк)\p{L}*|чел(?:н|ён|ен)(?:а|у|ом|е|ы|ов)?(?!\p{L})", &["rowboat", "punt"], None, false),
+    // У сюжетных предметов есть собственный вид в реестре. Например, весы
+    // нельзя выполнить обычным столом, а реликварий — случайным сундуком.
+    ("broken_obelisk", "сломанный обелиск", r"(?:сломанн|расколот|надломленн)\p{L}*\s+(?:путев\p{L}*\s+)?обелиск(?:а|у|ом|е|и|ов|ам|ами|ах)?(?!\p{L})", &["broken_obelisk"], None, true),
+    ("reliquary", "реликварий", r"реликвари(?:й|я|ю|ем|и|ев|ям|ями|ях)(?!\p{L})", &["reliquary"], None, true),
+    ("millstone", "жернов", r"ж[её]рнов(?:а|у|ом|е|ов|ам|ами|ах)?(?!\p{L})", &["millstone"], None, true),
+    ("cradle", "колыбель", r"колыбел(?:ь|и|ью|ей|ям|ями|ях)(?!\p{L})", &["cradle"], None, true),
+    ("telescope", "телескоп", r"телескоп(?:а|у|ом|е|ы|ов|ам|ами|ах)?(?!\p{L})", &["telescope"], None, true),
+    ("training_dummy", "учебный манекен", r"(?:учебн|тренировочн)\p{L}*\s+манекен(?:а|у|ом|е|ы|ов|ам|ами|ах)?(?!\p{L})", &["training_dummy"], None, true),
+    ("scales_table", "торговые весы", r"торгов\p{L}*\s+вес(?:ы|ов|ам|ами|ах)(?!\p{L})", &["scales_table"], None, true),
+    ("font_basin", "купель", r"купел(?:ь|и|ью|ей|ям|ями|ях)(?!\p{L})", &["font_basin"], None, true),
+    ("mine_cart", "вагонетка", r"вагонет(?:к(?:а|и|е|у|ой|ам|ами|ах)|ок)(?!\p{L})", &["mine_cart"], None, true),
+    ("dock_crane", "портовый кран", r"(?:портов|причальн)\p{L}*\s+кран(?:а|у|ом|е|ы|ов|ам|ами|ах)?(?!\p{L})", &["dock_crane"], None, true),
+    ("swamp_totem", "болотный тотем", r"болотн\p{L}*\s+тотем(?:а|у|ом|е|ы|ов|ам|ами|ах)?(?!\p{L})", &["swamp_totem"], None, true),
+    ("nomad_tent", "шатёр кочевников", r"шат(?:ёр|ер|ра|ру|ром|ре|ры|ров|рам|рами|рах)\s+кочевников(?!\p{L})", &["nomad_tent"], None, true),
+    ("incense_burner", "курильница", r"курильниц(?:а|ы|е|у|ей|ам|ами|ах)?(?!\p{L})", &["incense_burner"], None, true),
+    ("fountain", "фонтан", r"фонтан(?:а|у|ом|е|ы|ов|ам|ами|ах)?(?!\p{L})", &["fountain"], None, true),
+    ("sarcophagus", "саркофаг", r"саркофаг(?:а|у|ом|е|и|ов|ам|ами|ах)?(?!\p{L})", &["sarcophagus"], None, true),
 ];
 
 fn compile(source: &str) -> Regex {
@@ -785,11 +802,10 @@ mod tests {
 
     #[test]
     fn table_has_every_kind_once() {
-        assert_eq!(SCENE_REQUIREMENT_KINDS.len(), 30);
         let mut ids: Vec<&str> = SCENE_REQUIREMENT_KINDS.iter().map(|kind| kind.id).collect();
         ids.sort_unstable();
         ids.dedup();
-        assert_eq!(ids.len(), 30);
+        assert_eq!(ids.len(), SCENE_REQUIREMENT_KINDS.len());
     }
 
     #[test]

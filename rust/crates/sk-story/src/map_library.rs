@@ -345,6 +345,7 @@ pub fn library_request_for(input: &LibraryRequestInput<'_>) -> LibraryRequest {
         }
         "temple" => place_kinds = vec!["temple"],
         "crypt" => place_kinds = vec!["crypt"],
+        "ruins" => place_kinds = vec!["ruins"],
         "cave" => place_kinds = if input.world_kind == "dungeon" { vec!["dungeon", "cave"] } else { vec!["cave"] },
         "forest" => {
             place_kinds = vec!["wilds"];
@@ -365,15 +366,17 @@ pub fn library_request_for(input: &LibraryRequestInput<'_>) -> LibraryRequest {
         }
         _ => {}
     }
-    if text::test(re!(r"корабл|судн|палуб|галеон|драккар|ладь[яиеюё]|шхун|фрегат|каравелл", "iu"), input.place) {
-        place_kinds = vec!["ship"];
-        exterior = false;
-    }
-    if input.world_kind == "ruin" && !exterior {
-        place_kinds.push("ruins");
-    }
-    if input.world_kind == "fortress" && !place_kinds.contains(&"fortress") {
-        place_kinds.push("fortress");
+    if input.theme_id != "ruins" {
+        if text::test(re!(r"корабл|судн|палуб|галеон|драккар|ладь[яиеюё]|шхун|фрегат|каравелл", "iu"), input.place) {
+            place_kinds = vec!["ship"];
+            exterior = false;
+        }
+        if input.world_kind == "ruin" && !exterior {
+            place_kinds.push("ruins");
+        }
+        if input.world_kind == "fortress" && !place_kinds.contains(&"fortress") {
+            place_kinds.push("fortress");
+        }
     }
     let scifi = re!(r"кибер|космос|космич|звездолёт|звездолет|орбит|станци[яи] «|футур|будущ|sci-?fi|киберпанк|робот", "iu");
     let offset = |level: &Value| js::number(field(Some(level), "offset"));

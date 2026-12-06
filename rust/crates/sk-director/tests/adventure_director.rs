@@ -427,6 +427,38 @@ fn corpus_has_twenty_places() {
     assert_eq!(scenes.iter().filter_map(|scene| scene["id"].as_str()).collect::<HashSet<_>>().len(), 20);
 }
 
+#[test]
+fn village_gate_keeps_large_homes_partitioned() {
+    let scene = CORPUS["scenes"].as_array().unwrap().iter().find(|scene| scene["id"] == "village-gate").unwrap();
+    let program = scene_map_requirements_for(&json!([scene["location"], scene["text"]]), scene.get("npcs"), None).unwrap().to_value();
+    let geometry = generate_scene_geometry_with(&json!({
+        "location": scene["location"], "theme": scene["theme"], "settlementType": scene["settlementType"],
+        "description": scene["text"], "seed": "willow-47", "useLibrary": false, "requirements": program["items"], "program": program,
+    }), None).expect("геометрия деревни");
+    let audit = audit_tactical_map(&geometry.map);
+    assert!(audit.problems.is_empty(), "{:?}", audit.problems);
+}
+
+#[test]
+fn story_program_places_distinct_props_without_footprint_overlap() {
+    for input in [
+        json!({
+            "location": "Переправа у мельницы", "theme": "река", "seed": "random:31", "entrySide": "north",
+            "program": {"items": [{"id": "shelter", "count": 1}, {"id": "threshold_stone", "count": 2}], "focus": "shelter"},
+        }),
+        json!({
+            "location": "Тёмный лес", "theme": "лес", "seed": "random:99", "levels": [{"offset": 0}, {"offset": 9}, {"offset": "x"}],
+            "worldDescription": "Киберпанк-мегаполис будущего",
+            "program": {"items": [{"id": "table", "count": 2}], "focus": "table", "posts": [{"npc": "Тарн", "id": "table"}]},
+        }),
+    ] {
+        let geometry = generate_scene_geometry_with(&input, None).expect("карта с программой");
+        let validation = validate_tactical_map(&geometry.map);
+        assert!(validation.ok, "{}: {:?}", input["seed"], validation.errors);
+        assert!(geometry.missing.is_none(), "{}: {:?}", input["seed"], geometry.missing);
+    }
+}
+
 /// Инвариант AGENTS.md §5: обещанное текстом стоит на карте и досягаемо;
 /// двадцать мест корпуса строятся без замечаний.
 #[test]

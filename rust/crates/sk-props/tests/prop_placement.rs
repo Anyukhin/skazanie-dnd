@@ -356,6 +356,18 @@ fn add(map: &mut TacticalMap, prop: Value) {
 const SURFACE_ITEMS: [&str; 8] = ["cutlery_set", "book_piles", "arcane_coil", "alchemy_bottles", "desk_candlestick", "ceremonial_chalice", "book_row", "scroll_pile"];
 
 #[test]
+fn book_keeps_the_final_id_of_its_story_table() {
+    use sk_props::prop_placement::{place_required_props, RequiredProps};
+    let mut map = scenario("detailRoom");
+    add(&mut map, json!({ "id": "ledger", "assetId": "single_book", "x": 3.5, "y": 3.5, "footprint": [] }));
+    let table = RequiredProps { assets: vec!["table_round".into()], count: 1.0 };
+    place_required_props(&mut map, &[table], "reading-room").expect("сюжетный стол");
+    let table = map.props.iter().find(|prop| prop.asset_id == "table_round").expect("стол");
+    let book = map.props.iter().find(|prop| prop.id == "ledger").expect("книга");
+    assert_eq!(book.mount, Some(PropMount::Surface { prop_id: table.id.clone() }));
+}
+
+#[test]
 fn new_tableware_mounts_on_a_table() {
     let mut map = scenario("detailRoom");
     add(&mut map, json!({ "id": "surface-table", "assetId": "table_round", "x": 3.5, "y": 3.5, "footprint": [{ "x": 2, "y": 2 }, { "x": 3, "y": 2 }, { "x": 2, "y": 3 }, { "x": 3, "y": 3 }], "blocksMove": true }));

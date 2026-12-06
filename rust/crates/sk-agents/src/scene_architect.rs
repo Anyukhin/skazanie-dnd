@@ -1,5 +1,5 @@
 //! Перенос `server/scene-architect.mjs`: Архитектор сцены — новая область
-//! после подтверждённого ухода отряда (`prompts/map_architect/v8.txt`).
+//! после подтверждённого ухода отряда (`prompts/map_architect/v9.txt`).
 //!
 //! Сервер сначала строит канонический запасной план ([`fallback_plan`]):
 //! куда ведёт карта мира, вид места, цель, заготовка карты (`map.design` с
@@ -23,7 +23,7 @@ pub const SCENE_ARCHITECT_AGENT_ID: &str = "scene_architect";
 /// `LEGACY_SCENE_ARCHITECT_AGENT_ID`: имя роли в сохранённых трассах.
 pub const LEGACY_SCENE_ARCHITECT_AGENT_ID: &str = "AgentCartographer";
 
-const PROMPT: &str = include_str!("../../../../prompts/map_architect/v8.txt");
+const PROMPT: &str = include_str!("../../../../prompts/map_architect/v9.txt");
 
 const MAP_SCALES: [&str; 4] = ["room", "site", "stronghold", "region"];
 const MAP_PATTERNS: [&str; 9] = ["small-room", "great-hall", "keep", "courtyard", "crypt", "cave-cluster", "village", "bridge", "natural"];
@@ -1349,7 +1349,7 @@ impl SceneArchitectAgent {
     }
 }
 
-/// Системный промпт роли (`prompts/map_architect/v8.txt`).
+/// Системный промпт роли (`prompts/map_architect/v9.txt`).
 pub fn scene_architect_prompt() -> &'static str {
     PROMPT
 }

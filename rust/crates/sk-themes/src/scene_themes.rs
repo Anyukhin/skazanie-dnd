@@ -8,6 +8,7 @@
 //! - `graph` — граф зон с проверкой ключей, затем геометрия: храм, склеп и
 //!   подземелье получают помещения, пещера — органическую полость;
 //! - `open` — открытая местность без помещений: лес, дорога, кладбище;
+//! - `ruins` — двор и остов башни с проломами;
 //! - `settlement` — поселение (`sk_settlements::settlement_generator`);
 //! - `fortress` — авторская крепость Ареса.
 //!
@@ -30,6 +31,8 @@ mod build;
 mod cave;
 mod graph;
 mod open;
+mod temple;
+mod ruins;
 
 pub use build::{build_themed_scene, layout_settlement, SceneLevel, ThemedScene};
 pub use catalog::{

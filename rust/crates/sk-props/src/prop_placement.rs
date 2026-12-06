@@ -429,7 +429,7 @@ const SURFACE_SLOTS: [(f64, f64); 8] = [(-0.2, -0.2), (0.2, 0.2), (-0.2, 0.2), (
 
 /// Главная мебель комнаты: ремонт доступа снимает её последней.
 #[rustfmt::skip]
-pub const KEY_FURNITURE: [&str; 13] = ["bed", "bunk_bed", "bar_counter", "bar_shelf", "fireplace", "altar", "well", "stairs_up", "stairs_down", "sarcophagus", "table_long", "table_round", "market_stall"];
+pub const KEY_FURNITURE: [&str; 14] = ["bed", "bunk_bed", "bar_counter", "bar_shelf", "fireplace", "altar", "well", "stairs_up", "stairs_down", "sarcophagus", "table_long", "table_round", "market_stall", "millstone"];
 const KEY_FURNITURE_COST: usize = 4;
 /// Закуток меньше этого числа клеток не стоит снятой мебели.
 const MIN_POCKET_CELLS: usize = 1;
@@ -1855,6 +1855,13 @@ fn semantic_purpose_for(plan: &ZonePlacementPlan) -> Option<String> {
 /// Отказ возможен только у опор утвари ([`attach_prop_supports`]) — на
 /// предмете с координатой NaN, как в JS.
 pub fn place_props(map: &mut TacticalMap, seed: &str, zones: &[ZonePlacementPlan], max_props: i64) -> MapResult<()> {
+    place_unmounted_props(map, seed, zones, max_props)?;
+    attach_prop_supports(map)
+}
+
+/// Сначала ставим мебель. Чаши, свечи и книги привязываются к ней после
+/// присвоения окончательного идентификатора опоре.
+fn place_unmounted_props(map: &mut TacticalMap, seed: &str, zones: &[ZonePlacementPlan], max_props: i64) -> MapResult<()> {
     let mut random = SeedRandom::new(&format!("{PROP_PLACEMENT_VERSION}:{seed}"));
     let mut occupied: HashSet<Cell> = HashSet::new();
     for prop in &map.props {
@@ -2222,7 +2229,7 @@ pub fn place_props(map: &mut TacticalMap, seed: &str, zones: &[ZonePlacementPlan
             }
         }
     }
-    attach_prop_supports(map)
+    Ok(())
 }
 
 /// Тема предмета под крышей (`INDOOR_THEMES.has(theme)`).
@@ -2283,7 +2290,11 @@ pub fn place_required_props(map: &mut TacticalMap, wanted: &[RequiredProps], see
         let fitting: Vec<(String, String, usize)> =
             sized.iter().filter(|(_, kind, _)| if indoor { kind == "interior" } else { kind != "interior" }).cloned().collect();
         let mut order = if fitting.is_empty() { sized } else { fitting };
-        order.sort_by(|left, right| right.2.cmp(&left.2).then_with(|| text::locale_compare(&left.0, &right.0)));
+        // Руины открыты небу целиком. Утвари подходит каменный остов, а
+        // наружным предметам — двор внутри стен, даже если подступы просторнее.
+        let preferred_zone = if indoor { "ruin-tower" } else { "square" };
+        let rank = |id: &str| if map.theme == "ruins" { u8::from(id != preferred_zone) + u8::from(id == "field") } else { 0 };
+        order.sort_by(|left, right| rank(&left.0).cmp(&rank(&right.0)).then(right.2.cmp(&left.2)).then_with(|| text::locale_compare(&left.0, &right.0)));
         let theme = asset.themes.first().cloned().unwrap_or_default();
         let mut attempt = 0_usize;
         while missing > 0.0 && (attempt as f64) < missing + (order.len() * 2) as f64 {
@@ -2300,15 +2311,20 @@ pub fn place_required_props(map: &mut TacticalMap, wanted: &[RequiredProps], see
                 caps: vec![(asset.id.clone(), Some(f64::INFINITY))],
                 ..ZonePlacementPlan::default()
             };
-            place_props(map, &format!("{seed}:required:{index}:{attempt}"), &[plan], before as i64 + 1)?;
+            place_unmounted_props(map, &format!("{seed}:required:{index}:{attempt}"), &[plan], before as i64 + 1)?;
             let placed_now = map.props.len() as i64 - before as i64;
             // Свой префикс: номер по счётчику мог совпасть с предметом, который
             // ремонт доступа уже убрал.
-            let renamed = format!("required-{index}-{attempt}-{}", asset.id);
-            if map.props.len() > before {
-                for prop in &mut map.props[before..] {
-                    prop.id = renamed.clone();
+            let (existing, placed) = map.props.split_at_mut(before);
+            if let Some(prop) = placed.first_mut() {
+                let base = format!("required-{index}-{attempt}-{}", asset.id);
+                let mut id = base.clone();
+                let mut suffix = 1;
+                while existing.iter().any(|prop| prop.id == id) {
+                    id = format!("{base}-{suffix}");
+                    suffix += 1;
                 }
+                prop.id = id;
             }
             // Место, которое ремонт доступа потом расчистит, обещанному не годится.
             if placed_now > 0 {
@@ -2319,8 +2335,10 @@ pub fn place_required_props(map: &mut TacticalMap, wanted: &[RequiredProps], see
                     continue;
                 }
             }
-            missing -= placed_now as f64;
-            added += placed_now;
+            attach_prop_supports(map)?;
+            let kept = map.props.len() as i64 - before as i64;
+            missing -= kept as f64;
+            added += kept;
             attempt += 1;
         }
     }

@@ -19,6 +19,7 @@ use std::fmt;
 use serde_json::{json, Value};
 use sk_core::indexmap::IndexMap;
 use sk_core::{js, re, text};
+use sk_map_core::map_quality::MULTI_ROOM_MIN_CELLS;
 use sk_map_core::room_floors::{apply_room_floors, building_wall_style_for, RoomContext, RoomFloorsOptions};
 use sk_map_core::thin_walls::{thin_walls, ThinWallsOptions};
 use sk_scene_base::asset_registry::asset_by_id;
@@ -373,12 +374,12 @@ fn dry_passable(map: &TacticalMap, x: i64, y: i64) -> bool {
 }
 
 fn street_at(map: &TacticalMap, x: i64, y: i64) -> bool {
-    zone_is(map, x, y, &["street", "square"])
+    zone_is(map, x, y, &["street", "square", "quay", "pier"])
 }
 
 /// Улица, площадь или уже проложенная тропа (`roadAt`).
 fn road_at(map: &TacticalMap, x: i64, y: i64) -> bool {
-    zone_is(map, x, y, &["street", "square", "path"])
+    zone_is(map, x, y, &["street", "square", "path", "quay", "pier"])
 }
 
 fn has_zone(map: &TacticalMap, id: &str) -> bool {
@@ -387,6 +388,7 @@ fn has_zone(map: &TacticalMap, id: &str) -> bool {
 
 const WALL: EdgePatch<'static> = EdgePatch { kind: Some("wall"), blocks_move: Some(true), blocks_sight: Some(true), cover: Some("three_quarters"), door_id: None };
 const NO_EDGE: EdgePatch<'static> = EdgePatch { kind: Some("none"), blocks_move: None, blocks_sight: None, cover: None, door_id: None };
+const TERRACE_LEDGE: EdgePatch<'static> = EdgePatch { kind: Some("ledge"), blocks_move: Some(true), blocks_sight: Some(false), cover: Some("half"), door_id: None };
 
 fn paint_street(map: &mut TacticalMap, x: i64, y: i64, material: &str, allow_water: bool) -> Result<()> {
     let Some(cell) = tm::cell_at(map, x, y) else { return Ok(()) };
@@ -418,7 +420,8 @@ fn set_door(map: &mut TacticalMap, id: &str, edge: (i64, i64, &str), state: &str
 
 fn can_place(spec: &Spec, occupied: &HashSet<Cell>, map: &TacticalMap) -> bool {
     shape_cells(spec).into_iter().all(|(x, y)| {
-        x >= 2 && y >= 2 && x < map.width - 2 && y < map.height - 2 && !occupied.contains(&(x, y)) && !is_water(map, x, y) && !street_at(map, x, y)
+        x >= 2 && y >= 2 && x < map.width - 2 && y < map.height - 2
+            && !occupied.contains(&(x, y)) && !is_water(map, x, y) && !street_at(map, x, y) && !zone_is(map, x, y, &["gatehouse"])
     })
 }
 
@@ -619,7 +622,7 @@ fn add_building(map: &mut TacticalMap, spec: &Spec, index: usize, design: &Build
     set_door(map, &format!("{zone_id}-door"), edge_for(door, outside), "open")?;
     // Небольшой амбар — одно помещение под сено и скот; крупный делится на
     // конюшню и сеновал.
-    let large_barn = design.building_use == "barn" && (spec.w - 2) * (spec.h - 2) >= LARGE_HOUSE_FLOOR;
+    let large_barn = design.building_use == "barn" && spec.w * spec.h >= MULTI_ROOM_MIN_CELLS as i64;
     if spec.extension.is_none() && (design.building_use != "barn" || large_barn) {
         partition_house(map, spec, &zone_id, design, door)?;
     }
@@ -660,9 +663,12 @@ fn partition_house(map: &mut TacticalMap, spec: &Spec, zone_id: &str, design: &B
     let (min_x, min_y, max_x, max_y) = (spec.x + 1, spec.y + 1, spec.x + spec.w - 2, spec.y + spec.h - 2);
     let width = max_x - min_x + 1;
     let height = max_y - min_y + 1;
-    let vertical = width >= height;
+    // После утоньшения стен квадрат 7×7 становится достаточно большим для
+    // двух комнат. Для него перегородка проходит поперёк пути от входа.
+    let compact = width == height && width == 5 && spec.w * spec.h >= MULTI_ROOM_MIN_CELLS as i64;
+    let vertical = if compact { !(min_x..=max_x).contains(&front_door.0) } else { width >= height };
     let length = if vertical { width } else { height };
-    if length < 6 || width * height < 15 {
+    if (length < 6 && !compact) || width * height < 15 {
         return Ok(());
     }
     // Внутренняя клетка у входной двери: по ней видно, какая сторона передняя.
@@ -671,7 +677,7 @@ fn partition_house(map: &mut TacticalMap, spec: &Spec, zone_id: &str, design: &B
         .map(|(dx, dy)| (front_door.0 + dx, front_door.1 + dy))
         .find(|&(x, y)| x >= min_x && x <= max_x && y >= min_y && y <= max_y)
         .unwrap_or(front_door);
-    let front = 3i64.max(((length - 1) as f64 * 0.55).ceil() as i64);
+    let front = if compact { 2 } else { 3i64.max(((length - 1) as f64 * 0.55).ceil() as i64) };
     let back = length - 1 - front;
     if back < 2 {
         return Ok(());
@@ -902,7 +908,12 @@ fn ensure_building_reachability(map: &mut TacticalMap, spawn: Cell) -> Result<()
 /// корзинам; клетка у края карты втрое дороже.
 fn route_to_road(map: &TacticalMap, start: Cell, blocked: &HashSet<Cell>) -> Option<Vec<Cell>> {
     let open = |(x, y): Cell| dry_passable(map, x, y) && !blocked.contains(&(x, y)) && x > 0 && y > 0 && x < map.width - 1 && y < map.height - 1;
-    let touches_road = |(x, y): Cell| road_at(map, x, y) || DIRS.iter().any(|(dx, dy)| road_at(map, x + dx, y + dy));
+    let across_terrace = |from: Cell, to: Cell| {
+        tm::edge_between(map, from.0, from.1, to.0, to.1).ok().flatten().is_some_and(|edge| edge.kind == EdgeKind::Ledge && edge.blocks_move)
+    };
+    let touches_road = |(x, y): Cell| {
+        road_at(map, x, y) || DIRS.iter().any(|(dx, dy)| road_at(map, x + dx, y + dy) && !across_terrace((x, y), (x + dx, y + dy)))
+    };
     if !open(start) {
         return None;
     }
@@ -929,7 +940,7 @@ fn route_to_road(map: &TacticalMap, start: Cell, blocked: &HashSet<Cell>) -> Opt
             }
             for (dx, dy) in [(0, 1), (0, -1), (1, 0), (-1, 0)] {
                 let next = (current.0 + dx, current.1 + dy);
-                if !open(next) {
+                if !open(next) || across_terrace(current, next) {
                     continue;
                 }
                 let total = distance + cost_of(next);
@@ -1410,10 +1421,146 @@ fn lay_market_rows(map: &mut TacticalMap, seed: &str, material: &str) -> Result<
     Ok((stalls, goods))
 }
 
+/// Склоны застроены горизонтальными ярусами. У каждой подпорной стены две
+/// лестницы, от них каменная улица ведёт к дверям, не пересекая склон.
+fn terraced_specs(map: &mut TacticalMap, design: &Design, random: &mut dyn FnMut() -> f64) -> Result<Vec<Spec>> {
+    let (width, height) = (map.width, map.height);
+    let bands = (height / 10).clamp(2, 5);
+    let bound = |band| height * band / bands;
+    let street = |band| bound(band + 1) - 3;
+    let rise = 4;
+    let square_band = bands / 2;
+    let mut regions = Vec::new();
+    for band in 0..bands {
+        let from = bound(band);
+        let to = bound(band + 1);
+        let level = (bands - band - 1) * rise;
+        regions.push(Rect::new(2, from + 1, width - 4, street(band) - from - 1));
+        for x in 0..width {
+            for y in from..to {
+                tm::set_cell(map, x, y, &CellPatch { elevation: Some(level), ..CellPatch::default() })?;
+            }
+            for y in street(band)..=street(band) + 1 {
+                paint_street(map, x, y, "stone", false)?;
+            }
+        }
+        if band == square_band && has_zone(map, "square") {
+            let half = if matches!(design.scale.as_str(), "town" | "city") { 7 } else { 5 };
+            for x in width / 2 - half..=width / 2 + half {
+                for y in from + 2..=street(band) + 1 {
+                    paint_square(map, x, y, "stone")?;
+                }
+            }
+        }
+        if band == 0 {
+            continue;
+        }
+        let drift = (random() * 5.0).floor() as i64;
+        let (left, right) = if band % 2 == 0 { (3 + drift, width * 2 / 3 + drift) } else { (width / 3 - drift, width - 5 - drift) };
+        let stairs = [left, right];
+        for x in 0..width {
+            if !stairs.iter().any(|&start| x == start || x == start + 1) {
+                tm::set_edge(map, x, from - 1, x, from, &TERRACE_LEDGE)?;
+            }
+        }
+        for x in stairs {
+            for column in x..=x + 1 {
+                for y in street(band - 1)..=street(band) {
+                    paint_street(map, column, y, "stone", false)?;
+                }
+                tm::set_cell(map, column, from, &CellPatch { elevation: Some(level + rise / 2), ..CellPatch::default() })?;
+            }
+            tm::add_prop(map, &json!({
+                "id": format!("terrace-steps-{band}-{x}"), "assetId": "stone_steps",
+                "x": x + 1, "y": from as f64 + 0.5,
+                "rotation": 180, "scale": 1.0, "footprint": [{ "x": x, "y": from }, { "x": x + 1, "y": from }],
+            }))?;
+        }
+    }
+    let target = match (design.scale.as_str(), design.density.as_str()) {
+        ("city", _) => 18,
+        ("town", _) => 14,
+        (_, "dense") => 12,
+        (_, "sparse") => 5,
+        _ => 9,
+    };
+    Ok(plan_in_regions(map, random, target, &regions, false, &design.density))
+}
+
 // --- город ---------------------------------------------------------------------------------
 
 /// Отрезок улицы `{ from, to }` поперёк её направления.
 type Line = (i64, i64);
+
+fn harbor_land_right(width: i64) -> i64 {
+    width - (width / 5).max(8)
+}
+
+/// Набережная следует кромке бухты; настилы продолжают несколько улиц и
+/// заканчиваются на разной глубине. Лодки и тумбы стоят у причалов.
+fn paint_harbor(map: &mut TacticalMap, design: &Design, random: &mut dyn FnMut() -> f64, materials: &Materials) -> Result<()> {
+    let (width, height) = (map.width, map.height);
+    let land_right = harbor_land_right(width);
+    let wetland = design.climate == "wetland";
+    let quay_material = if wetland || design.architecture == "wood" { "wood" } else { "stone" };
+    add_zone(map, "quay", "exterior", quay_material, "bright", "vertical", Some("Набережная"))?;
+    add_zone(map, "pier", "exterior", "wood", "bright", "horizontal", Some("Причалы"))?;
+    let phase = random() * 2.0 * PI;
+    let shoreline = |y: i64| {
+        let along = y as f64 / (height - 1) as f64;
+        let curve = if wetland { sin(along * PI * 3.0 + phase) * 2.3 } else { -sin(along * PI) * (1.5 + phase / PI) + sin(along * PI * 2.0 + phase) };
+        (land_right + js::round(curve) as i64).clamp(land_right - 3, land_right + 3)
+    };
+    for y in 0..height {
+        let shore = shoreline(y);
+        for x in shore..width {
+            set_water(map, x, y, materials.surface)?;
+        }
+        for x in shore - 3..shore {
+            paint_street(map, x, y, quay_material, false)?;
+            tm::set_cell(map, x, y, &CellPatch { zone: Some("quay"), ..CellPatch::default() })?;
+        }
+    }
+    for (index, berth) in [height / 5, height / 2, height * 4 / 5].into_iter().enumerate() {
+        let y = berth + (random() * 3.0).floor() as i64 - 1;
+        let bank = shoreline(y);
+        let length = 4 + (random() * 4.0).floor() as i64;
+        let end = (bank + length).min(width - 2);
+        let landing = index == 1;
+        // У широкого причала остаётся место для разгрузки и разворота.
+        for row in y - i64::from(landing)..=y + 1 + i64::from(landing) {
+            for x in shoreline(row) - 1..=end {
+                if (y..=y + 1).contains(&row) || x >= end - 2 {
+                    paint_street(map, x, row, "wood", true)?;
+                    tm::set_cell(map, x, row, &CellPatch { zone: Some("pier"), elevation: Some(1), ..CellPatch::default() })?;
+                }
+            }
+        }
+        let dock_number = index + 1;
+        tm::add_prop(map, &json!({
+            "id": format!("pier-{dock_number}-mooring"), "assetId": "mooring_post", "x": end as f64 + 0.66, "y": y as f64 + 0.18,
+            "footprint": [{ "x": end, "y": y }], "scale": 1.0,
+        }))?;
+        let boat_y = y + if landing { 3 } else { 2 };
+        let boat_x = end - 1;
+        if (boat_x - 1..=boat_x + 1).all(|x| is_water(map, x, boat_y)) {
+            tm::add_prop(map, &json!({
+                "id": format!("pier-{dock_number}-boat"), "assetId": "rowboat", "x": boat_x as f64 + 0.5, "y": boat_y as f64 + 0.5,
+                "rotation": 90, "scale": 1.0,
+            }))?;
+        }
+    }
+    let rim: Vec<_> = tm::cells(map)
+        .filter(|cell| cell.zone == "quay")
+        .flat_map(|cell| DIRS.map(|(dx, dy)| ((cell.x, cell.y), (cell.x + dx, cell.y + dy))))
+        .filter(|&(_, (nx, ny))| is_water(map, nx, ny))
+        .collect();
+    let quay_edge = EdgePatch { blocks_move: Some(false), cover: Some("none"), ..TERRACE_LEDGE };
+    for ((x, y), (nx, ny)) in rim {
+        tm::set_edge(map, x, y, nx, ny, &quay_edge)?;
+    }
+    Ok(())
+}
 
 /// Город (`townSpecs`): сетка улиц, площадь в центре, кварталы с домами вдоль
 /// улиц; гавань и река сохраняют своё.
@@ -1424,7 +1571,7 @@ fn town_specs(map: &mut TacticalMap, design: &Design, random: &mut dyn FnMut() -
     let center_y = height.div_euclid(2);
     let harbor = design.topology == "harbor";
     let river = design.topology == "river";
-    let land_right = if harbor { width - 6 } else { width - 1 };
+    let land_right = if harbor { harbor_land_right(width) } else { width - 1 };
     let mut verticals: Vec<Line> = Vec::new();
     let mut horizontals: Vec<Line> = Vec::new();
     // Переулки делят каждую половину на равные кварталы.
@@ -1463,17 +1610,7 @@ fn town_specs(map: &mut TacticalMap, design: &Design, random: &mut dyn FnMut() -
         }
     }
     if harbor {
-        for y in 0..height {
-            for x in land_right..width {
-                set_water(map, x, y, materials.surface)?;
-            }
-        }
-        // Причалы — продолжение каждой поперечной улицы в воду.
-        for &(from, _) in &horizontals {
-            for x in land_right..width - 1 {
-                paint_street(map, x, from, "wood", true)?;
-            }
-        }
+        paint_harbor(map, design, random, materials)?;
     }
     if river {
         // Первая в порядке объявления, а не по высоте (см. отчёт переноса).
@@ -1508,11 +1645,56 @@ fn town_specs(map: &mut TacticalMap, design: &Design, random: &mut dyn FnMut() -
     let market = design.topology == "market";
     let square_w: i64 = if design.scale == "city" { 12 } else { 10 } + if market { 6 } else { 0 };
     let square_h: i64 = if design.scale == "city" { 10 } else { 8 } + if market { 4 } else { 0 };
+    let square_mid_x = match design.topology.as_str() {
+        "harbor" => (land_right - 9).max(center_x + 2),
+        "gate" => center_x + 8,
+        _ => center_x,
+    };
     let square_y = center_y - square_h.div_euclid(2);
-    let square_x = center_x - square_w.div_euclid(2);
+    let square_x = square_mid_x - square_w.div_euclid(2);
+    let square_material = if harbor || market || design.topology == "gate" { "stone" } else { street };
     for y in square_y..square_y + square_h {
         for x in square_x..square_x + square_w {
-            paint_square(map, x, y, street)?;
+            let paving = if market && (y - center_y).abs() <= 1 { "marble" } else { square_material };
+            paint_square(map, x, y, paving)?;
+        }
+    }
+    if harbor {
+        // Грузовой подход соединяет площадь с набережной, не перекрашивая причал.
+        for y in center_y - 1..=center_y + 1 {
+            for x in square_x + square_w..land_right {
+                if zone_is(map, x, y, &["common", "street"]) {
+                    paint_street(map, x, y, "stone", false)?;
+                }
+            }
+        }
+    }
+    if design.topology == "gate" {
+        // От ворот главная улица выводит прямо к площади внутри поселения.
+        let wall_x = center_x - 1;
+        for y in 2..height - 2 {
+            if (y - center_y).abs() > 1 {
+                tm::set_edge(map, wall_x, y, wall_x + 1, y, &WALL)?;
+            }
+        }
+        set_door(map, "city-gate", (wall_x, center_y, "e"), "open")?;
+        add_zone(map, "gatehouse", "exterior", "stone", "bright", "vertical", Some("Сторожевые башни"))?;
+        for (top, bottom) in [(center_y - 4, center_y - 2), (center_y + 2, center_y + 4)] {
+            for y in top..=bottom {
+                for x in wall_x - 1..=wall_x + 2 {
+                    tm::set_cell(map, x, y, &CellPatch { passable: Some(false), zone: Some("gatehouse"), material: Some("stone"), ..Default::default() })?;
+                    for (dx, dy) in DIRS {
+                        if x + dx < wall_x - 1 || x + dx > wall_x + 2 || y + dy < top || y + dy > bottom {
+                            tm::set_edge(map, x, y, x + dx, y + dy, &WALL)?;
+                        }
+                    }
+                }
+            }
+        }
+        for y in center_y - 1..=center_y + 1 {
+            for x in 1..square_x {
+                paint_street(map, x, y, "stone", false)?;
+            }
         }
     }
     // Кварталы — промежутки между линиями улиц.
@@ -1695,13 +1877,9 @@ fn building_specs(map: &mut TacticalMap, design: &Design, random: &mut dyn FnMut
             Ok(plan_in_regions(map, random, requested.min(9), &regions, false, density))
         }
         "harbor" => {
-            let shoreline = width - 4;
-            for y in [(height as f64 * 0.25).floor() as i64, (height as f64 * 0.5).floor() as i64, (height as f64 * 0.75).floor() as i64] {
-                for x in shoreline - 2..width {
-                    paint_street(map, x, y, "wood", true)?;
-                }
-            }
-            let land_width = shoreline - 3;
+            let materials = materials(design, &Value::Null);
+            paint_harbor(map, design, random, &materials)?;
+            let land_width = harbor_land_right(width) - 3;
             let half = 8.max((height - 7).div_euclid(2));
             regions.extend([Rect::new(2, 2, land_width, half), Rect::new(2, height.div_euclid(2) + 2, land_width, half)]);
             Ok(plan_in_regions(map, random, requested.min(9), &regions, false, density))
@@ -1768,18 +1946,7 @@ fn building_specs(map: &mut TacticalMap, design: &Design, random: &mut dyn FnMut
             let target = if design.density == "dense" { 7 + (random() * 2.0).floor() as usize } else { requested.min(6) };
             Ok(plan_gate_buildings(map, random, target, &regions, density))
         }
-        "terraced" => {
-            let row_height = 8;
-            let row_count = 2.max((height - 4).div_euclid(row_height));
-            for row in 0..row_count {
-                let y = 2 + row * row_height;
-                for x in 0..width {
-                    paint_street(map, x, y, "earth", false)?;
-                }
-                regions.push(Rect::new(2, y + 1, outer_width, 6.max((row_height - 2).min(height - y - 2))));
-            }
-            Ok(plan_in_regions(map, random, requested, &regions, false, density))
-        }
+        "terraced" => terraced_specs(map, design, random),
         _ => {
             // Органическая схема: изгиб улицы и L-образные пристройки.
             let phase = random() * PI * 2.0;
@@ -1863,7 +2030,9 @@ fn build_settlement_once(options: &Value, planner: Planner) -> Result<Settlement
         height: safe_height,
         location_id,
         seed: &seed,
-        generator: Some((SETTLEMENT_GENERATOR.id, SETTLEMENT_GENERATOR.version)),
+        generator: Some((SETTLEMENT_GENERATOR.id, if matches!(chosen.scale.as_str(), "town" | "city") && matches!(chosen.topology.as_str(), "harbor" | "market" | "gate") {
+            "9"
+        } else if matches!(chosen.topology.as_str(), "terraced" | "harbor") { "8" } else { SETTLEMENT_GENERATOR.version })),
         theme: &theme_id,
         size_class: "area",
         ..TacticalMapOptions::default()
@@ -1877,6 +2046,7 @@ fn build_settlement_once(options: &Value, planner: Planner) -> Result<Settlement
     add_zone(&mut map, "street", "exterior", &materials.street, "bright", "horizontal", Some("Улицы"))?;
     let urban = chosen.scale == "town" || chosen.scale == "city";
     let topology = chosen.topology.as_str();
+    let terraced = topology == "terraced";
     // Площадь посреди поселения — площадь, а не «внутренний двор».
     let village_square = chosen.square && !urban && topology != "market" && topology != "courtyard";
     if urban || topology == "market" || topology == "courtyard" || village_square {
@@ -1902,25 +2072,18 @@ fn build_settlement_once(options: &Value, planner: Planner) -> Result<Settlement
         }
     }
     let center_y = safe_height.div_euclid(2);
-    if topology != "organic" && !urban {
+    if topology != "organic" && !terraced && !urban {
         for x in 0..safe_width {
             for dy in -1..=1 {
                 paint_street(&mut map, x, center_y + dy, &materials.street, false)?;
             }
         }
     }
-    if topology == "harbor" && !urban {
-        for y in 0..safe_height {
-            for x in safe_width - 4..safe_width {
-                set_water(&mut map, x, y, materials.surface)?;
-            }
-        }
-    }
     let mut occupied: HashSet<Cell> = HashSet::new();
     // Деревня: улицы прокладывает прежний планировщик своей топологии.
-    let legacy = if urban && planner == Planner::Street { Vec::new() } else { building_specs(&mut map, &chosen, &mut random)? };
+    let legacy = if urban && !terraced && planner == Planner::Street { Vec::new() } else { building_specs(&mut map, &chosen, &mut random)? };
     // Площадь вырезается по уже проложенной улице и до домов.
-    if village_square {
+    if village_square && !terraced {
         carve_village_square(&mut map, &materials.street)?;
     }
     // Редкая застройка — хутор или выселки.
@@ -1929,7 +2092,7 @@ fn build_settlement_once(options: &Value, planner: Planner) -> Result<Settlement
         "sparse" => 5,
         _ => 12,
     };
-    let village_street = planner == Planner::Street && !urban && chosen.scale == "village";
+    let village_street = planner == Planner::Street && !terraced && !urban && chosen.scale == "village";
     let lanes = if village_street && chosen.density != "sparse" { paint_village_lanes(&mut map, &mut random, &materials.street)? } else { Vec::new() };
     // Крупный двор весит как полтора обычных.
     let weight = |list: &[Spec]| list.iter().map(|spec| if spec.w * spec.h >= 63 { 1.6 } else { 1.0 }).sum::<f64>();
@@ -1966,7 +2129,7 @@ fn build_settlement_once(options: &Value, planner: Planner) -> Result<Settlement
             )?;
         }
     }
-    let mut specs = if urban && planner == Planner::Street {
+    let mut specs = if urban && !terraced && planner == Planner::Street {
         town_specs(&mut map, &chosen, &mut random, &materials)?
     } else if street_wins {
         along_street
@@ -1975,7 +2138,7 @@ fn build_settlement_once(options: &Value, planner: Planner) -> Result<Settlement
     };
     // Город не бывает меньше дюжины дворов: добор вторым рядом.
     let urban_target = if chosen.scale == "city" { 18 } else { 14 };
-    if urban && planner == Planner::Street && specs.len() < urban_target {
+    if urban && !terraced && planner == Planner::Street && specs.len() < urban_target {
         let back = back_row_specs(&map, &specs, &mut random, urban_target);
         specs.extend(back);
     }
