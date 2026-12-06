@@ -125,6 +125,9 @@ pub struct PrefabProp {
     pub on: Option<usize>,
     /// Стена, на которой висит предмет.
     pub wall: Option<Side>,
+    /// Мебель «к стене», сознательно поставленная посреди комнаты (скамьи
+    /// рядами, лавка у стола).
+    pub loose: bool,
 }
 
 /// Заготовка комнаты.
@@ -282,7 +285,7 @@ fn parse_prefab(entry: &str, value: &Value, roles: &[String], uses: &[String]) -
     for (index, item) in items.iter().enumerate() {
         let at = format!("{entry}.props[{index}]");
         let Some(record) = item.as_object() else { return Err(fail(&at, "предмет — объект")) };
-        known_keys(&at, record, &["id", "asset", "at", "rot", "on", "wall"])?;
+        known_keys(&at, record, &["id", "asset", "at", "rot", "on", "wall", "loose"])?;
         let asset_id = content::required_str(ROOM_PREFABS_FILE, item, "asset", &at)?;
         let Some(asset) = asset_by_id(asset_id) else { return Err(fail(&at, format!("предмета «{asset_id}» нет в каталоге ассетов"))) };
         let rotation = match record.get("rot") {
@@ -308,6 +311,11 @@ fn parse_prefab(entry: &str, value: &Value, roles: &[String], uses: &[String]) -
             },
             Some(_) => return Err(fail(&at, "«wall» — n, e, s или w")),
         };
+        let loose = match record.get("loose") {
+            None => false,
+            Some(Value::Bool(flag)) => *flag,
+            Some(_) => return Err(fail(&at, "«loose» — true или false")),
+        };
         let on = match record.get("on") {
             None => None,
             Some(Value::String(key)) if !key.is_empty() => Some(key.clone()),
@@ -323,7 +331,7 @@ fn parse_prefab(entry: &str, value: &Value, roles: &[String], uses: &[String]) -
             }
             Some(_) => return Err(fail(&at, "«id» — непустая строка")),
         };
-        props.push(PrefabProp { key, asset: asset_id.to_string(), x, y, w, h, rotation, on: None, wall });
+        props.push(PrefabProp { key, asset: asset_id.to_string(), x, y, w, h, rotation, on: None, wall, loose });
         wanted.push(on);
     }
     for (index, on) in wanted.into_iter().enumerate() {
@@ -391,7 +399,7 @@ fn check_layout(entry: &str, prefab: &RoomPrefab) -> ContentResult<()> {
             if !touches {
                 return Err(fail(&at, format!("«{}» висит на стене «{}», но стоит не у неё", prop.asset, side.code())));
             }
-        } else if !flat && (asset.anchor == "wall" || asset.anchor == "corner") {
+        } else if !flat && !prop.loose && (asset.anchor == "wall" || asset.anchor == "corner") {
             // Спиной к стене: за спиной предмета — край комнаты.
             let (dx, dy) = facing(prop.rotation);
             let backed = match (dx, dy) {
