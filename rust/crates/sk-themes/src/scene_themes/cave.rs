@@ -8,6 +8,7 @@ use sk_core::{js, v8math};
 use sk_tactical::tactical_map::{self as tm, CellPatch, EdgePatch, MapResult, Overlays, RoomLabel, TacticalMap, TacticalMapOptions};
 
 use super::graph::scene_graph_for_theme;
+use super::hideout::{shape_hideout, RoomKind, BARRACKS, POOL, STORE, TRAIL};
 use super::{clamp, random_for, Result, DIRS};
 
 type Cell = (i64, i64);
@@ -20,7 +21,7 @@ fn carve_cave_network(
     count: usize,
     random: &mut dyn FnMut() -> f64,
     carve: &mut impl FnMut(&mut dyn FnMut() -> f64, f64, f64, f64, bool),
-) -> Vec<Cell> {
+) -> (Vec<Cell>, Vec<Cell>) {
     let reflect = random() < 0.5;
     let bend = random();
     let broad = random() < 0.5;
@@ -38,19 +39,34 @@ fn carve_cave_network(
     for (center, radius) in [(mouth, 2.65), (adit, 2.5), (hall, 4.65), (branch, 2.55), (spur, if broad { 2.35 } else { 1.5 })] {
         carve(random, center.0 as f64, center.1 as f64, radius * scale, false);
     }
+    // Ход изгибается через смещённую середину, а его ширина то сходится в
+    // теснину, то раздаётся — прямых коридоров в природной пещере нет.
     let mut tunnel = |from: Cell, to: Cell, radius: f64| {
-        let (mut x, mut y) = from;
-        while (x, y) != to {
-            let dx = to.0 - x;
-            let dy = to.1 - y;
-            let cross = dx.abs() as f64 / (dx.abs() + dy.abs()) as f64;
-            if dx != 0 && (dy == 0 || random() < cross) {
-                x += dx.signum();
-            } else {
-                y += dy.signum();
+        let (lx, ly) = (to.0 - from.0, to.1 - from.1);
+        let length = ((lx * lx + ly * ly) as f64).sqrt().max(1.0);
+        let sway = (random() - 0.5) * length * 0.4;
+        let bend_at = (
+            (js::round((from.0 + to.0) as f64 / 2.0 - ly as f64 / length * sway) as i64).clamp(2, width - 3),
+            (js::round((from.1 + to.1) as f64 / 2.0 + lx as f64 / length * sway) as i64).clamp(2, height - 3),
+        );
+        let phase = random() * std::f64::consts::TAU;
+        let mut step = 0;
+        for (start, end) in [(from, bend_at), (bend_at, to)] {
+            let (mut x, mut y) = start;
+            while (x, y) != end {
+                let dx = end.0 - x;
+                let dy = end.1 - y;
+                let cross = dx.abs() as f64 / (dx.abs() + dy.abs()) as f64;
+                if dx != 0 && (dy == 0 || random() < cross) {
+                    x += dx.signum();
+                } else {
+                    y += dy.signum();
+                }
+                step += 1;
+                let swell = 0.55 + 0.45 * v8math::sin(step as f64 * 0.62 + phase).abs();
+                let ragged = (radius * scale * swell + random() * 0.45).max(0.8);
+                carve(random, x as f64, y as f64, ragged, false);
             }
-            let ragged = (radius * scale + random() * 0.45).max(1.0);
-            carve(random, x as f64, y as f64, ragged, false);
         }
     };
     tunnel(mouth, adit, 1.05);
@@ -67,7 +83,7 @@ fn carve_cave_network(
         carve(random, tail.0 as f64, tail.1 as f64, 3.0 * scale, false);
         carve(random, (tail.0 - 1) as f64, (tail.1 + if broad == reflect { -2 } else { 2 }) as f64, 1.8 * scale, false);
     }
-    centers
+    (centers, vec![spur, branch])
 }
 
 /// Размер и сид раскладки (`{ seed, width, height, locationId }`). Ширина и
@@ -150,7 +166,7 @@ pub fn layout_organic_cave(theme: &Value, options: &LayoutOptions<'_>) -> Result
         height: safe_height,
         location_id: options.location_id,
         seed,
-        generator: Some(("theme-cave-organic", if theme_label == "cave" { "3" } else { "2" })),
+        generator: Some(("theme-cave-organic", if theme_label == "cave" { "4" } else { "2" })),
         theme: theme_label,
         size_class: if safe_width * safe_height <= arena_limits().max_cells { "arena" } else { "area" },
         ..TacticalMapOptions::default()
@@ -202,8 +218,12 @@ pub fn layout_organic_cave(theme: &Value, options: &LayoutOptions<'_>) -> Result
     };
 
     let count = graph.zones.len();
-    let centers = if theme_label == "cave" && (3..=4).contains(&count) {
-        carve_cave_network(safe_width, safe_height, count, &mut random, &mut carve_disc)
+    let network = theme_label == "cave" && (3..=4).contains(&count);
+    let mut anchors = Vec::new();
+    let centers = if network {
+        let (centers, lower) = carve_cave_network(safe_width, safe_height, count, &mut random, &mut carve_disc);
+        anchors = lower;
+        centers
     } else {
     let vertical_room = 2f64.max(7f64.min((safe_height as f64 * 0.26).floor()));
     let mut centers: Vec<(i64, i64)> = Vec::new();
@@ -252,8 +272,46 @@ pub fn layout_organic_cave(theme: &Value, options: &LayoutOptions<'_>) -> Result
     for x in 0..=entrance_reach {
         carve_disc(&mut random, x as f64, entrance_y as f64, 1.35, true);
     }
+    let hideout = if network {
+        let hideout = shape_hideout(&mut floor, safe_width, safe_height, &centers, &anchors, (1, entrance_y), seed);
+        for (id, label, material, floor_key) in [(BARRACKS, "Казарма", "wood", Some("planks-dark")), (STORE, "Склад", "stone", Some("dungeon")), (POOL, "", "earth", None), (TRAIL, "", "sand", None)] {
+            let present = match id {
+                TRAIL => true,
+                POOL => !hideout.pool.is_empty(),
+                _ => hideout.rooms.iter().any(|room| room.kind.zone() == id),
+            };
+            if !present {
+                continue;
+            }
+            let mut zone = json!({ "id": id, "kind": "interior", "lightLevel": if id == TRAIL { "dim" } else { "dark" }, "floorDirection": "horizontal", "label": label, "material": material });
+            if let Some(key) = floor_key {
+                zone["floor"] = json!(key);
+                zone["wall"] = json!("stone");
+                zone["lightLevel"] = json!("dim");
+            }
+            tm::add_zone(&mut map, &zone)?;
+        }
+        Some(hideout)
+    } else {
+        None
+    };
 
     for (x, y) in floor.iter().copied() {
+        if let Some(special) = hideout.as_ref().and_then(|hideout| hideout.zone_at((x, y))) {
+            let material = match special {
+                BARRACKS => "wood",
+                STORE => "stone",
+                TRAIL => "sand",
+                _ => material.as_deref().unwrap_or("earth"),
+            };
+            tm::set_cell(
+                &mut map,
+                x,
+                y,
+                &CellPatch { passable: Some(true), material: Some(material), zone: Some(special), variant: Some(variant(x, y)), revealed: Some(true), ..CellPatch::default() },
+            )?;
+            continue;
+        }
         let mut zone_index = 0;
         let mut nearest = i64::MAX;
         for (index, center) in centers.iter().enumerate() {
@@ -273,11 +331,20 @@ pub fn layout_organic_cave(theme: &Value, options: &LayoutOptions<'_>) -> Result
     }
 
     outline_impassable_cells(&mut map)?;
+    // Вода ложится после стен: у берега озера стены нет, только кромка воды.
+    if let Some(hideout) = &hideout {
+        for &(x, y) in &hideout.pool {
+            tm::set_cell(&mut map, x, y, &CellPatch { passable: Some(false), surface: Some("water"), ..CellPatch::default() })?;
+        }
+    }
     tm::add_spawn_point(&mut map, &json!({ "id": "party-entrance", "x": 1, "y": entrance_y, "role": "party" }))?;
-    map.overlays = Overlays {
-        compass: true,
-        scale_bar: true,
-        room_labels: graph.zones.iter().map(|zone| RoomLabel { zone_id: zone.id.clone(), label: zone.label.clone() }).collect(),
-    };
+    let mut room_labels: Vec<RoomLabel> = graph.zones.iter().map(|zone| RoomLabel { zone_id: zone.id.clone(), label: zone.label.clone() }).collect();
+    if let Some(hideout) = &hideout {
+        for room in &hideout.rooms {
+            let label = if room.kind == RoomKind::Barracks { "Казарма" } else { "Склад" };
+            room_labels.push(RoomLabel { zone_id: room.kind.zone().into(), label: label.into() });
+        }
+    }
+    map.overlays = Overlays { compass: true, scale_bar: true, room_labels };
     Ok(map)
 }

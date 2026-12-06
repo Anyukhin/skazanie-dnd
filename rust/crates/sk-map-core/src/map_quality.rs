@@ -619,10 +619,10 @@ pub fn audit_tactical_map(map: &TacticalMap) -> MapReport {
 // --- богатство обстановки -------------------------------------------------
 
 /// Предметы, которые и должны стоять рядом одинаковыми: забор тянется линией,
-/// скамьи храма — рядами, стулья — вокруг стола.
-const ROW_ASSETS: [&str; 18] = [
+/// скамьи храма — рядами, стулья — вокруг стола, ковры встык — дорожкой.
+const ROW_ASSETS: [&str; 19] = [
     "village_fence", "rail_fence", "prayer_bench", "crypt_niche", "crate_stack", "barrel_stack", "crate", "barrel", "bunk_bed", "grave", "chair", "stool", "bench",
-    "hitching_post", "shelf_wall", "bookshelf", "sack", "pillar",
+    "hitching_post", "shelf_wall", "bookshelf", "sack", "pillar", "rug_red_large",
 ];
 
 /// Деревья образуют рощу, но четыре одинаковых дерева вплотную — уже штамп.

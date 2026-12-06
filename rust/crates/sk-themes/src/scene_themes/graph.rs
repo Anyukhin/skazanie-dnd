@@ -65,11 +65,16 @@ pub(crate) fn build_themed_floor_plan(theme: &Value, options: &GraphLayoutOption
             (vec![[1, 9, 7, 21], [7, 7, 13, 19], [15, 6, 24, 21], [16, 1, 23, 6], [7, 19, 13, 24]], 3, Some(2))
         }
         "temple" if surface_temple => {
+            // Крестовый план: притвор и неф по оси, апсида за аркой, ризница
+            // и часовня — одинаковые пристройки по обе стороны от апсиды.
+            let side = if alternate { 19 } else { 20 };
             links.push(Passage::new("temple-entrance", 0, 1, "open", (12..=14).map(|y| (6, y))));
-            links.push(Passage::new("temple-sanctuary", 1, 2, "open", (11..=15).map(|y| (19, y))));
+            links.push(Passage::new("temple-sanctuary", 1, 2, "open", (11..=15).map(|y| (17, y))));
             links.push(Passage::new("temple-vestry", 1, 3, "door", [(17, 7)]));
-            links.push(Passage::new("temple-sacristy", 3, 2, "door", [(if alternate { 21 } else { 22 }, 7)]));
-            (vec![[2, 10, 6, 16], [6, 7, 19, 19], [19, 7, 24, 19], [15, 2, 24, 7]], 2, None)
+            links.push(Passage::new("temple-sacristy", 3, 2, "door", [(side, 9)]));
+            links.push(Passage::new("temple-chapel", 1, 4, "door", [(17, 19)]));
+            links.push(Passage::new("temple-chapel-apse", 4, 2, "door", [(side, 17)]));
+            (vec![[2, 10, 6, 16], [6, 6, 17, 20], [17, 9, 23, 17], [17, 4, 22, 9], [17, 17, 22, 22]], 2, None)
         }
         "temple" => {
             links.push(Passage::new("temple-entrance", 0, 1, "open", (12..=14).map(|y| (7, y))));
@@ -99,7 +104,8 @@ pub(crate) fn build_themed_floor_plan(theme: &Value, options: &GraphLayoutOption
     let mut plan = ChamberPlan { rooms: Default::default(), passages: Vec::new() };
     for (index, [x1, y1, x2, y2]) in rooms.into_iter().enumerate() {
         let zone_id = format!("zone-{index}");
-        let label = theme["zones"][index].as_str().unwrap_or("Оссуарий");
+        let fallback = if options.theme == "temple" { "Часовня" } else { "Оссуарий" };
+        let label = theme["zones"][index].as_str().unwrap_or(fallback);
         let keys = if key_room == Some(index) { vec!["goal-key"] } else { Vec::new() };
         add_scene_zone(&mut graph, &json!({ "id": zone_id, "kind": "interior", "required": index != goal, "label": label, "keys": keys }))?;
         let (ax, ay) = point((x1, y1));

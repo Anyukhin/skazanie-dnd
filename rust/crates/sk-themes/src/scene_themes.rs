@@ -30,6 +30,7 @@ pub mod catalog;
 mod build;
 mod cave;
 mod graph;
+mod hideout;
 mod open;
 mod temple;
 mod ruins;
