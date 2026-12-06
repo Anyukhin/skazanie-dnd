@@ -21,6 +21,7 @@ use sk_tactical::tactical_map::{self as tm, TacticalMap};
 use super::catalog::{theme_by_id, theme_for, theme_min_size, SceneTheme, CAMP_INTERIOR_OFF};
 use super::cave::{layout_organic_cave, outline_impassable_cells, LayoutOptions};
 use super::graph::{build_themed_floor_plan, furnish_ritual_hall, partition_prison_cells, pierce_walls};
+use super::hideout::furnish_hideout;
 use super::open::{dress_natural_ground, dress_water_edges, layout_open, place_grave_rows, place_nature_cover, place_ruin_fragments, roughen_open_terrain};
 use super::temple::{furnish_surface_temple, open_temple_exterior};
 use super::{Result, ThemeError};
@@ -303,18 +304,25 @@ fn build_graph_scene(definition: &'static SceneTheme, input: &GraphInput<'_>) ->
     let location_id = text_or_empty(input.location_id);
     if definition.id == "cave" {
         let mut map = layout_organic_cave(def, &LayoutOptions { seed, width, height, location_id })?;
-        roughen_ground(&mut map, &RoughOptions { seed, kind: RoughKind::Rubble, zones: None, patches: 2 });
-        place_vignettes(&mut map, &VignetteOptions { seed, set: "cave", zones: None, limit: 1, text: input.scene_text, hug_walls: false });
+        // Природные залы — зоны графа; камеры, тропа и озеро обставляются отдельно.
+        let natural: Vec<String> = map.zones.iter().filter(|zone| zone.id.starts_with("zone-")).map(|zone| zone.id.clone()).collect();
+        let hideout = natural.len() < map.zones.len();
+        let rough_zones = hideout.then_some(natural.as_slice());
+        roughen_ground(&mut map, &RoughOptions { seed, kind: RoughKind::Rubble, zones: rough_zones, patches: 2 });
+        place_vignettes(&mut map, &VignetteOptions { seed, set: "cave", zones: rough_zones, limit: 1, text: input.scene_text, hug_walls: false });
         if let Some(hall) = map.zones.iter().find(|zone| zone.label == "Зал").map(|zone| zone.id.clone()) {
             raise_dais(&mut map, &hall, &DaisOptions { height: 5, depth: 3 })?;
         }
+        let camp = hideout && furnish_hideout(&mut map)?;
+        let pool = tm::cells(&map).any(|cell| cell.zone == "cave-pool" && cell.surface == "water");
         let plans = prop_plans(def);
         let place_text = text::lower(&format!("{} {}", template(input.location), template(input.theme)));
-        let zone_count = map.zones.len();
+        let zone_count = natural.len();
         let empty = json!({});
         let zones: Vec<Value> = map
             .zones
             .iter()
+            .filter(|zone| !hideout || zone.id.starts_with("zone-"))
             .enumerate()
             .map(|(index, zone)| {
                 let base = if plans.is_empty() { &empty } else { &plans[index.min(plans.len() - 1)] };
@@ -334,6 +342,26 @@ fn build_graph_scene(definition: &'static SceneTheme, input: &GraphInput<'_>) ->
                 entry.insert("density".into(), either(plan.get("density"), def.get("density")).unwrap_or(json!(12)));
                 insert_or_remove(&mut entry, "require", either(plan.get("require"), def.get("require")));
                 insert_or_remove(&mut entry, "prefer", either(plan.get("prefer"), def.get("prefer")));
+                // Стоянка и озеро уже есть: второй костёр и чаша-«озерцо» лишние.
+                let mut drop: Vec<&str> = Vec::new();
+                if camp {
+                    drop.push("campfire");
+                }
+                if pool {
+                    drop.push("cave_pool");
+                }
+                if !drop.is_empty() {
+                    for key in ["require", "prefer"] {
+                        if let Some(Value::Array(items)) = entry.get_mut(key) {
+                            items.retain(|item| !item.as_str().is_some_and(|id| drop.contains(&id)));
+                        }
+                    }
+                    let mut caps = entry.get("caps").and_then(Value::as_object).cloned().unwrap_or_default();
+                    for id in &drop {
+                        caps.insert((*id).into(), json!(0));
+                    }
+                    entry.insert("caps".into(), Value::Object(caps));
+                }
                 Value::Object(entry)
             })
             .collect();
@@ -422,6 +450,12 @@ fn build_graph_scene(definition: &'static SceneTheme, input: &GraphInput<'_>) ->
                 entry.insert("density".into(), json!(4));
                 entry.insert("require".into(), json!(["statue"]));
                 entry.insert("caps".into(), spread(&entry["caps"], &json!({ "brazier": 0, "candelabra": 0, "font_basin": 0 })));
+            }
+            if surface_temple && zone.label == "Часовня" {
+                // Боковая часовня: тихая молельня со свечами, без второго алтаря.
+                entry.insert("density".into(), json!(6));
+                entry.insert("require".into(), json!(["candle_rack"]));
+                entry.insert("caps".into(), spread(&entry["caps"], &json!({ "brazier": 0, "font_basin": 0, "altar": 0, "statue": 1 })));
             }
             if matches!(zone.label.as_str(), "Погребальная" | "Алтарная") {
                 let require = if zone.label == "Погребальная" { json!(["urn"]) } else { json!(["statue"]) };
