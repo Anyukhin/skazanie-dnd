@@ -1762,3 +1762,76 @@ test('сетка лежит только на проходимых клетка�
   assert.ok(deepFills.some((item) => item.alpha < render.MASS_DEPTH_ALPHA - 1e-9), 'к полу чернота спадает плавно')
   assert.ok(deepFills.every((item) => item.x >= 32), 'на клетку пола чернота не ложится')
 })
+
+// --- образцы владельца: пещера, окно, развалины -------------------------------
+
+test('глубина тьмы: пещера и склеп темнее вдали от огня, светлое помещение — как прежде', () => {
+  const depth = (theme, levelIndex = 0) => render.lightShadowDepth({ theme, levelIndex })
+  assert.equal(depth('cave'), 1)
+  assert.ok(depth('crypt') > .9)
+  assert.equal(depth('building'), 0)
+  assert.equal(depth('temple'), 0)
+  assert.ok(depth('building', -1) > 0, 'подвал дома темнее первого этажа')
+  assert.ok(render.lightShadowAlpha(90, 1) > render.lightShadowAlpha(90, 0) + .1, 'в пещере пол вдали от огня глубже в тени')
+  assert.equal(render.lightShadowAlpha(90), render.lightShadowAlpha(90, 0), 'без глубины затемнение прежнее')
+  assert.equal(render.lightShadowAlpha(255, 1), 0, 'у самого огня тени нет и в пещере')
+})
+
+function houseWithWindow() {
+  const map = createTacticalMap({ width: 7, height: 3, locationId: 'house', seed: 'house', theme: 'building' })
+  addZone(map, { id: 'hall', kind: 'interior', material: 'wood', lightLevel: 'dim', label: 'Зал' })
+  addZone(map, { id: 'yard', kind: 'exterior', material: 'grass', lightLevel: 'bright', label: 'Двор' })
+  for (let y = 0; y < 3; y += 1) {
+    for (let x = 0; x < 7; x += 1) setCell(map, x, y, { passable: true, revealed: true, material: x < 4 ? 'wood' : 'grass', zone: x < 4 ? 'hall' : 'yard' })
+    setEdge(map, 3, y, 4, y, y === 1 ? { kind: 'window' } : { kind: 'wall', blocksMove: true, blocksSight: true })
+  }
+  addProp(map, { id: 'hearth', assetId: 'fireplace', x: 2.5, y: 1.5, footprint: [{ x: 2, y: 1 }] })
+  return decoded(map)
+}
+
+test('огонь в доме и окно не светят на улицу: пятна только внутри', () => {
+  const map = houseWithWindow()
+  const [fire, window] = lighting.lightSourcesOf(map)
+  assert.ok(fire.warm && window.inward, 'очаг и окно — источники')
+  const fireCells = render.indoorLightCells(map, fire)
+  assert.equal(fireCells(1, 1), true)
+  assert.equal(fireCells(5, 1), false, 'очаг не светит во двор сквозь окно')
+  const windowCells = render.indoorLightCells(map, window)
+  assert.equal(windowCells(1, 1), true)
+  assert.equal(windowCells(4, 1), false, 'окно не светит наружу')
+  const yardFire = { x: 5, y: 1 }
+  assert.equal(render.indoorLightCells(map, yardFire), null, 'у костра на улице фильтра нет')
+
+  // Пятна обоих источников рисуются в маске без клеток двора.
+  const context = paintingContext()
+  render.drawLightShading(context, { map, palette: render.DEFAULT_BOARD_PALETTE, cellSize: 20 }, { tileX: 0, tileY: 0 })
+  let path = []
+  const masks = []
+  for (const item of context.ops) {
+    if (item.op === 'beginPath') path = []
+    if (item.op === 'rect') path.push(item.x / 20)
+    if (item.op === 'clip') masks.push(path)
+  }
+  assert.ok(masks.length >= 2, 'у огня и у окна своя маска')
+  assert.ok(masks.every((cells) => cells.every((x) => x < 4)), 'ни одна маска не заходит во двор')
+  const pools = context.ops.filter((item) => item.op === 'radialGradient')
+  assert.ok(pools.length >= 1 + render.WINDOW_LIGHT_POOL.pools.length, 'окно светит мягкими пятнами, огонь — своим')
+  assert.equal(context.globalCompositeOperation, 'source-over', 'режим наложения возвращён')
+})
+
+test('стена развалин лежит в осыпи, стена целого дома — ровная черта', () => {
+  const build = (theme) => {
+    const map = createTacticalMap({ width: 6, height: 3, locationId: 'walls', seed: 'walls', theme })
+    for (let y = 0; y < 3; y += 1) for (let x = 0; x < 6; x += 1) setCell(map, x, y, { passable: true, revealed: true, material: 'stone' })
+    for (let x = 0; x < 6; x += 1) setEdge(map, x, 0, x, 1, { kind: 'wall', blocksMove: true, blocksSight: true })
+    return { map: decoded(map), palette: render.DEFAULT_BOARD_PALETTE, cellSize: 40 }
+  }
+  const strokes = (theme) => {
+    const context = recordingContext()
+    render.drawEdgeSegments(context, build(theme), { tileX: 0, tileY: 0 })
+    return context.ops.filter((item) => item.op === 'stroke').length
+  }
+  assert.ok(strokes('ruins') >= 6 * 3, 'у каждого уступа обломка — хотя бы камень')
+  assert.equal(strokes('building'), 0, 'целая стена камней не получает')
+  assert.equal(strokes('ruins'), strokes('ruins'), 'осыпь детерминирована')
+})

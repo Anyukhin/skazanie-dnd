@@ -78,10 +78,17 @@ export function boardDarkness(map: { width: number; height: number; zones: Reado
  * насколько лунный ключ и заливка сильнее прежних: камень остаётся читаемым,
  * но в холодном свете. `warmth` — тёплый сдвиг цветокоррекции (у дневной
  * доски `BOARD3D_GRADE.warmth`), `backdrop` — фон.
+ *
+ * Заливка втрое сильнее прежней (`fillBoost` 0,8 → 2,4): при прежней пещера
+ * на общем плане была чёрной, кроме двух костров, а образец «убежище в горе»
+ * показывает всю пещеру в холодном полумраке, где огни — акценты. Фон — тёмно-
+ * синий, а не чёрный: скала читается силуэтом на нём. `exposureBoost` —
+ * прибавка экспозиции в полном холоде: тёмный камень пещеры без неё оставался
+ * чёрным и при сильной заливке.
  */
 export const BOARD3D_DUNGEON_TONE = {
-  moon: '#8ea6dc', sky: '#4d6aa6', ground: '#151b27', moonBoost: .6, fillBoost: .8, warmth: -.03,
-  backdrop: ['#141d24', '#05080a'] as [string, string],
+  moon: '#8ea6dc', sky: '#4d6aa6', ground: '#1b2333', moonBoost: .6, fillBoost: 2.4, exposureBoost: .3, warmth: -.03,
+  backdrop: ['#1a2635', '#070b12'] as [string, string],
 } as const
 
 /**
@@ -104,7 +111,7 @@ export function lightingForDarkness(darkness: number) {
     hemisphereSky: new THREE.Color(BOARD3D_LIGHTING.hemisphere.sky).lerp(new THREE.Color('#7f8fae'), d).lerp(new THREE.Color(tone.sky), cool).getStyle(),
     hemisphereGround: new THREE.Color(BOARD3D_LIGHTING.hemisphere.ground).lerp(new THREE.Color(tone.ground), cool).getStyle(),
     environment: BOARD3D_LIGHTING.environmentIntensity * (1 - .75 * d),
-    exposure: BOARD3D_LIGHTING.exposure * (1 + .12 * d),
+    exposure: BOARD3D_LIGHTING.exposure * (1 + .12 * d) * (1 + tone.exposureBoost * cool),
     warmth: BOARD3D_GRADE.warmth + (tone.warmth - BOARD3D_GRADE.warmth) * cool,
     cool,
   }
@@ -200,7 +207,19 @@ export type Board3DPostProcessing = {
  * `band` — полуширина резкой полосы в долях высоты, `falloff` — ширина перехода,
  * `amount` — радиус размытия у края в пикселях кадра высотой 1080.
  */
-export const BOARD3D_TILT_SHIFT = { band: .2, falloff: .3, amount: 2.6 }
+export const BOARD3D_TILT_SHIFT = { band: .2, falloff: .3, amount: 2.6, wideShare: .25, closeFrom: 1.2, closeTo: 2.4 }
+
+/**
+ * Сила размытия по приближению камеры (`zoomOverFit` — зум относительно
+ * «вся карта в кадре»). На общем плане размытие съедало двор и края карты:
+ * там остаётся четверть (`wideShare`), а к крупному плану (`closeTo`) —
+ * полная сила, и диорама снова «макро».
+ */
+export function tiltShiftStrength(zoomOverFit: number): number {
+  const { wideShare, closeFrom, closeTo } = BOARD3D_TILT_SHIFT
+  const share = Number.isFinite(zoomOverFit) ? THREE.MathUtils.smoothstep(zoomOverFit, closeFrom, closeTo) : 1
+  return wideShare + (1 - wideShare) * share
+}
 
 const TiltShiftShader = {
   name: 'BoardTiltShiftShader',
@@ -380,6 +399,7 @@ export function createBoardRenderPipeline(renderer: THREE.WebGLRenderer, scene: 
   let clipBox: THREE.Box3 | null = null
   let gradePass: ShaderPass | null = null
   let warmth: number = BOARD3D_GRADE.warmth
+  let tiltStrength = 1
 
   const disposeComposer = () => {
     if (!composer) return
@@ -397,7 +417,7 @@ export function createBoardRenderPipeline(renderer: THREE.WebGLRenderer, scene: 
   const updateTiltShift = () => {
     if (!tiltPasses.length) return
     const pixelRatio = renderer.getPixelRatio()
-    const radius = BOARD3D_TILT_SHIFT.amount * Math.max(.5, height * pixelRatio / 1080)
+    const radius = BOARD3D_TILT_SHIFT.amount * tiltStrength * Math.max(.5, height * pixelRatio / 1080)
     tiltPasses[0].uniforms.step.value.set(radius / (width * pixelRatio), 0)
     tiltPasses[1].uniforms.step.value.set(0, radius / (height * pixelRatio))
   }
@@ -469,6 +489,13 @@ export function createBoardRenderPipeline(renderer: THREE.WebGLRenderer, scene: 
     setWarmth(value: number) {
       warmth = Number.isFinite(value) ? value : BOARD3D_GRADE.warmth
       if (gradePass) gradePass.uniforms.warmth.value = warmth
+    },
+    /** Сила размытия tilt-shift, 0–1 (`tiltShiftStrength`). */
+    setTiltShiftStrength(value: number) {
+      const next = Math.max(0, Math.min(1, Number.isFinite(value) ? value : 1))
+      if (Math.abs(next - tiltStrength) < .01) return
+      tiltStrength = next
+      updateTiltShift()
     },
     render() {
       renderer.info.reset()

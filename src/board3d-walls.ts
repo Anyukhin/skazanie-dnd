@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { wallSideCell, zoneOfCell } from './board-render'
 import { isMasonryCell, isRockCell } from './board3d-landscape'
 import { terrainHeightAt } from './board3d-terrain'
+import { RUIN_CONTEXT, RUINED_WALL, ruinedWallLine, ruinedWallShare } from './ruined-walls'
 import type { GraphicsStylePack, StyleMaterial } from './board3d-style'
 import { STRUCTURAL_ROLES, structuralInstance, structuralTemplate, type StructuralModelAssets, type StructuralRole } from './board3d-structural'
 import { cellAt, edgeList, edgeNeighbor, revealedAt } from './tactical-map-client'
@@ -377,7 +378,7 @@ function sandstoneContext(map: TacticalMap, side: TacticalCell | null | undefine
 
 /** Руинные арки и углы — только в развалинах; целый городской дом их не получает. */
 function ruinContext(map: TacticalMap, side: TacticalCell | null | undefined) {
-  return /ruin|руин|развалин|разрушен|заброшен/u.test(contextText(map, side))
+  return RUIN_CONTEXT.test(contextText(map, side))
 }
 
 /**
@@ -667,6 +668,27 @@ export function buildStyledEdges(map: TacticalMap, pack: GraphicsStylePack, opti
         }
         // Поперечина с внутренней стороны держит брёвна.
         box(frame, 'timber', [0, H * .62, -.1], [1, .07, .05], TIMBER)
+        continue
+      }
+      if (ruinContext(map, edgeSideCell(map, edge)) && look.kind !== 'fachwerk') {
+        // Обломок стены (`ruined-walls`): уступы сверху, осыпь у основания.
+        const { along: along0, line } = ruinedWallLine(edge)
+        const width = 1 / RUINED_WALL.parts
+        for (let part = 0; part < RUINED_WALL.parts; part += 1) {
+          const height = H * ruinedWallShare(along0 + (part + .5) * width, line, part)
+          const center = -.5 + (part + .5) * width
+          box(frame, look.body, [center, height / 2, 0], [width + .002, height, T], tint)
+          // Слом сверху: неровная плита чуть шире стены, светлее кладки.
+          const tilt = (cellNoise(seed, part, 95) - .5) * .5
+          box(frame, look.body, [center, height + .02, 0], [width * .92, .05, T + .03], tint.clone().multiplyScalar(1.1), [0, 0, tilt])
+        }
+        // Осыпь у основания: пара камней по обе стороны.
+        for (let index = 0; index < RUINED_WALL.rubble; index += 1) {
+          const n = (salt: number) => cellNoise(seed, index, salt)
+          const size = .1 + n(97) * .1
+          const side = n(98) > .5 ? 1 : -1
+          box(frame, look.body, [(n(99) - .5) * .8, size / 2, side * (T / 2 + size * .55)], [size * 1.3, size, size], tint.clone().multiplyScalar(.86 + n(100) * .16), [n(101) * .6, n(102) * Math.PI, 0])
+        }
         continue
       }
       box(frame, look.body, [0, H / 2, 0], [1, H, T], tint)

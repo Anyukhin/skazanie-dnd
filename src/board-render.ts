@@ -5,11 +5,12 @@ import type {
 import { areaCells, type AreaGeometryVersion, type AreaPoint, type AreaShape } from './area-geometry'
 import {
   LIGHT_FULL, LIGHT_LINK_EAST, LIGHT_LINK_SOUTH, LIGHT_REVEAL_MARGIN, lightAt, lightGridFor, lightLinksFor, lightSourceVisibilityFor, lightSourcesOf,
-  type LightSource,
+  themeLighting, BASEMENT_AMBIENT_FACTOR, type LightSource,
 } from './board-lighting'
 import { LEGACY_CATALOG_REVISION, propModelFit, propModelFloorFit, propModelFor, propModelFrontTurn, type PropModelCatalog } from './prop-model-catalog'
 import type { GraphicsStylePack } from './board3d-style'
 import { detailPropAlias } from './detail-props'
+import { RUIN_CONTEXT, RUINED_WALL, ruinNoise, ruinedWallLine, ruinedWallShare } from './ruined-walls'
 import { cellAt, cellIndex, doorStates, edgeBetween, edgeList, edgeNeighbor, passableAt, revealedAt } from './tactical-map-client'
 
 /**
@@ -931,7 +932,7 @@ export type LightClipBounds = {
 /** Обрезает рисунок источника до клеток, куда он действительно видит. */
 export function clipLightSource(
   context: BoardContext2D, map: TacticalMap, source: Pick<LightSource, 'x' | 'y' | 'radius'>,
-  bounds: LightClipBounds, revealedOnly = true,
+  bounds: LightClipBounds, revealedOnly = true, accepts: ((x: number, y: number) => boolean) | null = null,
 ) {
   const visibility = lightSourceVisibilityFor(map, source)
   const fromX = Math.max(bounds.minX, Math.floor(source.x - source.radius))
@@ -944,7 +945,7 @@ export function clipLightSource(
     for (let x = fromX; x <= toX; x += 1) {
       const index = cellIndex(map, x, y)
       if (index < 0 || !visibility[index] || !passableAt(map, x, y)
-        || (revealedOnly && !revealedAt(map, x, y))) continue
+        || (revealedOnly && !revealedAt(map, x, y)) || (accepts && !accepts(x, y))) continue
       const left = (x - bounds.offsetX) * bounds.cellSize
       const top = (y - bounds.offsetY) * bounds.cellSize
       context.rect(left, top, bounds.cellSize, bounds.cellSize)
@@ -954,6 +955,24 @@ export function clipLightSource(
   if (!hasVisibleCell) return false
   context.clip()
   return true
+}
+
+/**
+ * Клетки, которые источник вправе подсветить пятном. Огонь помещения — всё,
+ * кроме улицы: свет через окно наружу днём не виден, а маска видимости окно
+ * пропускает, и пятно очага ложилось на траву под окном ступенчатыми клетками.
+ * Окно — только сторону внутрь. У огня на улице (костёр, фонарь) фильтра нет.
+ */
+export function indoorLightCells(map: TacticalMap, source: Pick<LightSource, 'x' | 'y' | 'inward'>): ((x: number, y: number) => boolean) | null {
+  // Окно светит только внутрь: маска видимости проходит сквозь стекло и
+  // пускала бы дневное пятно на траву за стеной.
+  if (source.inward) {
+    const [dx, dy] = source.inward
+    return (x, y) => (x - source.x) * dx + (y - source.y) * dy >= 0
+  }
+  const kindOf = (x: number, y: number) => zoneOfCell(map, cellAt(map, x, y))?.kind ?? ''
+  if (kindOf(source.x, source.y) !== 'interior') return null
+  return (x, y) => kindOf(x, y) !== 'exterior'
 }
 
 function drawRestoredFloor(context: BoardContext2D, scene: BoardScene, cell: TacticalCell, frame: TileFrame) {
@@ -1714,6 +1733,65 @@ function edgeGeometry(edge: TacticalEdge, frame: TileFrame): EdgeGeometry {
   return { left, top: centerY - thickness / 2, width: frame.size, height: thickness, vertical: false, length: frame.size, thickness }
 }
 
+/** Тон камня осыпи до смешения с цветом стены темы. */
+export const RUBBLE_STONE = '#b8b0a0'
+
+/** Стена развалин: тема, место, этаж или подпись зоны со стороны кладки. */
+export function ruinWallContext(map: TacticalMap, side: TacticalCell | null | undefined) {
+  const zone = zoneOfCell(map, side)
+  return RUIN_CONTEXT.test(`${map.theme ?? ''} ${map.locationId ?? ''} ${map.levelLabel ?? ''} ${zone?.label ?? ''}`.toLowerCase())
+}
+
+/**
+ * Осыпь у обломанной стены (`ruined-walls`): чем ниже обломок в этом месте
+ * стены, тем больше камней лежит поперёк неё. Стена под ними остаётся — ребро
+ * по-прежнему стена, — а линия перестаёт быть ровной чертой целого дома.
+ * Камни — неровные многоугольники цвета кладки с тёмным контуром и тенью.
+ */
+function drawRuinRubble(context: BoardContext2D, scene: BoardScene, edge: TacticalEdge, geometry: EdgeGeometry) {
+  const { along, line } = ruinedWallLine(edge)
+  const size = geometry.length
+  // Камень осыпи — светлая кладка: тёмный цвет стены темы на полу читался
+  // как плющ, а не как обломки.
+  const stone = mixColors(scene.palette.wall, RUBBLE_STONE, .72)
+  const stoneLight = shade(stone, 0.12)
+  const outline = shade(scene.palette.wall, -0.62)
+  const centerX = geometry.left + geometry.width / 2
+  const centerY = geometry.top + geometry.height / 2
+  context.lineWidth = Math.max(1, size / 44)
+  for (let part = 0; part < RUINED_WALL.parts; part += 1) {
+    const share = ruinedWallShare(along + (part + .5) / RUINED_WALL.parts, line, part)
+    const broken = (1 - share) / (1 - RUINED_WALL.min)
+    const count = Math.round(1 + broken * 3)
+    for (let index = 0; index < count; index += 1) {
+      const n = (salt: number) => ruinNoise(along * 7 + part * 3 + index, line, salt)
+      const offsetAlong = ((part + n(1)) / RUINED_WALL.parts) * size
+      const offsetAcross = (n(2) - .5) * size * (.3 + .4 * broken)
+      const radius = size * (.08 + .09 * n(3))
+      const x = geometry.vertical ? centerX + offsetAcross : geometry.left + offsetAlong
+      const y = geometry.vertical ? geometry.top + offsetAlong : centerY + offsetAcross
+      const corners = 5 + Math.floor(n(4) * 2)
+      const turn = n(5) * Math.PI
+      const points: Array<readonly [number, number]> = []
+      for (let corner = 0; corner < corners; corner += 1) {
+        const angle = turn + (corner / corners) * Math.PI * 2
+        const reach = radius * (.72 + .4 * ruinNoise(corner, index + part * 11, along + line))
+        points.push([x + Math.cos(angle) * reach, y + Math.sin(angle) * reach * .82])
+      }
+      // Тень к юго-востоку, как у предметов доски.
+      context.globalAlpha = .28
+      context.fillStyle = outline
+      polygon(context, points.map(([px, py]) => [px + radius * .22, py + radius * .26] as const))
+      context.globalAlpha = 1
+      context.fillStyle = n(6) > .45 ? stoneLight : stone
+      context.strokeStyle = outline
+      polygon(context, points)
+      context.stroke()
+    }
+  }
+  context.globalAlpha = 1
+}
+
 function fillAlongEdge(context: BoardContext2D, geometry: EdgeGeometry, from: number, to: number, thickness: number) {
   const start = Math.min(from, to)
   const span = Math.abs(to - from)
@@ -1854,6 +1932,7 @@ export function drawEdgeSegments(context: BoardContext2D, scene: BoardScene, til
         else context.fillRect(geometry.left, geometry.top + outline, geometry.width, lip)
         context.globalAlpha = 1
       }
+      if (!painted && ruinWallContext(scene.map, side)) drawRuinRubble(context, scene, edge, geometry)
       continue
     }
     if (edge.kind === 'rail') {
@@ -4369,10 +4448,28 @@ export const LIGHT_SHADOW_MAX_ALPHA = 0.54
 export const WALL_SHADOW_CELLS = 0.25
 export const WALL_SHADOW_ALPHA = 0.2
 
-/** Непрозрачность затемнения по освещённости клетки. */
-export function lightShadowAlpha(light: number) {
+/**
+ * Глубина тьмы подземелья (образец владельца — «убежище в горе»): в пещере и
+ * склепе пол вдали от огня уходит в густую тень, а у костра остаётся тёплое
+ * пятно. Глубина выводится из амбиента темы и этажа (`themeLighting`), а не из
+ * названия сцены: тёмная тема с амбиентом `dark` даёт полную глубину, а светлое
+ * помещение — ноль, и затемнение у него прежнее. Предел непрозрачности в
+ * глубокой тьме — `LIGHT_SHADOW_MAX_ALPHA + deepAlpha`; у минимума читаемости
+ * сетки (`LIGHT_MIN_READABLE`) это около 0,47: пол и сетка ещё различимы.
+ */
+export const LIGHT_DEPTH = { bright: 150, dark: 100, deepAlpha: .2, warmBoost: .55 } as const
+
+/** Глубина тьмы карты от 0 (светлое помещение) до 1 (пещера, склеп). */
+export function lightShadowDepth(map: Pick<TacticalMap, 'theme' | 'levelIndex'>): number {
+  const ambient = themeLighting(map.theme).interior * (map.levelIndex < 0 ? BASEMENT_AMBIENT_FACTOR : 1)
+  return Math.max(0, Math.min(1, (LIGHT_DEPTH.bright - ambient) / (LIGHT_DEPTH.bright - LIGHT_DEPTH.dark)))
+}
+
+/** Непрозрачность затемнения по освещённости клетки и глубине тьмы карты. */
+export function lightShadowAlpha(light: number, depth = 0) {
   const level = Math.max(0, Math.min(LIGHT_FULL, light))
-  return ((LIGHT_FULL - level) / LIGHT_FULL) * LIGHT_SHADOW_MAX_ALPHA
+  const maxAlpha = LIGHT_SHADOW_MAX_ALPHA + LIGHT_DEPTH.deepAlpha * Math.max(0, Math.min(1, depth))
+  return ((LIGHT_FULL - level) / LIGHT_FULL) * maxAlpha
 }
 
 /**
@@ -4512,6 +4609,8 @@ function drawSoftWallShadows(context: BoardContext2D, scene: BoardScene, frame: 
  */
 function drawWarmHalos(context: BoardContext2D, scene: BoardScene, frame: TileFrame) {
   const size = frame.size
+  // В тёмной теме огонь — главный свет: пятно ярче, чем в светлом зале.
+  const boost = 1 + LIGHT_DEPTH.warmBoost * lightShadowDepth(scene.map)
   context.fillStyle = scene.palette.lightWarm
   for (const source of lightSourcesOf(scene.map).filter((entry) => entry.warm)) {
     const cellX = source.x
@@ -4531,7 +4630,7 @@ function drawWarmHalos(context: BoardContext2D, scene: BoardScene, frame: TileFr
       cellSize: size,
       offsetX: frame.minX,
       offsetY: frame.minY,
-    })) {
+    }, true, indoorLightCells(scene.map, source))) {
       context.restore()
       continue
     }
@@ -4543,7 +4642,7 @@ function drawWarmHalos(context: BoardContext2D, scene: BoardScene, frame: TileFr
       // закрашивается оранжевым (этап Д4, образец — жаровни Darkest Maps).
       const reach = radius * size
       const glow = context.createRadialGradient(centerX, centerY, 0, centerX, centerY, reach)
-      for (const [stop, alpha] of WARM_GLOW_STOPS) glow.addColorStop(stop, colorWithAlpha(scene.palette.lightWarm, alpha))
+      for (const [stop, alpha] of WARM_GLOW_STOPS) glow.addColorStop(stop, colorWithAlpha(scene.palette.lightWarm, Math.min(1, alpha * boost)))
       context.globalAlpha = 1
       context.globalCompositeOperation = 'screen'
       context.fillStyle = glow
@@ -4561,10 +4660,25 @@ function drawWarmHalos(context: BoardContext2D, scene: BoardScene, frame: TileFr
   context.globalAlpha = 1
 }
 
-/** Узкий свет от настоящего проёма падает внутрь и гаснет у стены. */
+/**
+ * Дневной свет окна на полу (образец владельца — «школа магии»): мягкое
+ * вытянутое пятно от проёма внутрь и узкий луч самого проёма. Пятно собрано из
+ * трёх радиальных градиентов вдоль луча и наложено «экраном»: пол светлеет и
+ * чуть теплеет, фактура остаётся видна, а края нет — ни клетки, ни полосы.
+ * `pools` — центр (клеток от стены), радиус и непрозрачность каждого пятна;
+ * пятна не выходят за радиус окна, иначе маска видимости по клеткам резала бы
+ * их хвост ступенькой.
+ */
+export const WINDOW_LIGHT_POOL = {
+  color: '255,236,200',
+  pools: [[.5, 1, .2], [1.25, 1.2, .12], [2, 1, .06]] as ReadonlyArray<readonly [number, number, number]>,
+  shaft: [.26, .09] as const,
+} as const
+
 function drawWindowLight(context: BoardContext2D, scene: BoardScene, frame: TileFrame) {
   if (!context.createLinearGradient) return
   const { size, minX, minY, maxX, maxY } = frame
+  const { color, pools, shaft } = WINDOW_LIGHT_POOL
   for (const source of lightSourcesOf(scene.map)) {
     if (!source.inward) continue
     const { x, y, radius } = source
@@ -4575,18 +4689,32 @@ function drawWindowLight(context: BoardContext2D, scene: BoardScene, frame: Tile
     const endX = startX + dx * radius * size
     const endY = startY + dy * radius * size
     context.save()
-    if (clipLightSource(context, scene.map, source, { minX, minY, maxX, maxY, offsetX: minX, offsetY: minY, cellSize: size })) {
+    if (clipLightSource(context, scene.map, source, { minX, minY, maxX, maxY, offsetX: minX, offsetY: minY, cellSize: size }, true, indoorLightCells(scene.map, source))) {
+      context.globalCompositeOperation = 'screen'
+      if (context.createRadialGradient) {
+        for (const [along, reach, alpha] of pools) {
+          const centerX = startX + dx * along * size
+          const centerY = startY + dy * along * size
+          const glow = context.createRadialGradient(centerX, centerY, 0, centerX, centerY, reach * size)
+          glow.addColorStop(0, `rgba(${color},${alpha})`)
+          glow.addColorStop(.45, `rgba(${color},${alpha * .55})`)
+          glow.addColorStop(1, `rgba(${color},0)`)
+          context.fillStyle = glow
+          context.fillRect(centerX - reach * size, centerY - reach * size, reach * size * 2, reach * size * 2)
+        }
+      }
       const gradient = context.createLinearGradient(startX, startY, endX, endY)
-      gradient.addColorStop(0, 'rgba(217,231,214,.31)')
-      gradient.addColorStop(.52, 'rgba(217,231,214,.13)')
-      gradient.addColorStop(1, 'rgba(217,231,214,0)')
+      gradient.addColorStop(0, `rgba(${color},${shaft[0]})`)
+      gradient.addColorStop(.52, `rgba(${color},${shaft[1]})`)
+      gradient.addColorStop(1, `rgba(${color},0)`)
       context.fillStyle = gradient
       polygon(context, [
-        [startX + dy * size * .29, startY - dx * size * .29],
-        [startX - dy * size * .29, startY + dx * size * .29],
-        [endX - dy * size * .68, endY + dx * size * .68],
-        [endX + dy * size * .68, endY - dx * size * .68],
+        [startX + dy * size * .24, startY - dx * size * .24],
+        [startX - dy * size * .24, startY + dx * size * .24],
+        [endX - dy * size * .55, endY + dx * size * .55],
+        [endX + dy * size * .55, endY - dx * size * .55],
       ])
+      context.globalCompositeOperation = 'source-over'
     }
     context.restore()
   }
@@ -4610,6 +4738,7 @@ export function drawLightShading(context: BoardContext2D, scene: BoardScene, til
   const links = lightLinksFor(scene.map)
   const map = scene.map
   const size = frame.size
+  const depth = lightShadowDepth(map)
   // Клетка делится на полосы по шесть пикселей: мельче глаз не различает
   // ступеньку тьмы, а заливок на тайл и так до шестнадцати тысяч.
   const steps = size < 12 ? 1 : Math.min(8, Math.max(2, Math.round(size / 6)))
@@ -4620,13 +4749,13 @@ export function drawLightShading(context: BoardContext2D, scene: BoardScene, til
       if (!revealedAt(map, x, y)) continue
       const left = (x - frame.minX) * size
       const top = (y - frame.minY) * size
-      const own = lightShadowAlpha(lightAt(grid, map, x, y))
+      const own = lightShadowAlpha(lightAt(grid, map, x, y), depth)
       // Углы: верхний левый, верхний правый, нижний левый, нижний правый.
       const corners = steps === 1 ? [own, own, own, own] : [
-        lightShadowAlpha(cornerLight(map, grid, links, x, y, x, y)),
-        lightShadowAlpha(cornerLight(map, grid, links, x, y, x + 1, y)),
-        lightShadowAlpha(cornerLight(map, grid, links, x, y, x, y + 1)),
-        lightShadowAlpha(cornerLight(map, grid, links, x, y, x + 1, y + 1)),
+        lightShadowAlpha(cornerLight(map, grid, links, x, y, x, y), depth),
+        lightShadowAlpha(cornerLight(map, grid, links, x, y, x + 1, y), depth),
+        lightShadowAlpha(cornerLight(map, grid, links, x, y, x, y + 1), depth),
+        lightShadowAlpha(cornerLight(map, grid, links, x, y, x + 1, y + 1), depth),
       ]
       const low = Math.min(...corners)
       const high = Math.max(...corners)

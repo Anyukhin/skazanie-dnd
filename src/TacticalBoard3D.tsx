@@ -28,7 +28,7 @@ import { LEGACY_CATALOG_REVISION } from './prop-model-catalog'
 import { mapSignaturesFor } from './board3d-scene-signature'
 import { BOARD3D_QUALITY, board3DQuality, cueForQuality, type Board3DQuality } from './board3d-quality'
 import type { BoardBackdropStyle } from './board3d-distant-terrain'
-import { BOARD3D_LIGHTING, boardDarkness, lightingForDarkness, boardEffectLights, createBoardBackdropTexture, createBoardEnvironment, createBoardRenderPipeline, dungeonBackdrop, fitSunShadow } from './board3d-graphics'
+import { BOARD3D_LIGHTING, boardDarkness, lightingForDarkness, boardEffectLights, createBoardBackdropTexture, createBoardEnvironment, createBoardRenderPipeline, dungeonBackdrop, fitSunShadow, tiltShiftStrength } from './board3d-graphics'
 import { surroundingsBackdrop } from './board3d-surroundings'
 import type { TacticalMap } from './types'
 import type { PersistentSpellEffect } from './spell-effects'
@@ -49,7 +49,7 @@ type Props = TacticalBoardProps & {
     activeActorId?: string
   }
 }
-type CameraState = { position: THREE.Vector3; target: THREE.Vector3; zoom: number }
+type CameraState = { position: THREE.Vector3; target: THREE.Vector3; zoom: number; fitZoom?: number }
 const cameras = new Map<string, CameraState>()
 const FPS_STORAGE_KEY = 'skazanie-3d-fps'
 const QUALITY_STORAGE_KEY = 'skazanie-3d-quality'
@@ -414,6 +414,8 @@ export default function TacticalBoard3D(props: Props) {
     controls.maxPolarAngle = 1.16
     controls.minZoom = .05
     controls.maxZoom = 5
+    /** Зум «вся карта в кадре» (`reset`): от него считается сила tilt-shift. */
+    let fitZoom = 1
     controls.screenSpacePanning = false
     controls.enableDamping = false
     const saved = cameras.get(cameraKey)
@@ -1471,6 +1473,7 @@ export default function TacticalBoard3D(props: Props) {
             if (view.marker.anchor.visible) view.marker.anchor.position.copy(view.root.position)
           }
         }
+        pipeline.setTiltShiftStrength(tiltShiftStrength(camera.zoom / fitZoom))
         pipeline.render()
         // Пламя живёт само: пока земля горит, доска не засыпает.
         if (burningGround && motionAllowed) invalidate()
@@ -1566,6 +1569,7 @@ export default function TacticalBoard3D(props: Props) {
       controls.update()
       camera.zoom = latest.current.lab?.figurePose ? 1
         : boardCameraFitZoom(camera, { minX, minY, maxX, maxY }, element.clientWidth, element.clientHeight, heights)
+      fitZoom = camera.zoom
       camera.updateProjectionMatrix()
       controls.update()
       invalidate()
@@ -2001,7 +2005,7 @@ export default function TacticalBoard3D(props: Props) {
         const shift = new THREE.Vector3(x + .5 - controls.target.x, 0, y + .5 - controls.target.z); controls.target.add(shift); camera.position.add(shift); controls.update(); labelsDirty = true; invalidate() },
     }
     resize()
-    if (saved) { camera.position.copy(saved.position); camera.zoom = saved.zoom; controls.target.copy(saved.target); camera.updateProjectionMatrix(); controls.update() }
+    if (saved) { camera.position.copy(saved.position); camera.zoom = saved.zoom; fitZoom = saved.fitZoom ?? saved.zoom; controls.target.copy(saved.target); camera.updateProjectionMatrix(); controls.update() }
     const first = latest.current.animationActors?.find((actor) => latest.current.map && revealedAt(latest.current.map, actor.x, actor.y))
     if (first) keyboardCell = { x: first.x, y: first.y }
     try { sync() } catch { latest.current.onUnavailable('Не удалось подготовить 3D-карту.') }
@@ -2009,7 +2013,7 @@ export default function TacticalBoard3D(props: Props) {
       disposed = true
       sceneAbort.abort()
       if (frameId) cancelAnimationFrame(frameId)
-      if (initialCameraFit) cameras.set(cameraKey, { position: camera.position.clone(), target: controls.target.clone(), zoom: camera.zoom })
+      if (initialCameraFit) cameras.set(cameraKey, { position: camera.position.clone(), target: controls.target.clone(), zoom: camera.zoom, fitZoom })
       else cameras.delete(cameraKey)
       if (cameras.size > 100) cameras.delete(cameras.keys().next().value!)
       runtime.current = null
