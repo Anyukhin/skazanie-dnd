@@ -50,19 +50,6 @@ fn stage_is_deterministic() {
     assert_eq!(generate_scene_geometry_with(&burned, None).expect("карта"), generate_scene_geometry_with(&burned, None).expect("карта"));
 }
 
-/// Место без узнаваемой темы (запасная тема каталога) тоже проходит хвост.
-/// Прежний процедурный путь (`dynamic_scene_geometry`) зовётся из той же
-/// точки, но живой каталог тем сейчас до него не доводит: все темы живые.
-#[test]
-fn unknown_place_goes_through_the_tail() {
-    let geometry = generate_scene_geometry_with(&input("Заброшенное место", "нечто неведомое", "Здесь давно никто не живёт.", "s1"), None).expect("карта");
-    assert_eq!(geometry.stages.len(), 1, "{:?}", geometry.stages);
-    assert_eq!(geometry.stages[0].changes["states"], json!(["abandoned"]));
-    if geometry.stages[0].accepted {
-        assert_eq!(geometry.cells, legacy_cells_from_tactical_map(&geometry.map));
-    }
-}
-
 /// Авторская тема и место сценария вида не меняют, даже если слова сцены
 /// называют пожар.
 #[test]

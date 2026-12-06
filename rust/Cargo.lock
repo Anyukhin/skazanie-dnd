@@ -1807,6 +1807,7 @@ dependencies = [
  "sk-economy",
  "sk-geometry",
  "sk-map-core",
+ "sk-props",
  "sk-scene-base",
  "sk-society",
  "sk-tactical",

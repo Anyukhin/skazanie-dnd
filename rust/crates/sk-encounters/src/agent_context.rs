@@ -10,7 +10,9 @@
 //!
 //! Якоря программы сцены (этап 7 `docs/map-generation-plan.md`): что из
 //! обещанного текстом стоит на карте и в какой стороне от героя, и что текст
-//! обещал, а карта не держит, — Рассказчик об этом молчит.
+//! обещал, а карта не держит, — Рассказчик об этом молчит. Состояние места,
+//! которое подтверждает карта (`sk_props::place_states`: пожар, затопление,
+//! запустение, захват), идёт первым якорем `kind: "place_state"`.
 
 use std::collections::HashSet;
 
@@ -18,6 +20,7 @@ use serde_json::{json, Map, Value};
 use sk_core::indexmap::IndexSet;
 use sk_core::{js, text};
 use sk_map_core::map_quality::platform_cells;
+use sk_props::place_states::place_states_confirmed;
 use sk_scene_base::scene_requirements::{normalize_scene_requirements, requirement_assets, requirement_label, requirement_terrain};
 use sk_society::campaign_stories::campaign_mode_for;
 use sk_society::quest_consequences::quest_state_for_viewer;
@@ -497,21 +500,27 @@ fn direction_word(dx: f64, dy: f64) -> Option<&'static str> {
 
 /// `sceneLandmarks(scene, map, position)`: якоря программы сцены — что из
 /// обещанного стоит на раскрытых клетках и в какой стороне, и что текст
-/// обещал, а карты нет. `None` — программы нет.
+/// обещал, а карты нет. Состояние места, подтверждённое картой, — первым
+/// якорем. `None` — ни программы, ни состояния.
 fn scene_landmarks(scene: Option<&Value>, map: &TacticalMap, position: Option<(f64, f64)>) -> Option<(Vec<Value>, Vec<Value>)> {
     let requirements = field(scene, "map_requirements");
     let items = normalize_scene_requirements(requirements.unwrap_or(&Value::Null));
     let missing_raw = field(requirements, "missing").and_then(Value::as_array);
+    let words = ["location", "title", "theme"].iter().map(|key| js::s(field(scene, key))).collect::<Vec<_>>().join(" ");
+    let states: Vec<Value> = place_states_confirmed(map, &words)
+        .into_iter()
+        .map(|state| json!({ "kind": "place_state", "state": state.id(), "label": state.fact() }))
+        .collect();
     // Программа без предметов, но с недостроенной постройкой тоже говорит
     // Рассказчику, о чём молчать.
     if items.is_empty() && missing_raw.is_none_or(|missing| missing.is_empty()) {
-        return None;
+        return (!states.is_empty()).then_some((states, Vec::new()));
     }
     let origin = position.unwrap_or_else(|| {
         map.spawn_points.iter().find(|point| point.role == "party").map_or((map.width as f64 / 2.0, map.height as f64 / 2.0), |point| (point.x as f64, point.y as f64))
     });
     let focus = field(requirements, "focus");
-    let mut landmarks = Vec::new();
+    let mut landmarks = states;
     let mut absent: Vec<String> = Vec::new();
     for item in &items {
         let terrain = requirement_terrain(&item.id);

@@ -92,6 +92,11 @@ pub fn finish_place_with(mut geometry: SceneGeometry, context: &PlaceContext<'_>
     for stage in stages {
         let mut candidate = geometry.map.clone();
         let Some(changes) = (stage.run)(&mut candidate, context) else { continue };
+        // Стадия ничего не изменила (например, запустение открытой поляны без
+        // стен и света) — в отчёт не идёт.
+        if candidate == geometry.map {
+            continue;
+        }
         let base = baseline.get_or_insert_with(|| Baseline::of(&geometry.map, context));
         match base.regression(&candidate, context) {
             None => {
@@ -223,6 +228,21 @@ mod tests {
         let before = geometry();
         let after = finish_place(before.clone(), &context("Сгоревшая таверна", &program, true));
         assert_eq!(after, before);
+    }
+
+    fn touch_nothing(_: &mut TacticalMap, _: &PlaceContext<'_>) -> Option<Value> {
+        Some(json!({ "states": ["abandoned"] }))
+    }
+
+    /// Стадия, которой нечего менять (запустение поляны без стен и огней),
+    /// в отчёт не идёт: геометрия та же, ключа `stages` нет.
+    #[test]
+    fn noop_stage_leaves_no_report() {
+        let program = Value::Null;
+        let before = geometry();
+        let after = finish_place_with(before.clone(), &context("Поляна", &program, false), &[PlaceStage { name: "noop", run: touch_nothing }]);
+        assert_eq!(after, before);
+        assert!(after.to_json().expect("JSON").get("stages").is_none());
     }
 
     fn break_map(map: &mut TacticalMap, _: &PlaceContext<'_>) -> Option<Value> {

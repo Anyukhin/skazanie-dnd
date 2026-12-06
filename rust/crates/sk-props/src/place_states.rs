@@ -115,6 +115,22 @@ pub fn place_states_on_map(map: &TacticalMap) -> Vec<PlaceState> {
     PlaceState::ALL.into_iter().filter(|state| marked(*state)).collect()
 }
 
+/// Состояния, подтверждённые картой, для Рассказчика: следы оператора
+/// ([`place_states_on_map`]), а затопление без своих предметов — если слова
+/// сцены его называют и в помещениях стоит вода (не меньше четырёх клеток).
+pub fn place_states_confirmed(map: &TacticalMap, text: &str) -> Vec<PlaceState> {
+    let mut states = place_states_on_map(map);
+    if !states.contains(&PlaceState::Flooded) && place_states_named_by(text).contains(&PlaceState::Flooded) {
+        let interior: HashSet<&str> = map.zones.iter().filter(|zone| zone.kind == "interior").map(|zone| zone.id.as_str()).collect();
+        let wet = all_cells(map).into_iter().filter(|cell| cell_at(map, cell.0, cell.1).is_some_and(|found| found.passable && found.surface == "water" && interior.contains(found.zone))).count();
+        if wet >= 4 {
+            states.push(PlaceState::Flooded);
+            states.sort_by_key(|state| PlaceState::ALL.iter().position(|known| known == state));
+        }
+    }
+    states
+}
+
 /// Параметры [`apply_place_state`].
 #[derive(Clone, Copy, Debug)]
 pub struct PlaceStateOptions<'a> {

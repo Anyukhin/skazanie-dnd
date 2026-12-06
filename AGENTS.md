@@ -152,7 +152,8 @@ JS-сервер, его тесты и инструменты.
 `map-quality`, `weather`, `offscreen-world`, `loot-containers`, `tavern-life`,
 `courier-letters`, `talespire-slab`, `talespire-import`, `map-library`,
 `thin-walls`, `room-floors`, `detail-props`, `scene-features`, `scene-dressing`,
-`reaction-preferences`, `campaign-scenario`, `scenario-attention`, `scenario-knight`, `combat-phrases`.
+`reaction-preferences`, `campaign-scenario`, `scenario-attention`, `scenario-knight`, `combat-phrases`,
+`place-states` (`sk-props`: пожар, затопление, запустение, захват поверх готовой карты).
 
 **Маршрутизация ввода:** `server/player-request-router.mjs` объявляет
 `PLAYER_REQUEST_ROLES`. `prompt_id` там — метаданные, а не привязка: его не
@@ -178,6 +179,10 @@ JS-сервер, его тесты и инструменты.
 (исполнение) → `campaign-loop-policy` (запасной путь без модели).
 `adventure-director.mjs` — не режиссёр, а слой локаций сцены (память карт,
 генерация геометрии, `createSceneTransition`); логику режиссёра туда не класть.
+Карта любого пути сборки (библиотека, тема, запасной) проходит один хвост
+`sk-director` `place_pipeline::finish_place`: стадии отделки (сейчас —
+состояние места по словам сцены), каждая принимается, только если не ухудшила
+программу сцены и аудит карты. Новую общую отделку добавлять стадией туда.
 
 **Готовые карты (TaleSpire):** `talespire-slab` разбирает слэб,
 `talespire-import` проецирует его на этажи и комнаты, `map-library` хранит
