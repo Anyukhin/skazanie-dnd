@@ -427,9 +427,11 @@ const SURFACES: [&str; 14] = [
 const WALL_MOUNTS: [&str; 11] = ["torch_wall", "lantern_wall", "banner", "arch_shelf", "tool_peg_rack", "shield_display", "weapon_rack", "vial_display_shelf", "wall_ivy", "wall_ivy_corner", "wall_ivy_wide"];
 const SURFACE_SLOTS: [(f64, f64); 8] = [(-0.2, -0.2), (0.2, 0.2), (-0.2, 0.2), (0.2, -0.2), (0.0, 0.0), (0.0, -0.25), (0.0, 0.25), (0.25, 0.0)];
 
-/// Главная мебель комнаты: ремонт доступа снимает её последней.
+/// Главная мебель комнаты: ремонт доступа снимает её последней. Кровать,
+/// плита и письменный стол большого дома — с 2026-12-07: без них спальня,
+/// кухня и кабинет не узнаются.
 #[rustfmt::skip]
-pub const KEY_FURNITURE: [&str; 14] = ["bed", "bunk_bed", "bar_counter", "bar_shelf", "fireplace", "altar", "well", "stairs_up", "stairs_down", "sarcophagus", "table_long", "table_round", "market_stall", "millstone"];
+pub const KEY_FURNITURE: [&str; 17] = ["bed", "bunk_bed", "bar_counter", "bar_shelf", "fireplace", "altar", "well", "stairs_up", "stairs_down", "sarcophagus", "table_long", "table_round", "market_stall", "millstone", "double_bed", "kitchen_stove", "writing_desk"];
 const KEY_FURNITURE_COST: usize = 4;
 /// Закуток меньше этого числа клеток не стоит снятой мебели.
 const MIN_POCKET_CELLS: usize = 1;
@@ -439,7 +441,23 @@ const PROP_ACCESS_REPAIR_LIMIT: usize = 12;
 const ACCESS_DIRECTIONS: [(i64, i64); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
 
 /// Темы, по которым предмет считается вещью под крышей (`INDOOR_THEMES`).
-pub const INDOOR_THEMES: [&str; 7] = ["interior", "tavern", "house", "temple", "crypt", "dungeon", "cave"];
+/// Спальня, кабинет, кухня и чародейская (2026-12-07): обещанные сценой
+/// колыбель, телескоп или плита прежде уходили на двор — их темы не значились
+/// домашними.
+pub const INDOOR_THEMES: [&str; 11] = ["interior", "tavern", "house", "temple", "crypt", "dungeon", "cave", "bedroom", "study", "kitchen", "arcane"];
+
+/// Помещения, которые по назначению подходят предмету темы: колыбель — в
+/// спальню, телескоп — в кабинет или библиотеку, плита — на кухню.
+fn zone_suits_theme(zone_id: &str, label: &str, theme: &str) -> bool {
+    let base = zone_id.trim_end_matches(|character: char| character.is_ascii_digit() || character == '-');
+    let label = text::lower(label);
+    match theme {
+        "bedroom" => matches!(base, "bedroom" | "guest" | "servants") || label.contains("спальн"),
+        "study" | "arcane" => matches!(base, "study" | "library" | "laboratory") || label.contains("кабинет") || label.contains("библиотек"),
+        "kitchen" => base == "kitchen" || label.contains("кухн"),
+        _ => false,
+    }
+}
 
 type Cell = (i64, i64);
 
@@ -2293,9 +2311,11 @@ pub fn place_required_props(map: &mut TacticalMap, wanted: &[RequiredProps], see
         // Руины открыты небу целиком. Утвари подходит каменный остов, а
         // наружным предметам — двор внутри стен, даже если подступы просторнее.
         let preferred_zone = if indoor { "ruin-tower" } else { "square" };
-        let rank = |id: &str| if map.theme == "ruins" { u8::from(id != preferred_zone) + u8::from(id == "field") } else { 0 };
-        order.sort_by(|left, right| rank(&left.0).cmp(&rank(&right.0)).then(right.2.cmp(&left.2)).then_with(|| text::locale_compare(&left.0, &right.0)));
         let theme = asset.themes.first().cloned().unwrap_or_default();
+        let labels: HashMap<&str, &str> = map.zones.iter().map(|zone| (zone.id.as_str(), zone.label.as_str())).collect();
+        let suits = |id: &str| u8::from(!zone_suits_theme(id, labels.get(id).copied().unwrap_or(""), &theme));
+        let rank = |id: &str| if map.theme == "ruins" { u8::from(id != preferred_zone) + u8::from(id == "field") } else { suits(id) };
+        order.sort_by(|left, right| rank(&left.0).cmp(&rank(&right.0)).then(right.2.cmp(&left.2)).then_with(|| text::locale_compare(&left.0, &right.0)));
         let mut attempt = 0_usize;
         while missing > 0.0 && (attempt as f64) < missing + (order.len() * 2) as f64 {
             if order.is_empty() {
