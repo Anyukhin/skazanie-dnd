@@ -2400,6 +2400,9 @@ export function useGameSession(options: {
       'role', 'characterClass', 'level', 'experience', 'hp', 'maxHp', 'armor', 'speed', 'proficiency', 'abilities', 'currency',
       'inventory', 'combatActions', 'combatSpells',
       'x', 'y',
+      // Портрет ведёт сервер (свой портрет этапа В5 — маршрут custom-images):
+      // черновик листа со старым портретом не должен его перекрывать.
+      'portrait', 'portraitPosition', 'portraitCustom',
     ])
     const presentation = Object.fromEntries(
       Object.entries(patch).filter(([key]) => !mechanical.has(key as keyof Player)),

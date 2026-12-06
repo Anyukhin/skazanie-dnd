@@ -173,6 +173,8 @@ export type ItemImageInput = {
   type?: string
   image?: string
   imagePosition?: string
+  /** Картинку загрузил игрок или ведущий (этап В5): она важнее любой заготовки. */
+  imageCustom?: boolean
 }
 
 type StarterPresentation = { description: string; image: string; imagePosition?: string; legacy_images?: string[] }
@@ -204,6 +206,7 @@ const normalizeItemIdentifier = (value?: string) => String(value ?? '')
   .replace(/^-+|-+$/gu, '')
 
 export function itemImageFor(item: ItemImageInput): string | null {
+  if (item.imageCustom && String(item.image ?? '').trim()) return String(item.image).trim()
   const legacyStarter = legacyStarterItemPresentationFor(item)
   if (legacyStarter?.image) return legacyStarter.image
   const runtime = String(item.image ?? '').trim()

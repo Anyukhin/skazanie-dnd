@@ -267,6 +267,8 @@ export type Player = {
   initials: string
   portrait: string
   portraitPosition: string
+  /** Портрет загружен игроком (этап В5); канонический портрет листа сервер не трогает. */
+  portraitCustom?: boolean
   level: number
   species: string
   background: string
@@ -772,6 +774,8 @@ export type InventoryItem = {
   properties: string
   image: string
   imagePosition?: string
+  /** Картинку вещи загрузил игрок или ведущий (этап В5). */
+  imageCustom?: boolean
   imagePrompt?: string
   imageStatus?: 'ready' | 'queued' | 'generating' | 'failed'
   charges?: { current: number; max: number }

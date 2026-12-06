@@ -14,6 +14,7 @@ import type { ActorAppearance, InventoryItem, ItemUseOptions, Player } from './t
 import { playerRoleLabel } from './player-experience'
 import { CombatIcon } from './CombatIcon'
 import { PhbCharacterOptions } from './PhbCharacterOptions'
+import { CustomImagePicker } from './CustomImagePicker'
 import type { PhbCharacterOptionsCatalog, PhbCharacterOptionsValue } from './phb-character-types'
 import { resolveCharacterCreationFeat } from '../server/character-creation-feats.mjs'
 import { EquipmentStage, itemsWithoutModel } from './EquipmentPreview'
@@ -160,7 +161,10 @@ function CharacterDevelopmentWizard({
   </div>
 }
 
-export function CharacterEditor({ player, rulesetId, phbCatalog, targetLevel = player.level, initialTab = 'sheet', requestLevelUp = false, onClose, onSave, onImport, onLevelUp }: { player: Player; rulesetId?: string; phbCatalog?: PhbCharacterOptionsCatalog; targetLevel?: number; initialTab?: 'sheet' | 'story' | 'advancement'; requestLevelUp?: boolean; onClose: () => void; onSave: (patch: Partial<Player>) => void | Promise<void>; onImport?: (source: string) => Promise<void>; onLevelUp: () => void | Promise<{ ok?: boolean; error?: string } | void> }) {
+/** Свой портрет героя (этап В5): есть только у того, кому сервер его разрешит. */
+export type CustomImageControls = { upload: (blob: Blob) => Promise<void>; reset: () => Promise<void> }
+
+export function CharacterEditor({ player, rulesetId, phbCatalog, targetLevel = player.level, initialTab = 'sheet', requestLevelUp = false, onClose, onSave, onImport, onLevelUp, portraitControls }: { player: Player; rulesetId?: string; phbCatalog?: PhbCharacterOptionsCatalog; targetLevel?: number; initialTab?: 'sheet' | 'story' | 'advancement'; requestLevelUp?: boolean; onClose: () => void; onSave: (patch: Partial<Player>) => void | Promise<void>; onImport?: (source: string) => Promise<void>; onLevelUp: () => void | Promise<{ ok?: boolean; error?: string } | void>; portraitControls?: CustomImageControls }) {
   const [draft, setDraft] = useState<Player>(() => structuredClone(player))
   const [tab, setTab] = useState<'sheet' | 'story' | 'advancement'>(() => player.characterSetupStage === 'leveling' ? 'advancement' : initialTab)
   const [notice, setNotice] = useState('')
@@ -170,7 +174,7 @@ export function CharacterEditor({ player, rulesetId, phbCatalog, targetLevel = p
   const [levelUpRequested, setLevelUpRequested] = useState(player.characterSetupStage === 'leveling' || requestLevelUp)
   const [developmentSearch, setDevelopmentSearch] = useState('')
   const [spellLevelFilter, setSpellLevelFilter] = useState<number | 'all'>('all')
-  const avatarInput = useRef<HTMLInputElement>(null)
+  const [portraitPreview, setPortraitPreview] = useState<string | null>(null)
   const importInput = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -345,14 +349,11 @@ export function CharacterEditor({ player, rulesetId, phbCatalog, targetLevel = p
     setNotice('')
   }
 
-  const uploadAvatar = (file?: File) => {
-    if (!file) return
-    if (!file.type.startsWith('image/')) return setNotice('Выберите изображение PNG, JPEG или WebP.')
-    if (file.size > 2_000_000) return setNotice('Изображение должно быть меньше 2 МБ.')
-    const reader = new FileReader()
-    reader.onload = () => setDraft((current) => ({ ...current, portrait: String(reader.result), portraitPosition: 'center' }))
-    reader.readAsDataURL(file)
-  }
+  // Портрет — живой, из состояния сервера, а не из черновика листа: свой
+  // портрет ставится сразу маршрутом, без «Сохранить персонажа».
+  const face = portraitPreview
+    ? { ...draft, portrait: portraitPreview, portraitCustom: true }
+    : { ...draft, portrait: player.portrait, portraitPosition: player.portraitPosition, portraitCustom: player.portraitCustom }
 
   const importSheet = async (file?: File) => {
     if (!file) return
@@ -572,10 +573,11 @@ export function CharacterEditor({ player, rulesetId, phbCatalog, targetLevel = p
     <div className="sheet-overlay" onMouseDown={onClose}>
       <section className="character-editor" role="dialog" aria-modal="true" aria-label={`Лист персонажа: ${draft.character}`} onMouseDown={(event) => event.stopPropagation()}>
         <header className="editor-head">
-          <div className="editor-avatar" data-face={heroFaceMode(draft)} style={heroFaceStyle(draft)}>
-            {!hasHeroPortrait(draft) && <HeroFaceInitials hero={draft} />}
-            <button onClick={() => avatarInput.current?.click()}><ImagePlus size={17} />Сменить фото</button>
-            <input ref={avatarInput} hidden type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => uploadAvatar(event.target.files?.[0])} />
+          <div className="editor-avatar-column">
+            <div className="editor-avatar" data-face={heroFaceMode(face)} style={heroFaceStyle(face)}>
+              {!hasHeroPortrait(face) && <HeroFaceInitials hero={face} />}
+            </div>
+            {portraitControls && <CustomImagePicker compact label="Загрузить портрет" hasCustom={Boolean(player.portraitCustom)} onPreview={setPortraitPreview} onUpload={portraitControls.upload} onReset={portraitControls.reset} />}
           </div>
           <div><span>ЛИСТ ПЕРСОНАЖА</span><h2>{draft.character}</h2><p>{playerRoleLabel(draft)}</p></div>
           <div className="editor-actions">
@@ -662,6 +664,7 @@ function ItemImage({ item, zoom = 1 }: { item: InventoryItem; zoom?: number }) {
   const image = itemImageFor(item)
   const position = item.imagePosition ?? (!item.image ? starterItemPresentationFor(item)?.imagePosition : undefined)
   if (!image) return <div className="item-image-placeholder" role="img" aria-label={`Предмет: ${item.name}`}><PackageOpen size={27} /></div>
+  if (item.imageCustom) return <img src={image} alt={item.name} style={{ objectFit: 'contain', objectPosition: 'center', transform: `scale(${zoom})` }} />
   if (image.includes('item-atlas')) return <div className="item-atlas-crop" role="img" aria-label={item.name} style={{ backgroundImage: `url(${image})`, backgroundPosition: position ?? '0% 0%', transform: `scale(${zoom})` }} />
   return <img src={image} alt={item.name} style={{ objectPosition: position ?? 'center', transform: `scale(${zoom})` }} />
 }
@@ -798,6 +801,7 @@ export function InventoryView({
   selectableHeroIds,
   campaignId = '',
   appearance,
+  itemImageControls,
 }: {
   player: Player
   party: Player[]
@@ -820,8 +824,11 @@ export function InventoryView({
   selectableHeroIds?: string[]
   campaignId?: string
   appearance?: ActorAppearance
+  /** Своя картинка вещи (этап В5): владелец вещи или ведущий; иначе кнопок нет. */
+  itemImageControls?: (itemId: string) => { upload: (blob: Blob) => Promise<void>; reset: () => Promise<void> } | null
 }) {
   const [query, setQuery] = useState('')
+  const [itemPreview, setItemPreview] = useState<{ itemId: string; url: string } | null>(null)
   const [category, setCategory] = useState<InventoryCategory>('all')
   const [sort, setSort] = useState<InventorySort>('default')
   const [slotFilter, setSlotFilter] = useState<DollSlotId | null>(null)
@@ -1115,8 +1122,10 @@ export function InventoryView({
     const attunementDisabledReason = item.capabilities?.requires_attunement ? attunementDisabledReasonFor(item) : ''
     const transferDisabledReason = transferDisabledReasonFor(item)
     const description = item.description || catalogDescription || 'Описание не указано.'
+    const imageControls = itemImageControls?.(item.id) ?? null
+    const shownItem = itemPreview?.itemId === item.id ? { ...item, image: itemPreview.url, imageCustom: true } : item
     return <article ref={detailRef} className={`inv-detail ${rarityClass(item)}`} aria-label={`Вещь: ${item.name}`}>
-      <div className="inv-detail-art"><ItemImage item={item} />{item.origin === 'stolen' && <i className="item-stolen-mark" title="Краденое. Это видите только вы и ведущий: за столом о находке никто не знает, пока вы не скажете сами.">КРАДЕНОЕ</i>}</div>
+      <div className="inv-detail-art"><ItemImage item={shownItem} />{item.origin === 'stolen' && <i className="item-stolen-mark" title="Краденое. Это видите только вы и ведущий: за столом о находке никто не знает, пока вы не скажете сами.">КРАДЕНОЕ</i>}</div>
       <div className="inv-detail-body">
         <div className="inv-detail-meta"><span>{itemTypeNames[item.type]}</span><em className={`rarity ${item.rarity.replace(' ', '-')}`}>{item.rarity}</em></div>
         <h3>{item.name}</h3>
@@ -1199,6 +1208,7 @@ export function InventoryView({
           <button disabled={busy || Boolean(transferDisabledReason)} title={transferDisabledReason || undefined} onClick={() => onTransfer(item.id, activeRecipientId, transferQuantityFor(item))}>Передать</button>
           {transferDisabledReason && <small className="item-use-hint" role="status">{transferDisabledReason}</small>}
         </div>}
+        {imageControls && <CustomImagePicker key={item.id} label="Загрузить картинку" hasCustom={Boolean(item.imageCustom)} onPreview={(url) => setItemPreview(url ? { itemId: item.id, url } : null)} onUpload={imageControls.upload} onReset={imageControls.reset} />}
       </div>
     </article>
   }

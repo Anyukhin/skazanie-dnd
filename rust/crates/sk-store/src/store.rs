@@ -367,6 +367,11 @@ CREATE TABLE IF NOT EXISTS map_blobs (
     hash TEXT PRIMARY KEY,
     body TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS image_blobs (
+    hash TEXT PRIMARY KEY,
+    mime TEXT NOT NULL,
+    body BLOB NOT NULL
+);
 CREATE TABLE IF NOT EXISTS room_overlays (
     room_id TEXT PRIMARY KEY,
     version INTEGER NOT NULL,
@@ -1598,6 +1603,18 @@ impl EventStore {
         )?;
         let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
         Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Положить свою картинку игрока по хешу содержимого (`crate::images`).
+    pub fn put_image_blob(&self, mime: &str, bytes: &[u8]) -> StoreResult<String> {
+        let inner = self.lock();
+        crate::images::put(&inner.conn, mime, bytes)
+    }
+
+    /// Своя картинка игрока по хешу; байты сверяются с адресом.
+    pub fn image_blob(&self, hash: &str) -> StoreResult<crate::images::ImageRead> {
+        let inner = self.lock();
+        crate::images::get(&inner.conn, hash)
     }
 
     /// Прямой доступ к базе для импорта и инструментов.
