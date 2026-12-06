@@ -15,6 +15,7 @@
 //! повороты и масштабы — ГПСЧ, порядок обхода клеток и сортировки повторены
 //! точно (`rust/PORTING.md`).
 
+pub mod place_states;
 pub mod prop_placement;
 pub mod room_prefabs;
 pub mod scene_dressing;

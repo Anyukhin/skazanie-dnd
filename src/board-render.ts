@@ -10,6 +10,7 @@ import {
 import { LEGACY_CATALOG_REVISION, propModelFit, propModelFloorFit, propModelFor, propModelFrontTurn, type PropModelCatalog } from './prop-model-catalog'
 import type { GraphicsStylePack } from './board3d-style'
 import { detailPropAlias } from './detail-props'
+import { paintScorchBlot, scorchPropReach, scorchPropSeed, SCORCH_PROP_ASSET } from './terrain-marks'
 import { cellAt, cellIndex, doorStates, edgeBetween, edgeList, edgeNeighbor, passableAt, revealedAt } from './tactical-map-client'
 
 /**
@@ -4221,7 +4222,10 @@ export function drawProps(context: BoardContext2D, scene: BoardScene, tile: Boar
         ? modelAtlas.previewTextures?.get(modelEntry.preview.image)
         : modelAtlas.texture
       : null
-    if (modelPreview && previewTexture) {
+    if (prop.assetId === SCORCH_PROP_ASSET && level !== 'mark') {
+      // Гарь — мягкое пятно сажи, а не штамп: соседние клетки сливаются.
+      paintScorchBlot(context, frame.size, scorchPropSeed(prop.x, prop.y), scorchPropReach(prop.scale))
+    } else if (modelPreview && previewTexture) {
       // Вид сверху снят при yaw манифеста; поправка лица модели
       // (`PROP_MODEL_FRONT_TURNS`) доворачивает его так же, как 3D.
       const turn = modelEntry ? propModelFrontTurn(modelEntry.key) : 0
