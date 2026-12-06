@@ -1,0 +1,612 @@
+{
+  "version": 1,
+  "title": "Сюжетные карты: стенд до/после",
+  "purpose": "Единый детерминированный каталог для сравнения процедурных, авторских и корпусных сцен. Поле expected содержит независимые ожидания по semantic assetId, а expectedTerrain — обещания, которые строятся клетками карты.",
+  "verification": {
+    "resolver": "rust/crates/sk-director/src/adventure_director/geometry.rs",
+    "design": "rust/crates/sk-scene-base/src/scene_map_design.rs",
+    "requirements": "rust/crates/sk-scene-base/src/scene_requirements.rs",
+    "themes": "rust/crates/sk-themes/src/scene_themes/catalog.rs",
+    "settlements": "rust/crates/sk-settlements/src/settlement_generator.rs",
+    "presets": "rust/crates/sk-map-core/src/map_quality.rs",
+    "assets": ["rust/crates/sk-scene-base/src/asset_registry.rs", "rust/crates/sk-scene-base/src/detail_props.rs"],
+    "fixedMapCatalog": "data/authored-location-maps-v1.json",
+    "fixedMapCount": 56,
+    "rustInputFields": ["location", "theme", "description", "worldDescription", "worldKind", "settlementType", "biome", "seed", "locationId", "entrySide", "map.theme_id", "map.width", "map.height", "map.design.topology", "map.design.climate", "map.design.architecture", "map.design.density", "map.design.building_use", "map.design.shape", "map.design.scale"]
+  },
+  "catalog": {
+    "themeIds": ["building", "temple", "crypt", "dungeon", "cave", "forest", "road", "graveyard", "settlement", "authored-harbor", "authored-oasis", "authored-caldera-port", "authored-palace", "ares-fortress", "authored-ares-fortress"],
+    "settlementTypes": ["village", "town", "city", "capital", "port"],
+    "topologies": ["organic", "linear", "crossroads", "market", "courtyard", "harbor", "river", "terraced", "gate"],
+    "climates": ["temperate", "arid", "cold", "wetland"],
+    "architectures": ["wood", "stone", "sand", "metal", "marble", "ice"],
+    "densities": ["sparse", "mixed", "dense"],
+    "buildingUses": ["dwelling", "tavern", "shop", "manor", "smithy", "barracks", "mill"],
+    "shapes": ["rect", "L", "cross", "round"],
+    "scales": ["village", "town", "city"]
+  },
+  "generationRoutes": [
+    {"id": "automatic-theme", "description": "resolveSceneTheme выбирает живую тему, затем Rust выбирает библиотечную или процедурную геометрию.", "source": "rust/crates/sk-director/src/adventure_director/geometry.rs"},
+    {"id": "explicit-authored-theme", "description": "map.theme_id или map.themeId выбирает authored-harbor, authored-oasis, authored-caldera-port или authored-palace.", "source": "rust/crates/sk-themes/src/scene_themes/catalog.rs"},
+    {"id": "authored-location-map", "description": "locationId из каталога получает заранее собранную тактическую карту до процедурной ветки.", "source": "rust/crates/sk-map-core/src/authored_location_maps.rs"},
+    {"id": "library-before-procedural", "description": "Обычная живая тема проверяет библиотеку до процедурного генератора.", "source": "rust/crates/sk-director/src/adventure_director/geometry.rs"}
+  ],
+  "fixedMapOrigin": {"source": "data/authored-location-maps-v1.json", "markerPattern": "authored-(location|tactical):<locationId>:v<version>", "sample": {"locationId": "tides-grunvik", "tilesetId": "authored-tactical:tides-grunvik:v1"}},
+  "recognizedWords": [
+    {"text": "сломанный обелиск", "assetId": "broken_obelisk", "status": "supported-new-word"},
+    {"text": "реликварий", "assetId": "reliquary", "status": "supported-new-word"},
+    {"text": "жернов", "assetId": "millstone", "status": "supported-new-word"},
+    {"text": "колыбель", "assetId": "cradle", "status": "supported-new-word"},
+    {"text": "телескоп", "assetId": "telescope", "status": "supported-new-word"},
+    {"text": "учебный манекен", "assetId": "training_dummy", "status": "supported-new-word"},
+    {"text": "торговые весы", "assetId": "scales_table", "status": "supported-new-word"},
+    {"text": "купель", "assetId": "font_basin", "status": "supported-new-word"},
+    {"text": "вагонетка", "assetId": "mine_cart", "status": "supported-new-word"},
+    {"text": "портовый кран", "assetId": "dock_crane", "status": "supported-new-word"},
+    {"text": "болотный тотем", "assetId": "swamp_totem", "status": "supported-new-word"},
+    {"text": "шатёр кочевников", "assetId": "nomad_tent", "status": "supported-new-word"},
+    {"text": "курильница", "assetId": "incense_burner", "status": "supported-new-word"},
+    {"text": "фонтан", "assetId": "fountain", "status": "supported-new-word"}
+  ],
+  "scenes": [
+    {
+      "id": "preset-tavern",
+      "label": "MAP_PREVIEW_PRESETS / таверна",
+      "source": "MAP_PREVIEW_PRESETS",
+      "route": "automatic-theme",
+      "input": {"location": "Таверна «Рыжий рог»", "theme": "таверна", "description": "В общем зале у очага стоит стойка, рядом длинные столы и бочки с элем.", "seed": "story-map-survey:s1"},
+      "expected": ["bar_counter", "table_long", "barrel"],
+      "expectedGroups": [["fireplace", "hearth_fire"]]
+    },
+    {
+      "id": "preset-shop",
+      "label": "MAP_PREVIEW_PRESETS / лавка",
+      "source": "MAP_PREVIEW_PRESETS",
+      "route": "automatic-theme",
+      "input": {"location": "Лавка травника", "theme": "лавка", "description": "За прилавком стоят торговые весы и полки с травами, у двери лежат корзины.", "seed": "story-map-survey:s1"},
+      "expected": ["shop_counter", "scales_table", "display_shelf", "goods_baskets"]
+    },
+    {
+      "id": "preset-house",
+      "label": "MAP_PREVIEW_PRESETS / жилой дом",
+      "source": "MAP_PREVIEW_PRESETS",
+      "route": "automatic-theme",
+      "input": {"location": "Дом мельника", "theme": "жилой дом", "description": "В спальне стоит кровать и колыбель, на кухне горит очаг, у стены небольшой стол.", "seed": "story-map-survey:s1"},
+      "expected": ["bed", "cradle", "table_small"],
+      "expectedGroups": [["fireplace", "hearth_fire"]]
+    },
+    {
+      "id": "preset-manor",
+      "label": "MAP_PREVIEW_PRESETS / усадьба",
+      "source": "MAP_PREVIEW_PRESETS",
+      "route": "automatic-theme",
+      "input": {"location": "Усадьба Вельских", "theme": "усадьба", "description": "В гостиной горит камин, на столе лежат письма, в кабинете у окна стоит телескоп.", "seed": "story-map-survey:s1"},
+      "expected": ["fireplace", "telescope"],
+      "expectedGroups": [["table_small", "table_round", "table_long", "table_royal"]]
+    },
+    {
+      "id": "preset-temple",
+      "label": "MAP_PREVIEW_PRESETS / храм",
+      "source": "MAP_PREVIEW_PRESETS",
+      "route": "automatic-theme",
+      "input": {"location": "Храм Утренней звезды", "theme": "храм", "description": "Перед алтарём стоит купель и жаровня, у колонн горят курильницы, вдоль нефа стоят скамьи.", "seed": "story-map-survey:s1"},
+      "expected": ["altar", "font_basin", "brazier", "incense_burner", "pillar"],
+      "expectedGroups": [["bench", "prayer_bench"]]
+    },
+    {
+      "id": "preset-crypt",
+      "label": "MAP_PREVIEW_PRESETS / фамильный склеп",
+      "source": "MAP_PREVIEW_PRESETS",
+      "route": "automatic-theme",
+      "input": {"location": "Фамильный склеп", "theme": "склеп", "description": "В галерее стоят саркофаги и урны, у дальней стены горят жаровни.", "seed": "story-map-survey:s1"},
+      "expected": ["sarcophagus", "urn", "brazier"]
+    },
+    {
+      "id": "preset-cave",
+      "label": "MAP_PREVIEW_PRESETS / пещера",
+      "source": "MAP_PREVIEW_PRESETS",
+      "route": "automatic-theme",
+      "input": {"location": "Пещера контрабандистов", "theme": "пещера", "description": "В заброшенном штреке стоит вагонетка, дальше растут грибы и блестит жила руды.", "seed": "story-map-survey:s1"},
+      "expected": ["mine_cart", "mushroom_cluster", "ore_vein"]
+    },
+    {
+      "id": "preset-forest",
+      "label": "MAP_PREVIEW_PRESETS / лес",
+      "source": "MAP_PREVIEW_PRESETS",
+      "route": "automatic-theme",
+      "input": {"location": "Поляна в Чернолесье", "theme": "лес", "description": "На поляне у старого дуба лежит поваленное дерево, между елями тлеет костёр.", "seed": "story-map-survey:s1"},
+      "expected": ["tree_oak", "tree_spruce", "fallen_log", "campfire"]
+    },
+    {
+      "id": "preset-road",
+      "label": "MAP_PREVIEW_PRESETS / дорога",
+      "source": "MAP_PREVIEW_PRESETS",
+      "route": "automatic-theme",
+      "input": {"location": "Тракт у старого моста", "theme": "дорога", "description": "У дороги стоит верстовой камень и придорожная часовня, в колее застряла телега.", "seed": "story-map-survey:s1"},
+      "expected": ["milestone", "roadside_shrine", "cart"]
+    },
+    {
+      "id": "preset-ruins",
+      "label": "MAP_PREVIEW_PRESETS / руины у дороги",
+      "source": "MAP_PREVIEW_PRESETS",
+      "route": "automatic-theme",
+      "input": {"location": "Развалины старой заставы", "theme": "руины у дороги", "description": "Среди обломков лежит сломанный обелиск, у стены стоят сундук и костровище путников.", "seed": "story-map-survey:s1"},
+      "expected": ["broken_obelisk", "chest", "campfire", "rock_small"]
+    },
+    {
+      "id": "preset-swamp",
+      "label": "MAP_PREVIEW_PRESETS / wetland",
+      "source": "MAP_PREVIEW_PRESETS",
+      "route": "automatic-theme",
+      "input": {"location": "Гнилая топь", "theme": "лес", "description": "В топи чернеют гнилые брёвна, вокруг омутов растёт камыш, у воды стоит болотный тотем.", "map": {"design": {"climate": "wetland"}}, "seed": "story-map-survey:s1"},
+      "expected": ["reed_cluster", "rotten_log", "swamp_totem"]
+    },
+    {
+      "id": "preset-village",
+      "label": "MAP_PREVIEW_PRESETS / деревня",
+      "source": "MAP_PREVIEW_PRESETS",
+      "route": "automatic-theme",
+      "input": {"location": "Деревня Кленовка", "theme": "деревня", "settlementType": "village", "description": "На площади стоят колодец и прилавки, у домов тянется изгородь, рядом припаркована телега.", "seed": "story-map-survey:s1"},
+      "expected": ["well", "market_stall", "village_fence", "cart"]
+    },
+    {
+      "id": "preset-town",
+      "label": "MAP_PREVIEW_PRESETS / город",
+      "source": "MAP_PREVIEW_PRESETS",
+      "route": "automatic-theme",
+      "input": {"location": "Город Вельдбург", "theme": "город", "settlementType": "town", "description": "В центре города работает рынок, у фонтана стоит доска объявлений, улицу освещают фонари.", "seed": "story-map-survey:s1"},
+      "expected": ["market_stall", "fountain", "notice_board", "lamp_post"]
+    },
+    {
+      "id": "preset-harbor",
+      "label": "MAP_PREVIEW_PRESETS / гавань",
+      "source": "MAP_PREVIEW_PRESETS",
+      "route": "automatic-theme",
+      "input": {"location": "Портовый квартал", "theme": "гавань у пристани", "settlementType": "town", "description": "На пристани стоят бочки и ящики, портовый кран поднимает груз, у причала ждёт лодка.", "seed": "story-map-survey:s1"},
+      "expected": ["barrel", "crate", "dock_crane", "rowboat"]
+    },
+    {
+      "id": "authored-harbor",
+      "label": "Авторская тема / Каменная гавань",
+      "source": "SCENE_THEMES.AUTHORED_SCENE_THEMES",
+      "route": "explicit-authored-theme",
+      "input": {"location": "Каменная гавань", "theme": "гавань", "map": {"theme_id": "authored-harbor"}, "description": "У каменной набережной стоят прилавки и фонари, возле складов сложены дрова.", "seed": "story-map-survey:authored-harbor"},
+      "expected": ["market_stall", "woodpile"],
+      "expectedGroups": [["lamp_post", "lantern_wall"]]
+    },
+    {
+      "id": "authored-oasis",
+      "label": "Авторская тема / Оазисная площадь",
+      "source": "SCENE_THEMES.AUTHORED_SCENE_THEMES",
+      "route": "explicit-authored-theme",
+      "input": {"location": "Оазисная площадь", "theme": "оазис", "map": {"theme_id": "authored-oasis"}, "description": "У песчаной площади стоит колодец и поилка, рядом тянутся торговые навесы.", "seed": "story-map-survey:authored-oasis"},
+      "expected": ["well", "water_trough", "market_awning"],
+      "expectedTerrain": ["sand", "water"]
+    },
+    {
+      "id": "authored-caldera-port",
+      "label": "Авторская тема / Пепельная гавань",
+      "source": "SCENE_THEMES.AUTHORED_SCENE_THEMES",
+      "route": "explicit-authored-theme",
+      "input": {"location": "Пепельная гавань", "theme": "гавань", "map": {"theme_id": "authored-caldera-port"}, "description": "У каменного берега стоят прилавки, фонари и бочки, у стены тлеет костёр.", "seed": "story-map-survey:authored-caldera-port"},
+      "expected": ["market_stall", "barrel", "campfire"],
+      "expectedGroups": [["lamp_post", "lantern_wall"]]
+    },
+    {
+      "id": "authored-palace",
+      "label": "Авторская тема / Военная галерея",
+      "source": "SCENE_THEMES.AUTHORED_SCENE_THEMES",
+      "route": "explicit-authored-theme",
+      "input": {"location": "Военная галерея", "theme": "крепость", "map": {"theme_id": "authored-palace"}, "description": "В галерее стоят казарменные кровати и стойки оружия, в мастерской лежат ящики.", "seed": "story-map-survey:authored-palace"},
+      "expected": ["barracks_bed", "weapon_rack", "crate"],
+      "expectedZones": ["Большой внутренний двор", "Военная галерея", "Казарма", "Конюшня", "Военный склад", "Мастерская"]
+    },
+    {
+      "id": "authored-location-tides-grunvik",
+      "label": "Авторская фиксированная карта / Грюнвик",
+      "source": "data/authored-location-maps-v1.json",
+      "route": "authored-location-map",
+      "input": {"locationId": "tides-grunvik", "location": "Грюнвик", "theme": "поселение", "seed": "story-map-survey:fixed:tides-grunvik"},
+      "expected": [],
+      "expectedTilesetId": "authored-tactical:tides-grunvik:v1"
+    },
+    {
+      "id": "building-use-dwelling",
+      "label": "Назначение здания / dwelling",
+      "source": "scene_map_design.FIELDS + building generator",
+      "route": "automatic-theme",
+      "input": {"location": "Дом у северной стены", "theme": "жилой дом", "description": "В доме стоят кровать, колыбель и небольшой стол.", "map": {"design": {"building_use": "dwelling"}}, "seed": "story-map-survey:building:dwelling"},
+      "expected": ["bed", "cradle", "table_small"]
+    },
+    {
+      "id": "building-use-tavern",
+      "label": "Назначение здания / tavern",
+      "source": "scene_map_design.FIELDS + building generator",
+      "route": "automatic-theme",
+      "input": {"location": "Таверна у тракта", "theme": "таверна", "description": "В зале стоят стойка, длинные столы и бочки с элем.", "map": {"design": {"building_use": "tavern"}}, "seed": "story-map-survey:building:tavern"},
+      "expected": ["bar_counter", "table_long", "barrel"]
+    },
+    {
+      "id": "building-use-shop",
+      "label": "Назначение здания / shop",
+      "source": "scene_map_design.FIELDS + building generator",
+      "route": "automatic-theme",
+      "input": {"location": "Лавка на площади", "theme": "лавка", "description": "За прилавком стоят торговые весы и полки с товарами.", "map": {"design": {"building_use": "shop"}}, "seed": "story-map-survey:building:shop"},
+      "expected": ["scales_table"],
+      "expectedGroups": [["display_shelf", "shelf_wall", "bookshelf"]]
+    },
+    {
+      "id": "building-use-manor",
+      "label": "Назначение здания / manor",
+      "source": "scene_map_design.FIELDS + building generator",
+      "route": "automatic-theme",
+      "input": {"location": "Особняк над рекой", "theme": "усадьба", "description": "В гостиной горит камин, в кабинете у окна стоит телескоп.", "map": {"design": {"building_use": "manor"}}, "seed": "story-map-survey:building:manor"},
+      "expected": ["telescope"],
+      "expectedGroups": [["fireplace", "hearth_fire"]]
+    },
+    {
+      "id": "building-use-smithy",
+      "label": "Назначение здания / smithy",
+      "source": "scene_map_design.FIELDS",
+      "route": "automatic-theme",
+      "input": {"location": "Кузница Горна", "theme": "кузница", "description": "В кузнице стоят горн, наковальня и жернов.", "map": {"design": {"building_use": "smithy"}}, "seed": "story-map-survey:building:smithy"},
+      "expected": ["forge", "anvil", "grindstone", "millstone"]
+    },
+    {
+      "id": "building-use-barracks",
+      "label": "Назначение здания / barracks",
+      "source": "scene_map_design.FIELDS",
+      "route": "automatic-theme",
+      "input": {"location": "Казарма северных ворот", "theme": "казарма", "description": "В казарме стоят стойки оружия и учебный манекен, у стены лежат казарменные кровати.", "map": {"design": {"building_use": "barracks"}}, "seed": "story-map-survey:building:barracks"},
+      "expected": ["weapon_rack", "training_dummy", "barracks_bed"]
+    },
+    {
+      "id": "building-use-mill",
+      "label": "Назначение здания / mill",
+      "source": "scene_map_design.FIELDS",
+      "route": "automatic-theme",
+      "input": {"location": "Мельница на ручье", "theme": "мельница", "description": "В амбаре стоят жернов и водяное колесо, рядом сложены мешки.", "map": {"design": {"building_use": "mill"}}, "seed": "story-map-survey:building:mill"},
+      "expected": ["millstone", "water_wheel", "sack"]
+    },
+    {
+      "id": "settlement-organic-temperate",
+      "label": "Поселение / organic / temperate",
+      "source": "settlement_generator.Design",
+      "route": "automatic-theme",
+      "input": {"location": "Деревня у лесной опушки", "theme": "деревня", "settlementType": "village", "description": "В центре деревни стоят колодец и прилавок, у домов тянется изгородь.", "map": {"design": {"topology": "organic", "climate": "temperate", "architecture": "wood", "density": "sparse", "scale": "village"}}, "seed": "story-map-survey:settlement:organic"},
+      "expected": ["well", "market_stall", "village_fence"]
+    },
+    {
+      "id": "settlement-linear-arid",
+      "label": "Поселение / linear / arid",
+      "source": "settlement_generator.Design",
+      "route": "automatic-theme",
+      "input": {"location": "Песчаная деревня вдоль тракта", "theme": "деревня", "settlementType": "village", "description": "У колодца стоит прилавок, вдоль песчаной улицы тянется изгородь.", "map": {"design": {"topology": "linear", "climate": "arid", "architecture": "sand", "density": "mixed", "scale": "village"}}, "seed": "story-map-survey:settlement:linear-arid"},
+      "expected": ["well", "market_stall", "village_fence"],
+      "expectedTerrain": ["sand"]
+    },
+    {
+      "id": "settlement-crossroads-cold",
+      "label": "Поселение / crossroads / cold",
+      "source": "settlement_generator.Design",
+      "route": "automatic-theme",
+      "input": {"location": "Северный перекрёсток", "theme": "город", "settlementType": "town", "description": "На перекрёстке стоят прилавок и фонарь, площадь покрыта льдом.", "map": {"design": {"topology": "crossroads", "climate": "cold", "architecture": "ice", "density": "dense", "scale": "town"}}, "seed": "story-map-survey:settlement:crossroads"},
+      "expected": ["market_stall", "lamp_post"],
+      "expectedTerrain": ["ice"]
+    },
+    {
+      "id": "settlement-market-wetland",
+      "label": "Поселение / market / wetland",
+      "source": "settlement_generator.Design",
+      "route": "automatic-theme",
+      "input": {"location": "Рынок на болотных сваях", "theme": "город", "settlementType": "town", "description": "На рыночной площади стоят прилавки и доска объявлений, вокруг сырая земля.", "map": {"design": {"topology": "market", "climate": "wetland", "architecture": "metal", "density": "dense", "scale": "town"}}, "seed": "story-map-survey:settlement:market"},
+      "expected": ["market_stall", "notice_board"],
+      "expectedTerrain": ["grass"]
+    },
+    {
+      "id": "settlement-courtyard-temperate",
+      "label": "Поселение / courtyard / temperate",
+      "source": "settlement_generator.Design",
+      "route": "automatic-theme",
+      "input": {"location": "Замкнутый двор города", "theme": "город", "settlementType": "town", "description": "Внутри мраморного двора стоят фонтан и прилавок.", "map": {"design": {"topology": "courtyard", "climate": "temperate", "architecture": "marble", "density": "mixed", "scale": "town"}}, "seed": "story-map-survey:settlement:courtyard"},
+      "expected": ["fountain", "market_stall"]
+    },
+    {
+      "id": "settlement-harbor-wetland",
+      "label": "Поселение / harbor / wetland",
+      "source": "settlement_generator.Design",
+      "route": "automatic-theme",
+      "input": {"location": "Гавань у тростникового берега", "theme": "гавань", "settlementType": "port", "description": "У воды стоят прилавок и швартовочный столб, между домами проложены мостки.", "map": {"design": {"topology": "harbor", "climate": "wetland", "architecture": "stone", "density": "dense", "scale": "city"}}, "seed": "story-map-survey:settlement:harbor"},
+      "expected": ["market_stall", "mooring_post"],
+      "expectedTerrain": ["water", "platform"]
+    },
+    {
+      "id": "settlement-river-temperate",
+      "label": "Поселение / river / temperate",
+      "source": "settlement_generator.Design",
+      "route": "automatic-theme",
+      "input": {"location": "Город на двух берегах", "theme": "город у реки", "settlementType": "city", "description": "Между двумя берегами стоят мостки, у воды работает прилавок.", "map": {"design": {"topology": "river", "climate": "temperate", "architecture": "stone", "density": "mixed", "scale": "town"}}, "seed": "story-map-survey:settlement:river"},
+      "expected": ["market_stall"],
+      "expectedTerrain": ["water", "platform"]
+    },
+    {
+      "id": "settlement-terraced-cold",
+      "label": "Поселение / terraced / cold",
+      "source": "settlement_generator.Design",
+      "route": "automatic-theme",
+      "input": {"location": "Террасы северного кряжа", "theme": "деревня", "settlementType": "village", "description": "На каменных террасах стоят колодец и прилавок, между уровнями идут ступени.", "map": {"design": {"topology": "terraced", "climate": "cold", "architecture": "stone", "density": "sparse", "scale": "village"}}, "seed": "story-map-survey:settlement:terraced"},
+      "expected": ["well", "market_stall", "stone_steps"],
+      "expectedTerrain": ["ice"]
+    },
+    {
+      "id": "settlement-gate-arid",
+      "label": "Поселение / gate / arid",
+      "source": "settlement_generator.Design",
+      "route": "automatic-theme",
+      "input": {"location": "Пустынные ворота", "theme": "город", "settlementType": "capital", "description": "У песчаных ворот стоят фонари и прилавки, рядом колодец.", "map": {"design": {"topology": "gate", "climate": "arid", "architecture": "sand", "density": "mixed", "scale": "city"}}, "seed": "story-map-survey:settlement:gate"},
+      "expected": ["lamp_post", "market_stall", "well"],
+      "expectedTerrain": ["sand"]
+    },
+    {
+      "id": "settlement-desert-oasis",
+      "label": "Сюжетный вариант / пустынный оазис",
+      "source": "scene_map_design + detail_props",
+      "route": "automatic-theme",
+      "input": {"location": "Оазис у сломанной дороги", "theme": "пустынная деревня", "settlementType": "village", "description": "У колодца растут кактусы, за рынком блестит мелкий оазисный пруд.", "map": {"design": {"topology": "courtyard", "climate": "arid", "architecture": "sand", "density": "sparse", "scale": "village"}}, "seed": "story-map-survey:settlement:oasis"},
+      "expected": ["well", "cactus_cluster", "oasis_pool", "market_stall"],
+      "expectedTerrain": ["sand", "water"]
+    },
+    {
+      "id": "settlement-port-type",
+      "label": "Вид точки мира / port",
+      "source": "scene_map_design.worldKind + settlementType",
+      "route": "automatic-theme",
+      "input": {"location": "Портовый посад", "theme": "поселение", "settlementType": "port", "description": "У причала стоят прилавок и швартовочный столб.", "map": {"design": {"topology": "harbor", "climate": "temperate", "architecture": "wood", "density": "mixed", "scale": "town"}}, "seed": "story-map-survey:settlement:port"},
+      "expected": ["market_stall", "mooring_post"]
+    },
+    {
+      "id": "settlement-capital-type",
+      "label": "Вид точки мира / capital",
+      "source": "scene_map_design.worldKind + settlementType",
+      "route": "automatic-theme",
+      "input": {"location": "Столица на площади", "theme": "город", "settlementType": "capital", "description": "На мраморной площади стоит фонтан и ряд прилавков.", "map": {"design": {"topology": "market", "climate": "temperate", "architecture": "marble", "density": "dense", "scale": "city"}}, "seed": "story-map-survey:settlement:capital"},
+      "expected": ["fountain", "market_stall"]
+    },
+    {
+      "id": "story-desert-obelisk",
+      "label": "Сюжетная проверка / сломанный обелиск",
+      "source": "story-map-survey",
+      "route": "automatic-theme",
+      "input": {"location": "Старая караванная стоянка", "theme": "пустыня", "description": "Песок занёс сломанный обелиск у пересохшего колодца; рядом остались следы каравана.", "map": {"design": {"climate": "arid", "architecture": "sand", "topology": "linear", "density": "sparse", "scale": "village"}}, "seed": "story-map-survey:story:desert-obelisk"},
+      "expected": ["broken_obelisk", "well"],
+      "expectedTerrain": ["sand"]
+    },
+    {
+      "id": "story-crypt-reliquary",
+      "label": "Сюжетная проверка / реликварий",
+      "source": "story-map-survey",
+      "route": "automatic-theme",
+      "input": {"location": "Склеп Орловых", "theme": "склеп", "description": "В погребальной галерее хранится реликварий рядом с саркофагом, перед ним тлеет жаровня.", "seed": "story-map-survey:story:crypt-reliquary"},
+      "expected": ["reliquary", "sarcophagus", "brazier"]
+    },
+    {
+      "id": "corpus-skit-three-decks",
+      "label": "Корпус / Скит Трёх Настилов",
+      "source": "test/fixtures/scene-programs/corpus.json",
+      "corpusId": "skit-three-decks",
+      "expected": ["market_awning", "path_stone", "crate", "chest"],
+      "expectedTerrain": ["platform"]
+    },
+    {
+      "id": "corpus-tavern-cellar",
+      "label": "Корпус / Таверна «Сломанный бочонок»",
+      "source": "test/fixtures/scene-programs/corpus.json",
+      "corpusId": "tavern-cellar",
+      "expected": ["barrel", "table_long"],
+      "expectedGroups": [["fireplace", "hearth_fire"]]
+    },
+    {
+      "id": "corpus-river-crossing",
+      "label": "Корпус / Брод у старой мельницы",
+      "source": "test/fixtures/scene-programs/corpus.json",
+      "corpusId": "river-crossing",
+      "expected": ["campfire", "cart", "signpost"]
+    },
+    {
+      "id": "corpus-hill-temple",
+      "label": "Корпус / Храм на Ясном холме",
+      "source": "test/fixtures/scene-programs/corpus.json",
+      "corpusId": "hill-temple",
+      "expected": ["altar", "brazier"],
+      "expectedGroups": [["bench", "prayer_bench"]]
+    },
+    {
+      "id": "corpus-forest-camp",
+      "label": "Корпус / Лагерь в Чернолесье",
+      "source": "test/fixtures/scene-programs/corpus.json",
+      "corpusId": "forest-camp",
+      "expected": ["campfire", "cauldron", "tree_oak", "crate"]
+    },
+    {
+      "id": "corpus-market-square",
+      "label": "Корпус / Рыночная площадь Вельдбурга",
+      "source": "test/fixtures/scene-programs/corpus.json",
+      "corpusId": "market-square",
+      "expected": ["well", "market_stall", "notice_board"]
+    },
+    {
+      "id": "corpus-village-gate",
+      "label": "Корпус / Ворота деревни Ольшанка",
+      "source": "test/fixtures/scene-programs/corpus.json",
+      "corpusId": "village-gate",
+      "expected": ["lamp_post", "cart", "water_trough", "village_fence"]
+    },
+    {
+      "id": "corpus-harbor-pier",
+      "label": "Корпус / Причал Соляной гавани",
+      "source": "test/fixtures/scene-programs/corpus.json",
+      "corpusId": "harbor-pier",
+      "expected": ["barrel", "crate", "mooring_post"],
+      "expectedTerrain": ["platform"]
+    },
+    {
+      "id": "corpus-graveyard",
+      "label": "Корпус / Старое кладбище у часовни",
+      "source": "test/fixtures/scene-programs/corpus.json",
+      "corpusId": "graveyard",
+      "expected": ["grave", "roadside_shrine", "statue", "cart"]
+    },
+    {
+      "id": "corpus-ruins",
+      "label": "Корпус / Руины сторожевой башни",
+      "source": "test/fixtures/scene-programs/corpus.json",
+      "corpusId": "ruins",
+      "expected": ["statue", "chest", "campfire"]
+    },
+    {
+      "id": "corpus-smithy",
+      "label": "Корпус / Кузница Горна",
+      "source": "test/fixtures/scene-programs/corpus.json",
+      "corpusId": "smithy",
+      "expected": ["forge", "barrel", "crate"]
+    },
+    {
+      "id": "corpus-manor",
+      "label": "Корпус / Усадьба Вельских",
+      "source": "test/fixtures/scene-programs/corpus.json",
+      "corpusId": "manor",
+      "expected": ["table_long", "chest"],
+      "expectedGroups": [["fireplace", "hearth_fire"]]
+    },
+    {
+      "id": "corpus-farmstead",
+      "label": "Корпус / Хутор Сенная Падь",
+      "source": "test/fixtures/scene-programs/corpus.json",
+      "corpusId": "farmstead",
+      "expected": ["well", "haystack", "cart", "village_fence"],
+      "expectedCounts": {"haystack": 2}
+    },
+    {
+      "id": "corpus-roadside-shrine",
+      "label": "Корпус / Тракт у придорожной часовни",
+      "source": "test/fixtures/scene-programs/corpus.json",
+      "corpusId": "roadside-shrine",
+      "expected": ["roadside_shrine", "milestone", "signpost"]
+    },
+    {
+      "id": "corpus-crypt",
+      "label": "Корпус / Фамильный склеп Орловых",
+      "source": "test/fixtures/scene-programs/corpus.json",
+      "corpusId": "crypt",
+      "expected": ["statue", "altar", "brazier"]
+    },
+    {
+      "id": "corpus-village-square",
+      "label": "Корпус / Деревня Кленовка",
+      "source": "test/fixtures/scene-programs/corpus.json",
+      "corpusId": "village-square",
+      "expected": ["well", "market_awning", "bench", "notice_board"]
+    },
+    {
+      "id": "corpus-cave-hideout",
+      "label": "Корпус / Пещера контрабандистов",
+      "source": "test/fixtures/scene-programs/corpus.json",
+      "corpusId": "cave-hideout",
+      "expected": ["campfire", "crate", "barrel"]
+    },
+    {
+      "id": "corpus-shop",
+      "label": "Корпус / Лавка травника",
+      "source": "test/fixtures/scene-programs/corpus.json",
+      "corpusId": "shop",
+      "expected": ["market_stall", "cauldron", "chest"],
+      "expectedGroups": [["table_small", "table_round"]]
+    },
+    {
+      "id": "corpus-road-camp",
+      "label": "Корпус / Стоянка у тракта",
+      "source": "test/fixtures/scene-programs/corpus.json",
+      "corpusId": "road-camp",
+      "expected": ["cart", "campfire", "barrel"],
+      "expectedCounts": {"cart": 3}
+    },
+    {
+      "id": "corpus-town-square-statue",
+      "label": "Корпус / Площадь Девяти Колоколов",
+      "source": "test/fixtures/scene-programs/corpus.json",
+      "corpusId": "town-square-statue",
+      "expected": ["statue", "bench", "lamp_post"]
+    },
+    {
+      "id": "theme-dungeon",
+      "label": "Автоматическая тема / подземелье",
+      "source": "SCENE_THEMES.dungeon",
+      "route": "automatic-theme",
+      "input": {"location": "Старая тюрьма", "theme": "подземелье", "description": "В караульной горят настенные факелы, стоят стул и сундук; в камерах видны кости и паутина.", "seed": "story-map-survey:dungeon"},
+      "expected": ["torch_wall", "chair", "chest", "bone_pile", "cobweb"]
+    },
+    {
+      "id": "open-cold-biome",
+      "label": "Открытая сцена / холодный биом",
+      "source": "scene_map_design.climate",
+      "route": "automatic-theme",
+      "input": {"location": "Белый перевал", "theme": "лес", "description": "На заснеженной поляне у мёртвого дерева горит костёр.", "map": {"design": {"climate": "cold"}}, "seed": "story-map-survey:open:cold"},
+      "expected": ["tree_dead", "campfire"],
+      "expectedTerrain": ["ice"]
+    },
+    {
+      "id": "nonsettlement-water",
+      "label": "Открытая сцена / вода вне поселения",
+      "source": "adventure_director.water_scene",
+      "route": "dynamic-water",
+      "input": {"location": "Озеро Мёртвого зеркала", "theme": "лес", "description": "На берегу озера стоит алтарь, перед ним жаровня.", "map": {"layout": "open", "pattern": "natural", "width": 26, "height": 26, "water": 0.5}, "requirements": [{"id": "altar", "count": 1}, {"id": "brazier", "count": 1}], "program": {"version": "scene-requirements/v3", "items": [{"id": "altar", "count": 1}, {"id": "brazier", "count": 1}], "focus": "altar"}, "seed": "story-map-survey:open:water"},
+      "expected": ["altar", "brazier"],
+      "expectedTerrain": ["water"]
+    },
+    {
+      "id": "neutral-bridge-description",
+      "label": "Нейтральное имя / мост из description",
+      "source": "scene-map-design description-only probe",
+      "route": "automatic-theme",
+      "input": {"location": "Точка перехода", "theme": "лес", "description": "Мост через ущелье соединяет два уступа.", "seed": "story-map-survey:story:bridge"},
+      "expected": [],
+      "expectedTerrain": ["crossing"]
+    },
+    {
+      "id": "neutral-camp-description",
+      "label": "Нейтральное имя / лагерь из description",
+      "source": "scene-map-design description-only probe",
+      "route": "automatic-theme",
+      "input": {"location": "Точка привала", "theme": "лес", "description": "Разбитый лагерь разбойников оставил шатёр и свёрнутые лежанки.", "seed": "story-map-survey:story:camp"},
+      "expected": ["scout_tent", "bedroll_cluster"]
+    },
+    {
+      "id": "negative-bridge-and-camp",
+      "label": "Контроль отрицаний / нет моста и лагеря",
+      "source": "scene-map-design description-only probe",
+      "route": "automatic-theme",
+      "input": {"location": "Сухой овраг", "theme": "лес", "description": "Здесь нет моста и лагеря, только сухие камни.", "seed": "story-map-survey:negative"},
+      "expected": ["rock_small"],
+      "absent": ["scout_tent", "bedroll_cluster"],
+      "absentTerrain": ["crossing", "water"]
+    },
+    {
+      "id": "desert-nomad-camp",
+      "label": "Пустыня / шатёр кочевников",
+      "source": "detail_props.desert",
+      "route": "automatic-theme",
+      "input": {"location": "Стоянка кочевников", "theme": "пустыня", "description": "На песке стоит шатёр кочевников, рядом растут кактусы и тлеет костёр.", "map": {"design": {"climate": "arid", "architecture": "sand", "topology": "organic", "density": "sparse", "scale": "village"}}, "seed": "story-map-survey:desert:camp"},
+      "expected": ["nomad_tent", "cactus_cluster", "campfire"],
+      "expectedTerrain": ["sand"]
+    },
+    {
+      "id": "neutral-oasis-description",
+      "label": "Нейтральное имя / оазис из description",
+      "source": "scene-map-design description-only probe",
+      "route": "automatic-theme",
+      "input": {"location": "Точка воды", "theme": "пустыня", "description": "В низине открылся оазис с мелким прудом и редкими кактусами.", "map": {"design": {"climate": "arid", "architecture": "sand"}}, "seed": "story-map-survey:story:oasis"},
+      "expected": ["cactus_cluster"],
+      "expectedTerrain": ["sand", "water"]
+    }
+  ]
+}
