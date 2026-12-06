@@ -1768,6 +1768,7 @@ dependencies = [
  "sk-items-life",
  "sk-map-core",
  "sk-memory",
+ "sk-props",
  "sk-scenario",
  "sk-scene-base",
  "sk-settlements",
@@ -2028,6 +2029,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sk-core",
+ "sk-map-core",
  "sk-scene-base",
  "sk-tactical",
 ]

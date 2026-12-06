@@ -60,6 +60,17 @@ impl PlaceState {
             PlaceState::Occupied => "захвачено",
         }
     }
+
+    /// Что видно на месте — подтверждённый факт карты для Рассказчика
+    /// (якорь сцены, не длиннее 60 знаков).
+    pub fn fact(self) -> &'static str {
+        match self {
+            PlaceState::Burned => "место после пожара: мебель обуглена, стены прогорели",
+            PlaceState::Flooded => "место затоплено: на полу стоит вода",
+            PlaceState::Abandoned => "место заброшено: свет погас, паутина и сор",
+            PlaceState::Occupied => "в месте засели чужаки: лагерь у огня, рогатки",
+        }
+    }
 }
 
 /// Корни слов, по которым описание сцены называет состояние места.
@@ -74,6 +85,34 @@ const CUES: [(PlaceState, &[&str]); 4] = [
 pub fn place_states_named_by(text: &str) -> Vec<PlaceState> {
     let lower = text.to_lowercase();
     CUES.iter().filter(|(_, roots)| roots.iter().any(|root| lower.contains(root))).map(|(state, _)| *state).collect()
+}
+
+/// Слова, которые делают состояние сильнее или слабее обычного.
+const STRONG_CUES: [&str; 6] = ["дотла", "полностью", "целиком", "до основания", "сплошь", "до самого"];
+const WEAK_CUES: [&str; 6] = ["подтопл", "местами", "частично", "слегка", "наполовину", "немного"];
+
+/// Сила состояния по словам сцены: «дотла», «полностью» — 0.9; «подтоплен»,
+/// «местами» — 0.35; иначе — 0.6. Сильное слово важнее слабого.
+pub fn place_state_intensity_named_by(text: &str) -> f64 {
+    let lower = text.to_lowercase();
+    if STRONG_CUES.iter().any(|cue| lower.contains(cue)) {
+        0.9
+    } else if WEAK_CUES.iter().any(|cue| lower.contains(cue)) {
+        0.35
+    } else {
+        0.6
+    }
+}
+
+/// Состояния, которые оператор оставил на карте: его предметы
+/// `state-<состояние>-…` и точки появления `state-occupied-…`. Состояние без
+/// своих предметов (затопление внутри дома) карта не выдаёт — его здесь нет.
+pub fn place_states_on_map(map: &TacticalMap) -> Vec<PlaceState> {
+    let marked = |state: PlaceState| {
+        let prefix = format!("state-{}-", state.id());
+        map.props.iter().any(|prop| prop.id.starts_with(&prefix)) || map.spawn_points.iter().any(|point| point.id.starts_with(&prefix))
+    };
+    PlaceState::ALL.into_iter().filter(|state| marked(*state)).collect()
 }
 
 /// Параметры [`apply_place_state`].
@@ -326,6 +365,25 @@ impl Ground {
     }
 }
 
+/// Сложит ли новый предмет на клетках `cells` кучку из трёх и больше
+/// одинаковых предметов вплотную (как считает `richness_report` аудита).
+fn would_cluster(map: &TacticalMap, asset_id: &str, cells: &[Cell]) -> bool {
+    let same: Vec<Vec<Cell>> = map.props.iter().filter(|prop| prop.asset_id == asset_id && prop.mount.is_none() && prop.transition.is_none()).map(prop_cells).collect();
+    let touch = |left: &[Cell], right: &[Cell]| left.iter().any(|a| right.iter().any(|b| (a.0 - b.0).abs() <= 1 && (a.1 - b.1).abs() <= 1));
+    let mut group: Vec<usize> = (0..same.len()).filter(|index| touch(&same[*index], cells)).collect();
+    let mut cursor = 0;
+    while cursor < group.len() && group.len() < 2 {
+        let current = group[cursor];
+        for other in 0..same.len() {
+            if !group.contains(&other) && touch(&same[current], &same[other]) {
+                group.push(other);
+            }
+        }
+        cursor += 1;
+    }
+    group.len() >= 2
+}
+
 /// Счётчик имён новых предметов: `state-<состояние>-<номер>-<ассет>`.
 struct Stamp<'a> {
     prefix: &'a str,
@@ -349,6 +407,18 @@ impl<'a> Stamp<'a> {
     }
 
     fn put(&mut self, map: &mut TacticalMap, ground: &mut Ground, asset: &AssetEntry, placement: &Placement<'_>) {
+        // Три одинаковых предмета вплотную аудит карты считает кучкой
+        // (`REPEATED_CLUSTER`): штамп её не складывает.
+        if placement.wall.is_none() {
+            let spots: Vec<Cell> = if placement.cells.is_empty() {
+                floor_cell(placement.at.0).zip(floor_cell(placement.at.1)).into_iter().collect()
+            } else {
+                placement.cells.to_vec()
+            };
+            if would_cluster(map, &asset.id, &spots) {
+                return;
+            }
+        }
         let mut prop = Map::new();
         prop.insert("id".into(), Value::String(format!("{}-{}-{}", self.prefix, self.next, asset.id)));
         prop.insert("assetId".into(), Value::String(asset.id.clone()));
@@ -677,12 +747,13 @@ fn burn(map: &mut TacticalMap, ground: &mut Ground, random: &mut SeedRandom, int
     }
 
     // Стены: прогар там, где жарко, и только между клетками, куда отряд и так
-    // дошёл бы без запертых дверей.
+    // дошёл бы без запертых дверей. Прогорает наружная стена: внутренняя
+    // слила бы комнаты дома в одну (аудит `BUILDING_SINGLE_ROOM`).
     let candidates: Vec<(i64, i64, EdgeDir)> = map.edges().filter(|edge| matches!(edge.kind, EdgeKind::Wall | EdgeKind::Window)).map(|edge| (edge.x, edge.y, edge.dir)).collect();
     let mut rubble: Vec<Cell> = Vec::new();
     for (x, y, dir) in candidates {
         let (a, b) = ((x, y), edge_neighbor(x, y, dir));
-        if !ground.open_reach.contains(&a) || !ground.open_reach.contains(&b) {
+        if !ground.open_reach.contains(&a) || !ground.open_reach.contains(&b) || ground.interior(map, a) == ground.interior(map, b) {
             continue;
         }
         let (warm_a, warm_b) = (heat.get(&a).copied().unwrap_or(0.0), heat.get(&b).copied().unwrap_or(0.0));

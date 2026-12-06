@@ -607,6 +607,39 @@
       "input": {"location": "Точка воды", "theme": "пустыня", "description": "В низине открылся оазис с мелким прудом и редкими кактусами.", "map": {"design": {"climate": "arid", "architecture": "sand"}}, "seed": "story-map-survey:story:oasis"},
       "expected": ["cactus_cluster"],
       "expectedTerrain": ["sand", "water"]
+    },
+    {
+      "id": "state-burned-tavern",
+      "label": "Состояние места / сгоревшая таверна",
+      "source": "place_states",
+      "route": "automatic-theme",
+      "input": {"location": "Сгоревшая таверна «Медный котёл»", "theme": "таверна", "description": "Таверна выгорела дотла: в общем зале у очага обугленная стойка, длинные столы и бочки.", "seed": "story-map-survey:s1"},
+      "expected": ["bar_counter", "table_long"],
+      "expectedGroups": [["fireplace", "hearth_fire"]]
+    },
+    {
+      "id": "state-flooded-crypt",
+      "label": "Состояние места / затопленный склеп",
+      "source": "place_states",
+      "route": "automatic-theme",
+      "input": {"location": "Затопленный склеп Орловых", "theme": "склеп", "description": "В галерее стоят саркофаги и урны, у дальней стены жаровни; пол залит водой.", "seed": "story-map-survey:s1"},
+      "expected": ["sarcophagus", "urn"]
+    },
+    {
+      "id": "state-abandoned-manor",
+      "label": "Состояние места / заброшенная усадьба",
+      "source": "place_states",
+      "route": "automatic-theme",
+      "input": {"location": "Заброшенная усадьба Вельских", "theme": "усадьба", "description": "В гостиной холодный камин, на столе лежат письма, в кабинете у окна стоит телескоп.", "seed": "story-map-survey:s1"},
+      "expected": ["fireplace", "telescope"]
+    },
+    {
+      "id": "state-occupied-cave",
+      "label": "Состояние места / пещера с разбойниками",
+      "source": "place_states",
+      "route": "automatic-theme",
+      "input": {"location": "Пещера у Чёрного ручья", "theme": "пещера", "description": "В пещере засели разбойники: дальше растут грибы и блестит жила руды.", "seed": "story-map-survey:s1"},
+      "expected": ["mushroom_cluster", "ore_vein"]
     }
   ]
 }

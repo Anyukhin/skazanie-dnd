@@ -8,7 +8,7 @@
 use std::collections::HashSet;
 
 use serde_json::{json, Value};
-use sk_props::place_states::{apply_place_state, apply_place_states, party_reach, place_states_named_by, PlaceState, PlaceStateOptions, FIREPROOF, FLAMMABLE, HEARTHS, LIGHTS, LIGHT_FURNITURE, PERISHABLE, STAGED, WATER_SOURCES};
+use sk_props::place_states::{apply_place_state, apply_place_states, party_reach, place_state_intensity_named_by, place_states_named_by, place_states_on_map, PlaceState, PlaceStateOptions, FIREPROOF, FLAMMABLE, HEARTHS, LIGHTS, LIGHT_FURNITURE, PERISHABLE, STAGED, WATER_SOURCES};
 use sk_scene_base::asset_registry::asset_by_id;
 use sk_tactical::tactical_map::{self as t, CellPatch, EdgeKind, EdgePatch, PropMount, TacticalMap, TacticalMapOptions};
 
@@ -285,5 +285,51 @@ fn scene_text_names_the_state() {
     for state in PlaceState::ALL {
         assert_eq!(PlaceState::parse(state.id()), Some(state));
         assert!(!state.label().is_empty());
+    }
+}
+
+/// Сила состояния по словам сцены: «дотла» сильнее, «местами» и
+/// «подтоплен» слабее, иначе — обычная.
+#[test]
+fn intensity_follows_the_words() {
+    assert_eq!(place_state_intensity_named_by("Таверна выгорела дотла"), 0.9);
+    assert_eq!(place_state_intensity_named_by("Склеп полностью затоплен"), 0.9);
+    assert_eq!(place_state_intensity_named_by("Подтопленный склеп"), 0.35);
+    assert_eq!(place_state_intensity_named_by("Местами обугленный зал"), 0.35);
+    assert_eq!(place_state_intensity_named_by("Сгоревшая таверна"), 0.6);
+    assert_eq!(place_state_intensity_named_by("Местами выгорела дотла"), 0.9, "сильное слово важнее");
+}
+
+/// Карта сама говорит, что с местом случилось: по предметам и постам
+/// оператора; на нетронутой карте состояний нет. Факт для Рассказчика —
+/// короткая строка.
+#[test]
+fn map_tells_its_state() {
+    assert!(place_states_on_map(&house("clean")).is_empty());
+    for state in PlaceState::ALL {
+        let mut map = house("mark");
+        apply_place_state(&mut map, state, &options("mark", 0.7));
+        let found = place_states_on_map(&map);
+        if state == PlaceState::Flooded {
+            // Вода у колодца во дворе даёт камыш и кувшинки, но может и не дать.
+            assert!(found.is_empty() || found == vec![PlaceState::Flooded], "{found:?}");
+        } else {
+            assert_eq!(found, vec![state]);
+        }
+        assert!(state.fact().chars().count() <= 60, "{}", state.fact());
+    }
+}
+
+/// Штампы операторов не складывают одинаковые предметы в кучки по три
+/// вплотную (аудит карты `REPEATED_CLUSTER`).
+#[test]
+fn stamps_do_not_pile_up() {
+    for state in PlaceState::ALL {
+        for seed in ["a", "b", "c", "d"] {
+            let mut map = house(seed);
+            apply_place_state(&mut map, state, &options(seed, 1.0));
+            let problems = sk_map_core::map_quality::richness_report(&map).problems;
+            assert!(problems.iter().all(|problem| problem.code != "REPEATED_CLUSTER"), "{} {seed}: {problems:?}", state.id());
+        }
     }
 }

@@ -262,6 +262,8 @@ fn requirement_report(map: &TacticalMap, program: &Value, reached: &HashSet<(i64
 fn survey_scene(scene: &Value, scene_index: usize, seed: &str, catalog_version: &Value) -> Result<Value, String> {
     let (input, program) = build_input(scene, seed);
     let geometry = generate_scene_geometry_with(&input, None).map_err(|error| format!("{}", error))?;
+    // Отчёт хвоста отделки: какие стадии приняты, какие откачены и почему.
+    let stages: Vec<Value> = geometry.stages.iter().map(|stage| stage.to_json()).collect();
     let map = geometry.map;
     let structural = audit_tactical_map(&map);
     let theme_input = if let Value::Object(mut object) = input.clone() {
@@ -289,6 +291,7 @@ fn survey_scene(scene: &Value, scene_index: usize, seed: &str, catalog_version: 
             "height": map.height,
         },
         "entry": entry,
+        "stages": stages,
         "reachable_cells": reached.len(),
         "expected_assets": expected_asset_report(&map, &expected, &reached),
         "requirements": requirement_report(&map, &program, &reached),
