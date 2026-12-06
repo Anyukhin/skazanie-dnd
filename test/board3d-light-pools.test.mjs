@@ -92,3 +92,43 @@ test('обломок стены развалин: детерминирован, 
   assert.deepEqual(ruins.ruinedWallLine({ x: 3, y: 5, dir: 'e' }), { along: 5, line: 1003.5 })
   assert.ok(ruins.RUIN_CONTEXT.test('ruins') && ruins.RUIN_CONTEXT.test('остов башни, развалины') && !ruins.RUIN_CONTEXT.test('building'))
 })
+
+test('контактные тени 3D: сумрак зала, полосы у стен, пятно под мебелью; двор светел', () => {
+  const map = house()
+  const ops = []
+  const gradient = () => ({ addColorStop() {} })
+  const context = {
+    fillStyle: '',
+    save() {}, restore() {}, beginPath() {}, rect() {}, clip() {}, translate() {}, scale() {}, arc() {},
+    fill() { ops.push({ op: 'fill', style: context.fillStyle }) },
+    fillRect(x, y, width, height) { ops.push({ op: 'fillRect', x, y, width, height, style: context.fillStyle }) },
+    createLinearGradient: gradient, createRadialGradient: gradient,
+  }
+  const scale = 10
+  const drawn = pools.drawContactShadows(context, map, scale)
+  const dim = ops.filter((item) => item.op === 'fillRect' && item.style === `rgba(0,0,0,${pools.BOARD3D_CONTACT_SHADOWS.interior.dim})`)
+  assert.equal(dim.length, 4 * 3, 'сумрак — на каждой клетке пола зала')
+  assert.ok(dim.every((item) => item.x / scale < 4), 'двор без сумрака')
+  const bands = ops.filter((item) => item.op === 'fillRect' && typeof item.style !== 'string')
+  assert.equal(bands.length, 2 * 2, 'полоса по обе стороны каждой глухой стены, у окна — нет')
+  assert.equal(ops.filter((item) => item.op === 'fill').length, 1, 'пятно под очагом')
+  assert.equal(drawn, dim.length + bands.length + 1)
+})
+
+test('лучи окон 3D: лента от проёма внутрь, к полу; без окон — нет', () => {
+  const map = house()
+  const geometry = pools.createWindowShaftGeometry(map, 2)
+  assert.ok(geometry)
+  const position = geometry.getAttribute('position')
+  assert.equal(position.count, 6, 'одно окно — один четырёхугольник')
+  const xs = Array.from({ length: position.count }, (_, index) => position.getX(index))
+  const ys = Array.from({ length: position.count }, (_, index) => position.getY(index))
+  assert.ok(xs.every((x) => x <= 4 + 1e-6), 'луч уходит в зал, а не во двор')
+  assert.ok(Math.max(...ys) > 1 && Math.min(...ys) < .1, 'от верха проёма до пола')
+  const color = geometry.getAttribute('color')
+  assert.ok(color.getX(0) > color.getX(2), 'у окна луч плотнее, чем у пола')
+  geometry.dispose()
+  const plain = createTacticalMap({ width: 3, height: 3, seed: 'plain', theme: 'building' })
+  for (let y = 0; y < 3; y += 1) for (let x = 0; x < 3; x += 1) setCell(plain, x, y, { passable: true, revealed: true, material: 'wood' })
+  assert.equal(pools.createWindowShaftGeometry(decoded(plain), 2), null)
+})

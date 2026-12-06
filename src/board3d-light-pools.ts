@@ -2,9 +2,9 @@ import * as THREE from 'three'
 
 import { lightSourcesOf, lightSourceVisibilityFor, type LightSource } from './board-lighting'
 import { zoneDarkness } from './board3d-graphics'
-import { createTerrainSurfaceGeometry } from './board3d-terrain'
-import { indoorLightCells, zoneOfCell } from './board-render'
-import { cellAt, cellIndex, passableAt, revealedAt } from './tactical-map-client'
+import { createTerrainSurfaceGeometry, terrainHeightAt } from './board3d-terrain'
+import { indoorLightCells, propDrawingFor, zoneOfCell } from './board-render'
+import { cellAt, cellIndex, edgeBetween, passableAt, revealedAt } from './tactical-map-client'
 import type { TacticalMap } from './types'
 
 /**
@@ -24,8 +24,19 @@ export const BOARD3D_LIGHT_POOLS = {
   lift: .03,
   /** Огонь: цвет, непрозрачность центра днём и в полной тьме, доля радиуса. */
   fire: { color: '255,158,74', alpha: [.05, .24] as const, reach: .85 },
-  /** Окно: центр пятна вдоль луча (клеток), радиус, непрозрачность. */
-  window: { color: '255,232,196', pools: [[.5, 1, .1], [1.25, 1.2, .065], [2, 1, .03]] as ReadonlyArray<readonly [number, number, number]> },
+  /**
+   * Окно: центр пятна вдоль луча (клеток), радиус, непрозрачность. Пятно
+   * тёплое и плотнее, чем в 2D, и ложится дальше от окна, как от высокого
+   * солнца: на светлом полу храма бледное пятно не было видно вовсе, а у
+   * самой стены его закрывает сама стена, если окно смотрит в камеру. `shaft` — луч из окна на пол: высота верха в долях стены,
+   * полуширина у окна и у пола, длина до пола в клетках, непрозрачность у
+   * окна и у пола.
+   */
+  window: {
+    color: '255,204,140',
+    pools: [[.65, 1, .36], [1.6, 1.25, .23], [2.6, 1.15, .09]] as ReadonlyArray<readonly [number, number, number]>,
+    shaft: { top: .78, nearHalf: .3, farHalf: .55, length: 2.4, alpha: [.2, .05] as const, color: '#ffd9a0' },
+  },
 } as const
 
 type PoolContext = Pick<CanvasRenderingContext2D, 'save' | 'restore' | 'beginPath' | 'rect' | 'clip' | 'fillRect' | 'createRadialGradient'>
@@ -96,8 +107,169 @@ export function drawLightPools(context: PoolContext, map: TacticalMap, scale: nu
   return drawn
 }
 
+/**
+ * Лучи окон: наклонная лента от проёма к пятну на полу, аддитивная и без
+ * записи глубины. Цвет вершин несёт непрозрачность — у окна плотнее, к полу
+ * гаснет. Геометрия одна на карту; `null`, если окон нет.
+ */
+export function createWindowShaftGeometry(map: TacticalMap, wallHeight: number): THREE.BufferGeometry | null {
+  const { shaft } = BOARD3D_LIGHT_POOLS.window
+  const positions: number[] = []
+  const colors: number[] = []
+  const tint = new THREE.Color(shaft.color)
+  for (const source of lightSourcesOf(map)) {
+    if (source.warm || !source.inward || !revealedAt(map, source.x, source.y)) continue
+    const [dx, dy] = source.inward
+    const [px, pz] = [Math.abs(dy), Math.abs(dx)]
+    const wallX = source.x + .5 - dx * .5
+    const wallZ = source.y + .5 - dy * .5
+    const base = terrainHeightAt(map, source.x, source.y)
+    const top = base + wallHeight * shaft.top
+    const floorX = wallX + dx * shaft.length
+    const floorZ = wallZ + dy * shaft.length
+    const quad = [
+      [wallX - px * shaft.nearHalf, top, wallZ - pz * shaft.nearHalf, shaft.alpha[0]],
+      [wallX + px * shaft.nearHalf, top, wallZ + pz * shaft.nearHalf, shaft.alpha[0]],
+      [floorX + px * shaft.farHalf, base + .04, floorZ + pz * shaft.farHalf, shaft.alpha[1]],
+      [floorX - px * shaft.farHalf, base + .04, floorZ - pz * shaft.farHalf, shaft.alpha[1]],
+    ] as const
+    for (const index of [0, 1, 2, 0, 2, 3]) {
+      const [x, y, z, alpha] = quad[index]
+      positions.push(x, y, z)
+      colors.push(tint.r * alpha, tint.g * alpha, tint.b * alpha)
+    }
+  }
+  if (!positions.length) return null
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+  return geometry
+}
+
+/**
+ * Контактные тени 3D-доски — дешёвая подложка под GTAO, которого на общем
+ * плане почти не видно: пол темнеет у основания стен и под мебелью. Одна
+ * текстура на карту, обычное смешивание чёрным с прозрачностью. `wall` —
+ * ширина полосы у стены (клеток) и её плотность, `prop` — запас пятна вокруг
+ * следа предмета и плотность в центре, `rock` — полоса у массива скалы.
+ * `interior` — ровный сумрак пола помещения по освещённости зоны: без крыши
+ * пол был светел, как двор, и дневное пятно окна на светлом полу храма не
+ * читалось.
+ */
+export const BOARD3D_CONTACT_SHADOWS = {
+  interior: { bright: .08, dim: .26, dark: .34 } as Readonly<Record<string, number>>,
+  wall: { reach: .42, alpha: .42 },
+  rock: { reach: .5, alpha: .38 },
+  prop: { grow: .18, alpha: .4 },
+} as const
+
+type ShadeContext = Pick<CanvasRenderingContext2D, 'save' | 'restore' | 'beginPath' | 'rect' | 'clip' | 'fillRect' | 'createLinearGradient' | 'createRadialGradient' | 'translate' | 'scale' | 'arc' | 'fill'>
+  & { fillStyle: CanvasRenderingContext2D['fillStyle'] }
+
+const VEGETATION_EDGE = new Set<string>(['grass', 'foliage', 'plants', 'moss'])
+
+/** Рисует контактные тени в контекст карты по `scale` пикселей на клетку; число пятен и полос. */
+export function drawContactShadows(context: ShadeContext, map: TacticalMap, scale: number): number {
+  const { interior, wall, rock, prop } = BOARD3D_CONTACT_SHADOWS
+  let drawn = 0
+  const floorAt = (x: number, y: number) => passableAt(map, x, y) && revealedAt(map, x, y)
+  for (let y = 0; y < map.height; y += 1) {
+    for (let x = 0; x < map.width; x += 1) {
+      const zone = floorAt(x, y) ? zoneOfCell(map, cellAt(map, x, y)) : undefined
+      if (zone?.kind !== 'interior') continue
+      context.fillStyle = `rgba(0,0,0,${interior[zone.lightLevel ?? 'dim'] ?? interior.dim})`
+      context.fillRect(x * scale, y * scale, scale, scale)
+      drawn += 1
+    }
+  }
+  // Полоса прижата к стороне `(dx, dy)` клетки: там стена или скала.
+  const band = (x: number, y: number, dx: number, dy: number, reach: number, alpha: number) => {
+    const left = x * scale, top = y * scale, size = scale, depth = reach * scale
+    const [x0, y0, x1, y1] = dx > 0 ? [left + size, 0, left + size - depth, 0] : dx < 0 ? [left, 0, left + depth, 0]
+      : dy > 0 ? [0, top + size, 0, top + size - depth] : [0, top, 0, top + depth]
+    const gradient = context.createLinearGradient(x0, y0, x1, y1)
+    gradient.addColorStop(0, `rgba(0,0,0,${alpha})`)
+    gradient.addColorStop(.4, `rgba(0,0,0,${alpha * .45})`)
+    gradient.addColorStop(1, 'rgba(0,0,0,0)')
+    context.fillStyle = gradient
+    if (dx > 0) context.fillRect(left + size - depth, top, depth, size)
+    else if (dx < 0) context.fillRect(left, top, depth, size)
+    else if (dy > 0) context.fillRect(left, top + size - depth, size, depth)
+    else context.fillRect(left, top, size, depth)
+    drawn += 1
+  }
+  for (let y = 0; y < map.height; y += 1) {
+    for (let x = 0; x < map.width; x += 1) {
+      if (!floorAt(x, y)) continue
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const kind = edgeBetween(map, x, y, x + dx, y + dy)?.kind
+        if (kind === 'wall') { band(x, y, dx, dy, wall.reach, wall.alpha); continue }
+        const other = cellAt(map, x + dx, y + dy)
+        // Скала, а не край карты из травы и чащи: там полоса легла бы чёрной рамкой.
+        if (other && !other.passable && other.surface === 'none' && !VEGETATION_EDGE.has(other.material) && revealedAt(map, x + dx, y + dy)) band(x, y, dx, dy, rock.reach, rock.alpha)
+      }
+    }
+  }
+  for (const item of map.props) {
+    if (!item.footprint.length || item.mount?.kind === 'wall') continue
+    if (!item.footprint.some((point) => revealedAt(map, point.x, point.y))) continue
+    const drawing = propDrawingFor(item.assetId)
+    if (drawing.flat || /rug|carpet|ковёр|ковер|decal|stain|blood|puddle/u.test(item.assetId)) continue
+    const xs = item.footprint.map((point) => point.x), ys = item.footprint.map((point) => point.y)
+    const minX = Math.min(...xs), maxX = Math.max(...xs) + 1, minY = Math.min(...ys), maxY = Math.max(...ys) + 1
+    const centerX = (minX + maxX) / 2 * scale, centerY = (minY + maxY) / 2 * scale
+    const radiusX = ((maxX - minX) / 2 * .78 + prop.grow) * scale, radiusY = ((maxY - minY) / 2 * .78 + prop.grow) * scale
+    context.save()
+    context.translate(centerX, centerY)
+    context.scale(1, radiusY / radiusX)
+    const blob = context.createRadialGradient(0, 0, 0, 0, 0, radiusX)
+    blob.addColorStop(0, `rgba(0,0,0,${prop.alpha})`)
+    blob.addColorStop(.6, `rgba(0,0,0,${prop.alpha * .6})`)
+    blob.addColorStop(1, 'rgba(0,0,0,0)')
+    context.fillStyle = blob
+    context.beginPath()
+    context.arc(0, 0, radiusX, 0, Math.PI * 2)
+    context.fill()
+    context.restore()
+    drawn += 1
+  }
+  return drawn
+}
+
+/** Подложка контактных теней или `null`, если тенить нечего. */
+export function createContactShadows3D(map: TacticalMap) {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return null
+  const { pixelsPerCell, maxSide } = BOARD3D_LIGHT_POOLS
+  const scale = Math.max(4, Math.min(pixelsPerCell, Math.floor(maxSide / Math.max(map.width, map.height))))
+  const canvas = document.createElement('canvas')
+  canvas.width = map.width * scale
+  canvas.height = map.height * scale
+  const context = canvas.getContext('2d')
+  if (!context || !drawContactShadows(context, map, scale)) return null
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.generateMipmaps = true
+  texture.minFilter = THREE.LinearMipmapLinearFilter
+  const geometry = createTerrainSurfaceGeometry(map, BOARD3D_LIGHT_POOLS.lift * .5)
+  const material = new THREE.MeshBasicMaterial({
+    map: texture, transparent: true, depthWrite: false, toneMapped: false,
+    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+  })
+  const mesh = new THREE.Mesh(geometry, material)
+  mesh.name = 'contact-shadows'
+  mesh.renderOrder = 2
+  return {
+    mesh,
+    dispose() {
+      mesh.removeFromParent()
+      geometry.dispose()
+      material.dispose()
+      texture.dispose()
+    },
+  }
+}
+
 /** Поверхность световых пятен карты или `null`, если светить нечему. */
-export function createLightPools3D(map: TacticalMap, { darkness = 0 }: { darkness?: number } = {}) {
+export function createLightPools3D(map: TacticalMap, { darkness = 0, wallHeight = 0 }: { darkness?: number; wallHeight?: number } = {}) {
   if (typeof document === 'undefined' || !lightSourcesOf(map).length) return null
   const { pixelsPerCell, maxSide, lift } = BOARD3D_LIGHT_POOLS
   const scale = Math.max(4, Math.min(pixelsPerCell, Math.floor(maxSide / Math.max(map.width, map.height))))
@@ -121,6 +293,17 @@ export function createLightPools3D(map: TacticalMap, { darkness = 0 }: { darknes
   mesh.renderOrder = 3
   mesh.receiveShadow = false
   mesh.castShadow = false
+  // Лучи окон — дочерний узел поверхности: добавляются и уходят вместе с ней.
+  const shaftGeometry = wallHeight > 0 ? createWindowShaftGeometry(map, wallHeight) : null
+  const shaftMaterial = shaftGeometry ? new THREE.MeshBasicMaterial({
+    vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, side: THREE.DoubleSide,
+  }) : null
+  if (shaftGeometry && shaftMaterial) {
+    const shafts = new THREE.Mesh(shaftGeometry, shaftMaterial)
+    shafts.name = 'window-shafts'
+    shafts.renderOrder = 4
+    mesh.add(shafts)
+  }
   return {
     mesh,
     dispose() {
@@ -128,6 +311,8 @@ export function createLightPools3D(map: TacticalMap, { darkness = 0 }: { darknes
       geometry.dispose()
       material.dispose()
       texture.dispose()
+      shaftGeometry?.dispose()
+      shaftMaterial?.dispose()
     },
   }
 }

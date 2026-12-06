@@ -25,7 +25,7 @@ import { cellAt, edgeList, edgeNeighbor, revealedAt } from './tactical-map-clien
 import { createEnvironmentModels, STORY_FRESCO_PROP_IDS } from './board3d-props'
 import { loadPropModelAssets, type PropModelAssets } from './prop-model-assets'
 import { LIGHT_SOURCE_ASSETS, lightSourceAssetId } from './board-lighting'
-import { createLightPools3D } from './board3d-light-pools'
+import { createContactShadows3D, createLightPools3D } from './board3d-light-pools'
 import { batchEnvironmentMeshes } from './board3d-batching'
 import { BOARD3D_FIRE_LIGHT, fireFlicker, fireLightFor, zoneDarkness } from './board3d-graphics'
 import { createFireGlow, flameAnchor, type FireGlowDetail, type FirePoint } from './board3d-fire'
@@ -1273,8 +1273,11 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
   // Световые пятна на полу: огонь и окна (`board3d-light-pools`). Точечных
   // огней в сцене не больше восьми, а окна своего света не дают; пятна
   // досвечивают пол по тем же данным, что и 2D-доска. На «Экономном» их нет.
-  const lightPools = options.lighting !== false && landscapeDetail !== 'minimal' ? createLightPools3D(map, { darkness }) : null
+  const lightPools = options.lighting !== false && landscapeDetail !== 'minimal' ? createLightPools3D(map, { darkness, wallHeight: BOARD3D_WALL_HEIGHT }) : null
   if (lightPools) groundGroup.add(lightPools.mesh)
+  // Контактные тени у стен и под мебелью: GTAO на общем плане их почти не даёт.
+  const contactShadows = options.lighting !== false && landscapeDetail !== 'minimal' ? createContactShadows3D(map) : null
+  if (contactShadows) groundGroup.add(contactShadows.mesh)
   let propAssets: PropModelAssets | null = null
   const propAbort = new AbortController()
   // Пакет стиля нужен и полу, и предметам: один запрос на оба.
@@ -1591,6 +1594,7 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
     props.dispose()
     propAssets?.dispose()
     lightPools?.dispose()
+    contactShadows?.dispose()
     styledFloors?.dispose()
     styledFloors = null
     styledSides?.dispose()

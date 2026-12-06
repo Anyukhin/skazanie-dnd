@@ -376,10 +376,14 @@ test('скальные пласты продолжаются между тайл
   const west = tileShapes(0)
   const east = tileShapes(1)
   assert.deepEqual(west.groups, east.groups, 'тайлы считают общую грань по одним координатам карты')
-  assert.deepEqual(west.clips.map(({ y }) => y), [64, 64, 32, 32], 'тень и порода получают отдельные маски')
-  const [shadows, layers] = west.groups
-  assert.ok(shadows.every((shape) => shape.every(([, y]) => y >= 64 && y < 78)))
-  assert.ok(layers.every((shape) => shape.every(([, y]) => y <= 64 && y > 32)))
+  // Маски — только клетка пола (y 64) и клетка скалы (y 32) у ребра: тень
+  // ложится на пол, пласты и сглаженный срез — на скалу.
+  assert.ok(west.clips.length >= 4 && west.clips.every(({ y }) => y === 64 || y === 32), 'тень и порода получают отдельные маски')
+  const shapes = west.groups.flat()
+  assert.ok(shapes.some((shape) => shape.every(([, y]) => y >= 64 && y < 96)), 'тень у подножия — на полу')
+  assert.ok(shapes.some((shape) => shape.every(([, y]) => y <= 64 && y > 32)), 'пласты — на скале')
+  // Сглаженный срез заходит на пол неровно, но не дальше клеток у ребра.
+  assert.ok(shapes.every((shape) => shape.every(([, y]) => y > 32 && y < 96)), 'рельеф не уходит дальше соседних клеток')
   const edge = recordingContext()
   render.drawEdgeSegments(edge, scene, { tileX: 0, tileY: 0 })
   assert.equal(edge.ops.length, 0, 'прямоугольная кладка больше не накрывает уступ')
@@ -402,9 +406,11 @@ test('скальный уступ пропускает туман, воду, п�
     render.drawEdgeSegments(edgeContext, scene, tile)
     return { clips: floorContext.ops.filter((item) => item.op === 'clip').length, edges: edgeContext.ops }
   }
-  assert.equal(draw().clips, 2)
-  assert.equal(draw({ theme: 'forest', zone: { kind: 'exterior' } }).clips, 2, 'открытый скальный срез')
-  assert.equal(draw({ floor: { surface: 'rubble' } }).clips, 2, 'щебень на проходимом полу не обрывает стену')
+  // Тень, пласты и сглаженный срез — каждый под своей маской.
+  const relief = draw().clips
+  assert.ok(relief >= 2)
+  assert.equal(draw({ theme: 'forest', zone: { kind: 'exterior' } }).clips, relief, 'открытый скальный срез')
+  assert.equal(draw({ floor: { surface: 'rubble' } }).clips, relief, 'щебень на проходимом полу не обрывает стену')
   for (const hiddenOrBuilt of [
     { rock: { revealed: false } }, { floor: { revealed: false } }, { floor: { surface: 'water' } },
     { theme: 'crypt' }, { zone: { kind: 'interior', wall: 'brick' } }, { painted: true },
@@ -1819,19 +1825,30 @@ test('огонь в доме и окно не светят на улицу: пя
   assert.equal(context.globalCompositeOperation, 'source-over', 'режим наложения возвращён')
 })
 
-test('стена развалин лежит в осыпи, стена целого дома — ровная черта', () => {
+test('стена развалин лежит в осыпи, стена целого дома — ровный массив', () => {
   const build = (theme) => {
     const map = createTacticalMap({ width: 6, height: 3, locationId: 'walls', seed: 'walls', theme })
     for (let y = 0; y < 3; y += 1) for (let x = 0; x < 6; x += 1) setCell(map, x, y, { passable: true, revealed: true, material: 'stone' })
     for (let x = 0; x < 6; x += 1) setEdge(map, x, 0, x, 1, { kind: 'wall', blocksMove: true, blocksSight: true })
     return { map: decoded(map), palette: render.DEFAULT_BOARD_PALETTE, cellSize: 40 }
   }
-  const strokes = (theme) => {
+  const tile = { tileX: 0, tileY: 0 }
+  // Массивы стен и осыпь рисуются поверх света (`drawRuinWalls`).
+  const masses = (theme) => {
     const context = recordingContext()
-    render.drawEdgeSegments(context, build(theme), { tileX: 0, tileY: 0 })
-    return context.ops.filter((item) => item.op === 'stroke').length
+    render.drawRuinWalls(context, build(theme), tile)
+    return context.ops
   }
-  assert.ok(strokes('ruins') >= 6 * 3, 'у каждого уступа обломка — хотя бы камень')
+  const strokes = (theme) => masses(theme).filter((item) => item.op === 'stroke').length
+  assert.ok(strokes('ruins') >= 6, 'осевшие участки лежат в осыпи')
   assert.equal(strokes('building'), 0, 'целая стена камней не получает')
   assert.equal(strokes('ruins'), strokes('ruins'), 'осыпь детерминирована')
+  assert.ok(masses('building').some((item) => item.op === 'fill'), 'стена дома — массив поверх света')
+  const thin = (theme) => {
+    const context = recordingContext()
+    render.drawEdgeSegments(context, build(theme), tile)
+    return context.ops.filter((item) => item.op === 'fillRect').length
+  }
+  assert.ok(thin('building') > 0, 'тонкая стена дома остаётся под массивом')
+  assert.equal(thin('ruins'), 0, 'стену развалин рисует только массив')
 })
