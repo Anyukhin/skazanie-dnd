@@ -3000,7 +3000,11 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
             className={`hero-health ${player.hp <= 0 ? 'downed' : player.hp / player.maxHp <= .25 ? 'critical' : player.hp / player.maxHp <= .5 ? 'bloodied' : 'scratched'}`}
           />
         )}
-        {actorHasFullArea && actorIsAnchor && <span className="actor-footprint-area" style={actorTokenStyle} aria-hidden="true" />}
+        {cell.revealed && actorAtCell && actorIsAnchor && <span
+          className={`actor-footprint-area${actorAtCell.id === selected || actorAtCell.id === turnActorId ? ' focused' : ''}`}
+          style={actorTokenStyle}
+          aria-hidden="true"
+        />}
         {enemy && cell.revealed && actorIsAnchor && (
           <button
             className={`enemy-token ${actorHasFullArea ? 'large-actor' : ''}${enemyNameplateAbove ? ' nameplate-above' : ''} ${focusedParticipantId === enemy.id ? 'initiative-focus' : ''} ${linkedParticipantIds.includes(enemy.id) ? 'journal-linked' : ''} ${enemy.id === turnActorId ? 'active-turn' : ''} ${enemyCommandAllowed ? 'targetable' : enemyAiming ? 'unavailable-target' : ''} ${pendingTargetId === enemy.id ? 'command-selected' : ''} ${multiTargetSelected ? 'multi-target-selected' : ''}`}
@@ -3028,7 +3032,6 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
           </button>
         )}
         {sceneNpc && cell.revealed && actorIsAnchor && <>
-          {actorHasFullArea && <span className="actor-footprint-area" style={actorTokenStyle} aria-hidden="true" />}
           <button
             type="button"
             className={`map-token neutral-token ${actorHasFullArea ? 'large-actor' : ''} stance-${sceneNpcStance} ${sceneNpc.alive ? '' : 'dead'} ${openTokenLabelId === sceneNpcMenuId ? 'label-open' : ''} ${canHealActorHere || multiTargetSelectable ? 'targetable healing-target' : canStrikeNpcHere ? 'targetable' : npcStrikeArmed && sceneNpc.alive ? 'unavailable-target' : ''} ${multiTargetSelected ? 'multi-target-selected' : ''} ${pendingTargetId === sceneNpc.id ? 'command-selected' : ''}`}

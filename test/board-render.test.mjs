@@ -196,10 +196,10 @@ test('труднопроходимая клетка и опасность пол
   const fire = render.hazardPresentation('hazard-fire')
   assert.equal(fire.kind, 'fire')
   assert.equal(fire.label, 'Огонь')
-  assert.ok(context.ops.some((item) => item.op === 'fillRect' && item.value === 'rgba(80,64,44,.16)'),
-    'трудная местность не получила подложку штриховки')
-  assert.ok(context.ops.some((item) => item.op === 'stroke' && item.value === 'rgba(235,211,157,.38)'),
-    'диагональная штриховка не нарисована')
+  assert.ok(context.ops.some((item) => item.op === 'fillRect' && item.value === 'rgba(47,37,29,.10)'),
+    'трудная местность получила отдельный тон')
+  assert.ok(context.ops.some((item) => item.op === 'stroke' && item.value === 'rgba(227,204,157,.48)'),
+    'в углу трудной клетки есть метка')
   assert.ok(context.ops.some((item) => item.op === 'fillRect' && item.value === fire.fill),
     'опасность не получила заливку своего типа')
   assert.ok(context.ops.some((item) => item.op === 'strokeRect' && item.value === fire.stroke),
@@ -318,16 +318,15 @@ test('высота на 2D — рельеф без подписей: гориз�
 
   const ledge = ground({ '2,1': 5 })
   assert.equal(draw(ledge, render.drawCellFeatures).filter((item) => item.op === 'fillText').length, 0, 'в клетке нет надписи «+5 фт»')
-  // Уступ в 5 футов: светлая кромка на высокой клетке и тёмная линия на низкой.
+  // Уступ в 5 футов: один отрезок у подошвы, без двойного контура.
   const contour = draw(ledge)
-  assert.equal(strokes(contour, 'rgba(255,241,212').length, 4, 'кромка со всех четырёх сторон поднятой клетки')
   assert.equal(strokes(contour, 'rgba(46,31,19').length, 4, 'по линии у каждого соседа')
-  assert.equal(strokes(contour, 'rgba(34,22,13').length, 0, 'это ещё не обрыв')
+  assert.equal(strokes(contour).length, 4, 'это ещё не обрыв')
 
-  // Перепад в 10 футов — обрыв: бровка сверху, штрихи вниз по склону у соседа.
+  // Перепад в 10 футов — обрыв с бровкой и тёмной подошвой.
   const cliff = draw(ground({ '2,1': 10 }))
-  assert.equal(strokes(cliff, 'rgba(34,22,13,.82').length, 4, 'бровка обрыва')
-  assert.equal(strokes(cliff, 'rgba(34,22,13,.7)').length, 4, 'бергштрихи у каждого нижнего соседа')
+  assert.equal(strokes(cliff, 'rgba(215,187,131,.27').length, 4, 'бровка обрыва')
+  assert.equal(strokes(cliff, 'rgba(34,22,13,.72)').length, 4, 'подошва у каждого нижнего соседа')
 
   // Шаг внутри одной ступени (2 фута) горизонтали не даёт — только светотень.
   const soft = draw(ground({ '2,1': 2 }))
@@ -338,6 +337,82 @@ test('высота на 2D — рельеф без подписей: гориз�
   assert.equal(draw(ground({ '0,2': 10 })).filter((item) => item.op === 'stroke' || item.op === 'fillRect').length, 0)
   // Ровная карта рельефа не рисует вовсе.
   assert.equal(draw(ground()).filter((item) => item.op === 'stroke' || item.op === 'fillRect').length, 0)
+})
+
+test('кромка берега лежит в раскрытой воде и не выдаёт сушу под туманом', () => {
+  const map = createTacticalMap({ width: 3, height: 1, fill: { passable: true, material: 'sand', revealed: true } })
+  setCell(map, 1, 0, { surface: 'water', passable: false })
+  setCell(map, 2, 0, { revealed: false })
+  const scene = { map: decoded(map), palette: render.DEFAULT_BOARD_PALETTE, cellSize: 32 }
+  const context = recordingContext()
+  render.drawFloorTiles(context, scene, { tileX: 0, tileY: 0 })
+  const banks = context.ops.filter((item) => item.op === 'fillRect' && item.value === 'rgba(12,33,32,.48)')
+  assert.deepEqual(banks.map(({ x, height }) => [x, height]), [[32, 32]])
+})
+
+test('скальные пласты продолжаются между тайлами и лежат по нужную сторону прохода', () => {
+  const map = createTacticalMap({ width: 19, height: 4, theme: 'cave', seed: 'rock-ledges' })
+  for (let x = 14; x <= 17; x += 1) {
+    setCell(map, x, 1, { passable: false, revealed: true, material: 'earth' })
+    setCell(map, x, 2, { passable: true, revealed: true, material: 'earth' })
+    setEdge(map, x, 1, x, 2, { kind: 'wall' })
+  }
+  const scene = { map: decoded(map), palette: render.DEFAULT_BOARD_PALETTE, cellSize: 32 }
+  function tileShapes(tileX) {
+    const context = recordingContext()
+    render.drawFloorTiles(context, scene, { tileX, tileY: 0 })
+    const groups = []
+    let shape = []
+    for (const op of context.ops) {
+      if (op.op === 'clip') groups.push([])
+      if (op.op === 'moveTo') shape = []
+      if (op.op === 'moveTo' || op.op === 'lineTo') {
+        shape.push([Number((op.x + tileX * render.TILE_CELLS * 32).toFixed(5)), op.y])
+      }
+      if (op.op === 'fill') groups.at(-1).push(shape)
+    }
+    return { groups, clips: context.ops.filter((item) => item.op === 'rect') }
+  }
+  const west = tileShapes(0)
+  const east = tileShapes(1)
+  assert.deepEqual(west.groups, east.groups, 'тайлы считают общую грань по одним координатам карты')
+  assert.deepEqual(west.clips.map(({ y }) => y), [64, 64, 32, 32], 'тень и порода получают отдельные маски')
+  const [shadows, layers] = west.groups
+  assert.ok(shadows.every((shape) => shape.every(([, y]) => y >= 64 && y < 78)))
+  assert.ok(layers.every((shape) => shape.every(([, y]) => y <= 64 && y > 32)))
+  const edge = recordingContext()
+  render.drawEdgeSegments(edge, scene, { tileX: 0, tileY: 0 })
+  assert.equal(edge.ops.length, 0, 'прямоугольная кладка больше не накрывает уступ')
+  assert.equal(client.edgeBetween(scene.map, 15, 1, 15, 2).blocksMove, true, 'ребро сохраняет правила прохода')
+})
+
+test('скальный уступ пропускает туман, воду, проёмы, кладку и готовый рисунок', () => {
+  function draw({ theme = 'cave', rock = {}, floor = {}, edge, zone, painted = false } = {}) {
+    const map = createTacticalMap({ width: 2, height: 1, theme, seed: 'rock-visibility' })
+    if (zone) addZone(map, { id: 'bank', ...zone })
+    setCell(map, 0, 0, { passable: false, revealed: true, material: 'stone', zone: zone ? 'bank' : undefined, ...rock })
+    setCell(map, 1, 0, { passable: true, revealed: true, material: 'earth', ...floor })
+    if (edge) setEdge(map, 0, 0, 1, 0, { kind: edge, ...(edge === 'door' ? { doorId: 'archway' } : {}) })
+    const scene = { map: decoded(map), palette: render.DEFAULT_BOARD_PALETTE, cellSize: 32 }
+    if (painted) Object.assign(scene, { art: { image: {}, width: 64, height: 32 }, artMode: 'map' })
+    const tile = { tileX: 0, tileY: 0 }
+    const floorContext = recordingContext()
+    const edgeContext = recordingContext()
+    render.drawFloorTiles(floorContext, scene, tile)
+    render.drawEdgeSegments(edgeContext, scene, tile)
+    return { clips: floorContext.ops.filter((item) => item.op === 'clip').length, edges: edgeContext.ops }
+  }
+  assert.equal(draw().clips, 2)
+  assert.equal(draw({ theme: 'forest', zone: { kind: 'exterior' } }).clips, 2, 'открытый скальный срез')
+  assert.equal(draw({ floor: { surface: 'rubble' } }).clips, 2, 'щебень на проходимом полу не обрывает стену')
+  for (const hiddenOrBuilt of [
+    { rock: { revealed: false } }, { floor: { revealed: false } }, { floor: { surface: 'water' } },
+    { theme: 'crypt' }, { zone: { kind: 'interior', wall: 'brick' } }, { painted: true },
+  ]) assert.equal(draw(hiddenOrBuilt).clips, 0)
+  const door = draw({ edge: 'door' })
+  assert.equal(door.clips, 0)
+  assert.ok(door.edges.some((item) => item.op === 'fillRect' && item.value === render.DEFAULT_BOARD_PALETTE.door))
+  assert.ok(draw({ theme: 'crypt', edge: 'wall' }).edges.some((item) => item.op === 'fillRect'))
 })
 
 test('канонизация ребра на клиенте совпадает с серверной', () => {
@@ -976,6 +1051,45 @@ test('тьма спадает плавно внутри комнаты и не �
   const wallJump = cellAlpha(6, 1) - cellAlpha(5, 1)
   assert.ok(alphaAt(6 * 36) >= darkSide - 1e-9, 'тьма за стеной не светлеет от соседней комнаты')
   assert.ok(alphaAt(6 * 36) - alphaAt(6 * 36 - 1) > wallJump * 0.6, 'граница света на стене остаётся резкой')
+})
+
+test('свет не выдаёт факелы или проход через нераскрытую клетку; раскрытие обновляет соседний тайл', () => {
+  const map = createTacticalMap({ width: 24, height: 1, theme: 'crypt', fill: { passable: true, revealed: true } })
+  setCell(map, 21, 0, { revealed: false })
+  addProp(map, { id: 'hidden-fire', assetId: 'campfire', x: 21.5, y: 0.5, footprint: [{ x: 21, y: 0 }] })
+  const scene = { map: decoded(map), palette: render.DEFAULT_BOARD_PALETTE, cellSize: 32 }
+  const tile = { tileX: 0, tileY: 0 }
+  const before = render.tileKey(scene, tile)
+  assert.equal(lighting.lightSourcesOf(scene.map).length, 0)
+  assert.equal(render.visiblePropsOnBoard(scene.map).length, 0)
+
+  setCell(map, 21, 0, { revealed: true })
+  const uncovered = decoded(map)
+  assert.notEqual(render.tileKey({ ...scene, map: uncovered }, tile), before, 'источник в радиусе света за границей тайла')
+  assert.equal(lighting.lightSourcesOf(uncovered).length, 1)
+  assert.ok(lighting.computeLightGrid(uncovered)[15] > lighting.computeLightGrid(scene.map)[15])
+
+  setCell(map, 18, 0, { revealed: false })
+  assert.equal(lighting.computeLightGrid(decoded(map))[15], lighting.computeLightGrid(scene.map)[15], 'свет не проходит через туман')
+})
+
+test('луч из окна падает в помещение и обрывается у стены или тумана', () => {
+  const map = createTacticalMap({ width: 7, height: 1, theme: 'crypt', fill: { passable: true, revealed: true } })
+  addZone(map, { id: 'hall', kind: 'interior', lightLevel: 'dim' })
+  addZone(map, { id: 'yard', kind: 'exterior', lightLevel: 'bright' })
+  for (let x = 0; x < 7; x += 1) setCell(map, x, 0, { zone: x < 2 ? 'yard' : 'hall' })
+  const ambient = lighting.computeLightGrid(decoded(map))
+  setEdge(map, 1, 0, 2, 0, { kind: 'window' })
+  setEdge(map, 4, 0, 5, 0, { kind: 'wall' })
+  const visible = decoded(map)
+  const lit = lighting.computeLightGrid(visible)
+  assert.deepEqual(lighting.lightSourcesOf(visible).map(({ inward }) => inward), [[1, 0]])
+  assert.equal(lit[1], ambient[1], 'окно не подсвечивает двор')
+  assert.ok(lit[4] > ambient[4], 'луч доходит до стены')
+  assert.equal(lit[5], ambient[5], 'луч не проходит через стену')
+
+  setCell(map, 3, 0, { revealed: false })
+  assert.equal(lighting.computeLightGrid(decoded(map))[4], ambient[4], 'луч не проходит через туман')
 })
 
 test('ореол источника не пересекает стену и проходит через открытую дверь', () => {
@@ -1629,7 +1743,14 @@ test('сетка лежит только на проходимых клетка�
   const scene = { map: decoded(map), palette: render.DEFAULT_BOARD_PALETTE, cellSize: 32 }
   const grid = recordingContext()
   render.drawGrid(grid, scene, { tileX: 0, tileY: 0 })
-  assert.equal(grid.ops.filter((item) => item.op === 'strokeRect').length, 5, 'сетка только в столбце пола')
+  const lines = grid.ops.filter((item) => item.op === 'lineTo')
+  assert.equal(lines.length, 16, 'общая сторона клеток рисуется один раз')
+  assert.ok(lines.every((item) => item.x <= 32), 'сетка только в столбце пола')
+  const overview = recordingContext()
+  const farScene = { ...scene, screenCellSize: 14 }
+  render.drawGrid(overview, farScene, { tileX: 0, tileY: 0 })
+  assert.ok(overview.ops.find((item) => item.op === 'stroke').alpha < grid.ops.find((item) => item.op === 'stroke').alpha)
+  assert.notEqual(render.tileKey(farScene, { tileX: 0, tileY: 0 }), render.tileKey(scene, { tileX: 0, tileY: 0 }))
   const terrain = { cellsPerTile: 8, floors: new Map([['stone', { image: {}, width: 64, height: 64 }]]), surfaces: new Map(), walls: new Map([['stone', { image: {}, width: 64, height: 64 }]]), key: 'stub' }
   const floors = recordingContext()
   render.drawFloorTiles(floors, { ...scene, terrain }, { tileX: 0, tileY: 0 })

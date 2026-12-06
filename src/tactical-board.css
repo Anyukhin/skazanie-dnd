@@ -293,15 +293,15 @@
    и контур досягаемости. Толщина в долях клетки — слой масштабируется вместе с
    картой. Сверх скорости путь не уходит: дальше контура клетки не кликаются. */
 .move-preview { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-.move-preview path, .move-preview circle { fill: none; stroke-linecap: round; stroke-linejoin: round; }
-.move-preview .move-reach-fill { fill: rgba(232,189,106,.07); stroke: none; }
-.move-preview .move-reach-shadow { stroke: rgba(10,7,4,.5); stroke-width: .12; }
-.move-preview .move-reach-edge { stroke: #e8bd6a; stroke-width: .055; }
-.move-preview .move-route-shadow { stroke: rgba(10,7,4,.55); stroke-width: .22; }
-.move-preview .move-route { stroke: #e8bd6a; stroke-width: .11; }
+.move-preview path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.move-preview .move-reach-fill { fill: rgba(232,189,106,.08); }
+.move-preview .move-reach-shadow { stroke: rgba(10,7,4,.72); stroke-width: 3px; vector-effect: non-scaling-stroke; }
+.move-preview .move-reach-edge { stroke: #d7ad66; stroke-width: 1.25px; vector-effect: non-scaling-stroke; }
+.move-preview .move-route-shadow { stroke: rgba(10,7,4,.76); stroke-width: .19; }
+.move-preview .move-route { stroke: #ffe3a2; stroke-width: .09; }
 /* Трудная местность: нить в тёмную крапинку — «здесь вязнешь». */
-.move-preview .move-route-difficult { stroke: #24170a; stroke-width: .11; stroke-dasharray: .04 .15; }
-.move-preview .move-route-end { fill: rgba(232,189,106,.13); stroke: #e8bd6a; stroke-width: .065; }
+.move-preview .move-route-difficult { stroke: #24170a; stroke-width: .09; stroke-dasharray: .04 .15; }
+.move-preview .move-route-end { fill: rgba(232,189,106,.13); stroke: #ffe3a2; stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
 
 /* Итог у цели: одна плашка вместо номера на каждой клетке. */
 .move-preview-label {

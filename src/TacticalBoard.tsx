@@ -161,7 +161,7 @@ let propAtlas: PropAtlas | null = null
 let propAtlasAsked = false
 let detailAtlas: PropAtlas | null = null
 let detailAtlasAsked = false
-type ModelPropAtlas = { catalog: PropModelCatalog; texture: BoardTexture; key: string; url: string }
+type ModelPropAtlas = { catalog: PropModelCatalog; texture: BoardTexture; key: string; url: string; previewTextures: ReadonlyMap<string, BoardTexture> }
 const MODEL_ATLAS_CACHE_LIMIT = 12
 const modelPropAtlases = new Map<string, ModelPropAtlas>()
 const pendingModelPropAtlases = new Map<string, Promise<ModelPropAtlas | null>>()
@@ -351,7 +351,7 @@ function loadPropModelAtlas(revision: string, onReady: () => void): () => void {
       if (!catalog?.atlas) return null
       const url = `${catalog.atlas.image}?v=${encodeURIComponent(catalog.atlas.key)}`
       return loadModelTexture(url).then((texture) => texture
-        ? { catalog, texture, url, key: `${url}:${texture.width}x${texture.height}` }
+        ? { catalog, texture, url, key: `${url}:${texture.width}x${texture.height}`, previewTextures: new Map<string, BoardTexture>() }
         : null)
     })
     .catch(() => null)
@@ -576,7 +576,7 @@ function MovePreviewLayer({ preview, columns, rows }: { preview: BoardMovePrevie
       {route && <path className="move-route-shadow" d={route} />}
       {route && <path className="move-route" d={route} />}
       {difficult && <path className="move-route-difficult" d={difficult} />}
-      {end && <circle className="move-route-end" cx={end.x + .5} cy={end.y + .5} r={.36} />}
+      {end && <rect className="move-route-end" x={end.x + .08} y={end.y + .08} width={.84} height={.84} rx={.06} />}
     </svg>
   )
 }
@@ -726,11 +726,19 @@ function TacticalBoard2D({
       const url = `${pack.atlas.image}?v=${encodeURIComponent(pack.atlas.key)}`
       const texture = await loadModelTexture(url, STYLE_ATLAS_TIMEOUT_MS)
       if (cancelled || !texture) return null
+      const styledCatalog = withStyleAssets(catalog, pack, Object.keys(pack.props))
+      const previewUrls = [...new Set(styledCatalog.models.flatMap((entry) => entry.preview?.image ? [entry.preview.image] : []))]
+      const previewTextures = new Map<string, BoardTexture>()
+      await Promise.all(previewUrls.map(async (previewUrl) => {
+        const previewTexture = await loadModelTexture(`${previewUrl}?v=${encodeURIComponent(pack.revision)}`, STYLE_ATLAS_TIMEOUT_MS)
+        if (previewTexture) previewTextures.set(previewUrl, previewTexture)
+      }))
       return {
-        catalog: withStyleAssets(catalog, pack, Object.keys(pack.props)),
+        catalog: styledCatalog,
         texture,
         url,
-        key: `style:${pack.revision}:${pack.atlas.key}`,
+        key: `style:${pack.revision}:${pack.atlas.key}:${previewUrls.join('|')}`,
+        previewTextures,
       }
     }).then((atlas) => {
       if (!cancelled && atlas) {
@@ -830,8 +838,9 @@ function TacticalBoard2D({
       canvas.width = columns * cellSize
       canvas.height = rows * cellSize
     }
-    const scene = boardScene(cellSize)
-    if (!scene) return
+    const baseScene = boardScene(cellSize)
+    if (!baseScene) return
+    const scene = { ...baseScene, screenCellSize: cellPixels * zoom }
 
     const tiles = visibleTiles(map, viewportInCells())
     const { entries } = syncTileCache(cacheRef.current, scene, tiles, createTileSurface)

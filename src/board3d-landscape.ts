@@ -52,6 +52,10 @@ function isWaterCell(map: TacticalMap, x: number, y: number) {
   return Boolean(cell?.revealed && cell.surface === 'water')
 }
 
+function waterShallowsZones(map: TacticalMap) {
+  return new Set(map.zones.filter((zone) => zone.floor === 'shallows').map((zone) => zone.id))
+}
+
 function zoneKindAt(map: TacticalMap, zoneId: string) {
   return zoneId ? map.zones.find((zone) => zone.id === zoneId)?.kind ?? 'exterior' : 'exterior'
 }
@@ -467,20 +471,26 @@ export function createFogCapGeometry(map: TacticalMap): THREE.BufferGeometry | n
 }
 
 /**
- * Поверхность воды: квад над каждой клеткой воды и признак берега в вершине
- * (1 — вершина касается суши). Шейдер рисует по нему пену, а рябь — от
- * мировых координат и времени.
+ * Поверхность воды: квад над каждой клеткой, пена у суши и прозрачность
+ * по отмелям тактической карты. Глубина меняет тон под общей гладью.
  */
 export function createWaterSurfaceGeometry(map: TacticalMap): THREE.BufferGeometry | null {
-  const positions: number[] = [], shore: number[] = [], indices: number[] = []
+  const positions: number[] = [], shore: number[] = [], shallows: number[] = [], indices: number[] = []
+  const shallowZones = waterShallowsZones(map)
   let vertex = 0
-  const touchesLand = (cx: number, cy: number) => {
+  const coastAt = (cx: number, cy: number) => {
     // Угол (cx, cy) общий для четырёх клеток вокруг него.
+    let land = 0, shallow = 0, water = 0
     for (const [dx, dy] of [[-1, -1], [0, -1], [-1, 0], [0, 0]] as const) {
       const cell = cellAt(map, cx + dx, cy + dy)
-      if (cell?.revealed && cell.surface !== 'water') return 1
+      if (!cell?.revealed) continue
+      if (cell.surface !== 'water') land = 1
+      else {
+        water += 1
+        if (shallowZones.has(cell.zone)) shallow += 1
+      }
     }
-    return 0
+    return [land, water ? shallow / water : 0]
   }
   for (let y = 0; y < map.height; y += 1) for (let x = 0; x < map.width; x += 1) {
     if (!isWaterCell(map, x, y)) continue
@@ -488,7 +498,9 @@ export function createWaterSurfaceGeometry(map: TacticalMap): THREE.BufferGeomet
     const corners: Array<[number, number]> = [[x, y], [x, y + 1], [x + 1, y + 1], [x + 1, y]]
     for (const [cx, cy] of corners) {
       positions.push(cx, level, cy)
-      shore.push(touchesLand(cx, cy))
+      const [land, shallow] = coastAt(cx, cy)
+      shore.push(land)
+      shallows.push(shallow)
     }
     indices.push(vertex, vertex + 1, vertex + 2, vertex, vertex + 2, vertex + 3)
     vertex += 4
@@ -497,6 +509,7 @@ export function createWaterSurfaceGeometry(map: TacticalMap): THREE.BufferGeomet
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
   geometry.setAttribute('shore', new THREE.Float32BufferAttribute(shore, 1))
+  geometry.setAttribute('shallows', new THREE.Float32BufferAttribute(shallows, 1))
   geometry.setIndex(vertex > 65535 ? new THREE.Uint32BufferAttribute(indices, 1) : new THREE.Uint16BufferAttribute(indices, 1))
   geometry.computeVertexNormals()
   geometry.computeBoundingSphere()
@@ -514,10 +527,10 @@ export function createWaterMaterial(color = '#3c9a9a'): THREE.MeshStandardMateri
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uWaterTime = time
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float shore;\nvarying float vShore;\nvarying vec2 vWaterXZ;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvShore = shore;\nvWaterXZ = position.xz;')
+      .replace('#include <common>', '#include <common>\nattribute float shore;\nattribute float shallows;\nvarying float vShore;\nvarying float vShallows;\nvarying vec2 vWaterXZ;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvShore = shore;\nvShallows = shallows;\nvWaterXZ = position.xz;')
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uWaterTime;\nvarying float vShore;\nvarying vec2 vWaterXZ;')
+      .replace('#include <common>', '#include <common>\nuniform float uWaterTime;\nvarying float vShore;\nvarying float vShallows;\nvarying vec2 vWaterXZ;')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         {
           vec2 p = vWaterXZ * 2.1;
@@ -532,14 +545,15 @@ export function createWaterMaterial(color = '#3c9a9a'): THREE.MeshStandardMateri
           float wave = .5 + .5 * sin(vWaterXZ.x * 5.3 + vWaterXZ.y * 4.1 + uWaterTime * 1.6);
           foam *= .55 + .45 * wave;
           // У берега вода светлее и прозрачнее, к середине — глубже и плотнее.
-          float depth = 1. - vShore;
+          float depth = 1. - max(vShore, vShallows * .86);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.26, .54, .44), vShallows * .35);
           diffuseColor.rgb *= mix(1.18, .78, depth);
           diffuseColor.a = mix(.5, .78, depth);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.9, .97, .94), foam * .7);
           diffuseColor.a = mix(diffuseColor.a, .92, foam);
         }`)
   }
-  material.customProgramCacheKey = () => 'board3d-water-v1'
+  material.customProgramCacheKey = () => 'board3d-water-v2'
   return material as THREE.MeshStandardMaterial & { userData: { time: { value: number } } }
 }
 
@@ -1424,8 +1438,10 @@ export function createWaterPlants(map: TacticalMap, detail: LandscapeDetail, kit
     instances.push({ model, matrix: object.matrix.clone(), color: null, tone: null })
   }
   const lilyChance = detail === 'full' ? .32 : .2
+  const shallowZones = waterShallowsZones(map)
   for (let y = 0; y < map.height; y += 1) for (let x = 0; x < map.width; x += 1) {
-    if (!isWaterCell(map, x, y)) continue
+    const cell = cellAt(map, x, y)
+    if (!cell?.revealed || cell.surface !== 'water' || cell.passable || (shallowZones.size > 0 && !shallowZones.has(cell.zone))) continue
     const n = (salt: number) => cellNoise(x, y, salt)
     const level = terrainHeightAt(map, x, y)
     // Берег — ближайшая сторона суши: тростник растёт у неё, из дна.

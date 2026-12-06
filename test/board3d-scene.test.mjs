@@ -565,8 +565,9 @@ test('поздняя загрузка artUrl после dispose не вызыв�
 
 const landscape = await build.load('src/board3d-landscape.ts')
 
-function terrainMap({ width, height, cell }) {
+function terrainMap({ width, height, cell, zones = [] }) {
   const map = createTacticalMap({ width, height, seed: 'landscape-test', theme: 'forest' })
+  map.zones.push(...zones)
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
     setCell(map, x, y, { passable: true, material: 'grass', revealed: true, ...cell(x, y) })
   }
@@ -575,7 +576,11 @@ function terrainMap({ width, height, cell }) {
 
 test('вода: дно опущено, гладь — отдельной прозрачной поверхностью, пена только у берега', () => {
   const water = { passable: false, surface: 'water' }
-  const map = terrainMap({ width: 5, height: 3, cell: (x) => x >= 1 && x <= 3 ? water : {} })
+  const zones = [{ id: 'bank-water', kind: 'exterior', floor: 'shallows', lightLevel: 'bright' }]
+  const map = terrainMap({
+    width: 5, height: 3, zones,
+    cell: (x) => x === 1 ? { ...water, zone: 'bank-water' } : x === 2 || x === 3 ? water : {},
+  })
   const scene = scene3d.createBoard3DScene(map)
   const ground = scene.group.getObjectByName('ground-plane')
   const positions = ground.geometry.getAttribute('position')
@@ -585,16 +590,19 @@ test('вода: дно опущено, гладь — отдельной про�
   assert.ok(surface, 'над водой есть гладь')
   assert.ok(surface.material.transparent, 'гладь полупрозрачна')
   assert.equal(surface.geometry.getAttribute('position').count, 9 * 4)
-  const shore = surface.geometry.getAttribute('shore')
-  const shoreAt = (cx, cz) => {
-    for (let index = 0; index < shore.count; index += 1) {
+  const attributeAt = (name, cx, cz) => {
+    const attribute = surface.geometry.getAttribute(name)
+    for (let index = 0; index < attribute.count; index += 1) {
       const p = surface.geometry.getAttribute('position')
-      if (p.getX(index) === cx && p.getZ(index) === cz) return shore.getX(index)
+      if (p.getX(index) === cx && p.getZ(index) === cz) return attribute.getX(index)
     }
     return null
   }
-  assert.equal(shoreAt(1, 1), 1, 'угол у суши — берег')
-  assert.equal(shoreAt(2, 1), 0, 'середина русла — без пены')
+  assert.equal(attributeAt('shore', 1, 1), 1, 'угол у суши — берег')
+  assert.equal(attributeAt('shore', 2, 1), 0, 'середина русла — без пены')
+  assert.equal(attributeAt('shallows', 1, 1), 1, 'край отмели у берега')
+  assert.equal(attributeAt('shallows', 2, 1), .5, 'отмель переходит в глубину')
+  assert.equal(attributeAt('shallows', 3, 1), 0, 'дальше только глубокая вода')
   assert.equal(scene.animated, true, 'вода рябит, пока доска её рисует')
   scene.dispose()
   const calm = scene3d.createBoard3DScene(map, { landscapeDetail: 'minimal' })
@@ -922,6 +930,12 @@ test('скалы и мост из моделей набора; без набор
   assert.equal(landscape.createWaterPlants(pond, 'minimal', kit), null)
   const plants = landscape.createWaterPlants(pond, 'full', kit)
   assert.ok(plants && objectsNamed(plants.group, 'landscape-model').every((mesh) => !mesh.castShadow), 'растения у воды не идут в карты теней')
+  const ford = terrainMap({
+    width: 8, height: 8,
+    zones: [{ id: 'ford', kind: 'exterior', floor: 'shallows', lightLevel: 'bright' }],
+    cell: (x, y) => x >= 2 && x <= 5 && y >= 2 && y <= 5 ? { zone: 'ford', surface: 'water' } : {},
+  })
+  assert.equal(landscape.createWaterPlants(ford, 'full', kit), null, 'тростник и кувшинки не закрывают брод')
   const plantLayout = (group) => objectsNamed(group, 'landscape-model').map((mesh) => Array.from(mesh.instanceMatrix.array).join(',')).sort().join('|')
   const plantsAgain = landscape.createWaterPlants(pond, 'full', kit)
   assert.equal(plantLayout(plants.group), plantLayout(plantsAgain.group))

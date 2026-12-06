@@ -2,7 +2,7 @@
  "schema": "graphics-style/v1",
  "style": "stylized",
  "label": "Рисованный",
- "revision": "5120129a43b3c4af",
+ "revision": "700c38c0b6a2adef",
  "license": "CC0 (Quaternius: Fantasy Props, Medieval Village и Stylized Nature MegaKit; Kenney: Fantasy Town Kit 2.0, Castle Kit 2.0, Modular Cave Kit, Graveyard Kit 5.0) и собственные текстуры и модели проекта (data/asset-rights.json)",
  "sources": [
   "https://quaternius.com/packs/fantasypropsmegakit.html",
@@ -14,7 +14,11 @@
   "https://kenney.nl/assets/graveyard-kit",
   "public/assets/maps/terrain/terrain-tiles.json",
   "public/assets/models/environment/releases/5f884daa35bf2ebe49f61f75/",
-  "public/assets/maps/detail-v1/manifest.json"
+  "public/assets/maps/detail-v1/manifest.json",
+  "tools/build-story-authored-assets.mjs",
+  "tools/build-story-authored-atlas.py",
+  "story-authored-provenance.json",
+  "tools/build-story-terrain.py"
  ],
  "floors": {
   "stone": {
@@ -26,36 +30,37 @@
    "relief": 0.03
   },
   "wood": {
-   "color": "floors/wood/color.jpg",
-   "normal": "floors/wood/normal.jpg",
-   "orm": "floors/wood/orm.jpg",
-   "height": "floors/wood/height.jpg",
-   "cells": 8,
-   "relief": 0.015
+   "color": "floors/story-v1-wood/color.png",
+   "normal": "floors/story-v1-wood/normal.png",
+   "orm": "floors/story-v1-wood/orm.png",
+   "height": "floors/story-v1-wood/height.png",
+   "cells": 4,
+   "relief": 0.014
   },
   "earth": {
-   "color": "floors/earth/color.jpg",
-   "normal": "floors/earth/normal.jpg",
-   "orm": "floors/earth/orm.jpg",
-   "height": "floors/earth/height.jpg",
-   "cells": 5,
-   "relief": 0.03
+   "color": "floors/story-v1-earth/color.png",
+   "normal": "floors/story-v1-earth/normal.png",
+   "orm": "floors/story-v1-earth/orm.png",
+   "height": "floors/story-v1-earth/height.png",
+   "cells": 8,
+   "relief": 0.023
   },
   "grass": {
-   "color": "floors/grass/color.jpg",
-   "normal": "floors/grass/normal.jpg",
-   "orm": "floors/grass/orm.jpg",
-   "height": "floors/grass/height.jpg",
-   "cells": 5,
-   "relief": 0.025
+   "color": "floors/story-v1-grass/color.png",
+   "normal": "floors/story-v1-grass/normal.png",
+   "orm": "floors/story-v1-grass/orm.png",
+   "height": "floors/story-v1-grass/height.png",
+   "cells": 8,
+   "relief": 0.018,
+   "turf": false
   },
   "sand": {
-   "color": "floors/sand/color.jpg",
-   "normal": "floors/sand/normal.jpg",
-   "orm": "floors/sand/orm.jpg",
-   "height": "floors/sand/height.jpg",
+   "color": "floors/story-v1-sand/color.png",
+   "normal": "floors/story-v1-sand/normal.png",
+   "orm": "floors/story-v1-sand/orm.png",
+   "height": "floors/story-v1-sand/height.png",
    "cells": 8,
-   "relief": 0.02
+   "relief": 0.015
   },
   "marble": {
    "color": "floors/marble/color.jpg",
@@ -82,12 +87,12 @@
    "relief": 0.01
   },
   "planks-dark": {
-   "color": "floors/planks-dark/color.jpg",
-   "normal": "floors/planks-dark/normal.jpg",
-   "orm": "floors/planks-dark/orm.jpg",
-   "height": "floors/planks-dark/height.jpg",
-   "cells": 8,
-   "relief": 0.015
+   "color": "floors/story-v1-planks-dark/color.png",
+   "normal": "floors/story-v1-planks-dark/normal.png",
+   "orm": "floors/story-v1-planks-dark/orm.png",
+   "height": "floors/story-v1-planks-dark/height.png",
+   "cells": 4,
+   "relief": 0.014
   },
   "parquet": {
    "color": "floors/parquet/color.jpg",
@@ -98,12 +103,12 @@
    "relief": 0.008
   },
   "flagstone": {
-   "color": "floors/flagstone/color.jpg",
-   "normal": "floors/flagstone/normal.jpg",
-   "orm": "floors/flagstone/orm.jpg",
-   "height": "floors/flagstone/height.jpg",
-   "cells": 3,
-   "relief": 0.045
+   "color": "floors/story-v1-flagstone/color.png",
+   "normal": "floors/story-v1-flagstone/normal.png",
+   "orm": "floors/story-v1-flagstone/orm.png",
+   "height": "floors/story-v1-flagstone/height.png",
+   "cells": 4,
+   "relief": 0.04
   },
   "checker": {
    "color": "floors/checker/color.jpg",
@@ -162,12 +167,12 @@
    "relief": 0.03
   },
   "cave": {
-   "color": "floors/cave/color.jpg",
-   "normal": "floors/cave/normal.jpg",
-   "orm": "floors/cave/orm.jpg",
-   "height": "floors/cave/height.jpg",
-   "cells": 8,
-   "relief": 0.05
+   "color": "floors/story-v1-cave/color.png",
+   "normal": "floors/story-v1-cave/normal.png",
+   "orm": "floors/story-v1-cave/orm.png",
+   "height": "floors/story-v1-cave/height.png",
+   "cells": 4,
+   "relief": 0.036
   },
   "snow": {
    "color": "floors/snow/color.jpg",
@@ -3277,19 +3282,21 @@
   ],
   "reliquary": [
    {
-    "key": "style-sk-reliquary",
-    "url": "props/sk_reliquary.glb",
+    "key": "story-reliquary-v2",
+    "url": "props/story_reliquary.glb",
     "yaw": 0,
+    "maxHeight": 0.98,
     "preview": {
-     "x": 2645,
-     "y": 2895,
+     "image": "story-topdown.png",
+     "x": 256,
+     "y": 0,
      "w": 246,
-     "h": 174
+     "h": 230
     },
     "size": [
-     0.72,
+     0.78,
      0.98,
-     0.505
+     0.52
     ]
    }
   ],
@@ -6755,20 +6762,21 @@
   ],
   "broken_obelisk": [
    {
-    "key": "style-detail-broken-obelisk",
-    "url": "props/detail_broken_obelisk.glb",
+    "key": "story-broken-obelisk-v2",
+    "url": "props/story_broken_obelisk.glb",
     "yaw": 0,
-    "maxHeight": 0.3,
+    "maxHeight": 0.45,
     "preview": {
-     "x": 1488,
-     "y": 3889,
+     "image": "story-topdown.png",
+     "x": 0,
+     "y": 0,
      "w": 246,
-     "h": 80
+     "h": 90
     },
     "size": [
      1.4,
-     0.4,
-     0.45
+     0.45,
+     0.5
     ]
    }
   ],
@@ -7724,6 +7732,146 @@
    "bytes": 19376
   },
   {
+   "file": "floors/story-v1-cave/color.png",
+   "sha256": "0c89ec378924f3b57b03b7a1b986755505f4bf4de5db1d2ab531c9117128e946",
+   "bytes": 239747
+  },
+  {
+   "file": "floors/story-v1-cave/height.png",
+   "sha256": "3c087719096363c37d2e099d56e3dcd0e42fd6e16e8b86d2b31369e6d099676d",
+   "bytes": 31305
+  },
+  {
+   "file": "floors/story-v1-cave/normal.png",
+   "sha256": "ffe78aeecd8cb6cf0d2e602f57c9269caa5282fc5f6fb48e66720cd4d1ff8a73",
+   "bytes": 133092
+  },
+  {
+   "file": "floors/story-v1-cave/orm.png",
+   "sha256": "d07629e9d397704fd966f6cd42b9357e1c3bde3813076b80c4cf5a964938affa",
+   "bytes": 48898
+  },
+  {
+   "file": "floors/story-v1-earth/color.png",
+   "sha256": "1ce27ba2b374c59962af63923f266e322a3ad92f815e2dfec008cf846055f301",
+   "bytes": 249849
+  },
+  {
+   "file": "floors/story-v1-earth/height.png",
+   "sha256": "ddc7002bd38aab269a4819ac5a70e77ffee29313e5179cdcf9e21dc9cf7c054b",
+   "bytes": 28797
+  },
+  {
+   "file": "floors/story-v1-earth/normal.png",
+   "sha256": "2e5a9ca8e9998a8385ec39eacb8f7a85fadd76bf279fd57133c4fce9264edd9d",
+   "bytes": 140941
+  },
+  {
+   "file": "floors/story-v1-earth/orm.png",
+   "sha256": "e12a9fca38209111167fa04829c1c383a93f5585b37156935e6f628466ad4746",
+   "bytes": 50671
+  },
+  {
+   "file": "floors/story-v1-flagstone/color.png",
+   "sha256": "f1322d4f919d654053cff5d2323b1be23d84755c2c8265f1bc9f68aa56c98b11",
+   "bytes": 243209
+  },
+  {
+   "file": "floors/story-v1-flagstone/height.png",
+   "sha256": "6043cee7971847d6da9b319d5920182871791d1f1b76e866b7f04eeb85e218e5",
+   "bytes": 35911
+  },
+  {
+   "file": "floors/story-v1-flagstone/normal.png",
+   "sha256": "22ca4636c1d96bccbd4279f6b4182ba6772af57f13603396c90d03cee1c148f3",
+   "bytes": 134288
+  },
+  {
+   "file": "floors/story-v1-flagstone/orm.png",
+   "sha256": "d31a1bdc6285680b585cf5a236ac1a106e8d8c2ab65e72937f94d752c3f0e9d0",
+   "bytes": 50531
+  },
+  {
+   "file": "floors/story-v1-grass/color.png",
+   "sha256": "bf29d77a2b559d94e8ba9983e63950351b2e2988f4f8e5def240f5fe60ddbe34",
+   "bytes": 248198
+  },
+  {
+   "file": "floors/story-v1-grass/height.png",
+   "sha256": "ab820a9c16ad615a4826a77597f5369891def56c58c3f29d6148b036f78d2cc0",
+   "bytes": 31979
+  },
+  {
+   "file": "floors/story-v1-grass/normal.png",
+   "sha256": "3d02469f5bfffe921b0c02264699ddfa17afe37d7e1fb4e03af2c131576ad741",
+   "bytes": 143233
+  },
+  {
+   "file": "floors/story-v1-grass/orm.png",
+   "sha256": "1acecc0a9e0744052c5ebd0e52063641c88cac41636b0a175d1642dcb5567ffd",
+   "bytes": 53986
+  },
+  {
+   "file": "floors/story-v1-planks-dark/color.png",
+   "sha256": "4c190bf3286cff54207301623fb7f82347dcf582aee96d3374be27d6d5c3f2f4",
+   "bytes": 221472
+  },
+  {
+   "file": "floors/story-v1-planks-dark/height.png",
+   "sha256": "f6b17629ded2a17621f84be490767593dee71b01719ee9c2da05f37b301e45aa",
+   "bytes": 26724
+  },
+  {
+   "file": "floors/story-v1-planks-dark/normal.png",
+   "sha256": "ce82f980fb2c23fa8d330ddd008f9fcef37e274e7217d2768a528e38a9c209bb",
+   "bytes": 119183
+  },
+  {
+   "file": "floors/story-v1-planks-dark/orm.png",
+   "sha256": "6907531ce60372012b157f281238e08d2bc8fe7c36f0c8a17eb3c7ddfb48d393",
+   "bytes": 42944
+  },
+  {
+   "file": "floors/story-v1-sand/color.png",
+   "sha256": "84b7f98297d7dedc90e313d9c07ca9feec443661512d7facedbd34d05ef56854",
+   "bytes": 251164
+  },
+  {
+   "file": "floors/story-v1-sand/height.png",
+   "sha256": "9944c5eab15f4459ad311bc32c1fcf3d66356074b584f1df8d1ca2e8de5a6018",
+   "bytes": 24270
+  },
+  {
+   "file": "floors/story-v1-sand/normal.png",
+   "sha256": "b51abc668de6f54cc8ce28b9893ec864ab13b2f16fea47af504a337fe5ce3ffd",
+   "bytes": 135024
+  },
+  {
+   "file": "floors/story-v1-sand/orm.png",
+   "sha256": "1c6dfa7c9122690d8a30293338dc9bcf55336a1ff34075a1a278a0cdc97e3fe0",
+   "bytes": 40532
+  },
+  {
+   "file": "floors/story-v1-wood/color.png",
+   "sha256": "f939b356383abe59fe6f6f85664640f28d33acd5b405c2cceb763cd05c6ae514",
+   "bytes": 221983
+  },
+  {
+   "file": "floors/story-v1-wood/height.png",
+   "sha256": "fb68488e2765d952f0a8f1f11d72691261d1b934215c538fefdf4372b9555c33",
+   "bytes": 28545
+  },
+  {
+   "file": "floors/story-v1-wood/normal.png",
+   "sha256": "b713ca7a4fd866b8f274b0c24f6b5058cfc32a91dbf97ee67cd58c92b7c6b9f6",
+   "bytes": 119676
+  },
+  {
+   "file": "floors/story-v1-wood/orm.png",
+   "sha256": "e7f32d28344f9d5e053bd26092dc53379cb9cb5097fdd2330ef64451fefdda18",
+   "bytes": 41971
+  },
+  {
    "file": "floors/straw/color.jpg",
    "sha256": "97cb20868d1582d439981b89abe32b1aa595af2d7fb3e43bdb8f39f227588f0a",
    "bytes": 123658
@@ -7849,14 +7997,14 @@
    "bytes": 5195
   },
   {
-   "file": "materials/kit-leaves/color.png",
-   "sha256": "3a78ad2bbfdd08a2e843f032e83131839863616628b5217e46021cf0d772a335",
-   "bytes": 897760
-  },
-  {
    "file": "materials/kit-leaves-normaltree-c/color.png",
    "sha256": "fa9e2c98b6138eff951c17b9338e681c13c33af6f906cced151d842458ffcde1",
    "bytes": 285162
+  },
+  {
+   "file": "materials/kit-leaves/color.png",
+   "sha256": "3a78ad2bbfdd08a2e843f032e83131839863616628b5217e46021cf0d772a335",
+   "bytes": 897760
   },
   {
    "file": "materials/kit-metalornaments/color.jpg",
@@ -9074,6 +9222,11 @@
    "bytes": 234160
   },
   {
+   "file": "props/extra_wall_ivy.glb",
+   "sha256": "99d0de581474a7437817adc0c6e37c753bccfbcf05b6c5b0739192d0b139b347",
+   "bytes": 7224
+  },
+  {
    "file": "props/extra_wall_ivy_corner.glb",
    "sha256": "07fbe6686164a004f44079ffac3d81f80b31afc5feb5b814eb62fca8b37d1508",
    "bytes": 8020
@@ -9082,11 +9235,6 @@
    "file": "props/extra_wall_ivy_wide.glb",
    "sha256": "d5916c69e0dc6d8aa1cf91f011e2c398b7cbe3f6b5a43f8b30bc4217840455e4",
    "bytes": 3780
-  },
-  {
-   "file": "props/extra_wall_ivy.glb",
-   "sha256": "99d0de581474a7437817adc0c6e37c753bccfbcf05b6c5b0739192d0b139b347",
-   "bytes": 7224
   },
   {
    "file": "props/extra_weapon_rack.glb",
@@ -9169,14 +9317,14 @@
    "bytes": 48980
   },
   {
-   "file": "props/kaykit_restaurant_table_round_a_small.glb",
-   "sha256": "2482b2c79415fedaebf66323580fb7856d41852f67660637a755db1868da9c24",
-   "bytes": 21948
-  },
-  {
    "file": "props/kaykit_restaurant_table_round_a.glb",
    "sha256": "e240ad9717a98b8d480268b7b14776b3d2409cf6bb7b0b1823d70937361dbf47",
    "bytes": 21368
+  },
+  {
+   "file": "props/kaykit_restaurant_table_round_a_small.glb",
+   "sha256": "2482b2c79415fedaebf66323580fb7856d41852f67660637a755db1868da9c24",
+   "bytes": 21948
   },
   {
    "file": "props/kenney_campfire_stones.glb",
@@ -9264,14 +9412,14 @@
    "bytes": 73400
   },
   {
-   "file": "props/kenney_graveyard_grave_gravestone_cross_large.glb",
-   "sha256": "a8ff47feb0faba5c13908f3bb9f674f7453e6abdf933c9f01b4c842d6a241930",
-   "bytes": 42904
-  },
-  {
    "file": "props/kenney_graveyard_grave_gravestone_cross.glb",
    "sha256": "8499da897086cbbff8441db7347baa856dcb48c1ee66df47574e8b7bf50ae8aa",
    "bytes": 46116
+  },
+  {
+   "file": "props/kenney_graveyard_grave_gravestone_cross_large.glb",
+   "sha256": "a8ff47feb0faba5c13908f3bb9f674f7453e6abdf933c9f01b4c842d6a241930",
+   "bytes": 42904
   },
   {
    "file": "props/kenney_graveyard_grave_gravestone_round.glb",
@@ -9309,14 +9457,14 @@
    "bytes": 20332
   },
   {
+   "file": "props/kenney_log.glb",
+   "sha256": "57417b6f52ce975c8e1a332792d677497f787082bfc8c8bf61d5ffe69b9640ac",
+   "bytes": 15388
+  },
+  {
    "file": "props/kenney_log_large.glb",
    "sha256": "60e1b7c13e84122a4f5e3b997f824f7951ab0f196e0d72463433aeb97931c8e3",
    "bytes": 9036
-  },
-  {
-   "file": "props/kenney_log_stack_large.glb",
-   "sha256": "b1fcbde69f24c44fec3d0966e7f866820b30eaa85f4cbcbf61e87b7f3953788a",
-   "bytes": 20512
   },
   {
    "file": "props/kenney_log_stack.glb",
@@ -9324,9 +9472,9 @@
    "bytes": 13056
   },
   {
-   "file": "props/kenney_log.glb",
-   "sha256": "57417b6f52ce975c8e1a332792d677497f787082bfc8c8bf61d5ffe69b9640ac",
-   "bytes": 15388
+   "file": "props/kenney_log_stack_large.glb",
+   "sha256": "b1fcbde69f24c44fec3d0966e7f866820b30eaa85f4cbcbf61e87b7f3953788a",
+   "bytes": 20512
   },
   {
    "file": "props/kenney_pirate_barrel.glb",
@@ -9389,13 +9537,13 @@
    "bytes": 5852
   },
   {
-   "file": "props/kenney_stump_old_tall.glb",
-   "sha256": "f5ce220460a86d0992456737ddce963230a390f97539af24d85c53abfba01d39",
+   "file": "props/kenney_stump_old.glb",
+   "sha256": "2fd003f213b430260e43c9fbb51db9b02564330fcda727444cf1934c5aa5980c",
    "bytes": 9824
   },
   {
-   "file": "props/kenney_stump_old.glb",
-   "sha256": "2fd003f213b430260e43c9fbb51db9b02564330fcda727444cf1934c5aa5980c",
+   "file": "props/kenney_stump_old_tall.glb",
+   "sha256": "f5ce220460a86d0992456737ddce963230a390f97539af24d85c53abfba01d39",
    "bytes": 9824
   },
   {
@@ -9424,14 +9572,14 @@
    "bytes": 32528
   },
   {
-   "file": "props/kenney_survival_signpost_single.glb",
-   "sha256": "c94df25b6ddc680bed0a2ee7bc4cd471cb126bd23811b175c2f8bf31f10cb606",
-   "bytes": 4472
-  },
-  {
    "file": "props/kenney_survival_signpost.glb",
    "sha256": "2f05de55d41bbf04f85a7143a22e43d39a6299d1d5c1d960ca77230cf418f2ae",
    "bytes": 6304
+  },
+  {
+   "file": "props/kenney_survival_signpost_single.glb",
+   "sha256": "c94df25b6ddc680bed0a2ee7bc4cd471cb126bd23811b175c2f8bf31f10cb606",
+   "bytes": 4472
   },
   {
    "file": "props/kenney_survival_workbench_anvil.glb",
@@ -9454,24 +9602,24 @@
    "bytes": 11856
   },
   {
-   "file": "props/kenney_town_cart_high.glb",
-   "sha256": "9441024312293ed4d25d0c1ed62bdae5981bb3fbb51824758294d013ef061866",
-   "bytes": 101592
-  },
-  {
    "file": "props/kenney_town_cart.glb",
    "sha256": "0dcf209062012b7f840c8d207f729700468584ef9096b8e63dd6a94423a88de0",
    "bytes": 65408
   },
   {
-   "file": "props/kenney_town_fence_broken.glb",
-   "sha256": "24f6c616d4f5bfb600464e83a6965d49689c0d3003c9dfbaa57603cee2b6305b",
-   "bytes": 15216
+   "file": "props/kenney_town_cart_high.glb",
+   "sha256": "9441024312293ed4d25d0c1ed62bdae5981bb3fbb51824758294d013ef061866",
+   "bytes": 101592
   },
   {
    "file": "props/kenney_town_fence.glb",
    "sha256": "6fa1f3200a9679986bb37ed174fae1c270f933ecee2cf54ba891e8b21aabc18a",
    "bytes": 9772
+  },
+  {
+   "file": "props/kenney_town_fence_broken.glb",
+   "sha256": "24f6c616d4f5bfb600464e83a6965d49689c0d3003c9dfbaa57603cee2b6305b",
+   "bytes": 15216
   },
   {
    "file": "props/kenney_town_fountain_round_detail.glb",
@@ -9769,6 +9917,16 @@
    "bytes": 255252
   },
   {
+   "file": "props/story_broken_obelisk.glb",
+   "sha256": "6d964a5f9d0c6b842f208a576e797c747062787ba1594fed2f522b8dade6bdea",
+   "bytes": 251600
+  },
+  {
+   "file": "props/story_reliquary.glb",
+   "sha256": "38ac6e73310c260cda930a8fdaee4c61a8004a1d24153938fc1c7f9accd66a80",
+   "bytes": 156888
+  },
+  {
    "file": "props/tool_rack.glb",
    "sha256": "634f33224d765583d9cdde207727b6ed0d9ce07af0c3ec20b029ed39e2729259",
    "bytes": 272652
@@ -9782,6 +9940,16 @@
    "file": "props/workbench_drawers.glb",
    "sha256": "187c9f5bb147a95cf0ae4346b91f9ffde689af0c7dfde08852c2aef110205546",
    "bytes": 118732
+  },
+  {
+   "file": "story-authored-provenance.json",
+   "sha256": "b79cdeface4f418ed3744aee489ddf03414dd4bda35af1bd980d83c1f94d5955",
+   "bytes": 1247
+  },
+  {
+   "file": "story-topdown.png",
+   "sha256": "12511d4b7daab23f023234226fcffd3f7d7806f2924954ad54090adcaff547c2",
+   "bytes": 21590
   },
   {
    "file": "topdown.webp",

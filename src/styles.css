@@ -3039,15 +3039,19 @@ dialog.death-screen-backdrop > .death-screen { position: relative; }
 .actor-footprint-area {
   position: absolute;
   z-index: 1;
-  left: 0;
-  top: 0;
-  width: calc(var(--cell) * var(--actor-footprint-width));
-  height: calc(var(--cell) * var(--actor-footprint-height));
-  border: 2px solid color-mix(in srgb, var(--footprint, color-mix(in srgb, var(--muted) 20%, var(--enemy))), white 18%);
-  border-radius: 12%;
-  background: color-mix(in srgb, var(--footprint, color-mix(in srgb, var(--muted) 20%, var(--enemy))), transparent 88%);
-  box-shadow: inset 0 0 0 1px rgba(255, 238, 205, .12), 0 0 14px color-mix(in srgb, var(--footprint, color-mix(in srgb, var(--muted) 20%, var(--enemy))), transparent 60%);
+  box-sizing: border-box;
+  left: 1px;
+  top: 1px;
+  width: calc(var(--cell) * var(--actor-footprint-width, 1) - 2px);
+  height: calc(var(--cell) * var(--actor-footprint-height, 1) - 2px);
+  border: 1px solid color-mix(in srgb, var(--footprint, var(--muted)), transparent 22%);
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px rgba(12,9,6,.68);
   pointer-events: none;
+}
+.actor-footprint-area.focused {
+  border-color: color-mix(in srgb, var(--footprint, var(--gold)), #fff0c8 35%);
+  background: color-mix(in srgb, var(--footprint, var(--gold)), transparent 88%);
 }
 .board-cell.actor-footprint-anchor { z-index: 7; }
 .board-cell .map-token.large-actor,

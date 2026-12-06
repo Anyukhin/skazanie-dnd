@@ -17,6 +17,8 @@ export type StyleFloor = {
   normal: string
   orm: string
   height: string
+  /** Подмешивать мелкий процедурный дёрн к цвету травы. */
+  turf?: boolean
   /** Сколько клеток накрывает один повтор текстуры. */
   cells: number
   /** Глубина рельефа в мировых единицах (клетка = 1). */
@@ -39,7 +41,7 @@ export type StyleMaterial = {
 /** Вид стены: материал пакета и сколько клеток накрывает его повтор по горизонтали. */
 export type StyleWallLook = { material: string; cells: number }
 
-export type StylePreview = { x: number; y: number; w: number; h: number }
+export type StylePreview = { x: number; y: number; w: number; h: number; image?: string }
 export type StyleProp = { key: string; url: string; yaw: number; preview?: StylePreview; maxHeight?: number; size?: [number, number, number] }
 export type StyleAtlas = { image: string; key: string }
 
@@ -57,9 +59,10 @@ const ROOT = '/assets/styles/'
 const KEY = /^[a-z][a-z-]{0,23}$/u
 const MATERIAL_KEY = /^[a-z][a-z0-9-]{0,47}$/u
 const ASSET_ID = /^[a-z][a-z0-9_]{0,47}$/u
-const FLOOR_FILE = /^floors\/[a-z-]+\/(?:color|normal|orm|height)\.jpg$/u
+const FLOOR_FILE = /^floors\/(?:[a-z-]+\/(?:color|normal|orm|height)\.jpg|story-v1-[a-z-]+\/(?:color|normal|orm|height)\.png)$/u
 const MATERIAL_FILE = /^materials\/[a-z0-9-]+\/(?:color\.png|(?:color|normal|orm)\.jpg)$/u
 const STYLE_ATLAS_FILE = /^topdown\.(?:png|webp)$/u
+const STYLE_PREVIEW_FILE = /^[a-z0-9_-]+\.(?:png|webp)$/u
 const PROP_FILE = /^props\/[a-z0-9_]+\.glb$/u
 /** Готовые модели Quaternius из выпуска окружения: стиль ссылается на них, а не копирует. */
 const RELEASE_FILE = /^\/assets\/models\/environment\/releases\/[a-f0-9]{24}\/(?:quaternius|quaternius-nature)\/[a-z0-9_]+\.glb$/u
@@ -87,7 +90,9 @@ export function validateGraphicsStylePack(raw: unknown): GraphicsStylePack {
     if (!files.every((file) => typeof file === 'string' && FLOOR_FILE.test(file))) throw new Error(`Некорректные файлы пола ${key}`)
     if (!finite(floor.cells, .2, 16) || !finite(floor.relief, 0, .2)) throw new Error(`Некорректный масштаб пола ${key}`)
     const [color, normal, orm, height] = files as string[]
-    floors[key] = { color: base + color, normal: base + normal, orm: base + orm, height: base + height, cells: floor.cells as number, relief: floor.relief as number }
+    if (floor.turf !== undefined && typeof floor.turf !== 'boolean') throw new Error(`Некорректный дёрн ${key}`)
+    floors[key] = { color: base + color, normal: base + normal, orm: base + orm, height: base + height, cells: floor.cells as number, relief: floor.relief as number,
+      ...(typeof floor.turf === 'boolean' ? { turf: floor.turf } : {}) }
   }
   const materials: Record<string, StyleMaterial> = {}
   const rawMaterials = (input.materials ?? {}) as Record<string, Record<string, unknown>>
@@ -154,7 +159,14 @@ export function validateGraphicsStylePack(raw: unknown): GraphicsStylePack {
           || Number(rawPreview.x) + Number(rawPreview.w) > 16_384 || Number(rawPreview.y) + Number(rawPreview.h) > 16_384) {
           throw new Error(`Некорректный preview предмета ${assetId}`)
         }
-        preview = { x: Number(rawPreview.x), y: Number(rawPreview.y), w: Number(rawPreview.w), h: Number(rawPreview.h) }
+        const previewImage = rawPreview.image
+        if (previewImage !== undefined && (typeof previewImage !== 'string' || !STYLE_PREVIEW_FILE.test(previewImage))) {
+          throw new Error(`Некорректный atlas preview предмета ${assetId}`)
+        }
+        preview = {
+          x: Number(rawPreview.x), y: Number(rawPreview.y), w: Number(rawPreview.w), h: Number(rawPreview.h),
+          ...(typeof previewImage === 'string' ? { image: base + previewImage } : {}),
+        }
       }
       const maxHeight = entry.maxHeight
       if (maxHeight !== undefined && !finite(maxHeight, 0.0001, 8)) throw new Error(`Некорректная высота модели ${assetId}`)

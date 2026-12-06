@@ -23,6 +23,29 @@ const THREE = await import('three')
 const STYLE_ROOT = join(root, 'public', 'assets', 'styles', 'stylized')
 const manifest = () => JSON.parse(readFileSync(join(STYLE_ROOT, 'manifest.json'), 'utf8'))
 
+test('сюжетный предмет выбирает свою модель и отдельный двумерный штамп', () => {
+  const raw = manifest()
+  const pack = style.validateGraphicsStylePack(raw)
+  for (const id of ['broken_obelisk', 'reliquary']) {
+    assert.equal(pack.props[id][0].url, '/assets/styles/stylized/props/story_' + id + '.glb')
+    assert.equal(pack.props[id][0].preview.image, '/assets/styles/stylized/story-topdown.png')
+  }
+  assert.notDeepEqual(pack.props.broken_obelisk[0].preview, pack.props.reliquary[0].preview)
+  raw.props.reliquary[0].preview.image = '../другой-пак.png'
+  assert.throws(() => style.validateGraphicsStylePack(raw))
+})
+
+test('авторский пол использует один цвет на тактической карте и в 3D', () => {
+  const raw = manifest()
+  const tiles = JSON.parse(readFileSync(join(root, 'public/assets/maps/terrain/terrain-tiles.json'), 'utf8'))
+  for (const key of ['grass', 'earth', 'flagstone', 'wood', 'planks-dark', 'sand', 'cave']) {
+    const floor = raw.floors[key]
+    assert.equal(tiles.floors[key], `styles/stylized/floors/story-v1-${key}/color.png`)
+    assert.equal(tiles.floors[key], `styles/stylized/${floor.color}`)
+  }
+  assert.equal(style.validateGraphicsStylePack(raw).floors.grass.turf, false)
+})
+
 /** Таблица GLB: JSON-чанк без разбора бинарной части. */
 function glbJson(bytes) {
   assert.equal(bytes.readUInt32LE(0), 0x46546c67, 'не GLB')
@@ -89,8 +112,10 @@ test('пакет собран из текущих источников: кажд
   const source = GRAPHICS_STYLE_SOURCES.stylized
   for (const [key, floor] of Object.entries(source.floors)) {
     assert.ok(data.floors[key], `нет пола ${key}`)
-    assert.equal(data.floors[key].cells, floor.cells, `${key}: масштаб`)
-    assert.equal(data.floors[key].relief, floor.relief, `${key}: рельеф`)
+    if (!data.floors[key].color.startsWith('floors/story-v1-')) {
+      assert.equal(data.floors[key].cells, floor.cells, `${key}: масштаб`)
+      assert.equal(data.floors[key].relief, floor.relief, `${key}: рельеф`)
+    }
   }
   for (const [assetId, list] of Object.entries(source.props)) assert.equal(data.props[assetId]?.length, list.length, `предмет ${assetId}`)
   assert.ok(existsSync(join(root, 'tools', 'build-graphics-styles-page.js')))
@@ -225,6 +250,11 @@ test('покрытие клетки: материал, грязь — свой �
   assert.equal(key(0, 0), 'stone')
   assert.equal(key(1, 0), 'grass')
   assert.equal(key(2, 0), 'mud')
+  assert.equal(key(3, 0), null)
+  assert.equal(key(0, 1), null)
+  assert.equal(key(1, 1), null)
+  map.theme = 'cave'
+  assert.equal(key(0, 0), 'cave')
   assert.equal(key(3, 0), null)
   assert.equal(key(0, 1), null)
   assert.equal(key(1, 1), null)

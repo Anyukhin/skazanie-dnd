@@ -1,0 +1,49 @@
+{
+  "schema": "skazanie:story-authored-assets/v2",
+  "generator": "tools/build-story-authored-assets.mjs",
+  "models": [
+    {
+      "file": "styles/stylized/props/story_broken_obelisk.glb",
+      "assetId": "broken_obelisk",
+      "recipe": "story-authored-obelisk-v2",
+      "dimensions": [
+        1.4,
+        0.45,
+        0.5
+      ],
+      "sha256": "6d964a5f9d0c6b842f208a576e797c747062787ba1594fed2f522b8dade6bdea",
+      "bytes": 251600
+    },
+    {
+      "file": "styles/stylized/props/story_reliquary.glb",
+      "assetId": "reliquary",
+      "recipe": "story-authored-reliquary-v2",
+      "dimensions": [
+        0.78,
+        0.98,
+        0.52
+      ],
+      "sha256": "38ac6e73310c260cda930a8fdaee4c61a8004a1d24153938fc1c7f9accd66a80",
+      "bytes": 156888
+    }
+  ],
+  "atlas": {
+    "file": "styles/stylized/story-topdown.png",
+    "sha256": "12511d4b7daab23f023234226fcffd3f7d7806f2924954ad54090adcaff547c2",
+    "method": "programmatic top-down illustration aligned to the authored GLB dimensions",
+    "frames": {
+      "broken_obelisk": {
+        "x": 0,
+        "y": 0,
+        "w": 246,
+        "h": 90
+      },
+      "reliquary": {
+        "x": 256,
+        "y": 0,
+        "w": 246,
+        "h": 230
+      }
+    }
+  }
+}

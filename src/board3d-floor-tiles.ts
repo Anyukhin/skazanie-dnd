@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { zoneOfCell } from './board-render'
+import { terrainFloorKeyFor } from './board-render'
 import { createTileGroundGeometry, type TileGroundRelief } from './board3d-landscape'
 import { createTerrainSideGeometry, terrainHeightAt } from './board3d-terrain'
 import { BOARD3D_FLOOR_RELIEF, heightSamplerFromTexture, reliefSubdivisions, type FloorReliefLevel } from './board3d-floor-relief'
@@ -23,7 +23,7 @@ export function floorKeyForCell(map: TacticalMap, cell: TacticalCell | null | un
   if (!cell?.revealed || !cell.passable) return null
   if (cell.surface === 'water' || cell.surface === 'oil') return null
   if (cell.surface === 'mud' || cell.surface === 'rubble' || cell.surface === 'ice') return cell.surface
-  return zoneOfCell(map, cell)?.floor ?? cell.material
+  return terrainFloorKeyFor(map, cell)
 }
 
 /**
@@ -278,7 +278,7 @@ export function buildStyledFloors(map: TacticalMap, pack: GraphicsStylePack, { p
       onRelief?.(key, next)
     }
     const textures = loadFloorTextures(floor, loadTexture, level ? applyRelief : undefined)
-    const turf = key === 'grass' ? createTurfTexture() : undefined
+    const turf = key === 'grass' && floor.turf !== false ? createTurfTexture() : undefined
     if (turf) owned.add(turf)
     const material = createStyledFloorMaterial(floor, textures, { parallax, turf })
     mesh = new THREE.Mesh(geometry, material)

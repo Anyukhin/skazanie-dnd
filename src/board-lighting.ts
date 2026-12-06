@@ -1,5 +1,5 @@
 import type { TacticalMap } from './types'
-import { cellExists, cellIndex, edgeBetween, edgeList, edgeNeighbor, passableAt } from './tactical-map-client'
+import { cellExists, cellIndex, edgeBetween, edgeList, edgeNeighbor, passableAt, revealedAt } from './tactical-map-client'
 
 /**
  * Сетка освещённости тактической карты — этап L5
@@ -97,6 +97,11 @@ export const LIGHT_SOURCE_ASSETS: Record<string, { radius: number; strength: num
   candle: { radius: 2, strength: 48 },
 }
 
+const LIGHT_WALK_FACTOR = 1.5
+/** До этой клетки раскрытие может менять запечённый свет, включая сглаживание углов. */
+export const LIGHT_REVEAL_MARGIN = 1 + Math.ceil(Math.max(WINDOW_LIGHT_RADIUS,
+  ...Object.values(LIGHT_SOURCE_ASSETS).map(({ radius }) => radius)) * LIGHT_WALK_FACTOR)
+
 /**
  * Старые обозначения и авторские предметы со своим огнём. Письменный стол
  * со свечой освещает только небольшой участок, как отдельная свеча.
@@ -118,6 +123,8 @@ export type LightSource = {
   strength: number
   /** Огонь красит свет тёплым; окно — нет. Ореол рисуется только у огня. */
   warm: boolean
+  /** Для окна — направление луча от стены внутрь помещения. */
+  inward?: readonly [number, number]
 }
 
 /** Светится ли предмет с таким идентификатором ассета. */
@@ -136,14 +143,18 @@ export function lightSourceAssetId(assetId: string, state?: string): string | nu
  * а внутрь падает дневная полоса. Разметки зон может не быть вовсе — тогда
  * освещаются обе стороны, и это дешевле, чем гадать.
  */
+const lightSourceCache = new WeakMap<TacticalMap, { signature: string; sources: LightSource[] }>()
+
 export function lightSourcesOf(map: TacticalMap): LightSource[] {
+  const cached = lightSourceCache.get(map)
+  if (cached?.signature === map.terrainHash) return cached.sources
   const sources: LightSource[] = []
   for (const prop of map.props) {
     const assetId = lightSourceAssetId(prop.assetId, prop.state)
     if (!assetId) continue
     const x = Math.floor(prop.x)
     const y = Math.floor(prop.y)
-    if (!cellExists(map, x, y)) continue
+    if (!revealedAt(map, x, y) || prop.footprint.some((point) => !revealedAt(map, point.x, point.y))) continue
     const profile = LIGHT_SOURCE_ASSETS[assetId]
     sources.push({ x, y, radius: profile.radius, strength: profile.strength, warm: true })
   }
@@ -158,11 +169,16 @@ export function lightSourcesOf(map: TacticalMap): LightSource[] {
     if (edge.kind !== 'window') continue
     const neighbor = edgeNeighbor(edge)
     for (const side of [{ x: edge.x, y: edge.y }, neighbor]) {
-      if (!cellExists(map, side.x, side.y)) continue
+      if (!revealedAt(map, side.x, side.y)) continue
       if (exteriorZones.has(zoneOf(side.x, side.y))) continue
-      sources.push({ x: side.x, y: side.y, radius: WINDOW_LIGHT_RADIUS, strength: WINDOW_LIGHT_STRENGTH, warm: false })
+      const direction = side === neighbor ? 1 : -1
+      sources.push({
+        x: side.x, y: side.y, radius: WINDOW_LIGHT_RADIUS, strength: WINDOW_LIGHT_STRENGTH, warm: false,
+        inward: edge.dir === 'e' ? [direction, 0] : [0, direction],
+      })
     }
   }
+  lightSourceCache.set(map, { signature: map.terrainHash, sources })
   return sources
 }
 
@@ -197,14 +213,14 @@ function computeLightSourceVisibility(map: TacticalMap, source: LightSourcePosit
   const height = Math.max(0, map.height)
   const visible = new Uint8Array(width * height)
   const originIndex = cellIndex(map, source.x, source.y)
-  if (originIndex < 0 || source.radius <= 0) return visible
+  if (!revealedAt(map, source.x, source.y) || source.radius <= 0) return visible
 
   const doorState = new Map<string, string>()
   for (const door of map.doors) doorState.set(door.id, door.state)
   const visited = new Uint8Array(visible.length)
   const queue = new Int32Array(visible.length)
   const stepOf = new Int32Array(visible.length)
-  const stepLimit = Math.ceil(source.radius * 1.5)
+  const stepLimit = Math.ceil(source.radius * LIGHT_WALK_FACTOR)
   let head = 0
   let tail = 0
   queue[tail] = originIndex
@@ -226,7 +242,7 @@ function computeLightSourceVisibility(map: TacticalMap, source: LightSourcePosit
       const nx = x + dx
       const ny = y + dy
       const neighborIndex = cellIndex(map, nx, ny)
-      if (neighborIndex < 0 || visited[neighborIndex]) continue
+      if (neighborIndex < 0 || visited[neighborIndex] || !revealedAt(map, nx, ny)) continue
       if (!lightPasses(map, doorState, x, y, nx, ny)) continue
       visited[neighborIndex] = 1
       stepOf[neighborIndex] = step + 1
@@ -277,9 +293,12 @@ export function computeLightGrid(map: TacticalMap, theme: string = map.theme): U
   const lighting = themeLighting(theme)
   const levelFactor = map.levelIndex < 0 ? BASEMENT_AMBIENT_FACTOR : 1
   // Амбиент зоны заранее: зон единицы, клеток тысячи.
-  const zoneAmbient = map.zones.map((zone) => (
-    Math.round((zone.kind === 'exterior' ? AMBIENT_DAYLIGHT : lighting.interior) * levelFactor)
-  ))
+  const zoneAmbient = map.zones.map((zone) => {
+    const level = zone.lightLevel.toLowerCase()
+    const factor = level === 'dark' || level === 'darkness' ? 0.64 : level === 'dim' || level === 'low' ? 0.9 : 1
+    const base = zone.kind === 'exterior' ? AMBIENT_DAYLIGHT : lighting.interior
+    return Math.max(LIGHT_MIN_READABLE, Math.round(base * levelFactor * factor))
+  })
   const openAmbient = Math.round(lighting.open * levelFactor)
   const light = new Float64Array(grid.length)
   for (let index = 0; index < grid.length; index += 1) {
@@ -293,8 +312,18 @@ export function computeLightGrid(map: TacticalMap, theme: string = map.theme): U
       if (!visibility[index]) continue
       const x = index % width
       const y = (index - x) / width
-      const distance = Math.hypot(x - source.x, y - source.y)
-      light[index] += source.strength * (1 - distance / source.radius)
+      const dx = x - source.x
+      const dy = y - source.y
+      const distance = Math.hypot(dx, dy)
+      let strength = source.strength
+      if (source.inward) {
+        const [ix, iy] = source.inward
+        const forward = dx * ix + dy * iy
+        if (forward < 0) continue
+        const across = Math.abs(dx * iy - dy * ix)
+        strength *= Math.max(0, 1 - across / (0.6 + forward * 0.65))
+      }
+      light[index] += strength * (1 - distance / source.radius)
     }
   }
 
