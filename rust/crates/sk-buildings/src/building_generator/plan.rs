@@ -69,6 +69,12 @@ pub(crate) fn corridor_rooms(use_: &str) -> Option<&'static [&'static str]> {
         "dwelling" => Some(&["kitchen", "bedroom", "bedroom-2", "store", "bedroom-3"]),
         "tavern" => Some(&["kitchen", "store", "guest-1", "guest-2", "guest-3", "guest-4"]),
         "manor" => Some(&["salon", "kitchen", "study", "bedroom", "store", "bedroom-2"]),
+        // Лавка, кузня и казарма на просторном участке (2026-12-07): за
+        // рабочим залом — жильё и службы, двор перестаёт быть пустым.
+        "shop" => Some(&["workshop", "kitchen", "bedroom", "store", "bedroom-2"]),
+        "smithy" => Some(&["store", "workshop", "bedroom", "kitchen", "bedroom-2"]),
+        "barracks" => Some(&["armory", "store", "barracks", "barracks-2", "kitchen"]),
+        "mill" => Some(&["store", "bedroom", "kitchen", "store-2", "bedroom-2"]),
         _ => None,
     }
 }

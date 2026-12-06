@@ -16,6 +16,21 @@ use super::{Result, RoomPlan, DIRS};
 /// С какой площади помещение здания получает опоры под крышу.
 pub(crate) const ROOF_POST_HALL_CELLS: usize = 240;
 
+/// Главная вещь помещения большого дома: ставится первой, отдельным
+/// проходом с несколькими сидами, чтобы назначение комнаты читалось всегда
+/// (2026-12-07: очаг зала и стол кабинета терялись на одном сиде из десяти).
+pub(crate) const ESTATE_ANCHORS: [(&str, &str); 9] = [
+    ("hall", "fireplace"),
+    ("dining", "table_long"),
+    ("library", "bookcase_tall"),
+    ("salon", "fireplace"),
+    ("study", "writing_desk"),
+    ("kitchen", "kitchen_stove"),
+    ("servants", "bunk_bed"),
+    ("armory", "weapon_rack"),
+    ("bedroom", "double_bed"),
+];
+
 /// Четверть помещения от стольких клеток пола обязана быть обставлена.
 pub const FURNISHED_QUARTER_CELLS: usize = 9;
 
@@ -93,27 +108,54 @@ pub(crate) fn design_prop_plans_json(design: &Design, rooms: &[RoomPlan], includ
             add("hall", "shop", &["chest", "lantern_wall"], &["table_small", "chair", "shelf_wall"], interior, 25.0, None);
             add("store", "store", &["crate_stack", "barrel_stack", "sack", "chest"], &["crate_stack", "barrel_stack", "sack", "chest"], interior, 30.0, None);
             add("workshop", "workshop", &["table_long", "shelf_wall", "crate"], &["table_long", "shelf_wall", "crate", "barrel", "chest"], interior, 28.0, None);
+            add("bedroom", "bedroom", &["bed", "chest"], &["bed", "chest", "night_table", "wardrobe", "candle"], interior, 26.0, None);
+            add("kitchen", "kitchen", &["fireplace", "cupboard", "prep_table"], &["fireplace", "cupboard", "cauldron", "crate", "shelf_wall", "barrel", "pot"], interior, 25.0, None);
         }
         "smithy" => {
             add("hall", "forge", &["forge", "anvil", "quench_tub", "grindstone"], &["coal_pile", "tool_rack", "workbench", "firewood_stack", "bucket"], interior, 24.0, None);
             add("store", "store", &["crate_stack", "barrel", "chest"], &["crate_stack", "barrel", "sack", "crate"], interior, 26.0, None);
             add("bedroom", "bedroom", &["bed", "chest"], &["bed", "chest", "night_table"], interior, 24.0, None);
+            add("workshop", "workshop", &["workbench", "tool_rack", "crate"], &["workbench", "tool_peg_rack", "lumber_pile", "crate", "barrel", "chain_coil"], interior, 26.0, None);
+            add("kitchen", "kitchen", &["fireplace", "cupboard", "prep_table"], &["fireplace", "cupboard", "cauldron", "crate", "shelf_wall", "barrel", "pot"], interior, 25.0, None);
         }
         "barracks" => {
             add("hall", "guardroom", &["war_table", "training_dummy", "weapon_rack", "torch_wall"], &["map_table", "guard_brazier", "banner", "bench"], interior, 21.0, Some(&[("jailer_desk", 0), ("table_long", 0), ("table_small", 0), ("weapon_rack", 1), ("weapon_rack_wall", 0)]));
             add("barracks", "barracks", &["barracks_bed", "barracks_bed", "barracks_bed", "footlocker"], &["barracks_bed", "footlocker", "washbasin"], interior, 28.0, Some(&[("bunk_bed", 0), ("bed", 0), ("barracks_bed", 5)]));
             add("armory", "store", &["weapon_rack", "ammo_crates", "armor_stand"], &["chest", "ammo_crates", "weapon_rack", "shield_display"], interior, 25.0, Some(&[("weapon_rack", 2)]));
+            add("store", "store", &["crate_stack", "barrel_stack", "sack"], &["crate_stack", "barrel_stack", "sack", "crate", "barrel"], interior, 26.0, None);
+            add("kitchen", "kitchen", &["kitchen_stove", "prep_table", "table_long"], &["cupboard", "barrel", "water_barrel", "pot", "bench", "cauldron"], interior, 25.0, None);
         }
         "mill" => {
             add("hall", "mill", &["millstone", "flour_bin", "grain_sacks", "sack"], &["sack", "crate", "barrel", "barrel_stack", "basket"], interior, 24.0, Some(&[("millstone", 0)]));
             add("store", "store", &["sack", "crate_stack"], &["sack", "crate", "barrel"], interior, 26.0, None);
             add("bedroom", "bedroom", &["bed", "chest"], &["bed", "chest", "table_small", "chair"], interior, 24.0, None);
+            add("kitchen", "kitchen", &["fireplace", "cupboard", "prep_table"], &["fireplace", "cupboard", "cauldron", "flour_bin", "shelf_wall", "barrel", "pot"], interior, 25.0, None);
         }
         "dwelling" => {
             add("hall", "living", &["fireplace", "table_small", "chair", "lantern_wall"], &["table_small", "chair", "fireplace", "rug"], interior, 23.0, None);
             add("bedroom", "bedroom", &["bed", "wardrobe", "night_table", "chest"], &["bed", "wardrobe", "night_table", "chest", "candle"], interior, 28.0, None);
             add("kitchen", "kitchen", &["fireplace", "cupboard", "crate"], &["fireplace", "cupboard", "cauldron", "crate", "shelf_wall"], interior, 25.0, None);
             add("store", "store", &["crate_stack", "barrel_stack", "sack", "chest"], &["crate_stack", "barrel_stack", "sack", "chest"], interior, 25.0, None);
+        }
+        _ if has("dining") => {
+            // Усадьба большим домом: зал — приёмный, с дорожкой от дверей и
+            // креслами у камина; длинный стол — в столовой; у каждого
+            // помещения своя обстановка по назначению, утварь — на столах.
+            add("hall", "reception", &["fireplace", "rug_runner", "chandelier", "candelabra", "candelabra", "armchair", "armchair", "bench", "banner"], &["armchair", "table_small", "candelabra", "banner", "bookshelf", "bear_pelt", "rug_red_large", "standing_mirror"], interior, 30.0, Some(&[("table_long", 0), ("table_round", 0), ("bench", 2), ("armchair", 3), ("cauldron", 0), ("candelabra", 3)]));
+            add("dining", "dining", &["table_long", "table_long", "cupboard", "chandelier", "candelabra"], &["chair", "candelabra", "rug_red_large", "cupboard", "fireplace", "banner", "cutlery_set"], interior, 36.0, Some(&[("cauldron", 0)]));
+            add("library", "study", &["bookcase_tall", "bookcase_tall", "bookshelf", "book_lectern", "table_small", "book_piles", "candelabra"], &["bookcase_tall", "bookshelf", "reading_nook", "scroll_rack", "arch_shelf", "book_piles", "book_row", "single_book", "armchair", "globe", "rug_round"], interior, 36.0, Some(&[("bookcase_tall", 4), ("bookshelf", 3), ("writing_desk", 0)]));
+            if design.arcane {
+                add("salon", "laboratory", &["candelabra"], &["candle", "rug"], interior, 24.0, None);
+            } else {
+                add("salon", "salon", &["fireplace", "table_round", "armchair", "armchair", "rug_red_large", "bookshelf"], &["armchair", "chair", "candelabra", "table_small", "standing_mirror", "cupboard", "bear_pelt"], interior, 34.0, Some(&[("table_round", 1), ("table_long", 0), ("bench", 0), ("armchair", 3), ("cauldron", 0)]));
+            }
+            add("study", if design.arcane { "laboratory" } else { "study" }, &["writing_desk", "bookcase_tall", "bookcase_tall", "armchair", "book_piles", "single_book", "desk_candlestick", "candelabra", "globe"], &["telescope", "map_table", "scroll_rack", "strongbox", "rug_round", "paper_scatter", "scroll_pile"], interior, 36.0, Some(&[("bookcase_tall", 3)]));
+            add("kitchen", "kitchen", &["kitchen_stove", "prep_table", "pantry_shelf", "butcher_block", "hanging_pots", "cutting_board", "pot"], &["bread_oven", "cupboard", "washtub", "water_barrel", "spice_crates", "barrel", "cutlery_set", "sack", "flour_spill"], interior, 36.0, None);
+            add("store", "store", &["crate_stack", "barrel_stack", "sack", "shelf_wall"], &["crate_stack", "barrel_stack", "sack", "chest", "grain_sacks", "crate", "barrel"], interior, 40.0, None);
+            add("servants", "servants", &["bunk_bed", "bunk_bed", "chest", "washbasin", "table_small", "candelabra"], &["bunk_bed", "footlocker", "washbasin", "coat_rack", "straw_mat", "stool", "chest"], interior, 34.0, Some(&[("bunk_bed", 3), ("double_bed", 0), ("wardrobe", 0)]));
+            add("armory", "armory", &["weapon_rack", "weapon_rack", "armor_stand", "armor_stand", "chest", "training_dummy"], &["weapon_rack_wall", "shield_display", "ammo_crates", "chest", "strongbox", "grindstone"], interior, 34.0, Some(&[("weapon_rack", 3), ("armor_stand", 3)]));
+            add("workshop", "workshop", &["workbench", "tool_rack"], &["sawhorse", "lumber_pile", "crate", "tool_peg_rack"], interior, 30.0, None);
+            add("bedroom", "bedroom", &["double_bed", "wardrobe", "night_table", "chest", "rug_blue", "dresser", "candelabra"], &["standing_mirror", "night_table", "armchair", "candle", "bathtub", "bear_pelt", "folding_screen"], interior, 34.0, Some(&[("bed", 0)]));
         }
         _ => {
             add("hall", "dining", &["fireplace", "candelabra"], &["table_small", "chair", "candelabra", "chandelier"], interior, 25.0, None);
@@ -131,13 +173,23 @@ pub(crate) fn design_prop_plans_json(design: &Design, rooms: &[RoomPlan], includ
     }
     for room in rooms {
         if text::test(re!(r"^bedroom-\d+$", "u"), &room.zone_id) {
-            add(&room.zone_id, "bedroom", &["bed", "chest"], &["bed", "chest", "night_table", "wardrobe", "candle"], interior, 26.0, None);
+            // Спальни большого дома — со своим светом (2026-12-07).
+            let require: &[&str] = if has("dining") { &["bed", "chest", "candelabra"] } else { &["bed", "chest"] };
+            add(&room.zone_id, "bedroom", require, &["bed", "chest", "night_table", "wardrobe", "candle"], interior, 26.0, None);
+        }
+        if text::test(re!(r"^store-\d+$", "u"), &room.zone_id) {
+            add(&room.zone_id, "store", &["sack", "crate_stack"], &["sack", "grain_sacks", "crate", "barrel", "crate_stack"], interior, 26.0, None);
+        }
+        if text::test(re!(r"^barracks-\d+$", "u"), &room.zone_id) {
+            add(&room.zone_id, "barracks", &["barracks_bed", "barracks_bed", "footlocker"], &["barracks_bed", "footlocker", "washbasin"], interior, 28.0, Some(&[("bunk_bed", 0), ("bed", 0), ("barracks_bed", 5)]));
         }
         if text::test(re!(r"^guest-\d+$", "u"), &room.zone_id) {
             add(&room.zone_id, "bedroom", &["bed", "night_table"], &["bed", "chest", "night_table", "washbasin", "candle"], interior, 26.0, None);
         }
     }
-    add("study", if design.arcane { "laboratory" } else { "study" }, &["chair"], &["bookshelf", "chest", "candle", "rug"], interior, 24.0, None);
+    if !has("dining") {
+        add("study", if design.arcane { "laboratory" } else { "study" }, &["chair"], &["bookshelf", "chest", "candle", "rug"], interior, 24.0, None);
+    }
     add("corridor", "corridor", &["lantern_wall"], &["lantern_wall", "banner", "chest"], interior, 6.0, None);
     add("courtyard", "courtyard", &["well", "cart"], &["well", "cart", "woodpile", "bush", "tree_oak", "tree_birch"], "yard", 14.0, None);
     let yard_require: &[&str] = match design.climate {
@@ -148,7 +200,7 @@ pub(crate) fn design_prop_plans_json(design: &Design, rooms: &[RoomPlan], includ
     let yard_by_use: &[&str] = match design.use_ {
         "tavern" => &["hitching_post", "water_trough"],
         "dwelling" => &["garden_bed"],
-        "manor" => &["flower_bed"],
+        "manor" => &["flower_bed", "well"],
         _ => &[],
     };
     let mut require: Vec<&str> = yard_require.to_vec();
@@ -170,6 +222,15 @@ pub(crate) fn design_prop_plans_json(design: &Design, rooms: &[RoomPlan], includ
     }
     if let Some(armory) = plans.iter_mut().find(|plan| plan["zoneId"] == "armory") {
         js::assign(armory, json!({ "extraThemes": ["barracks"] }));
+    }
+    // Комнаты большого дома без профиля назначения берут вещи своих тем.
+    for (zone_id, themes) in [("hall", json!(["hall", "study", "bedroom"])), ("salon", json!(["hall", "study", "bedroom"])), ("servants", json!(["barracks", "bedroom"]))] {
+        if !has("dining") {
+            break;
+        }
+        if let Some(plan) = plans.iter_mut().find(|plan| plan["zoneId"] == zone_id) {
+            js::assign(plan, json!({ "extraThemes": themes }));
+        }
     }
     plans
 }
