@@ -145,6 +145,44 @@ test('предложение и вопрос о своём решении — р
   assert.doesNotMatch(String(nobody.narration), ARES_STANCE, 'без адресата позиция Ареса не звучит')
 })
 
+// 6 декабря 2026: обращение по имени в общей строке — разговор с названным,
+// а не свободное действие, переход отряда или «Кому это?».
+test('обращение по имени — разговор с названным, без перехода и переспроса', { timeout: runnerTimeout(180_000) }, async (t) => {
+  const { narrate, journal } = await setup(t, 'IPR-ADDRESS')
+  for (const [action, who, stance] of [
+    ['Ивара, а если вы выделите нам людей хотя бы на неделю?', /^Маршал Ивара Тейн/u, IVARA_GARRISON],
+    ['Мастер Орен, а если мы возьмём журнал похода на пару дней?', /^Орен Фаль/u, OREN_ARCHIVE],
+    ['Согласны ли вы назвать нам доносчика, Мира?', /^Мира Венн/u, MIRA_INFORMANT],
+    ['Предлагаю Мире поехать в Редстоуновку вместе', /^Мира Венн/u, /въезжать вместе — плохая мысль/u],
+    ['Орен, подтвердите ли вы это перед королём?', /^Орен Фаль/u, /Перед королём я повторю/u],
+    ['Спрашиваю Ивару, договаривались ли с драконом раньше', /^Маршал Ивара Тейн/u, null],
+  ]) {
+    const body = await narrate(action)
+    const text = String(body.narration)
+    assert.equal(body.action_kind, 'social', `${action}: ${text.slice(0, 200)}`)
+    assert.match(text, who, action)
+    if (stance) assert.match(text, stance, action)
+    assert.doesNotMatch(text, GENERAL_QUESTION, action)
+    assert.ok(!(body.mechanics ?? []).some((event) => event.event_type === 'SceneAdvanced'), `${action}: переход отряда`)
+    assert.equal(body.authoritative_state?.scene?.location ?? 'Штормберг', 'Штормберг', action)
+  }
+  // Повтор с тем же ключом — прежний ход, без второй записи.
+  const before = (await journal()).length
+  const again = await narrate('Ивара, вас устроит, если Саргат уйдёт с равнин без боя?', { idempotency_key: 'ipr-address-idem' })
+  assert.match(String(again.narration), /мир с драконом — решение короля/u)
+  const after = (await journal()).length
+  const replay = await narrate('Ивара, вас устроит, если Саргат уйдёт с равнин без боя?', { idempotency_key: 'ipr-address-idem' })
+  assert.equal(replay.narration, again.narration)
+  assert.equal((await journal()).length, after)
+  assert.ok(after > before)
+  // Действие с собеседником-объектом — не разговор; отсутствующему — честный ответ.
+  const blow = await narrate('Бью Ивару')
+  assert.notEqual(blow.action_kind, 'social', String(blow.narration))
+  const absent = await narrate('Ларс, а если вы дадите нам лодку?')
+  assert.match(String(absent.narration), /^Того, кого вы назвали, рядом нет\. Здесь можно поговорить: /u, String(absent.narration))
+  assert.equal(absent.action_kind, 'answer')
+})
+
 test('воспоминание читает только известное и ничего не открывает', { timeout: runnerTimeout(180_000) }, async (t) => {
   const { narrate, ask, journal } = await setup(t, 'IPR-RECALL')
   const before = (await journal()).length

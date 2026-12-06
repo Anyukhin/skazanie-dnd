@@ -627,6 +627,39 @@ pub fn named_over_role(intent: &Value, message: &str, visible_state: &Value) -> 
     }
 }
 
+/// Обращение к тому, кого рядом нет (6 декабря 2026): «Спрашиваю Ларса,
+/// устроит ли его…», «Ларс, а если вы дадите нам лодку?» — разговор, на
+/// который честный ответ «того, кого вы назвали, рядом нет» (или где он, если
+/// отряд его знает), а не переспрос о цели действия и не «кому это?».
+/// Поля намерения поверх разбора; `None` — заявка не такая. Разбор намерения
+/// этого не читает (`sk_story::intent_parser::absent_addressee`).
+pub fn absent_addressee_intent(input: &ReadingInput<'_>, intent: &Value) -> Option<Value> {
+    if input.structured || input.explicit_npc || input.authored_speech || input.original_combat() {
+        return None;
+    }
+    let kind = intent_kind(intent);
+    if !["improvised_action", "unknown", "explore", "social"].contains(&kind.as_str()) || js::truthy(intent.get("free_action_kind")) || js::is_true(intent.get("roleplay_speech")) {
+        return None;
+    }
+    let name = sk_story::intent_parser::absent_addressee(input.message, Some(input.visible_state))?;
+    let absent_ids = sk_rules::scene_view::named_absent_ids(&name, input.visible_state);
+    // Разбор мог взять названного знакомого целью («Ларс, …» при Ларсе в
+    // Митглайде); другая цель — заявка не к отсутствующему.
+    let targets = intent.get("targets").and_then(Value::as_array).cloned().unwrap_or_default();
+    if !targets.iter().all(|target| absent_ids.contains(&js::string(Some(target)))) {
+        return None;
+    }
+    let known = match absent_ids.as_slice() {
+        [id] => input.visible_state.get("social").and_then(|social| social.get("npcs")).and_then(Value::as_array).and_then(|npcs| npcs.iter().find(|npc| js::string(npc.get("id")) == *id)).cloned(),
+        _ => None,
+    };
+    let absent = match &known {
+        Some(npc) if js::truthy(npc.get("location")) => serde_json::json!({ "name": js::s(npc.get("name")), "reason": "elsewhere", "location": js::s(npc.get("location")) }),
+        _ => serde_json::json!({ "name": name, "reason": "not_here" }),
+    };
+    Some(serde_json::json!({ "intent": "social", "targets": [], "mentioned_entities": [], "missing_information": ["npc_id"], "requires_clarification": true, "absent_npc": absent }))
+}
+
 /// Чем кончилось прочтение обещания.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PromiseReading {

@@ -451,6 +451,17 @@ fn names_for(actor: &Value) -> Vec<String> {
     unique.into_iter().collect()
 }
 
+/// Слова составного имени, кроме последнего (оно — в [`names_for`]): звание или
+/// первое имя и середина. Одно слово — не составное имя.
+fn name_words(name: &str) -> Vec<String> {
+    let tokens = word_tokens(name);
+    if tokens.len() < 2 {
+        return Vec::new();
+    }
+    let middle = tokens[1..tokens.len() - 1].iter().filter(|word| utf16_len(word) >= 3 && !is_digits(word)).cloned();
+    std::iter::once(tokens[0].clone()).chain(middle).collect()
+}
+
 fn is_digits(value: &str) -> bool {
     !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit())
 }
@@ -572,7 +583,10 @@ fn resolve_present<'a>(message: &str, state: Option<&'a Value>) -> Vec<&'a Value
                 .filter(|value| js::truthy(*value))
                 .map(js::s)
                 .collect();
-            let first_names: Vec<String> = full_names.iter().map(|name| word_tokens(name)).filter(|words| words.len() > 1).map(|words| words[0].clone()).collect();
+            // Отдельное слово составного имени: первое («Король», «Орен») и
+            // среднее — само имя между званием и фамилией («Маршал Ивара
+            // Тейн» — «Ивару», 6 декабря 2026). Последнее уже в `proper_names`.
+            let first_names: Vec<String> = full_names.iter().flat_map(|name| name_words(name)).collect();
             let score = if full_names.iter().any(|name| mentions_name(&lower, name)) {
                 3.0
             } else if proper_names.iter().any(|name| mentions_name(&lower, name)) {
@@ -651,20 +665,23 @@ fn direct_address_pattern() -> &'static Regex {
     jre!(r#"^([\p{L}\p{M} «»"“”-]{2,80})[:,]\s*(\S[\s\S]*)"#, "iu")
 }
 
-fn directly_addressed_actors<'a>(message: &str, state: Option<&'a Value>) -> Vec<&'a Value> {
-    // Прозвище в кавычках — часть обращения: «Силас «Кривой», вы сказали…».
-    let Some(address) = text::capture(direct_address_pattern(), message, 1) else {
-        return Vec::new();
-    };
-    let address = text::trim(&text::replace_all(jre!(r"\s+", "gu"), &text::replace_all(jre!(r#"[«»"“”]"#, "gu"), &address, " "), " ")).to_string();
-    if address.is_empty() {
-        return Vec::new();
-    }
-    let honorific = honorific_addressed_actors(&address, state);
+/// Вежливое слово перед именем в обращении: «Мастер Орен», «госпожа Венн».
+fn address_honorific() -> &'static Regex {
+    jre!(r"^(?:мастер\p{L}*|господин\p{L}*|госпож\p{L}*|судар\p{L}*|сэр|леди|мэтр|милорд|миледи|почтенн\p{L}*|уважаем\p{L}*|добр\p{L}*|дорог\p{L}*)$", "iu")
+}
+
+/// Обращение (без кавычек и лишних пробелов) называет присутствующего:
+/// именем или должностью целиком, первым словом имени, а без вежливого
+/// слова впереди — и любым отрезком имени подряд («Ивара», «Ивара Тейн»).
+fn actors_named_by_address<'a>(address: &str, state: Option<&'a Value>) -> Vec<&'a Value> {
+    let honorific = honorific_addressed_actors(address, state);
     if !honorific.is_empty() {
         return honorific;
     }
-    let words = word_tokens(&address);
+    let words = word_tokens(address);
+    let bare: Vec<String> = words.iter().skip_while(|word| text::test(address_honorific(), word)).cloned().collect();
+    let bare = if bare.is_empty() { words.clone() } else { bare };
+    let same = |tokens: &[String], words: &[String]| tokens.len() == words.len() && tokens.iter().zip(words).all(|(token, word)| same_name_token(token, word));
     present_social_actors(state)
         .into_iter()
         .filter(|actor| {
@@ -672,18 +689,145 @@ fn directly_addressed_actors<'a>(message: &str, state: Option<&'a Value>) -> Vec
             if let Some(first) = word_tokens(&js::s(actor.get("name"))).into_iter().next() {
                 names.push(first);
             }
-            names.iter().filter(|name| !name.is_empty()).any(|name| {
+            let whole = names.iter().filter(|name| !name.is_empty()).any(|name| {
                 let tokens = word_tokens(name);
-                tokens.len() == words.len() && tokens.iter().zip(&words).all(|(token, word)| same_name_token(token, word))
-            })
+                same(&tokens, &words) || same(&tokens, &bare)
+            });
+            // Отрезок собственного имени — не должности: «Штормберг» из
+            // «командующая гарнизоном Штормберга» собеседника не называет.
+            whole
+                || (!bare.is_empty()
+                    && bare.iter().all(|word| utf16_len(word) >= 3)
+                    && trimmed(human_values(actor)).iter().any(|name| word_tokens(name).windows(bare.len()).any(|window| same(window, &bare))))
         })
         .collect()
+}
+
+/// Обращение без кавычек и лишних пробелов.
+fn clean_address(address: &str) -> String {
+    text::trim(&text::replace_all(jre!(r"\s+", "gu"), &text::replace_all(jre!(r#"[«»"“”]"#, "gu"), address, " "), " ")).to_string()
+}
+
+/// Обращение в конце реплики: «Согласны ли вы назвать нам доносчика, Мира?» —
+/// `(обращение, реплика без него)`. Только у вопроса или реплики на «вы/ты»:
+/// «Отдаю меч, Арес.» — не обращение, а поступок.
+fn trailing_address(message: &str) -> Option<(String, String)> {
+    let pattern = jre!(r#"^([\s\S]*?[^\s,])\s*,\s*([\p{L}\p{M} «»"“”-]{2,60}?)\s*([?!.…]*)\s*$"#, "u");
+    let head = text::capture(pattern, message, 1)?;
+    let address = clean_address(&text::capture(pattern, message, 2)?);
+    let ending = text::capture(pattern, message, 3).unwrap_or_default();
+    let words = word_tokens(&address);
+    if words.is_empty() || words.len() > 3 || !(ending.contains('?') || text::test(second_person(), &head)) {
+        return None;
+    }
+    Some((address, format!("{head}{ending}")))
+}
+
+/// Прямое обращение к присутствующему — в начале реплики («Ивара, а если…»,
+/// «Мастер Орен, …») или в конце («…, Мира?»): кого назвали и слова реплики.
+fn directly_addressed<'a>(message: &str, state: Option<&'a Value>) -> (Vec<&'a Value>, String) {
+    // Прозвище в кавычках — часть обращения: «Силас «Кривой», вы сказали…».
+    if let Some(address) = text::capture(direct_address_pattern(), message, 1) {
+        let address = clean_address(&address);
+        if !address.is_empty() {
+            let actors = actors_named_by_address(&address, state);
+            if !actors.is_empty() {
+                return (actors, text::capture(direct_address_pattern(), message, 2).unwrap_or_default());
+            }
+        }
+    }
+    match trailing_address(message) {
+        Some((address, utterance)) => (actors_named_by_address(&address, state), utterance),
+        None => (Vec::new(), String::new()),
+    }
+}
+
+fn directly_addressed_actors<'a>(message: &str, state: Option<&'a Value>) -> Vec<&'a Value> {
+    directly_addressed(message, state).0
 }
 
 /// Начало косвенной речи к собеседнику: «спрашиваю Ареса, …», «предлагаю
 /// Аресу …», «уточняю у маршала Ивары, …».
 fn indirect_address_opening() -> &'static Regex {
     jre!(r"^(?:я\s+|мы\s+)?(?:спрашиваю|спрашиваем|спрошу|спросим|переспрашиваю|расспрашиваю|расспрашиваем|предлагаю|предлагаем|уточняю|уточняем|интересуюсь|интересуемся|узна(?:ю|ём|ем)|задаю\s+вопрос|обращаюсь|обращаемся)(?:\s+(?:у|к))?\s+(?=\p{L})", "iu")
+}
+
+/// Предложение собеседнику или вопрос о его будущем решении, согласии:
+/// «устроит ли вас», «согласны ли вы», «готовы ли вы», «подтвердите ли»,
+/// «дадите ли», «а если мы…», «предлагаю перемирие». Не вопрос о прошлом и не
+/// о сведениях: «знаете ли», «помните ли», «можете ли рассказать» сюда не
+/// входят. Текст — без прямой
+/// речи в кавычках, если её надо исключить (`sk_agents` `proposes_future`).
+pub fn proposal_words(text_value: &str) -> bool {
+    text::test(
+        jre!(
+            r"(?<![\p{L}\p{M}])(?:устро(?:ит|ят|ило|ит\s+ли)|согла(?:сит\p{L}*|сен|сна|сны|шает\p{L}*|шаешь\p{L}*)|прим(?:ет|ете|ешь|ут)|позвол(?:ит|ите|ишь)|разреш(?:ит|ите|ишь)|одобр(?:ит|ите|ишь|яет\p{L}*)|пойд(?:ёт|ет|ёте|ете|ёшь|ешь)\s+на|готов[ыа]?\s+(?:ли|на|к|пойти|принять|отпустить|заплатить)|(?:вы|ты|он|она)\s+(?:не\s+)?готов[ыа]?|подтверд(?:ите|ишь)|(?:вы|ты|он|она)\s+не\s+против|(?!(?:зна|помн|вид|слыш|понима|чувству|счита|дума|вер|мож|скаж|расскаж|подскаж|объясн|опиш|ответ)\p{L}*\s)\p{L}{2,}(?:ите|ете|ёте|ишь|ешь|ёшь)\s+ли|(?:а|что)\s+если|предлага(?:ю|ем)|ваше\s+решение|тво[её]\s+решение)(?![\p{L}\p{M}])",
+            "iu"
+        ),
+        text_value,
+    )
+}
+
+/// Имена героев отряда (слова имён в нижнем регистре).
+fn hero_name_words(state: Option<&Value>) -> Vec<String> {
+    array(prop(state, "players")).iter().flat_map(|hero| trimmed(vec![hero.get("character"), hero.get("name")])).flat_map(|name| word_tokens(&name)).filter(|word| utf16_len(word) >= 3).collect()
+}
+
+/// Слово с заглавной в начале обращения, которое не имя: «Хорошо, а если…»,
+/// «Слушайте, вы…», «Боги, …».
+fn address_interjection() -> &'static Regex {
+    jre!(r"^(?:хорошо|ладно|итак|значит|кстати|слушай\p{L}*|послушай\p{L}*|смотри\p{L}*|погоди\p{L}*|подожди\p{L}*|постой\p{L}*|стоп|отлично|понятно|ясно|ну|да|нет|эй|ой|ох|ах|господа|друзья|ребята|братья|сёстры|сестры|боги|люди|народ|прости\p{L}*|извини\p{L}*|скажи\p{L}*|честно|короче|видишь|видите|знаешь|знаете|однако|впрочем|наконец|возможно|может|пожалуй|конечно|верно|правда|допустим|предположим|представь\p{L}*|тогда|теперь|сейчас|ок|окей|спасибо|благодарю|здравствуй\p{L}*|привет|приветствую|прошу|пожалуйста|увы|жаль|сначала|потом|вот|так)$", "iu")
+}
+
+/// Обращение к тому, кого рядом нет (6 декабря 2026): косвенная речь с
+/// именем с заглавной за глаголом («Спрашиваю Ларса, устроит ли…») или
+/// обращение одним именем в начале с предложением или вопросом на «вы/ты»
+/// («Ларс, а если вы дадите нам лодку?»). Имя не называет ни присутствующего
+/// собеседника, ни героя, ни кого-то ещё на виду. Возвращает названное слово.
+///
+/// Разбор намерения ([`parse_intent`]) его не зовёт: эталоны разбора записаны
+/// с JS, где такого слоя не было. Прочтение — в оркестраторе
+/// (`sk_orchestrator::request_reading::absent_addressee_intent`).
+pub fn absent_addressee(message: &str, state: Option<&Value>) -> Option<String> {
+    let message = normalized_str(message);
+    // Короткое имя героя в косвенном падеже («Ада» — «Аду») основой не
+    // сходится: имя без последней буквы в начале слова тоже его называет.
+    let names_hero = |word: &str| {
+        let word = text::lower(word);
+        hero_name_words(state).iter().any(|hero| {
+            let head: String = hero.chars().take(hero.chars().count().saturating_sub(1)).collect();
+            same_name_token(hero, &word) || (head.chars().count() >= 2 && word.starts_with(&head) && word.chars().count() <= hero.chars().count() + 2)
+        })
+    };
+    // Собеседник в другом месте назван, но рядом его нет — это и есть ответ.
+    let social_ids: Vec<String> = array(prop(prop(state, "social"), "npcs")).iter().chain(array(prop(state, "merchants"))).map(|actor| js::s(actor.get("id"))).collect();
+    let on_view = |word: &str| mentioned_actors(word, state).iter().any(|actor| !social_ids.contains(&js::s(actor.get("id"))));
+    let named_here = |word: &str| !resolve_present(word, state).is_empty() || on_view(word) || names_hero(word);
+    if let Some(opening) = indirect_address_opening().find(&message).ok().flatten() {
+        // «Обращаюсь к Мира Ветрокрыл (проводница): …» — досье прежнего
+        // клиента для выбранного собеседника; без него — прежний путь (эталоны
+        // оркестратора записаны с JS).
+        if text::test(jre!(r"^(?:я\s+|мы\s+)?обраща", "iu"), &message) {
+            return None;
+        }
+        let rest = &message[opening.end()..];
+        let word = text::capture(jre!(r"^(\p{Lu}\p{Ll}{2,})(?![\p{L}\p{M}])", "u"), rest, 1)?;
+        let said = rest[word.len()..].trim_start_matches(|ch: char| ch.is_whitespace() || matches!(ch, ',' | ':' | ';' | '—' | '–' | '-'));
+        // «Узнаю Ларса в толпе» — не вопрос ему.
+        let asks = said.contains('?') || proposal_words(said) || text::test(jre!(r"(?<![\p{L}\p{M}])(?:ли|что|кто|где|когда|как|почему|зачем|куда|откуда|сколько|чей|чья|о|об|про)(?![\p{L}\p{M}])", "iu"), said);
+        return (asks && !named_here(&word)).then_some(word);
+    }
+    let address = clean_address(&text::capture(direct_address_pattern(), &message, 1)?);
+    let utterance = text::capture(direct_address_pattern(), &message, 2).unwrap_or_default();
+    let words: Vec<&str> = address.split(' ').collect();
+    let word = match words.as_slice() {
+        [word] => *word,
+        [honorific, word] if text::test(address_honorific(), honorific) => *word,
+        _ => return None,
+    };
+    let speaks = proposal_words(&utterance) || (utterance.trim_end().ends_with('?') && text::test(second_person(), &utterance));
+    let name_like = text::test(jre!(r"^\p{Lu}\p{Ll}{2,}$", "u"), word) && !text::test(address_interjection(), word);
+    (speaks && name_like && !named_here(word)).then(|| word.to_string())
 }
 
 /// Слово входит в имя, прозвище или должность собеседника.
@@ -735,11 +879,9 @@ pub fn direct_dialogue_speech(message: &str, visible_state: &Value, selected_npc
         text::capture(jre!(r"^(?: \([^\r\n]{1,240}?\))?:\s*(\S[\s\S]*)", "u"), after_name, 1)
     });
     let speech = legacy_speech.as_deref().unwrap_or(message);
-    if let Some(utterance) = text::capture(direct_address_pattern(), speech, 2) {
-        let targets = directly_addressed_actors(speech, Some(visible_state));
-        if let [npc] = targets.as_slice() {
-            return Some((js::s(npc.get("id")), utterance));
-        }
+    let (targets, utterance) = directly_addressed(speech, Some(visible_state));
+    if let [npc] = targets.as_slice() {
+        return Some((js::s(npc.get("id")), utterance));
     }
     legacy_speech.map(|utterance| (selected_npc_id.to_string(), utterance))
 }
