@@ -1981,18 +1981,41 @@ fn authored_free_dialogue_response(state: &Value, profile: &Value, hero_id: &str
 /// 4 декабря 2026): «Арес, устроит ли вас мир с драконом?» — ответ его словами,
 /// а не «не знаю, спроси маршала». Только без проверки: исход броска говорит
 /// своим путём. Сведений не раскрывает.
-fn authored_stance_response(state: &Value, profile: &Value, message: Option<&Value>, check: Option<&Value>) -> Option<Value> {
+///
+/// Только на предложение, вопрос о его решении или мнение
+/// ([`asks_own_decision`]): «вы договаривались с драконом?» — вопрос о прошлом,
+/// и позиция на него не отвечает (5 декабря). Уже сказанную позицию собеседник
+/// повторяет коротко (`again`), а не слово в слово; сказаны обе — звучит та,
+/// что звучала раньше.
+fn authored_stance_response(state: &Value, profile: &Value, hero_id: &str, message: Option<&Value>, check: Option<&Value>) -> Option<Value> {
     if check.is_some() {
         return None;
     }
     let npc_id = js::s(get(Some(profile), "id"));
     let asked = clean(message, 1_000);
+    if !asks_own_decision(&asked) {
+        return None;
+    }
     let stance = dialogue_stance_for(state, &npc_id, &asked)?;
+    let earlier = npc_earlier_replies(&social_state(state), profile, hero_id, true);
+    let unquoted = |line: &str| line.trim_start_matches(|ch: char| ch == '—' || ch == '–' || ch == '-' || ch.is_whitespace()).to_string();
+    let reply = unquoted(&stance.reply);
+    // Где реплика прозвучала последней: индекс в `earlier` (старые — раньше).
+    // Позиция звучит в ответе дословно, внутри ремарки: «{ремарка}: «{реплика}»».
+    let last_said = |line: &str| earlier.iter().rposition(|said| said.contains(line));
+    let line = match stance.again.as_deref().map(unquoted) {
+        Some(again) => match (last_said(&reply), last_said(&again)) {
+            (None, _) => reply,
+            (Some(_), None) => again,
+            (Some(full), Some(short)) if short < full => again,
+            _ => reply,
+        },
+        None => reply,
+    };
     let name = js::string(get(Some(profile), "name"));
-    let line = stance.reply.trim_start_matches(|ch: char| ch == '—' || ch == '–' || ch == '-' || ch.is_whitespace());
     let seed = format!("{npc_id}\u{0}{asked}\u{0}{}", stance.id);
     Some(json!({
-        "reply": npc_voices().voice_for(profile).spoken(Manner::Says, &name, &seed, line),
+        "reply": npc_voices().voice_for(profile).spoken(Manner::Says, &name, &seed, &line),
         "stance": "neutral",
         "confidence": 1,
         "disclosed_fact_ids": [],
@@ -2160,7 +2183,7 @@ impl NpcSocialController {
         let hero_id = js::string(Some(player_id));
         let leads = conversation_leads(state, &profile, message, Some(&social), &hero_id)?;
         let request = RespondInput { state: reply_state, hero_id, message, turn_id, check, just_seen };
-        let authored = authored_free_dialogue_response(state, &profile, &request.hero_id, &js::s(message)).or_else(|| authored_stance_response(state, &profile, message, check));
+        let authored = authored_free_dialogue_response(state, &profile, &request.hero_id, &js::s(message)).or_else(|| authored_stance_response(state, &profile, &request.hero_id, message, check));
         if let Some(authored) = authored {
             let mut out = normalized_result(&authored, &profile, state, &request.hero_id, message, turn_id, check, &leads, self.living_voice)?;
             out.insert("context_metadata".into(), context_metadata);

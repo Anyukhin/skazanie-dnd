@@ -59,7 +59,7 @@ fn ares_answers_a_truce_proposal_from_his_stance() {
     // Не о мире с драконом, не тот собеседник, не сценарий — позиции нет.
     assert!(dialogue_stance_for(&state, "astohan-ares", "Что было на Пепельной заставе?").is_none());
     assert!(dialogue_stance_for(&state, "astohan-ares", "Спрашиваю Миру о дороге в Митглайд").is_none(), "«Мира» — не «мир»");
-    assert!(dialogue_stance_for(&state, "astohan-ivara", "А если мы заключим с драконом договор?").is_none());
+    assert!(dialogue_stance_for(&state, "astohan-lars", "А если мы заключим с драконом договор?").is_none());
     assert!(dialogue_stance_for(&json!({}), "astohan-ares", "А если мы заключим с драконом договор?").is_none());
 }
 
@@ -86,4 +86,55 @@ fn a_broken_stance_stops_the_catalog() {
         raw["stances"]["astohan-ares"].as_array_mut().unwrap().push(first);
     });
     assert!(twice.contains("id позиции"), "{twice}");
+}
+
+/// Позиции маршала Ивары, архивиста Орена и Миры (5 декабря 2026): тема
+/// узнаёт сделку, о которой с ними договариваются по сюжету, и не путает
+/// одну позицию с другой.
+#[test]
+fn ivara_oren_and_mira_have_their_own_stances() {
+    let mut state = astohan();
+    state["social"]["npcs"].as_array_mut().unwrap().extend([
+        json!({ "id": "astohan-oren", "name": "Орен Фаль", "role": "хранитель Архива Сломанного Клыка", "location": "Штормберг", "available": true }),
+        json!({ "id": "astohan-mira", "name": "Мира Венн", "role": "посланница Редстоуновки", "location": "Штормберг", "available": true }),
+    ]);
+    for (npc, id, message) in [
+        ("astohan-ivara", "garrison", "согласится ли она выпустить гарнизон за стены ночью"),
+        ("astohan-ivara", "garrison", "Маршал, согласитесь ли вы дать нам два десятка лучников?"),
+        ("astohan-ivara", "truce", "Маршал, а если мы договоримся с драконом миром?"),
+        ("astohan-ivara", "truce", "Вас устроит, если Саргат уйдёт с равнин без боя?"),
+        ("astohan-oren", "archive-loan", "позволит ли он вынести летопись из архива"),
+        ("astohan-oren", "archive-loan", "А если мы возьмём журнал похода на пару дней?"),
+        ("astohan-oren", "testimony", "Согласитесь ли вы свидетельствовать перед королём?"),
+        ("astohan-oren", "found-document", "А если мы найдём пропавшую страницу и принесём её вам?"),
+        ("astohan-mira", "informant", "А если мы пообещаем не выдавать доносчика страже?"),
+        ("astohan-mira", "informant", "Предлагаю сделку: вы называете осведомителя, а мы бережём вашу деревню"),
+        ("astohan-mira", "together", "А если мы проводим вас до Редстоуновки?"),
+        ("astohan-mira", "together", "Предлагаю поехать в Редстоуновку вместе"),
+    ] {
+        let stance = dialogue_stance_for(&state, npc, message).unwrap_or_else(|| panic!("позиция: {npc}: {message}"));
+        assert_eq!(stance.id, id, "{npc}: {message}");
+        assert!(stance.again.as_deref().is_some_and(|again| !again.is_empty() && again != stance.reply), "{npc}.{id}: короткий повтор");
+    }
+    for (npc, message) in [
+        ("astohan-ivara", "Сколько у нас времени до нового налёта?"),
+        ("astohan-oren", "Что за знаки оставляет дракон?"),
+        ("astohan-oren", "А если мы заключим с драконом договор?"),
+        ("astohan-mira", "Что происходит в Редстоуновке?"),
+        ("astohan-mira", "Что если Редстоуновка приютит беженцев с заставы?"),
+    ] {
+        assert!(dialogue_stance_for(&state, npc, message).is_none(), "{npc}: {message}");
+    }
+}
+
+#[test]
+fn a_broken_stance_reprise_stops_the_catalog() {
+    let blank = broken(|raw| raw["stances"]["astohan-ivara"][0]["again"] = json!(""));
+    assert!(blank.contains("повтор позиции"), "{blank}");
+    let number = broken(|raw| raw["stances"]["astohan-ivara"][0]["again"] = json!(7));
+    assert!(number.contains("повтор позиции"), "{number}");
+    let same = broken(|raw| raw["stances"]["astohan-mira"][1]["again"] = raw["stances"]["astohan-mira"][1]["reply"].clone());
+    assert!(same.contains("совпадает с ответом"), "{same}");
+    // Без повтора позиция по-прежнему допустима.
+    assert_eq!(broken(|raw| { raw["stances"]["astohan-oren"][0].as_object_mut().unwrap().remove("again"); }), "");
 }
