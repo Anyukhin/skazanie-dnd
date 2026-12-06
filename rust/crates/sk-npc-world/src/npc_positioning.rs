@@ -944,6 +944,14 @@ pub fn plan_scene_npc_placement_events(state: &Value) -> Vec<Value> {
 
 /// Быстрая проверка горячего пути движения: полный план постов требует
 /// projection событий и нужен только при ожидающем authored-якоре.
+///
+/// Ждёт места и главный противник сценария по сиду (метка `scenario-boss`):
+/// огромному существу нужна площадь 3×3 из раскрытых свободных клеток, а при
+/// входе в логово отряд видит лишь пятачок у входа. Без повторного плана такой
+/// противник не вставал на карту ни при каком визите, и бой с ним получал
+/// отказ `AUTHORED_NPC_PLACEMENT_MISSING` (В1, пепельная чаша, сид 2). Метку
+/// ставит только сборщик сценария, поэтому авторские кампании и старые записи
+/// идут прежним путём.
 pub fn has_unplaced_anchored_npc(state: &Value) -> bool {
     let location_id = scene_location_id(state);
     if location_id.is_empty() {
@@ -955,10 +963,27 @@ pub fn has_unplaced_anchored_npc(state: &Value) -> bool {
         .filter(|placement| placement.get("location_id").and_then(Value::as_str) == Some(location_id.as_str()))
         .map(|placement| js::s(placement.get("npc_id")))
         .collect();
-    present_in(state, world.get("vitals"), social_npcs(state)).iter().any(|npc| {
-        !placed.contains(&js::s(npc.get("id")))
-            && array(npc.get("tags")).iter().any(|tag| js::s(Some(tag)).starts_with("anchor:"))
+    present_in(state, world.get("vitals"), social_npcs(state)).iter().any(|npc| !placed.contains(&js::s(npc.get("id"))) && waits_for_post(npc))
+}
+
+/// NPC, чей пост план повторяет на шаге и раскрытии клеток: с якорем (ждёт,
+/// пока откроют его предмет) или главный противник сценария по сиду (ждёт
+/// раскрытой площади под свой размер).
+fn waits_for_post(npc: &Value) -> bool {
+    array(npc.get("tags")).iter().any(|tag| {
+        let tag = js::s(Some(tag));
+        tag.starts_with("anchor:") || tag == "scenario-boss"
     })
+}
+
+/// Присутствующий в сцене NPC `npc_id` ждёт поста (см.
+/// [`has_unplaced_anchored_npc`]): раскрытие клеток сцены может его поставить.
+/// Исполнитель Режиссёра так открывает логово перед боем с главным противником.
+pub fn npc_waits_for_post(state: &Value, npc_id: &str) -> bool {
+    if npc_placement_for(state, &Value::String(npc_id.to_string()), None).is_some() {
+        return false;
+    }
+    present_scene_npcs(state).iter().any(|npc| js::s(npc.get("id")) == npc_id && waits_for_post(npc))
 }
 
 fn social_npc<'s>(state: &'s Value, npc_id: &str) -> Option<&'s Value> {

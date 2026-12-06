@@ -358,3 +358,46 @@ fn prototype_key_as_npc_id_behaves_like_js() {
     let world_for = with_world(&state, json!({ "placements": [{ "npc_id": "constructor", "location_id": "market", "x": 1, "y": 1 }], "vitals": { "constructor": { "hp": 3, "max_hp": 4 } } }));
     assert_eq!(npc_vital_for(&world_for, &json!("constructor")), json!({ "hp": 3, "max_hp": 4, "alive": true }));
 }
+
+/// Состояние «огромный NPC на рынке» с раскрытыми первыми `rows` рядами карты
+/// 9×7; `boss` ставит метку главного противника сценария по сиду.
+fn huge_npc_with_revealed_rows(rows: usize, boss: bool) -> Value {
+    let fixture = fixture();
+    let mut state = fixture.labelled("authored-huge").clone();
+    // Слой `revealed` — биты по клеткам ряд за рядом, младший бит первым.
+    let revealed = match rows {
+        2 => "//8DAAAAAAA=",
+        3 => "////BwAAAAA=",
+        _ => "/////////38=",
+    };
+    state["scene"]["map"]["layers"]["revealed"] = json!(revealed);
+    if boss {
+        state["social"]["npcs"][0]["tags"] = json!(["boss", "scenario-boss", "plant"]);
+    }
+    state
+}
+
+#[test]
+fn scenario_boss_without_room_waits_for_the_party_to_reveal_space() {
+    // Два раскрытых ряда: площади 3×3 нет, огромному существу встать негде.
+    let cramped = huge_npc_with_revealed_rows(2, true);
+    assert!(plan_scene_npc_placement_events(&cramped).is_empty(), "пост 3×3 в двух рядах не помещается");
+    assert!(has_unplaced_anchored_npc(&cramped), "главный противник ждёт места, план постов надо повторить");
+    // Обычный NPC без якоря и без метки ждать не заставляет: прежний путь.
+    assert!(!has_unplaced_anchored_npc(&huge_npc_with_revealed_rows(2, false)));
+
+    // Отряд открыл третий ряд — противник встаёт на раскрытую площадь целиком.
+    let opened = huge_npc_with_revealed_rows(3, true);
+    let planned = plan_scene_npc_placement_events(&opened);
+    assert_eq!(planned.len(), 1);
+    let placed = &planned[0];
+    assert_eq!(placed["event_type"], "NpcPlaced");
+    assert_eq!(placed["payload"]["footprint"]["size"], 3);
+    let (x, y) = (placed["payload"]["x"].as_i64().expect("x"), placed["payload"]["y"].as_i64().expect("y"));
+    assert_eq!(y, 0, "площадь 3×3 из трёх раскрытых рядов начинается с верхнего");
+    assert!((0..=6).contains(&x));
+
+    // Поставленный противник больше не ждёт: повторного плана на каждом шаге нет.
+    let world = apply_all(&opened["npc_world"], &planned);
+    assert!(!has_unplaced_anchored_npc(&with_world(&opened, world)));
+}

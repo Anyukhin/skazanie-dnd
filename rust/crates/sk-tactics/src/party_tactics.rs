@@ -1168,6 +1168,14 @@ fn same_coordinate(left: f64, right: f64) -> bool {
 /// `movementCandidateFor(state, actorId, targetId, itemId)`: шаг к цели до
 /// клетки, откуда удар достаёт, без ухода из-под угрозы вплотную.
 fn movement_candidate_for(tactics: &Tactics<'_>, actor_id: &str, target_id: &str, item_id: Option<&str>) -> Result<Option<Movement>, Halt> {
+    movement_candidate_within(tactics, actor_id, target_id, item_id, 0.0)
+}
+
+/// [`movement_candidate_for`] с запасом движения сверх оставшегося:
+/// `extra_feet > 0` — проверка «дойдёт ли герой после Рывка». Такой шаг не
+/// проверяется движком (сейчас на него не хватает движения): после Рывка
+/// планировщик выберет и проверит настоящий шаг заново.
+fn movement_candidate_within(tactics: &Tactics<'_>, actor_id: &str, target_id: &str, item_id: Option<&str>, extra_feet: f64) -> Result<Option<Movement>, Halt> {
     let state = tactics.state;
     let validation = tactics.validation_state()?;
     let actor = game::find_actor(validation, actor_id);
@@ -1179,11 +1187,31 @@ fn movement_candidate_for(tactics: &Tactics<'_>, actor_id: &str, target_id: &str
         // Союзник в узком проходе: путь сквозь фишки, затем свободный префикс.
         route = Some(free_path_prefix(validation, path_through_occupied_cells(actor_id, target_id, validation)?, actor_id, target_id)?);
     }
-    let route = route.unwrap_or_default();
+    let mut route = route.unwrap_or_default();
+    if route.is_empty() {
+        // К опорной клетке крупной цели может не быть входа вовсе: огромный
+        // великан занял комнату у стены целиком, опорная клетка — в углу. Тогда
+        // герой идёт к самой дешёвой свободной клетке вокруг тела, хоть за
+        // несколько ходов. Прежде он заканчивал ход, и бой с главным
+        // противником вставал (стенд В1, «Чаша Пепельного Сада», сид 2:
+        // слуги великана заняли выход из переулка, путь сквозь них стоит
+        // вдвое, герои стояли 30 раундов).
+        let occupied = occupied_positions(validation, Some(actor_id), true);
+        route = free_cells_around(validation, actor, target_id, &occupied)
+            .into_iter()
+            .filter_map(|cell| shortest_tactical_path(validation, actor_id, cell, PathOptions::default()).filter(|route| !route.is_empty()))
+            .map(|route| (movement_cost_of_path(validation, actor_id, &route, None), route))
+            .fold(None, |best: Option<(f64, Vec<Point>)>, (cost, route)| match best {
+                Some((known, _)) if known <= cost => best,
+                _ => Some((cost, route)),
+            })
+            .map(|(_, route)| route)
+            .unwrap_or_default();
+    }
     if route.is_empty() {
         return Ok(None);
     }
-    let budget = movement_remaining(validation, actor_id);
+    let budget = movement_remaining(validation, actor_id) + extra_feet;
     let conditions = condition_ids(state, actor_id)?;
     let protected_movement = ["disengaged", "invisible", "zephyr-strike"].iter().any(|id| has(&conditions, id));
     // Дальность скрытого оружия неизвестна: видимый враг вплотную с реакцией
@@ -1234,7 +1262,7 @@ fn movement_candidate_for(tactics: &Tactics<'_>, actor_id: &str, target_id: &str
     }
     let Some(chosen) = chosen else { return Ok(None) };
     let command = json!({ "command_type": "MoveActor", "actor_id": actor_id, "to": point_json(chosen), "server_authoritative": true });
-    if !tactics.validates(actor_id, &command) {
+    if extra_feet <= 0.0 && !tactics.validates(actor_id, &command) {
         return Ok(None);
     }
     Ok(Some(Movement { command }))
@@ -1244,13 +1272,12 @@ fn footprint_body_occupied(actor: &Value, at: Point, occupied: &KeySet) -> bool 
     footprint_cells_for(Some(actor), Some(&point_json(at))).iter().any(|cell| occupied.contains(&key(cell.x as f64, cell.y as f64)))
 }
 
-/// `attackCellNearTarget`: ближайшая по цене пути свободная клетка вокруг цели,
-/// с которой прогноз удара достаёт, в пределах оставшегося движения.
-fn attack_cell_near_target(validation: &Value, actor_id: &str, target_id: &str, item_id: Option<&str>, budget: f64, occupied: &KeySet) -> Result<Option<Point>, Halt> {
-    let actor = game::find_actor(validation, actor_id);
+/// Свободные клетки вплотную к телу цели, на которые встаёт площадь героя:
+/// не заняты фишками и не заходят в само тело. Порядок — обход тела.
+fn free_cells_around(validation: &Value, actor: &Value, target_id: &str, occupied: &KeySet) -> Vec<Point> {
     let target = game::find_actor(validation, target_id);
     let target_at = actor_point(validation, target_id);
-    let (Some(actor), Some(target), Some(target_at)) = (actor, target, target_at) else { return Ok(None) };
+    let (Some(target), Some(target_at)) = (target, target_at) else { return Vec::new() };
     let body: Vec<(i64, i64)> = footprint_cells_for(Some(target), Some(&point_json(target_at))).into_iter().map(|cell| (cell.x, cell.y)).collect();
     let mut ring: IndexMap<(i64, i64), ()> = IndexMap::new();
     for (x, y) in &body {
@@ -1263,14 +1290,19 @@ fn attack_cell_near_target(validation: &Value, actor_id: &str, target_id: &str, 
             }
         }
     }
+    ring.into_keys()
+        .map(|(x, y)| Point::new(x as f64, y as f64))
+        .filter(|cell| !footprint_cells_for(Some(actor), Some(&point_json(*cell))).iter().any(|part| occupied.contains(&key(part.x as f64, part.y as f64)) || body.contains(&(part.x, part.y))))
+        .collect()
+}
+
+/// `attackCellNearTarget`: ближайшая по цене пути свободная клетка вокруг цели,
+/// с которой прогноз удара достаёт, в пределах оставшегося движения.
+fn attack_cell_near_target(validation: &Value, actor_id: &str, target_id: &str, item_id: Option<&str>, budget: f64, occupied: &KeySet) -> Result<Option<Point>, Halt> {
+    let Some(actor) = game::find_actor(validation, actor_id) else { return Ok(None) };
     let mut best: Option<(Point, f64)> = None;
     let mut attack_state: Option<Value> = None;
-    for (x, y) in ring.into_keys() {
-        let cell = Point::new(x as f64, y as f64);
-        let blocked = footprint_cells_for(Some(actor), Some(&point_json(cell))).iter().any(|part| occupied.contains(&key(part.x as f64, part.y as f64)) || body.contains(&(part.x, part.y)));
-        if blocked {
-            continue;
-        }
+    for cell in free_cells_around(validation, actor, target_id, occupied) {
         let Some(route) = shortest_tactical_path(validation, actor_id, cell, PathOptions::default()).filter(|route| !route.is_empty()) else { continue };
         let cost = movement_cost_of_path(validation, actor_id, &route, None);
         if cost > budget || best.is_some_and(|(_, known)| cost >= known) {
@@ -1617,9 +1649,13 @@ fn add_action_candidates(candidates: &mut Candidates<'_, '_>, actor: &Value) -> 
             continue;
         }
         if id == "dash" {
+            // Рывок — и когда одного движения не хватает ни на шаг к врагу
+            // (путь сквозь союзников и жителей стоит вдвое), а с Рывком
+            // хватает.
+            let dash_feet = effective_speed_feet(state, actor, &actor_id) as f64;
             let mut reachable = false;
             for enemy in &enemies {
-                if movement_candidate_for(tactics, &actor_id, &combat_id(enemy), None)?.is_some() {
+                if movement_candidate_within(tactics, &actor_id, &combat_id(enemy), None, dash_feet)?.is_some() {
                     reachable = true;
                     break;
                 }
@@ -1786,7 +1822,10 @@ pub fn plan_hero_combat_command(state: &Value, actor_id: &str) -> Result<CombatS
     let enemies = enemies_for_tactics(state)?;
     let ranked = sorted(enemies, |left, right| or_else(combat_distance(state, &actor_id, &combat_id(left)) - combat_distance(state, &actor_id, &combat_id(right)), || compare_text(&combat_id(left), &combat_id(right))));
     if let Some(target) = ranked.first() {
-        if !js::is_false(get(economy, "action")) {
+        // После Рывка действие потрачено, а прибавка движения — ради сближения:
+        // без неё герой, взявший Рывок, так и заканчивал ход на месте.
+        let dashed = js::number(get(economy, "movement_bonus")) > 0.0;
+        if !js::is_false(get(economy, "action")) || dashed {
             if let Some(movement) = movement_candidate_for(&tactics, &actor_id, &combat_id(target), None)? {
                 return Ok(CombatStep { command: movement.command, reason: format!("Сблизиться с {} по доступному маршруту", combat_id(target)) });
             }

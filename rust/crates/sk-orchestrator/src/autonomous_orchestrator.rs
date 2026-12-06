@@ -848,6 +848,26 @@ fn exploration_cells(state: &Value) -> Vec<Value> {
     cells.into_iter().map(|cell| json!({ "x": js::num(js::number(get(Some(cell), "x"))), "y": js::num(js::number(get(Some(cell), "y"))) })).collect()
 }
 
+/// Нераскрытые клетки сцены для боя с NPC, который ждёт поста: ближние к
+/// отряду первыми, не больше ста (предел `RevealArea`). Логово открывается
+/// от того места, где стоит отряд, — иначе противник встал бы в полосе у
+/// дальнего края карты, отрезанной от героев нераскрытыми клетками.
+fn reveal_cells_near_party(state: &Value) -> Vec<Value> {
+    let party: Vec<(i64, i64)> = list(state.get("players"))
+        .iter()
+        .filter_map(|player| game::actor_position(state, &js::string(player.get("id"))))
+        .map(|point| (point.x, point.y))
+        .collect();
+    let mut cells = exploration_cells(state);
+    let distance = |cell: &Value| -> i64 {
+        let (x, y) = (js::number(cell.get("x")) as i64, js::number(cell.get("y")) as i64);
+        party.iter().map(|&(px, py)| (x - px).abs().max((y - py).abs())).min().unwrap_or(0)
+    };
+    cells.sort_by_key(|cell| distance(cell));
+    cells.truncate(100);
+    cells
+}
+
 /// `availableNpc(state, requestedId)`: собеседник, которого можно позвать
 /// сейчас, — по профилю на текущую минуту (расписание уводит NPC из
 /// локации), но возвращается **записанный** профиль.
@@ -1851,6 +1871,19 @@ impl AutonomousCampaignOrchestrator {
             }
         }
         if intent_type == "request_encounter" {
+            // Бой с NPC, который ещё ждёт поста (главный противник сценария по
+            // сиду: огромному существу не хватило раскрытой площади у входа в
+            // логово). Сначала Режиссёр открывает сцену — раскрытие ставит его
+            // на карту — отдельным коммитом: если места всё ещё нет, встреча
+            // получит прежний отказ, а открытое останется, и следующий запрос
+            // продолжит с него.
+            let npc_id = js::s(intent.get("npc_id"));
+            if !npc_id.is_empty() && sk_npc_world::npc_positioning::npc_waits_for_post(&state, &npc_id) {
+                let cells = reveal_cells_near_party(&state);
+                if !cells.is_empty() {
+                    setup_commands.push(json!({ "command_type": "RevealArea", "cells": cells }));
+                }
+            }
             let mut command = Map::new();
             command.insert("command_type".into(), str_value("CreateEncounter"));
             put(&mut command, "theme", intent.get("theme"));

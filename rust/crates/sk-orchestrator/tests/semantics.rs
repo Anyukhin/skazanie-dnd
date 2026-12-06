@@ -368,3 +368,58 @@ fn transition_skips_a_road_encounter_with_no_room_and_replays() {
     assert_eq!(replayed.state_version, after.state_version);
     assert_eq!(js::stringify(&replayed.state), js::stringify(&after.state), "replay без снимков сходится");
 }
+
+
+/// Рынок 9×7 из эталона постов NPC: раскрыты только два верхних ряда.
+fn market_with_two_revealed_rows() -> Value {
+    let fixture: Value = serde_json::from_str(include_str!("../../sk-npc-world/fixtures/npc-positioning.json")).expect("эталон постов");
+    let mut map = fixture["values"][0].clone();
+    assert_eq!(map["locationId"], json!("market"), "нулевое значение эталона — карта рынка");
+    // Биты клеток ряд за рядом, младший бит первым: ряды 0 и 1.
+    map["layers"]["revealed"] = json!("//8DAAAAAAA=");
+    map
+}
+
+/// Бой с главным противником сценария по сиду, которому при входе не хватило
+/// раскрытой площади (огромный холмовой великан, 3×3; стенд В1, «Чаша
+/// Пепельного Сада», сид 2 — отказ `AUTHORED_NPC_PLACEMENT_MISSING` на всех
+/// визитах в логово). Режиссёр сначала открывает сцену от отряда, раскрытие
+/// ставит противника, и встреча собирается в том же шаге. Повтор шага ничего
+/// не пишет, replay без снимков сходится.
+#[test]
+fn boss_fight_reveals_the_lair_until_the_huge_boss_has_room() {
+    let mut initial = campaign();
+    initial["scene"] = json!({ "title": "Рынок", "location": "Рынок", "location_id": "market", "objective": "Найти великана", "turn": 1, "map": market_with_two_revealed_rows() });
+    initial["mechanics"]["positions"]["hero"] = json!({ "x": 0, "y": 0 });
+    let sheet = sk_scenario::scenario_boss::boss_mechanics("hill-giant", 5, "deadly", &["держится впереди".to_string()]).expect("лист великана");
+    initial["social"]["npcs"] = json!([{
+        "id": "boss-valun", "name": "Валун", "role": "главный противник", "location": "Рынок", "location_id": "market",
+        "public_summary": "", "visibility": "gm_only", "reveal_on_presence": true, "available": true,
+        "tags": ["boss", "scenario-boss", "giant"],
+    }]);
+    initial["npc_world"] = json!({ "profiles": { "boss-valun": sheet } });
+    let initial = normalize_campaign_state(&initial).expect("состояние");
+    let (store, autonomy) = fixture(initial);
+    let before = autonomy.load("AUTONOMY-30").expect("до шага").state;
+    assert!(sk_npc_world::npc_positioning::npc_waits_for_post(&before, "boss-valun"), "в двух рядах великану не встать");
+
+    let intent = json!({ "type": "request_encounter", "npc_id": "boss-valun", "difficulty": "deadly", "theme": "wilderness" });
+    let key = json!("boss-fight-1");
+    let fight = json!("Ищем бой с главным врагом и его слугами");
+    let ran = block_on(autonomy.run_intent("AUTONOMY-30", Some(&intent), Some(&key), Some(&fight))).expect("бой, а не AUTHORED_NPC_PLACEMENT_MISSING");
+    let events: Vec<Value> = ran["results"].as_array().into_iter().flatten().flat_map(|result| result["events"].as_array().cloned().unwrap_or_default()).collect();
+    let kinds: Vec<&str> = events.iter().filter_map(|event| event["event_type"].as_str()).collect();
+    let revealed = kinds.iter().position(|kind| *kind == "AreaRevealed").expect("сцена открыта");
+    let placed = events.iter().position(|event| event["event_type"] == "NpcPlaced" && event["payload"]["npc_id"] == "boss-valun").expect("великан поставлен");
+    let created = kinds.iter().position(|kind| *kind == "EncounterCreated").expect("встреча собрана");
+    assert!(revealed < placed && placed < created, "{kinds:?}");
+    assert_eq!(events[placed]["payload"]["footprint"]["size"], json!(3));
+    let after = autonomy.load("AUTONOMY-30").expect("после шага");
+    assert_eq!(after.state["mechanics"]["combat"]["active"], json!(true), "бой начался");
+
+    let again = block_on(autonomy.run_intent("AUTONOMY-30", Some(&intent), Some(&key), Some(&fight))).expect("повтор");
+    assert_eq!(again["duplicate"], json!(true));
+    assert_eq!(autonomy.load("AUTONOMY-30").expect("после повтора").state_version, after.state_version);
+    let replayed = store.load("AUTONOMY-30", &sk_store::LoadOptions { use_snapshots: Some(false), ..Default::default() }).expect("replay");
+    assert_eq!(js::stringify(&replayed.state), js::stringify(&after.state), "replay без снимков сходится");
+}
