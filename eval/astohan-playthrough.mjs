@@ -102,10 +102,12 @@ const AUTHORED = TEMPLATE_ID === 'astohan-plains'
 // Сценарий неавторского мира собирается по сиду кампании (код, мир, герои):
 // с одним кодом все сиды костей шли бы по одному сюжету. Поэтому код
 // неавторского прогона несёт сид — разные сиды дают разные сюжеты, один сид
-// повторяет свой. Асстохан — с прежним кодом.
-const CODE = AUTHORED ? 'ASTOHAN-RUN' : `RUN-${SEED ?? 'NOSEED'}`
-if (!AUTHORED && (FINALE_COMBAT || DIRECT_ROUTE || flag('treaty'))) {
-  throw new Error('--finale-combat, --direct-route и --treaty есть только у Асстохана')
+// повторяет свой. Асстохан — с прежним кодом; `--code` задаёт код явно.
+const CODE = option('code', AUTHORED ? 'ASTOHAN-RUN' : `RUN-${SEED ?? 'NOSEED'}`)
+// `--direct-route` неавторского мира — прямо к логову по сценарию кампании
+// (подступ, логово) без глав и улик: быстрый разбор боя с главным противником.
+if (!AUTHORED && (FINALE_COMBAT || flag('treaty'))) {
+  throw new Error('--finale-combat и --treaty есть только у Асстохана')
 }
 const RULESET_ID = 'dnd_5e_2014'
 const LAIR = 'astohan-vulkanis-brazier'
@@ -1452,6 +1454,8 @@ function scenarioOutline(full) {
   if (!scenario) return null
   const places = new Map((full?.worldMap?.locations ?? []).map((location) => [location.id, location.name]))
   const npcs = new Map((full?.social?.npcs ?? []).map((npc) => [npc.id, npc.name]))
+  // Хранитель улики подступа живёт на месте своей линии: имя — из карточки того места.
+  for (const card of scenario.locations ?? []) for (const npc of card.npcs ?? []) if (!npcs.has(npc.id) && npc.name) npcs.set(npc.id, npc.name)
   const finale = (scenario.beats ?? []).find((beat) => beat.kind === 'finale')
   return {
     title: scenario.title ?? scenario.id,
@@ -1739,7 +1743,9 @@ async function playFinaleCombat() {
 }
 
 async function followDirectRoute() {
-  const waypoints = ['astohan-ash-watch', 'astohan-mittlayd', 'astohan-obsidian-pass', LAIR]
+  const plot = AUTHORED ? null : await generatedPlot()
+  if (!AUTHORED && !plot) throw new Error('--direct-route: у кампании нет сценария')
+  const waypoints = AUTHORED ? ['astohan-ash-watch', 'astohan-mittlayd', 'astohan-obsidian-pass', LAIR] : [...plot.route.filter((id) => id !== plot.lair), plot.lair]
   for (const target of waypoints) {
     stage('Дорога: ' + target)
     let state = await room()

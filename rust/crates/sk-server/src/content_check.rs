@@ -85,6 +85,12 @@ fn rule_packs() -> ContentResult<()> {
 fn scenario_skeletons() -> ContentResult<()> {
     use sk_scenario::scenario_builder::{build_generated_scenario_with, check_skeleton_catalog, skeleton_boss_monsters, skeleton_ids, BuildChoice, ScenarioBuildInput, WorldNpc, SKELETON_CATALOG_FILE};
     check_skeleton_catalog()?;
+    // Сломанный каталог миров называет своя проверка («миры»); сборку по
+    // мирам проверяем только на исправном каталоге, иначе та же ошибка
+    // повторилась бы под именем файла скелетов.
+    if sk_world_time::world_template_catalog::check_world_template_catalog().is_err() {
+        return Ok(());
+    }
     let worlds = sk_world_time::world_template_catalog::list_world_templates().map_err(|error| ContentError::new(SKELETON_CATALOG_FILE, error.message))?;
     for preview in worlds {
         let id = preview.get("id").cloned().unwrap_or(Value::Null);

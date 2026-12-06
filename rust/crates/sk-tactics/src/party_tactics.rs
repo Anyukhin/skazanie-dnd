@@ -25,7 +25,7 @@ use sk_core::{game, js, text, v8sort, MechanicsSupport};
 use sk_geometry::actor_footprint::{footprint_cells_for, footprint_distance_feet};
 use sk_geometry::Point;
 use sk_rules::areas::shape::spell_targets_at;
-use sk_rules::combat::weapons::{attack_profile_for, weapon_attack_profile_for, AttackOptions};
+use sk_rules::combat::weapons::{attack_profile_for, hero_ammunition_supply, item_attack_profile, weapon_attack_profile_for, AttackOptions};
 use sk_rules::context::Context;
 use sk_rules::geometry::movement::movement_for_actor;
 use sk_rules::geometry::terrain::movement_cost_of_path;
@@ -1304,7 +1304,8 @@ fn add_attack_candidates(candidates: &mut Candidates<'_, '_>, actor: &Value) -> 
     let item_id = equipped_weapon(Some(actor))?.map(|weapon| js::string(get(Some(weapon), "id")));
     let item_value = item_id.as_ref().map(|id| Value::String(id.clone()));
     let economy = economy_for(state, &actor_id);
-    for target in enemies {
+    let mut any_option = false;
+    for target in enemies.iter().copied() {
         let target_id = combat_id(target);
         let options = ForecastOptions { item_id: item_value.as_ref().filter(|id| js::truthy(Some(id))), ..ForecastOptions::default() };
         let forecast = attack_forecast(state, &actor_id, &target_id, options)?;
@@ -1319,11 +1320,92 @@ fn add_attack_candidates(candidates: &mut Candidates<'_, '_>, actor: &Value) -> 
         if js::truthy(reach) && tactics.validates(&actor_id, &attack) {
             let damage = max2(0.0, number_or(get(forecast.as_ref(), "average_damage"), 0.0));
             candidates.add(attack, 500.0 + damage * 30.0 * forecast_multiplier(forecast.as_ref()), format!("Атаковать {target_id} доступным оружием"), true);
+            any_option = true;
             continue;
         }
         if attack_available(economy) {
             if let Some(approach) = movement_candidate_for(tactics, &actor_id, &target_id, item_id.as_deref().filter(|id| !id.is_empty()))? {
                 candidates.add(approach.command, 260.0, format!("Подойти к {target_id}, чтобы атаковать"), true);
+                any_option = true;
+            }
+        }
+    }
+    if !any_option && attack_available(economy) {
+        add_ranged_fallback_candidates(candidates, actor, &enemies, item_id.as_deref())?;
+    }
+    Ok(())
+}
+
+/// Запасной выстрел или бросок: надетое оружие ни до кого не достаёт и
+/// подойти некуда (враг в устье прохода, единственную клетку рядом занимает
+/// лежащий союзник). Прежде герой лишь заканчивал ход, и бой вставал навсегда.
+/// Надетое метательное бросают сразу (`attack_mode` броска); оружие из мешка
+/// сначала берут в руки `ChangeWeapon` — по правилам это действие, бросок
+/// будет в следующий ход. Решение — по-прежнему за прогнозом и проверкой команды.
+fn add_ranged_fallback_candidates(candidates: &mut Candidates<'_, '_>, actor: &Value, enemies: &[&Value], equipped_id: Option<&str>) -> Result<(), Halt> {
+    let tactics = candidates.tactics;
+    let state = tactics.state;
+    let actor_id = candidates.actor_id.clone();
+    // (ид вещи, режим броска, если он не первый, надета ли).
+    let mut weapons: Vec<(String, Option<String>, bool)> = Vec::new();
+    for item in list(get(Some(actor), "inventory"))? {
+        let id = js::string(get(Some(item), "id"));
+        if id.is_empty() || get(Some(item), "type").and_then(Value::as_str) != Some("weapon") || quantity(item) <= 0.0 {
+            continue;
+        }
+        let equipped = Some(id.as_str()) == equipped_id;
+        let combat = get(Some(item), "combat");
+        let modes = list(get(combat, "modes"))?;
+        let ranged_mode = if modes.is_empty() {
+            (js::s(get(combat, "kind")) == "ranged").then_some(None)
+        } else {
+            modes.iter().position(|mode| js::s(get(Some(mode), "kind")) == "ranged").map(|index| (index > 0).then(|| js::string(get(Some(&modes[index]), "id"))))
+        };
+        match ranged_mode {
+            // Надетое оружие с дальним первым режимом уже проверено обычным ударом.
+            Some(None) if equipped => {}
+            Some(mode) => weapons.push((id, mode, equipped)),
+            None => {}
+        }
+    }
+    for target in enemies.iter().copied() {
+        let target_id = combat_id(target);
+        for (item_id, mode, equipped) in &weapons {
+            let item_value = Value::String(item_id.clone());
+            let mode_value = mode.as_ref().map(|mode| Value::String(mode.clone()));
+            let options = ForecastOptions { item_id: Some(&item_value), attack_mode: mode_value.as_ref(), ..ForecastOptions::default() };
+            let forecast = attack_forecast(state, &actor_id, &target_id, options)?;
+            let reach = get(forecast.as_ref(), "reachable").filter(|value| !value.is_null()).or_else(|| get(forecast.as_ref(), "in_range"));
+            if !js::truthy(reach) {
+                continue;
+            }
+            let damage = max2(0.0, number_or(get(forecast.as_ref(), "average_damage"), 0.0));
+            if *equipped {
+                let mut attack = Map::new();
+                attack.insert("command_type".into(), Value::String("MakeAttack".into()));
+                attack.insert("target_id".into(), Value::String(target_id.clone()));
+                attack.insert("item_id".into(), item_value.clone());
+                if let Some(mode) = mode_value.clone() {
+                    attack.insert("attack_mode".into(), mode);
+                }
+                let attack = command_with_target(&actor_id, Value::Object(attack));
+                if tactics.validates(&actor_id, &attack) {
+                    candidates.add(attack, 400.0 + damage * 30.0 * forecast_multiplier(forecast.as_ref()), format!("Бросить оружие в {target_id}: вплотную не подойти"), true);
+                }
+                continue;
+            }
+            // Лук без стрел брать в руки незачем: выстрел откажет `AMMUNITION_SPENT`.
+            let profile = item_attack_profile(state, Some(actor), Some(&item_value), AttackOptions { attack_mode: mode_value.as_ref(), ..AttackOptions::default() });
+            if profile.as_ref().is_some_and(|profile| js::truthy(profile.get("ammunition")))
+                && hero_ammunition_supply(Some(actor), profile.as_ref()).is_some_and(|supply| js::number(supply.get("shots_left")) <= 0.0)
+            {
+                continue;
+            }
+            // Из нескольких вещей берётся та, что по прогнозу бьёт сильнее
+            // (лук на 30 футах, а не кинжал с помехой дальней дистанции).
+            let swap =json!({ "command_type": "ChangeWeapon", "actor_id": actor_id, "item_id": item_id });
+            if tactics.validates(&actor_id, &swap) {
+                candidates.add(swap, 300.0 + damage * 3.0 * forecast_multiplier(forecast.as_ref()), format!("Взять оружие для броска или выстрела в {target_id}: вплотную не подойти"), true);
             }
         }
     }

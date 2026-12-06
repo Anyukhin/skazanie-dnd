@@ -562,7 +562,7 @@
       "status": 201,
       "body_norm": {
         "version": 1,
-        "state": "<sha256:ac2221f424847a5a50eb89c692e20f36648ca30308bc8981712f13478cdfe4c1:124627>",
+        "state": "<sha256:fff3c92e7f2541b71c21a9486874d166a81f5f10b90d8b0f71be82c51efde3d8:139990>",
         "updatedAt": "<time>",
         "user": {
           "id": "<uuid>",
