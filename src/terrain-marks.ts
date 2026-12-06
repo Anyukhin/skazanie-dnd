@@ -138,6 +138,35 @@ function drawScorch(context: BoardContext2D, cell: TerrainMarkCell, size: number
   }
 }
 
+/** Предмет карты «гарь»: пол, обугленный пожаром (`place_states` сервера). */
+export const SCORCH_PROP_ASSET = 'scorch_mark'
+
+/** Зерно пятна гари по месту предмета: рисунок не дрожит между кадрами. */
+export function scorchPropSeed(x: number, y: number) {
+  return terrainNoise(x * 31.7 + y * 17.3 + 5.1)
+}
+
+/** Во сколько раз пятно гари шире клетки при таком масштабе предмета. */
+export function scorchPropReach(scale: number) {
+  return .55 + .3 * Math.max(.5, Math.min(2, Number.isFinite(scale) ? scale : 1))
+}
+
+/**
+ * Пятно гари вокруг начала координат: та же сажа и пепел, что у следа
+ * заклинания, без жара. Штамп из атласа на каждой клетке читался наклейкой по
+ * сетке; мягкие пятна соседних клеток сливаются в сплошную подпалину.
+ */
+export function paintScorchBlot(context: BoardContext2D, size: number, seed: number, reach = 1) {
+  context.fillStyle = '#17110c'
+  for (const blot of blots(seed, 5, .8 * reach, .6 * reach, .5)) softDisc(context, blot.dx * size, blot.dy * size, blot.radius * size, blot.alpha)
+  context.fillStyle = '#8f8676'
+  for (let index = 0; index < 4; index += 1) {
+    context.globalAlpha = .34
+    disc(context, (terrainNoise(seed * 71 + index) - .5) * size * .8 * reach, (terrainNoise(seed * 43 + index * 2.3) - .5) * size * .8 * reach, size * .022)
+  }
+  context.globalAlpha = 1
+}
+
 function drawFrost(context: BoardContext2D, cell: TerrainMarkCell, size: number) {
   const cx = (cell.x + .5) * size, cy = (cell.y + .5) * size
   context.fillStyle = '#dff4ff'
