@@ -2001,6 +2001,28 @@ test('предмет двора отбрасывает тень длиннее, 
   assert.ok(outdoor <= 40 * render.PROP_OUTDOOR_SHADOW.cap + 1e-9)
 })
 
+test('край леса — массив крон с неровным срезом, а не тёмные квадраты', () => {
+  const build = (kind) => {
+    const map = createTacticalMap({ width: 6, height: 4, locationId: 'forest-edge', seed: 'edge', theme: 'forest' })
+    addZone(map, { id: 'glade', kind, material: 'grass', lightLevel: 'bright' })
+    for (let y = 0; y < 4; y += 1) for (let x = 0; x < 6; x += 1) setCell(map, x, y, { passable: x > 1, revealed: true, material: 'grass', zone: 'glade' })
+    const context = paintingContext()
+    render.drawFloorTiles(context, { map: decoded(map), palette: render.DEFAULT_BOARD_PALETTE, cellSize: 32 }, { tileX: 0, tileY: 0 })
+    return context
+  }
+  const outdoor = build('exterior')
+  const crowns = outdoor.ops.filter((item) => item.op === 'radialGradient')
+  assert.ok(crowns.length >= 2 * 4 * render.THICKET.forest.crowns, 'на каждой клетке чащи — кроны')
+  const strokeAt = outdoor.ops.findIndex((item) => item.op === 'stroke')
+  assert.notEqual(strokeAt, -1, 'у массива есть срез')
+  const start = outdoor.ops.slice(0, strokeAt).map((item) => item.op).lastIndexOf('beginPath')
+  const rim = outdoor.ops.slice(start, strokeAt).filter((item) => item.op === 'lineTo')
+  assert.ok(rim.some(({ x }) => Math.abs(x / 32 - 2) > 0.05), 'срез гуляет около ребра клетки, а не по линейке')
+  assert.ok(rim.every(({ x }) => x / 32 > 2 - 0.5 && x / 32 < 2 + 0.5), 'кромка не уходит от края чащи дальше полуклетки')
+  const indoor = build('interior')
+  assert.equal(indoor.ops.some((item) => item.op === 'radialGradient'), false, 'в помещении крон нет')
+})
+
 test('стена развалин лежит в осыпи, стена целого дома — ровный массив', () => {
   const build = (theme) => {
     const map = createTacticalMap({ width: 6, height: 3, locationId: 'walls', seed: 'walls', theme })

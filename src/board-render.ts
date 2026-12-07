@@ -1519,6 +1519,7 @@ export function drawFloorTiles(context: BoardContext2D, scene: BoardScene, tile:
     drawSoftGround(context, scene, frame)
     drawSoftShores(context, scene, frame)
     drawRockRelief(context, scene, frame)
+    drawThicketEdges(context, scene, frame)
     drawExteriorCastShadows(context, scene, frame)
   }
 }
@@ -5203,6 +5204,8 @@ function drawSoftWallShadows(context: BoardContext2D, scene: BoardScene, frame: 
       for (const [dx, dy, side] of [[-1, 0, 'w'], [1, 0, 'e'], [0, -1, 'n'], [0, 1, 's']] as const) {
         const other = cellAt(map, x + dx, y + dy)
         if (!other?.revealed || other.passable || other.surface !== 'none') continue
+        // Край чащи кладёт свою мягкую тень по неровной кромке (`drawThicketEdges`).
+        if (thicketActive(map) && thicketAt(map, x + dx, y + dy)) continue
         const edge = edgeBetween(map, x, y, x + dx, y + dy)
         if (edge?.kind === 'wall') continue
         if ((!edge || edge.kind === 'none') && isNaturalRockContact(map, other, cellAt(map, x, y), cave)) continue
@@ -5240,6 +5243,161 @@ function exteriorCaster(map: TacticalMap, cell: TacticalCell | null): number | n
   if (zone?.kind === 'interior' && cell.surface !== 'water') return EXTERIOR_CAST_SHADOW.building
   if (isRockMass(cell) && (!isNaturalRockMass(map, cell) || ruinWallContext(map, cell))) return EXTERIOR_CAST_SHADOW.masonry
   return null
+}
+
+/**
+ * Край леса и поля (пятый круг). Непроходимая клетка травы или земли под
+ * открытым небом — чаща: на нарисованной карте это массив крон или живая
+ * изгородь с неровным краем, а не тёмный квадрат. Граница — линия уровня
+ * поля, как у скалы пещеры: индикатор чащи по центрам клеток плюс плавный шум.
+ * Под кромкой на поляну ложится мягкая тень, сам массив — кроны с объёмом.
+ * Клетки вне карты внутри её прямоугольника — продолжение чащи, без чёрной рамки.
+ */
+export const THICKET = {
+  noise: 0.24,
+  /** Уровни мягкой тени на поляне под кромкой и их плотность. */
+  halo: [[-0.3, 0.16], [-0.14, 0.2]] as ReadonlyArray<readonly [number, number]>,
+  forest: { base: '#1c2a15', light: '#4f7236', dark: '#16210f', crown: [0.5, 0.78] as const, crowns: 3 },
+  field: { base: '#22311a', light: '#557a3a', dark: '#1a2813', crown: [0.34, 0.5] as const, crowns: 3 },
+} as const
+
+const THICKET_MATERIALS: ReadonlySet<TacticalMaterial> = new Set(['grass', 'earth', 'sand'])
+
+function thicketActive(map: TacticalMap) {
+  return !CAVE_THEME.test(map.theme) && map.zones.some((zone) => zone.kind === 'exterior')
+}
+
+/** Чаща ли в клетке `(x, y)`: непроходимая трава или земля снаружи, или пустое место карты. */
+function thicketAt(map: TacticalMap, x: number, y: number) {
+  // За краем карты — то же, что у края: поле у рамки не обрастает чащей.
+  if (x < 0 || y < 0 || x >= map.width || y >= map.height) {
+    if (map.width <= 0 || map.height <= 0) return false
+    return thicketAt(map, Math.max(0, Math.min(map.width - 1, x)), Math.max(0, Math.min(map.height - 1, y)))
+  }
+  const cell = cellAt(map, x, y)
+  if (!cell) return true
+  if (cell.passable || cell.surface !== 'none' || !THICKET_MATERIALS.has(cell.material)) return false
+  return zoneOfCell(map, cell)?.kind !== 'interior'
+}
+
+function drawThicketEdges(context: BoardContext2D, scene: BoardScene, frame: TileFrame) {
+  const { map } = scene
+  if (!thicketActive(map)) return
+  const size = frame.size
+  const steps = softSteps(size)
+  const seed = softSeed(`${map.locationId ?? ''}:${map.seed ?? ''}:thicket`)
+  const forest = /forest|wood|grove|jungle|лес|чащ|роща/iu.test(`${map.theme} ${map.locationId ?? ''}`)
+  const look = forest ? THICKET.forest : THICKET.field
+  const field = (px: number, py: number) => {
+    const gx = px - 0.5
+    const gy = py - 0.5
+    const x0 = Math.floor(gx)
+    const y0 = Math.floor(gy)
+    const u = gx - x0
+    const v = gy - y0
+    const at = (x: number, y: number) => (thicketAt(map, x, y) ? 1 : 0)
+    const coverage = (at(x0, y0) * (1 - u) + at(x0 + 1, y0) * u) * (1 - v) + (at(x0, y0 + 1) * (1 - u) + at(x0 + 1, y0 + 1) * u) * v
+    return coverage - 0.5 + THICKET.noise * softNoise(seed, px, py)
+  }
+  // Клетки, где кромка может пройти: сама чаща или её сосед.
+  const touched: Array<readonly [number, number]> = []
+  const cells: Array<readonly [number, number]> = []
+  for (let y = frame.minY; y <= frame.maxY; y += 1) {
+    for (let x = frame.minX; x <= frame.maxX; x += 1) {
+      if (x >= map.width || y >= map.height) continue
+      let near = false
+      for (let dy = -1; dy <= 1 && !near; dy += 1) for (let dx = -1; dx <= 1; dx += 1) if (thicketAt(map, x + dx, y + dy)) { near = true; break }
+      if (!near) continue
+      touched.push([x, y])
+      if (thicketAt(map, x, y)) cells.push([x, y])
+    }
+  }
+  if (!touched.length) return
+  const left = (x: number) => (x - frame.minX) * size
+  const top = (y: number) => (y - frame.minY) * size
+  context.save()
+  // Под чащей — пол поляны: кромка отступает внутрь клетки, и там не должно
+  // остаться тёмного квадрата прежней клетки.
+  const patterns = new Map<BoardTexture, CanvasPattern | null>()
+  for (const [x, y] of cells) {
+    const donor = [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1]].map(([dx, dy]) => cellAt(map, x + dx, y + dy)).find((cell) => cell?.passable) ?? cellAt(map, x, y)
+    const paint = donor ? softPaintFor(context, scene, frame, { ...donor, passable: true, surface: 'none' }, patterns, false) : null
+    context.globalAlpha = 1
+    context.fillStyle = paint?.color ?? look.base
+    context.fillRect(left(x), top(y), size, size)
+    if (paint?.pattern) {
+      context.fillStyle = paint.pattern
+      context.fillRect(left(x), top(y), size, size)
+    }
+  }
+  const region = (level: number) => {
+    context.beginPath()
+    let any = false
+    for (const [x, y] of touched) {
+      if (traceSoftRegion(context, (u, v) => field(x + u, y + v) - level, left(x), top(y), size, steps)) any = true
+    }
+    return any
+  }
+  // Мягкая тень массива на поляну.
+  context.fillStyle = scene.palette.lightShadow
+  for (const [level, alpha] of THICKET.halo) {
+    if (!region(level)) continue
+    context.globalAlpha = alpha
+    context.fill()
+  }
+  if (region(0)) {
+    context.save()
+    context.clip()
+    context.globalAlpha = 1
+    context.fillStyle = look.base
+    context.fillRect(0, 0, (frame.maxX - frame.minX + 1) * size, (frame.maxY - frame.minY + 1) * size)
+    // Кроны: несколько шапок на клетку, с объёмом от света с северо-запада.
+    // Берутся и с соседних тайлов: шапка у шва рисуется в обоих.
+    const [small, large] = look.crown
+    for (let y = frame.minY - 1; y <= frame.maxY + 1; y += 1) {
+      for (let x = frame.minX - 1; x <= frame.maxX + 1; x += 1) {
+        if (!thicketAt(map, x, y)) continue
+        for (let index = 0; index < look.crowns; index += 1) {
+          const jitter = (salt: number) => (decalNoiseAt(`${map.seed ?? ''}:crown:${index}:${salt}`, x, y) % 1000) / 999
+          const radius = (small + (large - small) * jitter(1)) * size
+          const cx = (x + 0.15 + 0.7 * jitter(2) - frame.minX) * size
+          const cy = (y + 0.15 + 0.7 * jitter(3) - frame.minY) * size
+          if (typeof context.createRadialGradient === 'function') {
+            const crown = context.createRadialGradient(cx - radius * 0.35, cy - radius * 0.4, radius * 0.1, cx, cy, radius)
+            crown.addColorStop(0, look.light)
+            crown.addColorStop(0.55, colorWithAlpha(look.light, 0.55))
+            crown.addColorStop(1, colorWithAlpha(look.dark, 0))
+            context.fillStyle = crown
+          } else {
+            context.fillStyle = look.light
+            context.globalAlpha = 0.35
+          }
+          circle(context, cx, cy, radius)
+          context.globalAlpha = 1
+        }
+      }
+    }
+    context.restore()
+    // Срез кромки — тёмная неровная линия.
+    context.beginPath()
+    let drawn = false
+    for (const [x, y] of touched) {
+      traceSoftContour((u, v) => field(x + u, y + v), left(x), top(y), size, steps, (x0, y0, x1, y1) => {
+        context.moveTo(x0, y0)
+        context.lineTo(x1, y1)
+        drawn = true
+      })
+    }
+    if (drawn) {
+      context.globalAlpha = 1
+      context.lineCap = 'round'
+      context.strokeStyle = colorWithAlpha(look.dark, 0.85)
+      context.lineWidth = Math.max(1, size * 0.05)
+      context.stroke()
+    }
+  }
+  context.globalAlpha = 1
+  context.restore()
 }
 
 function exteriorShadowsActive(map: TacticalMap) {
