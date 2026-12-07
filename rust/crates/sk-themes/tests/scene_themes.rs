@@ -332,7 +332,8 @@ fn every_theme_builds_a_valid_connected_map() {
     for theme in SCENE_THEMES.iter() {
         let built = build_themed_scene(&json!({ "location": theme.label, "seed": format!("build-{}", theme.id), "width": 28, "height": 28 })).expect("сцена");
         assert_eq!(built.theme, theme.id);
-        assert!(tm::validate_tactical_map(&built.map).errors.is_empty(), "{}: карта не прошла валидацию", theme.id);
+        let errors = tm::validate_tactical_map(&built.map).errors;
+        assert!(errors.is_empty(), "{}: карта не прошла валидацию: {errors:?}", theme.id);
         assert!(built.warnings.is_empty(), "{}: предупреждения {:?}", theme.id, built.warnings);
         assert!(reach(&built.map).len() > 20, "{}: от точки появления достижимо мало клеток", theme.id);
         assert!(built.map.props.len() > 5, "{}: предметов всего {}", theme.id, built.map.props.len());

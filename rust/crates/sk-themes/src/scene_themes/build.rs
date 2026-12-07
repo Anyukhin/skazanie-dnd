@@ -22,7 +22,7 @@ use super::catalog::{theme_by_id, theme_for, theme_min_size, SceneTheme, CAMP_IN
 use super::cave::{layout_organic_cave, outline_impassable_cells, LayoutOptions};
 use super::crypt::dress_crypt;
 use super::graph::{build_themed_floor_plan, furnish_ritual_hall, partition_prison_cells, pierce_walls};
-use super::hideout::{furnish_hideout, gather_fungi_by_water};
+use super::hideout::{dress_hideout_halls, furnish_hideout, gather_fungi_by_water};
 use super::open::{dress_natural_ground, dress_water_edges, dress_woodland_floor, layout_open, place_grave_rows, place_nature_cover, place_ruin_fragments, place_woodland_feature, roughen_open_terrain};
 use super::temple::{furnish_surface_temple, open_temple_exterior};
 use super::{Result, ThemeError};
@@ -315,6 +315,9 @@ fn build_graph_scene(definition: &'static SceneTheme, input: &GraphInput<'_>) ->
             raise_dais(&mut map, &hall, &DaisOptions { height: 5, depth: 3 })?;
         }
         let camp = hideout && furnish_hideout(&mut map)?;
+        if hideout {
+            dress_hideout_halls(&mut map, seed)?;
+        }
         let pool = tm::cells(&map).any(|cell| cell.zone == "cave-pool" && cell.surface == "water");
         if pool {
             gather_fungi_by_water(&mut map, seed)?;
@@ -355,6 +358,12 @@ fn build_graph_scene(definition: &'static SceneTheme, input: &GraphInput<'_>) ->
                     // Гигантские грибы уже стоят рощицей у воды.
                     drop.push("cave_pool");
                     drop.push("giant_fungus");
+                }
+                if hideout {
+                    // Сталагмиты уже стоят группами у стен: посреди хода не ставить.
+                    let mut caps = entry.get("caps").and_then(Value::as_object).cloned().unwrap_or_default();
+                    caps.insert("stalagmite".into(), json!(1));
+                    entry.insert("caps".into(), Value::Object(caps));
                 }
                 if !drop.is_empty() {
                     for key in ["require", "prefer"] {
