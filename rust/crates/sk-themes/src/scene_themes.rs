@@ -36,6 +36,7 @@ mod hideout;
 mod open;
 mod temple;
 mod ruins;
+mod yards;
 
 pub use build::{build_themed_scene, layout_settlement, SceneLevel, ThemedScene};
 pub use catalog::{

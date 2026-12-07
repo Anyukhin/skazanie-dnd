@@ -685,7 +685,8 @@ fn build_settlement_branch(definition: &'static SceneTheme, built: sk_settlement
         } else if market {
             &["well", "market_stall", "market_stall", "market_stall", "lamp_post", "notice_board"]
         } else {
-            &["well", "lamp_post"]
+            // Деревенская площадь: колодец, фонарь и столб объявлений.
+            &["well", "lamp_post", "notice_board"]
         };
         let prefer: &[&str] = if urban {
             &["market_stall", "market_awning", "fruit_cart", "lamp_post", "notice_board", "statue_plinth", "street_planter", "goods_baskets", "pottery_stand", "pillory", "signpost", "hitching_post"]
@@ -747,6 +748,9 @@ fn build_settlement_branch(definition: &'static SceneTheme, built: sk_settlement
     };
     roughen_ground(&mut map, &RoughOptions { seed, kind: rough, zones: Some(&common), patches: 3 });
     place_vignettes(&mut map, &VignetteOptions { seed, set: "settlement", zones: Some(&common), limit: 1, text: input.scene_text, hug_walls: false });
+    if !urban {
+        super::yards::dress_yards(&mut map, &built.uses, seed)?;
+    }
     let max = max_props(&map);
     place_props(&mut map, &format!("{seed}:props"), &plans_of(&zones), max)?;
 
