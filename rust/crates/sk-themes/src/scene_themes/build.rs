@@ -21,7 +21,7 @@ use sk_tactical::tactical_map::{self as tm, TacticalMap};
 use super::catalog::{theme_by_id, theme_for, theme_min_size, SceneTheme, CAMP_INTERIOR_OFF};
 use super::cave::{layout_organic_cave, outline_impassable_cells, LayoutOptions};
 use super::graph::{build_themed_floor_plan, furnish_ritual_hall, partition_prison_cells, pierce_walls};
-use super::hideout::furnish_hideout;
+use super::hideout::{furnish_hideout, gather_fungi_by_water};
 use super::open::{dress_natural_ground, dress_water_edges, layout_open, place_grave_rows, place_nature_cover, place_ruin_fragments, place_woodland_feature, roughen_open_terrain};
 use super::temple::{furnish_surface_temple, open_temple_exterior};
 use super::{Result, ThemeError};
@@ -315,6 +315,9 @@ fn build_graph_scene(definition: &'static SceneTheme, input: &GraphInput<'_>) ->
         }
         let camp = hideout && furnish_hideout(&mut map)?;
         let pool = tm::cells(&map).any(|cell| cell.zone == "cave-pool" && cell.surface == "water");
+        if pool {
+            gather_fungi_by_water(&mut map, seed)?;
+        }
         let plans = prop_plans(def);
         let place_text = text::lower(&format!("{} {}", template(input.location), template(input.theme)));
         let zone_count = natural.len();
@@ -348,7 +351,9 @@ fn build_graph_scene(definition: &'static SceneTheme, input: &GraphInput<'_>) ->
                     drop.push("campfire");
                 }
                 if pool {
+                    // Гигантские грибы уже стоят рощицей у воды.
                     drop.push("cave_pool");
+                    drop.push("giant_fungus");
                 }
                 if !drop.is_empty() {
                     for key in ["require", "prefer"] {
