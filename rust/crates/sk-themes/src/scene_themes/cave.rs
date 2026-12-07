@@ -274,7 +274,7 @@ pub fn layout_organic_cave(theme: &Value, options: &LayoutOptions<'_>) -> Result
     }
     let hideout = if network {
         let hideout = shape_hideout(&mut floor, safe_width, safe_height, &centers, &anchors, (1, entrance_y), seed);
-        for (id, label, material, floor_key) in [(BARRACKS, "Казарма", "wood", Some("planks-dark")), (STORE, "Склад", "stone", Some("dungeon")), (POOL, "", "earth", None), (TRAIL, "", "sand", None)] {
+        for (id, label, material, floor_key) in [(BARRACKS, "Казарма", "wood", Some("planks-dark")), (STORE, "Склад", "stone", Some("dungeon")), (POOL, "", "earth", None), (TRAIL, "", "earth", None)] {
             let present = match id {
                 TRAIL => true,
                 POOL => !hideout.pool.is_empty(),
@@ -284,6 +284,11 @@ pub fn layout_organic_cave(theme: &Value, options: &LayoutOptions<'_>) -> Result
                 continue;
             }
             let mut zone = json!({ "id": id, "kind": "interior", "lightLevel": if id == TRAIL { "dim" } else { "dark" }, "floorDirection": "horizontal", "label": label, "material": material });
+            // Тропа — утоптанная земля своим покрытием: земля без него в
+            // пещере рисуется тем же камнем, что и пол.
+            if id == TRAIL {
+                zone["floor"] = json!("earth");
+            }
             if let Some(key) = floor_key {
                 zone["floor"] = json!(key);
                 zone["wall"] = json!("stone");
@@ -301,7 +306,7 @@ pub fn layout_organic_cave(theme: &Value, options: &LayoutOptions<'_>) -> Result
             let material = match special {
                 BARRACKS => "wood",
                 STORE => "stone",
-                TRAIL => "sand",
+                TRAIL => "earth",
                 _ => material.as_deref().unwrap_or("earth"),
             };
             tm::set_cell(

@@ -33,7 +33,11 @@ fn both_ruin_stories_have_passable_breaches_and_masonry_on_five_seeds() {
             let audit = audit_tactical_map(map);
             assert!(audit.problems.is_empty(), "{seed}: {:?}", audit.problems);
             assert!(map.doors.is_empty(), "{seed}");
-            let walls: Vec<_> = map.edges().map(|edge| {
+            // Стены — кладка; решётка ворот — одно ребро у щеки ворот, в
+            // стороне от линии входа.
+            let grates: Vec<_> = map.edges().filter(|edge| edge.kind == EdgeKind::Grate).map(|edge| (edge.x, edge.y)).collect();
+            assert_eq!(grates.len(), 1, "{seed}: решётка ворот {grates:?}");
+            let walls: Vec<_> = map.edges().filter(|edge| edge.kind != EdgeKind::Grate).map(|edge| {
                 assert_eq!(edge.kind, EdgeKind::Wall);
                 assert!(edge.blocks_move && edge.blocks_sight);
                 assert_eq!(edge.cover, Cover::ThreeQuarters);
@@ -41,6 +45,9 @@ fn both_ruin_stories_have_passable_breaches_and_masonry_on_five_seeds() {
             }).collect();
             assert!(walls.len() > 40 && masonry.insert(walls), "{seed}");
             assert!(map.zones.iter().any(|zone| zone.id == "ruin-tower" && zone.material == "stone" && zone.kind == "exterior"));
+            // Остов — несколько помещений с подписями.
+            let rooms = map.zones.iter().filter(|zone| zone.id.starts_with("ruin-") && !zone.label.is_empty()).count();
+            assert!(rooms >= 4, "{seed}: помещений остова {rooms}");
             for id in expected {
                 let prop = map.props.iter().find(|prop| prop.asset_id == *id).unwrap_or_else(|| panic!("{seed}: {id}"));
                 if *id != "rock_small" {
@@ -54,7 +61,7 @@ fn both_ruin_stories_have_passable_breaches_and_masonry_on_five_seeds() {
             assert_eq!(entry.y, tower.y, "{seed}");
             for x in entry.x..tower.x {
                 assert!(!movement_step_blocked(map, x, entry.y, x + 1, entry.y).unwrap(), "{seed}: ({x}, {})", entry.y);
-                assert!(!occupied.contains(&(x + 1, entry.y)), "{seed}");
+                assert!(!occupied.contains(&(x + 1, entry.y)), "{seed}: ({}, {}) {:?}", x + 1, entry.y, map.props.iter().filter(|prop| prop.blocks_move && prop.footprint.iter().any(|point| (point.x, point.y) == (x + 1, entry.y))).map(|prop| &prop.asset_id).collect::<Vec<_>>());
                 let tile = cell_at(map, x + 1, entry.y).unwrap();
                 assert!(tile.passable && tile.move_cost == 1, "{seed}");
             }
@@ -173,7 +180,7 @@ fn ruin_breaches_cut_the_way_while_standing_masonry_blocks_and_the_keep_shows_th
             // Остов виден с тропы через ворота: от входа до логова — свободный взгляд.
             let entry = map.spawn_points.iter().find(|spawn| spawn.role == "party").unwrap();
             let keep = map.spawn_points.iter().find(|spawn| spawn.role == "enemy").unwrap();
-            assert!(sight_clear(map, (entry.x, entry.y), (keep.x, keep.y)), "{seed}: остов не виден от входа");
+            assert!(sight_clear(map, (entry.x, entry.y), (keep.x, keep.y)), "{seed}: остов не виден от входа {:?} {:?}", (entry.x, entry.y), (keep.x, keep.y));
         }
     }
 }

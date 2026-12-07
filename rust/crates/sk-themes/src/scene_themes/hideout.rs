@@ -407,6 +407,48 @@ fn trail_between(floor: &IndexSet<Cell>, blocked: &HashSet<Cell>, from: Cell, to
     path
 }
 
+/// Тропа без длинных прямых и угловатых колен: опорные точки через четыре
+/// клетки соединяются лесенкой, где шаги по двум осям чередуются, — так
+/// косой ход читается ровной диагональю. Где лесенка задела бы породу, воду
+/// или камеру, остаётся прежний участок пути.
+fn smooth_route(route: &[Cell], floor: &IndexSet<Cell>, blocked: &HashSet<Cell>) -> Vec<Cell> {
+    if route.len() < 3 {
+        return route.to_vec();
+    }
+    let mut marks: Vec<usize> = (0..route.len()).step_by(4).collect();
+    if marks.last() != Some(&(route.len() - 1)) {
+        marks.push(route.len() - 1);
+    }
+    let mut out = vec![route[0]];
+    for pair in marks.windows(2) {
+        let (from, to) = (route[pair[0]], route[pair[1]]);
+        let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+        let (sx, sy) = (dx.signum(), dy.signum());
+        let (nx, ny) = (dx.abs(), dy.abs());
+        let mut steps = Vec::new();
+        let (mut done_x, mut done_y) = (0, 0);
+        let mut here = from;
+        while done_x < nx || done_y < ny {
+            // Шаг по той оси, по которой пройдено меньше доли пути.
+            let move_x = done_y >= ny || (done_x < nx && (done_x * 2 + 1) * ny <= (done_y * 2 + 1) * nx);
+            if move_x {
+                here.0 += sx;
+                done_x += 1;
+            } else {
+                here.1 += sy;
+                done_y += 1;
+            }
+            steps.push(here);
+        }
+        if steps.iter().all(|cell| floor.contains(cell) && !blocked.contains(cell)) {
+            out.extend(steps);
+        } else {
+            out.extend(route[pair[0] + 1..=pair[1]].iter().copied());
+        }
+    }
+    out
+}
+
 /// Обжитая пещера поверх вырубленного пола. `centers` — залы по порядку
 /// зон (устье, штрек, зал, тупик), `anchors` — узлы нижнего обхода.
 pub(crate) fn shape_hideout(floor: &mut IndexSet<Cell>, width: i64, height: i64, centers: &[Cell], anchors: &[Cell], entrance: Cell, seed: &str) -> Hideout {
@@ -492,17 +534,23 @@ pub(crate) fn shape_hideout(floor: &mut IndexSet<Cell>, width: i64, height: i64,
         let tail = trail_between(floor, &blocked, hall_cell, barracks.outside(), &depth, &mut random);
         route.extend(tail.into_iter().skip(1));
     }
+    let route = smooth_route(&route, floor, &blocked);
     let mut trail: IndexSet<Cell> = IndexSet::new();
+    let phase = random() * std::f64::consts::TAU;
     for (index, cell) in route.iter().enumerate() {
         trail.insert(*cell);
-        // Утоптанная полоса шириной в одну-две клетки, сторона меняется
-        // медленно, как у настоящей тропы.
+        // Утоптанная полоса: в зале — две клетки, в узком ходу — одна.
+        // Сторона второй клетки меняется медленно, как у настоящей тропы.
         let along = route.get(index + 1).or(route.get(index.wrapping_sub(1))).copied().unwrap_or(*cell);
         let (dx, dy) = (along.0 - cell.0, along.1 - cell.1);
-        let side = if v8math::sin(index as f64 * 0.55 + random() * 0.6) > 0.0 { 1 } else { -1 };
-        let wide = (cell.0 + dy * side, cell.1 + dx * side);
-        if index % 5 < 2 && floor.contains(&wide) && !blocked.contains(&wide) && depth.get(&wide).copied().unwrap_or(0) > 0 {
-            trail.insert(wide);
+        let side = if v8math::sin(index as f64 * 0.16 + phase) > 0.0 { 1 } else { -1 };
+        let hall = depth.get(cell).copied().unwrap_or(0) >= 1;
+        for side in [side, -side] {
+            let wide = (cell.0 + dy * side, cell.1 + dx * side);
+            if (hall || index % 5 < 2) && floor.contains(&wide) && !blocked.contains(&wide) && depth.get(&wide).copied().unwrap_or(0) > 0 {
+                trail.insert(wide);
+                break;
+            }
         }
     }
     Hideout { rooms, pool, trail }
@@ -760,6 +808,63 @@ fn light_trail(map: &mut TacticalMap) -> MapResult<()> {
 }
 
 /// Обстановка обжитой пещеры. Возвращает, поставлена ли стоянка с костром.
+/// Гигантские грибы растут у воды, а не по всей пещере: дальние уходят,
+/// у озерца встаёт рощица — один-два гриба и россыпь мелких рядом. Берег
+/// вокруг воды (зона озера) остаётся свободным для обхода.
+pub(crate) fn gather_fungi_by_water(map: &mut TacticalMap, seed: &str) -> MapResult<()> {
+    let water: Vec<Cell> = tm::cells(map).filter(|cell| cell.zone == POOL && cell.surface == "water").map(|cell| (cell.x, cell.y)).collect();
+    if water.is_empty() {
+        return Ok(());
+    }
+    let from_water = |(x, y): Cell| water.iter().map(|&(wx, wy)| (wx - x).abs().max((wy - y).abs())).min().unwrap_or(i64::MAX);
+    let spot = |prop: &tm::TacticalProp| (prop.x.floor() as i64, prop.y.floor() as i64);
+    map.props.retain(|prop| prop.asset_id != "giant_fungus" || from_water(spot(prop)) <= 3);
+    let have = map.props.iter().filter(|prop| prop.asset_id == "giant_fungus").count();
+    let mut random = random_for(&format!("cave-fungi:{seed}"));
+    let ground = |map: &TacticalMap, (x, y): Cell| {
+        tm::cell_at(map, x, y).is_some_and(|cell| cell.passable && cell.surface != "water" && cell.elevation == 0 && !matches!(cell.zone, TRAIL | BARRACKS | STORE | POOL))
+    };
+    let mut spots: Vec<Cell> = tm::cells(map).map(|cell| (cell.x, cell.y)).filter(|&cell| (2..=3).contains(&from_water(cell)) && ground(map, cell)).collect();
+    spots.sort();
+    let order: Vec<usize> = {
+        let mut keyed: Vec<(i64, usize)> = spots.iter().enumerate().map(|(index, _)| ((random() * 1000.0) as i64, index)).collect();
+        keyed.sort();
+        keyed.into_iter().map(|(_, index)| index).collect()
+    };
+    let mut placed = have;
+    let mut grove: Vec<Cell> = Vec::new();
+    for index in order {
+        if placed >= 2 {
+            break;
+        }
+        let (x, y) = spots[index];
+        let cells = [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)];
+        if !cells.iter().all(|&cell| ground(map, cell) && from_water(cell) >= 2) {
+            continue;
+        }
+        if grove.iter().any(|&(gx, gy)| (gx - x).abs() > 4 || (gy - y).abs() > 4) {
+            continue;
+        }
+        let scale = 0.8 + random() * 0.4;
+        if put(map, &format!("cave-fungus-{x}-{y}"), "giant_fungus", &cells, ((random() * 4.0) as i64) * 90, scale)? {
+            placed += 1;
+            grove.push((x, y));
+        }
+    }
+    // Мелкие грибы у подножия больших.
+    for (index, &(x, y)) in grove.iter().enumerate() {
+        for (dx, dy) in [(-1, 0), (2, 1)] {
+            let cell = (x + dx, y + dy);
+            // Мелкие грибы не сбиваются в кучку с соседними.
+            let crowded = map.props.iter().any(|prop| spot(prop) == cell || prop.asset_id == "mushroom_cluster" && (spot(prop).0 - cell.0).abs() <= 1 && (spot(prop).1 - cell.1).abs() <= 1);
+            if ground(map, cell) && !crowded {
+                decal(map, &format!("cave-mushrooms-{index}-{dx}"), "mushroom_cluster", cell.0 as f64 + 0.5, cell.1 as f64 + 0.5, ((random() * 4.0) as i64) * 90, 0.8 + random() * 0.4)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn furnish_hideout(map: &mut TacticalMap) -> MapResult<bool> {
     if let Some(rect) = zone_rect(map, BARRACKS) {
         furnish_barracks(map, rect)?;

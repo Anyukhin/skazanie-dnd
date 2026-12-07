@@ -272,14 +272,226 @@ pub(crate) fn dress_natural_ground(map: &mut TacticalMap, layout: &OpenLayout, s
             if tree_grove {
                 for &(x, y) in &candidates {
                     let distance = (x - ax).pow(2) + (y - ay).pow(2);
-                    if distance <= 8 && !layout.road.contains(&(x, y)) && tm::cell_at(map, x, y).is_some_and(|cell| {
-                        cell.passable && cell.zone == "field" && (distance <= 4 || cell.variant != 0)
+                    // Земля только под самой кроной: широкие пятна рвали
+                    // лес на заплаты и спорили с тропой.
+                    if distance <= 2 && !layout.road.contains(&(x, y)) && tm::cell_at(map, x, y).is_some_and(|cell| {
+                        cell.passable && cell.zone == "field" && (distance <= 1 || cell.variant != 0)
                     }) {
                         tm::set_cell(map, x, y, &tm::CellPatch { material: Some("earth"), ..Default::default() })?;
                     }
                 }
             }
         }
+    }
+    if woodland {
+        tree_ring(map, layout, seed, named_trees, &mut occupied)?;
+    }
+    Ok(())
+}
+
+/// Место на лесной поляне, к которому ведёт тропа: стоянка (кострище,
+/// навес, лежанки, дрова, бревно-скамья) или святилище (камень с подношением
+/// в кругу валунов). Тропа через поляну остаётся свободной; по краю поляны —
+/// одно-два укрытия.
+pub(crate) fn place_woodland_feature(map: &mut TacticalMap, layout: &OpenLayout, seed: &str, kind: &str) -> MapResult<()> {
+    let mut random = random_for(&format!("woodland-feature:{kind}:{seed}"));
+    let glade: Vec<Cell> = (0..map.height)
+        .flat_map(|y| (0..map.width).map(move |x| (x, y)))
+        .filter(|&(x, y)| tm::cell_at(map, x, y).is_some_and(|cell| cell.passable && cell.zone == "square"))
+        .collect();
+    if glade.len() < 9 {
+        return Ok(());
+    }
+    let glade_set: HashSet<Cell> = glade.iter().copied().collect();
+    let trail: HashSet<Cell> = glade.iter().copied().filter(|&(x, y)| tm::cell_at(map, x, y).is_some_and(|cell| cell.material == "earth")).collect();
+    let n = glade.len() as f64;
+    let centre = (glade.iter().map(|c| c.0 as f64).sum::<f64>() / n, glade.iter().map(|c| c.1 as f64).sum::<f64>() / n);
+    let mut occupied = prop_cells(map).0;
+    // Предмет — на клетках поляны вне тропы, ближе к нужному расстоянию от
+    // точки; плоские вещи следа не имеют.
+    let mut place_random = random_for(&format!("woodland-place:{kind}:{seed}"));
+    let mut put = |map: &mut TacticalMap, occupied: &mut HashSet<Cell>, id: &str, around: (f64, f64), distance: f64, state: Option<&str>| -> MapResult<Option<Cell>> {
+        let Some(asset) = super::asset_by_id(id) else { return Ok(None) };
+        let w = asset.base_footprint.w.ceil() as i64;
+        let h = asset.base_footprint.h.ceil() as i64;
+        let mut spots = glade.clone();
+        spots.sort_by(|a, b| {
+            let key = |c: &Cell| ((v8math::hypot(c.0 as f64 + 0.5 - around.0, c.1 as f64 + 0.5 - around.1) - distance).abs() * 4.0).round() as i64;
+            key(a).cmp(&key(b))
+        });
+        let free = |occupied: &HashSet<Cell>, cell: Cell| glade_set.contains(&cell) && !trail.contains(&cell) && !occupied.contains(&cell) && !near_party_entrance(map, Some(layout), cell.0, cell.1, 0);
+        let start = (place_random() * 3.0) as usize;
+        let ordered: Vec<Cell> = spots.iter().skip(start.min(spots.len().saturating_sub(1))).chain(spots.iter().take(start)).copied().collect();
+        // Одинаковые вещи вплотную не встают: камни круга и лежанки — порознь.
+        let same_beside = |x: i64, y: i64| map.props.iter().filter(|prop| prop.asset_id == id).any(|prop| {
+            let cells: Vec<Cell> = if prop.footprint.is_empty() { vec![(prop.x.floor() as i64, prop.y.floor() as i64)] } else { prop.footprint.iter().map(|point| (point.x, point.y)).collect() };
+            cells.iter().any(|&(px, py)| px >= x - 1 && px <= x + w.max(1) && py >= y - 1 && py <= y + h.max(1))
+        });
+        let Some((x, y)) = ordered.into_iter().find(|&(x, y)| !same_beside(x, y) && (0..h.max(1)).all(|dy| (0..w.max(1)).all(|dx| free(occupied, (x + dx, y + dy)) && open_inside(map, x + dx, y + dy, dx, dy)))) else { return Ok(None) };
+        let rotation = (place_random() * 4.0).floor() * 90.0;
+        let scale = asset.scale_range.min + place_random() * (asset.scale_range.max - asset.scale_range.min);
+        let prop_id = format!("woodland-{id}-{x}-{y}");
+        let mut prop = if w == 0 || h == 0 {
+            occupied.insert((x, y));
+            decal_prop(&prop_id, &asset.id, x as f64 + 0.5, y as f64 + 0.5, rotation, scale)
+        } else {
+            let footprint: Vec<Cell> = (0..h).flat_map(|dy| (0..w).map(move |dx| (x + dx, y + dy))).collect();
+            let rotation = if w == h { rotation } else { (rotation / 180.0).floor() * 180.0 };
+            occupied.extend(footprint.iter().copied());
+            asset_prop(&prop_id, asset, x as f64 + w as f64 / 2.0, y as f64 + h as f64 / 2.0, rotation, scale, &footprint)
+        };
+        if let (Some(state), Some(object)) = (state, prop.as_object_mut()) {
+            object.insert("state".into(), json!(state));
+        }
+        tm::add_prop(map, &prop)?;
+        Ok(Some((x, y)))
+    };
+    match kind {
+        "camp" => {
+            // Кострище, если его уже поставила примета или программа сцены, —
+            // середина стоянки.
+            let fire = map.props.iter().find(|prop| prop.asset_id == "campfire" && glade_set.contains(&(prop.x.floor() as i64, prop.y.floor() as i64))).map(|prop| (prop.x, prop.y));
+            let fire = match fire {
+                Some(point) => point,
+                None => match put(map, &mut occupied, "campfire", centre, 1.5, None)? {
+                    Some((x, y)) => (x as f64 + 0.5, y as f64 + 0.5),
+                    None => return Ok(()),
+                },
+            };
+            put(map, &mut occupied, "scout_tent", fire, 3.0, None)?;
+            put(map, &mut occupied, "bedroll_cluster", fire, 1.5, None)?;
+            put(map, &mut occupied, "bedroll_cluster", fire, 1.6, None)?;
+            put(map, &mut occupied, "fallen_log", fire, 1.8, None)?;
+            put(map, &mut occupied, if random() < 0.5 { "woodpile" } else { "firewood_stack" }, fire, 3.2, None)?;
+        }
+        _ => {
+            // Святилище: камень с подношением или старый алтарный столб,
+            // вокруг — круг валунов с разрывами.
+            let Some(heart) = put(map, &mut occupied, if random() < 0.5 { "roadside_shrine" } else { "broken_obelisk" }, centre, 1.2, None)? else { return Ok(()) };
+            let heart = (heart.0 as f64 + 0.5, heart.1 as f64 + 0.5);
+            put(map, &mut occupied, "ritual_circle", heart, 0.0, None)?;
+            put(map, &mut occupied, "flowers", heart, 1.0, None)?;
+            let stones = 5 + (random() * 3.0) as i64;
+            let turn = random() * std::f64::consts::TAU;
+            for index in 0..stones {
+                let angle = turn + index as f64 * std::f64::consts::TAU / stones as f64;
+                let spot = (heart.0 + 2.6 * v8math::cos(angle), heart.1 + 2.6 * v8math::sin(angle));
+                put(map, &mut occupied, if index % 3 == 2 { "arcane_stone" } else { "mossy_rock" }, spot, 0.0, None)?;
+            }
+        }
+    }
+    // Укрытие по краю поляны у тропы: валун или поваленный ствол.
+    let rim: Vec<Cell> = glade.iter().copied().filter(|&(x, y)| DIRS4.iter().any(|(dx, dy)| !glade_set.contains(&(x + dx, y + dy)))).collect();
+    if !rim.is_empty() {
+        for id in ["boulder", "fallen_log"] {
+            let spot = rim[(random() * rim.len() as f64) as usize % rim.len()];
+            put(map, &mut occupied, id, (spot.0 as f64 + 0.5, spot.1 as f64 + 0.5), 0.0, None)?;
+        }
+    }
+    Ok(())
+}
+
+/// Предмет в несколько клеток не стоит сквозь стену: между клеткой следа
+/// и предыдущей по строке или столбцу нет стены, окна или двери.
+fn open_inside(map: &TacticalMap, x: i64, y: i64, dx: i64, dy: i64) -> bool {
+    let clear = |nx, ny| tm::edge_between(map, x, y, nx, ny).ok().flatten().is_none_or(|edge| !matches!(edge.kind, EdgeKind::Wall | EdgeKind::Window | EdgeKind::Door));
+    (dx == 0 || clear(x - 1, y)) && (dy == 0 || clear(x, y - 1))
+}
+
+const DIRS4: [(i64, i64); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
+
+/// Кольцо леса: у края карты деревья стоят густо, к середине редеют.
+/// Расстояние до края — шаги по проходимым клеткам от глухой или пустой.
+fn tree_ring(map: &mut TacticalMap, layout: &OpenLayout, seed: &str, named_trees: &[&str], occupied: &mut HashSet<Cell>) -> MapResult<()> {
+    let mut random = random_for(&format!("tree-ring:{seed}"));
+    let open = |map: &TacticalMap, x: i64, y: i64| tm::cell_at(map, x, y).is_some_and(|cell| cell.passable);
+    let mut depth: std::collections::HashMap<Cell, i64> = std::collections::HashMap::new();
+    let mut queue = std::collections::VecDeque::new();
+    for y in 0..map.height {
+        for x in 0..map.width {
+            if open(map, x, y) && [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|(dx, dy)| !open(map, x + dx, y + dy) && !tm::cell_at(map, x + dx, y + dy).is_some_and(|cell| cell.surface == "water")) {
+                depth.insert((x, y), 1);
+                queue.push_back((x, y));
+            }
+        }
+    }
+    while let Some((x, y)) = queue.pop_front() {
+        let next_depth = depth[&(x, y)] + 1;
+        for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            let next = (x + dx, y + dy);
+            if open(map, next.0, next.1) && !depth.contains_key(&next) {
+                depth.insert(next, next_depth);
+                queue.push_back(next);
+            }
+        }
+    }
+    let mut palette: Vec<&str> = named_trees.to_vec();
+    for id in ["tree_spruce", "tree_oak", "tree_birch", "tree_pine"] {
+        palette.push(id);
+    }
+    let mut cells: Vec<Cell> = depth.iter().filter(|(_, d)| **d <= 3).map(|(cell, _)| *cell).collect();
+    cells.sort();
+    cells = super::shuffled(&cells, &mut random);
+    for (x, y) in cells {
+        let chance = match depth[&(x, y)] {
+            1 => 0.75,
+            2 => 0.5,
+            _ => 0.15,
+        };
+        let roll = random();
+        let free = |map: &TacticalMap, occupied: &HashSet<Cell>, px: i64, py: i64| {
+            px > 0 && px < map.width - 1 && py > 0 && py < map.height - 1
+                && !occupied.contains(&(px, py)) && !layout.road.contains(&(px, py)) && !near_party_entrance(map, Some(layout), px, py, 1)
+                && tm::cell_at(map, px, py).is_some_and(|cell| cell.passable && cell.zone == "field" && cell.move_cost <= 2)
+        };
+        if roll >= chance + 0.1 || !free(map, occupied, x, y) {
+            continue;
+        }
+        // Подлесок у подножия кольца — папоротник и куст, без следа.
+        // Одинаковые вещи вплотную не ставятся: соседние деревья — разных
+        // пород, и аудит не видит кучек одного предмета.
+        let choices: &[&str] = if roll >= chance { &["fern", "bush"] } else { &palette };
+        let first = (random() * choices.len() as f64) as usize % choices.len();
+        let same_beside = |map: &TacticalMap, id: &str| {
+            let asset = super::asset_by_id(id);
+            let (w, h) = asset.map_or((1, 1), |asset| ((asset.base_footprint.w.ceil() as i64).max(1), (asset.base_footprint.h.ceil() as i64).max(1)));
+            map.props.iter().filter(|prop| prop.asset_id == id).any(|prop| {
+                let cells: Vec<Cell> = if prop.footprint.is_empty() { vec![(prop.x.floor() as i64, prop.y.floor() as i64)] } else { prop.footprint.iter().map(|point| (point.x, point.y)).collect() };
+                cells.iter().any(|&(px, py)| px >= x - 1 && px <= x + w && py >= y - 1 && py <= y + h)
+            })
+        };
+        let Some(id) = (0..choices.len()).map(|step| choices[(first + step) % choices.len()]).find(|id| !same_beside(map, id)) else { continue };
+        let Some(asset) = super::asset_by_id(id) else { continue };
+        let w = asset.base_footprint.w.ceil() as i64;
+        let h = asset.base_footprint.h.ceil() as i64;
+        let rotation = (random() * 8.0).floor() * 45.0;
+        let scale = asset.scale_range.min + random() * (asset.scale_range.max - asset.scale_range.min);
+        let prop_id = format!("ring-{x}-{y}");
+        if w == 0 || h == 0 || !asset.blocks_move {
+            tm::add_prop(map, &decal_prop(&prop_id, &asset.id, x as f64 + 0.2 + random() * 0.6, y as f64 + 0.2 + random() * 0.6, rotation, scale))?;
+            occupied.insert((x, y));
+            continue;
+        }
+        // Крона в две клетки у края ложится той стороной, где есть место.
+        let Some((x, y)) = [(x, y), (x - 1, y), (x, y - 1), (x - 1, y - 1)]
+            .into_iter()
+            .find(|&(x, y)| (0..h).all(|dy| (0..w).all(|dx| free(map, occupied, x + dx, y + dy) && open_inside(map, x + dx, y + dy, dx, dy))))
+        else {
+            continue;
+        };
+        let footprint: Vec<Cell> = (0..h).flat_map(|dy| (0..w).map(move |dx| (x + dx, y + dy))).collect();
+        // Дерево не встаёт вплотную к другому дереву по стороне: между
+        // стволами остаётся просвет, кольцо не становится стеной.
+        let touching = footprint.iter().any(|&(px, py)| [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|(dx, dy)| {
+            let near = (px + dx, py + dy);
+            !footprint.contains(&near) && map.props.iter().any(|prop| prop.blocks_move && prop.footprint.iter().any(|point| (point.x, point.y) == near))
+        }));
+        if touching && depth.get(&(x, y)).copied().unwrap_or(3) > 2 {
+            continue;
+        }
+        let rotation = if w == h { rotation } else { (rotation / 180.0).floor() * 180.0 };
+        tm::add_prop(map, &asset_prop(&prop_id, asset, x as f64 + w as f64 / 2.0, y as f64 + h as f64 / 2.0, rotation, scale, &footprint))?;
+        occupied.extend(footprint);
     }
     Ok(())
 }

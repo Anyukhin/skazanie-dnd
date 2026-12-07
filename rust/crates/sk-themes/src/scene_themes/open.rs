@@ -16,7 +16,7 @@ use super::cave::{arena_limits, area_limits, safe_side, theme_text, LayoutOption
 use super::{clamp, js_max, js_min, random_for, shuffled, Result, DIRS};
 
 mod natural;
-pub(crate) use natural::dress_natural_ground;
+pub(crate) use natural::{dress_natural_ground, place_woodland_feature};
 
 /// Шаг уровня рельефа открытой местности, в футах.
 pub const OPEN_TERRAIN_LEVEL_FEET: i64 = 5;
@@ -312,7 +312,23 @@ pub(crate) fn layout_open(theme: &Value, options: &LayoutOptions<'_>) -> Result<
         }
         let fork_center = if natural { fork_x + (trail_y(fork_x) - y).max(0) / 2 } else { fork_x };
         let width = if woodland_trail && !river || natural && !river && v8math::sin(x as f64 * 0.39 + phase) > 0.52 { 0 } else { 1 };
-        road_flag && ((y - trail_y(x)).abs() <= width || (fork && (x - fork_center).abs() <= if woodland_trail { 0 } else { 1 } && y <= trail_y(x)))
+        // Лесная тропа в одну клетку не рвётся на ступеньках: шаг по высоте
+        // между соседними столбцами заполняется, и тропа идёт сплошной лентой.
+        let on_line = if woodland_trail && !river && x > 0 {
+            let (here, before) = (trail_y(x), trail_y(x - 1));
+            y >= here.min(before) && y <= here.max(before)
+        } else {
+            (y - trail_y(x)).abs() <= width
+        };
+        // Развилка лесной тропы сдвигается на клетку через ряд: ступень
+        // тоже заполняется, чтобы ветка не распадалась на клетки по диагонали.
+        let on_fork = if woodland_trail {
+            let below = if natural { fork_x + (trail_y(fork_x) - y - 1).max(0) / 2 } else { fork_x };
+            x >= fork_center.min(below) && x <= fork_center.max(below)
+        } else {
+            (x - fork_center).abs() <= 1
+        };
+        road_flag && (on_line || (fork && on_fork && y <= trail_y(x)))
     };
     let material = theme_text(theme, "material");
     let theme_surface = theme.get("surface").filter(|value| !value.is_null()).map(|value| js::string(Some(value)));
@@ -372,7 +388,10 @@ pub(crate) fn layout_open(theme: &Value, options: &LayoutOptions<'_>) -> Result<
         if on_road_at(key.0, key.1) || near_entrance(key.0, key.1) {
             continue;
         }
-        if !natural || rim_noise() < 0.58 {
+        // В лесу край держит кольцо деревьев (`dress_natural_ground`), а не
+        // сплошная гряда камня.
+        let rocky = if woodland_trail && !river && !lake { 0.3 } else { 0.58 };
+        if !natural || rim_noise() < rocky {
             if let Some(cell) = terrain.get_mut(key) {
                 cell.patch.rock();
             }
@@ -526,6 +545,52 @@ pub(crate) fn layout_open(theme: &Value, options: &LayoutOptions<'_>) -> Result<
             if dx * dx + dy * dy < 1.0 {
                 cell.patch.zone = "square".into();
                 waterfront_paths.insert((cell.x, cell.y));
+            }
+        }
+        // Ручей за поляной: поперёк карты, тропа переходит его мостком или
+        // бродом. Берег — своя зона, её одевает `dress_natural_ground`.
+        if let Some(crossing) = theme.get("woodlandStream").and_then(Value::as_str) {
+            let bridge = crossing != "ford";
+            let mut stream_random = random_for(&format!("woodland-stream:{seed}"));
+            let stream_x = (clearing_x + clearing_width + 2 + (stream_random() * 2.0) as i64).min(safe_width - 5);
+            let stream_phase = stream_random() * pi * 2.0;
+            let center = |y: i64| stream_x + js::round(v8math::sin(y as f64 * 0.31 + stream_phase) * 1.3) as i64;
+            let wide = |y: i64| i64::from(v8math::sin(y as f64 * 0.67 + stream_phase * 2.0) > 0.1);
+            tm::add_zone(&mut map, &water_zone("Ручей", Some("river")))?;
+            let mut crossing_zone = json!({ "id": "crossing", "kind": "exterior", "lightLevel": "bright", "label": if bridge { "Мостик" } else { "Брод" } });
+            if let Some(object) = crossing_zone.as_object_mut() {
+                object.insert("material".into(), json!(if bridge { "wood" } else { "sand" }));
+                object.insert("floor".into(), json!(if bridge { "dock" } else { "shallows" }));
+            }
+            tm::add_zone(&mut map, &crossing_zone)?;
+            tm::add_zone(&mut map, &json!({ "id": "shore", "kind": "exterior", "label": "Берег ручья", "material": "earth", "lightLevel": "bright" }))?;
+            let water: HashSet<Cell> = terrain.keys().copied().filter(|&(x, y)| x >= center(y) && x <= center(y) + wide(y)).collect();
+            for key in &water {
+                let Some(cell) = terrain.get_mut(key) else { continue };
+                let patch = &mut cell.patch;
+                if on_road_at(key.0, key.1) {
+                    patch.passable = true;
+                    patch.surface = Some("none".into());
+                    patch.material = Some(if bridge { "wood" } else { "sand" }.into());
+                    patch.zone = "crossing".into();
+                    patch.move_cost = 1.0;
+                    waterfront_paths.insert(*key);
+                } else {
+                    patch.passable = false;
+                    patch.surface = Some("water".into());
+                    patch.zone = "water".into();
+                    patch.move_cost = 1.0;
+                }
+            }
+            for cell in terrain.values_mut() {
+                let key = (cell.x, cell.y);
+                if water.contains(&key) || !cell.patch.passable || on_road_at(key.0, key.1) || cell.patch.zone != "field" {
+                    continue;
+                }
+                if DIRS.iter().any(|(dx, dy)| water.contains(&(key.0 + dx, key.1 + dy))) {
+                    cell.patch.zone = "shore".into();
+                    cell.patch.material = Some("earth".into());
+                }
             }
         }
     }
@@ -1392,6 +1457,10 @@ pub(crate) fn roughen_open_terrain(map: &mut TacticalMap, layout: Option<&OpenLa
                     continue;
                 }
                 if same_near(map, &prop_asset.id, point) {
+                    continue;
+                }
+                // Бурелом в две клетки не ложится сквозь стену развалин.
+                if footprint.len() > 1 && edge_at(map, point.0, point.1, point.0 + 1, point.1).is_some_and(|edge| matches!(edge.kind, EdgeKind::Wall | EdgeKind::Window | EdgeKind::Door)) {
                     continue;
                 }
                 tm::add_prop(
