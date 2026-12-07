@@ -314,9 +314,12 @@ pub(crate) fn layout_open(theme: &Value, options: &LayoutOptions<'_>) -> Result<
         let width = if woodland_trail && !river || natural && !river && v8math::sin(x as f64 * 0.39 + phase) > 0.52 { 0 } else { 1 };
         // Лесная тропа в одну клетку не рвётся на ступеньках: шаг по высоте
         // между соседними столбцами заполняется, и тропа идёт сплошной лентой.
+        // Ступень заполняется с обеих сторон: на косом участке тропа не уже
+        // двух клеток и не читается лесенкой.
         let on_line = if woodland_trail && !river && x > 0 {
             let (here, before) = (trail_y(x), trail_y(x - 1));
-            y >= here.min(before) && y <= here.max(before)
+            let after = if x + 1 < safe_width { trail_y(x + 1) } else { here };
+            y >= here.min(before).min(after) && y <= here.max(before).max(after)
         } else {
             (y - trail_y(x)).abs() <= width
         };
@@ -344,7 +347,8 @@ pub(crate) fn layout_open(theme: &Value, options: &LayoutOptions<'_>) -> Result<
             let right = safe_width - 1 - margin - ((1.0 + v8math::cos(yf * 0.23 + phase)) * 1.2).floor() as i64;
             let top = margin + ((1.0 + v8math::cos(xf * 0.25 + phase)) * 1.2).floor() as i64;
             let bottom = safe_height - 1 - margin - ((1.0 + v8math::sin(xf * 0.31 + phase)) * 1.2).floor() as i64;
-            let present = on_road || (x >= left && x <= right && y >= top && y <= bottom);
+            // Лес занимает всё поле: край держит стена крон, а не пустые клетки.
+            let present = on_road || woodland_trail || (x >= left && x <= right && y >= top && y <= bottom);
             if !present {
                 continue;
             }
@@ -390,7 +394,9 @@ pub(crate) fn layout_open(theme: &Value, options: &LayoutOptions<'_>) -> Result<
         }
         // В лесу край держит кольцо деревьев (`dress_natural_ground`), а не
         // сплошная гряда камня.
-        let rocky = if woodland_trail && !river && !lake { 0.3 } else { 0.58 };
+        // Лес занимает поле целиком: по краю — редкие выходы камня, стену
+        // держат кроны.
+        let rocky = if woodland_trail { 0.15 } else { 0.58 };
         if !natural || rim_noise() < rocky {
             if let Some(cell) = terrain.get_mut(key) {
                 cell.patch.rock();
@@ -409,7 +415,7 @@ pub(crate) fn layout_open(theme: &Value, options: &LayoutOptions<'_>) -> Result<
             let near = (key.0 + dx, key.1 + dy);
             edge_set.contains(&near) && terrain.get(&near).is_some_and(|edge| !edge.patch.passable)
         });
-        if beside_rim && rim_noise() < if natural || forest { 0.08 } else { 0.32 } {
+        if beside_rim && rim_noise() < if woodland_trail { 0.0 } else if natural || forest { 0.08 } else { 0.32 } {
             if let Some(cell) = terrain.get_mut(key) {
                 cell.patch.rock();
             }
