@@ -188,7 +188,7 @@ pub fn build_themed_scene(options: &Value) -> Result<ThemedScene> {
     let id_value = json!(definition.id);
     if definition.kind == "ruins" {
         let options = LayoutOptions { seed: &seed, width: js::number(Some(&width)), height: js::number(Some(&height)), location_id: text_or_empty(&location_id) };
-        let map = super::ruins::build_ruins(&options, field(&design, "climate").and_then(Value::as_str).unwrap_or(""))?;
+        let map = super::ruins::build_ruins(&options, field(&design, "climate").and_then(Value::as_str).unwrap_or(""), &scene_text)?;
         return Ok(ThemedScene { map, theme: definition.id.into(), warnings: Vec::new(), levels: None });
     }
     if definition.kind == "fortress" {
