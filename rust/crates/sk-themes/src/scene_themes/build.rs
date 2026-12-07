@@ -23,7 +23,7 @@ use super::cave::{layout_organic_cave, outline_impassable_cells, LayoutOptions};
 use super::crypt::dress_crypt;
 use super::graph::{build_themed_floor_plan, furnish_ritual_hall, partition_prison_cells, pierce_walls};
 use super::hideout::{furnish_hideout, gather_fungi_by_water};
-use super::open::{dress_natural_ground, dress_water_edges, layout_open, place_grave_rows, place_nature_cover, place_ruin_fragments, place_woodland_feature, roughen_open_terrain};
+use super::open::{dress_natural_ground, dress_water_edges, dress_woodland_floor, layout_open, place_grave_rows, place_nature_cover, place_ruin_fragments, place_woodland_feature, roughen_open_terrain};
 use super::temple::{furnish_surface_temple, open_temple_exterior};
 use super::{Result, ThemeError};
 
@@ -968,10 +968,14 @@ fn build_open_scene(definition: &'static SceneTheme, input: &OpenInput<'_>) -> R
         let fire_cue = sk_core::re!(r"кост(?:[её]р|р\p{L}*|рищ\p{L}*)(?!\p{L})|навес\p{L}*|ночлег\p{L}*", "u");
         let named = |cue| text::test(cue, &place_text) || description_has_present_cue(&description, cue);
         let mut random = super::random_for(&format!("woodland-feature:{seed}"));
-        let stream_roll = random();
+        // Бросок прежнего «ручья по сиду» остаётся: поляна и переход те же.
+        let _stream_roll = random();
         let glade_roll = random();
         let crossing_roll = random();
-        let stream = named(stream_cue) || stream_roll < 0.35;
+        // Ручей всегда: в образцах лес держится на воде. Сухой бор,
+        // засуха и безводье его не получают.
+        let dry_cue = sk_core::re!(r"сух\p{L}*\s+(?:бор|лес|ельник|сосняк|чащ)|засух\p{L}*|безвод\p{L}*|без\s+воды", "u");
+        let stream = named(stream_cue) || !named(dry_cue);
         let glade = if named(shrine_cue) {
             "shrine"
         } else if named(fire_cue) || glade_roll < 0.5 {
@@ -1090,6 +1094,7 @@ fn build_open_scene(definition: &'static SceneTheme, input: &OpenInput<'_>) -> R
         dress_natural_ground(&mut map, &open_layout, seed, &terrain, density, &named_trees)?;
         if let Some((glade, _)) = woodland_feature {
             place_woodland_feature(&mut map, &open_layout, seed, glade)?;
+            dress_woodland_floor(&mut map, &open_layout, seed)?;
         }
     } else {
         place_props(&mut map, &format!("{seed}:props"), &plans_of(&[Value::Object(zone)]), max)?;

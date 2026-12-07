@@ -69,11 +69,21 @@ pub(crate) struct Dresser {
 
 impl Dresser {
     pub(crate) fn new(map: &TacticalMap, prefix: &str) -> Self {
+        Self::build(map, prefix, true)
+    }
+
+    /// Открытая местность: порогами считаются только двери и проломы, а
+    /// граница зон (поле, тропа, берег) — нет.
+    pub(crate) fn outdoors(map: &TacticalMap, prefix: &str) -> Self {
+        Self::build(map, prefix, false)
+    }
+
+    fn build(map: &TacticalMap, prefix: &str, rooms: bool) -> Self {
         let mut keep = HashSet::new();
         for edge in tm::edge_list(map) {
             let (nx, ny) = tm::edge_neighbor(edge.x, edge.y, edge.dir);
             let zones_differ = tm::cell_at(map, edge.x, edge.y).map(|cell| cell.zone) != tm::cell_at(map, nx, ny).map(|cell| cell.zone);
-            if edge.kind == EdgeKind::Door || (!edge.blocks_move && zones_differ) {
+            if edge.kind == EdgeKind::Door || (rooms && !edge.blocks_move && zones_differ) {
                 let (sx, sy) = (nx - edge.x, ny - edge.y);
                 for cell in [(edge.x, edge.y), (nx, ny), (edge.x - sx, edge.y - sy), (nx + sx, ny + sy)] {
                     keep.insert(cell);
@@ -82,7 +92,7 @@ impl Dresser {
         }
         // Проём без ребра между разными зонами (арка, широкий проход).
         for cell in tm::cells(map) {
-            if !cell.passable {
+            if !rooms || !cell.passable {
                 continue;
             }
             for (dx, dy) in [(1, 0), (0, 1)] {

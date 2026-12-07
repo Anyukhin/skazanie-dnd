@@ -16,7 +16,7 @@ use super::cave::{arena_limits, area_limits, safe_side, theme_text, LayoutOption
 use super::{clamp, js_max, js_min, random_for, shuffled, Result, DIRS};
 
 mod natural;
-pub(crate) use natural::{dress_natural_ground, place_woodland_feature};
+pub(crate) use natural::{dress_natural_ground, dress_woodland_floor, place_woodland_feature};
 
 /// Шаг уровня рельефа открытой местности, в футах.
 pub const OPEN_TERRAIN_LEVEL_FEET: i64 = 5;
@@ -554,7 +554,10 @@ pub(crate) fn layout_open(theme: &Value, options: &LayoutOptions<'_>) -> Result<
             let mut stream_random = random_for(&format!("woodland-stream:{seed}"));
             let stream_x = (clearing_x + clearing_width + 2 + (stream_random() * 2.0) as i64).min(safe_width - 5);
             let stream_phase = stream_random() * pi * 2.0;
-            let center = |y: i64| stream_x + js::round(v8math::sin(y as f64 * 0.31 + stream_phase) * 1.3) as i64;
+            // Ручей идёт наискось через всю карту: на уровне поляны он за
+            // её краем, к верху и низу карты уходит в сторону.
+            let slope = (0.3 + stream_random() * 0.25) * if stream_random() < 0.5 { -1.0 } else { 1.0 };
+            let center = |y: i64| stream_x + js::round((y - clearing_y) as f64 * slope + v8math::sin(y as f64 * 0.31 + stream_phase) * 1.3) as i64;
             let wide = |y: i64| i64::from(v8math::sin(y as f64 * 0.67 + stream_phase * 2.0) > 0.1);
             tm::add_zone(&mut map, &water_zone("Ручей", Some("river")))?;
             let mut crossing_zone = json!({ "id": "crossing", "kind": "exterior", "lightLevel": "bright", "label": if bridge { "Мостик" } else { "Брод" } });
@@ -564,7 +567,16 @@ pub(crate) fn layout_open(theme: &Value, options: &LayoutOptions<'_>) -> Result<
             }
             tm::add_zone(&mut map, &crossing_zone)?;
             tm::add_zone(&mut map, &json!({ "id": "shore", "kind": "exterior", "label": "Берег ручья", "material": "earth", "lightLevel": "bright" }))?;
-            let water: HashSet<Cell> = terrain.keys().copied().filter(|&(x, y)| x >= center(y) && x <= center(y) + wide(y)).collect();
+            let water: HashSet<Cell> = terrain
+                .values()
+                // Ряд воды смыкается с соседним сверху: наискось ручей не рвётся.
+                .filter(|cell| {
+                    let (here, above) = (center(cell.y), center(cell.y - 1));
+                    cell.x >= here.min(above) && cell.x <= here.max(above) + wide(cell.y)
+                })
+                .filter(|cell| cell.patch.zone != "square" && !near_entrance(cell.x, cell.y))
+                .map(|cell| (cell.x, cell.y))
+                .collect();
             for key in &water {
                 let Some(cell) = terrain.get_mut(key) else { continue };
                 let patch = &mut cell.patch;
