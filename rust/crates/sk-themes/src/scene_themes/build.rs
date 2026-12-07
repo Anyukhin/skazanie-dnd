@@ -22,7 +22,7 @@ use super::catalog::{theme_by_id, theme_for, theme_min_size, SceneTheme, CAMP_IN
 use super::cave::{layout_organic_cave, outline_impassable_cells, LayoutOptions};
 use super::graph::{build_themed_floor_plan, furnish_ritual_hall, partition_prison_cells, pierce_walls};
 use super::hideout::furnish_hideout;
-use super::open::{dress_natural_ground, dress_water_edges, layout_open, place_grave_rows, place_nature_cover, place_ruin_fragments, roughen_open_terrain};
+use super::open::{dress_natural_ground, dress_water_edges, layout_open, place_grave_rows, place_nature_cover, place_ruin_fragments, place_woodland_feature, roughen_open_terrain};
 use super::temple::{furnish_surface_temple, open_temple_exterior};
 use super::{Result, ThemeError};
 
@@ -942,6 +942,32 @@ fn build_open_scene(definition: &'static SceneTheme, input: &OpenInput<'_>) -> R
         &[]
     };
     terrain.insert("climateThemes".into(), strings(climate_themes));
+    // Место в лесу, к которому ведёт тропа: по словам сцены, иначе по сиду.
+    // Стоянка или святилище — на поляне; ручей с мостком или бродом — за ней.
+    let woodland = forest && !arid && !cold && !wetland && natural && !crossing_scene && !pond_scene
+        && def.get("material").and_then(Value::as_str) == Some("grass");
+    let woodland_feature = woodland.then(|| {
+        let stream_cue = sk_core::re!(r"(?<!\p{L})руч(?:ей|ья|ью|ьём|ьем|ье|ьи|ьёв|ьев|ьям|ьями|ьях|еёк|ейк\p{L}*)(?!\p{L})", "u");
+        let shrine_cue = sk_core::re!(r"святилищ\p{L}*|капищ\p{L}*|алтар\p{L}*|идол\p{L}*|менгир\p{L}*|кромлех\p{L}*|дольмен\p{L}*|каменн\p{L}*\s+круг\p{L}*|круг\p{L}*\s+(?:из\s+)?камн\p{L}*", "u");
+        let fire_cue = sk_core::re!(r"кост(?:[её]р|р\p{L}*|рищ\p{L}*)(?!\p{L})|навес\p{L}*|ночлег\p{L}*", "u");
+        let named = |cue| text::test(cue, &place_text) || description_has_present_cue(&description, cue);
+        let mut random = super::random_for(&format!("woodland-feature:{seed}"));
+        let stream_roll = random();
+        let glade_roll = random();
+        let crossing_roll = random();
+        let stream = named(stream_cue) || stream_roll < 0.35;
+        let glade = if named(shrine_cue) {
+            "shrine"
+        } else if named(fire_cue) || glade_roll < 0.5 {
+            "camp"
+        } else {
+            "shrine"
+        };
+        (glade, stream.then_some(if crossing_roll < 0.5 { "bridge" } else { "ford" }))
+    });
+    if let Some((_, Some(crossing))) = woodland_feature {
+        terrain.insert("woodlandStream".into(), json!(crossing));
+    }
     let terrain = Value::Object(terrain);
     let width = js::number(Some(input.width));
     let height = js::number(Some(input.height));
@@ -967,6 +993,8 @@ fn build_open_scene(definition: &'static SceneTheme, input: &OpenInput<'_>) -> R
     if !camp_scene {
         let woodland_glade = map.zones.iter().any(|zone| zone.id == "square" && zone.label == "Лесная поляна");
         let focus = input.program.and_then(|program| program["focus"].as_str()).filter(|_| woodland_glade).and_then(|id| requirement_assets(id).into_iter().next());
+        // Стоянка на поляне: названная примета с костром встаёт туда же.
+        let focus = if woodland_glade && matches!(woodland_feature, Some(("camp", _))) { Some("campfire") } else { focus };
         let stage_zones = ["field".to_string(), "square".to_string()];
         let zones = if focus.is_some() { &stage_zones[..] } else { &field_zone[..] };
         let options = VignetteOptions { seed, set: "wild", zones: Some(zones), limit: if natural { 0 } else { 1 }, text: input.scene_text, hug_walls: false };
@@ -1044,6 +1072,9 @@ fn build_open_scene(definition: &'static SceneTheme, input: &OpenInput<'_>) -> R
             (text::test(cue, &place_text) || description_has_present_cue(&description, cue)).then_some(id)
         }).collect();
         dress_natural_ground(&mut map, &open_layout, seed, &terrain, density, &named_trees)?;
+        if let Some((glade, _)) = woodland_feature {
+            place_woodland_feature(&mut map, &open_layout, seed, glade)?;
+        }
     } else {
         place_props(&mut map, &format!("{seed}:props"), &plans_of(&[Value::Object(zone)]), max)?;
     }
@@ -1080,7 +1111,7 @@ fn build_open_scene(definition: &'static SceneTheme, input: &OpenInput<'_>) -> R
         } else {
             &["boulder", "tree_oak", "mossy_rock"]
         };
-        let target = if forest && temperate { 0.28 } else { 0.22 };
+        let target = if forest && temperate { 0.31 } else { 0.22 };
         place_nature_cover(&mut map, layout, seed, assets, target)?;
     }
     ensure_prop_access(&mut map);
