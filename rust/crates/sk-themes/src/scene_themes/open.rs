@@ -1459,6 +1459,10 @@ pub(crate) fn roughen_open_terrain(map: &mut TacticalMap, layout: Option<&OpenLa
                 if same_near(map, &prop_asset.id, point) {
                     continue;
                 }
+                // Бурелом в две клетки не ложится сквозь стену развалин.
+                if footprint.len() > 1 && edge_at(map, point.0, point.1, point.0 + 1, point.1).is_some_and(|edge| matches!(edge.kind, EdgeKind::Wall | EdgeKind::Window | EdgeKind::Door)) {
+                    continue;
+                }
                 tm::add_prop(
                     map,
                     &asset_prop(&format!("open-rough-{patch_index}-{}", prop_asset.id), prop_asset, point.0 as f64 + width / 2.0, point.1 as f64 + 0.5, 0.0, 1.0, &footprint),

@@ -855,7 +855,9 @@ pub(crate) fn gather_fungi_by_water(map: &mut TacticalMap, seed: &str) -> MapRes
     for (index, &(x, y)) in grove.iter().enumerate() {
         for (dx, dy) in [(-1, 0), (2, 1)] {
             let cell = (x + dx, y + dy);
-            if ground(map, cell) && !map.props.iter().any(|prop| spot(prop) == cell) {
+            // Мелкие грибы не сбиваются в кучку с соседними.
+            let crowded = map.props.iter().any(|prop| spot(prop) == cell || prop.asset_id == "mushroom_cluster" && (spot(prop).0 - cell.0).abs() <= 1 && (spot(prop).1 - cell.1).abs() <= 1);
+            if ground(map, cell) && !crowded {
                 decal(map, &format!("cave-mushrooms-{index}-{dx}"), "mushroom_cluster", cell.0 as f64 + 0.5, cell.1 as f64 + 0.5, ((random() * 4.0) as i64) * 90, 0.8 + random() * 0.4)?;
             }
         }

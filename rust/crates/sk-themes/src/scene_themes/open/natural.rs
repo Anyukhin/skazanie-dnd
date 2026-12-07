@@ -327,7 +327,7 @@ pub(crate) fn place_woodland_feature(map: &mut TacticalMap, layout: &OpenLayout,
             let cells: Vec<Cell> = if prop.footprint.is_empty() { vec![(prop.x.floor() as i64, prop.y.floor() as i64)] } else { prop.footprint.iter().map(|point| (point.x, point.y)).collect() };
             cells.iter().any(|&(px, py)| px >= x - 1 && px <= x + w.max(1) && py >= y - 1 && py <= y + h.max(1))
         });
-        let Some((x, y)) = ordered.into_iter().find(|&(x, y)| !same_beside(x, y) && (0..h.max(1)).all(|dy| (0..w.max(1)).all(|dx| free(occupied, (x + dx, y + dy))))) else { return Ok(None) };
+        let Some((x, y)) = ordered.into_iter().find(|&(x, y)| !same_beside(x, y) && (0..h.max(1)).all(|dy| (0..w.max(1)).all(|dx| free(occupied, (x + dx, y + dy)) && open_inside(map, x + dx, y + dy, dx, dy)))) else { return Ok(None) };
         let rotation = (place_random() * 4.0).floor() * 90.0;
         let scale = asset.scale_range.min + place_random() * (asset.scale_range.max - asset.scale_range.min);
         let prop_id = format!("woodland-{id}-{x}-{y}");
@@ -389,6 +389,13 @@ pub(crate) fn place_woodland_feature(map: &mut TacticalMap, layout: &OpenLayout,
         }
     }
     Ok(())
+}
+
+/// Предмет в несколько клеток не стоит сквозь стену: между клеткой следа
+/// и предыдущей по строке или столбцу нет стены, окна или двери.
+fn open_inside(map: &TacticalMap, x: i64, y: i64, dx: i64, dy: i64) -> bool {
+    let clear = |nx, ny| tm::edge_between(map, x, y, nx, ny).ok().flatten().is_none_or(|edge| !matches!(edge.kind, EdgeKind::Wall | EdgeKind::Window | EdgeKind::Door));
+    (dx == 0 || clear(x - 1, y)) && (dy == 0 || clear(x, y - 1))
 }
 
 const DIRS4: [(i64, i64); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
@@ -468,7 +475,7 @@ fn tree_ring(map: &mut TacticalMap, layout: &OpenLayout, seed: &str, named_trees
         // Крона в две клетки у края ложится той стороной, где есть место.
         let Some((x, y)) = [(x, y), (x - 1, y), (x, y - 1), (x - 1, y - 1)]
             .into_iter()
-            .find(|&(x, y)| (0..h).all(|dy| (0..w).all(|dx| free(map, occupied, x + dx, y + dy))))
+            .find(|&(x, y)| (0..h).all(|dy| (0..w).all(|dx| free(map, occupied, x + dx, y + dy) && open_inside(map, x + dx, y + dy, dx, dy))))
         else {
             continue;
         };
