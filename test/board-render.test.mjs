@@ -339,6 +339,31 @@ test('высота на 2D — рельеф без подписей: гориз�
   assert.equal(draw(ground()).filter((item) => item.op === 'stroke' || item.op === 'fillRect').length, 0)
 })
 
+test('пологий холм оттенён полем, а не квадратами: тон меняется внутри клетки', () => {
+  const map = createTacticalMap({ width: 5, height: 5, seed: 'hill' })
+  for (let y = 0; y < 5; y += 1) for (let x = 0; x < 5; x += 1) {
+    setCell(map, x, y, { passable: true, material: 'grass', revealed: true, elevation: Math.max(0, 6 - 3 * Math.hypot(x - 2, y - 2)) })
+  }
+  const context = recordingContext()
+  render.drawElevationRelief(context, { map: decoded(map), palette: render.DEFAULT_BOARD_PALETTE, cellSize: 32 }, { tileX: 0, tileY: 0 })
+  const fills = context.ops.filter((item) => item.op === 'fillRect')
+  // Клетка склона — несколько полос разного тона, ни одна не во всю клетку.
+  const slope = fills.filter(({ x, y }) => x >= 32 && x < 64 && y >= 32 && y < 64)
+  assert.ok(slope.length >= 4, `на клетке склона полос ${slope.length}`)
+  assert.ok(slope.every(({ width }) => width < 32), 'светотень не ложится квадратом клетки')
+  // Соседние клетки сходятся без ступени: на общем ребре тон почти тот же,
+  // что у соседней полосы внутри клетки.
+  const light = (px, py) => fills
+    .filter(({ x, y, width, height }) => px >= x && px < x + width && py >= y && py < y + height)
+    .reduce((sum, item) => {
+      const alpha = Number(/,([\d.]+)\)$/u.exec(String(item.value))?.[1] ?? 0)
+      return sum + (String(item.value).startsWith('rgba(2') && !String(item.value).startsWith('rgba(22') ? alpha : -alpha)
+    }, 0)
+  const across = Math.abs(light(60, 40) - light(68, 40))
+  const inside = Math.abs(light(52, 40) - light(60, 40))
+  assert.ok(across <= inside * 1.5 + 0.004, `ступень на ребре ${across.toFixed(4)} против ${inside.toFixed(4)} внутри клетки`)
+})
+
 test('кромка берега лежит в раскрытой воде и не выдаёт сушу под туманом', () => {
   // Берег в шесть клеток длиной: сушу, воду и сушу под туманом.
   const map = createTacticalMap({ width: 3, height: 6, seed: 'shore', fill: { passable: true, material: 'sand', revealed: true } })

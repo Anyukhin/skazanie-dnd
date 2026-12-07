@@ -1056,10 +1056,12 @@ const VARIANT_TINT_DARK = '#1b1611'
 function drawVariantTint(context: BoardContext2D, cell: TacticalCell, left: number, top: number, size: number) {
   const shift = FLOOR_VARIANT_SHADES[Math.abs(cell.variant) % FLOOR_VARIANT_SHADES.length]
   if (Math.abs(shift) < 0.005) return
+  // На грунте, траве и песке клетка тона не получает: квадрат в клетку на
+  // сплошном покрытии читается сеткой на общем плане, а разброс тона там даёт
+  // сама фактура и мягкие кромки покрытий.
+  if (cell.material === 'grass' || cell.material === 'earth' || cell.material === 'sand') return
   context.save()
-  // На грунте и траве слабый оттенок сохраняет цельное покрытие вместо шахматной доски.
-  const natural = cell.material === 'grass' || cell.material === 'earth' || cell.material === 'sand'
-  context.globalAlpha = Math.min(0.22, Math.abs(shift) * (natural ? 0.6 : 2.4))
+  context.globalAlpha = Math.min(0.22, Math.abs(shift) * 2.4)
   context.fillStyle = shift > 0 ? VARIANT_TINT_LIGHT : VARIANT_TINT_DARK
   context.fillRect(left, top, size, size)
   context.globalAlpha = 1
@@ -5947,11 +5949,6 @@ export const CONTOUR_STEP_FEET = 5
 /** Перепад между соседними клетками, который рисуется обрывом. */
 export const CLIFF_FEET = 10
 
-/** Высота раскрытой клетки; нераскрытая не выдаёт рельефа соседу. */
-function revealedElevation(map: TacticalMap, x: number, y: number): number | null {
-  const cell = cellAt(map, x, y)
-  return cell?.revealed ? cell.elevation : null
-}
 
 /** Стороны клетки: сдвиг к соседу и отрезок стороны в долях клетки. */
 const RELIEF_SIDES = [
@@ -5975,30 +5972,68 @@ export function drawElevationRelief(context: BoardContext2D, scene: BoardScene, 
   const size = frame.size
   const map = scene.map
   const contour = Math.max(1, size * 0.036)
+  // Светотень и тон высоты — поле, а не клетка (пятый круг отрисовки карт):
+  // высота в углу клетки — среднее по соседям угла без обрыва между ними,
+  // клетка раскладывается полосами билинейно, а сила тона чуть гуляет по
+  // плавному шуму. Квадраты склона на общем плане так не видны; обрыв
+  // остаётся резким — через него среднее не берётся.
+  const steps = size < 12 ? 1 : Math.min(6, Math.max(2, Math.round(size / 8)))
+  const seed = softSeed(`${map.locationId ?? ''}:${map.seed ?? ''}:relief`)
+  const shadeStrip = (left: number, top: number, width: number, height: number, elevation: number, slope: number, worldX: number, worldY: number) => {
+    const grain = 0.85 + 0.15 * softNoise(seed, worldX / 2.3, worldY / 2.3)
+    // Склон к свету светлее, от света темнее: подъём на восток и на юг
+    // смотрит на северо-западный свет.
+    if (Math.abs(slope) > 1e-3) {
+      const strength = Math.min(.13, Math.abs(slope) * .024) * grain
+      context.fillStyle = slope > 0 ? `rgba(255,238,204,${strength.toFixed(4)})` : `rgba(22,15,30,${(strength * 1.15).toFixed(4)})`
+      context.fillRect(left, top, width, height)
+    }
+    // Плато без склона узнаётся по тону: выше — теплее и светлее, ниже — темнее.
+    if (Math.abs(elevation) > 1e-3) {
+      const tint = Math.min(.12, Math.abs(elevation) * .012) * grain
+      context.fillStyle = elevation > 0 ? `rgba(255,226,170,${tint.toFixed(4)})` : `rgba(18,24,40,${(tint * 1.3).toFixed(4)})`
+      context.fillRect(left, top, width, height)
+    }
+  }
   context.save()
   for (let y = frame.minY; y <= frame.maxY; y += 1) {
     for (let x = frame.minX; x <= frame.maxX; x += 1) {
       const cell = cellAt(map, x, y)
       if (!cell?.revealed || cell.surface === 'water') continue
       const height = cell.elevation
-      const near = (dx: number, dy: number) => revealedElevation(map, x + dx, y + dy)
-      const around = (dx: number, dy: number) => near(dx, dy) ?? height
-      if (height === 0 && DITHER_NEIGHBORS.every(([dx, dy]) => around(dx, dy) === 0)) continue
+      // Высота угла: раскрытые соседи угла без воды и без обрыва к этой клетке.
+      const corner = (cornerX: number, cornerY: number) => {
+        let sum = 0
+        let count = 0
+        for (const [cx, cy] of [[cornerX - 1, cornerY - 1], [cornerX, cornerY - 1], [cornerX - 1, cornerY], [cornerX, cornerY]]) {
+          const other = cellAt(map, cx, cy)
+          if (!other?.revealed || other.surface === 'water' || Math.abs(other.elevation - height) >= CLIFF_FEET) continue
+          sum += other.elevation
+          count += 1
+        }
+        return count ? sum / count : height
+      }
+      const corners = [corner(x, y), corner(x + 1, y), corner(x, y + 1), corner(x + 1, y + 1)]
       const left = (x - frame.minX) * size
       const top = (y - frame.minY) * size
-      // Склон к свету светлее, от света темнее: подъём на восток и на юг
-      // смотрит на северо-западный свет.
-      const slope = (around(1, 0) - around(-1, 0) + around(0, 1) - around(0, -1)) / 2
-      if (slope !== 0) {
-        const strength = Math.min(.13, Math.abs(slope) * .024)
-        context.fillStyle = slope > 0 ? `rgba(255,238,204,${strength})` : `rgba(22,15,30,${strength * 1.15})`
-        context.fillRect(left, top, size, size)
-      }
-      // Плато без склона узнаётся по тону: выше — теплее и светлее, ниже — темнее.
-      if (height !== 0) {
-        const tint = Math.min(.12, Math.abs(height) * .012)
-        context.fillStyle = height > 0 ? `rgba(255,226,170,${tint})` : `rgba(18,24,40,${tint * 1.3})`
-        context.fillRect(left, top, size, size)
+      if (corners.every((value) => value === height)) {
+        if (height !== 0) shadeStrip(left, top, size, size, height, 0, x + 0.5, y + 0.5)
+      } else {
+        for (let row = 0; row < steps; row += 1) {
+          const y0 = Math.round(top + (row * size) / steps)
+          const y1 = Math.round(top + ((row + 1) * size) / steps)
+          const v = (row + 0.5) / steps
+          for (let column = 0; column < steps; column += 1) {
+            const x0 = Math.round(left + (column * size) / steps)
+            const x1 = Math.round(left + ((column + 1) * size) / steps)
+            if (x1 <= x0 || y1 <= y0) continue
+            const u = (column + 0.5) / steps
+            const elevation = (corners[0] * (1 - u) + corners[1] * u) * (1 - v) + (corners[2] * (1 - u) + corners[3] * u) * v
+            const slope = (corners[1] - corners[0]) * (1 - v) + (corners[3] - corners[2]) * v
+              + (corners[2] - corners[0]) * (1 - u) + (corners[3] - corners[1]) * u
+            shadeStrip(x0, y0, x1 - x0, y1 - y0, elevation, slope, x + u, y + v)
+          }
+        }
       }
       for (const side of RELIEF_SIDES) {
         const other = cellAt(map, x + side.dx, y + side.dy)
@@ -6033,16 +6068,45 @@ export function drawCellFeatures(context: BoardContext2D, scene: BoardScene, til
   const frame = tileFrame(scene, tile)
   const size = frame.size
   const firstHazards = firstHazardCells(scene.map)
+  const map = scene.map
+  // Тон трудной местности — пятно, а не квадрат (пятый круг отрисовки карт):
+  // доля трудных клеток раскладывается билинейно по центрам соседей, поэтому
+  // в середине трудной клетки тон полный, к лёгкой соседке гаснет к нулю, а
+  // заросль из нескольких клеток читается одним пятном. Точную клетку
+  // по-прежнему называет штрих в углу.
+  const difficult = (other: TacticalCell | null) => (other?.revealed && other.passable && other.moveCost > 1 ? 1 : 0)
+  const steps = size < 12 ? 1 : Math.min(6, Math.max(2, Math.round(size / 8)))
   context.save()
   for (let y = frame.minY; y <= frame.maxY; y += 1) {
     for (let x = frame.minX; x <= frame.maxX; x += 1) {
-      const cell = cellAt(scene.map, x, y)
+      const cell = cellAt(map, x, y)
       if (!cell?.revealed) continue
       const left = (x - frame.minX) * size
       const top = (y - frame.minY) * size
+      if (cell.passable) {
+        const near = softNeighborhood(map, x, y, difficult, 0)
+        if (near.some(Boolean)) {
+          context.fillStyle = 'rgba(47,37,29,.10)'
+          if (near.every(Boolean) || steps === 1) {
+            if (near[4]) context.fillRect(left, top, size, size)
+          } else {
+            for (let row = 0; row < steps; row += 1) {
+              const y0 = Math.round(top + (row * size) / steps)
+              const y1 = Math.round(top + ((row + 1) * size) / steps)
+              for (let column = 0; column < steps; column += 1) {
+                const x0 = Math.round(left + (column * size) / steps)
+                const x1 = Math.round(left + ((column + 1) * size) / steps)
+                const share = softCoverage((index) => near[index], (column + 0.5) / steps, (row + 0.5) / steps)
+                if (share < 0.02 || x1 <= x0 || y1 <= y0) continue
+                context.globalAlpha = share
+                context.fillRect(x0, y0, x1 - x0, y1 - y0)
+              }
+            }
+            context.globalAlpha = 1
+          }
+        }
+      }
       if (cell.passable && cell.moveCost > 1) {
-        context.fillStyle = 'rgba(47,37,29,.10)'
-        context.fillRect(left, top, size, size)
         // Штрихи отмечают цену шага в углу, оставляя видимой фактуру клетки.
         context.strokeStyle = 'rgba(227,204,157,.48)'
         context.lineWidth = Math.max(1, size / 37)
