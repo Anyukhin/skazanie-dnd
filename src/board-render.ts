@@ -12,6 +12,7 @@ import { LEGACY_CATALOG_REVISION, propModelFit, propModelFloorFit, propModelFor,
 import type { GraphicsStylePack } from './board3d-style'
 import { detailPropAlias } from './detail-props'
 import { paintScorchBlot, paintStoneScatter, scorchPropReach, scorchPropSeed, SCORCH_PROP_ASSET, STONE_SCATTER_PROPS } from './terrain-marks'
+import { paintCanopyClump, paintTreeCanopy, treeCanopyRadius, TREE_CANOPY_PROPS } from './tree-canopy'
 import { softNoise, softSeed, softSteps, traceSoftContour, traceSoftRegion } from './soft-ground'
 import { LIGHT_REACH_MARGIN, lightReachCells, lightVisibilityPolygon } from './light-occlusion'
 import { RUIN_CONTEXT, RUINED_WALL, ruinNoise, ruinedWallLine, ruinedWallShare } from './ruined-walls'
@@ -4871,7 +4872,12 @@ export function drawProps(context: BoardContext2D, scene: BoardScene, tile: Boar
     // Тень кладётся до поворота: свет у доски один, с северо-запада, и тень
     // всегда падает к юго-востоку, как бы ни стоял предмет.
     const standing = !drawing.flat && prop.blocksMove && !prop.mount && !painted
-    const raster = Boolean((modelPreview && modelAtlas) || (stamp && stampAtlas))
+    // Живое дерево — нарисованная крона (`tree-canopy`), а не вид модели сверху:
+    // у хвойных он ложился плоской яркой звёздочкой.
+    const canopy = !painted && level !== 'mark' && !['toppled', 'burned', 'broken'].includes(prop.state)
+      ? TREE_CANOPY_PROPS[canonical] ?? null
+      : null
+    const raster = !canopy && Boolean((modelPreview && modelAtlas) || (stamp && stampAtlas))
     // Тень холста повторяет силуэт рисунка, а не овал под ним. Её смещение не
     // зависит от поворота контекста — тень и так падает к юго-востоку.
     const silhouette = raster && !drawing.flat && !painted && typeof context.shadowBlur === 'number'
@@ -4896,6 +4902,11 @@ export function drawProps(context: BoardContext2D, scene: BoardScene, tile: Boar
     } else if (STONE_SCATTER_PROPS[prop.assetId] && level !== 'mark') {
       // Осыпь и галька — россыпь камешков без плашки: штамп ложился светлым квадратом.
       paintStoneScatter(context, frame.size, scorchPropSeed(prop.x, prop.y), scorchPropReach(prop.scale), prop.assetId)
+    } else if (canopy) {
+      // Свет у доски один: крона не поворачивается вместе с предметом, а
+      // разнообразие даёт зерно по месту.
+      if (prop.rotation) context.rotate(-(prop.rotation * Math.PI) / 180)
+      paintTreeCanopy(context, treeCanopyRadius(canopy, placement.box), scorchPropSeed(prop.x, prop.y), canopy, level === 'full')
     } else if (modelPreview && previewTexture) {
       // Вид сверху снят при yaw манифеста; поправка лица модели
       // (`PROP_MODEL_FRONT_TURNS`) доворачивает его так же, как 3D.
@@ -5262,8 +5273,8 @@ export const THICKET = {
   noise: 0.24,
   /** Уровни мягкой тени на поляне под кромкой и их плотность. */
   halo: [[-0.3, 0.16], [-0.14, 0.2]] as ReadonlyArray<readonly [number, number]>,
-  forest: { base: '#1c2a15', light: '#4f7236', dark: '#16210f', crown: [0.5, 0.78] as const, crowns: 3 },
-  field: { base: '#22311a', light: '#557a3a', dark: '#1a2813', crown: [0.34, 0.5] as const, crowns: 3 },
+  forest: { base: '#1c2a15', light: '#4f7236', dark: '#16210f', crown: [0.42, 0.66] as const, crowns: 3, rim: 0.03 },
+  field: { base: '#22311a', light: '#557a3a', dark: '#1a2813', crown: [0.3, 0.46] as const, crowns: 3, rim: 0.025 },
 } as const
 
 const THICKET_MATERIALS: ReadonlySet<TacticalMaterial> = new Set(['grass', 'earth', 'sand'])
@@ -5367,18 +5378,9 @@ function drawThicketEdges(context: BoardContext2D, scene: BoardScene, frame: Til
           const radius = (small + (large - small) * jitter(1)) * size
           const cx = (x + 0.15 + 0.7 * jitter(2) - frame.minX) * size
           const cy = (y + 0.15 + 0.7 * jitter(3) - frame.minY) * size
-          if (typeof context.createRadialGradient === 'function') {
-            const crown = context.createRadialGradient(cx - radius * 0.35, cy - radius * 0.4, radius * 0.1, cx, cy, radius)
-            crown.addColorStop(0, look.light)
-            crown.addColorStop(0.55, colorWithAlpha(look.light, 0.55))
-            crown.addColorStop(1, colorWithAlpha(look.dark, 0))
-            context.fillStyle = crown
-          } else {
-            context.fillStyle = look.light
-            context.globalAlpha = 0.35
-          }
-          circle(context, cx, cy, radius)
-          context.globalAlpha = 1
+          // Тот же клуб листвы, что у отдельного дерева (`tree-canopy`): тёмная
+          // кромка отделяет шапку от соседней, и массив не сливается в пятно.
+          paintCanopyClump(context, cx, cy, radius, 'oak', 0.25 + 0.6 * jitter(4), Math.max(1, size * look.rim))
         }
       }
     }

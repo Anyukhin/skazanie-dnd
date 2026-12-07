@@ -378,9 +378,14 @@ test('поворот и масштаб дают разную картинку', 
     box: [context.box.minX, context.box.minY, context.box.maxX, context.box.maxY],
   })
 
-  const straight = drawSingleProp({ ...base, rotation: 0 })
-  const turned = drawSingleProp({ ...base, rotation: 37 })
+  // Сухое дерево поворачивается вместе с предметом. Живая крона — нет: свет у
+  // доски один, и разнообразие ей даёт зерно по месту (`tree-canopy`).
+  const dead = { ...base, assetId: 'tree_dead' }
+  const straight = drawSingleProp({ ...dead, rotation: 0 })
+  const turned = drawSingleProp({ ...dead, rotation: 37 })
   assert.notEqual(geometry(straight), geometry(turned), 'поворот не изменил ни одного вызова')
+  assert.equal(geometry(drawSingleProp({ ...base, rotation: 0 })), geometry(drawSingleProp({ ...base, rotation: 37 })), 'крона повернулась вместе с предметом')
+  assert.notEqual(geometry(drawSingleProp(base)), geometry(drawSingleProp({ ...base, x: 2.5, footprint: [{ x: 2, y: 1 }] })), 'соседние сосны нарисованы одинаково')
 
   const small = drawSingleProp({ ...base, scale: 0.8 })
   const large = drawSingleProp({ ...base, scale: 1.4 })
@@ -474,7 +479,14 @@ test('на отдалении зелень остаётся зеленью, а �
     return rgb ? rgb[1] - (rgb[0] + rgb[2]) / 2 : 0
   }
   for (const level of [render.PROP_FULL_DETAIL_CELL_PIXELS - 1, render.PROP_MIN_CELL_PIXELS - 1]) {
-    for (const id of ['tree_oak', 'bush']) {
+    // Крона дерева на общем плане остаётся кроной (`tree-canopy`), только без
+    // мелкой листвы: все её мазки — зелёные, от испода до света.
+    if (level >= render.PROP_MIN_CELL_PIXELS) {
+      const { context } = drawOnGrass('tree_oak', level)
+      assert.ok(context.ops.length > 1, 'крона на общем плане — не одна заливка')
+      assert.ok(context.ops.every((item) => greenness(item.value) > 0), 'крона на общем плане не зелёная')
+    }
+    for (const id of level >= render.PROP_MIN_CELL_PIXELS ? ['bush'] : ['tree_oak', 'bush']) {
       const { context } = drawOnGrass(id, level)
       assert.equal(context.ops.length, 1, `${id} на уровне ${level} рисуется не одной заливкой`)
       assert.equal(
