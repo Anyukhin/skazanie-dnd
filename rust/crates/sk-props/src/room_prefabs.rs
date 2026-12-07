@@ -587,9 +587,18 @@ fn layout_of(prefab: &RoomPrefab, variant: usize) -> Layout {
     layout
 }
 
+/// Во сколько раз по стороне заготовку можно растянуть разрезом, числитель и
+/// знаменатель: 3/2. Дальше её вещи расходятся по углам и пол пустеет —
+/// лучше прежняя расстановка, чем пять вещей по углам зала (ведущий, 2026-12-07).
+pub const MAX_STRETCH_RATIO: (i64, i64) = (3, 2);
+
 /// Растягивает раскладку до размера комнаты; `None` — не дотянуть.
 fn stretched(mut layout: Layout, width: i64, height: i64) -> Option<Layout> {
     let (extra_x, extra_y) = (width - layout.width, height - layout.height);
+    let (ratio, base) = MAX_STRETCH_RATIO;
+    if width * base > layout.width * ratio || height * base > layout.height * ratio {
+        return None;
+    }
     if extra_x < 0 || extra_y < 0 {
         return None;
     }

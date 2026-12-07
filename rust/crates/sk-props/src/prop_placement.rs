@@ -489,6 +489,13 @@ pub struct ZonePlacementPlan {
     pub caps: Vec<(String, Option<f64>)>,
     /// Дополнительные темы, чьи предметы тоже допустимы в зоне.
     pub extra_themes: Vec<String>,
+    /// Дополнение к уже стоящей обстановке (заготовка комнаты, 2026-12-07):
+    /// предметы зоны считаются в потолки вида и закрывают обязательные, бюджет
+    /// плотности добирается сверх них. В JS поля нет.
+    pub supplement: bool,
+    /// Клетки зоны, которые расстановка оставляет свободными (проходы к
+    /// предметам заготовки, клетки у окон). В JS поля нет.
+    pub keep_free: Vec<(i64, i64)>,
 }
 
 fn string_list(value: Option<&Value>) -> Vec<String> {
@@ -534,6 +541,7 @@ impl ZonePlacementPlan {
             prefer: string_list(object.get("prefer")),
             caps,
             extra_themes: string_list(object.get("extraThemes")),
+            ..Self::default()
         })
     }
 }
@@ -1919,7 +1927,8 @@ fn place_unmounted_props(map: &mut TacticalMap, seed: &str, zones: &[ZonePlaceme
             continue;
         }
         let semantic = semantic_profile_for(plan);
-        let keep_clear = passage_clearance(map, &plan.zone_id, &cells);
+        let mut keep_clear = passage_clearance(map, &plan.zone_id, &cells);
+        keep_clear.extend(plan.keep_free.iter().copied());
         let zone_bounds = cells.iter().fold(ZoneBounds { min_x: i64::MAX, max_x: i64::MIN, min_y: i64::MAX, max_y: i64::MIN }, |bounds, cell| ZoneBounds {
             min_x: bounds.min_x.min(cell.x),
             max_x: bounds.max_x.max(cell.x),
@@ -1971,6 +1980,23 @@ fn place_unmounted_props(map: &mut TacticalMap, seed: &str, zones: &[ZonePlaceme
             for _ in current_count..required_count {
                 required.push((*id).to_string());
             }
+        }
+        if plan.supplement {
+            // Стоящее в зоне считается в потолки вида и закрывает обязательное.
+            let mut present: HashMap<String, usize> = HashMap::new();
+            for record in placed.iter().filter(|record| record.zone_id.as_deref() == Some(plan.zone_id.as_str())) {
+                *present.entry(record.asset_id.clone()).or_insert(0) += 1;
+                if let Some(asset) = asset_by_id(&record.asset_id) {
+                    *queue.counts.entry(asset.id.as_str()).or_insert(0) += 1;
+                }
+            }
+            required.retain(|id| match present.get_mut(id) {
+                Some(count) if *count > 0 => {
+                    *count -= 1;
+                    false
+                }
+                _ => true,
+            });
         }
         for id in &required {
             queue.enqueue(asset_by_id(id), false, true);

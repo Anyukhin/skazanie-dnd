@@ -15,6 +15,7 @@ use sk_buildings::building_generator::{
     safe_room, tactical_fitness_warnings, Rect, ARES_FORTRESS_GENERATOR, ARES_FORTRESS_SIZE, BUILDING_GENERATOR, FURNISHED_QUARTER_CELLS, REFERENCE_SIZE,
 };
 use sk_map_core::map_quality::audit_tactical_map;
+use sk_scene_base::asset_registry::asset_by_id;
 use sk_tactical::tactical_map::{self as tm, EdgeKind, TacticalMap};
 
 fn generate(options: Value) -> TacticalMap {
@@ -999,16 +1000,33 @@ fn room_prefabs_furnish_most_rooms_and_keep_the_map_playable() {
             assert!(reachability_issues(&built.map).is_empty(), "{label}: {:?}", reachability_issues(&built.map));
             let (rooms, prefabbed) = prefab_rooms(&built.map);
             for zone in &prefabbed {
-                // Заготовка ставится в пустую комнату целиком: чужих предметов в ней нет,
-                // кроме добора пустой четверти зала (`quarter-…`).
-                let foreign: Vec<&str> = built
-                    .map
-                    .props
-                    .iter()
-                    .filter(|prop| !prop.id.starts_with("prefab-") && !prop.id.starts_with("quarter-") && tm::cell_at(&built.map, prop.x.floor() as i64, prop.y.floor() as i64).is_some_and(|cell| cell.zone == zone.as_str()))
-                    .map(|prop| prop.asset_id.as_str())
-                    .collect();
-                assert!(foreign.is_empty(), "{label}: в {zone} поверх заготовки {foreign:?}");
+                // Заготовка — ядро комнаты, прежняя расстановка её дополняет: чужие
+                // предметы не стоят на клетках заготовки и не загораживают подход к её
+                // мебели у стены (клетка перед лицом шкафа, кровати, очага).
+                let in_zone = |prop: &&tm::TacticalProp| tm::cell_at(&built.map, prop.x.floor() as i64, prop.y.floor() as i64).is_some_and(|cell| cell.zone == zone.as_str());
+                let core: Vec<&tm::TacticalProp> = built.map.props.iter().filter(|prop| prop.id.starts_with(&format!("prefab-{zone}-"))).filter(in_zone).collect();
+                let taken: HashSet<(i64, i64)> = core.iter().flat_map(|prop| prop.footprint.iter().map(|cell| (cell.x, cell.y))).collect();
+                let mut approaches: HashSet<(i64, i64)> = HashSet::new();
+                for prop in core.iter().filter(|prop| prop.footprint.len() > 0 && prop.mount.is_none()) {
+                    let Some(asset) = asset_by_id(&prop.asset_id) else { continue };
+                    if !matches!(asset.anchor.as_str(), "wall" | "corner") {
+                        continue;
+                    }
+                    let (dx, dy) = match (prop.rotation as i64).rem_euclid(360) {
+                        90 => (-1, 0),
+                        180 => (0, -1),
+                        270 => (1, 0),
+                        _ => (0, 1),
+                    };
+                    let own: HashSet<(i64, i64)> = prop.footprint.iter().map(|cell| (cell.x, cell.y)).collect();
+                    approaches.extend(own.iter().map(|(x, y)| (x + dx, y + dy)).filter(|cell| !own.contains(cell)));
+                }
+                for prop in built.map.props.iter().filter(|prop| !prop.id.starts_with("prefab-")).filter(in_zone) {
+                    for cell in prop.footprint.iter().map(|cell| (cell.x, cell.y)) {
+                        assert!(!taken.contains(&cell), "{label}: {} {} на клетке заготовки {cell:?}", prop.id, prop.asset_id);
+                        assert!(!(prop.blocks_move && approaches.contains(&cell)), "{label}: {} {} загородил подход к мебели заготовки {cell:?}", prop.id, prop.asset_id);
+                    }
+                }
             }
             total += rooms.len();
             furnished += prefabbed.len();
@@ -1016,5 +1034,71 @@ fn room_prefabs_furnish_most_rooms_and_keep_the_map_playable() {
         let share = furnished as f64 / total as f64;
         eprintln!("заготовки: {use_} {width}×{height} — {furnished}/{total} ({:.0} %)", share * 100.0);
         assert!(share >= floor, "{use_} {width}×{height}: заготовки в {furnished} из {total} комнат");
+    }
+}
+
+/// Плотность обстановки до заготовок (ветка сведения a503927b, сиды prefab-a…e,
+/// участок 26×26): предметов всего и мебели со следом на 10 клеток пола — по
+/// назначению здания и роли комнаты. Числа — docs/room-prefabs.md.
+const DENSITY_BEFORE: [(&str, &str, f64, f64); 20] = [
+    ("dwelling", "bedroom", 2.58, 2.25),
+    ("dwelling", "hall", 2.24, 1.68),
+    ("dwelling", "kitchen", 2.21, 2.21),
+    ("dwelling", "store", 2.50, 2.50),
+    ("manor", "armory", 3.30, 3.08),
+    ("manor", "bedroom", 4.10, 2.93),
+    ("manor", "dining", 4.38, 2.64),
+    ("manor", "hall", 2.70, 2.01),
+    ("manor", "kitchen", 3.46, 2.76),
+    ("manor", "salon", 4.93, 3.55),
+    ("manor", "servants", 4.09, 3.62),
+    ("manor", "store", 3.68, 3.68),
+    ("manor", "study", 4.20, 2.82),
+    ("shop", "hall", 2.60, 2.05),
+    ("shop", "store", 2.92, 2.92),
+    ("shop", "workshop", 1.77, 1.77),
+    ("tavern", "guest", 3.10, 2.50),
+    ("tavern", "hall", 3.93, 2.88),
+    ("tavern", "kitchen", 2.31, 2.24),
+    ("tavern", "store", 2.91, 2.91),
+];
+
+/// Предметов всего и мебели со следом на 10 клеток пола по ролям комнат.
+fn room_density(use_: &str, topology: Option<&str>) -> HashMap<String, (f64, f64)> {
+    let mut sums: HashMap<String, (usize, usize, usize)> = HashMap::new();
+    for seed in ["prefab-a", "prefab-b", "prefab-c", "prefab-d", "prefab-e"] {
+        let mut design = json!({ "building_use": use_ });
+        if let Some(topology) = topology {
+            design["topology"] = json!(topology);
+        }
+        let map = build(json!({ "seed": seed, "width": 26, "height": 26, "design": design })).map;
+        for zone in map.zones.iter().filter(|zone| zone.kind == "interior" && zone.id != "walls" && zone.id != "corridor") {
+            let cells = tm::cells(&map).filter(|cell| cell.zone == zone.id.as_str() && cell.passable).count();
+            let inside: Vec<&tm::TacticalProp> = map.props.iter().filter(|prop| tm::cell_at(&map, prop.x.floor() as i64, prop.y.floor() as i64).is_some_and(|cell| cell.zone == zone.id.as_str())).collect();
+            let furniture = inside.iter().filter(|prop| asset_by_id(&prop.asset_id).is_some_and(|asset| asset.base_footprint.w > 0.0 && asset.base_footprint.h > 0.0)).count();
+            let role = zone.id.trim_end_matches(|char: char| char.is_ascii_digit()).trim_end_matches('-').to_string();
+            let entry = sums.entry(role).or_insert((0, 0, 0));
+            entry.0 += cells;
+            entry.1 += inside.len();
+            entry.2 += furniture;
+        }
+    }
+    sums.into_iter().filter(|(_, (cells, _, _))| *cells > 0).map(|(role, (cells, all, furniture))| (role, (all as f64 * 10.0 / cells as f64, furniture as f64 * 10.0 / cells as f64))).collect()
+}
+
+/// Заготовка — ядро, прежняя расстановка её дополняет: комната с заготовкой не
+/// беднее прежней больше чем на 10 % ни по предметам, ни по мебели (ведущий,
+/// 2026-12-07 — «после» на листе усадьбы вышло реже «до»).
+#[test]
+fn prefab_rooms_are_not_sparser_than_the_previous_furnishing() {
+    let mut densities: HashMap<&str, HashMap<String, (f64, f64)>> = HashMap::new();
+    for (use_, topology) in [("manor", Some("organic")), ("dwelling", None), ("shop", None), ("tavern", None)] {
+        densities.insert(use_, room_density(use_, topology));
+    }
+    for (use_, role, all_before, furniture_before) in DENSITY_BEFORE {
+        let (all, furniture) = densities[use_].get(role).copied().unwrap_or_else(|| panic!("{use_}: нет комнат {role}"));
+        eprintln!("плотность: {use_} {role} — предметов {all_before:.2} → {all:.2}, мебели {furniture_before:.2} → {furniture:.2}");
+        assert!(all >= all_before * 0.9, "{use_} {role}: предметов на 10 клеток {all:.2} против прежних {all_before:.2}");
+        assert!(furniture >= furniture_before * 0.9, "{use_} {role}: мебели на 10 клеток {furniture:.2} против прежних {furniture_before:.2}");
     }
 }

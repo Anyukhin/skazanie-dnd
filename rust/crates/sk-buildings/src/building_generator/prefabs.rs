@@ -24,7 +24,8 @@
 use std::collections::HashSet;
 
 use sk_props::prop_placement::{ZonePlacementPlan, KEY_FURNITURE};
-use sk_props::room_prefabs::{fit_room_prefab_among, prefab_prop_values, room_prefabs, RoomPrefab, RoomSlot, Side};
+use sk_scene_base::asset_registry::asset_by_id;
+use sk_props::room_prefabs::{fit_room_prefab_among, prefab_prop_values, room_prefabs, PrefabFit, RoomPrefab, RoomSlot, Side};
 use sk_tactical::tactical_map::{self as tm, CellPatch, EdgeKind, TacticalMap};
 
 use super::furnish::ESTATE_ANCHORS;
@@ -287,9 +288,48 @@ fn door_thresholds(map: &TacticalMap) -> HashSet<(i64, i64)> {
     points
 }
 
-/// Обставляет заготовками помещения, которым они подошли; возвращает их зоны.
-/// План расстановки этих зон генератор потом пропускает.
-pub(crate) fn furnish_with_prefabs(map: &mut TacticalMap, design: &Design, plans: &[ZonePlacementPlan], estate: bool, seed: &str) -> Result<Vec<String>> {
+/// Помещение, обставленное заготовкой, и клетки, которые дополняющая
+/// расстановка оставляет свободными.
+pub(crate) struct PrefabRoom {
+    pub zone_id: String,
+    pub keep_free: Vec<(i64, i64)>,
+    /// Мебели со следом в заготовке.
+    pub furniture: usize,
+}
+
+/// Клетки перед мебелью заготовки, что стоит к стене или в углу (к шкафу,
+/// кровати, очагу подходят спереди), — в координатах комнаты.
+fn approach_cells(fit: &PrefabFit) -> Vec<(i64, i64)> {
+    let mut cells = Vec::new();
+    for prop in fit.props.iter().filter(|prop| prop.w > 0 && prop.h > 0 && prop.on.is_none() && prop.wall.is_none()) {
+        let Some(asset) = asset_by_id(&prop.asset) else { continue };
+        if !matches!(asset.anchor.as_str(), "wall" | "corner") {
+            continue;
+        }
+        let (dx, dy) = match prop.rotation.rem_euclid(360) {
+            90 => (-1, 0),
+            180 => (0, -1),
+            270 => (1, 0),
+            _ => (0, 1),
+        };
+        for y in prop.y..prop.y + prop.h {
+            for x in prop.x..prop.x + prop.w {
+                let front = (x + dx, y + dy);
+                let own = front.0 >= prop.x && front.0 < prop.x + prop.w && front.1 >= prop.y && front.1 < prop.y + prop.h;
+                if !own && !cells.contains(&front) {
+                    cells.push(front);
+                }
+            }
+        }
+    }
+    cells
+}
+
+/// Обставляет заготовками помещения, которым они подошли. Заготовка — ядро
+/// комнаты: прежняя расстановка зоны потом дополняет свободный пол
+/// (`ZonePlacementPlan::supplement`), не занимая подходов к её мебели, дверей
+/// и окон.
+pub(crate) fn furnish_with_prefabs(map: &mut TacticalMap, design: &Design, plans: &[ZonePlacementPlan], estate: bool, seed: &str) -> Result<Vec<PrefabRoom>> {
     let catalog = room_prefabs();
     let spawns: HashSet<(i64, i64)> = map.spawn_points.iter().map(|point| (point.x, point.y)).collect();
     let zones: Vec<String> = map.zones.iter().filter(|zone| zone.kind == "interior" && zone.id != "walls").map(|zone| zone.id.clone()).collect();
@@ -340,7 +380,15 @@ pub(crate) fn furnish_with_prefabs(map: &mut TacticalMap, design: &Design, plans
         if let Some(pattern) = fit.floor.as_deref() {
             paint_prefab_floor(map, &zone_id, &cells, pattern, design.architecture)?;
         }
-        furnished.push(zone_id);
+        let keep_free = approach_cells(&fit)
+            .into_iter()
+            .chain(doors.iter().copied())
+            .chain(sides.windows.iter().copied())
+            .map(|(x, y)| (room.min_x + x, room.min_y + y))
+            .filter(|cell| cells.contains(cell))
+            .collect();
+        let furniture = fit.props.iter().filter(|prop| prop.w > 0 && prop.h > 0).count();
+        furnished.push(PrefabRoom { zone_id, keep_free, furniture });
     }
     Ok(furnished)
 }
