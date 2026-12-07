@@ -1184,7 +1184,7 @@ function grassSurfaceSampler(geometry: THREE.BufferGeometry): GrassSurfaceSample
 }
 
 /** Поле границы травы (`board3d-ground-blend`): травинки растут по нему, а не по клеткам. */
-export type GrassBlendField = { touched(x: number, y: number): boolean; grassAt(px: number, pz: number): number }
+export type GrassBlendField = { touched(x: number, y: number): boolean; grassAt(px: number, pz: number): number; liftAt?(px: number, pz: number): number }
 
 export function createGrassTufts(map: TacticalMap, props: readonly TacticalProp[], detail: LandscapeDetail, style: GrassTuftStyle = 'tufts', blend: GrassBlendField | null = null): LandscapeInstances | null {
   if (detail === 'minimal') return null
@@ -1210,7 +1210,8 @@ export function createGrassTufts(map: TacticalMap, props: readonly TacticalProp[
     // Мягкая кромка: там, где на клетку травы зашла земля, травинок нет.
     if (blend) { const share = blend.grassAt(px, pz); if (share >= 0 && share < .5) return }
     const n = (value: number) => cellNoise(x, y, salt + value)
-    object.position.set(px, grassY(x, y), pz)
+    // У подножия уступа травинка встаёт на откос, а не под него.
+    object.position.set(px, grassY(x, y) + (blend?.liftAt?.(px, pz) ?? 0), pz)
     object.rotation.set(0, n(3) * Math.PI * 2, 0)
     object.scale.set(scale, scale * (.85 + n(5) * .4), scale)
     object.updateMatrix()
@@ -1259,7 +1260,8 @@ export function createGrassTufts(map: TacticalMap, props: readonly TacticalProp[
       const count = 2 + Math.floor(cellNoise(x, y, 95) * 3)
       for (let index = 0; index < count; index += 1) {
         const n = (salt: number) => cellNoise(x, y, 100 + index * 11 + salt)
-        object.position.set(x + .15 + n(1) * .7, grassY(x, y) + n(2) * .04, y + .15 + n(3) * .7)
+        const fx = x + .15 + n(1) * .7, fz = y + .15 + n(3) * .7
+        object.position.set(fx, grassY(x, y) + n(2) * .04 + (blend?.liftAt?.(fx, fz) ?? 0), fz)
         object.rotation.set((n(4) - .5) * .4, n(5) * Math.PI * 2, (n(6) - .5) * .4)
         object.scale.setScalar(.8 + n(7) * .5)
         object.updateMatrix()
@@ -1316,7 +1318,8 @@ export function createGrassTufts(map: TacticalMap, props: readonly TacticalProp[
     const matrix = new THREE.Matrix4()
     for (let index = 0; index < mesh.count; index++) {
       mesh.getMatrixAt(index, matrix)
-      matrix.elements[13] = sample(matrix.elements[12], matrix.elements[14], matrix.elements[13])
+      const slope = blend?.liftAt?.(matrix.elements[12], matrix.elements[14]) ?? 0
+      matrix.elements[13] = sample(matrix.elements[12], matrix.elements[14], matrix.elements[13] - slope) + slope
       mesh.setMatrixAt(index, matrix)
     }
     mesh.instanceMatrix.needsUpdate = true

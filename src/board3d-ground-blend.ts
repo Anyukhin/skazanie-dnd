@@ -17,6 +17,12 @@ import type { TacticalCell, TacticalMap } from './types'
  * а оно — на траву (`createGroundFringeGeometry`), травинки сажаются по тому
  * же полю (`createGrassTufts`).
  *
+ * Уступ между открытыми природными покрытиями — не отвесная стенка по
+ * сторонам клеток, а откос: высота у подножия уступа — поле расстояния до
+ * верхних клеток, поэтому выпуклые углы холма скругляются конусом, вогнутые
+ * смыкаются сами, а ширина откоса гуляет шумом (`createGroundSlopeGeometry`).
+ * Откос лежит на нижней клетке и закрывает прежнюю стенку.
+ *
  * Это только рисунок: клетки, проходимость и попадание по клику не меняются.
  * Помещения в смешении не участвуют — граница пола там идёт по стене; в
  * руинах стены разрушены, и трава заходит на плиты.
@@ -29,6 +35,12 @@ export const GROUND_BLEND_NOISE = .34
 export const GROUND_BLEND_STEPS = 6
 /** Подъём кромки над ровным ковром: выше пола, ниже оверлеев доски (.022). */
 export const GROUND_BLEND_LIFT = .006
+/** Средняя ширина откоса у подножия уступа, в клетках: середина нижней клетки остаётся ровной. */
+export const GROUND_SLOPE_RUN = .36
+/** На сколько частей делится сторона клетки под откосом. */
+export const GROUND_SLOPE_STEPS = 8
+/** Подножие откоса у воды уходит под гладь (она на .07 ниже клетки). */
+export const GROUND_SLOPE_WATER_TOE = .1
 
 const RUINS_THEME = /ruin|руин|развалин/iu
 
@@ -41,9 +53,20 @@ export type GroundBlend = {
   grassAt(px: number, pz: number): number
   /** Покрытие, которое заходит на клетку травы (или null). */
   fillKeyAt(x: number, y: number): string | null
+  /**
+   * Высота откоса над нижней клеткой в точке, в клетках мира; 0 — откоса нет.
+   * `cellX`, `cellY` — клетка, чьим подножием считать точку (по умолчанию — своя).
+   */
+  liftAt(px: number, pz: number, cellX?: number, cellY?: number): number
+  /** Покрытие верхней клетки, с которой на эту клетку сходит откос (или null). */
+  slopeKeyAt(x: number, y: number): string | null
+  /** Полный перепад откоса на клетке: по нему темнеет подножие. */
+  slopeRiseAt(x: number, y: number): number
+  /** Высота подножия откоса на клетке: пол нижней клетки или дно у берега. */
+  slopeBaseAt(x: number, y: number): number
 }
 
-export function createGroundBlend(map: TacticalMap, keyOf: (cell: TacticalCell) => string | null): GroundBlend {
+export function createGroundBlend(map: TacticalMap, keyOf: (cell: TacticalCell) => string | null, natural: (key: string) => boolean = () => false): GroundBlend {
   const width = Math.max(0, map.width), height = Math.max(0, map.height)
   const zoneKinds = new Map(map.zones.map((zone) => [zone.id, zone.kind]))
   const ruins = RUINS_THEME.test(map.theme ?? '')
@@ -96,7 +119,115 @@ export function createGroundBlend(map: TacticalMap, keyOf: (cell: TacticalCell) 
     const wave = (smoothNoise(px * 2.6, pz * 2.6, 57) - .5) * GROUND_BLEND_NOISE + (smoothNoise(px * 6.3, pz * 6.3, 58) - .5) * .1
     return THREE.MathUtils.clamp(smooth + wave, 0, 1)
   }
-  return { keyAt, touched, grassAt, fillKeyAt: (x, y) => x < 0 || y < 0 || x >= width || y >= height ? null : fillKeys[y * width + x] }
+  // Откосы: у каждой нижней природной клетки — верхние природные соседи.
+  type SlopeSource = { x: number; y: number; rise: number }
+  const slopeSources: Array<SlopeSource[] | null> = new Array(width * height).fill(null)
+  const slopeKeys: Array<string | null> = new Array(width * height).fill(null)
+  const slopeRises = new Float32Array(width * height)
+  // Берег: откос сходит и на клетку воды, подножие прячется под гладью.
+  const slopeBases = new Float32Array(width * height)
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const own = keys[y * width + x]
+    const cell = own ? null : cellAt(map, x, y)
+    const water = Boolean(cell?.revealed && cell.surface === 'water')
+    if (!water && (!own || !natural(own))) continue
+    const ownLevel = water ? terrainHeightAt(map, x, y) : levels[y * width + x]
+    const ground = TILE_JITTER + .002 + GROUND_BLEND_LIFT
+    slopeBases[y * width + x] = water ? ownLevel - GROUND_SLOPE_WATER_TOE : ownLevel + ground
+    const sources: SlopeSource[] = []
+    let best = 0, bestKey: string | null = null
+    for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) {
+      const key = dx || dy ? keyAt(x + dx, y + dy) : null
+      if (!key || !natural(key)) continue
+      const step = levels[(y + dy) * width + x + dx] - ownLevel
+      if (step <= 1e-6) continue
+      const rise = water ? step + ground + GROUND_SLOPE_WATER_TOE : step
+      sources.push({ x: x + dx, y: y + dy, rise })
+      // Сосед по стороне важнее соседа по углу: откос — его продолжение.
+      const weight = rise + (dx && dy ? 0 : 1e-3)
+      if (weight > best) { best = weight; bestKey = key }
+    }
+    if (!sources.length) continue
+    slopeSources[y * width + x] = sources
+    slopeKeys[y * width + x] = bestKey
+    slopeRises[y * width + x] = Math.max(...sources.map((source) => source.rise))
+  }
+  const liftAt = (px: number, pz: number, cellX = Math.floor(px), cellY = Math.floor(pz)) => {
+    if (cellX < 0 || cellY < 0 || cellX >= width || cellY >= height) return 0
+    const sources = slopeSources[cellY * width + cellX]
+    if (!sources) return 0
+    const run = GROUND_SLOPE_RUN * (.78 + .44 * smoothNoise(px * 1.7, pz * 1.7, 71))
+    let lift = 0
+    for (const source of sources) {
+      // Расстояние до верхней клетки: у угла оно круглое — угол холма выходит конусом.
+      const distance = Math.hypot(Math.max(source.x - px, 0, px - source.x - 1), Math.max(source.y - pz, 0, pz - source.y - 1))
+      if (distance >= run) continue
+      const t = 1 - distance / run
+      lift = Math.max(lift, source.rise * t * t * (3 - 2 * t))
+    }
+    return lift
+  }
+  const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < width && y < height
+  return {
+    keyAt, touched, grassAt, liftAt,
+    fillKeyAt: (x, y) => inside(x, y) ? fillKeys[y * width + x] : null,
+    slopeKeyAt: (x, y) => inside(x, y) ? slopeKeys[y * width + x] : null,
+    slopeRiseAt: (x, y) => inside(x, y) ? slopeRises[y * width + x] : 0,
+    slopeBaseAt: (x, y) => inside(x, y) ? slopeBases[y * width + x] : 0,
+  }
+}
+
+/**
+ * Откос покрытия `key` у подножия уступа: сетка над нижней клеткой, поднятая
+ * по `GroundBlend.liftAt`. У стороны верхней клетки она приходит на её верх,
+ * к середине нижней — на её пол. UV мировые, нормали — по полю высоты.
+ */
+export function createGroundSlopeGeometry(map: TacticalMap, blend: GroundBlend, options: { key: string; uvCells: number }): THREE.BufferGeometry | null {
+  const positions: number[] = [], uvs: number[] = [], colors: number[] = [], normals: number[] = [], indices: number[] = []
+  const steps = GROUND_SLOPE_STEPS, stride = steps + 1
+  const lifts = new Float32Array(stride * stride)
+  const ids = new Int32Array(stride * stride)
+  let vertex = 0
+  for (let y = 0; y < map.height; y += 1) for (let x = 0; x < map.width; x += 1) {
+    if (blend.slopeKeyAt(x, y) !== options.key) continue
+    const base = blend.slopeBaseAt(x, y)
+    const rise = Math.max(1e-6, blend.slopeRiseAt(x, y))
+    for (let j = 0; j <= steps; j += 1) for (let i = 0; i <= steps; i += 1) lifts[j * stride + i] = blend.liftAt(x + i / steps, y + j / steps, x, y)
+    ids.fill(-1)
+    const node = (i: number, j: number) => {
+      const at = j * stride + i
+      if (ids[at] >= 0) return ids[at]
+      const px = x + i / steps, pz = y + j / steps, lift = lifts[at]
+      positions.push(px, base + lift, pz)
+      uvs.push(px / options.uvCells, pz / options.uvCells)
+      const epsilon = .02
+      const slopeX = (blend.liftAt(px + epsilon, pz, x, y) - blend.liftAt(px - epsilon, pz, x, y)) / (2 * epsilon)
+      const slopeZ = (blend.liftAt(px, pz + epsilon, x, y) - blend.liftAt(px, pz - epsilon, x, y)) / (2 * epsilon)
+      const length = Math.hypot(slopeX, 1, slopeZ)
+      normals.push(-slopeX / length, 1 / length, -slopeZ / length)
+      // Подножие темнее: откос отбрасывает на себя мягкую тень и «сидит» на земле.
+      const tint = (.94 + smoothNoise(px / 3.4, pz / 3.4, 17) * .12) * (.74 + .26 * THREE.MathUtils.smoothstep(lift / rise, 0, .7))
+      colors.push(tint, tint, tint)
+      ids[at] = vertex
+      return vertex++
+    }
+    for (let j = 0; j < steps; j += 1) for (let i = 0; i < steps; i += 1) {
+      if (Math.max(lifts[j * stride + i], lifts[j * stride + i + 1], lifts[(j + 1) * stride + i], lifts[(j + 1) * stride + i + 1]) < .004) continue
+      const a = node(i, j), b = node(i, j + 1), c = node(i + 1, j + 1), d = node(i + 1, j)
+      indices.push(a, b, c, a, c, d)
+    }
+  }
+  if (!indices.length) return null
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
+  geometry.setAttribute('uv1', new THREE.Float32BufferAttribute(uvs, 2))
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
+  geometry.setIndex(vertex > 65535 ? new THREE.Uint32BufferAttribute(indices, 1) : new THREE.Uint16BufferAttribute(indices, 1))
+  geometry.computeBoundingBox()
+  geometry.computeBoundingSphere()
+  return geometry
 }
 
 /**

@@ -117,3 +117,69 @@ test('травинки растут по полю: уходят с захода 
   assert.notEqual(blades(soft).count, blades(plain).count)
   plain.dispose(); soft.dispose()
 })
+
+/** Поляна 6×6 с холмом 2×2 в пять футов и клеткой воды в овраге. */
+function hill() {
+  const map = createTacticalMap({ width: 6, height: 6, seed: 'ground-slope', theme: 'forest', fill: { passable: true, revealed: true, material: 'grass', elevation: 0 } })
+  for (let y = 2; y < 4; y += 1) for (let x = 2; x < 4; x += 1) setCell(map, x, y, { elevation: 5 })
+  setCell(map, 0, 5, { surface: 'water', passable: false, elevation: -5 })
+  return client.decodeTacticalMap(JSON.parse(JSON.stringify(serializeTacticalMap(map))))
+}
+
+test('уступ между природными покрытиями — откос: у стороны холма его верх, к середине нижней клетки — её пол', () => {
+  const map = hill()
+  const blend = blendModule.createGroundBlend(map, keyOf, () => true)
+  assert.equal(blend.slopeKeyAt(1, 2), 'grass', 'сосед холма по стороне получает откос его покрытия')
+  assert.equal(blend.slopeKeyAt(1, 1), 'grass', 'сосед по углу — тоже: угол холма выходит конусом')
+  assert.equal(blend.slopeKeyAt(5, 0), null)
+  assert.equal(blend.slopeRiseAt(1, 2), 1)
+  assert.ok(Math.abs(blend.liftAt(1.9999, 2.5) - 1) < .01, 'у стороны холма откос приходит на его верх')
+  assert.equal(blend.liftAt(1.5, 2.5), 0, 'середина нижней клетки ровная: фигура стоит на полу')
+  assert.equal(blend.liftAt(2.5, 2.5), 0, 'на самом холме откоса нет')
+  const corner = blend.liftAt(1.9, 1.9), side = blend.liftAt(1.9, 2.5)
+  assert.ok(corner > 0 && corner < side, 'у угла откос ниже, чем у стороны на том же отступе')
+  assert.equal(blendModule.createGroundBlend(map, keyOf).slopeKeyAt(1, 2), null, 'без природных покрытий откосов нет')
+
+  const slope = blendModule.createGroundSlopeGeometry(map, blend, { key: 'grass', uvCells: 4 })
+  assert.ok(slope, 'откос построен')
+  const position = slope.getAttribute('position'), normal = slope.getAttribute('normal')
+  const ground = landscape.TILE_JITTER + .002 + blendModule.GROUND_BLEND_LIFT
+  let top = -Infinity
+  for (let at = 0; at < position.count; at += 1) {
+    const y = position.getY(at)
+    const onWater = position.getX(at) <= 1 + 1e-9 && position.getZ(at) >= 5 - 1e-9
+    if (!onWater) assert.ok(y >= ground - 1e-6 && y <= ground + 1 + 1e-6, `высота откоса ${y}`)
+    top = Math.max(top, y)
+    assert.ok(Math.abs(Math.hypot(normal.getX(at), normal.getY(at), normal.getZ(at)) - 1) < 1e-5 && normal.getY(at) > 0, 'нормаль единичная и смотрит вверх')
+  }
+  assert.ok(Math.abs(top - (ground + 1)) < .01, 'откос доходит до верха холма')
+})
+
+test('берег: откос сходит на клетку воды, подножие уходит под гладь', () => {
+  const map = hill()
+  const blend = blendModule.createGroundBlend(map, keyOf, () => true)
+  assert.equal(blend.keyAt(0, 5), null, 'вода в смешении покрытий не участвует')
+  assert.equal(blend.slopeKeyAt(0, 5), 'grass')
+  assert.ok(Math.abs(blend.slopeBaseAt(0, 5) - (-1 - blendModule.GROUND_SLOPE_WATER_TOE)) < 1e-6)
+  const bank = blend.slopeBaseAt(0, 5) + blend.liftAt(.5, 5.0001)
+  assert.ok(Math.abs(bank - (landscape.TILE_JITTER + .002 + blendModule.GROUND_BLEND_LIFT)) < .01, 'у берега откос приходит на пол суши')
+})
+
+test('травинки у подножия холма встают на откос', () => {
+  const map = hill()
+  const blend = blendModule.createGroundBlend(map, keyOf, () => true)
+  const grass = landscape.createGrassTufts(map, [], 'full', 'carpet', blend)
+  const blades = grass.group.getObjectByName('landscape-grass-blades')
+  const matrix = new grass.group.matrix.constructor()
+  let lifted = 0
+  for (let index = 0; index < blades.count; index += 1) {
+    blades.getMatrixAt(index, matrix)
+    const x = matrix.elements[12], z = matrix.elements[14]
+    if (Math.floor(x) !== 1 || Math.floor(z) !== 2) continue
+    const expected = landscape.TILE_JITTER + .004 + blend.liftAt(x, z)
+    assert.ok(Math.abs(matrix.elements[13] - expected) < 1e-5, 'корень травинки на поверхности откоса')
+    if (blend.liftAt(x, z) > .05) lifted += 1
+  }
+  assert.ok(lifted > 0, 'часть травинок клетки стоит на откосе')
+  grass.dispose()
+})

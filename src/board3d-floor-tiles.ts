@@ -6,7 +6,7 @@ import { BOARD3D_FLOOR_RELIEF, heightSamplerFromTexture, reliefSubdivisions, typ
 import type { GraphicsStylePack, StyleFloor } from './board3d-style'
 import { cellAt } from './tactical-map-client'
 import { createTurfTexture } from './board3d-turf'
-import { createGroundFringeGeometry, type GroundBlend } from './board3d-ground-blend'
+import { createGroundFringeGeometry, createGroundSlopeGeometry, type GroundBlend } from './board3d-ground-blend'
 import type { TacticalCell, TacticalMap } from './types'
 
 /**
@@ -292,16 +292,22 @@ export function buildStyledFloors(map: TacticalMap, pack: GraphicsStylePack, { p
     // Мягкая кромка покрытия поверх соседних клеток: граница травы идёт
     // волной, а не по сторонам клеток (`board3d-ground-blend`).
     const fringe = blend ? createGroundFringeGeometry(map, blend, { key, uvCells: floor.cells }) : null
-    if (fringe) {
+    // Откос у подножия уступа: тем же покрытием, что верхняя клетка.
+    const slope = blend ? createGroundSlopeGeometry(map, blend, { key, uvCells: floor.cells }) : null
+    if (fringe || slope) {
       const fringeMaterial = createStyledFloorMaterial(floor, textures, { parallax: false, turf })
       fringeMaterial.polygonOffsetFactor = -2
       fringeMaterial.polygonOffsetUnits = -8
-      const edge = new THREE.Mesh(fringe, fringeMaterial)
-      edge.name = `styled-floor-fringe:${key}`
-      edge.receiveShadow = true
-      group.add(edge)
-      owned.add(fringe)
       owned.add(fringeMaterial)
+      for (const [name, part] of [['fringe', fringe], ['slope', slope]] as const) {
+        if (!part) continue
+        const edge = new THREE.Mesh(part, fringeMaterial)
+        edge.name = `styled-floor-${name}:${key}`
+        edge.receiveShadow = true
+        edge.castShadow = name === 'slope'
+        group.add(edge)
+        owned.add(part)
+      }
     }
   }
   return { group, keys: [...keys].sort(), dispose() { disposed = true; for (const item of owned) item.dispose(); owned.clear() } }
