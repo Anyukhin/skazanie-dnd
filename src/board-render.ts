@@ -11,7 +11,7 @@ import {
 import { LEGACY_CATALOG_REVISION, propModelFit, propModelFloorFit, propModelFor, propModelFrontTurn, type PropModelCatalog } from './prop-model-catalog'
 import type { GraphicsStylePack } from './board3d-style'
 import { detailPropAlias } from './detail-props'
-import { paintScorchBlot, scorchPropReach, scorchPropSeed, SCORCH_PROP_ASSET } from './terrain-marks'
+import { paintScorchBlot, paintStoneScatter, scorchPropReach, scorchPropSeed, SCORCH_PROP_ASSET, STONE_SCATTER_PROPS } from './terrain-marks'
 import { softNoise, softSeed, softSteps, traceSoftContour, traceSoftRegion } from './soft-ground'
 import { LIGHT_REACH_MARGIN, lightReachCells, lightVisibilityPolygon } from './light-occlusion'
 import { RUIN_CONTEXT, RUINED_WALL, ruinNoise, ruinedWallLine, ruinedWallShare } from './ruined-walls'
@@ -4893,6 +4893,9 @@ export function drawProps(context: BoardContext2D, scene: BoardScene, tile: Boar
     if (prop.assetId === SCORCH_PROP_ASSET && level !== 'mark') {
       // Гарь — мягкое пятно сажи, а не штамп: соседние клетки сливаются.
       paintScorchBlot(context, frame.size, scorchPropSeed(prop.x, prop.y), scorchPropReach(prop.scale))
+    } else if (STONE_SCATTER_PROPS[prop.assetId] && level !== 'mark') {
+      // Осыпь и галька — россыпь камешков без плашки: штамп ложился светлым квадратом.
+      paintStoneScatter(context, frame.size, scorchPropSeed(prop.x, prop.y), scorchPropReach(prop.scale), prop.assetId)
     } else if (modelPreview && previewTexture) {
       // Вид сверху снят при yaw манифеста; поправка лица модели
       // (`PROP_MODEL_FRONT_TURNS`) доворачивает его так же, как 3D.
