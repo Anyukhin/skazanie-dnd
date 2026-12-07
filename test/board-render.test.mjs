@@ -340,14 +340,46 @@ test('высота на 2D — рельеф без подписей: гориз�
 })
 
 test('кромка берега лежит в раскрытой воде и не выдаёт сушу под туманом', () => {
-  const map = createTacticalMap({ width: 3, height: 1, fill: { passable: true, material: 'sand', revealed: true } })
-  setCell(map, 1, 0, { surface: 'water', passable: false })
-  setCell(map, 2, 0, { revealed: false })
+  // Берег в шесть клеток длиной: сушу, воду и сушу под туманом.
+  const map = createTacticalMap({ width: 3, height: 6, seed: 'shore', fill: { passable: true, material: 'sand', revealed: true } })
+  for (let y = 0; y < 6; y += 1) {
+    setCell(map, 1, y, { surface: 'water', passable: false })
+    setCell(map, 2, y, { revealed: false })
+  }
   const scene = { map: decoded(map), palette: render.DEFAULT_BOARD_PALETTE, cellSize: 32 }
   const context = recordingContext()
   render.drawFloorTiles(context, scene, { tileX: 0, tileY: 0 })
-  const banks = context.ops.filter((item) => item.op === 'fillRect' && item.value === 'rgba(12,33,32,.48)')
-  assert.deepEqual(banks.map(({ x, height }) => [x, height]), [[32, 32]])
+  // Срез берега — линия по кромке у раскрытой суши (ребро x = 32), а не
+  // прямая тень по клетке. К суше под туманом (ребро x = 64) кромка не идёт.
+  const cut = context.ops.filter((item) => item.op === 'stroke' && item.value === 'rgba(20,30,26,.5)')
+  assert.ok(cut.length > 0, 'у раскрытой суши есть срез берега')
+  const points = context.ops.filter((item) => item.op === 'moveTo' || item.op === 'lineTo')
+  assert.ok(points.length > 0)
+  // Вода не вылезает на сушу и суша на воду дальше доли клетки.
+  const reach = 32 * (render.SHORE.bias + render.SHORE.amplitude + Math.max(render.SHORE.wet, render.SHORE.shallow)) + 1e-9
+  assert.ok(points.every(({ x }) => Math.abs(x - 32) <= reach), 'кромка лежит у раскрытого берега, не дальше доли клетки')
+  assert.ok(reach < 32, 'кромка не уходит дальше клетки')
+  // Сама вода на суше — не дальше доли клетки от своего ребра.
+  const waterColor = render.boardFillColor({ kind: 'floor', cell: client.cellAt(scene.map, 1, 0) }, scene.palette, false)
+  let path = []
+  const waterPoints = []
+  for (const item of context.ops) {
+    if (item.op === 'beginPath') path = []
+    if (item.op === 'moveTo' || item.op === 'lineTo') path.push(item)
+    if (item.op === 'fill' && item.value === waterColor) waterPoints.push(...path)
+  }
+  assert.ok(waterPoints.length > 0, 'вода заходит на берег неровным краем')
+  assert.ok(waterPoints.every(({ x }) => x >= 32 - 32 * (render.SHORE.amplitude - render.SHORE.bias) - 1e-9),
+    'вода не вылезает за свою клетку дальше доли клетки')
+  // Прямых отрезков длиннее клетки нет: срез берега — ломаная по линии уровня.
+  for (let index = 1; index < points.length; index += 1) {
+    if (points[index].op !== 'lineTo') continue
+    const length = Math.hypot(points[index].x - points[index - 1].x, points[index].y - points[index - 1].y)
+    assert.ok(length <= 32 + 1e-9, `отрезок кромки ${length.toFixed(1)} px длиннее клетки`)
+  }
+  assert.equal(context.ops.some((item) => item.op === 'fillRect' && item.width !== item.height), false, 'прямой тени по линии клетки нет')
+  const xs = new Set(points.filter(({ x }) => x > 0.5 && x < 63.5 && Math.abs(x - 32) > 0.5).map(({ x }) => x.toFixed(1)))
+  assert.ok(xs.size > 3, 'кромка неровная, а не по линейке')
 })
 
 test('скальные пласты продолжаются между тайлами и лежат по нужную сторону прохода', () => {
@@ -1653,29 +1685,37 @@ function paintingContext() {
   return context
 }
 
-test('трава заходит на тропу волнистыми языками, а не по линейке клетки', () => {
-  const build = (withWall) => {
+test('трава и тропа сходятся неровной кромкой, а не по линейке клетки', () => {
+  const build = ({ withWall = false, zone = null } = {}) => {
     const map = createTacticalMap({ width: 6, height: 4, locationId: 'blend', seed: 'blend' })
+    if (zone) addZone(map, { id: 'room', kind: zone, material: 'grass' })
     for (let y = 0; y < 4; y += 1) {
-      for (let x = 0; x < 6; x += 1) setCell(map, x, y, { passable: true, revealed: true, material: x < 3 ? 'grass' : 'earth' })
+      for (let x = 0; x < 6; x += 1) {
+        setCell(map, x, y, { passable: true, revealed: true, material: x < 3 ? 'grass' : 'earth', ...(zone ? { zone: 'room' } : {}) })
+      }
       if (withWall) setEdge(map, 2, y, 3, y, { kind: 'wall', blocksMove: true, blocksSight: true })
     }
     return { map: decoded(map), palette: render.DEFAULT_BOARD_PALETTE, cellSize: 32 }
   }
-  const scene = build(false)
+  const scene = build()
   const context = recordingContext()
   render.drawFloorTiles(context, scene, { tileX: 0, tileY: 0 })
-  const grassColors = new Set([0, 1, 2, 3].map((y) => render.boardFillColor({ kind: 'floor', cell: client.cellAt(scene.map, 2, y) }, scene.palette, false)))
-  const tongues = context.ops.filter((item) => item.op === 'fill')
-  assert.ok(tongues.every((item) => grassColors.has(item.value)), 'язык закрашен покрытием соседней травы')
-  // Четыре ряда стыка, по два слоя языка в каждом.
-  assert.equal(tongues.length, 8, 'у каждой клетки тропы вдоль стыка — язык травы в два слоя')
+  const colorOf = (x, y) => render.boardFillColor({ kind: 'floor', cell: client.cellAt(scene.map, x, y) }, scene.palette, false)
+  const grassColors = new Set([0, 1, 2, 3].map((y) => colorOf(2, y)))
+  const earthColors = new Set([0, 1, 2, 3].map((y) => colorOf(3, y)))
+  const overlays = context.ops.filter((item) => item.op === 'fill')
+  assert.ok(overlays.length > 0, 'на стыке травы и тропы есть кромка')
+  assert.ok(overlays.every((item) => grassColors.has(item.value) || earthColors.has(item.value)), 'кромка закрашена покрытием соседа')
+  // Кромка гуляет в обе стороны ребра: трава заходит на тропу, тропа — на траву.
+  assert.ok(overlays.some((item) => grassColors.has(item.value)) && overlays.some((item) => earthColors.has(item.value)),
+    'кромка заходит в клетки обеих сторон')
   const seam = 3 * scene.cellSize
   const points = context.ops.filter((item) => item.op === 'lineTo' || item.op === 'moveTo')
-  assert.ok(points.every((item) => item.x >= seam - 1e-9 && item.x <= seam + scene.cellSize * render.GROUND_BLEND_DEPTH + 1e-9),
-    'язык лежит в клетке тропы у самого стыка и не глубже своей доли')
-  const depths = new Set(points.filter((item) => item.x > seam).map((item) => item.x.toFixed(2)))
-  assert.ok(depths.size > 4, 'кромка неровная: глубина языка меняется вдоль стыка')
+  const reach = scene.cellSize * render.GROUND_BLEND_DEPTH + 1e-9
+  assert.ok(render.GROUND_BLEND_DEPTH < 0.5, 'кромка не уходит дальше середины клетки')
+  assert.ok(points.every((item) => Math.abs(item.x - seam) <= reach), 'кромка лежит у самого стыка и не дальше своей доли')
+  const depths = new Set(points.filter((item) => Math.abs(item.x - seam) > 0.5).map((item) => item.x.toFixed(2)))
+  assert.ok(depths.size > 4, 'кромка неровная: глубина меняется вдоль стыка')
   assert.equal(context.ops.some((item) => item.op === 'fillRect' && item.width !== item.height), false,
     'на стыке с травой нет шахматных полос дизеринга')
   const again = recordingContext()
@@ -1683,8 +1723,31 @@ test('трава заходит на тропу волнистыми языка�
   assert.deepEqual(again.ops, context.ops, 'кромка детерминирована и не меняется от перерисовки')
 
   const walled = recordingContext()
-  render.drawFloorTiles(walled, build(true), { tileX: 0, tileY: 0 })
-  assert.equal(walled.ops.some((item) => item.op === 'fill'), false, 'через стену трава не заходит')
+  render.drawFloorTiles(walled, build({ withWall: true }), { tileX: 0, tileY: 0 })
+  assert.equal(walled.ops.some((item) => item.op === 'fill'), false, 'через стену покрытие не заходит')
+
+  // В помещении с ровными стенами граница покрытий остаётся по клетке.
+  const indoors = recordingContext()
+  render.drawFloorTiles(indoors, build({ zone: 'interior' }), { tileX: 0, tileY: 0 })
+  assert.equal(indoors.ops.some((item) => item.op === 'fill'), false, 'внутри здания кромка не размывается')
+})
+
+test('островок покрытия скругляется: кромка заходит и в диагональных соседей', () => {
+  const map = createTacticalMap({ width: 5, height: 5, locationId: 'blob', seed: 'blob' })
+  for (let y = 0; y < 5; y += 1) {
+    for (let x = 0; x < 5; x += 1) setCell(map, x, y, { passable: true, revealed: true, material: x === 2 && y === 2 ? 'grass' : 'sand' })
+  }
+  const scene = { map: decoded(map), palette: render.DEFAULT_BOARD_PALETTE, cellSize: 32 }
+  const context = recordingContext()
+  render.drawFloorTiles(context, scene, { tileX: 0, tileY: 0 })
+  const points = context.ops.filter((item) => item.op === 'lineTo' || item.op === 'moveTo')
+  // Острый угол клетки срезан: у угла (64, 64) нет вершины ровно в углу при
+  // ровных сторонах — кромка проходит дугой, часть её — в клетках по диагонали.
+  const diagonal = points.filter(({ x, y }) => (x < 64 && y < 64) || (x > 96 && y > 96) || (x < 64 && y > 96) || (x > 96 && y < 64))
+  const inside = points.filter(({ x, y }) => x > 64 && x < 96 && y > 64 && y < 96)
+  assert.ok(diagonal.length + inside.length > 0, 'кромка островка отходит от линий сетки')
+  assert.ok(points.every(({ x, y }) => x >= 64 - 32 * render.GROUND_BLEND_DEPTH - 1e-9 && x <= 96 + 32 * render.GROUND_BLEND_DEPTH + 1e-9
+    && y >= 64 - 32 * render.GROUND_BLEND_DEPTH - 1e-9 && y <= 96 + 32 * render.GROUND_BLEND_DEPTH + 1e-9), 'островок не расползается дальше доли клетки')
 })
 
 test('стена отбрасывает мягкую тень: к юго-востоку шире, у основания с другой стороны уже', () => {

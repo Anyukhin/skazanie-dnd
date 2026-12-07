@@ -11,6 +11,7 @@ import { LEGACY_CATALOG_REVISION, propModelFit, propModelFloorFit, propModelFor,
 import type { GraphicsStylePack } from './board3d-style'
 import { detailPropAlias } from './detail-props'
 import { paintScorchBlot, scorchPropReach, scorchPropSeed, SCORCH_PROP_ASSET } from './terrain-marks'
+import { softNoise, softSeed, softSteps, traceSoftContour, traceSoftRegion } from './soft-ground'
 import { RUIN_CONTEXT, RUINED_WALL, ruinNoise, ruinedWallLine, ruinedWallShare } from './ruined-walls'
 import { cellAt, cellIndex, doorStates, edgeBetween, edgeList, edgeNeighbor, passableAt, revealedAt } from './tactical-map-client'
 
@@ -116,6 +117,7 @@ export type BoardContext2D = {
   textAlign: CanvasTextAlign
   textBaseline: CanvasTextBaseline
   lineWidth: number
+  lineCap?: CanvasLineCap
   globalAlpha: number
   globalCompositeOperation: GlobalCompositeOperation
   /** Качество уменьшения растра; у поддельного контекста тестов его нет. */
@@ -1070,8 +1072,8 @@ function drawMaterialDither(
     const neighbor = cellAt(scene.map, cell.x + dx, cell.y + dy)
     if (!neighbor?.revealed || !neighbor.passable || neighbor.surface !== 'none' || neighbor.material === cell.material) continue
     if (edgeBetween(scene.map, cell.x, cell.y, neighbor.x, neighbor.y)?.kind === 'wall') continue
-    // Стык с землёй или травой рисует рваная кромка (`drawGroundBlends`).
-    if (groundBlendsInto(scene, neighbor, cell) || groundBlendsInto(scene, cell, neighbor)) continue
+    // Стык природных покрытий рисует мягкая кромка (`drawSoftGround`).
+    if (softGroundKey(scene.map, cell) && softGroundKey(scene.map, neighbor)) continue
     context.save()
     context.globalAlpha = MATERIAL_DITHER_ALPHA
     context.fillStyle = boardFillColor({ kind: 'floor', cell: neighbor }, scene.palette, available)
@@ -1082,46 +1084,6 @@ function drawMaterialDither(
     context.globalAlpha = 1
     context.restore()
   }
-}
-
-/**
- * Рваная кромка природного покрытия (этап Д4 `docs/vision-plan.md`). На
- * нарисованной боевой карте трава наползает на тропу и двор неровными
- * языками, а не обрывается по клетке. Здесь природное покрытие соседа
- * заходит в клетку волнистой полосой: глубина волны — шум по углам и
- * середине ребра, поэтому соседние клетки сходятся без шва, а рисунок не
- * меняется от перерисовки.
- *
- * Направление одно на пару: трава «сильнее» земли, земля — песка, любое
- * природное покрытие — кладки и досок. Стык рукотворных полов остаётся за
- * шахматным дизерингом, а через стену, дверь и любое иное ребро кромка не
- * идёт: за ним другое помещение, а не продолжение земли.
- */
-const GROUND_BLEED_RANK: Partial<Record<TacticalMaterial, number>> = { grass: 4, earth: 3, sand: 2 }
-/** Наибольшая глубина языка, доля клетки. */
-export const GROUND_BLEND_DEPTH = 0.36
-const GROUND_BLEND_STEPS = 6
-
-function groundKeyOf(scene: BoardScene, cell: TacticalCell) {
-  const style = scene.map ? zoneOfCell(scene.map, cell)?.floor : undefined
-  return `${cell.material}:${style ?? ''}`
-}
-
-/** Заходит ли покрытие `donor` языками в соседнюю клетку `receiver`. */
-export function groundBlendsInto(scene: BoardScene, donor: TacticalCell, receiver: TacticalCell) {
-  const donorRank = GROUND_BLEED_RANK[donor.material]
-  if (!donorRank || !donor.passable || !receiver.passable) return false
-  // Быстрый выход для сплошного поля: тот же материал в той же зоне.
-  if (donor.material === receiver.material && donor.zone === receiver.zone) return false
-  if (!donor.revealed || !receiver.revealed || donor.surface !== 'none' || receiver.surface !== 'none') return false
-  if (Math.abs(donor.x - receiver.x) + Math.abs(donor.y - receiver.y) !== 1) return false
-  const edge = edgeBetween(scene.map, donor.x, donor.y, receiver.x, receiver.y)
-  if (edge && edge.kind !== 'none') return false
-  const donorKey = groundKeyOf(scene, donor)
-  const receiverKey = groundKeyOf(scene, receiver)
-  if (donorKey === receiverKey) return false
-  const receiverRank = GROUND_BLEED_RANK[receiver.material] ?? 1
-  return donorRank > receiverRank || (donorRank === receiverRank && donorKey > receiverKey)
 }
 
 /** Шум 0..1 в точке сетки: углы рёбер у соседних клеток общие. */
@@ -1149,115 +1111,262 @@ function terrainPatternFor(
 }
 
 /**
- * Точки волнистой кромки на стороне `(dx, dy)` клетки: от одного угла ребра
- * к другому по глубине языка. Ребро задаётся в координатах карты, чтобы углы
- * у двух клеток вдоль одной границы совпадали.
+ * Мягкие границы покрытий (этап Д4 `docs/vision-plan.md`, четвёртый круг
+ * отрисовки карт). На нарисованной боевой карте трава наползает на тропу,
+ * земля — на брусчатку, завал рассыпается веером, и всё это неровным краем, а
+ * не по клетке. Граница здесь — линия уровня поля (`src/soft-ground.ts`):
+ * индикатор покрытия по центрам клеток, разложенный билинейно, плюс плавный
+ * шум от мировых координат. На прямом стыке кромка гуляет около ребра, на
+ * углу скругляется, и каждая сторона рисует в своей клетке только свою часть
+ * чужого покрытия — соседние клетки и тайлы сходятся без шва.
+ *
+ * Покрытие участвует, если оно природное или лежит под открытым небом: трава,
+ * земля, песок, пол пещеры, брусчатка двора, завал и грязь. Доски, паркет,
+ * мрамор и плиты помещений сохраняют ровный край — их граница идёт по стене.
+ * Через стену, дверь и любое иное ребро кромка не идёт: за ним другое
+ * помещение, а не продолжение земли.
  */
-function groundBlendOutline(
-  seed: string, cell: TacticalCell, dx: number, dy: number, left: number, top: number, size: number, share: number,
-): Array<[number, number]> {
-  const vertical = dx !== 0
-  const edgeX = cell.x + (dx > 0 ? 1 : 0)
-  const edgeY = cell.y + (dy > 0 ? 1 : 0)
-  const kind = vertical ? 'v' : 'h'
-  const start = vertical ? blendNoise(`${seed}:${kind}`, edgeX, cell.y) : blendNoise(`${seed}:${kind}`, cell.x, edgeY)
-  const end = vertical ? blendNoise(`${seed}:${kind}`, edgeX, cell.y + 1) : blendNoise(`${seed}:${kind}`, cell.x + 1, edgeY)
-  const middle = blendNoise(`${seed}:${kind}m`, vertical ? edgeX : cell.x, vertical ? cell.y : edgeY)
-  const points: Array<[number, number]> = []
-  for (let step = 0; step <= GROUND_BLEND_STEPS; step += 1) {
-    const t = step / GROUND_BLEND_STEPS
-    // Плавно от угла к середине и от середины к углу.
-    const local = t < 0.5 ? t * 2 : (t - 0.5) * 2
-    const smooth = local * local * (3 - 2 * local)
-    const noise = t < 0.5 ? start + (middle - start) * smooth : middle + (end - middle) * smooth
-    const depth = size * GROUND_BLEND_DEPTH * share * (0.3 + 0.7 * noise)
-    const along = t * size
-    if (dx > 0) points.push([left + size - depth, top + along])
-    else if (dx < 0) points.push([left + depth, top + along])
-    else if (dy > 0) points.push([left + along, top + size - depth])
-    else points.push([left + along, top + depth])
-  }
-  return points
+const SOFT_GROUND_RANK: Record<string, number> = { 'surface:rubble': 6, 'surface:mud': 5, grass: 4, earth: 3, sand: 2 }
+/** Рисунки пола помещений: у них ровный край даже под открытым небом. */
+const BUILT_FLOOR_STYLES: ReadonlySet<string> = new Set(['planks', 'planks-dark', 'parquet', 'checker', 'marble', 'dungeon', 'flagstone', 'straw'])
+const BUILT_FLOOR_MATERIALS: ReadonlySet<TacticalMaterial> = new Set(['wood', 'marble', 'metal', 'ice'])
+/** Размах шума кромки и перевес «старшего» покрытия, доли клетки. */
+const SOFT_GROUND_AMPLITUDE = 0.3
+const SOFT_GROUND_BIAS = 0.06
+/** Полупрозрачная кайма за кромкой: край мягкий, а не вырезанный ножницами. */
+const SOFT_GROUND_HALO = 0.09
+/** Наибольший сдвиг кромки с каймой от ребра клетки, доля клетки. */
+export const GROUND_BLEND_DEPTH = SOFT_GROUND_BIAS + SOFT_GROUND_AMPLITUDE + SOFT_GROUND_HALO
+
+/** Ключ покрытия клетки для мягкой границы; `null` — клетка держит ровный край. */
+export function softGroundKey(map: TacticalMap, cell: TacticalCell | null | undefined): string | null {
+  if (!cell?.revealed || !cell.passable) return null
+  if (cell.surface !== 'none' && cell.surface !== 'rubble' && cell.surface !== 'mud') return null
+  const zone = zoneOfCell(map, cell)
+  if (zone && zone.kind !== 'exterior' && !CAVE_THEME.test(map.theme)) return null
+  if (cell.surface !== 'none') return `surface:${cell.surface}`
+  if (BUILT_FLOOR_MATERIALS.has(cell.material)) return null
+  const floor = terrainFloorKeyFor(map, cell)
+  if (BUILT_FLOOR_STYLES.has(floor)) return null
+  return `${floor}:${cell.material}`
 }
 
-function fillGroundTongue(
-  context: BoardContext2D, dx: number, dy: number, left: number, top: number, size: number, outline: Array<[number, number]>,
+function softGroundRank(key: string) {
+  return SOFT_GROUND_RANK[key.startsWith('surface:') ? key : key.slice(key.indexOf(':') + 1)] ?? 1
+}
+
+/** Лежит ли покрытие `upper` поверх `lower` на их общей кромке (кромка сдвинута к `lower`). */
+function softGroundAbove(upper: string, lower: string) {
+  const a = softGroundRank(upper)
+  const b = softGroundRank(lower)
+  return a > b || (a === b && upper > lower)
+}
+
+/** Свободен ли путь от клетки к соседу (в том числе по диагонали) без рёбер. */
+function softNeighborOpen(map: TacticalMap, x: number, y: number, dx: number, dy: number) {
+  const open = (ax: number, ay: number, bx: number, by: number) => {
+    const edge = edgeBetween(map, ax, ay, bx, by)
+    return !edge || edge.kind === 'none'
+  }
+  if (dx === 0 || dy === 0) return open(x, y, x + dx, y + dy)
+  return (open(x, y, x + dx, y) && open(x + dx, y, x + dx, y + dy)) || (open(x, y, x, y + dy) && open(x, y + dy, x + dx, y + dy))
+}
+
+/** Соседи 3×3 вокруг клетки: значение по `classify`, закрытые рёбрами — `closed`. */
+function softNeighborhood<T>(map: TacticalMap, x: number, y: number, classify: (cell: TacticalCell | null) => T, closed: T): T[] {
+  const result: T[] = []
+  for (let dy = -1; dy <= 1; dy += 1) {
+    for (let dx = -1; dx <= 1; dx += 1) {
+      const cell = cellAt(map, x + dx, y + dy)
+      result.push(dx === 0 && dy === 0 ? classify(cell) : softNeighborOpen(map, x, y, dx, dy) ? classify(cell) : closed)
+    }
+  }
+  return result
+}
+
+/**
+ * Билинейная доля покрытия в точке `(u, v)` клетки по центрам соседей 3×3:
+ * `weight(index)` — 1, если у соседа это покрытие.
+ */
+function softCoverage(weight: (index: number) => number, u: number, v: number) {
+  const ix = u < 0.5 ? 0 : 1
+  const iy = v < 0.5 ? 0 : 1
+  const fx = u < 0.5 ? u + 0.5 : u - 0.5
+  const fy = v < 0.5 ? v + 0.5 : v - 0.5
+  const top = weight(iy * 3 + ix) * (1 - fx) + weight(iy * 3 + ix + 1) * fx
+  const bottom = weight((iy + 1) * 3 + ix) * (1 - fx) + weight((iy + 1) * 3 + ix + 1) * fx
+  return top * (1 - fy) + bottom * fy
+}
+
+type SoftPaint = { color: string; pattern: CanvasPattern | null; patternAlpha: number }
+
+/** Кисть покрытия клетки: подложка и фактура, совмещённая с полом тайла. */
+function softPaintFor(
+  context: BoardContext2D, scene: BoardScene, frame: TileFrame, cell: TacticalCell,
+  patterns: Map<BoardTexture, CanvasPattern | null>, surface: boolean,
+): SoftPaint {
+  const color = boardFillColor({ kind: 'floor', cell }, scene.palette, texturesAvailableIn(scene))
+  const terrain = scene.terrain
+  if (!terrain) return { color, pattern: null, patternAlpha: 0 }
+  const texture = surface
+    ? surfaceTextureFor(terrain, cell.surface, zoneOfCell(scene.map, cell)?.floor)
+    : terrainTextureFor(scene, cell)
+  if (!texture) return { color, pattern: null, patternAlpha: 0 }
+  let pattern = patterns.get(texture)
+  if (pattern === undefined) {
+    const material = !surface && cell.passable && texture === terrain.floors.get('cave') ? 'stone' : cell.material
+    pattern = terrainPatternFor(context, frame, texture, surface ? terrain.cellsPerTile : terrainCellsPerTileFor(material, terrain.cellsPerTile))
+    patterns.set(texture, pattern)
+  }
+  return { color, pattern, patternAlpha: surface ? SURFACE_TEXTURE_ALPHA[cell.surface] : 1 }
+}
+
+function fillSoftRegion(
+  context: BoardContext2D, paint: SoftPaint, alpha: number, field: (u: number, v: number) => number,
+  left: number, top: number, size: number, steps: number,
 ) {
   context.beginPath()
-  // Основание языка — само ребро между клетками.
-  if (dx > 0) { context.moveTo(left + size, top); context.lineTo(left + size, top + size) }
-  else if (dx < 0) { context.moveTo(left, top); context.lineTo(left, top + size) }
-  else if (dy > 0) { context.moveTo(left, top + size); context.lineTo(left + size, top + size) }
-  else { context.moveTo(left, top); context.lineTo(left + size, top) }
-  for (let index = outline.length - 1; index >= 0; index -= 1) context.lineTo(outline[index][0], outline[index][1])
-  context.closePath()
+  if (!traceSoftRegion(context, field, left, top, size, steps)) return
+  context.globalAlpha = alpha
+  context.fillStyle = paint.color
   context.fill()
+  if (paint.pattern) {
+    context.globalAlpha = alpha * paint.patternAlpha
+    context.fillStyle = paint.pattern
+    context.fill()
+  }
 }
 
-/** Языки природного покрытия поверх пола тайла: второй проход после всех клеток. */
-function drawGroundBlends(context: BoardContext2D, scene: BoardScene, frame: TileFrame) {
-  const available = texturesAvailableIn(scene)
-  const patterns = new Map<BoardTexture, CanvasPattern | null>()
-  const seed = `${scene.map.locationId ?? ''}:blend`
+/** Кромки покрытий поверх пола тайла: второй проход после всех клеток. */
+function drawSoftGround(context: BoardContext2D, scene: BoardScene, frame: TileFrame) {
+  const { map } = scene
   const size = frame.size
+  const steps = softSteps(size)
+  const seed = softSeed(`${map.locationId ?? ''}:${map.seed ?? ''}:ground`)
+  const patterns = new Map<BoardTexture, CanvasPattern | null>()
+  const keyOf = (cell: TacticalCell | null) => softGroundKey(map, cell)
   for (let y = frame.minY; y <= frame.maxY; y += 1) {
     for (let x = frame.minX; x <= frame.maxX; x += 1) {
-      const cell = cellAt(scene.map, x, y)
-      if (!cell?.revealed || !cell.passable || cell.surface !== 'none') continue
+      const own = softGroundKey(map, cellAt(map, x, y))
+      if (!own) continue
+      const keys = softNeighborhood(map, x, y, keyOf, null)
+      const foreign = [...new Set(keys.filter((key): key is string => Boolean(key) && key !== own))]
+      if (!foreign.length) continue
+      // Младшее покрытие раньше: старшее ложится сверху там, где сходятся три.
+      foreign.sort((a, b) => (softGroundAbove(a, b) ? 1 : -1))
       const left = (x - frame.minX) * size
       const top = (y - frame.minY) * size
-      for (const [dx, dy] of DITHER_NEIGHBORS) {
-        const donor = cellAt(scene.map, x + dx, y + dy)
-        if (!donor || !groundBlendsInto(scene, donor, cell)) continue
-        const texture = terrainTextureFor(scene, donor)
-        let pattern = texture ? patterns.get(texture) : null
-        if (texture && scene.terrain && pattern === undefined) {
-          pattern = terrainPatternFor(context, frame, texture, terrainCellsPerTileFor(donor.material, scene.terrain.cellsPerTile))
-          patterns.set(texture, pattern)
-        }
-        context.save()
-        context.fillStyle = pattern ?? boardFillColor({ kind: 'floor', cell: donor }, scene.palette, available)
-        // Два слоя: полупрозрачный широкий и плотный узкий — край мягкий,
-        // а у самого ребра покрытие соседа сплошное и шва сетки не видно.
-        context.globalAlpha = 0.5
-        fillGroundTongue(context, dx, dy, left, top, size, groundBlendOutline(seed, cell, dx, dy, left, top, size, 1))
-        context.globalAlpha = 0.95
-        fillGroundTongue(context, dx, dy, left, top, size, groundBlendOutline(seed, cell, dx, dy, left, top, size, 0.55))
-        context.globalAlpha = 1
-        context.restore()
+      context.save()
+      for (const key of foreign) {
+        const index = keys.indexOf(key)
+        const donor = cellAt(map, x + (index % 3) - 1, y + Math.floor(index / 3) - 1)!
+        const paint = softPaintFor(context, scene, frame, donor, patterns, key.startsWith('surface:'))
+        const sign = softGroundAbove(key, own) ? 1 : -1
+        const weight = (at: number) => (keys[at] === key ? 1 : 0)
+        const field = (u: number, v: number) => softCoverage(weight, u, v) - 0.5
+          + sign * (SOFT_GROUND_BIAS + SOFT_GROUND_AMPLITUDE * softNoise(seed, x + u, y + v))
+        fillSoftRegion(context, paint, 0.42, (u, v) => field(u, v) + SOFT_GROUND_HALO, left, top, size, steps)
+        fillSoftRegion(context, paint, 1, field, left, top, size, steps)
       }
+      context.restore()
     }
   }
 }
 
-/** Подводная отмель остаётся в клетке воды, край суши совпадает с сеткой. */
-function drawShorelines(context: BoardContext2D, scene: BoardScene, frame: TileFrame) {
+/**
+ * Берег. Кромка воды — та же линия уровня поля, что у покрытий: вода заходит
+ * на сушу и суша на воду не дальше доли клетки, без прямых отрезков по сетке.
+ * По кромке — тёмная влажная полоса земли, у самой воды — светлая отмель и
+ * две линии ряби.
+ */
+export const SHORE = {
+  /** Перевес суши: вода в среднем чуть уже своей клетки. */
+  bias: 0.05,
+  amplitude: 0.36,
+  /** Ширина влажной полосы на суше и отмели в воде, доли клетки. */
+  wet: 0.3,
+  shallow: 0.34,
+  /** Линии ряби от кромки внутрь воды, доли клетки. */
+  ripples: [0.07, 0.15],
+} as const
+
+type ShoreClass = 'water' | 'land' | 'other'
+
+function shoreClassOf(cell: TacticalCell | null): ShoreClass {
+  if (!cell?.revealed) return 'other'
+  if (cell.surface === 'water') return 'water'
+  // Скала у воды остаётся скалой: её срез рисует рельеф, а не берег.
+  if (!cell.passable && cell.surface === 'none') return 'other'
+  return 'land'
+}
+
+function drawSoftShores(context: BoardContext2D, scene: BoardScene, frame: TileFrame) {
   const { map } = scene
-  const { size } = frame
-  const seed = `${map.seed}:shore`
+  const size = frame.size
+  const steps = softSteps(size)
+  const seed = softSeed(`${map.seed ?? ''}:shore`)
+  const patterns = new Map<BoardTexture, CanvasPattern | null>()
   for (let y = frame.minY; y <= frame.maxY; y += 1) {
     for (let x = frame.minX; x <= frame.maxX; x += 1) {
-      const water = cellAt(map, x, y)
-      if (!water?.revealed || water.surface !== 'water') continue
+      const cell = cellAt(map, x, y)
+      const own = shoreClassOf(cell)
+      if (!cell || own === 'other') continue
+      const classes = softNeighborhood(map, x, y, shoreClassOf, 'other' as ShoreClass)
+      const other: ShoreClass = own === 'water' ? 'land' : 'water'
+      const index = [1, 3, 5, 7, 0, 2, 6, 8].find((at) => classes[at] === other)
+      if (index === undefined) continue
+      const neighbor = cellAt(map, x + (index % 3) - 1, y + Math.floor(index / 3) - 1)!
       const left = (x - frame.minX) * size
       const top = (y - frame.minY) * size
-      for (const [dx, dy] of DITHER_NEIGHBORS) {
-        const bank = cellAt(map, x + dx, y + dy)
-        if (!bank?.revealed || bank.surface === 'water' || (!bank.passable && bank.surface === 'none')) continue
-        const edge = edgeBetween(map, x, y, x + dx, y + dy)
-        if (edge && edge.kind !== 'none') continue
-        const sand = bank.material === 'sand'
-        context.fillStyle = sand ? 'rgba(147,174,132,.35)' : 'rgba(102,146,134,.28)'
-        fillGroundTongue(context, dx, dy, left, top, size, groundBlendOutline(seed, water, dx, dy, left, top, size, 1.65))
-        context.fillStyle = sand ? 'rgba(203,193,142,.44)' : 'rgba(130,159,148,.43)'
-        fillGroundTongue(context, dx, dy, left, top, size, groundBlendOutline(seed, water, dx, dy, left, top, size, 0.63))
-
-        // Тонкая тень у среза берега держит точную границу шага поверх отмели.
-        const thickness = Math.max(0.75, size * 0.035)
-        context.fillStyle = 'rgba(12,33,32,.48)'
-        if (dx) context.fillRect(left + (dx > 0 ? size - thickness : 0), top, thickness, size)
-        else context.fillRect(left, top + (dy > 0 ? size - thickness : 0), size, thickness)
+      const ownWater = own === 'water' ? 1 : 0
+      // Положительно — сторона воды. Клетка, которая не вода и не суша (скала),
+      // считается продолжением своей стороны: к ней кромка не тянется.
+      const weight = (at: number) => (classes[at] === 'water' ? 1 : classes[at] === 'land' ? 0 : ownWater)
+      const water = (u: number, v: number) => softCoverage(weight, u, v) - 0.5
+        - (SHORE.bias + SHORE.amplitude * softNoise(seed, x + u, y + v))
+      // Отмель, влажная полоса и рябь живут только у берега: вдали от суши (и у
+      // клетки под туманом) шум не рождает островков ряби посреди воды.
+      const offshore = (u: number, v: number) => 2 * Math.max(0, softCoverage(weight, u, v) - 0.8)
+      const inland = (u: number, v: number) => 2 * Math.max(0, 0.2 - softCoverage(weight, u, v))
+      const sand = (own === 'land' ? cell : neighbor).material === 'sand'
+      context.save()
+      if (own === 'land') {
+        fillSoftRegion(context, softPaintFor(context, scene, frame, neighbor, patterns, true), 1, water, left, top, size, steps)
+      } else {
+        const land = (u: number, v: number) => -water(u, v)
+        const landPaint = neighbor.surface === 'none'
+          ? softPaintFor(context, scene, frame, neighbor, patterns, false)
+          : softPaintFor(context, scene, frame, neighbor, patterns, true)
+        fillSoftRegion(context, landPaint, 1, land, left, top, size, steps)
       }
+      // Влажная земля: темнее к самой воде.
+      const wet = { color: sand ? 'rgba(92,70,38,1)' : 'rgba(34,30,22,1)', pattern: null, patternAlpha: 0 }
+      fillSoftRegion(context, wet, 0.24, (u, v) => { const h = water(u, v); return Math.min(h + SHORE.wet - inland(u, v), -h) }, left, top, size, steps)
+      fillSoftRegion(context, wet, 0.26, (u, v) => { const h = water(u, v); return Math.min(h + SHORE.wet * 0.42 - inland(u, v), -h) }, left, top, size, steps)
+      // Отмель: вода у берега светлее и прозрачнее.
+      const shallow = { color: sand ? 'rgba(214,204,160,1)' : 'rgba(146,188,170,1)', pattern: null, patternAlpha: 0 }
+      fillSoftRegion(context, shallow, 0.16, (u, v) => { const h = water(u, v); return Math.min(h, SHORE.shallow - h - offshore(u, v)) }, left, top, size, steps)
+      fillSoftRegion(context, shallow, 0.2, (u, v) => { const h = water(u, v); return Math.min(h, SHORE.shallow * 0.4 - h - offshore(u, v)) }, left, top, size, steps)
+      // Срез берега и рябь — линии по кромке, а не прямые по сетке.
+      const strokeLevel = (level: number, color: string, width: number) => {
+        context.beginPath()
+        let drawn = false
+        traceSoftContour((u, v) => water(u, v) - level + offshore(u, v), left, top, size, steps, (x0, y0, x1, y1) => {
+          context.moveTo(x0, y0)
+          context.lineTo(x1, y1)
+          drawn = true
+        })
+        if (!drawn) return
+        context.globalAlpha = 1
+        context.strokeStyle = color
+        context.lineWidth = width
+        context.stroke()
+      }
+      context.lineCap = 'round'
+      strokeLevel(0, 'rgba(20,30,26,.5)', Math.max(1, size * 0.045))
+      strokeLevel(SHORE.ripples[0], 'rgba(232,244,236,.62)', Math.max(0.75, size * 0.03))
+      strokeLevel(SHORE.ripples[1], 'rgba(232,244,236,.28)', Math.max(0.6, size * 0.022))
+      context.restore()
     }
   }
 }
@@ -1387,8 +1496,8 @@ export function drawFloorTiles(context: BoardContext2D, scene: BoardScene, tile:
     }
   }
   if (!(scene.artMode === 'map' && scene.art)) {
-    drawGroundBlends(context, scene, frame)
-    drawShorelines(context, scene, frame)
+    drawSoftGround(context, scene, frame)
+    drawSoftShores(context, scene, frame)
     drawRockRelief(context, scene, frame)
   }
 }
