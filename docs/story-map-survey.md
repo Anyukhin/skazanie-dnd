@@ -40,3 +40,32 @@ node tools/story-map-assessment.mjs tools/fixtures/story-map-survey.json before.
 node tools/render-story-map-frames.mjs --before before.json --after after.json --base 90c19ac6 --style stylized --out frames
 node tools/story-map-gallery.mjs --assessment assessment.json --frames frames --output atlas/index.html
 ```
+
+## Стенд «образец | до | после»
+
+`tools/story-map-compare.mjs` снимает карты из вывода примера `story_map_survey`
+штатной 2D-доской (`drawTerrainTile` и `drawMapDecorations` по всем тайлам, туман
+раскрыт) и штатным `TacticalBoard3D` (стиль `stylized`, модели и покрытия из
+`public/assets`, качество «Обычное», Chrome с ANGLE D3D11; программный рендер —
+отказ без `--software`). На карту — общий вид и крупный план сюжетного центра
+(первый выполненный пункт программы сцены): 2D — клетка 28 px целиком и окно
+16×12 клеток по 64 px, 3D — кадр 1400×1100 и тот же кадр после «Приблизить» ×4
+с камерой на центре. Клиент берётся из `--root` (по умолчанию дерево скрипта, в
+нём нужны `src/`, `public/` и `pnpm install`): «до» снимают прежним деревом, «после» —
+новым, в общий каталог вывода. Vite стенда слушает `--port` (по умолчанию 8791).
+
+```sh
+cargo run --manifest-path rust/Cargo.toml --release --locked -p sk-director --example story_map_survey -- \
+  --catalog tools/fixtures/story-map-survey.json --seeds s1,s2 > tmp/story-maps/before.json
+node tools/story-map-compare.mjs capture --input tmp/story-maps/before.json --out tmp/story-maps/before \
+  --scenes preset-cave,preset-temple,corpus-ruins,preset-manor --seeds s1,s2 [--root ../Dnd-другое-дерево]
+node tools/story-map-compare.mjs capture --input tmp/story-maps/after.json --out tmp/story-maps/after
+node tools/story-map-compare.mjs sheets --before tmp/story-maps/before --after tmp/story-maps/after --out tmp/story-maps/sheets
+```
+
+`capture` пишет `2d/` и `3d/` (`<сцена>-<сид>.png`, `…-close.png`) и `capture.json`
+(GPU, время, число отрисовок). `sheets` собирает лист на сцену и вид
+(`<сцена>-<сид>-2d.png`, ширина `--width`, по умолчанию 2400): образец владельца из
+`docs/evidence/story-maps/references/` (`REFERENCES` в скрипте) | до | после, под
+общим видом — крупный план; без `--after` — «образец | до». Сцена — около 5 с в 2D
+и 15–20 с в 3D; первая 3D-карта ждёт дольше, пока Vite собирает модули клиента.

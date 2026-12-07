@@ -837,6 +837,34 @@ export function landscapeRockModels(kit: LandscapeKit | null | undefined) {
  * `skipMasonry` — клетки-кладку рисуют стены стиля (`src/board3d-walls.ts`):
  * здесь остаётся только порода.
  */
+/**
+ * Рельеф скалы в 3D (образец — «убежище в горе»): кромка у пола выше и
+ * плотнее толщи, без ровного бордюра. `rim` — высота глыбы кромки (база и
+ * разброс), `spire` — доля клеток кромки с высоким зубцом, `core` — высота
+ * толщи (база и размах волны), `wavelength` — длина волны гряды в клетках.
+ * Открытая скала у самого края карты — не рамка: на `borderGap` её клеток
+ * вместо глыбы лежит плоская плита, остальные глыбы ниже (`borderScale`).
+ */
+export const ROCK_RELIEF_3D = { rim: [1.05, .6], spire: .3, core: [.78, .55], wavelength: 3.2, borderGap: .45, borderScale: .62 } as const
+
+function rockRidge(x: number, y: number) {
+  const gx = x / ROCK_RELIEF_3D.wavelength, gy = y / ROCK_RELIEF_3D.wavelength
+  const x0 = Math.floor(gx), y0 = Math.floor(gy)
+  const smooth = (t: number) => t * t * (3 - 2 * t)
+  const u = smooth(gx - x0), v = smooth(gy - y0)
+  return (cellNoise(x0, y0, 401) * (1 - u) + cellNoise(x0 + 1, y0, 401) * u) * (1 - v)
+    + (cellNoise(x0, y0 + 1, 401) * (1 - u) + cellNoise(x0 + 1, y0 + 1, 401) * u) * v
+}
+
+/** Открытая скала в крайнем ряду карты: на ней кольцо глыб читалось рамкой. */
+function isMapBorderRock(map: TacticalMap, x: number, y: number) {
+  if (x > 0 && y > 0 && x < map.width - 1 && y < map.height - 1) return false
+  const theme = String(map.theme ?? '').toLowerCase()
+  if (theme === 'cave' || theme === 'mine') return false
+  const cell = cellAt(map, x, y)
+  return map.zones.find((zone) => zone.id === cell?.zone)?.kind === 'exterior' || !cell?.zone
+}
+
 export function createRockClusters(map: TacticalMap, detail: LandscapeDetail, wallHeight = .68, kit: LandscapeKit | null = null, { skipMasonry = false }: { skipMasonry?: boolean } = {}): LandscapeInstances {
   const group = new THREE.Group()
   group.name = 'landscape-rocks'
@@ -907,17 +935,34 @@ export function createRockClusters(map: TacticalMap, detail: LandscapeDetail, wa
       }
       if (core) {
         // Толща: тёмное основание закрывает щели, сверху — крупная глыба шире
-        // клетки; соседние глыбы срастаются в сплошной массив.
+        // клетки; соседние глыбы срастаются в сплошной массив. Высота толщи
+        // идёт волной в несколько клеток (`ROCK_RELIEF_3D.ridge`): гряды и
+        // седловины вместо ровного поля глыб.
         block(x, y, level, .7, pick(42).clone().multiplyScalar(.42), .08)
         const model = pickLandscapeVariant(kitRocks.cliffs, cellNoise(x, y, 60))!
-        place(model, 61, 1.8 + cellNoise(x, y, 62) * .35, 1.02 + cellNoise(x, y, 63) * .25, .1, level - .1, .1)
+        const ridge = rockRidge(x, y)
+        place(model, 61, 1.8 + cellNoise(x, y, 62) * .35, ROCK_RELIEF_3D.core[0] + ridge * ROCK_RELIEF_3D.core[1] + cellNoise(x, y, 63) * .15, .1, level - .1, .1)
         continue
       }
-      // Кромка: глыба в клетку и больше, у основания — плита или камень
-      // поменьше, сверху — обломок. Детерминированно по шуму клетки.
+      // Кромка у пола выше и плотнее толщи: глыба в клетку и больше, у
+      // основания — плита или камень поменьше, сверху — обломок, местами —
+      // высокий зубец. Детерминированно по шуму клетки.
       const n = (salt: number) => cellNoise(x, y, salt)
-      place(pickLandscapeVariant(kitRocks.boulders, n(70))!, 71, 1.2 + n(72) * .3, .9 + n(73) * .4, .08, level - .06, .2)
-      if (perCell > 1) {
+      const border = isMapBorderRock(map, x, y)
+      if (border && n(74) < ROCK_RELIEF_3D.borderGap) {
+        // Прореженная клетка рамки: вместо глыбы — плоская плита вровень с
+        // травой. Под непроходимой клеткой нет пола, и пустая клетка
+        // открывала бы тёмную подложку.
+        const flat = kitRocks.slabs.length ? pickLandscapeVariant(kitRocks.slabs, n(86))! : pickLandscapeVariant(kitRocks.boulders, n(86))!
+        place(flat, 87, 1.15 + n(88) * .15, .16, .06, level - .08, .06)
+        continue
+      }
+      const lift = border ? ROCK_RELIEF_3D.borderScale : 1
+      place(pickLandscapeVariant(kitRocks.boulders, n(70))!, 71, (1.2 + n(72) * .3) * (border ? .8 : 1), (ROCK_RELIEF_3D.rim[0] + n(73) * ROCK_RELIEF_3D.rim[1]) * lift, .08, level - .06, .2)
+      if (!border && perCell > 1 && n(75) < ROCK_RELIEF_3D.spire) {
+        place(pickLandscapeVariant(kitRocks.boulders, n(76))!, 77, .62 + n(78) * .22, 1.5 + n(79) * .5, .22, level - .05, .12)
+      }
+      if (perCell > 1 && !border) {
         const slab = kitRocks.slabs.length && n(80) < .5
         const model = slab ? pickLandscapeVariant(kitRocks.slabs, n(81))! : pickLandscapeVariant(kitRocks.boulders, n(81))!
         place(model, 82, slab ? 1 + n(83) * .25 : .6 + n(83) * .2, slab ? .3 : .45 + n(84) * .2, .28, level - .03, .25)

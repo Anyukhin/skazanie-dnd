@@ -36,6 +36,13 @@ export const BASEMENT_AMBIENT_FACTOR = 0.7
 /** Свет из окна днём: мягкая полоса на две-три клетки внутрь помещения. */
 export const WINDOW_LIGHT_RADIUS = 3
 export const WINDOW_LIGHT_STRENGTH = 96
+/**
+ * Конус окна: полуширина луча в клетках — `base + spread × шаг внутрь`. При
+ * узком конусе (0,6 и 0,65) свет падал полосой ровно в одну клетку с
+ * резкими краями. Шире конус — и пятно у окна расходится, как дневной свет
+ * на полу образца «школа магии».
+ */
+export const WINDOW_LIGHT_CONE = { base: 1.1, spread: 0.8 } as const
 
 export type ThemeLighting = {
   /** Амбиент клетки во внутренней зоне. */
@@ -50,8 +57,10 @@ export type ThemeLighting = {
  * у пещеры означает разное.
  */
 const THEME_LIGHTING: Record<string, ThemeLighting> = {
-  building: { interior: 176, open: AMBIENT_DAYLIGHT },
-  settlement: { interior: 176, open: AMBIENT_DAYLIGHT },
+  // Жилой дом днём светлее храма: окна, побелка, открытые двери. При 176
+  // интерьер деревни на доске выходил темнее улицы на целую ступень.
+  building: { interior: 200, open: AMBIENT_DAYLIGHT },
+  settlement: { interior: 200, open: AMBIENT_DAYLIGHT },
   temple: { interior: 152, open: AMBIENT_DAYLIGHT },
   forest: { interior: 200, open: AMBIENT_DAYLIGHT },
   road: { interior: 200, open: AMBIENT_DAYLIGHT },
@@ -321,7 +330,7 @@ export function computeLightGrid(map: TacticalMap, theme: string = map.theme): U
         const forward = dx * ix + dy * iy
         if (forward < 0) continue
         const across = Math.abs(dx * iy - dy * ix)
-        strength *= Math.max(0, 1 - across / (0.6 + forward * 0.65))
+        strength *= Math.max(0, 1 - across / (WINDOW_LIGHT_CONE.base + forward * WINDOW_LIGHT_CONE.spread))
       }
       light[index] += strength * (1 - distance / source.radius)
     }

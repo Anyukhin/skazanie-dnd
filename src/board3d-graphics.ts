@@ -78,10 +78,29 @@ export function boardDarkness(map: { width: number; height: number; zones: Reado
  * насколько лунный ключ и заливка сильнее прежних: камень остаётся читаемым,
  * но в холодном свете. `warmth` — тёплый сдвиг цветокоррекции (у дневной
  * доски `BOARD3D_GRADE.warmth`), `backdrop` — фон.
+ *
+ * Заливка почти вчетверо сильнее прежней (`fillBoost` 0,8 → 2,9), небо и
+ * земля заливки светлее (`sky`, `ground`): при прежней пещера на общем плане
+ * была чёрной, кроме двух костров, а образец «убежище в горе» показывает всю
+ * пещеру в холодном полумраке, где огни — акценты. Ориентир — пол пещеры
+ * вдали от огня не темнее тени под деревьями лесной сцены. Фон — тёмно-синий,
+ * а не чёрный: скала читается силуэтом на нём. `exposureBoost` — прибавка
+ * экспозиции в полном холоде: тёмный камень пещеры без неё оставался чёрным
+ * и при сильной заливке.
+ *
+ * Эти значения — для природной породы (`natural` 1): тёмная скала без них
+ * не читалась вовсе. Рукотворное подземелье (`natural` 0: склеп, подвал)
+ * получает `built` — пол из светлой кладки читался и раньше, и полная
+ * подсветка делала склеп ровно освещённым и розовым (тёплый огонь на синей
+ * заливке). Заливка там слабее и нейтральнее, огни сохраняют спад.
  */
 export const BOARD3D_DUNGEON_TONE = {
-  moon: '#8ea6dc', sky: '#4d6aa6', ground: '#151b27', moonBoost: .6, fillBoost: .8, warmth: -.03,
-  backdrop: ['#141d24', '#05080a'] as [string, string],
+  moon: '#8ea6dc', sky: '#8aa4d8', ground: '#3b4763', moonBoost: .6, fillBoost: 2.9, exposureBoost: .6, warmth: -.03,
+  built: {
+    moon: '#90aad0', sky: '#53769f', ground: '#141b25', moonBoost: .6, fillBoost: 1.5, exposureBoost: .1, warmth: -.12,
+    backdrop: ['#141d24', '#05080a'] as [string, string],
+  },
+  backdrop: ['#1a2635', '#070b12'] as [string, string],
 } as const
 
 /**
@@ -92,11 +111,27 @@ export function dungeonCoolness(darkness: number): number {
   return THREE.MathUtils.smoothstep(Math.max(0, Math.min(1, darkness)), .6, .85)
 }
 
-/** Свет сцены при данном сумраке: солнце и заливка гаснут, огни берут своё. */
-export function lightingForDarkness(darkness: number) {
+/**
+ * Свет сцены при данном сумраке: солнце и заливка гаснут, огни берут своё.
+ * `natural` — доля природной породы в подземелье (1 — пещера, 0 — склеп):
+ * между тонами `BOARD3D_DUNGEON_TONE` и его `built`.
+ */
+export function lightingForDarkness(darkness: number, natural = 1) {
   const d = Math.max(0, Math.min(1, darkness))
   const cool = dungeonCoolness(d)
-  const tone = BOARD3D_DUNGEON_TONE
+  const share = Math.max(0, Math.min(1, natural))
+  const { built } = BOARD3D_DUNGEON_TONE
+  const mix = (rock: number, masonry: number) => masonry + (rock - masonry) * share
+  const color = (rock: string, masonry: string) => `#${new THREE.Color(masonry).lerp(new THREE.Color(rock), share).getHexString()}`
+  const tone = {
+    moon: color(BOARD3D_DUNGEON_TONE.moon, built.moon),
+    sky: color(BOARD3D_DUNGEON_TONE.sky, built.sky),
+    ground: color(BOARD3D_DUNGEON_TONE.ground, built.ground),
+    moonBoost: mix(BOARD3D_DUNGEON_TONE.moonBoost, built.moonBoost),
+    fillBoost: mix(BOARD3D_DUNGEON_TONE.fillBoost, built.fillBoost),
+    exposureBoost: mix(BOARD3D_DUNGEON_TONE.exposureBoost, built.exposureBoost),
+    warmth: mix(BOARD3D_DUNGEON_TONE.warmth, built.warmth),
+  }
   return {
     sun: BOARD3D_LIGHTING.sun.intensity * (1 - .94 * d) * (1 + tone.moonBoost * cool),
     sunColor: new THREE.Color(BOARD3D_LIGHTING.sun.color).lerp(new THREE.Color(tone.moon), cool).getStyle(),
@@ -104,16 +139,20 @@ export function lightingForDarkness(darkness: number) {
     hemisphereSky: new THREE.Color(BOARD3D_LIGHTING.hemisphere.sky).lerp(new THREE.Color('#7f8fae'), d).lerp(new THREE.Color(tone.sky), cool).getStyle(),
     hemisphereGround: new THREE.Color(BOARD3D_LIGHTING.hemisphere.ground).lerp(new THREE.Color(tone.ground), cool).getStyle(),
     environment: BOARD3D_LIGHTING.environmentIntensity * (1 - .75 * d),
-    exposure: BOARD3D_LIGHTING.exposure * (1 + .12 * d),
+    exposure: BOARD3D_LIGHTING.exposure * (1 + .12 * d) * (1 + tone.exposureBoost * cool),
     warmth: BOARD3D_GRADE.warmth + (tone.warmth - BOARD3D_GRADE.warmth) * cool,
     cool,
   }
 }
 
-/** Фон доски в подземелье остывает вместе со светом. */
-export function dungeonBackdrop(colors: readonly [string, string], cool: number): [string, string] {
+/** Фон доски в подземелье остывает вместе со светом; у склепа (`natural` 0) он темнее, чем у пещеры. */
+export function dungeonBackdrop(colors: readonly [string, string], cool: number, natural = 1): [string, string] {
   const amount = Math.max(0, Math.min(1, cool))
-  return [0, 1].map((index) => new THREE.Color(colors[index]).lerp(new THREE.Color(BOARD3D_DUNGEON_TONE.backdrop[index]), amount).getHexString()).map((hex) => `#${hex}`) as [string, string]
+  const share = Math.max(0, Math.min(1, natural))
+  return [0, 1].map((index) => {
+    const tone = new THREE.Color(BOARD3D_DUNGEON_TONE.built.backdrop[index]).lerp(new THREE.Color(BOARD3D_DUNGEON_TONE.backdrop[index]), share)
+    return new THREE.Color(colors[index]).lerp(tone, amount).getHexString()
+  }).map((hex) => `#${hex}`) as [string, string]
 }
 
 /**
@@ -200,7 +239,19 @@ export type Board3DPostProcessing = {
  * `band` — полуширина резкой полосы в долях высоты, `falloff` — ширина перехода,
  * `amount` — радиус размытия у края в пикселях кадра высотой 1080.
  */
-export const BOARD3D_TILT_SHIFT = { band: .2, falloff: .3, amount: 2.6 }
+export const BOARD3D_TILT_SHIFT = { band: .2, falloff: .3, amount: 2.6, wideShare: .25, closeFrom: 1.2, closeTo: 2.4 }
+
+/**
+ * Сила размытия по приближению камеры (`zoomOverFit` — зум относительно
+ * «вся карта в кадре»). На общем плане размытие съедало двор и края карты:
+ * там остаётся четверть (`wideShare`), а к крупному плану (`closeTo`) —
+ * полная сила, и диорама снова «макро».
+ */
+export function tiltShiftStrength(zoomOverFit: number): number {
+  const { wideShare, closeFrom, closeTo } = BOARD3D_TILT_SHIFT
+  const share = Number.isFinite(zoomOverFit) ? THREE.MathUtils.smoothstep(zoomOverFit, closeFrom, closeTo) : 1
+  return wideShare + (1 - wideShare) * share
+}
 
 const TiltShiftShader = {
   name: 'BoardTiltShiftShader',
@@ -380,6 +431,7 @@ export function createBoardRenderPipeline(renderer: THREE.WebGLRenderer, scene: 
   let clipBox: THREE.Box3 | null = null
   let gradePass: ShaderPass | null = null
   let warmth: number = BOARD3D_GRADE.warmth
+  let tiltStrength = 1
 
   const disposeComposer = () => {
     if (!composer) return
@@ -397,7 +449,7 @@ export function createBoardRenderPipeline(renderer: THREE.WebGLRenderer, scene: 
   const updateTiltShift = () => {
     if (!tiltPasses.length) return
     const pixelRatio = renderer.getPixelRatio()
-    const radius = BOARD3D_TILT_SHIFT.amount * Math.max(.5, height * pixelRatio / 1080)
+    const radius = BOARD3D_TILT_SHIFT.amount * tiltStrength * Math.max(.5, height * pixelRatio / 1080)
     tiltPasses[0].uniforms.step.value.set(radius / (width * pixelRatio), 0)
     tiltPasses[1].uniforms.step.value.set(0, radius / (height * pixelRatio))
   }
@@ -469,6 +521,13 @@ export function createBoardRenderPipeline(renderer: THREE.WebGLRenderer, scene: 
     setWarmth(value: number) {
       warmth = Number.isFinite(value) ? value : BOARD3D_GRADE.warmth
       if (gradePass) gradePass.uniforms.warmth.value = warmth
+    },
+    /** Сила размытия tilt-shift, 0–1 (`tiltShiftStrength`). */
+    setTiltShiftStrength(value: number) {
+      const next = Math.max(0, Math.min(1, Number.isFinite(value) ? value : 1))
+      if (Math.abs(next - tiltStrength) < .01) return
+      tiltStrength = next
+      updateTiltShift()
     },
     render() {
       renderer.info.reset()

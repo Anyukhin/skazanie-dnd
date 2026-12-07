@@ -396,6 +396,9 @@ export function surroundingsModelFromTemplate(template: THREE.Object3D): Surroun
   return parts.length ? { parts, size: size.multiplyScalar(scale) } : null
 }
 
+/** Дымка низины: с `from` до `to` клеток от карты цвет камня уходит к фону на долю `amount`. */
+export const SURROUNDINGS_HAZE = { from: 2, to: 11, amount: .7 } as const
+
 /** Высота обрыва под картой по биому: невысокий берег у луга, утёс у гор и моря. */
 const CLIFF_DROP: Record<OutdoorBiome, number> = { meadow: 1.1, forest: 1.3, deadwood: 1.3, mountain: 2.8, rock: 3.2, sea: 2.6 }
 
@@ -712,10 +715,19 @@ export function createSurroundings(map: TacticalMap, detail: 'full' | 'reduced' 
     object.updateMatrix()
     return object.matrix.clone()
   }
+  // Дымка: дальние камни низины уходят в тон фона, а не висят в нём
+  // отдельными глыбами (`SURROUNDINGS_HAZE`: с какой и до какой клетки от карты
+  // и насколько).
+  const [hazeCenter] = surroundingsBackdrop(map, backdropStyle)
+  const hazeColor = new THREE.Color(hazeCenter)
+  const haze = (color: THREE.Color, gx: number, gy: number) => {
+    const outside = Math.max(margin - gx, margin - gy, gx - margin - map.width + 1, gy - margin - map.height + 1, 0)
+    return color.lerp(hazeColor, SURROUNDINGS_HAZE.amount * THREE.MathUtils.smoothstep(outside, SURROUNDINGS_HAZE.from, SURROUNDINGS_HAZE.to))
+  }
   const rockTint = (gx: number, gy: number, salt: number) => {
     // Множитель к текстуре камня: светлый, иначе глыбы уходят в черноту.
     const base = biome === 'rock' ? '#a39a8f' : biome === 'mountain' ? '#e2dbcf' : biome === 'deadwood' ? '#bfb3a3' : '#f2ede4'
-    return new THREE.Color(base).offsetHSL(0, 0, (hash(gx, gy, salt) - .5) * .12)
+    return haze(new THREE.Color(base).offsetHSL(0, 0, (hash(gx, gy, salt) - .5) * .12), gx, gy)
   }
 
   // Обрыв: столб из камней на каждой клетке вплотную к карте, через равные
@@ -723,6 +735,12 @@ export function createSurroundings(map: TacticalMap, detail: 'full' | 'reduced' 
   // остаётся видимым уступом, камень не заходит на клетки.
   const cliffItems: Item[] = []
   const talusItems: Item[] = []
+  const edgePlants: Item[] = []
+  // Биом стороны, а не всей карты: у моря и скал подножие остаётся голым.
+  const vegetated = (gx: number, gy: number) => {
+    const local = cellBiome(map, biome, margin, gx, gy, grid.present, grid.width)
+    return local === 'forest' || local === 'meadow' || local === 'deadwood'
+  }
   const layers = Math.max(1, Math.ceil(drop / (detail === 'full' ? 1.05 : 1.4)))
   for (let gy = 0; gy < grid.height; gy += 1) {
     for (let gx = 0; gx < grid.width; gx += 1) {
@@ -745,7 +763,10 @@ export function createSurroundings(map: TacticalMap, detail: 'full' | 'reduced' 
         nx /= length
         nz /= length
         const span = drop / layers
-        for (let layer = 0; layer < layers; layer += 1) {
+        // Верх обрыва неровный: часть столбов ниже на слой — край карты не
+        // обведён ровной рамкой глыб.
+        const skipTop = layers > 1 && hash(gx, gy, 19) < .38
+        for (let layer = 0; layer < layers - (skipTop ? 1 : 0); layer += 1) {
           const model = pick(models.cliffRocks, fallback.models.cliffRocks, hash(gx, gy, 20 + layer))
           if (!model) continue
           const footprint = 1.35 + hash(gx, gy, 30 + layer) * .55
@@ -772,6 +793,18 @@ export function createSurroundings(map: TacticalMap, detail: 'full' | 'reduced' 
               color: rockTint(gx, gy, 82),
             })
           }
+        }
+      } else if (clearance <= 3 && hash(gx, gy, 98) < .42 && vegetated(gx, gy)) {
+        // У подножия обрыва — кусты и молодые деревья вперемешку с осыпью.
+        const tree = hash(gx, gy, 99) < .35
+        const model = tree ? pick(models.conifers, fallback.models.conifers, hash(gx, gy, 100)) : pick(models.bushes, fallback.models.bushes, hash(gx, gy, 100))
+        if (model) {
+          const scale = tree ? 1.4 + hash(gx, gy, 101) * .8 : .9 + hash(gx, gy, 101) * .6
+          edgePlants.push({
+            model,
+            matrix: matrixFor(x + (hash(gx, gy, 102) - .5) * .6, -drop, z + (hash(gx, gy, 103) - .5) * .6, hash(gx, gy, 104) * Math.PI * 2, scale, scale, scale),
+            color: models.bushes?.length || (tree && models.conifers?.length) ? null : new THREE.Color(tree ? '#2f4a2a' : '#4f6b34'),
+          })
         }
       } else if (clearance <= 3 && hash(gx, gy, 90) < .32) {
         const model = pick(models.cliffRocks, fallback.models.cliffRocks, hash(gx, gy, 91))
@@ -857,7 +890,7 @@ export function createSurroundings(map: TacticalMap, detail: 'full' | 'reduced' 
   plantBatch('surroundings-trees', capped(decor.broadleaf, .08))
   plantBatch('surroundings-conifers', capped(decor.conifers, .45))
   plantBatch('surroundings-deadwood', capped(decor.dead, .5))
-  plantBatch('surroundings-bushes', capped(decor.bushes, .2))
+  plantBatch('surroundings-bushes', [...capped(decor.bushes, .2), ...edgePlants])
   plantBatch('surroundings-rocks', capped(decor.rocks, .3))
   if (shadeMatrices.length) {
     const shade = createGroundShadows(shadeMatrices, style === 'atlas' ? .65 : 1)
