@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { lightSourcesOf, lightSourceVisibilityFor, type LightSource } from './board-lighting'
 import { zoneDarkness } from './board3d-graphics'
 import { createTerrainSurfaceGeometry, terrainHeightAt } from './board3d-terrain'
+import { themeSolidKind } from './board3d-landscape'
 import { indoorLightCells, propDrawingFor, zoneOfCell } from './board-render'
 import { cellAt, cellIndex, edgeBetween, passableAt, revealedAt } from './tactical-map-client'
 import type { TacticalMap } from './types'
@@ -22,20 +23,24 @@ export const BOARD3D_LIGHT_POOLS = {
   pixelsPerCell: 16,
   maxSide: 2048,
   lift: .03,
-  /** Огонь: цвет, непрозрачность центра днём и в полной тьме, доля радиуса. */
-  fire: { color: '255,158,74', alpha: [.05, .24] as const, reach: .85 },
+  /**
+   * Огонь: цвет, непрозрачность центра днём и в полной тьме, доля радиуса.
+   * `builtAlpha` — в постройках и склепах: пол из светлой кладки и досок под
+   * полной силой пятна светлел и выцветал, а тёмной породе пещеры она нужна.
+   */
+  fire: { color: '255,158,74', alpha: [.05, .24] as const, builtAlpha: [.04, .17] as const, reach: .85 },
   /**
    * Окно: центр пятна вдоль луча (клеток), радиус, непрозрачность. Пятно
-   * тёплое и плотнее, чем в 2D, и ложится дальше от окна, как от высокого
-   * солнца: на светлом полу храма бледное пятно не было видно вовсе, а у
-   * самой стены его закрывает сама стена, если окно смотрит в камеру. `shaft` — луч из окна на пол: высота верха в долях стены,
-   * полуширина у окна и у пола, длина до пола в клетках, непрозрачность у
-   * окна и у пола.
+   * небольшое и насыщенно-тёплое: светлое и широкое пятно с лучом ложилось
+   * на дневной интерьер белёсой дымкой — паркет и плитка теряли цвет и
+   * контраст. `shaft` — тонкий луч из окна на пол: высота верха в долях
+   * стены, полуширина у окна и у пола, длина до пола в клетках,
+   * непрозрачность у окна и у пола.
    */
   window: {
-    color: '255,204,140',
-    pools: [[.65, 1, .36], [1.6, 1.25, .23], [2.6, 1.15, .09]] as ReadonlyArray<readonly [number, number, number]>,
-    shaft: { top: .78, nearHalf: .3, farHalf: .55, length: 2.4, alpha: [.2, .05] as const, color: '#ffd9a0' },
+    color: '255,178,96',
+    pools: [[.6, .78, .17], [1.35, .95, .08]] as ReadonlyArray<readonly [number, number, number]>,
+    shaft: { top: .78, nearHalf: .16, farHalf: .22, length: 1.4, alpha: [.08, 0] as const, color: '#ffd29a' },
   },
 } as const
 
@@ -75,7 +80,8 @@ export function drawLightPools(context: PoolContext, map: TacticalMap, scale: nu
     if (!clipToVisibility(context, map, source, scale)) { context.restore(); continue }
     if (source.warm) {
       const dark = sourceDarkness(map, source, darkness)
-      const alpha = fire.alpha[0] + (fire.alpha[1] - fire.alpha[0]) * dark
+      const [low, high] = themeSolidKind(map) === 'rock' ? fire.alpha : fire.builtAlpha
+      const alpha = low + (high - low) * dark
       const share = Math.min(1.15, Math.max(.45, source.strength / 130))
       const centerX = (source.x + .5) * scale, centerY = (source.y + .5) * scale
       const reach = source.radius * fire.reach * scale
@@ -157,7 +163,7 @@ export function createWindowShaftGeometry(map: TacticalMap, wallHeight: number):
  * читалось.
  */
 export const BOARD3D_CONTACT_SHADOWS = {
-  interior: { bright: .08, dim: .26, dark: .34 } as Readonly<Record<string, number>>,
+  interior: { bright: .03, dim: .1, dark: .18 } as Readonly<Record<string, number>>,
   wall: { reach: .42, alpha: .42 },
   rock: { reach: .5, alpha: .38 },
   prop: { grow: .18, alpha: .4 },

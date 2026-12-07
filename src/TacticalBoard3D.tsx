@@ -30,6 +30,7 @@ import { BOARD3D_QUALITY, board3DQuality, cueForQuality, type Board3DQuality } f
 import type { BoardBackdropStyle } from './board3d-distant-terrain'
 import { BOARD3D_LIGHTING, boardDarkness, lightingForDarkness, boardEffectLights, createBoardBackdropTexture, createBoardEnvironment, createBoardRenderPipeline, dungeonBackdrop, fitSunShadow, tiltShiftStrength } from './board3d-graphics'
 import { surroundingsBackdrop } from './board3d-surroundings'
+import { themeSolidKind } from './board3d-landscape'
 import type { TacticalMap } from './types'
 import type { PersistentSpellEffect } from './spell-effects'
 import { paceCombatCuesPerActor, unseenBattleLogSuffix } from './combat-readability'
@@ -1626,7 +1627,10 @@ export default function TacticalBoard3D(props: Props) {
         // Сумрак карты: в подземелье солнце гаснет, огни берут своё.
         const terrainDarkness = current.lighting === false ? 0 : boardDarkness(map, (x, y) => cellAt(map, x, y))
         const darkness = nighttime ? terrainDarkness + (1 - terrainDarkness) * .46 : terrainDarkness
-        const ambience = lightingForDarkness(darkness)
+        // Природная порода темнее кладки: пещере нужна подсветка, склепу — нет.
+        const solid = themeSolidKind(map)
+        const natural = solid === 'rock' ? 1 : solid === 'mixed' ? .5 : 0
+        const ambience = lightingForDarkness(darkness, natural)
         if (mapChanged || styleChanged) {
           const css = getComputedStyle(element)
           palette = boardPaletteFrom((name) => css.getPropertyValue(name))
@@ -1648,7 +1652,7 @@ export default function TacticalBoard3D(props: Props) {
           terrain?.setBackdropStyle(settings.current.backdropStyle)
         }
         // Фон — в тон окрестностям места: лес, луг, горы или толща камня.
-        const [backdropCenter, backdropEdge] = dungeonBackdrop(surroundingsBackdrop(map, settings.current.backdropStyle), ambience.cool)
+        const [backdropCenter, backdropEdge] = dungeonBackdrop(surroundingsBackdrop(map, settings.current.backdropStyle), ambience.cool, natural)
         const nextBackdropKey = `${settings.current.backdropStyle}:${backdropCenter}:${backdropEdge}`
         if (backdropKey !== nextBackdropKey) {
           const next = createBoardBackdropTexture(backdropCenter, backdropEdge, settings.current.backdropStyle)
