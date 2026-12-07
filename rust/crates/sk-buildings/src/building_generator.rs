@@ -21,6 +21,7 @@ mod furnish;
 mod openings;
 mod plan;
 mod plot;
+mod prefabs;
 mod shape;
 
 use std::collections::HashSet;
@@ -1063,10 +1064,33 @@ fn furnish_building(map: &mut TacticalMap, design: &plan::Design, rooms: &[RoomP
         }
         plans.push(shed);
     }
-    if rooms.iter().any(|room| room.zone_id == "dining") {
+    let estate_house = rooms.iter().any(|room| room.zone_id == "dining");
+    // Заготовки комнат (2026-12-07) — до главных вещей и общей расстановки.
+    // Заготовка — ядро комнаты: план зоны дополняет свободный пол отдельным
+    // проходом после общей расстановки, со своим сидом, — остальные зоны
+    // обставляются тем же порядком случайности, что без заготовок.
+    let mut supplements = Vec::new();
+    for room in prefabs::furnish_with_prefabs(map, design, &plans, estate_house, seed)? {
+        if let Some(index) = plans.iter().position(|plan| plan.zone_id == room.zone_id) {
+            let mut plan = plans.remove(index);
+            plan.supplement = true;
+            plan.keep_free = room.keep_free;
+            if plan.zone_id == "hall" {
+                // Главный зал оставляет пол сцене — программе, виньеткам, четвертям:
+                // мебель заготовки идёт в счёт его плотности (предметов на 100 клеток).
+                let cells = tm::cells(map).filter(|cell| cell.passable && cell.zone == "hall").count().max(1) as f64;
+                plan.density = (plan.density - room.furniture as f64 * 100.0 / cells).max(0.0);
+            }
+            supplements.push(plan);
+        }
+    }
+    if estate_house {
         place_estate_anchors(map, &mut plans, seed)?;
     }
     place_props(map, &format!("{seed}:props"), &plans, max_props)?;
+    if !supplements.is_empty() {
+        place_props(map, &format!("{seed}:prefab-supplement"), &supplements, max_props)?;
+    }
     furnish::furnish_empty_quarters(map, "hall", design.use_, seed)?;
     Ok(())
 }

@@ -5,14 +5,14 @@ use std::collections::HashSet;
 
 use serde_json::{json, Value};
 use sk_props::room_prefabs::{
-    check_room_prefab_catalog, fit_room_prefab, fit_room_prefab_from, parse_room_prefab_catalog, prefab_prop_values, room_prefabs, PrefabFit, RoomPrefab, RoomSlot,
+    check_room_prefab_catalog, fit_room_prefab, fit_room_prefab_from, parse_room_prefab_catalog, prefab_prop_values, room_prefabs, PrefabFit, RoomPrefab, RoomSlot, MAX_STRETCH_RATIO,
 };
 use sk_scene_base::asset_registry::asset_by_id;
 
 const SOURCE: &str = include_str!("../../../../data/room-prefabs-v1.json");
 
 fn slot<'a>(prefab: &'a RoomPrefab, width: i64, height: i64, doors: &'a [(i64, i64)]) -> RoomSlot<'a> {
-    RoomSlot { role: &prefab.role, building_use: "", width, height, doors, exterior: [true; 4] }
+    RoomSlot { role: &prefab.role, building_use: "", width, height, doors, windows: &[], outside: &[], exterior: [true; 4] }
 }
 
 /// Клетки, занятые мебелью подбора (плоские штампы и утварь не в счёт).
@@ -99,8 +99,10 @@ fn every_prefab_fits_its_own_size_in_all_turns() {
 fn stretch_fills_a_larger_room_and_refuses_beyond_the_limit() {
     for prefab in room_prefabs() {
         let own = std::slice::from_ref(prefab);
-        let extra_x = prefab.stretch_x.map_or(0, |stretch| stretch.max);
-        let extra_y = prefab.stretch_y.map_or(0, |stretch| stretch.max);
+        // Растяжение ограничено и разрезом, и полутора длинами стороны.
+        let (ratio, base) = MAX_STRETCH_RATIO;
+        let extra_x = prefab.stretch_x.map_or(0, |stretch| stretch.max).min(prefab.width * ratio / base - prefab.width);
+        let extra_y = prefab.stretch_y.map_or(0, |stretch| stretch.max).min(prefab.height * ratio / base - prefab.height);
         let (width, height) = (prefab.width + extra_x, prefab.height + extra_y);
         let fit = fit_room_prefab_from(own, &slot(prefab, width, height, &[]), "stretch").unwrap_or_else(|| panic!("{} не растянулась до {width}×{height}", prefab.id));
         assert_sound(&fit, width, height);
@@ -108,6 +110,11 @@ fn stretch_fills_a_larger_room_and_refuses_beyond_the_limit() {
         // Комната больше предела растяжения по обеим осям заготовке не подходит.
         let too_wide = prefab.width.max(prefab.height) + extra_x.max(extra_y) + 1;
         assert!(fit_room_prefab_from(own, &slot(prefab, too_wide, too_wide, &[]), "stretch").is_none(), "{} встала в {too_wide}×{too_wide}", prefab.id);
+        // Дальше полутора длин по стороне — отказ, даже если разрез позволяет.
+        if let Some(stretch) = prefab.stretch_x.filter(|stretch| prefab.width + stretch.max > prefab.width * ratio / base) {
+            let wide = prefab.width + stretch.max;
+            assert!(fit_room_prefab_from(own, &slot(prefab, wide, prefab.height, &[]), "ratio").is_none() || wide * base <= prefab.height * ratio, "{} растянулась до {wide}×{}", prefab.id, prefab.height);
+        }
         // Комната меньше заготовки — тоже отказ.
         assert!(fit_room_prefab_from(own, &slot(prefab, prefab.width.min(prefab.height) - 1, prefab.width.min(prefab.height) - 1, &[]), "small").is_none());
     }
@@ -135,7 +142,7 @@ fn doors_stay_clear_of_furniture() {
 #[test]
 fn choice_is_deterministic_and_respects_role_use_and_exterior() {
     let study = room_prefabs().iter().find(|prefab| prefab.id == "study-desk-window").expect("кабинет");
-    let request = RoomSlot { role: "study", building_use: "manor", width: 5, height: 5, doors: &[(2, 4)], exterior: [true, false, false, false] };
+    let request = RoomSlot { role: "study", building_use: "manor", width: 5, height: 5, doors: &[(2, 4)], windows: &[], outside: &[], exterior: [true, false, false, false] };
     let first = fit_room_prefab(&request, "seed-a").expect("кабинет подобран");
     assert_eq!(first, fit_room_prefab(&request, "seed-a").expect("повтор"));
     assert_eq!(first.prefab_id, study.id);
@@ -155,7 +162,7 @@ fn choice_is_deterministic_and_respects_role_use_and_exterior() {
 #[test]
 fn prop_values_carry_mounts_and_map_coordinates() {
     let prefab = room_prefabs().iter().find(|prefab| prefab.id == "study-desk-window").expect("кабинет");
-    let fit = fit_room_prefab_from(std::slice::from_ref(prefab), &RoomSlot { role: "study", building_use: "", width: 5, height: 5, doors: &[], exterior: [true; 4] }, "values").expect("подбор");
+    let fit = fit_room_prefab_from(std::slice::from_ref(prefab), &RoomSlot { role: "study", building_use: "", width: 5, height: 5, doors: &[], windows: &[], outside: &[], exterior: [true; 4] }, "values").expect("подбор");
     let values = prefab_prop_values(&fit, (10, 20), "prefab-study");
     assert_eq!(values.len(), fit.props.len());
     let ids: Vec<&str> = values.iter().map(|value| value["id"].as_str().expect("id")).collect();

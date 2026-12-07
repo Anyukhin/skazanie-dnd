@@ -99,6 +99,8 @@ pub fn catalogs() -> Vec<Catalog> {
             files: &[sk_scene_base::asset_registry::ASSET_RIGHTS_CATALOG_FILE, sk_scene_base::asset_registry::PROP_ATLAS_CATALOG_FILE, sk_scene_base::asset_registry::DETAIL_ATLAS_CATALOG_FILE],
             check: sk_scene_base::asset_registry::check_asset_catalogs,
         },
+        // Заготовки комнат (2026-12-07): по ним генератор зданий обставляет помещения.
+        Catalog { name: "заготовки комнат", files: &[sk_props::room_prefabs::ROOM_PREFABS_FILE], check: sk_props::room_prefabs::check_room_prefab_catalog },
         Catalog { name: "TaleSpire", files: &[sk_talespire::talespire_import::TALESPIRE_ASSET_TABLE_FILE], check: sk_talespire::talespire_import::check_talespire_asset_table },
         Catalog { name: "справочник 2014", files: &[sk_combat_base::dndsu_2014_content::DEFAULT_CONTENT_DIRECTORY], check: sk_combat_base::dndsu_2014_content::check_dndsu_2014_content },
         Catalog { name: "действия классов", files: &["data/dndsu-class-actions-1-12.json"], check: class_actions },

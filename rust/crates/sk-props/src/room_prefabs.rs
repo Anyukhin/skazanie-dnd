@@ -22,6 +22,7 @@ use serde_json::{Map, Value};
 use sk_core::content::{self, ContentError, ContentResult};
 use sk_core::js;
 use sk_scene_base::asset_registry::{asset_by_id, AssetEntry};
+use sk_tactical::tactical_map::FLOOR_STYLES;
 
 use crate::util::SeedRandom;
 
@@ -255,8 +256,8 @@ fn parse_prefab(entry: &str, value: &Value, roles: &[String], uses: &[String]) -
     }
     let floor = match object.get("floor") {
         None => None,
-        Some(Value::String(text)) if !text.is_empty() => Some(text.clone()),
-        Some(_) => return Err(fail(entry, "«floor» — непустая строка")),
+        Some(Value::String(text)) if FLOOR_STYLES.contains(&text.as_str()) => Some(text.clone()),
+        Some(_) => return Err(fail(entry, format!("«floor» — рисунок пола: {}", FLOOR_STYLES.join(", ")))),
     };
     let mut exterior = Vec::new();
     for code in string_list(entry, object.get("exterior"), "exterior")? {
@@ -500,6 +501,12 @@ pub struct RoomSlot<'a> {
     pub height: i64,
     /// Клетки комнаты у дверей, в координатах комнаты.
     pub doors: &'a [(i64, i64)],
+    /// Клетки комнаты у окон: высокая мебель, закрывающая обзор, там не
+    /// встаёт (аудит карты `PROP_BLOCKS_WINDOW`).
+    pub windows: &'a [(i64, i64)],
+    /// Клетки прямоугольника, которые комнате не принадлежат (угол, отданный
+    /// соседу тонкой стеной): там ничего не стоит и не лежит.
+    pub outside: &'a [(i64, i64)],
     /// Наружные стены в порядке [`Side::ALL`]: север, восток, юг, запад.
     pub exterior: [bool; 4],
 }
@@ -580,9 +587,18 @@ fn layout_of(prefab: &RoomPrefab, variant: usize) -> Layout {
     layout
 }
 
+/// Во сколько раз по стороне заготовку можно растянуть разрезом, числитель и
+/// знаменатель: 3/2. Дальше её вещи расходятся по углам и пол пустеет —
+/// лучше прежняя расстановка, чем пять вещей по углам зала (ведущий, 2026-12-07).
+pub const MAX_STRETCH_RATIO: (i64, i64) = (3, 2);
+
 /// Растягивает раскладку до размера комнаты; `None` — не дотянуть.
 fn stretched(mut layout: Layout, width: i64, height: i64) -> Option<Layout> {
     let (extra_x, extra_y) = (width - layout.width, height - layout.height);
+    let (ratio, base) = MAX_STRETCH_RATIO;
+    if width * base > layout.width * ratio || height * base > layout.height * ratio {
+        return None;
+    }
     if extra_x < 0 || extra_y < 0 {
         return None;
     }
@@ -624,6 +640,31 @@ fn suits(layout: &Layout, slot: &RoomSlot) -> bool {
             }
         }
     }
+    for &(x, y) in slot.outside {
+        let covers = |prop: &FitProp| {
+            if prop.w == 0 || prop.h == 0 {
+                (prop.x, prop.y) == (x, y)
+            } else {
+                x >= prop.x && x < prop.x + prop.w && y >= prop.y && y < prop.y + prop.h
+            }
+        };
+        if layout.props.iter().any(covers) {
+            return false;
+        }
+    }
+    for &(x, y) in slot.windows {
+        for prop in &layout.props {
+            let Some(asset) = asset_by_id(&prop.asset) else { return false };
+            let flat = prop.w == 0 || prop.h == 0;
+            // Шкаф перед окном заслоняет свет; настенное не висит на окне.
+            if !flat && asset.blocks_sight && x >= prop.x && x < prop.x + prop.w && y >= prop.y && y < prop.y + prop.h {
+                return false;
+            }
+            if prop.wall.is_some() && (prop.x, prop.y) == (x, y) {
+                return false;
+            }
+        }
+    }
     true
 }
 
@@ -631,6 +672,13 @@ fn suits(layout: &Layout, slot: &RoomSlot) -> bool {
 /// раскладок выбор детерминирован сидом. `None` — подходящей заготовки нет:
 /// комнату обставляет прежняя расстановка по правилам.
 pub fn fit_room_prefab_from(prefabs: &[RoomPrefab], slot: &RoomSlot, seed: &str) -> Option<PrefabFit> {
+    let chosen: Vec<&RoomPrefab> = prefabs.iter().collect();
+    fit_room_prefab_among(&chosen, slot, seed)
+}
+
+/// [`fit_room_prefab_from`] по отобранным заготовкам: генератор зданий
+/// заранее оставляет только те, что несут обязательную мебель комнаты.
+pub fn fit_room_prefab_among(prefabs: &[&RoomPrefab], slot: &RoomSlot, seed: &str) -> Option<PrefabFit> {
     let mut fits: Vec<(usize, usize, Layout)> = Vec::new();
     for (index, prefab) in prefabs.iter().enumerate() {
         if prefab.role != slot.role {
@@ -659,7 +707,7 @@ pub fn fit_room_prefab_from(prefabs: &[RoomPrefab], slot: &RoomSlot, seed: &str)
     let mut random = SeedRandom::new(&format!("{seed}:room-prefab:{}:{}x{}", slot.role, slot.width, slot.height));
     let pick = ((random.next() * fits.len() as f64).floor() as usize).min(fits.len() - 1);
     let (index, variant, layout) = fits.swap_remove(pick);
-    let prefab = &prefabs[index];
+    let prefab = prefabs[index];
     Some(PrefabFit { prefab_id: prefab.id.clone(), variant, floor: prefab.floor.clone(), props: layout.props })
 }
 

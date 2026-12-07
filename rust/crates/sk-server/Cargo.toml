@@ -80,6 +80,7 @@ sk-infra = { path = "../sk-infra" }
 sk-narration = { path = "../sk-narration" }
 sk-narration-base = { path = "../sk-narration-base" }
 sk-projection = { path = "../sk-projection" }
+sk-props = { path = "../sk-props" }
 sk-rulepack = { path = "../sk-rulepack" }
 # С8: план отката и событие `CampaignRewound` (`campaign_controls`).
 sk-scenario = { path = "../sk-scenario" }
