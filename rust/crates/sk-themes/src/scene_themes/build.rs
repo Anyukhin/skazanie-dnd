@@ -20,6 +20,7 @@ use sk_tactical::tactical_map::{self as tm, TacticalMap};
 
 use super::catalog::{theme_by_id, theme_for, theme_min_size, SceneTheme, CAMP_INTERIOR_OFF};
 use super::cave::{layout_organic_cave, outline_impassable_cells, LayoutOptions};
+use super::crypt::dress_crypt;
 use super::graph::{build_themed_floor_plan, furnish_ritual_hall, partition_prison_cells, pierce_walls};
 use super::hideout::{furnish_hideout, gather_fungi_by_water};
 use super::open::{dress_natural_ground, dress_water_edges, layout_open, place_grave_rows, place_nature_cover, place_ruin_fragments, place_woodland_feature, roughen_open_terrain};
@@ -417,10 +418,15 @@ fn build_graph_scene(definition: &'static SceneTheme, input: &GraphInput<'_>) ->
         let size = zone_size(&built.map, zone_id);
         let declined = colonnade == Some(&Value::Bool(false)) && (size as f64) < SPACIOUS_HALL_CELLS as f64 * 2.5;
         let never = colonnade.and_then(Value::as_str) == Some("never");
-        let spacious = label != "Камеры" && !declined && !never && size >= SPACIOUS_HALL_CELLS;
+        // Погребальную склепа держат ряды саркофагов, колонны им мешают.
+        let burial = definition.id == "crypt" && label == "Погребальная";
+        let spacious = label != "Камеры" && !declined && !never && !burial && size >= SPACIOUS_HALL_CELLS;
         if !surface_temple && (asked || spacious) {
             place_colonnade(&mut built.map, zone_id, "pillar", "colonnade");
         }
+    }
+    if definition.id == "crypt" {
+        dress_crypt(&mut built.map, seed)?;
     }
     let dressed: Vec<String> = labelled.iter().filter(|(_, label)| !matches!(label.as_str(), "Камеры" | "Тайник" | "Погребальная")).map(|(id, _)| id.clone()).collect();
     if definition.id == "crypt" {
@@ -467,6 +473,11 @@ fn build_graph_scene(definition: &'static SceneTheme, input: &GraphInput<'_>) ->
                 entry.insert("require".into(), require);
                 entry.insert("density".into(), json!(8));
                 entry.insert("caps".into(), spread(&entry["caps"], &json!({ "sarcophagus": 1, "brazier": 2, "altar": 1, "reliquary": 1 })));
+            }
+            if definition.id == "crypt" && zone.label == "Погребальная" {
+                // Ряды саркофагов, статуи и огни уже стоят: только мелочь.
+                entry.insert("density".into(), json!(4));
+                entry.insert("caps".into(), spread(&entry["caps"], &json!({ "sarcophagus": 0, "brazier": 0, "statue": 0, "candelabra": 0, "candle_rack": 0, "grave": 1 })));
             }
             Some(Value::Object(entry))
         })

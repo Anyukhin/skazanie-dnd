@@ -29,6 +29,8 @@ use sk_tactical::tactical_map::TacticalMapError;
 pub mod catalog;
 mod build;
 mod cave;
+mod crypt;
+mod dress;
 mod graph;
 mod hideout;
 mod open;
