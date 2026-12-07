@@ -4674,6 +4674,19 @@ function propPlacement(prop: TacticalProp, drawing: PropDrawing, cellSize: numbe
   return { x: layout.x, y: layout.y, box: { hw: half(layout.width), hh: half(layout.depth) } }
 }
 
+/**
+ * Доля вида модели сверху на 2D-доске для предметов, чей кадр атласа шире
+ * самого предмета (`docs/story-map-survey.md`, четвёртый круг). Вид снят
+ * наискось, и шляпки гигантских грибов ложились овалами длиннее дверного
+ * проёма, а плоская крыша прилавка — розовым покрывалом на две клетки, хотя
+ * в 3D и гриб, и навес меньше своего следа. След, клик и проходимость не
+ * меняются — это только рисунок.
+ */
+export const TOP_DOWN_FRAME_SHARE: Readonly<Record<string, number>> = Object.freeze({
+  giant_fungus: .66,
+  market_stall: .74,
+})
+
 /** Габарит top-down frame после того же height/footprint fit, что и 3D GLB. */
 function propModelPlacementBox(prop: TacticalProp, drawing: PropDrawing, entry: PropModelCatalog['models'][number] | null, cellSize: number) {
   const fallback = propPlacement(prop, drawing, cellSize).box
@@ -4683,9 +4696,10 @@ function propModelPlacementBox(prop: TacticalProp, drawing: PropDrawing, entry: 
   const footprintFit = propModelFit(assetId, entry, layout.width, layout.depth, propPaintFill(prop, layout))
   if (footprintFit === null) return fallback
   const fit = propModelFloorFit(assetId, footprintFit, entry.size, layout.scale, layout.width, layout.depth)
+  const share = TOP_DOWN_FRAME_SHARE[prop.assetId] ?? TOP_DOWN_FRAME_SHARE[assetId] ?? 1
   return {
-    hw: Math.max(1, entry.size[0] * fit * layout.scale * cellSize / 2),
-    hh: Math.max(1, entry.size[2] * fit * layout.scale * cellSize / 2),
+    hw: Math.max(1, entry.size[0] * fit * layout.scale * share * cellSize / 2),
+    hh: Math.max(1, entry.size[2] * fit * layout.scale * share * cellSize / 2),
   }
 }
 
@@ -4766,6 +4780,8 @@ function drawStamp(context: BoardContext2D, box: PropBox, texture: BoardTexture,
  * остаются читаемыми даже на общем плане.
  */
 const ART_ONLY_PROP_ASSETS = new Set(['torch_wall', 'stairs_up', 'stairs_down'])
+/** Предметы, у которых вид модели сверху хуже нарисованного штампа на 2D-доске. */
+const PREFER_STAMP_ASSETS: ReadonlySet<string> = new Set(['market_stall'])
 const OPEN_CONTAINER_STATES = new Set(['open', 'taken', 'looted'])
 
 function drawOpenContainerMark(context: BoardContext2D, box: PropBox, palette: BoardPalette) {
@@ -4815,7 +4831,10 @@ export function drawProps(context: BoardContext2D, scene: BoardScene, tile: Boar
     // Силуэт остаётся запасным видом, пока атлас не загружен. Ниже
     // `PROP_MIN_CELL_PIXELS` — только метка.
     const detailed = level !== 'mark' || ART_ONLY_PROP_ASSETS.has(prop.assetId)
-    const modelPreview = detailed ? modelEntry?.preview : undefined
+    // Вид сверху без примет (плоская крыша прилавка) уступает нарисованному
+    // штампу, если он есть: полосатый навес читается торгом, а не покрывалом.
+    const preferStamp = PREFER_STAMP_ASSETS.has(prop.assetId) && Boolean(scene.propAtlas?.frames[prop.assetId])
+    const modelPreview = detailed && !preferStamp ? modelEntry?.preview : undefined
     const modelBox = modelPreview ? propModelPlacementBox(prop, drawing, modelEntry, frame.size) : placement.box
     const stamped = detailed
     // Кадр ищется в основном атласе, затем в наборе детализации.
