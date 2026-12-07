@@ -951,3 +951,70 @@ fn estate_rooms_follow_a_privacy_gradient_and_every_living_room_is_lit() {
         }
     }
 }
+
+// --- заготовки комнат (2026-12-07) ------------------------------------------------------
+
+/// Комнаты здания и те из них, что обставлены заготовкой: её предметы помечены
+/// `prefab-<зона>-`.
+fn prefab_rooms(map: &TacticalMap) -> (Vec<String>, Vec<String>) {
+    let rooms: Vec<String> = map
+        .zones
+        .iter()
+        .filter(|zone| zone.kind == "interior" && zone.id != "walls" && zone.id != "corridor")
+        .map(|zone| zone.id.clone())
+        .filter(|zone| tm::cells(map).any(|cell| cell.zone == zone.as_str() && cell.passable))
+        .collect();
+    // Опорная клетка в самой зоне: у «bedroom» и «bedroom-2» общий префикс.
+    let prefabbed = rooms
+        .iter()
+        .filter(|zone| map.props.iter().any(|prop| prop.id.starts_with(&format!("prefab-{zone}-")) && tm::cell_at(map, prop.x.floor() as i64, prop.y.floor() as i64).is_some_and(|cell| cell.zone == zone.as_str())))
+        .cloned()
+        .collect();
+    (rooms, prefabbed)
+}
+
+#[test]
+fn room_prefabs_furnish_most_rooms_and_keep_the_map_playable() {
+    // (назначение, топология, участок, наименьшая доля комнат с заготовкой)
+    let cases: [(&str, Option<&str>, (i64, i64), f64); 6] = [
+        ("manor", Some("organic"), (26, 26), 0.6),
+        ("manor", Some("organic"), (36, 30), 0.6),
+        ("tavern", None, (26, 26), 0.5),
+        ("tavern", None, (22, 20), 0.5),
+        ("dwelling", None, (26, 26), 0.8),
+        ("dwelling", None, (22, 20), 0.8),
+    ];
+    for (use_, topology, (width, height), floor) in cases {
+        let (mut total, mut furnished) = (0_usize, 0_usize);
+        for seed in ["prefab-a", "prefab-b", "prefab-c", "prefab-d", "prefab-e"] {
+            let mut design = json!({ "building_use": use_ });
+            if let Some(topology) = topology {
+                design["topology"] = json!(topology);
+            }
+            let built = build(json!({ "seed": seed, "width": width, "height": height, "design": design }));
+            let label = format!("{use_}/{width}×{height}/{seed}");
+            assert_eq!(built.fallback, "none", "{label}: сборка ушла на запасную ступень");
+            let audit = audit_tactical_map(&built.map);
+            assert!(audit.problems.is_empty(), "{label}: {:?}", audit.problems);
+            assert!(reachability_issues(&built.map).is_empty(), "{label}: {:?}", reachability_issues(&built.map));
+            let (rooms, prefabbed) = prefab_rooms(&built.map);
+            for zone in &prefabbed {
+                // Заготовка ставится в пустую комнату целиком: чужих предметов в ней нет,
+                // кроме добора пустой четверти зала (`quarter-…`).
+                let foreign: Vec<&str> = built
+                    .map
+                    .props
+                    .iter()
+                    .filter(|prop| !prop.id.starts_with("prefab-") && !prop.id.starts_with("quarter-") && tm::cell_at(&built.map, prop.x.floor() as i64, prop.y.floor() as i64).is_some_and(|cell| cell.zone == zone.as_str()))
+                    .map(|prop| prop.asset_id.as_str())
+                    .collect();
+                assert!(foreign.is_empty(), "{label}: в {zone} поверх заготовки {foreign:?}");
+            }
+            total += rooms.len();
+            furnished += prefabbed.len();
+        }
+        let share = furnished as f64 / total as f64;
+        eprintln!("заготовки: {use_} {width}×{height} — {furnished}/{total} ({:.0} %)", share * 100.0);
+        assert!(share >= floor, "{use_} {width}×{height}: заготовки в {furnished} из {total} комнат");
+    }
+}

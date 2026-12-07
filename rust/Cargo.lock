@@ -2144,6 +2144,7 @@ dependencies = [
  "sk-npc-world",
  "sk-orchestrator",
  "sk-projection",
+ "sk-props",
  "sk-rulepack",
  "sk-rules",
  "sk-ruleset",

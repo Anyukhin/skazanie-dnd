@@ -12,7 +12,7 @@ use sk_scene_base::asset_registry::asset_by_id;
 const SOURCE: &str = include_str!("../../../../data/room-prefabs-v1.json");
 
 fn slot<'a>(prefab: &'a RoomPrefab, width: i64, height: i64, doors: &'a [(i64, i64)]) -> RoomSlot<'a> {
-    RoomSlot { role: &prefab.role, building_use: "", width, height, doors, exterior: [true; 4] }
+    RoomSlot { role: &prefab.role, building_use: "", width, height, doors, windows: &[], outside: &[], exterior: [true; 4] }
 }
 
 /// Клетки, занятые мебелью подбора (плоские штампы и утварь не в счёт).
@@ -135,7 +135,7 @@ fn doors_stay_clear_of_furniture() {
 #[test]
 fn choice_is_deterministic_and_respects_role_use_and_exterior() {
     let study = room_prefabs().iter().find(|prefab| prefab.id == "study-desk-window").expect("кабинет");
-    let request = RoomSlot { role: "study", building_use: "manor", width: 5, height: 5, doors: &[(2, 4)], exterior: [true, false, false, false] };
+    let request = RoomSlot { role: "study", building_use: "manor", width: 5, height: 5, doors: &[(2, 4)], windows: &[], outside: &[], exterior: [true, false, false, false] };
     let first = fit_room_prefab(&request, "seed-a").expect("кабинет подобран");
     assert_eq!(first, fit_room_prefab(&request, "seed-a").expect("повтор"));
     assert_eq!(first.prefab_id, study.id);
@@ -155,7 +155,7 @@ fn choice_is_deterministic_and_respects_role_use_and_exterior() {
 #[test]
 fn prop_values_carry_mounts_and_map_coordinates() {
     let prefab = room_prefabs().iter().find(|prefab| prefab.id == "study-desk-window").expect("кабинет");
-    let fit = fit_room_prefab_from(std::slice::from_ref(prefab), &RoomSlot { role: "study", building_use: "", width: 5, height: 5, doors: &[], exterior: [true; 4] }, "values").expect("подбор");
+    let fit = fit_room_prefab_from(std::slice::from_ref(prefab), &RoomSlot { role: "study", building_use: "", width: 5, height: 5, doors: &[], windows: &[], outside: &[], exterior: [true; 4] }, "values").expect("подбор");
     let values = prefab_prop_values(&fit, (10, 20), "prefab-study");
     assert_eq!(values.len(), fit.props.len());
     let ids: Vec<&str> = values.iter().map(|value| value["id"].as_str().expect("id")).collect();

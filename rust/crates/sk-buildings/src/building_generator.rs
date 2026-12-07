@@ -21,6 +21,7 @@ mod furnish;
 mod openings;
 mod plan;
 mod plot;
+mod prefabs;
 mod shape;
 
 use std::collections::HashSet;
@@ -1063,7 +1064,12 @@ fn furnish_building(map: &mut TacticalMap, design: &plan::Design, rooms: &[RoomP
         }
         plans.push(shed);
     }
-    if rooms.iter().any(|room| room.zone_id == "dining") {
+    let estate_house = rooms.iter().any(|room| room.zone_id == "dining");
+    // Заготовки комнат (2026-12-07) — до главных вещей и общей расстановки:
+    // помещение, обставленное заготовкой, своим планом больше не обставляется.
+    let prefabbed = prefabs::furnish_with_prefabs(map, design, &plans, estate_house, seed)?;
+    plans.retain(|plan| !prefabbed.contains(&plan.zone_id));
+    if estate_house {
         place_estate_anchors(map, &mut plans, seed)?;
     }
     place_props(map, &format!("{seed}:props"), &plans, max_props)?;
