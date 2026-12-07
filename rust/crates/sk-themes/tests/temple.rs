@@ -53,8 +53,24 @@ fn surface_temple_axis_runs_from_door_along_red_runner_to_altar_on_dark_dais() {
         let altar = map.props.iter().find(|prop| prop.asset_id == "altar").expect("алтарь");
         let direction = if (spawn.x as f64) < altar.x { 1.0 } else { -1.0 };
 
+        // Высокие окна нефа — парами друг против друга, во двор, не чаще
+        // чем через три клетки.
+        let nave_windows: Vec<_> = map.edges().filter(|edge| edge.kind == EdgeKind::Window && edge_ends(edge).map(zone_at).contains(&Some("zone-1"))).collect();
+        assert!(nave_windows.len() >= 2 && nave_windows.len() % 2 == 0, "{seed}: окон нефа {}", nave_windows.len());
+        let mut columns: Vec<i64> = Vec::new();
+        for window in &nave_windows {
+            let ends = edge_ends(window);
+            assert!(ends.map(zone_at).contains(&Some("churchyard")), "{seed}: окно нефа не во двор");
+            assert_eq!(ends[0].0, ends[1].0, "{seed}: окно нефа не в боковой стене");
+            assert!(window.blocks_move && !window.blocks_sight, "{seed}");
+            assert_eq!(nave_windows.iter().filter(|other| other.x == window.x).count(), 2, "{seed}: окно нефа без пары напротив");
+            columns.push(window.x);
+        }
+        columns.sort();
+        columns.dedup();
+        assert!(columns.windows(2).all(|pair| pair[1] - pair[0] >= 3), "{seed}: окна нефа теснее трёх клеток {columns:?}");
         // За алтарём — от трёх до пяти окон наружу, во двор.
-        let windows: Vec<_> = map.edges().filter(|edge| edge.kind == EdgeKind::Window).collect();
+        let windows: Vec<_> = map.edges().filter(|edge| edge.kind == EdgeKind::Window && !edge_ends(edge).map(zone_at).contains(&Some("zone-1"))).collect();
         assert!((3..=5).contains(&windows.len()), "{seed}: окон {}", windows.len());
         for window in windows {
             let ends = edge_ends(window);

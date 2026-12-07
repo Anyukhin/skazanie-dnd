@@ -129,6 +129,47 @@ pub(crate) fn open_temple_exterior(map: &mut TacticalMap, with_square: bool) -> 
             tm::set_edge(map, ax, ay, bx, by, &window)?;
         }
     }
+    nave_windows(map, &axis, &window)?;
+    Ok(())
+}
+
+/// Высокие окна в боковых стенах нефа: парами друг против друга, через три
+/// клетки, начиная от притвора. Окно ставится только там, где за стеной с
+/// обеих сторон двор и по соседству нет ни двери, ни пристроенного помещения.
+fn nave_windows(map: &mut TacticalMap, axis: &TempleAxis, window: &EdgePatch<'_>) -> MapResult<()> {
+    let nave = |map: &TacticalMap, x: i64, y: i64| tm::cell_at(map, x, y).is_some_and(|cell| cell.passable && cell.zone == NAVE);
+    let yard = |map: &TacticalMap, x: i64, y: i64| tm::cell_at(map, x, y).is_some_and(|cell| cell.passable && cell.zone == YARD);
+    let door_near = |map: &TacticalMap, x: i64, y: i64, out: i64| {
+        (x - 1..=x + 1).any(|x| tm::edge_between(map, x, y, x, out).ok().flatten().is_some_and(|edge| edge.kind == EdgeKind::Door))
+    };
+    // Сторона стены у столбца: крайняя клетка нефа и клетка двора за ней.
+    let side = |map: &TacticalMap, x: i64, step: i64| -> Option<(i64, i64)> {
+        let mut y = axis.y;
+        while nave(map, x, y + step) || tm::cell_at(map, x, y + step).is_some_and(|cell| cell.passable && cell.zone == AISLE) {
+            y += step;
+        }
+        if !nave(map, x, y) {
+            return None;
+        }
+        let out = y + step;
+        let clear = (x - 1..=x + 1).all(|x| yard(map, x, out) && nave(map, x, y))
+            && tm::edge_between(map, x, y, x, out).ok().flatten().is_some_and(|edge| edge.kind == EdgeKind::Wall)
+            && !door_near(map, x, y, out);
+        clear.then_some((y, out))
+    };
+    let columns: Vec<i64> = (0..map.width).filter(|&x| nave(map, x, axis.y - 1) || nave(map, x, axis.y + 1)).collect();
+    let mut ordered = columns.clone();
+    ordered.sort_by_key(|x| (x - axis.nave_start) * axis.direction);
+    let mut last: Option<i64> = None;
+    for x in ordered {
+        if last.is_some_and(|last| (x - last).abs() < 3) {
+            continue;
+        }
+        let (Some((top, above)), Some((bottom, below))) = (side(map, x, -1), side(map, x, 1)) else { continue };
+        tm::set_edge(map, x, top, x, above, window)?;
+        tm::set_edge(map, x, bottom, x, below, window)?;
+        last = Some(x);
+    }
     Ok(())
 }
 
