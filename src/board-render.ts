@@ -4,14 +4,16 @@ import type {
 } from './types'
 import { areaCells, type AreaGeometryVersion, type AreaPoint, type AreaShape } from './area-geometry'
 import {
-  LIGHT_FULL, LIGHT_LINK_EAST, LIGHT_LINK_SOUTH, LIGHT_REVEAL_MARGIN, lightAt, lightGridFor, lightLinksFor, lightSourceVisibilityFor, lightSourcesOf,
+  LIGHT_FULL, LIGHT_LINK_EAST, LIGHT_LINK_SOUTH, LIGHT_MIN_READABLE, LIGHT_REVEAL_MARGIN, lightAmbientOf, lightAt, lightGridFor, lightLinksFor,
+  lightSourceContribution, lightSourcesOf,
   themeLighting, BASEMENT_AMBIENT_FACTOR, type LightSource,
 } from './board-lighting'
 import { LEGACY_CATALOG_REVISION, propModelFit, propModelFloorFit, propModelFor, propModelFrontTurn, type PropModelCatalog } from './prop-model-catalog'
 import type { GraphicsStylePack } from './board3d-style'
 import { detailPropAlias } from './detail-props'
-import { paintScorchBlot, scorchPropReach, scorchPropSeed, SCORCH_PROP_ASSET } from './terrain-marks'
+import { paintScorchBlot, paintStoneScatter, scorchPropReach, scorchPropSeed, SCORCH_PROP_ASSET, STONE_SCATTER_PROPS } from './terrain-marks'
 import { softNoise, softSeed, softSteps, traceSoftContour, traceSoftRegion } from './soft-ground'
+import { LIGHT_REACH_MARGIN, lightReachCells, lightVisibilityPolygon } from './light-occlusion'
 import { RUIN_CONTEXT, RUINED_WALL, ruinNoise, ruinedWallLine, ruinedWallShare } from './ruined-walls'
 import { cellAt, cellIndex, doorStates, edgeBetween, edgeList, edgeNeighbor, passableAt, revealedAt } from './tactical-map-client'
 
@@ -932,17 +934,23 @@ export type LightClipBounds = {
   offsetY: number
 }
 
-/** Обрезает рисунок источника до клеток, куда он действительно видит. */
+/**
+ * Обрезает рисунок источника до места, куда он действительно светит: клетки
+ * досягаемости (обход без лимита шагов, радиус с запасом — пятно гаснет раньше
+ * края маски, и квадрат крайней клетки не виден), а поверх — многоугольник
+ * видимости по отрезкам стен и закрытых дверей (`src/light-occlusion.ts`).
+ */
 export function clipLightSource(
   context: BoardContext2D, map: TacticalMap, source: Pick<LightSource, 'x' | 'y' | 'radius'>,
   bounds: LightClipBounds, revealedOnly = true, accepts: ((x: number, y: number) => boolean) | null = null,
   rockRim = false,
 ) {
-  const visibility = lightSourceVisibilityFor(map, source)
-  const fromX = Math.max(bounds.minX, Math.floor(source.x - source.radius))
-  const toX = Math.min(bounds.maxX, Math.ceil(source.x + source.radius))
-  const fromY = Math.max(bounds.minY, Math.floor(source.y - source.radius))
-  const toY = Math.min(bounds.maxY, Math.ceil(source.y + source.radius))
+  const visibility = lightReachCells(map, source)
+  const reach = source.radius + LIGHT_REACH_MARGIN
+  const fromX = Math.max(bounds.minX, Math.floor(source.x - reach))
+  const toX = Math.min(bounds.maxX, Math.ceil(source.x + reach))
+  const fromY = Math.max(bounds.minY, Math.floor(source.y - reach))
+  const toY = Math.min(bounds.maxY, Math.ceil(source.y + reach))
   let hasVisibleCell = false
   // Срез выступа скалы освещается вместе с полом рядом: сглаженная кромка
   // открывает там пол, и без света он темнел бы пятном. Сама скала — нет.
@@ -976,6 +984,18 @@ export function clipLightSource(
   }
   if (!hasVisibleCell) return false
   context.clip()
+  const polygon = lightVisibilityPolygon(map, source)
+  if (polygon && typeof context.moveTo === 'function') {
+    context.beginPath()
+    polygon.forEach(([px, py], index) => {
+      const sx = (px - bounds.offsetX) * bounds.cellSize
+      const sy = (py - bounds.offsetY) * bounds.cellSize
+      if (index === 0) context.moveTo(sx, sy)
+      else context.lineTo(sx, sy)
+    })
+    context.closePath()
+    context.clip()
+  }
   return true
 }
 
@@ -1036,10 +1056,12 @@ const VARIANT_TINT_DARK = '#1b1611'
 function drawVariantTint(context: BoardContext2D, cell: TacticalCell, left: number, top: number, size: number) {
   const shift = FLOOR_VARIANT_SHADES[Math.abs(cell.variant) % FLOOR_VARIANT_SHADES.length]
   if (Math.abs(shift) < 0.005) return
+  // На грунте, траве и песке клетка тона не получает: квадрат в клетку на
+  // сплошном покрытии читается сеткой на общем плане, а разброс тона там даёт
+  // сама фактура и мягкие кромки покрытий.
+  if (cell.material === 'grass' || cell.material === 'earth' || cell.material === 'sand') return
   context.save()
-  // На грунте и траве слабый оттенок сохраняет цельное покрытие вместо шахматной доски.
-  const natural = cell.material === 'grass' || cell.material === 'earth' || cell.material === 'sand'
-  context.globalAlpha = Math.min(0.22, Math.abs(shift) * (natural ? 0.6 : 2.4))
+  context.globalAlpha = Math.min(0.22, Math.abs(shift) * 2.4)
   context.fillStyle = shift > 0 ? VARIANT_TINT_LIGHT : VARIANT_TINT_DARK
   context.fillRect(left, top, size, size)
   context.globalAlpha = 1
@@ -1499,6 +1521,8 @@ export function drawFloorTiles(context: BoardContext2D, scene: BoardScene, tile:
     drawSoftGround(context, scene, frame)
     drawSoftShores(context, scene, frame)
     drawRockRelief(context, scene, frame)
+    drawThicketEdges(context, scene, frame)
+    drawExteriorCastShadows(context, scene, frame)
   }
 }
 
@@ -4851,6 +4875,7 @@ export function drawProps(context: BoardContext2D, scene: BoardScene, tile: Boar
     // Тень холста повторяет силуэт рисунка, а не овал под ним. Её смещение не
     // зависит от поворота контекста — тень и так падает к юго-востоку.
     const silhouette = raster && !drawing.flat && !painted && typeof context.shadowBlur === 'number'
+    const outdoor = zoneOfCell(scene.map, cellAt(scene.map, Math.floor(prop.x), Math.floor(prop.y)))?.kind === 'exterior'
     if (standing && raster && !silhouette) {
       const box = modelPreview ? modelBox : placement.box
       const quarter = Math.round((((prop.rotation % 360) + 360) % 360) / 90) % 2 === 1
@@ -4868,17 +4893,20 @@ export function drawProps(context: BoardContext2D, scene: BoardScene, tile: Boar
     if (prop.assetId === SCORCH_PROP_ASSET && level !== 'mark') {
       // Гарь — мягкое пятно сажи, а не штамп: соседние клетки сливаются.
       paintScorchBlot(context, frame.size, scorchPropSeed(prop.x, prop.y), scorchPropReach(prop.scale))
+    } else if (STONE_SCATTER_PROPS[prop.assetId] && level !== 'mark') {
+      // Осыпь и галька — россыпь камешков без плашки: штамп ложился светлым квадратом.
+      paintStoneScatter(context, frame.size, scorchPropSeed(prop.x, prop.y), scorchPropReach(prop.scale), prop.assetId)
     } else if (modelPreview && previewTexture) {
       // Вид сверху снят при yaw манифеста; поправка лица модели
       // (`PROP_MODEL_FRONT_TURNS`) доворачивает его так же, как 3D.
       const turn = modelEntry ? propModelFrontTurn(modelEntry.key) : 0
       if (turn) context.rotate(-turn * Math.PI / 180)
       const paint = () => drawStamp(context, modelBox, previewTexture, modelPreview)
-      if (silhouette) drawWithPropShade(context, modelBox, frame.size, castsPropShadow(prop), paint)
+      if (silhouette) drawWithPropShade(context, modelBox, frame.size, castsPropShadow(prop), paint, outdoor)
       else paint()
     } else if (stamp && stampAtlas) {
       const paint = () => drawStamp(context, placement.box, stampAtlas.texture, stamp)
-      if (silhouette) drawWithPropShade(context, placement.box, frame.size, castsPropShadow(prop), paint)
+      if (silhouette) drawWithPropShade(context, placement.box, frame.size, castsPropShadow(prop), paint, outdoor)
       else paint()
     } else if (level === 'full') drawing.paint(context, placement.box, scene.palette)
     else if (level === 'simple') drawSilhouette(context, placement.box, scene.palette, drawing)
@@ -4895,7 +4923,7 @@ export function drawProps(context: BoardContext2D, scene: BoardScene, tile: Boar
  * Как далеко за охват рисунка уходит его тень с размытием, в клетках. Входит
  * в отбор предметов тайла (`propsInTile`).
  */
-export const PROP_SHADOW_REACH_CELLS = 0.45
+export const PROP_SHADOW_REACH_CELLS = 0.7
 export const PROP_SHADOW_COLOR = 'rgba(16,11,6,0.5)'
 export const PROP_OUTLINE_COLOR = 'rgba(18,12,7,0.92)'
 
@@ -4910,12 +4938,18 @@ function castsPropShadow(prop: TacticalProp) {
  * Рисунок кладётся дважды: сначала с тенью, сдвинутой к юго-востоку тем
  * дальше, чем крупнее предмет (крона дерева нависает, кружка — нет), затем с
  * узкой тёмной тенью без сдвига — она и есть контур. Тайл запекается один раз,
- * поэтому двойная отрисовка на кадр не влияет.
+ * поэтому двойная отрисовка на кадр не влияет. Под открытым небом тень длиннее и
+ * плотнее (пятый круг): крона и телега во дворе кладут на траву пятно, как на
+ * нарисованной карте, а в комнате свет рассеянный.
  */
-function drawWithPropShade(context: BoardContext2D, box: PropBox, size: number, casts: boolean, paint: () => void) {
+export const PROP_OUTDOOR_SHADOW = { cap: 0.5, base: 0.06, perExtent: 0.42 } as const
+
+function drawWithPropShade(context: BoardContext2D, box: PropBox, size: number, casts: boolean, paint: () => void, outdoor = false) {
   if (casts) {
     const extent = Math.min(box.hw, box.hh)
-    const reach = Math.min(size * 0.3, size * 0.05 + extent * 0.24)
+    const reach = outdoor
+      ? Math.min(size * PROP_OUTDOOR_SHADOW.cap, size * PROP_OUTDOOR_SHADOW.base + extent * PROP_OUTDOOR_SHADOW.perExtent)
+      : Math.min(size * 0.3, size * 0.05 + extent * 0.24)
     context.shadowColor = PROP_SHADOW_COLOR
     context.shadowBlur = Math.max(2, size * 0.12)
     context.shadowOffsetX = reach * 0.8
@@ -5134,13 +5168,18 @@ function drawSoftWallShadows(context: BoardContext2D, scene: BoardScene, frame: 
   const map = scene.map
   const cave = CAVE_THEME.test(map.theme)
   context.globalAlpha = 1
+  const outside = (x: number, y: number) => zoneOfCell(map, cellAt(map, x, y))?.kind === 'exterior'
+  // Снаружи падающую тень стен и кладки рисует `drawExteriorCastShadows`
+  // (слой пола) целым силуэтом постройки; полоса здесь её бы удвоила.
+  const castOutside = exteriorShadowsActive(map)
   // Клетка `(x, y)` получает полосу у стороны `side`; западная и северная
   // стороны клетки смотрят на стену, что стоит к северо-западу, — это и есть
   // падающая тень.
-  const band = (x: number, y: number, side: 'n' | 's' | 'w' | 'e', inset = 0) => {
+  const band = (x: number, y: number, side: 'n' | 's' | 'w' | 'e', inset = 0, masonry = true) => {
     if (x < frame.minX || x > frame.maxX || y < frame.minY || y > frame.maxY) return
     if (!revealedAt(map, x, y) || !passableAt(map, x, y)) return
     const cast = side === 'w' || side === 'n'
+    if (cast && masonry && castOutside && outside(x, y)) return
     drawShadowBand(
       context, color, (x - frame.minX) * size, (y - frame.minY) * size, size, side,
       cast ? WALL_CAST_SHADOW_CELLS : WALL_AO_CELLS, cast ? WALL_CAST_SHADOW_ALPHA : WALL_AO_ALPHA, inset,
@@ -5170,13 +5209,272 @@ function drawSoftWallShadows(context: BoardContext2D, scene: BoardScene, frame: 
       for (const [dx, dy, side] of [[-1, 0, 'w'], [1, 0, 'e'], [0, -1, 'n'], [0, 1, 's']] as const) {
         const other = cellAt(map, x + dx, y + dy)
         if (!other?.revealed || other.passable || other.surface !== 'none') continue
+        // Край чащи кладёт свою мягкую тень по неровной кромке (`drawThicketEdges`).
+        if (thicketActive(map) && thicketAt(map, x + dx, y + dy)) continue
         const edge = edgeBetween(map, x, y, x + dx, y + dy)
         if (edge?.kind === 'wall') continue
         if ((!edge || edge.kind === 'none') && isNaturalRockContact(map, other, cellAt(map, x, y), cave)) continue
-        band(x, y, side)
+        band(x, y, side, 0, exteriorCaster(map, other) !== null)
       }
     }
   }
+}
+
+/**
+ * Падающая тень построек на землю под открытым небом (пятый круг, образцы
+ * «разрушенная крепость» и деревни): дом, кладка развалин и садовая стена
+ * кладут на траву плотную тень к юго-востоку — туда же, куда падают тени
+ * предметов. Силуэт — клетки постройки, сдвинутые по направлению света
+ * несколькими слоями: у стены тень плотная и к концу мягко гаснет. Ложится
+ * только на клетки двора, слоем пола — под предметами, у которых своя тень;
+ * внутри помещений — прежние полосы у стен.
+ */
+export const EXTERIOR_CAST_SHADOW = {
+  direction: [0.62, 0.78] as const,
+  /** Длина тени в клетках: дом с крышей, кладка, стена развалин и ограда по ребру. */
+  building: 1.5,
+  masonry: 1.8,
+  ruin: 1.6,
+  wall: 0.7,
+  layers: 8,
+  /** Плотность одного слоя: у стены их сходится до восьми. */
+  layerAlpha: 0.11,
+} as const
+
+/** Длина тени клетки-постройки или `null`, если клетка тени не отбрасывает. */
+function exteriorCaster(map: TacticalMap, cell: TacticalCell | null): number | null {
+  if (!cell?.revealed) return null
+  const zone = zoneOfCell(map, cell)
+  if (zone?.kind === 'interior' && cell.surface !== 'water') return EXTERIOR_CAST_SHADOW.building
+  if (isRockMass(cell) && (!isNaturalRockMass(map, cell) || ruinWallContext(map, cell))) return EXTERIOR_CAST_SHADOW.masonry
+  return null
+}
+
+/**
+ * Край леса и поля (пятый круг). Непроходимая клетка травы или земли под
+ * открытым небом — чаща: на нарисованной карте это массив крон или живая
+ * изгородь с неровным краем, а не тёмный квадрат. Граница — линия уровня
+ * поля, как у скалы пещеры: индикатор чащи по центрам клеток плюс плавный шум.
+ * Под кромкой на поляну ложится мягкая тень, сам массив — кроны с объёмом.
+ * Клетки вне карты внутри её прямоугольника — продолжение чащи, без чёрной рамки.
+ */
+export const THICKET = {
+  noise: 0.24,
+  /** Уровни мягкой тени на поляне под кромкой и их плотность. */
+  halo: [[-0.3, 0.16], [-0.14, 0.2]] as ReadonlyArray<readonly [number, number]>,
+  forest: { base: '#1c2a15', light: '#4f7236', dark: '#16210f', crown: [0.5, 0.78] as const, crowns: 3 },
+  field: { base: '#22311a', light: '#557a3a', dark: '#1a2813', crown: [0.34, 0.5] as const, crowns: 3 },
+} as const
+
+const THICKET_MATERIALS: ReadonlySet<TacticalMaterial> = new Set(['grass', 'earth', 'sand'])
+
+function thicketActive(map: TacticalMap) {
+  return !CAVE_THEME.test(map.theme) && map.zones.some((zone) => zone.kind === 'exterior')
+}
+
+/** Чаща ли в клетке `(x, y)`: непроходимая трава или земля снаружи, или пустое место карты. */
+function thicketAt(map: TacticalMap, x: number, y: number) {
+  // За краем карты — то же, что у края: поле у рамки не обрастает чащей.
+  if (x < 0 || y < 0 || x >= map.width || y >= map.height) {
+    if (map.width <= 0 || map.height <= 0) return false
+    return thicketAt(map, Math.max(0, Math.min(map.width - 1, x)), Math.max(0, Math.min(map.height - 1, y)))
+  }
+  const cell = cellAt(map, x, y)
+  if (!cell) return true
+  if (cell.passable || cell.surface !== 'none' || !THICKET_MATERIALS.has(cell.material)) return false
+  return zoneOfCell(map, cell)?.kind !== 'interior'
+}
+
+function drawThicketEdges(context: BoardContext2D, scene: BoardScene, frame: TileFrame) {
+  const { map } = scene
+  if (!thicketActive(map)) return
+  const size = frame.size
+  const steps = softSteps(size)
+  const seed = softSeed(`${map.locationId ?? ''}:${map.seed ?? ''}:thicket`)
+  const forest = /forest|wood|grove|jungle|лес|чащ|роща/iu.test(`${map.theme} ${map.locationId ?? ''}`)
+  const look = forest ? THICKET.forest : THICKET.field
+  const field = (px: number, py: number) => {
+    const gx = px - 0.5
+    const gy = py - 0.5
+    const x0 = Math.floor(gx)
+    const y0 = Math.floor(gy)
+    const u = gx - x0
+    const v = gy - y0
+    const at = (x: number, y: number) => (thicketAt(map, x, y) ? 1 : 0)
+    const coverage = (at(x0, y0) * (1 - u) + at(x0 + 1, y0) * u) * (1 - v) + (at(x0, y0 + 1) * (1 - u) + at(x0 + 1, y0 + 1) * u) * v
+    return coverage - 0.5 + THICKET.noise * softNoise(seed, px, py)
+  }
+  // Клетки, где кромка может пройти: сама чаща или её сосед.
+  const touched: Array<readonly [number, number]> = []
+  const cells: Array<readonly [number, number]> = []
+  for (let y = frame.minY; y <= frame.maxY; y += 1) {
+    for (let x = frame.minX; x <= frame.maxX; x += 1) {
+      if (x >= map.width || y >= map.height) continue
+      let near = false
+      for (let dy = -1; dy <= 1 && !near; dy += 1) for (let dx = -1; dx <= 1; dx += 1) if (thicketAt(map, x + dx, y + dy)) { near = true; break }
+      if (!near) continue
+      touched.push([x, y])
+      if (thicketAt(map, x, y)) cells.push([x, y])
+    }
+  }
+  if (!touched.length) return
+  const left = (x: number) => (x - frame.minX) * size
+  const top = (y: number) => (y - frame.minY) * size
+  context.save()
+  // Под чащей — пол поляны: кромка отступает внутрь клетки, и там не должно
+  // остаться тёмного квадрата прежней клетки.
+  const patterns = new Map<BoardTexture, CanvasPattern | null>()
+  for (const [x, y] of cells) {
+    const donor = [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1]].map(([dx, dy]) => cellAt(map, x + dx, y + dy)).find((cell) => cell?.passable) ?? cellAt(map, x, y)
+    const paint = donor ? softPaintFor(context, scene, frame, { ...donor, passable: true, surface: 'none' }, patterns, false) : null
+    context.globalAlpha = 1
+    context.fillStyle = paint?.color ?? look.base
+    context.fillRect(left(x), top(y), size, size)
+    if (paint?.pattern) {
+      context.fillStyle = paint.pattern
+      context.fillRect(left(x), top(y), size, size)
+    }
+  }
+  const region = (level: number) => {
+    context.beginPath()
+    let any = false
+    for (const [x, y] of touched) {
+      if (traceSoftRegion(context, (u, v) => field(x + u, y + v) - level, left(x), top(y), size, steps)) any = true
+    }
+    return any
+  }
+  // Мягкая тень массива на поляну.
+  context.fillStyle = scene.palette.lightShadow
+  for (const [level, alpha] of THICKET.halo) {
+    if (!region(level)) continue
+    context.globalAlpha = alpha
+    context.fill()
+  }
+  if (region(0)) {
+    context.save()
+    context.clip()
+    context.globalAlpha = 1
+    context.fillStyle = look.base
+    context.fillRect(0, 0, (frame.maxX - frame.minX + 1) * size, (frame.maxY - frame.minY + 1) * size)
+    // Кроны: несколько шапок на клетку, с объёмом от света с северо-запада.
+    // Берутся и с соседних тайлов: шапка у шва рисуется в обоих.
+    const [small, large] = look.crown
+    for (let y = frame.minY - 1; y <= frame.maxY + 1; y += 1) {
+      for (let x = frame.minX - 1; x <= frame.maxX + 1; x += 1) {
+        if (!thicketAt(map, x, y)) continue
+        for (let index = 0; index < look.crowns; index += 1) {
+          const jitter = (salt: number) => (decalNoiseAt(`${map.seed ?? ''}:crown:${index}:${salt}`, x, y) % 1000) / 999
+          const radius = (small + (large - small) * jitter(1)) * size
+          const cx = (x + 0.15 + 0.7 * jitter(2) - frame.minX) * size
+          const cy = (y + 0.15 + 0.7 * jitter(3) - frame.minY) * size
+          if (typeof context.createRadialGradient === 'function') {
+            const crown = context.createRadialGradient(cx - radius * 0.35, cy - radius * 0.4, radius * 0.1, cx, cy, radius)
+            crown.addColorStop(0, look.light)
+            crown.addColorStop(0.55, colorWithAlpha(look.light, 0.55))
+            crown.addColorStop(1, colorWithAlpha(look.dark, 0))
+            context.fillStyle = crown
+          } else {
+            context.fillStyle = look.light
+            context.globalAlpha = 0.35
+          }
+          circle(context, cx, cy, radius)
+          context.globalAlpha = 1
+        }
+      }
+    }
+    context.restore()
+    // Срез кромки — тёмная неровная линия.
+    context.beginPath()
+    let drawn = false
+    for (const [x, y] of touched) {
+      traceSoftContour((u, v) => field(x + u, y + v), left(x), top(y), size, steps, (x0, y0, x1, y1) => {
+        context.moveTo(x0, y0)
+        context.lineTo(x1, y1)
+        drawn = true
+      })
+    }
+    if (drawn) {
+      context.globalAlpha = 1
+      context.lineCap = 'round'
+      context.strokeStyle = colorWithAlpha(look.dark, 0.85)
+      context.lineWidth = Math.max(1, size * 0.05)
+      context.stroke()
+    }
+  }
+  context.globalAlpha = 1
+  context.restore()
+}
+
+function exteriorShadowsActive(map: TacticalMap) {
+  return map.zones.some((zone) => zone.kind === 'exterior')
+}
+
+function drawExteriorCastShadows(context: BoardContext2D, scene: BoardScene, frame: TileFrame) {
+  const { map } = scene
+  const size = frame.size
+  if (!exteriorShadowsActive(map)) return
+  const receives = (x: number, y: number) => {
+    const cell = cellAt(map, x, y)
+    return Boolean(cell?.revealed && cell.passable && zoneOfCell(map, cell)?.kind === 'exterior')
+  }
+  const { building, masonry, ruin, wall } = EXTERIOR_CAST_SHADOW
+  const pad = Math.ceil(Math.max(building, masonry, ruin, wall)) + 1
+  const casters: Array<readonly [x: number, y: number, w: number, h: number, length: number]> = []
+  for (let y = frame.minY - pad; y <= frame.maxY; y += 1) {
+    for (let x = frame.minX - pad; x <= frame.maxX; x += 1) {
+      const length = exteriorCaster(map, cellAt(map, x, y))
+      if (length !== null) casters.push([x, y, 1, 1, length])
+    }
+  }
+  for (const edge of edgeList(map)) {
+    if (edge.kind !== 'wall') continue
+    if (edge.x < frame.minX - pad || edge.x > frame.maxX || edge.y < frame.minY - pad || edge.y > frame.maxY) continue
+    const neighbor = edgeNeighbor(edge)
+    if (!receives(edge.x, edge.y) && !receives(neighbor.x, neighbor.y)) continue
+    const first = cellAt(map, edge.x, edge.y)
+    const second = cellAt(map, neighbor.x, neighbor.y)
+    if (exteriorCaster(map, first) !== null || exteriorCaster(map, second) !== null) continue
+    // Толщина — как у нарисованного массива стены; развалины выше садовой ограды.
+    const ruin = ruinWallContext(map, wallSideCell(map, first, second))
+    const thickness = ruin ? RUIN_WALL_MASS.full : BUILT_WALL_MASS.full
+    const length = ruin ? EXTERIOR_CAST_SHADOW.ruin : EXTERIOR_CAST_SHADOW.wall
+    casters.push(edge.dir === 'e'
+      ? [edge.x + 1 - thickness / 2, edge.y, thickness, 1, length]
+      : [edge.x, edge.y + 1 - thickness / 2, 1, thickness, length])
+  }
+  if (!casters.length) return
+  context.save()
+  context.beginPath()
+  let receivers = 0
+  for (let y = frame.minY; y <= frame.maxY; y += 1) {
+    for (let x = frame.minX; x <= frame.maxX; x += 1) {
+      if (!receives(x, y)) continue
+      context.rect((x - frame.minX) * size, (y - frame.minY) * size, size, size)
+      receivers += 1
+    }
+  }
+  if (!receivers) {
+    context.restore()
+    return
+  }
+  context.clip()
+  context.fillStyle = scene.palette.lightShadow
+  const [dx, dy] = EXTERIOR_CAST_SHADOW.direction
+  const { layers, layerAlpha } = EXTERIOR_CAST_SHADOW
+  // Слои сдвинуты на долю длины: ближе к стене их перекрывается больше, и
+  // тень гаснет к концу без ступеньки.
+  context.globalAlpha = layerAlpha
+  for (let layer = 1; layer <= layers; layer += 1) {
+    const share = layer / layers
+    context.beginPath()
+    for (const [cx, cy, w, h, length] of casters) {
+      context.rect((cx + dx * length * share - frame.minX) * size, (cy + dy * length * share - frame.minY) * size, w * size, h * size)
+    }
+    context.fill()
+  }
+  context.globalAlpha = 1
+  context.restore()
+  return
 }
 
 /**
@@ -5308,6 +5606,42 @@ function drawWindowLight(context: BoardContext2D, scene: BoardScene, frame: Tile
  * Сетка берётся из кэша по объекту карты (`lightGridFor`), поэтому панорама и
  * зум её не пересчитывают, а перерисовка тайла стоит одних заливок.
  */
+/** Ядро источника без спада на 2D-доске, клеток (см. `lightSourceContribution`). */
+const LIGHT_SOURCE_CORE = 0.5
+
+type LightField = {
+  ambient: Float64Array
+  sourcesAt: (x: number, y: number) => LightSource[]
+  rimSources: (x: number, y: number) => LightSource[]
+}
+const lightFields = new WeakMap<TacticalMap, { signature: string; field: LightField }>()
+
+/** Амбиент и источники по клеткам для точного света 2D; кэш по карте. */
+function lightFieldFor(map: TacticalMap): LightField {
+  const signature = `${map.terrainHash}:${map.width}:${map.height}:${map.theme}:${map.levelIndex}`
+  const cached = lightFields.get(map)
+  if (cached?.signature === signature) return cached.field
+  const lists: LightSource[][] = Array.from({ length: Math.max(0, map.width * map.height) }, () => [])
+  for (const source of lightSourcesOf(map)) {
+    const reach = lightReachCells(map, source)
+    for (let index = 0; index < reach.length; index += 1) if (reach[index]) lists[index].push(source)
+  }
+  const sourcesAt = (x: number, y: number) => lists[cellIndex(map, x, y)] ?? []
+  const field: LightField = {
+    ambient: lightAmbientOf(map),
+    sourcesAt,
+    rimSources: (x, y) => {
+      const found = new Set<LightSource>()
+      for (const [dx, dy] of DITHER_NEIGHBORS) {
+        if (isRockFloor(cellAt(map, x + dx, y + dy))) for (const source of sourcesAt(x + dx, y + dy)) found.add(source)
+      }
+      return [...found]
+    },
+  }
+  lightFields.set(map, { signature, field })
+  return field
+}
+
 export function drawLightShading(context: BoardContext2D, scene: BoardScene, tile: BoardTile) {
   const frame = tileFrame(scene, tile)
   const grid = lightGridFor(scene.map)
@@ -5321,11 +5655,18 @@ export function drawLightShading(context: BoardContext2D, scene: BoardScene, til
   const relief = rockReliefActive(scene)
   // Угол скальной кромки берёт свет соседнего пола: сглаженная кромка режет
   // клетку скалы, и срезанный угол темнел бы квадратом.
-  const rimCorner = (x: number, y: number, cornerX: number, cornerY: number) => {
-    for (const [fx, fy] of [[cornerX - 1, cornerY - 1], [cornerX, cornerY - 1], [cornerX - 1, cornerY], [cornerX, cornerY]]) {
-      if (isRockFloor(cellAt(map, fx, fy))) return cornerLight(map, grid, links, fx, fy, cornerX, cornerY)
+  const field = lightFieldFor(map)
+  const ambientAt = (ax: number, ay: number) => {
+    const index = cellIndex(map, ax, ay)
+    return index < 0 ? LIGHT_FULL : field.ambient[index]
+  }
+  // Угол скальной кромки берёт свет соседнего пола: сглаженная кромка режет
+  // клетку скалы, и срезанный угол темнел бы квадратом.
+  const rimFloor = (x: number, y: number, cornerX: number, cornerY: number): readonly [number, number] => {
+    for (const [fx, fy] of [[cornerX - 1, cornerY - 1], [cornerX, cornerY - 1], [cornerX - 1, cornerY], [cornerX, cornerY]] as const) {
+      if (isRockFloor(cellAt(map, fx, fy))) return [fx, fy]
     }
-    return cornerLight(map, grid, links, x, y, cornerX, cornerY)
+    return [x, y]
   }
   context.save()
   context.fillStyle = scene.palette.lightShadow
@@ -5335,26 +5676,36 @@ export function drawLightShading(context: BoardContext2D, scene: BoardScene, til
       const left = (x - frame.minX) * size
       const top = (y - frame.minY) * size
       const own = lightShadowAlpha(lightAt(grid, map, x, y), depth)
-      const corner = relief && isNaturalRockMass(map, cellAt(map, x, y))
-        ? rimCorner
-        : (cx: number, cy: number, cornerX: number, cornerY: number) => cornerLight(map, grid, links, cx, cy, cornerX, cornerY)
-      // Углы: верхний левый, верхний правый, нижний левый, нижний правый.
-      const corners = steps === 1 ? [own, own, own, own] : [
-        lightShadowAlpha(corner(x, y, x, y), depth),
-        lightShadowAlpha(corner(x, y, x + 1, y), depth),
-        lightShadowAlpha(corner(x, y, x, y + 1), depth),
-        lightShadowAlpha(corner(x, y, x + 1, y + 1), depth),
-      ]
-      const low = Math.min(...corners)
-      const high = Math.max(...corners)
+      const rim = relief && isNaturalRockMass(map, cellAt(map, x, y))
+      // Свет в точке пола — амбиент зоны, сглаженный по углам клетки, плюс
+      // спад каждого источника, который сюда достаёт, от его центра: край
+      // пятна круглый и мягкий, а не по клеткам сетки. У скальной кромки —
+      // источники соседнего пола.
+      let alphaAt: (u: number, v: number) => number = () => own
+      if (steps > 1) {
+        const ambientCorners = ([[x, y], [x + 1, y], [x, y + 1], [x + 1, y + 1]] as const).map(([cornerX, cornerY]) => {
+          const [fx, fy] = rim ? rimFloor(x, y, cornerX, cornerY) : [x, y]
+          return cornerAverage(map, links, fx, fy, cornerX, cornerY, ambientAt)
+        })
+        const sources = rim ? field.rimSources(x, y) : field.sourcesAt(x, y)
+        alphaAt = (u, v) => {
+          let value = (ambientCorners[0] * (1 - u) + ambientCorners[1] * u) * (1 - v) + (ambientCorners[2] * (1 - u) + ambientCorners[3] * u) * v
+          for (const source of sources) value += Math.max(0, lightSourceContribution(source, x + u - source.x - 0.5, y + v - source.y - 0.5, LIGHT_SOURCE_CORE))
+          return lightShadowAlpha(Math.max(LIGHT_MIN_READABLE, Math.min(LIGHT_FULL, value)), depth)
+        }
+      }
+      // Углы и середина: ровная клетка заливается одним прямоугольником.
+      const probes = steps === 1 ? [own] : [alphaAt(0, 0), alphaAt(1, 0), alphaAt(0, 1), alphaAt(1, 1), alphaAt(0.5, 0.5)]
+      const low = Math.min(...probes)
+      const high = Math.max(...probes)
       if (high < 0.01) continue
       if (high - low < 0.012) {
         context.globalAlpha = (low + high) / 2
         context.fillRect(left, top, size, size)
         continue
       }
-      // Билинейно между углами; границы полос округлены до пикселя, чтобы
-      // соседние полосы не перекрывались и не оставляли щели.
+      // Полосы по шагу; границы округлены до пикселя, чтобы соседние полосы
+      // не перекрывались и не оставляли щели.
       for (let row = 0; row < steps; row += 1) {
         const y0 = Math.round(top + (row * size) / steps)
         const y1 = Math.round(top + ((row + 1) * size) / steps)
@@ -5363,7 +5714,7 @@ export function drawLightShading(context: BoardContext2D, scene: BoardScene, til
           const x0 = Math.round(left + (column * size) / steps)
           const x1 = Math.round(left + ((column + 1) * size) / steps)
           const u = (column + 0.5) / steps
-          const alpha = (corners[0] * (1 - u) + corners[1] * u) * (1 - v) + (corners[2] * (1 - u) + corners[3] * u) * v
+          const alpha = alphaAt(u, v)
           if (alpha < 0.01 || x1 <= x0 || y1 <= y0) continue
           context.globalAlpha = alpha
           context.fillRect(x0, y0, x1 - x0, y1 - y0)
@@ -5382,14 +5733,17 @@ export function drawLightShading(context: BoardContext2D, scene: BoardScene, til
 }
 
 /**
- * Освещённость угла `(cornerX, cornerY)` клетки `(x, y)`: среднее по клеткам
- * квадрата 2×2 вокруг угла, связанным с этой клеткой светом внутри квадрата —
- * без стены и закрытой двери между ними. У двух связанных соседей общий угол
- * поэтому одинаков, и тьма переходит из клетки в клетку без шва; через стену
- * связи нет, и граница остаётся резкой, как и сам свет. Нераскрытая клетка в
+ * Значение в углу `(cornerX, cornerY)` клетки `(x, y)`: среднее `value` по
+ * клеткам квадрата 2×2 вокруг угла, связанным с этой клеткой светом внутри
+ * квадрата — без стены и закрытой двери между ними. У двух связанных соседей
+ * общий угол поэтому одинаков, и тон переходит из клетки в клетку без шва;
+ * через стену связи нет, и граница остаётся резкой. Нераскрытая клетка в
  * среднее не входит: тьма не выдаёт, что за туманом.
  */
-function cornerLight(map: TacticalMap, grid: Uint8Array, links: Uint8Array, x: number, y: number, cornerX: number, cornerY: number) {
+function cornerAverage(
+  map: TacticalMap, links: Uint8Array, x: number, y: number, cornerX: number, cornerY: number,
+  value: (x: number, y: number) => number,
+) {
   // Квадрат: 0 — верхний левый, 1 — верхний правый, 2 — нижний левый, 3 — нижний правый.
   const cells: Array<[number, number]> = [[cornerX - 1, cornerY - 1], [cornerX, cornerY - 1], [cornerX - 1, cornerY], [cornerX, cornerY]]
   const present = cells.map(([cx, cy]) => revealedAt(map, cx, cy))
@@ -5416,10 +5770,18 @@ function cornerLight(map: TacticalMap, grid: Uint8Array, links: Uint8Array, x: n
   let count = 0
   for (let index = 0; index < 4; index += 1) {
     if (!reached[index]) continue
-    sum += lightAt(grid, map, cells[index][0], cells[index][1])
+    sum += value(cells[index][0], cells[index][1])
     count += 1
   }
   return sum / count
+}
+
+/** Цвет заливки как вектор с умноженной прозрачностью: так тона смешиваются без ореола. */
+function premultiplied(color: string | null | undefined): [number, number, number, number] {
+  const rgba = color ? parseRgba(color) : null
+  if (!rgba) return [0, 0, 0, 0]
+  const alpha = rgba[3]
+  return [rgba[0] * alpha, rgba[1] * alpha, rgba[2] * alpha, alpha]
 }
 
 /** Световая заливка зоны; `null` означает нейтральный яркий свет. */
@@ -5449,15 +5811,69 @@ export function drawZoneLighting(context: BoardContext2D, scene: BoardScene, til
     }
     return cell.zone
   }
+  const map = scene.map
+  const size = frame.size
+  const links = lightLinksFor(map)
+  const treatmentAt = (x: number, y: number) => {
+    const cell = cellAt(map, x, y)
+    return cell?.revealed ? lights.get(zoneFor(cell)) ?? null : null
+  }
+  const kinds = new Map(map.zones.map((zone) => [zone.id, zone.kind]))
+  const kindAt = (x: number, y: number) => kinds.get(cellAt(map, x, y)?.zone ?? '') ?? ''
+  // Смешиваются только зоны одного рода: край навеса над открытым небом резкий.
+  const blendsWith = (x: number, y: number, cx: number, cy: number) => (
+    passableAt(map, cx, cy) && revealedAt(map, cx, cy) && kindAt(cx, cy) === kindAt(x, y)
+  )
+  // Зоны, сходящиеся без стены (пещера: штрек и тупик, тропа и зал), меняют
+  // тон плавно: углы клетки берут среднее по соседям, связанным светом, и
+  // клетка раскладывается полосами, как тьма в `drawLightShading`. Массив
+  // кладки и скалы в смесь не входит — у стены тон меняется по стене.
+  const steps = size < 12 ? 1 : Math.min(8, Math.max(2, Math.round(size / 6)))
   context.save()
   for (let y = frame.minY; y <= frame.maxY; y += 1) {
     for (let x = frame.minX; x <= frame.maxX; x += 1) {
-      const cell = cellAt(scene.map, x, y)
+      const cell = cellAt(map, x, y)
       if (!cell?.revealed) continue
-      const treatment = lights.get(zoneFor(cell))
-      if (!treatment) continue
-      context.fillStyle = treatment
-      context.fillRect((x - frame.minX) * frame.size, (y - frame.minY) * frame.size, frame.size, frame.size)
+      const treatment = lights.get(zoneFor(cell)) ?? null
+      const left = (x - frame.minX) * size
+      const top = (y - frame.minY) * size
+      let blend = steps > 1 && cell.passable
+      if (blend) {
+        blend = false
+        for (let dy = -1; dy <= 1 && !blend; dy += 1) {
+          for (let dx = -1; dx <= 1; dx += 1) {
+            if ((dx || dy) && blendsWith(x, y, x + dx, y + dy) && softNeighborOpen(map, x, y, dx, dy) && treatmentAt(x + dx, y + dy) !== treatment) { blend = true; break }
+          }
+        }
+      }
+      if (!blend) {
+        if (!treatment) continue
+        context.fillStyle = treatment
+        context.fillRect(left, top, size, size)
+        continue
+      }
+      const own = premultiplied(treatment)
+      const vectorAt = (cx: number, cy: number) => (blendsWith(x, y, cx, cy) ? premultiplied(treatmentAt(cx, cy)) : own)
+      const corners = ([[x, y], [x + 1, y], [x, y + 1], [x + 1, y + 1]] as const).map(([cornerX, cornerY]) => (
+        [0, 1, 2, 3].map((component) => cornerAverage(map, links, x, y, cornerX, cornerY, (cx, cy) => vectorAt(cx, cy)[component]))
+      ))
+      for (let row = 0; row < steps; row += 1) {
+        const y0 = Math.round(top + (row * size) / steps)
+        const y1 = Math.round(top + ((row + 1) * size) / steps)
+        const v = (row + 0.5) / steps
+        for (let column = 0; column < steps; column += 1) {
+          const x0 = Math.round(left + (column * size) / steps)
+          const x1 = Math.round(left + ((column + 1) * size) / steps)
+          const u = (column + 0.5) / steps
+          const mix = [0, 1, 2, 3].map((component) => (
+            (corners[0][component] * (1 - u) + corners[1][component] * u) * (1 - v)
+            + (corners[2][component] * (1 - u) + corners[3][component] * u) * v
+          ))
+          if (mix[3] < 0.004 || x1 <= x0 || y1 <= y0) continue
+          context.fillStyle = `rgba(${Math.round(mix[0] / mix[3])},${Math.round(mix[1] / mix[3])},${Math.round(mix[2] / mix[3])},${Number(mix[3].toFixed(3))})`
+          context.fillRect(x0, y0, x1 - x0, y1 - y0)
+        }
+      }
     }
   }
   context.restore()
@@ -5536,11 +5952,6 @@ export const CONTOUR_STEP_FEET = 5
 /** Перепад между соседними клетками, который рисуется обрывом. */
 export const CLIFF_FEET = 10
 
-/** Высота раскрытой клетки; нераскрытая не выдаёт рельефа соседу. */
-function revealedElevation(map: TacticalMap, x: number, y: number): number | null {
-  const cell = cellAt(map, x, y)
-  return cell?.revealed ? cell.elevation : null
-}
 
 /** Стороны клетки: сдвиг к соседу и отрезок стороны в долях клетки. */
 const RELIEF_SIDES = [
@@ -5564,30 +5975,68 @@ export function drawElevationRelief(context: BoardContext2D, scene: BoardScene, 
   const size = frame.size
   const map = scene.map
   const contour = Math.max(1, size * 0.036)
+  // Светотень и тон высоты — поле, а не клетка (пятый круг отрисовки карт):
+  // высота в углу клетки — среднее по соседям угла без обрыва между ними,
+  // клетка раскладывается полосами билинейно, а сила тона чуть гуляет по
+  // плавному шуму. Квадраты склона на общем плане так не видны; обрыв
+  // остаётся резким — через него среднее не берётся.
+  const steps = size < 12 ? 1 : Math.min(6, Math.max(2, Math.round(size / 8)))
+  const seed = softSeed(`${map.locationId ?? ''}:${map.seed ?? ''}:relief`)
+  const shadeStrip = (left: number, top: number, width: number, height: number, elevation: number, slope: number, worldX: number, worldY: number) => {
+    const grain = 0.85 + 0.15 * softNoise(seed, worldX / 2.3, worldY / 2.3)
+    // Склон к свету светлее, от света темнее: подъём на восток и на юг
+    // смотрит на северо-западный свет.
+    if (Math.abs(slope) > 1e-3) {
+      const strength = Math.min(.13, Math.abs(slope) * .024) * grain
+      context.fillStyle = slope > 0 ? `rgba(255,238,204,${strength.toFixed(4)})` : `rgba(22,15,30,${(strength * 1.15).toFixed(4)})`
+      context.fillRect(left, top, width, height)
+    }
+    // Плато без склона узнаётся по тону: выше — теплее и светлее, ниже — темнее.
+    if (Math.abs(elevation) > 1e-3) {
+      const tint = Math.min(.12, Math.abs(elevation) * .012) * grain
+      context.fillStyle = elevation > 0 ? `rgba(255,226,170,${tint.toFixed(4)})` : `rgba(18,24,40,${(tint * 1.3).toFixed(4)})`
+      context.fillRect(left, top, width, height)
+    }
+  }
   context.save()
   for (let y = frame.minY; y <= frame.maxY; y += 1) {
     for (let x = frame.minX; x <= frame.maxX; x += 1) {
       const cell = cellAt(map, x, y)
       if (!cell?.revealed || cell.surface === 'water') continue
       const height = cell.elevation
-      const near = (dx: number, dy: number) => revealedElevation(map, x + dx, y + dy)
-      const around = (dx: number, dy: number) => near(dx, dy) ?? height
-      if (height === 0 && DITHER_NEIGHBORS.every(([dx, dy]) => around(dx, dy) === 0)) continue
+      // Высота угла: раскрытые соседи угла без воды и без обрыва к этой клетке.
+      const corner = (cornerX: number, cornerY: number) => {
+        let sum = 0
+        let count = 0
+        for (const [cx, cy] of [[cornerX - 1, cornerY - 1], [cornerX, cornerY - 1], [cornerX - 1, cornerY], [cornerX, cornerY]]) {
+          const other = cellAt(map, cx, cy)
+          if (!other?.revealed || other.surface === 'water' || Math.abs(other.elevation - height) >= CLIFF_FEET) continue
+          sum += other.elevation
+          count += 1
+        }
+        return count ? sum / count : height
+      }
+      const corners = [corner(x, y), corner(x + 1, y), corner(x, y + 1), corner(x + 1, y + 1)]
       const left = (x - frame.minX) * size
       const top = (y - frame.minY) * size
-      // Склон к свету светлее, от света темнее: подъём на восток и на юг
-      // смотрит на северо-западный свет.
-      const slope = (around(1, 0) - around(-1, 0) + around(0, 1) - around(0, -1)) / 2
-      if (slope !== 0) {
-        const strength = Math.min(.13, Math.abs(slope) * .024)
-        context.fillStyle = slope > 0 ? `rgba(255,238,204,${strength})` : `rgba(22,15,30,${strength * 1.15})`
-        context.fillRect(left, top, size, size)
-      }
-      // Плато без склона узнаётся по тону: выше — теплее и светлее, ниже — темнее.
-      if (height !== 0) {
-        const tint = Math.min(.12, Math.abs(height) * .012)
-        context.fillStyle = height > 0 ? `rgba(255,226,170,${tint})` : `rgba(18,24,40,${tint * 1.3})`
-        context.fillRect(left, top, size, size)
+      if (corners.every((value) => value === height)) {
+        if (height !== 0) shadeStrip(left, top, size, size, height, 0, x + 0.5, y + 0.5)
+      } else {
+        for (let row = 0; row < steps; row += 1) {
+          const y0 = Math.round(top + (row * size) / steps)
+          const y1 = Math.round(top + ((row + 1) * size) / steps)
+          const v = (row + 0.5) / steps
+          for (let column = 0; column < steps; column += 1) {
+            const x0 = Math.round(left + (column * size) / steps)
+            const x1 = Math.round(left + ((column + 1) * size) / steps)
+            if (x1 <= x0 || y1 <= y0) continue
+            const u = (column + 0.5) / steps
+            const elevation = (corners[0] * (1 - u) + corners[1] * u) * (1 - v) + (corners[2] * (1 - u) + corners[3] * u) * v
+            const slope = (corners[1] - corners[0]) * (1 - v) + (corners[3] - corners[2]) * v
+              + (corners[2] - corners[0]) * (1 - u) + (corners[3] - corners[1]) * u
+            shadeStrip(x0, y0, x1 - x0, y1 - y0, elevation, slope, x + u, y + v)
+          }
+        }
       }
       for (const side of RELIEF_SIDES) {
         const other = cellAt(map, x + side.dx, y + side.dy)
@@ -5622,16 +6071,45 @@ export function drawCellFeatures(context: BoardContext2D, scene: BoardScene, til
   const frame = tileFrame(scene, tile)
   const size = frame.size
   const firstHazards = firstHazardCells(scene.map)
+  const map = scene.map
+  // Тон трудной местности — пятно, а не квадрат (пятый круг отрисовки карт):
+  // доля трудных клеток раскладывается билинейно по центрам соседей, поэтому
+  // в середине трудной клетки тон полный, к лёгкой соседке гаснет к нулю, а
+  // заросль из нескольких клеток читается одним пятном. Точную клетку
+  // по-прежнему называет штрих в углу.
+  const difficult = (other: TacticalCell | null) => (other?.revealed && other.passable && other.moveCost > 1 ? 1 : 0)
+  const steps = size < 12 ? 1 : Math.min(6, Math.max(2, Math.round(size / 8)))
   context.save()
   for (let y = frame.minY; y <= frame.maxY; y += 1) {
     for (let x = frame.minX; x <= frame.maxX; x += 1) {
-      const cell = cellAt(scene.map, x, y)
+      const cell = cellAt(map, x, y)
       if (!cell?.revealed) continue
       const left = (x - frame.minX) * size
       const top = (y - frame.minY) * size
+      if (cell.passable) {
+        const near = softNeighborhood(map, x, y, difficult, 0)
+        if (near.some(Boolean)) {
+          context.fillStyle = 'rgba(47,37,29,.10)'
+          if (near.every(Boolean) || steps === 1) {
+            if (near[4]) context.fillRect(left, top, size, size)
+          } else {
+            for (let row = 0; row < steps; row += 1) {
+              const y0 = Math.round(top + (row * size) / steps)
+              const y1 = Math.round(top + ((row + 1) * size) / steps)
+              for (let column = 0; column < steps; column += 1) {
+                const x0 = Math.round(left + (column * size) / steps)
+                const x1 = Math.round(left + ((column + 1) * size) / steps)
+                const share = softCoverage((index) => near[index], (column + 0.5) / steps, (row + 0.5) / steps)
+                if (share < 0.02 || x1 <= x0 || y1 <= y0) continue
+                context.globalAlpha = share
+                context.fillRect(x0, y0, x1 - x0, y1 - y0)
+              }
+            }
+            context.globalAlpha = 1
+          }
+        }
+      }
       if (cell.passable && cell.moveCost > 1) {
-        context.fillStyle = 'rgba(47,37,29,.10)'
-        context.fillRect(left, top, size, size)
         // Штрихи отмечают цену шага в углу, оставляя видимой фактуру клетки.
         context.strokeStyle = 'rgba(227,204,157,.48)'
         context.lineWidth = Math.max(1, size / 37)

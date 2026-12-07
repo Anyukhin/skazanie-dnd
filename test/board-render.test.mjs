@@ -339,6 +339,31 @@ test('высота на 2D — рельеф без подписей: гориз�
   assert.equal(draw(ground()).filter((item) => item.op === 'stroke' || item.op === 'fillRect').length, 0)
 })
 
+test('пологий холм оттенён полем, а не квадратами: тон меняется внутри клетки', () => {
+  const map = createTacticalMap({ width: 5, height: 5, seed: 'hill' })
+  for (let y = 0; y < 5; y += 1) for (let x = 0; x < 5; x += 1) {
+    setCell(map, x, y, { passable: true, material: 'grass', revealed: true, elevation: Math.max(0, 6 - 3 * Math.hypot(x - 2, y - 2)) })
+  }
+  const context = recordingContext()
+  render.drawElevationRelief(context, { map: decoded(map), palette: render.DEFAULT_BOARD_PALETTE, cellSize: 32 }, { tileX: 0, tileY: 0 })
+  const fills = context.ops.filter((item) => item.op === 'fillRect')
+  // Клетка склона — несколько полос разного тона, ни одна не во всю клетку.
+  const slope = fills.filter(({ x, y }) => x >= 32 && x < 64 && y >= 32 && y < 64)
+  assert.ok(slope.length >= 4, `на клетке склона полос ${slope.length}`)
+  assert.ok(slope.every(({ width }) => width < 32), 'светотень не ложится квадратом клетки')
+  // Соседние клетки сходятся без ступени: на общем ребре тон почти тот же,
+  // что у соседней полосы внутри клетки.
+  const light = (px, py) => fills
+    .filter(({ x, y, width, height }) => px >= x && px < x + width && py >= y && py < y + height)
+    .reduce((sum, item) => {
+      const alpha = Number(/,([\d.]+)\)$/u.exec(String(item.value))?.[1] ?? 0)
+      return sum + (String(item.value).startsWith('rgba(2') && !String(item.value).startsWith('rgba(22') ? alpha : -alpha)
+    }, 0)
+  const across = Math.abs(light(60, 40) - light(68, 40))
+  const inside = Math.abs(light(52, 40) - light(60, 40))
+  assert.ok(across <= inside * 1.5 + 0.004, `ступень на ребре ${across.toFixed(4)} против ${inside.toFixed(4)} внутри клетки`)
+})
+
 test('кромка берега лежит в раскрытой воде и не выдаёт сушу под туманом', () => {
   // Берег в шесть клеток длиной: сушу, воду и сушу под туманом.
   const map = createTacticalMap({ width: 3, height: 6, seed: 'shore', fill: { passable: true, material: 'sand', revealed: true } })
@@ -1886,6 +1911,141 @@ test('огонь в доме и окно не светят на улицу: пя
   const pools = context.ops.filter((item) => item.op === 'radialGradient')
   assert.ok(pools.length >= 1 + render.WINDOW_LIGHT_POOL.pools.length, 'окно светит мягкими пятнами, огонь — своим')
   assert.equal(context.globalCompositeOperation, 'source-over', 'режим наложения возвращён')
+})
+
+test('край светового пятна круглый: тьма на равном расстоянии от огня одинакова по оси и по диагонали', () => {
+  const map = createTacticalMap({ width: 16, height: 16, locationId: 'round-light', seed: 'round', theme: 'crypt' })
+  addZone(map, { id: 'hall', kind: 'interior', material: 'stone', lightLevel: 'dim' })
+  for (let y = 0; y < 16; y += 1) for (let x = 0; x < 16; x += 1) setCell(map, x, y, { passable: true, revealed: true, material: 'stone', zone: 'hall' })
+  addProp(map, { id: 'brazier', assetId: 'brazier', x: 8.5, y: 8.5, footprint: [{ x: 8, y: 8 }] })
+  const size = 36
+  const context = recordingContext()
+  render.drawLightShading(context, { map: decoded(map), palette: { ...render.DEFAULT_BOARD_PALETTE, lightShadow: '#111827' }, cellSize: size }, { tileX: 0, tileY: 0 })
+  const fills = context.ops.filter((item) => item.op === 'fillRect' && item.value === '#111827')
+  const alphaAt = (px, py) => fills.filter((item) => item.x <= px && px < item.x + item.width && item.y <= py && py < item.y + item.height).at(-1)?.alpha ?? 0
+  const centre = 8.5 * size
+  const reach = 4 * size
+  const axis = alphaAt(centre + reach, centre)
+  const diagonal = alphaAt(centre + reach / Math.SQRT2, centre + reach / Math.SQRT2)
+  // По сетке клеток диагональ на том же расстоянии попадала в другую клетку и
+  // темнела ступенькой; у точного спада разница — только шаг полосы.
+  assert.ok(axis > 0.01, 'на расстоянии четырёх клеток уже есть тень')
+  assert.ok(Math.abs(axis - diagonal) < 0.03, `по оси ${axis}, по диагонали ${diagonal}`)
+})
+
+test('ореол огня обрезан отрезком стены: за торцом стены — клин тени, а не квадраты клеток', () => {
+  const map = createTacticalMap({ width: 8, height: 8, locationId: 'wedge', seed: 'wedge', theme: 'crypt' })
+  for (let y = 0; y < 8; y += 1) for (let x = 0; x < 8; x += 1) setCell(map, x, y, { passable: true, revealed: true, material: 'stone' })
+  // Короткая стена к востоку от огня: ряды 2–3 закрыты, остальные открыты.
+  for (const y of [2, 3]) setEdge(map, 4, y, 5, y, { kind: 'wall', blocksMove: true, blocksSight: true })
+  addProp(map, { id: 'torch', assetId: 'torch_wall', x: 2.5, y: 2.5, footprint: [{ x: 2, y: 2 }] })
+  const context = recordingContext()
+  render.drawLightShading(context, { map: decoded(map), palette: render.DEFAULT_BOARD_PALETTE, cellSize: 20 }, { tileX: 0, tileY: 0 })
+  const clips = context.ops.map((item, index) => [item, index]).filter(([item]) => item.op === 'clip').map(([, index]) => index)
+  assert.ok(clips.length >= 2, 'маска клеток и многоугольник видимости')
+  const polygon = context.ops.slice(clips[0] + 1, clips[1]).filter((item) => item.op === 'moveTo' || item.op === 'lineTo')
+  assert.ok(polygon.length > 8, 'многоугольник видимости из лучей')
+  const offGrid = polygon.filter(({ x, y }) => Math.abs(x / 20 - Math.round(x / 20)) > 0.05 && Math.abs(y / 20 - Math.round(y / 20)) > 0.05)
+  assert.ok(offGrid.length > 0, 'край маски идёт не по линиям сетки')
+  // Точки за стеной (x > 5) лежат в тени: многоугольник туда не заходит
+  // в рядах, закрытых стеной от огня.
+  assert.ok(polygon.every(({ x, y }) => !(x / 20 > 5.05 && y / 20 > 2.6 && y / 20 < 3.4)), 'за стеной в её рядах света нет')
+})
+
+test('тон соседних зон под одной крышей меняется плавно, у стены — резко', () => {
+  const build = (withWall) => {
+    const map = createTacticalMap({ width: 4, height: 1, locationId: 'zones', seed: 'zones', theme: 'cave' })
+    addZone(map, { id: 'gallery', kind: 'interior', material: 'earth', lightLevel: 'dim' })
+    addZone(map, { id: 'deep', kind: 'interior', material: 'earth', lightLevel: 'dark' })
+    for (let x = 0; x < 4; x += 1) setCell(map, x, 0, { passable: true, revealed: true, material: 'earth', zone: x < 2 ? 'gallery' : 'deep' })
+    if (withWall) setEdge(map, 1, 0, 2, 0, { kind: 'wall', blocksMove: true, blocksSight: true })
+    const context = recordingContext()
+    render.drawZoneLighting(context, { map: decoded(map), palette: render.DEFAULT_BOARD_PALETTE, cellSize: 36 }, { tileX: 0, tileY: 0 })
+    return context.ops.filter((item) => item.op === 'fillRect')
+  }
+  const open = build(false)
+  const alphaOf = (value) => Number(String(value).match(/,([\d.]+)\)$/u)[1])
+  const near = open.filter((item) => item.x >= 36 && item.x + item.width <= 108)
+  assert.ok(near.length > 2, 'стык зон раскладывается полосами')
+  const values = [...new Set(near.map((item) => alphaOf(item.value)))].sort((a, b) => a - b)
+  assert.ok(values.length > 3, 'между тусклой и тёмной зоной — промежуточные тона')
+  assert.ok(values[0] >= alphaOf(render.zoneLightTreatment('dim')) - 1e-9 && values.at(-1) <= alphaOf(render.zoneLightTreatment('dark')) + 1e-9)
+  const walled = build(true)
+  assert.equal(walled.length, 4, 'через стену тон не смешивается: по заливке на клетку')
+})
+
+test('дом кладёт на двор плотную тень к юго-востоку, в дом тень не заходит', () => {
+  const map = createTacticalMap({ width: 8, height: 8, locationId: 'cast', seed: 'cast', theme: 'village' })
+  addZone(map, { id: 'house', kind: 'interior', material: 'wood', lightLevel: 'dim' })
+  addZone(map, { id: 'yard', kind: 'exterior', material: 'grass', lightLevel: 'bright' })
+  for (let y = 0; y < 8; y += 1) {
+    for (let x = 0; x < 8; x += 1) {
+      const inside = x >= 2 && x <= 4 && y >= 2 && y <= 4
+      setCell(map, x, y, { passable: true, revealed: true, material: inside ? 'wood' : 'grass', zone: inside ? 'house' : 'yard' })
+    }
+  }
+  for (let i = 2; i <= 4; i += 1) {
+    setEdge(map, 1, i, 2, i, { kind: 'wall', blocksMove: true, blocksSight: true })
+    setEdge(map, 4, i, 5, i, { kind: 'wall', blocksMove: true, blocksSight: true })
+    setEdge(map, i, 1, i, 2, { kind: 'wall', blocksMove: true, blocksSight: true })
+    setEdge(map, i, 4, i, 5, { kind: 'wall', blocksMove: true, blocksSight: true })
+  }
+  const size = 20
+  const context = recordingContext()
+  render.drawFloorTiles(context, { map: decoded(map), palette: render.DEFAULT_BOARD_PALETTE, cellSize: size }, { tileX: 0, tileY: 0 })
+  const clip = context.ops.findIndex((item) => item.op === 'clip')
+  assert.notEqual(clip, -1, 'тень ложится в маске двора')
+  const start = context.ops.slice(0, clip).map((item) => item.op).lastIndexOf('beginPath')
+  const mask = context.ops.slice(start, clip).filter((item) => item.op === 'rect').map(({ x, y }) => [x / size, y / size])
+  assert.equal(mask.some(([x, y]) => x >= 2 && x <= 4 && y >= 2 && y <= 4), false, 'в дом тень не ложится')
+  const layers = context.ops.slice(clip).filter((item) => item.op === 'fill')
+  assert.equal(layers.length, render.EXTERIOR_CAST_SHADOW.layers, 'тень собрана слоями, гаснет к концу')
+  const shadowRects = context.ops.slice(clip).filter((item) => item.op === 'rect')
+  const [dx, dy] = render.EXTERIOR_CAST_SHADOW.direction
+  assert.ok(dx > 0 && dy > 0, 'свет с северо-запада, тень — к юго-востоку')
+  const farthest = Math.max(...shadowRects.map(({ y, height }) => (y + height) / size))
+  assert.ok(Math.abs(farthest - (5 + dy * render.EXTERIOR_CAST_SHADOW.building)) < 1e-6, 'длина тени — по высоте дома')
+  const near = 1 - (1 - render.EXTERIOR_CAST_SHADOW.layerAlpha) ** render.EXTERIOR_CAST_SHADOW.layers
+  assert.ok(near > 0.5, `у стены тень плотная: ${near}`)
+})
+
+test('предмет двора отбрасывает тень длиннее, чем в комнате', () => {
+  const reachFor = (kind) => {
+    const map = createTacticalMap({ width: 4, height: 4, locationId: 'prop-cast', seed: kind })
+    addZone(map, { id: 'area', kind, material: 'grass' })
+    for (let y = 0; y < 4; y += 1) for (let x = 0; x < 4; x += 1) setCell(map, x, y, { passable: true, revealed: true, material: 'grass', zone: 'area' })
+    addProp(map, { id: 'prop-crate', assetId: 'crate', x: 1.5, y: 1.5, footprint: [{ x: 1, y: 1 }], blocksMove: true })
+    const atlas = stubAtlas({ crate: { x: 0, y: 0, w: 96, h: 96 } })
+    const context = paintingContext()
+    render.drawProps(context, { map: decoded(map), palette: render.DEFAULT_BOARD_PALETTE, cellSize: 40, propAtlas: atlas }, { tileX: 0, tileY: 0 })
+    return context.ops.find((item) => item.op === 'drawImage').shadow.y
+  }
+  const outdoor = reachFor('exterior')
+  const indoor = reachFor('interior')
+  assert.ok(outdoor > indoor * 1.3, `во дворе ${outdoor}, в комнате ${indoor}`)
+  assert.ok(outdoor <= 40 * render.PROP_OUTDOOR_SHADOW.cap + 1e-9)
+})
+
+test('край леса — массив крон с неровным срезом, а не тёмные квадраты', () => {
+  const build = (kind) => {
+    const map = createTacticalMap({ width: 6, height: 4, locationId: 'forest-edge', seed: 'edge', theme: 'forest' })
+    addZone(map, { id: 'glade', kind, material: 'grass', lightLevel: 'bright' })
+    for (let y = 0; y < 4; y += 1) for (let x = 0; x < 6; x += 1) setCell(map, x, y, { passable: x > 1, revealed: true, material: 'grass', zone: 'glade' })
+    const context = paintingContext()
+    render.drawFloorTiles(context, { map: decoded(map), palette: render.DEFAULT_BOARD_PALETTE, cellSize: 32 }, { tileX: 0, tileY: 0 })
+    return context
+  }
+  const outdoor = build('exterior')
+  const crowns = outdoor.ops.filter((item) => item.op === 'radialGradient')
+  assert.ok(crowns.length >= 2 * 4 * render.THICKET.forest.crowns, 'на каждой клетке чащи — кроны')
+  const strokeAt = outdoor.ops.findIndex((item) => item.op === 'stroke')
+  assert.notEqual(strokeAt, -1, 'у массива есть срез')
+  const start = outdoor.ops.slice(0, strokeAt).map((item) => item.op).lastIndexOf('beginPath')
+  const rim = outdoor.ops.slice(start, strokeAt).filter((item) => item.op === 'lineTo')
+  assert.ok(rim.some(({ x }) => Math.abs(x / 32 - 2) > 0.05), 'срез гуляет около ребра клетки, а не по линейке')
+  assert.ok(rim.every(({ x }) => x / 32 > 2 - 0.5 && x / 32 < 2 + 0.5), 'кромка не уходит от края чащи дальше полуклетки')
+  const indoor = build('interior')
+  assert.equal(indoor.ops.some((item) => item.op === 'radialGradient'), false, 'в помещении крон нет')
 })
 
 test('стена развалин лежит в осыпи, стена целого дома — ровный массив', () => {

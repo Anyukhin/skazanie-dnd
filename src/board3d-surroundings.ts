@@ -230,9 +230,11 @@ function groundTexture(map: TacticalMap, main: OutdoorBiome, grid: ReturnType<ty
       // Гаснет к внешнему краю полосы: окрестности растворяются в фоне.
       const edge = Math.min(x, y, grid.width - 1 - x, grid.height - 1 - y)
       // Под самой картой земли нет: там её пол и вода, иначе плоскость их
-      // перекрыла бы (вода лежит ниже верха плиток).
+      // перекрыла бы (вода лежит ниже верха плиток). Дыра вырезается ниже,
+      // после размытия; до него клетка карты непрозрачна, иначе размытие
+      // сделало бы полупрозрачной и землю у самого края карты.
       const atlasFade = style === 'atlas' ? 1 - THREE.MathUtils.smoothstep(outside, 3, margin - 1) : 1
-      const alpha = grid.present[index] ? 0 : Math.max(0, Math.min(1, edge / (margin * .7))) * atlasFade
+      const alpha = grid.present[index] ? 1 : Math.max(0, Math.min(1, edge / (margin * .7))) * atlasFade
       // THREE.Color хранит линейные значения, холст ждёт sRGB.
       color.getRGB(rgb, THREE.SRGBColorSpace)
       context.fillStyle = `rgba(${Math.round(rgb.r * 255)},${Math.round(rgb.g * 255)},${Math.round(rgb.b * 255)},${alpha.toFixed(3)})`
@@ -401,6 +403,111 @@ export const SURROUNDINGS_HAZE = { from: 2, to: 11, amount: .7 } as const
 
 /** Высота обрыва под картой по биому: невысокий берег у луга, утёс у гор и моря. */
 const CLIFF_DROP: Record<OutdoorBiome, number> = { meadow: 1.1, forest: 1.3, deadwood: 1.3, mountain: 2.8, rock: 3.2, sea: 2.6 }
+
+/**
+ * Откос под краем карты: `run` — вынос подошвы наружу в долях высоты обрыва,
+ * `sod` — доля высоты, до которой держится дёрн, `bare` — сколько среза земли
+ * или камня проступает ниже.
+ */
+const SKIRT = { run: .6, sod: .45, bare: .3, earth: '#5a4630', stone: '#5c5951', lip: .015 } as const
+
+/**
+ * Откос под краем карты: от края каждой клетки карты, за которой нет клетки,
+ * до земли низины. Без него карта — плита без боков: камера под углом
+ * смотрит у ближних краёв под плиту, в дыру земли, и видит фон ровной
+ * бирюзовой лентой. Сверху — тон самой клетки (дёрн), ниже — немного среза
+ * земли биома, у подошвы — тон низины. Нормаль смотрит в небо, как у земли
+ * низины: откос освещён так же, как трава вокруг, и не читается тёмной щелью.
+ * Вынос подошвы и высота дёрна гуляют по шуму вершин, на выпуклом углу карты
+ * откосы смыкаются веером.
+ */
+export function createMapSkirt(map: TacticalMap, main: OutdoorBiome, grid: ReturnType<typeof nearestSources>, margin: number, drop: number): THREE.BufferGeometry | null {
+  const positions: number[] = []
+  const colors: number[] = []
+  const indices: number[] = []
+  const present = (x: number, y: number) => x >= 0 && y >= 0 && x < map.width && y < map.height && grid.present[(y + margin) * grid.width + (x + margin)] === 1
+  const run = drop * SKIRT.run
+  const vertex = (x: number, y: number, z: number, color: THREE.Color, salt: number) => {
+    const jitter = .9 + hash(Math.round(x * 4), Math.round(z * 4), salt) * .2
+    positions.push(x, y, z)
+    colors.push(color.r * jitter, color.g * jitter, color.b * jitter)
+    return positions.length / 3 - 1
+  }
+  // Лицевая сторона треугольника — к небу, какой бы ни была исходная очерёдность.
+  const triangle = (a: number, b: number, c: number) => {
+    const ax = positions[a * 3], az = positions[a * 3 + 2]
+    const up = (positions[c * 3] - ax) * (positions[b * 3 + 2] - az) - (positions[c * 3 + 2] - az) * (positions[b * 3] - ax)
+    if (up >= 0) indices.push(a, b, c)
+    else indices.push(a, c, b)
+  }
+  const quad = (a: number, b: number, c: number, d: number) => { triangle(a, b, c); triangle(a, c, d) }
+  /** Три вершины столбца откоса в точке края: верх, конец дёрна, подошва. */
+  const column = (px: number, pz: number, nx: number, nz: number, colors: readonly [THREE.Color, THREE.Color, THREE.Color]) => {
+    const sag = (hash(Math.round(px * 2), Math.round(pz * 2), 11) - .5) * .12
+    const reach = run * (.8 + hash(Math.round(px * 2), Math.round(pz * 2), 12) * .4)
+    const share = SKIRT.sod + sag
+    return [
+      vertex(px, -SKIRT.lip, pz, colors[0], 1),
+      vertex(px + nx * reach * share, -SKIRT.lip - drop * share, pz + nz * reach * share, colors[1], 2),
+      vertex(px + nx * reach, -drop - .08, pz + nz * reach, colors[2], 3),
+    ] as const
+  }
+  const tones = (x: number, y: number, dx: number, dy: number): [THREE.Color, THREE.Color, THREE.Color] => {
+    const cell = cellAt(map, x, y)
+    const local = cellBiome(map, main, margin, x + dx + margin, y + dy + margin, grid.present, grid.width)
+    const rocky = local === 'mountain' || local === 'rock' || local === 'sea' || cell?.passable === false
+    const top = new THREE.Color(cell?.passable && isExteriorZone(map, cell.zone) ? MATERIAL_COLOR[cell.material] ?? MATERIAL_COLOR.grass : SKIRT.stone).multiplyScalar(.9)
+    const cut = new THREE.Color(rocky ? SKIRT.stone : SKIRT.earth).lerp(top, 1 - SKIRT.bare)
+    return [top, cut, new THREE.Color(BIOME_GROUND[local]).lerp(cut, .25)]
+  }
+  const sides = [
+    { dx: 0, dy: -1, from: [0, 0], to: [1, 0] },
+    { dx: 1, dy: 0, from: [1, 0], to: [1, 1] },
+    { dx: 0, dy: 1, from: [1, 1], to: [0, 1] },
+    { dx: -1, dy: 0, from: [0, 1], to: [0, 0] },
+  ] as const
+  for (let y = 0; y < map.height; y += 1) {
+    for (let x = 0; x < map.width; x += 1) {
+      if (!present(x, y)) continue
+      sides.forEach((side, index) => {
+        if (present(x + side.dx, y + side.dy)) return
+        const tone = tones(x, y, side.dx, side.dy)
+        const [fx, fz] = side.from
+        const [tx, tz] = side.to
+        // Край делится на два отрезка: середина гуляет вместе с концами.
+        const columns = [0, .5, 1].map((t) => column(x + fx + (tx - fx) * t, y + fz + (tz - fz) * t, side.dx, side.dy, tone))
+        for (let segment = 0; segment < 2; segment += 1) {
+          for (let row = 0; row < 2; row += 1) quad(columns[segment][row], columns[segment + 1][row], columns[segment + 1][row + 1], columns[segment][row + 1])
+        }
+        // Выпуклый угол: следующая по обходу сторона тоже открыта — между
+        // двумя откосами веер, иначе в щель снова виден фон.
+        const next = sides[(index + 1) % 4]
+        if (present(x + next.dx, y + next.dy) || present(x + side.dx + next.dx, y + side.dy + next.dy)) return
+        const [cx, cz] = [x + tx, y + tz]
+        const length = Math.SQRT2
+        const fan = [
+          column(cx, cz, side.dx, side.dy, tone),
+          column(cx, cz, (side.dx + next.dx) / length, (side.dy + next.dy) / length, tone),
+          column(cx, cz, next.dx, next.dy, tone),
+        ]
+        for (let part = 0; part < 2; part += 1) {
+          triangle(fan[part][0], fan[part][1], fan[part + 1][1])
+          quad(fan[part][1], fan[part + 1][1], fan[part + 1][2], fan[part][2])
+        }
+      })
+    }
+  }
+  if (!indices.length) return null
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+  const normals = new Float32Array(positions.length)
+  for (let index = 1; index < normals.length; index += 3) normals[index] = 1
+  geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3))
+  geometry.setIndex(indices)
+  geometry.computeBoundingSphere()
+  return geometry
+}
 
 type Item = { model: SurroundingsModel; matrix: THREE.Matrix4; color: THREE.Color | null }
 
@@ -693,6 +800,16 @@ export function createSurroundings(map: TacticalMap, detail: 'full' | 'reduced' 
   group.add(ground)
   owned.push(groundGeometry, groundMaterial)
   if (texture) owned.push(texture)
+
+  const skirtGeometry = createMapSkirt(map, biome, grid, margin, drop)
+  if (skirtGeometry) {
+    const skirtMaterial = new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 1, metalness: 0 })
+    const skirt = new THREE.Mesh(skirtGeometry, skirtMaterial)
+    skirt.name = 'surroundings-skirt'
+    skirt.receiveShadow = true
+    group.add(skirt)
+    owned.push(skirtGeometry, skirtMaterial)
+  }
 
   // Море: волнистая гладь над низиной по сторонам `sea`, у утёсов — прибой.
   const seaGeometry = createSeaGeometry(map, biome, grid, margin)

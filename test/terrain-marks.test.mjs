@@ -87,6 +87,25 @@ test('рисунок следа: у гари, инея и кислоты сво�
   assert.deepEqual(still(0).fill, still(98765).fill)
 })
 
+test('осыпь и галька — россыпь камешков без плашки, в пределах размаха', () => {
+  for (const assetId of Object.keys(marks.STONE_SCATTER_PROPS)) {
+    const points = []
+    const context = fakeContext()
+    let rects = 0
+    context.fillRect = () => { rects += 1 }
+    context.drawImage = () => { rects += 1 }
+    context.lineTo = (x, y) => { points.push([x, y]) }
+    marks.paintStoneScatter(context, 64, .42, 1, assetId)
+    assert.equal(rects, 0, `${assetId}: ни квадрата, ни штампа`)
+    assert.ok(context.calls.fill >= marks.STONE_SCATTER_PROPS[assetId].count * 3, `${assetId}: тень, камень и блик у каждого камешка`)
+    assert.ok(points.every(([x, y]) => Math.hypot(x, y) < 64 * .62), `${assetId}: камешки не уходят дальше размаха`)
+    assert.equal(context.globalAlpha, 1, 'прозрачность возвращена')
+  }
+  // Зерно по месту: другой предмет — другой рисунок.
+  const at = (seed) => { const list = []; const context = fakeContext(); context.lineTo = (x, y) => list.push(Math.round(x)); marks.paintStoneScatter(context, 64, seed, 1, 'scree'); return list.join() }
+  assert.notEqual(at(.1), at(.7))
+})
+
 test('пламя 3D: два слоя на любое число клеток, предел клеток, конечные числа', () => {
   const map = mapClient.decodeTacticalMap(JSON.parse(JSON.stringify(serializeTacticalMap(createTacticalMap({
     width: 24, height: 24, locationId: 'meadow', fill: { passable: true, revealed: true, material: 'grass' },

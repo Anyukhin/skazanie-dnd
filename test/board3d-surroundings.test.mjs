@@ -47,6 +47,38 @@ test('лес вокруг карты: земля и деревья только 
   built.dispose()
 })
 
+test('откос под краем карты: от бровки до низины, лицом к небу, без щели на углу', () => {
+  const built = surroundings.createSurroundings(mapWith(), 'reduced')
+  const skirt = built.group.getObjectByName('surroundings-skirt')
+  assert.ok(skirt, 'у карты над низиной есть откос — иначе под её край виден фон')
+  const position = skirt.geometry.attributes.position
+  const index = skirt.geometry.index.array
+  let top = 0
+  let bottom = 0
+  for (let item = 0; item < position.count; item += 1) {
+    top = Math.max(top, position.getY(item))
+    bottom = Math.min(bottom, position.getY(item))
+    const x = position.getX(item)
+    const z = position.getZ(item)
+    assert.ok(x <= 0 + 1e-6 || z <= 0 + 1e-6 || x >= 12 - 1e-6 || z >= 10 - 1e-6, 'откос не заходит на клетки карты')
+  }
+  assert.ok(top <= 0 && top > -.05, 'бровка вровень с полом карты')
+  assert.ok(bottom < -1, 'подошва уходит под землю низины')
+  for (let item = 0; item < index.length; item += 3) {
+    const [a, b, c] = [index[item], index[item + 1], index[item + 2]]
+    const ux = position.getX(b) - position.getX(a), uz = position.getZ(b) - position.getZ(a)
+    const vx = position.getX(c) - position.getX(a), vz = position.getZ(c) - position.getZ(a)
+    assert.ok(uz * vx - ux * vz >= -1e-9, 'лицевая сторона треугольника смотрит в небо')
+  }
+  // Угол карты: веер смыкает откосы двух сторон, подошва обходит угол наружу.
+  let corner = false
+  for (let item = 0; item < position.count; item += 1) {
+    if (position.getX(item) < -.3 && position.getZ(item) < -.3) corner = true
+  }
+  assert.ok(corner, 'на выпуклом углу откос идёт по диагонали наружу')
+  built.dispose()
+})
+
 test('авторская подсказка: море к северу — без деревьев, с камнями прибоя у края', () => {
   const map = mapWith({ theme: 'building', extra: { surroundings: { biome: 'meadow', sides: { n: 'sea' } } } })
   assert.equal(surroundings.surroundingsBiome(map), 'meadow')
