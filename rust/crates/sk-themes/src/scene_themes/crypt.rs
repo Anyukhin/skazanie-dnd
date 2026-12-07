@@ -351,7 +351,8 @@ fn dress_ossuary(dresser: &mut Dresser, map: &mut TacticalMap, zone: &str, rando
     for cell in room.corners(map) {
         scatter_near(dresser, map, "bone_pile", &[cell], random)?;
     }
-    dresser.put(map, "urn", ((room.min.0 + room.max.0) / 2, (room.min.1 + room.max.1) / 2), 0.0, 1.0, Some("toppled"))?;
+    // Посреди — череп и кости: урны сюда приносит виньетка разграбленного захоронения.
+    dresser.scatter(map, "bone_heap", ((room.min.0 + room.max.0) / 2, (room.min.1 + room.max.1) / 2), (0.5, 0.5), 0.0, 1.0)?;
     cobwebs(dresser, map, &room, 1, random)
 }
 
