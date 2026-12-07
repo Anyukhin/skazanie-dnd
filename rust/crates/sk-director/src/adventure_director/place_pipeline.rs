@@ -21,7 +21,7 @@
 
 use serde_json::{json, Value};
 use sk_map_core::map_quality::{audit_tactical_map, program_report, MapProblem, ProgramOptions, ProgramReport};
-use sk_props::place_states::{apply_place_states, place_state_intensity_named_by, place_states_named_by, PlaceStateOptions, PlaceStateReport};
+use sk_props::place_states::{apply_place_states, place_state_intensity_named_by, place_states_of_scene, PlaceStateOptions, PlaceStateReport};
 use sk_tactical::tactical_map::{legacy_cells_from_tactical_map, validate_tactical_map, TacticalMap};
 
 use super::geometry::SceneGeometry;
@@ -184,7 +184,9 @@ fn states_stage(map: &mut TacticalMap, context: &PlaceContext<'_>) -> Option<Val
         return None;
     }
     let text = state_text(context);
-    let states = place_states_named_by(&text);
+    // Имя и тема называют состояние места; описание — только когда говорит о
+    // месте целиком, а не о его части (`place_states_of_scene`).
+    let states = place_states_of_scene(&format!("{} {}", context.location, context.theme), context.description);
     if states.is_empty() {
         return None;
     }

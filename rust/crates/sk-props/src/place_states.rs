@@ -87,6 +87,54 @@ pub fn place_states_named_by(text: &str) -> Vec<PlaceState> {
     CUES.iter().filter(|(_, roots)| roots.iter().any(|root| lower.contains(root))).map(|(state, _)| *state).collect()
 }
 
+/// Корни-определения («заброшенный», «сгоревший»). Такое слово после предлога
+/// описывает часть места («в заброшенном штреке»), а не место целиком.
+const PART_ROOTS: [&str; 10] = ["сгоре", "выгоре", "обугл", "погорел", "затопл", "подтопл", "заброш", "покинут", "опустевш", "захвач"];
+const PREPOSITIONS: [&str; 18] = ["в", "во", "на", "у", "из", "за", "под", "к", "от", "до", "около", "возле", "мимо", "через", "над", "перед", "с", "со"];
+const NEGATIONS: [&str; 2] = ["не", "ни"];
+
+fn words(text: &str) -> Vec<String> {
+    text.to_lowercase().split(|symbol: char| !symbol.is_alphanumeric()).filter(|word| !word.is_empty()).map(str::to_string).collect()
+}
+
+fn stem(word: &str) -> String {
+    word.chars().take(4).collect()
+}
+
+/// Состояния места по имени и описанию сцены, в порядке применения.
+///
+/// Имя места (с темой) называет состояние всегда: «Заброшенный маяк». В
+/// описании слово считается, если оно не под отрицанием («не заброшен») и не
+/// описывает часть места: определение после предлога («в заброшенном штреке»,
+/// «у сгоревшего амбара») относится ко всему месту, только когда за ним стоит
+/// слово из имени места («в сгоревшей таверне» для «Таверны у тракта»). Иначе
+/// одна вагонетка в заброшенном штреке гасила бы свет во всей пещере.
+pub fn place_states_of_scene(name: &str, description: &str) -> Vec<PlaceState> {
+    let named = place_states_named_by(name);
+    let name_stems: HashSet<String> = words(name).iter().filter(|word| word.chars().count() >= 4).map(|word| stem(word)).collect();
+    let said = words(description);
+    let lower = description.to_lowercase();
+    let counts = |root: &str| -> bool {
+        if root.contains(' ') {
+            return lower.contains(root);
+        }
+        said.iter().enumerate().any(|(index, word)| {
+            if !word.contains(root) {
+                return false;
+            }
+            let before = index.checked_sub(1).map(|at| said[at].as_str());
+            if before.is_some_and(|word| NEGATIONS.contains(&word)) {
+                return false;
+            }
+            if PART_ROOTS.contains(&root) && before.is_some_and(|word| PREPOSITIONS.contains(&word)) {
+                return said.get(index + 1).is_some_and(|next| name_stems.contains(&stem(next)));
+            }
+            true
+        })
+    };
+    CUES.iter().filter(|(state, roots)| named.contains(state) || roots.iter().any(|root| counts(root))).map(|(state, _)| *state).collect()
+}
+
 /// Слова, которые делают состояние сильнее или слабее обычного.
 const STRONG_CUES: [&str; 6] = ["дотла", "полностью", "целиком", "до основания", "сплошь", "до самого"];
 const WEAK_CUES: [&str; 6] = ["подтопл", "местами", "частично", "слегка", "наполовину", "немного"];
@@ -690,7 +738,8 @@ fn burn(map: &mut TacticalMap, ground: &mut Ground, random: &mut SeedRandom, int
     report.origin = Some(origin);
     let inside = ground.interior(map, origin);
     let pool = cells.iter().filter(|cell| burnable(map, **cell) && (!inside || ground.interior(map, **cell))).count() as f64;
-    let share = if inside { 0.25 + 0.6 * intensity } else { 0.08 + 0.22 * intensity };
+    // «Дотла» (0.9) — почти весь дом, обычный пожар (0.6) — около двух третей.
+    let share = if inside { (0.2 + 0.85 * intensity).min(1.0) } else { 0.08 + 0.22 * intensity };
     let limit = ((pool * share).round() as usize).clamp(10, 260);
     let order = {
         let field: &TacticalMap = map;

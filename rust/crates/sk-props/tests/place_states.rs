@@ -8,7 +8,7 @@
 use std::collections::HashSet;
 
 use serde_json::{json, Value};
-use sk_props::place_states::{apply_place_state, apply_place_states, party_reach, place_state_intensity_named_by, place_states_named_by, place_states_on_map, PlaceState, PlaceStateOptions, FIREPROOF, FLAMMABLE, HEARTHS, LIGHTS, LIGHT_FURNITURE, PERISHABLE, STAGED, WATER_SOURCES};
+use sk_props::place_states::{place_states_of_scene, apply_place_state, apply_place_states, party_reach, place_state_intensity_named_by, place_states_named_by, place_states_on_map, PlaceState, PlaceStateOptions, FIREPROOF, FLAMMABLE, HEARTHS, LIGHTS, LIGHT_FURNITURE, PERISHABLE, STAGED, WATER_SOURCES};
 use sk_scene_base::asset_registry::asset_by_id;
 use sk_tactical::tactical_map::{self as t, CellPatch, EdgeKind, EdgePatch, PropMount, TacticalMap, TacticalMapOptions};
 
@@ -332,4 +332,21 @@ fn stamps_do_not_pile_up() {
             assert!(problems.iter().all(|problem| problem.code != "REPEATED_CLUSTER"), "{} {seed}: {problems:?}", state.id());
         }
     }
+}
+
+#[test]
+fn part_of_a_place_does_not_name_the_whole_place() {
+    use PlaceState::{Abandoned, Burned, Flooded, Occupied};
+    // Имя места называет состояние всегда.
+    assert_eq!(place_states_of_scene("Заброшенный маяк", ""), vec![Abandoned]);
+    assert_eq!(place_states_of_scene("Затопленная часовня руины", "Тихо капает вода."), vec![Flooded]);
+    // Часть места — не всё место.
+    assert!(place_states_of_scene("Пещера контрабандистов пещера", "В заброшенном штреке стоит вагонетка, дальше растут грибы.").is_empty());
+    assert!(place_states_of_scene("Деревня у реки", "У сгоревшего амбара играют дети.").is_empty());
+    // То же определение при слове из имени места — всё место.
+    assert_eq!(place_states_of_scene("Таверна у тракта", "В сгоревшей таверне пахнет гарью."), vec![Burned]);
+    // Сказуемое о месте считается, отрицание — нет.
+    assert_eq!(place_states_of_scene("Таверна у тракта", "Таверна сгорела неделю назад."), vec![Burned]);
+    assert!(place_states_of_scene("Усадьба", "Дом не заброшен: в окнах свет.").is_empty());
+    assert_eq!(place_states_of_scene("Старая шахта", "В шахте засели разбойники, после пожара тут пусто."), vec![Burned, Occupied]);
 }
