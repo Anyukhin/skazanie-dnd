@@ -57,6 +57,58 @@ test('световые пятна 3D: огонь и окно светят на �
   assert.equal(context.globalCompositeOperation, 'source-over')
 })
 
+/** Тот же поддельный контекст с линейным градиентом и путями: так рисует настоящий холст. */
+function beamContext() {
+  const context = poolContext()
+  let shape = []
+  context.createLinearGradient = (...args) => {
+    const gradient = { args, stops: [], addColorStop(at, color) { gradient.stops.push([at, color]) } }
+    context.ops.push({ op: 'linearGradient', gradient })
+    return gradient
+  }
+  const beginPath = context.beginPath
+  context.beginPath = () => { beginPath(); shape = [] }
+  context.moveTo = (x, y) => { shape.push([x, y]) }
+  context.lineTo = (x, y) => { shape.push([x, y]) }
+  context.closePath = () => {}
+  context.fill = () => { context.ops.push({ op: 'fill', style: context.fillStyle, shape, composite: context.globalCompositeOperation }) }
+  return context
+}
+
+test('высокие окна храма кладут в зал длинную цветную полосу, окна дома — нет', () => {
+  const scale = 10
+  const plain = beamContext()
+  pools.drawLightPools(plain, house(), scale, .85)
+  assert.equal(plain.ops.some((item) => item.op === 'linearGradient'), false, 'у обычного дома полосы нет — дымка не возвращается')
+
+  const temple = house()
+  temple.theme = 'temple'
+  assert.equal(pools.templeWindows(temple), true)
+  const context = beamContext()
+  pools.drawLightPools(context, temple, scale, .85)
+  const beams = context.ops.filter((item) => item.op === 'fill' && item.style?.stops)
+  assert.equal(beams.length, 1, 'одна полоса на окно')
+  const [beam] = beams
+  assert.equal(beam.composite, 'lighter', 'полоса прибавляет свет')
+  const { length } = pools.BOARD3D_LIGHT_POOLS.temple.beam
+  // Окно на ребре x = 4, свет идёт внутрь зала (к x = 0) дальше обычного пятна.
+  const reach = Math.min(...beam.shape.map(([x]) => x / scale))
+  assert.ok(reach <= 4 - length + 1e-6, `полоса уходит в зал на ${length} клетки`)
+  assert.ok(length > Math.max(...pools.BOARD3D_LIGHT_POOLS.window.pools.map(([along]) => along)) * 2, 'полоса храма длиннее пятна дома')
+  assert.ok(beam.style.stops.at(-1)[1].endsWith(',0)'), 'полоса гаснет к концу без ступеньки')
+  assert.notEqual(beam.style.stops[0][1].split(',').slice(0, 3).join(), beam.style.stops[1][1].split(',').slice(0, 3).join(), 'дальше от окна — цвет витража')
+  // Маска та же: двор за окном не светлеет.
+  for (const mask of context.masks) assert.ok(mask.every(([x]) => x / scale < 4), 'маска полосы не заходит во двор')
+  // Луч храмового окна длиннее луча обычного окна.
+  const shaftReach = (map) => {
+    const position = pools.createWindowShaftGeometry(map, 2).getAttribute('position')
+    let min = Infinity
+    for (let index = 0; index < position.count; index += 1) min = Math.min(min, position.getX(index))
+    return 4 - min
+  }
+  assert.ok(shaftReach(temple) > shaftReach(house()) + .5, 'луч храма падает дальше в зал')
+})
+
 test('световые пятна 3D: в тёмном зале огонь ярче, чем в светлом', () => {
   const centre = (lightLevel) => {
     const context = poolContext()

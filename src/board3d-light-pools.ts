@@ -42,10 +42,59 @@ export const BOARD3D_LIGHT_POOLS = {
     pools: [[.6, .78, .17], [1.35, .95, .08]] as ReadonlyArray<readonly [number, number, number]>,
     shaft: { top: .78, nearHalf: .16, farHalf: .22, length: 1.4, alpha: [.08, 0] as const, color: '#ffd29a' },
   },
+  /**
+   * Высокие окна храма (образец «школа магии»): стена у окна закрывает пол
+   * сразу за проёмом, и малое пятно обычного окна на общем плане не видно.
+   * У храма от окна в зал ложится длинная полоса света (как косой луч на
+   * полу образца): у проёма тёплая и плотная, дальше подкрашена цветом витража
+   * — по очереди золотым, розовым и синим — и гаснет к концу. Обычные дома
+   * этого не получают: дымка на их дневном полу вернулась бы.
+   */
+  temple: {
+    theme: /temple|church|chapel|cathedral|abbey|monaster|sanctuar|храм|церк|часовн|собор|монаст|святилищ|аббат/iu,
+    pools: [[.75, .95, .16]] as ReadonlyArray<readonly [number, number, number]>,
+    /**
+     * Полоса на полу: длина вдоль луча (клеток), полуширина у окна и в конце,
+     * снос конца вбок (солнце светит наискось, у всех окон в одну сторону),
+     * непрозрачность у окна и в середине, цвета витража по очереди окон.
+     */
+    beam: { length: 3.8, nearHalf: .32, farHalf: .8, skew: .55, alpha: [.42, .26] as const, colors: ['255,190,90', '255,112,152', '112,152,255'] as const },
+    shaft: { top: .92, nearHalf: .2, farHalf: .36, length: 2.6, alpha: [.13, .015] as const, color: '#ffd9a6' },
+  },
 } as const
 
+/** Окна этой карты — высокие окна храма. */
+export function templeWindows(map: TacticalMap) {
+  return BOARD3D_LIGHT_POOLS.temple.theme.test(map.theme ?? '')
+}
+
 type PoolContext = Pick<CanvasRenderingContext2D, 'save' | 'restore' | 'beginPath' | 'rect' | 'clip' | 'fillRect' | 'createRadialGradient'>
+  & Partial<Pick<CanvasRenderingContext2D, 'createLinearGradient' | 'moveTo' | 'lineTo' | 'closePath' | 'fill'>>
   & { fillStyle: CanvasRenderingContext2D['fillStyle']; globalCompositeOperation: GlobalCompositeOperation }
+
+/** Косая полоса света храмового окна на полу (в пикселях текстуры пятен). */
+function drawTempleBeam(context: PoolContext, startX: number, startY: number, dx: number, dy: number, scale: number, index: number) {
+  const { beam } = BOARD3D_LIGHT_POOLS.temple
+  if (!context.createLinearGradient || !context.moveTo || !context.lineTo || !context.fill) return false
+  // Поперёк луча; снос — всегда к одной стороне света, а не «влево от окна».
+  const [px, py] = [Math.abs(dy), Math.abs(dx)]
+  const endX = startX + (dx * beam.length + px * beam.skew) * scale
+  const endY = startY + (dy * beam.length + py * beam.skew) * scale
+  const color = beam.colors[index % beam.colors.length]
+  const glow = context.createLinearGradient(startX, startY, endX, endY)
+  glow.addColorStop(0, `rgba(255,222,160,${beam.alpha[0]})`)
+  glow.addColorStop(.45, `rgba(${color},${beam.alpha[1]})`)
+  glow.addColorStop(1, `rgba(${color},0)`)
+  context.beginPath()
+  context.moveTo(startX + px * beam.nearHalf * scale, startY + py * beam.nearHalf * scale)
+  context.lineTo(endX + px * beam.farHalf * scale, endY + py * beam.farHalf * scale)
+  context.lineTo(endX - px * beam.farHalf * scale, endY - py * beam.farHalf * scale)
+  context.lineTo(startX - px * beam.nearHalf * scale, startY - py * beam.nearHalf * scale)
+  context.closePath?.()
+  context.fillStyle = glow
+  context.fill()
+  return true
+}
 
 function sourceDarkness(map: TacticalMap, source: LightSource, fallback: number) {
   const zone = zoneOfCell(map, cellAt(map, source.x, source.y))
@@ -72,7 +121,9 @@ function clipToVisibility(context: PoolContext, map: TacticalMap, source: LightS
 
 /** Рисует пятна в контекст размером `map.width × map.height` клеток по `scale` пикселей. */
 export function drawLightPools(context: PoolContext, map: TacticalMap, scale: number, darkness = 0): number {
-  const { fire, window: daylight } = BOARD3D_LIGHT_POOLS
+  const { fire, window: daylight, temple } = BOARD3D_LIGHT_POOLS
+  const tall = templeWindows(map)
+  let windows = 0
   let drawn = 0
   context.globalCompositeOperation = 'lighter'
   for (const source of lightSourcesOf(map)) {
@@ -96,12 +147,15 @@ export function drawLightPools(context: PoolContext, map: TacticalMap, scale: nu
     } else if (source.inward) {
       const [dx, dy] = source.inward
       const startX = (source.x + .5 - dx * .5) * scale, startY = (source.y + .5 - dy * .5) * scale
-      for (const [along, radius, alpha] of daylight.pools) {
+      const beam = tall && drawTempleBeam(context, startX, startY, dx, dy, scale, windows)
+      windows += 1
+      for (const [along, radius, alpha] of beam ? temple.pools : daylight.pools) {
+        const color = daylight.color
         const centerX = startX + dx * along * scale, centerY = startY + dy * along * scale
         const glow = context.createRadialGradient(centerX, centerY, 0, centerX, centerY, radius * scale)
-        glow.addColorStop(0, `rgba(${daylight.color},${alpha})`)
-        glow.addColorStop(.45, `rgba(${daylight.color},${alpha * .55})`)
-        glow.addColorStop(1, `rgba(${daylight.color},0)`)
+        glow.addColorStop(0, `rgba(${color},${alpha})`)
+        glow.addColorStop(.45, `rgba(${color},${alpha * .55})`)
+        glow.addColorStop(1, `rgba(${color},0)`)
         context.fillStyle = glow
         context.fillRect(centerX - radius * scale, centerY - radius * scale, radius * scale * 2, radius * scale * 2)
       }
@@ -119,7 +173,7 @@ export function drawLightPools(context: PoolContext, map: TacticalMap, scale: nu
  * гаснет. Геометрия одна на карту; `null`, если окон нет.
  */
 export function createWindowShaftGeometry(map: TacticalMap, wallHeight: number): THREE.BufferGeometry | null {
-  const { shaft } = BOARD3D_LIGHT_POOLS.window
+  const shaft = templeWindows(map) ? BOARD3D_LIGHT_POOLS.temple.shaft : BOARD3D_LIGHT_POOLS.window.shaft
   const positions: number[] = []
   const colors: number[] = []
   const tint = new THREE.Color(shaft.color)
