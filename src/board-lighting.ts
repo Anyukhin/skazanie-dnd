@@ -285,6 +285,46 @@ export function lightSourceVisibilityFor(map: TacticalMap, source: LightSourcePo
   return visibility
 }
 
+/** Амбиент каждой клетки по зоне и теме, до источников и клампа. */
+export function lightAmbientOf(map: TacticalMap, theme: string = map.theme): Float64Array {
+  const light = new Float64Array(Math.max(0, map.width) * Math.max(0, map.height))
+  const lighting = themeLighting(theme)
+  const levelFactor = map.levelIndex < 0 ? BASEMENT_AMBIENT_FACTOR : 1
+  // Амбиент зоны заранее: зон единицы, клеток тысячи.
+  const zoneAmbient = map.zones.map((zone) => {
+    const level = zone.lightLevel.toLowerCase()
+    const factor = level === 'dark' || level === 'darkness' ? 0.64 : level === 'dim' || level === 'low' ? 0.9 : 1
+    const base = zone.kind === 'exterior' ? AMBIENT_DAYLIGHT : lighting.interior
+    return Math.max(LIGHT_MIN_READABLE, Math.round(base * levelFactor * factor))
+  })
+  const openAmbient = Math.round(lighting.open * levelFactor)
+  for (let index = 0; index < light.length; index += 1) {
+    const code = map.layers.zoneId[index]
+    light[index] = code > 0 ? (zoneAmbient[code - 1] ?? openAmbient) : openAmbient
+  }
+  return light
+}
+
+/**
+ * Вклад источника в точку, смещённую на `(dx, dy)` клеток от центра его клетки:
+ * линейный спад к радиусу, у окна — ещё и конус. Сетка берёт центр клетки,
+ * 2D-доска — любую точку пола, поэтому край пятна у неё круглый, а не по клеткам.
+ * `core` — ядро без спада: на доске свет клетки источника начинается от её края,
+ * и пятно доходит до той же клетки, что и у сетки с её значением на всю клетку.
+ */
+export function lightSourceContribution(source: LightSource, dx: number, dy: number, core = 0): number {
+  const distance = Math.max(0, Math.hypot(dx, dy) - core)
+  let strength = source.strength
+  if (source.inward) {
+    const [ix, iy] = source.inward
+    const forward = dx * ix + dy * iy
+    if (forward < 0) return 0
+    const across = Math.abs(dx * iy - dy * ix)
+    strength *= Math.max(0, 1 - across / (WINDOW_LIGHT_CONE.base + forward * WINDOW_LIGHT_CONE.spread))
+  }
+  return strength * (1 - distance / source.radius)
+}
+
 /**
  * Сетка освещённости карты. Функция чистая и детерминированная: одинаковая
  * карта и тема дают побайтово одинаковый результат.
@@ -299,40 +339,14 @@ export function computeLightGrid(map: TacticalMap, theme: string = map.theme): U
   const grid = new Uint8Array(width * height)
   if (grid.length === 0) return grid
 
-  const lighting = themeLighting(theme)
-  const levelFactor = map.levelIndex < 0 ? BASEMENT_AMBIENT_FACTOR : 1
-  // Амбиент зоны заранее: зон единицы, клеток тысячи.
-  const zoneAmbient = map.zones.map((zone) => {
-    const level = zone.lightLevel.toLowerCase()
-    const factor = level === 'dark' || level === 'darkness' ? 0.64 : level === 'dim' || level === 'low' ? 0.9 : 1
-    const base = zone.kind === 'exterior' ? AMBIENT_DAYLIGHT : lighting.interior
-    return Math.max(LIGHT_MIN_READABLE, Math.round(base * levelFactor * factor))
-  })
-  const openAmbient = Math.round(lighting.open * levelFactor)
-  const light = new Float64Array(grid.length)
-  for (let index = 0; index < grid.length; index += 1) {
-    const code = map.layers.zoneId[index]
-    light[index] = code > 0 ? (zoneAmbient[code - 1] ?? openAmbient) : openAmbient
-  }
-
+  const light = lightAmbientOf(map, theme)
   for (const source of lightSourcesOf(map)) {
     const visibility = lightSourceVisibilityFor(map, source)
     for (let index = 0; index < visibility.length; index += 1) {
       if (!visibility[index]) continue
       const x = index % width
       const y = (index - x) / width
-      const dx = x - source.x
-      const dy = y - source.y
-      const distance = Math.hypot(dx, dy)
-      let strength = source.strength
-      if (source.inward) {
-        const [ix, iy] = source.inward
-        const forward = dx * ix + dy * iy
-        if (forward < 0) continue
-        const across = Math.abs(dx * iy - dy * ix)
-        strength *= Math.max(0, 1 - across / (WINDOW_LIGHT_CONE.base + forward * WINDOW_LIGHT_CONE.spread))
-      }
-      light[index] += strength * (1 - distance / source.radius)
+      light[index] += lightSourceContribution(source, x - source.x, y - source.y)
     }
   }
 

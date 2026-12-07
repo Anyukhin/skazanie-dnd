@@ -4,7 +4,8 @@ import type {
 } from './types'
 import { areaCells, type AreaGeometryVersion, type AreaPoint, type AreaShape } from './area-geometry'
 import {
-  LIGHT_FULL, LIGHT_LINK_EAST, LIGHT_LINK_SOUTH, LIGHT_REVEAL_MARGIN, lightAt, lightGridFor, lightLinksFor, lightSourceVisibilityFor, lightSourcesOf,
+  LIGHT_FULL, LIGHT_LINK_EAST, LIGHT_LINK_SOUTH, LIGHT_MIN_READABLE, LIGHT_REVEAL_MARGIN, lightAmbientOf, lightAt, lightGridFor, lightLinksFor,
+  lightSourceContribution, lightSourcesOf,
   themeLighting, BASEMENT_AMBIENT_FACTOR, type LightSource,
 } from './board-lighting'
 import { LEGACY_CATALOG_REVISION, propModelFit, propModelFloorFit, propModelFor, propModelFrontTurn, type PropModelCatalog } from './prop-model-catalog'
@@ -12,6 +13,7 @@ import type { GraphicsStylePack } from './board3d-style'
 import { detailPropAlias } from './detail-props'
 import { paintScorchBlot, scorchPropReach, scorchPropSeed, SCORCH_PROP_ASSET } from './terrain-marks'
 import { softNoise, softSeed, softSteps, traceSoftContour, traceSoftRegion } from './soft-ground'
+import { LIGHT_REACH_MARGIN, lightReachCells, lightVisibilityPolygon } from './light-occlusion'
 import { RUIN_CONTEXT, RUINED_WALL, ruinNoise, ruinedWallLine, ruinedWallShare } from './ruined-walls'
 import { cellAt, cellIndex, doorStates, edgeBetween, edgeList, edgeNeighbor, passableAt, revealedAt } from './tactical-map-client'
 
@@ -932,17 +934,23 @@ export type LightClipBounds = {
   offsetY: number
 }
 
-/** Обрезает рисунок источника до клеток, куда он действительно видит. */
+/**
+ * Обрезает рисунок источника до места, куда он действительно светит: клетки
+ * досягаемости (обход без лимита шагов, радиус с запасом — пятно гаснет раньше
+ * края маски, и квадрат крайней клетки не виден), а поверх — многоугольник
+ * видимости по отрезкам стен и закрытых дверей (`src/light-occlusion.ts`).
+ */
 export function clipLightSource(
   context: BoardContext2D, map: TacticalMap, source: Pick<LightSource, 'x' | 'y' | 'radius'>,
   bounds: LightClipBounds, revealedOnly = true, accepts: ((x: number, y: number) => boolean) | null = null,
   rockRim = false,
 ) {
-  const visibility = lightSourceVisibilityFor(map, source)
-  const fromX = Math.max(bounds.minX, Math.floor(source.x - source.radius))
-  const toX = Math.min(bounds.maxX, Math.ceil(source.x + source.radius))
-  const fromY = Math.max(bounds.minY, Math.floor(source.y - source.radius))
-  const toY = Math.min(bounds.maxY, Math.ceil(source.y + source.radius))
+  const visibility = lightReachCells(map, source)
+  const reach = source.radius + LIGHT_REACH_MARGIN
+  const fromX = Math.max(bounds.minX, Math.floor(source.x - reach))
+  const toX = Math.min(bounds.maxX, Math.ceil(source.x + reach))
+  const fromY = Math.max(bounds.minY, Math.floor(source.y - reach))
+  const toY = Math.min(bounds.maxY, Math.ceil(source.y + reach))
   let hasVisibleCell = false
   // Срез выступа скалы освещается вместе с полом рядом: сглаженная кромка
   // открывает там пол, и без света он темнел бы пятном. Сама скала — нет.
@@ -976,6 +984,18 @@ export function clipLightSource(
   }
   if (!hasVisibleCell) return false
   context.clip()
+  const polygon = lightVisibilityPolygon(map, source)
+  if (polygon && typeof context.moveTo === 'function') {
+    context.beginPath()
+    polygon.forEach(([px, py], index) => {
+      const sx = (px - bounds.offsetX) * bounds.cellSize
+      const sy = (py - bounds.offsetY) * bounds.cellSize
+      if (index === 0) context.moveTo(sx, sy)
+      else context.lineTo(sx, sy)
+    })
+    context.closePath()
+    context.clip()
+  }
   return true
 }
 
@@ -5308,6 +5328,42 @@ function drawWindowLight(context: BoardContext2D, scene: BoardScene, frame: Tile
  * Сетка берётся из кэша по объекту карты (`lightGridFor`), поэтому панорама и
  * зум её не пересчитывают, а перерисовка тайла стоит одних заливок.
  */
+/** Ядро источника без спада на 2D-доске, клеток (см. `lightSourceContribution`). */
+const LIGHT_SOURCE_CORE = 0.5
+
+type LightField = {
+  ambient: Float64Array
+  sourcesAt: (x: number, y: number) => LightSource[]
+  rimSources: (x: number, y: number) => LightSource[]
+}
+const lightFields = new WeakMap<TacticalMap, { signature: string; field: LightField }>()
+
+/** Амбиент и источники по клеткам для точного света 2D; кэш по карте. */
+function lightFieldFor(map: TacticalMap): LightField {
+  const signature = `${map.terrainHash}:${map.width}:${map.height}:${map.theme}:${map.levelIndex}`
+  const cached = lightFields.get(map)
+  if (cached?.signature === signature) return cached.field
+  const lists: LightSource[][] = Array.from({ length: Math.max(0, map.width * map.height) }, () => [])
+  for (const source of lightSourcesOf(map)) {
+    const reach = lightReachCells(map, source)
+    for (let index = 0; index < reach.length; index += 1) if (reach[index]) lists[index].push(source)
+  }
+  const sourcesAt = (x: number, y: number) => lists[cellIndex(map, x, y)] ?? []
+  const field: LightField = {
+    ambient: lightAmbientOf(map),
+    sourcesAt,
+    rimSources: (x, y) => {
+      const found = new Set<LightSource>()
+      for (const [dx, dy] of DITHER_NEIGHBORS) {
+        if (isRockFloor(cellAt(map, x + dx, y + dy))) for (const source of sourcesAt(x + dx, y + dy)) found.add(source)
+      }
+      return [...found]
+    },
+  }
+  lightFields.set(map, { signature, field })
+  return field
+}
+
 export function drawLightShading(context: BoardContext2D, scene: BoardScene, tile: BoardTile) {
   const frame = tileFrame(scene, tile)
   const grid = lightGridFor(scene.map)
@@ -5321,11 +5377,18 @@ export function drawLightShading(context: BoardContext2D, scene: BoardScene, til
   const relief = rockReliefActive(scene)
   // Угол скальной кромки берёт свет соседнего пола: сглаженная кромка режет
   // клетку скалы, и срезанный угол темнел бы квадратом.
-  const rimCorner = (x: number, y: number, cornerX: number, cornerY: number) => {
-    for (const [fx, fy] of [[cornerX - 1, cornerY - 1], [cornerX, cornerY - 1], [cornerX - 1, cornerY], [cornerX, cornerY]]) {
-      if (isRockFloor(cellAt(map, fx, fy))) return cornerLight(map, grid, links, fx, fy, cornerX, cornerY)
+  const field = lightFieldFor(map)
+  const ambientAt = (ax: number, ay: number) => {
+    const index = cellIndex(map, ax, ay)
+    return index < 0 ? LIGHT_FULL : field.ambient[index]
+  }
+  // Угол скальной кромки берёт свет соседнего пола: сглаженная кромка режет
+  // клетку скалы, и срезанный угол темнел бы квадратом.
+  const rimFloor = (x: number, y: number, cornerX: number, cornerY: number): readonly [number, number] => {
+    for (const [fx, fy] of [[cornerX - 1, cornerY - 1], [cornerX, cornerY - 1], [cornerX - 1, cornerY], [cornerX, cornerY]] as const) {
+      if (isRockFloor(cellAt(map, fx, fy))) return [fx, fy]
     }
-    return cornerLight(map, grid, links, x, y, cornerX, cornerY)
+    return [x, y]
   }
   context.save()
   context.fillStyle = scene.palette.lightShadow
@@ -5335,26 +5398,36 @@ export function drawLightShading(context: BoardContext2D, scene: BoardScene, til
       const left = (x - frame.minX) * size
       const top = (y - frame.minY) * size
       const own = lightShadowAlpha(lightAt(grid, map, x, y), depth)
-      const corner = relief && isNaturalRockMass(map, cellAt(map, x, y))
-        ? rimCorner
-        : (cx: number, cy: number, cornerX: number, cornerY: number) => cornerLight(map, grid, links, cx, cy, cornerX, cornerY)
-      // Углы: верхний левый, верхний правый, нижний левый, нижний правый.
-      const corners = steps === 1 ? [own, own, own, own] : [
-        lightShadowAlpha(corner(x, y, x, y), depth),
-        lightShadowAlpha(corner(x, y, x + 1, y), depth),
-        lightShadowAlpha(corner(x, y, x, y + 1), depth),
-        lightShadowAlpha(corner(x, y, x + 1, y + 1), depth),
-      ]
-      const low = Math.min(...corners)
-      const high = Math.max(...corners)
+      const rim = relief && isNaturalRockMass(map, cellAt(map, x, y))
+      // Свет в точке пола — амбиент зоны, сглаженный по углам клетки, плюс
+      // спад каждого источника, который сюда достаёт, от его центра: край
+      // пятна круглый и мягкий, а не по клеткам сетки. У скальной кромки —
+      // источники соседнего пола.
+      let alphaAt: (u: number, v: number) => number = () => own
+      if (steps > 1) {
+        const ambientCorners = ([[x, y], [x + 1, y], [x, y + 1], [x + 1, y + 1]] as const).map(([cornerX, cornerY]) => {
+          const [fx, fy] = rim ? rimFloor(x, y, cornerX, cornerY) : [x, y]
+          return cornerAverage(map, links, fx, fy, cornerX, cornerY, ambientAt)
+        })
+        const sources = rim ? field.rimSources(x, y) : field.sourcesAt(x, y)
+        alphaAt = (u, v) => {
+          let value = (ambientCorners[0] * (1 - u) + ambientCorners[1] * u) * (1 - v) + (ambientCorners[2] * (1 - u) + ambientCorners[3] * u) * v
+          for (const source of sources) value += Math.max(0, lightSourceContribution(source, x + u - source.x - 0.5, y + v - source.y - 0.5, LIGHT_SOURCE_CORE))
+          return lightShadowAlpha(Math.max(LIGHT_MIN_READABLE, Math.min(LIGHT_FULL, value)), depth)
+        }
+      }
+      // Углы и середина: ровная клетка заливается одним прямоугольником.
+      const probes = steps === 1 ? [own] : [alphaAt(0, 0), alphaAt(1, 0), alphaAt(0, 1), alphaAt(1, 1), alphaAt(0.5, 0.5)]
+      const low = Math.min(...probes)
+      const high = Math.max(...probes)
       if (high < 0.01) continue
       if (high - low < 0.012) {
         context.globalAlpha = (low + high) / 2
         context.fillRect(left, top, size, size)
         continue
       }
-      // Билинейно между углами; границы полос округлены до пикселя, чтобы
-      // соседние полосы не перекрывались и не оставляли щели.
+      // Полосы по шагу; границы округлены до пикселя, чтобы соседние полосы
+      // не перекрывались и не оставляли щели.
       for (let row = 0; row < steps; row += 1) {
         const y0 = Math.round(top + (row * size) / steps)
         const y1 = Math.round(top + ((row + 1) * size) / steps)
@@ -5363,7 +5436,7 @@ export function drawLightShading(context: BoardContext2D, scene: BoardScene, til
           const x0 = Math.round(left + (column * size) / steps)
           const x1 = Math.round(left + ((column + 1) * size) / steps)
           const u = (column + 0.5) / steps
-          const alpha = (corners[0] * (1 - u) + corners[1] * u) * (1 - v) + (corners[2] * (1 - u) + corners[3] * u) * v
+          const alpha = alphaAt(u, v)
           if (alpha < 0.01 || x1 <= x0 || y1 <= y0) continue
           context.globalAlpha = alpha
           context.fillRect(x0, y0, x1 - x0, y1 - y0)
@@ -5382,14 +5455,17 @@ export function drawLightShading(context: BoardContext2D, scene: BoardScene, til
 }
 
 /**
- * Освещённость угла `(cornerX, cornerY)` клетки `(x, y)`: среднее по клеткам
- * квадрата 2×2 вокруг угла, связанным с этой клеткой светом внутри квадрата —
- * без стены и закрытой двери между ними. У двух связанных соседей общий угол
- * поэтому одинаков, и тьма переходит из клетки в клетку без шва; через стену
- * связи нет, и граница остаётся резкой, как и сам свет. Нераскрытая клетка в
+ * Значение в углу `(cornerX, cornerY)` клетки `(x, y)`: среднее `value` по
+ * клеткам квадрата 2×2 вокруг угла, связанным с этой клеткой светом внутри
+ * квадрата — без стены и закрытой двери между ними. У двух связанных соседей
+ * общий угол поэтому одинаков, и тон переходит из клетки в клетку без шва;
+ * через стену связи нет, и граница остаётся резкой. Нераскрытая клетка в
  * среднее не входит: тьма не выдаёт, что за туманом.
  */
-function cornerLight(map: TacticalMap, grid: Uint8Array, links: Uint8Array, x: number, y: number, cornerX: number, cornerY: number) {
+function cornerAverage(
+  map: TacticalMap, links: Uint8Array, x: number, y: number, cornerX: number, cornerY: number,
+  value: (x: number, y: number) => number,
+) {
   // Квадрат: 0 — верхний левый, 1 — верхний правый, 2 — нижний левый, 3 — нижний правый.
   const cells: Array<[number, number]> = [[cornerX - 1, cornerY - 1], [cornerX, cornerY - 1], [cornerX - 1, cornerY], [cornerX, cornerY]]
   const present = cells.map(([cx, cy]) => revealedAt(map, cx, cy))
@@ -5416,10 +5492,18 @@ function cornerLight(map: TacticalMap, grid: Uint8Array, links: Uint8Array, x: n
   let count = 0
   for (let index = 0; index < 4; index += 1) {
     if (!reached[index]) continue
-    sum += lightAt(grid, map, cells[index][0], cells[index][1])
+    sum += value(cells[index][0], cells[index][1])
     count += 1
   }
   return sum / count
+}
+
+/** Цвет заливки как вектор с умноженной прозрачностью: так тона смешиваются без ореола. */
+function premultiplied(color: string | null | undefined): [number, number, number, number] {
+  const rgba = color ? parseRgba(color) : null
+  if (!rgba) return [0, 0, 0, 0]
+  const alpha = rgba[3]
+  return [rgba[0] * alpha, rgba[1] * alpha, rgba[2] * alpha, alpha]
 }
 
 /** Световая заливка зоны; `null` означает нейтральный яркий свет. */
@@ -5449,15 +5533,69 @@ export function drawZoneLighting(context: BoardContext2D, scene: BoardScene, til
     }
     return cell.zone
   }
+  const map = scene.map
+  const size = frame.size
+  const links = lightLinksFor(map)
+  const treatmentAt = (x: number, y: number) => {
+    const cell = cellAt(map, x, y)
+    return cell?.revealed ? lights.get(zoneFor(cell)) ?? null : null
+  }
+  const kinds = new Map(map.zones.map((zone) => [zone.id, zone.kind]))
+  const kindAt = (x: number, y: number) => kinds.get(cellAt(map, x, y)?.zone ?? '') ?? ''
+  // Смешиваются только зоны одного рода: край навеса над открытым небом резкий.
+  const blendsWith = (x: number, y: number, cx: number, cy: number) => (
+    passableAt(map, cx, cy) && revealedAt(map, cx, cy) && kindAt(cx, cy) === kindAt(x, y)
+  )
+  // Зоны, сходящиеся без стены (пещера: штрек и тупик, тропа и зал), меняют
+  // тон плавно: углы клетки берут среднее по соседям, связанным светом, и
+  // клетка раскладывается полосами, как тьма в `drawLightShading`. Массив
+  // кладки и скалы в смесь не входит — у стены тон меняется по стене.
+  const steps = size < 12 ? 1 : Math.min(8, Math.max(2, Math.round(size / 6)))
   context.save()
   for (let y = frame.minY; y <= frame.maxY; y += 1) {
     for (let x = frame.minX; x <= frame.maxX; x += 1) {
-      const cell = cellAt(scene.map, x, y)
+      const cell = cellAt(map, x, y)
       if (!cell?.revealed) continue
-      const treatment = lights.get(zoneFor(cell))
-      if (!treatment) continue
-      context.fillStyle = treatment
-      context.fillRect((x - frame.minX) * frame.size, (y - frame.minY) * frame.size, frame.size, frame.size)
+      const treatment = lights.get(zoneFor(cell)) ?? null
+      const left = (x - frame.minX) * size
+      const top = (y - frame.minY) * size
+      let blend = steps > 1 && cell.passable
+      if (blend) {
+        blend = false
+        for (let dy = -1; dy <= 1 && !blend; dy += 1) {
+          for (let dx = -1; dx <= 1; dx += 1) {
+            if ((dx || dy) && blendsWith(x, y, x + dx, y + dy) && softNeighborOpen(map, x, y, dx, dy) && treatmentAt(x + dx, y + dy) !== treatment) { blend = true; break }
+          }
+        }
+      }
+      if (!blend) {
+        if (!treatment) continue
+        context.fillStyle = treatment
+        context.fillRect(left, top, size, size)
+        continue
+      }
+      const own = premultiplied(treatment)
+      const vectorAt = (cx: number, cy: number) => (blendsWith(x, y, cx, cy) ? premultiplied(treatmentAt(cx, cy)) : own)
+      const corners = ([[x, y], [x + 1, y], [x, y + 1], [x + 1, y + 1]] as const).map(([cornerX, cornerY]) => (
+        [0, 1, 2, 3].map((component) => cornerAverage(map, links, x, y, cornerX, cornerY, (cx, cy) => vectorAt(cx, cy)[component]))
+      ))
+      for (let row = 0; row < steps; row += 1) {
+        const y0 = Math.round(top + (row * size) / steps)
+        const y1 = Math.round(top + ((row + 1) * size) / steps)
+        const v = (row + 0.5) / steps
+        for (let column = 0; column < steps; column += 1) {
+          const x0 = Math.round(left + (column * size) / steps)
+          const x1 = Math.round(left + ((column + 1) * size) / steps)
+          const u = (column + 0.5) / steps
+          const mix = [0, 1, 2, 3].map((component) => (
+            (corners[0][component] * (1 - u) + corners[1][component] * u) * (1 - v)
+            + (corners[2][component] * (1 - u) + corners[3][component] * u) * v
+          ))
+          if (mix[3] < 0.004 || x1 <= x0 || y1 <= y0) continue
+          context.fillStyle = `rgba(${Math.round(mix[0] / mix[3])},${Math.round(mix[1] / mix[3])},${Math.round(mix[2] / mix[3])},${Number(mix[3].toFixed(3))})`
+          context.fillRect(x0, y0, x1 - x0, y1 - y0)
+        }
+      }
     }
   }
   context.restore()

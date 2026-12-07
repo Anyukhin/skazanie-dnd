@@ -1888,6 +1888,67 @@ test('огонь в доме и окно не светят на улицу: пя
   assert.equal(context.globalCompositeOperation, 'source-over', 'режим наложения возвращён')
 })
 
+test('край светового пятна круглый: тьма на равном расстоянии от огня одинакова по оси и по диагонали', () => {
+  const map = createTacticalMap({ width: 16, height: 16, locationId: 'round-light', seed: 'round', theme: 'crypt' })
+  addZone(map, { id: 'hall', kind: 'interior', material: 'stone', lightLevel: 'dim' })
+  for (let y = 0; y < 16; y += 1) for (let x = 0; x < 16; x += 1) setCell(map, x, y, { passable: true, revealed: true, material: 'stone', zone: 'hall' })
+  addProp(map, { id: 'brazier', assetId: 'brazier', x: 8.5, y: 8.5, footprint: [{ x: 8, y: 8 }] })
+  const size = 36
+  const context = recordingContext()
+  render.drawLightShading(context, { map: decoded(map), palette: { ...render.DEFAULT_BOARD_PALETTE, lightShadow: '#111827' }, cellSize: size }, { tileX: 0, tileY: 0 })
+  const fills = context.ops.filter((item) => item.op === 'fillRect' && item.value === '#111827')
+  const alphaAt = (px, py) => fills.filter((item) => item.x <= px && px < item.x + item.width && item.y <= py && py < item.y + item.height).at(-1)?.alpha ?? 0
+  const centre = 8.5 * size
+  const reach = 4 * size
+  const axis = alphaAt(centre + reach, centre)
+  const diagonal = alphaAt(centre + reach / Math.SQRT2, centre + reach / Math.SQRT2)
+  // По сетке клеток диагональ на том же расстоянии попадала в другую клетку и
+  // темнела ступенькой; у точного спада разница — только шаг полосы.
+  assert.ok(axis > 0.01, 'на расстоянии четырёх клеток уже есть тень')
+  assert.ok(Math.abs(axis - diagonal) < 0.03, `по оси ${axis}, по диагонали ${diagonal}`)
+})
+
+test('ореол огня обрезан отрезком стены: за торцом стены — клин тени, а не квадраты клеток', () => {
+  const map = createTacticalMap({ width: 8, height: 8, locationId: 'wedge', seed: 'wedge', theme: 'crypt' })
+  for (let y = 0; y < 8; y += 1) for (let x = 0; x < 8; x += 1) setCell(map, x, y, { passable: true, revealed: true, material: 'stone' })
+  // Короткая стена к востоку от огня: ряды 2–3 закрыты, остальные открыты.
+  for (const y of [2, 3]) setEdge(map, 4, y, 5, y, { kind: 'wall', blocksMove: true, blocksSight: true })
+  addProp(map, { id: 'torch', assetId: 'torch_wall', x: 2.5, y: 2.5, footprint: [{ x: 2, y: 2 }] })
+  const context = recordingContext()
+  render.drawLightShading(context, { map: decoded(map), palette: render.DEFAULT_BOARD_PALETTE, cellSize: 20 }, { tileX: 0, tileY: 0 })
+  const clips = context.ops.map((item, index) => [item, index]).filter(([item]) => item.op === 'clip').map(([, index]) => index)
+  assert.ok(clips.length >= 2, 'маска клеток и многоугольник видимости')
+  const polygon = context.ops.slice(clips[0] + 1, clips[1]).filter((item) => item.op === 'moveTo' || item.op === 'lineTo')
+  assert.ok(polygon.length > 8, 'многоугольник видимости из лучей')
+  const offGrid = polygon.filter(({ x, y }) => Math.abs(x / 20 - Math.round(x / 20)) > 0.05 && Math.abs(y / 20 - Math.round(y / 20)) > 0.05)
+  assert.ok(offGrid.length > 0, 'край маски идёт не по линиям сетки')
+  // Точки за стеной (x > 5) лежат в тени: многоугольник туда не заходит
+  // в рядах, закрытых стеной от огня.
+  assert.ok(polygon.every(({ x, y }) => !(x / 20 > 5.05 && y / 20 > 2.6 && y / 20 < 3.4)), 'за стеной в её рядах света нет')
+})
+
+test('тон соседних зон под одной крышей меняется плавно, у стены — резко', () => {
+  const build = (withWall) => {
+    const map = createTacticalMap({ width: 4, height: 1, locationId: 'zones', seed: 'zones', theme: 'cave' })
+    addZone(map, { id: 'gallery', kind: 'interior', material: 'earth', lightLevel: 'dim' })
+    addZone(map, { id: 'deep', kind: 'interior', material: 'earth', lightLevel: 'dark' })
+    for (let x = 0; x < 4; x += 1) setCell(map, x, 0, { passable: true, revealed: true, material: 'earth', zone: x < 2 ? 'gallery' : 'deep' })
+    if (withWall) setEdge(map, 1, 0, 2, 0, { kind: 'wall', blocksMove: true, blocksSight: true })
+    const context = recordingContext()
+    render.drawZoneLighting(context, { map: decoded(map), palette: render.DEFAULT_BOARD_PALETTE, cellSize: 36 }, { tileX: 0, tileY: 0 })
+    return context.ops.filter((item) => item.op === 'fillRect')
+  }
+  const open = build(false)
+  const alphaOf = (value) => Number(String(value).match(/,([\d.]+)\)$/u)[1])
+  const near = open.filter((item) => item.x >= 36 && item.x + item.width <= 108)
+  assert.ok(near.length > 2, 'стык зон раскладывается полосами')
+  const values = [...new Set(near.map((item) => alphaOf(item.value)))].sort((a, b) => a - b)
+  assert.ok(values.length > 3, 'между тусклой и тёмной зоной — промежуточные тона')
+  assert.ok(values[0] >= alphaOf(render.zoneLightTreatment('dim')) - 1e-9 && values.at(-1) <= alphaOf(render.zoneLightTreatment('dark')) + 1e-9)
+  const walled = build(true)
+  assert.equal(walled.length, 4, 'через стену тон не смешивается: по заливке на клетку')
+})
+
 test('стена развалин лежит в осыпи, стена целого дома — ровный массив', () => {
   const build = (theme) => {
     const map = createTacticalMap({ width: 6, height: 3, locationId: 'walls', seed: 'walls', theme })
