@@ -70,7 +70,7 @@ const prefabs = [
   { id: 'store-barrels', role: 'store', label: 'Кладовая с бочками', size: [4, 4], floor: 'flagstone',
     stretch: { x: { at: 2, max: 2 }, y: { at: 2, max: 2 } },
     props: [
-      P('barrel_stack', 0, 0), P('crate_stack', 2, 0), P('keg', 3, 1, { rot: 90 }),
+      P('barrel_stack', 0, 0), P('crate_stack', 2, 0), P('barrel', 3, 1, { rot: 90 }),
       P('pantry_shelf', 0, 2, { rot: 270 }), P('grain_sacks', 2, 3, { rot: 180 }), P('sack', 3, 3, { rot: 180 }),
     ] },
   { id: 'dining-long-table', role: 'dining', uses: ['manor'], label: 'Столовая с длинным столом', size: [8, 5], floor: 'parquet',
@@ -159,7 +159,7 @@ const prefabs = [
     props: [
       P('bread_oven', 0, 0), P('kitchen_stove', 2, 0), P('pantry_shelf', 4, 0),
       P('cauldron', 0, 2, { rot: 270 }), P('prep_table', 2, 2, { id: 'prep' }), P('washtub', 5, 2, { rot: 90 }),
-      P('water_barrel', 0, 4, { rot: 270 }), P('flour_bin', 1, 4, { rot: 180 }), P('spice_crates', 5, 4, { rot: 180 }),
+      P('barrel', 0, 4, { rot: 270 }), P('flour_bin', 1, 4, { rot: 180 }), P('spice_crates', 5, 4, { rot: 180 }),
       P('cutting_board', 2, 2, { on: 'prep' }), P('bowl_stew', 3, 2, { on: 'prep' }), P('cheese_wheel', 3, 2, { on: 'prep' }),
     ] },
   { id: 'bedroom-family', role: 'bedroom', uses: ['dwelling'], label: 'Семейная спальня с колыбелью', size: [5, 4],
@@ -171,7 +171,7 @@ const prefabs = [
   { id: 'store-cellar', role: 'store', uses: ['tavern', 'manor'], label: 'Погреб: бочки и ящики', size: [5, 4], floor: 'flagstone',
     stretch: { x: { at: 4, max: 2 }, y: { at: 2, max: 2 } },
     props: [
-      P('barrel_stack', 0, 0), P('barrel_stack', 2, 0), P('keg', 4, 0),
+      P('barrel_stack', 0, 0), P('barrel_stack', 2, 0), P('keg', 4, 0), P('barrel', 4, 1, { rot: 90 }),
       P('shelf_wall', 4, 2, { rot: 90 }), P('crate_stack', 0, 3, { rot: 180 }), P('sack', 2, 3, { rot: 180 }),
     ] },
   // --- 2026-12-07, подключение к генератору: усадьба, жилой дом, лавка ---------------------------
@@ -344,7 +344,7 @@ const prefabs = [
     props: [
       P('kitchen_stove', 0, 0), P('cauldron', 2, 0), P('cupboard', 4, 0, { rot: 90 }),
       P('table_long', 1, 2, { id: 'table' }), P('stool', 1, 3, { rot: 180 }), P('stool', 3, 3, { rot: 180 }),
-      P('water_barrel', 0, 4, { rot: 270 }), P('firewood_stack', 4, 4, { rot: 90 }),
+      P('barrel', 0, 4, { rot: 270 }), P('firewood_stack', 4, 4, { rot: 90 }),
       P('bowl_stew', 1, 2, { on: 'table' }), P('bread_loaf', 2, 2, { on: 'table' }), P('cutting_board', 3, 2, { on: 'table' }),
     ] },
   { id: 'kitchen-hearth-cottage', role: 'kitchen', uses: ['dwelling', 'shop', 'smithy', 'mill', 'tavern'], label: 'Кухня с очагом и котлом', size: [5, 4], floor: 'flagstone',
@@ -380,7 +380,7 @@ const prefabs = [
     stretch: { x: { at: 2, max: 3 }, y: { at: 2, max: 3 } },
     props: [
       P('pantry_shelf', 0, 0, { rot: 270 }), P('flour_bin', 0, 3, { rot: 270 }), P('sack', 1, 4, { rot: 180 }),
-      P('crate_stack', 4, 0, { rot: 90 }), P('basket', 4, 3, { rot: 90 }), P('keg', 4, 4, { rot: 90 }),
+      P('crate_stack', 4, 0, { rot: 90 }), P('basket', 4, 3, { rot: 90 }), P('barrel', 4, 4, { rot: 90 }),
     ] },
   { id: 'store-root-cellar', role: 'store', uses: ['dwelling', 'mill', 'shop', 'smithy'], label: 'Каморка с припасами', size: [4, 3],
     stretch: { x: { at: 2, max: 3 }, y: { at: 1, max: 3 } },
@@ -502,7 +502,7 @@ const prefabs = [
     stretch: { x: { at: 2, max: 3 }, y: { at: 2, max: 3 } },
     props: [
       P('fireplace', 0, 0), P('cauldron', 2, 0),
-      P('stool', 0, 2, { rot: 270 }), P('table_small', 1, 2, { id: 'table' }), P('water_barrel', 3, 3, { rot: 90 }),
+      P('stool', 0, 2, { rot: 270 }), P('table_small', 1, 2, { id: 'table' }), P('barrel', 3, 3, { rot: 90 }),
       P('cutting_board', 1, 2, { on: 'table' }), P('bread_loaf', 1, 2, { on: 'table' }),
     ] },
   { id: 'kitchen-hearth-long', role: 'kitchen', uses: ['dwelling', 'shop', 'smithy', 'mill', 'tavern'], label: 'Кухня вдоль стены: очаг, разделочный стол', size: [6, 4], floor: 'flagstone',
