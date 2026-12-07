@@ -212,8 +212,8 @@ fn crypt() -> Value {
             // Вход, галерея, оссуарий и тайник обставляет `crypt::dress_crypt`
             // группами по назначению; общая расстановка добавляет лишь мелочь.
             { "density": 4, "extraThemes": ["interior"], "require": [],
-              "prefer": ["cobweb", "urn", "banner", "incense_burner", "statue_plinth", "wall_ivy"],
-              "caps": merge(&[&json!({ "sarcophagus": 0, "grave": 0, "statue": 0, "brazier": 0, "candelabra": 0, "urn": 1, "cobweb": 1, "candle": 0, "incense_burner": 1, "statue_plinth": 1, "wall_ivy": 2 }), interior]) },
+              "prefer": ["cobweb", "urn", "banner", "incense_burner", "wall_ivy"],
+              "caps": merge(&[&json!({ "sarcophagus": 0, "grave": 0, "statue": 0, "brazier": 0, "candelabra": 0, "urn": 1, "cobweb": 1, "candle": 0, "incense_burner": 1, "statue_plinth": 0, "pillar": 0, "crypt_niche": 0, "wall_ivy": 2 }), interior]) },
             { "density": 4, "extraThemes": ["interior", "cave"], "require": ["urn"],
               "prefer": ["urn", "cobweb", "bone_pile", "rubble_heap", "bone_heap", "wall_ivy_corner"],
               "caps": merge(&[&json!({ "crypt_niche": 0, "sarcophagus": 0, "statue": 0, "brazier": 0, "torch_wall": 0, "rubble_heap": 1, "urn": 2, "cobweb": 1, "candle": 0, "candle_rack": 0, "bone_heap": 1, "wall_ivy_corner": 2 }), interior, cave]) },

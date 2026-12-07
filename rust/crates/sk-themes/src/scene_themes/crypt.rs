@@ -73,8 +73,52 @@ fn dress_entrance(dresser: &mut Dresser, map: &mut TacticalMap, zone: &str, gall
             dresser.put(map, "statue", statue, facing((ox, oy)), 1.0, None)?;
         }
     }
-    // Расколотая плита посреди зала, поодаль от отряда: трещина, обломок, щебень.
+    // Колоннада: два ряда колонн парами вдоль длинной оси зала, напротив
+    // каждой пары у стен — ниша, между нишами — урна. Пороги и подходы к ним
+    // свободны.
     let party = dresser.party();
+    let wide = room.wide();
+    let (lo, hi) = if wide { (room.min.0, room.max.0) } else { (room.min.1, room.max.1) };
+    let (clo, chi) = if wide { (room.min.1, room.max.1) } else { (room.min.0, room.max.0) };
+    let span = chi - clo + 1;
+    let inset = ((span - 1) / 4).max(1);
+    let at = |t: i64, c: i64| -> Cell { if wide { (t, c) } else { (c, t) } };
+    let by_door = |dresser: &Dresser, (x, y): Cell| dresser.is_threshold((x, y)) || SIDES.iter().any(|(dx, dy)| dresser.is_threshold((x + dx, y + dy)));
+    let mut rows: Vec<i64> = Vec::new();
+    if span >= 5 {
+        let mut t = lo + 2;
+        while t <= hi - 2 {
+            let pair = [at(t, clo + inset), at(t, chi - inset)];
+            let taken = Dresser::taken(map);
+            if pair.iter().all(|&cell| dresser.open(map, &taken, cell) && !by_door(dresser, cell)) {
+                let mut placed = 0;
+                for cell in pair {
+                    if dresser.put(map, "pillar", cell, 0.0, 1.0, None)? {
+                        placed += 1;
+                    }
+                }
+                if placed > 0 {
+                    rows.push(t);
+                }
+            }
+            t += 2;
+        }
+    }
+    let across: [Cell; 2] = if wide { [(0, -1), (0, 1)] } else { [(-1, 0), (1, 0)] };
+    for (wall, side) in long_walls(map, &room).into_iter().zip(across) {
+        for cell in wall {
+            let t = if wide { cell.0 } else { cell.1 };
+            if by_door(dresser, cell) {
+                continue;
+            }
+            if rows.contains(&t) {
+                dresser.put(map, "crypt_niche", cell, facing(side), 1.0, None)?;
+            } else if rows.contains(&(t - 1)) && random() < 0.7 {
+                dresser.put(map, "urn", cell, 0.0, 0.85 + random() * 0.2, None)?;
+            }
+        }
+    }
+    // Расколотая плита посреди зала, поодаль от отряда: трещина, обломок, щебень.
     let centre = ((room.min.0 + room.max.0) / 2, (room.min.1 + room.max.1) / 2);
     let mut spots: Vec<Cell> = room.cells.iter().copied().filter(|&(x, y)| party.is_none_or(|(px, py)| (px - x).abs().max((py - y).abs()) >= 3)).collect();
     spots.sort_by_key(|&(x, y)| (x - centre.0).abs() + (y - centre.1).abs());
@@ -105,29 +149,15 @@ fn dress_entrance(dresser: &mut Dresser, map: &mut TacticalMap, zone: &str, gall
             break;
         }
     }
-    // Статуи предков вдоль длинных стен через две клетки, у ног — свеча
-    // или урна. Около отряда и у дверей стены пусты.
-    let wide = room.wide();
-    let across: [Cell; 2] = if wide { [(0, -1), (0, 1)] } else { [(-1, 0), (1, 0)] };
-    let start = if wide { room.min.0 } else { room.min.1 };
+    // Свеча у каждой второй ниши колоннады.
     for (wall, side) in long_walls(map, &room).into_iter().zip(across) {
-        let mut placed = 0;
-        for cell in wall {
-            let t = if wide { cell.0 } else { cell.1 };
-            let near_party = party.is_some_and(|(px, py)| (px - cell.0).abs().max((py - cell.1).abs()) <= 2);
-            if placed >= 3 || (t - start) % 3 != 1 || near_party {
-                continue;
-            }
-            if dresser.put(map, "statue", cell, facing(side), 0.95 + random() * 0.1, None)? {
-                placed += 1;
-                let foot = (cell.0 - side.0, cell.1 - side.1);
-                if placed % 2 == 1 {
-                    scatter_near(dresser, map, "candle", &[foot], random)?;
-                }
+        for (index, cell) in wall.into_iter().filter(|cell| rows.contains(&if wide { cell.0 } else { cell.1 })).enumerate() {
+            if index % 2 == 0 {
+                scatter_near(dresser, map, "candle", &[(cell.0 - side.0, cell.1 - side.1)], random)?;
             }
         }
     }
-    cobwebs(dresser, map, &room, 2, random)
+    cobwebs(dresser, map, &room, 3, random)
 }
 
 /// Длинные стены: клетки у каждой из двух длинных стен по порядку вдоль оси.
@@ -186,6 +216,9 @@ fn dress_burial(dresser: &mut Dresser, map: &mut TacticalMap, zone: &str, random
     // Проход по оси шириной в три клетки остаётся свободным.
     dresser.reserve(room.cells.iter().copied().filter(|&(_, y)| (y - axis).abs() <= 1));
     // Саркофаги поперёк прохода: столбцы через клетку, ряды через клетку.
+    // Каждый четвёртый-пятый вскрыт: крышка сдвинута, кости рядом.
+    let mut count = 0;
+    let opened = 3 + (random() * 2.0) as i64;
     for u in [1, 3, 5, 7] {
         let x = entry_x + dir * u;
         for side in [-1, 1] {
@@ -200,15 +233,32 @@ fn dress_burial(dresser: &mut Dresser, map: &mut TacticalMap, zone: &str, random
                     continue;
                 }
                 let rotation = if side < 0 { 90.0 } else { 270.0 };
-                if dresser.put(map, "sarcophagus", (x, top), rotation, 1.0, None)? && random() < 0.45 {
+                let open = count % (opened + 1) == opened - 1;
+                if !dresser.put(map, "sarcophagus", (x, top), rotation, 1.0, if open { Some("open") } else { None })? {
+                    continue;
+                }
+                count += 1;
+                let head = (x + dir, if side < 0 { top } else { top + 1 });
+                if open {
+                    scatter_near(dresser, map, "bone_pile", &[head, (x - dir, top), (x - dir, top + 1)], random)?;
+                } else if random() < 0.45 {
                     // Свеча или кости у изголовья — не у каждого.
-                    let head = (x + dir, if side < 0 { top } else { top + 1 });
                     scatter_near(dresser, map, if random() < 0.6 { "candle" } else { "bone_pile" }, &[head], random)?;
                 }
             }
         }
     }
-    // У торца — статуи по сторонам главного саркофага, свечи у его ног.
+    // Подсвечники вдоль прохода между рядами.
+    for u in [2, 6] {
+        let x = entry_x + dir * u;
+        for side in [-1, 1] {
+            let cell = (x, axis + side * 2);
+            if room.contains(cell) && level(map, cell) {
+                dresser.put(map, "candelabra", cell, 0.0, 1.0, None)?;
+            }
+        }
+    }
+    // У торца — статуи по сторонам главного саркофага.
     let far_x = if east { room.max.0 } else { room.min.0 };
     for sign in [-1, 1] {
         for offset in [2, 3] {
@@ -217,7 +267,51 @@ fn dress_burial(dresser: &mut Dresser, map: &mut TacticalMap, zone: &str, random
             }
         }
     }
+    dress_dais(map, &room, (&xs, axis), east, &level, random)?;
     cobwebs(dresser, map, &room, 2, random)
+}
+
+/// Помост за рядами: алтарь у торцевой стены за главным саркофагом, пара
+/// жаровен по сторонам, у боковых стен — подставки со свечами, урны и ниши.
+fn dress_dais(map: &mut TacticalMap, room: &Room, (xs, axis): (&[i64], i64), east: bool, level: &dyn Fn(&TacticalMap, Cell) -> bool, random: &mut dyn FnMut() -> f64) -> MapResult<()> {
+    let mut dais = Dresser::new(map, "crypt-dais");
+    let near_x = if east { xs.iter().copied().min() } else { xs.iter().copied().max() }.unwrap_or(0);
+    let far_x = if east { room.max.0 } else { room.min.0 };
+    let toward = if east { 1 } else { -1 };
+    let on_dais = |cell: Cell| room.contains(cell) && (cell.0 - near_x) * toward >= -1;
+    // Алтарь у стены за саркофагом, если там есть место; иначе стол подношений.
+    let back = (far_x, axis);
+    let rotation = if east { 270.0 } else { 90.0 };
+    if !dais.put(map, "altar", (back.0, back.1), rotation, 1.0, None)? {
+        dais.put(map, "offering_table", back, rotation, 1.0, None)?;
+    }
+    // Жаровни по сторонам главного саркофага.
+    for sign in [-1, 1] {
+        for x in [near_x - toward, near_x] {
+            if on_dais((x, axis + sign * 2)) && dais.put(map, "brazier", (x, axis + sign * 2), 0.0, 1.0, None)? {
+                break;
+            }
+        }
+    }
+    // Боковые стены помоста.
+    let sides: Vec<(Cell, Cell)> = room
+        .rim(map)
+        .into_iter()
+        .filter(|&(cell, side)| on_dais(cell) && side.0 == 0 && !level(map, cell))
+        .collect();
+    for (index, &(cell, side)) in sides.iter().enumerate() {
+        let asset = match index % 3 {
+            0 => "crypt_niche",
+            1 => "urn",
+            _ => "candle",
+        };
+        if asset == "candle" {
+            scatter_near(&mut dais, map, asset, &[cell], random)?;
+        } else {
+            dais.put(map, asset, cell, facing(side), 0.9 + random() * 0.15, None)?;
+        }
+    }
+    Ok(())
 }
 
 fn dress_ossuary(dresser: &mut Dresser, map: &mut TacticalMap, zone: &str, random: &mut dyn FnMut() -> f64) -> MapResult<()> {
