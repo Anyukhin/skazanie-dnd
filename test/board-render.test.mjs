@@ -1949,6 +1949,58 @@ test('тон соседних зон под одной крышей меняет
   assert.equal(walled.length, 4, 'через стену тон не смешивается: по заливке на клетку')
 })
 
+test('дом кладёт на двор плотную тень к юго-востоку, в дом тень не заходит', () => {
+  const map = createTacticalMap({ width: 8, height: 8, locationId: 'cast', seed: 'cast', theme: 'village' })
+  addZone(map, { id: 'house', kind: 'interior', material: 'wood', lightLevel: 'dim' })
+  addZone(map, { id: 'yard', kind: 'exterior', material: 'grass', lightLevel: 'bright' })
+  for (let y = 0; y < 8; y += 1) {
+    for (let x = 0; x < 8; x += 1) {
+      const inside = x >= 2 && x <= 4 && y >= 2 && y <= 4
+      setCell(map, x, y, { passable: true, revealed: true, material: inside ? 'wood' : 'grass', zone: inside ? 'house' : 'yard' })
+    }
+  }
+  for (let i = 2; i <= 4; i += 1) {
+    setEdge(map, 1, i, 2, i, { kind: 'wall', blocksMove: true, blocksSight: true })
+    setEdge(map, 4, i, 5, i, { kind: 'wall', blocksMove: true, blocksSight: true })
+    setEdge(map, i, 1, i, 2, { kind: 'wall', blocksMove: true, blocksSight: true })
+    setEdge(map, i, 4, i, 5, { kind: 'wall', blocksMove: true, blocksSight: true })
+  }
+  const size = 20
+  const context = recordingContext()
+  render.drawFloorTiles(context, { map: decoded(map), palette: render.DEFAULT_BOARD_PALETTE, cellSize: size }, { tileX: 0, tileY: 0 })
+  const clip = context.ops.findIndex((item) => item.op === 'clip')
+  assert.notEqual(clip, -1, 'тень ложится в маске двора')
+  const start = context.ops.slice(0, clip).map((item) => item.op).lastIndexOf('beginPath')
+  const mask = context.ops.slice(start, clip).filter((item) => item.op === 'rect').map(({ x, y }) => [x / size, y / size])
+  assert.equal(mask.some(([x, y]) => x >= 2 && x <= 4 && y >= 2 && y <= 4), false, 'в дом тень не ложится')
+  const layers = context.ops.slice(clip).filter((item) => item.op === 'fill')
+  assert.equal(layers.length, render.EXTERIOR_CAST_SHADOW.layers, 'тень собрана слоями, гаснет к концу')
+  const shadowRects = context.ops.slice(clip).filter((item) => item.op === 'rect')
+  const [dx, dy] = render.EXTERIOR_CAST_SHADOW.direction
+  assert.ok(dx > 0 && dy > 0, 'свет с северо-запада, тень — к юго-востоку')
+  const farthest = Math.max(...shadowRects.map(({ y, height }) => (y + height) / size))
+  assert.ok(Math.abs(farthest - (5 + dy * render.EXTERIOR_CAST_SHADOW.building)) < 1e-6, 'длина тени — по высоте дома')
+  const near = 1 - (1 - render.EXTERIOR_CAST_SHADOW.layerAlpha) ** render.EXTERIOR_CAST_SHADOW.layers
+  assert.ok(near > 0.5, `у стены тень плотная: ${near}`)
+})
+
+test('предмет двора отбрасывает тень длиннее, чем в комнате', () => {
+  const reachFor = (kind) => {
+    const map = createTacticalMap({ width: 4, height: 4, locationId: 'prop-cast', seed: kind })
+    addZone(map, { id: 'area', kind, material: 'grass' })
+    for (let y = 0; y < 4; y += 1) for (let x = 0; x < 4; x += 1) setCell(map, x, y, { passable: true, revealed: true, material: 'grass', zone: 'area' })
+    addProp(map, { id: 'prop-crate', assetId: 'crate', x: 1.5, y: 1.5, footprint: [{ x: 1, y: 1 }], blocksMove: true })
+    const atlas = stubAtlas({ crate: { x: 0, y: 0, w: 96, h: 96 } })
+    const context = paintingContext()
+    render.drawProps(context, { map: decoded(map), palette: render.DEFAULT_BOARD_PALETTE, cellSize: 40, propAtlas: atlas }, { tileX: 0, tileY: 0 })
+    return context.ops.find((item) => item.op === 'drawImage').shadow.y
+  }
+  const outdoor = reachFor('exterior')
+  const indoor = reachFor('interior')
+  assert.ok(outdoor > indoor * 1.3, `во дворе ${outdoor}, в комнате ${indoor}`)
+  assert.ok(outdoor <= 40 * render.PROP_OUTDOOR_SHADOW.cap + 1e-9)
+})
+
 test('стена развалин лежит в осыпи, стена целого дома — ровный массив', () => {
   const build = (theme) => {
     const map = createTacticalMap({ width: 6, height: 3, locationId: 'walls', seed: 'walls', theme })

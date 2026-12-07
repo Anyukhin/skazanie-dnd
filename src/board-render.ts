@@ -1519,6 +1519,7 @@ export function drawFloorTiles(context: BoardContext2D, scene: BoardScene, tile:
     drawSoftGround(context, scene, frame)
     drawSoftShores(context, scene, frame)
     drawRockRelief(context, scene, frame)
+    drawExteriorCastShadows(context, scene, frame)
   }
 }
 
@@ -4871,6 +4872,7 @@ export function drawProps(context: BoardContext2D, scene: BoardScene, tile: Boar
     // Тень холста повторяет силуэт рисунка, а не овал под ним. Её смещение не
     // зависит от поворота контекста — тень и так падает к юго-востоку.
     const silhouette = raster && !drawing.flat && !painted && typeof context.shadowBlur === 'number'
+    const outdoor = zoneOfCell(scene.map, cellAt(scene.map, Math.floor(prop.x), Math.floor(prop.y)))?.kind === 'exterior'
     if (standing && raster && !silhouette) {
       const box = modelPreview ? modelBox : placement.box
       const quarter = Math.round((((prop.rotation % 360) + 360) % 360) / 90) % 2 === 1
@@ -4894,11 +4896,11 @@ export function drawProps(context: BoardContext2D, scene: BoardScene, tile: Boar
       const turn = modelEntry ? propModelFrontTurn(modelEntry.key) : 0
       if (turn) context.rotate(-turn * Math.PI / 180)
       const paint = () => drawStamp(context, modelBox, previewTexture, modelPreview)
-      if (silhouette) drawWithPropShade(context, modelBox, frame.size, castsPropShadow(prop), paint)
+      if (silhouette) drawWithPropShade(context, modelBox, frame.size, castsPropShadow(prop), paint, outdoor)
       else paint()
     } else if (stamp && stampAtlas) {
       const paint = () => drawStamp(context, placement.box, stampAtlas.texture, stamp)
-      if (silhouette) drawWithPropShade(context, placement.box, frame.size, castsPropShadow(prop), paint)
+      if (silhouette) drawWithPropShade(context, placement.box, frame.size, castsPropShadow(prop), paint, outdoor)
       else paint()
     } else if (level === 'full') drawing.paint(context, placement.box, scene.palette)
     else if (level === 'simple') drawSilhouette(context, placement.box, scene.palette, drawing)
@@ -4915,7 +4917,7 @@ export function drawProps(context: BoardContext2D, scene: BoardScene, tile: Boar
  * Как далеко за охват рисунка уходит его тень с размытием, в клетках. Входит
  * в отбор предметов тайла (`propsInTile`).
  */
-export const PROP_SHADOW_REACH_CELLS = 0.45
+export const PROP_SHADOW_REACH_CELLS = 0.7
 export const PROP_SHADOW_COLOR = 'rgba(16,11,6,0.5)'
 export const PROP_OUTLINE_COLOR = 'rgba(18,12,7,0.92)'
 
@@ -4930,12 +4932,18 @@ function castsPropShadow(prop: TacticalProp) {
  * Рисунок кладётся дважды: сначала с тенью, сдвинутой к юго-востоку тем
  * дальше, чем крупнее предмет (крона дерева нависает, кружка — нет), затем с
  * узкой тёмной тенью без сдвига — она и есть контур. Тайл запекается один раз,
- * поэтому двойная отрисовка на кадр не влияет.
+ * поэтому двойная отрисовка на кадр не влияет. Под открытым небом тень длиннее и
+ * плотнее (пятый круг): крона и телега во дворе кладут на траву пятно, как на
+ * нарисованной карте, а в комнате свет рассеянный.
  */
-function drawWithPropShade(context: BoardContext2D, box: PropBox, size: number, casts: boolean, paint: () => void) {
+export const PROP_OUTDOOR_SHADOW = { cap: 0.5, base: 0.06, perExtent: 0.42 } as const
+
+function drawWithPropShade(context: BoardContext2D, box: PropBox, size: number, casts: boolean, paint: () => void, outdoor = false) {
   if (casts) {
     const extent = Math.min(box.hw, box.hh)
-    const reach = Math.min(size * 0.3, size * 0.05 + extent * 0.24)
+    const reach = outdoor
+      ? Math.min(size * PROP_OUTDOOR_SHADOW.cap, size * PROP_OUTDOOR_SHADOW.base + extent * PROP_OUTDOOR_SHADOW.perExtent)
+      : Math.min(size * 0.3, size * 0.05 + extent * 0.24)
     context.shadowColor = PROP_SHADOW_COLOR
     context.shadowBlur = Math.max(2, size * 0.12)
     context.shadowOffsetX = reach * 0.8
@@ -5154,13 +5162,18 @@ function drawSoftWallShadows(context: BoardContext2D, scene: BoardScene, frame: 
   const map = scene.map
   const cave = CAVE_THEME.test(map.theme)
   context.globalAlpha = 1
+  const outside = (x: number, y: number) => zoneOfCell(map, cellAt(map, x, y))?.kind === 'exterior'
+  // Снаружи падающую тень стен и кладки рисует `drawExteriorCastShadows`
+  // (слой пола) целым силуэтом постройки; полоса здесь её бы удвоила.
+  const castOutside = exteriorShadowsActive(map)
   // Клетка `(x, y)` получает полосу у стороны `side`; западная и северная
   // стороны клетки смотрят на стену, что стоит к северо-западу, — это и есть
   // падающая тень.
-  const band = (x: number, y: number, side: 'n' | 's' | 'w' | 'e', inset = 0) => {
+  const band = (x: number, y: number, side: 'n' | 's' | 'w' | 'e', inset = 0, masonry = true) => {
     if (x < frame.minX || x > frame.maxX || y < frame.minY || y > frame.maxY) return
     if (!revealedAt(map, x, y) || !passableAt(map, x, y)) return
     const cast = side === 'w' || side === 'n'
+    if (cast && masonry && castOutside && outside(x, y)) return
     drawShadowBand(
       context, color, (x - frame.minX) * size, (y - frame.minY) * size, size, side,
       cast ? WALL_CAST_SHADOW_CELLS : WALL_AO_CELLS, cast ? WALL_CAST_SHADOW_ALPHA : WALL_AO_ALPHA, inset,
@@ -5193,10 +5206,112 @@ function drawSoftWallShadows(context: BoardContext2D, scene: BoardScene, frame: 
         const edge = edgeBetween(map, x, y, x + dx, y + dy)
         if (edge?.kind === 'wall') continue
         if ((!edge || edge.kind === 'none') && isNaturalRockContact(map, other, cellAt(map, x, y), cave)) continue
-        band(x, y, side)
+        band(x, y, side, 0, exteriorCaster(map, other) !== null)
       }
     }
   }
+}
+
+/**
+ * Падающая тень построек на землю под открытым небом (пятый круг, образцы
+ * «разрушенная крепость» и деревни): дом, кладка развалин и садовая стена
+ * кладут на траву плотную тень к юго-востоку — туда же, куда падают тени
+ * предметов. Силуэт — клетки постройки, сдвинутые по направлению света
+ * несколькими слоями: у стены тень плотная и к концу мягко гаснет. Ложится
+ * только на клетки двора, слоем пола — под предметами, у которых своя тень;
+ * внутри помещений — прежние полосы у стен.
+ */
+export const EXTERIOR_CAST_SHADOW = {
+  direction: [0.62, 0.78] as const,
+  /** Длина тени в клетках: дом с крышей, кладка, стена развалин и ограда по ребру. */
+  building: 1.5,
+  masonry: 1.8,
+  ruin: 1.6,
+  wall: 0.7,
+  layers: 8,
+  /** Плотность одного слоя: у стены их сходится до восьми. */
+  layerAlpha: 0.11,
+} as const
+
+/** Длина тени клетки-постройки или `null`, если клетка тени не отбрасывает. */
+function exteriorCaster(map: TacticalMap, cell: TacticalCell | null): number | null {
+  if (!cell?.revealed) return null
+  const zone = zoneOfCell(map, cell)
+  if (zone?.kind === 'interior' && cell.surface !== 'water') return EXTERIOR_CAST_SHADOW.building
+  if (isRockMass(cell) && (!isNaturalRockMass(map, cell) || ruinWallContext(map, cell))) return EXTERIOR_CAST_SHADOW.masonry
+  return null
+}
+
+function exteriorShadowsActive(map: TacticalMap) {
+  return map.zones.some((zone) => zone.kind === 'exterior')
+}
+
+function drawExteriorCastShadows(context: BoardContext2D, scene: BoardScene, frame: TileFrame) {
+  const { map } = scene
+  const size = frame.size
+  if (!exteriorShadowsActive(map)) return
+  const receives = (x: number, y: number) => {
+    const cell = cellAt(map, x, y)
+    return Boolean(cell?.revealed && cell.passable && zoneOfCell(map, cell)?.kind === 'exterior')
+  }
+  const { building, masonry, ruin, wall } = EXTERIOR_CAST_SHADOW
+  const pad = Math.ceil(Math.max(building, masonry, ruin, wall)) + 1
+  const casters: Array<readonly [x: number, y: number, w: number, h: number, length: number]> = []
+  for (let y = frame.minY - pad; y <= frame.maxY; y += 1) {
+    for (let x = frame.minX - pad; x <= frame.maxX; x += 1) {
+      const length = exteriorCaster(map, cellAt(map, x, y))
+      if (length !== null) casters.push([x, y, 1, 1, length])
+    }
+  }
+  for (const edge of edgeList(map)) {
+    if (edge.kind !== 'wall') continue
+    if (edge.x < frame.minX - pad || edge.x > frame.maxX || edge.y < frame.minY - pad || edge.y > frame.maxY) continue
+    const neighbor = edgeNeighbor(edge)
+    if (!receives(edge.x, edge.y) && !receives(neighbor.x, neighbor.y)) continue
+    const first = cellAt(map, edge.x, edge.y)
+    const second = cellAt(map, neighbor.x, neighbor.y)
+    if (exteriorCaster(map, first) !== null || exteriorCaster(map, second) !== null) continue
+    // Толщина — как у нарисованного массива стены; развалины выше садовой ограды.
+    const ruin = ruinWallContext(map, wallSideCell(map, first, second))
+    const thickness = ruin ? RUIN_WALL_MASS.full : BUILT_WALL_MASS.full
+    const length = ruin ? EXTERIOR_CAST_SHADOW.ruin : EXTERIOR_CAST_SHADOW.wall
+    casters.push(edge.dir === 'e'
+      ? [edge.x + 1 - thickness / 2, edge.y, thickness, 1, length]
+      : [edge.x, edge.y + 1 - thickness / 2, 1, thickness, length])
+  }
+  if (!casters.length) return
+  context.save()
+  context.beginPath()
+  let receivers = 0
+  for (let y = frame.minY; y <= frame.maxY; y += 1) {
+    for (let x = frame.minX; x <= frame.maxX; x += 1) {
+      if (!receives(x, y)) continue
+      context.rect((x - frame.minX) * size, (y - frame.minY) * size, size, size)
+      receivers += 1
+    }
+  }
+  if (!receivers) {
+    context.restore()
+    return
+  }
+  context.clip()
+  context.fillStyle = scene.palette.lightShadow
+  const [dx, dy] = EXTERIOR_CAST_SHADOW.direction
+  const { layers, layerAlpha } = EXTERIOR_CAST_SHADOW
+  // Слои сдвинуты на долю длины: ближе к стене их перекрывается больше, и
+  // тень гаснет к концу без ступеньки.
+  context.globalAlpha = layerAlpha
+  for (let layer = 1; layer <= layers; layer += 1) {
+    const share = layer / layers
+    context.beginPath()
+    for (const [cx, cy, w, h, length] of casters) {
+      context.rect((cx + dx * length * share - frame.minX) * size, (cy + dy * length * share - frame.minY) * size, w * size, h * size)
+    }
+    context.fill()
+  }
+  context.globalAlpha = 1
+  context.restore()
+  return
 }
 
 /**
