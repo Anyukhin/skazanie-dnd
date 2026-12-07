@@ -42,6 +42,7 @@ import { propModelFor } from './prop-model-catalog'
 import { loadGraphicsStylePack, peekGraphicsStylePack, type GraphicsStylePack } from './board3d-style'
 import { buildStyledEdges, createPortalWedgeGeometry, doorState, edgeCenter, edgeFloorHeight, edgeSideCell, edgeVisible, libraryPortalBlocks, libraryPortalContext, libraryPortalMetrics, packHasWallLooks, structuralEdgeRolesForMap, wallEdgeEndpoints, wallEndpointKey, type StyledEdges } from './board3d-walls'
 import { buildStyledFloors, buildStyledTerrainSides, floorKeyForCell } from './board3d-floor-tiles'
+import { createGroundBlend } from './board3d-ground-blend'
 import type { FloorReliefLevel } from './board3d-floor-relief'
 import { structuralLoadProps, structuralTemplate, type StructuralRole } from './board3d-structural'
 
@@ -1204,7 +1205,10 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
   let structuralAssets: PropModelAssets | null = null
   let rocks = createRockClusters(map, landscapeDetail, BOARD3D_WALL_HEIGHT, null, { skipMasonry: packHasWallLooks(initialPack) })
   if (rocks.group.children.length) group.add(rocks.group)
-  const grass = createGrassTufts(map, visiblePropsOnBoard(map), landscapeDetail, options.grassStyle ?? 'tufts')
+  // Граница травы — поле, общее для пола стиля и травинок; без пакета стиля
+  // пол остаётся по клеткам, и травинки тоже.
+  const groundBlend = options.graphicsStyle !== false && landscapeDetail !== 'minimal' ? createGroundBlend(map, (cell) => floorKeyForCell(map, cell)) : null
+  const grass = createGrassTufts(map, visiblePropsOnBoard(map), landscapeDetail, options.grassStyle ?? 'tufts', groundBlend)
   if (grass) group.add(grass.group)
   let bridges = createBridgeRails(map, null, structuralAssets)
   if (bridges) group.add(bridges.group)
@@ -1539,6 +1543,7 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
       parallax: options.floorParallax !== false,
       loadTexture: (url, onLoad) => loader.load(url, (texture) => { onLoad?.(texture); if (!disposed) options.onReady?.() }),
       relief: landscapeDetail === 'minimal' ? null : options.floorRelief ?? null,
+      blend: groundBlend,
       onRelief: (key, geometry) => {
         // Травинки получают ту же сетку высот, что и PBR-пол. Это пересаживает
         // корни в впадины без второго плоского слоя поверх рельефа.

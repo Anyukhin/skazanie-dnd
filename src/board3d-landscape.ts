@@ -1183,7 +1183,10 @@ function grassSurfaceSampler(geometry: THREE.BufferGeometry): GrassSurfaceSample
   }
 }
 
-export function createGrassTufts(map: TacticalMap, props: readonly TacticalProp[], detail: LandscapeDetail, style: GrassTuftStyle = 'tufts'): LandscapeInstances | null {
+/** Поле границы травы (`board3d-ground-blend`): травинки растут по нему, а не по клеткам. */
+export type GrassBlendField = { touched(x: number, y: number): boolean; grassAt(px: number, pz: number): number }
+
+export function createGrassTufts(map: TacticalMap, props: readonly TacticalProp[], detail: LandscapeDetail, style: GrassTuftStyle = 'tufts', blend: GrassBlendField | null = null): LandscapeInstances | null {
   if (detail === 'minimal') return null
   const occupied = new Set<string>()
   for (const prop of props) {
@@ -1204,6 +1207,8 @@ export function createGrassTufts(map: TacticalMap, props: readonly TacticalProp[
   const grassY = (x: number, y: number) => terrainHeightAt(map, x, y)
     + (style === 'carpet' ? TILE_JITTER + .004 : tileLift(x, y) + .004)
   const place = (x: number, y: number, px: number, pz: number, scale: number, salt: number) => {
+    // Мягкая кромка: там, где на клетку травы зашла земля, травинок нет.
+    if (blend) { const share = blend.grassAt(px, pz); if (share >= 0 && share < .5) return }
     const n = (value: number) => cellNoise(x, y, salt + value)
     object.position.set(px, grassY(x, y), pz)
     object.rotation.set(0, n(3) * Math.PI * 2, 0)
@@ -1260,6 +1265,17 @@ export function createGrassTufts(map: TacticalMap, props: readonly TacticalProp[
         object.updateMatrix()
         flowers.push({ matrix: object.matrix.clone(), color })
       }
+    }
+  }
+  // Язык травы на соседнем покрытии: ковёр продолжается до мягкой кромки.
+  if (blend) for (let y = 0; y < map.height; y += 1) for (let x = 0; x < map.width; x += 1) {
+    if (lawn(x, y) || occupied.has(`${x},${y}`) || !blend.touched(x, y)) continue
+    const side = style === 'carpet' ? (detail === 'full' ? 4 : 3) : 2
+    for (let row = 0; row < side; row += 1) for (let column = 0; column < side; column += 1) {
+      const index = row * side + column
+      const n = (salt: number) => cellNoise(x, y, 500 + salt + index * 13)
+      const px = x + (column + .15 + n(1) * .7) / side, pz = y + (row + .15 + n(2) * .7) / side
+      if (blend.grassAt(px, pz) > .58) place(x, y, px, pz, .46 + n(4) * .28, 500 + index * 13)
     }
   }
   if (!tufts.length) return null

@@ -6,6 +6,7 @@ import { BOARD3D_FLOOR_RELIEF, heightSamplerFromTexture, reliefSubdivisions, typ
 import type { GraphicsStylePack, StyleFloor } from './board3d-style'
 import { cellAt } from './tactical-map-client'
 import { createTurfTexture } from './board3d-turf'
+import { createGroundFringeGeometry, type GroundBlend } from './board3d-ground-blend'
 import type { TacticalCell, TacticalMap } from './types'
 
 /**
@@ -234,7 +235,7 @@ export function buildStyledTerrainSides(map: TacticalMap, pack: GraphicsStylePac
  * высот покрытия, его сетка пересобирается с опущенными швами и впадинами, и
  * вызывается `onRelief`. До того пол плоский, как прежде.
  */
-export function buildStyledFloors(map: TacticalMap, pack: GraphicsStylePack, { parallax, loadTexture, relief = null, onRelief }: { parallax: boolean; loadTexture: StyledFloorTextureLoader; relief?: FloorReliefLevel | null; onRelief?: (key: string, geometry: THREE.BufferGeometry) => void }) {
+export function buildStyledFloors(map: TacticalMap, pack: GraphicsStylePack, { parallax, loadTexture, relief = null, onRelief, blend = null }: { parallax: boolean; loadTexture: StyledFloorTextureLoader; relief?: FloorReliefLevel | null; onRelief?: (key: string, geometry: THREE.BufferGeometry) => void; blend?: GroundBlend | null }) {
   const group = new THREE.Group()
   group.name = 'styled-floors'
   const keys = new Set<string>()
@@ -288,6 +289,20 @@ export function buildStyledFloors(map: TacticalMap, pack: GraphicsStylePack, { p
     mesh.castShadow = Boolean(level)
     group.add(mesh)
     for (const item of [geometry, material, ...Object.values(textures)]) owned.add(item)
+    // Мягкая кромка покрытия поверх соседних клеток: граница травы идёт
+    // волной, а не по сторонам клеток (`board3d-ground-blend`).
+    const fringe = blend ? createGroundFringeGeometry(map, blend, { key, uvCells: floor.cells }) : null
+    if (fringe) {
+      const fringeMaterial = createStyledFloorMaterial(floor, textures, { parallax: false, turf })
+      fringeMaterial.polygonOffsetFactor = -2
+      fringeMaterial.polygonOffsetUnits = -8
+      const edge = new THREE.Mesh(fringe, fringeMaterial)
+      edge.name = `styled-floor-fringe:${key}`
+      edge.receiveShadow = true
+      group.add(edge)
+      owned.add(fringe)
+      owned.add(fringeMaterial)
+    }
   }
   return { group, keys: [...keys].sort(), dispose() { disposed = true; for (const item of owned) item.dispose(); owned.clear() } }
 }
