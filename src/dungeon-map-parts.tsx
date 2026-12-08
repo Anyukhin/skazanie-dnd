@@ -642,13 +642,6 @@ export const castableOutOfCombat = (spell: { kind?: string } | null | undefined)
  * не проверена, «!» — нужно решение правил. Полная формулировка остаётся в
  * подсказке: в строке с названием на неё нет места, а знак виден сразу.
  */
-export function supportMark(status: string) {
-  if (status === 'partial') return '½'
-  if (status === 'heuristic') return '?'
-  if (status === 'ruling-only') return '!'
-  return null
-}
-
 export function DetailHeader({ title, description, meta }: { title: string; description?: string; meta?: React.ReactNode }) {
   return <>
     <div className="detail-head"><strong>{title}</strong>{meta ? <div className="detail-meta">{meta}</div> : null}</div>

@@ -568,7 +568,7 @@ const MECHANICS_SUPPORT: Record<MechanicsSupport, {
   },
   partial: {
     label: 'Частичная механика',
-    shortLabel: 'ЧАСТИЧНО',
+    shortLabel: 'ОГОВОРКА',
     explanation: 'Сервер исполняет только безопасную часть эффекта; отдельные исключения ещё не поддерживаются.',
     blocked: false,
   },
@@ -586,13 +586,45 @@ const MECHANICS_SUPPORT: Record<MechanicsSupport, {
   },
 }
 
+/** Примечания, которые сервер подставляет сам, когда у карточки нет своего:
+ *  они ничего не говорят о конкретной карточке. Сверяются с константами
+ *  `sk-combat-content` тестом. */
+export const GENERIC_SUPPORT_NOTES = [
+  'Сервер исполняет формализованную часть карточки; полный набор исключений и взаимодействий ещё не подтверждён.',
+  'Сервер исполняет только формализованную часть способности; остальные свойства пока представлены маркером.',
+] as const
+
+const WORKING_PARTIAL = {
+  label: 'Исполняется сервером',
+  explanation: 'Основной эффект исполняет сервер: попадание, спасбросок, урон, состояние и срок. Известных оговорок у карточки нет; редкие взаимодействия с другими эффектами могут отличаться от книги.',
+}
+
+/**
+ * Как показать статус механики игроку.
+ *
+ * «Частично» у сервера значит две разные вещи: «карточка исполняется, полная
+ * приёмка не проведена» (примечание общее) и «известно, что именно не
+ * исполняется» (примечание своё). Первая не метится вовсе — метка на каждой
+ * плитке ничего не сообщала и прятала вторую; вторая получает «ОГОВОРКА» и
+ * свой текст. `badge` — надпись на плитке, `mark` — значок в шапке
+ * подробностей; `null` — показывать нечего.
+ */
 export function mechanicsSupportPresentation(support?: MechanicsSupport, supportNote?: string) {
   const status = support && support in MECHANICS_SUPPORT ? support : 'ruling-only'
   const presentation = MECHANICS_SUPPORT[status]
+  const note = supportNote?.trim() ?? ''
+  const caveat = status === 'partial' && note !== '' && !(GENERIC_SUPPORT_NOTES as readonly string[]).includes(note)
+  if (status === 'partial' && !caveat) {
+    return { status, ...presentation, ...WORKING_PARTIAL, shortLabel: 'ИСПОЛНЯЕТСЯ', caveat: false, badge: null, mark: null }
+  }
   return {
     status,
     ...presentation,
+    ...(caveat ? { label: 'Есть оговорка', shortLabel: 'ОГОВОРКА' } : {}),
     explanation: supportNote || presentation.explanation,
+    caveat,
+    badge: status === 'verified' ? null : caveat ? 'ОГОВОРКА' : presentation.shortLabel,
+    mark: status === 'verified' ? null : caveat ? 'i' : status === 'heuristic' ? '?' : '!',
   }
 }
 

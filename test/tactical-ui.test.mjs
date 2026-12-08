@@ -594,6 +594,9 @@ test('поддержка механики честно блокирует эвр
     shortLabel: 'ПРОВЕРЕНО',
     explanation: 'Эффект сверён с источником, исполняется сервером и покрыт проверками.',
     blocked: false,
+    caveat: false,
+    badge: null,
+    mark: null,
   })
   assert.equal(tacticalUi.mechanicsSupportPresentation('partial').blocked, false)
   assert.equal(tacticalUi.mechanicsSupportPresentation('heuristic').blocked, true)
@@ -820,4 +823,29 @@ test('«Горит» от горящей травы: подпись, дейст�
   assert.equal(tacticalUi.conditionPresentation({ id: 'ablaze', duration: 'rounds:1' }).duration, 'догорает')
   assert.equal(tacticalUi.conditionIconUrl('ablaze'), '/assets/ui/action-icons/extinguish-self.png')
   assert.equal(tacticalUi.tokenConditionGlyph('ablaze', entered.label), '♨')
+})
+
+test('«частично» без своей оговорки не метится, со своей — показывает её текст', async () => {
+  const { readFile } = await import('node:fs/promises')
+  // Общие примечания сервер подставляет сам: клиент узнаёт их дословно.
+  const rust = (await readFile(new URL('../rust/crates/sk-combat-content/src/combat_spells.rs', import.meta.url), 'utf8'))
+    + (await readFile(new URL('../rust/crates/sk-combat-content/src/combat_actions.rs', import.meta.url), 'utf8'))
+  for (const note of tacticalUi.GENERIC_SUPPORT_NOTES) assert.ok(rust.includes(`"${note}"`), `нет в сервере: ${note}`)
+  for (const note of [undefined, '', ...tacticalUi.GENERIC_SUPPORT_NOTES]) {
+    const quiet = tacticalUi.mechanicsSupportPresentation('partial', note)
+    assert.equal(quiet.badge, null)
+    assert.equal(quiet.mark, null)
+    assert.equal(quiet.blocked, false)
+    assert.equal(quiet.label, 'Исполняется сервером')
+    assert.doesNotMatch(quiet.explanation, /формализованную/u)
+  }
+  const caveat = tacticalUi.mechanicsSupportPresentation('partial', 'Повтор касания действием не исполняется.')
+  assert.equal(caveat.badge, 'ОГОВОРКА')
+  assert.equal(caveat.mark, 'i')
+  assert.equal(caveat.explanation, 'Повтор касания действием не исполняется.')
+  assert.equal(caveat.blocked, false)
+  // Закрытые карточки по-прежнему метятся громко и остаются закрытыми.
+  assert.equal(tacticalUi.mechanicsSupportPresentation('ruling-only').badge, 'НУЖНО РЕШЕНИЕ')
+  assert.equal(tacticalUi.mechanicsSupportPresentation('heuristic').badge, 'НЕ ПРОВЕРЕНО')
+  assert.equal(tacticalUi.mechanicsSupportPresentation('verified', 'D&D 2014: подсказка.').badge, null)
 })

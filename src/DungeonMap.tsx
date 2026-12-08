@@ -214,7 +214,6 @@ import {
   SpellComponentsLine,
   spellKind,
   spellRange,
-  supportMark,
   targetPopoverStyle,
   TILE_LOCK_KEY,
   TILE_ORDER_KEY,
@@ -749,6 +748,13 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
   /* Какая ситуативная панель раскрыта поверх ленты; чипы — в одной строке. */
   const [openSituational, setOpenSituational] = useState<string | null>(null)
   const [npcGroupOpen, setNpcGroupOpen] = useState(false)
+  // «Кто в сцене» по умолчанию — полоска портретов: список в пять строк
+  // оставлял рассказу ведущего восемь строк на экране 1080p.
+  const [sceneWhoOpen, setSceneWhoOpen] = useState(() => window.localStorage.getItem('skazanie-scene-who-v1') === 'open')
+  const toggleSceneWho = () => setSceneWhoOpen((open) => {
+    window.localStorage.setItem('skazanie-scene-who-v1', open ? 'compact' : 'open')
+    return !open
+  })
   const { columns: cellColumns, rows: cellRows } = mapGridDimensions(state.scene.cells)
   // Канон сцены — `scene.map`; старая проекция без него собирается из клеток.
   const boardMapContent = sceneMapContentSignature(state.scene)
@@ -3439,12 +3445,12 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
         <SpellComponentsLine spell={spell} compact />
         {pool && <em>{Number(pool.current ?? 0)}/{Number(pool.max ?? 0)}</em>}
         {componentAvailability.blocked && <i id={componentReasonId} className="spell-component-lock" title={componentReason ?? 'Недоступно: нужные компоненты недоступны'} aria-label={componentReason ?? 'Недоступно: нужные компоненты недоступны'}><Lock size={11} aria-hidden="true" /></i>}
-        {support.status !== 'verified' && <i className={`mechanics-support-badge support-${support.status}`}>{support.shortLabel}</i>}
+        {support.badge && <i className={`mechanics-support-badge support-${support.status}`}>{support.badge}</i>}
         <i className={`action-cost ${actionType}`}>{actionType === 'bonus_action' ? 'бонус' : actionType === 'reaction' ? 'реакция' : actionType === 'long_cast' ? 'вне боя' : 'действие'}</i>
       </button>,
     })
   })
-  if (activeDeck === 'common' || activeDeck === 'class' || activeDeck === 'all') combatActions.filter((action) => (activeDeck === 'all' ? action.category === 'common' || action.category === 'class' : action.category === activeDeck) && action.actionType !== 'reaction').forEach((action) => { const support = mechanicsSupportPresentation(action.mechanicsSupport, action.supportNote); const pool = action.resource ? activeResources[action.resource] : undefined; const ready = action.id === 'divine-smite' ? smiteSlotLevels.length > 0 : action.id === 'font-of-magic' ? fontOptions.length > 0 : !action.resource || Number(pool?.current ?? 0) >= Number(action.cost ?? 1); const targetReady = action.id !== 'awaken' || awakenableAllyExists; const economyReady = action.actionType === 'free' || (action.actionType === 'bonus_action' ? bonusReady : actionReady); deckTiles.push({ id: action.id, cost: action.actionType === 'bonus_action' ? 'bonus_action' : action.actionType === 'free' ? 'free' : action.actionType === 'reaction' ? 'reaction' : 'action', section: action.actionType === 'bonus_action' || action.actionType === 'free' ? 'bonus' : 'action', node: <button key={action.id} className={`action-tile feature-action support-${support.status} ${combatMode === 'action' && selectedCombatAction?.id === action.id ? 'selected' : ''}`} disabled={support.blocked || !selected || !targetReady || !ready || !economyReady || actionsLocked || !actionUsableNow(action)} onClick={() => selectCombatAction(action)} title={`${action.name} — ${support.blocked ? `${support.label}. ${support.explanation}` : action.description}${combatActive ? '' : actionExplorationHint(action, explorationStrikeAvailable, freeOpeningStrike)}`}><CombatIcon id={action.id} kind="action" hint={`${action.name} ${action.category} ${action.target}`} /><strong>{action.name}</strong><small>{action.target === 'self' ? 'на себя' : action.target === 'ally' ? `${action.range} фт · союзник` : `${action.range} фт · враг`}</small>{pool && <em>{Number(pool.current ?? 0)}/{Number(pool.max ?? 0)}</em>}{support.status !== 'verified' && <i className={`mechanics-support-badge support-${support.status}`}>{support.shortLabel}</i>}<i className={`action-cost ${action.actionType}`}>{action.actionType === 'bonus_action' ? 'бонус' : action.actionType === 'free' ? 'свободно' : 'действие'}</i></button>  }) })
+  if (activeDeck === 'common' || activeDeck === 'class' || activeDeck === 'all') combatActions.filter((action) => (activeDeck === 'all' ? action.category === 'common' || action.category === 'class' : action.category === activeDeck) && action.actionType !== 'reaction').forEach((action) => { const support = mechanicsSupportPresentation(action.mechanicsSupport, action.supportNote); const pool = action.resource ? activeResources[action.resource] : undefined; const ready = action.id === 'divine-smite' ? smiteSlotLevels.length > 0 : action.id === 'font-of-magic' ? fontOptions.length > 0 : !action.resource || Number(pool?.current ?? 0) >= Number(action.cost ?? 1); const targetReady = action.id !== 'awaken' || awakenableAllyExists; const economyReady = action.actionType === 'free' || (action.actionType === 'bonus_action' ? bonusReady : actionReady); deckTiles.push({ id: action.id, cost: action.actionType === 'bonus_action' ? 'bonus_action' : action.actionType === 'free' ? 'free' : action.actionType === 'reaction' ? 'reaction' : 'action', section: action.actionType === 'bonus_action' || action.actionType === 'free' ? 'bonus' : 'action', node: <button key={action.id} className={`action-tile feature-action support-${support.status} ${combatMode === 'action' && selectedCombatAction?.id === action.id ? 'selected' : ''}`} disabled={support.blocked || !selected || !targetReady || !ready || !economyReady || actionsLocked || !actionUsableNow(action)} onClick={() => selectCombatAction(action)} title={`${action.name} — ${support.blocked ? `${support.label}. ${support.explanation}` : action.description}${combatActive ? '' : actionExplorationHint(action, explorationStrikeAvailable, freeOpeningStrike)}`}><CombatIcon id={action.id} kind="action" hint={`${action.name} ${action.category} ${action.target}`} /><strong>{action.name}</strong><small>{action.target === 'self' ? 'на себя' : action.target === 'ally' ? `${action.range} фт · союзник` : `${action.range} фт · враг`}</small>{pool && <em>{Number(pool.current ?? 0)}/{Number(pool.max ?? 0)}</em>}{support.badge && <i className={`mechanics-support-badge support-${support.status}`}>{support.badge}</i>}<i className={`action-cost ${action.actionType}`}>{action.actionType === 'bonus_action' ? 'бонус' : action.actionType === 'free' ? 'свободно' : 'действие'}</i></button>  }) })
   /* Переговоры — плиткой среди действий, как в макете боя: цена — действие,
      отклик решает мораль противника. */
   if (combatActive && !truce && (activeDeck === 'all' || activeDeck === 'common')) deckTiles.push({ id: 'propose-parley', cost: 'action', section: 'action', node: <button className="action-tile parley-hotbar" disabled={!canAct || tacticalBusy || narrating || Boolean(state.pendingCheck) || !actionReady} onClick={() => { void onProposeParley('persuasion') }}
@@ -3991,9 +3997,9 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
         {chronicleStatus && <div className="chronicle-status">{chronicleStatus}</div>}
         {/* «Кто в сцене», как в макете исследования: живые NPC сцены, щелчок —
             тот же разговор, что «Заговорить» в меню фишки. */}
-        {!combatActive && sceneNpcs.some((npc) => npc.alive) && <section className="scene-who-card" aria-label="Кто в сцене">
-          <header><b>Кто в сцене</b><small>щелчок — заговорить</small></header>
-          {sceneNpcs.filter((npc) => npc.alive).slice(0, 5).map((npc) => <button key={npc.id} type="button" className="scene-who-row" disabled={narrating} onClick={() => openNpcDossier(npc.id, 'talk')} title={`Заговорить: ${npc.name}`}>
+        {!combatActive && sceneNpcs.some((npc) => npc.alive) && <section className={`scene-who-card${sceneWhoOpen ? '' : ' compact'}`} aria-label="Кто в сцене">
+          <header><b>Кто в сцене</b><small>щелчок — заговорить</small><button type="button" className="scene-who-toggle" aria-expanded={sceneWhoOpen} aria-label={sceneWhoOpen ? 'Свернуть список до портретов' : 'Развернуть список с ролями'} title={sceneWhoOpen ? 'Свернуть до портретов' : 'Показать роли и отношение'} onClick={toggleSceneWho}><ChevronDown size={14} /></button></header>
+          {sceneNpcs.filter((npc) => npc.alive).slice(0, 5).map((npc) => <button key={npc.id} type="button" className="scene-who-row" disabled={narrating} onClick={() => openNpcDossier(npc.id, 'talk')} title={`Заговорить: ${npc.name}${npc.role ? ` — ${npc.role}` : ''}`}>
             <NpcTokenPortrait campaignId={state.sessionCode} npcId={npc.id} name={npc.name} />
             <span><b>{npc.name}</b><small>{npc.role || 'Персонаж'}</small></span>
             <em>{NPC_STANCE_LABELS[visibleNpcStance(npc.stance)]}</em>
@@ -4767,7 +4773,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
                     доска меряет досягаемость. */}
                 <i className="detail-chip" title={selectedSpellRange > 0 ? `Дальность на карте: ${selectedSpellRange} фт` : 'Заклинание на себя'}>{spellRangeLabel(selectedSpell)}</i>
                 {selectedSpell.concentration ? <i className="detail-chip mark" title="Требует концентрации">К</i> : null}
-                {supportMark(selectedSpellSupport.status) ? <i className={`detail-chip mark support-${selectedSpellSupport.status}`} title={`${selectedSpellSupport.label}. ${selectedSpellSupport.explanation}`}>{supportMark(selectedSpellSupport.status)}</i> : null}
+                {selectedSpellSupport.mark ? <i className={`detail-chip mark support-${selectedSpellSupport.status}`} title={`${selectedSpellSupport.label}. ${selectedSpellSupport.explanation}`}>{selectedSpellSupport.mark}</i> : null}
               </>} />
               <SpellComponentsLine spell={selectedSpell} />
               {selectedSpell.id === 'shillelagh' && <label className="spell-slot-picker" aria-label="Оружие для Дубинки">
@@ -4828,7 +4834,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
               </label>}
               {/* Раньше подпись всегда звала выбрать цель, даже когда она уже
                   была выбрана: клик по врагу выглядел как несработавший. */}
-            </> : combatMode === 'action' && selectedCombatAction ? <><DetailHeader title={selectedCombatAction.name} description={selectedCombatAction.description} meta={supportMark(selectedActionSupport.status) ? <i className={`detail-chip mark support-${selectedActionSupport.status}`} title={`${selectedActionSupport.label}. ${selectedActionSupport.explanation}`}>{supportMark(selectedActionSupport.status)}</i> : null} />
+            </> : combatMode === 'action' && selectedCombatAction ? <><DetailHeader title={selectedCombatAction.name} description={selectedCombatAction.description} meta={selectedActionSupport.mark ? <i className={`detail-chip mark support-${selectedActionSupport.status}`} title={`${selectedActionSupport.label}. ${selectedActionSupport.explanation}`}>{selectedActionSupport.mark}</i> : null} />
               {selectedCombatAction.id === 'awaken' && awakenTargetId && awakenSpellOptions.length > 0 && <label className="spell-slot-picker" aria-label="Эффект для пробуждения">
                 <span>Снять эффект</span>
                 <select aria-label="Эффект для пробуждения" value={selectedAwakenSpell ?? ''} onChange={(event) => {

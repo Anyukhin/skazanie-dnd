@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import type { Account, AgentInteraction, AiHealth, BattleEvent, CampaignAiSettings, CampaignAiSettingsResponse, CampaignSummary, CharacterCreationCatalog, CombatAction, CombatMechanics, CombatReactionWindow, CombatSpell, CombatVisualBatch, EncounterProposal, Enemy, GameState, MapCell, MapFeedback, Merchant, PendingCheck, Player, ReputationTier, SceneObjectIntent, SummonedCreature, TacticalProp, WeatherConditionId, WeatherProjection } from './types'
 import { fetchWithTimeout, getAiHealth, getCharacterCreationCatalog } from './ai-client'
+import { inviteLink, isLocalHost, publicOriginFrom } from './invite-link'
 import {
   ABILITY_LABELS, DIFFICULTY_LABELS, ErrorToasts, HeroFaceInitials, PageHeader, SKILL_LABELS, UI_SCALE_MAX, UI_SCALE_MIN,
   REPUTATION_TIER_LABELS, UI_SCALE_PRESETS, battleEventText, canonicalLocationKey, clampUiScale, damageTypeLabel,
@@ -114,6 +115,7 @@ const NARRATION_VOICE_KEY = 'skazanie-narration-voice-v1'
 // Подсказки новичкам — тоже настройка устройства: опытный игрок выключает их
 // себе, не забирая у соседа.
 const ACTION_HINTS_KEY = 'skazanie-action-hints-v1'
+const PUBLIC_ORIGIN_KEY = 'skazanie-public-origin-v1'
 const DEFAULT_DOCUMENT_TITLE = 'Сказание'
 
 function loadUiScale() {
@@ -641,7 +643,13 @@ function InviteModal({ code, onClose }: { code: string; onClose: () => void }) {
   // Ссылка остаётся на экране: буфер обмена есть не везде. По http с адреса
   // сети `navigator.clipboard` нет вовсе, и прежде кнопка писала «Скопировано»,
   // ничего не скопировав, а созданная одноразовая ссылка терялась.
-  const [link, setLink] = useState('')
+  const [token, setToken] = useState('')
+  // С локального адреса ссылка друзьям не годится: нужен адрес туннеля.
+  const local = isLocalHost(location.hostname)
+  const [publicAddress, setPublicAddress] = useState(() => window.localStorage.getItem(PUBLIC_ORIGIN_KEY) ?? '')
+  const publicOrigin = local ? publicOriginFrom(publicAddress) : null
+  const linkFor = (value: string) => value ? inviteLink(publicOrigin ?? location.origin, code, value) : ''
+  const link = linkFor(token)
   const linkRef = useRef<HTMLInputElement>(null)
   useDialogEscape(onClose)
   const copyLink = async (value: string) => {
@@ -663,6 +671,7 @@ function InviteModal({ code, onClose }: { code: string; onClose: () => void }) {
     try {
       let value = link
       if (!value) {
+        if (publicOrigin) window.localStorage.setItem(PUBLIC_ORIGIN_KEY, publicOrigin)
         const response = await fetch(`/api/campaigns/${encodeURIComponent(code)}/invites`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -670,8 +679,8 @@ function InviteModal({ code, onClose }: { code: string; onClose: () => void }) {
         })
         const body = await response.json().catch(() => null) as { token?: string; error?: string } | null
         if (!response.ok || !body?.token) throw new Error(body?.error || 'Не удалось создать приглашение')
-        value = `${location.origin}?room=${encodeURIComponent(code)}#invite=${encodeURIComponent(body.token)}`
-        setLink(value)
+        value = linkFor(body.token)
+        setToken(body.token)
         // Поле со ссылкой появляется этим же рендером; ждём его, чтобы запасное
         // копирование через выделение нашло, что выделять.
         await new Promise((resolve) => requestAnimationFrame(resolve))
@@ -697,6 +706,15 @@ function InviteModal({ code, onClose }: { code: string; onClose: () => void }) {
         <h2 id="invite-modal-title">Соберите героев</h2>
         <p>Создайте одноразовую ссылку. Она закрепляет за новым игроком одного свободного героя и действует семь дней.</p>
         <div className="invite-code"><span>{code}</span><button onClick={copy} disabled={busy}><Copy size={16} />{busy ? 'Создаём…' : copied ? 'Скопировано' : link ? 'Копировать' : 'Создать и скопировать'}</button></div>
+        {local && <label className="invite-public">
+          <span>Адрес игры для друзей</span>
+          <input value={publicAddress} onChange={(event) => { setPublicAddress(event.target.value); setCopied(false) }} placeholder="например, https://ваш-адрес.pinggy.link" aria-label="Адрес игры для друзей" spellCheck={false} />
+          <small className={publicOrigin ? '' : 'warn'}>{publicOrigin
+            ? `Ссылка поведёт на ${publicOrigin}.`
+            : publicAddress.trim()
+              ? 'Это не похоже на внешний адрес: нужен адрес туннеля, например https://….pinggy.link.'
+              : `Вы открыли игру по адресу ${location.host} — он работает только на этом компьютере или в вашей сети. Вставьте сюда внешний адрес игры (его показывает STATUS_DND.cmd), иначе друзья по ссылке не войдут.`}</small>
+        </label>}
         {link && <input ref={linkRef} className="invite-link" readOnly value={link} aria-label="Ссылка-приглашение" onFocus={(event) => event.currentTarget.select()} />}
         {error && <p className="error-text">{error}</p>}
         <small className="modal-note">Секрет приглашения передаётся во фрагменте ссылки и удаляется из адреса после входа.</small>

@@ -760,6 +760,16 @@
   .scene-who-card > header { display: flex; align-items: baseline; gap: 8px; }
   .scene-who-card > header b { color: var(--acc2); font: 700 var(--fs-lg) var(--f-display); }
   .scene-who-card > header small { margin-left: auto; color: var(--muted); font: italic 400 var(--fs-xxs) var(--f-serif); }
+  .scene-who-toggle { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 1px solid var(--line2); border-radius: 3px; background: transparent; color: var(--text2); cursor: pointer; }
+  .scene-who-toggle:hover { border-color: var(--acc2); color: var(--acc2); }
+  .scene-who-card:not(.compact) .scene-who-toggle svg { transform: rotate(180deg); }
+  /* Полоска портретов: имя под кружком, роль и отношение — в подсказке и в развёрнутом списке. */
+  .server-column > .scene-who-card.compact { flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: 4px 6px; min-height: 0; padding: 8px 12px; overflow: visible; }
+  .scene-who-card.compact > header { flex: 1 0 100%; }
+  .scene-who-card.compact .scene-who-row { flex: 1 1 0; min-width: 0; max-width: 96px; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 3px; padding: 2px; text-align: center; }
+  .scene-who-card.compact .scene-who-row small, .scene-who-card.compact .scene-who-row em { display: none; }
+  .scene-who-card.compact .scene-who-row > span { width: 100%; }
+  .scene-who-card.compact .scene-who-row b { font-size: var(--fs-xxs); font-weight: 600; }
   .scene-who-row { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 3px 4px; border: 0; border-radius: 3px; background: transparent; color: var(--text); text-align: left; cursor: pointer; }
   .scene-who-row:hover:not(:disabled) { background: var(--raise); }
   .scene-who-row > :first-child { width: 36px; height: 36px; border-radius: 50%; overflow: hidden; border: 2px solid var(--line2); }

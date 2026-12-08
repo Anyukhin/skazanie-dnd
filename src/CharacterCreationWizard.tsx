@@ -2282,7 +2282,7 @@ export function CharacterCreationWizard({
                   </header>
                   {spell.description && <p>{spell.description}</p>}
                   <footer>
-                    <span className={`hw-tag ${support.blocked ? 'attention' : support.status === 'verified' ? 'done' : ''}`} title={support.explanation}>{support.blocked ? 'не в бою' : support.status === 'verified' ? 'работает в бою' : 'частично'}</span>
+                    <span className={`hw-tag ${support.blocked ? 'attention' : support.status === 'verified' ? 'done' : ''}`} title={support.explanation}>{support.blocked ? 'не в бою' : 'работает в бою'}</span>
                     <span className="hw-spell-actions">
                       {preparedMode
                         ? <button type="button" className="hw-skill-action" aria-pressed={prepared} aria-label={`${prepared ? 'Убрать из подготовленных' : 'Подготовить'}: ${spell.name}`} onClick={() => { setSpellFocus(spell.id); toggleSpell(spell.id, true) }}>{prepared ? 'Подготовлено' : 'Подготовить'}</button>
