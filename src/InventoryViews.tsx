@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useRef, useState, type ComponentType, type DragEvent, type ReactNode } from 'react'
 import {
   ArrowLeft, ArrowRight, Backpack, Badge, Check, Circle, Coins, Download, Gem, ImagePlus, LockKeyhole, PackageOpen,
   Plus, Save, Search, Shield, ShieldHalf, Shirt, Sparkles, Sword, Upload, Wind, X,
@@ -15,9 +15,22 @@ import { CombatIcon } from './CombatIcon'
 import { PhbCharacterOptions } from './PhbCharacterOptions'
 import type { PhbCharacterOptionsCatalog, PhbCharacterOptionsValue } from './phb-character-types'
 import { resolveCharacterCreationFeat } from '../server/character-creation-feats.mjs'
-import { EquipmentStage, itemsWithoutModel } from './EquipmentPreview'
+import { itemsWithoutModel } from './equipment-missing-models'
+import './equipment-preview.css'
 import './inventory-doll.css'
 import { mechanicsSupportPresentation } from './tactical-ui'
+
+// Сцена куклы — единственное место вкладки, которому нужен three. Она грузится
+// отдельным чанком, чтобы 3D-библиотека не попадала в первый экран; пока чанк
+// идёт (и если он не пришёл), на её месте та же пустая сцена, что у героя без кампании.
+function EmptyEquipmentStage() {
+  return <div className="paperdoll-stage paperdoll-stage--empty" />
+}
+type EquipmentStageProps = { player: Player; campaignId?: string; appearance?: ActorAppearance }
+const EquipmentStage = lazy<ComponentType<EquipmentStageProps>>(() => import('./EquipmentPreview').then(
+  ({ EquipmentStage: Component }) => ({ default: Component }),
+  () => ({ default: EmptyEquipmentStage }),
+))
 
 // Сокращения характеристик общие с боевой хроникой: словарь один, и лист героя
 // с журналом боя не разъезжаются в подписях.
@@ -1149,7 +1162,7 @@ export function InventoryView({
       <section className="inv-panel inv-equipment" aria-label="Снаряжение">
         <header className="inv-panel-head"><h2>Снаряжение</h2><span className={dragItem && dragBlockedReason ? 'inv-drag-hint is-blocked' : dragItem ? 'inv-drag-hint' : undefined} role={dragItem ? 'status' : undefined}>{dragItem ? dragBlockedReason || (DOLL_SLOTS.some((slot) => canDropOn(slot.id)) ? 'Отпустите на подсвеченном месте' : dragItem.equipped ? 'Отпустите в сумке, чтобы снять' : 'Эту вещь на куклу не надеть') : equippedCount ? `надето ${equippedCount}` : 'ничего не надето'}</span></header>
         <div className={`doll${dragItem ? ' is-dragging' : ''}`}>
-          <div className="doll-figure">{campaignId ? <EquipmentStage player={player} campaignId={campaignId} appearance={appearance} /> : <div className="paperdoll-stage paperdoll-stage--empty" />}</div>
+          <div className="doll-figure">{campaignId ? <Suspense fallback={<EmptyEquipmentStage />}><EquipmentStage player={player} campaignId={campaignId} appearance={appearance} /></Suspense> : <EmptyEquipmentStage />}</div>
           <div className="doll-column doll-column--left">{DOLL_LEFT.map(renderSlot)}</div>
           <div className="doll-column doll-column--right">{DOLL_RIGHT.map(renderSlot)}</div>
           <div className="doll-hands">{renderSlot('main_hand')}{renderSlot('off_hand')}</div>
