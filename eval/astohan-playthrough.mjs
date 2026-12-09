@@ -65,6 +65,10 @@ const LIVE = flag('live')
 // `--visit a,b` — дойти до мест по очереди и остановиться, оставив хранилище:
 // так карту места смотрят глазами в браузере (`docs/astohan-scenario.md`).
 const VISIT = option('visit', '').split(',').map((entry) => entry.trim()).filter(Boolean)
+// `--probe <файл>` — сказать по порядку заявки из файла (формат
+// eval/player-phrases.json) в первой сцене и закончить: живая проверка того,
+// как ведущий отвечает на взаимодействия «как за столом».
+const PROBE = option('probe', '')
 const FINALE_COMBAT = flag('finale-combat')
 const DIRECT_ROUTE = flag('direct-route')
 if (Number(FINALE_COMBAT) + Number(DIRECT_ROUTE) + Number(VISIT.length > 0) > 1) {
@@ -2047,6 +2051,18 @@ async function main() {
   for (const account of accounts.players) built.push(await buildHero(account, account.plan, catalog.body))
   if (!built.every(Boolean)) throw new Error('Герои не созданы — дальше прогон не имеет смысла')
 
+  if (PROBE) {
+    stage('Набор заявок')
+    await trackScene(await room())
+    const probes = JSON.parse(readFileSync(resolve(ROOT, PROBE), 'utf8')).phrases
+    for (const [index, probe] of probes.entries()) {
+      if ((await room()).mechanics.combat?.active) { note('\n- ⚔ начался бой: оставшиеся заявки не сказаны'); break }
+      if (Date.now() > DEADLINE) { note('\n- ⏱ время вышло'); break }
+      await say(heroIds()[index % heroIds().length], probe.text, { label: `заявка · ${probe.kind}`, expect: 'any' })
+      await settleInteraction('probe')
+    }
+    return room()
+  }
   if (!FINALE_COMBAT) await openingScene()
   if (VISIT.length) {
     for (const target of VISIT) {

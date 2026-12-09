@@ -136,7 +136,60 @@ pub fn look_around_answer(value: &str, context: &SceneAnswerContext) -> Option<S
 
 /// Жест без цели и препятствия случается сам: ведущий принимает слова игрока,
 /// напоминает, что вокруг, и передаёт ход обратно — без встречного вопроса.
+/// Вопрос о своих вещах: «что у меня с собой?», «сколько у меня золота?».
+pub fn asks_about_belongings(value: &str) -> bool {
+    text::test(
+        re!(
+            r"(?<![\p{L}\p{M}])(?:что\s+у\s+(?:меня|нас|героя)\s+(?:с\s+собой|есть|в\s+\p{L}+)|сколько\s+у\s+(?:меня|нас)\s+\p{L}+|(?:мо[йяеёи]|сво[йяеёи])\p{L}*\s+(?:инвентар|рюкзак|сумк|кошел|вещ|снаряжени)\p{L}*|(?:открываю|проверяю|смотрю|заглядываю\s+в)\s+(?:сво[йюеи]\p{L}*\s+)?(?:инвентар|рюкзак|сумк|кошел)\p{L}*)",
+            "iu"
+        ),
+        &clean(value, 1_000),
+    )
+}
+
+/// Ответ на вопрос о своих вещах из листа героя: монеты и предметы с числом.
+/// `coins` — платина, золото, серебро, медь.
+pub fn belongings_answer(value: &str, hero_name: &str, items: &[(String, i64)], coins: [i64; 4]) -> Option<String> {
+    if !asks_about_belongings(value) {
+        return None;
+    }
+    let hero = clean(hero_name, 80);
+    let hero = if hero.is_empty() { "Герой".to_string() } else { hero };
+    let purse: Vec<String> = coins.iter().zip(["пм", "зм", "см", "мм"]).filter(|(amount, _)| **amount > 0).map(|(amount, unit)| format!("{amount} {unit}")).collect();
+    let purse = if purse.is_empty() { "В кошеле пусто.".to_string() } else { format!("В кошеле: {}.", purse.join(", ")) };
+    let listed: Vec<String> = items
+        .iter()
+        .filter(|(name, _)| !name.is_empty())
+        .take(12)
+        .map(|(name, quantity)| if *quantity > 1 { format!("{} ×{quantity}", lower_first(name)) } else { lower_first(name) })
+        .collect();
+    let carried = if listed.is_empty() {
+        "С собой ничего нет.".to_string()
+    } else if items.len() > listed.len() {
+        format!("С собой: {} и ещё {} — полный список во вкладке «Вещи».", listed.join(", "), items.len() - listed.len())
+    } else {
+        format!("С собой: {}.", listed.join(", "))
+    };
+    Some(format!("{hero} проверяет поклажу. {purse} {carried}"))
+}
+
+/// Вопрос ведущему или враждебное действие — не жест для атмосферы: первое
+/// ждёт ответа, второе — правил, а не «никто не мешает».
+fn is_not_a_gesture(value: &str) -> bool {
+    text::test(re!(r"\?|(?<![\p{L}\p{M}])(?:могу\s+ли|можно\s+ли|узна[её]т\s+ли|есть\s+ли)(?![\p{L}\p{M}])", "iu"), value)
+        || text::test(
+            re!(
+                r"(?<![\p{L}\p{M}])(?:выхватыва|приставля|замахива|бью|удар[яи]|атаку|нападаю|убива|режу|колю|рублю|стреля|душу|хватаю\s+за|угрожа|краду|ворую|вытаскиваю\s+у|поджига|ломаю|швыря|толка)\p{L}*|(?:к\s+горлу|или\s+пожалеешь|или\s+умр)",
+                "iu"
+            ),
+            value,
+        )
+}
+
 pub fn gesture_answer(value: &str, context: &SceneAnswerContext) -> Option<String> {
+    if is_not_a_gesture(value) {
+        return None;
+    }
     let quote = text::replace_first(re!(r"[.!?…\s]+$", "u"), &clean(value, 300), "");
     if quote.is_empty() {
         return None;
@@ -195,6 +248,29 @@ pub fn gesture_answer(value: &str, context: &SceneAnswerContext) -> Option<Strin
     Some(parts.join(" "))
 }
 
+/// Ответ на заявку, которую судья не смог прочитать (маршрут `clarify`):
+/// вместо «не совсем понял» ведущий называет, кто и что есть в сцене, — у
+/// игрока появляется, за что взяться. `None` — назвать нечего.
+pub fn unclear_answer(value: &str, context: &SceneAnswerContext) -> Option<String> {
+    let quote = text::replace_first(re!(r"[.!?…\s]+$", "u"), &clean(value, 200), "");
+    let people: Vec<String> = context.people.iter().map(|name| clean(name, 60)).filter(|name| !name.is_empty()).take(5).collect();
+    let sights: Vec<String> = context.sights.iter().map(|sight| lower_first(&clean(sight, 60))).filter(|sight| !sight.is_empty()).take(4).collect();
+    if quote.is_empty() || (people.is_empty() && sights.is_empty()) {
+        return None;
+    }
+    let hero = clean(&context.hero_name, 80);
+    let hero = if hero.is_empty() { "герой".to_string() } else { hero };
+    let mut parts = vec![format!("«{quote}» — в сцене нет того, к кому или к чему это обращено.")];
+    if !people.is_empty() {
+        parts.push(sentence(&format!("Рядом: {}", people.join(", "))));
+    }
+    if !sights.is_empty() {
+        parts.push(sentence(&format!("На виду: {}", sights.join(", "))));
+    }
+    parts.push(format!("Назовите, с кем или с чем из этого действует {hero}, — и заявка пойдёт в дело."));
+    Some(parts.join(" "))
+}
+
 /// Ответ на заявку без цели: описание места на вопрос о нём, иначе — принятый жест.
 pub fn scene_answer(value: &str, context: &SceneAnswerContext) -> Option<String> {
     look_around_answer(value, context).or_else(|| gesture_answer(value, context))
@@ -203,6 +279,23 @@ pub fn scene_answer(value: &str, context: &SceneAnswerContext) -> Option<String>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn questions_and_hostile_acts_are_not_gestures_and_belongings_are_listed() {
+        assert!(gesture_answer("Выхватываю меч и приставляю его к горлу архивариуса: «Говори, или пожалеешь».", &gallery()).is_none());
+        assert!(gesture_answer("Узнаёт ли он кого-нибудь из тех, кто в зале?", &gallery()).is_none());
+        assert!(gesture_answer("Сажусь в кресло и жду", &gallery()).is_some());
+        let answer = belongings_answer("Что у меня с собой? Сколько у меня золота и зелий?", "Торвальд", &[("Длинный меч".into(), 1), ("Зелье лечения".into(), 2)], [0, 15, 3, 0]).expect("ответ");
+        assert_eq!(answer, "Торвальд проверяет поклажу. В кошеле: 15 зм, 3 см. С собой: длинный меч, зелье лечения ×2.");
+        assert!(belongings_answer("Осматриваю рюкзак убитого", "Торвальд", &[], [0; 4]).is_none());
+    }
+
+    #[test]
+    fn an_unreadable_request_names_who_and_what_is_here() {
+        let answer = unclear_answer("Кладу пять золотых перед слугой.", &gallery()).expect("ответ");
+        assert!(answer.contains("Король Арес") && answer.contains("колонна") && !answer.contains("Не совсем понял"), "{answer}");
+        assert!(unclear_answer("Хм", &SceneAnswerContext { people: Vec::new(), sights: Vec::new(), ..gallery() }).is_none());
+    }
 
     fn gallery() -> SceneAnswerContext {
         SceneAnswerContext {

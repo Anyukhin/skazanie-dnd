@@ -2285,6 +2285,34 @@ fn medical_examination_plan(plan: &Value, state: &Value, player_id: &str) -> Val
     with(plan, json!({ "proposed_commands": commands }))
 }
 
+/// Описание места из состояния сцены на вопрос о нём (`sk_agents::scene_answers`,
+/// Rust-only): только открытые игрокам предметы и те, кто в сцене.
+fn living_place_answer(state: &Value, command: &Value, message: &str) -> Option<String> {
+    use sk_agents::scene_answers::{look_around_answer, SceneAnswerContext};
+    let revealed = sk_agents::action_adjudicator::revealed_prop_predicate(state);
+    let mut sights: Vec<String> = Vec::new();
+    for prop in list(at(Some(state), &["scene", "map", "props"])).iter().filter(|prop| revealed.test(prop)) {
+        let label = js::s(prop.get("label"));
+        if !label.is_empty() && !sights.contains(&label) {
+            sights.push(label);
+        }
+    }
+    let actor_id = js::s(command.get("actor_id"));
+    let hero = list(state.get("players")).iter().find(|player| js::s(get(Some(player), "id")) == actor_id);
+    let context = SceneAnswerContext {
+        hero_name: trim_sentence_end(or(get(hero, "character"), get(hero, "name")), 80),
+        location: js::s(at(Some(state), &["scene", "location"])),
+        area: String::new(),
+        mood: js::s(at(Some(state), &["scene", "mood"])),
+        sights,
+        people: sk_rules::scene_view::speaker_names(state),
+        onward: String::new(),
+        recent: Vec::new(),
+        variant: message.chars().count(),
+    };
+    look_around_answer(message, &context)
+}
+
 /// Ответ «здесь больше нечего искать» на распознанную проверку осмотра в
 /// авторской кампании, когда записей сцены для её навыка не осталось (3.2).
 fn nothing_left_answer(state: &Value, command: &Value, message: &str) -> Option<String> {
@@ -5339,6 +5367,9 @@ impl GameOrchestrator {
         // нечего открыть — прямой ответ до броска, без коммита.
         if let (Some(command), None) = (&plan_check, &verified_roll) {
             if let Some(answer) = nothing_left_answer(&authoritative_state, command, &message) {
+                // «Осматриваюсь. Что я вижу?» — вопрос о месте: при живой речи
+                // сервера место описывается, а не «больше нечего искать».
+                let answer = if self.living_voice { living_place_answer(&authoritative_state, command, &message).unwrap_or(answer) } else { answer };
                 return Ok(obj(vec![
                     ("narration", Some(str_value(answer))),
                     ("effects", Some(empty_effects())),
