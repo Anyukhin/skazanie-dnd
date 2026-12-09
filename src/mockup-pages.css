@@ -243,7 +243,6 @@
   .turn-rail > .hotbar-decks .hotbar-tabs { flex: 1 1 100%; min-width: 0; overflow-x: auto; }
   .turn-rail > .hotbar-decks .hotbar-tabs button { flex: none; }
   .turn-rail .hotbar-main { grid-template-columns: minmax(0, 1fr); }
-  .turn-rail .tile-toolbar { display: none; }
   /* Параметры выбранного действия: кнопка — строкой под плитками, раскрытая
      карточка — листом над нижней панелью, а не всплывашкой у левого края. */
   .turn-rail .hotbar-detail { position: static; grid-column: 1; grid-row: 2; }
