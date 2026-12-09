@@ -265,9 +265,17 @@ fn is_combat_capable(state: &Value, actor: &Value) -> bool {
 }
 
 /// `livingParty(state)`: живые боеспособные герои отряда и их призывы.
+///
+/// Rust-only: место героя без созданного героя («Место героя 2») — не цель.
+/// Оно не бросает инициативу и не входит в бюджет встречи
+/// (`is_empty_hero_seat`), а JS всё равно отдавал его врагам на удар: они
+/// тратили ходы на фигурку с выдуманными ОЗ 10, за которой никого нет.
 fn living_party(state: &Value) -> Vec<&Value> {
     let members = party_members(state);
-    let mut party: Vec<&Value> = list(state.get("players")).iter().filter(|actor| members.contains(&id_of(actor)) && is_combat_capable(state, actor)).collect();
+    let mut party: Vec<&Value> = list(state.get("players"))
+        .iter()
+        .filter(|actor| members.contains(&id_of(actor)) && is_combat_capable(state, actor) && !sk_rules::combat::encounter::is_empty_hero_seat(Some(actor)))
+        .collect();
     party.extend(list(state.get("actors")).iter().filter(|actor| {
         is_party_summon(Some(actor))
             && !is_untargetable_summon(Some(actor))
