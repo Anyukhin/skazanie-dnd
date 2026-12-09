@@ -1912,6 +1912,28 @@ export default function TacticalBoard3D(props: Props) {
       renderer.domElement.setAttribute('aria-label', node?.ariaLabel ?? latest.current.cellHints?.get(key)?.ariaLabel ?? 'Поле боя 3D. Стрелки выбирают клетку, Enter подтверждает.')
       paintOverlay(); invalidate()
     }
+    /* Жетон фигурки в 3D указателя не ловит (его выбирает объём модели),
+       поэтому подпись с именем и подсказка жетона («цель в 20 фт: дальность
+       5 фт») при наведении не появлялись. Наведённый жетон помечается классом,
+       а его подсказка переходит холсту. */
+    let hoveredToken: HTMLElement | null = null
+    const markHoveredActor = (actorId: string | null) => {
+      const next = actorId
+        ? [...element.querySelectorAll<HTMLElement>('[data-actor-id]')].find((candidate) => candidate.dataset.actorId === actorId) ?? null
+        : null
+      if (hoveredToken && hoveredToken !== next) {
+        hoveredToken.classList.remove('pointer-hover')
+        if (!next) {
+          const node = latest.current.cells.find((entry) => `${entry.x},${entry.y}` === hoverKey)
+          renderer.domElement.title = node?.title ?? latest.current.cellHints?.get(hoverKey)?.title ?? ''
+        }
+      }
+      hoveredToken = next
+      if (!next) return
+      // React при перерисовке возвращает жетону свой набор классов — метку ставим заново.
+      next.classList.add('pointer-hover')
+      if (next.title) renderer.domElement.title = next.title
+    }
     let down: { x: number; y: number; button: number; moved: boolean } | null = null
     const pointerDown = (event: PointerEvent) => { down = { x: event.clientX, y: event.clientY, button: event.button, moved: false } }
     const pointerMove = (event: PointerEvent) => {
@@ -1921,10 +1943,11 @@ export default function TacticalBoard3D(props: Props) {
       const actorId = actorAtPointer()
       if (actorId) {
         const actor = latest.current.animationActors?.find((candidate) => candidate.id === actorId)
-        if (actor) { hover(actor.x, actor.y); return }
+        if (actor) { hover(actor.x, actor.y); markHoveredActor(actorId); return }
       }
       const cell = pointerCell(event)
       hover(cell?.x ?? -1, cell?.y ?? -1)
+      markHoveredActor(null)
     }
     const click = (event: MouseEvent) => {
       if (down?.moved || (down && down.button !== 0)) { down = null; return }
@@ -1973,7 +1996,7 @@ export default function TacticalBoard3D(props: Props) {
         else node?.onActivate?.()
       } else if (event.key === 'Escape') skip()
     }
-    const leave = () => { hover(-1, -1) }
+    const leave = () => { hover(-1, -1); markHoveredActor(null) }
     const contextMenu = (event: Event) => {
       event.preventDefault()
       if (!down?.moved) latest.current.onCancelAiming?.()
@@ -2079,21 +2102,21 @@ export default function TacticalBoard3D(props: Props) {
       <button type="button" onClick={() => runtime.current?.zoom(1.25)} aria-label="Приблизить карту">+</button>
       <button type="button" onClick={() => runtime.current?.zoom(.8)} aria-label="Отдалить карту">−</button>
       <button type="button" onClick={() => runtime.current?.reset()}>Вся карта</button>
-      <button type="button" aria-label="Показывать FPS" aria-pressed={showFps} onClick={() => {
-        const value = !showFps
-        setShowFps(value)
-        try { localStorage.setItem(FPS_STORAGE_KEY, String(value)) } catch { /* Счётчик работает без сохранения. */ }
-      }}>FPS</button>
-      <select className="board3d-quality" aria-label="Качество 3D" title="Качество 3D" value={quality} onChange={(event) => {
+      {qualityNote && <span className="board3d-quality-note" role="status">{qualityNote}</span>}
+      {/* Настройки вида — раз в сессию, а не каждый ход: они убраны в одно
+          меню, на виду остаётся только камера. */}
+      <details className="board3d-models board3d-view">
+        <summary>Вид</summary>
+        <div>
+      <label>Качество<select className="board3d-quality" aria-label="Качество 3D" title="Качество 3D" value={quality} onChange={(event) => {
         const next = board3DQuality(event.target.value)
         // Выбор игрока сильнее автоснижения: дальше качество не трогаем.
         autoQuality.current = false
         setQualityNote('')
         setQuality(next)
         try { localStorage.setItem(QUALITY_STORAGE_KEY, next) } catch { /* Профиль работает без сохранения. */ }
-      }}>{Object.entries(BOARD3D_QUALITY).map(([key, profile]) => <option key={key} value={key}>{profile.label}</option>)}</select>
-      {qualityNote && <span className="board3d-quality-note" role="status">{qualityNote}</span>}
-      <select className="board3d-roof-mode" aria-label="Крыша" title="Отображение крыши и сводов" value={roofMode} onChange={(event) => {
+      }}>{Object.entries(BOARD3D_QUALITY).map(([key, profile]) => <option key={key} value={key}>{profile.label}</option>)}</select></label>
+      <label>Крыша<select className="board3d-roof-mode" aria-label="Крыша" title="Отображение крыши и сводов" value={roofMode} onChange={(event) => {
         const next = roofModeValue(event.target.value)
         setRoofMode(next)
         try { localStorage.setItem(ROOF_STORAGE_KEY, next) } catch { /* Режим работает без сохранения. */ }
@@ -2101,8 +2124,8 @@ export default function TacticalBoard3D(props: Props) {
         <option value="cutaway">Срез крыши</option>
         <option value="full">Полная крыша</option>
         <option value="hidden">Без крыши</option>
-      </select>
-      <select className="board3d-backdrop" aria-label="Фон 3D" title="Вид заднего плана 3D" value={backdropStyle} onChange={(event) => {
+      </select></label>
+      <label>Задний план<select className="board3d-backdrop" aria-label="Фон 3D" title="Вид заднего плана 3D" value={backdropStyle} onChange={(event) => {
         const next = backdropStyleValue(event.target.value)
         setBackdropStyle(next)
         try { localStorage.setItem(BACKDROP_STORAGE_KEY, next) } catch { /* Режим работает без сохранения. */ }
@@ -2110,7 +2133,14 @@ export default function TacticalBoard3D(props: Props) {
         <option value="landscape">Пейзаж</option>
         <option value="atlas">Атлас</option>
         <option value="classic">Классический</option>
-      </select>
+      </select></label>
+      <button type="button" aria-label="Показывать FPS" aria-pressed={showFps} onClick={() => {
+        const value = !showFps
+        setShowFps(value)
+        try { localStorage.setItem(FPS_STORAGE_KEY, String(value)) } catch { /* Счётчик работает без сохранения. */ }
+      }}>{showFps ? 'Скрыть частоту кадров' : 'Показать частоту кадров'}</button>
+        </div>
+      </details>
       <details className="board3d-models">
         <summary>Фигурки</summary>
         <div>

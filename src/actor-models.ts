@@ -509,6 +509,11 @@ export function resolveModelProfile(input: ActorModelInput, manifest: ActorModel
   }
   const astohanHero = astohanHeroFigureEntry(actor, catalog.models)
   if (astohanHero) return astohanHero
+  // «Оживлённый доспех» — пустые латы: закрытый рыцарь, а не воин с открытым лицом.
+  if (actor.kind !== 'hero' && /(?:^|-)(?:оживл\p{L}*-доспех\p{L}*|animated-armou?r)(?:-|$)/u.test(slug(actor.label))) {
+    const armour = catalog.models.find((entry) => entry.key === 'kaykit-knight')
+    if (armour) return armour
+  }
   // Дальше — только автоподбор: записи с auto=false открываются лишь по ключу.
   const automatic = catalog.models.filter((entry) => entry.auto !== false)
   const visibleProfile = visibleActorProfile(actor)

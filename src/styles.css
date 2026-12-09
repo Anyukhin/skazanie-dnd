@@ -625,7 +625,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 /* Авторский разговор с вариантами ответа (этап 1 docs/offline-playable-plan.md). */
 .npc-dialogue-options { display: grid; gap: 8px; width: 100%; }
 .npc-dialogue-greeting { margin: 0; color: var(--text); font-style: italic; line-height: 1.45; }
-.npc-dialogue-options ol { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; max-height: 260px; overflow-y: auto; }
+.npc-dialogue-options ol { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; max-height: min(44vh,420px); overflow-y: auto; }
 .npc-dialogue-options button { display: flex; align-items: baseline; gap: 6px; width: 100%; min-height: 32px; padding: 6px 10px; border: 1px solid color-mix(in srgb, var(--text) 8%, transparent); border-radius: 5px; background: rgba(163,101,43,.08); color: var(--text); font-size: var(--fs-sm); text-align: left; cursor: pointer; }
 .npc-dialogue-options button:hover:not(:disabled) { border-color: color-mix(in srgb, var(--acc) 17.5%, var(--acc2) 32.5%); background: rgba(163,101,43,.18); }
 .npc-dialogue-options button:disabled { opacity: .45; cursor: default; }
@@ -1047,7 +1047,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 
 
 .npc-dialog-backdrop { position: absolute; z-index: 58; inset: var(--status) 0 0; display: grid; place-items: center; padding: 20px; background: rgba(5,4,3,.58); backdrop-filter: blur(5px); }
-.npc-dialog { width: min(760px,calc(100vw - 48px)); max-height: min(720px,calc(100vh - var(--status) - 40px)); display: grid; grid-template-rows: auto auto minmax(0,1fr) auto; overflow: hidden; border: 1px solid color-mix(in srgb, var(--text) 6.8%, var(--acc) 27.2%); border-radius: 12px; background: color-mix(in srgb, var(--well) 50%, var(--raise)); box-shadow: 0 28px 90px rgba(0,0,0,.78); }
+.npc-dialog { width: min(820px,calc(100vw - 48px)); max-height: min(940px,calc(100vh - var(--status) - 40px)); display: grid; grid-template-rows: auto auto minmax(0,1fr) auto; overflow: hidden; border: 1px solid color-mix(in srgb, var(--text) 6.8%, var(--acc) 27.2%); border-radius: 12px; background: color-mix(in srgb, var(--well) 50%, var(--raise)); box-shadow: 0 28px 90px rgba(0,0,0,.78); }
 .npc-dialog > header { display: grid; grid-template-columns: 56px minmax(0,1fr) auto; align-items: center; gap: 12px; padding: 15px 17px; border-bottom: 1px solid rgba(255,255,255,.07); }
 .npc-dialog-portrait { --neutral-ring: #9d8f72; width: 52px; height: 52px; display: grid; place-items: center; overflow: hidden; border: 2px solid var(--neutral-ring); border-radius: 50%; background: color-mix(in srgb, var(--spent) 90%, var(--acc)); color: color-mix(in srgb, var(--text) 80%, var(--acc)); font: 700 var(--fs-xl) var(--f-serif); box-shadow: 0 0 0 3px rgba(0,0,0,.5); }
 .npc-dialog-portrait img { width: 100%; height: 100%; display: block; object-fit: cover; }
@@ -1200,6 +1200,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .action-hints ul { margin: 6px 0 0; padding: 0 0 0 15px; display: grid; gap: 3px; }
 .action-hints li { font-size: calc(12px * var(--ui-readable-scale)); color: #c9bda9; }
 .messages { min-height: 0; padding: 14px 20px 6px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--muted) 35%, var(--acc-ink)) transparent; }
+.messages[data-scrolled] { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 26px); mask-image: linear-gradient(to bottom, transparent 0, #000 26px); }
 /* Одна колонка: аватарку сообщения убрали в 10be690, а колонка под неё осталась —
    и текст все эти дни жил в 29px, переносясь по слову на строку. Стили самой
    аватарки удалены вместе с колонкой, элемента для них больше нет. */

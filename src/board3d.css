@@ -56,6 +56,8 @@
 .board3d-models summary::after { content: '⌄'; margin-left: 8px; }
 .board3d-models > div { position: absolute; bottom: 39px; right: 0; width: 250px; display: grid; gap: 12px; padding: 14px; background: #242119; border: 1px solid #79664a; border-radius: 4px; }
 .board3d-models label { display: grid; gap: 5px; }
+.board3d-view > div > button { min-height: 34px; }
+.board3d-view > div > button[aria-pressed="true"] { background: #675437; color: #fff0ce; }
 .board3d-models select { width: 100%; min-height: 34px; padding: 4px 7px; border: 1px solid #79664a; border-radius: 3px; background: #171711; color: #eee4d2; font: inherit; }
 .board3d-models p { margin: 0; color: #c1b49f; font-size: 11px; line-height: 1.5; }
 .board3d-labels { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
@@ -111,8 +113,8 @@
   visibility: hidden !important;
   pointer-events: none;
 }
-.board3d-cell :is(.active-turn, .selected, .initiative-focus, .journal-linked, .label-open, .command-selected, :hover, :focus-visible) > :is(.token-label, .enemy-nameplate, .neutral-nameplate) { opacity: .95 !important; visibility: visible !important; }
-.board3d-cell :is(.map-token, .enemy-token):is(:hover, :focus-visible, .command-selected) > :is(.token-label, .enemy-nameplate, .neutral-nameplate) { bottom: calc(100% + 4px) !important; }
+.board3d-cell :is(.active-turn, .selected, .initiative-focus, .journal-linked, .label-open, .command-selected, .pointer-hover, :hover, :focus-visible) > :is(.token-label, .enemy-nameplate, .neutral-nameplate) { opacity: .95 !important; visibility: visible !important; }
+.board3d-cell :is(.map-token, .enemy-token):is(:hover, :focus-visible, .command-selected, .pointer-hover) > :is(.token-label, .enemy-nameplate, .neutral-nameplate) { bottom: calc(100% + 4px) !important; }
 .board3d-cell :is(.token-label, .enemy-nameplate, .neutral-nameplate)::after { display: none; }
 .board3d-cell .active-turn .token-label,
 .board3d-cell .active-turn .enemy-nameplate { color: #ffdc8b !important; }

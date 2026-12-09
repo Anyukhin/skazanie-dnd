@@ -1254,3 +1254,15 @@
 .map-stage .neutral-token-menu > .npc-menu-group.risk button { border-color: var(--npc-red); background: transparent; color: color-mix(in srgb, var(--enemy) 60%, #fff); }
 .map-stage .neutral-token-menu .npc-menu-back { min-width: 36px; padding: 0; font: 700 18px var(--f-display); }
 .neutral-token-menu > .npc-menu-esc { color: var(--text2); font: italic 400 13px var(--f-serif); }
+
+/* Полоса ресурсов в бою: ячейки заклинаний в сжатом виде («I 4/4») больше не
+   режутся на «II 3/», а длинные названия классовых запасов уходят в многоточие
+   целиком, а не обрываются на полуслове у края полосы. Полный вид ячеек
+   сжимается по-прежнему: по его переполнению полоса и переходит в сжатый. */
+.game-area .turn-rail > .hud-tray .hud-slotbar.compact { flex: none; }
+.game-area .turn-rail > .hud-tray .hero-cluster-resources { gap: 9px; }
+.game-area .turn-rail > .hud-tray .hero-resource.class-pool { flex: none; gap: 5px; }
+.game-area .turn-rail > .hud-tray .hero-resource.class-pool.long-label { flex: 0 1 auto; min-width: 0; }
+.game-area .turn-rail > .hud-tray .hero-resource.class-pool em { font-size: var(--fs-xxs); }
+.game-area .turn-rail > .hud-tray .hero-resource.class-pool.long-label em { min-width: 9ch; overflow: hidden; text-overflow: ellipsis; }
+.game-area .turn-rail > .hud-tray .hero-resource.class-pool > i, .game-area .turn-rail > .hud-tray .hero-resource.class-pool > b { flex: none; }

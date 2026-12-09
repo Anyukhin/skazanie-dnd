@@ -1745,7 +1745,7 @@ export function CharacterCreationWizard({
       <header><span>Перед созданием</span><b role="status">{missingCount ? `${plural(missingCount, ['остался', 'осталось', 'осталось'])} ${missingCount} ${plural(missingCount, ['шаг', 'шага', 'шагов'])}` : 'всё готово'}</b></header>
       <ul>{allSteps.map((entry) => {
         const item = checklist.find((candidate) => candidate.id === entry.id)
-        if (!item) return <li key={entry.id} className="skipped"><i aria-hidden="true">–</i><span><b>{entry.title}</b><small>нет на 1 уровне</small></span></li>
+        if (!item) return <li key={entry.id} className="skipped"><i aria-hidden="true">–</i><span><b>{entry.title}</b><small>{selectedPilotBuild ? 'в готовом листе нет' : 'нет на 1 уровне'}</small></span></li>
         return <li key={item.id} className={item.done ? 'done' : 'missing'}>
           <i aria-hidden="true">{item.done ? <Check size={12} /> : '!'}</i>
           <span><b>{item.title}</b>{!item.done && <small>{item.message}</small>}</span>
@@ -1808,9 +1808,9 @@ export function CharacterCreationWizard({
         <nav className="hw-steps" aria-label="Шаги создания персонажа">
           {allSteps.map((entry, position) => {
             const index = steps.findIndex((flow) => flow.id === entry.id)
-            if (index < 0) return <button type="button" key={entry.id} className="hw-step skipped" disabled title="На 1 уровне у этого класса нет выбора заклинаний">
+            if (index < 0) return <button type="button" key={entry.id} className="hw-step skipped" disabled title={selectedPilotBuild ? 'Готовый лист собран без заклинаний' : 'На 1 уровне у этого класса нет выбора заклинаний'}>
               <i aria-hidden="true">–</i>
-              <span><b>{entry.title}</b><small>нет на 1 уровне</small></span>
+              <span><b>{entry.title}</b><small>{selectedPilotBuild ? 'в готовом листе нет' : 'нет на 1 уровне'}</small></span>
             </button>
             // Галочка — только у шагов до первого незавершённого: после смены
             // класса сброшенные навыки и заклинания не прячутся за «готово».
@@ -1819,7 +1819,7 @@ export function CharacterCreationWizard({
             const done = index < furthestStepIndex && verified
             const state = entry.id === currentStep ? 'current' : attention ? 'attention' : done ? 'done' : 'ahead'
             return <button type="button" key={entry.id} className={`hw-step ${state}`} aria-current={entry.id === currentStep ? 'step' : undefined} title={attention ? validateStepFor(entry.id) : undefined} disabled={index > furthestStepIndex} onClick={() => { setError(''); setStep(entry.id) }}>
-              <i aria-hidden="true">{attention ? '!' : done ? <Check size={13} /> : position + 1}</i>
+              <i aria-hidden="true">{attention ? '!' : done ? <Check size={13} /> : index + 1}</i>
               <span><b>{entry.title}</b><small>{attention ? 'нужно внимание' : stepSummary(entry.id, index <= furthestStepIndex)}</small></span>
             </button>
           })}
