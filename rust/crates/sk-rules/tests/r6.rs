@@ -22,6 +22,9 @@ use sk_rules::normalize::normalize_campaign_state;
 use sk_rules::pause::Interrupt;
 use sk_rules::validate::{Validation, BLOCKS};
 
+#[path = "common/par.rs"]
+mod par;
+
 const FIXTURE: &[u8] = include_bytes!("../fixtures/r6.json.gz");
 static DATA: LazyLock<Value> = LazyLock::new(|| {
     let mut text = String::new();
@@ -170,22 +173,28 @@ fn block_name(block: &str) -> &'static str {
 #[test]
 fn validate_blocks_match_js() {
     let cases = DATA["blocks"].as_array().expect("блоки");
-    let mut failures = Vec::new();
     // Нормализация — самое дорогое в тесте: состояние с теми же заплатками нормализуется один раз.
-    let mut normalized: std::collections::HashMap<String, Value> = std::collections::HashMap::new();
-    for (index, case) in cases.iter().enumerate() {
-        let key = format!("{}:{}", case["s"], js::stringify(&case["p"]));
-        let state = normalized
-            .entry(key)
-            .or_insert_with(|| {
-                let raw = state_of(case);
-                normalize_campaign_state(&normalize_campaign_state(&raw).expect("нормализация")).expect("нормализация")
-            })
-            .clone();
+    let key = |case: &Value| format!("{}:{}", case["s"], js::stringify(&case["p"]));
+    let mut first_with_key: Vec<(String, &Value)> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for case in cases {
+        let key = key(case);
+        if seen.insert(key.clone()) {
+            first_with_key.push((key, case));
+        }
+    }
+    let normalized: std::collections::HashMap<String, Value> = par::par_map(&first_with_key, |_, (key, case)| {
+        let raw = state_of(case);
+        (key.clone(), normalize_campaign_state(&normalize_campaign_state(&raw).expect("нормализация")).expect("нормализация"))
+    })
+    .into_iter()
+    .collect();
+    let failures: Vec<String> = par::par_map(cases, |index, case| {
+        let state = &normalized[&key(case)];
         let context = Context::from_json(&case["context"]);
         let name = block_name(case["block"].as_str().unwrap_or_default());
         let block = BLOCKS.iter().find(|block| block.name == name).expect("блок каркаса");
-        let mut validation = Validation { state: &state, command: case["command"].clone(), context: &context, actor_fate: None };
+        let mut validation = Validation { state, command: case["command"].clone(), context: &context, actor_fate: None };
         let result = (block.check)(&mut validation).map(|()| validation.command.clone());
         if let (Ok(command), Some(path)) = (&result, std::env::var_os("SK_R6_DUMP")) {
             // Отладка: полный выход Rust для расхождения пишется в файл.
@@ -193,10 +202,11 @@ fn validate_blocks_match_js() {
         }
         let actual = halt_outcome(result);
         let wanted = expected(case);
-        if !same(&actual, &wanted) {
-            failures.push(format!("#{index} {name} {}: Rust {} JS {}", js::stringify(&case["command"]).chars().take(300).collect::<String>(), actual, wanted));
-        }
-    }
+        (!same(&actual, &wanted)).then(|| format!("#{index} {name} {}: Rust {} JS {}", js::stringify(&case["command"]).chars().take(300).collect::<String>(), actual, wanted))
+    })
+    .into_iter()
+    .flatten()
+    .collect();
     report("блоки", &failures, cases.len());
 }
 
@@ -212,12 +222,18 @@ fn resolve_branches_match_js() {
     let mut failures = Vec::new();
     let mut waiting = 0;
     let mut checked = 0;
-    for case in cases {
+    /// Итог ветки: не сверяется здесь, ждёт другой задачи, сверена (расхождение — текстом).
+    enum Branch {
+        Skipped,
+        Waiting,
+        Checked(Option<String>),
+    }
+    let branches = par::par_map(cases, |_, case| {
         // Ветка незнакомца — Р11 (`resolve/stranger.rs`, эталоны `r11.json.gz`).
         // Генератор Р6 исполнял в JS только ветки Р6, у незнакомца там нет
         // `case`, и эталон записал «ok без событий»; Р6 сверяет лишь блок 24.
         if js::s(case["command"].get("command_type")) == "StageScenarioStranger" {
-            continue;
+            return Branch::Skipped;
         }
         let raw = state_of(case);
         let context = Context::from_json(&case["context"]);
@@ -227,10 +243,8 @@ fn resolve_branches_match_js() {
         let result = sk_rules::resolve::vitals::resolve_branch_without_tail(case["command"].clone(), &raw, &mut dice, &context, &mut uuid);
         let kind = js::s(case["command"].get("command_type"));
         if matches!(&result, Err(halt) if halt.is_unported()) || (kind == "ImportLocationMap" && matches!(&result, Err(Interrupt::Fault(fault)) if fault.name == "TaleSpireImporterMissing")) {
-            waiting += 1;
-            continue;
+            return Branch::Waiting;
         }
-        checked += 1;
         let actual = match result {
             Ok(resolved) => {
                 let types: Vec<Value> = resolved.events.iter().map(|event| event["event_type"].clone()).collect();
@@ -239,8 +253,16 @@ fn resolve_branches_match_js() {
             Err(halt) => halt_outcome(Err(halt)),
         };
         let wanted = expected(case);
-        if !same(&actual, &wanted) {
-            failures.push(format!("{kind} {}: Rust {} JS {}", js::stringify(&case["command"]).chars().take(300).collect::<String>(), actual, wanted));
+        Branch::Checked((!same(&actual, &wanted)).then(|| format!("{kind} {}: Rust {} JS {}", js::stringify(&case["command"]).chars().take(300).collect::<String>(), actual, wanted)))
+    });
+    for branch in branches {
+        match branch {
+            Branch::Skipped => {}
+            Branch::Waiting => waiting += 1,
+            Branch::Checked(failure) => {
+                checked += 1;
+                failures.extend(failure);
+            }
         }
     }
     eprintln!("ветки: сверено {checked}, ждут Р5 или импортёра {waiting}");
@@ -284,14 +306,14 @@ fn projection(state: &Value) -> Value {
 #[test]
 fn merchant_reducer_matches_js() {
     let cases = DATA["reduce"].as_array().expect("редьюсер");
-    let mut failures = Vec::new();
-    for case in cases {
+    let failures: Vec<String> = par::par_map(cases, |_, case| {
         let state = DATA["states"][case["s"].as_u64().expect("индекс") as usize].clone();
         let actual = halt_outcome(sk_rules::replay::apply_game_event(&state, &case["event"]).map(|next| json!(sha(&projection(&next)))));
         let wanted = expected(case);
-        if !same(&actual, &wanted) {
-            failures.push(format!("{} {}: Rust {} JS {}", case["event"]["event_type"], js::stringify(&case["event"]["payload"]).chars().take(300).collect::<String>(), actual, wanted));
-        }
-    }
+        (!same(&actual, &wanted)).then(|| format!("{} {}: Rust {} JS {}", case["event"]["event_type"], js::stringify(&case["event"]["payload"]).chars().take(300).collect::<String>(), actual, wanted))
+    })
+    .into_iter()
+    .flatten()
+    .collect();
     report("редьюсер", &failures, cases.len());
 }

@@ -50,6 +50,9 @@ pnpm test:contract    # контракт HTTP против Rust; бинарь с
 pnpm build            # tsc --noEmit + vite build
 pnpm verify           # test + build; вместе с контрактом и cargo test всё гоняет CI
                       # (.github/workflows/verify.yml, rust.yml)
+pnpm check:fast       # вся проверка дерева параллельно: сборка, затем разом тестовые exe Rust
+                      # пулом, доктесты, контракт, тесты клиента, tsc + vite, корпус; бюджеты
+                      # времени — в конце по одному. Параметры и итог — docs/testing.md
 cargo test --release -p sk-<крейт>     # из rust/: тесты крейта; остальное — rust/AGENTS.md §4
 
 pnpm content:verify   # целостность контента и лицензий

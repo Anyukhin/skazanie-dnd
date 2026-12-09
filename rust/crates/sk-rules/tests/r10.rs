@@ -19,6 +19,9 @@ use sk_rules::dice_record::ServiceDice;
 use sk_rules::pause::Halt;
 use sk_rules::resolve::{api, Resolved};
 
+#[path = "common/par.rs"]
+mod par;
+
 const FIXTURE: &[u8] = include_bytes!("../fixtures/r10.json.gz");
 static DATA: LazyLock<Value> = LazyLock::new(|| {
     let mut text = String::new();
@@ -115,18 +118,18 @@ fn validate_blocks_match_js() {
     let blocks: Vec<_> = sk_rules::validate::BLOCKS.iter().filter(|block| names.contains(&block.name)).collect();
     assert_eq!(blocks.len(), 3);
     let cases = DATA["blocks"].as_array().expect("блоки");
-    let mut failures = Vec::new();
-    for case in cases {
+    let failures: Vec<String> = par::par_map(cases, |_, case| {
         let s = case["s"].as_u64().expect("состояние") as usize;
         let context = Context::from_json(&case["context"]);
         let mut validation = sk_rules::validate::Validation { state: &NORMALIZED[s], command: deep(&case["command"]), context: &context, actor_fate: None };
         let result = blocks.iter().try_for_each(|block| (block.check)(&mut validation)).map(|()| validation.command.clone());
         let actual = outcome(result);
         let expected = expected_outcome(&case["o"]);
-        if js::stringify(&actual) != js::stringify(&expected) {
-            failures.push(format!("блок s={s} {}: Rust {} ожидалось {}", case["command"]["action_id"], actual, expected));
-        }
-    }
+        (js::stringify(&actual) != js::stringify(&expected)).then(|| format!("блок s={s} {}: Rust {} ожидалось {}", case["command"]["action_id"], actual, expected))
+    })
+    .into_iter()
+    .flatten()
+    .collect();
     report("блоки 71–73", &failures, cases.len(), &BTreeMap::new());
 }
 
@@ -135,16 +138,23 @@ fn resolve_command_matches_js() {
     let cases = DATA["resolves"].as_array().expect("разборы");
     let mut failures = Vec::new();
     let mut stubs = BTreeMap::new();
-    for case in cases {
+    let checked = par::par_map(cases, |_, case| {
         let s = case["s"].as_u64().expect("состояние") as usize;
         let raw = &DATA["states"][s];
         let input = deep(&case["input"]);
         let context = Context::from_json(&case["context"]);
-        let Some(actual) = run(&input, raw, &context, &case["v"], &mut stubs) else { continue };
-        let expected = expected_outcome(&case["o"]);
-        if js::stringify(&actual) != js::stringify(&expected) {
-            failures.push(format!("{} {} s={s}: Rust {} ожидалось {}", input["command_type"], input["action_id"], actual, expected));
+        let mut local = BTreeMap::new();
+        let failure = run(&input, raw, &context, &case["v"], &mut local).and_then(|actual| {
+            let expected = expected_outcome(&case["o"]);
+            (js::stringify(&actual) != js::stringify(&expected)).then(|| format!("{} {} s={s}: Rust {} ожидалось {}", input["command_type"], input["action_id"], actual, expected))
+        });
+        (local, failure)
+    });
+    for (local, failure) in checked {
+        for (name, count) in local {
+            *stubs.entry(name).or_default() += count;
         }
+        failures.extend(failure);
     }
     report("разбор", &failures, cases.len(), &stubs);
 }
@@ -168,14 +178,26 @@ fn reaction_window_chains_match_js() {
         for event in source["events_full"].as_array().expect("события истока") {
             state = sk_rules::replay::apply_game_event(&state, event).expect("событие истока");
         }
-        before.push(state.clone());
+        before.push(state);
+    }
+    // Состояния «до ответа» зависят от прежних звеньев и строятся по очереди;
+    // сами ответы независимы и разбираются параллельно.
+    let checked = par::par_map(cases, |index, case| {
+        let from = case.get("from").or_else(|| case.get("chain")).and_then(Value::as_u64).expect("исток") as usize;
         let input = deep(&case["input"]);
         let context = Context::from_json(&case["context"]);
-        let Some(actual) = run(&input, &state, &context, &case["v"], &mut stubs) else { continue };
-        let expected = expected_outcome(&case["o"]);
-        if js::stringify(&actual) != js::stringify(&expected) {
-            failures.push(format!("цепочка {from} {}: Rust {} ожидалось {}", input["action_id"], actual, expected));
+        let mut local = BTreeMap::new();
+        let failure = run(&input, &before[index], &context, &case["v"], &mut local).and_then(|actual| {
+            let expected = expected_outcome(&case["o"]);
+            (js::stringify(&actual) != js::stringify(&expected)).then(|| format!("цепочка {from} {}: Rust {} ожидалось {}", input["action_id"], actual, expected))
+        });
+        (local, failure)
+    });
+    for (local, failure) in checked {
+        for (name, count) in local {
+            *stubs.entry(name).or_default() += count;
         }
+        failures.extend(failure);
     }
     report("цепочки", &failures, cases.len(), &stubs);
 }
