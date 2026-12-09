@@ -2472,9 +2472,30 @@ fn infinitive_goal() -> &'static fancy_regex::Regex {
     re!(r"^\p{L}+(?:ть|ться|ти|чь)(?![\p{L}\p{M}])", "u")
 }
 
+/// Простое действие без своей детали исхода при живой речи сервера
+/// (`GameOrchestrator::living_voice`, Rust-only): слова игрока остаются
+/// цитатой, исход говорится о герое. Без неё ответом было «Вышло: Поднимаю
+/// шишку с пола.» — эхо заявки с ярлыком.
+fn living_plain_outcome(hero: &str, goal: &str, failed: bool) -> String {
+    let turn = goal.chars().count() % 3;
+    if failed {
+        [
+            format!("«{goal}» — {hero} пробует, но на этот раз не выходит."),
+            format!("{hero} берётся за дело — «{goal}», — и оно не даётся."),
+            format!("«{goal}» — не в этот раз: {hero} остаётся ни с чем."),
+        ][turn].clone()
+    } else {
+        [
+            format!("«{goal}» — {hero} делает это без помех."),
+            format!("{hero} так и поступает: «{goal}». Всё выходит как задумано."),
+            format!("«{goal}» — сказано и сделано, {hero} справляется."),
+        ][turn].clone()
+    }
+}
+
 /// `deterministicFreeActionNarration(...)`: короткий текст свободного
 /// действия из задумки и записанных событий.
-fn deterministic_free_action_narration(free_action: &Value, message: &str, events: &[Value], state: &Value, unconfirmed_passage: bool, roleplay_speech: bool) -> OrchestratorResult<String> {
+fn deterministic_free_action_narration(free_action: &Value, message: &str, events: &[Value], state: &Value, unconfirmed_passage: bool, roleplay_speech: bool, living: bool) -> OrchestratorResult<String> {
     let kind = kind_of(free_action);
     if roleplay_speech && succeeded_kind(&kind) {
         let quote = match_all(re!(r"«([^«»]{3,400})»", "gu"), message).iter().map(|found| text::trim(&group(found, 1)).to_string()).collect::<Vec<_>>().join(" ");
@@ -2564,6 +2585,8 @@ fn deterministic_free_action_narration(free_action: &Value, message: &str, event
             } else {
                 format!("{hero} добивается своего.")
             }
+        } else if living {
+            living_plain_outcome(&hero, &goal, failed)
         } else {
             format!("{}: {goal}.", if failed { "Не вышло" } else { "Вышло" })
         }
@@ -3457,7 +3480,7 @@ impl GameOrchestrator {
             rendered_elapsed_ms = (self.now_ms() - render_started).max(0);
         }
         let narration_state = campaign_state_for_viewer(Some(&state), Some(viewer), Some(&str_value(player_id))).map_err(projection_error)?.unwrap_or_else(|| json!({}));
-        let deterministic_text = deterministic_free_action_narration(&narration_free_action, message, &public_events, &narration_state, unconfirmed_passage, roleplay_speech)?;
+        let deterministic_text = deterministic_free_action_narration(&narration_free_action, message, &public_events, &narration_state, unconfirmed_passage, roleplay_speech, self.living_voice)?;
         let deterministic_provider = text::test(re!(r"^deterministic(?:-|$)", "u"), &rendered_provider);
         let first_nonempty = |options: [&String; 3]| options.into_iter().find(|text| !text.is_empty()).cloned().unwrap_or_default();
         let preferred = if unverified_discovery_failure {
