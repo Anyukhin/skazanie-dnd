@@ -83,16 +83,6 @@ button.hud-slot[aria-pressed="true"] { background: var(--acc-soft); color: var(-
 .turn-rail .hotbar-actions { grid-template-columns: repeat(var(--tile-cols, 7), var(--slot)); grid-template-rows: repeat(2, var(--slot)); grid-auto-flow: row; grid-auto-columns: var(--slot); gap: 6px; }
 .action-tile-empty { width: var(--slot); height: var(--slot); border-radius: 6px; box-shadow: inset 0 0 0 1px var(--line); opacity: .6; pointer-events: none; }
 
-/* «Не убивать» — переключатель с бегунком, как `.tgl` макета. */
-.turn-rail .hotbar-combat-controls .hud-toggle { display: inline-flex; align-items: center; gap: 6px; border-color: transparent; background: transparent; color: var(--text2); }
-.hud-toggle > i { position: relative; width: 26px; height: 14px; flex: none; border-radius: 7px; background: var(--well); box-shadow: inset 0 0 0 1px var(--line2); }
-.hud-toggle > i::after { content: ''; position: absolute; left: 2px; top: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); transition: left .15s; }
-.hud-toggle > .nonlethal-icon { width: 26px; height: 14px; display: grid; place-items: center; flex: none; }
-.hud-toggle[aria-pressed="true"] { color: var(--acc2); }
-.turn-rail .hotbar-combat-controls .hud-toggle.active { border-color: transparent; background: transparent; }
-.hud-toggle[aria-pressed="true"] > i { background: var(--acc-soft); box-shadow: inset 0 0 0 1px var(--acc-line); }
-.hud-toggle[aria-pressed="true"] > i::after { left: 14px; background: var(--acc2); }
-
 /* ---------------- всплывающие окна лотка ---------------- */
 
 .hud-tip, .hud-upcast { position: fixed; z-index: 160; padding: 12px 14px; border: 1px solid var(--line2); border-radius: 10px; background: var(--pop); color: var(--text); box-shadow: var(--shadow); }
@@ -124,10 +114,6 @@ button.hud-slot[aria-pressed="true"] { background: var(--acc-soft); color: var(-
 .turn-rail-hero .hud-portrait-frame { position: relative; grid-column: 1; grid-row: 1 / span 4; width: 84px; height: 84px; }
 .turn-rail-hero .hud-portrait-frame > .hud-portrait { display: block; width: 84px; height: 84px; }
 .hud-portrait.down { filter: grayscale(1) brightness(.6); }
-.hud-ac-badge { position: absolute; left: -10px; top: -8px; width: 34px; height: 38px; display: grid; place-items: center; }
-.hud-ac-badge svg { position: absolute; inset: 0; width: 34px; height: 38px; fill: var(--well); stroke: var(--acc2); stroke-width: 1.6; }
-.hud-ac-badge b { position: relative; top: -2px; color: var(--text); font: 700 14px var(--f-ui); font-variant-numeric: tabular-nums; }
-.hud-level-badge { position: absolute; left: 50%; bottom: -7px; width: 24px; height: 24px; margin-left: -12px; display: grid; place-items: center; border-radius: 50%; background: var(--acc); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), inset 0 -1px 0 rgba(0, 0, 0, .3), 0 0 0 2px var(--rail-bg); color: var(--acc-ink); font: 700 13px var(--f-ui); }
 
 .turn-rail-player-hud .hud-health-bar { position: relative; display: block; height: 16px; overflow: hidden; border-radius: 4px; background: var(--hp-bg); }
 .turn-rail-player-hud .hud-health-bar > i { position: absolute; left: 0; top: 0; bottom: 0; display: block; height: auto; border-radius: 4px; background: var(--hp); transition: width .35s; }
@@ -145,10 +131,6 @@ button.hud-slot[aria-pressed="true"] { background: var(--acc-soft); color: var(-
 
 /* Вне боя камни хода не расходуются — вместо них справка героя. */
 .game-area.exploration-active .turn-rail-side .hero-cluster-pips { display: none; }
-.hud-infob { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--well); color: var(--text2); font: 600 var(--fs-xs) var(--f-ui); }
-.hud-infob > div { display: flex; justify-content: space-between; gap: 8px; }
-.hud-infob dt { margin: 0; }
-.hud-infob dd { margin: 0; color: var(--text); font-variant-numeric: tabular-nums; }
 
 /* ---------------- спасброски от смерти ---------------- */
 

@@ -22,7 +22,6 @@ import {
   MessageSquare,
   ScrollText,
   Send,
-  Shield,
   Sparkles,
   Swords,
   X,
@@ -47,7 +46,6 @@ import {
   Mail,
   MailOpen,
   MailX,
-  HandHeart,
   Feather,
   PanelRightClose,
   ChevronsRight,
@@ -81,7 +79,6 @@ import {
   toggleCombatSpellTargetIds,
 } from './types'
 import {
-  HARMFUL_SPELL_KINDS,
   HeroFaceInitials,
   battleEventText,
   combatState,
@@ -1217,9 +1214,6 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
   const selectedSpellSlotLevel = spellSlotLevelChoice != null && (explicitSpellSource || availableSpellSlotLevels.includes(spellSlotLevelChoice))
     ? spellSlotLevelChoice
     : availableSpellSlotLevels[0] ?? null
-  const selectedSpellPool = selectedSpellSlotLevel
-    ? activeResources[`spell_slots_${selectedSpellSlotLevel}`]
-    : selectedSpellSlotAvailability.resource ? activeResources[selectedSpellSlotAvailability.resource] : undefined
   const spellSlotReady = selectedSpellSlotAvailability.ready && (!explicitSpellSource || selectedSpellSlotLevel == null || availableSpellSlotLevels.includes(selectedSpellSlotLevel))
   const selectedSpellCastLevel = selectedSpell && selectedSpell.level > 0
     ? selectedSpellSlotAvailability.fixedLevel ?? selectedSpellSlotLevel ?? (Number.isSafeInteger(Number(selectedSpell.slotLevel)) && Number(selectedSpell.slotLevel) >= selectedSpell.level ? Number(selectedSpell.slotLevel) : selectedSpell.level)
@@ -1700,7 +1694,6 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
   }
   /* Выбор надо уметь снять. Вне боя плитка базовой атаки закрыта, и без этой
      кнопки подтверждение висело бы до следующего выбранного заклинания. */
-  const cancelSelfCast = () => setCombatMode('weapon')
   const aliveEnemies = (state.enemies ?? []).filter((enemy) => enemy.alive && !(state.mechanics?.conditions?.[enemy.id] ?? []).some((condition) => condition.id === 'unconscious'))
   const opportunityThreats = combatActive && active && !activeConditionIds.has('disengaged') && !activeConditionIds.has('invisible')
     ? aliveEnemies.filter((enemy) => {

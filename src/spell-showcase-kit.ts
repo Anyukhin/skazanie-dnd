@@ -14,10 +14,9 @@
  */
 
 import * as THREE from 'three'
-import { effectLightRig, visiblePath, visualPoint } from './board3d-spell-effects'
-import { terrainHeightAt } from './board3d-terrain'
+import { visualPoint } from './board3d-spell-effects'
 import { cellAt, revealedAt } from './tactical-map-client'
-import { projectileEndpoints, projectileVolley, spellBurstCells, spellIdFromEffect, targetOutcomeIsConfirmed, type SpellEffectDetail } from './spell-effects'
+import { spellBurstCells, targetOutcomeIsConfirmed, type SpellEffectDetail } from './spell-effects'
 import type { ActorFootprint, TacticalMap } from './types'
 import type { BoardPoint, SpellAnimationCue } from './combat-animation'
 

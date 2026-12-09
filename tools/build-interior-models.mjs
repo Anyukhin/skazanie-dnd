@@ -895,9 +895,6 @@ export async function addInteriorModelsToCandidate(directory) {
   return { directory: candidate, added, manifest, receiptStale: Boolean(await lstat(receiptPath).catch(() => null)) }
 }
 
-/** Псевдоним операции сборки для программных потребителей. */
-export const buildInteriorModels = addInteriorModelsToCandidate
-
 async function main() {
   const { values, positionals } = parseArgs({ options: { dir: { type: 'string' } }, allowPositionals: true })
   if (positionals.length || !values.dir) throw new Error('Используйте --dir <каталог-кандидат>')

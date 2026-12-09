@@ -7,7 +7,7 @@ import {
   type BoardViewport, type PropAtlas, type TerrainTiles, type TileSurface,
   withStyleAssets,
 } from './board-render'
-import { loadGraphicsStylePack } from './board3d-style'
+import { loadGraphicsStylePack } from './board3d-style-pack'
 import {
   COMBAT_ANIMATION_QUEUE_LIMIT,
   combatAnimationCuesFromBattleLog,

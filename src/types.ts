@@ -2953,11 +2953,6 @@ export type CampaignSummary = {
   updatedAt: string | null
 }
 
-export type SuggestedAction = {
-  label: string
-  prompt: string
-}
-
 export type PlayerRequestKind = 'action' | 'question' | 'discussion'
 
 export type ActionClarification = {
@@ -3068,17 +3063,6 @@ export type AiHealth = {
   ruleCount?: number
   installedRulesets?: RulesetProfileDescriptor[]
   characterCreation?: CharacterCreationCatalog
-}
-
-export type CampaignRecap = {
-  text: string
-  version: number
-  provider: string
-}
-
-export type CampaignRecapResponse = {
-  recap: CampaignRecap | null
-  reason?: string
 }
 
 export type ReasoningLevelId = 'auto' | 'off' | 'minimal' | 'low' | 'medium' | 'high'
