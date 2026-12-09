@@ -39,7 +39,7 @@ use sk_agents::lore_author::LoreAuthor;
 use sk_agents::nearest_check::{inquiry_goal, inquiry_nothing_text, inquiry_question, nearest_check_reading, plain_answer_for, refine_pattern_reading, unanswered_inquiry_detail, PlainAnswerContext};
 use sk_agents::narrator::{Narrator, RenderOptions};
 use sk_agents::player_request_router::unknown_destination_reply;
-use sk_agents::scene_answers::{belongings_answer, look_around_answer, scene_answer, unclear_answer, SceneAnswerContext};
+use sk_agents::scene_answers::{belongings_answer, look_around_answer, names_its_own_object, scene_answer, unclear_answer, SceneAnswerContext};
 use sk_agents::travel_phrases::onward_answer;
 use sk_attention::improvised_effects::{plan_improvised_effect, resolve_action_cost, scene_prop_intent_for, ImprovisedEffectRequest};
 use sk_attention::attention_heard::scenario_omen_commands;
@@ -74,7 +74,7 @@ use sk_store::executor::Journal;
 use sk_store::{CommitRequest, CommitResult, EventStore, LoadOptions, Loaded, StoreError, StoreResult};
 use sk_story::campaign_loop_policy::{assemble_social_npc, authorize_director_step, completed_downtime, director_progress_fingerprint, next_world_map_destination, pacing_for_director_intent, plan_server_travel};
 use sk_story::intent_parser::classify_free_action_kind;
-use sk_tactical::scene_interactions::{nearest_scene_object_command_with_scenario, scene_interaction_narration};
+use sk_tactical::scene_interactions::{nearest_scene_object_command_with_scenario, scene_interaction_narration, scene_object_operation_from_text};
 use sk_tactics::party_tactics::{plan_hero_reaction, plan_hero_turn};
 use sk_turns::npc_turn_scheduler::plan_npc_turn;
 use sk_world_story::autonomous_campaign::{normalize_director_intent, server_reputation_delta, DirectorIntentError, SCENE_RESOLUTION_EVENT_SCHEMA_VERSION};
@@ -567,6 +567,15 @@ pub fn loot_owner_id(state: &Value) -> String {
 /// «такой вещи на виду нет»: ответ, а не вопрос. Пометка `answer_only`
 /// говорит оркестратору не открывать по нему уточнение, к которому
 /// приклеилась бы следующая реплика игрока.
+/// Ответ на вопрос героя о своих вещах (`sk_agents::scene_answers`): кошель и поклажа
+/// из его листа; `None` — заявка о другом.
+fn belongings_reply(state: &Value, actor_id: &str, action: &str) -> Option<String> {
+    let hero = list(get(Some(state), "players")).iter().find(|entry| js::string(get(Some(entry), "id")) == actor_id);
+    let items: Vec<(String, i64)> = list(get(hero, "inventory")).iter().map(|item| (js::s(item.get("name")), item.get("quantity").and_then(Value::as_i64).unwrap_or(1))).collect();
+    let coin = |key: &str| at(hero, &["currency", key]).and_then(Value::as_i64).unwrap_or(0);
+    belongings_answer(action, &hero_name_for_text(state, actor_id), &items, [coin("platinum"), coin("gold"), coin("silver"), coin("copper")])
+}
+
 fn answer_only(mut reply: Value) -> Value {
     if let Some(map) = reply.as_object_mut() {
         map.insert("answer_only".into(), Value::Bool(true));
@@ -2043,6 +2052,17 @@ impl AutonomousCampaignOrchestrator {
     /// маршрут не повторяет.
     fn routed_free_action(&self, loaded: &Loaded, actor_id: &str, action: &str, reading: &Value, idempotency_key: &str, campaign_id: &str) -> Option<Value> {
         let route = js::string(nullish(get(Some(reading), "route"), None).or(Some(&str_value("check"))));
+        // Вопрос о своих вещах — из листа героя, каким бы маршрутом его ни
+        // прочла модель (живая речь сервера, Rust-only).
+        if self.living_scene && !js::truthy(at(Some(&loaded.state), &["mechanics", "combat", "active"])) {
+            if let Some(narration) = belongings_reply(&loaded.state, actor_id, action) {
+                return Some(answer_only(json!({
+                    "turn_consumed": false, "admin_commands": 0, "state": loaded.state, "state_version": loaded.state_version,
+                    "events": [], "commands": [], "rolls": [], "duplicate": false, "route_hint": { "route": route },
+                    "kind": "clarification", "narration": narration,
+                })));
+            }
+        }
         if route == "check" || text::test(re!(r"Уточнение игрока:", "u"), action) {
             return None;
         }
@@ -2071,8 +2091,12 @@ impl AutonomousCampaignOrchestrator {
             let npc_hint = if name.is_empty() { String::new() } else { js::string(get(npc, "id")) };
             return Some(js::spread(&unchanged, json!({ "kind": "clarification", "route_hint": { "route": route, "npc_hint": npc_hint }, "narration": narration })));
         }
-        // Живая речь сервера: вместо «не совсем понял» — кто и что есть в сцене.
+        // Живая речь сервера: вопрос о своих вещах — из листа героя, а вместо
+        // «не совсем понял» — кто и что есть в сцене.
         if self.living_scene && !in_combat {
+            if let Some(narration) = belongings_reply(&loaded.state, actor_id, action) {
+                return Some(answer_only(js::spread(&unchanged, json!({ "kind": "clarification", "narration": narration }))));
+            }
             if let Some(narration) = unclear_answer(action, &self.living_scene_context(&loaded.state, actor_id, loaded.state_version, action)) {
                 return Some(js::spread(&unchanged, json!({ "kind": "clarification", "narration": narration })));
             }
@@ -2443,6 +2467,18 @@ impl AutonomousCampaignOrchestrator {
                 .cloned().collect();
             nearest_scene_object_command_with_scenario(Some(&Value::Array(ordinary)), Some(&position), Some(&action_value), Some(&scenario_clues))
         });
+        // Осмотр без названного предмета каталога брал ближайшую мебель: на
+        // «проверяю донесение на подделку» отвечала косая опора стола. Если
+        // заявка называет свою вещь, а выбранный предмет — не авторская улика,
+        // её читает судья, а не обстановка (живая речь сервера, Rust-only).
+        let named_scene_object = named_scene_object.filter(|command| {
+            let foreign = self.living_scene
+                && authored_scene_object.is_none()
+                && !scenario_clues.as_object().is_some_and(|clues| clues.contains_key(&js::s(command.get("prop_id"))))
+                && scene_object_operation_from_text(Some(&action_value)).is_some_and(|operation| operation.intent == "inspect" && operation.aliases.is_empty())
+                && names_its_own_object(&action);
+            !foreign
+        });
         let scene_object_command = if named_scene_object.is_some() {
             let visible: Vec<Value> = scene_props.iter().filter(|prop| revealed.test(prop)).cloned().collect();
             if authored_scene_object.is_some() {
@@ -2471,6 +2507,13 @@ impl AutonomousCampaignOrchestrator {
                 }
                 // Предмет выбирает текст игрока, досягаемость и состояние —
                 // движок: это ответ правил игроку, а не ошибка запроса.
+                // Повторный осмотр — ответ, а не вопрос: уточнение по нему не
+                // открывается, иначе следующая реплика приклеится к отказу.
+                Err(error) if self.living_scene && error.code() == Some("SCENE_OBJECT_ALREADY_INSPECTED") => Ok(answer_only(plain(
+                    None,
+                    "clarification",
+                    str_value(format!("{} уже осмотрел это — нового там не найти. Назовите другую вещь или другое действие.", hero_name_for_text(state, &actor_id))),
+                ))),
                 Err(error) if error.is_rules_validation() => Ok(plain(None, "clarification", str_value(format!("{}.", error.message())))),
                 Err(error) => Err(error),
             };
@@ -2845,10 +2888,7 @@ impl AutonomousCampaignOrchestrator {
                     // Это ответ, а не вопрос: уточнение не открывается.
                     if self.living_scene && !in_combat && unknown_place.is_empty() && is_str(get(mundane.as_ref(), "kind"), "flavor") {
                         // «Что у меня с собой?» — ответ из листа героя.
-                        let hero = list(get(Some(state), "players")).iter().find(|entry| js::string(get(Some(entry), "id")) == actor_id);
-                        let items: Vec<(String, i64)> = list(get(hero, "inventory")).iter().map(|item| (js::s(item.get("name")), item.get("quantity").and_then(Value::as_i64).unwrap_or(1))).collect();
-                        let coin = |key: &str| at(hero, &["currency", key]).and_then(Value::as_i64).unwrap_or(0);
-                        if let Some(answer) = belongings_answer(&action, &hero_name_for_text(state, &actor_id), &items, [coin("platinum"), coin("gold"), coin("silver"), coin("copper")]) {
+                        if let Some(answer) = belongings_reply(state, &actor_id, &action) {
                             return Ok(answer_only(plain(meta, "clarification", str_value(answer))));
                         }
                         let mut sights: Vec<String> = Vec::new();

@@ -5304,7 +5304,16 @@ impl GameOrchestrator {
         if js::truthy(intent.get("requires_clarification")) || js::truthy(plan.get("clarification_required")) {
             let narration = match nullish(plan.get("clarification_message"), None) {
                 Some(message) => message.clone(),
-                None => str_value(human_missing_information(nullish(intent.get("missing_information"), plan.get("missing_information")), &authoritative_state, &intent)),
+                None => {
+                    let text = human_missing_information(nullish(intent.get("missing_information"), plan.get("missing_information")), &authoritative_state, &intent);
+                    // «Кому это — …?» по кругу, когда названного собеседника в сцене
+                    // нет («спрашиваю у стражника на дверях»): при живой речи
+                    // сервер прямо говорит, что других здесь нет.
+                    match (self.living_voice, text.strip_prefix("Кому это — ").and_then(|rest| rest.strip_suffix('?'))) {
+                        (true, Some(names)) => str_value(format!("К кому обращается герой? Здесь можно поговорить: {names}. Никого другого в сцене нет — назовите одного из них по имени.")),
+                        _ => str_value(text),
+                    }
+                }
             };
             let absent = js::truthy(intent.get("absent_npc")) || js::is_true(intent.get("hostile_answer"));
             let mut response = obj(vec![
