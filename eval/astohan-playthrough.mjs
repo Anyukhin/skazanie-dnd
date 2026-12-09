@@ -111,6 +111,7 @@ if (!template) throw new Error(`В каталоге нет мира ${TEMPLATE_I
 const budgetRouter = LIVE ? await startAstohanBudgetRouter({
   liveKey: process.env.ROUTERAI_API_KEY,
   upstream: process.env.ROUTERAI_BASE_URL || undefined,
+  reserveBy: 'request',
 }) : null
 let budgetStop = null
 const budgetStopMessages = {
