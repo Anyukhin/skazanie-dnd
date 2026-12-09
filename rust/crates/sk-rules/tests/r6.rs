@@ -247,6 +247,14 @@ fn resolve_branches_match_js() {
         }
         let actual = match result {
             Ok(resolved) => {
+                // Намеренная правка поведения: `SK_R6_BRANCH_DUMP=<каталог>` и
+                // `SK_DUMP_KINDS=Тип,Тип` сохраняют полный итог веток этих команд.
+                if let (Ok(dir), Ok(kinds)) = (std::env::var("SK_R6_BRANCH_DUMP"), std::env::var("SK_DUMP_KINDS")) {
+                    if kinds.split(',').any(|item| item == kind) {
+                        let key = sha(&json!({ "c": case["command"], "s": case["s"], "p": case["p"], "v": case["v"] }));
+                        let _ = std::fs::write(format!("{dir}/{kind}-{}.json", &key[..16]), js::stringify(&json!({ "events": resolved.events, "rolls": resolved.rolls })));
+                    }
+                }
                 let types: Vec<Value> = resolved.events.iter().map(|event| event["event_type"].clone()).collect();
                 json!({ "ok": { "sha": sha(&json!({ "events": resolved.events, "rolls": resolved.rolls })), "types": types } })
             }
