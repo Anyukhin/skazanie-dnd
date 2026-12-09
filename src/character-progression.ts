@@ -22,13 +22,6 @@ export function classSkillRulesFor(player?: Player) {
   }
 }
 
-export function normalizedClassSkills(player?: Player) {
-  const rule = classSkillRulesFor(player)
-  if (!rule) return []
-  const allowed = new Set(rule.skills)
-  return [...new Set(player?.classSkillProficiencies ?? [])].filter((id) => allowed.has(id)).slice(0, rule.choiceCount)
-}
-
 export function featureChoiceGroupsFor(player?: Player) {
   const classKey = playerClassKey(player)
   const level = Math.max(1, Math.min(12, Number(player?.level) || 1))

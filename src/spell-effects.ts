@@ -1,6 +1,6 @@
 import catalogPayload from '../data/dndsu-spells-0-6.json'
 import mechanicsOverrides from '../data/dndsu-spell-mechanics-overrides.json'
-import { areaCells, gridOriginForTargetCell, type AreaPoint, type AreaShape } from './area-geometry'
+import { areaCells, gridOriginForTargetCell, type AreaShape } from './area-geometry'
 import type { BoardContext2D, BoardEffectRenderer, BoardScene } from './board-render'
 import type { BoardPoint, CombatAnimationCue, SpellAnimationCue } from './combat-animation'
 import { revealedAt } from './tactical-map-client'
@@ -254,13 +254,6 @@ const BEAM_SPELLS = new Set([
   'sunbeam',
   'tasha-s-mind-whip',
   'witch-bolt',
-])
-
-const COLD_SPELLS = new Set([
-  'cone-of-cold',
-  'ice-knife',
-  'ice-storm',
-  'ray-of-frost',
 ])
 
 const DAMAGE_FAMILIES: Readonly<Record<string, Exclude<SpellEffectFamily, 'school' | 'healing' | 'protection' | 'control' | 'teleport' | 'summon'>>> = {

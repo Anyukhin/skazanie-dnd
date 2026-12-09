@@ -1,4 +1,4 @@
-import type { GameState, WorldMapLocation, WorldMapRoute, WorldMapState } from './types'
+import type { GameState, WorldMapLocation, WorldMapRoute } from './types'
 
 /**
  * Путь по карте мира — общая часть глобальной карты (`WorldMapView`) и
@@ -147,8 +147,4 @@ export function routeDanger(routes: WorldMapRoute[]): WorldMapRoute['danger'] {
 /** Предложение маршрута в формате, который понимает сервер. */
 export function travelProposalText(current: WorldMapLocation, selected: WorldMapLocation, routeNames: string[]) {
   return `[ГЛОБАЛЬНАЯ КАРТА] [destination_location_id=${encodeURIComponent(selected.id)}] Отряд предлагает отправиться из «${current.name}» в «${selected.name}». Выбранный путь: ${routeNames.join(' → ')}.`
-}
-
-export function worldMapHasRoutes(map: WorldMapState | undefined): boolean {
-  return Boolean(map && map.routes.some((route) => route.discovered))
 }

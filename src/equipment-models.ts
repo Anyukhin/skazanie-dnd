@@ -254,8 +254,6 @@ async function loadEquipmentManifest(options: Pick<EquipmentControllerOptions, '
   }
 }
 
-export const loadEquipmentModelManifest = loadEquipmentManifest
-
 function parseGltf(loader: GLTFLoader, buffer: ArrayBuffer): Promise<GLTF> {
   if (typeof loader.parseAsync === 'function') return loader.parseAsync(buffer, EQUIPMENT_MODEL_ROOT)
   return new Promise((resolve, reject) => loader.parse(buffer, EQUIPMENT_MODEL_ROOT, resolve, reject))

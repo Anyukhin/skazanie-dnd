@@ -77,5 +77,3 @@ export function summonModelKey(input: { name?: string; creature_type?: string; a
   }
   return publicShapeModelKey({ id: input.archetype, name: input.name })
 }
-
-export const campaignSummonModelPrefix = 'astohan-summon-'

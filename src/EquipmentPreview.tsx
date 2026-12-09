@@ -122,7 +122,6 @@ function useEquipmentPreviewRuntime(
   const appearance = appearanceRef.current
   const defaultProfile = modelKey ? undefined : appearance?.profile
   const defaultStature = !modelKey && appearance?.version === 2 ? appearance.stature : undefined
-  const defaultSpecies = modelKey ? undefined : player.species
   const figureIdentity = JSON.stringify({
     player: [player.id, player.character, player.characterClass, player.role, player.color, player.species],
     modelKey,

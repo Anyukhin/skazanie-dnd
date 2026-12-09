@@ -23,7 +23,6 @@ import type {
 import { spellComponentAvailabilityFor, spellComponentsPresentation } from './types'
 import { DAMAGE_TYPE_LABELS, HARMFUL_SPELL_KINDS, REPUTATION_TIER_LABELS, boardTrajectoryBlockReason, boardTrajectoryTrace } from './app-shared'
 import type { WeaponAttackChoice } from './useGameSession'
-import { CELL_FEET } from './tactical-engine'
 import {
   TOKEN_CONDITION_PRIORITY,
   actorFootprintCells,
@@ -117,16 +116,6 @@ export function npcTacticFromBattleLog(battleLog: BattleEvent[] | undefined) {
 }
 
 export type BattleRollContext = NonNullable<ReturnType<typeof battleRollContext>>
-
-export function BattleRollReasons({ context }: { context: BattleRollContext | null }) {
-  if (!context || context.mode === 'normal') return null
-  const reasons = context.mode === 'advantage' ? context.advantageReasons : context.disadvantageReasons
-  return <div className={`battle-roll-reasons ${context.mode}`}>
-    <small>{context.mode === 'advantage' ? 'Преимущество' : 'Помеха'}</small>
-    <span>{reasons.length > 0 ? reasons.join(' · ') : 'Причина не раскрыта сервером'}</span>
-    {context.dice.length === 2 && <em>кости {context.dice.join(' и ')}</em>}
-  </div>
-}
 
 export const NPC_STANCE_LABELS = {
   neutral: 'нейтрально',
@@ -375,27 +364,9 @@ export function heroResourcesFor(
   return { ...fallbackCombatResources(fallbackPlayer), ...fallbackSpellResources(fallbackPlayer) }
 }
 
-export const SPELL_SLOT_ROMANS = ['I', 'II', 'III', 'IV', 'V', 'VI'] as const
-
 /** Круг ячеек заклинаний — цифра после общего слова «Ячейки», а не имя. */
 export function isSpellSlotPool(key: string): boolean {
   return /^spell_slots_[1-9]$/u.test(key)
-}
-
-export type HeroPoolRow = { keys: string[]; current: number; max: number }
-
-/**
- * Бюджет позиций ряда запасов: круг ячеек — позиция, классовый запас —
- * позиция. Что не влезло, сворачивается в чип «+N ещё», и он сам занимает
- * последнюю позицию — поэтому при переполнении видимых на одну меньше
- * бюджета, а хвост всегда не короче двух. Невидимой прокрутки у кластера
- * нет: хвост обязан быть виден как счётчик, а не срезан молча.
- */
-export function heroPoolLayout<T extends HeroPoolRow>(rows: readonly T[], budget: number): { visible: T[]; hidden: T[]; slotCount: number } {
-  const limit = Math.max(1, Math.floor(budget))
-  const visible = rows.length <= limit ? [...rows] : rows.slice(0, Math.max(1, limit - 1))
-  const hidden = rows.slice(visible.length)
-  return { visible, hidden, slotCount: visible.filter((row) => isSpellSlotPool(row.keys[0])).length }
 }
 
 /** Порядок ряда: ячейки по кругам, следом договор и арканум, дальше классовое. */
@@ -450,10 +421,6 @@ export function spellRange(spell?: CombatSpell | null) {
 export function spellActionType(spell?: CombatSpell | null): CombatSpell['actionType'] {
   const value = spell?.actionType ?? spell?.action_type
   return value === 'bonus_action' || value === 'reaction' || value === 'long_cast' ? value : 'action'
-}
-
-export function chebyshevFeet(from: { x: number; y: number }, to: { x: number; y: number }) {
-  return Math.max(Math.abs(from.x - to.x), Math.abs(from.y - to.y)) * CELL_FEET
 }
 
 export function sceneObjectCells(prop: TacticalProp) {
@@ -826,21 +793,6 @@ export function useTransientNpcTactic(batch: CombatVisualBatch | null | undefine
     return () => window.clearTimeout(handle)
   }, [key])
   return key && key === visibleKey ? latest : null
-}
-
-export function BattleRollCard({ event, context }: { event: BattleEvent; context: BattleRollContext | null }) {
-  const roll = battleRollPresentation(event)
-  if (!roll) return null
-  return <div className={`battle-roll-card ${roll.success ? 'success' : 'failed'}`} role="status" aria-label={`Бросок d20: ${roll.natural == null ? 'кости скрыты' : `${roll.natural} ${roll.modifierText}`}, итого ${roll.total}${roll.difficulty != null ? ` против ${roll.difficultyLabel} ${roll.difficulty}` : ''}. ${roll.outcome}`}>
-    {roll.natural != null && <div className="battle-roll-d20"><small>d20</small><b>{roll.natural}</b></div>}
-    <div className="battle-roll-summary">
-      {roll.natural != null && <><span><small>Модификатор</small><b>{roll.modifierText}</b></span><i aria-hidden="true">=</i></>}
-      <span className="total"><small>Итог</small><b>{roll.total}</b></span>
-      {roll.difficulty != null && <><i aria-hidden="true">против</i><span><small>{roll.difficultyLabel}</small><b>{roll.difficulty}</b></span></>}
-    </div>
-    <strong>{roll.success ? 'Успех' : event.type === 'attack' ? 'Промах' : 'Неудача'}</strong>
-    <BattleRollReasons context={context} />
-  </div>
 }
 
 export function BattleRollTokenCallout({ event, context }: { event: BattleEvent; context: BattleRollContext | null }) {

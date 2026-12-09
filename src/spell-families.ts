@@ -77,14 +77,6 @@ export type SpellFamily = {
 
 export const SPELL_FORMS: readonly SpellForm[] = ['bolt', 'ray', 'cone', 'line', 'blast', 'column', 'field', 'aura', 'touch', 'strike', 'heal', 'ward', 'empower', 'hex', 'charm', 'fear', 'summon', 'teleport', 'glyph']
 
-/** Подписи для отчёта и стенда. */
-export const SPELL_FORM_LABELS: Readonly<Record<SpellForm, string>> = {
-  bolt: 'снаряд', ray: 'луч', cone: 'конус', line: 'линия', blast: 'взрыв', column: 'столб',
-  field: 'поле', aura: 'аура', touch: 'касание', strike: 'удар по цели', heal: 'исцеление',
-  ward: 'оберег', empower: 'усиление', hex: 'ослабление', charm: 'очарование', fear: 'страх',
-  summon: 'призыв', teleport: 'телепорт', glyph: 'знак',
-}
-
 const ELEMENT_PALETTES: Readonly<Record<Exclude<SpellElement, 'none'>, SpellFamilyPalette>> = {
   fire: { core: '#fff1c4', body: '#ff8a2a', halo: '#ff4a12', residue: '#ff6418' },
   cold: { core: '#f2fbff', body: '#8fd8ff', halo: '#3f8dff', residue: '#a8dcff' },

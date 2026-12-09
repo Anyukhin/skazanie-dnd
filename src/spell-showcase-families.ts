@@ -61,7 +61,6 @@ import type { BoardPoint, CombatAnimationCue, SpellAnimationCue } from './combat
 
 type BeamCue = Extract<SpellAnimationCue, { kind: 'beam' }>
 type AuraCue = Extract<SpellAnimationCue, { kind: 'aura' }>
-type Batch = ReturnType<typeof batch>
 
 // Свои временные значения кадра: update() не выделяет память.
 const pointD = new THREE.Vector3()
