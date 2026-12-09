@@ -212,8 +212,20 @@ fn seeks_an_outcome(value: &str) -> bool {
     )
 }
 
+/// «Делаю что-нибудь», «делаю нечто невнятное с воздухом» — действие не
+/// названо: принимать нечего, ведущий переспрашивает.
+fn names_no_action(value: &str) -> bool {
+    text::test(
+        re!(
+            r"(?<![\p{L}\p{M}])(?:дела|сдела|соверша|предпринима)\p{L}*\s+(?:хоть\s+)?(?:что-нибудь|что-то|что-либо|кое-что|нечто|что\s+угодно)(?![\p{L}\p{M}])",
+            "iu"
+        ),
+        value,
+    )
+}
+
 pub fn gesture_answer(value: &str, context: &SceneAnswerContext) -> Option<String> {
-    if is_not_a_gesture(value) || seeks_an_outcome(value) {
+    if is_not_a_gesture(value) || seeks_an_outcome(value) || names_no_action(value) {
         return None;
     }
     let quote = text::replace_first(re!(r"[.!?…\s]+$", "u"), &clean(value, 300), "");
@@ -311,6 +323,10 @@ mod tests {
         assert!(gesture_answer("Выхватываю меч и приставляю его к горлу архивариуса: «Говори, или пожалеешь».", &gallery()).is_none());
         assert!(gesture_answer("Узнаёт ли он кого-нибудь из тех, кто в зале?", &gallery()).is_none());
         assert!(gesture_answer("Сажусь в кресло и жду", &gallery()).is_some());
+        // Действие не названо — принимать нечего; названный жест с «что-нибудь» остаётся жестом.
+        assert!(gesture_answer("Делаю что-нибудь", &gallery()).is_none());
+        assert!(gesture_answer("Делаю нечто невнятное с воздухом вокруг", &gallery()).is_none());
+        assert!(gesture_answer("Наливаю себе что-нибудь выпить и сажусь к огню", &gallery()).is_some());
         assert!(gesture_answer("Проверяю донесение на подделку: печать, почерк, чернила.", &gallery()).is_none());
         let answer = belongings_answer("Что у меня с собой? Сколько у меня золота и зелий?", "Торвальд", &[("Длинный меч".into(), 1), ("Зелье лечения".into(), 2)], [0, 15, 3, 0]).expect("ответ");
         assert_eq!(answer, "Торвальд проверяет поклажу. В кошеле: 15 зм, 3 см. С собой: длинный меч, зелье лечения ×2.");
