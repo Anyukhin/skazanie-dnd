@@ -39,6 +39,7 @@ use sk_agents::lore_author::LoreAuthor;
 use sk_agents::nearest_check::{inquiry_goal, inquiry_nothing_text, inquiry_question, nearest_check_reading, plain_answer_for, refine_pattern_reading, unanswered_inquiry_detail, PlainAnswerContext};
 use sk_agents::narrator::{Narrator, RenderOptions};
 use sk_agents::player_request_router::unknown_destination_reply;
+use sk_agents::scene_answers::{scene_answer, SceneAnswerContext};
 use sk_agents::travel_phrases::onward_answer;
 use sk_attention::improvised_effects::{plan_improvised_effect, resolve_action_cost, scene_prop_intent_for, ImprovisedEffectRequest};
 use sk_attention::attention_heard::scenario_omen_commands;
@@ -1186,6 +1187,9 @@ pub struct AutonomousCampaignOrchestrator {
     pub now: Arc<dyn Fn() -> i64>,
     /// Подсказки маршрута (`routeHints`): ключ — `campaignId\0idempotencyKey`.
     route_hints: Mutex<IndexMap<String, Value>>,
+    /// Заявка без цели получает ответ ведущего (описание места, принятый жест),
+    /// а не встречный вопрос. Включает сервер; без включения — прежний текст JS.
+    living_scene: bool,
 }
 
 /// Параметры `handleUnknownAction`.
@@ -1223,7 +1227,7 @@ impl UnknownAction {
 impl AutonomousCampaignOrchestrator {
     /// `new AutonomousCampaignOrchestrator({ eventStore, rulesEngine })`.
     pub fn new(event_store: Arc<dyn OrchestratorJournal>, rules_engine: Arc<dyn OrchestratorRules>) -> Self {
-        Self { event_store, rules_engine, narrator: None, action_adjudicator: None, lore_author: None, roll_registry: None, now: Arc::new(clock::now_ms), route_hints: Mutex::new(IndexMap::new()) }
+        Self { event_store, rules_engine, narrator: None, action_adjudicator: None, lore_author: None, roll_registry: None, now: Arc::new(clock::now_ms), route_hints: Mutex::new(IndexMap::new()), living_scene: false }
     }
 
     pub fn with_narrator(mut self, narrator: Arc<dyn EpilogueNarrator>) -> Self {
@@ -1248,6 +1252,12 @@ impl AutonomousCampaignOrchestrator {
 
     pub fn with_now(mut self, now: Arc<dyn Fn() -> i64>) -> Self {
         self.now = now;
+        self
+    }
+
+    /// Живой ответ на заявку без цели (`sk_agents::scene_answers`).
+    pub fn with_living_scene(mut self) -> Self {
+        self.living_scene = true;
         self
     }
 
@@ -2800,6 +2810,36 @@ impl AutonomousCampaignOrchestrator {
             match general_question.then(|| nearest_check_reading(&action)).flatten() {
                 Some(nearest) => reading = bind_free_action_reading_to_state(state, &actor_id, &action, &nearest, false)?,
                 None => {
+                    // Заявка без цели и препятствия: ведущий описывает место или
+                    // принимает жест, а не спрашивает «чего герой хочет добиться».
+                    // Это ответ, а не вопрос: уточнение не открывается.
+                    if self.living_scene && !in_combat && unknown_place.is_empty() && is_str(get(mundane.as_ref(), "kind"), "flavor") {
+                        let mut sights: Vec<String> = Vec::new();
+                        for prop in list(at(Some(state), &["scene", "map", "props"])).iter().filter(|prop| revealed.test(prop)) {
+                            let label = js::s(prop.get("label"));
+                            if !label.is_empty() && !sights.contains(&label) {
+                                sights.push(label);
+                            }
+                        }
+                        let recent: Vec<String> = list(state.get("messages")).iter().rev().filter(|message| is_str(message.get("speaker"), "narrator")).take(4).map(|message| js::s(message.get("text"))).collect();
+                        let context = SceneAnswerContext {
+                            hero_name: hero_name_for_text(state, &actor_id),
+                            location: js::s(at(Some(state), &["scene", "location"])),
+                            area: String::new(),
+                            mood: js::s(at(Some(state), &["scene", "mood"])),
+                            sights,
+                            people: sk_rules::scene_view::speaker_names(state),
+                            onward: next_world_map_destination(state).unwrap_or_default(),
+                            recent,
+                            // Ответ без коммита версию состояния не двигает: вариант
+                            // фразы берётся ещё и от слов заявки, иначе два жеста
+                            // подряд звучали бы одинаково.
+                            variant: usize::try_from(loaded.state_version).unwrap_or(0).wrapping_add(action.chars().map(|ch| ch as usize).sum::<usize>()),
+                        };
+                        if let Some(answer) = scene_answer(&action, &context) {
+                            return Ok(answer_only(plain(meta, "clarification", str_value(answer))));
+                        }
+                    }
                     let mundane_text = get(mundane.as_ref(), "narration").filter(|value| js::truthy(Some(value))).cloned();
                     let fallback = "Я не понял способ действия. Опишите, что именно делает герой, с чем или с кем он взаимодействует и какого результата хочет добиться.";
                     let question = if !unknown_place.is_empty() { str_value(unknown_place.clone()) } else { mundane_text.clone().unwrap_or_else(|| str_value(fallback)) };

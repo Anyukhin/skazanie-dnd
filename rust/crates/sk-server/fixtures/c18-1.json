@@ -2293,7 +2293,7 @@
               "match": null
             }
           ],
-          "narration": "Снято состояние: silvery-fortune. Добавлено состояние: silvery-fortune. Ведьма использует реакцию «Искусная острота». Ведьма подтверждает реакцию. reaction-http. Ровный шум ветра снаружи."
+          "narration": "Снято состояние: silvery-fortune. Добавлено состояние: silvery-fortune. Ведьма использует реакцию «Искусная острота». Ведьма подтверждает реакцию. reaction-http: ровный шум ветра снаружи."
         },
         "ruling": null,
         "explanation_url": "/api/campaigns/CMD-2/turns/turn-ded6ccc9fa8bfbcfef8f89a8f1a867a0/explanation",
@@ -2627,7 +2627,7 @@
         }
       },
       "status": 200,
-      "body_norm": "<sha256:730c4b534af64bb455527dbf0d7a7e05295a8ccde8c19fbba3c24622b677b461:27710>"
+      "body_norm": "<sha256:a5b9c504bfd4aa9d15403c3240a7e8de2f98d242b65ddc77d0f5f9de8960bae6:27710>"
     },
     {
       "as": "player",
@@ -2646,7 +2646,7 @@
         }
       },
       "status": 200,
-      "body_norm": "<sha256:e2de928a0ed290d8594876f5f41bcba3cf9e6fc7288a76370a28b33d85b324a9:28005>"
+      "body_norm": "<sha256:6e56a680e819a2141d11ac04ee24404c64f0694d2da5dd4f39742d9599e34396:28005>"
     },
     {
       "as": "player",

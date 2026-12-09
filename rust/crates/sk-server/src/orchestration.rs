@@ -225,7 +225,8 @@ fn build(core: &Rc<GameCore>, state: &Arc<AppState>) -> Result<Orchestration, Fa
             .with_narrator(narrator.clone())
             .with_action_adjudicator(action_adjudicator.clone())
             .with_lore_author(lore_author)
-            .with_roll_registry(rolls.clone()),
+            .with_roll_registry(rolls.clone())
+            .with_living_scene(),
     );
     let trace_store = FileTraceStore::new(storage.join("turn-traces")).map_err(|error| Failure::new(error.to_string(), None))?;
     // `new ClarificationRegistry({ storageFile: join(eventStore.rootDir, 'clarifications.json') })`

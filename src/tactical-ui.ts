@@ -594,6 +594,29 @@ export const GENERIC_SUPPORT_NOTES = [
   'Сервер исполняет только формализованную часть способности; остальные свойства пока представлены маркером.',
 ] as const
 
+/**
+ * Записи каталога dnd.su, которые повторяют рабочую ручную карточку под
+ * другим названием или карточку, которую герой не выбирал. Сервер отдаёт их
+ * закрытыми («нужно решение»), и рядом с рабочей плиткой игрок видел её
+ * мёртвого двойника: «Свободное заклинательство» при «Источнике магии»,
+ * «Ускоренное заклинание» у чародея с другой метамагией. Значение — ручная
+ * карточка-хозяин (`sk-combat-content` `combat_actions`).
+ */
+export const CATALOG_DUPLICATE_ACTIONS: Readonly<Record<string, string>> = {
+  'sorcerer-svobodnoe-zaklinatelstvo': 'font-of-magic',
+  'sorcerer-uskorennoe-zaklinanie': 'quickened-spell',
+  'rogue-hitroe-deystvie': 'cunning-dash',
+  'rogue-tochnoe-pritselivanie': 'steady-aim',
+  'monk-postup-vetra': 'step-of-the-wind',
+  'druid-oblik-zverya': 'wild-shape',
+  'cleric-bozhestvennyy-kanal-izgnanie-nezhiti': 'turn-undead',
+}
+
+/** Плитки героя без закрытых двойников каталога. Исполнимую карточку не скрывает никогда. */
+export function withoutCatalogDuplicates<T extends { id: string; mechanicsSupport?: MechanicsSupport; supportNote?: string }>(actions: readonly T[]): T[] {
+  return actions.filter((action) => !(action.id in CATALOG_DUPLICATE_ACTIONS && mechanicsSupportPresentation(action.mechanicsSupport, action.supportNote).blocked))
+}
+
 const WORKING_PARTIAL = {
   label: 'Исполняется сервером',
   explanation: 'Основной эффект исполняет сервер: попадание, спасбросок, урон, состояние и срок. Известных оговорок у карточки нет; редкие взаимодействия с другими эффектами могут отличаться от книги.',

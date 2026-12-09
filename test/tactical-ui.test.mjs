@@ -849,3 +849,23 @@ test('«частично» без своей оговорки не метитс�
   assert.equal(tacticalUi.mechanicsSupportPresentation('heuristic').badge, 'НЕ ПРОВЕРЕНО')
   assert.equal(tacticalUi.mechanicsSupportPresentation('verified', 'D&D 2014: подсказка.').badge, null)
 })
+test('закрытые двойники каталога не показываются, исполнимые карточки остаются', async () => {
+  const { readFile } = await import('node:fs/promises')
+  const catalog = JSON.parse(await readFile(new URL('../data/dndsu-class-actions-1-12.json', import.meta.url), 'utf8'))
+  const rust = await readFile(new URL('../rust/crates/sk-combat-content/src/combat_actions.rs', import.meta.url), 'utf8')
+  const generated = new Set(catalog.classes.flatMap((entry) => entry.actions.map((action) => action.id)))
+  for (const [duplicate, owner] of Object.entries(tacticalUi.CATALOG_DUPLICATE_ACTIONS)) {
+    assert.ok(generated.has(duplicate), `нет в каталоге: ${duplicate}`)
+    assert.ok(rust.includes(`action("${owner}"`), `нет ручной карточки: ${owner}`)
+  }
+  const tiles = [
+    { id: 'font-of-magic', mechanicsSupport: 'partial' },
+    { id: 'sorcerer-svobodnoe-zaklinatelstvo', mechanicsSupport: 'ruling-only' },
+    { id: 'sorcerer-uskorennoe-zaklinanie', mechanicsSupport: 'ruling-only' },
+    { id: 'use-item', mechanicsSupport: 'ruling-only' },
+    { id: 'druid-oblik-zverya', mechanicsSupport: 'heuristic' },
+  ]
+  assert.deepEqual(tacticalUi.withoutCatalogDuplicates(tiles).map((tile) => tile.id), ['font-of-magic', 'use-item'])
+  // Если сервер однажды сделает запись исполнимой, клиент её не спрячет.
+  assert.deepEqual(tacticalUi.withoutCatalogDuplicates([{ id: 'rogue-hitroe-deystvie', mechanicsSupport: 'verified' }]).length, 1)
+})

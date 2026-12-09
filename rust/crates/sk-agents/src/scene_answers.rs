@@ -1,0 +1,291 @@
+//! Ответ ведущего на заявку, у которой нет ни цели, ни препятствия.
+//!
+//! Раньше такая заявка возвращалась встречным вопросом: «Чего герой хочет
+//! добиться: «…»? Можно, например, …». Живой ведущий так не делает. На «что
+//! здесь есть?» он описывает место, а жест для атмосферы («сажусь у огня»)
+//! просто случается — и сцена идёт дальше. Здесь — оба ответа, без модели и
+//! только из подтверждённого состояния: название места, настроение сцены,
+//! подписанные предметы на открытой части карты, присутствующие и известная
+//! отряду дорога.
+//!
+//! Правила текста те же, что у [`crate::living_narration`]: имя героя в
+//! именительном падеже, глаголы в настоящем времени, ничего сверх состояния.
+//! Слова игрока ведущий не пересказывает своими глаголами (род и лицо серверу
+//! неизвестны), а приводит как сказанные.
+//!
+//! Модуль Rust-only. Включает его сервер
+//! (`AutonomousCampaignOrchestrator::with_living_scene`); без включения ответ
+//! прежний — на нём стоят замороженные эталоны JS.
+
+use sk_core::{re, text};
+
+use crate::living_narration::{people_line, recently_said};
+
+/// Что известно о сцене в момент заявки.
+#[derive(Debug, Clone, Default)]
+pub struct SceneAnswerContext {
+    pub hero_name: String,
+    /// Название места (`scene.location`).
+    pub location: String,
+    /// Часть места, где стоит герой (подпись зоны карты), если она есть.
+    pub area: String,
+    /// Настроение сцены (`scene.mood`): перечень деталей одной строкой.
+    pub mood: String,
+    /// Подписанные предметы на открытой части карты, без повторов.
+    pub sights: Vec<String>,
+    /// Те, с кем здесь можно говорить.
+    pub people: Vec<String>,
+    /// Ближайшее известное отряду место, куда ведёт дорога.
+    pub onward: String,
+    /// Последние ответы рассказчика — чтобы не повторяться дословно.
+    pub recent: Vec<String>,
+    /// Номер варианта фразы (от версии состояния).
+    pub variant: usize,
+}
+
+fn clean(value: &str, maximum: usize) -> String {
+    text::head(text::trim(&text::replace_all(re!(r"\s+", "gu"), value, " ")), maximum)
+}
+
+fn sentence(value: &str) -> String {
+    let value = text::replace_first(re!(r"[.!?…\s]+$", "u"), text::trim(value), "");
+    if value.is_empty() {
+        String::new()
+    } else {
+        format!("{value}.")
+    }
+}
+
+fn lower_first(value: &str) -> String {
+    let mut chars = value.chars();
+    match chars.next() {
+        Some(first) => first.to_lowercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
+/// Заявка — вопрос о месте целиком: «что здесь есть?», «осматриваюсь»,
+/// «где мы?», «опиши зал». Осмотр конкретной вещи («осматриваю стол») сюда не
+/// входит: у него есть цель, и его решает проверка.
+pub fn asks_about_the_place(value: &str) -> bool {
+    let value = clean(value, 1_000);
+    text::test(
+        re!(
+            r"(?<![\p{L}\p{M}])(?:что\s+(?:(?:я|мы|герой)\s+)?(?:здесь|тут|вокруг|рядом|в\s+\p{L}+)?\s*(?:вижу|видим|видно|видит|есть|находится|интересного|примечательного)|что\s+(?:здесь|тут|вокруг)|где\s+(?:я|мы)(?:\s+(?:оказал\p{L}*|находи\p{L}*))?|как\s+(?:здесь|тут)\s+(?:всё\s+)?выглядит|как\s+выглядит\s+(?:это\s+)?(?:место|зал|комната|галерея|двор|улица|пещера|лагерь)|опиш\p{L}*\s+(?:мне\s+)?(?:это\s+)?(?:место|зал|комнату|сцену|обстановку|окружение|галерею|двор|улицу|пещеру|лагерь)|(?:осматриваюсь|осматриваемся|оглядываюсь|оглядываемся|осмотрюсь|огляжусь|озираюсь|озираемся)(?![\p{L}\p{M}]))",
+            "iu"
+        ),
+        &value,
+    )
+}
+
+/// Описание места словами ведущего: где отряд, что на виду, кто рядом, куда
+/// ведёт дорога. Пустая строка — описывать нечем (нет ни места, ни деталей).
+pub fn place_description(context: &SceneAnswerContext) -> String {
+    let location = clean(&context.location, 80);
+    let area = clean(&context.area, 80);
+    let mood = clean(&context.mood, 240);
+    let mut parts: Vec<String> = Vec::new();
+    let place = match (location.is_empty(), area.is_empty() || text::lower(&area) == text::lower(&location)) {
+        (false, false) => format!("{location}, {}", lower_first(&area)),
+        (false, true) => location.clone(),
+        (true, false) => area.clone(),
+        (true, true) => String::new(),
+    };
+    if !place.is_empty() && !mood.is_empty() {
+        parts.push(sentence(&format!("{place}: {}", lower_first(&mood))));
+    } else if !place.is_empty() {
+        parts.push(sentence(&place));
+    } else if !mood.is_empty() {
+        parts.push(sentence(&mood));
+    }
+    let sights: Vec<String> = context.sights.iter().map(|sight| lower_first(&clean(sight, 60))).filter(|sight| !sight.is_empty()).take(5).collect();
+    match sights.as_slice() {
+        [] => {}
+        [one] => parts.push(format!("На виду — {one}.")),
+        [head @ .., last] => parts.push(format!("На виду — {} и {last}.", head.join(", "))),
+    }
+    let people: Vec<String> = context.people.iter().map(|name| clean(name, 60)).filter(|name| !name.is_empty()).collect();
+    match people.as_slice() {
+        [] => {}
+        [_] | [_, _] => parts.push(people_line(&people, context.variant)),
+        [head @ .., last] => parts.push(format!("Здесь {} и {last}.", head[..head.len().min(4)].join(", "))),
+    }
+    let onward = clean(&context.onward, 80);
+    if !onward.is_empty() {
+        parts.push(format!("Дорога отсюда ведёт в «{onward}»."));
+    }
+    parts.join(" ")
+}
+
+/// Ответ на вопрос о месте. `None` — заявка не об этом или описывать нечем.
+pub fn look_around_answer(value: &str, context: &SceneAnswerContext) -> Option<String> {
+    if !asks_about_the_place(value) {
+        return None;
+    }
+    let description = place_description(context);
+    if description.is_empty() {
+        return None;
+    }
+    let tail = if context.sights.is_empty() {
+        "Присмотреться к чему-то одному — назовите, к чему: ведущий скажет, что видно, или попросит бросок."
+    } else {
+        "Присмотреться к чему-то одному — назовите вещь: ведущий скажет, что видно, или попросит бросок."
+    };
+    Some(format!("{description} {tail}"))
+}
+
+/// Жест без цели и препятствия случается сам: ведущий принимает слова игрока,
+/// напоминает, что вокруг, и передаёт ход обратно — без встречного вопроса.
+pub fn gesture_answer(value: &str, context: &SceneAnswerContext) -> Option<String> {
+    let quote = text::replace_first(re!(r"[.!?…\s]+$", "u"), &clean(value, 300), "");
+    if quote.is_empty() {
+        return None;
+    }
+    let hero = clean(&context.hero_name, 80);
+    let hero = if hero.is_empty() { "Герой".to_string() } else { hero };
+    let accepted = [
+        format!("{hero}: «{quote}». Так и происходит — броска это не требует."),
+        format!("«{quote}», — и никто не мешает: {hero} делает задуманное без броска."),
+        format!("{hero}: «{quote}». Ничто этому не препятствует, и кости остаются в стороне."),
+    ];
+    let mut parts = vec![accepted[context.variant % accepted.len()].clone()];
+    // Одна деталь места, если она ещё не звучала: настроение сцены или кто
+    // рядом — по очереди, а каждый третий раз жест остаётся без детали. Ответ
+    // без коммита в хронику состояния не попадает, поэтому одной проверки
+    // «уже звучало» мало.
+    let mood = clean(&context.mood, 240);
+    let people: Vec<String> = context.people.iter().map(|name| clean(name, 60)).filter(|name| !name.is_empty()).collect();
+    let mood_fresh = !mood.is_empty() && !recently_said(&context.recent, &mood);
+    let people_text = if people.is_empty() { String::new() } else { people_line(&people[..people.len().min(2)], context.variant) };
+    let people_fresh = !people_text.is_empty() && !recently_said(&context.recent, &people_text);
+    match (context.variant / accepted.len()) % 3 {
+        0 if mood_fresh => parts.push(sentence(&format!("Вокруг — {}", lower_first(&mood)))),
+        0 | 1 if people_fresh => parts.push(people_text),
+        1 if mood_fresh => parts.push(sentence(&format!("Вокруг — {}", lower_first(&mood)))),
+        _ => {}
+    }
+    // Куда сцена может пойти дальше — утверждением, а не вопросом к игроку.
+    let onward = clean(&context.onward, 80);
+    // Формулировка меняется от жеста к жесту: одна и та же концовка три раза
+    // подряд читалась как шаблон.
+    let turn = (context.variant / 2) % 3;
+    let next = match (people.first(), onward.is_empty()) {
+        (Some(name), false) => [
+            format!("Сцена ждёт следующего шага: рядом {name} — можно заговорить, а дорога ведёт в «{onward}»."),
+            format!("{name} по-прежнему здесь, и путь в «{onward}» открыт."),
+            format!("Дальше — разговор с тем, кто рядом, или дорога в «{onward}»."),
+        ][turn].clone(),
+        (Some(name), true) => [
+            format!("Сцена ждёт следующего шага: рядом {name} — можно заговорить."),
+            format!("{name} по-прежнему здесь."),
+            "Дальше — разговор с тем, кто рядом, или осмотр места.".to_string(),
+        ][turn].clone(),
+        (None, false) => [
+            format!("Сцена ждёт следующего шага: дорога ведёт в «{onward}»."),
+            format!("Путь в «{onward}» открыт."),
+            format!("Дальше — осмотр места или дорога в «{onward}»."),
+        ][turn].clone(),
+        (None, true) => [
+            "Сцена ждёт следующего шага: можно осмотреться или двинуться дальше.",
+            "Место в распоряжении отряда.",
+            "Дальше — осмотр места или путь прочь.",
+        ][turn].to_string(),
+    };
+    parts.push(next);
+    Some(parts.join(" "))
+}
+
+/// Ответ на заявку без цели: описание места на вопрос о нём, иначе — принятый жест.
+pub fn scene_answer(value: &str, context: &SceneAnswerContext) -> Option<String> {
+    look_around_answer(value, context).or_else(|| gesture_answer(value, context))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn gallery() -> SceneAnswerContext {
+        SceneAnswerContext {
+            hero_name: "Виден Кром".into(),
+            location: "Штормберг".into(),
+            area: "Королевская галерея".into(),
+            mood: "ветер с моря, военные карты и невысказанная вина".into(),
+            sights: vec!["Стол с картой".into(), "Колонна".into(), "Ковёр".into()],
+            people: vec!["Король Арес".into(), "Маршал Ивара Тейн".into(), "Орен Фаль".into()],
+            onward: "Пепельная застава".into(),
+            recent: Vec::new(),
+            variant: 0,
+        }
+    }
+
+    #[test]
+    fn questions_about_the_place_are_recognised_and_object_inspection_is_not() {
+        for phrase in [
+            "Оглядываю галерею: что здесь есть интересного?",
+            "Что я вижу?",
+            "что тут есть",
+            "Где мы?",
+            "Осматриваюсь.",
+            "Оглядываюсь по сторонам",
+            "Опиши зал",
+            "Как здесь всё выглядит?",
+            "Что вокруг?",
+        ] {
+            assert!(asks_about_the_place(phrase), "{phrase}");
+        }
+        for phrase in ["Осматриваю донесения на столе", "Обыскиваю сундук", "Спрашиваю короля о драконе", "Сажусь в кресло и жду", "Иду к воротам"] {
+            assert!(!asks_about_the_place(phrase), "{phrase}");
+        }
+    }
+
+    #[test]
+    fn place_is_described_from_confirmed_scene_details() {
+        let answer = look_around_answer("Что здесь есть интересного?", &gallery()).expect("описание");
+        assert!(answer.starts_with("Штормберг, королевская галерея: ветер с моря, военные карты и невысказанная вина."), "{answer}");
+        assert!(answer.contains("На виду — стол с картой, колонна и ковёр."), "{answer}");
+        assert!(answer.contains("Здесь Король Арес, Маршал Ивара Тейн и Орен Фаль."), "{answer}");
+        assert!(answer.contains("Дорога отсюда ведёт в «Пепельная застава»."), "{answer}");
+        assert!(!answer.contains("хочет добиться") && !answer.contains("Можно, например"), "{answer}");
+        // Нечем описывать — ответа нет, и заявка идёт прежним путём.
+        assert_eq!(look_around_answer("Что здесь есть?", &SceneAnswerContext::default()), None);
+        // Место без деталей — одно название, без пустых «На виду».
+        let bare = SceneAnswerContext { location: "Старая мельница".into(), ..SceneAnswerContext::default() };
+        let answer = look_around_answer("Где мы?", &bare).expect("описание");
+        assert!(answer.starts_with("Старая мельница. Присмотреться"), "{answer}");
+    }
+
+    #[test]
+    fn a_gesture_happens_without_a_counter_question() {
+        let answer = scene_answer("Сажусь в кресло и жду, что будет дальше.", &gallery()).expect("ответ");
+        assert!(answer.starts_with("Виден Кром: «Сажусь в кресло и жду, что будет дальше». Так и происходит"), "{answer}");
+        assert!(answer.contains("Вокруг — ветер с моря"), "{answer}");
+        assert!(answer.contains("рядом Король Арес — можно заговорить, а дорога ведёт в «Пепельная застава»"), "{answer}");
+        assert!(!answer.contains('?'), "встречного вопроса нет: {answer}");
+        // Тупиковых шаблонов стенда прохождения (`DEAD_END`) в тексте нет.
+        let lowered = text::lower(&answer);
+        for pattern in ["хочет добиться", "действие недоступно", "зацепки нет", "пока ничего не меняется", "не понял", "ничего не происходит", "сначала уточн"] {
+            assert!(!lowered.contains(pattern), "«{pattern}» в ответе: {answer}");
+        }
+    }
+
+    #[test]
+    fn a_detail_already_said_is_not_repeated_and_variants_differ() {
+        let mut context = gallery();
+        context.recent = vec!["Вокруг — ветер с моря, военные карты и невысказанная вина.".into()];
+        let answer = gesture_answer("Грею руки у жаровни", &context).expect("ответ");
+        assert!(!answer.contains("ветер с моря"), "{answer}");
+        let first = gesture_answer("Грею руки у жаровни", &gallery()).expect("ответ");
+        let second = gesture_answer("Грею руки у жаровни", &SceneAnswerContext { variant: 1, ..gallery() }).expect("ответ");
+        assert_ne!(first, second);
+        // Деталь места чередуется: настроение, кто рядом, без детали.
+        let with_people = gesture_answer("Грею руки у жаровни", &SceneAnswerContext { variant: 3, ..gallery() }).expect("ответ");
+        assert!(with_people.contains("Король Арес") && with_people.contains("Маршал Ивара Тейн") && !with_people.contains("ветер с моря"), "{with_people}");
+        let bare = gesture_answer("Грею руки у жаровни", &SceneAnswerContext { variant: 6, ..gallery() }).expect("ответ");
+        assert!(!bare.contains("ветер с моря") && !bare.contains("Маршал"), "{bare}");
+        // Пустая сцена — всё равно ответ без вопроса.
+        let alone = gesture_answer("Жду", &SceneAnswerContext::default()).expect("ответ");
+        assert!(alone.starts_with("Герой: «Жду»."), "{alone}");
+        assert!(alone.ends_with("можно осмотреться или двинуться дальше."), "{alone}");
+        assert_eq!(gesture_answer("  ", &gallery()), None);
+    }
+}

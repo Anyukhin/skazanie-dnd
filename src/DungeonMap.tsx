@@ -115,6 +115,7 @@ import {
   levelTransitionHint,
   levelTransitionPresentation,
   mechanicsSupportPresentation,
+  withoutCatalogDuplicates,
   movementCellReason,
   pointInAreaEffect,
   sceneObjectApproachHint,
@@ -1198,7 +1199,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
   const selectedSpell = spells.find((spell) => spell.id === selectedSpellId) ?? spells[0]
   const selectedSpellItemOption = selectedSpell?.id === 'shillelagh' && shillelaghItemId ? { itemId: shillelaghItemId } : {}
   const selectedSpellItemReady = selectedSpell?.id !== 'shillelagh' || Boolean(shillelaghItemId)
-  const combatActions = activeHero ? (activeHero.combatActions?.length ? activeHero.combatActions : fallbackCombatActions(activeHero)) : []
+  const combatActions = withoutCatalogDuplicates(activeHero ? (activeHero.combatActions?.length ? activeHero.combatActions : fallbackCombatActions(activeHero)) : [])
   const selectedCombatAction = combatActions.find((action) => action.id === selectedCombatActionId) ?? null
   const selectedSpellKind = spellKind(selectedSpell)
   const selectedSpellRange = spellRange(selectedSpell)
