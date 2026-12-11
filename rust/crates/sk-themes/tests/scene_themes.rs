@@ -191,8 +191,15 @@ fn settlement_has_distinct_buildings_doors_and_a_continuous_main_street() {
         assert!(street.iter().any(|(x, _)| *x == map.width - 1), "{seed}: главная улица не пересекает карту");
     }
     let built = scene(json!({ "location": "Деревня Заречье", "seed": "village-props", "width": 28, "height": 24 }));
-    for asset in ["well", "cart"] {
+    for asset in ["well", "cart", "notice_board"] {
         assert!(assets(&built).contains(asset), "в поселении нет {asset}");
+    }
+    let yard: Vec<_> = built.props.iter().filter(|prop| prop.id.starts_with("yard-")).collect();
+    assert!(!yard.is_empty(), "у домов нет хозяйственных дворов");
+    for prop in yard {
+        for cell in &prop.footprint {
+            assert_eq!(tm::cell_at(&built, cell.x, cell.y).unwrap().zone, "common", "{} занял улицу или дом", prop.id);
+        }
     }
     assert!(count(&built, "cart") <= 2 && count(&built, "wagon_wheel") <= 2 && count(&built, "well") == 1 && count(&built, "campfire") <= 1);
     let market = scene(json!({ "location": "Деревня Заречье", "seed": "village-props", "width": 28, "height": 24, "design": { "topology": "market" } }));

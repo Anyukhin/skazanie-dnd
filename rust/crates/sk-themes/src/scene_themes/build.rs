@@ -985,21 +985,28 @@ fn build_open_scene(definition: &'static SceneTheme, input: &OpenInput<'_>) -> R
         let _stream_roll = random();
         let glade_roll = random();
         let crossing_roll = random();
-        // Ручей всегда: в образцах лес держится на воде. Сухой бор,
-        // засуха и безводье его не получают.
-        let dry_cue = sk_core::re!(r"сух\p{L}*\s+(?:бор|лес|ельник|сосняк|чащ)|засух\p{L}*|безвод\p{L}*|без\s+воды", "u");
-        let stream = named(stream_cue) || !named(dry_cue);
-        let glade = if named(shrine_cue) {
+        // Случайные дополнения не возвращают в сцену то, что описание
+        // исключило. Явно названный ручей без моста можно перейти вброд.
+        let local = text::lower(&description);
+        let excluded = |cue| text::test(cue, &local) && !description_has_present_cue(&local, cue);
+        let dry_cue = sk_core::re!(r"сух\p{L}*\s+(?:бор|лес|ельник|сосняк|чащ|овраг|русл)|засух\p{L}*|безвод\p{L}*|(?:без|нет)\s+воды|воды\s+нет", "u");
+        let no_bridge = excluded(bridge_description_cue);
+        let stream = named(stream_cue) || !(named(dry_cue) || excluded(stream_cue) || no_bridge);
+        let glade = if named(shrine_cue) || excluded(camp_description_cue) {
             "shrine"
         } else if named(fire_cue) || glade_roll < 0.5 {
             "camp"
         } else {
             "shrine"
         };
-        (glade, stream.then_some(if crossing_roll < 0.5 { "bridge" } else { "ford" }))
+        (glade, stream.then_some(if !no_bridge && crossing_roll < 0.5 { "bridge" } else { "ford" }))
     });
     if let Some((_, Some(crossing))) = woodland_feature {
         terrain.insert("woodlandStream".into(), json!(crossing));
+    }
+    let stones = sk_core::re!(r"(?<!\p{L})(?:камн(?:и|ей|ям|ями|ях)|каменист\p{L}*|гальк\p{L}*)(?!\p{L})", "u");
+    if woodland && (text::test(stones, &place_text) || description_has_present_cue(&description, stones)) {
+        terrain.insert("rockyGround".into(), json!(true));
     }
     let terrain = Value::Object(terrain);
     let width = js::number(Some(input.width));

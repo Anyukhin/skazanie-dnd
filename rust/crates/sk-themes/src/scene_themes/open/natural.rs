@@ -177,8 +177,10 @@ pub(crate) fn dress_natural_ground(map: &mut TacticalMap, layout: &OpenLayout, s
             _ => {}
         }
     }
+    // Упомянутые в описании камни встречаются и вдали от берега.
+    let rock = if theme["rockyGround"] == true { "rock_small" } else { "mossy_rock" };
     let mut woodland_groups: [&[&str]; 3] = [
-        &["tree_spruce", "tree_spruce", "tree_spruce", "fern", "leaf_litter", "mossy_rock"],
+        &["tree_spruce", "tree_spruce", "tree_spruce", "fern", "leaf_litter", rock],
         &["tree_birch", "tree_birch", "tree_birch", "bush", "clover_patch", "fern"],
         &["tree_oak", "tree_oak", "fallen_log", "bush", "leaf_litter", "fern"],
     ];

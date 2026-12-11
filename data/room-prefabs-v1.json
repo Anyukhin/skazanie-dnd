@@ -1,7 +1,7 @@
 {
   "schema": "skazanie:room-prefabs/v1",
   "description": "Заготовки комнат: обстановка по клеткам, которую генератор подбирает под готовую комнату. Источник — tools/build-room-prefabs.mjs, формат и правила — docs/room-prefabs.md.",
-  "roles": ["hall","salon","dining","study","library","bedroom","guest","servants","kitchen","store","armory","workshop","barracks","corridor","chapel","cell","shop","smithy"],
+  "roles": ["hall","salon","dining","study","library","bedroom","guest","servants","dormitory","kitchen","store","armory","workshop","barracks","corridor","chapel","cell","shop","smithy"],
   "uses": ["dwelling","tavern","shop","manor","smithy","barracks","mill","temple","keep","hideout"],
   "prefabs": [
     { "id": "bedroom-master-hearth", "role": "bedroom", "uses": ["manor"], "label": "Хозяйская спальня с камином", "size": [6,5], "floor": "parquet", "stretch": {"x":{"at":4,"max":2},"y":{"at":2,"max":2}},
@@ -964,6 +964,128 @@
         {"asset":"crate","at":[4,3],"rot":90},
         {"asset":"sack","at":[1,3],"rot":180},
         {"asset":"grain_sacks","at":[2,3],"rot":180}
+      ] },
+    { "id": "hall-taproom-long", "role": "hall", "uses": ["tavern"], "label": "Длинный общий зал: стойка, очаг с креслами, столы поперёк", "size": [11,6], "floor": "planks-dark", "stretch": {"x":{"at":4,"max":4},"y":{"at":3,"max":2}},
+      "props": [
+        {"asset":"bar_shelf","at":[0,0],"id":"shelf"},
+        {"asset":"keg","at":[3,0]},
+        {"asset":"barrel_stack","at":[4,0]},
+        {"asset":"fireplace","at":[8,0]},
+        {"asset":"firewood_stack","at":[10,0]},
+        {"asset":"armchair","at":[8,1],"rot":180},
+        {"asset":"armchair","at":[9,1],"rot":180},
+        {"asset":"bear_pelt","at":[7,1]},
+        {"asset":"bar_counter","at":[0,2],"id":"bar","loose":true},
+        {"asset":"chandelier","at":[6,2]},
+        {"asset":"stool","at":[0,3],"rot":180},
+        {"asset":"stool","at":[2,3],"rot":180},
+        {"asset":"table_long","at":[5,3],"rot":90,"id":"long-1"},
+        {"asset":"table_long","at":[8,3],"rot":90,"id":"long-2"},
+        {"asset":"chair","at":[4,4],"rot":270},
+        {"asset":"chair","at":[6,4],"rot":90},
+        {"asset":"chair","at":[7,4],"rot":270},
+        {"asset":"chair","at":[9,4],"rot":90},
+        {"asset":"table_round","at":[0,4],"id":"round"},
+        {"asset":"chair","at":[2,5],"rot":90},
+        {"asset":"lantern_wall","at":[10,3],"wall":"e"},
+        {"asset":"bottle","at":[1,0],"on":"shelf"},
+        {"asset":"mug","at":[1,2],"on":"bar"},
+        {"asset":"coin_pile","at":[3,2],"on":"bar"},
+        {"asset":"candle","at":[0,4],"on":"round"},
+        {"asset":"plate","at":[5,3],"on":"long-1"},
+        {"asset":"mug","at":[5,4],"on":"long-1"},
+        {"asset":"bread_loaf","at":[8,4],"on":"long-2"},
+        {"asset":"candle","at":[8,5],"on":"long-2"}
+      ] },
+    { "id": "kitchen-inn-narrow", "role": "kitchen", "uses": ["tavern"], "label": "Кухня трактира: очаг, котёл, разделочный стол", "size": [4,3], "floor": "flagstone", "stretch": {"x":{"at":3,"max":3},"y":{"at":1,"max":3}},
+      "props": [
+        {"asset":"fireplace","at":[0,0]},
+        {"asset":"cauldron","at":[2,0]},
+        {"asset":"cupboard","at":[3,0]},
+        {"asset":"barrel","at":[0,2],"rot":180},
+        {"asset":"prep_table","at":[1,2],"id":"prep"},
+        {"asset":"cutting_board","at":[1,2],"on":"prep"},
+        {"asset":"bread_loaf","at":[2,2],"on":"prep"}
+      ] },
+    { "id": "store-taproom-cellar", "role": "store", "uses": ["tavern"], "label": "Пивной погреб: бочонки и бочки", "size": [4,4], "floor": "flagstone", "stretch": {"x":{"at":2,"max":3},"y":{"at":2,"max":3}},
+      "props": [
+        {"asset":"barrel_stack","at":[0,0]},
+        {"asset":"keg","at":[2,0]},
+        {"asset":"keg","at":[3,0]},
+        {"asset":"barrel","at":[3,2],"rot":90},
+        {"asset":"crate_stack","at":[0,3],"rot":180},
+        {"asset":"sack","at":[3,3],"rot":180}
+      ] },
+    { "id": "store-ale-corner", "role": "store", "uses": ["tavern"], "label": "Пивной погреб: бочонки у стены, бочки в углу", "size": [4,4], "floor": "flagstone", "stretch": {"x":{"at":2,"max":3},"y":{"at":3,"max":3}},
+      "props": [
+        {"asset":"keg","at":[0,0],"rot":270},
+        {"asset":"keg","at":[0,1],"rot":270},
+        {"asset":"barrel","at":[0,2],"rot":270},
+        {"asset":"barrel_stack","at":[2,3],"rot":180}
+      ] },
+    { "id": "bedroom-innkeeper", "role": "bedroom", "uses": ["tavern"], "label": "Комната хозяина: кровать, денежный ларец, конторка", "size": [4,4], "floor": "parquet", "stretch": {"x":{"at":2,"max":3},"y":{"at":2,"max":3}},
+      "props": [
+        {"asset":"bed","at":[0,0]},
+        {"asset":"night_table","at":[2,0],"id":"nt"},
+        {"asset":"strongbox","at":[3,0]},
+        {"asset":"chair","at":[2,2]},
+        {"asset":"coat_rack","at":[0,3],"rot":180},
+        {"asset":"writing_desk","at":[2,3],"rot":180,"id":"desk"},
+        {"asset":"candle","at":[2,0],"on":"nt"},
+        {"asset":"coin_pile","at":[2,3],"on":"desk"},
+        {"asset":"key_bundle","at":[3,3],"on":"desk"}
+      ] },
+    { "id": "guest-snug", "role": "guest", "uses": ["tavern"], "label": "Гостевая каморка: кровать и сундук", "size": [3,3], "floor": "planks-dark", "stretch": {"x":{"at":2,"max":2},"y":{"at":1,"max":2}},
+      "props": [
+        {"asset":"bed","at":[0,0]},
+        {"asset":"night_table","at":[2,0],"id":"nt"},
+        {"asset":"straw_mat","at":[0,2]},
+        {"asset":"chest","at":[2,2],"rot":180},
+        {"asset":"candle","at":[2,0],"on":"nt"}
+      ] },
+    { "id": "guest-washstand", "role": "guest", "uses": ["tavern"], "label": "Гостевая: кровать, умывальник, табурет у окна", "size": [4,3], "floor": "planks-dark", "stretch": {"x":{"at":2,"max":2},"y":{"at":1,"max":2}},
+      "props": [
+        {"asset":"bed","at":[0,0]},
+        {"asset":"night_table","at":[2,0],"id":"nt"},
+        {"asset":"washbasin","at":[3,0]},
+        {"asset":"chest","at":[0,2],"rot":180},
+        {"asset":"stool","at":[3,2]},
+        {"asset":"candle","at":[2,0],"on":"nt"},
+        {"asset":"jug","at":[2,0],"on":"nt"}
+      ] },
+    { "id": "dormitory-bunks", "role": "dormitory", "uses": ["tavern"], "label": "Общая спальня: двухъярусные койки вдоль стены", "size": [6,4], "floor": "planks-dark", "stretch": {"x":{"at":2,"max":4},"y":{"at":2,"max":2}},
+      "props": [
+        {"asset":"bunk_bed","at":[0,0]},
+        {"asset":"bunk_bed","at":[2,0]},
+        {"asset":"bunk_bed","at":[4,0]},
+        {"asset":"straw_mat","at":[3,1]},
+        {"asset":"bunk_bed","at":[0,3],"rot":180},
+        {"asset":"footlocker","at":[2,3],"rot":180},
+        {"asset":"lantern_wall","at":[3,3],"wall":"s"},
+        {"asset":"washbasin","at":[5,3],"rot":180}
+      ] },
+    { "id": "dormitory-end-wall", "role": "dormitory", "uses": ["tavern"], "label": "Общая спальня: койки у торцевой стены, стол посередине", "size": [6,4], "floor": "planks-dark", "stretch": {"x":{"at":1,"max":4},"y":{"at":2,"max":2}},
+      "props": [
+        {"asset":"bunk_bed","at":[5,0],"rot":90},
+        {"asset":"bunk_bed","at":[5,2],"rot":90},
+        {"asset":"footlocker","at":[4,3],"rot":180},
+        {"asset":"straw_mat","at":[1,1]},
+        {"asset":"table_small","at":[2,1],"id":"table"},
+        {"asset":"stool","at":[2,2],"rot":180},
+        {"asset":"candle","at":[2,1],"on":"table"},
+        {"asset":"bread_loaf","at":[2,1],"on":"table"}
+      ] },
+    { "id": "dormitory-table", "role": "dormitory", "uses": ["tavern"], "label": "Общая спальня: койки и стол со свечой", "size": [5,4], "floor": "planks-dark", "stretch": {"x":{"at":3,"max":4},"y":{"at":2,"max":2}},
+      "props": [
+        {"asset":"bunk_bed","at":[0,0]},
+        {"asset":"footlocker","at":[2,0]},
+        {"asset":"bunk_bed","at":[3,0]},
+        {"asset":"stool","at":[3,2],"rot":90},
+        {"asset":"table_small","at":[4,2],"id":"table"},
+        {"asset":"bunk_bed","at":[0,3],"rot":180},
+        {"asset":"washbasin","at":[4,3],"rot":180},
+        {"asset":"candle","at":[4,2],"on":"table"},
+        {"asset":"mug","at":[4,2],"on":"table"}
       ] }
   ]
 }
