@@ -1581,16 +1581,13 @@ fn narrated_words(message: &str) -> String {
 }
 
 /// Предложение собеседнику или вопрос о его будущем решении, согласии:
-/// «устроит ли вас», «согласится ли он», «примете ли», «а если
-/// мы…», «предлагаю перемирие». Не вопрос о прошлом и не о сведениях.
+/// «устроит ли вас», «согласится ли он», «готовы ли вы», «подтвердите ли»,
+/// «а если мы…», «предлагаю перемирие». Не вопрос о прошлом и не о
+/// сведениях. Словарь — общий с разбором намерения
+/// (`sk_story::intent_parser::proposal_words`); прямая речь в кавычках не
+/// читается.
 pub fn proposes_future(message: &str) -> bool {
-    text::test(
-        re!(
-            r"(?<![\p{L}\p{M}])(?:устро(?:ит|ят|ило|ит\s+ли)|согла(?:сит\p{L}*|сен|сна|сны|шает\p{L}*|шаешь\p{L}*)|прим(?:ет|ете|ешь|ут)|позвол(?:ит|ите|ишь)|разреш(?:ит|ите|ишь)|одобр(?:ит|ите|ишь|яет\p{L}*)|пойд(?:ёт|ет|ёте|ете|ёшь|ешь)\s+на|готов[ыа]?\s+(?:ли\s+)?(?:на|к|пойти|принять|отпустить|заплатить)|(?:а|что)\s+если|предлага(?:ю|ем)|ваше\s+решение|тво[её]\s+решение)(?![\p{L}\p{M}])",
-            "iu"
-        ),
-        &narrated_words(message),
-    )
+    sk_story::intent_parser::proposal_words(&narrated_words(message))
 }
 
 /// Реплика спрашивает собеседника о его собственном решении, согласии или
@@ -1981,18 +1978,41 @@ fn authored_free_dialogue_response(state: &Value, profile: &Value, hero_id: &str
 /// 4 декабря 2026): «Арес, устроит ли вас мир с драконом?» — ответ его словами,
 /// а не «не знаю, спроси маршала». Только без проверки: исход броска говорит
 /// своим путём. Сведений не раскрывает.
-fn authored_stance_response(state: &Value, profile: &Value, message: Option<&Value>, check: Option<&Value>) -> Option<Value> {
+///
+/// Только на предложение, вопрос о его решении или мнение
+/// ([`asks_own_decision`]): «вы договаривались с драконом?» — вопрос о прошлом,
+/// и позиция на него не отвечает (5 декабря). Уже сказанную позицию собеседник
+/// повторяет коротко (`again`), а не слово в слово; сказаны обе — звучит та,
+/// что звучала раньше.
+fn authored_stance_response(state: &Value, profile: &Value, hero_id: &str, message: Option<&Value>, check: Option<&Value>) -> Option<Value> {
     if check.is_some() {
         return None;
     }
     let npc_id = js::s(get(Some(profile), "id"));
     let asked = clean(message, 1_000);
+    if !asks_own_decision(&asked) {
+        return None;
+    }
     let stance = dialogue_stance_for(state, &npc_id, &asked)?;
+    let earlier = npc_earlier_replies(&social_state(state), profile, hero_id, false);
+    let unquoted = |line: &str| line.trim_start_matches(|ch: char| ch == '—' || ch == '–' || ch == '-' || ch.is_whitespace()).to_string();
+    let reply = unquoted(&stance.reply);
+    // Где реплика прозвучала последней: индекс в `earlier` (старые — раньше).
+    // Позиция звучит в ответе дословно, внутри ремарки: «{ремарка}: «{реплика}»».
+    let last_said = |line: &str| earlier.iter().rposition(|said| said.contains(line));
+    let line = match stance.again.as_deref().map(unquoted) {
+        Some(again) => match (last_said(&reply), last_said(&again)) {
+            (None, _) => reply,
+            (Some(_), None) => again,
+            (Some(full), Some(short)) if short < full => again,
+            _ => reply,
+        },
+        None => reply,
+    };
     let name = js::string(get(Some(profile), "name"));
-    let line = stance.reply.trim_start_matches(|ch: char| ch == '—' || ch == '–' || ch == '-' || ch.is_whitespace());
     let seed = format!("{npc_id}\u{0}{asked}\u{0}{}", stance.id);
     Some(json!({
-        "reply": npc_voices().voice_for(profile).spoken(Manner::Says, &name, &seed, line),
+        "reply": npc_voices().voice_for(profile).spoken(Manner::Says, &name, &seed, &line),
         "stance": "neutral",
         "confidence": 1,
         "disclosed_fact_ids": [],
@@ -2112,7 +2132,7 @@ impl NpcSocialController {
 
     /// `respond(input)`: реплика NPC или `None` (NPC нет или он недоступен).
     /// `input` — объект JS `{ state, playerId, npcId, message, turnId,
-    /// checkOutcome, justSeen }`; `Err` — исключение, которое JS пропустил бы
+    /// checkOutcome, justSeen, questionOnly }`; `Err` — исключение, которое JS пропустил бы
     /// наружу (мусорное состояние вне вызова модели).
     pub async fn respond(&self, input: &Value) -> Result<Option<Value>, NpcSocialError> {
         let empty_state = json!({});
@@ -2129,6 +2149,9 @@ impl NpcSocialController {
         let turn_id = Some(field("turnId").unwrap_or(&empty_text));
         let check = field("checkOutcome").filter(|value| js::truthy(Some(value)));
         let just_seen = Some(field("justSeen").unwrap_or(&empty_text));
+        // Текст вопроса нужен для ответа, но не означает, что герой совершил
+        // поступок, дал слово или выбрал вариант диалога с открытием улики.
+        let deed = message.filter(|_| !js::is_true(field("questionOnly")));
 
         let social = social_state(state);
         let Some(persisted) = arr(get(Some(&social), "npcs")).iter().find(|npc| is_str(get(Some(npc), "id"), &npc_id)) else {
@@ -2160,7 +2183,8 @@ impl NpcSocialController {
         let hero_id = js::string(Some(player_id));
         let leads = conversation_leads(state, &profile, message, Some(&social), &hero_id)?;
         let request = RespondInput { state: reply_state, hero_id, message, turn_id, check, just_seen };
-        let authored = authored_free_dialogue_response(state, &profile, &request.hero_id, &js::s(message)).or_else(|| authored_stance_response(state, &profile, message, check));
+        let authored = deed.and_then(|words| authored_free_dialogue_response(state, &profile, &request.hero_id, &js::s(Some(words))))
+            .or_else(|| authored_stance_response(state, &profile, &request.hero_id, message, check));
         if let Some(authored) = authored {
             let mut out = normalized_result(&authored, &profile, state, &request.hero_id, message, turn_id, check, &leads, self.living_voice)?;
             out.insert("context_metadata".into(), context_metadata);
@@ -2170,8 +2194,8 @@ impl NpcSocialController {
         }
         let Some(client) = self.llm_client.as_ref() else {
             let mut out = normalized_result(&json!({}), &profile, reply_state, &request.hero_id, message, turn_id, check, &leads, self.living_voice)?;
-            with_hero_promise(&mut out, state, &profile, &request.hero_id, message, turn_id, check, true);
-            with_insult(&mut out, &profile, message, check, true);
+            with_hero_promise(&mut out, state, &profile, &request.hero_id, deed, turn_id, check, true);
+            with_insult(&mut out, &profile, deed, check, true);
             with_hero_memory_line(&mut out, state, &profile, &request.hero_id);
             out.insert("context_metadata".into(), context_metadata);
             out.insert("provider".into(), str_value("deterministic-social-fallback"));
@@ -2181,8 +2205,8 @@ impl NpcSocialController {
         let mut token_usage = Map::new();
         match self.with_model(client.as_ref(), &request, &profile, &social, &leads, &mut token_usage).await {
             Ok((mut out, repetition)) => {
-                with_hero_promise(&mut out, state, &profile, &request.hero_id, message, turn_id, check, false);
-                with_insult(&mut out, &profile, message, check, false);
+                with_hero_promise(&mut out, state, &profile, &request.hero_id, deed, turn_id, check, false);
+                with_insult(&mut out, &profile, deed, check, false);
                 out.insert("context_metadata".into(), context_metadata);
                 out.insert("provider".into(), str_value(self.provider()));
                 if !token_usage.is_empty() {
@@ -2196,8 +2220,8 @@ impl NpcSocialController {
             }
             Err(error) => {
                 let mut out = normalized_result(&json!({}), &profile, reply_state, &request.hero_id, message, turn_id, check, &leads, self.living_voice)?;
-                with_hero_promise(&mut out, state, &profile, &request.hero_id, message, turn_id, check, true);
-                with_insult(&mut out, &profile, message, check, true);
+                with_hero_promise(&mut out, state, &profile, &request.hero_id, deed, turn_id, check, true);
+                with_insult(&mut out, &profile, deed, check, true);
                 with_hero_memory_line(&mut out, state, &profile, &request.hero_id);
                 out.insert("context_metadata".into(), context_metadata);
                 out.insert("provider".into(), str_value("deterministic-social-fallback"));

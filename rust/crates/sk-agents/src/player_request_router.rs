@@ -620,8 +620,8 @@ fn abandon_label(quest_title: &str, destination: &str) -> String {
 // Уход и неизвестные места
 // ---------------------------------------------------------------------------
 
-/// Называет ли фраза того, кто стоит в сцене.
-fn names_scene_actor(phrase: &str, state: &Value) -> bool {
+/// Сцена для сопоставления имён: место, присутствующие собеседники и торговцы.
+fn scene_people_state(state: &Value) -> Value {
     let location = text::lower(&visible_text(path(Some(state), &["scene", "location"]), 160));
     let merchants: Vec<Value> = array(get(Some(state), "merchants"))
         .iter()
@@ -637,7 +637,25 @@ fn names_scene_actor(phrase: &str, state: &Value) -> bool {
     }
     visible_state.insert("social".into(), json!({ "npcs": present_scene_npcs(state) }));
     visible_state.insert("merchants".into(), Value::Array(merchants));
-    if !sk_story::intent_parser::resolve_present_social_actors(Some(&sv(phrase)), Some(&Value::Object(visible_state))).is_empty() {
+    Value::Object(visible_state)
+}
+
+/// Предложение или вопрос, обращённые к присутствующему собеседнику: по имени
+/// в начале или в конце реплики («Мира, а если мы…», «…, Мира?») или косвенно
+/// («Предлагаю Мире поехать в Редстоуновку вместе»). Это разговор с ним, а
+/// не уход отряда (6 декабря 2026); приказ без вопроса («Мира, едем в
+/// Редстоуновку») — по-прежнему уход.
+fn proposal_to_present_npc(action: &str, state: &Value) -> bool {
+    if !action.contains('?') && !sk_story::intent_parser::proposal_words(action) {
+        return false;
+    }
+    let people = scene_people_state(state);
+    sk_story::intent_parser::direct_dialogue_speech(action, &people, "").or_else(|| sk_story::intent_parser::indirect_dialogue_speech(action, &people)).is_some()
+}
+
+/// Называет ли фраза того, кто стоит в сцене.
+fn names_scene_actor(phrase: &str, state: &Value) -> bool {
+    if !sk_story::intent_parser::resolve_present_social_actors(Some(&sv(phrase)), Some(&scene_people_state(state))).is_empty() {
         return true;
     }
     let others: Vec<Value> = array(get(Some(state), "players"))
@@ -757,6 +775,11 @@ pub fn propose_agent_interaction(action: &str, state: &Value, source_text: &str,
             "difficulty": 11,
             "resolutionPrompt": "Продолжи историю по результату общего броска и при уходе открой следующую сцену.",
         }));
+    }
+    // «Предлагаю Мире поехать в Редстоуновку вместе» — разговор с ней, а не
+    // уход отряда: место в предложении собеседнику — его тема, не маршрут.
+    if proposal_to_present_npc(&text_value, state) {
+        return None;
     }
     let accompanied = test(re!(r"^(?:иду|следую|отправляюсь)\s+(?:рядом\s+с|вместе\s+с|за)\s+", "iu"), &text_value) && !test(re!(r"не\s+(?:покида|уход|выход)", "iu"), &text_value);
     let destination = if accompanied { text::capture(re!(r"(?:\sк|\sв|\sна)\s+([^,.;!?]+?)(?=\s+(?:и|чтобы|затем)\s|[,.!?;]|$)", "iu"), &text_value, 1).unwrap_or_default() } else { String::new() };
