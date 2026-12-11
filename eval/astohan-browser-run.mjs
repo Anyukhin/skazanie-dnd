@@ -133,7 +133,7 @@ async function register(page, seat) {
 }
 
 async function createCampaign(page) {
-  await byText(page, '.campaign-start-wizard', 'Создать полностью новую кампанию')
+  await byText(page, '.campaign-start-wizard', 'Создать кампанию')
   await byText(page, 'button.world-template-card', 'Асстоханские равнины')
   await page.type('.world-creator input[placeholder="Создастся автоматически"]', code)
   await byText(page, '.campaign-wizard-actions .primary', 'Продолжить')
