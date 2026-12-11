@@ -31,6 +31,7 @@ import { normalizePublicLoadout } from '../server/equipment-visuals.mjs'
 import { eldrinBarkTexture, eldrinOakGeometry } from './board3d-eldrin'
 import { addGhostMaidGlbOverlays, buildGhostMaidModel } from './ghost-maid-model'
 import { applyAstohanNpcFigure, astohanNpcModelKey } from './astohan-npc-figures'
+import { dressTradeNpc } from './astohan-story-figures'
 import { astohanHeroFigureEntry, decorateAstohanHeroFigure, publicFigureStature } from './astohan-hero-figures'
 import { authoredEnemyEntry, buildCampaignEnemy, dressCampaignEnemy } from './astohan-enemy-figures'
 import { combatConditionLean, isCombatConditionPose, preparePoseGrounding, type CombatConditionPose, type PoseGrounding } from './astohan-combat-poses'
@@ -2159,6 +2160,15 @@ function parseGltf(loader: GLTFLoader, buffer: ArrayBuffer): Promise<GLTF> {
   return new Promise((resolve, reject) => loader.parse(buffer, MODEL_ROOT, resolve, reject))
 }
 
+function dressNpc(root: Group, input: NormalizedActorModelInput, entry: ActorModelManifestEntry, source: 'glb' | 'procedural') {
+  if (input.modelKey || applyAstohanNpcFigure(root, input, source)) return
+  // Костюм подходит только штатной человеческой основе. Ручной выбор,
+  // авторский силуэт и прочие серверные профили остаются как есть.
+  if (input.kind !== 'neutral' || entry.profile !== 'warrior') return
+  if (entry.key !== 'hero-male' && entry.key !== 'hero-female' && !(source === 'procedural' && entry.key === 'warrior')) return
+  dressTradeNpc(root, input.archetype ?? '', source)
+}
+
 async function createGlbModel(input: NormalizedActorModelInput, entry: ActorModelManifestEntry, options: ActorModelOptions, targetHeight: number): Promise<ActorModel> {
   const buffer = await loadGlbBuffer(input.appearance?.version === 2 && entry.equipmentUrl ? entry.equipmentUrl : entry.url!, options)
   const loader = options.loader ?? new GLTFLoader()
@@ -2185,7 +2195,7 @@ async function createGlbModel(input: NormalizedActorModelInput, entry: ActorMode
     decorateAstohanHeroFigure(root, input)
     fitToHeight(root, targetHeight, false, false)
     dressCampaignEnemy(root, input)
-    if (!input.modelKey) applyAstohanNpcFigure(root, input, 'glb')
+    dressNpc(root, input, entry, 'glb')
     // Запрос может быть отменён уже после parse callback. Не отдаём компоненту
     // частично готовую сцену и сразу освобождаем поздно пришедший результат.
     if (options.signal?.aborted) {
@@ -2303,7 +2313,7 @@ export function createProceduralActorModel(input: ActorModelInput, manifest: Act
   const equipmentController = createProceduralEquipment(built.rig, entry.profile, PALETTES[entry.profile], normalized)
   fitToHeight(built.root, targetHeight, true, false)
   applyDwarfHeroProportions(built.root, normalized, entry, built.rig)
-  if (!normalized.modelKey) applyAstohanNpcFigure(built.root, normalized)
+  dressNpc(built.root, normalized, entry, 'procedural')
   dressCampaignEnemy(built.root, normalized)
   const model = decorateModel(built.root, normalized, entry, 'procedural', targetHeight, undefined, undefined, undefined, equipmentController)
   addProceduralMethods(model, built.rig)
