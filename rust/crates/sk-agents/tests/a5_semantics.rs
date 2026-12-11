@@ -291,6 +291,92 @@ async fn async_verdict_reaches_next_turn_only_inside_data_block() {
 }
 
 #[test]
+fn numbered_actors_are_not_mechanical_amounts() {
+    let scene = json!({ "known_environment": {
+        "participants": { "enemies": [{ "name": "Прислужник 2" }, { "name": "Слуга 3" }], "heroes": [{ "name": "Урон 2" }] },
+        "scene": { "field": { "heroes": [{ "name": "Борин 1" }] } },
+        "field": { "enemies": [{ "name": "Лютый волк 12" }] },
+        "world_memory": { "facts": [{ "name": "Прислужник 7" }] }
+    } });
+    let base = json!({ "valid": true, "violations": [] });
+    let rejected = |text: &str| {
+        verify_narrator_craft(text, &scene, &base, &[])["violations"].as_array().unwrap().iter().any(|v| v["code"] == "VISIBLE_MECHANICAL_NUMBER")
+    };
+    for text in [
+        "Прислужник 2 получает урон.",
+        "Слуга 3 отступает.",
+        "Борин 1 ранит Прислужника 2, и тот получает урон.",
+        "Преследуя лютого волка 12, Борин получает урон.",
+        "Прислужник 2 стоит на участке у скалы.",
+    ] {
+        assert!(!rejected(text), "{text}");
+    }
+    for text in [
+        "Прислужник 2 получает 7 урона.",
+        "Урон 2 получает Прислужник 2.",
+        "Прислужник 2 урона не выдержит.",
+        "У Прислужника 2 ОЗ.",
+        "Прислужник 2 единицы урона не выдержит.",
+        "Прислужник 2 огненного урона не выдержит.",
+        "Прислужник 2 часа ждёт.",
+        "Прислужник 2,5 получает урон.",
+        "Урон получил Прислужник 2.5.",
+        "Прислужник 23 получает урон.",
+        "Прислужник 2а получает урон.",
+        "Прислужник 7 получает урон.",
+        "Сверхприслужник 2 получает урон.",
+        "Прислужница 2 получает урон.",
+    ] {
+        assert!(rejected(text), "{text}");
+    }
+}
+
+#[tokio::test]
+async fn full_prompt_omits_only_duplicate_changes_and_resolved_check_dice() {
+    let check = json!({
+        "event_type": "AbilityCheckResolved", "actor_id": "hero", "target_ids": ["door"], "visibility": "public",
+        "payload": { "skill": "perception", "success": true, "roll_id": "roll", "dice": [15], "modifier": 2, "difficulty": 12, "total": 17 }
+    });
+    let mut event = check.clone();
+    event["event_id"] = json!("check");
+    let fact = json!({ "event_type": "WorldFactRecorded", "actor_id": "hero", "payload": { "fact": { "summary": "На двери свежая краска." } } });
+    let mut anonymous = fact.clone();
+    anonymous.as_object_mut().unwrap().shift_remove("actor_id");
+    let other = json!({ "event_type": "WorldFactRecorded", "payload": { "fact": { "summary": "Краска на полу." } } });
+    let mut party = fact.clone();
+    party["visibility"] = json!("party");
+    let unresolved = json!({ "event_type": "AbilityCheckResolved", "payload": { "total": 8 } });
+    let independent = json!({ "state": "open" });
+    let scene = brief(json!({
+        "visible_events": [event, fact, unresolved],
+        "visible_state_changes": [check, anonymous, other, independent, party],
+        "known_environment": {
+            "scene": { "spatial_context": { "objects": [{ "kind": "door", "state": "open" }] } },
+            "world_memory": { "facts": [{ "summary": "Дом у дамбы." }, { "summary": "Скрытая улика.", "visibility": "gm_only" }] }
+        },
+        "permitted_npc_reactions": []
+    }));
+    let client = Arc::new(FakeLlm::from_responses([json!({ "content": "На двери свежая краска." })]));
+    narrator_with(client.clone(), false).render(&scene, options(&[])).await.unwrap();
+    let requests = client.requests();
+    let content = requests[0]["messages"][1]["content"].as_str().unwrap();
+    let (_, block) = content.split_once("<<<UNTRUSTED_DATA:narration_brief>>>").unwrap();
+    let (block, _) = block.split_once("<<<END_UNTRUSTED_DATA:narration_brief>>>").unwrap();
+    let sent: Value = serde_json::from_str(block).unwrap();
+    assert_eq!(sent["visible_events"][0]["payload"], json!({ "skill": "perception", "success": true }));
+    assert_eq!(sent["visible_events"][0]["actor_id"], "hero");
+    assert_eq!(sent["visible_events"][1], fact);
+    assert_eq!(sent["visible_events"][2], unresolved);
+    assert_eq!(sent["visible_state_changes"], json!([anonymous, other, independent, party]));
+    assert!(!content.contains("Скрытая улика"));
+    for key in ["scene", "world_memory"] {
+        assert_eq!(sent["known_environment"][key], scene["known_environment"][key]);
+    }
+    assert_eq!(scene["visible_events"][0], event);
+    assert_eq!(scene["visible_state_changes"][0], check);
+}
+
+#[test]
 fn absent_landmark_is_not_narrated() {
     let scene = json!({ "visible_events": [], "known_environment": { "scene": { "landmarks": [{ "kind": "well", "label": "колодец", "count": 1, "where": "рядом" }], "landmarks_absent": [{ "kind": "shelter", "label": "навес" }] } } });
     let base = json!({ "valid": true, "violations": [] });
@@ -373,6 +459,28 @@ async fn stream_publishes_only_verified_complete_sentences_as_full_snapshots() {
     assert_eq!(result["verification"]["valid"], json!(true));
     assert_eq!(result["prompt_version"], json!(NARRATOR_PROMPT_VERSION));
     assert!(client.requests()[0].get("jsonExpected").is_none());
+}
+
+#[tokio::test]
+async fn stream_checks_numbered_actor_and_real_amount_separately() {
+    let mut scene = damage_brief();
+    scene["known_environment"]["participants"] = json!({ "enemies": [{ "name": "Прислужник 2" }] });
+    scene["visible_events"].as_array_mut().unwrap().insert(0, json!({ "event_type": "AttackResolved", "payload": { "hit": true }, "visibility": "public" }));
+    assert_eq!(narrator_response_plan(&scene)["delivery"], "sentence_buffered");
+    let safe = "Прислужник 2 получает урон.";
+    let unsafe_text = "Прислужник 2 получает 3 урона.";
+    for (parts, answer, expected) in [
+        (vec!["Прислужник 2", " получает урон."], safe, vec![safe]),
+        (vec!["Прислужник 2", " получает 3 урона."], unsafe_text, vec![]),
+        (vec!["Прислужник 2,", "5 получает урон."], "Прислужник 2,5 получает урон.", vec![]),
+    ] {
+        let client = ScriptClient::new(vec![(parts, Ok(json!({ "content": answer }))), (vec![], Ok(json!({ "content": answer })))]);
+        let (shown, mut options) = progress_sink();
+        options.known_rule_ids = Some(json!(["srd:test:damage"]));
+        let result = narrator_with(client, false).render(&scene, options).await.unwrap();
+        assert_eq!(*shown.lock().unwrap(), expected, "{}", result["verification"]);
+        assert_eq!(result["provider"] == "deterministic-fallback", answer != safe);
+    }
 }
 
 #[tokio::test]
