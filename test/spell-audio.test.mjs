@@ -158,6 +158,30 @@ test('жест 3D сдвигает выпуск, контакт и остато�
   }
 })
 
+test('в полном показе маг успевает поднять руки, звук попадает в кадр выпуска, удара и затухания', () => {
+  for (const [id, kind, contact] of [
+    ['magic-missile', 'projectile', .46], ['fireball', 'burst', .56], ['fly', 'channel', .72],
+  ]) {
+    const cue = cueFor(id, kind, { durationMs: 2000 })
+    const at = ms => motion.combatCastFrame(cue, ms / cue.durationMs)
+    assert.ok(at(280).poseProgress > 0, id)
+    assert.ok(at(500).effectProgress > 0, id)
+    for (const castGesture of [true, false]) {
+      const plan = audio.resolveCombatAudioPlan(cue, manifest, { castGesture })
+      const hit = plan.find(s => s.phase === 'contact')
+      assert.ok(hit.atMs > 850 && hit.atMs <= 1550, id)
+      const frame = ms => castGesture ? at(ms).effectProgress : motion.spellEffectFrame(cue, ms / cue.durationMs)
+      assert.ok(Math.abs(frame(hit.atMs) - contact) < 1e-6, id)
+      if (id === 'magic-missile') {
+        const launch = plan.find(s => s.phase === 'launch')
+        assert.ok(launch.atMs >= (castGesture ? 450 : 160))
+        assert.ok(Math.abs(frame(launch.atMs) - .04) < 1e-6)
+      }
+      assert.ok(frame(1900) > .95 && frame(1900) < 1)
+    }
+  }
+})
+
 test('фазы образца идут по такту эффекта: подготовка с первого кадра, окно до удара', () => {
   for (const [spellId, signature] of Object.entries(SPELL_AUDIO_SIGNATURES)) {
     const steps = signature.steps

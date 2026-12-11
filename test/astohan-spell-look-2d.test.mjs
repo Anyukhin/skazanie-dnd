@@ -90,6 +90,16 @@ function bounds(shapes) {
   return [Math.max(...x) - Math.min(...x), Math.max(...y) - Math.min(...y)]
 }
 
+test('плоский залп достигает подтверждённой цели в кадр первого звукового удара', () => {
+  for (const [id, contact] of [['magic-missile', .46], ['fire-bolt', .45], ['guiding-bolt', .32]]) {
+    const cue = cueFor(id, {}, 'hit')
+    const reaches = phase => frame(cue, phase).shapes.some(shape =>
+      shape.points.some(([x]) => x >= (target.x + .5) * size))
+    assert.equal(reaches(contact * .5), false, id)
+    assert.equal(reaches(contact), true, id)
+  }
+})
+
 test('названные заклинания из событий рисуют основную форму и отдельный остаток', () => {
   const pairs = [
     ['healing-word', 'cure-wounds'], ['counterspell', 'haste'],

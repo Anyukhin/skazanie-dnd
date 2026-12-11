@@ -25,6 +25,7 @@ import {
 } from './spell-effects'
 import type { PersistentSpellEffect } from './spell-effects'
 import { spellActorsForAnimationFrame } from './astohan-spell-frame'
+import { spellEffectFrame } from './astohan-combat-motion'
 import {
   BOARD_LID_SWING_MS,
   DOOR_SWING_MS,
@@ -1252,10 +1253,11 @@ function TacticalBoard2D({
 
       if (spellCue) {
         const budget = spellEffectBudgetRef.current
+        const phase = spellEffectFrame(activeAnimation, progress)
         drawBoardEffects(context, scene, [
           createSpellEffectRenderer({
             cue: activeAnimation,
-            progress,
+            progress: phase,
             actors: animationActorsRef.current,
             detail: budget?.detail ?? activeAnimation.detail,
             frameDurationMs,
@@ -1265,9 +1267,9 @@ function TacticalBoard2D({
         budget?.recordFrame(frameDurationMs)
         if (activeAnimation.kind === 'channel' && activeAnimation.channelType === 'teleport') {
           const reduced = activeAnimation.motion === 'reduced'
-          const position = reduced || progress >= .6 ? activeAnimation.position : activeAnimation.from
-          if (position && (reduced || progress < .4 || progress >= .6) && revealedAt(scene.map, position.x, position.y)) {
-            const alpha = reduced ? 1 : progress < .4 ? 1 - progress / .4 : (progress - .6) / .4
+          const position = reduced || phase >= .6 ? activeAnimation.position : activeAnimation.from
+          if (position && (reduced || phase < .4 || phase >= .6) && revealedAt(scene.map, position.x, position.y)) {
+            const alpha = reduced ? 1 : phase < .4 ? 1 - phase / .4 : (phase - .6) / .4
             drawFrameActor(position, activeAnimation.actorId, alpha)
           }
         }

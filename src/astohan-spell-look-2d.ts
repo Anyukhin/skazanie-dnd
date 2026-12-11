@@ -1,6 +1,7 @@
 import { astohanSpellLook, astohanSpellLookFrame, type SpellLook, type SpellLookStroke } from './astohan-spell-design'
 import type { BoardContext2D, BoardScene } from './board-render'
 import type { BoardPoint, SpellAnimationCue } from './combat-animation'
+import { spellProjectileTiming } from './astohan-combat-motion'
 import {
   pointCenter, projectileEndpoints, projectileVolley, spellBurstCells, spellEffectPalette,
   systemPrefersReducedMotion, targetOutcomeIsConfirmed, targetOutcomeIsMiss, trajectoryVisible,
@@ -178,7 +179,9 @@ function drawProjectiles(paint: SpellPaint, cue: Extract<SpellAnimationCue, { ki
     const length = Math.hypot(end.x - start.x, end.y - start.y)
     const clearance = radius * 1.1 + cell * (missed ? .79 : .46)
     const stop = confirmed ? 1 : Math.min(missed ? .76 : .89, unit(1 - clearance / Math.max(1, length)))
-    const flight = still ? .56 : unit((phase - .025 - index * .025) / .64)
+    const { launch, arrival } = spellProjectileTiming(cue.spellId, index, volley.length)
+    const flight = still ? .56 : unit((phase - launch) / (arrival - launch))
+    const impact = !still && confirmed && !missed ? unit((phase - arrival) / .21) : 0
     const wave = (lane - (lanes - 1) / 2) * .92
     const curve = guided ? .09 : look.motion.turn * .5
     const at = (t: number) => {
@@ -199,7 +202,10 @@ function drawProjectiles(paint: SpellPaint, cue: Extract<SpellAnimationCue, { ki
         if (detail === 'full') silhouette(paint, residue, at(stop * .45), radius * .52, { angle, alpha: .41 })
         return
       }
-      trail(paint, at, tailAt, stop * flight, cell * (guided ? .39 : lanes > 1 ? .15 : .27), .67)
+      trail(paint, at, tailAt, stop * flight, cell * (guided ? .39 : lanes > 1 ? .15 : .27), .67 * (1 - .7 * impact))
+      if (impact > 0 && impact < 1) {
+        arc(paint, head, radius * (.55 + .85 * (1 - (1 - impact) ** 3)), 0, TAU, cell * .052, paint.accent, .85 * (1 - impact))
+      }
       if (guided) {
         const knotCount = detail === 'minimal' ? 1 : 3
         for (let knot = 1; knot <= knotCount; knot += 1) {

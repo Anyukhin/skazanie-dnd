@@ -1,6 +1,7 @@
 import { normalizePublicLoadout } from '../server/equipment-visuals.mjs'
 import type { AreaGeometryVersion, BattleEvent, GameEvent, PublicLoadout } from './types'
 import { moveDurationMs, moveRoutePoints } from './move-steps'
+import { spellMotif, type SpellMotif } from './spell-motifs'
 import { spellEffectPalette, spellIdFromEffect, spellVisualProfile, systemPrefersReducedMotion, type MagicSchool, type SpellEffectDetail, type SpellEffectFamily } from './spell-effects'
 
 export type BoardPoint = { x: number; y: number }
@@ -552,12 +553,24 @@ function monsterAreaCueFromEvent(event: GameEvent): SpellAnimationCue | null {
 
 /** Условный id эффекта для областей существ: палитру задаёт вид урона. */
 const MONSTER_AREA_VISUAL_ID = 'monster-area'
-/** Дыхание держится дольше заклинательной вспышки: это кульминация хода босса. */
 const MONSTER_AREA_DURATION_MS = 1200
 
-function burstDuration(spellId: string) {
-  // У шара есть две читаемые фазы: полёт и расширение до границы области.
-  return spellId === 'fireball' ? 1000 : BASE_DURATIONS.burst
+// Время до сжатия очереди. Вспышке хватает короткого такта, раскрытию крыльев,
+// орбите и подъёму частиц нужны дополнительные кадры. Число целей на темп
+// не влияет, поэтому журнал и событие с неполной геометрией идут одинаково.
+const SPELL_DURATION_MS = { beam: 1520, projectile: 1560, channel: 1640, aura: 1780, burst: 1820 }
+const MOVEMENT_EXTRA_MS: Record<SpellMotif['movement'], number> = {
+  pulse: 0, surge: 40, split: 100, fall: 150, gather: 190, bloom: 220, orbit: 260, rise: 300,
+}
+
+function spellDurationMs(spellId: string, kind: SpellAnimationCue['kind']) {
+  const id = spellIdFromEffect(spellId)
+  const motif = spellMotif(id)
+  if (!motif) return BASE_DURATIONS[kind]
+  // Полёт до центра и расширение купола, веер из нескольких стрел.
+  if (id === 'fireball') return 2400
+  if (id === 'magic-missile') return 1980
+  return Math.min(2400, SPELL_DURATION_MS[kind] + MOVEMENT_EXTRA_MS[motif.movement] + motif.power * 70)
 }
 
 function spellCueFromCast(event: GameEvent, confirmedProjectileCount?: number): SpellAnimationCue | null {
@@ -605,7 +618,7 @@ function spellCueFromCast(event: GameEvent, confirmedProjectileCount?: number): 
       // DamageApplied того же command_id; профиль каталога — только запасной путь.
       projectileCount: confirmedProjectileCount ?? profile.projectileCount ?? Math.max(1, targetIds.length),
       damageType: String(payload.damage_type ?? '') || undefined,
-      durationMs: BASE_DURATIONS.projectile,
+      durationMs: spellDurationMs(spellId, 'projectile'),
     }
   }
   if (profile.kind === 'burst') {
@@ -622,7 +635,7 @@ function spellCueFromCast(event: GameEvent, confirmedProjectileCount?: number): 
       geometryVersion: geometry.geometryVersion,
       gridOrigin: geometry.gridOrigin,
       damageType: String(payload.damage_type ?? '') || undefined,
-      durationMs: burstDuration(spellId),
+      durationMs: spellDurationMs(spellId, 'burst'),
     }
   }
   if (profile.kind === 'beam') {
@@ -633,7 +646,7 @@ function spellCueFromCast(event: GameEvent, confirmedProjectileCount?: number): 
       points: geometry.points,
       chain: profile.chain === true,
       damageType: String(payload.damage_type ?? '') || undefined,
-      durationMs: BASE_DURATIONS.beam,
+      durationMs: spellDurationMs(spellId, 'beam'),
     }
   }
   if (profile.kind === 'aura') {
@@ -644,7 +657,7 @@ function spellCueFromCast(event: GameEvent, confirmedProjectileCount?: number): 
       radiusFeet: profile.radiusFeet ?? Math.max(5, geometry.radiusFeet ?? 10),
       auraType: 'spell',
       active: true,
-      durationMs: BASE_DURATIONS.aura,
+      durationMs: spellDurationMs(spellId, 'aura'),
     }
   }
   return {
@@ -655,7 +668,7 @@ function spellCueFromCast(event: GameEvent, confirmedProjectileCount?: number): 
     position: geometry.center,
     channelType: family === 'teleport' ? 'teleport' : 'cast',
     ...(family === 'teleport' ? { presentationPhase: 'arrival' as const } : {}),
-    durationMs: BASE_DURATIONS.channel,
+    durationMs: spellDurationMs(spellId, 'channel'),
   }
 }
 
@@ -685,7 +698,7 @@ function enervationRepeatCueFromAction(event: GameEvent): SpellAnimationCue | nu
     school: beamProfile.school,
     chain: false,
     damageType: 'necrotic',
-    durationMs: BASE_DURATIONS.beam,
+    durationMs: spellDurationMs('enervation', 'beam'),
   }
 }
 
@@ -757,7 +770,7 @@ function beamAttackCueFromEvent(event: GameEvent): SpellAnimationCue | null {
     chain: false,
     damageType: String(payload.damage_type ?? payload.damageType ?? '') || undefined,
     targetOutcomes: Object.fromEntries(targetIds.map((targetId) => [targetId, outcome])),
-    durationMs: BASE_DURATIONS.beam,
+    durationMs: spellDurationMs(spellId, 'beam'),
   }
 }
 
@@ -787,7 +800,7 @@ function beamAttackCueFromBattleLog(event: BattleEvent): SpellAnimationCue | nul
     chain: false,
     damageType: event.damageType,
     targetOutcomes: Object.fromEntries(targetIds.map((targetId) => [targetId, outcome])),
-    durationMs: BASE_DURATIONS.beam,
+    durationMs: spellDurationMs(spellId, 'beam'),
   }
 }
 
@@ -1057,7 +1070,7 @@ export function combatAnimationCuesFromEvents(
           school: profile.school,
           channelType: 'teleport',
           presentationPhase: 'arrival',
-          durationMs: BASE_DURATIONS.channel,
+          durationMs: spellDurationMs(spellId, 'channel'),
         })
         continue
       }
@@ -1138,7 +1151,7 @@ export function combatAnimationCuesFromEvents(
           geometryVersion,
           gridOrigin: gridOrigin ?? undefined,
           damageType: String(effect.damage_type ?? '') || undefined,
-          durationMs: burstDuration(spellId),
+          durationMs: spellDurationMs(spellId, 'burst'),
         })
       }
       continue
@@ -1180,7 +1193,7 @@ export function combatAnimationCuesFromEvents(
         spellId,
         school: profile.school,
         channelType: 'summon',
-        durationMs: BASE_DURATIONS.channel,
+        durationMs: spellDurationMs(spellId, 'channel'),
       })
       continue
     }
@@ -1246,7 +1259,7 @@ export function combatAnimationCuesFromEvents(
           originMode: 'point',
           sizeFeet: 5,
           damageType: 'piercing',
-          durationMs: BASE_DURATIONS.burst,
+          durationMs: spellDurationMs('hail-of-thorns', 'burst'),
         })
         emittedHailBursts.add(String(event.command_id))
       }
@@ -1293,7 +1306,7 @@ export function combatAnimationCuesFromEvents(
         school: profile.school,
         amount: safeAmount(payload.applied_amount),
         channelType: 'healing',
-        durationMs: BASE_DURATIONS.channel,
+        durationMs: spellDurationMs(spellId, 'channel'),
       })
       continue
     }
@@ -1462,7 +1475,7 @@ export function combatAnimationCuesFromBattleLog(
           spellId: event.spellId,
           school: profile.school,
           ...spellOutcomeFields,
-          durationMs: BASE_DURATIONS.projectile,
+          durationMs: spellDurationMs(event.spellId, 'projectile'),
         })
       } else if (profile.kind === 'burst') {
         cues.push({
@@ -1481,7 +1494,7 @@ export function combatAnimationCuesFromBattleLog(
           spellId: event.spellId,
           school: profile.school,
           ...spellOutcomeFields,
-          durationMs: burstDuration(event.spellId),
+          durationMs: spellDurationMs(event.spellId, 'burst'),
         })
       } else if (profile.kind === 'beam') {
         cues.push({
@@ -1496,7 +1509,7 @@ export function combatAnimationCuesFromBattleLog(
           spellId: event.spellId,
           school: profile.school,
           ...spellOutcomeFields,
-          durationMs: BASE_DURATIONS.beam,
+          durationMs: spellDurationMs(event.spellId, 'beam'),
         })
       } else if (profile.kind === 'aura') {
         cues.push({
@@ -1509,7 +1522,7 @@ export function combatAnimationCuesFromBattleLog(
           spellId: event.spellId,
           school: profile.school,
           ...spellOutcomeFields,
-          durationMs: BASE_DURATIONS.aura,
+          durationMs: spellDurationMs(event.spellId, 'aura'),
         })
       } else {
         const teleport = family === 'teleport'
@@ -1527,7 +1540,7 @@ export function combatAnimationCuesFromBattleLog(
           spellId: event.spellId,
           school: profile.school,
           ...spellOutcomeFields,
-          durationMs: BASE_DURATIONS.channel,
+          durationMs: spellDurationMs(event.spellId, 'channel'),
         }
         const departure = thunderStepDepartureCue(channel)
         cues.push(channel)
@@ -1615,7 +1628,7 @@ export function combatAnimationCuesFromBattleLog(
         school: profile.school,
         amount: safeAmount(event.healing),
         channelType: 'healing',
-        durationMs: BASE_DURATIONS.channel,
+        durationMs: spellDurationMs(event.spellId ?? '', 'channel'),
       })
       continue
     }
@@ -1630,7 +1643,7 @@ export function combatAnimationCuesFromBattleLog(
         spellId: event.spellId ?? '',
         school: profile.school,
         channelType: 'summon',
-        durationMs: BASE_DURATIONS.channel,
+        durationMs: spellDurationMs(event.spellId ?? '', 'channel'),
       })
       continue
     }

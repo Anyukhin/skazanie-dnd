@@ -15,6 +15,7 @@
  */
 
 import type { SpellAnimationCue } from './combat-animation'
+import { combatCastGestureShare, spellProjectileTiming } from './astohan-combat-motion'
 import { spellIdFromEffect } from './spell-effects'
 import { spellMotif, type SpellMotif } from './spell-motifs'
 
@@ -66,20 +67,20 @@ export const SPELL_AUDIO_SIGNATURES: Readonly<Record<string, SpellAudioSignature
   ] },
   'magic-missile': { kind: 'projectile', steps: [
     step('start', 0, 'стрелы кружат у руки'),
-    step('launch', .04, 'первая стрела уходит'),
-    step('contact', .46, 'первая стрела бьёт, остальные следом'),
+    step('launch', spellProjectileTiming('magic-missile').launch, 'первая стрела уходит'),
+    step('contact', spellProjectileTiming('magic-missile').arrival, 'первая стрела бьёт, остальные следом'),
   ] },
   // Пачка `spell-showcase-bolts.ts`.
   'fire-bolt': { kind: 'projectile', steps: [
     step('start', 0, 'сгусток разгорается у руки'),
-    step('launch', .05, 'сгусток уходит по дуге'),
-    step('contact', .45, 'пламя взбегает по цели'),
+    step('launch', spellProjectileTiming('fire-bolt').launch, 'сгусток уходит по дуге'),
+    step('contact', spellProjectileTiming('fire-bolt').arrival, 'пламя взбегает по цели'),
     step('complete', .55, 'точка на полу тлеет'),
   ] },
   'guiding-bolt': { kind: 'projectile', steps: [
     step('start', 0, 'свет собирается у руки'),
-    step('launch', .06, 'комета уходит по прямой'),
-    step('contact', .32, 'звезда удара на цели'),
+    step('launch', spellProjectileTiming('guiding-bolt').launch, 'комета уходит по прямой'),
+    step('contact', spellProjectileTiming('guiding-bolt').arrival, 'звезда удара на цели'),
     step('complete', .36, 'сияющая метка над целью'),
   ] },
   'scorching-ray': { kind: 'beam', steps: [
@@ -317,6 +318,7 @@ export type SpellAudioMix = {
   layerDb: number
   tailMs: number
   attackMs: number
+  layerDelayMs?: number
   soft?: boolean
 }
 
@@ -329,7 +331,14 @@ export function spellAudioMix(cue: SpellAnimationCue, phase: SpellAudioPhase): S
   const mental = cue.school === 'illusion' || cue.school === 'enchantment' || cue.school === 'divination'
   if (phase === 'start') {
     const clip = MOTION[movement][mental ? 1 : 0]
-    return { clip, mainDb: -1, layerDb: -9, tailMs: 350, attackMs: movement === 'rise' || movement === 'gather' ? 45 : 4 }
+    // Сначала слышен сбор силы. Воздух или струна вступают при раскрытии
+    // рук и тянутся до контакта. В быстрой очереди оставляем короткий акцент.
+    const layerDelayMs = cue.durationMs > 1000 ? combatCastGestureShare(cue) * cue.durationMs : 0
+    const swell = movement === 'rise' || movement === 'gather' || movement === 'bloom'
+    return {
+      clip, mainDb: -1, layerDb: -9, layerDelayMs,
+      tailMs: layerDelayMs ? 1200 : 350, attackMs: swell ? (layerDelayMs ? 90 : 45) : 4,
+    }
   }
   if (phase !== 'contact') return
   const clip = ACCENTS[spellIdFromEffect(cue.spellId)] ?? TEXTURE[shape][count <= 2 ? 0 : count <= 5 ? 1 : 2]

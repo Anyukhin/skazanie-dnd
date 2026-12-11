@@ -147,6 +147,33 @@ test('запись огня слышна до удара, с мягким вхо
   await audio.dispose()
 })
 
+test('Полёт звучит от первого движения рук до раскрытия крыльев, пропуск отменяет отложенный ветер', async () => {
+  const context = new FakeContext()
+  const manifest = JSON.parse(readFileSync(join(repositoryRoot, 'public/assets/audio/combat/manifest.json'), 'utf8'))
+  const cue = { id: 'fly', spellId: 'fly', kind: 'channel', actorId: 'mage', targetId: 'mage',
+    channelType: 'cast', school: 'transmutation', durationMs: 2150 }
+  const clock = timers()
+  const audio = createCombatAudio({ audioContextFactory: () => context, manifest,
+    loader: async url => ({ url, duration: 1.2 }), setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout })
+  await audio.unlock()
+  await audio.preload([cue])
+  const handle = audio.schedule(cue, { castGesture: true })
+  clock.queue.find(timer => timer.delay === 0).handler()
+  await new Promise(resolve => setImmediate(resolve))
+  const [cast, wind] = context.sources
+  assert.equal(cast.starts[0], context.currentTime)
+  assert.ok(wind.buffer.url.endsWith('spell-wind-cast.ogg'))
+  const delay = wind.starts[0] - cast.starts[0]
+  assert.ok(delay >= .3 && delay <= .45, 'ветер вступает при раскрытии рук')
+  const contact = context.currentTime + clock.queue[1].delay / 1000
+  assert.ok(wind.stops[0] >= contact - .1 && wind.stops[0] <= contact)
+  handle.cancel()
+  await clock.flush()
+  assert.equal(wind.stops.at(-1), context.currentTime)
+  assert.equal(context.sources.length, 2, 'контакт отменён')
+  await audio.dispose()
+})
+
 test('задержавшийся второй голос не сдвигает основную запись и не повторяет контакт', async () => {
   const context = new FakeContext()
   const manifest = JSON.parse(readFileSync(join(repositoryRoot, 'public/assets/audio/combat/manifest.json'), 'utf8'))

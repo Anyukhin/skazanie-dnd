@@ -21,6 +21,7 @@
  */
 
 import * as THREE from 'three'
+import { spellProjectileTiming } from './astohan-combat-motion'
 import { effectLightRig, visiblePath, visualPoint } from './board3d-spell-effects'
 import { terrainHeightAt } from './board3d-terrain'
 import { projectileEndpoints, projectileVolley, spellIdFromEffect, targetOutcomeIsConfirmed } from './spell-effects'
@@ -676,8 +677,7 @@ function createMagicMissile(cue: ProjectileCue, actors: readonly Actor[], map: T
     group.add(ring)
     return {
       to, end, forward, side, lane, miss, confirmed, ring,
-      launch: .04 + index * (.2 / Math.max(1, count)),
-      arrival: .46 + index * (.26 / Math.max(1, count)),
+      ...spellProjectileTiming('magic-missile', index, count),
       bow: .9 * lane * Math.min(1.4, flat.length() * .22) + (count === 1 ? .3 : 0),
       arc: .35 + .28 * Math.abs(lane) + .18 * noise(index * 3.3),
       seed: noise(index * 7.7) * 6.28,
