@@ -506,6 +506,36 @@ test('skinned-сундук запекается в статичный меш и 
   assetsModule.disposePropModelAssets(new Map([['q-chest_wood', template]]))
 })
 
+test('после загрузки GLB у каждого сундука пакета остаётся крышка и один корпус во всех состояниях', async () => {
+  const pack = styleModule.validateGraphicsStylePack(JSON.parse(readFileSync(join(root, 'public/assets/styles/stylized/manifest.json'), 'utf8')))
+  for (const item of pack.props.chest) {
+    const loader = new GLTFLoader()
+    loader.register(() => ({ name: 'test-no-textures', loadTexture: () => Promise.resolve(new THREE.Texture()) }))
+    const binary = readFileSync(join(root, 'public', item.url))
+    const template = (await loader.parseAsync(binary.buffer.slice(binary.byteOffset, binary.byteOffset + binary.byteLength), '')).scene
+    assetsModule.bakeSkinnedMeshes(template)
+    const models = new Map([[item.key, template]])
+    const environment = propsModule.createEnvironmentModels(render.DEFAULT_BOARD_PALETTE, { catalog: { models: [entry(item.key, ['chest'])] }, models })
+    try {
+      const make = state => environment.create(prop({ id: 'real', assetId: 'chest', interactive: true, state }))
+      const closed = make('closed')
+      if (item.key === 'ref-quaternius-chest-wood') assert.equal(closed.userData.modelSource, 'glb')
+      const lid = propsModule.containerLidOf(closed)
+      assert.ok(lid, item.key)
+      assert.equal(lid.rotation.x, 0)
+      for (const state of ['open', 'taken']) {
+        const opened = make(state)
+        const raised = propsModule.containerLidOf(opened)
+        assert.equal(raised.rotation.x, -Math.PI / 2)
+        assert.equal(opened.userData.modelSource, closed.userData.modelSource)
+        assert.ok(raised.getWorldPosition(new THREE.Vector3()).distanceTo(lid.getWorldPosition(new THREE.Vector3())) < 1e-5)
+        assert.ok(new THREE.Box3().setFromObject(raised).max.y > new THREE.Box3().setFromObject(lid).max.y + .05)
+      }
+      assert.equal(lid.rotation.x, 0, 'экземпляры независимы')
+    } finally { environment.dispose(); assetsModule.disposePropModelAssets(models) }
+  }
+})
+
 test('запекание повторяет линейную смесь костей и сохраняет порядок детей', () => {
   const rootGroup = new THREE.Group()
   const before = new THREE.Mesh(new THREE.BoxGeometry(.1, .1, .1)); before.name = 'before'

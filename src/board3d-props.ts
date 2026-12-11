@@ -333,13 +333,35 @@ function buildShelf(resources: Resources, parent: THREE.Group, layout: Layout, t
 function buildCabinet(resources: Resources, parent: THREE.Group, layout: Layout, t: Tones, shape: 'cupboard' | 'wardrobe' | 'night' | 'books') {
   const { width, depth } = dimensions(layout), wood = material(resources, 'wood', t.wood), dark = material(resources, 'wood-dark', t.woodDark)
   const w = Math.min(1.8, width * 0.84), d = Math.min(0.72, depth * 0.72)
-  const h = shape === 'night' ? .58 : shape === 'cupboard' ? 1.30 : .96
+  const h = shape === 'night' ? .58 : shape === 'cupboard' ? 1.30 : shape === 'wardrobe' ? 1.18 : .96
+  if (shape === 'wardrobe' || shape === 'cupboard') {
+    const brass = material(resources, 'cabinet-brass', '#ce9e56', { metalness: .48, roughness: .45 })
+    const depth = d * .72
+    cube(resources, parent, 'cabinet-back', dark, [w, h, .04], [0, h / 2, -depth / 2])
+    for (const y of [.04, .36, .67, .96]) {
+      cube(resources, parent, 'cabinet-shelf', wood, [w, y === .04 || y === .96 ? h * .08 : .035, depth], [0, y * h, 0])
+    }
+    const doors = new THREE.Group()
+    doors.name = 'hinge-lid'
+    doors.userData = { animated: true, pivotRole: 'wardrobe-front-doors' }
+    parent.add(doors)
+    for (const side of [-1, 1]) {
+      cube(resources, parent, 'cabinet-side', dark, [.06, h, depth], [side * (w / 2 - .03), h / 2, 0])
+      const leaf = new THREE.Group()
+      leaf.name = side < 0 ? 'wardrobe-door-left' : 'wardrobe-door-right'
+      leaf.position.set(side * w * .48, h / 2, depth / 2 + .03)
+      doors.add(leaf)
+      cube(resources, leaf, 'cabinet-panel', wood, [w * .47, h * .84, .05], [-side * w * .235, 0, 0])
+      for (const y of [-.2, .2]) cube(resources, leaf, 'cabinet-inset', dark, [w * .33, h * .32, .018], [-side * w * .235, y * h, .028])
+      sphere(resources, leaf, 'cabinet-knob', brass, [.065, .065, .065], [-side * w * .40, 0, .057])
+    }
+    return
+  }
   cube(resources, parent, `${shape}-body`, dark, [w, h, d], [0, h / 2, 0])
   if (shape === 'books') buildShelf(resources, parent, layout, t, true)
   else {
     cube(resources, parent, `${shape}-front`, wood, [w * 0.86, h * 0.84, 0.045], [0, h * 0.51, d * 0.52])
-    if (shape === 'wardrobe') cube(resources, parent, 'wardrobe-seam', dark, [0.025, h * 0.78, 0.05], [0, h * 0.51, d * 0.55])
-    cube(resources, parent, `${shape}-handle`, material(resources, 'brass', t.woodLight, { metalness: 0.35 }), [0.06, 0.06, 0.06], [shape === 'wardrobe' ? 0.08 : 0, h * 0.52, d * 0.57], undefined, false)
+    cube(resources, parent, `${shape}-handle`, material(resources, 'brass', t.woodLight, { metalness: 0.35 }), [0.06, 0.06, 0.06], [0, h * 0.52, d * 0.57], undefined, false)
   }
 }
 
@@ -366,16 +388,45 @@ function buildCrate(resources: Resources, parent: THREE.Group, layout: Layout, t
     cube(resources, parent, `${name}-slat-z`, dark, [0.06 * size, 0.045, 0.68 * size], [x - 0.33 * size, 0.28 * size, z], undefined, false)
   }
   if (shape === 'chest') {
-    const w = Math.min(1.4, width * 0.84), d = Math.min(0.75, depth * 0.76)
-    cube(resources, parent, 'chest-body', wood, [w, 0.38, d], [0, 0.22, 0])
+    const w = Math.min(1.4, width * .84), d = Math.min(.56, depth * .72)
+    const timber = material(resources, 'chest-oak', '#a86036')
+    const rim = material(resources, 'chest-trim', '#613822')
+    const iron = material(resources, 'chest-iron', '#39343a', { metalness: .35, roughness: .6 })
+    const brass = material(resources, 'chest-brass', '#edb75d', { metalness: .46, roughness: .4 })
+    // У открытого сундука видны стенки и дно. Содержимое клиент не придумывает.
+    cube(resources, parent, 'chest-body', rim, [w, .072, d], [0, .04, 0])
+    cube(resources, parent, 'chest-lining', material(resources, 'chest-felt', '#411f25'), [w - .09, .018, d - .09], [0, .078, 0])
+    for (const side of [-1, 1]) {
+      cube(resources, parent, 'chest-side', rim, [.048, .30, d], [side * (w / 2 - .024), .211, 0])
+      for (let i = 0; i < 3; i++) cube(resources, parent, 'chest-board', timber, [w - .096, .097, .046], [0, .11 + i * .1, side * (d / 2 - .023)])
+      for (const x of [-w * .34, w * .34]) {
+        cube(resources, parent, 'chest-band', iron, [w * .082, .35, .02], [x, .184, side * (d / 2 + .006)])
+        for (const y of [.07, .31]) sphere(resources, parent, 'chest-rivet', brass, [.026, .026, .016], [x, y, side * (d / 2 + .017)], false)
+      }
+    }
+    cube(resources, parent, 'chest-hasp', iron, [.14, .14, .032], [0, .275, d / 2 + .018])
     const hinge = new THREE.Group()
     hinge.name = 'hinge-lid'
-    hinge.position.set(0, 0.46, -d * 0.525)
+    hinge.position.set(0, .362, -d / 2)
     hinge.userData = { animated: true, pivotRole: 'rear-hinge' }
     parent.add(hinge)
-    cube(resources, hinge, 'chest-lid', wood, [w * 1.04, 0.12, d * 1.05], [0, 0, d * 0.525])
-    cube(resources, parent, 'chest-band', dark, [0.06, 0.45, d * 1.05], [0, 0.25, 0], undefined, false)
-    cube(resources, parent, 'chest-latch', material(resources, 'brass', t.woodLight, { metalness: 0.35 }), [0.1, 0.12, 0.06], [0, 0.37, d * 0.56], undefined, false)
+    const vault = () => {
+      const profile = new THREE.Shape()
+      profile.moveTo(-.5, 0)
+      profile.lineTo(-.5, .2)
+      profile.quadraticCurveTo(0, 1.8, .5, .2)
+      profile.lineTo(.5, 0)
+      return new THREE.ExtrudeGeometry(profile, { depth: 1, bevelEnabled: false, curveSegments: 8 })
+        .rotateY(-Math.PI / 2).translate(.5, 0, 0)
+    }
+    part(resources, hinge, 'chest-lid', 'chest-vault', vault, timber, [w * 1.02, .19, d * 1.025], [0, 0, d / 2])
+    for (const x of [-w * .34, w * .34]) part(resources, hinge, 'chest-strap', 'chest-vault', vault, iron, [w * .084, .205, d * 1.06], [x, -.003, d / 2])
+    const latch = new THREE.Group()
+    latch.name = 'chest-latch'
+    latch.position.set(0, .038, d + .042)
+    hinge.add(latch)
+    cube(resources, latch, 'chest-clasp', brass, [.082, .16, .025], [0, -.057, 0])
+    sphere(resources, latch, 'chest-stud', iron, [.033, .033, .024], [0, -.095, .014])
   } else { add(0, 0, 1, 'crate'); if (shape === 'stack') { add(-0.22, 0.08, 0.76, 'crate'); add(0.23, 0.12, 0.76, 'crate') } }
 }
 
@@ -1154,11 +1205,25 @@ export function containerLidOf(object: THREE.Object3D | null | undefined): THREE
 
 export const CONTAINER_LID_OPEN_X = -Math.PI / 2
 
+/** Створки расходятся наружу, а навесная застёжка сначала отходит от корпуса. */
+export function poseContainer(hinge: THREE.Object3D, openness: number) {
+  if (hinge.userData.pivotRole === 'wardrobe-front-doors') {
+    const left = hinge.getObjectByName('wardrobe-door-left')
+    const right = hinge.getObjectByName('wardrobe-door-right')
+    if (left) left.rotation.y = -1.72 * openness
+    if (right) right.rotation.y = 1.72 * THREE.MathUtils.smoothstep(openness, .1, 1)
+    return
+  }
+  hinge.rotation.x = openness ? CONTAINER_LID_OPEN_X * openness : 0
+  const latch = hinge.getObjectByName('chest-latch')
+  if (latch) latch.rotation.x = -.9 * Math.sin(Math.PI * THREE.MathUtils.smoothstep(openness, 0, .55))
+}
+
 function applyContainerState(parent: THREE.Group, kind: string, state: string) {
-  if (kind !== 'chest' && kind !== 'sarcophagus') return
+  if (!['chest', 'sarcophagus', 'wardrobe', 'cupboard'].includes(kind)) return
   const hinge = animatedHingeOf(parent)
   if (!hinge) return
-  hinge.rotation.x = openContainerState(state) ? CONTAINER_LID_OPEN_X : 0
+  poseContainer(hinge, openContainerState(state) ? 1 : 0)
   // Крышка остаётся отдельным узлом и не сливается в общий экземплярный меш
   // (`batchEnvironmentMeshes`): доска откидывает её при смене состояния.
   hinge.userData.animated = true
@@ -1248,7 +1313,13 @@ export function createEnvironmentModels(palette: BoardPalette, assets?: PropMode
       const qualityOverride = Boolean(entry && (PROCEDURAL_QUALITY_MODEL_KEYS.has(entry.key) || canonical === 'prayer_bench' && entry.key === 'q-bench'))
       const campfireStoneWithFlame = kind === 'campfire' && ['k-campfire_stones', 'style-kenney-campfire-stones'].includes(entry?.key ?? '')
         && !INACTIVE_CAMPFIRE_STATES.has(prop.state)
-      const useTemplate = !storyKind && Boolean(template) && !qualityOverride
+      // У цельных моделей Kenney нет отдельной крышки, а в стилизованном
+      // шкафу обе дверцы слиты. Для доступного контейнера строим подвижный
+      // вариант сразу, чтобы на открытии не подменять весь предмет.
+      const movingContainer = prop.interactive || prop.interaction?.kind === 'container' || prop.interactionKind === 'container' || openContainerState(prop.state)
+      const needsHinges = movingContainer && (kind === 'wardrobe' || kind === 'cupboard'
+        || ((kind === 'chest' || kind === 'sarcophagus') && !templateHinge))
+      const useTemplate = !storyKind && Boolean(template) && !qualityOverride && !needsHinges
         && (!openContainerState(prop.state) || Boolean(templateHinge))
       const stamp = !storyKind && !useTemplate && FLOOR_STAMP_KINDS.has(kind) ? assets?.stamps?.get(canonical) : undefined
       if (useTemplate && template) {

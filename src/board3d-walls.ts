@@ -780,7 +780,8 @@ export function buildStyledEdges(map: TacticalMap, pack: GraphicsStylePack, opti
       addLibraryPortal(frame)
       const state = doorState(map, edge)
       const { centerY, radius } = libraryPortalMetrics(H)
-      const leaf = createLibraryLeaf(state, edge.dir === 'e', centerY, radius, materialFor('planks', true), materialFor('iron', false), leafGeometry)
+      const leaf = createLibraryLeaf(state, edge.dir === 'e', centerY, radius, materialFor('planks', true), materialFor('iron', false), leafGeometry,
+        edge.doorId && options.liveDoors?.has(edge.doorId) ? edge.doorId : undefined)
       leaf.name = `door-leaf:${edge.x},${edge.y},${edge.dir}:${state}`
       const pivot = new THREE.Group()
       pivot.applyMatrix4(frame)
@@ -814,7 +815,8 @@ export function buildStyledEdges(map: TacticalMap, pack: GraphicsStylePack, opti
       }
       for (const y of [.17, leafHeight - .17]) leaf(matrix, [0, y, 0], [.5, .045, .075], 'iron', IRON, undefined, false, target)
       for (const side of [-1, 1]) {
-        add('ring', 'iron', matrix.clone().multiply(local([.15, leafHeight * .48, side * .05], [.034, .034, .034])), IRON, false, target)
+        leaf(matrix, [.15, leafHeight * .48 + .034, side * .046], [.052, .043, .048], 'iron', IRON, undefined, false, target)
+        if (target === 'doors') add('ring', 'iron', matrix.clone().multiply(local([.15, leafHeight * .48, side * .05], [.034, .034, .034])), IRON, false, target)
         if (locked) leaf(matrix, [.15, leafHeight * .48 - .075, side * .05], [.06, .07, .03], 'iron', '#8a6a3a', undefined, false, target)
       }
     }
@@ -831,6 +833,22 @@ export function buildStyledEdges(map: TacticalMap, pack: GraphicsStylePack, opti
       swing.name = 'door-swing-leaf'
       swing.userData = { animated: true, openYaw: -openSign * Math.PI / 2 }
       swing.rotation.y = state === 'open' ? -openSign * Math.PI / 2 : 0
+      // У движущейся двери каждое кольцо свободно подвешено за верх.
+      // Неподвижные кольца по-прежнему рисуются одним общим мешем.
+      const ring = createShape('ring')
+      leafGeometry.add(ring)
+      for (const side of [-1, 1]) {
+        const hook = new THREE.Group()
+        hook.name = 'door-pull'
+        hook.position.set(.4, leafHeight * .48 + .034, side * .05)
+        hook.userData.side = side
+        const handle = new THREE.Mesh(ring, materialFor('iron', false))
+        handle.scale.setScalar(.034)
+        handle.position.y = -.034
+        handle.castShadow = true
+        hook.add(handle)
+        swing.add(hook)
+      }
       pivot.add(swing)
       liveLeaves.set(target, { pivot, swing })
     } else if (state === 'open') {
