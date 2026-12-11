@@ -1700,10 +1700,12 @@ async function playTreatyRoute() {
     await trackScene(arrived)
     stage(`Путь к договору · ${arrived.scene.location}`)
     if (stop === 'quiet-watch-camp') await talk('gedrik', ['read', 'confess-guilt', 'confess-journal', 'confess-press'])
-    if (stop === 'stormberg') await talk('ares', ['confession'])
+    // Собрав страницу и показания Гедрика, отряд вправе попросить подпись.
+    // Используем только варианты, которые действительно видит герой.
+    if (stop === 'stormberg') await talk('ares', ['signed-confession'])
   }
 
-  const reply = await talk('sargat', ['treaty'])
+  const reply = await talk('sargat', ['signed-treaty', 'treaty'])
   if (!reply) throw new Error('Отряд исчерпал доступные варианты переговоров, Саргат не принял договор')
   const after = await room()
   const lifecycle = after.mechanics?.campaign_lifecycle
