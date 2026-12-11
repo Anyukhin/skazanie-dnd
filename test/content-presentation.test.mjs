@@ -12,6 +12,10 @@ test('все существующие игровые карточки имеют
   assert.equal(audit.spells.descriptions, audit.spells.entries)
   assert.equal(audit.runtime_items.descriptions, audit.runtime_items.entries)
   assert.equal(audit.starter_items.images, audit.starter_items.entries)
+  const matrix = JSON.parse(readFileSync(new URL('../data/rules-coverage-matrix.json', import.meta.url), 'utf8'))
+  const expectedMonsters = matrix.categories.find(category => category.id === 'monsters').expected_count
+  assert.equal(audit.runtime_monsters.entries, expectedMonsters)
+  assert.equal(audit.runtime_monsters.images, expectedMonsters)
   assert.equal(audit.reference_2014_monsters.images, audit.reference_2014_monsters.entries)
   assert.equal(isReadableDescription('особый или внебоевой эффект'), false)
   assert.equal(isReadableDescription('область cube 30 фт. · 8d6 acid · спасбросок dex'), false)
