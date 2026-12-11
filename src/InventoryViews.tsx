@@ -17,6 +17,7 @@ import { CustomImagePicker } from './CustomImagePicker'
 import type { PhbCharacterOptionsCatalog, PhbCharacterOptionsValue } from './phb-character-types'
 import { resolveCharacterCreationFeat } from '../server/character-creation-feats.mjs'
 import { itemsWithoutModel } from './equipment-missing-models'
+import { equipmentChoice, equipSlotOf, matchesEquipmentSlot, selectedInventoryItem } from './inventory-selection'
 import './equipment-preview.css'
 import './inventory-doll.css'
 import { mechanicsSupportPresentation } from './tactical-ui'
@@ -699,11 +700,6 @@ const DOLL_LEFT: DollSlotId[] = ['neck', 'cloak', 'body']
 const ITEM_DRAG_TYPE = 'application/x-skazanie-item'
 const DOLL_RIGHT: DollSlotId[] = ['brooch', 'ring-1', 'ring-2']
 
-/** Слот вещи: серверная способность, а для старых сохранений без каталога — вид вещи. */
-function equipSlotOf(item: InventoryItem): string {
-  return item.capabilities?.equip_slot ?? (item.type === 'weapon' && item.combat ? 'main_hand' : item.type === 'armor' ? 'body' : '')
-}
-
 function rarityClass(item: InventoryItem): string {
   return `rarity-edge-${item.rarity.replace(' ', '-')}`
 }
@@ -780,15 +776,20 @@ export function InventoryView({
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [dragItemId, setDragItemId] = useState<string | null>(null)
   const [dropTarget, setDropTarget] = useState<DollSlotId | 'bag' | null>(null)
+  const bagRef = useRef<HTMLElement>(null)
+  const equipmentRef = useRef<HTMLElement>(null)
   const detailRef = useRef<HTMLElement>(null)
   const [revealTick, setRevealTick] = useState(0)
   // Выбор в кукле или сумке подкручивает карточку вещи в поле зрения: на
   // невысоком экране она стоит ниже сумки и иначе осталась бы за краем.
   const choose = (itemId: string) => { setSelectedId(itemId); setRevealTick((value) => value + 1) }
-  useEffect(() => {
-    if (!revealTick) return
+  const reveal = (element: HTMLElement | null, block: ScrollLogicalPosition) => {
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-    detailRef.current?.scrollIntoView({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' })
+    element?.focus({ preventScroll: true })
+    element?.scrollIntoView({ block, behavior: reduced ? 'auto' : 'smooth' })
+  }
+  useEffect(() => {
+    if (revealTick) reveal(detailRef.current, 'nearest')
   }, [revealTick])
   const recipients = useMemo(() => party.filter((candidate) => candidate.id !== player.id), [party, player.id])
   const [recipientId, setRecipientId] = useState(recipients[0]?.id ?? '')
@@ -817,7 +818,7 @@ export function InventoryView({
     const assigned = new Map<DollSlotId, InventoryItem>()
     const extra: InventoryItem[] = []
     for (const item of player.inventory.filter((entry) => entry.equipped)) {
-      const slot = item.equipped_slot === 'off_hand' ? 'off_hand' : equipSlotOf(item)
+      const slot = equipSlotOf(item)
       const place = DOLL_SLOTS.find((entry) => entry.accepts(slot) && !assigned.has(entry.id))
       if (place) assigned.set(place.id, item)
       else extra.push(item)
@@ -832,7 +833,7 @@ export function InventoryView({
     : value === 'equipped'
       ? equippedCount
       : player.inventory.filter((item) => item.type === value).length
-  const visibleCategories = inventoryCategoryOptions.filter(({ id }) => id === 'all' || categoryCountFor(id) > 0)
+  const visibleCategories = inventoryCategoryOptions.filter(({ id }) => id === 'all' || id === category || categoryCountFor(id) > 0)
   const slotSpec = slotFilter ? DOLL_SLOTS.find((entry) => entry.id === slotFilter) : undefined
   const items = useMemo(() => {
     const filtered = player.inventory.filter((item) => {
@@ -840,7 +841,7 @@ export function InventoryView({
       const matchesCategory = category === 'all'
         || category === 'equipped' && item.equipped
         || item.type === category
-      const matchesSlot = !slotSpec || (item.capabilities?.equippable !== false && slotSpec.accepts(equipSlotOf(item)))
+      const matchesSlot = !slotSpec || matchesEquipmentSlot(item, slotSpec)
       return matchesQuery && matchesCategory && matchesSlot
     })
     if (sort === 'default') return filtered
@@ -851,15 +852,13 @@ export function InventoryView({
       return right.quantity - left.quantity || left.name.localeCompare(right.name, 'ru')
     })
   }, [category, normalizedQuery, player.inventory, slotSpec, sort])
-  // Выбранная вещь живёт, пока она есть у героя; после передачи или
-  // последнего глотка зелья карточка переходит к первой вещи списка.
-  const selected = player.inventory.find((item) => item.id === selectedId) ?? items[0] ?? null
+  const selected = selectedInventoryItem(items, selectedId)
   const activeRecipientId = recipients.some((candidate) => candidate.id === recipientId) ? recipientId : recipients[0]?.id ?? ''
   const recipientKey = recipients.map((candidate) => candidate.id).join('|')
   useEffect(() => {
     if (!recipients.some((candidate) => candidate.id === recipientId)) setRecipientId(recipients[0]?.id ?? '')
   }, [player.id, recipientId, recipientKey, recipients])
-  useEffect(() => { setSelectedId(null); setSlotFilter(null) }, [player.id])
+  useEffect(() => { setSelectedId(null); setSlotFilter(null); setQuery(''); setCategory('all') }, [player.id])
   const setupRequired = player.characterSetupRequired === true
   const filtersActive = Boolean(query) || category !== 'all' || sort !== 'default' || slotFilter !== null
   const emptyInventoryMessage = setupRequired
@@ -917,6 +916,7 @@ export function InventoryView({
     if (!use) return 'Для этого предмета нет доступного действия.'
     if (item.capabilities && item.capabilities.use?.combat_only && !combatActive) return 'Использовать можно только в бою.'
     if (combatActive && !combatItemTurnAvailable) return 'Использовать предмет можно только в свой ход.'
+    if (combatActive && use.action_type === 'action' && !combatActionAvailable) return 'Действие уже потрачено.'
     if (combatActive && use.action_type === 'bonus_action' && !combatBonusActionAvailable) return 'Бонусное действие уже потрачено.'
     if (combatActive && use.kind === 'ration') return 'Паёк нельзя использовать во время боя.'
     if (item.capabilities && item.capabilities.use?.requires_equipped && !item.equipped) return 'Сначала экипируйте предмет.'
@@ -973,13 +973,20 @@ export function InventoryView({
     setTransferQuantities((current) => ({ ...current, [item.id]: Math.max(1, Math.min(maximum, next)) }))
   }
 
+  const showAll = () => {
+    setQuery('')
+    setCategory('all')
+    setSlotFilter(null)
+  }
   const pickSlot = (slot: DollSlotId) => {
     const worn = doll.get(slot)
-    if (worn) { choose(worn.id); setSlotFilter(null); return }
-    // Пустое место показывает в сумке то, что можно туда надеть.
-    setSlotFilter((current) => current === slot ? null : slot)
+    setQuery('')
     setCategory('all')
+    // У занятого места показываем и саму вещь, и варианты замены.
+    setSlotFilter(slotFilter === slot || (worn && !worn.capabilities?.equippable) ? null : slot)
+    if (worn) { choose(worn.id); return }
     setSelectedId(null)
+    reveal(bagRef.current, 'start')
   }
   const slotNote = (item: InventoryItem) => {
     if (missingModels.has(item.id)) return { text: 'на фигуре не видно', tone: 'warn' }
@@ -995,11 +1002,13 @@ export function InventoryView({
   // чужое место и в бою подчиняется тем же причинам отказа, что «Надеть».
   const dragItem = dragItemId ? player.inventory.find((item) => item.id === dragItemId) ?? null : null
   const dragBlockedReason = dragItem ? equipDisabledReasonFor(dragItem) : ''
-  const canDropOn = (slot: DollSlotId) => {
+  const dropChoice = (slot: DollSlotId) => {
     const spec = DOLL_SLOTS.find((entry) => entry.id === slot)
-    return Boolean(dragItem && spec && !busy && !dragBlockedReason && dragItem.capabilities?.equippable
-      && spec.accepts(equipSlotOf(dragItem)) && doll.get(slot)?.id !== dragItem.id)
+    if (!dragItem || dragItem.equipped || !spec || busy || dragBlockedReason || !matchesEquipmentSlot(dragItem, spec)) return null
+    const choice = equipmentChoice(dragItem, player.inventory, combatActive, slot === 'off_hand')
+    return !choice.blocked ? choice : null
   }
+  const canDropOn = (slot: DollSlotId) => Boolean(dropChoice(slot))
   const canDropInBag = Boolean(dragItem?.equipped && dragItem.capabilities?.equippable && !busy && !dragBlockedReason)
   const startDrag = (event: DragEvent<HTMLElement>, item: InventoryItem) => {
     if (busy || !item.capabilities?.equippable) { event.preventDefault(); return }
@@ -1013,16 +1022,16 @@ export function InventoryView({
   const dropOnSlot = (event: DragEvent<HTMLElement>, slot: DollSlotId) => {
     event.preventDefault()
     const itemId = draggedId(event)
-    const allowed = canDropOn(slot)
+    const choice = dropChoice(slot)
     endDrag()
-    if (itemId && allowed) { onEquip(itemId, true); choose(itemId) }
+    if (itemId && choice) { onEquip(itemId, true, choice.slot); showAll(); choose(itemId) }
   }
   const dropInBag = (event: DragEvent<HTMLElement>) => {
     event.preventDefault()
     const itemId = draggedId(event)
     const allowed = canDropInBag
     endDrag()
-    if (itemId && allowed) { onEquip(itemId, false); choose(itemId) }
+    if (itemId && allowed) { onEquip(itemId, false); showAll(); choose(itemId) }
   }
   const renderSlot = (id: DollSlotId) => {
     const spec = DOLL_SLOTS.find((entry) => entry.id === id)!
@@ -1055,12 +1064,28 @@ export function InventoryView({
     </button>
   }
 
+  const renderEquipActions = (item: InventoryItem) => {
+    const reason = equipDisabledReasonFor(item)
+    const canChooseHand = !item.equipped && item.capabilities?.off_hand
+    const choices = canChooseHand && !slotFilter ? [false, true] : [slotFilter === 'off_hand' && !item.equipped]
+    return choices.map((secondHand, index) => {
+      const { slot, blocked, replaces } = equipmentChoice(item, player.inventory, combatActive, secondHand)
+      const label = item.equipped ? 'Снять' : slot ? 'Во вторую руку' : canChooseHand ? 'В главную руку' : 'Надеть'
+      const cost = !combatActive || reason || blocked ? '' : combatObjectInteractionAvailable ? ' · бесплатно' : ' · действие'
+      return <div key={label} className="inv-equip-action">
+        <button type="button" className={!item.equipped && index === 0 ? 'item-action-main' : ''}
+          disabled={busy || Boolean(reason || blocked)} title={reason || blocked || equipCostHintFor(item) || undefined}
+          onClick={() => onEquip(item.id, !item.equipped, slot)}>{label}{cost}</button>
+        {!reason && (blocked || replaces) && <small className="item-use-hint">{blocked || `Вместо ${replaces}`}</small>}
+      </div>
+    })
+  }
   const renderDetail = (item: InventoryItem) => {
     const catalogDescription = item.capabilities?.catalog_description ?? starterItemPresentationFor(item)?.description
     const combat = item.combat
     const combatRange = combat ? combat.kind === 'melee' ? `${combat.normalRange} фт.` : `${combat.normalRange}/${combat.longRange ?? combat.normalRange} фт.` : ''
-    const equipSlot = item.equipped_slot === 'off_hand' ? equipSlotNames.off_hand
-      : item.capabilities?.equip_slot ? equipSlotNames[item.capabilities.equip_slot] ?? item.capabilities.equip_slot : ''
+    const slot = equipSlotOf(item)
+    const equipSlot = equipSlotNames[slot] ?? DOLL_SLOTS.find((place) => place.accepts(slot))?.label
     const activated = item.capabilities?.activated ?? item.activated === true
     const useDisabledReason = item.capabilities?.usable ? useDisabledReasonFor(item) : ''
     const activationDisabledReason = item.capabilities?.activatable ? activationDisabledReasonFor(item) : ''
@@ -1069,7 +1094,7 @@ export function InventoryView({
     const description = item.description || catalogDescription || 'Описание не указано.'
     const imageControls = itemImageControls?.(item.id) ?? null
     const shownItem = itemPreview?.itemId === item.id ? { ...item, image: itemPreview.url, imageCustom: true } : item
-    return <article ref={detailRef} className={`inv-detail ${rarityClass(item)}`} aria-label={`Вещь: ${item.name}`}>
+    return <article key={item.id} tabIndex={-1} ref={detailRef} className={`inv-detail ${rarityClass(item)}`} aria-label={`Вещь: ${item.name}`}>
       <div className="inv-detail-art"><ItemImage item={shownItem} />{item.origin === 'stolen' && <i className="item-stolen-mark" title="Краденое. Это видите только вы и ведущий: за столом о находке никто не знает, пока вы не скажете сами.">КРАДЕНОЕ</i>}</div>
       <div className="inv-detail-body">
         <div className="inv-detail-meta"><span>{itemTypeNames[item.type]}</span><em className={`rarity ${item.rarity.replace(' ', '-')}`}>{item.rarity}</em></div>
@@ -1081,7 +1106,7 @@ export function InventoryView({
           <div><dt>вес</dt><dd>{(item.weight * item.quantity).toFixed(1)} фнт.</dd></div>
           {combat && <div><dt>урон</dt><dd>{weaponLine(item)}</dd></div>}
           {combat && combat.kind === 'melee' && <div><dt>досягаемость</dt><dd>{combatRange}{combat.twoHanded ? ' · двуручное' : ''}</dd></div>}
-          {!combat && equipSlot && <div><dt>место</dt><dd>{equipSlot}</dd></div>}
+          {equipSlot && (!combat || item.equipped) && <div><dt>место</dt><dd>{equipSlot}</dd></div>}
           {item.capabilities?.charges && <div><dt>заряды</dt><dd>{item.capabilities.charges.current}/{item.capabilities.charges.max}</dd></div>}
         </dl>
         {(item.equipped || item.attuned_to === player.id || activated) && <div className="item-state-list">
@@ -1099,8 +1124,7 @@ export function InventoryView({
         </details>}
       </div>
       <div className="inv-detail-actions item-actions">
-        {item.capabilities?.equippable && <button className={item.equipped ? '' : 'item-action-main'} disabled={busy || Boolean(equipDisabledReasonFor(item))} title={equipDisabledReasonFor(item) || equipCostHintFor(item) || undefined} onClick={() => onEquip(item.id, !item.equipped)}>{item.equipped ? 'Снять' : 'Надеть'}{combatActive && !equipDisabledReasonFor(item) ? (combatObjectInteractionAvailable ? ' · бесплатно' : ' · действие') : ''}</button>}
-        {item.capabilities?.off_hand && !item.equipped && <button disabled={busy || Boolean(equipDisabledReasonFor(item))} title="Бой двумя оружиями: лёгкое оружие во второй руке, удар бонусным действием после атаки" onClick={() => onEquip(item.id, true, 'off_hand')}>Во вторую руку</button>}
+        {item.capabilities?.equippable && renderEquipActions(item)}
         {item.capabilities?.equippable && combatActive && <small className="item-use-hint" role="status">{equipDisabledReasonFor(item) || equipCostHintFor(item)}</small>}
         {item.capabilities?.usable && item.capabilities.use?.use_modes && <label className="item-use-target">
           <span>Режим</span>
@@ -1168,15 +1192,16 @@ export function InventoryView({
     </PageHeader>
     {error && <p className="item-error" role="alert">{error}</p>}
     {setupRequired ? <div className="empty-inventory empty-inventory--setup"><Backpack size={31} /><h3>{emptyInventoryMessage.title}</h3><p>{emptyInventoryMessage.text}</p>{onCreateHero && <button type="button" onClick={onCreateHero}><Sparkles size={15} />{emptyInventoryMessage.action}</button>}</div> : <div className="inv-layout">
-      <section className="inv-panel inv-equipment" aria-label="Снаряжение">
+      <section ref={equipmentRef} tabIndex={-1} className="inv-panel inv-equipment" aria-label="Снаряжение">
         <header className="inv-panel-head"><h2>Снаряжение</h2><span className={dragItem && dragBlockedReason ? 'inv-drag-hint is-blocked' : dragItem ? 'inv-drag-hint' : undefined} role={dragItem ? 'status' : undefined}>{dragItem ? dragBlockedReason || (DOLL_SLOTS.some((slot) => canDropOn(slot.id)) ? 'Отпустите на подсвеченном месте' : dragItem.equipped ? 'Отпустите в сумке, чтобы снять' : 'Эту вещь на куклу не надеть') : equippedCount ? `надето ${equippedCount}` : 'ничего не надето'}</span></header>
+        <button type="button" className="inv-jump" onClick={() => reveal(bagRef.current, 'start')}><Backpack size={17} />К сумке</button>
         <div className={`doll${dragItem ? ' is-dragging' : ''}`}>
           <div className="doll-figure">{campaignId ? <Suspense fallback={<EmptyEquipmentStage />}><EquipmentStage player={player} campaignId={campaignId} appearance={appearance} /></Suspense> : <EmptyEquipmentStage />}</div>
           <div className="doll-column doll-column--left">{DOLL_LEFT.map(renderSlot)}</div>
           <div className="doll-column doll-column--right">{DOLL_RIGHT.map(renderSlot)}</div>
           <div className="doll-hands">{renderSlot('main_hand')}{renderSlot('off_hand')}</div>
         </div>
-        {extraWorn.length > 0 && <p className="doll-extra">Ещё надето: {extraWorn.map((item, index) => <button type="button" key={item.id} onClick={() => choose(item.id)}>{item.name}{index < extraWorn.length - 1 ? ',' : ''}</button>)}</p>}
+        {extraWorn.length > 0 && <p className="doll-extra">Ещё надето: {extraWorn.map((item, index) => <button type="button" key={item.id} onClick={() => { showAll(); choose(item.id) }}>{item.name}{index < extraWorn.length - 1 ? ',' : ''}</button>)}</p>}
         <dl className="inv-stats">
           <div><dt>Класс доспеха</dt><dd>{player.armor}</dd><span>{doll.get('body')?.name ?? 'без доспеха'}</span></div>
           <div><dt>Хиты</dt><dd>{player.hp}<small> / {player.maxHp}</small></dd><span>{player.hp >= player.maxHp ? 'здоров' : 'ранен'}</span></div>
@@ -1185,7 +1210,7 @@ export function InventoryView({
           <div className={inventoryOverloaded ? 'is-over' : ''}><dt>Нагрузка</dt><dd>{Math.round(loadShare * 100)}%</dd><span>{inventoryOverloaded ? 'перегруз' : `${totalWeight.toFixed(1)} из ${inventoryCapacity} фнт.`}</span></div>
         </dl>
       </section>
-      <section className="inv-panel inv-bag" aria-label="Сумка">
+      <section ref={bagRef} tabIndex={-1} className="inv-panel inv-bag" aria-label="Сумка">
         <header className="inv-panel-head">
           <h2>Сумка</h2>
           <div className={`inv-load${inventoryOverloaded ? ' is-over' : ''}`} title={`${totalWeight.toFixed(1)} из ${inventoryCapacity} фнт.`}>
@@ -1200,7 +1225,7 @@ export function InventoryView({
           </nav>
           <label className="inventory-search"><Search size={15} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Найти в сумке…" aria-label="Поиск по инвентарю" /></label>
           <label className="inventory-sort"><select value={sort} aria-label="Сортировка инвентаря" disabled={busy} onChange={(event) => setSort(event.target.value as InventorySort)}>{inventorySortOptions.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label>
-          {filtersActive && <button type="button" className="inventory-clear" onClick={() => { setQuery(''); setCategory('all'); setSort('default'); setSlotFilter(null) }}><X size={14} />Сбросить</button>}
+          {filtersActive && <button type="button" className="inventory-clear" onClick={() => { showAll(); setSort('default') }}><X size={14} />Сбросить</button>}
         </div>
         <p className="inventory-result-count" aria-live="polite">{items.length === player.inventory.length ? `${player.inventory.length} стопок · ${totalQuantity} шт.` : `Показано ${items.length} из ${player.inventory.length} стопок`}</p>
         {items.length ? <div className={`inv-grid${dropTarget === 'bag' ? ' is-drop-target' : ''}`} role="list" onDragOver={(event) => { if (!canDropInBag) return; event.preventDefault(); event.dataTransfer.dropEffect = 'move'; if (dropTarget !== 'bag') setDropTarget('bag') }} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTarget((current) => current === 'bag' ? null : current) }} onDrop={dropInBag}>{items.map((item) => <div role="listitem" key={item.id}><button
@@ -1222,6 +1247,7 @@ export function InventoryView({
           <span className="inv-tile-name">{item.name}</span>
         </button></div>)}</div> : <div className="empty-inventory"><Backpack size={31} /><h3>{emptyInventoryMessage.title}</h3><p>{emptyInventoryMessage.text}</p></div>}
         {selected && renderDetail(selected)}
+        <button type="button" className="inv-jump" onClick={() => reveal(equipmentRef.current, 'start')}><Shirt size={17} />К снаряжению</button>
       </section>
     </div>}
   </section>

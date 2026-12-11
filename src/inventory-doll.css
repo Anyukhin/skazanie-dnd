@@ -112,7 +112,8 @@
 /* Карточка выбранной вещи: описание и все действия с ней. */
 .inv-detail { flex: none; display: grid; grid-template-columns: 132px minmax(0, 1fr) minmax(220px, 290px); gap: 18px; max-height: 48%; margin: 0 18px 18px; padding: 16px; overflow: auto; border: 1px solid var(--acc-line); border-radius: var(--ui-surface-radius); background: var(--raise); scrollbar-width: thin; }
 .inv-detail-art { position: relative; width: 132px; height: 132px; overflow: hidden; border: 1px solid var(--edge, var(--line2)); border-radius: 8px; background: var(--well); }
-.inv-detail-body { min-width: 0; }
+.inv-detail-body { min-width: 0; overflow-wrap: anywhere; }
+.inv-detail-meta .rarity { color: var(--edge, var(--text2)); }
 .inv-detail-meta { display: flex; align-items: center; gap: 10px; color: var(--acc2); font: 600 var(--fs-xs) var(--f-label); letter-spacing: .08em; text-transform: uppercase; }
 .inv-detail h3 { margin: 3px 0 6px; color: var(--text); font: 700 var(--fs-3xl)/1.1 var(--f-display); text-wrap: balance; }
 .inv-detail-description { margin: 0; color: var(--text2); font: var(--fs-sm)/1.5 var(--f-serif); }
@@ -124,7 +125,8 @@
 .inv-detail .item-state-list { margin-top: 10px; }
 .inv-detail .item-mechanics-limitation { margin: 10px 0 0; }
 .inv-detail-actions.item-actions { display: grid; align-content: start; gap: 8px; margin: 0; }
-.inv-detail-actions > button { width: 100%; min-height: 36px; height: auto; justify-content: center; font-size: var(--fs-sm); }
+.inv-equip-action { display: grid; align-content: start; gap: 4px; text-align: center; overflow-wrap: anywhere; }
+.inv-detail-actions > button, .inv-equip-action > button { width: 100%; min-height: 40px; height: auto; justify-content: center; font-size: var(--fs-sm); }
 .inv-detail-actions .item-use-target, .inv-detail-actions .item-charge-spend { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: 8px; }
 .inv-detail-actions .item-use-target select, .inv-detail-actions .item-charge-spend select { min-width: 0; height: 32px; padding: 0 6px; color-scheme: inherit; }
 .inv-detail-actions .item-point-target { justify-content: space-between; }
@@ -134,6 +136,9 @@
 .inv-detail .item-transfer select, .inv-detail .item-transfer input { width: 100%; min-width: 0; height: 32px; padding: 0 7px; border: 1px solid var(--line); border-radius: 4px; background: var(--well); color: var(--text); color-scheme: inherit; font-size: var(--fs-sm); }
 .inv-detail .item-transfer button { grid-column: 1 / -1; width: 100%; height: 34px; justify-content: center; }
 .inv-detail .item-transfer .item-use-hint { grid-column: 1 / -1; }
+.inv-detail .item-mechanics-limitation summary strong { color: var(--acc2); }
+.inv-detail .item-mechanics-limitation summary span, .inv-detail .item-mechanics-limitation p { color: var(--text2); }
+.inv-jump { display: none; }
 
 /* Кукла и карточка подстраиваются под ширину своей панели, а не окна: на
    1600 px правая панель уже, чем на 1920, и карточка сжималась в столбик. */
@@ -177,12 +182,18 @@
 
 @container bag (max-width: 520px) {
   .inv-panel-head .inv-load i { width: 90px; }
+  .inventory-categories:has(.inv-slot-filter) button:not(:first-child, .inv-slot-filter) { display: none; }
   .inv-grid { grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 10px 8px; padding: 10px 12px 14px; }
   .inv-bag-tools { padding: 10px 12px; }
   .inv-bag-tools .inventory-search { max-width: none; }
-  .inv-detail { grid-template-columns: 88px minmax(0, 1fr); gap: 12px; margin: 0 12px 12px; padding: 12px; }
-  .inv-detail-art { width: 88px; height: 88px; }
+  .inv-detail { grid-template-columns: 72px minmax(0, 1fr); gap: 8px 12px; margin: 0 12px 12px; padding: 12px; overflow-wrap: anywhere; }
+  .inv-detail-art { grid-row: 1 / 3; width: 72px; height: 72px; }
+  .inv-detail-body { display: contents; }
+  .inv-detail-meta { align-self: end; flex-wrap: wrap; gap: 2px 8px; }
+  .inv-detail h3 { margin: 0; }
+  .inv-detail-body > :not(.inv-detail-meta, h3) { grid-column: 1 / -1; margin: 0; }
   .inv-detail-actions.item-actions { grid-template-columns: minmax(0, 1fr); }
+  .inv-detail-actions > button, .inv-equip-action > button, .inv-detail .item-transfer button { min-height: 44px; }
   .inv-detail .item-transfer { grid-template-columns: minmax(0, 1fr) 72px; }
   .inv-detail .item-transfer button { grid-column: 1 / -1; }
 }
@@ -199,6 +210,7 @@
 
 @media (max-width: 1180px) {
   .inv-layout { grid-template-columns: minmax(0, 1fr); }
+  .inv-jump { display: flex; justify-content: center; align-items: center; gap: 8px; min-height: 44px; border: 0; background: var(--acc-soft); color: var(--acc2); font: 600 var(--fs-md) var(--f-ui); cursor: pointer; }
 }
 
 @media (max-width: 680px) {
