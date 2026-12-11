@@ -44,14 +44,18 @@ test('контур досягаемости обводит область вме
 
 test('атака по возможности — на шаге, который уводит из досягаемости врага', () => {
   const enemy = { x: 3, y: 1 }
-  const threatened = (point) => Math.max(Math.abs(point.x - enemy.x), Math.abs(point.y - enemy.y)) <= 1
+  const threatens = (foe, point) => Math.max(Math.abs(point.x - foe.x), Math.abs(point.y - foe.y)) <= 1
   const start = { x: 2, y: 1 }
   const away = [{ x: 1, y: 1 }, { x: 0, y: 1 }]
-  assert.deepEqual(preview.moveRiskPoint({ start, path: away }, threatened), { x: 1.5, y: 1 })
+  assert.deepEqual(preview.moveRiskPoint({ start, path: away }, [enemy], threatens), { x: 1.5, y: 1 })
   // Обход вдоль врага: выход из угрозы случается позже, на третьем шаге.
   const around = [{ x: 2, y: 2 }, { x: 3, y: 2 }, { x: 3, y: 3 }]
-  assert.deepEqual(preview.moveRiskPoint({ start, path: around }, threatened), { x: 3, y: 2.5 })
-  assert.equal(preview.moveRiskPoint({ start, path: [{ x: 2, y: 2 }] }, threatened), null, 'остался рядом — атаки нет')
+  assert.deepEqual(preview.moveRiskPoint({ start, path: around }, [enemy], threatens), { x: 3, y: 2.5 })
+  assert.equal(preview.moveRiskPoint({ start, path: [{ x: 2, y: 2 }] }, [enemy], threatens), null, 'остался рядом — атаки нет')
+  const between = { start: { x: 2, y: 2 }, path: [{ x: 3, y: 2 }, { x: 2, y: 2 }] }
+  const foes = [{ x: 1, y: 2 }, { x: 2, y: 1 }]
+  assert.deepEqual(preview.moveRiskPoint(between, foes, threatens), { x: 2.5, y: 2 }, 'вышел от одного врага, остался рядом со вторым и вернулся')
+  assert.equal(preview.moveRiskPoint(between, [{ x: 4, y: 2 }], threatens), null, 'в начале пути враг не угрожал')
 })
 
 test('проход через горящую траву считается по шагам маршрута, стартовая клетка не в счёт', () => {

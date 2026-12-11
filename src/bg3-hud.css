@@ -726,6 +726,33 @@
    Подпись «Ваше действие» / «Действие в бою словами» над полем, поле — в
    двойной рамке, ниже вид реплики и «Отправить». */
 .composer-label { display: none; }
+.dialogue-composer .gm-question-tools {
+  display: flex;
+  grid-column: 1 / -1;
+  grid-row: 1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  color: var(--acc2);
+  font: 700 var(--fs-md) var(--f-display);
+}
+.gm-question-tools select, .gm-question-tools small {
+  max-width: 55%;
+  min-width: 0;
+  color: var(--text2);
+  font: 500 var(--fs-sm) var(--f-ui);
+}
+.gm-question-tools select {
+  background: var(--well);
+  border: 1px solid var(--line2);
+  border-radius: 3px;
+  padding: 3px 4px;
+  cursor: pointer;
+}
+@media (max-width: 760px) {
+  .dialogue-composer .gm-question-tools { grid-row: 3; }
+}
 @media (min-width: 761px) {
   .dialogue-composer .rail-free-input { grid-template-rows: auto auto auto; }
   .dialogue-composer .composer-label { display: block; grid-column: 1 / -1; grid-row: 1; color: var(--acc2); font: 700 var(--fs-md) var(--f-display); }

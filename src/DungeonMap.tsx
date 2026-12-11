@@ -1695,7 +1695,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
   /* Выбор надо уметь снять. Вне боя плитка базовой атаки закрыта, и без этой
      кнопки подтверждение висело бы до следующего выбранного заклинания. */
   const aliveEnemies = (state.enemies ?? []).filter((enemy) => enemy.alive && !(state.mechanics?.conditions?.[enemy.id] ?? []).some((condition) => condition.id === 'unconscious'))
-  const opportunityThreats = combatActive && active && !activeConditionIds.has('disengaged') && !activeConditionIds.has('invisible')
+  const opportunityThreats = combatActive && active && !activeConditionIds.has('disengaged') && !activeConditionIds.has('invisible') && !activeConditionIds.has('zephyr-strike')
     ? aliveEnemies.filter((enemy) => {
         const conditions = new Set((state.mechanics?.conditions?.[enemy.id] ?? []).map((condition) => String(condition.id)))
         const reactionAvailable = combat.action_economy?.[enemy.id]?.reaction !== false
@@ -2067,8 +2067,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
     if (!routePath.length && !reach.length) return null
     const start = { x: active.x, y: active.y }
     const path = routePath.map((step) => ({ x: step.x, y: step.y, difficult: isDifficultTerrain(state, step, boardMap) }))
-    const threatened = (point: { x: number; y: number }) => opportunityThreats.some((threat) => actorDistanceFeet(threat, point) <= CELL_FEET)
-    const risk = path.length && opportunityThreats.length ? moveRiskPoint({ start, path }, threatened) : null
+    const risk = path.length ? moveRiskPoint({ start, path }, opportunityThreats, (enemy, point) => actorDistanceFeet(enemy, point) <= CELL_FEET) : null
     const fireSteps = combatActive ? moveFireSteps(path, burningKeys) : 0
     const route = maneuverPath ? null : previewRoute
     return {
@@ -4597,7 +4596,32 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
       >
 
         {/* Подпись над полем, как в макете стола: что сюда пишут именно сейчас. */}
-        <span className="composer-label" aria-hidden="true">{combatActive ? 'Действие в бою словами' : 'Ваше действие'}</span>
+        {requestKind === 'question' ? (
+          <div className="gm-question-tools">
+            <span>Вопрос ведущему</span>
+            {freeText.trim() ? <small>Без траты хода</small> : (
+              <select
+                aria-label="Подставить вопрос ведущему"
+                value=""
+                disabled={composerBlocked}
+                onChange={(event) => {
+                  updateFreeText(event.currentTarget.value)
+                  freeInputRef.current?.focus()
+                }}
+              >
+                <option value="" disabled>Примеры вопросов</option>
+                <option>Что я вижу?</option>
+                <option>Что мы обещали?</option>
+                <option>Что я обещал?</option>
+                <option>Сколько у меня хитов и ячеек?</option>
+                <option>Как работает захват?</option>
+                <option value="Что мы знаем о ">Что мы знаем о…</option>
+              </select>
+            )}
+          </div>
+        ) : (
+          <span className="composer-label" aria-hidden="true">{requestKind === 'discussion' ? 'Обсуждение с отрядом' : combatActive ? 'Действие в бою словами' : 'Ваше действие'}</span>
+        )}
         {/* Вид реплики — переключателем под полем, как в прототипе стола: три
             варианта видны сразу и меняются одним щелчком. */}
         <div className="request-kind" role="radiogroup" aria-label="Тип реплики">
