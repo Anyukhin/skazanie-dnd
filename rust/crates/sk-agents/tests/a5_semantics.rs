@@ -421,6 +421,178 @@ fn echo_of_the_player_is_cut_and_plan_asks_for_the_world() {
 }
 
 #[test]
+fn embedded_narrator_version_matches_the_role_and_registry() {
+    let active = sk_narration_base::prompt_descriptors::descriptor_for_prompt_id(NARRATOR_PROMPT_VERSION).unwrap();
+    assert_eq!(active.role, "narrator");
+    assert_eq!(sk_agents::player_request_router::PLAYER_REQUEST_ROLES["narrator"]["prompt_id"], NARRATOR_PROMPT_VERSION);
+    let header = sk_agents::narrator::NARRATOR_PROMPT.lines().next().unwrap();
+    assert_eq!(header, format!("PROMPT_ID: {NARRATOR_PROMPT_VERSION}"));
+}
+
+#[tokio::test]
+async fn promise_summary_uses_only_one_matching_visible_resolution() {
+    let event = json!({ "event_type": "NpcPromiseResolved", "visibility": "party", "actor_id": "m", "payload": { "promise_id": "p", "status": "broken" } });
+    let party = json!({ "promise_id": "p", "direction": "party_to_npc", "status": "broken" });
+    let npc = json!({ "promise_id": "p", "direction": "npc_to_party", "status": "broken" });
+    for (records, subject) in [
+        (json!([party]), Some("Отряд")),
+        (json!([npc]), Some("Собеседник")),
+        (json!([party, npc]), None),
+        (json!([{ "promise_id": "q", "direction": "npc_to_party", "status": "broken" }]), None),
+        (json!([{ "promise_id": "p", "direction": "npc_to_party", "status": "fulfilled" }]), None),
+        (json!([{ "promise_id": "p", "direction": "party_to_npc", "status": "broken", "visibility": "gm_only" }]), None),
+    ] {
+        let scene = brief(json!({ "visible_events": [event], "known_environment": { "social_consequences": records } }));
+        let client = Arc::new(FakeLlm::from_responses([json!({ "content": "Срок прошёл." })]));
+        narrator_with(client.clone(), false).render(&scene, options(&[])).await.unwrap();
+        let requests = client.requests();
+        let content = requests[0]["messages"][1]["content"].as_str().unwrap();
+        let (_, block) = content.split_once("<<<UNTRUSTED_DATA:confirmed_event_summaries>>>").unwrap();
+        let (block, _) = block.split_once("<<<END_UNTRUSTED_DATA:confirmed_event_summaries>>>").unwrap();
+        let summaries: Value = serde_json::from_str(block).unwrap();
+        let text = summaries[0]["text"].as_str().unwrap();
+        if let Some(subject) = subject {
+            assert!(text.starts_with(subject) && text.contains("не сдержал"), "{text}");
+        } else {
+            assert!(!text.contains("сдержал"), "{text}");
+        }
+    }
+}
+
+#[test]
+fn short_negative_answer_is_not_lost_to_player_echo_filter() {
+    let question = json!({ "known_environment": { "player_intent": { "action": "Видно ли кольцо у нижней ступени?" } } });
+    let answer = "Кольца у нижней ступени не видно. Туда падает тень от перил.";
+    assert_eq!(without_echo_of_player(answer, &question), answer);
+    let speech = json!({ "known_environment": { "player_intent": { "action": "Мара говорит: «Кольца у нижней ступени не видно»." } } });
+    assert_eq!(without_echo_of_player("Мара говорит: «Кольца у нижней ступени не видно». Под перилами темно.", &speech), "Под перилами темно.");
+}
+
+#[tokio::test]
+async fn rejected_draft_and_repair_do_not_erase_a_resolved_promise() {
+    for (direction, status, expected) in [
+        ("party_to_npc", "broken", "Отряд не сдержал"),
+        ("npc_to_party", "broken", "Собеседник не сдержал"),
+        ("npc_to_party", "fulfilled", "Собеседник сдержал"),
+        ("party_to_npc", "cancelled", "Обещание отряда собеседнику отменено"),
+    ] {
+        let scene = brief(json!({
+            "visible_events": [
+                { "event_type": "TimeAdvanced", "visibility": "party", "payload": { "minutes": 30 } },
+                { "event_type": "NpcPromiseResolved", "visibility": "party", "payload": { "promise_id": "p", "status": status } }
+            ],
+            "known_environment": { "social_consequences": [{ "promise_id": "p", "direction": direction, "status": status }] }
+        }));
+        let bad = json!({ "content": "Выпало 18, герой получает 500 HP." });
+        let llm = Arc::new(FakeLlm::from_responses([bad.clone(), bad]));
+        let reply = narrator_with(llm, false).with_living_voice().render(&scene, options(&[])).await.unwrap();
+        assert_eq!(reply["provider"], "deterministic-fallback");
+        assert_eq!(reply["verification"]["valid"], true, "{reply}");
+        assert!(narration_of(&reply).contains(expected), "{reply}");
+        assert!(!narration_of(&reply).contains("ничего не меняется"));
+    }
+}
+
+#[tokio::test]
+async fn rejected_replies_keep_unambiguous_visible_choices_and_matching_directions() {
+    let recover = |scene: Value, hidden: Vec<String>| async move {
+        let bad = json!({ "content": "Выпало 18, герой получает 500 HP." });
+        let llm = Arc::new(FakeLlm::from_responses([bad.clone(), bad]));
+        let opts = RenderOptions { forbidden_hidden_terms: hidden, ..RenderOptions::default() };
+        let reply = narrator_with(llm, false).with_living_voice().render(&brief(scene), opts).await.unwrap();
+        assert_eq!(reply["provider"], "deterministic-fallback");
+        assert_eq!(reply["verification"]["valid"], true, "{reply}");
+        narration_of(&reply)
+    };
+    let mut pause = json!({
+        "visible_events": [{ "event_type": "ActionDeclared", "visibility": "party" }],
+        "known_environment": {
+            "player_intent": { "action": "Беру книгу", "constraints": ["Не выбрана книга."] },
+            "scene": { "canon": ["На полках две книги. Одна у окна, другая под зеркалом."] }
+        }
+    });
+    let answer = recover(pause.clone(), vec![]).await;
+    assert!(answer.contains("у окна или под зеркалом"), "{answer}");
+    assert!(!recover(pause.clone(), vec!["зеркалом".into()]).await.contains("зеркалом"));
+    pause["known_environment"]["player_intent"]["target_candidates"] = json!([
+        { "name": "Ина" }, { "name": "Ола" }, { "name": "Неизвестный", "role": "сторож", "known_by_name": false }
+    ]);
+    assert!(recover(pause, vec![]).await.contains("Ина, Ола или сторож"));
+    let mut signs = json!({ "known_environment": {
+        "player_intent": { "action": "Здесь поворот?" },
+        "scene": { "canon": ["Табличка висит над входом стрелкой влево."] },
+        "story_context": { "recalled": [{ "kind": "interaction", "score": 5, "cue": "Гонец велел искать табличку стрелкой вправо." }] }
+    } });
+    let answer = recover(signs.clone(), vec![]).await;
+    assert!(answer.contains("стрелкой вправо") && answer.contains("стрелкой влево"), "{answer}");
+    signs["known_environment"]["scene"]["canon"] = json!(["Карта висит под лампой."]);
+    assert!(!recover(signs, vec![]).await.contains("влево"));
+}
+
+#[tokio::test]
+async fn waiting_is_not_evidence_of_an_absence_in_the_stream_or_the_final_text() {
+    let scene = brief(json!({
+        "known_environment": { "player_intent": { "action": "Ждём посыльного.", "wait": { "already": true } } },
+        "visible_events": [{ "event_type": "WorldTimeAdvanced", "visibility": "party", "payload": { "minutes": 15 } }]
+    }));
+    let invented = "Посыльный пока не показался.";
+    let repaired = "Пока не разобрать, появился ли посыльный.";
+    let client = ScriptClient::new(vec![(vec![invented], Ok(json!({ "content": invented }))), (vec![], Ok(json!({ "content": repaired })))]);
+    let (seen, options) = progress_sink();
+    let reply = narrator_with(client, false).render(&scene, options).await.unwrap();
+    assert_eq!(reply["verification"]["repaired_after"][0]["code"], "WAIT_OBSERVATION_NOT_IN_BRIEF");
+    assert_eq!(narration_of(&reply), repaired);
+    assert!(!seen.lock().unwrap().iter().any(|text| text.contains(invented)));
+}
+
+#[test]
+fn roleplay_prefers_the_landmark_mentioned_by_the_player_without_repeating_it() {
+    let scene = json!({ "known_environment": {
+        "player_intent": { "roleplay_speech": true, "action": "Говорю Тору: «Помнишь наш мост?»" },
+        "scene": { "landmarks": [{ "label": "колодец" }, { "label": "мост", "where": "у реки" }] }
+    } });
+    assert_eq!(sk_agents::narrator::fresh_scene_element(&scene, &[]), "мост — у реки");
+    let recent = [json!("Мост едва виден за поворотом.")];
+    assert_eq!(sk_agents::narrator::fresh_scene_element(&scene, &recent), "колодец");
+}
+
+#[test]
+fn response_distinguishes_waiting_from_a_confirmed_sighting() {
+    let mut scene = json!({
+        "known_environment": { "player_intent": { "action": "Кто выйдет на площадь?", "wait": { "already": true } } },
+        "visible_events": [{ "event_type": "WorldTimeAdvanced" }]
+    });
+    let plan = narrator_response_plan(&scene);
+    assert!(plan["must_answer"].as_str().unwrap().contains("только ожидание"));
+    assert!(plan["must_answer"].as_str().unwrap().contains("до ожидания"));
+    scene["known_environment"]["player_intent"]["wait"]["already"] = json!(false);
+    assert!(!narrator_response_plan(&scene)["must_answer"].as_str().unwrap().contains("до ожидания"));
+    scene["visible_events"].as_array_mut().unwrap().push(json!({
+        "event_type": "WorldFactRecorded", "payload": { "fact": { "predicate": "discovery", "summary": "На площади появился гонец." } }
+    }));
+    let plan = narrator_response_plan(&scene);
+    assert!(plan["must_answer"].as_str().unwrap().contains("WorldFactRecorded"));
+    assert!(!plan["must_answer"].as_str().unwrap().contains("только ожидание"));
+}
+
+#[test]
+fn social_response_plan_requires_the_matching_permit_and_outcome() {
+    let mut scene = json!({
+        "visible_events": [{ "event_type": "RulingRecorded", "payload": { "ruling": { "outcome": "failure" } } }],
+        "permitted_npc_reactions": [{ "name": "Лада", "reaction": "unconvinced" }]
+    });
+    let instruction = |scene: &Value| narrator_response_plan(scene)["must_answer"].as_str().unwrap().to_string();
+    assert!(instruction(&scene).contains("довод"));
+    scene["permitted_npc_reactions"][0]["reaction"] = json!("reacts_to_act");
+    assert!(!instruction(&scene).contains("довод"));
+    assert!(!instruction(&scene).contains("жест очевидца"));
+    scene["visible_events"][0]["payload"]["ruling"]["outcome"] = json!("success");
+    assert!(instruction(&scene).contains("жест очевидца"));
+    scene["permitted_npc_reactions"] = json!([]);
+    assert!(!instruction(&scene).contains("жест очевидца"));
+}
+
+#[test]
 fn server_outcome_detail_is_not_an_invented_deed() {
     let brief = json!({ "known_environment": { "player_intent": { "action": "Борин простукивает бочки", "outcome_detail": "Борин не торопясь перебирает всё по одному — уходит около получаса — и убеждается: ничего спрятанного здесь нет." } } });
     assert!(confirmed_outcome_detail_sentence("Борин не торопясь перебирает бочки одну за другой — уходит около получаса", &brief));

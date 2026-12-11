@@ -14,8 +14,8 @@
   },
   {
    "role": "narrator",
-   "promptId": "narrator/v14",
-   "module": "narrator.mjs",
+   "promptId": "narrator/v15",
+   "module": "narrator.rs",
    "loads": true
   },
   {
@@ -261,10 +261,14 @@
   },
   {
    "promptId": "narrator/v14",
+   "descriptor": null
+  },
+  {
+   "promptId": "narrator/v15",
    "descriptor": {
     "role": "narrator",
-    "promptId": "narrator/v14",
-    "module": "narrator.mjs",
+    "promptId": "narrator/v15",
+    "module": "narrator.rs",
     "loads": true
    }
   },

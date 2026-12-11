@@ -35,7 +35,7 @@ const fn descriptor(role: &'static str, prompt_id: &'static str, module: &'stati
 pub const PROMPT_DESCRIPTORS: &[PromptDescriptor] = &[
     descriptor("npc_morale", "npc_controller/v1", "npc-controller.mjs"),
     descriptor("npc_social", "npc_controller/social_v8", "npc-social-controller.mjs"),
-    descriptor("narrator", "narrator/v14", "narrator.mjs"),
+    descriptor("narrator", "narrator/v15", "narrator.rs"),
     descriptor("director_story", "director/v4_story", "director-agent.mjs"),
     descriptor("director_chaos", "director/v4_chaos", "director-agent.mjs"),
     descriptor("action_adjudicator", "action_adjudicator/v10", "action-adjudicator.mjs"),
@@ -47,20 +47,28 @@ pub const PROMPT_DESCRIPTORS: &[PromptDescriptor] = &[
 ];
 
 /// Корень репозитория (где лежат `server/` и `prompts/`), известный при сборке.
-/// Сверка привязок промптов читает исходники `server/*.mjs` — дерево сборки,
-/// а не корень данных процесса.
+/// Сверка читает загрузчики в дереве сборки.
 pub fn repository_root() -> PathBuf {
     sk_core::data_root::build_root()
 }
 
-/// `loadedPromptIds()`: что модули `server/*.mjs` **на самом деле** читают —
-/// модуль → все `prompt_id` в порядке первого упоминания.
-/// Исходники JS — замороженная библиотека `server/` и архив прежнего сервера
-/// `archive/js-server/server/` (2026-11-27): вместе это дерево, с которого
-/// снят реестр.
+/// Загрузчики и их промпты. После перехода Рассказчика на свой контракт
+/// Rust его архивная версия больше не участвует в сверке активных ролей.
 pub fn loaded_prompt_ids() -> io::Result<IndexMap<String, Vec<String>>> {
     let root = repository_root();
-    loaded_prompt_ids_in_dirs(&[root.join("server"), root.join("archive/js-server/server")], ".mjs")
+    let mut found = loaded_prompt_ids_in_dirs(&[root.join("server"), root.join("archive/js-server/server")], ".mjs")?;
+    found.shift_remove("narrator.mjs");
+    let source = std::fs::read_to_string(root.join("rust/crates/sk-agents/src/narrator.rs"))?;
+    let ids = included_prompt_ids(&source);
+    if !ids.is_empty() {
+        found.insert("narrator.rs".into(), ids);
+    }
+    Ok(found)
+}
+
+fn included_prompt_ids(source: &str) -> Vec<String> {
+    let pattern = re!(r#"include_str!\(\s*"(?:\.\./)+prompts/([A-Za-z0-9_]+/[A-Za-z0-9_.-]+)\.txt"\s*\)"#, "g");
+    pattern.captures_iter(source).filter_map(Result::ok).filter_map(|capture| capture.get(1).map(|id| id.as_str().to_string())).collect()
 }
 
 /// То же для произвольного каталога исходников и расширения. Порядок модулей —
@@ -146,6 +154,17 @@ pub fn descriptor_for_prompt_id(prompt_id: &str) -> Option<&'static PromptDescri
 mod tests {
     use super::*;
     use std::collections::{BTreeMap, BTreeSet, HashSet};
+
+    #[test]
+    fn narrator_uses_the_embedded_contract_instead_of_the_archived_loader() {
+        let source = r#"
+            /// Раньше использовался ../prompts/narrator/v14.txt.
+            const PROMPT: &str = include_str!("../../../../prompts/narrator/v15.txt");
+            const EXAMPLES: &str = include_str!("../../../../prompts/narrator/few-shot-v2.json");
+        "#;
+        assert_eq!(included_prompt_ids(source), ["narrator/v15"]);
+        assert!(descriptor_for_prompt_id("narrator/v14").is_none());
+    }
 
     #[test]
     fn registry_matches_what_modules_really_read() {
