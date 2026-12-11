@@ -271,14 +271,14 @@ function stage(cue: SpellAnimationCue, actors: readonly Actor[], map: TacticalMa
     const { from, fromActor, targets } = projectileEndpoints(cue, publicActors)
     if (!revealed(map, from)) return result
     const start = visualPoint(map, from, fromActor, 1)
-    const paths = targets.flatMap(({ to, toActor, targetId }) => {
+    const paths = targets.flatMap(({ slot, to, toActor, targetId }) => {
       if ((targetId && !toActor) || !revealed(map, to) || !visiblePath(map, from, to)) return []
       const end = visualPoint(map, to, toActor, .96)
-      return routeRevealed(map, start, end) ? [{ end, targetId }] : []
+      return routeRevealed(map, start, end) ? [{ slot, end, targetId }] : []
     })
     if (!paths.length) return result
     const volley = cue.projectileTargetIds?.length ? paths.slice(0, limit)
-      : projectileVolley(cue.projectileCount, paths.length, limit).slice(0, limit).map(({ target }) => paths[target])
+      : projectileVolley(cue, paths, limit).slice(0, limit).map(({ target }) => paths[target])
     volley.forEach(({ end, targetId }, index) => stageRoute(body, traces, cue, look, start, end, targetId, index, detail === 'minimal'))
     return result
   }

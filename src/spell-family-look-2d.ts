@@ -10,9 +10,10 @@
 
 import type { BoardContext2D, BoardScene } from './board-render'
 import type { BoardPoint, SpellAnimationCue } from './combat-animation'
+import type { SpellMotif } from './spell-motifs'
 import { familyBeat, spellFamilyOf, type ElementMotion, type SpellFamily } from './spell-families'
 import {
-  hasAuthoredSpellLook, pointCenter, projectileEndpoints, spellBurstCells, spellChannelTargetIds, systemPrefersReducedMotion,
+  hasAuthoredSpellLook, pointCenter, projectileEndpoints, projectileVolley, spellBurstCells, spellChannelTargetIds, systemPrefersReducedMotion,
   targetOutcomeIsConfirmed, targetOutcomeIsMiss, trajectoryVisible, spellIdFromEffect, visiblePoint, visibleSpellBeamSegments,
   type SpellEffectActor, type SpellEffectDetail, type SpellEffectRenderInput,
 } from './spell-effects'
@@ -102,6 +103,119 @@ function polyline(paint: Paint, points: readonly BoardPoint[], width: number, co
 
 const lerp = (from: BoardPoint, to: BoardPoint, t: number): BoardPoint => ({ x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t })
 
+// Нормализованные контуры задают силуэт на масштабе клетки. Для всех
+// повторов собираем один путь Canvas, включая тонкие прожилки и росчерки.
+const strokes: Record<SpellMotif['shape'], number[][]> = {
+  petal: [[0, .6, -.22, .21, -.31, -.09, -.21, -.38, 0, -.54, .23, -.33, .28, -.08, .17, .26, 0, .6], [0, .5, 0, -.1]],
+  feather: [[-.28, .68, -.04, .2, .14, -.25, .26, -.78, -.12, -.46, -.26, -.11, -.09, -.21, -.31, .29, -.14, .3, .18, -.07, .07, -.12, .23, -.4]],
+  vine: [[0, .8, -.2, .47, -.16, .15, .12, -.14, .2, -.48, .07, -.72, -.08, -.71, -.09, -.56], [-.17, .28, -.49, .14, -.53, -.12, -.17, .28], [.2, -.4, .45, -.68, .47, -.46, .2, -.4]],
+  wave: [[-.86, .14, -.58, -.13, -.34, -.21, -.06, -.1, .24, .12, .45, .16, .67, .1, .86, -.1], [-.48, .08, -.3, -.01, -.08, .09]],
+  shard: [[-.12, .68, -.24, .17, .2, -.8, .13, .15, -.12, .68], [-.12, .68, -.02, .1, .2, -.8]],
+  ember: [[0, .54, -.28, .27, -.33, -.05, -.13, .01, -.15, -.37, .1, -.76, .07, -.25, .31, .06, .25, .37, 0, .54], [0, .43, -.03, .17, .06, .02]],
+  rune: [[-.36, .51, -.3, -.18, .04, -.61, .34, -.18, -.12, .09, .45, .52]],
+  eye: [[-.72, 0, -.38, -.25, 0, -.34, .38, -.25, .72, 0, .38, .25, 0, .34, -.38, .25, -.72, 0], [0, -.28, .13, 0, 0, .28, -.13, 0, 0, -.28]],
+  prism: [[0, -.69, .34, -.27, .33, .18, 0, .66, -.33, .18, -.34, -.27, 0, -.69], [-.34, -.27, 0, -.07, .34, -.27], [0, -.07, 0, .66]],
+  veil: [[.31, -.82, -.11, -.5, -.28, -.25, -.27, .05, -.05, .4, -.16, .75, .22, .43, .29, .14, .08, -.28, .31, -.82]],
+  fang: [[-.29, -.55, .08, -.34, .24, .12, .12, .66, .05, .18, -.13, -.11, -.29, -.55]],
+  star: [[0, -.76, .1, -.14, .51, 0, .1, .14, 0, .76, -.1, .14, -.51, 0, -.1, -.14, 0, -.76]],
+  wing: [[-.67, .42, -.45, -.07, -.13, -.24, .69, -.77, .46, -.26, .07, -.03, .53, -.18, .31, .13, -.09, .19, .23, .23, -.07, .43, -.67, .42]],
+  gate: [[-.49, .78, -.49, -.21, -.36, -.55, 0, -.82, .36, -.55, .49, -.21, .49, .78], [-.31, -.27, 0, -.56, .31, -.27]],
+  chain: [[-.21, -.17, -.21, -.54, 0, -.73, .21, -.54, .21, -.17, 0, .12, -.21, -.17], [-.21, .17, -.21, .54, 0, .73, .21, .54, .21, .17, 0, -.12, -.21, .17]],
+  spiral: [[-.55, .3, -.39, -.24, -.1, -.46, .22, -.44, .48, -.21, .48, .16, .26, .43, -.05, .46, -.25, .27, -.24, .03, -.09, -.11, .13, -.05, .14, .13]],
+}
+
+type MotifPaint = Pick<Paint, 'context' | 'detail' | 'fade' | 'cell'> & {
+  family: { motif?: SpellMotif; palette: { body: string; halo: string } }
+}
+
+export function drawMotif(paint: MotifPaint, at: BoardPoint, t: number, span = paint.cell, direction = -Math.PI / 2) {
+  const { context, cell, family: { motif, palette } } = paint
+  if (!motif || t <= 0 || t >= 1) return
+  const { movement, shape, count, power } = motif
+  const open = smoothstep(0, .28, t)
+  const close = smoothstep(.62, 1, t)
+  const alpha = open * (1 - close) * paint.fade
+  if (alpha < .02) return
+  const lift = smoothstep(.03, .86, t)
+  const beat = Math.sin(t * TAU) ** 2
+  const length = (.46 + .036 * power) * (count >= 6 ? .78 : count === 1 ? 1.38 : 1)
+  const size = span * length * (.54 + .46 * open - .32 * close)
+  context.beginPath()
+  for (let i = 0; i < count; i++) {
+    const side = i % 2 ? 1 : -1
+    let angle = TAU * i / count - Math.PI / 2
+    let radius = .64, offset = 0, turn = 0, stretch = 1
+    switch (movement) {
+      case 'bloom':
+        radius = .08 + .51 * open + .23 * lift
+        turn = angle + Math.PI / 2 + .6 * (1 - open)
+        stretch = open + .22
+        break
+      case 'gather':
+        radius = 1.26 - .89 * smoothstep(0, .8, t)
+        angle += t * 2.4
+        turn = angle - Math.PI / 2
+        break
+      case 'orbit':
+        angle += t * TAU * .86
+        radius += .11 * Math.sin(2 * angle)
+        turn = angle + Math.PI
+        break
+      case 'rise': case 'fall':
+        angle += Math.PI / count + .28 * Math.sin(t * TAU)
+        offset = movement === 'rise' ? .45 - lift * 1.42 : -1.11 + 1.67 * lift
+        turn = .28 * Math.sin(t * TAU + i)
+        stretch += .24 * Math.sin(t * Math.PI)
+        break
+      case 'surge':
+        angle += direction + Math.PI / 2
+        radius = .12 + .89 * easeOut(t)
+        turn = angle + Math.PI / 2
+        stretch = .65 + .66 * Math.sin(t * Math.PI)
+        break
+      case 'pulse':
+        radius = .5 + .21 * beat
+        stretch = .76 + .47 * beat
+        break
+      case 'split':
+        angle += side * Math.min(.38, 1.15 / count) * open + Math.PI / count
+        radius = .15 + .54 * open + .32 * close
+        turn = side * .65 * Math.sin(Math.PI * t)
+        break
+    }
+    const wing = shape === 'wing' && count === 2
+    if (wing) {
+      angle = i * Math.PI
+      radius = .54
+      turn = -side * .42 * Math.sin(t * TAU)
+      offset *= .5
+    }
+    if (shape === 'eye') turn = 0
+    const x = at.x + Math.cos(angle) * span * radius
+    const y = at.y + (Math.sin(angle) * radius * (movement === 'rise' || movement === 'fall' ? .57 : 1) + offset) * span
+    const sx = size * (wing ? -side * 1.34 : 1), sy = size * stretch
+    const c = Math.cos(turn), s = Math.sin(turn)
+    for (const path of strokes[shape]) {
+      for (let j = 0; j < path.length; j += 2) {
+        const px = x + path[j] * sx * c - path[j + 1] * sy * s
+        const py = y + path[j] * sx * s + path[j + 1] * sy * c
+        if (!j) context.moveTo(px, py)
+        else context.lineTo(px, py)
+      }
+    }
+  }
+  if (paint.detail === 'full') {
+    context.globalAlpha = .24 * alpha
+    context.strokeStyle = palette.halo
+    context.lineWidth = Math.max(2, cell * .09)
+    context.stroke()
+  }
+  context.globalAlpha = .74 * alpha
+  context.lineWidth = Math.max(1, cell * (.029 + .0018 * power))
+  context.strokeStyle = palette.body
+  context.stroke()
+}
+
 /** Место частицы стихии: огонь всплывает, холод оседает, молния скачет, яд стелется. */
 function moteAt(motion: ElementMotion, anchor: BoardPoint, age: number, seed: number, spread: number): BoardPoint {
   const angle = noise(seed * 3.1) * TAU
@@ -187,21 +301,23 @@ function centerOf(paint: Paint, point: BoardPoint, actor?: SpellEffectActor | nu
 
 function drawBolt(paint: Paint, cue: Kind<'projectile'>, actors: readonly SpellEffectActor[]) {
   const { from, fromActor, targets } = projectileEndpoints(cue, actors)
-  if (!from || !visiblePoint(paint.scene, from)) return false
-  const shots = targets.filter(({ to, toActor }) => visiblePoint(paint.scene, to) && trajectoryVisible(paint.scene, from, to, fromActor, toActor)).slice(0, byDetail(paint.detail, 5, 4, 3))
-  if (!shots.length) return false
+  if (!from || !visiblePoint(paint.scene, from)) return
+  const shots = projectileVolley(cue, targets, byDetail(paint.detail, 8, 5, 3))
   const { t, cell, family } = paint
   const start = centerOf(paint, from, fromActor)
-  const arc = family.motion === 'rise' || family.motion === 'drip' || family.motion === 'scatter' ? .5 : .15
-  shots.forEach((shot, index) => {
+  const arc = family.motif?.shape === 'shard' ? .045 : family.motion === 'rise' || family.motion === 'drip' || family.motion === 'scatter' ? .5 : .15
+  shots.forEach(({ target, lane, lanes }, index) => {
+    const shot = targets[target]
+    if (!shot || (shot.targetId && !visiblePoint(paint.scene, shot.toActor))
+      || !visiblePoint(paint.scene, shot.to) || !trajectoryVisible(paint.scene, from, shot.to, fromActor, shot.toActor)) return
     const miss = targetOutcomeIsMiss(cue, shot.targetId)
     const hit = !miss && targetOutcomeIsConfirmed(cue, shot.targetId)
     let end = centerOf(paint, shot.to, shot.toActor)
-    if (miss) end = lerp(start, end, 1.25)
+    if (miss) end = lerp(start, end, .82)
     const launch = .08 + index * .06, arrival = launch + .27
     const at = (k: number) => {
       const point = lerp(start, end, k)
-      point.y -= Math.sin(Math.PI * k) * arc * cell
+      point.y -= Math.sin(Math.PI * k) * (arc + .29 * (lane - (lanes - 1) / 2)) * cell
       if (family.motion === 'jitter') { point.x += signed(Math.floor(k * 7) + index) * cell * .12 * Math.sin(Math.PI * k); point.y += signed(Math.floor(k * 7) * 3 + index) * cell * .12 * Math.sin(Math.PI * k) }
       if (family.motion === 'pull' || family.motion === 'spiral') point.x += Math.sin(k * TAU * 1.5 + index) * cell * .2 * Math.sin(Math.PI * k)
       return point
@@ -212,6 +328,15 @@ function drawBolt(paint: Paint, cue: Kind<'projectile'>, actors: readonly SpellE
       const fade = miss ? 1 - smoothstep(.8, 1, k) : 1
       const tail = Array.from({ length: 8 }, (_, piece) => at(Math.max(0, k - piece * .045)))
       polyline(paint, tail, cell * .07, family.palette.body, .75 * fade)
+      if (family.motif?.shape === 'shard') {
+        const head = at(k), base = at(Math.max(0, k - .14))
+        const angle = Math.atan2(head.y - base.y, head.x - base.x)
+        const width = cell * (family.motif.count === 1 ? .13 : .07)
+        const wing = (side: number) => ({
+          x: base.x + side * width * Math.sin(angle), y: base.y - side * width * Math.cos(angle),
+        })
+        polyline(paint, [wing(-1), head, wing(1)], cell * .034, family.palette.core, .86 * fade)
+      }
       glow(paint, at(k), cell * .3, family.palette.body, .95 * fade)
       glow(paint, at(k), cell * .1, family.palette.core, fade)
       for (let grain = 0; grain < 4; grain += 1) {
@@ -219,26 +344,28 @@ function drawBolt(paint: Paint, cue: Kind<'projectile'>, actors: readonly SpellE
         mote(paint, moteAt(family.motion, at(born), (k - born) * 2, grain + index, cell * .25), cell * .035, (1 - (k - born) * 2) * .8, grain)
       }
     }
+    if (miss) return
     const struck = (t - arrival) / .22
-    if (struck >= 0 && struck < 1 && !miss) {
+    if (struck >= 0 && struck < 1) {
       const strength = hit ? 1 : .6
       ring(paint, end, cell * (.15 + .5 * easeOut(struck)) * strength, cell * .05, family.palette.halo, (1 - struck) * strength)
       if (hit) glow(paint, end, cell * (.3 + .25 * easeOut(struck)), family.palette.core, 1 - struck)
     }
-    burstOfMotes(paint, end, byDetail(paint.detail, 10, 6, 3), (t - arrival) / .45, cell * (miss ? .3 : .5), miss ? .4 : hit ? 1 : .7, index * 5)
-    if (t > arrival) glow(paint, end, cell * .32, family.palette.residue, .35 * smoothstep(arrival, arrival + .1, t) * paint.fade * (miss ? .4 : 1))
+    if (!lane && struck >= 0) drawMotif(paint, end, .17 + .83 * (t - arrival) / (1 - arrival), cell, Math.atan2(end.y - start.y, end.x - start.x))
+    burstOfMotes(paint, end, byDetail(paint.detail, 10, 6, 3), (t - arrival) / .45, cell * .5, hit ? 1 : .7, index * 5)
+    if (t > arrival) glow(paint, end, cell * .32, family.palette.residue, .35 * smoothstep(arrival, arrival + .1, t) * paint.fade)
   })
-  return true
 }
 
 function drawRay(paint: Paint, cue: Kind<'beam'>, actors: readonly SpellEffectActor[]) {
   const segments = visibleSpellBeamSegments(paint.scene, cue, actors)
-  if (!segments.length) return false
   const { t, cell, family } = paint
   segments.forEach((segment, index) => {
     if (!segment.from.point || !segment.to.point) return
     const from = centerOf(paint, segment.from.point, segment.from.actor)
-    const to = centerOf(paint, segment.to.point, segment.to.actor)
+    const target = centerOf(paint, segment.to.point, segment.to.actor)
+    const miss = targetOutcomeIsMiss(cue, segment.to.targetId)
+    const to = miss ? lerp(from, target, .82) : target
     const start = .18 + index * .05
     const grow = smoothstep(start, start + .08, t)
     const hold = 1 - smoothstep(.72, .88, t)
@@ -264,14 +391,14 @@ function drawRay(paint: Paint, cue: Kind<'beam'>, actors: readonly SpellEffectAc
       if (along > grow) continue
       glow(paint, lerp(from, to, along), cell * .16, family.palette.halo, .7 * hold)
     }
-    if (grow >= 1) {
+    if (grow >= 1 && !miss) {
       const contact = smoothstep(start + .08, start + .14, t)
-      glow(paint, to, cell * (.3 + .1 * Math.sin(t * 40)), family.palette.core, contact * hold * (targetOutcomeIsMiss(cue, segment.to.targetId) ? .3 : 1))
+      drawMotif(paint, to, (t - start - .08) / (1 - start - .08), cell, Math.atan2(to.y - from.y, to.x - from.x))
+      glow(paint, to, cell * (.3 + .1 * Math.sin(t * 40)), family.palette.core, contact * hold)
       burstOfMotes(paint, to, byDetail(paint.detail, 8, 5, 3), (t - start - .1) / .6, cell * .45, .9, index * 3)
       glow(paint, to, cell * .34, family.palette.residue, .3 * paint.fade * (1 - hold * .5))
     }
   })
-  return true
 }
 
 type Area = { cells: readonly BoardPoint[]; center: BoardPoint; radius: number }
@@ -394,11 +521,12 @@ function drawColumn(paint: Paint, area: Area) {
 
 function drawAura(paint: Paint, cue: Kind<'aura'>, actors: readonly SpellEffectActor[]) {
   const owner = actorFor(actors, cue.actorId)
-  if (!owner || !visiblePoint(paint.scene, owner)) return false
+  if (!owner || !visiblePoint(paint.scene, owner)) return
   const { t, cell, family, detail } = paint
   const center = centerOf(paint, owner, owner)
   const radius = Math.max(1, (Number(cue.radiusFeet) || 10) / 5) * cell + cell * .5
   const spread = easeOut((t - .1) / .4)
+  drawMotif(paint, center, t, Math.min(cell * 2.8, radius * .62))
   ring(paint, center, radius * spread, cell * .08, family.palette.body, .8 * (1 - spread * .4) * paint.fade)
   ring(paint, center, radius * .5 * spread, cell * .04, family.palette.halo, .5 * paint.fade)
   const orbit = byDetail(detail, 12, 8, 4)
@@ -408,19 +536,26 @@ function drawAura(paint: Paint, cue: Kind<'aura'>, actors: readonly SpellEffectA
     mote(paint, { x: center.x + Math.cos(angle) * r, y: center.y + Math.sin(angle) * r }, cell * .045, .9 * paint.fade * smoothstep(.12, .3, t), index)
   }
   glow(paint, center, cell * .45, family.palette.residue, .4 * smoothstep(.2, .4, t) * paint.fade)
-  return true
 }
 
-type ChannelTarget = { center: BoardPoint; id?: string }
+type ChannelTarget = { center: BoardPoint; actor?: SpellEffectActor }
 
 function channelTargets(paint: Paint, cue: Kind<'channel'>, actors: readonly SpellEffectActor[], limit: number): ChannelTarget[] {
   const result: ChannelTarget[] = []
-  for (const id of spellChannelTargetIds(cue)) {
-    if (result.length >= limit) break
-    const actor = actorFor(actors, id)
-    if (actor && visiblePoint(paint.scene, actor)) result.push({ center: centerOf(paint, actor, actor), id })
+  const ids = spellChannelTargetIds(cue)
+  const ground = cue.channelType === 'summon' || paint.family.form === 'summon' || (!cue.targetId && !cue.targetIds?.length)
+  if (cue.position && ground) {
+    if (visiblePoint(paint.scene, cue.position) && !targetOutcomeIsMiss(cue, cue.targetId)) {
+      result.push({ center: pointCenter(cue.position, paint.cell, paint.scene) })
+    }
+    return result
   }
-  if (!result.length && cue.position && visiblePoint(paint.scene, cue.position)) result.push({ center: pointCenter(cue.position, paint.cell, paint.scene) })
+  for (const id of ids) {
+    if (result.length >= limit) break
+    if (targetOutcomeIsMiss(cue, id)) continue
+    const actor = actorFor(actors, id)
+    if (actor && visiblePoint(paint.scene, actor)) result.push({ center: centerOf(paint, actor, actor), actor })
+  }
   return result
 }
 
@@ -428,32 +563,35 @@ function drawChannelForm(paint: Paint, cue: Kind<'channel'>, actors: readonly Sp
   const { family, cell, detail } = paint
   const t = paint.t
   const caster = actorFor(actors, cue.actorId)
-  const source = caster && visiblePoint(paint.scene, caster) ? centerOf(paint, caster, caster) : null
+  const casterCenter = caster && visiblePoint(paint.scene, caster) ? centerOf(paint, caster, caster) : null
   if (family.form === 'teleport') {
+    if (targetOutcomeIsMiss(cue, cue.targetId)) return
     const to = cue.position && visiblePoint(paint.scene, cue.position) ? pointCenter(cue.position, cell, paint.scene) : null
-    const from = cue.from && visiblePoint(paint.scene, cue.from) ? pointCenter(cue.from, cell, paint.scene) : source
-    if (!to && !from) return false
+    const from = cue.from ? visiblePoint(paint.scene, cue.from) ? pointCenter(cue.from, cell, paint.scene) : null : casterCenter
     if (from) {
+      drawMotif(paint, from, to ? t / .53 : t)
       const fold = smoothstep(.1, .45, t)
       ring(paint, from, cell * (.8 - .7 * fold), cell * .06, family.palette.body, (1 - smoothstep(.45, .55, t)) * .9)
       glow(paint, from, cell * .4 * bell(t, .45, .06), family.palette.core, 1)
     }
     if (to) {
+      drawMotif(paint, to, (t - .24) / .76)
       const open = smoothstep(.45, .7, t)
       ring(paint, to, cell * (.1 + .7 * open), cell * .06, family.palette.body, open * paint.fade)
       glow(paint, to, cell * .45 * bell(t, .5, .08), family.palette.core, 1)
       burstOfMotes(paint, to, byDetail(detail, 10, 6, 3), (t - .48) / .5, cell * .6, 1, 3)
       glow(paint, to, cell * .4, family.palette.residue, .35 * open * paint.fade)
     }
-    return true
+    return
   }
   const targets = channelTargets(paint, cue, actors, 6)
-  if (!targets.length) return false
   targets.forEach((target, index) => {
     const at = target.center
+    const source = caster && casterCenter && target.actor && trajectoryVisible(paint.scene, caster, target.actor, caster, target.actor) ? casterCenter : null
     const delay = index * .04
     const local = t - delay
     const fade = paint.fade
+    drawMotif(paint, at, local / (1 - delay), cell, source ? Math.atan2(at.y - source.y, at.x - source.x) : undefined)
     switch (family.form) {
       case 'touch': case 'strike': {
         // Касание: рука → цель короткой дугой; удар по цели: витки сходятся на голове.
@@ -597,7 +735,6 @@ function drawChannelForm(paint: Paint, cue: Kind<'channel'>, actors: readonly Sp
       }
     }
   })
-  return true
 }
 
 // ---------------------------------------------------------------------------
@@ -606,8 +743,7 @@ function drawChannelForm(paint: Paint, cue: Kind<'channel'>, actors: readonly Sp
 
 /**
  * Рисует семейный вид заклинания. Возвращает `false`, если у заклинания нет
- * семейства (авторский эффект, особая прежняя форма, аура концентрации) или
- * рисовать нечего (туман) — тогда доска рисует прежним путём.
+ * семейства (авторский эффект, особая прежняя форма, аура концентрации).
  */
 export function drawFamilySpellLook2D(
   context: BoardContext2D, scene: BoardScene, input: SpellEffectRenderInput,
@@ -622,30 +758,47 @@ export function drawFamilySpellLook2D(
   if (!family) return false
   const still = cue.motion === 'reduced' || (input.reducedMotion ?? systemPrefersReducedMotion())
   // Без движения показываем кадр удара: форма читается без анимации.
-  const t = still ? .45 : familyBeat(clamp01(Number(input.progress) || 0))
+  const t = still ? family.form === 'teleport' ? .64 : .5 : familyBeat(clamp01(Number(input.progress) || 0))
   if (!still && (t <= 0 || t >= 1)) return true
   const paint: Paint = { context, scene, family, cell: scene.cellSize, t, detail, fade: still ? 1 : 1 - smoothstep(.84, 1, t) }
   context.save()
   context.setLineDash([])
+  context.lineCap = 'round'
   context.globalCompositeOperation = 'lighter'
-  let drawn = false
-  if (cue.kind === 'projectile') drawn = drawBolt(paint, cue, actors)
-  else if (cue.kind === 'beam') drawn = drawRay(paint, cue, actors)
-  else if (cue.kind === 'aura') drawn = drawAura(paint, cue, actors)
-  else if (cue.kind === 'channel') drawn = drawChannelForm(paint, cue, actors)
+  if (cue.kind === 'projectile') drawBolt(paint, cue, actors)
+  else if (cue.kind === 'beam') drawRay(paint, cue, actors)
+  else if (cue.kind === 'aura') drawAura(paint, cue, actors)
+  else if (cue.kind === 'channel') drawChannelForm(paint, cue, actors)
   else {
     const area = areaOf(paint, cue, actors, burstCells)
     if (area) {
       const caster = actorFor(actors, cue.actorId)
-      const origin = caster && visiblePoint(scene, caster) ? centerOf(paint, caster, caster) : null
-      drawn = true
+      const start = cue.origin ?? caster
+      const origin = start && visiblePoint(scene, start) ? centerOf(paint, start, cue.origin ? null : caster) : null
+      // Контур один для всех слоёв. Вырезы в области, в том числе из-за
+      // тумана войны, остаются пустыми даже во время расширения волны.
+      context.beginPath()
+      for (const { x, y } of area.cells) {
+        const left = x * paint.cell, top = y * paint.cell
+        context.moveTo(left, top)
+        context.lineTo(left + paint.cell, top)
+        context.lineTo(left + paint.cell, top + paint.cell)
+        context.lineTo(left, top + paint.cell)
+        context.closePath()
+      }
+      context.clip()
       if (family.form === 'cone') drawCone(paint, area, origin)
       else if (family.form === 'line') drawLine(paint, area, origin)
       else if (family.form === 'column') drawColumn(paint, area)
       else if (family.form === 'field') drawField(paint, area)
       else drawBlast(paint, area)
+      const span = Math.max(.74 * paint.cell, Math.min(2.6 * paint.cell, area.radius * .76))
+      const heading = origin ? Math.atan2(area.center.y - origin.y, area.center.x - origin.x) : undefined
+      drawMotif(paint, area.center, t, span, heading)
     }
   }
   context.restore()
-  return drawn
+  // Отсутствие видимой цели уже учтено. Повторный рендер запасным путём
+  // мог бы вернуть эффект на заклинателя или на скрытую цель.
+  return true
 }

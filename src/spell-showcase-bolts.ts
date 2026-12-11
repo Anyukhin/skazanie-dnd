@@ -1105,8 +1105,9 @@ function createMistyStep(cue: ChannelCue, actors: readonly Actor[], map: Tactica
   const distance = from ? from.distanceTo(to) : 0
   const lift = .55 + .08 * distance
   const puffCount = byDetail(detail, 10, 7, 4)
-  const threadPuffs = from ? byDetail(detail, 14, 9, 5) : 0
-  const segments = from ? byDetail(detail, 10, 7, 5) : 0
+  const showThread = departurePoint && visiblePath(map, departurePoint, arrivalPoint)
+  const threadPuffs = showThread ? byDetail(detail, 14, 9, 5) : 0
+  const segments = showThread ? byDetail(detail, 10, 7, 5) : 0
   const sparkCount = byDetail(detail, 12, 8, 4)
   const level = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2)
 

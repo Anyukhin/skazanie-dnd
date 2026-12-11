@@ -2,7 +2,8 @@ import { attackOutcome, attackVisualStyleForActor, strikeImpactProgress, strikeL
 import { spellEffectPalette, spellIdFromEffect, type MagicSchool, type SpellSoundFamily } from './spell-effects'
 import { actionAudioFamily, actionAudioKeyCandidates, moveStepAudioPlan, type ActionAudioFamily } from './action-audio'
 import type { BoardPoint } from './combat-animation'
-import { spellAudioFamilyKindKey, spellAudioProfileKey, spellAudioSignature } from './spell-audio'
+import { combatCastGestureShare } from './astohan-combat-motion'
+import { SPELL_AUDIO_OFFSET_MS, SPELL_AUDIO_TRIM_DB, spellAudioFamilyKindKey, spellAudioMix, spellAudioMotif, spellAudioProfileKey, spellAudioSignature, type SpellAudioMix } from './spell-audio'
 
 export type CombatAudioPhase = 'start' | 'launch' | 'contact' | 'complete'
 
@@ -62,6 +63,8 @@ export type CombatAudioSpatial = {
 }
 
 export type CombatAudioCueOptions = {
+  /** 3D отводит начало такта жесту заклинателя, 2D сразу показывает эффект. */
+  castGesture?: boolean
   /** Прослушивание в выборе действия не блокирует подтверждённое событие. */
   preview?: boolean
   /** Публичный снимок actor нужен для профиля natural/beast атаки. */
@@ -458,9 +461,10 @@ export type CombatAudioResolvedProfile = CombatAudioProfile & {
   intent: string
   /** Фаза manifest, из которой реально взяты клипы. */
   soundPhase: string
-  /** Подложка крита из `criticalLayer`; пусто — без слоя. */
+  /** Подложка крита из `criticalLayer` или второй голос заклинания. */
   layerClipIds: string[]
   layerUrls: string[]
+  mix?: SpellAudioMix
 }
 
 export function combatAudioProfile(
@@ -492,9 +496,11 @@ export function combatAudioProfile(
   }
   const urls = profileUrls(manifest, resolved.clipIds)
   const intent = aliases[0] ?? resolved.soundPhase
+  const mix = isSpellCue(cue) && resolved.clipIds.length && intent !== 'miss' && intent !== 'critical'
+    ? spellAudioMix(cue, phase) : undefined
   const layerClipIds = intent === 'critical' && resolved.clipIds.length
     ? phaseClipIds(manifest.profiles[resolved.key], 'criticalLayer').filter((clipId) => clipUrl(manifest, clipId))
-    : []
+    : mix && !resolved.clipIds.includes(mix.clip) && clipUrl(manifest, mix.clip) ? [mix.clip] : []
   return {
     key: resolved.key,
     url: urls[0] ?? '',
@@ -504,6 +510,7 @@ export function combatAudioProfile(
     soundPhase: resolved.soundPhase,
     layerClipIds,
     layerUrls: profileUrls(manifest, layerClipIds),
+    mix,
   }
 }
 
@@ -663,6 +670,8 @@ export type CombatAudioPlanEntry = {
   profileKey: string
   clipIds: string[]
   urls: string[]
+  layerClipIds: string[]
+  layerUrls: string[]
   /** Задуманный исход фазы — по нему выбирается уровень. */
   intent: string
   /** Линейный уровень фазы относительно попадания. */
@@ -676,6 +685,11 @@ export type CombatAudioPlanEntry = {
 
 function sameClipIds(left: readonly string[], right: readonly string[]): boolean {
   return left.length > 0 && left.length === right.length && left.every((clipId, index) => clipId === right[index])
+}
+
+function phaseLevel(profile: CombatAudioResolvedProfile, clipId: string): number {
+  const trim = profile.mix ? SPELL_AUDIO_TRIM_DB[clipId] ?? 0 : 0
+  return combatAudioPhaseGain(profile.intent) * combatAudioDbToGain((profile.mix?.mainDb ?? 0) + trim)
 }
 
 /**
@@ -702,9 +716,9 @@ export function combatAudioDuplicatePhase(
 export function resolveCombatAudioPlan(
   cue: CombatAnimationCue,
   manifest: CombatAudioManifest,
-  options: Pick<CombatAudioCueOptions, 'actor'> = {},
+  options: Pick<CombatAudioCueOptions, 'actor' | 'castGesture'> = {},
 ): CombatAudioPlanEntry[] {
-  const plan = phasePlan(cue)
+  const plan = phasePlan(cue, options.castGesture)
   return plan.map(({ phase, progress }, index) => {
     const profile = combatAudioProfile(cue, phase, manifest, options)
     const duplicateOf = combatAudioDuplicatePhase(cue, phase, manifest, options)
@@ -716,8 +730,10 @@ export function resolveCombatAudioPlan(
       profileKey: profile.key,
       clipIds: profile.clipIds,
       urls: profile.candidates,
+      layerClipIds: profile.layerClipIds,
+      layerUrls: profile.layerUrls,
       intent: profile.intent,
-      level: combatAudioPhaseGain(profile.intent),
+      level: phaseLevel(profile, profile.clipIds[0]),
       ...(duplicateOf ? { duplicateOf } : {}),
     }
   })
@@ -733,7 +749,19 @@ type PhasePlanEntry = {
   holdUntil?: number
 }
 
-function phasePlan(cue: CombatAnimationCue): PhasePlanEntry[] {
+function phasePlan(cue: CombatAnimationCue, castGesture = false): PhasePlanEntry[] {
+  const plan = effectPhasePlan(cue)
+  const gesture = castGesture && isSpellCue(cue) ? combatCastGestureShare(cue) : 0
+  if (!gesture) return plan
+  // Сбор силы слышен с начала жеста. Выпуск, попадание, остаток и границы
+  // их окон сдвигаются вместе с картинкой, без удлинения самого такта.
+  const at = (progress: number) => progress === 0 ? 0 : gesture + (1 - gesture) * progress
+  return plan.map(({ phase, progress, holdUntil }) => ({
+    phase, progress: at(progress), holdUntil: holdUntil === undefined ? undefined : at(holdUntil),
+  }))
+}
+
+function effectPhasePlan(cue: CombatAnimationCue): PhasePlanEntry[] {
   const signature = isSpellCue(cue) ? spellAudioSignature(cue) : null
   if (signature) {
     return signature.steps.map(({ phase, progress }) => {
@@ -749,6 +777,20 @@ function phasePlan(cue: CombatAnimationCue): PhasePlanEntry[] {
     }
     plan.push({ phase: 'contact', progress: strikeImpactProgress(cue) })
     return plan
+  }
+  // Первое прибытие у семейных эффектов. Обратная шкала familyBeat:
+  // .08 и .35 у снаряда, .26 у луча, .52 у портала с точкой ухода.
+  if (isSpellCue(cue) && spellAudioMotif(cue)) {
+    if (cue.kind === 'projectile') return [
+      { phase: 'start', progress: 0, holdUntil: .625 },
+      { phase: 'launch', progress: .134 },
+      { phase: 'contact', progress: .625 },
+    ]
+    if (cue.kind === 'beam') return [{ phase: 'start', progress: 0 }, { phase: 'contact', progress: .453 }]
+    if (cue.kind === 'channel' || cue.kind === 'aura') {
+      const portal = cue.kind === 'channel' && cue.channelType === 'teleport' && cue.from
+      return [{ phase: 'start', progress: 0 }, { phase: 'contact', progress: portal ? .784 : .72 }]
+    }
   }
   if (cue.kind === 'projectile') return [
     { phase: 'start', progress: 0 },
@@ -825,16 +867,21 @@ function scheduleVoiceEnvelope(
   durationMs: number,
   peak = 1,
   truncated = false,
+  offsetMs = 0,
+  attackMs = 0,
 ): void {
   const playableMs = Math.max(1, durationMs)
   const fadeMs = combatAudioFadeMs(playableMs, truncated)
   const fadeAt = now + Math.max(0, playableMs - fadeMs) / 1000
   const stopAt = now + playableMs / 1000
   gain.gain.cancelScheduledValues(now)
-  gain.gain.setValueAtTime(peak, now)
+  if (attackMs > 0) {
+    gain.gain.setValueAtTime(0, now)
+    gain.gain.linearRampToValueAtTime(peak, Math.min(fadeAt, now + attackMs / 1000))
+  } else gain.gain.setValueAtTime(peak, now)
   gain.gain.setValueAtTime(peak, fadeAt)
   gain.gain.linearRampToValueAtTime(0, stopAt)
-  source.start(now)
+  source.start(now, offsetMs / 1000)
   source.stop(stopAt)
 }
 
@@ -1045,6 +1092,7 @@ export function createCombatAudio(options: {
     windowMs: number,
     now: number,
     action = false,
+    attackMs = 0,
   ): { playableMs: number } | null => {
     if (!context || !effectsBus) return null
     const variation = combatAudioVariation(seed, intent)
@@ -1052,7 +1100,10 @@ export function createCombatAudio(options: {
     source.buffer = loaded.buffer
     const rate = setPlaybackRate(source, variation.playbackRate)
     // Скорость меняет и длительность записи: окно фазы считает уже её.
-    const bufferDurationMs = Number(loaded.buffer.duration) * 1000 / rate
+    const durationMs = Number(loaded.buffer.duration) * 1000
+    const trim = SPELL_AUDIO_OFFSET_MS[loaded.choice.clipId] ?? 0
+    const offsetMs = durationMs > trim + 80 ? trim : 0
+    const bufferDurationMs = (durationMs - offsetMs) / rate
     const naturalMs = Number.isFinite(bufferDurationMs) && bufferDurationMs > 0 ? bufferDurationMs : windowMs
     const playableMs = Math.min(windowMs, naturalMs)
     if (playableMs <= 0) return null
@@ -1081,7 +1132,8 @@ export function createCombatAudio(options: {
     try {
       // effectsVolume применяется один раз на effectsBus. Gain голоса — уровень
       // фазы, разброс повтора и ослабление расстояния поверх огибающей.
-      scheduleVoiceEnvelope(gain, source, now, playableMs, Math.max(0, level * variation.gain), naturalMs > windowMs + 1)
+      scheduleVoiceEnvelope(gain, source, now, playableMs, Math.max(0, level * variation.gain), naturalMs > windowMs + 1,
+        offsetMs, Math.max(attackMs, offsetMs ? 8 : 0))
       return { playableMs }
     } catch {
       active.delete(source)
@@ -1114,10 +1166,11 @@ export function createCombatAudio(options: {
     const layerChoices = profile.layerClipIds
       .map((clipId) => ({ clipId, url: clipUrl(runtimeManifest, clipId) }))
       .filter((choice) => choice.url)
-    const [primary, layer] = await Promise.all([
-      loadFirst(ordered),
-      layerChoices.length ? loadFirst(layerChoices) : Promise.resolve(null),
-    ])
+    // Медленная загрузка дополнительного голоса не задерживает саму фазу.
+    // Подложка физического крита, как прежде, стартует точно вместе с ударом.
+    const layerRequest = layerChoices.length ? loadFirst(layerChoices) : null
+    const primary = await loadFirst(ordered)
+    const criticalLayer = !profile.mix && layerRequest ? await layerRequest : null
     if (!allowed() || !isAudible(cue) || !context || !effectsBus || !primary) return false
     const remainingWindowMs = timing
       ? timing.dueAt + timing.windowMs - monotonicNowMs()
@@ -1125,22 +1178,30 @@ export function createCombatAudio(options: {
     if (remainingWindowMs <= 0) return false
     const spatial = combatAudioPhaseSpatial(phase, cueOptions.spatial)
     const now = context.currentTime
+    const mix = profile.mix
+    const mainGain = phaseLevel(profile, primary.choice.clipId)
     const started = startVoice(
       cue.id, primary, `${cue.id}:${phase}:${primary.choice.clipId}`, profile.intent,
-      combatAudioPhaseGain(profile.intent) * spatial.gain, spatial.pan, remainingWindowMs, now,
+      mainGain * spatial.gain, spatial.pan, remainingWindowMs, now,
     )
     if (!started) return false
     lastClipByProfile.set(variantKey, primary.choice.clipId)
-    if (layer && layer.choice.url !== primary.choice.url) {
-      startVoice(
-        cue.id, layer, `${cue.id}:${phase}:layer:${layer.choice.clipId}`, profile.intent,
-        combatAudioDbToGain(CRITICAL_LAYER_LEVEL_DB) * spatial.gain, spatial.pan, started.playableMs, now,
-      )
-    }
     remember(playedKeys, dedupeKey)
-    const duckDepth = combatAudioDuckDepth(profile.intent)
+    const duckDepth = mix?.soft ? 0 : combatAudioDuckDepth(profile.intent)
     if (duckDepth > 0 && options.onDuck) {
       try { options.onDuck({ depth: duckDepth, holdMs: started.playableMs }) } catch {}
+    }
+    const layer = mix && layerRequest ? await layerRequest : criticalLayer
+    if (layer && layer.choice.url !== primary.choice.url && allowed() && isAudible(cue) && context) {
+      const lateMs = (context.currentTime - now) * 1000
+      // Опоздавший акцент воспринимается как второе попадание. Не проигрываем
+      // его после смены фазы, скрытия вкладки или отмены анимации.
+      if (mix && lateMs > 30) return true
+      startVoice(
+        cue.id, layer, `${cue.id}:${phase}:layer:${layer.choice.clipId}`, profile.intent,
+        combatAudioDbToGain(mix?.layerDb ?? CRITICAL_LAYER_LEVEL_DB) * spatial.gain, spatial.pan,
+        mix ? Math.min(mix.tailMs, remainingWindowMs - lateMs) : started.playableMs, context.currentTime, false, mix?.attackMs,
+      )
     }
     return true
   }
@@ -1338,7 +1399,10 @@ export function createCombatAudio(options: {
       const entry = { cueId: cue.id, timers: new Set<CombatAudioTimer>(), pending: 0, cancelled: false }
       const startedAt = monotonicNowMs()
       scheduled.set(id, entry)
-      const plan = phasePlan(cue)
+      const plan = phasePlan(cue, cueOptions.castGesture)
+      // Начинаем загружать записи следующих фаз вместе с подготовкой:
+      // к моменту контакта обе дорожки обычно уже декодированы.
+      if (isSpellCue(cue)) void this.preload([cue])
       for (const [index, { phase, progress }] of plan.entries()) {
         const delayMs = scheduleDelay(cue, progress)
         const windowMs = phaseWindowMs(cue, index, plan)
@@ -1425,6 +1489,9 @@ export function createCombatAudio(options: {
         for (const { phase } of phasePlan(cue)) {
           const profile = combatAudioProfile(cue, phase, runtimeManifest)
           if (profile.candidates.length) profiles.set(`${profile.key}:${profile.soundPhase}`, profile)
+          for (const url of profile.layerUrls) {
+            profiles.set(url, { key: profile.key, url, candidates: [url], clipIds: profile.layerClipIds })
+          }
         }
       }
       await Promise.all([...profiles.values()].slice(0, preloadLimit).map((profile) => loadProfile(profile).then(() => undefined)))
