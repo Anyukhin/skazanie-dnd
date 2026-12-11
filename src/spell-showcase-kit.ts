@@ -72,6 +72,8 @@ export function resources() {
     material: <T extends THREE.Material>(value: T) => { materials.add(value); return value },
     dispose(group: THREE.Group) {
       group.removeFromParent()
+      // Матрицы и цвета экземпляров принадлежат самому InstancedMesh.
+      group.traverse((child) => { if (child instanceof THREE.InstancedMesh) child.dispose() })
       geometries.forEach((geometry) => geometry.dispose())
       materials.forEach((entry) => entry.dispose())
     },

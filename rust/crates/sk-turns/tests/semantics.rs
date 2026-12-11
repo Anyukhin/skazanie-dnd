@@ -171,6 +171,98 @@ fn initialize(journal: &EventStore, campaign: &str, state: Value) {
     journal.initialize_campaign(InitializeRequest::new(campaign, state)).expect("кампания");
 }
 
+#[test]
+fn legendary_action_requires_another_actors_completed_turn() {
+    let mut state = fixture();
+    state["enemies"][0]["legendary"] = json!({"uses": 3, "actions": [{"id":"tail", "range_feet":15, "damage_expression":"1d6"}]});
+    let command = json!({"command_type":"UseLegendaryAction", "actor_id":"wolf", "target_id":"hero", "legendary_action_id":"tail"});
+    let context = sk_rules::context::Context::from_json(&json!({"isNpcScheduler":true}));
+    let check = |state: &Value, expected: bool| {
+        let plan = sk_turns::npc_turn_scheduler::plan_legendary_action(state, "wolf").expect("план");
+        let result = sk_rules::combat::monsters::validate_legendary_action_command(&command, state, &context);
+        assert_eq!(plan.is_some(), expected, "план при {:?}", state["battleLog"]);
+        assert_eq!(result.is_ok(), expected, "проверка команды: {result:?}");
+    };
+    state["mechanics"]["combat"]["combat_instance_id"] = json!("combat:boss");
+    // В начале боя первым ходит герой. Конец хода из прошлого боя не подходит.
+    state["battleLog"] = json!([{"type":"turn-end","actorId":"hero"},{"type":"combat-start","round":1}]);
+    check(&state, false);
+    // Босс выиграл инициативу и пропустил ход из-за внезапности.
+    state["mechanics"]["combat"]["initiative"] = json!([{"actor_id":"wolf"},{"actor_id":"hero"}]);
+    state["mechanics"]["combat"]["active_index"] = json!(1);
+    state["battleLog"].as_array_mut().unwrap().push(json!({"type":"turn-end","actorId":"wolf","round":1}));
+    check(&state, false);
+    // При смене раунда ход завершил другой участник, хотя текущий индекс равен нулю.
+    state["mechanics"]["combat"]["initiative"] = json!([{"actor_id":"hero"},{"actor_id":"wolf"},{"actor_id":"ally"}]);
+    state["mechanics"]["combat"]["active_index"] = json!(0);
+    state["mechanics"]["combat"]["round"] = json!(2);
+    state["battleLog"].as_array_mut().unwrap().push(json!({"type":"turn-end","actorId":"ally","round":1}));
+    check(&state, true);
+    state["mechanics"]["conditions"]["wolf"] = json!([{"id":"legendary-action-used:1:r2i0"}]);
+    check(&state, false);
+    state["battleLog"] = json!([]);
+    check(&state, false);
+    state["mechanics"]["conditions"]["wolf"] = json!([]);
+    check(&state, false);
+    // У старого снимка без границ ходов остаётся только маркер траты.
+    state["mechanics"]["combat"]["combat_instance_id"] = Value::Null;
+    check(&state, true);
+    state["mechanics"]["conditions"]["wolf"] = json!([{"id":"legendary-action-used:1:r2i0"}]);
+    check(&state, false);
+}
+
+#[test]
+fn legendary_attack_needs_a_clear_path_between_footprints() {
+    let mut state = fixture();
+    state["enemies"][0]["legendary"] = json!({"uses": 3, "actions": [{"id":"tail", "range_feet":15, "damage_expression":"1d6"}]});
+    state["mechanics"]["combat"]["round"] = json!(2);
+    state["battleLog"] = json!([{"type":"turn-end","actorId":"ally","round":1}]);
+    let command = json!({"command_type":"UseLegendaryAction", "actor_id":"wolf", "target_id":"hero", "legendary_action_id":"tail"});
+    let context = json!({"isNpcScheduler":true, "serverAuthoritativeCombat":true, "allowedActorIds":["wolf"]});
+    let engine = bounded();
+    let resolve = |state: &Value| engine.resolve_plan(std::slice::from_ref(&command), state, &context);
+    let plan = |state: &Value| sk_turns::npc_turn_scheduler::plan_legendary_action(state, "wolf").expect("план");
+    let trajectory = |state: &Value| {
+        assert!(plan(state).is_some());
+        let result = resolve(state).expect("свободная траектория");
+        let events = result["events"].as_array().unwrap();
+        events.iter().find(|e| e["event_type"] == "AttackResolved").unwrap()["payload"]["trajectory"].clone()
+    };
+    assert_eq!(trajectory(&state)[0], json!({"x":3,"y":1}));
+    // Угол стены закрывает линию от опорной клетки, но не от края крупного существа.
+    state["scene"]["cells"][11]["type"] = json!("wall");
+    assert!(plan(&state).is_none());
+    assert_eq!(resolve(&state).unwrap_err().code(), Some("TRAJECTORY_BLOCKED"));
+    state["enemies"][0]["footprint"] = json!({"version":1,"size":2});
+    let path = trajectory(&state);
+    assert_eq!(path[0], json!({"x":3,"y":2}));
+    assert!(!path.as_array().unwrap().contains(&json!({"x":2,"y":1})));
+    state["scene"]["cells"][20]["type"] = json!("wall");
+    assert!(plan(&state).is_none());
+    assert_eq!(resolve(&state).unwrap_err().code(), Some("TRAJECTORY_BLOCKED"));
+}
+
+#[test]
+fn legendary_area_does_not_hit_a_second_target_behind_a_wall() {
+    let mut state = fixture();
+    state["enemies"][0]["legendary"] = json!({"uses": 3, "actions": [{"id":"wings", "kind":"save", "save_dc":20, "radius_feet":15, "damage_expression":"1d6"}]});
+    state["mechanics"]["combat"]["round"] = json!(2);
+    state["battleLog"] = json!([{"type":"turn-end","actorId":"ally","round":1}]);
+    state["players"].as_array_mut().unwrap().push(json!({"id":"ally","hp":30,"maxHp":30,"x":4,"y":1}));
+    state["partyMemberIds"] = json!(["hero","ally"]);
+    state["mechanics"]["positions"]["ally"] = json!({"x":4,"y":1});
+    let command = json!({"command_type":"UseLegendaryAction", "actor_id":"wolf", "target_id":"ally", "legendary_action_id":"wings"});
+    let context = json!({"isNpcScheduler":true, "serverAuthoritativeCombat":true, "allowedActorIds":["wolf"]});
+    let hits = |state: &Value| {
+        let result = bounded().resolve_plan(std::slice::from_ref(&command), state, &context).expect("взмах крыльями");
+        result["events"].as_array().unwrap().iter().filter(|e| e["event_type"] == "DamageApplied").map(|e| e["target_ids"][0].clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(hits(&state), ["hero", "ally"]);
+    state["scene"]["cells"][11]["type"] = json!("wall");
+    assert_eq!(hits(&state), ["ally"]);
+    assert!(sk_turns::npc_turn_scheduler::plan_legendary_action(&state, "wolf").expect("план").is_none());
+}
+
 fn run<'a>(campaign: &'a str, journal: &'a dyn NpcTurnJournal, engine: &'a dyn NpcRulesEngine, controller: Option<&'a dyn NpcController>) -> SchedulerOptions<'a> {
     let mut options = SchedulerOptions::new(campaign, journal, engine);
     options.npc_controller = controller;

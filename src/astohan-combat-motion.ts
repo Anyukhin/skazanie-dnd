@@ -4,6 +4,19 @@ const CAST_GESTURE_SHARE = .2
 const CAST_GESTURE_MS = 120
 const clampProgress = (progress: number) => Math.max(0, Math.min(1, progress || 0))
 
+/** Доля такта до появления эффекта. Общая для позы 3D и звука. */
+export function combatCastGestureShare(cue: SpellAnimationCue, reduced = cue.motion === 'reduced') {
+  // Область существа, пассивная аура и отголосок Громового шага
+  // используют те же эффекты, но у них нет собственного жеста.
+  if (reduced || !cue.spellId || cue.spellId === 'monster-area'
+    || (cue.kind === 'aura' && (cue.auraType === 'concentration' || !cue.active || cue.spellId === 'paladin-aura-of-protection'))
+    || (cue.kind === 'burst' && cue.presentationPhase === 'departure')
+    || (cue.kind === 'channel' && cue.channelType === 'teleport' && cue.presentationPhase === 'arrival' && !cue.from)) {
+    return 0
+  }
+  return Math.min(CAST_GESTURE_SHARE, CAST_GESTURE_MS / Math.max(1, cue.durationMs))
+}
+
 /** Жест занимает начало уже отведённого такта. Остаток проходит полный цикл эффекта. */
 export function combatCastFrame(
   cue: SpellAnimationCue,
@@ -11,15 +24,7 @@ export function combatCastFrame(
   reduced = cue.motion === 'reduced',
 ): { poseProgress: number | null; effectProgress: number | null } {
   const frame = clampProgress(progress)
-  // Область существа, пассивная аура и отголосок Громового шага
-  // используют те же эффекты, но у них нет собственного жеста.
-  if (reduced || !cue.spellId || cue.spellId === 'monster-area'
-    || (cue.kind === 'aura' && (cue.auraType === 'concentration' || !cue.active || cue.spellId === 'paladin-aura-of-protection'))
-    || (cue.kind === 'burst' && cue.presentationPhase === 'departure')
-    || (cue.kind === 'channel' && cue.channelType === 'teleport' && cue.presentationPhase === 'arrival' && !cue.from)) {
-    return { poseProgress: null, effectProgress: frame }
-  }
-  const gesture = Math.min(CAST_GESTURE_SHARE, CAST_GESTURE_MS / Math.max(1, cue.durationMs))
+  const gesture = combatCastGestureShare(cue, reduced)
   return frame < gesture
     ? { poseProgress: frame / gesture, effectProgress: null }
     : { poseProgress: null, effectProgress: (frame - gesture) / (1 - gesture) }

@@ -105,6 +105,7 @@ export function loadPresentationRuntime(root = REPOSITORY_ROOT) {
     'src/combat-audio.ts',
     'src/combat-animation.ts',
     'src/spell-effects.ts',
+    'src/spell-families.ts',
     'src/area-geometry.ts',
     'src/tactical-map-client.ts',
     'src/board-render.ts',
@@ -129,6 +130,7 @@ export function loadPresentationRuntime(root = REPOSITORY_ROOT) {
   }
   return {
     spell: import(pathToFileURL(join(tempRoot, 'src', 'spell-effects.mjs')).href),
+    families: import(pathToFileURL(join(tempRoot, 'src', 'spell-families.mjs')).href),
     animation: import(pathToFileURL(join(tempRoot, 'src', 'combat-animation.mjs')).href),
     audio: import(pathToFileURL(join(tempRoot, 'src', 'combat-audio.mjs')).href),
     spellAudio: import(pathToFileURL(join(tempRoot, 'src', 'spell-audio.mjs')).href),
@@ -259,8 +261,11 @@ function validateAudioManifest(manifest, root, planEntries, issues) {
       }))
       continue
     }
-    for (const clipId of plan.clipIds) {
+    for (const clipId of [...plan.clipIds, ...(plan.layerClipIds ?? [])]) {
       if (!clips.has(clipId)) clips.set(clipId, auditClip(manifest, clipId, root, issues))
+    }
+    if (plan.layerClipIds?.length && !plan.layerUrls?.length) {
+      issues.push(issue('audio.layer-url-empty', `У второго звука ${plan.profileKey}/${plan.phase} нет файла`, { cueId: plan.cueId, phase: plan.phase }))
     }
     if (!plan.urls.length) issues.push(issue('audio.plan-url-empty', `Для ${plan.profileKey}/${plan.phase} resolver не получил URL`, { cueId: plan.cueId, phase: plan.phase }))
   }
@@ -480,7 +485,7 @@ async function auditCombatPresentation(options = {}) {
     ? { spell: Promise.resolve(options.runtime.spell), animation: Promise.resolve(options.runtime.animation), audio: Promise.resolve(options.runtime.audio), spellAudio: Promise.resolve(options.runtime.spellAudio ?? null), cleanup: () => {} }
     : loadPresentationRuntime(root)
   try {
-    const [spell, animation, audio, spellAudio] = await Promise.all([runtimeBundle.spell, runtimeBundle.animation, runtimeBundle.audio, runtimeBundle.spellAudio])
+    const [spell, animation, audio, spellAudio, families] = await Promise.all([runtimeBundle.spell, runtimeBundle.animation, runtimeBundle.audio, runtimeBundle.spellAudio, runtimeBundle.families ?? options.runtime?.families])
     const catalogPayload = readJson(join(root, 'data', 'dndsu-spells-0-6.json'))
     const mechanicsPayload = readJson(join(root, 'data', 'dndsu-spell-mechanics-overrides.json'))
     const mechanicsOverrides = mechanicsPayload?.spells && typeof mechanicsPayload.spells === 'object' ? mechanicsPayload.spells : {}
@@ -538,13 +543,21 @@ async function auditCombatPresentation(options = {}) {
         ? new Set([expectedProfileKey, `${expectedProfileKey}:${cue.kind}`, ...(spellAudio?.spellAudioSignature(cue) ? [spellAudio.spellAudioProfileKey(id)] : [])])
         : null
       if (allowedProfileKeys && plan.some((entry) => !allowedProfileKeys.has(entry.profileKey))) issues.push(issue('audio.sound-family-mismatch', `Resolver использует не soundFamily профиля для ${id}`, { spellId: id, expectedProfileKey, actual: [...new Set(plan.map((entry) => entry.profileKey))] }))
+      const family = cue && families?.spellFamilyOf(cue)
       return {
         id,
         level: catalogSpell.level,
+        ...(family ? { rendering: { form: family.form, element: family.element, matter: family.matter, motif: family.motif } } : {}),
         mechanicsSupport: visual?.mechanicsSupport,
         visualProfile: { family: profile.family, familyNote: profile.familyNote, soundFamily: profile.soundFamily, visualVariant: profile.visualVariant, kind: profile.kind, areaShape: profile.areaShape, areaOrigin: profile.areaOrigin, areaSideFeet: profile.areaSideFeet, sizeFeet: profile.sizeFeet, radiusFeet: profile.radiusFeet, projectileCount: profile.projectileCount, chain: profile.chain, requiresWeaponAttack: profile.requiresWeaponAttack, spreadsAroundCorners: profile.spreadsAroundCorners },
         cue: cue ? { kind: cue.kind, durationMs: cue.durationMs, renderFamily: profile.family } : null,
-        sound: { profileKey: expectedProfileKey, ownProfile: plan.some((entry) => entry.profileKey.startsWith('spell-id:')), intentionalSilence, phases: plan.map((entry) => ({ phase: entry.phase, atMs: entry.atMs, clipIds: entry.clipIds, urls: entry.urls })) },
+        sound: {
+          profileKey: expectedProfileKey,
+          ownProfile: plan.some((entry) => entry.profileKey.startsWith('spell-id:')),
+          intentionalSilence,
+          phases: plan.map(({ phase, atMs, clipIds, urls, layerClipIds = [], layerUrls = [] }) =>
+            ({ phase, atMs, clipIds, urls, layerClipIds, layerUrls })),
+        },
       }
     })
 
@@ -643,7 +656,7 @@ async function auditCombatPresentation(options = {}) {
     for (const row of spellRows) {
       const { familyNote, soundFamily, ...visual } = row.visualProfile
       const palette = spell.spellEffectPalette(row.id)
-      const signature = JSON.stringify({ ...visual, primary: palette.primary, secondary: palette.secondary, fill: palette.fill, behavior: palette.behavior, cue: row.cue })
+      const signature = JSON.stringify({ ...visual, rendering: row.rendering, primary: palette.primary, secondary: palette.secondary, fill: palette.fill, behavior: palette.behavior, cue: row.cue })
       if (!visualGroups.has(signature)) visualGroups.set(signature, [])
       visualGroups.get(signature).push(row.id)
     }

@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+  <title>Сказание · Атлас заклинаний</title>
+  <!--license-->
+  <!--style-->
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="play" viewBox="0 0 24 24"><path d="M5 3 21 12 5 21Z" fill="currentColor"/></symbol>
+    <symbol id="stop" viewBox="0 0 24 24"><path d="M4 4h16v16H4Z" fill="currentColor"/></symbol>
+    <symbol id="voice" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3z M16 8q4 4 0 8 M19 4q8 8 0 16"/></symbol>
+    <symbol id="search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
+    <symbol id="mark" viewBox="0 0 48 48"><path d="m24 2 17 26-17 17L7 28Z M24 2v43 M5 18l19 13 19-13 M7 28h34 M16 15l8 6 8-6"/><circle cx="24" cy="24" r="19"/></symbol>
+  </svg>
+  <header>
+    <svg class="mark"><use href="#mark"/></svg>
+    <h1>Сказание <span>Атлас заклинаний</span></h1>
+    <div class="switch" aria-label="Вид арены" role="group">
+      <button id="flat" aria-pressed="true">2D</button>
+      <button id="volume" aria-pressed="false">3D</button>
+    </div>
+  </header>
+  <main>
+    <aside>
+      <div class="lookup"><svg><use href="#search"/></svg><input type="search" id="query" placeholder="Поиск заклинания" aria-label="Название или идентификатор заклинания"></div>
+      <div class="filters">
+        <select id="circle" aria-label="Круг заклинания"><option value="">Все круги</option><option value="0">Заговоры</option></select>
+        <span id="count"></span>
+      </div>
+      <nav id="list" aria-label="Каталог заклинаний"></nav>
+    </aside>
+    <section>
+      <div class="title">
+        <div><h2 id="name"></h2><p id="meta"></p></div>
+        <div class="steps"><button id="zoom" aria-pressed="false">Крупно</button><button aria-label="Предыдущее заклинание" id="back">‹</button><button aria-label="Следующее заклинание" id="next">›</button></div>
+      </div>
+      <div id="stages">
+        <template id="stage">
+          <article>
+            <div class="bar"><h3></h3><button class="listen"><svg><use href="#voice"/></svg>Слушать</button></div>
+            <canvas width="840" height="600"></canvas>
+            <div class="score"><strong></strong><span></span></div>
+            <div class="phases"></div>
+          </article>
+        </template>
+      </div>
+      <label class="scrub">Кадр <input id="frame" type="range" min="0" max="1000" value="560"><output id="percent" for="frame"></output></label>
+      <div class="controls">
+        <button id="compare"><svg><use href="#play"/></svg><span>Сравнить по очереди</span></button>
+        <button id="mute" aria-label="Выключить звук" aria-pressed="false"><svg><use href="#voice"/></svg></button>
+        <input type="range" id="gain" min="0" max="100" value="25" aria-label="Громкость звука">
+      </div>
+      <p id="hint">Обе версии идут синхронно. При сравнении сначала звучит «До», затем «После».</p>
+      <p role="status" id="message"></p>
+      <footer>
+        <p>«Только показ» означает, что в D&D 2014 движок блокирует применение. Для «Частично» он исполняет поддержанную часть правила.</p>
+        <details><summary>О сравнении и звуке</summary>
+          <p>«До» — версия <!--base-->. «После» — клиент на момент сборки атласа. Обе версии получают события своей лаборатории. На общей тестовой арене показаны эффекты в полной детализации. Особо большие области ограничены полем. Объёмный вид использует Three.js и встроенные фигурки игры.</p>
+          <p>Ползунок показывает долю времени более длинной анимации. Нажмите на фазу звука под ареной, чтобы увидеть кадр её начала. Знак ×2 означает, что одновременно звучат две записи. Перемотка останавливает звук.</p>
+          <p>Кнопка «Крупно» приближает место действия. В этом режиме начало полёта снаряда может оказаться за кадром. Кнопки «Слушать» запускают обе анимации со звуком выбранной версии.</p>
+          <p>Записи из игры нарезаны, сведены и перекодированы в Ogg. JC Sounds, Fantasy SFX Pack Vol 1 (CC BY 4.0, https://creativecommons.org/licenses/by/4.0/). Источник — https://opengameart.org/content/jc-sounds-fantasy-sfx-pack-vol-1.</p>
+          <p>Другие записи (CC0) предоставили Kenney, Spring Spring, qubodup, Almitory и remaxim. Названия заклинаний взяты из каталога dnd.su.</p>
+        </details>
+      </footer>
+    </section>
+  </main>
+  <!--script-->
+</body>
+</html>

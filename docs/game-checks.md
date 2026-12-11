@@ -19,6 +19,7 @@
 | Владелец выбирает редакцию до первого игрового события. После начала игры она закреплена | `sk-ruleset/tests/campaign_ruleset.rs` | `ruleset-selection-api` |
 | Новый герой требует выборов первого уровня, для 2014 — `phbCreation`. Импортом нельзя перезаписать готового героя | `sk-character/tests/character_lifecycle.rs`, `sk-heroes/tests/character_creation_phb.rs` | `heroes-api` |
 | `MechanicsSupport` допускает к исполнению только `verified` и `partial`. Сохраняй причины отказа | `sk-rules/tests/executable.rs` | — |
+| Легендарное действие возможно после чужого хода. Цель и каждого участника в области проверяй на перекрытие стены с учётом размера фигур | `sk-turns/tests/semantics.rs`, `sk-turns/tests/n1.rs` | — |
 | Кости бросает сервер. Бросок применяется один раз к своей проверке. После сорванного коммита резерв освобождается | `sk-dice`, `sk-infra/tests/roll_registry.rs`, `sk-rules/tests/dice_pause.rs` | `roll-binding`, `roll-reservation-api` |
 | Оставшиеся вещи погибшего NPC переходят в контейнер в том же коммите. `LootContainer` переносит весь выбранный набор или ничего. Два игрока не получают один предмет дважды | `sk-director/tests/loot_containers.rs`, `sk-director/tests/loot_containers_rules.rs` | `loot-containers-api` |
 
@@ -107,6 +108,7 @@ Rust](../rust/AGENTS.md) §4. Для рабочего тома действуе�
 | NPC знает своё, публичное, увиденное и секреты, хранителем которых назначен. Сервер отсеивает повторы. Отказ оставляет зацепку | `sk-social/tests/npc_social_behaviour.rs`, `sk-agents/tests/a4_semantics.rs` | `gm-fallback-api` |
 | Речь без модели из `data/npc-voices-v1.json` сохраняет набор открытых фактов и видимость. Только сервер включает `with_living_voice`. Рассказчик не подменяет исход названием навыка или числом броска | `sk-agents/tests/living_voice.rs` | `npc-voices-api` |
 | Различай реплику NPC, вопрос ведущему, обещание со сроком и действие. Проверяй расход и журнал событий, в том числе после перезапуска | — | `npc-dialogue-speech-api`, `question-answers-api`, `promises-api`, `social-outcomes-api` |
+| Вступление и полные цитаты берутся из видимой памяти. Вопрос о дороге не начинает переход, явно названное направление передаётся на голосование | `sk-agents` модуль `question_answers`, `sk-orchestrator` модуль `request_reading`, `test/eval-lore-trace.test.mjs` | `inquiry-proposal-recall-api`, `travel-phrases-api` |
 | Новые факты, убеждения и слухи учитывают вид записи и подлежащего в онтологии. Replay старых событий не зависит от актуального словаря | `sk-memory/tests/world_ontology_write.rs`, `sk-society/tests/world_ontology.rs` | `world-data-flow-api` |
 | Авторская реплика и осмотр улики доступны без модели. Свободный ввод соблюдает те же ограничения знания, видимости и расстояния | — | `authored-dialogue-narrate-api`, `astohan-scene-clues-api` |
 | Сценарий следует узлам. Финал в логове учитывает исход боя. Договор возможен до и во время боя с учётом голосования группы. Развязка сохраняется | `sk-scenario/tests/campaign_scenario.rs`, `sk-rules/tests/scenario_ending_replay.rs` | `scenario-treaty-completion-api` |

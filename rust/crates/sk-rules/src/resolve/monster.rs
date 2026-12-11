@@ -19,7 +19,7 @@ use crate::core::{ability_modifier, command_with, command_with_rules, event_from
 use crate::pause::{Fault, Flow};
 use crate::preview_attack::{condition_id_values, preview_monster_action};
 use crate::replay::apply_game_event;
-use crate::tactical_geometry::{actor_point, line_cells, point_json, points_json};
+use crate::tactical_geometry::{actor_point, point_json, points_json, Scene};
 
 fn at<'a>(value: Option<&'a Value>, key: &str) -> Option<&'a Value> {
     value.and_then(|value| value.as_object()).and_then(|map| map.get(key))
@@ -149,6 +149,7 @@ pub fn use_legendary_action(r: &mut Resolve<'_>) -> Flow {
     let toward = if action.area_shape == "cone" { actor_point(&state, &target_id) } else { centre };
     let radius = action.radius_feet as f64;
     let actor_is_enemy = game::is_enemy_actor(&state, &actor_id);
+    let scene = Scene::new(&state);
     let caught: Vec<Value> = if action.kind != "save" {
         Vec::new()
     } else if action.radius_feet > 0 {
@@ -161,10 +162,11 @@ pub fn use_legendary_action(r: &mut Resolve<'_>) -> Flow {
                 if !game::is_living_actor(candidate) || game::is_enemy_actor(&state, &candidate_id) == actor_is_enemy {
                     return false;
                 }
+                if crate::combat::monsters::legendary_trajectory(&scene, &actor_id, &candidate_id).is_none() {
+                    return false;
+                }
                 if action.area_shape == "cone" {
-                    return toward.is_some()
-                        && crate::geometry::forced::has_clear_actor_trajectory(&state, &actor_id, &candidate_id, Some(centre), Some(at_point), false)
-                        && crate::areas::shape::actor_in_area(&state, &candidate_id, Some(at_point), toward, radius, "cone", Some(&actor_id), Some(centre));
+                    return toward.is_some() && crate::areas::shape::actor_in_area(&state, &candidate_id, Some(at_point), toward, radius, "cone", Some(&actor_id), Some(centre));
                 }
                 // Неизвестное расстояние — цель не в области (как у `MakeAttack`).
                 sk_geometry::actor_footprint::footprint_distance_feet(Some(candidate), actor, Some(&point_json(at_point)), Some(&point_json(centre))).is_some_and(|distance| distance <= radius)
@@ -220,8 +222,8 @@ pub fn use_legendary_action(r: &mut Resolve<'_>) -> Flow {
     let visibility = r.visibility();
     let target_targets = targets(&target_id);
     if action.kind == "attack" {
-        let attacker_at = actor_point(&state, &actor_id);
-        let target_at = actor_point(&state, &target_id);
+        let trajectory = crate::combat::monsters::legendary_trajectory(&scene, &actor_id, &target_id)
+            .ok_or_else(|| crate::pause::rule::<crate::pause::Halt>("Траекторию перекрывает стена или граница карты", "TRAJECTORY_BLOCKED"))?;
         let mut options = Map::new();
         options.insert("modifier".into(), js::num(action.attack_modifier));
         options.insert("purpose".into(), Value::String(format!("legendary_attack:{}", action.id)));
@@ -236,14 +238,6 @@ pub fn use_legendary_action(r: &mut Resolve<'_>) -> Flow {
         let critical = kept == 20.0;
         let hit = critical || (kept != 1.0 && js::number(roll.get("total")) >= armor_class);
         // Имя легендарного действия — не публичное `action_name`: облик неизвестен.
-        let trajectory = match (attacker_at, target_at) {
-            (Some(from), Some(to)) => {
-                let mut cells = vec![from];
-                cells.extend(line_cells(from, to));
-                points_json(&cells)
-            }
-            _ => json!([]),
-        };
         let body = spread(
             &roll,
             vec![
@@ -252,7 +246,7 @@ pub fn use_legendary_action(r: &mut Resolve<'_>) -> Flow {
                 ("hit", json!(hit)),
                 ("critical", json!(critical)),
                 ("legendary_action_id", Value::String(action.id.clone())),
-                ("trajectory", trajectory),
+                ("trajectory", points_json(&trajectory)),
                 ("attack_visual", sk_scene_base::actor_appearance::attack_visual_for(None)),
             ],
         );

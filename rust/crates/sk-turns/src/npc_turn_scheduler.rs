@@ -33,6 +33,7 @@ use sk_geometry::actor_footprint::{footprint_distance_feet, footprint_size_for};
 use sk_geometry::Point;
 use sk_rules::areas::shape::spell_targets_at;
 use sk_rules::combat::turn::initiative_group_ids;
+use sk_rules::combat::monsters::{legendary_after_other_turn, legendary_trajectory};
 use sk_rules::combat::weapons::attack_profile_for;
 use sk_rules::constants::NPC_NO_TARGET_SKIP;
 use sk_rules::context::Context;
@@ -1732,7 +1733,7 @@ pub fn plan_legendary_action_normalized(state: &NormalizedState, boss_id: &str) 
         return Ok(None);
     }
     let active = at_index(list(get(combat, "initiative")), number(get(combat, "active_index")));
-    if js::s(get(active, "actor_id")) == boss_id {
+    if js::s(get(active, "actor_id")) == boss_id || !legendary_after_other_turn(&state, boss_id) {
         return Ok(None);
     }
     let conditions = condition_ids(&state, boss_id);
@@ -1743,10 +1744,12 @@ pub fn plan_legendary_action_normalized(state: &NormalizedState, boss_id: &str) 
     let remaining = profile.uses as f64 - legendary_uses_spent(conditions.iter()) as f64;
     let from = actor_point(&state, boss_id);
     let Some(from) = from.filter(|_| remaining > 0.0) else { return Ok(None) };
+    let scene = sk_rules::tactical_geometry::Scene::new(&state);
     let targets: Vec<LegendaryTarget> = living_party(&state)
         .into_iter()
         .filter_map(|hero| actor_point(&state, &id_of(hero)).map(|at| (id_of(hero), at)))
         .map(|(id, at)| LegendaryTarget { distance_feet: distance_between(&state, boss_id, &id, Some(from), Some(at)), id })
+        .filter(|target| legendary_trajectory(&scene, boss_id, &target.id).is_some())
         .collect();
     let chosen = choose_legendary_action(Some(boss), remaining, &targets, |marker| conditions.contains(marker));
     Ok(chosen.map(|chosen| json!({ "command_type": "UseLegendaryAction", "actor_id": boss_id, "legendary_action_id": chosen.action.id, "target_id": chosen.target_id })))

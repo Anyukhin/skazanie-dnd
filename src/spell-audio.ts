@@ -16,6 +16,7 @@
 
 import type { SpellAnimationCue } from './combat-animation'
 import { spellIdFromEffect } from './spell-effects'
+import { spellMotif, type SpellMotif } from './spell-motifs'
 
 /** Фаза боевого звука: подготовка, полёт, удар, остаток. */
 export type SpellAudioPhase = 'start' | 'launch' | 'contact' | 'complete'
@@ -197,4 +198,146 @@ export function spellAudioSignature(cue: SpellAnimationCue): SpellAudioSignature
   if (!signature || signature.kind !== cue.kind) return null
   if (cue.kind === 'aura' && cue.active === false) return null
   return signature
+}
+
+// У записей с длинным вступлением окно подготовки иногда кончалось ещё
+// до первой слышимой ноты. Время в исходной записи, до разброса скорости.
+export const SPELL_AUDIO_OFFSET_MS: Readonly<Record<string, number>> = {
+  'spell-flame-cast': 470, 'spell-flame-launch': 125, 'spell-flame-impact': 75,
+  'spell-electric-cast': 150, 'spell-frost-cast': 215,
+  'spell-healing-cast': 675, 'spell-healing-impact': 815,
+  'spell-ward-cast': 255, 'spell-ward-impact': 275,
+  'spell-necrotic-impact': 130, 'spell-summon-impact': 840, 'spell-water-impact': 365,
+  'sig-flame-strike-crown': 135, 'sig-ice-storm-gather': 180, 'sig-call-lightning-rumble': 100,
+}
+
+// На коротком отрезке после обрезки у грома, земли и психического импульса
+// заметно больше энергии, чем у остальных записей. Оставляем запас для слоя.
+export const SPELL_AUDIO_TRIM_DB: Readonly<Record<string, number>> = {
+  'spell-earth-impact': -5, 'spell-psychic-impact': -6, 'spell-thunder-impact': -5,
+  'spell-thunder-cast': -4, 'spell-wind-impact': -3, 'spell-force-impact': -3,
+}
+
+/** Уход ауры и знак концентрации сохраняют профиль события.
+ * Фазы образцовых эффектов и их собственные записи тоже остаются вместе. */
+export function spellAudioMotif(cue: SpellAnimationCue) {
+  if (cue.kind === 'aura' && (!cue.active || cue.auraType === 'concentration')) return
+  const id = spellIdFromEffect(cue.spellId)
+  if (!SPELL_AUDIO_SIGNATURES[id]) return spellMotif(id)
+}
+
+// Второй голос подготовки повторяет движение у рук. У телесных школ слышно
+// натяжение, скольжение, воздух. У чар разума — струна, стекло, перелив.
+const MOTION: Record<SpellMotif['movement'], readonly [string, string]> = {
+  bloom: ['spell-flight-cast', 'spell-light-cast'],
+  gather: ['attack-net-cloth', 'spell-enchantment-cast'],
+  orbit: ['spell-environment-cast', 'spell-illusion-cast'],
+  rise: ['spell-wind-cast', 'spell-restoration-cast'],
+  fall: ['spell-flight-impact', 'spell-invisibility-cast'],
+  surge: ['attack-throw-launch', 'spell-psychic-launch'],
+  pulse: ['spell-force-cast', 'spell-divination-impact'],
+  split: ['attack-bow-launch', 'spell-invisibility-impact'],
+}
+
+// Малая деталь, группа и целый венец. Здесь нет числа целей или бросков:
+// пучок осколков звучит россыпью льда, пара крыльев — одним взмахом.
+const TEXTURE: Record<SpellMotif['shape'], readonly [string, string, string]> = {
+  petal: ['spell-restoration-cast', 'spell-light-cast', 'spell-healing-impact'],
+  feather: ['attack-net-cloth', 'spell-flight-cast', 'spell-flight-impact'],
+  vine: ['attack-bow-draw', 'spell-environment-cast', 'spell-control-impact'],
+  wave: ['spell-communication-impact', 'spell-water-cast', 'spell-wind-impact'],
+  shard: ['attack-sword-impact', 'spell-frost-impact', 'spell-frost-burst'],
+  ember: ['spell-flame-launch', 'spell-flame-impact', 'spell-flame-cast'],
+  rune: ['spell-enchantment-cast', 'spell-divination-cast', 'spell-radiant-cast'],
+  eye: ['spell-divination-impact', 'spell-illusion-cast', 'spell-light-impact'],
+  prism: ['spell-light-cast', 'spell-transmutation-cast', 'spell-ward-impact'],
+  veil: ['spell-invisibility-impact', 'spell-illusion-impact', 'spell-invisibility-cast'],
+  fang: ['attack-thrust-launch', 'spell-necrotic-launch', 'spell-necrotic-impact'],
+  star: ['spell-radiant-launch', 'spell-radiant-cast', 'spell-radiant-impact'],
+  wing: ['spell-flight-cast', 'spell-flight-impact', 'spell-wind-cast'],
+  gate: ['spell-force-cast', 'spell-teleport-in', 'spell-teleport-out'],
+  chain: ['attack-bow-draw', 'spell-control-impact', 'attack-sword-impact'],
+  spiral: ['spell-illusion-cast', 'spell-psychic-launch', 'spell-wind-cast'],
+}
+
+// Один рисунок у разных предметов требует разного материала. Например,
+// волны звука у голоса, у колокола и у воды не должны одинаково плескаться.
+// Замещаем второй голос, не прибавляя третий.
+const ACCENTS: Readonly<Record<string, string>> = {
+  // Голос, раскат, звон.
+  'vicious-mockery': 'spell-psychic-launch', 'dissonant-whispers': 'spell-illusion-impact',
+  'toll-the-dead': 'spell-radiant-cast', 'thunderous-smite': 'spell-force-burst',
+  'motivational-speech': 'spell-radiant-impact', thaumaturgy: 'spell-thunder-cast',
+  knock: 'spell-control-impact', 'mass-suggestion': 'spell-communication-cast',
+  'rary-s-telepathic-bond': 'spell-enchantment-cast',
+  // У огня на земле важнее горение, у дыхания — напор воздуха,
+  // у движущейся сферы — раскат. В центре круга портала остаётся звон.
+  'create-bonfire': 'spell-flame-cast', 'dragon-s-breath': 'spell-wind-impact',
+  'flaming-sphere': 'spell-earth-cast', 'aganazzar-s-scorcher': 'spell-flame-launch',
+  'teleportation-circle': 'spell-radiant-cast', scatter: 'spell-force-launch',
+  'word-of-recall': 'spell-communication-impact',
+  // След на земле, взмах, завихрение воздуха.
+  longstrider: 'spell-environment-cast', 'zephyr-strike': 'spell-wind-impact',
+  'otto-s-irresistible-dance': 'spell-mobility-cast',
+  'kinetic-jaunt': 'spell-teleport-out', haste: 'spell-force-launch',
+  'feather-fall': 'attack-net-cloth', levitate: 'spell-ward-cast',
+  'warding-wind': 'spell-ward-impact', 'storm-sphere': 'spell-electric-impact',
+  gust: 'spell-flight-cast', 'shape-water': 'spell-enchantment-cast', 'air-bubble': 'spell-water-impact',
+  'water-breathing': 'spell-flight-cast', 'plant-growth': 'attack-bow-draw',
+  'wall-of-thorns': 'attack-bow-draw', 'wall-of-stone': 'spell-force-burst',
+  // Тетива, металл и печати.
+  'swift-quiver': 'attack-bow-draw', 'conjure-barrage': 'attack-bow-launch',
+  'blade-barrier': 'attack-sword-launch', 'searing-smite': 'attack-sword-impact',
+  'green-flame-blade': 'attack-sword-launch', 'witch-bolt': 'spell-electric-launch',
+  'intellect-fortress': 'spell-psychic-cast', 'guards-and-wards': 'spell-divination-impact',
+  'armor-of-agathys': 'spell-ward-impact', 'soul-cage': 'attack-sword-impact',
+  contingency: 'spell-enchantment-cast', hallow: 'spell-healing-impact',
+  'skill-empowerment': 'spell-light-cast', 'meld-into-stone': 'spell-earth-cast',
+  earthbind: 'attack-bow-draw', 'hold-person': 'attack-net-cloth',
+  'vampiric-touch': 'spell-healing-impact', counterspell: 'spell-invisibility-impact',
+  // Прорицание и иллюзии.
+  'jims-glowing-coin': 'spell-light-impact', 'locate-object': 'spell-utility-cast',
+  'fast-friends': 'spell-communication-cast', 'see-invisibility': 'spell-invisibility-impact',
+  'find-traps': 'spell-control-impact', 'beast-sense': 'spell-environment-cast',
+  'mirror-image': 'spell-light-impact', scrying: 'spell-water-cast',
+  blur: 'spell-flight-cast', 'animal-friendship': 'spell-environment-cast',
+  'distort-value': 'spell-divination-impact',
+  seeming: 'spell-invisibility-cast', 'alter-self': 'spell-invisibility-impact', 'disguise-self': 'attack-net-cloth',
+  'dominate-beast': 'spell-environment-cast',
+  // Существо, выходящее из круга.
+  'create-homunculus': 'spell-transmutation-cast', 'summon-greater-demon': 'spell-flame-impact',
+  'summon-fiend': 'spell-necrotic-impact', 'summon-elemental': 'spell-earth-cast',
+  'summon-celestial': 'spell-radiant-impact', 'guardian-of-faith': 'spell-radiant-cast',
+  'mordenkainen-s-faithful-hound': 'attack-net-cloth',
+}
+
+export type SpellAudioMix = {
+  clip: string
+  mainDb: number
+  layerDb: number
+  tailMs: number
+  attackMs: number
+  soft?: boolean
+}
+
+export function spellAudioMix(cue: SpellAnimationCue, phase: SpellAudioPhase): SpellAudioMix | undefined {
+  // При смене стихии оставляем звук выбранной семьи без исходной фактуры.
+  if (cue.visualFamily) return
+  const motif = spellAudioMotif(cue)
+  if (!motif) return
+  const { shape, movement, count, power } = motif
+  const mental = cue.school === 'illusion' || cue.school === 'enchantment' || cue.school === 'divination'
+  if (phase === 'start') {
+    const clip = MOTION[movement][mental ? 1 : 0]
+    return { clip, mainDb: -1, layerDb: -9, tailMs: 350, attackMs: movement === 'rise' || movement === 'gather' ? 45 : 4 }
+  }
+  if (phase !== 'contact') return
+  const clip = ACCENTS[spellIdFromEffect(cue.spellId)] ?? TEXTURE[shape][count <= 2 ? 0 : count <= 5 ? 1 : 2]
+  const soft = cue.kind === 'aura' || (cue.kind === 'channel' && cue.channelType !== 'teleport' && !cue.targetOutcomes)
+  // Раскрытие оберега или знака на цели: ближе слышна фактура, за ней
+  // тихо остаётся основа семьи. У снаряда и площади ведущий голос — удар.
+  return {
+    clip, soft, mainDb: soft ? -10 : -2, layerDb: soft ? -5 : -8,
+    tailMs: 480 + power * 85, attackMs: soft && (movement === 'bloom' || movement === 'rise') ? 30 : 3,
+  }
 }

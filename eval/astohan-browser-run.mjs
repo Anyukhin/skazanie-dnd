@@ -1,6 +1,7 @@
 // Сквозная проверка игры через два браузерных сеанса. Укажите собранный
 // с test-hooks SKAZANIE_RUST_SERVER_BIN, затем выполните pnpm build и
 // node eval/astohan-browser-run.mjs --through 5 для первых пяти шагов.
+// С --compact переход проверяется на ноутбуке, второй игрок голосует с телефона.
 import assert from 'node:assert/strict'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
@@ -12,6 +13,7 @@ import { finishBrowserReport } from './browser-report.mjs'
 
 const code = 'ASTOHAN-BROWSER'
 const viewport = { width: 1920, height: 1080 }
+const compact = process.argv.includes('--compact')
 const timeoutMs = 90_000
 const actionTimeoutMs = 25_000
 const outputOption = process.argv.indexOf('--output')
@@ -70,7 +72,10 @@ async function byText(page, selector, text) {
     const match = candidates.find((node) => node.getClientRects().length && !node.disabled
       && node.textContent.replace(/\s+/gu, ' ').trim().includes(expected))
     if (!match) return null
-    match.scrollIntoView({ block: 'center', inline: 'nearest' })
+    // У клеток своя камера. Прокрутка страницы уводит карту под ленту инициативы.
+    const board = match.closest('.map-scroll')
+    if (board?.getAnimations().length) return null
+    if (!board) match.scrollIntoView({ block: 'center', inline: 'nearest' })
     const box = match.getBoundingClientRect()
     const point = { x: box.left + box.width / 2, y: box.top + box.height / 2 }
     return match.contains(document.elementFromPoint(point.x, point.y)) ? point : null
@@ -243,6 +248,10 @@ async function receipt(id, title, players) {
   for (const [seat, page] of players) {
     await page.command('Page.bringToFront')
     await dismissLevelCelebration(page)
+    if (id === '06') {
+      await page.waitFor(() => !document.querySelector('.scene-transition-banner'),
+        { timeoutMs: actionTimeoutMs, label: 'плашка прибытия освободила ленту инициативы' })
+    }
     await page.waitForSelector('canvas.board-canvas,canvas.board3d-canvas', { timeoutMs })
     const source = serverSlice(await room(page))
     if (seat === 'guest') {
@@ -416,6 +425,23 @@ async function freeDialogueAndCheck(owner, server, viewerSeats) {
 async function travelToAshWatch(owner, guest, server, viewerSeats, finish) {
   const before = await readJournal(server, code)
   await owner.command('Page.bringToFront')
+  if (compact) {
+    await owner.command('Emulation.setDeviceMetricsOverride', { width: 1366, height: 768, deviceScaleFactor: 1, mobile: false })
+    if (await owner.evaluate(() => Boolean(document.querySelector('.audio-mixer-intro')))) {
+      await byText(owner, '.audio-mixer-done', 'Готово')
+    }
+    await guest.command('Page.bringToFront')
+    await guest.command('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
+    if (await guest.evaluate(() => Boolean(document.querySelector('.audio-mixer-intro')))) {
+      await byText(guest, '.audio-mixer-done', 'Готово')
+    }
+    if (await guest.evaluate(() => Boolean(document.querySelector('.mobile-menu[aria-expanded=true]')))) {
+      await byText(guest, '.mobile-menu', '')
+    }
+    await byText(guest, '.mobile-tabbar button', 'Хроника')
+    await guest.waitForSelector('.dialogue-composer textarea')
+    await owner.command('Page.bringToFront')
+  }
   await byText(owner, 'button[title="Глобальная карта"], button[aria-label="Мир"]', 'Мир')
   await byText(owner, '.world-map-places button', 'Пепельная застава')
   const routeScreenshot = resolve(output, '04-route.png')
@@ -460,6 +486,16 @@ async function travelToAshWatch(owner, guest, server, viewerSeats, finish) {
   console.log('04', step.title)
   if (!finish) return
   currentStep = 'Ш5'
+  if (compact) {
+    await guest.command('Emulation.setDeviceMetricsOverride', { ...viewport, deviceScaleFactor: 1, mobile: false })
+    await owner.command('Page.bringToFront')
+    await owner.waitFor((ids) => ids.every(id => {
+      const token = document.querySelector(`.board-cells [data-actor-id="${id}"]`)
+      if (!token) return false
+      const box = token.getBoundingClientRect()
+      return box.width >= 20 && token.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
+    }), { args: [arrived.players.map(hero => hero.id)], timeoutMs: actionTimeoutMs, label: 'после перехода видны и доступны обе фишки в 2D' })
+  }
   await receipt('05', 'Карта Пепельной заставы в двух представлениях', viewerSeats)
   for (const seat of report.steps.at(-1).seats) {
     assert.equal(seat.source.location, 'astohan-ash-watch')
@@ -489,9 +525,20 @@ async function ashWatchCombat(owner, server, viewerSeats) {
   const partyIds = combat.players.map(hero => hero.id)
   assert.ok(partyIds.every(id => combat.turn_phase_actor_ids.includes(id)), 'оба героя получили общую фазу хода')
   const beforeMove = combat.players.find(hero => hero.id === heroId)
+  await owner.waitForSelector('.initiative-ribbon.combat')
+  // В начале боя камера сначала приближает доску, затем центрирует героя.
+  await owner.waitFor((id) => {
+    const hero = document.querySelector(`.board-cells [data-actor-id="${id}"]`)
+    const view = hero?.closest('.map-stage')?.getBoundingClientRect()
+    if (!view) return false
+    const box = hero.getBoundingClientRect()
+    return Math.abs(box.x + box.width / 2 - view.x - view.width / 2) < box.width
+      && Math.abs(box.y + box.height / 2 - view.y - view.height / 2) < box.height
+  }, { args: [heroId], timeoutMs: actionTimeoutMs, label: 'камера навелась на героя перед ходом' })
   const adjacent = await owner.evaluate(({ x, y }) => [...document.querySelectorAll('.board-cells button.board-cell[data-cell]')]
     .map(node => ({ node, at: node.dataset.cell.split(',').map(Number) }))
-    .filter(({ node, at }) => !node.querySelector('[data-actor-id], .door-hotspot') && Math.abs(at[0] - x) + Math.abs(at[1] - y) === 1
+    // У крупного существа data-actor-id есть только в опорной клетке.
+    .filter(({ node, at }) => !node.querySelector('[data-actor-id], .cell-footprint, .door-hotspot') && Math.abs(at[0] - x) + Math.abs(at[1] - y) === 1
       && !node.className.includes('scene-object'))
     .map(({ node, at }) => ({ cell: node.dataset.cell, x: at[0], y: at[1] })), beforeMove)
   assert.ok(adjacent.length, 'на 2D есть соседняя клетка для перемещения')

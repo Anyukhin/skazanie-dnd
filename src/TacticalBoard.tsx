@@ -614,7 +614,7 @@ function MovePreviewMarks({ preview, columns }: { preview: BoardMovePreview; col
 function TacticalBoard2D({
   map, columns, rows, irregular, ariaLabel, themeKey, artUrl, cells, cellHints, overlayCells, decoration,
   effectRenderers, battleLog, visualBatch, animationActors, animationsEnabled, combatAudio, conditions, conditionVersion, onBackgroundActivate, onCellHover, onCancelAiming, targetHint, movePreview,
-  levelIndex = 0, lighting = true, nighttime = false, campaignId = '', artMode = 'backdrop', viewResetKey, wheelZoomRequiresAltKey = false, focusRequest, passClickThroughAnimation = false,
+  levelIndex = 0, lighting = true, nighttime = false, campaignId = '', artMode = 'backdrop', viewResetKey, wheelZoomRequiresAltKey = false, focusRequest, focusActorId, passClickThroughAnimation = false,
 }: TacticalBoardProps) {
   const cameraKey = boardCameraKey(map?.locationId, levelIndex, campaignId)
   const [zoom, setZoom] = useState(() => cameraByLocation.get(cameraKey)?.zoom ?? 1)
@@ -662,6 +662,7 @@ function TacticalBoard2D({
   }, [levelIndex])
 
   const frameRef = useRef<HTMLDivElement | null>(null)
+  const cellsRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const effectsCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const cacheRef = useRef(createTileCache())
@@ -1585,9 +1586,10 @@ function TacticalBoard2D({
   ])
 
   const cellFromPoint = useCallback((clientX: number, clientY: number) => {
-    const frame = frameRef.current
-    if (!frame) return null
-    const rect = frame.getBoundingClientRect()
+    // Рамка толщиной 5 px на крупной карте шире половины клетки.
+    // Её край не входит в сетку ни при наведении, ни при подтверждении хода.
+    const rect = cellsRef.current?.getBoundingClientRect()
+    if (!rect) return null
     if (!rect.width || !rect.height) return null
     const x = Math.floor((clientX - rect.left) / (rect.width / Math.max(1, columns)))
     const y = Math.floor((clientY - rect.top) / (rect.height / Math.max(1, rows)))
@@ -1667,35 +1669,41 @@ function TacticalBoard2D({
       if (y > maxY) maxY = y
     }
     if (maxX < minX) return
-    framedCameras.add(cameraKey)
     const frame = frameRef.current
     const scroll = frame?.closest('.map-scroll') as HTMLElement | null | undefined
     const viewport = scroll?.parentElement
     if (!frame || !scroll || !viewport) return
     const view = viewport.getBoundingClientRect()
-    if (!view.width || !view.height) return
+    // При переезде ResizeObserver ещё может хранить размер клетки прежней карты.
+    const cell = frame.clientWidth / columns
+    if (!view.width || !view.height || !cell) return
+    framedCameras.add(cameraKey)
     // Над полем висит шапка сцены, а в бою — лента инициативы.
     const covered = [...document.querySelectorAll('.status-bar .scene-header, .status-bar .initiative-ribbon')]
       .map((overlay) => overlay.getBoundingClientRect())
       .filter((box) => box.width > 0 && box.right > view.left && box.left < view.right)
       .reduce((edge, box) => Math.max(edge, box.bottom - view.top), 0)
-    // Шапка выше половины поля — это уже не шапка, а открытая панель: не считаем.
-    const top = covered < view.height / 2 ? covered : 0
+    // На ноутбуке даже свёрнутая шапка может занимать две трети поля.
+    const top = Math.min(covered, Math.max(0, view.height - 96))
     const freeHeight = view.height - top
-    const wide = (maxX - minX + 1) * cellPixels
-    const tall = (maxY - minY + 1) * cellPixels
+    const wide = (maxX - minX + 1) * cell
+    const tall = (maxY - minY + 1) * cell
     const fitted = Math.min(view.width * .94 / wide, freeHeight * .94 / tall)
     // Карту, которой не хватает десятой доли поля, не мельчим: край уйдёт за
     // рамку, зато клетки останутся крупными. Пределы — те же, что у колеса.
-    const nextZoom = Number(Math.max(fitted < .88 ? .65 : 1, Math.min(2.2, Math.max(3, 48 / Math.max(6, cellPixels)), fitted)).toFixed(2))
+    const hero = animationActorsRef.current.find(actor => actor.id === focusActorId)
+    // Если весь открытый участок помещается лишь в обзорном масштабе,
+    // показываем окрестности героя. Общий план остаётся на отдельной кнопке.
+    const closeUp = hero && fitted * cell < 24
+    const nextZoom = Number(Math.max(fitted < .88 ? .65 : 1, Math.min(Math.max(3, 48 / Math.max(6, cell)), closeUp ? 24 / cell : fitted)).toFixed(2))
     const centre = () => {
       const transition = scroll.style.transition
       scroll.style.transition = 'none'
-      const rect = frame.getBoundingClientRect()
+      const rect = (cellsRef.current ?? frame).getBoundingClientRect()
       scroll.style.transition = transition
       if (!rect.width || !rect.height) return
-      const midX = rect.left + (minX + maxX + 1) / 2 * rect.width / Math.max(1, columns)
-      const midY = rect.top + (minY + maxY + 1) / 2 * rect.height / Math.max(1, rows)
+      const midX = rect.left + (closeUp ? hero.x + .5 : (minX + maxX + 1) / 2) * rect.width / columns
+      const midY = rect.top + (closeUp ? hero.y + .5 : (minY + maxY + 1) / 2) * rect.height / rows
       const dx = view.left + view.width / 2 - midX
       const dy = view.top + top + freeHeight / 2 - midY
       if (Math.abs(dx) < 2 && Math.abs(dy) < 2) return
@@ -1875,6 +1883,7 @@ function TacticalBoard2D({
         {decoration}
         {movePreview && <MovePreviewLayer preview={movePreview} columns={columns} rows={rows} />}
         <div
+          ref={cellsRef}
           className="board-cells"
           style={{
             gridTemplateColumns: `repeat(${columns}, var(--cell))`,

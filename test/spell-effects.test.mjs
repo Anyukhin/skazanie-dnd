@@ -51,6 +51,16 @@ const render = await import(pathToFileURL(join(buildDir, 'src/board-render.mjs')
 const client = await import(pathToFileURL(join(buildDir, 'src/tactical-map-client.mjs')).href)
 process.on('exit', () => rmSync(buildDir, { recursive: true, force: true }))
 
+test('залп не переносит снаряды пропавшей цели на видимую', () => {
+  const cue = { kind: 'projectile', actorId: 'mage', targetIds: ['lost', 'known'], projectileCount: 3 }
+  const actors = [{ id: 'mage', x: 1, y: 1 }, { id: 'known', x: 3, y: 1 }]
+  const { targets } = effects.projectileEndpoints(cue, actors)
+  assert.deepEqual(effects.projectileVolley(cue, targets, 8), [{ target: 0, lane: 0, lanes: 1 }])
+  const full = effects.projectileEndpoints(cue, [...actors, { id: 'lost', x: 5, y: 2 }]).targets
+  assert.deepEqual(effects.projectileVolley(cue, full, 8).map(shot => full[shot.target].targetId), ['lost', 'known', 'lost'])
+  const remaining = full.filter(point => point.targetId === 'known')
+  assert.deepEqual(effects.projectileVolley(cue, remaining, 8), effects.projectileVolley(cue, targets, 8))
+})
 function scene(width = 8, height = 8, hidden = []) {
   const tactical = createTacticalMap({
     width,

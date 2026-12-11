@@ -21,6 +21,8 @@ use crate::context::Context;
 use crate::core::{command_with, command_with_rules, condition_ids_for, event_from, incapacitating_condition_for, monster_trait_for, slice_utf16, spread_value, string_of};
 use crate::dice_record::RulesDice;
 use crate::pause::{rule, Fault, Halt};
+use crate::tactical_geometry::{actor_point, actor_trajectory_details_in, line_cells, Scene};
+use sk_geometry::Point;
 
 /// `monsterSpellUsesSpent(state, actorId, spellId)`: сколько раз существо уже
 /// произносило заклинание с лимитом «X в день».
@@ -54,6 +56,35 @@ pub fn validate_monster_spell_command(command: &Value, state: &Value, context: &
     Ok(json!({ "monster_spell_use": null }))
 }
 
+/// Границу определяет редьюсер: предыдущий участник мог уже выбыть из инициативы.
+/// При переполнении журнала закрываем окно до следующего конца хода.
+pub fn legendary_after_other_turn(state: &Value, boss_id: &str) -> bool {
+    let combat = game::combat(state);
+    for entry in state.get("battleLog").and_then(Value::as_array).into_iter().flatten().rev() {
+        match entry.get("type").and_then(Value::as_str) {
+            Some("turn-end") => return entry.get("actorId").and_then(Value::as_str).is_some_and(|id| !id.is_empty() && id != boss_id),
+            Some("combat-start" | "combat-end") => return false,
+            _ => {}
+        }
+    }
+    // У старых снимков без истории и идентификаторов остаётся прежняя привязка
+    // к раунду и индексу инициативы. Маркер расхода проверяется и для них.
+    !js::truthy(combat.get("combat_instance_id")) && !js::truthy(combat.get("turn_started_event_id"))
+}
+
+/// Первая свободная линия между площадями существ вместе с исходной клеткой.
+pub fn legendary_trajectory(scene: &Scene<'_>, actor_id: &str, target_id: &str) -> Option<Vec<Point>> {
+    let from = actor_point(scene.state, actor_id)?;
+    let to = actor_point(scene.state, target_id)?;
+    let (start, path) = if scene.cells().is_empty() {
+        (from, line_cells(from, to))
+    } else {
+        let line = actor_trajectory_details_in(scene, actor_id, target_id, Some(from), Some(to), false).into_iter().find(|line| !line.blocked)?;
+        (line.start, line.trajectory)
+    };
+    Some(std::iter::once(start).chain(path).collect())
+}
+
 /// `validateLegendaryActionCommand(command, state, context)` (5362–5419):
 /// легендарное действие вне своего хода и только руками планировщика.
 pub fn validate_legendary_action_command(command: &Value, state: &Value, context: &Context) -> Result<Value, Halt> {
@@ -83,6 +114,9 @@ pub fn validate_legendary_action_command(command: &Value, state: &Value, context
     if js::s(at(current, "actor_id")) == key {
         return Err(rule("Легендарное действие совершается вне своего хода", "LEGENDARY_ACTION_OWN_TURN"));
     }
+    if !legendary_after_other_turn(state, &key) {
+        return Err(rule("Легендарное действие доступно после завершения чужого хода", "LEGENDARY_ACTION_WINDOW_CLOSED"));
+    }
     let Some(action) = legendary_action_for(Some(actor), command.get("legendary_action_id")) else {
         return Err(rule("Такого легендарного действия нет в стат-блоке", "LEGENDARY_ACTION_UNKNOWN"));
     };
@@ -110,6 +144,9 @@ pub fn validate_legendary_action_command(command: &Value, state: &Value, context
     let reach = if action.radius_feet > 0 { action.radius_feet } else { action.range_feet } as f64;
     if distance.is_none_or(|distance| distance > reach) {
         return Err(rule("Цель находится вне досягаемости легендарного действия", "TARGET_OUT_OF_RANGE"));
+    }
+    if legendary_trajectory(&Scene::new(state), &actor_id, &target_id).is_none() {
+        return Err(rule("Траекторию перекрывает стена или граница карты", "TRAJECTORY_BLOCKED"));
     }
     Ok(json!({
         "target_ids": [target_id],

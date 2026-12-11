@@ -2,6 +2,15 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { traceLoreAnswer } from '../eval/lore-trace.mjs'
 
+test('прямой ответ о месте требует совпадения типа и текста с проекцией игрока', async () => {
+  const expected = { model: 'known-entity', narration: 'Застава сгорела.' }
+  const audit = (text, source = expected) => traceLoreAnswer(text, source, () => assert.fail('без плана'), 'known-entity')
+  assert.deepEqual(await audit(expected.narration), { status: 'checked', claims: 0, reasons: [] })
+  assert.deepEqual((await audit('Застава сгорела. Знаем виновника.')).reasons, ['unsupported_answer'])
+  assert.deepEqual((await audit(expected.narration, { ...expected, model: 'unknown-entity' })).reasons, ['unsupported_answer'])
+  assert.equal((await audit(expected.narration, null)).status, 'unverified')
+})
+
 test('eval сверяет дословный ответ и передаёт новые формулировки на проверку с тем же материалом', async () => {
   const material = { heard: [{ who: 'Король Арес', line: 'Саргат сжёг заставу десять дней назад.' }] }
   const lore = { narration: 'Канонический ответ.', lore_material: material }

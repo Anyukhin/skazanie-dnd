@@ -137,8 +137,8 @@ button.header-chip.earned { border-color: var(--acc-line); color: var(--acc2); }
 .dialogue-composer .rail-free-input { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; gap: 8px; }
 .dialogue-composer .rail-input-shell { grid-column: 1 / -1; grid-row: 1; border: 1px solid var(--line2); border-radius: 8px; background: var(--well); }
 .dialogue-composer .rail-input-shell:focus-within { border-color: var(--acc2); }
-.dialogue-composer .request-kind { grid-column: 1; grid-row: 2; display: inline-flex; width: fit-content; height: auto; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--well); }
-.dialogue-composer .request-kind button { height: 28px; padding: 0 11px; border: 0; border-radius: 6px; background: transparent; color: var(--text2); font: 600 var(--fs-sm) var(--f-ui); cursor: pointer; white-space: nowrap; }
+.dialogue-composer .request-kind { grid-column: 1; grid-row: 2; display: inline-flex; flex-wrap: wrap; width: min(100%, 215px); height: auto; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--well); }
+.dialogue-composer .request-kind button { flex: 1 1 auto; height: 28px; padding: 0 4px; border: 0; border-radius: 6px; background: transparent; color: var(--text2); font: 600 var(--fs-sm) var(--f-ui); cursor: pointer; white-space: nowrap; }
 .dialogue-composer .request-kind button.active { background: var(--acc-soft); color: var(--acc2); }
 .dialogue-composer .request-kind button:disabled { opacity: .5; cursor: default; }
 .dialogue-composer .rail-free-input > button[type="submit"] { grid-column: 2; grid-row: 2; height: 36px; }

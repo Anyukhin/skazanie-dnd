@@ -517,7 +517,7 @@ fn knowledge_topic(message: &str) -> Option<String> {
     if let Some(topic) = text::capture(re!(r"^како(?:й|е)\s+(пароль|кодовое\s+слово)\s+(?:назвал|сказал|сообщил|передал|произн[её]с)\p{L}*(?!\p{L})", "iu"), text::trim(message), 1) {
         return Some(topic);
     }
-    let knows = re!(r"(?<![\p{L}\p{M}])(?:зна\p{L}*|известн\p{L}*|слышал\p{L}*|слыхал\p{L}*|помн\p{L}*|расскаж\p{L}*|поведа\p{L}*|напомн\p{L}*|говорят|говорили)(?![\p{L}\p{M}])", "iu");
+    let knows = re!(r"(?<![\p{L}\p{M}])(?:зна\p{L}*|узнал[аи]?|известн\p{L}*|слышал\p{L}*|слыхал\p{L}*|помн\p{L}*|расскаж\p{L}*|поведа\p{L}*|напомн\p{L}*|говорят|говорили)(?![\p{L}\p{M}])", "iu");
     if text::test(knows, message) {
         if let Some(topic) = text::capture(re!(r"(?<![\p{L}\p{M}])(?:о|об|обо|про)\s+([^?!.;]+)", "iu"), message, 1) {
             return Some(topic);
@@ -663,6 +663,40 @@ fn present_leads(state: &Value, topic: &Topic) -> Vec<String> {
     if topical.is_empty() { present.into_iter().take(2).map(|entry| entry.2).collect() } else { topical }
 }
 
+/// Слова из видимого пролога. Содержание донесений можно вспомнить в пути,
+/// а вопрос о стоящем у карты относится только к месту действия.
+pub fn opening_detail(message: &str, visible_state: &Value) -> Option<String> {
+    let question = fold(&clean(message, 400));
+    let by_map = text::test(re!(r"^кто\s+стоит\s+(?:у карты|над картой|возле карты|рядом с картой)[?!.]*$", "u"), &question);
+    let reports = re!(r"^(?:(?:напомни(?:те)?|вспоминаю|припоминаю)[,:]?\s+)?что (?:было |сказано |написано )?в (?:трех |3 )?донесениях[?!.]*$", "u");
+    if !by_map && !text::test(reports, &question) {
+        return None;
+    }
+    let memory = visible_state.get("worldMemory")?;
+    let location = visible_state.get("scene")?.get("location")?.as_str()?;
+    for fact in array(memory.get("facts")) {
+        if fact["predicate"] != "opening_narration" || fact["status"] != "active" || !visible_to_party(fact) {
+            continue;
+        }
+        if by_map && !array(memory.get("entities")).iter().any(|entity| {
+            entity["kind"] == "location" && entity["name"] == location && entity["id"].is_string() && entity["id"] == fact["subject_id"] && visible_to_party(entity)
+        }) {
+            continue;
+        }
+        for line in sentences_of(&js::s(fact.get("summary"))) {
+            let matched = if by_map {
+                text::test(re!(r"(?<![\p{L}\p{M}])стоит (?:над картой|у карты|возле карты|рядом с картой)(?![\p{L}\p{M}])", "iu"), &line)
+            } else {
+                text::test(re!(r"(?<![\p{L}\p{M}\d])(?:три|3) донесения\s*:", "iu"), &line)
+            };
+            if matched {
+                return Some(format!("Вы вспоминаете начало встречи. «{line}»"));
+            }
+        }
+    }
+    None
+}
+
 fn entity_answer(message: &str, state: &Value, viewer: Option<&Value>, actor_id: &str) -> Option<(String, &'static str)> {
     let raw = knowledge_topic(message)?;
     let hero = hero(state, actor_id).map(hero_name);
@@ -800,12 +834,22 @@ pub fn answer_question(input: QuestionInput<'_>) -> Option<Value> {
     if let Some(answer) = movement_answer(&message, input.state, input.actor_id) {
         return Some(with_premise(reply(answer, "movement"), input.state));
     }
+    // Вопрос без названного места. Проекция уже убрала закрытые дороги,
+    // а во время боя ответ о путешествии недоступен.
+    if text::test(re!(r"^куда (?:нам |мне |мы )?(?:теперь|дальше)[?!.]*$", "iu"), &message) {
+        if let Some(answer) = crate::travel_phrases::onward_answer(&message, input.state) {
+            return Some(with_premise(reply(answer, "known-roads"), input.state));
+        }
+    }
     if let Some(answer) = world_answer(&message, input.state) {
         return Some(with_premise(reply(answer, "world-premise"), input.state));
     }
     // Указание на место отряда разберёт Хранитель по текущей сцене.
     if crate::player_request_router::current_place_question(&message) {
         return None;
+    }
+    if let Some(answer) = opening_detail(&message, input.state) {
+        return Some(with_premise(reply(answer, "known-entity"), input.state));
     }
     if let Some((answer, model)) = entity_answer(&message, input.state, input.viewer, input.actor_id) {
         return Some(with_premise(reply(answer, model), input.state));
@@ -853,6 +897,42 @@ mod tests {
 
     fn grapple_rules() -> Value {
         json!({ "results": [{ "rule_id": "dnd_5e_2014:combat:grapple-shove", "title_ru": "Захват и толчок", "text_ru": "Захват делает скорость цели 0.", "score": 0.6, "matched_aliases": ["захват"], "matched_terms": ["захват"] }] })
+    }
+
+    #[test]
+    fn onward_question_lists_only_visible_roads_outside_combat() {
+        let mut state = scene();
+        state["worldMap"] = json!({
+            "currentLocationId": "a",
+            "locations": [
+                {"id": "a", "name": "Штормберг"}, {"id": "b", "name": "Застава"},
+                {"id": "c", "name": "Логово", "hidden": true}, {"id": "d", "name": "Переправа"}
+            ],
+            "routes": [{"from": "a", "to": "b"}, {"from": "a", "to": "c"}, {"from": "a", "to": "d", "discovered": false}]
+        });
+        let ask = |state: &Value, message: &str| answer_question(QuestionInput { message, state, actor_id: "boren", viewer: None, retrieved_rules: None });
+        let answer = ask(&state, "Куда теперь?").expect("знакомые дороги");
+        let line = js::s(answer.get("narration"));
+        assert!(line.contains("Застава") && !line.contains("Логово") && !line.contains("Переправа"), "{line}");
+        assert!(ask(&state, "Куда теперь исчез Арес?").is_none());
+        state["mechanics"]["combat"]["active"] = json!(true);
+        assert!(ask(&state, "Куда теперь?").is_none());
+    }
+
+    #[test]
+    fn opening_quotes_require_a_visible_active_prologue() {
+        let mut state = scene();
+        let question = "Что было в трёх донесениях?";
+        let fact = &mut state["worldMemory"]["facts"][0];
+        fact["summary"] = json!("Вот три донесения: текст скрыт.");
+        fact["visibility"] = json!("gm_only");
+        assert_eq!(opening_detail(question, &state), None);
+        state["worldMemory"]["facts"][0]["visibility"] = json!("party");
+        state["worldMemory"]["facts"][0]["status"] = json!("superseded");
+        assert_eq!(opening_detail(question, &state), None);
+        state["worldMemory"]["facts"][0]["status"] = json!("active");
+        assert!(opening_detail(question, &state).is_some());
+        assert_eq!(opening_detail("Что было в трёх письмах?", &state), None);
     }
 
     #[test]
