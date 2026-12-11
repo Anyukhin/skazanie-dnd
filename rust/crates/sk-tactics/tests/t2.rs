@@ -174,6 +174,25 @@ fn accepted(result: Result<usize, Halt>) -> Value {
 /// Свойство: каждый план автотактики принимается движком Rust так же, как
 /// движком JS, а выбранная команда шага проходит `validate` на технической
 /// копии состояния (той, на которой её проверял сам планировщик).
+/// В прежнем эталоне маг проходил огненную стену и завершал ход.
+/// Теперь первая клетка стены открывает окно до получения урона.
+#[test]
+fn crossing_fire_interrupts_the_plan_before_end_turn() {
+    let case = &FIXTURE.cases[1785];
+    let state = &args_of(case)[0];
+    let commands = &case["o"]["ok"]["commands"];
+    assert_eq!(commands[1]["command_type"], "EndTurn");
+    let context = Context::from_json(&json!({ "isDirector": true, "serverAuthoritativeCombat": true, "allowedActorIds": ["mage", "brute"] }));
+    let mut engine = RulesEngine { dice: Box::new(dice()), uuid: Box::new(sk_rules::context::sequence_uuids("t2")), terrain_marks: false };
+    let result = engine.resolve_plan(&json!({ "proposed_commands": commands }), state, &context).unwrap();
+    assert_eq!(result.events.len(), 1);
+    let event = &result.events[0];
+    assert_eq!(event["event_type"], "ReactionWindowOpened");
+    assert_eq!(event["payload"]["trigger"], "spell-area-damage");
+    assert_eq!(event["payload"]["actor_id"], "mage");
+    assert_eq!(event["payload"]["action_ids"], json!(["cast:absorb-elements"]));
+}
+
 #[test]
 fn tactic_plans_are_accepted_by_the_engine() {
     // Исполнение плана движком — самая дорогая часть корпуса: случаи делятся

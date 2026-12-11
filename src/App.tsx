@@ -2030,9 +2030,10 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
       />}
       <div className={`scene-overlay-layer ${view === 'room' ? 'beside-server-column' : ''}`}>
         {sceneNotice && <SceneTransitionBanner key={sceneNotice.key} notice={sceneNotice} onClose={closeSceneNotice} />}
-        {/* Плашка выбора звука — один раз, при первом входе в комнату
-            кампании; «Готово» запоминает выбор на этом устройстве. */}
-        {view === 'room' && !campaignsOpen && !creatingPlayerId && shouldShowAudioMixerIntro(atmosphereSettings) && <AudioMixerIntro
+        {/* Сначала разрешаем игровой выбор. «Готово» запоминает настройки
+            звука на устройстве, временное скрытие плашки их не меняет. */}
+        {!state.pendingCheck && !state.pendingAction && !state.agentInteraction && !reactionWindow && !checkDiceScene && !leavePickerOpen
+          && view === 'room' && !campaignsOpen && !creatingPlayerId && shouldShowAudioMixerIntro(atmosphereSettings) && <AudioMixerIntro
           settings={atmosphereSettings}
           placeLabel={audioPlaceLabel}
           onChange={updateAudioSettings}

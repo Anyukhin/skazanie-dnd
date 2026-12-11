@@ -148,12 +148,12 @@ async function createCampaign(page) {
 async function chooseBuild(page, id, name) {
   const recipe = recipes.find(build => build.id === id)
   assert.ok(recipe)
-  await byText(page, '.pilot-build-picker button', recipe.label)
-  await page.type('.character-creation-wizard input[aria-label="Имя героя"]', name)
-  await byText(page, '.character-creation-wizard footer button.primary', 'Создать героя')
-  await page.waitFor(() => !document.querySelector('.character-creation-wizard') || Boolean(document.querySelector('.creation-error')?.textContent?.trim()),
+  await byText(page, '[aria-label="Готовые листы первой партии"] button', recipe.label)
+  await page.type('.hero-wizard input[aria-label="Имя героя"]', name)
+  await byText(page, '.hero-wizard footer button.primary', 'Создать героя')
+  await page.waitFor(() => !document.querySelector('.hero-wizard') || Boolean(document.querySelector('.hero-wizard footer [role="alert"]')?.textContent?.trim()),
     { timeoutMs, label: 'готовый лист принят' })
-  const error = await page.evaluate(() => document.querySelector('.creation-error')?.textContent?.trim())
+  const error = await page.evaluate(() => document.querySelector('.hero-wizard footer [role="alert"]')?.textContent?.trim())
   assert.ok(!error, error)
 }
 
@@ -389,7 +389,7 @@ async function freeDialogueAndCheck(owner, server, viewerSeats) {
   await openNpc(owner, 'Орен Фаль')
   const text = 'Мастер Орен, кто был в отряде Ареса во время похода на Вулканиса?'
   const before = await readJournal(server, code)
-  await owner.type('.npc-dialog input[placeholder^="Сказать"]', text)
+  await owner.type('.npc-dialog input[aria-label="Реплика для Орен Фаль"]', text)
   await byText(owner, '.npc-dialog button[type=submit]', 'Сказать')
   const until = Date.now() + timeoutMs
   let reply
