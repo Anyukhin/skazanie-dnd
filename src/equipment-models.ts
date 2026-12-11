@@ -479,7 +479,7 @@ function mountPlan(rig: EquipmentRig, plan: MountPlan, offHandBusy = true): void
   // Доспех — оболочкой по телу: коробки, растянутые по частям, давали клетку
   // вместо кольчуги и кубики вместо лат.
   const shell = entry.slot === 'body' ? ARMOR_SHELLS[entry.key] : undefined
-  if (shell && rig.mountShell(shell) > 0) return
+  if (shell && rig.mountShell(shell, entry.variant) > 0) return
   if (entry.slot === 'cloak' && mountCape(rig, plan)) return
   // Кольцо — на палец в настоящем размере, брошь — у ключицы; подгонка по
   // габариту кисти и груди делала из них браслет и блюдце.

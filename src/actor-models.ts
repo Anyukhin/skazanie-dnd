@@ -36,6 +36,7 @@ import { authoredEnemyEntry, buildCampaignEnemy, dressCampaignEnemy } from './as
 import { combatConditionLean, isCombatConditionPose, preparePoseGrounding, type CombatConditionPose, type PoseGrounding } from './astohan-combat-poses'
 import { prepareAstohanFigureRig } from './astohan-figure-rig'
 import { prepareAstohanGlb } from './astohan-glb-figures'
+import { heroStrikeClips, heroStrikeStyle } from './hero-strike'
 import { buildCampaignSummon, isCampaignSummonKey } from './astohan-summon-figures'
 import { buildAshTraveler } from './astohan-ash-traveler'
 import { buildAstohanKaelan } from './astohan-kaelan'
@@ -1975,20 +1976,13 @@ function addProceduralMethods(model: ActorModel, rig: Rig, authoredPose?: (pose:
 /** Слоты, которые остаются видимыми поверх вылепленного костюма модели. */
 const HELD_LOADOUT_SLOTS = ['main_hand', 'off_hand', 'focus'] as const
 
-/**
- * Металл виден и поверх встроенной одежды героя Quaternius: жрец в чешуе под
- * мантией иначе выглядел магом. Кожа и стёганка остаются под одеждой.
- */
-const SHELL_OVER_OUTFIT = new Set(['armor-chainshirt', 'armor-ringmail', 'armor-scalemail', 'armor-chainmail', 'armor-breastplate', 'armor-halfplate', 'armor-splint', 'armor-plate'])
-
 function visibleLoadout(loadout: PublicLoadout, entry: ActorModelManifestEntry): PublicLoadout {
   if (entry.profile === 'beast' || entry.profile === 'dragon' || entry.profile === 'elder-tree') return {}
   if (entry.outfit !== 'builtin') return loadout
   // Вылепленный костюм KayKit целиком: поверх него — только вещи в руках.
   const sculpted = /\/kaykit\//u.test(entry.url ?? '')
-  return Object.fromEntries(Object.entries(loadout).filter(([slot, value]) => (HELD_LOADOUT_SLOTS as readonly string[]).includes(slot)
-    || (!sculpted && slot === 'cloak')
-    || (!sculpted && slot === 'body' && SHELL_OVER_OUTFIT.has(String((value as { model_key?: string } | null)?.model_key ?? ''))))) as PublicLoadout
+  return Object.fromEntries(Object.entries(loadout).filter(([slot]) => (HELD_LOADOUT_SLOTS as readonly string[]).includes(slot)
+    || (!sculpted && (slot === 'cloak' || slot === 'body')))) as PublicLoadout
 }
 
 function decorateModel(root: Group, input: NormalizedActorModelInput, entry: ActorModelManifestEntry, source: 'glb' | 'procedural', targetHeight: number, glbMotion?: Group, mixer?: AnimationMixer, actions?: Map<ActorPose, AnimationAction>, equipmentController?: AccessoryController, aimPose?: GlbPoseOverlay, attackPose?: GlbPoseOverlay, loadoutController?: ReturnType<typeof createEquipmentController>, styledActions?: Map<string, AnimationAction>): ActorModel {
@@ -2032,7 +2026,8 @@ function decorateModel(root: Group, input: NormalizedActorModelInput, entry: Act
   const setGlbPoseInternal = (pose: ActorPose, progress?: number) => {
     if (disposed) return
     const style = pose === 'attack' ? attackClipStyle(model.appearance) : pose === 'ranged-attack' ? rangedClipStyle(model.appearance) : null
-    const requestedAction = (style ? styledActions?.get(`${pose}:${style}`) : undefined) ?? actions?.get(pose)
+    const heroAction = pose === 'attack' && style ? styledActions?.get(`attack:${heroStrikeStyle(style, mainHandModelKey(model.appearance))}`) : undefined
+    const requestedAction = heroAction ?? (style ? styledActions?.get(`${pose}:${style}`) : undefined) ?? actions?.get(pose)
     const condition = isCombatConditionPose(pose)
     if (glbMotion && (condition || (pose === 'death' && !requestedAction))) {
       const frame = MathUtils.clamp(progress ?? (condition ? 1 : 0), 0, 1)
@@ -2184,6 +2179,7 @@ async function createGlbModel(input: NormalizedActorModelInput, entry: ActorMode
   let model: ActorModel | undefined
   try {
     const clips = prepareAstohanGlb(root, gltf.animations ?? [], entry.key)
+    let strikes: Map<string, AnimationClip> | undefined
     enableActorShadows(root)
     if (entry.profile === 'ghost-maid') addGhostMaidGlbOverlays(root)
     decorateAstohanHeroFigure(root, input)
@@ -2223,6 +2219,9 @@ async function createGlbModel(input: NormalizedActorModelInput, entry: ActorMode
         height: targetHeight, profile: entry.profile, fetcher: options.fetcher, signal: options.signal,
         onChange: () => (root as ActorModel).onEquipmentChange?.(),
       })
+      if (idleClip && input.kind === 'hero' && entry.url?.includes('/quaternius/heroes-')) {
+        strikes = heroStrikeClips(root, loadoutController.rig, idleClip, targetHeight)
+      }
     } finally {
       calibrationAction?.stop()
       calibrationMixer?.uncacheRoot(root)
@@ -2231,6 +2230,7 @@ async function createGlbModel(input: NormalizedActorModelInput, entry: ActorMode
     const actions = mixer ? new Map<ActorPose, AnimationAction>() : undefined
     const styledActions = mixer ? new Map<string, AnimationAction>() : undefined
     if (mixer && actions && styledActions) {
+      if (strikes) for (const [style, clip] of strikes) styledActions.set(style, mixer.clipAction(clip))
       const infos = clips.map((clip) => ({ clip, info: actorClipInfo(clip.name) }))
       for (const { clip, info } of infos) {
         if (!info) continue

@@ -11,7 +11,7 @@ import {
   SkinnedMesh,
   Vector3,
 } from 'three'
-import { armorShellMaterial, buildArmorShellLayer, type ArmorShellSpec } from './equipment-shell'
+import { armorShellMaterial, armorTrim, buildArmorShellLayer, type ArmorShellSpec } from './equipment-shell'
 
 /** Части, для которых авторские модели экипировки имеют стабильный якорь. */
 export type EquipmentPartKey =
@@ -60,7 +60,7 @@ export type EquipmentRig = {
   refresh: () => void
   setCoverage: (parts: string[]) => void
   /** Доспех оболочкой по телу фигурки (см. equipment-shell.ts). Возвращает число мешей. */
-  mountShell: (spec: ArmorShellSpec) => number
+  mountShell: (spec: ArmorShellSpec, variant?: string) => number
   /** Кадр части тела в позе калибровки: центр, ориентация, размер. */
   getFrame: (partKey: string) => Readonly<{ center: Vector3; quaternion: Quaternion; size: Vector3 }> | null
   /** Крепит объект, построенный в мировых координатах позы калибровки, к кости части. */
@@ -543,7 +543,7 @@ function isHandFocus(key: string): boolean {
  * вниз-вперёд, как у человека, который держит оружие свободно: прежде всё
  * короткое торчало из кулака горизонтально вперёд.
  */
-function heldOrientation(kindValue: string, side: EquipmentSide, bodyQuaternion: Quaternion, keyValue = ''): Quaternion {
+export function heldOrientation(kindValue: string, side: EquipmentSide, bodyQuaternion: Quaternion, keyValue = ''): Quaternion {
   const kind = kindValue.toLocaleLowerCase('en-US')
   const key = keyValue.toLocaleLowerCase('en-US')
   const rotation = new Quaternion()
@@ -561,7 +561,7 @@ function heldOrientation(kindValue: string, side: EquipmentSide, bodyQuaternion:
     return bodyQuaternion.clone().multiply(rotation)
   }
   if (isBlade(kind)) {
-    rotation.setFromAxisAngle(new Vector3(1, 0, 0), Math.PI * .7)
+    rotation.setFromAxisAngle(new Vector3(1, 0, 0), Math.PI * .64)
     rotation.multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), side === 'right' ? -.12 : .12))
   }
   return bodyQuaternion.clone().multiply(rotation)
@@ -638,6 +638,14 @@ export function createEquipmentRig(root: Group, options: { height: number; profi
   aliases['grip-left'] = gripTargetBySide.left?.name ?? null
   aliases['grip-right'] = gripTargetBySide.right?.name ?? null
   const grips: Record<EquipmentSide, Group | null> = { left: null, right: null }
+  // У Quaternius начало hand_* — запястье. Запоминаем центр кулака в
+  // системе кисти при калибровке, до загрузки предметов и первого взмаха.
+  const palms = { left: new Vector3(), right: new Vector3() }
+  if (family === 'quaternius') for (const side of ['left', 'right'] as const) {
+    const hand = gripTargetBySide[side]
+    const finger = hand?.getObjectByName(side === 'right' ? 'middle_02_r' : 'middle_02_l')
+    if (hand && finger) hand.worldToLocal(finger.getWorldPosition(palms[side])).multiplyScalar(.8)
+  }
   const mountedParts = new Map<EquipmentPartKey, Mounted>()
   const mountedHeld = new Map<EquipmentSide, Mounted>()
   const heldKinds = new Map<EquipmentSide, string>()
@@ -656,7 +664,7 @@ export function createEquipmentRig(root: Group, options: { height: number; profi
     grip.name = 'grip0'
     grip.userData = { ...grip.userData, equipmentRigGrip: true, side }
     if (!existing) hand.add(grip)
-    grip.position.set(0, 0, 0); grip.rotation.set(0, 0, 0); grip.scale.set(1, 1, 1)
+    grip.position.copy(palms[side]); grip.rotation.set(0, 0, 0); grip.scale.set(1, 1, 1)
     grip.updateMatrixWorld(true)
     grips[side] = grip
     return grip
@@ -798,12 +806,12 @@ export function createEquipmentRig(root: Group, options: { height: number; profi
     }
   }
 
-  const mountShell = (spec: ArmorShellSpec): number => {
+  const mountShell = (spec: ArmorShellSpec, variant?: string): number => {
     if (disposed || !spec?.layers?.length) return 0
     root.updateMatrixWorld(true)
     let count = 0
     for (const layer of spec.layers) {
-      const material = armorShellMaterial(layer.kind)
+      const material = armorShellMaterial(layer.kind, variant)
       const shells = buildArmorShellLayer(root, layer, height, material)
       if (!shells.length) { material.dispose(); continue }
       for (const shell of shells) {
@@ -812,6 +820,26 @@ export function createEquipmentRig(root: Group, options: { height: number; profi
         ;(source?.parent ?? root).add(shell)
         owned.push(shell)
         count += 1
+      }
+    }
+    const kind = spec.layers.find(layer => layer.regions.includes('chest'))?.kind
+    if (count && family === 'quaternius' && kind) {
+      // Применяем обратную матрицу стойки, даже если на момент загрузки
+      // доспеха герой уже поднял руку или повернулся вместе с доской.
+      const trim = (role: EquipmentPartKey, side: number) => {
+        const frame = frames.get(role)
+        if (!frame) return
+        const pivot = new Vector3().setFromMatrixPosition(frame.inverseBone.clone().invert())
+        const object = armorTrim(kind, Boolean(side), height)
+        const offset = side ? new Vector3(side * .036, -.002, -.006) : new Vector3(0, .098, .018)
+        object.geometry.rotateY(-.23)
+        object.geometry.translate(...pivot.addScaledVector(offset, height / 1.3).toArray())
+        attachRigid(object, role)
+      }
+      trim('waist', 0)
+      if (['plate', 'splint', 'scale', 'ring', 'chain'].includes(kind)) {
+        trim('upper-arm-left', 1)
+        trim('upper-arm-right', -1)
       }
     }
     return count

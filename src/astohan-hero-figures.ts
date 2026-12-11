@@ -94,6 +94,8 @@ function attach(parent: Object3D, object: Mesh | Group, name: string): void {
 }
 
 function attachmentBone(root: Object3D): Object3D {
+  const chest = root.getObjectByName('spine_03')
+  if (chest) return chest
   let result: Object3D | null = null
   root.traverse((object) => {
     if (result || !object.name) return
@@ -118,13 +120,14 @@ export function decorateAstohanHeroFigure(parent: Object3D, input: Pick<ActorMod
   const anchor = attachmentBone(parent)
   const material = detailMaterial(accessory.color)
   if (accessory.kind === 'medallion') {
-    const ring = new Mesh(new TorusGeometry(.085, .016, 6, 12), material)
-    ring.rotation.x = Math.PI / 2; ring.position.set(0, .01, .14); attach(group, ring, `${key}-medallion`)
+    const ring = new Mesh(new CylinderGeometry(.056, .05, .025, 8), material)
+    ring.rotation.x = Math.PI / 2; ring.position.set(0, .081, .173); attach(group, ring, `${key}-medallion`)
+    const gem = new Mesh(new SphereGeometry(.032, 6, 4), detailMaterial(key === 'cleric' ? '#97e5df' : '#244572'))
+    gem.scale.z = .6; gem.position.set(0, .081, .19); attach(group, gem, `${key}-seal`)
   } else if (accessory.kind === 'sash') {
-    const sash = new Mesh(new BoxGeometry(.34, .045, .028), material)
-    sash.rotation.z = -.46; sash.position.set(0, -.01, -.13); attach(group, sash, 'monk-sash')
-    const waist = new Mesh(new TorusGeometry(.12, .015, 6, 16), material)
-    waist.rotation.x = Math.PI / 2; waist.position.set(0, -.07, 0); attach(group, waist, 'monk-waist-wrap')
+    const sash = new Mesh(new TorusGeometry(.188, .026, 6, 20), material)
+    sash.rotation.set(1.47, 0, -.62, 'ZXY'); sash.scale.set(1.19, .82, 1.35)
+    sash.position.set(0, .035, 0); attach(group, sash, 'monk-sash')
     for (const [name, boneName] of [['monk-wrap-left', /^(?:hand_l|leftArm)$/u], ['monk-wrap-right', /^(?:hand_r|rightArm)$/u]] as const) {
       const hand = namedBone(parent, boneName)
       if (!hand) continue
@@ -150,17 +153,26 @@ export function decorateAstohanHeroFigure(parent: Object3D, input: Pick<ActorMod
     leaf.position.set(.10, .05, .02); leaf.rotation.z = -.45; attach(group, leaf, 'druid-leaf-focus')
   }
   if (accessory.kind === 'guard-shoulder') {
-    const plate = new Mesh(new TorusGeometry(.11, .025, 6, 12), material)
-    plate.rotation.x = Math.PI / 2; plate.position.set(-.15, .04, 0); attach(group, plate, 'fighter-shoulder')
+    const plate = new Mesh(new SphereGeometry(.105, 10, 6), material)
+    plate.scale.set(1, .6, .96)
+    plate.position.set(-.052, .017, 0)
+    attach(parent.getObjectByName('upperarm_r') ?? group, plate, 'fighter-shoulder')
   } else if (accessory.kind === 'fur') {
-    const mantle = new Mesh(new TorusGeometry(.16, .035, 6, 12), material)
-    mantle.rotation.x = Math.PI / 2; mantle.position.set(0, .04, 0); attach(group, mantle, 'barbarian-fur')
+    const mantle = new Mesh(new TorusGeometry(.17, .068, 7, 24), material)
+    const fur = mantle.geometry.getAttribute('position')
+    for (let i = 0; i < fur.count; i++) {
+      const x = fur.getX(i), y = fur.getY(i)
+      const tuft = Math.cos(12 * Math.atan2(y, x))
+      fur.setXYZ(i, x * (1.29 + .09 * tuft), y * (.87 + .09 * tuft), fur.getZ(i) - x * x * 1.12 + tuft * .012)
+    }
+    mantle.geometry.computeVertexNormals()
+    mantle.rotation.x = -Math.PI / 2; mantle.position.set(0, .161, -.05); attach(group, mantle, 'barbarian-fur')
   } else if (accessory.kind === 'book') {
     const book = new Mesh(new BoxGeometry(.12, .09, .035), material)
     book.scale.set(1, 1.35, 1); book.rotation.z = -.12; book.position.set(.12, -.01, -.16); attach(group, book, 'wizard-spellbook')
   } else if (accessory.kind === 'scarf') {
-    const scarf = new Mesh(new TorusGeometry(.12, .018, 6, 12), material)
-    scarf.rotation.x = Math.PI / 2; scarf.position.set(0, -.04, 0); attach(group, scarf, 'rogue-scarf')
+    const scarf = new Mesh(new TorusGeometry(.16, .047, 6, 12), material)
+    scarf.rotation.x = Math.PI / 2; scarf.position.set(0, .164, .012); attach(group, scarf, 'rogue-scarf')
   } else if (accessory.kind === 'feather') {
     const feather = new Mesh(new ConeGeometry(.025, .17, 5), material)
     feather.position.set(.16, .07, -.02); feather.rotation.z = -.4; attach(group, feather, 'ranger-feather')

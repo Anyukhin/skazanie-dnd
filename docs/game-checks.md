@@ -159,6 +159,7 @@ Rust](../rust/AGENTS.md) §4. Для рабочего тома действуе�
 | `data/dndsu-spell-mechanics-overrides.json` | Обязательно `pnpm spells:verify` и тесты исполняемого правила в Rust |
 | Рисунки `data/authored-maps/` | `node tools/build-ascii-location-maps.mjs --all --check`. Без `--check` обновляется `data/authored-location-maps-v1.json` |
 | Масштаб, рост фигурок, пределы высоты, каталог моделей | `pnpm models:scale` |
+| Хват и момент удара героев, видимость и снятие брони | `node --test test/actor-models.test.mjs test/astohan-hero-figures.test.mjs test/equipment-rig.test.mjs test/equipment-models.test.mjs` |
 | Атлас предметов и фактуры | `pnpm props:atlas --check` и `pnpm terrain:tiles --check`. После намеренной пересборки обнови соответствующие хеши через `pnpm props:rights` или `pnpm terrain:rights` в `data/asset-rights.json` |
 
 Регистрация хеша не подтверждает лицензию. `pnpm maps:preview` показывает
