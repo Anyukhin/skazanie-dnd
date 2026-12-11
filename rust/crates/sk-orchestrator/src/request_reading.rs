@@ -621,7 +621,19 @@ fn nothing_recalled(state: &Value, visible_state: &Value, player_id: &str, messa
     let viewer = serde_json::json!({ "playerId": player_id, "isPartyMember": true });
     let options = sk_agents::player_request_router::KnownLoreOptions { viewer: Some(viewer), actor_id: None };
     let known = sk_agents::player_request_router::party_known_lore(message, &known_state, &options);
+    // У поиска эпизодов есть порог. Видимое свидетельство можно найти и по одному слову.
+    // В этом случае не добавляем к факту ответ об отсутствии сведений.
+    let material = known.get("lore_material");
+    let facts = list(material.and_then(|m| m.get("known")));
+    if !facts.is_empty() {
+        return format!("{hero} вспоминает. {}", facts.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" "));
+    }
     let around = js::s(known.get("narration"));
+    if material.and_then(|m| m.get("unknown")).and_then(Value::as_bool) == Some(false)
+        && ["found", "heard"].iter().any(|key| !list(material.and_then(|m| m.get(*key))).is_empty())
+    {
+        return around;
+    }
     let around = around.strip_prefix("Пока ничего подтверждённого об этом не известно.").unwrap_or(&around).trim();
     let head = format!("{hero} перебирает в памяти: об этом вы пока ничего не знаете.");
     if around.is_empty() { head } else { format!("{head} {around}") }

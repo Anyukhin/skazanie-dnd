@@ -158,7 +158,7 @@ pub fn addressed_npc_id(message: &str, visible_state: &Value) -> Option<String> 
 
 fn off_game_answer(message: &str) -> Option<String> {
     let outside = re!(
-        r"(?<![\p{L}\p{M}])(?:роблокс\p{L}*|roblox|майнкрафт\p{L}*|minecraft|фортнайт\p{L}*|fortnite|сквид\s*гейм\p{L}*|squid\s*game|ютуб\p{L}*|youtube|тик\s*ток\p{L}*|tiktok|телеграм\p{L}*|дискорд\p{L}*|discord|steam|виндовс\p{L}*|windows|айфон\p{L}*|iphone|андроид\p{L}*|android|компьютер\p{L}*|ноутбук\p{L}*|смартфон\p{L}*|python|javascript|chatgpt|чатгпт|нейросет\p{L}*|домашн\p{L}*\s+задани\p{L}*|пароль|wi-?fi|вай-?фай)(?![\p{L}\p{M}])",
+        r"(?<![\p{L}\p{M}])(?:роблокс\p{L}*|roblox|майнкрафт\p{L}*|minecraft|фортнайт\p{L}*|fortnite|сквид\s*гейм\p{L}*|squid\s*game|ютуб\p{L}*|youtube|тик\s*ток\p{L}*|tiktok|телеграм\p{L}*|дискорд\p{L}*|discord|steam|виндовс\p{L}*|windows|айфон\p{L}*|iphone|андроид\p{L}*|android|компьютер\p{L}*|ноутбук\p{L}*|смартфон\p{L}*|python|javascript|chatgpt|чатгпт|нейросет\p{L}*|домашн\p{L}*\s+задани\p{L}*|аккаунт\p{L}*|логин\p{L}*|wi-?fi|вай-?фай)(?![\p{L}\p{M}])",
         "iu"
     );
     text::test(outside, message).then(|| "Это вопрос не об игре, и ведущий «Сказания» на него не ответит: здесь спрашивают о мире, о своём герое и о правилах. Вопрос ничего не расходует.".to_string())
@@ -512,6 +512,11 @@ impl LowerFirst for String {
 
 /// Тема вопроса о знании: «что мы знаем о Вулканисе» → «Вулканисе».
 fn knowledge_topic(message: &str) -> Option<String> {
+    // Устное свидетельство о пропуске в игре. Вопросы об аккаунтах и
+    // устройствах уже отсеяны в off_game_answer.
+    if let Some(topic) = text::capture(re!(r"^како(?:й|е)\s+(пароль|кодовое\s+слово)\s+(?:назвал|сказал|сообщил|передал|произн[её]с)\p{L}*(?!\p{L})", "iu"), text::trim(message), 1) {
+        return Some(topic);
+    }
     let knows = re!(r"(?<![\p{L}\p{M}])(?:зна\p{L}*|известн\p{L}*|слышал\p{L}*|слыхал\p{L}*|помн\p{L}*|расскаж\p{L}*|поведа\p{L}*|напомн\p{L}*|говорят|говорили)(?![\p{L}\p{M}])", "iu");
     if text::test(knows, message) {
         if let Some(topic) = text::capture(re!(r"(?<![\p{L}\p{M}])(?:о|об|обо|про)\s+([^?!.;]+)", "iu"), message, 1) {
@@ -698,10 +703,8 @@ fn with_premise(mut answer: Value, state: &Value) -> Value {
     answer
 }
 
-/// План Асстохана, 4.4: «что я обещал?», «кому я что обещал», «мои обещания»
-/// — список обещаний этого героя из `social.promises` проекции игрока: кому,
-/// что, срок и статус. Чужие обещания проекция уже сняла; здесь берутся только
-/// обещания спрашивающего.
+/// Личный список содержит обещания героя. На «мы» и «отряд» отвечаем
+/// только по общим записям из проекции, с именем участника разговора.
 pub fn promises_answer(message: &str, state: &Value, actor_id: &str) -> Option<String> {
     let asked = re!(r"(?:что|чего|кому)\s+(?:же\s+)?(?:я|мы)\s+(?:кому\s+|что\s+|им\s+|ему\s+|ей\s+)?(?:по|на)?обещал\p{L}*|(?:мои|наши)\s+(?:клятв\p{L}*|обещани\p{L}*)|(?:какие|список)\s+(?:у\s+(?:меня|нас)\s+)?обещани\p{L}*|(?:что|кто)\s+(?:мне|нам)\s+(?:по|на)?обещали(?![\p{L}\p{M}])\s*[?.!]*$|обещани\p{L}*\s+(?:героя|отряда)", "iu");
     // «Что нам обещала Мира?» — вопрос о сказанном собеседником: его ведёт
@@ -717,6 +720,7 @@ pub fn promises_answer(message: &str, state: &Value, actor_id: &str) -> Option<S
             .filter(|name| !name.is_empty())
             .unwrap_or_else(|| "собеседник".to_string())
     };
+    let party = words(&fold(message)).iter().any(|word| matches!(word.as_str(), "мы" | "нам" | "нас" | "наши" | "отряда"));
     let elapsed = sk_social::promise_words::elapsed_of(state);
     let line = |promise: &Value| {
         let status = match js::s(promise.get("status")).as_str() {
@@ -734,11 +738,23 @@ pub fn promises_answer(message: &str, state: &Value, actor_id: &str) -> Option<S
                 }
             }
         };
-        format!("— {}: «{}» — {status}.", npc_name(&js::s(promise.get("npc_id"))), clean_v(promise.get("text"), 300))
+        let npc = npc_name(&js::s(promise.get("npc_id")));
+        let speakers = if party {
+            let who = hero(state, &js::s(promise.get("hero_id"))).map(hero_name).unwrap_or_else(|| "Герой".into());
+            if js::s(promise.get("direction")) == "party_to_npc" { format!("{who} → {npc}") } else { format!("{npc} → {who}") }
+        } else {
+            npc
+        };
+        format!("— {speakers}: «{}» — {status}.", clean_v(promise.get("text"), 300))
     };
-    let own: Vec<&Value> = array(path(Some(state), &["social", "promises"])).iter().filter(|promise| js::s(promise.get("hero_id")) == actor_id).collect();
-    let given: Vec<String> = own.iter().filter(|promise| js::s(promise.get("direction")) == "party_to_npc").map(|promise| line(promise)).collect();
-    let received: Vec<String> = own.iter().filter(|promise| js::s(promise.get("direction")) == "npc_to_party").map(|promise| line(promise)).collect();
+    let promises = array(path(Some(state), &["social", "promises"]));
+    if party {
+        let lines: Vec<_> = promises.iter().filter(|promise| js::s(promise.get("visibility")) == "party").map(line).collect();
+        return Some(if lines.is_empty() { "У отряда пока нет общих обещаний.".into() } else { format!("Обещания отряда:\n{}", lines.join("\n")) });
+    }
+    let own = promises.iter().filter(|promise| js::s(promise.get("hero_id")) == actor_id);
+    let given: Vec<String> = own.clone().filter(|promise| js::s(promise.get("direction")) == "party_to_npc").map(line).collect();
+    let received: Vec<String> = own.filter(|promise| js::s(promise.get("direction")) == "npc_to_party").map(line).collect();
     if given.is_empty() && received.is_empty() {
         return Some("Вы пока никому ничего не обещали, и вам никто ничего не обещал.".into());
     }
@@ -908,6 +924,38 @@ mod tests {
         });
         assert_eq!(addressed_npc_id("Ваше величество, кто мог открыть ворота заставы изнутри?", &state).as_deref(), Some("ares"));
         assert_eq!(addressed_npc_id("Что мы знаем о короле?", &state), None);
+    }
+
+    #[test]
+    fn a_watchword_is_world_knowledge_but_account_questions_are_not() {
+        let mut state = scene();
+        let viewer = json!({ "playerId": "boren", "isPartyMember": true });
+        state["worldMemory"]["facts"] = json!([
+            { "id": "password", "visibility": "party", "status": "active", "predicate": "rumor", "summary": "Стражник назвал пароль «Незабудка»." },
+            { "id": "secret", "visibility": "gm_only", "status": "active", "predicate": "gm_secret", "summary": "Запасной пароль «Кипарис»." }
+        ]);
+        let question = |message| answer_question(QuestionInput { message, state: &state, actor_id: "boren", viewer: Some(&viewer), retrieved_rules: None }).unwrap();
+        let answer = question("Какой пароль назвал стражник?");
+        let line = js::s(answer.get("narration"));
+        assert!(line.contains("Незабудка") && !line.contains("Кипарис"), "{line}");
+        assert_eq!(question("Какой пароль у моего аккаунта?")["model"], "off-game");
+    }
+
+    #[test]
+    fn party_promises_show_the_speakers_and_exclude_private_conversations() {
+        let mut state = scene();
+        state["social"]["promises"] = json!([
+            { "npc_id": "oren", "hero_id": "boren", "visibility": "party", "direction": "party_to_npc", "text": "вернуть книгу", "status": "open" },
+            { "npc_id": "ares", "hero_id": "boren", "visibility": "party", "direction": "npc_to_party", "text": "собрать совет", "status": "fulfilled" },
+            { "npc_id": "oren", "hero_id": "mirel", "visibility": "private", "direction": "party_to_npc", "text": "сохранить тайну", "status": "open" }
+        ]);
+        for question in ["Что мы обещали?", "Кому мы обещали?", "Наши обещания", "Обещания отряда", "Что нам обещали?"] {
+            let text = promises_answer(question, &state, "mirel").expect("общий список");
+            assert!(text.contains("Борен → Орен Фаль") && text.contains("Король Арес → Борен"), "{text}");
+            assert!(!text.contains("тайну"));
+        }
+        let personal = promises_answer("Что я обещала?", &state, "mirel").expect("личный список");
+        assert!(personal.contains("тайну") && !personal.contains("книгу"));
     }
 
     #[test]

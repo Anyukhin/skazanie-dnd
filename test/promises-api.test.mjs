@@ -94,6 +94,9 @@ test('обещания словами: два обещания со сроком
     assert.equal(words, mine, '«мои обещания» без вопроса — тот же список')
     const theirs = await list('unlucky', 'Кому я что обещал?', `theirs-${suffix}`, { request_kind: 'question' })
     assert.equal(theirs, 'Вы пока никому ничего не обещали, и вам никто ничего не обещал.', 'чужих обещаний в ответе нет')
+    const party = await list('unlucky', 'Что мы обещали?', `party-${suffix}`, { request_kind: 'question' })
+    assert.match(party, /Везунчик → Орен Фаль: «вернуть книгу архива до заката»/u, party)
+    assert.match(party, /Везунчик → Король Арес: «найду предателя до конца недели»/u, party)
   }
   const version = (await journal()).current_state_version
   await check('1')
