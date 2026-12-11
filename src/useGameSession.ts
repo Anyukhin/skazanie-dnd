@@ -1529,8 +1529,10 @@ export function useGameSession(options: {
       forgetPendingTacticalCommand(current.sessionCode, requestId)
       return { ok: true }
     } catch (error) {
-      const text = error instanceof Error ? error.message : 'Не удалось выполнить команду на сервере'
       const uncertain = isTacticalCommandUnknown(error)
+      const text = uncertain && command.command_type === 'MoveActor' && error instanceof TypeError
+        ? 'Нет ответа на запрос перемещения.'
+        : error instanceof Error ? error.message : 'Не удалось выполнить команду на сервере'
       if (uncertain) rememberPendingTacticalCommand(pending)
       else forgetPendingTacticalCommand(current.sessionCode, requestId)
       if (!requestIsCurrent()) return { ok: false, error: 'Кампания сменилась до ответа команды.' }
@@ -2107,6 +2109,12 @@ export function useGameSession(options: {
     return executeTacticalCommand({ command_type: 'SetReactionPreference', actor_id: playerId, reaction_id: reactionId, mode }, `Режим «${reactionName}»: ${label}`)
   }, [executeTacticalCommand])
 
+  const clearMerchantView = useCallback(() => {
+    setMerchantError(null)
+    setMerchantView(null)
+    setMerchantNarration(null)
+  }, [])
+
   const switchCampaign = useCallback(async (code: string, prefetched?: { version?: number; state?: GameState | null }) => {
     const normalized = code.toUpperCase()
     actionEpoch.current += 1
@@ -2118,9 +2126,7 @@ export function useGameSession(options: {
     merchantBusyRef.current = false
     setMerchantBusy(false)
     setTacticalError(null)
-    setMerchantError(null)
-    setMerchantView(null)
-    setMerchantNarration(null)
+    clearMerchantView()
     // Карты прежней кампании к новой сцене отношения не имеют: дельта от них не
     // применима, и хранить их значит рисковать наложением чужой карты.
     forgetSceneMaps()
@@ -2151,7 +2157,7 @@ export function useGameSession(options: {
     const url = new URL(window.location.href)
     url.searchParams.set('room', normalized)
     window.history.replaceState(null, '', url)
-  }, [applyRemote])
+  }, [applyRemote, clearMerchantView])
 
   const loadMerchant = useCallback(async (merchantId: string, actorId: string) => {
     if (merchantBusyRef.current) return
@@ -2468,6 +2474,7 @@ export function useGameSession(options: {
     combatVisualBatch,
     merchantView,
     merchantNarration,
+    clearMerchantView,
     clearTacticalError,
     submitAction,
     confirmPendingAction,

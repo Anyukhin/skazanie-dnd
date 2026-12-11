@@ -209,12 +209,15 @@ test('neutral-фишка строится только из viewer-safe scene_np
   assert.match(stylesSource, /\.neutral-token \{[\s\S]*0 0 0 2px var\(--neutral-ring\)/u)
 })
 
-test('merchant token открывает существующий MerchantScreen по точному общему id и не создаёт торговую механику', () => {
+test('фишка и хроника ведут к разговору, единственная кнопка торговли находится внутри него', () => {
   assert.match(appSource, /merchantForSceneNpc\(state, sceneNpc\.id\)/u)
-  assert.match(appSource, /onClick=\{\(\) => onOpenMerchant\(sceneNpc\.id\)\}/u)
+  assert.match(appSource, /openNpcDossier\(sceneNpc\.id, 'approach'\)/u)
+  assert.match(appSource, /openNpcDossier\(npc\.id, 'talk'\)/u)
+  assert.equal(appSource.match(/onOpenMerchant\(/gu)?.length, 1)
+  assert.match(appSource, /merchantTalk && <>[^]*?className="npc-dialog-trade"[^]*?onOpenMerchant\(dossierSceneNpc\.id\)/u)
   assert.match(appSource, /<MerchantScreen key=\{[^}]+\} merchant=\{selectedMerchant\}/u)
   assert.doesNotMatch(appSource, /scene-merchant|openMerchant\(\)|merchantScreenMerchants/u)
-  assert.match(appSource, /disabled=\{!canAct \|\| narrating \|\| tacticalBusy \|\| dialogueBusy\}/u)
+  assert.match(appSource, /disabled=\{!dossierCanTalk \|\| !canStartMerchantTalk \|\| dossierProposalPending\}/u)
   assert.match(appSource, /onClick=\{\(\) => openNpcDossier\(sceneNpc\.id, 'transfer'\)\}/u)
 })
 
