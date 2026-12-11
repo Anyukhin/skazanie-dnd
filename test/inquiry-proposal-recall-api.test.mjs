@@ -39,7 +39,8 @@ async function setup(t, code, currency) {
   await createCampaign(admin, { code, state })
   const { client: player } = await addPlayer(server, admin, code, { heroIds: [HERO] })
   let serial = 0
-  const narrate = async (action, extra = {}) => expectStatus(await player.post('/api/narrate', { campaign_id: code, actor_id: HERO, action, idempotency_key: `ipr-${++serial}`, ...extra }))
+  const send = (action, extra = {}) => player.post('/api/narrate', { campaign_id: code, actor_id: HERO, action, idempotency_key: `ipr-${++serial}`, ...extra })
+  const narrate = async (action, extra) => expectStatus(await send(action, extra))
   const ask = (action) => narrate(action, { request_kind: 'question' })
   const roll = async (action) => {
     const offer = await narrate(action)
@@ -50,7 +51,7 @@ async function setup(t, code, currency) {
     return { offer, result }
   }
   const journal = async () => (await readJournal(server, code)).events
-  return { narrate, ask, roll, journal, state: async () => (await readJournal(server, code)).state }
+  return { send, narrate, ask, roll, journal, state: async () => (await readJournal(server, code)).state }
 }
 
 const discoveries = (events) => (events ?? []).filter((event) => event.event_type === 'WorldFactRecorded' && event.payload?.fact?.predicate === 'discovery')
@@ -184,8 +185,9 @@ test('обращение по имени — разговор с названн�
 })
 
 test('вопрос NPC и условная плата оставляют кошель в покое, явный подкуп списывает один раз', { timeout: runnerTimeout(180_000) }, async (t) => {
-  const { narrate, journal, state } = await setup(t, 'IPR-MONEY', { gold: 20, silver: 0, copper: 0, platinum: 0 })
+  const { send, narrate, journal, state } = await setup(t, 'IPR-MONEY', { gold: 20, silver: 0, copper: 0, platinum: 0 })
   const dialogue = { npc_id: 'astohan-mira', npc_dialogue: true, request_kind: 'action' }
+  const receive = 'Ваше величество, мы возьмём королевский кошель.'
   const purse = async () => {
     const { copper, silver, gold, platinum } = (await state()).players.find((hero) => hero.id === HERO).currency
     return copper + 10 * silver + 100 * gold + 1000 * platinum
@@ -193,7 +195,7 @@ test('вопрос NPC и условная плата оставляют кош�
   const before = await purse()
   assert.equal(before, 2000)
   for (const [key, action, npc, mode] of [
-    ['purse', 'Ваше величество, мы возьмём королевский кошель.', 'astohan-ares', { request_kind: 'question' }],
+    ['purse', receive, 'astohan-ares', { request_kind: 'question' }],
     ['question', 'Мира, даю тебе пять золотых.', 'astohan-mira', { request_kind: 'question' }],
     ['conditional', 'А если я дам тебе пять золотых, ты поможешь?', 'astohan-mira', dialogue],
   ]) {
@@ -210,6 +212,9 @@ test('вопрос NPC и условная плата оставляют кош�
     assert.equal((await journal()).length, count)
     assert.equal(await purse(), before, action)
   }
+  const conflict = await send(receive, { request_kind: 'action', idempotency_key: 'ipr-money-purse' })
+  assert.equal(conflict.status, 409)
+  assert.equal(conflict.body.code, 'IDEMPOTENCY_CONFLICT')
   const history = await journal()
   assert.equal(history.filter((event) => event.event_type === 'NpcConversationRecorded').length, 3)
   assert.ok(!history.some((event) => /Bribe|Purse|AbilityCheck|Relationship|Promise|DialogueOption/u.test(event.event_type)))
@@ -220,6 +225,11 @@ test('вопрос NPC и условная плата оставляют кош�
   assert.equal((await give()).idempotent_replay, true)
   assert.equal((await journal()).filter((event) => event.event_type === 'NpcBribeOffered').length, 1)
   assert.equal(await purse(), 1500)
+
+  // С новым ключом в режиме действия тот же вариант выдаёт королевский кошель.
+  const reward = await narrate(receive, { request_kind: 'action' })
+  assert.equal(reward.mechanics.filter((event) => event.event_type === 'ScenarioPurseGranted').length, 1)
+  assert.equal(await purse(), 1500 + 15 * 100 * 100)
 })
 
 test('воспоминание читает только известное и ничего не открывает', { timeout: runnerTimeout(180_000) }, async (t) => {
