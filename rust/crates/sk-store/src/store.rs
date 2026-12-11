@@ -166,6 +166,8 @@ pub struct CommitRequest {
     pub idempotency_key: String,
     pub command_id: Option<String>,
     pub events: Vec<Value>,
+    /// Только для записи файла в транзакции события. В журнал байты не попадают.
+    pub image: Option<Arc<crate::images::StoredImage>>,
     pub force_snapshot: bool,
     pub metadata: Value,
 }
@@ -366,6 +368,16 @@ CREATE TABLE IF NOT EXISTS snapshots (
 CREATE TABLE IF NOT EXISTS map_blobs (
     hash TEXT PRIMARY KEY,
     body TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS image_blobs (
+    hash TEXT PRIMARY KEY,
+    mime TEXT NOT NULL,
+    body BLOB NOT NULL
+);
+CREATE TABLE IF NOT EXISTS campaign_images (
+    campaign_id TEXT NOT NULL,
+    hash TEXT NOT NULL REFERENCES image_blobs(hash),
+    PRIMARY KEY (campaign_id, hash)
 );
 CREATE TABLE IF NOT EXISTS room_overlays (
     room_id TEXT PRIMARY KEY,
@@ -1419,6 +1431,13 @@ impl EventStore {
         let write = crate::perf::span("store.commit.sql");
         let transaction = inner.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         Self::insert_commit(&transaction, &campaign_id, &commit)?;
+        if let Some(image) = request.image {
+            let hash = crate::images::put(&transaction, &image.mime, &image.bytes)?;
+            if !events.iter().any(|event| event["event_type"] == "CustomImageSet" && event["payload"]["image"]["hash"] == hash && event["payload"]["image"]["mime"] == image.mime) {
+                return Err(StoreError::invalid("IMAGE_BLOB_MISMATCH", "Картинка не совпала с событием"));
+            }
+            transaction.execute("INSERT OR IGNORE INTO campaign_images (campaign_id, hash) VALUES (?1, ?2)", params![campaign_id, hash])?;
+        }
         let last_reducer_version = events.last().map_or(0, |event| int_field(event, "reducer_version"));
         if snapshot_due {
             self.write_snapshot(&transaction, &campaign_id, &next_state, next_version, last_reducer_version)?;
@@ -1598,6 +1617,27 @@ impl EventStore {
         )?;
         let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
         Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Положить свою картинку игрока по хешу содержимого (`crate::images`).
+    pub fn put_image_blob(&self, mime: &str, bytes: &[u8]) -> StoreResult<String> {
+        let inner = self.lock();
+        crate::images::put(&inner.conn, mime, bytes)
+    }
+
+    /// Даже подставленный в начальное состояние адрес не открывает файл другой кампании.
+    pub fn campaign_image(&self, campaign_id: &str, hash: &str) -> StoreResult<crate::images::ImageRead> {
+        let inner = self.lock();
+        if !inner.conn.query_row("SELECT EXISTS(SELECT 1 FROM campaign_images WHERE campaign_id = ?1 AND hash = ?2)", params![campaign_id, hash], |row| row.get::<_, bool>(0))? {
+            return Ok(crate::images::ImageRead::Missing);
+        }
+        crate::images::get(&inner.conn, hash)
+    }
+
+    /// Своя картинка игрока по хешу; байты сверяются с адресом.
+    pub fn image_blob(&self, hash: &str) -> StoreResult<crate::images::ImageRead> {
+        let inner = self.lock();
+        crate::images::get(&inner.conn, hash)
     }
 
     /// Прямой доступ к базе для импорта и инструментов.

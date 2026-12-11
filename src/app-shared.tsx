@@ -4,6 +4,7 @@ import { CircleAlert, X } from 'lucide-react'
 import type { CombatMechanics, GameState, Player, ReputationTier, SummonedCreature, TacticalMap } from './types'
 import { sceneTacticalMap, sightEdgeBlocked } from './tactical-map-client'
 import { concentrationEndReasonLabel } from '../server/concentration-end-reasons.mjs'
+import { isCustomImageUrl } from './custom-images'
 export { canonicalLocationKey, locationsMatch } from './player-experience'
 
 
@@ -27,6 +28,8 @@ export function PageHeader({ eyebrow, title, description }: { eyebrow: string; t
 export type HeroFace = {
   portrait?: string
   portraitPosition?: string
+  /** Свой портрет игрока (этап В5): целый кадр, а не ячейка спрайта отряда. */
+  portraitCustom?: boolean
   character?: string
   name?: string
   initials?: string
@@ -63,9 +66,20 @@ export function heroInitials(hero: HeroFace | null | undefined): string {
  */
 export function heroFaceStyle(hero: HeroFace | null | undefined, extra: CSSProperties = {}): CSSProperties {
   if (hasHeroPortrait(hero)) {
+    // Свой портрет и предпросмотр файла — целая картинка: кадрируем «cover»,
+    // а не берём четверть, как у общего спрайта отряда.
+    if (isWholeImagePortrait(hero)) {
+      return { ...extra, backgroundImage: `url(${hero?.portrait})`, backgroundPosition: 'center', backgroundSize: 'cover' }
+    }
     return { ...extra, backgroundImage: `url(${hero?.portrait})`, backgroundPosition: hero?.portraitPosition }
   }
   return { ...extra, ['--face-color' as string]: hero?.color || '#6d5b45' }
+}
+
+/** Портрет — целый кадр: свой файл игрока, предпросмотр или data-URL. */
+export function isWholeImagePortrait(hero: HeroFace | null | undefined): boolean {
+  const url = String(hero?.portrait ?? '')
+  return Boolean(hero?.portraitCustom) || isCustomImageUrl(url) || url.startsWith('blob:') || url.startsWith('data:')
 }
 
 /** Значение `data-face` для оправы аватара: метка «здесь инициалы, а не фото». */

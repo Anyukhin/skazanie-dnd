@@ -133,6 +133,8 @@ fn branch(r: &mut Resolve<'_>) -> Flow {
         "ApplyFreeActionOutcome" => society::free_action::apply_free_action_outcome(r),
         // Ветка Rust без метки JS: чтение украденной вещи из сумки (решение владельца Р19).
         "ReadCarriedThing" => society::free_action::read_carried_thing(r),
+        // Ветка Rust без метки JS: своя картинка героя или предмета (этап В5).
+        "SetCustomImage" => custom_image::set_custom_image(r),
         // Ветка Rust без метки JS: знак мира на пороге внимания, план Асстохана 4.3.
         "StageScenarioOmen" => attention::stage_scenario_omen(r),
         // Ветка Rust без метки JS: действие отряда на развилке линии, план Асстохана 5.1.

@@ -26,6 +26,7 @@ mod campaign;
 mod character;
 mod combat_action;
 mod combat_lifecycle;
+mod custom_image;
 mod dispatch;
 mod doors;
 mod end_turn;

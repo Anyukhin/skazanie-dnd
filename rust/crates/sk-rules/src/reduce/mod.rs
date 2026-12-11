@@ -95,6 +95,10 @@ pub fn apply_event_checked(state: &mut Value, event: &Event) -> Reduced {
             crate::terrain_marks::apply_marked(state, event);
             Ok(())
         }
+        None if event.event_type == crate::custom_images::EVENT_TYPE => {
+            crate::custom_images::apply_set(state, event);
+            Ok(())
+        }
         None => free_action::handler(&event.event_type).map_or(Ok(()), |apply| apply(state, event)),
     };
     crate::scene_maps::remember_current_scene_map(state);

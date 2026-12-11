@@ -1299,6 +1299,7 @@ impl AutonomousCampaignOrchestrator {
             idempotency_key: key.into(),
             command_id: Some(key.into()),
             events,
+            image: None,
             force_snapshot: false,
             metadata: json!({}),
         })

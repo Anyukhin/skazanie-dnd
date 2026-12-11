@@ -2400,6 +2400,9 @@ export function useGameSession(options: {
       'role', 'characterClass', 'level', 'experience', 'hp', 'maxHp', 'armor', 'speed', 'proficiency', 'abilities', 'currency',
       'inventory', 'combatActions', 'combatSpells',
       'x', 'y',
+      // Портрет ведёт сервер (свой портрет этапа В5 — маршрут custom-images):
+      // черновик листа со старым портретом не должен его перекрывать.
+      'portrait', 'portraitPosition', 'portraitCustom',
     ])
     const presentation = Object.fromEntries(
       Object.entries(patch).filter(([key]) => !mechanical.has(key as keyof Player)),
@@ -2524,6 +2527,10 @@ export function useGameSession(options: {
     applyPilotBuild,
     advanceRandomHero,
     switchCampaign,
+    applyImageResponse: (campaignId: string, result: { state: GameState; version?: number }) => {
+      if (result.version !== undefined && result.version < roomVersion.current) return
+      applyCampaignResponse(campaignId, result.version, result.state)
+    },
     loadMerchant,
     bargainWithMerchant,
     buyFromMerchant,

@@ -2158,7 +2158,7 @@ mod viewer_memo {
 
     use serde_json::Value;
 
-    use super::{admin_room, is_admin, player_room, R};
+    use super::R;
 
     const LIMIT: usize = 16;
 
@@ -2186,7 +2186,7 @@ mod viewer_memo {
             }
         }
         let actor = super::actor_arg(actor_id);
-        let projected = if is_admin(user) { admin_room(state, &actor)? } else { player_room(state, user, &actor)? };
+        let projected = super::room_for_viewer(state, user, &actor)?;
         if let Some(key) = key {
             let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
             known.push_front(Entry { key, projected: projected.clone() });
@@ -2196,14 +2196,26 @@ mod viewer_memo {
     }
 }
 
+/// Комната зрителя: ведущему — [`admin_room`], игроку — [`player_room`]; в
+/// обоих героях своя картинка (этап В5, `sk_rules::custom_images`)
+/// подставлена в портрет и вещи — её видит тот, кто видит героя.
+fn room_for_viewer(state: &Value, user: Option<&Value>, actor: &Value) -> R<Value> {
+    let mut room = if is_admin(user) { admin_room(state, actor)? } else { player_room(state, user, actor)? };
+    // Реестр включает и вещи, которых больше нет в видимом инвентаре.
+    if let Some(mechanics) = room.get_mut("mechanics").and_then(Value::as_object_mut) {
+        mechanics.shift_remove(sk_rules::custom_images::STATE_KEY);
+    }
+    if let Some(Value::Array(players)) = room.get_mut("players") {
+        sk_rules::custom_images::overlay_players(state, players);
+    }
+    Ok(room)
+}
+
 /// Проекция без памяти — то, что запоминает [`viewer_memo`].
 #[cfg(test)]
 fn campaign_state_for_viewer_uncached(state: &Value, user: Option<&Value>, actor_id: Option<&Value>) -> R<Option<Value>> {
     let actor = actor_arg(actor_id);
-    if is_admin(user) {
-        return admin_room(state, &actor).map(Some);
-    }
-    player_room(state, user, &actor).map(Some)
+    room_for_viewer(state, user, &actor).map(Some)
 }
 
 #[cfg(test)]

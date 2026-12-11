@@ -50,6 +50,15 @@ function gameState(extra = {}) {
   }
 }
 
+test('снятый портрет при ответе команды снова использует кадр спрайта', () => {
+  const local = gameState({ players: [hero('hero', { portrait: '/api/campaigns/A/custom-images/abc', portraitPosition: 'center', portraitCustom: true })] })
+  const remote = gameState({ players: [hero('hero', { portrait: '/assets/party-portraits.png', portraitPosition: '0% 50%' })] })
+  const [player] = mergeTacticalCommandState(local, remote, {}, 'reset').players
+  assert.equal(player.portrait, '/assets/party-portraits.png')
+  assert.equal(player.portraitPosition, '0% 50%')
+  assert.equal(player.portraitCustom, undefined)
+})
+
 const combatAt = (index, initiative = [{ actor_id: 'hero' }, { actor_id: 'goblin' }]) => ({
   combat: { active: true, active_index: index, initiative },
 })

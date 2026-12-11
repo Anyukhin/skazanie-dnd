@@ -177,6 +177,9 @@ fn provenance_free(kind: &str) -> bool {
         // решения отряда, без броска.
         || kind == sk_scenario::scenario_lines::LINE_PROPOSAL_COMMAND_TYPE
         || kind == sk_scenario::scenario_lines::LINE_DECISION_COMMAND_TYPE
+        // Своя картинка героя или предмета (этап В5) — оформление, механики
+        // и чисел правил у неё нет.
+        || kind == crate::custom_images::COMMAND_TYPE
 }
 
 /// Блок 74 (7841–7843): у механического решения есть провенанс.

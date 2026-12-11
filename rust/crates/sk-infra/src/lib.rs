@@ -10,7 +10,9 @@
 //!   и отметка пишущего сервера;
 //! - [`image_generation`] — `image-generation.mjs`: проверка байтов картинки и
 //!   единственный путь к картиночной модели;
-//! - [`asset_preparation`] — `asset-preparation.mjs`: подготовка картинок до игры.
+//! - [`asset_preparation`] — `asset-preparation.mjs`: подготовка картинок до игры;
+//! - [`uploaded_image`] — своя картинка игрока (портрет, предмет): формат по
+//!   сигнатуре, размеры, снятие метаданных (этап В5, без JS).
 //!
 //! Правила переноса — `rust/PORTING.md`.
 
@@ -20,6 +22,7 @@ pub mod image_generation;
 pub mod local_image;
 pub mod narration_stream;
 pub mod roll_registry;
+pub mod uploaded_image;
 pub mod usage_ledger;
 
 mod support;
