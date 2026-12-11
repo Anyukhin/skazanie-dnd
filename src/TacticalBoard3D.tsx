@@ -6,7 +6,7 @@ import { actorFootprintSize, actorPresentationCenter, actorPresentationSize, boa
 import { cellAt, revealedAt } from './tactical-map-client'
 import { DEFAULT_BOARD_PALETTE, boardPaletteFrom, drawBoardEffects, drawBoardOverlay, type BoardScene } from './board-render'
 import { moveDifficultPath, moveReachFill, moveReachOutline, moveRoutePath } from './move-preview'
-import { doorSwingChanges, lidSwingChanges, liveSwings, propHasLid, stateSnapshot, swingDuration, swingOpenness, type ActiveSwing } from './scene-swings'
+import { createBoardSwings } from './board3d-swings'
 import { cameraFollowAllowed, catchUpDurationMs, moveRoutePoints, moveStepFrame, walkerNearFrameEdge } from './move-steps'
 import { COMBAT_ANIMATION_QUEUE_LIMIT, combatAnimationCuesFromBattleLog, combatAnimationCuesFromEvents, combatAnimationUsesReducedMotion, shouldDeferDefeat, attackOutcome, strikeImpactProgress, strikeMotionProgress, strikeUsesProjectile, type CombatAnimationCue, type SpellAnimationCue } from './combat-animation'
 import { createSpellEffectRenderer, isSpellAnimationCue, persistentSpellLayers, systemPrefersReducedMotion, type SpellEffectActor, type SpellEffectRenderInput } from './spell-effects'
@@ -17,7 +17,6 @@ import { createCombatMarker } from './astohan-combat-markers'
 import { createPersistentSpellEffect3D, createSpellEffect3D } from './board3d-spell-effects'
 import { createBurningGround3D } from './board3d-terrain-marks'
 import { BOARD3D_WALL_HEIGHT, createBoard3DScene, nearestPropPickTarget } from './board3d-scene'
-import { CONTAINER_LID_OPEN_X, containerLidOf } from './board3d-props'
 import { combatAudioSpatialFromScreen } from './combat-audio'
 import { stepAudioKeyForCell } from './action-audio'
 import type { Board3DRoofMode } from './board3d-roofs'
@@ -566,62 +565,8 @@ export default function TacticalBoard3D(props: Props) {
     // после этого её не трогает (`cameraFollowAllowed`).
     let lastUserCameraAt: number | null = null
     let userCameraActive = false
-    // Створки и крышки в движении — по смене проекции сервера (`src/scene-swings.ts`).
-    let swings: ActiveSwing[] = []
-    let swingScene = ''
-    let previousDoorStates: Map<string, string> | null = null
-    let previousLidStates: Map<string, string> | null = null
-    const swingTargets = new Map<string, THREE.Object3D>()
-    const swingTarget = (name: string) => {
-      const root = terrain?.group
-      if (!root) return undefined
-      const cached = swingTargets.get(name)
-      // Подгрузка моделей пересобирает часть сцены: узел ищется заново, если
-      // прежний уже отцеплен от неё.
-      let attached = false
-      for (let node: THREE.Object3D | null = cached ?? null; node; node = node.parent) if (node === root) { attached = true; break }
-      if (cached && attached) return cached
-      const found = root.getObjectByName(name)
-      if (found) swingTargets.set(name, found)
-      else swingTargets.delete(name)
-      return found
-    }
-    const noteSceneSwings = (map: TacticalMap) => {
-      const scene = `${map.locationId ?? ''}:${map.levelIndex ?? 0}`
-      const sameScene = scene === swingScene
-      swingScene = scene
-      const doors = sameScene ? doorSwingChanges(previousDoorStates, map.doors) : []
-      const lids = sameScene ? lidSwingChanges(previousLidStates, map.props) : []
-      previousDoorStates = stateSnapshot(map.doors)
-      previousLidStates = stateSnapshot(map.props.filter(propHasLid))
-      const now = performance.now()
-      swings = liveSwings(swings, now)
-      if (latest.current.animationsEnabled === false || systemPrefersReducedMotion() || latest.current.lab) return
-      // Смена двери пересобирает сцену, и сборка занимает заметное время:
-      // поворот отсчитывается с первого кадра после неё (NaN — «ещё не начат»),
-      // иначе створка проскакивает половину хода невидимой.
-      swings = [
-        ...swings.filter((swing) => !doors.some((change) => change.id === swing.id) && !lids.some((change) => change.id === swing.id)),
-        ...doors.map((change) => ({ ...change, kind: 'door' as const, startedAt: Number.NaN })),
-        ...lids.map((change) => ({ ...change, kind: 'lid' as const, startedAt: Number.NaN })),
-      ]
-    }
-    const updateSwings = (now: number) => {
-      if (!swings.length) return
-      for (const swing of swings) {
-        if (Number.isNaN(swing.startedAt)) swing.startedAt = now
-        const openness = swingOpenness(swing, (now - swing.startedAt) / swingDuration(swing.kind))
-        if (swing.kind === 'door') {
-          const leaf = swingTarget(`door-swing:${swing.id}`)?.getObjectByName('door-swing-leaf')
-          if (leaf) leaf.rotation.y = Number(leaf.userData.openYaw ?? 0) * openness
-        } else {
-          const lid = containerLidOf(swingTarget(`prop:${swing.id}`))
-          if (lid) lid.rotation.x = CONTAINER_LID_OPEN_X * openness
-        }
-      }
-      swings = liveSwings(swings, now)
-      if (!swings.length) swingTargets.clear()
-    }
+    const swings = createBoardSwings()
+    const swingsEnabled = () => !document.hidden && !latest.current.lab && latest.current.animationsEnabled !== false && !systemPrefersReducedMotion()
     let shakeUntil = 0
     let shakeStrength = 0
     const SHAKE_MS = 280
@@ -1437,7 +1382,7 @@ export default function TacticalBoard3D(props: Props) {
         }
         if (previousTime && now - previousTime < 250) frameSamples.push(now - previousTime)
         previousTime = now
-        updateSwings(now)
+        if (terrain && swings.playing) swings.update(terrain.group, now, swingsEnabled())
         if (cameraGoal) {
           // Плавный подъезд: каждый кадр — доля оставшегося пути.
           const step = new THREE.Vector3(cameraGoal.x - controls.target.x, 0, cameraGoal.z - controls.target.z)
@@ -1524,7 +1469,7 @@ export default function TacticalBoard3D(props: Props) {
              fpsEnabled: fpsEnabled.current,
              active: active != null,
              pending: pending.length,
-             cameraGoal: cameraGoal != null || swings.length > 0,
+             cameraGoal: cameraGoal != null || swings.playing,
              shakeUntil,
              now,
              labBenchmark: Boolean(lab?.benchmark && lab?.continuous !== false),
@@ -1548,7 +1493,7 @@ export default function TacticalBoard3D(props: Props) {
           fpsEnabled: fpsEnabled.current,
           active: active != null,
           pending: pending.length,
-          cameraGoal: cameraGoal != null || swings.length > 0,
+          cameraGoal: cameraGoal != null || swings.playing,
           shakeUntil,
           now,
           labBenchmark: Boolean(lab?.benchmark && lab?.continuous !== false),
@@ -1614,7 +1559,7 @@ export default function TacticalBoard3D(props: Props) {
       const mapChanged = terrainSignature !== signatures.staticKey
       // Дверь и сундук сравниваются до пересборки: подвижной створке нужен
       // свой узел в новой сцене.
-      if (mapChanged) noteSceneSwings(map)
+      if (mapChanged) swings.observe(map, swingsEnabled())
       const styleChanged = terrainStyle !== style
       const backdropChanged = lastBackdropStyle !== settings.current.backdropStyle
       // Смена качества эффекта не требует пересборки неподвижного окружения.
@@ -1668,7 +1613,7 @@ export default function TacticalBoard3D(props: Props) {
           }
         }
         if (mapChanged || styleChanged) {
-          terrain = createBoard3DScene(map, { liveDoors: new Set(swings.filter((swing) => swing.kind === 'door').map((swing) => swing.id)), palette, lighting: current.lighting, pointLightShadows: profile.pointLightShadows, roofMode: settings.current.roofMode, backdropStyle: settings.current.backdropStyle, artUrl: current.artUrl, artMode: current.artMode, artOverlayOpacity: pipeline.active ? BOARD3D_LIGHTING.linearArtOverlayOpacity : undefined, landscapeDetail: profile.detail, darkness, floorParallax: profile.detail !== 'minimal', floorRelief: profile.floorRelief, grassStyle: profile.grassStyle, onReady: invalidate })
+          terrain = createBoard3DScene(map, { liveDoors: swings.liveDoors, palette, lighting: current.lighting, pointLightShadows: profile.pointLightShadows, roofMode: settings.current.roofMode, backdropStyle: settings.current.backdropStyle, artUrl: current.artUrl, artMode: current.artMode, artOverlayOpacity: pipeline.active ? BOARD3D_LIGHTING.linearArtOverlayOpacity : undefined, landscapeDetail: profile.detail, darkness, floorParallax: profile.detail !== 'minimal', floorRelief: profile.floorRelief, grassStyle: profile.grassStyle, onReady: invalidate })
           diagnostics.created += 1
           diagnostics.rebuilds += 1
           diagnostics.rebuildReason = !terrainSignature ? 'initial' : mapChanged ? 'content-changed' : 'style-changed'
@@ -2008,6 +1953,7 @@ export default function TacticalBoard3D(props: Props) {
     const wheelGuard = (event: WheelEvent) => { controls.enableZoom = !latest.current.wheelZoomRequiresAltKey || event.altKey }
     const visibility = () => {
       measuredFrames = 0; measuredRenderMs = 0; measuredSince = performance.now()
+      if (terrain && document.hidden) swings.update(terrain.group, performance.now(), false)
       skip(); sync()
     }
     const contextLost = (event: Event) => { event.preventDefault(); latest.current.onUnavailable('Соединение с 3D-графикой потеряно.') }

@@ -204,6 +204,19 @@ export function bakeSkinnedMeshes(root: THREE.Object3D): number {
   sources.forEach((geometry) => { if (!used.has(geometry)) geometry.dispose() })
   skeletons.forEach((skeleton) => skeleton.dispose())
   root.updateMatrixWorld(true)
+  // После запекания скелет Quaternius больше не ведёт крышку. Сохраняем
+  // авторскую ось Chest_Top в системе корпуса и подвешиваем обе части
+  // крышки, не меняя их исходной позы и общей геометрии экземпляров.
+  const lid = root.getObjectByName('Chest_Wood_Lid')
+  const axle = root.getObjectByName('Chest_Top')
+  if (lid?.parent && axle?.type === 'Bone') {
+    const hinge = new THREE.Group()
+    hinge.name = 'hinge-lid'
+    hinge.userData = { animated: true, pivotRole: 'rear-hinge' }
+    hinge.position.copy(lid.parent.worldToLocal(axle.getWorldPosition(new THREE.Vector3())))
+    lid.parent.add(hinge)
+    hinge.attach(lid)
+  }
   return baked
 }
 

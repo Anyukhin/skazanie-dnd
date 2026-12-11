@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import * as THREE from 'three'
 
 import { compileClientModules } from './kit/client-ts.mjs'
 import { addZone, createTacticalMap, serializeTacticalMap, setCell, setDoor } from '../server/tactical-map.mjs'
 
-const { modules: [walls, mapClient] } = await compileClientModules(['src/board3d-walls.ts', 'src/tactical-map-client.ts'])
+const { modules: [walls, mapClient, scenes, styles] } = await compileClientModules(['src/board3d-walls.ts', 'src/tactical-map-client.ts', 'src/board3d-scene.ts', 'src/board3d-style.ts'])
 
 function portalMap({ doorId = 'astohan-forgotten-cliffs:door-5', libraryRevealed = true, state = 'closed' } = {}) {
   const source = createTacticalMap({ width: 3, height: 2, locationId: 'astohan-forgotten-cliffs', theme: 'building', seed: 'library-portal-context' })
@@ -30,6 +32,26 @@ test('портал определяется статическим door id и с
   const dark = portalMap({ libraryRevealed: false })
   dark.layers.revealed.fill(0)
   assert.equal(walls.libraryPortalContext(dark, edge(dark)), false, 'полностью скрытое ребро не создаёт фасад')
+})
+
+test('полотно библиотеки вращается вокруг косяка в обоих наборах графики', () => {
+  const pack = styles.validateGraphicsStylePack(JSON.parse(readFileSync(new URL('../public/assets/styles/stylized/manifest.json', import.meta.url), 'utf8')))
+  const id = 'astohan-forgotten-cliffs:door-5'
+  const options = { liveDoors: new Set([id]), wallHeight: 1.38, thickness: 1 / 6, loadTexture: () => new THREE.Texture() }
+  for (const create of [map => scenes.createBoard3DScene(map, options), map => walls.buildStyledEdges(map, pack, options)]) {
+    const scene = create(portalMap({ state: 'open' }))
+    try {
+      const pivot = scene.group.getObjectByName(`door-swing:${id}`)
+      const swing = pivot?.getObjectByName('door-swing-leaf')
+      assert.ok(swing, 'створка доступна аниматору')
+      const center = () => { scene.group.updateMatrixWorld(true); return new THREE.Box3().setFromObject(swing).getCenter(new THREE.Vector3()) }
+      assert.ok(center().x < 1.1)
+      swing.rotation.y = 0
+      assert.ok(Math.abs(center().x - 1.5) < .02)
+      swing.rotation.y = swing.userData.openYaw / 2
+      assert.ok(center().x > 1.3 && center().z > 1.25)
+    } finally { scene.dispose() }
+  }
 })
 
 test('клинья портала имеют радиальный профиль и компактную раскладку', () => {

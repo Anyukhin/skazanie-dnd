@@ -376,7 +376,7 @@ function addInstancedPieces(
   return meshes
 }
 
-function addFallbackLibraryPortal(resources: OwnedResources, map: TacticalMap, parent: THREE.Object3D, edge: TacticalEdge, palette: BoardPalette, wallHeight: number, thickness: number) {
+function addFallbackLibraryPortal(resources: OwnedResources, map: TacticalMap, parent: THREE.Object3D, edge: TacticalEdge, palette: BoardPalette, wallHeight: number, thickness: number, liveDoors?: ReadonlySet<string>) {
   const center = edgeCenter(edge)
   const along = edge.dir === 's' ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1)
   const across = new THREE.Vector3().crossVectors(along, new THREE.Vector3(0, 1, 0))
@@ -436,7 +436,8 @@ function addFallbackLibraryPortal(resources: OwnedResources, map: TacticalMap, p
   const state = doorState(map, edge)
   const { radius } = libraryPortalMetrics(wallHeight)
   const leaf = createLibraryLeaf(state, edge.dir === 'e', centerY, radius,
-    material(resources, palette.doorFrame), material(resources, palette.rail), resources.geometries)
+    material(resources, palette.doorFrame), material(resources, palette.rail), resources.geometries,
+    edge.doorId && liveDoors?.has(edge.doorId) ? edge.doorId : undefined)
   leaf.name = `door-leaf:${edge.x},${edge.y},${edge.dir}:${state}`
   group.add(leaf)
   parent.add(group)
@@ -582,7 +583,7 @@ function addEdgeScene(resources: OwnedResources, map: TacticalMap, parent: THREE
     if (edge.kind !== 'door') continue
     const state = doorState(map, edge)
     if (libraryPortalContext(map, edge)) {
-      addFallbackLibraryPortal(resources, map, doorGroup, edge, palette, BOARD3D_WALL_HEIGHT, BOARD3D_WALL_THICKNESS)
+      addFallbackLibraryPortal(resources, map, doorGroup, edge, palette, BOARD3D_WALL_HEIGHT, BOARD3D_WALL_THICKNESS, liveDoors)
       continue
     }
     const frameMaterial = material(resources, palette.doorFrame)
@@ -641,6 +642,10 @@ function addEdgeScene(resources: OwnedResources, map: TacticalMap, parent: THREE
       pivot.add(swing)
       const closedLeaf = horizontal ? new THREE.BoxGeometry(0.58, leafHeight, 0.1) : new THREE.BoxGeometry(0.1, leafHeight, 0.58)
       mesh(resources, swing, `door-leaf:${edge.x},${edge.y},${edge.dir}:live`, closedLeaf, leafMaterial, horizontal ? [0.28, leafHeight / 2, 0] : [0, leafHeight / 2, 0.28])
+      if (state === 'locked') {
+        const lock = ownGeometry(resources, new THREE.SphereGeometry(.065, 8, 6))
+        mesh(resources, swing, `door-lock:${edge.x},${edge.y},${edge.dir}`, lock, material(resources, palette.lock, { metalness: .55, roughness: .38 }), horizontal ? [.28, .3, .06] : [.06, .3, .28], false)
+      }
       doorGroup.add(pivot)
     } else if (state === 'open') {
       // Петля стоит на краю проёма: створка уходит в соседнюю клетку и оставляет
