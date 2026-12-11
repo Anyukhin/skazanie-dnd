@@ -52,6 +52,7 @@ import { budgetCriterion, playthroughUsage } from './playthrough-usage.mjs'
 import { startAstohanBudgetRouter } from './astohan-model-budget.mjs'
 import { astohanRoleReport, judgeAstohanNarration } from './astohan-model-review.mjs'
 import { traceLoreAnswer } from './lore-trace.mjs'
+import { chooseTreatyOption } from './astohan-treaty.mjs'
 import { narrationConsistency, sceneContinuity, sceneMapConsistency } from './consistency-checks.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -770,9 +771,11 @@ async function settleInteraction(reason = '') {
         continue
       }
       const options = interaction.options ?? []
-      const preferred = options.find((entry) => /^(accept|continue|go|yes)$/u.test(String(entry.id)))
-        ?? options.find((entry) => /принять|продолж|идём|в путь|да\b|отправ/iu.test(String(entry.label)))
-        ?? options[0]
+      const preferred = interaction.scenarioTreaty
+        ? chooseTreatyOption(interaction)
+        : options.find((entry) => /^(accept|continue|go|yes)$/u.test(String(entry.id)))
+          ?? options.find((entry) => /принять|продолж|идём|в путь|да\b|отправ/iu.test(String(entry.label)))
+          ?? options[0]
       if (!preferred) return state
       await voteForOption(interaction, preferred)
       continue
@@ -1602,10 +1605,12 @@ async function talkThroughDialogues(reason = '', { limit = 24, speaker, options 
     if (mechanics.some((event) => event.event_type === 'PartyDecisionOpened')) {
       const ballot = (await room()).agentInteraction
       if (ballot?.scenarioTreaty && ballot.status === 'open') {
-        const accept = ballot.options.find((entry) => entry.id === 'accept')
-        if (!accept) throw new Error('В карточке договора нет варианта принятия условий')
+        const accept = chooseTreatyOption(ballot)
+        if (!accept) throw new Error('В карточке договора нет доступного варианта принятия условий')
+        note(`- Условия договора на голосовании: «${accept.label}» (${accept.id}).`)
         const receipt = await voteForOption(ballot, accept)
-        if (receipt?.state?.mechanics?.campaign_lifecycle?.ending?.id === 'treaty') return receipt
+        const voted = receipt?.state ?? receipt?.authoritative_state
+        if (voted?.mechanics?.campaign_lifecycle?.ending?.id === 'treaty') return receipt
       }
     }
     if (reason) await settleInteraction(`dialogue:${reason}`)
