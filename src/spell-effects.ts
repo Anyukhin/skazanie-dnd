@@ -12,6 +12,9 @@ import { drawAstohanSpellLook2D } from './astohan-spell-look-2d'
 import { drawFamilySpellLook2D, drawMotif } from './spell-family-look-2d'
 import { spellMotif } from './spell-motifs'
 import { drawLightningLine2D, isLightningLineCue } from './lightning-line-2d'
+import { clipLight, smoothstep } from './spell-light-2d'
+import { drawFireWave } from './spell-fire-2d'
+import { drawComet } from './spell-flights-2d'
 import graphicsLabSpells from './graphics-lab-spells.json'
 import {
   drawPersistentConcentrationLinks, drawPersistentSpellMark, persistentSpellEffectsWithConditions,
@@ -1372,7 +1375,7 @@ function drawProjectile(
     missed: targetOutcomeIsMiss(cue, targetId),
     confirmed: targetOutcomeIsConfirmed(cue, targetId),
   }))
-  if (detail === 'minimal') {
+  if (detail === 'minimal' && cue.spellId !== 'fireball') {
     for (const { end, missed, confirmed } of ends) {
       if (!missed) drawRing(context, end, scene.cellSize * (confirmed ? .28 : .18), style.primary,
         confirmed ? .78 : .48, Math.max(1, scene.cellSize * .045))
@@ -1386,6 +1389,15 @@ function drawProjectile(
     if (missed && progress >= 1) continue
     const volleyProgress = clamp01(progress - projectile * .035)
     const at = projectileCurve(start, end, scene.cellSize, lane, lanes)
+    if (cue.spellId === 'fireball') {
+      const brush = { context, cell: scene.cellSize, scene, detail }
+      context.save()
+      clipLight(brush, start, end, 1.65)
+      context.globalCompositeOperation = 'lighter'
+      drawComet(brush, at, volleyProgress, 0, projectile, 'flame')
+      context.restore()
+      continue
+    }
     const head = at(volleyProgress)
     const tailStart = Math.max(0, volleyProgress - (detail === 'full' ? .28 : .16))
     context.save()
@@ -1896,13 +1908,13 @@ function drawBurstMaterial(
       const seed = Math.abs(cell.x * 17 + cell.y * 31 + index * 13)
       const phase = (phaseProgress * 1.2 + index / count + (seed % 9) / 18) % 1
       const fade = .28 + Math.sin(Math.PI * phase) * .72
-      const radius = size * (.1 + (seed % 5) * .014) * (.78 + phase * .42)
+      const radius = size * (.046 + (seed % 5) * .008) * (.78 + phase * .42)
       const center = {
         x: (cell.x + .5) * size + Math.sin(seed + phaseProgress * Math.PI * 2) * size * .18,
         y: (cell.y + .5) * size + size * (.16 - phase * .32),
       }
       context.save()
-      context.globalAlpha = fade * (detail === 'full' ? .8 : .62)
+      context.globalAlpha = fade * (detail === 'full' ? .72 : .52)
       context.fillStyle = style.primary
       context.beginPath()
       context.arc(center.x, center.y, radius, 0, Math.PI * 2)
@@ -1984,8 +1996,8 @@ function drawBurst(
   const reducedMotion = input.reducedMotion || cue.motion === 'reduced'
   const baseProgress = reducedMotion ? .68 : clamp01(input.progress)
   const fireball = cue.spellId === 'fireball'
-  if (fireball && !reducedMotion && detail !== 'minimal') {
-    drawFireballFlight(context, scene, cue, input, detail, Math.min(1, baseProgress / .56))
+  if (fireball && !reducedMotion && baseProgress <= .56) {
+    drawFireballFlight(context, scene, cue, input, detail, baseProgress / .56)
     if (baseProgress < .56) return
   }
   if (!cells.length) return
@@ -2013,6 +2025,20 @@ function drawBurst(
     context.lineTo(left + size, top + size)
     context.lineTo(left, top + size)
     context.closePath()
+  }
+  if (fireball) {
+    // Углы и вырезы маски остаются серверными даже при круговом фронте волны.
+    context.clip()
+    const recipient = cue.center ? null : actorPoint(input.actors, cue.targetIds[0])
+    const target = cue.center ?? recipient ?? cells[Math.floor(cells.length / 2)]
+    const origin = cue.geometryVersion === 'circle-grid-v2' ? cue.gridOrigin ?? cue.center : undefined
+    const center = pointCenter(target, size, scene, recipient, origin)
+    const radius = Math.max(1, (cue.sizeFeet ?? 20) / 5) * size
+    drawFireWave({ context, cell: size, detail }, center, radius, progress)
+    drawBurstMaterial(context, scene, cells, style, detail, progress)
+    drawAreaBoundary(context, scene, cells, style, .47 * (1 - smoothstep(.48, .98, progress)), detail)
+    context.restore()
+    return
   }
   context.fill()
   context.restore()
@@ -2396,6 +2422,7 @@ function drawChannel(
     context.save()
     context.globalCompositeOperation = 'lighter'
     context.lineCap = 'round'
+    clipLight({ context, cell, detail, scene }, center, center, 2.6)
     drawMotif({ context, cell, detail, fade, family: { palette, motif: spellMotif(cue.spellId) } }, center, progress)
     const symbol = { x: center.x, y: center.y - cell * (.47 + progress * .44) }
     context.globalAlpha = fade
