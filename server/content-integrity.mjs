@@ -5,7 +5,6 @@ import { fileURLToPath } from 'node:url'
 
 import { combatClassCatalogInfo } from './combat-actions.mjs'
 import { spellCatalogInfo } from './combat-spells.mjs'
-import { SRD_5_2_1_MONSTER_ALLOWLIST } from './encounter-assembler.mjs'
 import { ITEM_CATALOG, ITEM_SHOP_CATALOG_IDS } from './item-catalog.mjs'
 import { loadRulePack } from './rule-pack.mjs'
 import { backgroundCatalogInfo } from './backgrounds.mjs'
@@ -237,13 +236,23 @@ function validateCharacterCreationCatalogs(rootDir) {
   }
 }
 
+// Именно этот файл встраивает в сервер sk-encounters. Снимок прежнего
+// сборщика JS не отражает состав бестиария работающей игры.
+export function readSrdMonsters(rootDir = projectRoot) {
+  const monsters = readJson(safeProjectFile(rootDir, 'rust/crates/sk-encounters/src/srd_5_2_1_monsters.json'))
+  if (!monsters || typeof monsters !== 'object' || Array.isArray(monsters)) {
+    throw new ContentIntegrityError('Неверная структура бестиария SRD 5.2.1', 'CONTENT_MANIFEST_INVALID')
+  }
+  return monsters
+}
+
 function runtimeCoverageCounts(rootDir, rulePack) {
   const actions = readJson(safeProjectFile(rootDir, 'data/dndsu-class-actions-1-12.json'))
   return {
     classes: combatClassCatalogInfo().classes.length,
     subclasses: actions.classes.reduce((total, entry) => total + entry.subclasses.length, 0),
     spells: spellCatalogInfo().count,
-    monsters: Object.keys(SRD_5_2_1_MONSTER_ALLOWLIST).length,
+    monsters: Object.keys(readSrdMonsters(rootDir)).length,
     equipment: Object.keys(ITEM_CATALOG).length,
     commerce_equipment: ITEM_SHOP_CATALOG_IDS.length,
     feats: 0,
