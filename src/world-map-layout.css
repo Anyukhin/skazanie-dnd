@@ -1,3 +1,6 @@
+/* Карта — главный рабочий стол. Инспектор остаётся одной спокойной колонкой:
+   длинные истории раскрываются по запросу, а маршрут и цель всегда ближе к
+   выбранному месту. */
 .world-map-page {
   height: 100%;
   box-sizing: border-box;
@@ -25,6 +28,8 @@
   line-height: 1.45;
 }
 
+.world-map-intro summary { width: fit-content; color: #c7b396; font-size: var(--fs-md); cursor: pointer; }
+.world-map-intro p { margin-top: 10px; color: #bfb1a0; }
 
 .world-map-layout {
   min-height: 0;
@@ -41,6 +46,149 @@
   box-shadow: inset 0 0 0 4px rgba(55, 39, 23, .22), 0 4px 12px rgba(0, 0, 0, .25);
 }
 
+.world-map-inspector.world-map-location-inspector {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+  padding: clamp(18px, 1.6vw, 26px);
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, .18);
+}
+
+.world-map-location-inspector .location-summary {
+  display: -webkit-box;
+  min-height: 0;
+  margin: 12px 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.world-map-location-inspector .location-status {
+  margin-top: 2px;
+  padding-bottom: 13px;
+}
+
+.world-map-location-inspector .city-overview-open {
+  min-height: 38px;
+  margin-top: 12px;
+  border: 1px solid rgba(208, 146, 74, .3);
+  border-radius: 4px;
+  background: rgba(169, 103, 43, .1);
+  color: #d4a467;
+  font: 600 var(--fs-xs) var(--f-ui);
+  cursor: pointer;
+}
+
+.world-map-location-inspector .city-overview-open:hover {
+  background: rgba(169, 103, 43, .2);
+}
+
+.world-map-location-inspector .route-card {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(255, 255, 255, .08);
+}
+
+.world-map-location-inspector .route-chain {
+  margin: 9px 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.world-map-location-inspector .route-card dl > div {
+  background: rgba(255, 255, 255, .025);
+}
+
+.world-map-location-inspector .location-history,
+.world-map-location-inspector .location-hooks,
+.world-map-location-inspector .world-lore {
+  margin: 14px 0 0;
+  padding: 12px 0 0;
+  border: 0;
+  border-top: 1px solid rgba(255, 255, 255, .08);
+  border-radius: 0;
+  background: transparent;
+}
+
+.world-map-location-inspector .location-history summary,
+.world-map-location-inspector .location-hooks summary,
+.world-map-location-inspector .world-lore summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #b18b60;
+  font: 600 var(--fs-xs) var(--f-serif);
+  cursor: pointer;
+  list-style: none;
+}
+
+.world-map-location-inspector .location-history summary::-webkit-details-marker,
+.world-map-location-inspector .location-hooks summary::-webkit-details-marker,
+.world-map-location-inspector .world-lore summary::-webkit-details-marker {
+  display: none;
+}
+
+.world-map-location-inspector .location-history summary::after,
+.world-map-location-inspector .location-hooks summary::after,
+.world-map-location-inspector .world-lore summary::after {
+  content: '+';
+  margin-left: auto;
+  color: #8a6b48;
+  font: 600 var(--fs-lg) var(--f-ui);
+}
+
+.world-map-location-inspector .location-history[open] summary::after,
+.world-map-location-inspector .location-hooks[open] summary::after,
+.world-map-location-inspector .world-lore[open] summary::after {
+  content: '−';
+}
+
+.world-map-location-inspector .location-history p,
+.world-map-location-inspector .world-lore p {
+  max-height: none;
+  margin: 9px 0 0;
+  overflow: visible;
+  color: #958a7d;
+  font: var(--fs-xs)/1.55 var(--f-serif);
+  white-space: pre-line;
+}
+
+.world-map-location-inspector .location-hooks ul {
+  display: grid;
+  gap: 7px;
+  margin: 9px 0 0;
+  padding-left: 17px;
+  color: #958a7d;
+  font: var(--fs-xs)/1.5 var(--f-serif);
+}
+
+.world-map-location-inspector .route-legend {
+  order: 9;
+  margin-top: auto;
+  padding-top: 14px;
+}
+
+.world-map-location-inspector .world-lore {
+  order: 8;
+}
+
+.world-map-location-inspector .location-kind small {
+  letter-spacing: .1em;
+}
+
+@media (min-width: 1600px) {
+  .world-map-location-inspector {
+    font-size: 1.04em;
+  }
+
+  .world-map-location-inspector h2 {
+    font-size: clamp(31px, 2vw, 42px);
+  }
+}
+
 @media (max-width: 1280px) and (min-width: 781px) {
   .world-map-page {
     padding: 20px;
@@ -49,6 +197,10 @@
   .world-map-layout {
     grid-template-columns: minmax(0, 1fr) 350px;
     gap: 16px;
+  }
+
+  .world-map-inspector.world-map-location-inspector {
+    padding: 18px;
   }
 }
 
@@ -72,219 +224,23 @@
     min-height: 0;
     align-self: stretch;
   }
+
+  .world-map-inspector.world-map-location-inspector {
+    overflow: visible;
+    max-height: none;
+  }
+
+  .world-map-location-inspector .route-legend {
+    margin-top: 18px;
+  }
 }
 
-/* На широком экране рисунок и путеводитель прокручиваются независимо. */
-.atlas.world-map-page { padding: clamp(16px, 1.65vw, 32px); }
-.atlas .world-map-header { gap: 12px; margin-bottom: 16px; padding-bottom: 12px; }
-.atlas .world-map-header h1, .atlas h2 {
-  margin: 0;
-  background: none;
-  color: var(--text);
-  font: 700 var(--fs-4xl)/1.12 var(--f-display);
-  overflow-wrap: anywhere;
-}
-.atlas .world-map-header .atlas-origin, .atlas-stats, .atlas-stats span {
-  display: flex;
-  gap: 7px;
-  align-items: center;
-  font: 500 var(--fs-lg)/1.25 var(--f-ui);
-  color: var(--text2);
-}
-.atlas .world-map-header .atlas-origin { color: var(--acc2); margin: 5px 0 0; }
-.atlas-stats { justify-content: flex-end; gap: 16px; flex-wrap: wrap; }
-.atlas-stats svg { color: var(--acc); }
-.atlas .world-map-layout { gap: clamp(14px, 1.4vw, 28px); grid-template-columns: minmax(0, 1fr) clamp(310px, 26vw, 450px); }
-.atlas-sheet { min-width: 0; container-type: inline-size; align-self: start; width: 100%; }
-.atlas .world-map-tools, .atlas-zoom, .atlas .world-map-legend, .atlas .world-map-legend span {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.atlas .world-map-tools, .atlas .world-map-legend {
-  position: static;
-  background: none;
-  border: none;
-  box-shadow: none;
-  color: var(--text2);
-  margin-top: 10px;
-}
-.atlas .world-map-tools { justify-content: space-between; }
-.atlas .world-map-tools button, .atlas .city-overview-open, .atlas .travel-button {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  min-height: 42px;
-  min-width: 42px;
-  gap: 8px;
-  padding: 6px 12px;
-  border: 1px solid var(--line2);
-  border-radius: 4px;
-  background: var(--panel);
-  color: var(--acc2);
-  box-shadow: none;
-  letter-spacing: normal;
-  font: 600 var(--fs-lg)/1.2 var(--f-ui);
-  cursor: pointer;
-}
-.atlas .atlas-zoom button { padding: 4px; }
-.atlas-zoom output { min-width: 3em; font: 600 var(--fs-md) var(--f-ui); text-align: center; }
-.atlas .world-map-tools button:enabled:hover, .atlas .city-overview-open:hover {
-  background: var(--acc-soft);
-  border-color: var(--acc);
-}
-.atlas button:disabled { opacity: .48; cursor: default; }
-.atlas :is(button, summary, h2):focus-visible { outline: 2px solid var(--acc2); outline-offset: -2px; }
-.atlas .world-map-legend {
-  padding: 0;
-  justify-content: center;
-  gap: 6px 14px;
-  flex-wrap: wrap;
-  font: 500 var(--fs-sm) var(--f-ui);
-}
-.atlas .world-map-legend i { width: 11px; height: 11px; border-radius: 50%; border: 1px solid #f5d992; background: #50351b; }
-.atlas .world-map-legend .legend-current { background: #94271e; }
-.atlas .world-map-legend .legend-known { background: #f5dfac; border-color: #50351b; }
-.atlas .world-map-legend .legend-road, .atlas .world-map-legend .legend-route, .atlas-key i {
-  width: 21px;
-  height: 0;
-  background: none;
-  border: 0;
-  border-top: 2px dashed var(--acc2);
-  border-radius: 0;
-}
-.atlas .world-map-legend .legend-route { height: 5px; background: #a92316; border: 1px solid #ffe994; }
-@container (min-width: 780px) {
-  .atlas .world-map-legend { margin: -42px 205px 0 125px; min-height: 42px; }
-}
-
-/* Путеводитель. Сведения о переходе не теряются под длинным описанием места. */
-.atlas .world-map-aside {
-  gap: 0;
-  border: 1px solid var(--line2);
-  border-radius: 6px;
-  background: var(--panel);
-  color: var(--text);
-  overflow-wrap: anywhere;
-  scrollbar-color: var(--line2) transparent;
-}
-.atlas-detail, .atlas-reference { padding: 18px; }
-.atlas-place-type, .atlas-distance {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 4px 10px;
-  margin-bottom: 7px;
-  color: var(--text2);
-  font: 500 var(--fs-md) var(--f-ui);
-}
-.atlas-place-type strong, .atlas-distance strong { color: var(--acc2); }
-.atlas-region { margin: 3px 0 0; color: var(--text2); font: italic var(--fs-lg)/1.25 var(--f-serif); }
-.atlas-summary, .atlas details p, .atlas details ul, .atlas-itinerary p {
-  margin: 12px 0;
-  color: var(--text);
-  font: 400 var(--fs-lg)/1.42 var(--f-serif);
-  white-space: pre-line;
-}
-.atlas .city-overview-open { border-color: var(--acc-line); margin: 12px 0; background: var(--acc-soft); }
-.atlas details { border-top: 1px solid var(--line); }
-.atlas details ul { padding-left: 20px; }
-.atlas summary {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 40px;
-  cursor: pointer;
-  list-style: none;
-  font: 600 var(--fs-lg) var(--f-ui);
-  color: var(--text2);
-}
-.atlas summary::-webkit-details-marker { display: none; }
-.atlas summary:hover, .atlas details[open] summary { color: var(--acc2); }
-.atlas summary::after { margin-left: auto; content: '+'; color: var(--acc2); }
-.atlas details[open] summary::after { content: '−'; }
-.atlas-key { display: inline-flex; gap: 6px; margin: 4px 14px 4px 0; align-items: center; color: var(--text2); }
-.atlas-key .river, .atlas-key .sea { border-color: #60a5ac; }
-.atlas-key .river { border-top-style: solid; }
-.atlas-key .trail, .atlas-key .pass { border-top-style: dotted; }
-
-.atlas-itinerary { margin-top: 14px; padding: 14px 0; border-block: 1px solid var(--line); }
-.atlas-itinerary ol { list-style: none; padding: 0; margin: 12px 0; }
-.atlas-itinerary li { position: relative; padding-left: 20px; font: 600 var(--fs-lg)/1.35 var(--f-ui); }
-.atlas-itinerary li::before {
-  content: '';
-  position: absolute;
-  left: 1px;
-  top: .45em;
-  width: 8px;
-  height: 8px;
-  border: 2px solid var(--acc);
-  border-radius: 50%;
-}
-.atlas-itinerary li:not(:last-child)::after {
-  content: '';
-  position: absolute;
-  top: 1.15em;
-  left: 6px;
-  height: calc(100% - .7em);
-  border-left: 2px dotted var(--acc-line);
-}
-.atlas-itinerary li:last-child::before { background: var(--acc2); }
-.atlas-itinerary small { display: block; color: var(--text2); font: 500 var(--fs-md)/1.3 var(--f-ui); }
-.atlas-itinerary li small { padding: 3px 0; }
-.atlas .travel-button {
-  width: 100%;
-  margin-bottom: 7px;
-  padding-block: 10px;
-  border-color: var(--acc);
-  background: var(--acc);
-  color: var(--acc-ink);
-  text-shadow: none;
-}
-.atlas .travel-button:hover:enabled { background: var(--acc2); box-shadow: none; transform: none; }
-.atlas .travel-button:focus-visible { outline-color: var(--acc-ink); outline-offset: -4px; }
-
-.atlas .world-map-places {
-  flex: none;
-  padding: 0;
-  border: none;
-  border-top: 1px solid var(--line);
-  border-radius: 0;
-  background: var(--well);
-}
-.atlas .world-map-places h3 { margin: 16px 18px 8px; color: var(--text); font: 700 var(--fs-2xl) var(--f-display); text-transform: none; letter-spacing: normal; }
-.atlas .world-map-places li button { padding: 10px 18px; gap: 10px; }
-.atlas .world-map-places li button:hover { background: var(--raise); }
-.atlas .world-map-places li button.selected { background: var(--acc-soft); box-shadow: inset 3px 0 var(--acc); }
-.atlas .world-map-places strong { white-space: normal; font-size: var(--fs-lg); }
-.atlas .world-map-places small { color: var(--text2); font-size: var(--fs-sm); }
-.atlas .world-map-places em { background: none; border: 0; padding: 0; font: 500 var(--fs-sm) var(--f-ui); height: auto; color: var(--text2); }
-.atlas .world-map-places .current em { color: var(--acc2); }
-.atlas-reference { padding-top: 0; }
-
-@media (max-width: 960px) {
-  .atlas .world-map-layout { display: flex; flex-direction: column; flex: none; }
-  .atlas .world-map-aside { overflow: visible; }
-  .atlas .world-map-header { flex-direction: column; align-items: flex-start; gap: 8px; }
-  .atlas .world-map-header h1 { font-size: var(--fs-3xl); }
-  .atlas .atlas-stats { justify-content: flex-start; }
-  .atlas .atlas-stats span { font-size: var(--fs-sm); }
-}
-@media (max-width: 600px) {
-  .game-main > .atlas.world-map-page { padding-inline: 10px; padding-bottom: 84px; }
-  .atlas .world-map-header { margin-bottom: 12px; padding-bottom: 9px; }
-  .atlas .world-map-tools button { min-width: 40px; padding-inline: 6px; }
-  .atlas .world-map-legend span { gap: 4px; }
-  .atlas-detail, .atlas-reference { padding: 12px 14px; }
-  .atlas .world-map-legend { font-size: var(--fs-xs); gap: 4px 8px; }
-  .atlas .world-map-legend i { width: 9px; height: 9px; }
-  .atlas .world-map-legend .legend-road, .atlas .world-map-legend .legend-route { width: 13px; }
-  .atlas-itinerary { margin-top: 8px; padding: 8px 0; }
-  .atlas-itinerary .atlas-direct { display: flex; flex-wrap: wrap; align-items: baseline; margin: 8px 0; gap: 6px; }
-  .atlas-direct li { display: inline-flex; gap: 6px; align-items: baseline; padding: 0; }
-  .atlas-direct li::before, .atlas-direct li:not(:last-child)::after { display: none; }
-  .atlas-direct li small { padding: 0; }
-  .atlas-direct li small::after { content: ' →'; color: var(--acc2); }
-  .atlas-direct li small::before { content: '· '; }
+@media (prefers-reduced-motion: reduce) {
+  .world-map-location,
+  .world-map-location *,
+  .world-route,
+  .party-pin {
+    transition: none !important;
+    animation: none !important;
+  }
 }
