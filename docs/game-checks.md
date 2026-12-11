@@ -135,6 +135,12 @@ Rust](../rust/AGENTS.md) §4. Для рабочего тома действуе�
 проекция на этажи и комнаты — в `sk-talespire`, библиотека — в `sk-story`
 (`map_library`). Команда ведущего — `ImportLocationMap`.
 
+Для нового «Своего мира» проверь [связь карты и истории](story-geography.md)
+в `sk-agents/src/campaign_bootstrap/geography.rs` и `sk-agents/tests/a1_semantics.rs`.
+Из `rust/` выполни `cargo test --release --locked -p sk-agents --lib --test a1_semantics geography`.
+Сравни закрытые и открытые точки у игрока при создании и повторной загрузке
+по `test/world-template-api.test.mjs`. Сохранённые миры не перестраивай.
+
 | Что должно сохраниться | Rust | HTTP |
 | --- | --- | --- |
 | Карта играбельна. Комнаты, выходы и окна доступны, мебель остаётся внутри и не перекрывает проходы | `sk-map-core/tests/map_quality.rs` | — |
