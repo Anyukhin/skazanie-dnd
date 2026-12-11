@@ -188,6 +188,7 @@ async fn journal(server: &kit::TestServer, code: &str, spec: &Value) {
                         idempotency_key: spec["idempotency_key"].as_str().unwrap_or_default().to_string(),
                         command_id: None,
                         events: vec![opened],
+                        image: None,
                         force_snapshot: false,
                         metadata: json!({}),
                     })

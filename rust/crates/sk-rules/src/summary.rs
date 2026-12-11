@@ -465,6 +465,8 @@ pub fn event_summary(event: &Value, resolve_name: &dyn Fn(Option<&Value>) -> Opt
         // можно в любом месте. Кто унёс вещь, строка не называет.
         "SceneThingPocketed" => "Вещи больше нет на прежнем месте".to_string(),
         // Этап Г2: след стихии на карте — косметика, строка называет только вид.
+        // Этап В5: своя картинка — оформление, строка называет только, что сменилось.
+        "CustomImageSet" => crate::custom_images::summary(payload.as_ref().unwrap_or(&Value::Null)),
         "TerrainMarked" => match p("mark").as_ref().and_then(|mark| mark.get("kind")).and_then(Value::as_str) {
             Some("frost") => "Земля покрывается инеем".to_string(),
             Some("acid") => "На земле шипит кислота".to_string(),

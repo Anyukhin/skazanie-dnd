@@ -283,6 +283,43 @@ test('прямая ссылка на старую кампанию оставл�
   harness.unmount()
 })
 
+test('частичная передача стопки не откатывает более позднюю картинку исходной вещи', async () => {
+  const held = deferred()
+  const harness = mountSession({ routes: [[/\/commands$/u, () => held.promise]] })
+  const snapshot = (version, quantity, image) => {
+    const state = roomState('A', { state_version: version })
+    state.players[0].inventory = [{ id: 'book', quantity, image }]
+    return state
+  }
+  const session = harness.render()
+  streamFor('A').emit('room', { version: 1, state: snapshot(1, 2, 'old') })
+  const pending = session.transferItem('hero', 'book', 'ally', 1)
+  await settle()
+  assert.equal(harness.render().tacticalBusy, true)
+  session.applyImageResponse('A', { version: 3, state: snapshot(3, 1, 'new') })
+  held.resolve(json(200, { room_version: 2, authoritative_state: snapshot(2, 1, 'old') }))
+  assert.deepEqual(await pending, { ok: true })
+  const after = harness.render().state
+  assert.equal(after.state_version, 3)
+  assert.deepEqual(after.players[0].inventory[0], { id: 'book', quantity: 1, image: 'new' })
+  harness.unmount()
+})
+
+test('поздняя загрузка портрета не откатывает версию комнаты и не меняет кампанию', async () => {
+  const harness = mountSession()
+  const session = harness.render()
+  session.applyImageResponse('A', { version: 5, state: roomState('A', { state_version: 5 }) })
+  assert.equal(harness.render().state.state_version, 5)
+  streamFor('A').emit('room', { version: 7, state: roomState('A', { state_version: 7 }) })
+  session.applyImageResponse('A', { version: 6, state: roomState('A', { state_version: 6 }) })
+  assert.equal(harness.render().state.state_version, 7)
+  await session.switchCampaign('B', { version: 1, state: roomState('B') })
+  session.applyImageResponse('A', { version: 8, state: roomState('A', { state_version: 8 }) })
+  assert.equal(harness.render().state.sessionCode, 'B')
+  assert.equal(harness.localStorage.getItem(ACTIVE_CAMPAIGN_KEY), 'B')
+  harness.unmount()
+})
+
 test('REC-04: после смены кампании отложенный снимок прежней не возвращает её на экран, а снимок новой применяется', async () => {
   const narrate = []
   const harness = mountSession({

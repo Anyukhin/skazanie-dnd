@@ -219,6 +219,7 @@ impl<'a> DerivedRequest<'a> {
 pub struct AuthoritativeExecutor<'a> {
     journal: &'a dyn Journal,
     max_attempts: usize,
+    image: Option<std::sync::Arc<crate::images::StoredImage>>,
 }
 
 fn is_version_conflict(error: &StoreError) -> bool {
@@ -227,7 +228,13 @@ fn is_version_conflict(error: &StoreError) -> bool {
 
 impl<'a> AuthoritativeExecutor<'a> {
     pub fn new(journal: &'a dyn Journal) -> Self {
-        Self { journal, max_attempts: 3 }
+        Self { journal, max_attempts: 3, image: None }
+    }
+
+    /// Приложить файл к команде. При отказе или повторе записи файла нет.
+    pub fn with_image(mut self, image: Option<crate::images::StoredImage>) -> Self {
+        self.image = image.map(std::sync::Arc::new);
+        self
     }
 
     /// Журнал исполнителя (`executor.eventStore` в JS): чтение по ключу и
@@ -277,6 +284,7 @@ impl<'a> AuthoritativeExecutor<'a> {
                 idempotency_key: idempotency_key.into(),
                 command_id: Some(idempotency_key.into()),
                 events,
+                image: self.image.clone(),
                 ..Default::default()
             };
             match self.journal.commit(request) {

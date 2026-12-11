@@ -8,6 +8,7 @@
 pub mod accounts;
 pub mod error;
 pub mod executor;
+pub mod images;
 pub mod legacy;
 pub mod maps;
 pub mod perf;

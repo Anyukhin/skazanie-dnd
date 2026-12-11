@@ -28,6 +28,7 @@ import { ConditionMark, PartyQuestHud } from './dungeon-map-parts'
 import { useAuth } from './auth-client'
 import { AuthScreen } from './AuthScreen'
 import { CharacterEditor, InventoryView } from './InventoryViews'
+import { resetCustomImage, uploadCustomImage, type CustomImageTarget } from './custom-images'
 import { CharacterCreationWizard } from './CharacterCreationWizard'
 import { astohanPilotBuildCatalog, astohanPilotTargetLevel } from './astohan-pilot-builds'
 import { DiceTray } from './DiceTray'
@@ -1112,6 +1113,20 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
   // Управлять админ может любым героем, но «своим» считается только
   // закреплённый за аккаунтом: на этом различии держится мастер создания.
   const ownedHeroIds = (currentMembership?.heroIds ?? account.heroIds ?? []).filter((id) => partyIdSet.has(id))
+  // Своя картинка (этап В5): портрет своего героя и картинка своей вещи;
+  // ведущему — любые. Решает сервер, здесь только скрываем лишние кнопки.
+  const customImagesWritable = lifecycleStatus === 'active'
+  const customImageControls = (target: CustomImageTarget) => {
+    if (!customImagesWritable || !(canManageLifecycle || ownedHeroIds.includes(target.heroId))) return null
+    const apply = async (result: Promise<{ state: GameState; version?: number }>) => {
+      const body = await result
+      gameSession.applyImageResponse(state.sessionCode, body)
+    }
+    return {
+      upload: (blob: Blob, key: string) => apply(uploadCustomImage(state.sessionCode, target, blob, key)),
+      reset: (key: string) => apply(resetCustomImage(state.sessionCode, target, key)),
+    }
+  }
   const [selectedHeroId, setSelectedHeroId] = useState(accessibleHeroIds[0])
   const activePlayer = partyPlayers.find((player) => player.id === selectedHeroId && accessibleHeroIds.includes(player.id)) ?? partyPlayers.find((player) => accessibleHeroIds.includes(player.id)) ?? partyPlayers[0] ?? state.players[0]
   const merchantContext = JSON.stringify([state.sessionCode, state.scene.location_id, state.scene.location, state.scene.level?.index, activePlayer?.id, view])
@@ -1985,6 +2000,7 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
           onTransfer={(itemId, recipientId, quantity) => transferItem(activePlayer.id, itemId, recipientId, quantity)}
           onAttune={(itemId, attuned) => attuneItem(activePlayer.id, itemId, attuned)}
           onActivate={(itemId, activated) => activateItem(activePlayer.id, itemId, activated)}
+          itemImageControls={(itemId) => customImageControls({ kind: 'item', heroId: activePlayer.id, itemId })}
         />}
         {view === 'settings' && <SettingsView audioPlaceLabel={audioPlaceLabel} onAudioSettingsChange={updateAudioSettings} onPreviewMusic={previewMusic} onPreviewEffects={previewEffects} health={aiHealth} campaignAi={campaignAi} currentRulesetId={state.ruleset_id} campaignAiBusy={campaignAiBusy} campaignAiError={campaignAiError} uiScale={uiScale} autoAttackRoll={autoAttackRoll} scenicBackdrop={scenicBackdrop} boardLighting={boardLighting} combatAnimations={combatAnimations} atmosphereSettings={atmosphereSettings} notificationPermission={notificationPermission} voiceMode={voiceMode} voiceSupported={voiceSupported} onVoiceModeChange={setVoiceMode} actionHintsEnabled={actionHintsEnabled} onActionHintsEnabledChange={setActionHintsEnabled} onCampaignAiChange={(patch) => { void updateCampaignAi(patch) }} onCampaignRulesetChange={(rulesetId) => { void updateCampaignRuleset(rulesetId) }} onCampaignHouseRuleChange={(houseRuleId, enabled) => { void updateCampaignHouseRule(houseRuleId, enabled) }} onUiScaleChange={setUiScale} onAutoAttackRollChange={setAutoAttackRoll} onScenicBackdropChange={setScenicBackdrop} onBoardLightingChange={setBoardLighting} onCombatAnimationsChange={setCombatAnimations} onRequestNotifications={() => { void requestTurnNotifications() }} />}
         {view === 'admin' && isAdmin && <AdminView account={account} state={state} onUpdateWorld={updateWorld} onAssembleEncounter={assembleEncounter} onAssembleMerchant={assembleMerchant} onMoveMerchant={moveMerchant} onSetMerchantAvailability={setMerchantAvailability} />}
@@ -2131,7 +2147,7 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
         onRollWealth={(classId) => gameSession.rollCharacterWealth(creatingPlayerId, classId)}
       />}
       {editingPlayerId && <CharacterEditor
-        key={`${editingPlayerId}:${editorInitialTab}:${editorRequestLevelUp ? 'levelup' : 'browse'}`}
+        key={`${state.sessionCode}:${editingPlayerId}:${editorInitialTab}:${editorRequestLevelUp ? 'levelup' : 'browse'}`}
         player={state.players.find((player) => player.id === editingPlayerId) ?? activePlayer}
         rulesetId={state.ruleset_id}
         targetLevel={state.character_start_level}
@@ -2147,6 +2163,7 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
           const player = state.players.find((candidate) => candidate.id === editingPlayerId)
           return player ? levelUpCharacter(player.id, player.level) : Promise.resolve({ ok: false, error: 'Герой не найден' })
         }}
+        portraitControls={customImageControls({ kind: 'hero', heroId: editingPlayerId }) ?? undefined}
       />}
       {reactionWindow && promptReactionWindow && canAnswerReaction && <ReactionPrompt actorName={String(reactionActorName)} sourceName={String(reactionSourceName)} window={promptReactionWindow} clock={state.turn_clock} busy={tacticalBusy} beneficiaries={reactionBeneficiaries} slotLevels={reactionSlotLevels} onChoose={(actionId, beneficiaryId, slotLevel) => useCombatAction(reactionWindow.actor_id, actionId, reactionWindow.source_actor_id, undefined, beneficiaryId, undefined, slotLevel)} onDecline={() => useCombatAction(reactionWindow.actor_id, 'decline-reaction')} />}
       {!campaignsOpen && showDeathScreen && <DeathScreen heroes={resolvableFallenHeroes} partyDefeated={partyDefeated} busy={tacticalBusy} error={tacticalError} onResolve={(heroId, resolution, replacementName) => {

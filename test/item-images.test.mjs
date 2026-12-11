@@ -114,6 +114,8 @@ test('стартовые вещи получают рисунок по точн�
 test('старый рисунок заменяется только для точной пары имени стартовой вещи и прежнего URL', () => {
   const legacyImage = '/assets/ui/action-icons/identify.png'
   const currentImage = '/assets/items/starter-book.png'
+  const ownImage = `/api/campaigns/ART/custom-images/${'a'.repeat(64)}`
+  assert.equal(resolveItemImagePath({ name: 'Книга заклинаний', imageCustom: true, image: ownImage }), ownImage)
   const presentations = {
     'Книга заклинаний': {
       description: 'fixture',

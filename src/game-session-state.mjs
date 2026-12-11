@@ -139,6 +139,9 @@ export function mergeTacticalCommandState(current, authoritative, result, reques
       inventory: player.inventory ?? fallback.inventory,
       portrait: player.portrait || fallback.portrait,
       portraitPosition: player.portraitPosition || fallback.portraitPosition,
+      // Флаг своего портрета идёт вместе с самим портретом: иначе после
+      // «Вернуть прежнюю» спрайт отряда рисовался бы целым кадром.
+      portraitCustom: player.portrait ? player.portraitCustom : fallback.portraitCustom,
     } : player
   })
   const messages = authoritative.messages ?? current.messages
