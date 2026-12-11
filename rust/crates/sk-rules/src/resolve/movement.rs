@@ -82,32 +82,106 @@ impl Route {
     }
 }
 
-/// Промежуточные входы считаем по порядку, включая повторный вход после
-/// выхода. Для аур и спасбросков нужна позиция на границе каждой области.
-/// В журнал уйдёт один ActorMoved с фактически пройденным путём.
-fn intermediate_entries(r: &mut Resolve<'_>, state: &Value, id: &str, from: Point, path: &[Point], moved: usize) -> Result<Option<usize>, Interrupt> {
-    if !sk_core::game::mechanics(state).get("active_effects").and_then(Value::as_array).is_some_and(|effects| effects.iter().any(|effect| js::is_true(effect.get("trigger_on_enter")))) {
-        return Ok(None);
+/// Границы отрезков — число шагов до каждого промежуточного входа.
+fn intermediate_entries(state: &Value, id: &str, from: Option<Point>, path: &[Point], mode: Option<&str>) -> Result<Vec<usize>, Interrupt> {
+    let Some(mut previous) = from else { return Ok(Vec::new()) };
+    if path.len() < 2 || matches!(mode, Some("long_jump" | "swing")) {
+        return Ok(Vec::new());
+    }
+    let effects = sk_core::game::mechanics(state).get("active_effects").and_then(Value::as_array);
+    if !effects.is_some_and(|all| all.iter().any(|effect| js::is_true(effect.get("trigger_on_enter")))) {
+        return Ok(Vec::new());
     }
     let scene = crate::tactical_geometry::Scene::new(state);
-    let mut previous = from;
-    for (index, &step) in path.iter().enumerate() {
-        let start = previous;
+    let terrain = crate::geometry::terrain::movement_step_cost_for(state, id, None);
+    let mut entries = Vec::new();
+    for (index, &step) in path[..path.len() - 1].iter().enumerate() {
+        let mut areas = crate::areas::consequences::entered_areas(&scene, id, Some(previous), Some(step)).peekable();
+        if areas.peek().is_some() {
+            if terrain.through_creature_at(step) {
+                for effect in areas {
+                    if crate::areas::consequences::entry_can_stop_mover(state, id, effect)? {
+                        return Err(rule("Выберите путь в обход занятой клетки на границе опасной области", "OCCUPIED_AREA_ENTRY"));
+                    }
+                }
+            }
+            entries.push(index + 1);
+        }
         previous = step;
-        if crate::areas::consequences::entered_areas(&scene, id, Some(start), Some(step)).next().is_none() {
-            continue;
-        }
-        let to = point_json(step);
-        r.events[moved]["payload"]["to"] = to.clone();
-        let at_step = r.project_events()?;
-        let consequences = r.area_entry_consequences(&at_step, id, Some(&point_json(start)), Some(&to), None)?;
-        r.events.extend(crate::damage::without_immune_conditions(&at_step, &r.command, &consequences));
-        let after = r.project_events()?;
-        if !living(sk_core::game::find_actor(&after, id)) || crate::speed::speed_zero_condition(&after, id).is_some() {
-            return Ok(Some(index + 1));
-        }
     }
-    Ok(None)
+    Ok(entries)
+}
+
+/// Удар вдогонку только за выход из досягаемости на доступном отрезке.
+/// На следующем отрезке учитываются уже израсходованные реакции.
+fn resolve_opportunities(r: &mut Resolve<'_>, mut reaction_state: Value, actor_id: &str, from: Option<&Value>, path: &[Value]) -> Result<Value, Interrupt> {
+    let attackers = opportunity_attackers(&reaction_state, actor_id, from, path)?;
+    let command = r.command.clone();
+    // Первый противник считается по тому же состоянию, что вернуло список
+    // (`reactionState === state`): его карточка — та же ссылка.
+    let mut pristine = true;
+    for threatening in attackers {
+        let threatening_id = sk_core::game::actor_id(&threatening);
+        let threatening_ref = if pristine { sk_core::game::find_actor(&reaction_state, &threatening_id).unwrap_or(&threatening) } else { &threatening };
+        let opportunity = crate::combat::weapons::opportunity_attack_profile(&reaction_state, Some(threatening_ref))?;
+        let Some(opportunity) = opportunity.filter(|_| living(sk_core::game::find_actor(&reaction_state, actor_id))) else { break };
+        let mut map = spread_value(Some(&command));
+        map.insert("command_id".into(), Value::String(format!("{}:opportunity:{threatening_id}", js::string(command.get("command_id")))));
+        map.insert("command_type".into(), Value::String("MakeAttack".into()));
+        map.insert("actor_id".into(), Value::String(threatening_id.clone()));
+        map.insert("target_id".into(), Value::String(actor_id.to_owned()));
+        map.insert("target_ids".into(), json!([actor_id]));
+        map.insert("item_id".into(), opportunity.item_id.clone());
+        map.insert("reaction_attack".into(), Value::Bool(true));
+        map.insert("server_authoritative".into(), Value::Bool(true));
+        let mut reaction_command = command_with_rules(&Value::Object(map), &[rule_ids::ATTACK, rule_ids::REACTION]);
+        let mut used = Map::new();
+        used.insert("action_id".into(), Value::String("opportunity-attack".into()));
+        used.insert("name".into(), Value::String("Атака по возможности".into()));
+        used.insert("action_type".into(), Value::String("reaction".into()));
+        if sk_core::game::uses_2014(&reaction_state) {
+            used.insert("spellcasting_2014_version".into(), Value::from(1));
+        }
+        used.insert("target_id".into(), command.get("actor_id").cloned().unwrap_or(Value::Null));
+        let action_event = event_from(&reaction_command, "CombatActionUsed", Some(Value::Object(used)), Some(&json!([actor_id])));
+        r.events.push(action_event.clone());
+        reaction_state = crate::replay::apply_game_event(&reaction_state, &action_event)?;
+        pristine = false;
+        if let Some(map) = reaction_command.as_object_mut() {
+            match reaction_state.get("state_version") {
+                Some(version) => {
+                    map.insert("expected_state_version".into(), version.clone());
+                }
+                None => {
+                    map.shift_remove("expected_state_version");
+                }
+            }
+        }
+        let mut context = r.context.clone();
+        context.set("isAdmin", Value::Bool(true));
+        context.set("reactionResolution", Value::Bool(true));
+        context.set("serverAuthoritativeCombat", Value::Bool(true));
+        let result = match api::resolve_command_inner(&reaction_command, &reaction_state, &mut r.dice, &context, &mut *r.uuid) {
+            Ok(result) => result,
+            Err(Interrupt::Pause(mut pause)) => {
+                // Удар реакцией прерывает перемещение, но не заменяет его:
+                // продолжение повторит путь с сохранёнными бросками.
+                pause.command = command.clone();
+                let transcript = Value::Array(r.dice.transcript.clone());
+                let execution = pending_execution_for(&r.context);
+                let payload = pause.window_payload_mut();
+                payload.insert("pending_command".into(), command.clone());
+                payload.insert("pending_dice_transcript".into(), transcript);
+                payload.insert("pending_execution".into(), execution);
+                return Err(Interrupt::Pause(pause));
+            }
+            Err(other) => return Err(other),
+        };
+        r.events.extend(result.events.iter().cloned());
+        r.rolls.extend(result.rolls);
+        reaction_state = reduce_events(&reaction_state, &result.events)?;
+    }
+    Ok(reaction_state)
 }
 
 /// `MoveActor` (18833–19127).
@@ -284,79 +358,15 @@ pub fn move_actor(r: &mut Resolve<'_>) -> Flow {
         movement_cost = distance;
     }
 
-    // Добровольный уход из досягаемости врага вызывает удар вдогонку.
-    // Отход, невидимость и состояния без реакции его гасят.
-    let mut reaction_state = state.clone();
+    let entries = intermediate_entries(&state, &actor_id, from, route.points(), mode.as_deref())?;
     let path_values: Vec<Value> = route.points().iter().copied().map(point_json).collect();
-    if combat_active && from.is_some() && !route.points().is_empty() && !is_enemy {
-        let attackers = opportunity_attackers(&state, &actor_id, from_json.as_ref(), &path_values)?;
-        // Первый противник считается по тому же состоянию, что вернуло список
-        // (`reactionState === state`): его карточка — та же ссылка.
-        let mut pristine = true;
-        for threatening in attackers {
-            let threatening_id = sk_core::game::actor_id(&threatening);
-            let threatening_ref = if pristine { sk_core::game::find_actor(&reaction_state, &threatening_id).unwrap_or(&threatening) } else { &threatening };
-            let opportunity = crate::combat::weapons::opportunity_attack_profile(&reaction_state, Some(threatening_ref))?;
-            let Some(opportunity) = opportunity.filter(|_| living(sk_core::game::find_actor(&reaction_state, &actor_id))) else { break };
-            let mut map = spread_value(Some(&command));
-            map.insert("command_id".into(), Value::String(format!("{}:opportunity:{threatening_id}", js::string(command.get("command_id")))));
-            map.insert("command_type".into(), Value::String("MakeAttack".into()));
-            map.insert("actor_id".into(), Value::String(threatening_id.clone()));
-            map.insert("target_id".into(), Value::String(actor_id.clone()));
-            map.insert("target_ids".into(), json!([actor_id]));
-            map.insert("item_id".into(), opportunity.item_id.clone());
-            map.insert("reaction_attack".into(), Value::Bool(true));
-            map.insert("server_authoritative".into(), Value::Bool(true));
-            let mut reaction_command = command_with_rules(&Value::Object(map), &[rule_ids::ATTACK, rule_ids::REACTION]);
-            let mut used = Map::new();
-            used.insert("action_id".into(), Value::String("opportunity-attack".into()));
-            used.insert("name".into(), Value::String("Атака по возможности".into()));
-            used.insert("action_type".into(), Value::String("reaction".into()));
-            if sk_core::game::uses_2014(&state) {
-                used.insert("spellcasting_2014_version".into(), Value::from(1));
-            }
-            used.insert("target_id".into(), command.get("actor_id").cloned().unwrap_or(Value::Null));
-            let action_event = event_from(&reaction_command, "CombatActionUsed", Some(Value::Object(used)), Some(&json!([actor_id])));
-            r.events.push(action_event.clone());
-            reaction_state = crate::replay::apply_game_event(&reaction_state, &action_event)?;
-            pristine = false;
-            if let Some(map) = reaction_command.as_object_mut() {
-                match reaction_state.get("state_version") {
-                    Some(version) => {
-                        map.insert("expected_state_version".into(), version.clone());
-                    }
-                    None => {
-                        map.shift_remove("expected_state_version");
-                    }
-                }
-            }
-            let mut context = r.context.clone();
-            context.set("isAdmin", Value::Bool(true));
-            context.set("reactionResolution", Value::Bool(true));
-            context.set("serverAuthoritativeCombat", Value::Bool(true));
-            let result = match api::resolve_command_inner(&reaction_command, &reaction_state, &mut r.dice, &context, &mut *r.uuid) {
-                Ok(result) => result,
-                Err(Interrupt::Pause(mut pause)) => {
-                    // Удар реакцией прерывает перемещение, но не заменяет его:
-                    // продолжение повторит путь с сохранёнными бросками.
-                    pause.command = command.clone();
-                    let transcript = Value::Array(r.dice.transcript.clone());
-                    let execution = pending_execution_for(&r.context);
-                    let payload = pause.window_payload_mut();
-                    payload.insert("pending_command".into(), command.clone());
-                    payload.insert("pending_dice_transcript".into(), transcript);
-                    payload.insert("pending_execution".into(), execution);
-                    return Err(Interrupt::Pause(pause));
-                }
-                Err(other) => return Err(other),
-            };
-            r.events.extend(result.events.iter().cloned());
-            r.rolls.extend(result.rolls);
-            reaction_state = reduce_events(&reaction_state, &result.events)?;
+    let first = entries.first().copied().unwrap_or(path_values.len());
+    let check_opportunities = combat_active && from.is_some() && !is_enemy;
+    if check_opportunities {
+        let after = resolve_opportunities(r, state.clone(), &actor_id, from_json.as_ref(), &path_values[..first])?;
+        if !living(sk_core::game::find_actor(&after, &actor_id)) {
+            return Ok(());
         }
-    }
-    if !living(sk_core::game::find_actor(&reaction_state, &actor_id)) {
-        return Ok(());
     }
     let aggressive_bonus = if command.get("monster_ability").and_then(Value::as_str) == Some("aggressive") && r.context.truthy("isNpcScheduler") && monster_trait_for(actor, "aggressive").is_some_and(|value| js::truthy(Some(value))) {
         effective_speed_feet(&state, actor.unwrap_or(&Value::Null), &actor_id)
@@ -388,33 +398,88 @@ pub fn move_actor(r: &mut Resolve<'_>) -> Flow {
     payload.insert("phase".into(), Value::String(if combat_active { "combat" } else { "exploration" }.into()));
     let moved = r.events.len();
     r.events.push(event_from(&command, "ActorMoved", Some(Value::Object(payload)), Some(&json!([actor_id]))));
-    let mut entry_from = from_json.clone();
+    // У прыжка и раскачки промежуточные точки проверяют лишь препятствия.
+    let entry_from = if path_values.len() > 1 && !matches!(mode.as_deref(), Some("long_jump" | "swing")) {
+        path_values.get(path_values.len() - 2)
+    } else {
+        from_json.as_ref()
+    };
     let mut stopped = false;
-    // У прыжка и раскачки траектория нужна для проверки препятствий.
-    // Вход в область у них, как и у перемещения без пути, проверяем в конце.
-    if let (Some(start), Route::Points(path)) = (from, &mut route) {
-        if path.len() > 1 && !matches!(mode.as_deref(), Some("long_jump" | "swing")) {
-            let intermediate = &path[..path.len() - 1];
-            entry_from = intermediate.last().copied().map(point_json);
-            if let Some(count) = intermediate_entries(r, &reaction_state, &actor_id, start, intermediate, moved)? {
-                stopped = true;
-                path.truncate(count);
-                distance = count as f64 * 5.0;
-                let cost = crate::geometry::terrain::movement_cost_of_path(&state, &actor_id, path, None);
-                if combat_active && !reaction_movement {
-                    movement_spent -= movement_cost - cost;
+    if !entries.is_empty() {
+        let path = route.points();
+        let spent_before = if combat_active && !reaction_movement { movement_spent - movement_cost } else { 0.0 };
+        movement_cost = crate::geometry::terrain::movement_cost_of_path(&state, &actor_id, &path[..first], None);
+        let mut reached = first;
+        let mut budget = speed as f64;
+        for (index, &entry) in entries.iter().enumerate() {
+            // Проекция на границе нужна для спасбросков и аур. В журнал
+            // уходит один ActorMoved с фактически пройденным путём.
+            let boundary = &path_values[entry - 1];
+            r.events[moved]["payload"]["to"] = boundary.clone();
+            let at_step = r.project_events()?;
+            let start = if entry == 1 { from_json.as_ref() } else { path_values.get(entry - 2) };
+            let prior = r.events.len();
+            let consequences = r.area_entry_consequences(&at_step, &actor_id, start, Some(boundary), None)?;
+            r.events.extend(crate::damage::without_immune_conditions(&at_step, &command, &consequences));
+            r.nested_consequences_since(at_step, prior)?;
+            let after = r.project_events()?;
+            let mover = sk_core::game::find_actor(&after, &actor_id);
+            let current_speed = effective_speed_feet(&after, mover.unwrap_or(&Value::Null), &actor_id);
+            if !living(mover) || current_speed == 0 {
+                budget = 0.0;
+                break;
+            }
+            // Падение меняет цену последующих шагов, потеря концентрации
+            // может снять трудную местность. Уже оплаченный путь не меняем.
+            let bonus = if reaction_movement { 0 } else { movement_bonus_feet(&after, &actor_id, current_speed) + aggressive_bonus };
+            budget = (current_speed + bonus) as f64;
+            let end = entries.get(index + 1).copied().unwrap_or(path.len());
+            let cost = crate::geometry::terrain::movement_step_cost_for(&after, &actor_id, None);
+            let mut next = entry;
+            let mut total = movement_cost;
+            for step in &path[entry..end] {
+                let price = cost.step_cost(*step);
+                if combat_active && spent_before + total + price > budget {
+                    break;
                 }
-                movement_cost = cost;
-                let payload = &mut r.events[moved]["payload"];
-                payload["path"] = points_json(path);
-                payload["distance"] = js::num(distance);
-                payload["movement_cost"] = js::num(movement_cost);
-                payload["movement_spent"] = js::num(movement_spent);
-                payload["movement_remaining"] = json!(0);
-            } else {
-                r.events[moved]["payload"]["to"] = to_json.clone();
+                next += 1;
+                total += price;
+            }
+            // Если после падения скорости не хватит выйти из занятой
+            // клетки, останавливаемся до входа в неё.
+            while next < end && next > entry && cost.through_creature_at(path[next - 1]) {
+                next -= 1;
+                total -= cost.step_cost(path[next]);
+            }
+            if next == entry {
+                break;
+            }
+            if check_opportunities {
+                let reacted = resolve_opportunities(r, after, &actor_id, Some(boundary), &path_values[entry..next])?;
+                if !living(sk_core::game::find_actor(&reacted, &actor_id)) {
+                    budget = 0.0;
+                    break;
+                }
+            }
+            reached = next;
+            movement_cost = total;
+            if next < end {
+                break;
             }
         }
+        stopped = reached < path.len();
+        if let Route::Points(path) = &mut route {
+            path.truncate(reached);
+        }
+        distance = reached as f64 * 5.0;
+        movement_spent = if combat_active && !reaction_movement { spent_before + movement_cost } else { 0.0 };
+        let payload = &mut r.events[moved]["payload"];
+        payload["to"] = path_values[reached - 1].clone();
+        payload["path"] = route.json();
+        payload["distance"] = js::num(distance);
+        payload["movement_cost"] = js::num(movement_cost);
+        payload["movement_spent"] = js::num(movement_spent);
+        payload["movement_remaining"] = js::num((budget - movement_spent).max(0.0));
     }
     let to = route.points().last().copied().unwrap_or(to);
     // Разведка местом, где герой оказался: без неё туман снимался только
@@ -450,10 +515,11 @@ pub fn move_actor(r: &mut Resolve<'_>) -> Flow {
     } else {
         r.project_events()?
     };
+    let tail = (!entries.is_empty()).then(|| (entered.clone(), r.events.len()));
     let mut walked = entered;
     if !stopped {
         let prior = r.events.len();
-        let consequences = r.area_entry_consequences(&walked, &actor_id, entry_from.as_ref(), Some(&to_json), None)?;
+        let consequences = r.area_entry_consequences(&walked, &actor_id, entry_from, Some(&to_json), None)?;
         r.events.extend(consequences);
         if r.events.len() != prior {
             walked = r.project_events()?;
@@ -537,6 +603,12 @@ pub fn move_actor(r: &mut Resolve<'_>) -> Flow {
         let seconds = crate::geometry::movement::exploration_movement_duration_seconds(&state, &actor_id, movement_cost)?;
         let source = r.command_with_rules(&[rule_ids::TURNS]);
         r.append_world_time_consequences(&source, Some(&js::num(seconds)), Some(&Value::String("second".into())), TimeAdvanceOptions { policy_id: Some("local-movement-speed/v1".into()), ..TimeAdvanceOptions::default() })?;
+    }
+    if let Some((before, first)) = tail {
+        // Входы и вложенные атаки уже разобраны. Остаются только события
+        // конечной клетки и одноразовые эффекты самого перемещения.
+        r.nested_consequences_since(before, first)?;
+        r.nested_consequences_resolved = true;
     }
     Ok(())
 }

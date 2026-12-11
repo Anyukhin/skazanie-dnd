@@ -120,16 +120,140 @@ fn guardian_state() -> Value {
 }
 
 fn move_enemy(initial: &Value, x: i64) -> (Vec<Value>, Value) {
-    resolve_enemy_move(initial, json!({ "command_type": "MoveActor", "command_id": format!("guardian-step-{x}"), "actor_id": "enemy", "to": { "x": x, "y": 2 }, "server_authoritative": true }))
+    resolve_move(initial, json!({ "command_type": "MoveActor", "command_id": format!("guardian-step-{x}"), "actor_id": "enemy", "to": { "x": x, "y": 2 }, "server_authoritative": true }))
 }
 
-fn resolve_enemy_move(initial: &Value, command: Value) -> (Vec<Value>, Value) {
-    let context = Context::from_json(&json!({ "serverAuthoritativeCombat": true, "allowedActorIds": ["enemy"] }));
+fn resolve_move(initial: &Value, command: Value) -> (Vec<Value>, Value) {
+    let context = Context::from_json(&json!({ "serverAuthoritativeCombat": true, "allowedActorIds": [command["actor_id"]] }));
     let mut dice = ServiceDice::new(DiceService::deterministic(EdgeRng { high: false }, "guardian-step"));
     let mut uuid = sequence_uuids("guardian-step-rust");
     let Outcome::Committed(resolved) = api::resolve_command(&command, initial, &mut dice, &context, &mut uuid).expect("entry") else { panic!("ожидался результат") };
     let after = replay_events(initial, &resolved.events).expect("replay");
     (resolved.events, after)
+}
+
+fn hero_walk_state() -> Value {
+    let mut initial = awaken_state();
+    initial["players"][1]["y"] = json!(3);
+    initial["enemies"] = json!([{
+        "id": "enemy", "hp": 30, "maxHp": 30, "alive": true, "x": 0, "y": 1,
+        "attack_profile": { "kind": "melee", "range_feet": 5, "attack_modifier": 3, "damage_amount": 4 }
+    }]);
+    initial["mechanics"]["combat"]["initiative"] = json!([{ "actor_id": "hero", "total": 20 }, { "actor_id": "enemy", "total": 10 }]);
+    initial["mechanics"]["combat"]["action_economy"]["enemy"] = initial["mechanics"]["combat"]["action_economy"]["hero"].clone();
+    initial["mechanics"]["active_effects"] = json!([{
+        "effect_id": "web-1", "spell_id": "web", "source_actor": "enemy", "cells": [{ "x": 1, "y": 0 }],
+        "trigger_on_enter": true, "save_ability": "dex", "save_dc": 15, "condition": "restrained", "expires_round": 10
+    }]);
+    initial
+}
+
+fn walk_hero(initial: &Value, x: i64) -> (Vec<Value>, Value) {
+    resolve_move(initial, json!({ "command_type": "MoveActor", "command_id": "hero-walk", "actor_id": "hero", "to": { "x": x, "y": 0 }, "server_authoritative": true }))
+}
+
+#[test]
+fn opportunity_attack_requires_a_reachable_exit_after_the_web() {
+    for (dc, saved) in [(15, false), (1, true)] {
+        let mut initial = hero_walk_state();
+        initial["mechanics"]["active_effects"][0]["save_dc"] = json!(dc);
+        let (events, after) = walk_hero(&initial, 2);
+        let save = events.iter().position(|event| event["event_type"] == "SpellSavingThrowResolved").unwrap();
+        let attack = events.iter().position(|event| event["event_type"] == "AttackResolved");
+        assert_eq!(after["players"][0]["x"], if saved { 2 } else { 1 });
+        assert_eq!(after["mechanics"]["combat"]["action_economy"]["enemy"]["reaction"], !saved);
+        assert_eq!(attack.is_some(), saved);
+        assert!(attack.is_none_or(|index| index > save));
+        if !saved {
+            assert!(!events.iter().any(|event| matches!(event["event_type"].as_str(), Some("ReactionWindowOpened" | "CombatActionUsed" | "DamageApplied"))));
+        }
+    }
+}
+
+#[test]
+fn an_occupied_entry_that_can_stop_the_mover_is_rejected_before_rolling() {
+    struct NoRoll;
+    impl Rng for NoRoll {
+        fn randint(&mut self, _: i64, _: i64) -> Result<i64, DiceError> {
+            panic!("проверка занятой клетки должна предшествовать броску")
+        }
+    }
+    let mut initial = hero_walk_state();
+    initial["players"][1]["y"] = json!(0);
+    let command = json!({ "command_type": "MoveActor", "command_id": "occupied-web", "actor_id": "hero", "to": { "x": 2, "y": 0 }, "server_authoritative": true });
+    let context = Context::from_json(&json!({ "serverAuthoritativeCombat": true, "allowedActorIds": ["hero"] }));
+    let mut dice = ServiceDice::new(DiceService::deterministic(NoRoll, "occupied-web"));
+    let mut uuid = sequence_uuids("occupied-web");
+    let err = api::resolve_command(&command, &initial, &mut dice, &context, &mut uuid).expect_err("проход через опутывающую клетку");
+    assert_eq!(code(&err), "OCCUPIED_AREA_ENTRY");
+}
+
+#[test]
+fn an_ally_remains_passable_without_a_stopping_effect() {
+    for effects in [json!([]), json!([{
+        "effect_id": "storm", "spell_id": "maelstrom", "source_actor": "enemy", "cells": [{ "x": 1, "y": 0 }],
+        "trigger_on_enter": true, "damage_amount": 3, "damage_type": "bludgeoning", "expires_round": 10
+    }])] {
+        let mut initial = hero_walk_state();
+        initial["players"][1]["y"] = json!(0);
+        initial["mechanics"]["active_effects"] = effects.clone();
+        let (_, after) = walk_hero(&initial, 2);
+        assert_eq!(after["players"][0]["x"], 2);
+        assert_eq!(after["players"][0]["hp"], if effects == json!([]) { 30 } else { 27 });
+        assert_eq!(after["mechanics"]["combat"]["action_economy"]["hero"]["movement_spent"], 15);
+    }
+}
+
+#[test]
+fn opportunity_attack_before_an_area_is_spent_once() {
+    let mut initial = hero_walk_state();
+    initial["mechanics"]["active_effects"][0]["cells"] = json!([{ "x": 2, "y": 0 }]);
+    initial["mechanics"]["active_effects"][0]["save_dc"] = json!(1);
+    let (events, after) = walk_hero(&initial, 3);
+    assert_eq!(events.iter().filter(|event| event["event_type"] == "AttackResolved").count(), 1);
+    let attack = events.iter().position(|event| event["event_type"] == "AttackResolved").unwrap();
+    let save = events.iter().position(|event| event["event_type"] == "SpellSavingThrowResolved").unwrap();
+    assert!(attack < save);
+    assert_eq!(after["mechanics"]["combat"]["action_economy"]["enemy"]["reaction"], false);
+    assert_eq!(after["players"][0]["x"], 3);
+}
+
+#[test]
+fn losing_concentration_removes_a_later_web_before_the_next_step() {
+    let mut initial = hero_walk_state();
+    initial["enemies"][0]["x"] = json!(8);
+    initial["mechanics"]["concentration"]["hero"] = json!({ "effect_id": "web-1", "spell_id": "web" });
+    let web = &mut initial["mechanics"]["active_effects"][0];
+    web["cells"] = json!([{ "x": 2, "y": 0 }]);
+    web["source_actor"] = json!("hero");
+    web["difficult_terrain"] = json!(true);
+    initial["mechanics"]["active_effects"].as_array_mut().unwrap().push(json!({
+        "effect_id": "storm", "spell_id": "maelstrom", "source_actor": "enemy", "cells": [{ "x": 1, "y": 0 }],
+        "trigger_on_enter": true, "damage_amount": 5, "damage_type": "bludgeoning", "expires_round": 10
+    }));
+    let (events, after) = walk_hero(&initial, 3);
+    assert_eq!(events.iter().filter(|event| event["event_type"] == "ConcentrationSavingThrowResolved").count(), 1);
+    assert!(events.iter().any(|event| event["event_type"] == "ConcentrationEnded"));
+    assert!(!events.iter().any(|event| event["event_type"] == "SpellSavingThrowResolved" && event["payload"]["spell_id"] == "web"));
+    assert_eq!(after["players"][0]["x"], 3);
+    assert_eq!(after["players"][0]["hp"], 25);
+    assert_eq!(after["mechanics"]["combat"]["action_economy"]["hero"]["movement_spent"], 15);
+}
+
+#[test]
+fn falling_prone_only_charges_crawling_for_the_remaining_steps() {
+    let mut initial = hero_walk_state();
+    initial["enemies"][0]["x"] = json!(8);
+    let grease = &mut initial["mechanics"]["active_effects"][0];
+    grease["spell_id"] = json!("grease");
+    grease["condition"] = json!("prone");
+    let (events, after) = walk_hero(&initial, 5);
+    let moved = &events.iter().find(|event| event["event_type"] == "ActorMoved").unwrap()["payload"];
+    assert_eq!(moved["distance"], 15);
+    assert_eq!(moved["movement_cost"], 25);
+    assert_eq!(moved["movement_remaining"], 5);
+    assert_eq!(after["players"][0]["x"], 3);
+    assert_eq!(after["mechanics"]["combat"]["action_economy"]["hero"]["movement_spent"], 25);
 }
 
 #[test]
@@ -211,7 +335,7 @@ fn a_jump_checks_entry_only_at_the_landing() {
     initial["enemies"][0]["abilities"] = json!({ "str": 20 });
     for (x, expected_hp) in [(6, 100), (5, 80)] {
         initial["mechanics"]["active_effects"][0]["cells"] = json!([{ "x": x, "y": 2 }]);
-        let (_, after) = resolve_enemy_move(&initial, json!({
+        let (_, after) = resolve_move(&initial, json!({
             "command_type": "MoveActor", "command_id": "guardian-jump", "actor_id": "enemy",
             "to": { "x": 5, "y": 2 }, "server_authoritative": true, "movement_mode": "long_jump",
         }));
