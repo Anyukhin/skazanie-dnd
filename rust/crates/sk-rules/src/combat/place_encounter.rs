@@ -24,7 +24,7 @@ use crate::pause::Halt;
 /// Таблица места, которая отвечает этой команде: кампания со сценарием,
 /// место с таблицей для редакции кампании, нет авторского NPC, тема команды —
 /// тема карточки места (ведущий, выбравший другую тему, получает её).
-pub fn place_table_for(state: &Value, command: &Value) -> Option<PlaceEncounterTable> {
+pub fn place_table_for<'a>(state: &'a Value, command: &Value) -> Option<PlaceEncounterTable<'a>> {
     let authored = crate::core::coalesce(&[command.get("npc_id"), command.get("authored_npc_id")]);
     if !js::s(authored).trim().is_empty() {
         return None;

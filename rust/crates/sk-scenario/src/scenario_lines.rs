@@ -189,12 +189,12 @@ fn validate_treaty_terms(terms: &Value, place: &str, location_ids: &HashSet<Stri
 }
 
 /// Раздел линии Ломара в сценарии кампании.
-pub fn lomar_line(state: &Value) -> Option<&'static Value> {
+pub fn lomar_line(state: &Value) -> Option<&Value> {
     campaign_scenario(state)?.get("lines")?.get("lomar").filter(|value| value.is_object())
 }
 
 /// Данные одного исхода линии Ломара.
-pub fn lomar_outcome_rules(state: &Value, outcome: &str) -> Option<&'static Value> {
+pub fn lomar_outcome_rules<'a>(state: &'a Value, outcome: &str) -> Option<&'a Value> {
     lomar_line(state)?.get("outcomes")?.get(outcome).filter(|value| value.is_object())
 }
 
@@ -213,7 +213,7 @@ pub fn lomar_ward_rounds(state: &Value) -> Option<i64> {
 }
 
 /// Условия договора финала (`treaty.terms`).
-pub fn treaty_terms_rules(state: &Value) -> Option<&'static Value> {
+pub fn treaty_terms_rules(state: &Value) -> Option<&Value> {
     let scenario = campaign_scenario(state)?;
     let finale = array(scenario.get("beats")).iter().find(|beat| is_str(beat.get("kind"), "finale"))?;
     finale.get("treaty")?.get("terms").filter(|value| value.is_object())

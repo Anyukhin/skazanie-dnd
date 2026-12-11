@@ -165,6 +165,21 @@ impl OrchestratorError {
     }
 }
 
+/// Убрать из перехода случайную встречу дороги, которой негде встать:
+/// команды `CreateEncounter` и `StartCombat` уходят, а путь (`TravelResolved`)
+/// помечается `random_encounter: false` и `encounter_skipped`. `false` — у
+/// перехода не было случайной встречи, убирать нечего.
+fn drop_travel_encounter(commands: &mut Vec<Value>, travel: &mut Option<Value>) -> bool {
+    let Some(Value::Object(planned)) = travel.as_mut() else { return false };
+    if !js::truthy(planned.get("random_encounter")) {
+        return false;
+    }
+    planned.insert("random_encounter".into(), Value::Bool(false));
+    planned.insert("encounter_skipped".into(), Value::String("no_safe_placement".into()));
+    commands.retain(|command| !matches!(command.get("command_type").and_then(Value::as_str), Some("CreateEncounter" | "StartCombat")));
+    true
+}
+
 impl std::fmt::Display for OrchestratorError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(formatter, "{}: {}", self.name(), self.message())
@@ -832,6 +847,26 @@ fn exploration_cells(state: &Value) -> Vec<Value> {
         js::number(get(Some(a), "x")) - js::number(get(Some(b), "x"))
     });
     cells.into_iter().map(|cell| json!({ "x": js::num(js::number(get(Some(cell), "x"))), "y": js::num(js::number(get(Some(cell), "y"))) })).collect()
+}
+
+/// Нераскрытые клетки сцены для боя с NPC, который ждёт поста: ближние к
+/// отряду первыми, не больше ста (предел `RevealArea`). Логово открывается
+/// от того места, где стоит отряд, — иначе противник встал бы в полосе у
+/// дальнего края карты, отрезанной от героев нераскрытыми клетками.
+fn reveal_cells_near_party(state: &Value) -> Vec<Value> {
+    let party: Vec<(i64, i64)> = list(state.get("players"))
+        .iter()
+        .filter_map(|player| game::actor_position(state, &js::string(player.get("id"))))
+        .map(|point| (point.x, point.y))
+        .collect();
+    let mut cells = exploration_cells(state);
+    let distance = |cell: &Value| -> i64 {
+        let (x, y) = (js::number(cell.get("x")) as i64, js::number(cell.get("y")) as i64);
+        party.iter().map(|&(px, py)| (x - px).abs().max((y - py).abs())).min().unwrap_or(0)
+    };
+    cells.sort_by_key(|cell| distance(cell));
+    cells.truncate(100);
+    cells
 }
 
 /// `availableNpc(state, requestedId)`: собеседник, которого можно позвать
@@ -1847,6 +1882,25 @@ impl AutonomousCampaignOrchestrator {
             }
         }
         if intent_type == "request_encounter" {
+            // Бой с NPC, который ещё ждёт поста (главный противник сценария по
+            // сиду: огромному существу не хватило раскрытой площади у входа в
+            // логово). Сначала Режиссёр открывает сцену — раскрытие ставит его
+            // на карту — отдельным коммитом: если места всё ещё нет, встреча
+            // получит прежний отказ, а открытое останется, и следующий запрос
+            // продолжит с него.
+            let npc_id = js::s(intent.get("npc_id"));
+            // Обычный NPC с якорем ждёт исследования игроками. Даже метка
+            // scenario-boss не даёт открыть карту за пределами своего финала.
+            if !npc_id.is_empty()
+                && sk_scenario::campaign_scenario::campaign_scenario(&state).is_some_and(|scenario| scenario["generated"].is_object())
+                && sk_npc_world::npc_positioning::generated_boss_waits_for_post(&state, &npc_id)
+                && sk_scenario::campaign_scenario::scenario_encounter_for(&state).is_some_and(|encounter| encounter["npc_id"] == npc_id)
+            {
+                let cells = reveal_cells_near_party(&state);
+                if !cells.is_empty() {
+                    setup_commands.push(json!({ "command_type": "RevealArea", "cells": cells }));
+                }
+            }
             let mut command = Map::new();
             command.insert("command_type".into(), str_value("CreateEncounter"));
             put(&mut command, "theme", intent.get("theme"));
@@ -1953,7 +2007,19 @@ impl AutonomousCampaignOrchestrator {
             return Ok(json!({ "intent": intent, "authorization": authorization, "results": results, "pending_party_decision": true, "state": loaded.state, "state_version": loaded.state_version, "admin_commands": 0 }));
         }
         if !commands.is_empty() {
-            results.push(self.run(campaign_id, &format!("{key}:commands"), &commands)?);
+            let ran = match self.run(campaign_id, &format!("{key}:commands"), &commands) {
+                // Случайной встрече дороги негде встать на карте нового места
+                // (все свободные клетки у отряда или за дверями): переход идёт
+                // без неё, а не отказывает. Иначе тот же сид встречи отвергал
+                // бы подтверждённый переход на каждом шаге Режиссёра, и сюжет
+                // вставал (стенд В1, «Пояс Непогашенной Звезды»). Пропуск
+                // записан в `TravelResolved` (`encounter_skipped`).
+                Err(error) if error.code() == Some("NO_SAFE_PLACEMENT_CELLS") && drop_travel_encounter(&mut commands, &mut travel) => {
+                    self.run(campaign_id, &format!("{key}:commands"), &commands)
+                }
+                other => other,
+            };
+            results.push(ran?);
         }
         let source_events: Vec<Value> = results.iter().flat_map(|result| list(result.get("events")).iter().cloned()).collect();
         if let Some(resolution) = self.resolve_triggered_quests(campaign_id, &key, &source_events)? {
@@ -4052,4 +4118,32 @@ fn unchanged_first(reply: &Value) -> Value {
         }
     }
     Value::Object(next)
+}
+
+#[cfg(test)]
+mod travel_encounter_tests {
+    use serde_json::json;
+
+    #[test]
+    fn unplaceable_travel_encounter_is_dropped_from_the_transition() {
+        let mut commands = vec![
+            json!({ "command_type": "AdvanceTime", "amount": 60 }),
+            json!({ "command_type": "AdvanceScene", "scene_args": {} }),
+            json!({ "command_type": "CreateEncounter", "theme": "wilderness" }),
+            json!({ "command_type": "StartCombat", "server_authoritative": true }),
+        ];
+        let mut travel = Some(json!({ "travel_id": "t", "random_encounter": true, "encounter": { "theme": "wilderness" } }));
+        assert!(super::drop_travel_encounter(&mut commands, &mut travel));
+        let kinds: Vec<&str> = commands.iter().map(|command| command["command_type"].as_str().unwrap_or_default()).collect();
+        assert_eq!(kinds, ["AdvanceTime", "AdvanceScene"]);
+        let travel = travel.expect("путь");
+        assert_eq!(travel["random_encounter"], json!(false));
+        assert_eq!(travel["encounter_skipped"], json!("no_safe_placement"));
+        // Без случайной встречи отказ размещения — прежний отказ, а не пропуск.
+        let mut quiet = Some(json!({ "travel_id": "t", "random_encounter": false }));
+        let mut kept = commands.clone();
+        assert!(!super::drop_travel_encounter(&mut kept, &mut quiet));
+        assert!(!super::drop_travel_encounter(&mut kept, &mut None));
+        assert_eq!(kept, commands);
+    }
 }

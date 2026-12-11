@@ -264,7 +264,7 @@ pub fn normalize_scenario_attention_state(input: Option<&Value>) -> Value {
 
 /// `campaignScenario(state)?.attention ?? null` (только истинный: модуль
 /// всюду проверяет его через `!config`).
-pub(crate) fn attention_config(state: &Value) -> Option<&'static Value> {
+pub(crate) fn attention_config(state: &Value) -> Option<&Value> {
     campaign_scenario(state).and_then(|scenario| scenario.get("attention")).filter(|config| js::truthy(Some(config)))
 }
 

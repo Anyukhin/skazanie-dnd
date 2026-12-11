@@ -131,7 +131,8 @@ fn a_loud_deed_record_raises_once_per_deed_target_and_visit() {
 fn omens_come_once_per_threshold_where_they_fit() {
     let at = |value: i64, place: &str| state_at(place, &json!({ "value": value }));
     assert_eq!(scenario_omen_due(&at(1, "astohan-mittlayd")), None, "до второго порога мир молчит");
-    let rumor = scenario_omen_due(&at(2, "astohan-mittlayd")).expect("слух на втором пороге");
+    let second = at(2, "astohan-mittlayd");
+    let rumor = scenario_omen_due(&second).expect("слух на втором пороге");
     assert_eq!(rumor["id"], json!("ash-whispers"));
     assert_eq!(scenario_omen_due(&at(2, "astohan-ash-watch")), None, "на заставе слуху не у кого быть");
 

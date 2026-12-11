@@ -9,4 +9,10 @@ publish.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sk-core.workspace = true
+# Этап В1: главный противник сценария по сиду — из бестиария MM14.
+sk-combat-base = { path = "../sk-combat-base" }
 sk-items = { path = "../sk-items" }
+
+[dev-dependencies]
+# Этап В1: лист главного противника проверяется той же проверкой, что авторский.
+sk-heroes = { path = "../sk-heroes" }

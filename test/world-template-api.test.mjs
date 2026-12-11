@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { createClient, startTestServer } from './kit/http.mjs'
+import { readJournal } from './kit/journal.mjs'
 import { runnerTimeout } from './shared-runner-timeout.mjs'
 
 test('HTTP-каталог не раскрывает полный шаблон, а POST создаёт server-owned авторский мир', { timeout: runnerTimeout(30_000) }, async (t) => {
@@ -46,6 +47,26 @@ test('HTTP-каталог не раскрывает полный шаблон, �
     },
   })
   assert.equal(created.status, 201, `${created.text}\n${logs()}`)
+  const full = (await readJournal(server, 'TIDE-TEMPLATE')).state
+  const scenario = full.campaign_scenario
+  const bossId = scenario.beats.find((beat) => beat.kind === 'finale').boss.npc_id
+  const boss = full.social.npcs.find((npc) => npc.id === bossId)
+  const room = await player.get('/api/rooms/TIDE-TEMPLATE')
+  assert.equal(room.status, 200)
+  for (const response of [created, room]) {
+    const view = response.body.state
+    assert.ok(!Object.hasOwn(view, 'campaign_scenario'), 'игроку-создателю закрыт сценарий')
+    assert.ok(!Object.hasOwn(view, 'npc_world'), 'боевые листы NPC скрыты')
+    const visible = JSON.stringify(response.body)
+    for (const hidden of [bossId, boss.name, scenario.summary, full.npc_world.profiles[bossId].profile_id]) {
+      assert.ok(hidden && !visible.includes(hidden), 'имя, лист, идентификатор противника и замысел скрыты')
+    }
+    for (const card of scenario.locations) {
+      for (const secret of card.secrets ?? []) assert.ok(!visible.includes(secret.clue), `скрыта улика ${secret.id}`)
+    }
+    assert.ok(!view.worldMemory.facts.some((fact) => fact.predicate === 'gm_secret'))
+  }
+  assert.ok(created.body.state.players.some((hero) => hero.characterSetupRequired), 'доступен выбор первого героя')
   assert.equal(created.body.state.campaign, 'Лига Девяти Отливов')
   assert.equal(created.body.state.campaignConcept.world_template_id, 'league-nine-tides')
   assert.equal(created.body.state.campaignConcept.generatedBy, 'authored-world-template')

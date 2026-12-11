@@ -16,6 +16,7 @@ fn real_data_passes_every_catalog_check() {
     let files: Vec<&str> = catalogs().iter().flat_map(|catalog| catalog.files.iter().copied()).collect();
     for file in [
         "data/campaign-scenarios-v1.json",
+        "data/scenario-skeletons-v1.json",
         "data/campaign-dialogues-v1.json",
         "data/npc-voices-v1.json",
         "data/authored-location-maps-v1.json",
@@ -43,6 +44,25 @@ fn real_data_passes_every_catalog_check() {
     assert_eq!(run_tool(&Invocation::CheckContent(Vec::new())), Some(0));
     assert_eq!(run_tool(&Invocation::CheckContent(vec!["--json".into()])), Some(0));
     assert_eq!(run_tool(&Invocation::CheckContent(vec!["--bogus".into()])), Some(sk_server::cli::USAGE_EXIT));
+}
+
+#[test]
+fn generated_boss_uses_the_stats_and_size_of_its_edition() {
+    use sk_encounters::encounter_assembler::{srd_scenario_monster, SRD_5_2_1_MONSTER_ALLOWLIST};
+    use sk_scenario::scenario_boss::Bestiary;
+
+    let srd = Bestiary::Srd521(srd_scenario_monster);
+    let source = &SRD_5_2_1_MONSTER_ALLOWLIST["srd_5_2_1:hill-giant"];
+    let tactics = &["Держится у входа".to_string()];
+    let giant = srd.mechanics("hill-giant", 1, "hard", tactics).unwrap();
+    let classic = Bestiary::Mm14.mechanics("hill-giant", 1, "hard", tactics).unwrap();
+    assert_eq!(giant["size"], "huge");
+    assert_eq!(giant["hp"], source["hp"]);
+    assert_eq!(giant["action_profiles"][0]["id"], source["action_profiles"][0]["id"]);
+    assert_ne!(giant["action_profiles"][0]["id"], classic["action_profiles"][0]["id"]);
+    assert!(giant["action_profiles"][0].get("on_hit").is_none());
+    assert!(srd.mechanics("werewolf", 1, "hard", tactics).is_err());
+    assert!(Bestiary::Mm14.mechanics("werewolf", 1, "hard", tactics).is_ok());
 }
 
 fn broken() -> sk_core::content::ContentResult<()> {
