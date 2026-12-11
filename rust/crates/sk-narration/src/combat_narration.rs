@@ -1062,8 +1062,17 @@ fn tactical_narration_lines(list: &[Value], state: &Value, options: Option<&Valu
                 let opening_field = |key: &str| get(opening, key);
                 let first_id = index0(path(Some(state), &["mechanics", "combat", "initiative"]));
                 let first_id = get(first_id.as_ref(), "actor_id");
+                // В общем ходе начать может любой из стоящих рядом в инициативе
+                // героев. Берём порядок на момент старта, даже если бой уже продвинулся.
+                let party_opens = js::is_true(field("group_initiative")) && array_or_empty(field("initiative")).get(..2).is_some_and(|pair| {
+                    pair[0]["actor_id"] != pair[1]["actor_id"] && pair.iter().all(|slot| {
+                        slot["actor_id"].as_str().is_some_and(|id| sk_core::game::player_actor(state, id).is_some())
+                    })
+                });
                 let order = if js::truthy(opening_field("actor_id")) {
                     String::new()
+                } else if party_opens {
+                    " Первый ход — за отрядом.".to_owned()
                 } else if js::truthy(first_id) {
                     format!(" Первый ход — за {}.", tactical_actor_name(state, first_id)?)
                 } else {

@@ -34,6 +34,25 @@ fn narrate(events: &[Value], state: &Value) -> String {
 }
 
 #[test]
+fn shared_opening_names_the_party_only_when_two_heroes_can_start() {
+    let start = |order: &[&str], group: bool, opening: Value| {
+        let mut state = party();
+        let initiative: Vec<Value> = order.iter().map(|id| json!({"actor_id": id})).collect();
+        state["mechanics"]["combat"] = json!({"initiative": initiative, "group_initiative": group});
+        let payload = json!({"initiative": initiative, "group_initiative": group, "opening_action": opening});
+        narrate(&[event("CombatStarted", payload, &[])], &state)
+    };
+    let heroes = ["hero", "ally", "wolf"];
+    assert!(start(&heroes, true, Value::Null).contains("Первый ход — за отрядом."));
+    let individual = start(&heroes, false, Value::Null);
+    assert!(individual.contains("Лира") && !individual.contains("за отрядом"));
+    for order in [["hero", "wolf", "ally"], ["wolf", "hero", "ally"]] {
+        assert!(!start(&order, true, Value::Null).contains("за отрядом"));
+    }
+    assert!(!start(&heroes, true, json!({"actor_id":"hero","npc_id":"wolf"})).contains("Первый ход"));
+}
+
+#[test]
 fn narrator_follows_the_common_contract_but_stays_unregistered() {
     assert_narrator_contract(&CombatNarrator).expect("контракт");
     assert_eq!(CombatNarrator.id(), "combat");
