@@ -1,0 +1,12 @@
+Неизменяемый локальный выпуск моделей экипировки «Сказания»: equipment-47136fc73d1d0998ec66800f.
+Авторство геометрии: проект «Сказание». Лицензия: оригинальная работа проекта; условия использования определяет владелец проекта.
+Сторонние геометрии и фиктивные сведения о лицензиях в этот набор не включались.
+Генератор: tools/build-equipment-models.mjs; SHA-256: 6da673dc261d75c4e521e95f9ca4ff64e293876ef027305aff64c5a65b6b359e.
+Three.js r186; моделей: 76; каталожных id: 83.
+Исходные файлы генерации:
+- server/equipment-visuals.mjs; SHA-256: 79448edb82db6a9aa261758e67c7b393ec6261debb2cbf0e607762373f23953c; байт: 17786.
+- server/item-catalog.mjs; SHA-256: d5f185828f18ce4a8a2def754bc902c4c9752ef6108aaae0926c3cab609d15d0; байт: 143459.
+- tools/build-equipment-models.mjs; SHA-256: 6da673dc261d75c4e521e95f9ca4ff64e293876ef027305aff64c5a65b6b359e; байт: 20688.
+- tools/equipment-accessory-models.mjs; SHA-256: 004b3fef65964846b93f4c05f77a0777c9c6d7b9ff6812e77f1267b4bf6c3732; байт: 29448.
+- tools/equipment-armor-models.mjs; SHA-256: 7786a1c2995dcc301593e082c95ad7ed8740680b778aecd4cabe4ce38ea0470a; байт: 35623.
+- tools/equipment-weapon-models.mjs; SHA-256: 77962156d151db8f28e620e46a4d6f64333e241ca4904f55556d3273af084bee; байт: 42362.
