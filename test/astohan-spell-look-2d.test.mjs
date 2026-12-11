@@ -3,8 +3,8 @@ import test from 'node:test'
 import { createTacticalMap, serializeTacticalMap, setCell } from '../server/tactical-map.mjs'
 import { compileClientModules } from './kit/client-ts.mjs'
 
-const { modules: [effects, animation, mapClient] } = await compileClientModules([
-  'src/spell-effects.ts', 'src/combat-animation.ts', 'src/tactical-map-client.ts',
+const { modules: [effects, animation, mapClient, families, motifs] } = await compileClientModules([
+  'src/spell-effects.ts', 'src/combat-animation.ts', 'src/tactical-map-client.ts', 'src/spell-families.ts', 'src/spell-motifs.ts',
 ], { args: ['--resolveJsonModule'] })
 
 const mage = { id: 'mage', x: 2, y: 3 }
@@ -161,4 +161,91 @@ test('целевая форма не подменяет скрытого пол�
 test('огненный шар сохраняет нативные фазы', () => {
   const cue = cueFor('fireball', { area_shape: 'sphere', radius_feet: 20 })
   for (const progress of [.32, .72, .94]) assert.deepEqual(frame(cue, progress), frame(cue, progress, { signature: false }))
+})
+
+test('форма учитывает материал и смысл каста, а не только урон и список состояний', () => {
+  const expected = {
+    'protection-from-evil-and-good': 'ward:none', 'cause-fear': 'fear:none', 'fizban-s-platinum-shield': 'ward:none',
+    'heat-metal': 'strike:fire', 'alter-self': 'empower:none', 'meld-into-stone': 'empower:none',
+    'create-homunculus': 'summon:none', 'ice-knife': 'bolt:cold', 'control-water': 'blast:water',
+    'evard-s-black-tentacles': 'blast:shadow', 'spike-growth': 'blast:vine', 'wall-of-thorns': 'line:vine',
+    friends: 'charm:none', confusion: 'hex:none', scrying: 'glyph:none',
+  }
+  for (const [id, key] of Object.entries(expected)) assert.equal(families.spellFamilyOf(cueFor(id)).key, key, id)
+  for (const { id, level } of effects.spellVisualAudit()) {
+    const motif = motifs.spellMotif(id)
+    assert.equal(motif?.power, level, id)
+    assert.ok(Number.isInteger(motif.count) && motif.count >= 1 && motif.count <= 8, id)
+  }
+})
+
+test('родственные заклинания различимы по контурам без цвета, надписей и движения', () => {
+  const scene = board()
+  for (const group of [
+    ['fly', 'levitate', 'feather-fall'], ['summon-beast', 'summon-construct', 'summon-fey'],
+    ['detect-magic', 'detect-thoughts', 'identify'], ['prayer-of-healing', 'mass-healing-word', 'mass-cure-wounds'],
+    ['goodberry', 'lesser-restoration', 'greater-restoration'], ['mirror-image', 'blur'],
+    ['dimension-door', 'teleportation-circle', 'transport-via-plants'], ['dispel-magic', 'dispel-evil-and-good'],
+    ['mage-hand', 'prestidigitation', 'borrowed-knowledge'], ['ice-knife', 'ray-of-frost'],
+  ]) {
+    const frames = []
+    for (const id of group) {
+      const cue = cueFor(id)
+      const still = frame(cue, .13, { scene, reducedMotion: true }).shapes
+      assert.ok(still.length, id)
+      assert.deepEqual(still, frame(cue, .88, { scene, reducedMotion: true }).shapes, id)
+      const moving = [.3, .72, .9].map(time => frame(cue, time, { scene }).shapes)
+      assert.notDeepEqual(moving[0], moving.at(-1), id)
+      for (const other of frames) {
+        assert.notDeepEqual(still, other.still, id + ' и ' + other.id)
+        assert.notDeepEqual(moving, other.moving, id + ' и ' + other.id)
+      }
+      frames.push({ id, still, moving })
+    }
+  }
+})
+
+test('канал отмечает видимых адресатов один раз и в событии, и в журнале', () => {
+  const ally = { id: 'ally', x: 9, y: 3 }
+  const recipients = [target.id, ally.id, target.id]
+  const [live] = animation.combatAnimationCuesFromEvents([{
+    event_type: 'SpellCast', event_id: 'aid', actor_id: mage.id, target_ids: recipients, payload: { spell_id: 'aid' },
+  }])
+  const [saved] = animation.combatAnimationCuesFromBattleLog([{
+    type: 'spell', id: 'aid', actorId: mage.id, spellId: 'aid', targetId: target.id, targetIds: recipients,
+  }])
+  const draw = (cue, scene) => frame(cue, .72, { scene, actors: [...actors, ally] }).shapes
+  for (const cue of [live, saved]) {
+    assert.deepEqual(effects.spellChannelTargetIds(cue), ['target', 'ally'])
+    const visible = draw(cue, board())
+    const partial = draw(cue, board([ally]))
+    assert.ok(visible.length > partial.length && partial.length > 0)
+    assert.deepEqual(draw({ ...cue, targetOutcomes: { ally: 'blocked' } }, board()), partial)
+    assert.deepEqual(draw(cue, board([target, ally])), [])
+  }
+})
+
+test('призыв попадает на указанную клетку, а промах и туман не получают след удара', () => {
+  const point = { x: 9, y: 6 }
+  const summon = { ...cueFor('summon-beast'), channelType: 'summon', position: point }
+  const positions = frame(summon, .72).shapes.flatMap(s => s.points)
+  assert.ok(positions.length && positions.every(([x, y]) => x >= 8 * size && y >= 5 * size))
+  assert.deepEqual(frame(summon, .72, { scene: board([point]) }).shapes, [])
+  for (const id of ['vampiric-touch', 'ray-of-frost', 'witch-bolt']) {
+    const cue = cueFor(id)
+    assert.ok(frame(cue, .96).shapes.length, id)
+    assert.deepEqual(frame(cue, .96, { scene: board([target]) }).shapes, [], id)
+    for (const outcome of ['miss', 'blocked']) {
+      assert.deepEqual(frame({ ...cue, targetOutcomes: { target: outcome } }, .96).shapes, [], id)
+    }
+  }
+})
+
+test('у независимых лучей один источник, цепная молния сохраняет развилку', () => {
+  const other = { id: 'other', x: 8, y: 6 }
+  for (const id of ['witch-bolt', 'chain-lightning']) {
+    const cue = { ...cueFor(id), points: [target, other], targetIds: [target.id, other.id] }
+    const segments = effects.visibleSpellBeamSegments(board(), cue, [...actors, other])
+    assert.deepEqual(segments.map(segment => segment.from.actor.id), [mage.id, id === 'chain-lightning' ? target.id : mage.id])
+  }
 })

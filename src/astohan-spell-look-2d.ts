@@ -165,7 +165,7 @@ function drawProjectiles(paint: SpellPaint, cue: Extract<SpellAnimationCue, { ki
     && visiblePoint(scene, to) && trajectoryVisible(scene, from, to, fromActor, toActor, cue.targetGridOrigin))
   if (!endpoints.length) return
   const start = center(paint, from, fromActor)
-  const volley = projectileVolley(cue.projectileCount, endpoints.length, detail === 'full' ? 6 : detail === 'reduced' ? 4 : 3)
+  const volley = projectileVolley(cue, endpoints, detail === 'full' ? 6 : detail === 'reduced' ? 4 : 3)
   const aftermath = !still && phase >= .81
   const guided = look.delivery === 'bolt'
   for (const [index, { target, lane, lanes }] of volley.entries()) {

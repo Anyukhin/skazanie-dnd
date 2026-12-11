@@ -17,6 +17,7 @@ import catalogPayload from '../data/dndsu-spells-0-6.json'
 import mechanicsOverrides from '../data/dndsu-spell-mechanics-overrides.json'
 import { hasAuthoredSpellLook, normalizeMagicSchool, spellEffectPalette, spellIdFromEffect, type MagicSchool, type SpellEffectFamily } from './spell-effects'
 import type { SpellAnimationCue } from './combat-animation'
+import { spellMotif, type SpellMotif } from './spell-motifs'
 
 /** Форма показа: геометрия и движение эффекта. */
 export type SpellForm =
@@ -59,11 +60,12 @@ export type SpellFamilyPalette = {
   residue: string
 }
 
-/** Материал физического урона: камень, клинки, вода, ветер, рой. */
-export type SpellMatter = 'stone' | 'blade' | 'water' | 'wind' | 'swarm'
+/** Что видно при физическом воздействии. */
+export type SpellMatter = 'stone' | 'blade' | 'water' | 'wind' | 'swarm' | 'vine' | 'shadow'
 
 export type SpellFamily = {
   form: SpellForm
+  motif?: SpellMotif
   element: SpellElement
   /** Только у физического урона: чем бьёт (форма частиц и цвет). */
   matter?: SpellMatter
@@ -108,14 +110,21 @@ const MATTER_PALETTES: Readonly<Record<SpellMatter, SpellFamilyPalette>> = {
   water: { core: '#eefcff', body: '#7fd8f0', halo: '#2a7ab0', residue: '#88d0e8' },
   wind: { core: '#f8fffc', body: '#cdeee4', halo: '#7aa8a0', residue: '#c0e0d8' },
   swarm: { core: '#fff4d8', body: '#c8a050', halo: '#5a4020', residue: '#a88848' },
+  vine: { core: '#f6ffca', body: '#a3cf71', halo: '#478050', residue: '#81994e' },
+  shadow: { core: '#e5c4ff', body: '#956db8', halo: '#473162', residue: '#684780' },
 }
 
 const MATTER_MOTION: Readonly<Record<SpellMatter, ElementMotion>> = {
-  stone: 'scatter', blade: 'facet', water: 'drip', wind: 'spiral', swarm: 'jitter',
+  stone: 'scatter', blade: 'facet', water: 'drip', wind: 'spiral', swarm: 'jitter', vine: 'rise', shadow: 'pull',
 }
 
 const MATTER_OF_FAMILY: Partial<Record<SpellEffectFamily, SpellMatter>> = {
   earth: 'stone', weapon: 'blade', water: 'water', wind: 'wind', swarm: 'swarm',
+}
+
+const SPELL_MATTER: Record<string, SpellMatter> = {
+  'spike-growth': 'vine', 'wall-of-thorns': 'vine', 'thorn-whip': 'vine', 'wrath-of-nature': 'vine',
+  'evard-s-black-tentacles': 'shadow',
 }
 
 const LIFE_PALETTE: SpellFamilyPalette = { core: '#fffbe6', body: '#b8ffcf', halo: '#5ad898', residue: '#c8ffd8' }
@@ -165,6 +174,8 @@ function elementOf(cue: SpellAnimationCue, spell: CatalogEntry | undefined, visu
   // Выбранная в такте стихия («Стихийное оружие», холодный «Огненный щит»)
   // важнее каталога: палитра такта уже её учла.
   if (cue.visualFamily && VISUAL_FAMILY_ELEMENTS[cue.visualFamily]) return VISUAL_FAMILY_ELEMENTS[cue.visualFamily]!
+  // Первая запись каталога описывает прокол, а лезвие состоит изо льда.
+  if (spell?.id === 'ice-knife') return 'cold'
   const damageTypes = ['damageType' in cue ? cue.damageType : undefined, spell?.damageType, ...(spell?.damageTypes ?? [])]
   for (const value of damageTypes) {
     const element = DAMAGE_ELEMENTS[String(value ?? '').trim().toLowerCase()]
@@ -173,17 +184,37 @@ function elementOf(cue: SpellAnimationCue, spell: CatalogEntry | undefined, visu
   return VISUAL_FAMILY_ELEMENTS[visualFamily] ?? 'none'
 }
 
+// Вид сотворения отличается от вторичного эффекта или от условий, от которых
+// заклинание защищает. Пример — страх в списке иммунитетов оберега.
+const CHANNEL_FORMS: Record<string, SpellForm> = {
+  'fizban-s-platinum-shield': 'ward', 'protection-from-evil-and-good': 'ward',
+  'armor-of-agathys': 'ward', barkskin: 'ward', 'leomund-s-tiny-hut': 'ward', 'fire-shield': 'ward',
+  'warding-wind': 'ward', 'death-ward': 'ward', 'protection-from-energy': 'ward',
+  'flame-blade': 'empower', 'shadow-blade': 'empower', 'banishing-smite': 'empower',
+  'staggering-smite': 'empower', 'wrathful-smite': 'empower', 'meld-into-stone': 'empower',
+  'alter-self': 'empower', 'motivational-speech': 'empower', 'heroes-feast': 'empower',
+  'elemental-bane': 'hex', earthbind: 'hex', 'planar-binding': 'hex', 'soul-cage': 'hex',
+  confusion: 'hex', 'enemies-abound': 'hex', 'grasping-vine': 'hex', telekinesis: 'hex',
+  'phantasmal-force': 'charm', friends: 'charm', 'animal-friendship': 'charm', 'beast-bond': 'charm',
+  'incite-greed': 'charm', catnap: 'charm', geas: 'charm', dream: 'charm',
+  'arcane-eye': 'glyph', 'contact-other-plane': 'glyph', scrying: 'glyph', knock: 'glyph',
+  'zone-of-truth': 'glyph', 'distort-value': 'glyph', 'jims-glowing-coin': 'glyph', mending: 'glyph',
+  'vampiric-touch': 'touch', 'steel-wind-strike': 'strike', 'bigby-s-hand': 'strike',
+}
+
 function channelForm(cue: Extract<SpellAnimationCue, { kind: 'channel' }>, spell: CatalogEntry | undefined, visualFamily: SpellEffectFamily, element: SpellElement, school: MagicSchool): SpellForm {
   if (cue.channelType === 'teleport' || visualFamily === 'teleport') return 'teleport'
+  if (cue.channelType === 'healing') return 'heal'
+  if (spell && CHANNEL_FORMS[spell.id]) return CHANNEL_FORMS[spell.id]
   if (cue.channelType === 'summon' || visualFamily === 'summon') return 'summon'
-  if (cue.channelType === 'healing' || visualFamily === 'healing' || visualFamily === 'restoration') return 'heal'
+  if (visualFamily === 'healing' || visualFamily === 'restoration') return 'heal'
   const kind = String(spell?.kind ?? '')
   const target = String(spell?.target ?? '')
   const conditions = spell?.conditions ?? []
   const damaging = element !== 'none' && (kind === 'attack' || kind === 'save' || kind === 'damage')
   const touching = String(spell?.rangeText ?? '').toLocaleLowerCase('ru').startsWith('касание') || spell?.attackKind === 'melee'
   if (kind === 'attack' && touching) return 'touch'
-  if (conditions.includes('frightened')) return 'fear'
+  if (conditions.includes('frightened') && kind !== 'buff') return 'fear'
   if (damaging) return touching ? 'touch' : 'strike'
   const hostile = target === 'enemy' || kind === 'debuff'
   if (hostile && school === 'enchantment' && (conditions.some((id) => CHARM_CONDITIONS.has(id)) || !conditions.some((id) => BINDING_CONDITIONS.has(id)))) return 'charm'
@@ -250,12 +281,13 @@ export function spellFamilyOf(cue: SpellAnimationCue): SpellFamily | null {
           : channelForm(cue, spell, palette.family, damage, school)
   // Удар призванного зверя или оружия — не стихия самого заклинания: у форм
   // без урона физический материал не показывается, цвет берётся от школы.
-  const element = damage === 'physical' && QUIET_FORMS.has(form) ? 'none' : damage
+  const matterHint = SPELL_MATTER[spellId] ?? MATTER_OF_FAMILY[palette.family]
+  const element = damage === 'physical' && QUIET_FORMS.has(form) && (form === 'summon' || !matterHint) ? 'none' : damage
   const life = form === 'heal' || (palette.family === 'healing' && element === 'none')
-  const matter = element === 'physical' ? MATTER_OF_FAMILY[palette.family] ?? 'stone' : undefined
+  const matter = element === 'physical' ? matterHint ?? 'stone' : undefined
   const colors = life ? LIFE_PALETTE : matter ? MATTER_PALETTES[matter] : element === 'none' ? SCHOOL_PALETTES[school] : ELEMENT_PALETTES[element]
   return {
-    form, element, ...(matter ? { matter } : {}), school,
+    form, element, ...(matter ? { matter } : {}), school, motif: spellMotif(spellId),
     motion: matter ? MATTER_MOTION[matter] : ELEMENT_MOTION[element],
     palette: colors, key: form + ':' + (matter ?? element),
   }

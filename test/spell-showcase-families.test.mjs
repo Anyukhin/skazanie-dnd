@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { createTacticalMap, serializeTacticalMap, setCell } from '../server/tactical-map.mjs'
@@ -112,6 +113,116 @@ function frameSignature(effect) {
 }
 
 const combatSpells = catalog.filter((spell) => support(spell.id) === 'verified' || support(spell.id) === 'partial')
+
+// Сравниваем настоящие видимые слои в одинаковой сцене. Ни цвет, ни имя,
+// ни метки userData не позволяют пройти проверку с двумя копиями эффекта.
+test('3D: в каталоге нет пустых и полностью одинаковых последовательностей геометрии', () => {
+  const groups = new Map()
+  for (const spell of catalog) {
+    const cue = cueFor(spell)
+    if (cue.kind === 'channel') cue.targetId = 'foe'
+    if (['channel', 'beam', 'projectile'].includes(cue.kind)) cue.targetIds = ['foe']
+    const effect = board3d.createSpellEffect3D(cue, actors, MAP)
+    assert.ok(effect, spell.id)
+    const frames = []
+    for (const phase of [.12, .24, .41, .58, .72, .83, .93]) {
+      effect.update(phase)
+      effect.group.updateMatrixWorld(true)
+      const frame = createHash('sha256')
+      let drawnLayers = 0
+      effect.group.traverseVisible(mesh => {
+        if (!mesh.geometry || mesh.material.opacity < .001) return
+        if (mesh.isInstancedMesh && !drawn(mesh)) return
+        const transform = mesh.instanceMatrix?.array ?? new Float32Array(mesh.matrixWorld.elements)
+        assert.ok(transform.every(Number.isFinite), spell.id)
+        frame.update(mesh.geometry.attributes.position.array)
+        frame.update(transform)
+        drawnLayers++
+      })
+      frames.push(drawnLayers ? frame.digest('hex') : '')
+    }
+    effect.dispose()
+    assert.ok(new Set(frames.filter(Boolean)).size > 1, spell.id + ' — пустой или неподвижный эффект')
+    const signature = frames.join(',')
+    if (!groups.has(signature)) groups.set(signature, [])
+    groups.get(signature).push(spell.id)
+  }
+  assert.deepEqual([...groups.values()].filter(group => group.length > 1), [])
+})
+
+test('3D: волны «Левитации» поднимаются, перья «Падения пёрышком» опускаются, буферы освобождаются', () => {
+  for (const [id, direction] of [['levitate', 1], ['feather-fall', -1]]) {
+    const cue = cueFor(catalog.find(spell => spell.id === id), { targetId: 'ally', targetIds: ['ally'] })
+    const effect = board3d.createSpellEffect3D(cue, actors, MAP)
+    const layers = effect.group.children.filter(mesh => mesh.isInstancedMesh)
+    const strokes = layers.find(mesh => mesh.geometry.type === 'BufferGeometry' && mesh.material.vertexColors)
+    assert.ok(strokes, id)
+    const heightAt = phase => {
+      effect.update(phase)
+      assert.equal(strokes.visible, true)
+      return strokes.instanceMatrix.array[13]
+    }
+    assert.ok(direction * (heightAt(.82) - heightAt(.4)) > .42, id)
+    const disposed = new Set()
+    for (const layer of layers) layer.addEventListener('dispose', () => disposed.add(layer))
+    effect.dispose()
+    assert.equal(disposed.size, layers.length, id)
+  }
+})
+
+test('3D: залп сохраняет число снарядов, скрытой и заблокированной цели не достаётся эффект', () => {
+  const fog = map(value => setCell(value, 8, 5, { revealed: false }))
+  const byId = id => catalog.find(spell => spell.id === id)
+  const volley = cueFor(byId('jims-magic-missile'), { targetIds: ['foe', 'foe-2'], projectileCount: 5 })
+  for (const [board, shots] of [[MAP, 5], [fog, 3]]) {
+    const effect = board3d.createSpellEffect3D(volley, actors, board)
+    assert.equal(effect.group.userData.shots, shots)
+    effect.dispose()
+  }
+  const cue = cueFor(byId('hold-person'), { targetId: undefined, targetIds: ['foe-2', 'foe'], targetOutcomes: { foe: 'blocked' } })
+  assert.equal(board3d.createSpellEffect3D(cue, actors, fog), null)
+  const point = cueFor(byId('detect-magic'), { targetId: undefined, targetIds: [], position: { x: 5, y: 1 } })
+  const effect = board3d.createSpellEffect3D(point, actors, MAP)
+  effect.update(.72)
+  assert.deepEqual(effect.group.userData.lights.map(({ x, z }) => [x, z]), [[5.5, 1.5]])
+  effect.dispose()
+})
+
+test('3D: параллельные лучи идут к каждой открытой цели из одной точки', () => {
+  const cue = cueFor(catalog.find(spell => spell.id === 'witch-bolt'), { chain: false, targetIds: ['foe', 'foe-2'] })
+  const effect = board3d.createSpellEffect3D(cue, actors, MAP)
+  assert.deepEqual(effect.group.userData.segments, [
+    [[2.5, 6.5], [7.5, 6.5]],
+    [[2.5, 6.5], [8.5, 5.5]],
+  ])
+  effect.dispose()
+})
+
+test('3D: у порталов сохраняются концы, но через туман не тянется нить', () => {
+  const fog = map(value => setCell(value, 6, 6, { revealed: false }))
+  for (const id of ['dimension-door', 'misty-step']) {
+    const cue = cueFor(catalog.find(spell => spell.id === id), { from: { x: 2, y: 6 }, position: { x: 10, y: 6 } })
+    const countBetween = board => {
+      const effect = board3d.createSpellEffect3D(cue, actors, board)
+      assert.ok(effect, id)
+      let count = 0
+      for (const phase of PHASES) {
+        effect.update(phase)
+        effect.group.traverseVisible(mesh => {
+          if (!mesh.isInstancedMesh) return
+          for (let i = 0; i < mesh.count; i++) {
+            const x = mesh.instanceMatrix.array[i * 16 + 12]
+            if (x > 5 && x < 8) count++
+          }
+        })
+      }
+      effect.dispose()
+      return count
+    }
+    assert.ok(countBetween(MAP) > 0, id)
+    assert.equal(countBetween(fog), 0, id)
+  }
+})
 
 test('каждое боевое заклинание каталога получает эффект — авторский или семейный, ни одно не остаётся без эффекта', () => {
   assert.ok(combatSpells.length > 200, 'в каталоге больше двухсот исполнимых заклинаний')
@@ -346,4 +457,36 @@ test('2D: формы различаются рисунком — набор оп
   const ids = ['chill-touch', 'witch-bolt', 'frost-fingers', 'aganazzar-s-scorcher', 'erupting-earth', 'grease', 'vicious-mockery', 'mass-cure-wounds', 'charm-person', 'cause-fear', 'summon-beast', 'dimension-door', 'detect-magic']
   const shapes = new Set(ids.map(shapeOf))
   assert.equal(shapes.size, ids.length, [...shapes].join(' | '))
+})
+
+test('2D: у каждой карточки свой рисунок на одной и той же цели, в том числе без движения', () => {
+  const animations = new Map(), stills = new Map()
+  for (const spell of catalog) {
+    const cue = cueFor(spell)
+    if (cue.kind === 'channel') cue.targetId = 'foe'
+    if (['channel', 'beam', 'projectile'].includes(cue.kind)) cue.targetIds = ['foe']
+    const geometry = (progress, reducedMotion = false) => {
+      const context = recorder()
+      context.arc = (...args) => context.ops.push({ op: 'arc', args })
+      effects.drawSpellEffect(context, scene2d, { cue, progress, actors, detail: 'full', reducedMotion })
+      if (!context.ops.some(({ op }) => ['fill', 'stroke', 'fillRect', 'strokeRect'].includes(op))) return ''
+      // Точность в полпикселя. Цвет, непрозрачность, подписи и идентификатор
+      // не влияют на сравнение. Дуга учитывает центр и обе границы.
+      const paths = context.ops.filter(({ op }) => !['save', 'restore', 'beginPath', 'setLineDash', 'fillText'].includes(op))
+      const trace = paths.map(({ op, args }) => [op, ...(args ?? []).map(value => {
+        assert.ok(Number.isFinite(value), spell.id)
+        return Math.round(value * 2)
+      })])
+      return createHash('sha256').update(JSON.stringify(trace)).digest('hex')
+    }
+    const frames = [.3, .6, .72, .8, .93].map(p => geometry(p))
+    assert.ok(frames[2] && new Set(frames.filter(Boolean)).size > 1, spell.id)
+    const still = geometry(.15, true)
+    assert.ok(still, spell.id)
+    assert.equal(still, geometry(.91, true), spell.id)
+    for (const [seen, trace] of [[animations, frames.join(',')], [stills, still]]) {
+      assert.ok(!seen.has(trace), spell.id + ' повторяет ' + seen.get(trace))
+      seen.set(trace, spell.id)
+    }
+  }
 })

@@ -9,7 +9,8 @@ import { maskSpellAreaCells, selfLineObstacles } from './spell-targeting'
 import type { ActorFootprint, AreaGeometryVersion, TacticalMap } from './types'
 import { astohanSpellLook, type SpellLook } from './astohan-spell-design'
 import { drawAstohanSpellLook2D } from './astohan-spell-look-2d'
-import { drawFamilySpellLook2D } from './spell-family-look-2d'
+import { drawFamilySpellLook2D, drawMotif } from './spell-family-look-2d'
+import { spellMotif } from './spell-motifs'
 import { drawLightningLine2D, isLightningLineCue } from './lightning-line-2d'
 import graphicsLabSpells from './graphics-lab-spells.json'
 import {
@@ -271,6 +272,40 @@ const DAMAGE_FAMILIES: Readonly<Record<string, Exclude<SpellEffectFamily, 'schoo
 
 const SPELL_FAMILY_IDS: Readonly<Record<string, SpellEffectFamily>> = {
   catapult: 'earth',
+  'control-water': 'water',
+  'watery-sphere': 'water',
+  'sleet-storm': 'cold',
+  'wall-of-sand': 'earth',
+  'maximilian-s-earthen-grasp': 'earth',
+  'earth-tremor': 'earth',
+  'transmute-rock': 'earth',
+  'investiture-of-stone': 'earth',
+  'investiture-of-wind': 'wind',
+  'warding-wind': 'wind',
+  'control-winds': 'wind',
+  gust: 'wind',
+  'beast-sense': 'divination',
+  'arcane-eye': 'divination',
+  'contact-other-plane': 'divination',
+  'gaseous-form': 'transmutation',
+  'telekinesis': 'control',
+  'grasping-vine': 'control',
+  'nathair-s-mischief': 'illusion',
+  'jims-glowing-coin': 'enchantment',
+  pyrotechnics: 'light',
+  'rope-trick': 'environment',
+  catnap: 'enchantment',
+  'feign-death': 'necrotic',
+  'motivational-speech': 'communication',
+  'swift-quiver': 'weapon',
+  'skill-empowerment': 'transmutation',
+  'heroes-feast': 'environment',
+  'tasha-s-otherworldly-guise': 'transmutation',
+  'true-strike': 'divination',
+  'magic-weapon': 'weapon',
+  'enhance-ability': 'transmutation',
+  'false-life': 'necrotic',
+  awaken: 'transmutation',
   'erupting-earth': 'earth',
   'bones-of-the-earth': 'earth',
   'gust-of-wind': 'wind',
@@ -599,6 +634,11 @@ const CHANNEL_POINT_SPELLS = new Set([
   'guardian-of-faith',
   'conjure-elemental',
   'fizban-s-platinum-shield',
+  // Поле damage встречается и у превращений, подготовки удара
+  // и воздействия на месте. У них нет отдельного летящего тела.
+  'alter-self', 'meld-into-stone', 'create-homunculus', 'heat-metal',
+  'elemental-bane', 'geas', 'shadow-blade', 'flame-blade', 'banishing-smite',
+  'bigby-s-hand', 'steel-wind-strike', 'wrath-of-nature',
 ])
 
 const PROTECTION_AREA_SPELLS = new Set(['magic-circle', 'hallow', 'mordenkainen-s-private-sanctum'])
@@ -702,7 +742,7 @@ function spellEffectFamily(spellIdValue: unknown, hints: SpellProfileHints = {})
   const spellId = normalizeId(spellIdValue)
   const catalog = SPELL_CATALOG.get(spellId)
   const spell = { ...(catalog ?? {}), ...hints } as Record<string, unknown>
-  const kind = normalizeId(spell.kind)
+  const kind = normalizeId(hints.kind || catalog?.kind)
   const conditions = textList(spell.conditions)
   const createsAreaEffect = spell.createsAreaEffect && typeof spell.createsAreaEffect === 'object'
     ? spell.createsAreaEffect as Record<string, unknown>
@@ -713,8 +753,8 @@ function spellEffectFamily(spellIdValue: unknown, hints: SpellProfileHints = {})
   const damageTypes = [
     hints.damageType,
     ...textList(hints.damageTypes),
-    spell.damageType,
-    ...textList(spell.damageTypes),
+    catalog?.damageType,
+    ...textList(catalog?.damageTypes),
     nextWeaponHit?.damageType,
     createsAreaEffect?.damageType,
   ].map((value) => normalizeId(value))
@@ -1217,7 +1257,7 @@ export function targetOutcomeIsConfirmed(cue: SpellAnimationCue, targetId: strin
   return outcome === 'hit' || outcome === 'critical'
 }
 
-type ProjectileEndpoint = { targetId?: string; to: BoardPoint; toActor: SpellEffectActor | null }
+type ProjectileEndpoint = { slot: number; targetId?: string; to: BoardPoint; toActor: SpellEffectActor | null }
 
 /**
  * Все конечные точки снаряда: по одной на каждую цель cue. Явная точка `to`
@@ -1231,9 +1271,9 @@ export function projectileEndpoints(cue: Extract<SpellAnimationCue, { kind: 'pro
     ? projectileIds.flatMap((targetId, index) => {
       const toActor = actorPoint(actors, targetId)
       const to = (index === 0 ? cue.to : undefined) ?? toActor
-      return to ? [{ targetId, to, toActor }] : []
+      return to ? [{ slot: index, targetId, to, toActor }] : []
     })
-    : cue.to ? [{ to: cue.to, toActor: null }] : []
+    : cue.to ? [{ slot: 0, to: cue.to, toActor: null }] : []
   return { from, fromActor, targets }
 }
 
@@ -1242,15 +1282,27 @@ export function projectileEndpoints(cue: Extract<SpellAnimationCue, { kind: 'pro
  * целям по кругу, и каждая цель получает хотя бы один снаряд: «Брызги
  * кислоты» по двум целям — это два снаряда, а не один к первой цели.
  */
-export function projectileVolley(projectileCount: number, targetCount: number, maximum: number) {
-  const targets = Math.max(1, targetCount)
-  const count = Math.max(Math.min(targets, 8), Math.min(Math.max(1, maximum), Math.max(1, Math.floor(Number(projectileCount) || 1))))
-  return Array.from({ length: count }, (_, index) => ({
-    target: index % targets,
-    /** Номер снаряда внутри своей цели — для веера траекторий. */
-    lane: Math.floor(index / targets),
-    lanes: Math.floor(count / targets) + (index % targets < count % targets ? 1 : 0),
-  }))
+export function projectileVolley(
+  cue: Extract<SpellAnimationCue, { kind: 'projectile' }>,
+  endpoints: readonly Pick<ProjectileEndpoint, 'slot'>[],
+  maximum: number,
+) {
+  // Распределение происходит до фильтрации проекции. Если адресат
+  // пропал, его снаряд не должен попасть в другую видимую цель.
+  const targets = cue.projectileTargetIds?.length || cue.targetIds.length || 1
+  const count = Math.max(Math.min(targets, 8), Math.min(Math.max(1, maximum), Math.max(1, Math.floor(Number(cue.projectileCount) || 1))))
+  const volley = []
+  for (let index = 0; index < count; index++) {
+    const slot = index % targets
+    const target = endpoints.findIndex(endpoint => endpoint.slot === slot)
+    if (target < 0) continue
+    volley.push({
+      target,
+      lane: Math.floor(index / targets),
+      lanes: Math.floor(count / targets) + (slot < count % targets ? 1 : 0),
+    })
+  }
+  return volley
 }
 
 export function projectileCurve(start: BoardPoint, end: BoardPoint, cellSize: number, lane: number, lanes: number) {
@@ -1327,7 +1379,7 @@ function drawProjectile(
     }
     return
   }
-  const volley = projectileVolley(cue.projectileCount, ends.length, detail === 'full' ? 5 : 2)
+  const volley = projectileVolley(cue, endpoints, detail === 'full' ? 5 : 2)
   const steps = detail === 'full' ? 10 : 5
   for (const [projectile, { target, lane, lanes }] of volley.entries()) {
     const { end, missed, confirmed } = ends[target]
@@ -1455,6 +1507,7 @@ function drawFamilyGlyph(
   size: number,
   style: SpellEffectStyle,
   detail: SpellEffectDetail,
+  progress = 0,
 ) {
   const family = style.family
   const mobilityVariant = style.visualVariant === 'mobility-trail'
@@ -1565,14 +1618,15 @@ function drawFamilyGlyph(
         const side = index % 2 ? 1 : -1
         const row = index < 2 ? -1 : 1
         const x = center.x + side * radius * .72
-        const y = center.y + row * radius * .65
+        const stride = side * Math.sin(progress * Math.PI * 3)
+        const y = center.y + radius * (row * .65 + stride * .26)
         context.moveTo(x - side * radius * .16, y - radius * .1)
         context.lineTo(x + side * radius * .18, y)
         context.lineTo(x - side * radius * .16, y + radius * .1)
       }
       strokeMobility()
     } else if (style.visualVariant === 'mobility-arc') {
-      const arcCenterY = center.y + radius * 1.55
+      const arcCenterY = center.y + radius * (1.55 - 1.14 * Math.sin(Math.PI * progress))
       context.arc(center.x, arcCenterY, radius * .92, Math.PI * 1.22, Math.PI * 1.78)
       const arrowX = center.x + radius * .55
       const arrowY = arcCenterY - radius * .72
@@ -1992,7 +2046,7 @@ function beamSegments(cue: Extract<SpellAnimationCue, { kind: 'beam' }>, points:
     const primary = points[1]
     return points.slice(1).map((to, index) => ({ from: index === 0 ? points[0] : primary, to }))
   }
-  return points.slice(1).map((to, index) => ({ from: points[index], to }))
+  return points.slice(1).map((to, index) => ({ from: points[cue.chain ? index : 0], to }))
 }
 
 function visibleBeamSegment(
@@ -2288,9 +2342,10 @@ function drawTargetLocalVariant(
   return true
 }
 
-/** Один подтверждённый cue и звук, но акцент у каждой видимой цели Скорохода. */
+/** Один подтверждённый такт и звук, акцент у каждой видимой цели. */
 export function spellChannelTargetIds(cue: Extract<SpellAnimationCue, { kind: 'channel' }>): string[] {
-  return [...new Set(cue.spellId === 'longstrider' && Array.isArray(cue.targetIds) ? cue.targetIds : [cue.targetId ?? cue.actorId])]
+  if (cue.spellId === 'longstrider' && Array.isArray(cue.targetIds) && !cue.targetIds.length) return []
+  return [...new Set(cue.targetIds?.length ? cue.targetIds : [cue.targetId ?? cue.actorId])]
 }
 
 function drawChannel(
@@ -2332,6 +2387,22 @@ function drawChannel(
         : .3 + motion.phase * .18
   )
   const ringAlpha = Math.max(.28, motion.alpha)
+  // Специальные формы сохраняют авторские контуры. Поднимаем их над фишкой,
+  // чтобы кисть, книга и искры не терялись под буквой или названием школы.
+  if (input.signature !== false && style.visualVariant && !mobilityVariant && !hasAuthoredSpellLook(cue.spellId)) {
+    const cell = scene.cellSize
+    const palette = { body: style.secondary, halo: style.primary }
+    const fade = Math.min(1, Math.sin(Math.PI * progress) * 2)
+    context.save()
+    context.globalCompositeOperation = 'lighter'
+    context.lineCap = 'round'
+    drawMotif({ context, cell, detail, fade, family: { palette, motif: spellMotif(cue.spellId) } }, center, progress)
+    const symbol = { x: center.x, y: center.y - cell * (.47 + progress * .44) }
+    context.globalAlpha = fade
+    drawFamilyGlyph(context, symbol, cell * 1.65, style, 'full')
+    context.restore()
+    return
+  }
   if (mobilityVariant) {
     const mobilityRadius = scene.cellSize * (detail === 'minimal' ? .66 : .72)
     const coreWidth = Math.max(2.2, scene.cellSize * .07)
@@ -2358,7 +2429,8 @@ function drawChannel(
   } else if (style.family === 'summon') {
     drawFamilyGlyph(context, center, scene.cellSize * .7, style, detail)
   } else if (style.family !== 'school' && style.family !== 'healing') {
-    drawFamilyGlyph(context, center, mobilityVariant ? scene.cellSize * 1.12 : scene.cellSize * .7, style, detail)
+    const step = mobilityVariant && input.signature !== false && !input.reducedMotion && cue.motion !== 'reduced' ? progress : 0
+    drawFamilyGlyph(context, center, mobilityVariant ? scene.cellSize * 1.12 : scene.cellSize * .7, style, detail, step)
   }
   if (detail === 'minimal') return
   context.save()
@@ -2393,6 +2465,7 @@ export function drawSpellEffect(
   scene: BoardScene,
   input: SpellEffectRenderInput,
 ) {
+  if (input.reducedMotion === undefined && systemPrefersReducedMotion()) input = { ...input, reducedMotion: true }
   const detail = cueDetail(input)
   const cue = input.cue
   const style = spellStyle(cue)

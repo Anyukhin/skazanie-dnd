@@ -1445,9 +1445,8 @@ export function combatAnimationCuesFromBattleLog(
       const family = spellEffectPalette(event.spellId, { damageType: event.damageType }).family
       if (profile.kind === 'beam' && multiBeamBattleCommands.has(battleLogBeamCommandRoot(event))) continue
       const targetIds = event.targetId ? [event.targetId] : []
-      // Снаряд — единственный вид, которому нужны все цели журнала: каждая
-      // получает свой снаряд. Остальные виды сохраняют прежний одноцелевой путь.
-      const projectileTargetIds = uniqueIds(event.targetIds?.length ? event.targetIds : targetIds)
+      // В журнале несколько адресатов может быть и у одного массового заклинания.
+      const recipients = uniqueIds(event.targetIds?.length ? event.targetIds : targetIds)
       const targetOutcomes = spellTargetOutcomesByKey.get(battleLogCommandId(event) || `${String(event.actorId)}:${String(event.spellId)}`)
       const spellOutcomeFields = targetOutcomes ? { targetOutcomes } : {}
       if (profile.kind === 'projectile') {
@@ -1455,10 +1454,10 @@ export function combatAnimationCuesFromBattleLog(
           id: `${event.id}:projectile`,
           kind: 'projectile',
           actorId: event.actorId,
-          targetIds: projectileTargetIds,
+          targetIds: recipients,
           from: event.from,
           to: event.to,
-          projectileCount: profile.projectileCount ?? Math.max(1, projectileTargetIds.length),
+          projectileCount: profile.projectileCount ?? Math.max(1, recipients.length),
           damageType: event.damageType,
           spellId: event.spellId,
           school: profile.school,
@@ -1520,7 +1519,7 @@ export function combatAnimationCuesFromBattleLog(
           kind: 'channel',
           actorId: event.actorId,
           targetId: event.targetId,
-          ...(event.spellId === 'longstrider' && Array.isArray(event.targetIds) ? { targetIds: uniqueIds(event.targetIds) } : {}),
+          ...(Array.isArray(event.targetIds) ? { targetIds: uniqueIds(event.targetIds) } : {}),
           from: teleportMove?.from ?? (teleport ? event.from : undefined),
           position: teleportMove?.to ?? event.to,
           channelType: teleport ? 'teleport' : 'cast',

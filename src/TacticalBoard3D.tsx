@@ -1178,7 +1178,11 @@ export default function TacticalBoard3D(props: Props) {
         const audioCue = { ...cue, durationMs: cueReducedMotion ? Math.max(120, cue.durationMs) : cue.durationMs }
         current.combatAudio?.schedule(
           audioCue,
-          { ...(audioActor ? { actor: audioActor } : {}), spatial: { source: spatialFor(sourceId), target: spatialFor(targetId) } },
+          {
+            ...(audioActor ? { actor: audioActor } : {}),
+            castGesture: !cueReducedMotion && current.animationsEnabled !== false,
+            spatial: { source: spatialFor(sourceId), target: spatialFor(targetId) },
+          },
         )
         const stepMap = current.map
         if (audioCue.kind === 'move' && stepMap) {

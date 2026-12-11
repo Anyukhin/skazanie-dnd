@@ -2,6 +2,8 @@ import * as THREE from 'three'
 import { createAstohanSpellLook3D, usesPrimaryAstohanSpellLook3D } from './astohan-spell-look-3d'
 import { createShowcaseSpellEffect3D } from './spell-showcase-3d'
 import { createFamilySpellEffect3D } from './spell-showcase-families'
+import { motifLayer } from './spell-showcase-motifs'
+import { spellMotif } from './spell-motifs'
 import { actorPresentationCenter, actorPresentationSize } from './tactical-ui'
 import { terrainHeightAt } from './board3d-terrain'
 import { cellAt, edgeBetween, revealedAt } from './tactical-map-client'
@@ -471,7 +473,7 @@ function projectilePaths(
   if (!reachable.length) return [] as ProjectilePath[]
   const from = visualPoint(map, origin, source, .78)
   const ends = reachable.map(({ to, toActor }) => visualPoint(map, to, toActor, .72))
-  const volley = projectileVolley(cue.projectileCount, reachable.length, maximum)
+  const volley = projectileVolley(cue, reachable, maximum)
   return volley.map(({ target }, index): ProjectilePath => ({
     from,
     to: ends[target],
@@ -662,10 +664,10 @@ export function lineSegments(
   branchFromPrimary = false,
   pronouncedCurve = false,
 ) {
-  const pairs = branchFromPrimary && points.length > 2
-    ? points.slice(1).map((next, index) => ({ entry: index === 0 ? points[0] : points[1], next }))
-    : points.slice(0, chain ? points.length : Math.min(points.length, 2) - 1)
-      .map((entry, index) => ({ entry, next: points[index + 1] }))
+  const pairs = points.slice(1).map((next, index) => ({
+    entry: !chain || index === 0 ? points[0] : branchFromPrimary ? points[1] : points[index],
+    next,
+  }))
   return pairs
     .map(({ entry, next }, index): LineSegment | null => {
       if (!next?.point || !entry?.point || (next.targetId && !visible(map, next.actor))
@@ -1663,6 +1665,9 @@ function createChannel(
     ? new THREE.Mesh(track(new THREE.TorusGeometry(.52, .018, 6, detail === 'full' ? 20 : 12)), variantMaterial!)
     : null
   if (silenceRing) { silenceRing.rotation.x = -Math.PI / 2; group.add(silenceRing) }
+  const cancellation = variant === 'cancellation' && cue.motion !== 'reduced' && !targetOutcomeIsMiss(cue, cue.targetId)
+    ? spellMotif(spellIdFromEffect(cue.spellId)) : undefined
+  const breaking = cancellation ? motifLayer({ group, track, material }, cancellation, style.secondary, [{ feet: center }]) : null
   const cancellationRing = variant === 'cancellation'
     ? new THREE.Mesh(track(new THREE.TorusGeometry(.58, .026, 6, detail === 'full' ? 22 : 14)), variantMaterial!)
     : null
@@ -1852,8 +1857,10 @@ function createChannel(
         travel.visible = progress > .04 && progress < .96
       }
       if (cancellationRing) {
-        cancellationRing.position.set(center.x, ground + .06, center.z)
-        cancellationRing.scale.setScalar(Math.max(.16, 1.1 - progress * .9))
+        breaking?.(progress)
+        const castingOut = cancellation?.shape === 'chain'
+        cancellationRing.position.set(center.x, ground + .06 + (castingOut ? .9 * progress : 0), center.z)
+        cancellationRing.scale.setScalar(castingOut ? .24 + easeOutCubic(progress) : Math.max(.16, 1.1 - progress * .9))
         cancellationRing.visible = fade > .02 && progress < .92
       }
       if (cancellationSplits.length) {
@@ -2101,6 +2108,7 @@ function createChannel(
     },
     dispose() {
       group.removeFromParent()
+      if (breaking) group.traverse((child) => { if (child instanceof THREE.InstancedMesh) child.dispose() })
       geometries.forEach((entry) => entry.dispose())
       materials.forEach((entry) => entry.dispose())
     },
@@ -2136,6 +2144,11 @@ export function createSpellEffect3D(
   // остаётся прежний путь ниже.
   const family = createFamilySpellEffect3D(cue, actors, map)
   if (family) return withoutFrustumCulling(family)
+  // Скрытую или отклонённую цель семейного такта нельзя заменять заклинателем
+  // или нейтральной анимацией успешного наложения из старого обработчика.
+  if (cue.kind === 'channel' && (cue.targetId || cue.targetIds?.length) && cue.channelType !== 'teleport'
+    && !(cue.channelType === 'summon' && cue.position)
+    && !spellChannelTargetIds(cue).some(id => visible(map, actorFor(actors, id)) && !targetOutcomeIsMiss(cue, id))) return null
   const style = styleFor(cue)
   const environmentalChannel = style.family === 'environment' && cue.kind === 'channel'
   const look = environmentalChannel || spellUsesAstohanLook(cue.spellId, style.visualVariant)

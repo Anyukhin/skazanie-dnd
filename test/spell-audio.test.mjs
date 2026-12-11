@@ -5,8 +5,9 @@ import test from 'node:test'
 import { createTacticalMap, serializeTacticalMap } from '../server/tactical-map.mjs'
 import { compileClientModules, repositoryRoot } from './kit/client-ts.mjs'
 
-const { modules: [audio, spellAudio, effects, showcase, mapClient] } = await compileClientModules([
+const { modules: [audio, spellAudio, effects, showcase, mapClient, families, motion] } = await compileClientModules([
   'src/combat-audio.ts', 'src/spell-audio.ts', 'src/spell-effects.ts', 'src/spell-showcase-3d.ts', 'src/tactical-map-client.ts',
+  'src/spell-families.ts', 'src/astohan-combat-motion.ts',
 ], { args: ['--resolveJsonModule'] })
 
 const manifest = JSON.parse(readFileSync(join(repositoryRoot, 'public/assets/audio/combat/manifest.json'), 'utf8'))
@@ -90,6 +91,70 @@ test('семейства звучат различимо: у каждой сем
     for (const [phase, clipIds] of Object.entries(profile)) {
       assert.notDeepEqual([clipIds].flat(), [family[phase] ?? []].flat(), `${key}/${phase} повторяет семью`)
     }
+  }
+})
+
+test('карточки различаются самими записями без учёта id, высоты, уровня и времени', () => {
+  const seen = new Map()
+  for (const { id, kind, school, soundFamily } of effects.spellVisualAudit()) {
+    const cue = cueFor(id, kind, { school, ...(kind === 'channel' && soundFamily === 'teleport' ? { channelType: 'teleport' } : {}) })
+    const plan = audio.resolveCombatAudioPlan(cue, manifest).filter(step => !step.duplicateOf)
+    const score = plan.map(step => {
+      const clips = [...step.urls, ...step.layerUrls]
+      assert.ok(clips.length && clips.length <= 2, id)
+      assert.equal(clips.length, new Set(clips).size, id)
+      for (const url of clips) assert.ok(statSync(join(repositoryRoot, 'public', url)).size, url)
+      return clips.sort()
+    })
+    assert.ok(score.length >= 2, id)
+    const key = JSON.stringify(score)
+    assert.ok(!seen.has(key), `${id} и ${seen.get(key)} повторяют одни и те же записи`)
+    seen.set(key, id)
+  }
+  assert.equal(seen.size, 439)
+})
+
+test('выпуск и первый контакт попадают в кадр общего такта 2D и 3D', () => {
+  for (const [cue, phase, beat] of [
+    [cueFor('ice-knife', 'projectile'), 'launch', .08],
+    [cueFor('ice-knife', 'projectile'), 'contact', .35],
+    [cueFor('witch-bolt', 'beam'), 'contact', .26],
+    [cueFor('dimension-door', 'channel', { channelType: 'teleport', from: { x: 2, y: 1 } }), 'contact', .52],
+    [cueFor('mage-armor', 'channel'), 'contact', .4],
+  ]) {
+    const step = audio.resolveCombatAudioPlan(cue, manifest).find(entry => entry.phase === phase)
+    const actual = families.familyBeat(step.atMs / cue.durationMs)
+    assert.ok(actual >= beat - 1e-6 && actual < beat + .002, `${cue.spellId}: ожидали ${beat}, прозвучало в ${actual}`)
+  }
+})
+
+test('второй голос не выдаёт попадание при промахе и не перебивает подмену стихии', () => {
+  const spell = cueFor('ice-knife', 'projectile')
+  const hit = audio.combatAudioProfile(spell, 'contact', manifest)
+  assert.ok(hit.layerUrls.length)
+  for (const outcome of ['miss', 'blocked']) {
+    const miss = audio.combatAudioProfile({ ...spell, targetOutcomes: { foe: outcome } }, 'contact', manifest)
+    assert.equal(miss.intent, 'miss')
+    assert.deepEqual(miss.layerUrls, [])
+  }
+  const shield = cueFor('fire-shield', 'channel', { visualFamily: 'cold' })
+  for (const entry of audio.resolveCombatAudioPlan(shield, manifest)) {
+    assert.equal(entry.profileKey, 'spell:frost')
+    assert.deepEqual(entry.layerUrls, [])
+  }
+})
+
+test('жест 3D сдвигает выпуск, контакт и остаток ровно до соответствующего кадра эффекта', () => {
+  for (const { id, kind, school } of effects.spellVisualAudit()) {
+    const cue = cueFor(id, kind, { school })
+    const flat = audio.resolveCombatAudioPlan(cue, manifest)
+    const board = audio.resolveCombatAudioPlan(cue, manifest, { castGesture: true })
+    assert.equal(board[0].atMs, 0)
+    for (let i = 1; i < board.length; i++) {
+      const { effectProgress } = motion.combatCastFrame(cue, board[i].atMs / cue.durationMs)
+      assert.ok(effectProgress !== null && Math.abs(effectProgress - flat[i].atMs / cue.durationMs) < 1e-6, id)
+    }
+    assert.deepEqual(audio.resolveCombatAudioPlan({ ...cue, motion: 'reduced' }, manifest, { castGesture: true }), flat)
   }
 })
 

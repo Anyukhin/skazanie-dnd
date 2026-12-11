@@ -287,10 +287,16 @@ function previewAreaMeta(spell: CatalogSpell) {
   return { shape: AREA_SHAPE_LABELS[geometry.shape], sizeFeet: geometry.sizeFeet, clipped }
 }
 
-function targetIdsForSpell(spell: CatalogSpell, profile: ReturnType<typeof spellVisualProfile>) {
-  if (profile.kind === 'aura' || spell.target === 'self') return ['caster', 'ally']
-  if (spell.target === 'ally' || spell.kind === 'healing' || spell.kind === 'buff') return ['ally']
-  return profile.kind === 'burst' ? ['enemy', 'enemy-2'] : ['enemy']
+function targetIdsForSpell(spell: CatalogSpell, profile: ReturnType<typeof spellVisualProfile>, cells: BoardPoint[]) {
+  // Показываем базовый круг. Цель «на себя» и союзник рядом с аурой
+  // не означают, что заклинание наложено на двух героев.
+  if (spell.target === 'self' || profile.kind === 'aura') return ['caster']
+  const multiple = (spell.maxTargets ?? 1) > 1
+  if (profile.family === 'healing' || spell.target === 'ally' || spell.kind === 'healing' || spell.kind === 'buff') return multiple ? ['ally', 'caster'] : ['ally']
+  if (profile.kind === 'burst' && cells.length) {
+    return PREVIEW_ACTORS.filter(actor => actor.kind === 'enemy' && cells.some(cell => cell.x === actor.x && cell.y === actor.y)).map(actor => actor.id)
+  }
+  return multiple ? ['enemy', 'enemy-2'] : ['enemy']
 }
 
 export function buildPreviewEvents(entry: PreviewEntry, replay: number): GameEvent[] {
@@ -338,20 +344,20 @@ export function buildPreviewEvents(entry: PreviewEntry, replay: number): GameEve
   const center = areaGeometry?.target ?? { x: 8, y: 5 }
   const sizeFeet = areaGeometry?.sizeFeet ?? Math.max(5, Number(profile.sizeFeet ?? spell.radius ?? 10) || 10)
   const cells = areaGeometry ? previewAreaCells(spell) : []
-  const targetIds = targetIdsForSpell(spell, profile)
+  const targetIds = targetIdsForSpell(spell, profile, cells)
   const targetActor = PREVIEW_ACTORS.find((actor) => actor.id === targetIds[0])
   const targetPoint = targetActor ? { x: targetActor.x, y: targetActor.y } : ENEMY
   const targetCenter = areaGeometry?.target ?? targetPoint
   const commandId = `effects-lab:${spell.id}:${replay}`
 
-  if (family === 'healing') return [{
-    event_id: commandId,
+  if (family === 'healing') return targetIds.map((targetId, index) => ({
+    event_id: index === 0 ? commandId : `${commandId}:${index}`,
     command_id: commandId,
     event_type: 'HealingApplied',
     actor_id: 'caster',
-    target_ids: ['ally'],
+    target_ids: [targetId],
     payload: { spell_id: spell.id, applied_amount: 8, hp_after: 24, hp_before: 16 },
-  }]
+  }))
   if (family === 'summon') return [{
     event_id: commandId,
     command_id: commandId,

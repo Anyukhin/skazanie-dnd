@@ -58,7 +58,7 @@ class FakeSource {
   connect(destination) { this.destination = destination; return destination }
   disconnect() { this.disconnected = true }
   addEventListener(name, listener) { this.listeners.set(name, listener) }
-  start(when) { this.starts.push(when) }
+  start(when, offset = 0) { this.starts.push(when); this.offset = offset }
   stop(when) { this.stops.push(when); if (when <= 10) this.listeners.get('ended')?.() }
 }
 
@@ -127,6 +127,51 @@ test('повтор HTTP/SSE Скорохода и переподключение
   assert.equal(audio.schedule({ ...cue }), null)
   await clock.flush()
   assert.equal(context.sources.length, firstCount)
+  await audio.dispose()
+})
+
+test('запись огня слышна до удара, с мягким входом после тихого вступления', async () => {
+  const context = new FakeContext()
+  const manifest = JSON.parse(readFileSync(join(repositoryRoot, 'public/assets/audio/combat/manifest.json'), 'utf8'))
+  const audio = createCombatAudio({ audioContextFactory: () => context, manifest, loader: async () => ({ duration: 1.2 }) })
+  await audio.unlock()
+  const ray = { ...fireball, spellId: 'scorching-ray', kind: 'beam', chain: false, durationMs: 720 }
+  await audio.playCue(ray, 'start')
+  const [voice] = context.sources
+  assert.ok(voice.offset >= .4 && voice.offset < .6)
+  const envelope = voice.destination.gain.events
+  assert.deepEqual(envelope[1], ['set', 0, context.currentTime])
+  assert.equal(envelope[2][0], 'ramp')
+  assert.ok(envelope[2][1] > 0 && envelope[2][2] > context.currentTime)
+  assert.ok(Math.abs((voice.stops[0] - context.currentTime) - (1.2 - voice.offset)) < 1e-6)
+  await audio.dispose()
+})
+
+test('задержавшийся второй голос не сдвигает основную запись и не повторяет контакт', async () => {
+  const context = new FakeContext()
+  const manifest = JSON.parse(readFileSync(join(repositoryRoot, 'public/assets/audio/combat/manifest.json'), 'utf8'))
+  const cue = { ...fireball, spellId: 'guidance', kind: 'channel', channelType: 'cast', school: 'divination' }
+  const profile = combatAudioProfile(cue, 'contact', manifest)
+  assert.equal(profile.layerUrls.length, 1)
+  const ducks = []
+  let release
+  const pending = new Promise(resolve => { release = resolve })
+  const audio = createCombatAudio({
+    audioContextFactory: () => context, manifest, onDuck: value => ducks.push(value),
+    loader: async url => url === profile.layerUrls[0] ? pending : { url, duration: 1.2 },
+  })
+  await audio.unlock()
+  const playing = audio.playCue(cue, 'contact')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(context.sources.length, 1)
+  assert.equal(context.sources[0].buffer.url, profile.url)
+  context.currentTime += .1
+  release({ duration: .5 })
+  assert.ok(await playing)
+  assert.equal(context.sources.length, 1)
+  assert.deepEqual(ducks, [], 'мягкий отклик не перекрывает атмосферу')
+  await audio.playCue({ ...cue, id: 'next' }, 'contact')
+  assert.equal(context.sources.length, 3, 'готовая запись добавляется к основе')
   await audio.dispose()
 })
 

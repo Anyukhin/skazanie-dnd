@@ -118,6 +118,16 @@ test('галерея строит production cue и sound profile для все�
   }
 })
 
+test('предпросмотр различает себя, одного союзника и несколько целей', () => {
+  const recipients = id => lab.buildPreviewEvents(spellEntry(id), 1).flatMap(event => event.target_ids)
+  for (const id of ['shield', 'detect-magic', 'mirror-image']) assert.deepEqual(recipients(id), ['caster'], id)
+  for (const id of ['cure-wounds', 'healing-spirit', 'mage-armor']) assert.deepEqual(recipients(id), ['ally'], id)
+  assert.deepEqual(recipients('bless'), ['ally', 'caster'])
+  const heals = lab.buildPreviewEvents(spellEntry('mass-healing-word'), 1)
+  assert.equal(new Set(heals.map(event => event.event_id)).size, 2)
+  assert.deepEqual(animation.combatAnimationCuesFromEvents(heals).map(cue => cue.targetId), ['ally', 'caster'])
+})
+
 test('target-local preview cues use the first target actor while genuine area keeps its center', () => {
   const sacred = spellEntry('sacred-flame')
   const [sacredCue] = animation.combatAnimationCuesFromEvents(lab.buildPreviewEvents(sacred, 101))

@@ -639,7 +639,7 @@ function createMagicMissile(cue: ProjectileCue, actors: readonly Actor[], map: T
   const group = new THREE.Group()
   const lights = effectLightRig(group, detail)
   const hand = visualPoint(map, origin, source, 1.18)
-  const volley = projectileVolley(cue.projectileCount, reachable.length, byDetail(detail, 8, 5, 3))
+  const volley = projectileVolley(cue, reachable, byDetail(detail, 8, 5, 3))
   const count = volley.length
   group.userData.projectiles = count
   const tailPieces = byDetail(detail, 9, 6, 3)
