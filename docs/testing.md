@@ -1,6 +1,9 @@
 # Как писать тесты
 
-Тесты — встроенный `node:test`, файлы `test/*.test.mjs`. Общий набор помощников —
+Серверные тесты пиши в крейте, который реализует правило. Для выбора
+проверок см. [инварианты по темам](game-checks.md).
+
+Для JS используй встроенный `node:test`, файлы `test/*.test.mjs`. Общий набор помощников —
 `test/kit/` (точка входа `test/kit/index.mjs`). Набор лежит в подкаталоге, поэтому
 `tools/run-test-suite.mjs` его как тесты не запускает; самопроверка набора —
 `test/test-kit.test.mjs`.
@@ -82,9 +85,10 @@ pnpm check:fast -- --known-red "sk-orchestrator o1,sk-server c6_golden,contract"
 
 | Что проверяем | Уровень | Помощники |
 | --- | --- | --- |
-| правило, событие, reducer, replay | движок, без HTTP | `test/kit/engine.mjs`, `test/kit/dice.mjs` |
+| игровое правило, событие, reducer, replay | Rust без HTTP | тесты в `rust/crates/<крейт>/tests/` с внедрёнными костями |
+| замороженная JS-библиотека | JS без HTTP | `test/kit/engine.mjs`, `test/kit/dice.mjs` |
 | права, видимость, маршрут, restart процесса | HTTP, бинарь `skazanie-server` с `test-hooks` | `test/kit/http.mjs`, входы — `test/kit/fixtures.mjs` |
-| роль модели (рассказчик, режиссёр, …) | модуль с внедрённым клиентом | `scriptedLlm` из `test/kit/llm.mjs` |
+| игровая роль модели | Rust с внедрённым клиентом | примеры в `rust/crates/sk-agents/tests/` |
 | весь путь через `llm-client` и учёт расхода | HTTP + локальный провайдер | `startFakeProvider` + `startTestServer` |
 
 Механику сначала закрывают на уровне движка — в Rust это тест крейта
@@ -94,7 +98,7 @@ pnpm check:fast -- --known-red "sk-orchestrator o1,sk-server c6_golden,contract"
 перезапуск процесса. По AGENTS.md §6 у новой механики проверены успех, отказ,
 права, идемпотентность и replay.
 
-## Уровень движка
+## Модульные тесты замороженной JS-библиотеки
 
 ```js
 import { resolveCommand } from '../server/rules-engine.mjs'
@@ -136,7 +140,7 @@ test('игрок не ходит чужим героем, ход пережив�
 })
 ```
 
-- `startTestServer(t, { impl, env, dice, faults, setupToken, storagePrefix, storageDir, preload, args })`
+- `startTestServer(t, { env, dice, faults, setupToken, storagePrefix, storageDir })`
   возвращает `{ impl, baseUrl, port, storageDir, setupToken, restart, stop, start,
   waitForExit, running, output, child }`. Остановка и удаление хранилища — в
   `t.after`. `stop()` + `start()` — окно, чтобы прочитать или испортить журнал
@@ -269,15 +273,10 @@ await expireSession(server, cookie)   // cookie `skazanie_session=…`: срок
 именами JS, но async и кодом Rust (подкоманда `skazanie-server fixture`,
 `rust/crates/sk-server/src/test_hooks/fixture_cli.rs`). Так вход строит тот же
 код, что его исполняет. Нужной функции нет — её добавляют в `fixture_cli.rs` и
-в `fixtures.mjs`, а не пишут замену на JS. Проверка JS-модуля в процессе, без
-сервера, — тест библиотеки: отдельный файл `test/<имя>-library.test.mjs` вне
-списка контракта. Такие файлы вносятся в
-`test/contract-rust.list`; общий корпус `pnpm test` их не запускает:
-
-```bash
-(cd rust && cargo build --release -p sk-server --features test-hooks)   # крючки, подкоманды journal, session, room, fixture
-SKAZANIE_RUST_SERVER_BIN=rust/target/release/skazanie-server pnpm test:contract
-```
+в `fixtures.mjs`. Файл HTTP-теста внеси в `test/contract-rust.list`.
+Сборка бинаря и запуск описаны в [правилах Rust](../rust/AGENTS.md) §4.
+Модульные проверки библиотеки выноси в отдельный файл
+`test/<имя>-library.test.mjs` вне списка контракта. Их запускает `pnpm test`.
 
 Бинарь без фичи `test-hooks` с заданными `dice`/`faults` не стартует, а
 `journal` и `session` у него нет: боевая сборка крючков не содержит.
@@ -344,8 +343,6 @@ assert.equal(llm.calls.length, 1)            // лишний вызов моде
 | `sk-server/tests/crate_layers.rs` | ядро не зависит от слоя агентов |
 | `sk-narration-base` `prompt_descriptors` | привязки промптов |
 | `test/test-suite-runner.test.mjs` | порядок и изоляция запуска корпуса |
-
-Инварианты продукта и их тесты — таблица в AGENTS.md §5.
 
 ## Правила
 
