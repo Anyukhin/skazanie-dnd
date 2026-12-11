@@ -60,6 +60,20 @@ fn party_and_game_master_see_the_uploaded_portrait_and_item_image() {
 }
 
 #[test]
+fn players_never_receive_image_history_in_mechanics() {
+    let events = json!([{
+        "event_type": "CustomImageSet", "visibility": "party", "target_ids": ["hidden"],
+        "idempotency_key": "secret", "payload": { "hero_id": "hidden", "item_id": "hidden-item",
+            "image": record(PORTRAIT), "previous": record(SWORD), "request_fingerprint": "private" }
+    }]);
+    let user = json!({ "id": "user-ally", "role": "player" });
+    let projected = sk_projection::viewer_projection::mechanics_for_viewer(
+        Some(&events), Some(&user), Some(&json!("ally")), Some(&campaign(true)),
+    ).expect("проекция событий");
+    assert_eq!(projected, Some(json!([])));
+}
+
+#[test]
 fn campaign_without_custom_images_projects_as_before() {
     let state = campaign(false);
     let user = json!({ "id": "user-ally", "role": "player" });

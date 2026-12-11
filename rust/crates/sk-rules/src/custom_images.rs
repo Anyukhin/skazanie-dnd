@@ -195,6 +195,7 @@ pub fn event_payload(command: &Value) -> Value {
     let field = |key: &str| command.get(key).cloned().unwrap_or(Value::Null);
     json!({
         "schema_version": SCHEMA_VERSION,
+        "request_fingerprint": field("request_fingerprint"),
         "target": field("target"),
         "hero_id": field("hero_id"),
         "item_id": field("item_id"),

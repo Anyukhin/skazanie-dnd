@@ -1123,8 +1123,8 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
       gameSession.applyImageResponse(state.sessionCode, body)
     }
     return {
-      upload: (blob: Blob) => apply(uploadCustomImage(state.sessionCode, target, blob)),
-      reset: () => apply(resetCustomImage(state.sessionCode, target)),
+      upload: (blob: Blob, key: string) => apply(uploadCustomImage(state.sessionCode, target, blob, key)),
+      reset: (key: string) => apply(resetCustomImage(state.sessionCode, target, key)),
     }
   }
   const [selectedHeroId, setSelectedHeroId] = useState(accessibleHeroIds[0])

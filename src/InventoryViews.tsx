@@ -170,7 +170,7 @@ function CharacterDevelopmentWizard({
 }
 
 /** Свой портрет героя (этап В5): есть только у того, кому сервер его разрешит. */
-export type CustomImageControls = { upload: (blob: Blob) => Promise<void>; reset: () => Promise<void> }
+export type CustomImageControls = { upload: (blob: Blob, key: string) => Promise<void>; reset: (key: string) => Promise<void> }
 
 export function CharacterEditor({ player, rulesetId, phbCatalog, targetLevel = player.level, initialTab = 'sheet', requestLevelUp = false, onClose, onSave, onImport, onLevelUp, portraitControls }: { player: Player; rulesetId?: string; phbCatalog?: PhbCharacterOptionsCatalog; targetLevel?: number; initialTab?: 'sheet' | 'story' | 'advancement'; requestLevelUp?: boolean; onClose: () => void; onSave: (patch: Partial<Player>) => void | Promise<void>; onImport?: (source: string) => Promise<void>; onLevelUp: () => void | Promise<{ ok?: boolean; error?: string } | void>; portraitControls?: CustomImageControls }) {
   const [draft, setDraft] = useState<Player>(() => structuredClone(player))
@@ -770,7 +770,7 @@ export function InventoryView({
   campaignId?: string
   appearance?: ActorAppearance
   /** Своя картинка вещи (этап В5): владелец вещи или ведущий; иначе кнопок нет. */
-  itemImageControls?: (itemId: string) => { upload: (blob: Blob) => Promise<void>; reset: () => Promise<void> } | null
+  itemImageControls?: (itemId: string) => CustomImageControls | null
 }) {
   const [query, setQuery] = useState('')
   const [itemPreview, setItemPreview] = useState<{ itemId: string; url: string } | null>(null)

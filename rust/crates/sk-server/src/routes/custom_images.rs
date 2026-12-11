@@ -111,7 +111,7 @@ struct Target {
     item_id: Option<String>,
 }
 
-fn target_from(ctx: &RouteCtx, state: &Value) -> Result<Target, ApiError> {
+fn target_from(ctx: &RouteCtx, state: &Value, previous: Option<&Value>) -> Result<Target, ApiError> {
     let param = |name: &str| ctx.search_param(name).map(|value| crate::merchant_guard::slice_utf16(sk_core::text::trim(&value), 120)).unwrap_or_default();
     let kind = param("target");
     if kind != TARGET_HERO && kind != TARGET_ITEM {
@@ -119,7 +119,17 @@ fn target_from(ctx: &RouteCtx, state: &Value) -> Result<Target, ApiError> {
     }
     let mut hero_id = param("hero_id");
     let item_id = (kind == TARGET_ITEM).then(|| param("item_id"));
-    if let Some(item_id) = item_id.as_deref() {
+    // При повторе исходный экземпляр мог уже сменить id или уйти из сумки.
+    // Сверяем намерение по событию, текущие права — по исходному герою.
+    if let Some(payload) = previous {
+        let recorded_hero = js::s(payload.get("hero_id"));
+        if payload["target"] != kind || payload["item_id"].as_str() != item_id.as_deref() || (!hero_id.is_empty() && recorded_hero != hero_id) {
+            return Err(conflict());
+        }
+        if kind == TARGET_ITEM {
+            hero_id = recorded_hero;
+        }
+    } else if let Some(item_id) = item_id.as_deref() {
         if item_id.is_empty() {
             return Err(ApiError::coded(StatusCode::BAD_REQUEST, "Не назван предмет", rules::CODE_TARGET_INVALID));
         }
@@ -143,6 +153,10 @@ fn idempotency_key(ctx: &RouteCtx) -> String {
     crate::merchant_guard::slice_utf16(sk_core::text::trim(&raw), 200)
 }
 
+fn conflict() -> ApiError {
+    ApiError::coded(StatusCode::CONFLICT, "Ключ запроса уже использован для другой картинки или другим игроком", "IDEMPOTENCY_CONFLICT")
+}
+
 /// Событие `CustomImageSet` коммита.
 fn image_event(events: &[Value]) -> Option<&Value> {
     events.iter().find(|event| event.get("event_type").and_then(Value::as_str) == Some(rules::EVENT_TYPE))
@@ -159,24 +173,21 @@ struct Committed {
 /// Задание ядра: сверка ключа, файл в хранилище, команда через общий
 /// исполнитель с полномочием, проекция.
 fn execute(core: &Rc<GameCore>, campaign_id: &str, idempotency_key: &str, command: Value, blob: Option<StoredImage>, authority: Value) -> Result<Committed, Caught> {
-    if let Some(previous) = core.events.get_by_idempotency_key(campaign_id, idempotency_key).map_err(Failure::from)? {
-        let recorded = image_event(&previous.events).and_then(|event| event.get("payload"));
-        let same = recorded.is_some_and(|payload| {
-            let hash = |value: Option<&Value>| value.and_then(|image| image.get("hash")).cloned().unwrap_or(Value::Null);
-            payload.get("target") == command.get("target")
-                && payload.get("hero_id") == command.get("hero_id")
-                && js::s(payload.get("item_id")) == js::s(command.get("item_id"))
-                && hash(payload.get("image")) == hash(command.get("image"))
-        });
-        if !same {
-            return Err(ApiError::coded(StatusCode::CONFLICT, "Этот idempotency_key уже использован для другой картинки", "IDEMPOTENCY_CONFLICT").into());
-        }
-    }
     let journal = HookedJournal(&core.events);
     let context = json!({ rules::CONTEXT_KEY: authority });
-    let executed = with_rules_plan(core, |resolve| AuthoritativeExecutor::new(&journal).with_image(blob).execute_commands(campaign_id, idempotency_key, &[command], &context, resolve)).map_err(executor_failure)?;
+    let executed = with_rules_plan(core, |resolve| {
+        AuthoritativeExecutor::new(&journal).with_image(blob).execute_commands(campaign_id, idempotency_key, std::slice::from_ref(&command), &context, resolve)
+    }).map_err(executor_failure)?;
     let duplicate = executed.replayed || executed.commit.duplicate;
     let CommitResult { state: committed_state, events, .. } = executed.commit;
+    // Между чтением ключа на входе и коммитом (приём тела) мог победить
+    // другой запрос. Единственная окончательная сверка — по событию итога.
+    let recorded = image_event(&events).and_then(|event| event.get("payload"));
+    if duplicate && !recorded.is_some_and(|payload| {
+        ["request_fingerprint", "target", "hero_id", "item_id", "image"].iter().all(|field| payload.get(*field) == command.get(*field))
+    }) {
+        return Err(conflict().into());
+    }
     let committed_state = std::sync::Arc::unwrap_or_clone(committed_state);
     let (state, version) = if duplicate {
         let current = room::get_room(core, campaign_id)?;
@@ -226,16 +237,25 @@ async fn handle_write(ctx: &mut RouteCtx, user: &Value, campaign_id: &str) -> Re
     if !room_access(&app, user, &room).await? {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "Нет доступа к этой кампании").into());
     }
-    if sk_director::campaign_lifecycle::campaign_is_read_only(state) {
-        return Err(ApiError::coded(StatusCode::CONFLICT, "Завершённая или архивная кампания доступна только для чтения", "CAMPAIGN_READ_ONLY").into());
-    }
-    let target = target_from(ctx, state)?;
-    // Быстрый отказ до чтения тела.
-    authority(&app, user, &room, campaign_id, &target).await?;
     let key = idempotency_key(ctx);
     if key.is_empty() {
         return Err(ApiError::coded(StatusCode::BAD_REQUEST, "Нужен idempotency_key", "IDEMPOTENCY_KEY_REQUIRED").into());
     }
+    let request_fingerprint = digest24(&format!("{campaign_id}\0{key}\0{}", js::s(user.get("id"))));
+    let lookup = (campaign_id.to_owned(), key.clone());
+    let previous = app.core.call(move |core| Box::pin(async move {
+        let commit = core.events.get_by_idempotency_key(&lookup.0, &lookup.1).map_err(Failure::from)?;
+        Ok::<_, Failure>(commit.map(|commit| image_event(&commit.events).map(|event| event["payload"].clone()).unwrap_or_default()))
+    })).await??;
+    if previous.as_ref().is_some_and(|payload| payload["request_fingerprint"] != request_fingerprint) {
+        return Err(conflict().into());
+    }
+    if previous.is_none() && sk_director::campaign_lifecycle::campaign_is_read_only(state) {
+        return Err(ApiError::coded(StatusCode::CONFLICT, "Завершённая или архивная кампания доступна только для чтения", "CAMPAIGN_READ_ONLY").into());
+    }
+    let target = target_from(ctx, state, previous.as_ref())?;
+    // Быстрый отказ до чтения тела.
+    authority(&app, user, &room, campaign_id, &target).await?;
     let (image, blob) = if ctx.method == Method::DELETE {
         (Value::Null, None)
     } else {
@@ -267,6 +287,7 @@ async fn handle_write(ctx: &mut RouteCtx, user: &Value, campaign_id: &str) -> Re
     let command = json!({
         "command_type": rules::COMMAND_TYPE,
         "command_id": format!("custom-image:{}", digest24(&format!("{campaign_id}\0{key}"))),
+        "request_fingerprint": request_fingerprint,
         "target": target.kind,
         "hero_id": target.hero_id,
         "item_id": target.item_id,

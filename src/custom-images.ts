@@ -79,9 +79,12 @@ function targetQuery(target: CustomImageTarget): string {
   return params.toString()
 }
 
-async function send(campaignId: string, target: CustomImageTarget, method: 'POST' | 'DELETE', body?: Blob): Promise<CustomImageResult> {
+export function customImageKey(): string {
   // В локальной сети без HTTPS доступен getRandomValues, но не randomUUID.
-  const key = `custom-image:${crypto.randomUUID?.() ?? crypto.getRandomValues(new Uint32Array(4)).join('-')}`
+  return `custom-image:${crypto.randomUUID?.() ?? crypto.getRandomValues(new Uint32Array(4)).join('-')}`
+}
+
+async function send(campaignId: string, target: CustomImageTarget, method: 'POST' | 'DELETE', key: string, body?: Blob): Promise<CustomImageResult> {
   const response = await fetch(`/api/campaigns/${encodeURIComponent(campaignId)}/custom-images?${targetQuery(target)}`, memoryTransportRequestInit({
     method,
     headers: { 'X-Idempotency-Key': key, ...(body ? { 'Content-Type': body.type || 'application/octet-stream' } : {}) },
@@ -93,11 +96,11 @@ async function send(campaignId: string, target: CustomImageTarget, method: 'POST
 }
 
 /** Поставить свою картинку герою или вещи. */
-export function uploadCustomImage(campaignId: string, target: CustomImageTarget, blob: Blob): Promise<CustomImageResult> {
-  return send(campaignId, target, 'POST', blob)
+export function uploadCustomImage(campaignId: string, target: CustomImageTarget, blob: Blob, key: string): Promise<CustomImageResult> {
+  return send(campaignId, target, 'POST', key, blob)
 }
 
 /** «Вернуть прежнюю»: снять свою картинку. */
-export function resetCustomImage(campaignId: string, target: CustomImageTarget): Promise<CustomImageResult> {
-  return send(campaignId, target, 'DELETE')
+export function resetCustomImage(campaignId: string, target: CustomImageTarget, key: string): Promise<CustomImageResult> {
+  return send(campaignId, target, 'DELETE', key)
 }

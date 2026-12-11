@@ -183,6 +183,17 @@ test('свой портрет и картинка вещи: права, пров
   }))
   const given = heroIn(await room(b.client), 'hero-b').inventory.find((item) => item.image === sword.body.image.url)
   assert.ok(given?.id && given.id !== 'hero-a-sword', 'картинка перешла на новый экземпляр')
+  const beforeRetry = expectStatus(await gm.get(`/api/rooms/${CODE}`)).version
+  const oldUpload = { target: 'item', itemId: 'hero-a-sword', key: 'sword-a', bytes: png(128, 64, [10, 200, 10]) }
+  for (const heroId of [undefined, 'hero-a']) {
+    const replay = await upload(a.client, { ...oldUpload, heroId })
+    assert.equal(replay.status, 200, replay.text)
+    assert.equal(replay.body.duplicate, true)
+    assert.equal(itemIn(replay.body.state, 'hero-b', given.id).image, sword.body.image.url)
+  }
+  assert.equal((await upload(a.client, { ...oldUpload, bytes: portrait })).status, 409)
+  assert.equal((await upload(gm, oldUpload)).status, 409)
+  assert.equal(expectStatus(await gm.get(`/api/rooms/${CODE}`)).version, beforeRetry)
   const former = await upload(a.client, { target: 'item', itemId: given.id, key: 'former', method: 'DELETE' })
   assert.equal(former.status, 403, former.text)
 

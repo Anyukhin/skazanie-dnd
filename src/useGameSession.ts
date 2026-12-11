@@ -2528,8 +2528,11 @@ export function useGameSession(options: {
     advanceRandomHero,
     switchCampaign,
     applyImageResponse: (campaignId: string, result: { state: GameState; version?: number }) => {
-      if (result.version !== undefined && result.version < roomVersion.current) return
-      applyCampaignResponse(campaignId, result.version, result.state)
+      // Снимок картинки, как и кадр SSE, ждёт ответа уже начатой команды.
+      // Иначе запоздалая передача вещи может затереть более свежий рисунок.
+      if (!sameCampaign(stateRef.current.sessionCode, campaignId)) return
+      queueRoomSnapshot(result, campaignId)
+      flushQueuedRooms()
     },
     loadMerchant,
     bargainWithMerchant,

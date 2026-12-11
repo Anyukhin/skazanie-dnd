@@ -2672,6 +2672,11 @@ fn remove_keys(map: &mut Map<String, Value>, keys: &[&str]) {
 
 /// `eventForViewer(event, user, actorId, state)`: `None` — событие зрителю не видно.
 fn event_for_viewer(event: &Value, user: Option<&Value>, actor: &Value, state: &Value) -> R<Option<Value>> {
+    // Картинку игрок видит на герое или вещи в текущей проекции. В хвосте
+    // событий есть прежние адреса, ключ запроса и уже скрытые цели.
+    if event.get("event_type").and_then(Value::as_str) == Some(sk_rules::custom_images::EVENT_TYPE) {
+        return Ok(None);
+    }
     let scenario_id = scenario_id_for(Some(state));
     if event.is_null() {
         return Err(ProjectionError::null_read("payload"));

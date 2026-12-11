@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, ImagePlus, RotateCcw, X } from 'lucide-react'
-import { prepareCustomImage, type PreparedCustomImage } from './custom-images'
+import { customImageKey, prepareCustomImage, type PreparedCustomImage } from './custom-images'
 import './custom-image-picker.css'
 
 /**
@@ -17,8 +17,8 @@ export function CustomImagePicker({ label, hasCustom, disabled = false, compact 
   disabled?: boolean
   compact?: boolean
   onPreview: (url: string | null) => void
-  onUpload: (blob: Blob) => Promise<void>
-  onReset: () => Promise<void>
+  onUpload: (blob: Blob, key: string) => Promise<void>
+  onReset: (key: string) => Promise<void>
 }) {
   const input = useRef<HTMLInputElement>(null)
   const [prepared, setPrepared] = useState<PreparedCustomImage | null>(null)
@@ -28,6 +28,8 @@ export function CustomImagePicker({ label, hasCustom, disabled = false, compact 
   // игрок или ведущий потом сменит картинку, старое «поставлена» не висит.
   const [done, setDone] = useState<{ text: string; custom: boolean } | null>(null)
 
+  // При потере ответа следующий клик повторяет тот же запрос.
+  const retryKey = useRef<string | null>(null)
   const operation = useRef(0)
   const previewRef = useRef(onPreview)
   previewRef.current = onPreview
@@ -40,6 +42,7 @@ export function CustomImagePicker({ label, hasCustom, disabled = false, compact 
   }, [])
 
   const clear = () => {
+    retryKey.current = null
     setPrepared(null)
     onPreview(null)
   }
@@ -47,6 +50,7 @@ export function CustomImagePicker({ label, hasCustom, disabled = false, compact 
   const choose = async (file?: File) => {
     if (input.current) input.current.value = ''
     if (!file) return
+    retryKey.current = null
     const request = ++operation.current
     setBusy(true)
     setError('')
@@ -68,13 +72,14 @@ export function CustomImagePicker({ label, hasCustom, disabled = false, compact 
     }
   }
 
-  const run = async (action: () => Promise<void>, success: string, custom: boolean) => {
+  const run = async (action: (key: string) => Promise<void>, success: string, custom: boolean) => {
     const request = ++operation.current
     setBusy(true)
     setError('')
     setDone(null)
     try {
-      await action()
+      retryKey.current ??= customImageKey()
+      await action(retryKey.current)
       if (request !== operation.current) return
       clear()
       setDone({ text: success, custom })
@@ -89,7 +94,7 @@ export function CustomImagePicker({ label, hasCustom, disabled = false, compact 
     <input ref={input} hidden type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => { void choose(event.target.files?.[0]) }} />
     <div className="custom-image-picker-actions">
       {prepared ? <>
-        <button type="button" className="primary" disabled={busy || disabled} onClick={() => { void run(() => onUpload(prepared.blob), 'Картинку видит весь отряд.', true) }}><Check size={14} />{busy ? 'Отправляем…' : 'Поставить'}</button>
+        <button type="button" className="primary" disabled={busy || disabled} onClick={() => { void run((key) => onUpload(prepared.blob, key), 'Картинку видит весь отряд.', true) }}><Check size={14} />{busy ? 'Отправляем…' : 'Поставить'}</button>
         <button type="button" disabled={busy} onClick={clear}><X size={14} />Отмена</button>
       </> : <>
         <button type="button" disabled={busy || disabled} onClick={() => input.current?.click()}><ImagePlus size={14} />{label}</button>
