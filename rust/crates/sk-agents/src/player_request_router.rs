@@ -33,7 +33,7 @@ pub static PLAYER_REQUEST_ROLES: LazyLock<Value> = LazyLock::new(|| {
         "worldkeeper": { "id": "worldkeeper", "purpose": "Лор, память мира и знания героя" },
         "director": { "id": "director", "prompt_id": ["director/v4_story", "director/v4_chaos"], "purpose": "Темп, развилки, групповые решения и переходы сцен" },
         "game_master": { "id": "game_master", "purpose": "Правила, проверки, кубики и игровые инструменты" },
-        "narrator": { "id": "narrator", "prompt_id": "narrator/v14", "purpose": "Финальное повествование из подтверждённых результатов" },
+        "narrator": { "id": "narrator", "prompt_id": crate::narrator::NARRATOR_PROMPT_VERSION, "purpose": "Финальное повествование из подтверждённых результатов" },
         "map_architect": { "id": "map_architect", "prompt_id": "map_architect/v9", "purpose": "Динамическая архитектура новой локации и игровой карты" },
         "action_adjudicator": { "id": "action_adjudicator", "prompt_id": "action_adjudicator/v10", "purpose": "Разбор свободного действия: маршрут заявки, цель, средство, применимый навык и цена провала" },
     })
