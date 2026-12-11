@@ -29,12 +29,12 @@ const MIRA_INFORMANT = /Имени не назову/u
 // Кость d20 прижата к 15: Расследование и Восприятие Борена против СЛ 10 и 15 проходят.
 const DICE = { format: 'skazanie.test-dice/1', rules: [{ sides: 20, value: 15 }] }
 
-async function setup(t, code) {
+async function setup(t, code, currency) {
   const server = await startTestServer(t, { dice: DICE })
   const { client: admin } = await setupAdmin(server)
   const state = await createCampaignState({
     code, worldTemplateId: 'astohan-plains', rulesetId: 'dnd_5e_2014', campaignMode: 'adventure',
-    players: [{ id: HERO, character: 'Борен', name: 'Борен', hp: 40, maxHp: 40, armor: 16, abilities: { str: 16, int: 12, wis: 12, cha: 12 }, inventory: [] }],
+    players: [{ id: HERO, character: 'Борен', name: 'Борен', hp: 40, maxHp: 40, armor: 16, abilities: { str: 16, int: 12, wis: 12, cha: 12 }, inventory: [], currency }],
   })
   await createCampaign(admin, { code, state })
   const { client: player } = await addPlayer(server, admin, code, { heroIds: [HERO] })
@@ -50,7 +50,7 @@ async function setup(t, code) {
     return { offer, result }
   }
   const journal = async () => (await readJournal(server, code)).events
-  return { narrate, ask, roll, journal }
+  return { narrate, ask, roll, journal, state: async () => (await readJournal(server, code)).state }
 }
 
 const discoveries = (events) => (events ?? []).filter((event) => event.event_type === 'WorldFactRecorded' && event.payload?.fact?.predicate === 'discovery')
@@ -148,7 +148,7 @@ test('предложение и вопрос о своём решении — р
 // 6 декабря 2026: обращение по имени в общей строке — разговор с названным,
 // а не свободное действие, переход отряда или «Кому это?».
 test('обращение по имени — разговор с названным, без перехода и переспроса', { timeout: runnerTimeout(180_000) }, async (t) => {
-  const { narrate, journal } = await setup(t, 'IPR-ADDRESS')
+  const { narrate, journal, state } = await setup(t, 'IPR-ADDRESS')
   for (const [action, who, stance] of [
     ['Ивара, а если вы выделите нам людей хотя бы на неделю?', /^Маршал Ивара Тейн/u, IVARA_GARRISON],
     ['Мастер Орен, а если мы возьмём журнал похода на пару дней?', /^Орен Фаль/u, OREN_ARCHIVE],
@@ -164,7 +164,7 @@ test('обращение по имени — разговор с названн�
     if (stance) assert.match(text, stance, action)
     assert.doesNotMatch(text, GENERAL_QUESTION, action)
     assert.ok(!(body.mechanics ?? []).some((event) => event.event_type === 'SceneAdvanced'), `${action}: переход отряда`)
-    assert.equal(body.authoritative_state?.scene?.location ?? 'Штормберг', 'Штормберг', action)
+    assert.equal((await state()).scene.location, 'Штормберг', action)
   }
   // Повтор с тем же ключом — прежний ход, без второй записи.
   const before = (await journal()).length
@@ -181,6 +181,45 @@ test('обращение по имени — разговор с названн�
   const absent = await narrate('Ларс, а если вы дадите нам лодку?')
   assert.match(String(absent.narration), /^Того, кого вы назвали, рядом нет\. Здесь можно поговорить: /u, String(absent.narration))
   assert.equal(absent.action_kind, 'answer')
+})
+
+test('вопрос NPC и условная плата оставляют кошель в покое, явный подкуп списывает один раз', { timeout: runnerTimeout(180_000) }, async (t) => {
+  const { narrate, journal, state } = await setup(t, 'IPR-MONEY', { gold: 20, silver: 0, copper: 0, platinum: 0 })
+  const dialogue = { npc_id: 'astohan-mira', npc_dialogue: true, request_kind: 'action' }
+  const purse = async () => {
+    const { copper, silver, gold, platinum } = (await state()).players.find((hero) => hero.id === HERO).currency
+    return copper + 10 * silver + 100 * gold + 1000 * platinum
+  }
+  const before = await purse()
+  assert.equal(before, 2000)
+  for (const [key, action, npc, mode] of [
+    ['purse', 'Ваше величество, мы возьмём королевский кошель.', 'astohan-ares', { request_kind: 'question' }],
+    ['question', 'Мира, даю тебе пять золотых.', 'astohan-mira', { request_kind: 'question' }],
+    ['conditional', 'А если я дам тебе пять золотых, ты поможешь?', 'astohan-mira', dialogue],
+  ]) {
+    const input = { ...mode, idempotency_key: `ipr-money-${key}` }
+    const result = await narrate(action, input)
+    assert.equal(result.request_kind, mode.request_kind, action)
+    assert.equal(result.action_kind, 'social', action)
+    const talk = result.mechanics.find((event) => event.event_type === 'NpcConversationRecorded')?.payload.conversation
+    assert.equal(talk?.npc_id, npc, action)
+    assert.ok(talk.npc_reply.trim(), action)
+    assert.equal(result.check ?? null, null, action)
+    const count = (await journal()).length
+    assert.equal((await narrate(action, input)).narration, result.narration)
+    assert.equal((await journal()).length, count)
+    assert.equal(await purse(), before, action)
+  }
+  const history = await journal()
+  assert.equal(history.filter((event) => event.event_type === 'NpcConversationRecorded').length, 3)
+  assert.ok(!history.some((event) => /Bribe|Purse|AbilityCheck|Relationship|Promise|DialogueOption/u.test(event.event_type)))
+  // Внутренний режим вопроса нельзя навязать через поля тела запроса.
+  const give = () => narrate('Даю тебе пять золотых.', { ...dialogue, questionOnly: true, question_to_npc: true, idempotency_key: 'ipr-pay' })
+  const payment = await give()
+  assert.equal(payment.mechanics.find((event) => event.event_type === 'NpcBribeOffered')?.payload.amount_cp, 500)
+  assert.equal((await give()).idempotent_replay, true)
+  assert.equal((await journal()).filter((event) => event.event_type === 'NpcBribeOffered').length, 1)
+  assert.equal(await purse(), 1500)
 })
 
 test('воспоминание читает только известное и ничего не открывает', { timeout: runnerTimeout(180_000) }, async (t) => {

@@ -164,14 +164,32 @@ pub fn promised_payment(message: &str) -> bool {
     )
 }
 
+/// «Если я дам тебе пять золотых, поможешь?» — пока обсуждают условие.
+/// Учитываем порядок слов в той же фразе, чтобы «Даю пять золотых. А если
+/// этого мало?» и «Кладу монеты и спрашиваю: „А если …?“» остались поступками.
+fn conditional_payment(operative: &str) -> bool {
+    if !operative.contains("если") {
+        return false;
+    }
+    let Some(verb) = giving_verb().find(operative).ok().flatten() else { return false };
+    let before = operative[..verb.start()].rsplit(['.', '!', '?']).next().unwrap_or_default();
+    let after = operative[verb.end()..].split(['.', '!', '?']).next().unwrap_or_default();
+    let condition = re!(r"(?<![\p{L}\p{M}])если(?![\p{L}\p{M}])", "iu");
+    let future = matches!(verb.as_str(), "дам" | "отдам" | "заплачу" | "предложу" | "подкуплю" | "положу" | "протяну" | "суну" | "отсчитаю");
+    if !text::test(condition, before) && !(future && text::test(condition, after)) {
+        return false;
+    }
+    text::find_all(re!(r"[\p{L}\p{M}]+", "gu"), operative).iter().any(|word| coin_unit(word).is_some() || single_coin(word))
+}
+
 /// Сколько монет протянуто собеседнику в реплике (`даю Ларсу пять золотых`,
 /// `кладу 5 зм`, `сую десять монет`). Монета без металла — золотая, как цены
 /// D&D. Нужны глагол передачи и число (или одна монета словом); плата за
 /// переправу, ночлег или товар — торговля, а не подкуп; обещанная на будущее
-/// плата ([`promised_payment`]) — тоже. `None` — суммы нет.
+/// или условная плата — тоже. `None` — суммы нет.
 pub fn named_coin_offer(message: &str) -> Option<CoinOffer> {
     let operative = affirmative(message);
-    if !text::test(giving_verb(), &operative) || text::test(service_payment(), &operative) || promised_payment(message) {
+    if !text::test(giving_verb(), &operative) || text::test(service_payment(), &operative) || promised_payment(message) || conditional_payment(&operative) {
         return None;
     }
     let words = text::find_all(re!(r"\d+|[\p{L}\p{M}]+", "gu"), &operative);
@@ -259,11 +277,16 @@ fn reads_social_infinitive(operative: &str) -> Option<&'static str> {
 /// (`classify_npc_social_check`), затем слова этого слоя — Проницательность,
 /// Запугивание, Обман, протянутые монеты (Убеждение с подкупом).
 pub fn free_reply_social_skill(message: &str) -> Option<&'static str> {
+    let operative = affirmative(message);
+    // Даже без названной суммы прежний разбор «предлагаю монету» выбирает
+    // ступень подкупа. Условную плату отсеиваем раньше обоих разборов.
+    if conditional_payment(&operative) {
+        return None;
+    }
     let value = Value::String(message.to_string());
     if let Some(skill) = classify_npc_social_check(&value) {
         return Some(skill);
     }
-    let operative = affirmative(message);
     if reads_insight(&unquoted(message)) {
         return Some("insight");
     }

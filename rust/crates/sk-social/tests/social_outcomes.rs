@@ -82,6 +82,23 @@ fn named_bribe_is_the_bribe_and_shifts_the_persuasion_dc_by_tier() {
 }
 
 #[test]
+fn conditional_payment_is_neither_a_named_offer_nor_a_bribe_tier() {
+    let state = mittlayd();
+    for message in [
+        "А если я дам тебе пять золотых, ты поможешь?",
+        "Ты поможешь, если я предложу 5 зм?",
+        "Что если я предлагаю монету?",
+        "Заплачу пять золотых, если расскажешь всё.",
+    ] {
+        assert_eq!(named_coin_offer(message), None, "{message}");
+        assert_eq!(policy(&state, message), None, "{message}");
+    }
+    for message in ["Даю пять золотых. А если этого мало?", "Даю тебе пять золотых, если мало — скажи."] {
+        assert_eq!(policy(&state, message).expect("явный подкуп")["bribe"]["amount_cp"], 500, "{message}");
+    }
+}
+
+#[test]
 fn bribe_tier_is_measured_by_the_named_sum_not_by_words() {
     let state = mittlayd();
     let plain = js_number(&policy(&state, "Убеждаю Ларса").expect("убеждение")["difficulty"]);

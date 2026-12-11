@@ -84,7 +84,7 @@ const STANCES: [(&str, &str, &[&str], &str); 8] = [
         "astohan-ivara",
         "мир с драконом — решение короля",
         &["Маршал, а если мы договоримся с драконом миром?", "Вас устроит, если Саргат уйдёт с равнин без боя?", "Предлагаю перемирие с Саргатом — что скажете?"],
-        "о мире решает король",
+        "О том, быть ли миру, решает король",
     ),
     (
         "astohan-oren",
@@ -94,7 +94,7 @@ const STANCES: [(&str, &str, &[&str], &str); 8] = [
             "Мастер Орен, а если мы возьмём журнал похода на пару дней?",
             "Предлагаю: вы одолжите нам летопись, а через неделю она снова у вас",
         ],
-        "выносить — нет",
+        "Выносить — нет",
     ),
     (
         "astohan-oren",
@@ -133,7 +133,7 @@ const STANCES: [(&str, &str, &[&str], &str); 8] = [
             "Согласитесь ли вы показать нам дорогу до вашей деревни?",
             "Готовы ли вы ехать в Редстоуновку вместе с нами?",
         ],
-        "въезжаем порознь",
+        "ехать порознь",
     ),
     (
         "astohan-ares",
@@ -226,6 +226,9 @@ fn a_repeated_proposal_is_answered_briefly_not_word_for_word() {
         // Сказанное другому герою вслух тоже слышно.
         let mut other = heard(&[&first]);
         other[0]["hero_id"] = json!("ada");
-        assert!(reply(&say_with(&astohan(other), npc, proposals[0], Value::Null)).contains(again), "{npc}");
+        assert!(reply(&say_with(&astohan(other.clone()), npc, proposals[0], Value::Null)).contains(again), "{npc}");
+        // Чужой разговор наедине не меняет ответ первому герою.
+        other[0]["visibility"] = json!("specific_player");
+        assert_eq!(reply(&say_with(&astohan(other), npc, proposals[0], Value::Null)), first, "{npc}");
     }
 }

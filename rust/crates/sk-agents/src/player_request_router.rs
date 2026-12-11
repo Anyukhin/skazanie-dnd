@@ -645,10 +645,12 @@ fn scene_people_state(state: &Value) -> Value {
 /// («Предлагаю Мире поехать в Редстоуновку вместе»). Это разговор с ним, а
 /// не уход отряда (6 декабря 2026); приказ без вопроса («Мира, едем в
 /// Редстоуновку») — по-прежнему уход.
-pub fn proposal_to_present_npc(action: &str, state: &Value) -> bool {
+fn proposal_to_present_npc(action: &str, state: &Value) -> bool {
+    if !action.contains('?') && !sk_story::intent_parser::proposal_words(action) {
+        return false;
+    }
     let people = scene_people_state(state);
-    let addressed = sk_story::intent_parser::direct_dialogue_speech(action, &people, "").or_else(|| sk_story::intent_parser::indirect_dialogue_speech(action, &people)).is_some();
-    addressed && (action.contains('?') || sk_story::intent_parser::proposal_words(action))
+    sk_story::intent_parser::direct_dialogue_speech(action, &people, "").or_else(|| sk_story::intent_parser::indirect_dialogue_speech(action, &people)).is_some()
 }
 
 /// Называет ли фраза того, кто стоит в сцене.

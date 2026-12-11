@@ -157,6 +157,75 @@ fn say(table: &Table, key: &str, message: &str) -> Value {
     block_on(table.game.handle(HandleInput::new(fields))).unwrap_or_else(|error| panic!("{message}: {error:?}"))
 }
 
+fn balance(table: &Table) -> i64 {
+    sk_economy::merchant_economy::currency_to_copper(head(table).1["players"][0].get("currency"))
+}
+
+fn ask_with_money(npc: Option<&str>, words: &str) -> (Table, Value) {
+    let mut state = prologue();
+    state["players"][0]["currency"] = json!({ "gold": 20, "silver": 0, "copper": 0, "platinum": 0 });
+    let table = table_with(state);
+    let (_, state) = head(&table);
+    let fields = json!({
+        "state": state, "playerId": HERO, "message": words, "idempotencyKey": "speech",
+        "requestKind": if npc.is_some() { "action" } else { "question" },
+        "npcDialogue": npc.is_some(), "npcId": npc,
+        "manualRoll": true, "user": { "role": "player" }, "allowedActorIds": [HERO],
+    });
+    let answer = block_on(table.game.handle(HandleInput::new(fields))).expect("ответ собеседника");
+    (table, answer)
+}
+
+#[test]
+fn question_cannot_claim_the_royal_purse() {
+    let (table, answer) = ask_with_money(None, "Ваше величество, мы возьмём королевский кошель.");
+    assert_eq!(answer["request_kind"], "question");
+    assert_eq!(conversation(&answer)["npc_id"], "astohan-ares", "{:?}", kinds(&answer));
+    assert_eq!(balance(&table), 2000, "{:?}", kinds(&answer));
+    assert_eq!(kinds(&answer), ["NpcConversationRecorded"]);
+    let (_, state) = head(&table);
+    let as_action = json!({
+        "state": state, "playerId": HERO, "message": "Ваше величество, мы возьмём королевский кошель.",
+        "idempotencyKey": "speech", "requestKind": "action", "manualRoll": true,
+        "user": { "role": "player" }, "allowedActorIds": [HERO],
+    });
+    let result = block_on(table.game.handle(HandleInput::new(as_action)));
+    assert_eq!(result.expect_err("ключ вопроса занят").code(), Some("IDEMPOTENCY_CONFLICT"));
+    assert_eq!(balance(&table), 2000);
+}
+
+#[test]
+fn legacy_question_replays_the_old_conversation() {
+    let table = table();
+    let (_, state) = head(&table);
+    // В прежней версии оркестратор перенаправлял вопрос как действие.
+    let mut fields = json!({
+        "state": state, "playerId": HERO, "message": "Ваше величество, вас устроит мир с драконом?",
+        "idempotencyKey": "legacy:ask", "requestKind": "action", "npcId": "astohan-ares",
+        "routeRedirect": true, "user": { "role": "player" }, "allowedActorIds": [HERO],
+    });
+    let old = block_on(table.game.handle(HandleInput::new(fields.clone()))).expect("разговор");
+    assert_eq!(conversation(&old)["npc_id"], "astohan-ares");
+    let (version, state) = head(&table);
+    fields["state"] = state;
+    fields["idempotencyKey"] = json!("legacy");
+    fields["requestKind"] = json!("question");
+    fields["npcId"] = Value::Null;
+    fields["routeRedirect"] = json!(false);
+    let replay = block_on(table.game.handle(HandleInput::new(fields))).expect("повтор вопроса");
+    assert_eq!(replay["idempotent_replay"], true);
+    assert_eq!(replay["narration"], old["narration"]);
+    assert_eq!(head(&table).0, version);
+}
+
+#[test]
+fn a_conditional_offer_is_not_a_bribe() {
+    let (table, answer) = ask_with_money(Some("astohan-mira"), "А если я дам тебе пять золотых, ты поможешь?");
+    assert_eq!(conversation(&answer)["npc_id"], "astohan-mira");
+    assert_eq!(balance(&table), 2000, "{:?}", kinds(&answer));
+    assert_eq!(kinds(&answer), ["NpcConversationRecorded"]);
+}
+
 fn events(response: &Value) -> Vec<Value> {
     response["mechanics"].as_array().cloned().unwrap_or_default()
 }
