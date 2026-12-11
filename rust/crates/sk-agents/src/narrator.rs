@@ -26,7 +26,7 @@ use sk_core::fancy_regex::Regex;
 use sk_core::indexmap::{IndexMap, IndexSet};
 use sk_core::{js, re, text};
 use sk_narration_base::campaign_ai_context::{current_narrator_generation_parameters, current_narrator_style, current_narrator_style_instruction};
-use sk_narration_base::combat_phrases::accusative_name;
+use sk_narration_base::combat_phrases::{accusative_name, confident_accusative};
 use sk_narration_base::model_style_profiles::prompt_for_model_role;
 use sk_narration_base::narrator_craft_quality::find_narrator_cliches_in;
 use sk_tactics::security::{assert_narration_brief, build_data_only_context, DeterministicNarrationVerifier, SecurityValidationError};
@@ -1326,6 +1326,37 @@ fn object_or_empty(value: V<'_>) -> Map<String, Value> {
     value.and_then(Value::as_object).cloned().unwrap_or_default()
 }
 
+/// В полном запросе изменение может повторять событие без служебных полей
+/// журнала. Сверяем каждое поле до сокращения броска, включая видимость.
+fn compact_prompt_events(events: &mut [Value], changes: Option<&mut Value>) {
+    if let Some(Value::Array(changes)) = changes {
+        let mut unmatched: Vec<_> = events.iter().collect();
+        changes.retain(|change| {
+            let Some(fields) = change.as_object() else { return true };
+            if event_type(change).is_none() || !fields.contains_key("payload") {
+                return true;
+            }
+            let duplicate = unmatched.iter().position(|event| {
+                ["actor_id", "target_ids", "visibility", "source_rule_ids", "ruling_id"].iter().all(|key| event.get(*key) == change.get(*key))
+                    && fields.iter().all(|(key, value)| event.get(key) == Some(value))
+            });
+            let Some(index) = duplicate else { return true };
+            unmatched.swap_remove(index);
+            false
+        });
+    }
+    for event in events {
+        if event_type(event) != Some("AbilityCheckResolved") || !payload_field(event, "success").is_some_and(Value::is_boolean) {
+            continue;
+        }
+        if let Some(Value::Object(payload)) = event.get_mut("payload") {
+            for key in ["roll_id", "check_id", "expression", "dice", "kept", "modifier", "total", "difficulty", "dc", "created_at"] {
+                payload.shift_remove(key);
+            }
+        }
+    }
+}
+
 /// `briefForNarratorPrompt(brief)`: бриф для запроса к модели — без канона
 /// (он уходит отдельным блоком), с видимой памятью только вокруг фокуса.
 fn brief_for_narrator_prompt(brief: &Value) -> Value {
@@ -1424,8 +1455,7 @@ fn brief_for_narrator_prompt(brief: &Value) -> Value {
     prompt_story.insert("recent_interactions".into(), Value::Array(interactions));
     environment_map.insert("story_context".into(), object(prompt_story));
     let mut prompt_brief = object_or_empty(Some(brief));
-    let narratable: Vec<Value> = narratable_events(brief).into_iter().cloned().collect();
-    prompt_brief.insert("visible_events".into(), Value::Array(narratable.clone()));
+    let mut narratable: Vec<Value> = narratable_events(brief).into_iter().cloned().collect();
 
     if !plan_flag(&narrator_response_plan(brief), "include_memory") {
         const OUTCOME_FIELDS: [&str; 10] = ["ability", "skill", "success", "saved", "hit", "state", "damage_type", "immune", "resistant", "vulnerable"];
@@ -1460,6 +1490,8 @@ fn brief_for_narrator_prompt(brief: &Value) -> Value {
         prompt_brief.insert("known_environment".into(), object(environment_map));
         return object(prompt_brief);
     }
+    compact_prompt_events(&mut narratable, prompt_brief.get_mut("visible_state_changes"));
+    prompt_brief.insert("visible_events".into(), Value::Array(narratable));
     if let Some(focus) = focus {
         let mut prompt_focus = object_or_empty(Some(&focus));
         prompt_focus.shift_remove("score");
@@ -1712,6 +1744,64 @@ fn item_hiding() -> &'static Regex {
 
 const MECHANICAL_TERM: &str = r"(?:брос\w*|выпал\w*|итог\w*|СЛ|HP|ОЗ|КД|урон\w*|лечен\w*|цен\w*|монет\w*|фт\.?|фут\w*|метр\w*|минут\w*|час\w*|ресурс\w*|заряд\w*|ячейк\w*)";
 static MECHANICAL_NUMBER_PATTERN: LazyLock<Option<Arc<Regex>>> = LazyLock::new(|| dynamic_regex(&format!(r"(?:{MECHANICAL_TERM})[^.!?\d]{{0,24}}\d|\d[^.!?]{{0,24}}(?:{MECHANICAL_TERM})"), "iu"));
+
+fn starts_with_amount_unit(tail: &str) -> bool {
+    text::test(re!(r"^(?:\p{L}+(?:ого|его|ых|их|ые|ие)\s+)?(?:урон|лечен|цен|единиц|ед\.|очк|хит|(?:хп|оз|hp|кд|сл)(?!\p{L})|монет|золот|серебр|медн|фт|фут|метр|минут|час|ресурс|заряд|ячейк|броск|итог|выпал)", "u"), tail)
+}
+
+/// Номер из видимого имени («Прислужник 2») исключаем только из проверки
+/// чисел. Берём целое имя либо его уверенную винительную форму. Если за
+/// номером стоит единица измерения («2 часа», «2 урона»), проверяем число.
+fn has_mechanical_number(narration: &str, brief: &Value) -> bool {
+    let Some(pattern) = MECHANICAL_NUMBER_PATTERN.as_ref() else { return false };
+    if !text::test(pattern, narration) {
+        return false;
+    }
+    let env = environment(brief);
+    let groups = [prop(env, "participants"), prop(env, "field"), prop(prop(env, "scene"), "field")];
+    let mut names = IndexSet::new();
+    for group in groups {
+        for side in ["heroes", "enemies", "people"] {
+            for actor in arr(prop(group, side)) {
+                let Some(name) = actor.get("name").and_then(Value::as_str) else { continue };
+                let name = text::lower(name.trim());
+                if !text::test(re!(r"^\p{L}[\p{L} -]* [1-9]\d*$", "u"), &name) {
+                    continue;
+                }
+                if let Some(form) = confident_accusative(&name) {
+                    names.insert(form);
+                }
+                names.insert(name);
+            }
+        }
+    }
+    if names.is_empty() {
+        return true;
+    }
+    let source = text::lower(narration);
+    let mut checked = source.clone();
+    for name in names {
+        let Some((base, number)) = name.rsplit_once(' ') else { continue };
+        if base.split_whitespace().next_back().is_some_and(starts_with_amount_unit) {
+            continue;
+        }
+        let mask = " ".repeat(number.len());
+        for (start, _) in source.match_indices(&name) {
+            let end = start + name.len();
+            if source[..start].chars().next_back().is_some_and(|c| c.is_alphanumeric() || matches!(c, '-' | '_')) {
+                continue;
+            }
+            let tail = &source[end..];
+            // Составной номер, дробь или единица измерения оставляют число в тексте.
+            if !text::test(re!(r"^(?:$|\s|[.,;:!?…»)](?!\d))", "u"), tail) || starts_with_amount_unit(tail.trim_start()) {
+                continue;
+            }
+            // Сохраняем расстояния между словами и остальными числами.
+            checked.replace_range(end - number.len()..end, &mask);
+        }
+    }
+    text::test(pattern, &checked)
+}
 
 fn open_promise_resolution() -> &'static Regex {
     re!(r"обещан[а-яё]*[^.!?]{0,50}(?<![а-яё])(?<!не\s+)(?<!не\s+был[аои]?\s+)(?:на\s+месте|найден[а-яё]*|нашл[а-яё]*|получен[а-яё]*|передан[а-яё]*|забра[а-яё]*|доста[её]т)(?![а-яё])", "iu")
@@ -1979,7 +2069,7 @@ fn verify_craft(narration: &str, brief: &Value, arc_override: Option<&Option<Val
     let story = prop(environment(brief), "story_context");
     let events = events_of(brief);
     let mut violations: Vec<Value> = arr(prop(Some(verification), "violations")).to_vec();
-    if MECHANICAL_NUMBER_PATTERN.as_ref().is_some_and(|pattern| text::test(pattern, narration)) {
+    if has_mechanical_number(narration, brief) {
         add_violation(&mut violations, "VISIBLE_MECHANICAL_NUMBER", "Повествование повторяет механическое число, уже показанное интерфейсом", "");
     }
     let only_check = events.iter().any(|event| event_type(event) == Some("AbilityCheckResolved"))
