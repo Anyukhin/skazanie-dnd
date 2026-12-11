@@ -8,6 +8,7 @@ import { DND_CLASS_OPTIONS, classFeatureCatalogFor, playerClassKey, subclassOpti
 import { fallbackCombatSpells, spellNameById, spellSelectionRules } from './combat-spells'
 import { classSkillRulesFor, featureChoiceGroupsFor, normalizedSelectedFeatures } from './character-progression'
 import { itemImageFor, starterItemPresentationFor } from './item-images'
+import { itemCardText } from './item-card-text'
 import type { FeatureChoiceGroup } from './character-progression'
 import type { ActorAppearance, InventoryItem, ItemUseOptions, Player } from './types'
 import { playerRoleLabel } from './player-experience'
@@ -1056,7 +1057,7 @@ export function InventoryView({
   }
 
   const renderDetail = (item: InventoryItem) => {
-    const catalogDescription = item.capabilities?.catalog_description ?? starterItemPresentationFor(item)?.description
+    const { description, properties, catalogDescription, focus } = itemCardText(item, starterItemPresentationFor(item)?.description, DND_CLASS_OPTIONS)
     const combat = item.combat
     const combatRange = combat ? combat.kind === 'melee' ? `${combat.normalRange} фт.` : `${combat.normalRange}/${combat.longRange ?? combat.normalRange} фт.` : ''
     const equipSlot = item.equipped_slot === 'off_hand' ? equipSlotNames.off_hand
@@ -1066,7 +1067,6 @@ export function InventoryView({
     const activationDisabledReason = item.capabilities?.activatable ? activationDisabledReasonFor(item) : ''
     const attunementDisabledReason = item.capabilities?.requires_attunement ? attunementDisabledReasonFor(item) : ''
     const transferDisabledReason = transferDisabledReasonFor(item)
-    const description = item.description || catalogDescription || 'Описание не указано.'
     const imageControls = itemImageControls?.(item.id) ?? null
     const shownItem = itemPreview?.itemId === item.id ? { ...item, image: itemPreview.url, imageCustom: true } : item
     return <article ref={detailRef} className={`inv-detail ${rarityClass(item)}`} aria-label={`Вещь: ${item.name}`}>
@@ -1075,7 +1075,9 @@ export function InventoryView({
         <div className="inv-detail-meta"><span>{itemTypeNames[item.type]}</span><em className={`rarity ${item.rarity.replace(' ', '-')}`}>{item.rarity}</em></div>
         <h3>{item.name}</h3>
         <p className="inv-detail-description">{description}</p>
-        {item.properties && item.properties.trim() !== description.trim() && <p className="inv-detail-properties"><Shield size={13} /><span>{item.properties}</span></p>}
+        {focus && <p className="inv-detail-properties"><Sparkles size={13} /><span>{focus}</span></p>}
+        {properties && <p className="inv-detail-properties"><Shield size={13} /><span>{properties}</span></p>}
+        {missingModels.has(item.id) && <p className="inv-detail-description">Предмет надет, но на фигуре его не видно.</p>}
         <dl className="inv-detail-facts">
           <div><dt>в сумке</dt><dd>×{item.quantity}</dd></div>
           <div><dt>вес</dt><dd>{(item.weight * item.quantity).toFixed(1)} фнт.</dd></div>
@@ -1089,7 +1091,7 @@ export function InventoryView({
           {item.attuned_to === player.id && <span className="active">Настроено</span>}
           {activated && <span className="active">Активно</span>}
         </div>}
-        {catalogDescription && catalogDescription !== item.description && <details className="item-mechanics-limitation">
+        {catalogDescription && <details className="item-mechanics-limitation">
           <summary>Описание из каталога</summary>
           <p>{catalogDescription}</p>
         </details>}

@@ -11,13 +11,13 @@
     "sourceInputs": [
       {
         "path": "server/equipment-visuals.mjs",
-        "sha256": "69baa38d14d9868f5110fc3cdb4e6ed04b67f92f7e70eaec73e31f4ab898b6d4",
-        "bytes": 17470
+        "sha256": "79448edb82db6a9aa261758e67c7b393ec6261debb2cbf0e607762373f23953c",
+        "bytes": 17786
       },
       {
         "path": "server/item-catalog.mjs",
-        "sha256": "5718bf1c2dad2f29e9d8dcf2a3fe71a12e98092dff8d8bf86855c2c14f61ee5a",
-        "bytes": 141296
+        "sha256": "d5f185828f18ce4a8a2def754bc902c4c9752ef6108aaae0926c3cab609d15d0",
+        "bytes": 143459
       },
       {
         "path": "tools/build-equipment-models.mjs",
@@ -26,18 +26,18 @@
       },
       {
         "path": "tools/equipment-accessory-models.mjs",
-        "sha256": "159df0676bd4ca5a880897fbbcd04f5350809e1a1d3a409a66d919c0b6229c87",
-        "bytes": 24526
+        "sha256": "004b3fef65964846b93f4c05f77a0777c9c6d7b9ff6812e77f1267b4bf6c3732",
+        "bytes": 29448
       },
       {
         "path": "tools/equipment-armor-models.mjs",
-        "sha256": "c86ac1588de41dea5548bda98a28ec2076dc83105239654d2a127ce960c8bdf1",
-        "bytes": 34906
+        "sha256": "7786a1c2995dcc301593e082c95ad7ed8740680b778aecd4cabe4ce38ea0470a",
+        "bytes": 35623
       },
       {
         "path": "tools/equipment-weapon-models.mjs",
-        "sha256": "9a1afc79bf0ee323788398f3dc9b6cea676fb767bb37368f7950cde132b403ed",
-        "bytes": 41577
+        "sha256": "77962156d151db8f28e620e46a4d6f64333e241ca4904f55556d3273af084bee",
+        "bytes": 42362
       }
     ]
   },
@@ -58,7 +58,7 @@
         "club-head-burl",
         "hand-grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/club.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/club.glb",
       "catalogIds": [
         "srd_5_2_1:club"
       ],
@@ -81,7 +81,7 @@
         "dagger-blade",
         "hand-grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/dagger.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/dagger.glb",
       "catalogIds": [
         "srd_5_2_1:dagger"
       ],
@@ -106,7 +106,7 @@
         "hand-grip",
         "off-hand-grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/greatclub.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/greatclub.glb",
       "catalogIds": [
         "srd_5_2_1:greatclub"
       ],
@@ -129,7 +129,7 @@
         "handaxe-cutting-edge",
         "hand-grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/handaxe.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/handaxe.glb",
       "catalogIds": [
         "srd_5_2_1:handaxe"
       ],
@@ -151,7 +151,7 @@
         "javelin-head",
         "hand-grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/javelin.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/javelin.glb",
       "catalogIds": [
         "srd_5_2_1:javelin"
       ],
@@ -174,7 +174,7 @@
         "light-hammer-claw",
         "hand-grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/light-hammer.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/light-hammer.glb",
       "catalogIds": [
         "srd_5_2_1:light-hammer"
       ],
@@ -198,7 +198,7 @@
         "mace-flange",
         "hand-grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/mace.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/mace.glb",
       "catalogIds": [
         "srd_5_2_1:mace"
       ],
@@ -221,7 +221,7 @@
         "hand-grip",
         "off-hand-grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/quarterstaff.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/quarterstaff.glb",
       "catalogIds": [
         "srd_5_2_1:arcane-focus-staff",
         "srd_5_2_1:druidic-focus-wooden-staff",
@@ -244,7 +244,7 @@
         "sickle-blade",
         "hand-grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/sickle.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/sickle.glb",
       "catalogIds": [
         "srd_5_2_1:sickle"
       ],
@@ -268,7 +268,7 @@
         "hand-grip",
         "off-hand-grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/spear.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/spear.glb",
       "catalogIds": [
         "srd_5_2_1:spear"
       ],
@@ -290,7 +290,7 @@
         "hand-grip",
         "muzzle"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/dart.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/dart.glb",
       "catalogIds": [
         "srd_5_2_1:dart"
       ],
@@ -319,7 +319,7 @@
         "off-hand-grip",
         "muzzle"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/light-crossbow.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/light-crossbow.glb",
       "catalogIds": [
         "srd_5_2_1:light-crossbow"
       ],
@@ -344,7 +344,7 @@
         "off-hand-grip",
         "muzzle"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/shortbow.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/shortbow.glb",
       "catalogIds": [
         "srd_5_2_1:shortbow"
       ],
@@ -368,7 +368,7 @@
         "hand-grip",
         "muzzle"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/sling.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/sling.glb",
       "catalogIds": [
         "srd_5_2_1:sling"
       ],
@@ -394,7 +394,7 @@
         "hand-grip",
         "muzzle"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/net.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/net.glb",
       "catalogIds": [],
       "bytes": 39932,
       "sha256": "b4a5bf2ebdebb9d19ca87f5fdfc6eb6faf92c9be9fce4ff309d99a76376efd66"
@@ -418,7 +418,7 @@
         "hand-grip",
         "off-hand-grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/battleaxe.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/battleaxe.glb",
       "catalogIds": [
         "srd_5_2_1:battleaxe"
       ],
@@ -442,7 +442,7 @@
         "flail-striker-spike",
         "hand-grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/flail.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/flail.glb",
       "catalogIds": [
         "srd_5_2_1:flail"
       ],
@@ -466,7 +466,7 @@
         "hand-grip",
         "off-hand-grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/glaive.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/glaive.glb",
       "catalogIds": [
         "srd_5_2_1:glaive"
       ],
@@ -493,7 +493,7 @@
         "hand-grip",
         "off-hand-grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/greataxe.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/greataxe.glb",
       "catalogIds": [
         "srd_5_2_1:greataxe"
       ],
@@ -520,7 +520,7 @@
         "hand-grip",
         "off-hand-grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/greatsword.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/greatsword.glb",
       "catalogIds": [
         "srd_5_2_1:greatsword"
       ],
@@ -547,7 +547,7 @@
         "hand-grip",
         "off-hand-grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/halberd.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/halberd.glb",
       "catalogIds": [
         "srd_5_2_1:halberd"
       ],
@@ -571,7 +571,7 @@
         "hand-grip",
         "off-hand-grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/lance.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/lance.glb",
       "catalogIds": [
         "srd_5_2_1:lance"
       ],
@@ -601,7 +601,7 @@
         "hand-grip",
         "off-hand-grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/longsword.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/longsword.glb",
       "catalogIds": [
         "srd_5_2_1:flame-tongue-longsword",
         "srd_5_2_1:longsword",
@@ -629,7 +629,7 @@
         "hand-grip",
         "off-hand-grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/maul.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/maul.glb",
       "catalogIds": [
         "srd_5_2_1:maul"
       ],
@@ -652,7 +652,7 @@
         "morningstar-spike",
         "hand-grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/morningstar.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/morningstar.glb",
       "catalogIds": [
         "srd_5_2_1:morningstar"
       ],
@@ -676,7 +676,7 @@
         "hand-grip",
         "off-hand-grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/pike.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/pike.glb",
       "catalogIds": [
         "srd_5_2_1:pike"
       ],
@@ -700,7 +700,7 @@
         "rapier-blade",
         "hand-grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/rapier.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/rapier.glb",
       "catalogIds": [
         "srd_5_2_1:rapier"
       ],
@@ -723,7 +723,7 @@
         "scimitar-blade",
         "hand-grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/scimitar.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/scimitar.glb",
       "catalogIds": [
         "srd_5_2_1:scimitar"
       ],
@@ -747,7 +747,7 @@
         "shortsword-fuller",
         "hand-grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/shortsword.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/shortsword.glb",
       "catalogIds": [
         "srd_5_2_1:shortsword"
       ],
@@ -772,7 +772,7 @@
         "hand-grip",
         "off-hand-grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/trident.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/trident.glb",
       "catalogIds": [
         "srd_5_2_1:trident"
       ],
@@ -798,7 +798,7 @@
         "hand-grip",
         "off-hand-grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/warhammer.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/warhammer.glb",
       "catalogIds": [
         "srd_5_2_1:warhammer"
       ],
@@ -822,7 +822,7 @@
         "hand-grip",
         "off-hand-grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/war-pick.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/war-pick.glb",
       "catalogIds": [
         "srd_5_2_1:war-pick"
       ],
@@ -844,7 +844,7 @@
         "whip-tip",
         "hand-grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/whip.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/whip.glb",
       "catalogIds": [
         "srd_5_2_1:whip"
       ],
@@ -867,7 +867,7 @@
         "hand-grip",
         "muzzle"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/blowgun.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/blowgun.glb",
       "catalogIds": [
         "srd_5_2_1:blowgun"
       ],
@@ -894,7 +894,7 @@
         "hand-grip",
         "muzzle"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/hand-crossbow.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/hand-crossbow.glb",
       "catalogIds": [
         "srd_5_2_1:hand-crossbow"
       ],
@@ -924,7 +924,7 @@
         "off-hand-grip",
         "muzzle"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/heavy-crossbow.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/heavy-crossbow.glb",
       "catalogIds": [
         "srd_5_2_1:heavy-crossbow"
       ],
@@ -949,7 +949,7 @@
         "off-hand-grip",
         "muzzle"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/longbow.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/longbow.glb",
       "catalogIds": [
         "srd_5_2_1:longbow"
       ],
@@ -977,7 +977,7 @@
         "off-hand-grip",
         "muzzle"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/musket.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/musket.glb",
       "catalogIds": [
         "srd_5_2_1:musket"
       ],
@@ -1004,7 +1004,7 @@
         "hand-grip",
         "muzzle"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/pistol.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/pistol.glb",
       "catalogIds": [
         "srd_5_2_1:pistol"
       ],
@@ -1037,7 +1037,7 @@
         "foot-left",
         "foot-right"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/armor-padded.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/armor-padded.glb",
       "catalogIds": [
         "srd_5_2_1:padded-armor"
       ],
@@ -1070,7 +1070,7 @@
         "foot-left",
         "foot-right"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/armor-leather.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/armor-leather.glb",
       "catalogIds": [
         "srd_5_2_1:leather-armor"
       ],
@@ -1103,7 +1103,7 @@
         "foot-left",
         "foot-right"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/armor-studded.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/armor-studded.glb",
       "catalogIds": [
         "srd_5_2_1:studded-leather-armor"
       ],
@@ -1144,7 +1144,7 @@
         "foot-left",
         "foot-right"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/armor-hide.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/armor-hide.glb",
       "catalogIds": [
         "srd_5_2_1:hide-armor"
       ],
@@ -1173,7 +1173,7 @@
         "forearm-left",
         "forearm-right"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/armor-chainshirt.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/armor-chainshirt.glb",
       "catalogIds": [
         "srd_5_2_1:chain-shirt"
       ],
@@ -1214,7 +1214,7 @@
         "foot-left",
         "foot-right"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/armor-scalemail.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/armor-scalemail.glb",
       "catalogIds": [
         "srd_5_2_1:scale-mail"
       ],
@@ -1235,7 +1235,7 @@
         "chest",
         "waist"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/armor-breastplate.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/armor-breastplate.glb",
       "catalogIds": [
         "srd_5_2_1:breastplate"
       ],
@@ -1276,7 +1276,7 @@
         "foot-left",
         "foot-right"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/armor-halfplate.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/armor-halfplate.glb",
       "catalogIds": [
         "srd_5_2_1:half-plate-armor"
       ],
@@ -1317,7 +1317,7 @@
         "foot-left",
         "foot-right"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/armor-ringmail.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/armor-ringmail.glb",
       "catalogIds": [
         "srd_5_2_1:ring-mail"
       ],
@@ -1362,7 +1362,7 @@
         "foot-left",
         "foot-right"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/armor-chainmail.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/armor-chainmail.glb",
       "catalogIds": [
         "srd_5_2_1:adamantine-chain-mail",
         "srd_5_2_1:chain-mail"
@@ -1404,7 +1404,7 @@
         "foot-left",
         "foot-right"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/armor-splint.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/armor-splint.glb",
       "catalogIds": [
         "srd_5_2_1:splint-armor"
       ],
@@ -1451,7 +1451,7 @@
         "hand-right",
         "head"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/armor-plate.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/armor-plate.glb",
       "catalogIds": [
         "srd_5_2_1:plate-armor"
       ],
@@ -1470,7 +1470,7 @@
         "shield-boss",
         "grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/shield.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/shield.glb",
       "catalogIds": [
         "srd_5_2_1:shield"
       ],
@@ -1486,7 +1486,7 @@
       "parts": [
         "grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/wand.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/wand.glb",
       "catalogIds": [
         "srd_5_2_1:arcane-focus-wand",
         "srd_5_2_1:druidic-focus-yew-wand"
@@ -1503,7 +1503,7 @@
       "parts": [
         "grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/wand-enchanted.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/wand-enchanted.glb",
       "catalogIds": [
         "srd_5_2_1:wand-of-magic-missiles"
       ],
@@ -1520,7 +1520,7 @@
         "partback",
         "partcollar"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/cloak.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/cloak.glb",
       "catalogIds": [
         "srd_5_2_1:cloak-of-protection"
       ],
@@ -1537,7 +1537,7 @@
         "partfront",
         "partpin"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/brooch.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/brooch.glb",
       "catalogIds": [
         "srd_5_2_1:brooch-of-shielding"
       ],
@@ -1554,7 +1554,7 @@
         "partband",
         "partstone"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/ring.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/ring.glb",
       "catalogIds": [
         "srd_5_2_1:ring-of-protection"
       ],
@@ -1571,7 +1571,7 @@
         "partband",
         "partstone"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/ring.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/ring.glb",
       "catalogIds": [
         "srd_5_2_1:ring-of-fire-resistance"
       ],
@@ -1587,12 +1587,12 @@
       "parts": [
         "grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/arcane-crystal.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/arcane-crystal.glb",
       "catalogIds": [
         "srd_5_2_1:arcane-focus-crystal"
       ],
-      "bytes": 17028,
-      "sha256": "4cd60a2f38dd5e4e0d47a41ce9ae8ea55e0fdc0fd7e5aa44ef04fed2be17f63b"
+      "bytes": 24092,
+      "sha256": "a7b33e0f1dbff6b413578fea1e014e307732dbe4c5d313e49bc78b376cf1a2fc"
     },
     {
       "key": "arcane-orb",
@@ -1603,12 +1603,12 @@
       "parts": [
         "grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/arcane-orb.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/arcane-orb.glb",
       "catalogIds": [
         "srd_5_2_1:arcane-focus-orb"
       ],
-      "bytes": 20612,
-      "sha256": "77d7e524b9a6a3fc79e92a0bd48509a8178faae3506ceb585920a1fde7dba13c"
+      "bytes": 22844,
+      "sha256": "ceddd487afbaad49186875b402709e6d053d569554384ad0c83df1d164ea04f8"
     },
     {
       "key": "arcane-rod",
@@ -1619,12 +1619,12 @@
       "parts": [
         "grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/arcane-rod.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/arcane-rod.glb",
       "catalogIds": [
         "srd_5_2_1:arcane-focus-rod"
       ],
-      "bytes": 29032,
-      "sha256": "d3e88c986507cedd084855e1ba9edfacd2e080f40ab8bf65e45ae80599ea2f97"
+      "bytes": 32336,
+      "sha256": "49a16965a273f9d8455f70a3e3ca875a25e52787a1a4506d8c7662d47e73aa07"
     },
     {
       "key": "druidic-mistletoe",
@@ -1635,12 +1635,12 @@
       "parts": [
         "grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/druidic-mistletoe.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/druidic-mistletoe.glb",
       "catalogIds": [
         "srd_5_2_1:druidic-focus-mistletoe"
       ],
-      "bytes": 31836,
-      "sha256": "ccd79fb1e3111f929648a7ecf0f70dfe331769f831e2572520e5d99f672eea0c"
+      "bytes": 52256,
+      "sha256": "6dc396841a2336c6a1143e61b9c0eed90c2e65e7ebbec8017dc91289079b21bd"
     },
     {
       "key": "druidic-totem",
@@ -1651,12 +1651,12 @@
       "parts": [
         "grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/druidic-totem.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/druidic-totem.glb",
       "catalogIds": [
         "srd_5_2_1:druidic-focus-totem"
       ],
-      "bytes": 15648,
-      "sha256": "72f507507bbcc3be6aa9a5118080779f174d07699a3c384e6c93563ac99137be"
+      "bytes": 52212,
+      "sha256": "0f8a7d3f7bddfe66ac7d42fe6eeaed99e11002efcfbce13a6263ec23f123cab9"
     },
     {
       "key": "holy-amulet",
@@ -1667,12 +1667,12 @@
       "parts": [
         "partbrooch"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/holy-amulet.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/holy-amulet.glb",
       "catalogIds": [
         "srd_5_2_1:holy-symbol-amulet"
       ],
-      "bytes": 31732,
-      "sha256": "15f7cecf6bd46a74563192016104cccf16eafa7f5a73640d0d8c8f4305dc99c2"
+      "bytes": 38488,
+      "sha256": "e3ad96130e0b55b1c76562412c56aa59b4dbb6d2ce9ceaadc3ea85f0e3ccf7ec"
     },
     {
       "key": "holy-emblem",
@@ -1683,12 +1683,12 @@
       "parts": [
         "grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/holy-emblem.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/holy-emblem.glb",
       "catalogIds": [
         "srd_5_2_1:holy-symbol-emblem"
       ],
-      "bytes": 35000,
-      "sha256": "3e4460019fabf8a6928ad194739d2d4b26121c6826276864a0a0ad91ec768cc2"
+      "bytes": 34800,
+      "sha256": "358c40f34c508b714333e011e56a8949c421e76423ea6d4609c3ffef0a8c58f3"
     },
     {
       "key": "holy-reliquary",
@@ -1699,12 +1699,12 @@
       "parts": [
         "grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/holy-reliquary.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/holy-reliquary.glb",
       "catalogIds": [
         "srd_5_2_1:holy-symbol-reliquary"
       ],
-      "bytes": 33672,
-      "sha256": "139bcb42f9ba2816372ee4e0173936db476d858112396ed5dc4ab2ecfe5770c6"
+      "bytes": 37284,
+      "sha256": "12a30d3f859c9d3ced4f07d22ddaac9e55b980aa46e1bf3e8202e3ff622f332f"
     },
     {
       "key": "bagpipes",
@@ -1715,12 +1715,12 @@
       "parts": [
         "grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/bagpipes.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/bagpipes.glb",
       "catalogIds": [
         "srd_5_2_1:bagpipes"
       ],
-      "bytes": 17888,
-      "sha256": "1517b06e61220613adf5f00074311855cb3c122265494967a4dfed54a298cf17"
+      "bytes": 46304,
+      "sha256": "75f8076b962ad641bb49e50974522d674478cc250bb871837a4985929c696e2d"
     },
     {
       "key": "drum",
@@ -1731,12 +1731,12 @@
       "parts": [
         "grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/drum.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/drum.glb",
       "catalogIds": [
         "srd_5_2_1:drum"
       ],
-      "bytes": 20256,
-      "sha256": "1075a454a3a125500474cef30a332adaf3e04e7550567ad7dae4a8a2ca6c0b48"
+      "bytes": 64736,
+      "sha256": "e8851c24b90efe78a63bdfe8ab36cea98b3d42f05f5a0846be074bb1452419b5"
     },
     {
       "key": "dulcimer",
@@ -1747,12 +1747,12 @@
       "parts": [
         "grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/dulcimer.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/dulcimer.glb",
       "catalogIds": [
         "srd_5_2_1:dulcimer"
       ],
-      "bytes": 13248,
-      "sha256": "aadcf47765f42fd760d1b3b3d92d7e0ad54a8d79800f864119ccec75e5845945"
+      "bytes": 34992,
+      "sha256": "367eeda414a9655688a4e60c78eae897f76ee07f60bfabc292f01f6666355371"
     },
     {
       "key": "flute",
@@ -1763,12 +1763,12 @@
       "parts": [
         "grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/flute.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/flute.glb",
       "catalogIds": [
         "srd_5_2_1:flute"
       ],
-      "bytes": 32072,
-      "sha256": "2e40b450ae7df359b3517406695bbc1f19ae51d23c5c111027d1ecec223aff51"
+      "bytes": 46796,
+      "sha256": "75c4b997333590945cebdee6c3d805d9edb0eaba822dae23cadd9c4f23e56b8b"
     },
     {
       "key": "lute",
@@ -1779,12 +1779,12 @@
       "parts": [
         "grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/lute.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/lute.glb",
       "catalogIds": [
         "srd_5_2_1:lute"
       ],
-      "bytes": 20408,
-      "sha256": "bafa6522feeff18e483a839cd20e2a7d7c3e870980de1fa01b5aae940847ff42"
+      "bytes": 76592,
+      "sha256": "e7625cdee594a8ed9a0430a31105fad4c5ed441eae417fc6690031fd57aece37"
     },
     {
       "key": "lyre",
@@ -1795,12 +1795,12 @@
       "parts": [
         "grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/lyre.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/lyre.glb",
       "catalogIds": [
         "srd_5_2_1:lyre"
       ],
-      "bytes": 25160,
-      "sha256": "507a4b7c4b9822b42db33d5f77fb16ff07fdf27788469f21cacb20e789ef67ce"
+      "bytes": 44720,
+      "sha256": "5e6bd1271ed261b6b7aa09d633d22f5e585f092c278317612d7fd3da005491f6"
     },
     {
       "key": "horn",
@@ -1811,12 +1811,12 @@
       "parts": [
         "grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/horn.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/horn.glb",
       "catalogIds": [
         "srd_5_2_1:horn"
       ],
-      "bytes": 23328,
-      "sha256": "d30ed74496e9882d0ceb45f1b378460463e3ed664bc36d1944ce98630ed1880d"
+      "bytes": 41472,
+      "sha256": "fcd3962bfb4c424b0c0da982b42478d3f8ecfe93de0d56ad0d9285507285f613"
     },
     {
       "key": "pan-flute",
@@ -1827,12 +1827,12 @@
       "parts": [
         "grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/pan-flute.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/pan-flute.glb",
       "catalogIds": [
         "srd_5_2_1:pan-flute"
       ],
-      "bytes": 22412,
-      "sha256": "750995d111011d51d36ef1c19815e46366732bcd7821abbeb91d439f966ed7b2"
+      "bytes": 44392,
+      "sha256": "52b9e2b2d014feebac3647d57fb4eebf623152313f5a7e81bbb612ccdd3727eb"
     },
     {
       "key": "shawm",
@@ -1843,12 +1843,12 @@
       "parts": [
         "grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/shawm.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/shawm.glb",
       "catalogIds": [
         "srd_5_2_1:shawm"
       ],
-      "bytes": 24676,
-      "sha256": "d561648f71576401c579481cc779fa7073d4f13cc99894cd9b9a9cf9abd9237d"
+      "bytes": 59812,
+      "sha256": "32e32537fc4e5ecebe6079f4cfb7debf73dde12075d666f9bc8b99d5cb03b988"
     },
     {
       "key": "viol",
@@ -1859,18 +1859,18 @@
       "parts": [
         "grip"
       ],
-      "url": "/assets/models/equipment/equipment-502ed32043691b15f9ad1258/viol.glb",
+      "url": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/viol.glb",
       "catalogIds": [
         "srd_5_2_1:viol"
       ],
-      "bytes": 20408,
-      "sha256": "cede53eb1b4feba740f3b053331591d2ea2fd7932e14e7137fdb93fb2dc73a0e"
+      "bytes": 80856,
+      "sha256": "03472a12912f4b1c9f08cf754fd34b4df510a26cedac97d588f76610a7aea8d7"
     }
   ],
   "release": {
     "schema": "equipment-release/v1",
-    "id": "equipment-502ed32043691b15f9ad1258",
-    "fingerprint": "502ed32043691b15f9ad1258ca79be72296dbbe33d9238a3389cd06db9524d2a",
+    "id": "equipment-47136fc73d1d0998ec66800f",
+    "fingerprint": "47136fc73d1d0998ec66800fff8a3bd336630b5850190b700637ed99027c29a8",
     "files": [
       {
         "path": "club.glb",
@@ -2164,93 +2164,93 @@
       },
       {
         "path": "arcane-crystal.glb",
-        "bytes": 17028,
-        "sha256": "4cd60a2f38dd5e4e0d47a41ce9ae8ea55e0fdc0fd7e5aa44ef04fed2be17f63b"
+        "bytes": 24092,
+        "sha256": "a7b33e0f1dbff6b413578fea1e014e307732dbe4c5d313e49bc78b376cf1a2fc"
       },
       {
         "path": "arcane-orb.glb",
-        "bytes": 20612,
-        "sha256": "77d7e524b9a6a3fc79e92a0bd48509a8178faae3506ceb585920a1fde7dba13c"
+        "bytes": 22844,
+        "sha256": "ceddd487afbaad49186875b402709e6d053d569554384ad0c83df1d164ea04f8"
       },
       {
         "path": "arcane-rod.glb",
-        "bytes": 29032,
-        "sha256": "d3e88c986507cedd084855e1ba9edfacd2e080f40ab8bf65e45ae80599ea2f97"
+        "bytes": 32336,
+        "sha256": "49a16965a273f9d8455f70a3e3ca875a25e52787a1a4506d8c7662d47e73aa07"
       },
       {
         "path": "druidic-mistletoe.glb",
-        "bytes": 31836,
-        "sha256": "ccd79fb1e3111f929648a7ecf0f70dfe331769f831e2572520e5d99f672eea0c"
+        "bytes": 52256,
+        "sha256": "6dc396841a2336c6a1143e61b9c0eed90c2e65e7ebbec8017dc91289079b21bd"
       },
       {
         "path": "druidic-totem.glb",
-        "bytes": 15648,
-        "sha256": "72f507507bbcc3be6aa9a5118080779f174d07699a3c384e6c93563ac99137be"
+        "bytes": 52212,
+        "sha256": "0f8a7d3f7bddfe66ac7d42fe6eeaed99e11002efcfbce13a6263ec23f123cab9"
       },
       {
         "path": "holy-amulet.glb",
-        "bytes": 31732,
-        "sha256": "15f7cecf6bd46a74563192016104cccf16eafa7f5a73640d0d8c8f4305dc99c2"
+        "bytes": 38488,
+        "sha256": "e3ad96130e0b55b1c76562412c56aa59b4dbb6d2ce9ceaadc3ea85f0e3ccf7ec"
       },
       {
         "path": "holy-emblem.glb",
-        "bytes": 35000,
-        "sha256": "3e4460019fabf8a6928ad194739d2d4b26121c6826276864a0a0ad91ec768cc2"
+        "bytes": 34800,
+        "sha256": "358c40f34c508b714333e011e56a8949c421e76423ea6d4609c3ffef0a8c58f3"
       },
       {
         "path": "holy-reliquary.glb",
-        "bytes": 33672,
-        "sha256": "139bcb42f9ba2816372ee4e0173936db476d858112396ed5dc4ab2ecfe5770c6"
+        "bytes": 37284,
+        "sha256": "12a30d3f859c9d3ced4f07d22ddaac9e55b980aa46e1bf3e8202e3ff622f332f"
       },
       {
         "path": "bagpipes.glb",
-        "bytes": 17888,
-        "sha256": "1517b06e61220613adf5f00074311855cb3c122265494967a4dfed54a298cf17"
+        "bytes": 46304,
+        "sha256": "75f8076b962ad641bb49e50974522d674478cc250bb871837a4985929c696e2d"
       },
       {
         "path": "drum.glb",
-        "bytes": 20256,
-        "sha256": "1075a454a3a125500474cef30a332adaf3e04e7550567ad7dae4a8a2ca6c0b48"
+        "bytes": 64736,
+        "sha256": "e8851c24b90efe78a63bdfe8ab36cea98b3d42f05f5a0846be074bb1452419b5"
       },
       {
         "path": "dulcimer.glb",
-        "bytes": 13248,
-        "sha256": "aadcf47765f42fd760d1b3b3d92d7e0ad54a8d79800f864119ccec75e5845945"
+        "bytes": 34992,
+        "sha256": "367eeda414a9655688a4e60c78eae897f76ee07f60bfabc292f01f6666355371"
       },
       {
         "path": "flute.glb",
-        "bytes": 32072,
-        "sha256": "2e40b450ae7df359b3517406695bbc1f19ae51d23c5c111027d1ecec223aff51"
+        "bytes": 46796,
+        "sha256": "75c4b997333590945cebdee6c3d805d9edb0eaba822dae23cadd9c4f23e56b8b"
       },
       {
         "path": "lute.glb",
-        "bytes": 20408,
-        "sha256": "bafa6522feeff18e483a839cd20e2a7d7c3e870980de1fa01b5aae940847ff42"
+        "bytes": 76592,
+        "sha256": "e7625cdee594a8ed9a0430a31105fad4c5ed441eae417fc6690031fd57aece37"
       },
       {
         "path": "lyre.glb",
-        "bytes": 25160,
-        "sha256": "507a4b7c4b9822b42db33d5f77fb16ff07fdf27788469f21cacb20e789ef67ce"
+        "bytes": 44720,
+        "sha256": "5e6bd1271ed261b6b7aa09d633d22f5e585f092c278317612d7fd3da005491f6"
       },
       {
         "path": "horn.glb",
-        "bytes": 23328,
-        "sha256": "d30ed74496e9882d0ceb45f1b378460463e3ed664bc36d1944ce98630ed1880d"
+        "bytes": 41472,
+        "sha256": "fcd3962bfb4c424b0c0da982b42478d3f8ecfe93de0d56ad0d9285507285f613"
       },
       {
         "path": "pan-flute.glb",
-        "bytes": 22412,
-        "sha256": "750995d111011d51d36ef1c19815e46366732bcd7821abbeb91d439f966ed7b2"
+        "bytes": 44392,
+        "sha256": "52b9e2b2d014feebac3647d57fb4eebf623152313f5a7e81bbb612ccdd3727eb"
       },
       {
         "path": "shawm.glb",
-        "bytes": 24676,
-        "sha256": "d561648f71576401c579481cc779fa7073d4f13cc99894cd9b9a9cf9abd9237d"
+        "bytes": 59812,
+        "sha256": "32e32537fc4e5ecebe6079f4cfb7debf73dde12075d666f9bc8b99d5cb03b988"
       },
       {
         "path": "viol.glb",
-        "bytes": 20408,
-        "sha256": "cede53eb1b4feba740f3b053331591d2ea2fd7932e14e7137fdb93fb2dc73a0e"
+        "bytes": 80856,
+        "sha256": "03472a12912f4b1c9f08cf754fd34b4df510a26cedac97d588f76610a7aea8d7"
       }
     ]
   }

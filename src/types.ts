@@ -749,6 +749,8 @@ export type ItemUseOptions = {
 export type InventoryItem = {
   id: string
   catalog_id?: string
+  spellcasting_focus?: string[]
+  focus_mode?: 'held' | 'worn'
   base_price_cp?: number
   sellable?: boolean
   quest_item?: boolean
