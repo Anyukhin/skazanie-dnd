@@ -17,6 +17,7 @@ use sk_tactical::tactical_map::{self as tm, CellPatch, EdgePatch, Overlays, Room
 
 use super::cave::{area_limits, outline_impassable_cells, safe_side, LayoutOptions};
 use super::open::asset_prop;
+use super::dress::Dresser;
 use super::{random_for, shuffled, Result, DIRS};
 
 type Cell = (i64, i64);
@@ -193,22 +194,31 @@ pub(super) fn build_ruins(options: &LayoutOptions<'_>, climate: &str, scene_text
     let seed = options.seed;
     let mut random = random_for(&format!("masonry:{seed}"));
     let mut roll = |limit: i64| (random() * limit as f64).floor() as i64;
-    let court = Footprint {
+    // Остов стоит, где стоял, а стена двора отнесена к краю карты: между
+    // ними — двор с колодцем, стоянкой и завалами, а не узкий обход.
+    let inner = Footprint {
         left: width / 5 + roll(2),
         right: width - width / 6 - 1 - roll(2),
         top: height / 7 + roll(2),
         bottom: height - height / 7 - 2 - roll(2),
         chamfer: 1 + roll(2),
     };
+    let court = Footprint {
+        left: (inner.left - 3).max(2),
+        right: (inner.right + 2).min(width - 4),
+        top: (inner.top - 2).max(2),
+        bottom: (inner.bottom + 2).min(height - 4),
+        chamfer: inner.chamfer,
+    };
     let entry_y = height / 2 - 1 + roll(3);
     // Остов: зал поперёк двора на линии ворот, помещения к северу и югу от него.
     let hall_top = entry_y - 3;
     let hall_bottom = entry_y + 1;
     let keep = Rect {
-        left: court.left + 3 + roll(2),
-        right: court.right - 2,
-        top: (court.top + 2).max(hall_top - 5),
-        bottom: (court.bottom - 3).min(hall_bottom + 5),
+        left: inner.left + 3 + roll(2),
+        right: inner.right - 2,
+        top: (inner.top + 2).max(hall_top - 4),
+        bottom: (inner.bottom - 3).min(hall_bottom + 4),
     };
     let flank_x = court.left + 1 + roll(2);
     let flank_breach = 1 + roll(2);
@@ -221,6 +231,24 @@ pub(super) fn build_ruins(options: &LayoutOptions<'_>, climate: &str, scene_text
     let split_north = roll(3) - 1;
     let split_south = roll(3) - 1;
     let gate_side = if roll(2) == 0 { -1 } else { 1 };
+    // Ещё по пролому в каждой стене двора: кольцо кладки рвётся на участки.
+    // Середина пролома — вдали от углов и от прежних проломов и ворот.
+    let gap_at = |start: i64, end: i64, avoid: i64, pick: i64| -> i64 {
+        let span = (end - start + 1).max(1);
+        let mut t = start + pick % span;
+        if (t - avoid).abs() <= 3 {
+            t = if avoid - 4 >= start { avoid - 4 } else { (avoid + 4).min(end) };
+        }
+        t
+    };
+    let gaps = [
+        ("north-gap", gap_at(court.left + 4, court.right - 4, flank_x, roll(64))),
+        ("south-gap", gap_at(court.left + 4, court.right - 4, rear_x, roll(64))),
+        ("west-gap", gap_at(court.top + 3, court.bottom - 3, entry_y, roll(64))),
+        ("east-gap", gap_at(court.top + 3, court.bottom - 3, far_y, roll(64))),
+    ];
+    // Тропа от ворот к залу делает изгиб посреди двора.
+    let bend = |x: i64| if x >= court.left + 2 && x <= keep.left - 2 { gate_side } else { 0 };
     let map_y = |y: i64| if mirror { height - 1 - y } else { y };
     let ground = |x: i64, y: i64| {
         if keep.contains((x, y)) {
@@ -234,7 +262,7 @@ pub(super) fn build_ruins(options: &LayoutOptions<'_>, climate: &str, scene_text
     // Западная тропа ведёт через ворота к залу, боковая — к северному
     // пролому, восточная — к задней двери остова.
     let approach = |x: i64, y: i64| {
-        ((y - entry_y).abs() <= 1 && x < keep.left)
+        ((y - entry_y - bend(x)).abs() <= 1 && x < keep.left)
             || ((x - flank_x).abs() <= 1 && y <= court.top + 1)
             || ((y - far_y).abs() <= 1 && x > keep.right)
     };
@@ -303,9 +331,10 @@ pub(super) fn build_ruins(options: &LayoutOptions<'_>, climate: &str, scene_text
             let path = approach(x, y);
             let variant = tm::floor_variant_at(seed, x, y, tm::FLOOR_VARIANTS);
             let near_keep = local == Ground::Court && (-1..=1).any(|dy: i64| (-1..=1).any(|dx: i64| ground(x + dx, y + dy) == Ground::Keep));
-            let worn_paving = near_keep && variant != 0 && overgrowth(x, y) < 0.62;
+            // Мощёный плац пятнами: у остова и по двору, где не проросло.
+            let worn_paving = (near_keep && variant != 0 && overgrowth(x, y) < 0.62) || (local == Ground::Court && overgrowth(x, y) < 0.34);
             let bare = overgrowth(x, y) > 0.64;
-            let centre = (y - entry_y).abs() == 0 && x < keep.left || (x - flank_x).abs() == 0 && y <= court.top + 1 || (y - far_y).abs() == 0 && x > keep.right;
+            let centre = y - entry_y - bend(x) == 0 && x < keep.left || (x - flank_x).abs() == 0 && y <= court.top + 1 || (y - far_y).abs() == 0 && x > keep.right;
             let trodden = centre || overgrowth(x, y) < 0.5;
             let (zone, material) = if path {
                 ("path", if trodden { "earth" } else { terrain })
@@ -447,6 +476,17 @@ pub(super) fn build_ruins(options: &LayoutOptions<'_>, climate: &str, scene_text
         }
         if field(0, 1) && (x - rear_x).abs() <= 1 {
             return Some("south");
+        }
+        for (side, t) in gaps {
+            let hit = match side {
+                "north-gap" => field(0, -1) && (x == t || x == t + 1),
+                "south-gap" => field(0, 1) && (x == t || x == t + 1),
+                "west-gap" => field(-1, 0) && (y == t || y == t + 1),
+                _ => field(1, 0) && (y == t || y == t + 1),
+            };
+            if hit {
+                return Some(side);
+            }
         }
         None
     };
@@ -591,7 +631,7 @@ pub(super) fn build_ruins(options: &LayoutOptions<'_>, climate: &str, scene_text
     let lane = |x: i64, y: i64| y == entry_y && x <= keep.right;
     let open = |x: i64, y: i64| x > 0 && y > 0 && x < width - 1 && y < height - 1 && !approach(x, y) && !solid.contains(&(x, y)) && !turret.contains(&(x, y)) && !lane(x, y);
     let mut big: HashSet<&'static str> = HashSet::new();
-    for side in ["north", "east", "south"] {
+    for side in ["north", "east", "south", "north-gap", "south-gap", "west-gap", "east-gap"] {
         let Some(cells) = breaches.get(side) else { continue };
         let count = cells.len() as f64;
         let (cx, cy) = cells.iter().fold((0.0, 0.0), |(sx, sy), &(x, y)| (sx + x as f64 / count, sy + y as f64 / count));
@@ -904,6 +944,7 @@ pub(super) fn build_ruins(options: &LayoutOptions<'_>, climate: &str, scene_text
         room_labels.push(RoomLabel { zone_id: "ruin-turret".into(), label: "Башня".into() });
     }
     map.overlays = Overlays { compass: true, scale_bar: true, room_labels };
+    dress_court(&mut map, seed)?;
 
     let vegetation: &[&str] = match climate {
         "arid" => &["dead_scrub", "cactus_cluster", "tree_dead"],
@@ -918,4 +959,113 @@ pub(super) fn build_ruins(options: &LayoutOptions<'_>, climate: &str, scene_text
     }
     ensure_prop_access(&mut map);
     Ok(map)
+}
+
+/// Двор по смыслу: колодец, поваленная статуя с обломком колонны, остатки
+/// рухнувшего навеса у глухой стены (разбитая телега, колесо, доски, сено),
+/// молодые деревья и кусты сквозь мощение, вещи у кострища. Тропы с
+/// обочиной свободны; досягаемость держит `Dresser`.
+fn dress_court(map: &mut TacticalMap, seed: &str) -> Result<()> {
+    let mut random = random_for(&format!("ruins-court:{seed}"));
+    let mut dresser = Dresser::outdoors(map, "ruins-court");
+    let court: Vec<Cell> = tm::cells(map).filter(|cell| cell.passable && cell.zone == "square").map(|cell| (cell.x, cell.y)).collect();
+    let court_set: HashSet<Cell> = court.iter().copied().collect();
+    let path: Vec<Cell> = tm::cells(map).filter(|cell| cell.zone == "path").map(|cell| (cell.x, cell.y)).collect();
+    dresser.reserve(court.iter().copied().filter(|&(x, y)| path.iter().any(|&(px, py)| (px - x).abs().max((py - y).abs()) <= 1)));
+    let walls_of = |map: &TacticalMap, (x, y): Cell| -> Vec<Cell> {
+        DIRS.iter().copied().filter(|(dx, dy)| tm::cell_at(map, x + dx, y + dy).is_some_and(|cell| cell.zone == RUIN_WALL)).collect()
+    };
+    let spots = shuffled(&court, &mut random);
+    let apart = |a: Cell, b: Cell, distance: i64| (a.0 - b.0).abs().max((a.1 - b.1).abs()) >= distance;
+    let mut features: Vec<Cell> = Vec::new();
+    // Колодец посреди двора, не у стены.
+    for &(x, y) in &spots {
+        let block = [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)];
+        if block.iter().all(|cell| court_set.contains(cell) && walls_of(map, *cell).is_empty()) && dresser.put(map, "well", (x, y), 0.0, 1.0, None)? {
+            features.push((x, y));
+            break;
+        }
+    }
+    // Поваленная статуя, рядом обломок колонны и щебень.
+    for &(x, y) in &spots {
+        if !features.iter().all(|&other| apart(other, (x, y), 5)) || !walls_of(map, (x, y)).is_empty() {
+            continue;
+        }
+        if dresser.put(map, "statue", (x, y), (random() * 4.0).floor() * 90.0, 1.0, Some("toppled"))? {
+            for (dx, dy) in [(1, 1), (-1, 1), (1, -1), (-1, -1)] {
+                if dresser.put(map, "pillar", (x + dx, y + dy), 0.0, 0.55, Some("broken"))? {
+                    break;
+                }
+            }
+            for (dx, dy) in DIRS {
+                if dresser.scatter(map, "rubble_heap", (x + dx, y + dy), (0.5, 0.5), (random() * 8.0).floor() * 45.0, 0.9)? {
+                    break;
+                }
+            }
+            features.push((x, y));
+            break;
+        }
+    }
+    // Рухнувший навес у глухой стены: телега, колесо, доски, сено вдоль кладки.
+    'shed: for &(x, y) in &spots {
+        let walls = walls_of(map, (x, y));
+        let Some(&side) = walls.first() else { continue };
+        if walls.len() > 1 || !features.iter().all(|&other| apart(other, (x, y), 4)) {
+            continue;
+        }
+        let along = (side.1.abs(), side.0.abs());
+        let rotation = if along.0 != 0 { 0.0 } else { 90.0 };
+        let line: Vec<Cell> = (0..6).map(|step| (x + along.0 * step, y + along.1 * step)).collect();
+        if !line.iter().all(|cell| court_set.contains(cell) && walls_of(map, *cell).contains(&side)) {
+            continue;
+        }
+        if !dresser.put(map, "cart", line[0], rotation, 1.0, Some("broken"))? {
+            continue;
+        }
+        dresser.put(map, "wagon_wheel", line[2], (random() * 4.0).floor() * 90.0, 1.0, Some("broken"))?;
+        dresser.put(map, "lumber_pile", line[3], rotation, 0.9, Some("broken"))?;
+        let front = (line[4].0 - side.0, line[4].1 - side.1);
+        dresser.put(map, "hay_bales", front, rotation, 0.9, None)?;
+        features.push((x, y));
+        break 'shed;
+    }
+    // Молодые деревья и кусты сквозь мощение, порознь.
+    let mut green: Vec<Cell> = Vec::new();
+    for &(x, y) in &spots {
+        if green.len() >= 7 {
+            break;
+        }
+        if !green.iter().chain(features.iter()).all(|&other| apart(other, (x, y), 3)) {
+            continue;
+        }
+        let asset = match green.len() % 4 {
+            0 => "tree_birch",
+            1 => "bush",
+            2 => "tree_dead",
+            _ => "bush",
+        };
+        if dresser.put(map, asset, (x, y), (random() * 4.0).floor() * 90.0, 0.7 + random() * 0.25, None)? {
+            for (dx, dy) in DIRS {
+                if dresser.scatter(map, "fern", (x + dx, y + dy), (0.3 + random() * 0.4, 0.3 + random() * 0.4), (random() * 8.0).floor() * 45.0, 0.9)? {
+                    break;
+                }
+            }
+            green.push((x, y));
+        }
+    }
+    // Вещи у кострища: мешок и котелок.
+    let fire = map.props.iter().find(|prop| prop.asset_id == "campfire").map(|prop| (prop.x.floor() as i64, prop.y.floor() as i64));
+    if let Some((fx, fy)) = fire {
+        let mut placed = 0;
+        for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1)] {
+            if placed >= 2 {
+                break;
+            }
+            let asset = if placed == 0 { "sack" } else { "pot" };
+            if dresser.put(map, asset, (fx + dx, fy + dy), (random() * 4.0).floor() * 90.0, 0.9, None)? {
+                placed += 1;
+            }
+        }
+    }
+    Ok(())
 }

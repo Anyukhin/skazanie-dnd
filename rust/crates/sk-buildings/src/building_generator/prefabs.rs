@@ -61,6 +61,7 @@ pub(crate) fn prefab_role(design: &Design, zone_id: &str) -> Option<&'static str
         "bedroom" => "bedroom",
         "guest" => "guest",
         "servants" => "servants",
+        "dormitory" => "dormitory",
         "kitchen" => "kitchen",
         "store" => "store",
         "armory" => "armory",

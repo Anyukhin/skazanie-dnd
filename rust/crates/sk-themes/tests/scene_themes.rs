@@ -191,8 +191,15 @@ fn settlement_has_distinct_buildings_doors_and_a_continuous_main_street() {
         assert!(street.iter().any(|(x, _)| *x == map.width - 1), "{seed}: главная улица не пересекает карту");
     }
     let built = scene(json!({ "location": "Деревня Заречье", "seed": "village-props", "width": 28, "height": 24 }));
-    for asset in ["well", "cart"] {
+    for asset in ["well", "cart", "notice_board"] {
         assert!(assets(&built).contains(asset), "в поселении нет {asset}");
+    }
+    let yard: Vec<_> = built.props.iter().filter(|prop| prop.id.starts_with("yard-")).collect();
+    assert!(!yard.is_empty(), "у домов нет хозяйственных дворов");
+    for prop in yard {
+        for cell in &prop.footprint {
+            assert_eq!(tm::cell_at(&built, cell.x, cell.y).unwrap().zone, "common", "{} занял улицу или дом", prop.id);
+        }
     }
     assert!(count(&built, "cart") <= 2 && count(&built, "wagon_wheel") <= 2 && count(&built, "well") == 1 && count(&built, "campfire") <= 1);
     let market = scene(json!({ "location": "Деревня Заречье", "seed": "village-props", "width": 28, "height": 24, "design": { "topology": "market" } }));
@@ -332,7 +339,8 @@ fn every_theme_builds_a_valid_connected_map() {
     for theme in SCENE_THEMES.iter() {
         let built = build_themed_scene(&json!({ "location": theme.label, "seed": format!("build-{}", theme.id), "width": 28, "height": 28 })).expect("сцена");
         assert_eq!(built.theme, theme.id);
-        assert!(tm::validate_tactical_map(&built.map).errors.is_empty(), "{}: карта не прошла валидацию", theme.id);
+        let errors = tm::validate_tactical_map(&built.map).errors;
+        assert!(errors.is_empty(), "{}: карта не прошла валидацию: {errors:?}", theme.id);
         assert!(built.warnings.is_empty(), "{}: предупреждения {:?}", theme.id, built.warnings);
         assert!(reach(&built.map).len() > 20, "{}: от точки появления достижимо мало клеток", theme.id);
         assert!(built.map.props.len() > 5, "{}: предметов всего {}", theme.id, built.map.props.len());

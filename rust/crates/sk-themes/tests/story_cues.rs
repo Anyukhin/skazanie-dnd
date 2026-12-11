@@ -88,6 +88,35 @@ fn local_camp_description_places_camp_props() {
 }
 
 #[test]
+fn woodland_defaults_respect_a_dry_site_and_absent_camp() {
+    let forest = |location: &str, description: &str, seed: &str| {
+        build_themed_scene(&json!({
+            "themeId": "forest", "location": location, "theme": "лес", "description": description,
+            "seed": seed, "width": 26, "height": 26,
+        })).expect("лесная карта").map
+    };
+    for seed in ["s1", "s2", "s3"] {
+        for (location, description) in [
+            ("Сухой овраг", "Здесь нет моста и лагеря, только сухие камни."),
+            ("Лесная опушка", "Здесь нет ручья и лагеря."),
+            ("Сухой лес", "Лагеря нет."),
+        ] {
+            let map = forest(location, description, seed);
+            assert!(!tm::cells(&map).any(|cell| cell.surface == "water" || cell.zone == "crossing"), "{location}, {seed}: появилась вода");
+            if location == "Сухой овраг" {
+                assert!(count(&map, "rock_small") > 0, "{seed}: в овраге нет камней");
+            }
+            for asset in ["scout_tent", "bedroll_cluster"] {
+                assert_eq!(count(&map, asset), 0, "{location}, {seed}: появился лагерь");
+            }
+        }
+        let stream = forest("Лесная опушка", "Здесь протекает ручей. Моста нет.", seed);
+        assert!(labels(&stream).contains(&"Ручей"));
+        assert!(labels(&stream).contains(&"Брод"));
+    }
+}
+
+#[test]
 fn named_forest_has_its_spruce_birch_and_oak_groves() {
     for seed in ["s1", "s2", "s3", "s7", "s13"] {
         let map = build_themed_scene(&json!({

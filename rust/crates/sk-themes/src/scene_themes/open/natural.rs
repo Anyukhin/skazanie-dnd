@@ -4,6 +4,8 @@ use super::{asset_prop, decal_prop, near_party_entrance, prop_cells, random_for,
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashSet};
 
+use super::super::dress::Dresser;
+
 pub(super) struct WaterfrontOptions<'a> {
     pub seed: &'a str,
     pub theme: &'a Value,
@@ -175,8 +177,10 @@ pub(crate) fn dress_natural_ground(map: &mut TacticalMap, layout: &OpenLayout, s
             _ => {}
         }
     }
+    // Упомянутые в описании камни встречаются и вдали от берега.
+    let rock = if theme["rockyGround"] == true { "rock_small" } else { "mossy_rock" };
     let mut woodland_groups: [&[&str]; 3] = [
-        &["tree_spruce", "tree_spruce", "tree_spruce", "fern", "leaf_litter", "mossy_rock"],
+        &["tree_spruce", "tree_spruce", "tree_spruce", "fern", "leaf_litter", rock],
         &["tree_birch", "tree_birch", "tree_birch", "bush", "clover_patch", "fern"],
         &["tree_oak", "tree_oak", "fallen_log", "bush", "leaf_litter", "fern"],
     ];
@@ -199,12 +203,12 @@ pub(crate) fn dress_natural_ground(map: &mut TacticalMap, layout: &OpenLayout, s
     } else if wetland {
         &[&["reed_cluster", "reeds", "fern", "peat_mound"], &["mangrove_roots", "reeds", "river_rocks"]]
     } else {
-        &[&["reed_cluster", "reeds", "grass_tuft", "river_rocks"], &["tree_birch", "mossy_rock", "fern", "river_rocks"]]
+        &[&["reed_cluster", "reeds", "flowers", "river_rocks"], &["tree_birch", "mossy_rock", "fern", "flowers"]]
     };
     let mut occupied = prop_cells(map).0;
     let mut anchors = Vec::<Cell>::new();
     let size = (map.width * map.height / 175).clamp(2, 15);
-    let land_count = (size + i64::from(forest) + match density { "dense" => 2, "sparse" => -1, _ => 0 }).max(2).max(named_trees.len() as i64);
+    let land_count = (size + if woodland { 3 } else { i64::from(forest) } + match density { "dense" => 2, "sparse" => -1, _ => 0 }).max(2).max(named_trees.len() as i64);
     let clear_edge = |map: &TacticalMap, x, y, nx, ny| {
         tm::edge_between(map, x, y, nx, ny).ok().flatten().is_none_or(|edge| !matches!(edge.kind, EdgeKind::Wall | EdgeKind::Window | EdgeKind::Door))
     };
@@ -363,6 +367,14 @@ pub(crate) fn place_woodland_feature(map: &mut TacticalMap, layout: &OpenLayout,
             put(map, &mut occupied, "bedroll_cluster", fire, 1.6, None)?;
             put(map, &mut occupied, "fallen_log", fire, 1.8, None)?;
             put(map, &mut occupied, if random() < 0.5 { "woodpile" } else { "firewood_stack" }, fire, 3.2, None)?;
+            // Хозяйство стоянки: котелок у огня, вьюки у навеса, шкура на
+            // просушке, колода для колки дров и ящик припасов.
+            put(map, &mut occupied, "cauldron", fire, 1.1, None)?;
+            put(map, &mut occupied, "sack", fire, 2.7, None)?;
+            put(map, &mut occupied, "sack", fire, 2.9, None)?;
+            put(map, &mut occupied, if random() < 0.5 { "hide_rug" } else { "wolf_pelt" }, fire, 2.4, None)?;
+            put(map, &mut occupied, "tree_stump", fire, 3.6, None)?;
+            put(map, &mut occupied, "crate", fire, 3.4, None)?;
         }
         _ => {
             // Святилище: камень с подношением или старый алтарный столб,
@@ -490,8 +502,248 @@ fn tree_ring(map: &mut TacticalMap, layout: &OpenLayout, seed: &str, named_trees
             continue;
         }
         let rotation = if w == h { rotation } else { (rotation / 180.0).floor() * 180.0 };
+        // У самого края кроны крупнее и смыкаются, как сплошная стена леса.
+        let scale = if depth.get(&(x, y)).copied().unwrap_or(3) <= 2 { (scale * 1.25).max(1.15).min(1.6) } else { scale };
         tm::add_prop(map, &asset_prop(&prop_id, asset, x as f64 + w as f64 / 2.0, y as f64 + h as f64 / 2.0, rotation, scale, &footprint))?;
         occupied.extend(footprint);
+    }
+    Ok(())
+}
+
+/// Лесная мелочь по смыслу: у тропы — укрытия группами (поваленный ствол с
+/// валуном и папоротником), у деревьев — пни, на отшибе — грибной круг,
+/// папоротник пятнами, у воды — цветы. Тропа, поляна и вход свободны.
+pub(crate) fn dress_woodland_floor(map: &mut TacticalMap, layout: &OpenLayout, seed: &str) -> MapResult<()> {
+    let mut random = random_for(&format!("woodland-floor:{seed}"));
+    let mut dresser = Dresser::outdoors(map, "woodland");
+    dresser.reserve(layout.road.iter().copied());
+    let entrance: Vec<Cell> = (0..map.height).flat_map(|y| (0..map.width).map(move |x| (x, y))).filter(|&(x, y)| near_party_entrance(map, Some(layout), x, y, 1)).collect();
+    dresser.reserve(entrance);
+    plant_groves(map, layout, &mut dresser, &mut random)?;
+    let zone_is =|map: &TacticalMap, (x, y): Cell, zone: &str| tm::cell_at(map, x, y).is_some_and(|cell| cell.passable && cell.zone == zone && cell.move_cost <= 1);
+    let field = |map: &TacticalMap, cell: Cell| zone_is(map, cell, "field");
+    let jitter = |random: &mut dyn FnMut() -> f64| (0.25 + random() * 0.5, 0.25 + random() * 0.5);
+    // Укрытия у тропы: через семь-девять клеток пути, по очереди с разных сторон.
+    let mut trail: Vec<Cell> = layout.road.iter().copied().filter(|&(x, y)| tm::cell_at(map, x, y).is_some_and(|cell| cell.zone == "path" || cell.zone == "field")).collect();
+    trail.sort();
+    let mut anchors: Vec<Cell> = Vec::new();
+    let mut side = if random() < 0.5 { 1 } else { -1 };
+    for &(x, y) in &trail {
+        if anchors.iter().any(|&(ax, ay)| (ax - x).abs() + (ay - y).abs() < 8) {
+            continue;
+        }
+        side = -side;
+        let horizontal = layout.road.contains(&(x + 1, y)) || layout.road.contains(&(x - 1, y));
+        let mut placed = false;
+        for reach in [2, 3] {
+            let (lx, ly) = if horizontal { (x, y + side * reach) } else { (x + side * reach, y) };
+            if !(field(map, (lx, ly)) && field(map, if horizontal { (lx + 1, ly) } else { (lx, ly + 1) })) {
+                continue;
+            }
+            let rotation = if horizontal { 0.0 } else { 90.0 };
+            if dresser.put(map, "fallen_log", (lx, ly), rotation, 0.95 + random() * 0.15, None)? {
+                let (bx, by) = if horizontal { (lx + 2, ly + side) } else { (lx + side, ly + 2) };
+                if field(map, (bx, by)) {
+                    dresser.put(map, if random() < 0.5 { "boulder" } else { "mossy_rock" }, (bx, by), (random() * 4.0).floor() * 90.0, 0.9 + random() * 0.3, None)?;
+                }
+                let (fx, fy) = if horizontal { (lx - 1, ly) } else { (lx, ly - 1) };
+                if field(map, (fx, fy)) {
+                    let offset = jitter(&mut random);
+                    dresser.scatter(map, "fern", (fx, fy), offset, (random() * 8.0).floor() * 45.0, 1.0)?;
+                }
+                placed = true;
+                break;
+            }
+        }
+        if placed {
+            anchors.push((x, y));
+        }
+        if anchors.len() >= 4 {
+            break;
+        }
+    }
+    let cells: Vec<Cell> = (0..map.height).flat_map(|y| (0..map.width).map(move |x| (x, y))).collect();
+    let far_from_trail = |cell: Cell, distance: i64| layout.road.iter().all(|&(rx, ry)| (rx - cell.0).abs().max((ry - cell.1).abs()) >= distance);
+    // Пни — у деревьев: здесь рубили.
+    let trees: Vec<Cell> = map.props.iter().filter(|prop| prop.asset_id.starts_with("tree_") && prop.blocks_move).map(|prop| (prop.x.floor() as i64, prop.y.floor() as i64)).collect();
+    let mut stumps = 0;
+    for &(tx, ty) in super::shuffled(&trees, &mut random).iter() {
+        if stumps >= 4 {
+            break;
+        }
+        for (dx, dy) in [(2, 1), (-2, 1), (1, -2), (-1, 2)] {
+            let cell = (tx + dx, ty + dy);
+            if field(map, cell) && dresser.put(map, "tree_stump", cell, (random() * 4.0).floor() * 90.0, 0.85 + random() * 0.3, None)? {
+                stumps += 1;
+                break;
+            }
+        }
+    }
+    // Грибной круг на отшибе.
+    let ring: [Cell; 5] = [(2, 0), (1, 2), (-2, 1), (-2, -1), (1, -2)];
+    let spots = super::shuffled(&cells.iter().copied().filter(|&cell| field(map, cell) && far_from_trail(cell, 4)).collect::<Vec<_>>(), &mut random);
+    for (cx, cy) in spots {
+        if !ring.iter().all(|(dx, dy)| field(map, (cx + dx, cy + dy)) && dresser.open(map, &Dresser::taken(map), (cx + dx, cy + dy))) {
+            continue;
+        }
+        for (dx, dy) in ring {
+            let offset = jitter(&mut random);
+            dresser.scatter(map, "mushroom_cluster", (cx + dx, cy + dy), offset, (random() * 8.0).floor() * 45.0, 0.8 + random() * 0.3)?;
+        }
+        dresser.scatter(map, "clover_patch", (cx, cy), (0.5, 0.5), 0.0, 1.1)?;
+        break;
+    }
+    // Папоротник пятнами по три-четыре штампа.
+    let patch: [(Cell, &str); 4] = [((0, 0), "fern"), ((1, 0), "forest_plant"), ((1, 1), "fern"), ((0, 1), "leaf_litter")];
+    let mut patches = 0;
+    let spots = super::shuffled(&cells.iter().copied().filter(|&cell| field(map, cell) && far_from_trail(cell, 2)).collect::<Vec<_>>(), &mut random);
+    for (cx, cy) in spots {
+        if patches >= 4 {
+            break;
+        }
+        let taken = Dresser::taken(map);
+        if !patch.iter().all(|((dx, dy), _)| field(map, (cx + dx, cy + dy)) && dresser.open(map, &taken, (cx + dx, cy + dy))) {
+            continue;
+        }
+        for ((dx, dy), asset) in patch {
+            let offset = jitter(&mut random);
+            dresser.scatter(map, asset, (cx + dx, cy + dy), offset, (random() * 8.0).floor() * 45.0, 0.9 + random() * 0.3)?;
+        }
+        patches += 1;
+    }
+    // Цветы у воды.
+    let mut shore: Vec<Cell> = cells.iter().copied().filter(|&cell| zone_is(map, cell, "shore")).collect();
+    shore = super::shuffled(&shore, &mut random);
+    let mut flowers = 0;
+    for cell in shore {
+        if flowers >= 6 {
+            break;
+        }
+        let offset = jitter(&mut random);
+        if dresser.scatter(map, "flowers", cell, offset, (random() * 8.0).floor() * 45.0, 0.9 + random() * 0.3)? {
+            flowers += 1;
+        }
+    }
+    // На полянах — трава и цветы: подальше от деревьев и тропы.
+    let trunks: Vec<Cell> = map.props.iter().filter(|prop| prop.asset_id.starts_with("tree_")).flat_map(|prop| prop.footprint.iter().map(|point| (point.x, point.y)).collect::<Vec<_>>()).collect();
+    let clearing = super::shuffled(
+        &cells.iter().copied().filter(|&cell| field(map, cell) && far_from_trail(cell, 2) && trunks.iter().all(|&(tx, ty)| (tx - cell.0).abs().max((ty - cell.1).abs()) >= 2)).collect::<Vec<_>>(),
+        &mut random,
+    );
+    let mut tufts = 0;
+    for cell in clearing {
+        if tufts >= 10 {
+            break;
+        }
+        let offset = jitter(&mut random);
+        if dresser.scatter(map, if tufts % 3 == 2 { "flowers" } else { "grass_tuft" }, cell, offset, (random() * 8.0).floor() * 45.0, 0.9 + random() * 0.3)? {
+            tufts += 1;
+        }
+    }
+    Ok(())
+}
+
+/// Доля суши под непроходимым: глухие клетки и вещи, мешающие шагу.
+fn blocked_share(map: &TacticalMap) -> f64 {
+    let blocked: HashSet<Cell> = map.props.iter().filter(|prop| prop.blocks_move && prop.mount.is_none()).flat_map(|prop| prop.footprint.iter().map(|point| (point.x, point.y))).collect();
+    let land: Vec<tm::TacticalCell> = tm::cells(map).filter(|cell| cell.surface != "water").collect();
+    let solid = land.iter().filter(|cell| !cell.passable || blocked.contains(&(cell.x, cell.y))).count();
+    solid as f64 / land.len().max(1) as f64
+}
+
+/// Рощи: деревья разных пород вплотную по четыре–восемь стволов, вытянутые
+/// полосой. Каждая встаёт посреди самого большого пустого луга, так что лес
+/// делится на поляны, а между рощами и у тропы остаются проходы. Внутри
+/// рощи — подлесок. Досягаемость держит `Dresser::put`.
+fn plant_groves(map: &mut TacticalMap, layout: &OpenLayout, dresser: &mut Dresser, random: &mut dyn FnMut() -> f64) -> MapResult<()> {
+    let near_road = |cell: Cell, distance: i64| layout.road.iter().any(|&(rx, ry)| (rx - cell.0).abs().max((ry - cell.1).abs()) <= distance);
+    let ground = |map: &TacticalMap, (x, y): Cell| {
+        x > 0 && y > 0 && x < map.width - 1 && y < map.height - 1 && tm::cell_at(map, x, y).is_some_and(|cell| cell.passable && cell.zone == "field" && cell.move_cost <= 1)
+    };
+    let palettes: [[&str; 4]; 3] = [["tree_oak", "tree_birch", "tree_spruce", "tree_birch"], ["tree_spruce", "tree_pine", "tree_birch", "tree_oak"], ["tree_pine", "tree_oak", "tree_birch", "tree_spruce"]];
+    let directions: [Cell; 4] = [(1, 0), (0, 1), (1, 1), (1, -1)];
+    for grove in 0..6 {
+        if blocked_share(map) >= 0.27 {
+            break;
+        }
+        // Расстояние до ближайшего препятствия, тропы, воды или края.
+        let taken = Dresser::taken(map);
+        let blocked: HashSet<Cell> = map.props.iter().filter(|prop| prop.blocks_move).flat_map(|prop| prop.footprint.iter().map(|point| (point.x, point.y))).collect();
+        let mut distance: std::collections::HashMap<Cell, i64> = std::collections::HashMap::new();
+        let mut queue = std::collections::VecDeque::new();
+        for y in 0..map.height {
+            for x in 0..map.width {
+                let free = ground(map, (x, y)) && !blocked.contains(&(x, y)) && !near_road((x, y), 1);
+                if !free {
+                    distance.insert((x, y), 0);
+                    queue.push_back((x, y));
+                }
+            }
+        }
+        while let Some((x, y)) = queue.pop_front() {
+            let next = distance[&(x, y)] + 1;
+            for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                let cell = (x + dx, y + dy);
+                if cell.0 >= 0 && cell.1 >= 0 && cell.0 < map.width && cell.1 < map.height && !distance.contains_key(&cell) {
+                    distance.insert(cell, next);
+                    queue.push_back(cell);
+                }
+            }
+        }
+        let mut roomy: Vec<(Cell, i64)> = distance.iter().filter(|(_, d)| **d >= 3).map(|(&cell, &d)| (cell, d)).collect();
+        roomy.sort();
+        let mut open: Vec<(i64, i64, Cell)> = roomy.into_iter().map(|(cell, d)| (-d, (random() * 1000.0) as i64, cell)).collect();
+        if open.is_empty() {
+            break;
+        }
+        open.sort();
+        let centre = open[0].2;
+        let (dx, dy) = directions[(random() * 4.0) as usize % 4];
+        let palette = palettes[grove % palettes.len()];
+        let length = 3 + (random() * 2.0) as i64;
+        let mut trunks: Vec<Cell> = Vec::new();
+        for step in 0..length {
+            let offset = step * 2 - length + 1;
+            let spot = (centre.0 + dx * offset, centre.1 + dy * offset);
+            let asset = palette[step as usize % palette.len()];
+            let scale = 1.15 + random() * 0.35;
+            let rotation = (random() * 4.0).floor() * 90.0;
+            if ground(map, spot) && dresser.put(map, asset, spot, rotation, scale, None)? {
+                trunks.push(spot);
+            } else if ground(map, spot) && dresser.put(map, "tree_birch", spot, rotation, scale, None)? {
+                trunks.push(spot);
+            }
+        }
+        if trunks.is_empty() {
+            continue;
+        }
+        // Берёзы и кусты по бокам полосы, подлесок между стволами.
+        let side = (-dy, dx);
+        for (index, &(tx, ty)) in trunks.iter().enumerate() {
+            let sign = if index % 2 == 0 { 1 } else { -1 };
+            for reach in [2, -1] {
+                let cell = (tx + side.0 * reach * sign, ty + side.1 * reach * sign);
+                if ground(map, cell) && !near_road(cell, 1) {
+                    let asset = if random() < 0.55 { "tree_birch" } else { "bush" };
+                    if dresser.put(map, asset, cell, 0.0, 1.0 + random() * 0.3, None)? {
+                        break;
+                    }
+                }
+            }
+        }
+        let around: Vec<Cell> = trunks.iter().flat_map(|&(tx, ty)| [(tx - 1, ty), (tx + 2, ty + 1), (tx, ty + 2), (tx + 1, ty - 1)]).collect();
+        for (index, &cell) in around.iter().enumerate() {
+            if !ground(map, cell) || taken.contains(&cell) {
+                continue;
+            }
+            let asset = match index % 4 {
+                0 => "fern",
+                1 => "forest_plant",
+                2 => "leaf_litter",
+                _ => "fern",
+            };
+            dresser.scatter(map, asset, cell, (0.3 + random() * 0.4, 0.3 + random() * 0.4), (random() * 8.0).floor() * 45.0, 0.9 + random() * 0.3)?;
+        }
     }
     Ok(())
 }

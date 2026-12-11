@@ -16,7 +16,7 @@ use super::cave::{arena_limits, area_limits, safe_side, theme_text, LayoutOption
 use super::{clamp, js_max, js_min, random_for, shuffled, Result, DIRS};
 
 mod natural;
-pub(crate) use natural::{dress_natural_ground, place_woodland_feature};
+pub(crate) use natural::{dress_natural_ground, dress_woodland_floor, place_woodland_feature};
 
 /// Шаг уровня рельефа открытой местности, в футах.
 pub const OPEN_TERRAIN_LEVEL_FEET: i64 = 5;
@@ -314,9 +314,12 @@ pub(crate) fn layout_open(theme: &Value, options: &LayoutOptions<'_>) -> Result<
         let width = if woodland_trail && !river || natural && !river && v8math::sin(x as f64 * 0.39 + phase) > 0.52 { 0 } else { 1 };
         // Лесная тропа в одну клетку не рвётся на ступеньках: шаг по высоте
         // между соседними столбцами заполняется, и тропа идёт сплошной лентой.
+        // Ступень заполняется с обеих сторон: на косом участке тропа не уже
+        // двух клеток и не читается лесенкой.
         let on_line = if woodland_trail && !river && x > 0 {
             let (here, before) = (trail_y(x), trail_y(x - 1));
-            y >= here.min(before) && y <= here.max(before)
+            let after = if x + 1 < safe_width { trail_y(x + 1) } else { here };
+            y >= here.min(before).min(after) && y <= here.max(before).max(after)
         } else {
             (y - trail_y(x)).abs() <= width
         };
@@ -344,7 +347,8 @@ pub(crate) fn layout_open(theme: &Value, options: &LayoutOptions<'_>) -> Result<
             let right = safe_width - 1 - margin - ((1.0 + v8math::cos(yf * 0.23 + phase)) * 1.2).floor() as i64;
             let top = margin + ((1.0 + v8math::cos(xf * 0.25 + phase)) * 1.2).floor() as i64;
             let bottom = safe_height - 1 - margin - ((1.0 + v8math::sin(xf * 0.31 + phase)) * 1.2).floor() as i64;
-            let present = on_road || (x >= left && x <= right && y >= top && y <= bottom);
+            // Лес занимает всё поле: край держит стена крон, а не пустые клетки.
+            let present = on_road || woodland_trail || (x >= left && x <= right && y >= top && y <= bottom);
             if !present {
                 continue;
             }
@@ -390,7 +394,9 @@ pub(crate) fn layout_open(theme: &Value, options: &LayoutOptions<'_>) -> Result<
         }
         // В лесу край держит кольцо деревьев (`dress_natural_ground`), а не
         // сплошная гряда камня.
-        let rocky = if woodland_trail && !river && !lake { 0.3 } else { 0.58 };
+        // Лес занимает поле целиком: по краю — редкие выходы камня, стену
+        // держат кроны.
+        let rocky = if woodland_trail { 0.15 } else { 0.58 };
         if !natural || rim_noise() < rocky {
             if let Some(cell) = terrain.get_mut(key) {
                 cell.patch.rock();
@@ -409,7 +415,7 @@ pub(crate) fn layout_open(theme: &Value, options: &LayoutOptions<'_>) -> Result<
             let near = (key.0 + dx, key.1 + dy);
             edge_set.contains(&near) && terrain.get(&near).is_some_and(|edge| !edge.patch.passable)
         });
-        if beside_rim && rim_noise() < if natural || forest { 0.08 } else { 0.32 } {
+        if beside_rim && rim_noise() < if woodland_trail { 0.0 } else if natural || forest { 0.08 } else { 0.32 } {
             if let Some(cell) = terrain.get_mut(key) {
                 cell.patch.rock();
             }
@@ -554,7 +560,10 @@ pub(crate) fn layout_open(theme: &Value, options: &LayoutOptions<'_>) -> Result<
             let mut stream_random = random_for(&format!("woodland-stream:{seed}"));
             let stream_x = (clearing_x + clearing_width + 2 + (stream_random() * 2.0) as i64).min(safe_width - 5);
             let stream_phase = stream_random() * pi * 2.0;
-            let center = |y: i64| stream_x + js::round(v8math::sin(y as f64 * 0.31 + stream_phase) * 1.3) as i64;
+            // Ручей идёт наискось через всю карту: на уровне поляны он за
+            // её краем, к верху и низу карты уходит в сторону.
+            let slope = (0.3 + stream_random() * 0.25) * if stream_random() < 0.5 { -1.0 } else { 1.0 };
+            let center = |y: i64| stream_x + js::round((y - clearing_y) as f64 * slope + v8math::sin(y as f64 * 0.31 + stream_phase) * 1.3) as i64;
             let wide = |y: i64| i64::from(v8math::sin(y as f64 * 0.67 + stream_phase * 2.0) > 0.1);
             tm::add_zone(&mut map, &water_zone("Ручей", Some("river")))?;
             let mut crossing_zone = json!({ "id": "crossing", "kind": "exterior", "lightLevel": "bright", "label": if bridge { "Мостик" } else { "Брод" } });
@@ -564,7 +573,16 @@ pub(crate) fn layout_open(theme: &Value, options: &LayoutOptions<'_>) -> Result<
             }
             tm::add_zone(&mut map, &crossing_zone)?;
             tm::add_zone(&mut map, &json!({ "id": "shore", "kind": "exterior", "label": "Берег ручья", "material": "earth", "lightLevel": "bright" }))?;
-            let water: HashSet<Cell> = terrain.keys().copied().filter(|&(x, y)| x >= center(y) && x <= center(y) + wide(y)).collect();
+            let water: HashSet<Cell> = terrain
+                .values()
+                // Ряд воды смыкается с соседним сверху: наискось ручей не рвётся.
+                .filter(|cell| {
+                    let (here, above) = (center(cell.y), center(cell.y - 1));
+                    cell.x >= here.min(above) && cell.x <= here.max(above) + wide(cell.y)
+                })
+                .filter(|cell| cell.patch.zone != "square" && !near_entrance(cell.x, cell.y))
+                .map(|cell| (cell.x, cell.y))
+                .collect();
             for key in &water {
                 let Some(cell) = terrain.get_mut(key) else { continue };
                 let patch = &mut cell.patch;

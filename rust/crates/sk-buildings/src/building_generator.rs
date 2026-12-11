@@ -18,6 +18,8 @@
 mod ares;
 mod estate;
 mod furnish;
+mod inn;
+mod inn_furnish;
 mod openings;
 mod plan;
 mod plot;
@@ -564,12 +566,13 @@ fn generate_designed_building_scene(options: &Value, design: &Map<String, Value>
     // Корпус оценки — `{ minX: 0, maxX: width - 1 }`, ширина — `maxX - minX + 1`
     // в дробях JS: размер оценки бывает дробным и бесконечным.
     let shape = building_shape_for(design, &seed, use_, estimate_width - 1.0 - 0.0 + 1.0, estimate_height - 1.0 - 0.0 + 1.0);
-    // Усадьба большим домом всегда прямоугольна: фигурный корпус срезал бы
-    // крыло помещений.
-    if estate_wanted(options, design) || corridor_wanted(options, design) {
+    // Выбор двора предшествует подстановке прямоугольного контура для
+    // сборки. Иначе явный прямоугольник или откат другой формы даст «Г».
+    let inn_plan = planned_inn(options, design, use_);
+    if estate_wanted(options, design) || corridor_wanted(options, design) || inn_plan.is_some() {
         let mut rect_design = design.clone();
         rect_design.insert("shape".into(), Value::String("rect".into()));
-        return designed_building_attempt(options, &rect_design);
+        return designed_building_attempt(options, &rect_design, inn_plan.as_ref());
     }
     if shape != "rect" {
         for scheme in [None, Some("long-hall"), Some("wing")] {
@@ -578,7 +581,7 @@ fn generate_designed_building_scene(options: &Value, design: &Map<String, Value>
             if let Some(scheme) = scheme {
                 attempt_design.insert("scheme".into(), Value::String(scheme.into()));
             }
-            if let Ok(shaped) = designed_building_attempt(options, &attempt_design) {
+            if let Ok(shaped) = designed_building_attempt(options, &attempt_design, None) {
                 // Так же и форма, в чей зал не встала его главная мебель (#184):
                 // Г-образный трактир отдавал залу 32 клетки, и стойка
                 // помещалась, только протыкая стену.
@@ -595,7 +598,7 @@ fn generate_designed_building_scene(options: &Value, design: &Map<String, Value>
     }
     let mut rect_design = design.clone();
     rect_design.insert("shape".into(), Value::String("rect".into()));
-    designed_building_attempt(options, &rect_design)
+    designed_building_attempt(options, &rect_design, None)
 }
 
 /// Замысел пришёл от сцены: `scene_map_design` всегда называет топологию.
@@ -621,6 +624,21 @@ fn estate_wanted(options: &Value, design: &Map<String, Value>) -> bool {
     estate::applies(use_, width, height, design.get("topology").and_then(Value::as_str), &js::s(design.get("shape")), &js::s(design.get("scheme")))
 }
 
+/// Постоялый двор подходит трактиру без другой заданной формы или схемы.
+fn planned_inn(options: &Value, design: &Map<String, Value>, use_: &str) -> Option<inn::InnPlan> {
+    if use_ != "tavern"
+        || !scene_design(design)
+        || !js::s(design.get("scheme")).is_empty()
+        || !matches!(js::s(design.get("shape")).as_str(), "" | "L")
+        || matches!(design.get("topology").and_then(Value::as_str), Some("courtyard" | "river"))
+    {
+        return None;
+    }
+    let (width, height) = planned_map_size(options)?;
+    let seed = field(options, "seed").map_or_else(|| "building".to_string(), |value| js::string(Some(value)));
+    inn::plan(width, height, &seed)
+}
+
 /// Коридорный дом на просторном участке (2026-12-07): прямоугольный корпус
 /// с жильём за рабочим залом вместо фигурного на три комнаты. Явная форма
 /// и схема, внутренний двор и речной участок замысла сильнее. Только у
@@ -642,7 +660,7 @@ fn corridor_wanted(options: &Value, design: &Map<String, Value>) -> bool {
 }
 
 /// `designedBuildingAttempt(options)`: одна сборка дома заданной формы.
-fn designed_building_attempt(options: &Value, design: &Map<String, Value>) -> Result<TacticalMap> {
+fn designed_building_attempt(options: &Value, design: &Map<String, Value>, inn_plan: Option<&inn::InnPlan>) -> Result<TacticalMap> {
     let get = |key: &str| field(options, key);
     // Деструктуризация JS: умолчание — только для `undefined`.
     let seed = match get("seed") {
@@ -711,6 +729,9 @@ fn designed_building_attempt(options: &Value, design: &Map<String, Value>) -> Re
     let min_x = 2 + i64::from(salted(&seed, "x")) % 1.max(max_min_x - 1);
     let min_y = 2 + i64::from(salted(&seed, "y")) % 1.max(max_min_y - 1);
     let mut building = Rect { min_x, min_y, max_x: (safe_width - 3).min(min_x + building_width - 1), max_y: (safe_height - 3).min(min_y + building_height - 1) };
+    if let Some(plan) = inn_plan {
+        building = plan.bbox;
+    }
     let estate_plan = if estate_on {
         let (width, height) = estate::footprint(safe_width, safe_height, river_plot).unwrap_or((building_width, building_height));
         debug_assert!(estate::footprint(safe_width, safe_height, river_plot).is_some());
@@ -721,9 +742,10 @@ fn designed_building_attempt(options: &Value, design: &Map<String, Value>) -> Re
         None
     };
     let interior = Rect { min_x: building.min_x + 1, min_y: building.min_y + 1, max_x: building.max_x - 1, max_y: building.max_y - 1 };
-    let planned = match &estate_plan {
-        Some(plan) => plan.rooms.clone(),
-        None => design_rooms_for(interior, use_, scheme, asked_shape == "cross" || asked_shape == "round"),
+    let planned = match (&estate_plan, inn_plan) {
+        (Some(plan), _) => plan.rooms.clone(),
+        (None, Some(plan)) => plan.rooms.clone(),
+        (None, None) => design_rooms_for(interior, use_, scheme, asked_shape == "cross" || asked_shape == "round"),
     };
     let mirrored = if planned.iter().find(|room| room.zone_id == "hall").is_some_and(|hall| hall.max_y < interior.max_y) {
         planned
@@ -752,7 +774,7 @@ fn designed_building_attempt(options: &Value, design: &Map<String, Value>) -> Re
         height: safe_height,
         location_id: &location_id,
         seed: &seed,
-        generator: Some((BUILDING_GENERATOR.id, if estate_on { estate::ESTATE_GENERATOR_VERSION } else if organized_plot { "10" } else if matches!(use_, "mill" | "barracks" | "smithy") { "9" } else { BUILDING_GENERATOR.version })),
+        generator: Some((BUILDING_GENERATOR.id, if estate_on { estate::ESTATE_GENERATOR_VERSION } else if inn_plan.is_some() { inn::INN_GENERATOR_VERSION } else if organized_plot { "10" } else if matches!(use_, "mill" | "barracks" | "smithy") { "9" } else { BUILDING_GENERATOR.version })),
         theme: &theme,
         tileset_id: "building",
         size_class: if safe_width * safe_height <= arena.max_cells { "arena" } else { "area" },
@@ -766,7 +788,7 @@ fn designed_building_attempt(options: &Value, design: &Map<String, Value>) -> Re
             "material": design_material_for(normalized.architecture, &room.zone_id, yard_material),
             "lightLevel": if room.zone_id == "store" { "dark" } else { "dim" },
             "floorDirection": if salted(&seed, &format!("{}:floor", room.zone_id)) % 2 != 0 { "vertical" } else { "horizontal" },
-            "label": match estate::label(&room.zone_id).filter(|_| estate_on) {
+            "label": match estate::label(&room.zone_id).filter(|_| estate_on).or_else(|| inn::label(&room.zone_id).filter(|_| inn_plan.is_some())) {
                 Some(label) => label.to_string(),
                 None if room.zone_id == "hall" => hall_label(use_).to_string(),
                 None => design_room_label(&room.zone_id),
@@ -814,6 +836,10 @@ fn designed_building_attempt(options: &Value, design: &Map<String, Value>) -> Re
                 }
             }
         }
+    }
+    if let Some(plan) = inn_plan {
+        let patch = CellPatch { passable: Some(true), material: Some(yard_material), surface: Some(yard_surface), zone: Some("yard"), ..CellPatch::default() };
+        inn::carve(&mut map, plan, &patch, &variant_at)?;
     }
     if shape != "rect" {
         let paint = shape::Paint { yard_material, yard_surface, wall_material, variant_at: &variant_at };
@@ -876,8 +902,9 @@ fn designed_building_attempt(options: &Value, design: &Map<String, Value>) -> Re
             shape::connect_shaped_rooms(map, source, zone_id, door_id)
         }
     };
-    if let Some(plan) = &estate_plan {
-        for (from, to, door_id) in &plan.links {
+    let plan_links = estate_plan.as_ref().map(|plan| &plan.links).or(inn_plan.map(|plan| &plan.links));
+    if let Some(links) = plan_links {
+        for (from, to, door_id) in links {
             if openings::connect_design_rooms(&mut map, &rooms, from, to, door_id)? {
                 connected.insert(to.clone());
             }
@@ -914,17 +941,23 @@ fn designed_building_attempt(options: &Value, design: &Map<String, Value>) -> Re
             }
         }
     }
-    if shape == "rect" {
+    if shape == "rect" && inn_plan.is_none() {
         openings::open_design_back_door(&mut map, &rooms, building)?;
         openings::open_design_windows(&mut map, &rooms, building)?;
     } else {
         shape::open_shaped_back_door_and_windows(&mut map, &rooms)?;
     }
     thin_walls(&mut map, &ThinWallsOptions::default())?;
+    if inn_plan.is_some() {
+        inn::yard_windows(&mut map)?;
+    }
     let context = RoomContext { use_, architecture: normalized.architecture };
     apply_room_floors(&mut map, &RoomFloorsOptions { context, wall: building_wall_style_for(&context, true), default_floor: None, zones: None })?;
     if estate_on {
         estate::paint_floors(&mut map, normalized.architecture)?;
+    }
+    if inn_plan.is_some() {
+        inn::paint_floors(&mut map, normalized.architecture)?;
     }
     // У большого дома за залом — столовая: помост у её двери перегородил бы проход.
     if use_ == "manor" && !estate_on {
@@ -949,24 +982,30 @@ fn designed_building_attempt(options: &Value, design: &Map<String, Value>) -> Re
         }
         None
     };
-    if organized_plot {
+    if let Some(plan) = inn_plan {
+        inn_furnish::paint_yard(&mut map, plan, entrance_x)?;
+    } else if organized_plot {
         plot::paint(&mut map, use_, (entrance_x, path_start_y), &seed)?;
         plot::paint_outbuilding(&mut map, use_, (entrance_x, path_start_y), &seed)?;
     }
-    let plot = Rect { min_x: 1, min_y: 1, max_x: safe_width - 2, max_y: safe_height - 2 };
-    for x in plot.min_x..plot.max_x {
-        if (x - entrance_x).abs() <= 1 {
-            continue;
+    if let Some(plan) = inn_plan {
+        inn_furnish::fence(&mut map, plan, entrance_x)?;
+    } else {
+        let plot = Rect { min_x: 1, min_y: 1, max_x: safe_width - 2, max_y: safe_height - 2 };
+        for x in plot.min_x..plot.max_x {
+            if (x - entrance_x).abs() <= 1 {
+                continue;
+            }
+            rail_between(&mut map, x, plot.max_y, x, plot.max_y + 1)?;
+            rail_between(&mut map, x, plot.min_y - 1, x, plot.min_y)?;
         }
-        rail_between(&mut map, x, plot.max_y, x, plot.max_y + 1)?;
-        rail_between(&mut map, x, plot.min_y - 1, x, plot.min_y)?;
-    }
-    for y in plot.min_y..plot.max_y {
-        if mill_bridge != Some((y, -1)) {
-            rail_between(&mut map, plot.min_x - 1, y, plot.min_x, y)?;
-        }
-        if mill_bridge != Some((y, 1)) {
-            rail_between(&mut map, plot.max_x, y, plot.max_x + 1, y)?;
+        for y in plot.min_y..plot.max_y {
+            if mill_bridge != Some((y, -1)) {
+                rail_between(&mut map, plot.min_x - 1, y, plot.min_x, y)?;
+            }
+            if mill_bridge != Some((y, 1)) {
+                rail_between(&mut map, plot.max_x, y, plot.max_x + 1, y)?;
+            }
         }
     }
     let exterior_spawn = (1.max((safe_width - 2).min(entrance_x)), safe_height - 2);
@@ -990,7 +1029,7 @@ fn designed_building_attempt(options: &Value, design: &Map<String, Value>) -> Re
         tm::set_cell(&mut map, party_spawn.0, party_spawn.1, &CellPatch { passable: Some(false), ..CellPatch::default() })?;
     }
     if with_props {
-        let placed = furnish_building(&mut map, &normalized, &rooms, levels, &seed);
+        let placed = furnish_building(&mut map, &normalized, &rooms, levels, &seed, inn_plan);
         if spawn_reserved {
             tm::set_cell(&mut map, party_spawn.0, party_spawn.1, &CellPatch { passable: Some(true), ..CellPatch::default() })?;
         }
@@ -1005,7 +1044,7 @@ fn designed_building_attempt(options: &Value, design: &Map<String, Value>) -> Re
 
 /// Обстановка здания (блок `try` JS): опоры под крышу большого зала,
 /// расстановка по назначению комнат, добивка пустых четвертей зала.
-fn furnish_building(map: &mut TacticalMap, design: &plan::Design, rooms: &[RoomPlan], levels: &Value, seed: &str) -> Result<()> {
+fn furnish_building(map: &mut TacticalMap, design: &plan::Design, rooms: &[RoomPlan], levels: &Value, seed: &str, inn_plan: Option<&inn::InnPlan>) -> Result<()> {
     if design.use_ == "mill" {
         // Сначала выделить место для жернова 2×2, потом ставить мешки и бочки.
         let millstone = ZonePlacementPlan { zone_id: "hall".into(), theme: "farm".into(), density: 0.0, require: vec!["millstone".into()], ..ZonePlacementPlan::default() };
@@ -1065,11 +1104,53 @@ fn furnish_building(map: &mut TacticalMap, design: &plan::Design, rooms: &[RoomP
         plans.push(shed);
     }
     let estate_house = rooms.iter().any(|room| room.zone_id == "dining");
+    let mut supplements = Vec::new();
+    // Постоялый двор (2026-12-07): зал и двор обставлены постановкой, прежняя
+    // расстановка их только дополняет, не занимая проходов и порогов.
+    if let Some(inn_plan) = inn_plan {
+        if let Some(room) = inn_furnish::compose_hall(map)? {
+            if let Some(index) = plans.iter().position(|plan| plan.zone_id == "hall") {
+                let mut plan = plans.remove(index);
+                // Зал поставлен целиком: дополнение — немного мелочи у стен,
+                // без второй стойки, очага и лестницы на проходе.
+                plan.require.retain(|id| id == "stairs_up");
+                plan.density = 4.0;
+                plan.prefer = ["barrel", "crate", "banner", "candelabra", "stool", "shelf_wall"].iter().map(|id| (*id).to_string()).collect();
+                plan.caps.extend(
+                    [("bar_counter", 1.0), ("bar_shelf", 1.0), ("fireplace", 1.0), ("hearth_fire", 0.0), ("cauldron", 0.0), ("candelabra", 2.0), ("banner", 2.0), ("table_round", 2.0), ("table_small", 2.0), ("table_long", 4.0), ("armchair", 2.0), ("rug", 2.0)]
+                        .iter()
+                        .map(|(id, cap)| ((*id).to_string(), Some(*cap))),
+                );
+                plan.supplement = true;
+                plan.keep_free = room.keep_free;
+                supplements.push(plan);
+            }
+        }
+        let keep = inn_furnish::compose_yard(map, inn_plan)?;
+        if let Some(yard) = plans.iter_mut().find(|plan| plan.zone_id == "yard") {
+            yard.require.clear();
+            yard.density = 3.0;
+            yard.prefer = ["flowers", "bush", "shrub", "flower_bed", "rain_barrel", "tree_birch"].iter().map(|id| (*id).to_string()).collect();
+            yard.keep_free = keep.clone();
+            yard.supplement = true;
+        }
+        supplements.push(ZonePlacementPlan {
+            zone_id: "inn-yard".into(),
+            theme: "yard".into(),
+            density: 2.0,
+            purpose: "exterior".into(),
+            prefer: ["barrel", "crate", "sack", "rain_barrel", "tree_stump", "bucket", "hay_bales", "tree_birch"].iter().map(|id| (*id).to_string()).collect(),
+            extra_themes: vec!["farm".into()],
+            caps: vec![("tree_birch".into(), Some(1.0)), ("well".into(), Some(0.0)), ("cart".into(), Some(0.0))],
+            supplement: true,
+            keep_free: keep,
+            ..ZonePlacementPlan::default()
+        });
+    }
     // Заготовки комнат (2026-12-07) — до главных вещей и общей расстановки.
     // Заготовка — ядро комнаты: план зоны дополняет свободный пол отдельным
     // проходом после общей расстановки, со своим сидом, — остальные зоны
     // обставляются тем же порядком случайности, что без заготовок.
-    let mut supplements = Vec::new();
     for room in prefabs::furnish_with_prefabs(map, design, &plans, estate_house, seed)? {
         if let Some(index) = plans.iter().position(|plan| plan.zone_id == room.zone_id) {
             let mut plan = plans.remove(index);
