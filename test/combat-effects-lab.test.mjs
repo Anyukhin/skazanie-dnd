@@ -59,8 +59,10 @@ function assertPoint(point, label) {
 
 function auditCues(cues, label) {
   assert.ok(cues.length > 0, `${label}: cue не построен`)
+  assert.ok(cues.reduce((sum, cue) => sum + cue.durationMs, 0) <= animation.COMBAT_ANIMATION_BATCH_BUDGET_MS, label)
   for (const cue of cues) {
-    assert.ok(Number.isFinite(cue.durationMs) && cue.durationMs > 0 && cue.durationMs <= 2000, `${label}: bounded duration`)
+    const limit = effects.isSpellAnimationCue(cue) ? 2500 : 2000
+    assert.ok(Number.isFinite(cue.durationMs) && cue.durationMs > 0 && cue.durationMs <= limit, `${label}: bounded duration`)
     if (cue.kind === 'burst') {
       for (const point of cue.cells ?? []) assertPoint(point, `${label}: cell`)
       assert.ok((cue.cells?.length ?? 0) <= 96, `${label}: bounded area`)
@@ -113,7 +115,12 @@ test('галерея строит production cue и sound profile для все�
       soundFamily: palette.soundFamily,
     }
     const events = lab.buildPreviewEvents(entry, index + 1)
-    auditCues(animation.combatAnimationCuesFromEvents(events), spell.id)
+    const cues = animation.combatAnimationCuesFromEvents(events, { reducedMotion: false })
+    auditCues(cues, spell.id)
+    assert.ok(cues.find(effects.isSpellAnimationCue)?.durationMs >= 1500, spell.id)
+    const reduced = animation.combatAnimationCuesFromEvents(events, { reducedMotion: true })
+    assert.deepEqual(reduced.map(c => c.id), cues.map(c => c.id), spell.id)
+    assert.ok(reduced.every(c => c.motion === 'reduced' && c.durationMs <= 120), spell.id)
     assert.equal(lab.soundFamilyForSpell(spell.id, merged), palette.soundFamily, `${spell.id}: profile sound mapping`)
   }
 })

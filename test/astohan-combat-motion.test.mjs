@@ -12,6 +12,35 @@ const baseCast = { id: 'cast', actorId: 'caster', spellId: 'bless', school: 'enc
 const channel = { ...baseCast, kind: 'channel', channelType: 'cast', durationMs: 600 }
 const noGesture = (progress) => ({ poseProgress: null, effectProgress: progress })
 
+function cast(spellId) {
+  return { event_id: spellId, event_type: 'SpellCast', actor_id: 'mage', target_ids: ['foe'], payload: { spell_id: spellId } }
+}
+
+test('одиночное заклинание можно рассмотреть и по событию, и в журнале боя', () => {
+  const durations = new Set()
+  for (const spellId of ['fly', 'magic-missile', 'fireball', 'chain-lightning', 'aura-of-life', 'summon-fey']) {
+    const [live] = animation.combatAnimationCuesFromEvents([cast(spellId)], { reducedMotion: false })
+    const [logged] = animation.combatAnimationCuesFromBattleLog([
+      { id: spellId, type: 'spell', actorId: 'mage', targetId: 'foe', spellId },
+    ], { reducedMotion: false })
+    assert.ok(live.durationMs >= 1500 && live.durationMs <= 2500, spellId)
+    assert.equal(logged.durationMs, live.durationMs, spellId)
+    durations.add(live.durationMs)
+  }
+  assert.ok(durations.size >= 4, 'луч, залп и раскрытие ауры не идут в одном темпе')
+})
+
+test('длинная серия заклинаний сохраняет порядок и укладывается в пять секунд', () => {
+  const ids = ['fly', 'magic-missile', 'fireball', 'chain-lightning', 'aura-of-life', 'summon-fey']
+  const cues = animation.combatAnimationCuesFromEvents(ids.map(cast), { reducedMotion: false })
+  assert.deepEqual(cues.map(c => c.spellId), ids)
+  assert.ok(cues.reduce((ms, c) => ms + c.durationMs, 0) <= 5000)
+  for (const cue of cues) {
+    assert.ok(cue.durationMs >= 90 && cue.durationMs < 1500)
+    assert.deepEqual(combatCastFrame(cue, 1), noGesture(1))
+  }
+})
+
 test('уклонение идёт поперёк линии удара и заканчивается в исходной клетке', () => {
   const from = { x: 0, y: 0 }, to = { x: 2, y: 0 }
   assert.deepEqual(combatDodgeReaction(from, to, 0, .48, 1), { x: 0, y: 0, lean: 0 })

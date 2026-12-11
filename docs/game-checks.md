@@ -167,6 +167,10 @@ Rust](../rust/AGENTS.md) §4. Для рабочего тома действуе�
 
 ## Эталон приёмки заклинаний
 
+При изменении темпа проверьте `node --test test/combat-effects-lab.test.mjs test/astohan-combat-motion.test.mjs test/astohan-spell-look-2d.test.mjs test/spell-audio.test.mjs test/combat-audio.test.mjs`.
+Это проверяет длительность и уменьшенное движение у всех 439 карточек,
+сжатие очереди, кадры вылета и удара, вступление второй записи и пропуск.
+
 В `sk-combat-content/tests/spell_acceptance_audit.rs` тест
 `fixture_matches_working_tree` сравнивает хеши зависимостей с рабочим деревом.
 Если проверка выявила намеренное изменение, для пересборки `spell-acceptance-audit.json`

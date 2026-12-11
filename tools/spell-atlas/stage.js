@@ -174,7 +174,8 @@ function createStudio(actors) {
 
 let studio
 export function render(track, progress, volume) {
-  if (!volume) return drawFlat(track, progress)
+  // В старой версии клиента у плоской доски линейная шкала.
+  if (!volume) return drawFlat(track, track.client.spellEffectFrame?.(track.cue, progress) ?? progress)
   studio ??= createStudio(track.actors)
   if (track.effect === undefined) track.effect = track.client.createSpellEffect3D(track.cue, track.actors, track.client.map)
   studio(track, progress)

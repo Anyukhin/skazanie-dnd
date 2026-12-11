@@ -27,6 +27,7 @@
  */
 
 import * as THREE from 'three'
+import { spellProjectileTiming } from './astohan-combat-motion'
 import { beamPoints, effectLightRig, visiblePath, visualPoint } from './board3d-spell-effects'
 import { terrainHeightAt } from './board3d-terrain'
 import { projectileEndpoints } from './spell-effects'
@@ -160,8 +161,7 @@ function createFireBolt(cue: ProjectileCue, actors: readonly Actor[], map: Tacti
 
   const entries = shots.map((shot) => ({
     ...shot,
-    launch: .05 + shot.index * .05,
-    arrival: .45 + shot.index * .05,
+    ...spellProjectileTiming('fire-bolt', shot.index),
     arc: shot.outcome === 'miss' ? .2 : .34,
     seed: noise(shot.index * 7.3 + 1) * 40,
     // Тлеющая точка — на полу перед целью (со стороны заклинателя), фигурка её не закрывает.
@@ -382,8 +382,7 @@ function createGuidingBolt(cue: ProjectileCue, actors: readonly Actor[], map: Ta
 
   const entries = shots.map((shot) => ({
     ...shot,
-    launch: .06 + shot.index * .05,
-    arrival: .32 + shot.index * .05,
+    ...spellProjectileTiming('guiding-bolt', shot.index),
     seed: noise(shot.index * 5.9 + 2) * 6.28,
     mark: marked.indexOf(shot),
     // Промах уходит дальше за цель и гаснет в воздухе, а не в полу.

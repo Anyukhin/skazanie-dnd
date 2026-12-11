@@ -2,7 +2,7 @@ import { attackOutcome, attackVisualStyleForActor, strikeImpactProgress, strikeL
 import { spellEffectPalette, spellIdFromEffect, type MagicSchool, type SpellSoundFamily } from './spell-effects'
 import { actionAudioFamily, actionAudioKeyCandidates, moveStepAudioPlan, type ActionAudioFamily } from './action-audio'
 import type { BoardPoint } from './combat-animation'
-import { combatCastGestureShare } from './astohan-combat-motion'
+import { combatCastGestureShare, spellEffectTime } from './astohan-combat-motion'
 import { SPELL_AUDIO_OFFSET_MS, SPELL_AUDIO_TRIM_DB, spellAudioFamilyKindKey, spellAudioMix, spellAudioMotif, spellAudioProfileKey, spellAudioSignature, type SpellAudioMix } from './spell-audio'
 
 export type CombatAudioPhase = 'start' | 'launch' | 'contact' | 'complete'
@@ -751,11 +751,12 @@ type PhasePlanEntry = {
 
 function phasePlan(cue: CombatAnimationCue, castGesture = false): PhasePlanEntry[] {
   const plan = effectPhasePlan(cue)
-  const gesture = castGesture && isSpellCue(cue) ? combatCastGestureShare(cue) : 0
-  if (!gesture) return plan
+  if (!isSpellCue(cue)) return plan
+  const gesture = castGesture ? combatCastGestureShare(cue) : 0
   // Сбор силы слышен с начала жеста. Выпуск, попадание, остаток и границы
   // их окон сдвигаются вместе с картинкой, без удлинения самого такта.
-  const at = (progress: number) => progress === 0 ? 0 : gesture + (1 - gesture) * progress
+  const at = (progress: number) => progress === 0 || !Number.isFinite(progress)
+    ? progress : gesture + (1 - gesture) * spellEffectTime(cue, progress)
   return plan.map(({ phase, progress, holdUntil }) => ({
     phase, progress: at(progress), holdUntil: holdUntil === undefined ? undefined : at(holdUntil),
   }))
@@ -828,6 +829,9 @@ function phaseWindowMs(
   // У Projectile cast и launch одна точка t=0. Оставляем короткий хвост cast,
   // а окно полёта отдаём launch, чтобы cast не звучал поверх попадания.
   if (deltaMs <= 0) return PHASE_MIN_WINDOW_MS
+  // У протяжённого заклинания вторая запись вступает после жеста и тянется
+  // до раскрытия. Ограничение для хвоста удара здесь оборвало бы её раньше.
+  if (current.phase === 'start' && isSpellCue(cue)) return Math.max(1, deltaMs)
   return Math.max(1, Math.min(MAX_AUDIO_TAIL_MS, deltaMs))
 }
 
@@ -1196,11 +1200,14 @@ export function createCombatAudio(options: {
       const lateMs = (context.currentTime - now) * 1000
       // Опоздавший акцент воспринимается как второе попадание. Не проигрываем
       // его после смены фазы, скрытия вкладки или отмены анимации.
-      if (mix && lateMs > 30) return true
+      const delayMs = Math.min(mix?.layerDelayMs ?? 0, Math.max(0, started.playableMs - 60), remainingWindowMs * .5)
+      if (mix && lateMs > delayMs + 30) return true
+      const layerAtMs = Math.max(delayMs, lateMs)
       startVoice(
         cue.id, layer, `${cue.id}:${phase}:layer:${layer.choice.clipId}`, profile.intent,
         combatAudioDbToGain(mix?.layerDb ?? CRITICAL_LAYER_LEVEL_DB) * spatial.gain, spatial.pan,
-        mix ? Math.min(mix.tailMs, remainingWindowMs - lateMs) : started.playableMs, context.currentTime, false, mix?.attackMs,
+        mix ? Math.min(mix.tailMs, remainingWindowMs - layerAtMs) : started.playableMs,
+        now + layerAtMs / 1000, false, mix?.attackMs,
       )
     }
     return true
