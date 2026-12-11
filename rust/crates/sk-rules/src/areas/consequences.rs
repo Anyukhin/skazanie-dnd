@@ -14,6 +14,7 @@
 
 use serde_json::{json, Map, Value};
 use sk_core::js;
+use sk_geometry::Point;
 
 use crate::command::rules::rule_ids;
 use crate::conditions::{area_effect_already_holds, area_effect_automatic_save, area_effect_spares_actor, auto_failed_save_condition_for, exhaustion_step_up_events, freedom_blocks_spell_condition, ExhaustionSource, EXHAUSTION_LADDER};
@@ -23,7 +24,7 @@ use crate::replay::apply_game_event;
 use crate::resolve::kernel::undef;
 use crate::resolve::Resolve;
 use crate::spells::enervation::{remove_silvery_fortune_event, silvery_fortune_for};
-use crate::tactical_geometry::{actor_point, point_json, points_json, truthy_point};
+use crate::tactical_geometry::{actor_point, point_json, points_json, truthy_point, Scene};
 
 fn at<'a>(value: Option<&'a Value>, key: &str) -> Option<&'a Value> {
     value.and_then(|value| value.as_object()).and_then(|map| map.get(key))
@@ -76,6 +77,17 @@ pub fn wears_metal_armor(actor: Option<&Value>) -> bool {
 /// Действующие эффекты состояния (`state.mechanics.active_effects ?? []`).
 fn active_effects(state: &Value) -> Vec<Value> {
     sk_core::game::mechanics(state).get("active_effects").and_then(Value::as_array).cloned().unwrap_or_default()
+}
+
+/// Переход через границу области. Шаг внутри неё не считается новым входом.
+pub(crate) fn entered_areas<'scene, 'state>(scene: &'scene Scene<'state>, moved_id: &'scene str, from: Option<Point>, to: Option<Point>) -> impl Iterator<Item = &'state Value> + 'scene {
+    let actor = sk_core::game::find_actor(scene.state, moved_id);
+    sk_core::game::mechanics(scene.state).get("active_effects").and_then(Value::as_array).into_iter().flatten().filter(move |effect| {
+        js::is_true(effect.get("trigger_on_enter"))
+            && !area_effect_spares_actor(Some(effect), moved_id)
+            && crate::areas::shape::position_in_effect_in(scene, to, effect, actor)
+            && !crate::areas::shape::position_in_effect_in(scene, from, effect, actor)
+    })
 }
 
 /// Существо ещё получает последствия: живо или герой при смерти.
@@ -323,18 +335,12 @@ impl Resolve<'_> {
         if !js::truthy(to) {
             return Ok(Vec::new());
         }
+        let scene = Scene::new(state);
+        let candidates: Vec<Value> = entered_areas(&scene, moved_id, truthy_point(from), truthy_point(to)).cloned().collect();
+        if candidates.is_empty() {
+            return Ok(Vec::new());
+        }
         let moved = sk_core::game::find_actor(state, moved_id).cloned();
-        let to_point = truthy_point(to);
-        let from_point = truthy_point(from);
-        let candidates: Vec<Value> = active_effects(state)
-            .into_iter()
-            .filter(|candidate| {
-                js::is_true(candidate.get("trigger_on_enter"))
-                    && !area_effect_spares_actor(Some(candidate), moved_id)
-                    && crate::areas::shape::position_in_effect(state, to_point, candidate, moved.as_ref())
-                    && !crate::areas::shape::position_in_effect(state, from_point, candidate, moved.as_ref())
-            })
-            .collect();
         let mut events = Vec::new();
         let mut working = state.clone();
         for effect in candidates {
