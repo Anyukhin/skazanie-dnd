@@ -1,7 +1,8 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Flag, Maximize, Minus, Plus } from 'lucide-react'
 import type { WorldMapLocation, WorldMapRoute, WorldMapState } from './types'
-import { PlaceSeal, WorldPaper, randomFor } from './WorldMapArt'
+import { PlaceSeal, WorldPaper, Miniature } from './WorldMapArt'
+import { randomFor, roadPoints } from './world-map-landscape'
 import { mapLabels } from './world-map-labels'
 
 const WORLD_MAP_BACKGROUND_URL_RE = /^\/assets\/maps\/world\/skazanie\/[a-z0-9-]+-v[1-9][0-9]*\.webp$/u
@@ -65,6 +66,13 @@ export function WorldMapCanvas({ map, campaign, byId, routes, routeIds, current,
   // из каталога проекта. При ошибке загрузки остаётся рисованная подложка.
   const backgroundImage = safeWorldMapBackgroundUrl(map.backgroundImage)
   const backgroundAlt = backgroundImage ? safeWorldMapBackgroundAlt(map.backgroundAlt) : ''
+  const painted = !!backgroundImage && failedImage !== backgroundImage
+  const world = useMemo(() => ({
+    name: map.name, width: map.width, height: map.height, regions: map.regions, places: [...byId.values()],
+    roads: routes.map(route => ({
+      kind: route.kind, points: painted ? [] : roadPoints(route, byId.get(route.from)!, byId.get(route.to)!),
+    })),
+  }), [map, byId, routes, painted])
   const viewWidth = map.width / zoom
   const viewHeight = map.height / zoom
   const focusX = pan?.x ?? selected?.x ?? map.width / 2
@@ -72,21 +80,22 @@ export function WorldMapCanvas({ map, campaign, byId, routes, routeIds, current,
   const viewX = Math.max(0, Math.min(map.width - viewWidth, focusX - viewWidth / 2))
   const viewY = Math.max(0, Math.min(map.height - viewHeight, focusY - viewHeight / 2))
   const scale = width / viewWidth
-  const places = [...byId.values()]
+  const places = world.places
   // В обзоре на телефоне оставляем названия ближайших остановок. При
   // увеличении подписываем и остальные места, если для них хватает места.
   const priority = width < 500 && zoom === 1 ? new Set(routes
     .filter(item => routeIds.size ? routeIds.has(item.id) : item.from === current?.id || item.to === current?.id)
     .flatMap(item => [item.from, item.to])) : undefined
   const { captions, areas, radius } = mapLabels(
-    { x: viewX, y: viewY, width, height: viewHeight * scale, scale }, places, map.regions, current?.id, selected?.id, priority,
+    { x: viewX, y: viewY, width, height: viewHeight * scale, scale }, places, map.regions, current?.id, selected?.id, priority, painted ? undefined : world.roads,
   )
   const reset = () => { setZoom(1); setPan(null) }
-  const routePaths = routes.map(item => ({
-    ...item, path: routePath(item, byId), active: routeIds.has(item.id),
+  const routePaths = routes.map((item, index) => ({
+    ...item, active: routeIds.has(item.id),
+    path: painted ? routePath(item, byId) : 'M' + world.roads[index].points.map(p => p.x.toFixed(1) + ' ' + p.y.toFixed(1)).join('L'),
   })).sort((a, b) => Number(a.active) - Number(b.active))
 
-  return <div className="atlas-sheet">
+  return <div className={painted ? 'atlas-sheet' : 'atlas-sheet engraved'}>
     <div className="world-map-frame" ref={frame} style={{ aspectRatio: `${map.width} / ${map.height}` }}>
       <svg className={`world-map-canvas${zoom > 1 ? ' pannable' : ''}${panning ? ' panning' : ''}`}
         viewBox={`${viewX} ${viewY} ${viewWidth} ${viewHeight}`} role="group" aria-label={`Глобальная карта кампании ${campaign}`}
@@ -126,11 +135,11 @@ export function WorldMapCanvas({ map, campaign, byId, routes, routeIds, current,
           if (suppressClick.current && event.detail !== 0) { event.preventDefault(); event.stopPropagation() }
         }}
       >
-        {backgroundImage && failedImage !== backgroundImage
+        {painted
           ? <image className="world-map-background" href={backgroundImage} onError={() => setFailedImage(backgroundImage)}
               width={map.width} height={map.height} preserveAspectRatio="xMidYMid slice"
               role={backgroundAlt ? 'img' : undefined} aria-label={backgroundAlt || undefined}/>
-          : <WorldPaper map={map}/>}
+          : <WorldPaper world={world}/>}
         <g transform={`translate(${viewX} ${viewY}) scale(${1 / scale})`} aria-hidden="true">
           {[...areas].map(([id, box]) => <text key={id} x={box.x} y={box.y} fontSize={box.size}
             className="world-region-label">{box.text}</text>)}
@@ -141,6 +150,17 @@ export function WorldMapCanvas({ map, campaign, byId, routes, routeIds, current,
             <path className={`world-route route-${item.kind}${item.active ? ' selected' : ''}`} d={item.path}/>
           </g>)}
         </g>
+        {!painted && places.map(place => place.kind !== 'wilds' && <g key={place.id}
+          transform={`translate(${place.x} ${place.y})`} aria-hidden="true" pointerEvents="none">
+          <Miniature place={place}/>
+        </g>)}
+        {!painted && places.map(place => {
+          const label = captions.get(place.id)
+          if (!label || Math.abs(label.y) <= 40) return null
+          return <line key={place.id} x1={place.x} y1={place.y} x2={place.x + label.x / scale}
+            y2={place.y + label.y / scale} stroke="#4a311e" vectorEffect="non-scaling-stroke"
+            strokeWidth="1.3" pointerEvents="none" aria-hidden="true"/>
+        })}
         {places.map(place => {
           const label = captions.get(place.id)
           const here = current?.id === place.id
@@ -158,11 +178,13 @@ export function WorldMapCanvas({ map, campaign, byId, routes, routeIds, current,
               if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); select() }
             }}>
             <title>{place.name}</title>
+            {!painted && place.kind !== 'wilds' && <rect fill="transparent" transform={`scale(${scale})`}
+              x="-26" y="-33" width="52" height="33"/>}
             <circle className="location-hit" r={radius + 7}/>
-            <PlaceSeal kind={place.kind} radius={radius} current={here}/>
+            <PlaceSeal kind={place.kind} radius={painted || width < 600 ? radius : 9} current={here} offset={!painted && place.kind !== 'wilds' && width >= 600 ? 31 : 0}/>
             {label && <g transform={`translate(${label.x} ${label.y})`}>
               <rect className="atlas-caption" x={-label.width / 2} y={-label.height / 2} width={label.width} height={label.height} rx="3"/>
-              <text className="location-label" fontSize={label.size} y=".33em">{label.text}</text>
+              <text className="location-label" fontSize={label.size} textLength={painted ? undefined : label.width - 12} lengthAdjust="spacingAndGlyphs" y=".33em">{label.text}</text>
             </g>}
           </g>
         })}

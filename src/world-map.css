@@ -95,3 +95,33 @@
 @media (prefers-reduced-motion: reduce) {
   .atlas button { transition: none; }
 }
+/* Светлую бумагу можно подписывать тёмными чернилами. */
+.engraved .world-region-label {
+  fill: #432b18;
+  stroke: #f9e9bace;
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  font-weight: 500;
+  letter-spacing: .06em;
+}
+.engraved .world-location:not(.current, .selected, :hover, :focus-visible) .atlas-caption {
+  fill: #f9e8bcf2;
+  stroke: #694e31;
+  stroke-width: .8;
+}
+.engraved .world-location:not(.current, .selected, :hover, :focus-visible) .location-label { fill: #301f11; }
+.engraved .world-route:not(.selected) { stroke: #f9d882; stroke-width: 1.8; }
+.engraved .world-route:is(.route-sea, .route-river):not(.selected) { stroke: #c4f6f7; }
+.engraved .atlas-road-bed { stroke: #5a351d; stroke-width: 3.5; }
+.engraved .on-path .atlas-road-bed { stroke: #fff3bd; stroke-width: 7; }
+.engraved .world-route.selected { stroke: #a82d1d; }
+.engraved .world-routes path { stroke-linejoin: round; }
+
+.atlas .town-view {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-top: 12px;
+  border: 1px solid var(--line2);
+  border-radius: 4px;
+}

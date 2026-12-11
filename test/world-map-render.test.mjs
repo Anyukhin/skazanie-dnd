@@ -119,3 +119,64 @@ test('авторские карты сохраняют иллюстрацию, �
     }
   }
 })
+test('положение портов и характер путей определяют берег, русло и просеки', async () => {
+  const { relief, roadPoints } = await import(pathToFileURL(join(buildDir, 'world-map-landscape.mjs')).href)
+  const from = { x: 120, y: 180 }, to = { x: 480, y: 220 }
+  const route = { id: 'дорога', kind: 'road' }
+  const points = roadPoints(route, from, to)
+  assert.deepEqual(points[0], from)
+  assert.deepEqual(points.at(-1), to)
+  assert.deepEqual(points, roadPoints(route, from, to))
+  const world = { name: 'Побережье', width: 600, height: 400, places: [], regions: [], roads: [] }
+  const land = relief(world)
+  const river = relief({ ...world, roads: [{ kind: 'river', points }] })
+  const middle = points[Math.floor(points.length / 2)]
+  assert.ok(land(middle.x, middle.y).shore < 0)
+  assert.ok(river(middle.x, middle.y).shore > 0)
+  const bay = relief({ ...world, places: [{ ...from, name: 'Солёный остров', kind: 'port' }] })
+  assert.ok(bay(0, from.y).shore > 0, 'у порта вода выходит к краю карты')
+  assert.ok(bay(from.x, from.y).shore < 0, 'метка порта на суше')
+  const road = relief({ ...world, regions: [{ ...middle, biome: 'coast', radius: 210 }], roads: [{ kind: 'road', points }] })
+  assert.ok(points.every(p => road(p.x, p.y).shore < 0), 'тракт не тонет в заливе')
+})
+
+test('скрытые порт и пролив не меняют видимую карту, план появляется только для известного города', () => {
+  const worldMap = {
+    width: 1000, height: 640, name: 'Южные земли', regions: [], currentLocationId: 'here',
+    locations: [{ id: 'here', name: 'Вольный город', kind: 'city', x: 200, y: 340, visited: true }],
+    routes: [],
+  }
+  const markup = () => renderToStaticMarkup(createElement(WorldMapView, {
+    state: { campaign: 'Город', scene: {}, worldMap }, busy: false, onTravel() {},
+  }))
+  const open = markup()
+  assert.match(open, /Панорама «Вольный город»/u)
+  worldMap.locations.push({ id: 'hidden', name: 'Тайная гавань', kind: 'port', x: 540, y: 510, known: false })
+  worldMap.routes.push({ from: 'here', to: 'hidden', kind: 'sea', discovered: true })
+  assert.equal(markup(), open)
+  worldMap.locations[0].kind = 'wilds'
+  assert.doesNotMatch(markup(), /town-view/u)
+})
+
+test('название стартового порта остаётся видно между соседними городами', async () => {
+  const { mapLabels } = await import(pathToFileURL(join(buildDir, 'world-map-labels.mjs')).href)
+  const places = [
+    { id: 'a', x: 525, y: 340, name: 'Порт Соляного моря', kind: 'port' },
+    { id: 'b', x: 435, y: 380, name: 'Ратград', kind: 'city' },
+    { id: 'c', x: 615, y: 380, name: 'Зоргольм', kind: 'city' },
+  ]
+  for (const width of [374, 920, 1290]) {
+    const scale = width / 1000
+    const { captions } = mapLabels({ x: 0, y: 0, width, height: 640 * scale, scale }, places, [], 'a', 'b', undefined, [])
+    const port = captions.get('a')
+    assert.ok(port)
+    assert.equal(port.text, places[0].name)
+    if (width >= 600) {
+      for (const town of places.slice(1)) {
+        const dx = (town.x - places[0].x) * scale - port.x
+        const dy = (town.y - 33 - places[0].y) * scale - port.y
+        assert.ok(Math.abs(dx) * 2 >= 76 * scale + port.width || Math.abs(dy) * 2 >= 56 * scale + port.height)
+      }
+    }
+  }
+})
