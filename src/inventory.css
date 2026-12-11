@@ -74,12 +74,12 @@
 
 .rarity{letter-spacing:.03em;text-transform:none}
 
-.empty-inventory{color:var(--acc2);min-height:260px;box-sizing:border-box;padding:58px 28px;border-radius:6px;background:rgba(255,255,255,.012);text-align:center}
-.empty-inventory h3{color:var(--text);font-size:var(--fs-2xl)}
-.empty-inventory p{color:var(--text2);max-width:46ch;font-size:var(--fs-sm);line-height:1.5}
-.empty-inventory button{display:inline-flex;align-items:center;gap:7px;margin-top:18px;min-height:38px;padding:0 14px;border:1px solid var(--ui-primary);border-radius:var(--ui-control-radius);background:var(--ui-primary);color:var(--acc-ink);font:600 var(--fs-lg) var(--f-ui);cursor:pointer}
-.empty-inventory button:hover{background:var(--acc2)}
-.empty-inventory--setup{border-style:solid;border-color:var(--ui-edge);background:var(--ui-surface)}
+.empty-inventory{min-height:260px;box-sizing:border-box;padding:58px 28px;border-radius:6px;background:rgba(255,255,255,.012);text-align:center}
+.empty-inventory h3{font-size:var(--fs-2xl)}
+.empty-inventory p{max-width:46ch;font-size:var(--fs-sm);line-height:1.5}
+.empty-inventory button{display:inline-flex;align-items:center;gap:7px;margin-top:18px;min-height:38px;padding:0 14px;border:1px solid rgba(211,160,97,.42);border-radius:5px;background:#6e4929;color:#efd2a5;font-size:var(--fs-sm);cursor:pointer}
+.empty-inventory button:hover{background:#835733}
+.empty-inventory--setup{border-style:solid;border-color:rgba(211,160,97,.22);background:rgba(115,73,35,.08)}
 .sheet-field--readonly input,.sheet-field--readonly select{border-color:transparent;background:rgba(255,255,255,.025);color:#d2c5b6;font-weight:600;pointer-events:none}
 .sheet-field--readonly input{padding-left:0}
 .sheet-section-note{grid-column:1/-1;margin:0;color:#796f65;font-size:var(--fs-xs);line-height:1.4}
@@ -150,8 +150,8 @@
 /* На ноутбуке предмет и его действия видны вместе, иллюстрация не вытесняет их. */
 .inventory-page{padding:20px 24px 32px}
 
-.inventory-page .inventory-categories button:not(:disabled){color:var(--text2)}
-.inventory-page .inventory-categories button.active{color:var(--acc2)}
+.inventory-page .inventory-categories button:not(:disabled){color:#b1a18e}
+.inventory-page .inventory-categories button.active{color:#e0b579}
 
 @media(max-width:680px){
   .inventory-page{padding:16px 12px 24px}

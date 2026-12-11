@@ -202,7 +202,7 @@ export function CampaignModal({ state, rulesets = RULESET_FALLBACK, onSwitch, on
         <button className="modal-close" onClick={onClose} aria-label="Закрыть выбор кампании" title="Закрыть"><X size={19} /></button>
         <header className="campaign-modal-header">
           <div className="modal-icon"><ScrollText size={23} /></div>
-          <span className="eyebrow">Кампании и группы</span>
+          <span className="eyebrow">КАМПАНИИ И ГРУППЫ</span>
           <h2 id="campaign-modal-title">{wizard ? 'Создание нового мира' : 'Выберите приключение'}</h2>
         </header>
         {!wizard ? <>
@@ -214,12 +214,12 @@ export function CampaignModal({ state, rulesets = RULESET_FALLBACK, onSwitch, on
             {!campaignsLoading && !campaigns.length && !error && <p className="campaign-empty">Доступных кампаний пока нет.</p>}
             {!campaignsLoading && !!error && <button type="button" className="campaign-retry" onClick={() => void load()} disabled={busy}><RefreshCw size={14} />Повторить загрузку кампаний</button>}
           </div>
-          <button className="campaign-start-wizard" onClick={() => setWizard(true)}><Plus size={15} />Создать кампанию</button>
+          <button className="campaign-start-wizard" onClick={() => setWizard(true)}><Plus size={15} />Создать полностью новую кампанию</button>
         </> : <>
           <div className="campaign-steps"><span className={step >= 1 ? 'active' : ''}>1 · Мир</span><i /><span className={step >= 2 ? 'active' : ''}>2 · Герои</span><i /><span className={step >= 3 ? 'active' : ''}>3 · Пролог</span></div>
           {step === 1 && <div className="world-creator">
             <section className="world-template-picker" aria-labelledby="world-template-title">
-              <header><div><span className="eyebrow">Авторские миры</span><h3 id="world-template-title">Начать с большой готовой карты</h3></div><small>История, города и дороги уже написаны; решения игроков по-прежнему меняют мир.</small></header>
+              <header><div><span className="eyebrow">АВТОРСКИЕ МИРЫ</span><h3 id="world-template-title">Начать с большой готовой карты</h3></div><small>История, города и дороги уже написаны; решения игроков по-прежнему меняют мир.</small></header>
               <div className="world-template-grid" role="group" aria-label="Основа нового мира">
                 <button type="button" className={`world-template-card custom${worldTemplateId ? '' : ' selected'}`} aria-pressed={!worldTemplateId} onClick={() => setWorldTemplateId('')}>
                   <span className="world-template-custom-icon"><Globe2 size={28} /></span><strong>Свой мир</strong><small>Свободное описание или полная генерация рассказчиком</small><em>БЕЗ ГОТОВОЙ КАРТЫ</em>
@@ -777,7 +777,7 @@ export function JournalView({ state, onAbandonQuest, onAcceptQuest, questBusy = 
   const storyHistory: CampaignStory[] = (state.campaignConcept?.story_history ?? []).slice(-12).reverse()
   return (
     <section className="section-page campaign-journal-page">
-      <PageHeader title="Журнал кампании" description="Реплики, решения, броски и их последствия." />
+      <PageHeader eyebrow="ЛЕТОПИСЬ ПРИКЛЮЧЕНИЯ" title="Журнал кампании" description="Общая память отряда: реплики, решения, броски и последствия." />
       <div className="journal-stats">
         <div><ScrollText size={18} /><span><b>{state.messages.length + battleLog.length}</b><small>событий</small></span></div>
         <div><Sparkles size={18} /><span><b>{narratorCount}</b><small>сцен рассказчика</small></span></div>
@@ -1232,7 +1232,7 @@ export function AdminView({ account, state, onUpdateWorld, onAssembleEncounter, 
 
   return (
     <section className="section-page admin-page">
-      <PageHeader title="Управление кампанией" description="Полный доступ к миру, составу группы и правам игроков." />
+      <PageHeader eyebrow="ПОЛНЫЙ ДОСТУП" title="Управление кампанией" description="Управляйте доступом, составом текущей группы и состоянием мира." />
       {error && <div className="admin-error">{error}</div>}
       <div className="admin-layout">
         <div className="admin-card admin-users"><div className="admin-card-head"><span><Users size={18} /><b>Игроки и герои</b></span><button onClick={() => loadUsers().catch(() => undefined)}><RefreshCw size={14} />Обновить</button></div>
@@ -1452,7 +1452,7 @@ export function SettingsView({ health, campaignAi, currentRulesetId, campaignAiB
 
   return (
     <section className="section-page settings-page campaign-settings-page">
-      <PageHeader title="Настройки" description="Настройки игрока действуют на этом устройстве. Правила кампании общие для отряда." />
+      <PageHeader eyebrow="ПАРАМЕТРЫ КАМПАНИИ" title="Настройки" description="Рассказчик, отображение сцены и локальные предпочтения." />
       <div className="settings-grid">
         <div className="settings-card ai-card settings-campaign-card">
           <div className="settings-card-title"><BrainCircuit size={20} /><span><b>Кампания и рассказчик</b><small>Общие параметры для отряда</small></span><em className={health?.configured ? 'connected' : ''}>{health?.configured ? <Wifi size={14} /> : <WifiOff size={14} />}{health?.configured ? 'ПОДКЛЮЧЁН' : 'НЕДОСТУПЕН'}</em></div>

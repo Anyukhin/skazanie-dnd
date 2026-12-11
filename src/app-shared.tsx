@@ -16,16 +16,8 @@ export { canonicalLocationKey, locationsMatch } from './player-experience'
  * Разделение по задаче 0 бэклога: поведение не меняется, только адрес кода.
  */
 
-export function PageHeader({ title, titleId, description, children }: {
-  title: string
-  titleId?: string
-  description: React.ReactNode
-  children?: React.ReactNode
-}) {
-  return <header className="page-header">
-    <div><h1 id={titleId}>{title}</h1><p>{description}</p></div>
-    {children}
-  </header>
+export function PageHeader({ eyebrow, title, description }: { eyebrow: string; title: string; description: string }) {
+  return <div className="page-header"><span>{eyebrow}</span><h1>{title}</h1><p>{description}</p></div>
 }
 
 /**

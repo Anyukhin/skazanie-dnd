@@ -5,7 +5,7 @@
 }
 
 .paperdoll-stage--empty {
-  background: radial-gradient(ellipse 30% 40% at 50% 45%, color-mix(in srgb, var(--acc) 6%, transparent), transparent 70%);
+  background: radial-gradient(ellipse 30% 40% at 50% 45%, rgba(201,151,79,.06), transparent 70%);
 }
 
 .equipment-preview-canvas-host {
@@ -27,7 +27,7 @@
 }
 
 .equipment-preview-canvas:focus-visible {
-  box-shadow: inset 0 0 0 2px var(--acc-line);
+  box-shadow: inset 0 0 0 2px rgba(232,191,130,.6);
 }
 
 .paperdoll-stage-note {
@@ -37,10 +37,10 @@
   max-width: 86%;
   padding: 8px 12px;
   transform: translate(-50%, -50%);
-  border: 1px solid var(--line);
+  border: 1px solid rgba(212,183,147,.16);
   border-radius: 6px;
-  background: var(--float);
-  color: var(--text);
+  background: rgba(20,18,15,.86);
+  color: #c8b49d;
   font-size: var(--fs-sm);
   text-align: center;
   pointer-events: none;
@@ -50,13 +50,12 @@
   top: auto;
   bottom: 132px;
   transform: translateX(-50%);
-  color: var(--acc2);
+  color: #d9ab70;
 }
 
 .paperdoll-stage-tools {
   position: absolute;
   top: 10px;
-  width: min(216px, 100%);
   left: 50%;
   display: flex;
   gap: 6px;
@@ -66,30 +65,29 @@
 .paperdoll-stage-tools button,
 .paperdoll-stage-tools select {
   height: 30px;
-  border: 1px solid var(--line);
+  border: 1px solid rgba(212,183,147,.18);
   border-radius: 5px;
-  background: var(--float);
-  color: var(--text2);
+  background: rgba(14,12,10,.78);
+  color: #a99a87;
   font: var(--fs-xs) var(--f-ui);
   cursor: pointer;
 }
 
 .paperdoll-stage-tools button {
-  flex: 0 0 30px;
+  width: 30px;
   display: grid;
   place-items: center;
   padding: 0;
 }
 
 .paperdoll-stage-tools select {
-  min-width: 0;
-  flex: 1;
+  max-width: 180px;
   padding: 0 8px;
-  color-scheme: inherit;
+  color-scheme: dark;
 }
 
 .paperdoll-stage-tools button:hover,
 .paperdoll-stage-tools select:hover {
-  border-color: var(--acc-line);
-  color: var(--acc2);
+  border-color: rgba(199,145,80,.45);
+  color: #d1a266;
 }

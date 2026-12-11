@@ -29,11 +29,11 @@
 @keyframes audio-mixer-arrive { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 .audio-mixer-intro > header { display: flex; align-items: center; gap: 10px; color: color-mix(in srgb, var(--text) 20%, var(--acc)); }
 .audio-mixer-intro > header > span { display: grid; gap: 1px; }
-.audio-mixer-intro > header small { color: var(--text2); font: 700 var(--fs-xxs) var(--f-label); letter-spacing: .16em; }
-.audio-mixer-intro > header strong { color: var(--text); font: 600 var(--fs-lg) var(--f-serif); }
+.audio-mixer-intro > header small { color: #9a8468; font: 700 var(--fs-xxs) var(--f-label); letter-spacing: .16em; }
+.audio-mixer-intro > header strong { color: #f3e3c7; font: 600 var(--fs-lg) var(--f-serif); }
 .audio-mixer-intro > p { margin: 0; color: color-mix(in srgb, var(--text2) 80%, var(--acc2)); font: var(--fs-sm)/1.35 var(--f-ui); }
 .audio-mixer-intro > footer { display: flex; justify-content: flex-end; }
-.audio-mixer-done { min-width: 112px; min-height: 34px; padding: 0 16px; border: 1px solid color-mix(in srgb, var(--acc) 70%, var(--acc2)); border-radius: 5px; background: color-mix(in srgb, var(--acc) 26%, var(--well)); color: var(--text); font: 600 var(--fs-sm) var(--f-ui); cursor: pointer; }
+.audio-mixer-done { min-width: 112px; min-height: 34px; padding: 0 16px; border: 1px solid color-mix(in srgb, var(--acc) 70%, var(--acc2)); border-radius: 5px; background: color-mix(in srgb, var(--acc) 26%, var(--well)); color: #f6e7cc; font: 600 var(--fs-sm) var(--f-ui); cursor: pointer; }
 .audio-mixer-done:hover { background: color-mix(in srgb, var(--acc) 40%, var(--well)); }
 .audio-mixer-done:focus-visible { outline: 2px solid var(--acc2); outline-offset: 2px; }
 
@@ -43,9 +43,9 @@
 .audio-mix-icon { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 5px; background: rgba(255,255,255,.03); color: color-mix(in srgb, var(--spent) 50%, var(--acc2)); }
 .audio-mix-name { display: grid; min-width: 0; }
 .audio-mix-name b { color: color-mix(in srgb, var(--muted) 60%, var(--text)); font: 600 var(--fs-md) var(--f-serif); }
-.audio-mix-name small { overflow: hidden; color: var(--text2); font-size: var(--fs-xs); white-space: nowrap; text-overflow: ellipsis; }
+.audio-mix-name small { overflow: hidden; color: color-mix(in srgb, var(--bg) 35%, var(--muted)); font-size: var(--fs-xs); white-space: nowrap; text-overflow: ellipsis; }
 .audio-mix-name small.audio-mix-status { color: color-mix(in srgb, var(--text2) 55%, var(--acc2)); }
-.audio-mix-name small.audio-mix-status.failed { color: var(--bad-text); }
+.audio-mix-name small.audio-mix-status.failed { color: #d98a6a; }
 .audio-mix-switch { display: inline-flex; align-items: center; gap: 7px; padding: 4px 6px; border: 0; border-radius: 6px; background: transparent; color: color-mix(in srgb, var(--muted) 70%, var(--text)); font: 600 var(--fs-xs) var(--f-ui); cursor: pointer; }
 .audio-mix-switch:hover { background: rgba(255,255,255,.04); }
 .audio-mix-switch:focus-visible, .audio-mix-preview:focus-visible { outline: 2px solid var(--acc2); outline-offset: 2px; }
@@ -54,12 +54,12 @@
 .audio-mix-switch > i.on { background: color-mix(in srgb, var(--well) 55%, var(--acc)); }
 .audio-mix-switch > i.on u { left: 17px; background: color-mix(in srgb, var(--text) 10%, var(--acc)); }
 .audio-mix-controls { display: grid; grid-template-columns: minmax(0,1fr) 40px auto; align-items: center; gap: 9px; padding-left: 37px; }
-.audio-mix-controls input { width: 100%; accent-color: var(--acc); cursor: pointer; }
-.audio-mix-channel.muted .audio-mix-controls input { accent-color: color-mix(in srgb, var(--muted) 70%, var(--acc)); }
-.audio-mix-controls output { color: var(--acc2); font: 700 var(--fs-sm) var(--f-ui); font-variant-numeric: tabular-nums; text-align: right; }
-.audio-mix-channel.muted .audio-mix-controls output { color: var(--text2); }
+.audio-mix-controls input { width: 100%; accent-color: #a46d37; cursor: pointer; }
+.audio-mix-channel.muted .audio-mix-controls input { accent-color: color-mix(in srgb, var(--muted) 70%, #a46d37); }
+.audio-mix-controls output { color: #b88a56; font: 700 var(--fs-sm) var(--f-ui); font-variant-numeric: tabular-nums; text-align: right; }
+.audio-mix-channel.muted .audio-mix-controls output { color: color-mix(in srgb, var(--muted) 80%, #b88a56); }
 .audio-mix-preview { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border: 1px solid color-mix(in srgb, var(--acc) 30%, var(--line)); border-radius: 5px; background: color-mix(in srgb, var(--panel-soft) 80%, var(--acc) 6%); color: color-mix(in srgb, var(--text) 75%, var(--acc2)); font: 600 var(--fs-xs) var(--f-ui); cursor: pointer; white-space: nowrap; }
-.audio-mix-preview:hover:not(:disabled) { border-color: color-mix(in srgb, var(--acc) 60%, var(--line)); color: var(--text); }
+.audio-mix-preview:hover:not(:disabled) { border-color: color-mix(in srgb, var(--acc) 60%, var(--line)); color: #f3e3c7; }
 .audio-mix-preview:disabled { opacity: .6; cursor: progress; }
 
 /* В настройках ручки стоят внутри прежней рамки «Звук и музыка». */

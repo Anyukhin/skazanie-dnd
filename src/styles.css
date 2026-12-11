@@ -2,7 +2,6 @@
    импорт с Google Fonts в проде блокировал CSP сервера, и игроки видели
    системные Segoe UI и Times вместо задуманных гарнитур. */
 @import './fonts.css';
-@import './auth.css';
 
 :root {
   /* Четыре роли шрифта (docs/fonts.md): интерфейс, подписи капителью,
@@ -40,14 +39,6 @@
   --panel-soft: #1d1a17;
   --line: color-mix(in srgb, var(--text) 13%, transparent);
   --muted: #8f8478;
-  /* Общие материалы разделов и форм. Цвета вычисляются заново при смене палитры. */
-  --ui-control-radius: 4px;
-  --ui-surface-radius: 6px;
-  --ui-edge: color-mix(in srgb, var(--acc) 33%, var(--panel));
-  --ui-field-edge: color-mix(in srgb, var(--text2) 55%, var(--well));
-  --ui-primary: color-mix(in srgb, var(--acc) 68%, var(--acc2));
-  --ui-selection: inset 3px 0 var(--acc);
-  --ui-surface: color-mix(in srgb, var(--panel) 76%, var(--raise));
   --cell: clamp(37px, 4.45vw, 64px);
 
   /* Одна шкала кегля на весь интерфейс. Раньше в файле жило 27 разных
@@ -1310,9 +1301,11 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .invite-code button { height: 34px; display: flex; align-items: center; gap: 7px; margin-right: 7px; padding: 0 10px; border: 1px solid color-mix(in srgb, var(--text) 1.5%, var(--acc) 28.5%); border-radius: 4px; background: rgba(180,120,55,.1); color: color-mix(in srgb, var(--text2) 10%, var(--acc)); font-size: var(--fs-md); cursor: pointer; }
 .modal-note { display: block; margin-top: 13px; color: color-mix(in srgb, var(--rail-bg) 65%, var(--text)); font-size: var(--fs-sm); }
 
-:where(.auth-screen, .section-page, .campaign-modal) { color-scheme: dark; }
-:root[data-pal=parchment] :where(.auth-screen, .section-page, .campaign-modal) { color-scheme: light; }
 .section-page { flex: 1; min-height: 0; padding: 34px clamp(22px, 4vw, 58px) 50px; overflow-y: auto; background: color-mix(in srgb, var(--well) 55%, var(--panel)); }
+.page-header { max-width: 720px; margin-bottom: 27px; }
+.page-header > span { color: color-mix(in srgb, var(--well) 15%, var(--acc)); font-size: var(--fs-sm); font-weight: 700; letter-spacing: .19em; }
+.page-header h1 { margin: 5px 0 6px; color: color-mix(in srgb, var(--text2) 15%, var(--text)); font: 700 clamp(28px, 3vw, 38px)/1.1 var(--f-display); }
+.page-header p { margin: 0; color: color-mix(in srgb, var(--well) 50%, var(--text)); font: var(--fs-xs)/1.5 var(--f-serif); }
 .journal-stats { display: flex; gap: 10px; margin-bottom: 22px; }
 .journal-stats > div { min-width: 150px; display: flex; align-items: center; gap: 11px; padding: 11px 14px; border: 1px solid var(--line); border-radius: 6px; background: rgba(255,255,255,.018); color: color-mix(in srgb, var(--spent) 40%, var(--acc)); }
 .journal-stats span { display: grid; }.journal-stats b { color: color-mix(in srgb, var(--text2) 70%, var(--text)); font: 600 var(--fs-lg) var(--f-serif); }.journal-stats small { color: color-mix(in srgb, var(--raise) 65%, var(--text)); font-size: var(--fs-sm); }
@@ -1359,13 +1352,21 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   .scene-illustration img.scene-location-art { transition: none; }
 }
 
-.spinning { animation: spin .8s linear infinite; }
+.auth-screen { position: relative; min-height: 100vh; display: grid; grid-template-columns: minmax(420px, 1.1fr) minmax(390px, .9fr); overflow: hidden; background: color-mix(in srgb, var(--well) 25%, var(--bg)); }
+.auth-screen::before { content: ''; position: absolute; inset: 0; opacity: .1; background-image: none; }
+.auth-ambient { position: absolute; border-radius: 50%; filter: blur(90px); opacity: .2; }.auth-ambient-one { width: 560px; height: 420px; left: 5%; top: 20%; background: #8c6237; }.auth-ambient-two { width: 430px; height: 330px; right: 4%; bottom: -5%; background: #416b59; }
+.auth-story { position: relative; z-index: 1; min-height: 100vh; display: flex; flex-direction: column; justify-content: space-between; padding: clamp(36px, 6vw, 84px); border-right: 1px solid var(--line); background: color-mix(in srgb, var(--rail-bg) 56%, transparent); }
+.auth-logo { display: flex; align-items: center; gap: 14px; color: color-mix(in srgb, var(--text2) 25%, var(--text)); font: 700 var(--fs-2xl) var(--f-display); letter-spacing: .18em; }.auth-logo i { width: 39px; height: 39px; display: grid; place-items: center; border: 1px solid color-mix(in srgb, var(--acc) 32.2%, var(--acc2) 13.8%); background: color-mix(in srgb, var(--raise) 95%, var(--frame)); color: color-mix(in srgb, var(--acc) 40%, var(--acc2)); transform: rotate(45deg); }.auth-logo i svg { transform: rotate(-45deg); }
+.auth-eyebrow { display: flex; align-items: center; gap: 7px; color: #ad7b43; font-size: var(--fs-sm); font-weight: 700; letter-spacing: .18em; }.auth-story h1 { margin: 12px 0 14px; color: var(--text); font: 700 clamp(38px, 5.2vw, 68px)/1.02 var(--f-display); }.auth-story p { max-width: 570px; margin: 0; color: color-mix(in srgb, var(--panel) 25%, var(--text2)); font: clamp(13px, 1.35vw, 17px)/1.65 var(--f-serif); }.auth-story > small { display: flex; align-items: center; gap: 8px; max-width: 530px; color: color-mix(in srgb, var(--panel) 25%, var(--muted)); font-size: var(--fs-sm); line-height: 1.5; }
+.auth-card { position: relative; z-index: 2; display: grid; place-items: center; padding: 35px clamp(26px, 5vw, 75px); background: color-mix(in srgb, var(--well) 49.4%, var(--panel) 26.6%); backdrop-filter: blur(20px); }.auth-card > * { width: min(430px, 100%); }.auth-tabs { display: grid; grid-template-columns: 1fr 1fr; margin-bottom: 28px; padding: 4px; border: 1px solid var(--line); border-radius: 7px; background: rgba(0,0,0,.18); }.auth-tabs button { height: 37px; border: 0; border-radius: 5px; background: transparent; color: color-mix(in srgb, var(--panel) 25%, var(--muted)); font-size: var(--fs-md); cursor: pointer; }.auth-tabs button.active { background: rgba(181,122,61,.12); color: color-mix(in srgb, var(--text) 20%, var(--acc)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acc) 11.1%, var(--acc2) 2%); }
+.auth-card form { padding: clamp(24px, 3vw, 38px); border: 1px solid color-mix(in srgb, var(--text2) 4.9%, var(--acc2) 9.1%); border-radius: 10px; background: color-mix(in srgb, var(--well) 76%, var(--spent) 19%); box-shadow: 0 24px 80px rgba(0,0,0,.42); }.auth-form-eyebrow { color: #a87740; font-size: var(--fs-sm); font-weight: 700; letter-spacing: .18em; }.auth-card h2 { margin: 5px 0 3px; color: color-mix(in srgb, var(--well) 5%, var(--text)); font: 700 var(--fs-4xl) var(--f-display); }.auth-card form > p { margin: 0 0 24px; color: color-mix(in srgb, var(--panel) 25%, var(--muted)); font: var(--fs-md)/1.5 var(--f-serif); }.auth-card label { display: grid; gap: 6px; margin-bottom: 14px; }.auth-card label > span { color: color-mix(in srgb, var(--raise) 30%, var(--text2)); font-size: var(--fs-sm); font-weight: 600; }.auth-card label > div { height: 44px; display: flex; align-items: center; gap: 9px; padding: 0 12px; border: 1px solid color-mix(in srgb, var(--text2) 6.3%, var(--acc2) 7.7%); border-radius: 5px; background: rgba(6,5,4,.25); color: color-mix(in srgb, var(--panel) 10%, var(--text2)); }.auth-card label > div:focus-within { border-color: color-mix(in srgb, var(--text) 2.3%, var(--acc) 42.8%); box-shadow: 0 0 0 2px color-mix(in srgb, var(--text) 0.3%, var(--acc) 5.7%); color: color-mix(in srgb, var(--spent) 20%, var(--acc)); }.auth-card input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: color-mix(in srgb, var(--spent) 15%, var(--text)); font-size: var(--fs-md); }.auth-card input::placeholder { color: color-mix(in srgb, var(--well) 60%, var(--text2)); }.auth-card label > small { color: color-mix(in srgb, var(--rail-bg) 55%, var(--text2)); font-size: var(--fs-sm); line-height: 1.45; }.auth-error { margin: 4px 0 12px; padding: 9px 11px; border: 1px solid color-mix(in srgb, var(--muted) 3%, var(--hp) 17%); border-radius: 5px; background: color-mix(in srgb, var(--well) 2.4%, var(--hp) 5.6%); color: color-mix(in srgb, var(--text2) 55%, var(--hp)); font-size: var(--fs-sm); }.auth-submit { width: 100%; height: 46px; display: flex; align-items: center; justify-content: center; gap: 9px; margin-top: 8px; border: 1px solid color-mix(in srgb, var(--acc) 14.7%, var(--acc2) 27.3%); border-radius: 5px; background: var(--acc);; font-size: var(--fs-md); font-weight: 700; cursor: pointer; color: var(--acc-ink); }.auth-submit:hover:not(:disabled) { filter: brightness(1.12); }.auth-submit:disabled { opacity: .45; cursor: wait; }.spinning { animation: spin .8s linear infinite; }
 
 .admin-page { background: color-mix(in srgb, var(--well) 55%, var(--panel)); }.admin-layout { display: grid; grid-template-columns: minmax(520px,1.35fr) minmax(310px,.65fr); gap: 15px; max-width: 1250px; }.admin-card { padding: 17px; border: 1px solid var(--line); border-radius: 8px; background: color-mix(in srgb, var(--bg) 68%, var(--spent) 17%); }.admin-card-head { display: flex; align-items: center; justify-content: space-between; padding-bottom: 13px; border-bottom: 1px solid var(--line); }.admin-card-head > span, .admin-card-head > button { display: flex; align-items: center; gap: 8px; }.admin-card-head > span { color: color-mix(in srgb, var(--spent) 30%, var(--acc)); }.admin-card-head b { color: color-mix(in srgb, var(--muted) 40%, var(--text)); font: 600 var(--fs-sm) var(--f-serif); }.admin-card-head button { height: 29px; padding: 0 9px; border: 1px solid var(--line); border-radius: 4px; background: transparent; color: color-mix(in srgb, var(--spent) 75%, var(--text)); font-size: var(--fs-sm); cursor: pointer; }.admin-user-list { display: grid; gap: 8px; margin-top: 12px; }.admin-user { display: grid; grid-template-columns: minmax(145px,.8fr) minmax(270px,1.6fr) auto; align-items: center; gap: 12px; padding: 11px; border: 1px solid rgba(255,255,255,.04); border-radius: 6px; background: rgba(0,0,0,.12); }.admin-user > div:first-child { display: grid; }.admin-user strong { color: color-mix(in srgb, var(--text2) 90%, var(--text)); font: var(--fs-lg) var(--f-serif); }.admin-user small { color: color-mix(in srgb, var(--rail-bg) 30%, var(--muted)); font-size: var(--fs-sm); }.admin-user em { width: max-content; margin-top: 4px; padding: 3px 5px; border-radius: 3px; background: rgba(108,82,126,.1); color: color-mix(in srgb, var(--panel) 35%, var(--react)); font-size: var(--fs-xs); font-style: normal; letter-spacing: .08em; }.admin-hero-access { display: flex; flex-wrap: wrap; gap: 5px; }.admin-hero-access label { position: relative; }.admin-hero-access input { position: absolute; opacity: 0; pointer-events: none; }.admin-hero-access span { display: block; padding: 5px 7px; border: 1px solid var(--line); border-radius: 4px; color: color-mix(in srgb, var(--panel) 45%, var(--text2)); font-size: var(--fs-sm); cursor: pointer; }.admin-hero-access input:checked + span { border-color: color-mix(in srgb, var(--rail-bg) 5%, var(--ally) 20%); background: color-mix(in srgb, var(--well) 4.1%, var(--ally) 5%); color: #7f9a80; }.role-button { height: 28px; padding: 0 8px; border: 1px solid rgba(150,115,167,.16); border-radius: 4px; background: rgba(108,76,126,.07); color: color-mix(in srgb, var(--rail-bg) 35%, var(--react)); font-size: var(--fs-sm); cursor: pointer; }.admin-world { display: flex; flex-direction: column; }.admin-world > label { display: grid; gap: 5px; margin-top: 11px; }.admin-world label span { color: color-mix(in srgb, var(--panel) 45%, var(--text2)); font-size: var(--fs-sm); }.admin-world input, .admin-world textarea { width: 100%; padding: 9px 10px; border: 1px solid var(--line); border-radius: 4px; outline: none; resize: vertical; background: rgba(0,0,0,.16); color: color-mix(in srgb, var(--text2) 90%, var(--text)); font-size: var(--fs-md); }.admin-world textarea { min-height: 65px; }.admin-world input:focus, .admin-world textarea:focus { border-color: color-mix(in srgb, var(--text) 1.8%, var(--acc) 33.3%); }.admin-save { height: 35px; display: flex; align-items: center; justify-content: center; gap: 7px; margin-top: 12px; border: 1px solid color-mix(in srgb, var(--text2) 3%, var(--acc) 27%); border-radius: 4px; background: rgba(171,112,52,.09); color: #c18e54; font-size: var(--fs-sm); cursor: pointer; }.admin-world > p { margin: 13px 0 0; color: color-mix(in srgb, var(--bg) 50%, var(--text2)); font: var(--fs-sm)/1.5 var(--f-serif); }.admin-error { max-width: 1250px; margin-bottom: 12px; padding: 10px; border: 1px solid rgba(170,78,67,.2); border-radius: 5px; color: color-mix(in srgb, var(--text2) 50%, var(--hp)); background: color-mix(in srgb, var(--well) 2.4%, var(--hp) 5.6%); font-size: var(--fs-sm); }
 
 @keyframes spin { to { transform: rotate(360deg); } }
 
 @media (max-width: 920px) {
+  .auth-screen { grid-template-columns: 1fr; overflow-y: auto; }.auth-story { min-height: 340px; padding: 35px; }.auth-story > div:nth-child(2) { margin: 55px 0; }.auth-card { padding: 45px 25px 60px; }
   .objective { display: none; }
   .admin-layout { grid-template-columns: 1fr; }.admin-user { grid-template-columns: minmax(140px,.7fr) minmax(250px,1.3fr) auto; }
 }
@@ -1942,6 +1943,9 @@ body:has(.spellbook-panel) .game-area .scene-header { visibility: hidden; pointe
   .game-area > .dice-tray:not(.dice-tray--rolling) { bottom: 150px; }
 }
 
+@media (max-width: 440px) {
+  .auth-story { min-height: 300px; padding: 25px; }.auth-story h1 { font-size: var(--fs-5xl); }.auth-story > small { display: none; }.auth-card { padding: 30px 12px 45px; }.auth-card form { padding: 23px 18px; }
+}
 @media (max-width: 680px) and (max-height: 650px) {
   .map-scroll { margin-top: -55px; }
   .chat-panel { height: min(44vh, 300px); min-height: 240px; }
@@ -1968,6 +1972,8 @@ body:has(.spellbook-panel) .game-area .scene-header { visibility: hidden; pointe
 .message-meta strong { font-size: var(--fs-lg); }
 .message-meta time { font-size: var(--fs-sm); }
 .message-body p { font-size: var(--fs-xs); }
+.page-header > span { font-size: var(--fs-sm); }
+.page-header p { font-size: var(--fs-xs); }
 .settings-card-title b { font-size: var(--fs-sm); }
 .settings-card-title small, .setting-row small { font-size: var(--fs-sm); }
 .setting-row b { font-size: var(--fs-lg); }
@@ -2290,6 +2296,7 @@ button.campaign-title:hover strong { color: color-mix(in srgb, var(--text) 25%, 
 .agent-interaction__head > span,
 .agent-options small,
 .agent-roll small,
+.page-header > span,
 .chapter-list small,
 .compact-roll,
 .combat-journal > header span,
@@ -2348,9 +2355,31 @@ button.campaign-title:hover strong { color: color-mix(in srgb, var(--text) 25%, 
 .ui-scale-setting b, .setting-row b { font-size: var(--fs-xs); }
 .ui-scale-value input, .ui-scale-value span { font-size: var(--fs-md); }
 
+/* The sign-in screen is outside .app, so it gets its own high-DPI baseline. */
+.auth-card > * { width: min(510px, 100%); }
+.auth-tabs button { height: 44px; font-size: var(--fs-sm); }
+.auth-form-eyebrow, .auth-eyebrow { font-size: var(--fs-lg); }
+.auth-card h2 { font-size: var(--fs-5xl); }
+.auth-card form > p { font-size: var(--fs-md); }
+.auth-card label > span { font-size: var(--fs-xs); }
+.auth-card label > div { height: 52px; }
+.auth-card input { font-size: var(--fs-md); }
+.auth-card label > small, .auth-story > small { font-size: var(--fs-lg); }
+.auth-error { font-size: var(--fs-xs); }
+.auth-submit { height: 52px; font-size: var(--fs-md); }
+
+@media (min-width: 1600px) {
+  .auth-screen { grid-template-columns: minmax(0, 1.15fr) minmax(620px, .85fr); }
+  .auth-story { padding: clamp(56px, 5vw, 110px); }
+  .auth-story p { max-width: 650px; font-size: var(--fs-2xl); }
+  .auth-card { padding-inline: clamp(48px, 5vw, 96px); }
+}
+
 @media (max-width: 680px) {
   .app { grid-template-columns: 1fr; }
   .player-hud { width: 220px; }
+  .auth-tabs button { font-size: var(--fs-xs); }
+  .auth-card h2 { font-size: var(--fs-4xl); }
 }
 
 .admin-merchants, .admin-encounters, .admin-deeds, .admin-wanted, .admin-offscreen { grid-column: 1 / -1; }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Dices, KeyRound, Mail, ShieldCheck, UserRound } from 'lucide-react'
+import { ArrowRight, Dices, KeyRound, Mail, ShieldCheck, Sparkles, UserRound } from 'lucide-react'
 
 export function AuthScreen({ loading, error, setupRequired, onLogin, onRegister, onSetupAdmin }: {
   loading: boolean
@@ -42,22 +42,24 @@ export function AuthScreen({ loading, error, setupRequired, onLogin, onRegister,
 
   return (
     <main className="auth-screen">
+      <div className="auth-ambient auth-ambient-one" /><div className="auth-ambient auth-ambient-two" />
       <section className="auth-story">
         <div className="auth-logo"><i><Dices size={25} /></i><span>СКАЗАНИЕ</span></div>
-        <div className="auth-message"><h1>У каждого героя<br />есть свой игрок.</h1><p>Продолжайте историю своего героя вместе с отрядом.</p></div>
+        <div><span className="auth-eyebrow"><Sparkles size={13} />СОВМЕСТНОЕ ПРИКЛЮЧЕНИЕ</span><h1>У каждого героя<br />есть свой игрок.</h1><p>Войдите в аккаунт, чтобы продолжить историю именно своим персонажем — с его листом, инвентарём и решениями.</p></div>
         <small><ShieldCheck size={14} />Пароль хранится только в виде защищённого хеша. Игровая сессия привязана к вашему браузеру.</small>
       </section>
       <section className="auth-card">
-        {mode !== 'setup' && <div className="auth-tabs"><button aria-pressed={mode === 'login'} className={mode === 'login' ? 'active' : ''} onClick={() => setMode('login')}>Войти</button><button aria-pressed={mode === 'register'} className={mode === 'register' ? 'active' : ''} onClick={() => setMode('register')}>Создать аккаунт</button></div>}
+        {mode !== 'setup' && <div className="auth-tabs"><button className={mode === 'login' ? 'active' : ''} onClick={() => setMode('login')}>Войти</button><button className={mode === 'register' ? 'active' : ''} onClick={() => setMode('register')}>Создать аккаунт</button></div>}
         <form onSubmit={submit}>
+          <span className="auth-form-eyebrow">{mode === 'login' ? 'ВОЗВРАЩЕНИЕ В КАМПАНИЮ' : mode === 'register' ? 'НОВЫЙ УЧАСТНИК' : 'ПЕРВОНАЧАЛЬНАЯ НАСТРОЙКА'}</span>
           <h2>{mode === 'login' ? 'С возвращением' : mode === 'register' ? 'Присоединиться к отряду' : 'Создать администратора'}</h2>
           <p>{mode === 'login' ? 'Ваши герои уже ждут продолжения.' : mode === 'register' ? (invited ? 'Вас пригласили в отряд. Создайте аккаунт — за вами закрепится свободное место героя. Если аккаунт уже есть, войдите во вкладке «Войти».' : 'После регистрации вы сможете создать кампанию и своего героя или войти по приглашению владельца.') : 'Это единственная учётная запись с полным доступом к миру, героям и игрокам.'}</p>
           {mode !== 'login' && <label><span>Имя</span><div><UserRound size={16} /><input value={name} onChange={(event) => setName(event.target.value)} required placeholder="Как к вам обращаться" /></div></label>}
           <label><span>Электронная почта</span><div><Mail size={16} /><input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required placeholder="player@example.com" autoComplete="email" /></div></label>
           <label><span>Пароль</span><div><KeyRound size={16} /><input type="password" value={password} onChange={(event) => setPassword(event.target.value)} required minLength={10} placeholder="Минимум 10 символов" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} /></div></label>
           {mode === 'setup' && <label><span>Код первоначальной настройки</span><div><ShieldCheck size={16} /><input value={setupToken} onChange={(event) => setSetupToken(event.target.value)} required placeholder="Код автоматически добавлен лаунчером" autoComplete="off" /></div><small>Код находится в `ADMIN_SETUP_TOKEN` файла `.env` и нужен только один раз.</small></label>}
-          {error && <div className="auth-error" role="alert">{error}</div>}
-          <button className="auth-submit" disabled={busy || loading}>{busy || loading ? 'Подождите…' : mode === 'login' ? 'Войти в игру' : mode === 'register' ? 'Создать аккаунт' : 'Создать администратора'}</button>
+          {error && <div className="auth-error">{error}</div>}
+          <button className="auth-submit" disabled={busy || loading}>{busy || loading ? 'Подождите…' : mode === 'login' ? 'Войти в игру' : mode === 'register' ? 'Создать аккаунт' : 'Создать администратора'}<ArrowRight size={17} /></button>
         </form>
       </section>
     </main>
