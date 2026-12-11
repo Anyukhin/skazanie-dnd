@@ -803,6 +803,10 @@ pub fn answer_question(input: QuestionInput<'_>) -> Option<Value> {
     if let Some(answer) = world_answer(&message, input.state) {
         return Some(with_premise(reply(answer, "world-premise"), input.state));
     }
+    // Указание на место отряда разберёт Хранитель по текущей сцене.
+    if crate::player_request_router::current_place_question(&message) {
+        return None;
+    }
     if let Some((answer, model)) = entity_answer(&message, input.state, input.viewer, input.actor_id) {
         return Some(with_premise(reply(answer, model), input.state));
     }

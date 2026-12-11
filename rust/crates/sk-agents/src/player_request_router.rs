@@ -887,6 +887,15 @@ pub struct KnownLoreOptions {
     pub actor_id: Option<Value>,
 }
 
+/// Вопрос о текущем месте, в отличие от вопроса об именованной сущности.
+/// Не перехватываем уточнения о конкретном объекте («об этом месте и о Мире»).
+pub(crate) fn current_place_question(action: &str) -> bool {
+    test(
+        re!(r"^что\s+(?:(?:мы|я|нам|мне)\s+)?(?:уже\s+)?(?:знаем|знаю|известно)\s+(?:об\s+этом|о\s+(?:нынешнем|текущем))\s+месте(?:\s+и\s+(?:о\s+том,?\s+)?что\s+(?:здесь|тут)\s+(?:происходит|творится|случилось))?\s*[?!.]*$", "iu"),
+        &visible_str(action, 400),
+    )
+}
+
 /// `answerKnownLore(action, state, options)`: детерминированный Хранитель
 /// знаний — видимая сцена, направление, предыстория героя, находки, слова
 /// собеседников и память мира. `None` — вопрос не к Хранителю.
@@ -897,6 +906,23 @@ pub fn answer_known_lore(action: &str, state: &Value, options: &KnownLoreOptions
     let normalized = text::nfkc(action);
     if npc_speech_request(&normalized) {
         return None;
+    }
+    if current_place_question(&normalized) {
+        let scene = state.get("scene");
+        let location = as_sentence(or(get(scene, "location"), get(scene, "title")), 160);
+        let title = as_sentence(get(scene, "title"), 240);
+        let objective = as_sentence(or(get(scene, "objective"), path(Some(state), &["adventure", "currentHook"])), 300);
+        let mut lines: IndexSet<_> = [location, title].into_iter().filter(|s| !s.is_empty()).collect();
+        if !objective.is_empty() && !lines.contains(&objective) {
+            lines.insert(format!("Ваша цель — {}", lower_first(&objective)));
+        }
+        let contacts: Vec<_> = present_scene_npcs(state).iter().take(3).map(|npc| visible_text(npc.get("name"), 80)).collect();
+        if !contacts.is_empty() {
+            lines.insert(format!("Сейчас здесь {}.", contacts.join(", ")));
+        }
+        if !lines.is_empty() {
+            return Some(reply(lines.into_iter().collect::<Vec<_>>().join(" "), "current-place"));
+        }
     }
     let asks_direction = direction_request(&normalized);
     if !asks_direction && select_agent_role(action) != "worldkeeper" {

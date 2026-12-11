@@ -47,6 +47,18 @@ async function mill(t) {
   return { code, server, ada, ivo, room, send }
 }
 
+test('вопрос о текущем месте возвращает видимую сцену и цель, не выдавая скрытую разгадку', { timeout: runnerTimeout(90_000) }, async (t) => {
+  const { ada, send } = await mill(t)
+  for (const [i, action] of ['Что нам известно об этом месте?', 'Что мы уже знаем об этом месте и о том, что здесь творится?'].entries()) {
+    const body = expectStatus(await send(ada, `here-${i}`, action, { request_kind: 'question' }))
+    assert.match(body.narration, /Старая мельница/u)
+    assert.match(body.narration, /Сафра/u)
+    assert.match(body.narration, /груз с баркаса/u)
+    assert.ok(!body.narration.includes(guardedFact))
+    assert.equal(body.turn_consumed, false)
+  }
+})
+
 test('краткий вопрос по известному слуху не отрицает собственный ответ и не раскрывает тайну', { timeout: runnerTimeout(90_000) }, async (t) => {
   const { code, server, ada, send } = await mill(t)
   const before = (await readJournal(server, code)).current_state_version
