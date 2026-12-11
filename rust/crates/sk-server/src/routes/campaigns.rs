@@ -28,7 +28,7 @@ use sk_core::js;
 use sk_ruleset::ruleset_config::{ruleset_lock, ProfileOptions};
 use sk_store::InitializeRequest;
 
-use crate::access::{campaign_membership, can_access_room, require_user, string_or_empty};
+use crate::access::{campaign_membership, can_access_room, require_user, string_or_empty, viewer_state_for};
 use crate::config::{LEGACY_DEFAULT_RULESET_ID, MAX_PARTY_SLOTS, MIN_PARTY_SLOTS};
 use crate::core::{blocking, CoreError};
 use crate::dispatch::{Matcher, Route, RouteCtx, RouteFuture};
@@ -511,10 +511,15 @@ async fn create_body(ctx: &mut RouteCtx, creator: &Value) -> Result<axum::respon
         blocking(move || accounts.upsert_campaign_membership(&campaign, &user_id, "owner", &hero_ids)).await??;
     }
     let user = refreshed_user(ctx, creator).await?;
-    // Комната целиком, как в JS: герои — с производными полями (урок 2).
     let mut body = room.to_json();
     if let Some(state) = room.state.as_ref() {
-        body["state"] = sk_rules::derived::materialized_state(state);
+        // Сгенерированный сценарий содержит все улики и лист противника.
+        // Владелец-игрок получает тот же вид, что при входе в комнату.
+        body["state"] = if !admin && state.get(sk_scenario::campaign_scenario::GENERATED_SCENARIO_STATE_KEY).is_some() {
+            viewer_state_for(state, &user, owner_hero_ids.first())?.unwrap_or(Value::Null)
+        } else {
+            sk_rules::derived::materialized_state(state)
+        };
     }
     Ok(json(StatusCode::CREATED, &js::spread(&body, json!({ "user": user }))))
 }

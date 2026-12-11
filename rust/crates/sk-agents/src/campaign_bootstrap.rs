@@ -37,7 +37,8 @@ use sk_memory::world_memory::{gm_secret_fact, normalize_gm_secrets};
 use sk_narration_base::campaign_inspiration::{draw_campaign_inspiration, inspiration_prompt_seed, CampaignInspiration};
 use sk_npc_world::npc_positioning::{apply_npc_world_event, plan_scene_npc_placement_events};
 use sk_ruleset::ruleset_config::{ruleset_lock, ProfileOptions, LEGACY_DEFAULT_RULESET_ID};
-use sk_scenario::campaign_scenario::{build_scenario_arc_plan, scenario_clue_fact_ids_known_by, scenario_for_world_template, scenario_secrets_for};
+use sk_scenario::campaign_scenario::{build_scenario_arc_plan, scenario_clue_fact_ids_known_by, scenario_for_world_template, scenario_secrets_for, GENERATED_SCENARIO_STATE_KEY};
+use sk_scenario::scenario_builder::{build_generated_scenario, GeneratedScenario, ScenarioBuildInput, WorldNpc};
 use sk_scene_base::scene_map_design::{normalize_scene_map_design, world_location_design_context};
 use sk_scene_base::scene_requirements::scene_map_requirements_for;
 use sk_society::campaign_stories::validate_campaign_mode;
@@ -1450,7 +1451,7 @@ impl CampaignBootstrapper {
             heroes,
             world,
             world_template,
-            opening,
+            mut opening,
             generated_by,
             seed,
             seed12,
@@ -1463,11 +1464,11 @@ impl CampaignBootstrapper {
         let scene_location = str_of(scene.get("location"));
         // У авторского мира со сценарием арку задаёт сюжет.
         let template_id = world_template.as_ref().map(|template| js::s(template.get("id")));
-        let scenario = template_id.as_deref().and_then(scenario_for_world_template);
-        let arc = if mode != "adventure" {
+        let authored_scenario = template_id.as_deref().and_then(scenario_for_world_template);
+        let mut arc = if mode != "adventure" {
             None
         } else {
-            Some(match scenario {
+            Some(match authored_scenario {
                 Some(scenario) => build_scenario_arc_plan(scenario),
                 None => build_campaign_arc_plan(Some(&string(seed.clone())), None),
             })
@@ -1526,6 +1527,47 @@ impl CampaignBootstrapper {
         }
         let campaign_world_map = create_campaign_world_map(&Value::Object(world_map_input)).map_err(type_error)?;
         let current_location_id = campaign_world_map.get("currentLocationId").cloned().unwrap_or(Value::Null);
+        // Мир из каталога без авторского сюжета получает сценарий по сиду —
+        // без модели, в том же снимке создания. Сценарий хранится в
+        // состоянии (`campaign_scenario`), replay его не пересобирает.
+        // Сборщик не справился — кампания живёт по вечерней арке, как раньше.
+        let generated: Option<GeneratedScenario> = match (&world_template, authored_scenario) {
+            (Some(template), None) if mode == "adventure" => {
+                let world_npcs: Vec<WorldNpc> = list(opening.get("npcs"))
+                    .iter()
+                    .enumerate()
+                    .map(|(index, npc)| WorldNpc {
+                        id: if js::truthy(prop(Some(npc), "id")) { js::string(prop(Some(npc), "id")) } else { format!("npc-{seed12}-{}", index + 1) },
+                        location_id: js::s(prop(Some(npc), "locationId")),
+                    })
+                    .collect();
+                build_generated_scenario(&ScenarioBuildInput {
+                    bestiary: match selected_ruleset["ruleset_id"].as_str() {
+                        Some("dnd_5e_2014") => sk_scenario::scenario_boss::Bestiary::Mm14,
+                        Some("srd_5_2_1") => sk_scenario::scenario_boss::Bestiary::Srd521(sk_encounters::encounter_assembler::srd_scenario_monster),
+                        _ => return Err(type_error("Для редакции нет бестиария сценария".to_string())),
+                    },
+                    template,
+                    seed: &seed,
+                    start_location_id: &js::s(Some(&current_location_id)),
+                    party_level: start_level,
+                    world_npcs: &world_npcs,
+                })
+                .ok()
+            }
+            _ => None,
+        };
+        if let Some(generated) = &generated {
+            let plan = build_scenario_arc_plan(&generated.scenario);
+            concept.insert("arc".into(), plan.clone());
+            arc = Some(plan);
+            // Главный противник — житель логова со своим листом, как у авторского мира.
+            let boss = normalize_opening_npcs(Some(&json!([generated.boss_npc])), None, true);
+            if let (Some(Value::Array(npcs)), Some(boss)) = (opening.get_mut("npcs"), boss.get(0)) {
+                npcs.push(boss.clone());
+            }
+        }
+        let scenario: Option<&Value> = authored_scenario.or(generated.as_ref().map(|generated| &generated.scenario));
         let authored_world_map = !list(prop(opening.get("worldMap"), "locations")).is_empty();
         let starting_world_kind = if authored_world_map {
             js::s(list(campaign_world_map.get("locations")).iter().find(|location| location.get("id") == Some(&current_location_id)).and_then(|location| location.get("kind")))
@@ -1933,7 +1975,7 @@ impl CampaignBootstrapper {
         let secret_facts = opening_secret_facts(&opening, location_entity.as_ref(), &campaign_code);
         // Тайны сценария стартового места пишутся сразу.
         let scenario_start_secrets: Vec<Value> = match &location_entity {
-            Some(entity) => scenario_secrets_for(&json!({ "campaignConcept": concept_value }), &js::s(Some(&starting_location_id)))
+            Some(entity) => scenario_secrets_for(&json!({ "campaignConcept": concept_value, GENERATED_SCENARIO_STATE_KEY: scenario }), &js::s(Some(&starting_location_id)))
                 .iter()
                 .map(|secret| {
                     let fact = gm_secret_fact(
@@ -2026,6 +2068,9 @@ impl CampaignBootstrapper {
         state.insert("partyMemberIds".into(), Value::Array(positioned_heroes.iter().map(|hero| hero.get("id").cloned().unwrap_or(Value::Null)).collect()));
         state.insert("partyDecisionPolicy".into(), DEFAULT_PARTY_DECISION_POLICY.clone());
         state.insert("campaignConcept".into(), concept_value);
+        if let Some(generated) = generated {
+            state.insert(GENERATED_SCENARIO_STATE_KEY.into(), generated.scenario);
+        }
         state.insert("worldMap".into(), campaign_world_map);
         state.insert("worldMemory".into(), Value::Object(initial_memory));
         state.insert("social".into(), json!({ "npcs": social_npcs, "relationships": relationships, "conversations": [], "promises": [] }));
