@@ -1,9 +1,51 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { createClient, startTestServer } from './kit/http.mjs'
+import { createCampaign, createClient, expectStatus, registerUser, setupAdmin, startTestServer } from './kit/http.mjs'
 import { readJournal } from './kit/journal.mjs'
+import { chatCompletion, startFakeProvider } from './kit/llm.mjs'
 import { runnerTimeout } from './shared-runner-timeout.mjs'
+
+test('при создании свободного мира игрок видит только открытые места и пути, администратор — всю карту', { timeout: runnerTimeout(30_000) }, async (t) => {
+  const opening = {
+    scene: { location: 'Пристань' },
+    secrets: [{ clue: 'Город «Крамольск» укрыт за могильной стеной.' }],
+    worldMap: {
+      locations: [
+        { id: 'shore', name: 'Пристань', known: true },
+        { id: 'town', name: 'Город', known: true },
+        { id: 'cache', name: 'Тайник лодочника', known: false },
+      ],
+      routes: [
+        { id: 'town-road', from: 'shore', to: 'town', discovered: true },
+        { id: 'secret-trail', from: 'shore', to: 'cache', discovered: false },
+      ],
+    },
+  }
+  const provider = await startFakeProvider(t, (request) => chatCompletion(
+    request.text.includes('PROMPT_ID: campaign_creator/') ? opening : 'Город вырос у пристани.',
+  ))
+  const server = await startTestServer(t, { env: provider.env })
+  const { client: admin } = await setupAdmin(server)
+  const { client: player } = await registerUser(server)
+  const bootstrap = { slotCount: 1 }
+  const created = await createCampaign(player, { code: 'PLAYER-MAP', bootstrap })
+  const room = expectStatus(await player.get('/api/rooms/PLAYER-MAP'))
+  const full = await createCampaign(admin, { code: 'ADMIN-MAP', bootstrap })
+  for (const response of [full, expectStatus(await admin.get('/api/rooms/PLAYER-MAP'))]) {
+    assert.ok(response.state.worldMap.locations.some((place) => place.id === 'cache' && !place.known))
+    assert.ok(response.state.worldMap.routes.some((route) => route.id === 'secret-trail' && !route.discovered))
+    assert.ok(response.state.worldMemory.facts.some((fact) => fact.predicate === 'gm_secret'))
+  }
+  for (const response of [created, room]) {
+    assert.ok(!/Тайник лодочника|secret-trail|Крамольск/u.test(JSON.stringify(response)), 'тайник, путь к нему и секрет ведущего скрыты')
+    assert.ok(!Object.hasOwn(response.state, 'npc_world'))
+    assert.ok(!Object.hasOwn(response.state.worldMap, 'seed'))
+    assert.ok(response.state.worldMap.routes.some((route) => route.id === 'town-road'))
+    assert.ok(response.state.players.some((hero) => hero.characterSetupRequired))
+  }
+  assert.deepEqual(created.state.worldMap, room.state.worldMap)
+})
 
 test('HTTP-каталог не раскрывает полный шаблон, а POST создаёт server-owned авторский мир', { timeout: runnerTimeout(30_000) }, async (t) => {
   const server = await startTestServer(t, { setupToken: 'world-template-setup' })
