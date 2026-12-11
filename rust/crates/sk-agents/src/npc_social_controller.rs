@@ -1596,6 +1596,10 @@ pub fn proposes_future(message: &str) -> bool {
 pub fn asks_own_decision(message: &str) -> bool {
     proposes_future(message)
         || text::test(
+            re!(r"(?<![\p{L}\p{M}])(?:кто\s+(?:(?:из\s+нас|же)\s+)?(?:подпишет|скрепит|(?:вправе|может|будет)\s+(?:подписать|подписывать|скрепить))|кого\s+вы\s+уполномочите)(?![\p{L}\p{M}])", "iu"),
+            &narrated_words(message),
+        )
+        || text::test(
             re!(r"(?<![\p{L}\p{M}])(?:(?:что|как)\s+(?:вы|ты|он|она)\s+(?:дума\p{L}*|скаж\p{L}*|реш\p{L}*|относ\p{L}*|смотр\p{L}*)|(?:вы|ты|он|она)\s+бы)(?![\p{L}\p{M}])", "iu"),
             &narrated_words(message),
         )
