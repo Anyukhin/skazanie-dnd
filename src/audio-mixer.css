@@ -92,6 +92,26 @@
   .audio-mixer-done { min-width: 0; min-height: 30px; }
 }
 
+/* На телефоне и в узком окне хроника находится под полем или на другой
+   вкладке. Её ширина и высота панели героя здесь ничего не отнимают. */
+@media (max-width: 900px) {
+  .audio-mixer-intro {
+    inset: 12px 12px auto;
+    margin-inline: auto;
+    width: auto;
+    max-width: 400px;
+    max-height: calc(100dvh - 24px - var(--mobile-tabbar, 0px));
+  }
+}
+
+@media (max-width: 760px) {
+  .scene-overlay-layer:has(> .audio-mixer-intro) { z-index: 56; }
+  .audio-mixer-intro {
+    top: 60px;
+    max-height: calc(100dvh - 72px - var(--mobile-tabbar));
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .audio-mixer-intro { animation: none; }
 }

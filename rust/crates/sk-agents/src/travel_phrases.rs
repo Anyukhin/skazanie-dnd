@@ -14,12 +14,25 @@ use sk_core::{js, re, text};
 use crate::free_action_adjudication::clean;
 use crate::scene_architect::known_destinations_from;
 
+/// Убираем уточнение о составе отряда только у прямой заявки. И голосование,
+/// и отказ для неизвестного места должны разбирать одну и ту же дорогу.
+pub(crate) fn group_travel(value: &str) -> Option<String> {
+    let group = re!(
+        r"^(?:мы\s+)?(ид[её]м|едем|пойд[её]м|поедем|отправляемся|направляемся|двигаемся|выдвигаемся|уходим)\s+(?:всей\s+группой|всем\s+отрядом)\s+(?=(?:в|во|на|к|ко|до|из)\s)",
+        "iu"
+    );
+    (!value.contains('?') && text::test(group, value)).then(|| text::replace_first(group, value, "$1 "))
+}
+
 /// Пересказ заявки об уходе словами, которые знает разбор ухода. `None` —
 /// пересказывать нечего.
 pub fn rephrased_travel(value_text: &str) -> Option<String> {
     let value = clean(value_text, 2_000);
     if value.is_empty() {
         return None;
+    }
+    if let Some(travel) = group_travel(&value) {
+        return Some(travel);
     }
     // «Отряд выезжает из Штормберга» — о себе в третьем лице.
     let party_leaves = re!(r"(?<![\p{L}\p{M}])(?:(?:наш\s+)?отряд|группа|партия)\s+покидает(?![\p{L}\p{M}])", "giu");
@@ -86,6 +99,10 @@ mod tests {
         assert_eq!(rephrased_travel("Забираем лошадей и уезжаем из Иволги").as_deref(), Some("Забираем лошадей и едем из Иволги"));
         assert_eq!(rephrased_travel("Отряд покидает заставу и уходит на юг").as_deref(), Some("покидаем заставу и уходит на юг"));
         assert_eq!(rephrased_travel("Отряд уходит на юг").as_deref(), Some("уходим на юг"));
+        assert_eq!(rephrased_travel("Идём всей группой на Пепельную заставу.").as_deref(), Some("Идём на Пепельную заставу."));
+        assert_eq!(rephrased_travel("Идём всем отрядом в Митглайд?"), None);
+        assert_eq!(rephrased_travel("Обсуждаем, как идём всей группой на заставу"), None);
+        assert_eq!(rephrased_travel("Не идём всей группой на заставу"), None);
         // Знакомые разбору слова не трогаются.
         assert_eq!(rephrased_travel("Идём в Митглайд."), None);
         assert_eq!(rephrased_travel("Осматриваю засов ворот"), None);

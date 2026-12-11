@@ -56,6 +56,53 @@ async function setup(t, code, currency) {
 
 const discoveries = (events) => (events ?? []).filter((event) => event.event_type === 'WorldFactRecorded' && event.payload?.fact?.predicate === 'discovery')
 
+test('пролог и находки доступны по вопросу, после перехода прежняя сцена остаётся воспоминанием', { timeout: runnerTimeout(180_000) }, async (t) => {
+  const { narrate, ask, journal, state } = await setup(t, 'IPR-OPENING')
+  const before = (await journal()).length
+  assert.match((await ask('Кто стоит у карты?')).narration, /Король Арес стоит над картой/u)
+  const reports = 'Напомни, что было в трёх донесениях?'
+  for (const say of [ask, narrate]) {
+    const body = await say(reports)
+    assert.match(body.narration, /застава сожжена.*сборщик налогов исчез.*в порту появился человек/u)
+    assert.doesNotMatch(body.narration, /изнутри|ворота/u)
+    assert.equal(body.turn_consumed, false)
+  }
+  const question = 'Что мы узнали о Пепельной заставе?'
+  assert.doesNotMatch((await ask(question)).narration, /изнутри/u)
+  assert.equal((await journal()).length, before)
+  const found = await narrate('Осматриваю печати на донесениях')
+  assert.ok(discoveries(found.mechanics).length, found.narration)
+  assert.match((await ask(question)).narration, /ворота открыли изнутри/u)
+  await narrate('Идём всей группой на Пепельную заставу.')
+  assert.equal((await state()).scene.location, 'Пепельная застава')
+  assert.doesNotMatch((await ask('Кто стоит у карты?')).narration, /Арес стоит/u)
+  assert.match((await ask(reports)).narration, /сборщик налогов исчез.*в порту появился человек/u)
+})
+
+test('просьба дать разведчика получает ответ маршала о гарнизоне', { timeout: runnerTimeout(120_000) }, async (t) => {
+  const { narrate } = await setup(t, 'IPR-SCOUT')
+  const body = await narrate('Маршал Ивара, можете отправить с нами одного разведчика? Мы вернём его до темноты.')
+  assert.equal(body.action_kind, 'social')
+  assert.match(body.narration, IVARA_GARRISON)
+  assert.match(body.narration, /Гарнизон держит север/u)
+  const again = await narrate('Ивара, а если вы выделите нам одного разведчика на дорогу?')
+  assert.match(again.narration, /ни одного дозора с южных амбаров/u)
+})
+
+test('воспоминание передаёт зацепку Ивары до конца', { timeout: runnerTimeout(120_000) }, async (t) => {
+  const { narrate, ask, journal } = await setup(t, 'IPR-BOATS')
+  const answer = await narrate('Дайте нам людей.', { npc_id: 'astohan-ivara', npc_dialogue: true })
+  assert.match(answer.narration, /перевозчиков считает для него лодки/u)
+  const before = (await journal()).length
+  for (const say of [ask, narrate]) {
+    const memory = await say('Вспоминаю, что Ивара рассказала о перевозчиках')
+    assert.match(memory.narration, /перевозчиков считает для него лодки.*полк я вам дала/u)
+    assert.equal(memory.turn_consumed, false)
+    assert.deepEqual(memory.mechanics, [])
+  }
+  assert.equal((await journal()).length, before)
+})
+
 test('цель-выяснение — проверка, и исход говорит о названном предмете', { timeout: runnerTimeout(180_000) }, async (t) => {
   const { narrate, roll } = await setup(t, 'IPR-INQUIRY')
   for (const [action, skill] of [

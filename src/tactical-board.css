@@ -443,7 +443,8 @@
   animation: none;
   box-shadow: 0 0 0 calc(var(--cell) * .065) rgba(255,211,132,.96);
 }
-.tactical-scroll .board-cell .map-token:hover { transform: none; }
+/* Подъём выбранной фишки вместе с масштабом поля закрывал соседа сверху. */
+.tactical-scroll .board-cell .map-token:is(:hover, .selected) { transform: none; }
 
 /* Подпись — экранная подсказка: масштаб карты не раздувает её шрифт. */
 .tactical-scroll .map-token .neutral-nameplate,

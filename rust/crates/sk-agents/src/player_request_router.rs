@@ -727,6 +727,7 @@ pub fn unknown_destination_reply(action: &str, state: &Value, is_revealed: Optio
     }
     let text_value = visible_str(action, 2_000);
     let context = exit_context_from_state(state);
+    let text_value = crate::travel_phrases::group_travel(&text_value).unwrap_or(text_value);
     let destination = unrecognized_destination(&text_value, &context);
     if destination.is_empty() {
         return String::new();

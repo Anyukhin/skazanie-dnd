@@ -358,6 +358,16 @@ pub fn call(name: &str, args: &[Value]) -> Result<Value, Failure> {
         "planHeroCombatCommand" => sk_tactics::party_tactics::plan_hero_combat_command(a(0), a(1).as_str().unwrap_or("")).map(|step| step.to_json()).map_err(halt),
         "worldClockForAgents" => Ok(sk_world_time::weather::world_clock_for_agents(a(0), None)),
         "inspectSceneMap" => Ok(inspect_scene_map(a(0), a(1), a(2), a(3).as_bool().unwrap_or(false))),
+        "answerQuestion" => {
+            // Снимок уже спроецирован на задавшего вопрос игрока.
+            Ok(optional(sk_agents::question_answers::answer_question(sk_agents::question_answers::QuestionInput {
+                message: a(0).as_str().unwrap_or(""),
+                state: a(1),
+                actor_id: a(2).get("actorId").and_then(Value::as_str).unwrap_or(""),
+                viewer: a(2).get("viewer"),
+                retrieved_rules: None,
+            })))
+        }
         "answerKnownLore" => {
             let options = sk_agents::player_request_router::KnownLoreOptions {
                 viewer: a(2).get("viewer").cloned(), actor_id: a(2).get("actorId").cloned(),

@@ -340,10 +340,12 @@ const messageIds = (state) => new Set((state?.messages ?? []).map((entry) => Str
 async function command(actorId, commandValue, label = commandValue.command_type, { expectFailure = false } = {}) {
   const account = accountFor(actorId)
   const key = `bot-${commandValue.command_type}-${++commandSeq}`
-  const result = await request(`/api/campaigns/${CODE}/commands`, {
-    method: 'POST', account, key,
-    body: { idempotency_key: key, message: label, command: { actor_id: actorId, ...commandValue } },
-  })
+  const body = { idempotency_key: key, message: label, command: { actor_id: actorId, ...commandValue } }
+  const result = await request(`/api/campaigns/${CODE}/commands`, { method: 'POST', account, key, body })
+  // В изолированном финале нет /narrate, а бой может завершиться до хода героев.
+  if (FINALE_COMBAT && !stats.retryCheck && commandValue.command_type === 'LevelUp' && result.status === 200) {
+    await checkIdempotency(account, body)
+  }
   stats.playerCommands += 1
   if (turnLog && result.status === 200 && /MakeAttack|CastSpell|MakeAreaAttack/u.test(commandValue.command_type)) combatActs[actorId] = (combatActs[actorId] ?? 0) + 1
   if (turnLog && result.status === 200 && commandValue.command_type === 'UseCombatAction' && !/decline|dash|dodge|disengage|stand-up/u.test(String(commandValue.action_id))) combatActs[actorId] = (combatActs[actorId] ?? 0) + 1
@@ -656,7 +658,7 @@ async function say(actorId, action, { label = '', requestKind, npcId, expect = '
     break
   }
   classifyOutcome(action, final, expect, rolledCheck)
-  await checkNarrationConsistency(action, final?.narration, rolledCheck, { provider: final?.provider, actorId, stateBefore })
+  await checkNarrationConsistency(action, final?.narration, rolledCheck, { provider: final?.provider, model: final?.model, actorId, stateBefore })
   return { status: 200, body: final, steps }
 }
 
@@ -911,7 +913,7 @@ async function playCombat(label) {
   const ended = (state.battleLog ?? []).findLast((entry) => entry.type === 'combat-end')
   const heroesUp = state.players.filter(isUp).length
   if (!state.mechanics.combat.active) {
-    note(`- итог боя: раундов ${maxRound}, ${ended?.reason ?? ended?.text ?? '?'}, героев на ногах ${heroesUp}/${heroIds().length}`)
+    note(`- итог боя: раундов ${ended?.round ?? state.mechanics.combat.round ?? maxRound}, ${ended?.reason ?? ended?.text ?? '?'}, героев на ногах после разрешения последствий ${heroesUp}/${heroIds().length}`)
   }
   const tally = {}
   for (const entry of state.battleLog ?? []) {
@@ -928,8 +930,8 @@ async function playCombat(label) {
   }
   for (const actorId of heroIds()) {
     if (state.mechanics.death?.heroes?.[actorId]?.status === 'dead') {
-      finding('minor', 'hero-died', `${heroOf(state, actorId)?.character} погиб в бою «${label}» — воскрешаю`)
-      await command(actorId, { command_type: 'ResolveHeroDeath', resolution: 'resurrect' }, 'Воскресить')
+      finding('minor', 'hero-died', `${heroOf(state, actorId)?.character} погиб в бою «${label}»`)
+      if (lifecycleStatus(state) === 'active') await command(actorId, { command_type: 'ResolveHeroDeath', resolution: 'resurrect' }, 'Воскресить')
     }
   }
   return room()
@@ -1294,15 +1296,18 @@ async function withFullSceneMap(state) {
 }
 
 /** Ответ рассказчика сверяется с тем, что сейчас на самом деле в сцене. */
-async function checkNarrationConsistency(action, text, check = null, { provider = '', actorId = '', stateBefore = null } = {}) {
+async function checkNarrationConsistency(action, text, check = null, { provider = '', model = '', actorId = '', stateBefore = null } = {}) {
   if (!text) return
   const state = await withFullSceneMap(await room())
   stats.consistencyChecked += 1
   for (const issue of await narrationConsistency(String(text), state, { check })) recordConsistency(issue, `на «${short(action, 70)}»`)
   // Материал отбирается из того же снимка, который видел игрок перед вопросом.
   if (provider === 'AgentWorldkeeper') {
-    const lore = stateBefore && await serverCall('answerKnownLore', action, stateBefore, { actorId, viewer: { playerId: actorId, isPartyMember: true } })
-    const audit = await traceLoreAnswer(String(text), lore)
+    // Эти ответы формирует ведущий до вызова Хранителя. Для правил может
+    // понадобиться отдельный поиск, его нельзя воспроизвести по снимку.
+    const direct = ['known-entity', 'unknown-entity', 'known-roads', 'off-game', 'promises', 'hero-sheet', 'movement', 'world-premise'].includes(model)
+    const lore = stateBefore && await serverCall(direct ? 'answerQuestion' : 'answerKnownLore', action, stateBefore, { actorId, viewer: { playerId: actorId, isPartyMember: true } })
+    const audit = await traceLoreAnswer(String(text), lore, undefined, direct ? model : null)
     stats.loreTraceAnswers += 1
     if (audit.status === 'checked') {
       stats.loreTraceClaimsChecked += audit.claims
@@ -1381,18 +1386,20 @@ async function checkGuestProjection(when) {
 /** Повторяем реальную принятую заявку, пока кампания ещё принимает ходы. */
 async function checkIdempotency(account, body) {
   const key = body.idempotency_key
+  const route = body.command ? `/api/campaigns/${CODE}/commands` : '/api/narrate'
+  const changed = body.command ? { command: { command_type: 'EndTurn', actor_id: body.command.actor_id } } : { action: 'Совсем другое действие' }
   const before = (await room(account)).state_version
-  const retry = await request('/api/narrate', { method: 'POST', account, body, key })
-  const conflict = await request('/api/narrate', { method: 'POST', account, body: { ...body, action: 'Совсем другое действие' }, key })
+  const retry = await request(route, { method: 'POST', account, body, key })
+  const conflict = await request(route, { method: 'POST', account, body: { ...body, ...changed }, key })
   const after = (await room(account)).state_version
-  stats.retryCheck = { replay: retry.body?.idempotent_replay === true, conflict: conflict.body?.code, before, after }
+  stats.retryCheck = { kind: body.command?.command_type ?? 'narrate', replay: retry.body?.idempotent_replay === true, conflict: conflict.body?.code, before, after }
   if (retry.status !== 200 || !stats.retryCheck.replay || before !== after) {
     finding('critical', 'idempotency', `повтор принятой заявки: HTTP ${retry.status}, replay=${stats.retryCheck.replay}, версии ${before} → ${after}`)
   }
   if (conflict.status !== 409 || conflict.body?.code !== 'IDEMPOTENCY_CONFLICT') {
-    finding('critical', 'idempotency-conflict', `иной текст под тем же ключом: HTTP ${conflict.status} ${conflict.body?.code ?? ''}`)
+    finding('critical', 'idempotency-conflict', `иное действие под тем же ключом: HTTP ${conflict.status} ${conflict.body?.code ?? ''}`)
   }
-  note(`- Повтор заявки: HTTP ${retry.status}, replay=${stats.retryCheck.replay}. Смена текста: ${conflict.status} ${conflict.body?.code ?? ''}. Версии ${before} → ${after}.`)
+  note(`- Повтор заявки (${stats.retryCheck.kind}): HTTP ${retry.status}, replay=${stats.retryCheck.replay}. Смена действия: ${conflict.status} ${conflict.body?.code ?? ''}. Версии ${before} → ${after}.`)
 }
 
 async function restartAndCompare(reason) {

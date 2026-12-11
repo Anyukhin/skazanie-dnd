@@ -590,6 +590,9 @@ pub fn recollection_answer(state: &Value, visible_state: &Value, player_id: &str
     if !sk_memory::recall::memory_recollection_cue(message) {
         return None;
     }
+    if let Some(answer) = sk_agents::question_answers::opening_detail(message, visible_state) {
+        return Some(answer);
+    }
     // Явный вопрос к памяти — по словам игрока: кто рядом и где стоит герой,
     // здесь не повод (иначе в ответ попадает всё о присутствующих).
     let cue = sk_memory::recall::RecallCue { text: message, ..Default::default() };
@@ -602,12 +605,29 @@ pub fn recollection_answer(state: &Value, visible_state: &Value, player_id: &str
         .iter()
         .map(|entry| {
             // Фраза кончается знаком сама — или знаком внутри закрывающей кавычки.
-            let cue = js::s(entry.get("cue"));
+            let cue = complete_visible_quote(entry, visible_state).unwrap_or_else(|| js::s(entry.get("cue")));
             let bare = cue.trim_end_matches('»');
             if bare.ends_with(['.', '!', '?', '…']) { cue } else { format!("{cue}.") }
         })
         .collect();
     Some(format!("{hero} вспоминает. {}", lines.join(" ")))
+}
+
+/// Рассказчику хватает короткой подсказки, игроку нужна вся реплика.
+/// Сверяем источник и начало цитаты с общим разговором в проекции игрока.
+fn complete_visible_quote(entry: &Value, visible_state: &Value) -> Option<String> {
+    if entry["kind"] != "interaction" {
+        return None;
+    }
+    let id = entry["source_id"].as_str().filter(|id| !id.is_empty())?;
+    let (head, quoted) = entry["cue"].as_str()?.strip_suffix("…»")?.split_once('«')?;
+    let talks = visible_state.get("social")?.get("conversations")?.as_array()?;
+    let talk = talks.iter().find(|talk| talk["id"] == id)?;
+    if !matches!(talk["visibility"].as_str(), Some("party" | "public")) || talk["deed"] == "insult" {
+        return None;
+    }
+    let reply = talk["npc_reply"].as_str()?.split_whitespace().collect::<Vec<_>>().join(" ");
+    reply.starts_with(quoted).then(|| format!("{head}«{reply}»"))
 }
 
 /// Вспомнить нечего: так и сказать, а рядом — то, что отряд знает по теме
@@ -1001,6 +1021,21 @@ pub fn phrase_claims(input: &ReadingInput<'_>, intent: &Value, request_kind: &st
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quote_completion_requires_the_same_visible_reply() {
+        let entry = serde_json::json!({"kind":"interaction","source_id":"talk","cue":"Ивара, прежний разговор: «Кто-то считает…»"});
+        let quote = |visibility: &str, id: &str, line: &str| {
+            let state = serde_json::json!({"social":{"conversations":[{"id":id,"visibility":visibility,"npc_reply":line}]}});
+            complete_visible_quote(&entry, &state)
+        };
+        let line = "Кто-то считает лодки.";
+        assert_eq!(quote("party", "talk", line).as_deref(), Some("Ивара, прежний разговор: «Кто-то считает лодки.»"));
+        assert_eq!(quote("gm_only", "talk", line), None);
+        assert_eq!(quote("private", "talk", line), None);
+        assert_eq!(quote("party", "other", line), None);
+        assert_eq!(quote("party", "talk", "Совсем другой ответ."), None);
+    }
 
     #[test]
     fn table_is_consistent() {
