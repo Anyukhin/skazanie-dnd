@@ -4769,6 +4769,13 @@ impl GameOrchestrator {
             social_controller: self.npc_social_controller.is_some(),
             recall: self.campaign_recall,
         };
+        // Предложение или вопрос тому, кого рядом нет («Ларс, а если вы…»,
+        // «Спрашиваю Ларса, устроит ли…»): честный ответ, а не переспрос.
+        if !npc_dialogue {
+            if let Some(patch) = request_reading::absent_addressee_intent(&reading_input, &intent) {
+                intent = with(&intent, patch);
+            }
+        }
         // Нападение словами (план Асстохана 3.5): удар по цели на доске — атака,
         // по мирному NPC — `AssaultNpc`, по отсутствующему — прямой ответ.
         // Угроза в окне разговора — слова собеседнику, а не удар.

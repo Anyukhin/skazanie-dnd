@@ -23,6 +23,9 @@ const GENERAL_QUESTION = /хочет добиться: «|не понял спо
 const BRUSH_OFF = /Спроси тех, кто был на месте|Об этом мне не докладывали|Пустой вопрос|О прошлом я отвечаю только на точные вопросы/u
 // Позиция Ареса — данные каталога диалогов (`stances`), а не текст теста.
 const ARES_STANCE = /тишина на юге/u
+const IVARA_GARRISON = /людей не дам/u
+const OREN_ARCHIVE = /Оригинал из архива не выйдет/u
+const MIRA_INFORMANT = /Имени не назову/u
 // Кость d20 прижата к 15: Расследование и Восприятие Борена против СЛ 10 и 15 проходят.
 const DICE = { format: 'skazanie.test-dice/1', rules: [{ sides: 20, value: 15 }] }
 
@@ -109,16 +112,30 @@ test('предложение и вопрос о своём решении — р
   const past = await narrate('Спрашиваю Ареса, что было на заставе')
   assert.doesNotMatch(String(past.narration), ARES_STANCE, 'позиция о мире не отвечает на вопрос о прошлом')
 
-  // Без авторской позиции — своим голосом и о своём решении, без «спроси другого».
-  for (const [action, who] of [
-    ['Уточняю у маршала Ивары, согласится ли она выпустить гарнизон за стены ночью', /^Маршал Ивара Тейн/u],
-    ['Спрашиваю Орена Фаля, позволит ли он вынести летопись из архива', /^Орен Фаль/u],
+  // Позиции Ивары, Орена и Миры (5 декабря) — тоже данные каталога: ответ
+  // своим голосом и по существу сделки.
+  for (const [action, who, stance] of [
+    ['Уточняю у маршала Ивары, согласится ли она выпустить гарнизон за стены ночью', /^Маршал Ивара Тейн/u, IVARA_GARRISON],
+    ['Спрашиваю Орена Фаля, позволит ли он вынести летопись из архива', /^Орен Фаль/u, OREN_ARCHIVE],
+    ['Мира, а если мы пообещаем не выдавать доносчика страже?', /^Мира Венн/u, MIRA_INFORMANT],
   ]) {
     const body = await narrate(action)
     assert.equal(body.action_kind, 'social', action)
     assert.match(String(body.narration), who, action)
+    assert.match(String(body.narration), stance, action)
     assert.doesNotMatch(String(body.narration), /Об этом больше знает|спроси(?:те)? (?:тех|у)/iu, action)
   }
+  // Повтор того же предложения — короткий пересказ позиции, а не та же речь.
+  const again = await narrate('Уточняю у маршала Ивары, согласится ли она выпустить гарнизон за стены ночью')
+  assert.match(String(again.narration), /ни одного дозора с южных амбаров/u, String(again.narration))
+  assert.doesNotMatch(String(again.narration), IVARA_GARRISON, String(again.narration))
+
+  // Без авторской позиции — своим голосом и о своём решении, без «спроси другого».
+  const free = await narrate('Спрашиваю Миру Венн, что если Редстоуновка приютит беженцев с заставы')
+  assert.equal(free.action_kind, 'social', String(free.narration))
+  assert.match(String(free.narration), /^Мира Венн/u, String(free.narration))
+  assert.doesNotMatch(String(free.narration), MIRA_INFORMANT, String(free.narration))
+  assert.doesNotMatch(String(free.narration), /Об этом больше знает|спроси(?:те)? (?:тех|у)/iu, String(free.narration))
 
   // Отказы: собеседника здесь нет, собеседник не назван.
   const absent = await narrate('Спрашиваю Ларса, устроит ли его перемирие с драконом')
@@ -126,6 +143,44 @@ test('предложение и вопрос о своём решении — р
   assert.doesNotMatch(String(absent.narration), ARES_STANCE)
   const nobody = await narrate('Спрашиваю, устроит ли кого-нибудь перемирие с драконом')
   assert.doesNotMatch(String(nobody.narration), ARES_STANCE, 'без адресата позиция Ареса не звучит')
+})
+
+// 6 декабря 2026: обращение по имени в общей строке — разговор с названным,
+// а не свободное действие, переход отряда или «Кому это?».
+test('обращение по имени — разговор с названным, без перехода и переспроса', { timeout: runnerTimeout(180_000) }, async (t) => {
+  const { narrate, journal } = await setup(t, 'IPR-ADDRESS')
+  for (const [action, who, stance] of [
+    ['Ивара, а если вы выделите нам людей хотя бы на неделю?', /^Маршал Ивара Тейн/u, IVARA_GARRISON],
+    ['Мастер Орен, а если мы возьмём журнал похода на пару дней?', /^Орен Фаль/u, OREN_ARCHIVE],
+    ['Согласны ли вы назвать нам доносчика, Мира?', /^Мира Венн/u, MIRA_INFORMANT],
+    ['Предлагаю Мире поехать в Редстоуновку вместе', /^Мира Венн/u, /въезжать вместе — плохая мысль/u],
+    ['Орен, подтвердите ли вы это перед королём?', /^Орен Фаль/u, /Перед королём я повторю/u],
+    ['Спрашиваю Ивару, договаривались ли с драконом раньше', /^Маршал Ивара Тейн/u, null],
+  ]) {
+    const body = await narrate(action)
+    const text = String(body.narration)
+    assert.equal(body.action_kind, 'social', `${action}: ${text.slice(0, 200)}`)
+    assert.match(text, who, action)
+    if (stance) assert.match(text, stance, action)
+    assert.doesNotMatch(text, GENERAL_QUESTION, action)
+    assert.ok(!(body.mechanics ?? []).some((event) => event.event_type === 'SceneAdvanced'), `${action}: переход отряда`)
+    assert.equal(body.authoritative_state?.scene?.location ?? 'Штормберг', 'Штормберг', action)
+  }
+  // Повтор с тем же ключом — прежний ход, без второй записи.
+  const before = (await journal()).length
+  const again = await narrate('Ивара, вас устроит, если Саргат уйдёт с равнин без боя?', { idempotency_key: 'ipr-address-idem' })
+  assert.match(String(again.narration), /мир с драконом — решение короля/u)
+  const after = (await journal()).length
+  const replay = await narrate('Ивара, вас устроит, если Саргат уйдёт с равнин без боя?', { idempotency_key: 'ipr-address-idem' })
+  assert.equal(replay.narration, again.narration)
+  assert.equal((await journal()).length, after)
+  assert.ok(after > before)
+  // Действие с собеседником-объектом — не разговор; отсутствующему — честный ответ.
+  const blow = await narrate('Бью Ивару')
+  assert.notEqual(blow.action_kind, 'social', String(blow.narration))
+  const absent = await narrate('Ларс, а если вы дадите нам лодку?')
+  assert.match(String(absent.narration), /^Того, кого вы назвали, рядом нет\. Здесь можно поговорить: /u, String(absent.narration))
+  assert.equal(absent.action_kind, 'answer')
 })
 
 test('воспоминание читает только известное и ничего не открывает', { timeout: runnerTimeout(180_000) }, async (t) => {
