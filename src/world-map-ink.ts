@@ -1,4 +1,4 @@
-import type { WorldMapLocation, WorldMapRegion } from './types'
+import type { WorldMapLocation } from './types'
 import { clamp, isHighland, isPort, randomFor, relief, type Landscape } from './world-map-landscape'
 
 type Brush = CanvasRenderingContext2D
@@ -73,15 +73,15 @@ function cottage(c: Brush, roof: string, tower: boolean, battlement = false) {
   if (tower) path(c, 'M-2-12v3M2-11v2M-4-7h9', '', ink, 1.2)
 }
 
-export function hasTown(place: WorldMapLocation) {
+function hasTown(place: WorldMapLocation) {
   return ['port', 'town', 'city', 'capital', 'fortress', 'village'].includes(place.kind)
 }
 
-// Условная панорама поселения. Тот же рисунок появляется в путеводителе.
-export function settlement(c: Brush, place: WorldMapLocation, center = false) {
+// Миниатюра поселения на карте.
+function settlement(c: Brush, place: WorldMapLocation) {
   const random = randomFor(place.name + place.kind)
   const fort = place.kind === 'fortress'
-  const port = !center && isPort(place)
+  const port = isPort(place)
   const village = place.kind === 'village'
   const city = place.kind === 'city' || place.kind === 'capital'
   const roof = fort ? '#54626a' : ['#a44228', '#b95b32', '#6b5650'][Math.floor(random() * 3)]
@@ -135,7 +135,7 @@ export function settlement(c: Brush, place: WorldMapLocation, center = false) {
   path(c, 'M-36 1l8 1M-23 3h13M10 2l16-1M30 0l8-2', '', ink)
 }
 
-export function landmark(c: Brush, place: WorldMapLocation) {
+function landmark(c: Brush, place: WorldMapLocation) {
   if (place.kind === 'wilds') return
   oval(c, 0, -3, 21, 4, '#58472e77')
   if (/монастыр|собор|храм/iu.test(place.name)) {
@@ -256,108 +256,11 @@ export function paintWorld(c: Brush, world: Landscape) {
     else tree(c, random, random() < .58 + Math.cos(mark.x / 47) * .32)
     c.restore()
   }
-}
-
-// Панорама в путеводителе — иллюстрация известного поселения.
-// Кварталы не имеют имён или интерактивных целей.
-export function paintTown(c: Brush, place: WorldMapLocation, biome: WorldMapRegion['biome']) {
-  const port = isPort(place)
-  const village = place.kind === 'village'
-  const fort = place.kind === 'fortress'
-  const random = randomFor(place.name + ':view')
-  const cx = port ? 143 : 180, cy = 105
-  const region = { id: place.regionId, name: place.name, x: 30, y: 27, radius: 105, biome }
-  paintWorld(c, {
-    name: place.name, width: 360, height: 190,
-    places: [], roads: [],
-    regions: biome === 'coast' || biome === 'marsh' ? [] : [region],
-  })
-  if (port) {
-    const shore = 'M283 0L295 5 282 10 291 27 271 32 279 39 273 46 278 71 256 84 268 88 258 104 271 132 262 142 288 160 282 171 309 190H360V0Z'
-    const sea = c.createLinearGradient(255, 0, 360, 0)
-    sea.addColorStop(0, '#9ac2b2')
-    sea.addColorStop(1, '#447984')
-    c.fillStyle = sea
-    c.fill(new Path2D(shore))
-    path(c, shore, '', '#695435', 1.5)
-    for (let i = 0; i < 80; i++) {
-      const x = 297 + random() * 65, y = random() * 190
-      path(c, `M${x} ${y}q2-2 5 0t6 0`, '', i % 3 ? '#d2e7cbab' : '#2d576088', .6)
-    }
-    for (const y of [65, 92, 111, 121]) {
-      path(c, `M248 ${y}h${36 + random() * 30}`, '', ink, 5)
-      path(c, `M248 ${y - 1}h38`, '', '#d7ad6c', 2)
-    }
-    for (const [x, y] of [[295, 101], [333, 49], [305, 155]]) {
-      c.save()
-      c.translate(x, y)
-      path(c, 'M-14-4l6 6h15l8-6Z', '#824f30')
-      path(c, 'M-2-4v-25M-3-25Q-12-19-11-6l8-1ZM0-23Q9-19 10-7H0Z', ivory)
-      path(c, 'M-2-29l8 2-8 2Z', '#ac3622')
-      c.restore()
-    }
-  }
-  const walled = fort || place.kind === 'capital' || place.kind === 'city'
-  const rx = port ? 106 : village ? 88 : 124
-  const ring = Array.from({ length: 16 }, (_, i) => {
-    const angle = Math.PI * i / 8
-    return { x: cx + (rx + random() * 16) * Math.cos(angle), y: cy + (57 + random() * 13) * Math.sin(angle) }
-  })
-  const stone = 'M' + ring.map(p => p.x + ' ' + p.y).join('L') + 'Z'
-  path(c, stone, village ? '#bdba72cf' : '#cdac6d', '#937448', 1)
-  c.save()
-  c.clip(new Path2D(stone))
-  for (let i = 0; i < 160; i++) {
-    const x = cx + (random() - .5) * 2.2 * rx, y = cy + (random() - .5) * 137
-    oval(c, x, y, random() * 14, random() * 5, i % 2 ? '#8552222c' : '#f8e5a84c')
-  }
-  const angle = random() * 1.5
-  const street = (d: string, width: number) => {
-    path(c, d, '', '#885d3aa8', width + 1.4)
-    path(c, d, '', '#f8df9c', width)
-  }
-  for (let i = 0; i < 4; i++) {
-    const a = angle + i * Math.PI / 2
-    const x = Math.cos(a) * rx, y = Math.sin(a) * 57
-    street(`M${cx} ${cy}q${x * .65 + random() * 28 - 14} ${y * .65 + random() * 14 - 7} ${x * 1.35} ${y * 1.35}`, 5)
-  }
-  const road = ring.map(p => (cx + (p.x - cx) * .63) + ' ' + (cy + (p.y - cy) * .63))
-  street('M' + road.join('L') + 'Z', 3.2)
-  oval(c, cx, cy, 36, 16, '#ebcc8d')
-  c.restore()
-  if (walled) {
-    path(c, stone, '', '#5e4935', 9)
-    path(c, stone, '', '#e7cc9d', 5)
-    for (const { x, y } of ring) {
-      c.save()
-      c.translate(x, y + 3)
-      c.scale(.75, .75)
-      cottage(c, '#7b4630', true, true)
-      c.restore()
-    }
-  }
-  const roofs = ['#a95035', '#cd7640', '#6c6555', '#953c2d']
-  const rows = []
-  for (let layer = 1; layer <= 4; layer++) {
-    const total = (village ? 6 : 12) * layer
-    for (let i = 0; i < total; i++) {
-      const a = i * Math.PI * 2 / total + angle
-      if (Math.abs(Math.sin((a - angle) * 2)) < .17 || random() < .08) continue
-      const x = cx + (layer * rx * .212 + random() * 8) * Math.cos(a) + random() * 7 - 3
-      const y = cy + (layer * 12.5 + random() * 5) * Math.sin(a) + random() * 4 - 2
-      if (Math.abs(x - cx) > 24 || Math.abs(y - cy) > 13) rows.push({ x, y, central: false })
-    }
-  }
-  rows.push({ x: cx, y: cy + 6, central: true })
-  rows.sort((a, b) => a.y - b.y)
-  for (const row of rows) {
+  for (const place of world.places) {
     c.save()
-    c.translate(row.x, row.y)
-    const size = row.central ? .98 : .72 + random() * .42
-    c.scale(size, size)
-    if (row.central) settlement(c, place, true)
-    else if (random() < (village ? .35 : .13)) tree(c, random, random() > .5)
-    else cottage(c, roofs[Math.floor(random() * 4)], random() > .95)
+    c.translate(place.x, place.y - 6)
+    if (hasTown(place)) settlement(c, place)
+    else landmark(c, place)
     c.restore()
   }
 }
