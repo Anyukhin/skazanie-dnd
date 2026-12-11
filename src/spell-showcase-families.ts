@@ -47,10 +47,12 @@ import * as THREE from 'three'
 import { beamPoints, effectLightRig, lineSegments, visiblePath, visualPoint } from './board3d-spell-effects'
 import { terrainHeightAt } from './board3d-terrain'
 import { actorPresentationCenter, actorPresentationSize } from './tactical-ui'
-import { cellAt } from './tactical-map-client'
+import { cellAt, revealedAt } from './tactical-map-client'
 import { projectileEndpoints, projectileVolley, spellChannelTargetIds, spellIdFromEffect } from './spell-effects'
 import { familyBeat, spellFamilyOf, type ElementMotion, type SpellFamily, type SpellForm } from './spell-families'
 import { motifLayer, type MotifAnchor } from './spell-showcase-motifs'
+import { radiance } from './spell-showcase-radiance'
+import { crystalLayer } from './spell-showcase-crystal'
 import {
   clamp01, smoothstep, easeOutCubic, noise, signed, pointA, pointB, pointC, glow, additive, resources, batch,
   rodGeometry, softDiscGeometry, fanGeometry, flameGeometry, columnGeometry, actorFor, visible, detailOf, byDetail,
@@ -378,8 +380,12 @@ function anyDrawn(mesh: THREE.InstancedMesh) {
 function finish(rig: Rig, anchors: readonly MotifAnchor[], update: (progress: number) => void): Effect {
   const { motif, palette } = rig.family
   const strokes = motif && anchors.length && rig.cue.motion !== 'reduced'
-    ? motifLayer(rig, motif, palette.body, anchors)
+    ? motifLayer(rig, motif, palette.body, anchors, rig.detail)
     : null
+  // Траектория и плечи крыльев уже есть в объёме. Второй рисунок на полу
+  // удваивал залп и перекрывал ноги получателя надписью школы.
+  if (rig.cue.motion !== 'reduced' && (rig.cue.kind === 'projectile' || rig.cue.kind === 'beam'
+    || rig.cue.kind === 'channel')) rig.group.userData.astohanPrimary = true
   const layers = rig.group.children.filter((child): child is THREE.InstancedMesh => (child as THREE.InstancedMesh).isInstancedMesh === true)
   return {
     group: rig.group,
@@ -457,16 +463,21 @@ function createBolt(cue: ProjectileCue, actors: readonly Actor[], map: TacticalM
   const shedPer = byDetail(detail, 6, 4, 2)
   const burstPer = byDetail(detail, 10, 6, 3)
   const heads = batch(group, geo.sphere, mats.core, shots.length * 2)
-  const halos = batch(group, geo.sphere, mats.halo, shots.length)
+  const luminous = cue.motion !== 'reduced'
+  const crystal = luminous && spellIdFromEffect(cue.spellId) === 'ice-knife' ? crystalLayer(rig, shots.length) : null
+  const halos = luminous ? radiance(group, rig, shots.length, family.palette.halo, .58) : batch(group, geo.sphere, mats.halo, shots.length)
+  const wake = luminous ? radiance(group, rig, shots.length * tailPieces, family.palette.body, .21) : null
   const tails = batch(group, geo.rod, mats.body, shots.length * tailPieces)
   const motes = motesLayer(rig, shots.length * (shedPer + burstPer))
   const rings = batch(group, geo.torus, mats.halo, shots.length)
   const residue = residueLayer(rig, shots.map((shot) => shot.floor), .42)
   group.userData.shots = shots.length
 
-  const anchors = shots.filter(shot => !shot.miss && !shot.lane).map(shot => ({ feet: shot.floor, delay: shot.arrival, strength: shot.hit ? 1 : .48 }))
+  const anchors = crystal ? [] : shots.filter(shot => !shot.miss && !shot.lane).map(shot => ({ feet: shot.floor, delay: shot.arrival, strength: shot.hit ? 1 : .48 }))
   return finish(rig, anchors, (progress) => {
     let lightLevel = 0
+    crystal?.clear()
+    wake?.hideAll()
     shots.forEach((shot, index) => {
       const t = clamp01((progress - shot.launch) / (shot.arrival - shot.launch))
       const flying = progress >= shot.launch && t < 1
@@ -474,12 +485,16 @@ function createBolt(cue: ProjectileCue, actors: readonly Actor[], map: TacticalM
       if (progress < shot.launch) {
         const ready = smoothstep(0, shot.launch, progress)
         heads.place(index, start, .05 * ready)
-        halos.place(index, start, .14 * ready, undefined, undefined, ready * .7)
+        halos.place(index, start, (luminous ? .62 : .14) * ready, undefined, undefined, ready * .7)
       } else if (flying) {
         pathAt(shot, t, pointA)
         const fade = shot.miss ? 1 - smoothstep(.8, 1, t) : 1
-        heads.place(index, pointA, .085 * fade)
-        halos.place(index, pointA, .22 * fade, undefined, undefined, fade)
+        if (crystal) {
+          heads.hide(index)
+          pathAt(shot, Math.min(1, t + .025), pointB)
+          crystal.flight(index, pointA, pointB, t, fade * (.4 + .6 * smoothstep(0, .13, t)))
+        } else heads.place(index, pointA, .085 * fade)
+        halos.place(index, pointA, (luminous ? .78 : .22) * fade, undefined, undefined, fade)
         if (fade > lightLevel) { lightLevel = fade; lightA.copy(pointA) }
       } else { heads.hide(index); halos.hide(index) }
       // Хвост: звенья по пройденному пути, сужаются к концу.
@@ -492,6 +507,7 @@ function createBolt(cue: ProjectileCue, actors: readonly Actor[], map: TacticalM
         pathAt(shot, clamp01(head), pointB)
         pathAt(shot, clamp01(head - span), pointC)
         tails.stretch(slot, pointC, pointB, .05 * (1 - piece / tailPieces * .7), (1 - piece / tailPieces) ** 1.2 * trail)
+        wake?.place(slot, pointB, .52 - .25 * piece / tailPieces, undefined, undefined, (1 - piece / tailPieces) * trail)
       }
       // Хвост роняет частицы стихии.
       for (let grain = 0; grain < shedPer; grain += 1) {
@@ -505,6 +521,10 @@ function createBolt(cue: ProjectileCue, actors: readonly Actor[], map: TacticalM
       const struck = clamp01((progress - shot.arrival) / .22)
       const flash = progress >= shot.arrival && struck < 1 ? 1 - struck : 0
       const strength = shot.miss ? .35 : shot.hit ? 1 : .6
+      if (progress >= shot.arrival && !shot.miss) {
+        crystal?.fracture(index, shot.end, shot.floor.y, (progress - shot.arrival) / .56, strength)
+        if (luminous && flash > .01) halos.place(index, shot.end, .53 + .46 * struck, undefined, undefined, flash * strength)
+      }
       // Вспышка удара — только по известному попаданию; неизвестный исход —
       // сдержанное кольцо без вспышки, промах — брызги на полу за целью.
       if (flash > 0 && shot.hit) heads.place(shots.length + index, shot.end, .12 + .2 * easeOutCubic(struck), undefined, undefined, flash)
@@ -523,6 +543,7 @@ function createBolt(cue: ProjectileCue, actors: readonly Actor[], map: TacticalM
     })
     residue.update(progress, (index) => smoothstep(shots[index].arrival, shots[index].arrival + .08, progress) * (1 - smoothstep(.82, 1, progress)), .85)
     heads.commit(); halos.commit(); tails.commit(); motes.commit(); rings.commit()
+    crystal?.commit(); wake?.commit()
     if (lightLevel > .05) rig.lights.add(lightA, family.palette.body, 2.6 * lightLevel, 3.5)
     if (progress < shots[0].launch + .05) rig.lights.add(start, family.palette.body, 1.6 * smoothstep(0, .1, progress), 3)
   })
@@ -539,7 +560,9 @@ function createRay(cue: BeamCue, actors: readonly Actor[], map: TacticalMap, fam
   if (!segments.length) return null
   const rig = rigFor(cue, family)
   const { detail, group, mats, geo } = rig
-  const joints = family.motion === 'jitter' || family.motion === 'spiral' ? byDetail(detail, 9, 7, 5) : byDetail(detail, 5, 4, 3)
+  const storm = cue.motion !== 'reduced' && family.element === 'lightning'
+  const joints = storm ? byDetail(detail, 28, 17, 9)
+    : family.motion === 'jitter' || family.motion === 'spiral' ? byDetail(detail, 9, 7, 5) : byDetail(detail, 5, 4, 3)
   const beads = byDetail(detail, 12, 8, 4)
   const beams = segments.map((segment, index) => {
     const along = new THREE.Vector3().subVectors(segment.to, segment.from)
@@ -555,9 +578,14 @@ function createRay(cue: BeamCue, actors: readonly Actor[], map: TacticalMap, fam
     const start = .18 + index * .05
     return { ...segment, along, side, lift, length, facing, floor, start, seed: noise(index * 5.1 + 2), miss: missed(cue, segment.targetId), hit: confirmed(cue, segment.targetId) }
   })
-  const body = batch(group, geo.rod, mats.body, beams.length * joints)
+  const body = batch(group, geo.rod, storm ? rig.material(additive('#4e8dff', .74)) : mats.body, beams.length * joints)
   const core = batch(group, geo.rod, mats.core, beams.length * joints)
-  const coil = batch(group, geo.sphere, mats.line, beams.length * beads)
+  const forks = Math.max(1, (family.motif?.count ?? 3) + byDetail(detail, 1, 0, -1))
+  const twigs = byDetail(detail, 7, 5, 3)
+  const coil = storm ? batch(group, geo.rod, rig.material(additive('#a3eaff', .92)), beams.length * forks * twigs)
+    : batch(group, geo.sphere, mats.line, beams.length * beads)
+  const mist = cue.motion !== 'reduced' ? radiance(group, rig, beams.length * (joints + 1) + 1,
+    storm ? '#354aff' : family.palette.halo, storm ? .31 : .24) : null
   const flashes = batch(group, geo.sphere, mats.core, beams.length + 1)
   const rings = batch(group, geo.torus, mats.halo, beams.length)
   const impactPer = byDetail(detail, 8, 5, 3)
@@ -575,6 +603,16 @@ function createRay(cue: BeamCue, actors: readonly Actor[], map: TacticalMap, fam
         const t = joint / joints
         const taper = joint === 0 || joint === joints ? 0 : Math.sin(Math.PI * t) ** .5
         const amplitude = family.motion === 'jitter' ? .14 : family.motion === 'spiral' ? .1 : .035
+        if (storm) {
+          // Длинные изгибы канала держатся между вспышками, мелкие искры
+          // меняются независимо. Обе конечные точки остаются на месте.
+          const base = (index * (joints + 1) + joint) * 2
+          const a = beam.seed * 7 + t * 11
+          const swing = Math.min(1, beam.length * .32) * taper
+          offsets[base] = swing * (.29 * Math.sin(a) + .13 * Math.sin(2.4 * a) + .15 * signed(joint * 3.9 + next * 1.7))
+          offsets[base + 1] = swing * (.21 * Math.cos(a * 1.6) + .16 * signed(joint * 7.3 + next * 3.2))
+          continue
+        }
         offsets[(index * (joints + 1) + joint) * 2] = signed(joint * 7.3 + next * 3.1 + beam.seed * 11) * amplitude * taper
         offsets[(index * (joints + 1) + joint) * 2 + 1] = signed(joint * 4.1 + next * 9.7 + beam.seed * 5) * amplitude * taper
       }
@@ -587,11 +625,14 @@ function createRay(cue: BeamCue, actors: readonly Actor[], map: TacticalMap, fam
     return out.addScaledVector(beam.side, offsets[offset]).addScaledVector(beam.lift, offsets[offset + 1])
   }
 
-  const anchors = beams.filter(beam => !beam.miss).map(beam => ({ feet: beam.floor, delay: beam.start + .08, strength: beam.hit ? 1 : .48 }))
+  const anchors = storm ? [] : beams.filter(beam => !beam.miss).map(beam => ({ feet: beam.floor, delay: beam.start + .08, strength: beam.hit ? 1 : .48 }))
   return finish(rig, anchors, (progress) => {
     const next = Math.floor(progress * (family.motion === 'jitter' ? 22 : 8))
     if (next !== bucket) reroll(next)
     const charge = smoothstep(0, .14, progress) * (1 - smoothstep(.18, .28, progress))
+    mist?.hideAll()
+    if (charge > .01) mist?.place(beams.length * (joints + 1), source, .36 + .42 * charge, undefined, undefined, charge)
+    if (storm) coil.hideAll()
     flashes.place(beams.length, source, .06 + .1 * charge, undefined, undefined, Math.max(charge, .001))
     if (charge <= .01) flashes.hide(beams.length)
     let lightLevel = 0
@@ -605,11 +646,38 @@ function createRay(cue: BeamCue, actors: readonly Actor[], map: TacticalMap, fam
         if (level <= .02 || joint / joints > reveal) { body.hide(slot); core.hide(slot); continue }
         jointAt(index, joint, pointA)
         jointAt(index, joint + 1, pointB)
-        body.stretch(slot, pointA, pointB, .075 * (beam.miss ? .6 : 1), level)
-        core.stretch(slot, pointA, pointB, .022, level)
+        const width = storm ? .051 + .014 * Math.sin(joint * 2 + bucket) : .075
+        if (storm) pointB.lerp(pointA, -.065)
+        body.stretch(slot, pointA, pointB, width * (beam.miss ? .6 : 1), level)
+        core.stretch(slot, pointA, pointB, storm ? .018 : .022, level)
+        const r = Math.min(.72, .31 + .95 * beam.length / joints)
+        mist?.place(slot, pointA, r, r, r, level)
       }
-      // Бусины витка бегут от руки к цели по спирали вокруг жгута.
-      for (let bead = 0; bead < beads; bead += 1) {
+      // Вторичные ветви растут из изгибов главного канала. До удлинения
+      // каждой ветви проверяем клетку: искра останавливается на границе тумана.
+      if (storm && level > .02) for (let branch = 0; branch < forks; branch++) {
+        const seed = branch * 3.3 + beam.seed * 7 + Math.floor(bucket / 2)
+        const base = Math.floor(joints * (.11 + .73 * (branch + .28 * noise(seed)) / forks))
+        if (base / joints > reveal) continue
+        jointAt(index, base, pointA)
+        if (!revealedAt(map, Math.floor(pointA.x), Math.floor(pointA.z))) continue
+        const sign = branch % 2 ? -1 : 1
+        const reach = Math.min(1, .32 * beam.length) * (.54 + .46 * noise(seed + 2)) / twigs
+        for (let n = 0; n < twigs; n++) {
+          const slot = (index * forks + branch) * twigs + n
+          const jitter = slot * 1.84 + seed
+          pointB.copy(pointA)
+            .addScaledVector(beam.along, reach * (.81 + .95 * signed(jitter)))
+            .addScaledVector(beam.side, reach * sign * (.82 + .77 * signed(jitter + 1)))
+            .addScaledVector(beam.lift, reach * (.76 * signed(jitter + 2) + .53 * sign))
+          if (!revealedAt(map, Math.floor(pointB.x), Math.floor(pointB.z))) break
+          const taper = 1 - n / twigs
+          coil.stretch(slot, pointA, pointB, .006 + taper * .011, level * taper)
+          pointA.copy(pointB)
+        }
+      }
+      // У остальных лучей бусины бегут по спирали вокруг жгута.
+      if (!storm) for (let bead = 0; bead < beads; bead += 1) {
         const slot = index * beads + bead
         const phase = ((progress - beam.start) * 1.8 + bead / beads) % 1
         const t = pull ? 1 - phase : phase
@@ -621,6 +689,7 @@ function createRay(cue: BeamCue, actors: readonly Actor[], map: TacticalMap, fam
       const struck = clamp01((progress - beam.start - .08) / .5)
       const strength = beam.miss ? .3 : beam.hit ? 1 : .6
       const flash = struck > 0 && struck < 1 ? (1 - struck) * strength : 0
+      if (flash > .01 && !beam.miss) mist?.place(beams.length * joints + index, beam.to, .98, undefined, undefined, flash)
       if (flash > .01 && beam.hit) flashes.place(index, beam.to, .1 + .14 * Math.sin(Math.PI * Math.min(1, struck * 3)), undefined, undefined, flash)
       else flashes.hide(index)
       if (flash > .01 && !beam.miss) rings.place(index, beam.to, .18 + .5 * easeOutCubic(struck) * strength, undefined, undefined, flash, beam.facing)
@@ -634,6 +703,7 @@ function createRay(cue: BeamCue, actors: readonly Actor[], map: TacticalMap, fam
     })
     residue.update(progress, (index) => smoothstep(beams[index].start + .1, beams[index].start + .25, progress) * (beams[index].miss ? .4 : 1) * (1 - smoothstep(.85, 1, progress)), .8)
     body.commit(); core.commit(); coil.commit(); flashes.commit(); rings.commit(); motes.commit()
+    mist?.commit()
     if (lightLevel > .05) rig.lights.add(lightA, family.palette.body, 2.4 * lightLevel, 3.5)
     if (progress < .3) rig.lights.add(source, family.palette.core, 1.4 * smoothstep(0, .12, progress), 3)
   })
@@ -1318,12 +1388,13 @@ function createEmpower(cue: ChannelCue, actors: readonly Actor[], map: TacticalM
   const rig = rigFor(cue, family)
   const { detail, group, mats, geo, track, material } = rig
   const movement = family.motif?.movement
+  const wings = family.motif?.shape === 'wing' && cue.motion !== 'reduced'
   const strands = movement === 'split' || family.motif?.shape === 'wing' ? 2 : 3
   const per = byDetail(detail, 10, 7, 4)
   const beads = batch(group, geo.sphere, mats.line, bodies.length * strands * per)
   const ribbons = batch(group, geo.rod, mats.body, bodies.length * strands * per)
   const cores = batch(group, geo.sphere, mats.core, bodies.length)
-  const bands = batch(group, track(bandGeometry(.3, byDetail(detail, 36, 24, 16))), material(additive(glow(family.palette.halo, 1.3), .7, { vertexColors: true })), bodies.length)
+  const bands = batch(group, track(bandGeometry(wings ? .13 : .3, byDetail(detail, 36, 24, 16))), material(additive(glow(wings ? '#54d8ca' : family.palette.halo, 1.3), .7, { vertexColors: true })), bodies.length)
   const afterPer = byDetail(detail, 8, 5, 2)
   const motes = motesLayer(rig, bodies.length * afterPer)
   const helix = (body: Body, strand: number, t: number, wind: number, out: THREE.Vector3) => {
@@ -1353,7 +1424,7 @@ function createEmpower(cue: ChannelCue, actors: readonly Actor[], map: TacticalM
         helix(body, strand, t * reach, wind, pointA)
         helix(body, strand, Math.min(1, (t + 1 / per) * reach), wind, pointB)
         const level = (1 - vanish) * (.5 + .5 * t)
-        beads.place(slot, pointA, .03, undefined, undefined, level)
+        beads.place(slot, pointA, wings ? .015 : .03, undefined, undefined, level)
         ribbons.stretch(slot, pointA, pointB, .014, level * .9)
       }
       const peak = Math.exp(-(((progress - .5 - delay) / .07) ** 2))
@@ -1370,7 +1441,7 @@ function createEmpower(cue: ChannelCue, actors: readonly Actor[], map: TacticalM
     })
     beads.commit(); ribbons.commit(); cores.commit(); bands.commit(); motes.commit()
     pointD.copy(bodies[0].chest).setY(bodies[0].chest.y + .2)
-    rig.lights.add(pointD, family.palette.body, (1.2 * smoothstep(.1, .45, progress) + 1.8 * Math.exp(-(((progress - .5) / .08) ** 2))) * fade, 3.2)
+    rig.lights.add(pointD, wings ? '#55dcc9' : family.palette.body, (1.2 * smoothstep(.1, .45, progress) + 1.8 * Math.exp(-(((progress - .5) / .08) ** 2))) * fade * (wings ? .46 : 1), 3.2)
   })
 }
 
