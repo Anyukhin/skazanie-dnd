@@ -199,7 +199,7 @@ function Sidebar({
         {item('room', 'Игра', 'Игровая комната', <MapSymbol />)}
         {item('world-map', 'Мир', 'Глобальная карта', <Globe2 size={22} strokeWidth={1.6} />)}
         {item('journal', 'Журнал', 'Журнал кампании', <ScrollText size={22} strokeWidth={1.6} />)}
-        {item('characters', 'Отряд', 'Персонажи', <BookOpen size={22} strokeWidth={1.6} />)}
+        {item('characters', 'Отряд', 'Персонажи', <Users size={22} strokeWidth={1.6} />)}
         {item('inventory', 'Вещи', 'Инвентарь', <BackpackIcon />)}
         {/* Пункта «Торговец» здесь нет: торговля открывается кнопкой в шапке
             сцены, когда торговец рядом, и называет его по имени. */}

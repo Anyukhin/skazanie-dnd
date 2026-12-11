@@ -3,7 +3,7 @@ import {
   ArrowLeft, ArrowRight, Backpack, Badge, Check, Circle, Coins, Download, Gem, ImagePlus, LockKeyhole, PackageOpen,
   Plus, Save, Search, Shield, ShieldHalf, Shirt, Sparkles, Sword, Upload, Wind, X,
 } from 'lucide-react'
-import { ABILITY_SHORT_LABELS, HeroFaceInitials, damageTypeLabel, hasHeroPortrait, heroFaceMode, heroFaceStyle } from './app-shared'
+import { ABILITY_SHORT_LABELS, HeroFaceInitials, PageHeader, damageTypeLabel, hasHeroPortrait, heroFaceMode, heroFaceStyle } from './app-shared'
 import { DND_CLASS_OPTIONS, classFeatureCatalogFor, playerClassKey, subclassOptionsFor } from './combat-actions'
 import { fallbackCombatSpells, spellNameById, spellSelectionRules } from './combat-spells'
 import { classSkillRulesFor, featureChoiceGroupsFor, normalizedSelectedFeatures } from './character-progression'
@@ -1159,14 +1159,13 @@ export function InventoryView({
   }
 
   return <section className="section-page inventory-page inventory-page--doll">
-    <header className="inv-head">
-      <div><span>Инвентарь</span><h1>{player.character}</h1><p>{playerRoleLabel(player)}</p></div>
+    <PageHeader title="Инвентарь" description={<><strong>{player.character}</strong> · {playerRoleLabel(player)}</>}>
       {onSelectHero && heroChoices.length > 1 && <nav className="inv-heroes" aria-label="Чьи вещи показать">
         {heroChoices.map((hero) => <button type="button" key={hero.id} className={hero.id === player.id ? 'active' : ''} aria-pressed={hero.id === player.id} onClick={() => onSelectHero(hero.id)}>
           <span className="inv-hero-face" data-face={heroFaceMode(hero)} style={heroFaceStyle(hero)}>{!hasHeroPortrait(hero) && <HeroFaceInitials hero={hero} />}</span>{hero.character}
         </button>)}
       </nav>}
-    </header>
+    </PageHeader>
     {error && <p className="item-error" role="alert">{error}</p>}
     {setupRequired ? <div className="empty-inventory empty-inventory--setup"><Backpack size={31} /><h3>{emptyInventoryMessage.title}</h3><p>{emptyInventoryMessage.text}</p>{onCreateHero && <button type="button" onClick={onCreateHero}><Sparkles size={15} />{emptyInventoryMessage.action}</button>}</div> : <div className="inv-layout">
       <section className="inv-panel inv-equipment" aria-label="Снаряжение">

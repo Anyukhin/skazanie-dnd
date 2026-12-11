@@ -1,18 +1,45 @@
-/*
- * Локальная геометрия трёх экранов кампании.
- * Палитра и шрифты остаются в styles.css; этот файл отвечает только за
- * ритм, ширину чтения и поведение оверлея на широком экране.
- */
+/* Выбор кампании, создание мира, журнал и настройки. */
 
 .campaign-page-modal {
   padding: clamp(18px, 3vw, 42px);
 }
 
 .campaign-page-modal .campaign-modal {
+  background: var(--ui-surface);
+  border-color: var(--ui-edge);
+  border-radius: var(--ui-surface-radius);
   width: min(760px, calc(100vw - 48px));
   max-height: min(850px, calc(100dvh - 48px));
   overflow-y: auto;
 }
+
+.campaign-modal .modal-close { padding: 6px; color: var(--text2); }
+.campaign-modal .modal-icon { background: var(--acc-soft); color: var(--acc2); border-color: var(--ui-edge); }
+.campaign-modal .eyebrow { color: var(--acc2); font: 600 var(--fs-md) var(--f-ui); letter-spacing: normal; }
+.campaign-modal .campaign-list > button { padding: 14px; flex-wrap: wrap; gap: 6px 16px; background: var(--well); border-radius: var(--ui-control-radius); overflow-wrap: anywhere; }
+.campaign-modal .campaign-list > button.active, .campaign-modal .ruleset-picker button.selected {
+  border-color: var(--acc);
+  background: var(--acc-soft);
+  box-shadow: var(--ui-selection);
+}
+.campaign-modal .campaign-list > button:hover { border-color: var(--acc2); }
+.campaign-modal .campaign-list b { color: var(--text); font-size: var(--fs-2xl); }
+.campaign-modal .campaign-list small, .campaign-modal .campaign-steps span { color: var(--text2); font-size: var(--fs-md); }
+.campaign-modal .campaign-list em, .campaign-modal .campaign-steps span.active { color: var(--acc2); }
+.campaign-modal label > span, .campaign-modal .ruleset-picker button strong { color: var(--text); }
+.campaign-modal label > span { font-size: var(--fs-md); letter-spacing: normal; }
+.campaign-modal :is(input, textarea)::placeholder { color: var(--text2); opacity: 1; }
+.campaign-modal .world-template-picker > header > small, .campaign-modal .world-auto-note,
+.campaign-modal .world-template-preview :is(p, small), .campaign-modal .ruleset-picker small,
+.campaign-modal .campaign-review :is(small, p, dt, dd) { color: var(--text2); }
+.campaign-modal .ruleset-picker button em { color: var(--acc2); }
+.campaign-modal .world-template-card:not(.custom) { padding-top: 68px; }
+.campaign-modal .world-template-card-copy { align-self: stretch; grid-template-rows: auto 1fr auto; background: color-mix(in srgb, var(--well) 88%, transparent); }
+.campaign-modal .world-template-card-copy strong { color: var(--text); }
+.campaign-modal .world-template-card-copy small { color: var(--text2); }
+.campaign-modal .world-template-card-copy em, .campaign-modal .world-template-card.custom em { color: var(--acc2); }
+.campaign-modal .campaign-wizard-actions button { min-height: 42px; }
+.campaign-modal .campaign-start-wizard { height: auto; min-height: 44px; }
 
 .campaign-page-modal .campaign-modal-header {
   display: grid;
@@ -68,8 +95,8 @@
   flex: 0 0 auto;
   margin: 20px 0 15px;
   padding: 10px 0;
-  border-top: 1px solid rgba(222, 201, 171, .12);
-  border-bottom: 1px solid rgba(222, 201, 171, .12);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
 }
 
 .campaign-page-modal .campaign-wizard > .world-creator,
@@ -80,7 +107,7 @@
   overflow: auto;
   padding: 2px 5px 4px 1px;
   scrollbar-width: thin;
-  scrollbar-color: #5c4633 transparent;
+  scrollbar-color: var(--scroll-thumb) transparent;
 }
 
 .campaign-page-modal .campaign-wizard-actions {
@@ -90,13 +117,13 @@
   flex: 0 0 auto;
   margin: 15px -32px 0;
   padding: 14px 32px 0;
-  background: linear-gradient(180deg, rgba(21, 19, 17, 0), rgba(21, 19, 17, .98) 28%);
+  background: var(--ui-surface);
 }
 
 .campaign-page-modal .campaign-advanced-fields {
   margin-top: 15px;
-  border-top: 1px solid rgba(222, 201, 171, .12);
-  border-bottom: 1px solid rgba(222, 201, 171, .12);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
 }
 
 .campaign-page-modal .campaign-advanced-fields summary {
@@ -104,7 +131,7 @@
   align-items: center;
   justify-content: space-between;
   min-height: 42px;
-  color: #b8844f;
+  color: var(--acc2);
   font-size: var(--fs-md);
   font-weight: 700;
   cursor: pointer;
@@ -148,11 +175,14 @@
 
 .campaign-journal-page > .page-header {
   grid-area: header;
-  width: min(760px, 100%);
+  width: 100%;
 }
 
 .campaign-journal-page > .journal-stats {
   grid-area: stats;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  overflow: visible;
   width: 100%;
   margin-bottom: 26px;
 }
@@ -177,7 +207,6 @@
 
 .campaign-journal-page .journal-stats > div {
   min-width: 0;
-  flex: 0 1 190px;
   padding: 4px 18px 4px 0;
   border: 0;
   border-right: 1px solid rgba(222, 201, 171, .16);
@@ -196,7 +225,7 @@
   max-height: calc(100dvh - 180px);
   overflow: auto;
   scrollbar-width: thin;
-  scrollbar-color: #5c4633 transparent;
+  scrollbar-color: var(--scroll-thumb) transparent;
 }
 
 .campaign-journal-page .chapter-list > span {
@@ -281,7 +310,8 @@
 }
 
 .campaign-settings-page > .page-header {
-  max-width: var(--settings-content-width);
+  width: min(100%, var(--settings-content-width));
+  margin-inline: auto;
 }
 
 .campaign-settings-page .settings-grid {
@@ -303,8 +333,7 @@
 
 .campaign-settings-page .settings-card {
   padding: 20px 22px;
-  border-radius: 7px;
-  background: rgba(27, 24, 20, .72);
+  min-width: 0;
 }
 
 .campaign-settings-page .settings-card-title {
@@ -326,7 +355,7 @@
   align-items: center;
   gap: 7px;
   min-height: 40px;
-  color: #756c62;
+  color: var(--text2);
   font-size: var(--fs-sm);
   cursor: pointer;
   list-style: none;
@@ -370,6 +399,7 @@
 
 @media (max-width: 760px) {
   .campaign-page-modal {
+    grid-template-columns: minmax(0, 1fr);
     padding: 8px;
   }
 
@@ -383,6 +413,9 @@
     padding: 22px 18px 14px;
   }
 
+  .campaign-modal .world-template-grid { grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); }
+  .campaign-modal .campaign-wizard-actions button { padding: 6px 9px; }
+  .campaign-modal .world-template-card-copy { overflow-wrap: anywhere; }
   .campaign-page-modal .campaign-wizard-actions {
     margin-left: -18px;
     margin-right: -18px;
@@ -403,12 +436,11 @@
     max-height: none;
   }
 
-  .campaign-journal-page .journal-stats {
-    overflow-x: auto;
-  }
+  .campaign-journal-page .journal-stats svg { display: none; }
 
   .campaign-journal-page .journal-stats > div {
-    flex: 0 0 130px;
+    display: block;
+    text-align: center;
   }
 }
 

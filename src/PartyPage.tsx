@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Coins, Crown, HeartCrack, Link2, LockKeyhole, Moon, Target, UserPlus } from 'lucide-react'
 import type { GameState, Player } from './types'
 import type { CommandOutcome } from './useGameSession'
-import { ABILITY_SHORT_LABELS, HeroFaceInitials, hasHeroPortrait, heroFaceMode, heroFaceStyle } from './app-shared'
+import { ABILITY_SHORT_LABELS, HeroFaceInitials, PageHeader, hasHeroPortrait, heroFaceMode, heroFaceStyle } from './app-shared'
 import { heroResourceLabel, heroResourceRank, heroResourceTitle, heroResourcesFor, heroStatusSummary, type HeroStatus } from './dungeon-map-parts'
 import { localizedQuestClockLabel } from './desktop-ui.mjs'
 import { playerRoleLabel } from './player-experience'
@@ -138,7 +138,7 @@ function HeroCard({ state, player, selected, turn, accessible, owned, status, on
     <ul className="party-resources" aria-label="Запасы">
       {resources.map((row) => <li key={row.keys.join('|')} title={heroResourceTitle(row.keys, row.current, row.max)}>
         <span>{heroResourceLabel(row.keys[0])}</span>
-        <Pips current={row.current} max={row.max} kind={/^spell_slots_/u.test(row.keys[0]) || row.keys[0] === 'pact_slots' ? 'slot' : 'feature'} />
+        <Pips current={row.current} max={row.max} kind={/^spell_slots_/u.test(row.keys[0]) || row.keys[0] === 'pact_slots' ? 'slot' : 'hero-feature'} />
         <b>{row.current}/{row.max}</b>
       </li>)}
       {hitDice && hitDice.maximum > 0 && <li title="Кости хитов тратятся на коротком отдыхе">
@@ -206,14 +206,12 @@ export function PartyPage({ state, players, selectedId, turnId, combatActive, ac
   }
 
   return <section className="section-page party-page" aria-labelledby="party-page-title">
-    <header className="party-page-header">
-      <div>
-        <span className="party-eyebrow">Ваш отряд{state.partyName ? ` · ${state.partyName}` : ''}</span>
-        <h1 id="party-page-title">Отряд</h1>
-        <p>{players.length} {plural(players.length, 'герой', 'героя', 'героев')} · {online} в сети · сцена «{state.scene.title || state.scene.location}»</p>
-      </div>
+    <PageHeader title="Отряд" titleId="party-page-title" description={<>
+      {state.partyName && <strong>{state.partyName} · </strong>}
+      {players.length} {plural(players.length, 'герой', 'героя', 'героев')} · {online} в сети · сцена «{state.scene.title || state.scene.location}»
+    </>}>
       {canInvite && <button type="button" className="party-button" onClick={onInvite}><Link2 size={17} />Ссылка-приглашение</button>}
-    </header>
+    </PageHeader>
 
     <div className="party-grid">
       {players.map((player) => <HeroCard

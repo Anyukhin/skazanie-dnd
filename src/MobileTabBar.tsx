@@ -41,7 +41,7 @@ export function MobileTabBar({ view, pane, messageCount, onScene, onChronicle, o
   return <nav className="mobile-tabbar" aria-label="Разделы">
     {tab(view === 'room' && pane === 'scene', 'Сцена', <MapIcon size={22} strokeWidth={1.7} />, onScene)}
     {tab(chronicleOpen, 'Хроника', <ScrollText size={22} strokeWidth={1.7} />, onChronicle, unread)}
-    {tab(view === 'inventory', 'Герой', <Backpack size={22} strokeWidth={1.7} />, () => onNavigate('inventory'))}
+    {tab(view === 'inventory', 'Вещи', <Backpack size={22} strokeWidth={1.7} />, () => onNavigate('inventory'))}
     {tab(view === 'characters', 'Отряд', <Users size={22} strokeWidth={1.7} />, () => onNavigate('characters'))}
     {tab(view === 'world-map', 'Мир', <Globe2 size={22} strokeWidth={1.7} />, () => onNavigate('world-map'))}
   </nav>
