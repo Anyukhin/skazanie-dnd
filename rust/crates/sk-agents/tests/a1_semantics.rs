@@ -117,6 +117,89 @@ fn bootstrapper_with(stub: &Arc<Stub>) -> CampaignBootstrapper {
 }
 
 #[test]
+fn story_geography_links_the_prologue_to_playable_routes() {
+    let input = json!({
+        "code": "ROADS-1", "players": [hero()],
+        "world": {
+            "startingLocation": "Лесная деревня Липки",
+            "premise": "Город Вальд и порт «Лунный Залив» спорят из-за грузов.",
+            "openingSituation": "Исчез караван с тканями."
+        }
+    });
+    let state = create(&CampaignBootstrapper::default(), input.clone());
+    let map = &state["worldMap"];
+    assert_eq!(map, &create(&CampaignBootstrapper::default(), input)["worldMap"]);
+    assert_eq!(map["currentLocationId"], state["scene"]["location_id"]);
+    let locations = map["locations"].as_array().unwrap();
+    let place = |name| locations.iter().find(|p| p["name"] == name).unwrap();
+    let region = |place: &Value| map["regions"].as_array().unwrap().iter().find(|r| r["id"] == place["regionId"]).unwrap();
+    let start = place("Лесная деревня Липки");
+    assert_eq!(start["id"], map["currentLocationId"]);
+    assert_eq!(start["kind"], "village");
+    assert_eq!(region(start)["biome"], "forest");
+    assert_eq!(region(place("Лунный Залив"))["biome"], "coast");
+    let town = place("Вальд");
+    assert_eq!(town["kind"], "city");
+    assert!(js::s(town["storyHooks"].get(0)).contains("исчезновения"));
+    let mut exits = 0;
+    for route in map["routes"].as_array().unwrap().iter().filter(|route| route["from"] == start["id"]) {
+        let next = locations.iter().find(|place| place["id"] == route["to"]).unwrap();
+        let name = next["name"].as_str().unwrap();
+        assert!(js::s(state["campaignConcept"].get("worldHistory")).contains(name));
+        assert!(js::s(state["messages"][0].get("text")).contains(name));
+        assert!(sk_story::campaign_loop_policy::checked_world_route_minutes(
+            &state, &[start["id"].clone(), next["id"].clone()], next["id"].as_str().unwrap()
+        ).is_some_and(|minutes| minutes > 0));
+        exits += 1;
+    }
+    assert_eq!(exits, 2);
+}
+
+#[test]
+fn story_geography_keeps_model_locations_and_uses_only_public_text_for_missing_maps() {
+    let stub = Stub::new(vec![
+        Ok(json!({
+            "scene":{"location":"Горная крепость"},
+            "worldHistory":"Город Арвель основали переселенцы.",
+            "openingNarration":"На склоне видны старые укрепления.",
+            "secrets":[{"clue":"Порт Ночной укрывает беглеца."}]
+        })),
+        Ok(json!({
+            "scene":{"location":"Берег"},
+            "worldMap":{
+                "regions":[{"name":"Прибрежье","biome":"coast"}],
+                "locations":[
+                    {"name":"Берег","region":"Прибрежье","x":180,"y":140,"kind":"port"},
+                    {"name":"Тайник","known":false,"x":750,"y":150}
+                ],
+                "routes":[{"from":"Берег","to":"Тайник","kind":"river","distance":7,"discovered":false}]
+            }
+        })),
+    ]);
+    let boot = bootstrapper_with(&stub);
+    let input = json!({"code":"MAP-AI","players":[hero()]});
+    let state = create(&boot, input.clone());
+    let map = &state["worldMap"];
+    assert_eq!(map["locations"][0]["kind"], "fortress");
+    assert_eq!(map["regions"][0]["biome"], "mountains");
+    assert!(js::stringify(map).contains("Арвель"));
+    assert!(!js::stringify(map).contains("Ночной"));
+    let state = create(&boot, input);
+    let map = &state["worldMap"];
+    assert_eq!(map["locations"].as_array().unwrap().len(), 2);
+    assert_eq!(map["locations"][0]["x"], 180);
+    assert_eq!(map["locations"][0]["regionId"], map["regions"][0]["id"]);
+    assert_eq!(map["regions"][0]["biome"], "coast");
+    assert_eq!(map["routes"][0]["distance"], 7);
+    assert_eq!(map["routes"][0]["kind"], "river");
+    assert_eq!(map["routes"][0]["discovered"], false);
+    let public = sk_projection::viewer_projection::public_world_map_for(Some(map)).unwrap();
+    assert!(!js::stringify(&public).contains("Тайник"));
+    assert!(public["routes"].as_array().unwrap().is_empty());
+    assert_eq!(stub.requests().len(), 2);
+}
+
+#[test]
 fn bootstrap_requests_its_own_long_timeout() {
     let stub = Stub::new(vec![Ok(json!({}))]);
     create(&bootstrapper_with(&stub), json!({ "code": "BOOT-TIMEOUT", "name": "Проверка", "partyName": "Отряд", "world": {}, "players": [{ "id": "hero", "character": "Ада" }] }));
