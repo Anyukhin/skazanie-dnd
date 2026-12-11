@@ -22,7 +22,7 @@ function board(hidden = []) {
 }
 
 function record() {
-  const shapes = [], clips = []
+  const shapes = [], clips = [], clipPaths = []
   const stack = []
   let points = [], rectangles = [], transform = { x: 0, y: 0, angle: 0 }
   const point = (x, y) => {
@@ -48,7 +48,7 @@ function record() {
       }
     },
     rect(...values) { rectangles.push(values) },
-    clip() { clips.push(rectangles) },
+    clip() { clips.push(rectangles); clipPaths.push(points) },
     fill() { if (points.length) shapes.push({ kind: 'fill', points }) },
     stroke() { if (points.length) shapes.push({ kind: 'stroke', points }) },
     setLineDash() {},
@@ -57,7 +57,7 @@ function record() {
       shapes.push({ kind: 'fill', points: [[x, y], [x + width, y + height]] })
     },
   }
-  return { context, shapes, clips }
+  return { context, shapes, clips, clipPaths }
 }
 
 function cueFor(spellId, properties = {}, outcome) {
@@ -171,6 +171,43 @@ test('целевая форма не подменяет скрытого пол�
 test('огненный шар сохраняет нативные фазы', () => {
   const cue = cueFor('fireball', { area_shape: 'sphere', radius_feet: 20 })
   for (const progress of [.32, .72, .94]) assert.deepEqual(frame(cue, progress), frame(cue, progress, { signature: false }))
+})
+
+test('крылья раскрываются по обе стороны от фишки и не закрашивают её центр перьями', () => {
+  const cue = cueFor('fly')
+  const feathers = t => frame(cue, t).shapes.filter(shape => shape.kind === 'stroke' && shape.points.length > 16)
+  const [width] = bounds(feathers(.72))
+  assert.ok(width > 3.5 * size && width > 1.6 * bounds(feathers(.23))[0])
+  const offsets = feathers(.72).flatMap(shape => shape.points.map(([x]) => x - (target.x + .5) * size))
+  assert.ok(Math.abs(Math.max(...offsets) + Math.min(...offsets)) < .01)
+  assert.ok(offsets.every(x => Math.abs(x) > size * .29))
+})
+
+test('широкие шлейфы и перья вырезают соседнюю скрытую клетку, сохраняя свет в видимой', () => {
+  const hidden = { x: target.x, y: target.y - 1 }
+  for (const id of ['ice-knife', 'chain-lightning', 'fly']) {
+    const cue = cueFor(id)
+    const drawing = frame(cue, .6, { scene: board([hidden]) })
+    assert.ok(drawing.shapes.length, id)
+    const inside = point => drawing.clipPaths.some(path => path.some(([x, y], i) => {
+      if (i % 4) return false
+      return x <= point.x * size && y === point.y * size && path[i + 1][0] > point.x * size
+    }))
+    assert.ok(inside(target), id)
+    assert.equal(inside(hidden), false, id)
+    assert.deepEqual(frame(cue, .6, { scene: board([target]) }).shapes, [], id)
+    const reduced = progress => frame(cue, progress, { reducedMotion: true }).shapes
+    assert.ok(reduced(.2).length, id)
+    assert.deepEqual(reduced(.2), reduced(.9), id)
+  }
+})
+
+test('после прилёта вся огненная волна остаётся в опубликованной части области', () => {
+  const cells = [{ x: 5, y: 3 }, { x: 6, y: 3 }, { x: 6, y: 2 }, { x: 7, y: 3 }]
+  const cue = cueFor('fireball', { cells, area_shape: 'sphere', radius_feet: 20 })
+  const blast = frame(cue, .72, { scene: board([cells[2]]) })
+  assert.ok(blast.shapes.length)
+  assert.deepEqual(blast.clipPaths[0].filter((_, i) => i % 4 === 0), [[160, 96], [192, 96], [224, 96]])
 })
 
 test('форма учитывает материал и смысл каста, а не только урон и список состояний', () => {
