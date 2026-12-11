@@ -22,6 +22,7 @@
 | Легендарное действие возможно после чужого хода. Цель и каждого участника в области проверяй на перекрытие стены с учётом размера фигур | `sk-turns/tests/semantics.rs`, `sk-turns/tests/n1.rs` | — |
 | Кости бросает сервер. Бросок применяется один раз к своей проверке. После сорванного коммита резерв освобождается | `sk-dice`, `sk-infra/tests/roll_registry.rs`, `sk-rules/tests/dice_pause.rs` | `roll-binding`, `roll-reservation-api` |
 | Оставшиеся вещи погибшего NPC переходят в контейнер в том же коммите. `LootContainer` переносит весь выбранный набор или ничего. Два игрока не получают один предмет дважды | `sk-director/tests/loot_containers.rs`, `sk-director/tests/loot_containers_rules.rs` | `loot-containers-api` |
+| Интерфейс открывает витрину из разговора рядом с торговцем. Проверь путь, дверь и смену героя. Сервер проверяет владельца, цены и остатки | `test/merchant-conversation.test.mjs`, `test/player-experience-ui.test.mjs`, `test/merchant-session-ui.test.mjs` | `merchant-api` |
 
 **Жизнь вещи.** `sk-items` хранит тип в `item_catalog`, `sk-economy` ведёт
 конкретную вещь и её историю в `item_instances`. Контейнером тела занимается

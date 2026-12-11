@@ -1,0 +1,97 @@
+/* У фишки торговца появляется только предложение подойти. Оно лежит на поле,
+   за пределами масштабируемых клеток, и не закрывает нижнюю панель. */
+.merchant-approach {
+  position: absolute;
+  z-index: 45;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  width: min(590px, calc(100% - 24px));
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--acc-line);
+  background: var(--panel);
+  box-shadow: 0 8px 26px #0009;
+}
+.merchant-approach strong, .merchant-approach small { display: block; overflow-wrap: anywhere; }
+.tactical-scroll .neutral-token[aria-expanded="true"] { outline: 2px solid var(--acc2); outline-offset: 2px; }
+.tactical-scroll .neutral-token[aria-expanded="true"] .neutral-nameplate { opacity: 1; }
+.merchant-approach strong { font: 700 var(--fs-2xl) var(--f-display); color: var(--text); }
+.merchant-approach small { color: var(--acc2); font: var(--fs-sm)/1.3 var(--f-ui); }
+.merchant-approach button, .npc-dialog.merchant-talk .merchant-end-talk, .npc-dialog .merchant-start-talk {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 32px;
+  min-height: 40px;
+  padding: 0 5px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: 600 var(--fs-md) var(--f-ui);
+  cursor: pointer;
+}
+.merchant-approach .merchant-approach-confirm, .npc-dialog.merchant-talk .npc-dialog-trade, .npc-dialog .merchant-start-talk {
+  position: static;
+  width: auto;
+  min-height: 42px;
+  padding: 6px 16px;
+  border: 1px solid var(--acc2);
+  border-radius: 4px;
+  background: linear-gradient(var(--acc2), var(--acc));
+  box-shadow: inset 0 0 0 1px var(--acc-ink);
+  color: var(--acc-ink);
+  font: 700 var(--fs-md) var(--f-ui);
+}
+.merchant-approach button:disabled { opacity: .6; cursor: default; }
+.merchant-approach button:hover:enabled, .npc-dialog.merchant-talk button:hover:enabled { filter: brightness(1.13); }
+.merchant-approach button:focus-visible, .npc-dialog.merchant-talk button:focus-visible { outline: 2px solid var(--acc2); outline-offset: 3px; }
+
+/* В разговоре видны портрет, слова собеседника и доступные ответы.
+   Подробности и история остаются в «Осмотреть». */
+.npc-dialog.merchant-talk {
+  width: min(660px, calc(100vw - 40px));
+  grid-template-columns: 40% minmax(0, 1fr);
+  grid-template-rows: max-content auto;
+  border-radius: 4px;
+  border-color: var(--acc-line);
+  background: linear-gradient(150deg, var(--raise), var(--panel));
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.npc-dialog.merchant-talk > header { display: contents; }
+.npc-dialog.merchant-talk > header .npc-dialog-portrait {
+  grid-row: 1 / 3;
+  width: 100%;
+  height: 100%;
+  min-height: 350px;
+  position: relative;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.npc-dialog.merchant-talk .npc-dialog-portrait img { position: absolute; inset: 0; object-position: center 26%; }
+.npc-dialog.merchant-talk > header > span { grid-area: 1 / 2; padding: 24px 60px 4px 24px; overflow-wrap: anywhere; }
+.npc-dialog.merchant-talk > header small { color: var(--acc2); letter-spacing: normal; font-size: var(--fs-sm); }
+.npc-dialog.merchant-talk > header > button { grid-area: 1 / 2; align-self: start; justify-self: end; margin: 12px; color: var(--text); }
+.npc-dialog.merchant-talk > .npc-dialog-status, .npc-dialog.merchant-talk > .npc-dialog-body { display: none; }
+.npc-dialog.merchant-talk > footer { min-width: 0; grid-template-columns: minmax(0, 1fr); align-content: start; padding: 12px 24px 22px; gap: 14px; border: 0; }
+.npc-dialog.merchant-talk .merchant-greeting { margin: 0; font: 600 var(--fs-lg)/1.45 var(--f-serif); color: var(--text); overflow-wrap: anywhere; }
+.npc-dialog.merchant-talk > footer form { padding: 0; }
+.npc-dialog.merchant-talk .merchant-end-talk { justify-content: start; border-top: 1px solid var(--line); color: var(--acc2); font-family: var(--f-serif); }
+.npc-dialog.merchant-talk .npc-dialog-pending-check { margin: 0; }
+@media (max-width: 850px) {
+  .merchant-approach { grid-template-columns: auto minmax(0, 1fr) auto auto; bottom: 8px; padding: 8px; }
+  .merchant-approach .merchant-approach-confirm { grid-area: 2 / 1 / 3 / -1; }
+}
+@media (max-width: 620px), (max-height: 520px) {
+  .npc-dialog.merchant-talk { width: min(480px, calc(100vw - 28px)); grid-template-columns: minmax(0, 1fr); max-height: calc(100dvh - 106px); }
+  .npc-dialog.merchant-talk > header { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; padding: 14px; }
+  .npc-dialog.merchant-talk > header .npc-dialog-portrait { grid-row: auto; height: 70px; min-height: 0; border-radius: 4px; }
+  .npc-dialog.merchant-talk > header > span, .npc-dialog.merchant-talk > header > button { grid-area: auto; margin: 0; padding: 0; }
+  .npc-dialog.merchant-talk > footer { padding: 14px; }
+}

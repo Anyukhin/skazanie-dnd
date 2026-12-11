@@ -46,6 +46,7 @@ import { reactionSlotChoices } from './tactical-ui'
 import { CombatLabView } from './CombatLabView'
 import { MapImportModal } from './MapImportModal'
 import { MerchantScreen } from './MerchantView'
+import { merchantVisit } from './merchant-conversation'
 import { CombatIcon } from './CombatIcon'
 import {
   systemPrefersReducedMotion,
@@ -73,7 +74,6 @@ import {
   confirmedLevelUps,
   playerRoleLabel,
   narratorAvailabilityMessage,
-  merchantForSceneNpc,
   levelUpSeenKey,
   type ConfirmedLevelUp,
 } from './player-experience'
@@ -1150,15 +1150,18 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
   }
   const [selectedHeroId, setSelectedHeroId] = useState(accessibleHeroIds[0])
   const activePlayer = partyPlayers.find((player) => player.id === selectedHeroId && accessibleHeroIds.includes(player.id)) ?? partyPlayers.find((player) => accessibleHeroIds.includes(player.id)) ?? partyPlayers[0] ?? state.players[0]
-  const merchantContext = JSON.stringify([state.sessionCode, state.scene.location_id, state.scene.location, state.scene.level?.index, activePlayer?.id, view])
-  const selectedMerchant = merchantSelection?.context === merchantContext
+  const visit = merchantSelection && view === 'room' && lifecycleStatus === 'active'
     && activePlayer && accessibleHeroIds.includes(activePlayer.id)
-    && !activePlayer.characterSetupRequired && activePlayer.hp > 0 && lifecycleStatus === 'active'
-    ? merchantForSceneNpc(state, merchantSelection.id)
+    ? merchantVisit(state, activePlayer, merchantSelection.id)
     : null
+  const merchantContext = merchantSelection?.context
+  const selectedMerchant = visit && visit.context === merchantContext ? visit.merchant : null
+  const { clearMerchantView } = gameSession
   useEffect(() => {
     if (merchantSelection && !selectedMerchant) setMerchantSelection(null)
-  }, [merchantSelection, selectedMerchant])
+    // Поздний ответ сделки всё ещё обновляет комнату, но не остаётся на следующей витрине.
+    if (!selectedMerchant && !merchantBusy && (merchantView || merchantError || merchantNarration)) clearMerchantView()
+  }, [merchantSelection, selectedMerchant, merchantBusy, merchantView, merchantError, merchantNarration, clearMerchantView])
   // Чей ход и идёт ли бой — считаются один раз: их читают и сигнал хода, и стол ниже.
   const turnActorId = currentTurnActorId(state)
   const turnActorIds = currentTurnActorIds(state)
@@ -1632,13 +1635,14 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
     // Шторка разделов на телефоне (≤ 760px, `mockup-pages.css`) закрывается переходом.
     if (window.innerWidth <= 760) setSidebarCollapsed(true)
   }
-  // Лавка не меняет раздел: она ложится поверх того, что игрок и так смотрит.
+  // Витрина открывается только из разговора. Перед запросом цен снова сверяем обе позиции.
   // Узкое меню при этом сворачивается — иначе на телефоне оно перекроет окно.
   const openMerchant = (merchantId: string) => {
-    if (!merchantForSceneNpc(state, merchantId) || tacticalBusy || merchantBusy || state.isNarrating
-      || !activePlayer || activePlayer.characterSetupRequired || activePlayer.hp <= 0
+    if (view !== 'room' || tacticalBusy || merchantBusy || directorBusy || state.isNarrating || !activePlayer
       || !accessibleHeroIds.includes(activePlayer.id) || lifecycleStatus !== 'active') return
-    setMerchantSelection({ id: merchantId, context: merchantContext })
+    const next = merchantVisit(state, activePlayer, merchantId)
+    if (!next) return
+    setMerchantSelection({ id: merchantId, context: next.context })
     if (window.innerWidth <= 680) setSidebarCollapsed(true)
   }
   // Единственный писатель настроек звука: движки фона и эффектов получают
@@ -1938,6 +1942,7 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
             onLeaveLocation={proposeLeaveLocation}
             leaveLocationDisabled={travelBlocked}
             onOpenMerchant={openMerchant}
+            merchantOpen={Boolean(selectedMerchant)}
             onFinishTurn={() => finishMapTurn(mapActorId)}
             onFreeAction={(text, kind) => isAdventureContinuation(text, { requestKind: kind ?? 'action' }) && awaitsDecisionContinuation(state.agentInteraction)
               ? continueSceneInteraction()
