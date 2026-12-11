@@ -1,7 +1,5 @@
 import type { AiHealth, BattleEvent, GameEvent, GameState, ReputationTier, SceneNpcProjection, SceneNpcStance } from './types'
 
-export const NEWBIE_GUIDE_DISMISSED_KEY = 'skazanie-newbie-guide-dismissed-v1'
-
 /** Не выдаём резервное описание подтверждённых событий за работающего ИИ-ведущего. */
 export function narratorAvailabilityMessage(health: AiHealth | null, selectedModel?: string) {
   if (!health) return null

@@ -28,7 +28,7 @@ import { CAMPAIGN_CREATION_JSON_SCHEMA } from './llm-json-schemas.mjs'
 import { materializeCatalogItem } from './item-catalog.mjs'
 import { sceneMapRequirementsFor } from './scene-requirements.mjs'
 
-const prompt = readFileSync(fileURLToPath(new URL('../prompts/campaign_creator/v8.txt', import.meta.url)), 'utf8')
+const prompt = readFileSync(fileURLToPath(new URL('../prompts/campaign_creator/v9.txt', import.meta.url)), 'utf8')
 
 /**
  * Создание кампании — не ход. Оно просит у модели на порядок больше текста
@@ -429,7 +429,7 @@ function normalizeOpening(input, fallback, { authored = false } = {}) {
 }
 
 /**
- * Канон сцены (campaign_creator/v8): короткие факты исходной ситуации, которые
+ * Канон сцены (campaign_creator/v9): короткие факты исходной ситуации, которые
  * знают все в первой сцене, — что случилось, когда, где, чьё и сколько идти.
  * Без него NPC и рассказчик достраивали мир каждый по-своему: баркас то
  * «Илин», то «Лиссы», то вернулся сегодня, то давно (замеры 19–24).
@@ -815,7 +815,7 @@ export class CampaignBootstrapper {
       // записей — у ящика, кузнец — у кузницы, староста — в центре сцены.
       npcs: (Array.isArray(opening.npcs) ? opening.npcs : []).filter((npc) => !npc?.location
         || String(npc.location).toLocaleLowerCase('ru') === String(opening.scene.location ?? '').toLocaleLowerCase('ru')),
-      // Якоря создателя кампании (campaign_creator/v8).
+      // Якоря создателя кампании (campaign_creator/v9).
       landmarks: opening.scene.map?.design?.landmarks,
     })
     const geometry = generateSceneGeometry({

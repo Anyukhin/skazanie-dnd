@@ -23,15 +23,26 @@ function reserveUnits(value) {
   return Number.isSafeInteger(scaled) ? scaled : Infinity
 }
 
-function quoteEndpoint(endpoint, maxOutput) {
+// Цена веб-поиска — за обращение к поиску. Запрос стенда поиск включить не
+// может: поля tools, plugins и web_search_options не входят в REQUEST_FIELDS,
+// а модель с суффиксом :online шлюз не пропускает (textRequest).
+const UNREACHABLE_REQUEST_RATES = new Set(['web_search'])
+
+function quoteEndpoint(endpoint, maxOutput, promptBound = Infinity) {
   if (!/^[a-z0-9-]+$/u.test(endpoint?.tag ?? '')) return null
-  const promptTokens = endpoint.max_prompt_tokens ?? endpoint.context_length
+  // promptBound — размер тела запроса в байтах: токенов во входе не больше,
+  // чем байтов в его JSON. Без него резерв — всё окно контекста endpoint,
+  // и у модели с окном в миллион токенов один запрос не помещается в потолок.
+  const windowTokens = endpoint.max_prompt_tokens ?? endpoint.context_length
+  const promptTokens = Number.isSafeInteger(windowTokens) ? Math.min(windowTokens, promptBound) : windowTokens
   const completionTokens = endpoint.max_completion_tokens
   if (![promptTokens, completionTokens].every((value) => Number.isSafeInteger(value) && value > 0)) return null
   const pricing = endpoint.pricing
   const units = endpoint.pricing_units
   if (!pricing || units?.prompt !== 'token' || units?.completion !== 'token') return null
-  const prices = Object.fromEntries(Object.entries(pricing).map(([key, value]) => [key, amount(value)]))
+  const prices = Object.fromEntries(Object.entries(pricing)
+    .filter(([key]) => !(UNREACHABLE_REQUEST_RATES.has(key) && units[key] === 'request'))
+    .map(([key, value]) => [key, amount(value)]))
   if (prices.prompt == null || prices.completion == null) return null
   if (Object.entries(prices).some(([key, value]) => value == null || (value > 0 && !RATE_FIELDS.has(key)))) return null
   const tiers = endpoint.variable_pricings ?? []
@@ -56,6 +67,7 @@ function quoteEndpoint(endpoint, maxOutput) {
 
 function textRequest(body) {
   if (!/^[a-z0-9][a-z0-9_.:-]*\/[a-z0-9][a-z0-9_.:-]*$/iu.test(body?.model ?? '')) return false
+  if (/:online$/iu.test(body.model)) return false
   if (!Number.isSafeInteger(body.max_tokens) || body.max_tokens <= 0) return false
   if (Object.keys(body).some((key) => !REQUEST_FIELDS.has(key))) return false
   return Array.isArray(body.messages) && body.messages.length > 0 && body.messages.every((message) => (
@@ -65,18 +77,20 @@ function textRequest(body) {
   ))
 }
 
-function catalogQuotes(endpoints, maxOutput) {
+function catalogQuotes(endpoints, maxOutput, promptBound) {
   // RouterAI закрепляет tag провайдера. Если под одним tag несколько
   // endpoint'ов, любой из них должен укладываться в общий резерв.
   const quotes = new Map()
   for (const endpoint of endpoints) {
     const previous = quotes.get(endpoint?.tag)
-    const next = quoteEndpoint(endpoint, maxOutput)
+    const next = quoteEndpoint(endpoint, maxOutput, promptBound)
     const candidate = next ? next.reserve : Infinity
     quotes.set(endpoint?.tag, Math.max(previous ?? 0, candidate))
   }
   return [...quotes].map(([tag, reserve]) => ({ tag, reserve })).filter(({ reserve }) => Number.isFinite(reserve))
 }
+
+const REQUEST_BYTES = Symbol('request bytes')
 
 async function readRequest(request) {
   const chunks = []
@@ -86,7 +100,9 @@ async function readRequest(request) {
     if (size > MAX_BODY_BYTES) throw new Error('request too large')
     chunks.push(chunk)
   }
-  return JSON.parse(Buffer.concat(chunks).toString('utf8'))
+  const body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+  if (body && typeof body === 'object') Object.defineProperty(body, REQUEST_BYTES, { value: size })
+  return body
 }
 
 function reply(response, status, code) {
@@ -106,7 +122,9 @@ function generationId(value) {
 
 // Один шлюз обслуживает сервер игры и прямые запросы судьи. Незавершённые
 // транзакции продолжают занимать свой резерв до получения подтверждённого usage.
-export async function startAstohanBudgetRouter({ liveKey, upstream = ROUTER_AI, transport = fetch } = {}) {
+// reserveBy: 'window' — резерв по всему окну контекста endpoint (прежнее
+// поведение), 'request' — по размеру тела запроса.
+export async function startAstohanBudgetRouter({ liveKey, upstream = ROUTER_AI, transport = fetch, reserveBy = 'window' } = {}) {
   let address
   try { address = new URL(upstream) } catch { throw new Error('Неверный адрес провайдера стенда') }
   const real = address.href.replace(/\/$/u, '') === ROUTER_AI
@@ -169,7 +187,7 @@ export async function startAstohanBudgetRouter({ liveKey, upstream = ROUTER_AI, 
       const catalog = await transport(origin + '/models/' + modelPath + '/endpoints', { redirect: 'error', signal: AbortSignal.timeout(5_000) })
       if (!catalog.ok) throw new Error('catalog unavailable')
       const metadata = await catalog.json()
-      quotes = metadata.data?.id === body.model ? catalogQuotes(metadata.data.endpoints, body.max_tokens) : []
+      quotes = metadata.data?.id === body.model ? catalogQuotes(metadata.data.endpoints, body.max_tokens, reserveBy === 'request' ? body[REQUEST_BYTES] : Infinity) : []
     } catch {
       quotes = []
     }

@@ -127,6 +127,36 @@ fn bootstrap_requests_its_own_long_timeout() {
 }
 
 #[test]
+fn bootstrap_places_a_v9_sarcophagus_on_the_starting_map() {
+    let opening = json!({
+        "campaignName": "Эхо", "hook": "Найти печать",
+        "scene": {
+            "title": "Подземный зал", "location": "Усыпальница", "theme": "склеп", "objective": "Найти печать",
+            "map": {
+                "layout": "rooms", "width": 24, "height": 24,
+                "design": { "landmarks": [{ "kind": "sarcophagus", "role": "focus" }] },
+            },
+        },
+    });
+    let stub = Stub::new(vec![Ok(opening)]);
+    let state = create(&bootstrapper_with(&stub), json!({ "code": "V9-CRYPT", "world": {}, "players": [hero()] }));
+    let requests = stub.requests();
+    assert_eq!(requests.len(), 1);
+    let request = &requests[0];
+    let prompt = request["messages"][0]["content"].as_str().expect("промпт");
+    assert!(prompt.starts_with("PROMPT_ID: campaign_creator/v9\n"));
+    assert!(!prompt.contains('\r'));
+    let properties = &request["jsonSchema"]["schema"]["properties"]["scene"]["properties"]["map"]["properties"];
+    let kinds = properties["design"]["properties"]["landmarks"]["items"]["properties"]["kind"]["enum"].as_array().expect("словарь якорей");
+    assert_eq!(kinds.len(), 45);
+    assert!(kinds.contains(&json!("sarcophagus")));
+    let scene = &state["scene"];
+    assert_eq!(scene["map_requirements"]["focus"], "sarcophagus");
+    let props = scene["map"]["props"].as_array().expect("предметы первой карты");
+    assert!(props.iter().any(|prop| prop["assetId"] == "sarcophagus"));
+}
+
+#[test]
 fn model_failure_keeps_campaign_playable() {
     let stub = Stub::new(vec![Err(LlmError::new("LLM_TIMEOUT", "timeout"))]);
     let state = create(&bootstrapper_with(&stub), json!({ "code": "BOOT-FAIL", "name": "Проверка", "partyName": "Отряд", "world": {}, "players": [{ "id": "hero", "character": "Ада" }] }));

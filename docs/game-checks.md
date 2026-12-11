@@ -1,0 +1,175 @@
+# Игровые правила и проверки по темам
+
+Справочник к [правилам работы](../AGENTS.md) §§4–6. Выбери разделы, которые
+затрагивает изменение. Для новой ветки поведения добавь свой пример, даже
+если соседние сценарии уже проходят.
+
+- Пути `sk-…/tests/*.rs` указаны от `rust/crates/`. Например, для проверки
+  доступа из `rust/` запусти `cargo test --release --locked -p sk-tactics --test security`.
+- В колонке HTTP указаны имена из [списка контрактов](../test/contract-rust.list).
+  После [сборки с test-hooks](../rust/AGENTS.md) §4 запусти из корня, например,
+  `node --test test/viewer-projection-api.test.mjs`. Примеры — в [наборе тестов](testing.md).
+- Сценарий, который проверяет только JS-библиотеку, не подтверждает поведение
+  Rust. Модульные JS-тесты ниже записаны полным путём `test/*.test.mjs`.
+
+## Правила, броски и вещи
+
+| Что должно сохраниться | Rust и модульные тесты | HTTP |
+| --- | --- | --- |
+| Владелец выбирает редакцию до первого игрового события. После начала игры она закреплена | `sk-ruleset/tests/campaign_ruleset.rs` | `ruleset-selection-api` |
+| Новый герой требует выборов первого уровня, для 2014 — `phbCreation`. Импортом нельзя перезаписать готового героя | `sk-character/tests/character_lifecycle.rs`, `sk-heroes/tests/character_creation_phb.rs` | `heroes-api` |
+| `MechanicsSupport` допускает к исполнению только `verified` и `partial`. Сохраняй причины отказа | `sk-rules/tests/executable.rs` | — |
+| Кости бросает сервер. Бросок применяется один раз к своей проверке. После сорванного коммита резерв освобождается | `sk-dice`, `sk-infra/tests/roll_registry.rs`, `sk-rules/tests/dice_pause.rs` | `roll-binding`, `roll-reservation-api` |
+| Оставшиеся вещи погибшего NPC переходят в контейнер в том же коммите. `LootContainer` переносит весь выбранный набор или ничего. Два игрока не получают один предмет дважды | `sk-director/tests/loot_containers.rs`, `sk-director/tests/loot_containers_rules.rs` | `loot-containers-api` |
+
+**Жизнь вещи.** `sk-items` хранит тип в `item_catalog`, `sk-economy` ведёт
+конкретную вещь и её историю в `item_instances`. Контейнером тела занимается
+`sk-director` (`loot_containers`). Награда за встречу проходит отдельно через
+`loot_tables` и `sk-character` (`encounter_rewards`).
+
+## Журнал, HTTP и восстановление
+
+| Что должно сохраниться | Rust | HTTP |
+| --- | --- | --- |
+| Повтор событий даёт то же состояние. Проверяй и восстановление после остановки процесса | `sk-store/tests/event_store.rs`, `sk-rules/tests/replay_corpus.rs`, `sk-server/tests/storage_audit.rs` | `soak-crash-recovery-api` |
+| Потеря хвоста журнала или невозможность восстановить версию без начального снимка даёт `CAMPAIGN_RECOVERY_REQUIRED`. Исправный поздний снимок может сохранить доступ к текущей версии. Соседние кампании доступны | `sk-store/tests/event_store.rs`, `sk-server/tests/server_c1.rs`, `sk-server/tests/journal_cli.rs` | `recovery-required-api` |
+| Повтор `idempotency_key` с тем же намерением возвращает прежний коммит. Другая цель, команда, актор или маршрут дают `409 IDEMPOTENCY_CONFLICT` | `sk-orchestrator/tests/game_semantics.rs` | `api-integration`, `command-retry-intent-api` |
+| Конфликт по `expected_state_version` не даёт затереть чужой ход. Ответ учитывает последнюю версию комнаты | `sk-store/tests/executor.rs`, `sk-store/tests/event_store.rs`, `sk-rules/tests/skeleton.rs`, `sk-server/tests/server_c0.rs` | `loot-containers-api`, `narrate-room-version-race` |
+| Тело команды должно быть JSON-объектом. Необработанный сбой маршрута даёт 500 только этому запросу | `sk-server/tests/server_c0.rs` | `map-import-api` |
+| Резервное копирование при работающем писателе запрещено без явного `--allow-live` | `sk-infra/tests/backup_service.rs`, `sk-server/tests/storage_backup.rs` | `storage-backup-cli` |
+
+Аудит журнала выполняй на остановленном тестовом хранилище по [инструкции
+Rust](../rust/AGENTS.md) §4. Для рабочего тома действует [порядок резервного
+копирования](rust-docker.md) и разрешения из §9 корневых правил.
+
+## Права, видимость и поток событий
+
+| Что должно сохраниться | Rust и модульные тесты | HTTP |
+| --- | --- | --- |
+| Сервер проверяет членство и владельца героя, заново определяет цель, путь и дальность | `sk-tactics/tests/security.rs`, `sk-server/tests/command_guard.rs`, `test/tactical-command-guard.test.mjs` | `api-integration` |
+| Игрок видит только разрешённые сведения. Прогноз не раскрывает скрытую КД через процент попадания. Открытый поток учитывает выход, истечение сессии и смену доступа | `sk-projection/tests/viewer_projection.rs`, `sk-projection/tests/p1.rs`, `sk-tactics/tests/combat_forecast_disclosure.rs` | `viewer-projection-api`, `stream-live-access-api`, `stream-viewer-isolation-api` |
+| У медленного читателя очередь ограничена. Комната и присутствие обновляются до последнего состояния, отзыв доступа доставляется напрямую | `sk-infra/tests/narration_stream.rs` | `stream-backpressure-api` |
+| Слова игрока, ход и критическая реплика идут по порядку до автохода врага и переживают устаревшую проекцию и перезапуск | — | `combat-journal-order-api` |
+
+Для нового поля проверь разрешённый и закрытый варианты в ответе команды,
+комнате и SSE. Если поле влияет на карту, сравни полную проекцию с состоянием,
+восстановленным клиентом из изменений (`test/reveal-transport.test.mjs`).
+
+## Роли модели и повествование
+
+Действующие промпты встраивает `include_str!` в [sk-agents/src](../rust/crates/sk-agents/src/).
+В первой колонке указаны файлы этого каталога. Рассказчик также читает
+`prompts/narrator/few-shot-v2.json` при сборке.
+
+| Модуль Rust | Промпт | Роль |
+| --- | --- | --- |
+| `director_agent.rs` | `prompts/director/v4_story.txt`, `prompts/director/v4_chaos.txt` | темп, развилки, переходы. Вариант по `improv_mode` в `choose()` |
+| `npc_controller.rs` | `prompts/npc_controller/v1.txt` | мораль и перелом боя NPC |
+| `npc_social_controller.rs` | `prompts/npc_controller/social_v8.txt` | социальные сцены. Зацепки карты о собеседнике (`public_hooks_naming_npc`), встречные зацепки (`leads`), карточка героя (`speaking_hero`), антиповтор (`already_said`) |
+| `narrator.rs` | `prompts/narrator/v14.txt` | текст после commit, живой ответ на слова и поступки игрока. Якоря карты (`landmarks`, `landmarks_absent`), сюжет сценария (`scenario`) |
+| `scene_architect.rs` | `prompts/map_architect/v9.txt` | новые области, заготовки (`secrets`), якоря (`map.design.landmarks`) |
+| `campaign_bootstrap.rs` | `prompts/campaign_creator/v9.txt` | исходная ситуация, заготовки (`secrets`), якоря первой карты |
+| `action_adjudicator.rs` | `prompts/action_adjudicator/v10.txt` | прочтение свободного действия, маршрут (`check`/`travel`/`talk`/`clarify`) и деталь успеха (`success_detail`) |
+| `campaign_recap.rs` | `prompts/recap/v1.txt` | рекап «в прошлой серии» |
+| `lore_voice.rs` | `prompts/lore_keeper/v2.txt` | порядок известных сведений в ответе «что мы знаем». Текст свидетельства и имя говорящего берутся из материала `answerKnownLore` |
+| `hero_hooks.rs` | `prompts/hero_hooks/v1.txt` | зацепки из предысторий героев, скрытые `gm_secret` с `hero_id`, личная нить. Стадия `hero-hooks` после коммита |
+
+У Судьи также встроен короткий вариант `prompts/action_adjudicator/v11.txt`
+для `DND_AI_ADJUDICATOR_PROMPT=v11`. Его нет в списке дескрипторов JS.
+При смене версии сохрани старый файл для разбора трасс. Сверь путь
+в `include_str!`, метки трасс, [реестр](../rust/crates/sk-narration-base/src/prompt_descriptors.rs),
+схему ответа и упоминания в `player_request_router`. Его `prompt_id` — метаданные.
+Функция `loaded_prompt_ids()` сканирует JS-библиотеку и архив. Поэтому проверяй
+встроенный промпт отдельно и пересобирай бинарь. Прогони тесты затронутой роли
+и реестра, включая `sk-narration-base/tests/js_fixtures.rs`. Проверь валидный
+ответ, отказ модели и ответ, который сервер должен отвергнуть.
+
+| Что должно сохраниться | Rust и модульные тесты | HTTP |
+| --- | --- | --- |
+| Модель не создаёт события рассказом. Ноль ОЗ сам по себе не подтверждает смерть. Отсутствующие на карте ориентиры нельзя описывать как существующие | `sk-agents/tests/a5_semantics.rs` (`ABSENT_LANDMARK_MENTIONED`) | — |
+| Зацепки из предыстории создаются один раз на героя. Режиссёр получает мотивы без тайного текста. Replay совпадает | `sk-agents/tests/a2_semantics.rs`, `sk-society/tests/post_commit_coordinator.rs` | `hero-hooks-api` |
+| Все вызовы моделей и генерации картинок проходят учёт расхода. Учитывается и известный расход непригодного ответа | `sk-server/tests/server_guards.rs`, `sk-infra/tests/usage_ledger.rs` | `item-images-api` |
+| Ядро не зависит от ролей модели. HTTP-контракты не импортируют JS-библиотеку | `sk-server/tests/crate_layers.rs`, `test/contract-purity.test.mjs` | — |
+| Тесты не выходят во внешнюю сеть. `ROUTERAI_API_KEY` пуст либо задан локальный `ROUTERAI_BASE_URL` | `sk-server/tests/config_isolation.rs` | `test-network-isolation` |
+
+`worldkeeper` отбирает известные факты, `lore_voice` проверяет предложенный
+порядок ссылок и возвращает исходную сводку при сбое. `game_master` ведёт
+механику. Обе роли маршрутизатора обходятся без собственного `prompt_id`.
+Для рассказа по событиям без модели используй `DeterministicNarrator`
+из `sk-narration-base`. `combat_narration` вызывается напрямую вне реестра.
+`CriticalNarrationCoordinator` отвечает только за текст после коммита.
+
+## Мир, NPC и сюжет
+
+| Что должно сохраниться | Rust | HTTP |
+| --- | --- | --- |
+| NPC знает своё, публичное, увиденное и секреты, хранителем которых назначен. Сервер отсеивает повторы. Отказ оставляет зацепку | `sk-social/tests/npc_social_behaviour.rs`, `sk-agents/tests/a4_semantics.rs` | `gm-fallback-api` |
+| Речь без модели из `data/npc-voices-v1.json` сохраняет набор открытых фактов и видимость. Только сервер включает `with_living_voice`. Рассказчик не подменяет исход названием навыка или числом броска | `sk-agents/tests/living_voice.rs` | `npc-voices-api` |
+| Различай реплику NPC, вопрос ведущему, обещание со сроком и действие. Проверяй расход и журнал событий, в том числе после перезапуска | — | `npc-dialogue-speech-api`, `question-answers-api`, `promises-api`, `social-outcomes-api` |
+| Новые факты, убеждения и слухи учитывают вид записи и подлежащего в онтологии. Replay старых событий не зависит от актуального словаря | `sk-memory/tests/world_ontology_write.rs`, `sk-society/tests/world_ontology.rs` | `world-data-flow-api` |
+| Авторская реплика и осмотр улики доступны без модели. Свободный ввод соблюдает те же ограничения знания, видимости и расстояния | — | `authored-dialogue-narrate-api`, `astohan-scene-clues-api` |
+| Сценарий следует узлам. Финал в логове учитывает исход боя. Договор возможен до и во время боя с учётом голосования группы. Развязка сохраняется | `sk-scenario/tests/campaign_scenario.rs`, `sk-rules/tests/scenario_ending_replay.rs` | `scenario-treaty-completion-api` |
+| Внимание главного противника выводится из журнала и скрыто от игрока. Незнакомца ставит и раскрывает сервер. Выдох определяется серверными бросками, засада и внезапность — счётом. Ночное появление рыцаря ограничено временем | `sk-attention/tests/scenario_attention.rs`, `sk-world-story/tests/scenario_knight.rs` | `scenario-knight` |
+
+- **Кампания.** `sk-scenario` читает `data/campaign-scenarios-v1.json`
+  ([сюжет Асстохана](astohan-scenario.md)). `AdvanceScene` применяет карточку
+  места. Прогресс выводится из состояния, отдельные решения фиксируются
+  событиями, например `ScenarioTreatyConcluded`.
+- **Режиссёр.** `director_agent` предлагает намерение по контракту
+  `sk-world-story` (`autonomous_campaign`). `sk-orchestrator` исполняет его
+  через `autonomous_orchestrator`. Политика `sk-story` (`campaign_loop_policy`)
+  проверяет предложения и ведёт кампанию без модели.
+- **NPC.** В `sk-social` разделены знания и отношения (`npc_social`) и проверки
+  навыков (`npc_social_check`). Обычный ход выбирает `sk-turns`, роль
+  `NpcMoraleAgent` подключается только в момент проверки морали.
+  Пленные и письма относятся к `sk-world-life`, розыск — к `sk-society`,
+  досуг в таверне — к `sk-npc-world`. Время доставки писем считает сервер.
+
+## Карты и переходы
+
+`sk-director` (`adventure_director`) отвечает за геометрию, вход в локацию,
+память карт и переходы. Для TaleSpire разбор слэба живёт в `sk-scene-base`,
+проекция на этажи и комнаты — в `sk-talespire`, библиотека — в `sk-story`
+(`map_library`). Команда ведущего — `ImportLocationMap`.
+
+| Что должно сохраниться | Rust | HTTP |
+| --- | --- | --- |
+| Карта играбельна. Комнаты, выходы и окна доступны, мебель остаётся внутри и не перекрывает проходы | `sk-map-core/tests/map_quality.rs` | — |
+| Центр, посты и улики достижимы на всех двадцати картах корпуса `test/fixtures/scene-programs/corpus.json`. Неподходящая библиотечная карта отклоняется | `sk-settlements/tests/scene_program_layout.rs`, `sk-story/tests/map_library.rs`, `sk-director/tests/adventure_director.rs` | — |
+| В поселении к каждой двери ведёт свободная дорога. Вход соответствует направлению прибытия, центр сцены на площади | `sk-settlements/tests/settlement_generator.rs` (`DOOR_OFF_ROAD`, `PATH_BLOCKED`), `sk-director/tests/adventure_director.rs` | — |
+| При наличии места враги появляются по ту же сторону дверей и окон, что и отряд. Проверь также тесную карту без свободной клетки на стороне отряда | `sk-encounters/tests/encounter_assembler.rs` | — |
+| Перестройка доступна только ведущему вне боя, голосования и открытой проверки. Схема события совпадает с импортом, replay воспроизводит результат | `sk-rules/tests/map_import_rules.rs` | `map-import-api` |
+| Библиотечная постройка пригодна только при исправности всех этажей. Данные карты соответствуют хешу | `sk-story/tests/map_library.rs`, `sk-store/tests/event_store.rs` | — |
+| Этаж строится с доступным входом и обратным переходом. Сравнивай результат каждого случая, чтобы улучшение общего счёта не скрыло поломки | `sk-world-time/tests/level_generator.rs` | — |
+| Общую отделку карты добавляй в `adventure_director::place_pipeline::finish_place`. На всех путях сборки принимай пожар, затопление, запустение или захват только при сохранении программы сцены и качества карты | `sk-director/tests/place_pipeline.rs`, `sk-props/tests/place_states.rs` | — |
+
+## Контент и ассеты
+
+Сверь [источник и лицензию](content-source-policy.md). Сначала проверь
+входные файлы и различия. Создание ассетов и запись хешей — отдельные
+операции, выполняй их только при согласованном изменении контента.
+
+| Изменение | Проверка из корня |
+| --- | --- |
+| Контент и права | `pnpm content:verify` для целостности, перед выпуском `pnpm release:verify` также проверяет готовность к публикации |
+| Каталог `data/`, который читает сервер | `skazanie-server check-content --data-dir .` по [правилам Rust](../rust/AGENTS.md) §4 |
+| `data/dndsu-spell-mechanics-overrides.json` | Обязательно `pnpm spells:verify` и тесты исполняемого правила в Rust |
+| Рисунки `data/authored-maps/` | `node tools/build-ascii-location-maps.mjs --all --check`. Без `--check` обновляется `data/authored-location-maps-v1.json` |
+| Масштаб, рост фигурок, пределы высоты, каталог моделей | `pnpm models:scale` |
+| Атлас предметов и фактуры | `pnpm props:atlas --check` и `pnpm terrain:tiles --check`. После намеренной пересборки обнови соответствующие хеши через `pnpm props:rights` или `pnpm terrain:rights` в `data/asset-rights.json` |
+
+Регистрация хеша не подтверждает лицензию. `pnpm maps:preview` показывает
+результат JS-генератора. Для проверки карты в игре используй тесты Rust
+выше и зафиксируй исходный сид при воспроизведении ошибки.
+
+## Эталон приёмки заклинаний
+
+В `sk-combat-content/tests/spell_acceptance_audit.rs` тест
+`fixture_matches_working_tree` сравнивает хеши зависимостей с рабочим деревом.
+Если проверка выявила намеренное изменение, для пересборки `spell-acceptance-audit.json`
+временно скопируй из `archive/js-server/rust/` в `rust/` с сохранением путей
+`fixtures-env.mjs` и два файла из `crates/sk-combat-content/fixtures/` —
+`gen-spell-acceptance-audit.mjs` и `common.mjs`. Из корня выполни
+`node rust/crates/sk-combat-content/fixtures/gen-spell-acceptance-audit.mjs`.
+Не затирай существующие файлы. Убери только свои временные копии,
+проверь diff эталона и повтори тест.

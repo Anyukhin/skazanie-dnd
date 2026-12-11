@@ -19,6 +19,9 @@ use sk_rules::pause::Halt;
 use sk_rules::preview_attack as pa;
 use sk_rules::resolve::api;
 
+#[path = "common/par.rs"]
+mod par;
+
 const FIXTURE: &[u8] = include_bytes!("../fixtures/r8.json.gz");
 static DATA: LazyLock<Value> = LazyLock::new(|| {
     let mut text = String::new();
@@ -170,16 +173,16 @@ fn run_call(f: &str, s: usize, args: &Value) -> Result<Value, Halt> {
 #[test]
 fn previews_match_js() {
     let calls = DATA["calls"].as_array().expect("вызовы");
-    let mut failures = Vec::new();
-    for case in calls {
+    let failures: Vec<String> = par::par_map(calls, |_, case| {
         let f = case["f"].as_str().expect("имя");
         let s = case["s"].as_u64().expect("состояние") as usize;
         let actual = outcome(api::with_lenient_validation(|| run_call(f, s, &case["a"])));
         let expected = expected_outcome(&case["o"]);
-        if js::stringify(&actual) != js::stringify(&expected) {
-            failures.push(format!("{f} s={s} a={}: Rust {} ожидалось {}", js::stringify(&case["a"]).chars().take(300).collect::<String>(), actual, expected));
-        }
-    }
+        (js::stringify(&actual) != js::stringify(&expected)).then(|| format!("{f} s={s} a={}: Rust {} ожидалось {}", js::stringify(&case["a"]).chars().take(300).collect::<String>(), actual, expected))
+    })
+    .into_iter()
+    .flatten()
+    .collect();
     report(&failures, calls.len());
 }
 
@@ -189,8 +192,7 @@ fn validate_blocks_match_js() {
     let named = |name: &str| sk_rules::validate::BLOCKS.iter().find(|block| block.name == name).expect("блок").check;
     let legendary = [named("check_legendary_action"), named("check_monster_action")];
     let attack = [named("check_make_attack"), named("check_change_weapon"), named("check_make_area_attack")];
-    let mut failures = Vec::new();
-    for case in cases {
+    let failures: Vec<String> = par::par_map(cases, |_, case| {
         let s = case["s"].as_u64().expect("состояние") as usize;
         let context = Context::from_json(&case["context"]);
         let mut validation = sk_rules::validate::Validation { state: &NORMALIZED[s], command: case["command"].clone(), context: &context, actor_fate: None };
@@ -198,10 +200,11 @@ fn validate_blocks_match_js() {
         let result = checks.iter().try_for_each(|check| check(&mut validation)).map(|()| validation.command.clone());
         let actual = outcome(result);
         let expected = expected_outcome(&case["o"]);
-        if js::stringify(&actual) != js::stringify(&expected) {
-            failures.push(format!("блок {} s={s} {}: Rust {} ожидалось {}", case["block"], case["command"]["command_type"], actual, expected));
-        }
-    }
+        (js::stringify(&actual) != js::stringify(&expected)).then(|| format!("блок {} s={s} {}: Rust {} ожидалось {}", case["block"], case["command"]["command_type"], actual, expected))
+    })
+    .into_iter()
+    .flatten()
+    .collect();
     report(&failures, cases.len());
 }
 
@@ -210,7 +213,12 @@ fn resolve_command_matches_js() {
     let cases = DATA["resolves"].as_array().expect("разборы");
     let mut failures = Vec::new();
     let mut stubs = std::collections::BTreeMap::<String, usize>::new();
-    for case in cases {
+    /// Итог случая: дошёл до заглушки (её имя, если отказ — правило) или сверен.
+    enum Checked {
+        Stub(Option<String>),
+        Compared(Option<String>),
+    }
+    let checked = par::par_map(cases, |_, case| {
         let s = case["s"].as_u64().expect("состояние") as usize;
         let raw = &DATA["states"][s];
         let input = deep(&case["input"]);
@@ -220,16 +228,21 @@ fn resolve_command_matches_js() {
         let result = api::with_lenient_validation(|| api::resolve_command(&input, raw, &mut dice, &context, &mut uuid));
         if let Err(halt) = &result {
             if halt.is_unported() {
-                if let Halt::Rule(error) = halt {
-                    *stubs.entry(error.message.clone()).or_default() += 1;
-                }
-                continue;
+                return Checked::Stub(match halt {
+                    Halt::Rule(error) => Some(error.message.clone()),
+                    _ => None,
+                });
             }
         }
         let actual = outcome(result.map(Outcome::into_resolved).map(|resolved| json!({ "command": resolved.command, "events": resolved.events, "rolls": resolved.rolls })));
         let expected = expected_outcome(&case["o"]);
-        if js::stringify(&actual) != js::stringify(&expected) {
-            failures.push(format!("{} s={s} {}: Rust {} ожидалось {}", input["command_type"], input["command_id"], actual, expected));
+        Checked::Compared((js::stringify(&actual) != js::stringify(&expected)).then(|| format!("{} s={s} {}: Rust {} ожидалось {}", input["command_type"], input["command_id"], actual, expected)))
+    });
+    for entry in checked {
+        match entry {
+            Checked::Stub(Some(name)) => *stubs.entry(name).or_default() += 1,
+            Checked::Stub(None) | Checked::Compared(None) => {}
+            Checked::Compared(Some(failure)) => failures.push(failure),
         }
     }
     if !stubs.is_empty() {

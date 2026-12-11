@@ -12,11 +12,8 @@ import {
   type ActorModel,
   type ActorModelManifest,
 } from './actor-models'
-import type { ActorAppearance, InventoryItem, Player } from './types'
-import { itemVisualForCatalogId, publicLoadoutForItems } from '../server/equipment-visuals.mjs'
-import type { PublicLoadout } from '../server/equipment-visuals.mjs'
+import type { ActorAppearance, Player } from './types'
 import { EQUIPMENT_PREVIEW_HEIGHT as PREVIEW_HEIGHT, fitPreviewCamera, replacePreviewModel } from './astohan-equipment-preview-camera'
-import './equipment-preview.css'
 
 type PreviewRuntime = {
   renderer: THREE.WebGLRenderer
@@ -86,19 +83,6 @@ function disposeModel(model: ActorModel | undefined) {
   model?.dispose()
 }
 
-function equippedSlot(item: InventoryItem) {
-  const visual = itemVisualForCatalogId(item.catalog_id ?? '')
-  if (visual?.slot) return visual.slot
-  if (item.type === 'armor') return 'body'
-  if (item.type === 'weapon' && item.combat) return 'main_hand'
-  return undefined
-}
-
-function unknownLoadoutItem(item: InventoryItem, loadout: PublicLoadout) {
-  const slot = equippedSlot(item)
-  return Boolean(slot && Object.hasOwn(loadout, slot) && loadout[slot] === null)
-}
-
 function modelChoices(manifest: ActorModelManifest | null) {
   if (!manifest) return FALLBACK_CHOICES
   const choices = availableActorModels(manifest)
@@ -122,7 +106,6 @@ function useEquipmentPreviewRuntime(
   const appearance = appearanceRef.current
   const defaultProfile = modelKey ? undefined : appearance?.profile
   const defaultStature = !modelKey && appearance?.version === 2 ? appearance.stature : undefined
-  const defaultSpecies = modelKey ? undefined : player.species
   const figureIdentity = JSON.stringify({
     player: [player.id, player.character, player.characterClass, player.role, player.color, player.species],
     modelKey,
@@ -349,15 +332,6 @@ function useEquipmentPreviewRuntime(
   }, [figureIdentity])
 
   return runtimeRef
-}
-
-/**
- * Надетые вещи, для которых у фигурки нет модели: слот куклы помечает их
- * сам, чтобы не казалось, будто вещь не надета.
- */
-export function itemsWithoutModel(player: Player, appearance?: ActorAppearance): Set<string> {
-  const loadout = appearance?.version === 2 ? appearance.loadout : publicLoadoutForItems(player.inventory)
-  return new Set(player.inventory.filter((item) => item.equipped && unknownLoadoutItem(item, loadout)).map((item) => item.id))
 }
 
 /**

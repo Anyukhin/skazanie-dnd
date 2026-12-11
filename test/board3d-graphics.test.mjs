@@ -121,3 +121,17 @@ test('холодный тон: только сумрачные помещени�
   assert.deepEqual(graphics.dungeonBackdrop(['#2a2620', '#0d0c0a'], 0), ['#2a2620', '#0d0c0a'], 'вне подземелья фон прежний')
   assert.deepEqual(graphics.dungeonBackdrop(['#2a2620', '#0d0c0a'], 1), [...graphics.BOARD3D_DUNGEON_TONE.backdrop])
 })
+
+test('подземелье: склеп из кладки мрачнее пещеры — подсветка породы его не поднимает', () => {
+  const cave = graphics.lightingForDarkness(.85, 1), crypt = graphics.lightingForDarkness(.85, 0)
+  assert.deepEqual(cave, graphics.lightingForDarkness(.85), 'по умолчанию — порода, как прежде')
+  assert.ok(crypt.hemisphere < cave.hemisphere && crypt.exposure < cave.exposure, 'заливка и экспозиция склепа ниже')
+  assert.ok(crypt.warmth < 0, 'тень склепа холодная')
+  const sky = new Color(crypt.hemisphereSky)
+  assert.ok(sky.b > sky.r, 'заливка склепа холодная')
+  const day = graphics.lightingForDarkness(0, 0)
+  assert.deepEqual(day, graphics.lightingForDarkness(0, 1), 'днём доля породы ничего не меняет')
+  const [center] = graphics.dungeonBackdrop(['#2a2620', '#0d0c0a'], 1, 0)
+  const [caveCenter] = graphics.dungeonBackdrop(['#2a2620', '#0d0c0a'], 1, 1)
+  assert.ok(new Color(center).getHSL({}).l <= new Color(caveCenter).getHSL({}).l, 'фон склепа не светлее фона пещеры')
+})

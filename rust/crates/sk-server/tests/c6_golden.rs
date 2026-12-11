@@ -102,6 +102,13 @@ async fn campaign_routes_match_js_golden() {
         if let Some(token) = body.get("token").and_then(Value::as_str) {
             tokens.insert(index, token.to_string());
         }
+        // Намеренная правка поведения: `SK_FIXTURE_DUMP=<каталог>` и
+        // `SK_DUMP_CASES=N,N` сохраняют полное тело ответа этих обменов.
+        if let (Ok(dir), Ok(list)) = (std::env::var("SK_FIXTURE_DUMP"), std::env::var("SK_DUMP_CASES")) {
+            if list.split(',').any(|item| item == index.to_string()) {
+                let _ = std::fs::write(format!("{dir}/c6-{index}.json"), sk_core::js::stringify(&clock(&normalize(&body))));
+            }
+        }
         let actual = shrink(&clock(&normalize(&body)));
         if actual != exchange.body_norm {
             mismatches.push(format!("{label}: тело\n  Rust: {}\n  JS:   {}", sk_core::text::head(&actual.to_string(), 3_000), sk_core::text::head(&exchange.body_norm.to_string(), 3_000)));

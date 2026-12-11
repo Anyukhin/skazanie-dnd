@@ -6,7 +6,9 @@
 //!
 //! Порядок выбора: авторская карта места → готовая постройка библиотеки →
 //! тематический генератор с проверкой программы сцены и повторными
-//! попытками → прежний процедурный генератор (водоём вне поселения).
+//! попытками → прежний процедурный генератор для неподдерживаемой темы.
+//! Карта любого из этих путей проходит общий хвост отделки
+//! (`place_pipeline::finish_place`).
 
 use std::cell::RefCell;
 
@@ -18,17 +20,19 @@ use sk_map_core::dynamic_map::generate_dynamic_scene_map;
 use sk_map_core::map_quality::{program_report, ProgramOptions, ProgramReport, SETTLEMENT_MIN_SIZE};
 use sk_map_core::room_floors::{apply_room_floors, RoomContext, RoomFloor, RoomFloorsOptions};
 use sk_scene_base::scene_map_design::scene_map_design_for;
+use sk_scenario::campaign_scenario::list_campaign_scenarios;
 use sk_scene_base::scene_requirements::normalize_scene_requirements;
 use sk_settlements::scene_program_layout::{apply_scene_plan, program_focus_outdoors};
 use sk_story::map_library::{active_map_library, library_request_for, LibraryRequestInput, MapLibrary, PickOptions, PickedMap, LIBRARY_SEED_PREFIX};
 use sk_tactical::scene_interactions::{scene_interaction_catalog_entry, scene_interaction_fallback_assets};
 use sk_tactical::tactical_map::{
-    cell_at, deserialize_tactical_map, legacy_cells_from_tactical_map, orient_tactical_map, serialize_tactical_map, tactical_map_from_legacy_cells, LegacyMapOptions, RoomLabel,
-    TacticalMap, SIZE_CLASSES,
+    cell_at, deserialize_tactical_map, legacy_cells_from_tactical_map, orient_tactical_map, serialize_tactical_map,
+    tactical_map_from_legacy_cells, LegacyMapOptions, RoomLabel, TacticalMap, SIZE_CLASSES,
 };
 use sk_themes::scene_themes::{build_themed_scene, is_live_theme, resolve_scene_theme, SceneTheme};
 use sk_world_time::level_generator::{normalize_declared_levels, DeclaredLevel};
 
+use super::place_pipeline::{finish_place, PlaceContext, StageOutcome};
 use super::{integer, prop, public_text, text, tpl, DirectorError, DirectorResult};
 
 /// Сколько раз генератор пробует карту, прежде чем взять лучшую из неудачных.
@@ -91,6 +95,9 @@ pub struct SceneGeometry {
     pub missing: Option<Vec<String>>,
     /// Выбранная готовая постройка.
     pub library: Option<LibraryGeometry>,
+    /// Отчёт стадий отделки (`place_pipeline`); пустой — ни одной стадии
+    /// нечего было делать, и в JSON ключа нет.
+    pub stages: Vec<StageOutcome>,
 }
 
 impl SceneGeometry {
@@ -108,6 +115,9 @@ impl SceneGeometry {
         }
         if let Some(missing) = &self.missing {
             object.insert("missing".into(), js::strings_value(missing.iter().cloned()));
+        }
+        if !self.stages.is_empty() {
+            object.insert("stages".into(), Value::Array(self.stages.iter().map(StageOutcome::to_json).collect()));
         }
         Ok(Value::Object(object))
     }
@@ -318,7 +328,7 @@ impl GeometryArgs {
 /// `mapCheckFor(theme, plan)`: поселение не меньше 24×20 и не глухое.
 fn map_check_for(theme: &SceneTheme) -> ProgramOptions {
     let settlement = theme.kind == "settlement";
-    ProgramOptions { min_size: settlement.then_some(SETTLEMENT_MIN_SIZE), open_scene: settlement }
+    ProgramOptions { min_size: settlement.then_some(SETTLEMENT_MIN_SIZE), open_scene: settlement || theme.kind == "ruins" }
 }
 
 /// Подписи комнат маяка: башня-усадьба не должна читаться особняком.
@@ -430,28 +440,28 @@ pub(crate) fn generate_scene_geometry_for(args: &GeometryArgs, library: Option<&
     let request = Value::Object(args.requested_map.clone());
     let recognized = resolve_scene_theme(&json!({
         "location": args.location, "theme": args.theme, "sceneKind": args.scene_kind,
-        "settlementType": args.settlement_type, "worldKind": args.world_kind, "request": request,
+        "description": args.description, "settlementType": args.settlement_type, "worldKind": args.world_kind, "request": request,
     }));
-    let design = scene_map_design_for(&json!({
+    let mut design = scene_map_design_for(&json!({
         "location": args.location, "theme": args.theme, "description": args.description, "worldDescription": args.world_description,
         "biome": args.biome, "worldKind": args.world_kind, "settlementType": args.settlement_type, "seed": args.seed, "request": request,
     }));
-    // Поселения строят собственные гавани и переправы; водоём вне поселения
-    // остаётся процедурному генератору с непроходимой водой. Явный `theme_id`
-    // — просьба о конкретной геометрии.
+    // Явная тема управляет геометрией. Для открытой карты значение воды из
+    // старой заявки задаёт целый водоём, без россыпи непроходимых клеток.
     let explicit_theme = jstext::trim(&js::s(super::nullish(args.requested_map.get("theme_id"), args.requested_map.get("themeId")))).to_string();
     let water_chance = js::number(args.requested_map.get("water"));
     let place = format!("{} {}", tpl(Some(&args.location)), tpl(Some(&args.theme)));
-    let water_body = jstext::test(re!(r"озер|река|водо[её]м|пруд|залив|отмел|переправ|берег", "iu"), &place);
-    let water_scene = recognized.kind == "open"
-        && design.get("topology").and_then(Value::as_str) != Some("river")
-        && explicit_theme.is_empty()
-        && (water_body || (water_chance.is_finite() && water_chance >= 0.35));
-    let matched = (!water_scene && is_live_theme(Some(recognized))).then_some(recognized);
+    let water_requested = recognized.kind == "open" && water_chance.is_finite() && water_chance >= 0.35;
+    if water_requested {
+        design["waterBody"] = Value::Bool(true);
+    }
+    let matched = is_live_theme(Some(recognized)).then_some(recognized);
 
-    if let Some(matched) = matched {
+    // Три пути сборки сходятся в одном хвосте отделки (`place_pipeline`).
+    let (geometry, check, authored_theme) = if let Some(matched) = matched {
         // Библиотека — после авторского каталога и до процедурного генератора.
         let library = if args.use_library
+            && !water_requested
             && explicit_theme.is_empty()
             && !matched.id.starts_with("authored-")
             && authored_location_map_meta_for(Some(&args.location_id)).is_none()
@@ -460,14 +470,50 @@ pub(crate) fn generate_scene_geometry_for(args: &GeometryArgs, library: Option<&
         } else {
             None
         };
-        if let Some(library) = library {
-            if let Some(picked) = pick_from_library(library, args, matched, &design, &plan)? {
-                return library_scene_geometry(picked, &args.location_id, &asset_theme_of(matched));
-            }
-        }
-        return themed_scene_geometry(args, matched, design, &plan, &place);
-    }
-    // Водоём вне поселения — прежний процедурный путь.
+        let picked = match library {
+            Some(library) => pick_from_library(library, args, matched, &design, &plan)?,
+            None => None,
+        };
+        let geometry = match picked {
+            Some(picked) => library_scene_geometry(picked, &args.location_id, &asset_theme_of(matched))?,
+            None => themed_scene_geometry(args, matched, design, &plan, &place)?,
+        };
+        (geometry, map_check_for(matched), matched.id.starts_with("authored-"))
+    } else {
+        (dynamic_scene_geometry(args, recognized)?, map_check_for(recognized), recognized.id.starts_with("authored-"))
+    };
+    let location = plain(&args.location);
+    let theme = plain(&args.theme);
+    let description = plain(&args.description);
+    let seed = tpl(Some(&args.seed));
+    let context = PlaceContext {
+        location: &location,
+        theme: &theme,
+        description: &description,
+        seed: &seed,
+        program: &plan,
+        check,
+        authored: authored_theme || authored_location_map_meta_for(Some(&args.location_id)).is_some() || scenario_place(&args.location_id),
+    };
+    Ok(finish_place(geometry, &context))
+}
+
+/// Строка входа; не строка — пусто.
+fn plain(value: &Value) -> String {
+    value.as_str().unwrap_or("").to_string()
+}
+
+/// Место авторского сценария (Асстохан): его вид задан сценарием.
+fn scenario_place(location_id: &Value) -> bool {
+    let Some(id) = location_id.as_str().filter(|id| !id.is_empty()) else { return false };
+    list_campaign_scenarios().iter().any(|scenario| {
+        scenario.get("locations").and_then(Value::as_array).is_some_and(|locations| locations.iter().any(|entry| entry.get("location_id").and_then(Value::as_str) == Some(id)))
+    })
+}
+
+/// Запасная ветка `generateSceneGeometryFor`: тема не живая — прежний
+/// процедурный генератор клеток.
+fn dynamic_scene_geometry(args: &GeometryArgs, recognized: &SceneTheme) -> DirectorResult<SceneGeometry> {
     let mut spec = args.requested_map.clone();
     spec.insert("seed".into(), args.seed.clone());
     spec.insert("theme".into(), args.theme.clone());
@@ -477,7 +523,7 @@ pub(crate) fn generate_scene_geometry_for(args: &GeometryArgs, library: Option<&
     let seed = js::s(Some(&args.seed));
     let mut map = tactical_map_from_legacy_cells(&cells, &LegacyMapOptions { location_id: &location_id, seed: &seed, generator: None, tileset_id: "" })?;
     map.theme = asset_theme_of(recognized);
-    Ok(SceneGeometry { cells, map, levels: None, missing: None, library: None })
+    Ok(SceneGeometry { cells, map, levels: None, missing: None, library: None, stages: Vec::new() })
 }
 
 /// Тематическая ветка `generateSceneGeometryFor`: до четырёх попыток со
@@ -517,6 +563,7 @@ fn themed_scene_geometry(args: &GeometryArgs, matched: &SceneTheme, design: Valu
             "design": design,
             "entry": if starts_outside { "exterior" } else { "interior" },
             "description": args.description,
+            "program": plan,
         });
         let mut built = build_themed_scene(&options)?;
         built.map.theme = asset_theme_of(matched);
@@ -538,7 +585,7 @@ fn themed_scene_geometry(args: &GeometryArgs, matched: &SceneTheme, design: Valu
     // поворачивается целиком к стороне прежнего места.
     let party_west = built.map.spawn_points.iter().find(|point| point.role == "party").is_some_and(|party| party.x <= 1);
     let mut map = built.map;
-    if js::truthy(Some(&args.entry_side)) && ["settlement", "open"].contains(&matched.kind) && !matched.id.starts_with("authored-") && party_west {
+    if js::truthy(Some(&args.entry_side)) && ["settlement", "open", "ruins"].contains(&matched.kind) && !matched.id.starts_with("authored-") && party_west {
         map = orient_tactical_map(map, args.entry_side.as_str().unwrap_or(""))?;
     }
     let levels = match &built.levels {
@@ -546,7 +593,7 @@ fn themed_scene_geometry(args: &GeometryArgs, matched: &SceneTheme, design: Valu
         _ => None,
     };
     let missing = (!plan.is_null() && !report.missing.is_empty()).then(|| report.missing.clone());
-    Ok(SceneGeometry { cells: legacy_cells_from_tactical_map(&map), map, levels, missing, library: None })
+    Ok(SceneGeometry { cells: legacy_cells_from_tactical_map(&map), map, levels, missing, library: None, stages: Vec::new() })
 }
 
 /// `librarySceneGeometry(picked, { locationId, theme })`: этаж входа — карта
@@ -593,6 +640,7 @@ fn library_scene_geometry(picked: PickedMap, location_id: &Value, theme: &str) -
         levels: None,
         missing: None,
         library: Some(LibraryGeometry { entry: picked.entry, levels }),
+        stages: Vec::new(),
     })
 }
 

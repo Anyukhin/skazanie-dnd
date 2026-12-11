@@ -52,6 +52,10 @@ function isWaterCell(map: TacticalMap, x: number, y: number) {
   return Boolean(cell?.revealed && cell.surface === 'water')
 }
 
+function waterShallowsZones(map: TacticalMap) {
+  return new Set(map.zones.filter((zone) => zone.floor === 'shallows').map((zone) => zone.id))
+}
+
 function zoneKindAt(map: TacticalMap, zoneId: string) {
   return zoneId ? map.zones.find((zone) => zone.id === zoneId)?.kind ?? 'exterior' : 'exterior'
 }
@@ -467,20 +471,26 @@ export function createFogCapGeometry(map: TacticalMap): THREE.BufferGeometry | n
 }
 
 /**
- * Поверхность воды: квад над каждой клеткой воды и признак берега в вершине
- * (1 — вершина касается суши). Шейдер рисует по нему пену, а рябь — от
- * мировых координат и времени.
+ * Поверхность воды: квад над каждой клеткой, пена у суши и прозрачность
+ * по отмелям тактической карты. Глубина меняет тон под общей гладью.
  */
 export function createWaterSurfaceGeometry(map: TacticalMap): THREE.BufferGeometry | null {
-  const positions: number[] = [], shore: number[] = [], indices: number[] = []
+  const positions: number[] = [], shore: number[] = [], shallows: number[] = [], indices: number[] = []
+  const shallowZones = waterShallowsZones(map)
   let vertex = 0
-  const touchesLand = (cx: number, cy: number) => {
+  const coastAt = (cx: number, cy: number) => {
     // Угол (cx, cy) общий для четырёх клеток вокруг него.
+    let land = 0, shallow = 0, water = 0
     for (const [dx, dy] of [[-1, -1], [0, -1], [-1, 0], [0, 0]] as const) {
       const cell = cellAt(map, cx + dx, cy + dy)
-      if (cell?.revealed && cell.surface !== 'water') return 1
+      if (!cell?.revealed) continue
+      if (cell.surface !== 'water') land = 1
+      else {
+        water += 1
+        if (shallowZones.has(cell.zone)) shallow += 1
+      }
     }
-    return 0
+    return [land, water ? shallow / water : 0]
   }
   for (let y = 0; y < map.height; y += 1) for (let x = 0; x < map.width; x += 1) {
     if (!isWaterCell(map, x, y)) continue
@@ -488,7 +498,9 @@ export function createWaterSurfaceGeometry(map: TacticalMap): THREE.BufferGeomet
     const corners: Array<[number, number]> = [[x, y], [x, y + 1], [x + 1, y + 1], [x + 1, y]]
     for (const [cx, cy] of corners) {
       positions.push(cx, level, cy)
-      shore.push(touchesLand(cx, cy))
+      const [land, shallow] = coastAt(cx, cy)
+      shore.push(land)
+      shallows.push(shallow)
     }
     indices.push(vertex, vertex + 1, vertex + 2, vertex, vertex + 2, vertex + 3)
     vertex += 4
@@ -497,6 +509,7 @@ export function createWaterSurfaceGeometry(map: TacticalMap): THREE.BufferGeomet
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
   geometry.setAttribute('shore', new THREE.Float32BufferAttribute(shore, 1))
+  geometry.setAttribute('shallows', new THREE.Float32BufferAttribute(shallows, 1))
   geometry.setIndex(vertex > 65535 ? new THREE.Uint32BufferAttribute(indices, 1) : new THREE.Uint16BufferAttribute(indices, 1))
   geometry.computeVertexNormals()
   geometry.computeBoundingSphere()
@@ -514,10 +527,10 @@ export function createWaterMaterial(color = '#3c9a9a'): THREE.MeshStandardMateri
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uWaterTime = time
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float shore;\nvarying float vShore;\nvarying vec2 vWaterXZ;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvShore = shore;\nvWaterXZ = position.xz;')
+      .replace('#include <common>', '#include <common>\nattribute float shore;\nattribute float shallows;\nvarying float vShore;\nvarying float vShallows;\nvarying vec2 vWaterXZ;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvShore = shore;\nvShallows = shallows;\nvWaterXZ = position.xz;')
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uWaterTime;\nvarying float vShore;\nvarying vec2 vWaterXZ;')
+      .replace('#include <common>', '#include <common>\nuniform float uWaterTime;\nvarying float vShore;\nvarying float vShallows;\nvarying vec2 vWaterXZ;')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         {
           vec2 p = vWaterXZ * 2.1;
@@ -532,14 +545,15 @@ export function createWaterMaterial(color = '#3c9a9a'): THREE.MeshStandardMateri
           float wave = .5 + .5 * sin(vWaterXZ.x * 5.3 + vWaterXZ.y * 4.1 + uWaterTime * 1.6);
           foam *= .55 + .45 * wave;
           // У берега вода светлее и прозрачнее, к середине — глубже и плотнее.
-          float depth = 1. - vShore;
+          float depth = 1. - max(vShore, vShallows * .86);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.26, .54, .44), vShallows * .35);
           diffuseColor.rgb *= mix(1.18, .78, depth);
           diffuseColor.a = mix(.5, .78, depth);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.9, .97, .94), foam * .7);
           diffuseColor.a = mix(diffuseColor.a, .92, foam);
         }`)
   }
-  material.customProgramCacheKey = () => 'board3d-water-v1'
+  material.customProgramCacheKey = () => 'board3d-water-v2'
   return material as THREE.MeshStandardMaterial & { userData: { time: { value: number } } }
 }
 
@@ -823,6 +837,34 @@ export function landscapeRockModels(kit: LandscapeKit | null | undefined) {
  * `skipMasonry` — клетки-кладку рисуют стены стиля (`src/board3d-walls.ts`):
  * здесь остаётся только порода.
  */
+/**
+ * Рельеф скалы в 3D (образец — «убежище в горе»): кромка у пола выше и
+ * плотнее толщи, без ровного бордюра. `rim` — высота глыбы кромки (база и
+ * разброс), `spire` — доля клеток кромки с высоким зубцом, `core` — высота
+ * толщи (база и размах волны), `wavelength` — длина волны гряды в клетках.
+ * Открытая скала у самого края карты — не рамка: на `borderGap` её клеток
+ * вместо глыбы лежит плоская плита, остальные глыбы ниже (`borderScale`).
+ */
+export const ROCK_RELIEF_3D = { rim: [1.05, .6], spire: .3, core: [.78, .55], wavelength: 3.2, borderGap: .45, borderScale: .62 } as const
+
+function rockRidge(x: number, y: number) {
+  const gx = x / ROCK_RELIEF_3D.wavelength, gy = y / ROCK_RELIEF_3D.wavelength
+  const x0 = Math.floor(gx), y0 = Math.floor(gy)
+  const smooth = (t: number) => t * t * (3 - 2 * t)
+  const u = smooth(gx - x0), v = smooth(gy - y0)
+  return (cellNoise(x0, y0, 401) * (1 - u) + cellNoise(x0 + 1, y0, 401) * u) * (1 - v)
+    + (cellNoise(x0, y0 + 1, 401) * (1 - u) + cellNoise(x0 + 1, y0 + 1, 401) * u) * v
+}
+
+/** Открытая скала в крайнем ряду карты: на ней кольцо глыб читалось рамкой. */
+function isMapBorderRock(map: TacticalMap, x: number, y: number) {
+  if (x > 0 && y > 0 && x < map.width - 1 && y < map.height - 1) return false
+  const theme = String(map.theme ?? '').toLowerCase()
+  if (theme === 'cave' || theme === 'mine') return false
+  const cell = cellAt(map, x, y)
+  return map.zones.find((zone) => zone.id === cell?.zone)?.kind === 'exterior' || !cell?.zone
+}
+
 export function createRockClusters(map: TacticalMap, detail: LandscapeDetail, wallHeight = .68, kit: LandscapeKit | null = null, { skipMasonry = false }: { skipMasonry?: boolean } = {}): LandscapeInstances {
   const group = new THREE.Group()
   group.name = 'landscape-rocks'
@@ -893,17 +935,34 @@ export function createRockClusters(map: TacticalMap, detail: LandscapeDetail, wa
       }
       if (core) {
         // Толща: тёмное основание закрывает щели, сверху — крупная глыба шире
-        // клетки; соседние глыбы срастаются в сплошной массив.
+        // клетки; соседние глыбы срастаются в сплошной массив. Высота толщи
+        // идёт волной в несколько клеток (`ROCK_RELIEF_3D.ridge`): гряды и
+        // седловины вместо ровного поля глыб.
         block(x, y, level, .7, pick(42).clone().multiplyScalar(.42), .08)
         const model = pickLandscapeVariant(kitRocks.cliffs, cellNoise(x, y, 60))!
-        place(model, 61, 1.8 + cellNoise(x, y, 62) * .35, 1.02 + cellNoise(x, y, 63) * .25, .1, level - .1, .1)
+        const ridge = rockRidge(x, y)
+        place(model, 61, 1.8 + cellNoise(x, y, 62) * .35, ROCK_RELIEF_3D.core[0] + ridge * ROCK_RELIEF_3D.core[1] + cellNoise(x, y, 63) * .15, .1, level - .1, .1)
         continue
       }
-      // Кромка: глыба в клетку и больше, у основания — плита или камень
-      // поменьше, сверху — обломок. Детерминированно по шуму клетки.
+      // Кромка у пола выше и плотнее толщи: глыба в клетку и больше, у
+      // основания — плита или камень поменьше, сверху — обломок, местами —
+      // высокий зубец. Детерминированно по шуму клетки.
       const n = (salt: number) => cellNoise(x, y, salt)
-      place(pickLandscapeVariant(kitRocks.boulders, n(70))!, 71, 1.2 + n(72) * .3, .9 + n(73) * .4, .08, level - .06, .2)
-      if (perCell > 1) {
+      const border = isMapBorderRock(map, x, y)
+      if (border && n(74) < ROCK_RELIEF_3D.borderGap) {
+        // Прореженная клетка рамки: вместо глыбы — плоская плита вровень с
+        // травой. Под непроходимой клеткой нет пола, и пустая клетка
+        // открывала бы тёмную подложку.
+        const flat = kitRocks.slabs.length ? pickLandscapeVariant(kitRocks.slabs, n(86))! : pickLandscapeVariant(kitRocks.boulders, n(86))!
+        place(flat, 87, 1.15 + n(88) * .15, .16, .06, level - .08, .06)
+        continue
+      }
+      const lift = border ? ROCK_RELIEF_3D.borderScale : 1
+      place(pickLandscapeVariant(kitRocks.boulders, n(70))!, 71, (1.2 + n(72) * .3) * (border ? .8 : 1), (ROCK_RELIEF_3D.rim[0] + n(73) * ROCK_RELIEF_3D.rim[1]) * lift, .08, level - .06, .2)
+      if (!border && perCell > 1 && n(75) < ROCK_RELIEF_3D.spire) {
+        place(pickLandscapeVariant(kitRocks.boulders, n(76))!, 77, .62 + n(78) * .22, 1.5 + n(79) * .5, .22, level - .05, .12)
+      }
+      if (perCell > 1 && !border) {
         const slab = kitRocks.slabs.length && n(80) < .5
         const model = slab ? pickLandscapeVariant(kitRocks.slabs, n(81))! : pickLandscapeVariant(kitRocks.boulders, n(81))!
         place(model, 82, slab ? 1 + n(83) * .25 : .6 + n(83) * .2, slab ? .3 : .45 + n(84) * .2, .28, level - .03, .25)
@@ -1124,7 +1183,10 @@ function grassSurfaceSampler(geometry: THREE.BufferGeometry): GrassSurfaceSample
   }
 }
 
-export function createGrassTufts(map: TacticalMap, props: readonly TacticalProp[], detail: LandscapeDetail, style: GrassTuftStyle = 'tufts'): LandscapeInstances | null {
+/** Поле границы травы (`board3d-ground-blend`): травинки растут по нему, а не по клеткам. */
+export type GrassBlendField = { touched(x: number, y: number): boolean; grassAt(px: number, pz: number): number; liftAt?(px: number, pz: number): number }
+
+export function createGrassTufts(map: TacticalMap, props: readonly TacticalProp[], detail: LandscapeDetail, style: GrassTuftStyle = 'tufts', blend: GrassBlendField | null = null): LandscapeInstances | null {
   if (detail === 'minimal') return null
   const occupied = new Set<string>()
   for (const prop of props) {
@@ -1145,8 +1207,11 @@ export function createGrassTufts(map: TacticalMap, props: readonly TacticalProp[
   const grassY = (x: number, y: number) => terrainHeightAt(map, x, y)
     + (style === 'carpet' ? TILE_JITTER + .004 : tileLift(x, y) + .004)
   const place = (x: number, y: number, px: number, pz: number, scale: number, salt: number) => {
+    // Мягкая кромка: там, где на клетку травы зашла земля, травинок нет.
+    if (blend) { const share = blend.grassAt(px, pz); if (share >= 0 && share < .5) return }
     const n = (value: number) => cellNoise(x, y, salt + value)
-    object.position.set(px, grassY(x, y), pz)
+    // У подножия уступа травинка встаёт на откос, а не под него.
+    object.position.set(px, grassY(x, y) + (blend?.liftAt?.(px, pz) ?? 0), pz)
     object.rotation.set(0, n(3) * Math.PI * 2, 0)
     object.scale.set(scale, scale * (.85 + n(5) * .4), scale)
     object.updateMatrix()
@@ -1195,12 +1260,24 @@ export function createGrassTufts(map: TacticalMap, props: readonly TacticalProp[
       const count = 2 + Math.floor(cellNoise(x, y, 95) * 3)
       for (let index = 0; index < count; index += 1) {
         const n = (salt: number) => cellNoise(x, y, 100 + index * 11 + salt)
-        object.position.set(x + .15 + n(1) * .7, grassY(x, y) + n(2) * .04, y + .15 + n(3) * .7)
+        const fx = x + .15 + n(1) * .7, fz = y + .15 + n(3) * .7
+        object.position.set(fx, grassY(x, y) + n(2) * .04 + (blend?.liftAt?.(fx, fz) ?? 0), fz)
         object.rotation.set((n(4) - .5) * .4, n(5) * Math.PI * 2, (n(6) - .5) * .4)
         object.scale.setScalar(.8 + n(7) * .5)
         object.updateMatrix()
         flowers.push({ matrix: object.matrix.clone(), color })
       }
+    }
+  }
+  // Язык травы на соседнем покрытии: ковёр продолжается до мягкой кромки.
+  if (blend) for (let y = 0; y < map.height; y += 1) for (let x = 0; x < map.width; x += 1) {
+    if (lawn(x, y) || occupied.has(`${x},${y}`) || !blend.touched(x, y)) continue
+    const side = style === 'carpet' ? (detail === 'full' ? 4 : 3) : 2
+    for (let row = 0; row < side; row += 1) for (let column = 0; column < side; column += 1) {
+      const index = row * side + column
+      const n = (salt: number) => cellNoise(x, y, 500 + salt + index * 13)
+      const px = x + (column + .15 + n(1) * .7) / side, pz = y + (row + .15 + n(2) * .7) / side
+      if (blend.grassAt(px, pz) > .58) place(x, y, px, pz, .46 + n(4) * .28, 500 + index * 13)
     }
   }
   if (!tufts.length) return null
@@ -1241,7 +1318,8 @@ export function createGrassTufts(map: TacticalMap, props: readonly TacticalProp[
     const matrix = new THREE.Matrix4()
     for (let index = 0; index < mesh.count; index++) {
       mesh.getMatrixAt(index, matrix)
-      matrix.elements[13] = sample(matrix.elements[12], matrix.elements[14], matrix.elements[13])
+      const slope = blend?.liftAt?.(matrix.elements[12], matrix.elements[14]) ?? 0
+      matrix.elements[13] = sample(matrix.elements[12], matrix.elements[14], matrix.elements[13] - slope) + slope
       mesh.setMatrixAt(index, matrix)
     }
     mesh.instanceMatrix.needsUpdate = true
@@ -1424,8 +1502,10 @@ export function createWaterPlants(map: TacticalMap, detail: LandscapeDetail, kit
     instances.push({ model, matrix: object.matrix.clone(), color: null, tone: null })
   }
   const lilyChance = detail === 'full' ? .32 : .2
+  const shallowZones = waterShallowsZones(map)
   for (let y = 0; y < map.height; y += 1) for (let x = 0; x < map.width; x += 1) {
-    if (!isWaterCell(map, x, y)) continue
+    const cell = cellAt(map, x, y)
+    if (!cell?.revealed || cell.surface !== 'water' || cell.passable || (shallowZones.size > 0 && !shallowZones.has(cell.zone))) continue
     const n = (salt: number) => cellNoise(x, y, salt)
     const level = terrainHeightAt(map, x, y)
     // Берег — ближайшая сторона суши: тростник растёт у неё, из дна.

@@ -8,6 +8,7 @@ import { buildOathCircle } from './board3d-oath-circle'
 import { propDrawingFor, propVisualLayout, resolvePropAssetId, stampFit, PROP_DECAL_ALPHA, PROP_FOOTPRINT_FILL, type BoardPalette } from './board-render'
 import { detailPropAlias } from './detail-props'
 import type { TacticalProp } from './types'
+import { paintScorchBlot, scorchPropReach, scorchPropSeed, SCORCH_PROP_ASSET } from './terrain-marks'
 import { frontFacingEntry, propModelFit, propModelFloorFit, propModelFor, propModelTreeStretch, propModelVerticalStretch } from './prop-model-catalog'
 import type { PropModelAssets } from './prop-model-assets'
 import type { SeeThrough } from './board3d-see-through'
@@ -870,6 +871,47 @@ function buildStoryFresco(resources: Resources, parent: THREE.Group, layout: Lay
   }
 }
 
+const SCORCH_PATCH_VARIANTS = 4
+const SCORCH_PATCH_SPAN = 2.6
+
+/**
+ * Гарь на полу: мягкое пятно сажи тем же рисунком, что на 2D-доске
+ * (`paintScorchBlot`). Четыре рисунка на библиотеку; пятно не пишет глубину и
+ * лежит на полу, как штамп ковра. Без холста (тесты в Node) возвращает false.
+ */
+function buildScorchPatch(resources: Resources, parent: THREE.Group, prop: TacticalProp) {
+  if (typeof document === 'undefined') return false
+  const seed = scorchPropSeed(prop.x, prop.y)
+  const variant = Math.min(SCORCH_PATCH_VARIANTS - 1, Math.floor(seed * SCORCH_PATCH_VARIANTS))
+  const key = `scorch-patch:${variant}`
+  let materialValue = resources.materialPool.get(key)
+  if (!materialValue) {
+    const canvas = document.createElement('canvas')
+    canvas.width = 256
+    canvas.height = 256
+    const context = canvas.getContext('2d')
+    if (!context) return false
+    context.translate(128, 128)
+    // Два слоя: под тёплым светом сцены один слой сажи почти не читается.
+    paintScorchBlot(context as never, 256 / SCORCH_PATCH_SPAN, (variant + .37) / SCORCH_PATCH_VARIANTS, 1)
+    paintScorchBlot(context as never, 256 / SCORCH_PATCH_SPAN, (variant + .81) / SCORCH_PATCH_VARIANTS, .7)
+    const texture = new THREE.CanvasTexture(canvas)
+    texture.colorSpace = THREE.SRGBColorSpace
+    resources.textures.add(texture)
+    materialValue = new THREE.MeshStandardMaterial({
+      map: texture, transparent: true, depthWrite: false, roughness: 1, metalness: 0,
+      polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4,
+    })
+    resources.materialPool.set(key, materialValue)
+    resources.materials.add(materialValue)
+  }
+  const span = SCORCH_PATCH_SPAN * scorchPropReach(prop.scale)
+  const patch = flat(resources, parent, 'scorch-patch', materialValue, span, span, 0.02)
+  patch.castShadow = false
+  patch.renderOrder = 1
+  return true
+}
+
 function storyPropKind(propId: string) {
   return STORY_PROP_KINDS[propId]
 }
@@ -1263,6 +1305,10 @@ export function createEnvironmentModels(palette: BoardPalette, assets?: PropMode
         if (campfireStoneWithFlame) {
           group.userData.lightHeight = LIGHT_HEIGHTS.campfire
         }
+      } else if (prop.assetId === SCORCH_PROP_ASSET && buildScorchPatch(owned, group, prop)) {
+        // Масштаб пятна уже в его размахе: группа предмета не растягивается.
+        group.scale.setScalar(1)
+        group.userData.modelSource = 'scorch-patch'
       } else if (stamp) {
         buildFloorStamp(owned, group, layout, canonical, stamp)
         group.userData.modelSource = 'stamp'

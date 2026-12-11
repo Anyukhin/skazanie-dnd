@@ -4,7 +4,7 @@
 //! идёт переход: второй этаж стоит ровно на контуре первого (interior-зоны или,
 //! после круга через старые клетки, помещение вокруг лестницы), подвал — на
 //! сжатом контуре, пещерный ярус — та же органическая пещера с прибытием в
-//! основной полости (соседние сиды вместо правки геометрии). Всё
+//! основной полости (подбор сида и размера без правки геометрии). Всё
 //! детерминировано от сида: тот же вход даёт байт в байт ту же сериализованную
 //! карту.
 //!
@@ -18,9 +18,11 @@ use serde_json::{json, Map, Value};
 use sk_buildings::building_generator::{edges_around, open_doorway, open_window, plan_rooms, EdgesAroundOptions, Rect};
 use sk_core::indexmap::IndexSet;
 use sk_core::{hash, js, text};
+use sk_map_core::map_quality::audit_tactical_map;
 use sk_map_core::room_floors::{apply_room_floors, RoomFloorsOptions};
 use sk_map_core::thin_walls::{thin_walls, ThinWallsOptions};
-use sk_props::prop_placement::{place_props, ZonePlacementPlan};
+use sk_props::place_states::party_reach;
+use sk_props::prop_placement::{ensure_prop_access, place_props, ZonePlacementPlan};
 use sk_tactical::tactical_map::{
     self as tm, CellPatch, EdgeKind, EdgePatch, Overlays, RoomLabel, TacticalMap, TacticalMapOptions, ValidationIssue, FLOOR_VARIANTS,
     MAX_LEVEL_OFFSET,
@@ -904,19 +906,37 @@ fn rectangle_around(base: &TacticalMap, arrival: Cell) -> Outline {
     outline
 }
 
-/// Пещерный ярус: прибытие обязано лечь в основную полость; нарушение
-/// чинится соседним сидом, а не правкой геометрии.
+/// Аудит от входа допускает небольшие карманы. Проверяем отдельно, что
+/// после расстановки предметов лестница не оказалась в одном из них.
+fn cave_connected(map: &TacticalMap, arrival: Cell) -> bool {
+    party_reach(map).contains(&arrival) && !audit_tactical_map(map).problems.iter().any(|problem| problem.code == "UNREACHABLE_FLOOR")
+}
+
+/// Сначала прежние шесть сидов на размере исходной карты. Если лестница
+/// осталась в породе, пробуем те же сиды ещё на одном размере. У органической
+/// пещеры устье слева и главный зал на 2/3 ширины лежат около середины высоты.
+/// Подводим их к лестнице, сохраняя её координаты. Пределы задаёт сама пещера.
+fn cave_attempts(shared: &Shared<'_>) -> impl Iterator<Item = (i64, i64, usize)> {
+    let (x, y) = shared.arrival;
+    let base = (shared.base.width, shared.base.height);
+    let width = if x <= base.0 / 4 { base.0 } else { x * 3 / 2 + 1 };
+    let fallback = (width, 2 * y + 1);
+    std::iter::once(base)
+        .chain((fallback != base).then_some(fallback))
+        .flat_map(|(width, height)| (0..CAVE_SEED_ATTEMPTS).map(move |attempt| (width, height, attempt)))
+}
+
 fn build_cave_level(shared: &Shared<'_>) -> Result<LevelGenerationResult> {
     let Some(definition) = SCENE_THEMES.iter().find(|candidate| candidate.id == "cave") else {
         return Ok(shared.refuse("LEVEL_THEME_MISSING", "Тема пещеры не объявлена в каталоге".into()));
     };
     let arrival = shared.arrival;
     let going_up = shared.index > shared.from_level;
-    for attempt in 0..CAVE_SEED_ATTEMPTS {
+    for (width, height, attempt) in cave_attempts(shared) {
         let attempt_seed = if attempt == 0 { shared.seed.clone() } else { format!("{}#{attempt}", shared.seed) };
         let mut map = layout_organic_cave(
             definition.json(),
-            &LayoutOptions { seed: &attempt_seed, width: shared.base.width as f64, height: shared.base.height as f64, location_id: shared.location_id },
+            &LayoutOptions { seed: &attempt_seed, width: width as f64, height: height as f64, location_id: shared.location_id },
         )?;
         // Этаж проставляется до расстановки перехода: `addProp` сверяет `toLevel` с ним.
         map.level_index = shared.index;
@@ -961,6 +981,12 @@ fn build_cave_level(shared: &Shared<'_>) -> Result<LevelGenerationResult> {
             .collect();
         let max_props = max_props_of(&map)?;
         place_props(&mut map, &format!("{attempt_seed}:props"), &zone_plans(&plans), max_props)?;
+        if !cave_connected(&map, arrival) {
+            ensure_prop_access(&mut map);
+            if !cave_connected(&map, arrival) {
+                continue;
+            }
+        }
         if level_invariant_errors(&map, arrival).is_empty() {
             let warnings = if attempt > 0 { vec![format!("LEVEL_SEED_RETRIED: {attempt}")] } else { Vec::new() };
             return Ok(shared.success(map, transition_prop_id, warnings));

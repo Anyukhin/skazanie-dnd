@@ -31,6 +31,7 @@ import {
   writeRoom,
 } from './kit/index.mjs'
 import { DICE_ENV, FAULTS_ENV, createDicePicker, parseDiceSpec, parseFaultsSpec } from './kit/hooks-format.mjs'
+import { CONTRACT_CONCURRENCY_ENV, SUITE_CONCURRENCY_ENV, contractConcurrency, suiteConcurrency } from './kit/concurrency.mjs'
 import { contractFiles } from './kit/run-contract.mjs'
 import { runnerTimeout } from './shared-runner-timeout.mjs'
 
@@ -202,6 +203,23 @@ test('контрактный список: пути test/*.test.mjs, комме�
   assert.throws(() => contractFiles('test/kit/http.mjs'), /ожидается/u)
   assert.throws(() => contractFiles('test/a.test.mjs\ntest/a.test.mjs'), /дважды/u)
   if (!process.env.SKAZANIE_SERVER_IMPL) assert.equal(serverImpl(), 'rust')
+})
+
+test('число потоков раннеров: от ядер, в границах, явное значение — из окружения и только целое', () => {
+  // Четыре ядра раннера CI дают прежние числа: контракт — 2, корпус — 4.
+  assert.equal(contractConcurrency({ cores: 4, source: {} }), 2)
+  assert.equal(suiteConcurrency({ cores: 4, source: {} }), 4)
+  assert.equal(contractConcurrency({ cores: 1, source: {} }), 2)
+  assert.equal(contractConcurrency({ cores: 16, source: {} }), 5)
+  assert.equal(contractConcurrency({ cores: 64, source: {} }), 6)
+  assert.equal(suiteConcurrency({ cores: 16, source: {} }), 4)
+  assert.equal(suiteConcurrency({ cores: 24, source: {} }), 6)
+  assert.equal(suiteConcurrency({ cores: 64, source: {} }), 8)
+  assert.equal(contractConcurrency({ cores: 16, source: { [CONTRACT_CONCURRENCY_ENV]: '3' } }), 3)
+  assert.equal(suiteConcurrency({ cores: 2, source: { [SUITE_CONCURRENCY_ENV]: ' 12 ' } }), 12)
+  for (const bad of ['0', '-1', '2.5', 'много', '33']) {
+    assert.throws(() => contractConcurrency({ cores: 8, source: { [CONTRACT_CONCURRENCY_ENV]: bad } }), /ожидается целое/u, bad)
+  }
 })
 
 test('HTTP: кости и сбои данными доходят до сервера, журнал читается и портится через набор', { timeout: runnerTimeout(60_000) }, async (t) => {

@@ -138,6 +138,91 @@ function drawScorch(context: BoardContext2D, cell: TerrainMarkCell, size: number
   }
 }
 
+/** Предмет карты «гарь»: пол, обугленный пожаром (`place_states` сервера). */
+export const SCORCH_PROP_ASSET = 'scorch_mark'
+
+/** Зерно пятна гари по месту предмета: рисунок не дрожит между кадрами. */
+export function scorchPropSeed(x: number, y: number) {
+  return terrainNoise(x * 31.7 + y * 17.3 + 5.1)
+}
+
+/** Во сколько раз пятно гари шире клетки при таком масштабе предмета. */
+export function scorchPropReach(scale: number) {
+  return .55 + .3 * Math.max(.5, Math.min(2, Number.isFinite(scale) ? scale : 1))
+}
+
+/**
+ * Пятно гари вокруг начала координат: та же сажа и пепел, что у следа
+ * заклинания, без жара. Штамп из атласа на каждой клетке читался наклейкой по
+ * сетке; мягкие пятна соседних клеток сливаются в сплошную подпалину.
+ */
+export function paintScorchBlot(context: BoardContext2D, size: number, seed: number, reach = 1) {
+  context.fillStyle = '#17110c'
+  for (const blot of blots(seed, 5, .8 * reach, .6 * reach, .5)) softDisc(context, blot.dx * size, blot.dy * size, blot.radius * size, blot.alpha)
+  context.fillStyle = '#8f8676'
+  for (let index = 0; index < 4; index += 1) {
+    context.globalAlpha = .34
+    disc(context, (terrainNoise(seed * 71 + index) - .5) * size * .8 * reach, (terrainNoise(seed * 43 + index * 2.3) - .5) * size * .8 * reach, size * .022)
+  }
+  context.globalAlpha = 1
+}
+
+/**
+ * Россыпь камней на полу: осыпь, галька, речные камни. Штамп набора лёг бы
+ * светлой плашкой в клетку; здесь, как у гари, — мягкое пятно пыли и камешки
+ * с тенью к юго-востоку, гуще к середине, реже к краю. Края у пятна нет.
+ */
+export const STONE_SCATTER_PROPS: Readonly<Record<string, { count: number; size: number; angular: boolean; dust: number }>> = {
+  scree: { count: 15, size: .085, angular: true, dust: .26 },
+  pebbles: { count: 20, size: .05, angular: false, dust: .16 },
+  river_rocks: { count: 9, size: .095, angular: false, dust: .12 },
+}
+
+export function paintStoneScatter(context: BoardContext2D, size: number, seed: number, reach: number, assetId: string) {
+  const kind = STONE_SCATTER_PROPS[assetId] ?? STONE_SCATTER_PROPS.pebbles
+  context.fillStyle = '#2a241c'
+  for (const blot of blots(seed, 4, .7 * reach, .5 * reach, kind.dust)) softDisc(context, blot.dx * size, blot.dy * size, blot.radius * size, blot.alpha)
+  const stones = Array.from({ length: kind.count }, (_, index) => {
+    // Радиус по корню из шума — ровная плотность; степень выше — гуще к середине.
+    const along = Math.pow(terrainNoise(seed * 83 + index * 2.7), .8) * .46 * reach
+    const angle = terrainNoise(seed * 61 + index * 4.3) * Math.PI * 2
+    return {
+      x: Math.cos(angle) * along * size, y: Math.sin(angle) * along * size,
+      radius: size * kind.size * (.55 + .8 * terrainNoise(seed * 17 + index * 1.9)),
+      tone: terrainNoise(seed * 29 + index * 3.7), turn: terrainNoise(seed * 41 + index) * Math.PI,
+    }
+  })
+  const stone = (x: number, y: number, radius: number, turn: number) => {
+    // Осыпь — сколы в пять углов, галька — обкатанный овал.
+    const corners = kind.angular ? 5 : 9
+    const jitter = kind.angular ? .38 : .1
+    context.beginPath()
+    for (let corner = 0; corner < corners; corner += 1) {
+      const angle = turn + (corner / corners) * Math.PI * 2
+      const r = radius * (1 - jitter * .6 + jitter * terrainNoise(x * 3.1 + y * 5.7 + corner))
+      if (corner) context.lineTo(x + Math.cos(angle) * r, y + Math.sin(angle) * r * .78)
+      else context.moveTo(x + Math.cos(angle) * r, y + Math.sin(angle) * r * .78)
+    }
+    context.closePath()
+    context.fill()
+  }
+  // Тень камешка — к юго-востоку, как у всех предметов доски.
+  context.fillStyle = '#120e0a'
+  context.globalAlpha = .58
+  for (const item of stones) stone(item.x + item.radius * .3, item.y + item.radius * .35, item.radius, item.turn)
+  for (const item of stones) {
+    context.globalAlpha = .92
+    const grey = Math.round(68 + item.tone * 52)
+    context.fillStyle = `rgb(${grey},${Math.round(grey * .95)},${Math.round(grey * .86)})`
+    stone(item.x, item.y, item.radius, item.turn)
+    // Блик с северо-запада.
+    context.globalAlpha = .3
+    context.fillStyle = '#e8e0cf'
+    stone(item.x - item.radius * .22, item.y - item.radius * .24, item.radius * .42, item.turn)
+  }
+  context.globalAlpha = 1
+}
+
 function drawFrost(context: BoardContext2D, cell: TerrainMarkCell, size: number) {
   const cx = (cell.x + .5) * size, cy = (cell.y + .5) * size
   context.fillStyle = '#dff4ff'

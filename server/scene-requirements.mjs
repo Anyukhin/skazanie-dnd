@@ -99,6 +99,22 @@ export const SCENE_REQUIREMENT_KINDS = Object.freeze([
   // только якорем модели.
   { id: 'mooring', label: 'причал', pattern: /(?:причал|пирс)(?:а|у|ом|е|ы|ов|ам|ами|ах)?(?!\p{L})|пристан(?:ь|и|ью|ей|ям|ями|ях)(?!\p{L})|кнехт\p{L}*|швартов\p{L}*\s+тумб\p{L}*/u, assets: ['mooring_post'] },
   { id: 'rowboat', label: 'лодка', pattern: /(?:лодк|баркас|шлюпк|ялик|плоскодонк)\p{L}*|чел(?:н|ён|ен)(?:а|у|ом|е|ы|ов)?(?!\p{L})/u, assets: ['rowboat', 'punt'], fromText: false },
+  // Те же предметы, что в Rust, чтобы предпросмотр по описанию проверял карту игры.
+  { id: 'broken_obelisk', label: 'сломанный обелиск', pattern: /(?:сломанн|расколот|надломленн)\p{L}*\s+(?:путев\p{L}*\s+)?обелиск(?:а|у|ом|е|и|ов|ам|ами|ах)?(?!\p{L})/u, assets: ['broken_obelisk'] },
+  { id: 'reliquary', label: 'реликварий', pattern: /реликвари(?:й|я|ю|ем|и|ев|ям|ями|ях)(?!\p{L})/u, assets: ['reliquary'] },
+  { id: 'millstone', label: 'жернов', pattern: /ж[её]рнов(?:а|у|ом|е|ов|ам|ами|ах)?(?!\p{L})/u, assets: ['millstone'] },
+  { id: 'cradle', label: 'колыбель', pattern: /колыбел(?:ь|и|ью|ей|ям|ями|ях)(?!\p{L})/u, assets: ['cradle'] },
+  { id: 'telescope', label: 'телескоп', pattern: /телескоп(?:а|у|ом|е|ы|ов|ам|ами|ах)?(?!\p{L})/u, assets: ['telescope'] },
+  { id: 'training_dummy', label: 'учебный манекен', pattern: /(?:учебн|тренировочн)\p{L}*\s+манекен(?:а|у|ом|е|ы|ов|ам|ами|ах)?(?!\p{L})/u, assets: ['training_dummy'] },
+  { id: 'scales_table', label: 'торговые весы', pattern: /торгов\p{L}*\s+вес(?:ы|ов|ам|ами|ах)(?!\p{L})/u, assets: ['scales_table'] },
+  { id: 'font_basin', label: 'купель', pattern: /купел(?:ь|и|ью|ей|ям|ями|ях)(?!\p{L})/u, assets: ['font_basin'] },
+  { id: 'mine_cart', label: 'вагонетка', pattern: /вагонет(?:к(?:а|и|е|у|ой|ам|ами|ах)|ок)(?!\p{L})/u, assets: ['mine_cart'] },
+  { id: 'dock_crane', label: 'портовый кран', pattern: /(?:портов|причальн)\p{L}*\s+кран(?:а|у|ом|е|ы|ов|ам|ами|ах)?(?!\p{L})/u, assets: ['dock_crane'] },
+  { id: 'swamp_totem', label: 'болотный тотем', pattern: /болотн\p{L}*\s+тотем(?:а|у|ом|е|ы|ов|ам|ами|ах)?(?!\p{L})/u, assets: ['swamp_totem'] },
+  { id: 'nomad_tent', label: 'шатёр кочевников', pattern: /шат(?:ёр|ер|ра|ру|ром|ре|ры|ров|рам|рами|рах)\s+кочевников(?!\p{L})/u, assets: ['nomad_tent'] },
+  { id: 'incense_burner', label: 'курильница', pattern: /курильниц(?:а|ы|е|у|ей|ам|ами|ах)?(?!\p{L})/u, assets: ['incense_burner'] },
+  { id: 'fountain', label: 'фонтан', pattern: /фонтан(?:а|у|ом|е|ы|ов|ам|ами|ах)?(?!\p{L})/u, assets: ['fountain'] },
+  { id: 'sarcophagus', label: 'саркофаг', pattern: /саркофаг(?:а|у|ом|е|и|ов|ам|ами|ах)?(?!\p{L})/u, assets: ['sarcophagus'] },
 ])
 
 /**

@@ -351,7 +351,7 @@ pub fn create_scene_transition_with(input: &Value, state: &Value, library: Optio
         )?),
     };
     if let SceneMap::Live(map) = &mut tactical {
-        if !map_theme.is_empty() {
+        if !map_theme.is_empty() && map.theme != "ruins" {
             map.theme = map_theme.clone();
         }
     }

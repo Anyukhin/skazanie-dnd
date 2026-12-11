@@ -1503,6 +1503,17 @@ fn memory_focus_reminder(focus: Option<&Value>, variant: usize) -> String {
             .clone(),
         "interaction" => {
             let cue = text::replace_first(re!(r"[.!?]+$", "u"), &cue, "");
+            // Реплика уже начинается с имени говорящего («Король Арес отвечает
+            // не сразу: «…»»): второй раз имя и кавычки не ставятся.
+            if !label.is_empty() && cue.starts_with(&label) {
+                return [
+                    format!("Прежние слова звучат снова. {cue}"),
+                    format!("Из прошлой беседы помнится: {cue}"),
+                    format!("Ещё раньше было сказано: {cue}"),
+                    format!("В памяти остался прежний ответ. {cue}"),
+                ][variant % 4]
+                    .clone();
+            }
             [
                 format!("Прежние слова звучат снова — {label}: «{cue}»"),
                 format!("Из прошлой беседы помнится — {label}: «{cue}»"),
@@ -2589,7 +2600,16 @@ fn living_framing(brief: &Value, variant: usize, recent: &[String]) -> Framing {
     let mood = whole_clause(&st(prop(scene, "mood"), 400), 90);
     let names: Vec<String> = arr(prop(story, "present_npcs")).iter().map(|npc| st(prop(Some(npc), "name"), 60)).filter(|name| !name.is_empty()).take(2).collect();
     let mut opening = Vec::new();
-    if !location.is_empty() && !living_narration::recently_said(recent, &location) {
+    let slot = ["sound", "light", "smell", "touch"][variant % 4];
+    let sensory = js::s(prop(Some(&anchors), slot));
+    let sensory_fresh = !sensory.is_empty() && !living_narration::recently_said(recent, &sensory);
+    // Название места одним словом («Штормберг.») — протокол, а не речь: без
+    // настроения сцены оно берёт к себе примету («Штормберг: короткое эхо шагов.»).
+    let location_fresh = !location.is_empty() && !living_narration::recently_said(recent, &location);
+    let joined = location_fresh && mood.is_empty() && sensory_fresh;
+    if joined {
+        opening.push(narration_sentence(&format!("{location}: {sensory}")));
+    } else if location_fresh {
         let mood_is_sentence = text::test(re!(r"^[А-ЯЁ]", "u"), &mood) || text::test(re!(r"[.!?…]$", "u"), &mood);
         let described = if mood.is_empty() {
             narration_sentence(&location)
@@ -2598,11 +2618,9 @@ fn living_framing(brief: &Value, variant: usize, recent: &[String]) -> Framing {
         } else {
             narration_sentence(&format!("{location}, {mood}"))
         };
-        opening.push(if variant % 2 == 0 { described } else { narration_sentence(&location) });
+        opening.push(described);
     }
-    let slot = ["sound", "light", "smell", "touch"][variant % 4];
-    let sensory = js::s(prop(Some(&anchors), slot));
-    if !sensory.is_empty() && !living_narration::recently_said(recent, &sensory) {
+    if sensory_fresh && !joined {
         let mut chars = sensory.chars();
         let first: String = chars.next().map(|ch| ch.to_uppercase().collect()).unwrap_or_default();
         opening.push(narration_sentence(&format!("{first}{}", chars.as_str())));

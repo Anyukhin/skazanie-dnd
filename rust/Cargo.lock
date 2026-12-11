@@ -1768,6 +1768,7 @@ dependencies = [
  "sk-items-life",
  "sk-map-core",
  "sk-memory",
+ "sk-props",
  "sk-scenario",
  "sk-scene-base",
  "sk-settlements",
@@ -1806,6 +1807,7 @@ dependencies = [
  "sk-economy",
  "sk-geometry",
  "sk-map-core",
+ "sk-props",
  "sk-scene-base",
  "sk-society",
  "sk-tactical",
@@ -2028,6 +2030,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sk-core",
+ "sk-map-core",
  "sk-scene-base",
  "sk-tactical",
 ]
@@ -2113,6 +2116,7 @@ name = "sk-server"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "flate2",
  "futures-util",
  "hyper",
  "hyper-util",
@@ -2144,6 +2148,7 @@ dependencies = [
  "sk-npc-world",
  "sk-orchestrator",
  "sk-projection",
+ "sk-props",
  "sk-rulepack",
  "sk-rules",
  "sk-ruleset",

@@ -39,6 +39,7 @@ use sk_agents::lore_author::LoreAuthor;
 use sk_agents::nearest_check::{inquiry_goal, inquiry_nothing_text, inquiry_question, nearest_check_reading, plain_answer_for, refine_pattern_reading, unanswered_inquiry_detail, PlainAnswerContext};
 use sk_agents::narrator::{Narrator, RenderOptions};
 use sk_agents::player_request_router::unknown_destination_reply;
+use crate::request_reading::{read_nothing_left, scene_words, SceneReading};
 use sk_agents::travel_phrases::onward_answer;
 use sk_attention::improvised_effects::{plan_improvised_effect, resolve_action_cost, scene_prop_intent_for, ImprovisedEffectRequest};
 use sk_attention::attention_heard::scenario_omen_commands;
@@ -73,7 +74,7 @@ use sk_store::executor::Journal;
 use sk_store::{CommitRequest, CommitResult, EventStore, LoadOptions, Loaded, StoreError, StoreResult};
 use sk_story::campaign_loop_policy::{assemble_social_npc, authorize_director_step, completed_downtime, director_progress_fingerprint, next_world_map_destination, pacing_for_director_intent, plan_server_travel};
 use sk_story::intent_parser::classify_free_action_kind;
-use sk_tactical::scene_interactions::{nearest_scene_object_command_with_scenario, scene_interaction_narration};
+use sk_tactical::scene_interactions::{nearest_scene_object_command_with_scenario, scene_interaction_narration, scene_object_operation_from_text};
 use sk_tactics::party_tactics::{plan_hero_reaction, plan_hero_turn};
 use sk_turns::npc_turn_scheduler::plan_npc_turn;
 use sk_world_story::autonomous_campaign::{normalize_director_intent, server_reputation_delta, DirectorIntentError, SCENE_RESOLUTION_EVENT_SCHEMA_VERSION};
@@ -573,7 +574,7 @@ fn answer_only(mut reply: Value) -> Value {
     reply
 }
 
-fn hero_name_for_text(state: &Value, actor_id: &str) -> String {
+pub(crate) fn hero_name_for_text(state: &Value, actor_id: &str) -> String {
     let hero = list(get(Some(state), "players")).iter().find(|entry| js::string(get(Some(entry), "id")) == actor_id);
     let name = clean(or(get(hero, "character"), get(hero, "name")), 80);
     if name.is_empty() {
@@ -1186,6 +1187,9 @@ pub struct AutonomousCampaignOrchestrator {
     pub now: Arc<dyn Fn() -> i64>,
     /// Подсказки маршрута (`routeHints`): ключ — `campaignId\0idempotencyKey`.
     route_hints: Mutex<IndexMap<String, Value>>,
+    /// Заявка без цели получает ответ ведущего (описание места, принятый жест),
+    /// а не встречный вопрос. Включает сервер; без включения — прежний текст JS.
+    living_scene: bool,
 }
 
 /// Параметры `handleUnknownAction`.
@@ -1223,7 +1227,7 @@ impl UnknownAction {
 impl AutonomousCampaignOrchestrator {
     /// `new AutonomousCampaignOrchestrator({ eventStore, rulesEngine })`.
     pub fn new(event_store: Arc<dyn OrchestratorJournal>, rules_engine: Arc<dyn OrchestratorRules>) -> Self {
-        Self { event_store, rules_engine, narrator: None, action_adjudicator: None, lore_author: None, roll_registry: None, now: Arc::new(clock::now_ms), route_hints: Mutex::new(IndexMap::new()) }
+        Self { event_store, rules_engine, narrator: None, action_adjudicator: None, lore_author: None, roll_registry: None, now: Arc::new(clock::now_ms), route_hints: Mutex::new(IndexMap::new()), living_scene: false }
     }
 
     pub fn with_narrator(mut self, narrator: Arc<dyn EpilogueNarrator>) -> Self {
@@ -1248,6 +1252,12 @@ impl AutonomousCampaignOrchestrator {
 
     pub fn with_now(mut self, now: Arc<dyn Fn() -> i64>) -> Self {
         self.now = now;
+        self
+    }
+
+    /// Живой ответ на заявку без цели (`sk_agents::scene_answers`).
+    pub fn with_living_scene(mut self) -> Self {
+        self.living_scene = true;
         self
     }
 
@@ -2009,6 +2019,17 @@ impl AutonomousCampaignOrchestrator {
     /// маршрут не повторяет.
     fn routed_free_action(&self, loaded: &Loaded, actor_id: &str, action: &str, reading: &Value, idempotency_key: &str, campaign_id: &str) -> Option<Value> {
         let route = js::string(nullish(get(Some(reading), "route"), None).or(Some(&str_value("check"))));
+        // Вопрос о своих вещах — из листа героя, каким бы маршрутом его ни
+        // прочла модель (живая речь сервера, Rust-only).
+        if self.living_scene && !js::truthy(at(Some(&loaded.state), &["mechanics", "combat", "active"])) {
+            if let Some(narration) = SceneReading::of(&loaded.state, actor_id, action, loaded.state_version).belongings() {
+                return Some(answer_only(json!({
+                    "turn_consumed": false, "admin_commands": 0, "state": loaded.state, "state_version": loaded.state_version,
+                    "events": [], "commands": [], "rolls": [], "duplicate": false, "route_hint": { "route": route },
+                    "kind": "clarification", "narration": narration,
+                })));
+            }
+        }
         if route == "check" || text::test(re!(r"Уточнение игрока:", "u"), action) {
             return None;
         }
@@ -2036,6 +2057,13 @@ impl AutonomousCampaignOrchestrator {
             let narration = if name.is_empty() { "Это разговор — назовите, к кому обращается герой, и скажите прямо: «Имя, …».".to_string() } else { format!("Это разговор — скажите прямо, от лица героя: «{name}, …», и вам ответят.") };
             let npc_hint = if name.is_empty() { String::new() } else { js::string(get(npc, "id")) };
             return Some(js::spread(&unchanged, json!({ "kind": "clarification", "route_hint": { "route": route, "npc_hint": npc_hint }, "narration": narration })));
+        }
+        // Живая речь сервера: вместо «не совсем понял» — кто и что есть в
+        // сцене. Вопрос о своих вещах отвечен выше, до маршрута.
+        if self.living_scene && !in_combat {
+            if let Some(narration) = SceneReading::of(&loaded.state, actor_id, action, loaded.state_version).unclear() {
+                return Some(js::spread(&unchanged, json!({ "kind": "clarification", "narration": narration })));
+            }
         }
         let narration = format!(
             "Не совсем понял, что делает {}. Опишите действие: что, с чем или с кем и чего хотите добиться. Если это вопрос ко мне или реплика для отряда — так и скажите.",
@@ -2403,6 +2431,18 @@ impl AutonomousCampaignOrchestrator {
                 .cloned().collect();
             nearest_scene_object_command_with_scenario(Some(&Value::Array(ordinary)), Some(&position), Some(&action_value), Some(&scenario_clues))
         });
+        // Осмотр без названного предмета каталога брал ближайшую мебель: на
+        // «проверяю донесение на подделку» отвечала косая опора стола. Если
+        // заявка называет свою вещь, а выбранный предмет — не авторская улика,
+        // её читает судья, а не обстановка (живая речь сервера, Rust-only).
+        let named_scene_object = named_scene_object.filter(|command| {
+            let foreign = self.living_scene
+                && authored_scene_object.is_none()
+                && !scenario_clues.as_object().is_some_and(|clues| clues.contains_key(&js::s(command.get("prop_id"))))
+                && scene_object_operation_from_text(Some(&action_value)).is_some_and(|operation| operation.intent == "inspect" && operation.aliases.is_empty())
+                && scene_words(&action).own_object;
+            !foreign
+        });
         let scene_object_command = if named_scene_object.is_some() {
             let visible: Vec<Value> = scene_props.iter().filter(|prop| revealed.test(prop)).cloned().collect();
             if authored_scene_object.is_some() {
@@ -2431,6 +2471,13 @@ impl AutonomousCampaignOrchestrator {
                 }
                 // Предмет выбирает текст игрока, досягаемость и состояние —
                 // движок: это ответ правил игроку, а не ошибка запроса.
+                // Повторный осмотр — ответ, а не вопрос: уточнение по нему не
+                // открывается, иначе следующая реплика приклеится к отказу.
+                Err(error) if self.living_scene && error.code() == Some("SCENE_OBJECT_ALREADY_INSPECTED") => Ok(answer_only(plain(
+                    None,
+                    "clarification",
+                    str_value(format!("{} уже осмотрел это — нового там не найти. Назовите другую вещь или другое действие.", hero_name_for_text(state, &actor_id))),
+                ))),
                 Err(error) if error.is_rules_validation() => Ok(plain(None, "clarification", str_value(format!("{}.", error.message())))),
                 Err(error) => Err(error),
             };
@@ -2800,6 +2847,16 @@ impl AutonomousCampaignOrchestrator {
             match general_question.then(|| nearest_check_reading(&action)).flatten() {
                 Some(nearest) => reading = bind_free_action_reading_to_state(state, &actor_id, &action, &nearest, false)?,
                 None => {
+                    // Заявка без цели и препятствия: ведущий описывает место или
+                    // принимает жест, а не спрашивает «чего герой хочет добиться».
+                    // Это ответ, а не вопрос: уточнение не открывается.
+                    if self.living_scene && !in_combat && unknown_place.is_empty() && is_str(get(mundane.as_ref(), "kind"), "flavor") {
+                        // «Что у меня с собой?» — из листа героя; вопрос о месте —
+                        // его описание; иначе жест принят.
+                        if let Some(answer) = SceneReading::of(state, &actor_id, &action, loaded.state_version).no_goal() {
+                            return Ok(answer_only(plain(meta, "clarification", str_value(answer))));
+                        }
+                    }
                     let mundane_text = get(mundane.as_ref(), "narration").filter(|value| js::truthy(Some(value))).cloned();
                     let fallback = "Я не понял способ действия. Опишите, что именно делает герой, с чем или с кем он взаимодействует и какого результата хочет добиться.";
                     let question = if !unknown_place.is_empty() { str_value(unknown_place.clone()) } else { mundane_text.clone().unwrap_or_else(|| str_value(fallback)) };
@@ -2858,16 +2915,12 @@ impl AutonomousCampaignOrchestrator {
         // (`place_search_here`): человек, тело, след, вещь идут к броску. Автоуспех
         // судьи остаётся автоуспехом: запись сцены открывает только бросок
         // (`scene_record_command` без события проверки ничего не даёт).
-        let authored_search = record_request
-            .filter(|request| *request != outcomes::RecordRequest::Recall && !passage_available && sk_scenario::campaign_scenario::campaign_scenario(state).is_some());
-        if let Some(request) = authored_search {
-            let skill = js::s(reading.get("skill")).replace('_', "-");
-            if !has_unambiguous_authored_clue(state, &skill, &action) {
-                // Вторая фаза броска ответа «нечего искать» уже не даёт: бросок сделан.
-                if verified_roll.is_none() && outcomes::nothing_left_applies(state, &action, request) && outcomes::scene_record_secret(state, &skill).is_none() {
-                    let place = js::s(at(Some(state), &["scene", "location"]));
-                    return Ok(answer_only(plain(meta, "clarification", str_value(outcomes::nothing_left_text(request, &hero_name_for_text(state, &actor_id), &place)))));
-                }
+        if !passage_available && verified_roll.is_none() {
+            // «Осматриваюсь. Что я вижу?» при живой речи — описание места, а не
+            // «больше нечего искать» (`request_reading::read_nothing_left`).
+            let scene = SceneReading::of(state, &actor_id, &action, loaded.state_version);
+            if let Some(answer) = read_nothing_left(&scene, &reading, &hero_name_for_text(state, &actor_id), self.living_scene) {
+                return Ok(answer_only(plain(meta, "clarification", str_value(answer))));
             }
         }
         let mut stakes_input = Map::new();

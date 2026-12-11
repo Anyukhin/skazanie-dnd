@@ -174,7 +174,7 @@
 | zombie | Зомби | medium | сборка из примитивов | astohan-figure-zombie | ✓✓✓✓✓✓ | 1.25 кл, 5.53 фт / 5.75 фт (×0.962) | 1 / 2 | undead, crypt, generic / astohan-cursed-woods (hard) |
 | kobold | Кобольд | small | модель человека | hero-male | ✓✓✓✓✓✓ | 0.845 кл, 3.74 фт / 3.5 фт (×1.068) | 0 / 4 | goblinoids, vermin, ambush, cave, generic / — |
 | giant-fire-beetle | Гигантский огненный жук | small | нет отдельной фигуры | wolf | ✓✓✓✓✓— | 0.52 кл, 2.3 фт / 3.5 фт (×0.657) | 0 / 3 | beasts, vermin, cave, generic / — |
-| animated-armor | Оживлённый доспех | medium | модель человека | hero-male | ✓✓✓✓✓✓ | 1.3 кл, 5.75 фт / 5.75 фт (×1) | 0 / 2 | crypt, cave, generic / — |
+| animated-armor | Оживлённый доспех | medium | модель человека | kaykit-knight | ✓✓✓✓✓✓ | 1.34 кл, 5.93 фт / 5.75 фт (×1.031) | 0 / 2 | crypt, cave, generic / — |
 | scorpion | Скорпион | tiny | нет отдельной фигуры | wolf | ✓✓✓✓✓— | 0.256 кл, 1.13 фт / 1.5 фт (×0.755) | 0 / 2 | beasts, vermin, generic / — |
 | acolyte | Прислужник | medium | модель человека | hero-male | ✓✓✓✓✓✓ | 1.3 кл, 5.75 фт / 5.75 фт (×1) | 0 / 1 | cult, generic / — |
 | black-pudding | Чёрная слизь | large | модель человека | hero-male | ✓✓✓✓✓✓ | 2.21 кл, 9.77 фт / 11 фт (×0.889) | 0 / 1 | cave, generic / — |

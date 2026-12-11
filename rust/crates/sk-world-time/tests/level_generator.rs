@@ -11,7 +11,7 @@ use std::sync::LazyLock;
 
 use serde_json::{json, Value};
 use sk_core::{hash, js};
-use sk_map_core::map_quality::audit_tactical_map;
+use sk_map_core::map_quality::{audit_tactical_map, prop_cells};
 use sk_tactical::tactical_map::{self as tm, TacticalMap};
 use sk_world_time::level_generator::*;
 
@@ -73,6 +73,9 @@ fn fixture_cases_match_js() {
     let cases = section("cases");
     assert!(cases.len() > 1_000, "эталон этажей неполон: {}", cases.len());
     let mut failures = Vec::new();
+    // Намеренная правка поведения: `SK_FIXTURE_DUMP=<файл>` сохраняет расхождения
+    // (метка, эталон, выход Rust) — по ним эталон правится данными.
+    let mut dump: Vec<String> = Vec::new();
     for case in cases {
         let label = case["label"].as_str().unwrap_or("?");
         let options = &case["options"];
@@ -96,11 +99,16 @@ fn fixture_cases_match_js() {
         let expected: serde_json::Map<String, Value> =
             SUMMARY_KEYS.iter().filter_map(|key| case.get(*key).map(|value| ((*key).to_string(), value.clone()))).collect();
         if actual != Value::Object(expected.clone()) {
+            dump.push(format!("{label}	{}	{}", js::stringify(&Value::Object(expected.clone())), js::stringify(&actual)));
             if failures.len() < 3 {
                 eprintln!("{label}\n  ожидалось: {}\n  получено:  {}", js::stringify(&Value::Object(expected)), js::stringify(&actual));
             }
             failures.push(label.to_string());
         }
+    }
+    if let Ok(path) = std::env::var("SK_FIXTURE_DUMP") {
+        let _ = std::fs::write(path, dump.join("
+"));
     }
     assert!(failures.is_empty(), "расхождения ({}): {:?}", failures.len(), &failures[..failures.len().min(20)]);
 }
@@ -206,7 +214,7 @@ fn cellar_stays_under_the_building() {
 
 #[test]
 fn same_inputs_give_byte_identical_maps() {
-    for label in ["test/upper", "test/cellar"] {
+    for label in ["test/upper", "test/cellar", "theme/cave/5/1", "theme/forest/3/1"] {
         let (_, first) = run_case(label);
         let (_, second) = run_case(label);
         let serialize = |result: &LevelGenerationResult| js::stringify(&tm::serialize_tactical_map(result.map.as_ref().expect("карта")).expect("сериализуется"));
@@ -224,6 +232,35 @@ fn cave_level_is_connected_and_corner_is_refused() {
     let (_, refused) = run_case("test/cave-corner");
     assert!(refused.map.is_none());
     assert_eq!(refused.errors[0].code, "LEVEL_ARRIVAL_UNREACHABLE");
+}
+
+#[test]
+fn cave_stairs_lead_to_the_main_floor_after_furnishing() {
+    for label in [
+        // На исходном размере лестница не попадала в полость за шесть сидов.
+        "building/0:level-transition-1", "theme/cave/1/3", "theme/cave/2/2", "theme/cave/5/1",
+        "theme/forest/1/0", "theme/road/3/3", "theme/graveyard/5/2", "theme/graveyard/6/3",
+        "random/5/3", "random/35/1",
+        // Предметы отрезали часть пола.
+        "building/22:level-transition--2", "theme/temple/2/1",
+        "theme/crypt/3/1", "theme/dungeon/3/1", "theme/graveyard/0/0", "theme/settlement/1/1", "random/44/3",
+        // Аудит пропускал карман в одну клетку с самой лестницей.
+        "theme/forest/3/1",
+    ] {
+        let (_, built) = run_case(label);
+        assert!(built.errors.is_empty(), "{label}: {:?}", built.errors);
+        let map = built.map.as_ref().expect("ярус собран");
+        let arrival = built.arrival.expect("клетка лестницы");
+        let stairs = map.props.iter().find(|prop| prop.id == built.transition_prop_id).expect("обратный переход");
+        assert!(stairs.footprint.iter().any(|cell| (cell.x, cell.y) == arrival), "{label}");
+        let spawn = map.spawn_points.iter().find(|spawn| spawn.role == "party").expect("вход");
+        let blocked: HashSet<_> = map.props.iter().filter(|prop| prop.blocks_move && prop.mount.is_none())
+            .flat_map(prop_cells).filter_map(|cell| cell.key()).collect();
+        let reached = tm::reachable_cells(map, arrival.0, arrival.1, true, Some(&blocked));
+        assert!(reached.contains(&(spawn.x, spawn.y)), "{label}: лестница отрезана от входа");
+        let problems = audit_tactical_map(map).problems;
+        assert!(problems.is_empty(), "{label}: {problems:?}");
+    }
 }
 
 #[test]

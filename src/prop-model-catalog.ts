@@ -10,7 +10,7 @@ export type PropModelEntry = {
   yaw: number
   /** Предел высоты модели в клетках до масштаба предмета; перекрывает PROP_MODEL_MAX_HEIGHTS. */
   maxHeight?: number
-  preview?: { x: number; y: number; w: number; h: number }
+  preview?: { x: number; y: number; w: number; h: number; image?: string }
   /** Реальный bbox модели после entry.yaw: ширина, высота, глубина. */
   size?: [number, number, number]
   /** Модель пришла из style pack, а не из выпуска окружения. */

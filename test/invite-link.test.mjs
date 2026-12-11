@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { compileClientModules } from './kit/client-ts.mjs'
+
+const { modules: [invite] } = await compileClientModules(['src/invite-link.ts'])
+
+test('локальный адрес узнаётся: по нему друзья извне не войдут', () => {
+  for (const host of ['localhost', 'LOCALHOST', 'game.localhost', '127.0.0.1', '127.8.8.8', '[::1]', '10.0.0.5', '192.168.1.20', '172.16.0.1', '172.31.255.1', '169.254.3.3', '0.0.0.0']) {
+    assert.equal(invite.isLocalHost(host), true, host)
+  }
+  for (const host of ['skazanie.example.org', 'abc.a.pinggy.link', '8.8.8.8', '172.32.0.1', '192.169.1.1', '11.0.0.1']) {
+    assert.equal(invite.isLocalHost(host), false, host)
+  }
+})
+
+test('адрес для друзей: схема и узел, без пути; локальное и мусор — отказ', () => {
+  assert.equal(invite.publicOriginFrom('  https://abc.a.pinggy.link/?room=X#invite=1 '), 'https://abc.a.pinggy.link')
+  assert.equal(invite.publicOriginFrom('abc.a.pinggy.link'), 'https://abc.a.pinggy.link', 'без схемы — https')
+  assert.equal(invite.publicOriginFrom('http://play.example.org:8787/x'), 'http://play.example.org:8787')
+  for (const bad of ['', '   ', 'localhost:8787', 'http://127.0.0.1:8787', 'http://192.168.1.5:8787', 'ftp://example.org', 'просто текст', 'javascript:alert(1)']) {
+    assert.equal(invite.publicOriginFrom(bad), null, bad)
+  }
+})
+
+test('ссылка: комната в запросе, секрет — во фрагменте', () => {
+  const link = invite.inviteLink('https://abc.a.pinggy.link', 'WORLD-1 A', 'to/ken+1')
+  assert.equal(link, 'https://abc.a.pinggy.link?room=WORLD-1%20A#invite=to%2Fken%2B1')
+  const url = new URL(link)
+  assert.equal(url.searchParams.get('room'), 'WORLD-1 A')
+  assert.equal(url.search.includes('ken'), false, 'секрет не уходит на сервер с запросом страницы')
+})

@@ -18,6 +18,9 @@ use sk_rules::outcome::{Continuation, Deadline, Outcome, Prompt};
 use sk_rules::pause::{Pause, ProtectiveReactionArgs};
 use sk_rules::resolve::api;
 
+#[path = "common/par.rs"]
+mod par;
+
 fn gunzip(bytes: &[u8]) -> Value {
     let mut text = String::new();
     flate2::read::GzDecoder::new(bytes).read_to_string(&mut text).expect("эталон — gzip");
@@ -70,6 +73,15 @@ struct Tally {
     ally: usize,
 }
 
+impl Tally {
+    fn add(&mut self, other: &Tally) {
+        self.committed += other.committed;
+        self.pending += other.pending;
+        self.replay += other.replay;
+        self.ally += other.ally;
+    }
+}
+
 /// Итог разбора согласован с его событиями.
 fn check(outcome: &Outcome, label: &str, tally: &mut Tally) {
     let events = &outcome.resolved().events;
@@ -98,7 +110,8 @@ fn check(outcome: &Outcome, label: &str, tally: &mut Tally) {
 #[test]
 fn outcome_follows_reaction_windows() {
     let mut tally = Tally::default();
-    for case in R8["resolves"].as_array().expect("разборы Р8") {
+    let r8 = par::par_map(R8["resolves"].as_array().expect("разборы Р8"), |_, case| {
+        let mut tally = Tally::default();
         let raw = &R8["states"][case["s"].as_u64().expect("состояние") as usize];
         let input = deep(&case["input"]);
         let context = Context::from_json(&deep(&case["context"]));
@@ -107,8 +120,10 @@ fn outcome_follows_reaction_windows() {
         if let Ok(outcome) = api::with_lenient_validation(|| api::resolve_command(&input, raw, &mut dice, &context, &mut uuid)) {
             check(&outcome, &format!("Р8 {}", input["command_id"]), &mut tally);
         }
-    }
-    for case in R10["resolves"].as_array().expect("разборы Р10") {
+        tally
+    });
+    let r10 = par::par_map(R10["resolves"].as_array().expect("разборы Р10"), |_, case| {
+        let mut tally = Tally::default();
         let raw = &R10["states"][case["s"].as_u64().expect("состояние") as usize];
         let input = deep(&case["input"]);
         let context = Context::from_json(&case["context"]);
@@ -117,6 +132,10 @@ fn outcome_follows_reaction_windows() {
         if let Ok(outcome) = api::with_lenient_validation(|| api::resolve_command(&input, raw, &mut dice, &context, &mut uuid)) {
             check(&outcome, &format!("Р10 {} {}", input["command_type"], input["action_id"]), &mut tally);
         }
+        tally
+    });
+    for part in r8.iter().chain(&r10) {
+        tally.add(part);
     }
     eprintln!("итоги: исполнено {}, ждут {} (остановленных команд {}, решает союзник цели {})", tally.committed, tally.pending, tally.replay, tally.ally);
     assert!(tally.committed > 0 && tally.pending > 0, "в эталонах есть оба исхода");
@@ -126,23 +145,25 @@ fn outcome_follows_reaction_windows() {
 
 #[test]
 fn plan_reports_window_it_stopped_on() {
-    let mut pending = 0;
-    for case in R10["resolves"].as_array().expect("разборы Р10") {
+    let pending: usize = par::par_map(R10["resolves"].as_array().expect("разборы Р10"), |_, case| {
         let raw = &R10["states"][case["s"].as_u64().expect("состояние") as usize];
         let input = deep(&case["input"]);
         let context = Context::from_json(&case["context"]);
         let mut single = dice(&case["v"]);
         let mut uuid = sequence_uuids("uuid");
-        let Ok(outcome) = api::with_lenient_validation(|| api::resolve_command(&input, raw, &mut single, &context, &mut uuid)) else { continue };
+        let Ok(outcome) = api::with_lenient_validation(|| api::resolve_command(&input, raw, &mut single, &context, &mut uuid)) else { return 0 };
         let mut planned = dice(&case["v"]);
         let mut uuid = sequence_uuids("uuid");
-        let Ok(plan) = api::with_lenient_validation(|| api::resolve_commands(std::slice::from_ref(&input), raw, &mut planned, &context, false, &mut uuid)) else { continue };
+        let Ok(plan) = api::with_lenient_validation(|| api::resolve_commands(std::slice::from_ref(&input), raw, &mut planned, &context, false, &mut uuid)) else { return 0 };
         // План из одной команды — та же команда: то же ожидание.
         if plan.events == outcome.resolved().events {
             assert_eq!(plan.pending.as_ref(), outcome.prompt(), "план {}", input["command_type"]);
-            pending += usize::from(plan.pending.is_some());
+            return usize::from(plan.pending.is_some());
         }
-    }
+        0
+    })
+    .into_iter()
+    .sum();
     assert!(pending > 0, "план встаёт на окне и называет его");
 }
 

@@ -1,6 +1,9 @@
 # Как писать тесты
 
-Тесты — встроенный `node:test`, файлы `test/*.test.mjs`. Общий набор помощников —
+Серверные тесты пиши в крейте, который реализует правило. Для выбора
+проверок см. [инварианты по темам](game-checks.md).
+
+Для JS используй встроенный `node:test`, файлы `test/*.test.mjs`. Общий набор помощников —
 `test/kit/` (точка входа `test/kit/index.mjs`). Набор лежит в подкаталоге, поэтому
 `tools/run-test-suite.mjs` его как тесты не запускает; самопроверка набора —
 `test/test-kit.test.mjs`.
@@ -19,13 +22,73 @@ JS-библиотека `server/` (`server/README.md`), инструменты. 
 через `fixture`. Итоги боя считаются по журналу. Штатный `audit`
 проверяет загрузку снимка, полный replay и проекцию комнаты.
 
+## Полная проверка дерева: `pnpm check:fast`
+
+`tools/fast-check.mjs` гоняет то же, что по очереди делают `cargo test
+--workspace`, корпус, `pnpm test:contract`, `pnpm test` и `pnpm build`, но
+одновременно. Ни один тест при этом не пропускается.
+
+1. **Сборка** — по очереди (cargo держит замок `target`): бинарь сервера с
+   `test-hooks`, `sk-corpus`, все тестовые exe (`cargo test --no-run`). Бинарь
+   сервера и `sk-corpus` копируются в каталог журналов под своим именем и после
+   прогона удаляются.
+2. **Параллельно**: тестовые exe Rust пулом (долгие — первыми, по замеру
+   прошлого прогона из `rust-timings.json`), доктесты, контракт HTTP, модульные
+   тесты клиента, `tsc` и `vite build`, корпус (`resolve … all` и `reducer`).
+3. **Бюджеты времени — по одному, на свободной машине**: `hot_path_budget`,
+   `perf_budget`, `long_journal_budget`, `tactical-map-budget`. В пул они не
+   попадают никогда.
+
+Тестовый exe, упавший в пуле, перезапускается в одиночку; красным считается
+только упавшее оба раза, оба итога печатаются в сводке.
+
+```bash
+pnpm check:fast                                   # всё, числа потоков — от числа ядер
+pnpm check:fast -- --skip corpus,client-build     # этапы: rust, doctests, contract,
+                                                  # client-tests, client-build, corpus, budgets
+pnpm check:fast -- --known-red "sk-orchestrator o1,sk-server c6_golden,contract" \
+                   --corpus-expect resolve=73,reducer=1
+```
+
+| Параметр | Что задаёт | По умолчанию |
+| --- | --- | --- |
+| `--root` | корень проверяемого дерева | каталог репозитория скрипта |
+| `--out`, `--tag` | каталог журналов `<out>/<tag>/` и имя прогона | `tmp/fast-check/`, время запуска |
+| `--pool` | сколько тестовых exe Rust идёт разом | 3/8 ядер, от 2 до 8 |
+| `--contract` | потоки контракта | как у `pnpm test:contract` |
+| `--client` | потоки тестов клиента | четверть ядер, от 2 до 8 |
+| `--jobs` | `--jobs` для cargo | решает cargo |
+| `--corpus` | каталог корпуса | `tmp/corpus-v2`; нет каталога — этап пропущен с пометкой |
+| `--corpus-expect` | ожидаемые числа расхождений (`rust/AGENTS.md` §5) | не сверяются |
+| `--corpus-split` | на сколько процессов делится `resolve … all` (типы команд — группами, отчёт склеивается в порядке `all`); 1 — одним процессом | четверть ядер, от 1 до 4 |
+| `--known-red` | красное и без этой правки (`крейт цель` или этап: `contract`, `client-tests`, `tsc`, `vite`, `corpus`, `doctests`): на код выхода не влияет, в одиночку не повторяется, позеленевшие цели названы отдельно | пусто |
+| `--test-timeout` | предел одного exe или этапа, минут | 60 |
+| `--keep` | не удалять копии бинарей | удаляются |
+
+Итог — сводка в консоли и `summary.json` (счётчики `passed/failed/ignored` по
+каждой цели Rust, счётчики `tests/pass/fail` контракта и клиента, красное);
+код выхода 0 — нового красного нет. cargo и MinGW берутся из `PATH`,
+`CARGO_TARGET_DIR` уважается; ключ модели гасится для всех этапов.
+
+Числа потоков отдельных команд тоже считаются от ядер
+(`test/kit/concurrency.mjs`): контракт — треть ядер, от 2 до 6
+(`SKAZANIE_CONTRACT_CONCURRENCY`), модульный корпус — четверть ядер, от 4 до 8
+(`SKAZANIE_TEST_CONCURRENCY`). Четыре ядра раннера CI дают прежние 2 и 4.
+Замер на 16 ядрах: контракт — 467 с на двух потоках, 209–240 с на пяти, 191 с
+на восьми (упирается в процессор, не в очередь); модульный корпус — 141 с и
+на четырёх, и на восьми: его конец определяет один файл
+(`small-tactical-maps`, 127 с).
+Потоки не делят ни порты, ни каталоги: каждый `startTestServer` берёт
+свободный порт у ОС и своё временное хранилище.
+
 ## Какой уровень выбрать
 
 | Что проверяем | Уровень | Помощники |
 | --- | --- | --- |
-| правило, событие, reducer, replay | движок, без HTTP | `test/kit/engine.mjs`, `test/kit/dice.mjs` |
+| игровое правило, событие, reducer, replay | Rust без HTTP | тесты в `rust/crates/<крейт>/tests/` с внедрёнными костями |
+| замороженная JS-библиотека | JS без HTTP | `test/kit/engine.mjs`, `test/kit/dice.mjs` |
 | права, видимость, маршрут, restart процесса | HTTP, бинарь `skazanie-server` с `test-hooks` | `test/kit/http.mjs`, входы — `test/kit/fixtures.mjs` |
-| роль модели (рассказчик, режиссёр, …) | модуль с внедрённым клиентом | `scriptedLlm` из `test/kit/llm.mjs` |
+| игровая роль модели | Rust с внедрённым клиентом | примеры в `rust/crates/sk-agents/tests/` |
 | весь путь через `llm-client` и учёт расхода | HTTP + локальный провайдер | `startFakeProvider` + `startTestServer` |
 
 Механику сначала закрывают на уровне движка — в Rust это тест крейта
@@ -35,7 +98,7 @@ JS-библиотека `server/` (`server/README.md`), инструменты. 
 перезапуск процесса. По AGENTS.md §6 у новой механики проверены успех, отказ,
 права, идемпотентность и replay.
 
-## Уровень движка
+## Модульные тесты замороженной JS-библиотеки
 
 ```js
 import { resolveCommand } from '../server/rules-engine.mjs'
@@ -77,7 +140,7 @@ test('игрок не ходит чужим героем, ход пережив�
 })
 ```
 
-- `startTestServer(t, { impl, env, dice, faults, setupToken, storagePrefix, storageDir, preload, args })`
+- `startTestServer(t, { env, dice, faults, setupToken, storagePrefix, storageDir })`
   возвращает `{ impl, baseUrl, port, storageDir, setupToken, restart, stop, start,
   waitForExit, running, output, child }`. Остановка и удаление хранилища — в
   `t.after`. `stop()` + `start()` — окно, чтобы прочитать или испортить журнал
@@ -210,15 +273,10 @@ await expireSession(server, cookie)   // cookie `skazanie_session=…`: срок
 именами JS, но async и кодом Rust (подкоманда `skazanie-server fixture`,
 `rust/crates/sk-server/src/test_hooks/fixture_cli.rs`). Так вход строит тот же
 код, что его исполняет. Нужной функции нет — её добавляют в `fixture_cli.rs` и
-в `fixtures.mjs`, а не пишут замену на JS. Проверка JS-модуля в процессе, без
-сервера, — тест библиотеки: отдельный файл `test/<имя>-library.test.mjs` вне
-списка контракта. Такие файлы вносятся в
-`test/contract-rust.list`; общий корпус `pnpm test` их не запускает:
-
-```bash
-(cd rust && cargo build --release -p sk-server --features test-hooks)   # крючки, подкоманды journal, session, room, fixture
-SKAZANIE_RUST_SERVER_BIN=rust/target/release/skazanie-server pnpm test:contract
-```
+в `fixtures.mjs`. Файл HTTP-теста внеси в `test/contract-rust.list`.
+Сборка бинаря и запуск описаны в [правилах Rust](../rust/AGENTS.md) §4.
+Модульные проверки библиотеки выноси в отдельный файл
+`test/<имя>-library.test.mjs` вне списка контракта. Их запускает `pnpm test`.
 
 Бинарь без фичи `test-hooks` с заданными `dice`/`faults` не стартует, а
 `journal` и `session` у него нет: боевая сборка крючков не содержит.
@@ -285,8 +343,6 @@ assert.equal(llm.calls.length, 1)            // лишний вызов моде
 | `sk-server/tests/crate_layers.rs` | ядро не зависит от слоя агентов |
 | `sk-narration-base` `prompt_descriptors` | привязки промптов |
 | `test/test-suite-runner.test.mjs` | порядок и изоляция запуска корпуса |
-
-Инварианты продукта и их тесты — таблица в AGENTS.md §5.
 
 ## Правила
 

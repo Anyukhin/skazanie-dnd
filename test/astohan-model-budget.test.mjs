@@ -148,3 +148,22 @@ test('сверка ID оборванной генерации учитывает
   assert.equal(report.unknown_requests, 0)
   assert.equal(report.exceeded_quote, 1)
 })
+
+test('резерв по размеру запроса пропускает модель с большим окном и ценой веб-поиска', async (t) => {
+  const wide = {
+    tag: 'wide', context_length: 1_048_576, max_completion_tokens: 900_000, supported_parameters: ['max_tokens'],
+    pricing: { prompt: .00003, completion: .00005, web_search: 1.09, input_cache_read: .000001 },
+    pricing_units: { prompt: 'token', completion: 'token', web_search: 'request', input_cache_read: 'token' },
+    variable_pricings: [],
+  }
+  const provider = await startFakeProvider(t, async ({ path, method }) => (
+    method === 'GET' ? catalog(path, [wide]) : chatCompletion({ ok: true }, { model: scenario, usage: { cost: .01 } })
+  ))
+  const byWindow = await startAstohanBudgetRouter({ upstream: provider.baseUrl })
+  t.after(() => byWindow.close())
+  assert.equal((await call(byWindow)).status, 429, 'по окну контекста один запрос не помещается в потолок')
+  const byRequest = await startAstohanBudgetRouter({ upstream: provider.baseUrl, reserveBy: 'request' })
+  t.after(() => byRequest.close())
+  assert.equal((await call(byRequest)).status, 200)
+  assert.equal((await call(byRequest, scenario + ':online')).status, 400, 'веб-поиск через суффикс модели закрыт')
+})

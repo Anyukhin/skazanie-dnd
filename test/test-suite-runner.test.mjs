@@ -24,6 +24,7 @@ function runFixture({ functionalFailing = false, performanceFailing = false } = 
   writeFileSync(join(root, 'test', 'contract-rust.list'), '# контракт\ntest/contract-fixture.test.mjs   # против Rust\n')
   writeFileSync(join(root, 'test', 'kit', 'run-contract.mjs'),
     "export function contractFiles(source) { return source.split(/\\r?\\n/u).map((line) => line.replace(/#.*$/u, '').trim()).filter(Boolean) }\n")
+  writeFileSync(join(root, 'test', 'kit', 'concurrency.mjs'), readFileSync(new URL('./kit/concurrency.mjs', import.meta.url), 'utf8'))
   writeFileSync(join(root, 'tools', 'run-test-suite.mjs'), runner)
   const env = { ...process.env }
   delete env.NODE_TEST_CONTEXT
@@ -34,7 +35,7 @@ function runFixture({ functionalFailing = false, performanceFailing = false } = 
 test('бюджет tactical-map идёт первым и в своём процессе', () => {
   assert.match(runner, /name !== performanceFile/u, 'бюджет не должен попадать в общий пул с --test-concurrency')
   assert.ok(
-    runner.indexOf("runNode(['--test', join('test', performanceFile)])") < runner.indexOf("'--test-concurrency=4'"),
+    runner.indexOf("runNode(['--test', join('test', performanceFile)])") < runner.indexOf('--test-concurrency='),
     'бюджет должен меряться до функционального корпуса, на холодной машине',
   )
 })

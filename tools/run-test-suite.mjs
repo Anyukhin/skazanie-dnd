@@ -3,6 +3,7 @@ import { dirname, join, relative } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
+import { suiteConcurrency } from '../test/kit/concurrency.mjs'
 import { contractFiles } from '../test/kit/run-contract.mjs'
 
 // `pnpm test`: тесты клиента, инструментов и общей JS-библиотеки — без сервера.
@@ -43,4 +44,5 @@ function runNode(args) {
 // превращает проверку регрессии в проверку загруженности машины. Бюджет
 // меряется первым, на холодной машине; пороги и число прогонов прежние.
 runNode(['--test', join('test', performanceFile)])
-runNode(['--test', '--test-concurrency=4', ...functionalFiles])
+// Потоков — от числа ядер (SKAZANIE_TEST_CONCURRENCY переопределяет).
+runNode(['--test', `--test-concurrency=${suiteConcurrency()}`, ...functionalFiles])

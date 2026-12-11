@@ -223,6 +223,32 @@ fn map_context_keeps_visible_prop_ids_and_marks_truncation() {
     );
 }
 
+/// Состояние места, подтверждённое картой (копоть оператора пожара), —
+/// первый якорь Рассказчику, даже без программы сцены. Нетронутый зал якорей
+/// не получает; затопление без своих предметов — только со словами сцены и
+/// водой в помещении.
+#[test]
+fn place_state_reaches_the_narrator_as_a_landmark() {
+    assert!(ac::scene_context_for_agent(&hall_state(false), Some(&json!("hero"))).get("landmarks").is_none());
+    let mut state = hall_state(false);
+    let mut map = tm::deserialize_tactical_map(&state["scene"]["map"]).expect("карта");
+    tm::add_prop(&mut map, &json!({ "id": "state-burned-1-scorch_mark", "assetId": "scorch_mark", "x": 3.5, "y": 0.5, "footprint": [] })).expect("копоть");
+    state["scene"]["map"] = tm::serialize_tactical_map(&map).expect("сериализация");
+    let context = ac::scene_context_for_agent(&state, Some(&json!("hero")));
+    assert_eq!(context["landmarks"][0], json!({ "kind": "place_state", "state": "burned", "label": "место после пожара: мебель обуглена, стены прогорели" }));
+    assert_eq!(context["landmarks_absent"], json!([]));
+
+    let mut flooded = hall_state(false);
+    let mut map = tm::deserialize_tactical_map(&flooded["scene"]["map"]).expect("карта");
+    for x in 0..5 {
+        tm::set_cell(&mut map, x, 1, &CellPatch { surface: Some("water"), zone: Some("hall"), ..CellPatch::default() }).expect("вода");
+    }
+    flooded["scene"]["map"] = tm::serialize_tactical_map(&map).expect("сериализация");
+    assert!(ac::scene_context_for_agent(&flooded, Some(&json!("hero"))).get("landmarks").is_none(), "вода без слов сцены — не состояние");
+    flooded["scene"]["location"] = json!("Затопленный зал");
+    assert_eq!(ac::scene_context_for_agent(&flooded, Some(&json!("hero")))["landmarks"][0]["state"], "flooded");
+}
+
 #[test]
 fn empty_and_unavailable_maps_do_not_mix() {
     let empty = &ac::scene_context_for_agent(&hall_state(false), Some(&json!("hero")))["spatial_context"];

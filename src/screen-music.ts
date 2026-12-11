@@ -10,7 +10,9 @@ import { SCREEN_MUSIC_TRACKS, screenMusicTrack, screenMusicVolume } from './atmo
  *
  * Файлы грузятся лениво, при первом заходе на экран: вместе они весят почти
  * шесть мегабайт, и тянуть их в бандл ради экрана, куда игрок заходит дважды за
- * кампанию, было бы платой за то, чем он почти не пользуется.
+ * кампанию, было бы платой за то, чем он почти не пользуется. Пока музыка
+ * выключена или громкость нулевая, файл не скачивается вовсе: дорожка
+ * запускается, когда её становится слышно.
  *
  * Громкость берётся из той же настройки, что и вся атмосфера: своей ручки у
  * этой музыки нет и не заводится.
@@ -43,6 +45,8 @@ export function createScreenMusic(initial: ScreenMusicSettings): ScreenMusicPlay
     element.volume = settings.muted ? 0 : Math.max(0, Math.min(1, settings.ambientVolume * screenMusicVolume(screen)))
   }
 
+  const audible = () => !settings.muted && settings.ambientVolume > 0
+
   const stopTrack = () => {
     if (!element) return
     element.pause()
@@ -52,30 +56,35 @@ export function createScreenMusic(initial: ScreenMusicSettings): ScreenMusicPlay
     element = null
   }
 
+  const startTrack = () => {
+    stopTrack()
+    const track = screenMusicTrack(screen)
+    if (!track || !canPlay() || !audible()) return
+    const audio = new Audio(track)
+    audio.loop = true
+    // Ленивая загрузка: файл начинает качаться только сейчас — при заходе на
+    // экран со включённой музыкой или когда её включили на этом экране.
+    audio.preload = 'auto'
+    element = audio
+    applyVolume()
+    // Автозапуск может быть запрещён до жеста пользователя. Это не ошибка:
+    // на экран мастера игрок попадает нажатием, и следующий заход сработает.
+    void audio.play().catch(() => {})
+  }
+
   return {
     setScreen(next) {
       if (disposed || screen === next) return
       screen = next
-      const track = screenMusicTrack(next)
-      if (!track) {
-        stopTrack()
-        return
-      }
-      if (!canPlay()) return
-      stopTrack()
-      const audio = new Audio(track)
-      audio.loop = true
-      // Ленивая загрузка: файл начинает качаться только сейчас, при заходе.
-      audio.preload = 'auto'
-      element = audio
-      applyVolume()
-      // Автозапуск может быть запрещён до жеста пользователя. Это не ошибка:
-      // на экран мастера игрок попадает нажатием, и следующий заход сработает.
-      void audio.play().catch(() => {})
+      startTrack()
     },
     setSettings(next) {
+      const wasAudible = audible()
       settings = next
-      applyVolume()
+      if (disposed) return
+      if (audible() && !wasAudible) startTrack()
+      else if (!audible()) stopTrack()
+      else applyVolume()
     },
     stop() {
       screen = ''

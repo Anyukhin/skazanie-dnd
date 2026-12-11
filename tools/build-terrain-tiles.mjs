@@ -219,12 +219,19 @@ export function buildTerrainTiles(options = {}) {
 
   for (const detail of DETAIL_TERRAIN) manifest[detail.slot][detail.key] = detail.path
 
+  // Авторские верхние покрытия лежат в пакете стиля: 2D и 3D делят цвет.
+  const authored = JSON.parse(readFileSync(join(ROOT, 'public/assets/styles/stylized/manifest.json'), 'utf8')).floors
+  for (const [key, floor] of Object.entries(/** @type {Record<string, {color: string}>} */ (authored))) {
+    if (floor.color.startsWith('floors/story-v1-')) manifest.floors[key] = `styles/stylized/${floor.color}`
+  }
+
   return {
     files,
     seams,
     missing,
     manifest: {
-      version: TERRAIN_TILES_VERSION,
+      version: Object.values(manifest.floors).some((path) => path.startsWith('styles/stylized/'))
+        ? 'skazanie:terrain-tiles-v2' : TERRAIN_TILES_VERSION,
       cellsPerTile: CELLS_PER_TILE,
       tileSide: side,
       ...manifest,

@@ -22,7 +22,7 @@ use sk_themes::scene_themes::{
     theme_by_id, theme_for, theme_from_map_request, LayoutOptions, SCENE_THEMES,
 };
 
-const THEMES: [&str; 9] = ["building", "temple", "crypt", "dungeon", "cave", "forest", "road", "graveyard", "settlement"];
+const THEMES: [&str; 10] = ["building", "temple", "crypt", "dungeon", "cave", "forest", "road", "graveyard", "settlement", "ruins"];
 
 fn scene(options: Value) -> TacticalMap {
     build_themed_scene(&options).unwrap_or_else(|error| panic!("{}: {error}", options)).map
@@ -88,14 +88,14 @@ fn pipeline_map(label: &str) -> TacticalMap {
 // --- test/scene-themes.test.mjs ----------------------------------------------------------
 
 #[test]
-fn plan_declares_eight_themes_beyond_building() {
+fn catalog_declares_expected_themes_and_generators() {
     let mut ids: Vec<&str> = SCENE_THEMES.iter().map(|theme| theme.id).collect();
     ids.sort_unstable();
     let mut expected = THEMES.to_vec();
     expected.sort_unstable();
     assert_eq!(ids, expected);
     for theme in SCENE_THEMES.iter() {
-        assert!(["building", "graph", "open", "settlement"].contains(&theme.kind), "{}: неизвестный способ сборки", theme.id);
+        assert!(["building", "graph", "open", "settlement", "ruins"].contains(&theme.kind), "{}: неизвестный способ сборки", theme.id);
         assert!(!theme.label.is_empty(), "{}: нет подписи", theme.id);
     }
 }
@@ -348,11 +348,12 @@ fn interior_map_gets_a_hanging_chandelier() {
 }
 
 #[test]
-fn crypt_grate_and_temple_loophole_do_not_open_a_passage() {
-    for (location, theme_id, kind) in [("Склеп Норвин", "crypt", EdgeKind::Grate), ("Храм Утренней Звезды", "temple", EdgeKind::Loophole)] {
-        let options = json!({ "location": location, "seed": format!("pierce-{theme_id}"), "width": 28, "height": 28 });
+fn crypt_grate_and_underground_temple_loophole_do_not_open_a_passage() {
+    for (location, theme_id, kind) in [("Склеп Норвин", "crypt", EdgeKind::Grate), ("Подземный храм", "temple", EdgeKind::Loophole)] {
+        let options = json!({ "location": location, "themeId": theme_id, "seed": format!("pierce-{theme_id}"), "width": 28, "height": 28 });
         let built = build_themed_scene(&options).expect("сцена");
         assert_eq!(built.theme, theme_id);
+        assert!(!built.map.edges().any(|edge| edge.kind == EdgeKind::Window));
         let pierced: Vec<_> = tm::edge_list(&built.map).into_iter().filter(|edge| edge.kind == kind).cloned().collect();
         assert!(!pierced.is_empty(), "{theme_id}: проёмов вида {kind:?} на карте нет");
         for edge in &pierced {
@@ -438,10 +439,10 @@ fn open_climate_changes_ground_surface_and_vegetation() {
 }
 
 #[test]
-fn open_v4_rocky_rim_connected_from_entrance() {
+fn natural_rocky_rim_connected_from_entrance() {
     for (theme_id, seed) in [("forest", "v3-forest"), ("road", "v3-road"), ("forest", "v3-pond-1"), ("forest", "v3-pond-2")] {
         let map = scene(json!({ "themeId": theme_id, "location": if theme_id == "forest" { "Лес" } else { "Тракт" }, "seed": seed, "width": 28, "height": 24 }));
-        assert_eq!(map.generator.version, "4");
+        assert_eq!(map.generator.version, "5");
         let entrance = map.spawn_points.iter().find(|point| point.id == "party-entrance").expect("вход");
         assert!(tm::cell_passable(&map, entrance.x, entrance.y), "вход проходим");
         let mut seen: HashSet<(i64, i64)> = HashSet::from([(entrance.x, entrance.y)]);
@@ -578,7 +579,7 @@ fn deepest_dungeon_room_gets_second_entrance_under_the_same_key() {
             let (nx, ny) = tm::edge_neighbor(door.x, door.y, door.dir);
             [zone_at(&map, door.x as f64, door.y as f64), zone_at(&map, nx as f64, ny as f64)]
         };
-        let doors: Vec<_> = map.doors.iter().filter(|door| door.id.starts_with("second-entrance-")).collect();
+        let doors: Vec<_> = map.doors.iter().filter(|door| door.id.starts_with("door-second-entrance-")).collect();
         if doors.is_empty() {
             continue;
         }
@@ -621,7 +622,7 @@ fn nature_scenes_meet_dnd_standards() {
         for (label, map) in maps {
             let stats = audit_tactical_map(&map).stats;
             let stat = |key: &str| stats.get(key).unwrap_or_else(|| panic!("{label}: нет {key}"));
-            assert_eq!(map.generator.version, "4", "{label}");
+            assert_eq!(map.generator.version, "5", "{label}");
             if stat("cells") >= 150 {
                 assert!(stat("difficult_pct") >= low && stat("difficult_pct") <= high, "{label}: трудной местности {}%", stat("difficult_pct"));
                 assert!(stat("cover_side_pct") >= cover, "{label}: укрытие сбоку у {}%", stat("cover_side_pct"));
@@ -774,7 +775,7 @@ fn places_are_recognized_by_main_word_and_built_for_purpose() {
     assert!(labels(&smithy).contains(&"Кузня") && assets(&smithy).contains("forge") && assets(&smithy).contains("anvil"), "в кузне нет горна и наковальни");
     let barracks = place("Казарма городской стражи");
     assert_eq!(barracks.generator.id, "building-with-yard", "«городской» не делает казарму городом");
-    assert!(labels(&barracks).contains(&"Спальня стражи") && assets(&barracks).contains("bunk_bed"));
+    assert!(labels(&barracks).contains(&"Спальня стражи") && assets(&barracks).contains("barracks_bed"));
     assert!(count(&place("Кладбище за часовней"), "grave") >= 6, "на кладбище нет рядов могил");
     assert!(labels(&place("Подземелье под замком")).contains(&"Караульная"), "подземелье — не пещера");
     assert_eq!(place("Хутор у леса").generator.id, "settlement-layout", "хутор у леса — поселение, а не лес");

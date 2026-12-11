@@ -2287,20 +2287,18 @@ fn medical_examination_plan(plan: &Value, state: &Value, player_id: &str) -> Val
 
 /// Ответ «здесь больше нечего искать» на распознанную проверку осмотра в
 /// авторской кампании, когда записей сцены для её навыка не осталось (3.2).
-fn nothing_left_answer(state: &Value, command: &Value, message: &str) -> Option<String> {
-    if !is_str(command.get("command_type"), "MakeAbilityCheck") || js::truthy(at(Some(state), &["mechanics", "combat", "active"])) {
-        return None;
-    }
-    sk_scenario::campaign_scenario::campaign_scenario(state)?;
-    let skill = js::s(command.get("skill")).replace('_', "-");
-    let request = outcomes::record_request(message, &json!({ "skill": skill })).filter(|request| outcomes::nothing_left_applies(state, message, *request))?;
-    if has_unambiguous_authored_clue(state, &skill, message) || outcomes::scene_record_secret(state, &skill).is_some() {
+/// При живой речи сервера (`living`) вопрос о месте получает его описание.
+/// Само прочтение — общее с автономным оркестратором
+/// (`request_reading::read_nothing_left`).
+fn nothing_left_answer(state: &Value, command: &Value, message: &str, living: bool) -> Option<String> {
+    if !is_str(command.get("command_type"), "MakeAbilityCheck") {
         return None;
     }
     let actor_id = js::s(command.get("actor_id"));
     let hero = list(state.get("players")).iter().find(|player| js::s(get(Some(player), "id")) == actor_id);
     let name = trim_sentence_end(or(get(hero, "character"), get(hero, "name")), 80);
-    Some(outcomes::nothing_left_text(request, &name, &js::s(at(Some(state), &["scene", "location"]))))
+    let scene = request_reading::SceneReading::of(state, &actor_id, message, state.get("state_version").and_then(Value::as_i64).unwrap_or(0));
+    request_reading::read_nothing_left(&scene, &json!({ "skill": js::s(command.get("skill")).replace('_', "-") }), &name, living)
 }
 
 /// `freeActionEffectText(events, state)`: слова ведущего о подтверждённых последствиях.
@@ -2472,9 +2470,30 @@ fn infinitive_goal() -> &'static fancy_regex::Regex {
     re!(r"^\p{L}+(?:ть|ться|ти|чь)(?![\p{L}\p{M}])", "u")
 }
 
+/// Простое действие без своей детали исхода при живой речи сервера
+/// (`GameOrchestrator::living_voice`, Rust-only): слова игрока остаются
+/// цитатой, исход говорится о герое. Без неё ответом было «Вышло: Поднимаю
+/// шишку с пола.» — эхо заявки с ярлыком.
+fn living_plain_outcome(hero: &str, goal: &str, failed: bool) -> String {
+    let turn = goal.chars().count() % 3;
+    if failed {
+        [
+            format!("«{goal}» — {hero} пробует, но на этот раз не выходит."),
+            format!("{hero} берётся за дело — «{goal}», — и оно не даётся."),
+            format!("«{goal}» — не в этот раз: {hero} остаётся ни с чем."),
+        ][turn].clone()
+    } else {
+        [
+            format!("«{goal}» — {hero} делает это без помех."),
+            format!("{hero} так и поступает: «{goal}». Всё выходит как задумано."),
+            format!("«{goal}» — сказано и сделано, {hero} справляется."),
+        ][turn].clone()
+    }
+}
+
 /// `deterministicFreeActionNarration(...)`: короткий текст свободного
 /// действия из задумки и записанных событий.
-fn deterministic_free_action_narration(free_action: &Value, message: &str, events: &[Value], state: &Value, unconfirmed_passage: bool, roleplay_speech: bool) -> OrchestratorResult<String> {
+fn deterministic_free_action_narration(free_action: &Value, message: &str, events: &[Value], state: &Value, unconfirmed_passage: bool, roleplay_speech: bool, living: bool) -> OrchestratorResult<String> {
     let kind = kind_of(free_action);
     if roleplay_speech && succeeded_kind(&kind) {
         let quote = match_all(re!(r"«([^«»]{3,400})»", "gu"), message).iter().map(|found| text::trim(&group(found, 1)).to_string()).collect::<Vec<_>>().join(" ");
@@ -2564,6 +2583,8 @@ fn deterministic_free_action_narration(free_action: &Value, message: &str, event
             } else {
                 format!("{hero} добивается своего.")
             }
+        } else if living {
+            living_plain_outcome(&hero, &goal, failed)
         } else {
             format!("{}: {goal}.", if failed { "Не вышло" } else { "Вышло" })
         }
@@ -3457,7 +3478,7 @@ impl GameOrchestrator {
             rendered_elapsed_ms = (self.now_ms() - render_started).max(0);
         }
         let narration_state = campaign_state_for_viewer(Some(&state), Some(viewer), Some(&str_value(player_id))).map_err(projection_error)?.unwrap_or_else(|| json!({}));
-        let deterministic_text = deterministic_free_action_narration(&narration_free_action, message, &public_events, &narration_state, unconfirmed_passage, roleplay_speech)?;
+        let deterministic_text = deterministic_free_action_narration(&narration_free_action, message, &public_events, &narration_state, unconfirmed_passage, roleplay_speech, self.living_voice)?;
         let deterministic_provider = text::test(re!(r"^deterministic(?:-|$)", "u"), &rendered_provider);
         let first_nonempty = |options: [&String; 3]| options.into_iter().find(|text| !text.is_empty()).cloned().unwrap_or_default();
         let preferred = if unverified_discovery_failure {
@@ -5253,7 +5274,16 @@ impl GameOrchestrator {
         if js::truthy(intent.get("requires_clarification")) || js::truthy(plan.get("clarification_required")) {
             let narration = match nullish(plan.get("clarification_message"), None) {
                 Some(message) => message.clone(),
-                None => str_value(human_missing_information(nullish(intent.get("missing_information"), plan.get("missing_information")), &authoritative_state, &intent)),
+                None => {
+                    let text = human_missing_information(nullish(intent.get("missing_information"), plan.get("missing_information")), &authoritative_state, &intent);
+                    // «Кому это — …?» по кругу, когда названного собеседника в сцене
+                    // нет («спрашиваю у стражника на дверях»): при живой речи
+                    // сервер прямо говорит, что других здесь нет.
+                    match (self.living_voice, text.strip_prefix("Кому это — ").and_then(|rest| rest.strip_suffix('?'))) {
+                        (true, Some(names)) => str_value(format!("К кому обращается герой? Здесь можно поговорить: {names}. Никого другого в сцене нет — назовите одного из них по имени.")),
+                        _ => str_value(text),
+                    }
+                }
             };
             let absent = js::truthy(intent.get("absent_npc")) || js::is_true(intent.get("hostile_answer"));
             let mut response = obj(vec![
@@ -5315,7 +5345,7 @@ impl GameOrchestrator {
         // Таблица исходов (план Асстохана, 3.2): осмотру в авторской кампании
         // нечего открыть — прямой ответ до броска, без коммита.
         if let (Some(command), None) = (&plan_check, &verified_roll) {
-            if let Some(answer) = nothing_left_answer(&authoritative_state, command, &message) {
+            if let Some(answer) = nothing_left_answer(&authoritative_state, command, &message, self.living_voice) {
                 return Ok(obj(vec![
                     ("narration", Some(str_value(answer))),
                     ("effects", Some(empty_effects())),

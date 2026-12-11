@@ -219,12 +219,6 @@ function burstFootprint(map: TacticalMap, cue: Extract<SpellAnimationCue, { kind
   return { all, present, visible: visibleCells, fogged }
 }
 
-/** Край карты не является туманом: только существующая скрытая клетка блокирует объём. */
-function burstVolumeVisible(map: TacticalMap, cue: Extract<SpellAnimationCue, { kind: 'burst' }>, actors: readonly SpellEffectActor[]) {
-  const footprint = burstFootprint(map, cue, actors)
-  return footprint.present.length > 0 && !footprint.fogged
-}
-
 function visibleRadius(map: TacticalMap, center: BoardPoint, radiusCells: number) {
   const radius = Math.max(.35, Number(radiusCells) || .35)
   let limit = radius

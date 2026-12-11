@@ -65,6 +65,21 @@ const PAGE = `<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>
  * @param {BuiltAtlas | undefined} atlas
  */
 function finish(builtMaterials, atlas) {
+  // Авторские покрытия собираются отдельным инструментом. Сохраняем их в
+  // staging перед полной публикацией пакета, включая выбранный масштаб.
+  const published = join(OUTPUT, 'manifest.json')
+  const current = existsSync(published) ? JSON.parse(readFileSync(published, 'utf8')) : null
+  const authoredFloors = Object.fromEntries(Object.entries(current?.floors ?? {}).filter(([, floor]) => {
+    const textures = /** @type {{color: string; normal: string; orm: string; height: string}} */ (floor)
+    const paths = [textures.color, textures.normal, textures.orm, textures.height]
+    if (!paths.every((file) => /^floors\/story-v1-[a-z-]+\/(?:color|normal|orm|height)\.png$/u.test(file))) return false
+    for (const file of paths) {
+      const destination = join(STAGING, file)
+      mkdirSync(dirname(destination), { recursive: true })
+      cpSync(join(OUTPUT, file), destination)
+    }
+    return true
+  }))
   const files = []
   const walk = (/** @type {string} */ folder) => {
     for (const entry of readdirSync(folder, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
@@ -82,6 +97,7 @@ function finish(builtMaterials, atlas) {
   const floors = Object.fromEntries(Object.entries(source.floors)
     .filter(([key]) => ['color', 'normal', 'orm', 'height'].every((map) => has(`floors/${key}/${map}.jpg`)))
     .map(([key, floor]) => [key, { color: `floors/${key}/color.jpg`, normal: `floors/${key}/normal.jpg`, orm: `floors/${key}/orm.jpg`, height: `floors/${key}/height.jpg`, cells: floor.cells, relief: floor.relief }]))
+  Object.assign(floors, authoredFloors)
   const materials = Object.fromEntries(Object.entries(builtMaterials).sort(([a], [b]) => a.localeCompare(b)).map(([key, built]) => {
     const colorFile = `materials/${key}/color.${built.colorFormat ?? 'jpg'}`
     if (!has(colorFile)) throw new Error(`нет фактуры материала ${key}`)
@@ -124,7 +140,8 @@ function finish(builtMaterials, atlas) {
       if (!prop.preview || !atlas.sizes[prop.key] || !atlas.sizes[prop.key].every((value) => Number.isFinite(value) && value > 0)) throw new Error(`нет кадра или размера 2D-атласа ${prop.key}`)
     }
   }
-  const manifest = { schema: 'graphics-style/v1', style: STYLE, label: source.label, revision, license: source.license, sources: source.sources, floors, materials, walls, props, ...(atlas ? { atlas: { image: atlas.image, key: atlas.key } } : {}), files }
+  const sources = Object.keys(authoredFloors).length ? [...source.sources, 'tools/build-story-terrain.py'] : source.sources
+  const manifest = { schema: 'graphics-style/v1', style: STYLE, label: source.label, revision, license: source.license, sources, floors, materials, walls, props, ...(atlas ? { atlas: { image: atlas.image, key: atlas.key } } : {}), files }
   rmSync(OUTPUT, { recursive: true, force: true })
   mkdirSync(OUTPUT, { recursive: true })
   cpSync(STAGING, OUTPUT, { recursive: true, filter: (path) => path !== join(STAGING, 'meta.json') })

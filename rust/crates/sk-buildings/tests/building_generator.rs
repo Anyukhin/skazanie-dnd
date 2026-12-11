@@ -15,6 +15,7 @@ use sk_buildings::building_generator::{
     safe_room, tactical_fitness_warnings, Rect, ARES_FORTRESS_GENERATOR, ARES_FORTRESS_SIZE, BUILDING_GENERATOR, FURNISHED_QUARTER_CELLS, REFERENCE_SIZE,
 };
 use sk_map_core::map_quality::audit_tactical_map;
+use sk_scene_base::asset_registry::asset_by_id;
 use sk_tactical::tactical_map::{self as tm, EdgeKind, TacticalMap};
 
 fn generate(options: Value) -> TacticalMap {
@@ -127,7 +128,7 @@ fn entry_controls_spawn_and_hall_reveal_keeping_props() {
     let revealed_in = |map: &TacticalMap, zone: &str| tm::cells(map).filter(|cell| cell.zone == zone && cell.revealed).count();
     let outside = party(&exterior);
     let inside = party(&interior);
-    assert_eq!(tm::cell_at(&exterior, outside.0, outside.1).map(|cell| cell.zone), Some("yard"));
+    assert_eq!(tm::cell_at(&exterior, outside.0, outside.1).map(|cell| cell.zone), Some("path"));
     assert_eq!(tm::cell_at(&interior, inside.0, inside.1).map(|cell| cell.zone), Some("hall"));
     assert!(revealed_in(&interior, "hall") > 0);
     for zone in ["kitchen", "store"] {
@@ -143,10 +144,10 @@ fn reference_map_is_valid_with_three_rooms_and_yard() {
     assert!(tm::validate_tactical_map(&map).errors.is_empty());
     let mut labelled: Vec<&str> = map.zones.iter().filter(|zone| !zone.label.is_empty()).map(|zone| zone.id.as_str()).collect();
     labelled.sort_unstable();
-    assert_eq!(labelled, ["hall", "kitchen", "store", "yard"]);
+    assert_eq!(labelled, ["forecourt", "hall", "kitchen", "outbuilding", "store", "yard"]);
     assert_eq!(map.zones.iter().find(|zone| zone.id == "yard").map(|zone| zone.kind.as_str()), Some("exterior"));
     let counts = passable_counts(&map);
-    for zone in ["hall", "kitchen", "store", "yard"] {
+    for zone in ["forecourt", "hall", "kitchen", "outbuilding", "store", "yard"] {
         assert!(counts.get(zone).copied().unwrap_or(0) > 4, "в зоне {zone} мало клеток");
     }
     assert!(counts["hall"] > counts["kitchen"], "общий зал обязан быть крупнее кухни");
@@ -223,7 +224,7 @@ fn overlays_and_legacy_cells() {
     assert!(map.overlays.compass && map.overlays.scale_bar);
     let mut labels: Vec<&str> = map.overlays.room_labels.iter().map(|label| label.zone_id.as_str()).collect();
     labels.sort_unstable();
-    assert_eq!(labels, ["hall", "kitchen", "store", "yard"]);
+    assert_eq!(labels, ["forecourt", "hall", "kitchen", "outbuilding", "store", "yard"]);
     let cells = tm::legacy_cells_from_tactical_map(&map);
     assert_eq!(cells.len() as i64, map.width * map.height);
     assert!(cells.iter().any(|cell| cell["type"] == "wall" || cell.get("walls").is_some()), "стены обязаны читаться старым кодом");
@@ -449,16 +450,23 @@ fn room_area_range(use_: &str, zone: &str) -> Option<(usize, usize)> {
         ("tavern", "store") => (300, 1000),
         ("tavern", "guest") => (300, 900),
         ("shop", "hall") => (500, 1300),
-        ("shop", "store") => (300, 700),
-        ("shop", "workshop") => (300, 700),
+        // Коридорная лавка (2026-12-07): комнаты за коридором — на всю глубину.
+        ("shop", "store") => (300, 800),
+        ("shop", "workshop") => (300, 800),
+        // Жильё за лавкой коридорного дома (2026-12-07).
+        ("shop", "bedroom" | "kitchen") => (300, 900),
         ("dwelling", "hall") => (600, 1600),
         ("dwelling", "kitchen" | "bedroom") => (300, 1250),
         ("dwelling", "store") => (200, 700),
         ("manor", "hall") => (900, 1800),
         ("manor", "salon") => (400, 1100),
-        ("manor", "kitchen") => (400, 1250),
+        ("manor", "kitchen") => (400, 1400),
         ("manor", "store") => (300, 1000),
-        ("manor", "study" | "bedroom") => (300, 900),
+        // Усадьба большим домом (2026-12-07): крылья в три-четыре помещения
+        // во всю ширину крыла; кухне, первой полосе, достаётся остаток.
+        ("manor", "study" | "bedroom") => (300, 1400),
+        ("manor", "dining") => (400, 1800),
+        ("manor", "library" | "servants" | "armory" | "workshop") => (300, 1400),
         _ => return None,
     })
 }
@@ -542,9 +550,30 @@ fn large_plot_grows_yard_not_rooms() {
 fn yard_is_farmstead_of_its_use() {
     for seed in ["yard-a", "yard-b", "yard-c"] {
         let tavern = build(json!({ "seed": seed, "width": 36, "height": 30, "design": { "building_use": "tavern", "climate": "temperate" } })).map;
-        assert!(assets_in(&tavern, "yard").contains("hitching_post"), "{seed}: у трактира нет коновязи");
+        assert!(assets_in(&tavern, "forecourt").contains("hitching_post"), "{seed}: у трактира нет коновязи");
         let house = build(json!({ "seed": seed, "width": 36, "height": 30, "design": { "building_use": "dwelling", "climate": "temperate" } })).map;
-        assert!(assets_in(&house, "yard").contains("garden_bed"), "{seed}: у дома нет огорода");
+        assert!(assets_in(&house, "forecourt").contains("garden_bed"), "{seed}: у дома нет огорода");
+    }
+}
+
+#[test]
+fn building_plots_distinguish_uses_and_keep_a_route_from_the_gate() {
+    for (use_, court) in [
+        ("dwelling", "Огород"), ("tavern", "Коновязь"), ("shop", "Торговый навес"), ("manor", "Парадный сад"),
+        ("smithy", "Кузнечный двор"), ("barracks", "Учебный двор"), ("mill", "Погрузочный двор"),
+    ] {
+        let mut layouts = HashSet::new();
+        for seed in ["s1", "s2", "s3", "s7", "s13"] {
+            let map = build(json!({ "seed": seed, "design": { "building_use": use_ } })).map;
+            assert_eq!(map.zones.iter().find(|zone| zone.id == "forecourt").map(|zone| zone.label.as_str()), Some(court), "{use_}/{seed}");
+            let (x, y) = party(&map);
+            let reached = tm::reachable_cells(&map, x, y, true, None);
+            assert!(tm::cells(&map).filter(|cell| cell.zone == "forecourt" && reached.contains(&(cell.x, cell.y))).count() >= 16, "{use_}/{seed}");
+            assert!(audit_tactical_map(&map).problems.is_empty(), "{use_}/{seed}");
+            let (left, top, right, bottom) = zone_bounds(&map, "hall");
+            layouts.insert((right - left, bottom - top));
+        }
+        assert!(layouts.len() >= 2, "{use_}: одинаковый зал на всех участках");
     }
 }
 
@@ -652,7 +681,31 @@ fn smithy_and_barracks_are_buildings_of_their_use() {
     assert!(smithy.zones.iter().any(|zone| zone.label == "Кузня") && assets.contains("forge") && assets.contains("anvil"), "в кузне нет горна и наковальни");
     let (_, barracks) = pipeline_maps("quality/place/Казарма городской стражи").remove(0);
     assert_eq!(barracks.generator.id, "building-with-yard");
-    assert!(barracks.zones.iter().any(|zone| zone.label == "Спальня стражи") && barracks.props.iter().any(|prop| prop.asset_id == "bunk_bed"));
+    assert!(barracks.zones.iter().any(|zone| zone.label == "Спальня стражи"));
+    assert!(asset_list_in(&barracks, "barracks").iter().filter(|asset| *asset == "barracks_bed").count() >= 2);
+    assert!(assets_in(&barracks, "armory").contains("weapon_rack"));
+    assert!(assets_in(&barracks, "hall").contains("training_dummy"));
+}
+
+#[test]
+fn mills_put_the_wheel_in_water_against_the_workroom() {
+    for seed in ["s1", "s2", "s3", "s7", "s13"] {
+        let built = build(json!({"seed": seed, "design": {"building_use": "mill"}}));
+        let map = &built.map;
+        let audit = audit_tactical_map(map);
+        assert!(audit.problems.is_empty(), "{seed}: {:?}", audit.problems);
+        assert!(!matches!(built.fallback, "safe_room" | "no_props"), "{seed}: {}", built.fallback);
+        let wheel = map.props.iter().find(|prop| prop.asset_id == "water_wheel").expect("водяное колесо");
+        let (x, y) = (wheel.x.floor() as i64, wheel.y.floor() as i64);
+        assert!((y - 1..=y + 1).all(|row| tm::cell_at(map, x, row).is_some_and(|at| at.surface == "water")));
+        assert!([-1, 1].into_iter().any(|dx| {
+            tm::cell_at(map, x + dx, y).is_some_and(|cell| cell.zone == "hall")
+                && tm::edge_between(map, x, y, x + dx, y).unwrap().is_some_and(|edge| edge.kind == EdgeKind::Wall)
+        }), "{seed}: ось колеса должна примыкать к глухой стене мельницы");
+        assert!(assets_in(map, "hall").contains("millstone"), "{seed}: {:?}", assets_in(map, "hall"));
+        assert!(tm::cells(map).any(|cell| cell.y == 0 && cell.surface == "water"), "{seed}");
+        assert!(tm::cells(map).any(|cell| cell.y == map.height - 1 && cell.surface == "water"), "{seed}");
+    }
 }
 
 #[test]
@@ -751,5 +804,301 @@ fn backed_furniture_stands_against_walls_not_the_reserved_spawn() {
             });
             assert!(against_wall, "{seed}: {} на {},{} стоит не у стены", prop.asset_id, cells[0].0, cells[0].1);
         }
+    }
+}
+
+// --- усадьба большим домом (2026-12-07) --------------------------------------------------
+
+const ESTATE_SEEDS: [&str; 5] = ["estate-a", "estate-b", "estate-c", "estate-d", "estate-e"];
+
+fn estate(seed: &str, width: i64, height: i64) -> TacticalMap {
+    let built = build(json!({ "seed": seed, "width": width, "height": height, "design": { "building_use": "manor", "topology": "organic" } }));
+    assert_eq!(built.fallback, "none", "{seed}");
+    assert_eq!(built.map.generator.version.as_str(), "11", "{seed}: не большой дом");
+    built.map
+}
+
+/// Помещения дома: интерьерные зоны без кладки и коридора.
+fn estate_rooms(map: &TacticalMap) -> Vec<&str> {
+    map.zones.iter().filter(|zone| zone.kind == "interior" && zone.id != "walls" && zone.id != "corridor").map(|zone| zone.id.as_str()).collect()
+}
+
+#[test]
+fn estate_manor_has_eight_to_fourteen_rooms_of_clear_purpose() {
+    for (width, height) in [(26, 26), (30, 28), (36, 30)] {
+        for seed in ESTATE_SEEDS {
+            let map = estate(seed, width, height);
+            let label = format!("{seed}/{width}×{height}");
+            let rooms = estate_rooms(&map);
+            assert!((8..=14).contains(&rooms.len()), "{label}: помещений {} {rooms:?}", rooms.len());
+            for purpose in ["hall", "dining", "kitchen", "store", "servants", "salon", "study", "bedroom"] {
+                assert!(rooms.contains(&purpose), "{label}: нет {purpose} {rooms:?}");
+            }
+            for zone in map.zones.iter().filter(|zone| rooms.contains(&zone.id.as_str())) {
+                assert!(!zone.label.is_empty() && zone.label != zone.id, "{label}: у {} нет подписи", zone.id);
+                assert!(windows_of(&map, &zone.id) > 0, "{label}: в {} нет окна", zone.id);
+            }
+            // Пол различает назначение: паркет зала, плиты кухни, настил спальни.
+            let floor = |zone: &str| map.zones.iter().find(|entry| entry.id == zone).and_then(|entry| entry.floor().map(str::to_string));
+            let material = |zone: &str| tm::cells(&map).find(|cell| cell.passable && cell.zone == zone).map(|cell| cell.material);
+            assert_eq!(floor("hall").as_deref(), Some("parquet"), "{label}");
+            assert_eq!(material("kitchen"), Some("stone"), "{label}");
+            assert_ne!(floor("salon"), floor("hall"), "{label}");
+            assert_ne!(floor("bedroom"), floor("study"), "{label}");
+            assert!(reachability_issues(&map).is_empty(), "{label}: {:?}", reachability_issues(&map));
+            let problems: Vec<&str> = audit_tactical_map(&map).problems.iter().map(|problem| problem.code).collect();
+            assert!(problems.is_empty(), "{label}: {problems:?}");
+        }
+    }
+}
+
+#[test]
+fn estate_house_covers_half_of_a_scene_plot_and_keeps_a_small_meaningful_yard() {
+    for seed in ESTATE_SEEDS {
+        let map = estate(seed, 26, 26);
+        let kinds: HashMap<&str, &str> = map.zones.iter().map(|zone| (zone.id.as_str(), zone.kind.as_str())).collect();
+        let total = (map.width * map.height) as usize;
+        let roofed = tm::cells(&map).filter(|cell| kinds.get(cell.zone) == Some(&"interior")).count();
+        assert!(roofed * 2 >= total, "{seed}: под крышей {roofed} из {total}");
+        // Двор осмысленный: дорожка от ворот к двери, сад с колодцем, хозяйственная постройка.
+        assert!(tm::cells(&map).any(|cell| cell.zone == "path"), "{seed}: нет дорожки");
+        assert!(map.zones.iter().any(|zone| zone.id == "outbuilding"), "{seed}: нет конюшни");
+        let outside: Vec<String> = ["yard", "forecourt", "outbuilding", "path"].iter().flat_map(|zone| asset_list_in(&map, zone)).collect();
+        for asset in ["well", "flower_bed"] {
+            assert!(outside.iter().any(|entry| entry == asset), "{seed}: во дворе нет {asset}");
+        }
+    }
+}
+
+#[test]
+fn estate_rooms_are_furnished_by_purpose_with_things_on_surfaces() {
+    let purpose: [(&str, &[&str]); 8] = [
+        ("hall", &["fireplace"]),
+        ("dining", &["table_long"]),
+        ("kitchen", &["kitchen_stove"]),
+        ("study", &["writing_desk"]),
+        ("bedroom", &["double_bed"]),
+        ("servants", &["bunk_bed"]),
+        ("armory", &["weapon_rack"]),
+        ("library", &["bookcase_tall"]),
+    ];
+    for (width, height) in [(26, 26), (36, 30)] {
+        for seed in ESTATE_SEEDS {
+            let map = estate(seed, width, height);
+            let label = format!("{seed}/{width}×{height}");
+            for (zone, required) in purpose {
+                if !map.zones.iter().any(|entry| entry.id == zone) {
+                    continue;
+                }
+                let assets = assets_in(&map, zone);
+                for asset in required {
+                    assert!(assets.contains(*asset), "{label}: в {zone} нет {asset}: {assets:?}");
+                }
+            }
+            assert!(!assets_in(&map, "kitchen").contains("bunk_bed"), "{label}: койка на кухне");
+            assert!(!assets_in(&map, "hall").contains("cauldron"), "{label}: котёл в парадном зале");
+            let mounted = map.props.iter().filter(|prop| matches!(prop.mount, Some(tm::PropMount::Surface { .. }))).count();
+            assert!(mounted >= 3, "{label}: на столах и полках {mounted} вещей");
+        }
+    }
+}
+
+#[test]
+fn explicit_scheme_or_courtyard_keeps_the_previous_manor() {
+    for design in [json!({ "building_use": "manor", "scheme": "wing" }), json!({ "building_use": "manor", "topology": "courtyard" })] {
+        let built = build(json!({ "seed": "estate-opt-out", "width": 30, "height": 28, "design": design }));
+        assert_ne!(built.map.generator.version.as_str(), "11", "{design}");
+    }
+    // Мала карта — прежняя усадьба с участком.
+    let small = build(json!({ "seed": "estate-small", "width": 22, "height": 20, "design": { "building_use": "manor" } }));
+    assert_ne!(small.map.generator.version.as_str(), "11");
+}
+
+/// Помещения по обе стороны двери.
+fn door_sides<'a>(map: &'a TacticalMap, door: &tm::TacticalDoor) -> [Option<&'a str>; 2] {
+    let (nx, ny) = tm::edge_neighbor(door.x, door.y, door.dir);
+    [tm::cell_at(map, door.x, door.y).map(|cell| cell.zone), tm::cell_at(map, nx, ny).map(|cell| cell.zone)]
+}
+
+/// Граф соседства дома: кухня рядом со столовой, кладовая — только через
+/// кухню, спальни — не из парадного зала, у кухни или кладовой дверь во
+/// двор; в каждой жилой комнате тёплый свет.
+#[test]
+fn estate_rooms_follow_a_privacy_gradient_and_every_living_room_is_lit() {
+    const LIGHTS: [&str; 8] = ["fireplace", "chandelier", "candelabra", "candle", "desk_candlestick", "kitchen_stove", "lantern_wall", "torch_wall"];
+    for (width, height) in [(26, 26), (36, 30)] {
+        for seed in ESTATE_SEEDS {
+            let map = estate(seed, width, height);
+            let label = format!("{seed}/{width}×{height}");
+            let doors: Vec<[Option<&str>; 2]> = map.doors.iter().map(|door| door_sides(&map, door)).collect();
+            let joins = |a: &str, b: &str| doors.iter().any(|sides| sides.contains(&Some(a)) && sides.contains(&Some(b)));
+            for zone in estate_rooms(&map).into_iter().filter(|zone| !["hall", "store"].contains(zone)) {
+                assert!(map.doors.iter().any(|door| door.id == format!("{zone}-door")), "{label}: у {zone} нет своей двери");
+            }
+            assert!(joins("kitchen", "dining"), "{label}: кухня не у столовой");
+            let store_doors: Vec<_> = doors.iter().filter(|sides| sides.contains(&Some("store"))).collect();
+            assert!(!store_doors.is_empty() && store_doors.iter().all(|sides| sides.contains(&Some("kitchen")) || sides.iter().any(|side| side.is_some_and(|zone| !map.zones.iter().any(|entry| entry.id == zone && entry.kind == "interior")))), "{label}: в кладовую не через кухню {store_doors:?}");
+            for zone in estate_rooms(&map).into_iter().filter(|zone| zone.starts_with("bedroom")) {
+                assert!(!joins(zone, "hall"), "{label}: {zone} открыта в парадный зал");
+            }
+            let back = map.doors.iter().find(|door| door.id == "back-door").unwrap_or_else(|| panic!("{label}: нет двери во двор"));
+            assert!(door_sides(&map, back).iter().any(|side| matches!(side, Some("kitchen" | "store"))), "{label}: дверь во двор не из службы");
+            for zone in estate_rooms(&map).into_iter().filter(|zone| !["store", "armory", "workshop"].contains(zone)) {
+                let assets = assets_in(&map, zone);
+                assert!(LIGHTS.iter().any(|light| assets.contains(*light)), "{label}: в {zone} нет света: {assets:?}");
+            }
+            // Ось от парадной двери через зал — дорожка.
+            assert!(assets_in(&map, "hall").contains("rug_runner"), "{label}: нет дорожки по оси зала");
+        }
+    }
+}
+
+// --- заготовки комнат (2026-12-07) ------------------------------------------------------
+
+/// Комнаты здания и те из них, что обставлены заготовкой: её предметы помечены
+/// `prefab-<зона>-`.
+fn prefab_rooms(map: &TacticalMap) -> (Vec<String>, Vec<String>) {
+    let rooms: Vec<String> = map
+        .zones
+        .iter()
+        .filter(|zone| zone.kind == "interior" && zone.id != "walls" && zone.id != "corridor")
+        .map(|zone| zone.id.clone())
+        .filter(|zone| tm::cells(map).any(|cell| cell.zone == zone.as_str() && cell.passable))
+        .collect();
+    // Опорная клетка в самой зоне: у «bedroom» и «bedroom-2» общий префикс.
+    let prefabbed = rooms
+        .iter()
+        .filter(|zone| map.props.iter().any(|prop| prop.id.starts_with(&format!("prefab-{zone}-")) && tm::cell_at(map, prop.x.floor() as i64, prop.y.floor() as i64).is_some_and(|cell| cell.zone == zone.as_str())))
+        .cloned()
+        .collect();
+    (rooms, prefabbed)
+}
+
+#[test]
+fn room_prefabs_furnish_most_rooms_and_keep_the_map_playable() {
+    // (назначение, топология, участок, наименьшая доля комнат с заготовкой)
+    let cases: [(&str, Option<&str>, (i64, i64), f64); 6] = [
+        ("manor", Some("organic"), (26, 26), 0.6),
+        ("manor", Some("organic"), (36, 30), 0.6),
+        ("tavern", None, (26, 26), 0.5),
+        ("tavern", None, (22, 20), 0.5),
+        ("dwelling", None, (26, 26), 0.8),
+        ("dwelling", None, (22, 20), 0.8),
+    ];
+    for (use_, topology, (width, height), floor) in cases {
+        let (mut total, mut furnished) = (0_usize, 0_usize);
+        for seed in ["prefab-a", "prefab-b", "prefab-c", "prefab-d", "prefab-e"] {
+            let mut design = json!({ "building_use": use_ });
+            if let Some(topology) = topology {
+                design["topology"] = json!(topology);
+            }
+            let built = build(json!({ "seed": seed, "width": width, "height": height, "design": design }));
+            let label = format!("{use_}/{width}×{height}/{seed}");
+            assert_eq!(built.fallback, "none", "{label}: сборка ушла на запасную ступень");
+            let audit = audit_tactical_map(&built.map);
+            assert!(audit.problems.is_empty(), "{label}: {:?}", audit.problems);
+            assert!(reachability_issues(&built.map).is_empty(), "{label}: {:?}", reachability_issues(&built.map));
+            let (rooms, prefabbed) = prefab_rooms(&built.map);
+            for zone in &prefabbed {
+                // Заготовка — ядро комнаты, прежняя расстановка её дополняет: чужие
+                // предметы не стоят на клетках заготовки и не загораживают подход к её
+                // мебели у стены (клетка перед лицом шкафа, кровати, очага).
+                let in_zone = |prop: &&tm::TacticalProp| tm::cell_at(&built.map, prop.x.floor() as i64, prop.y.floor() as i64).is_some_and(|cell| cell.zone == zone.as_str());
+                let core: Vec<&tm::TacticalProp> = built.map.props.iter().filter(|prop| prop.id.starts_with(&format!("prefab-{zone}-"))).filter(in_zone).collect();
+                let taken: HashSet<(i64, i64)> = core.iter().flat_map(|prop| prop.footprint.iter().map(|cell| (cell.x, cell.y))).collect();
+                let mut approaches: HashSet<(i64, i64)> = HashSet::new();
+                for prop in core.iter().filter(|prop| prop.footprint.len() > 0 && prop.mount.is_none()) {
+                    let Some(asset) = asset_by_id(&prop.asset_id) else { continue };
+                    if !matches!(asset.anchor.as_str(), "wall" | "corner") {
+                        continue;
+                    }
+                    let (dx, dy) = match (prop.rotation as i64).rem_euclid(360) {
+                        90 => (-1, 0),
+                        180 => (0, -1),
+                        270 => (1, 0),
+                        _ => (0, 1),
+                    };
+                    let own: HashSet<(i64, i64)> = prop.footprint.iter().map(|cell| (cell.x, cell.y)).collect();
+                    approaches.extend(own.iter().map(|(x, y)| (x + dx, y + dy)).filter(|cell| !own.contains(cell)));
+                }
+                for prop in built.map.props.iter().filter(|prop| !prop.id.starts_with("prefab-")).filter(in_zone) {
+                    for cell in prop.footprint.iter().map(|cell| (cell.x, cell.y)) {
+                        assert!(!taken.contains(&cell), "{label}: {} {} на клетке заготовки {cell:?}", prop.id, prop.asset_id);
+                        assert!(!(prop.blocks_move && approaches.contains(&cell)), "{label}: {} {} загородил подход к мебели заготовки {cell:?}", prop.id, prop.asset_id);
+                    }
+                }
+            }
+            total += rooms.len();
+            furnished += prefabbed.len();
+        }
+        let share = furnished as f64 / total as f64;
+        eprintln!("заготовки: {use_} {width}×{height} — {furnished}/{total} ({:.0} %)", share * 100.0);
+        assert!(share >= floor, "{use_} {width}×{height}: заготовки в {furnished} из {total} комнат");
+    }
+}
+
+/// Плотность обстановки до заготовок (ветка сведения a503927b, сиды prefab-a…e,
+/// участок 26×26): предметов всего и мебели со следом на 10 клеток пола — по
+/// назначению здания и роли комнаты. Числа — docs/room-prefabs.md.
+const DENSITY_BEFORE: [(&str, &str, f64, f64); 20] = [
+    ("dwelling", "bedroom", 2.58, 2.25),
+    ("dwelling", "hall", 2.24, 1.68),
+    ("dwelling", "kitchen", 2.21, 2.21),
+    ("dwelling", "store", 2.50, 2.50),
+    ("manor", "armory", 3.30, 3.08),
+    ("manor", "bedroom", 4.10, 2.93),
+    ("manor", "dining", 4.38, 2.64),
+    ("manor", "hall", 2.70, 2.01),
+    ("manor", "kitchen", 3.46, 2.76),
+    ("manor", "salon", 4.93, 3.55),
+    ("manor", "servants", 4.09, 3.62),
+    ("manor", "store", 3.68, 3.68),
+    ("manor", "study", 4.20, 2.82),
+    ("shop", "hall", 2.60, 2.05),
+    ("shop", "store", 2.92, 2.92),
+    ("shop", "workshop", 1.77, 1.77),
+    ("tavern", "guest", 3.10, 2.50),
+    ("tavern", "hall", 3.93, 2.88),
+    ("tavern", "kitchen", 2.31, 2.24),
+    ("tavern", "store", 2.91, 2.91),
+];
+
+/// Предметов всего и мебели со следом на 10 клеток пола по ролям комнат.
+fn room_density(use_: &str, topology: Option<&str>) -> HashMap<String, (f64, f64)> {
+    let mut sums: HashMap<String, (usize, usize, usize)> = HashMap::new();
+    for seed in ["prefab-a", "prefab-b", "prefab-c", "prefab-d", "prefab-e"] {
+        let mut design = json!({ "building_use": use_ });
+        if let Some(topology) = topology {
+            design["topology"] = json!(topology);
+        }
+        let map = build(json!({ "seed": seed, "width": 26, "height": 26, "design": design })).map;
+        for zone in map.zones.iter().filter(|zone| zone.kind == "interior" && zone.id != "walls" && zone.id != "corridor") {
+            let cells = tm::cells(&map).filter(|cell| cell.zone == zone.id.as_str() && cell.passable).count();
+            let inside: Vec<&tm::TacticalProp> = map.props.iter().filter(|prop| tm::cell_at(&map, prop.x.floor() as i64, prop.y.floor() as i64).is_some_and(|cell| cell.zone == zone.id.as_str())).collect();
+            let furniture = inside.iter().filter(|prop| asset_by_id(&prop.asset_id).is_some_and(|asset| asset.base_footprint.w > 0.0 && asset.base_footprint.h > 0.0)).count();
+            let role = zone.id.trim_end_matches(|char: char| char.is_ascii_digit()).trim_end_matches('-').to_string();
+            let entry = sums.entry(role).or_insert((0, 0, 0));
+            entry.0 += cells;
+            entry.1 += inside.len();
+            entry.2 += furniture;
+        }
+    }
+    sums.into_iter().filter(|(_, (cells, _, _))| *cells > 0).map(|(role, (cells, all, furniture))| (role, (all as f64 * 10.0 / cells as f64, furniture as f64 * 10.0 / cells as f64))).collect()
+}
+
+/// Заготовка — ядро, прежняя расстановка её дополняет: комната с заготовкой не
+/// беднее прежней больше чем на 10 % ни по предметам, ни по мебели (ведущий,
+/// 2026-12-07 — «после» на листе усадьбы вышло реже «до»).
+#[test]
+fn prefab_rooms_are_not_sparser_than_the_previous_furnishing() {
+    let mut densities: HashMap<&str, HashMap<String, (f64, f64)>> = HashMap::new();
+    for (use_, topology) in [("manor", Some("organic")), ("dwelling", None), ("shop", None), ("tavern", None)] {
+        densities.insert(use_, room_density(use_, topology));
+    }
+    for (use_, role, all_before, furniture_before) in DENSITY_BEFORE {
+        let (all, furniture) = densities[use_].get(role).copied().unwrap_or_else(|| panic!("{use_}: нет комнат {role}"));
+        eprintln!("плотность: {use_} {role} — предметов {all_before:.2} → {all:.2}, мебели {furniture_before:.2} → {furniture:.2}");
+        assert!(all >= all_before * 0.9, "{use_} {role}: предметов на 10 клеток {all:.2} против прежних {all_before:.2}");
+        assert!(furniture >= furniture_before * 0.9, "{use_} {role}: мебели на 10 клеток {furniture:.2} против прежних {furniture_before:.2}");
     }
 }

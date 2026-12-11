@@ -94,6 +94,13 @@ pub fn reasoning_profile_for(model_id: Option<&str>) -> Option<Value> {
     if ["z-ai/glm-5.3-flash", "meta/muse-spark-1.3"].contains(&model) {
         return Some(json!({ "effort": "low" }));
     }
+    // Ember (Rust-only, проба 2026-12-09): без явного отказа от рассуждений
+    // модель тратит на них весь `max_tokens` и возвращает пустой ответ
+    // (`finish_reason: length`). Вариант провайдера (`:free`) — та же модель.
+    let family = model.split(':').next().unwrap_or(model);
+    if ["meta/muse-ember", "meta/muse-ember-1.1"].contains(&family) {
+        return Some(json!({ "effort": "none" }));
+    }
     let known = ["z-ai/glm-5.2", "deepseek/deepseek-v4-flash", "openai/gpt-5.6-luna", "openai/gpt-5.6-luna-pro", "openai/gpt-6-luna", "openai/gpt-6-luna-pro"];
     known.contains(&model).then(|| json!({ "enabled": false }))
 }

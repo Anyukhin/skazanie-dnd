@@ -26,9 +26,9 @@ function decoded(map) {
 }
 
 /** Комната одной зоны: всё проходимо и раскрыто. */
-function roomMap({ width = 9, height = 5, theme = 'building', kind = 'interior', levelIndex = 0 } = {}) {
+function roomMap({ width = 9, height = 5, theme = 'building', kind = 'interior', lightLevel = 'dim', levelIndex = 0 } = {}) {
   const map = createTacticalMap({ width, height, locationId: 'loc', seed: 'light', theme, levelIndex })
-  addZone(map, { id: 'room', kind, material: 'wood', lightLevel: 'dim', label: 'Комната' })
+  addZone(map, { id: 'room', kind, material: 'wood', lightLevel, label: 'Комната' })
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) setCell(map, x, y, { passable: true, revealed: true, zone: 'room' })
   }
@@ -56,13 +56,15 @@ test('амбиент зависит от темы и вида зоны', () => {
   const cave = lightOf(roomMap({ theme: 'cave' }), 0, 0)
   const building = lightOf(roomMap({ theme: 'building' }), 0, 0)
   const temple = lightOf(roomMap({ theme: 'temple' }), 0, 0)
-  const yard = lightOf(roomMap({ theme: 'building', kind: 'exterior' }), 0, 0)
+  const yard = lightOf(roomMap({ theme: 'building', kind: 'exterior', lightLevel: 'bright' }), 0, 0)
+  const dimYard = lightOf(roomMap({ theme: 'building', kind: 'exterior', lightLevel: 'dim' }), 0, 0)
 
   assert.ok(crypt < building, `склеп ${crypt} обязан быть темнее здания ${building}`)
   assert.ok(cave < building, `пещера ${cave} обязана быть темнее здания ${building}`)
   assert.ok(temple < building, `храм ${temple} обязан быть темнее жилого дома ${building}`)
   assert.ok(yard > building, `двор ${yard} обязан быть светлее интерьера ${building}`)
   assert.equal(yard, lighting.AMBIENT_DAYLIGHT, 'снаружи днём — верх шкалы амбиента')
+  assert.ok(dimYard < yard, 'уровень света зоны учитывается и на открытом воздухе')
 })
 
 test('этаж без зон получает амбиент темы целиком', () => {
@@ -70,7 +72,7 @@ test('этаж без зон получает амбиент темы целик
   const map = createTacticalMap({ width: 6, height: 4, seed: 'cave', theme: 'cave' })
   for (let y = 0; y < 4; y += 1) for (let x = 0; x < 6; x += 1) setCell(map, x, y, { passable: true, revealed: true })
   const grid = lighting.computeLightGrid(decoded(map))
-  const zoned = lightOf(roomMap({ theme: 'cave' }), 0, 0)
+  const zoned = lightOf(roomMap({ theme: 'cave', lightLevel: 'bright' }), 0, 0)
   assert.ok(grid.every((value) => value === zoned), 'без зон карта светится ровно амбиентом темы')
 })
 

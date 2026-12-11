@@ -22,7 +22,6 @@ import {
   MessageSquare,
   ScrollText,
   Send,
-  Shield,
   Sparkles,
   Swords,
   X,
@@ -47,7 +46,6 @@ import {
   Mail,
   MailOpen,
   MailX,
-  HandHeart,
   Feather,
   PanelRightClose,
   ChevronsRight,
@@ -81,7 +79,6 @@ import {
   toggleCombatSpellTargetIds,
 } from './types'
 import {
-  HARMFUL_SPELL_KINDS,
   HeroFaceInitials,
   battleEventText,
   combatState,
@@ -115,6 +112,7 @@ import {
   levelTransitionHint,
   levelTransitionPresentation,
   mechanicsSupportPresentation,
+  withoutCatalogDuplicates,
   movementCellReason,
   pointInAreaEffect,
   sceneObjectApproachHint,
@@ -214,7 +212,6 @@ import {
   SpellComponentsLine,
   spellKind,
   spellRange,
-  supportMark,
   targetPopoverStyle,
   TILE_LOCK_KEY,
   TILE_ORDER_KEY,
@@ -749,6 +746,13 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
   /* Какая ситуативная панель раскрыта поверх ленты; чипы — в одной строке. */
   const [openSituational, setOpenSituational] = useState<string | null>(null)
   const [npcGroupOpen, setNpcGroupOpen] = useState(false)
+  // «Кто в сцене» по умолчанию — полоска портретов: список в пять строк
+  // оставлял рассказу ведущего восемь строк на экране 1080p.
+  const [sceneWhoOpen, setSceneWhoOpen] = useState(() => window.localStorage.getItem('skazanie-scene-who-v1') === 'open')
+  const toggleSceneWho = () => setSceneWhoOpen((open) => {
+    window.localStorage.setItem('skazanie-scene-who-v1', open ? 'compact' : 'open')
+    return !open
+  })
   const { columns: cellColumns, rows: cellRows } = mapGridDimensions(state.scene.cells)
   // Канон сцены — `scene.map`; старая проекция без него собирается из клеток.
   const boardMapContent = sceneMapContentSignature(state.scene)
@@ -1192,7 +1196,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
   const selectedSpell = spells.find((spell) => spell.id === selectedSpellId) ?? spells[0]
   const selectedSpellItemOption = selectedSpell?.id === 'shillelagh' && shillelaghItemId ? { itemId: shillelaghItemId } : {}
   const selectedSpellItemReady = selectedSpell?.id !== 'shillelagh' || Boolean(shillelaghItemId)
-  const combatActions = activeHero ? (activeHero.combatActions?.length ? activeHero.combatActions : fallbackCombatActions(activeHero)) : []
+  const combatActions = withoutCatalogDuplicates(activeHero ? (activeHero.combatActions?.length ? activeHero.combatActions : fallbackCombatActions(activeHero)) : [])
   const selectedCombatAction = combatActions.find((action) => action.id === selectedCombatActionId) ?? null
   const selectedSpellKind = spellKind(selectedSpell)
   const selectedSpellRange = spellRange(selectedSpell)
@@ -1210,9 +1214,6 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
   const selectedSpellSlotLevel = spellSlotLevelChoice != null && (explicitSpellSource || availableSpellSlotLevels.includes(spellSlotLevelChoice))
     ? spellSlotLevelChoice
     : availableSpellSlotLevels[0] ?? null
-  const selectedSpellPool = selectedSpellSlotLevel
-    ? activeResources[`spell_slots_${selectedSpellSlotLevel}`]
-    : selectedSpellSlotAvailability.resource ? activeResources[selectedSpellSlotAvailability.resource] : undefined
   const spellSlotReady = selectedSpellSlotAvailability.ready && (!explicitSpellSource || selectedSpellSlotLevel == null || availableSpellSlotLevels.includes(selectedSpellSlotLevel))
   const selectedSpellCastLevel = selectedSpell && selectedSpell.level > 0
     ? selectedSpellSlotAvailability.fixedLevel ?? selectedSpellSlotLevel ?? (Number.isSafeInteger(Number(selectedSpell.slotLevel)) && Number(selectedSpell.slotLevel) >= selectedSpell.level ? Number(selectedSpell.slotLevel) : selectedSpell.level)
@@ -1693,7 +1694,6 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
   }
   /* Выбор надо уметь снять. Вне боя плитка базовой атаки закрыта, и без этой
      кнопки подтверждение висело бы до следующего выбранного заклинания. */
-  const cancelSelfCast = () => setCombatMode('weapon')
   const aliveEnemies = (state.enemies ?? []).filter((enemy) => enemy.alive && !(state.mechanics?.conditions?.[enemy.id] ?? []).some((condition) => condition.id === 'unconscious'))
   const opportunityThreats = combatActive && active && !activeConditionIds.has('disengaged') && !activeConditionIds.has('invisible')
     ? aliveEnemies.filter((enemy) => {
@@ -2348,6 +2348,28 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
     const outcome = await onDialogueOption(dossierSceneNpc.id, optionId)
     if (outcome.ok && ends) setNpcDossier(null)
   }
+  /* Реплики пронумерованы, как в BG3: цифра 1–9 выбирает реплику. Пока игрок
+     печатает свои слова, цифры принадлежат полю ввода. */
+  const chooseNpcDialogueByDigit = useEffectEvent((index: number) => {
+    const option = dossierDialogue?.options[index]
+    if (!option || !dossierCanTalk || tacticalBusy) return false
+    void chooseNpcDialogueOption(option.id, option.ends)
+    return true
+  })
+  const npcDialogueDigitsActive = Boolean(dossierDialogue && npcDossier && npcDossier.mode !== 'transfer')
+  useEffect(() => {
+    if (!npcDialogueDigitsActive) return
+    const onKey = (event: KeyboardEvent) => {
+      const match = /^Digit([1-9])$/.exec(event.code)
+      if (!match || event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
+      const focused = document.activeElement
+      if (focused instanceof HTMLTextAreaElement || focused instanceof HTMLSelectElement || (focused instanceof HTMLElement && focused.isContentEditable)) return
+      if (focused instanceof HTMLInputElement && focused.value !== '') return
+      if (chooseNpcDialogueByDigit(Number(match[1]) - 1)) event.preventDefault()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [npcDialogueDigitsActive])
 
   const submitNpcGift = async (event: React.FormEvent) => {
     event.preventDefault()
@@ -3000,7 +3022,11 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
             className={`hero-health ${player.hp <= 0 ? 'downed' : player.hp / player.maxHp <= .25 ? 'critical' : player.hp / player.maxHp <= .5 ? 'bloodied' : 'scratched'}`}
           />
         )}
-        {actorHasFullArea && actorIsAnchor && <span className="actor-footprint-area" style={actorTokenStyle} aria-hidden="true" />}
+        {cell.revealed && actorAtCell && actorIsAnchor && <span
+          className={`actor-footprint-area${actorAtCell.id === selected || actorAtCell.id === turnActorId ? ' focused' : ''}`}
+          style={actorTokenStyle}
+          aria-hidden="true"
+        />}
         {enemy && cell.revealed && actorIsAnchor && (
           <button
             className={`enemy-token ${actorHasFullArea ? 'large-actor' : ''}${enemyNameplateAbove ? ' nameplate-above' : ''} ${focusedParticipantId === enemy.id ? 'initiative-focus' : ''} ${linkedParticipantIds.includes(enemy.id) ? 'journal-linked' : ''} ${enemy.id === turnActorId ? 'active-turn' : ''} ${enemyCommandAllowed ? 'targetable' : enemyAiming ? 'unavailable-target' : ''} ${pendingTargetId === enemy.id ? 'command-selected' : ''} ${multiTargetSelected ? 'multi-target-selected' : ''}`}
@@ -3028,7 +3054,6 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
           </button>
         )}
         {sceneNpc && cell.revealed && actorIsAnchor && <>
-          {actorHasFullArea && <span className="actor-footprint-area" style={actorTokenStyle} aria-hidden="true" />}
           <button
             type="button"
             className={`map-token neutral-token ${actorHasFullArea ? 'large-actor' : ''} stance-${sceneNpcStance} ${sceneNpc.alive ? '' : 'dead'} ${openTokenLabelId === sceneNpcMenuId ? 'label-open' : ''} ${canHealActorHere || multiTargetSelectable ? 'targetable healing-target' : canStrikeNpcHere ? 'targetable' : npcStrikeArmed && sceneNpc.alive ? 'unavailable-target' : ''} ${multiTargetSelected ? 'multi-target-selected' : ''} ${pendingTargetId === sceneNpc.id ? 'command-selected' : ''}`}
@@ -3055,7 +3080,14 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
               const tokenBox = event.currentTarget.getBoundingClientRect()
               const stageBox = event.currentTarget.closest('.map-stage')?.getBoundingClientRect() ?? { top: 0, bottom: window.innerHeight, left: 0, right: window.innerWidth }
               const below = stageBox.bottom - tokenBox.bottom
-              const above = tokenBox.top - stageBox.top
+              // Верх поля занят шапкой сцены или лентой инициативы: меню,
+              // раскрытое вверх, уходило под них. Свободное место считаем от
+              // нижнего края той накладки, что висит над жетоном.
+              const overlayBottom = [...document.querySelectorAll('.status-bar .scene-header, .status-bar .initiative-ribbon')]
+                .map((overlay) => overlay.getBoundingClientRect())
+                .filter((box) => box.width > 0 && box.right > tokenBox.left - 110 && box.left < tokenBox.right + 110)
+                .reduce((edge, box) => Math.max(edge, box.bottom), stageBox.top)
+              const above = tokenBox.top - overlayBottom
               setNpcMenuPlacement({
                 vertical: below < 380 && above > below ? 'up' : 'down',
                 horizontal: stageBox.right - tokenBox.right < 160 ? 'toleft' : tokenBox.left - stageBox.left < 160 ? 'toright' : 'center',
@@ -3436,12 +3468,12 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
         <SpellComponentsLine spell={spell} compact />
         {pool && <em>{Number(pool.current ?? 0)}/{Number(pool.max ?? 0)}</em>}
         {componentAvailability.blocked && <i id={componentReasonId} className="spell-component-lock" title={componentReason ?? 'Недоступно: нужные компоненты недоступны'} aria-label={componentReason ?? 'Недоступно: нужные компоненты недоступны'}><Lock size={11} aria-hidden="true" /></i>}
-        {support.status !== 'verified' && <i className={`mechanics-support-badge support-${support.status}`}>{support.shortLabel}</i>}
+        {support.badge && <i className={`mechanics-support-badge support-${support.status}`}>{support.badge}</i>}
         <i className={`action-cost ${actionType}`}>{actionType === 'bonus_action' ? 'бонус' : actionType === 'reaction' ? 'реакция' : actionType === 'long_cast' ? 'вне боя' : 'действие'}</i>
       </button>,
     })
   })
-  if (activeDeck === 'common' || activeDeck === 'class' || activeDeck === 'all') combatActions.filter((action) => (activeDeck === 'all' ? action.category === 'common' || action.category === 'class' : action.category === activeDeck) && action.actionType !== 'reaction').forEach((action) => { const support = mechanicsSupportPresentation(action.mechanicsSupport, action.supportNote); const pool = action.resource ? activeResources[action.resource] : undefined; const ready = action.id === 'divine-smite' ? smiteSlotLevels.length > 0 : action.id === 'font-of-magic' ? fontOptions.length > 0 : !action.resource || Number(pool?.current ?? 0) >= Number(action.cost ?? 1); const targetReady = action.id !== 'awaken' || awakenableAllyExists; const economyReady = action.actionType === 'free' || (action.actionType === 'bonus_action' ? bonusReady : actionReady); deckTiles.push({ id: action.id, cost: action.actionType === 'bonus_action' ? 'bonus_action' : action.actionType === 'free' ? 'free' : action.actionType === 'reaction' ? 'reaction' : 'action', section: action.actionType === 'bonus_action' || action.actionType === 'free' ? 'bonus' : 'action', node: <button key={action.id} className={`action-tile feature-action support-${support.status} ${combatMode === 'action' && selectedCombatAction?.id === action.id ? 'selected' : ''}`} disabled={support.blocked || !selected || !targetReady || !ready || !economyReady || actionsLocked || !actionUsableNow(action)} onClick={() => selectCombatAction(action)} title={`${action.name} — ${support.blocked ? `${support.label}. ${support.explanation}` : action.description}${combatActive ? '' : actionExplorationHint(action, explorationStrikeAvailable, freeOpeningStrike)}`}><CombatIcon id={action.id} kind="action" hint={`${action.name} ${action.category} ${action.target}`} /><strong>{action.name}</strong><small>{action.target === 'self' ? 'на себя' : action.target === 'ally' ? `${action.range} фт · союзник` : `${action.range} фт · враг`}</small>{pool && <em>{Number(pool.current ?? 0)}/{Number(pool.max ?? 0)}</em>}{support.status !== 'verified' && <i className={`mechanics-support-badge support-${support.status}`}>{support.shortLabel}</i>}<i className={`action-cost ${action.actionType}`}>{action.actionType === 'bonus_action' ? 'бонус' : action.actionType === 'free' ? 'свободно' : 'действие'}</i></button>  }) })
+  if (activeDeck === 'common' || activeDeck === 'class' || activeDeck === 'all') combatActions.filter((action) => (activeDeck === 'all' ? action.category === 'common' || action.category === 'class' : action.category === activeDeck) && action.actionType !== 'reaction').forEach((action) => { const support = mechanicsSupportPresentation(action.mechanicsSupport, action.supportNote); const pool = action.resource ? activeResources[action.resource] : undefined; const ready = action.id === 'divine-smite' ? smiteSlotLevels.length > 0 : action.id === 'font-of-magic' ? fontOptions.length > 0 : !action.resource || Number(pool?.current ?? 0) >= Number(action.cost ?? 1); const targetReady = action.id !== 'awaken' || awakenableAllyExists; const economyReady = action.actionType === 'free' || (action.actionType === 'bonus_action' ? bonusReady : actionReady); deckTiles.push({ id: action.id, cost: action.actionType === 'bonus_action' ? 'bonus_action' : action.actionType === 'free' ? 'free' : action.actionType === 'reaction' ? 'reaction' : 'action', section: action.actionType === 'bonus_action' || action.actionType === 'free' ? 'bonus' : 'action', node: <button key={action.id} className={`action-tile feature-action support-${support.status} ${combatMode === 'action' && selectedCombatAction?.id === action.id ? 'selected' : ''}`} disabled={support.blocked || !selected || !targetReady || !ready || !economyReady || actionsLocked || !actionUsableNow(action)} onClick={() => selectCombatAction(action)} title={`${action.name} — ${support.blocked ? `${support.label}. ${support.explanation}` : action.description}${combatActive ? '' : actionExplorationHint(action, explorationStrikeAvailable, freeOpeningStrike)}`}><CombatIcon id={action.id} kind="action" hint={`${action.name} ${action.category} ${action.target}`} /><strong>{action.name}</strong><small>{action.target === 'self' ? 'на себя' : action.target === 'ally' ? `${action.range} фт · союзник` : `${action.range} фт · враг`}</small>{pool && <em>{Number(pool.current ?? 0)}/{Number(pool.max ?? 0)}</em>}{support.badge && <i className={`mechanics-support-badge support-${support.status}`}>{support.badge}</i>}<i className={`action-cost ${action.actionType}`}>{action.actionType === 'bonus_action' ? 'бонус' : action.actionType === 'free' ? 'свободно' : 'действие'}</i></button>  }) })
   /* Переговоры — плиткой среди действий, как в макете боя: цена — действие,
      отклик решает мораль противника. */
   if (combatActive && !truce && (activeDeck === 'all' || activeDeck === 'common')) deckTiles.push({ id: 'propose-parley', cost: 'action', section: 'action', node: <button className="action-tile parley-hotbar" disabled={!canAct || tacticalBusy || narrating || Boolean(state.pendingCheck) || !actionReady} onClick={() => { void onProposeParley('persuasion') }}
@@ -3865,13 +3897,14 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
             </section>
             <section className="npc-conversation-history">
               <header><MessageSquare size={14} /><strong>Прошлые разговоры</strong><small>{dossierConversations.length}</small></header>
-              {dossierConversations.length > 0
-                ? dossierConversations.map((conversation) => <article key={conversation.id}>
+              {/* Последний ответ уже стоит над репликами — в истории его не повторяем. */}
+              {dossierConversations.length > (dossierDialogue ? 1 : 0)
+                ? dossierConversations.slice(dossierDialogue ? 1 : 0).map((conversation) => <article key={conversation.id}>
                     <small>{NPC_CONVERSATION_STANCE_LABELS[conversation.stance]}</small>
                     <p><b>Вы:</b> {conversation.player_message}</p>
                     <p><b>{dossierSceneNpc.name}:</b> {conversation.npc_reply}</p>
                   </article>)
-                : <em>Записанных разговоров пока нет.</em>}
+                : <em>{dossierConversations.length > 0 ? 'Последний ответ — ниже, над репликами.' : 'Записанных разговоров пока нет.'}</em>}
             </section>
             <section className="npc-open-promises">
               <header><ScrollText size={14} /><strong>Открытые обещания</strong><small>{dossierPromises.length}</small></header>
@@ -3944,7 +3977,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
                       value={npcDialogueText}
                       onChange={(event) => setNpcDialogueText(event.target.value)}
                       disabled={!dossierCanTalk}
-                      placeholder={dossierWaiting ? 'Ожидаем ответ собеседника…' : dossierCanTalk ? `Сказать ${dossierSceneNpc.name}…` : combatActive ? 'Разговор недоступен во время боя' : dossierProposalPending ? 'Сначала ответьте на проверку ведущего' : 'Собеседник сейчас недоступен'}
+                      placeholder={dossierWaiting ? 'Ожидаем ответ собеседника…' : dossierCanTalk ? (dossierDialogue ? 'Свои слова — или цифра реплики…' : 'Сказать своими словами…') : combatActive ? 'Разговор недоступен во время боя' : dossierProposalPending ? 'Сначала ответьте на проверку ведущего' : 'Собеседник сейчас недоступен'}
                       aria-label={`Реплика для ${dossierSceneNpc.name}`}
                     />
                     <button type="submit" disabled={!dossierCanTalk || !npcDialogueText.trim()}><Send size={15} />Сказать</button>
@@ -3988,9 +4021,9 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
         {chronicleStatus && <div className="chronicle-status">{chronicleStatus}</div>}
         {/* «Кто в сцене», как в макете исследования: живые NPC сцены, щелчок —
             тот же разговор, что «Заговорить» в меню фишки. */}
-        {!combatActive && sceneNpcs.some((npc) => npc.alive) && <section className="scene-who-card" aria-label="Кто в сцене">
-          <header><b>Кто в сцене</b><small>щелчок — заговорить</small></header>
-          {sceneNpcs.filter((npc) => npc.alive).slice(0, 5).map((npc) => <button key={npc.id} type="button" className="scene-who-row" disabled={narrating} onClick={() => openNpcDossier(npc.id, 'talk')} title={`Заговорить: ${npc.name}`}>
+        {!combatActive && sceneNpcs.some((npc) => npc.alive) && <section className={`scene-who-card${sceneWhoOpen ? '' : ' compact'}`} aria-label="Кто в сцене">
+          <header><b>Кто в сцене</b><small>щелчок — заговорить</small><button type="button" className="scene-who-toggle" aria-expanded={sceneWhoOpen} aria-label={sceneWhoOpen ? 'Свернуть список до портретов' : 'Развернуть список с ролями'} title={sceneWhoOpen ? 'Свернуть до портретов' : 'Показать роли и отношение'} onClick={toggleSceneWho}><ChevronDown size={14} /></button></header>
+          {sceneNpcs.filter((npc) => npc.alive).slice(0, 5).map((npc) => <button key={npc.id} type="button" className="scene-who-row" disabled={narrating} onClick={() => openNpcDossier(npc.id, 'talk')} title={`Заговорить: ${npc.name}${npc.role ? ` — ${npc.role}` : ''}`}>
             <NpcTokenPortrait campaignId={state.sessionCode} npcId={npc.id} name={npc.name} />
             <span><b>{npc.name}</b><small>{npc.role || 'Персонаж'}</small></span>
             <em>{NPC_STANCE_LABELS[visibleNpcStance(npc.stance)]}</em>
@@ -4634,7 +4667,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
           </div>}
           {railClassPoolRows.length > 0 && <div className="hero-cluster-resources" role="group" aria-label="Классовые запасы">
             {railClassPoolRows.map((row) => <span key={row.keys.join('+')}
-              className={`hero-resource class-pool ${row.current > 0 ? 'ready' : 'spent'}`}
+              className={`hero-resource class-pool ${row.current > 0 ? 'ready' : 'spent'}${heroResourceShortLabel(row.keys[0], spellNameById).length > 14 ? ' long-label' : ''}`}
               title={heroResourceTitle(row.keys, row.current, row.max, spellNameById)} aria-label={heroResourceTitle(row.keys, row.current, row.max, spellNameById)}
             ><em>{heroResourceShortLabel(row.keys[0], spellNameById)}</em>{row.max <= 6
               ? <i aria-hidden="true">{Array.from({length:row.max}, (_,index) => <u key={index} className={index < row.current ? '' : 'spent'} />)}</i>
@@ -4764,7 +4797,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
                     доска меряет досягаемость. */}
                 <i className="detail-chip" title={selectedSpellRange > 0 ? `Дальность на карте: ${selectedSpellRange} фт` : 'Заклинание на себя'}>{spellRangeLabel(selectedSpell)}</i>
                 {selectedSpell.concentration ? <i className="detail-chip mark" title="Требует концентрации">К</i> : null}
-                {supportMark(selectedSpellSupport.status) ? <i className={`detail-chip mark support-${selectedSpellSupport.status}`} title={`${selectedSpellSupport.label}. ${selectedSpellSupport.explanation}`}>{supportMark(selectedSpellSupport.status)}</i> : null}
+                {selectedSpellSupport.mark ? <i className={`detail-chip mark support-${selectedSpellSupport.status}`} title={`${selectedSpellSupport.label}. ${selectedSpellSupport.explanation}`}>{selectedSpellSupport.mark}</i> : null}
               </>} />
               <SpellComponentsLine spell={selectedSpell} />
               {selectedSpell.id === 'shillelagh' && <label className="spell-slot-picker" aria-label="Оружие для Дубинки">
@@ -4825,7 +4858,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
               </label>}
               {/* Раньше подпись всегда звала выбрать цель, даже когда она уже
                   была выбрана: клик по врагу выглядел как несработавший. */}
-            </> : combatMode === 'action' && selectedCombatAction ? <><DetailHeader title={selectedCombatAction.name} description={selectedCombatAction.description} meta={supportMark(selectedActionSupport.status) ? <i className={`detail-chip mark support-${selectedActionSupport.status}`} title={`${selectedActionSupport.label}. ${selectedActionSupport.explanation}`}>{supportMark(selectedActionSupport.status)}</i> : null} />
+            </> : combatMode === 'action' && selectedCombatAction ? <><DetailHeader title={selectedCombatAction.name} description={selectedCombatAction.description} meta={selectedActionSupport.mark ? <i className={`detail-chip mark support-${selectedActionSupport.status}`} title={`${selectedActionSupport.label}. ${selectedActionSupport.explanation}`}>{selectedActionSupport.mark}</i> : null} />
               {selectedCombatAction.id === 'awaken' && awakenTargetId && awakenSpellOptions.length > 0 && <label className="spell-slot-picker" aria-label="Эффект для пробуждения">
                 <span>Снять эффект</span>
                 <select aria-label="Эффект для пробуждения" value={selectedAwakenSpell ?? ''} onChange={(event) => {

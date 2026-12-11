@@ -259,6 +259,7 @@ fn on_road(map: &TacticalMap, x: i64, y: i64) -> bool {
 
 struct Ground<'a> {
     zones: Option<&'a HashSet<String>>,
+    stage_zone: Option<&'a str>,
     occupied: &'a HashSet<Cell>,
     reserved: &'a HashSet<Cell>,
 }
@@ -274,7 +275,8 @@ fn free_ground(map: &TacticalMap, x: i64, y: i64, ground: &Ground<'_>) -> bool {
         return false;
     }
     let key = (x, y);
-    !ground.occupied.contains(&key) && !ground.reserved.contains(&key) && !on_road(map, x, y)
+    let off_road = ground.stage_zone.is_some_and(|zone| cell.zone == zone && cell.material != "earth") || !on_road(map, x, y);
+    !ground.occupied.contains(&key) && !ground.reserved.contains(&key) && off_road
 }
 
 struct PartCells {
@@ -366,13 +368,20 @@ fn near_road(map: &TacticalMap, x: i64, y: i64) -> bool {
 /// сцены встаёт всегда; свободные места до `limit` занимают только тихие
 /// приметы. Возвращает идентификаторы поставленных виньеток.
 pub fn place_vignettes(map: &mut TacticalMap, options: &VignetteOptions<'_>) -> Vec<&'static str> {
+    place_vignettes_with_focus(map, options, None)
+}
+
+/// Если виньетка содержит центр сцены, сначала пробуем поставить её в указанной зоне.
+pub fn place_vignettes_with_focus(map: &mut TacticalMap, options: &VignetteOptions<'_>, focus: Option<(&str, &str)>) -> Vec<&'static str> {
     let recipes = vignettes(options.set);
     if recipes.is_empty() {
         return Vec::new();
     }
     let mut random = SeedRandom::new(&format!("vignettes:{}:{}", options.set, options.seed));
     let named: HashSet<&str> = vignettes_named_by(options.set, options.text).into_iter().collect();
-    let wanted = shuffled(&recipes.iter().filter(|recipe| named.contains(recipe.id)).collect::<Vec<_>>(), &mut random);
+    let mut wanted = shuffled(&recipes.iter().filter(|recipe| named.contains(recipe.id)).collect::<Vec<_>>(), &mut random);
+    let matches_focus = |recipe: &Vignette| focus.is_some_and(|(asset, _)| recipe.parts.iter().any(|part| part.asset == asset));
+    wanted.sort_by_key(|recipe| !matches_focus(recipe));
     let quiet = shuffled(&recipes.iter().filter(|recipe| recipe.ambient && !named.contains(recipe.id)).collect::<Vec<_>>(), &mut random);
     let budget = options.limit.max(wanted.len() as i64);
     if budget <= 0 {
@@ -381,10 +390,11 @@ pub fn place_vignettes(map: &mut TacticalMap, options: &VignetteOptions<'_>) -> 
     let reserved = reserved_cells(map, 3);
     let mut occupied = occupied_cells(map, options.hug_walls);
     let allowed: Option<HashSet<String>> = options.zones.map(|zones| zones.iter().cloned().collect());
+    let stage_zone = focus.map(|(_, zone)| zone);
     let mut ground_cells: Vec<Point> = Vec::new();
     for y in 1..map.height - 1 {
         for x in 1..map.width - 1 {
-            let ground = Ground { zones: allowed.as_ref(), occupied: &occupied, reserved: &reserved };
+            let ground = Ground { zones: allowed.as_ref(), stage_zone, occupied: &occupied, reserved: &reserved };
             if free_ground(map, x, y, &ground) {
                 ground_cells.push(Point::new(x, y));
             }
@@ -398,7 +408,11 @@ pub fn place_vignettes(map: &mut TacticalMap, options: &VignetteOptions<'_>) -> 
         if placed.len() as i64 >= ceiling {
             continue;
         }
-        for anchor in shuffled(&ground_cells, &mut random) {
+        let mut ordered = shuffled(&ground_cells, &mut random);
+        if let Some((_, zone)) = focus.filter(|_| matches_focus(recipe)) {
+            ordered.sort_by_key(|point| !cell_at(map, point.x, point.y).is_some_and(|cell| cell.zone == zone));
+        }
+        for anchor in ordered {
             // Виньетки — не кучей: каждая своя история и своё место.
             if anchors.iter().any(|other| (other.x - anchor.x).abs() + (other.y - anchor.y).abs() < 7) {
                 continue;
@@ -409,7 +423,7 @@ pub fn place_vignettes(map: &mut TacticalMap, options: &VignetteOptions<'_>) -> 
             let layout: Vec<(&VignettePart, Option<PartCells>)> = recipe.parts.iter().map(|part| (part, part_cells(part, anchor.x, anchor.y))).collect();
             let mut used: Vec<Cell> = Vec::new();
             let fits = {
-                let ground = Ground { zones: allowed.as_ref(), occupied: &occupied, reserved: &reserved };
+                let ground = Ground { zones: allowed.as_ref(), stage_zone, occupied: &occupied, reserved: &reserved };
                 layout.iter().all(|(_, cells)| {
                     cells.as_ref().is_some_and(|cells| {
                         cells.cells.iter().all(|point| {
@@ -525,7 +539,7 @@ pub fn roughen_ground(map: &mut TacticalMap, options: &RoughOptions<'_>) -> usiz
     let allowed: Option<HashSet<String>> = options.zones.map(|zones| zones.iter().cloned().collect());
     let nothing: HashSet<Cell> = HashSet::new();
     let eligible = |map: &TacticalMap, x: i64, y: i64| {
-        let ground = Ground { zones: allowed.as_ref(), occupied: &nothing, reserved: &reserved };
+        let ground = Ground { zones: allowed.as_ref(), stage_zone: None, occupied: &nothing, reserved: &reserved };
         cell_at(map, x, y).is_some_and(|cell| cell.move_cost <= 1) && free_ground(map, x, y, &ground)
     };
     let mut ground_cells: Vec<Point> = Vec::new();
@@ -750,7 +764,7 @@ pub fn place_ruins(map: &mut TacticalMap, options: &RuinsOptions<'_>) -> Option<
         along = option;
         width = if is_wall && !along { 1 } else { span };
         height = if is_wall && !along { span } else { depth };
-        let ground = Ground { zones: Some(&allowed), occupied: &occupied, reserved: &reserved };
+        let ground = Ground { zones: Some(&allowed), stage_zone: None, occupied: &occupied, reserved: &reserved };
         // Остов и клетка вокруг — свободная земля.
         let fits = |x0: i64, y0: i64| {
             for y in y0 - 1..=y0 + height {
@@ -870,7 +884,7 @@ pub fn place_ruins(map: &mut TacticalMap, options: &RuinsOptions<'_>) -> Option<
     // Камни у стен снаружи — обломки кладки. JS пересчитывает занятые клетки
     // на каждое ребро, но карта за время отбора не меняется.
     let busy = occupied_cells(map, false);
-    let ground = Ground { zones: Some(&allowed), occupied: &busy, reserved: &reserved };
+    let ground = Ground { zones: Some(&allowed), stage_zone: None, occupied: &busy, reserved: &reserved };
     let outside: Vec<RuinEdge> = sides.iter().flatten().copied().filter(|edge| free_ground(map, edge.nx, edge.ny, &ground)).collect();
     for (number, edge) in shuffled(&outside, &mut random).into_iter().take(2).enumerate() {
         ruin_prop(map, index, if number == 0 { "mossy_rock" } else { "pebbles" }, edge.nx, edge.ny, number + 2);

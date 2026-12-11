@@ -11,6 +11,7 @@ use std::sync::LazyLock;
 
 use common::{array, dump, map_hash, parse, serialized, stringify};
 use serde_json::{json, Value};
+use sk_map_core::map_quality::audit_tactical_map;
 use sk_settlements::settlement_generator::{build_settlement_scene, SettlementScene, MARKET_STALLS_MAX, SETTLEMENT_GENERATOR};
 use sk_tactical::tactical_map::{self as tm, EdgeKind, TacticalMap};
 
@@ -22,6 +23,65 @@ fn case(label: &str) -> &'static Value {
 
 fn build(options: &Value) -> SettlementScene {
     build_settlement_scene(options).unwrap_or_else(|error| panic!("поселение не собралось: {error}"))
+}
+
+#[test]
+fn terraces_keep_houses_level_and_link_the_slopes_by_stairs() {
+    for seed in ["s1", "s2", "s3", "s7", "s13"] {
+        let scene = build(&json!({"seed": seed, "design": {"topology": "terraced", "climate": "cold", "scale": "village", "density": "sparse", "square": true}}));
+        let map = &scene.map;
+        let entry = &map.spawn_points[0];
+        let reached = tm::reachable_cells(map, entry.x, entry.y, true, None);
+        let levels: HashSet<_> = tm::cells(map).filter(|cell| cell.zone == "street").map(|cell| cell.elevation).collect();
+        assert!(levels.len() >= 5, "{seed}: три террасы и промежуточные высоты на ступенях");
+        for zone in &map.zones {
+            if zone.kind == "interior" || zone.id == "square" {
+                let cells: Vec<_> = tm::cells(map).filter(|cell| cell.zone == zone.id && cell.passable).collect();
+                assert!(!cells.is_empty() && cells.iter().all(|cell| cell.elevation == cells[0].elevation), "{seed}: {} стоит на склоне", zone.id);
+                assert!(cells.iter().any(|cell| reached.contains(&(cell.x, cell.y))), "{seed}: {} отрезана от улицы", zone.id);
+            }
+        }
+        let steps: Vec<_> = map.props.iter().filter(|prop| prop.asset_id == "stone_steps").collect();
+        assert_eq!(steps.len(), 4, "{seed}");
+        for prop in steps {
+            for step in &prop.footprint {
+                let above = (step.x, step.y - 1);
+                let below = (step.x, step.y + 1);
+                let height = |(x, y)| tm::cell_at(map, x, y).unwrap().elevation;
+                assert!(height(above) > height((step.x, step.y)) && height((step.x, step.y)) > height(below), "{seed}");
+                assert!(reached.contains(&above) && reached.contains(&below), "{seed}");
+                assert!(tm::edge_between(map, step.x, step.y, above.0, above.1).unwrap().is_none_or(|edge| !edge.blocks_move), "{seed}");
+            }
+        }
+        assert!(tm::edge_list(map).iter().filter(|edge| edge.kind == EdgeKind::Ledge && edge.blocks_move).count() >= (map.width * 2 - 8) as usize, "{seed}");
+    }
+}
+
+#[test]
+fn harbor_berths_keep_boats_afloat_and_mooring_posts_reachable() {
+    let mut shores = HashSet::new();
+    for seed in ["s1", "s2", "s3", "s7", "s13"] {
+        let scene = build(&json!({"seed": seed, "design": {"topology": "harbor", "climate": "wetland", "scale": "city", "architecture": "stone"}}));
+        let map = &scene.map;
+        let entry = &map.spawn_points[0];
+        let reached = tm::reachable_cells(map, entry.x, entry.y, true, None);
+        let shoreline: Vec<_> = (0..map.height).filter_map(|y| (0..map.width).find(|&x| tm::cell_at(map, x, y).is_some_and(|cell| cell.surface == "water"))).collect();
+        shores.insert(shoreline);
+        let posts: Vec<_> = map.props.iter().filter(|prop| prop.asset_id == "mooring_post").collect();
+        assert!(posts.len() >= 2, "{seed}");
+        for post in posts {
+            let cell = post.footprint[0];
+            assert!(reached.contains(&(cell.x, cell.y)), "{seed}");
+            assert!(tm::cell_at(map, cell.x, cell.y).is_some_and(|at| at.zone == "pier" && at.elevation > 0), "{seed}");
+        }
+        let boats: Vec<_> = map.props.iter().filter(|prop| prop.asset_id == "rowboat").collect();
+        assert!(boats.len() >= 2, "{seed}");
+        for boat in boats {
+            let (x, y) = (boat.x.floor() as i64, boat.y.floor() as i64);
+            assert!((x - 1..=x + 1).all(|column| tm::cell_at(map, column, y).is_some_and(|at| at.surface == "water")), "{seed}");
+        }
+    }
+    assert_eq!(shores.len(), 5);
 }
 
 #[test]
@@ -95,7 +155,7 @@ fn settlement_topologies_produce_valid_reachable_maps() {
         let built = build(&json!({ "seed": format!("topology-{topology}"), "width": 28, "height": 28, "locationId": topology, "theme": theme(), "design": { "topology": topology } }));
         assert!(tm::validate_tactical_map(&built.map).errors.is_empty(), "{topology}");
         assert_eq!(built.map.generator.id, SETTLEMENT_GENERATOR.id);
-        assert_eq!(built.map.generator.version, SETTLEMENT_GENERATOR.version);
+        assert_eq!(built.map.generator.version, if matches!(topology, "harbor" | "terraced") { "8" } else { SETTLEMENT_GENERATOR.version });
         assert!(built.map.spawn_points.iter().any(|point| point.role == "party"), "{topology}");
         assert!(built.warnings.is_empty(), "{topology}");
         assert_eq!(reachable_building_zones(&built.map), building_zone_ids(&built.map).len(), "{topology}");
@@ -225,8 +285,7 @@ fn village_river_bends_to_sandy_bank_and_town_canal_has_quay() {
     assert!(quay as i64 >= town.width, "набережной {quay} рёбер");
 }
 
-/// `DOOR_OFF_ROAD` и `PATH_BLOCKED` (инвариант AGENTS.md §5): аудит снят в JS
-/// с той же карты, что строит Rust (сверка байт в байт — `settlement_cases_match_js`).
+/// `DOOR_OFF_ROAD` и `PATH_BLOCKED` (инвариант AGENTS.md §5).
 #[test]
 fn every_settlement_door_has_a_road() {
     let mut paths = 0;
@@ -234,10 +293,10 @@ fn every_settlement_door_has_a_road() {
         for scale in ["village", "town"] {
             for seed in ["a", "b", "c"] {
                 let label = format!("test/road/{topology}/{scale}/{seed}");
-                let fixture = case(&label);
                 let built = build(&json!({ "seed": format!("road-{topology}-{scale}-{seed}"), "width": 48, "height": 44, "locationId": topology, "theme": theme(), "design": { "topology": topology, "scale": scale, "density": "dense" } }));
-                assert_eq!(fixture["mapHash"].as_str(), Some(map_hash(&built.map).as_str()), "{label}: карта не как в JS");
-                let audit: Vec<&str> = array(&fixture["audit"]).iter().filter_map(Value::as_str).filter(|code| ["DOOR_OFF_ROAD", "PATH_BLOCKED"].contains(code)).collect();
+                let audit: Vec<_> = audit_tactical_map(&built.map).problems.into_iter()
+                    .filter(|problem| matches!(problem.code, "DOOR_OFF_ROAD" | "PATH_BLOCKED"))
+                    .collect();
                 assert!(audit.is_empty(), "{label}: {audit:?}");
                 if built.map.zones.iter().any(|zone| zone.id == "path") {
                     paths += 1;
@@ -246,6 +305,40 @@ fn every_settlement_door_has_a_road() {
         }
     }
     assert!(paths > 0, "хоть у одного поселения есть дома в глубине с тропой");
+}
+
+#[test]
+fn large_barns_have_separate_rooms() {
+    for label in ["random/172", "random/372", "random/555"] {
+        let map = build(&case(label)["options"]).map;
+        let audit = audit_tactical_map(&map);
+        assert!(audit.problems.is_empty(), "{label}: {:?}", audit.problems);
+    }
+}
+
+#[test]
+fn urban_plazas_connect_to_the_gate_quay_or_market_lane() {
+    for seed in ["s1", "s2", "s3", "s7", "s13"] {
+        for topology in ["gate", "harbor", "market"] {
+            let map = build(&json!({ "seed": seed, "theme": theme(), "design": { "topology": topology, "scale": "town" } })).map;
+            let party = &map.spawn_points[0];
+            let reached = tm::reachable_cells(&map, party.x, party.y, true, None);
+            let plaza: Vec<_> = tm::cells(&map).filter(|cell| cell.zone == "square").collect();
+            assert!(plaza.iter().any(|cell| reached.contains(&(cell.x, cell.y))), "{topology}/{seed}: площадь недоступна");
+            match topology {
+                "gate" => {
+                    let gate = map.doors.iter().find(|door| door.id == "city-gate").expect("городские ворота");
+                    assert!(plaza.iter().all(|cell| cell.x > gate.x), "{seed}: площадь перед воротами");
+                    assert_eq!(tm::cells(&map).filter(|cell| cell.zone == "gatehouse" && !cell.passable).count(), 24);
+                }
+                "harbor" => {
+                    assert!(plaza.iter().any(|cell| cell.x >= map.width * 3 / 5), "{seed}: площадь далеко от пристани");
+                    assert!(tm::cells(&map).any(|cell| cell.zone == "pier" && reached.contains(&(cell.x, cell.y))), "{seed}: причал недоступен");
+                }
+                _ => assert!(plaza.iter().any(|cell| cell.material == "marble"), "{seed}: в рядах нет центрального прохода"),
+            }
+        }
+    }
 }
 
 #[test]
@@ -271,10 +364,8 @@ fn market_has_stall_rows_with_aisles_carts_and_doors_on_roads() {
             for cell in tm::cells(&map).filter(|cell| cell.zone == "path") {
                 assert!(!blocked.contains(&(cell.x, cell.y)), "{label}: проход занят в {},{}", cell.x, cell.y);
             }
-            // Аудит карты целиком — снят в JS с той же карты.
-            let fixture = case(&format!("test/market/{label}"));
-            assert_eq!(fixture["mapHash"].as_str(), Some(map_hash(&map).as_str()), "{label}: карта не как в JS");
-            assert_eq!(fixture["audit"], json!([]), "{label}");
+            let audit = audit_tactical_map(&map);
+            assert!(audit.problems.is_empty(), "{label}: {:?}", audit.problems);
         }
     }
 }

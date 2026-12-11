@@ -1,5 +1,3 @@
-export const CHRONICLE_FILTERS = Object.freeze(['all', 'story', 'combat'])
-
 /** Убирает транспортные метки из подписи маршрута, сохраняя исходный запрос в состоянии. */
 export function chronicleMessageText(text) {
   return String(text ?? '').replace(/^\s*\[(?:ГЛОБАЛЬНАЯ КАРТА|РЕШЕНИЕ ГРУППЫ)\]\s*(?:\[destination_location_id=[^\]\r\n]{1,120}\]\s*)?/u, '')

@@ -1,7 +1,7 @@
 import type { TacticalDoorState, TacticalMap } from './types'
 import { LIGHT_SOURCE_ASSETS, lightSourceAssetId } from './board-lighting'
 import { cellAt, revealedAt } from './tactical-map-client'
-import { clipLightSource } from './board-render'
+import { clipLightSource, indoorLightCells } from './board-render'
 import { DOOR_SWING_MS as SCENE_DOOR_SWING_MS, LID_SWING_MS, swingEase, swingOpens } from './scene-swings'
 import type { BoardContext2D, BoardScene, BoardViewport } from './board-render'
 
@@ -200,7 +200,7 @@ function drawFireFlicker(
       cellSize: size,
       offsetX: 0,
       offsetY: 0,
-    })) {
+    }, true, indoorLightCells(scene.map, fire))) {
       context.restore()
       continue
     }

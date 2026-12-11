@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type React from 'react'
 import {
   BrainCircuit, ChevronDown, ChevronRight, Dices, Ear, Flame, Globe2, HelpCircle, History, Hourglass,
-  Mail, MailOpen, MailX, MapPin, Moon, PawPrint, Plus, RefreshCw, ScrollText, Send, ShieldCheck, Soup, Sparkles,
+  Mail, MailOpen, MailX, MapPin, Moon, PawPrint, Plus, RefreshCw, ScrollText, ShieldCheck, Soup, Sparkles,
   Swords, Target, Users, Volume2, X, Check, SlidersHorizontal, Store, Wifi, WifiOff, Lock, Shield, Bell, BellOff, Gavel,
 } from 'lucide-react'
 
@@ -577,7 +577,16 @@ export function ChatPanel({ campaignId, connected, messages, isNarrating, intera
       // Discord, возвращался к ленте, застрявшей наверху. Первая загрузка и
       // скрытая вкладка прыгают к низу сразу.
       const viewport = messagesRef.current
-      if (viewport && (firstBatch || document.hidden)) viewport.scrollTop = viewport.scrollHeight
+      if (viewport && (firstBatch || document.hidden)) {
+        viewport.scrollTop = viewport.scrollHeight
+        // Первая загрузка: запись длиннее окна (пролог) читают с начала, а не
+        // с обрезанной середины — показываем её первую строку.
+        const latest = firstBatch ? [...viewport.querySelectorAll<HTMLElement>('article.message')].at(-1) : undefined
+        if (latest && latest.offsetHeight > viewport.clientHeight) {
+          viewport.scrollTop += latest.getBoundingClientRect().top - viewport.getBoundingClientRect().top
+          lastScrollTopRef.current = viewport.scrollTop
+        }
+      }
       else endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
       setUnreadCount(0)
     } else if (newMessageCount > 0) {
@@ -618,6 +627,9 @@ export function ChatPanel({ campaignId, connected, messages, isNarrating, intera
     if (!viewport) return
     const following = chronicleFollowAfterScroll(viewport, lastScrollTopRef.current, followLatest)
     lastScrollTopRef.current = viewport.scrollTop
+    // Прокрученная лента уходит под верхний край плавно: строка, срезанная
+    // рамкой пополам, читалась как перекрытие соседним блоком.
+    viewport.toggleAttribute('data-scrolled', viewport.scrollTop > 4)
     setFollowLatest(following)
     if (isChronicleNearBottom(viewport)) setUnreadCount(0)
   }

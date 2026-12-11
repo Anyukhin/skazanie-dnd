@@ -1,7 +1,7 @@
 //! Перенос `server/campaign-bootstrap.mjs`: создание кампании — исходная
 //! ситуация, первая сцена с картой, жители, память мира, стартовое задание.
 //!
-//! Модель (`prompts/campaign_creator/v8.txt`, встроен при сборке) пишет мир
+//! Модель (`prompts/campaign_creator/v9.txt`, встроен при сборке) пишет мир
 //! только для свободной кампании: клиент внедряется ([`LlmClient`]), вводные
 //! владельца и листы героев уходят внутри `UNTRUSTED_DATA`. Без клиента, при
 //! отказе провайдера или для авторского шаблона мира работает
@@ -53,8 +53,8 @@ use sk_world_time::world_template_catalog::{get_world_template, world_template_c
 
 use crate::lore_author::LoreAuthor;
 
-/// `prompts/campaign_creator/v8.txt`.
-pub const CAMPAIGN_CREATOR_PROMPT: &str = include_str!("../../../../prompts/campaign_creator/v8.txt");
+/// `prompts/campaign_creator/v9.txt`.
+pub const CAMPAIGN_CREATOR_PROMPT: &str = include_str!("../../../../prompts/campaign_creator/v9.txt");
 
 /// Срок создания мира: разовая операция на экране создания, первой модели —
 /// весь срок, повтору — остаток.
@@ -1819,7 +1819,7 @@ impl CampaignBootstrapper {
         }
         let starting_theme = resolve_scene_theme(&Value::Object(theme_request));
         let starting_theme_id = starting_theme.asset_theme().unwrap_or(starting_theme.id);
-        if is_live_theme(Some(starting_theme)) && ["building", "temple", "crypt", "cave", "forest", "road", "settlement"].contains(&starting_theme_id) {
+        if geometry.map.theme != "ruins" && is_live_theme(Some(starting_theme)) && ["building", "temple", "crypt", "cave", "forest", "road", "settlement"].contains(&starting_theme_id) {
             geometry.map.theme = starting_theme_id.to_string();
         }
         let scene_tactical_map = serialize_tactical_map(&geometry.map)?;

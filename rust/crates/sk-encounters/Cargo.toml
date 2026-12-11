@@ -23,3 +23,5 @@ sk-dice.workspace = true
 # замысел без скрытых историй.
 sk-map-core = { path = "../sk-map-core" }
 sk-society = { path = "../sk-society" }
+# Состояние места на карте (пожар, затопление) — якорь Рассказчику.
+sk-props = { path = "../sk-props" }

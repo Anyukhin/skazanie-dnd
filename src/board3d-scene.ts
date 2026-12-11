@@ -25,11 +25,12 @@ import { cellAt, edgeList, edgeNeighbor, revealedAt } from './tactical-map-clien
 import { createEnvironmentModels, STORY_FRESCO_PROP_IDS } from './board3d-props'
 import { loadPropModelAssets, type PropModelAssets } from './prop-model-assets'
 import { LIGHT_SOURCE_ASSETS, lightSourceAssetId } from './board-lighting'
+import { createContactShadows3D, createLightPools3D } from './board3d-light-pools'
 import { batchEnvironmentMeshes } from './board3d-batching'
 import { BOARD3D_FIRE_LIGHT, fireFlicker, fireLightFor, zoneDarkness } from './board3d-graphics'
 import { createFireGlow, flameAnchor, type FireGlowDetail, type FirePoint } from './board3d-fire'
 import { createSeeThrough, type SeeThrough } from './board3d-see-through'
-import { createTerrainSideGeometry, createTerrainSurfaceGeometry, propTerrainHeight, terrainHeightAt } from './board3d-terrain'
+import { createTerrainSideGeometry, propTerrainHeight, terrainHeightAt } from './board3d-terrain'
 import { createBoard3DRoofs, structuralRoofRolesForMap, type Board3DRoofMode } from './board3d-roofs'
 import { createMasonryDressing, masonryStyleFor, MASONRY_COLORS, type MasonryRun } from './board3d-masonry'
 import { createBridgeRails, createFogCapGeometry, createGrassTufts, createRockClusters, createTileGroundGeometry, createLavaMaterial, createLavaSurfaceGeometry, createWaterMaterial, createWaterPlants, createWaterSurfaceGeometry, isRockCell, lavaGlowPoints, landscapeWantsModels, structuralBridgeRolesForMap, type LandscapeDetail, type LandscapeInstances } from './board3d-landscape'
@@ -40,7 +41,8 @@ import { landscapeModelsOf } from './landscape-model-assets'
 import { propModelFor } from './prop-model-catalog'
 import { loadGraphicsStylePack, peekGraphicsStylePack, type GraphicsStylePack } from './board3d-style'
 import { buildStyledEdges, createPortalWedgeGeometry, doorState, edgeCenter, edgeFloorHeight, edgeSideCell, edgeVisible, libraryPortalBlocks, libraryPortalContext, libraryPortalMetrics, packHasWallLooks, structuralEdgeRolesForMap, wallEdgeEndpoints, wallEndpointKey, type StyledEdges } from './board3d-walls'
-import { buildStyledFloors, buildStyledTerrainSides, floorKeyForCell } from './board3d-floor-tiles'
+import { buildStyledFloors, buildStyledTerrainSides, floorKeyForCell, NATURAL_FLOORS } from './board3d-floor-tiles'
+import { createGroundBlend } from './board3d-ground-blend'
 import type { FloorReliefLevel } from './board3d-floor-relief'
 import { structuralLoadProps, structuralTemplate, type StructuralRole } from './board3d-structural'
 
@@ -1203,7 +1205,10 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
   let structuralAssets: PropModelAssets | null = null
   let rocks = createRockClusters(map, landscapeDetail, BOARD3D_WALL_HEIGHT, null, { skipMasonry: packHasWallLooks(initialPack) })
   if (rocks.group.children.length) group.add(rocks.group)
-  const grass = createGrassTufts(map, visiblePropsOnBoard(map), landscapeDetail, options.grassStyle ?? 'tufts')
+  // Граница травы — поле, общее для пола стиля и травинок; без пакета стиля
+  // пол остаётся по клеткам, и травинки тоже.
+  const groundBlend = options.graphicsStyle !== false && landscapeDetail !== 'minimal' ? createGroundBlend(map, (cell) => floorKeyForCell(map, cell), (key) => NATURAL_FLOORS.has(key)) : null
+  const grass = createGrassTufts(map, visiblePropsOnBoard(map), landscapeDetail, options.grassStyle ?? 'tufts', groundBlend)
   if (grass) group.add(grass.group)
   let bridges = createBridgeRails(map, null, structuralAssets)
   if (bridges) group.add(bridges.group)
@@ -1269,6 +1274,14 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
   let storyFrescoTexture: THREE.Texture | null = null
   const storyFrescoAbort = new AbortController()
   let props = addProps(map, group, options.lighting !== false, options.pointLightShadows !== false, palette, null, darkness, seeThrough, landscapeDetail, storyFrescoTexture)
+  // Световые пятна на полу: огонь и окна (`board3d-light-pools`). Точечных
+  // огней в сцене не больше восьми, а окна своего света не дают; пятна
+  // досвечивают пол по тем же данным, что и 2D-доска. На «Экономном» их нет.
+  const lightPools = options.lighting !== false && landscapeDetail !== 'minimal' ? createLightPools3D(map, { darkness, wallHeight: BOARD3D_WALL_HEIGHT }) : null
+  if (lightPools) groundGroup.add(lightPools.mesh)
+  // Контактные тени у стен и под мебелью: GTAO на общем плане их почти не даёт.
+  const contactShadows = options.lighting !== false && landscapeDetail !== 'minimal' ? createContactShadows3D(map) : null
+  if (contactShadows) groundGroup.add(contactShadows.mesh)
   let propAssets: PropModelAssets | null = null
   const propAbort = new AbortController()
   // Пакет стиля нужен и полу, и предметам: один запрос на оба.
@@ -1530,6 +1543,7 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
       parallax: options.floorParallax !== false,
       loadTexture: (url, onLoad) => loader.load(url, (texture) => { onLoad?.(texture); if (!disposed) options.onReady?.() }),
       relief: landscapeDetail === 'minimal' ? null : options.floorRelief ?? null,
+      blend: groundBlend,
       onRelief: (key, geometry) => {
         // Травинки получают ту же сетку высот, что и PBR-пол. Это пересаживает
         // корни в впадины без второго плоского слоя поверх рельефа.
@@ -1584,6 +1598,8 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
     storyFrescoAbort.abort()
     props.dispose()
     propAssets?.dispose()
+    lightPools?.dispose()
+    contactShadows?.dispose()
     styledFloors?.dispose()
     styledFloors = null
     styledSides?.dispose()

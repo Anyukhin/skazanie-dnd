@@ -1,26 +1,27 @@
-import { cloneElement, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  BookOpen, ChevronDown, ChevronRight, Copy, Crown, DoorOpen,
-  Dices, Flame, Footprints, Gem, History, Menu, MessageSquare,
-  PanelLeftClose, PanelLeftOpen, Pause, Play, Plus, RotateCcw,
-  ScrollText, Send, Settings, Shield, Sparkles, Swords, Target, Users, X,
-  Check, Compass, SlidersHorizontal, Wifi, WifiOff,
+  BookOpen, ChevronDown, Copy, Crown,
+  Dices, Flame, Footprints, History, Menu,
+  Pause, Play, Plus, RotateCcw,
+  ScrollText, Settings, Shield, Sparkles, Swords, Target, Users, X,
+  Check, Compass, WifiOff,
   Heart, HeartCrack,
-  Lock, LockKeyhole, LockOpen, LogOut, ShieldCheck, RefreshCw,
-  Bot, PawPrint, Skull, WandSparkles, Globe2, Volume2, VolumeX, Bell, BellOff, ShieldAlert,
+  LockKeyhole, LockOpen, LogOut, ShieldCheck, RefreshCw,
+  Skull, Globe2, ShieldAlert,
   Sun, Cloudy, CloudRain, CloudFog, CloudLightning, Map as MapIcon,
   Mountain,
 } from 'lucide-react'
-import type { Account, AgentInteraction, AiHealth, BattleEvent, CampaignAiSettings, CampaignAiSettingsResponse, CampaignSummary, CharacterCreationCatalog, CombatAction, CombatMechanics, CombatReactionWindow, CombatSpell, CombatVisualBatch, EncounterProposal, Enemy, GameState, MapCell, MapFeedback, Merchant, PendingCheck, Player, ReputationTier, SceneObjectIntent, SummonedCreature, TacticalProp, WeatherConditionId, WeatherProjection } from './types'
-import { fetchWithTimeout, getAiHealth, getCharacterCreationCatalog } from './ai-client'
+import type { Account, AiHealth, BattleEvent, CampaignAiSettings, CampaignAiSettingsResponse, CharacterCreationCatalog, CombatReactionWindow, GameState, PendingCheck, Player, WeatherConditionId, WeatherProjection } from './types'
+import { getAiHealth, getCharacterCreationCatalog } from './ai-client'
+import { inviteLink, isLocalHost, publicOriginFrom } from './invite-link'
 import {
-  ABILITY_LABELS, DIFFICULTY_LABELS, ErrorToasts, HeroFaceInitials, PageHeader, SKILL_LABELS, UI_SCALE_MAX, UI_SCALE_MIN,
-  REPUTATION_TIER_LABELS, UI_SCALE_PRESETS, battleEventText, canonicalLocationKey, clampUiScale, damageTypeLabel,
-  hasHeroPortrait, heroFaceMode, heroFaceStyle, locationsMatch, useDialogEscape,
+  ErrorToasts, HeroFaceInitials, UI_SCALE_MAX, UI_SCALE_MIN,
+  REPUTATION_TIER_LABELS, damageTypeLabel,
+  hasHeroPortrait, heroFaceMode, heroFaceStyle, useDialogEscape,
 } from './app-shared'
 import { ActionRefusal, useActionAnchor, useRefusalPlacement } from './ActionRefusal'
 import { combatTurnActive, currentTurnActorId, currentTurnActorIds } from './game-session-state.mjs'
-import { AdminView, AgentInteractionCard, CampaignModal, ChatPanel, JournalView, SettingsView } from './AppViews'
+import { AdminView, CampaignModal, ChatPanel, JournalView, SettingsView } from './AppViews'
 import { CombatTurnClock, DungeonMap, heroStatusFor, heroStatusSummary, type HeroStatus } from './DungeonMap'
 import { RailGrip, useBoardFrame } from './hud-parts'
 import { ConditionMark, PartyQuestHud } from './dungeon-map-parts'
@@ -31,9 +32,8 @@ import { CharacterCreationWizard } from './CharacterCreationWizard'
 import { astohanPilotBuildCatalog, astohanPilotTargetLevel } from './astohan-pilot-builds'
 import { DiceTray } from './DiceTray'
 import { DiceRollScene, type DiceRollResult } from './DiceRollScene'
-import { useGameSession, type CommandOutcome, type ConnectionState, type EncounterAssemblyOptions, type ShopAssemblyOptions } from './useGameSession'
+import { useGameSession, type CommandOutcome, type ConnectionState } from './useGameSession'
 import { awaitsDecisionContinuation, continuesOnwardRoute, isAdventureContinuation, isDirectorPartyDecision, isEncounterRequest } from './director-continuation.mjs'
-import { chronicleMatchesFilter, isChronicleNearBottom, type ChronicleFilter } from './chat-chronicle.mjs'
 import { atmosphereScreenAttenuation, atmosphereScreenFor } from './atmosphere-screen.mjs'
 import { createScreenMusic, type ScreenMusicPlayer } from './screen-music'
 import { createCombatAudio, type CombatAudio } from './combat-audio'
@@ -41,23 +41,14 @@ import { AudioMixerIntro, type AudioMixPatch } from './AudioMixer'
 import { actionAudioKeyForElement, turnStartAudioKey } from './action-audio'
 import { normalizeVoiceMode, pickNarrationVoice, shouldAutoSpeak, type NarrationVoiceMode } from './narration-tts.mjs'
 import { cancelNarration, observeVoices, russianVoiceAvailable, speakNarration } from './narration-speech'
-import { currentTacticalTurn, mapGridDimensions } from './tactical-engine'
-import { battleRollContext, battleRollPresentation, boardPositionKey, buildMovementPaths, conditionPresentation, evaluateCombatTarget, mechanicsSupportPresentation, movementCellReason, movementCostLabel, reactionSlotChoices, turnClockPresentation, type MovementPath } from './tactical-ui'
-import { fallbackCombatActions, fallbackCombatResources } from './combat-actions'
-import { fallbackCombatSpells, fallbackSpellResources } from './combat-spells'
+import { reactionSlotChoices } from './tactical-ui'
 import { CombatLabView } from './CombatLabView'
 import { MapImportModal } from './MapImportModal'
 import { MerchantScreen } from './MerchantView'
 import { CombatIcon } from './CombatIcon'
-import { TacticalBoard, type BoardAnimationActor, type BoardCellHint, type BoardCellNode } from './TacticalBoard'
-import { drawLingeringSpellEffects, type BoardAreaEffect, type BoardEffectRenderer, type BoardOverlayCell } from './board-render'
-import { areaCells } from './area-geometry'
 import {
-  createPersistentSpellEffectsRenderer,
-  persistentSpellEffectsFromProjection,
   systemPrefersReducedMotion,
 } from './spell-effects'
-import { doorsReachableFrom, sceneTacticalMap } from './tactical-map-client'
 import { WorldMapView } from './WorldMapView'
 import { PartyPage } from './PartyPage'
 import { MobileTabBar, type MobilePane } from './MobileTabBar'
@@ -65,8 +56,8 @@ import { LeaveLocationPicker, SceneTransitionBanner, sceneTransitionNotice, type
 import { sceneChapter } from './scene-chapter'
 import { combatBeatsView } from './CombatBeats'
 import { useCombatChronicleLinks } from './useCombatChronicle'
-import { doorDirectionFromActor, doorOverlayCells, localizedQuestClockLabel, selectedAttackForecast, shouldAutoOpenCampaignModal } from './desktop-ui.mjs'
-import { boardMapArtForTheme, resolveSceneTheme, sceneIllustrationForTheme, type SceneArt, type SceneVisualTheme } from './scene-art'
+import { shouldAutoOpenCampaignModal } from './desktop-ui.mjs'
+import { resolveSceneTheme, sceneIllustrationForTheme, type SceneArt } from './scene-art'
 import {
   ATMOSPHERE_MOOD_LABELS,
   createAtmosphereAudio,
@@ -76,21 +67,13 @@ import {
   saveAtmosphereSettings,
   shouldShowAudioMixerIntro,
   type AtmosphereAudio,
-  type AtmosphereSettings,
 } from './atmosphere-audio'
 import {
   confirmedLevelUps,
   playerRoleLabel,
   narratorAvailabilityMessage,
   merchantForSceneNpc,
-  battleEventParticipantIds,
-  factionDisplayName,
-  latestNpcTurnEvents,
   levelUpSeenKey,
-  recentDamageForTarget,
-  reputationImpactForTier,
-  sceneNpcsAt,
-  visibleNpcStance,
   type ConfirmedLevelUp,
 } from './player-experience'
 
@@ -114,6 +97,7 @@ const NARRATION_VOICE_KEY = 'skazanie-narration-voice-v1'
 // Подсказки новичкам — тоже настройка устройства: опытный игрок выключает их
 // себе, не забирая у соседа.
 const ACTION_HINTS_KEY = 'skazanie-action-hints-v1'
+const PUBLIC_ORIGIN_KEY = 'skazanie-public-origin-v1'
 const DEFAULT_DOCUMENT_TITLE = 'Сказание'
 
 function loadUiScale() {
@@ -129,10 +113,6 @@ function loadScenicBackdrop() {
 /** Свет доски включён, пока его не выключили: умолчание — прежняя картинка. */
 function loadBoardLighting() {
   return window.localStorage.getItem(BOARD_LIGHTING_KEY) !== 'false'
-}
-
-function Logo() {
-  return <div className="logo"><div className="logo-mark"><Dices size={21} /></div><span>СКАЗАНИЕ</span></div>
 }
 
 // Ставки приходят серверными ключами: показывать игроку `athletics · medium`
@@ -641,7 +621,13 @@ function InviteModal({ code, onClose }: { code: string; onClose: () => void }) {
   // Ссылка остаётся на экране: буфер обмена есть не везде. По http с адреса
   // сети `navigator.clipboard` нет вовсе, и прежде кнопка писала «Скопировано»,
   // ничего не скопировав, а созданная одноразовая ссылка терялась.
-  const [link, setLink] = useState('')
+  const [token, setToken] = useState('')
+  // С локального адреса ссылка друзьям не годится: нужен адрес туннеля.
+  const local = isLocalHost(location.hostname)
+  const [publicAddress, setPublicAddress] = useState(() => window.localStorage.getItem(PUBLIC_ORIGIN_KEY) ?? '')
+  const publicOrigin = local ? publicOriginFrom(publicAddress) : null
+  const linkFor = (value: string) => value ? inviteLink(publicOrigin ?? location.origin, code, value) : ''
+  const link = linkFor(token)
   const linkRef = useRef<HTMLInputElement>(null)
   useDialogEscape(onClose)
   const copyLink = async (value: string) => {
@@ -663,6 +649,7 @@ function InviteModal({ code, onClose }: { code: string; onClose: () => void }) {
     try {
       let value = link
       if (!value) {
+        if (publicOrigin) window.localStorage.setItem(PUBLIC_ORIGIN_KEY, publicOrigin)
         const response = await fetch(`/api/campaigns/${encodeURIComponent(code)}/invites`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -670,8 +657,8 @@ function InviteModal({ code, onClose }: { code: string; onClose: () => void }) {
         })
         const body = await response.json().catch(() => null) as { token?: string; error?: string } | null
         if (!response.ok || !body?.token) throw new Error(body?.error || 'Не удалось создать приглашение')
-        value = `${location.origin}?room=${encodeURIComponent(code)}#invite=${encodeURIComponent(body.token)}`
-        setLink(value)
+        value = linkFor(body.token)
+        setToken(body.token)
         // Поле со ссылкой появляется этим же рендером; ждём его, чтобы запасное
         // копирование через выделение нашло, что выделять.
         await new Promise((resolve) => requestAnimationFrame(resolve))
@@ -697,17 +684,21 @@ function InviteModal({ code, onClose }: { code: string; onClose: () => void }) {
         <h2 id="invite-modal-title">Соберите героев</h2>
         <p>Создайте одноразовую ссылку. Она закрепляет за новым игроком одного свободного героя и действует семь дней.</p>
         <div className="invite-code"><span>{code}</span><button onClick={copy} disabled={busy}><Copy size={16} />{busy ? 'Создаём…' : copied ? 'Скопировано' : link ? 'Копировать' : 'Создать и скопировать'}</button></div>
+        {local && <label className="invite-public">
+          <span>Адрес игры для друзей</span>
+          <input value={publicAddress} onChange={(event) => { setPublicAddress(event.target.value); setCopied(false) }} placeholder="например, https://ваш-адрес.pinggy.link" aria-label="Адрес игры для друзей" spellCheck={false} />
+          <small className={publicOrigin ? '' : 'warn'}>{publicOrigin
+            ? `Ссылка поведёт на ${publicOrigin}.`
+            : publicAddress.trim()
+              ? 'Это не похоже на внешний адрес: нужен адрес туннеля, например https://….pinggy.link.'
+              : `Вы открыли игру по адресу ${location.host} — он работает только на этом компьютере или в вашей сети. Вставьте сюда внешний адрес игры (его показывает STATUS_DND.cmd), иначе друзья по ссылке не войдут.`}</small>
+        </label>}
         {link && <input ref={linkRef} className="invite-link" readOnly value={link} aria-label="Ссылка-приглашение" onFocus={(event) => event.currentTarget.select()} />}
         {error && <p className="error-text">{error}</p>}
         <small className="modal-note">Секрет приглашения передаётся во фрагменте ссылки и удаляется из адреса после входа.</small>
       </div>
     </div>
   )
-}
-
-function WaitingForHero({ account, onRefresh, onLogout }: { account: Account; onRefresh: () => Promise<Account | null>; onLogout: () => void }) {
-  const [checking, setChecking] = useState(false)
-  return <main className="waiting-screen"><div className="waiting-card"><div className="modal-icon"><Shield size={23} /></div><span className="eyebrow">АККАУНТ СОЗДАН</span><h1>Ожидаем назначения героя</h1><p>{account.name}, администратор ещё не открыл вам доступ к персонажу. После назначения здесь автоматически появятся лист героя, предметы и игровая комната.</p><button onClick={async () => { setChecking(true); await onRefresh(); setChecking(false) }}><RefreshCw className={checking ? 'spinning' : ''} size={16} />{checking ? 'Проверяем…' : 'Проверить доступ'}</button><button className="waiting-logout" onClick={onLogout}>Выйти из аккаунта</button></div></main>
 }
 
 function ReactionPrompt({ actorName, sourceName, window, clock, busy, beneficiaries, slotLevels = [], onChoose, onDecline }: { actorName: string; sourceName: string; window: CombatReactionWindow; clock?: GameState['turn_clock']; busy: boolean; beneficiaries: Array<{ id: string; name: string }>; slotLevels?: number[]; onChoose: (actionId: string, beneficiaryId?: string, slotLevel?: number) => void; onDecline: () => void }) {
@@ -1739,7 +1730,6 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
       setEditingPlayerId(heroId)
     }
   }
-  const canFinishTurn = canAct && combatActive
   const reactionWindow = state.mechanics?.combat?.reaction_window ?? null
   const reactionActor = reactionWindow ? [...state.players, ...(state.actors ?? [])].find((actor) => actor.id === reactionWindow.actor_id) : null
   const reactionSource = reactionWindow ? [...state.players, ...(state.actors ?? []), ...(state.enemies ?? [])].find((actor) => actor.id === reactionWindow.source_actor_id) : null

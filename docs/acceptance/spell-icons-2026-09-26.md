@@ -15,8 +15,9 @@
 - Кадры `icons-01.png` … `icons-18.png` — evidence текущего runtime-грида;
   в per-ID таблице указан конкретный кадр или явный
   `root-current-image-review`.
-- Старые `artifact-review-*.png` и staging-копии остаются только
-  историческим материалом и не являются основанием финального verdict.
+- Старые `artifact-review-*.png` и staging-копии — только исторический
+  материал (с 2026-12-09 — в истории git, из дерева удалены) и не являются
+  основанием финального verdict.
 - Все девять замен с provenance `root-current-image-review` root просмотрел
   по текущим PNG.
 

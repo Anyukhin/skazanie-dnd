@@ -1,11 +1,12 @@
 import * as THREE from 'three'
-import { zoneOfCell } from './board-render'
+import { terrainFloorKeyFor } from './board-render'
 import { createTileGroundGeometry, type TileGroundRelief } from './board3d-landscape'
 import { createTerrainSideGeometry, terrainHeightAt } from './board3d-terrain'
 import { BOARD3D_FLOOR_RELIEF, heightSamplerFromTexture, reliefSubdivisions, type FloorReliefLevel } from './board3d-floor-relief'
 import type { GraphicsStylePack, StyleFloor } from './board3d-style'
 import { cellAt } from './tactical-map-client'
 import { createTurfTexture } from './board3d-turf'
+import { createGroundFringeGeometry, createGroundSlopeGeometry, type GroundBlend } from './board3d-ground-blend'
 import type { TacticalCell, TacticalMap } from './types'
 
 /**
@@ -23,7 +24,7 @@ export function floorKeyForCell(map: TacticalMap, cell: TacticalCell | null | un
   if (!cell?.revealed || !cell.passable) return null
   if (cell.surface === 'water' || cell.surface === 'oil') return null
   if (cell.surface === 'mud' || cell.surface === 'rubble' || cell.surface === 'ice') return cell.surface
-  return zoneOfCell(map, cell)?.floor ?? cell.material
+  return terrainFloorKeyFor(map, cell)
 }
 
 /**
@@ -234,7 +235,7 @@ export function buildStyledTerrainSides(map: TacticalMap, pack: GraphicsStylePac
  * высот покрытия, его сетка пересобирается с опущенными швами и впадинами, и
  * вызывается `onRelief`. До того пол плоский, как прежде.
  */
-export function buildStyledFloors(map: TacticalMap, pack: GraphicsStylePack, { parallax, loadTexture, relief = null, onRelief }: { parallax: boolean; loadTexture: StyledFloorTextureLoader; relief?: FloorReliefLevel | null; onRelief?: (key: string, geometry: THREE.BufferGeometry) => void }) {
+export function buildStyledFloors(map: TacticalMap, pack: GraphicsStylePack, { parallax, loadTexture, relief = null, onRelief, blend = null }: { parallax: boolean; loadTexture: StyledFloorTextureLoader; relief?: FloorReliefLevel | null; onRelief?: (key: string, geometry: THREE.BufferGeometry) => void; blend?: GroundBlend | null }) {
   const group = new THREE.Group()
   group.name = 'styled-floors'
   const keys = new Set<string>()
@@ -278,7 +279,7 @@ export function buildStyledFloors(map: TacticalMap, pack: GraphicsStylePack, { p
       onRelief?.(key, next)
     }
     const textures = loadFloorTextures(floor, loadTexture, level ? applyRelief : undefined)
-    const turf = key === 'grass' ? createTurfTexture() : undefined
+    const turf = key === 'grass' && floor.turf !== false ? createTurfTexture() : undefined
     if (turf) owned.add(turf)
     const material = createStyledFloorMaterial(floor, textures, { parallax, turf })
     mesh = new THREE.Mesh(geometry, material)
@@ -288,6 +289,26 @@ export function buildStyledFloors(map: TacticalMap, pack: GraphicsStylePack, { p
     mesh.castShadow = Boolean(level)
     group.add(mesh)
     for (const item of [geometry, material, ...Object.values(textures)]) owned.add(item)
+    // Мягкая кромка покрытия поверх соседних клеток: граница травы идёт
+    // волной, а не по сторонам клеток (`board3d-ground-blend`).
+    const fringe = blend ? createGroundFringeGeometry(map, blend, { key, uvCells: floor.cells }) : null
+    // Откос у подножия уступа: тем же покрытием, что верхняя клетка.
+    const slope = blend ? createGroundSlopeGeometry(map, blend, { key, uvCells: floor.cells }) : null
+    if (fringe || slope) {
+      const fringeMaterial = createStyledFloorMaterial(floor, textures, { parallax: false, turf })
+      fringeMaterial.polygonOffsetFactor = -2
+      fringeMaterial.polygonOffsetUnits = -8
+      owned.add(fringeMaterial)
+      for (const [name, part] of [['fringe', fringe], ['slope', slope]] as const) {
+        if (!part) continue
+        const edge = new THREE.Mesh(part, fringeMaterial)
+        edge.name = `styled-floor-${name}:${key}`
+        edge.receiveShadow = true
+        edge.castShadow = name === 'slope'
+        group.add(edge)
+        owned.add(part)
+      }
+    }
   }
   return { group, keys: [...keys].sort(), dispose() { disposed = true; for (const item of owned) item.dispose(); owned.clear() } }
 }

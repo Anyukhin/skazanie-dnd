@@ -76,7 +76,7 @@ impl ResolveReport {
         }
         if !self.examples.is_empty() {
             text.push_str("примеры:\n");
-            for example in self.examples.iter().take(15) {
+            for example in self.examples.iter().take(example_limit(15)) {
                 text.push_str(&format!("  {example}\n"));
             }
         }
@@ -294,7 +294,7 @@ pub fn check_resolve_many(corpus: &Corpus, kinds: &[&str]) -> std::io::Result<Ve
         let js_args: Vec<String> = transcript.iter().take(rust_args.len()).map(|entry| js::stringify(entry.get("args").unwrap_or(&Value::Null))).collect();
         if record.ok() && rust_args != js_args {
             report.dice_args_different += 1;
-            if report.examples.len() < 40 {
+            if report.examples.len() < example_limit(40) {
                 report.examples.push(format!("{place}: кости Rust {} JS {}", truncate(&rust_args.join(","), 200), truncate(&js_args.join(","), 200)));
             }
         }
@@ -342,9 +342,19 @@ pub fn check_resolve_many(corpus: &Corpus, kinds: &[&str]) -> std::io::Result<Ve
                 }
             }
         }
-        if let Some(example) = example.filter(|_| report.examples.len() < 40) {
+        if let Some(example) = example.filter(|_| report.examples.len() < example_limit(40)) {
             report.examples.push(example);
         }
     }
     Ok(reports)
+}
+
+/// Сколько примеров расхождений держать и печатать: `SK_CORPUS_ALL_EXAMPLES=1`
+/// снимает предел — так видно первое отличие каждой разошедшейся записи.
+fn example_limit(default: usize) -> usize {
+    if std::env::var_os("SK_CORPUS_ALL_EXAMPLES").is_some() {
+        usize::MAX
+    } else {
+        default
+    }
 }

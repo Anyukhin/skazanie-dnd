@@ -20,7 +20,7 @@ use sk_core::{js, text};
 pub struct SceneTheme {
     pub id: &'static str,
     pub label: &'static str,
-    /// `building`, `graph`, `open`, `settlement` или `fortress`.
+    /// `building`, `graph`, `open`, `settlement`, `fortress` или `ruins`.
     pub kind: &'static str,
     /// Отдаётся ли тема живой игре.
     pub live: bool,
@@ -137,6 +137,39 @@ const FOREST_MATCH: &str = r"(?<![а-яё])(?:лес(?:а|у|ом|е|ов|ами
 const ROAD_MATCH: &str = r"дорог|тракт|путь|перекрёст|перекрест|мост|брод|перевал";
 const GRAVEYARD_MATCH: &str = r"кладбищ|погост|могильник|некропол";
 const SETTLEMENT_MATCH: &str = r"деревн|поселен|(?<![а-яё])сел[оаеу](?![а-яё])|посад|хутор|(?<![а-яё])город(?:а|у|ом|е|ов)?(?![а-яё])|столиц|слобод|рынок|площад";
+
+fn ruined_place(input: &Value) -> bool {
+    let named_ruins = sk_core::re!(r"^\s*(?:(?:древн|заброшенн|каменн|лесн|стары|старинн|заросш|укрепл[её]нн)\p{L}*\s+)*(?:руин[аыуе]?|развалин[аыуе]?|ruins?)(?!\p{L})", "iu");
+    let ruined_structure = sk_core::re!(
+        r"(?<!\p{L})(?:разрушенн|полуразрушенн|обрушенн|сожж[её]нн|сгоревш|рухнувш)\p{L}*\s+(?:(?:стар|сторожев|каменн)\p{L}*\s+)?(?:башн|застав|зам[ко]|крепост|дозорн|фор(?:т|пост)|стен|цитадел|дом|хижин|казарм|храм)\p{L}*|(?:от\s+)?(?:башн|застав|крепост|зам[ко]|форт|цитадел|дом|казарм)\p{L}*\s+(?:обрушил\p{L}*|разрушен\p{L}*|рухнул\p{L}*|(?:сохранил\p{L}*|остал\p{L}*)\s+(?:лишь\s+|только\s+)?(?:каменн\p{L}*\s+)?(?:фундамент|остов|стен\p{L}*\s+с\s+пролом)|лежит\s+в\s+руинах)|(?:перед\s+(?:вами|героями|отрядом)|вокруг\s+(?:вас|героев))\s+(?:стоят\s+|видны\s+)?(?:руины|развалины)\s+(?:(?:стар|сторожев|каменн)\p{L}*\s+)?(?:башн|застав|зам[ко]|крепост|форт|цитадел|дом|казарм|храм)\p{L}*",
+        "iu"
+    );
+    let location = template(field(input, "location"));
+    let theme = template(field(input, "theme"));
+    let intact = sk_core::re!(r"(?<!\p{L})(?:цел(?:ая|ый|ое|ую)|уцелевш\p{L}*|сохранивш\p{L}*|действующ\p{L}*|не\s+разрушенн\p{L}*)\s+(?:(?:стар|сторожев|каменн)\p{L}*\s+)?(?:башн|застав|зам[ко]|крепост|форт|дом|казарм|храм)", "iu");
+    if [&location, &theme].iter().any(|name| text::test(intact, name)) {
+        return false;
+    }
+    let prefix = sk_core::re!(r"^\s*(?:(?:древн|каменн|стары|старинн|бывш)\p{L}*\s+)*$", "iu");
+    if [&location, &theme].iter().any(|name| {
+        text::test(named_ruins, name)
+            || ruined_structure.find(name).ok().flatten().is_some_and(|found| text::test(prefix, &name[..found.start()]))
+    }) {
+        return true;
+    }
+
+    // Описание руин должно говорить о месте перед героями. Маршрут мимо
+    // развалин, слух и упоминание о прежнем состоянии постройку не меняют.
+    let offstage = sk_core::re!(r"(?<!\p{L})(?:не|нет|без|раньше|прежде|когда[- ]то|бывш\p{L}*|вдали|вдалеке|поодаль|далек\p{L}*|мимо|слух\p{L}*)(?!\p{L})", "iu");
+    let description = template(field(input, "description"));
+    description.split(['.', '!', '?', '…', ';']).any(|clause| {
+        ruined_structure.find_iter(clause).filter_map(|found| found.ok()).any(|found| {
+            let before = clause[..found.start()].rsplit([',', ':', '—']).next().unwrap_or("");
+            let after = clause[found.end()..].split([',', ':', '—']).next().unwrap_or("");
+            !text::test(offstage, before) && !text::test(offstage, after) && !text::test(intact, clause)
+        })
+    })
+}
 
 fn temple() -> Value {
     let decor = &*TEMPLE_DECOR_CAPS;
@@ -293,6 +326,7 @@ pub static SCENE_THEMES: LazyLock<Vec<SceneTheme>> = LazyLock::new(|| {
             }),
             Some(SETTLEMENT_MATCH),
         ),
+        SceneTheme::new(json!({ "id": "ruins", "label": "Каменные развалины", "kind": "ruins", "live": true, "material": "stone" }), None),
     ]
 });
 
@@ -429,6 +463,9 @@ fn lower_nullish(value: Option<&Value>) -> String {
 /// местность — лес. Вход — объект JS `{ location, theme, sceneKind }`; не
 /// объект читается как пустой (в JS `null` бросил бы `TypeError`).
 pub fn theme_for(input: &Value) -> &'static SceneTheme {
+    if ruined_place(input) {
+        return theme_by_id("ruins");
+    }
     if let Some(matched) = match_theme(input) {
         return matched;
     }
@@ -536,7 +573,7 @@ const WORLD_KIND_THEMES: [(&str, &str); 4] = [("wilds", "forest"), ("dungeon", "
 /// `resolveSceneTheme(input)`: выбор темы живой сцены по всем признакам —
 /// явная тема заявки, постройка в названии, признак поселения, название
 /// местности, вид точки карты мира, заявка картографа и безопасный fallback.
-/// Вход — объект JS `{ location, theme, sceneKind, settlementType, worldKind, request }`.
+/// Вход — объект JS `{ location, theme, description, sceneKind, settlementType, worldKind, request }`.
 pub fn resolve_scene_theme(input: &Value) -> &'static SceneTheme {
     let empty = Value::Object(Map::new());
     let location = field(input, "location");
@@ -550,6 +587,9 @@ pub fn resolve_scene_theme(input: &Value) -> &'static SceneTheme {
         if let Some(explicit) = all_scene_themes().find(|candidate| candidate.id == canonical) {
             return explicit;
         }
+    }
+    if ruined_place(input) {
+        return theme_by_id("ruins");
     }
     let by_name = match_theme(&json!({ "location": location.cloned().unwrap_or(Value::String(String::new())), "theme": theme.cloned().unwrap_or(Value::String(String::new())), "sceneKind": kind }));
     if let Some(by_name) = by_name {

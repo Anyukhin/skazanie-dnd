@@ -38,6 +38,7 @@ pub mod living_narration;
 pub mod lore_author;
 pub mod lore_voice;
 pub mod nearest_check;
+pub mod scene_answers;
 pub mod spell_out_of_combat;
 mod narration_recollection;
 pub mod narrator;

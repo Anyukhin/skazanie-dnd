@@ -112,6 +112,12 @@ impl Default for DaisOptions {
 /// кромка — уступ (`ledge`), в середине кромки — ступени без уступа. Клетки у
 /// дверей не поднимаются. Возвращает, сколько клеток поднято.
 pub fn raise_dais(map: &mut TacticalMap, zone_id: &str, options: &DaisOptions) -> MapResult<usize> {
+    raise_dais_from(map, zone_id, options, None)
+}
+
+/// Поднимает помост относительно заданной оси подхода. Без неё направление
+/// выбирается по ближайшей двери, как у автоматически размещённых комнат.
+pub fn raise_dais_from(map: &mut TacticalMap, zone_id: &str, options: &DaisOptions, approach: Option<(i64, i64)>) -> MapResult<usize> {
     let mut cells: Vec<(i64, i64)> = Vec::new();
     for y in 0..map.height {
         for x in 0..map.width {
@@ -140,11 +146,11 @@ pub fn raise_dais(map: &mut TacticalMap, zone_id: &str, options: &DaisOptions) -
     // в него попадают, или от точки появления отряда.
     let door_here = map.doors.iter().find(|door| in_zone.contains(&(door.x, door.y)) || in_zone.contains(&door_far_end(door.x, door.y, door.dir)));
     let spawn = map.spawn_points.iter().find(|point| point.role == "party");
-    let (ax, ay) = match (door_here, spawn) {
+    let (ax, ay) = approach.map(|(x, y)| (x as f64, y as f64)).unwrap_or_else(|| match (door_here, spawn) {
         (Some(door), _) => (door.x as f64, door.y as f64),
         (None, Some(point)) => (point.x as f64, point.y as f64),
         (None, None) => ((min_x + max_x) as f64 / 2.0, max_y as f64),
-    };
+    });
     let mut sides = [('n', ay - min_y as f64), ('s', max_y as f64 - ay), ('w', ax - min_x as f64), ('e', max_x as f64 - ax)];
     sides.sort_by(|left, right| right.1.partial_cmp(&left.1).unwrap_or(std::cmp::Ordering::Equal));
     let side = sides[0].0;

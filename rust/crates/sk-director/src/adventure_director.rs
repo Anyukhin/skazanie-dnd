@@ -11,6 +11,9 @@
 //! - [`entry`] — сторона входа по карте мира и точка входа на карте;
 //! - [`geometry`] — сборка карты сцены: тема, библиотека, программа сцены,
 //!   повторные попытки, поворот к дороге, пол храма;
+//! - [`place_pipeline`] — общий хвост сборки: стадии отделки готовой карты
+//!   (состояние места по словам сцены), каждая принимается, только если не
+//!   ухудшила карту;
 //! - [`transition`] — `createSceneTransition`.
 //!
 //! Вход — рыхлый JSON той же формы, что у JS: где JS подставляет значение по
@@ -29,6 +32,7 @@ use sk_themes::scene_themes::ThemeError;
 pub mod entry;
 pub mod geometry;
 pub mod memory;
+pub mod place_pipeline;
 pub mod transition;
 
 pub use entry::{entrance_on_side, entry_side_toward, opening_entry_side, outside_entrance_for};
