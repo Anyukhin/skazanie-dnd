@@ -11,6 +11,7 @@ import './prototype-layout.css'
 import './bg3-hud.css'
 import './mockup-pages.css'
 import './rich-tavern.css'
+import './table-menu.css'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -23,7 +23,7 @@ import { ActionRefusal, useActionAnchor, useRefusalPlacement } from './ActionRef
 import { combatTurnActive, currentTurnActorId, currentTurnActorIds } from './game-session-state.mjs'
 import { AdminView, CampaignModal, ChatPanel, JournalView, SettingsView } from './AppViews'
 import { CombatTurnClock, DungeonMap, heroStatusFor, heroStatusSummary, type HeroStatus } from './DungeonMap'
-import { RailGrip, useBoardFrame } from './hud-parts'
+import { useBoardFrame } from './hud-parts'
 import { ConditionMark, PartyQuestHud } from './dungeon-map-parts'
 import { useAuth } from './auth-client'
 import { AuthScreen } from './AuthScreen'
@@ -165,18 +165,14 @@ type SidebarPacing = { phase: string; label: string; tension: number; title: str
 type SidebarProgression = { milestonesSinceLevel: number; milestonesPerLevel: number; levelUpAvailable: boolean }
 type SidebarReputation = { label: string; known: boolean }
 
-/**
- * Узкая колонка разделов, как в прототипе стола: значок и короткая подпись.
- * Отряд переехал на поле, состояние кампании — в шапку комнаты; здесь
- * остаются только переходы, инструменты мастера, настройки и выход.
- */
+/** Верхнее меню. На телефоне те же разделы открываются по кнопке. */
 function Sidebar({
-  isAdmin, collapsed, view, onNavigate,
+  isAdmin, collapsed, onCollapse, view, onNavigate,
   canManageLifecycle, lifecycleStatus, lifecycleBusy, onChangeLifecycle,
   masterMenuOpen, masterMenuRef, campaignControlBusy, arcChainEnabled, persistentCampaign, onToggleMasterMenu,
   onRunCampaignControl, onImportMap, accountName, activeHeroName, onLogout, onOpenCampaigns,
 }: {
-  isAdmin: boolean; collapsed: boolean; view: View; onNavigate: (view: View) => void
+  isAdmin: boolean; collapsed: boolean; onCollapse: (collapsed: boolean) => void; view: View; onNavigate: (view: View) => void
   canManageLifecycle: boolean; lifecycleStatus: string; lifecycleBusy: boolean; onChangeLifecycle: (action: SidebarLifecycleAction) => void
   masterMenuOpen: boolean; masterMenuRef: React.RefObject<HTMLDivElement | null>
   campaignControlBusy: boolean; arcChainEnabled: boolean; persistentCampaign: boolean; onToggleMasterMenu: () => void
@@ -184,6 +180,24 @@ function Sidebar({
   onImportMap: () => void
   accountName: string; activeHeroName: string; onLogout: () => void; onOpenCampaigns: () => void
 }) {
+  const menuRef = useRef<HTMLElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (collapsed) return
+    const dismiss = (event: Event) => {
+      if (event.target instanceof Node && !menuRef.current?.contains(event.target)) onCollapse(true)
+    }
+    const desktop = window.matchMedia('(min-width: 761px)')
+    const close = () => onCollapse(true)
+    document.addEventListener('pointerdown', dismiss)
+    document.addEventListener('focusin', dismiss)
+    desktop.addEventListener('change', close)
+    return () => {
+      document.removeEventListener('pointerdown', dismiss)
+      document.removeEventListener('focusin', dismiss)
+      desktop.removeEventListener('change', close)
+    }
+  }, [collapsed, onCollapse])
   const item = (target: View, label: string, title: string, icon: React.ReactNode) => <button
     type="button"
     className={`rail-item ${view === target ? 'active' : ''}`}
@@ -193,19 +207,27 @@ function Sidebar({
     onClick={() => onNavigate(target)}
   >{icon}<span>{label}</span></button>
   return (
-    <nav className={`app-rail ${collapsed ? 'collapsed' : ''}`} aria-label="Разделы">
-      <button type="button" className="rail-logo" onClick={onOpenCampaigns} title="Кампании и группы" aria-label="Сказание: кампании и группы"><span className="rail-logo-mark" aria-hidden="true"><Dices size={18} /></span></button>
-      <div className="rail-navs">
-        {item('room', 'Игра', 'Игровая комната', <MapSymbol />)}
-        {item('world-map', 'Мир', 'Глобальная карта', <Globe2 size={22} strokeWidth={1.6} />)}
-        {item('journal', 'Журнал', 'Журнал кампании', <ScrollText size={22} strokeWidth={1.6} />)}
-        {item('characters', 'Отряд', 'Персонажи', <BookOpen size={22} strokeWidth={1.6} />)}
-        {item('inventory', 'Вещи', 'Инвентарь', <BackpackIcon />)}
-        {/* Пункта «Торговец» здесь нет: торговля открывается кнопкой в шапке
-            сцены, когда торговец рядом, и называет его по имени. */}
+    <nav ref={menuRef} className={`app-rail ${collapsed ? 'collapsed' : ''}`} aria-label="Разделы"
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || collapsed || masterMenuOpen) return
+        onCollapse(true)
+        triggerRef.current?.focus()
+      }}>
+      <button type="button" className="rail-logo" onClick={() => { onCollapse(true); onOpenCampaigns() }} title="Кампании и группы" aria-label="Сказание: кампании и группы"><span className="rail-logo-mark" aria-hidden="true"><Dices size={22} /></span><span>Сказание</span></button>
+      <button ref={triggerRef} type="button" className="mobile-menu icon-button" onClick={() => onCollapse(!collapsed)}
+        aria-label={collapsed ? 'Открыть меню' : 'Закрыть меню'} aria-controls="table-sections" aria-expanded={!collapsed}>
+        {collapsed ? <Menu size={21} /> : <X size={21} />}
+      </button>
+      <div id="table-sections" className="rail-navs">
+        <div className="rail-sections">
+          {item('room', 'Игра', 'Игровая комната', <MapSymbol />)}
+          {item('world-map', 'Мир', 'Глобальная карта', <Globe2 size={22} strokeWidth={1.6} />)}
+          {item('journal', 'Журнал', 'Журнал кампании', <ScrollText size={22} strokeWidth={1.6} />)}
+          {item('characters', 'Отряд', 'Персонажи', <Users size={22} strokeWidth={1.6} />)}
+          {item('inventory', 'Вещи', 'Инвентарь', <BackpackIcon />)}
+        </div>
         {isAdmin && item('admin', 'Админ', 'Управление миром', <ShieldCheck size={22} strokeWidth={1.6} />)}
         {isAdmin && item('combat-lab', 'Стенд', 'Открыть боевой стенд', <Swords size={22} strokeWidth={1.6} />)}
-        <div className="rail-grow" />
         {canManageLifecycle && ['active', 'paused'].includes(lifecycleStatus) && <div className="master-menu rail-master-menu" ref={masterMenuRef}>
           <button type="button" className={`rail-item master-menu-button ${masterMenuOpen ? 'open' : ''}`} aria-haspopup="menu" aria-expanded={masterMenuOpen} onClick={onToggleMasterMenu} title="Инструменты мастера"><Crown size={22} strokeWidth={1.6} /><span>Мастер</span></button>
           {masterMenuOpen && <div className="master-menu-list" role="menu" aria-label="Инструменты мастера">
@@ -220,10 +242,9 @@ function Sidebar({
             <button type="button" role="menuitem" className="danger" onClick={() => { onToggleMasterMenu(); if (window.confirm('Завершить кампанию и создать эпилог? Это действие необратимо.')) onChangeLifecycle('complete') }} disabled={lifecycleBusy}>Завершить кампанию</button>
           </div>}
         </div>}
-        {item('settings', 'Опции', 'Настройки', <Settings size={22} strokeWidth={1.6} />)}
         <button type="button" className="rail-item rail-account" onClick={onLogout} title={`${accountName} · ${activeHeroName}. Выйти из аккаунта`} aria-label={`Выйти из аккаунта ${accountName}`}><LogOut size={20} strokeWidth={1.6} /><span>Выйти</span></button>
       </div>
-      <RailGrip />
+      {item('settings', 'Опции', 'Настройки', <Settings size={22} strokeWidth={1.6} />)}
     </nav>
   )
 }
@@ -965,7 +986,7 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
     const pending = state.pendingCheck
     if (!checkRollBusy && checkDiceSceneRef.current?.rolling && (!pending || (pending.status === 'ready' && !pending.result))) closeCheckDiceScene()
   }, [checkRollBusy, closeCheckDiceScene, state.pendingCheck])
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => window.innerWidth <= 920)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(true)
   const [inviteOpen, setInviteOpen] = useState(false)
   // Половина комнаты на телефоне: карта с панелью хода или хроника с вводом.
   // На широком экране не значит ничего — там обе половины видны сразу.
@@ -1816,13 +1837,14 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
   />
 
   return (
-    <div className={`app ${sidebarCollapsed ? 'sidebar-is-collapsed' : ''} mobile-pane-${mobilePane}`} style={{
+    <div className={`app table-shell mobile-pane-${mobilePane}`} style={{
       '--ui-sidebar-width': `${Math.round(256 + Math.max(0, uiScale - 100) * .4)}px`,
       '--ui-hud-width': `${Math.round(246 + Math.max(0, uiScale - 100) * .25)}px`,
     } as React.CSSProperties}>
       <Sidebar
         isAdmin={isAdmin}
         collapsed={sidebarCollapsed}
+        onCollapse={setSidebarCollapsed}
         view={view}
         onNavigate={navigate}
         canManageLifecycle={canManageLifecycle}
@@ -1843,7 +1865,6 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
         onOpenCampaigns={() => setCampaignsOpen(true)}
       />
       <main className="game-main">
-        <button className="mobile-menu icon-button" onClick={() => setSidebarCollapsed(value => !value)} aria-label={sidebarCollapsed ? 'Открыть меню' : 'Закрыть меню'} aria-expanded={!sidebarCollapsed}><Menu size={20} /></button>
         {narratorAvailability && <section className="command-recovery-notice" role="status" aria-label="Режим ведущего">
           <p>{narratorAvailability}</p>
           <button type="button" onClick={() => navigate('settings')}>Настройки ведущего</button>
@@ -1956,7 +1977,7 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
             chronicleStatus={roomHeaderBar}
             freeRoll={combatActive ? undefined : <DiceTray key={state.sessionCode} panel latestRoll={state.lastDiceRoll} onRoll={(sides) => rollFreeDie(activePlayer.id, sides)} onRollSettled={playDiceSettled} />}
           >
-            <ChatPanel campaignId={state.sessionCode} connected={connectionState === 'connected'} messages={state.messages} isNarrating={state.isNarrating} interaction={state.agentInteraction} scenarioChoices={state.scenario_choices} players={partyPlayers} typingActorIds={visibleTypingActorIds} currentPlayerId={activePlayer.id} canAct={canAct} combatActive={combatActive} suggestedActions={actionHints} sceneKey={`${state.scene.location}|${state.scene.title}`} onVote={(optionId) => voteAgentInteraction(activePlayer.id, optionId)} onAbstain={() => { void abstainAgentInteraction(activePlayer.id) }} onRollInteraction={() => { void rollAgentInteraction(activePlayer.id) }} onContinueInteraction={() => { void continueSceneInteraction() }} onScenarioChoice={(choice) => { void proposeScenarioChoice(activePlayer.id, choice.line_id, choice.choice) }} onWhy={() => { void submitAction('/why', activePlayer.id) }} onSpeak={voiceSupported && voiceMode !== 'off' ? (text) => speakNarration(text, narrationVoice) : null} combatBeatsFor={combatBeatsFor} />
+            <ChatPanel onOpenJournal={() => navigate('journal')} campaignId={state.sessionCode} connected={connectionState === 'connected'} messages={state.messages} isNarrating={state.isNarrating} interaction={state.agentInteraction} scenarioChoices={state.scenario_choices} players={partyPlayers} typingActorIds={visibleTypingActorIds} currentPlayerId={activePlayer.id} canAct={canAct} combatActive={combatActive} suggestedActions={actionHints} sceneKey={`${state.scene.location}|${state.scene.title}`} onVote={(optionId) => voteAgentInteraction(activePlayer.id, optionId)} onAbstain={() => { void abstainAgentInteraction(activePlayer.id) }} onRollInteraction={() => { void rollAgentInteraction(activePlayer.id) }} onContinueInteraction={() => { void continueSceneInteraction() }} onScenarioChoice={(choice) => { void proposeScenarioChoice(activePlayer.id, choice.line_id, choice.choice) }} onWhy={() => { void submitAction('/why', activePlayer.id) }} onSpeak={voiceSupported && voiceMode !== 'off' ? (text) => speakNarration(text, narrationVoice) : null} combatBeatsFor={combatBeatsFor} />
           </DungeonMap>
         </div>}
         {view === 'world-map' && <WorldMapView state={state} busy={travelBlocked} onTravel={(action) => {

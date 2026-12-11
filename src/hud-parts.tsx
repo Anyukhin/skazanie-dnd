@@ -548,7 +548,7 @@ export function PaletteSettingsCard({ serverWidthKey }: { serverWidthKey: string
       onChange={(id) => setPalette(applyPalette(id))}
       onResetColumns={() => { resetColumnWidths(serverWidthKey); setResetDone(true); window.setTimeout(() => setResetDone(false), 1800) }}
     />
-    {resetDone && <p className="palette-reset-note" role="status">Ширина меню и хроники — по умолчанию.</p>}
+    {resetDone && <p className="palette-reset-note" role="status">Ширина хроники сброшена.</p>}
   </div>
 }
 
@@ -581,8 +581,8 @@ export function PalettePicker({ value, onChange, onResetColumns }: { value: Pale
       })}
     </div>
     <div className="palette-actions">
-      <small>Палитра меняет цвета интерфейса в этом браузере. Ширину меню и хроники можно менять, потянув за край колонки.</small>
-      <button type="button" onClick={onResetColumns}>Сбросить ширину колонок</button>
+      <small>Палитра меняет цвета интерфейса в этом браузере. Чтобы изменить ширину хроники, потяните за её левый край.</small>
+      <button type="button" onClick={onResetColumns}>Сбросить ширину хроники</button>
     </div>
   </div>
 }

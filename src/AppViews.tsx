@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type React from 'react'
 import {
-  BrainCircuit, ChevronDown, ChevronRight, Dices, Ear, Flame, Globe2, HelpCircle, History, Hourglass,
+  ArrowUpRight, BookOpen, BrainCircuit, ChevronDown, ChevronRight, Dices, Ear, Flame, Globe2, HelpCircle, History, Hourglass,
   Mail, MailOpen, MailX, MapPin, Moon, PawPrint, Plus, RefreshCw, ScrollText, ShieldCheck, Soup, Sparkles,
   Swords, Target, Users, Volume2, X, Check, SlidersHorizontal, Store, Wifi, WifiOff, Lock, Shield, Bell, BellOff, Gavel,
 } from 'lucide-react'
@@ -535,8 +535,9 @@ function ChronicleNarrationPreview({ campaignId, connected, messages, visible }:
   ))
 }
 
-export function ChatPanel({ campaignId, connected, messages, isNarrating, interaction, scenarioChoices, players, typingActorIds, currentPlayerId, canAct, combatActive, suggestedActions, sceneKey, onVote, onAbstain, onRollInteraction, onContinueInteraction, onScenarioChoice, onWhy, onSpeak, combatBeatsFor }: {
+export function ChatPanel({ onOpenJournal, campaignId, connected, messages, isNarrating, interaction, scenarioChoices, players, typingActorIds, currentPlayerId, canAct, combatActive, suggestedActions, sceneKey, onVote, onAbstain, onRollInteraction, onContinueInteraction, onScenarioChoice, onWhy, onSpeak, combatBeatsFor }: {
   campaignId: string; connected: boolean; messages: ReturnType<typeof useGameSession>['state']['messages']; isNarrating: boolean; interaction?: AgentInteraction | null; scenarioChoices?: ScenarioChoice[]; players: Player[]; typingActorIds: string[]; currentPlayerId: string; canAct: boolean; combatActive: boolean; suggestedActions: Array<{ id: string; text: string }>; sceneKey: string; onVote: (optionId: string) => void; onAbstain: () => void; onRollInteraction: () => void; onContinueInteraction: () => void; onScenarioChoice?: (choice: ScenarioChoice) => void; onWhy: () => void; onSpeak?: ((text: string) => void) | null
+  onOpenJournal?: () => void
   /** Записи боя под строкой летописи: плашки бросков и строки по существам (`combatBeatsView`). */
   combatBeatsFor?: (messageId: string) => CombatBeatsView | null
 }) {
@@ -648,7 +649,8 @@ export function ChatPanel({ campaignId, connected, messages, isNarrating, intera
     <section className="chat-panel" aria-label="Что происходит в сцене">
       <div className="chat-head">
         <div>
-          <span className="chat-head-eyebrow">Хроника</span>
+          <span className="chat-head-eyebrow"><BookOpen size={20} aria-hidden="true" />Хроника</span>
+          {onOpenJournal && <button className="chat-open-journal" type="button" onClick={onOpenJournal} title="Открыть журнал" aria-label="Открыть журнал"><ArrowUpRight size={19} /></button>}
           <nav className="chronicle-filters" aria-label="Фильтр хроники">
             <button className={filter === 'all' ? 'active' : ''} type="button" onClick={() => chooseFilter('all')} aria-pressed={filter === 'all'}>Всё</button>
             <button className={filter === 'story' ? 'active' : ''} type="button" onClick={() => chooseFilter('story')} aria-pressed={filter === 'story'}>Рассказ</button>
