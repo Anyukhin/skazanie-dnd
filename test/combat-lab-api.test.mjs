@@ -131,7 +131,15 @@ function livingEnemy(state) {
 
 test('стенд проводит ограниченный бой двух игроков через HTTP и проверяет идемпотентность атаки', { timeout: runnerTimeout(120_000) }, async (t) => {
   const setupToken = 'combat-lab-setup-token'
-  const server = await startTestServer(t, { storagePrefix: 'skazanie-combat-lab-', setupToken })
+  // Сцена проверяет ход и повтор атаки по соседней цели. Случайные
+  // критические удары и бегство гоблина меняли дистанцию посреди проверки.
+  const dice = { rules: [
+    { actor: '^hero-a$', sides: 20, value: 16 },
+    { actor: '^hero-b$', sides: 20, value: 14 },
+    { sides: 20, value: 10 },
+    { value: 4 },
+  ] }
+  const server = await startTestServer(t, { storagePrefix: 'skazanie-combat-lab-', setupToken, dice })
   const baseUrl = server.baseUrl
 
   const admin = await request(baseUrl, '/api/auth/setup-admin', {

@@ -15,7 +15,8 @@ async function request(baseUrl, path, { method = 'GET', cookie = '', body, key =
   const response = await fetch(`${baseUrl}${path}`, {
     method,
     headers: {
-      Connection: 'close',
+      // Не обрываем соединение принудительно. На большом сжатом ответе
+      // Node 24 может получить EOF, пока undici ещё распаковывает тело.
       ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
       ...(cookie ? { Cookie: cookie } : {}),
       ...(key ? { 'X-Idempotency-Key': key } : {}),

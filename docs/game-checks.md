@@ -66,7 +66,7 @@ Rust](../rust/AGENTS.md) §4. Для рабочего тома действуе�
 | `director_agent.rs` | `prompts/director/v4_story.txt`, `prompts/director/v4_chaos.txt` | темп, развилки, переходы. Вариант по `improv_mode` в `choose()` |
 | `npc_controller.rs` | `prompts/npc_controller/v1.txt` | мораль и перелом боя NPC |
 | `npc_social_controller.rs` | `prompts/npc_controller/social_v8.txt` | социальные сцены. Зацепки карты о собеседнике (`public_hooks_naming_npc`), встречные зацепки (`leads`), карточка героя (`speaking_hero`), антиповтор (`already_said`) |
-| `narrator.rs` | `prompts/narrator/v14.txt` | текст после commit, живой ответ на слова и поступки игрока. Якоря карты (`landmarks`, `landmarks_absent`), сюжет сценария (`scenario`) |
+| `narrator.rs` | `prompts/narrator/v15.txt` | ответ на цель и оговорки игрока по видимым событиям, памяти, ориентирам и сценарию |
 | `scene_architect.rs` | `prompts/map_architect/v9.txt` | новые области, заготовки (`secrets`), якоря (`map.design.landmarks`) |
 | `campaign_bootstrap.rs` | `prompts/campaign_creator/v9.txt` | исходная ситуация, заготовки (`secrets`), якоря первой карты |
 | `action_adjudicator.rs` | `prompts/action_adjudicator/v10.txt` | прочтение свободного действия, маршрут (`check`/`travel`/`talk`/`clarify`) и деталь успеха (`success_detail`) |
@@ -79,7 +79,8 @@ Rust](../rust/AGENTS.md) §4. Для рабочего тома действуе�
 При смене версии сохрани старый файл для разбора трасс. Сверь путь
 в `include_str!`, метки трасс, [реестр](../rust/crates/sk-narration-base/src/prompt_descriptors.rs),
 схему ответа и упоминания в `player_request_router`. Его `prompt_id` — метаданные.
-Функция `loaded_prompt_ids()` сканирует JS-библиотеку и архив. Поэтому проверяй
+Функция `loaded_prompt_ids()` сверяет Рассказчика по `narrator.rs`, остальные
+роли — по JS-библиотеке и архиву. Поэтому проверяй
 встроенный промпт отдельно и пересобирай бинарь. Прогони тесты затронутой роли
 и реестра, включая `sk-narration-base/tests/js_fixtures.rs`. Проверь валидный
 ответ, отказ модели и ответ, который сервер должен отвергнуть.
