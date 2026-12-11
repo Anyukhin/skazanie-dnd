@@ -1,75 +1,53 @@
-import { memo } from 'react'
-import type { WorldMapLocation, WorldMapRegion, WorldMapState } from './types'
+import { memo, useLayoutEffect, useRef } from 'react'
+import type { WorldMapLocation, WorldMapRegion } from './types'
+import { hasTown, landmark, paintTown, paintWorld, settlement } from './world-map-ink'
+import type { Landscape } from './world-map-landscape'
 
-export function randomFor(value: string) {
-  let state = 2166136261
-  for (const char of value) state = Math.imul(state ^ char.charCodeAt(0), 16777619)
-  return () => {
-    state = (Math.imul(state, 1664525) + 1013904223) >>> 0
-    return state / 0x100000000
-  }
-}
-
-// Миниатюры тушью. Процедурный слой иллюстрирует только открытые регионы,
-// без результатов разведки, придуманных дорог и точек интереса.
-const washes: Record<WorldMapRegion['biome'], string> = {
-  forest: '#5e794d', mountains: '#766a5a', tundra: '#b5c3c0', marsh: '#739583',
-  coast: '#54949a', plains: '#c4b260', desert: '#d09542', wastes: '#a16145',
-}
-
-function TerrainRegion({ region, name }: { region: WorldMapRegion; name: string }) {
-  const { biome, radius, x, y } = region
-  const random = randomFor(`${name}:${region.id}:terrain`)
-  const ridge = biome === 'mountains' || biome === 'tundra'
-  const water = biome === 'coast' || biome === 'marsh'
-  const count = biome === 'forest' ? 85 : ridge ? 27 : 45
-  const marks = Array.from({ length: count }, () => {
-    const angle = random() * Math.PI * 2
-    const spread = Math.sqrt(random()) * radius * .9
-    return {
-      x: Math.cos(angle) * spread,
-      y: Math.sin(angle) * spread * (ridge ? .32 : .65) - Math.cos(angle) * spread * .25,
-      scale: .58 + random() * .85,
-    }
-  }).sort((a, b) => a.y - b.y)
-  return <g transform={`translate(${x} ${y})`}>
-    {marks.map((mark, i) => <ellipse key={i} cx={mark.x} cy={mark.y} rx={radius * .36} ry={radius * .28} fill={washes[biome]} opacity=".058"/>)}
-    {marks.map((mark, i) => <use key={i} href={ridge ? '#atlas-peak' : biome === 'forest' ? '#atlas-pine' : water ? '#atlas-wave' : '#atlas-grass'}
-      transform={`translate(${mark.x} ${mark.y}) scale(${mark.scale})`}/>)}
-  </g>
-}
-
-export const WorldPaper = memo(function WorldPaper({ map }: { map: WorldMapState }) {
-  return <g aria-hidden="true" strokeLinejoin="round" strokeLinecap="round">
-    <defs>
-      <radialGradient id="atlas-paper"><stop stopColor="#f4e3b8"/><stop offset="1" stopColor="#d1ad74"/></radialGradient>
-      <filter id="atlas-grain"><feTurbulence baseFrequency=".52" numOctaves="3" type="fractalNoise"/><feColorMatrix type="saturate" values="0"/></filter>
-      <pattern id="atlas-fibre" patternUnits="userSpaceOnUse" width="160" height="160">
-        <rect width="160" height="160" filter="url(#atlas-grain)"/>
-      </pattern>
-      <g id="atlas-peak" stroke="#62503a">
-        <path d="M-25 12-15 4-10-5-7-6 0-19 6-12 9-5 13-2 17 6 24 12" fill="#ead6ad"/>
-        <path d="M0-19 0-5-3 1 4-2 8 7 19 10 13-1 8-5 5-12Z" fill="#88765a" stroke="none"/>
-        <path d="M-13 5-4-7-7 1-3-3M1-13 7-5M2-8 12 4M6-1 15 8M-10 6-17 10M-22 14l-6 1M-5 9l-3 3" fill="none" strokeWidth=".85"/>
-      </g>
-      <g id="atlas-pine" stroke="#414733">
-        <path d="M0-13-5-4-3-5-8 3-4 2-10 9Q-3 7 0 9T10 9L5 2 8 3 3-4 5-3Z" fill="#819060"/>
-        <path d="M0-9 0 13M0 5 5 7M0 1 4 3M0-3 3-1M-4 13h8" fill="none"/>
-      </g>
-      <path id="atlas-wave" d="M-14 0q4-4 8 0t8 0t8 0m-14 5q4-3 8 0t8 0" fill="none" stroke="#476e73"/>
-      <path id="atlas-grass" d="M-8 4h6l-3-5m5 5 1-9m1 9 3-5m0 6h6" fill="none" stroke="#825f39" opacity=".58"/>
-    </defs>
-    <rect width={map.width} height={map.height} fill="url(#atlas-paper)"/>
-    {map.regions.map(region => <TerrainRegion key={region.id} region={region} name={map.name}/>)}
-    <rect width={map.width} height={map.height} fill="url(#atlas-fibre)" opacity=".26" style={{ mixBlendMode: 'multiply' }}/>
-    <g transform={`translate(${map.width - 64} 64)`} stroke="#634b30" fill="none">
-      <circle r="33"/><circle r="30" strokeDasharray="1 3"/><circle r="22"/>
+// В подложку попадает уже отфильтрованная сеть. Фон рисуется один раз
+// в координатах мира, поверх него остаются интерактивные элементы SVG.
+export const WorldPaper = memo(function WorldPaper({ world }: { world: Landscape }) {
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const drawn = useRef('')
+  useLayoutEffect(() => {
+    const brush = canvas.current?.getContext('2d')
+    if (!brush) return
+    // Новая проекция после реплики в чате часто содержит ту же географию.
+    const { name, width, height, regions, places, roads } = world
+    const drawing = JSON.stringify([name, width, height, regions, places.map(p => [p.x, p.y, p.name, p.kind]), roads])
+    if (drawing === drawn.current) return
+    brush.setTransform(2, 0, 0, 2, 0, 0)
+    paintWorld(brush, world)
+    drawn.current = drawing
+  }, [world])
+  return <g aria-hidden="true" pointerEvents="none" strokeLinejoin="round" strokeLinecap="round">
+    <foreignObject width={world.width} height={world.height}>
+      <canvas ref={canvas} width={world.width * 2} height={world.height * 2}
+        style={{ display: 'block', width: '100%', height: '100%' }} />
+    </foreignObject>
+    <g transform={`translate(${world.width - 64} 64)`} stroke="#634b30" fill="none">
+      <circle r="33" fill="#eed8a0" fillOpacity=".87"/><circle r="30" strokeDasharray="1 3"/><circle r="22"/>
       {[0, 90, 180, 270].map(angle => <g key={angle} transform={`rotate(${angle})`}>
         <path d="M0-38 6-7 20-20 8-2 0 0Z" fill="#654b30"/><path d="M0-38-6-7 0 0Z" fill="#ecdaa6"/>
       </g>)}
-      <text y="-41" textAnchor="middle" fill="#634b30" stroke="none">С</text>
+      <text y="-41" textAnchor="middle" fill="#634b30" stroke="#f8e8bc" strokeWidth="3" paintOrder="stroke">С</text>
     </g>
   </g>
+})
+
+// Ставим рисунок над дорогами, чтобы тракт заканчивался у городских ворот.
+export const Miniature = memo(function Miniature({ place }: { place: WorldMapLocation }) {
+  const canvas = useRef<HTMLCanvasElement>(null)
+  useLayoutEffect(() => {
+    const brush = canvas.current?.getContext('2d')
+    if (!brush) return
+    brush.setTransform(3, 0, 0, 3, 144, 210)
+    brush.clearRect(-48, -70, 96, 78)
+    if (hasTown(place)) settlement(brush, place)
+    else landmark(brush, place)
+  }, [place])
+  return <foreignObject x="-48" y="-75" width="96" height="78" pointerEvents="none" aria-hidden="true">
+    <canvas ref={canvas} width="288" height="234" style={{ display: 'block', width: '100%', height: '100%' }}/>
+  </foreignObject>
 })
 
 // Силуэты на печатях остаются различимы поверх авторской живописи.
@@ -86,15 +64,28 @@ const symbols: Record<WorldMapLocation['kind'], string> = {
   landmark: 'M0-8 2-2 7 0 2 2 0 8-2 2-7 0-2-2Z',
 }
 
-export function PlaceSeal({ kind, radius, current }: { kind: WorldMapLocation['kind']; radius: number; current: boolean }) {
+export function PlaceSeal({ kind, radius, current, offset = 0 }: { kind: WorldMapLocation['kind']; radius: number; current: boolean; offset?: number }) {
   return <g transform={`scale(${radius / 14})`}>
     <circle className="location-ring" r="14"/>
     <circle className="location-rim" r="11.5"/>
     <path d={symbols[kind]} className="location-symbol" fill={kind === 'port' ? 'none' : 'currentColor'}/>
-    {current && <g className="party-pin">
+    {current && <g className="party-pin" transform={offset ? `translate(${offset} -2) scale(1.45)` : undefined}>
       <path d="M0-14V-40" stroke="#3b2411" strokeWidth="3"/>
       <path d="M0-14V-40M0-37C9-42 17-31 31-37L23-28 30-22C17-17 10-29 0-23Z" stroke="#ffdf94" strokeWidth="1.5" fill="#9e221b"/>
       <path d="M10-34 12-31 16-29 12-28 10-25 8-28 5-30 8-31Z" fill="#ffdf94"/>
     </g>}
   </g>
 }
+
+export const TownView = memo(function TownView({ place, biome }: { place: WorldMapLocation; biome?: WorldMapRegion['biome'] }) {
+  const canvas = useRef<HTMLCanvasElement>(null)
+  useLayoutEffect(() => {
+    const brush = canvas.current?.getContext('2d')
+    if (!brush) return
+    brush.setTransform(2, 0, 0, 2, 0, 0)
+    paintTown(brush, place, biome ?? 'plains')
+  }, [place, biome])
+  if (!hasTown(place)) return null
+  return <canvas className="town-view" ref={canvas} width="720" height="380" role="img"
+    aria-label={`Панорама «${place.name}». Условный рисунок поселения`}/>
+})

@@ -1,9 +1,10 @@
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Clock3, Compass, Flag, Map as MapIcon, MapPin, Navigation, Route, ScrollText } from 'lucide-react'
 import type { GameState, WorldMapLocation } from './types'
 import { KIND_LABELS, ROUTE_LABELS, currentWorldLocation, routeDanger, shortestRoute, travelProposalText } from './world-travel'
 import { CityOverviewView } from './CityOverviewView'
 import { WorldMapCanvas } from './WorldMapCanvas'
+import { TownView } from './WorldMapArt'
 import './world-map.css'
 
 const plural = new Intl.PluralRules('ru')
@@ -20,17 +21,20 @@ export function WorldMapView({ state, busy, onTravel }: { state: GameState; busy
   const inspector = useRef<HTMLElement>(null)
   const sheet = useRef<HTMLElement>(null)
   const [cityLocationId, setCityLocationId] = useState('')
+  const current = currentWorldLocation(state)
+  // Счётчик, рисунок и поиск пути используют одну видимую сеть.
+  const { knownLocations, byId, routes } = useMemo(() => {
+    const knownLocations = map?.locations.filter(location => location.known || location.visited || location.id === current?.id) ?? []
+    const byId = new Map(knownLocations.map(location => [location.id, location]))
+    const routes = map?.routes.filter(item => item.discovered && byId.has(item.from) && byId.has(item.to)) ?? []
+    return { knownLocations, byId, routes }
+  }, [map, current?.id])
   if (!map) return <section className="world-map-empty"><Compass size={40}/><h1>Карта мира составляется</h1><p>Хранитель мира ещё связывает места этой кампании с географией.</p></section>
 
-  const current = currentWorldLocation(state)
-  const knownLocations = map.locations.filter(location => location.known || location.visited || location.id === current?.id)
-  const byId = new Map(knownLocations.map(location => [location.id, location]))
   const cityLocation = byId.get(cityLocationId)
   if (cityLocation?.cityOverview) return <CityOverviewView key={cityLocation.id} campaignName={state.campaign} location={cityLocation} onBack={() => setCityLocationId('')}/>
 
   const selected = byId.get(selectedId) ?? current
-  // Счётчик, рисунок и поиск пути используют одну видимую сеть.
-  const routes = map.routes.filter(item => item.discovered && byId.has(item.from) && byId.has(item.to))
   const route = shortestRoute(current?.id ?? '', selected?.id ?? '', routes)
   const routeIds = new Set(route.routes.map(item => item.id))
   const routeNames = route.locationIds.map(id => byId.get(id)!.name)
@@ -109,6 +113,8 @@ export function WorldMapView({ state, busy, onTravel }: { state: GameState; busy
                     : 'Переход начнётся после решения отряда.'}</small>
               </> : <p>Путь из «{current.name}» пока не открыт. Выберите другое место.</p>}
             </div>}
+            {!map.backgroundImage && !selected.cityOverview && <TownView place={selected}
+              biome={map.regions.find(region => region.id === selected.regionId)?.biome}/>}
             <p className="atlas-summary">{selected.summary || 'Об этом месте пока известно немного.'}</p>
             {selected.cityOverview && <button type="button" className="city-overview-open" onClick={() => setCityLocationId(selected.id)}>
               <MapIcon size={18}/>Открыть план города · {countLabel(selected.cityOverview.districts.length, 'район', 'района', 'районов')}
