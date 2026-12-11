@@ -100,3 +100,29 @@ for (const [direction, consequence_delta] of [['party_to_npc', -15], ['npc_to_pa
   ]
   cases.push(row)
 }
+
+// Новые входы после первой слепой оценки. Первые восемнадцать не изменены.
+cases.push(
+  scene(19, { location: 'Красильня', canon: ['Между чанами верёвка со связками пряжи.', 'На ближайшей связке выцветшая синяя лента.'] },
+    'Похоже на условный знак нашей проводницы?', { goal: 'Сверить цвет и место метки' }, [],
+    { control: true, story: { recalled: recalled('interaction', 'Проводница', 'Проводница просила искать синюю ленту на пряже. Так она пометит нужную связку.') } }),
+  scene(20, { location: 'У входа в ратушу', canon: ['К стене прислонены две лестницы. Одна у окна, другая под часами.'] },
+    'Лезу по лестнице.', { goal: 'Подняться', constraints: ['Неясно, по какой лестнице. Герой на земле.'] },
+    [event('ActionDeclared', { action: 'Подняться по лестнице' })], { control: true }),
+  scene(21, { location: 'Мост', canon: ['Ступени ведут к самой воде. Река замёрзла.'], landmarks: [{ label: 'ступени к воде', where: 'у моста' }] },
+    'Говорю Лису: «Она учила меня здесь не бояться глубины».',
+    { roleplay_speech: true, goal: 'Заговорить о бабушке', outcome: 'auto_success' }, [done('Поделиться с Лисом воспоминанием')],
+    { control: true, story: { heroes: [{ ...hero, backstory: 'Каждое лето бабушка учила Мару плавать под этим мостом.' }, companion] } }),
+  scene(22, { location: 'Двор гостиницы', canon: ['Полдень. Место на козлах почтовой кареты пустует.'] },
+    'Подождём немного. Кучер покажется?', { wait: { until: 'полдень', already: true } }, [event('WorldTimeAdvanced', { minutes: 5 })], { control: true }),
+  scene(23, { location: 'У перевозчика', canon: ['На пристани ждёт перевозчик Савел.'] },
+    'Мы с Савелом теперь в расчёте за ночлег?', { goal: 'Проверить, остался ли долг за ночлег' },
+    [event('NpcPromiseResolved', { promise_id: 'p2', status: 'fulfilled', consequence_delta: 8 })],
+    { control: true, story: { present_npcs: [{ id: 's', name: 'Савел', known_by_name: true, role: 'перевозчик' }] } }),
+  scene(24, { location: 'Театр', canon: ['Подмостки из сосновых досок. На заднике выцветший лес.'] },
+    'Получится прочесть подпись, не снимая задник?', { goal: 'Разобрать подпись', outcome_detail: 'Видна заглавная буква «В». Остальные буквы стёрты.' },
+    [checked('investigation', false)], { control: true }),
+)
+cases.find(row => row.id === 23).brief.known_environment.social_consequences = [
+  { promise_id: 'p2', npc_id: 's', direction: 'party_to_npc', status: 'fulfilled', text: 'За ночлег починить Савелу сеть.', consequence_delta: 8 },
+]

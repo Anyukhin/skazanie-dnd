@@ -2,7 +2,7 @@
 //!
 //! Рассказчик не создаёт событий и не объявляет смерть: он получает уже
 //! спроецированный бриф (`NarrationBrief`, `sk_tactics::security`), строит
-//! запрос к модели (промпт `prompts/narrator/v14.txt` и отобранные примеры
+//! запрос к модели (промпт `prompts/narrator/v15.txt` и отобранные примеры
 //! стиля `few-shot-v2.json`), выпускает в поток только проверенные законченные
 //! предложения и принимает ответ, лишь если он прошёл синхронную проверку
 //! ([`verify_narrator_craft`] поверх `verify_narration`). Отклонённый черновик
@@ -35,8 +35,10 @@ use crate::creative_director::CriticalNarrator;
 use crate::free_action_adjudication::{ability_label_ru, skill_label_ru};
 use crate::living_narration;
 
+mod grounded_fallback;
+
 /// Версия контракта Рассказчика.
-pub const NARRATOR_PROMPT_VERSION: &str = "narrator/v14";
+pub const NARRATOR_PROMPT_VERSION: &str = "narrator/v15";
 /// Версия корпуса примеров стиля.
 pub const NARRATOR_FEW_SHOT_VERSION: &str = "narrator-few-shot/v2";
 pub const NARRATOR_RECENT_TEXT_LIMIT: usize = 3;
@@ -50,8 +52,8 @@ pub const NARRATOR_ARC_RECAP_MEMORY_LIMIT: usize = 128;
 pub const NARRATOR_STREAM_MAX_BYTES: usize = 12 * 1024;
 pub const NARRATOR_DEFAULT_TIMEOUT_MS: i64 = 12_000;
 
-/// `prompts/narrator/v14.txt`.
-pub const NARRATOR_PROMPT: &str = include_str!("../../../../prompts/narrator/v14.txt");
+/// `prompts/narrator/v15.txt`.
+pub const NARRATOR_PROMPT: &str = include_str!("../../../../prompts/narrator/v15.txt");
 const FEW_SHOT_SOURCE: &str = include_str!("../../../../prompts/narrator/few-shot-v2.json");
 
 /// `NARRATOR_FEW_SHOT_CORPUS`: примеры стиля в форме JS (`{ id, style,
@@ -530,6 +532,13 @@ pub fn without_echo_of_player(narration: &str, brief: &Value) -> String {
         if words.is_empty() {
             return quoted;
         }
+        // Короткое «Ключа у нижней петли не видно» совпадает с запросом
+        // почти дословно. Убрав его, мы потеряем сам ответ и оставим
+        // оборванную ссылку вроде «Она обещала оставить его там».
+        let negative_answer = re!(r"(?<![а-яё])(?:неясно|неизвестно|непонятно|не\s+(?:видно|слышно|понять|разглядеть|разобрать|определить|установить|удалось))(?![а-яё])", "iu");
+        if !quoted && !sentence.contains('?') && text::test(negative_answer, &unquoted) && !text::test(negative_answer, &action) {
+            return false;
+        }
         let shared = words.iter().filter(|word| said.contains(*word)).count() as f64 / words.len() as f64;
         shared >= 0.7 || (quoted && shared >= 0.5)
     };
@@ -541,6 +550,19 @@ pub fn without_echo_of_player(narration: &str, brief: &Value) -> String {
 }
 
 const THIN_RESULT_EVENTS: [&str; 6] = ["AbilityCheckResolved", "DieRolled", "RollResolved", "DamageApplied", "HealingApplied", "TimeAdvanced"];
+
+/// Время прошло, но показаний о результате наблюдения нет.
+fn waiting_without_observation(brief: &Value) -> bool {
+    let intent = player_intent(brief);
+    let only_time = |event: &Value| matches!(event_type(event), Some("TimeAdvanced" | "WorldTimeAdvanced"));
+    let events = events_of(brief);
+    prop(intent, "wait").is_some_and(Value::is_object)
+        && !events.is_empty()
+        && events.iter().all(only_time)
+        && arr(brief.get("visible_state_changes")).iter().all(only_time)
+        && !has_items(brief.get("permitted_npc_reactions"))
+        && ["outcome_detail", "inquiry_detail"].iter().all(|key| st(prop(intent, key), 400).is_empty())
+}
 
 /// `narratorResponsePlan(brief)`: что и сколько должен сказать ответ.
 pub fn narrator_response_plan(brief: &Value) -> Value {
@@ -589,8 +611,16 @@ pub fn narrator_response_plan(brief: &Value) -> Value {
         Some(Value::Bool(false)) => Some("failure"),
         _ => None,
     });
+    let permits = |kind: &str| arr(brief.get("permitted_npc_reactions")).iter().any(|entry| is_str(entry.get("reaction"), kind));
     let must_answer: String = if declaration_only {
-        "Кратко пояснить, что намерение ещё не стало выполненным действием.".into()
+        "Действие ещё впереди. Когда подходят несколько целей, назови только различающие их места, не перечисляй свойства. Например, «Надо выбрать, у пруда или у беседки». Если причина паузы неизвестна, не придумывай её. Не выбирай за героя и не приписывай ему попытку.".into()
+    } else if waiting_without_observation(brief) {
+        let timing = if js::is_true(prop(prop(intent, "wait"), "already")) {
+            "Нужное время было и до ожидания. Скажи «уже», без «наступило» и без смены освещения."
+        } else {
+            "Коротко передай, что время прошло."
+        };
+        format!("Подтверждено только ожидание. {timing} Без подсчёта минут. Если игрок за чем-то следил, пока неясно, случилось ли это вообще. Не приписывай всему промежутку состояние места в один момент.")
     } else if thorough_search == "found" && discovered {
         "Не пересказывая заявку: с ходу не нашлось, но долгий поиск не торопясь принёс находку — назови её вещественно по записанной находке; что ушло время, покажи деталью (свеча прогорела, дождь стих), а не отчётом «ушло около получаса». Сверх находки сведений не добавлять.".into()
     } else if thorough_search == "nothing" {
@@ -602,6 +632,8 @@ pub fn narrator_response_plan(brief: &Value) -> Value {
         )
     } else if !outcome_detail.is_empty() && check_outcome == Some("success") && !discovered {
         "Не пересказывая заявку, показать, как именно вышло, — через деталь исхода (что герой видит при этом исходе), своими словами и не теряя её смысла; добавить, как откликается место или люди рядом (только разрешённые реакции). Новых находок, сведений и согласия NPC не добавлять.".into()
+    } else if free_outcome == Some("failure") && !discovered && permits("unconvinced") {
+        "Ответь на сам довод игрока. Слова сказаны, но тот, кого уговаривают, остаётся при своём. Одна короткая фраза о том, чего довод не изменил. Без новой речи, мотивов и описания обстановки.".into()
     } else if free_outcome == Some("failure") {
         if discovered {
             "Не пересказывая заявку, показать, что не достигнута цель проверки из player_intent.goal, и назвать деталь места из события WorldFactRecorded — это то, что герой всё же видит или слышит. То, что герой делает наверняка (player_intent.approach: заклинание, шаг, слова), состоялось. Скрытого и причину неудачи не выдумывать.".into()
@@ -609,15 +641,19 @@ pub fn narrator_response_plan(brief: &Value) -> Value {
             "Не пересказывая заявку, показать, что не достигнута цель проверки из player_intent.goal, и одну живую деталь того, что герой при этом видит, слышит или чувствует. То, что герой делает наверняка (player_intent.approach: заклинание, шаг, слова), состоялось. Скрытого и причину неудачи не выдумывать.".into()
         }
     } else if roleplay {
-        "Слова героя уже прозвучали и услышаны — не повторяй, не пересказывай и не глуши их («слова тонут в грохоте»). Ответь на них как ведущий одной-двумя фразами: дай отозваться месту через new_element (если он есть) — деталь, которой ещё не было, и пусть она откликается на сказанное или подталкивает к следующему шагу; если сказанное касается предыстории героя, пусть деталь отзовётся ей. Взгляд или жест из permitted_npc_reactions — только если такого не было в recent_narrations. За других героев отряда не отвечай и решений за них не принимай.".into()
+        "Слова уже услышаны, не повторяй и не заглушай их. Если игрок затронул свою предысторию, начни с одной подробности именно из story_context.heroes, связанной со сказанным. Второй короткой фразой верни нас в настоящее. Если предыстории нет, отзовись одной деталью о том, что упомянул игрок. Бери только известные признаки места. Оставь паузу для ответа другого игрока.".into()
     } else if discovered && !text::trim(&js::s(prop(intent, "inquiry_detail"))).is_empty() {
         "Не пересказывая заявку, сначала сказать, что на вопрос героя о названном предмете ответа нет (player_intent.inquiry_detail, своими словами, без новых фактов о предмете), затем назвать находку из события WorldFactRecorded (predicate discovery) как попутную. Сверх находки сведений и согласия NPC не добавлять.".into()
     } else if discovered {
         "Не пересказывая заявку, сразу назвать находку из события WorldFactRecorded (predicate discovery) — то, что герой нашёл или узнал, своими словами и вещественно; добавить, как откликается место или люди рядом (только permitted_npc_reactions). Сверх находки сведений и согласия NPC не добавлять.".into()
+    } else if free_outcome == Some("success") && permits("reacts_to_act") {
+        "Не пересказывая заявку, покажи самый выразительный момент поступка и сразу в ответ на него один разрешённый жест очевидца. Например, он поднимает бровь, отворачивается или вздрагивает. Остановись на реакции, без слов, выводов, уступок и описания обстановки.".into()
     } else if free_outcome == Some("success") {
         "Не пересказывая заявку, показать, что из неё вышло: видимый результат и как откликается место или люди рядом (только permitted_npc_reactions); новых находок, сведений и согласия NPC не добавлять.".into()
     } else if !events.is_empty() || has_reactions {
         "Сначала передать исход текущего шага по видимым событиям и разрешённым реакциям.".into()
+    } else if js::s(prop(intent, "action")).contains('?') {
+        "Сразу ответь, о чём спрашивает игрок. Дай только нужную примету или направление и, если уместно, чьи прежние слова это поясняют. Не перечисляй всё вокруг и не добавляй событий.".into()
     } else {
         "Кратко описать уже известную обстановку без нового события.".into()
     };
@@ -1244,11 +1280,15 @@ pub fn narrator_memory_focus(brief: &Value) -> Option<Value> {
 }
 
 /// `freshSceneElement(brief, recent)`: якорь карты с его стороной, которого
-/// не было в последних четырёх ответах; пусто — предложить нечего.
+/// не было в последних четырёх ответах. Для отыгрыша важнее тот ориентир,
+/// о котором заговорил герой. Если совпадений нет, оставляем первый свежий.
 pub fn fresh_scene_element(brief: &Value, recent: &[Value]) -> String {
     let scene = scene_of(brief);
     let skip = recent.len().saturating_sub(4);
     let said = folded(&recent.iter().skip(skip).map(|entry| js::s(Some(entry))).collect::<Vec<_>>().join(" "));
+    let intent = player_intent(brief);
+    let speech = js::is_true(prop(intent, "roleplay_speech")).then(|| suggestion_roots(&js::s(prop(intent, "action"))));
+    let mut fallback = None;
     for mark in arr(prop(scene, "landmarks")) {
         let label = st(prop(Some(mark), "label"), 60);
         let lowered = folded(&label);
@@ -1257,9 +1297,14 @@ pub fn fresh_scene_element(brief: &Value, recent: &[Value]) -> String {
             continue;
         }
         let place = st(prop(Some(mark), "where"), 40);
-        return if place.is_empty() { label } else { format!("{label} — {place}") };
+        let mentioned = speech.as_ref().is_none_or(|words| !words.is_disjoint(&suggestion_roots(&label)));
+        let detail = if place.is_empty() { label } else { format!("{label} — {place}") };
+        if mentioned {
+            return detail;
+        }
+        fallback.get_or_insert(detail);
     }
-    String::new()
+    fallback.unwrap_or_default()
 }
 
 /// `nowCardFor(brief, canon)`: где и когда отряд прямо сейчас.
@@ -2069,6 +2114,13 @@ fn verify_craft(narration: &str, brief: &Value, arc_override: Option<&Option<Val
     let story = prop(environment(brief), "story_context");
     let events = events_of(brief);
     let mut violations: Vec<Value> = arr(prop(Some(verification), "violations")).to_vec();
+    if waiting_without_observation(brief) {
+        let arrival = re!(r"(?<![а-яё])не\s+(?:показа(?:лся|лась|лось|лись)|появил(?:ся|ась|ось|ись)|(?:при|подо|вы)(?:ш[её]л|шла|шли)|при(?:ехал|ходил|был)[аои]?)(?![а-яё])", "iu");
+        let unknown = re!(r"(?<![а-яё])(?:ли|неясно|неизвестно|непонятно|не\s+(?:видно|разобрать|понять|установить|разглядеть))(?![а-яё])", "iu");
+        if split_re(re!(r"[.!?;]", "u"), current).iter().any(|part| text::test(arrival, part) && !text::test(unknown, part)) {
+            add_violation(&mut violations, "WAIT_OBSERVATION_NOT_IN_BRIEF", "Подтверждено только ожидание. Пока неизвестно, появился ли кто-нибудь. Сохрани эту неопределённость.", "");
+        }
+    }
     if has_mechanical_number(narration, brief) {
         add_violation(&mut violations, "VISIBLE_MECHANICAL_NUMBER", "Повествование повторяет механическое число, уже показанное интерфейсом", "");
     }
@@ -2876,6 +2928,31 @@ fn engine_summary(event: &Value, resolve: NameResolver<'_>) -> String {
 
 fn trim_final_punctuation(value: &str) -> String {
     text::replace_first(re!(r"[.!?]+$", "u"), value, "")
+}
+
+/// Сторона уговора хранится отдельно от события. Для рассказа связываем
+/// только совпавшие видимые записи. Направление нельзя вывести из того,
+/// кто в этот момент сделал ход, или из изменения отношения.
+fn promise_outcome_summary(event: &Value, brief: &Value) -> Option<&'static str> {
+    if event_type(event) != Some("NpcPromiseResolved") {
+        return None;
+    }
+    let id = payload_field(event, "promise_id")?.as_str().filter(|s| !s.is_empty())?;
+    let status = payload_field(event, "status")?.as_str()?;
+    let mut matching = arr(prop(environment(brief), "social_consequences")).iter().filter(|entry| is_str(entry.get("promise_id"), id));
+    let entry = matching.next()?;
+    if matching.next().is_some() || !is_str(entry.get("status"), status) {
+        return None;
+    }
+    match (entry.get("direction")?.as_str()?, status) {
+        ("party_to_npc", "broken") => Some("Отряд не сдержал данное собеседнику слово"),
+        ("npc_to_party", "broken") => Some("Собеседник не сдержал данное отряду слово"),
+        ("party_to_npc", "fulfilled") => Some("Отряд сдержал данное собеседнику слово"),
+        ("npc_to_party", "fulfilled") => Some("Собеседник сдержал данное отряду слово"),
+        ("party_to_npc", "cancelled") => Some("Обещание отряда собеседнику отменено"),
+        ("npc_to_party", "cancelled") => Some("Обещание собеседника отряду отменено"),
+        _ => None,
+    }
 }
 
 /// Качественная сводка события без механических чисел.
@@ -3862,7 +3939,18 @@ impl Narrator {
             }
             result
         };
-        let fallback_text = || -> Result<String, NarratorError> { Ok(js::s(prop(Some(&deterministic_narration_with(brief, arc, None, &recent, self.living_voice)?), "narration"))) };
+        let fallback_text = || -> Result<String, NarratorError> {
+            // Только замена ответа модели. Старый replay без сохранённого
+            // текста и вступление новой арки сохраняют свой путь.
+            if self.llm_client.is_some() && arc_recap.is_none() {
+                if let Some(answer) = grounded_fallback::answer(brief, &response_plan) {
+                    if self.verify_text(&answer, brief, arc, &recent, &verification_options)?["valid"] == true {
+                        return Ok(answer);
+                    }
+                }
+            }
+            Ok(js::s(prop(Some(&deterministic_narration_with(brief, arc, None, &recent, self.living_voice)?), "narration")))
+        };
 
         let Some(client) = self.llm_client.as_ref() else {
             let narration = fallback_text()?;
@@ -3894,7 +3982,8 @@ impl Narrator {
                 if let Some(kind) = prop(Some(event), "event_type") {
                     entry.insert("event_type".into(), kind.clone());
                 }
-                entry.insert("text".into(), string_value(without_visible_numbers(&qualitative_event_summary(event, &resolver))));
+                let summary = promise_outcome_summary(event, brief).map(str::to_string).unwrap_or_else(|| qualitative_event_summary(event, &resolver));
+                entry.insert("text".into(), string_value(without_visible_numbers(&summary)));
                 object(entry)
             })
             .collect();
