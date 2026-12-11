@@ -1093,3 +1093,98 @@ fn a_forgotten_hold_is_released_by_its_limit() {
     assert!(poll_once(&mut pending).is_some());
     assert_eq!(host.npc_calls.get(), 1, "по пределу автоход идёт сам");
 }
+
+fn wounded_allies(spells: Value) -> Value {
+    let mut state = fixture();
+    state["ruleset_id"] = json!("srd_5_2_1");
+    state["mechanics"]["combat"]["active_index"] = json!(1);
+    state["enemies"][0]["spellcasting"] = json!({
+        "ability": "wis", "attack_bonus": 4, "save_dc": 12, "spells": spells
+    });
+    for (id, x, hp) in [("far", 8, 1), ("near", 4, 5)] {
+        let ally = json!({"id": id, "hp": hp, "maxHp": 20, "x": x, "y": 1, "alive": true});
+        state["enemies"].as_array_mut().unwrap().push(ally);
+        state["mechanics"]["positions"][id] = json!({"x": x, "y": 1});
+    }
+    state
+}
+
+#[test]
+fn healer_helps_the_most_wounded_reachable_ally() {
+    let state = wounded_allies(json!([{"id":"cure-wounds","uses":1}]));
+    let plan = plan_npc_turn(&state, "wolf").unwrap();
+    assert_eq!(plan[0]["target_id"], "near", "{plan:?}");
+    let journal = store();
+    initialize(&journal, "NPC-UNIT", state);
+    let engine = bounded();
+    let result = block_on(run_npc_turn_scheduler(run("NPC-UNIT", &journal, &engine, None))).unwrap();
+    assert!(result.state["enemies"][2]["hp"].as_i64().unwrap() > 5);
+    assert_eq!(result.state["enemies"][1]["hp"], 1);
+    assert_eq!(result.state["activePlayerId"], "hero");
+}
+
+#[test]
+fn bonus_healing_leaves_the_attack_and_respects_the_daily_limit() {
+    let mut state = wounded_allies(json!([{"id":"healing-word","uses":1}]));
+    let plan = plan_npc_turn(&state, "wolf").unwrap();
+    assert_eq!(plan[0]["spell_id"], "healing-word");
+    assert_eq!(plan[0]["target_id"], "far");
+    let journal = store();
+    initialize(&journal, "NPC-UNIT", state.clone());
+    let engine = bounded();
+    let result = block_on(run_npc_turn_scheduler(run("NPC-UNIT", &journal, &engine, None))).unwrap();
+    assert_eq!(result.turns[0]["commands"], json!(["CastSpell", "MoveActor", "MakeAttack", "EndTurn"]));
+    assert_eq!(result.state["enemies"][1]["hp"], 5);
+    assert_eq!(result.state["players"][0]["hp"], 26);
+    assert_eq!(sk_rules::combat::monsters::monster_spell_uses_spent(&result.state, "wolf", "healing-word"), 1);
+    state["mechanics"]["conditions"]["wolf"] = result.state["mechanics"]["conditions"]["wolf"].clone();
+    assert!(plan_npc_turn(&state, "wolf").unwrap().iter().all(|command| command["command_type"] != "CastSpell"));
+}
+
+#[test]
+fn cornered_archer_still_fires_when_movement_or_bonus_is_spent() {
+    for (movement_spent, bonus) in [(10, true), (0, false)] {
+        let mut state = fixture();
+        state["mechanics"]["combat"]["active_index"] = json!(1);
+        state["mechanics"]["positions"]["hero"] = json!({"x":2,"y":1});
+        state["players"][0]["x"] = json!(2);
+        state["enemies"][0]["traits"] = json!([{"id":"nimble-escape"}]);
+        state["enemies"][0]["action_profiles"] = json!([{"id":"shortbow","kind":"ranged","attack_modifier":4,"range_feet":320,"normal_range_feet":80,"damage_type":"piercing","damage_expression":"1d6+2"}]);
+        state["mechanics"]["combat"]["action_economy"]["wolf"]["movement_spent"] = json!(movement_spent);
+        state["mechanics"]["combat"]["action_economy"]["wolf"]["bonus_action"] = json!(bonus);
+        let journal = store();
+        initialize(&journal, "NPC-UNIT", state);
+        let engine = bounded();
+        let result = block_on(run_npc_turn_scheduler(run("NPC-UNIT", &journal, &engine, None))).unwrap();
+        assert_eq!(result.turns[0]["commands"], json!(["MakeAttack", "EndTurn"]));
+        assert_eq!(result.state["players"][0]["hp"], 25);
+    }
+}
+
+#[test]
+fn caster_conserves_a_limited_spell_against_a_badly_wounded_target() {
+    let mut state = fixture();
+    state["mechanics"]["combat"]["active_index"] = json!(1);
+    state["enemies"][0]["spellcasting"] = json!({"ability":"int", "attack_bonus":6,"save_dc":14,"caster_level":1,"spells":[{"id":"fire-bolt","uses":"at-will"},{"id":"magic-missile","uses":1}]});
+    assert_eq!(plan_npc_turn(&state, "wolf").unwrap()[0]["spell_id"], "magic-missile");
+    state["players"][0]["hp"] = json!(2);
+    assert_eq!(plan_npc_turn(&state, "wolf").unwrap()[0]["spell_id"], "fire-bolt");
+}
+
+#[test]
+fn controller_chooses_a_second_target_without_replacing_concentration() {
+    let mut state = two_targets_on_npc_turn();
+    state["ruleset_id"] = json!("srd_5_2_1");
+    state["enemies"][0]["spellcasting"] = json!({"ability":"wis","save_dc":12,"attack_bonus":4,"spells":[{"id":"hold-person","uses":1},{"id":"command","uses":2}]});
+    state["mechanics"]["conditions"]["hero"] = json!([{"id":"paralyzed"}]);
+    let plan = plan_npc_turn(&state, "wolf").unwrap();
+    assert_eq!(plan[0]["spell_id"], "hold-person");
+    assert_eq!(plan[0]["target_id"], "second");
+    state["mechanics"]["concentration"]["wolf"] = json!({"spell_id":"hold-person","effect_id":"existing"});
+    let plan = plan_npc_turn(&state, "wolf").unwrap();
+    assert_eq!(plan[0]["spell_id"], "command", "{plan:?}");
+    assert_eq!(plan[0]["spell_option"], "halt");
+    assert_eq!(plan[0]["target_id"], "second");
+    state["mechanics"]["conditions"]["second"] = json!([{"id":"hidden"}]);
+    assert!(plan_npc_turn(&state, "wolf").unwrap().iter().all(|command| command["command_type"] != "CastSpell"));
+}

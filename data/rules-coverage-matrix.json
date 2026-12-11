@@ -33,9 +33,9 @@
       "id": "monsters",
       "mandatory_for_release": true,
       "coverage": "partial",
-      "expected_count": 51,
+      "expected_count": 64,
       "runtime_count_source": "SRD_5_2_1_MONSTER_ALLOWLIST",
-      "notes": "Server-owned vertical slice без полного SRD corpus, legendary/lair и широкой spellcasting semantics."
+      "notes": "Боевые профили SRD 5.2.1, включая магию трёх служителей. Поддержана часть действий и черт. Полный каталог, логова и все легендарные действия не реализованы."
     },
     {
       "id": "equipment",

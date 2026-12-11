@@ -140,6 +140,8 @@ Rust](../rust/AGENTS.md) §4. Для рабочего тома действуе�
 | Карта играбельна. Комнаты, выходы и окна доступны, мебель остаётся внутри и не перекрывает проходы | `sk-map-core/tests/map_quality.rs` | — |
 | Центр, посты и улики достижимы на всех двадцати картах корпуса `test/fixtures/scene-programs/corpus.json`. Неподходящая библиотечная карта отклоняется | `sk-settlements/tests/scene_program_layout.rs`, `sk-story/tests/map_library.rs`, `sk-director/tests/adventure_director.rs` | — |
 | В поселении к каждой двери ведёт свободная дорога. Вход соответствует направлению прибытия, центр сцены на площади | `sk-settlements/tests/settlement_generator.rs` (`DOOR_OFF_ROAD`, `PATH_BLOCKED`), `sk-director/tests/adventure_director.rs` | — |
+| Лекарь выбирает доступного союзника, бонусное лечение оставляет атаку, заклинатель не отменяет концентрацию, стрелок не пропускает ход без отхода | `sk-turns/tests/semantics.rs`, `sk-turns/tests/n1.rs` | — |
+| Одни и те же 200 опыта дают одиночные и групповые встречи. Проверяются источники профилей и число записей SRD | `sk-encounters/tests/encounter_assembler.rs`, `sk-items-life/tests/content_integrity.rs` | — |
 | При наличии места враги появляются по ту же сторону дверей и окон, что и отряд. Проверь также тесную карту без свободной клетки на стороне отряда | `sk-encounters/tests/encounter_assembler.rs` | — |
 | Перестройка доступна только ведущему вне боя, голосования и открытой проверки. Схема события совпадает с импортом, replay воспроизводит результат | `sk-rules/tests/map_import_rules.rs` | `map-import-api` |
 | Библиотечная постройка пригодна только при исправности всех этажей. Данные карты соответствуют хешу | `sk-story/tests/map_library.rs`, `sk-store/tests/event_store.rs` | — |

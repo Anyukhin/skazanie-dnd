@@ -18,7 +18,7 @@
 //! - Снаряжение — `enemyLoadoutFor` (`sk-economy`) по стат-блоку и сиду.
 //!
 //! Бестиарий SRD 5.2.1 (`SRD_5_2_1_MONSTER_ALLOWLIST`) лежит рядом в
-//! `srd_5_2_1_monsters.json` — та же запись, что объект JS, ключ в ключ;
+//! `srd_5_2_1_monsters.json` — проекция боевых полей SRD для движка;
 //! совпадение держит эталон `fixtures/encounter-assembler.json`.
 
 use std::collections::{HashMap, HashSet};
@@ -154,7 +154,7 @@ fn srd_xp(id: &str) -> i64 {
 }
 
 /// Размеры SRD-профилей: источник площади, а не вход сборщика.
-const SRD_5_2_1_MONSTER_SIZES: [(&str, &str); 51] = [
+const SRD_5_2_1_MONSTER_SIZES: [(&str, &str); 64] = [
     ("srd_5_2_1:goblin-minion", "small"),
     ("srd_5_2_1:goblin-warrior", "small"),
     ("srd_5_2_1:skeleton", "medium"),
@@ -206,6 +206,19 @@ const SRD_5_2_1_MONSTER_SIZES: [(&str, &str); 51] = [
     ("srd_5_2_1:manticore", "large"),
     ("srd_5_2_1:tough-boss", "medium"),
     ("srd_5_2_1:giant-crocodile", "huge"),
+    ("srd_5_2_1:guard", "medium"),
+    ("srd_5_2_1:tough", "medium"),
+    ("srd_5_2_1:pirate", "medium"),
+    ("srd_5_2_1:priest-acolyte", "medium"),
+    ("srd_5_2_1:priest", "medium"),
+    ("srd_5_2_1:cultist-fanatic", "medium"),
+    ("srd_5_2_1:wight", "medium"),
+    ("srd_5_2_1:ghast", "medium"),
+    ("srd_5_2_1:minotaur-of-baphomet", "large"),
+    ("srd_5_2_1:hell-hound", "medium"),
+    ("srd_5_2_1:mammoth", "huge"),
+    ("srd_5_2_1:basilisk", "medium"),
+    ("srd_5_2_1:imp", "tiny"),
 ];
 
 /// Существа только для таблиц мест сценария: в случайные темы они не входят,
@@ -397,8 +410,8 @@ const THEME_ROSTERS: [(&str, &[&str]); 12] = [
             "srd_5_2_1:manticore",
         ],
     ),
-    // Культ: в SRD 5.2.1 культистов нет — это разбойники, шпион и главари;
-    // бестиарий MM14 добавляет культиста, фанатика и прислужника.
+    // Базовый состав для обеих редакций. Служители культа подбираются
+    // отдельно для SRD и MM14.
     ("cult", &["srd_5_2_1:bandit", "srd_5_2_1:spy", "srd_5_2_1:bandit-captain", "srd_5_2_1:tough-boss"]),
 ];
 
@@ -975,6 +988,37 @@ fn spend_budget(catalog_ids: &[&'static str], budget_xp: i64, quantity_cap: usiz
     Allocation { spent_xp, stat_block_ids }
 }
 
+/// Небольшой отряд может заменить одного противника двумя или тремя.
+/// Опыт совпадает точно, потолок численности и исключения темы сохраняются.
+/// Только одноклеточные бойцы, чтобы не ухудшить размещение крупного врага.
+fn reinforce(ids: &mut Vec<&'static str>, roster: &[&'static str], cap: usize, seed: &str) {
+    if ids.len() >= cap || ids.iter().any(|id| srd_footprint(id)["size"] != 1) || seed.as_bytes()[0] >= b'8' {
+        return;
+    }
+    let Some((index, leader)) = ids.iter().enumerate().max_by_key(|(_, id)| srd_xp(id)) else { return };
+    let xp = srd_xp(leader);
+    let pool: Vec<_> = roster.iter().copied().filter(|id| srd_xp(id) < xp && srd_footprint(id)["size"] == 1).collect();
+    let mut groups = Vec::new();
+    for (i, &first) in pool.iter().enumerate() {
+        for (j, &second) in pool.iter().enumerate().skip(i) {
+            let rest = xp - srd_xp(first) - srd_xp(second);
+            if rest == 0 {
+                groups.push(vec![first, second]);
+            } else if rest > 0 && ids.len() + 2 <= cap {
+                for &third in &pool[j..] {
+                    if srd_xp(third) == rest {
+                        groups.push(vec![first, second, third]);
+                    }
+                }
+            }
+        }
+    }
+    if let Some(group) = groups.into_iter().min_by_key(|group| digest(&format!("{seed}:team:{}", group.join("|")))) {
+        ids.splice(index..=index, group);
+        ids.sort_unstable();
+    }
+}
+
 /// `deterministicOrder(values, seed, label)`: порядок клеток по хешу сида.
 /// Хеш считается один раз на клетку; сравнитель JS устойчив и задаёт полный
 /// порядок, поэтому устойчивая сортировка по тем же ключам даёт тот же ряд.
@@ -1158,10 +1202,8 @@ fn enemy_from(stat_block_id: &str, position: (i64, i64), proposal_hash: &str, in
         }
     }
     enemy.insert("traits".into(), catalog_clone(field("traits"), json!([])));
-    // Магия и легендарные действия — тем же условным спредом: движок их
-    // исполняет, объявляет — стат-блок. Ни одна запись allowlist их сейчас не
-    // несёт, но первая же запись с боссом не соберётся молча обычным существом.
-    for key in ["spellcasting", "legendary"] {
+    // Особые действия и магия принадлежат конкретному стат-блоку.
+    for key in ["spellcasting", "legendary", "special_actions"] {
         if let Some(value) = field(key).filter(|value| js::truthy(Some(value))) {
             enemy.insert(key.into(), value.clone());
         }
@@ -1307,10 +1349,25 @@ fn assemble_srd(validated: &Validated, proposal_hash: &str, available: &[&Cell],
         .min(ENCOUNTER_ASSEMBLER_LIMITS.maximum_creatures_per_character * validated.party.len())
         .min(available.len());
     let mut roster = theme_roster(validated.theme).unwrap_or_default();
+    // Эти пополнения относятся только к SRD. Совпадение имени с существом
+    // MM14 не должно менять составы другой редакции.
+    let additions: &[&str] = match validated.theme {
+        "cult" => &["srd_5_2_1:priest-acolyte", "srd_5_2_1:cultist-fanatic", "srd_5_2_1:tough"],
+        "law" => &["srd_5_2_1:guard", "srd_5_2_1:priest-acolyte", "srd_5_2_1:priest"],
+        "raiders" | "ambush" => &["srd_5_2_1:tough", "srd_5_2_1:pirate"],
+        "undead" | "crypt" => &["srd_5_2_1:wight", "srd_5_2_1:ghast"],
+        "cave" => &["srd_5_2_1:minotaur-of-baphomet", "srd_5_2_1:basilisk", "srd_5_2_1:imp", "srd_5_2_1:hell-hound"],
+        "beasts" | "wilderness" => &["srd_5_2_1:mammoth"],
+        _ => &[],
+    };
+    roster.extend_from_slice(additions);
     roster.retain(|id| srd_block(id).is_none_or(|block| !excluded(block)));
     let mut allocation = spend_budget(&roster, budget_xp, quantity_cap, proposal_hash);
     if allocation.stat_block_ids.is_empty() {
         return Err(EncounterAssemblyError::new("Бюджет не позволяет собрать столкновение выбранной темы", "BUDGET_CANNOT_FUND_ENCOUNTER").into());
+    }
+    if matches!(validated.theme, "law" | "cult" | "raiders" | "ambush" | "undead" | "crypt" | "vermin" | "cave" | "wilderness" | "generic") {
+        reinforce(&mut allocation.stat_block_ids, &roster, quantity_cap, proposal_hash);
     }
     let proposal_id = format!("encounter-proposal-{}", &proposal_hash[..24]);
     let candidates = deterministic_order(available, proposal_hash, "placement");
