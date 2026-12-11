@@ -513,12 +513,12 @@ async fn create_body(ctx: &mut RouteCtx, creator: &Value) -> Result<axum::respon
     let user = refreshed_user(ctx, creator).await?;
     let mut body = room.to_json();
     if let Some(state) = room.state.as_ref() {
-        // Сгенерированный сценарий содержит все улики и лист противника.
+        // Даже без сценария карта может содержать закрытые места и маршруты.
         // Владелец-игрок получает тот же вид, что при входе в комнату.
-        body["state"] = if !admin && state.get(sk_scenario::campaign_scenario::GENERATED_SCENARIO_STATE_KEY).is_some() {
-            viewer_state_for(state, &user, owner_hero_ids.first())?.unwrap_or(Value::Null)
-        } else {
+        body["state"] = if admin {
             sk_rules::derived::materialized_state(state)
+        } else {
+            viewer_state_for(state, &user, owner_hero_ids.first())?.unwrap_or(Value::Null)
         };
     }
     Ok(json(StatusCode::CREATED, &js::spread(&body, json!({ "user": user }))))
