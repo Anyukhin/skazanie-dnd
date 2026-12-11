@@ -24,11 +24,6 @@
 /* ================= Отряд ================= */
 
 .party-page { display: flex; flex-direction: column; gap: 24px; }
-.party-page-header { display: flex; align-items: flex-end; gap: 16px; }
-.party-page-header > div { flex: 1; min-width: 0; }
-.party-eyebrow { color: var(--acc); font: 700 var(--fs-xxs) var(--f-label); letter-spacing: .12em; text-transform: uppercase; }
-.party-page-header h1 { margin: 4px 0 6px; color: var(--text); font: 700 clamp(30px, 2.6vw, 40px)/1.1 var(--f-display); }
-.party-page-header p { margin: 0; color: var(--text2); font: 500 var(--fs-md) var(--f-ui); }
 
 .party-button,
 .party-hero-actions button,
@@ -54,9 +49,9 @@
 .party-hero-head h2 { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text); font: 700 var(--fs-4xl)/1.1 var(--f-display); }
 .party-hero-head h2 svg { color: var(--acc2); flex: none; }
 .party-hero-head p { margin: 2px 0 8px; color: var(--text2); font: 500 var(--fs-md) var(--f-ui); }
-.party-presence { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 26px; padding: 0 10px; overflow: hidden; border: 1px solid var(--line2); border-radius: 999px; background: var(--raise); color: var(--muted); font: 600 var(--fs-xs) var(--f-ui); white-space: nowrap; text-overflow: ellipsis; }
+.party-presence { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 26px; padding: 0 10px; overflow: hidden; border: 1px solid var(--line2); border-radius: 999px; background: var(--raise); color: var(--text2); font: 600 var(--fs-xs) var(--f-ui); white-space: nowrap; text-overflow: ellipsis; }
 .party-presence i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--spent); }
-.party-presence.online { border-color: var(--ok-line); background: var(--ok-soft); color: color-mix(in srgb, var(--ok) 60%, var(--text)); }
+.party-presence.online { border-color: var(--ok-line); background: var(--ok-soft); color: color-mix(in srgb, var(--ally) 40%, var(--text)); }
 .party-presence.online i { background: var(--ok); }
 
 .party-hp > div:first-child { display: flex; justify-content: space-between; margin-bottom: 6px; font: 600 var(--fs-sm) var(--f-ui); }
@@ -68,10 +63,10 @@
 .party-downed { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; color: color-mix(in srgb, var(--hp) 70%, var(--text)); font: 600 var(--fs-sm) var(--f-ui); }
 .party-downed em { margin-left: auto; color: var(--text2); font-style: normal; }
 
-.party-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(70px, 1fr)); gap: 8px; margin: 0; }
+.party-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(62px, 1fr)); gap: 0; margin: 0; }
 .party-stats > div { min-width: 0; padding: 8px 10px; border-radius: 8px; background: var(--page-well); }
 .party-stats dd { margin: 0; color: var(--text); font: 700 var(--fs-2xl) var(--f-serif); white-space: nowrap; }
-.party-stats dt { order: 2; color: var(--text2); font: 500 var(--fs-xs) var(--f-ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.party-stats dt { order: 2; color: var(--text2); font: 500 var(--fs-xs) var(--f-ui); overflow-wrap: anywhere; }
 .party-stats > div { display: flex; flex-direction: column-reverse; }
 
 .party-abilities { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; margin: 0; }
@@ -82,18 +77,18 @@
 
 .party-resources { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; font: 500 var(--fs-md) var(--f-ui); }
 .party-resources li { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.party-resources li > span { flex: 1; min-width: 0; overflow: hidden; color: var(--text2); white-space: nowrap; text-overflow: ellipsis; }
+.party-resources li > span:first-child { flex: 1; min-width: 0; color: var(--text2); overflow-wrap: anywhere; }
 .party-resources li > b { min-width: 36px; color: var(--text); text-align: right; }
 .party-resources li > b.party-conditions { min-width: 0; max-width: 60%; overflow: hidden; font-weight: 600; text-align: right; white-space: nowrap; text-overflow: ellipsis; }
 .party-resources li > em { color: var(--muted); font-style: normal; }
-.party-pips { display: inline-flex; gap: 4px; }
+.party-pips { display: inline-flex; gap: 4px; flex-wrap: wrap; max-width: 42%; }
 .party-pips i { width: 12px; height: 12px; border-radius: 50%; background: var(--rage); }
 .party-pips i.slot { background: var(--bonus); }
 .party-pips i.die { background: var(--text2); }
 .party-pips i.spent { background: transparent; box-shadow: inset 0 0 0 1.5px var(--spent); }
 
-.party-hero-actions { display: flex; gap: 8px; margin-top: auto; }
-.party-hero-actions button { flex: 1; }
+.party-hero-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; }
+.party-hero-actions button { flex: 1 1 90px; }
 .party-hero-actions button.quiet { flex: 0 0 auto; }
 .party-locked { display: flex; align-items: center; gap: 6px; color: var(--muted); font: 500 var(--fs-sm) var(--f-ui); }
 
@@ -165,13 +160,14 @@
 
   /* Нижняя панель вкладок. */
   .mobile-tabbar { position: fixed; z-index: 45; left: 0; right: 0; bottom: 0; height: var(--mobile-tabbar); display: flex; border-top: 1px solid var(--line); background: var(--rail-bg, var(--ink)); }
-  .mobile-tab { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 0; border: 0; background: none; color: var(--text2); font: 600 var(--fs-xxs) var(--f-ui); cursor: pointer; }
-  .mobile-tab.active { color: var(--acc2); }
+  .mobile-tab { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 0; border: 0; background: none; color: var(--text2); font: 600 min(4.5vw, var(--fs-xs)) var(--f-ui); cursor: pointer; }
+  .mobile-tab.active { color: var(--acc2); background: var(--acc-soft); box-shadow: inset 0 3px var(--acc); }
+  .mobile-tab:focus-visible { outline-offset: -3px; }
   .mobile-tab b { position: absolute; top: 8px; left: calc(50% + 8px); min-width: 18px; height: 18px; padding: 0 4px; box-sizing: border-box; border-radius: 9px; background: var(--acc); color: var(--acc-ink); font: 700 11px/18px var(--f-ui); text-align: center; }
 
   /* Рельса разделов — шторкой по кнопке меню: журнал, настройки, мастер, выход. */
   .app-rail { position: fixed; z-index: 50; top: 0; bottom: var(--mobile-tabbar); left: 0; width: var(--rail-w, 84px); height: auto; overflow-y: auto; transform: translateX(0); transition: transform .2s ease; box-shadow: 16px 0 40px rgba(0, 0, 0, .45); }
-  .app-rail.collapsed { transform: translateX(-100%); box-shadow: none; }
+  .app-rail.collapsed { transform: translateX(-100%); visibility: hidden; box-shadow: none; }
   .mobile-menu { position: fixed; z-index: 55; top: 8px; left: 10px; width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 1px solid var(--line2); border-radius: 10px; background: var(--raise); color: var(--text); }
   .mobile-menu[aria-expanded='true'] { left: calc(var(--rail-w, 84px) + 10px); }
 
@@ -182,7 +178,7 @@
   .game-main > .command-recovery-notice ~ .section-page,
   .game-main > .command-recovery-notice ~ .world-map-page { padding-top: 20px; }
   .command-recovery-notice { min-height: 60px; gap: 8px; padding: 8px 12px 8px 64px; font-size: var(--fs-xxs); line-height: 1.3; }
-  .command-recovery-notice p { margin: 0; font-size: inherit; line-height: inherit; }
+  .command-recovery-notice p { flex: 1 1 145px; margin: 0; font-size: inherit; line-height: inherit; }
   .command-recovery-notice button { min-height: 32px; padding: 0 10px; font-size: var(--fs-xs); }
 
   /* --- комната: две половины --- */
@@ -262,11 +258,13 @@
   .game-area > .dialogue-composer { padding: 10px 16px 12px; border-left: 0; }
 
   /* Разделы. */
-  .party-page-header { flex-wrap: wrap; }
   .party-grid { grid-template-columns: minmax(0, 1fr); }
   .party-hero-card { padding: 16px; }
+  .party-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .party-invite-card { flex-wrap: wrap; }
   .party-abilities dd { font-size: var(--fs-xl); }
+  .party-abilities { gap: 0; }
+  .party-resources li { flex-wrap: wrap; }
   .world-map-aside { overflow: visible; }
   /* В колонке на телефоне карта сжималась по высоте до полоски: страница
      задаёт высоту, а элементы флекса по умолчанию уступают её. */

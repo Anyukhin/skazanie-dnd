@@ -16,19 +16,19 @@
 /* ---- колонка разделов ---- */
 .app-rail { position: relative; z-index: 30; min-width: 0; height: 100vh; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 16px 0 14px; background: var(--rail-bg); box-shadow: inset -1px 0 0 var(--line); }
 .rail-logo { display: grid; place-items: center; width: 44px; height: 44px; margin-bottom: 12px; padding: 0; border: 0; background: none; cursor: pointer; }
-.rail-logo-mark { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 5px; background: var(--acc); color: var(--acc-ink); transform: rotate(45deg); transition: background .15s; }
+.rail-logo-mark { display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--ui-control-radius); background: var(--ui-primary); color: var(--acc-ink); transform: rotate(45deg); transition: background .15s; }
 .rail-logo-mark svg { transform: rotate(-45deg); }
 .rail-logo:hover .rail-logo-mark { background: var(--acc2); }
 .rail-navs { display: flex; flex: 1; flex-direction: column; align-items: center; gap: 4px; width: 100%; min-height: 0; }
-.rail-item { display: flex; flex-direction: column; align-items: center; gap: 4px; width: calc(100% - 16px); padding: 9px 2px 7px; border: 0; border-radius: 8px; background: transparent; color: var(--text2); font: 500 var(--fs-xs) var(--f-label); letter-spacing: .02em; cursor: pointer; white-space: nowrap; transition: background .12s, color .12s; }
+.rail-item { display: flex; flex-direction: column; align-items: center; gap: 4px; width: calc(100% - 16px); padding: 9px 2px 7px; border: 0; border-radius: var(--ui-control-radius); background: transparent; color: var(--text2); font: 600 var(--fs-sm) var(--f-ui); cursor: pointer; white-space: nowrap; transition: background .12s, color .12s; }
 .rail-item span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .rail-item svg { width: 22px; height: 22px; flex: none; }
 .rail-item:hover { color: var(--text); background: var(--raise); }
-.rail-item.active, .rail-item.open { background: var(--acc-soft); color: var(--acc2); }
+.rail-item.active, .rail-item.open { background: var(--acc-soft); color: var(--acc2); box-shadow: var(--ui-selection); }
 .rail-grow { flex: 1; }
 .rail-master-menu { display: flex; justify-content: center; width: 100%; }
 .rail-master-menu .master-menu-list { left: calc(100% - 4px); right: auto; top: auto; bottom: 0; }
-.rail-account { color: var(--muted); }
+.rail-account { color: var(--text2); }
 
 /* ---- шапка комнаты ---- */
 .status-bar { gap: 14px; padding: 0 16px 0 24px; background: var(--rail-bg); }
