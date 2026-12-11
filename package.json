@@ -12,6 +12,7 @@
     "build": "tsc --noEmit -p tsconfig.app.json && vite build",
     "test": "node tools/run-test-suite.mjs",
     "test:contract": "node test/kit/run-contract.mjs",
+    "check:fast": "node tools/fast-check.mjs",
     "rust:play": "node tools/rust-play.mjs",
     "test:coverage": "node --test --test-concurrency=4 --experimental-test-coverage",
     "verify": "pnpm test && pnpm build",

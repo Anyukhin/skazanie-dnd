@@ -227,7 +227,7 @@ fn hero_sheet_answer(message: &str, state: &Value, actor_id: &str) -> Option<Str
     }
     let hero = hero(state, actor_id)?;
     let cards: Vec<Value> = array(Some(&hero_field(state, hero, "combatActions"))).to_vec();
-    let asks_inventory = text::test(re!(r"(?<![\p{L}\p{M}])(?:инвентар\p{L}*|снаряжени\p{L}*|рюкзак\p{L}*|сумк\p{L}*|вещ(?:и|ей|ах)|несу|при\s+мне)(?![\p{L}\p{M}])", "iu"), message);
+    let asks_inventory = text::test(re!(r"(?<![\p{L}\p{M}])(?:инвентар\p{L}*|снаряжени\p{L}*|рюкзак\p{L}*|сумк\p{L}*|вещ(?:и|ей|ах)|несу|при\s+мне|с\s+собой)(?![\p{L}\p{M}])", "iu"), message);
     let asks_coins = text::test(re!(r"(?<![\p{L}\p{M}])(?:золот\p{L}*|монет\p{L}*|деньг\p{L}*|денег|серебр\p{L}*)(?![\p{L}\p{M}])", "iu"), message);
     let asks_health = text::test(re!(r"(?<![\p{L}\p{M}])(?:хит\p{L}*|здоровь\p{L}*|оз|жизн\p{L}*)(?![\p{L}\p{M}])", "iu"), message);
     let asks_resources = text::test(re!(r"(?<![\p{L}\p{M}])(?:яче(?:йк|ек)\p{L}*|ресурс\p{L}*|заряд\p{L}*)(?![\p{L}\p{M}])", "iu"), message);
@@ -875,6 +875,11 @@ mod tests {
         assert_eq!(model, "hero-sheet");
         assert!(text.starts_with("«детей» в инвентаре нет. В инвентаре: Длинный меч (экипировано); Факел ×3."), "{text}");
         assert!(text.contains("Факел ×3") && text.contains("5 зм"), "{text}");
+        // «С собой» — тот же вопрос о вещах: без него короткий вопрос уходил к
+        // Хранителю знаний («этого пока никто не сказал»).
+        let (model, carried) = ask("Что у меня с собой?", None).expect("ответ");
+        assert_eq!(model, "hero-sheet");
+        assert!(carried.starts_with("В инвентаре: Длинный меч (экипировано); Факел ×3.") && carried.contains("5 зм"), "{carried}");
         let (_, health) = ask("Сколько у меня хитов?", None).expect("ответ");
         assert_eq!(health, "Хиты: 30 из 44.");
         let (_, slots) = ask("Сколько у меня хитов и ячеек?", None).expect("ответ");

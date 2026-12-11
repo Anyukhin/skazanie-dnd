@@ -507,8 +507,10 @@
       "text": "Подхожу к столу с картой и смотрю на три донесения. Что я вижу?",
       "request_kind": "action",
       "intent": "improvised_action",
-      "claims": [],
-      "reading": "prior"
+      "claims": [
+        "place_question"
+      ],
+      "reading": "place_question"
     },
     {
       "text": "Ваше величество, кто мог открыть ворота заставы изнутри? И почему вы отвели взгляд, когда прозвучало имя Вулканиса?",

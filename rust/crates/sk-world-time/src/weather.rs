@@ -89,7 +89,7 @@ pub const DEFAULT_BIOME: &str = "plains";
 /// Темы сцены под крышей (идентификаторы каталога тем).
 pub const INDOOR_SCENE_THEMES: [&str; 5] = ["building", "temple", "crypt", "cave", "dungeon"];
 /// Темы под открытым небом.
-pub const OUTDOOR_SCENE_THEMES: [&str; 4] = ["forest", "road", "settlement", "graveyard"];
+pub const OUTDOOR_SCENE_THEMES: [&str; 5] = ["forest", "road", "settlement", "graveyard", "ruins"];
 /// Виды сцены под крышей, когда тема карты не известна.
 pub const INDOOR_SCENE_KINDS: [&str; 1] = ["dungeon"];
 /// Темы под землёй: шапка говорит «под землёй», а не называет небо.

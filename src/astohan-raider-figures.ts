@@ -3,7 +3,6 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { addAstohanJoint } from './astohan-figure-rig'
 
 export type RaiderSlug = 'bandit' | 'bandit-captain' | 'veteran' | 'berserker' | 'orc' | 'gnoll' | 'hobgoblin' | 'bugbear'
-type RaiderInput = { kind?: string; label?: string; archetype?: string }
 type Point = [number, number, number]
 
 const iron = '#505961'
@@ -12,24 +11,6 @@ const leather = '#513529'
 const ironwood = '#624333'
 const ivory = '#e1cb9e'
 const dark = '#252326'
-
-function slugOf(value: unknown) {
-  return String(value ?? '').toLocaleLowerCase('ru-RU').replace(/ё/gu, 'е').replace(/[^a-zа-я0-9]+/gu, '-')
-}
-
-export function raiderSlug(input: RaiderInput): RaiderSlug | null {
-  if (input.kind !== 'enemy') return null
-  const value = slugOf(input.label) + '-' + slugOf(input.archetype)
-  const match = (pattern: RegExp, slug: RaiderSlug) => pattern.test(value) ? slug : null
-  return match(/капитан|bandit-captain|captain/u, 'bandit-captain')
-    ?? match(/ветеран|veteran/u, 'veteran')
-    ?? match(/берсерк|berserker/u, 'berserker')
-    ?? match(/гнолл|gnoll/u, 'gnoll')
-    ?? match(/багбир|bugbear/u, 'bugbear')
-    ?? match(/хобгоблин|hobgoblin/u, 'hobgoblin')
-    ?? match(/орк|orc/u, 'orc')
-    ?? match(/разбойник|bandit|бандит/u, 'bandit')
-}
 
 function part(parent: THREE.Object3D, name: string, geometry: THREE.BufferGeometry, color: string, position: Point, rotation: Point = [0, 0, 0]) {
   const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color, roughness: .85, flatShading: true }))

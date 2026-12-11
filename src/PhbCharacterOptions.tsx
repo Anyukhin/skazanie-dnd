@@ -2,7 +2,7 @@ import './character-creation.css'
 import { useState } from 'react'
 import { resolveCharacterCreationFeat } from '../server/character-creation-feats.mjs'
 
-import type { PhbAbilityId, PhbChoiceRecord, PhbCatalogEntry, PhbSpellCatalogEntry, PhbFeatCatalogEntry, PhbChoiceSchema, PhbClassCatalogEntry, PhbSubclassCatalogEntry, PhbCharacterOptionsCatalog, PhbFeatSelection, PhbCharacterOptionsValue, PhbCharacterOptionsProps } from './phb-character-types'
+import type { PhbAbilityId, PhbChoiceRecord, PhbCatalogEntry, PhbFeatCatalogEntry, PhbChoiceSchema, PhbClassCatalogEntry, PhbCharacterOptionsCatalog, PhbCharacterOptionsValue, PhbCharacterOptionsProps } from './phb-character-types'
 export type { PhbAbilityId, PhbChoiceRecord, PhbCatalogEntry, PhbSpellCatalogEntry, PhbFeatCatalogEntry, PhbChoiceSchema, PhbClassCatalogEntry, PhbSubclassCatalogEntry, PhbCharacterOptionsCatalog, PhbFeatSelection, PhbCharacterOptionsValue, PhbCharacterOptionsProps } from './phb-character-types'
 
 const ABILITY_LABELS: Record<PhbAbilityId, string> = {
@@ -44,10 +44,6 @@ const MANEUVER_LABELS: Record<string, string> = {
   'lunging-attack': 'Выпад', 'maneuvering-attack': 'Маневрирующая атака', 'menacing-attack': 'Угрожающая атака',
   parry: 'Парирование', 'precision-attack': 'Точная атака', 'pushing-attack': 'Толкающая атака', rally: 'Воодушевление',
   riposte: 'Ответный удар', 'sweeping-attack': 'Размашистая атака', 'trip-attack': 'Опрокидывающая атака',
-}
-const SPELL_CLASSES = ['bard', 'cleric', 'druid', 'sorcerer', 'warlock', 'wizard']
-const CLASS_ABILITY_LABELS: Record<string, string> = {
-  bard: 'Харизма', cleric: 'Мудрость', druid: 'Мудрость', sorcerer: 'Харизма', warlock: 'Харизма', wizard: 'Интеллект',
 }
 
 const text = (value: unknown, fallback = '') => String(value ?? fallback)

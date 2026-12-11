@@ -29,6 +29,8 @@ alloc-count = []
 [dependencies]
 regex = { workspace = true, optional = true }
 axum = "0.8.9"
+# Сжатие ответов gzip (`src/compression.rs`); та же версия, что у `sk-rules`.
+flate2 = { version = "1.1.10", default-features = false, features = ["rust_backend"] }
 futures-util = { version = "0.3.34", default-features = false, features = ["std", "async-await"] }
 hyper = { version = "1.12.0", features = ["server", "http1"] }
 # Ск2: распределитель бинаря `skazanie-server` (`src/main.rs`), решение владельца.

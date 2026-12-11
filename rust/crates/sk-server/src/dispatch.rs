@@ -452,12 +452,15 @@ pub async fn handle(state: Shared, request: Request) -> Response<Body> {
     };
     let method = parts.method.clone();
     let log_path = pathname.clone();
+    let accepts_gzip = crate::compression::accepts_gzip(&parts.headers);
     let ctx = RouteCtx { state, method: parts.method, raw_url, pathname, headers: parts.headers, peer, params: Vec::new(), body };
     let perf_started = sk_store::perf::request_trace().then(std::time::Instant::now);
     let perf_label = perf_started.map(|_| format!("{method} {log_path}"));
     let allocations_before = sk_store::perf::allocation_counters();
-    let mut response = crate::ai_context::with_campaign_ai(settings, crate::boundary::guard(method, log_path, dispatch(ctx))).await;
+    let response = crate::ai_context::with_campaign_ai(settings, crate::boundary::guard(method, log_path, dispatch(ctx))).await;
     leftover.drain();
+    // Сжатие — последним: тело уже готово, живой поток и картинки не трогаются.
+    let mut response = crate::compression::gzip_response(accepts_gzip, response).await;
     apply_security_headers(response.headers_mut());
     if let (Some(started), Some(label)) = (perf_started, perf_label) {
         // Отрезок: [число, мс, МБ выделено за его время]; МБ — только в сборке

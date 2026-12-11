@@ -52,11 +52,6 @@ export function buildLevel7SpellCommand(base, option) {
   return command
 }
 
-export function runLevel7SpellVariant(id, characterClass, option, high = false) {
-  const base = fixture(id, characterClass)
-  return runVariant(base, option, high)
-}
-
 function refusal(base, command, expectedCodes) {
   const state = structuredClone(base.state)
   const before = hash(state)

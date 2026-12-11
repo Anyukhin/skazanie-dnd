@@ -7,7 +7,7 @@ import {
   type BoardViewport, type PropAtlas, type TerrainTiles, type TileSurface,
   withStyleAssets,
 } from './board-render'
-import { loadGraphicsStylePack } from './board3d-style'
+import { loadGraphicsStylePack } from './board3d-style-pack'
 import {
   COMBAT_ANIMATION_QUEUE_LIMIT,
   combatAnimationCuesFromBattleLog,
@@ -461,6 +461,8 @@ function cellInsideView(view: DOMRect, x: number, y: number) {
  * камеру зала — вид уезжал бы в пустоту за краем меньшей карты.
  */
 const cameraByLocation = new Map<string, { zoom: number; pan: { x: number; y: number } }>()
+/** Места, чью камеру уже навели на открытую часть карты: второй раз не трогаем. */
+const framedCameras = new Set<string>()
 
 export type TacticalBoardProps = {
   map: TacticalMap | null
@@ -1648,6 +1650,62 @@ function TacticalBoard2D({
     }
     centre()
   }, [focusRequest, cellMeasured])
+
+  /* Первое открытие места: карта целиком часто втрое шире открытой комнаты, а
+     верх поля занят шапкой сцены — комната оказывалась мелкой и наполовину под
+     шапкой. Камера один раз наводится на открытые клетки в свободной части
+     поля; дальше ею управляет игрок, и её положение помнится по месту. */
+  const revealedLayer = map?.layers.revealed
+  useEffect(() => {
+    if (!map || !cellMeasured || framedCameras.has(cameraKey)) return
+    let minX = Infinity; let minY = Infinity; let maxX = -Infinity; let maxY = -Infinity
+    for (let y = 0; y < rows; y += 1) for (let x = 0; x < columns; x += 1) {
+      if (!revealedAt(map, x, y)) continue
+      if (x < minX) minX = x
+      if (x > maxX) maxX = x
+      if (y < minY) minY = y
+      if (y > maxY) maxY = y
+    }
+    if (maxX < minX) return
+    framedCameras.add(cameraKey)
+    const frame = frameRef.current
+    const scroll = frame?.closest('.map-scroll') as HTMLElement | null | undefined
+    const viewport = scroll?.parentElement
+    if (!frame || !scroll || !viewport) return
+    const view = viewport.getBoundingClientRect()
+    if (!view.width || !view.height) return
+    // Над полем висит шапка сцены, а в бою — лента инициативы.
+    const covered = [...document.querySelectorAll('.status-bar .scene-header, .status-bar .initiative-ribbon')]
+      .map((overlay) => overlay.getBoundingClientRect())
+      .filter((box) => box.width > 0 && box.right > view.left && box.left < view.right)
+      .reduce((edge, box) => Math.max(edge, box.bottom - view.top), 0)
+    // Шапка выше половины поля — это уже не шапка, а открытая панель: не считаем.
+    const top = covered < view.height / 2 ? covered : 0
+    const freeHeight = view.height - top
+    const wide = (maxX - minX + 1) * cellPixels
+    const tall = (maxY - minY + 1) * cellPixels
+    const fitted = Math.min(view.width * .94 / wide, freeHeight * .94 / tall)
+    // Карту, которой не хватает десятой доли поля, не мельчим: край уйдёт за
+    // рамку, зато клетки останутся крупными. Пределы — те же, что у колеса.
+    const nextZoom = Number(Math.max(fitted < .88 ? .65 : 1, Math.min(2.2, Math.max(3, 48 / Math.max(6, cellPixels)), fitted)).toFixed(2))
+    const centre = () => {
+      const transition = scroll.style.transition
+      scroll.style.transition = 'none'
+      const rect = frame.getBoundingClientRect()
+      scroll.style.transition = transition
+      if (!rect.width || !rect.height) return
+      const midX = rect.left + (minX + maxX + 1) / 2 * rect.width / Math.max(1, columns)
+      const midY = rect.top + (minY + maxY + 1) / 2 * rect.height / Math.max(1, rows)
+      const dx = view.left + view.width / 2 - midX
+      const dy = view.top + top + freeHeight / 2 - midY
+      if (Math.abs(dx) < 2 && Math.abs(dy) < 2) return
+      setPan((current) => ({ x: Math.round(current.x + dx), y: Math.round(current.y + dy) }))
+    }
+    if (Math.abs(nextZoom - zoom) >= .02) {
+      centreAfterZoom.current = centre
+      setZoom(nextZoom)
+    } else centre()
+  }, [cameraKey, cellMeasured, revealedLayer])
 
   const activeByKey = useMemo(() => {
     const index = new Map<string, BoardCellNode>()

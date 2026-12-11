@@ -7,10 +7,6 @@
   --muted: #ab9f91;
 }
 .sidebar { background: color-mix(in srgb, var(--well) 15%, var(--panel)); box-shadow: none; }
-.sidebar-context { padding: 14px 12px; }
-.sidebar-context-actions { gap: 5px; }
-.nav-item { color: color-mix(in srgb, var(--muted) 10%, var(--text2)); }
-.nav-item.active { background: var(--acc-soft); color: var(--acc2); box-shadow: none; }
 .section-label { color: color-mix(in srgb, var(--muted) 45%, var(--text2)); letter-spacing: .04em; }
 .player-card { gap: 8px; }
 .player-name-row + span { color: color-mix(in srgb, var(--frame) 40%, var(--text)); }
@@ -141,7 +137,6 @@
 .turn-rail .hotbar-combat-controls kbd { display: none; }
 .turn-rail .hotbar-main { grid-template-columns: 34px minmax(0, 1fr) minmax(220px, 34%); gap: 12px; }
 .turn-rail .hotbar-actions-shell { padding: 6px 10px; height: min(calc(var(--slot) * var(--ui-tile-rows, 2) + 18px), 100%); border: 0; background: none; }
-.turn-rail .tile-toolbar { padding: 4px; border: 0; background: none; }
 .turn-rail .hotbar-detail { padding: 0 0 0 12px; border-left: 1px solid var(--line); }
 .turn-rail .hotbar-detail p { color: color-mix(in srgb, var(--text2) 85%, var(--text)); }
 .turn-rail .hotbar-detail .detail-description { font-size: var(--fs-md); line-height: 1.5; }
@@ -172,21 +167,6 @@
 @media(max-width:800px){.turn-rail .hotbar-actions-shell{flex-wrap:wrap}.turn-rail .player-resource-panel{width:100%;max-width:none;margin-top:0}.turn-rail .hotbar-actions{min-width:100%}.turn-rail>.hotbar-decks{max-width:100%}}
 
 .characters-page { max-width: none; }
-.character-grid { grid-template-columns: repeat(auto-fill, minmax(280px, 350px)); max-width: 1900px; gap: 22px; }
-.character-grid.single-hero { grid-template-columns: minmax(0, 920px); }
-.character-grid.single-hero .character-sheet { display: grid; grid-template-columns: minmax(230px, 34%) minmax(0, 1fr); text-align: left; }
-.character-grid.single-hero .character-art { height: 370px; }
-.character-grid.single-hero .character-info { padding: 32px; align-self: center; }
-.character-info > small { font-size: var(--fs-md); color: color-mix(in srgb, var(--well) 5%, var(--text2)); }
-.character-info h2 { font-size: var(--fs-3xl); }
-.character-info > p { color: color-mix(in srgb, var(--text2) 80%, var(--acc)); font-size: var(--fs-lg); }
-.character-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-.character-stats span { font-size: var(--fs-md); }
-.character-stats span b { font-size: var(--fs-2xl); }
-.character-stats small { display: block; margin-top: 5px; color: color-mix(in srgb, var(--frame) 40%, var(--text)); font-size: var(--fs-sm); }
-.character-statuses { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.character-statuses > span, .character-statuses > em { position: static; display: inline-flex; align-items: center; gap: 5px; padding: 5px 8px; border-radius: 4px; background: color-mix(in srgb, var(--well) 86.4%, var(--acc2) 4.5%); color: #d3c1a7; font: 500 var(--fs-sm) var(--f-ui); }
-.character-statuses > span.online { color: #b3d2bd; }
 .character-creation-wizard .creation-roll { border-color: var(--line); background: color-mix(in srgb, var(--panel) 80%, var(--frame)); color: #cbbba5; }
 
 @media (min-width: 1800px) {
@@ -224,10 +204,6 @@
   .turn-rail > .hotbar-decks button { padding-inline: 5px; }
   .turn-rail > .hotbar-decks .hotbar-tabs button > svg,
   .turn-rail > .hotbar-decks .hotbar-tabs button > .combat-icon { display: none; }
-  .character-grid, .character-grid.single-hero { grid-template-columns: minmax(0, 1fr); }
-  .character-grid.single-hero .character-sheet { display: block; }
-  .character-grid.single-hero .character-art { height: 300px; }
-  .character-grid.single-hero .character-info { padding: 22px; }
 }
 
 /* Б1: два ряда иконок и ресурсы делят одну строку сетки. Подробности
@@ -242,7 +218,6 @@
   min-height: 0;
   align-items: start;
 }
-.turn-rail .tile-toolbar { grid-column: 1; grid-row: 1; height: auto; align-self: stretch; align-content: start; }
 .turn-rail .hotbar-actions-shell {
   grid-column: 2;
   grid-row: 1;

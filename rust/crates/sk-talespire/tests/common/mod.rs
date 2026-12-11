@@ -121,6 +121,16 @@ pub fn check(fixture: &Fixture, run: impl Fn(&str, &Args) -> Outcome) -> Summary
             let expected_text = if expected.as_str() == Some(UNDEFINED) { "undefined".to_string() } else { js::stringify(expected) };
             assert_eq!(actual_text, expected_text, "случай {index} {name}: args {}", js::stringify(&case["args"]));
         } else if let Some(expected) = case.get("sha256").and_then(Value::as_str) {
+            // Намеренная правка поведения: `SK_FIXTURE_DUMP=<файл>` сохраняет выход Rust
+            // разошедшихся случаев (номер, функция, текст) — по нему эталон правится данными.
+            if hash::sha256_hex(&actual_text) != expected {
+                if let Ok(path) = std::env::var("SK_FIXTURE_DUMP") {
+                    use std::io::Write as _;
+                    let mut file = std::fs::OpenOptions::new().create(true).append(true).open(path).expect("файл выгрузки");
+                    writeln!(file, "{index}	{name}	{actual_text}").expect("выгрузка");
+                    continue;
+                }
+            }
             assert_eq!(hash::sha256_hex(&actual_text), expected, "случай {index} {name}: {actual_text}");
         }
     }

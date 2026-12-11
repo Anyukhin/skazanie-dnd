@@ -37,6 +37,7 @@ pub mod cli;
 pub mod clocks;
 pub mod command_fingerprints;
 pub mod command_guard;
+pub mod compression;
 pub mod config;
 pub mod content_check;
 pub mod core;

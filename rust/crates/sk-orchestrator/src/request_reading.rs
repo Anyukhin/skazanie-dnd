@@ -23,12 +23,28 @@
 //! свободное действие автономного оркестратора ([`free_action_claims`]).
 //! [`phrase_claims`] спрашивает все слои независимо — для сторожа
 //! исключительности (`tests/request_reading_exclusivity.rs`).
+//!
+//! Слова о сцене (живая речь сервера, Rust-only) — вопрос о своих вещах,
+//! вопрос о месте, жест без цели, непрочитанная заявка — отвечает
+//! [`SceneReading`], а «искать больше нечего» — [`read_nothing_left`]. Оба
+//! оркестратора зовут их отсюда: что ведущий знает о сцене и в каком порядке
+//! слои отвечают, записано один раз. `sk_agents::scene_answers` только пишет
+//! текст ответа.
 
 use serde_json::Value;
 use sk_agents::hostile_words::{hostile_context, hostile_words_reading, HostileReading};
+use sk_agents::scene_answers::{asks_about_belongings, asks_about_the_place, belongings_answer, look_around_answer, names_its_own_object, scene_answer, unclear_answer, SceneAnswerContext};
 use sk_agents::spell_out_of_combat::{named_cast_out_of_combat, no_magic_answer, NamedCast};
 use sk_core::js;
 use sk_scenario::director_requests::{director_request, DirectorRequest};
+
+/// `value ?? []` для массива; не массив — пусто.
+fn list(value: Option<&Value>) -> &[Value] {
+    match value {
+        Some(Value::Array(items)) => items,
+        _ => &[],
+    }
+}
 
 /// Прочтение заявки — одно на слой разбора.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -66,6 +82,12 @@ pub enum ReadingKind {
     SceneRecord,
     /// Ближайшая проверка (3.1): навык по глаголу вместо общего вопроса.
     NearestCheck,
+    /// Вопрос о своих вещах (живая речь сервера): кошель и поклажа из листа
+    /// героя, без броска.
+    Belongings,
+    /// Вопрос о месте целиком (живая речь сервера): описание из состояния
+    /// сцены, без броска.
+    PlaceQuestion,
     /// Прямая речь к собеседнику или спутнику — перенесённый поток JS
     /// (`speechAddressee`): переписывает намерение, само не выбирается.
     Speech,
@@ -96,6 +118,8 @@ impl ReadingKind {
             Self::SecretAction => "secret_action",
             Self::SceneRecord => "scene_record",
             Self::NearestCheck => "nearest_check",
+            Self::Belongings => "belongings",
+            Self::PlaceQuestion => "place_question",
             Self::Speech => "speech",
             Self::NearbyTalk => "nearby_talk",
             Self::Prior => "prior",
@@ -150,6 +174,11 @@ const AFTER_PARSE: &[ReadingKind] = &[K::BarrierBreak, K::PromiseList, K::Recoll
 /// То же и чтение унесённой вещи: заявку о своей краденой вещи тайное
 /// действие, запись сцены и ближайшая проверка не читают.
 const BEFORE_SCENE_LAYERS: &[ReadingKind] = &[K::BarrierBreak, K::PromiseList, K::Recollection, K::SpellAndAssault, K::Spell, K::Assault, K::PromiseNoAddressee, K::NoMagic, K::Promise, K::SocialDeed, K::CarriedRead];
+
+/// Слова о сцене (живая речь сервера) отвечают заявке, которую не прочли ни
+/// слои выше, ни тайное действие, ни ближайшая проверка.
+const BEFORE_SCENE_WORDS: &[ReadingKind] =
+    &[K::BarrierBreak, K::PromiseList, K::Recollection, K::SpellAndAssault, K::Spell, K::Assault, K::PromiseNoAddressee, K::NoMagic, K::Promise, K::SocialDeed, K::CarriedRead, K::SecretAction, K::NearestCheck];
 
 /// Таблица старшинства прочтений. Порядок строк — старшинство.
 pub const READING_TABLE: &[ReadingRow] = &[
@@ -312,6 +341,26 @@ pub const READING_TABLE: &[ReadingRow] = &[
         with: &[K::SecretAction, K::SceneRecord],
         layer: "sk_agents::nearest_check::nearest_check_reading",
         why: "Навык по глаголу вместо общего вопроса; исход проверки решают тайное действие и запись сцены.",
+    },
+    ReadingRow {
+        kind: K::Belongings,
+        stage: ReadingStage::FreeAction,
+        rank: Some(17),
+        skips_after: BEFORE_SCENE_LAYERS,
+        yields_to: BEFORE_SCENE_WORDS,
+        with: &[K::SceneRecord],
+        layer: "request_reading::SceneReading::belongings",
+        why: "Кошель и поклажа из листа героя без броска. Без модели слой спрашивают, когда заявку не прочли проверка и тайное действие; с моделью судьи — раньше её маршрута (расхождение записано в docs/known-limitations.md).",
+    },
+    ReadingRow {
+        kind: K::PlaceQuestion,
+        stage: ReadingStage::FreeAction,
+        rank: Some(18),
+        skips_after: BEFORE_SCENE_LAYERS,
+        yields_to: &[K::BarrierBreak, K::PromiseList, K::Recollection, K::SpellAndAssault, K::Spell, K::Assault, K::PromiseNoAddressee, K::NoMagic, K::Promise, K::SocialDeed, K::CarriedRead, K::SecretAction, K::Belongings],
+        with: &[K::SceneRecord, K::NearestCheck],
+        layer: "request_reading::SceneReading::place",
+        why: "«Осматриваюсь», «что здесь есть?» — описание места из состояния сцены. Осмотр с записью сцены решает бросок; место описывается, когда записей для способа не осталось или заявка без цели.",
     },
     ReadingRow {
         kind: K::Speech,
@@ -712,6 +761,13 @@ pub fn free_action_claims(message: &str, state: &Value) -> Claims {
     if sk_agents::free_action_outcomes::record_request(message, &reading).is_some() && sk_scenario::campaign_scenario::campaign_scenario(state).is_some() {
         claims.claim(K::SceneRecord);
     }
+    let words = scene_words(message);
+    if words.belongings {
+        claims.claim(K::Belongings);
+    }
+    if words.place {
+        claims.claim(K::PlaceQuestion);
+    }
     claims
 }
 
@@ -722,6 +778,120 @@ pub fn read_carried_thing(structured: bool, authored_speech: bool, state: &Value
         return None;
     }
     sk_agents::free_action_outcomes::carried_read(state, player_id, message)
+}
+
+// ---------------------------------------------------------------------------
+// Слова о сцене (живая речь сервера, Rust-only)
+// ---------------------------------------------------------------------------
+
+/// Что заявка говорит о сцене сама по себе — по словам, без разбора
+/// намерения и без модели.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SceneWords {
+    /// «Что у меня с собой?», «сколько у меня золота?» — вопрос о своих вещах.
+    pub belongings: bool,
+    /// «Что здесь есть?», «осматриваюсь», «где мы?» — вопрос о месте целиком.
+    pub place: bool,
+    /// Заявка называет свою вещь («проверяю донесение на подделку»): осмотр
+    /// нельзя переносить на ближайший предмет обстановки.
+    pub own_object: bool,
+}
+
+/// Слова о сцене в заявке (`sk_agents::scene_answers`).
+pub fn scene_words(message: &str) -> SceneWords {
+    SceneWords { belongings: asks_about_belongings(message), place: asks_about_the_place(message), own_object: names_its_own_object(message) }
+}
+
+/// Ответы живой речи сервера на слова о сцене. Оба оркестратора спрашивают
+/// их здесь: что ведущий знает о сцене ([`SceneReading::context`]) и в каком
+/// порядке слои отвечают заявке без цели ([`SceneReading::no_goal`]),
+/// записано один раз. Каждый метод — ответ без коммита или `None`, если
+/// заявка о другом.
+#[derive(Debug, Clone, Copy)]
+pub struct SceneReading<'a> {
+    state: &'a Value,
+    actor_id: &'a str,
+    message: &'a str,
+    state_version: i64,
+}
+
+impl<'a> SceneReading<'a> {
+    pub fn of(state: &'a Value, actor_id: &'a str, message: &'a str, state_version: i64) -> Self {
+        Self { state, actor_id, message, state_version }
+    }
+
+    /// Что ведущий без модели знает о сцене: только открытое игрокам.
+    pub fn context(&self) -> SceneAnswerContext {
+        let state = self.state;
+        let revealed = sk_agents::action_adjudicator::revealed_prop_predicate(state);
+        let mut sights: Vec<String> = Vec::new();
+        for prop in list(js::path(state, &["scene", "map", "props"])).iter().filter(|prop| revealed.test(prop)) {
+            let label = js::s(prop.get("label"));
+            if !label.is_empty() && !sights.contains(&label) {
+                sights.push(label);
+            }
+        }
+        SceneAnswerContext {
+            hero_name: crate::autonomous_orchestrator::hero_name_for_text(state, self.actor_id),
+            location: js::s(js::path(state, &["scene", "location"])),
+            area: String::new(),
+            mood: js::s(js::path(state, &["scene", "mood"])),
+            sights,
+            people: sk_rules::scene_view::speaker_names(state),
+            onward: sk_story::campaign_loop_policy::next_world_map_destination(state).unwrap_or_default(),
+            recent: list(state.get("messages")).iter().rev().filter(|message| js::s(message.get("speaker")) == "narrator").take(4).map(|message| js::s(message.get("text"))).collect(),
+            // Ответ без коммита версию состояния не двигает: вариант фразы
+            // берётся ещё и от слов заявки, иначе два жеста подряд звучали бы
+            // одинаково.
+            variant: usize::try_from(self.state_version).unwrap_or(0).wrapping_add(self.message.chars().map(|ch| ch as usize).sum::<usize>()),
+        }
+    }
+
+    /// Вопрос о своих вещах: кошель и поклажа из листа героя.
+    pub fn belongings(&self) -> Option<String> {
+        let hero = list(self.state.get("players")).iter().find(|entry| js::string(entry.get("id")) == self.actor_id);
+        let items: Vec<(String, i64)> =
+            list(hero.and_then(|hero| hero.get("inventory"))).iter().map(|item| (js::s(item.get("name")), item.get("quantity").and_then(Value::as_i64).unwrap_or(1))).collect();
+        let coin = |key: &str| hero.and_then(|hero| js::path(hero, &["currency", key])).and_then(Value::as_i64).unwrap_or(0);
+        belongings_answer(self.message, &crate::autonomous_orchestrator::hero_name_for_text(self.state, self.actor_id), &items, [coin("platinum"), coin("gold"), coin("silver"), coin("copper")])
+    }
+
+    /// Вопрос о месте: описание из состояния сцены.
+    pub fn place(&self) -> Option<String> {
+        asks_about_the_place(self.message).then(|| look_around_answer(self.message, &self.context())).flatten()
+    }
+
+    /// Заявка без цели и препятствия: вопрос о своих вещах, вопрос о месте,
+    /// иначе принятый жест — вместо «чего герой хочет добиться?».
+    pub fn no_goal(&self) -> Option<String> {
+        self.belongings().or_else(|| scene_answer(self.message, &self.context()))
+    }
+
+    /// Заявка, которую судья не прочёл (маршрут `clarify`): кто и что есть в
+    /// сцене — вместо «не совсем понял».
+    pub fn unclear(&self) -> Option<String> {
+        unclear_answer(self.message, &self.context())
+    }
+}
+
+/// Осмотр места или след в авторской кампании, когда записей сцены для
+/// способа не осталось (3.2): прямой ответ до броска и без коммита. `reading`
+/// — прочтение с навыком проверки; `living` — живая речь сервера: на вопрос о
+/// месте оно описывается, а не «больше нечего искать». `None` — заявку решает
+/// бросок.
+pub fn read_nothing_left(scene: &SceneReading<'_>, reading: &Value, hero_name: &str, living: bool) -> Option<String> {
+    use sk_agents::free_action_outcomes as outcomes;
+    let (state, message) = (scene.state, scene.message);
+    if js::truthy(js::path(state, &["mechanics", "combat", "active"])) {
+        return None;
+    }
+    sk_scenario::campaign_scenario::campaign_scenario(state)?;
+    let skill = js::s(reading.get("skill")).replace('_', "-");
+    let request = outcomes::record_request(message, reading).filter(|request| outcomes::nothing_left_applies(state, message, *request))?;
+    if sk_memory::world_memory::has_unambiguous_authored_clue(state, &skill, message) || outcomes::scene_record_secret(state, &skill).is_some() {
+        return None;
+    }
+    living.then(|| scene.place()).flatten().or_else(|| Some(outcomes::nothing_left_text(request, hero_name, &js::s(js::path(state, &["scene", "location"])))))
 }
 
 // ---------------------------------------------------------------------------
@@ -831,6 +1001,42 @@ mod tests {
         claims.claim(K::SecretAction);
         claims.claim(K::SceneRecord);
         assert_eq!(claims.undeclared_overlaps(), vec![(K::SecretAction, K::SceneRecord)]);
+    }
+
+    #[test]
+    fn scene_words_are_read_in_one_place() {
+        let belongings = scene_words("Что у меня с собой? Сколько у меня золота?");
+        assert!(belongings.belongings && !belongings.place);
+        let place = scene_words("Осматриваюсь. Что я вижу в зале?");
+        assert!(place.place && !place.belongings);
+        assert!(scene_words("Проверяю донесение на подделку: печать, почерк, чернила.").own_object);
+        // Осмотр без названной вещи: его можно отнести к предмету рядом.
+        assert_eq!(scene_words("Осматриваю это внимательно"), SceneWords::default());
+    }
+
+    #[test]
+    fn scene_reading_answers_from_the_sheet_and_the_scene() {
+        let state = serde_json::json!({
+            "players": [{ "id": "boren", "character": "Борен", "inventory": [{ "name": "Верёвка", "quantity": 1 }], "currency": { "gold": 12 } }],
+            "scene": { "location": "Штормберг", "mood": "ветер с моря", "map": { "props": [] } },
+            "messages": [],
+        });
+        let belongings = SceneReading::of(&state, "boren", "Что у меня с собой?", 3);
+        assert_eq!(belongings.belongings().as_deref(), Some("Борен проверяет поклажу. В кошеле: 12 зм. С собой: верёвка."));
+        // Заявка без цели: свои вещи старше описания места и жеста.
+        assert_eq!(belongings.no_goal(), belongings.belongings());
+        assert!(belongings.place().is_none());
+        let place = SceneReading::of(&state, "boren", "Осматриваюсь", 3);
+        assert!(place.belongings().is_none());
+        assert!(place.place().is_some_and(|text| text.starts_with("Штормберг: ветер с моря.")), "{:?}", place.place());
+        assert_eq!(place.no_goal(), place.place());
+        let gesture = SceneReading::of(&state, "boren", "Сажусь у огня и жду", 3);
+        assert!(gesture.belongings().is_none() && gesture.place().is_none());
+        assert!(gesture.no_goal().is_some_and(|text| text.contains("«Сажусь у огня и жду»")), "{:?}", gesture.no_goal());
+        // Ни людей, ни вещей на виду — назвать нечего, остаётся прежний ответ.
+        assert!(gesture.unclear().is_none());
+        // Без сценария «искать больше нечего» не отвечают: заявку решает бросок.
+        assert!(read_nothing_left(&place, &serde_json::json!({ "skill": "perception" }), "Борен", true).is_none());
     }
 
     #[test]

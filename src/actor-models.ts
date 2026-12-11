@@ -13,7 +13,6 @@ import {
   DoubleSide,
   Float32BufferAttribute,
   Group,
-  IcosahedronGeometry,
   LoopOnce,
   LoopRepeat,
   Material,
@@ -509,6 +508,11 @@ export function resolveModelProfile(input: ActorModelInput, manifest: ActorModel
   }
   const astohanHero = astohanHeroFigureEntry(actor, catalog.models)
   if (astohanHero) return astohanHero
+  // «Оживлённый доспех» — пустые латы: закрытый рыцарь, а не воин с открытым лицом.
+  if (actor.kind !== 'hero' && /(?:^|-)(?:оживл\p{L}*-доспех\p{L}*|animated-armou?r)(?:-|$)/u.test(slug(actor.label))) {
+    const armour = catalog.models.find((entry) => entry.key === 'kaykit-knight')
+    if (armour) return armour
+  }
   // Дальше — только автоподбор: записи с auto=false открываются лишь по ключу.
   const automatic = catalog.models.filter((entry) => entry.auto !== false)
   const visibleProfile = visibleActorProfile(actor)
@@ -562,14 +566,6 @@ export function availableActorModels(manifest: ActorModelManifest = DEFAULT_ACTO
     archetypes: [...(entry.archetypes ?? [])],
   }))
 }
-
-/** Удобное имя для UI-кода, где записи каталога называются options. */
-export function actorModelOptions(manifest: ActorModelManifest = DEFAULT_ACTOR_MODEL_MANIFEST): Array<{ id: string; label: string }> {
-  return availableActorModels(manifest).map((choice) => ({ id: choice.key, label: choice.label }))
-}
-
-/** Совместимое имя для загрузчика, используемого боевой доской. */
-export const loadActorModelCatalog = loadActorModelManifest
 
 export async function loadActorModelManifest(options: Pick<ActorModelOptions, 'manifestUrl' | 'fetcher' | 'signal' | 'timeoutMs' | 'maxManifestBytes'> = {}): Promise<ActorModelManifest> {
   const url = safeManifestUrl(options.manifestUrl ?? DEFAULT_MANIFEST_URL)
@@ -668,14 +664,6 @@ function sphere(parent: Object3D, name: string, radius: number, surface: Materia
 function smoothSphere(parent: Object3D, name: string, radius: number, surface: Material, position: [number, number, number], scale?: [number, number, number]) {
   const result = mesh(parent, new SphereGeometry(radius, 18, 12), surface, name, position)
   if (scale) result.scale.set(...scale)
-  return result
-}
-
-function limb(parent: Object3D, name: string, from: Vector3, to: Vector3, radius: number, surface: Material): Mesh<CylinderGeometry, Material> {
-  const direction = new Vector3().subVectors(to, from)
-  const result = cylinder(parent, name, radius, radius * 1.08, direction.length(), surface, [0, 0, 0], undefined, 8)
-  result.position.copy(from).add(to).multiplyScalar(.5)
-  result.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), direction.normalize())
   return result
 }
 

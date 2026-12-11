@@ -100,9 +100,15 @@
 
 /* ---------------- тиснёная рамка с завитками по углам ---------------- */
 
-.settings-card, .admin-card, .party-hero-card, .party-summary-card, .party-invite-card,
-.world-map-inspector, .campaign-journal-page .journal-stats, .inventory-summary,
-.combat-lab-page fieldset, .combat-lab-observer-runbar {
+.settings-card,
+.admin-card,
+.party-hero-card,
+.party-summary-card,
+.party-invite-card,
+.world-map-inspector,
+.campaign-journal-page .journal-stats,
+.combat-lab-page fieldset,
+.combat-lab-observer-runbar {
   position: relative;
   border: 1px solid var(--rt-line);
   border-radius: 6px;
@@ -152,10 +158,17 @@
 
 /* ---------------- кнопки: кованые и золотые ---------------- */
 
-.party-button, .party-hero-actions button, .travel-button, .quest-abandon-button, .admin-save,
-.admin-card-head button, .inventory-toolbar button, .item-actions button, .character-actions-bar button,
-.combat-lab-page button:not(.board-cell):not(.combat-lab-modes button), .world-map-location-inspector .city-overview-open,
-.settings-card button:not(.setting-row):not(.ui-scale-value):not(.role-button):not(.audio-mix-switch), .world-map-tools button {
+.party-button,
+.party-hero-actions button,
+.travel-button,
+.quest-abandon-button,
+.admin-save,
+.admin-card-head button,
+.item-actions button,
+.combat-lab-page button:not(.board-cell):not(.combat-lab-modes button),
+.world-map-location-inspector .city-overview-open,
+.settings-card button:not(.setting-row):not(.ui-scale-value):not(.role-button):not(.audio-mix-switch),
+.world-map-tools button {
   border: 1px solid var(--rt-line);
   border-radius: 4px;
   background: linear-gradient(180deg, color-mix(in srgb, var(--raise) 80%, var(--acc) 20%), var(--panel));
@@ -166,9 +179,13 @@
   transition: transform .12s, box-shadow .18s, border-color .18s;
 }
 
-.party-button:hover:not(:disabled), .party-hero-actions button:hover:not(:disabled), .travel-button:hover:not(:disabled),
-.quest-abandon-button:hover:not(:disabled), .admin-save:hover, .admin-card-head button:hover, .inventory-toolbar button:hover,
-.item-actions button:hover:not(:disabled), .character-actions-bar button:hover:not(:disabled),
+.party-button:hover:not(:disabled),
+.party-hero-actions button:hover:not(:disabled),
+.travel-button:hover:not(:disabled),
+.quest-abandon-button:hover:not(:disabled),
+.admin-save:hover,
+.admin-card-head button:hover,
+.item-actions button:hover:not(:disabled),
 .combat-lab-page button:not(.board-cell):not(.combat-lab-modes button):hover:not(:disabled) {
   border-color: var(--rt-gold);
   background: linear-gradient(180deg, color-mix(in srgb, var(--raise) 72%, var(--acc) 28%), var(--panel));
@@ -194,15 +211,19 @@
 .combat-lab-page button:not(.board-cell):disabled { transform: none; box-shadow: none; }
 
 /* Поля ввода: тёмная чаша с внутренней тенью. */
-.admin-world input, .admin-world textarea, .inventory-toolbar input, .combat-lab-page :is(select, input[type=number], input[type=search]),
-.ui-scale-setting select, .inventory-recipient select, .item-use-target select, .item-charge-spend select {
+.admin-world input,
+.admin-world textarea,
+.combat-lab-page :is(select, input[type=number], input[type=search]),
+.ui-scale-setting select,
+.item-use-target select,
+.item-charge-spend select {
   border: 1px solid var(--rt-line-soft);
   border-radius: 4px;
   background: var(--rt-well);
   box-shadow: inset 0 2px 6px rgba(0, 0, 0, .6);
 }
 
-.admin-world input:focus, .admin-world textarea:focus, .inventory-toolbar input:focus, .ui-scale-setting select:focus {
+.admin-world input:focus, .admin-world textarea:focus, .ui-scale-setting select:focus {
   border-color: var(--rt-gold);
   box-shadow: inset 0 2px 6px rgba(0, 0, 0, .6), 0 0 0 3px color-mix(in srgb, var(--acc) 20%, transparent);
 }
@@ -351,28 +372,8 @@
 .route-chain i { color: var(--rt-gold); }
 .world-map-tools { border-color: #5a3e1a; background: rgba(205, 188, 145, .92); box-shadow: 0 4px 12px rgba(55, 34, 18, .4); }
 .world-map-legend { border-color: #5a3e1a; background: rgba(205, 188, 145, .92); }
-
-/* ---------------- вещи ---------------- */
-
-.inventory-card {
-  border: 1px solid var(--rt-line-soft);
-  border-radius: 4px;
-  background: linear-gradient(180deg, var(--rt-card-top), var(--rt-card-bottom));
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .6), inset 0 0 0 2px color-mix(in srgb, var(--acc2) 10%, transparent), 0 3px 6px rgba(0, 0, 0, .45);
-  transition: transform .18s cubic-bezier(.2, .8, .2, 1), box-shadow .18s, border-color .18s;
-}
-
-.inventory-card:hover {
-  transform: translateY(-3px);
-  border-color: var(--rt-gold);
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .6), inset 0 0 0 2px color-mix(in srgb, var(--acc2) 20%, transparent), 0 10px 22px rgba(0, 0, 0, .5), 0 0 16px color-mix(in srgb, var(--acc) 40%, transparent);
-}
-
-.inventory-card--equipped { border-color: var(--rt-gold); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .6), inset 0 0 0 2px color-mix(in srgb, var(--acc2) 25%, transparent), 0 0 0 1px color-mix(in srgb, var(--acc2) 30%, transparent), 0 3px 6px rgba(0, 0, 0, .45); }
 .inventory-categories button { font-family: var(--f-label); letter-spacing: .08em; }
 .inventory-categories button.active { border-bottom-color: var(--rt-gold); color: var(--rt-gold); }
-.inventory-toolbar button { width: auto; min-width: 34px; color: var(--rt-gold); }
-.character-actions-bar { border: 1px solid var(--rt-line-soft); border-radius: 4px; background: linear-gradient(180deg, var(--rt-card-top), var(--rt-card-bottom)); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .55); }
 
 /* ---------------- опции ---------------- */
 
@@ -406,7 +407,7 @@
 @keyframes rt-card-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
 @keyframes rt-ink-in { from { opacity: 0; filter: blur(4px); transform: translateY(6px); } to { opacity: 1; filter: none; transform: none; } }
 
-.settings-card, .admin-card, .party-hero-card, .party-summary-card, .party-invite-card, .inventory-card, .world-map-inspector {
+.settings-card, .admin-card, .party-hero-card, .party-summary-card, .party-invite-card, .world-map-inspector {
   animation: rt-card-in .4s cubic-bezier(.2, .8, .2, 1) both;
 }
 
@@ -420,9 +421,16 @@
 :is(.settings-card, .admin-card, .party-hero-card, .party-summary-card, .inventory-card, .quest-card, .journal-entry):nth-child(n + 5) { animation-delay: .24s; }
 
 @media (prefers-reduced-motion: reduce) {
-  .settings-card, .admin-card, .party-hero-card, .party-summary-card, .party-invite-card, .inventory-card, .world-map-inspector,
-  .campaign-journal-page .quest-card, .campaign-journal-page .journal-entry, .campaign-journal-page .combat-journal-entry { animation: none; }
-  .party-hero-card:hover, .inventory-card:hover, .campaign-journal-page .quest-card:hover { transform: none; }
+  .settings-card,
+  .admin-card,
+  .party-hero-card,
+  .party-summary-card,
+  .party-invite-card,
+  .world-map-inspector,
+  .campaign-journal-page .quest-card,
+  .campaign-journal-page .journal-entry,
+  .campaign-journal-page .combat-journal-entry { animation: none; }
+  .party-hero-card:hover, .campaign-journal-page .quest-card:hover { transform: none; }
 }
 
 /* Светлая палитра «Пергамент»: золото темнее фона, поэтому тиснение и блики

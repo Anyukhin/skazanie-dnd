@@ -1,5 +1,5 @@
 import type {
-  TacticalCell, TacticalDoorState, TacticalEdge, TacticalEdgeKind, TacticalMap, TacticalMaterial,
+  TacticalCell, TacticalDoorState, TacticalEdge, TacticalMap, TacticalMaterial,
   TacticalProp, TacticalSurface, TacticalZone,
 } from './types'
 import { areaCells, type AreaGeometryVersion, type AreaPoint, type AreaShape } from './area-geometry'

@@ -7,6 +7,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
+import { contractConcurrency } from './concurrency.mjs'
 import { REPO_ROOT, rustServerBinary } from './http.mjs'
 
 /**
@@ -40,7 +41,9 @@ function main() {
   }
   // Без бинаря — явный отказ до запуска, а не десятки одинаковых падений.
   rustServerBinary()
-  const result = spawnSync(process.execPath, ['--test', '--test-concurrency=2', ...files], {
+  // Потоков — от числа ядер (SKAZANIE_CONTRACT_CONCURRENCY переопределяет):
+  // каждый файл поднимает свой сервер на своём порту и временном хранилище.
+  const result = spawnSync(process.execPath, ['--test', `--test-concurrency=${contractConcurrency()}`, ...files], {
     cwd: REPO_ROOT,
     env: { ...process.env, SKAZANIE_SERVER_IMPL: impl },
     stdio: 'inherit',

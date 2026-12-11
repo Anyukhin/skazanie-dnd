@@ -170,7 +170,6 @@ export function loadSharedModelBuffer(url: string, options: SharedModelBufferOpt
   if (options.signal?.aborted) return Promise.reject(modelAbortReason(options.signal))
   const key = modelBufferKey(url, fetcher)
   const maxBytes = Number.isFinite(options.maxBytes) ? Math.max(0, options.maxBytes) : 0
-  const timeoutMs = Number.isFinite(options.timeoutMs) ? Math.max(1, options.timeoutMs) : 30_000
   const cached = modelBufferCache.get(key)
   if (cached && cached.bytes <= maxBytes) {
     try { validateGlbContainer(cached.buffer, MODEL_BUFFER_CACHE_BUDGET) } catch (error) {

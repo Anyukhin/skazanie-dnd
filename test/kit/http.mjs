@@ -352,14 +352,30 @@ export async function startTestServer(t, {
       throw new Error('Кости и сбои работают только во временном хранилище skazanie-* набора (storagePrefix)')
     }
     const launchEnv = { ...current.env, ...hooks }
-    const port = await freePort()
-    const baseUrl = `http://127.0.0.1:${port}`
-    const spawned = spawnRust([], { port, storageDir: storage, setupToken, env: launchEnv })
-    spawned.stdout?.on('data', append)
-    spawned.stderr?.on('data', append)
-    child = spawned
-    Object.assign(server, { baseUrl, port, child: spawned })
-    await waitForHealth(baseUrl, spawned, healthTimeoutMs, () => log)
+    // `freePort` отпускает порт до того, как его займёт сервер: в параллельном
+    // прогоне порт может успеть взять сосед. Тогда сервер честно выходит с
+    // «Не удалось занять» — и запуск повторяется на другом порту. Готовность
+    // считается только после строки самого процесса с его адресом: ответ
+    // `/api/health` мог бы прийти от чужого сервера на том же порту.
+    for (let attempt = 1; ; attempt += 1) {
+      const port = await freePort()
+      const baseUrl = `http://127.0.0.1:${port}`
+      const spawned = spawnRust([], { port, storageDir: storage, setupToken, env: launchEnv })
+      let own = ''
+      const collect = (/** @type {unknown} */ chunk) => {
+        append(chunk)
+        if (own.length < OUTPUT_LIMIT) own += String(chunk)
+      }
+      spawned.stdout?.on('data', collect)
+      spawned.stderr?.on('data', collect)
+      child = spawned
+      Object.assign(server, { baseUrl, port, child: spawned })
+      const ready = await waitForHealth(baseUrl, spawned, healthTimeoutMs, () => log, {
+        announced: () => own.includes(`: ${baseUrl} `),
+        portTaken: () => attempt < PORT_ATTEMPTS && own.includes(` 127.0.0.1:${port}: `),
+      })
+      if (ready) return
+    }
   }
 
   t.after(async () => {
@@ -372,6 +388,14 @@ export async function startTestServer(t, {
   await launch()
   return server
 }
+
+/**
+ * Сколько раз набор берёт новый порт, если прежний перехватили. Строки сервера
+ * (`sk-server/src/main.rs`): «Сервер: http://127.0.0.1:порт · …» и «Не удалось
+ * занять 127.0.0.1:порт: …»; ищется их часть в ASCII — кириллицу кусок потока
+ * может разрезать посередине символа.
+ */
+const PORT_ATTEMPTS = 4
 
 /** Срок штатного завершения сервера по SIGTERM. */
 export const STOP_TIMEOUT_MS = 5_000
@@ -405,18 +429,24 @@ export async function stopChild(child, { timeoutMs = STOP_TIMEOUT_MS, strict = t
  * @param {import('node:child_process').ChildProcess} child
  * @param {number} timeoutMs
  * @param {() => string} output
+ * @param {{ announced: () => boolean, portTaken: () => boolean }} own сервер
+ *   сам назвал свой адрес; сервер вышел, потому что порт уже занят
+ * @returns {Promise<boolean>} `false` — порт перехвачен, запуск надо повторить
  */
-async function waitForHealth(baseUrl, child, timeoutMs, output) {
+async function waitForHealth(baseUrl, child, timeoutMs, output, { announced, portTaken }) {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
     if (child.exitCode != null || child.signalCode != null) {
+      if (portTaken()) return false
       throw new Error(`Тестовый сервер завершился до health: exit=${child.exitCode}, signal=${child.signalCode}\n${output().slice(-4_000)}`)
     }
-    try {
-      const response = await fetch(`${baseUrl}/api/health`, { signal: AbortSignal.timeout(2_000) })
-      await response.arrayBuffer()
-      if (response.ok) return
-    } catch { /* слушатель ещё поднимается */ }
+    if (announced()) {
+      try {
+        const response = await fetch(`${baseUrl}/api/health`, { signal: AbortSignal.timeout(2_000) })
+        await response.arrayBuffer()
+        if (response.ok) return true
+      } catch { /* слушатель ещё поднимается */ }
+    }
     await new Promise((resolveDelay) => setTimeout(resolveDelay, 50))
   }
   await stopChild(child, { strict: false })

@@ -22,7 +22,6 @@ import {
   MessageSquare,
   ScrollText,
   Send,
-  Shield,
   Sparkles,
   Swords,
   X,
@@ -47,7 +46,6 @@ import {
   Mail,
   MailOpen,
   MailX,
-  HandHeart,
   Feather,
   PanelRightClose,
   ChevronsRight,
@@ -81,7 +79,6 @@ import {
   toggleCombatSpellTargetIds,
 } from './types'
 import {
-  HARMFUL_SPELL_KINDS,
   HeroFaceInitials,
   battleEventText,
   combatState,
@@ -1217,9 +1214,6 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
   const selectedSpellSlotLevel = spellSlotLevelChoice != null && (explicitSpellSource || availableSpellSlotLevels.includes(spellSlotLevelChoice))
     ? spellSlotLevelChoice
     : availableSpellSlotLevels[0] ?? null
-  const selectedSpellPool = selectedSpellSlotLevel
-    ? activeResources[`spell_slots_${selectedSpellSlotLevel}`]
-    : selectedSpellSlotAvailability.resource ? activeResources[selectedSpellSlotAvailability.resource] : undefined
   const spellSlotReady = selectedSpellSlotAvailability.ready && (!explicitSpellSource || selectedSpellSlotLevel == null || availableSpellSlotLevels.includes(selectedSpellSlotLevel))
   const selectedSpellCastLevel = selectedSpell && selectedSpell.level > 0
     ? selectedSpellSlotAvailability.fixedLevel ?? selectedSpellSlotLevel ?? (Number.isSafeInteger(Number(selectedSpell.slotLevel)) && Number(selectedSpell.slotLevel) >= selectedSpell.level ? Number(selectedSpell.slotLevel) : selectedSpell.level)
@@ -1700,7 +1694,6 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
   }
   /* Выбор надо уметь снять. Вне боя плитка базовой атаки закрыта, и без этой
      кнопки подтверждение висело бы до следующего выбранного заклинания. */
-  const cancelSelfCast = () => setCombatMode('weapon')
   const aliveEnemies = (state.enemies ?? []).filter((enemy) => enemy.alive && !(state.mechanics?.conditions?.[enemy.id] ?? []).some((condition) => condition.id === 'unconscious'))
   const opportunityThreats = combatActive && active && !activeConditionIds.has('disengaged') && !activeConditionIds.has('invisible')
     ? aliveEnemies.filter((enemy) => {
@@ -2355,6 +2348,28 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
     const outcome = await onDialogueOption(dossierSceneNpc.id, optionId)
     if (outcome.ok && ends) setNpcDossier(null)
   }
+  /* Реплики пронумерованы, как в BG3: цифра 1–9 выбирает реплику. Пока игрок
+     печатает свои слова, цифры принадлежат полю ввода. */
+  const chooseNpcDialogueByDigit = useEffectEvent((index: number) => {
+    const option = dossierDialogue?.options[index]
+    if (!option || !dossierCanTalk || tacticalBusy) return false
+    void chooseNpcDialogueOption(option.id, option.ends)
+    return true
+  })
+  const npcDialogueDigitsActive = Boolean(dossierDialogue && npcDossier && npcDossier.mode !== 'transfer')
+  useEffect(() => {
+    if (!npcDialogueDigitsActive) return
+    const onKey = (event: KeyboardEvent) => {
+      const match = /^Digit([1-9])$/.exec(event.code)
+      if (!match || event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
+      const focused = document.activeElement
+      if (focused instanceof HTMLTextAreaElement || focused instanceof HTMLSelectElement || (focused instanceof HTMLElement && focused.isContentEditable)) return
+      if (focused instanceof HTMLInputElement && focused.value !== '') return
+      if (chooseNpcDialogueByDigit(Number(match[1]) - 1)) event.preventDefault()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [npcDialogueDigitsActive])
 
   const submitNpcGift = async (event: React.FormEvent) => {
     event.preventDefault()
@@ -3065,7 +3080,14 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
               const tokenBox = event.currentTarget.getBoundingClientRect()
               const stageBox = event.currentTarget.closest('.map-stage')?.getBoundingClientRect() ?? { top: 0, bottom: window.innerHeight, left: 0, right: window.innerWidth }
               const below = stageBox.bottom - tokenBox.bottom
-              const above = tokenBox.top - stageBox.top
+              // Верх поля занят шапкой сцены или лентой инициативы: меню,
+              // раскрытое вверх, уходило под них. Свободное место считаем от
+              // нижнего края той накладки, что висит над жетоном.
+              const overlayBottom = [...document.querySelectorAll('.status-bar .scene-header, .status-bar .initiative-ribbon')]
+                .map((overlay) => overlay.getBoundingClientRect())
+                .filter((box) => box.width > 0 && box.right > tokenBox.left - 110 && box.left < tokenBox.right + 110)
+                .reduce((edge, box) => Math.max(edge, box.bottom), stageBox.top)
+              const above = tokenBox.top - overlayBottom
               setNpcMenuPlacement({
                 vertical: below < 380 && above > below ? 'up' : 'down',
                 horizontal: stageBox.right - tokenBox.right < 160 ? 'toleft' : tokenBox.left - stageBox.left < 160 ? 'toright' : 'center',
@@ -3875,13 +3897,14 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
             </section>
             <section className="npc-conversation-history">
               <header><MessageSquare size={14} /><strong>Прошлые разговоры</strong><small>{dossierConversations.length}</small></header>
-              {dossierConversations.length > 0
-                ? dossierConversations.map((conversation) => <article key={conversation.id}>
+              {/* Последний ответ уже стоит над репликами — в истории его не повторяем. */}
+              {dossierConversations.length > (dossierDialogue ? 1 : 0)
+                ? dossierConversations.slice(dossierDialogue ? 1 : 0).map((conversation) => <article key={conversation.id}>
                     <small>{NPC_CONVERSATION_STANCE_LABELS[conversation.stance]}</small>
                     <p><b>Вы:</b> {conversation.player_message}</p>
                     <p><b>{dossierSceneNpc.name}:</b> {conversation.npc_reply}</p>
                   </article>)
-                : <em>Записанных разговоров пока нет.</em>}
+                : <em>{dossierConversations.length > 0 ? 'Последний ответ — ниже, над репликами.' : 'Записанных разговоров пока нет.'}</em>}
             </section>
             <section className="npc-open-promises">
               <header><ScrollText size={14} /><strong>Открытые обещания</strong><small>{dossierPromises.length}</small></header>
@@ -3954,7 +3977,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
                       value={npcDialogueText}
                       onChange={(event) => setNpcDialogueText(event.target.value)}
                       disabled={!dossierCanTalk}
-                      placeholder={dossierWaiting ? 'Ожидаем ответ собеседника…' : dossierCanTalk ? `Сказать ${dossierSceneNpc.name}…` : combatActive ? 'Разговор недоступен во время боя' : dossierProposalPending ? 'Сначала ответьте на проверку ведущего' : 'Собеседник сейчас недоступен'}
+                      placeholder={dossierWaiting ? 'Ожидаем ответ собеседника…' : dossierCanTalk ? (dossierDialogue ? 'Свои слова — или цифра реплики…' : 'Сказать своими словами…') : combatActive ? 'Разговор недоступен во время боя' : dossierProposalPending ? 'Сначала ответьте на проверку ведущего' : 'Собеседник сейчас недоступен'}
                       aria-label={`Реплика для ${dossierSceneNpc.name}`}
                     />
                     <button type="submit" disabled={!dossierCanTalk || !npcDialogueText.trim()}><Send size={15} />Сказать</button>
@@ -4644,7 +4667,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
           </div>}
           {railClassPoolRows.length > 0 && <div className="hero-cluster-resources" role="group" aria-label="Классовые запасы">
             {railClassPoolRows.map((row) => <span key={row.keys.join('+')}
-              className={`hero-resource class-pool ${row.current > 0 ? 'ready' : 'spent'}`}
+              className={`hero-resource class-pool ${row.current > 0 ? 'ready' : 'spent'}${heroResourceShortLabel(row.keys[0], spellNameById).length > 14 ? ' long-label' : ''}`}
               title={heroResourceTitle(row.keys, row.current, row.max, spellNameById)} aria-label={heroResourceTitle(row.keys, row.current, row.max, spellNameById)}
             ><em>{heroResourceShortLabel(row.keys[0], spellNameById)}</em>{row.max <= 6
               ? <i aria-hidden="true">{Array.from({length:row.max}, (_,index) => <u key={index} className={index < row.current ? '' : 'spent'} />)}</i>

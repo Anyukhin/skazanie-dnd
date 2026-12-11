@@ -4042,7 +4042,7 @@
       "status": 201,
       "body_norm": {
         "version": 1,
-        "state": "<sha256:7ccd47015980d2bb783dbe81047f14fdf3514082b6e549e07259f649761d9143:185762>",
+        "state": "<sha256:3e21f0881aac48f4cc2dce52aa93be91d61d1b6d3c6aead1bb538548eb28aa74:189008>",
         "updatedAt": "<time>",
         "user": {
           "id": "<uuid>",

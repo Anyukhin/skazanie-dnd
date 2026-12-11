@@ -218,39 +218,69 @@ impl Tally {
     }
 }
 
-fn parallel<F>(items: &[Value], check: F) -> Tally
+/// Случаи независимы (у каждого свой журнал, кости и роли): потоки берут их
+/// по одному — длинные прогоны лежат в эталоне рядом, и делёж кусками оставлял
+/// один поток дорабатывать в одиночку. Итоги складываются в порядке случаев,
+/// поэтому сообщение о расхождениях не зависит от числа потоков.
+/// `O1_THREADS` задаёт число потоков (1 — обход по очереди).
+///
+/// Исключение из независимости — случаи одной кампании: завершение встречи
+/// держит замок на процесс по ключу «кампания + встреча»
+/// (`COMPLETION_LOCKS`), и второй вызов наследует отказ первого. Поэтому
+/// случаи с одним ключом `lane` идут в одном потоке по очереди; пустой ключ —
+/// случай сам по себе.
+fn parallel<F>(items: &[Value], lane: impl Fn(&Value) -> String, check: F) -> Tally
 where
     F: Fn(usize, &Value, &mut Tally) + Sync,
 {
-    let threads = std::thread::available_parallelism().map_or(4, |count| count.get()).clamp(1, 4);
-    let chunk = items.len().div_ceil(threads).max(1);
-    let mut tally = Tally::default();
-    std::thread::scope(|scope| {
-        let workers: Vec<_> = items
-            .chunks(chunk)
-            .enumerate()
-            .map(|(part, slice)| {
-                let check = &check;
+    let mut lanes: Vec<Vec<usize>> = Vec::new();
+    let mut lane_of: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for (index, item) in items.iter().enumerate() {
+        let key = lane(item);
+        if key.is_empty() {
+            lanes.push(vec![index]);
+        } else if let Some(&known) = lane_of.get(&key) {
+            lanes[known].push(index);
+        } else {
+            lane_of.insert(key, lanes.len());
+            lanes.push(vec![index]);
+        }
+    }
+    // Длинные дорожки — первыми: иначе самая длинная останется дорабатывать одна.
+    lanes.sort_by_key(|lane| std::cmp::Reverse(lane.len()));
+    let lanes = &lanes;
+    let threads = std::env::var("O1_THREADS").ok().and_then(|value| value.parse::<usize>().ok()).unwrap_or_else(|| std::thread::available_parallelism().map_or(4, |count| count.get())).clamp(1, 16);
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let mut parts: Vec<(usize, Tally)> = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..threads.min(lanes.len().max(1)))
+            .map(|_| {
                 std::thread::Builder::new()
                     .stack_size(64 << 20)
-                    .spawn_scoped(scope, move || {
-                        let mut local = Tally::default();
-                        for (offset, item) in slice.iter().enumerate() {
-                            check(part * chunk + offset, item, &mut local);
+                    .spawn_scoped(scope, || {
+                        let mut local = Vec::new();
+                        loop {
+                            let Some(lane) = lanes.get(next.fetch_add(1, Ordering::Relaxed)) else { break };
+                            for &index in lane {
+                                let mut tally = Tally::default();
+                                check(index, &items[index], &mut tally);
+                                local.push((index, tally));
+                            }
                         }
                         local
                     })
                     .expect("поток сверки")
             })
             .collect();
-        for worker in workers {
-            let local = worker.join().expect("поток сверки");
-            tally.total += local.total;
-            tally.same += local.same;
-            tally.js_faults.extend(local.js_faults);
-            tally.failures.extend(local.failures);
-        }
+        workers.into_iter().flat_map(|worker| worker.join().expect("поток сверки")).collect()
     });
+    parts.sort_by_key(|(index, _)| *index);
+    let mut tally = Tally::default();
+    for (_, local) in parts {
+        tally.total += local.total;
+        tally.same += local.same;
+        tally.js_faults.extend(local.js_faults);
+        tally.failures.extend(local.failures);
+    }
     tally
 }
 
@@ -645,7 +675,7 @@ impl Verdict {
 #[test]
 fn orchestrator_runs_match() {
     let only = std::env::var("O1_ONLY_RUN").ok().and_then(|value| value.parse::<usize>().ok());
-    let tally = parallel(&FIXTURE.runs, |index, case, tally| {
+    let tally = parallel(&FIXTURE.runs, |case| js::s(case.get("campaign")), |index, case, tally| {
         if only.is_some_and(|only| only != index) {
             return;
         }

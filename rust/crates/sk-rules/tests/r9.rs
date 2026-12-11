@@ -20,6 +20,9 @@ use sk_rules::outcome::Outcome;
 use sk_rules::pause::Halt;
 use sk_rules::resolve::api;
 
+#[path = "common/par.rs"]
+mod par;
+
 const FIXTURE: &[u8] = include_bytes!("../fixtures/r9.json.gz");
 static DATA: LazyLock<Value> = LazyLock::new(|| {
     let mut text = String::new();
@@ -117,7 +120,14 @@ fn cast_spell_matches_js() {
     let mut equal = 0;
     let mut unported: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
     let mut refused_in_stub = 0;
-    for (index, case) in cases.iter().enumerate() {
+    enum Checked {
+        Unported(String),
+        Equal,
+        RefusedInStub,
+        Failure(String),
+    }
+    // Пропущенные блоки копятся в памяти потока: случай целиком идёт в одном потоке.
+    let checked = par::par_map(cases, |index, case| {
         let s = case["s"].as_u64().expect("состояние") as usize;
         let raw = patched(&DATA["states"][s], case.get("p"));
         let input = deep(&case["input"]);
@@ -129,22 +139,28 @@ fn cast_spell_matches_js() {
         let skipped = api::take_skipped_blocks();
         if let Err(halt) = &result {
             if halt.is_unported() {
-                let name = match halt {
+                return Checked::Unported(match halt {
                     Halt::Rule(error) => error.message.clone(),
                     _ => String::new(),
-                };
-                *unported.entry(name).or_default() += 1;
-                continue;
+                });
             }
         }
         let actual = outcome(&result);
         let expected = expected_outcome(&case["o"]);
         if js::stringify(&actual) == js::stringify(&expected) {
-            equal += 1;
+            Checked::Equal
         } else if !skipped.is_empty() && expected.get("err").is_some() {
-            refused_in_stub += 1;
+            Checked::RefusedInStub
         } else {
-            failures.push(format!("#{index} {} {} s={s}: Rust {} ожидалось {}", input["command_type"], input["spell_id"], js::stringify(&actual).chars().take(400).collect::<String>(), js::stringify(&expected).chars().take(400).collect::<String>()));
+            Checked::Failure(format!("#{index} {} {} s={s}: Rust {} ожидалось {}", input["command_type"], input["spell_id"], js::stringify(&actual).chars().take(400).collect::<String>(), js::stringify(&expected).chars().take(400).collect::<String>()))
+        }
+    });
+    for entry in checked {
+        match entry {
+            Checked::Unported(name) => *unported.entry(name).or_default() += 1,
+            Checked::Equal => equal += 1,
+            Checked::RefusedInStub => refused_in_stub += 1,
+            Checked::Failure(failure) => failures.push(failure),
         }
     }
     eprintln!("r9: совпало {equal} из {}, заглушки других задач {unported:?}, отказ JS в пропущенном блоке {refused_in_stub}", cases.len());

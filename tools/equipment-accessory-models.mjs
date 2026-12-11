@@ -471,8 +471,6 @@ export function createAccessoryModel(key, variant = 'default') {
   return model
 }
 
-export const createEquipmentAccessoryModel = createAccessoryModel
-
 /** Возвращает базовый ключ и материальный вариант для каталожной записи. */
 export function accessoryModelForCatalogId(catalogIdValue) {
   const entry = ACCESSORY_MODELS.find((item) => item.catalogIds.includes(catalogIdValue))

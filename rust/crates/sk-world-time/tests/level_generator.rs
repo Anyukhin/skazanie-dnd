@@ -73,6 +73,9 @@ fn fixture_cases_match_js() {
     let cases = section("cases");
     assert!(cases.len() > 1_000, "эталон этажей неполон: {}", cases.len());
     let mut failures = Vec::new();
+    // Намеренная правка поведения: `SK_FIXTURE_DUMP=<файл>` сохраняет расхождения
+    // (метка, эталон, выход Rust) — по ним эталон правится данными.
+    let mut dump: Vec<String> = Vec::new();
     for case in cases {
         let label = case["label"].as_str().unwrap_or("?");
         let options = &case["options"];
@@ -96,11 +99,16 @@ fn fixture_cases_match_js() {
         let expected: serde_json::Map<String, Value> =
             SUMMARY_KEYS.iter().filter_map(|key| case.get(*key).map(|value| ((*key).to_string(), value.clone()))).collect();
         if actual != Value::Object(expected.clone()) {
+            dump.push(format!("{label}	{}	{}", js::stringify(&Value::Object(expected.clone())), js::stringify(&actual)));
             if failures.len() < 3 {
                 eprintln!("{label}\n  ожидалось: {}\n  получено:  {}", js::stringify(&Value::Object(expected)), js::stringify(&actual));
             }
             failures.push(label.to_string());
         }
+    }
+    if let Ok(path) = std::env::var("SK_FIXTURE_DUMP") {
+        let _ = std::fs::write(path, dump.join("
+"));
     }
     assert!(failures.is_empty(), "расхождения ({}): {:?}", failures.len(), &failures[..failures.len().min(20)]);
 }

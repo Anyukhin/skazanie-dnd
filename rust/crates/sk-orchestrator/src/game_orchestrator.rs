@@ -2285,50 +2285,20 @@ fn medical_examination_plan(plan: &Value, state: &Value, player_id: &str) -> Val
     with(plan, json!({ "proposed_commands": commands }))
 }
 
-/// Описание места из состояния сцены на вопрос о нём (`sk_agents::scene_answers`,
-/// Rust-only): только открытые игрокам предметы и те, кто в сцене.
-fn living_place_answer(state: &Value, command: &Value, message: &str) -> Option<String> {
-    use sk_agents::scene_answers::{look_around_answer, SceneAnswerContext};
-    let revealed = sk_agents::action_adjudicator::revealed_prop_predicate(state);
-    let mut sights: Vec<String> = Vec::new();
-    for prop in list(at(Some(state), &["scene", "map", "props"])).iter().filter(|prop| revealed.test(prop)) {
-        let label = js::s(prop.get("label"));
-        if !label.is_empty() && !sights.contains(&label) {
-            sights.push(label);
-        }
-    }
-    let actor_id = js::s(command.get("actor_id"));
-    let hero = list(state.get("players")).iter().find(|player| js::s(get(Some(player), "id")) == actor_id);
-    let context = SceneAnswerContext {
-        hero_name: trim_sentence_end(or(get(hero, "character"), get(hero, "name")), 80),
-        location: js::s(at(Some(state), &["scene", "location"])),
-        area: String::new(),
-        mood: js::s(at(Some(state), &["scene", "mood"])),
-        sights,
-        people: sk_rules::scene_view::speaker_names(state),
-        onward: String::new(),
-        recent: Vec::new(),
-        variant: message.chars().count(),
-    };
-    look_around_answer(message, &context)
-}
-
 /// Ответ «здесь больше нечего искать» на распознанную проверку осмотра в
 /// авторской кампании, когда записей сцены для её навыка не осталось (3.2).
-fn nothing_left_answer(state: &Value, command: &Value, message: &str) -> Option<String> {
-    if !is_str(command.get("command_type"), "MakeAbilityCheck") || js::truthy(at(Some(state), &["mechanics", "combat", "active"])) {
-        return None;
-    }
-    sk_scenario::campaign_scenario::campaign_scenario(state)?;
-    let skill = js::s(command.get("skill")).replace('_', "-");
-    let request = outcomes::record_request(message, &json!({ "skill": skill })).filter(|request| outcomes::nothing_left_applies(state, message, *request))?;
-    if has_unambiguous_authored_clue(state, &skill, message) || outcomes::scene_record_secret(state, &skill).is_some() {
+/// При живой речи сервера (`living`) вопрос о месте получает его описание.
+/// Само прочтение — общее с автономным оркестратором
+/// (`request_reading::read_nothing_left`).
+fn nothing_left_answer(state: &Value, command: &Value, message: &str, living: bool) -> Option<String> {
+    if !is_str(command.get("command_type"), "MakeAbilityCheck") {
         return None;
     }
     let actor_id = js::s(command.get("actor_id"));
     let hero = list(state.get("players")).iter().find(|player| js::s(get(Some(player), "id")) == actor_id);
     let name = trim_sentence_end(or(get(hero, "character"), get(hero, "name")), 80);
-    Some(outcomes::nothing_left_text(request, &name, &js::s(at(Some(state), &["scene", "location"]))))
+    let scene = request_reading::SceneReading::of(state, &actor_id, message, state.get("state_version").and_then(Value::as_i64).unwrap_or(0));
+    request_reading::read_nothing_left(&scene, &json!({ "skill": js::s(command.get("skill")).replace('_', "-") }), &name, living)
 }
 
 /// `freeActionEffectText(events, state)`: слова ведущего о подтверждённых последствиях.
@@ -5375,10 +5345,7 @@ impl GameOrchestrator {
         // Таблица исходов (план Асстохана, 3.2): осмотру в авторской кампании
         // нечего открыть — прямой ответ до броска, без коммита.
         if let (Some(command), None) = (&plan_check, &verified_roll) {
-            if let Some(answer) = nothing_left_answer(&authoritative_state, command, &message) {
-                // «Осматриваюсь. Что я вижу?» — вопрос о месте: при живой речи
-                // сервера место описывается, а не «больше нечего искать».
-                let answer = if self.living_voice { living_place_answer(&authoritative_state, command, &message).unwrap_or(answer) } else { answer };
+            if let Some(answer) = nothing_left_answer(&authoritative_state, command, &message, self.living_voice) {
                 return Ok(obj(vec![
                     ("narration", Some(str_value(answer))),
                     ("effects", Some(empty_effects())),

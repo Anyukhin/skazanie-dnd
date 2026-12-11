@@ -47,11 +47,6 @@ export function publicFigureStature(input: Pick<ActorModelInput, 'kind' | 'appea
   return undefined
 }
 
-export function astohanHeroWidthScale(input: NormalizedActorModelInput, entry: ActorModelManifestEntry): number {
-  if (input.kind !== 'hero' || input.modelKey === entry.key || !['warrior', 'mage', 'rogue'].includes(entry.profile)) return 1
-  return /(?:^|[^\p{L}])(?:дварф|dwarf)(?=$|[^\p{L}])/iu.test(input.species ?? '') ? 1.22 : 1
-}
-
 /** Возвращает запись только когда её публичный профиль совместим с внешностью. */
 export function astohanHeroFigureEntry(
   input: NormalizedActorModelInput | ActorModelInput,

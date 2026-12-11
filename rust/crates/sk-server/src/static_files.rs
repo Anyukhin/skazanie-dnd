@@ -225,8 +225,29 @@ pub fn serve(dist: &Path, raw_path: &str, headers: &HeaderMap) -> Response<Body>
                 return crate::error::ApiError::internal(failure.to_string()).into_response();
             }
         };
-        let mut response = Response::new(Body::from(bytes));
-        response.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static(mime(&file)));
+        // Текст клиента (скрипты, стили, страница) уходит сжатым: один раз на
+        // версию файла, дальше из памяти (`crate::compression`).
+        let kind = mime(&file);
+        let textual = crate::compression::compressible(kind) || file.extension().is_some_and(|ext| ext == "json");
+        let packed = (textual && bytes.len() as u64 >= crate::compression::MIN_BYTES && crate::compression::accepts_gzip(headers))
+            .then(|| crate::compression::cached_gzip(&file, metadata.len(), modified_ms, &bytes))
+            .flatten()
+            .filter(|packed| packed.len() < bytes.len());
+        let mut response = match packed {
+            Some(packed) => {
+                let mut response = Response::new(Body::from(packed));
+                crate::compression::mark_gzip(response.headers_mut());
+                response
+            }
+            None => {
+                let mut response = Response::new(Body::from(bytes));
+                if textual {
+                    response.headers_mut().insert(header::VARY, HeaderValue::from_static("Accept-Encoding"));
+                }
+                response
+            }
+        };
+        response.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static(kind));
         response
     };
     let out = response.headers_mut();

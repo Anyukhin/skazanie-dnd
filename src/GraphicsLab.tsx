@@ -6,7 +6,7 @@ import { campaignEnemySpecies } from './astohan-enemy-figures'
 import { ASTOHAN_HERO_FIGURES } from './astohan-hero-figures'
 import { COMBAT_EFFECTS_ATTACK_ENTRIES, COMBAT_EFFECTS_SPELL_ENTRIES, buildPreviewEvents, previewActors } from './CombatEffectsLab'
 import { DEFAULT_BOARD_PALETTE, TILE_CELLS, drawBoardEffects, drawTerrainTile, visibleTiles, type BoardEffectRenderer, type BoardScene } from './board-render'
-import { combatAnimationCuesFromEvents, combatAnimationUsesReducedMotion, type SpellAnimationCue } from './combat-animation'
+import { combatAnimationCuesFromEvents, combatAnimationUsesReducedMotion } from './combat-animation'
 import { createSpellEffectRenderer, isSpellAnimationCue, persistentSpellEffectsFromProjection, spellBurstCells } from './spell-effects'
 import { actorPresentationCenter, areaCellsForActor } from './tactical-ui'
 import TacticalBoard3D from './TacticalBoard3D'
@@ -25,7 +25,6 @@ const RESTING_POSES = new Set<ActorPose>(['death', 'unconscious', 'surrendered',
 const PHASES = {
   windup: ['Замах', .06], flight: ['Полёт', .32], impact: ['Удар', .72], aftermath: ['Остаток', .94],
 } as const
-type Phase = keyof typeof PHASES
 type Mode = 'figure' | 'spell' | 'attack'
 
 const NPCS = {
