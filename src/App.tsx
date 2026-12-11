@@ -28,6 +28,7 @@ import { ConditionMark, PartyQuestHud } from './dungeon-map-parts'
 import { useAuth } from './auth-client'
 import { AuthScreen } from './AuthScreen'
 import { CharacterEditor, InventoryView } from './InventoryViews'
+import { resetCustomImage, uploadCustomImage, type CustomImageTarget } from './custom-images'
 import { CharacterCreationWizard } from './CharacterCreationWizard'
 import { astohanPilotBuildCatalog, astohanPilotTargetLevel } from './astohan-pilot-builds'
 import { DiceTray } from './DiceTray'
@@ -731,7 +732,7 @@ function ReactionPrompt({ actorName, sourceName, window, clock, busy, beneficiar
   const boardFrame = useBoardFrame()
   return <div className="reaction-backdrop hud-react-layer" style={boardFrame ? { left: boardFrame.left, width: boardFrame.width, right: 'auto', bottom: boardFrame.bottom + 12 } : undefined}><section className="reaction-prompt" role="alertdialog" aria-label={savingThrowBonus ? 'Выбор бонуса спасброска' : 'Выбор реакции'}>
     {reactionClock && <CombatTurnClock clock={reactionClock} actorName={actorName} compact />}
-    <header><div><RefreshCw size={21} /><span><small>{savingThrowBonus ? 'БОНУС СПАСБРОСКА' : failedSave ? 'ПРОВАЛЕННЫЙ СПАСБРОСОК' : 'ПРЕРЫВАЮЩАЯ РЕАКЦИЯ'}</small><strong>{savingThrowBonus ? `${actorName}, добавить бонус?` : failedSave ? `${actorName}, использовать особенность?` : `${actorName}, реагировать?`}</strong></span></div><em>{savingThrowBonus ? 'Сопротивление' : failedSave ? 'Спасбросок' : elementalDamage ? elementalDamageLabel || 'Стихийный урон' : spellCast || magicMissile ? 'Заклинание' : opportunity ? 'Движение' : hit || protectiveAttack ? 'Попадание' : 'Промах'}</em></header>
+    <header><div><RefreshCw size={21} /><span><small>{savingThrowBonus ? 'БОНУС СПАСБРОСКА' : failedSave ? 'ПРОВАЛЕННЫЙ СПАСБРОСОК' : 'ПРЕРЫВАЮЩАЯ РЕАКЦИЯ'}</small><strong>{savingThrowBonus ? `${actorName}, добавить бонус?` : failedSave ? `${actorName}, использовать особенность?` : `${actorName}, реагировать?`}</strong></span></div><em>{savingThrowBonus ? 'Сопротивление' : failedSave ? 'Спасбросок' : elementalDamage ? elementalDamageLabel || 'Стихийный урон' : spellCast || magicMissile ? 'Заклинание' : opportunity ? 'Движение' : protection ? 'До броска' : cuttingWords ? 'Бросок атаки' : hit || protectiveAttack ? 'Попадание' : 'Промах'}</em></header>
     <p>{savingThrowBonus ? savingThrowBonusText : failedSave ? failedSaveText : elementalDamage ? `${actorName} может защититься от стихийного урона. Последствия будут определены после выбора реакции.` : magicMissile ? `${sourceName} направляет «Волшебную стрелу» на героя. Щит может полностью остановить её урон.` : protectiveAttack ? `${sourceName} попадает по герою. Можно защититься до применения урона.` : cuttingWords ? `${sourceName} бросает атаку по союзнику: ${window.trigger_roll?.total ?? '—'} против КД ${window.trigger_roll?.armor_class ?? '—'}. Острое словцо вычтет кость Вдохновения — удар может сорваться.` : protection ? `${sourceName} атакует союзника рядом с ${actorName}. «Оборона» щитом наложит помеху на бросок.` : spellCast ? `${sourceName} начинает накладывать «${window.pending_spell?.name ?? 'заклинание'}»${window.pending_spell?.slot_level ? ` ячейкой ${window.pending_spell.slot_level} уровня` : ''}.` : opportunity ? `${sourceName} покидает досягаемость героя.` : hit ? `${sourceName} попадает по герою${window.damage?.applied_amount ? ` и наносит ${window.damage.applied_amount} урона` : ''}.` : `${sourceName} промахивается в ближнем бою.`} {savingThrowBonus ? 'Выберите, использовать ли бонус сейчас.' : failedSave ? 'Выберите «Несгибаемый» или оставьте исходный провал.' : 'Выберите одну доступную реакцию или продолжите бой без неё.'}</p>
     {needsBeneficiary && <label className="reaction-beneficiary"><span>Преимущество получит</span><select value={beneficiaryId} disabled={busy} onChange={(event) => setBeneficiaryId(event.target.value)}>{beneficiaries.map((beneficiary) => <option key={beneficiary.id} value={beneficiary.id}>{beneficiary.name}</option>)}</select></label>}
     <div className="reaction-options">{window.action_options.map((option) => {
@@ -1112,6 +1113,20 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
   // Управлять админ может любым героем, но «своим» считается только
   // закреплённый за аккаунтом: на этом различии держится мастер создания.
   const ownedHeroIds = (currentMembership?.heroIds ?? account.heroIds ?? []).filter((id) => partyIdSet.has(id))
+  // Своя картинка (этап В5): портрет своего героя и картинка своей вещи;
+  // ведущему — любые. Решает сервер, здесь только скрываем лишние кнопки.
+  const customImagesWritable = lifecycleStatus === 'active'
+  const customImageControls = (target: CustomImageTarget) => {
+    if (!customImagesWritable || !(canManageLifecycle || ownedHeroIds.includes(target.heroId))) return null
+    const apply = async (result: Promise<{ state: GameState; version?: number }>) => {
+      const body = await result
+      gameSession.applyImageResponse(state.sessionCode, body)
+    }
+    return {
+      upload: (blob: Blob, key: string) => apply(uploadCustomImage(state.sessionCode, target, blob, key)),
+      reset: (key: string) => apply(resetCustomImage(state.sessionCode, target, key)),
+    }
+  }
   const [selectedHeroId, setSelectedHeroId] = useState(accessibleHeroIds[0])
   const activePlayer = partyPlayers.find((player) => player.id === selectedHeroId && accessibleHeroIds.includes(player.id)) ?? partyPlayers.find((player) => accessibleHeroIds.includes(player.id)) ?? partyPlayers[0] ?? state.players[0]
   const merchantContext = JSON.stringify([state.sessionCode, state.scene.location_id, state.scene.location, state.scene.level?.index, activePlayer?.id, view])
@@ -1985,6 +2000,7 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
           onTransfer={(itemId, recipientId, quantity) => transferItem(activePlayer.id, itemId, recipientId, quantity)}
           onAttune={(itemId, attuned) => attuneItem(activePlayer.id, itemId, attuned)}
           onActivate={(itemId, activated) => activateItem(activePlayer.id, itemId, activated)}
+          itemImageControls={(itemId) => customImageControls({ kind: 'item', heroId: activePlayer.id, itemId })}
         />}
         {view === 'settings' && <SettingsView audioPlaceLabel={audioPlaceLabel} onAudioSettingsChange={updateAudioSettings} onPreviewMusic={previewMusic} onPreviewEffects={previewEffects} health={aiHealth} campaignAi={campaignAi} currentRulesetId={state.ruleset_id} campaignAiBusy={campaignAiBusy} campaignAiError={campaignAiError} uiScale={uiScale} autoAttackRoll={autoAttackRoll} scenicBackdrop={scenicBackdrop} boardLighting={boardLighting} combatAnimations={combatAnimations} atmosphereSettings={atmosphereSettings} notificationPermission={notificationPermission} voiceMode={voiceMode} voiceSupported={voiceSupported} onVoiceModeChange={setVoiceMode} actionHintsEnabled={actionHintsEnabled} onActionHintsEnabledChange={setActionHintsEnabled} onCampaignAiChange={(patch) => { void updateCampaignAi(patch) }} onCampaignRulesetChange={(rulesetId) => { void updateCampaignRuleset(rulesetId) }} onCampaignHouseRuleChange={(houseRuleId, enabled) => { void updateCampaignHouseRule(houseRuleId, enabled) }} onUiScaleChange={setUiScale} onAutoAttackRollChange={setAutoAttackRoll} onScenicBackdropChange={setScenicBackdrop} onBoardLightingChange={setBoardLighting} onCombatAnimationsChange={setCombatAnimations} onRequestNotifications={() => { void requestTurnNotifications() }} />}
         {view === 'admin' && isAdmin && <AdminView account={account} state={state} onUpdateWorld={updateWorld} onAssembleEncounter={assembleEncounter} onAssembleMerchant={assembleMerchant} onMoveMerchant={moveMerchant} onSetMerchantAvailability={setMerchantAvailability} />}
@@ -2014,9 +2030,10 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
       />}
       <div className={`scene-overlay-layer ${view === 'room' ? 'beside-server-column' : ''}`}>
         {sceneNotice && <SceneTransitionBanner key={sceneNotice.key} notice={sceneNotice} onClose={closeSceneNotice} />}
-        {/* Плашка выбора звука — один раз, при первом входе в комнату
-            кампании; «Готово» запоминает выбор на этом устройстве. */}
-        {view === 'room' && !campaignsOpen && !creatingPlayerId && shouldShowAudioMixerIntro(atmosphereSettings) && <AudioMixerIntro
+        {/* Сначала разрешаем игровой выбор. «Готово» запоминает настройки
+            звука на устройстве, временное скрытие плашки их не меняет. */}
+        {!state.pendingCheck && !state.pendingAction && !state.agentInteraction && !reactionWindow && !checkDiceScene && !leavePickerOpen
+          && view === 'room' && !campaignsOpen && !creatingPlayerId && shouldShowAudioMixerIntro(atmosphereSettings) && <AudioMixerIntro
           settings={atmosphereSettings}
           placeLabel={audioPlaceLabel}
           onChange={updateAudioSettings}
@@ -2131,7 +2148,7 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
         onRollWealth={(classId) => gameSession.rollCharacterWealth(creatingPlayerId, classId)}
       />}
       {editingPlayerId && <CharacterEditor
-        key={`${editingPlayerId}:${editorInitialTab}:${editorRequestLevelUp ? 'levelup' : 'browse'}`}
+        key={`${state.sessionCode}:${editingPlayerId}:${editorInitialTab}:${editorRequestLevelUp ? 'levelup' : 'browse'}`}
         player={state.players.find((player) => player.id === editingPlayerId) ?? activePlayer}
         rulesetId={state.ruleset_id}
         targetLevel={state.character_start_level}
@@ -2147,6 +2164,7 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
           const player = state.players.find((candidate) => candidate.id === editingPlayerId)
           return player ? levelUpCharacter(player.id, player.level) : Promise.resolve({ ok: false, error: 'Герой не найден' })
         }}
+        portraitControls={customImageControls({ kind: 'hero', heroId: editingPlayerId }) ?? undefined}
       />}
       {reactionWindow && promptReactionWindow && canAnswerReaction && <ReactionPrompt actorName={String(reactionActorName)} sourceName={String(reactionSourceName)} window={promptReactionWindow} clock={state.turn_clock} busy={tacticalBusy} beneficiaries={reactionBeneficiaries} slotLevels={reactionSlotLevels} onChoose={(actionId, beneficiaryId, slotLevel) => useCombatAction(reactionWindow.actor_id, actionId, reactionWindow.source_actor_id, undefined, beneficiaryId, undefined, slotLevel)} onDecline={() => useCombatAction(reactionWindow.actor_id, 'decline-reaction')} />}
       {!campaignsOpen && showDeathScreen && <DeathScreen heroes={resolvableFallenHeroes} partyDefeated={partyDefeated} busy={tacticalBusy} error={tacticalError} onResolve={(heroId, resolution, replacementName) => {

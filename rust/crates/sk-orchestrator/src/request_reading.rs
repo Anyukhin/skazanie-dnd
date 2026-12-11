@@ -621,7 +621,19 @@ fn nothing_recalled(state: &Value, visible_state: &Value, player_id: &str, messa
     let viewer = serde_json::json!({ "playerId": player_id, "isPartyMember": true });
     let options = sk_agents::player_request_router::KnownLoreOptions { viewer: Some(viewer), actor_id: None };
     let known = sk_agents::player_request_router::party_known_lore(message, &known_state, &options);
+    // У поиска эпизодов есть порог. Видимое свидетельство можно найти и по одному слову.
+    // В этом случае не добавляем к факту ответ об отсутствии сведений.
+    let material = known.get("lore_material");
+    let facts = list(material.and_then(|m| m.get("known")));
+    if !facts.is_empty() {
+        return format!("{hero} вспоминает. {}", facts.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" "));
+    }
     let around = js::s(known.get("narration"));
+    if material.and_then(|m| m.get("unknown")).and_then(Value::as_bool) == Some(false)
+        && ["found", "heard"].iter().any(|key| !list(material.and_then(|m| m.get(*key))).is_empty())
+    {
+        return around;
+    }
     let around = around.strip_prefix("Пока ничего подтверждённого об этом не известно.").unwrap_or(&around).trim();
     let head = format!("{hero} перебирает в памяти: об этом вы пока ничего не знаете.");
     if around.is_empty() { head } else { format!("{head} {around}") }
@@ -674,6 +686,39 @@ pub fn named_over_role(intent: &Value, message: &str, visible_state: &Value) -> 
         [only] if candidates.contains(only) => Some(only.clone()),
         _ => None,
     }
+}
+
+/// Обращение к тому, кого рядом нет (6 декабря 2026): «Спрашиваю Ларса,
+/// устроит ли его…», «Ларс, а если вы дадите нам лодку?» — разговор, на
+/// который честный ответ «того, кого вы назвали, рядом нет» (или где он, если
+/// отряд его знает), а не переспрос о цели действия и не «кому это?».
+/// Поля намерения поверх разбора; `None` — заявка не такая. Разбор намерения
+/// этого не читает (`sk_story::intent_parser::absent_addressee`).
+pub fn absent_addressee_intent(input: &ReadingInput<'_>, intent: &Value) -> Option<Value> {
+    if input.structured || input.explicit_npc || input.authored_speech || input.original_combat() {
+        return None;
+    }
+    let kind = intent_kind(intent);
+    if !["improvised_action", "unknown", "explore", "social"].contains(&kind.as_str()) || js::truthy(intent.get("free_action_kind")) || js::is_true(intent.get("roleplay_speech")) {
+        return None;
+    }
+    let name = sk_story::intent_parser::absent_addressee(input.message, Some(input.visible_state))?;
+    let absent_ids = sk_rules::scene_view::named_absent_ids(&name, input.visible_state);
+    // Разбор мог взять названного знакомого целью («Ларс, …» при Ларсе в
+    // Митглайде); другая цель — заявка не к отсутствующему.
+    let targets = intent.get("targets").and_then(Value::as_array).cloned().unwrap_or_default();
+    if !targets.iter().all(|target| absent_ids.contains(&js::string(Some(target)))) {
+        return None;
+    }
+    let known = match absent_ids.as_slice() {
+        [id] => input.visible_state.get("social").and_then(|social| social.get("npcs")).and_then(Value::as_array).and_then(|npcs| npcs.iter().find(|npc| js::string(npc.get("id")) == *id)).cloned(),
+        _ => None,
+    };
+    let absent = match &known {
+        Some(npc) if js::truthy(npc.get("location")) => serde_json::json!({ "name": js::s(npc.get("name")), "reason": "elsewhere", "location": js::s(npc.get("location")) }),
+        _ => serde_json::json!({ "name": name, "reason": "not_here" }),
+    };
+    Some(serde_json::json!({ "intent": "social", "targets": [], "mentioned_entities": [], "missing_information": ["npc_id"], "requires_clarification": true, "absent_npc": absent }))
 }
 
 /// Чем кончилось прочтение обещания.

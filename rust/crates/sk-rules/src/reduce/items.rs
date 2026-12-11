@@ -226,6 +226,9 @@ pub(super) fn item_lifecycle_event(state: &mut Value, event: &Event) -> Reduced 
         .map_err(|error| module_error(error.code().map(str::to_string), error.message().to_string()))?;
     state["players"] = players;
     let payload = &event.payload;
+    if event.event_type == "ItemTransferred" {
+        crate::custom_images::transfer_item_image(state, event);
+    }
     if event.event_type == "ItemTransferred" && payload.get("recipient_kind").and_then(Value::as_str) == Some("npc") {
         state["npc_world"] = super::social::apply_npc_world(state, event);
     }

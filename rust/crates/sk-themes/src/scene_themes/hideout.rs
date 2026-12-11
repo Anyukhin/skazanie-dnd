@@ -560,7 +560,14 @@ pub(crate) fn shape_hideout(floor: &mut IndexSet<Cell>, width: i64, height: i64,
 
 fn put(map: &mut TacticalMap, id: &str, asset_id: &str, cells: &[Cell], rotation: i64, scale: f64) -> MapResult<bool> {
     let Some(asset) = asset_by_id(asset_id) else { return Ok(false) };
-    let blocking: HashSet<Cell> = map.props.iter().filter(|prop| prop.blocks_move && prop.mount.is_none()).flat_map(|prop| prop.footprint.iter().map(|point| (point.x, point.y))).collect();
+    // Клетку с чужим следом (костёр, бочка) не делить: следы предметов не пересекаются.
+    let solid = asset.base_footprint.w > 0.0;
+    let blocking: HashSet<Cell> = map
+        .props
+        .iter()
+        .filter(|prop| prop.mount.is_none() && (prop.blocks_move || solid))
+        .flat_map(|prop| prop.footprint.iter().map(|point| (point.x, point.y)))
+        .collect();
     if cells.iter().any(|&(x, y)| !tm::cell_passable(map, x, y) || blocking.contains(&(x, y))) {
         return Ok(false);
     }
@@ -676,9 +683,11 @@ fn furnish_store(map: &mut TacticalMap, rect: (i64, i64, i64, i64)) -> MapResult
     let Some(((ox, oy), opening)) = room_opening(map, rect) else { return Ok(()) };
     let (x0, y0, w, h) = rect;
     let gaps: HashSet<Cell> = opening.iter().copied().collect();
+    // Проход от проёма упирается в стеллажи у дальней стены.
+    let depth = if ox != 0 { w } else { h };
     let lane: HashSet<Cell> = opening
         .iter()
-        .flat_map(|&(x, y)| (0..w.max(h)).map(move |step| (x - ox * step, y - oy * step)))
+        .flat_map(|&(x, y)| (0..depth - 1).map(move |step| (x - ox * step, y - oy * step)))
         .collect();
     let mut wall_cells: Vec<Cell> = Vec::new();
     for y in y0..y0 + h {
@@ -689,6 +698,17 @@ fn furnish_store(map: &mut TacticalMap, rect: (i64, i64, i64, i64)) -> MapResult
             }
         }
     }
+    // Стеллажи вдоль дальней от проёма стены, остальное — ящики и бочки.
+    let far_wall = |&(x, y): &Cell| if ox != 0 { x == if ox > 0 { x0 } else { x0 + w - 1 } } else { y == if oy > 0 { y0 } else { y0 + h - 1 } };
+    let mut shelves: Vec<Cell> = wall_cells.iter().copied().filter(far_wall).collect();
+    shelves.sort();
+    let mut shelved: HashSet<Cell> = HashSet::new();
+    for (index, pair) in shelves.chunks(2).enumerate() {
+        if pair.len() == 2 && (pair[0].0 - pair[1].0).abs() + (pair[0].1 - pair[1].1).abs() == 1 && put(map, &format!("hideout-shelf-{index}"), "shelf_wall", pair, facing((-ox, -oy)), 1.0)? {
+            shelved.extend(pair.iter().copied());
+        }
+    }
+    wall_cells.retain(|cell| !shelved.contains(cell));
     // Дальние от проёма клетки первыми.
     wall_cells.sort_by_key(|&(x, y)| -((x - opening[0].0).abs() + (y - opening[0].1).abs()));
     let stock = ["crate", "barrel", "crate", "barrel", "sack", "crate", "barrel", "sack"];
@@ -781,14 +801,14 @@ fn light_trail(map: &mut TacticalMap) -> MapResult<()> {
     let mut ordered: Vec<(Cell, i64)> = distance.into_iter().collect();
     ordered.sort_by_key(|&((x, y), d)| (d, y, x));
     let mut index = 0;
-    // Огонь через каждые шесть клеток пути, чтобы в объёме ход не тонул во тьме.
-    for target in (5..far).step_by(6) {
+    // Огонь через каждые пять клеток пути: в образце огни идут цепочкой.
+    for target in (4..far).step_by(5) {
         if target + 3 > far {
             break;
         }
         // Ближайшая к отметке клетка у стены: факел на природной кромке рядом с тропой.
         for &((x, y), d) in &ordered {
-            if d < target || lit.iter().any(|cell| (cell.0 - x).abs() + (cell.1 - y).abs() < 5) {
+            if d < target || lit.iter().any(|cell| (cell.0 - x).abs() + (cell.1 - y).abs() < 4) {
                 continue;
             }
             let spot = AROUND.iter().map(|(dx, dy)| (x + dx, y + dy)).find(|&(sx, sy)| {
@@ -877,4 +897,200 @@ pub(crate) fn furnish_hideout(map: &mut TacticalMap) -> MapResult<bool> {
     let camp = map.props.len() > before;
     light_trail(map)?;
     Ok(camp)
+}
+
+// --- залы: запасы у стен, вагонетка, сталагмиты группами, огни --------------------
+
+/// Клетки природного пола у породы и сторона, где порода.
+fn rock_rim(map: &TacticalMap, zones: &[&str]) -> Vec<(Cell, Cell)> {
+    let mut rim = Vec::new();
+    for cell in tm::cells(map) {
+        if !cell.passable || cell.surface == "water" || cell.elevation != 0 || !zones.contains(&cell.zone) {
+            continue;
+        }
+        for (dx, dy) in SIDES {
+            if !tm::cell_passable(map, cell.x + dx, cell.y + dy) && tm::cell_at(map, cell.x + dx, cell.y + dy).is_none_or(|near| near.surface != "water") {
+                rim.push(((cell.x, cell.y), (dx, dy)));
+                break;
+            }
+        }
+    }
+    rim
+}
+
+/// Обжитые залы: штабеля ящиков, бочки и мешки с верёвками у стен, вагонетка
+/// на коротком рельсе, сталагмиты и осыпь группами у стен, жаровня у развилки
+/// тропы; в казарме — стойка с оружием и стол, на складе — стеллажи.
+pub(crate) fn dress_hideout_halls(map: &mut TacticalMap, seed: &str) -> MapResult<()> {
+    use super::dress::{facing, Dresser};
+    let mut random = random_for(&format!("cave-halls:{seed}"));
+    let mut dresser = Dresser::outdoors(map, "cave");
+    // Тропа с обочиной, вода с берегом и вход отряда остаются свободными.
+    let trail: Vec<Cell> = tm::cells(map).filter(|cell| cell.zone == TRAIL).map(|cell| (cell.x, cell.y)).collect();
+    let keep: Vec<Cell> = tm::cells(map)
+        .filter(|cell| cell.zone == POOL || trail.iter().any(|&(tx, ty)| (tx - cell.x).abs().max((ty - cell.y).abs()) <= 1))
+        .map(|cell| (cell.x, cell.y))
+        .collect();
+    dresser.reserve(keep);
+    let natural: Vec<String> = map.zones.iter().filter(|zone| zone.id.starts_with("zone-")).map(|zone| zone.id.clone()).collect();
+    let deep: Vec<&str> = natural.iter().skip(1).map(String::as_str).collect();
+    let all: Vec<&str> = natural.iter().map(String::as_str).collect();
+    let rim = rock_rim(map, &deep);
+    let order: Vec<usize> = super::shuffled(&(0..rim.len()).collect::<Vec<_>>(), &mut random);
+
+    // Запасы контрабандистов у стен: три-четыре вещи вдоль породы.
+    let stocks: [&[&str]; 3] = [&["crate", "crate", "barrel", "sack"], &["barrel", "barrel", "crate", "sack"], &["sack", "crate", "sack", "barrel"]];
+    let mut groups: Vec<Cell> = Vec::new();
+    for &index in &order {
+        if groups.len() >= 3 {
+            break;
+        }
+        let ((x, y), side) = rim[index];
+        if groups.iter().any(|&(gx, gy)| (gx - x).abs() + (gy - y).abs() < 7) {
+            continue;
+        }
+        let along = (side.1, side.0);
+        let line: Vec<Cell> = (0..4).map(|step| (x + along.0 * step, y + along.1 * step)).collect();
+        let hugging = line.iter().filter(|&&(lx, ly)| !tm::cell_passable(map, lx + side.0, ly + side.1)).count();
+        if hugging < 3 {
+            continue;
+        }
+        let stock = stocks[groups.len() % stocks.len()];
+        let mut placed = 0;
+        for (cell, asset) in line.iter().zip(stock.iter()) {
+            if !tm::cell_passable(map, cell.0 + side.0, cell.1 + side.1) && dresser.put(map, asset, *cell, facing(side), 0.9 + random() * 0.15, None)? {
+                placed += 1;
+            }
+        }
+        if placed >= 2 {
+            let front = (line[1].0 - side.0, line[1].1 - side.1);
+            dresser.scatter(map, "rope_coils", front, (0.5, 0.5), (random() * 4.0).floor() * 90.0, 0.9)?;
+            groups.push((x, y));
+        }
+    }
+
+    // Вагонетка на коротком рельсе вдоль стены: рельс на пять, четыре или три клетки.
+    'cart: for length in [5_i64, 4, 3] {
+    for &index in &order {
+        let ((x, y), side) = rim[index];
+        let along = (side.1, side.0);
+        let line: Vec<Cell> = (0..length).map(|step| (x + along.0 * step, y + along.1 * step)).collect();
+        let taken = Dresser::taken(map);
+        if groups.iter().any(|&(gx, gy)| line.iter().any(|&(lx, ly)| (gx - lx).abs() + (gy - ly).abs() < 4))
+            || !line.iter().all(|&cell| dresser.open(map, &taken, cell) && tm::cell_at(map, cell.0, cell.1).is_some_and(|own| all.contains(&own.zone) && own.elevation == 0))
+            || (line.iter().filter(|&&(lx, ly)| !tm::cell_passable(map, lx + side.0, ly + side.1)).count() as i64) < length - 1
+        {
+            continue;
+        }
+        let rotation = if along.0 != 0 { 0.0 } else { 90.0 };
+        let middle = (length / 2) as usize;
+        if !dresser.put(map, "mine_cart", line[middle], rotation, 1.0, None)? {
+            continue;
+        }
+        for (step, &cell) in line.iter().enumerate() {
+            if step != middle {
+                dresser.scatter(map, "mine_rail", cell, (0.5, 0.5), rotation, 1.0)?;
+            }
+        }
+        let end = line[line.len() - 1];
+        let end = (end.0 + along.0, end.1 + along.1);
+        dresser.put(map, "timber_shoring", if along.0 + along.1 > 0 { end } else { (end.0 + along.0, end.1 + along.1) }, rotation, 1.0, None)?;
+        break 'cart;
+    }
+    }
+
+    // Сталагмиты и осыпь группами у стен.
+    let mut clumps: Vec<Cell> = Vec::new();
+    for &index in order.iter().rev() {
+        if clumps.len() >= 3 {
+            break;
+        }
+        let ((x, y), side) = rim[index];
+        if clumps.iter().chain(groups.iter()).any(|&(gx, gy)| (gx - x).abs() + (gy - y).abs() < 6) {
+            continue;
+        }
+        let along = (side.1, side.0);
+        if dresser.put(map, "stalagmite", (x, y), (random() * 4.0).floor() * 90.0, 0.8 + random() * 0.4, None)? {
+            let next = (x + along.0, y + along.1);
+            if !tm::cell_passable(map, next.0 + side.0, next.1 + side.1) {
+                dresser.put(map, "stalagmite", next, (random() * 4.0).floor() * 90.0, 0.6 + random() * 0.3, None)?;
+            }
+            dresser.scatter(map, "scree", (x - along.0, y - along.1), (0.5, 0.5), (random() * 8.0).floor() * 45.0, 1.0)?;
+            dresser.scatter(map, "rock_small", (x - side.0, y - side.1), (0.4, 0.6), 0.0, 0.9)?;
+            clumps.push((x, y));
+        }
+    }
+
+    // Жаровня у развилки: в зале, где тропа поворачивает к казарме.
+    let hall = map.zones.iter().find(|zone| zone.label == "Зал").map(|zone| zone.id.clone());
+    if let Some(hall) = hall {
+        let mut beside: Vec<Cell> = tm::cells(map)
+            .filter(|cell| cell.passable && cell.zone == hall && cell.elevation == 0)
+            .map(|cell| (cell.x, cell.y))
+            .filter(|&(x, y)| trail.iter().any(|&(tx, ty)| (tx - x).abs().max((ty - y).abs()) == 2))
+            .collect();
+        beside.sort();
+        let free = Dresser::outdoors(map, "cave-fork");
+        let taken = Dresser::taken(map);
+        for &cell in &beside {
+            if free.open(map, &taken, cell) && dresser.put(map, "brazier", cell, 0.0, 1.0, None)? {
+                break;
+            }
+        }
+    }
+
+    // Залы без огня: факел или фонарь на породе, мрак между огнями остаётся.
+    let lights = ["torch_wall", "lantern_wall", "brazier", "campfire"];
+    for (index, zone) in all.iter().enumerate() {
+        let lit = map.props.iter().any(|prop| {
+            lights.contains(&prop.asset_id.as_str()) && tm::cell_at(map, prop.x.floor() as i64, prop.y.floor() as i64).is_some_and(|cell| cell.zone == *zone)
+        });
+        if lit {
+            continue;
+        }
+        let mut edge = rock_rim(map, &[zone]);
+        if edge.is_empty() {
+            continue;
+        }
+        let (sx, sy) = (edge.iter().map(|e| e.0 .0).sum::<i64>() / edge.len() as i64, edge.iter().map(|e| e.0 .1).sum::<i64>() / edge.len() as i64);
+        edge.sort_by_key(|&((x, y), _)| ((x - sx).abs() + (y - sy).abs(), x, y));
+        let asset = if index % 2 == 0 { "torch_wall" } else { "lantern_wall" };
+        for &(cell, side) in &edge {
+            if dresser.on_wall(map, asset, cell, side)? {
+                break;
+            }
+        }
+    }
+
+    // Казарма: стойка с оружием на боковой стене, стол и табурет у входа.
+    if let Some((x0, y0, w, h)) = zone_rect(map, BARRACKS) {
+        let mut inner = Dresser::new(map, "cave-barracks");
+        let opening = room_opening(map, (x0, y0, w, h));
+        if let Some(((ox, oy), cells)) = opening {
+            // Проход от проёма вглубь остаётся свободным.
+            let lane: Vec<Cell> = cells.iter().flat_map(|&(x, y)| (0..w.max(h)).map(move |step| (x - ox * step, y - oy * step))).collect();
+            inner.reserve(lane);
+            let room: Vec<Cell> = tm::cells(map).filter(|cell| cell.passable && cell.zone == BARRACKS).map(|cell| (cell.x, cell.y)).collect();
+            let view: &TacticalMap = map;
+            let side_walls: Vec<(Cell, Cell)> = room
+                .iter()
+                .flat_map(|&(x, y)| [(oy, ox), (-oy, -ox)].into_iter().filter(move |&(dx, dy)| tm::cell_at(view, x + dx, y + dy).is_none_or(|near| near.zone != BARRACKS)).map(move |side| ((x, y), side)))
+                .collect();
+            let mut racked = false;
+            for &((x, y), side) in &side_walls {
+                let rotation = facing(side);
+                if !racked && inner.put(map, "weapon_rack_wall", (x, y), rotation, 1.0, None)? {
+                    racked = true;
+                }
+            }
+            for &((x, y), side) in side_walls.iter().rev() {
+                if inner.put(map, "table_small", (x - side.0, y - side.1), 0.0, 1.0, None)? {
+                    inner.put(map, "stool", (x, y), facing(side), 1.0, None)?;
+                    inner.scatter(map, "mug", (x - side.0, y - side.1), (0.4, 0.4), 0.0, 1.0)?;
+                    break;
+                }
+            }
+        }
+    }
+    Ok(())
 }

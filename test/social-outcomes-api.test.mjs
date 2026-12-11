@@ -65,7 +65,7 @@ async function table(t, options) {
     await createCampaign(admin, { code, state: await campaignAt(code, locationId) })
     players[code] = Object.fromEntries(await Promise.all(['lucky', 'unlucky'].map(async (heroId) => [heroId, (await addPlayer(server, admin, code, { heroIds: [heroId] })).client])))
   }
-  const narrate = (code, actor, action, key) => players[code][actor].post('/api/narrate', { campaign_id: code, actor_id: actor, action, idempotency_key: key })
+  const narrate = (code, actor, action, key, extra = {}) => players[code][actor].post('/api/narrate', { campaign_id: code, actor_id: actor, action, idempotency_key: key, ...extra })
   /** СЛ броска игроку закрыта (`difficulty_hidden`), поэтому — из журнала. */
   const dcOf = async (code, check) => {
     const event = (await readJournal(server, code)).events.find((entry) => entry.payload?.social_check?.check_id === check.payload.social_check.check_id)
@@ -225,11 +225,19 @@ test('социальный исход без модели: подкуп по с�
 test('социальный исход с моделью: запертая тайна не уходит в бриф, а названная моделью не раскрывается', { timeout: runnerTimeout(240_000) }, async (t) => {
   /** Что получил контроллер разговора: склеенные пользовательские сообщения. */
   const briefs = []
+  let answeringQuestion = false
   const provider = await startFakeProvider(t, (request) => {
     const messages = request.body?.messages ?? []
     const prompt = messages.find((message) => message.role === 'system')?.content ?? ''
     if (request.path === '/chat/completions' && prompt.includes('PROMPT_ID: npc_controller/social-v')) {
       briefs.push(messages.filter((message) => message.role !== 'system').map((message) => String(message.content)).join('\n'))
+      if (answeringQuestion) {
+        return chatCompletion({
+          npc_id: 'astohan-lars', reply: 'Тогда поговорим у реки.', stance: 'guarded',
+          disclosed_fact_ids: [LARS_SECRET], disclosed_claim_ids: [], relationship_delta: 2,
+          promise: { direction: 'party_to_npc', text: 'вернуться', due_hint: 'до заката' }, confidence: 0.9,
+        })
+      }
       // Заглушка нарочно пытается выдать тайну всегда — границу держит сервер.
       return chatCompletion({ npc_id: 'astohan-lars', reply: 'Ладно, слушай. Скажу, что знаю.', stance: 'guarded', disclosed_fact_ids: [LARS_SECRET], disclosed_claim_ids: [], relationship_delta: 2, promise: null, confidence: 0.9 })
     }
@@ -249,6 +257,18 @@ test('социальный исход с моделью: запертая тай
     assert.deepEqual(relationshipDelta(body.mechanics), [-15], 'сдвиг — исход проверки, а не +2 модели')
     const journal = await readJournal(server, mitt)
     assert.ok(!(journal.state.worldMemory.knowledge_revealed ?? []).some((entry) => entry.fact_id === LARS_SECRET))
+  })
+
+  await t.test('модель не может превратить вопрос в обещание или сдвиг отношения', async (t) => {
+    answeringQuestion = true
+    t.after(() => { answeringQuestion = false })
+    const body = expectStatus(await narrate(mitt, 'lucky', 'Ларс, а если я обещаю вернуться до заката?', 'model-question', { request_kind: 'question' }))
+    assert.match(body.narration, /Тогда поговорим у реки/u)
+    assert.equal(body.request_kind, 'question')
+    assert.equal(ofType(body.mechanics, 'NpcConversationRecorded').length, 1)
+    assert.equal(ofType(body.mechanics, 'NpcPromiseRecorded').length, 0)
+    assert.deepEqual(relationshipDelta(body.mechanics), [])
+    assert.equal(revealed(body.mechanics, LARS_SECRET).length, 0)
   })
 
   await t.test('успех: тайна дана хранителю и раскрыта один раз', async () => {

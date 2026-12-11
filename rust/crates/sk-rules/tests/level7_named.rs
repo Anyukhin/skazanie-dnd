@@ -104,6 +104,261 @@ fn awakening_one_hypnotized_ally_preserves_the_other_and_shared_concentration() 
     assert_eq!(after["mechanics"]["combat"]["action_economy"]["hero"]["action"], false);
 }
 
+fn guardian_state() -> Value {
+    let mut initial = awaken_state();
+    initial["enemies"] = json!([{ "id": "enemy", "hp": 100, "maxHp": 100, "armor": 10, "speed": 30, "alive": true, "x": 7, "y": 2 }]);
+    initial["mechanics"]["combat"]["initiative"] = json!([{ "actor_id": "enemy", "total": 20 }, { "actor_id": "hero", "total": 10 }]);
+    initial["mechanics"]["combat"]["action_economy"]["enemy"] = initial["mechanics"]["combat"]["action_economy"]["hero"].clone();
+    initial["mechanics"]["active_effects"] = json!([{
+        "effect_id": "guardian", "spell_id": "guardian-of-faith", "source_actor": "hero",
+        "center": { "x": 4, "y": 2 }, "radius_feet": 10, "area_shape": "sphere",
+        "trigger_on_enter": true, "once_per_turn": true, "save_ability": "dex", "save_dc": 15,
+        "damage_amount": 20, "damage_type": "radiant", "half_on_save": true,
+        "damage_limit": 60, "damage_dealt": 0, "expires_round": 4801,
+    }]);
+    initial
+}
+
+fn move_enemy(initial: &Value, x: i64) -> (Vec<Value>, Value) {
+    resolve_move(initial, json!({ "command_type": "MoveActor", "command_id": format!("guardian-step-{x}"), "actor_id": "enemy", "to": { "x": x, "y": 2 }, "server_authoritative": true }))
+}
+
+fn resolve_move(initial: &Value, command: Value) -> (Vec<Value>, Value) {
+    let context = Context::from_json(&json!({ "serverAuthoritativeCombat": true, "allowedActorIds": [command["actor_id"]] }));
+    let mut dice = ServiceDice::new(DiceService::deterministic(EdgeRng { high: false }, "guardian-step"));
+    let mut uuid = sequence_uuids("guardian-step-rust");
+    let Outcome::Committed(resolved) = api::resolve_command(&command, initial, &mut dice, &context, &mut uuid).expect("entry") else { panic!("ожидался результат") };
+    let after = replay_events(initial, &resolved.events).expect("replay");
+    (resolved.events, after)
+}
+
+fn hero_walk_state() -> Value {
+    let mut initial = awaken_state();
+    initial["players"][1]["y"] = json!(3);
+    initial["enemies"] = json!([{
+        "id": "enemy", "hp": 30, "maxHp": 30, "alive": true, "x": 0, "y": 1,
+        "attack_profile": { "kind": "melee", "range_feet": 5, "attack_modifier": 3, "damage_amount": 4 }
+    }]);
+    initial["mechanics"]["combat"]["initiative"] = json!([{ "actor_id": "hero", "total": 20 }, { "actor_id": "enemy", "total": 10 }]);
+    initial["mechanics"]["combat"]["action_economy"]["enemy"] = initial["mechanics"]["combat"]["action_economy"]["hero"].clone();
+    initial["mechanics"]["active_effects"] = json!([{
+        "effect_id": "web-1", "spell_id": "web", "source_actor": "enemy", "cells": [{ "x": 1, "y": 0 }],
+        "trigger_on_enter": true, "save_ability": "dex", "save_dc": 15, "condition": "restrained", "expires_round": 10
+    }]);
+    initial
+}
+
+fn walk_hero(initial: &Value, x: i64) -> (Vec<Value>, Value) {
+    resolve_move(initial, json!({ "command_type": "MoveActor", "command_id": "hero-walk", "actor_id": "hero", "to": { "x": x, "y": 0 }, "server_authoritative": true }))
+}
+
+#[test]
+fn opportunity_attack_requires_a_reachable_exit_after_the_web() {
+    for (dc, saved) in [(15, false), (1, true)] {
+        let mut initial = hero_walk_state();
+        initial["mechanics"]["active_effects"][0]["save_dc"] = json!(dc);
+        let (events, after) = walk_hero(&initial, 2);
+        let save = events.iter().position(|event| event["event_type"] == "SpellSavingThrowResolved").unwrap();
+        let attack = events.iter().position(|event| event["event_type"] == "AttackResolved");
+        assert_eq!(after["players"][0]["x"], if saved { 2 } else { 1 });
+        assert_eq!(after["mechanics"]["combat"]["action_economy"]["enemy"]["reaction"], !saved);
+        assert_eq!(attack.is_some(), saved);
+        assert!(attack.is_none_or(|index| index > save));
+        if !saved {
+            assert!(!events.iter().any(|event| matches!(event["event_type"].as_str(), Some("ReactionWindowOpened" | "CombatActionUsed" | "DamageApplied"))));
+        }
+    }
+}
+
+#[test]
+fn an_occupied_entry_that_can_stop_the_mover_is_rejected_before_rolling() {
+    struct NoRoll;
+    impl Rng for NoRoll {
+        fn randint(&mut self, _: i64, _: i64) -> Result<i64, DiceError> {
+            panic!("проверка занятой клетки должна предшествовать броску")
+        }
+    }
+    let mut initial = hero_walk_state();
+    initial["players"][1]["y"] = json!(0);
+    let command = json!({ "command_type": "MoveActor", "command_id": "occupied-web", "actor_id": "hero", "to": { "x": 2, "y": 0 }, "server_authoritative": true });
+    let context = Context::from_json(&json!({ "serverAuthoritativeCombat": true, "allowedActorIds": ["hero"] }));
+    let mut dice = ServiceDice::new(DiceService::deterministic(NoRoll, "occupied-web"));
+    let mut uuid = sequence_uuids("occupied-web");
+    let err = api::resolve_command(&command, &initial, &mut dice, &context, &mut uuid).expect_err("проход через опутывающую клетку");
+    assert_eq!(code(&err), "OCCUPIED_AREA_ENTRY");
+}
+
+#[test]
+fn an_ally_remains_passable_without_a_stopping_effect() {
+    for effects in [json!([]), json!([{
+        "effect_id": "storm", "spell_id": "maelstrom", "source_actor": "enemy", "cells": [{ "x": 1, "y": 0 }],
+        "trigger_on_enter": true, "damage_amount": 3, "damage_type": "bludgeoning", "expires_round": 10
+    }])] {
+        let mut initial = hero_walk_state();
+        initial["players"][1]["y"] = json!(0);
+        initial["mechanics"]["active_effects"] = effects.clone();
+        let (_, after) = walk_hero(&initial, 2);
+        assert_eq!(after["players"][0]["x"], 2);
+        assert_eq!(after["players"][0]["hp"], if effects == json!([]) { 30 } else { 27 });
+        assert_eq!(after["mechanics"]["combat"]["action_economy"]["hero"]["movement_spent"], 15);
+    }
+}
+
+#[test]
+fn opportunity_attack_before_an_area_is_spent_once() {
+    let mut initial = hero_walk_state();
+    initial["mechanics"]["active_effects"][0]["cells"] = json!([{ "x": 2, "y": 0 }]);
+    initial["mechanics"]["active_effects"][0]["save_dc"] = json!(1);
+    let (events, after) = walk_hero(&initial, 3);
+    assert_eq!(events.iter().filter(|event| event["event_type"] == "AttackResolved").count(), 1);
+    let attack = events.iter().position(|event| event["event_type"] == "AttackResolved").unwrap();
+    let save = events.iter().position(|event| event["event_type"] == "SpellSavingThrowResolved").unwrap();
+    assert!(attack < save);
+    assert_eq!(after["mechanics"]["combat"]["action_economy"]["enemy"]["reaction"], false);
+    assert_eq!(after["players"][0]["x"], 3);
+}
+
+#[test]
+fn losing_concentration_removes_a_later_web_before_the_next_step() {
+    let mut initial = hero_walk_state();
+    initial["enemies"][0]["x"] = json!(8);
+    initial["mechanics"]["concentration"]["hero"] = json!({ "effect_id": "web-1", "spell_id": "web" });
+    let web = &mut initial["mechanics"]["active_effects"][0];
+    web["cells"] = json!([{ "x": 2, "y": 0 }]);
+    web["source_actor"] = json!("hero");
+    web["difficult_terrain"] = json!(true);
+    initial["mechanics"]["active_effects"].as_array_mut().unwrap().push(json!({
+        "effect_id": "storm", "spell_id": "maelstrom", "source_actor": "enemy", "cells": [{ "x": 1, "y": 0 }],
+        "trigger_on_enter": true, "damage_amount": 5, "damage_type": "bludgeoning", "expires_round": 10
+    }));
+    let (events, after) = walk_hero(&initial, 3);
+    assert_eq!(events.iter().filter(|event| event["event_type"] == "ConcentrationSavingThrowResolved").count(), 1);
+    assert!(events.iter().any(|event| event["event_type"] == "ConcentrationEnded"));
+    assert!(!events.iter().any(|event| event["event_type"] == "SpellSavingThrowResolved" && event["payload"]["spell_id"] == "web"));
+    assert_eq!(after["players"][0]["x"], 3);
+    assert_eq!(after["players"][0]["hp"], 25);
+    assert_eq!(after["mechanics"]["combat"]["action_economy"]["hero"]["movement_spent"], 15);
+}
+
+#[test]
+fn falling_prone_only_charges_crawling_for_the_remaining_steps() {
+    let mut initial = hero_walk_state();
+    initial["enemies"][0]["x"] = json!(8);
+    let grease = &mut initial["mechanics"]["active_effects"][0];
+    grease["spell_id"] = json!("grease");
+    grease["condition"] = json!("prone");
+    let (events, after) = walk_hero(&initial, 5);
+    let moved = &events.iter().find(|event| event["event_type"] == "ActorMoved").unwrap()["payload"];
+    assert_eq!(moved["distance"], 15);
+    assert_eq!(moved["movement_cost"], 25);
+    assert_eq!(moved["movement_remaining"], 5);
+    assert_eq!(after["players"][0]["x"], 3);
+    assert_eq!(after["mechanics"]["combat"]["action_economy"]["hero"]["movement_spent"], 25);
+}
+
+#[test]
+fn crossing_the_guardian_in_one_move_matches_two_steps() {
+    let initial = guardian_state();
+    let (_, midway) = move_enemy(&initial, 5);
+    let (_, split) = move_enemy(&midway, 1);
+    let (events, direct) = move_enemy(&initial, 1);
+    assert_eq!(split["enemies"][0]["hp"], 80);
+    assert_eq!(direct["enemies"][0]["hp"], split["enemies"][0]["hp"]);
+    assert_eq!(direct["mechanics"]["combat"]["action_economy"]["enemy"], split["mechanics"]["combat"]["action_economy"]["enemy"]);
+    assert_eq!(events.iter().filter(|event| event["event_type"] == "SpellAreaTriggered").count(), 1);
+}
+
+#[test]
+fn booming_blade_uses_hit_points_after_area_damage_and_is_consumed() {
+    let mut initial = guardian_state();
+    initial["mechanics"]["conditions"]["enemy"] = json!([{ "id": "booming-blade-move:1d8", "source_actor": "hero" }]);
+    let (events, after) = move_enemy(&initial, 5);
+    let hits: Vec<_> = events.iter().filter(|event| event["event_type"] == "DamageApplied")
+        .map(|event| (event["payload"]["hp_before"].as_i64().unwrap(), event["payload"]["hp_after"].as_i64().unwrap())).collect();
+    assert_eq!(hits, [(100, 80), (80, 79)]);
+    assert_eq!(after["enemies"][0]["hp"], 79);
+    let (_, next) = move_enemy(&after, 4);
+    assert_eq!(next["enemies"][0]["hp"], 79);
+}
+
+#[test]
+fn crossing_separate_patches_respects_turn_marks_and_expiration() {
+    let mut initial = guardian_state();
+    let mut first = initial["mechanics"]["active_effects"][0].clone();
+    first["cells"] = json!([{ "x": 6, "y": 2 }, { "x": 4, "y": 2 }]);
+    let mut second = first.clone();
+    second["effect_id"] = json!("second");
+    second["cells"] = json!([{ "x": 5, "y": 2 }, { "x": 3, "y": 2 }]);
+    second["once_per_turn"] = json!(false);
+    second["damage_dealt"] = json!(55);
+    initial["mechanics"]["active_effects"] = json!([second, first]);
+    let (events, after) = move_enemy(&initial, 1);
+    let hits: Vec<_> = events.iter().filter(|event| event["event_type"] == "DamageApplied")
+        .map(|event| event["payload"]["hp_after"].as_i64().unwrap()).collect();
+    assert_eq!(hits, [80, 75]);
+    assert_eq!(after["mechanics"]["active_effects"].as_array().unwrap().len(), 1);
+    assert_eq!(after["mechanics"]["active_effects"][0]["effect_id"], "guardian");
+}
+
+#[test]
+fn repeatable_area_triggers_only_on_crossing_its_boundary() {
+    let mut initial = guardian_state();
+    let area = &mut initial["mechanics"]["active_effects"][0];
+    area["cells"] = json!([{ "x": 6, "y": 2 }, { "x": 5, "y": 2 }, { "x": 3, "y": 2 }]);
+    area["once_per_turn"] = json!(false);
+    let (_, after) = move_enemy(&initial, 3);
+    assert_eq!(after["enemies"][0]["hp"], 60);
+    assert_eq!(after["mechanics"]["active_effects"][0]["damage_dealt"], 40);
+}
+
+#[test]
+fn web_stops_a_walk_at_the_first_failed_save_and_charges_only_that_path() {
+    let mut initial = guardian_state();
+    initial["mechanics"]["active_effects"] = json!([{
+        "effect_id": "web-1", "spell_id": "web", "source_actor": "hero",
+        "cells": (0..4).map(|y| json!({ "x": 5, "y": y })).collect::<Vec<_>>(),
+        "trigger_on_enter": true, "condition": "restrained", "difficult_terrain": true,
+        "save_ability": "dex", "save_dc": 15, "expires_round": 10
+    }]);
+    let (events, after) = move_enemy(&initial, 3);
+    let moved = &events.iter().find(|event| event["event_type"] == "ActorMoved").unwrap()["payload"];
+    assert_eq!(moved["distance"], 10);
+    assert_eq!(moved["movement_cost"], 15);
+    assert_eq!(moved["movement_remaining"], 0);
+    assert_eq!(after["enemies"][0]["x"], 5);
+    assert_eq!(after["mechanics"]["combat"]["action_economy"]["enemy"]["movement_spent"], 15);
+}
+
+#[test]
+fn a_jump_checks_entry_only_at_the_landing() {
+    let mut initial = guardian_state();
+    initial["enemies"][0]["abilities"] = json!({ "str": 20 });
+    for (x, expected_hp) in [(6, 100), (5, 80)] {
+        initial["mechanics"]["active_effects"][0]["cells"] = json!([{ "x": x, "y": 2 }]);
+        let (_, after) = resolve_move(&initial, json!({
+            "command_type": "MoveActor", "command_id": "guardian-jump", "actor_id": "enemy",
+            "to": { "x": 5, "y": 2 }, "server_authoritative": true, "movement_mode": "long_jump",
+        }));
+        assert_eq!(after["enemies"][0]["x"], 5);
+        assert_eq!(after["enemies"][0]["hp"], expected_hp);
+    }
+}
+
+#[test]
+fn a_fatal_entry_stops_the_path_before_later_effects() {
+    let mut initial = guardian_state();
+    initial["enemies"][0]["hp"] = json!(10);
+    initial["mechanics"]["conditions"]["enemy"] = json!([{ "id": "booming-blade-move:1d8", "source_actor": "hero" }]);
+    let (events, after) = move_enemy(&initial, 1);
+    let moved = &events.iter().find(|event| event["event_type"] == "ActorMoved").unwrap()["payload"];
+    assert_eq!(moved["path"], json!([{ "x": 6, "y": 2 }]));
+    assert_eq!(moved["to"], moved["path"][0]);
+    assert_eq!(moved["movement_spent"], 5);
+    assert_eq!(after["enemies"][0]["hp"], 0);
+    assert_eq!(after["enemies"][0]["x"], 6);
+    assert_eq!(events.iter().filter(|event| event["event_type"] == "DamageApplied").count(), 1);
+}
+
 #[test]
 fn guardian_of_faith_caps_final_damage_after_defenses_and_replays_its_own_expiration() {
     for (defense, previous, temporary, applied) in [
@@ -111,35 +366,22 @@ fn guardian_of_faith_caps_final_damage_after_defenses_and_replays_its_own_expira
         ("vulnerabilities", 45, 0, 15),
         ("resistances", 59, 2, 0),
     ] {
-        let mut initial = awaken_state();
-        initial["enemies"] = json!([{ "id": "enemy", "hp": 100, "maxHp": 100, "armor": 10, "speed": 30, "alive": true, "x": 7, "y": 2 }]);
-        initial["mechanics"]["combat"]["initiative"] = json!([{ "actor_id": "enemy", "total": 20 }, { "actor_id": "hero", "total": 10 }]);
-        initial["mechanics"]["combat"]["action_economy"]["enemy"] = initial["mechanics"]["combat"]["action_economy"]["hero"].clone();
+        let mut initial = guardian_state();
         initial["mechanics"]["defenses"] = json!({ "enemy": { (defense): ["radiant"] } });
         initial["mechanics"]["temporary_hp"] = json!({ "enemy": temporary });
-        let effect = json!({
-            "effect_id": "guardian", "spell_id": "guardian-of-faith", "source_actor": "hero",
-            "center": { "x": 4, "y": 2 }, "radius_feet": 10, "area_shape": "sphere",
-            "trigger_on_enter": true, "once_per_turn": true, "save_ability": "dex", "save_dc": 15,
-            "damage_amount": 20, "damage_type": "radiant", "half_on_save": true,
-            "damage_limit": 60, "damage_dealt": previous, "expires_round": 4801,
-        });
+        let mut effect = initial["mechanics"]["active_effects"][0].clone();
+        effect["damage_dealt"] = json!(previous);
         let mut other = effect.clone();
         other["effect_id"] = json!("other-guardian");
         other["center"] = json!({ "x": 9, "y": 3 });
         other["damage_dealt"] = json!(0);
         initial["mechanics"]["active_effects"] = json!([effect, other]);
-        let command = json!({ "command_type": "MoveActor", "command_id": "guardian-limit-rust", "actor_id": "enemy", "to": { "x": 5, "y": 2 }, "server_authoritative": true });
-        let context = Context::from_json(&json!({ "serverAuthoritativeCombat": true, "allowedActorIds": ["enemy"] }));
-        let mut dice = ServiceDice::new(DiceService::deterministic(EdgeRng { high: false }, "guardian-limit"));
-        let mut uuid = sequence_uuids("guardian-limit-rust");
-        let Outcome::Committed(resolved) = api::resolve_command(&command, &initial, &mut dice, &context, &mut uuid).expect("entry") else { panic!("ожидался результат") };
-        let hits: Vec<_> = resolved.events.iter().filter(|event| event["event_type"] == "DamageApplied").collect();
+        let (events, after) = move_enemy(&initial, 5);
+        let hits: Vec<_> = events.iter().filter(|event| event["event_type"] == "DamageApplied").collect();
         assert_eq!(hits.len(), 1, "{defense}");
         assert_eq!(hits[0]["payload"]["applied_amount"], applied, "{defense}");
         assert_eq!(hits[0]["payload"]["temporary_hp_absorbed"], if temporary > 0 { 1 } else { 0 });
         assert_eq!(hits[0]["payload"]["area_damage_dealt"], 60 - previous);
-        let after = replay_events(&initial, &resolved.events).expect("replay");
         let effects = after["mechanics"]["active_effects"].as_array().unwrap();
         assert_eq!(effects.len(), 1);
         assert_eq!(effects[0]["effect_id"], "other-guardian");

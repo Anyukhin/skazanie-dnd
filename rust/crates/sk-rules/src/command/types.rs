@@ -126,7 +126,7 @@ pub static ALLOWED_COMMAND_TYPES: LazyLock<IndexSet<&'static str>> = LazyLock::n
 
 /// Команды, которых не было в JS: они появились уже на Rust и в эталоне
 /// `ALLOWED_COMMAND_TYPES` JS (`fixtures/core.json`) не значатся.
-pub const RUST_ONLY_COMMAND_TYPES: [&str; 7] = [
+pub const RUST_ONLY_COMMAND_TYPES: [&str; 8] = [
     sk_society::npc_assault::ASSAULT_COMMAND_TYPE,
     sk_society::free_action_outcome::OUTCOME_COMMAND_TYPE,
     // Чтение украденной вещи из сумки (решение владельца Р19).
@@ -138,6 +138,8 @@ pub const RUST_ONLY_COMMAND_TYPES: [&str; 7] = [
     // Предложение отряду решить развилку и исполнение решения (Р17).
     sk_scenario::scenario_lines::LINE_PROPOSAL_COMMAND_TYPE,
     sk_scenario::scenario_lines::LINE_DECISION_COMMAND_TYPE,
+    // Своя картинка героя или предмета (этап В5 плана).
+    crate::custom_images::COMMAND_TYPE,
 ];
 
 /// `ALLOWED_COMMAND_TYPES.has(type)`.

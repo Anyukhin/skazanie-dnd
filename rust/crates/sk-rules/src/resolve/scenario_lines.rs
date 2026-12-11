@@ -34,8 +34,10 @@ fn text<'a>(value: Option<&'a Value>) -> &'a str {
 
 /// `ResolveScenarioLine`: барьер Древа сломан ради Ломара.
 pub fn resolve_scenario_line(r: &mut Resolve<'_>) -> Flow {
-    let Some(line) = lomar_line(&r.state) else { return Ok(()) };
-    append_lomar_outcome(r, line, "barrier_broken")
+    // Копия: сценарий кампании может лежать в самом состоянии (сборщик по
+    // сиду), а разбор дальше меняет `r`.
+    let Some(line) = lomar_line(&r.state).cloned() else { return Ok(()) };
+    append_lomar_outcome(r, &line, "barrier_broken")
 }
 
 /// `ProposeScenarioLine`: необратимый шаг развилки решает весь отряд
@@ -138,7 +140,8 @@ pub fn notice_line_outcomes(r: &mut Resolve<'_>) {
     if r.depth != 0 {
         return;
     }
-    let Some(line) = lomar_line(&r.state) else { return };
+    let Some(line) = lomar_line(&r.state).cloned() else { return };
+    let line = &line;
     if lomar_outcome(&r.state).is_some() || r.events.iter().any(|event| text(event.get("event_type")) == SCENARIO_LINE_RESOLVED_EVENT) {
         return;
     }

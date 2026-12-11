@@ -4215,11 +4215,10 @@ impl GameOrchestrator {
             Some(pending) if request_kind == "action" && !standalone_action => merge_clarification_action(pending, &raw_message),
             _ => raw_message.clone(),
         };
-        let idempotency_key = match input.either("idempotencyKey", "idempotency_key") {
+        let mut idempotency_key = match input.either("idempotencyKey", "idempotency_key") {
             Some(key) => js::s(Some(key)),
             None => (self.id_factory)(),
         };
-        let explicit_npc_id = head.npc_id.clone();
         let user = nullish(input.field("user"), None).cloned().unwrap_or_else(|| json!({}));
         let role = at(Some(&user), &["role"]).cloned();
         let is_admin = is_str(role.as_ref(), "admin");
@@ -4266,19 +4265,21 @@ impl GameOrchestrator {
         let social_options = json!({ "playerId": player_id, "isAdmin": is_admin, "isPartyMember": true, "state": original_state });
         let ensured = ensure_npc_social_state(original_state.get("social").unwrap_or(&Value::Null), &original_state, &json!({}));
         set(&mut visible_state, "social", npc_social_for_viewer(&ensured, &social_options));
-        // План Асстохана, 3.6: вопрос, обращённый к присутствующему («Ваше
-        // величество, …»), отвечает он сам — тем же социальным путём, что и
-        // реплика в режиме действия, а не Хранитель знаний.
-        if let Some(npc_id) = self.question_addressee(&input, &head, &original_state, &visible_state, pending_clarification.is_some()) {
-            let next = input.with(vec![
-                ("requestKind", str_value("action")),
-                ("request_kind", str_value("action")),
-                ("npcId", str_value(npc_id)),
-                ("idempotencyKey", str_value(format!("{idempotency_key}:ask"))),
-                ("routeRedirect", Value::Bool(true)),
-            ]);
-            let answer = self.handle(next).await?;
-            return Ok(with(&answer, json!({ "request_kind": "question", "question_routed_to_npc": true })));
+        // Обращение уточняет адресата, но сохраняет режим и ключ вопроса.
+        // Повтор под тем же ключом в режиме действия должен дать конфликт.
+        let partner = self.question_addressee(&input, &head, &original_state, &visible_state, pending_clarification.is_some());
+        let question_to_npc = partner.is_some();
+        let explicit_npc_id = partner.unwrap_or_else(|| head.npc_id.clone());
+        // До разделения режимов разговор записывался вложенным действием с
+        // ключом «:ask». При повторе читаем тот же коммит с прежним отпечатком.
+        let mut legacy_question = false;
+        if question_to_npc {
+            let legacy_key = format!("{idempotency_key}:ask");
+            if self.by_key(&campaign_id, &legacy_key)?.is_some() && self.by_key(&campaign_id, &idempotency_key)?.is_none() {
+                legacy_question = true;
+                idempotency_key = legacy_key;
+                turn_id = structured_command_turn_id(&campaign_id, &idempotency_key);
+            }
         }
         let direct_speech = if !input.has_commands() && request_kind == "action" { direct_dialogue_speech(&message, &visible_state, &explicit_npc_id) } else { None };
         let addressed_authored_speech = explicit_npc_id.is_empty() && direct_speech.as_ref().is_some_and(|(npc_id, utterance)| {
@@ -4380,7 +4381,7 @@ impl GameOrchestrator {
                 self.clarifications().resolve(Some(&str_value(clarification_id.clone())), &request).map_err(registry_error)?;
             }
         }
-        if request_kind != "action" {
+        if request_kind != "action" && !question_to_npc {
             let non_action_state = campaign_state_for_viewer(Some(&authoritative_state), Some(&user), Some(&str_value(player_id.clone()))).map_err(projection_error)?.unwrap_or_else(|| json!({}));
             // «Вспоминаю, зачем Арес позвал нас» в режиме «Вопрос» — тот же ответ
             // из памяти, что в поле действия (`request_reading::recollection_answer`),
@@ -4455,7 +4456,10 @@ impl GameOrchestrator {
             }
         }
         let duplicate = self.by_key(&campaign_id, &idempotency_key)?;
-        let idempotency_request = RequestFingerprint { message: message.clone(), operation: request_operation.clone(), ..head.fingerprint("") };
+        let mut idempotency_request = RequestFingerprint { message: message.clone(), operation: request_operation.clone(), npc_id: explicit_npc_id.clone(), ..head.fingerprint("") };
+        if legacy_question {
+            idempotency_request.request_kind = "action".into();
+        }
         let request_fingerprint = narration_request_fingerprint(&idempotency_request);
         let request_trace = match (&duplicate, &self.trace_store) {
             (Some(_), Some(store)) => store.get(&campaign_id, &turn_id)?,
@@ -4590,14 +4594,15 @@ impl GameOrchestrator {
             }
         }
         drop(prelude_span);
-        self.handle_planned(input, HandleContext {
+        let answer = self.handle_planned(input, HandleContext {
             started,
             campaign_id,
             player_id,
             message,
             idempotency_key,
             explicit_npc_id,
-            npc_dialogue: head.npc_dialogue,
+            question_to_npc,
+            npc_dialogue: head.npc_dialogue || question_to_npc,
             direct_speech,
             addressed_authored_speech,
             user,
@@ -4616,7 +4621,12 @@ impl GameOrchestrator {
             idempotency_request,
             request_fingerprint,
         })
-        .await
+        .await?;
+        if question_to_npc {
+            Ok(with(&answer, json!({ "request_kind": "question", "question_routed_to_npc": true })))
+        } else {
+            Ok(answer)
+        }
     }
 
     /// Вторая половина `_handle`: разбор намерения, план, разговор,
@@ -4629,6 +4639,7 @@ impl GameOrchestrator {
             message,
             idempotency_key,
             explicit_npc_id,
+            question_to_npc,
             npc_dialogue,
             direct_speech,
             addressed_authored_speech,
@@ -4662,7 +4673,7 @@ impl GameOrchestrator {
         };
         let dialogue_utterance = direct_speech.as_ref().filter(|(npc_id, _)| npc_id == dialogue_npc_id)
             .map_or(message.as_str(), |(_, utterance)| utterance.as_str());
-        let dialogue_speech = if !input.has_commands() && (!explicit_npc_id.is_empty() || addressed_authored_speech) && duplicate.is_none() {
+        let dialogue_speech = if !question_to_npc && !input.has_commands() && (!explicit_npc_id.is_empty() || addressed_authored_speech) && duplicate.is_none() {
             dialogue_option_for_utterance(authoritative_state.value(), dialogue_npc_id, &player_id, dialogue_utterance)
         } else {
             None
@@ -4769,6 +4780,13 @@ impl GameOrchestrator {
             social_controller: self.npc_social_controller.is_some(),
             recall: self.campaign_recall,
         };
+        // Предложение или вопрос тому, кого рядом нет («Ларс, а если вы…»,
+        // «Спрашиваю Ларса, устроит ли…»): честный ответ, а не переспрос.
+        if !npc_dialogue {
+            if let Some(patch) = request_reading::absent_addressee_intent(&reading_input, &intent) {
+                intent = with(&intent, patch);
+            }
+        }
         // Нападение словами (план Асстохана 3.5): удар по цели на доске — атака,
         // по мирному NPC — `AssaultNpc`, по отсутствующему — прямой ответ.
         // Угроза в окне разговора — слова собеседнику, а не удар.
@@ -5432,7 +5450,11 @@ impl GameOrchestrator {
         if let Some(npc_id) = &social_request {
             let hero = list(authoritative_state.get("players")).iter().find(|hero| js::s(get(Some(hero), "id")) == player_id);
             let bribe_reference = currency_to_copper(get(hero, "currency"));
-            let policy = build_social_outcome_policy(&json!({ "state": authoritative_state.value(), "npcId": npc_id, "heroId": player_id, "message": message, "turnId": turn_id, "bribeReferenceCp": bribe_reference }));
+            let policy = if question_to_npc {
+                None
+            } else {
+                build_social_outcome_policy(&json!({ "state": authoritative_state.value(), "npcId": npc_id, "heroId": player_id, "message": message, "turnId": turn_id, "bribeReferenceCp": bribe_reference }))
+            };
             let check_key = format!("{idempotency_key}:social-check");
             let mut check_commit = if policy.is_some() { self.by_key(&campaign_id, &check_key)? } else { None };
             // План Асстохана, 3.4: названной суммы нет в кошеле — честный ответ без броска и без списания.
@@ -5498,8 +5520,18 @@ impl GameOrchestrator {
                 let request = json!({
                     "state": social_base_state.value(), "playerId": player_id, "npcId": npc_id, "message": message, "turnId": turn_id, "checkOutcome": check_outcome,
                     "justSeen": js::s(input.field("precedingStep")),
+                    "questionOnly": question_to_npc,
                 });
                 let mut social_turn = controller.respond(&request).await?.filter(|turn| js::truthy(Some(turn))).ok_or_else(|| OrchestratorError::plain("NPC is no longer available for this social turn"))?;
+                // Модель может предложить последствия даже без броска.
+                // В режиме вопроса герой лишь беседует с собеседником.
+                if question_to_npc {
+                    if let Some(conversation) = social_turn.get_mut("conversation") {
+                        unset(conversation, "promise");
+                        unset(conversation, "deed");
+                        set(conversation, "relationship_delta", json!(0));
+                    }
+                }
                 // План Асстохана, 3.4: исход проверки решает сервер — хранитель
                 // называет открытую тайну, удачная Проницательность слышит
                 // недоговорённое, а отношение двигает таблица исходов.
@@ -6188,7 +6220,9 @@ struct HandleContext {
     message: String,
     idempotency_key: String,
     explicit_npc_id: String,
-    /// Реплика из окна разговора: речь `explicit_npc_id`, без разбора действия.
+    /// Режим «Вопрос» допускает ответ собеседника без социальных поступков.
+    question_to_npc: bool,
+    /// Речь `explicit_npc_id` из окна разговора или вопроса без разбора действия.
     npc_dialogue: bool,
     direct_speech: Option<(String, String)>,
     addressed_authored_speech: bool,

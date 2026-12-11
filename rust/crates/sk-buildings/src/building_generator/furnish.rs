@@ -103,6 +103,9 @@ pub(crate) fn design_prop_plans_json(design: &Design, rooms: &[RoomPlan], includ
             add("hall", "hall", &hall_required, &["table_round", "table_small", "table_long", "fireplace", "bar_counter", "bar_shelf"], interior, 26.0, None);
             add("kitchen", "kitchen", &["cupboard", "barrel", "crate", "shelf_wall"], &["cupboard", "barrel", "crate", "shelf_wall"], interior, 24.0, None);
             add("store", "store", &["crate_stack", "barrel_stack", "sack", "chest"], &["crate_stack", "barrel_stack", "sack", "chest"], interior, 28.0, None);
+            // Постоялый двор (2026-12-07): комната хозяина и общая спальня.
+            add("bedroom", "bedroom", &["bed", "strongbox"], &["bed", "chest", "strongbox", "night_table", "candle", "coat_rack"], interior, 26.0, Some(&[("double_bed", 0), ("wardrobe", 0)]));
+            add("dormitory", "barracks", &["bunk_bed", "bunk_bed", "footlocker"], &["bunk_bed", "footlocker", "washbasin", "straw_mat", "lantern_wall"], interior, 28.0, Some(&[("barracks_bed", 0), ("bed", 0), ("bunk_bed", 3)]));
         }
         "shop" => {
             add("hall", "shop", &["chest", "lantern_wall"], &["table_small", "chair", "shelf_wall"], interior, 25.0, None);

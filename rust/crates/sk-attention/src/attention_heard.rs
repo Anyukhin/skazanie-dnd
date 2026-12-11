@@ -230,7 +230,7 @@ pub(crate) fn apply_omen(mut ledger: ScenarioAttentionState, payload: Option<&Va
 }
 
 /// Знаки мира сценария (`attention.omens`).
-pub fn scenario_omens(state: &Value) -> &'static [Value] {
+pub fn scenario_omens(state: &Value) -> &[Value] {
     attention_config(state).map(|config| array(config.get("omens"))).unwrap_or(&[])
 }
 
@@ -294,7 +294,7 @@ fn omen_fits(state: &Value, config: &Value, omens: &[Value], omen: &Value, ledge
 /// знак, чей порог счёт уже достиг, если на этом пороге знака ещё не было и
 /// знак уместен здесь. Как и незнакомец — только вне боя, в идущей кампании;
 /// когда пора прийти самому незнакомцу, знаки ждут: он и есть знак.
-pub fn scenario_omen_due(state: &Value) -> Option<&'static Value> {
+pub fn scenario_omen_due(state: &Value) -> Option<&Value> {
     let config = attention_config(state)?;
     let omens = array(config.get("omens"));
     if omens.is_empty() || sk_core::game::combat_active(state) || scenario_stranger_stage(state) == Some("arrive") {
@@ -354,7 +354,7 @@ pub fn scenario_omen_commands(state: &Value) -> Vec<Value> {
 }
 
 /// Знак по id из данных сценария.
-pub fn scenario_omen(state: &Value, omen_id: &str) -> Option<&'static Value> {
+pub fn scenario_omen<'a>(state: &'a Value, omen_id: &str) -> Option<&'a Value> {
     scenario_omens(state).iter().find(|omen| is_str(omen.get("id"), omen_id))
 }
 

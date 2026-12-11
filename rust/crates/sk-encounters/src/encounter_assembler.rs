@@ -142,6 +142,13 @@ fn srd_block(id: &str) -> Option<&'static Value> {
     SRD_5_2_1_MONSTER_ALLOWLIST.as_object().and_then(|map| map.get(id))
 }
 
+/// Лист и площадь из одного каталога редакции. Сборщик сюжета получает
+/// этот поиск при создании кампании, без зависимости от слоя встреч.
+pub fn srd_scenario_monster(short_id: &str) -> Option<(&'static Value, &'static str)> {
+    let id = format!("srd_5_2_1:{short_id}");
+    Some((srd_block(&id)?, srd_size(&id)?))
+}
+
 fn srd_xp(id: &str) -> i64 {
     srd_block(id).and_then(|block| block.get("xp")).and_then(Value::as_i64).unwrap_or(0)
 }

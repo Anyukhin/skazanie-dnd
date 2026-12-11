@@ -393,6 +393,10 @@ pub struct DialogueStance {
     /// Начало короче четырёх букв — только целое слово («мир», но не «Мира»).
     pub topic: Vec<Vec<String>>,
     pub reply: String,
+    /// Короткий повтор позиции своими словами (`again`): звучит, когда
+    /// собеседник уже сказал `reply`, чтобы тот же вопрос не получил ту же
+    /// речь слово в слово.
+    pub again: Option<String>,
 }
 
 impl DialogueStance {
@@ -450,7 +454,15 @@ pub fn normalize_stances(raw: &Value, dialogues: &[Dialogue]) -> Result<Vec<(Str
             if topic.is_empty() {
                 return invalid(format!("{place}: нет темы"));
             }
-            stances.push(DialogueStance { id, about: clean(item.get("about"), 200), topic, reply });
+            let again = match item.get("again") {
+                None | Some(Value::Null) => None,
+                Some(line @ Value::String(_)) if !clean(Some(line), 1_200).is_empty() => Some(clean(Some(line), 1_200)),
+                Some(_) => return invalid(format!("{place}: повтор позиции — непустая строка")),
+            };
+            if again.as_ref().is_some_and(|line| *line == reply) {
+                return invalid(format!("{place}: повтор позиции совпадает с ответом"));
+            }
+            stances.push(DialogueStance { id, about: clean(item.get("about"), 200), topic, reply, again });
         }
         result.push((dialogue_id.clone(), stances));
     }

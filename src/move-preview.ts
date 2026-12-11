@@ -134,17 +134,19 @@ export function moveFireSteps(path: ReadonlyArray<MovePreviewPoint>, burning: Re
 }
 
 /**
- * Где маршрут выходит из досягаемости врага. `threatened(point)` — стоит ли
- * клетка в чьей-то досягаемости; ответ — середина первого шага, который
- * уводит из неё, в долях клетки (`null` — маршрут угрозы не покидает).
+ * Середина первого шага, который уводит от хотя бы одного из врагов,
+ * угрожавших на старте. Оставшийся рядом второй враг не скрывает выход.
  */
-export function moveRiskPoint(
+export function moveRiskPoint<T>(
   preview: Pick<BoardMovePreview, 'start' | 'path'>,
-  threatened: (point: MovePreviewPoint) => boolean,
+  enemies: readonly T[],
+  threatens: (enemy: T, point: MovePreviewPoint) => boolean,
 ): MovePreviewPoint | null {
+  const adjacent = enemies.filter((enemy) => threatens(enemy, preview.start))
+  if (!adjacent.length) return null
   const points = [preview.start, ...preview.path]
   for (let index = 1; index < points.length; index += 1) {
-    if (threatened(points[index - 1]) && !threatened(points[index])) {
+    if (adjacent.some((enemy) => !threatens(enemy, points[index]))) {
       return { x: (points[index - 1].x + points[index].x) / 2, y: (points[index - 1].y + points[index].y) / 2 }
     }
   }

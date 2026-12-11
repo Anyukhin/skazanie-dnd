@@ -148,8 +148,13 @@ impl Resolve<'_> {
         if self.nested_consequences_resolved {
             return Ok(());
         }
-        let snapshot = self.events.clone();
-        let mut triggered = self.state.clone();
+        self.nested_consequences_since(self.state.clone(), 0)
+    }
+
+    /// Для движения через несколько областей последствия урона, включая
+    /// потерю концентрации, должны быть известны до следующего шага.
+    pub(super) fn nested_consequences_since(&mut self, mut triggered: Value, first: usize) -> Result<(), Interrupt> {
+        let snapshot = self.events[first..].to_vec();
         let command = self.command.clone();
         for resolved in &snapshot {
             triggered = apply_game_event(&triggered, resolved)?;

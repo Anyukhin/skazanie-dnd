@@ -29,6 +29,7 @@ async function mill(t) {
       entities: [{ id: 'old-mill', kind: 'location', name: 'Старая мельница', visibility: 'party' }],
       facts: [
         { id: 'fact:cargo', subject_id: 'old-mill', predicate: 'rumor', object: cargoFact, summary: cargoFact, visibility: 'party', status: 'active' },
+        { id: 'fact:ruby', subject_id: 'old-mill', predicate: 'rumor', object: 'Рубин лежит под мостом.', summary: 'Рубин лежит под мостом.', visibility: 'party', status: 'active' },
         { id: 'fact:guarded', subject_id: 'old-mill', predicate: 'gm_secret', object: '{"topic":"груз"}', summary: guardedFact, visibility: 'gm_only', status: 'active' },
       ],
     },
@@ -45,6 +46,19 @@ async function mill(t) {
   })
   return { code, server, ada, ivo, room, send }
 }
+
+test('краткий вопрос по известному слуху не отрицает собственный ответ и не раскрывает тайну', { timeout: runnerTimeout(90_000) }, async (t) => {
+  const { code, server, ada, send } = await mill(t)
+  const before = (await readJournal(server, code)).current_state_version
+  for (const [i, request_kind] of ['question', 'action'].entries()) {
+    const body = expectStatus(await send(ada, `ruby-${i}`, 'Напомни про рубин', { request_kind }))
+    assert.match(body.narration, /Рубин лежит под мостом/u)
+    assert.doesNotMatch(body.narration, /ничего не знаете|Прямого ответа пока нет/u)
+    assert.ok(!body.narration.includes(guardedFact))
+    assert.equal(body.turn_consumed, false)
+  }
+  assert.equal((await readJournal(server, code)).current_state_version, before)
+})
 
 test('NPC без модели сообщает известную открытую зацепку и записывает источник её раскрытия', { timeout: runnerTimeout(90_000) }, async (t) => {
   const { code, server, ada, ivo, room, send } = await mill(t)

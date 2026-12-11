@@ -251,6 +251,51 @@ fn unique_enums(value: Option<&Value>, values: &[&str], path: &str) -> Checked<V
     Ok(result)
 }
 
+/// Условия защиты стат-блока, которые исполняет урон (`sk_rules::damage`
+/// `conditional_damage_defense_applies`): «кроме магического / серебряного /
+/// адамантинового оружия».
+pub const CONDITIONAL_DAMAGE_DEFENSE_CONDITIONS: [&str; 4] =
+    ["nonmagical-attacks", "nonmagical-weapons", "nonmagical-attacks-except-silvered", "nonmagical-attacks-except-adamantine"];
+
+/// Защита от урона: строка вида урона или запись с условием
+/// `{ types, condition }` в форме бестиария (лист главного противника
+/// сценария по сиду, этап В1). Запись без верного `types` или `condition`
+/// отклоняется прежним отказом недопустимого значения.
+fn damage_defenses(value: Option<&Value>, path: &str) -> Checked<Vec<Value>> {
+    let Some(value) = defined(value) else {
+        return Ok(Vec::new());
+    };
+    let Value::Array(items) = value else {
+        return invalid(format!("{path} должен быть массивом"));
+    };
+    let mut result: Vec<Value> = Vec::new();
+    for (index, entry) in items.iter().enumerate() {
+        let entry = match conditional_damage_defense(entry) {
+            Some(conditional) => conditional,
+            None => Value::String(enum_value(Some(entry), &DAMAGE_TYPES, &format!("{path}[{index}]"))?),
+        };
+        if !result.contains(&entry) {
+            result.push(entry);
+        }
+    }
+    result.truncate(20);
+    Ok(result)
+}
+
+/// Запись `{ types: [...], condition }` с известными видами урона и условием.
+fn conditional_damage_defense(entry: &Value) -> Option<Value> {
+    let Value::Object(map) = entry else { return None };
+    let condition = map.get("condition").and_then(Value::as_str).filter(|condition| CONDITIONAL_DAMAGE_DEFENSE_CONDITIONS.contains(condition))?;
+    let mut types: Vec<&str> = Vec::new();
+    for kind in map.get("types").and_then(Value::as_array)? {
+        let kind = kind.as_str().filter(|kind| DAMAGE_TYPES.contains(kind))?;
+        if !types.contains(&kind) {
+            types.push(kind);
+        }
+    }
+    (!types.is_empty()).then(|| json!({ "types": types, "condition": condition }))
+}
+
 /// `assertUniqueIds(entries, path)`: `Set` по `entry.id` (SameValueZero), в
 /// тексте — `String(entry.id)`.
 fn assert_unique_ids(entries: &[Value], path: &str) -> Checked<()> {
@@ -642,8 +687,9 @@ pub fn normalize_authored_npc_mechanics_at(value: Option<&Value>, path: &str) ->
     result.insert("abilities".into(), bonus_map(field("abilities"), &ABILITIES, &at("abilities"), true)?);
     result.insert("skills".into(), bonus_map(field("skills"), &SKILLS, &at("skills"), false)?);
     result.insert("saving_throws".into(), bonus_map(field("saving_throws"), &ABILITIES, &at("saving_throws"), false)?);
-    for key in ["damage_vulnerabilities", "damage_resistances", "damage_immunities"] {
-        result.insert(key.into(), json!(unique_enums(field(key), &DAMAGE_TYPES, &at(key))?));
+    result.insert("damage_vulnerabilities".into(), json!(unique_enums(field("damage_vulnerabilities"), &DAMAGE_TYPES, &at("damage_vulnerabilities"))?));
+    for key in ["damage_resistances", "damage_immunities"] {
+        result.insert(key.into(), Value::Array(damage_defenses(field(key), &at(key))?));
     }
     result.insert("condition_immunities".into(), json!(unique_enums(field("condition_immunities"), &CONDITIONS, &at("condition_immunities"))?));
     result.insert("traits".into(), Value::Array(traits));

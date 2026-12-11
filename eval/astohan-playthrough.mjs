@@ -97,9 +97,22 @@ const PARTY = option('party', PILOT_BUILDS.map((recipe) => recipe.id).join(','))
 const MINUTES = Number(option('minutes', 20))
 const PORT = Number(option('port', await freePort()))
 const STAMP = new Date().toISOString().replace(/[:.]/gu, '-').slice(0, 19)
-const OUT = resolve(ROOT, option('out', join('tmp', 'astohan-playtest', `${STAMP}${LIVE ? '-live' : ''}${IMPL === 'rust' ? '-rust' : ''}`)))
-const CODE = 'ASTOHAN-RUN'
-const TEMPLATE_ID = 'astohan-plains'
+const OUT = resolve(ROOT, option('out', join('tmp', 'astohan-playtest', `${STAMP}${LIVE ? '-live' : ''}${IMPL === 'rust' ? '-rust' : ''}${option('template', 'astohan-plains') === 'astohan-plains' ? '' : `-${option('template', '')}`}`)))
+// `--template <id>` — любой шаблон мира из `data/campaign-worlds-v1.json`
+// (этап В1): тот же бот, без авторских шагов Асстохана — сюжет ведёт
+// Режиссёр по сценарию кампании (сгенерированному или вечерней арке).
+const TEMPLATE_ID = option('template', 'astohan-plains')
+const AUTHORED = TEMPLATE_ID === 'astohan-plains'
+// Сценарий неавторского мира собирается по сиду кампании (код, мир, герои):
+// с одним кодом все сиды костей шли бы по одному сюжету. Поэтому код
+// неавторского прогона несёт сид — разные сиды дают разные сюжеты, один сид
+// повторяет свой. Асстохан — с прежним кодом; `--code` задаёт код явно.
+const CODE = option('code', AUTHORED ? 'ASTOHAN-RUN' : `RUN-${SEED ?? 'NOSEED'}`)
+// `--direct-route` неавторского мира — прямо к логову по сценарию кампании
+// (подступ, логово) без глав и улик: быстрый разбор боя с главным противником.
+if (!AUTHORED && (FINALE_COMBAT || flag('treaty'))) {
+  throw new Error('--finale-combat и --treaty есть только у Асстохана')
+}
 const RULESET_ID = 'dnd_5e_2014'
 const LAIR = 'astohan-vulkanis-brazier'
 const SARGAT = 'astohan-sargat'
@@ -1405,7 +1418,62 @@ async function runRustCutoverAudit() {
 // ---------------------------------------------------------------------------
 // Сценарий
 
-const ROUTE_PLAN = ['astohan-ash-watch', 'astohan-obsidian-pass', 'astohan-vulkanis-brazier']
+const ROUTE_PLAN = AUTHORED ? ['astohan-ash-watch', 'astohan-obsidian-pass', 'astohan-vulkanis-brazier'] : []
+
+/**
+ * Сюжет неавторского мира из полного вида ведущего: сценарий кампании
+ * (`campaign_scenario`, этап В1) — логово, подступ и главный противник; без
+ * сценария — `null` (вечерняя арка). Бот видит его только как ведущий:
+ * игроку сценарий не уходит.
+ */
+async function generatedPlot() {
+  if (AUTHORED) return null
+  const full = await room(accounts.admin)
+  const scenario = full?.campaign_scenario
+  const finale = (scenario?.beats ?? []).find((beat) => beat.kind === 'finale')
+  if (!finale) return null
+  const boss = (full.social?.npcs ?? []).find((npc) => npc.id === finale.boss?.npc_id)
+  return { scenario, lair: finale.boss.location_id, route: [...finale.location_ids], bossName: boss?.name ?? 'главный враг' }
+}
+
+/** Улики сценария, найденные отрядом (поиск или рассказ хранителя), по полному виду ведущего. */
+function scenarioCluesOf(full) {
+  const scenario = full?.campaign_scenario ?? null
+  const prefix = `fact:secret:scenario:${full?.campaignConcept?.arc?.scenario_id ?? ''}:`
+  const found = new Set()
+  for (const fact of full?.worldMemory?.facts ?? []) {
+    if (fact?.predicate === 'discovery' && String(fact.supersedes_fact_id ?? '').startsWith(prefix)) found.add(String(fact.supersedes_fact_id))
+  }
+  for (const entry of full?.worldMemory?.knowledge_revealed ?? []) {
+    if (String(entry?.fact_id ?? '').startsWith(prefix)) found.add(String(entry.fact_id))
+  }
+  const total = scenario
+    ? (scenario.locations ?? []).reduce((sum, location) => sum + (location.secrets ?? []).length, 0)
+    : null
+  return { scenario_id: full?.campaignConcept?.arc?.scenario_id ?? null, found: found.size, total, outline: scenarioOutline(full) }
+}
+
+/** Сюжет кампании для сравнения сидов: название, скелет, главы, места, хранители, противник, развязки. */
+function scenarioOutline(full) {
+  const scenario = full?.campaign_scenario
+  if (!scenario) return null
+  const places = new Map((full?.worldMap?.locations ?? []).map((location) => [location.id, location.name]))
+  const npcs = new Map((full?.social?.npcs ?? []).map((npc) => [npc.id, npc.name]))
+  // Хранитель улики подступа живёт на месте своей линии: имя — из карточки того места.
+  for (const card of scenario.locations ?? []) for (const npc of card.npcs ?? []) if (!npcs.has(npc.id) && npc.name) npcs.set(npc.id, npc.name)
+  const finale = (scenario.beats ?? []).find((beat) => beat.kind === 'finale')
+  return {
+    title: scenario.title ?? scenario.id,
+    skeleton: scenario.generated?.skeleton ?? null,
+    boss: { monster: scenario.generated?.boss_monster ?? null, name: npcs.get(finale?.boss?.npc_id) ?? finale?.boss?.npc_id ?? null, lair: places.get(finale?.boss?.location_id) ?? finale?.boss?.location_id ?? null },
+    chapters: (scenario.beats ?? []).map((beat) => `${beat.title ?? beat.id}: ${(beat.location_ids ?? []).map((id) => places.get(id) ?? id).join(', ')}`),
+    keepers: [...new Set((scenario.locations ?? []).flatMap((card) => (card.secrets ?? []).flatMap((secret) => (secret.holders ?? []).map((id) => {
+      const name = npcs.get(id) ?? (card.npcs ?? []).find((npc) => npc.id === id)?.name ?? id
+      return `${name} (${places.get(card.location_id) ?? card.location_id})`
+    }))))],
+    endings: (scenario.endings ?? []).map((ending) => ending.title ?? ending.id),
+  }
+}
 
 // Реальные фразы игроков. Уход из сцены и нападение на NPC бот не говорит:
 // они уводят сценарий в сторону, а дорогу и бой он проверяет своими путями.
@@ -1546,9 +1614,9 @@ async function exploreScene(state, round) {
   const dialogueNpcs = new Set(Object.keys(state.scene_dialogues ?? {}))
   const presentNpc = (state.social?.npcs ?? []).find((npc) => scene.npcs.includes(npc.name) && !dialogueNpcs.has(String(npc.id)))
   const lines = [
-    [guest, `Внимательно осматриваю ${scene.location}: ищу следы того, что здесь произошло, и всё, что связано с драконом Саргатом.`, 'осмотр'],
+    [guest, `Внимательно осматриваю ${scene.location}: ищу следы того, что здесь произошло, и всё, что связано с ${AUTHORED ? 'драконом Саргатом' : 'бедой этих мест'}.`, 'осмотр'],
     [owner, 'Иду по следам, которые мы нашли, и пытаюсь понять, куда они ведут.', 'следы'],
-    ...(presentNpc ? [[guest, `Обращаюсь к ${presentNpc.name}: что вы видели в последние дни и кто ещё может знать о налётах дракона?`, 'разговор']] : []),
+    ...(presentNpc ? [[guest, `Обращаюсь к ${presentNpc.name}: что вы видели в последние дни и кто ещё может знать ${AUTHORED ? 'о налётах дракона' : 'о том, что здесь творится'}?`, 'разговор']] : []),
   ]
   // Каэлан приходит в замок только в полночь: отряд ждёт его, как и живой стол.
   if (round === 0 && state.scene?.location_id === 'astohan-forgotten-cliffs' && !(state.scene_dialogues ?? {})['astohan-kaelan']) {
@@ -1564,7 +1632,22 @@ async function exploreScene(state, round) {
   if (round === 0) await sayRealPhrase(2)
 }
 
+/** Первая сцена неавторского мира: разговоры, вопрос о известном, лавка, фразы, Режиссёр. */
+async function genericOpeningScene() {
+  const state = await room()
+  stage(`Сцена 1: ${state.scene?.location ?? 'начало'}`)
+  await trackScene(state)
+  await talkThroughDialogues('opening')
+  await say(accounts.guest.heroId, 'Что мы уже знаем об этом месте и о том, что здесь творится?', { label: 'вопрос', requestKind: 'question', expect: 'any' })
+  await tradeAtMerchant()
+  await sayRealPhrase(2)
+  await settleInteraction('opening')
+  await director('Продолжить приключение')
+  await settleInteraction('opening-director')
+}
+
 async function openingScene() {
+  if (!AUTHORED) return genericOpeningScene()
   stage('Сцена 1: военная галерея Штормберга')
   let state = await room()
   await trackScene(state)
@@ -1665,7 +1748,9 @@ async function playFinaleCombat() {
 }
 
 async function followDirectRoute() {
-  const waypoints = ['astohan-ash-watch', 'astohan-mittlayd', 'astohan-obsidian-pass', LAIR]
+  const plot = AUTHORED ? null : await generatedPlot()
+  if (!AUTHORED && !plot) throw new Error('--direct-route: у кампании нет сценария')
+  const waypoints = AUTHORED ? ['astohan-ash-watch', 'astohan-mittlayd', 'astohan-obsidian-pass', LAIR] : [...plot.route.filter((id) => id !== plot.lair), plot.lair]
   for (const target of waypoints) {
     stage('Дорога: ' + target)
     let state = await room()
@@ -1685,6 +1770,14 @@ async function followDirectRoute() {
 }
 
 async function playUntilFinale() {
+  // Неавторский мир: логово и подступ — из сценария кампании (вид ведущего).
+  const plot = await generatedPlot()
+  if (plot) {
+    ROUTE_PLAN.push(...plot.route.filter((id) => id !== plot.lair), plot.lair)
+    note(`- Сценарий кампании ${plot.scenario.id}: «${plot.scenario.title}», логово ${plot.lair}, противник ${plot.bossName}`)
+  }
+  const lairId = AUTHORED ? 'astohan-vulkanis-brazier' : plot?.lair
+  const bossFight = AUTHORED ? 'Ищем бой с Саргатом и его слугами' : `Ищем бой с ${plot ? 'главным врагом' : 'теми, кто стоит за бедой'} и его слугами`
   let leg = 0
   let lastScene = ''
   let exploreRound = 0
@@ -1723,10 +1816,10 @@ async function playUntilFinale() {
     }
     const arc = state.autonomy?.pacing ?? {}
     // По сценарию финал — логово Саргата, а не номер главы.
-    const finale = state.campaignConcept?.arc?.scenario_id
-      ? state.scene?.location_id === 'astohan-vulkanis-brazier'
+    const finale = state.campaignConcept?.arc?.scenario_id && lairId
+      ? state.scene?.location_id === lairId
       : Number(state.adventure?.chapter) >= Number(state.campaignConcept?.arc?.target_scenes ?? 99)
-    const action = idleDirector >= 3 ? 'Перейти дальше' : finale || arc.phase === 'climax' ? 'Ищем бой с Саргатом и его слугами' : idleDirector === 1 ? 'Ищем бой с теми, кто разорил эти земли' : 'Продолжить приключение'
+    const action = idleDirector >= 3 ? 'Перейти дальше' : finale || arc.phase === 'climax' ? bossFight : idleDirector === 1 ? 'Ищем бой с теми, кто разорил эти земли' : 'Продолжить приключение'
     const before = state.state_version
     const advanced = await director(action)
     await settleInteraction('director')
@@ -1916,7 +2009,7 @@ function writeReport(final, scorecard, usage, audit, quality, judge, sample, rol
   const findingLines = [...grouped.values()].sort((a, b) => severityOrder[a.severity] - severityOrder[b.severity] || b.count - a.count)
     .map((entry) => `- **${entry.severity}** \`${entry.kind}\` ×${entry.count}\n${entry.examples.map((line) => `  - ${line}`).join('\n')}`)
   const md = [
-    `# Прогон «Асстоханские равнины» — ${STAMP}${IMPL === 'rust' ? ' · сервер Rust' : ''}`,
+    `# Прогон «${AUTHORED ? 'Асстоханские равнины' : template.name}» — ${STAMP}${IMPL === 'rust' ? ' · сервер Rust' : ''}`,
     '',
     `Режим: **${LIVE ? 'вызовы модели включены' : 'без модели'}**${SEED != null ? `, сид костей ${SEED}` : ''} · длительность ${minutes} мин · исход кампании **${scorecard.status}${scorecard.ending ? ` (${scorecard.ending})` : ''}** · итоговая оценка **${scorecard.overall}/10**`,
     `Блокеров ${scorecard.blockers}, критичных ${scorecard.critical}, серьёзных ${scorecard.major}, мелких ${findings.length - scorecard.blockers - scorecard.critical - scorecard.major}.`,
@@ -2004,7 +2097,16 @@ function writeReport(final, scorecard, usage, audit, quality, judge, sample, rol
     }),
   ].join('\n') + '\n')
   writeFileSync(join(OUT, 'transcript.md'), `# Хроника прогона ${STAMP}\n${transcript.join('\n')}\n`)
-  writeFileSync(join(OUT, 'report.json'), JSON.stringify({ stamp: STAMP, impl: IMPL, live: LIVE, seed: SEED, minutes: Number(minutes), scorecard, stats, findings, narrateLatency, usage, budget, adjudicator, narration: { quality, judge, roles }, audit, final: { lifecycle: final?.mechanics?.campaign_lifecycle ?? null, chapter: final?.adventure?.chapter, location: final?.scene?.location } }, null, 2))
+  // Сводка сюжета для таблицы «до/после» этапа В1: сцены, улики, разговоры, бои, финал.
+  const summary = {
+    template: TEMPLATE_ID, seed: SEED, scenario_id: stats.plot?.scenario_id ?? null,
+    scenes: stats.scenes.length, chapters: stats.chapters,
+    clues_found: stats.plot?.found ?? null, clues_total: stats.plot?.total ?? null, discoveries: stats.discoveries,
+    dialogue_choices: stats.dialogue.chosen, npc_replies: stats.npcReplies, combats: stats.combats, combat_wins: stats.combatWins,
+    finale_reached: scorecard.status === 'completed', ending: scorecard.ending, dead_ends: stats.deadEnds,
+    blockers: scorecard.blockers, critical: scorecard.critical,
+  }
+  writeFileSync(join(OUT, 'report.json'), JSON.stringify({ stamp: STAMP, impl: IMPL, live: LIVE, seed: SEED, template: TEMPLATE_ID, summary, minutes: Number(minutes), scorecard, stats, findings, narrateLatency, usage, budget, adjudicator, narration: { quality, judge, roles }, audit, final: { lifecycle: final?.mechanics?.campaign_lifecycle ?? null, chapter: final?.adventure?.chapter, location: final?.scene?.location } }, null, 2))
   const serverErrors = logs.split('\n').filter((line) => /error|ошибк|exception|unhandled/iu.test(line) && !/ROUTERAI|api[_-]?key/iu.test(line)).slice(0, 60)
   writeFileSync(join(OUT, 'server-errors.log'), serverErrors.join('\n'))
 }
@@ -2029,10 +2131,10 @@ async function main() {
   accounts.guest = accounts.players[1]
   const creator = FINALE_COMBAT ? accounts.admin : accounts.owner
   const created = await request('/api/campaigns', { method: 'POST', account: creator, body: {
-    code: CODE, name: FINALE_COMBAT ? 'Асстохан: изолированный бой' : 'Асстоханские равнины',
+    code: CODE, name: FINALE_COMBAT ? 'Асстохан: изолированный бой' : AUTHORED ? 'Асстоханские равнины' : template.name,
     ...(FINALE_COMBAT
       ? { state: await lairOpening() }
-      : { bootstrap: { partyName: 'Пепельный отряд', world: {}, worldTemplateId: TEMPLATE_ID, slotCount: PARTY.length, startLevel: START_LEVEL, rulesetId: RULESET_ID, campaignMode: 'adventure' } }),
+      : { bootstrap: { partyName: AUTHORED ? 'Пепельный отряд' : 'Отряд стенда', world: {}, worldTemplateId: TEMPLATE_ID, slotCount: PARTY.length, startLevel: START_LEVEL, rulesetId: RULESET_ID, campaignMode: 'adventure' } }),
   } })
   if (created.status !== 201) throw new Error(`Кампания не создана: ${created.status} ${created.text.slice(0, 400)}`)
   note(`Кампания «${created.body.state.campaign}», старт в «${created.body.state.scene.location}», редакция ${created.body.state.ruleset_id}, мир ${created.body.state.worldMap?.locations?.length} мест, отряд: ${PARTY.join(', ')}`)
@@ -2088,7 +2190,7 @@ async function main() {
   } else if (flag('treaty')) {
     final = await playTreatyRoute()
   } else {
-    if (await travelTo('astohan-ash-watch')) await trackScene(await room())
+    if (AUTHORED && await travelTo('astohan-ash-watch')) await trackScene(await room())
     final = await playUntilFinale()
   }
 
@@ -2104,6 +2206,7 @@ async function main() {
   } else {
     note(`\n### Эпилог\n${final.mechanics.campaign_lifecycle?.epilogue ?? '—'}`)
   }
+  try { stats.plot = scenarioCluesOf(await room(accounts.admin)) } catch { /* без сводки сюжета */ }
   return final
 }
 

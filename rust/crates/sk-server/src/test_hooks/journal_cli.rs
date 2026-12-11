@@ -263,6 +263,7 @@ fn append(store: &EventStore, campaign: &str, input: &str) -> Result<Value, CliE
         idempotency_key: key.to_string(),
         command_id,
         events,
+        image: None,
         force_snapshot: false,
         metadata: json!({}),
     })?;
