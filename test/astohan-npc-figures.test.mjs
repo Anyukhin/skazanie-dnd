@@ -144,6 +144,49 @@ test('дворовые NPC проходят через настоящую GLB-в
   }
 })
 
+test('костюм торговца и трактирщика на костях настоящего GLB и встроенной фигуры', async () => {
+  const entry = manifest.models.find(item => item.key === 'hero-male')
+  const bytes = readFileSync(new URL('../public' + entry.url, import.meta.url))
+  const loader = new (await import('three/examples/jsm/loaders/GLTFLoader.js')).GLTFLoader()
+  loader.register(() => ({ name: 'test-no-textures', loadTexture: () => Promise.resolve(new THREE.Texture()) }))
+  const options = { manifest, loader, fetcher: async () => new Response(bytes) }
+  for (const [role, costume] of [['странствующий торговец припасами', 'merchant-cloak'], ['трактирщица', 'innkeeper-apron']]) {
+    const input = {
+      id: 'opaque', label: 'Собеседник', archetype: role, kind: 'neutral',
+      appearance: { version: 2, profile: 'warrior', equipment: 'unarmed', loadout: {} },
+    }
+    for (const source of ['glb', 'procedural']) {
+      const actor = source === 'glb' ? await models.createActorModel(input, options) : models.createProceduralActorModel(input, manifest)
+      try {
+        assert.equal(actor.source, source)
+        const coat = actor.getObjectByName('astohan-npc-' + costume)
+        assert.ok(coat, role + ' / ' + source)
+        assert.equal(coat.parent.name, source === 'glb' ? 'spine_02' : 'rig-torso')
+        assert.equal(coat.userData.board3dPickable, false)
+        assert.equal(Boolean(actor.getObjectByName('astohan-npc-merchant-satchel')), costume === 'merchant-cloak')
+        for (const pose of ['idle', 'walk', 'hit']) {
+          actor.setPose(pose, .38)
+          actor.updateMatrixWorld(true)
+          const box = new THREE.Box3().setFromObject(coat)
+          assert.ok(box.min.y > 0 && box.max.y < 1.6 && box.max.x - box.min.x < 1, role + ' / ' + pose)
+        }
+      } finally { actor.dispose() }
+    }
+  }
+})
+
+test('костюм определяется только открытой ролью нейтрального персонажа и уступает особой внешности', () => {
+  const input = { id: 'merchant', label: 'Мартен', archetype: 'торговец', kind: 'neutral' }
+  for (const patch of [
+    { archetype: 'незнакомец' }, { kind: 'hero' }, { kind: 'enemy' }, { modelKey: 'hero-male' },
+    { label: 'Король Арес' }, { appearance: { version: 1, profile: 'goblin', equipment: 'unknown' } },
+  ]) {
+    const actor = models.createProceduralActorModel({ ...input, ...patch }, manifest)
+    try { assert.equal(actor.getObjectByName('astohan-npc-merchant-cloak'), undefined) }
+    finally { actor.dispose() }
+  }
+})
+
 test('те же четыре NPC проходят процедурную ветку и сохраняют отдельные силуэты', () => {
   const cases = [
     ['Король Арес', 'astohan-npc-crown'],

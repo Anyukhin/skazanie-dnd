@@ -235,6 +235,56 @@ function toban(root: THREE.Object3D, head: THREE.Object3D, torso: THREE.Object3D
   ], orientation)
 }
 
+/** Обычный житель получает костюм по открытой роли. Сведения из лавки,
+ * инвентаря, идентификатора и других скрытых данных сюда не передаются. */
+export function dressTradeNpc(root: THREE.Object3D, role: string, orientation: Orientation) {
+  const words = role.toLocaleLowerCase('ru').replace(/[^\p{L}]+/gu, ' ').trim()
+  const innkeeper = /(?:^| )(?:трактирщик|трактирщица|корчмарь|корчмарка|хозя(?:ин|йка) (?:таверны|трактира)|innkeeper|tavern keeper)(?: |$)/u.test(words)
+  const merchant = /(?:^| )(?:торговец|торговка|купец|купчиха|лавочник|лавочница|merchant|trader|shopkeeper)(?: |$)/u.test(words)
+  if (!innkeeper && !merchant) return
+  const head = root.getObjectByName(orientation === 'glb' ? 'Head' : 'rig-head')
+  const torso = root.getObjectByName(orientation === 'glb' ? 'spine_02' : 'rig-torso')
+  if (!head || !torso) return
+  if (orientation === 'procedural') hide(root, /^(?:helmet(?:-rim|-crest)?|torso-panel)$/u)
+  if (innkeeper) {
+    // Льняной передник с завязками и широким карманом поверх винного жилета.
+    const linen = '#fff2cd'
+    onTorso(torso, 'innkeeper-apron', [
+      fabric([
+        [.33, .115, .103, .38], [.26, .209, .154, .55], [.15, .231, .17, .56],
+        [-.18, .207, .185, .32], [-.27, .211, .184, .44],
+      ], '#922f22', '#d48549'),
+      apron(),
+      ...[-1, 1].map(side => beam([side * .092, .207, .17], [side * .085, .353, .10], .02, .014, linen)),
+      colorPart(tube([[-.185, -.15, .20], [0, -.15, .251], [.185, -.15, .20]], .023), '#e4ce9f'),
+      colorPart(new THREE.BoxGeometry(.215, .12, .02).translate(0, -.34, .249), linen),
+      beam([-.11, -.288, .265], [.11, -.288, .265], .008, .008, '#a24b34'),
+    ], orientation)
+    return
+  }
+  // Широкие поля шляпы и контрастная кайма читаются сверху. Ремень с
+  // сумкой и плащ движутся вместе с грудной костью в поворотах и на шаге.
+  const wool = '#175a5b', trim = '#e9b65b', leather = '#9b4e23'
+  onHead(head, 'merchant-hat', [
+    colorPart(new THREE.CylinderGeometry(.206, .215, .019, 18).translate(0, .176, 0), '#123e42'),
+    colorPart(new THREE.CylinderGeometry(.103, .134, .116, 14).translate(0, .234, 0), wool),
+    colorPart(new THREE.CylinderGeometry(.132, .137, .025, 14).translate(0, .201, 0), trim),
+  ], orientation)
+  onTorso(torso, 'merchant-cloak', [
+    fabric([
+      [.359, .128, .116, .28], [.29, .223, .159, .39], [.206, .292, .195, .57],
+      [.11, .309, .219, .87], [-.205, .287, .225, 1.05], [-.54, .335, .277, 1.19], [-.595, .34, .28, 1.24],
+    ], wool, trim, 2, .055),
+    oval([0, .27, .169], [.04, .046, .023], trim),
+  ], orientation)
+  onTorso(torso, 'merchant-satchel', [
+    colorPart(tube([[-.166, .315, .112], [-.112, .185, .191], [.078, -.015, .221], [.211, -.201, .19]], .021), leather),
+    colorPart(new THREE.BoxGeometry(.227, .173, .106).translate(.199, -.261, .177), '#66351d'),
+    colorPart(new THREE.BoxGeometry(.234, .102, .038).translate(.199, -.226, .229), leather),
+    oval([.199, -.262, .251], [.026, .028, .012], trim),
+  ], orientation)
+}
+
 function gedrik(root: THREE.Object3D, head: THREE.Object3D, torso: THREE.Object3D, orientation: Orientation) {
   hide(root, STOCK_HAIR)
   hide(root, /^torso-panel$/u)
