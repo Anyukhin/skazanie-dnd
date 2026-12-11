@@ -40,7 +40,9 @@ function map(hidden = []) {
   return JSON.parse(JSON.stringify(serializeTacticalMap(value)))
 }
 const actors = [{ id: 'mage', x: 1, y: 6 }, { id: 'target', x: 6, y: 6 }]
-const authored = (effect) => effect?.group.userData.astohanPrimary === true
+// Флаг основного объёма решает, нужен ли второй рисунок на полу. Проверка
+// света авторских штампов не должна пропускать семейные и образцовые эффекты.
+const authored = (effect) => effect?.group.userData.astohanPrimary === true && !showcase(effect) && !effect.group.userData.ownsAreaSurface
 // Образцовый эффект (src/spell-showcase-3d.ts): свой вид целиком, как у «Огненного шара».
 // Семейный эффект (src/spell-showcase-families.ts) — тот же приём и те же правила.
 const showcase = (effect) => effect?.group.userData.showcase ?? effect?.group.userData.family

@@ -170,6 +170,68 @@ test('3D: волны «Левитации» поднимаются, перья �
   }
 })
 
+test('3D: объём без двойного рисунка, текстуры и матрицы переиспользуются и освобождаются, в режиме без движения свечения нет', () => {
+  for (const id of ['fly', 'fireball', 'magic-missile', 'ice-knife', 'chain-lightning', 'hold-person']) {
+    const cue = cueFor(catalog.find(spell => spell.id === id), { targetIds: ['foe'], targetId: 'foe' })
+    for (const motion of ['full', 'reduced']) {
+      const effect = board3d.createSpellEffect3D({ ...cue, motion }, actors, MAP)
+      assert.ok(effect, id)
+      const full = motion === 'full'
+      assert.equal(effect.group.userData.astohanPrimary === true, full, id)
+      if (id === 'fireball') assert.equal(effect.group.userData.ownsAreaSurface === true, full)
+      const resources = new Set()
+      const textures = () => effect.group.children.map(mesh => mesh.material?.map).filter(Boolean)
+      const before = textures()
+      assert.equal(before.length > 0, full, id)
+      for (const mesh of effect.group.children) {
+        if (mesh.isInstancedMesh) resources.add(mesh)
+        if (mesh.material) resources.add(mesh.material)
+        if (mesh.geometry) resources.add(mesh.geometry)
+        if (mesh.material?.map) resources.add(mesh.material.map)
+      }
+      const disposed = new Map()
+      for (const resource of resources) resource.addEventListener('dispose', () => disposed.set(resource, (disposed.get(resource) ?? 0) + 1))
+      for (const progress of [.08, .39, .56, .71, .86, .98, 1]) {
+        effect.update(progress)
+        const now = textures()
+        assert.equal(now.length, before.length)
+        now.forEach((value, i) => assert.equal(value, before[i], id))
+        assert.ok(drawCalls(effect) <= 16, id)
+        for (const mesh of effect.group.children) {
+          if (mesh.instanceMatrix) assert.ok(mesh.instanceMatrix.array.every(Number.isFinite), id)
+        }
+      }
+      effect.dispose()
+      assert.equal(disposed.size, resources.size, id)
+      assert.ok([...disposed.values()].every(count => count === 1), id)
+    }
+  }
+})
+
+test('3D: у «Полёта» две стороны раскрываются от плеч и остаются на получателе, скрытая цель не получает крыльев', () => {
+  const cue = cueFor(catalog.find(spell => spell.id === 'fly'), { targetId: 'ally', targetIds: ['ally'] })
+  const effect = board3d.createSpellEffect3D(cue, actors, MAP)
+  const feathers = effect.group.children.find(mesh => mesh.geometry.attributes.color?.itemSize === 4)
+  assert.ok(feathers?.isInstancedMesh)
+  const spread = phase => {
+    effect.update(phase)
+    const a = feathers.instanceMatrix.array
+    let left = Infinity, right = -Infinity
+    for (let i = 0; i < feathers.count; i++) {
+      const x = a[i * 16 + 12] + a[i * 16]
+      left = Math.min(left, x)
+      right = Math.max(right, x)
+    }
+    assert.ok(Math.abs((left + right) / 2 - 3.5) < .05)
+    return right - left
+  }
+  const early = spread(.24), peak = spread(.71)
+  assert.ok(peak > 2.8 && peak > early * 1.65)
+  assert.equal(spread(.24), early, 'повтор фазы восстанавливает тот же размах')
+  effect.dispose()
+  assert.equal(board3d.createSpellEffect3D(cue, actors, map(value => setCell(value, 3, 7, { revealed: false }))), null)
+})
+
 test('3D: залп сохраняет число снарядов, скрытой и заблокированной цели не достаётся эффект', () => {
   const fog = map(value => setCell(value, 8, 5, { revealed: false }))
   const byId = id => catalog.find(spell => spell.id === id)
