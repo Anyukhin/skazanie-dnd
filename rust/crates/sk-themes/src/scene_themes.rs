@@ -29,11 +29,14 @@ use sk_tactical::tactical_map::TacticalMapError;
 pub mod catalog;
 mod build;
 mod cave;
+mod crypt;
+mod dress;
 mod graph;
 mod hideout;
 mod open;
 mod temple;
 mod ruins;
+mod yards;
 
 pub use build::{build_themed_scene, layout_settlement, SceneLevel, ThemedScene};
 pub use catalog::{
