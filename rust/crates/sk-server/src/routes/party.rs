@@ -293,7 +293,9 @@ async fn cast_vote(core: &Rc<GameCore>, app: &std::sync::Arc<crate::state::AppSt
             let derive = |state: &Value, _loaded: &sk_store::Loaded| -> Result<Vec<Value>, sk_core::RuleError> {
                 assert_snapshot_voter(state)?;
                 let resolved = if abstain { resolve_party_abstain(state, &input) } else { resolve_party_vote(state, &input) }.map_err(party_rule)?;
-                Ok(resolved.get("events").and_then(Value::as_array).cloned().unwrap_or_default())
+                let mut events = resolved.get("events").and_then(Value::as_array).cloned().unwrap_or_default();
+                crate::director_transition::cancel_blocked_travel_vote(state, &resolved, &mut events);
+                Ok(events)
             };
             let journal = HookedJournal(&core.events);
             let executor = AuthoritativeExecutor::new(&journal);

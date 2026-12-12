@@ -30,6 +30,7 @@ mod scenario;
 pub use scenario::scenario_treaty_parley;
 pub mod scenario_lines;
 mod scene;
+pub use scene::assert_scene_change_available;
 mod social_check;
 mod society;
 mod spell;

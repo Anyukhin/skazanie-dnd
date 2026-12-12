@@ -43,6 +43,26 @@ async function soloCampaign(t, { code, quests = [], stateOverrides = {} }) {
   return { baseUrl, adminCookie }
 }
 
+test('соло-стол не записывает автоматический голос за уход во время боя', { timeout: runnerTimeout(60_000) }, async (t) => {
+  const code = 'SOLO-FIGHT'
+  const { baseUrl, adminCookie } = await soloCampaign(t, { code, stateOverrides: {
+    enemies: [{ id: 'enemy', name: 'Страж', hp: 12, maxHp: 12, armor: 12, x: 5, y: 4 }],
+    mechanics: { combat: { active: true, round: 1, active_index: 0, initiative: [{ actor_id: 'lira', total: 12 }, { actor_id: 'enemy', total: 6 }] } },
+  } })
+  const headers = { 'Content-Type': 'application/json', Cookie: adminCookie }
+  const room = async () => (await (await fetch(baseUrl + '/api/rooms/' + code, { headers })).json()).state
+  const before = await room()
+  assert.equal(before.mechanics.combat.active, true)
+  const reply = await fetch(baseUrl + '/api/narrate', {
+    method: 'POST', headers, body: JSON.stringify({ campaignId: code, action: 'Уходим отсюда', idempotency_key: 'solo-in-combat' }),
+  })
+  assert.equal(reply.status, 400)
+  assert.equal((await reply.json()).code, 'SCENE_ADVANCE_DURING_COMBAT')
+  const after = await room()
+  assert.equal(after.agentInteraction, null)
+  assert.equal(after.state_version, before.state_version)
+})
+
 test('соло-стол уходит из локации без карточки голосования', { timeout: runnerTimeout(60_000) }, async (t) => {
   const { baseUrl, adminCookie } = await soloCampaign(t, { code: 'SOLO-EXIT' })
 

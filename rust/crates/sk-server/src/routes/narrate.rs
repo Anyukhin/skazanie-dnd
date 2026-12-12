@@ -617,6 +617,7 @@ async fn turn_body(core: &Rc<GameCore>, turn: &Turn, hub: &NarrationHub, message
     // там решение принимает кубик, а не отряд.
     let solo_exit = match director_interaction.as_ref().filter(|proposal| proposal.get("type").and_then(Value::as_str) == Some("vote")) {
         Some(_) => {
+            sk_rules::validate::assert_scene_change_available(state).map_err(Failure::from)?;
             let accounts = app.accounts.clone();
             let (campaign, voters_state) = (campaign_id.clone(), state.clone());
             blocking(move || crate::access::campaign_voter_count(&accounts, &campaign, &voters_state)).await?? <= 1

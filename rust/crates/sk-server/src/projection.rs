@@ -497,9 +497,17 @@ pub async fn persist_interaction_projection(core: Rc<GameCore>, accounts: Arc<Ac
         decision_options.insert("policy".into(), policy);
     }
     let opened = sk_memory::party_decision::party_decision_opened_event(interaction, None, &Value::Object(decision_options)).map_err(party_failure)?;
-    let journal = HookedJournal(&core.events);
-    let executor = AuthoritativeExecutor::new(&journal);
-    let committed = executor.commit_derived(DerivedRequest::events(campaign_id, &idempotency_key, Producer::PartyDecision, vec![opened])).map_err(executor_failure)?;
+    // Пока читали членства, мог начаться бой или открыться другое решение.
+    let derive = |current: &Value, _: &sk_store::Loaded| {
+        if js::truthy(current.get("agentInteraction")) {
+            return Err(sk_core::RuleError::new("PARTY_DECISION_CONFLICT", "Сначала завершите текущее решение отряда"));
+        }
+        if interaction["type"] == "vote" {
+            sk_rules::validate::assert_scene_change_available(current)?;
+        }
+        Ok(vec![opened.clone()])
+    };
+    let committed = commit_derived_with(&core, campaign_id, &idempotency_key, Producer::PartyDecision, &derive)?;
     let Some(committed) = committed else { return Ok(None) };
     persist_authoritative_projection(&core, campaign_id, &committed.commit.state, &committed.commit.events, None, PersistOptions::default())
 }
