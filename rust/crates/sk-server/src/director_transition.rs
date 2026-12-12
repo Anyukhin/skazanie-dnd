@@ -198,7 +198,7 @@ fn pending_world_travel(state: &Value) -> Option<&Value> {
     let decision = state.get("agentInteraction")?;
     if decision["status"] != "resolved" || decision["type"] != "vote"
         || decision["id"].as_str().is_some_and(|id| id.starts_with("autonomy-"))
-        || ["questAcceptance", "questAbandonment", "scenarioTreaty", "scenarioLine"].iter().any(|field| decision.get(field).is_some())
+        || ["questAcceptance", "questAbandonment", "scenarioTreaty", "scenarioLine", "scenarioHostility"].iter().any(|field| decision.get(field).is_some())
         || recorded_world_destination(state, decision).is_none() {
         return None;
     }
@@ -713,6 +713,17 @@ pub async fn execute_solo_party_exit(input: SoloExitInput<'_>) -> Result<Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hostility_never_routes_the_party_even_with_a_destination() {
+        let state = json!({ "agentInteraction": {
+            "id": "hostility", "status": "resolved", "type": "vote", "resolvedOptionId": "accept",
+            "scenarioHostility": { "schemaVersion": 1, "actorId": "boren", "npcId": "astohan-ares" },
+            "destinationLocationId": "astohan-mirror-lake", "options": [{ "id": "accept", "label": "Идём к озеру" }]
+        }});
+        assert!(pending_world_travel(&state).is_none());
+        assert!(sk_agents::scene_architect::interpret_resolved_party_decision(Some(&json!("[РЕШЕНИЕ ГРУППЫ] Идём к озеру")), &state).is_none());
+    }
 
     #[test]
     fn party_decision_tool_like_js() {
