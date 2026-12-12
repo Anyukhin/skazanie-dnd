@@ -170,6 +170,7 @@ pub fn use_level_transition(r: &mut Resolve<'_>) -> Flow {
         payload.insert("map".into(), serialize(&target)?);
     }
     let targets = position_actors(&positions);
+    r.events.extend(crate::areas::lifecycle::expiry_events(&r.state, &r.command, None));
     r.events.push(event_from(&r.command, "MapLevelChanged", Some(Value::Object(payload)), Some(&targets)));
     Ok(())
 }
@@ -462,6 +463,7 @@ pub fn advance_scene(r: &mut Resolve<'_>) -> Flow {
     }
     let mut scene_event = event_from(&r.command, "SceneAdvanced", Some(Value::Object(payload)), Some(&position_actors(&positions)));
     scene_event["event_id"] = json!(scene_event_id);
+    r.events.extend(crate::areas::lifecycle::expiry_events(&r.state, &r.command, None));
     r.events.push(scene_event.clone());
     let mut transitioned = crate::replay::apply_game_event(&r.state, &scene_event)?;
     if let Some(sky) = sk_world_time::weather::region_weather_event_draft(&r.state, &transitioned) {

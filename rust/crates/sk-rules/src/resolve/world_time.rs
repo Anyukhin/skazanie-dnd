@@ -114,6 +114,7 @@ impl Resolve<'_> {
         let mut event = event_from(source_command, "TimeAdvanced", Some(Value::Object(payload)), Some(&json!([])));
         event["event_schema_version"] = Value::from(2);
         self.events.push(event);
+        self.events.extend(crate::areas::lifecycle::expiry_events(&source_state, source_command, Some(normalized_clock_seconds(before_seconds + elapsed_seconds))));
         let expired = expired_summons_between(&source_state, before_seconds, before_seconds + elapsed_seconds);
         self.events.extend(summon_expiry_events(source_command, &source_state, &expired, true));
         if elapsed_minutes <= 0.0 {
