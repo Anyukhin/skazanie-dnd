@@ -413,9 +413,9 @@ fn direct_grid_ray_clear(origin: GridCell, target: GridCell, radius: f64, probes
 /// Заливка покрытой части круга для заклинаний, огибающих углы. Компонента
 /// со стороны начала строится отдельно, чтобы непрозрачное ребро ровно у
 /// начала не открыло путь во вторую комнату.
-fn corner_flood_reaches(origin: GridCell, target: GridCell, radius: f64, probes: &Probes) -> bool {
-    if !circular_cell_covered(relative(target, origin), radius) {
-        return false;
+fn corner_flood(origin: GridCell, target: Option<GridCell>, radius: f64, probes: &Probes) -> HashSet<GridCell> {
+    if target.is_some_and(|cell| !circular_cell_covered(relative(cell, origin), radius)) {
+        return HashSet::new();
     }
     let seeds = accessible_origin_seeds(origin, radius, probes);
     let mut visited: HashSet<GridCell> = seeds.iter().copied().collect();
@@ -424,8 +424,8 @@ fn corner_flood_reaches(origin: GridCell, target: GridCell, radius: f64, probes:
     while queue_index < queue.len() {
         let current = queue[queue_index];
         queue_index += 1;
-        if current == target {
-            return true;
+        if Some(current) == target {
+            break;
         }
         for (dx, dy) in CARDINAL_OFFSETS {
             let next = offset_cell(current, dx, dy);
@@ -440,7 +440,7 @@ fn corner_flood_reaches(origin: GridCell, target: GridCell, radius: f64, probes:
             queue.push(next);
         }
     }
-    false
+    visited
 }
 
 /// Параметры [`circular_area_line_of_effect`] — поля `options` в JS.
@@ -476,10 +476,22 @@ pub fn circular_area_line_of_effect(origin: Point, target_cell: Point, options: 
     }
     let probes = Probes { open: options.is_open_cell, blocked: options.is_blocked_edge };
     if options.spreads_around_corners {
-        corner_flood_reaches(safe_origin, safe_target, radius, &probes)
+        corner_flood(safe_origin, Some(safe_target), radius, &probes).contains(&safe_target)
     } else {
         direct_grid_ray_clear(safe_origin, safe_target, radius, &probes)
     }
+}
+
+/// Все клетки огибающей углы области за один обход. Набор предназначен
+/// для проверки принадлежности, порядок событий от него не зависит.
+pub fn circular_spread_cells(origin: Point, options: &LineOfEffectOptions) -> HashSet<GridCell> {
+    let Some(origin) = safe_grid_point(origin) else { return HashSet::new() };
+    let radius = radius_cells(finite_or(options.radius_feet, 0.0) / 5.0);
+    if radius <= 0.0 {
+        return HashSet::new();
+    }
+    let probes = Probes { open: options.is_open_cell, blocked: options.is_blocked_edge };
+    corner_flood(origin, None, radius, &probes)
 }
 
 /// Параметры [`circular_area_cells`] — `{ origin, radiusFeet, cellFeet = 5,
@@ -840,6 +852,22 @@ mod tests {
         let wall = Walls::closed(&[(4, 2)]);
         assert!(!wall.line((1, 2), (7, 2), 60.0, false));
         assert!(wall.line((1, 2), (7, 2), 60.0, true));
+    }
+
+    #[test]
+    fn one_spread_matches_individual_queries_including_closed_edges() {
+        let origin = Point::new(4.0, 3.0);
+        let open = |cell: GridCell| cell != GridCell::new(4, 5);
+        let blocked = |a: GridCell, b: GridCell| a.x == b.x && a.y.min(b.y) == 1;
+        let options = LineOfEffectOptions { radius_feet: 30.0, spreads_around_corners: true, is_open_cell: Some(&open), is_blocked_edge: Some(&blocked) };
+        let reached = circular_spread_cells(origin, &options);
+        assert!(reached.contains(&GridCell::new(4, 6)));
+        assert!(!reached.contains(&GridCell::new(4, 1)));
+        for x in -3..=11 {
+            for y in -4..=10 {
+                assert_eq!(reached.contains(&GridCell::new(x, y)), circular_area_line_of_effect(origin, Point::new(x as f64, y as f64), &options));
+            }
+        }
     }
 
     #[test]

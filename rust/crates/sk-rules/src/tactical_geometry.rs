@@ -17,7 +17,7 @@
 //! Мир NPC (`server/npc-positioning.mjs`, крейт `sk-npc-world`) геометрия
 //! читает через переходник [`npc_positioning`].
 
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
 
 use serde_json::{json, Map, Value};
@@ -200,11 +200,14 @@ pub struct Scene<'a> {
     pub state: &'a Value,
     cells: OnceCell<CellMap<'a>>,
     map: OnceCell<Option<TacticalMap>>,
+    // Один экземпляр Scene видит одну неизменяемую карту с текущими
+    // дверями и стенами. При смене состояния обходы не переиспользуются.
+    pub(crate) spreads: RefCell<HashMap<(Key, u64), HashSet<GridCell>>>,
 }
 
 impl<'a> Scene<'a> {
     pub fn new(state: &'a Value) -> Self {
-        Self { state, cells: OnceCell::new(), map: OnceCell::new() }
+        Self { state, cells: OnceCell::new(), map: OnceCell::new(), spreads: RefCell::default() }
     }
 
     /// `tacticalCellMap(state)`.
@@ -214,7 +217,13 @@ impl<'a> Scene<'a> {
 
     /// `sceneTacticalMap(state)`.
     pub fn map(&self) -> Option<&TacticalMap> {
-        self.map.get_or_init(|| scene_tactical_map(self.state)).as_ref()
+        self.map.get_or_init(|| crate::spells::barriers::map_for(self.state, scene_tactical_map(self.state), false)).as_ref()
+    }
+
+    /// Физическая преграда может быть прозрачной для взгляда.
+    pub fn for_sight(state: &'a Value) -> Self {
+        let map = crate::spells::barriers::map_for(state, scene_tactical_map(state), true);
+        Self { state, cells: OnceCell::new(), map: OnceCell::from(map), spreads: RefCell::default() }
     }
 
     /// Клетка `scene.cells` по точке.
@@ -566,9 +575,13 @@ pub fn shortest_tactical_path(state: &Value, actor_id: &str, destination: Point,
     }
     let owned_map;
     let map: Option<&TacticalMap> = match options.tactical_map {
+        Some(map) if crate::spells::barriers::present(state) => {
+            owned_map = crate::spells::barriers::map_for(state, map.cloned(), false);
+            owned_map.as_ref()
+        }
         Some(map) => map,
         None => {
-            owned_map = scene_tactical_map(state);
+            owned_map = crate::spells::barriers::map_for(state, scene_tactical_map(state), false);
             owned_map.as_ref()
         }
     };
@@ -583,6 +596,12 @@ pub fn shortest_tactical_path(state: &Value, actor_id: &str, destination: Point,
     let start = key_of(from);
     let target = key_of(to);
     let mover = game::find_actor(state, actor_id);
+    let water_walk = crate::geometry::movement::water_walk_until(state, actor_id).is_some();
+    let passable_tile = |key: Key, anchor: Point| {
+        let tile = cells.get(&key).copied();
+        is_walkable_cell(tile) || (water_walk && key_of(anchor) != target
+            && tile.is_some_and(|cell| cell["type"] == "water" && js::is_true(cell.get("revealed"))))
+    };
     let can_move_through_larger = mover.and_then(|mover| js::path(mover, &["speciesBenefits", "mechanics", "move_through_larger"])) == Some(&Value::Bool(true));
     let mut occupied_actors: HashMap<Key, Vec<&Value>> = HashMap::new();
     if can_move_through_larger {
@@ -620,7 +639,7 @@ pub fn shortest_tactical_path(state: &Value, actor_id: &str, destination: Point,
     let can_occupy_anchor = |position: Point, allow_target: bool| -> bool {
         if mover_side == 1 {
             let key = key_of(position);
-            if !is_walkable_cell(cells.get(&key).copied()) || prop_occupied.contains(&key) {
+            if !passable_tile(key, position) || prop_occupied.contains(&key) {
                 return false;
             }
             if npc_occupied.contains(&key) && (key == target || !npc_transit.contains(&key)) {
@@ -645,7 +664,7 @@ pub fn shortest_tactical_path(state: &Value, actor_id: &str, destination: Point,
         let blocking = if key_of(position) == target { &occupied } else { &pass_occupied };
         for cell in footprint {
             let key = key_of(cell);
-            if !is_walkable_cell(cells.get(&key).copied()) || prop_occupied.contains(&key) {
+            if !passable_tile(key, position) || prop_occupied.contains(&key) {
                 return false;
             }
             if npc_occupied.contains(&key) && (key == target || !npc_transit.contains(&key)) {

@@ -102,8 +102,11 @@ pub fn opportunity_attackers(state: &Value, mover_id: &str, from: Option<&Value>
         if distance > reach {
             continue;
         }
-        if path.iter().any(|step| sk_geometry::actor_footprint::footprint_distance_feet(Some(candidate), mover, Some(&position), Some(step)).unwrap_or(0.0) > reach) {
-            attackers.push(candidate.clone());
+        if let Some(exit) = path.iter().position(|step| sk_geometry::actor_footprint::footprint_distance_feet(Some(candidate), mover, Some(&position), Some(step)).unwrap_or(0.0) > reach) {
+            let last = if exit == 0 { from } else { path.get(exit - 1) };
+            if crate::spells::field::sees_departure(state, &candidate_id, mover_id, sk_geometry::Point::from_value(last)) {
+                attackers.push(candidate.clone());
+            }
         }
     }
     attackers.sort_by(|left, right| by_initiative(&order, &sk_core::game::actor_id(left), &sk_core::game::actor_id(right)));
@@ -332,7 +335,7 @@ pub fn ally_attack_reaction_for(state: &Value, attacker_id: &str, target_id: &st
             if !sk_core::game::is_living_actor(candidate) || incapacitating_condition_for(state, &id).is_some() || !reaction_available(state, &id) {
                 return None;
             }
-            if condition_ids_for(state, &id).contains("blinded") {
+            if condition_ids_for(state, &id).contains("blinded") || crate::spells::field::obscured_between(state, &id, attacker_id) {
                 return None;
             }
             let at_point = actor_point(state, &id)?;
@@ -590,6 +593,9 @@ fn spell_reactor(state: &Value, candidate: &Value, spell_id: &str, source_id: &s
     let from = actor_point(state, &id);
     let to = actor_point(state, source_id);
     let (spell, slot) = (spell?, slot?);
+    if sk_core::game::uses_2014(state) && (crate::spells::field::blind(state, &id) || crate::spells::field::obscured_between(state, &id, source_id)) {
+        return None;
+    }
     if !spell_component_availability_for(state, Some(candidate), Some(&spell)).available {
         return None;
     }

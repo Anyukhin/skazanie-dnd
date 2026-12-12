@@ -128,7 +128,7 @@ pub fn actor_footprint_fits(state: &Value, actor_id: &str, anchor: Point, option
     let map = match options.map {
         Some(map) => map,
         None => {
-            owned_map = crate::tactical_geometry::scene_tactical_map(state);
+            owned_map = crate::spells::barriers::map_for(state, crate::tactical_geometry::scene_tactical_map(state), false);
             owned_map.as_ref()
         }
     };

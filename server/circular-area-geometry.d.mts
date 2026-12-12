@@ -24,3 +24,4 @@ export function circularAreaLineOfEffect(
   targetCell: GridCell,
   options: CircularAreaLineOfEffectOptions,
 ): boolean
+export function circularSpreadCells(origin: GridCell, options: CircularAreaLineOfEffectOptions): Set<string>

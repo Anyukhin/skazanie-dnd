@@ -1664,9 +1664,7 @@ fn next_weapon_hit(r: &mut Resolve<'_>, state: &Value, hit: &NextWeaponHit<'_>) 
                 });
                 r.events.push(event_from(&command_with_rules(&command, &[rule_ids::TURNS]), "ActorMoved", Some(body), Some(&targets(target_value))));
                 let moved_state = r.project_events()?;
-                let from_value = point_or_null(pushed_from);
-                let to_value = point_json(last);
-                let consequences = r.area_entry_consequences(&moved_state, target_id, Some(&from_value), Some(&to_value), Some("forced-entry"))?;
+                let consequences = r.forced_area_consequences(&moved_state, target_id, pushed_from, &path)?;
                 r.events.extend(consequences);
                 r.burning_forced_entry(target_id, &path)?;
             }

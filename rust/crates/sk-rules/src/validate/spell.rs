@@ -46,7 +46,7 @@ fn circular_line_of_effect_for(state: &Value, origin: Point, target: Point, radi
     if cells.is_empty() {
         return true;
     }
-    let map = crate::tactical_geometry::scene_tactical_map(state);
+    let map = crate::spells::barriers::map_for(state, crate::tactical_geometry::scene_tactical_map(state), false);
     let is_open = |cell: sk_geometry::GridCell| crate::tactical_geometry::is_transparent_cell(cells.get(&crate::tactical_geometry::key_of(crate::tactical_geometry::grid_point(cell))).copied());
     let is_blocked = |from: sk_geometry::GridCell, to: sk_geometry::GridCell| crate::tactical_geometry::sight_edge_blocked(map.as_ref(), crate::tactical_geometry::grid_point(from), crate::tactical_geometry::grid_point(to));
     sk_geometry::circular_area_geometry::circular_area_line_of_effect(
@@ -197,13 +197,15 @@ pub fn check_cast_spell(v: &mut Validation<'_>) -> Step {
         }
     }
     let range = field(&spell, "range");
-    let maximum_range = if metamagic.contains("metamagic-distant") && js::number(range) > 0.0 { js::number(range) * 2.0 } else { js::number(range) };
+    let distant = metamagic.contains("metamagic-distant") && !(uses_2014 && spell_id == "misty-step");
+    let maximum_range = if distant && js::number(range) > 0.0 { js::number(range) * 2.0 } else { js::number(range) };
     let Some(from) = crate::tactical_geometry::actor_point(state, &actor_id) else { return Err(rule("Заклинатель должен находиться на карте", "MAP_POSITION_REQUIRED")) };
     let blind = crate::geometry::footprint::blind_target_allowed(&v.command, context, Some(state));
     let target_kind = field(&spell, "target").and_then(Value::as_str);
     let select_in_area = js::is_true(field(&spell, "selectTargetsInArea"));
     if target_kind == Some("point") {
         check_point_target(v, &spell, from, maximum_range, blind)?;
+        crate::spells::barriers::layout(state, &v.command, &spell)?;
     } else if target_kind == Some("self") && select_in_area {
         check_self_area_targets(v, &spell)?;
     } else if target_kind != Some("self") {
@@ -258,6 +260,16 @@ fn check_point_target(v: &mut Validation<'_>, spell: &Value, from: Point, maximu
     let cells = crate::tactical_geometry::tactical_cell_map(state);
     let cell = cells.get(&crate::tactical_geometry::key_of(to)).copied();
     let kind = field(spell, "kind").and_then(Value::as_str);
+    let spell_id = field(spell, "id").and_then(Value::as_str);
+    let door_2014 = sk_core::game::uses_2014(state) && kind == Some("teleport") && spell_id == Some("dimension-door");
+    if sk_core::game::uses_2014(state) && matches!(spell_id, Some("misty-step" | "dimension-door")) && from == to {
+        return Err(rule("Выберите другую точку для переноса", "INVALID_DESTINATION"));
+    }
+    if sk_core::game::uses_2014(state) && matches!(spell_id, Some("misty-step" | "dimension-door"))
+        && (unique_strings(v.command.get("target_ids")).iter().any(|id| id != &actor_id)
+            || v.command.get("target_id").and_then(Value::as_str).is_some_and(|id| !id.is_empty() && id != actor_id)) {
+        return Err(rule("Сейчас можно перенести только самого заклинателя", "TELEPORT_COMPANION_UNAVAILABLE"));
+    }
     let needs_empty = matches!(kind, Some("summon" | "teleport")) || field(spell, "id").and_then(Value::as_str) == Some("guardian-of-faith");
     if field(spell, "id").and_then(Value::as_str) == Some("guardian-of-faith") {
         let occupied_by_actor = sk_core::game::list_actors(state).into_iter().any(|actor| {
@@ -268,7 +280,16 @@ fn check_point_target(v: &mut Validation<'_>, spell: &Value, from: Point, maximu
             return Err(rule("Стражу нужна свободная клетка", "INVALID_DESTINATION"));
         }
     }
-    if !crate::tactical_geometry::is_walkable_cell(cell) || (needs_empty && !crate::geometry::footprint::actor_footprint_fits(state, &actor_id, to, crate::geometry::footprint::FitOptions::default())) {
+    // Занятая цель «Переносящей двери» — исход уже состоявшегося
+    // сотворения. Проверка не раскрывает, кто или что за стеной.
+    if door_2014 {
+        for point in crate::tactical_geometry::actor_footprint_cells_at(state, &actor_id, Some(to)) {
+            let destination = cells.get(&crate::tactical_geometry::key_of(point)).copied();
+            if !crate::tactical_geometry::is_walkable_cell(destination) && destination.and_then(|tile| tile.get("type")).and_then(Value::as_str) != Some("wall") {
+                return Err(rule("Для переноса нужна точка на текущей карте", "INVALID_DESTINATION"));
+            }
+        }
+    } else if !crate::tactical_geometry::is_walkable_cell(cell) || (needs_empty && !crate::geometry::footprint::actor_footprint_fits(state, &actor_id, to, crate::geometry::footprint::FitOptions::default())) {
         return Err(rule("Выбранная клетка недоступна", "INVALID_DESTINATION"));
     }
     let without_sight = kind == Some("teleport") && field(spell, "id").and_then(Value::as_str) == Some("dimension-door");
@@ -280,7 +301,17 @@ fn check_point_target(v: &mut Validation<'_>, spell: &Value, from: Point, maximu
         return Err(rule("Клетка находится вне дальности заклинания", "TARGET_OUT_OF_RANGE"));
     }
     if !without_sight {
-        if crate::areas::shape::circular_spell_geometry(spell) {
+        if js::is_true(field(spell, "requiresSight")) && (crate::spells::field::blind(state, &actor_id) || crate::spells::field::obscured_to(state, &actor_id, to)) {
+            return Err(rule("Для этого заклинания нужно видеть выбранную точку", "SPELL_TARGET_REQUIRES_SIGHT"));
+        }
+        if spell_id == Some("misty-step") && sk_core::game::uses_2014(state) {
+            let sight = crate::tactical_geometry::Scene::for_sight(state);
+            let visible = crate::tactical_geometry::actor_footprint_cells_at(state, &actor_id, Some(from)).into_iter()
+                .any(|start| !crate::tactical_geometry::trajectory_details_in(&sight, start, to).blocked);
+            if !visible {
+                return Err(rule("Обзор точки переноса перекрывает преграда", "TRAJECTORY_BLOCKED"));
+            }
+        } else if crate::areas::shape::circular_spell_geometry(spell) {
             let origin = Point::from(sk_geometry::circular_area_geometry::grid_origin_for_target_cell(to));
             let clear = crate::tactical_geometry::actor_footprint_cells_at(state, &actor_id, Some(from)).into_iter().any(|cell| circular_line_of_effect_for(state, origin, cell, 600.0, false));
             if !clear {
@@ -288,6 +319,12 @@ fn check_point_target(v: &mut Validation<'_>, spell: &Value, from: Point, maximu
             }
         } else {
             crate::geometry::forced::assert_clear_actor_to_point(state, &actor_id, Some(from), to)?;
+        }
+    }
+    if js::is_true(at(field(spell, "createsAreaEffect"), "requiresPlants")) {
+        let plants = crate::spells::field::plant_cells(state, &v.command, spell);
+        if !plants.iter().any(|point| blind || cells.get(&crate::tactical_geometry::key_of(*point)).is_some_and(|cell| js::is_true(cell.get("revealed")))) {
+            return Err(rule("В области нет открытых клеток с травой или кустарником", "SPELL_PLANTS_REQUIRED"));
         }
     }
     if js::is_true(field(spell, "selectTargetsInArea")) {
@@ -460,11 +497,14 @@ fn check_creature_targets(v: &mut Validation<'_>, spell: &Value, from: Point, ma
                 return Err(rule("Цель находится вне дальности заклинания", "TARGET_OUT_OF_RANGE"));
             }
             let verified_2014 = sk_core::game::uses_2014(state) && MechanicsSupport::is(field(spell, "mechanicsSupport"), MechanicsSupport::Verified);
-            if distance_value > 5.0 || field(spell, "id").and_then(Value::as_str) == Some("longstrider") || verified_2014 {
+            if distance_value > 5.0 || field(spell, "id").and_then(Value::as_str) == Some("longstrider") || verified_2014 || crate::spells::barriers::present(state) {
                 crate::geometry::forced::assert_clear_actor_trajectory(&target_state, &source_id, id, Some(source_position), Some(to), blind)?;
             }
         }
         if js::is_true(field(spell, "requiresSight")) {
+            if crate::spells::field::obscured_between(&target_state, &actor_id, id) {
+                return Err(rule("Для этого заклинания нужно видеть выбранное существо", "SPELL_TARGET_REQUIRES_SIGHT"));
+            }
             let source_conditions = condition_ids_for(state, &actor_id);
             let target_conditions = condition_ids_for(state, id);
             let darkness = (source_conditions.contains("magical-darkness") || target_conditions.contains("magical-darkness")) && !crate::checks::saves::sees_in_magical_darkness(sk_core::game::find_actor(state, &actor_id));

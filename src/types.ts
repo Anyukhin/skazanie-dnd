@@ -393,6 +393,8 @@ export type CombatSpell = {
   saveAbility?: 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha'
   conditions?: string[]
   radius?: number
+  upcastRadiusPerLevel?: number
+  requiresSight?: boolean
   areaShape?: 'sphere' | 'cone' | 'line' | 'cube' | 'cylinder'
   /** Для куба сторона в футах; `radius` остаётся радиусом круглых областей. */
   areaSideFeet?: number
@@ -2920,6 +2922,9 @@ export type GameMechanics = Record<string, unknown> & {
     geometry_version?: AreaGeometryVersion
     grid_origin?: { x: number; y: number }
     difficult_terrain?: boolean
+    movement_cost_multiplier?: number
+    obscurement?: 'heavy' | 'magical-darkness'
+    barrier?: { version: 1; kind: 'force' | 'stone'; side: 'west' | 'east' | 'north' | 'south' }
     trigger_on_enter?: boolean
     trigger_on_turn_end?: boolean
     save_ability?: string | null

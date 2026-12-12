@@ -344,6 +344,14 @@ pub fn condition_attack_modifiers(state: &Value, attacker_id: &str, target_id: &
     let beyond_reach = options.distance_feet.is_some_and(|distance| distance > condition_reach);
     let ranged = options.profile_kind == Some("ranged");
     let mut result = AttackConditionModifiers::default();
+    // У атакующего помеха за невидимую цель и преимущество за то, что
+    // цель не видит его. Если обзор закрыт в обе стороны, они гасят друг друга.
+    if crate::spells::field::obscured_between(state, attacker_id, target_id) {
+        result.disadvantage.push("target:obscured".into());
+    }
+    if crate::spells::field::obscured_between(state, target_id, attacker_id) {
+        result.advantage.push("attacker:unseen".into());
+    }
     let devils_sight = sees_in_magical_darkness(find(state, attacker_id));
     let flag = |effect: Option<&Value>, key: &str| js::truthy(effect.and_then(|effect| effect.get(key)));
     for condition in &attacker_conditions {

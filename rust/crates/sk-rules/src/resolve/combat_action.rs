@@ -1677,7 +1677,7 @@ fn shove(r: &mut Resolve<'_>, a: &Act) -> Flow {
         });
         r.events.push(event_from(&a.rules(&[rule_ids::TURNS]), "ActorMoved", Some(payload), Some(&a.target_targets())));
         let entered = reduce_events(&state, &r.events)?;
-        let consequences = r.area_entry_consequences(&entered, &a.target_key, Some(&pushed_from), Some(&point_json(last)), Some("forced-entry"))?;
+        let consequences = r.forced_area_consequences(&entered, &a.target_key, actor_point(&state, &a.target_key), &path)?;
         r.events.extend(consequences);
         r.burning_forced_entry(&a.target_key, &path)?;
     }

@@ -79,14 +79,16 @@ fn active_effects(state: &Value) -> Vec<Value> {
     sk_core::game::mechanics(state).get("active_effects").and_then(Value::as_array).cloned().unwrap_or_default()
 }
 
-/// Переход через границу области. Шаг внутри неё не считается новым входом.
+/// Вход в область либо очередные пять футов по шипам. Признак шага
+/// записывается только для новых областей, старые записи не меняются.
 pub(crate) fn entered_areas<'scene, 'state>(scene: &'scene Scene<'state>, moved_id: &'scene str, from: Option<Point>, to: Option<Point>) -> impl Iterator<Item = &'state Value> + 'scene {
     let actor = sk_core::game::find_actor(scene.state, moved_id);
     sk_core::game::mechanics(scene.state).get("active_effects").and_then(Value::as_array).into_iter().flatten().filter(move |effect| {
         js::is_true(effect.get("trigger_on_enter"))
             && !area_effect_spares_actor(Some(effect), moved_id)
+            && (!js::is_true(effect.get("entry_during_own_turn")) || !sk_core::game::combat_active(scene.state) || crate::combat::turn::is_active_turn_actor(scene.state, moved_id))
             && crate::areas::shape::position_in_effect_in(scene, to, effect, actor)
-            && !crate::areas::shape::position_in_effect_in(scene, from, effect, actor)
+            && (js::is_true(effect.get("damage_per_step")) || !crate::areas::shape::position_in_effect_in(scene, from, effect, actor))
     })
 }
 
@@ -349,7 +351,7 @@ impl Resolve<'_> {
         if let Some(source) = effect.get("source_actor") {
             payload.insert("source_actor".into(), source.clone());
         }
-        if let Some(effect_id) = effect.get("effect_id") {
+        if let Some(effect_id) = effect.get("effect_id").filter(|_| effect["condition_duration"] != "until-removed") {
             payload.insert("effect_id".into(), effect_id.clone());
         }
         if with_spell {
@@ -361,6 +363,28 @@ impl Resolve<'_> {
         vec![event_from(&command_with_rules(&self.command, &[rule_ids::CONDITIONS]), "ConditionAdded", Some(Value::Object(payload)), Some(&json!([actor_id])))]
     }
 
+    /// У толчка нет затрат обычного перемещения, но каждое пройденное
+    /// пятифутовое деление может задеть шипы. Прежние области сохраняют
+    /// свои триггеры в пункте назначения, когда новых зон на карте нет.
+    pub(crate) fn forced_area_consequences(&mut self, state: &Value, id: &str, from: Option<Point>, path: &[Point]) -> Result<Vec<Value>, Interrupt> {
+        let Some(&to) = path.last() else { return Ok(Vec::new()) };
+        let mut previous = from.map(point_json);
+        let zones = sk_core::game::mechanics(state).get("active_effects").and_then(Value::as_array);
+        if path.len() == 1 || !zones.is_some_and(|areas| areas.iter().any(|effect| effect["area_lifecycle_version"] == 1)) {
+            return self.area_entry_consequences(state, id, previous.as_ref(), Some(&point_json(to)), Some("forced-entry"));
+        }
+        let mut events = Vec::new();
+        let mut working = state.clone();
+        for &step in path {
+            let point = point_json(step);
+            working["mechanics"]["positions"][id] = point.clone();
+            let entry = self.area_entry_consequences(&working, id, previous.as_ref(), Some(&point), Some("forced-entry"))?;
+            push_all(&mut events, &mut working, entry)?;
+            previous = Some(point);
+        }
+        Ok(events)
+    }
+
     /// `areaEntryConsequences(state, command, movedId, from, to, { trigger = 'area-enter' })`:
     /// вход в длящуюся область шагом или принудительным перемещением.
     pub fn area_entry_consequences(&mut self, state: &Value, moved_id: &str, from: Option<&Value>, to: Option<&Value>, trigger: Option<&str>) -> Result<Vec<Value>, Interrupt> {
@@ -369,13 +393,27 @@ impl Resolve<'_> {
             return Ok(Vec::new());
         }
         let scene = Scene::new(state);
-        let candidates: Vec<Value> = entered_areas(&scene, moved_id, truthy_point(from), truthy_point(to)).cloned().collect();
+        let candidates: Vec<Value> = entered_areas(&scene, moved_id, truthy_point(from), truthy_point(to))
+            .filter(|effect| trigger != "teleport-entry" || !js::is_true(effect.get("damage_per_step"))).cloned().collect();
+        let actor = sk_core::game::find_actor(state, moved_id);
+        let mut released = Vec::new();
+        for effect in sk_core::game::mechanics(state).get("active_effects").and_then(Value::as_array).into_iter().flatten() {
+            if !js::is_true(effect.get("release_on_exit")) || crate::areas::shape::position_in_effect_in(&scene, truthy_point(to), effect, actor) {
+                continue;
+            }
+            if sk_core::game::conditions(state, moved_id).iter().any(|condition| condition["id"] == effect["condition"] && condition["effect_id"] == effect["effect_id"]) {
+                let payload = json!({"condition": effect["condition"], "effect_id": effect["effect_id"], "trigger": "area-exit"});
+                released.push(event_from(&command_with_rules(&self.command, &[rule_ids::CONDITIONS]), "ConditionRemoved", Some(payload), Some(&json!([moved_id]))));
+            }
+        }
         if candidates.is_empty() {
-            return Ok(Vec::new());
+            return Ok(released);
         }
         let moved = sk_core::game::find_actor(state, moved_id).cloned();
         let mut events = Vec::new();
         let mut working = state.clone();
+        push_all(&mut events, &mut working, released)?;
+        let mut stepped_on_spikes = false;
         for effect in candidates {
             if !still_affected(&working, moved_id) {
                 break;
@@ -387,6 +425,13 @@ impl Resolve<'_> {
             }
             if area_effect_triggered_this_turn(&working, Some(live.as_ref().unwrap_or(&effect)), moved_id) || area_effect_already_holds(&working, Some(&effect), moved_id) {
                 continue;
+            }
+            // Два перекрывающихся поля одного заклинания не суммируются.
+            if js::is_true(effect.get("damage_per_step")) {
+                if stepped_on_spikes {
+                    continue;
+                }
+                stepped_on_spikes = true;
             }
             if let Some(mark) = area_trigger_mark_event(&working, &self.command, Some(&effect), moved_id, trigger) {
                 push_all(&mut events, &mut working, vec![mark])?;
@@ -520,10 +565,8 @@ impl Resolve<'_> {
                         payload.insert("trigger".into(), Value::String(trigger.into()));
                         let pushed = event_from(&command_with_rules(&self.command, &[rule_ids::CONDITIONS]), "ActorMoved", Some(Value::Object(payload)), Some(&json!([id])));
                         push_all(&mut events, &mut working, vec![pushed])?;
-                        let from_value = pushed_from.map(point_json);
-                        let to_value = point_json(last);
                         let state = working.clone();
-                        let entry = self.area_entry_consequences(&state, &id, from_value.as_ref(), Some(&to_value), Some("forced-entry"))?;
+                        let entry = self.forced_area_consequences(&state, &id, pushed_from, &path)?;
                         push_all(&mut events, &mut working, entry)?;
                         let burning = crate::burning_surface::entry_events(&working, &self.command, &id, &path, None, "forced-entry");
                         push_all(&mut events, &mut working, burning)?;
