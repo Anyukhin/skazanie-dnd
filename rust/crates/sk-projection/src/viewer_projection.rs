@@ -32,6 +32,7 @@ use std::fmt;
 use serde_json::{json, Map, Value};
 use sk_core::indexmap::IndexSet;
 use sk_core::{hash, js, re, text};
+use sk_rules::combat::observations::{concealed, observed_immunities, OBSERVED_IMMUNITIES};
 use sk_rules::tactical_geometry::Scene;
 use sk_tactical::tactical_map::{self as tmap, PropMount, TacticalMap, TacticalMapError, TacticalProp};
 
@@ -1456,8 +1457,13 @@ fn public_actor_keyed_map_for(value: Option<&Value>, enemies: &IndexSet<String>,
     Value::Object(js::entries(map).into_iter().filter(|(owner, _)| !enemies.contains(*owner) || known(owner)).map(|(key, value)| (key.clone(), value.clone())).collect())
 }
 
-/// `publicResourcesFor(state, value)`.
-fn public_resources_for(state: &Value, value: Option<&Value>) -> R<Value> {
+fn spell_slot(resource: &str) -> bool {
+    resource.starts_with("spell_slots_") || matches!(resource, "pact_slots" | "mystic_arcanum_6")
+}
+
+/// Факт траты ячейки виден в событии, но запас противника закрыт, как и
+/// остальная часть его блока заклинаний.
+fn public_resources_for(state: &Value, value: Option<&Value>, enemies: &IndexSet<String>) -> R<Value> {
     let Some(map) = plain(value) else { return Ok(Value::Object(Map::new())) };
     let mut out = Map::new();
     for (owner, pools) in js::entries(map) {
@@ -1465,6 +1471,11 @@ fn public_resources_for(state: &Value, value: Option<&Value>) -> R<Value> {
             out.insert(owner.clone(), pools.clone());
             continue;
         };
+        if enemies.contains(owner) {
+            let kept = js::entries(pool_map).into_iter().filter(|(resource, _)| !spell_slot(resource)).map(|(key, value)| (key.clone(), value.clone())).collect();
+            out.insert(owner.clone(), Value::Object(kept));
+            continue;
+        }
         let players = list_or_empty(get(Some(state), "players"), "state.players")?;
         let Some(actor) = players.iter().find(|candidate| js::s(get(Some(candidate), "id")) == *owner) else {
             out.insert(owner.clone(), pools.clone());
@@ -2553,7 +2564,7 @@ fn player_mechanics(
         out.insert("reaction_preferences".into(), Value::Object(own));
     }
     if out.contains_key("resources") {
-        let resources = public_resources_for(state, out.get("resources"))?;
+        let resources = public_resources_for(state, out.get("resources"), enemies)?;
         out.insert("resources".into(), resources);
     }
     let mut movement = Map::new();
@@ -2609,6 +2620,20 @@ fn player_mechanics(
     if objectish(combat) {
         let mut public_combat = spread_any(combat);
         public_combat.shift_remove("combat_instance_id");
+        if public_combat.shift_remove(OBSERVED_IMMUNITIES).is_some() {
+            if let Some(observer) = actor.as_str().filter(|id| sk_core::game::player_actor(state, id).is_some()) {
+                let own: Vec<Value> = observed_immunities(state, observer)
+                    .filter(|(target, _)| {
+                        visible.contains(*target) && enemies.contains(*target) && !concealed(state, target)
+                            && sk_rules::geometry::footprint::actor_footprint_visible(state, target, sk_rules::tactical_geometry::actor_point(state, target))
+                    })
+                    .map(|(target, kind)| json!({ "actor_id": observer, "target_id": target, "damage_type": kind }))
+                    .collect();
+                if !own.is_empty() {
+                    public_combat.insert(OBSERVED_IMMUNITIES.into(), Value::Array(own));
+                }
+            }
+        }
         let empty = Value::Object(Map::new());
         let economy_source = coalesce(get(combat, "action_economy"), Some(&empty));
         let mut economy_out = Map::new();
@@ -3065,6 +3090,15 @@ fn event_for_viewer(event: &Value, user: Option<&Value>, actor: &Value, state: &
         None => String::new(),
     };
     let enemy_actor = enemies.contains(&js::s(visible.get("actor_id")));
+    if matches!(type_string.as_str(), "ResourceSpent" | "ResourceRestored")
+        && target_ids.first().map_or(enemy_actor, |owner| enemies.contains(owner))
+        && payload.get("resource").and_then(Value::as_str).is_some_and(spell_slot)
+    {
+        remove_keys(&mut payload, &["before", "after", "max"]);
+    }
+    if type_string == "DamageApplied" {
+        payload.shift_remove("damage_observation_version");
+    }
     if !enemy_target_id.is_empty() && !exact_enemy_health_known(source, &enemy_target_id, actor) {
         remove_keys(
             &mut payload,
@@ -3090,7 +3124,7 @@ fn event_for_viewer(event: &Value, user: Option<&Value>, actor: &Value, state: &
             visible.insert("source_rule_ids".into(), Value::Array(kept));
         }
         if type_string == "HealingApplied" {
-            remove_keys(&mut payload, &["requested_amount", "applied_amount"]);
+            remove_keys(&mut payload, &["requested_amount", "applied_amount", "amount"]);
         }
     }
     if !enemy_target_id.is_empty() {

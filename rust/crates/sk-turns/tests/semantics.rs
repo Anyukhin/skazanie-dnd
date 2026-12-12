@@ -1188,3 +1188,67 @@ fn controller_chooses_a_second_target_without_replacing_concentration() {
     state["mechanics"]["conditions"]["second"] = json!([{"id":"hidden"}]);
     assert!(plan_npc_turn(&state, "wolf").unwrap().iter().all(|command| command["command_type"] != "CastSpell"));
 }
+
+fn archer_2014() -> Value {
+    let mut state = two_targets_on_npc_turn();
+    state["ruleset_id"] = json!("dnd_5e_2014");
+    state["ruleset_version"] = json!("2014.1.0");
+    state["enabled_rule_packs"] = json!(["dnd_5e_2014"]);
+    state["scene"] = json!({"turn":1, "cells":cells(9,3)});
+    for (index, id, x) in [(0, "hero", 0), (1, "second", 6)] {
+        state["players"][index]["x"] = json!(x);
+        state["mechanics"]["positions"][id]["x"] = json!(x);
+    }
+    state["enemies"][0]["action_profiles"] = json!([{
+        "id":"shortbow", "kind":"ranged", "attack_modifier":4, "range_feet":320,
+        "normal_range_feet":80, "damage_type":"piercing", "damage_expression":"1d6+2"
+    }]);
+    state
+}
+
+#[test]
+fn archer_changes_target_for_cover_but_not_for_secret_armor_or_exact_hit_points() {
+    let open = archer_2014();
+    let candidates = |state: &Value| sk_turns::npc_turn_scheduler::probe::target_candidates_json(state, "wolf").unwrap();
+    let mut private = open.clone();
+    private["players"][0]["armor"] = json!(21);
+    private["players"][1]["hp"] = json!(5);
+    private["players"][1]["maxHp"] = json!(5);
+    assert_eq!(candidates(&open), candidates(&private), "оба героя выглядят невредимыми");
+    let mut covered = open.clone();
+    covered["scene"]["cells"][10]["feature"] = json!("pillar");
+    assert_eq!(candidates(&covered)[1]["coverLevel"], "three-quarters");
+    for (state, target, other) in [(open, "hero", "second"), (covered, "second", "hero")] {
+        let journal = store();
+        initialize(&journal, "NPC-UNIT", state);
+        let engine = bounded();
+        let result = block_on(run_npc_turn_scheduler(run("NPC-UNIT", &journal, &engine, None))).unwrap();
+        let attack = result.events.iter().find(|e| e["event_type"] == "AttackResolved").expect("выстрел");
+        assert_eq!(attack["target_ids"], json!([target]));
+        assert_eq!(sk_core::game::find_actor(&result.state, target).unwrap()["hp"], 25);
+        assert_eq!(sk_core::game::find_actor(&result.state, other).unwrap()["hp"], 30);
+    }
+}
+
+#[test]
+fn a_concealed_party_does_not_offer_coordinates_to_any_attack() {
+    let mut state = archer_2014();
+    state["mechanics"]["conditions"]["hero"] = json!([{"id":"hidden"}]);
+    state["mechanics"]["conditions"]["second"] = json!([{"id":"invisible"}]);
+    state["enemies"][0]["spellcasting"] = json!({
+        "ability":"int", "attack_bonus":6, "save_dc":14,
+        "spells":[{"id":"fire-bolt","uses":"at-will"},{"id":"fireball","uses":1}]
+    });
+    state["enemies"][0]["special_actions"] = json!([{
+        "id":"breath","kind":"save_area","area":{"shape":"cone","length_ft":30},
+        "damage":[{"expression":"6d6","type":"fire"}],"save":{"dc":12,"ability":"dex","success":"half_damage"}
+    }]);
+    let plan = plan_npc_turn(&state, "wolf").unwrap();
+    assert_eq!(event_types_of_commands(&plan), ["EndTurn"]);
+    let journal = store();
+    initialize(&journal, "NPC-UNIT", state);
+    let engine = bounded();
+    let result = block_on(run_npc_turn_scheduler(run("NPC-UNIT", &journal, &engine, None))).unwrap();
+    assert!(result.events.iter().all(|event| !matches!(event["event_type"].as_str(), Some("ResourceSpent" | "CombatEnded" | "DamageApplied" | "AttackResolved" | "SpellCast"))));
+    assert_eq!(result.state["activePlayerId"], "second");
+}

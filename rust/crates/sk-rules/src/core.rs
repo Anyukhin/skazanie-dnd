@@ -311,6 +311,9 @@ pub fn event_from(command: &Value, event_type: &str, payload: Option<Value>, tar
         map.insert("battle_log_path_version".into(), Value::from(MOVE_BATTLE_LOG_PATH_VERSION));
         versioned = Value::Object(map);
     }
+    if event_type == "DamageApplied" {
+        crate::combat::observations::mark_observable_hit(command, &mut versioned);
+    }
     let mut payload_rule_ids: Vec<&str> = Vec::new();
     if js::truthy(field(&original, "resistance_cantrip_reduction")) || js::truthy(field(&original, "aura_of_life_source")) {
         payload_rule_ids.push(rule_ids::RESISTANCE);

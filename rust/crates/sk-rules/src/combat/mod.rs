@@ -5,6 +5,7 @@ pub mod class_features;
 pub mod encounter;
 pub mod monsters;
 pub mod npc_items;
+pub mod observations;
 pub mod place_encounter;
 pub mod turn;
 pub mod weapons;
