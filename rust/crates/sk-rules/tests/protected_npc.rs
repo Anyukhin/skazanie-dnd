@@ -1,11 +1,9 @@
 //! Мирные сюжетные лица (решение владельца Р11) и розыск за нападение при
 //! свидетелях (Р12) через Rules Engine.
 //!
-//! У короля Ареса и маршала Ивары в Штормберге есть боевые листы, но в
-//! кампании по сценарию удар по ним — `AssaultNpc` (отношение, свидетели,
-//! закон), а не бой: `AttackNpc`, встреча ведущего или Режиссёра с ними и урон
-//! `HarmNpc` получают отказ `SCENARIO_NPC_PROTECTED`. Противник сюжета (Ломар)
-//! дерётся, как прежде; вольная кампания того же мира защиты не знает.
+//! С Аресом бой возможен после согласия отряда. Для остальных семи лиц
+//! действуют `AssaultNpc` и прежние гарантии Р11. Вольная кампания того же
+//! мира не требует решения отряда о судьбе Ареса.
 //!
 //! Р12: нападение `v2` при свидетелях сверх пострадавшего сразу даёт первую
 //! ступень розыска («приметили»), с глазу на глаз — как прежде. Старое
@@ -19,6 +17,7 @@ use sk_rules::outcome::Outcome;
 use sk_rules::replay::replay_events;
 use sk_rules::resolve::api;
 use sk_scenario::campaign_scenario::{build_scenario_arc_plan, list_campaign_scenarios};
+use sk_scenario::protected_npcs::{ares_dead, crown_conflict, crown_independent, HOSTILITY_DECISION_COMMAND, INDEPENDENT_QUEST_ID};
 use sk_society::law_and_order::{guard_encounter_trigger_for, wanted_level_here, wanted_price_bps};
 use sk_society::npc_assault::{ASSAULT_POLICY_ID, ASSAULT_POLICY_ID_V1};
 
@@ -110,35 +109,104 @@ fn events_of<'a>(events: &'a [Value], kind: &str) -> Vec<&'a Value> {
     events.iter().filter(|event| event["event_type"] == kind).collect()
 }
 
+fn attack_king() -> Value {
+    json!({ "command_type": "AttackNpc", "command_id": "attack-ares", "actor_id": "hero", "npc_id": ARES })
+}
+
+fn resolve_vote(open: &Value, option: &str) -> Value {
+    let input = json!({ "interactionId": open["agentInteraction"]["id"], "heroId": "hero", "optionId": option });
+    let result = sk_memory::party_decision::resolve_party_vote(open, &input).expect("голос игрока");
+    replay_events(open, result["events"].as_array().expect("события голосования")).expect("состояние решения")
+}
+
 #[test]
-fn striking_the_king_is_an_assault_not_a_fight() {
+fn proposing_an_attack_spends_nothing_even_for_a_single_player() {
     let state = stormberg(&[ARES, IVARA]);
-    let events = resolve(&assault(ARES), &state, hero()).expect("нападение на короля проходит, хоть у него и есть лист");
+    let strike = json!({ "command_type": "MakeAttack", "command_id": "strike-ares", "actor_id": "hero", "target_id": ARES, "weapon_id": "unarmed" });
+    for action in [attack_king(), strike] {
+        let events = resolve(&action, &state, hero()).expect("предложение нападения");
+        assert_eq!(events.len(), 1, "{events:#?}");
+        assert_eq!(events[0]["event_type"], "PartyDecisionOpened");
+        assert_eq!(events[0]["payload"]["request_command_type"], action["command_type"]);
+        let open = replay_events(&state, &events).expect("голосование");
+        let card = &open["agentInteraction"];
+        assert_eq!(card["scenarioHostility"]["npcId"], ARES);
+        assert_eq!(card["requiredVotes"], 1);
+        assert!(!crown_independent(&open) && !crown_conflict(&open));
+        let finish = json!({ "command_type": HOSTILITY_DECISION_COMMAND, "command_id": "finish", "interaction_id": card["id"] });
+        let server = json!({ "isDirector": true });
+        assert!(resolve(&finish, &open, server.clone()).expect_err("ещё не голосовали").contains("PARTY_DECISION_REQUIRED"));
+        let declined = resolve_vote(&open, "decline");
+        let pass = resolve(&finish, &declined, server.clone()).expect("отказ");
+        assert_eq!(pass.len(), 1);
+        assert_eq!(pass[0]["event_type"], "PartyDecisionConsumed");
+        let after = replay_events(&declined, &pass).expect("сняли голосование");
+        assert!(after["agentInteraction"].is_null() && !crown_independent(&after));
+        let accepted = resolve_vote(&open, "accept");
+        assert!(resolve(&finish, &accepted, hero()).is_err(), "сам игрок не исполняет решение");
+        let mut stale = accepted.clone();
+        stale["npc_world"]["vitals"][ARES] = json!({"hp":0,"max_hp":168,"alive":false});
+        let skipped = resolve(&finish, &stale, server.clone()).expect("цель уже недоступна");
+        assert_eq!(skipped.len(), 1);
+        assert!(skipped[0]["payload"]["unavailable"].is_string());
+        let started = resolve(&finish, &accepted, server.clone()).expect("бой по результатам голосования");
+        for kind in ["PartyDecisionConsumed", "EncounterCreated", "CombatStarted", "WorldFactRecorded"] {
+            assert_eq!(events_of(&started, kind).len(), 1, "{kind}");
+        }
+        assert!(events_of(&started, "DamageApplied").is_empty());
+        let battle = replay_events(&accepted, &started).expect("бой");
+        assert!(battle["agentInteraction"].is_null() && battle["mechanics"]["combat"]["active"] == true);
+        assert!(crown_independent(&battle) && crown_conflict(&battle) && !ares_dead(&battle));
+        assert!(battle["worldMemory"]["quests"].as_array().unwrap().iter().any(|q| q["id"] == INDEPENDENT_QUEST_ID && q["status"] == "active"));
+        assert!(resolve(&finish, &battle, server).is_err(), "решение исполняется один раз");
+    }
+}
+
+#[test]
+fn an_encounter_or_damage_cannot_replace_the_decision() {
+    let state = stormberg(&[ARES, IVARA]);
+    for command in [
+        json!({ "command_type": "CreateEncounter", "command_id": "encounter", "npc_id": ARES, "theme": "raiders", "difficulty": "medium", "seed": "P:1" }),
+        json!({ "command_type": "HarmNpc", "command_id": "harm", "npc_id": ARES, "amount": 5 }),
+    ] {
+        let denied = resolve(&command, &state, json!({ "isAdmin": true })).expect_err("нельзя обойти решение");
+        assert!(denied.contains("SCENARIO_HOSTILITY_CONFIRMATION_REQUIRED"), "{denied}");
+    }
+    let forged = json!({ "allowedActorIds": ["hero"], "scenarioHostilityResolution": true });
+    assert!(resolve(&attack_king(), &state, forged).expect_err("нет карточки и голосов").contains("SCENARIO_HOSTILITY_CONFIRMATION_REQUIRED"));
+    let free = resolve(&attack_king(), &persistent(state), hero()).expect("вне сценария действуют обычные правила");
+    assert_eq!(events_of(&free, "CombatStarted").len(), 1);
+    assert_eq!(events_of(&free, "PartyDecisionOpened").len(), 0);
+}
+
+#[test]
+fn striking_the_marshal_is_an_assault_not_a_fight() {
+    let state = stormberg(&[ARES, IVARA]);
+    let events = resolve(&assault(IVARA), &state, hero()).expect("Ивара остаётся под защитой");
     let assaulted = events_of(&events, "NpcAssaulted");
     assert_eq!(assaulted.len(), 1);
     assert_eq!(assaulted[0]["payload"]["policy_id"], ASSAULT_POLICY_ID);
     for kind in ["CombatStarted", "EncounterCreated", "DamageApplied", "NpcHarmed"] {
         assert!(events_of(&events, kind).is_empty(), "без боя и урона: {kind}");
     }
-    // В вольной кампании того же мира у короля обычный боевой лист.
-    let free = resolve(&assault(ARES), &persistent(state), hero()).expect_err("с листом — бой, а не побои");
+    let free = resolve(&assault(IVARA), &persistent(state), hero()).expect_err("с листом — бой, а не побои");
     assert!(free.contains("AUTHORED_NPC_HAS_COMBAT_SHEET"), "{free}");
 }
 
 #[test]
 fn every_road_to_a_fight_with_a_protected_npc_is_refused() {
     let state = stormberg(&[ARES, IVARA, LOMAR]);
-    let attack = json!({ "command_type": "AttackNpc", "command_id": "attack-ares", "actor_id": "hero", "npc_id": ARES });
-    let refusal = resolve(&attack, &state, hero()).expect_err("бой с королём не начинается");
+    let attack = json!({ "command_type": "AttackNpc", "command_id": "attack-ivara", "actor_id": "hero", "npc_id": IVARA });
+    let refusal = resolve(&attack, &state, hero()).expect_err("бой с маршалом не начинается");
     assert!(refusal.contains("SCENARIO_NPC_PROTECTED"), "{refusal}");
-    assert!(refusal.contains("Арес"), "отказ называет лицо: {refusal}");
+    assert!(refusal.contains("Ивара"), "отказ называет лицо: {refusal}");
     // Удар-открытие из исследования по его фишке идёт через `AttackNpc` — и
     // получает тот же отказ.
-    let strike = json!({ "command_type": "MakeAttack", "command_id": "strike-ares", "actor_id": "hero", "target_id": ARES, "weapon_id": "unarmed" });
-    let refusal = resolve(&strike, &state, hero()).expect_err("удар-открытие по королю не начинает бой");
+    let strike = json!({ "command_type": "MakeAttack", "command_id": "strike-ivara", "actor_id": "hero", "target_id": IVARA, "weapon_id": "unarmed" });
+    let refusal = resolve(&strike, &state, hero()).expect_err("удар-открытие по маршалу не начинает бой");
     assert!(refusal.contains("SCENARIO_NPC_PROTECTED"), "{refusal}");
     // Встреча с ним — ни ведущему, ни Режиссёру.
-    let encounter = json!({ "command_type": "CreateEncounter", "command_id": "encounter-ares", "npc_id": ARES, "theme": "raiders", "difficulty": "medium", "seed": "P:1" });
+    let encounter = json!({ "command_type": "CreateEncounter", "command_id": "encounter-ivara", "npc_id": IVARA, "theme": "raiders", "difficulty": "medium", "seed": "P:1" });
     for context in [json!({ "isAdmin": true }), json!({ "isDirector": true })] {
         let refusal = resolve(&encounter, &state, context.clone()).expect_err("встреча с мирным лицом не собирается");
         assert!(refusal.contains("SCENARIO_NPC_PROTECTED"), "{context}: {refusal}");
@@ -148,8 +216,8 @@ fn every_road_to_a_fight_with_a_protected_npc_is_refused() {
     authored["authored_npc_id"] = json!(IVARA);
     assert!(resolve(&authored, &state, json!({ "isAdmin": true })).expect_err("и по authored_npc_id").contains("SCENARIO_NPC_PROTECTED"));
     // Урон командой ведущего — тоже нет.
-    let harm = json!({ "command_type": "HarmNpc", "command_id": "harm-ares", "npc_id": ARES, "amount": 5 });
-    let refusal = resolve(&harm, &state, json!({ "isAdmin": true })).expect_err("урона королю нет");
+    let harm = json!({ "command_type": "HarmNpc", "command_id": "harm-ivara", "npc_id": IVARA, "amount": 5 });
+    let refusal = resolve(&harm, &state, json!({ "isAdmin": true })).expect_err("урона маршалу нет");
     assert!(refusal.contains("SCENARIO_NPC_PROTECTED"), "{refusal}");
     // Противник сюжета защиты не получает: отказ, если будет, — не этот.
     let lomar = json!({ "command_type": "AttackNpc", "command_id": "attack-lomar", "actor_id": "hero", "npc_id": LOMAR });
@@ -169,12 +237,12 @@ fn every_road_to_a_fight_with_a_protected_npc_is_refused() {
 #[test]
 fn a_witnessed_assault_puts_the_party_on_the_wanted_list_at_once() {
     let state = stormberg(&[ARES, IVARA]);
-    let events = resolve(&assault(ARES), &state, hero()).expect("нападение");
+    let events = resolve(&assault(IVARA), &state, hero()).expect("нападение");
     let after = replay_events(&state, &events).expect("replay");
     assert_eq!(after, replay_events(&state, &events).expect("повтор"), "replay детерминирован");
     let deed = after["world_deeds"]["deeds"].as_array().and_then(|deeds| deeds.last()).cloned().expect("поступок");
     let witnesses: Vec<&str> = deed["witness_ids"].as_array().expect("свидетели").iter().filter_map(Value::as_str).collect();
-    assert!(witnesses.contains(&IVARA), "Ивара видела: {witnesses:?}");
+    assert!(witnesses.contains(&ARES), "Арес видел: {witnesses:?}");
     assert_eq!(wanted_level_here(&after), 1, "одно нападение при свидетелях — сразу «приметили»: {:#}", after["law"]);
     assert_eq!(wanted_price_bps(&after), 250, "торговцы поднимают цену");
     assert!(guard_encounter_trigger_for(&after, &json!({ "commandId": "next" })).is_some(), "стража остановит при следующей встрече");
@@ -182,8 +250,8 @@ fn a_witnessed_assault_puts_the_party_on_the_wanted_list_at_once() {
 
 #[test]
 fn an_assault_without_other_witnesses_stays_below_the_wanted_list() {
-    let state = stormberg(&[ARES]);
-    let events = resolve(&assault(ARES), &state, hero()).expect("нападение");
+    let state = stormberg(&[IVARA]);
+    let events = resolve(&assault(IVARA), &state, hero()).expect("нападение");
     let after = replay_events(&state, &events).expect("replay");
     assert_eq!(wanted_level_here(&after), 0, "с глазу на глаз — как прежде: {:#}", after["law"]);
     assert!(guard_encounter_trigger_for(&after, &json!({ "commandId": "next" })).is_none());
@@ -194,7 +262,7 @@ fn an_assault_without_other_witnesses_stays_below_the_wanted_list() {
 #[test]
 fn an_old_assault_event_replays_with_the_old_wanted_rule() {
     let state = stormberg(&[ARES, IVARA]);
-    let mut events = resolve(&assault(ARES), &state, hero()).expect("нападение");
+    let mut events = resolve(&assault(IVARA), &state, hero()).expect("нападение");
     for event in events.iter_mut().filter(|event| event["event_type"] == "NpcAssaulted") {
         event["payload"]["policy_id"] = json!(ASSAULT_POLICY_ID_V1);
     }

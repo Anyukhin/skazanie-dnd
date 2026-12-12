@@ -455,6 +455,13 @@ pub fn main_quest_for(state: &Value) -> Option<&Value> {
         return persistent_story_quest(state);
     }
     let all = quests(state);
+    // У королевского поручения может остаться история провала или отказа.
+    // Продолжение расследования ведёт собственный журнал отряда.
+    if let Some(investigation) = all.iter().find(|quest| quest["id"] == sk_scenario::protected_npcs::INDEPENDENT_QUEST_ID && quest["status"] == "active") {
+        if sk_scenario::protected_npcs::astohan_adventure(state) {
+            return Some(investigation);
+        }
+    }
     let non_scene: Vec<&Value> = all.iter().filter(|quest| !js::s(get(Some(quest), "id")).starts_with("quest:chapter:")).collect();
     let open = |quest: &&Value| !quest_was_abandoned_in_place(quest);
     let found = if non_scene.is_empty() { all.iter().find(open) } else { non_scene.into_iter().find(open) };

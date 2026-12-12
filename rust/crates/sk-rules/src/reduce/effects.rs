@@ -330,6 +330,12 @@ pub fn objective_updated(state: &mut Value, event: &Event) {
         return;
     }
     let objective = if truthy(event.payload.get("objective")) { s(event.payload.get("objective")) } else { String::new() };
+    if event.payload["schema_version"] == 2 && event.payload["update_hook"] == true {
+        if let Some(adventure) = state.get_mut("adventure").and_then(Value::as_object_mut) {
+            adventure.insert("currentHook".into(), Value::from(objective.clone()));
+        }
+        state["suggestions"] = Value::Array(Vec::new());
+    }
     state["scene"]["objective"] = Value::from(objective);
 }
 
