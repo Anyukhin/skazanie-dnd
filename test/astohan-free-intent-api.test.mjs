@@ -67,6 +67,8 @@ test('Упоминание лжи другого героя не вызывае�
 test('Обсуждение нападения не открывает бой, прямая заявка открывает одно голосование', { timeout: runnerTimeout(90_000) }, async t => {
   const code = 'INTENT-ATTACK'
   const { say, journal, client } = await openCourt(t, code)
+  const addressed = expectStatus(await say('addressed', 'Могу ли я атаковать короля Ареса?', { npc_id: king }))
+  assert.ok(!types(addressed).some(type => ['PartyDecisionOpened', 'CombatStarted', 'NpcAssaulted'].includes(type)))
   for (const [key, words] of [
     ['question', 'Можно ли напасть на короля Ареса?'],
     ['not', 'Не хочу убить короля Ареса'],
@@ -75,6 +77,8 @@ test('Обсуждение нападения не открывает бой, п
     ['condition', 'Если король откажет, нападу на Ареса'],
     ['quote', 'Я сказал: «Хочу напасть на Ареса»'],
     ['other', 'Кто-то хочет убить короля Ареса'],
+    ['order', 'Арес приказывает атаковать Ивару'],
+    ['consider', 'Думаю о том, что нападу на Ареса'],
   ]) {
     const reply = expectStatus(await say(key, words))
     assert.doesNotMatch(reply.narration, /так и происходит|никто не мешает|ничто этому не препятствует/iu)
@@ -128,6 +132,21 @@ test('Уточнение цели одним именем сохраняет р�
   assert.ok(!types(selected).includes('NpcAssaulted'))
 })
 
+test('Без пленного и при обсуждении его судьбы нет решения, боя или ложного успеха', { timeout: runnerTimeout(90_000) }, async t => {
+  const { say, journal } = await openCourt(t, 'INTENT-CAPTIVE')
+  const before = await journal()
+  for (const [index, words] of [
+    'Отпускаю пленного Ареса', 'Казнить пленного Ареса', 'Передаю пленного короля Ареса страже',
+    'Казнить Ареса?', 'Не отпускаю Ареса', '«Казнить Ареса»', 'Если казнить Ареса, что будет?', 'Отпустить Ареса или казнить',
+  ].entries()) {
+    const reply = expectStatus(await say('captive-' + index, words))
+    assert.doesNotMatch(reply.narration, /так и происходит|никто не мешает|ничто этому не препятствует/iu)
+    assert.ok(!reply.clarification && !reply.turn_consumed, words)
+    assert.deepEqual(types(reply), [], words)
+  }
+  assert.equal((await journal()).events.length, before.events.length)
+})
+
 test('Отказ от задания отрядом открывает голосование только по поручению Ареса', { timeout: runnerTimeout(90_000) }, async t => {
   const code = 'INTENT-QUEST'
   const { say, client, server, journal } = await openCourt(t, code)
@@ -156,6 +175,16 @@ test('Отказ от задания отрядом открывает голо�
   const restored = await journal()
   assert.equal(restored.events.length, first.events.length)
   assert.equal(restored.state.agentInteraction.id, first.state.agentInteraction.id)
+})
+
+test('Отказ служить королю без обращения не выдаёт кошель и не решает за отряд', { timeout: runnerTimeout(90_000) }, async t => {
+  const { say, journal } = await openCourt(t, 'INTENT-SERVICE')
+  const before = (await journal()).state
+  const result = expectStatus(await say('service', 'Я отказываюсь служить королю Аресу. Не беру кошель и не принимаю поручение'))
+  assert.equal(result.mechanics.find(e => e.event_type === 'DialogueOptionChosen')?.payload.option_id, 'refuse-service', result.narration)
+  assert.ok(!types(result).some(type => ['PartyDecisionOpened', 'QuestAccepted', 'QuestResolved'].includes(type)))
+  const after = (await journal()).state
+  assert.deepEqual(after.players[0].currency, before.players[0].currency)
 })
 
 test('Слова против короля идут в авторский разговор без выдуманной улики', { timeout: runnerTimeout(90_000) }, async t => {

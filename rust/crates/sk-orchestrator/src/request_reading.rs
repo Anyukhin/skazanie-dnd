@@ -540,6 +540,11 @@ pub fn read_assault(input: &ReadingInput<'_>, intent: &Value) -> Option<HostileR
     if input.structured {
         return None;
     }
+    if !input.explicit_npc && !input.authored_speech && !input.authored_object && !input.original_combat() {
+        if let Some(reading) = sk_agents::hostile_words::captive_reading(input.message, input.state) {
+            return Some(reading);
+        }
+    }
     let maneuver_words = matches!(sk_story::intent_parser::classify_free_action_kind(Some(&Value::String(input.message.to_string()))), Some("compound_maneuver" | "compound_ranged_attack" | "approach_attack"));
     if maneuver_words || input.authored_object || input.authored_speech || js::truthy(intent.get("free_action_kind")) {
         return None;
@@ -548,7 +553,8 @@ pub fn read_assault(input: &ReadingInput<'_>, intent: &Value) -> Option<HostileR
     // Вне боя и «атакую X» читается здесь: X может быть мирным или не вплотную.
     let out_of_combat = !js::is_true(js::path(input.original_state, &["mechanics", "combat", "active"]));
     let open = ["improvised_action", "unknown", "explore", "ability_check", "social"].contains(&kind.as_str()) || (kind == "attack" && (out_of_combat || targets_len(intent) == 0));
-    if !input.explicit_npc && ["attack", "improvised_action", "unknown"].contains(&kind.as_str()) && sk_agents::hostile_words::discusses_attack(input.message) {
+    let may_attack = kind == "attack" || (!input.explicit_npc && ["improvised_action", "unknown"].contains(&kind.as_str()));
+    if may_attack && sk_agents::hostile_words::discusses_attack(input.message) {
         return Some(HostileReading::Absent { text: "Нападение не объявлено. Если герой решит вступить в бой, укажите действие и одну цель.".to_string() });
     }
     let reading = if open { hostile_words_reading(input.message, &hostile_context(input.original_state, input.player_id)) } else { None };

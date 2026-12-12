@@ -38,7 +38,7 @@ use sk_agents::action_adjudicator::{revealed_prop_predicate, ActionAdjudicator, 
 use sk_agents::free_action_adjudication::{
     d20_check_label, explain_action_check, free_action_approach_plan, free_action_goal_is_passage, free_action_is_copy_request, has_recognized_free_action_approach, interpret_free_action, minutes_label_ru, SKILL_LABELS_RU,
 };
-use sk_agents::hostile_words::{HostileReading, HOSTILE_ASSAULT_KIND, HOSTILE_FIGHT_KIND};
+use sk_agents::hostile_words::{HostileReading, HOSTILE_ASSAULT_KIND, HOSTILE_CAPTIVE_KIND, HOSTILE_FIGHT_KIND};
 use sk_agents::free_action_outcomes as outcomes;
 use sk_agents::lore_voice::LoreVoice;
 use sk_agents::narrator::{deterministic_narration, living_deterministic_narration, narrator_response_plan, verify_narrator_craft, Narrator, NarratorError, ProgressCallback, RenderOptions, NARRATOR_PROMPT_VERSION, NARRATOR_RECENT_TEXT_LIMIT};
@@ -4832,6 +4832,9 @@ impl GameOrchestrator {
             Some(HostileReading::Fight { npc_id }) => {
                 intent = with(&intent, json!({ "intent": "improvised_action", "free_action_kind": HOSTILE_FIGHT_KIND, "targets": [npc_id], "missing_information": [], "requires_clarification": false }));
             }
+            Some(HostileReading::Captive) => {
+                intent = with(&intent, json!({ "intent": "improvised_action", "free_action_kind": HOSTILE_CAPTIVE_KIND, "targets": [sk_scenario::protected_npcs::ARES_ID], "missing_information": [], "requires_clarification": false }));
+            }
             Some(HostileReading::Ambiguous { text: question } | HostileReading::Absent { text: question }) => {
                 let answer = matches!(hostile_reading, Some(HostileReading::Absent { .. }));
                 intent = with(&intent, json!({ "intent": "attack", "targets": [], "missing_information": ["hostile_target"], "requires_clarification": true, "hostile_message": question, "hostile_answer": answer }));
@@ -5286,7 +5289,7 @@ impl GameOrchestrator {
                 verified_roll: verified_roll.clone(),
                 confirmed_action,
                 hostility_voters: rules_context.get("scenarioHostilityVoters").cloned(),
-                hostility_fingerprint: is_str(intent.get("free_action_kind"), HOSTILE_FIGHT_KIND).then(|| {
+                hostility_fingerprint: matches!(intent["free_action_kind"].as_str(), Some(HOSTILE_FIGHT_KIND | HOSTILE_CAPTIVE_KIND)).then(|| {
                     narration_request_fingerprint(&RequestHead::read(&input, &original_state).fingerprint(MESSAGE_REQUEST_OPERATION))
                 }),
                 replay_reading: at(request_trace.as_ref(), &["adjudication_plan", "free_action_reading"]).cloned(),

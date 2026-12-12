@@ -638,7 +638,7 @@ async fn turn_body(core: &Rc<GameCore>, turn: &Turn, hub: &NarrationHub, message
     let services = crate::orchestration::orchestration(core, app)?;
     let branch = async {
         if let Some(commit) = hostility_replay {
-            let mut result = director_reply(json!(sk_agents::hostile_words::HOSTILITY_VOTE_TEXT), empty_effects(), state);
+            let mut result = director_reply(json!(sk_agents::hostile_words::hostility_vote_text(&commit.events)), empty_effects(), state);
             result["provider"] = json!("deterministic-free-action");
             result["turn_id"] = json!(sk_orchestrator::game_orchestrator::structured_command_turn_id(campaign_id, idempotency_key));
             result["free_action_outcome"] = json!("hostility_vote");
@@ -698,7 +698,7 @@ async fn turn_body(core: &Rc<GameCore>, turn: &Turn, hub: &NarrationHub, message
         patch.insert("scenarioTreatyVoters".into(), treaty_voters);
         // Перекрыть и заведомо подложенное клиентом поле вне сцены Ареса.
         let hostility_voters = if !conversation_only && sk_scenario::protected_npcs::astohan_adventure(state)
-            && sk_rules::scene_view::npcs_here(state).iter().any(|npc| npc["id"] == sk_scenario::protected_npcs::ARES_ID)
+            && (sk_scenario::protected_npcs::ares_held(state) || sk_rules::scene_view::npcs_here(state).iter().any(|npc| npc["id"] == sk_scenario::protected_npcs::ARES_ID))
             && !js::truthy(state.pointer("/mechanics/combat/active"))
         {
             crate::access::unanimous_voter_snapshot(app, campaign_id, state).await?
