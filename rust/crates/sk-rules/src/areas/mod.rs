@@ -2,4 +2,5 @@
 //! (`consequences`, Р5).
 
 pub mod consequences;
+pub(crate) mod lifecycle;
 pub mod shape;

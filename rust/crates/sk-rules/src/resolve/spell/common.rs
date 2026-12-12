@@ -977,6 +977,15 @@ fn spell_area_created(r: &mut Resolve<'_>, state: &Value, cast: &Cast, center: &
         js::safe_int(sk_core::game::combat(state).get("round"), 1) + js::safe_int(field(spell, "durationRounds"), 1).max(1)
     };
     effect.insert("expires_round".into(), Value::from(expires));
+    if uses_2014 && (cae_field("durationSeconds").is_some() || is_true(cae_field("anchoredToScene"))) {
+        // Ритуал и долгое сотворение сдвигают часы до появления области.
+        let started_at = if r.events.iter().any(|event| event["event_type"] == "TimeAdvanced") {
+            crate::world_clock::world_time_seconds(&r.project_events()?)
+        } else {
+            crate::world_clock::world_time_seconds(state)
+        };
+        crate::areas::lifecycle::stamp(&mut effect, &cae, started_at, cast.metamagic.contains("metamagic-extended"));
+    }
     r.push_ruled(&[rule_ids::CONDITIONS], "SpellAreaCreated", json!({ "effect": Value::Object(effect) }), json!([]));
     if is_true(cae_field("dousesFlames")) {
         let incoming = area_probe(spell, center, 0);
