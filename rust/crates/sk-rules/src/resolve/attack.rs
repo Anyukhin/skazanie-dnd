@@ -1389,7 +1389,7 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
         if let Some(target_position) = target_at {
             let collateral = sk_npc_world::npc_positioning::npc_miss_collateral_target(&state, Some(&point_json(target_position)), Some(&js::num(attack_total)), Some(&js::num(armor_class)));
             // Промах мимо мирного сюжетного лица (Р11) его не ранит: удар уходит в сторону.
-            let collateral = collateral.filter(|collateral| !sk_scenario::protected_npcs::scenario_npc_protected(&state, &js::string(collateral.npc.get("id"))));
+            let collateral = collateral.filter(|collateral| !sk_scenario::protected_npcs::protected_from_incidental_harm(&state, &js::string(collateral.npc.get("id"))));
             if let Some(collateral) = collateral {
                 let collateral_roll = match configured {
                     Some(expression) => {

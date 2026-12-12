@@ -55,6 +55,7 @@ fn branch(r: &mut Resolve<'_>) -> Flow {
         "OperateSceneObject" => objects::operate_scene_object(r),
         "UseLevelTransition" => scene::use_level_transition(r),
         "AttackNpc" => combat_lifecycle::attack_npc(r),
+        sk_scenario::protected_npcs::HOSTILITY_DECISION_COMMAND => crown_path::resolve_hostility(r),
         "CreateEncounter" => combat_lifecycle::create_encounter(r),
         "StartCombat" => combat_lifecycle::start_combat(r),
         "EndCombat" => combat_lifecycle::end_combat(r),

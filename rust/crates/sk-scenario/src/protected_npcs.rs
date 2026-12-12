@@ -26,12 +26,24 @@ pub const MAX_PROTECTED_NPCS: usize = 40;
 pub const PROTECTED_NPC_CODE: &str = "SCENARIO_NPC_PROTECTED";
 
 pub const ARES_ID: &str = "astohan-ares";
+pub const HOSTILITY_DECISION_COMMAND: &str = "ResolveScenarioHostilityDecision";
+pub const HOSTILITY_RULE_ID: &str = "skazanie:scenario-hostility-decision-v1";
 pub const INDEPENDENT_QUEST_ID: &str = "quest:astohan-independent-investigation";
 pub const CROWN_CONFLICT_FACT_ID: &str = "fact:astohan-crown-conflict";
 
 /// Правила двора действуют в авторском приключении, включая его старые сохранения.
 pub fn astohan_adventure(state: &Value) -> bool {
     campaign_scenario(state).is_some_and(|scenario| scenario["id"] == "astohan-dragon-hunt")
+}
+
+/// Предложить бой можно с фишки или словами. Урон по посту мирного
+/// персонажа, в том числе от области, не открывает бой в обход решения.
+pub fn requires_hostility_decision(state: &Value, npc_id: &str) -> bool {
+    npc_id.trim() == ARES_ID && astohan_adventure(state)
+}
+
+pub fn protected_from_incidental_harm(state: &Value, npc_id: &str) -> bool {
+    scenario_npc_protected(state, npc_id) || requires_hostility_decision(state, npc_id)
 }
 
 /// Нокаут и сдача исключают разговор, но не означают смерти.
@@ -83,6 +95,26 @@ pub fn crown_conflict(state: &Value) -> bool {
 pub fn crown_independent(state: &Value) -> bool {
     astohan_adventure(state)
         && (ares_unavailable(state) || crown_conflict(state) || array(state["worldMemory"].get("quests")).iter().any(|quest| quest["id"] == INDEPENDENT_QUEST_ID))
+}
+
+/// Путь расследования подсказывает следующий источник, но не пересказывает
+/// содержимое закрытой улики. Подготовленный в каталоге секрет не считается
+/// открытым. Две улики дают возможность переговоров, их исход решает Саргат.
+pub fn investigation_objective(state: &Value) -> &'static str {
+    let clues = crate::campaign_scenario::scenario_found_clue_ids(state);
+    if !clues.contains("stormberg-journal-page") {
+        return "Провести своё расследование. Спросить Орена Фаля в архиве Штормберга о журнале похода на Вулканиса.";
+    }
+    if !clues.contains("camp-gedrik") {
+        return "Разыскать Гедрика Сола в Лагере Тихой Стражи и расспросить о походе на Вулканиса.";
+    }
+    let hearing = [ARES_ID, "astohan-ivara"].iter().any(|id| array(state["dialogues"][*id].get("flags")).iter().any(|flag| flag == "astohan-public-hearing"));
+    let signed = array(state["dialogues"][ARES_ID].get("flags")).iter().any(|flag| flag == "ares-signed-confession");
+    if hearing || signed {
+        "Пройти через Обсидиановый перевал к Саргату и решить, стоит ли предложить ему мир."
+    } else {
+        "Показать журнал и показания Гедрика маршалу Иваре в Штормберге или идти на переговоры с Саргатом."
+    }
 }
 
 fn invalid<T>(message: impl AsRef<str>) -> Result<T, String> {
