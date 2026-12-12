@@ -12,6 +12,19 @@ const baseCast = { id: 'cast', actorId: 'caster', spellId: 'bless', school: 'enc
 const channel = { ...baseCast, kind: 'channel', channelType: 'cast', durationMs: 600 }
 const noGesture = (progress) => ({ poseProgress: null, effectProgress: progress })
 
+test('перенос оставляет фигуру только на концах, при пропуске и без движения сразу показывает место прибытия', () => {
+  const cue = { ...channel, spellId: 'misty-step', channelType: 'teleport', from: { x: 2, y: 1 }, position: { x: 7, y: 6 } }
+  const frame = progress => motion.teleportFigureFrame(cue, progress)
+  assert.deepEqual(frame(0), { position: cue.from, alpha: 1 })
+  assert.ok(frame(.34).alpha > 0 && frame(.34).alpha < 1)
+  for (const t of [.4, .5, .599]) assert.deepEqual(frame(t), { position: undefined, alpha: 0 })
+  assert.equal(frame(.6).position, cue.position)
+  assert.ok(frame(.67).alpha > 0 && frame(.67).alpha < 1)
+  assert.deepEqual(frame(1), { position: cue.position, alpha: 1 })
+  assert.deepEqual(motion.teleportFigureFrame({ ...cue, motion: 'reduced' }, .3), frame(1))
+  assert.equal(motion.teleportFigureFrame({ ...cue, from: undefined }, .23).position, undefined)
+})
+
 function cast(spellId) {
   return { event_id: spellId, event_type: 'SpellCast', actor_id: 'mage', target_ids: ['foe'], payload: { spell_id: spellId } }
 }

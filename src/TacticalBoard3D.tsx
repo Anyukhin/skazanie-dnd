@@ -12,7 +12,7 @@ import { COMBAT_ANIMATION_QUEUE_LIMIT, combatAnimationCuesFromBattleLog, combatA
 import { createSpellEffectRenderer, isSpellAnimationCue, persistentSpellLayers, systemPrefersReducedMotion, type SpellEffectActor, type SpellEffectRenderInput } from './spell-effects'
 import { createCombatEffect3D } from './board3d-effects'
 import { combatRestPose } from './astohan-combat-poses'
-import { combatCastFrame, combatDodgeReaction, combatHitReaction } from './astohan-combat-motion'
+import { combatCastFrame, combatDodgeReaction, combatHitReaction, teleportFigureFrame } from './astohan-combat-motion'
 import { createCombatMarker } from './astohan-combat-markers'
 import { createPersistentSpellEffect3D, createSpellEffect3D } from './board3d-spell-effects'
 import { createBurningGround3D } from './board3d-terrain-marks'
@@ -1214,8 +1214,10 @@ export default function TacticalBoard3D(props: Props) {
           }
         }
       } else if (cue.kind === 'channel' && cue.channelType === 'teleport' && view && current.map) {
-        const position = reduced || visualPhase >= .6 ? cue.position : cue.from
-        view.root.visible = Boolean(position && (reduced || visualPhase < .4 || visualPhase >= .6) && revealedAt(current.map, position.x, position.y))
+        const { position } = teleportFigureFrame(cue, visualPhase, reduced)
+        const visible = Boolean(position && revealedAt(current.map, position.x, position.y))
+        if (view.root.visible !== visible) labelsDirty = true
+        view.root.visible = visible
         if (position) {
           const actor = actorAt(cue.actorId)
           const center = actor ? actorPresentationCenter(current.map, actor, position) : { x: position.x + .5, y: position.y + .5 }

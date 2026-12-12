@@ -53,6 +53,7 @@ import { familyBeat, spellFamilyOf, type ElementMotion, type SpellFamily, type S
 import { motifLayer, type MotifAnchor } from './spell-showcase-motifs'
 import { radiance } from './spell-showcase-radiance'
 import { crystalLayer } from './spell-showcase-crystal'
+import { mistTraceVisible } from './spell-mist'
 import {
   clamp01, smoothstep, easeOutCubic, noise, signed, pointA, pointB, pointC, glow, additive, resources, batch,
   rodGeometry, softDiscGeometry, fanGeometry, flameGeometry, columnGeometry, actorFor, visible, detailOf, byDetail,
@@ -393,7 +394,9 @@ function finish(rig: Rig, anchors: readonly MotifAnchor[], update: (progress: nu
       const progress = clamp01(progressValue)
       rig.lights.clear()
       rig.group.visible = progress > 0 && progress < 1
-      const beat = familyBeat(progress)
+      // Перенос привязан к исчезновению и возврату фигурки на .4 и .6.
+      // Повторная растяжка familyBeat уводила след за вернувшегося героя.
+      const beat = rig.family.form === 'teleport' ? progress : familyBeat(progress)
       update(beat)
       strokes?.(beat)
       // Пустой слой не рисуется: видимость честная, отрисовка не тратится.
@@ -1710,12 +1713,13 @@ function createTeleport(cue: ChannelCue, actors: readonly Actor[], map: Tactical
   const { detail, group, mats, geo } = rig
   const there = bodyOf(map, arrival, cue.position ? null : caster, 0)
   const here = cue.from && (cue.from.x !== arrival.x || cue.from.y !== arrival.y) ? bodyOf(map, cue.from, null, 1) : null
-  const showThread = cue.from && here && visiblePath(map, cue.from, arrival)
+  const showThread = cue.from && here && mistTraceVisible(map, cue.from, arrival)
   const gatherCount = byDetail(detail, 16, 10, 6)
   const threadCount = byDetail(detail, 14, 9, 5)
   const openCount = byDetail(detail, 16, 10, 6)
   const motes = batch(group, geo.sphere, mats.mote, gatherCount + threadCount + openCount)
   const portals = batch(group, geo.torus, mats.line, 2)
+  const vortex = cue.motion === 'reduced' ? null : radiance(group, rig, 2, family.palette.halo, .46)
   const flashes = batch(group, geo.sphere, mats.core, 2)
   const residue = residueLayer(rig, here ? [here.feet, there.feet] : [there.feet], .45)
   const arcAt = (t: number, out: THREE.Vector3) => {
@@ -1724,52 +1728,64 @@ function createTeleport(cue: ChannelCue, actors: readonly Actor[], map: Tactical
     return out
   }
   const facing = new THREE.Quaternion()
-  if (here) facing.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(there.feet.x - here.feet.x, 0, there.feet.z - here.feet.z).normalize())
+  // Плоскость немного откинута назад, чтобы обод читался и при взгляде сверху.
+  facing.setFromEuler(euler.set(-.46, -.39, 0, 'YXZ'))
 
-  return finish(rig, [{ ...there, delay: here ? .48 : .3 }], (progress) => {
+  return finish(rig, [{ ...there, delay: here ? .51 : .3 }], (progress) => {
     const origin = here ?? there
     // Уход: частицы стягиваются к груди, кольцо сжимается.
     for (let index = 0; index < gatherCount; index += 1) {
-      const age = (progress - .04 - index * .008) / .28
+      const age = (progress - .03 - index * .006) / .34
       if (age <= 0 || age >= 1) { motes.hide(index); continue }
       const angle = index / gatherCount * TAU + age * 4
       const radius = .65 * (1 - easeOutCubic(age))
       pointA.set(origin.chest.x + Math.cos(angle) * radius, origin.feet.y + .1 + (origin.chest.y - origin.feet.y) * (noise(index * 1.3) * (1 - age) + age), origin.chest.z + Math.sin(angle) * radius)
       motes.place(index, pointA, .03, undefined, undefined, Math.sin(Math.PI * age) ** .5)
     }
-    const shrink = clamp01((progress - .05) / .3)
-    if (shrink > 0 && shrink < 1) portals.place(0, origin.chest, .5 * (1 - shrink) + .05, .7 * (1 - shrink) + .05, .5, Math.sin(Math.PI * shrink), here ? facing : FLAT)
+    const shrink = clamp01((progress - .03) / .41)
+    const collapse = smoothstep(.49, 1, shrink)
+    if (here && shrink > 0 && shrink < 1) portals.place(0, origin.chest, .53 * (1 - collapse) + .05, .84 - .2 * collapse, .5, Math.sin(Math.PI * shrink), facing)
     else portals.hide(0)
-    const pop = Math.exp(-(((progress - .32) / .04) ** 2))
+    const pop = here ? Math.exp(-(((progress - .4) / .056) ** 2)) : 0
+    if (here && shrink > 0 && progress < .58) vortex?.place(0, origin.chest, 1.12 - collapse * .48, 1.4, .94,
+      smoothstep(.03, .29, progress) * (1 - smoothstep(.4, .58, progress)))
+    else vortex?.hide(0)
     if (pop > .02) flashes.place(0, origin.chest, .06 + .14 * pop, undefined, undefined, pop)
     else flashes.hide(0)
     // Нить: искры по дуге от точки ухода к точке прибытия.
     for (let index = 0; index < threadCount; index += 1) {
       const slot = gatherCount + index
-      const t = clamp01((progress - .32) / .18) - index / threadCount * .35
-      if (!showThread || t <= 0 || t >= 1) { motes.hide(slot); continue }
+      const t = (index + .5) / threadCount
+      const life = ((progress - .4) / .2 - t * .6) / .4
+      if (!showThread || life <= 0 || life >= 1) { motes.hide(slot); continue }
       arcAt(t, pointB)
-      motes.place(slot, pointB, .035 * (1 - index / threadCount * .6), undefined, undefined, 1 - index / threadCount * .7)
+      pointB.y += .14 * Math.sin(index * 2.4 + life)
+      motes.place(slot, pointB, .031 * Math.sin(life * Math.PI), undefined, undefined, .9)
     }
     // Прибытие: кольцо раскрывается, частицы разлетаются наружу.
-    const open = clamp01((progress - (here ? .48 : .3)) / .3)
-    if (open > 0 && open < 1) portals.place(1, there.chest, .1 + .5 * easeOutCubic(open), .1 + .75 * easeOutCubic(open), .5, Math.sin(Math.PI * open), here ? facing : FLAT)
-    else portals.hide(1)
-    const land = Math.exp(-(((progress - (here ? .52 : .34)) / .05) ** 2))
+    const open = clamp01((progress - (here ? .49 : .12)) / (here ? .43 : .8))
+    if (open > 0 && open < 1) {
+      portals.place(1, there.chest, .1 + .5 * easeOutCubic(open), .34 + .55 * easeOutCubic(open), .5, Math.sin(Math.PI * open), facing)
+      vortex?.place(1, there.chest, .4 + .72 * easeOutCubic(open), 1.46, .96, Math.sin(Math.PI * open))
+    } else { portals.hide(1); vortex?.hide(1) }
+    // Акцент в момент звука получения, после раскрытия прохода.
+    const land = Math.exp(-(((progress - (here ? .784 : .72)) / .055) ** 2))
     if (land > .02) flashes.place(1, there.chest, .08 + .18 * land, undefined, undefined, land)
     else flashes.hide(1)
     for (let index = 0; index < openCount; index += 1) {
       const slot = gatherCount + threadCount + index
-      const age = (progress - (here ? .5 : .32) - index * .006) / .35
+      const age = (progress - (here ? .56 : .33) - index * .006) / .34
       if (age <= 0 || age >= 1) { motes.hide(slot); continue }
       const angle = index / openCount * TAU
       const radius = .15 + .6 * easeOutCubic(age)
       pointC.set(there.chest.x + Math.cos(angle) * radius, there.feet.y + .1 + (there.chest.y - there.feet.y) * (1 - age * .6), there.chest.z + Math.sin(angle) * radius)
       motes.place(slot, pointC, .03, undefined, undefined, Math.sin(Math.PI * age) ** .5)
     }
-    residue.update(progress, (index) => (here && index === 0 ? smoothstep(.2, .32, progress) : smoothstep(here ? .5 : .32, here ? .6 : .42, progress)) * (1 - smoothstep(.84, 1, progress)), .7)
-    motes.commit(); portals.commit(); flashes.commit()
-    if (progress < .36) rig.lights.add(origin.chest, family.palette.body, 2 * Math.max(pop, .5 * smoothstep(.05, .3, progress)), 3)
+    residue.update(progress, (index) => here && index === 0
+      ? smoothstep(.2, .32, progress) * (1 - smoothstep(.43, .69, progress))
+      : smoothstep(here ? .5 : .32, here ? .6 : .42, progress) * (1 - smoothstep(.84, 1, progress)), .7)
+    motes.commit(); portals.commit(); flashes.commit(); vortex?.commit()
+    if (here && progress < .5) rig.lights.add(origin.chest, family.palette.body, 2 * Math.max(pop, .5 * smoothstep(.05, .3, progress) * (1 - collapse)), 3)
     if (open > 0) rig.lights.add(there.chest, family.palette.body, 2.6 * Math.max(land, .4 * (1 - open)), 3)
   })
 }

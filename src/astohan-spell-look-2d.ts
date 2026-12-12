@@ -3,6 +3,7 @@ import type { BoardContext2D, BoardScene } from './board-render'
 import type { BoardPoint, SpellAnimationCue } from './combat-animation'
 import { spellProjectileTiming } from './astohan-combat-motion'
 import { drawMissile } from './spell-flights-2d'
+import { drawMistyStep2D } from './spell-mist-2d'
 import { glint, glowSpot, noise, paintPath, smoothstep } from './spell-light-2d'
 import {
   pointCenter, projectileEndpoints, projectileVolley, spellBurstCells, spellEffectPalette,
@@ -686,6 +687,7 @@ function stampChannel(paint: SpellPaint, home: BoardPoint, source: BoardPoint | 
 }
 
 function drawChannel(paint: SpellPaint, cue: Extract<SpellAnimationCue, { kind: 'channel' }>, actors: readonly SpellEffectActor[]) {
+  if (cue.spellId === 'misty-step' && cue.channelType === 'teleport') return drawMistyStep2D(paint, cue, actors)
   const { context, scene, look, cell, phase, still, detail } = paint
   const caster = actors.find(({ id }) => id === cue.actorId)
   const fullTargets = cue.targetIds?.length ? [...new Set(cue.targetIds)] : [cue.targetId ?? cue.actorId]
