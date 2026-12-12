@@ -17,6 +17,8 @@
 | Что должно сохраниться | Rust и модульные тесты | HTTP |
 | --- | --- | --- |
 | Владелец выбирает редакцию до первого игрового события. После начала игры она закреплена | `sk-ruleset/tests/campaign_ruleset.rs` | `ruleset-selection-api` |
+| [Базовый каталог 2014](core-catalog-2014.md) закрепляется при новом старте Асстохана. Проверь смену комнаты и аккаунта, доступ класса, старые сохранения и редакцию 2024 | `test/character-catalog-policy.test.mjs`, `test/character-catalog-request.test.mjs`, `test/character-creation-draft.test.mjs` | `core-catalog-policy-api`, `random-hero-start-level-api` |
+| Повтор атаки с тем же ключом до и после реакции возвращает исходный ответ. Смена цели или источника заявки даёт конфликт. Повтор после перезапуска не расходует ресурсы заново | `sk-server/tests/command_guard.rs` | `pending-attack-idempotency-api` |
 | Новый герой требует выборов первого уровня, для 2014 — `phbCreation`. Импортом нельзя перезаписать готового героя | `sk-character/tests/character_lifecycle.rs`, `sk-heroes/tests/character_creation_phb.rs` | `heroes-api` |
 | Рост до 12-го уровня по PHB 2014 сохраняет ранения и потраченные заряды. Проверь заклинания Мистического рыцаря и Мистического ловкача, воспроизведение старых выборов и отдельные правила SRD 5.2.1 | `sk-rules/tests/phb_advancement.rs`, `sk-rules/tests/r6.rs` | `astohan-pilot-progression-api`, `random-hero-start-level-api` |
 | Божественное чувство видно только паладину. Готовность задаёт одно условие, заготовка заклинания списывает ячейку один раз. Проверь срок действия, концентрацию и реакцию | `sk-rules` модуль `combat::divine_sense`, [проверки PHB 2014](combat-sense-ready-2014.md) | `combat-sense-ready-api` |
