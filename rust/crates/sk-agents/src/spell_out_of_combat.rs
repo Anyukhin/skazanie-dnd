@@ -15,6 +15,7 @@
 
 use serde_json::{json, Value};
 use sk_core::{js, re, text};
+use sk_rules::spells::senses::is_magic_item;
 use sk_story::intent_parser::{named_known_spell, same_name_token};
 
 /// Названное заклинание вне боя: карточка и цель.
@@ -80,7 +81,17 @@ pub fn named_cast_out_of_combat(message: &str, state: &Value, player_id: &str) -
         },
     };
     let item_id = (spell_id == "identify").then(|| named_inventory_item(&action, state, player_id)).flatten();
-    Some(NamedCast { spell_id, name, target_id: named_party_target(&action, state, player_id), item_id, ritual })
+    let self_target = match spell_id.as_str() {
+        "identify" => text::test(re!(r"(?<!\p{L})на\s+себ[ея](?!\p{L})", "iu"), &action),
+        "silence" | "daylight" | "dancing-lights" => text::test(re!(r"(?<!\p{L})(?:здесь|на\s+себ[ея]|вокруг\s+себя|у\s+своих\s+ног)(?!\p{L})", "iu"), &action),
+        _ => false,
+    };
+    let target_id = if self_target && sk_core::game::uses_2014(state) {
+        Some(player_id.to_string())
+    } else {
+        named_party_target(&action, state, player_id)
+    };
+    Some(NamedCast { spell_id, name, target_id, item_id, ritual })
 }
 
 /// Просьба о ритуале: «ритуалом», «как ритуал», «ритуал …», «ритуально».
@@ -196,6 +207,26 @@ pub fn cast_command(cast: &NamedCast, card: Option<&Value>, actor_id: &str) -> V
     command
 }
 
+/// Для «здесь» берём клетку на момент команды. Выбор зоны в произвольной
+/// точке по-прежнему делается через карту. Предмет проверят правила.
+pub fn cast_command_in_state(cast: &NamedCast, card: Option<&Value>, actor_id: &str, state: &Value) -> Value {
+    let mut command = cast_command(cast, card, actor_id);
+    if sk_core::game::uses_2014(state) {
+        if let Some(item_id) = &cast.item_id {
+            command["item_id"] = json!(item_id);
+        }
+        if matches!(cast.spell_id.as_str(), "silence" | "daylight" | "dancing-lights") && cast.target_id.as_deref() == Some(actor_id) {
+            if let Some(point) = sk_core::game::actor_position(state, actor_id) {
+                command["to"] = json!({"x":point.x, "y":point.y});
+                if let Some(fields) = command.as_object_mut() {
+                    fields.remove("target_id");
+                }
+            }
+        }
+    }
+    command
+}
+
 /// Своё заклинание и нападение словами в одной заявке: ни одно не
 /// перехватывает другое молча, ведущий спрашивает, что сначала. Возвращает
 /// текст и id заклинания.
@@ -281,7 +312,10 @@ fn named_inventory_item(action: &str, state: &Value, actor_id: &str) -> Option<S
 /// Ответ до правил, когда заявке не хватает предмета заклинания; `None` —
 /// можно творить.
 pub fn precheck(cast: &NamedCast, state: &Value, actor_id: &str) -> Option<String> {
-    if cast.spell_id != "identify" || cast.item_id.is_some() {
+    if sk_core::game::uses_2014(state) && matches!(cast.spell_id.as_str(), "silence" | "daylight" | "dancing-lights") && cast.target_id.as_deref() != Some(actor_id) {
+        return Some(format!("Где создать область «{}»? Выберите клетку на карте или добавьте к заявке «здесь». Ячейка не потрачена.", cast.name));
+    }
+    if cast.spell_id != "identify" || cast.item_id.is_some() || (sk_core::game::uses_2014(state) && cast.target_id.as_deref() == Some(actor_id)) {
         return None;
     }
     let caster = hero_name(state, actor_id);
@@ -297,10 +331,6 @@ fn catalog_of(item: &Value) -> Option<&'static Value> {
     sk_items::item_catalog::catalog_item(&js::s(item.get("catalog_id")))
 }
 
-fn is_magic_item(item: &Value) -> bool {
-    js::truthy(item.get("magic_item")) || js::is_true(item.get("magical")) || catalog_of(item).is_some_and(|entry| js::truthy(entry.get("magic_item")))
-}
-
 fn feet_between(left: (f64, f64), right: (f64, f64)) -> f64 {
     (left.0 - right.0).abs().max((left.1 - right.1).abs()) * 5.0
 }
@@ -313,9 +343,15 @@ fn hero_point(state: &Value, id: &str) -> Option<(f64, f64)> {
 /// останки, в которых лежит магия. Только из состояния и каталога.
 pub fn magic_nearby(state: &Value, actor_id: &str) -> Vec<String> {
     let Some(origin) = hero_point(state, actor_id) else { return Vec::new() };
+    // В 2014 само ощущение магии приходит только заклинателю вместе с
+    // комнатой. В общей реплике нельзя перечислять чужие вещи и добычу.
+    let personal = sk_core::game::uses_2014(state);
     let mut found = Vec::new();
     for hero in state.get("players").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default() {
         let id = js::s(hero.get("id"));
+        if personal && id != actor_id {
+            continue;
+        }
         if hero_point(state, &id).is_none_or(|point| feet_between(origin, point) > 30.0) {
             continue;
         }
@@ -323,6 +359,9 @@ pub fn magic_nearby(state: &Value, actor_id: &str) -> Vec<String> {
         if !items.is_empty() {
             found.push(format!("{}: {}", hero_name(state, &id), items.join(", ")));
         }
+    }
+    if personal {
+        return found;
     }
     for container in sk_director::loot_containers::loot_containers_in_scene(state, false).unwrap_or_default() {
         let point = (js::number(container.get("x")), js::number(container.get("y")));
@@ -375,6 +414,35 @@ fn identified_properties(item: &Value) -> String {
     line
 }
 
+/// Личный ответ одинаков для панели и свободной заявки. При повторе
+/// берём свойства из события, даже если герой уже передал вещь другому.
+pub fn private_divination(events: &[Value], caster: &str) -> Option<(&'static str, String)> {
+    if let Some(notice) = sk_rules::spells::senses::trap_notice(events, caster) {
+        return Some(("Поиск ловушек", notice.to_string()));
+    }
+    let event = events.iter().find(|event|
+        event["event_type"] == "SpellCast" && event["actor_id"] == caster && event["visibility"] == "specific_player"
+            && event["payload"]["spell_id"] == "identify" && event["payload"]["identification"]["version"] == 1
+    )?;
+    let report = &event["payload"]["identification"];
+    let mut text = match report["subject"].as_str()? {
+        "item" => identified_properties(&report["item"]),
+        "caster" => {
+            let names: Vec<_> = report["spells"].as_array()?.iter().filter_map(Value::as_str).map(|name| format!("«{name}»")).collect();
+            if names.is_empty() {
+                "Сейчас на вас не действует ни одно распознанное заклинание.".to_string()
+            } else {
+                format!("На вас действуют следующие чары — {}.", names.join(", "))
+            }
+        }
+        _ => return None,
+    };
+    if event["payload"]["ritual"] == true {
+        text.push_str(" Сотворено ритуалом за 11 минут без расхода ячейки.");
+    }
+    Some(("Опознание", text))
+}
+
 /// Текст ведущего о сотворённом вне боя заклинании — только из
 /// зафиксированных событий и состояния после коммита.
 pub fn cast_narration(cast: &NamedCast, events: &[Value], state: &Value, actor_id: &str) -> String {
@@ -389,15 +457,29 @@ pub fn cast_narration(cast: &NamedCast, events: &[Value], state: &Value, actor_i
         if id.is_empty() { caster.clone() } else { hero_name(state, &id) }
     };
     let mut parts = vec![format!("{caster} творит «{}».", cast.name)];
+    let active_area = || events.iter().find(|event| event["event_type"] == "SpellAreaCreated" && event["payload"]["effect"]["spell_id"] == spell_id)
+        .and_then(|event| event["payload"]["effect"]["effect_id"].as_str())
+        .is_some_and(|id| state["mechanics"]["active_effects"].as_array().is_some_and(|effects| effects.iter().any(|effect| effect["effect_id"] == id)));
     let effect = match spell_id.as_str() {
+        "silence" if sk_core::game::uses_2014(state) && active_area() => Some("В радиусе 20 футов воцаряется тишина. Здесь нельзя произнести слова заклинания. Сфера держится до 10 минут концентрации.".into()),
+        "daylight" if sk_core::game::uses_2014(state) && active_area() => Some("Яркий свет разливается на 60 футов, тусклый — ещё на 60. Он продержится час.".into()),
+        "dancing-lights" if sk_core::game::uses_2014(state) && active_area() => Some("Огонёк освещает тусклым светом всё в пределах 10 футов. Он держится до минуты концентрации.".into()),
+        "darkvision" if sk_core::game::uses_2014(state) => added("darkvision").map(|event| format!("{} получает тёмное зрение на 60 футов на ближайшие 8 часов.", target_of(Some(event)))),
+        "tongues" if sk_core::game::uses_2014(state) => added("tongues").map(|event| format!("В течение часа {} понимает любую слышимую речь и может говорить со всеми, кто знает хотя бы один язык.", target_of(Some(event)))),
         "light" => added("light").map(|event| format!("{} светится ярким светом на 20 футов и тусклым ещё на 20; огонёк держится час по мировым часам.", target_of(Some(event)))),
         "guidance" => added("guidance-d4").map(|event| format!("{} может добавить 1к4 к ближайшей проверке характеристики — пока {caster} держит концентрацию, до минуты.", target_of(Some(event)))),
         "mage-hand" => added("mage-hand").map(|_| format!("Рядом появляется призрачная рука и держится минуту: поднять, открыть или перенести вещь до 10 фунтов в 30 футах. Что сделать рукой, {caster} решает следующей заявкой.")),
         "prestidigitation" => Some("Случается мелкое чудо — искры, запах, чистка или подогрев; следа в правилах оно не оставляет.".to_string()),
         "comprehend-languages" => added("comprehend-languages").map(|_| format!("Час по мировым часам {caster} понимает буквальный смысл любой речи и письма.")),
+        "see-invisibility" if sk_core::game::uses_2014(state) => added("see-invisibility").map(|_| "В течение часа невидимость существа не мешает видеть его на открытом месте.".to_string()),
+        "detect-evil-and-good" | "detect-poison-and-disease" if sk_core::game::uses_2014(state) => added(&spell_id).map(|_| {
+            "До 10 минут концентрации заклинатель ощущает присутствие в пределах 30 футов. Подробности видны только ему.".to_string()
+        }),
         "detect-magic" => added("detect-magic").map(|_| {
             let found = magic_nearby(state, actor_id);
-            if found.is_empty() {
+            if found.is_empty() && sk_core::game::uses_2014(state) {
+                "До 10 минут концентрации заклинатель чувствует магию в пределах 30 футов. Личный отчёт меняется при движении.".to_string()
+            } else if found.is_empty() {
                 "В 30 футах магии нет — ни в вещах отряда, ни в том, что лежит рядом. Чутьё держится до 10 минут, пока не прервётся концентрация.".to_string()
             } else {
                 format!("В 30 футах чувствуется магия: {}. Чутьё держится до 10 минут, пока не прервётся концентрация.", found.join("; "))
@@ -500,6 +582,9 @@ mod tests {
         assert_eq!(unnamed.item_id, None);
         let question = precheck(&unnamed, &state, "mira").expect("вопрос о вещи");
         assert!(question.contains("Кольцо защиты, Боевой посох"), "{question}");
+        let personal = named_cast_out_of_combat("Творю Опознание на себе", &state, "mira").expect("опознание на себе");
+        assert_eq!(personal.target_id.as_deref(), Some("mira"));
+        assert_eq!(precheck(&personal, &state, "mira"), None);
         let ring = named_cast_out_of_combat("Творю Опознание над кольцом защиты", &state, "mira").expect("опознание");
         assert_eq!(ring.item_id.as_deref(), Some("ring"));
         assert_eq!(precheck(&ring, &state, "mira"), None);
@@ -512,11 +597,13 @@ mod tests {
     }
 
     #[test]
-    fn detect_magic_reports_party_items_within_thirty_feet() {
+    fn detect_magic_does_not_publish_another_heros_items_in_2014() {
         let mut state = state(&["detect-magic"]);
         state["players"][0]["inventory"] = json!([{ "id": "ring", "catalog_id": "srd_5_2_1:ring-of-protection", "name": "Кольцо защиты" }]);
         state["players"][1]["inventory"] = json!([{ "id": "wand", "catalog_id": "srd_5_2_1:wand-of-magic-missiles", "name": "Палочка магических снарядов" }]);
         state["mechanics"]["positions"] = json!({ "mira": { "x": 1, "y": 1 }, "boren": { "x": 4, "y": 1 } });
+        assert_eq!(magic_nearby(&state, "mira"), vec!["Мира: Кольцо защиты".to_string()]);
+        state["ruleset_id"] = json!("srd_5_2_1");
         assert_eq!(magic_nearby(&state, "mira"), vec!["Мира: Кольцо защиты".to_string(), "Борен: Палочка магических снарядов".to_string()]);
         state["mechanics"]["positions"]["boren"] = json!({ "x": 9, "y": 1 });
         assert_eq!(magic_nearby(&state, "mira"), vec!["Мира: Кольцо защиты".to_string()], "Борен в 40 футах");

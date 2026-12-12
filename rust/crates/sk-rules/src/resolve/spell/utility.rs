@@ -1,4 +1,4 @@
-//! Заклинание: телепорт и гром на месте ухода («Громовой шаг»). Задача Р9.
+//! Вспомогательные заклинания. Поиск ловушек, телепорт и «Громовой шаг».
 //!
 //! JS: `server/rules-engine.mjs`, 18612–18645.
 
@@ -13,6 +13,106 @@ use crate::command::rules::rule_ids;
 use crate::core::{ability_modifier, spread_value};
 use crate::pause::Flow;
 use crate::tactical_geometry::point_json;
+
+/// Мгновенное прорицание сообщает результат только заклинателю.
+pub(super) fn divination(r: &mut Resolve<'_>, spell: &crate::executable::Executable, actor_id: &str, cast_event: &mut Value) -> Flow {
+    if !sk_core::game::uses_2014(&r.state) {
+        return Ok(());
+    }
+    match spell["id"].as_str() {
+        Some("find-traps") => {
+            // Не осматривает и не обезвреживает отдельные объекты.
+            let range = cast_event["payload"]["range_feet"].as_f64().unwrap_or_default();
+            let detected = crate::spells::senses::piercing_trap_in_sight(&r.state, actor_id, range);
+            cast_event["payload"]["trap_sense"] = json!({"version":1, "danger":detected.then_some("piercing")});
+        }
+        Some("identify") => {
+            // Закончившиеся за время сотворения чары уже не действуют.
+            let state = r.project_events()?;
+            cast_event["payload"]["identification"] = crate::spells::identification::report(&state, actor_id, &r.command)?;
+        }
+        _ => return Ok(()),
+    }
+    cast_event["visibility"] = json!("specific_player");
+    cast_event["target_ids"] = json!([actor_id]);
+    Ok(())
+}
+
+/// У каждого заклинателя может гореть только один огонёк «Света».
+pub(super) fn dismiss_previous_light(r: &mut Resolve<'_>, cast: &Cast) {
+    let state = r.state.clone();
+    for bearer in sk_core::game::list_actors(&state) {
+        let id = actor_id_of(bearer);
+        for condition in sk_core::game::conditions(&state, &id) {
+            if condition["id"] == "light" && condition["source_actor"] == cast.actor_id {
+                let payload = json!({"condition":"light", "effect_id":condition["effect_id"], "spell_id":"light", "reason":"recast"});
+                r.push_ruled(&[rule_ids::CONDITIONS], "ConditionRemoved", payload, json!([id]));
+            }
+        }
+    }
+}
+
+/// Проверяем уже разрешённое сотворение, после возможной смены концентрации.
+/// Сначала рассеивается сама «Тьма», если её накрывает «Дневной свет».
+pub(super) fn resolve_lighting(r: &mut Resolve<'_>, cast: &Cast) -> Flow {
+    use crate::areas::shape::{area_cells_of_in, position_in_effect_in};
+    use crate::tactical_geometry::{actor_point, trajectory_details_in, Scene};
+
+    let state = r.project_events()?;
+    let scene = Scene::new(&state);
+    let effects = sk_core::game::mechanics(&state).get("active_effects").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let incoming = cast.spell_id();
+    let mut ended = sk_core::indexmap::IndexSet::new();
+    for darkness in effects.iter().filter(|effect| effect["spell_id"] == "darkness") {
+        let dark_cast = incoming == "darkness" && darkness["effect_id"] == cast.effect_id;
+        if !dark_cast && incoming == "darkness" {
+            continue;
+        }
+        let cells = area_cells_of_in(&scene, darkness);
+        let overlaps = |effect: &Value| cells.iter().any(|point| position_in_effect_in(&scene, Some(*point), effect, None));
+        if js::safe_int(darkness.get("slot_level"), 2) <= 3 && effects.iter().any(|light| {
+            if light["spell_id"] != "daylight" || (!dark_cast && light["effect_id"] != cast.effect_id) {
+                return false;
+            }
+            // Дальняя полоса тусклого света тоже является частью заклинания.
+            let mut dim = light.clone();
+            dim["radius_feet"] = json!(120);
+            overlaps(&dim)
+        }) {
+            if let Some(event) = crate::areas::lifecycle::end_event(&state, &cast.command, darkness, "daylight") {
+                r.events.push(event);
+            }
+            continue;
+        }
+        if incoming == "daylight" {
+            continue;
+        }
+        for light in effects.iter().filter(|effect| effect["spell_id"] == "dancing-lights") {
+            let id = js::s(light.get("effect_id"));
+            if (dark_cast || id == cast.effect_id) && overlaps(light) && ended.insert(id) {
+                if let Some(event) = crate::areas::lifecycle::end_event(&state, &cast.command, light, "darkness") {
+                    r.events.push(event);
+                }
+            }
+        }
+        for bearer in sk_core::game::list_actors(&state) {
+            let id = actor_id_of(bearer);
+            let Some(point) = actor_point(&state, &id) else { continue };
+            for light in sk_core::game::conditions(&state, &id).iter().filter(|entry| entry["id"] == "light") {
+                let effect_id = js::s(light.get("effect_id"));
+                if effect_id.is_empty() || (!dark_cast && effect_id != cast.effect_id) || ended.contains(&effect_id) {
+                    continue;
+                }
+                if cells.iter().any(|cell| (cell.x - point.x).abs().max((cell.y - point.y).abs()) <= 8.0 && !trajectory_details_in(&scene, point, *cell).blocked) {
+                    let payload = json!({"condition":"light", "effect_id":effect_id, "spell_id":"light", "reason":"darkness"});
+                    r.push_ruled(&[rule_ids::CONDITIONS], "ConditionRemoved", payload, json!([id]));
+                    ended.insert(effect_id);
+                }
+            }
+        }
+    }
+    Ok(())
+}
 
 /// Телепорт (18612–18645).
 pub(super) fn teleport(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {

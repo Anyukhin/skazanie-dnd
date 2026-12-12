@@ -83,9 +83,10 @@ pub(crate) fn check_sight(state: &Value, spell: &Value, actor_id: &str, id: &str
     let target = condition_ids_for(state, id);
     let darkness = (source.contains("magical-darkness") || target.contains("magical-darkness"))
         && !crate::checks::saves::sees_in_magical_darkness(sk_core::game::find_actor(state, actor_id));
-    let sees_invisible = sk_core::game::uses_2014(state) && source.contains("see-invisibility");
+    let sees_invisible = crate::spells::senses::sees_invisible(state, actor_id);
+    let unlit = crate::tactical_geometry::actor_point(state, id).is_some_and(|to| !crate::spells::illumination::can_see_in_dark_zone(state, actor_id, to));
     let invisible = target.contains("invisible") && id != actor_id && !sees_invisible;
-    if source.contains("blinded") || source.contains("cannot-see") || invisible || darkness {
+    if source.contains("blinded") || source.contains("cannot-see") || invisible || darkness || unlit {
         return Err(rule("Для этого заклинания нужно видеть выбранное существо", "SPELL_TARGET_REQUIRES_SIGHT"));
     }
     Ok(())
@@ -145,7 +146,11 @@ pub fn check_cast_spell(v: &mut Validation<'_>) -> Step {
     }
     let combat_active = js::truthy(sk_core::game::combat(state).get("active"));
     let kind = js::string(field(&spell, "kind"));
-    if !combat_active && crate::resolve::opening_strike::HARMFUL_SPELL_KINDS.contains(&kind.as_str())
+    // У «Тишины» общий вид наносящей урон области, но нет урона.
+    // При встрече с живым противником сохраняется общий путь начала боя.
+    let quiet_area = sk_core::game::uses_2014(state) && spell["id"] == "silence"
+        && !state.get("enemies").and_then(Value::as_array).is_some_and(|enemies| enemies.iter().any(sk_core::game::is_living_actor));
+    if !combat_active && !quiet_area && crate::resolve::opening_strike::HARMFUL_SPELL_KINDS.contains(&kind.as_str())
         && !crate::resolve::opening_strike::blocked_long_cast(state, &spell)
     {
         return Err(rule("Боевое заклинание требует инициативы: сначала начните бой", "COMBAT_NOT_ACTIVE"));
@@ -175,6 +180,14 @@ pub fn check_cast_spell(v: &mut Validation<'_>) -> Step {
     let spell_id = field(&spell, "id").and_then(Value::as_str).unwrap_or("");
     if uses_2014 && matches!(spell_id, "confusion" | "compulsion") && js::is_true(sk_core::game::combat(state).get("group_initiative")) {
         return Err(rule("Для этого заклинания требуется индивидуальная инициатива", "SPELL_GROUP_INITIATIVE_UNSUPPORTED"));
+    }
+    if uses_2014 && spell_id == "identify" {
+        crate::spells::identification::check_target(state, &actor_id, &v.command)?;
+    }
+    if spell_id == "find-traps" && uses_2014
+        && (metamagic.contains("blinded") || (metamagic.contains("magical-darkness") && !crate::checks::saves::sees_in_magical_darkness(actor)))
+    {
+        return Err(rule("Для поиска ловушек нужен обзор", "SPELL_TARGET_REQUIRES_SIGHT"));
     }
     if spell_id == crate::combat::weapons::SHILLELAGH_CONDITION {
         let item = crate::combat::weapons::combat_item_for_command(actor, v.command.get("item_id"));

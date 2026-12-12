@@ -88,7 +88,7 @@ pub fn opportunity_attackers(state: &Value, mover_id: &str, from: Option<&Value>
         return Ok(Vec::new());
     }
     let mover_conditions = condition_ids_for(state, mover_id);
-    if ["disengaged", "invisible", "zephyr-strike"].iter().any(|condition| mover_conditions.contains(*condition)) {
+    if ["disengaged", "zephyr-strike"].iter().any(|condition| mover_conditions.contains(*condition)) {
         return Ok(Vec::new());
     }
     let mover_is_enemy = sk_core::game::is_enemy_actor(state, mover_id);
@@ -101,6 +101,9 @@ pub fn opportunity_attackers(state: &Value, mover_id: &str, from: Option<&Value>
             continue;
         }
         if !reaction_available(state, &candidate_id) {
+            continue;
+        }
+        if mover_conditions.contains("invisible") && !crate::spells::senses::sees_invisible_mover(state, &candidate_id, mover_id) {
             continue;
         }
         let conditions = condition_ids_for(state, &candidate_id);

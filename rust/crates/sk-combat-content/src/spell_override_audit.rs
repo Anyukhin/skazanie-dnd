@@ -62,9 +62,11 @@ const CREATURE_TYPES: [&str; 14] = ["humanoid", "undead", "construct", "beast", 
 
 /// Состояния, следствия которых движок исполняет; «Тьма» и «Свет» — не
 /// состояния SRD, но их следствия движок считает наравне с ними.
-const ENFORCED_CONDITIONS: [&str; 17] = [
+const ENFORCED_CONDITIONS: [&str; 24] = [
     "blinded", "charmed", "deafened", "frightened", "grappled", "incapacitated", "invisible", "paralyzed", "petrified", "poisoned", "prone", "restrained", "speed-zero", "stunned",
     "unconscious", "magical-darkness", "light",
+    "darkvision", "see-invisibility", "detect-magic", "detect-poison-and-disease", "detect-evil-and-good",
+    "comprehend-languages", "tongues",
 ];
 
 /// Поля карточки, которые Rules Engine действительно читает (`spell.x` и `spell?.x`).

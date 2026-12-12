@@ -284,6 +284,11 @@ pub fn surprised_participants(state: &Value, party: &[String], enemies: &[String
             continue;
         }
         for observer in observers {
+            if crate::spells::senses::sees_invisible(state, observer)
+                && threats.iter().any(|threat| crate::spells::senses::sees_invisible_mover(state, observer, threat))
+            {
+                continue;
+            }
             let perception = passive_perception(find(state, observer), Some(state));
             if threats.iter().all(|threat| (hidden_stealth_total(state, threat) as f64) > perception) {
                 surprised.push(Value::String(observer.clone()));
@@ -705,8 +710,12 @@ pub fn lit_by_light_cantrip(state: &Value, actor_id: &str) -> bool {
 /// помеху Восприятию снимает «Свет».
 pub fn weather_check_swing_for(state: &Value, skill: Option<&Value>, actor_id: Option<&Value>) -> Option<Value> {
     let swing = sk_world_time::weather::weather_check_swing(state, skill, actor_id)?;
-    if swing.get("effect_id").and_then(Value::as_str) == Some(NIGHT_PERCEPTION_EFFECT_ID) && lit_by_light_cantrip(state, &js::s(actor_id)) {
-        return None;
+    if swing.get("effect_id").and_then(Value::as_str) == Some(NIGHT_PERCEPTION_EFFECT_ID) {
+        let id = js::s(actor_id);
+        let illuminated = if sk_core::game::uses_2014(state) { crate::spells::illumination::removes_night_penalty(state, &id) } else { lit_by_light_cantrip(state, &id) };
+        if illuminated {
+            return None;
+        }
     }
     Some(swing)
 }

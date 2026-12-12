@@ -2247,6 +2247,42 @@ mod viewer_memo {
     }
 }
 
+/// Результат меняется вместе с положением героев. Он не попадает в общий
+/// журнал, данные карты или подсказки другим участникам.
+fn show_detection(room: &mut Value, state: &Value, actor: &Value) {
+    let id = js::s(Some(actor));
+    let Some(report) = sk_rules::spells::senses::detection_for(state, &id) else { return };
+    let spell = report["spell_id"].as_str().unwrap_or_default();
+    let (author, empty) = match spell {
+        "detect-evil-and-good" => ("Обнаружение зла и добра", "В пределах 30 футов присутствие искомых существ не ощущается."),
+        "detect-poison-and-disease" => ("Обнаружение болезней и яда", "В пределах 30 футов признаков яда и болезни не обнаружено."),
+        "detect-magic" => ("Обнаружение магии", "В пределах 30 футов признаков магии нет."),
+        _ => return,
+    };
+    let results: Vec<String> = arr(report.get("signals")).iter().filter_map(|signal| {
+        let label = match signal.get("kind")?.as_str()? {
+            "magic" => return Some("В пределах 30 футов чувствуется магия.".to_string()),
+            "undead" => "Нежить",
+            "fiend" => "Исчадие",
+            "celestial" => "Небожитель",
+            "aberration" => "Аберрация",
+            "fey" => "Фея",
+            "elemental" => "Элементаль",
+            "poisoned" => "Признаки отравления",
+            "diseased" => "Признаки болезни",
+            "basic-poison" => "Простой яд",
+            "venomous" => "Ядовитый зверь",
+            _ => return None,
+        };
+        Some(format!("{label} в клетке ({}, {}).", signal["x"].as_i64()?, signal["y"].as_i64()?))
+    }).collect();
+    let text = if results.is_empty() { empty.to_string() } else { results.join(" ") };
+    if let Some(messages) = room.get_mut("messages").and_then(Value::as_array_mut) {
+        messages.push(json!({"id":format!("divination:{spell}:{id}"), "speaker":"system", "author":author, "text":text, "timestamp":"Сейчас"}));
+    }
+    room["divination"] = report;
+}
+
 /// Комната зрителя: ведущему — [`admin_room`], игроку — [`player_room`]; в
 /// обоих героях своя картинка (этап В5, `sk_rules::custom_images`)
 /// подставлена в портрет и вещи — её видит тот, кто видит героя.
@@ -2256,6 +2292,7 @@ fn room_for_viewer(state: &Value, user: Option<&Value>, actor: &Value) -> R<Valu
     if let Some(mechanics) = room.get_mut("mechanics").and_then(Value::as_object_mut) {
         mechanics.shift_remove(sk_rules::custom_images::STATE_KEY);
     }
+    show_detection(&mut room, state, actor);
     if let Some(Value::Array(players)) = room.get_mut("players") {
         sk_rules::custom_images::overlay_players(state, players);
     }

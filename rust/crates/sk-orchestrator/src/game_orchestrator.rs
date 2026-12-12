@@ -43,7 +43,7 @@ use sk_agents::free_action_outcomes as outcomes;
 use sk_agents::lore_voice::LoreVoice;
 use sk_agents::narrator::{deterministic_narration, living_deterministic_narration, narrator_response_plan, verify_narrator_craft, Narrator, NarratorError, ProgressCallback, RenderOptions, NARRATOR_PROMPT_VERSION, NARRATOR_RECENT_TEXT_LIMIT};
 use sk_agents::npc_social_controller::NpcSocialController;
-use sk_agents::spell_out_of_combat::{cast_command as spell_cast_command, cast_narration as spell_cast_narration, precheck as spell_precheck, refusal_text as spell_refusal_text, ritual_check_open_text as spell_ritual_check_open_text, spell_with_assault_question};
+use sk_agents::spell_out_of_combat::{cast_command_in_state as spell_cast_command, cast_narration as spell_cast_narration, precheck as spell_precheck, refusal_text as spell_refusal_text, ritual_check_open_text as spell_ritual_check_open_text, spell_with_assault_question};
 use sk_agents::player_request_router::{answer_known_lore, answer_table_question, KnownLoreOptions};
 use sk_agents::question_answers;
 use sk_agents_base::llm_client::{current_model_attempt_trace, with_model_attempt_trace};
@@ -5114,7 +5114,8 @@ impl GameOrchestrator {
             let actor = list(authoritative_state.get("players")).iter().find(|hero| is_str(hero.get("id"), &player_id));
             let card = sk_combat_content::combat_spells::combat_spell_for(actor, Some(&str_value(cast.spell_id.clone())), Some(&json!({ "rulesetId": authoritative_state.get("ruleset_id").cloned().unwrap_or(Value::Null) })));
             let mut plan = base_plan(json!([]));
-            set(&mut plan, "proposed_commands", json!([spell_cast_command(cast, card.as_ref(), &player_id)]));
+            let command = spell_cast_command(cast, card.as_ref(), &player_id, authoritative_state.value());
+            set(&mut plan, "proposed_commands", json!([command]));
             plan
         } else {
             let maneuver_intent = is_str(intent.get("intent"), "approach_attack") || is_str(intent.get("intent"), "compound_maneuver");
@@ -5798,7 +5799,8 @@ impl GameOrchestrator {
         if let (Some(social), Some(usage)) = (stored_social.as_mut(), social_token_usage) {
             set(social, "token_usage", usage);
         }
-        let private_social = committed_events.iter().any(|event| is_str(event.get("event_type"), "NpcConversationRecorded") && is_str(event.get("visibility"), "specific_player"));
+        let divination = sk_agents::spell_out_of_combat::private_divination(&committed_events, &player_id);
+        let private_narration = divination.is_some() || committed_events.iter().any(|event| is_str(event.get("event_type"), "NpcConversationRecorded") && is_str(event.get("visibility"), "specific_player"));
         let resolver = actor_name_resolver(&committed_state);
         let explicit_combat_maneuver = maneuver;
         let deterministic_narrator: Option<Arc<dyn DeterministicNarrator>> = if explicit_combat_maneuver { Some(COMBAT_NARRATOR.clone()) } else { deterministic_narrator_for(&committed_events) };
@@ -5817,11 +5819,13 @@ impl GameOrchestrator {
         // неподтверждённый `failure_detail` в сюжетную улику.
         let unverified_discovery_failure = has_failed_discovery_check(&committed_events);
         let structured_mechanics = (input.field("commands").is_some_and(Value::is_array) || maneuver || unverified_discovery_failure) && deterministic_narrator.is_none();
-        let streams_model = !idempotent_replay && deterministic_response.is_none() && stored_social.is_none() && !structured_mechanics;
+        let streams_model = divination.is_none() && !idempotent_replay && deterministic_response.is_none() && stored_social.is_none() && !structured_mechanics;
         let progress = streams_model.then(|| input.start_narration(committed.get("state_version"))).flatten();
         drop(brief_span);
         let narration_span = sk_store::perf::span("orch.narration");
-        let narration = if let Some(authored) = &authored_narration {
+        let narration = if let Some((title, notice)) = &divination {
+            json!({"narration": notice, "journal_author": title, "provider": "deterministic-divination", "prompt_version": null, "verification": {"valid":true, "violations":[]}})
+        } else if let Some(authored) = &authored_narration {
             authored.clone()
         } else if idempotent_replay {
             cached_narration(replay_trace.as_ref(), &brief, &resolved_rule_ids)?.unwrap_or(replay_fallback)
@@ -5844,19 +5848,19 @@ impl GameOrchestrator {
         // Без модели заклинание вне боя описывает сервер по своим событиям, а
         // не сводка «Добавлено состояние: light». Повтор берёт текст из трассы.
         let narration = match &out_of_combat_cast {
-            Some(cast) if !idempotent_replay && text::trim(&js::s(narration.get("provider"))).starts_with("deterministic") => {
+            Some(cast) if divination.is_none() && !idempotent_replay && text::trim(&js::s(narration.get("provider"))).starts_with("deterministic") => {
                 let text = spell_cast_narration(cast, &committed_events, &committed_state, &player_id);
                 if text.is_empty() { narration } else { with(&narration, json!({ "narration": text })) }
             }
             _ => narration,
         };
         let _tail_span = sk_store::perf::span("orch.response_and_trace");
-        if !idempotent_replay && !private_social {
+        if !idempotent_replay && !private_narration {
             self.remember_narration(&campaign_id, &js::s(narration.get("narration")))?;
         }
         let visible = project_visible_state(Some(&Value::Array(changes)), Some(&viewer), None).unwrap_or_else(|| json!([]));
         let mut response = obj(vec![("narration", narration.get("narration").cloned())]);
-        if private_social {
+        if private_narration {
             set(&mut response, "narration_visibility", str_value("specific_player"));
         }
         if js::truthy(narration.get("journal_author")) {
@@ -5891,7 +5895,7 @@ impl GameOrchestrator {
         }
         let mut trace_engine = engine_result.clone();
         set(&mut trace_engine, "events", Value::Array(committed_events.clone()));
-        let trace_narration = with(&narration, json!({ "visibility": if private_social { "specific_player" } else { "party" } }));
+        let trace_narration = with(&narration, json!({ "visibility": if private_narration { "specific_player" } else { "party" } }));
         let aliases = TraceAliases {
             commands: if duplicate.is_some() { CommandsAlias::Elements } else { CommandsAlias::Engine },
             ruling: true,

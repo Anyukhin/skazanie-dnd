@@ -483,7 +483,10 @@ fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
         let mut payload = Map::new();
         payload.insert("reason".into(), json!("replaced"));
         put(&mut payload, "effect_id", previous_effect);
-        r.push_ruled(&[rule_ids::CONCENTRATION], "ConcentrationEnded", Value::Object(payload), actor_targets.clone());
+        // Ритуал прерывает прежнюю концентрацию ещё до перевода часов.
+        if !(uses_2014 && ritual && previous_effect.is_some_and(|id| js::truthy(Some(id)))) {
+            r.push_ruled(&[rule_ids::CONCENTRATION], "ConcentrationEnded", Value::Object(payload), actor_targets.clone());
+        }
         let wanted = js::string(previous_effect);
         for summon in crate::normalize::summons::party_summons_for_expiry(&state) {
             let source = nn(summon.get("sourceEffectId")).or_else(|| nn(summon.get("source_effect_id")));
@@ -647,6 +650,7 @@ fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
     let explicit_targets = cast_targets.as_array().is_some_and(|ids| !ids.is_empty()).then_some(&cast_targets);
     let mut cast_event = event_from(&command, "SpellCast", Some(Value::Object(payload)), explicit_targets);
     cast_event["event_id"] = Value::String(spell_cast_event_id.clone());
+    super::utility::divination(r, &spell, &actor_id, &mut cast_event)?;
     r.events.push(cast_event);
     if is_shillelagh {
         let removal = crate::combat::weapons::shillelagh_removal_events(&state, &command, crate::combat::weapons::ShillelaghRemoval { item_key: None, exclude_item_key: None, reason: Some("recast") });
@@ -729,7 +733,13 @@ fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
     if js::string(Some(&cast.damage_type)) == "fire" {
         burn_flammable_areas(r, &state, &cast, if js::truthy(cae) { center.as_ref() } else { None })?;
     }
+    if uses_2014 && spell_id == "light" {
+        super::utility::dismiss_previous_light(r, &cast);
+    }
     dispatch_kind(r, &mut cast)?;
+    if uses_2014 && matches!(spell_id.as_str(), "light" | "daylight" | "dancing-lights" | "darkness") {
+        super::utility::resolve_lighting(r, &cast)?;
+    }
     super::summon::additional_beams(r, &cast)?;
     // Этап Г2: площадное заклинание со стихийным уроном оставляет след на карте.
     crate::terrain_marks::push_cast_mark(&mut r.events, &r.context, &state, &cast.command, &cast.spell, &js::string(Some(&cast.damage_type)), &cast.spell_cast_event_id);
