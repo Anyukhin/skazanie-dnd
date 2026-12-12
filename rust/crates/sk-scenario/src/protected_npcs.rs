@@ -1,11 +1,9 @@
 //! Мирные сюжетные лица (решение владельца Р11, доделка 3.5 плана Асстохана).
 //!
-//! Модуля JS у этого файла нет: правило появилось уже на Rust. У короля
-//! Ареса, маршала Ивары и других лиц Штормберга есть боевые листы, но удар по
-//! ним посреди сюжета — нападение с последствиями (`AssaultNpc`: отношение,
-//! свидетели, закон и розыск), а не бой: убить короля, пока сюжет идёт,
-//! нельзя. Кто так защищён — раздел `protected_npc_ids` сценария, а не список
-//! имён в коде.
+//! Мирные лица с боевыми листами отвечают на `AssaultNpc` через отношение,
+//! свидетелей и закон. Список задаёт раздел `protected_npc_ids` сценария.
+//! Арес исключён из него по решению владельца. Отказ от службы и открытый
+//! конфликт оставляют героям путь к правде без королевского поручения.
 //!
 //! «Пока сюжет сам не открыл бой»: лицо, с которым сценарий где-то дерётся
 //! сам (условие `npc_defeated`, главный противник финала, рыцарь, NPC развилки
@@ -26,6 +24,98 @@ pub const PROTECTED_NPC_IDS_FIELD: &str = "protected_npc_ids";
 pub const MAX_PROTECTED_NPCS: usize = 40;
 /// Код отказа правил: команда начала бы бой с мирным лицом.
 pub const PROTECTED_NPC_CODE: &str = "SCENARIO_NPC_PROTECTED";
+
+pub const ARES_ID: &str = "astohan-ares";
+pub const HOSTILITY_DECISION_COMMAND: &str = "ResolveScenarioHostilityDecision";
+pub const HOSTILITY_RULE_ID: &str = "skazanie:scenario-hostility-decision-v1";
+pub const INDEPENDENT_QUEST_ID: &str = "quest:astohan-independent-investigation";
+pub const CROWN_CONFLICT_FACT_ID: &str = "fact:astohan-crown-conflict";
+
+/// Правила двора действуют в авторском приключении, включая его старые сохранения.
+pub fn astohan_adventure(state: &Value) -> bool {
+    campaign_scenario(state).is_some_and(|scenario| scenario["id"] == "astohan-dragon-hunt")
+}
+
+/// Предложить бой можно с фишки или словами. Урон по посту мирного
+/// персонажа, в том числе от области, не открывает бой в обход решения.
+pub fn requires_hostility_decision(state: &Value, npc_id: &str) -> bool {
+    npc_id.trim() == ARES_ID && astohan_adventure(state)
+}
+
+pub fn protected_from_incidental_harm(state: &Value, npc_id: &str) -> bool {
+    scenario_npc_protected(state, npc_id) || requires_hostility_decision(state, npc_id)
+}
+
+/// Нокаут и сдача исключают разговор, но не означают смерти.
+pub fn ares_dead(state: &Value) -> bool {
+    astohan_adventure(state) && state["npc_world"]["vitals"][ARES_ID]["alive"] == false
+}
+
+pub fn ares_held(state: &Value) -> bool {
+    astohan_adventure(state)
+        && array(state["captives"].get("captives")).iter().any(|entry| {
+            entry["status"] == "held" && (entry["npc_id"] == ARES_ID || entry["actor_id"] == ARES_ID)
+        })
+}
+
+/// Вакансия не передаёт власть преемнику. Должность меняется по событиям
+/// реестра, когда истёк срок и преемник смог её принять.
+pub fn crown_holder(state: &Value) -> Option<&str> {
+    if !astohan_adventure(state) {
+        return None;
+    }
+    array(state["world_offices"].get("offices")).iter()
+        .find(|office| office["id"] == "office:astohan-crown" && office["status"] == "held")?["holder_npc_id"].as_str()
+}
+
+/// Отсутствие при дворе определяем по постоянному состоянию NPC. Уход героев
+/// из Штормберга сам по себе не делает короля недоступным для истории.
+pub fn ares_unavailable(state: &Value) -> bool {
+    if !astohan_adventure(state) {
+        return false;
+    }
+    let vital = &state["npc_world"]["vitals"][ARES_ID];
+    let encounter = &state["mechanics"]["encounter"];
+    vital["alive"] == false
+        || vital["hp"].as_f64().is_some_and(|hp| hp <= 0.0)
+        || ares_held(state)
+        || crown_holder(state).is_some_and(|holder| holder != ARES_ID)
+        || array(state["social"].get("npcs")).iter().any(|npc| npc["id"] == ARES_ID && npc["available"] == false)
+        || (encounter["status"] == "ended"
+            && matches!(encounter["outcome"].as_str(), Some("fled" | "surrendered"))
+            && array(encounter.get("enemy_ids")).iter().any(|id| id == ARES_ID))
+}
+
+/// Факт остаётся в журнале после окончания боя и смены сцены.
+pub fn crown_conflict(state: &Value) -> bool {
+    astohan_adventure(state) && array(state["worldMemory"].get("facts")).iter().any(|fact| fact["id"] == CROWN_CONFLICT_FACT_ID)
+}
+
+/// Личный отказ отдельного героя не меняет общее назначение похода.
+pub fn crown_independent(state: &Value) -> bool {
+    astohan_adventure(state)
+        && (ares_unavailable(state) || crown_conflict(state) || array(state["worldMemory"].get("quests")).iter().any(|quest| quest["id"] == INDEPENDENT_QUEST_ID))
+}
+
+/// Путь расследования подсказывает следующий источник, но не пересказывает
+/// содержимое закрытой улики. Подготовленный в каталоге секрет не считается
+/// открытым. Две улики дают возможность переговоров, их исход решает Саргат.
+pub fn investigation_objective(state: &Value) -> &'static str {
+    let clues = crate::campaign_scenario::scenario_found_clue_ids(state);
+    if !clues.contains("stormberg-journal-page") {
+        return "Провести своё расследование. Спросить Орена Фаля в архиве Штормберга о журнале похода на Вулканиса.";
+    }
+    if !clues.contains("camp-gedrik") {
+        return "Разыскать Гедрика Сола в Лагере Тихой Стражи и расспросить о походе на Вулканиса.";
+    }
+    let hearing = [ARES_ID, "astohan-ivara"].iter().any(|id| array(state["dialogues"][*id].get("flags")).iter().any(|flag| flag == "astohan-public-hearing"));
+    let signed = array(state["dialogues"][ARES_ID].get("flags")).iter().any(|flag| flag == "ares-signed-confession");
+    if hearing || signed {
+        "Пройти через Обсидиановый перевал к Саргату и решить, стоит ли предложить ему мир."
+    } else {
+        "Показать журнал и показания Гедрика маршалу Иваре в Штормберге или идти на переговоры с Саргатом."
+    }
+}
 
 fn invalid<T>(message: impl AsRef<str>) -> Result<T, String> {
     Err(format!("Сценарий кампании: {}", message.as_ref()))

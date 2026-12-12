@@ -9,7 +9,7 @@
       "source": "docs/astohan-scenario.md",
       "summary": "Отряд по приказу короля Ареса ищет молодого красного дракона Саргата, собирает преимущества у Великого Древа, в Замке Забытых Скал и в сети осведомителей и решает, чем закончится встреча в Жаровне Вулканиса.",
       "forbidden_creature_types": ["dragon"],
-      "protected_npc_ids": ["astohan-ares", "astohan-ivara", "astohan-oren", "astohan-mira", "astohan-eldrin", "astohan-lars", "astohan-toban", "astohan-gedrik"],
+      "protected_npc_ids": ["astohan-ivara", "astohan-oren", "astohan-mira", "astohan-eldrin", "astohan-lars", "astohan-toban", "astohan-gedrik"],
       "locations": [
         {
           "location_id": "astohan-stormberg",
@@ -17,7 +17,7 @@
           "title": "Штормберг",
           "mood": "Ветер с моря, военные карты и невысказанная вина",
           "arrival": "Морская столица встречает отряд колоколами гавани: здесь короля Ареса ждут новостей о драконе.",
-          "objective": "Получить кошель короля («берём кошель короля») и выбрать по вещи в королевской оружейной («беру плащ защиты из оружейной»), а когда правда о походе на Вулканиса будет собрана — сверить её с архивом Орена Фаля и потребовать ответа у короля",
+          "objective": "Взять кошель и снаряжение у Ареса или начать с архива Орена Фаля. Сверить донесения и выбрать путь.",
           "secrets": [
             {
               "id": "stormberg-journal-page",

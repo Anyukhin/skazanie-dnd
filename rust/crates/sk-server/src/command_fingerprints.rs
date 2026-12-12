@@ -166,7 +166,9 @@ pub fn make_attack_command_fingerprint(command: &Value) -> String {
 /// `makeAttackPrimaryEvent(event)` (748–751).
 fn make_attack_primary_event(event: &Value) -> bool {
     let kind = get(Some(event), "event_type").and_then(Value::as_str);
-    kind == Some("AttackResolved") || (kind == Some("CombatActionUsed") && get(get(Some(event), "payload"), "action_id").and_then(Value::as_str) == Some("sanctuary-blocked"))
+    kind == Some("AttackResolved")
+        || (kind == Some("PartyDecisionOpened") && event["payload"]["request_command_type"] == "MakeAttack")
+        || (kind == Some("CombatActionUsed") && get(get(Some(event), "payload"), "action_id").and_then(Value::as_str) == Some("sanctuary-blocked"))
 }
 
 /// `makeAttackEventFingerprints(events)` (759–765): отпечатки атак коммита;
@@ -260,7 +262,7 @@ pub fn assert_make_attack_result_fingerprint(result: &Value, commands: &[Value])
 }
 
 /// События, чей `payload.request_fingerprint` подтверждает вход в бой с NPC.
-pub const NPC_COMBAT_PRIMARY_EVENT_TYPES: &[&str] = &["EncounterCreated"];
+pub const NPC_COMBAT_PRIMARY_EVENT_TYPES: &[&str] = &["EncounterCreated", "PartyDecisionOpened"];
 /// События отдыха с отпечатком запроса.
 pub const REST_PRIMARY_EVENT_TYPES: &[&str] = &["RestStarted", "HitPointDieSpent", "RestCompleted"];
 /// События действий с предметом с отпечатком запроса.
@@ -270,9 +272,12 @@ pub const LOOT_PRIMARY_EVENT_TYPES: &[&str] = &["LootContainerTaken"];
 /// События развития героя с отпечатком запроса.
 const CHARACTER_BUILD_EVENT_TYPES: &[&str] = &["CharacterChoicesUpdated", "SpellSelectionsUpdated"];
 
-/// `types.has(event.event_type)` — строгое сравнение строки.
+/// Голосование несёт отпечаток только исходной команды. Карточка удара
+/// MakeAttack не подтверждает вход через AttackNpc с тем же ключом.
 fn event_in(event: &Value, types: &[&str]) -> bool {
-    get(Some(event), "event_type").and_then(Value::as_str).is_some_and(|kind| types.contains(&kind))
+    get(Some(event), "event_type").and_then(Value::as_str).is_some_and(|kind| {
+        types.contains(&kind) && (kind != "PartyDecisionOpened" || event["payload"]["request_command_type"] == "AttackNpc")
+    })
 }
 
 /// Первичные события повтора.

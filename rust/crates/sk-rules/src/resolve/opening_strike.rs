@@ -168,6 +168,12 @@ pub fn resolve_opening_strike(input: &Value, state: &crate::normalized::Normaliz
     }
     let start_context = context.with("serverAuthoritativeCombat", Value::Bool(true)).with("openingAction", Value::Object(opening_action));
     let start = resolve_internal(&Value::Object(entry), state, dice, &start_context, &mut *uuid)?;
+    // Заявка на конфликт не даёт удара до решения отряда. После согласия
+    // действует обычная инициатива, в свой ход герой сам выберет действие.
+    if start.events.iter().any(|event| event["event_type"] == "PartyDecisionOpened" && event["payload"]["interaction"]["scenarioHostility"].is_object()) {
+        let command = crate::command::normalize::normalize_command(&strike, &state, &mut *uuid)?;
+        return Ok(Resolved { command, ..start });
+    }
     let mut chain = crate::normalized::EventChain::new(state.clone());
     for event in &start.events {
         chain.apply(event)?;

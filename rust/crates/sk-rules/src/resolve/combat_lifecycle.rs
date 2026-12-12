@@ -67,6 +67,18 @@ fn apply_all(state: &Value, events: &[Value]) -> Result<Value, Interrupt> {
 /// `AttackNpc` (19805–19842): встреча из профиля NPC и `StartCombat` от
 /// имени героя — вложенными командами того же разбора.
 pub fn attack_npc(r: &mut Resolve<'_>) -> Flow {
+    let npc_id = js::s(r.command.get("npc_id"));
+    if sk_scenario::protected_npcs::requires_hostility_decision(&r.state, &npc_id) && !r.context.is_true("scenarioHostilityResolution") {
+        let mut event = sk_memory::party_decision::scenario_hostility_opened_event(&r.state, &r.command, &r.context.json(), &npc_id)
+            .map_err(|error| Interrupt::Rule(error.into()))?;
+        // Повтор проверяется по исходной команде игрока, включая её тип.
+        // Удар-открытие приходит сюда уже в виде вложенной AttackNpc.
+        let request = r.context.get("openingAction").filter(|request| request.is_object()).unwrap_or(&r.command);
+        event["payload"]["request_command_type"] = request["command_type"].clone();
+        event["payload"]["request_fingerprint"] = request["request_fingerprint"].clone();
+        r.events.push(event);
+        return Ok(());
+    }
     let state = r.state.clone();
     let command_id = js::string(r.command.get("command_id"));
     let mut encounter_command = spread_value(Some(&r.command));

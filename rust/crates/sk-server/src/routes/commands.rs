@@ -426,6 +426,9 @@ async fn execute(core: &Rc<GameCore>, state: &Arc<AppState>, admitted: &Admitted
     for command in &commands {
         let kind = command_type(command);
         let kind = kind.as_str();
+        if kind == sk_scenario::protected_npcs::HOSTILITY_DECISION_COMMAND {
+            return Err(policy_error("Решение о вражде исполняет сервер после голосования отряда", "PLAYER_COMMAND_FORBIDDEN").into());
+        }
         sanitized.push(if has(PLAYER_REST_COMMANDS, kind) {
             sanitize_player_rest_command(&caller, &before, command)?
         } else if has(PLAYER_MERCHANT_COMMANDS, kind) {
@@ -666,6 +669,12 @@ async fn execute(core: &Rc<GameCore>, state: &Arc<AppState>, admitted: &Admitted
     // вход оркестратора прежний.
     if !line_voters.is_null() {
         input["scenarioLineVoters"] = line_voters;
+    }
+    // Удар из исследования тоже может предложить вражду. Состав отряда
+    // определяет сервер, включая игроков, которые сейчас не в комнате.
+    if !combat_before && types_any(&["AttackNpc", "MakeAttack", "CastSpell", "UseCombatAction"])
+        && sk_scenario::protected_npcs::astohan_adventure(&before) {
+        input["scenarioHostilityVoters"] = crate::access::unanimous_voter_snapshot(state, campaign_id, &before).await?;
     }
     let mut result = {
         let _span = sk_store::perf::span("cmd.orchestrator");
