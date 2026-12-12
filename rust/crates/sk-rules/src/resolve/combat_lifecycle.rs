@@ -410,5 +410,14 @@ pub fn end_combat(r: &mut Resolve<'_>) -> Flow {
     }
     let drafts = sk_world_life::captives::plan_capture_drafts(&state);
     r.events.extend(npc_world_events_from(&command, &Value::Array(drafts)));
+    // Итог обычной встречи не различает бегство и гибель противника.
+    // Ждём окончания реакции на отход, затем убираем именно бежавшего
+    // короля с поста в галерее. Короной он по-прежнему владеет.
+    let king = sk_scenario::protected_npcs::ARES_ID;
+    if game::is_enemy_actor(&state, king) && crate::core::condition_ids_for(&state, king).contains("fled")
+        && sk_scenario::protected_npcs::astohan_adventure(&state) && !sk_scenario::protected_npcs::ares_dead(&state)
+    {
+        r.events.extend(crate::society_helpers::npc_departure_events(&command, &state, king)?);
+    }
     Ok(())
 }

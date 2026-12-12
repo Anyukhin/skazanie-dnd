@@ -389,11 +389,19 @@ pub fn normalize_party_decision(value: &Value, policy: Option<&Value>) -> Decide
         result.insert("scenarioLine".into(), reference);
     }
     if let Some(reference) = field("scenarioHostility").filter(|marker| marker["schemaVersion"] == 1) {
-        result.insert("scenarioHostility".into(), json!({
+        let mut marker = json!({
             "schemaVersion": 1,
             "actorId": id(reference.get("actorId"), "Инициатор")?,
             "npcId": id(reference.get("npcId"), "Персонаж")?,
-        }));
+        });
+        if reference.get("action").is_some() || reference.get("captiveId").is_some() {
+            if reference["action"] != "execute-captive" {
+                return Err(PartyDecisionError::invalid("Неизвестный вид решения о судьбе пленника"));
+            }
+            marker["action"] = json!("execute-captive");
+            marker["captiveId"] = json!(id(reference.get("captiveId"), "Пленный")?);
+        }
+        result.insert("scenarioHostility".into(), marker);
     }
     result.insert("resolutionPrompt".into(), Value::String(text(field("resolutionPrompt"), 360, "")));
     result.insert("createdAt".into(), json!(created_at));
@@ -436,7 +444,7 @@ pub fn scenario_hostility_opened_event(state: &Value, command: &Value, context: 
     let name = array(state["social"].get("npcs")).iter().find(|npc| npc["id"] == npc_id)
         .and_then(|npc| npc["name"].as_str()).filter(|name| !name.trim().is_empty())
         .unwrap_or(if npc_id == "astohan-ares" { "Король Арес" } else { "Персонаж" });
-    let interaction = json!({
+    let mut interaction = json!({
         "id": format!("scenario-hostility-{}", &digest[..24]),
         "type": "vote",
         "createdAt": context.get("scenarioHostilityNow").or_else(|| context.get("scenarioTreatyNow")),
@@ -445,6 +453,13 @@ pub fn scenario_hostility_opened_event(state: &Value, command: &Value, context: 
         "options": [{ "id": "decline", "label": "Не нападать" }, { "id": "accept", "label": "Подтвердить нападение" }],
         "scenarioHostility": { "schemaVersion": 1, "actorId": actor, "npcId": npc_id },
     });
+    if command["command_type"] == "ExecuteCaptive" {
+        interaction["scenarioHostility"]["action"] = json!("execute-captive");
+        interaction["scenarioHostility"]["captiveId"] = json!(id(command.get("captive_id"), "Пленный")?);
+        interaction["title"] = json!("Казнить пленника?");
+        interaction["description"] = json!(format!("В плену — {name}. Казнь необратима. Даже после согласия на бой решение о казни требует отдельного голоса каждого игрока."));
+        interaction["options"] = json!([{ "id": "decline", "label": "Не казнить" }, { "id": "accept", "label": "Подтвердить казнь" }]);
+    }
     party_decision_opened_event(&interaction, command.get("actor_id"), &snapshot)
 }
 

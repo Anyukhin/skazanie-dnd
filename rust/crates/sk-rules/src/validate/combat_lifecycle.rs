@@ -49,6 +49,7 @@ pub fn check_attack_npc(v: &mut Validation<'_>) -> Step {
         let decision = &v.state["agentInteraction"];
         if v.context.is_true("scenarioHostilityResolution") {
             if !sk_memory::party_decision::scenario_hostility_approved(decision)
+                || !decision["scenarioHostility"]["action"].is_null()
                 || decision["scenarioHostility"]["actorId"] != v.command["actor_id"]
                 || decision["scenarioHostility"]["npcId"] != npc_id
             {
