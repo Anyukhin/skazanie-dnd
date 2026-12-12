@@ -22,7 +22,7 @@ const options = (state, npc = ares) => state.scene_dialogues?.[npc]?.options?.ma
 const events = (body, type) => (body.mechanics ?? []).filter(e => e.event_type === type)
 const choice = (body) => events(body, 'DialogueOptionChosen')[0]?.payload
 
-async function court(t, code, seed = []) {
+async function court(t, code, seed = [], prepare) {
   const server = await startTestServer(t, {
     storagePrefix: 'skazanie-astohan-court-', dice: { rules: [{ sides: 20, value: 'max' }] },
   })
@@ -41,6 +41,7 @@ async function court(t, code, seed = []) {
     })
   }
   if (seed.length) state = await replayEvents(state, seed)
+  prepare?.(state)
   await createCampaign(gm, { code, state: { ...state, locationMaps: undefined, messages: [], battleLog: [] } })
   const seat = async (id) => {
     const { client } = await addPlayer(server, gm, code, { heroIds: [id] })
@@ -127,6 +128,19 @@ test('после гибели Ареса казна закрыта и архив
   assert.equal(events(evidence, 'KnowledgeRevealed').length, 1)
   const { events: history } = await log()
   assert.equal(history.some(e => ['ScenarioPurseGranted', 'ScenarioArmoryItemChosen', 'QuestAccepted'].includes(e.event_type)), false)
+})
+
+test('живой Арес вне Штормберга не распоряжается выдачей кошеля на расстоянии', { timeout: runnerTimeout(90_000) }, async t => {
+  const { first, log } = await court(t, 'COURT-AWAY', [], state => {
+    state.social.npcs.find(n => n.id === ares).location = 'Митглайд'
+  })
+  const room = await first.room()
+  assert.equal(room.scenario_court, null)
+  assert.deepEqual(options(room), [])
+  assert.equal((await first.choose('stale', 'purse')).body.code, 'DIALOGUE_NPC_ABSENT')
+  assert.equal((await first.say('purse', 'Берём кошель короля')).body.code, 'CROWN_SERVICE_UNAVAILABLE')
+  assert.equal((await first.say('armor', 'Беру плащ защиты из оружейной')).body.code, 'CROWN_SERVICE_UNAVAILABLE')
+  assert.equal((await log()).events.some(e => ['DieRolled', 'ScenarioPurseGranted', 'ScenarioArmoryItemChosen'].includes(e.event_type)), false)
 })
 
 test('Ивара принимает донесение только после назначения и не открывает казну Ареса', { timeout: runnerTimeout(90_000) }, async t => {
