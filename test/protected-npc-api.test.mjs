@@ -1,14 +1,5 @@
-// Мирные сюжетные лица и розыск за нападение при свидетелях (решения
-// владельца Р11, Р12) через настоящий HTTP.
-//
-// * «Бью короля Ареса» в тронном зале — нападение (`AssaultNpc`): отношение,
-//   свидетели, закон, а не бой, хоть у короля и есть боевой лист.
-// * Одно такое нападение при свидетелях — сразу розыск («приметили»):
-//   признаки розыска у игрока, стража при следующем входе в город.
-// * Команда `AttackNpc`, встреча ведущего с королём и удар-открытие по его
-//   фишке — отказ `SCENARIO_NPC_PROTECTED`; в комнате короля нельзя «вызвать
-//   на бой».
-// * Повтор ключа возвращает прежний коммит, перезапуск сохраняет розыск.
+// Бой с Аресом требует единогласного решения. Семь остальных мирных лиц
+// сохраняют защиту, а нападение при свидетелях по-прежнему влечёт розыск.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
@@ -30,8 +21,110 @@ const DICE = { format: 'skazanie.test-dice/1', rules: [{ actor: '^boren$', sides
 
 const ofType = (events, type) => (events ?? []).filter((event) => event.event_type === type)
 const refusalCode = (response) => response.body?.code ?? response.body?.error?.code ?? response.body?.refusal?.code ?? ''
+const INVESTIGATION = 'quest:astohan-independent-investigation'
 
-test('мирное лицо сюжета: удар по королю — нападение и розыск, а не бой', { timeout: runnerTimeout(240_000) }, async (t) => {
+async function crownCampaign(t, code) {
+  const fighter = { ...HERO, level: 7, hp: 64, maxHp: 64, speed: 30, abilities: { ...HERO.abilities, str: 18, dex: 16, cha: 16 } }
+  const state = await normalizeCampaignState(await createCampaignState({
+    code, worldTemplateId: 'astohan-plains', rulesetId: 'dnd_5e_2014', players: [fighter], campaignMode: 'adventure',
+  }))
+  const dice = { rules: [{ actor: '^boren$', value: 'max' }, { value: 'min' }] }
+  const server = await startTestServer(t, { storagePrefix: 'skazanie-ares-', dice })
+  const { client: admin } = await setupAdmin(server)
+  await createCampaign(admin, { code, state: { ...state, locationMaps: undefined, messages: [], battleLog: [] } })
+  const { client } = await addPlayer(server, admin, code, { heroIds: ['boren'], name: 'Борен' })
+  const room = async () => expectStatus(await client.get(`/api/rooms/${code}`)).state
+  const send = (key, command) => sendCommand(client, code, key, { actor_id: 'boren', ...command })
+  const vote = async (card, choice, key) => expectStatus(await client.post(`/api/campaigns/${code}/party-decisions/${card.id}/votes`, {
+    actor_id: 'boren', option_id: choice, idempotency_key: key,
+  }))
+  return { client, server, dice, room, send, vote }
+}
+
+test('Отказ от службы открывает самостоятельную цель только после явного голоса', { timeout: runnerTimeout(180_000) }, async (t) => {
+  const code = 'ARES-MISSION'
+  const { client, server, dice, room, send, vote } = await crownCampaign(t, code)
+  const opening = await room()
+  const mission = opening.worldMemory.quests.find((quest) => quest.id.startsWith('quest-') && quest.status === 'active')
+  assert.ok(mission)
+  const request = async (key) => expectStatus(await client.post(`/api/campaigns/${code}/quests/abandon`, {
+    actor_id: 'boren', quest_id: mission.id, idempotency_key: key,
+  }))
+  await request('propose-1')
+  await vote((await room()).agentInteraction, 'keep', 'keep')
+  assert.equal((await room()).scene.objective, opening.scene.objective)
+  await request('propose-2')
+  await vote((await room()).agentInteraction, 'abandon', 'abandon')
+  const independent = await room()
+  const current = (state) => state.worldMemory.quests.find((quest) => quest.id === INVESTIGATION)
+  assert.match(independent.scene.objective, /Орена Фаля/u)
+  assert.equal(current(independent)?.status, 'active')
+  assert.equal(current(independent).objectives[0], independent.scene.objective)
+  assert.equal(independent.worldMemory.quests.find((q) => q.id === mission.id)?.status, 'abandoned')
+  assert.equal(independent.worldMemory.quests.find((q) => q.id === 'quest:astohan-crown-report')?.status, 'offered')
+  assert.equal(independent.mechanics.combat.active, false)
+  const choose = (option_id) => send(option_id, { command_type: 'ChooseDialogueOption', npc_id: 'astohan-oren', option_id })
+  expectStatus(await choose('campaign-roster'))
+  expectStatus(await choose('journal'))
+  const informed = await room()
+  assert.match(informed.scene.objective, /Гедрика Сола/u)
+  assert.equal(current(informed).objectives[0], informed.scene.objective)
+  const before = await readJournal(server, code)
+  assert.equal(ofType(before.events, 'QuestResolved').filter((event) => event.payload.quest_id === mission.id).length, 1)
+  for (const kind of ['CombatStarted', 'ScenarioPurseReceived', 'NpcDied']) assert.equal(ofType(before.events, kind).length, 0)
+  await server.restart({ dice })
+  const replay = await readJournal(server, code, { useSnapshots: false })
+  assert.deepEqual(replay.state.worldMemory.quests, before.state.worldMemory.quests)
+  assert.equal(replay.state.scene.objective, before.state.scene.objective)
+  assert.equal((await room()).scene.objective, informed.scene.objective)
+})
+
+test('Даже один игрок подтверждает вражду отдельно. Бой и его последствия воспроизводятся', { timeout: runnerTimeout(300_000) }, async (t) => {
+  const code = 'ARES-CONFLICT'
+  const { server, dice, room, send, vote } = await crownCampaign(t, code)
+  const command = { command_type: 'AttackNpc', npc_id: ARES }
+  const opening = await room()
+  const first = expectStatus(await send('ask', command))
+  assert.deepEqual(first.mechanics.map((event) => event.event_type), ['PartyDecisionOpened'])
+  const proposed = await room()
+  assert.equal(proposed.mechanics.combat.active, false)
+  assert.equal(proposed.agentInteraction.requiredVotes, 1)
+  assert.equal(proposed.scene.objective, opening.scene.objective)
+  assert.equal(expectStatus(await send('ask', command)).idempotent_replay, true)
+  assert.equal((await send('ask', { ...command, npc_id: IVARA })).status, 409)
+  await vote(proposed.agentInteraction, 'decline', 'decline')
+  const pass = await room()
+  assert.equal(pass.mechanics.combat.active, false)
+  assert.equal(pass.scene.objective, opening.scene.objective)
+  assert.ok(!pass.agentInteraction)
+  assert.ok(!pass.worldMemory.quests.some((quest) => quest.id === INVESTIGATION))
+  const second = expectStatus(await send('ask-again', command))
+  assert.deepEqual(second.mechanics.map((event) => event.event_type), ['PartyDecisionOpened'])
+  const card = (await room()).agentInteraction
+  await server.restart({ dice })
+  assert.equal((await room()).agentInteraction.id, card.id)
+  await vote(card, 'accept', 'accept')
+  const inCombat = await room()
+  assert.equal(inCombat.mechanics.combat.active, true)
+  assert.equal(inCombat.enemies[0]?.id, ARES)
+  const journal = await readJournal(server, code)
+  assert.equal(ofType(journal.events, 'DamageApplied').length, 0, 'голосование само не наносит урон')
+  assert.equal(ofType(journal.events, 'CombatStarted').length, 1)
+  assert.equal(ofType(journal.events, 'EncounterCreated').length, 1)
+  assert.equal(journal.state.npc_world.vitals[ARES].alive, true)
+  assert.equal(journal.state.world_offices.offices[0].holder_npc_id, ARES)
+  assert.equal(journal.state.worldMemory.quests.find((quest) => quest.id === INVESTIGATION)?.status, 'active')
+  assert.match(inCombat.scene.objective, /Орена Фаля/u)
+  assert.ok(!inCombat.agentInteraction)
+  await server.restart({ dice })
+  const replay = await readJournal(server, code, { useSnapshots: false })
+  assert.deepEqual(replay.state.worldMemory.quests, journal.state.worldMemory.quests)
+  assert.equal(replay.state.scene.objective, journal.state.scene.objective)
+  assert.equal(replay.state.mechanics.combat.active, true)
+  assert.equal(ofType(replay.events, 'CombatStarted').length, 1)
+})
+
+test('Ивара под защитой сюжета. Побои при свидетелях влекут розыск', { timeout: runnerTimeout(240_000) }, async (t) => {
   const opening = await normalizeCampaignState(await createCampaignState({ code: CODE, worldTemplateId: 'astohan-plains', rulesetId: 'dnd_5e_2014', players: [HERO], campaignMode: 'adventure' }))
   assert.equal(opening.scene.location_id, 'astohan-stormberg')
   const server = await startTestServer(t, { storagePrefix: 'skazanie-protected-npc-', dice: DICE })
@@ -40,19 +133,20 @@ test('мирное лицо сюжета: удар по королю — нап�
   const { client: player } = await addPlayer(server, admin, CODE, { heroIds: ['boren'], email: 'protected-boren@example.test', name: 'Борен' })
   const narrate = (action, key) => player.post('/api/narrate', { campaignId: CODE, actor_id: 'boren', action, idempotency_key: key })
 
-  await t.test('в комнате короля нельзя вызвать на бой', async () => {
+  await t.test('в комнате предложение боя доступно только с Аресом', async () => {
     const room = expectStatus(await player.get(`/api/rooms/${CODE}`))
-    const king = (room.scene_npcs ?? room.state?.scene_npcs ?? []).find((npc) => npc.id === ARES)
-    if (king) assert.notEqual(king.can_start_combat, true, JSON.stringify(king))
+    const npcs = room.scene_npcs ?? room.state?.scene_npcs ?? []
+    assert.equal(npcs.find((npc) => npc.id === ARES)?.can_start_combat, true)
+    assert.notEqual(npcs.find((npc) => npc.id === IVARA)?.can_start_combat, true)
   })
 
   let assaultBody
-  await t.test('«бью короля Ареса» — нападение со свидетелями и сразу розыск', async () => {
-    assaultBody = expectStatus(await narrate('Бью короля Ареса кулаком в лицо', 'assault-king'))
+  await t.test('«бью маршала Ивару» — нападение со свидетелями и сразу розыск', async () => {
+    assaultBody = expectStatus(await narrate('Бью маршала Ивару кулаком в лицо', 'assault-marshal'))
     const events = assaultBody.mechanics ?? assaultBody.visible_state_changes ?? []
     const assaulted = ofType(events, 'NpcAssaulted')
     assert.equal(assaulted.length, 1, JSON.stringify(events.map((event) => event.event_type)))
-    assert.equal(assaulted[0].payload.npc_id, ARES)
+    assert.equal(assaulted[0].payload.npc_id, IVARA)
     assert.equal(assaulted[0].payload.policy_id, 'skazanie:npc-assault-v2')
     for (const kind of ['CombatStarted', 'EncounterCreated', 'DamageApplied', 'NpcHarmed']) assert.equal(ofType(events, kind).length, 0, kind)
     assert.match(String(assaultBody.narration), /Отряд в розыске/u, String(assaultBody.narration))
@@ -67,17 +161,17 @@ test('мирное лицо сюжета: удар по королю — нап�
 
   await t.test('повтор ключа — тот же коммит, второго нападения нет', async () => {
     const before = (await readJournal(server, CODE)).events.length
-    const again = expectStatus(await narrate('Бью короля Ареса кулаком в лицо', 'assault-king'))
+    const again = expectStatus(await narrate('Бью маршала Ивару кулаком в лицо', 'assault-marshal'))
     assert.equal((await readJournal(server, CODE)).events.length, before)
     assert.equal(String(again.narration), String(assaultBody.narration))
   })
 
-  await t.test('команда AttackNpc, встреча ведущего и удар-открытие по королю — отказ', async () => {
+  await t.test('команда AttackNpc, встреча ведущего и удар-открытие по маршалу — отказ', async () => {
     const before = (await readJournal(server, CODE)).events.length
-    const attack = await sendCommand(player, CODE, 'attack-king', { command_type: 'AttackNpc', actor_id: 'boren', npc_id: ARES })
+    const attack = await sendCommand(player, CODE, 'attack-marshal', { command_type: 'AttackNpc', actor_id: 'boren', npc_id: IVARA })
     assert.ok(attack.status >= 400, attack.text)
     assert.equal(refusalCode(attack), 'SCENARIO_NPC_PROTECTED', attack.text)
-    const strike = await sendCommand(player, CODE, 'strike-king', { command_type: 'MakeAttack', actor_id: 'boren', target_id: ARES })
+    const strike = await sendCommand(player, CODE, 'strike-marshal', { command_type: 'MakeAttack', actor_id: 'boren', target_id: IVARA })
     assert.ok(strike.status >= 400, strike.text)
     assert.equal(refusalCode(strike), 'SCENARIO_NPC_PROTECTED', strike.text)
     const version = (await readJournal(server, CODE)).current_state_version
@@ -90,10 +184,10 @@ test('мирное лицо сюжета: удар по королю — нап�
     assert.equal((await readJournal(server, CODE)).events.length, before, 'отказы ничего не пишут')
   })
 
-  await t.test('«начинаю драку с маршалом» — тоже нападение, а не бой', async () => {
-    const body = expectStatus(await narrate('Начинаю драку с маршалом Иварой', 'assault-marshal'))
+  await t.test('«начинаю драку с архивистом» — тоже нападение, а не бой', async () => {
+    const body = expectStatus(await narrate('Начинаю драку с Ореном Фалем', 'assault-archivist'))
     const events = body.mechanics ?? body.visible_state_changes ?? []
-    assert.equal(ofType(events, 'NpcAssaulted')[0]?.payload.npc_id, IVARA, JSON.stringify(events.map((event) => event.event_type)))
+    assert.equal(ofType(events, 'NpcAssaulted')[0]?.payload.npc_id, 'astohan-oren', JSON.stringify(events.map((event) => event.event_type)))
     assert.equal(ofType(events, 'CombatStarted').length, 0)
   })
 
@@ -143,7 +237,7 @@ test('огненный шар в бою по тронному залу с кор
     const cast = await sendCommand(owner, code, `${code}-fireball`, { command_type: 'CastSpell', actor_id: fixture.heroId, spell_id: 'fireball', to: fixture.kingPoint })
     if (campaignMode === 'adventure') {
       assert.ok(cast.status >= 400, cast.text)
-      assert.equal(refusalCode(cast), 'SCENARIO_NPC_PROTECTED', cast.text)
+      assert.equal(refusalCode(cast), 'SCENARIO_HOSTILITY_CONFIRMATION_REQUIRED', cast.text)
       const after = await readJournal(server, code)
       assert.equal(after.events.length, before.events.length, 'ни ячейки, ни урона')
     } else {

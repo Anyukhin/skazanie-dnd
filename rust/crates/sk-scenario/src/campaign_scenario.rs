@@ -997,12 +997,22 @@ pub fn scenario_scene_args(state: &Value, scene_args: &Value) -> Value {
     if let Some(arrival) = crate::scenario_lines::line_arrival_text(state, &clean(card.get("location_id"), 120)) {
         result.insert("arrival".into(), Value::String(arrival));
     }
+    let independent = crate::protected_npcs::crown_independent(state);
+    let at_court = card["location_id"] == "astohan-stormberg";
+    if independent && at_court {
+        result.insert("arrival".into(), json!("Над гаванью Штормберга звонят колокола. В Архиве Сломанного Клыка ещё горит свет."));
+    }
+    let objective = if independent && (at_court || card["location_id"] == "astohan-quiet-watch-camp") {
+        json!(crate::protected_npcs::investigation_objective(state))
+    } else {
+        card["objective"].clone()
+    };
     // На транзитной остановке цель хранит выбранный отрядом конец маршрута.
     let scene = json!({ "location": result.get("location"), "objective": args.get("objective") });
     if crate::party_exit_intent::pending_onward_target(Some(&scene)).is_empty() {
-        insert_raw(&mut result, "objective", card.get("objective"));
+        result.insert("objective".into(), objective.clone());
     }
-    insert_raw(&mut result, "hook", card.get("objective"));
+    result.insert("hook".into(), objective);
     Value::Object(result)
 }
 
@@ -1278,7 +1288,8 @@ pub fn scenario_clue_quest_progress<'a>(state: &'a Value, fact: &Value) -> Optio
     let chapter_id = format!("quest:chapter:{}", js::string(field(state.get("adventure"), "chapter")));
     let active = || array(field(memory, "quests")).iter().filter(|quest| is_str(quest.get("status"), "active") && is_str(quest.get("visibility"), "party"));
     let chapter_quest = active().find(|quest| is_str(quest.get("id"), &chapter_id) && array(quest.get("entity_ids")).contains(subject));
-    let investigation = active().find(|quest| text::test(re!(r"^quest-[0-9a-f]{12}$", "u"), &js::s(quest.get("id"))));
+    let investigation = active().find(|quest| quest["id"] == crate::protected_npcs::INDEPENDENT_QUEST_ID)
+        .or_else(|| active().find(|quest| text::test(re!(r"^quest-[0-9a-f]{12}$", "u"), &js::s(quest.get("id")))));
     let quest_ids = [chapter_quest, investigation].into_iter().flatten().filter(|quest| {
         let clock = quest.get("clock");
         num(field(clock, "current")) < num(field(clock, "max"))
@@ -1835,7 +1846,7 @@ pub fn scenario_progress(state: &Value) -> Option<ScenarioProgress> {
             .iter()
             .find(|entry| array(entry.get("outcomes")).iter().any(|outcome| outcome.as_str() == Some(boss_outcome.as_str())))
     };
-    let beats: Vec<ScenarioBeatProgress> = array(scenario.get("beats"))
+    let mut beats: Vec<ScenarioBeatProgress> = array(scenario.get("beats"))
         .iter()
         .map(|beat| ScenarioBeatProgress {
             id: js::s(beat.get("id")),
@@ -1846,6 +1857,12 @@ pub fn scenario_progress(state: &Value) -> Option<ScenarioProgress> {
             completed: if is_str(beat.get("kind"), "finale") { ending.is_some() } else { condition_met(beat.get("complete_when"), &facts) },
         })
         .collect();
+    if crate::protected_npcs::crown_independent(state) {
+        if let Some(prologue) = beats.iter_mut().find(|beat| beat.id == "prologue") {
+            prologue.title = "Собственное расследование".into();
+            prologue.summary = "Отряд ищет следы давнего похода на Вулканиса без поручения Ареса.".into();
+        }
+    }
     let clues: Vec<ScenarioClueProgress> = array(scenario.get("locations"))
         .iter()
         .flat_map(|location| {
@@ -2171,7 +2188,13 @@ pub fn scenario_narrator_brief(state: &Value) -> Option<Value> {
     let names = location_names(state);
     let mut brief = Map::new();
     brief.insert("campaign".into(), Value::String(clean(scenario.get("title"), 120)));
-    brief.insert("premise".into(), Value::String(clean(scenario.get("summary"), 600)));
+    let independent = crate::protected_npcs::crown_independent(state);
+    let premise = if independent {
+        "Отряд самостоятельно расследует прошлое похода на Вулканиса и ищет способ остановить Саргата.".to_string()
+    } else {
+        clean(scenario.get("summary"), 600)
+    };
+    brief.insert("premise".into(), Value::String(premise));
     brief.insert("phase".into(), scenario_phase(state).map_or(Value::Null, |phase| Value::String(phase.into())));
     if let Some(card) = card {
         brief.insert(
@@ -2179,7 +2202,7 @@ pub fn scenario_narrator_brief(state: &Value) -> Option<Value> {
             json!({
                 "title": clean(card.get("title"), 120),
                 "mood": clean(card.get("mood"), 240),
-                "objective": clean(card.get("objective"), 240),
+                "objective": clean(if independent { state["scene"].get("objective") } else { card.get("objective") }, 240),
             }),
         );
     }

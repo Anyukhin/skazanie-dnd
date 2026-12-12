@@ -564,6 +564,7 @@ pub fn finish(mut r: Resolve<'_>) -> Result<Resolved, Interrupt> {
         }
     }
     if top {
+        super::crown_path::investigation_events(&state, &command, &mut resolved, &mut r.projector)?;
         for event in resolved.iter_mut() {
             let kind = event_type(event);
             let payload = event.get("payload");
