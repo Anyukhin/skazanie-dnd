@@ -343,8 +343,12 @@ async function command(actorId, commandValue, label = commandValue.command_type,
   const key = `bot-${commandValue.command_type}-${++commandSeq}`
   const body = { idempotency_key: key, message: label, command: { actor_id: actorId, ...commandValue } }
   const result = await request(`/api/campaigns/${CODE}/commands`, { method: 'POST', account, key, body })
-  // В изолированном финале нет /narrate, а бой может завершиться до хода героев.
-  if (FINALE_COMBAT && !stats.retryCheck && commandValue.command_type === 'LevelUp' && result.status === 200) {
+  // В изолированном финале нет /narrate. В мирном прохождении все изменения
+  // могут прийти с кнопок, поэтому проверяем первую принятую реплику.
+  const retryCandidate = (FINALE_COMBAT && commandValue.command_type === 'LevelUp')
+    || (flag('treaty') && commandValue.command_type === 'ChooseDialogueOption'
+      && result.body?.mechanics?.some((event) => event.event_type === 'DialogueOptionChosen'))
+  if (!stats.retryCheck && retryCandidate && result.status === 200) {
     await checkIdempotency(account, body)
   }
   stats.playerCommands += 1

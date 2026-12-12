@@ -24,9 +24,9 @@ use crate::util::{array, head, is_str, js_len, squash, string_of};
 /// Ключ факта, которым помечен составной эпилог в `epilogue_fact_keys`
 /// жизненного цикла: такой эпилог записан в событии целиком и читается оттуда.
 pub const SCENARIO_EPILOGUE_KEY: &str = "scenario-epilogue:v1";
-/// Правда об Аресе: признание его рукой, клятва отряда в договоре, правда
-/// известна только отряду, правда скрыта.
-pub const ARES_FATES: [&str; 4] = ["confessed", "sworn", "revealed", "hidden"];
+/// Подпись и обещание отряда различаются и при передаче дела Совету.
+/// Публичное слушание не означает, что суд уже вынес решение.
+pub const ARES_FATES: [&str; 7] = ["confessed", "sworn", "revealed", "hidden", "signed_council", "sworn_council", "hearing"];
 /// Ломар и лес: три исхода развилки линии А и «линия не тронута».
 pub const LOMAR_FATES: [&str; 4] = ["dissuaded", "barrier_broken", "defeated", "untouched"];
 /// Каэлан: освобождён, уничтожен, замок стоит.
@@ -125,15 +125,21 @@ fn known(list: &[&'static str], value: &str) -> Option<&'static str> {
 /// `None` — у сценария нет договора с условием правды.
 fn ares_fate(state: &Value) -> Option<&'static str> {
     let treaty = scenario_treaty_rules(state)?;
-    let signed = match state.get("dialogues") {
-        Some(Value::Object(map)) => map.values().any(|entry| array(entry.get("flags")).iter().any(|flag| is_str(Some(flag), SIGNED_CONFESSION_FLAG))),
-        Some(Value::Array(items)) => items.iter().any(|entry| array(entry.get("flags")).iter().any(|flag| is_str(Some(flag), SIGNED_CONFESSION_FLAG))),
-        _ => false,
+    let has_flag = |flag: &str| {
+        let matches = |entry: &Value| array(entry.get("flags")).iter().any(|item| is_str(Some(item), flag));
+        match state.get("dialogues") {
+            Some(Value::Object(map)) => map.values().any(matches),
+            Some(Value::Array(items)) => items.iter().any(matches),
+            _ => false,
+        }
     };
-    Some(if signed {
-        "confessed"
+    let council = crate::protected_npcs::crown_independent(state);
+    Some(if has_flag(SIGNED_CONFESSION_FLAG) {
+        if council { "signed_council" } else { "confessed" }
+    } else if has_flag("astohan-public-hearing") {
+        "hearing"
     } else if js::is_true(treaty.get("concluded")) {
-        "sworn"
+        if council { "sworn_council" } else { "sworn" }
     } else if js::is_true(treaty.get("truth_revealed")) {
         "revealed"
     } else {

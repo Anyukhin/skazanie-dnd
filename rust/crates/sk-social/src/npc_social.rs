@@ -995,7 +995,8 @@ pub fn npc_profile_at_world_time(profile: &Value, state_or_elapsed_minutes: &Val
             }
         }
     }
-    if js::is_false(get(vital, "alive")) || js::number(get(vital, "hp")) <= 0.0 || combat_npc_ids.contains(id) {
+    if js::is_false(get(vital, "alive")) || js::number(get(vital, "hp")) <= 0.0 || combat_npc_ids.contains(id)
+        || sk_scenario::campaign_scenario::sargat_dialogue_closed(state_or_elapsed_minutes, id) {
         current.insert("available".into(), Value::Bool(false));
     }
     Value::Object(current)
