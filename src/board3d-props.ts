@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { buildVulkanisBones, type FossilPart } from './board3d-vulkanis-bones'
 import { buildVulkanisSkull } from './board3d-vulkanis-skull'
 import { buildGedrikTable } from './board3d-gedrik-table'
+import { addCouncilPapers } from './board3d-ares-table'
 import { buildLomarBench } from './board3d-lomar-bench'
 import { buildOathCircle } from './board3d-oath-circle'
 
@@ -1287,6 +1288,8 @@ export function createEnvironmentModels(palette: BoardPalette, assets?: PropMode
       const layout = propVisualLayout(prop)
       const canonical = resolvePropAssetId(prop.assetId)
       const castleThrone = canonical === 'royal_throne' && prop.id === 'astohan-forgotten-cliffs:throne'
+      const councilTable = canonical === 'table_royal' && prop.id === 'war-table'
+        && !['toppled', 'burned', 'broken', 'destroyed'].includes(prop.state)
       const storyKind = storyPropKind(prop.id)
       const kind = storyKind ?? modelKindOf(canonical) ?? 'unknown'
       const group = new THREE.Group()
@@ -1365,6 +1368,7 @@ export function createEnvironmentModels(palette: BoardPalette, assets?: PropMode
         fitted.position.y = lift
         if (hung) group.userData.wallLift = lift
         group.add(fitted)
+        if (councilTable) addCouncilPapers(owned, group, size.x * fit, size.z * fit, group.userData.surfaceHeight)
         // Вариант с каменным кольцом — качественный GLB без языков пламени.
         // Добавляем только огонь, сохраняя саму модель, её выбор и габарит.
         if (campfireStoneWithFlame) {
@@ -1386,6 +1390,10 @@ export function createEnvironmentModels(palette: BoardPalette, assets?: PropMode
       } else if (kind === 'unknown') buildUnknown(owned, group, t)
       else {
         buildModel(owned, group, layout, t, kind, options.storyFrescoAtlas ?? null)
+        if (councilTable) {
+          const top = group.getObjectByName('table-top')
+          if (top) addCouncilPapers(owned, group, top.scale.x, top.scale.z, group.userData.surfaceHeight)
+        }
         if (storyKind) group.userData.modelSource = 'procedural-story'
         else if (qualityOverride) group.userData.modelSource = 'procedural-quality'
       }

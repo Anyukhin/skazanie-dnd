@@ -46,6 +46,35 @@ test('модели походного стола, мастерской и ске
   } finally { library.dispose() }
 })
 
+test('карта и три донесения лежат только на целом столе совета и освобождаются вместе с ним', () => {
+  const map = mapClient.decodeTacticalMap(ASTOHAN.find((m) => m.locationId === 'astohan-stormberg'))
+  const prop = map.props.find((p) => p.id === 'war-table')
+  const library = props3d.createEnvironmentModels(boardRender.DEFAULT_BOARD_PALETTE)
+  let disposed = 0
+  try {
+    const table = library.create(prop)
+    const papers = table.getObjectByName('ares-council-papers')
+    assert.ok(papers?.getObjectByName('map-weight'))
+    assert.equal(papers.getObjectsByProperty('name', 'council-report').length, 3)
+    assert.equal(papers.getObjectsByProperty('name', 'wax-seal').length, 3)
+    table.updateMatrixWorld(true)
+    const top = new THREE.Box3().setFromObject(table.getObjectByName('table-top'), true)
+    const bounds = new THREE.Box3().setFromObject(papers, true)
+    assert.ok(bounds.min.x > top.min.x && bounds.max.x < top.max.x)
+    assert.ok(bounds.min.z > top.min.z && bounds.max.z < top.max.z)
+    assert.ok(bounds.min.y > top.max.y && bounds.max.y < top.max.y + .15)
+    assert.equal(papers.position.y, table.userData.surfaceHeight)
+    for (const patch of [{ id: 'another-table' }, { state: 'toppled' }, { state: 'broken' }]) {
+      assert.equal(library.create({ ...prop, ...patch }).getObjectByName('ares-council-papers'), undefined)
+    }
+    const paper = papers.getObjectByName('report-paper')
+    assert.equal(library.create(prop).getObjectByName('report-paper').material, paper.material)
+    paper.material.addEventListener('dispose', () => { disposed += 1 })
+    paper.geometry.addEventListener('dispose', () => { disposed += 1 })
+  } finally { library.dispose() }
+  assert.equal(disposed, 2)
+})
+
 test('круг клятв занимает отведённую поляну и остаётся низкой вымосткой', () => {
   const map = mapClient.decodeTacticalMap(ASTOHAN.find(m => m.locationId === 'astohan-cursed-woods'))
   const prop = map.props.find(p => p.id === 'astohan-cursed-woods:oath-ritual-circle')
