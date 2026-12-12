@@ -293,6 +293,9 @@ test('директор записывает исходы финала без п�
   for (const { player, code, lifecycle } of completed) {
     const restored = expectStatus(await player.get(`/api/rooms/${code}`)).state
     assert.deepEqual(restored.mechanics.campaign_lifecycle, lifecycle)
+    assert.equal(restored.scene.objective, lifecycle.ending.title)
+    const adminView = expectStatus(await admin.get(`/api/rooms/${code}`)).state
+    assert.equal(adminView.scene.objective, lifecycle.ending.title)
     assert.equal(restored.scene_dialogues?.[SARGAT], undefined)
     const again = await sendCommand(player, code, 'late-dialogue', treatyOption('treaty'))
     assert.equal(again.body.code, 'DIALOGUE_NPC_ABSENT')
@@ -327,6 +330,7 @@ test('без Ареса журнал и слова Гедрика дают пр�
   assert.doesNotMatch(result.authoritative_state.agentInteraction.description, /Король Арес|Подписанное признание/u)
   const lifecycle = (await confirmSolo(player, code, result)).mechanics.campaign_lifecycle
   assert.equal(lifecycle.ending?.id, 'treaty')
+  assert.equal(expectStatus(await player.get(`/api/rooms/${code}`)).state.scene.objective, lifecycle.ending.title)
   assert.match(lifecycle.epilogue, /Совет Штормберга/u)
   assert.doesNotMatch(lifecycle.epilogue, /на троне|признание Ареса/u)
   await server.restart()
@@ -394,6 +398,7 @@ test('удар и провал морали, поражение отряда з�
     assert.ok(lifecycle.epilogue)
     const room = expectStatus(await player.get(`/api/rooms/${code}`)).state
     assert.equal(room.scene_dialogues?.[SARGAT], undefined)
+    assert.equal(room.scene.objective, lifecycle.ending.title)
     assert.equal((await addressSargat(player, code)).body.code, 'CAMPAIGN_READ_ONLY')
     assert.equal((await sendCommand(player, code, 'late-treaty', treatyOption('signed-treaty'))).body.code, 'DIALOGUE_NPC_ABSENT')
     cases.push({ player, code, command, lifecycle, outcome })
@@ -435,6 +440,7 @@ test('старое сохранение между бегством и нагр�
   const room = expectStatus(await player.get(`/api/rooms/${code}`)).state
   assert.equal(room.mechanics.campaign_lifecycle.status, 'active')
   assert.equal(room.scene_dialogues?.[SARGAT], undefined)
+  assert.notEqual(room.scene.objective, 'Саргат изгнан')
   assert.ok(!room.social.npcs.some((npc) => npc.id === SARGAT && npc.available !== false))
   const initial = await readJournal(server, code, { useSnapshots: false })
   assert.match((await addressSargat(player, code)).body.code, /^NPC_(?:NOT_VISIBLE|UNAVAILABLE)$/u)
