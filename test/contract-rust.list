@@ -59,7 +59,7 @@ test/narration-stream-api.test.mjs       # SSE рассказа: изоляци�
 test/narrate-room-version-race.test.mjs  # room_version ответа перечитывается после хода; PUT комнаты — 410
 test/impossible-free-action-api.test.mjs # недоступное действие закрывает уточнение и не расходует ход
 test/party-interaction-api.test.mjs      # карточка голосования Режиссёра, голос вне своего хода
-test/solo-party-exit-api.test.mjs        # соло-стол уходит без карточки, ID карты до Архитектора, отказ от задания
+test/solo-party-exit-api.test.mjs        # выход одного героя, проверка карты и отдельное подтверждение отказа от задания
 test/quest-abandonment-api.test.mjs      # отказ от задания голосованием и переход сцены, replay/restart
 test/viewer-projection-api.test.mjs      # ответ хода и комната не раскрывают закрытую память мира
 test/roll-binding.test.mjs               # проверку исполняет только кость своей карточки
@@ -198,6 +198,7 @@ test/place-encounters-api.test.mjs # встречи по месту: змей у
 test/protected-npc-api.test.mjs # подтверждение самостоятельного расследования и вражды с Аресом, защита придворных, розыск и повтор
 test/scenario-hostility-api.test.mjs # отдельное согласие на вражду, права, сбой после голоса, повтор и восстановление боя
 test/astohan-court-api.test.mjs # личный отказ, снабжение и память придворных, смена власти и видимость улик
+test/astohan-cave-route-api.test.mjs # общая улика открывает путь к пещере, письмо доступно за дверью
 test/astohan-free-intent-api.test.mjs # свободные заявки двора, уточнение цели, разговор и голосование по поручению
 test/quest-vote-recovery.test.mjs # состав и голоса при обрыве связи, истечении срока и перезапуске
 test/clue-second-path-api.test.mjs # Р14: второй путь к улике — после провала обыска её открывает разговор с хранителем; повтор и перезапуск
@@ -241,9 +242,11 @@ test/astohan-ash-gate-api.test.mjs # улика с заставы и два сч
 test/melee-obstruction-api.test.mjs # ближний удар и прогноз через стену или дверь, повтор после перезапуска
 test/astohan-pilot-progression-api.test.mjs # импорт четырёх листов, повышение до 10-го и боевые действия варвара
 test/random-hero-start-level-api.test.mjs # случайный герой каждого класса доводится до стартового уровня кампании
+test/combat-sense-ready-api.test.mjs # личная сводка паладина, условие готовности, концентрация и расход реакции
+test/combat-class-damage-2014.test.mjs # классовый урон варвара и паладина, границы уровня, дистанции и редакции
 test/scenario-treaty-completion-api.test.mjs # единогласный договор, бегство и поражение, восстановление незавершённого эпилога
 test/scenario-knight.test.mjs # ночное появление Каэлана, бой и мирный путь через команды игрока
-test/world-route-vote-api.test.mjs # состав голосования, перезапуск, отмена и один переход по всей дороге
+test/world-route-vote-api.test.mjs # состав голосования, проверка пути и отмена прерванного боем перехода после перезапуска
 test/encounter-scene-departure-api.test.mjs # бывшие участники боя, пленный и спутник после смены сцены
 test/npc-voices-api.test.mjs # живая речь без модели: голоса собеседников из каталога, исход проверки словами ведущего
 test/inquiry-proposal-recall-api.test.mjs # разбор 4 декабря 2026: цель-выяснение — проверка с ответом о названном, предложение присутствующему — его позиция, воспоминание — только известное и без записи
