@@ -658,6 +658,8 @@ const CONDITION_LABELS: Record<string, string> = {
   unconscious: 'Без сознания',
   incapacitated: 'Недееспособен',
   stunned: 'Ошеломлён',
+  compelled: 'Принуждение',
+  'compulsion-direction': 'Направление задано Принуждением',
   confused: 'Смятение',
   'confusion-turn': 'Ход определён Смятением',
   'staggering-smite': 'Оглушающая кара',
@@ -731,7 +733,7 @@ const PARTIAL_CONDITIONS = new Set([
   'incapacitated', 'stunned', 'paralyzed', 'petrified', 'restrained', 'grappled', 'prone',
   'invisible', 'dodging', 'helped', 'raging', 'reckless', 'favored-foe', 'hunters-mark',
   'vitriolic-acid-covered', 'confused', 'confusion-turn', 'staggering-smite', 'eyebite-sickened',
-  'slowed', 'deafened', 'magical-sleep', 'banished',
+  'slowed', 'deafened', 'magical-sleep', 'banished', 'compelled', 'compulsion-direction',
   'bestow-curse:str', 'bestow-curse:dex', 'bestow-curse:con', 'bestow-curse:int', 'bestow-curse:wis', 'bestow-curse:cha',
   'bestow-curse:attacks-against-caster', 'bestow-curse:waste-action',
 ])

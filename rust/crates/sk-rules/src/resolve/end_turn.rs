@@ -122,6 +122,9 @@ pub fn end_turn(r: &mut Resolve<'_>) -> Flow {
     if !js::truthy(combat.get("active")) || initiative.is_empty() {
         return Err(rule("Бой не начат", "COMBAT_NOT_ACTIVE"));
     }
+    if sk_core::game::uses_2014(&state) && super::spell::control::finish_compelled_move(r)? {
+        return Ok(());
+    }
     let actor_id = js::s(command.get("actor_id"));
     let actor_value = command.get("actor_id").cloned().unwrap_or(Value::Null);
     let actor_targets = json!([actor_value]);
@@ -150,6 +153,12 @@ pub fn end_turn(r: &mut Resolve<'_>) -> Flow {
     let mut repeat_state = state.clone();
     let repeating: Vec<Value> = conditions_list(&state, &actor_id)?.into_iter().filter(|condition| condition.get("repeat_save_timing").and_then(Value::as_str) == Some("turn-end")).collect();
     for condition in repeating {
+        // По «Принуждению» спасаются только после выполненного перемещения.
+        if uses_2014 && condition["spell_id"] == "compulsion" && !sk_core::game::conditions(&repeat_state, &actor_id).iter().any(|entry| {
+            entry["id"] == "compulsion-direction" && entry["spell_option"] == "moved" && entry["effect_id"] == condition["effect_id"]
+        }) {
+            continue;
+        }
         // «Ужас» позволяет повторить спасбросок только вне линии обзора источника.
         if uses_2014 && condition.get("spell_id").and_then(Value::as_str) == Some("fear") && fear_source_in_sight(&repeat_state, &actor_id, &js::s(condition.get("source_actor"))) {
             continue;

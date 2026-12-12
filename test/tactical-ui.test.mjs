@@ -492,6 +492,7 @@ test('новые spell conditions получают русскую подпись
   assert.equal(tacticalUi.conditionPresentation({ id: 'shillelagh' }).label, 'Дубинка')
   assert.equal(tacticalUi.conditionPresentation({ id: 'shillelagh' }).status, 'partial')
   for (const [id, label] of [
+    ['compelled', 'Принуждение'], ['compulsion-direction', 'Направление задано Принуждением'],
     ['confused', 'Смятение'], ['confusion-turn', 'Ход определён Смятением'], ['staggering-smite', 'Оглушающая кара'],
     ['eyebite-sickened', 'Слабость от Разящего ока'], ['bestow-curse:dex', 'Проклятие Ловкости'],
     ['bestow-curse:waste-action', 'Проклятие потери действия'], ['magical-sleep', 'Магический сон'],

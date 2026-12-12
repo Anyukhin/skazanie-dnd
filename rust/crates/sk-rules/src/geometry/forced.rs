@@ -119,12 +119,13 @@ pub fn forced_random_step_path(state: &Value, mover_id: &str, direction_roll: Op
     }
 }
 
-/// «Смятение» 2014. Север — 1, остальные направления по часовой
+/// «Смятение» и «Принуждение». Север — 1, остальные направления по часовой
 /// стрелке. Ищем клетку до первого занятого места, стены или конца хода.
-pub(crate) fn random_walk_destination(state: &Value, id: &str, direction: usize, speed: i64) -> Option<Point> {
+pub(crate) fn directed_walk_destination(state: &Value, id: &str, direction: usize, speed: i64, avoid_danger: bool) -> Option<Point> {
     let from = actor_point(state, id)?;
     let directions = [(0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1)];
-    let (dx, dy) = directions[direction - 1];
+    let (dx, dy) = *directions.get(direction.checked_sub(1)?)?;
+    let fire = avoid_danger.then(|| crate::burning_surface::burning_cells(state));
     let mover = Mover::new(state, id);
     let cost = crate::geometry::terrain::movement_step_cost_for(state, id, None);
     let mut remaining = speed as f64;
@@ -133,6 +134,13 @@ pub(crate) fn random_walk_destination(state: &Value, id: &str, direction: usize,
         let next = Point::new(current.x + dx as f64, current.y + dy as f64);
         if !mover.can_step(current, next) || cost.step_cost(next) > remaining {
             break;
+        }
+        if let Some(fire) = &fire {
+            let hazard = active_area_effects_at_in(&mover.scene, Some(next), game::find_actor(state, id))
+                .iter().any(|effect| js::truthy(effect.get("damage")) || js::safe_int(effect.get("damage_amount"), 0) > 0 || js::truthy(effect.get("condition")));
+            if hazard || crate::burning_surface::anchor_in_fire(state, fire, id, next) {
+                break;
+            }
         }
         remaining -= cost.step_cost(next);
         current = next;

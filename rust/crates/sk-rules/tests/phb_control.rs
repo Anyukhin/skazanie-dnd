@@ -620,3 +620,99 @@ fn eyebite_sleep_breaks_on_damage_and_sickness_ignores_poison_immunity() {
     assert!(!game::has_condition(&state, "first", "eyebite-sickened"));
     assert!(!holds(&state));
 }
+
+fn compel(direction: &str) -> Value {
+    json!({ "command_type": "UseCombatAction", "actor_id": "mage", "command_id": format!("direct-{direction}"),
+        "action_id": format!("compulsion-{direction}"), "target_id": "mage", "target_ids": ["mage"], "server_authoritative": true })
+}
+
+#[test]
+fn compulsion_uses_a_bonus_action_and_moves_after_actions_before_the_repeat_save() {
+    let mut state = battle("compulsion");
+    state["players"][0]["characterClass"] = json!("bard");
+    state["players"][0]["abilities"]["cha"] = json!(18);
+    state["enemies"][0]["x"] = json!(5);
+    state["enemies"][1]["x"] = json!(2);
+    rejects(&state, compel("east"), "COMBAT_ACTION_NOT_AVAILABLE");
+    step(&mut state, cast("compulsion", 4, &["first", "second"]), 1);
+    let actions = sk_rules::derived::combat_actions(Some(&state), game::find_actor(&state, "mage").unwrap());
+    assert_eq!(actions.as_array().unwrap().iter().filter(|a| a["id"].as_str().is_some_and(|s| s.starts_with("compulsion-"))).count(), 8);
+    let directed = step(&mut state, compel("east"), 1);
+    assert!(!directed.iter().any(|e| e["event_type"] == "ResourceSpent"));
+    assert_eq!(state["mechanics"]["combat"]["action_economy"]["mage"]["bonus_action"], false);
+    rejects(&state, compel("north"), "BONUS_ACTION_SPENT");
+    step(&mut state, end("mage"), 1);
+    let walk = json!({ "command_type": "MoveActor", "command_id": "west", "actor_id": "first", "to": { "x": 4, "y": 3 }, "server_authoritative": true });
+    rejects(&state, walk, "COMPULSION_DIRECTS_MOVEMENT");
+    step(&mut state, json!({ "command_type": "UseCombatAction", "command_id": "dodge", "actor_id": "first", "action_id": "dodge", "server_authoritative": true }), 1);
+    let events = step(&mut state, end("first"), 20);
+    let moved = events.iter().position(|e| e["event_type"] == "ActorMoved").unwrap();
+    let saved = events.iter().position(|e| e["event_type"] == "SpellSavingThrowResolved" && e["payload"]["spell_id"] == "compulsion").unwrap();
+    assert!(moved < saved);
+    assert_eq!(events[moved]["payload"]["to"], json!({ "x": 11, "y": 3 }));
+    assert!(!game::has_condition(&state, "first", "compelled"));
+    assert!(game::has_condition(&state, "second", "compelled"));
+    assert!(holds(&state));
+}
+
+#[test]
+fn compulsion_respects_charm_immunity_expiry_and_no_bonus_no_movement() {
+    let mut state = battle("compulsion");
+    state["players"][0]["characterClass"] = json!("bard");
+    state["enemies"][1]["condition_immunities"] = json!(["charmed"]);
+    step(&mut state, cast("compulsion", 4, &["first", "second"]), 1);
+    assert!(game::has_condition(&state, "first", "compelled"));
+    assert!(!game::has_condition(&state, "second", "compelled"));
+    step(&mut state, end("mage"), 1);
+    let no_direction = step(&mut state, end("first"), 20);
+    assert!(!no_direction.iter().any(|e| e["event_type"] == "ActorMoved" || e["event_type"] == "SpellSavingThrowResolved"));
+    step(&mut state, end("second"), 1);
+    step(&mut state, compel("north"), 1);
+    step(&mut state, json!({ "command_type": "EndConcentration", "actor_id": "mage", "command_id": "stop" }), 1);
+    assert!(!game::has_condition(&state, "first", "compelled"));
+    assert!(!game::has_condition(&state, "first", "compulsion-direction"));
+}
+
+#[test]
+fn compulsion_opportunity_window_does_not_repeat_the_movement() {
+    let mut state = battle("compulsion");
+    state["players"][0]["characterClass"] = json!("bard");
+    step(&mut state, cast("compulsion", 4, &["first"]), 1);
+    step(&mut state, compel("north"), 1);
+    step(&mut state, end("mage"), 1);
+    let initial = state.clone();
+    let context = Context::from_json(&json!({ "serverAuthoritativeCombat": true, "isAdmin": true }));
+    let mut dice = ServiceDice::new(DiceService::deterministic(Fixed(1), "opportunity"));
+    let mut ids = sequence_uuids("opportunity");
+    let result = api::resolve_command(&end("first"), &state, &mut dice, &context, &mut ids).unwrap().into_resolved();
+    let mut events = result.events;
+    assert!(events.iter().any(|e| e["event_type"] == "ReactionWindowOpened" && e["payload"]["trigger"] == "enemy-left-reach"));
+    assert!(!events.iter().any(|e| e["event_type"] == "TurnEnded"));
+    state = replay_events(&state, &events).unwrap();
+    events.extend(step(&mut state, json!({ "command_type": "UseCombatAction", "command_id": "decline", "actor_id": "mage", "action_id": "decline-reaction", "server_authoritative": true }), 1));
+    rejects(&state, attack("first", "mage"), "COMPULSION_DIRECTS_MOVEMENT");
+    let mut continue_turn = end("first");
+    continue_turn["command_id"] = json!("after-window");
+    events.extend(step(&mut state, continue_turn, 20));
+    assert_eq!(events.iter().filter(|e| e["event_type"] == "ActorMoved").count(), 1);
+    assert_eq!(events.iter().filter(|e| e["event_type"] == "TurnEnded").count(), 1);
+    assert!(!holds(&state));
+    assert_eq!(replay_events(&initial, &events).unwrap(), state);
+}
+
+#[test]
+fn compulsion_does_not_walk_into_a_damaging_area() {
+    let mut state = battle("compulsion");
+    state["players"][0]["characterClass"] = json!("bard");
+    state["enemies"][0]["x"] = json!(5);
+    state["mechanics"]["active_effects"] = json!([{
+        "id": "fire", "spell_id": "fire", "center": { "x": 9, "y": 3 }, "area_shape": "sphere",
+        "radius_feet": 5, "damage_amount": 5, "damage_type": "fire", "trigger_on_enter": true
+    }]);
+    step(&mut state, cast("compulsion", 4, &["first"]), 1);
+    step(&mut state, compel("east"), 1);
+    step(&mut state, end("mage"), 1);
+    let events = step(&mut state, end("first"), 20);
+    assert!(events.iter().any(|e| e["event_type"] == "ActorMoved" && e["payload"]["to"] == json!({ "x": 7, "y": 3 })));
+    assert!(events.iter().all(|e| e["event_type"] != "DamageApplied"));
+}

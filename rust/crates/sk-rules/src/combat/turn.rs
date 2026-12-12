@@ -443,6 +443,13 @@ pub fn assert_turn(command: &Value, state: &Value, context: &Context) -> Step {
             return Err(rule("Существо должно потратить ход на перемещение согласно приказу", "COMMAND_RESTRICTS_TURN"));
         }
     }
+    if game::uses_2014(state) && !context.truthy("compelledMove") && !matches!(command_type.as_str(), "EndTurn" | "EndCombat") {
+        if let Some(order) = actor_conditions.iter().find(|condition| condition["id"] == "compulsion-direction") {
+            if command_type == "MoveActor" || order["spell_option"] == "moved" {
+                return Err(rule("Принуждение задаёт движение в конце хода", "COMPULSION_DIRECTS_MOVEMENT"));
+            }
+        }
+    }
     if game::uses_2014(state) && !matches!(command_type.as_str(), "EndTurn" | "EndCombat") {
         if let Some(turn) = actor_conditions.iter().find(|condition| condition["id"] == "confusion-turn") {
             if turn["spell_option"] != "attack" || command_type == "MakeAttack" {
@@ -530,7 +537,9 @@ pub fn assert_turn(command: &Value, state: &Value, context: &Context) -> Step {
             }
         }
         "UseCombatAction" => {
-            let action = sk_combat_content::combat_actions::combat_action_for(find_actor(), action_id).or_else(|| crate::enervation_link::enervation_continuation_action_for(state, actor_id, action_id));
+            let action = sk_combat_content::combat_actions::combat_action_for(find_actor(), action_id)
+                .or_else(|| crate::enervation_link::enervation_continuation_action_for(state, actor_id, action_id))
+                .or_else(|| crate::spells::compulsion::action_for(state, actor_id, action_id));
             let resource = match at(action.as_ref(), "actionType").and_then(Value::as_str) {
                 Some("bonus_action") => Some("bonus_action"),
                 Some("reaction") => Some("reaction"),

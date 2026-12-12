@@ -143,8 +143,8 @@ pub fn check_cast_spell(v: &mut Validation<'_>) -> Step {
         crate::spells::slots::assert_bonus_action_spell_allowed(state, &actor_id, &spell, effective.as_ref())?;
     }
     let spell_id = field(&spell, "id").and_then(Value::as_str).unwrap_or("");
-    if uses_2014 && spell_id == "confusion" && js::is_true(sk_core::game::combat(state).get("group_initiative")) {
-        return Err(rule("Для «Смятения» требуется индивидуальная инициатива", "SPELL_GROUP_INITIATIVE_UNSUPPORTED"));
+    if uses_2014 && matches!(spell_id, "confusion" | "compulsion") && js::is_true(sk_core::game::combat(state).get("group_initiative")) {
+        return Err(rule("Для этого заклинания требуется индивидуальная инициатива", "SPELL_GROUP_INITIATIVE_UNSUPPORTED"));
     }
     if spell_id == crate::combat::weapons::SHILLELAGH_CONDITION {
         let item = crate::combat::weapons::combat_item_for_command(actor, v.command.get("item_id"));
@@ -476,7 +476,7 @@ fn check_creature_targets(v: &mut Validation<'_>, spell: &Value, from: Point, ma
                 return Err(rule("Для этого заклинания нужно видеть выбранное существо", "SPELL_TARGET_REQUIRES_SIGHT"));
             }
         }
-        if sk_core::game::uses_2014(state) && spell["id"] == "animal-friendship" {
+        if sk_core::game::uses_2014(state) && matches!(spell["id"].as_str(), Some("animal-friendship" | "compulsion")) {
             let conditions = condition_ids_for(state, id);
             let source = condition_ids_for(state, &actor_id);
             let obscured = (source.contains("magical-darkness") || conditions.contains("magical-darkness"))
@@ -484,9 +484,11 @@ fn check_creature_targets(v: &mut Validation<'_>, spell: &Value, from: Point, ma
             let silence = sk_core::game::mechanics(state).get("active_effects").and_then(Value::as_array).is_some_and(|effects| {
                 effects.iter().any(|effect| effect["spell_id"] == "silence" && crate::areas::shape::position_in_effect(state, Some(to), effect, Some(&target)))
             });
-            if !matches!(crate::spells::slots::creature_type_for(Some(&target)).as_str(), "beast" | "зверь")
-                || ["blinded", "deafened", "cannot-see", "unconscious"].iter().any(|flag| conditions.contains(*flag))
-                || source.contains("invisible") || obscured || silence || js::is_true(target.get("deafened"))
+            if silence || conditions.contains("deafened") || conditions.contains("unconscious") || js::is_true(target.get("deafened")) {
+                return Err(rule("Цель должна слышать заклинателя", "INVALID_SPELL_TARGET"));
+            }
+            if spell["id"] == "animal-friendship" && (!matches!(crate::spells::slots::creature_type_for(Some(&target)).as_str(), "beast" | "зверь")
+                || conditions.contains("blinded") || conditions.contains("cannot-see") || source.contains("invisible") || obscured)
             {
                 return Err(rule("Нужен зверь, который видит и слышит заклинателя", "INVALID_SPELL_TARGET"));
             }

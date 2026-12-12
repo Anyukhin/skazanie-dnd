@@ -140,7 +140,11 @@ pub(super) fn saving_throw_spell(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
             || maximum_intelligence.is_some_and(|maximum| intelligence() > js::number(Some(maximum)));
         let immune_by_language = is_true(field(&spell, "requiresLanguage")) && (!crate::spells::slots::understands_spell_language(Some(&target)) || target_conditions.contains("cannot-understand-language"));
         let deafened = target_conditions.contains("deafened");
+        let immune_to_compulsion = spell_id == "compulsion" && sk_core::game::uses_2014(&state)
+            && (target_conditions.contains("charm-immune") || target_conditions.contains("immune:charmed")
+                || crate::damage::stat_block_condition_immunities(&state, &target_id).contains("charmed"));
         let automatic_save = immune_by_type
+            || immune_to_compulsion
             || immune_by_language
             || (list_includes(field(&spell, "conditions"), "frightened") && target_conditions.contains("heroism"))
             || (is_true(field(&spell, "deafenedAutoSave")) && (deafened || is_true(target.get("deafened"))));
@@ -218,7 +222,9 @@ pub(super) fn saving_throw_spell(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
         if legendary.is_some() {
             payload.insert("legendary_resistance".into(), Value::Bool(true));
         }
-        let immunity = if immune_by_type {
+        let immunity = if immune_to_compulsion {
+            json!("charmed")
+        } else if immune_by_type {
             Value::String(creature_type.clone())
         } else if immune_by_language {
             json!("language")

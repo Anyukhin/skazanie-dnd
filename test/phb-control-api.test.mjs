@@ -123,3 +123,51 @@ test('Смятение 2014 — пропуск действий во второ�
   assert.equal(journal.events.filter(e => e.payload?.purpose === 'spell:confusion:behavior').length, 1)
   assert.ok(!journal.state.mechanics.concentration[caster])
 })
+
+test('Принуждение 2014 — направление доступно заклинателю, повтор не тратит ячейку, путь фиксируется один раз', { timeout: runnerTimeout(90_000) }, async t => {
+  const server = await startTestServer(t, { storagePrefix: 'skazanie-compulsion-', dice: { rules: [
+    { purpose: '^spell_repeat_save:compulsion:', value: 'max' },
+    { value: 'min' },
+  ] } })
+  const state = battle('compulsion')
+  const guestId = secondHero(state)
+  Object.assign(state.players[0], { characterClass: 'bard', abilities: { ...state.players[0].abilities, cha: 18 } })
+  state.players[1].x = 2
+  state.enemies = [state.enemies[0]]
+  state.enemies[0].x = 5
+  state.mechanics.combat.initiative = [{ actor_id: caster, total: 25 }, { actor_id: 'first', total: 20 }, { actor_id: guestId, total: 15 }]
+  delete state.mechanics.combat.action_economy.second
+  const code = state.sessionCode
+  const { client: admin } = await setupAdmin(server)
+  await createCampaign(admin, { code, state })
+  const { client: owner } = await addPlayer(server, admin, code, { heroIds: [caster] })
+  const { client: guest } = await addPlayer(server, admin, code, { heroIds: [guestId] })
+  const room = async client => expectStatus(await client.get(`/api/rooms/${code}`)).state
+  const cards = state => (state.players.find(hero => hero.id === caster)?.combatActions ?? []).filter(card => card.id.startsWith('compulsion-'))
+  const east = { command_type: 'UseCombatAction', actor_id: caster, action_id: 'compulsion-east', target_id: caster, target_ids: [caster] }
+  assert.equal(cards(await room(owner)).length, 0)
+  expectStatus(await sendCommand(owner, code, 'too-soon', east), 400)
+  expectStatus(await sendCommand(owner, code, 'cast', { command_type: 'CastSpell', spell_id: 'compulsion', slot_level: 4, actor_id: caster, target_id: 'first', target_ids: ['first'] }))
+  assert.equal(cards(await room(owner)).length, 8)
+  assert.equal(cards(await room(guest)).length, 0)
+  expectStatus(await sendCommand(guest, code, 'not-owner', east), 403)
+  const directed = expectStatus(await sendCommand(owner, code, 'direction', east))
+  assert.ok(directed.mechanics.some(e => e.event_type === 'CombatActionUsed' && e.payload.action_id === 'compulsion-east'))
+  assert.ok(!directed.mechanics.some(e => e.event_type === 'ResourceSpent'))
+  assert.equal(expectStatus(await sendCommand(owner, code, 'direction', east)).idempotent_replay, true)
+  expectStatus(await sendCommand(owner, code, 'no-bonus', { ...east, action_id: 'compulsion-west' }), 400)
+  await server.restart()
+  const restored = await room(owner)
+  assert.equal(restored.mechanics.combat.action_economy[caster].bonus_action, false)
+  assert.equal(restored.mechanics.resources[caster].spell_slots_4.current, 0)
+  expectStatus(await sendCommand(owner, code, 'end', { command_type: 'EndTurn', actor_id: caster }))
+  const after = await room(owner)
+  assert.equal(cards(after).length, 0)
+  assert.ok(!after.mechanics.concentration[caster])
+  await server.stop()
+  const journal = await readJournal(server, code, { useSnapshots: false })
+  const movement = journal.events.filter(e => e.event_type === 'ActorMoved' && e.actor_id === 'first')
+  assert.equal(movement.length, 1)
+  assert.deepEqual(movement[0].payload.to, { x: 11, y: 3 })
+  assert.equal(journal.events.filter(e => e.event_type === 'SpellSavingThrowResolved' && e.payload.spell_id === 'compulsion').length, 2)
+})

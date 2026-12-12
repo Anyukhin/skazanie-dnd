@@ -246,6 +246,7 @@ pub fn completed_straight_charge(state: &Value, actor_id: &str, target_id: &str,
 fn blocked_label(condition: &str) -> &'static str {
     match condition {
         "confusion-turn" => "Смятение",
+        "compulsion-direction" => "Принуждение задаёт путь в конце хода",
         "grappled" => "захват",
         "restrained" => "опутывание",
         "paralyzed" => "паралич",
@@ -269,6 +270,9 @@ pub fn movement_for_actor(state: &Value, id: &str) -> Value {
     let spent = if combat { js::safe_int(js::path(game::combat(state), &["action_economy", id, "movement_spent"]), 0).max(0) } else { 0 };
     let bonus = if combat { movement_bonus_feet(state, id, current_speed) } else { 0 };
     let blocked = speed_zero_condition(state, id).or_else(|| {
+        if combat && game::uses_2014(state) && game::has_condition(state, id, "compulsion-direction") {
+            return Some("compulsion-direction");
+        }
         (combat && game::uses_2014(state) && game::conditions(state, id).iter().any(|entry| {
             entry["id"] == "confusion-turn" && entry["spell_option"] != "attack"
         })).then_some("confusion-turn")
