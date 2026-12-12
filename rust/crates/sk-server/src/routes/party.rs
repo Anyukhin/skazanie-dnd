@@ -29,7 +29,7 @@ use sk_memory::party_decision::{resolve_party_abstain, resolve_party_roll, resol
 use sk_store::executor::{AuthoritativeExecutor, DerivedRequest, Producer};
 use sk_store::{CommitResult, LoadOptions};
 
-use crate::access::{access_denied_before_reconcile, campaign_membership, can_access_room, can_use_hero, party_hero_ids, party_voter_snapshot_with, require_user, viewer_state_for};
+use crate::access::{access_denied_before_reconcile, campaign_membership, can_access_room, can_use_hero, party_hero_ids, require_user, unanimous_voter_snapshot_with, viewer_state_for};
 use crate::core::{blocking, GameCore};
 use crate::dispatch::{Matcher, Route, RouteCtx, RouteFuture};
 use crate::error::{ApiError, Failure};
@@ -209,16 +209,7 @@ fn quest_failure(error: QuestDecisionRequestError) -> Failure {
 }
 
 fn open_quest_decision(core: &Rc<GameCore>, campaign_id: &str, user: &Value, body: &Value, key: Option<&Value>, action: &str, memberships: &[Value]) -> Result<Value, Failure> {
-    let snapshot = |state: &Value| -> Value {
-        let eligible = party_hero_ids(state);
-        let voters = party_voter_snapshot_with(memberships, campaign_id, state, &eligible);
-        let mut snapshot = Map::new();
-        snapshot.insert("eligibleHeroIds".into(), js::strings_value(eligible));
-        if let Value::Object(voters) = voters {
-            snapshot.extend(voters);
-        }
-        Value::Object(snapshot)
-    };
+    let snapshot = |state: &Value| unanimous_voter_snapshot_with(memberships, campaign_id, state);
     {
         let journal = HookedJournal(&core.events);
         let executor = AuthoritativeExecutor::new(&journal);
@@ -239,8 +230,8 @@ fn open_quest_decision(core: &Rc<GameCore>, campaign_id: &str, user: &Value, bod
 
 // --- POST /api/campaigns/:id/party-decisions/:decision/votes ----------------
 
-/// Голос или воздержание героя (4313–4373). Кворум — по подключённым героям
-/// отряда (живые потоки), без них — по `online` героев; события
+/// Голос или воздержание героя (4313–4373). Кворум по снимку при открытии,
+/// для старых решений без состава учитываем подключённых героев. События
 /// пересобираются против свежего состояния. Ключ сверяется с записанным
 /// голосом и после коммита: чужой коммит под тем же ключом — 409.
 fn party_vote(ctx: &mut RouteCtx) -> RouteFuture<'_> {

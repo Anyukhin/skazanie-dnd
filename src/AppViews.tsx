@@ -328,8 +328,9 @@ export function AgentInteractionCard({ interaction, players, playerId, canContin
   const treaty = Boolean(interaction.scenarioTreaty)
   // Решение о развилке сценария, как договор, исполняет сервер: «Продолжить
   // историю» ему не нужна.
-  const serverExecuted = treaty || Boolean(interaction.scenarioLine)
-  const rosterQuorum = interaction.policy?.quorumMode === 'majority_of_roster'
+  const serverExecuted = treaty || Boolean(interaction.scenarioLine || interaction.scenarioHostility || interaction.questAcceptance || interaction.questAbandonment)
+  const unanimous = interaction.policy?.quorumMode === 'unanimous_roster'
+  const rosterQuorum = unanimous || interaction.policy?.quorumMode === 'majority_of_roster'
   const canVote = !resolved && (!(treaty || rosterQuorum)
     || interaction.eligibleActorIds?.includes(playerId) && !abstainedVoters.has(voterId ?? playerId))
   return (
@@ -338,11 +339,13 @@ export function AgentInteractionCard({ interaction, players, playerId, canContin
         <span><BrainCircuit size={15} />Решение отряда</span>
         <strong>{interaction.title}</strong>
         <p>{interaction.description}</p>
-        <small className="agent-interaction__policy">{treaty
-          ? `Для согласия нужно ${quorum} голосов за ${ttlSeconds} с. Без кворума игра продолжится.`
-          : rosterQuorum
-            ? `Нужно ${quorum} голосов за ${ttlSeconds} с. Голоса сохраняются при переподключении.`
-            : `Один голос на аккаунт · активны ${activeVoters} · отключение = воздержание · автоисход через ${ttlSeconds} с`}</small>
+        <small className="agent-interaction__policy">{unanimous
+          ? `Все игроки должны выбрать один вариант за ${ttlSeconds} с. При разрыве связи голос сохраняется.`
+          : treaty
+            ? `Для согласия нужно ${quorum} голосов за ${ttlSeconds} с. Без кворума игра продолжится.`
+            : rosterQuorum
+              ? `Нужно ${quorum} голосов за ${ttlSeconds} с. Голоса сохраняются при переподключении.`
+              : `Один голос на аккаунт · активны ${activeVoters} · отключение = воздержание · автоисход через ${ttlSeconds} с`}</small>
       </div>
       {interaction.type === 'roll' ? (
         <button className="agent-roll" onClick={onRoll} disabled={resolved}>

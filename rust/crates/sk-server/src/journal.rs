@@ -355,8 +355,26 @@ fn is_scenario_line_decision(payload: &Value) -> bool {
     payload["interaction_id"].as_str().is_some_and(|id| id.starts_with("scenario-line-"))
 }
 
+fn hostility_decision_chronicle_entry(event: &Value) -> Option<Value> {
+    let payload = &event["payload"];
+    if event["event_type"] != "PartyDecisionConsumed" || !payload["interaction_id"].as_str()?.starts_with("scenario-hostility-") {
+        return None;
+    }
+    let text = if let Some(reason) = payload["unavailable"].as_str() {
+        reason
+    } else if payload["reason"] == "quorum_not_reached" {
+        "Не все участники подтвердили нападение. Отряд не вступил в бой."
+    } else if payload["resolved_option_id"] == "decline" {
+        "Отряд решил не нападать."
+    } else {
+        return None;
+    };
+    Some(json!({ "id": format!("hostility-decision:{}", js::s(event.get("event_id"))), "speaker": "system", "author": "Решение отряда", "text": text, "turnConsumed": false }))
+}
+
 fn travel_decision_chronicle_entry(event: &Value) -> Option<Value> {
-    if event["event_type"] != "PartyDecisionConsumed" || is_scenario_line_decision(&event["payload"]) {
+    let payload = &event["payload"];
+    if event["event_type"] != "PartyDecisionConsumed" || is_scenario_line_decision(payload) || payload.get("quest_id").is_some() || payload.get("npc_id").is_some() {
         return None;
     }
     let text = match event["payload"]["reason"].as_str()? {
@@ -396,6 +414,7 @@ pub fn journal_candidates_for(events: &[Value], journal_message: Option<&Value>)
     candidates.extend(events.iter().filter_map(sk_character::quest_decisions::quest_decision_chronicle_entry));
     candidates.extend(events.iter().filter_map(scenario_treaty_chronicle_entry));
     candidates.extend(events.iter().filter_map(scenario_line_chronicle_entry));
+    candidates.extend(events.iter().filter_map(hostility_decision_chronicle_entry));
     candidates.extend(events.iter().filter_map(npc_no_target_chronicle_entry));
     candidates.extend(events.iter().filter_map(travel_decision_chronicle_entry));
     candidates.extend(events.iter().filter_map(sk_society::campaign_stories::campaign_story_chronicle_entry));
