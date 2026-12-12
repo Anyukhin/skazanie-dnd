@@ -312,6 +312,12 @@ pub fn unclear_answer(value: &str, context: &SceneAnswerContext) -> Option<Strin
 
 /// Ответ на заявку без цели: описание места на вопрос о нём, иначе — принятый жест.
 pub fn scene_answer(value: &str, context: &SceneAnswerContext) -> Option<String> {
+    if text::test(re!(r"^(?:я\s+|мы\s+)?требу(?:ю|ем)\s+отречения(?!\p{L})", "iu"), value) {
+        return Some("Одного требования недостаточно для смены власти. Можно обратиться к правителю лично или предъявить доказательства при дворе.".into());
+    }
+    if text::test(re!(r"(?<!\p{L})(?:солгал[аи]?|обманул[аи]?|лжет|лжёт|лгут)(?!\p{L})", "iu"), value) {
+        return Some("Пока это лишь слова. Чтобы проверить их, расспросите свидетеля или найдите подтверждение в записях.".into());
+    }
     look_around_answer(value, context).or_else(|| gesture_answer(value, context))
 }
 

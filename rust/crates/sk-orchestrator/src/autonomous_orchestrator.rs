@@ -2338,6 +2338,9 @@ impl AutonomousCampaignOrchestrator {
                     let narration = assault_narration(&hero_name, state, after, list(commit.get("events")));
                     Ok(committed_reply(meta, "npc_assault", str_value(narration), &commit))
                 }
+                Err(error) if error.code() == Some("PARTY_DECISION_CONFLICT") => {
+                    Ok(answer_only(plain(None, "clarification", str_value("Сначала завершите текущее голосование отряда. Новое нападение не объявлено."))))
+                }
                 Err(error) if error.is_rules_validation() => Ok(plain(None, "clarification", str_value(format!("{} Попытка ничего не расходует.", error.message())))),
                 Err(error) => Err(error),
             };
