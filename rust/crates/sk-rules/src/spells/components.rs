@@ -99,6 +99,9 @@ fn spell_material_item_for(state: &Value, actor: Option<&Value>, spell: Option<&
         if quantity_of(item) <= 0.0 {
             return false;
         }
+        if spell_id.and_then(Value::as_str) == Some(super::protection::EVIL_AND_GOOD) && sk_core::game::uses_2014(state) {
+            return item.get("catalog_id").and_then(Value::as_str) == Some("srd_5_2_1:holy-water");
+        }
         let material = catalog_of(item).and_then(|entry| entry.get("material_component"));
         if spell_id.and_then(Value::as_str) == Some("borrowed-knowledge") {
             return PHB_MATERIAL_BOOKS.get(&js::s(item.get("catalog_id"))).is_some_and(|price| *price >= minimum);
@@ -269,7 +272,10 @@ pub fn spell_component_availability_for(state: &Value, actor: Option<&Value>, sp
     let focus = focuses.iter().find(|(_, catalog)| !worn(catalog)).or_else(|| focuses.first()).copied();
     let mut material_in_hand = focus.is_some_and(|(_, catalog)| !worn(catalog));
     if let Some(material) = material {
-        if js::truthy(material.get("unresolved")) {
+        // Для «Защиты от зла и добра» доступен первый вариант из каталога.
+        // Мешочек не заменяет расходуемую святую воду.
+        let holy_water = spell_value.get("id").and_then(Value::as_str) == Some(super::protection::EVIL_AND_GOOD);
+        if js::truthy(material.get("unresolved")) && !holy_water {
             let note = material.get("requirementNote").filter(|value| js::truthy(Some(value))).map(|value| js::string(Some(value))).unwrap_or_else(|| "Особое требование к компоненту пока не поддержано.".into());
             return ComponentAvailability::refuse("SPELL_MATERIAL_COMPONENT_UNSUPPORTED", note);
         }
@@ -308,6 +314,9 @@ pub fn spell_component_availability_for(state: &Value, actor: Option<&Value>, sp
             }
         } else {
             if spell_material_payment_for(state, actor, spell).is_none() {
+                if holy_water {
+                    return ComponentAvailability::refuse("SPELL_MATERIAL_COMPONENT_REQUIRED", "Нужна святая вода. Порошок металлов пока не поддержан.");
+                }
                 return ComponentAvailability::refuse("SPELL_MATERIAL_COMPONENT_REQUIRED", format!("Нужен материальный компонент: {}.", js::string(material.get("description"))));
             }
             if !free_hand {

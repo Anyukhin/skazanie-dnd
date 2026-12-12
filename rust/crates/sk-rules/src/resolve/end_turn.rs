@@ -169,7 +169,7 @@ pub fn end_turn(r: &mut Resolve<'_>) -> Flow {
             &ability,
             modifier,
             format!("spell_repeat_save:{}:{ability}", js::string(spell_id.as_ref())),
-            Some(silvery.is_some()),
+            Some(silvery.is_some() || crate::spells::protection::repeat_advantage(&repeat_state, &actor_id, &condition)),
             Some(auto_failed.is_none()),
             Some(condition.get("id").and_then(Value::as_str) == Some("poisoned")),
             false,
@@ -417,7 +417,11 @@ pub fn end_turn(r: &mut Resolve<'_>) -> Flow {
     let mut start_state = r.project_events()?;
     let aura = active_aura_of_life_source(&start_state, &next_key);
     let aura_target = sk_core::game::find_actor(&start_state, &next_key).cloned();
-    if let Some(aura) = aura.filter(|_| hp(aura_target.as_ref()) == 0 && !is_dead_hero(&start_state, &next_key)) {
+    if let Some(aura) = aura.filter(|_| {
+        hp(aura_target.as_ref()) == 0
+            && !is_dead_hero(&start_state, &next_key)
+            && !(uses_2014 && sk_core::game::has_condition(&start_state, &next_key, "healing-blocked"))
+    }) {
         let payload = json!({
             "spell_id": "aura-of-life", "requested_amount": 1, "applied_amount": 1, "hp_before": 0,
             "hp_after": crate::core::actor_max_hp(aura_target.as_ref()).min(1), "trigger": "turn-start", "aura_of_life_source": aura.source_id,

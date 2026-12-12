@@ -53,6 +53,23 @@ pub fn reduce_hit_point_maximum(r: &mut Resolve<'_>) -> Flow {
         return Ok(());
     }
     let maximum_after = (maximum_before - amount).max(0);
+    // Если эффект без урона мгновенно убил бы героя, защита отменяет его целиком.
+    // «Аура жизни» выше предотвращает само снижение, не расходуя защиту.
+    if maximum_after == 0
+        && amount > 0
+        && sk_core::game::uses_2014(&r.state)
+        && player_actor(&r.state, Some(&r.target_id)).is_some()
+        && !is_dead_hero(&r.state, &target_id)
+        && crate::core::condition_ids_for(&r.state, &target_id).contains("death-ward")
+    {
+        r.events.push(event_from(
+            &command_with_rules(&r.command, &[rule_ids::CONDITIONS, rule_ids::ZERO_HP]),
+            "ConditionRemoved",
+            Some(json!({ "condition": "death-ward", "spell_id": "death-ward", "trigger": "instant-death", "prevented_maximum_reduction": amount })),
+            Some(&targets),
+        ));
+        return Ok(());
+    }
     let hp_after = hp_before.min(maximum_after);
     r.events.push(event_from(
         &r.command,
@@ -67,6 +84,22 @@ pub fn reduce_hit_point_maximum(r: &mut Resolve<'_>) -> Flow {
         })),
         Some(&targets),
     ));
+    if sk_core::game::uses_2014(&r.state) && amount > 0 && maximum_after > 0 {
+        // Отдельное событие только для новых снижений. При повторе старых
+        // журналов нельзя восстанавливать величину по текущему листу героя.
+        r.events.push(event_from(
+            &command_with_rules(&r.command, &[rule_ids::CONDITIONS]),
+            "ConditionAdded",
+            Some(json!({
+                "condition": crate::spells::restoration::MAXIMUM_REDUCTION,
+                "duration": "until-removed",
+                "effect_id": format!("maximum-reduction:{}", js::s(r.command.get("command_id"))),
+                "reduction_version": 1,
+                "reduction_amount": maximum_before - maximum_after,
+            })),
+            Some(&targets),
+        ));
+    }
     if maximum_after == 0 && player_actor(&r.state, Some(&r.target_id)).is_some() && !is_dead_hero(&r.state, &js::string(Some(&r.target_id))) {
         let source = command_with_rules(&r.command, &[rule_ids::ZERO_HP]);
         let name = hero_name(target, &r.target_id);

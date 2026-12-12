@@ -268,6 +268,7 @@ pub fn damage_payload(state: &Value, target_id: &str, raw_amount: Option<&Value>
             || blade_ward_resistance
             || condition_resistance
             || aura_of_life.is_some()
+            || (typed == Some("poison") && crate::checks::saves::within_aura_of_purity(state, target_id))
             || knight_resistance);
     let vulnerable = has(&defenses.vulnerabilities);
     let mut after_defense = if immune { 0.0 } else { raw };
@@ -377,7 +378,12 @@ pub fn without_immune_conditions(state: &Value, command: &Value, events: &[Value
         let condition = js::s(at(payload, "condition"));
         let lowered = sk_core::text::lower(&condition);
         let targets = unique_strings(event.get("target_ids"));
-        let immune: Vec<String> = targets.iter().filter(|id| stat_block_condition_immunities(state, id).contains(&lowered)).cloned().collect();
+        let source = js::s(nullish_chain(&[at(payload, "source_actor"), event.get("actor_id")]));
+        let immune: Vec<String> = targets.iter()
+            .filter(|id| stat_block_condition_immunities(state, id).contains(&lowered)
+                || crate::spells::protection::blocks_condition(state, id, &source, &lowered))
+            .cloned()
+            .collect();
         if immune.is_empty() {
             result.push(event.clone());
             continue;

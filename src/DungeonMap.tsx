@@ -2064,7 +2064,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
   const targetWord = combatMode === 'magic' && selectedSpell
     ? (selectedSpell.revivesDead ? 'выберите погибшего героя' : selectedSpell.target === 'point' ? 'выберите клетку' : selectedSpell.target === 'ally' ? 'выберите союзника' : selectedSpell.target === 'creature' ? 'выберите существо' : 'выберите врага')
     : combatMode === 'action' && selectedCombatAction
-      ? (selectedCombatAction.target === 'ally' ? 'выберите союзника' : 'выберите врага')
+      ? (selectedCombatAction.target === 'ally' ? 'выберите союзника' : selectedCombatAction.target === 'creature' ? 'выберите существо' : 'выберите врага')
       : selectedItem?.combat?.kind === 'thrown-area' ? 'выберите клетку' : 'выберите цель'
   /* Пока цель не выбрана, ярлык говорит, чего он ждёт. Раньше это стояло
      строкой в колонке описания, далеко от кнопки, которой действие

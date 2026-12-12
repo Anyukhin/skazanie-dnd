@@ -241,7 +241,9 @@ pub fn hit_point_maximum_increased(state: &mut Value, event: &Event) {
         }
     });
     sync_authored_npc_vital(state, &target, payload.get("hp_after"), payload.get("maximum_hp_after"));
-    if safe_int(payload.get("hp_after"), 0) > 0 {
+    // Восстановление максимума не лечит и не будит цель. Старые события
+    // «Подмоги» по-прежнему возвращают в сознание вместе с прибавкой хитов.
+    if payload.get("restoration_version").and_then(Value::as_i64) != Some(1) && safe_int(payload.get("hp_after"), 0) > 0 {
         conditions_mut(state, &target).retain(|condition| condition.get("id").map(|id| s(Some(id))).as_deref() != Some("unconscious"));
         death_saves_mut(state).shift_remove(&target);
     }

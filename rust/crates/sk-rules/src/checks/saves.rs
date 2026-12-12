@@ -344,6 +344,9 @@ pub fn condition_attack_modifiers(state: &Value, attacker_id: &str, target_id: &
     let beyond_reach = options.distance_feet.is_some_and(|distance| distance > condition_reach);
     let ranged = options.profile_kind == Some("ranged");
     let mut result = AttackConditionModifiers::default();
+    if target_conditions.contains(crate::spells::protection::EVIL_AND_GOOD) && crate::spells::protection::protected_from(state, target_id, attacker_id) {
+        result.disadvantage.push("target:protection-from-evil-and-good".into());
+    }
     let devils_sight = sees_in_magical_darkness(find(state, attacker_id));
     let flag = |effect: Option<&Value>, key: &str| js::truthy(effect.and_then(|effect| effect.get(key)));
     for condition in &attacker_conditions {
@@ -409,6 +412,14 @@ impl AuraOfLife {
 
 /// `activeAuraOfLifeSource(state, targetId)`.
 pub fn active_aura_of_life_source(state: &Value, target_id: &str) -> Option<AuraOfLife> {
+    active_aura_source(state, target_id, "aura-of-life")
+}
+
+pub(crate) fn within_aura_of_purity(state: &Value, target_id: &str) -> bool {
+    sk_core::game::uses_2014(state) && active_aura_source(state, target_id, "aura-of-purity-source").is_some()
+}
+
+fn active_aura_source(state: &Value, target_id: &str, name: &str) -> Option<AuraOfLife> {
     find(state, target_id)?;
     let target_is_enemy = sk_core::game::is_enemy_actor(state, target_id);
     for source in sk_core::game::list_actors(state) {
@@ -416,7 +427,7 @@ pub fn active_aura_of_life_source(state: &Value, target_id: &str) -> Option<Aura
         if sk_core::game::is_enemy_actor(state, &source_id) != target_is_enemy || !sk_core::game::is_living_actor(source) {
             continue;
         }
-        let Some(aura) = sk_core::game::conditions(state, &source_id).iter().find(|condition| sk_core::game::condition_id(condition) == "aura-of-life") else { continue };
+        let Some(aura) = sk_core::game::conditions(state, &source_id).iter().find(|condition| sk_core::game::condition_id(condition) == name) else { continue };
         let ids = condition_ids_for(state, &source_id);
         if ids.contains("unconscious") || ids.contains("incapacitated") || ids.contains("dead") {
             continue;
@@ -427,6 +438,13 @@ pub fn active_aura_of_life_source(state: &Value, target_id: &str) -> Option<Aura
         }
         let distance = if source_id == target_id { Some(0.0) } else { distance_between_actors(state, &source_id, target_id) };
         if distance.is_some_and(|distance| distance <= 30.0) {
+            if source_id != target_id && sk_core::game::uses_2014(state)
+                && !crate::geometry::forced::has_clear_actor_trajectory(
+                    state, &source_id, target_id, crate::tactical_geometry::actor_point(state, &source_id), crate::tactical_geometry::actor_point(state, target_id), true,
+                )
+            {
+                continue;
+            }
             return Some(AuraOfLife { source_id, effect_id: aura.get("effect_id").filter(|value| !value.is_null()).cloned().unwrap_or(Value::Null) });
         }
     }
@@ -765,7 +783,12 @@ pub fn roll_saving_throw_check(state: &Value, dice: &mut dyn RulesDice, target_i
     let antitoxin = active_antitoxin_save_advantage(state, target_id, condition_context);
     // Пустая строка (`''.includes`) у JS ложна: преимущества нет.
     let species = species_save_advantage_for(state, target_id, ability, condition_context, opt(options, "purpose")).filter(|value| !value.is_empty());
-    let advantage = js::is_true(opt(options, "advantage")) || bloodied_frenzy || antitoxin.is_some() || species.is_some();
+    let protection = if sk_core::game::uses_2014(state) {
+        save_advantage_against_condition_for(state, target_id, condition_context, opt(options, "purpose"))
+    } else {
+        None
+    };
+    let advantage = js::is_true(opt(options, "advantage")) || protection.is_some() || bloodied_frenzy || antitoxin.is_some() || species.is_some();
     dice_options.insert("advantage".into(), Value::Bool(advantage));
     dice_options.insert("modifier".into(), modifier_value(aura.modifier));
     dice_options.insert("actorId".into(), Value::String(target_id.into()));
@@ -773,6 +796,9 @@ pub fn roll_saving_throw_check(state: &Value, dice: &mut dyn RulesDice, target_i
     let mut result = crate::core::spread_value(Some(&roll));
     result.extend(aura_of_protection_payload(aura.aura.as_ref()));
     result.extend(item_saving_throw_payload(aura.item_saving_throw_bonus));
+    if let Some(condition) = protection {
+        result.insert("save_advantage_condition".into(), Value::String(condition));
+    }
     if bloodied_frenzy {
         result.insert("bloodied_frenzy".into(), Value::Bool(true));
     }

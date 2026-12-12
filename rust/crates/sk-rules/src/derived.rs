@@ -86,6 +86,7 @@ struct Inputs {
     class_resources_2024: bool,
     /// `enervationContinuationActionFor(state, actor.id)` — хвост боевых действий.
     continuation: Option<Value>,
+    vitality: bool,
 }
 
 impl Inputs {
@@ -94,6 +95,7 @@ impl Inputs {
         Inputs {
             ruleset_id: sk_combat_content::combat_spells::ruleset_id_of(options.as_ref()),
             class_resources_2024: sk_combat_content::combat_actions::class_resource_options_for(state).class_resources_2024,
+            vitality: state.is_some_and(|state| crate::spells::vitality::active(state, actor.get("id"))),
             continuation: state.and_then(|state| crate::enervation_link::enervation_continuation_action_for(state, actor.get("id"), None)),
         }
     }
@@ -101,6 +103,7 @@ impl Inputs {
     fn hash_into(&self, hasher: &mut impl Hasher) {
         self.ruleset_id.hash(hasher);
         self.class_resources_2024.hash(hasher);
+        self.vitality.hash(hasher);
         match &self.continuation {
             Some(action) => {
                 1u8.hash(hasher);
@@ -139,6 +142,9 @@ impl Entry {
                 let mut actions = sk_combat_content::combat_actions::combat_actions_for(Some(&self.actor));
                 if let Some(continuation) = &self.inputs.continuation {
                     actions.push(continuation.clone());
+                }
+                if self.inputs.vitality {
+                    actions.extend(crate::spells::vitality::cards());
                 }
                 Arc::new(Value::Array(actions))
             })

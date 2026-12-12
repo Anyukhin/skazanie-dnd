@@ -24,7 +24,9 @@ fn condition_uses_effect_identity(condition: &str, payload: &Value) -> bool {
     if !present(payload.get("effect_id")) {
         return false;
     }
-    condition == "longstrider"
+    (condition == crate::spells::restoration::MAXIMUM_REDUCTION && payload.get("reduction_version").and_then(Value::as_i64) == Some(1))
+        || (condition == crate::spells::protection::EVIL_AND_GOOD && payload.get("ward_version").and_then(Value::as_i64) == Some(1))
+        || condition == "longstrider"
         || condition.starts_with("protected-from-energy:")
         || SOURCE_SCOPED_BOOLEAN_CONDITIONS.contains(&condition)
         || present(payload.get("repeat_save_timing"))
@@ -67,6 +69,10 @@ pub fn condition_added(state: &mut Value, event: &Event) {
     };
     put("id", Value::String(condition.clone()));
     put("duration", duration.clone());
+    if condition == crate::spells::restoration::MAXIMUM_REDUCTION && payload.get("reduction_version").and_then(Value::as_i64) == Some(1) {
+        put("reduction_version", Value::from(1));
+        put("reduction_amount", Value::from(safe_int(payload.get("reduction_amount"), 0).max(0)));
+    }
     put("source_actor", source_actor.clone());
     if present(payload.get("source_item_id")) {
         put("source_item_id", Value::String(s(payload.get("source_item_id"))));

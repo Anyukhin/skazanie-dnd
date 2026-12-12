@@ -491,6 +491,12 @@ test('новые spell conditions получают русскую подпись
   assert.equal(tacticalUi.conditionPresentation({ id: 'enervated' }).status, 'partial')
   assert.equal(tacticalUi.conditionPresentation({ id: 'shillelagh' }).label, 'Дубинка')
   assert.equal(tacticalUi.conditionPresentation({ id: 'shillelagh' }).status, 'partial')
+  for (const id of ['aura-of-vitality', 'aura-of-purity-source', 'protection-from-evil-and-good', 'hit-point-maximum-reduced', 'protected-from-poison', 'aid-hit-point-maximum:10']) {
+    const condition = tacticalUi.conditionPresentation(id)
+    assert.equal(condition.status, 'partial', id)
+    assert.match(condition.label, /[А-Яа-яЁё]/u)
+    assert.doesNotMatch(condition.explanation, /только маркер/u)
+  }
 })
 
 test('смазанный клинок читается в обеих формах: и чужой без ключа, и свой с ключом', () => {

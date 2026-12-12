@@ -259,6 +259,15 @@ pub fn save_advantage_against_condition_for(state: &Value, id: &str, condition: 
         return None;
     }
     let base = against.split(':').next().unwrap_or_default().to_string();
+    if sk_core::game::uses_2014(state) {
+        if base == "poisoned" && condition_ids_for(state, id).contains("protected-from-poison") {
+            return Some("protected-from-poison".into());
+        }
+        let purity = condition_effect("aura-of-purity").and_then(|effect| effect.get("saveAdvantageAgainstConditions"));
+        if includes_str(purity, &base) && crate::checks::saves::within_aura_of_purity(state, id) {
+            return Some("aura-of-purity".into());
+        }
+    }
     first_table_condition(state, id, |_, effect| includes_str(effect.get("saveAdvantageAgainstConditions"), &base))
 }
 
