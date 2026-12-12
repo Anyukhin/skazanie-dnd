@@ -149,3 +149,97 @@ fn valor_bard_opens_extra_attack_only_with_new_progression_event() {
     assert_eq!(attacks(&legacy), 1.0);
     assert!(legacy["players"][0].get("subclassProgressionVersion").is_none());
 }
+
+fn third_caster_selection(class: &str, level: usize) -> Value {
+    let mut known = vec!["fire-bolt", "light"];
+    if class == "rogue" {
+        known.push("mage-hand");
+    }
+    if level >= 10 {
+        known.push("message");
+    }
+    let spells = if class == "fighter" {
+        ["magic-missile", "shield", "sleep", "burning-hands", "shatter", "misty-step", "scorching-ray", "darkness"]
+    } else {
+        ["magic-missile", "sleep", "charm-person", "disguise-self", "invisibility", "misty-step", "mirror-image", "blur"]
+    };
+    let count = [0, 0, 0, 3, 4, 4, 4, 5, 6, 6, 7, 8, 8][level];
+    known.extend_from_slice(&spells[..count]);
+    json!({"command_type": "SetSpellSelections", "known_spell_ids": known, "prepared_spell_ids": []})
+}
+
+#[test]
+fn third_casters_choose_wizard_spells_with_limits_and_replay() {
+    use sk_combat_content::combat_spells::{combat_spell_for, spell_selection_rules_for, spell_slot_maximums_for};
+    for (class, subclass) in [("fighter", "Мистический рыцарь"), ("rogue", "Мистический ловкач")] {
+        let mut initial = campaign(class);
+        initial["players"][0]["experience"] = json!(100_000);
+        initial["players"][0]["knownSpellIds"] = json!([]);
+        let choice = json!({"command_type": "SetCharacterChoices", "subclass": subclass,
+            "class_skill_proficiencies": ["athletics", "perception"],
+            "selected_feature_ids": if class == "fighter" { json!(["fighting-style-defense"]) } else { json!([]) }});
+        let mut state = initial.clone();
+        let mut journal = Vec::new();
+        for level in 2..=12 {
+            let raised = resolve(&state, json!({"command_type": "LevelUp", "expected_level": level - 1})).unwrap();
+            state = replay_events(&state, &raised).unwrap();
+            journal.extend(raised);
+            if level == 2 {
+                assert_eq!(resolve(&state, choice.clone()).unwrap_err(), "CHARACTER_CHOICE_NOT_ALLOWED");
+                continue;
+            }
+            if level == 3 {
+                let events = resolve(&state, choice.clone()).unwrap();
+                let mut old = events.clone();
+                let selected = old.iter_mut().find(|ev| ev["event_type"] == "CharacterChoicesUpdated").unwrap();
+                selected["payload"].as_object_mut().unwrap().remove("subclass_progression_version");
+                let legacy = replay_events(&state, &old).unwrap();
+                assert!(spell_selection_rules_for(Some(&legacy["players"][0])).is_none());
+                assert_eq!(spell_slot_maximums_for(Some(&legacy["players"][0])), json!({}));
+                let mut modern = state.clone();
+                modern["ruleset_id"] = json!("srd_5_2_1");
+                modern["ruleset_version"] = json!("5.2.1");
+                let modern = replay_events(&modern, &resolve(&modern, choice.clone()).unwrap()).unwrap();
+                assert!(spell_selection_rules_for(Some(&modern["players"][0])).is_none());
+                state = replay_events(&state, &events).unwrap();
+                journal.extend(events);
+                for forbidden in ["misty-step", "absorb-elements", "cure-wounds", "identify"] {
+                    let mut illegal = third_caster_selection(class, level);
+                    let index = if class == "fighter" { 2 } else { 4 };
+                    illegal["known_spell_ids"][index] = json!(forbidden);
+                    assert_eq!(resolve(&state, illegal).unwrap_err(), "SPELL_SELECTION_NOT_ALLOWED", "{class} {forbidden}");
+                }
+                if class == "rogue" {
+                    let mut illegal = third_caster_selection(class, level);
+                    illegal["known_spell_ids"][2] = json!("minor-illusion");
+                    assert_eq!(resolve(&state, illegal).unwrap_err(), "SPELL_SELECTION_NOT_ALLOWED");
+                }
+            }
+            let chosen = resolve(&state, third_caster_selection(class, level)).unwrap();
+            state = replay_events(&state, &chosen).unwrap();
+            journal.extend(chosen);
+            let actor = &state["players"][0];
+            let slots = spell_slot_maximums_for(Some(actor));
+            let expected = match level {
+                3 => json!({"spell_slots_1": 2}),
+                4..=6 => json!({"spell_slots_1": 3}),
+                7..=9 => json!({"spell_slots_1": 4, "spell_slots_2": 2}),
+                _ => json!({"spell_slots_1": 4, "spell_slots_2": 3}),
+            };
+            assert_eq!(slots, expected);
+            let magic = combat_spell_for(Some(actor), Some(&json!("magic-missile")), Some(&json!("dnd_5e_2014"))).unwrap();
+            assert_eq!(magic["prepared"], true);
+            assert_eq!(magic["spellcastingClass"], class);
+            assert_eq!(magic["spellcastingAbility"], "int");
+            if level == 4 {
+                let mut swap = third_caster_selection(class, level);
+                let index = if class == "fighter" { 5 } else { 6 };
+                swap["known_spell_ids"][index] = json!(if class == "fighter" { "thunderwave" } else { "silent-image" });
+                let replaced = replay_events(&state, &resolve(&state, swap).unwrap()).unwrap();
+                assert_eq!(resolve(&replaced, third_caster_selection(class, level)).unwrap_err(), "SPELL_SELECTION_NOT_ALLOWED");
+            }
+        }
+        let replayed = replay_events(&initial, &journal).unwrap();
+        assert_eq!(replayed["players"], state["players"]);
+    }
+}

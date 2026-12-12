@@ -5,7 +5,8 @@ import test from 'node:test'
 import { assignByOrder } from '../src/character-creation-draft.mjs'
 import { pilotCreationChoicesFor } from '../src/pilot-build-choices.mjs'
 import { compileClientModules } from './kit/client-ts.mjs'
-import { addPlayer, createCampaign, expectStatus, registerUser, sendCommand, startTestServer } from './kit/http.mjs'
+import { addPlayer, createCampaign, expectStatus, registerUser, sendCommand, setupAdmin, startTestServer } from './kit/http.mjs'
+import { readJournal } from './kit/journal.mjs'
 import { runnerTimeout } from './shared-runner-timeout.mjs'
 
 /*
@@ -24,7 +25,7 @@ const PRIMARY = {
 }
 
 const spellSources = new Map(JSON.parse(readFileSync(new URL('../data/dndsu-spells-0-6.json', import.meta.url), 'utf8')).spells.map((spell) => [spell.id, spell]))
-const casterNames = { bard: 'бард', cleric: 'жрец', druid: 'друид', paladin: 'паладин', ranger: 'следопыт', sorcerer: 'чародей', warlock: 'колдун', wizard: 'волшебник' }
+const casterNames = { bard: 'бард', cleric: 'жрец', druid: 'друид', fighter: 'волшебник', paladin: 'паладин', ranger: 'следопыт', rogue: 'волшебник', sorcerer: 'чародей', warlock: 'колдун', wizard: 'волшебник' }
 
 /** Детерминированный генератор вместо `Math.random`: прогон воспроизводим. */
 function seeded(seed) {
@@ -140,6 +141,69 @@ function assertCompleteHero(hero, { target, label }) {
   if (target >= 3) assert.ok(hero.subclass, `${label}: подкласс`)
   if (target >= 4) assert.ok(hero.abilityScoreIncreases?.['4'] || hero.levelFeats?.['4'], `${label}: улучшение 4-го уровня`)
 }
+
+test('Мистический рыцарь и Мистический ловкач изучают магию с 3-го уровня, расходуют ячейку и сохраняют выборы', { timeout: runnerTimeout(240_000) }, async (t) => {
+  const server = await startTestServer(t)
+  const { client: admin } = await setupAdmin(server)
+  const { client: owner } = await registerUser(server)
+  const { modules: [client] } = await compileClientModules(['src/random-hero-advancement.ts'], { args: ['--resolveJsonModule', 'src/phb-rules.d.ts'] })
+  const rulesetId = 'dnd_5e_2014'
+  const catalog = expectStatus(await owner.get(`/api/rulesets/${rulesetId}/character-creation`))
+  const code = 'ARCANE-PATH'
+  await createCampaign(owner, { code, bootstrap: { rulesetId, startLevel: 12, slotCount: 2, campaignMode: 'adventure', world: { premise: 'Ученики волшебника' } } })
+  const { client: guest } = await addPlayer(server, owner, code, { heroIds: ['hero-slot-2'] })
+  for (const [actorId, classId, subclass, player, other] of [
+    ['hero-slot-1', 'fighter', 'Мистический рыцарь', owner, guest],
+    ['hero-slot-2', 'rogue', 'Мистический ловкач', guest, owner],
+  ]) {
+    const document = levelOneDocument(catalog, classId, subclass)
+    const run = async (id, command) => expectStatus(await sendCommand(player, code, `${actorId}-${id}`, { ...command, actor_id: actorId }))
+    await run('import', { command_type: 'ImportCharacter', document })
+    for (const level of [1, 2]) await run(`raise-${level}`, { command_type: 'LevelUp', expected_level: level })
+    const hero = await view(player, code, actorId)
+    assert.equal(hero.level, 3)
+    assert.equal(hero.combatSpells.length, 0)
+    await run('subclass', { command_type: 'SetCharacterChoices', subclass, class_skill_proficiencies: hero.classSkillProficiencies, selected_feature_ids: hero.selectedFeatureIds })
+    const known = classId === 'fighter' ? ['fire-bolt', 'light', 'magic-missile', 'shield', 'sleep']
+      : ['fire-bolt', 'light', 'mage-hand', 'magic-missile', 'sleep', 'charm-person']
+    const selection = { command_type: 'SetSpellSelections', actor_id: actorId, known_spell_ids: known, prepared_spell_ids: [] }
+    const forbidden = await sendCommand(other, code, `denied-${actorId}`, selection)
+    assert.notEqual(forbidden.status, 200)
+    const invalid = await sendCommand(player, code, `wrong-school-${actorId}`, { ...selection, known_spell_ids: [...known.slice(0, -2), 'identify', 'sleep'] })
+    assert.equal(invalid.body.code, 'SPELL_SELECTION_NOT_ALLOWED')
+    assert.deepEqual((await view(player, code, actorId)).knownSpellIds, [])
+    await run('magic', selection)
+    const { hero: final } = await advance(client.nextRandomAdvancementCommand, player, code, actorId, 12, rulesetId, seeded(12))
+    assertCompleteHero(final, { target: 12, label: subclass })
+    assert.equal(final.knownSpellIds.length, classId === 'fighter' ? 11 : 12)
+    assert.equal(final.characterSheet.class_resources.maximums.spell_slots_2, 3)
+    const missile = final.combatSpells.find((spell) => spell.id === 'magic-missile')
+    assert.equal(missile.prepared, true)
+    assert.equal(missile.spellcastingAbility, 'int')
+  }
+  await server.restart()
+  const { state } = await readJournal(server, code)
+  for (const hero of state.players) {
+    assert.equal(hero.level, 12)
+    assert.ok(hero.knownSpellIds.includes('magic-missile'))
+    const arena = `CAST-${hero.characterClass.toUpperCase()}`
+    await createCampaign(admin, { code: arena, state: {
+      ruleset_id: rulesetId, activePlayerId: hero.id, partyMemberIds: [hero.id],
+      players: [{ ...hero, x: 0, y: 0, inventory: [] }],
+      enemies: [{ id: 'target', name: 'Противник', x: 1, y: 0, hp: 40, maxHp: 40, armor: 10, alive: true }],
+      scene: { turn: 1, cells: [0, 1].map((x) => ({ x, y: 0, type: 'floor', revealed: true })) },
+      mechanics: { combat: { active: true, round: 1, active_index: 0, initiative: [{ actor_id: hero.id }, { actor_id: 'target' }],
+        action_economy: { [hero.id]: { action: true, bonus_action: true, reaction: true, movement: true, movement_spent: 0 } } } },
+    } })
+    const { client: caster } = await addPlayer(server, admin, arena, { heroIds: [hero.id] })
+    const cast = { command_type: 'CastSpell', actor_id: hero.id, spell_id: 'magic-missile', target_id: 'target', slot_level: 2 }
+    expectStatus(await sendCommand(caster, arena, 'cast', cast))
+    assert.equal(expectStatus(await sendCommand(caster, arena, 'cast', cast)).idempotent_replay, true)
+    const after = expectStatus(await caster.get(`/api/rooms/${arena}`)).state
+    assert.equal(after.mechanics.resources[hero.id].spell_slots_2.current, 2)
+    assert.ok(after.enemies[0].hp < 40)
+  }
+})
 
 const SETUPS = [
   { rulesetId: 'dnd_5e_2014', target: 7, bootstrap: { worldTemplateId: 'astohan-plains', campaignMode: 'adventure' }, prefix: 'RNDA' },

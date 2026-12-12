@@ -37,7 +37,7 @@ pub fn character_build(r: &mut Resolve<'_>) -> Flow {
         if draft["payload"]["ability_score_level"].is_number() {
             draft["payload"]["growth_version"] = json!(1);
         }
-        if matches!(draft["payload"]["subclass"].as_str(), Some("Чемпион" | "Коллегия доблести")) {
+        if matches!(draft["payload"]["subclass"].as_str(), Some("Чемпион" | "Коллегия доблести" | "Мистический рыцарь" | "Мистический ловкач")) {
             draft["payload"]["subclass_progression_version"] = json!(1);
         }
     }

@@ -284,6 +284,7 @@ fn spell_index(id: &str) -> Option<usize> {
 enum Progression {
     Full,
     Half,
+    Third,
     Pact,
 }
 
@@ -307,6 +308,12 @@ const WARLOCK: CasterProfile = profile("warlock", "cha", Progression::Pact);
 const WIZARD: CasterProfile = profile("wizard", "int", Progression::Full);
 const RANGER: CasterProfile = profile("ranger", "wis", Progression::Half);
 const PALADIN: CasterProfile = profile("paladin", "cha", Progression::Half);
+const ELDRITCH_KNIGHT: CasterProfile = profile("fighter", "int", Progression::Third);
+const ARCANE_TRICKSTER: CasterProfile = profile("rogue", "int", Progression::Third);
+
+/// Мистический рыцарь и Мистический ловкач. Индекс — уровень класса,
+/// а не суммарный уровень заклинателя при мультиклассировании.
+const THIRD_CASTER_SLOTS: [&[i64]; 13] = [&[], &[], &[], &[2], &[3], &[3], &[3], &[4, 2], &[4, 2], &[4, 2], &[4, 3], &[4, 3], &[4, 3]];
 
 const FULL_CASTER_SLOTS: [&[i64]; 13] = [
     &[],
@@ -359,6 +366,8 @@ const WARLOCK_PACT: [Option<(i64, i64)>; 13] = [
 
 fn cantrips_table(key: &str) -> Option<[i64; 13]> {
     Some(match key {
+        "fighter" => [0, 0, 0, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3],
+        "rogue" => [0, 0, 0, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4],
         "bard" | "druid" | "warlock" => [0, 2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4],
         "cleric" | "wizard" => [0, 3, 3, 3, 4, 4, 4, 4, 4, 4, 5, 5, 5],
         "sorcerer" => [0, 4, 4, 4, 5, 5, 5, 5, 5, 5, 6, 6, 6],
@@ -368,6 +377,7 @@ fn cantrips_table(key: &str) -> Option<[i64; 13]> {
 
 fn spells_known_table(key: &str) -> Option<[i64; 13]> {
     Some(match key {
+        "fighter" | "rogue" => [0, 0, 0, 3, 4, 4, 4, 5, 6, 6, 7, 8, 8],
         "bard" => [0, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 15],
         "ranger" => [0, 0, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7],
         "sorcerer" => [0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 12],
@@ -389,6 +399,15 @@ fn role_text(actor: Option<&Value>) -> String {
 /// `casterProfile(actor)`.
 fn caster_profile(actor: Option<&Value>) -> Option<CasterProfile> {
     let explicit = text::lower(&js::s(nullish(prop(actor, "characterClass"), prop(actor, "class"))));
+    // Маркер приходит только при выборе подкласса по правилам 2014.
+    // Без него старый журнал и герои SRD не получают новых ячеек.
+    if prop(actor, "subclassProgressionVersion").and_then(Value::as_i64) == Some(1) && bounded_level(actor) >= 3.0 {
+        match (explicit.as_str(), prop(actor, "subclass").and_then(Value::as_str)) {
+            ("fighter", Some("Мистический рыцарь")) => return Some(ELDRITCH_KNIGHT),
+            ("rogue", Some("Мистический ловкач")) => return Some(ARCANE_TRICKSTER),
+            _ => {}
+        }
+    }
     match explicit.as_str() {
         "cleric" => return Some(CLERIC),
         "druid" => return Some(DRUID),
@@ -424,6 +443,7 @@ fn maximum_spell_level(profile: CasterProfile, level: f64) -> i64 {
     match profile.progression {
         Progression::Full => table_at(&FULL_CASTER_SLOTS, level).map_or(0, |slots| slots.len() as i64),
         Progression::Half => table_at(&HALF_CASTER_SLOTS, level).map_or(0, |slots| slots.len() as i64),
+        Progression::Third => table_at(&THIRD_CASTER_SLOTS, level).map_or(0, |slots| slots.len() as i64),
         Progression::Pact => {
             if level >= 11.0 {
                 6
@@ -585,15 +605,61 @@ struct Selection {
     prepared: Option<IndexSet<String>>,
 }
 
+fn class_spell_available(spell: &Value, profile: CasterProfile, actor: Option<&Value>) -> bool {
+    if profile.progression != Progression::Third {
+        return is_class_spell_available(Some(spell), profile.key, actor);
+    }
+    // Поздние дополнения расширяют списки классов даже для заклинаний PHB.
+    array(spell.get("sourceBooks")).iter().filter_map(Value::as_str).any(|book| book.eq_ignore_ascii_case("Player's Handbook"))
+        && array(spell.get("sourceClasses")).iter().any(|class| class == "волшебник")
+}
+
+/// Сначала общая проверка каталога и лимитов, затем условия специализации.
+/// Заговоры не требуют школы. Свободное место даётся на 3-м и 8-м уровнях.
+pub(crate) fn third_caster_choice_error(actor: &Value, known: &[String]) -> Option<&'static str> {
+    let profile = caster_profile(Some(actor))?;
+    if profile.progression != Progression::Third {
+        return None;
+    }
+    let rules = spell_selection_rules_for(Some(actor))?;
+    if known.len() != (rules.cantrips + rules.spells_known) as usize {
+        return Some("Выберите все заговоры и известные заклинания подкласса");
+    }
+    if profile.key == "rogue" && !known.iter().any(|id| id == "mage-hand") {
+        return Some("Мистический ловкач должен знать заговор «Волшебная рука»");
+    }
+    let level = bounded_level(Some(actor));
+    let schools = if profile.key == "fighter" { ["Ограждение", "Воплощение"] } else { ["Иллюзия", "Очарование"] };
+    let outside = known.iter().filter_map(|id| spell_index(id).map(|index| &SPELLS[index]))
+        .filter(|spell| js::number(spell.get("level")) > 0.0 && !schools.contains(&spell["school"].as_str().unwrap_or_default())).count();
+    if outside > if level >= 8.0 { 2 } else { 1 } {
+        return Some(if profile.key == "fighter" {
+            "Рыцарь выбирает Ограждение и Воплощение. Заклинаний других школ до 8-го уровня можно знать одно, затем два"
+        } else {
+            "Ловкач выбирает Иллюзию и Очарование. Заклинаний других школ до 8-го уровня можно знать одно, затем два"
+        });
+    }
+    let previous = array(actor.get("knownSpellIds"));
+    let removed: Vec<&str> = previous.iter().filter_map(Value::as_str).filter(|id| !known.iter().any(|new| new.as_str() == *id)).collect();
+    if removed.iter().any(|id| spell_index(id).is_some_and(|index| SPELLS[index]["level"] == 0)) {
+        return Some("При повышении уровня нельзя заменять изученные заговоры");
+    }
+    if removed.len() > 1 || (!removed.is_empty() && (level <= 3.0 || js::number(actor.get("subclassSpellSwapLevel")) == level)) {
+        return Some("За уровень можно заменить одно изученное заклинание подкласса");
+    }
+    None
+}
+
 fn bounded_selection(actor: Option<&Value>, profile: CasterProfile, rules: &SpellSelectionRules) -> Selection {
     let mut by_id: HashMap<String, &Value> = HashMap::new();
     for spell in SPELLS.iter() {
         let level = spell.get("level");
-        if is_class_spell_available(Some(spell), profile.key, actor) && (is_num(level, 0.0) || js::number(level) <= rules.maximum_spell_level as f64) {
+        if class_spell_available(spell, profile, actor) && (is_num(level, 0.0) || js::number(level) <= rules.maximum_spell_level as f64) {
             by_id.insert(js::s(spell.get("id")), spell);
         }
     }
-    let raw_known = selected_spell_ids(actor, "knownSpellIds", "known_spell_ids");
+    let raw_known = selected_spell_ids(actor, "knownSpellIds", "known_spell_ids")
+        .or_else(|| (profile.progression == Progression::Third).then(IndexSet::new));
     let raw_prepared = selected_spell_ids(actor, "preparedSpellIds", "prepared_spell_ids");
     let take = |source: &Option<IndexSet<String>>, predicate: &dyn Fn(Option<&Value>) -> bool, maximum: f64| -> Option<IndexSet<String>> {
         let source = source.as_ref()?;
@@ -714,7 +780,7 @@ pub fn combat_spells_for(actor: Option<&Value>, options: Option<&Value>) -> Vec<
             let id = js::s(spell.get("id"));
             let spell_level = spell.get("level");
             let is_cantrip = is_num(spell_level, 0.0);
-            if !((is_class_spell_available(Some(spell), profile.key, actor) || domain_spell_ids.contains(&id)) && (is_cantrip || js::number(spell_level) <= maximum as f64)) {
+            if !((class_spell_available(spell, profile, actor) || domain_spell_ids.contains(&id)) && (is_cantrip || js::number(spell_level) <= maximum as f64)) {
                 continue;
             }
             let known_has = |known: &Option<IndexSet<String>>| known.as_ref().is_none_or(|known| known.contains(&id));
@@ -1101,7 +1167,12 @@ pub fn spell_slot_maximums_for(actor: Option<&Value>) -> Value {
         }
         return Value::Object(result);
     }
-    let slots = if profile.progression == Progression::Full { table_at(&FULL_CASTER_SLOTS, level) } else { table_at(&HALF_CASTER_SLOTS, level) };
+    let slots = match profile.progression {
+        Progression::Full => table_at(&FULL_CASTER_SLOTS, level),
+        Progression::Half => table_at(&HALF_CASTER_SLOTS, level),
+        Progression::Third => table_at(&THIRD_CASTER_SLOTS, level),
+        Progression::Pact => unreachable!("договор обработан выше"),
+    };
     for (index, maximum) in slots.unwrap_or(&[]).iter().enumerate() {
         result.insert(format!("spell_slots_{}", index + 1), Value::from(*maximum));
     }

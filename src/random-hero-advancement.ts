@@ -164,10 +164,10 @@ function spellsCommand(player: Player, rulesetId: string, random: Random): Rando
   const existing = new Set([...(player.knownSpellIds ?? []), ...(player.preparedSpellIds ?? [])])
   const expanded = player.creationBenefits?.expanded_spells
   const available = fallbackCombatSpells(player, rulesetId).filter((spell) => {
-    if (rulesetId !== 'dnd_5e_2014' || existing.has(spell.id)) return true
+    if (rulesetId !== 'dnd_5e_2014' || existing.has(spell.id) || rules.schools) return true
     // У некоторых заклинаний самой PHB список классов расширен поздними
     // книгами. В исходных данных такие классы идут с пометкой «(TCE)».
-    const { sourceBooks, sourceClasses } = spell as { sourceBooks?: string[]; sourceClasses?: string[] }
+    const { sourceBooks, sourceClasses } = spell
     return sourceBooks?.some((book) => book.toLowerCase() === "player's handbook")
       && (sourceClasses?.includes(PHB_SPELL_CLASS[rules.classKey]) || (Array.isArray(expanded) && expanded.includes(spell.id)))
   })
@@ -182,6 +182,7 @@ function spellsCommand(player: Player, rulesetId: string, random: Random): Rando
   const levelOf = (id: string) => byId.get(id)?.level ?? 0
 
   const cantrips = known.filter((id) => levelOf(id) === 0).slice(0, rules.cantrips)
+  if (rules.classKey === 'rogue' && !cantrips.includes('mage-hand')) cantrips.push('mage-hand')
   const nextCantrips = [...cantrips, ...pick(available.filter((spell) => spell.level === 0 && !cantrips.includes(spell.id)).map((spell) => spell.id), rules.cantrips - cantrips.length)]
 
   // Тайный арканум колдуна (6-й круг) — не известное заклинание.
@@ -196,7 +197,18 @@ function spellsCommand(player: Player, rulesetId: string, random: Random): Rando
   const pickLeveled = (pool: string[], count: number) => shuffled(pool, random)
     .sort((left, right) => Number(rank(left) === 2) - Number(rank(right) === 2) || levelOf(right) - levelOf(left) || rank(left) - rank(right))
     .slice(0, Math.max(0, count))
-  const nextLeveled = [...keptLeveled, ...pickLeveled(leveledPool.filter((id) => !keptLeveled.includes(id)), knownTarget - keptLeveled.length)]
+  const inSchool = (id: string) => !rules.schools || rules.schools.includes(byId.get(id)?.school ?? '')
+  let free = (rules.unrestricted ?? 0) - keptLeveled.filter((id) => !inSchool(id)).length
+  const ordered = pickLeveled(leveledPool.filter((id) => !keptLeveled.includes(id)), leveledPool.length)
+  const nextLeveled = [...keptLeveled]
+  for (const id of ordered) {
+    if (nextLeveled.length >= knownTarget) break
+    if (!inSchool(id)) {
+      if (free <= 0) continue
+      free -= 1
+    }
+    nextLeveled.push(id)
+  }
   const nextKnown = [...nextCantrips, ...nextLeveled]
 
   const preparePool = rules.mode === 'prepared' ? leveledPool : rules.mode === 'spellbook' ? nextLeveled : []

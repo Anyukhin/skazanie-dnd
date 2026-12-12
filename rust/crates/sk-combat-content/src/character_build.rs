@@ -537,7 +537,16 @@ pub fn validate_character_build_command(command: &Value, state: &Value, context:
     if !same_ids(&known, &canonical_known) || !same_ids(&prepared, &canonical_prepared) {
         return Err(CharacterBuildValidationError::new("Выбор содержит недоступное заклинание или превышает лимит класса и уровня", "SPELL_SELECTION_NOT_ALLOWED"));
     }
+    if let Some(reason) = crate::combat_spells::third_caster_choice_error(actor_value, &known) {
+        return Err(CharacterBuildValidationError::new(reason, "SPELL_SELECTION_NOT_ALLOWED"));
+    }
     let mut safe = command.as_object().cloned().unwrap_or_default();
+    safe.shift_remove("subclass_spell_swap_level");
+    if rules.is_some_and(|rules| matches!(rules.class_key, "fighter" | "rogue"))
+        && array(actor_value.get("knownSpellIds")).iter().any(|old| !known.iter().any(|id| old.as_str() == Some(id.as_str())))
+    {
+        safe.insert("subclass_spell_swap_level".into(), actor_value["level"].clone());
+    }
     safe.insert("actor_id".into(), Value::from(actor_id.clone()));
     safe.insert("target_id".into(), Value::from(actor_id.clone()));
     safe.insert("target_ids".into(), json!([actor_id]));
@@ -572,7 +581,7 @@ pub fn character_build_event(command: &Value) -> Option<Value> {
         return None;
     }
     let mut payload = Map::new();
-    for key in ["known_spell_ids", "prepared_spell_ids"] {
+    for key in ["known_spell_ids", "prepared_spell_ids", "subclass_spell_swap_level"] {
         if let Some(value) = field(key) {
             payload.insert(key.into(), value.clone());
         }

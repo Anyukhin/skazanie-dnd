@@ -198,7 +198,7 @@ export function CharacterEditor({ player, rulesetId, phbCatalog, targetLevel = p
   const classOption = DND_CLASS_OPTIONS.find((entry) => entry.key === classKey)
   const subclasses = subclassOptionsFor(draft)
   const subclassUnlocked = Boolean(classOption && draft.level >= classOption.subclassLevel)
-  const spellRules = spellSelectionRules(draft)
+  const spellRules = spellSelectionRules(draft, rulesetId)
   const spellbookMaximum = spellRules?.spellbookMinimum ?? 0
   const classSkillRules = classSkillRulesFor(draft)
   const selectedClassSkills = draft.classSkillProficiencies ?? []
@@ -265,7 +265,12 @@ export function CharacterEditor({ player, rulesetId, phbCatalog, targetLevel = p
   const abilityScoreChoicesValid = stagedAbilityScoreLevel == null || (improvementMode === 'feat' ? featResult?.ok === true : [1, 2].includes(abilityScoreChoice.length))
   const abilityScoreChoiceSaved = stagedAbilityScoreLevel == null
     || JSON.stringify(player.abilityScoreIncreases?.[String(stagedAbilityScoreLevel)] ?? []) === JSON.stringify(abilityScoreChoice)
-  const stagedSpellsComplete = !stagedSetup || !spellRules || (knownCantrips === spellRules.cantrips
+  const subclassSpellHint = spellRules?.schools && classKey === 'rogue' && !knownSpellIds.includes('mage-hand')
+    ? 'Изучите обязательный заговор «Волшебная рука».'
+    : spellRules?.schools && developmentSpells.filter((spell) => spell.level > 0 && knownSpellIds.includes(spell.id)
+      && !spellRules.schools?.includes(spell.school ?? '')).length > (spellRules.unrestricted ?? 0)
+      ? `Школы подкласса — ${spellRules.schools.join(' и ')}. Можно выбрать заклинаний других школ — ${spellRules.unrestricted}.` : ''
+  const stagedSpellsComplete = (!stagedSetup && !spellRules?.schools) || !spellRules || (!subclassSpellHint && knownCantrips === spellRules.cantrips
     && (spellRules.mode !== 'known' || knownLeveled === spellRules.spellsKnown)
     && (spellRules.mode !== 'spellbook' || knownLeveled >= spellRules.spellbookMinimum)
     && preparedLeveled <= spellRules.preparedLimit)
@@ -282,7 +287,7 @@ export function CharacterEditor({ player, rulesetId, phbCatalog, targetLevel = p
     : !skillsValid ? 'Завершите выбор классовых навыков.'
       : !featureChoicesValid ? 'Завершите выбор классовых умений.'
         : !abilityScoreChoicesValid ? 'Выберите улучшение характеристик этого уровня.'
-          : !stagedSpellsComplete ? 'Выберите все обязательные заговоры и заклинания этого уровня.'
+          : !stagedSpellsComplete ? subclassSpellHint || 'Выберите все обязательные заговоры и заклинания этого уровня.'
             : 'Исправьте превышенные лимиты заклинаний.'
   const developmentStages = useMemo<CharacterDevelopmentStageEntry[]>(() => [
     { id: 'class', title: 'Класс', description: classOption?.label ?? 'Текущий класс' },

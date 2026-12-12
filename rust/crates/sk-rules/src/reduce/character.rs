@@ -91,6 +91,9 @@ pub(super) fn spell_selections_updated(state: &mut Value, event: &Event) -> Redu
         if let Some(map) = actor.as_object_mut() {
             map.insert("knownSpellIds".into(), known.clone());
             map.insert("preparedSpellIds".into(), prepared.clone());
+            if let Some(level) = payload.get("subclass_spell_swap_level") {
+                map.insert("subclassSpellSwapLevel".into(), level.clone());
+            }
         }
     });
     let key = target_key(event);
