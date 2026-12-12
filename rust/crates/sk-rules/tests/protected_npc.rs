@@ -121,7 +121,11 @@ fn resolve_vote(open: &Value, option: &str) -> Value {
 
 #[test]
 fn proposing_an_attack_spends_nothing_even_for_a_single_player() {
-    let state = stormberg(&[ARES, IVARA]);
+    let mut state = stormberg(&[ARES, IVARA]);
+    state["world_offices"] = json!({ "schema_version": 1, "offices": [{
+        "id": "office:astohan-crown", "title": "Корона Валедора", "holder_npc_id": ARES,
+        "status": "held", "defender_npc_ids": [IVARA], "visibility": "party",
+    }] });
     let strike = json!({ "command_type": "MakeAttack", "command_id": "strike-ares", "actor_id": "hero", "target_id": ARES, "weapon_id": "unarmed" });
     for action in [attack_king(), strike] {
         let events = resolve(&action, &state, hero()).expect("предложение нападения");
@@ -155,6 +159,7 @@ fn proposing_an_attack_spends_nothing_even_for_a_single_player() {
         }
         assert!(events_of(&started, "DamageApplied").is_empty());
         let battle = replay_events(&accepted, &started).expect("бой");
+        assert_eq!(battle["mechanics"]["encounter"]["enemy_ids"], json!([ARES]));
         assert!(battle["agentInteraction"].is_null() && battle["mechanics"]["combat"]["active"] == true);
         assert!(crown_independent(&battle) && crown_conflict(&battle) && !ares_dead(&battle));
         assert!(battle["worldMemory"]["quests"].as_array().unwrap().iter().any(|q| q["id"] == INDEPENDENT_QUEST_ID && q["status"] == "active"));

@@ -156,6 +156,9 @@ pub fn assemble_encounter_with_dice(state: &Value, command: &Value, dice: Option
         .into_iter()
         .filter(|id| {
             *id != authored_npc_id
+                // Подтверждение относится к одной цели. Ивара и Орен остаются
+                // под защитой сюжета и не превращаются в боевые копии.
+                && !sk_scenario::protected_npcs::protected_from_incidental_harm(state, id)
                 && present.iter().any(|candidate| candidate.get("id").and_then(Value::as_str) == Some(id.as_str()))
                 && mechanics_of(id).is_none_or(|mechanics| !MechanicsSupport::is(mechanics.get("status"), MechanicsSupport::RulingOnly))
                 && mechanics_of(id).is_some()

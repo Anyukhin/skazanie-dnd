@@ -77,6 +77,19 @@ test('Отказ от службы открывает самостоятельн
   assert.deepEqual(replay.state.worldMemory.quests, before.state.worldMemory.quests)
   assert.equal(replay.state.scene.objective, before.state.scene.objective)
   assert.equal((await room()).scene.objective, informed.scene.objective)
+
+  // Переводим отряд между настоящими карточками мест. Возвращение не
+  // выдаёт снова поручение короля. На транзитной остановке важен маршрут.
+  let state = replay.state
+  for (const [index, destination] of ['astohan-ash-watch', 'astohan-stormberg'].entries()) {
+    const { sceneArgs } = await planScene({ state, decision: `Идём в ${destination}`, destinationLocationId: destination })
+    const result = await resolveCommands([{ command_type: 'AdvanceScene', command_id: `independent-trip-${index}`, scene_args: sceneArgs }], state, { fixed: 10, context: { isAdmin: true } })
+    state = await normalizeCampaignState(result.state)
+    assert.equal(state.scene.location_id, destination)
+    assert.equal(current(state).status, 'active')
+  }
+  assert.equal(state.scene.objective, informed.scene.objective)
+  assert.equal(state.adventure.currentHook, informed.scene.objective)
 })
 
 test('Даже один игрок подтверждает вражду отдельно. Бой и его последствия воспроизводятся', { timeout: runnerTimeout(300_000) }, async (t) => {
@@ -106,7 +119,7 @@ test('Даже один игрок подтверждает вражду отд�
   await vote(card, 'accept', 'accept')
   const inCombat = await room()
   assert.equal(inCombat.mechanics.combat.active, true)
-  assert.equal(inCombat.enemies[0]?.id, ARES)
+  assert.deepEqual(inCombat.enemies.map((npc) => npc.id), [ARES], 'Ивара и Орен остаются мирными лицами')
   const journal = await readJournal(server, code)
   assert.equal(ofType(journal.events, 'DamageApplied').length, 0, 'голосование само не наносит урон')
   assert.equal(ofType(journal.events, 'CombatStarted').length, 1)
