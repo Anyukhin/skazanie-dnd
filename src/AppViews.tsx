@@ -1392,12 +1392,13 @@ export function ToggleRow({ icon, title, description, value, onChange }: { icon:
   return <button className="setting-row" onClick={onChange} aria-pressed={value}><span className="setting-icon">{icon}</span><span><b>{title}</b><small>{description}</small></span><i className={value ? 'on' : ''}><u /></i></button>
 }
 
-export function SettingsView({ health, campaignAi, currentRulesetId, campaignAiBusy, campaignAiError, uiScale, autoAttackRoll, scenicBackdrop, boardLighting, combatAnimations, atmosphereSettings, audioPlaceLabel, onAudioSettingsChange, onPreviewMusic, onPreviewEffects, notificationPermission, voiceMode, voiceSupported, actionHintsEnabled, onCampaignAiChange, onCampaignRulesetChange, onCampaignHouseRuleChange, onUiScaleChange, onAutoAttackRollChange, onScenicBackdropChange, onBoardLightingChange, onCombatAnimationsChange, onRequestNotifications, onVoiceModeChange, onActionHintsEnabledChange }: {
+export function SettingsView({ textControls, health, campaignAi, currentRulesetId, campaignAiBusy, campaignAiError, uiScale, autoAttackRoll, scenicBackdrop, boardLighting, combatAnimations, atmosphereSettings, audioPlaceLabel, onAudioSettingsChange, onPreviewMusic, onPreviewEffects, notificationPermission, voiceMode, voiceSupported, actionHintsEnabled, onCampaignAiChange, onCampaignRulesetChange, onCampaignHouseRuleChange, onUiScaleChange, onAutoAttackRollChange, onScenicBackdropChange, onBoardLightingChange, onCombatAnimationsChange, onRequestNotifications, onVoiceModeChange, onActionHintsEnabledChange }: {
   health: AiHealth | null
   campaignAi: CampaignAiSettingsResponse | null
   currentRulesetId?: string | null
   campaignAiBusy: boolean
   campaignAiError: string
+  textControls: React.ReactNode
   uiScale: number
   autoAttackRoll: boolean
   scenicBackdrop: boolean
@@ -1550,6 +1551,7 @@ export function SettingsView({ health, campaignAi, currentRulesetId, campaignAiB
           </details>
         </div>
         <div className="settings-card settings-preferences-card"><div className="settings-card-title"><SlidersHorizontal size={20} /><span><b>Предпочтения игрока</b><small>Только на этом устройстве</small></span></div>
+          {textControls}
           <label className="ui-scale-setting">
             <span><b>Масштаб интерфейса</b><small>Текст, иконки и основные панели адаптируются вместе</small></span>
             <div className="ui-scale-value">
