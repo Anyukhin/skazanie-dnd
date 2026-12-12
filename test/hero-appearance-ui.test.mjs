@@ -6,10 +6,34 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { compileClientModules } from './kit/client-ts.mjs'
 import { mergeCreationDraft, readCreationDraft, restoredStepId, writeCreationDraft } from '../src/character-creation-draft.mjs'
 
-const { modules: [{ appearanceChoices, validAppearance, randomAppearance }, { AppearanceMiniature }] } =
-  await compileClientModules(['src/character-creation/appearance.ts', 'src/character-creation/AppearanceMiniature.tsx'], { args: ['--resolveJsonModule'] })
+const { modules: [{ appearanceChoices, validAppearance, randomAppearance }, { AppearanceMiniature }, { StyleOptions }] } =
+  await compileClientModules(['src/character-creation/appearance.ts', 'src/character-creation/AppearanceMiniature.tsx',
+    'src/character-creation/StyleOptions.tsx'], { args: ['--resolveJsonModule'] })
 const data = (name) => JSON.parse(readFileSync(new URL(`../data/${name}.json`, import.meta.url), 'utf8'))
-const { heights } = data('hero-appearance-v1')
+const { heights, options } = data('hero-appearance-v1')
+
+test('до загрузки 3D-снимков все причёски и бороды можно выбрать по имени, текущий выбор отмечен', () => {
+  const speciesId = 'dwarf-hill'
+  for (const { look } of appearanceChoices(speciesId).presets) {
+    const markup = renderToStaticMarkup(createElement(StyleOptions, { speciesId, classId: 'barbarian', value: look }))
+    assert.doesNotMatch(markup, /<(?:canvas|select|img|svg)\b/u)
+    const labels = [...markup.matchAll(/<label\b[^>]*>(.*?)<\/label>/gu)].map(match => match[1])
+    for (const key of ['hair', 'beard']) {
+      const row = labels.filter(label => label.includes('name="' + key + '"'))
+      assert.equal(row.length, options[key].length)
+      const names = new Set()
+      for (const id of options[key]) {
+        const label = row.find(item => item.includes('value="' + id + '"'))
+        assert.ok(label, id)
+        const name = label.match(/<input\b[^>]*type="radio"[^>]*aria-label="([^"]+)"/u)?.[1]
+        assert.ok(name && label.includes('>' + name + '</span>'), id)
+        assert.equal(label.includes('checked=""'), look[key] === id)
+        names.add(name)
+      }
+      assert.equal(names.size, row.length)
+    }
+  }
+})
 
 test('обе редакции — три разных именных портрета для каждого вида и подрасы', () => {
   const species = ['character-creation-dnd-5e-2014', 'character-creation-policy-v1']

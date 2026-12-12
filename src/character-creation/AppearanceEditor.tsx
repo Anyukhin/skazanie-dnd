@@ -4,13 +4,12 @@ import catalog from '../../data/hero-appearance-v1.json'
 import type { HeroAppearanceV1 as Look } from '../types'
 import { HeroPreview } from './HeroPreview'
 import { AppearanceMiniature } from './AppearanceMiniature'
+import { StyleOptions } from './StyleOptions'
 import { randomAppearance, type AppearanceChoices } from './appearance'
 
 const shapes = {
   face: { oval: 'Овальное', angular: 'Угловатое', broad: 'Широкое', round: 'Круглое' },
   build: { slim: 'Стройное', balanced: 'Среднее', sturdy: 'Крепкое' },
-  hair: { bald: 'Без волос', short: 'Короткая', swept: 'Зачёс', long: 'Длинная', braid: 'Коса', crest: 'Гребень' },
-  beard: { none: 'Нет', short: 'Короткая', long: 'Длинная', braided: 'Плетёная', moustache: 'Усы' },
 }
 const colors = {
   skinTone: { porcelain: 'Фарфор', sand: 'Песок', honey: 'Мёд', bronze: 'Бронза', umber: 'Умбра', ebony: 'Эбен',
@@ -64,24 +63,20 @@ export function AppearanceEditor({ choices, value, onChange, speciesName, previe
   const { range, presets } = choices
   const active = presets.find(({ look }) => (Object.keys(look) as Array<keyof Look>).every((key) => look[key] === value[key]))
   const change = <K extends keyof Look>(key: K, id: Look[K]) => {
-    if (key === 'heightCm' || key === 'build') setPortrait(false)
+    if (key === 'heightCm' || key === 'build' || key === 'face') setPortrait(key === 'face')
     onChange({ ...value, [key]: id })
   }
   const shape = (key: 'face' | 'build', title: string) => <div className="look-shape" role="group" aria-label={title}>
     <span>{title}</span>
-    <div className={key === 'build' ? 'look-build-scale' : 'look-segments'}>
+    <div className={key === 'build' ? 'look-scale look-build-scale' : 'look-scale look-face-scale'}>
       {Object.entries(shapes[key]).map(([id, label]) => <label key={id}>
         <input type="radio" name={key} value={id} checked={value[key] === id}
+          onClick={value[key] === id ? () => setPortrait(key === 'face') : undefined}
           onChange={() => change(key, id as Look[typeof key])} />
         {label}
       </label>)}
     </div>
   </div>
-  const style = (key: 'hair' | 'beard', title: string) => <label>{title}
-    <select value={value[key]} onChange={(event) => change(key, event.target.value as Look[typeof key])}>
-      {Object.entries(shapes[key]).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-    </select>
-  </label>
   const palette = (key: keyof typeof colors, title: string) => {
     const labels: Record<string, string> = colors[key]
     return <div className="look-palette" role="group" aria-label={title}>
@@ -125,7 +120,8 @@ export function AppearanceEditor({ choices, value, onChange, speciesName, previe
         <Height range={range} value={value.heightCm} onChange={(n) => { if (n !== value.heightCm) change('heightCm', n) }} />
         {shape('build', 'Телосложение')}
         {shape('face', 'Форма лица')}
-        <div className="look-styles">{style('hair', 'Причёска')}{style('beard', 'Борода')}</div>
+        <StyleOptions classId={preview.classId} speciesId={preview.speciesId} value={value}
+          onChange={onChange} onPreview={() => setPortrait(true)} />
       </div>
       <div className="look-group">
         {palette('skinTone', 'Кожа')}

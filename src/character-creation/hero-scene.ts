@@ -8,6 +8,7 @@ import { createActorModel, type ActorModel, type ActorModelInput } from '../acto
 import { ASTOHAN_HERO_FIGURES, astohanHeroClass } from '../astohan-hero-figures'
 import type { HeroAppearanceV1, PublicLoadout } from '../types'
 import { equipmentParts } from './equipment-parts'
+import { mountStyles, styleBase, styleBounds } from './style-model'
 
 export function previewInput(classId: string, species: string, equipmentIds: string[], customization?: HeroAppearanceV1): ActorModelInput {
   const archetype = astohanHeroClass({ kind: 'hero', archetype: classId }) ?? 'fighter'
@@ -60,7 +61,11 @@ function measure(model: ActorModel, species?: string) {
 }
 
 export function showHero(canvas: HTMLCanvasElement, signal: AbortSignal, snapshotSize?: number) {
-  const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true })
+  // При отключённом WebGL включаем запасной вид до запуска Three, который
+  // иначе пишет ошибку в консоль. Повторный getContext вернёт этот контекст.
+  const options = { alpha: true, antialias: true }
+  if (!canvas.getContext('webgl2', options)) throw new Error('WebGL недоступен')
+  const renderer = new WebGLRenderer({ canvas, ...options })
   if (snapshotSize) renderer.setSize(snapshotSize, snapshotSize, false)
   else renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
   renderer.shadowMap.enabled = true
@@ -98,6 +103,7 @@ export function showHero(canvas: HTMLCanvasElement, signal: AbortSignal, snapsho
   scene.add(figure, floor, stone, band)
 
   let model: ActorModel | undefined, bounds: ReturnType<typeof measure> | undefined
+  let styles: { key: string; select: ReturnType<typeof mountStyles> } | undefined
   let height = 175, maximum = 175, portrait = false
   const center = new Vector3()
   function render() {
@@ -142,6 +148,47 @@ export function showHero(canvas: HTMLCanvasElement, signal: AbortSignal, snapsho
     camera.updateProjectionMatrix()
     renderer.render(scene, camera)
   }
+  async function renderStyle(input: ActorModelInput, feature: 'hair' | 'beard', request: AbortSignal) {
+    const appearance = input.appearance
+    const look = appearance?.customization
+    if (!appearance || !look) throw new Error('Не задан облик')
+    const customization = styleBase(look)
+    const key = JSON.stringify([input.archetype, input.species, { ...customization, heightCm: undefined }])
+    if (styles?.key !== key) {
+      const next = await createActorModel({ ...input, appearance: { ...appearance, customization } }, { signal: request, height: 1.3 })
+      try {
+        await next.equipmentReady
+        request.throwIfAborted()
+        if (next.source !== 'glb') throw new Error('Нет модели для примерки')
+        next.setPose('idle', .12)
+        next.update(.001)
+        styles = { key, select: mountStyles(next) }
+      } catch (error) {
+        next.dispose()
+        throw error
+      }
+      model?.removeFromParent()
+      model?.dispose()
+      model = next
+      figure.add(next)
+    }
+    styles.select(look)
+    figure.rotation.y = (feature === 'hair' ? 39 : 15) * Math.PI / 180
+    const box = styleBounds(figure, feature)
+    box.getCenter(center)
+    const size = box.getSize(new Vector3())
+    const half = Math.max(size.x, size.y) * .56
+    camera.position.copy(center)
+    camera.position.z += 4
+    camera.lookAt(center)
+    camera.top = camera.right = half
+    camera.bottom = camera.left = -half
+    camera.updateProjectionMatrix()
+    // У образцов нет подставки в кадре. Экономим отдельный проход для теней.
+    renderer.shadowMap.enabled = false
+    renderer.render(scene, camera)
+    if (!renderer.getContext().isContextLost()) return canvas.toDataURL()
+  }
   const resize = snapshotSize ? null : new ResizeObserver(() => {
     if (!canvas.clientWidth || !canvas.clientHeight || signal.aborted) return
     renderer.setSize(canvas.clientWidth, canvas.clientHeight, false)
@@ -160,7 +207,8 @@ export function showHero(canvas: HTMLCanvasElement, signal: AbortSignal, snapsho
     if (snapshotSize) renderer.forceContextLoss()
   }, { once: true })
   return {
-    async select(input: ActorModelInput, request: AbortSignal) {
+    async select(input: ActorModelInput, request: AbortSignal, feature?: 'hair' | 'beard') {
+      if (snapshotSize && feature) return renderStyle(input, feature, request)
       // Какое бы значение ни стояло на ползунке, GLB всегда одной высоты.
       // На доске рост задаёт actorFigureHeight, здесь — только scale в render.
       const next = await createActorModel(input, { signal: request, height: 1.3 })

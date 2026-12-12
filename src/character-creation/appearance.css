@@ -64,7 +64,7 @@
   container: look / inline-size;
 }
 .look-controls > * { flex: none }
-.look-heading, .look-styles, .look-styles label, .look-ruler, .look-centimeters {
+.look-heading, .look-ruler, .look-centimeters {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -134,22 +134,24 @@
   font: 700 22px var(--f-serif);
   font-variant-numeric: lining-nums;
 }
-.look-build-scale {
+.look-build-scale { --stops: 3 }
+.look-face-scale { --stops: 4 }
+.look-scale {
   position: relative;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(var(--stops), minmax(0, 1fr));
   color: #cbb99f;
   font: 500 15px/18px var(--f-ui);
 }
-.look-build-scale::before {
+.look-scale::before {
   content: '';
   position: absolute;
-  inset: 12px calc(100% / 6) auto;
+  inset: 12px calc(50% / var(--stops)) auto;
   height: 2px;
   background: #947144;
   box-shadow: 0 1px #090706;
 }
-.look-build-scale label {
+.look-scale label {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -160,7 +162,7 @@
   padding-top: 5px;
   cursor: pointer;
 }
-.look-build-scale label::before {
+.look-scale label::before {
   content: '';
   width: 12px;
   height: 12px;
@@ -169,23 +171,23 @@
   background: #281c13;
   box-shadow: 0 0 0 3px var(--cw-raised);
 }
-.look-build-scale label:hover { color: var(--cw-heading) }
-.look-build-scale label:has(:checked) { color: #ffda8b; font-weight: 700 }
-.look-build-scale label:has(:checked)::before {
+.look-scale label:hover { color: var(--cw-heading) }
+.look-scale label:has(:checked) { color: #ffda8b; font-weight: 700 }
+.look-scale label:has(:checked)::before {
   rotate: 45deg;
   border-radius: 1px;
   border-color: #f8cc77;
   background: #fcd081;
   box-shadow: 0 0 0 2px #21170d, 0 0 0 3px #f0bf68, 0 0 13px #ecab4677;
 }
-.look-camera, .look-segments {
+.look-camera {
   display: flex;
   border: 1px solid var(--cw-rule-mid);
   border-radius: 3px;
   background: var(--cw-sunken);
   color: var(--cw-secondary);
 }
-.look-camera button, .look-segments label {
+.look-camera button {
   display: flex;
   gap: 6px;
   align-items: center;
@@ -197,20 +199,60 @@
   border: 0;
   cursor: pointer;
 }
-.look-segments label { flex: 1; padding: 0 6px; position: relative }
-.look-camera button:hover, .look-segments label:hover { color: var(--cw-link) }
-.look-camera button[aria-pressed=true], .look-segments label:has(:checked) {
+.look-camera button:hover { color: var(--cw-link) }
+.look-camera button[aria-pressed=true] {
   color: var(--cw-link);
   background: var(--cw-track);
   box-shadow: 0 0 0 1px var(--cw-accent-text);
 }
 .look-editor input[type=radio] { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer }
 .look-editor label:has(input[type=radio]:focus-visible) { outline: 2px solid var(--cw-link); outline-offset: 3px }
-.look-styles { gap: clamp(16px, 2vw, 42px) }
-.look-styles label { min-width: 0; flex: 1 }
-.look-styles label:first-child { display: grid; grid-template-columns: var(--look-label) minmax(0, 1fr); gap: 0; flex: 1.25 }
-.look-styles select { padding: 4px 8px }
+.look-style { display: grid; gap: 5px }
+.look-style > div { display: flex; gap: clamp(6px, 1.35cqw, 12px) }
+.look-style label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  flex: 1;
+  min-height: 72px;
+  height: clamp(72px, 15.5cqw, 120px);
+  cursor: pointer;
+  border: 1px solid var(--cw-rule-mid);
+  border-radius: 3px;
+  background: radial-gradient(ellipse at 50% 42%, #a67d54, #513722 64%, #251b13);
+  font-size: 14px;
+  text-align: center;
+}
+.look-style label > span { pointer-events: none }
+.look-style .style-preview { position: absolute; inset: 1px }
+.look-style .style-preview img { width: 100%; height: 100%; object-fit: contain; display: block }
+.look-style .style-preview[data-state=ready] + span { display: none }
+.look-style .style-preview:not([data-state=ready]) + span {
+  position: relative;
+  color: var(--cw-heading);
+  text-shadow: 0 1px 3px #20130c;
+}
+.look-style .style-preview:not([data-state=ready]) { background: #23170ec9 }
+.look-style label:hover { border-color: var(--cw-link) }
+.look-style label:has(:checked) {
+  border-color: var(--cw-accent-text);
+  box-shadow: inset 0 0 0 1px var(--cw-accent-text);
+  background: radial-gradient(ellipse at 50% 44%, #deb065, #815129 65%, #503112);
+}
+.look-style label:has(:checked)::after {
+  content: '';
+  position: absolute;
+  bottom: -4px;
+  width: 9px;
+  height: 9px;
+  rotate: 45deg;
+  background: #ffda8b;
+  border: 1px solid #67451c;
+  pointer-events: none;
+}
 .look-palette small { display: block; color: var(--cw-muted); font-size: 13px }
+.look-style small { color: var(--cw-link); margin-left: 10px; font-size: 14px }
 .look-palette > div { display: flex; flex-wrap: wrap }
 .look-palette label {
   position: relative;
@@ -268,8 +310,6 @@
   .look-presets button { gap: 4px; padding: 7px 4px }
   .look-presets button > svg:first-child { width: 39% }
   .look-presets span { font-size: 14px; overflow-wrap: anywhere }
-  .look-segments label { padding: 0 3px }
-  .look-styles select { padding: 4px; font-size: 14px }
   .look-palette i { width: 72% }
 }
 @container look (max-width: 477px) {
@@ -285,8 +325,9 @@
   .look-centimeters { margin: 0; gap: 4px }
   .look-centimeters input[type=number] { width: 62px; font-size: 18px }
   .look-shape, .look-palette { grid-template-columns: minmax(0, 1fr); gap: 5px }
-  .look-styles label, .look-styles label:first-child { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; flex: 1 }
   .look-palette small { display: inline; margin-left: 10px }
+  .look-style > div { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 9px }
+  .look-style label { height: min(29cqw, 112px) }
   .look-palette label { width: 12.5% }
   .look-palette:first-child label { width: 16.66% }
   .look-palette i { width: min(73%, 34px) }
@@ -309,7 +350,14 @@
   .hw-footer .look-navigation .hw-btn { padding-inline: 17px; font-size: 15px }
   .look-heading .hw-btn svg { display: none }
   .look-controls { padding-inline: 9px }
-  .look-segments { font-size: 13px }
+  .look-face-scale { font-size: 13px }
+}
+@media (min-width: 911px) {
+  .look-controls {
+    --look-space: clamp(9px, 2.5vh - 10px, 17px);
+    --look-row: clamp(6px, 1.5vh - 6px, 10px);
+  }
+  .look-presets button > svg:first-child { max-height: clamp(46px, 13vh - 55px, 88px) }
 }
 @media (max-height: 520px) {
   .hw-main:has(> .look-editor) { overflow: auto }
