@@ -497,6 +497,16 @@ test('новые spell conditions получают русскую подпись
     assert.match(condition.label, /[А-Яа-яЁё]/u)
     assert.doesNotMatch(condition.explanation, /только маркер/u)
   }
+  for (const [id, label] of [
+    ['compelled', 'Принуждение'], ['compulsion-direction', 'Направление задано Принуждением'],
+    ['confused', 'Смятение'], ['confusion-turn', 'Ход определён Смятением'], ['staggering-smite', 'Оглушающая кара'],
+    ['eyebite-sickened', 'Слабость от Разящего ока'], ['bestow-curse:dex', 'Проклятие Ловкости'],
+    ['bestow-curse:waste-action', 'Проклятие потери действия'], ['magical-sleep', 'Магический сон'],
+  ]) {
+    const condition = tacticalUi.conditionPresentation({ id })
+    assert.equal(condition.label, label)
+    assert.equal(condition.status, 'partial')
+  }
 })
 
 test('смазанный клинок читается в обеих формах: и чужой без ключа, и свой с ключом', () => {

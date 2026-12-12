@@ -1674,6 +1674,24 @@ fn next_weapon_hit(r: &mut Resolve<'_>, state: &Value, hit: &NextWeaponHit<'_>) 
             r.events.push(event_from(&conditions_command, "ConditionAdded", Some(Value::Object(body)), Some(&targets(target_value))));
         };
         match spell_key.as_str() {
+            "staggering-smite" if game::uses_2014(state) => {
+                // Удар погасил концентрацию. Помеха переживает её до конца хода цели.
+                let stagger = json!({
+                    "condition": "staggering-smite", "duration": "until-own-turn-end",
+                    "source_actor": actor_value, "spell_id": spell_id, "effect_id": format!("{}:stagger", js::s(Some(&effect_id)))
+                });
+                r.events.push(event_from(&conditions_command, "ConditionAdded", Some(stagger), Some(&targets(target_value))));
+            }
+            "banishing-smite" if game::uses_2014(state) => {
+                // Порог проверяется после обычного урона и добавки заклинания.
+                // Срок изгнания отсчитывается от сотворения, а не от попадания.
+                let hp = game::find_actor(&hit_effect_state, target_id).map_or(0, game::actor_hp);
+                if hp <= 50 && target.is_some_and(|before| game::actor_hp(before) > hp) {
+                    let timing = ["timing_version", "started_at_seconds", "expires_at_seconds", "expiry_policy"]
+                        .into_iter().filter_map(|key| condition.get(key).map(|value| (key, value.clone()))).collect();
+                    add_linked(r, json!("banished"), timing);
+                }
+            }
             "searing-smite" => add_linked(r, json!("searing-smite-flames"), vec![("start_turn_save", json!("con")), ("recurring_damage", json!("1d6")), ("recurring_damage_type", json!("fire"))]),
             "wrathful-smite" => {
                 add_linked(r, json!("wrathful-smite-frightened"), vec![("escape_check_ability", json!("wis"))]);

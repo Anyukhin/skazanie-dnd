@@ -624,7 +624,6 @@ fn condition_name(condition: &Value) -> String {
 /// Герой (или призыв отряда), из чьей досягаемости уходит враг (19043–19062).
 fn opportunity_reactor(state: &Value, mover: Option<&Value>, from: &Value, route: &Route) -> Result<Option<String>, Interrupt> {
     let order = initiative_order(state);
-    let economy = sk_core::game::combat(state).get("action_economy");
     let mut candidates: Vec<&Value> = state.get("players").and_then(Value::as_array).map(|players| players.iter().collect()).unwrap_or_default();
     if let Some(Value::Array(actors)) = state.get("actors") {
         candidates.extend(actors.iter().filter(|candidate| sk_combat_content::combat_spells::is_party_summon(Some(candidate))));
@@ -633,7 +632,7 @@ fn opportunity_reactor(state: &Value, mover: Option<&Value>, from: &Value, route
     let mut eligible: Vec<String> = Vec::new();
     for candidate in candidates {
         let id = sk_core::game::actor_id(candidate);
-        if !sk_core::game::is_living_actor(candidate) || at(at(economy, &id), "reaction") == Some(&Value::Bool(false)) {
+        if !sk_core::game::is_living_actor(candidate) || !crate::reactions::reaction_available(state, &id) {
             continue;
         }
         let conditions = condition_ids_for(state, &id);
@@ -661,7 +660,6 @@ fn opportunity_reactor(state: &Value, mover: Option<&Value>, from: &Value, route
 fn readied_reactor(state: &Value, mover_id: &str, from: &Value, destination: Option<&Value>) -> Option<(String, Value)> {
     let order = initiative_order(state);
     let mover_enemy = sk_core::game::is_enemy_actor(state, mover_id);
-    let economy = sk_core::game::combat(state).get("action_economy");
     let blocking = opportunity_blocking_conditions();
     let readied = match sk_core::game::combat(state).get("readied") {
         Some(Value::Object(map)) => js::entries(map).into_iter().map(|(key, value)| (key.clone(), value.clone())).collect::<Vec<_>>(),
@@ -678,7 +676,7 @@ fn readied_reactor(state: &Value, mover_id: &str, from: &Value, destination: Opt
             || ready_id == mover_id
             || sk_core::game::is_enemy_actor(state, &ready_id) == mover_enemy
             || !living(sk_core::game::find_actor(state, &ready_id))
-            || at(at(economy, &ready_id), "reaction") == Some(&Value::Bool(false))
+            || !crate::reactions::reaction_available(state, &ready_id)
         {
             continue;
         }

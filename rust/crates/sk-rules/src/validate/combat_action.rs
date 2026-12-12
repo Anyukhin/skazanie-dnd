@@ -218,7 +218,8 @@ pub fn check_combat_action(v: &mut Validation<'_>) -> Step {
                 Some(spell) => Some(reaction_spell_action(spell, reaction_option.as_ref())),
                 None => sk_combat_content::combat_actions::combat_action_for(actor, action_id_value.as_ref())
                     .or_else(|| enervation_continuation_action_for(state, v.command.get("actor_id"), action_id_value.as_ref()))
-                    .or_else(|| crate::spells::vitality::action_for(state, v.command.get("actor_id"), action_id_value.as_ref())),
+                    .or_else(|| crate::spells::vitality::action_for(state, v.command.get("actor_id"), action_id_value.as_ref()))
+                    .or_else(|| crate::spells::compulsion::action_for(state, v.command.get("actor_id"), action_id_value.as_ref())),
             },
         },
     };
@@ -347,6 +348,12 @@ pub fn check_combat_action(v: &mut Validation<'_>) -> Step {
         let pool = resource_pool(state, &actor_id, &js::string(chosen.get("resource")), 0);
         if pool.current < js::safe_int(chosen.get("cost"), 1).max(1) {
             return Err(rule("Недостаточно классового ресурса", "INSUFFICIENT_RESOURCE"));
+        }
+    }
+    if effect_kind.as_deref() == Some("compulsion-direction") {
+        let target = js::s(v.command.get("target_id"));
+        if (!target.is_empty() && target != actor_id) || v.command["target_ids"].as_array().is_some_and(|targets| targets.iter().any(|entry| entry.as_str() != Some(actor_id.as_str()))) {
+            return Err(rule("Направление Принуждения задаётся всем поражённым целям", "INVALID_COMBAT_ACTION_TARGET"));
         }
     }
     if action.get("target").and_then(Value::as_str) != Some("self") {

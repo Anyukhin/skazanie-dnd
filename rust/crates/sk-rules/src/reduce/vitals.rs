@@ -109,7 +109,18 @@ pub fn damage_applied(state: &mut Value, event: &Event) {
         mechanics_map_remove(state, "resting", &target);
     }
     if safe_int(payload.get("raw_amount"), 0) > 0 && has_condition(state, &target, "magical-sleep") {
-        conditions_mut(state, &target).retain(|condition| !matches!(condition_id(condition).as_str(), "magical-sleep" | "unconscious"));
+        if safe_int(payload.get("sleep_wake_version"), 0) != 2 {
+            // Старый журнал будил по объявленному урону, включая полный иммунитет.
+            conditions_mut(state, &target).retain(|condition| !matches!(condition_id(condition).as_str(), "magical-sleep" | "unconscious"));
+        } else if safe_int(payload.get("applied_amount"), 0) > 0 || safe_int(payload.get("temporary_hp_absorbed"), 0) > 0 {
+            let effect = conditions(state, &target).iter().find(|condition| condition_id(condition) == "magical-sleep")
+                .and_then(|condition| condition.get("effect_id")).cloned();
+            conditions_mut(state, &target).retain(|condition| {
+                condition_id(condition) != "magical-sleep" && !(condition_id(condition) == "unconscious"
+                    && (condition.get("spell_id").and_then(Value::as_str) == Some("sleep")
+                        || effect.as_ref().is_some_and(|id| !id.is_null() && condition.get("effect_id") == Some(id))))
+            });
+        }
     }
     if safe_int(payload.get("temporary_hp_before"), 0) > 0 && safe_int(payload.get("temporary_hp_after"), 0) == 0 {
         conditions_mut(state, &target).retain(|condition| !condition_id(condition).starts_with("armor-of-agathys:"));

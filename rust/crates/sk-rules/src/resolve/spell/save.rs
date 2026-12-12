@@ -141,17 +141,24 @@ pub(super) fn saving_throw_spell(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
         let required_types = field(&spell, "requiredCreatureTypes");
         let required_count = required_types.and_then(Value::as_array).map_or(0, Vec::len);
         let minimum_intelligence = nn(field(&spell, "minimumIntelligence"));
+        let maximum_intelligence = nn(field(&spell, "maximumIntelligence"));
+        let intelligence = || js::number(Some(nn(at(target.get("abilities"), "int")).unwrap_or(&json!(10))));
         let immune_by_type = list_includes(immune_types, &creature_type)
             || (required_count > 0 && !list_includes(required_types, &creature_type))
-            || minimum_intelligence.is_some_and(|minimum| js::number(Some(nn(at(target.get("abilities"), "int")).unwrap_or(&json!(10)))) < js::number(Some(minimum)));
+            || minimum_intelligence.is_some_and(|minimum| intelligence() < js::number(Some(minimum)))
+            || maximum_intelligence.is_some_and(|maximum| intelligence() > js::number(Some(maximum)));
         let immune_by_language = is_true(field(&spell, "requiresLanguage")) && (!crate::spells::slots::understands_spell_language(Some(&target)) || target_conditions.contains("cannot-understand-language"));
         let deafened = target_conditions.contains("deafened");
         // При чистом контроле защищённому существу не достаются и связанные
         // состояния (например, недееспособность «Гипнотического узора»).
         let warded = !js::truthy(field(&spell, "damage"))
             && chosen.iter().any(|condition| crate::spells::protection::blocks_condition(&state, &target_id, &actor_id, condition.as_str().unwrap_or_default()));
+        let immune_to_compulsion = spell_id == "compulsion" && sk_core::game::uses_2014(&state)
+            && (target_conditions.contains("charm-immune") || target_conditions.contains("immune:charmed")
+                || crate::damage::stat_block_condition_immunities(&state, &target_id).contains("charmed"));
         let automatic_save = immune_by_type
             || warded
+            || immune_to_compulsion
             || immune_by_language
             || (list_includes(field(&spell, "conditions"), "frightened") && target_conditions.contains("heroism"))
             || (is_true(field(&spell, "deafenedAutoSave")) && (deafened || is_true(target.get("deafened"))));
@@ -229,7 +236,9 @@ pub(super) fn saving_throw_spell(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
         if legendary.is_some() {
             payload.insert("legendary_resistance".into(), Value::Bool(true));
         }
-        let immunity = if immune_by_type {
+        let immunity = if immune_to_compulsion {
+            json!("charmed")
+        } else if immune_by_type {
             Value::String(creature_type.clone())
         } else if warded {
             json!(crate::spells::protection::EVIL_AND_GOOD)
@@ -431,6 +440,16 @@ fn apply_failed_condition(r: &mut Resolve<'_>, cast: &Cast, state: &Value, targe
         return Ok(());
     }
     let source_actor = command.get("actor_id").cloned().unwrap_or(Value::Null);
+    // «Смех Таши» заставляет упасть. Конец смеха снова разрешает
+    // встать, но сам по себе не поднимает существо с земли.
+    if sk_core::game::uses_2014(state) && spell["id"] == "tasha-s-hideous-laughter" && condition_text == "prone" {
+        let fall = json!({
+            "condition": "prone", "duration": null, "source_actor": source_actor,
+            "effect_id": format!("{}:fall", cast.effect_id), "spell_id": "tasha-s-hideous-laughter"
+        });
+        r.push_ruled(&[rule_ids::CONDITIONS], "ConditionAdded", fall, json!([target_id]));
+        return Ok(());
+    }
     if condition.as_str() == Some("exhaustion") {
         let current = crate::conditions::exhaustion_level_of(state, target_id);
         if current >= 6 {
@@ -464,7 +483,13 @@ fn apply_failed_condition(r: &mut Resolve<'_>, cast: &Cast, state: &Value, targe
     let stored = if spell_id == "vitriolic-sphere" && condition.as_str() == Some("acid-covered") { json!("vitriolic-acid-covered") } else { condition.clone() };
     let enervated = spell_id == "enervation" && condition.as_str() == Some("enervated");
     let first_condition = field(spell, "conditions").and_then(Value::as_array).and_then(|list| list.first());
-    let is_first = first_condition == Some(condition);
+    // Повторный спасбросок привязан к первому эффекту выбранного варианта.
+    // У «Слепоты/Глухоты» базовая карточка всегда называет только слепоту.
+    let is_first = if sk_core::game::uses_2014(state) && field(spell, "conditionsByOption").is_some() {
+        chosen_conditions(spell, command).first() == Some(condition)
+    } else {
+        first_condition == Some(condition)
+    };
     let dc = Value::from(cast.spell_save_dc);
     let mut payload = Map::new();
     payload.insert("condition".into(), stored);
@@ -472,6 +497,16 @@ fn apply_failed_condition(r: &mut Resolve<'_>, cast: &Cast, state: &Value, targe
     payload.insert("duration".into(), Value::String(failure_duration(spell, rounds_text)));
     payload.insert("source_actor".into(), source_actor);
     payload.insert("effect_id".into(), Value::String(cast.effect_id.clone()));
+    if sk_core::game::uses_2014(state) && matches!(spell_id, "hypnotic-pattern" | "bane" | "tasha-s-hideous-laughter" | "bestow-curse" | "animal-friendship" | "eyebite") {
+        put(&mut payload, "spell_id", field(spell, "id"));
+    }
+    if spell_id == "bestow-curse" && sk_core::game::uses_2014(state) {
+        put(&mut payload, "spell_option", command.get("spell_option"));
+        if condition_text == "bestow-curse:waste-action" {
+            payload.insert("start_turn_save".into(), json!("wis"));
+            payload.insert("save_dc".into(), dc.clone());
+        }
+    }
     let continuation_seconds = js::safe_int(field(spell, "continuationDurationSeconds"), 60).max(1);
     if enervated {
         let started = crate::world_clock::world_time_seconds(state);
@@ -575,7 +610,7 @@ fn reaction_move_away(r: &mut Resolve<'_>, cast: &Cast, state: &Value, target: &
     let command = &cast.command;
     let actor_id = cast.actor_id.as_str();
     let mut movement_state = fold(state, &r.events)?;
-    let ready = !js::is_false(at(at(sk_core::game::combat(&movement_state).get("action_economy"), target_id), "reaction"))
+    let ready = crate::reactions::reaction_available(&movement_state, target_id)
         && !condition_ids_for(&movement_state, target_id).contains("no-reactions")
         && living(sk_core::game::find_actor(&movement_state, target_id));
     let origin = crate::tactical_geometry::actor_point(&movement_state, actor_id);

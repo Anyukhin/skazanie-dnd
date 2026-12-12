@@ -382,6 +382,14 @@ fn run(r: &mut Resolve<'_>, a: &Act) -> Flow {
     let kind = kind.as_deref();
     let has_window = a.has_window();
     let conditions = condition_ids_for(&a.state, &a.actor_id);
+    if kind == Some("compulsion-direction") {
+        let direction = js::s(a.effect_field("direction"));
+        let changes = crate::spells::compulsion::designate(&a.state, &a.command, &a.actor_id, &direction)?;
+        a.spend(r)?;
+        r.events.push(a.action_event(vec![("spell_id", json!("compulsion")), ("continuation", json!(true))]));
+        r.events.extend(changes);
+        return Ok(());
+    }
     if kind == Some("enervation-continuation") {
         return enervation_continuation(r, a);
     }

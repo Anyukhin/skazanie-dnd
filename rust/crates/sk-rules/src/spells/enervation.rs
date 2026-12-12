@@ -253,7 +253,23 @@ pub fn close_finished_spell_buffs(result: Resolved, before: &Value) -> Result<Re
             }
         }
     }
-    conditions.retain(|condition| condition.get("true_strike_version").and_then(Value::as_f64) == Some(1.0) ||condition.get("expiry_policy").and_then(Value::as_str) == Some(policy));
+    conditions.retain(|condition| condition.get("true_strike_version").and_then(Value::as_f64) == Some(1.0) || condition.get("expiry_policy").and_then(Value::as_str) == Some(policy));
+    // Если все цели спаслись или оказались невосприимчивы, в снимке до
+    // команды нет состояния. Завершаем такую концентрацию в том же проходе.
+    if sk_core::game::uses_2014(before) {
+        for cast in result.events.iter().filter(|event| event["event_type"] == "SpellCast" && event["payload"]["concentration"] == true) {
+            let Some(id) = cast["payload"]["spell_id"].as_str() else { continue };
+            if !crate::resolve::spell::control::requires_target(id) {
+                continue;
+            }
+            let started = result.events.iter().find(|event| {
+                event["event_type"] == "ConcentrationStarted" && event["actor_id"] == cast["actor_id"] && event["command_id"] == cast["command_id"]
+            });
+            if let Some(effect) = started.and_then(|event| event["payload"]["effect_id"].as_str()) {
+                conditions.push(json!({ "source_actor": cast["actor_id"], "effect_id": effect, "spell_id": id }));
+            }
+        }
+    }
     if conditions.is_empty() {
         return Ok(result);
     }

@@ -6,6 +6,8 @@
 pub mod attack;
 pub mod common;
 pub(crate) mod continued;
+pub(crate) mod confusion;
+pub(crate) mod control;
 pub mod heal_buff;
 pub mod save;
 pub mod summon;
