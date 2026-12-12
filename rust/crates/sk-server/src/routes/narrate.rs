@@ -480,9 +480,10 @@ async fn propose_crown_refusal(core: &Rc<GameCore>, turn: &Turn, previous: Optio
     };
     let executed = propose_quest_abandonment(&executor, request, action).map_err(|error| Failure::new(error.message(), Some(error.code())))?;
     let commit = executed.commit;
-    let mut result = director_reply(json!("Отказ от поручения Ареса вынесен на голосование. До решения отряда задание остаётся в силе."), empty_effects(), &commit.state);
+    let current = if executed.replayed { state } else { commit.state.as_ref() };
+    let mut result = director_reply(json!("Отказ от поручения Ареса вынесен на голосование. До решения отряда задание остаётся в силе."), empty_effects(), current);
     result["mechanics"] = Value::Array(commit.events);
-    result["authoritative_state"] = (*commit.state).clone();
+    result["authoritative_state"] = current.clone();
     result["idempotent_replay"] = Value::Bool(executed.replayed);
     Ok(result)
 }
@@ -545,8 +546,41 @@ async fn turn_body(core: &Rc<GameCore>, turn: &Turn, hub: &NarrationHub, message
 
     let mut director_resolution: Option<Value> = None;
     let mut director_replay: Option<(sk_store::CommitResult, Value)> = None;
+    let previous = core.events.get_by_idempotency_key(campaign_id, idempotency_key).map_err(Failure::from)?;
+    let crown_refusal = !conversation_only && explicit_npc_id.is_empty() && !authored_dialogue_replay && verified_roll.is_null()
+        && !js::truthy(body.get("clarification_id")) && !js::truthy(body.get("confirmed_proposal_id"))
+        && sk_scenario::protected_npcs::astohan_adventure(state)
+        && sk_story::court_intent::proposes_abandonment(action);
+    // У аварийного повтора следа оркестратора может ещё не быть. Сверяем
+    // маршрут и слова с событием до вопросов, разговора и хода Режиссёра.
+    let mut hostility_replay = None;
+    if let Some(commit) = &previous {
+        let opened = commit.events.iter().find(|event| event["event_type"] == "PartyDecisionOpened");
+        let interaction = opened.and_then(|event| event.pointer("/payload/interaction"));
+        let conflict = || policy_error("Этот ключ идемпотентности уже использован для другого игрового действия", "IDEMPOTENCY_CONFLICT");
+        if !crown_refusal && get(interaction, "questAbandonment").is_some() {
+            return Err(conflict().into());
+        }
+        if get(interaction, "scenarioHostility").is_some() {
+            let matches = if authored_dialogue_request_fingerprint(&commit.events).is_some() {
+                authored_narration_replay_matches(&commit.events, campaign_id, player_id, action, explicit_npc_id, body)
+            } else {
+                // Первые записи свободных атак содержат только объявление.
+                // Команда с кнопки такого объявления не создаёт.
+                explicit_npc_id.is_empty() && commit.events.iter().any(|event| {
+                    event["event_type"] == "ActionDeclared" && event["actor_id"].as_str() == Some(player_id.as_str())
+                        && event.pointer("/payload/action").and_then(Value::as_str) == Some(action.as_str())
+                })
+            };
+            if conversation_only || !verified_roll.is_null() || !matches {
+                return Err(conflict().into());
+            }
+            hostility_replay = Some(commit);
+            authored_dialogue_replay = true;
+        }
+    }
     if !conversation_only && explicit_npc_id.is_empty() && !authored_dialogue_replay {
-        let duplicate = core.events.get_by_idempotency_key(campaign_id, idempotency_key).map_err(Failure::from)?;
+        let duplicate = previous.as_ref();
         let duplicate_scene = duplicate.as_ref().and_then(|commit| commit.events.iter().find(|event| event.get("event_type").and_then(Value::as_str) == Some("SceneAdvanced"))).cloned();
         let interaction = state.get("agentInteraction");
         if let Some(commit) = duplicate.as_ref().filter(|commit| authored_dialogue_request_fingerprint(&commit.events).is_some()) {
@@ -562,7 +596,7 @@ async fn turn_body(core: &Rc<GameCore>, turn: &Turn, hub: &NarrationHub, message
             let party_decision = resolved_party_decision_reference(get(scene.get("payload"), "party_decision"), true).map_err(|error| Failure::new(error.message, error.code.as_deref()))?.unwrap_or(Value::Null);
             let resolution = json!({ "type": "scene_request", "decision": action, "destinationHint": "", "partyDecision": party_decision });
             if let Some(duplicate) = duplicate {
-                director_replay = Some((duplicate, resolution));
+                director_replay = Some((duplicate.clone(), resolution));
             }
         } else if get(interaction, "status").and_then(Value::as_str) == Some("resolved") && js::truthy(get(interaction, "resolvedOptionId")) {
             director_resolution = resolve_party_decision(Some(&action_value), state);
@@ -602,12 +636,17 @@ async fn turn_body(core: &Rc<GameCore>, turn: &Turn, hub: &NarrationHub, message
     };
     let services = crate::orchestration::orchestration(core, app)?;
     let branch = async {
-        if !conversation_only && explicit_npc_id.is_empty() && !authored_dialogue_replay && verified_roll.is_null()
-            && !js::truthy(body.get("clarification_id")) && !js::truthy(body.get("confirmed_proposal_id"))
-            && sk_scenario::protected_npcs::astohan_adventure(state)
-            && sk_story::court_intent::proposes_abandonment(action)
-        {
-            let previous = core.events.get_by_idempotency_key(campaign_id, idempotency_key).map_err(Failure::from)?;
+        if let Some(commit) = hostility_replay {
+            let mut result = director_reply(json!(sk_agents::hostile_words::HOSTILITY_VOTE_TEXT), empty_effects(), state);
+            result["provider"] = json!("deterministic-free-action");
+            result["turn_id"] = json!(sk_orchestrator::game_orchestrator::structured_command_turn_id(campaign_id, idempotency_key));
+            result["free_action_outcome"] = json!("hostility_vote");
+            result["idempotent_replay"] = Value::Bool(true);
+            result["mechanics"] = Value::Array(commit.events.clone());
+            result["authoritative_state"] = state.clone();
+            return Ok(result);
+        }
+        if crown_refusal {
             return propose_crown_refusal(core, turn, previous.as_ref()).await;
         }
         if let Some((duplicate, resolution)) = director_replay {

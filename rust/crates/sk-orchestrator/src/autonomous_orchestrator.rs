@@ -1239,6 +1239,8 @@ pub struct UnknownAction {
     pub confirmed_action: bool,
     /// Состав голосования от сервера, только для атаки через AttackNpc.
     pub hostility_voters: Option<Value>,
+    /// Отпечаток исходного запроса до объединения с уточнением.
+    pub hostility_fingerprint: Option<String>,
     /// Прочтение завершённой заявки из проверенной серверной трассы.
     pub replay_reading: Option<Value>,
 }
@@ -1257,6 +1259,7 @@ impl UnknownAction {
             verified_roll: field("verifiedRoll").filter(|value| !value.is_null()).cloned(),
             confirmed_action: js::truthy(field("confirmedAction")),
             hostility_voters: None,
+            hostility_fingerprint: None,
             replay_reading: None,
         }
     }
@@ -1429,7 +1432,12 @@ impl AutonomousCampaignOrchestrator {
             .collect();
         let full_context = js::spread(&json!({ "isDirector": true, "serverAuthoritativeCombat": true, "allowedActorIds": allowed }), context.clone());
         let resolved = self.rules_engine.resolve_plan(&proposed, state, &full_context)?;
-        let events = list(resolved.get("events")).to_vec();
+        let mut events = list(resolved.get("events")).to_vec();
+        if let Some(fingerprint) = context.get("scenarioHostilityFingerprint").and_then(Value::as_str) {
+            if let Some(opened) = events.iter_mut().find(|event| type_is(event, "PartyDecisionOpened") && event.pointer("/payload/interaction/scenarioHostility").is_some()) {
+                opened["narration_request_fingerprint"] = json!(fingerprint);
+            }
+        }
         if events.is_empty() {
             return Err(OrchestratorError::plain("Autonomous command batch produced no events"));
         }
@@ -2205,6 +2213,9 @@ impl AutonomousCampaignOrchestrator {
                 context["scenarioHostilityNow"] = json!((self.now)());
                 context["scenarioTreatyNow"] = context["scenarioHostilityNow"].clone();
             }
+            if let Some(fingerprint) = &request.hostility_fingerprint {
+                context["scenarioHostilityFingerprint"] = json!(fingerprint);
+            }
             let committed = self.run_commands(campaign_id, idempotency_key, &actual, &context, Some(version.get()))?;
             if let Some(next) = committed.get("state_version").and_then(Value::as_i64) {
                 version.set(next);
@@ -2329,7 +2340,7 @@ impl AutonomousCampaignOrchestrator {
                     let after = commit.get("state").unwrap_or(state);
                     if fight {
                         if list(commit.get("events")).iter().any(|e| type_is(e, "PartyDecisionOpened") && e.pointer("/payload/interaction/scenarioHostility").is_some()) {
-                            let words = "Нападение вынесено на голосование. Бой начнётся только при единогласном решении отряда.";
+                            let words = sk_agents::hostile_words::HOSTILITY_VOTE_TEXT;
                             return Ok(committed_reply(meta, "hostility_vote", str_value(words), &commit));
                         }
                         let npc_name = list(at(Some(state), &["social", "npcs"])).iter().find(|npc| js::string(npc.get("id")) == npc_id).map(|npc| js::s(npc.get("name"))).unwrap_or_default();
