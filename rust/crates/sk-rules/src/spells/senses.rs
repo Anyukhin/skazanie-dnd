@@ -177,7 +177,7 @@ pub(crate) fn piercing_trap_in_sight(state: &Value, id: &str, range: f64) -> boo
         let visible = if prop.footprint.is_empty() {
             in_sight(Point::new(prop.x.floor(), prop.y.floor()))
         } else {
-            prop.footprint.iter().copied().any(in_sight)
+            prop.footprint.iter().any(|cell| in_sight(Point::new(cell.x as f64, cell.y as f64)))
         };
         if !visible {
             continue;
