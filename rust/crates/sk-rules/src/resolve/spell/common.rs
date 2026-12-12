@@ -389,7 +389,14 @@ fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
     } else {
         sk_combat_content::combat_spells::combat_spell_for(actor.as_ref(), r.command.get("spell_id"), Some(&ruleset_options))
     };
-    let spell = raw_spell.map(|spell| crate::spells::slots::with_spell_option_overrides(&spell, r.command.get("spell_option")));
+    let spell = raw_spell.map(|spell| {
+        let mut card = crate::spells::slots::with_spell_option_overrides(&spell, r.command.get("spell_option"));
+        // Только уже выбранная при проверке команды ячейка изменяет режим концентрации.
+        if sk_core::game::uses_2014(&state) && card["id"] == "bestow-curse" && slot_level_of(&card, &r.command) >= 5 {
+            card["concentration"] = Value::Bool(false);
+        }
+        card
+    });
     let spell = Executable::admit(spell, "заклинания")?;
     let uses_2014 = sk_core::game::uses_2014(&state);
     let spell_id_value = spell.get("id").cloned();
@@ -657,6 +664,9 @@ fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
         put(&mut payload, "spell_id", spell_id_value.as_ref());
         payload.insert("save_dc".into(), Value::from(spell_save_dc));
         payload.insert("slot_level".into(), Value::from(slot_level_of(&spell, &command)));
+        if uses_2014 && matches!(spell_id.as_str(), "staggering-smite" | "banishing-smite") {
+            payload.extend(crate::conditions::spell_timed_condition_payload(&state, &command, &spell, metamagic.contains("metamagic-extended")));
+        }
         r.push_ruled(&[rule_ids::CONDITIONS], "ConditionAdded", Value::Object(payload), actor_targets.clone());
     }
     if js::truthy(field(&spell, "grantsDashOnCast")) {

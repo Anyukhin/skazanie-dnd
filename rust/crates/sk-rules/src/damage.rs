@@ -306,6 +306,9 @@ pub fn damage_payload(state: &Value, target_id: &str, raw_amount: Option<&Value>
     payload.insert("damage_type".into(), damage_type.clone());
     payload.insert("raw_amount".into(), js::num(raw));
     payload.insert("applied_amount".into(), js::num(applied));
+    if conditions.contains("magical-sleep") && sk_core::game::uses_2014(state) {
+        payload.insert("sleep_wake_version".into(), Value::from(2));
+    }
     payload.insert("immune".into(), Value::Bool(immune));
     payload.insert("resistant".into(), Value::Bool(resistant));
     payload.insert("vulnerable".into(), Value::Bool(vulnerable));

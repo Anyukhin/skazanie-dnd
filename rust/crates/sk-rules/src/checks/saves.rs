@@ -159,7 +159,13 @@ pub fn check_disadvantage_condition_for(state: &Value, id: &str, ability: Option
         None | Some(Value::Null) => "null".to_string(),
         Some(value) => js::string(Some(value)),
     };
+    if sk_core::game::uses_2014(state) && conditions.contains("staggering-smite") {
+        return Some("staggering-smite".into());
+    }
     if sk_core::game::uses_2014(state) && js::truthy(ability) {
+        if let Some(curse) = crate::conditions::ability_curse(state, id, &ability_text) {
+            return Some(curse);
+        }
         let hex = sk_core::game::conditions(state, id).iter().find(|condition| js::string(condition.get("id")).starts_with("hexed:") && js::string(condition.get("spell_option")) == ability_text);
         if let Some(hex) = hex {
             return Some(js::string(hex.get("id")));
@@ -354,10 +360,12 @@ pub fn condition_attack_modifiers(state: &Value, attacker_id: &str, target_id: &
         if condition == "magical-darkness" && devils_sight {
             continue;
         }
-        if flag(effect, "attackDisadvantage") && (condition != "frightened" || frightened_source_in_sight(state, attacker_id)) {
+        let staggered = condition == "staggering-smite" && sk_core::game::uses_2014(state);
+        if staggered || flag(effect, "attackDisadvantage") && (condition != "frightened" || frightened_source_in_sight(state, attacker_id)) {
             result.disadvantage.push(format!("attacker:{condition}"));
         }
-        if flag(effect, "attackDisadvantageAgainstSource")
+        let against_caster = condition == "bestow-curse:attacks-against-caster" && sk_core::game::uses_2014(state);
+        if (against_caster || flag(effect, "attackDisadvantageAgainstSource"))
             && sk_core::game::conditions(state, attacker_id).iter().any(|entry| entry.get("id").and_then(Value::as_str) == Some(condition.as_str()) && js::s(entry.get("source_actor")) == target_id)
         {
             result.disadvantage.push(format!("attacker:{condition}"));

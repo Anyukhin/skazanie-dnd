@@ -460,7 +460,8 @@ fn check_creature_targets(v: &mut Validation<'_>, spell: &Value, from: Point, ma
                 return Err(rule("Цель находится вне дальности заклинания", "TARGET_OUT_OF_RANGE"));
             }
             let verified_2014 = sk_core::game::uses_2014(state) && MechanicsSupport::is(field(spell, "mechanicsSupport"), MechanicsSupport::Verified);
-            if distance_value > 5.0 || field(spell, "id").and_then(Value::as_str) == Some("longstrider") || verified_2014 {
+            let control = sk_core::game::uses_2014(state) && (js::is_true(field(spell, "requiresSight")) || spell["id"] == "bestow-curse");
+            if distance_value > 5.0 || field(spell, "id").and_then(Value::as_str) == Some("longstrider") || verified_2014 || control {
                 crate::geometry::forced::assert_clear_actor_trajectory(&target_state, &source_id, id, Some(source_position), Some(to), blind)?;
             }
         }
@@ -471,6 +472,26 @@ fn check_creature_targets(v: &mut Validation<'_>, spell: &Value, from: Point, ma
             if source_conditions.contains("blinded") || (target_conditions.contains("invisible") && *id != actor_id) || darkness {
                 return Err(rule("Для этого заклинания нужно видеть выбранное существо", "SPELL_TARGET_REQUIRES_SIGHT"));
             }
+        }
+        if sk_core::game::uses_2014(state) && spell["id"] == "animal-friendship" {
+            let conditions = condition_ids_for(state, id);
+            let source = condition_ids_for(state, &actor_id);
+            let obscured = (source.contains("magical-darkness") || conditions.contains("magical-darkness"))
+                && !crate::checks::saves::sees_in_magical_darkness(Some(&target));
+            let silence = sk_core::game::mechanics(state).get("active_effects").and_then(Value::as_array).is_some_and(|effects| {
+                effects.iter().any(|effect| effect["spell_id"] == "silence" && crate::areas::shape::position_in_effect(state, Some(to), effect, Some(&target)))
+            });
+            if !matches!(crate::spells::slots::creature_type_for(Some(&target)).as_str(), "beast" | "зверь")
+                || ["blinded", "deafened", "cannot-see", "unconscious"].iter().any(|flag| conditions.contains(*flag))
+                || source.contains("invisible") || obscured || silence || js::is_true(target.get("deafened"))
+            {
+                return Err(rule("Нужен зверь, который видит и слышит заклинателя", "INVALID_SPELL_TARGET"));
+            }
+        }
+        if sk_core::game::uses_2014(state) && matches!(field(spell, "id").and_then(Value::as_str), Some("hold-person" | "charm-person"))
+            && crate::spells::slots::creature_type_for(Some(&target)) != "humanoid"
+        {
+            return Err(rule("Для этого заклинания нужен гуманоид", "INVALID_SPELL_TARGET"));
         }
     }
     if separation > 0 && anchor.is_none() {

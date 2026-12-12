@@ -53,8 +53,13 @@ fn by_initiative(order: &IndexMap<String, usize>, left: &str, right: &str) -> Or
     rank(left).cmp(&rank(right)).then_with(|| sk_core::text::locale_compare(left, right))
 }
 
-/// Реакция у героя не потрачена (`action_economy[id]?.reaction !== false`).
-fn reaction_available(state: &Value, id: &str) -> bool {
+/// Запрет реакции вступает в силу в момент наложения, до следующего хода.
+pub(crate) fn reaction_available(state: &Value, id: &str) -> bool {
+    if sk_core::game::uses_2014(state) && sk_core::game::conditions(state, id).iter().any(|entry| {
+        matches!(entry.get("id").and_then(Value::as_str), Some("slowed" | "staggering-smite"))
+    }) {
+        return false;
+    }
     !js::is_false(at(sk_core::game::combat(state).get("action_economy").and_then(|all| all.get(id)), "reaction"))
 }
 

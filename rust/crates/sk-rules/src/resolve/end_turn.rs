@@ -480,6 +480,9 @@ pub fn end_turn(r: &mut Resolve<'_>) -> Flow {
         }
         start_state = r.project_events()?;
     }
+    if uses_2014 {
+        super::spell::control::start_turn(r, &mut start_state, &next_key)?;
+    }
     let starting_actor = sk_core::game::find_actor(&start_state, &next_key).cloned();
     let recurring: Vec<Value> = conditions_list(&start_state, &next_key)?
         .into_iter()
