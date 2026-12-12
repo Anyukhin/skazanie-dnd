@@ -1,6 +1,27 @@
-import { StrictMode } from 'react'
+import { StrictMode, Suspense, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import App from './App'
+import { useAuth } from './auth-client'
+import { AuthScreen } from './AuthScreen'
+import { LoadFailure } from './lazy-screen'
+
+// Стили экранов идут до общих переопределений. Их порядок не должен
+// зависеть от того, какой раздел игрок впервые открыл после входа.
+import './audio-mixer.css'
+import './merchant-conversation.css'
+import './voice-input.css'
+import './tactical-board.css'
+import './board3d.css'
+import './character-creation.css'
+import './custom-image-picker.css'
+import './equipment-preview.css'
+import './inventory-doll.css'
+import './dice-tray.css'
+import './combat-effects-lab.css'
+import './combat-lab.css'
+import './combat-lab-observer.css'
+import './map-import.css'
+import './city-overview.css'
+import './world-map.css'
 import './styles.css'
 import './inventory.css'
 import './merchant.css'
@@ -13,6 +34,22 @@ import './mockup-pages.css'
 import './rich-tavern.css'
 import './table-menu.css'
 import './table-text.css'
+
+function App() {
+  const auth = useAuth()
+  // На повторном входе модуль уже в кэше. Запускаем чтение комнаты сразу
+  // после импорта, без минимального времени показа заглушки Suspense.
+  const [game, setGame] = useState<typeof import('./App') | null>(null)
+  useEffect(() => {
+    if (auth.user && !game) void import('./App').then(setGame, () => setGame({ default: LoadFailure }))
+  }, [auth.user, game])
+  const screen = <AuthScreen loading={auth.loading || Boolean(auth.user)} error={auth.error} setupRequired={auth.setupRequired} onLogin={auth.login} onRegister={auth.register} onSetupAdmin={auth.setupAdmin} />
+  if (!auth.user || !game) return screen
+  const GameApp = game.default
+  return <Suspense fallback={screen}>
+    <GameApp key={auth.user.id} account={auth.user} onAccountRefresh={auth.refresh} onLogout={auth.logout} />
+  </Suspense>
+}
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

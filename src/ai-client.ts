@@ -118,15 +118,18 @@ export async function getAiHealth(): Promise<AiHealth> {
   return response.json() as Promise<AiHealth>
 }
 
-export async function getCharacterCreationCatalog(rulesetId: RulesetProfileDescriptor['id']): Promise<CharacterCreationCatalog> {
+export async function getCharacterCreationCatalog(
+  rulesetId: RulesetProfileDescriptor['id'],
+  options: { signal?: AbortSignal } = {},
+): Promise<CharacterCreationCatalog> {
   const response = await fetchWithTimeout(
     `/api/rulesets/${encodeURIComponent(rulesetId)}/character-creation`,
-    {},
+    { signal: options.signal },
     10_000,
     'Сервер не отдал каталог создания героя вовремя',
   )
   const body = await response.json().catch(() => null) as (CharacterCreationCatalog & { error?: string }) | null
-  if (!response.ok || !body?.ruleset_id) throw new Error(body?.error || 'Каталог создания героя недоступен')
+  if (!response.ok || body?.ruleset_id !== rulesetId) throw new Error(body?.error || 'Каталог создания героя недоступен')
   return body
 }
 

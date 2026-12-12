@@ -17,12 +17,19 @@ function resolveAgentPort(raw: string | undefined): number {
 export default defineConfig(({ mode }) => ({
   plugins: [react()],
   build: {
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks(id) {
-          if (id.includes('dndsu-spells-0-6.json')) return 'spell-catalog'
-          if (id.includes('dndsu-class-actions-1-12.json')) return 'class-catalog'
-          if (id.includes('node_modules/react') || id.includes('node_modules/lucide-react')) return 'ui-vendor'
+        codeSplitting: {
+          groups: [
+            { name: 'spell-catalog', test: /dndsu-spells-0-6\.json$/ },
+            { name: 'class-catalog', test: /dndsu-class-actions-1-12\.json$/ },
+            { name: 'ui-vendor', test: /node_modules\/(?:react|lucide-react)/ },
+            // Сначала закрепляем зависимости формы входа. Иначе общий код
+            // перетянет в неё весь стол. Статические зависимости App нужны
+            // вместе, в том числе те, которыми пользуются и другие экраны.
+            { name: 'entry', tags: ['$initial'] },
+            { name: 'game', test: /\/src\/App\.tsx$/ },
+          ],
         },
       },
     },

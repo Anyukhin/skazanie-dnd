@@ -351,6 +351,7 @@ export function useGameSession(options: {
   const tacticalRecoveryByCampaign = useRef<Map<string, TacticalCommandRecovery>>(new Map())
   const channel = useRef<BroadcastChannel | null>(null)
   const roomVersion = useRef(0)
+  const openingRoom = useRef<{ accountId: string; campaignId: string; request: Promise<void> } | null>(null)
   const busy = useRef(false)
   const directorBusyRef = useRef(false)
   const directorPendingRequestRef = useRef<{ accountId: string; campaignId: string; actorId: string; playerAction: string; interactionId?: string; key: string } | null>(null)
@@ -671,6 +672,7 @@ export function useGameSession(options: {
       const revocation = streamAccessRevocation(event.data)
       if (!active || !revocation || revoked || !sameCampaign(stateRef.current.sessionCode, campaignId)) return
       revoked = true
+      openingRoom.current = null
       closeSource()
       if (retryTimer !== null) window.clearTimeout(retryTimer)
       retryTimer = null
@@ -750,33 +752,49 @@ export function useGameSession(options: {
     if (!state.sessionCode) return
     const campaignId = state.sessionCode
     let active = true
-    const sync = async () => {
+    const sync = async (opening = false): Promise<void> => {
       try {
         // Сервер узнаёт, какая карта уже есть, и молчит о ней, если она не
-        // менялась. Хеш недоверенный и на сервере — только ключ кэша.
-        const response = await transportFetch(roomUrl(campaignId, latestSceneMapHash()))
-        if (!response.ok) return
-        const received = await response.json() as RoomSnapshot & { version: number }
+        // менялась. При входе у нового зрителя своей карты ещё нет.
+        const response = opening
+          ? await fetchWithTimeout(roomUrl(campaignId), {}, 20_000, 'Кампания не загрузилась вовремя. Попробуйте ещё раз.')
+          : await transportFetch(roomUrl(campaignId, latestSceneMapHash()))
+        if (!response.ok && !opening) return
+        const received = await response.json() as RoomSnapshot & { version: number; error?: string }
         // Аудит PR #131, REC-04: кампания проверяется до сравнения версий.
-        if (!active || !sameCampaign(stateRef.current.sessionCode, campaignId)) return
+        if (!active || accountScopeRef.current !== accountId || !sameCampaign(stateRef.current.sessionCode, campaignId)) return
+        if (opening && openingRoom.current?.request !== first) return
+        if (opening && (!response.ok || !received?.state)) throw new Error(received?.error || 'Кампания не найдена')
         const resolved = roomWithSceneMap(received)
         if (!resolved) { void refreshFullRoom(); return }
         const room = resolved as RoomSnapshot & { version: number }
         // Пустую комнату больше не засеваем демо-миром: выдуманный отряд
         // уезжал на сервер и подменял «кампаний пока нет».
-        if (room.state && room.version > roomVersion.current) {
+        if (room.state && (room.version > roomVersion.current || (opening && !roomVersion.current && !stateRef.current.players.length))) {
           if (busy.current || tacticalBusyRef.current || merchantBusyRef.current || directorBusyRef.current) {
             queueRoomSnapshot(room, campaignId)
           } else {
             applyRoomSnapshot(room, campaignId)
           }
         }
-      } catch (error) { console.warn('Комната временно недоступна:', error) }
+      } catch (error) {
+        if (opening) throw error
+        console.warn('Комната временно недоступна:', error)
+      }
     }
-    void sync()
+    // При входе по ссылке App также вызывает switchCampaign. Оба ждут один
+    // снимок, а применять его можно только здесь, с учётом уже пришедшего SSE.
+    const opening = stateRef.current.campaign === 'Загрузка кампании…' && !stateRef.current.players.length
+    if (opening) forgetSceneMaps()
+    const first = sync(opening)
+    const release = () => { if (openingRoom.current?.request === first) openingRoom.current = null }
+    if (opening) {
+      openingRoom.current = { accountId, campaignId, request: first }
+      void first.then(release, release)
+    }
     const timer = window.setInterval(sync, 15_000)
-    return () => { active = false; window.clearInterval(timer) }
-  }, [applyRemote, applyRoomSnapshot, flushQueuedRooms, persistRemote, queueRoomSnapshot, refreshFullRoom, state.sessionCode])
+    return () => { active = false; release(); window.clearInterval(timer) }
+  }, [accountId, applyRemote, applyRoomSnapshot, flushQueuedRooms, persistRemote, queueRoomSnapshot, refreshFullRoom, state.sessionCode])
 
   const commit = useCallback((next: GameState) => {
     stateRef.current = next
@@ -2122,6 +2140,10 @@ export function useGameSession(options: {
 
   const switchCampaign = useCallback(async (code: string, prefetched?: { version?: number; state?: GameState | null }) => {
     const normalized = code.toUpperCase()
+    const opening = openingRoom.current
+    if (!prefetched?.state && opening?.campaignId === normalized && opening.accountId === accountScopeRef.current
+      && !roomVersion.current && !stateRef.current.players.length) return opening.request
+    openingRoom.current = null
     actionEpoch.current += 1
     busy.current = false
     tacticalRequestEpoch.current += 1

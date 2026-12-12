@@ -245,6 +245,7 @@ function mountSession({ campaign = 'A', accountId = 'account-a', initialCampaign
 }
 
 const streamFor = (campaign) => FakeEventSource.instances.filter((source) => source.url.includes(`/campaigns/${campaign}/stream`)).at(-1)
+const roomReads = (harness, campaign) => harness.requests.filter(({ url }) => url === `/api/rooms/${campaign}`).length
 
 test('разрешённый путь ожидает перехода сервера без второго запроса рассказчику', async () => {
   const harness = mountSession()
@@ -284,6 +285,124 @@ test('прямая ссылка на старую кампанию оставл�
   assert.equal(harness.requests[0].url, '/api/rooms/LEGACY')
   assert.ok(streamFor('LEGACY'))
   harness.unmount()
+})
+
+test('по прямой ссылке опрос и вход участника делят только начальное чтение комнаты', async () => {
+  const held = deferred()
+  let version = 0
+  const harness = mountSession({
+    initialCampaignIds: new Set(['A']),
+    routes: [[/\/api\/rooms\/A$/u, async () => {
+      await held.promise
+      return json(200, { version, state: roomState('A', { state_version: version }) })
+    }]],
+  })
+  const session = harness.render()
+  const entry = session.switchCampaign('A')
+  held.resolve()
+  await entry
+  assert.equal(roomReads(harness, 'A'), 1)
+  assert.equal(harness.render().state.campaign, 'Кампания A', 'первая версия может быть нулевой')
+  version = 2
+  await session.switchCampaign('A')
+  assert.equal(roomReads(harness, 'A'), 2, 'следующее открытие снова проверяет сервер')
+  assert.equal(harness.render().state.state_version, 2)
+  harness.unmount()
+})
+
+test('ошибка входа по ссылке доходит до формы и не кэшируется', async () => {
+  let allowed = false
+  const harness = mountSession({
+    initialCampaignIds: new Set(['A']),
+    routes: [[/\/api\/rooms\/A$/u, () => allowed
+      ? json(200, { version: 1, state: roomState('A') })
+      : json(403, { error: 'Доступ закрыт' })]],
+  })
+  const session = harness.render()
+  await assert.rejects(session.switchCampaign('A'), /Доступ закрыт/u)
+  assert.equal(roomReads(harness, 'A'), 1)
+  assert.equal(harness.render().state.players.length, 0)
+  allowed = true
+  await session.switchCampaign('A')
+  assert.equal(roomReads(harness, 'A'), 2)
+  assert.equal(harness.render().state.players.length, 1)
+  harness.unmount()
+})
+
+test('поздний ответ на вход не возвращает предыдущую комнату и не откатывает SSE или команду', async () => {
+  for (const change of ['stream', 'command', 'campaign']) {
+    const held = deferred()
+    const harness = mountSession({
+      initialCampaignIds: new Set(['A']),
+      routes: [[/\/api\/rooms\/A$/u, async () => {
+        await held.promise
+        return json(200, { version: 1, state: roomState('A') })
+      }]],
+    })
+    const session = harness.render()
+    const entry = session.switchCampaign('A')
+    const next = { version: 2, state: roomState(change === 'campaign' ? 'B' : 'A', { state_version: 2 }) }
+    if (change === 'campaign') await session.switchCampaign('B', next)
+    if (change === 'stream') streamFor('A').emit('room', next)
+    if (change === 'command') session.applyImageResponse('A', next)
+    held.resolve()
+    await entry
+    assert.equal(harness.render().state.sessionCode, next.state.sessionCode, change)
+    assert.equal(harness.render().state.state_version, 2, change)
+    assert.equal(roomReads(harness, 'A'), 1, change)
+    harness.unmount()
+  }
+})
+
+test('отзыв доступа прерывает вход и проверяет комнату отдельным запросом', async () => {
+  const held = deferred()
+  let revoked = false
+  const harness = mountSession({
+    initialCampaignIds: new Set(['A']),
+    routes: [[/\/api\/rooms\/A$/u, async () => {
+      if (revoked) return json(403, { error: 'Доступ закрыт' })
+      await held.promise
+      return json(200, { version: 1, state: roomState('A') })
+    }]],
+  })
+  const entry = harness.render().switchCampaign('A')
+  revoked = true
+  streamFor('A').emit('access', { status: 'revoked', reason: 'session_ended' })
+  await settle()
+  held.resolve()
+  await entry
+  assert.equal(harness.render().connectionState, 'revoked')
+  assert.equal(harness.render().state.players.length, 0)
+  assert.equal(roomReads(harness, 'A'), 2)
+  harness.unmount()
+})
+
+test('после выхода новый аккаунт открывает ту же комнату со своей проекцией', async () => {
+  const held = deferred()
+  const first = mountSession({
+    initialCampaignIds: new Set(['A']),
+    routes: [[/\/api\/rooms\/A$/u, async () => {
+      await held.promise
+      return json(200, { version: 5, state: roomState('A', { campaign: 'Прежняя партия' }) })
+    }]],
+  })
+  const entry = first.render().switchCampaign('A')
+  first.unmount()
+  const second = mountSession({
+    accountId: 'account-b',
+    initialCampaignIds: new Set(['A']),
+    routes: [[/\/api\/rooms\/A$/u, () => json(200, { version: 1, state: roomState('A') })]],
+  })
+  await second.render().switchCampaign('A')
+  second.localStorage.setItem(ACTIVE_CAMPAIGN_KEY, 'B')
+  held.resolve()
+  await entry
+  assert.equal(roomReads(first, 'A'), 1)
+  assert.equal(roomReads(second, 'A'), 1)
+  assert.equal(second.render().state.campaign, 'Кампания A')
+  assert.equal(first.localStorage.getItem(ACTIVE_CAMPAIGN_KEY), null)
+  assert.equal(second.localStorage.getItem(ACTIVE_CAMPAIGN_KEY), 'B', 'старый вход не перезаписывает новый выбор')
+  second.unmount()
 })
 
 test('частичная передача стопки не откатывает более позднюю картинку исходной вещи', async () => {
