@@ -135,7 +135,11 @@ pub(super) fn saving_throw_spell(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
         let immune_by_type = list_includes(immune_types, &creature_type)
             || (required_count > 0 && !list_includes(required_types, &creature_type))
             || minimum_intelligence.is_some_and(|minimum| js::number(Some(nn(at(target.get("abilities"), "int")).unwrap_or(&json!(10)))) < js::number(Some(minimum)));
-        let immune_by_language = is_true(field(&spell, "requiresLanguage")) && (!crate::spells::slots::understands_spell_language(Some(&target)) || target_conditions.contains("cannot-understand-language"));
+        let immune_by_language = is_true(field(&spell, "requiresLanguage")) && if sk_core::game::uses_2014(&state) {
+            !crate::spells::languages::understands_speech(&state, &actor_id, &target)
+        } else {
+            !crate::spells::slots::understands_spell_language(Some(&target)) || target_conditions.contains("cannot-understand-language")
+        };
         let deafened = target_conditions.contains("deafened");
         let automatic_save = immune_by_type
             || immune_by_language

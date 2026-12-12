@@ -388,6 +388,14 @@ pub(super) fn buff(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
         Vec::new()
     };
     let conditions = buff_conditions(&spell, &command, uses_2014);
+    // У ритуала время тратится до начала эффекта. Для расчёта срока
+    // берём уже совершённый шаг мировых часов, в том числе остаток секунд.
+    let after_cast = if uses_2014 && !conditions.is_empty() && r.events.iter().any(|event| event["event_type"] == "TimeAdvanced") {
+        Some(r.project_events()?)
+    } else {
+        None
+    };
+    let clock = after_cast.as_ref().unwrap_or(&state);
     let level = level_of(&spell);
     let extended = cast.metamagic.contains("metamagic-extended");
     let source_actor = command.get("actor_id").cloned().unwrap_or(Value::Null);
@@ -496,13 +504,13 @@ pub(super) fn buff(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
                 Some("hexed") => Value::String(format!("hexed:{actor_id}")),
                 _ => configured.clone(),
             };
-            let started_minutes = js::safe_int(at(sk_core::game::mechanics(&state).get("world_time"), "elapsed_minutes"), 0).max(0);
+            let started_minutes = js::safe_int(at(sk_core::game::mechanics(clock).get("world_time"), "elapsed_minutes"), 0).max(0);
             let duration_minutes = js::safe_int(field(&spell, "conditionDurationMinutes"), 0).max(0);
             let by_slot = nn(at(field(&spell, "conditionDurationSecondsBySlotLevel"), &slot_level.to_string())).or_else(|| field(&spell, "conditionDurationSeconds"));
             let combat_active = js::truthy(sk_core::game::combat(&state).get("active"));
             let primary = js::safe_int(by_slot, 0);
             let duration_seconds = (if primary != 0 { primary } else if !combat_active { js::safe_int(field(&spell, "conditionDurationSecondsOutsideCombat"), 0) } else { 0 }).max(0);
-            let started_seconds = crate::world_clock::world_time_seconds(&state);
+            let started_seconds = crate::world_clock::world_time_seconds(clock);
             let duration = if js::truthy(field(&spell, "conditionDuration")) {
                 Value::String(template(field(&spell, "conditionDuration")))
             } else if js::truthy(field(&spell, "concentration")) {
@@ -550,7 +558,7 @@ pub(super) fn buff(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
             if let Some(policy) = field(&spell, "conditionExpiryPolicy").filter(|value| js::truthy(Some(value))) {
                 payload.insert("expiry_policy".into(), policy.clone());
             }
-            for (key, value) in crate::conditions::spell_timed_condition_payload(&state, &command, &spell, extended) {
+            for (key, value) in crate::conditions::spell_timed_condition_payload(clock, &command, &spell, extended) {
                 payload.insert(key, value);
             }
             if js::truthy(field(&spell, "temporaryHpAbilityModifier")) {

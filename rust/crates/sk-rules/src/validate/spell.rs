@@ -122,7 +122,11 @@ pub fn check_cast_spell(v: &mut Validation<'_>) -> Step {
     }
     let combat_active = js::truthy(sk_core::game::combat(state).get("active"));
     let kind = js::string(field(&spell, "kind"));
-    if !combat_active && crate::resolve::opening_strike::HARMFUL_SPELL_KINDS.contains(&kind.as_str()) {
+    // У «Тишины» общий вид наносящей урон области, но нет урона.
+    // При встрече с живым противником сохраняется общий путь начала боя.
+    let quiet_area = sk_core::game::uses_2014(state) && spell["id"] == "silence"
+        && !state.get("enemies").and_then(Value::as_array).is_some_and(|enemies| enemies.iter().any(sk_core::game::is_living_actor));
+    if !combat_active && !quiet_area && crate::resolve::opening_strike::HARMFUL_SPELL_KINDS.contains(&kind.as_str()) {
         return Err(rule("Боевое заклинание требует инициативы: сначала начните бой", "COMBAT_NOT_ACTIVE"));
     }
     let action_type = field(&spell, "actionType").and_then(Value::as_str).map(str::to_owned);
@@ -143,6 +147,14 @@ pub fn check_cast_spell(v: &mut Validation<'_>) -> Step {
         crate::spells::slots::assert_bonus_action_spell_allowed(state, &actor_id, &spell, effective.as_ref())?;
     }
     let spell_id = field(&spell, "id").and_then(Value::as_str).unwrap_or("");
+    if uses_2014 && spell_id == "identify" {
+        crate::spells::identification::check_target(state, &actor_id, &v.command)?;
+    }
+    if spell_id == "find-traps" && uses_2014
+        && (metamagic.contains("blinded") || (metamagic.contains("magical-darkness") && !crate::checks::saves::sees_in_magical_darkness(actor)))
+    {
+        return Err(rule("Для поиска ловушек нужен обзор", "SPELL_TARGET_REQUIRES_SIGHT"));
+    }
     if spell_id == crate::combat::weapons::SHILLELAGH_CONDITION {
         let item = crate::combat::weapons::combat_item_for_command(actor, v.command.get("item_id"));
         if item.is_none() || crate::combat::weapons::shillelagh_weapon_for(item).is_none() {
@@ -468,7 +480,9 @@ fn check_creature_targets(v: &mut Validation<'_>, spell: &Value, from: Point, ma
             let source_conditions = condition_ids_for(state, &actor_id);
             let target_conditions = condition_ids_for(state, id);
             let darkness = (source_conditions.contains("magical-darkness") || target_conditions.contains("magical-darkness")) && !crate::checks::saves::sees_in_magical_darkness(sk_core::game::find_actor(state, &actor_id));
-            if source_conditions.contains("blinded") || (target_conditions.contains("invisible") && *id != actor_id) || darkness {
+            let invisible = target_conditions.contains("invisible") && *id != actor_id && !crate::spells::senses::sees_invisible(state, &actor_id);
+            let unlit = !crate::spells::illumination::can_see_in_dark_zone(state, &actor_id, to);
+            if source_conditions.contains("blinded") || invisible || darkness || unlit {
                 return Err(rule("Для этого заклинания нужно видеть выбранное существо", "SPELL_TARGET_REQUIRES_SIGHT"));
             }
         }

@@ -246,7 +246,8 @@ pub fn damage_payload(state: &Value, target_id: &str, raw_amount: Option<&Value>
     });
     let knight_ward = sk_world_story::scenario_knight::scenario_knight_ward(state, Some(&Value::String(target_id.to_string())));
     let ward_kind = knight_ward.as_ref().and_then(|ward| ward.get("kind")).and_then(Value::as_str);
-    let immune = has(&defenses.immunities) || conditional_immune || condition_immunity || sk_combat_content::combat_spells::is_untargetable_summon(Some(actor)) || ward_kind == Some("immune");
+    let silence = typed == Some("thunder") && sk_core::game::uses_2014(state) && crate::spells::senses::wholly_in_silence(state, target_id);
+    let immune = silence || has(&defenses.immunities) || conditional_immune || condition_immunity || sk_combat_content::combat_spells::is_untargetable_summon(Some(actor)) || ward_kind == Some("immune");
     let physical = typed.is_some_and(|kind| ["bludgeoning", "piercing", "slashing"].contains(&kind));
     let raging_resistance = conditions.contains("raging") && physical;
     let uncanny_resistance = conditions.contains("uncanny-dodge");

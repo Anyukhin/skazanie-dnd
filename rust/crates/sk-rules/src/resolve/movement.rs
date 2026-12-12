@@ -563,7 +563,7 @@ pub fn move_actor(r: &mut Resolve<'_>) -> Flow {
             alive = living(sk_core::game::find_actor(&r.project_events()?, &actor_id));
         }
     }
-    if combat_active && alive && is_enemy && from.is_some() && !["disengaged", "invisible", "zephyr-strike"].iter().any(|condition| mover_conditions.contains(*condition)) {
+    if combat_active && alive && is_enemy && from.is_some() && !["disengaged", "zephyr-strike"].iter().any(|condition| mover_conditions.contains(*condition)) {
         if let Some(reactor) = opportunity_reactor(&state, actor, from_json.as_ref().unwrap_or(&Value::Null), &route)? {
             let payload = json!({
                 "id": format!("reaction:{}:opportunity", js::string(command.get("command_id"))),
@@ -623,6 +623,8 @@ fn condition_name(condition: &Value) -> String {
 
 /// Герой (или призыв отряда), из чьей досягаемости уходит враг (19043–19062).
 fn opportunity_reactor(state: &Value, mover: Option<&Value>, from: &Value, route: &Route) -> Result<Option<String>, Interrupt> {
+    let mover_id = mover.map(sk_core::game::actor_id).unwrap_or_default();
+    let invisible = condition_ids_for(state, &mover_id).contains("invisible");
     let order = initiative_order(state);
     let economy = sk_core::game::combat(state).get("action_economy");
     let mut candidates: Vec<&Value> = state.get("players").and_then(Value::as_array).map(|players| players.iter().collect()).unwrap_or_default();
@@ -634,6 +636,9 @@ fn opportunity_reactor(state: &Value, mover: Option<&Value>, from: &Value, route
     for candidate in candidates {
         let id = sk_core::game::actor_id(candidate);
         if !sk_core::game::is_living_actor(candidate) || at(at(economy, &id), "reaction") == Some(&Value::Bool(false)) {
+            continue;
+        }
+        if invisible && !crate::spells::senses::sees_invisible_mover(state, &id, &mover_id) {
             continue;
         }
         let conditions = condition_ids_for(state, &id);
