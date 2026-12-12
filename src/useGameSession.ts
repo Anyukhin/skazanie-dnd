@@ -26,6 +26,7 @@ import {
   twoPhaseCheckCommandFor,
 } from './game-session-state.mjs'
 import { withLootTakenRecord } from './loot-panel-rules.mjs'
+import { beginMerchantCommand, hasPendingMerchantCommand, merchantCommandRejected, type MerchantCommand } from './merchant-command-recovery'
 import { forgetSceneMaps, latestSceneMapHash, resolveSceneMap } from './scene-map-cache'
 import { canIssueUiTacticalCommand } from './tactical-command-guard.mjs'
 import { isAutomaticWorldTravel } from './director-decision.mjs'
@@ -196,17 +197,12 @@ export type WeaponAttackChoice = {
   note?: string
 }
 
-type MerchantCommand =
-  | { command_type: 'BargainWithMerchant'; actor_id: string }
-  | { command_type: 'BuyItem'; actor_id: string; stock_id: string; quantity: number }
-  | { command_type: 'SellItem'; actor_id: string; item_id: string; quantity: number }
-  | { command_type: 'AppraiseItem'; actor_id: string; item_id: string }
-  | { command_type: 'PurchaseMerchantService'; actor_id: string; service_id: string }
-
 type MerchantCommandResult = {
   authoritative_state?: GameState
   merchant_view?: MerchantView
+  idempotent_replay?: boolean
   narration?: string
+  narration_message_id?: string
   room_version?: number
   error?: string
   code?: string
@@ -362,6 +358,14 @@ export function useGameSession(options: {
   const tacticalRequestEpoch = useRef(0)
   const merchantBusyRef = useRef(false)
   const merchantEpoch = useRef(0)
+  const clearMerchantView = useCallback(() => {
+    setMerchantError(null)
+    setMerchantView(null)
+    setMerchantNarration(null)
+  }, [])
+  // При выходе GameApp размонтируется. Поздний ответ не должен записать
+  // старую кампанию поверх уже открытой под другим аккаунтом.
+  useEffect(() => () => { merchantEpoch.current += 1 }, [])
   const freeRollBusy = useRef(false)
   const questRequestBusy = useRef(false)
   const pendingQuestRequest = useRef<{ campaignId: string; playerId: string; questId: string; action: 'accept' | 'abandon'; key: string } | null>(null)
@@ -665,12 +669,19 @@ export function useGameSession(options: {
     // а игрок видит, что доступ к кампании закрыт.
     function receiveAccess(event: MessageEvent<string>) {
       const revocation = streamAccessRevocation(event.data)
-      if (!revocation || revoked) return
+      if (!active || !revocation || revoked || !sameCampaign(stateRef.current.sessionCode, campaignId)) return
       revoked = true
       closeSource()
       if (retryTimer !== null) window.clearTimeout(retryTimer)
       retryTimer = null
       retryScheduled = false
+      // Поздний ответ торговца и отложенные за время сделки снимки ещё
+      // содержат проекцию прежнего владельца. Отбрасываем их до сверки прав.
+      merchantEpoch.current += 1
+      queuedRooms.current = []
+      merchantBusyRef.current = false
+      setMerchantBusy(false)
+      clearMerchantView()
       setConnectionState('reconnecting')
       void (async () => {
         try { await onAccessRevokedRef.current?.(revocation.reason) } catch { /* сверка аккаунта не решает судьбу потока */ }
@@ -723,7 +734,7 @@ export function useGameSession(options: {
       if (retryTimer !== null) window.clearTimeout(retryTimer)
       closeSource()
     }
-  }, [applyRoomSnapshot, flushQueuedRooms, queueRoomSnapshot, refreshFullRoom, state.sessionCode])
+  }, [applyRoomSnapshot, clearMerchantView, flushQueuedRooms, queueRoomSnapshot, refreshFullRoom, state.sessionCode])
 
   // Пакет анимации принадлежит одной кампании. При смене комнаты это состояние
   // представления сбрасывается, чтобы не проиграть последний ход чужого стола.
@@ -2109,12 +2120,6 @@ export function useGameSession(options: {
     return executeTacticalCommand({ command_type: 'SetReactionPreference', actor_id: playerId, reaction_id: reactionId, mode }, `Режим «${reactionName}»: ${label}`)
   }, [executeTacticalCommand])
 
-  const clearMerchantView = useCallback(() => {
-    setMerchantError(null)
-    setMerchantView(null)
-    setMerchantNarration(null)
-  }, [])
-
   const switchCampaign = useCallback(async (code: string, prefetched?: { version?: number; state?: GameState | null }) => {
     const normalized = code.toUpperCase()
     actionEpoch.current += 1
@@ -2163,6 +2168,7 @@ export function useGameSession(options: {
     if (merchantBusyRef.current) return
     const current = stateRef.current
     const epoch = merchantEpoch.current
+    const isCurrent = () => epoch === merchantEpoch.current && current.sessionCode === stateRef.current.sessionCode && accountScopeRef.current === accountId
     merchantBusyRef.current = true
     setMerchantBusy(true)
     setMerchantError(null)
@@ -2170,7 +2176,8 @@ export function useGameSession(options: {
     try {
       const response = await transportFetch(`/api/campaigns/${encodeURIComponent(current.sessionCode)}/merchants/${encodeURIComponent(merchantId)}?actor_id=${encodeURIComponent(actorId)}`)
       const result = await response.json().catch(() => null) as MerchantCommandResult | MerchantView | null
-      if (epoch !== merchantEpoch.current || current.sessionCode !== stateRef.current.sessionCode) return
+      const pending = await hasPendingMerchantCommand(window, accountId, current.sessionCode, merchantId, actorId)
+      if (!isCurrent()) return
       const wrapped = result && 'merchant_view' in result ? result as MerchantCommandResult : null
       const view = wrapped?.merchant_view ?? (result && 'merchant' in result ? result as MerchantView : null)
       if (!response.ok) throw new Error(wrapped?.error || `Не удалось получить цены торговца (${response.status})`)
@@ -2180,8 +2187,9 @@ export function useGameSession(options: {
         applyRemote(mergeTacticalCommandState(stateRef.current, wrapped.authoritative_state, {}, commandId()))
       }
       setMerchantView(view)
+      if (pending) setMerchantNarration('Ответ на сделку не получен. Проверьте летопись или повторите то же действие с тем же количеством.')
     } catch (error) {
-      if (epoch !== merchantEpoch.current || current.sessionCode !== stateRef.current.sessionCode) return
+      if (!isCurrent()) return
       setMerchantView(null)
       setMerchantError(error instanceof Error ? error.message : 'Торговец временно недоступен')
     } finally {
@@ -2190,7 +2198,7 @@ export function useGameSession(options: {
         setMerchantBusy(false)
       }
     }
-  }, [applyRemote])
+  }, [accountId, applyRemote])
 
   const executeMerchantCommand = useCallback(async (merchantId: string, command: MerchantCommand) => {
     if (merchantBusyRef.current) return
@@ -2201,39 +2209,52 @@ export function useGameSession(options: {
       setMerchantError('Сначала обновите серверные котировки для выбранного героя.')
       return
     }
-    const requestId = commandId()
+    const isCurrent = () => epoch === merchantEpoch.current && current.sessionCode === stateRef.current.sessionCode && accountScopeRef.current === accountId
+    let uncertain = false
     merchantBusyRef.current = true
     setMerchantBusy(true)
     setMerchantError(null)
     setMerchantNarration(null)
     try {
+      const pending = await beginMerchantCommand(window, {
+        accountId, campaignId: current.sessionCode, merchantId, command,
+      }, expectedStateVersion, commandId)
+      if (!isCurrent()) return
+      uncertain = true
       const response = await transportFetch(`/api/campaigns/${encodeURIComponent(current.sessionCode)}/merchants/${encodeURIComponent(merchantId)}/commands`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idempotency_key: requestId, command: { ...command, expected_state_version: expectedStateVersion } }),
+        body: JSON.stringify({ idempotency_key: pending.requestId, command: { ...command, expected_state_version: pending.expectedStateVersion } }),
       })
       const result = await response.json().catch(() => null) as MerchantCommandResult | null
-      if (epoch !== merchantEpoch.current || current.sessionCode !== stateRef.current.sessionCode) return
-      if (!response.ok) throw await responseCommandError(response, result, `Торговец отклонил действие (${response.status})`)
+      if (!isCurrent()) return
+      if (!response.ok) {
+        if (merchantCommandRejected(response.status, result?.code, pending.retry)) {
+          await pending.finish()
+          uncertain = false
+        }
+        if (!isCurrent()) return
+        throw await responseCommandError(response, result, `Торговец отклонил действие (${response.status})`)
+      }
       if (!result?.authoritative_state) throw new Error('Сервер не вернул итоговое состояние сделки')
       if (!result.merchant_view) throw new Error('Сервер не вернул обновлённые котировки торговца')
       if (result.room_version != null) roomVersion.current = latestRoomVersion(roomVersion.current, result.room_version)
-      applyRemote(mergeTacticalCommandState(stateRef.current, result.authoritative_state, {
-        narration: result.narration,
-        room_version: result.room_version,
-      }, requestId))
+      applyRemote(mergeTacticalCommandState(stateRef.current, result.authoritative_state, result, pending.requestId))
       setMerchantView(result.merchant_view)
-      setMerchantNarration(result.narration?.trim() || null)
+      const narration = result.narration?.trim() || ''
+      setMerchantNarration(result.idempotent_replay ? `Сделка уже учтена. ${narration}`.trim() : narration || null)
+      await pending.finish()
     } catch (error) {
-      if (epoch !== merchantEpoch.current || current.sessionCode !== stateRef.current.sessionCode) return
-      setMerchantError(error instanceof Error ? error.message : 'Не удалось выполнить торговую операцию')
+      if (!isCurrent()) return
+      const message = error instanceof Error ? error.message : 'Не удалось выполнить торговую операцию'
+      setMerchantError(uncertain ? `${message} Обновите витрину и повторите то же действие, чтобы узнать итог сделки.` : message)
     } finally {
       if (epoch === merchantEpoch.current) {
         merchantBusyRef.current = false
         setMerchantBusy(false)
       }
     }
-  }, [applyRemote, merchantView, responseCommandError])
+  }, [accountId, applyRemote, merchantView, responseCommandError])
 
   const bargainWithMerchant = useCallback((merchantId: string, actorId: string) => executeMerchantCommand(merchantId, {
     command_type: 'BargainWithMerchant', actor_id: actorId,

@@ -41,9 +41,11 @@ function compile(args) {
 // Транспорт — настоящий: тот же `narrateWithAgent` с декодером хода.
 const clientDir = join(buildDir, 'client')
 compile(['--target', 'ES2022', '--module', 'ESNext', '--moduleResolution', 'Bundler', '--lib', 'ES2022,DOM',
-  '--strict', '--skipLibCheck', '--outDir', clientDir, join(root, 'src', 'ai-client.ts')])
+  '--strict', '--skipLibCheck', '--outDir', clientDir, join(root, 'src', 'ai-client.ts'), join(root, 'src', 'merchant-command-recovery.ts')])
 renameSync(join(clientDir, 'ai-client.js'), join(clientDir, 'ai-client.mjs'))
+renameSync(join(clientDir, 'merchant-command-recovery.js'), join(clientDir, 'merchant-command-recovery.mjs'))
 const client = await import(pathToFileURL(join(clientDir, 'ai-client.mjs')).href)
+const merchantRecovery = await import(pathToFileURL(join(clientDir, 'merchant-command-recovery.mjs')).href)
 
 // Хук — без импортов: их подставляет контекст ниже.
 const sessionSource = readFileSync(join(root, 'src', 'useGameSession.ts'), 'utf8')
@@ -214,6 +216,7 @@ function mountSession({ campaign = 'A', accountId = 'account-a', initialCampaign
     canIssueUiTacticalCommand,
     isAutomaticWorldTravel,
     ...recovery,
+    ...merchantRecovery,
     ...roomStream,
     ...gameSessionState,
   }
@@ -479,6 +482,69 @@ test('REC-02: повтор голоса и общего броска после 
   assert.equal(harness.sessionStorage.getItem(partyKey), null, 'авторитетный отказ снимает запись')
   harness.unmount()
 })
+
+test('после отзыва доступа позднее подтверждение покупки не возвращает витрину и прежнюю проекцию', async () => {
+  const sent = deferred()
+  const reply = deferred()
+  const view = { merchant: { id: 'shop' }, actor_id: 'hero', expected_state_version: 1 }
+  const harness = mountSession({ routes: [
+    [/\/api\/rooms\/A$/u, () => json(403, { error: 'Доступ закрыт' })],
+    [/\/merchants\/shop\?/u, () => json(200, { merchant_view: view })],
+    [/\/merchants\/shop\/commands$/u, () => { sent.resolve(); return reply.promise }],
+  ] })
+  await harness.render().loadMerchant('shop', 'hero')
+  const buying = harness.render().buyFromMerchant('shop', 'hero', 'torch', 1)
+  await sent.promise
+  const original = harness.render().state.campaign
+  streamFor('A').emit('room', { version: 5, state: roomState('A', { campaign: 'Отложенный снимок' }) })
+  streamFor('A').emit('access', { status: 'revoked', reason: 'access_lost' })
+  await settle()
+  reply.resolve(json(200, {
+    merchant_view: view, narration: 'Сообщение прежнего героя',
+    authoritative_state: roomState('A', { campaign: 'Прежняя проекция' }),
+  }))
+  await buying
+  const session = harness.render()
+  assert.equal(session.connectionState, 'revoked')
+  assert.equal(session.state.campaign, original)
+  assert.equal(session.merchantView, null)
+  assert.equal(session.merchantNarration, null)
+  assert.equal(session.merchantBusy, false)
+  harness.unmount()
+})
+
+for (const operation of ['загрузка цен', 'покупка']) {
+  test(`другой аккаунт в той же кампании не получает поздний ответ после выхода — ${operation}`, async () => {
+    const sent = deferred()
+    const old = deferred()
+    const view = (actor) => ({ merchant: { id: 'shop' }, actor_id: actor, expected_state_version: 1 })
+    const first = mountSession({ routes: [
+      [/\/merchants\/shop/u, ({ body }) => {
+        if (operation === 'покупка' && !body) return json(200, { merchant_view: view('hero') })
+        sent.resolve()
+        return old.promise
+      }],
+    ] })
+    if (operation === 'покупка') await first.render().loadMerchant('shop', 'hero')
+    const waiting = operation === 'покупка'
+      ? first.render().buyFromMerchant('shop', 'hero', 'torch', 1)
+      : first.render().loadMerchant('shop', 'hero')
+    await sent.promise
+    first.unmount()
+    const next = mountSession({ accountId: 'other', routes: [
+      [/\/merchants\/shop\?/u, () => json(200, { merchant_view: view('ally') })],
+    ] })
+    await next.render().loadMerchant('shop', 'ally')
+    old.resolve(json(200, {
+      merchant_view: view('hero'), narration: 'Сообщение прежнего героя', authoritative_state: roomState('A'),
+    }))
+    await waiting
+    assert.equal(next.render().merchantView.actor_id, 'ally')
+    assert.equal(next.render().merchantNarration, null)
+    assert.equal(next.localStorage.getItem(ACTIVE_CAMPAIGN_KEY), null, 'старый ответ не записал состояние в новом браузерном сеансе')
+    next.unmount()
+  })
+}
 
 test('LIVE-01/02: кадр отзыва закрывает поток, аккаунт сверяется один раз, без переподключения вслепую', async () => {
   const reasons = []
