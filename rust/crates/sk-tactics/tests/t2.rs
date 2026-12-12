@@ -397,6 +397,7 @@ fn legacy_spell_reactions_finish_once_without_admitting_the_same_fresh_cast() {
             "isNpcScheduler": index == 2752, "legacy_pending_spell": pending,
         }));
         let mut cast = pending.clone();
+        cast["expected_state_version"] = before["state_version"].clone();
         cast["legacy_pending_spell"] = pending.clone();
         assert_eq!(accepted(run(&cast, &before, &forged).map(|_| 0))["err"][0], expected);
         let mut invalid = state.clone();
