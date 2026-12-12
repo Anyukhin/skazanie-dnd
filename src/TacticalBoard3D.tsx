@@ -1655,7 +1655,8 @@ export default function TacticalBoard3D(props: Props) {
         const modelKey = actor.shapeModelKey ?? settings.current.models[actor.id] ?? actor.modelKey
         const side = actorPresentationSize(map, actor)
         const stature = actor.appearance?.version === 2 ? actor.appearance.stature ?? '' : ''
-        const key = `${modelKey}:${actor.shapeModelKey ?? ''}:${actor.appearance?.version ?? ''}:${actor.appearance?.profile ?? ''}:${stature}:${actor.species ?? ''}:${actor.archetype}:${actor.kind}:${actor.label}:${actor.color}:${side}`
+        const customization = modelKey ? '' : JSON.stringify(actor.appearance?.customization ?? null)
+        const key = `${modelKey}:${actor.shapeModelKey ?? ''}:${actor.appearance?.version ?? ''}:${actor.appearance?.profile ?? ''}:${stature}:${customization}:${actor.species ?? ''}:${actor.archetype}:${actor.kind}:${actor.label}:${actor.color}:${side}`
         let view = actorViews.get(actor.id)
         if (view && view.key !== key) {
           disposeActorView(actor.id, view); view = undefined

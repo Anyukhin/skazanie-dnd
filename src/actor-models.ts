@@ -37,6 +37,8 @@ import { authoredEnemyEntry, buildCampaignEnemy, dressCampaignEnemy } from './as
 import { combatConditionLean, isCombatConditionPose, preparePoseGrounding, type CombatConditionPose, type PoseGrounding } from './astohan-combat-poses'
 import { prepareAstohanFigureRig } from './astohan-figure-rig'
 import { prepareAstohanGlb } from './astohan-glb-figures'
+import { validAppearance } from './character-creation/appearance'
+import { customizeHero } from './hero-appearance'
 import { heroStrikeClips, heroStrikeStyle } from './hero-strike'
 import { buildCampaignSummon, isCampaignSummonKey } from './astohan-summon-figures'
 import { buildAshTraveler } from './astohan-ash-traveler'
@@ -279,9 +281,10 @@ function normalizeAppearance(value: unknown): ActorAppearance | undefined {
   if (!objectLike(value) || (value.version !== 1 && value.version !== 2) || !isPublicAppearanceProfile(value.profile)) return undefined
   const equipment = isEquipment(value.equipment) ? value.equipment : 'unknown'
   const stature = isStature(value.stature) ? value.stature : undefined
+  const custom = validAppearance(value.customization) ? { customization: value.customization } : {}
   return value.version === 2
-    ? { version: 2, profile: value.profile, equipment, loadout: normalizePublicLoadout(value.loadout), ...(stature ? { stature } : {}) }
-    : { version: 1, profile: value.profile, equipment }
+    ? { version: 2, profile: value.profile, equipment, loadout: normalizePublicLoadout(value.loadout), ...(stature ? { stature } : {}), ...custom }
+    : { version: 1, profile: value.profile, equipment, ...custom }
 }
 
 /**
@@ -314,7 +317,15 @@ export function figureHeightFor(profileHeight: number, profile: ActorModelProfil
   return own === native ? profileHeight : profileHeight * STATURE_HEIGHT[own] / STATURE_HEIGHT[native]
 }
 
+function heroLook(input: ActorModelInput, entry: ActorModelManifestEntry) {
+  const look = input.appearance?.customization
+  if (input.kind === 'hero' && !input.modelKey && /^(?:hero|mage|ranger)-male$/u.test(entry.key) && validAppearance(look)) return look
+}
+
 export function actorFigureHeight(input: ActorModelInput, entry: ActorModelManifestEntry, side: number, baseHeight = entry.height ?? DEFAULT_HEIGHT): number {
+  // Сантиметры уже учитывают расу. Повторный множитель small уменьшил бы гнома дважды.
+  const look = heroLook(input, entry)
+  if (look && side === 1) return baseHeight * look.heightCm / 175
   const stature = publicFigureStature({
     kind: input.kind, appearance: input.appearance,
     species: input.modelKey === entry.key ? undefined : input.species,
@@ -1525,7 +1536,7 @@ const DWARF_PROPORTION_STATES = new WeakMap<Object3D, DwarfProportionState>()
  * остаётся равномерным, а оружие и кисти следуют за смещёнными плечами.
  */
 function applyDwarfHeroProportions(root: Group, input: NormalizedActorModelInput, entry: ActorModelManifestEntry, rig?: Rig) {
-  if (input.kind !== 'hero' || input.modelKey || !['warrior', 'mage', 'rogue'].includes(entry.profile)
+  if ((!rig && input.appearance?.customization) || input.kind !== 'hero' || input.modelKey || !['warrior', 'mage', 'rogue'].includes(entry.profile)
     || !DWARF_SPECIES.test(input.species ?? '')) return
   const torso = objectByName(root, 'rig-torso', 'spine_03', 'spine_02', 'chest')
   const pelvis = objectByName(root, 'rig-pelvis', 'pelvis', 'hips')
@@ -2007,10 +2018,13 @@ function decorateModel(root: Group, input: NormalizedActorModelInput, entry: Act
     equipmentStatus: { get: () => wardrobe.status },
     equipmentError: { get: () => wardrobe.error },
   })
+  const plate = heroLook(input, entry) ? root.getObjectByName('fighter-shoulder') : undefined
   model.setAppearance = (value: ActorAppearance | undefined) => {
     if (disposed) return
     const appearance = normalizeAppearance(value)
     model.appearance = appearance
+    // У надетого доспеха свой наплечник поверх базовой одежды.
+    if (plate) plate.visible = !(appearance?.version === 2 && appearance.loadout.body)
     model.equipment = appearance?.equipment
     equipmentController?.setEquipment(appearance?.version === 2 ? 'unarmed' : appearance?.equipment)
     model.equipmentReady = wardrobe.setLoadout(appearance?.version === 2 ? visibleLoadout(appearance.loadout, entry) : {})
@@ -2194,6 +2208,8 @@ async function createGlbModel(input: NormalizedActorModelInput, entry: ActorMode
     if (entry.profile === 'ghost-maid') addGhostMaidGlbOverlays(root)
     decorateAstohanHeroFigure(root, input)
     fitToHeight(root, targetHeight, false, false)
+    const look = heroLook(input, entry)
+    if (look) customizeHero(root, input.species ?? '', look)
     dressCampaignEnemy(root, input)
     dressNpc(root, input, entry, 'glb')
     // Запрос может быть отменён уже после parse callback. Не отдаём компоненту

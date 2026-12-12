@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { Rotate3D } from 'lucide-react'
 import { SpeciesEmblem } from './emblems'
+import type { HeroAppearanceV1 } from '../types'
+import type { previewInput, showHero } from './hero-scene'
+import { AppearanceMiniature } from './AppearanceMiniature'
 
 type HeroPreviewProps = {
   classId: string
@@ -8,19 +11,24 @@ type HeroPreviewProps = {
   raceId: string
   equipmentIds: string[]
   name: string
+  customization?: HeroAppearanceV1
+  portrait?: boolean
 }
 
-export function HeroPreview({ classId, speciesId, raceId, equipmentIds, name }: HeroPreviewProps) {
+export function HeroPreview({ classId, speciesId, raceId, equipmentIds, name, customization, portrait = false }: HeroPreviewProps) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const [ready, setReady] = useState(false)
   const [angle, setAngle] = useState(20)
-  const rotate = useRef<((angle: number) => void) | null>(null)
-  useEffect(() => { if (ready) rotate.current?.(angle) }, [angle, ready])
+  const [scene, setScene] = useState<(ReturnType<typeof showHero> & { input: typeof previewInput }) | null>(null)
+  const height = customization?.heightCm
+  useEffect(() => { scene?.view(angle, portrait, height) }, [scene, angle, portrait, height])
   const drag = useRef<{ x: number; angle: number } | null>(null)
   const selection = equipmentIds.join(',')
   const species = speciesId || raceId
-  const portrait = species === 'elf-drow' || species === 'human-variant' ? species : raceId || species
+  const emblem = species === 'elf-drow' || species === 'human-variant' ? species : raceId || species
   const description = name.trim() || 'Герой'
+  const shape = JSON.stringify(customization && { ...customization, heightCm: undefined })
+  const [generation, setGeneration] = useState(0)
 
   useEffect(() => {
     const target = canvas.current
@@ -28,29 +36,37 @@ export function HeroPreview({ classId, speciesId, raceId, equipmentIds, name }: 
     const controller = new AbortController()
     const { signal } = controller
     setReady(false)
-    const stop = () => {
+    const stop = (event: Event) => {
+      event.preventDefault()
       controller.abort()
+      setScene(null)
       setReady(false)
     }
     target.addEventListener('webglcontextlost', stop, { signal })
-    // Загрузка движка и GLB начинается только при открытии шага с фигурой.
-    import('./hero-scene').then(async ({ showHero }) => {
-      if (signal.aborted) return
-      const turn = await showHero(target, classId, species, selection.split(','), signal)
-      if (!signal.aborted) {
-        rotate.current = turn
-        setReady(true)
-      }
-    }).catch(() => { if (!signal.aborted) stop() })
+    const restore = () => setGeneration(value => value + 1)
+    target.addEventListener('webglcontextrestored', restore)
+    import('./hero-scene').then(({ showHero, previewInput }) => {
+      if (!signal.aborted) setScene({ ...showHero(target, signal), input: previewInput })
+    }).catch(() => { if (!signal.aborted) setReady(false) })
     return () => {
+      target.removeEventListener('webglcontextrestored', restore)
       controller.abort()
-      rotate.current = null
     }
-  }, [classId, species, selection])
+  }, [generation])
+
+  useEffect(() => {
+    if (!scene) return
+    const request = new AbortController()
+    scene.select(scene.input(classId, species, selection.split(','), customization), request.signal).then(() => {
+      if (!request.signal.aborted) setReady(true)
+    }).catch(() => { if (!request.signal.aborted) setReady(false) })
+    return () => request.abort()
+  }, [classId, species, selection, shape, scene])
 
   return <div className="hero-preview">
     {!ready && <div className="hero-preview-portrait" role="img" aria-label={description}>
-      <SpeciesEmblem speciesId={portrait} label={description} />
+      {customization ? <AppearanceMiniature speciesId={species} customization={customization} />
+        : <SpeciesEmblem speciesId={emblem} label={description} />}
     </div>}
     <canvas ref={canvas} hidden={!ready}
       role="slider" aria-label={`Повернуть фигурку · ${description}`}

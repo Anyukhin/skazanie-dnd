@@ -111,6 +111,7 @@ function useEquipmentPreviewRuntime(
     modelKey,
     profile: defaultProfile,
     stature: defaultStature,
+    customization: modelKey ? undefined : appearance?.customization,
     equipmentBase,
     catalog: manifest ? 'loaded' : 'default',
   })
