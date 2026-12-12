@@ -228,6 +228,15 @@ ImageGen по авторскому описанию города, без вхо�
 Идентичность файлов закреплена в `data/asset-rights.json`; общий release gate
 по-прежнему остаётся закрытым до проверки применимых прав всего дерева assets.
 
+### Вступительная заставка «Печать Саргата»
+
+Оригинал из макета «Сказание» — файл `public/assets/opening-sigil.mp4`
+(11 секунд). Герб и переплёт созданы для этой сцены. В звуковой дорожке
+сведены и перекодированы фрагмент [Medieval: The Old Tower Inn](https://opengameart.org/content/medieval-the-old-tower-inn)
+автора RandomMind и щелчок застёжки из [RPG Audio](https://kenney.nl/assets/rpg-audio)
+автора Kenney. Для обеих записей действует [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+Размер и SHA-256 ролика записаны в [реестре ассетов](data/asset-rights.json).
+
 ## Звуковые assets
 
 ### Атмосфера локаций

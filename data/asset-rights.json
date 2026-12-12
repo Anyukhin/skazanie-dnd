@@ -3330,7 +3330,8 @@
     ["models/equipment/equipment-47136fc73d1d0998ec66800f/horn.glb", "fcd3962bfb4c424b0c0da982b42478d3f8ecfe93de0d56ad0d9285507285f613", 41472],
     ["models/equipment/equipment-47136fc73d1d0998ec66800f/pan-flute.glb", "52b9e2b2d014feebac3647d57fb4eebf623152313f5a7e81bbb612ccdd3727eb", 44392],
     ["models/equipment/equipment-47136fc73d1d0998ec66800f/shawm.glb", "32e32537fc4e5ecebe6079f4cfb7debf73dde12075d666f9bc8b99d5cb03b988", 59812],
-    ["models/equipment/equipment-47136fc73d1d0998ec66800f/viol.glb", "03472a12912f4b1c9f08cf754fd34b4df510a26cedac97d588f76610a7aea8d7", 80856]
+    ["models/equipment/equipment-47136fc73d1d0998ec66800f/viol.glb", "03472a12912f4b1c9f08cf754fd34b4df510a26cedac97d588f76610a7aea8d7", 80856],
+    ["opening-sigil.mp4", "203b11ab379d82380a9c85bbb371a131ffafd8f0bdccc41dcee5ca789ea28f41", 9656153]
   ],
   "rights_status": "review_required",
   "distribution": "blocked",

@@ -2,6 +2,8 @@ import { StrictMode, Suspense, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { useAuth } from './auth-client'
 import { AuthScreen } from './AuthScreen'
+import { OpeningSigil } from './OpeningSigil'
+import { shouldShowOpening } from './opening'
 import { LoadFailure } from './lazy-screen'
 
 // Стили экранов идут до общих переопределений. Их порядок не должен
@@ -55,5 +57,6 @@ function App() {
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />
+    {shouldShowOpening() && <OpeningSigil />}
   </StrictMode>,
 )

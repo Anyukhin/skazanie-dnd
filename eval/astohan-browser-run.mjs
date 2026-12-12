@@ -125,6 +125,9 @@ async function preparePage(page, view, seat) {
 
 async function register(page, seat) {
   await page.waitForSelector('.auth-card form', { timeoutMs })
+  if (await page.evaluate(() => Boolean(document.querySelector('.opening-sigil[open]')))) {
+    await page.click('.opening-sigil .is-next')
+  }
   if (seat === 'owner') await byText(page, '.auth-tabs button', 'Создать аккаунт')
   await page.type('.auth-card input[placeholder="Как к вам обращаться"]', seat === 'owner' ? 'Ведущий стенда' : 'Второй игрок стенда')
   await page.type('.auth-card input[type=email]', `browser-${seat}@astohan.test`)
