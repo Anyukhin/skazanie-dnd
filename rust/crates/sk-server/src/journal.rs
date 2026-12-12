@@ -383,6 +383,7 @@ fn travel_decision_chronicle_entry(event: &Value) -> Option<Value> {
         "travel_route_unavailable" => "Переход отменён: путь к выбранной точке закрыт.",
         "travel_combat" => "Переход отменён. Путь прервал бой. После боя выберите маршрут заново.",
         "travel_guards" => "Переход отменён. Ответьте страже и выберите маршрут заново.",
+        "travel_quest_confirmation" => "Переход отменён. Отказ от задания нужно подтвердить отдельно в журнале.",
         "travel_roster_unavailable" => "Переход отменён: участники решения больше не могут его исполнить.",
         "travel_stayed" => "Отряд решил остаться.",
         _ => return None,
