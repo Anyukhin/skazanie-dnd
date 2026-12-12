@@ -8,11 +8,12 @@ const modern = 'srd_5_2_1'
 const policy = {
   id: 'phb-2014-core-v1',
   spell_ids: ['light'],
-  class_spell_ids: { wizard: ['light'] },
+  class_spell_ids: { wizard: ['light'], fighter: [] },
   subclass_ids: ['champion'],
   feature_ids: ['defense'],
   class_action_ids: ['action-surge'],
 }
+const phb = { feats: [{ id: 'alert' }] }
 
 test('обычный каталог запрашивается без параметра, базовый PHB только с меткой комнаты', async (t) => {
   const requests = []
@@ -20,7 +21,7 @@ test('обычный каталог запрашивается без парам
     requests.push(url)
     return Response.json({
       ruleset_id: url.includes(modern) ? modern : classic,
-      ...(url.includes('?') ? { catalog_policy: policy } : {}),
+      ...(url.includes('?') ? { catalog_policy: policy, phb } : {}),
     })
   })
   assert.equal((await client.getCharacterCreationCatalog(modern)).ruleset_id, modern)
@@ -50,8 +51,13 @@ test('не подставляем другой каталог, если серв
     { ruleset_id: classic, catalog_policy: { ...policy, class_spell_ids: { wizard: 'light' } } },
     { ruleset_id: classic, catalog_policy: { ...policy, class_action_ids: undefined } },
     { ruleset_id: classic, catalog_policy: { ...policy, spell_ids: [null] } },
+    { ruleset_id: classic, catalog_policy: { ...policy, feature_ids: [] } },
+    { ruleset_id: classic, catalog_policy: { ...policy, class_spell_ids: {} } },
+    { ruleset_id: classic, catalog_policy: { ...policy, class_spell_ids: { wizard: [] } } },
+    { ruleset_id: classic, catalog_policy: policy, phb: undefined },
+    { ruleset_id: classic, catalog_policy: policy, phb: { feats: [] } },
   ]) {
-    reply = body
+    reply = { phb, ...body }
     await assert.rejects(client.getCharacterCreationCatalog(classic, policy.id), /каталог|набор книг/iu)
   }
   reply = { ruleset_id: classic, catalog_policy: policy }

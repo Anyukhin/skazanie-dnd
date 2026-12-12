@@ -118,11 +118,16 @@ export async function getAiHealth(): Promise<AiHealth> {
   return response.json() as Promise<AiHealth>
 }
 
-function isCatalogPolicy(value: unknown, id: CatalogPolicy['id']): value is CatalogPolicy {
+function hasCatalogPolicy(body: CharacterCreationCatalog, id: CatalogPolicy['id']): boolean {
+  const policy = body.catalog_policy
+  if (policy?.id !== id || !isRecord(policy.class_spell_ids)) return false
+  if (!Array.isArray(body.phb?.feats) || !body.phb.feats.length) return false
   const ids = (list: unknown) => Array.isArray(list) && list.every(entry => typeof entry === 'string' && entry.trim())
-  return isRecord(value) && value.id === id
-    && ids(value.spell_ids) && ids(value.subclass_ids) && ids(value.feature_ids) && ids(value.class_action_ids)
-    && isRecord(value.class_spell_ids) && Object.values(value.class_spell_ids).every(ids)
+  const required = [policy.spell_ids, policy.subclass_ids, policy.feature_ids, policy.class_action_ids]
+  // У отдельного класса может не быть магии, у всего набора книг — есть.
+  const classSpells = Object.values(policy.class_spell_ids)
+  return required.every(list => ids(list) && list.length > 0)
+    && classSpells.every(ids) && classSpells.some(list => list.length > 0)
 }
 
 export async function getCharacterCreationCatalog(
@@ -142,7 +147,7 @@ export async function getCharacterCreationCatalog(
   )
   const body = await response.json().catch(() => null) as (CharacterCreationCatalog & { error?: string }) | null
   if (!response.ok || body?.ruleset_id !== rulesetId) throw new Error(body?.error || 'Каталог создания героя недоступен')
-  if (catalogPolicyId ? !isCatalogPolicy(body.catalog_policy, catalogPolicyId) : body.catalog_policy !== undefined) {
+  if (catalogPolicyId ? !hasCatalogPolicy(body, catalogPolicyId) : body.catalog_policy !== undefined) {
     throw new Error('Набор книг в каталоге не соответствует кампании. Повторите загрузку.')
   }
   return body
