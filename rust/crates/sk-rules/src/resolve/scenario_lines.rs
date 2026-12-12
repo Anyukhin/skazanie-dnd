@@ -279,7 +279,11 @@ pub fn treaty_card_terms(state: &Value, command: &Value) -> Option<(Value, Strin
         description.push(' ');
         description.push_str(&js::s(wergild.and_then(|wergild| wergild.get("short_text"))));
         if can_swear {
-            options.push(json!({ "id": "oath", "label": format!("Договор: защитить Гедрика, {} сейчас и клятва", crate::validate::scenario_lines::coins(cp("oath_cp"))) }));
+            let deposit = crate::validate::scenario_lines::coins(cp("oath_cp"));
+            let debt = crate::validate::scenario_lines::coins(cp("protect_cp") - cp("oath_cp"));
+            let minutes = js::safe_int(wergild.and_then(|rules| rules.get("oath_deadline_minutes")), 0);
+            let term = sk_social::promise_words::remaining_label(minutes);
+            options.push(json!({ "id": "oath", "label": format!("Защитить Гедрика. Задаток {deposit}, ещё {debt} по клятве за {term}.") }));
         }
     }
     Some((Value::Array(options), description))
@@ -349,7 +353,12 @@ pub fn append_treaty_terms(r: &mut Resolve<'_>) -> Flow {
         r.events.push(event_from(&source, SCENARIO_WERGILD_PAID_EVENT, Some(Value::Object(paid_payload)), Some(&json!([hero_id]))));
     }
     let fact_key = if outcome == "surrendered" { "surrender_fact" } else { "protect_fact" };
-    if let Some(summary) = gedrik.and_then(|gedrik| gedrik.get(fact_key)).filter(|_| outcome != "gone") {
+    let summary = if oath {
+        Some(json!(sk_scenario::scenario_epilogue::wergild_oath_summary(&r.state, wergild_cp, js::safe_int(record.get("promised_cp"), 0))))
+    } else {
+        gedrik.and_then(|gedrik| gedrik.get(fact_key)).filter(|_| outcome != "gone").cloned()
+    };
+    if let Some(summary) = summary {
         let fact = json!({
             "id": format!("fact:scenario-treaty:gedrik:{outcome}"),
             "subject_id": npc_id,

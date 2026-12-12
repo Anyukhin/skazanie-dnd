@@ -145,6 +145,7 @@ test('на полную виру денег нет: карточка говор�
   const decision = expectStatus(await offer(player, code, poor.id, 'terms-offer')).authoritative_state.agentInteraction
   assert.deepEqual(decision.options.map((option) => option.id), ['decline', 'surrender', 'oath'], 'вместо полной виры — меньшая с клятвой')
   assert.match(decision.description, /не хватает/u)
+  assert.match(decision.options.find(({ id }) => id === 'oath').label, /Задаток 300 зм.*700 зм.*30 дн/u)
   let journal = await readJournal(server, code)
   assert.equal(ofType(journal.events, 'AbilityCheckResolved').length, 0, 'честный ответ — до броска')
 
@@ -154,9 +155,19 @@ test('на полную виру денег нет: карточка говор�
   assert.equal(terms.length, 1)
   assert.equal(terms[0].payload.oath, true)
   assert.equal(terms[0].payload.wergild_cp, 30_000)
+  assert.equal(terms[0].payload.promised_cp, 70_000)
   assert.equal(purse(journal.state, poor.id), 10_000)
   const promise = (journal.state.social.promises ?? []).find((entry) => entry.npc_id === SARGAT)
   assert.ok(promise, 'клятва Саргату записана')
   assert.equal(promise.status, 'open')
   assert.equal(promise.deadline_minutes - promise.created_at_minutes, 43_200)
+  const view = expectStatus(await player.get(`/api/rooms/${code}`)).state
+  const fact = view.worldMemory.facts.find((entry) => entry.id === 'fact:scenario-treaty:gedrik:protected')
+  assert.match(fact.summary, /задаток 300 зм.*Остаток виры — 700 зм.*тридцать дней/u)
+  assert.ok(view.mechanics.campaign_lifecycle.epilogue.includes(fact.summary))
+  assert.doesNotMatch(view.mechanics.campaign_lifecycle.epilogue, /заплатил дракону виру/u)
+  await server.restart()
+  const replay = await readJournal(server, code, { useSnapshots: false })
+  assert.equal(replay.state.mechanics.campaign_lifecycle.epilogue, view.mechanics.campaign_lifecycle.epilogue)
+  assert.equal(ofType(replay.events, 'ScenarioWergildPaid').length, 1)
 })
