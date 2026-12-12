@@ -23,6 +23,7 @@ import {
 import type { TacticalCell, TacticalEdge, TacticalMap, TacticalProp } from './types'
 import { cellAt, edgeList, edgeNeighbor, revealedAt } from './tactical-map-client'
 import { createEnvironmentModels, STORY_FRESCO_PROP_IDS } from './board3d-props'
+import { dressAstohan } from './astohan-scenery'
 import { loadPropModelAssets, type PropModelAssets } from './prop-model-assets'
 import { LIGHT_SOURCE_ASSETS, lightSourceAssetId } from './board-lighting'
 import { createContactShadows3D, createLightPools3D } from './board3d-light-pools'
@@ -63,6 +64,8 @@ export type Board3DOptions = {
   lighting?: boolean
   /** Двери, чья створка сейчас поворачивается: собираются подвижным узлом. */
   liveDoors?: ReadonlySet<string>
+  /** Только для прогулки: измерить также видимые препятствия без игровых действий. */
+  collectWalkBounds?: (prop: TacticalProp) => boolean
   /** Окрестности за краем карты (`board3d-surroundings.ts`); по умолчанию включены. */
   surroundings?: boolean
   backdropStyle?: BoardBackdropStyle
@@ -882,7 +885,7 @@ function paintTerrainCanvas(resources: OwnedResources, map: TacticalMap, palette
 /** Огонь за стеклом: у фонаря и люстры виден ореол, но не язык пламени и не искры. */
 const ENCLOSED_FIRES: ReadonlySet<string> = new Set(['lamp_post', 'lantern_wall', 'chandelier'])
 
-function addProps(map: TacticalMap, parent: THREE.Group, lighting: boolean, pointLightShadows: boolean, palette: BoardPalette, assets?: PropModelAssets | null, darkness = 0, seeThrough: SeeThrough | null = null, detail: FireGlowDetail = 'reduced', storyFrescoAtlas: THREE.Texture | null = null) {
+function addProps(map: TacticalMap, parent: THREE.Group, lighting: boolean, pointLightShadows: boolean, palette: BoardPalette, assets?: PropModelAssets | null, darkness = 0, seeThrough: SeeThrough | null = null, detail: FireGlowDetail = 'reduced', storyFrescoAtlas: THREE.Texture | null = null, collectWalkBounds?: Board3DOptions['collectWalkBounds']) {
   const library = createEnvironmentModels(palette, assets, { seeThrough, storyFrescoAtlas })
   const propsGroup = new THREE.Group()
   propsGroup.name = 'props'
@@ -958,9 +961,10 @@ function addProps(map: TacticalMap, parent: THREE.Group, lighting: boolean, poin
     lightGroup.add(light)
     lights.push(light)
   }
+  const dropScenery = dressAstohan(propsGroup, map, propsById, models, BOARD3D_WALL_THICKNESS, seeThrough)
   propsGroup.updateMatrixWorld(true)
   const pickTargets: Board3DPropPickTarget[] = visibleProps.flatMap((prop) => {
-    if (!prop.interactive) return []
+    if (!prop.interactive && !collectWalkBounds?.(prop)) return []
     const object = models.get(prop.id)
     if (!object) return []
     object.userData.propId = prop.id
@@ -999,6 +1003,7 @@ function addProps(map: TacticalMap, parent: THREE.Group, lighting: boolean, poin
       fire?.dispose()
       upperTier?.dispose()
       batches.dispose()
+      dropScenery?.()
       library.dispose()
       for (const light of lights) {
         light.shadow.dispose()
@@ -1314,7 +1319,11 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
   }
   let storyFrescoTexture: THREE.Texture | null = null
   const storyFrescoAbort = new AbortController()
-  let props = addProps(map, group, options.lighting !== false, options.pointLightShadows !== false, palette, null, darkness, seeThrough, landscapeDetail, storyFrescoTexture)
+  const buildProps = (assets: PropModelAssets | null) => addProps(
+    map, group, options.lighting !== false, options.pointLightShadows !== false, palette,
+    assets, darkness, seeThrough, landscapeDetail, storyFrescoTexture, options.collectWalkBounds,
+  )
+  let props = buildProps(null)
   // Световые пятна на полу: огонь и окна (`board3d-light-pools`). Точечных
   // огней в сцене не больше восьми, а окна своего света не дают; пятна
   // досвечивают пол по тем же данным, что и 2D-доска. На «Экономном» их нет.
@@ -1343,7 +1352,7 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
         if (disposed) { texture.dispose(); return }
         storyFrescoTexture = texture
         resources.textures.add(texture)
-        const replacement = addProps(map, group, options.lighting !== false, options.pointLightShadows !== false, palette, propAssets, darkness, seeThrough, landscapeDetail, storyFrescoTexture)
+        const replacement = buildProps(propAssets)
         props.dispose()
         props = replacement
         options.onReady?.()
@@ -1356,7 +1365,7 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
     }).then((assets) => {
       if (!assets) return
       if (disposed) { assets.dispose(); return }
-      const replacement = addProps(map, group, options.lighting !== false, options.pointLightShadows !== false, palette, assets, darkness, seeThrough, landscapeDetail, storyFrescoTexture)
+      const replacement = buildProps(assets)
       if (surroundings) {
         const next: SurroundingsModels = { ...surroundingsModels }
         for (const [role, assetIds] of Object.entries(SURROUNDINGS_MODEL_ASSETS) as Array<[keyof typeof SURROUNDINGS_MODEL_ASSETS, readonly string[]]>) {
@@ -1701,7 +1710,7 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
     setBackdropStyle(next: BoardBackdropStyle) {
       if (backdropStyle === next || disposed) return
       backdropStyle = next
-      if (surroundings && surroundings.group.userData.biome !== 'rock') rebuildSurroundings()
+      if (surroundings) rebuildSurroundings()
     },
     dispose,
   }

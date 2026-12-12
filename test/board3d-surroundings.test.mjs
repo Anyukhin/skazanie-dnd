@@ -3,13 +3,13 @@
 // механики в них нет.
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Matrix4 } from 'three'
+import { Matrix4, Raycaster, Vector3 } from 'three'
 
 import { compileClientModules } from './kit/client-ts.mjs'
 import { addZone, createTacticalMap, deserializeTacticalMap, normalizeMapSurroundings, orientTacticalMap, serializeTacticalMap, setCell } from '../server/tactical-map.mjs'
 
-const build = await compileClientModules(['src/board3d-surroundings.ts', 'src/tactical-map-client.ts', 'src/board3d-scene.ts'])
-const [surroundings, mapClient, scene3d] = build.modules
+const build = await compileClientModules(['src/board3d-surroundings.ts', 'src/tactical-map-client.ts', 'src/board3d-scene.ts', 'src/board3d-horizon.ts'])
+const [surroundings, mapClient, scene3d, horizon] = build.modules
 
 function mapWith({ theme = 'forest', kind = 'exterior', material = 'grass', extra = {} } = {}) {
   const map = createTacticalMap({ width: 12, height: 10, seed: 'surroundings-test', theme })
@@ -25,6 +25,82 @@ test('биом: помещение без окрестностей, лес — �
   assert.equal(surroundings.surroundingsBiome(mapWith()), 'forest')
   assert.equal(surroundings.surroundingsBiome(mapWith({ theme: 'cave', material: 'stone' })), 'rock')
   assert.equal(surroundings.surroundingsBiome(mapWith({ theme: 'road', material: 'stone' })), 'mountain')
+})
+
+function hamlet(seed) {
+  const raw = createTacticalMap({ width: 44, height: 38, seed, theme: 'settlement', generator: { id: 'settlement-layout', version: '7' } })
+  for (const id of ['field', 'street', 'river']) addZone(raw, { id, kind: 'exterior', material: 'grass', label: id })
+  for (let y = 0; y < raw.height; y++) for (let x = 0; x < raw.width; x++) {
+    setCell(raw, x, y, { passable: true, material: 'grass', zone: 'field', revealed: true })
+  }
+  for (let y = 18; y < 21; y++) setCell(raw, 0, y, { zone: 'street', material: 'earth' })
+  for (let x = 9; x < 14; x++) setCell(raw, x, 0, { zone: 'river', surface: 'water', passable: false })
+  return mapClient.decodeTacticalMap(serializeTacticalMap(raw))
+}
+
+test('процедурный горизонт продолжает тракт и реку, повторяется по seed и не добавляет клеток', () => {
+  const map = hamlet('village:138')
+  const original = structuredClone(map)
+  const plan = horizon.planHorizon(map, 'meadow')
+  assert.deepEqual(plan, horizon.planHorizon(hamlet('village:138'), 'meadow'))
+  assert.notDeepEqual(plan.plots, horizon.planHorizon(hamlet('village:274'), 'meadow').plots)
+  assert.ok(plan.plots.some(p => p.use === 'crop') && plan.plots.some(p => p.use === 'farm'))
+  assert.equal(plan.routes.length, 2)
+  const road = plan.routes.find(r => r.kind === 'road'), river = plan.routes.find(r => r.kind === 'water')
+  assert.deepEqual(horizon.routePoint(road, 0), { x: 0, z: 19.5 })
+  assert.deepEqual(horizon.routePoint(river, 0), { x: 11.5, z: 0 })
+  assert.equal(horizon.routePoint(road, 66).x, -66)
+  assert.equal(horizon.routePoint(river, 66).z, -66)
+  for (const plot of plan.plots) {
+    assert.ok(plot.x + plot.width / 2 < 0 || plot.x - plot.width / 2 > map.width
+      || plot.z + plot.depth / 2 < 0 || plot.z - plot.depth / 2 > map.height)
+  }
+  const built = surroundings.createSurroundings(map)
+  try {
+    assert.ok(built.group.getObjectByName('surroundings-farms'))
+    built.group.updateMatrixWorld(true)
+    const ray = new Raycaster(new Vector3(-5, 80, 19.5), new Vector3(0, -1, 0))
+    assert.deepEqual(ray.intersectObject(built.group, true), [])
+    assert.deepEqual(map, original)
+    assert.equal(mapClient.cellAt(map, -5, 19), null)
+    const trees = built.group.getObjectByName('surroundings-distant-groves')
+    const m = new Matrix4()
+    for (let i = 0; i < trees.count; i++) {
+      trees.getMatrixAt(i, m)
+      const e = m.elements
+      assert.ok(Math.abs(e[4]) < .001 && Math.abs(e[6]) < .001, 'дерево не повторяет наклон предыдущего склона')
+      assert.ok(!horizon.horizonOccupied(plan, e[12], e[14], .8))
+    }
+  } finally { built.dispose() }
+})
+
+test('за туманом не продолжаются спрятанные дороги и реки и не меняется цвет откоса', () => {
+  const map = hamlet('opaque')
+  for (let y = 0; y < map.height; y++) setCell(map, 0, y, { revealed: false })
+  for (let x = 0; x < map.width; x++) setCell(map, x, 0, { revealed: false })
+  const plan = horizon.planHorizon(map, 'meadow')
+  assert.equal(plan.routes.length, 0)
+  const before = surroundings.createSurroundings(map, 'minimal')
+  for (let y = 0; y < map.height; y++) setCell(map, 0, y, { zone: 'river', surface: 'water', passable: false, elevation: -25 })
+  for (let x = 0; x < map.width; x++) setCell(map, x, 0, { zone: 'street', material: 'stone', passable: true, elevation: 25 })
+  const after = surroundings.createSurroundings(map, 'minimal')
+  try {
+    assert.deepEqual(horizon.planHorizon(map, 'meadow'), plan)
+    const rim = scene => scene.group.getObjectByName('surroundings-skirt').geometry.attributes
+    for (const attribute of ['position', 'color']) assert.deepEqual(rim(before)[attribute].array, rim(after)[attribute].array)
+  } finally { before.dispose(); after.dispose() }
+})
+
+test('пещера получает скальные гряды и поддерживает смену фона без деревьев', () => {
+  const scene = scene3d.createBoard3DScene(mapWith({ theme: 'cave', material: 'stone' }))
+  try {
+    assert.ok(scene.group.getObjectByName('surroundings-distant-outcrops'))
+    assert.ok(!scene.group.getObjectByName('surroundings-distant-groves'))
+    scene.setBackdropStyle('classic')
+    assert.ok(!scene.group.getObjectByName('surroundings-hills'))
+    scene.setBackdropStyle('atlas')
+    assert.ok(scene.group.getObjectByName('surroundings-atlas'))
+  } finally { scene.dispose() }
 })
 
 test('лес вокруг карты: земля и деревья только за её краем', () => {

@@ -6,16 +6,18 @@
  * они не обходят — цвет земли берётся только у раскрытых клеток, а у скрытых и
  * пустых мест — цвет края по биому места. Земля за краем продолжает материал
  * ближайшей раскрытой уличной клетки (луг — лугом, мостовая — камнем, река
- * уходит водой) и к дальнему краю гаснет в фон. Биом выводится из темы карты
- * и её уличных клеток: лес, луг, горы, толща камня (пещера). Помещения
- * окрестностей не получают — им подходит темнота.
+ * уходит водой) и к дальнему краю гаснет в фон. План горизонта продолжает
+ * открытые дороги и воду в дальних холмах. Закрытые помещения получают
+ * нейтральный стол под подставкой, без вымышленной планировки за дверями.
  */
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { cellAt } from './tactical-map-client'
+import { cellAt, revealedAt } from './tactical-map-client'
 import type { TacticalMap } from './types'
 import { createBoulderGeometry } from './board3d-landscape'
 import { createDistantTerrain, createGroundShadows, type BoardBackdropStyle } from './board3d-distant-terrain'
+import { horizonOccupied, planHorizon, routeClearance, type HorizonPlan } from './board3d-horizon'
+import { applyHorizonPaint, HORIZON_PAINT_MARGIN, horizonCanvas } from './board3d-horizon-paint'
 
 export type SurroundingsBiome = 'forest' | 'deadwood' | 'meadow' | 'mountain' | 'rock' | 'sea' | 'indoor'
 type OutdoorBiome = Exclude<SurroundingsBiome, 'indoor'>
@@ -199,7 +201,7 @@ function nearestSources(map: TacticalMap, margin: number, biomeColor: THREE.Colo
   return { width, height, distance, source, present, clearance, biomeColor }
 }
 
-function groundTexture(map: TacticalMap, main: OutdoorBiome, grid: ReturnType<typeof nearestSources>, margin: number, style: BoardBackdropStyle): THREE.Texture | null {
+function groundTexture(map: TacticalMap, main: OutdoorBiome, grid: ReturnType<typeof nearestSources>, margin: number, style: BoardBackdropStyle, paint: HTMLCanvasElement | null): THREE.Texture | null {
   if (typeof document === 'undefined' || typeof document.createElement !== 'function') return null
   const raw = document.createElement('canvas')
   raw.width = grid.width * PIXELS_PER_CELL
@@ -251,6 +253,12 @@ function groundTexture(map: TacticalMap, main: OutdoorBiome, grid: ReturnType<ty
   // Дыра под картой вырезается после размытия: иначе край земли у карты стал
   // бы полупрозрачным и сквозь него виднелся бы борт доски.
   softContext.filter = 'none'
+  if (paint) {
+    const pad = HORIZON_PAINT_MARGIN
+    const u = paint.width / (map.width + 2 * pad), v = paint.height / (map.height + 2 * pad)
+    softContext.globalCompositeOperation = 'source-atop'
+    softContext.drawImage(paint, (pad - margin) * u, (pad - margin) * v, grid.width * u, grid.height * v, 0, 0, soft.width, soft.height)
+  }
   softContext.globalCompositeOperation = 'destination-out'
   for (let y = 0; y < grid.height; y += 1) {
     for (let x = 0; x < grid.width; x += 1) {
@@ -421,7 +429,7 @@ const SKIRT = { run: .6, sod: .45, bare: .3, earth: '#5a4630', stone: '#5c5951',
  * Вынос подошвы и высота дёрна гуляют по шуму вершин, на выпуклом углу карты
  * откосы смыкаются веером.
  */
-export function createMapSkirt(map: TacticalMap, main: OutdoorBiome, grid: ReturnType<typeof nearestSources>, margin: number, drop: number): THREE.BufferGeometry | null {
+export function createMapSkirt(map: TacticalMap, main: OutdoorBiome, grid: ReturnType<typeof nearestSources>, margin: number, drop: number, plan?: HorizonPlan): THREE.BufferGeometry | null {
   const positions: number[] = []
   const colors: number[] = []
   const indices: number[] = []
@@ -444,16 +452,22 @@ export function createMapSkirt(map: TacticalMap, main: OutdoorBiome, grid: Retur
   /** Три вершины столбца откоса в точке края: верх, конец дёрна, подошва. */
   const column = (px: number, pz: number, nx: number, nz: number, colors: readonly [THREE.Color, THREE.Color, THREE.Color]) => {
     const sag = (hash(Math.round(px * 2), Math.round(pz * 2), 11) - .5) * .12
-    const reach = run * (.8 + hash(Math.round(px * 2), Math.round(pz * 2), 12) * .4)
+    const exit = plan?.routes.find(route => (nx * route.edge.nx + nz * route.edge.nz) > .9 && routeClearance(route, px, pz) <= .01)
+    const reach = exit ? Math.max(2.4, drop * 1.65) : run * (.8 + hash(Math.round(px * 2), Math.round(pz * 2), 12) * .4)
     const share = SKIRT.sod + sag
+    const y = (exit?.elevation ?? 0) - SKIRT.lip
+    if (exit) {
+      const tone = new THREE.Color(exit.kind === 'water' ? WATER_COLOR : '#97734c')
+      colors = [tone, tone, tone]
+    }
     return [
-      vertex(px, -SKIRT.lip, pz, colors[0], 1),
-      vertex(px + nx * reach * share, -SKIRT.lip - drop * share, pz + nz * reach * share, colors[1], 2),
+      vertex(px, y, pz, colors[0], 1),
+      vertex(px + nx * reach * share, y - (drop + y) * share, pz + nz * reach * share, colors[1], 2),
       vertex(px + nx * reach, -drop - .08, pz + nz * reach, colors[2], 3),
     ] as const
   }
   const tones = (x: number, y: number, dx: number, dy: number): [THREE.Color, THREE.Color, THREE.Color] => {
-    const cell = cellAt(map, x, y)
+    const cell = revealedAt(map, x, y) ? cellAt(map, x, y) : null
     const local = cellBiome(map, main, margin, x + dx + margin, y + dy + margin, grid.present, grid.width)
     const rocky = local === 'mountain' || local === 'rock' || local === 'sea' || cell?.passable === false
     const top = new THREE.Color(cell?.passable && isExteriorZone(map, cell.zone) ? MATERIAL_COLOR[cell.material] ?? MATERIAL_COLOR.grass : SKIRT.stone).multiplyScalar(.9)
@@ -764,13 +778,23 @@ export function createSurroundings(map: TacticalMap, detail: 'full' | 'reduced' 
     const source = list?.length ? list : alt
     return source.length ? source[Math.floor(noise * source.length) % source.length] : null
   }
+  const style = backdropStyle
+  const plan = style === 'classic' ? undefined : planHorizon(map, biome)
+  // Дополняем только локальную копию описания сторон, карта игрока неизменна.
+  if (plan) map = { ...map, surroundings: { ...map.surroundings, sides: plan.sides } }
   const sideBiomes = Object.values(map.surroundings?.sides ?? {})
     .filter((value): value is OutdoorBiome => typeof value === 'string' && OUTDOOR_BIOMES.has(value))
   const drop = Math.max(CLIFF_DROP[biome], ...sideBiomes.map((value) => CLIFF_DROP[value]))
 
-  const style = biome === 'rock' ? 'classic' : backdropStyle
-  if (style !== 'classic') {
-    const distant = createDistantTerrain(map, biome, style, detail, margin, drop, models.groundDetail)
+  const paint = plan ? horizonCanvas(plan, map.width, map.height, detail) : null
+  const overlay = paint ? new THREE.CanvasTexture(paint) : null
+  if (overlay) {
+    overlay.colorSpace = THREE.SRGBColorSpace
+    overlay.anisotropy = 4
+    owned.push(overlay)
+  }
+  if (style !== 'classic' && plan) {
+    const distant = createDistantTerrain(map, biome, style, detail, margin, drop, plan, overlay, models.groundDetail)
     const dim = THREE.MathUtils.smoothstep(darkness, .35, .95)
     const light = new THREE.Color('#ffffff').lerp(new THREE.Color('#7c8d99'), dim)
     group.add(distant)
@@ -781,7 +805,7 @@ export function createSurroundings(map: TacticalMap, detail: 'full' | 'reduced' 
       }
     })
   }
-  const texture = groundTexture(map, biome, grid, margin, style)
+  const texture = groundTexture(map, biome, grid, margin, style, paint)
   const groundMaterial = new THREE.MeshStandardMaterial({
     color: texture ? '#ffffff' : biomeColor,
     map: texture,
@@ -801,9 +825,10 @@ export function createSurroundings(map: TacticalMap, detail: 'full' | 'reduced' 
   owned.push(groundGeometry, groundMaterial)
   if (texture) owned.push(texture)
 
-  const skirtGeometry = createMapSkirt(map, biome, grid, margin, drop)
+  const skirtGeometry = createMapSkirt(map, biome, grid, margin, drop, plan)
   if (skirtGeometry) {
     const skirtMaterial = new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 1, metalness: 0 })
+    if (overlay) applyHorizonPaint(skirtMaterial, skirtGeometry, overlay, map.width, map.height)
     const skirt = new THREE.Mesh(skirtGeometry, skirtMaterial)
     skirt.name = 'surroundings-skirt'
     skirt.receiveShadow = true
@@ -866,6 +891,7 @@ export function createSurroundings(map: TacticalMap, detail: 'full' | 'reduced' 
       const clearance = grid.clearance[index]
       const x = gx - margin + .5
       const z = gy - margin + .5
+      if (plan && horizonOccupied(plan, x, z, .92)) continue
       if (clearance === 1) {
         let nx = 0
         let nz = 0
@@ -962,6 +988,7 @@ export function createSurroundings(map: TacticalMap, detail: 'full' | 'reduced' 
       const local = cellBiome(map, biome, margin, gx, gy, grid.present, grid.width)
       const x = gx - margin + .5 + (hash(gx, gy, 1) - .5) * .7
       const z = gy - margin + .5 + (hash(gx, gy, 2) - .5) * .7
+      if (plan && horizonOccupied(plan, x, z, 1.25)) continue
       const roll = hash(gx, gy, 3)
       const yaw = hash(gx, gy, 4) * Math.PI * 2
       const size = (low: number, high: number) => low + hash(gx, gy, 9) * (high - low)
@@ -1014,6 +1041,8 @@ export function createSurroundings(map: TacticalMap, detail: 'full' | 'reduced' 
     shade.name = 'surroundings-contact-shade'
     group.add(shade); owned.push(shade.geometry, shade.material)
   }
+  // Декорации видны, но не становятся целями ни для одной камеры.
+  group.traverse(object => { if (object instanceof THREE.Mesh) object.raycast = () => {} })
   return {
     group,
     animated: Boolean(seaMaterial),

@@ -1,41 +1,18 @@
 import assert from 'node:assert/strict'
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { spawnSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { compileClientModules, repositoryRoot as root } from './kit/client-ts.mjs'
 import test from 'node:test'
 
 import { addZone, cellAt as serverCellAt, createTacticalMap, serializeTacticalMap, setCell, setEdge } from '../server/tactical-map.mjs'
 import { buildThemedScene } from '../server/scene-themes.mjs'
 import { publicTacticalMapWithHashFor } from '../server/viewer-projection.mjs'
 
-const root = fileURLToPath(new URL('..', import.meta.url))
-const buildDir = mkdtempSync(join(root, 'tmp', 'board3d-roofs-test-'))
-const outputDir = join(buildDir, 'src')
-mkdirSync(outputDir, { recursive: true })
-mkdirSync(join(buildDir, 'server'), { recursive: true })
-copyFileSync(join(root, 'server', 'circular-area-geometry.mjs'), join(buildDir, 'server', 'circular-area-geometry.mjs'))
-const compiler = fileURLToPath(new URL('../node_modules/typescript/bin/tsc', import.meta.url))
-const sources = ['../src/board3d-roofs.ts', '../src/board3d-scene.ts', '../src/board-render.ts', '../src/tactical-map-client.ts']
-  .map((relative) => fileURLToPath(new URL(relative, import.meta.url)))
-const compiled = spawnSync(process.execPath, [
-  compiler, '--ignoreConfig', '--target', 'ES2022', '--module', 'ESNext', '--moduleResolution', 'Bundler',
-  '--lib', 'ES2022,DOM', '--strict', '--skipLibCheck', '--rootDir', root, '--outDir', buildDir, ...sources,
-], { encoding: 'utf8' })
-assert.equal(compiled.status, 0, compiled.stderr || compiled.stdout)
-for (const name of readdirSync(outputDir)) {
-  if (!name.endsWith('.js')) continue
-  const path = join(outputDir, name)
-  const source = readFileSync(path, 'utf8').replace(/(from\s+["'])(\.\/[^"']+)(["'])/g, '$1$2.mjs$3')
-  writeFileSync(path.replace(/\.js$/u, '.mjs'), source)
-  rmSync(path)
-}
-const roofs3d = await import(pathToFileURL(join(outputDir, 'board3d-roofs.mjs')).href)
-const scene3d = await import(pathToFileURL(join(outputDir, 'board3d-scene.mjs')).href)
-const mapClient = await import(pathToFileURL(join(outputDir, 'tactical-map-client.mjs')).href)
-const render = await import(pathToFileURL(join(outputDir, 'board-render.mjs')).href)
+const build = await compileClientModules([
+  'src/board3d-roofs.ts', 'src/board3d-scene.ts', 'src/tactical-map-client.ts', 'src/board-render.ts',
+])
+const [roofs3d, scene3d, mapClient, render] = build.modules
 const THREE = await import('three')
-process.on('exit', () => rmSync(buildDir, { recursive: true, force: true }))
 
 function mapFor({ theme = 'building', levelIndex = 0, hidden = null, seed = `roof-${theme}` } = {}) {
   const map = createTacticalMap({ width: 8, height: 7, seed, theme, levelIndex })
@@ -390,7 +367,7 @@ test('публичная проекция сохраняет оболочку о
 
 // ------------------------------------------------------ рисованный стиль
 
-const stylePackModule = await import(pathToFileURL(join(outputDir, 'board3d-style.mjs')).href)
+const stylePackModule = await build.load('src/board3d-style.ts')
 const paintedPack = stylePackModule.validateGraphicsStylePack(JSON.parse(readFileSync(join(root, 'public', 'assets', 'styles', 'stylized', 'manifest.json'), 'utf8')))
 const fakeTextures = { loadTexture: (_url, done) => { done(); return new THREE.Texture() } }
 
@@ -481,7 +458,7 @@ test('без бруса или черепицы в пакете крыши ос�
 
 // ------------------------------------------------- цельная крыша дома
 
-const hip = await import(pathToFileURL(join(outputDir, 'board3d-hip-roof.mjs')).href)
+const hip = await build.load('src/board3d-hip-roof.ts')
 const footprintOf = (cells) => new Set(cells.map(([x, y]) => `${x},${y}`))
 const rectCells = (x0, y0, w, h) => Array.from({ length: w * h }, (_, index) => [x0 + index % w, y0 + Math.floor(index / w)])
 

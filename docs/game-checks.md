@@ -205,6 +205,9 @@ Rust](../rust/AGENTS.md) §4. Для рабочего тома действуе�
 | Каталог `data/`, который читает сервер | `skazanie-server check-content --data-dir .` по [правилам Rust](../rust/AGENTS.md) §4 |
 | `data/dndsu-spell-mechanics-overrides.json` | Обязательно `pnpm spells:verify` и тесты исполняемого правила в Rust |
 | Рисунки `data/authored-maps/` | `node tools/build-ascii-location-maps.mjs --all --check`. Без `--check` обновляется `data/authored-location-maps-v1.json` |
+| [24 модели реквизита](scenery-kit.md), обе отделки, размеры, опоры и освобождение ресурсов | `node --test test/scenery-kit.test.mjs` |
+| 104 предмета на 14 картах Асстохана. Сверь расстановку, туман, проходы, точки входа и цели взаимодействия | `node --test test/astohan-scenery.test.mjs`. Для просмотра всех локаций без тумана используй [атлас](../tools/astohan-atlas/README.md) |
+| Окрестности за краем карты. Проверь повторяемость по сиду, скрытые границы и отсутствие новых целей | `node --test test/board3d-surroundings.test.mjs` |
 | Масштаб, рост фигурок, пределы высоты, каталог моделей | `pnpm models:scale` |
 | Состав четырёх тем Асстохана, 84 стат-блока 2014, позы и рост в [описи фигурок](3d-figures-roster.md) | `node tools/build-3d-figures-roster.mjs --check` и `node --test test/3d-figures-roster.test.mjs test/astohan-enemy-roster.test.mjs test/model-scale.test.mjs`. При изменении моделей пересобери опись без `--check` и сверь разницу |
 | Открытые имена, маскировка и костюмы при движении и без GLB | `node --test test/astohan-npc-figures.test.mjs test/astohan-legends.test.mjs test/astohan-villagers.test.mjs test/astohan-outlaws.test.mjs` |

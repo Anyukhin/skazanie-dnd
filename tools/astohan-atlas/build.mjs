@@ -29,10 +29,13 @@ for (const id of [...locations.map(entry => entry.id), ...maps.map(map => map.lo
 }
 await mkdir(site, { recursive: true })
 await build({
-  configFile: false, envFile: false, root, publicDir: false,
-  build: { outDir: site, assetsDir: 'app', emptyOutDir: false, chunkSizeWarningLimit: 2000 },
+  configFile: false, envDir: false, root, publicDir: join(root, '../../public'),
+  build: { outDir: site, assetsDir: 'app', copyPublicDir: false, emptyOutDir: false, chunkSizeWarningLimit: 2000 },
 })
-const assets = JSON.parse(await readFile(join(root, 'resources.json'), 'utf8'))
+const assets = new Set(JSON.parse(await readFile(join(root, 'resources.json'), 'utf8')))
+// Обход карт запрашивает только начертания, нужные конкретному браузеру.
+const fonts = await readFile(join(root, '../../src/fonts.css'), 'utf8')
+for (const [, key] of fonts.matchAll(/\/assets\/(fonts\/[\w.-]+\.woff2)/gu)) assets.add(key)
 for (const key of assets) {
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._/-]*$/.test(key) || key.includes('..')) throw Error('Недопустимый путь ' + key)
   const target = join(site, 'assets', key)

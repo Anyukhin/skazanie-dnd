@@ -56,10 +56,56 @@ export function createPlinthGeometry(map: TacticalMap) {
   return geometry
 }
 
+/**
+ * В закрытом помещении сцена стоит на тёмном столе. Риски лимба и
+ * древесные волокна привязаны к доске. Они не читают помещения за стеной.
+ */
+function drawTable(pen: CanvasRenderingContext2D, width: number, height: number, scale: number) {
+  if (typeof pen.createRadialGradient !== 'function') return
+  const radius = Math.min(width, height) * .49
+  const patina = pen.createRadialGradient(width / 2, height / 2, .5, width / 2, height / 2, radius)
+  if (!patina) return
+  patina.addColorStop(0, '#46332b')
+  patina.addColorStop(.52, '#3a302a')
+  patina.addColorStop(1, '#21191900')
+  pen.fillStyle = patina
+  pen.fillRect(0, 0, width, height)
+  pen.save()
+  pen.globalCompositeOperation = 'source-atop'
+  pen.translate(width / 2, height / 2)
+  pen.rotate(-.27)
+  for (let i = -radius; i < radius; i += 1.6) {
+    pen.lineWidth = Math.abs(i % (scale * 2)) < 1.5 ? 1.25 : .55
+    pen.strokeStyle = Math.sin(i * 171) > 0 ? '#e5c59714' : '#100e1654'
+    pen.beginPath()
+    pen.moveTo(-radius, i)
+    const warp = Math.sin(i * .05) * 5 + Math.cos(i * 1.1) * 2
+    pen.bezierCurveTo(-radius * .23, i + warp, radius * .4, i - warp, radius, i)
+    pen.stroke()
+  }
+  pen.rotate(.27)
+  pen.strokeStyle = '#d9af7148'
+  for (const fraction of [.56, .576, .60, .614]) {
+    pen.lineWidth = fraction === .56 ? 1.4 : .75
+    pen.beginPath()
+    pen.arc(0, 0, fraction * radius, 0, 2 * Math.PI)
+    pen.stroke()
+  }
+  pen.beginPath()
+  for (let i = 0; i < 180; i++) {
+    const angle = Math.PI * i / 90, dx = Math.cos(angle) * radius, dy = Math.sin(angle) * radius
+    const tick = i % 15 === 0 ? .66 : i % 5 === 0 ? .625 : .60
+    pen.moveTo(dx * .576, dy * .576)
+    pen.lineTo(dx * tick, dy * tick)
+  }
+  pen.stroke()
+  pen.restore()
+}
+
 /** Мягкая тень под нижним ободом. Контур формирует только маска настила. */
 export function plinthShadow(map: TacticalMap) {
   if (typeof document === 'undefined' || typeof document.createElement !== 'function') return null
-  const margin = 2
+  const margin = Math.max(12, Math.max(map.width, map.height))
   const width = map.width + margin * 2, height = map.height + margin * 2
   const scale = Math.min(20, 768 / Math.max(width, height))
   const canvas = document.createElement('canvas')
@@ -67,6 +113,8 @@ export function plinthShadow(map: TacticalMap) {
   canvas.height = Math.ceil(height * scale)
   const pen = canvas.getContext('2d')
   if (!pen) return null
+  drawTable(pen, canvas.width, canvas.height, scale)
+  pen.fillStyle = '#000'
   pen.beginPath()
   for (let z = 0; z < map.height; z++) for (let x = 0; x < map.width; x++) {
     if (cellExists(map, x, z)) pen.rect((x + margin) * scale, (z + margin) * scale, scale, scale)
@@ -80,6 +128,7 @@ export function plinthShadow(map: TacticalMap) {
   pen.fill()
   const geometry = new THREE.PlaneGeometry(width, height).rotateX(-Math.PI / 2)
   const texture = new THREE.CanvasTexture(canvas)
+  texture.colorSpace = THREE.SRGBColorSpace
   const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, opacity: .8, depthWrite: false })
   const shadow = new THREE.Mesh(geometry, material)
   shadow.name = 'board-plinth-shadow'

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>Асстохан — Сказание</title>
+</head>
+<body id="root">
+  <canvas aria-label="Прогулка по Асстохану"></canvas>
+  <header>
+    <div id="compass" aria-hidden="true">
+      <svg viewBox="0 0 56 56" width="56" height="56" fill="none">
+        <circle cx="28" cy="28" r="22" stroke="#cfac6d"/>
+        <path d="M28 0L34 28 28 56 22 28Z" fill="#744037" stroke="#f1ca83"/>
+        <path d="M28 0L34 28 28 24 22 28Z" fill="#ffe2a8"/>
+        <path d="M0 28L21 26 21 30ZM56 28L35 26 35 30Z" fill="#cfac6d"/>
+      </svg>
+    </div>
+    <div>
+      <h1><button id="choose" aria-haspopup="dialog" title="Открыть список карт (M)"><span id="map-name">Штормберг</span> <small>⌄</small></button></h1>
+      <p id="area"></p>
+    </div>
+  </header>
+  <nav aria-label="Прогулка">
+    <button class="game-action is-compact" id="prev" title="Предыдущая карта (Page Up)" aria-label="Предыдущая карта">‹</button>
+    <button class="game-action is-compact" id="maps-open" title="Выбор карты (M)">Карты <span id="count"></span></button>
+    <button class="game-action is-compact" id="next" title="Следующая карта (Page Down)" aria-label="Следующая карта">›</button>
+    <button class="game-action is-compact" id="plan-open" title="Перейти на другую часть карты (P)">План</button>
+    <button class="game-action is-compact" id="notes-open" title="Замечания с привязкой к месту (N)">Заметки <kbd>N</kbd></button>
+    <button class="game-action is-compact" id="reset" title="Вернуться к началу прогулки (R)">К началу <kbd>R</kbd></button>
+  </nav>
+  <dialog id="walk-maps" aria-labelledby="maps-title">
+    <form method="dialog"><h2 id="maps-title">Карты Асстохана</h2><button class="game-action is-compact">Закрыть <kbd>Esc</kbd></button></form>
+    <div id="map-list"></div>
+    <a id="tavern-link" href="#stormberg-tavern">Таверна «Семь узлов» <small>Отдельная прогулка в Штормберге</small></a>
+    <p>Page Up и Page Down переключают карты. Адрес страницы ведёт на выбранную карту.</p>
+  </dialog>
+  <dialog id="walk-plan" aria-labelledby="plan-title">
+    <form method="dialog"><h2 id="plan-title"></h2><button class="game-action is-compact">Закрыть <kbd>Esc</kbd></button></form>
+    <canvas id="local-map" aria-label="План местности"></canvas>
+    <p id="plan-status" aria-live="polite"></p>
+  </dialog>
+  <div id="tavern-ui"></div>
+  <div id="speech" hidden><strong></strong><p></p></div>
+  <button class="game-action" id="interact" hidden><kbd>E</kbd><span></span></button>
+  <footer>
+    <span><kbd>WASD</kbd> идти</span>
+    <span><kbd>Shift</kbd> бежать</span>
+    <span><kbd>ЛКМ</kbd> удерживать для обзора</span>
+    <span>Колесо для приближения</span>
+  </footer>
+  <div id="loading" role="status">Открываем галерею…</div>
+  <script type="module" src="./app.ts"></script>
+</body>
+</html>

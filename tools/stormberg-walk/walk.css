@@ -1,0 +1,131 @@
+@font-face {
+  font-family: Alegreya;
+  src: url(../../public/assets/fonts/alegreya-cyrillic-variable.woff2);
+  unicode-range: U+0400-052F;
+  font-weight: 400 900;
+}
+@font-face {
+  font-family: Alegreya;
+  src: url(../../public/assets/fonts/alegreya-latin-variable.woff2);
+  font-weight: 400 900;
+  unicode-range: U+0000-03FF,U+2000-206F;
+}
+body {
+  --f-serif: Alegreya, Georgia, serif;
+  margin: 0;
+  background: #21190f;
+  color: #fff1d2;
+  font: 500 18px/1.2 var(--f-serif);
+  text-shadow: 0 1px 5px #160f09, 0 2px 3px #160f09;
+  user-select: none;
+  overflow: hidden;
+}
+body > canvas, body::after, #loading {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+canvas { cursor: grab }
+canvas:active { cursor: grabbing }
+body::after {
+  content: "";
+  background: linear-gradient(#1b1009a6, transparent 17%, transparent 85%, #1b1009b8);
+  pointer-events: none;
+}
+header, footer, #root #interact, #speech, nav { position: fixed; z-index: 1 }
+header, footer { display: flex; align-items: center; pointer-events: none }
+header { top: 22px; left: 28px; gap: 14px }
+h1, p { margin: 0 }
+h1 { font-size: 30px; line-height: 1.05; color: #ffdd9e }
+#compass { filter: drop-shadow(0 1px 3px #130a03); height: 56px }
+nav { top: 28px; right: 28px; display: flex; gap: 5px; align-items: center }
+#choose { background: none; border: 0; padding: 0; color: inherit; text-shadow: inherit; font: inherit; pointer-events: auto; cursor: pointer; text-align: left }
+#choose small { font-size: .73em }
+#choose:hover { color: white }
+#root #prev, #root #next { --action-size: 24px; --action-pad: 10px; line-height: 1 }
+#count { font-variant-numeric: tabular-nums; color: #e4be80 }
+#walk-maps, #walk-plan {
+  background: #261b12; border: 2px solid #b48b55; color: #f6e2bf;
+  padding: clamp(14px, 2vw, 26px); max-width: 90vw; box-sizing: border-box;
+  max-height: 90vh; box-shadow: 0 12px 50px #100a07b0; text-shadow: none;
+}
+#walk-maps { width: 750px }
+#walk-maps::backdrop, #walk-plan::backdrop { background: #130c07a8 }
+:is(#walk-maps, #walk-plan) form { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px }
+:is(#walk-maps, #walk-plan) h2 { font-size: 26px; margin: 0 }
+:is(#walk-maps, #walk-plan) p { color: #d7bc94; text-align: center; margin-top: 14px; font-size: 16px }
+#map-list { display: grid; grid-template-rows: repeat(7, auto); grid-auto-flow: column; column-gap: 19px }
+#map-list a { display: flex; align-items: center; gap: 10px; font-size: 19px; color: #fff1d2; text-decoration: none; border-top: 1px solid #624932; padding: 10px 6px }
+#map-list a:is(:hover, :focus-visible, [aria-current]) { background: #59351d; color: #ffdd9e }
+#tavern-link { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; padding: 11px 6px; border-block: 1px solid #986f3a; color: #ffdd9e; font-weight: 700; text-decoration: none }
+#tavern-link small { color: #d7bc94; font-weight: 500 }
+#tavern-link:is(:hover, :focus-visible, [aria-current]) { background: #59351d }
+#map-list small { font-size: 15px; color: #d3b180; margin-left: auto }
+#map-list b { min-width: 22px; color: #d3a967 }
+#local-map { display: block; width: min(660px, 77vw); height: auto; max-height: 60vh; object-fit: fill; cursor: crosshair }
+@media (max-width: 960px) {
+  nav { top: 14px; right: 12px; gap: 2px }
+  nav kbd, #compass { display: none }
+  header { top: 12px; left: 14px }
+  h1 { font-size: 23px }
+  #root nav .game-action { --action-pad: 8px; --action-size: 14px }
+}
+#speech, #interact, footer {
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+#speech {
+  width: min(460px, 85vw);
+  box-sizing: border-box;
+  background: #25180ff2;
+  border-block: 1px solid #ce984b;
+  padding: 14px 20px;
+  text-align: center;
+  bottom: 78px;
+  font-size: 21px;
+}
+strong { color: #ffdb95; font-size: 22px }
+footer { gap: 22px; flex-wrap: wrap; width: 95vw; justify-content: center }
+footer > span { white-space: nowrap }
+kbd {
+  font: 700 14px/1.2 Georgia, serif;
+  display: inline-block;
+  padding: 3px 6px;
+  margin-right: 3px;
+  color: #f6e2bf;
+  background: #261b12eb;
+  border: 1px solid #c19961;
+  border-radius: 3px;
+}
+#interact { white-space: nowrap; max-width: 90vw }
+#interact:disabled kbd { display: none }
+#interact:not([hidden]) ~ footer { display: none }
+#loading:not([hidden]) {
+  display: grid;
+  place-items: center;
+  background: #21190f;
+  z-index: 2;
+  font-size: 28px;
+}
+#loading:not([hidden])::after {
+  content: ""; position: absolute; top: calc(50% + 37px); width: 18px; height: 18px;
+  border: 2px solid #946335; border-top-color: #ffdd9e; transform: rotate(45deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  #loading:not([hidden])::after { animation: turning 1.6s ease-in-out infinite }
+}
+@keyframes turning { to { transform: rotate(405deg) } }
+@media (max-width: 740px) {
+  header { top: 12px; left: 12px; gap: 5px }
+  nav { top: 71px; left: 11px; right: auto }
+  #map-list { grid-template-rows: none; grid-auto-flow: row }
+  #map-list a { padding-block: 8px; font-size: 16px }
+  #root nav .game-action { --action-pad: 6px }
+  #reset kbd, #compass { display: none }
+  footer { gap: 8px; font-size: 15px }
+  h1 { font-size: 23px }
+  #area { font-size: 15px; max-width: 90vw }
+}
