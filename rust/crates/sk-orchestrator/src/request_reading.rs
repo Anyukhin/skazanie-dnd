@@ -540,6 +540,11 @@ pub fn read_assault(input: &ReadingInput<'_>, intent: &Value) -> Option<HostileR
     if input.structured {
         return None;
     }
+    if !input.explicit_npc && !input.authored_speech && !input.authored_object && !input.original_combat() {
+        if let Some(reading) = sk_agents::hostile_words::captive_reading(input.message, input.state) {
+            return Some(reading);
+        }
+    }
     let maneuver_words = matches!(sk_story::intent_parser::classify_free_action_kind(Some(&Value::String(input.message.to_string()))), Some("compound_maneuver" | "compound_ranged_attack" | "approach_attack"));
     if maneuver_words || input.authored_object || input.authored_speech || js::truthy(intent.get("free_action_kind")) {
         return None;

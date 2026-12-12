@@ -32,7 +32,15 @@ pub const HOSTILE_ASSAULT_KIND: &str = "hostile_assault";
 /// `free_action_kind` заявки, которая открывает бой командой `AttackNpc`.
 pub const HOSTILE_FIGHT_KIND: &str = "hostile_fight";
 
-pub const HOSTILITY_VOTE_TEXT: &str = "Нападение вынесено на голосование. Бой начнётся только при единогласном решении отряда.";
+pub const HOSTILE_CAPTIVE_KIND: &str = "hostile_captive";
+
+pub fn hostility_vote_text(events: &[Value]) -> &'static str {
+    if events.iter().any(|event| event.pointer("/payload/interaction/scenarioHostility/captiveId").is_some_and(Value::is_string)) {
+        "Судьба пленного Ареса вынесена на голосование. До единогласного решения отряда он остаётся под стражей."
+    } else {
+        "Нападение вынесено на голосование. Бой начнётся только при единогласном решении отряда."
+    }
+}
 
 /// Текст ведущего после `AttackNpc` из слов: бой начат, до цели надо дойти.
 pub fn fight_narration(hero_name: &str, npc_name: &str) -> String {
@@ -85,10 +93,57 @@ pub enum HostileReading {
     /// Вне боя NPC с боевым листом стоит не вплотную: бой начинается
     /// (`AttackNpc`), удар — уже в свой ход.
     Fight { npc_id: String },
+    /// Предложение отряду о судьбе пленного. До решения нет исполнения.
+    Captive,
     /// Имя подходит нескольким: вопрос.
     Ambiguous { text: String },
     /// Названного рядом нет: прямой ответ без последствий.
     Absent { text: String },
+}
+
+/// Принимаем только целую заявку с именем. Упоминание плена, обсуждение
+/// или условие не разрешают решить судьбу пленного.
+fn captive_order(words: &str) -> Option<&'static str> {
+    let order = re!(r"^(?:(?:я|мы)\s+)?(?:хочу\s+|хотим\s+)?(\p{L}+)\s+(?:пленного\s+)?(?:короля\s+)?ареса(?:\s+(страже|стражникам|под стражу))?[.!…]*$", "u");
+    let folded = fold(words.trim());
+    let found = order.captures(&folded).ok().flatten()?;
+    match (found.get(1)?.as_str(), found.get(2).is_some()) {
+        ("передаю" | "передаем" | "передать" | "сдаю" | "сдаем" | "сдать", true) => Some("HandCaptiveToGuards"),
+        ("отпускаю" | "отпускаем" | "отпустить" | "освобождаю" | "освободить", false) => Some("ReleaseCaptive"),
+        ("казню" | "казним" | "казнить", false) => Some("ExecuteCaptive"),
+        _ => None,
+    }
+}
+
+pub fn captive_reading(words: &str, state: &Value) -> Option<HostileReading> {
+    use sk_scenario::protected_npcs::{ares_held, astohan_adventure};
+    if !text::test(re!(r"(?<!\p{L})ареса(?!\p{L})", "iu"), words) || !astohan_adventure(state) {
+        return None;
+    }
+    if captive_order(words).is_some() {
+        return Some(if ares_held(state) {
+            HostileReading::Captive
+        } else {
+            HostileReading::Absent { text: "Отряд не держит Ареса в плену. Распорядиться его судьбой сейчас нельзя.".into() }
+        });
+    }
+    let mention = re!(r"(?<!\p{L})(?:казн(?:ить|ю|им)|отпуст(?:ить|им)|отпуска(?:ю|ем)|освобожд(?:аю|аем)|освободить|(?:переда|сда)\p{L}*[^.!?]{0,60}страж\p{L}*)(?!\p{L})", "iu");
+    text::test(mention, words).then(|| HostileReading::Absent {
+        text: "Судьба Ареса не изменилась. Для голосования назовите одно действие с пленным и его имя.".into(),
+    })
+}
+
+/// Номер пленного получает только сервер по текущему состоянию.
+pub fn captive_command(words: &str, state: &Value, actor_id: &str) -> Option<Value> {
+    use serde_json::json;
+    use sk_scenario::protected_npcs::{ares_held, ARES_ID};
+    let command = captive_order(words)?;
+    if !ares_held(state) {
+        return None;
+    }
+    let captive = sk_world_life::captives::held_captive_for_npc(state, Some(&json!(ARES_ID)))?;
+    let id = captive["id"].as_str()?;
+    Some(json!({ "command_type": command, "actor_id": actor_id, "captive_id": id }))
 }
 
 /// Глаголы открытого нападения на человека: если цель не найдена, отвечают,
@@ -552,6 +607,20 @@ mod tests {
         staged.candidates.push(candidate("ogre", "Огр", HostileTargetKind::Enemy));
         assert_eq!(hostile_words_reading("Атакую ближайшего врага мечом", &staged), None);
         assert_eq!(hostile_words_reading("Выманиваем тварь и нападаем на неё!", &staged), None);
+    }
+
+    #[test]
+    fn captive_orders_require_a_single_explicit_choice() {
+        for (words, expected) in [
+            ("Отпускаю пленного Ареса", "ReleaseCaptive"),
+            ("Казнить пленного Ареса", "ExecuteCaptive"),
+            ("Передаю пленного короля Ареса страже.", "HandCaptiveToGuards"),
+        ] {
+            assert_eq!(captive_order(words), Some(expected));
+        }
+        for words in ["Казнить Ареса?", "Не отпускаю Ареса", "«Казнить Ареса»", "Если казнить Ареса", "Отпустить Ареса или казнить", "Передаю Ареса", "Отпускаю Ивару", "Когда-нибудь мы отпустим Ареса"] {
+            assert_eq!(captive_order(words), None, "{words}");
+        }
     }
 
     #[test]

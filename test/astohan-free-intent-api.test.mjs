@@ -128,6 +128,21 @@ test('Уточнение цели одним именем сохраняет р�
   assert.ok(!types(selected).includes('NpcAssaulted'))
 })
 
+test('Без пленного и при обсуждении его судьбы нет решения, боя или ложного успеха', { timeout: runnerTimeout(90_000) }, async t => {
+  const { say, journal } = await openCourt(t, 'INTENT-CAPTIVE')
+  const before = await journal()
+  for (const [index, words] of [
+    'Отпускаю пленного Ареса', 'Казнить пленного Ареса', 'Передаю пленного короля Ареса страже',
+    'Казнить Ареса?', 'Не отпускаю Ареса', '«Казнить Ареса»', 'Если казнить Ареса, что будет?', 'Отпустить Ареса или казнить',
+  ].entries()) {
+    const reply = expectStatus(await say('captive-' + index, words))
+    assert.doesNotMatch(reply.narration, /так и происходит|никто не мешает|ничто этому не препятствует/iu)
+    assert.ok(!reply.clarification && !reply.turn_consumed, words)
+    assert.deepEqual(types(reply), [], words)
+  }
+  assert.equal((await journal()).events.length, before.events.length)
+})
+
 test('Отказ от задания отрядом открывает голосование только по поручению Ареса', { timeout: runnerTimeout(90_000) }, async t => {
   const code = 'INTENT-QUEST'
   const { say, client, server, journal } = await openCourt(t, code)
