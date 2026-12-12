@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { ArrowLeft, Building2, Landmark, MapPin, ScrollText } from 'lucide-react'
+import { Building2, Landmark, MapPin, ScrollText } from 'lucide-react'
 
 import type { WorldMapCityPlace, WorldMapLocation } from './types'
 import './city-overview.css'
@@ -46,7 +46,7 @@ export function CityOverviewView({ campaignName, location, onBack }: {
       <div><span>ГЛОБАЛЬНАЯ КАРТА · ПЛАН ГОРОДА</span><h1>{overview.name}</h1><p>{overview.summary}</p></div>
       <div className="city-overview-header-actions">
         <div className="world-map-stats"><span><Building2 size={14}/>{overview.districts.length} районов</span><span><Landmark size={14}/>{overview.places.length} мест</span></div>
-        <button type="button" className="city-overview-back" onClick={onBack}><ArrowLeft size={15}/>К глобальной карте</button>
+        <button type="button" className="city-overview-back game-action is-back is-compact" onClick={onBack}>К глобальной карте</button>
       </div>
     </header>
 

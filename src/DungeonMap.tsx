@@ -3183,17 +3183,18 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
             <div className="npc-menu-main">
               <button
                 type="button"
-                className="npc-menu-primary"
+                className="npc-menu-primary game-action is-primary is-compact"
                 disabled={combatActive || !sceneNpc.alive || narrating}
                 title={combatActive ? 'Разговор недоступен во время боя' : !sceneNpc.alive ? 'Собеседник недоступен' : narrating ? 'Дождитесь ответа Рассказчика' : 'Открыть адресованный разговор'}
                 onClick={() => openNpcDossier(sceneNpc.id, 'talk')}
               >Заговорить</button>
-              <button type="button" onClick={() => openNpcDossier(sceneNpc.id, 'inspect')} title="Открыть публичное досье, не расходуя действие">Осмотреть</button>
+              <button className="game-action is-compact" type="button" onClick={() => openNpcDossier(sceneNpc.id, 'inspect')} title="Открыть публичное досье, не расходуя действие">Осмотреть</button>
             </div>
             <div className="npc-menu-group" role="group" aria-label="Сделка">
               <span>Сделка</span>
               <div>
                 <button
+                  className="game-action is-compact"
                   type="button"
                   disabled={sceneNpcGiftBlocked}
                   title={combatActive
@@ -3221,6 +3222,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
                 {npcBribeOpen
                   ? <span className="npc-menu-bribe" role="group" aria-label="Сколько дать">
                       {(['монету', 'кошель', 'щедро'] as const).map((tier) => <button
+                        className="game-action is-compact"
                         key={tier}
                         type="button"
                         disabled={combatActive || !sceneNpc.alive || narrating || tacticalBusy || !canAct}
@@ -3230,6 +3232,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
                       <button type="button" className="npc-menu-back" onClick={() => setNpcBribeOpen(false)} aria-label="Назад к меню" title="Назад">‹</button>
                     </span>
                   : <button
+                      className="game-action is-compact"
                       type="button"
                       aria-haspopup="true"
                       aria-expanded={false}
@@ -3251,6 +3254,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
                     не принимает. */}
                 {blessingPriests.some((priest) => priest.id === sceneNpc.id)
                   ? <button
+                      className="game-action is-compact"
                       type="button"
                       disabled={combatActive || !sceneNpc.alive || narrating || tacticalBusy || !canAct || blessingHeld || !blessingAvailable || activeHeroPurseCp < blessingDonationCp}
                       title={combatActive
@@ -3280,6 +3284,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
                     молчать о заведомо невозможном тоже нельзя: подсказка называет
                     причину до нажатия. */}
                 <button
+                  className="game-action is-danger is-compact"
                   type="button"
                   disabled={combatActive || !sceneNpc.alive || narrating || tacticalBusy || !canAct}
                   title={combatActive
@@ -3296,6 +3301,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
                   onClick={() => { void onNpcAction(`Незаметно обчищаю карманы: ${sceneNpc.name}`, sceneNpc.id) }}
                 >Обчистить карманы</button>
                 <button
+                  className="game-action is-danger is-compact"
                   type="button"
                   disabled={combatActive || !sceneNpc.alive || !sceneNpc.can_start_combat || narrating || tacticalBusy || !canAct}
                   title={combatActive
@@ -3727,7 +3733,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
         <div><strong>{merchantPrompt.name}</strong>
           <small role="status">{(!merchantNearby && npcDossier?.error) || approachBlocked || [merchantPrompt.role, merchantNearby ? 'рядом' : `путь ${approach?.costFeet} фт.`].filter(Boolean).join(' · ')}</small>
         </div>
-        <button type="button" autoFocus className="merchant-approach-confirm" disabled={Boolean(approachBlocked)} onClick={() => void approachAndTalk()}>
+        <button type="button" autoFocus className="merchant-approach-confirm game-action is-primary is-compact" disabled={Boolean(approachBlocked)} onClick={() => void approachAndTalk()}>
           {merchantNearby ? <MessageSquare size={17} /> : <Footprints size={17} />}
           {merchantNearby ? 'Заговорить' : 'Подойти и заговорить'}
         </button>
@@ -3746,7 +3752,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
           у края доски, как в макете боя. Полный текст — в хронике. */}
       {chatCollapsed && collapsedSubtitle && <p className="board-subtitle" aria-live="polite"><b>Рассказчик:</b> {collapsedSubtitle}</p>}
       {chatCollapsed && combatActive && miniBattleLog.length > 0 && <section className="board-mini-log" aria-label="Журнал боя">
-        <header><b>Журнал боя</b><button type="button" onClick={() => toggleChat(false)}>Открыть чат</button></header>
+        <header><b>Журнал боя</b><button className="game-action is-compact" type="button" onClick={() => toggleChat(false)}>Открыть чат</button></header>
         {miniBattleLog.map((line) => <div key={line.id} className="board-mini-log-row"><span>{line.who}</span><small>{line.roll}</small><em className={line.tone}>{line.result}</em></div>)}
       </section>}
       {pendingTarget && !inspectedPreparedAttack && (combatActive || preparedOpensCombat) && (() => {
@@ -3787,8 +3793,8 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
         </div>
         <footer>
           <span>{missileSubmitting ? 'Применяем заклинание…' : missileCanCast ? (combatActive ? 'Enter — сотворить' : 'Заклинание начнёт бой') : 'Щёлкните по цели для каждого дротика'}</span>
-          <button type="button" className="missile-assignment-cancel" disabled={missileSubmitting} onClick={clearPrepared}>Отменить</button>
-          <button type="button" className="missile-assignment-confirm" disabled={!missileCanCast} onClick={castAssignedMissiles}>Сотворить</button>
+          <button type="button" className="missile-assignment-cancel game-action is-compact" disabled={missileSubmitting} onClick={clearPrepared}>Отменить</button>
+          <button type="button" className="missile-assignment-confirm game-action is-primary is-compact" disabled={!missileCanCast} onClick={castAssignedMissiles}>Сотворить</button>
         </footer>
       </section>}
       <TacticalBoard
@@ -3910,7 +3916,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
           </span>}
         </div>
       </details>
-      {spellbookOpen && <Suspense fallback={<section className="spellbook-catalog spellbook-loading" role="dialog" aria-modal="true" aria-label={`Книга заклинаний: ${activeName}`} onPointerDown={(event) => event.stopPropagation()}><p role="status">Открываем книгу заклинаний…</p><button type="button" onClick={() => setSpellbookOpen(false)}>Закрыть</button></section>}><Spellbook
+      {spellbookOpen && <Suspense fallback={<section className="spellbook-catalog spellbook-loading" role="dialog" aria-modal="true" aria-label={`Книга заклинаний: ${activeName}`} onPointerDown={(event) => event.stopPropagation()}><p role="status">Открываем книгу заклинаний…</p><button className="game-action is-compact" type="button" onClick={() => setSpellbookOpen(false)}>Закрыть</button></section>}><Spellbook
         spells={heroBook}
         catalogSpells={spellbookSpells}
         heroSummary={heroSpellLine}
@@ -3993,7 +3999,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
           </div>
           <footer>
             {merchantInspect
-              ? <button className="merchant-start-talk" type="button" onClick={() => openNpcDossier(dossierSceneNpc.id, 'talk')}><MessageSquare size={15} />{merchantNearby ? 'Заговорить' : 'Как подойти'}</button>
+              ? <button className="merchant-start-talk game-action is-primary is-compact" type="button" onClick={() => openNpcDossier(dossierSceneNpc.id, 'talk')}><MessageSquare size={15} />{merchantNearby ? 'Заговорить' : 'Как подойти'}</button>
               : npcDossier?.mode === 'transfer'
               ? <form className="npc-gift-picker" onSubmit={submitNpcGift}>
                   <label>
@@ -4023,14 +4029,14 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
                       onChange={(event) => setGiftQuantity(Math.max(1, Math.min(selectedGiftAvailable, Math.floor(Number(event.target.value) || 1))))}
                     />
                   </label>
-                  <button type="submit" disabled={!dossierCanReceiveGift || !selectedGiftItem || giftQuantity > selectedGiftAvailable}><Send size={15} />Передать</button>
+                  <button className="game-action is-primary is-compact" type="submit" disabled={!dossierCanReceiveGift || !selectedGiftItem || giftQuantity > selectedGiftAvailable}><Send size={15} />Передать</button>
                   {transferableGiftItems.length === 0 && <em>Нет свободных предметов: экипированные и настроенные вещи передавать нельзя.</em>}
                   {tacticalError && <p className="npc-gift-error">{tacticalError}</p>}
                 </form>
               : <>
                   {merchantTalk && <>
                     <p className="merchant-greeting">{dossierConversations[0]?.npc_reply || dossierDialogue?.greeting || dossierSocialNpc?.public_summary || 'Можно спросить о товарах и услугах.'}</p>
-                    <button className="npc-dialog-trade" type="button" autoFocus disabled={!dossierCanTalk || !canStartMerchantTalk || dossierProposalPending}
+                    <button className="npc-dialog-trade game-action is-primary is-compact" type="button" autoFocus disabled={!dossierCanTalk || !canStartMerchantTalk || dossierProposalPending}
                       onClick={() => onOpenMerchant(dossierSceneNpc.id)}><Store size={17} />Торговать</button>
                   </>}
                   {dossierDialogue && <div className="npc-dialogue-options">
@@ -4054,7 +4060,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
                   </div>}
                   {dossierProposalPending && !combatActive && <p className="npc-dialog-pending-check" role="status">
                     Ведущий ждёт ответа на проверку — разговор продолжится после неё.
-                    <button type="button" onClick={() => setNpcDossier(null)}>К проверке</button>
+                    <button className="game-action is-primary is-next is-compact" type="button" onClick={() => setNpcDossier(null)}>К проверке</button>
                   </p>}
                   <form onSubmit={submitNpcDialogue}>
                     <input
@@ -4065,21 +4071,22 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
                       placeholder={dossierWaiting ? 'Ожидаем ответ собеседника…' : dossierCanTalk ? (dossierDialogue ? 'Свои слова — или цифра реплики…' : 'Сказать своими словами…') : combatActive ? 'Разговор недоступен во время боя' : dossierProposalPending ? 'Сначала ответьте на проверку ведущего' : 'Собеседник сейчас недоступен'}
                       aria-label={`Реплика для ${dossierSceneNpc.name}`}
                     />
-                    <button type="submit" disabled={!dossierCanTalk || !npcDialogueText.trim()}><Send size={15} />Сказать</button>
+                    <button className="game-action is-primary is-compact" type="submit" disabled={!dossierCanTalk || !npcDialogueText.trim()}><Send size={15} />Сказать</button>
                   </form>
                 </>}
             {dossierCaptive && npcDossier?.mode !== 'transfer' && <div className="npc-dialog-captive-actions">
               <button
+                className="game-action is-compact"
                 type="button"
                 disabled={captiveActionsBlocked || !dossierCaptive.pending_knowledge}
                 title={dossierCaptive.pending_knowledge ? 'Допрос: проверка Запугивания против серверной СЛ' : 'Пленный уже всё рассказал'}
                 onClick={() => onCaptiveAction(dossierCaptive.id, 'interrogate', 'intimidation')}
               ><Skull size={14} />Допросить</button>
-              <button type="button" disabled={captiveActionsBlocked} title="Накормить связанного" onClick={() => onCaptiveAction(dossierCaptive.id, 'feed')}><Soup size={14} />Накормить</button>
-              <button type="button" disabled={captiveActionsBlocked} title="Отпустить живым" onClick={() => { setNpcDossier(null); void onCaptiveAction(dossierCaptive.id, 'release') }}><Unlink size={14} />Отпустить</button>
-              <button type="button" disabled={captiveActionsBlocked} title="Сдать страже поселения" onClick={() => { setNpcDossier(null); void onCaptiveAction(dossierCaptive.id, 'hand-over') }}><Gavel size={14} />Сдать страже</button>
+              <button className="game-action is-compact" type="button" disabled={captiveActionsBlocked} title="Накормить связанного" onClick={() => onCaptiveAction(dossierCaptive.id, 'feed')}><Soup size={14} />Накормить</button>
+              <button className="game-action is-compact" type="button" disabled={captiveActionsBlocked} title="Отпустить живым" onClick={() => { setNpcDossier(null); void onCaptiveAction(dossierCaptive.id, 'release') }}><Unlink size={14} />Отпустить</button>
+              <button className="game-action is-compact" type="button" disabled={captiveActionsBlocked} title="Сдать страже поселения" onClick={() => { setNpcDossier(null); void onCaptiveAction(dossierCaptive.id, 'hand-over') }}><Gavel size={14} />Сдать страже</button>
             </div>}
-            {merchantTalk && <button className="merchant-end-talk" type="button" onClick={() => setNpcDossier(null)}>Закончить разговор</button>}
+            {merchantTalk && <button className="merchant-end-talk game-action is-compact" type="button" onClick={() => setNpcDossier(null)}>Закончить разговор</button>}
           </footer>
         </section>
       </div>}
@@ -4271,7 +4278,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
               <div className={`tavern-leave${tavernSurrenderPending ? ' confirming' : ''}`}>
                 <button
                   type="button"
-                  className="tavern-action action-leave"
+                  className="tavern-action action-leave game-action is-danger is-compact"
                   disabled={tavernActionsBlocked}
                   title={tavernSurrenderPending
                     ? `Подтвердите: ${tavernRound.stake_cp} мм со стола останутся сопернику`
@@ -4284,7 +4291,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
                 ><DoorOpen size={13} />{tavernSurrenderPending ? `Подтвердить сдачу · −${tavernRound.stake_cp} мм` : 'Встать из-за стола'}</button>
                 {tavernSurrenderPending && <button
                   type="button"
-                  className="tavern-action action-leave-cancel"
+                  className="tavern-action action-leave-cancel game-action is-compact"
                   onClick={() => setTavernSurrenderRoundId('')}
                 ><X size={13} />Остаться за столом</button>}
                 <small>
@@ -4335,7 +4342,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
                   </div>
                   <button
                     type="button"
-                    className="tavern-action action-dice"
+                    className="tavern-action action-dice game-action is-primary is-compact"
                     disabled={tavernActionsBlocked || !chosenTavernOpponentId || !chosenTavernStakeCp || activeHeroPurseCp < chosenTavernStakeCp || tavernOpponentMaxStakeCp < chosenTavernStakeCp}
                     title={activeHeroPurseCp < chosenTavernStakeCp
                       ? 'На ставку не хватает монет'
@@ -4348,7 +4355,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
                 <div className="tavern-drink">
                   <button
                     type="button"
-                    className="tavern-action action-drink"
+                    className="tavern-action action-drink game-action is-compact"
                     disabled={tavernActionsBlocked || activeHeroPurseCp < Number(tavern.drink_price_cp ?? 0)}
                     title={activeHeroPurseCp < Number(tavern.drink_price_cp ?? 0) ? 'На выпивку не хватает монет' : 'Кружка эля из кошелька'}
                     onClick={() => { void onOrderTavernDrink() }}
@@ -4412,7 +4419,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
             <div className="letters-send">
               <button
                 type="button"
-                className="letter-action action-send"
+                className="letter-action action-send game-action is-primary is-compact"
                 disabled={Boolean(letterBlockReason)}
                 title={letterBlockReason || `Курьер возьмёт ${letterFeeCp} мм и повезёт письмо ${chosenLetterAddressee?.leagues ?? 0} перех.`}
                 onClick={() => {
@@ -4455,21 +4462,23 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
               </p>
               <div className="captive-actions">
                 <button
+                  className="game-action is-compact"
                   type="button"
                   disabled={captiveActionsBlocked || !captive.pending_knowledge}
                   title={captive.pending_knowledge ? 'Проверка Запугивания против серверной СЛ' : 'Пленный уже всё рассказал'}
                   onClick={() => onCaptiveAction(captive.id, 'interrogate', 'intimidation')}
                 ><Skull size={13} />Допросить</button>
                 <button
+                  className="game-action is-compact"
                   type="button"
                   disabled={captiveActionsBlocked || !captive.pending_knowledge}
                   title={captive.pending_knowledge ? 'Проверка Убеждения против серверной СЛ' : 'Пленный уже всё рассказал'}
                   onClick={() => onCaptiveAction(captive.id, 'interrogate', 'persuasion')}
                 ><MessageSquare size={13} />Уговорить</button>
-                <button type="button" disabled={captiveActionsBlocked} title="Накормить: сутки без еды считаются жестокостью" onClick={() => onCaptiveAction(captive.id, 'feed')}><Soup size={13} />Накормить</button>
-                <button type="button" disabled={captiveActionsBlocked} title="Отпустить живым: пощажённый это запомнит" onClick={() => onCaptiveAction(captive.id, 'release')}><Unlink size={13} />Отпустить</button>
-                <button type="button" disabled={captiveActionsBlocked} title="Сдать страже поселения: награда и слава закона" onClick={() => onCaptiveAction(captive.id, 'hand-over')}><Gavel size={13} />Сдать страже</button>
-                <button className="captive-execute" type="button" disabled={captiveActionsBlocked} title="Убить связанного. Это поступок жестокости, и мир его запомнит" onClick={() => onCaptiveAction(captive.id, 'execute')}><Swords size={13} />Убить</button>
+                <button className="game-action is-compact" type="button" disabled={captiveActionsBlocked} title="Накормить: сутки без еды считаются жестокостью" onClick={() => onCaptiveAction(captive.id, 'feed')}><Soup size={13} />Накормить</button>
+                <button className="game-action is-compact" type="button" disabled={captiveActionsBlocked} title="Отпустить живым: пощажённый это запомнит" onClick={() => onCaptiveAction(captive.id, 'release')}><Unlink size={13} />Отпустить</button>
+                <button className="game-action is-compact" type="button" disabled={captiveActionsBlocked} title="Сдать страже поселения: награда и слава закона" onClick={() => onCaptiveAction(captive.id, 'hand-over')}><Gavel size={13} />Сдать страже</button>
+                <button className="captive-execute game-action is-danger is-compact" type="button" disabled={captiveActionsBlocked} title="Убить связанного. Это поступок жестокости, и мир его запомнит" onClick={() => onCaptiveAction(captive.id, 'execute')}><Swords size={13} />Убить</button>
               </div>
             </article>
           })}
@@ -4486,6 +4495,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
             <p>На привале держит стражу: Восприятие лагеря идёт с преимуществом.</p>
             <div className="beast-actions">
               <button
+                className="game-action is-compact"
                 type="button"
                 disabled={beastActionsBlocked || Boolean(companion.blocked_reason)}
                 title={companion.blocked_reason === 'combat_active'
@@ -4529,6 +4539,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
             </p>}
             <div className="beast-actions">
               <button
+                className="game-action is-primary is-compact"
                 type="button"
                 disabled={beastActionsBlocked || outOfReach || candidate.stage === 'calmed'}
                 title={beastOffTurn
@@ -4541,6 +4552,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
                 onClick={() => onBeastAction(candidate.id, 'calm')}
               ><PawPrint size={13} />{candidate.stage === 'fed' ? 'Приручить' : 'Успокоить'}</button>
               <button
+                className="game-action is-compact"
                 type="button"
                 disabled={beastActionsBlocked || outOfReach || candidate.stage !== 'calmed'}
                 title={beastOffTurn
@@ -4561,8 +4573,8 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
             ? <>
                 <p>Короткий отдых откроет поштучный расход костей хитов. Долгий пройдёт атомарно.</p>
                 <div>
-                  <button disabled={!canAct || narrating || Boolean(state.pendingCheck)} onClick={() => onStartRest('short')}><CombatIcon id="short-rest" kind="action" size={16} compact />Короткий · 1 час</button>
-                  <button disabled={!canAct || narrating || Boolean(state.pendingCheck)} onClick={() => onStartRest('long')}><CombatIcon id="long-rest" kind="action" size={16} compact />Долгий · 8 часов</button>
+                  <button className="game-action is-compact" disabled={!canAct || narrating || Boolean(state.pendingCheck)} onClick={() => onStartRest('short')}><CombatIcon id="short-rest" kind="action" size={16} compact />Короткий · 1 час</button>
+                  <button className="game-action is-compact" disabled={!canAct || narrating || Boolean(state.pendingCheck)} onClick={() => onStartRest('long')}><CombatIcon id="long-rest" kind="action" size={16} compact />Долгий · 8 часов</button>
                 </div>
               </>
             : activeRest.reason === 'knockout'
@@ -4573,11 +4585,12 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
                 <p>Короткий отдых идёт. Кости хитов: {hitPointDiceRemaining}/{hitPointDice?.maximum ?? 0} · d{hitPointDice?.die_size ?? 8}. {hitPointDieBlockedReason ?? 'Можно потратить одну кость и снова оценить состояние.'}</p>
                 <div>
                   <button
+                    className="game-action is-compact"
                     disabled={!canAct || narrating || Boolean(state.pendingCheck) || Boolean(hitPointDieBlockedReason)}
                     title={hitPointDieBlockedReason ?? `Бросить 1d${hitPointDice?.die_size ?? 8} и добавить модификатор Телосложения`}
                     onClick={onSpendHitPointDie}
                   >Потратить 1d{hitPointDice?.die_size ?? 8}</button>
-                  <button disabled={!canAct || narrating || Boolean(state.pendingCheck)} onClick={onCompleteRest}>Завершить отдых</button>
+                  <button className="game-action is-primary is-compact" disabled={!canAct || narrating || Boolean(state.pendingCheck)} onClick={onCompleteRest}>Завершить отдых</button>
                 </div>
               </>}
         </section></SituationalSlot>}
@@ -5117,8 +5130,8 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
             <span>Ещё можно:</span>
             <ul id="end-turn-confirm-list">{unspentTurnResources.map((item) => <li key={item}>{item}</li>)}</ul>
             <div className="end-turn-confirm-actions">
-              <button type="button" className="confirm" onClick={onFinishTurn} disabled={tacticalBusy}>Завершить</button>
-              <button type="button" onClick={() => setEndTurnConfirm(false)} autoFocus>Вернуться</button>
+              <button type="button" className="confirm game-action is-primary is-compact" onClick={onFinishTurn} disabled={tacticalBusy}>Завершить</button>
+              <button className="game-action is-compact" type="button" onClick={() => setEndTurnConfirm(false)} autoFocus>Вернуться</button>
             </div>
             <label><input type="checkbox" checked={skipEndTurnConfirm} onChange={(event) => setSkipEndTurnConfirm(event.target.checked)} /> Не спрашивать до конца боя</label>
           </div>}

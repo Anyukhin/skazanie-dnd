@@ -236,14 +236,14 @@ function Sidebar({
           <button type="button" className={`rail-item master-menu-button ${masterMenuOpen ? 'open' : ''}`} aria-haspopup="menu" aria-expanded={masterMenuOpen} onClick={onToggleMasterMenu} title="Инструменты мастера"><Crown size={22} strokeWidth={1.6} /><span>Мастер</span></button>
           {masterMenuOpen && <div className="master-menu-list" role="menu" aria-label="Инструменты мастера">
             <small>Ход</small>
-            {canManageLifecycle && ['active', 'paused'].includes(lifecycleStatus) && <button type="button" role="menuitem" onClick={() => { onToggleMasterMenu(); onRunCampaignControl('rewind_turn') }} disabled={campaignControlBusy || lifecycleBusy} title="Вернуть состояние к началу последней серверной команды"><RotateCcw size={15} />Откатить ход</button>}
-            {canManageLifecycle && ['active', 'paused'].includes(lifecycleStatus) && <button type="button" role="menuitem" onClick={() => { onToggleMasterMenu(); onRunCampaignControl('replay_scene') }} disabled={campaignControlBusy || lifecycleBusy} title="Вернуть состояние к началу текущей сцены"><History size={15} />Переиграть сцену</button>}
+            {canManageLifecycle && ['active', 'paused'].includes(lifecycleStatus) && <button className="game-action is-compact" type="button" role="menuitem" onClick={() => { onToggleMasterMenu(); onRunCampaignControl('rewind_turn') }} disabled={campaignControlBusy || lifecycleBusy} title="Вернуть состояние к началу последней серверной команды"><RotateCcw size={15} />Откатить ход</button>}
+            {canManageLifecycle && ['active', 'paused'].includes(lifecycleStatus) && <button className="game-action is-compact" type="button" role="menuitem" onClick={() => { onToggleMasterMenu(); onRunCampaignControl('replay_scene') }} disabled={campaignControlBusy || lifecycleBusy} title="Вернуть состояние к началу текущей сцены"><History size={15} />Переиграть сцену</button>}
             <small>Кампания</small>
-            <button type="button" role="menuitem" onClick={() => { onToggleMasterMenu(); onImportMap() }} disabled={lifecycleBusy} title="Загрузить карту локации из слэба TaleSpire"><MapIcon size={15} />Импорт карты из TaleSpire</button>
+            <button className="game-action is-compact" type="button" role="menuitem" onClick={() => { onToggleMasterMenu(); onImportMap() }} disabled={lifecycleBusy} title="Загрузить карту локации из слэба TaleSpire"><MapIcon size={15} />Импорт карты из TaleSpire</button>
             {!persistentCampaign && (arcChainEnabled
-              ? <button type="button" role="menuitem" onClick={() => { onToggleMasterMenu(); onChangeLifecycle('conclude_after_arc') }} disabled={lifecycleBusy} title="Развязка текущей арки закончит кампанию эпилогом">Закончить на этой арке</button>
-              : <button type="button" role="menuitem" onClick={() => { onToggleMasterMenu(); onChangeLifecycle('chain_arcs') }} disabled={lifecycleBusy} title="Развязка арки откроет следующую теми же героями: снаряжение, слава и незакрытые нити переезжают">Играть дальше арками</button>)}
-            <button type="button" role="menuitem" className="danger" onClick={() => { onToggleMasterMenu(); if (window.confirm('Завершить кампанию и создать эпилог? Это действие необратимо.')) onChangeLifecycle('complete') }} disabled={lifecycleBusy}>Завершить кампанию</button>
+              ? <button className="game-action is-compact" type="button" role="menuitem" onClick={() => { onToggleMasterMenu(); onChangeLifecycle('conclude_after_arc') }} disabled={lifecycleBusy} title="Развязка текущей арки закончит кампанию эпилогом">Закончить на этой арке</button>
+              : <button className="game-action is-compact" type="button" role="menuitem" onClick={() => { onToggleMasterMenu(); onChangeLifecycle('chain_arcs') }} disabled={lifecycleBusy} title="Развязка арки откроет следующую теми же героями: снаряжение, слава и незакрытые нити переезжают">Играть дальше арками</button>)}
+            <button type="button" role="menuitem" className="danger game-action is-danger is-compact" onClick={() => { onToggleMasterMenu(); if (window.confirm('Завершить кампанию и создать эпилог? Это действие необратимо.')) onChangeLifecycle('complete') }} disabled={lifecycleBusy}>Завершить кампанию</button>
           </div>}
         </div>}
         <button type="button" className="rail-item rail-account" onClick={onLogout} title={`${accountName} · ${activeHeroName}. Выйти из аккаунта`} aria-label={`Выйти из аккаунта ${accountName}`}><LogOut size={20} strokeWidth={1.6} /><span>Выйти</span></button>
@@ -323,7 +323,7 @@ function CampaignPausedNotice({ canManage, busy, onResume }: { canManage: boolea
       <strong>Игровые действия временно остановлены</strong>
       <p>{canManage ? 'Вы можете продолжить кампанию тем же серверным управлением жизненным циклом.' : 'Продолжить игру может владелец кампании.'}</p>
     </span>
-    {canManage && <button type="button" disabled={busy} onClick={onResume}><LockOpen size={15} />Продолжить</button>}
+    {canManage && <button className="game-action is-primary is-compact" type="button" disabled={busy} onClick={onResume}><LockOpen size={15} />Продолжить</button>}
   </section>
 }
 
@@ -341,8 +341,8 @@ function LevelUpScreen({ levelUp, canOpenSheet, onOpenSheet, onClose }: {
       <h1 id="level-up-title">Новый уровень!</h1>
       <p><strong>{levelUp.character}</strong> теперь {levelUp.level}-го уровня.</p>
       <div>
-        {canOpenSheet && <button type="button" onClick={onOpenSheet}><Sparkles size={16} />Открыть лист героя</button>}
-        <button type="button" className="quiet" onClick={onClose}>{canOpenSheet ? 'Позже' : 'Продолжить'}</button>
+        {canOpenSheet && <button className="game-action is-primary" type="button" onClick={onOpenSheet}><Sparkles size={16} />Открыть лист героя</button>}
+        <button type="button" className="quiet game-action" onClick={onClose}>{canOpenSheet ? 'Позже' : 'Продолжить'}</button>
       </div>
     </section>
   </div>
@@ -505,7 +505,7 @@ function ProposalQuestion({ busy, answer, onAsk }: { busy: boolean; answer: stri
     else setError(outcome.error)
   }}>
     <label>Уточнить перед действием<input value={question} onChange={(event) => setQuestion(event.target.value)} disabled={busy} placeholder="Например: что произойдёт при неудаче?" /></label>
-    <button type="submit" disabled={busy || !question.trim()}>Спросить ведущего</button>
+    <button className="game-action is-primary is-compact" type="submit" disabled={busy || !question.trim()}>Спросить ведущего</button>
     {(error || answer) && <p role="status">{error || answer}</p>}
   </form>
 }
@@ -553,7 +553,7 @@ function DiceCheckCard({ check, onRoll, onCancel, busy = false, children }: { ch
       <p>{resolving ? 'Рассказчик учитывает результат и продолжает сцену…' : check.proposal ? 'До подтверждения ход и ресурсы не расходуются. Можно отказаться и описать другой способ.' : 'Нажмите на кость — что выпадет, то и будет.'}</p>
       <div className="dice-check__footer">
         {children}
-        <button className="cancel-check cancel-check--dismiss" onClick={onCancel} disabled={busy || check.status === 'rolling' || (Boolean(check.proposal) && check.status === 'resolving')}>{check.result ? 'Закрыть проверку' : 'Отказаться от действия'}</button>
+        <button className="cancel-check cancel-check--dismiss game-action is-compact" onClick={onCancel} disabled={busy || check.status === 'rolling' || (Boolean(check.proposal) && check.status === 'resolving')}>{check.result ? 'Закрыть проверку' : 'Отказаться от действия'}</button>
       </div>
     </div>
   )
@@ -709,7 +709,7 @@ function InviteModal({ code, onClose }: { code: string; onClose: () => void }) {
         <span className="eyebrow">ПРИГЛАШЕНИЕ В ОТРЯД</span>
         <h2 id="invite-modal-title">Соберите героев</h2>
         <p>Одна ссылка для друзей. Каждый новый игрок получает свободное место для героя. Ссылка действует семь дней.</p>
-        <div className="invite-code"><span>{code}</span><button onClick={copy} disabled={busy}><Copy size={16} />{busy ? 'Создаём…' : copied ? 'Скопировано' : link ? 'Копировать' : 'Создать и скопировать'}</button></div>
+        <div className="invite-code"><span>{code}</span><button className="game-action is-primary is-compact" onClick={copy} disabled={busy}><Copy size={16} />{busy ? 'Создаём…' : copied ? 'Скопировано' : link ? 'Копировать' : 'Создать и скопировать'}</button></div>
         {local && <label className="invite-public">
           <span>Адрес игры для друзей</span>
           <input value={publicAddress} onChange={(event) => { setPublicAddress(event.target.value); setCopied(false) }} placeholder="например, https://ваш-адрес.pinggy.link" aria-label="Адрес игры для друзей" spellCheck={false} />
@@ -768,7 +768,7 @@ function ReactionPrompt({ actorName, sourceName, window, clock, busy, beneficiar
         {slotChoices.length > 1 && <label className="reaction-slot"><span>Ячейка</span><select value={chosenSlot} disabled={busy} onChange={(event) => setChosenSlots((current) => ({ ...current, [option.id]: Number(event.target.value) }))}>{slotChoices.map((level) => <option key={level} value={level}>{level}-й круг</option>)}</select></label>}
       </div>
     })}</div>
-    {!savingThrowBonus && <footer><button disabled={busy} onClick={onDecline}>{busy ? 'Применяем…' : failedSave ? 'Оставить провал' : 'Не реагировать'}</button><span>{failedSave ? 'Несгибаемый не расходует реакцию и восстанавливается после продолжительного отдыха.' : 'Реакция восстановится в начале следующего хода героя. Чтобы отвечать без вопроса, выберите режим «Сразу» на панели героя.'}</span></footer>}
+    {!savingThrowBonus && <footer><button className="game-action is-compact" disabled={busy} onClick={onDecline}>{busy ? 'Применяем…' : failedSave ? 'Оставить провал' : 'Не реагировать'}</button><span>{failedSave ? 'Несгибаемый не расходует реакцию и восстанавливается после продолжительного отдыха.' : 'Реакция восстановится в начале следующего хода героя. Чтобы отвечать без вопроса, выберите режим «Сразу» на панели героя.'}</span></footer>}
     {savingThrowBonus && <footer><span>Этот выбор не расходует реакцию.</span></footer>}
   </section></div>
 }
@@ -825,14 +825,14 @@ function DeathScreen({ heroes, partyDefeated, busy, error, onResolve, onClose, o
             <button className="resurrect-hero" disabled={busy} onClick={() => { setLocalError(null); onResolve(hero.id, 'resurrect') }}><Sparkles size={17} /><span><strong>Воскресить</strong><small>Вернётся с 1 ОЗ</small></span></button>
             {!replacing ? <button disabled={busy} onClick={() => setReplacementOpen((current) => ({ ...current, [hero.id]: true }))}><Users size={17} /><span><strong>Новый герой</strong><small>Заменит погибшего и откроет лист</small></span></button> : <div className="replacement-name-field">
               <input value={replacementNames[hero.id] ?? ''} maxLength={120} autoFocus placeholder="Имя нового героя" onChange={(event) => setReplacementNames((current) => ({ ...current, [hero.id]: event.target.value }))} onKeyDown={(event) => { if (event.key === 'Enter') replace(hero) }} />
-              <button disabled={busy} onClick={() => replace(hero)}><Check size={16} />Принять</button>
+              <button className="game-action is-primary is-compact" disabled={busy} onClick={() => replace(hero)}><Check size={16} />Принять</button>
             </div>}
           </div>
         </article>
       })}</div>}
 
       {(localError || error) && <div className="death-error">{localError || error}</div>}
-      {partyDefeated && <footer><div><button onClick={onContinueToEpilogue}><BookOpen size={16} />К эпилогу</button></div><small>Сначала зафиксирована судьба героев; дальше — итог всей истории.</small></footer>}
+      {partyDefeated && <footer><div><button className="game-action is-primary is-next" onClick={onContinueToEpilogue}><BookOpen size={16} />К эпилогу</button></div><small>Сначала зафиксирована судьба героев; дальше — итог всей истории.</small></footer>}
     </section>
   </dialog>
 }
@@ -855,8 +855,8 @@ function CampaignConclusionScreen({ status, epilogue, busy, canManage, onArchive
         : 'Приключение завершилось, а его события сохранены в летописи кампании.')}</p>
       <footer>
         <div>
-          <button onClick={onChooseCampaign}><BookOpen size={16} />Другие кампании</button>
-          {status !== 'archived' && canManage && <button onClick={onArchive} disabled={busy}>Архивировать</button>}
+          <button className="game-action is-back" onClick={onChooseCampaign}><BookOpen size={16} />Другие кампании</button>
+          {status !== 'archived' && canManage && <button className="game-action is-danger" onClick={onArchive} disabled={busy}>Архивировать</button>}
         </div>
         <small>Состояние, карта и журнал доступны для чтения.</small>
       </footer>
@@ -1729,9 +1729,9 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
             <h1>{loadingCampaign ? 'Загружаем кампанию…' : joinError ? 'Не удалось занять место героя' : 'Кампания ещё не выбрана'}</h1>
             <p>{loadingCampaign ? 'Восстанавливаем сохранённую сцену и героев.' : joinError || 'Создайте новый мир — рассказчик придумает его и напишет пролог — либо откройте кампанию, в которую вас пригласили.'}</p>
             {joinError && <small className="campaign-join-explanation">Если все герои уже разобраны, попросите владельца создать кампанию с дополнительным местом. Роль наблюдателя не выдаёт скрытых данных и пока не входит в MVP.</small>}
-            <button className="primary" onClick={() => setCampaignsOpen(true)}><Plus size={16} />Кампании и группы</button>
-            {isAdmin && <button onClick={() => { setCampaignsOpen(false); navigate('combat-lab') }}><Swords size={16} />Боевой стенд</button>}
-            <button onClick={onLogout}>Выйти из аккаунта</button>
+            <button className="primary game-action is-primary" onClick={() => setCampaignsOpen(true)}><Plus size={16} />Кампании и группы</button>
+            {isAdmin && <button className="game-action" onClick={() => { setCampaignsOpen(false); navigate('combat-lab') }}><Swords size={16} />Боевой стенд</button>}
+            <button className="game-action" onClick={onLogout}>Выйти из аккаунта</button>
           </div>
           {campaignsOpen && <CampaignModal state={state} rulesets={aiHealth?.installedRulesets} onSwitch={switchCampaign} onAccountRefresh={onAccountRefresh} onCreateHero={setCreatingPlayerId} onWizardChange={setWorldWizardOpen} onClose={() => setCampaignsOpen(false)} />}
         </main>
@@ -1746,8 +1746,8 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
             <Users size={40} />
             <h1>Все герои разобраны</h1>
             <p>Вы вошли в кампанию «{state.campaign}», но за вашим аккаунтом не закреплён герой. Игровые действия и скрытые сведения недоступны.</p>
-            <button className="primary" onClick={() => setCampaignsOpen(true)}><ScrollText size={16} />Кампании и группы</button>
-            <button onClick={onLogout}>Выйти из аккаунта</button>
+            <button className="primary game-action is-primary" onClick={() => setCampaignsOpen(true)}><ScrollText size={16} />Кампании и группы</button>
+            <button className="game-action" onClick={onLogout}>Выйти из аккаунта</button>
           </div>
           {campaignsOpen && <CampaignModal state={state} rulesets={aiHealth?.installedRulesets} onSwitch={switchCampaign} onAccountRefresh={onAccountRefresh} onCreateHero={setCreatingPlayerId} onWizardChange={setWorldWizardOpen} onClose={() => setCampaignsOpen(false)} />}
         </main>
@@ -1912,21 +1912,21 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
       <main className="game-main">
         {narratorAvailability && <section className="command-recovery-notice" role="status" aria-label="Режим ведущего">
           <p>{narratorAvailability}</p>
-          <button type="button" onClick={() => navigate('settings')}>Настройки ведущего</button>
+          <button className="game-action is-compact" type="button" onClick={() => navigate('settings')}>Настройки ведущего</button>
         </section>}
         {pendingTacticalCommand && <section className="command-recovery-notice" role="status" aria-label="Результат действия неизвестен">
           <p>Ответ на действие «{pendingTacticalCommand.message}» не получен. Повтор запроса вернёт результат без повторного применения сохранённого действия.</p>
-          <button type="button" disabled={tacticalBusy || directorBusy} onClick={() => { void retryPendingTacticalCommand() }}>{tacticalBusy ? 'Проверяем результат…' : 'Повторить запрос'}</button>
+          <button className="game-action is-compact" type="button" disabled={tacticalBusy || directorBusy} onClick={() => { void retryPendingTacticalCommand() }}>{tacticalBusy ? 'Проверяем результат…' : 'Повторить запрос'}</button>
         </section>}
         {canOpenDeathScreen && <section className="command-recovery-notice" aria-label="Судьба павших">
           <p>{resolvableFallenHeroes.map((hero) => hero.character).join(', ')} · {resolvableFallenHeroes.length === 1 ? 'герой погиб' : 'герои погибли'}</p>
-          <button type="button" aria-haspopup="dialog" onClick={() => setOpenDeathCampaign(state.sessionCode)}>Судьба героя</button>
+          <button className="game-action is-primary is-compact" type="button" aria-haspopup="dialog" onClick={() => setOpenDeathCampaign(state.sessionCode)}>Судьба героя</button>
         </section>}
         {view === 'room' && <div className={`game-area ${combatActive ? 'combat-active' : 'exploration-active'} ${state.isNarrating ? 'is-narrating' : ''} ${needsHeroSetup ? 'needs-hero-setup' : ''}`}>
           {needsHeroSetup && <section className="hero-setup-notice" aria-label="Подготовка героя">
             <div><strong>{activePlayer.characterSetupStage === 'leveling' ? `Подготовьте героя к ${(state.character_start_level ?? 1)}-му уровню` : 'Создайте героя, чтобы начать приключение'}</strong>
               <p>{activePlayer.characterSetupStage === 'leveling' ? `Сейчас уровень ${activePlayer.level}. Сохранённые выборы останутся при возвращении.` : 'Выберите класс, расу и историю. После подготовки станут доступны игровые действия.'}</p></div>
-            <button disabled={!accessibleHeroIds.includes(activePlayer.id)} onClick={() => openHeroEditor(activePlayer.id)}>{accessibleHeroIds.includes(activePlayer.id) ? activePlayer.characterSetupStage === 'leveling' ? 'Продолжить подготовку' : 'Создать героя' : 'Ожидаем владельца героя'}</button>
+            <button className="game-action is-primary is-compact" disabled={!accessibleHeroIds.includes(activePlayer.id)} onClick={() => openHeroEditor(activePlayer.id)}>{accessibleHeroIds.includes(activePlayer.id) ? activePlayer.characterSetupStage === 'leveling' ? 'Продолжить подготовку' : 'Создать героя' : 'Ожидаем владельца героя'}</button>
           </section>}
           {lifecycleStatus === 'paused' && <CampaignPausedNotice
             canManage={canManageLifecycle}
@@ -2129,11 +2129,11 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
                 <div><dt>Маршрут</dt><dd>{state.pendingAction.proposal.path.length ? 'Отмечен цифрами на карте' : 'Герой уже в пределах досягаемости'}</dd></div></dl>
               <p>{state.pendingAction.proposal.consequence}</p>
             </div>
-            <button className="d20-button" onClick={() => { void confirmPendingAction() }} disabled={state.isNarrating || state.pendingAction.status !== 'ready'}>
+            <button className="d20-button game-action is-primary" onClick={() => { void confirmPendingAction() }} disabled={state.isNarrating || state.pendingAction.status !== 'ready'}>
               <span>{state.pendingAction.status === 'submitting' ? 'Манёвр выполняется…' : 'Подтвердить манёвр'}</span>
             </button>
-            <button className="cancel-check" onClick={cancelPendingAction} disabled={state.isNarrating || state.pendingAction.status !== 'ready'}>Отказаться</button>
-            {state.pendingAction.status === 'ready' && <button className="cancel-check" disabled={state.isNarrating} onClick={gameSession.editPendingProposal}>Изменить способ</button>}
+            <button className="cancel-check game-action is-compact" onClick={cancelPendingAction} disabled={state.isNarrating || state.pendingAction.status !== 'ready'}>Отказаться</button>
+            {state.pendingAction.status === 'ready' && <button className="cancel-check game-action is-compact" disabled={state.isNarrating} onClick={gameSession.editPendingProposal}>Изменить способ</button>}
             {state.pendingAction.status === 'ready' && <ProposalQuestion busy={state.isNarrating} answer={gameSession.lastDialogueAnswer} onAsk={(text) => submitAction(text, state.pendingAction!.playerId, undefined, 'question')} />}
           </div> : <div className="turn-wait"><LockKeyhole size={18} /><span>Выберите героя, которому принадлежит это предложение. Подтверждение доступно в его ход.</span></div>}
         </details>}
@@ -2142,7 +2142,7 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
             <summary><Dices size={15} /><span>Ожидающая проверка</span><ChevronDown size={16} /></summary>
             {canAct && state.pendingCheck.playerId === activePlayer.id
               ? <DiceCheckCard check={state.pendingCheck} onRoll={() => startPendingCheckRoll(state.pendingCheck!)} onCancel={cancelPendingCheck} busy={state.isNarrating || checkRollBusy}>
-                {state.pendingCheck.status === 'ready' && !state.pendingCheck.result && !state.pendingCheck.command && <button className="cancel-check" disabled={state.isNarrating} onClick={gameSession.editPendingProposal}>Изменить способ</button>}
+                {state.pendingCheck.status === 'ready' && !state.pendingCheck.result && !state.pendingCheck.command && <button className="cancel-check game-action is-compact" disabled={state.isNarrating} onClick={gameSession.editPendingProposal}>Изменить способ</button>}
                 {state.pendingCheck.status === 'ready' && !state.pendingCheck.result && <ProposalQuestion busy={state.isNarrating} answer={gameSession.lastDialogueAnswer} onAsk={(text) => submitAction(text, state.pendingCheck!.playerId, undefined, 'question')} />}
               </DiceCheckCard>
               : <div className="turn-wait"><LockKeyhole size={18} /><span><b>Бросок выполняет владелец героя</b><small>Ожидаем игрока: {turnActorName}</small></span></div>}

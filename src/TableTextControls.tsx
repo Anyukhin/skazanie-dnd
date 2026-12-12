@@ -17,7 +17,7 @@ export function TableTextControls({ scale, onChange, narration }: {
     return <div className="table-text-control">
       <label htmlFor={inputId}>{label}</label>
       <output htmlFor={inputId}>{scale[zone]}%</output>
-      <button type="button" aria-label={`Сбросить «${label}» до 100%`} disabled={scale[zone] === TEXT_SCALE_DEFAULT}
+      <button type="button" className="game-action is-compact" aria-label={`Сбросить «${label}» до 100%`} disabled={scale[zone] === TEXT_SCALE_DEFAULT}
         onClick={() => onChange(zone, TEXT_SCALE_DEFAULT)}><RotateCcw size={14} aria-hidden="true" />Сбросить</button>
       <input id={inputId} type="range" min={TEXT_SCALE_MIN} max={TEXT_SCALE_MAX} step={TEXT_SCALE_STEP}
         value={scale[zone]} aria-valuetext={`${scale[zone]}%`} onChange={(event) => onChange(zone, event.currentTarget.valueAsNumber)} />

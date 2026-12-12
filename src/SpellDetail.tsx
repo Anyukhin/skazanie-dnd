@@ -255,7 +255,7 @@ export function SpellDetail({ spell, details, onClose, onSelect, selectLabel = '
         <h2>{spell.name}</h2>
         {spell.englishName && <p>{spell.englishName}</p>}
       </div>
-      {onClose && <button type="button" className="spell-detail-close" onClick={onClose} aria-label="Закрыть подробности">Закрыть</button>}
+      {onClose && <button type="button" className="spell-detail-close game-action is-compact" onClick={onClose} aria-label="Закрыть подробности">Закрыть</button>}
     </header>
     <dl className="spell-detail-facts">
       {factRows.map(([label, value]) => <div key={label} className={['Классы', 'Подклассы', 'Книга источника'].includes(label) ? 'spell-detail-fact-wide' : undefined}><dt>{label}</dt><dd>{value}</dd></div>)}
@@ -307,7 +307,7 @@ export function SpellDetail({ spell, details, onClose, onSelect, selectLabel = '
     {children}
     <footer className="spell-detail-footer">
       {sourceUrl ? <a href={sourceUrl} target="_blank" rel="noreferrer">Источник каталога</a> : <span>Источник не указан в каталоге</span>}
-      {onSelect && <button type="button" onClick={() => onSelect(spell)} disabled={selectionDisabled}>{selectLabel}</button>}
+      {onSelect && <button className="game-action is-primary" type="button" onClick={() => onSelect(spell)} disabled={selectionDisabled}>{selectLabel}</button>}
     </footer>
   </article>
 }

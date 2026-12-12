@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type React from 'react'
 import {
-  ArrowUpRight, BookOpen, BrainCircuit, ChevronDown, ChevronRight, Dices, Ear, Flame, Globe2, HelpCircle, History, Hourglass,
+  ArrowUpRight, BookOpen, BrainCircuit, ChevronDown, Dices, Ear, Flame, Globe2, HelpCircle, History, Hourglass,
   Mail, MailOpen, MailX, MapPin, Moon, PawPrint, Plus, RefreshCw, ScrollText, ShieldCheck, Soup, Sparkles,
   Swords, Target, Users, Volume2, X, Check, SlidersHorizontal, Store, Wifi, WifiOff, Lock, Shield, Bell, BellOff, Gavel,
 } from 'lucide-react'
@@ -218,9 +218,9 @@ export function CampaignModal({ state, rulesets = RULESET_FALLBACK, onSwitch, on
               <span><b>{campaign.name}</b><small>{campaign.partyName} · {campaign.memberCount} участников{campaign.setting ? ' · ' + campaign.setting : ''}{campaign.rulesetId ? ` · ${rulesets.find((entry) => entry.id === campaign.rulesetId)?.label ?? campaign.rulesetId}` : ''}</small></span><em>{campaign.code}</em>
             </button>)}
             {!campaignsLoading && !campaigns.length && !error && <p className="campaign-empty">Доступных кампаний пока нет.</p>}
-            {!campaignsLoading && !!error && <button type="button" className="campaign-retry" onClick={() => void load()} disabled={busy}><RefreshCw size={14} />Повторить загрузку кампаний</button>}
+            {!campaignsLoading && !!error && <button type="button" className="campaign-retry game-action" onClick={() => void load()} disabled={busy}><RefreshCw size={14} />Повторить загрузку кампаний</button>}
           </div>
-          <button className="campaign-start-wizard" onClick={() => setWizard(true)}><Plus size={15} />Создать полностью новую кампанию</button>
+          <button className="campaign-start-wizard game-action is-primary" onClick={() => setWizard(true)}><Plus size={15} />Создать кампанию</button>
         </> : <>
           {step === 1 && <div className="world-creator">
             <section className="world-template-picker" aria-label="Миры">
@@ -356,7 +356,16 @@ export function CampaignModal({ state, rulesets = RULESET_FALLBACK, onSwitch, on
               <p>До первого хода каждый игрок должен создать героя и довести его до стартового уровня.</p>
             </section>
           </div>}
-          <div className="campaign-wizard-actions"><button onClick={() => step === 1 ? setWizard(false) : setStep((current) => current - 1)}>{step === 1 ? 'К кампаниям' : 'Назад'}</button>{step < 3 ? <button className="primary" onClick={() => { if (validateStep()) setStep((current) => current + 1) }}>Продолжить<ChevronRight size={14} /></button> : <button className="primary" onClick={() => { void create() }} disabled={busy}><Sparkles size={14} />{busy ? 'Рассказчик создаёт мир…' : 'Создать мир'}</button>}</div>
+          <div className="campaign-wizard-actions">
+            <button className="game-action is-back" onClick={() => step === 1 ? setWizard(false) : setStep((current) => current - 1)}>
+              {step === 1 ? 'К кампаниям' : step === 2 ? 'К миру' : 'К героям'}
+            </button>
+            {step < 3 ? <button className="primary game-action is-primary is-next" onClick={() => { if (validateStep()) setStep((current) => current + 1) }}>
+              {step === 1 ? 'К героям' : 'К прологу'}
+            </button> : <button className="primary game-action is-primary" onClick={() => { void create() }} disabled={busy} aria-busy={busy}>
+              <Sparkles size={14} />{busy ? 'Рассказчик создаёт мир…' : 'Создать мир'}
+            </button>}
+          </div>
         </>}
         {error && <div className="admin-error">{error}</div>}
       </div>
@@ -411,7 +420,7 @@ export function AgentInteractionCard({ interaction, players, playerId, canContin
               : `Один голос на аккаунт · активны ${activeVoters} · отключение = воздержание · автоисход через ${ttlSeconds} с`}</small>
       </div>
       {interaction.type === 'roll' ? (
-        <button className="agent-roll" onClick={onRoll} disabled={resolved}>
+        <button className="agent-roll game-action is-primary" onClick={onRoll} disabled={resolved}>
           <Dices size={22} /><span><b>{resolved ? 'Выпало ' + (interaction.roll?.value ?? '?') : 'Бросить кубик судьбы'}</b><small>Сложность {interaction.difficulty ?? 12} · один бросок на отряд</small></span>
         </button>
       ) : (
@@ -434,8 +443,8 @@ export function AgentInteractionCard({ interaction, players, playerId, canContin
           return <span key={voterId} className={status}><i />{player.character}<small>{label}</small></span>
         })}
       </div>}
-      {canVote && interaction.type !== 'roll' && <button className="agent-abstain" onClick={onAbstain}>Воздержаться</button>}
-      {resolved && !serverExecuted && !isAutomaticWorldTravel(interaction) && <button className="agent-continue" onClick={onContinue} disabled={!canContinue} title={canContinue ? 'Передать подтверждённое решение Рассказчику' : 'Продолжить может владелец выбранного героя'}><Sparkles size={14} />Продолжить историю: {winner?.label}</button>}
+      {canVote && interaction.type !== 'roll' && <button className="agent-abstain game-action is-compact" onClick={onAbstain}>Воздержаться</button>}
+      {resolved && !serverExecuted && !isAutomaticWorldTravel(interaction) && <button className="agent-continue game-action is-primary" onClick={onContinue} disabled={!canContinue} title={canContinue ? 'Передать подтверждённое решение Рассказчику' : 'Продолжить может владелец выбранного героя'}><Sparkles size={14} />Продолжить историю: {winner?.label}</button>}
     </section>
   )
 }
@@ -780,11 +789,11 @@ export function ChatPanel({ onOpenJournal, campaignId, connected, messages, isNa
               )}
               {/* Провенанс правила нажимается. Сырой rule_id в игровом интерфейсе не
                   показываем — сервер отвечает разбором по запросу. */}
-              {message.roll && <button className="why-link" onClick={onWhy} disabled={isNarrating}><HelpCircle size={15} />Почему так?</button>}
+              {message.roll && <button className="why-link game-action is-compact" onClick={onWhy} disabled={isNarrating}><HelpCircle size={15} />Почему так?</button>}
               {/* Озвучка ручным нажатием. Кнопки нет вовсе, если игрок выключил
                   озвучку или в системе нет русского голоса. */}
               {message.speaker === 'narrator' && onSpeak && (
-                <button className="why-link" type="button" onClick={() => onSpeak(message.text)} aria-label="Озвучить рассказ"><Volume2 size={15} />Озвучить</button>
+                <button className="why-link game-action is-compact" type="button" onClick={() => onSpeak(message.text)} aria-label="Озвучить рассказ"><Volume2 size={15} />Озвучить</button>
               )}
             </div>
           </article>
@@ -858,7 +867,7 @@ export function JournalView({ state, onAbandonQuest, onAcceptQuest, questBusy = 
             <b>{quest.title}</b>{quest.summary && <p>{quest.summary}</p>}
             {quest.can_accept === false ? <p>Ваш герой сейчас не может принять это задание.</p>
               : questGiver(quest) && <p>{questGiver(quest)}</p>}
-            {onAcceptQuest && quest.visibility !== 'gm_only' && <button className="quest-abandon-button"
+            {onAcceptQuest && quest.visibility !== 'gm_only' && <button className="quest-abandon-button game-action is-compact is-primary"
               disabled={quest.can_accept === false || !canAbandonQuest || questBusy || Boolean(state.agentInteraction)}
               aria-label={`Принять задание «${quest.title}»`} onClick={() => onAcceptQuest(quest.id)}>Принять задание</button>}
           </article>)}
@@ -894,11 +903,11 @@ export function JournalView({ state, onAbandonQuest, onAcceptQuest, questBusy = 
                 <i>{Array.from({ length: Math.min(12, quest.clock.max) }, (_, index) => <u key={index} className={index < quest.clock!.current ? 'filled' : ''} />)}</i>
                 <b>{quest.clock.current}/{quest.clock.max}</b>
               </div>}
-              {onAbandonQuest && quest.visibility !== 'gm_only' && !quest.id.startsWith('quest:chapter:') && <button className="quest-abandon-button"
+              {onAbandonQuest && quest.visibility !== 'gm_only' && !quest.id.startsWith('quest:chapter:') && <button className="quest-abandon-button game-action is-compact is-danger"
                 disabled={!canAbandonQuest || questBusy || Boolean(state.agentInteraction)}
                 aria-label={`Предложить отказ от задания «${quest.title}»`}
                 onClick={() => onAbandonQuest(quest.id)}>Предложить отказ</button>}
-              {onAcceptQuest && canChooseStory && quest.visibility !== 'gm_only' && !quest.id.startsWith('quest:chapter:') && <button className="quest-abandon-button"
+              {onAcceptQuest && canChooseStory && quest.visibility !== 'gm_only' && !quest.id.startsWith('quest:chapter:') && <button className="quest-abandon-button game-action is-compact"
                 disabled={!canAbandonQuest || questBusy || Boolean(state.agentInteraction)}
                 aria-label={`Выбрать основной историей «${quest.title}»`} onClick={() => onAcceptQuest(quest.id)}>Выбрать основной историей</button>}
             </article>
@@ -1101,7 +1110,7 @@ export function WantedCard({ state }: { state: GameState }) {
             <em>{crime.cleared_at_minutes != null ? 'прощено' : `${campaignClockLabel(crime.at_minutes ?? 0)} · свидетелей: ${crime.witnesses ?? 0}`}</em>
           </li>)}
         </ul>
-        {region.level > 0 && <button
+        {region.level > 0 && <button className="game-action is-compact"
           type="button"
           disabled={busyRegionId === region.region_id}
           title="Снять розыск в этом краю без виры и сдачи"
@@ -1304,7 +1313,7 @@ export function AdminView({ account, state, onUpdateWorld, onAssembleEncounter, 
       <PageHeader eyebrow="ПОЛНЫЙ ДОСТУП" title="Управление кампанией" description="Управляйте доступом, составом текущей группы и состоянием мира." />
       {error && <div className="admin-error">{error}</div>}
       <div className="admin-layout">
-        <div className="admin-card admin-users"><div className="admin-card-head"><span><Users size={18} /><b>Игроки и герои</b></span><button onClick={() => loadUsers().catch(() => undefined)}><RefreshCw size={14} />Обновить</button></div>
+        <div className="admin-card admin-users"><div className="admin-card-head"><span><Users size={18} /><b>Игроки и герои</b></span><button className="game-action is-compact" onClick={() => loadUsers().catch(() => undefined)}><RefreshCw size={14} />Обновить</button></div>
           {/* В кампании с приглашениями героя закрепляет членство, а глобальный
               `heroIds` сервер для неё не читает (`campaignHeroIds`). Флажки по
               нему показывали, что у пригласившегося игрока нет даже своего героя,
@@ -1314,7 +1323,7 @@ export function AdminView({ account, state, onUpdateWorld, onAssembleEncounter, 
             const membership = user.campaignMemberships?.find((entry) => entry.campaignId === state.sessionCode)
             const ownedHeroIds = membershipCampaign ? membership?.heroIds ?? [] : user.heroIds
             const accessHint = membershipCampaign ? 'Героя в этой кампании закрепляет приглашение' : undefined
-            return <article key={user.id} className="admin-user"><div><strong>{user.name}</strong><small>{user.email}</small><em>{user.role === 'admin' ? 'АДМИНИСТРАТОР' : 'ИГРОК'}</em></div><div className="admin-hero-access">{state.players.map((hero) => <label key={hero.id} title={user.role === 'admin' ? undefined : accessHint}><input type="checkbox" checked={user.role === 'admin' || ownedHeroIds.includes(hero.id)} disabled={user.role === 'admin' || membershipCampaign} onChange={() => updateAccess(user, { heroIds: user.heroIds.includes(hero.id) ? user.heroIds.filter((id) => id !== hero.id) : [...user.heroIds, hero.id] })} /><span>{hero.character}</span></label>)}</div>{user.id !== account.id && <button className="role-button" onClick={() => updateAccess(user, { role: user.role === 'admin' ? 'player' : 'admin' })}>{user.role === 'admin' ? 'Сделать игроком' : 'Сделать администратором'}</button>}</article>
+            return <article key={user.id} className="admin-user"><div><strong>{user.name}</strong><small>{user.email}</small><em>{user.role === 'admin' ? 'АДМИНИСТРАТОР' : 'ИГРОК'}</em></div><div className="admin-hero-access">{state.players.map((hero) => <label key={hero.id} title={user.role === 'admin' ? undefined : accessHint}><input type="checkbox" checked={user.role === 'admin' || ownedHeroIds.includes(hero.id)} disabled={user.role === 'admin' || membershipCampaign} onChange={() => updateAccess(user, { heroIds: user.heroIds.includes(hero.id) ? user.heroIds.filter((id) => id !== hero.id) : [...user.heroIds, hero.id] })} /><span>{hero.character}</span></label>)}</div>{user.id !== account.id && <button className="role-button game-action is-compact" onClick={() => updateAccess(user, { role: user.role === 'admin' ? 'player' : 'admin' })}>{user.role === 'admin' ? 'Сделать игроком' : 'Сделать администратором'}</button>}</article>
           })}</div>
         </div>
         <div className="admin-card admin-world"><div className="admin-card-head"><span><Sparkles size={18} /><b>Состояние мира</b></span></div>
@@ -1336,7 +1345,7 @@ export function AdminView({ account, state, onUpdateWorld, onAssembleEncounter, 
           <label><span>Локация</span><input value={scene.location} onChange={(event) => setScene({ ...scene, location: event.target.value })} /></label>
           <label><span>Настроение</span><input value={scene.mood} onChange={(event) => setScene({ ...scene, mood: event.target.value })} /></label>
           <label><span>Текущая цель</span><textarea value={scene.objective} onChange={(event) => setScene({ ...scene, objective: event.target.value })} /></label>
-          <button className="admin-save" onClick={saveWorld}><Check size={15} />Сохранить мир</button>
+          <button className="admin-save game-action is-primary" onClick={saveWorld}><Check size={15} />Сохранить мир</button>
           <p>Листы и инвентари всех героев доступны администратору через разделы «Персонажи» и «Инвентарь».</p>
         </div>
         <div className="admin-card admin-encounters">
@@ -1348,7 +1357,7 @@ export function AdminView({ account, state, onUpdateWorld, onAssembleEncounter, 
           <div className="encounter-assembler-controls">
             <label><span>Сложность для группы</span><select value={encounterDifficulty} disabled={encounterBusy || combatActive} onChange={(event) => setEncounterDifficulty(event.target.value as EncounterAssemblyOptions['difficulty'])}><option value="easy">Лёгкая</option><option value="medium">Средняя</option><option value="hard">Тяжёлая</option><option value="deadly">Смертельная · превосходящая сила</option></select></label>
             <label><span>Тема противников</span><select value={encounterTheme} disabled={encounterBusy || combatActive} onChange={(event) => setEncounterTheme(event.target.value as EncounterAssemblyOptions['theme'])}><option value="generic">Любые подходящие</option><option value="undead">Нежить</option><option value="beasts">Звери</option><option value="goblinoids">Гоблиноиды</option><option value="raiders">Налётчики</option></select></label>
-            <button onClick={() => { void assembleCurrentEncounter() }} disabled={encounterBusy || combatActive}>{encounterBusy ? <RefreshCw className="spinning" size={15} /> : <Swords size={15} />}{encounterBusy ? 'Собираем столкновение…' : 'Собрать столкновение'}</button>
+            <button className="game-action is-primary" onClick={() => { void assembleCurrentEncounter() }} disabled={encounterBusy || combatActive}>{encounterBusy ? <RefreshCw className="spinning" size={15} /> : <Swords size={15} />}{encounterBusy ? 'Собираем столкновение…' : 'Собрать столкновение'}</button>
           </div>
           {encounterProposal?.enemies?.length ? <div className="encounter-proposal-list">{encounterProposal.enemies.map((enemy) => <span key={enemy.id}><b>{enemy.name}</b><small>Параметры рассчитываются сервером и скрыты от игроков</small></span>)}</div> : null}
         </div>
@@ -1356,7 +1365,7 @@ export function AdminView({ account, state, onUpdateWorld, onAssembleEncounter, 
           <div className="admin-card-head">
             <span><Sparkles size={18} /><b>Подготовка ассетов</b></span>
             <em>{assets ? (assets.runtime_image_generation ? 'В ИГРЕ ВКЛЮЧЕНА' : 'В ИГРЕ ВЫКЛЮЧЕНА') : '—'}</em>
-            <button onClick={() => { loadAssets().catch((cause) => setAssetError(cause instanceof Error ? cause.message : 'Ошибка')) }}><RefreshCw size={14} />Обновить</button>
+            <button className="game-action is-compact" onClick={() => { loadAssets().catch((cause) => setAssetError(cause instanceof Error ? cause.message : 'Ошибка')) }}><RefreshCw size={14} />Обновить</button>
           </div>
           <p className="admin-hint">Картинки готовятся заранее: во время игры генерация выключена, чтобы не тратить бюджет вечера посреди хода. Подготовка работает независимо от этого флага.</p>
           {assets && !assets.generator_configured && <p className="admin-error">Генератор изображений не настроен: подготовка недоступна.</p>}
@@ -1379,7 +1388,7 @@ export function AdminView({ account, state, onUpdateWorld, onAssembleEncounter, 
                     {npc.has_portrait
                       ? <>
                         <img src={`/api/campaigns/${state.sessionCode}/npcs/${encodeURIComponent(npc.id)}/portrait`} alt="" width={40} height={40} />
-                        <button disabled={assetBusy} onClick={() => { void prepareAssets([npc.id], [], true) }}>Перегенерировать</button>
+                        <button className="game-action is-compact" disabled={assetBusy} onClick={() => { void prepareAssets([npc.id], [], true) }}>Перегенерировать</button>
                       </>
                       : <em>нет портрета</em>}
                   </li>
@@ -1403,7 +1412,7 @@ export function AdminView({ account, state, onUpdateWorld, onAssembleEncounter, 
                     {location.has_illustration
                       ? <>
                         <img src={`/api/campaigns/${state.sessionCode}/locations/${encodeURIComponent(location.id)}/illustration`} alt="" width={64} height={36} />
-                        <button disabled={assetBusy} onClick={() => { void prepareAssets([], [location.id], true) }}>Перегенерировать</button>
+                        <button className="game-action is-compact" disabled={assetBusy} onClick={() => { void prepareAssets([], [location.id], true) }}>Перегенерировать</button>
                       </>
                       : <em>нет иллюстрации</em>}
                   </li>
@@ -1411,7 +1420,7 @@ export function AdminView({ account, state, onUpdateWorld, onAssembleEncounter, 
                 {!assets.location_illustrations.length && <li><em>Известных локаций в кампании пока нет.</em></li>}
               </ul>
               <div className="admin-actions">
-                <button disabled={assetBusy || !(assetSelection.length + locationSelection.length)} onClick={() => { void prepareAssets(assetSelection, locationSelection, false) }}>
+                <button className="game-action is-primary" disabled={assetBusy || !(assetSelection.length + locationSelection.length)} onClick={() => { void prepareAssets(assetSelection, locationSelection, false) }}>
                   Сгенерировать выбранные ({assetSelection.length + locationSelection.length})
                 </button>
                 <small>Не больше {assets.maximum_batch} за один запуск — общим счётом на портреты и локации.</small>
@@ -1436,15 +1445,15 @@ export function AdminView({ account, state, onUpdateWorld, onAssembleEncounter, 
             <label><span>Тип поселения</span><select value={shopSettlement} disabled={shopBusy} onChange={(event) => setShopSettlement(event.target.value as ShopAssemblyOptions['settlementType'])}><option value="village">Деревня</option><option value="town">Городок</option><option value="city">Большой город</option><option value="outpost">Застава</option><option value="traveling">Странствующая лавка</option></select></label>
             <label><span>Профиль лавки</span><select value={shopTheme} disabled={shopBusy} onChange={(event) => setShopTheme(event.target.value as ShopAssemblyOptions['theme'])}><option value="general">Общие товары</option><option value="provisions">Припасы</option><option value="arms">Оружие и защита</option><option value="healing">Лечение</option></select></label>
             <label><span>Бюджет склада, зм</span><input type="number" min="1" max="10000" value={shopBudgetGold} disabled={shopBusy} onChange={(event) => setShopBudgetGold(Number(event.target.value) || 1)} /></label>
-            <button onClick={() => { void assembleCurrentShop() }} disabled={shopBusy}>{shopBusy ? <RefreshCw className="spinning" size={15} /> : <Sparkles size={15} />}{shopBusy ? 'Собираем лавку…' : 'Собрать лавку для текущей сцены'}</button>
+            <button className="game-action is-primary" onClick={() => { void assembleCurrentShop() }} disabled={shopBusy}>{shopBusy ? <RefreshCw className="spinning" size={15} /> : <Sparkles size={15} />}{shopBusy ? 'Собираем лавку…' : 'Собрать лавку для текущей сцены'}</button>
           </div>
           <div className="shop-admin-list">
             {(state.merchants ?? []).map((merchant) => <article key={merchant.id}>
               <div><strong>{merchant.name}</strong><span>{merchant.title || 'Торговец'} · {merchant.stock.length} позиций</span><small>{merchant.location || 'Локация не задана'}</small></div>
               <em className={merchant.available ? 'available' : ''}>{merchant.available ? 'ОТКРЫТ' : 'ЗАКРЫТ'}</em>
               <div className="shop-admin-actions">
-                <button disabled={shopBusy || locationsMatch(merchant, state.scene)} onClick={() => { void runShopAction(() => onMoveMerchant(merchant.id, state.scene.location, state.scene.location_id), `${merchant.name} перемещён в «${state.scene.location}».`) }}>Переместить сюда</button>
-                <button disabled={shopBusy} onClick={() => { void runShopAction(() => onSetMerchantAvailability(merchant.id, !merchant.available), merchant.available ? `${merchant.name} закрывает торговлю.` : `${merchant.name} снова доступен.`) }}>{merchant.available ? 'Закрыть' : 'Открыть'}</button>
+                <button className="game-action is-compact" disabled={shopBusy || locationsMatch(merchant, state.scene)} onClick={() => { void runShopAction(() => onMoveMerchant(merchant.id, state.scene.location, state.scene.location_id), `${merchant.name} перемещён в «${state.scene.location}».`) }}>Переместить сюда</button>
+                <button className="game-action is-compact" disabled={shopBusy} onClick={() => { void runShopAction(() => onSetMerchantAvailability(merchant.id, !merchant.available), merchant.available ? `${merchant.name} закрывает торговлю.` : `${merchant.name} снова доступен.`) }}>{merchant.available ? 'Закрыть' : 'Открыть'}</button>
               </div>
             </article>)}
             {!state.merchants?.length && <div className="shop-admin-empty">В кампании ещё нет торговцев. ShopAssembler создаст первого для «{state.scene.location}».</div>}
@@ -1654,7 +1663,7 @@ export function SettingsView({ textControls, health, campaignAi, currentRulesetI
             <div className="atmosphere-settings-title"><Volume2 size={17} /><span><b>Звук и музыка</b><small>Музыка и эффекты включаются раздельно; выбор хранится на этом устройстве</small></span></div>
             <AudioMixControls settings={atmosphereSettings} placeLabel={audioPlaceLabel} onChange={onAudioSettingsChange} onPreviewMusic={onPreviewMusic} onPreviewEffects={onPreviewEffects} />
             <button
-              className={`notification-permission ${notificationPermission}`}
+              className={`notification-permission game-action ${notificationPermission}`}
               disabled={notificationPermission === 'unsupported' || notificationPermission === 'denied'}
               onClick={onRequestNotifications}
             >

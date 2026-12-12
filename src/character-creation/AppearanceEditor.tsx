@@ -103,10 +103,10 @@ export function AppearanceEditor({ choices, value, onChange, speciesName, previe
     <section className="look-controls" aria-labelledby="look-title">
       <div className="look-heading">
         <h3 id="look-title">Внешность</h3>
-        <button type="button" className="hw-btn" onClick={() => onChange(randomAppearance(choices))}>
+        <button type="button" className="game-action" onClick={() => onChange(randomAppearance(choices))}>
           <Dices size={17} />Случайный облик
         </button>
-        <button type="button" className="hw-icon-button" aria-label="Сбросить" title="Вернуть первый облик"
+        <button type="button" className="game-action is-icon" aria-label="Сбросить" title="Вернуть первый облик"
           onClick={() => onChange(presets[0].look)}><RotateCcw size={17} /></button>
       </div>
       <div className="look-presets" role="group" aria-label="Готовые облики">

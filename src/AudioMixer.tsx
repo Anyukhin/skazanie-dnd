@@ -71,7 +71,7 @@ function AudioChannel({ id, icon, title, description, volume, muted, previewLabe
     <div className="audio-mix-controls">
       <input type="range" min="0" max="100" step="1" value={percent} aria-label={`${title}, громкость`} onChange={(event) => onVolume(Number(event.currentTarget.value) / 100)} />
       <output>{percent}%</output>
-      <button type="button" className="audio-mix-preview" data-sound="none" disabled={status === 'loading'} onClick={onPreview}><Play size={13} />Проверить</button>
+      <button type="button" className="audio-mix-preview game-action is-compact" aria-busy={status === 'loading'} data-sound="none" disabled={status === 'loading'} onClick={onPreview}><Play size={13} />Проверить</button>
     </div>
   </div>
 }
@@ -128,6 +128,6 @@ export function AudioMixerIntro({ onDone, ...controls }: Parameters<typeof Audio
     </header>
     <p>Музыка и эффекты включаются раздельно. Нажмите «Проверить» и подберите громкость — потом её можно сменить в настройках.</p>
     <AudioMixControls {...controls} />
-    <footer><button type="button" className="audio-mixer-done" data-sound="confirm" onClick={onDone}>Готово</button></footer>
+    <footer><button type="button" className="audio-mixer-done game-action is-primary" data-sound="confirm" onClick={onDone}>Готово</button></footer>
   </section>
 }

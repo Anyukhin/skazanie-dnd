@@ -344,8 +344,6 @@
 .hw-progress{display:flex;flex-direction:column;align-items:flex-end;gap:6px;color:var(--cw-muted);font-size:13px}
 .hw-progress-track{width:220px;height:4px;background:var(--cw-track)}
 .hw-progress-track i{display:block;height:4px;background:var(--cw-accent)}
-.hw-icon-button{width:44px;height:44px;flex:none;display:grid;place-items:center;padding:0;border:1px solid var(--cw-rule-strong);border-radius:3px;background:transparent;color:var(--cw-text)}
-.hw-icon-button:hover{border-color:var(--cw-link);color:var(--cw-link)}
 
 /* Колонка шагов: пройден ✓, текущий, впереди, «нужно внимание» !, «шага нет» –. */
 .hw-steps{grid-row:2;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:4px;padding:20px 14px;border-right:1px solid var(--cw-rule);background:var(--cw-sunken)}
@@ -375,18 +373,10 @@
 .hw-footer{grid-column:1/-1;min-height:76px;display:flex;align-items:center;justify-content:space-between;gap:20px;padding:10px 32px;border-top:1px solid var(--cw-rule-mid);background:var(--cw-sunken)}
 .hw-footer-note{min-width:0;color:var(--cw-muted);font-size:13px;line-height:1.4}
 .hw-footer-note.error{color:var(--cw-attention)}
-.hw-footer-actions{display:flex;flex:none;gap:10px}
-
-/* Кнопки-«плашки». */
-.hw-btn:has(.hw-btn-detail){gap:0}
-.hw-btn-detail{white-space:pre}
-.hw-btn{min-height:44px;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 18px;border:1px solid var(--cw-rule-strong);border-radius:3px;background:transparent;color:var(--cw-text);font:400 15px var(--f-ui);white-space:nowrap}
-.hw-btn:hover:not(:disabled){border-color:var(--cw-link);color:var(--cw-link)}
-.hw-btn.primary{padding:0 22px;border-color:var(--cw-accent);background:var(--cw-accent);color:var(--cw-on-accent);font-weight:700}
-.hw-btn.primary:hover:not(:disabled){border-color:var(--cw-link);background:var(--cw-link);color:var(--cw-on-accent)}
-.hw-btn.dashed{border-style:dashed;border-color:var(--cw-text)}
-.hw-btn:disabled,.hw-btn.primary:disabled{border-color:var(--cw-track);background:var(--cw-track);color:var(--cw-muted)}
-.hw-btn.small{min-height:36px;padding:0 13px;font-size:13px}
+.hw-footer-actions{display:flex;justify-content:center;gap:12px;flex:none;max-width:80%}
+.hw-footer-actions .game-action{--action-size:18px;text-wrap:balance}
+.hw-footer-actions .hw-random{--action-size:16px}
+.hw-footer-actions .hw-random:has(+ .is-back){margin-right:6px}
 
 /* Таблица «название — значение» в боковой панели. */
 .hw-facts{display:grid;grid-template-columns:minmax(96px,auto) minmax(0,1fr);column-gap:12px;font-size:14px}
@@ -420,10 +410,34 @@
   .hw-stage{grid-row:3}
   .hw-main{padding:14px}
   .hw-footer{flex-wrap:wrap;padding:8px 10px;gap:6px}
-  .hw-btn-detail{display:none}
   .hw-footer-note{flex-basis:100%}
-  .hw-footer-actions{width:100%}
-  .hw-footer-actions .hw-btn{flex:1;min-width:0;padding:0 8px;font-size:13px;white-space:normal}
+  .hw-footer-actions{width:100%;max-width:none}
+}
+@media(max-width:980px){
+  .hw-footer-actions:has(.hw-random){gap:7px}
+  .hw-footer-actions:not(:has(.hw-revisit)) .is-back{flex-shrink:0}
+  .hw-footer-actions:has(.hw-random) .game-action{--action-pad:17px;--action-size:15px}
+  .hw-footer-actions .hw-random:has(+ .is-back){flex:none;width:44px;--action-pad:0;margin-right:0}
+  .hw-random:has(+ .is-back) span{display:none}
+  .hw-footer-actions .hw-submit{--action-gap:4px}
+}
+@media(max-width:620px){
+  .hw-footer-actions:has(.hw-revisit){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .hw-footer-actions:has(.hw-revisit) .hw-random{width:auto;--action-pad:6px}
+  .hw-footer-actions:has(.hw-revisit) .hw-random span{display:inline}
+}
+@media(max-width:450px){
+  /* Кубики остаются рядом с пояснением, чтобы двум переходам хватило ширины. */
+  .hw-footer:has(.hw-random + .is-back):not(:has(.hw-revisit)){position:relative}
+  .hw-footer:has(.hw-random + .is-back):not(:has(.hw-revisit)) .hw-footer-note{
+    display:flex;align-items:center;min-height:44px;padding-right:52px
+  }
+  #root .hw-footer-actions:not(:has(.hw-revisit)) .hw-random:has(+ .is-back){position:absolute;right:10px;top:8px}
+}
+@media(max-width:370px){
+  .hw-footer-actions .game-action{--action-size:15px;--action-pad:17px}
+  .hw-footer-actions:has(.hw-random) .game-action{--action-size:14px;--action-pad:16px}
+  .hw-footer-actions .hw-submit svg,.hw-footer-actions:has(.hw-revisit) .hw-random svg{display:none}
 }
 
 /* Разметка, общая с окном развития героя и выборами PHB
@@ -623,7 +637,6 @@
 .hw-roll-button{align-self:flex-start}
 .hw-advice{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;color:var(--cw-secondary)}
 .hw-advice b{color:var(--cw-accent-text)}
-.hw-advice .hw-btn{color:var(--cw-link);border-color:var(--cw-accent)}
 @media(max-height:820px) and (min-width:1101px){
   .hw-main:has(.hw-ability-grid){padding-block:14px;gap:10px}
   .hw-ability-grid .hw-ability-card{gap:6px;padding:10px 12px}
@@ -722,8 +735,7 @@
 .hw-wealth .hw-wealth-budget{color:var(--cw-text);font-size:15px}
 .hw-field-row .hw-field-narrow{max-width:140px}
 .hw-field-button{align-self:end}
-.hw-btn-small{min-height:44px;padding:0 12px;font-size:13px}
-.hw-list-box>li>.hw-btn-small{flex:none}
+.hw-list-box>li>.game-action{flex:none}
 .hw-panel .creation-purchase-warning{color:var(--cw-attention)}
 
 /* Шаг магии: пулы выбора, поиск и фильтр, карточки заклинаний в три колонки. */
@@ -752,11 +764,8 @@
 .hw-spell-card>header small{color:var(--cw-secondary);font-size:12px}
 .hw-spell-card>p{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;color:var(--cw-text);font-size:13px;line-height:1.4}
 .hw-spell-card>footer{margin-top:auto;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px}
-.hw-spell-actions .hw-skill-action{min-height:44px;padding:0 10px;border:1px solid var(--cw-rule-strong);border-radius:3px;background:transparent;color:var(--cw-text);font-size:13px}
-.hw-spell-actions .hw-skill-action[aria-pressed=true]{border-color:var(--cw-accent-text);background:var(--cw-selected);color:var(--cw-accent-text);font-weight:700}
-.hw-spell-actions .hw-skill-action:disabled{border-style:dashed;border-color:var(--cw-track);color:var(--cw-muted)}
-.hw-spell-actions .hw-skill-action:hover:not(:disabled){border-color:var(--cw-link);color:var(--cw-link)}
 .hw-spell-actions{display:flex;flex-wrap:wrap;gap:6px}
+.hw-spell-actions .game-action,.hw-list-box .game-action,.creation-review-checklist .game-action{--action-height:44px}
 .hw-step.skipped{opacity:.75}
 .hw-step.skipped i{border-style:dashed}
 @media(max-width:1440px){.hw-spell-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -801,7 +810,6 @@
 .hero-wizard .creation-review-checklist li.skipped span b{color:var(--cw-muted)}
 .hero-wizard .creation-review-checklist li span small{color:var(--cw-secondary);font-size:12px}
 .hero-wizard .creation-review-checklist li.missing span small{color:var(--cw-attention)}
-.hero-wizard .creation-review-checklist li button{min-height:44px;border-color:var(--cw-attention-rule);border-radius:3px;color:var(--cw-heading);font:600 13px var(--f-ui)}
 @media(max-width:760px){.hw-review{grid-template-columns:minmax(0,1fr)}}
 @container (max-width:440px){.hero-wizard .creation-review-vitals{grid-template-columns:repeat(2,minmax(0,1fr))}}
 

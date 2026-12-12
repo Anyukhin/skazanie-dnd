@@ -10,7 +10,7 @@ export function LocationOverview({ overview, map }: { overview: LocationOverview
   return <>
     <button className="location-overview-button" onClick={() => dialog.current?.showModal()}>Общий план</button>
     <dialog className="location-overview-dialog" ref={dialog} aria-label={`Общий план: ${overview.name}`}>
-      <header><h2>{overview.name}</h2><button onClick={() => dialog.current?.close()} aria-label="Закрыть общий план">Закрыть</button></header>
+      <header><h2>{overview.name}</h2><button className="game-action is-compact" onClick={() => dialog.current?.close()} aria-label="Закрыть общий план">Закрыть</button></header>
       <div className="location-overview-plan">
         <img src={overview.url} alt={`Общий план локации ${overview.name}`} />
         {focus && <span className="location-overview-focus" role="note" aria-label={`Вы здесь: ${overview.firstPlayableZone}`}

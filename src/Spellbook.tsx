@@ -65,7 +65,7 @@ export function Spellbook({ spells, catalogSpells = spells, heroSummary, activeN
           пять заклинаний героя. Список класса — не владение героя, поэтому
           заголовок разводит заговоры, книгу, подготовленные и сам список. */}
       <div><h1>Книга заклинаний</h1><p>{scope === 'hero' ? `${activeName} · ${heroSummary || `${spells.length} в списке`}` : `Весь каталог · ${catalogSpells.length} карточек`}</p></div>
-      {onClose && <button type="button" onClick={onClose} aria-label="Закрыть книгу заклинаний">Закрыть</button>}
+      {onClose && <button className="game-action is-compact" type="button" onClick={onClose} aria-label="Закрыть книгу заклинаний">Закрыть</button>}
     </header>
     <div className="spellbook-catalog-tools">
       <label><span>Поиск</span><input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Название, школа или описание" /></label>

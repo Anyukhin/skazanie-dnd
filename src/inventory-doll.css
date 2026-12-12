@@ -140,7 +140,9 @@
 .inv-detail .item-transfer select, .inv-detail .item-transfer input { width: 100%; min-width: 0; height: 32px; padding: 0 7px; border: 1px solid rgba(212,183,147,.14); border-radius: 4px; background: #171411; color: #c5b49e; color-scheme: dark; font-size: var(--fs-sm); }
 .inv-detail .item-transfer button { grid-column: 1 / -1; width: 100%; height: 34px; justify-content: center; }
 .inv-detail .item-transfer .item-use-hint { grid-column: 1 / -1; }
-.inv-jump { display: none; }
+@media (width > 1180px) {
+  #root .inventory-page .inv-jump.game-action { display: none; }
+}
 
 /* Кукла и карточка подстраиваются под ширину своей панели, а не окна: на
    1600 px правая панель уже, чем на 1920, и карточка сжималась в столбик. */
@@ -212,7 +214,6 @@
 
 @media (max-width: 1180px) {
   .inv-layout { grid-template-columns: minmax(0, 1fr); }
-  .inv-jump { display: flex; justify-content: center; align-items: center; gap: 8px; min-height: 44px; border: 0; background: var(--acc-soft); color: var(--acc2); font: 600 var(--fs-md) var(--f-ui); cursor: pointer; }
 }
 
 @media (max-width: 680px) {

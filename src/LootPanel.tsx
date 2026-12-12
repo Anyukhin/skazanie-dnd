@@ -177,7 +177,7 @@ export function LootCellMarker({ container, ghost, fallen, selected, onSelect }:
 /** Кнопка «Взять» одной формой: и у живого контейнера, и у опустевшего. */
 function LootTakeButton({ state, suffix = '', onTake }: { state: LootTakeState; suffix?: string; onTake?: () => void }) {
   return <button
-    className={`loot-take tone-${state.tone}`}
+    className={`game-action is-primary is-compact loot-take tone-${state.tone}`}
     type="button"
     disabled={state.disabled}
     title={state.title}
@@ -405,6 +405,7 @@ export function LootPanel({
             </select>
           </label>}
           {container.can_inspect && <button
+            className="game-action is-compact"
             type="button"
             disabled={picksLocked || !(container.items ?? []).length}
             title={everythingChosen ? 'Снять весь выбор' : 'Отметить всё содержимое'}

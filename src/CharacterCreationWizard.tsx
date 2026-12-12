@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Check, LockKeyhole, Plus, ShieldCheck, X } from 'lucide-react'
+import { Check, Dices, LockKeyhole, Plus, ShieldCheck, X } from 'lucide-react'
 
 import type {
   CharacterAbilityScores,
@@ -99,6 +99,11 @@ type CreationStepId = 'class' | 'race' | 'appearance' | 'background' | 'abilitie
 const CREATION_STEP_IDS: readonly CreationStepId[] = ['class', 'race', 'appearance', 'background', 'abilities', 'proficiencies', 'equipment', 'magic', 'identity']
 type SpeciesOption = CharacterCreationCatalog['ability_policy']['species_options'][number]
 type ProficiencyTab = 'skills' | 'features' | 'tools'
+const destination: Record<CreationStepId | ProficiencyTab, string> = {
+  class: 'К классу', race: 'К расе', appearance: 'К внешности', background: 'К предыстории',
+  abilities: 'К характеристикам', proficiencies: 'К владениям', equipment: 'К снаряжению',
+  magic: 'К магии', identity: 'К итогу', skills: 'К навыкам', features: 'К умениям', tools: 'К инструментам и языкам',
+}
 /** Откуда владение навыком — подпись в строке навыка и в панели. */
 const SKILL_SOURCE_LABELS: Record<string, string> = { class: 'класс', species: 'раса', background: 'предыстория', other: 'другое' }
 type RaceChoice = { id: string; raceId: string; label: string; option: SpeciesOption; subraces: SpeciesOption[] }
@@ -1806,7 +1811,7 @@ export function CharacterCreationWizard({
         return <li key={item.id} className={item.done ? 'done' : 'missing'}>
           <i aria-hidden="true">{item.done ? <Check size={12} /> : '!'}</i>
           <span><b>{item.title}</b>{!item.done && <small>{item.message}</small>}</span>
-          {!item.done && item.id !== 'identity' && <button type="button" aria-label={`Перейти к шагу «${item.title}»`} onClick={() => { setError(''); setStep(item.id as CreationStepId) }}>Перейти</button>}
+          {!item.done && item.id !== 'identity' && <button type="button" className="game-action is-compact" aria-label={`Перейти к шагу «${item.title}»`} onClick={() => { setError(''); setStep(item.id as CreationStepId) }}>Перейти</button>}
         </li>
       })}</ul>
     </section>
@@ -1829,7 +1834,9 @@ export function CharacterCreationWizard({
 
   const rulesetLabel = catalog.ruleset_id === 'dnd_5e_2014' ? 'D&D 5E 2014' : 'D&D 2024'
   const currentIssue = validateStep()
-  const nextStepEntry = steps[currentStepIndex + 1]
+  const previousStep = steps[currentStepIndex - 1]
+  const previousTarget = previousProfTab ?? previousStep
+  const nextTarget = nextProfTab ?? steps[currentStepIndex + 1]
   const progress = Math.round(((currentStepIndex + 1) / steps.length) * 100)
   /** Под названием шага в колонке — уже сделанный выбор или то, что предстоит. */
   const stepSummary = (id: CreationStepId, reached: boolean): string => {
@@ -1868,7 +1875,7 @@ export function CharacterCreationWizard({
             </div>
             {/* Мастер закрывается всегда. Обязательность героя держит сервер:
                 без листа он не примет ход, и об этом сказано подсказкой ниже. */}
-            <button type="button" className="hw-icon-button" onClick={onClose} aria-label="Закрыть мастер" title="Закрыть"><X size={18} /></button>
+            <button type="button" className="game-action is-icon" onClick={onClose} aria-label="Закрыть мастер" title="Закрыть"><X size={18} /></button>
           </div>
         </header>
         <nav className="hw-steps" aria-label="Шаги создания персонажа">
@@ -2123,10 +2130,10 @@ export function CharacterCreationWizard({
             </div>
             {adviceOrder.length > 0 && <div className="hw-advice">
               <span>Для класса «{classOption?.label}» важнее всего <b>{adviceOrder.slice(0, 2).map((ability) => abilityLabels[ability]).join(' и ')}</b>.</span>
-              <button type="button" className="hw-btn" disabled={adviceValues.length < abilityIds.length} onClick={applyClassAdvice}>Расставить по совету</button>
+              <button type="button" className="game-action" disabled={adviceValues.length < abilityIds.length} onClick={applyClassAdvice}>Расставить по совету</button>
             </div>}
             {draft.abilityMethod === 'rolled' && <>
-              {abilityRollCount < abilityIds.length && <button type="button" className="hw-btn primary hw-roll-button" disabled={busy || !onRollAbilities} onClick={async () => {
+              {abilityRollCount < abilityIds.length && <button type="button" className="game-action is-primary hw-roll-button" aria-busy={busy} disabled={busy || !onRollAbilities} onClick={async () => {
                 setBusy(true); setError('')
                 try { await onRollAbilities?.(abilityRollCount) } catch (error) { setError(error instanceof Error ? error.message : 'Ошибка броска') } finally { setBusy(false) }
               }}>Бросить 4к6 · {abilityRollCount + 1} из 6</button>}
@@ -2276,9 +2283,9 @@ export function CharacterCreationWizard({
             </div>
             {draft.equipmentMode === 'wealth' && <section className="hw-panel hw-wealth" aria-label="Стартовое богатство">
               <p className="hw-caption">Этот вариант заменяет вещи и деньги класса и предыстории. Купленные предметы можно надеть в инвентаре после создания.</p>
-              {!wealthRoll ? <button type="button" className="hw-btn primary" disabled={busy || !onRollWealth} onClick={async () => { setBusy(true); setError(''); try { await onRollWealth?.(draft.classId) } catch (error) { setError(error instanceof Error ? error.message : 'Ошибка броска') } finally { setBusy(false) } }}>Бросить стартовое богатство</button>
+              {!wealthRoll ? <button type="button" className="game-action is-primary" aria-busy={busy} disabled={busy || !onRollWealth} onClick={async () => { setBusy(true); setError(''); try { await onRollWealth?.(draft.classId) } catch (error) { setError(error instanceof Error ? error.message : 'Ошибка броска') } finally { setBusy(false) } }}>Бросить стартовое богатство</button>
                 : wealthRollForOtherClass
-                  ? <p className="creation-purchase-warning" role="alert">{wealthRollMismatchMessage} <button type="button" className="hw-btn" onClick={() => patch('equipmentMode', 'standard')}>Взять наборы класса и предыстории</button></p>
+                  ? <p className="creation-purchase-warning" role="alert">{wealthRollMismatchMessage} <button type="button" className="game-action" onClick={() => patch('equipmentMode', 'standard')}>Взять наборы класса и предыстории</button></p>
                 : purchaseBudget.overBudgetCp > 0
                   // Корзина дороже бюджета (например, собрана до броска): такой
                   // черновик дальше не пройдёт, и об этом сказано сразу, с суммой.
@@ -2288,14 +2295,14 @@ export function CharacterCreationWizard({
                 options={(catalog.starting_wealth?.items ?? []).map((item) => ({ id: item.id, label: item.name, price: goldLabel(item.price_cp) }))} />
               <div className="hw-field-row">
                 <label className="hw-field hw-field-narrow"><span>Количество</span><input type="number" min={1} max={1000} value={draft.purchaseQuantity} onChange={(event) => patch('purchaseQuantity', Number(event.target.value))} /></label>
-                <button type="button" className="hw-btn hw-field-button" disabled={!draft.purchaseId || !Number.isInteger(draft.purchaseQuantity) || draft.purchaseQuantity < 1 || purchaseShortfall > 0} aria-describedby={purchaseShortfall > 0 ? 'creation-purchase-shortfall' : undefined} onClick={() => { if (purchaseShortfall > 0) return; setDraft((current) => ({ ...current, purchases: addStartingPurchase(current.purchases, current.purchaseId, current.purchaseQuantity) })); setError('') }}>Добавить покупку</button>
+                <button type="button" className="game-action hw-field-button" disabled={!draft.purchaseId || !Number.isInteger(draft.purchaseQuantity) || draft.purchaseQuantity < 1 || purchaseShortfall > 0} aria-describedby={purchaseShortfall > 0 ? 'creation-purchase-shortfall' : undefined} onClick={() => { if (purchaseShortfall > 0) return; setDraft((current) => ({ ...current, purchases: addStartingPurchase(current.purchases, current.purchaseId, current.purchaseQuantity) })); setError('') }}>Добавить покупку</button>
               </div>
               {purchaseShortfall > 0 && <p id="creation-purchase-shortfall" className="creation-purchase-warning" role="status">Не хватает {goldLabel(purchaseShortfall)}: покупка стоит {goldLabel(purchaseCandidatePriceCp * draft.purchaseQuantity)}, в остатке {goldLabel(Math.max(0, purchaseBudget.remainingCp ?? 0))}.</p>}
               {draft.purchases.length > 0 && <ul className="hw-list-box">{draft.purchases.map((item, index) => <li key={index}>
                 <span className="hw-illustrated"><ChoiceLabel kind="equipment" entry={{
                   id: item.id, label: `${catalog.starting_wealth?.items.find((entry) => entry.id === item.id)?.name ?? item.id} ×${item.quantity}`,
                 }} /></span>
-                <button type="button" className="hw-btn hw-btn-small" onClick={() => { setDraft((current) => ({ ...current, purchases: current.purchases.filter((_, at) => at !== index) })); setError('') }}>Убрать</button>
+                <button type="button" className="game-action is-compact" onClick={() => { setDraft((current) => ({ ...current, purchases: current.purchases.filter((_, at) => at !== index) })); setError('') }}>Убрать</button>
               </li>)}</ul>}
             </section>}
             {draft.equipmentMode === 'standard' && (!starterProfile ? <div className="hw-note"><b>Набор определит сервер</b><span>Для этой редакции нет отдельных вариантов снаряжения.</span></div> : <>
@@ -2363,9 +2370,9 @@ export function CharacterCreationWizard({
                     <span className={`hw-tag ${support.blocked ? 'attention' : support.status === 'verified' ? 'done' : ''}`} title={support.explanation}>{support.blocked ? 'не в бою' : 'работает в бою'}</span>
                     <span className="hw-spell-actions">
                       {preparedMode
-                        ? <button type="button" className="hw-skill-action" aria-pressed={prepared} aria-label={`${prepared ? 'Убрать из подготовленных' : 'Подготовить'}: ${spell.name}`} onClick={() => { setSpellFocus(spell.id); toggleSpell(spell.id, true) }}>{prepared ? 'Подготовлено' : 'Подготовить'}</button>
-                        : <button type="button" className="hw-skill-action" aria-pressed={known} aria-label={`${known ? 'Убрать' : 'Взять'}: ${spell.name}, ${support.label}`} onClick={() => { setSpellFocus(spell.id); toggleSpell(spell.id) }}>{spellRules.mode === 'spellbook' && spell.level > 0 ? known ? 'В книге' : 'В книгу' : known ? 'Взято' : 'Взять'}</button>}
-                      {spellRules.mode === 'spellbook' && spell.level > 0 && known && <button type="button" className="hw-skill-action" aria-pressed={prepared} aria-label={`${prepared ? 'Убрать из подготовленных' : 'Подготовить'}: ${spell.name}`} onClick={() => { setSpellFocus(spell.id); toggleSpell(spell.id, true) }}>{prepared ? 'Подготовлено' : 'Подготовить'}</button>}
+                        ? <button type="button" className="game-action is-compact" aria-pressed={prepared} aria-label={`${prepared ? 'Убрать из подготовленных' : 'Подготовить'}: ${spell.name}`} onClick={() => { setSpellFocus(spell.id); toggleSpell(spell.id, true) }}>{prepared ? 'Подготовлено' : 'Подготовить'}</button>
+                        : <button type="button" className="game-action is-compact" aria-pressed={known} aria-label={`${known ? 'Убрать' : 'Взять'}: ${spell.name}, ${support.label}`} onClick={() => { setSpellFocus(spell.id); toggleSpell(spell.id) }}>{spellRules.mode === 'spellbook' && spell.level > 0 ? known ? 'В книге' : 'В книгу' : known ? 'Взято' : 'Взять'}</button>}
+                      {spellRules.mode === 'spellbook' && spell.level > 0 && known && <button type="button" className="game-action is-compact" aria-pressed={prepared} aria-label={`${prepared ? 'Убрать из подготовленных' : 'Подготовить'}: ${spell.name}`} onClick={() => { setSpellFocus(spell.id); toggleSpell(spell.id, true) }}>{prepared ? 'Подготовлено' : 'Подготовить'}</button>}
                     </span>
                   </footer>
                 </article>
@@ -2397,7 +2404,7 @@ export function CharacterCreationWizard({
                     ? `${classOption?.label ?? ''} · ${startLevel}-й уровень · случайное развитие`
                     : `${classOption?.label ?? ''} 1 уровня${draft.subclass ? ` (${draft.subclass})` : ''}`,
                 selectedSpecies, look && `${look.heightCm} см`, selectedBackground?.name].filter(Boolean).join(' · ')}</span>
-                {look && <button type="button" className="hw-btn small look-edit" onClick={() => setStep('appearance')}>Изменить внешность</button>}
+                {look && <button type="button" className="game-action is-compact look-edit" onClick={() => setStep('appearance')}>Изменить внешность</button>}
               </header>
               {!selectedPilotBuild && <dl className="creation-review-vitals">
                 {levelOnePreview.hitPoints != null && <div><dt>Хиты</dt><dd>{levelOnePreview.hitPoints}</dd><small>к{classOption?.hit_die} + Тел{hitPointBonus ? ` + ${hitPointBonus}` : ''}</small></div>}
@@ -2437,31 +2444,37 @@ export function CharacterCreationWizard({
                 ? 'Черновик сохраняется в этой вкладке.'
                 : required ? 'Если закрыть мастер, черновик не сохранится.' : ''))}
           </div>
-          <div className={currentStep === 'appearance' ? 'hw-footer-actions look-navigation' : 'hw-footer-actions'}>
+          <div className="hw-footer-actions">
             {/* Готовый герой одним нажатием: заполняет все шаги валидными
                 значениями, дальше их можно править вручную. */}
             {currentStep !== 'appearance' && <button
-              className="hw-btn dashed"
+              className="game-action hw-random"
               disabled={busy}
               title="Заполнить все шаги случайным, но корректным героем"
               type="button"
               onClick={rollRandomHero}
               aria-label="Случайный герой"
-            >Случайный<span className="hw-btn-detail"> герой</span></button>}
-            <button type="button" className="hw-btn" disabled={currentStepIndex === 0 || busy} onClick={() => { setError(''); if (previousProfTab) return setProfTab(previousProfTab.id); setStep((current) => steps[Math.max(0, steps.findIndex((entry) => entry.id === current) - 1)]?.id ?? current) }}>
-              {currentStep === 'appearance' ? 'К расе' : 'Назад'}
-            </button>
-            {nextProfTab
-              ? <button type="button" className="hw-btn primary" aria-label={`Дальше: ${nextProfTab.label}`} onClick={() => { setError(''); setProfTab(nextProfTab.id) }}>Дальше<span className="hw-btn-detail">: {nextProfTab.label.toLocaleLowerCase('ru')}</span></button>
-              : currentStep === 'appearance'
-              ? <button type="button" className="hw-btn primary" onClick={next}>К предыстории</button>
-              : nextStepEntry
-              ? <button type="button" className="hw-btn primary" aria-label={`Дальше: ${nextStepEntry.title}`} onClick={next}>Дальше<span className="hw-btn-detail">: {nextStepEntry.title.toLocaleLowerCase('ru')}</span></button>
+            ><Dices aria-hidden="true" size={18} /><span>Случайный герой</span></button>}
+            {previousTarget && previousTarget.id !== blockingOtherStep?.id && <button type="button" className="game-action is-back" disabled={busy} onClick={() => {
+              setError('')
+              if (previousProfTab) setProfTab(previousProfTab.id)
+              else setStep(previousStep.id)
+            }}>{destination[previousTarget.id]}</button>}
+            {nextTarget
+              ? <button type="button" className="game-action is-primary is-next" disabled={busy} onClick={() => {
+                if (!nextProfTab) return next()
+                setError('')
+                setProfTab(nextProfTab.id)
+              }}>{destination[nextTarget.id]}</button>
               : <>
                 {/* §4.5: пока выбор не завершён, «Создать» недоступна, а главная
                     кнопка ведёт к первому незавершённому шагу. */}
-                {blockingOtherStep && <button type="button" className="hw-btn primary" onClick={() => { setError(''); setStep(blockingOtherStep.id) }}>К шагу «{blockingOtherStep.title}»</button>}
-                <button type="button" className={`hw-btn${blockingOtherStep ? '' : ' primary'}`} disabled={busy || Boolean(blockingStep)} onClick={() => { void submit() }}><ShieldCheck size={16} />{busy ? (selectedPilotBuild || advancesRandomly ? 'Готовим лист…' : 'Создаём героя…') : 'Создать героя'}</button>
+                {blockingOtherStep && <button type="button" className="game-action is-primary is-back hw-revisit" disabled={busy}
+                  onClick={() => { setError(''); setStep(blockingOtherStep.id) }}>{destination[blockingOtherStep.id]}</button>}
+                <button type="button" className={`game-action hw-submit${blockingOtherStep ? '' : ' is-primary'}`}
+                  aria-busy={busy} disabled={busy || Boolean(blockingStep)} onClick={() => { void submit() }}>
+                  <ShieldCheck size={16} aria-hidden="true" />{busy ? (selectedPilotBuild || advancesRandomly ? 'Готовим лист…' : 'Создаём героя…') : 'Создать героя'}
+                </button>
               </>}
           </div>
         </footer>

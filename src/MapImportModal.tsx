@@ -168,8 +168,8 @@ export function MapImportModal({ code, locations, currentLocationId, currentLoca
           <textarea value={slab} onChange={(event) => { setSlab(event.target.value); setPreview(null) }} rows={4} spellCheck={false} placeholder="H4sIAAAAAAAA…" disabled={busy} />
         </label>
         <div className="map-import-actions">
-          <button type="button" onClick={() => { void runPreview() }} disabled={busy || !slab.trim()}>{busy && !preview ? 'Разбираем…' : 'Предпросмотр'}</button>
-          {preview && <button type="button" className="primary" onClick={() => { void apply() }} disabled={busy}>{busy ? 'Применяем…' : `Применить к «${target?.name.replace(/ — текущая сцена$/u, '') ?? preview.location.name}»`}</button>}
+          <button className="game-action" type="button" onClick={() => { void runPreview() }} disabled={busy || !slab.trim()}>{busy && !preview ? 'Разбираем…' : 'Предпросмотр'}</button>
+          {preview && <button type="button" className="primary game-action is-primary" onClick={() => { void apply() }} disabled={busy}>{busy ? 'Применяем…' : `Применить к «${target?.name.replace(/ — текущая сцена$/u, '') ?? preview.location.name}»`}</button>}
         </div>
         {locationId === currentLocationId && <section className="map-import-rebuild" aria-labelledby="map-rebuild-title">
           <h3 id="map-rebuild-title">Перестроить по описанию сцены</h3>
@@ -183,7 +183,7 @@ export function MapImportModal({ code, locations, currentLocationId, currentLoca
             <span>Обновить только покрытия: сохранить планировку, двери, этажи, позиции героев и NPC и туман войны</span>
           </label>
           <div className="map-import-actions">
-            <button type="button" onClick={() => { void rebuild() }} disabled={busy}>{busy ? (preserveLayout ? 'Обновляем покрытия…' : 'Перестраиваем…') : preserveLayout ? 'Обновить покрытия' : 'Перестроить карту'}</button>
+            <button className="game-action" type="button" onClick={() => { void rebuild() }} disabled={busy}>{busy ? (preserveLayout ? 'Обновляем покрытия…' : 'Перестраиваем…') : preserveLayout ? 'Обновить покрытия' : 'Перестроить карту'}</button>
           </div>
         </section>}
         {error && <p className="error-text" role="alert">{error}</p>}

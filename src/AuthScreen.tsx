@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, Dices, KeyRound, Mail, ShieldCheck, Sparkles, UserRound } from 'lucide-react'
+import { Dices, KeyRound, Mail, ShieldCheck, Sparkles, UserRound } from 'lucide-react'
 
 export function AuthScreen({ loading, error, setupRequired, onLogin, onRegister, onSetupAdmin }: {
   loading: boolean
@@ -59,7 +59,7 @@ export function AuthScreen({ loading, error, setupRequired, onLogin, onRegister,
           <label><span>Пароль</span><div><KeyRound size={16} /><input type="password" value={password} onChange={(event) => setPassword(event.target.value)} required minLength={10} placeholder="Минимум 10 символов" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} /></div></label>
           {mode === 'setup' && <label><span>Код первоначальной настройки</span><div><ShieldCheck size={16} /><input value={setupToken} onChange={(event) => setSetupToken(event.target.value)} required placeholder="Код автоматически добавлен лаунчером" autoComplete="off" /></div><small>Код находится в `ADMIN_SETUP_TOKEN` файла `.env` и нужен только один раз.</small></label>}
           {error && <div className="auth-error">{error}</div>}
-          <button className="auth-submit" disabled={busy || loading}>{busy || loading ? 'Подождите…' : mode === 'login' ? 'Войти в игру' : mode === 'register' ? 'Создать аккаунт' : 'Создать администратора'}<ArrowRight size={17} /></button>
+          <button className="auth-submit game-action is-primary" aria-busy={busy || loading} disabled={busy || loading}>{busy || loading ? 'Подождите…' : mode === 'login' ? 'Войти в игру' : mode === 'register' ? 'Создать аккаунт' : 'Создать администратора'}</button>
         </form>
       </section>
     </main>

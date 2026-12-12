@@ -582,7 +582,7 @@ export function PalettePicker({ value, onChange, onResetColumns }: { value: Pale
     </div>
     <div className="palette-actions">
       <small>Палитра меняет цвета интерфейса в этом браузере. Чтобы изменить ширину хроники, потяните за её левый край.</small>
-      <button type="button" onClick={onResetColumns}>Сбросить ширину хроники</button>
+      <button type="button" className="game-action is-compact" onClick={onResetColumns}>Сбросить ширину хроники</button>
     </div>
   </div>
 }

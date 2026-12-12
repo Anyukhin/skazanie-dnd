@@ -370,7 +370,7 @@ export function MerchantScreen({ merchant, player, sceneLocation, stateVersion, 
     <Search size={23} />
     <b>Ничего не найдено</b>
     <span>{kind === 'buy' ? 'Измените запрос или выберите другую категорию.' : 'Измените запрос или категорию инвентаря.'}</span>
-    <button type="button" onClick={() => kind === 'buy' ? (setBuyQuery(''), setBuyCategory('all')) : (setSellQuery(''), setSellCategory('all'))}>Сбросить фильтры</button>
+    <button className="game-action is-compact" type="button" onClick={() => kind === 'buy' ? (setBuyQuery(''), setBuyCategory('all')) : (setSellQuery(''), setSellCategory('all'))}>Сбросить фильтры</button>
   </div>
 
   const renderService = (quote: MerchantServiceQuote) => {
@@ -393,6 +393,7 @@ export function MerchantScreen({ merchant, player, sceneLocation, stateVersion, 
         {/* Запрет обязан объясняться причиной, а не молчаливо неактивной
             кнопкой: сервер присылает её вместе с котировкой. */}
         <button
+          className="game-action is-primary is-compact"
           type="button"
           onClick={() => onService(shownMerchant.id, player.id, quote.service_id)}
           disabled={controlsDisabled || !quote.available || !quote.can_afford}
@@ -411,7 +412,7 @@ export function MerchantScreen({ merchant, player, sceneLocation, stateVersion, 
     </header>
 
     {!shownMerchant.available && <div className="merchant-mode-warning" role="status"><CircleAlert size={17} /><div><b>Торговец сейчас недоступен</b><p>Покупка, продажа и торг заблокированы до возвращения NPC в текущую сцену.</p></div></div>}
-    {error && <div className="merchant-error" role="alert"><CircleAlert size={15} /><span>{error}</span><button type="button" onClick={() => onLoad(shownMerchant.id, player.id)} disabled={busy || !shownMerchant.available}><RefreshCw size={13} />Повторить</button></div>}
+    {error && <div className="merchant-error" role="alert"><CircleAlert size={15} /><span>{error}</span><button className="game-action is-compact" type="button" onClick={() => onLoad(shownMerchant.id, player.id)} disabled={busy || !shownMerchant.available}><RefreshCw size={13} />Повторить</button></div>}
 
     <div className="merchant-layout">
       <aside className="merchant-profile">
@@ -424,7 +425,7 @@ export function MerchantScreen({ merchant, player, sceneLocation, stateVersion, 
         <div className="merchant-policy">
           <ScrollText size={16} /><span><b>Как формируется цена</b><p>{pricingExplanation}</p></span>
         </div>
-        <button type="button" className="merchant-bargain" onClick={() => onBargain(shownMerchant.id, player.id)} disabled={controlsDisabled || bargainAttempted}>
+        <button type="button" className="merchant-bargain game-action is-compact" onClick={() => onBargain(shownMerchant.id, player.id)} disabled={controlsDisabled || bargainAttempted}>
           {busy ? <LoaderCircle className="spinning" size={16} /> : <Sparkles size={16} />}{busy ? 'Торговец отвечает…' : bargainAttempted ? 'Условия торга определены' : 'Попробовать поторговаться'}
         </button>
         {serverView?.bargain?.attempted && <div className={`merchant-bargain-result ${serverView.bargain.success ? 'success' : 'failure'}`}>
@@ -438,7 +439,7 @@ export function MerchantScreen({ merchant, player, sceneLocation, stateVersion, 
           <div><Coins size={20} /><span><small>Кошелёк · {player.character}</small><b>{new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(balanceCp / 100)} зм всего</b></span></div>
           <div className="merchant-purse"><HandCoins size={18} /><span><small>Касса торговца</small><b>{formatCopper(merchantPurseCp)}</b></span></div>
           <div className="merchant-coins">{coinLabels.map(([coin, label]) => <span key={coin}><b>{currency[coin]}</b><small>{label}</small></span>)}</div>
-          <button type="button" onClick={() => onLoad(shownMerchant.id, player.id)} disabled={busy || !shownMerchant.available}><RefreshCw className={busy ? 'spinning' : ''} size={14} />Обновить котировки</button>
+          <button className="game-action is-compact" type="button" onClick={() => onLoad(shownMerchant.id, player.id)} disabled={busy || !shownMerchant.available}><RefreshCw className={busy ? 'spinning' : ''} size={14} />Обновить котировки</button>
         </div>
 
         <div className="merchant-tabs" role="tablist" aria-label="Торговые операции">
@@ -471,7 +472,7 @@ export function MerchantScreen({ merchant, player, sceneLocation, stateVersion, 
               {tradeRefusal && <p className="merchant-refusal">{tradeRefusal}</p>}
               <div className="merchant-item-actions">
                 <QuantityPicker value={quantity} max={purchaseMax} disabled={controlsDisabled || !quote || purchaseMax < 1 || quote.can_buy === false} onChange={(next) => setBuyQuantities((values) => ({ ...values, [item.stock_id]: next }))} />
-                <button type="button" onClick={() => onBuy(shownMerchant.id, player.id, item.stock_id, quantity)} disabled={controlsDisabled || !quote || purchaseMax < 1 || quote.can_afford === false || quote.can_buy === false} title={tradeRefusal || undefined}><ShoppingBag size={15} />{soldOut ? 'Нет в наличии' : !quote ? 'Нет котировки' : tradeRefusal ? 'Отказано' : quote.can_afford === false || purchaseMax < 1 ? 'Недостаточно монет' : `Купить · ${formatCopper(quoteTotal(quote, quantity) ?? undefined)}`}</button>
+                <button className="game-action is-primary is-compact" type="button" onClick={() => onBuy(shownMerchant.id, player.id, item.stock_id, quantity)} disabled={controlsDisabled || !quote || purchaseMax < 1 || quote.can_afford === false || quote.can_buy === false} title={tradeRefusal || undefined}><ShoppingBag size={15} />{soldOut ? 'Нет в наличии' : !quote ? 'Нет котировки' : tradeRefusal ? 'Отказано' : quote.can_afford === false || purchaseMax < 1 ? 'Недостаточно монет' : `Купить · ${formatCopper(quoteTotal(quote, quantity) ?? undefined)}`}</button>
               </div>
             </article>
           })}</div>}
@@ -502,11 +503,11 @@ export function MerchantScreen({ merchant, player, sceneLocation, stateVersion, 
               {sellRefusal && <p className="merchant-refusal">{sellRefusal}</p>}
               <div className="merchant-item-actions">
                 {canAppraise
-                  ? <><span className="merchant-appraisal-hint">Цена будет записана в состояние мира</span><button type="button" onClick={() => onAppraise(shownMerchant.id, player.id, item.id)} disabled={controlsDisabled}><Search size={15} />{busy ? 'Оценивает…' : 'Оценить'}</button></>
+                  ? <><span className="merchant-appraisal-hint">Цена будет записана в состояние мира</span><button className="game-action is-compact" type="button" onClick={() => onAppraise(shownMerchant.id, player.id, item.id)} disabled={controlsDisabled}><Search size={15} />{busy ? 'Оценивает…' : 'Оценить'}</button></>
                   : appraisalRequired
                     ? <span className="merchant-appraisal-hint">{sellRefusal || 'Оценка сейчас недоступна'}</span>
                     : <><QuantityPicker value={quantity} max={maximum} disabled={controlsDisabled || !quote || !canSell || !merchantCanAfford || maximum < 1} onChange={(next) => setSellQuantities((values) => ({ ...values, [item.id]: next }))} />
-                      <button type="button" onClick={() => onSell(shownMerchant.id, player.id, item.id, quantity)} disabled={controlsDisabled || !quote || !canSell || !merchantCanAfford || maximum < 1} title={canSell ? undefined : (sellRefusal || undefined)}><HandCoins size={15} />{!quote ? 'Нет котировки' : sellRefusal ? 'Отказано' : !merchantCanAfford ? 'У торговца нет монет' : canSell && maximum > 0 ? `Продать · ${formatCopper(quoteTotal(quote, quantity) ?? undefined)}` : 'Не покупает'}</button></>}
+                      <button className="game-action is-primary is-compact" type="button" onClick={() => onSell(shownMerchant.id, player.id, item.id, quantity)} disabled={controlsDisabled || !quote || !canSell || !merchantCanAfford || maximum < 1} title={canSell ? undefined : (sellRefusal || undefined)}><HandCoins size={15} />{!quote ? 'Нет котировки' : sellRefusal ? 'Отказано' : !merchantCanAfford ? 'У торговца нет монет' : canSell && maximum > 0 ? `Продать · ${formatCopper(quoteTotal(quote, quantity) ?? undefined)}` : 'Не покупает'}</button></>}
               </div>
             </article>
           })}</div>}

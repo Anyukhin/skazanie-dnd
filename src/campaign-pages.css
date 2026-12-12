@@ -129,11 +129,11 @@
 .campaign-wizard .campaign-review dl > div { grid-template-columns: minmax(90px, 22%) minmax(0, 1fr); align-items: baseline; }
 .campaign-wizard .campaign-review dt { color: var(--muted); font-size: 14px; }
 .campaign-wizard .campaign-review dd { color: var(--text); font-size: 17px; overflow-wrap: anywhere; }
-.campaign-page-modal .campaign-wizard-actions { flex: none; margin-top: 12px; padding-top: 14px; }
-.campaign-wizard .campaign-wizard-actions button { min-height: 44px; padding-inline: 20px; color: var(--text2); font-size: 15px; }
-.campaign-wizard .campaign-wizard-actions button.primary { color: var(--acc-ink); background: var(--acc); font-weight: 700; }
-.campaign-wizard .campaign-wizard-actions button:hover:not(:disabled) { border-color: var(--acc); color: var(--acc); }
-.campaign-wizard .campaign-wizard-actions button.primary:hover:not(:disabled) { background: var(--acc2); color: var(--acc-ink); }
+.campaign-page-modal .campaign-wizard-actions { flex: none; justify-content: center; gap: 12px; margin-top: 12px; padding-top: 14px; }
+.campaign-wizard .campaign-wizard-actions button.primary { margin-left: 0; }
+@media (max-width: 360px) {
+  .campaign-wizard-actions { --action-pad: 17px; --action-size: 15px; }
+}
 @media (min-width: 1081px) and (max-height: 840px) {
   .campaign-page-modal .campaign-wizard { padding-block: 16px; }
   .campaign-page-modal .campaign-wizard .campaign-modal-header { margin-bottom: 12px; }
@@ -160,7 +160,6 @@
   .campaign-wizard > :is(.slot-creator,.campaign-review) { grid-template-columns: minmax(0,1fr); }
   .campaign-wizard .campaign-illustration { height: 136px; }
   .campaign-wizard .slot-count-picker small { font-size: 12px; letter-spacing: normal; }
-  .campaign-wizard .campaign-wizard-actions button { padding-inline: 10px; }
   .campaign-wizard .campaign-review dl > div { grid-template-columns: 1fr; gap: 2px; }
 }
 
@@ -326,19 +325,7 @@
   opacity: .85;
 }
 
-.quest-abandon-button {
-  margin-top: 8px;
-  padding: 6px 10px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  background: transparent;
-  color: var(--gold-bright);
-  font-size: var(--fs-sm);
-  cursor: pointer;
-}
-
-.quest-abandon-button:hover:not(:disabled) { border-color: var(--gold); }
-.quest-abandon-button:disabled { opacity: .45; cursor: default; }
+.quest-abandon-button { margin-top: 8px; }
 
 .campaign-journal-page .quest-card p,
 .campaign-journal-page .quest-card li {
@@ -348,6 +335,11 @@
 .campaign-journal-page .quest-board > .quest-column > header {
   margin-bottom: 1px;
 }
+
+.campaign-settings-page .notification-permission.game-action { margin-block: 8px; }
+.campaign-settings-page .notification-permission.game-action > span { min-width: 0; text-align: left; }
+.campaign-settings-page .notification-permission.game-action b { color: inherit; font: inherit; }
+.campaign-settings-page .notification-permission.game-action small { color: #e2caab; font: var(--fs-sm)/1.35 var(--f-ui); }
 
 .campaign-settings-page {
   --settings-content-width: 1600px;

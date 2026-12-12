@@ -133,10 +133,10 @@ async function register(page, seat) {
 }
 
 async function createCampaign(page) {
-  await byText(page, '.campaign-start-wizard', 'Создать полностью новую кампанию')
+  await byText(page, '.campaign-start-wizard', 'Создать кампанию')
   await byText(page, 'button.world-template-card', 'Асстоханские равнины')
   await page.type('.world-creator input[placeholder="Создастся автоматически"]', code)
-  await byText(page, '.campaign-wizard-actions .primary', 'Продолжить')
+  await byText(page, '.campaign-wizard-actions .primary', 'К героям')
   await byText(page, '.slot-count-picker button', '2 игрока')
   const level = '.slot-creator select'
   if (await page.evaluate(selector => document.querySelector(selector).value, level) !== '7') {
@@ -146,7 +146,7 @@ async function createCampaign(page) {
     await press(page, 'Enter')
   }
   assert.equal(await page.evaluate(selector => document.querySelector(selector).value, level), '7')
-  await byText(page, '.campaign-wizard-actions .primary', 'Продолжить')
+  await byText(page, '.campaign-wizard-actions .primary', 'К прологу')
   await byText(page, '.campaign-wizard-actions .primary', 'Создать мир')
 }
 

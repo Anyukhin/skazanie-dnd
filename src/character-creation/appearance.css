@@ -74,7 +74,7 @@
   color: var(--cw-heading);
   font: 700 clamp(23px, 1.7vw, 32px)/1.1 var(--f-serif);
 }
-.look-heading .hw-btn { padding: 0 12px }
+.look-heading .game-action { --action-pad: 12px; --action-size: 15px }
 .look-heading button svg { color: var(--cw-accent-text) }
 .look-edit { margin-top: 6px; align-self: flex-start }
 .look-group {
@@ -272,39 +272,6 @@
 .look-palette label:hover i { border-color: var(--cw-link) }
 .look-palette input:checked + i { box-shadow: 0 0 0 2px var(--cw-sunken), 0 0 0 4px var(--cw-accent-text) }
 
-.look-navigation { gap: 12px; justify-content: center }
-.hw-footer .look-navigation .hw-btn {
-  position: relative;
-  isolation: isolate;
-  flex: none;
-  padding: 0 26px;
-  border: 0;
-  background: transparent;
-  color: #f6e2bf;
-  font: 700 18px var(--f-serif);
-  white-space: nowrap;
-}
-.look-navigation .hw-btn::before,
-.look-navigation .hw-btn::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: linear-gradient(#c19961, #795433 60%, #b48a51);
-  clip-path: polygon(0 50%, 15px 0, calc(100% - 6px) 0, 100% 6px, 100% calc(100% - 6px), calc(100% - 6px) 100%, 15px 100%);
-}
-.look-navigation .hw-btn::after { inset: 2px; background: linear-gradient(#372919, #21190f) }
-.hw-footer .look-navigation .hw-btn.primary { color: #ffe7b0 }
-.look-navigation .primary::before { transform: scaleX(-1); background: linear-gradient(#ffdf96, #bd853d, #eabc6c) }
-.look-navigation .primary::after { transform: scaleX(-1); background: linear-gradient(#87512c, #542914) }
-.hw-footer .look-navigation .hw-btn:hover:not(:disabled) {
-  background: transparent;
-  color: #fff3cd;
-  filter: brightness(1.25);
-}
-.look-navigation .hw-btn:active:not(:disabled) { translate: 0 1px }
-.look-navigation .hw-btn:disabled { opacity: .5 }
-
 @container look (max-width: 614px) {
   .look-group { --look-label: 111px; font-size: 14px }
   .look-presets button { gap: 4px; padding: 7px 4px }
@@ -316,7 +283,7 @@
   .look-group { --look-label: 0; gap: 12px }
   .look-heading { gap: 6px }
   .look-heading h3 { font-size: 21px }
-  .look-heading .hw-btn { font-size: 13px; padding: 0 8px; gap: 4px }
+  .look-heading .game-action { --action-size: 13px; --action-pad: 8px; --action-gap: 4px }
   .look-presets { gap: 6px }
   .look-presets button { flex-direction: column; padding: 5px 2px; text-align: center }
   .look-presets button > svg:first-child { width: 62px; max-height: 7vh }
@@ -347,8 +314,7 @@
   .look-controls { border-left: none; border-top: 1px solid var(--cw-rule); --look-space: 12px }
 }
 @media (max-width: 370px) {
-  .hw-footer .look-navigation .hw-btn { padding-inline: 17px; font-size: 15px }
-  .look-heading .hw-btn svg { display: none }
+  .look-heading .game-action:not(.is-icon) svg { display: none }
   .look-controls { padding-inline: 9px }
   .look-face-scale { font-size: 13px }
 }

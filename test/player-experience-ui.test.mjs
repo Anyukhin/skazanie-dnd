@@ -215,7 +215,7 @@ test('фишка и хроника ведут к разговору, единс�
   assert.match(appSource, /openNpcDossier\(sceneNpc\.id, 'approach'\)/u)
   assert.match(appSource, /openNpcDossier\(npc\.id, 'talk'\)/u)
   assert.equal(appSource.match(/onOpenMerchant\(/gu)?.length, 1)
-  assert.match(appSource, /merchantTalk && <>[^]*?className="npc-dialog-trade"[^]*?onOpenMerchant\(dossierSceneNpc\.id\)/u)
+  assert.match(appSource, /merchantTalk && <>[^]*?className="npc-dialog-trade(?:\s[^"]*)?"[^]*?onOpenMerchant\(dossierSceneNpc\.id\)/u)
   assert.match(appSource, /<MerchantScreen key=\{[^}]+\} merchant=\{selectedMerchant\}/u)
   assert.doesNotMatch(appSource, /scene-merchant|openMerchant\(\)|merchantScreenMerchants/u)
   assert.match(appSource, /disabled=\{!dossierCanTalk \|\| !canStartMerchantTalk \|\| dossierProposalPending\}/u)

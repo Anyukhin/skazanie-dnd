@@ -378,8 +378,9 @@ test('мастер подключает −/+, бюджет, предпросм�
 
 test('§4.5: на итоге «Создать героя» недоступна, пока выбор не завершён, главная кнопка ведёт к шагу', () => {
   assert.match(wizard, /const blockingStep = currentStep === 'identity' \? steps\[firstIncompleteIndex\] : undefined/u)
-  assert.match(wizard, /\{blockingOtherStep && <button type="button" className="hw-btn primary" onClick=\{\(\) => \{ setError\(''\); setStep\(blockingOtherStep\.id\) \}\}>К шагу «\{blockingOtherStep\.title\}»<\/button>\}/u)
-  assert.match(wizard, /className=\{`hw-btn\$\{blockingOtherStep \? '' : ' primary'\}`\} disabled=\{busy \|\| Boolean\(blockingStep\)\} onClick=\{\(\) => \{ void submit\(\) \}\}/u)
+  const footer = wizard.slice(wizard.indexOf('<footer className="hw-footer">'))
+  assert.match(footer, /\{blockingOtherStep && <button[^>]*\bis-primary\b[^>]*onClick=\{\(\) => \{ setError\(''\); setStep\(blockingOtherStep\.id\) \}\}>\{destination\[blockingOtherStep\.id\]\}/u)
+  assert.match(footer, /blockingOtherStep \? '' : ' is-primary'[\s\S]*?disabled=\{busy \|\| Boolean\(blockingStep\)\} onClick=\{\(\) => \{ void submit\(\) \}\}/u)
   // Навыки итога — из того же предпросмотра, что сверен с листом.
   assert.match(wizard, /\.filter\(\(skill\) => skillPreview\.skills\[skill\.id\]\?\.proficient\)/u)
   // Заклинания итога — и подготовленные (жрец 1 круг только готовит),

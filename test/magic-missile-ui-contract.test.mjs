@@ -12,7 +12,7 @@ test('панель Волшебной стрелы показывает числ
 
 test('кнопка и Enter за один шаг отправляют полный набор дротиков', () => {
   assert.match(source, /missileTargetIds\.length === missileProjectileCount/u)
-  assert.match(source, /className="missile-assignment-confirm" disabled=\{!missileCanCast\} onClick=\{castAssignedMissiles\}/u)
+  assert.match(source, /className="missile-assignment-confirm(?:\s[^"]*)?" disabled=\{!missileCanCast\} onClick=\{castAssignedMissiles\}/u)
   assert.match(source, /if \(missileSpell\) \{\s+void castAssignedMissiles\(\)\s+return/u)
   assert.match(source, /await issueSpell\(\{ targetIds: spellTargetIds, missileTargetIds,/u)
   assert.match(source, /spellCommandInFlight\.current\) return false/u)

@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState, type ComponentType, type DragEvent, type ReactNode } from 'react'
 import {
-  ArrowLeft, ArrowRight, Backpack, Badge, Check, Circle, Coins, Download, Gem, ImagePlus, LockKeyhole, PackageOpen,
+  Backpack, Badge, Check, Circle, Coins, Download, Gem, ImagePlus, LockKeyhole, PackageOpen,
   Plus, Save, Search, Shield, ShieldHalf, Shirt, Sparkles, Sword, Upload, Wind, X,
 } from 'lucide-react'
 import { ABILITY_SHORT_LABELS, HeroFaceInitials, damageTypeLabel, hasHeroPortrait, heroFaceMode, heroFaceStyle } from './app-shared'
@@ -155,16 +155,16 @@ function CharacterDevelopmentWizard({
       </main>
       <footer>
         <div className={notice || !valid ? 'creation-error' : ''} role={notice || !valid ? 'alert' : undefined}>{message}</div>
-        {completed ? <span><button type="button" className="primary" onClick={onClose}>К приключению</button></span> : <span>
-          <button type="button" disabled={saving || currentIndex === 0} onClick={() => onStageChange(stages[currentIndex - 1]?.id ?? stage)}><ArrowLeft size={15} />Назад</button>
+        {completed ? <span><button type="button" className="primary game-action is-primary is-next" onClick={onClose}>К приключению</button></span> : <span>
+          <button className="game-action is-back" type="button" disabled={saving || currentIndex === 0} onClick={() => onStageChange(stages[currentIndex - 1]?.id ?? stage)}>Назад</button>
           {last ? review ? <>
-            <button type="button" disabled={saving} onClick={onClose}>Пропустить</button>
-            <button type="button" className="primary" disabled={saving} onClick={() => finish(false)}><Check size={15} />Сохранить выбор</button>
+            <button className="game-action" type="button" disabled={saving} onClick={onClose}>Пропустить</button>
+            <button type="button" className="primary game-action is-primary" disabled={saving} onClick={() => finish(false)}><Check size={15} />Сохранить выбор</button>
           </> : <>
-            {!stagedSetup && !levelUpRequested && <button type="button" disabled={saving} onClick={() => finish(false)}>Сохранить выборы</button>}
-            {!stagedSetup && !levelUpRequested && <button type="button" className="primary" disabled={saving} onClick={() => finish(true)}><Sparkles size={15} />Повысить уровень</button>}
-            {(stagedSetup || levelUpRequested) && <button type="button" className="primary" disabled={saving} onClick={() => finish(true)}><Sparkles size={15} />{stagedSetup ? draft.level >= targetLevel ? 'Завершить подготовку' : 'Сохранить и продолжить' : 'Подтвердить повышение'}</button>}
-          </> : <button type="button" className="primary" disabled={saving} onClick={() => onStageChange(stages[currentIndex + 1]?.id ?? stage)}>Дальше<ArrowRight size={15} /></button>}
+            {!stagedSetup && !levelUpRequested && <button className="game-action" type="button" disabled={saving} onClick={() => finish(false)}>Сохранить выборы</button>}
+            {!stagedSetup && !levelUpRequested && <button type="button" className="primary game-action is-primary" disabled={saving} onClick={() => finish(true)}><Sparkles size={15} />Повысить уровень</button>}
+            {(stagedSetup || levelUpRequested) && <button type="button" className="primary game-action is-primary" disabled={saving} onClick={() => finish(true)}><Sparkles size={15} />{stagedSetup ? draft.level >= targetLevel ? 'Завершить подготовку' : 'Сохранить и продолжить' : 'Подтвердить повышение'}</button>}
+          </> : <button type="button" className="primary game-action is-primary is-next" disabled={saving} onClick={() => onStageChange(stages[currentIndex + 1]?.id ?? stage)}>Дальше</button>}
         </span>}
       </footer>
     </section>
@@ -498,7 +498,7 @@ export function CharacterEditor({ player, rulesetId, phbCatalog, catalogPolicy, 
     </>}
     {developmentStage === 'spells' && <section className="advancement-block spell-development">
       <header><div><Sparkles size={17} /><span><strong>Заклинания</strong><small>{spellRules ? spellRules.mode === 'known' ? 'Известные заклинания' : spellRules.mode === 'spellbook' ? 'Книга и подготовка' : 'Подготовка после отдыха' : 'Этот класс не использует заклинания'}</small></span></div>{spellRules && <b>до {spellRules.maximumSpellLevel} круга</b>}</header>
-      {unavailableSpellIds.length > 0 && <div className="development-unavailable-spells" role="alert"><p>Эти заклинания недоступны для текущего класса, уровня или набора правил. Уберите их из выбора, чтобы продолжить.</p>{unavailableSpellIds.map((id) => <button key={id} type="button" onClick={() => {
+      {unavailableSpellIds.length > 0 && <div className="development-unavailable-spells" role="alert"><p>Эти заклинания недоступны для текущего класса, уровня или набора правил. Уберите их из выбора, чтобы продолжить.</p>{unavailableSpellIds.map((id) => <button className="game-action is-compact" key={id} type="button" onClick={() => {
         setDraft((current) => ({ ...current, knownSpellIds: (current.knownSpellIds ?? []).filter((spellId) => spellId !== id), preparedSpellIds: (current.preparedSpellIds ?? []).filter((spellId) => spellId !== id) }))
         setNotice('')
       }}><X size={14} />Убрать «{spellNameById(id) ?? id}»</button>)}</div>}
@@ -600,8 +600,8 @@ export function CharacterEditor({ player, rulesetId, phbCatalog, catalogPolicy, 
           <div className="editor-actions">
             <input ref={importInput} hidden type="file" accept="application/json,.json" onChange={(event) => importSheet(event.target.files?.[0])} />
             {/* Готового героя лист целиком заменяет только ведущий: игроку сервер откажет. */}
-            {onImport && <button onClick={() => importInput.current?.click()} disabled={saving}><Upload size={15} />Импорт Skazanie JSON</button>}
-            <button onClick={exportSheet}><Download size={15} />Экспорт</button>
+            {onImport && <button className="game-action is-compact" onClick={() => importInput.current?.click()} disabled={saving}><Upload size={15} />Импорт Skazanie JSON</button>}
+            <button className="game-action is-compact" onClick={exportSheet}><Download size={15} />Экспорт</button>
             <button className="close-editor" onClick={onClose} disabled={saving} aria-label="Закрыть лист персонажа"><X size={20} /></button>
           </div>
         </header>
@@ -671,7 +671,7 @@ export function CharacterEditor({ player, rulesetId, phbCatalog, catalogPolicy, 
             <TextField label="Заметки" value={draft.notes} onChange={(value) => patch('notes', value)} rows={5} />
           </div> : developmentContent}
         </div>
-        <footer className="editor-footer"><p>{notice || (developmentValid ? stagedSetup ? `Уровень ${draft.level} из ${setupTargetLevel}: выбор готов.` : 'Изменения сохраняются в общей сессии и сразу видны отряду.' : developmentHint)}</p><button onClick={() => { void saveCharacter() }} disabled={saving}><Save size={16} />{saving ? 'Сохраняем…' : stagedSetup ? (draft.level >= setupTargetLevel ? 'Завершить подготовку' : `Сохранить выбор и перейти к уровню ${draft.level + 1}`) : 'Сохранить персонажа'}</button></footer>
+        <footer className="editor-footer"><p>{notice || (developmentValid ? stagedSetup ? `Уровень ${draft.level} из ${setupTargetLevel}: выбор готов.` : 'Изменения сохраняются в общей сессии и сразу видны отряду.' : developmentHint)}</p><button className="game-action is-primary" onClick={() => { void saveCharacter() }} disabled={saving}><Save size={16} />{saving ? 'Сохраняем…' : stagedSetup ? (draft.level >= setupTargetLevel ? 'Завершить подготовку' : `Сохранить выбор и перейти к уровню ${draft.level + 1}`) : 'Сохранить персонажа'}</button></footer>
       </section>
     </div>
   )
@@ -1081,7 +1081,7 @@ export function InventoryView({
       const label = item.equipped ? 'Снять' : slot ? 'Во вторую руку' : canChooseHand ? 'В главную руку' : 'Надеть'
       const cost = !combatActive || reason || blocked ? '' : combatObjectInteractionAvailable ? ' · бесплатно' : ' · действие'
       return <div key={label} className="inv-equip-action">
-        <button type="button" className={!item.equipped && index === 0 ? 'item-action-main' : ''}
+        <button type="button" className={`game-action is-compact${!item.equipped && index === 0 ? ' item-action-main is-primary' : ''}`}
           disabled={busy || Boolean(reason || blocked)} title={reason || blocked || equipCostHintFor(item) || undefined}
           onClick={() => onEquip(item.id, !item.equipped, slot)}>{label}{cost}</button>
         {!reason && (blocked || replaces) && <small className="item-use-hint">{blocked || `Вместо ${replaces}`}</small>}
@@ -1170,20 +1170,20 @@ export function InventoryView({
             ).map((charges) => <option key={charges} value={charges}>{charges}</option>)}
           </select>
         </label>}
-        {item.capabilities?.usable && <button className="item-action-main" disabled={busy || Boolean(useDisabledReason)} title={useDisabledReason || undefined} onClick={() => onUse(item.id, useOptionsFor(item))}>
+        {item.capabilities?.usable && <button className="item-action-main game-action is-primary is-compact" disabled={busy || Boolean(useDisabledReason)} title={useDisabledReason || undefined} onClick={() => onUse(item.id, useOptionsFor(item))}>
           Использовать · {item.capabilities.use?.action_type === 'bonus_action' ? 'бонус' : item.capabilities.use?.action_type === 'action' ? 'действие' : 'вне боя'}
         </button>}
         {item.capabilities?.usable && useDisabledReason && <small className="item-use-hint" role="status">{useDisabledReason}</small>}
-        {item.capabilities?.activatable && <button className={activated ? 'item-action-main' : ''} disabled={busy || Boolean(activationDisabledReason)} title={activationDisabledReason || undefined} onClick={() => onActivate(item.id, !activated)}>
+        {item.capabilities?.activatable && <button className={`game-action is-compact${activated ? ' item-action-main is-primary' : ''}`} disabled={busy || Boolean(activationDisabledReason)} title={activationDisabledReason || undefined} onClick={() => onActivate(item.id, !activated)}>
           {activated ? 'Погасить' : 'Зажечь'}{combatActive ? ' · бонус' : ''}
         </button>}
         {item.capabilities?.activatable && activationDisabledReason && <small className="item-use-hint" role="status">{activationDisabledReason}</small>}
-        {item.capabilities?.requires_attunement && <button disabled={busy || Boolean(attunementDisabledReason)} title={attunementDisabledReason || undefined} onClick={() => onAttune(item.id, item.attuned_to !== player.id)}>{item.attuned_to === player.id ? 'Разорвать настройку' : 'Настроиться'}</button>}
+        {item.capabilities?.requires_attunement && <button className="game-action is-compact" disabled={busy || Boolean(attunementDisabledReason)} title={attunementDisabledReason || undefined} onClick={() => onAttune(item.id, item.attuned_to !== player.id)}>{item.attuned_to === player.id ? 'Разорвать настройку' : 'Настроиться'}</button>}
         {item.capabilities?.requires_attunement && attunementDisabledReason && <small className="item-use-hint" role="status">{attunementDisabledReason}</small>}
         {recipients.length > 0 && <div className="item-transfer">
           <label className="item-transfer-recipient"><span>Кому</span><select value={activeRecipientId} disabled={busy || Boolean(transferDisabledReason)} aria-label="Получатель передачи" onChange={(event) => setRecipientId(event.target.value)}>{recipients.map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.character}</option>)}</select></label>
           <label><span>Сколько</span><input type="number" min={1} max={Math.max(1, item.quantity)} step={1} value={transferQuantityFor(item)} disabled={busy || Boolean(transferDisabledReason)} aria-label={`Количество для передачи: ${item.name}`} onChange={(event) => setTransferQuantityFor(item, Number(event.target.value))} /></label>
-          <button disabled={busy || Boolean(transferDisabledReason)} title={transferDisabledReason || undefined} onClick={() => onTransfer(item.id, activeRecipientId, transferQuantityFor(item))}>Передать</button>
+          <button className="game-action is-compact" disabled={busy || Boolean(transferDisabledReason)} title={transferDisabledReason || undefined} onClick={() => onTransfer(item.id, activeRecipientId, transferQuantityFor(item))}>Передать</button>
           {transferDisabledReason && <small className="item-use-hint" role="status">{transferDisabledReason}</small>}
         </div>}
         {imageControls && <CustomImagePicker key={`${campaignId}:${player.id}:${item.id}`} label="Загрузить картинку" hasCustom={Boolean(item.imageCustom)} onPreview={(url) => setItemPreview(url ? { itemId: item.id, url } : null)} onUpload={imageControls.upload} onReset={imageControls.reset} />}
@@ -1201,10 +1201,10 @@ export function InventoryView({
       </nav>}
     </header>
     {error && <p className="item-error" role="alert">{error}</p>}
-    {setupRequired ? <div className="empty-inventory empty-inventory--setup"><Backpack size={31} /><h3>{emptyInventoryMessage.title}</h3><p>{emptyInventoryMessage.text}</p>{onCreateHero && <button type="button" onClick={onCreateHero}><Sparkles size={15} />{emptyInventoryMessage.action}</button>}</div> : <div className="inv-layout">
+    {setupRequired ? <div className="empty-inventory empty-inventory--setup"><Backpack size={31} /><h3>{emptyInventoryMessage.title}</h3><p>{emptyInventoryMessage.text}</p>{onCreateHero && <button className="game-action is-primary" type="button" onClick={onCreateHero}><Sparkles size={15} />{emptyInventoryMessage.action}</button>}</div> : <div className="inv-layout">
       <section ref={equipmentRef} tabIndex={-1} className="inv-panel inv-equipment" aria-label="Снаряжение">
         <header className="inv-panel-head"><h2>Снаряжение</h2><span className={dragItem && dragBlockedReason ? 'inv-drag-hint is-blocked' : dragItem ? 'inv-drag-hint' : undefined} role={dragItem ? 'status' : undefined}>{dragItem ? dragBlockedReason || (DOLL_SLOTS.some((slot) => canDropOn(slot.id)) ? 'Отпустите на подсвеченном месте' : dragItem.equipped ? 'Отпустите в сумке, чтобы снять' : 'Эту вещь на куклу не надеть') : equippedCount ? `надето ${equippedCount}` : 'ничего не надето'}</span></header>
-        <button type="button" className="inv-jump" onClick={() => reveal(bagRef.current, 'start')}><Backpack size={17} />К сумке</button>
+        <button type="button" className="inv-jump game-action is-primary is-next" onClick={() => reveal(bagRef.current, 'start')}><Backpack size={17} />К сумке</button>
         <div className={`doll${dragItem ? ' is-dragging' : ''}`}>
           <div className="doll-figure">{campaignId ? <Suspense fallback={<EmptyEquipmentStage />}><EquipmentStage player={player} campaignId={campaignId} appearance={appearance} /></Suspense> : <EmptyEquipmentStage />}</div>
           <div className="doll-column doll-column--left">{DOLL_LEFT.map(renderSlot)}</div>
@@ -1235,7 +1235,7 @@ export function InventoryView({
           </nav>
           <label className="inventory-search"><Search size={15} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Найти в сумке…" aria-label="Поиск по инвентарю" /></label>
           <label className="inventory-sort"><select value={sort} aria-label="Сортировка инвентаря" disabled={busy} onChange={(event) => setSort(event.target.value as InventorySort)}>{inventorySortOptions.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label>
-          {filtersActive && <button type="button" className="inventory-clear" onClick={() => { showAll(); setSort('default') }}><X size={14} />Сбросить</button>}
+          {filtersActive && <button type="button" className="inventory-clear game-action is-compact" onClick={() => { showAll(); setSort('default') }}><X size={14} />Сбросить</button>}
         </div>
         <p className="inventory-result-count" aria-live="polite">{items.length === player.inventory.length ? `${player.inventory.length} стопок · ${totalQuantity} шт.` : `Показано ${items.length} из ${player.inventory.length} стопок`}</p>
         {items.length ? <div className={`inv-grid${dropTarget === 'bag' ? ' is-drop-target' : ''}`} role="list" onDragOver={(event) => { if (!canDropInBag) return; event.preventDefault(); event.dataTransfer.dropEffect = 'move'; if (dropTarget !== 'bag') setDropTarget('bag') }} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTarget((current) => current === 'bag' ? null : current) }} onDrop={dropInBag}>{items.map((item) => <div role="listitem" key={item.id}><button
@@ -1257,7 +1257,7 @@ export function InventoryView({
           <span className="inv-tile-name">{item.name}</span>
         </button></div>)}</div> : <div className="empty-inventory"><Backpack size={31} /><h3>{emptyInventoryMessage.title}</h3><p>{emptyInventoryMessage.text}</p></div>}
         {selected && renderDetail(selected)}
-        <button type="button" className="inv-jump" onClick={() => reveal(equipmentRef.current, 'start')}><Shirt size={17} />К снаряжению</button>
+        <button type="button" className="inv-jump game-action is-back" onClick={() => reveal(equipmentRef.current, 'start')}><Shirt size={17} />К снаряжению</button>
       </section>
     </div>}
   </section>

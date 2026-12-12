@@ -256,13 +256,13 @@ export function WorldMapView({ state, busy, onTravel }: { state: GameState; busy
           <p className="region-name">{selectedRegion?.name ?? 'Неизведанный регион'}</p>
           <p className="location-summary">{selected.summary || 'Об этом месте пока известно немного.'}</p>
           <div className="location-status">{selected.visited ? <span className="visited"><Check size={13}/>Посещено</span> : <span>Известно по карте</span>}{selected.id === current?.id && <b><Navigation size={13}/>Здесь отряд</b>}</div>
-          {selected.cityOverview && <button type="button" className="city-overview-open" onClick={() => setCityLocationId(selected.id)}><MapIcon size={16}/>Открыть план города · {selected.cityOverview.districts.length} районов</button>}
+          {selected.cityOverview && <button type="button" className="city-overview-open game-action is-primary is-next is-compact" onClick={() => setCityLocationId(selected.id)}><MapIcon size={16}/>Открыть план города · {selected.cityOverview.districts.length} районов</button>}
           {selected.id !== current?.id && <div className="route-card">
             <header><Route size={16}/><strong>Выбранный путь</strong></header>
             {route.locationIds.length ? <>
               <div className="route-chain">{routeNames.map((name, index) => <span key={`${name}-${index}`}>{name}{index < routeNames.length - 1 && <i>→</i>}</span>)}</div>
               <dl><div><dt><Clock3 size={13}/>Путь</dt><dd>{transitionCount} {transitionCount === 1 ? 'переход' : transitionCount < 5 ? 'перехода' : 'переходов'}</dd></div><div><dt>Опасность</dt><dd className={`danger-${highestDanger}`}>{highestDanger}</dd></div></dl>
-              <button className="travel-button" disabled={travelBlocked} onClick={proposeTravel}><Navigation size={16}/>{combatActive
+              <button className="travel-button game-action is-primary" disabled={travelBlocked} onClick={proposeTravel}><Navigation size={16}/>{combatActive
                 ? 'Сначала завершите бой'
                 : busy
                   ? 'Сначала завершите текущее действие'

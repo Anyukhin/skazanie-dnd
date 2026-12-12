@@ -152,9 +152,9 @@ function HeroCard({ state, player, selected, turn, accessible, owned, status, on
     <footer className="party-hero-actions">
       {accessible
         ? <>
-            <button type="button" className={selected ? 'primary' : ''} onClick={() => { onSelect(); onEdit() }}>{player.characterSetupRequired ? 'Создать героя' : 'Лист героя'}</button>
-            <button type="button" onClick={() => { onSelect(); onOpenInventory() }}>Вещи</button>
-            {!selected && <button type="button" className="quiet" onClick={onSelect} title="Действовать от имени этого героя">Выбрать</button>}
+            <button type="button" className={`game-action is-compact${selected ? ' primary is-primary' : ''}`} onClick={() => { onSelect(); onEdit() }}>{player.characterSetupRequired ? 'Создать героя' : 'Лист героя'}</button>
+            <button className="game-action is-compact" type="button" onClick={() => { onSelect(); onOpenInventory() }}>Вещи</button>
+            {!selected && <button type="button" className="quiet game-action is-compact" onClick={onSelect} title="Действовать от имени этого героя">Выбрать</button>}
           </>
         : <span className="party-locked"><LockKeyhole size={14} />Героя ведёт другой игрок</span>}
     </footer>
@@ -212,7 +212,7 @@ export function PartyPage({ state, players, selectedId, turnId, combatActive, ac
         <h1 id="party-page-title">Отряд</h1>
         <p>{players.length} {plural(players.length, 'герой', 'героя', 'героев')} · {online} в сети · сцена «{state.scene.title || state.scene.location}»</p>
       </div>
-      {canInvite && <button type="button" className="party-button" onClick={onInvite}><Link2 size={17} />Ссылка-приглашение</button>}
+      {canInvite && <button type="button" className="party-button game-action" onClick={onInvite}><Link2 size={17} />Ссылка-приглашение</button>}
     </header>
 
     <div className="party-grid">
@@ -238,7 +238,7 @@ export function PartyPage({ state, players, selectedId, turnId, combatActive, ac
           <h2>Позвать игрока</h2>
           <p>Одноразовая ссылка закрепит за новым игроком свободного героя отряда и действует семь дней. Если свободных героев нет, сервер так и ответит.</p>
         </div>
-        <button type="button" className="party-button primary" onClick={onInvite}>Создать ссылку</button>
+        <button type="button" className="party-button primary game-action is-primary" onClick={onInvite}>Создать ссылку</button>
       </article>}
     </div>
 
@@ -257,10 +257,10 @@ export function PartyPage({ state, players, selectedId, turnId, combatActive, ac
             ? activeRest.reason === 'knockout' ? `${selected?.character ?? 'Герой'} приходит в себя` : `${selected?.character ?? 'Герой'}: ${activeRest.kind === 'short' ? 'короткий' : 'долгий'} отдых`
             : combatActive ? 'Во время боя не отдыхают' : `Отдых · ${selected?.character ?? 'герой'}`}</strong>
           {activeRest
-            ? <p>Длительность и завершение считает сервер.{activeRest.kind === 'short' && activeRest.reason !== 'knockout' ? ' Кости хитов тратятся в комнате.' : ''} <button type="button" className="party-link" onClick={onOpenRoom}>В комнату</button></p>
+            ? <p>Длительность и завершение считает сервер.{activeRest.kind === 'short' && activeRest.reason !== 'knockout' ? ' Кости хитов тратятся в комнате.' : ''} <button type="button" className="party-link game-action is-compact" onClick={onOpenRoom}>В комнату</button></p>
             : <div className="party-rest-actions">
-                <button type="button" disabled={restBlocked} onClick={() => { void startRest('short') }}>Короткий · 1 час</button>
-                <button type="button" disabled={restBlocked} onClick={() => { void startRest('long') }}>Долгий · 8 часов</button>
+                <button className="game-action is-compact" type="button" disabled={restBlocked} onClick={() => { void startRest('short') }}>Короткий · 1 час</button>
+                <button className="game-action is-compact" type="button" disabled={restBlocked} onClick={() => { void startRest('long') }}>Долгий · 8 часов</button>
               </div>}
           {restError && <p className="error-text" role="alert">{restError}</p>}
         </div>
@@ -272,7 +272,7 @@ export function PartyPage({ state, players, selectedId, turnId, combatActive, ac
           {leadQuest
             ? <p>{leadQuest.title}{leadQuest.clock && leadQuest.clock.max > 0 ? ` · ${localizedQuestClockLabel(leadQuest.clock.label).toLocaleLowerCase('ru')}: ${leadQuest.clock.current} из ${leadQuest.clock.max}` : ''}</p>
             : <p>Отряд ещё не взял ни одной задачи.</p>}
-          <button type="button" className="party-link" onClick={onOpenJournal}>Открыть журнал</button>
+          <button type="button" className="party-link game-action is-primary is-next is-compact" onClick={onOpenJournal}>Открыть журнал</button>
         </div>
       </section>
     </div>

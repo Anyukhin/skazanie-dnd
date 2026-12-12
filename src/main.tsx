@@ -34,6 +34,7 @@ import './mockup-pages.css'
 import './rich-tavern.css'
 import './table-menu.css'
 import './table-text.css'
+import './action-buttons.css'
 
 function App() {
   const auth = useAuth()

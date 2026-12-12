@@ -87,6 +87,6 @@ export function DiceRollScene({ sides, value, rolling, reducedMotion, playerName
       <p>{rolling ? 'Кость катится…' : `Выпало ${shownValue}`}</p>
       <span>{rolling ? `d${sides}` : resultDetails}</span>
     </div>
-    <button type="button" className="dice-cinematic__continue" onClick={onClose}>{rolling ? 'Скрыть анимацию' : 'Продолжить'}</button>
+    <button type="button" className="dice-cinematic__continue game-action" onClick={onClose}>{rolling ? 'Скрыть анимацию' : 'Продолжить'}</button>
   </dialog>, document.body)
 }

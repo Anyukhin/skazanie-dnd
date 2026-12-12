@@ -6,7 +6,7 @@ export function LoadFailure() {
   return <div className="modal-backdrop">
     <div className="modal" role="alert">
       <p>Не удалось загрузить раздел. Проверьте соединение и обновите страницу.</p>
-      <button type="button" className="primary" onClick={() => location.reload()}>Обновить страницу</button>
+      <button type="button" className="primary game-action is-primary" onClick={() => location.reload()}>Обновить страницу</button>
     </div>
   </div>
 }

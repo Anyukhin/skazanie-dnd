@@ -839,8 +839,8 @@ export function PartyQuestHud({ state, onResolvePromise }: { state: GameState; o
           <p>{promise.text}</p>
           <small>{promise.direction === 'party_to_npc' ? 'Обещал отряд' : 'Обещано отряду'}{promise.due_hint ? ` · ${promise.due_hint}` : ''}</small>
           {onResolvePromise && <div className="promise-actions">
-            <button type="button" onClick={() => onResolvePromise(promise.hero_id, promise.id, 'fulfilled')}>Обещание исполнено</button>
-            <button type="button" onClick={() => onResolvePromise(promise.hero_id, promise.id, 'broken')}>Обещание нарушено</button>
+            <button className="game-action is-compact" type="button" onClick={() => onResolvePromise(promise.hero_id, promise.id, 'fulfilled')}>Обещание исполнено</button>
+            <button className="game-action is-danger is-compact" type="button" onClick={() => onResolvePromise(promise.hero_id, promise.id, 'broken')}>Обещание нарушено</button>
           </div>}
         </article>)}
       </section>}

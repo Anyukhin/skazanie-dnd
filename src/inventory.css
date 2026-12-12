@@ -20,7 +20,7 @@
 .sheet-field input, .sheet-field textarea, .sheet-field select { font-size: var(--fs-xs); }
 
 @media(max-width:920px){.combat-grid{grid-template-columns:repeat(4,1fr)}.ability-editor{grid-template-columns:repeat(3,1fr)}}
-@media(max-width:680px){.sheet-overlay,.item-modal-backdrop{padding:0}.character-editor{height:100dvh;border-radius:0;grid-template-rows:95px 42px 1fr 56px}.editor-head{padding:9px 11px}.editor-avatar{width:65px;height:65px}.editor-actions>button:not(.close-editor){width:30px;padding:0;justify-content:center;font-size:0}.identity-grid{grid-template-columns:1fr 1fr}.combat-grid{grid-template-columns:repeat(2,1fr)}.currency-editor{grid-template-columns:1fr 1fr}.currency-editor>span{grid-column:1/-1}.story-editor-grid{grid-template-columns:1fr}.story-editor-grid .textarea-field:last-child{grid-column:auto}.editor-footer p{display:none}.item-modal{width:100%;height:100dvh;max-height:none;grid-template-columns:1fr;grid-template-rows:minmax(260px,42vh) 1fr;border-radius:0}.item-hero{min-height:0}.item-modal-body{padding:24px 17px 18px}.item-form{grid-template-columns:1fr 1fr}}
+@media(max-width:680px){.sheet-overlay,.item-modal-backdrop{padding:0}.character-editor{height:100dvh;border-radius:0;grid-template-rows:95px 42px 1fr 56px}.editor-head{padding:9px 11px}.editor-avatar{width:65px;height:65px}.editor-actions>.game-action{width:36px;--action-pad:0px;--action-size:0px;--action-gap:0px}.identity-grid{grid-template-columns:1fr 1fr}.combat-grid{grid-template-columns:repeat(2,1fr)}.currency-editor{grid-template-columns:1fr 1fr}.currency-editor>span{grid-column:1/-1}.story-editor-grid{grid-template-columns:1fr}.story-editor-grid .textarea-field:last-child{grid-column:auto}.editor-footer p{display:none}.item-modal{width:100%;height:100dvh;max-height:none;grid-template-columns:1fr;grid-template-rows:minmax(260px,42vh) 1fr;border-radius:0}.item-hero{min-height:0}.item-modal-body{padding:24px 17px 18px}.item-form{grid-template-columns:1fr 1fr}}
 @media(max-width:440px){.ability-editor{grid-template-columns:1fr 1fr}.item-form{grid-template-columns:1fr}.item-form .textarea-field{grid-column:auto}}
 
 /* Match the main high-DPI readability baseline. */
@@ -161,4 +161,16 @@
   
   
   
+}
+
+/* На последнем шаге рядом с возвратом стоят два длинных действия. */
+@media (max-width: 760px) {
+  .character-development-wizard > footer > span {
+    width: 100%;
+    grid-template-columns: auto repeat(2, minmax(0, 1fr));
+    --action-size: 15px;
+    --action-pad: 8px;
+  }
+  .character-development-wizard > footer .is-back { --action-pad: 17px; }
+  .character-development-wizard > footer .game-action > svg { display: none; }
 }
