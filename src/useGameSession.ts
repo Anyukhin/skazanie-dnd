@@ -63,7 +63,7 @@ import {
   takeQueuedRoom,
 } from './room-stream.mjs'
 import type { QueuedRoomSnapshot } from './room-stream.mjs'
-import type { ActionClarification, AiTurnResult, BattleEvent, CombatVisualBatch, DiceRollEvent, EncounterDifficulty, EncounterProposal, EncounterTheme, GameEvent, GameState, GuardResolution, ItemUseOptions, LetterAddresseeKind, LootContainersProjection, Merchant, MerchantView, Message, ParleyOutcome, Player, PlayerRequestKind, ReactionMode, RestCommand, RollResult, SceneObjectIntent, TavernDiceApproach } from './types'
+import type { ActionClarification, AiTurnResult, BattleEvent, CatalogPolicy, CombatVisualBatch, DiceRollEvent, EncounterDifficulty, EncounterProposal, EncounterTheme, GameEvent, GameState, GuardResolution, ItemUseOptions, LetterAddresseeKind, LootContainersProjection, Merchant, MerchantView, Message, ParleyOutcome, Player, PlayerRequestKind, ReactionMode, RestCommand, RollResult, SceneObjectIntent, TavernDiceApproach } from './types'
 
 const ACTIVE_CAMPAIGN_KEY = 'skazanie-active-campaign-v2'
 
@@ -417,8 +417,10 @@ export function useGameSession(options: {
     if (stateRef.current.sessionCode === id) setPendingTacticalCommand(null)
   }, [accountId])
   useEffect(() => {
+    accountScopeRef.current = accountId
     tacticalRecoveryByCampaign.current.clear()
     setPendingTacticalCommand(null)
+    return () => { accountScopeRef.current = '' }
   }, [accountId])
   useEffect(() => {
     setPendingTacticalCommand(tacticalCommandView(pendingRecoveryForCampaign(state.sessionCode)))
@@ -2093,11 +2095,22 @@ export function useGameSession(options: {
     return executeTacticalCommand({ command_type: 'LevelUp', actor_id: playerId, expected_level: expectedLevel } as TacticalCommand, 'Повысить уровень персонажа')
   }, [executeTacticalCommand])
 
+  // Между шагами подготовки мог смениться игрок или кампания. В новой комнате
+  // слот с тем же id относится уже к другому герою.
+  const setupRoom = useCallback(() => {
+    const current = stateRef.current
+    if (accountScopeRef.current !== accountId || current.sessionCode !== state.sessionCode
+      || current.ruleset_id !== state.ruleset_id || current.catalog_policy_id !== state.catalog_policy_id) {
+      throw new Error('Комната или правила изменились. Откройте создание героя заново.')
+    }
+    return current
+  }, [accountId, state.sessionCode, state.ruleset_id, state.catalog_policy_id])
+
   const applyPilotBuild = useCallback(async (playerId: string, build: AstohanPilotBuild) => {
     const commands = stagedCommandsForPilotBuild(build, playerId)
     let stageLevel = 1
     for (const command of commands) {
-      const player = stateRef.current.players.find((candidate) => candidate.id === playerId)
+      const player = setupRoom().players.find((candidate) => candidate.id === playerId)
       if (!player) throw new Error('Герой не найден в кампании.')
       const currentLevel = player.level ?? 1
       if (command.command_type === 'LevelUp') {
@@ -2117,7 +2130,7 @@ export function useGameSession(options: {
       if (stageLevel < currentLevel) continue
       await executeCharacterBuild([command as unknown as CharacterBuildCommand])
     }
-  }, [executeCharacterBuild, levelUpCharacter])
+  }, [executeCharacterBuild, levelUpCharacter, setupRoom])
 
   /**
    * Случайный герой в кампании с повышенным стартом: выборы каждого уровня
@@ -2125,12 +2138,13 @@ export function useGameSession(options: {
    * применяет сервер — тем же путём, что ручную подготовку в редакторе.
    * Повтор после сбоя продолжает с того уровня, где подготовка остановилась.
    */
-  const advanceRandomHero = useCallback(async (playerId: string, targetLevel: number) => {
+  const advanceRandomHero = useCallback(async (playerId: string, targetLevel: number, catalogPolicy?: CatalogPolicy) => {
     for (let step = 0; step < 80; step += 1) {
-      const current = stateRef.current
+      const current = setupRoom()
+      if (current.catalog_policy_id !== catalogPolicy?.id) throw new Error('Обновите каталог создания героя для этой кампании.')
       const player = current.players.find((candidate) => candidate.id === playerId)
       if (!player) throw new Error('Герой не найден в кампании.')
-      const command = nextRandomAdvancementCommand(player, targetLevel, current.ruleset_id ?? 'srd_5_2_1')
+      const command = nextRandomAdvancementCommand(player, targetLevel, current.ruleset_id ?? 'srd_5_2_1', Math.random, catalogPolicy)
       if (!command) return
       if (command.command_type === 'LevelUp') {
         const outcome = await levelUpCharacter(playerId, command.expected_level)
@@ -2140,7 +2154,7 @@ export function useGameSession(options: {
       await executeCharacterBuild([command])
     }
     throw new Error('Подготовка героя не сошлась: откройте развитие героя и завершите выбор вручную.')
-  }, [executeCharacterBuild, levelUpCharacter])
+  }, [executeCharacterBuild, levelUpCharacter, setupRoom])
 
   const setSpellBonusPreference = useCallback((playerId: string, enabled: boolean) => {
     return executeTacticalCommand({ command_type: 'SetSpellBonusPreference', actor_id: playerId, spell_id: 'bless', enabled }, enabled ? 'Использовать бонус Благословения' : 'Не использовать бонус Благословения')

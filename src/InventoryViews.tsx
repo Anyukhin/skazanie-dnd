@@ -10,7 +10,7 @@ import { classSkillRulesFor, featureChoiceGroupsFor, normalizedSelectedFeatures 
 import { itemImageFor, starterItemPresentationFor } from './item-images'
 import { itemCardText } from './item-card-text'
 import type { FeatureChoiceGroup } from './character-progression'
-import type { ActorAppearance, InventoryItem, ItemUseOptions, Player } from './types'
+import type { ActorAppearance, CatalogPolicy, InventoryItem, ItemUseOptions, Player } from './types'
 import { playerRoleLabel } from './player-experience'
 import { CombatIcon } from './CombatIcon'
 import { PhbCharacterOptions } from './PhbCharacterOptions'
@@ -174,7 +174,7 @@ function CharacterDevelopmentWizard({
 /** Свой портрет героя (этап В5): есть только у того, кому сервер его разрешит. */
 export type CustomImageControls = { upload: (blob: Blob, key: string) => Promise<void>; reset: (key: string) => Promise<void> }
 
-export function CharacterEditor({ player, rulesetId, phbCatalog, targetLevel = player.level, initialTab = 'sheet', requestLevelUp = false, onClose, onSave, onImport, onLevelUp, portraitControls }: { player: Player; rulesetId?: string; phbCatalog?: PhbCharacterOptionsCatalog; targetLevel?: number; initialTab?: 'sheet' | 'story' | 'advancement'; requestLevelUp?: boolean; onClose: () => void; onSave: (patch: Partial<Player>) => void | Promise<void>; onImport?: (source: string) => Promise<void>; onLevelUp: () => void | Promise<{ ok?: boolean; error?: string } | void>; portraitControls?: CustomImageControls }) {
+export function CharacterEditor({ player, rulesetId, phbCatalog, catalogPolicy, targetLevel = player.level, initialTab = 'sheet', requestLevelUp = false, onClose, onSave, onImport, onLevelUp, portraitControls }: { player: Player; rulesetId?: string; phbCatalog?: PhbCharacterOptionsCatalog; catalogPolicy?: CatalogPolicy; targetLevel?: number; initialTab?: 'sheet' | 'story' | 'advancement'; requestLevelUp?: boolean; onClose: () => void; onSave: (patch: Partial<Player>) => void | Promise<void>; onImport?: (source: string) => Promise<void>; onLevelUp: () => void | Promise<{ ok?: boolean; error?: string } | void>; portraitControls?: CustomImageControls }) {
   const [draft, setDraft] = useState<Player>(() => structuredClone(player))
   const [tab, setTab] = useState<'sheet' | 'story' | 'advancement'>(() => player.characterSetupStage === 'leveling' ? 'advancement' : initialTab)
   const [notice, setNotice] = useState('')
@@ -196,15 +196,15 @@ export function CharacterEditor({ player, rulesetId, phbCatalog, targetLevel = p
   const patch = <K extends keyof Player>(key: K, value: Player[K]) => setDraft((current) => ({ ...current, [key]: value }))
   const classKey = playerClassKey(draft)
   const classOption = DND_CLASS_OPTIONS.find((entry) => entry.key === classKey)
-  const subclasses = subclassOptionsFor(draft)
+  const subclasses = subclassOptionsFor(draft, catalogPolicy)
   const subclassUnlocked = Boolean(classOption && draft.level >= classOption.subclassLevel)
   const spellRules = spellSelectionRules(draft, rulesetId)
   const spellbookMaximum = spellRules?.spellbookMinimum ?? 0
   const classSkillRules = classSkillRulesFor(draft)
   const selectedClassSkills = draft.classSkillProficiencies ?? []
-  const featureChoiceGroups = featureChoiceGroupsFor(draft)
+  const featureChoiceGroups = featureChoiceGroupsFor(draft, catalogPolicy)
   const selectedFeatureIds = draft.selectedFeatureIds ?? []
-  const developmentSpells = fallbackCombatSpells(draft, rulesetId)
+  const developmentSpells = fallbackCombatSpells(draft, rulesetId, catalogPolicy)
   const knownSpellIds = draft.knownSpellIds ?? []
   const preparedSpellIds = draft.preparedSpellIds ?? []
   const availableSpellIds = new Set(developmentSpells.map((spell) => spell.id))
@@ -218,12 +218,12 @@ export function CharacterEditor({ player, rulesetId, phbCatalog, targetLevel = p
     ...group,
     options: group.options.filter((option) => !developmentQuery || `${group.name} ${option.name}`.toLocaleLowerCase('ru').includes(developmentQuery)),
   })).filter((group) => group.options.length > 0)
-  const developmentFeatures = classFeatureCatalogFor(draft, true, rulesetId).filter((feature) => !developmentQuery || `${feature.name} ${feature.description} ${feature.subclass ?? ''}`.toLocaleLowerCase('ru').includes(developmentQuery))
+  const developmentFeatures = classFeatureCatalogFor(draft, true, rulesetId, catalogPolicy).filter((feature) => !developmentQuery || `${feature.name} ${feature.description} ${feature.subclass ?? ''}`.toLocaleLowerCase('ru').includes(developmentQuery))
   const filteredDevelopmentSpells = developmentSpells.filter((spell) => (spellLevelFilter === 'all' || spell.level === spellLevelFilter) && (!developmentQuery || `${spell.name} ${spell.englishName ?? ''} ${spell.description ?? ''}`.toLocaleLowerCase('ru').includes(developmentQuery)))
   const skillsValid = !Object.hasOwn(draft, 'classSkillProficiencies') || !classSkillRules || selectedClassSkills.length === classSkillRules.choiceCount
   const featureChoicesRequired = Object.hasOwn(draft, 'selectedFeatureIds') || draft.level > player.level
   const featureChoicesValid = !featureChoicesRequired || featureChoiceGroups.every((group) => group.options.filter((option) => selectedFeatureIds.includes(option.id)).length === group.choiceCount)
-  const subclassValid = !subclassUnlocked || Boolean(draft.subclass)
+  const subclassValid = !subclassUnlocked || (catalogPolicy ? subclasses.some((option) => option.name === draft.subclass) : Boolean(draft.subclass))
   const abilityScoreChoiceLevels = classKey === 'fighter' ? [4, 6, 8, 12] : classKey === 'rogue' ? [4, 8, 10, 12] : [4, 8, 12]
   const stagedSetup = player.characterSetupStage === 'leveling'
   // Сервер закрывает поэтапное создание сразу после повышения до стартового
@@ -405,7 +405,7 @@ export function CharacterEditor({ player, rulesetId, phbCatalog, targetLevel = p
     }
     const sanitized = {
       ...draft,
-      selectedFeatureIds: normalizedSelectedFeatures(draft),
+      selectedFeatureIds: normalizedSelectedFeatures(draft, catalogPolicy),
       ...(stagedAbilityScoreLevel != null ? improvementMode === 'feat' && featChoice.feat
         ? { levelFeats: { ...(draft.levelFeats ?? {}), [String(stagedAbilityScoreLevel)]: featChoice.feat } }
         : { abilityScoreIncreases: { ...(draft.abilityScoreIncreases ?? {}), [String(stagedAbilityScoreLevel)]: abilityScoreChoice } } : {}),
@@ -456,7 +456,7 @@ export function CharacterEditor({ player, rulesetId, phbCatalog, targetLevel = p
         const nextSubclass = event.target.value || undefined
         setDraft((current) => {
           const next = { ...current, subclass: nextSubclass }
-          return { ...next, selectedFeatureIds: normalizedSelectedFeatures(next) }
+          return { ...next, selectedFeatureIds: normalizedSelectedFeatures(next, catalogPolicy) }
         })
       }}><option value="">Выберите подкласс</option>{subclasses.map((entry) => <option key={entry.id} value={entry.name}>{entry.name}</option>)}</select></label>
       <p>Подкласс — ваша специализация: от него зависят умения на следующих уровнях.</p>
@@ -628,7 +628,7 @@ export function CharacterEditor({ player, rulesetId, phbCatalog, targetLevel = p
                 const nextSubclass = event.target.value || undefined
                 setDraft((current) => {
                   const next = { ...current, subclass: nextSubclass }
-                  return { ...next, selectedFeatureIds: normalizedSelectedFeatures(next) }
+                  return { ...next, selectedFeatureIds: normalizedSelectedFeatures(next, catalogPolicy) }
                 })
               }}><option value="">{subclassUnlocked ? 'Выберите подкласс' : 'Ещё не открыт'}</option>{subclasses.map((entry) => <option key={entry.id} value={entry.name}>{entry.name}</option>)}</select></label>
               <Field label="Раса / вид" value={draft.species} onChange={(value) => patch('species', value)} />

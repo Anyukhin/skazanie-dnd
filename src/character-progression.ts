@@ -1,5 +1,5 @@
 import buildRules from '../data/dndsu-class-build-rules-1-12.json'
-import type { Player } from './types'
+import type { CatalogPolicy, Player } from './types'
 import { playerClassKey } from './combat-actions'
 
 export type DndSkill = { id: string; name: string; ability: keyof Player['abilities'] }
@@ -22,20 +22,20 @@ export function classSkillRulesFor(player?: Player) {
   }
 }
 
-export function featureChoiceGroupsFor(player?: Player) {
+export function featureChoiceGroupsFor(player?: Player, policy?: CatalogPolicy) {
   const classKey = playerClassKey(player)
   const level = Math.max(1, Math.min(12, Number(player?.level) || 1))
   const subclass = normalizedName(player?.subclass)
   return featureGroups
     .filter((group) => group.classKey === classKey && level >= group.unlockLevel && (!group.subclass || normalizedName(group.subclass) === subclass))
     .map((group) => ({
-      ...structuredClone(group),
+      ...structuredClone(policy ? { ...group, options: group.options.filter((option) => policy.feature_ids.includes(option.id)) } : group),
       choiceCount: player?.subclassProgressionVersion === 1 && level >= 10 && subclass === 'чемпион' && group.id === 'fighter-fighting-style'
         ? 2 : Number(Object.entries(group.countsByLevel).sort(([left], [right]) => Number(right) - Number(left)).find(([minimum]) => level >= Number(minimum))?.[1] ?? 0),
     }))
 }
 
-export function normalizedSelectedFeatures(player?: Player) {
+export function normalizedSelectedFeatures(player?: Player, policy?: CatalogPolicy) {
   const selected = new Set(player?.selectedFeatureIds ?? [])
-  return featureChoiceGroupsFor(player).flatMap((group) => group.options.filter((option) => selected.has(option.id)).slice(0, group.choiceCount).map((option) => option.id))
+  return featureChoiceGroupsFor(player, policy).flatMap((group) => group.options.filter((option) => selected.has(option.id)).slice(0, group.choiceCount).map((option) => option.id))
 }

@@ -3170,6 +3170,7 @@ export type CatalogPolicy = {
   class_spell_ids: Record<string, string[]>
   subclass_ids: string[]
   feature_ids: string[]
+  class_action_ids: string[]
 }
 
 export type CharacterCreationCatalog = {

@@ -116,5 +116,5 @@ test('компоненты встроены в существующие карт
   assert.match(combatSpells, /sourceBackedComponents = rulesetId === 'dnd_5e_2014'/u)
   assert.match(dungeonMap, /fallbackCombatSpells\(activeHero, state\.ruleset_id\)/u)
   const inventory = readFileSync(new URL('../src/InventoryViews.tsx', import.meta.url), 'utf8')
-  assert.match(inventory, /fallbackCombatSpells\(draft, rulesetId\)/u)
+  assert.match(inventory, /fallbackCombatSpells\(draft, rulesetId, catalogPolicy\)/u)
 })

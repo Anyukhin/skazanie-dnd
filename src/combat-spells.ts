@@ -1,6 +1,6 @@
 import catalogPayload from '../data/dndsu-spells-0-6.json'
 import mechanicsOverrides from '../data/dndsu-spell-mechanics-overrides.json'
-import type { CombatSpell, Player } from './types'
+import type { CatalogPolicy, CombatSpell, Player } from './types'
 import { isClassSpellAvailable } from '../server/character-creation-feats.mjs'
 
 const defaultPartialNote = 'Сервер исполняет формализованную часть карточки; полный набор исключений и взаимодействий ещё не подтверждён.'
@@ -167,22 +167,34 @@ function isPhbWizardSpell(spell: CatalogCombatSpell) {
   return spell.sourceBooks?.some((book) => book.toLowerCase() === "player's handbook") && spell.sourceClasses?.includes('волшебник')
 }
 
-export function fallbackCombatSpells(player?: Player, rulesetId = 'srd_5_2_1'): CatalogCombatSpell[] {
+export function fallbackCombatSpells(player?: Player, rulesetId = 'srd_5_2_1', policy?: CatalogPolicy): CatalogCombatSpell[] {
   const profile = caster(player, rulesetId)
   if (!profile) return []
   const sourceBackedComponents = rulesetId === 'dnd_5e_2014'
   const level = Math.max(1, Math.min(12, Number(player?.level) || 1))
   const rules = spellSelectionRules(player, rulesetId)
   const maximum = rules?.maximumSpellLevel ?? 0
+  // Принадлежность заклинания книге и право класса выучить его различны.
+  // Локальное поле classes включает и более поздние расширения списков.
+  const allowed = policy && new Set(policy.spell_ids)
+  const classSpells = policy && new Set(policy.class_spell_ids[profile.progression === 'third' ? 'wizard' : profile.key])
+  const expanded = player?.creationBenefits?.expanded_spells
   const known = selectedIds(player, 'knownSpellIds') ?? (profile.progression === 'third' || rules?.secrets ? new Set<string>() : null)
   const prepared = selectedIds(player, 'preparedSpellIds')
   const overrides = mechanicsOverrides.spells as unknown as Record<string, Partial<CombatSpell>>
   return (catalogPayload.spells as unknown as CombatSpell[])
     .filter((spell) => {
       if (spell.level > maximum) return false
+      const secrets = rules?.secrets
+      if (allowed) {
+        if (!allowed.has(spell.id)) return false
+        if (classSpells?.has(spell.id)) return true
+        if (profile.progression === 'third') return false
+        if (Array.isArray(expanded) && expanded.includes(spell.id)) return true
+        return secrets?.chosen.includes(spell.id) || secrets?.pending.some((max) => spell.level <= max)
+      }
       if (profile.progression === 'third') return isPhbWizardSpell(spell)
       const ordinary = isClassSpellAvailable(spell, profile.key, player)
-      const secrets = rules?.secrets
       if (!secrets) return ordinary
       const source = spell as CatalogCombatSpell
       if (source.sourceClasses?.includes('бард') || !source.sourceBooks?.some((book) => book.toLowerCase() === "player's handbook")) return ordinary

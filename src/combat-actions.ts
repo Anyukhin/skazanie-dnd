@@ -1,6 +1,6 @@
 import catalogPayload from '../data/dndsu-class-actions-1-12.json'
 import buildRules from '../data/dndsu-class-build-rules-1-12.json'
-import type { CombatAction, Player } from './types'
+import type { CatalogPolicy, CombatAction, Player } from './types'
 
 const defaultPartialActionNote = 'Сервер исполняет только формализованную часть способности; остальные свойства пока представлены маркером.'
 
@@ -141,12 +141,13 @@ function optionalFeatureSelected(player: Player, featureId: string) {
   return !optional || player.selectedFeatureIds.includes(featureId)
 }
 
-export function subclassOptionsFor(player?: Player) {
+export function subclassOptionsFor(player?: Player, policy?: CatalogPolicy) {
   const classKey = playerClassKey(player)
-  return classKey ? generatedClasses.get(classKey)?.subclasses ?? [] : []
+  const options = classKey ? generatedClasses.get(classKey)?.subclasses ?? [] : []
+  return policy ? options.filter((option) => policy.subclass_ids.includes(option.id)) : options
 }
 
-export function classFeatureCatalogFor(player?: Player, includeLocked = false, rulesetId = 'srd_5_2_1'): CatalogAction[] {
+export function classFeatureCatalogFor(player?: Player, includeLocked = false, rulesetId = 'srd_5_2_1', policy?: CatalogPolicy): CatalogAction[] {
   const classKey = playerClassKey(player)
   const catalog = classKey ? generatedClasses.get(classKey) : undefined
   const level = Math.max(1, Math.min(12, Number(player?.level) || 1))
@@ -160,6 +161,7 @@ export function classFeatureCatalogFor(player?: Player, includeLocked = false, r
   }))
   const entries = [...generatedEntries, ...passiveEntries]
   return [...new Map(entries.map((entry) => [entry.id, entry])).values()]
+    .filter((entry) => !policy || policy.class_action_ids.includes(entry.id))
     .filter((entry) => (!entry.subclass || normalizedName(entry.subclass) === selectedSubclass) && (includeLocked || level >= Number(entry.minimumLevel ?? 1)))
     .map((entry) => structuredClone(entry))
 }
