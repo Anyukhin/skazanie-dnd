@@ -250,6 +250,61 @@ test('Бегство Ареса закрывает аудиенцию и сох�
   assert.equal(replay.state.world_offices.offices[0].holder_npc_id, ARES)
 })
 
+for (const [command_type, words, event, status] of [
+  ['ReleaseCaptive', 'Отпускаю пленного Ареса', 'CaptiveReleased', 'released'],
+  ['HandCaptiveToGuards', 'Передаю пленного короля Ареса страже', 'CaptiveHandedOver', 'handed_over'],
+]) {
+  test(`«${words}» и кнопка требуют одного и того же согласия`, { timeout: runnerTimeout(360_000) }, async (t) => {
+    const code = 'ARES-PATH-1'
+    const { server, client, room, send, vote, journal, dice } = await playCourtBattle(t, code)
+    const captiveOf = (state) => state.captives.captives.find((entry) => entry.npc_id === ARES)
+    const captive_id = captiveOf(journal.state).id
+    const first = expectStatus(await send('propose-disposition', { command_type, captive_id }))
+    assert.deepEqual(first.mechanics.map((entry) => entry.event_type), ['PartyDecisionOpened'])
+    const proposed = (await readJournal(server, code)).state.agentInteraction
+    assert.equal(proposed.scenarioHostility.captiveId, captive_id)
+    const conflict = await send('wrong-action', { command_type: 'ExecuteCaptive', captive_id })
+    assert.equal(refusalCode(conflict), 'PARTY_DECISION_CONFLICT')
+    await vote(proposed, 'decline', 'decline-disposition')
+    const pass = await readJournal(server, code)
+    assert.equal(captiveOf(pass.state).status, 'held')
+    assert.ok(!pass.state.agentInteraction)
+    const ask = () => client.post('/api/narrate', {
+      campaignId: code, actor_id: 'boren', request_kind: 'action', action: words, idempotency_key: 'speak-disposition',
+    })
+    const result = expectStatus(await ask())
+    assert.equal(result.free_action_outcome, 'hostility_vote')
+    assert.match(result.narration, /голосован/iu)
+    assert.equal(ofType(result.mechanics, 'PartyDecisionOpened').length, 1)
+    for (const kind of ['CaptiveExecuted', 'CaptiveReleased', 'CaptiveHandedOver', 'NpcDied']) {
+      assert.equal(ofType(result.mechanics, kind).length, 0)
+    }
+    const before = await readJournal(server, code)
+    assert.deepEqual(before.state.agentInteraction.scenarioHostility, proposed.scenarioHostility)
+    expectStatus(await ask())
+    assert.equal((await readJournal(server, code)).events.length, before.events.length)
+    await server.restart({ dice })
+    await vote((await room()).agentInteraction, 'accept', 'accept-disposition')
+    const replay = await readJournal(server, code, { useSnapshots: false })
+    assert.equal(captiveOf(replay.state).status, status)
+    assert.equal(ofType(replay.events, event).length, 1)
+    assert.equal(ofType(replay.events, 'NpcDied').length, 0)
+    assert.equal(ofType(replay.events, 'OfficeVacated').length, 0)
+    assert.equal(replay.state.npc_world.vitals[ARES].alive, true)
+    assert.equal(replay.state.world_offices.offices[0].holder_npc_id, ARES)
+    assert.ok(!replay.state.agentInteraction)
+    assert.equal(replay.state.worldMemory.quests.find((quest) => quest.id === INVESTIGATION)?.status, 'active')
+    if (status === 'handed_over') {
+      assert.equal(ofType(replay.events, event)[0].payload.bounty_cp, 0)
+      assert.ok(!(await room()).scene_dialogues?.[ARES])
+    } else {
+      const king = (await room()).scene_dialogues?.[ARES]
+      assert.ok(king, 'освобождённый король доступен для разговора')
+      assert.ok(!king.options.some((option) => ['task', 'purse', 'armory'].includes(option.id)))
+    }
+  })
+}
+
 test('Ивара под защитой сюжета. Побои при свидетелях влекут розыск', { timeout: runnerTimeout(240_000) }, async (t) => {
   const opening = await normalizeCampaignState(await createCampaignState({ code: CODE, worldTemplateId: 'astohan-plains', rulesetId: 'dnd_5e_2014', players: [HERO], campaignMode: 'adventure' }))
   assert.equal(opening.scene.location_id, 'astohan-stormberg')
