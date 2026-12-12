@@ -526,11 +526,15 @@ impl ReadingInput<'_> {
     }
 
     fn spell_gate(&self, intent: &Value, assault: bool) -> bool {
+        // «Творю Лечение ран» распознаётся как healing по названию. Пропускаем
+        // явную заявку к проверке известного заклинания, обычное «лечу» оставляем как есть.
+        let kind = js::s(intent.get("intent"));
+        let healing_cast = sk_core::game::uses_2014(self.state) && kind == "healing" && text::test(re!(r"^\s*(?:я\s+)?творю\s+", "iu"), self.message);
         !self.structured
             && !self.original_combat()
             && !self.explicit_npc
             && !self.authored_speech
-            && (assault || ["improvised_action", "explore", "unknown", "ability_check", "cast_spell", "social"].contains(&js::s(intent.get("intent")).as_str()))
+            && (assault || healing_cast || ["improvised_action", "explore", "unknown", "ability_check", "cast_spell", "social"].contains(&kind.as_str()))
     }
 }
 

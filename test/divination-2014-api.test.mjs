@@ -205,3 +205,25 @@ test('«Тишина» ритуалом вне боя и свет с панел�
   expectStatus(await time(60))
   assert.ok(!(await read(mira)).mechanics.active_effects.some((area) => area.spell_id === 'daylight'))
 })
+
+test('друид указывает собственный посох в заявке с названием «Дубинки» в кавычках и без них', { timeout: runnerTimeout(120_000) }, async (t) => {
+  const staff = await materializeCatalogItem('srd_5_2_1:quarterstaff', { id: 'my-staff', equipped: true, quantity: 1 })
+  const { say, mira, server } = await setup(t, null, { role: 'druid', known: ['shillelagh'], inventory: [staff] })
+  const before = await read(mira)
+  const missing = await say('Творю «Дубинка»', 'staff-absent')
+  assert.equal(missing.spell_refusal?.code, 'SPELL_DETAIL_REQUIRED', missing.narration)
+  assert.deepEqual(missing.mechanics, [])
+  const question = await say('Творю «Дубинка» на свой боевой посох?', 'staff-question')
+  assert.ok(!question.mechanics.some((event) => event.event_type === 'SpellCast'), question.narration)
+  const phrases = ['Творю Дубинка на боевой посох', 'Творю заклинание «Дубинка» на свой боевой посох']
+  for (const [index, phrase] of phrases.entries()) {
+    const body = await say(phrase, `staff-${index}`)
+    const spell = body.mechanics.find((event) => event.event_type === 'SpellCast')
+    assert.equal(spell?.payload?.spell_id, 'shillelagh', body.narration)
+    assert.equal(spell.payload.item_id, staff.id)
+    assert.equal((await say(phrase, `staff-${index}`)).state_version, body.state_version)
+  }
+  assert.equal(slots(await read(mira)), slots(before))
+  const replay = await readJournal(server, code, { useSnapshots: false })
+  assert.equal(replay.events.filter((event) => event.event_type === 'SpellCast').length, 2)
+})

@@ -20,10 +20,14 @@ const wizard = (known, prepared = [], inventory = []) => ({
 })
 const fighter = { id: FIGHTER, character: 'Борен', name: 'Борен', characterClass: 'fighter', level: 3, hp: 30, maxHp: 30, armor: 16, abilities: { str: 16, cha: 12 }, inventory: [] }
 
-async function setup(t, code, players, { rulesetId = 'dnd_5e_2014' } = {}) {
-  const server = await startTestServer(t)
+async function setup(t, code, players, { rulesetId = 'dnd_5e_2014', dice } = {}) {
+  const server = await startTestServer(t, { dice })
   const { client: admin } = await setupAdmin(server)
   const state = await createCampaignState({ code, worldTemplateId: 'astohan-plains', rulesetId, campaignMode: 'adventure', players })
+  // При создании кампании все герои получают полные ОЗ. Ранения задаём после создания.
+  for (const hero of players) {
+    if (hero.hp < hero.maxHp) state.players.find((player) => player.id === hero.id).hp = hero.hp
+  }
   await createCampaign(admin, { code, state })
   const clients = {}
   for (const hero of players) clients[hero.id] = (await addPlayer(server, admin, code, { heroIds: [hero.id] })).client
@@ -114,6 +118,76 @@ test('«Указание» на союзника: бонус ждёт его б�
   assert.ok(types(check).includes('AbilityCheckResolved'), JSON.stringify(types(check)))
   assert.ok((check.mechanics ?? []).some((event) => event.event_type === 'ConditionRemoved' && event.payload?.condition === 'guidance-d4'), 'бонус потрачен на проверку')
   assert.ok(!conditionsOf(await room(), FIGHTER).includes('guidance-d4'))
+})
+
+test('целевое лечение словами различает имя, вопрос и отсутствующего адресата до списания ячейки', { timeout: runnerTimeout(120_000) }, async (t) => {
+  const code = 'SPELL-HEAL-WORDS'
+  const cleric = {
+    id: 'mira', character: 'Мира', name: 'Мира', characterClass: 'cleric', level: 3, hp: 4, maxHp: 20, armor: 12,
+    abilities: { str: 10, dex: 12, con: 13, int: 10, wis: 16, cha: 10 }, inventory: [],
+    knownSpellIds: ['sacred-flame'], preparedSpellIds: ['healing-word', 'cure-wounds'],
+  }
+  const dice = { format: 'skazanie.test-dice/1', rules: [{ value: 2 }] }
+  const { server, say, post, room } = await setup(t, code, [cleric, { ...fighter, hp: 3 }], { dice })
+  const hp = (state, id) => state.players.find((player) => player.id === id).hp
+  const before = await room()
+  const phrase = 'Творю Лечение ран на Борена'
+  assert.equal((await post(FIGHTER, cleric.id, phrase, 'foreign-heal')).status, 403)
+  const cast = await say(cleric.id, phrase, 'heal-boren')
+  assert.deepEqual(cast.mechanics.find((event) => event.event_type === 'SpellCast')?.target_ids, [FIGHTER], cast.narration)
+  const again = await say(cleric.id, phrase, 'heal-boren')
+  assert.equal(again.idempotent_replay, true)
+  const conflict = await post(cleric.id, cleric.id, 'Творю Лечение ран на себя', 'heal-boren')
+  assert.equal(conflict.status, 409)
+  assert.equal(conflict.body.code, 'IDEMPOTENCY_CONFLICT')
+  const after = await room()
+  assert.equal(hp(after, FIGHTER), hp(before, FIGHTER) + 5)
+  assert.equal(hp(after, cleric.id), hp(before, cleric.id))
+  assert.equal(slots(after, cleric.id).spell_slots_1, slots(before, cleric.id).spell_slots_1 - 1)
+
+  const missing = [
+    'Творю заклинание Лечение ран на Вальтера', 'Творю Лечащее слово на Boren', 'Творю Лечение ран',
+    'Творю Лечение ран на себя и Борена', 'Творю «Лечение ран» на Вальтера',
+    'Творю Священное пламя', 'Творю Священное пламя на Вальтера',
+  ]
+  for (const [index, action] of missing.entries()) {
+    const refused = await say(cleric.id, action, `absent-${index}`)
+    assert.equal(refused.spell_refusal?.code, 'SPELL_DETAIL_REQUIRED', action)
+    assert.deepEqual(refused.mechanics, [], action)
+    assert.equal(refused.turn_consumed, false, action)
+    assert.equal(refused.state_version, after.state_version, action)
+  }
+  for (const [index, action] of ['Творю Лечение ран на Борена?', 'Творю заклинание Лечение ран на Борена?', 'Творю зло', 'Лечу'].entries()) {
+    const other = await say(cleric.id, action, `other-${index}`)
+    assert.ok(!types(other).includes('SpellCast'), action)
+  }
+  const unchanged = await room()
+  assert.deepEqual(slots(unchanged, cleric.id), slots(after, cleric.id))
+  assert.equal(hp(unchanged, cleric.id), hp(after, cleric.id))
+  assert.equal(hp(unchanged, FIGHTER), hp(after, FIGHTER))
+
+  const self = await say(cleric.id, 'Творю «Лечащее слово» на себя', 'heal-self')
+  assert.deepEqual(self.mechanics.find((event) => event.event_type === 'SpellCast')?.target_ids, [cleric.id])
+  const replay = await readJournal(server, code, { useSnapshots: false })
+  assert.equal(replay.events.filter((event) => event.event_type === 'SpellCast').length, 2)
+  assert.equal(hp(replay.state, cleric.id), hp(before, cleric.id) + 5)
+  assert.equal(hp(replay.state, FIGHTER), hp(after, FIGHTER))
+  assert.equal(slots(replay.state, cleric.id).spell_slots_1, slots(before, cleric.id).spell_slots_1 - 2)
+  await server.restart()
+  assert.equal((await say(cleric.id, phrase, 'heal-boren')).idempotent_replay, true)
+  assert.deepEqual(slots(await room(), cleric.id), slots(replay.state, cleric.id))
+})
+
+test('SRD 5.2.1 сохраняет разбор заявки и лечение союзника через явное «заклинание»', { timeout: runnerTimeout(120_000) }, async (t) => {
+  const cleric = { ...wizard([], ['cure-wounds']), characterClass: 'cleric' }
+  const { say, room } = await setup(t, 'SPELL-HEAL-SRD', [cleric, { ...fighter, hp: 3 }], { rulesetId: 'srd_5_2_1' })
+  const before = slots(await room(), cleric.id)
+  const free = await say(cleric.id, 'Творю Лечение ран на Борена', 'free-heal')
+  assert.ok(!types(free).includes('SpellCast'))
+  assert.deepEqual(slots(await room(), cleric.id), before)
+  const cast = await say(cleric.id, 'Творю заклинание Лечение ран на Борена', 'cast-heal')
+  assert.deepEqual(cast.mechanics.find((event) => event.event_type === 'HealingApplied')?.target_ids, [FIGHTER], cast.narration)
+  assert.equal(slots(await room(), cleric.id).spell_slots_1, before.spell_slots_1 - 1)
 })
 
 test('«Обнаружение магии» и «Опознание» отвечают по снаряжению; ячейка тратится один раз', { timeout: runnerTimeout(120_000) }, async (t) => {
