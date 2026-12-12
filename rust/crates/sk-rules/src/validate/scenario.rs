@@ -84,7 +84,7 @@ pub fn check_scenario_purse(v: &mut Validation<'_>) -> Step {
     if string_list(at(v.state.get("scenario_attention"), &["purse_paid"])).contains(&actor_key(v)) {
         return Err(rule("Этот герой уже получил кошель короля", "SCENARIO_PURSE_ALREADY_PAID"));
     }
-    if let Some(reason) = sk_social::court::crown_service_refusal(v.state, &actor_key(v)) {
+    if let Some(reason) = sk_social::court::audience_refusal(v.state, &actor_key(v)) {
         return Err(rule(reason, "CROWN_SERVICE_UNAVAILABLE"));
     }
     set_field(&mut v.command, "visibility", json!("party"));
@@ -219,7 +219,7 @@ pub fn check_scenario_armory(v: &mut Validation<'_>) -> Step {
     if string_list(at(v.state.get("scenario_attention"), &["armory_taken"])).contains(&actor_key(v)) {
         return Err(rule("Этот герой уже выбрал вещь в оружейной", "SCENARIO_ARMORY_ALREADY_TAKEN"));
     }
-    if let Some(reason) = sk_social::court::crown_service_refusal(v.state, &actor_key(v)) {
+    if let Some(reason) = sk_social::court::audience_refusal(v.state, &actor_key(v)) {
         return Err(rule(reason, "CROWN_SERVICE_UNAVAILABLE"));
     }
     if !includes(rules.get("catalog_ids"), v.command.get("catalog_id")) {

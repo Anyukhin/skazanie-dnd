@@ -8,7 +8,7 @@ use sk_scenario::protected_npcs::{
     crown_independent, ARES_ID,
 };
 
-use crate::common::array;
+use crate::common::{array, clean_lower};
 use crate::npc_social::{npc_profile_at_world_time, relationship_tier_for};
 use crate::social_words::conversation_deed;
 
@@ -40,7 +40,8 @@ fn profile<'a>(state: &'a Value, id: &str) -> Option<&'a Value> {
 pub fn present_at_court(state: &Value, npc: &str) -> bool {
     profile(state, npc).is_some_and(|profile| {
         let current = npc_profile_at_world_time(profile, state);
-        current["available"] != false && current["location"] == state["scene"]["location"]
+        current["available"] != false
+            && clean_lower(current.get("location"), 180) == clean_lower(state["scene"].get("location"), 180)
             && (npc != ARES_ID || !ares_unavailable(state))
     })
 }
@@ -107,6 +108,18 @@ pub fn crown_service_refusal(state: &Value, hero: &str) -> Option<&'static str> 
     crown_independent(state).then_some("Отряд ведёт своё расследование. Корона не выдаёт поручения, золото или снаряжение.")
 }
 
+/// Устное распоряжение казначею требует личного присутствия. В старом
+/// сохранении живой Арес может находиться в другом городе. Само путешествие
+/// отряда не лишает короля должности и не отменяет действующее поручение.
+pub fn audience_refusal(state: &Value, hero: &str) -> Option<&'static str> {
+    crown_service_refusal(state, hero).or_else(|| {
+        (astohan_adventure(state)
+            && sk_scenario::campaign_scenario::scenario_location_id(state) == "astohan-stormberg"
+            && !present_at_court(state, ARES_ID))
+            .then_some("Ареса при дворе нет. Без его распоряжения казначей не откроет казну или оружейную.")
+    })
+}
+
 /// Донесение принимает занимающий должность. Переход власти к Иваре
 /// фиксирует реестр, одна лишь смерть короля такого права ей не даёт.
 pub fn report_refusal(state: &Value, hero: &str) -> Option<&'static str> {
@@ -126,5 +139,5 @@ pub fn report_refusal(state: &Value, hero: &str) -> Option<&'static str> {
     if crown_holder(state) != Some(ARES_ID) || ares_unavailable(state) {
         return Some("Сейчас некому принять донесение от имени короны.");
     }
-    crown_service_refusal(state, hero)
+    audience_refusal(state, hero)
 }

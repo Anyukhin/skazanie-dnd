@@ -2124,7 +2124,7 @@ fn insert_viewer_cards(room: &mut Map<String, Value>, state: &Value, actor_s: &s
     room.insert("blessings".into(), sk_npc_world::blessings::blessings_for_viewer(state, &player));
     room.insert("lockpicking".into(), sk_ruleset::lockpicking::lockpicking_for_viewer(Some(state), Some(&actor_value)));
     let court = match sk_attention::scenario_attention::scenario_court_for_viewer(state, actor_s)
-        .filter(|_| sk_social::court::crown_service_refusal(state, actor_s).is_none())
+        .filter(|_| sk_social::court::audience_refusal(state, actor_s).is_none())
     {
         Some(court) => serde_json::to_value(court).map_err(|error| ProjectionError::type_error(error.to_string()))?,
         None => Value::Null,
@@ -2347,7 +2347,7 @@ fn apply_astohan_journal_guidance(state: &Value, scene: &mut Value, memory: &mut
     let independent = sk_scenario::protected_npcs::crown_independent(state);
     let estranged = sk_social::court::personal_conflict(state, hero);
     let personal = estranged || sk_social::court::refused_service(state, hero);
-    if independent || personal {
+    if independent || personal || sk_social::court::audience_refusal(state, hero).is_some() {
         // Сохранённая прежней версией цель аудиенции могла остаться у уже
         // ушедшего от короны героя. Общее решение и квесты других не трогаем.
         let stale = |value: &Value| value.as_str().is_some_and(|text| {
