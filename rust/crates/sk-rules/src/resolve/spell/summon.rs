@@ -247,6 +247,9 @@ pub(super) fn additional_beams(r: &mut Resolve<'_>, cast: &Cast) -> Flow {
         }
         let mut beam_command = spread_value(Some(&command));
         beam_command.shift_remove("beam_target_ids");
+        if sk_core::game::uses_2014(&beam_state) {
+            beam_command.shift_remove("monster_spell_use");
+        }
         beam_command.insert("command_id".into(), Value::String(format!("{}:beam:{}", template(command.get("command_id")), position + 1)));
         match beam_state.get("state_version") {
             Some(version) => {

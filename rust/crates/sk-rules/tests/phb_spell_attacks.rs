@@ -221,6 +221,30 @@ fn witch_bolt_requires_a_hit_and_breaks_on_time_distance_or_total_cover() {
 }
 
 #[test]
+fn monster_uses_one_daily_cast_for_the_whole_volley() {
+    let mut start = encounter("wizard", &["ray-of-frost"], 5);
+    start["enemies"][0]["spellcasting"] = json!({
+        "ability":"int", "save_dc":16, "attack_bonus":6, "caster_level":3, "spells":[{"id":"scorching-ray","uses":1}]
+    });
+    start["mechanics"]["combat"]["active_index"] = json!(1);
+    let command = json!({
+        "command_type":"CastSpell","command_id":"rays","actor_id":"a","spell_id":"scorching-ray",
+        "target_id":"caster","server_authoritative":true
+    });
+    let context = Context::from_json(&json!({"isNpcScheduler":true,"serverAuthoritativeCombat":true}));
+    let mut rolls = ServiceDice::new(DiceService::deterministic(Rolls(vec![14, 14, 14].into_iter()), "rays"));
+    let mut uuids = sequence_uuids("rays");
+    let result = api::resolve_command(&command, &start, &mut rolls, &context, &mut uuids).unwrap().into_resolved();
+    assert_eq!(result.events.iter().filter(|e| e["event_type"] == "AttackResolved").count(), 3);
+    assert_eq!(result.events.iter().filter(|e| e["event_type"] == "ConditionAdded" && e["payload"]["condition"] == "monster-spell-used:scorching-ray#1").count(), 1);
+    let after = replay_events(&start, &result.events).unwrap();
+    assert_eq!(after["players"][0]["hp"], 44);
+    let next = turn(&after, "TurnStarted", "a", 1);
+    let error = api::resolve_command(&command, &next, &mut rolls, &context, &mut uuids).unwrap_err();
+    assert_eq!(error.code(), Some("MONSTER_SPELL_USES_SPENT"));
+}
+
+#[test]
 fn chromatic_orb_takes_the_selected_damage_type_and_keeps_the_diamond_on_a_miss() {
     let mut start = encounter("wizard", &["chromatic-orb"], 5);
     start["players"][0]["inventory"] = json!([{"id":"diamond","catalog_id":"srd_5_2_1:diamond-50gp","quantity":1}]);
