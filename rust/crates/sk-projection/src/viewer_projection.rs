@@ -1925,7 +1925,9 @@ fn player_items_with_capabilities(players: Option<&Value>, viewer: &str, ruleset
         let Value::Object(mut public) = public_actor_with_footprint(player, false) else { continue };
         if !own {
             if let Some(Value::Array(actions)) = public.get("combatActions") {
-                let filtered: Vec<Value> = actions.iter().filter(|action| !matches!(get(Some(action), "id").and_then(Value::as_str), Some("enervation-repeat" | "witch-bolt-repeat"))).cloned().collect();
+                let filtered: Vec<Value> = actions.iter().filter(|action| !matches!(get(Some(action), "id").and_then(Value::as_str),
+                    Some("enervation-repeat" | "witch-bolt-repeat" | "flame-blade-strike" | "vampiric-touch-repeat" | "grasping-vine-pull" | "swift-quiver-volley")
+                )).cloned().collect();
                 public.insert("combatActions".into(), Value::Array(filtered));
             }
         }

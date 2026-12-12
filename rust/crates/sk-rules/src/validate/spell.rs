@@ -75,7 +75,7 @@ fn living(target: Option<&Value>) -> bool {
 
 /// Открытая клетка ещё не означает, что заклинатель видит существо.
 /// Для выбранных целей в области действует то же требование, что для одной цели.
-fn check_sight(state: &Value, spell: &Value, actor_id: &str, id: &str) -> Step {
+pub(crate) fn check_sight(state: &Value, spell: &Value, actor_id: &str, id: &str) -> Step {
     if !js::is_true(field(spell, "requiresSight")) {
         return Ok(());
     }
@@ -236,6 +236,10 @@ pub fn check_cast_spell(v: &mut Validation<'_>) -> Step {
         check_self_area_targets(v, &spell)?;
     } else if target_kind != Some("self") {
         check_creature_targets(v, &spell, from, maximum_range, resolved_slot_level, blind)?;
+    }
+    if uses_2014 {
+        crate::spells::ammunition::validate_choice(state, &v.command, actor, spell_id)?;
+        crate::resolve::spell::continued::validate_cast(state, &v.command, spell_id)?;
     }
     if spell_id == "borrowed-knowledge" || spell_id == "skill-empowerment" {
         let skill = crate::checks::skills::canonical_skill_id(v.command.get("spell_option"));

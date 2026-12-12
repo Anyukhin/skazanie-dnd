@@ -385,6 +385,11 @@ fn run(r: &mut Resolve<'_>, a: &Act) -> Flow {
     if kind == Some("enervation-continuation") {
         return enervation_continuation(r, a);
     }
+    if kind == Some("spell-continuation") {
+        let spell = a.effect_field("spell_id").cloned().unwrap_or(Value::Null);
+        r.events.push(a.action_event(vec![("spell_id", spell), ("continuation", json!(true))]));
+        return super::spell::continued::repeat(r, &a.target_key);
+    }
     if js::truthy(a.window_field("pending_protective_reaction")) && (matches!(id.as_str(), "cast:shield" | "uncanny-dodge" | "cast:absorb-elements") || kind == Some("ally_attack_reaction")) {
         a.spend(r)?;
         let mut extra = a.window_id_field();
@@ -1988,6 +1993,9 @@ fn weapon_attack(r: &mut Resolve<'_>, a: &Act) -> Flow {
     let monk_bonus = js::is_true(a.effect_field("unarmed")) && MONK_BONUS_UNARMED_ACTION_IDS.contains(&a.id());
     let mut nested = r.context.clone();
     nested.loading_action_type = a.action.get("actionType").cloned();
+    if a.id() == "swift-quiver-volley" {
+        nested.set("swiftQuiverVolley", Value::Bool(true));
+    }
     if monk_bonus {
         nested.monk_bonus_attack = true;
     }

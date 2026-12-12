@@ -410,6 +410,9 @@ fn check_action_target(v: &mut Validation<'_>, action: &Value, actor_id: &str, a
     }
     let Some(target) = target else { return Err(invalid()) };
     let target_id = sk_core::game::actor_id(target);
+    if sk_core::game::uses_2014(state) && crate::resolve::spell::continued::validate_action(state, &mut v.command, action, &target_id)? {
+        return Ok(());
+    }
     let from = actor_point(state, actor_id);
     let to = actor_point(state, &target_id);
     if from.is_none() || to.is_none() {

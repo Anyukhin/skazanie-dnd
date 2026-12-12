@@ -329,6 +329,31 @@ fn acid_arrow_half_on_miss_and_delayed_damage_at_end_of_targets_next_turn() {
 }
 
 #[test]
+fn cordon_spends_one_arrow_on_each_end_turn_even_when_the_enemy_saves() {
+    let mut start = encounter("ranger", &["cordon-of-arrows"], 5);
+    start["players"][0]["inventory"] = json!([{"id":"arrows","catalog_id":"srd_5_2_1:arrows-20","quantity":1}]);
+    start["mechanics"]["combat"]["initiative"] = json!([{"actor_id":"caster","total":20},{"actor_id":"a","total":10}]);
+    let (mut current, events) = cast(&start, "cordon-of-arrows", json!({"slot_level":2,"target_ids":[],"to":{"x":2,"y":1}}), &[]).unwrap();
+    assert_eq!(events.iter().filter(|e| e["event_type"] == "AmmunitionSpent").count(), 1);
+    assert_eq!(current["players"][0]["inventory"][0]["charges"]["current"], 16);
+    let mut uuids = sequence_uuids("cordon");
+    let mut dice = ServiceDice::new(DiceService::deterministic(Rolls(vec![20, 1, 20, 1].into_iter()), "cordon"));
+    for step in 0..10 {
+        let id = if step % 2 == 0 { "caster" } else { "a" };
+        let command = json!({"command_type":"EndTurn","command_id":format!("turn-{step}"),"actor_id":id});
+        let context = Context::from_json(&json!({"allowedActorIds":[id],"isNpcScheduler":id != "caster","serverAuthoritativeCombat":true}));
+        let result = api::resolve_command(&command, &current, &mut dice, &context, &mut uuids).unwrap().into_resolved();
+        current = replay_events(&current, &result.events).unwrap();
+        let remaining = (4_i64 - (step + 1) / 2).max(0);
+        let area = current["mechanics"]["active_effects"].as_array().unwrap().iter().find(|e| e["spell_id"] == "cordon-of-arrows");
+        assert_eq!(area.map(|e| e["arrows_remaining"].as_i64().unwrap()).unwrap_or(0), remaining);
+        if remaining == 0 { assert!(area.is_none()); }
+    }
+    assert_eq!(current["enemies"][0]["hp"], 108);
+    assert_eq!(current["players"][0]["hp"], 80);
+}
+
+#[test]
 fn blindness_and_beam_options_are_validated_before_rolling_and_do_not_change_2024() {
     let mut start = encounter("wizard", &["magic-missile", "acid-splash", "scorching-ray"], 5);
     start["mechanics"]["conditions"]["caster"] = json!([{"id":"blinded","duration":"rounds:2"}]);

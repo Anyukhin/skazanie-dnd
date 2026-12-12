@@ -120,7 +120,9 @@ pub fn enervation_link_for(state: &Value, caster_id: Option<&Value>) -> Option<E
 /// `enervationContinuationActionFor(state, casterId, actionId)`: серверная
 /// запись действия продолжения, пока связь жива.
 pub fn enervation_continuation_action_for(state: &Value, caster_id: Option<&Value>, action_id: Option<&Value>) -> Option<Value> {
-    let link = enervation_link_for(state, caster_id)?;
+    let Some(link) = enervation_link_for(state, caster_id) else {
+        return crate::resolve::spell::continued::action_for(state, caster_id, action_id);
+    };
     let continuation_action = js::string(link.continuation.get("actionId"));
     if js::present(action_id) && js::string(action_id) != continuation_action {
         return None;

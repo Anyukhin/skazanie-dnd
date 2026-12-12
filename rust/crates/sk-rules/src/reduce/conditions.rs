@@ -138,6 +138,9 @@ pub fn condition_added(state: &mut Value, event: &Event) {
     put("slot_level", or_null(payload.get("slot_level")));
     if payload.as_object().is_some_and(|map| map.contains_key("continuation_version")) {
         put("continuation_version", Value::from(safe_int(payload.get("continuation_version"), 0).max(0)));
+        if payload["continuation_version"] == 2 && payload["spell_id"] == "grasping-vine" {
+            put("continuation_origin", payload["continuation_origin"].clone());
+        }
         if present(payload.get("continuation_damage")) {
             put("continuation_damage", Value::String(s(payload.get("continuation_damage"))));
         }

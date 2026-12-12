@@ -59,13 +59,21 @@ pub fn spell_area_triggered(state: &mut Value, event: &Event) {
     let turn_key = s(event.payload.get("turn_key"));
     let effects: Vec<Value> = active_effects(state)
         .into_iter()
-        .map(|effect| {
+        .filter_map(|mut effect| {
             if effect_key(&effect) != triggered {
-                return effect;
+                return Some(effect);
+            }
+            // Снаряд разрушается при срабатывании, в том числе при успешном спасброске.
+            if effect["cordon_version"] == 1 {
+                let remaining = effect["arrows_remaining"].as_i64().unwrap_or(0) - 1;
+                if remaining <= 0 {
+                    return None;
+                }
+                effect["arrows_remaining"] = json!(remaining);
             }
             let mut turns = effect.get("triggered_turns").filter(|v| v.is_object()).cloned().unwrap_or_else(sk_core::js::obj);
             turns[actor.as_str()] = Value::String(turn_key.clone());
-            sk_core::js::spread(&effect, json!({ "triggered_turns": turns }))
+            Some(sk_core::js::spread(&effect, json!({ "triggered_turns": turns })))
         })
         .collect();
     mechanics_mut(state).insert("active_effects".into(), Value::Array(effects));

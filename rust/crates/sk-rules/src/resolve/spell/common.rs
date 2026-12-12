@@ -718,6 +718,9 @@ fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
 
 /// Ветка по виду заклинания (17242–18778).
 fn dispatch_kind(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
+    if sk_core::game::uses_2014(&r.state) && super::continued::begin(r, cast)? {
+        return Ok(());
+    }
     let spell = cast.spell.clone();
     let kind = template(field(&spell, "kind"));
     let id = field(&spell, "id").and_then(Value::as_str).unwrap_or("");
@@ -921,6 +924,11 @@ fn spell_area_created(r: &mut Resolve<'_>, state: &Value, cast: &Cast, center: &
     }
     if is_true(cae_field("oncePerTurn")) {
         effect.insert("once_per_turn".into(), Value::Bool(true));
+    }
+    if uses_2014 && field(spell, "id").and_then(Value::as_str) == Some("cordon-of-arrows") {
+        let inventory = crate::spells::components::spell_inventory_for(state, cast.actor.as_ref());
+        effect.insert("cordon_version".into(), json!(1));
+        effect.insert("arrows_remaining".into(), json!(crate::spells::ammunition::cordon_stock(&inventory, command)));
     }
     if is_true(cae_field("skipAlreadyAffected")) {
         effect.insert("skip_already_affected".into(), Value::Bool(true));

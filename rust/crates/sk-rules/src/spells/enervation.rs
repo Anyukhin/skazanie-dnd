@@ -271,7 +271,9 @@ pub fn close_finished_spell_buffs(result: Resolved, before: &Value) -> Result<Re
         let still_held = sk_core::game::mechanics(&after).get("conditions").and_then(Value::as_object).is_some_and(|all| {
             all.values().any(|entries| entries.as_array().is_some_and(|items| items.iter().any(|entry| crate::validate::common::strict_equal(entry.get("effect_id"), condition.get("effect_id")))))
         });
-        if still_held {
+        let lost_quiver = condition["spell_id"] == "swift-quiver" && condition["continuation_version"] == 2
+            && crate::spells::ammunition::quiver(&after, &caster_id).is_none_or(|id| condition["source_item_id"] != id);
+        if still_held && !lost_quiver {
             continue;
         }
         let source = command_with_rules(&command_with(&result.command, "actor_id", Value::String(caster_id.clone())), &[rule_ids::CONCENTRATION]);

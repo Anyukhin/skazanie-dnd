@@ -32,7 +32,7 @@ pub mod scenario_lines;
 mod scene;
 mod social_check;
 mod society;
-mod spell;
+pub(crate) mod spell;
 mod trade;
 mod vitals;
 

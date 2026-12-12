@@ -577,8 +577,11 @@ fn on_hit(r: &mut Resolve<'_>, cast: &Cast, hit: &HitContext<'_>) -> Flow {
             }
         }
     }
-    if is_true(field(spell, "healsHalfDamageToCaster")) && damage_outcome.as_ref().is_some_and(|outcome| js::number(outcome.get("applied_amount")) > 0.0) {
-        let applied = js::number(damage_outcome.as_ref().and_then(|outcome| outcome.get("applied_amount")));
+    let vampiric = uses_2014 && spell_id == "vampiric-touch";
+    if is_true(field(spell, "healsHalfDamageToCaster")) && !(vampiric && condition_ids_for(state, actor_id).contains("healing-blocked")) {
+        let applied = damage_outcome.as_ref().map_or(0.0, |outcome| {
+            js::number(outcome.get("applied_amount")) + if vampiric { js::safe_int(outcome.get("temporary_hp_absorbed"), 0) as f64 } else { 0.0 }
+        });
         let healed = (applied / 2.0).floor() as i64;
         let caster = sk_core::game::find_actor(state, actor_id);
         let before = hp(caster);
@@ -687,6 +690,14 @@ fn on_hit(r: &mut Resolve<'_>, cast: &Cast, hit: &HitContext<'_>) -> Flow {
         payload.insert("source_actor".into(), command.get("actor_id").cloned().unwrap_or(Value::Null));
         payload.insert("effect_id".into(), Value::String(cast.effect_id.clone()));
         if is_true(field(spell, "repeatSaveAtTurnEnd")) {
+            if uses_2014 && spell_id == "ray-of-enfeeblement" {
+                let started = crate::world_clock::world_time_seconds(state);
+                payload.insert("timing_version".into(), json!(2));
+                payload.insert("started_at_seconds".into(), js::num(started));
+                payload.insert("expires_at_seconds".into(), js::num(started + if cast.metamagic.contains("metamagic-extended") {120.0} else {60.0}));
+                payload.insert("expiry_policy".into(), json!(sk_combat_content::combat_spells::DND_2014_TIMED_BUFF_EXPIRY_POLICY));
+                payload.insert("duration".into(), json!("concentration"));
+            }
             payload.insert("repeat_save_timing".into(), json!("turn-end"));
             let ability = nn(field(spell, "repeatSaveAbility")).or_else(|| nn(field(spell, "saveAbility"))).map(|value| js::string(Some(value))).unwrap_or_else(|| "wis".into());
             payload.insert("save_ability".into(), Value::String(ability));
