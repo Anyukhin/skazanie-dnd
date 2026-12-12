@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { startTestServer } from './kit/http.mjs'
+import { addPlayer, createCampaign, expectStatus, setupAdmin, startTestServer } from './kit/http.mjs'
+import { merchantSession } from './kit/merchant-session.mjs'
 import { runnerTimeout } from './shared-runner-timeout.mjs'
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' }
@@ -39,6 +40,113 @@ async function merchantCommand(baseUrl, session, merchantId, sessionCookie, idem
     method: 'POST', cookie: sessionCookie, body: { idempotency_key: idempotencyKey, command },
   })
 }
+
+test('витрина после перезагрузки получает подтверждение единственной покупки через HTTP', { timeout: runnerTimeout(40_000) }, async (t) => {
+  const server = await startTestServer(t)
+  const { client: gm } = await setupAdmin(server)
+  const code = 'SHOP-RETRY'
+  await createCampaign(gm, { code, state: {
+    sessionCode: code, partyMemberIds: ['hero'], activePlayerId: 'hero', engine_mode: 'enforce',
+    players: [{ id: 'hero', character: 'Заря', hp: 10, maxHp: 10, currency: { gold: 10 }, inventory: [
+      { id: 'shard', name: 'Осколок лунного камня', type: 'treasure', rarity: 'редкий', quantity: 1 },
+    ] }],
+    merchants: [{
+      id: 'shop', name: 'Марта', location: 'Рынок', available: true, pricing: {}, purse_cp: 1000,
+      stock: [{ stock_id: 'torch', catalog_id: 'srd_5_2_1:torch', name: 'Факел', quantity: 10 }],
+      services: [{ service_id: 'repair', name: 'Починка', kind: 'repair', base_price_cp: 100, duration_minutes: 30 }],
+    }],
+    scene: { title: 'Площадь', location: 'Рынок', turn: 1, cells: [] },
+  } })
+  const { client, user } = await addPlayer(server, gm, code, { heroIds: ['hero'] })
+  const attempts = []
+  const interrupted = new Set()
+  let connectionLost = false
+  const transportFetch = async (path, init) => {
+    if (init?.method === 'POST' && connectionLost) throw new TypeError('Нет связи до отправки')
+    const response = await client.fetch(path, init)
+    if (init?.method === 'POST') {
+      const result = await response.clone().json()
+      attempts.push(result)
+      const type = JSON.parse(init.body).command.command_type
+      if (response.ok && !interrupted.has(type)) {
+        interrupted.add(type)
+        throw new TypeError('Связь оборвалась после записи сделки')
+      }
+    }
+    return response
+  }
+  const open = async (window) => {
+    const page = merchantSession({ campaign: code, accountId: user.id, transportFetch, window })
+    await page.render().loadMerchant('shop', 'hero')
+    return page
+  }
+  const buy = (page) => page.render().buyFromMerchant('shop', 'hero', 'torch', 1)
+  const first = await open()
+  const { balance_cp: balance, buy_quotes: [quote] } = first.context.merchantView
+  await buy(first)
+  assert.equal(attempts.length, 1)
+  const page = await open(first.context.window)
+  assert.equal(page.context.merchantView.balance_cp, balance - quote.unit_price_cp)
+  assert.match(page.writes.findLast(([name]) => name === 'setMerchantNarration')[1], /повторите то же действие/iu)
+  await buy(page)
+  const room = expectStatus(await client.get(`/api/rooms/${code}`)).state
+  assert.equal(room.economyLog.filter((entry) => entry.type === 'purchase').length, 1)
+  assert.equal(attempts[1].idempotent_replay, true)
+  assert.match(page.writes.findLast(([name]) => name === 'setMerchantNarration')[1], /уже учтена/iu)
+  assert.equal(page.context.merchantView.balance_cp, balance - quote.unit_price_cp)
+  assert.equal(page.context.merchantView.merchant.stock[0].quantity, 9)
+  const torch = room.players[0].inventory.find((item) => item.catalog_id === 'srd_5_2_1:torch')
+  assert.equal(torch.quantity, 1)
+  for (const state of [room, page.context.stateRef.current]) {
+    assert.equal(state.messages.filter((entry) => entry.text === attempts[0].narration).length, 1)
+  }
+  await buy(page)
+  assert.equal(attempts[2].idempotent_replay, false)
+  assert.equal(page.context.merchantView.balance_cp, balance - 2 * quote.unit_price_cp)
+  assert.equal(page.context.merchantView.merchant.stock[0].quantity, 8)
+
+  // Если первый запрос не дошёл, старое намерение не оплачивается по выросшей цене.
+  connectionLost = true
+  await buy(page)
+  connectionLost = false
+  expectStatus(await gm.post(`/api/campaigns/${code}/merchants/commands`, { command: {
+    command_type: 'ConfigureMerchant', merchant_id: 'shop', expected_state_version: page.context.merchantView.expected_state_version,
+    configuration: { pricing: { buy_markup_bps: 20_000 } },
+  } }, { idempotencyKey: 'higher-price' }))
+  const updated = await open(page.context.window)
+  const nextPrice = updated.context.merchantView.buy_quotes[0].unit_price_cp
+  assert.ok(nextPrice > quote.unit_price_cp)
+  const beforeRetry = updated.context.merchantView.balance_cp
+  await buy(updated)
+  assert.equal(attempts[3].code, 'STATE_VERSION_CONFLICT')
+  const refreshed = await open(page.context.window)
+  assert.equal(refreshed.context.merchantView.balance_cp, beforeRetry)
+  assert.equal(refreshed.context.merchantView.merchant.stock[0].quantity, 8)
+  assert.equal(refreshed.writes.findLast(([name]) => name === 'setMerchantNarration')[1], null)
+  await buy(refreshed)
+  assert.equal(refreshed.context.merchantView.balance_cp, beforeRetry - nextPrice)
+
+  for (const [name, action] of [
+    ['продажа', (shop) => shop.sellToMerchant('shop', 'hero', torch.id, 1)],
+    ['услуга', (shop) => shop.purchaseMerchantService('shop', 'hero', 'repair')],
+    ['оценка', (shop) => shop.appraiseWithMerchant('shop', 'hero', 'shard')],
+    ['торг', (shop) => shop.bargainWithMerchant('shop', 'hero')],
+  ]) {
+    await t.test(`${name} после обрыва не создаёт вторую запись`, async () => {
+      const before = await open(page.context.window)
+      await action(before.render())
+      const confirmed = attempts.at(-1)
+      assert.equal(confirmed.idempotent_replay, false, confirmed.error)
+      const after = await open(page.context.window)
+      await action(after.render())
+      const repeated = attempts.at(-1)
+      assert.equal(repeated.idempotent_replay, true, repeated.error)
+      assert.equal(repeated.turn_id, confirmed.turn_id)
+      assert.equal(after.context.merchantView.balance_cp, confirmed.merchant_view.balance_cp)
+      assert.equal(after.context.stateRef.current.economyLog.length, confirmed.authoritative_state.economyLog.length)
+    })
+  }
+})
 
 test('merchant API is authoritative, stale-safe, idempotent and durable across restart', { timeout: runnerTimeout(40_000) }, async (t) => {
   const setupToken = 'merchant-api-setup-token'
