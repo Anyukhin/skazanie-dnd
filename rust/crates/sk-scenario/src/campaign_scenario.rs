@@ -1287,7 +1287,7 @@ pub fn scenario_clue_quest_progress<'a>(state: &'a Value, fact: &Value) -> Optio
     let chapter_id = format!("quest:chapter:{}", js::string(field(state.get("adventure"), "chapter")));
     let active = || array(field(memory, "quests")).iter().filter(|quest| is_str(quest.get("status"), "active") && is_str(quest.get("visibility"), "party"));
     let chapter_quest = active().find(|quest| is_str(quest.get("id"), &chapter_id) && array(quest.get("entity_ids")).contains(subject));
-    let investigation = active().find(|quest| quest["id"] == crate::protected_npcs::INDEPENDENT_QUEST_ID)
+    let investigation = active().find(|quest| quest["id"] == crate::protected_npcs::INDEPENDENT_QUEST_ID && crate::protected_npcs::astohan_adventure(state))
         .or_else(|| active().find(|quest| text::test(re!(r"^quest-[0-9a-f]{12}$", "u"), &js::s(quest.get("id")))));
     let quest_ids = [chapter_quest, investigation].into_iter().flatten().filter(|quest| {
         let clock = quest.get("clock");

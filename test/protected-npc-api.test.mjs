@@ -95,6 +95,28 @@ test('Отказ от службы открывает самостоятельн
   assert.equal(state.adventure.currentHook, informed.scene.objective)
 })
 
+test('Отказ в лагере закрывает оставшееся в первой главе поручение короля', { timeout: runnerTimeout(180_000) }, async (t) => {
+  const code = 'ARES-ROAD'
+  const { client, room, vote, server } = await crownCampaign(t, code)
+  expectStatus(await client.post('/api/narrate', {
+    campaignId: code, actor_id: 'boren', idempotency_key: 'camp',
+    action: '[ГЛОБАЛЬНАЯ КАРТА] [destination_location_id=astohan-quiet-watch-camp] Отряд предлагает отправиться из «Штормберг» в «Лагерь Тихой Стражи».',
+  }))
+  const away = await room()
+  assert.equal(away.scene.location_id, 'astohan-quiet-watch-camp')
+  const mission = away.worldMemory.quests.find((quest) => quest.id.startsWith('quest-') && quest.status === 'active')
+  expectStatus(await client.post(`/api/campaigns/${code}/quests/abandon`, {
+    actor_id: 'boren', quest_id: mission.id, idempotency_key: 'propose',
+  }))
+  await vote((await room()).agentInteraction, 'abandon', 'approve')
+  const journal = await readJournal(server, code, { useSnapshots: false })
+  const quests = journal.state.worldMemory.quests
+  assert.equal(quests.find((q) => q.id === 'quest:chapter:1').status, 'abandoned')
+  assert.equal(quests.find((q) => q.id === INVESTIGATION).status, 'active')
+  assert.ok(!quests.some((q) => q.status === 'active' && q.title.includes('Получить поручение Ареса')))
+  assert.equal(journal.state.scene.location_id, away.scene.location_id)
+})
+
 test('Даже один игрок подтверждает вражду отдельно. Бой и его последствия воспроизводятся', { timeout: runnerTimeout(300_000) }, async (t) => {
   const code = 'ARES-CONFLICT'
   const { server, dice, room, send, vote } = await crownCampaign(t, code)

@@ -68,9 +68,27 @@ fn crown_mission(state: &Value) -> Option<&Value> {
     quests(state).iter().find(|quest| {
         quest["status"] == "active" && quest["responsibility"]["type"] == "npc"
             && quest["responsibility"]["npc_id"] == ARES_ID
-            && quest["id"].as_str().is_some_and(|id| id.starts_with("quest-"))
+            && quest["id"].as_str().and_then(|id| id.strip_prefix("quest-"))
+                .is_some_and(|seed| seed.len() == 12 && seed.bytes().all(|byte| byte.is_ascii_hexdigit()))
             && matches!(quest["visibility"].as_str(), Some("party" | "public"))
     })
+}
+
+/// При уходе из Штормберга без ответа служебная глава может остаться
+/// активной. Решение, принятое позже в дороге, закрывает и этот дубликат
+/// поручения. Завершённые главы и уже сменившиеся цели сохраняются.
+fn close_previous_audience(state: &Value, mission: &Value, refused: bool, party: &Value, events: &mut Vec<Value>) {
+    if state["adventure"]["chapter"].as_f64().is_none_or(|chapter| chapter <= 1.0) {
+        return;
+    }
+    let Some(opening) = quests(state).iter().find(|quest| {
+        quest["id"] == "quest:chapter:1" && quest["status"] == "active" && quest["visibility"] == "party"
+            && mission["objectives"].as_array().is_some_and(|objectives| objectives.contains(&quest["title"]))
+    }) else { return };
+    let mut chapter = opening.clone();
+    chapter["status"] = json!(if refused { "abandoned" } else { "failed" });
+    chapter["summary"] = json!(if refused { "Отряд отказался от службы и начал своё расследование." } else { "Поручение двора утратило силу. Отряд продолжил расследование самостоятельно." });
+    events.push(event_from(party, "QuestUpserted", Some(json!({ "schema_version": 2, "quest": chapter })), Some(&json!([]))));
 }
 
 fn evidence_changed(event: &Value) -> bool {
@@ -95,7 +113,8 @@ pub(super) fn investigation_events(state: &Value, command: &Value, events: &mut 
     let fighting = command["command_type"] == HOSTILITY_DECISION_COMMAND && events.iter().any(|event| event["event_type"] == "CombatStarted");
     let refusal = command["command_type"] == "ResolveQuestDecision" && events.iter().any(|event| event["event_type"] == "QuestResolved" && event["payload"]["outcome"] == "abandoned");
     let loss = events.iter().any(|event| event["event_type"] == "NpcDied" && event["payload"]["npc_id"] == ARES_ID && event["visibility"] == "party");
-    if !(fighting || refusal || loss || events.iter().any(evidence_changed)) || !astohan_adventure(state) {
+    let evidence = events.iter().any(evidence_changed);
+    if !(fighting || refusal || loss || evidence) || !astohan_adventure(state) {
         return Ok(());
     }
     let mission = crown_mission(state);
@@ -103,7 +122,7 @@ pub(super) fn investigation_events(state: &Value, command: &Value, events: &mut 
         && sk_memory::party_decision::unanimously_approved(&state["agentInteraction"], "abandon");
     let conflict = fighting && !crown_conflict(state);
     let existing = quests(state).iter().find(|quest| quest["id"] == INDEPENDENT_QUEST_ID);
-    if !conflict && !refused && !loss && !(existing.is_some_and(|quest| quest["status"] == "active") && events.iter().any(evidence_changed)) {
+    if !conflict && !refused && !loss && !(evidence && existing.is_some_and(|quest| quest["status"] == "active")) {
         return Ok(());
     }
     let party = command_with(command, "visibility", json!("party"));
@@ -111,7 +130,7 @@ pub(super) fn investigation_events(state: &Value, command: &Value, events: &mut 
     if conflict {
         let fact = json!({
             "id": CROWN_CONFLICT_FACT_ID, "subject_id": ARES_ID, "predicate": "lore", "object": "hostility",
-            "summary": "После общего решения отряд вступил в бой с Аресом. Двор закрыл королевское поручение.",
+            "summary": "Отряд единогласно решил выступить против Ареса и вступил с ним в бой.",
             "visibility": "party", "status": "active", "source_command_id": command["command_id"], "recorded_at_minutes": minutes,
         });
         events.push(event_from(&party, "WorldFactRecorded", Some(json!({ "fact": fact })), Some(&json!([]))));
@@ -128,6 +147,9 @@ pub(super) fn investigation_events(state: &Value, command: &Value, events: &mut 
     let update_scene = matches!(after["scene"]["location_id"].as_str(), Some("astohan-stormberg" | "astohan-quiet-watch-camp"))
         && sk_scenario::party_exit_intent::pending_onward_target(state.get("scene")).is_empty();
     if let Some(mission) = mission {
+        if conflict || refused || loss {
+            close_previous_audience(state, mission, refused, &party, events);
+        }
         if conflict {
             events.push(event_from(&party, "QuestResolved", Some(json!({
                 "event_schema_version": 2, "quest_id": mission["id"], "outcome": "failure", "status": "failed",

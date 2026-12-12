@@ -104,6 +104,9 @@ pub fn crown_independent(state: &Value) -> bool {
 /// содержимое закрытой улики. Подготовленный в каталоге секрет не считается
 /// открытым. Две улики дают возможность переговоров, их исход решает Саргат.
 pub fn investigation_objective(state: &Value) -> &'static str {
+    if array(state["worldMemory"].get("quests")).iter().any(|quest| quest["id"] == INDEPENDENT_QUEST_ID && quest["status"] == "abandoned") {
+        return "Выбрать, кому помочь на равнинах и куда отправиться дальше.";
+    }
     let clues = crate::campaign_scenario::scenario_found_clue_ids(state);
     if !clues.contains("stormberg-journal-page") {
         return "Провести своё расследование. Спросить Орена Фаля в архиве Штормберга о журнале похода на Вулканиса.";
