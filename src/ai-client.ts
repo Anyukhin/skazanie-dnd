@@ -1,4 +1,4 @@
-import type { AiHealth, AiTurnResult, CharacterCreationCatalog, DiceRollEvent, GameState, PendingCheck, PlayerRequestKind, RollResult, RulesetProfileDescriptor } from './types'
+import type { AiHealth, AiTurnResult, CatalogPolicy, CharacterCreationCatalog, DiceRollEvent, GameState, PendingCheck, PlayerRequestKind, RollResult, RulesetProfileDescriptor } from './types'
 
 const MEMORY_TRANSPORT_HEADER = 'X-Memory-Transport'
 export const MEMORY_TRANSPORT_VERSION = 'v2'
@@ -118,18 +118,33 @@ export async function getAiHealth(): Promise<AiHealth> {
   return response.json() as Promise<AiHealth>
 }
 
+function isCatalogPolicy(value: unknown, id: CatalogPolicy['id']): value is CatalogPolicy {
+  const ids = (list: unknown) => Array.isArray(list) && list.every(entry => typeof entry === 'string' && entry.trim())
+  return isRecord(value) && value.id === id
+    && ids(value.spell_ids) && ids(value.subclass_ids) && ids(value.feature_ids) && ids(value.class_action_ids)
+    && isRecord(value.class_spell_ids) && Object.values(value.class_spell_ids).every(ids)
+}
+
 export async function getCharacterCreationCatalog(
   rulesetId: RulesetProfileDescriptor['id'],
-  options: { signal?: AbortSignal } = {},
+  catalogPolicyId?: CatalogPolicy['id'],
+  signal?: AbortSignal,
 ): Promise<CharacterCreationCatalog> {
+  if (catalogPolicyId !== undefined && (rulesetId !== 'dnd_5e_2014' || catalogPolicyId !== 'phb-2014-core-v1')) {
+    throw new Error('Этот набор книг недоступен для текущей редакции.')
+  }
+  const query = catalogPolicyId ? '?catalog_policy_id=' + encodeURIComponent(catalogPolicyId) : ''
   const response = await fetchWithTimeout(
-    `/api/rulesets/${encodeURIComponent(rulesetId)}/character-creation`,
-    { signal: options.signal },
+    `/api/rulesets/${encodeURIComponent(rulesetId)}/character-creation${query}`,
+    { signal },
     10_000,
     'Сервер не отдал каталог создания героя вовремя',
   )
   const body = await response.json().catch(() => null) as (CharacterCreationCatalog & { error?: string }) | null
   if (!response.ok || body?.ruleset_id !== rulesetId) throw new Error(body?.error || 'Каталог создания героя недоступен')
+  if (catalogPolicyId ? !isCatalogPolicy(body.catalog_policy, catalogPolicyId) : body.catalog_policy !== undefined) {
+    throw new Error('Набор книг в каталоге не соответствует кампании. Повторите загрузку.')
+  }
   return body
 }
 

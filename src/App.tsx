@@ -26,6 +26,7 @@ import { CombatTurnClock, DungeonMap, heroStatusFor, heroStatusSummary, type Her
 import { useBoardFrame } from './hud-parts'
 import { ConditionMark, PartyQuestHud } from './dungeon-map-parts'
 import { lazyScreen } from './lazy-screen'
+import { usesServerCatalog } from './hero-combat-catalog'
 import { TableTextControls } from './TableTextControls'
 import { TEXT_SCALE_DEFAULT, loadTableTextScale, saveTableTextScale, type TableTextZone } from './table-text-scale'
 import { resetCustomImage, uploadCustomImage, type CustomImageTarget } from './custom-images'
@@ -896,6 +897,46 @@ function pendingCheckKey(check: Pick<PendingCheck, 'check_id' | 'playerId' | 'ac
   return check.check_id ?? `${check.playerId}:${check.action}`
 }
 
+// До первого открытия мастера, редактора 2014 или книги с ограниченным
+// набором заклинаний справочник не нужен. При смене источника старый ответ
+// исключаем уже в рендере, до очистки эффекта. Даже после перехода A → B → A
+// предыдущий запрос A не принадлежит вернувшемуся игроку.
+function useCharacterCatalog(state: GameState, creating: boolean, editing: boolean) {
+  const campaignId = state.sessionCode
+  const rulesetId = state.ruleset_id === 'dnd_5e_2014' ? 'dnd_5e_2014' : 'srd_5_2_1'
+  const policyId = usesServerCatalog(state) ? state.catalog_policy_id : undefined
+  const source = useMemo(() => ({ campaignId, rulesetId, policyId } as const), [campaignId, rulesetId, policyId])
+  const [result, setResult] = useState<{ source: typeof source; catalog?: CharacterCreationCatalog; error?: string } | null>(null)
+  const [requested, setRequested] = useState<typeof source | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const current = result?.source === source ? result : null
+  const catalog = current?.catalog
+  const error = current?.error
+  const needed = creating || (editing && rulesetId === 'dnd_5e_2014') || requested === source
+  const request = () => {
+    setRequested(source)
+    if (error) setAttempt(previous => previous + 1)
+  }
+  useEffect(() => {
+    setResult(null)
+    setRequested(null)
+  }, [source])
+  useEffect(() => {
+    if (!needed || !source.campaignId || catalog) return
+    const controller = new AbortController()
+    setResult(null)
+    void getCharacterCreationCatalog(source.rulesetId, source.policyId, controller.signal)
+      .then((value) => {
+        if (!controller.signal.aborted) setResult({ source, catalog: value })
+      })
+      .catch((reason) => {
+        if (!controller.signal.aborted) setResult({ source, error: reason instanceof Error ? reason.message : 'Каталог создания героя недоступен' })
+      })
+    return () => controller.abort()
+  }, [attempt, catalog, needed, source])
+  return { catalog, error, request, key: JSON.stringify([campaignId, rulesetId, policyId ?? '']) }
+}
+
 export default function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; onAccountRefresh: () => Promise<Account | null>; onLogout: () => void }) {
   // Сервер отозвал живой поток (аудит PR #131, LIVE-01/02): один раз сверяем
   // аккаунт. Завершённый вход вернёт `user: null`, и откроется экран входа.
@@ -1017,8 +1058,6 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
   const [joinError, setJoinError] = useState<string | null>(null)
   const [view, setView] = useState<View>(() => new URLSearchParams(window.location.search).get('combatLab') === '1' ? 'combat-lab' : 'room')
   const [aiHealth, setAiHealth] = useState<AiHealth | null>(null)
-  const [loadedCatalog, setLoadedCatalog] = useState<{ campaignId: string; catalog: CharacterCreationCatalog } | null>(null)
-  const [characterCreationError, setCharacterCreationError] = useState('')
   const [campaignAi, setCampaignAi] = useState<CampaignAiSettingsResponse | null>(null)
   const [campaignAiBusy, setCampaignAiBusy] = useState(false)
   const [campaignAiError, setCampaignAiError] = useState('')
@@ -1303,25 +1342,9 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
     void getAiHealth().then((health) => { if (active) setAiHealth(health) }).catch(() => { if (active) setAiHealth(null) })
     return () => { active = false }
   }, [state.sessionCode, state.isNarrating, directorBusy, campaignAi?.settings.model])
-  // Каталог нужен только мастеру и редактору 2014. У пустой комнаты ещё
-  // нет редакции, так что запрашивать для неё каталог SRD тоже не нужно.
-  const rulesetId = state.ruleset_id === 'dnd_5e_2014' ? 'dnd_5e_2014' : 'srd_5_2_1'
-  const catalogNeeded = Boolean(creatingPlayerId || (editingPlayerId && rulesetId === 'dnd_5e_2014'))
-  const characterCreationCatalog = loadedCatalog?.campaignId === state.sessionCode && loadedCatalog.catalog.ruleset_id === rulesetId
-    ? loadedCatalog.catalog : null
-  useEffect(() => {
-    setCharacterCreationError('')
-    if (!catalogNeeded || !state.sessionCode || characterCreationCatalog) return
-    const controller = new AbortController()
-    void getCharacterCreationCatalog(rulesetId, { signal: controller.signal })
-      .then((catalog) => {
-        if (!controller.signal.aborted) setLoadedCatalog({ campaignId: state.sessionCode, catalog })
-      })
-      .catch((error) => {
-        if (!controller.signal.aborted) setCharacterCreationError(error instanceof Error ? error.message : 'Каталог создания героя недоступен')
-      })
-    return () => controller.abort()
-  }, [catalogNeeded, characterCreationCatalog, rulesetId, state.sessionCode])
+  const { catalog: characterCreationCatalog, error: characterCreationError, request: requestCatalog, key: catalogKey } =
+    useCharacterCatalog(state, Boolean(creatingPlayerId), Boolean(editingPlayerId))
+  const wizardCatalog = characterCreationCatalog ?? (state.ruleset_id !== 'dnd_5e_2014' ? aiHealth?.characterCreation : undefined)
   useEffect(() => {
     const controller = new AbortController()
     setCampaignAi(null)
@@ -1775,6 +1798,7 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
   const needsHeroSetup = Boolean(activePlayer.characterSetupRequired)
   const openHeroEditor = (heroId: string, intent: 'sheet' | 'development' | 'levelup' = 'sheet') => {
     if (!accessibleHeroIds.includes(heroId)) return
+    if (characterCreationError) requestCatalog()
     const hero = state.players.find((player) => player.id === heroId)
     setHeroWizardDismissed(false)
     if (hero?.characterSetupRequired && hero.characterSetupStage !== 'leveling') setCreatingPlayerId(heroId)
@@ -1928,6 +1952,8 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
           {combatActive && <DiceTray key={state.sessionCode} compact latestRoll={state.lastDiceRoll} onRoll={(sides) => rollFreeDie(activePlayer.id, sides)} onRollSettled={playDiceSettled} />}
           <DungeonMap
             state={state}
+            catalogPolicy={characterCreationCatalog?.catalog_policy}
+            onRequestCatalog={requestCatalog}
             players={partyPlayers}
             turnActorId={mapActorId}
             typingActorId={activePlayer.id}
@@ -2145,11 +2171,11 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
         onClose={() => setMapImportOpen(false)}
       />}
       {campaignsOpen && <CampaignModal state={state} rulesets={aiHealth?.installedRulesets} onSwitch={switchCampaign} onAccountRefresh={onAccountRefresh} onCreateHero={setCreatingPlayerId} onWizardChange={setWorldWizardOpen} onClose={() => setCampaignsOpen(false)} />}
-      {creatingPlayerId && (characterCreationCatalog ?? (state.ruleset_id !== 'dnd_5e_2014' ? aiHealth?.characterCreation : null)) && <Suspense fallback={null}><CharacterCreationWizard
-        key={`${creatingPlayerId}:${state.ruleset_id ?? 'srd_5_2_1'}`}
+      {creatingPlayerId && wizardCatalog && <Suspense fallback={null}><CharacterCreationWizard
+        key={`${catalogKey}:${creatingPlayerId}`}
         player={state.players.find((player) => player.id === creatingPlayerId) ?? activePlayer}
         accountName={account.name}
-        catalog={characterCreationCatalog ?? aiHealth!.characterCreation!}
+        catalog={wizardCatalog}
         rulesetId={state.ruleset_id}
         campaignCode={state.sessionCode}
         pilotEnabled={Boolean(
@@ -2173,7 +2199,7 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
           // Как у готового листа: мастер открыт до конца подготовки, редактор
           // развития не перекрывает прогресс и сообщение об отказе сервера.
           setEditingPlayerId(null)
-          await advanceRandomHero(creatingPlayerId, state.character_start_level ?? 1)
+          await advanceRandomHero(creatingPlayerId, state.character_start_level ?? 1, characterCreationCatalog?.catalog_policy)
           setEditorInitialTab('sheet')
           setEditorRequestLevelUp(false)
         }}
@@ -2192,13 +2218,14 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
         onRollAbilities={(rollIndex) => gameSession.rollCharacterAbilities(creatingPlayerId, rollIndex)}
         onRollWealth={(classId) => gameSession.rollCharacterWealth(creatingPlayerId, classId)}
       /></Suspense>}
-      {editingPlayerId && <Suspense fallback={null}><CharacterEditor
-        key={`${state.sessionCode}:${editingPlayerId}:${editorInitialTab}:${editorRequestLevelUp ? 'levelup' : 'browse'}`}
+      {editingPlayerId && (!usesServerCatalog(state) || characterCreationCatalog) && <Suspense fallback={null}><CharacterEditor
+        key={`${catalogKey}:${editingPlayerId}:${editorInitialTab}:${editorRequestLevelUp ? 'levelup' : 'browse'}`}
         player={state.players.find((player) => player.id === editingPlayerId) ?? activePlayer}
         rulesetId={state.ruleset_id}
         targetLevel={state.character_start_level}
         initialTab={editorInitialTab}
         phbCatalog={characterCreationCatalog?.phb}
+        catalogPolicy={characterCreationCatalog?.catalog_policy}
         requestLevelUp={editorRequestLevelUp}
         onClose={() => { setEditingPlayerId(null); setEditorInitialTab('sheet'); setEditorRequestLevelUp(false); setHeroWizardDismissed(true) }}
         onSave={(patch) => updatePlayer(editingPlayerId, patch)}
