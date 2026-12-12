@@ -32,6 +32,8 @@ pub const HOSTILE_ASSAULT_KIND: &str = "hostile_assault";
 /// `free_action_kind` заявки, которая открывает бой командой `AttackNpc`.
 pub const HOSTILE_FIGHT_KIND: &str = "hostile_fight";
 
+pub const HOSTILITY_VOTE_TEXT: &str = "Нападение вынесено на голосование. Бой начнётся только при единогласном решении отряда.";
+
 /// Текст ведущего после `AttackNpc` из слов: бой начат, до цели надо дойти.
 pub fn fight_narration(hero_name: &str, npc_name: &str) -> String {
     let hero = clean(hero_name, 80);

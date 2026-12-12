@@ -5286,6 +5286,9 @@ impl GameOrchestrator {
                 verified_roll: verified_roll.clone(),
                 confirmed_action,
                 hostility_voters: rules_context.get("scenarioHostilityVoters").cloned(),
+                hostility_fingerprint: is_str(intent.get("free_action_kind"), HOSTILE_FIGHT_KIND).then(|| {
+                    narration_request_fingerprint(&RequestHead::read(&input, &original_state).fingerprint(MESSAGE_REQUEST_OPERATION))
+                }),
                 replay_reading: at(request_trace.as_ref(), &["adjudication_plan", "free_action_reading"]).cloned(),
             };
             let _ = manual_roll;

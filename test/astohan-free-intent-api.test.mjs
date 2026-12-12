@@ -146,6 +146,11 @@ test('Отказ от задания отрядом открывает голо�
   })
   assert.equal(conflict.status, 409)
   assert.equal(conflict.body.code, 'IDEMPOTENCY_CONFLICT')
+  for (const words of ['Я отказываюсь от поручения Ареса. Остальные решают сами.', 'Кто рядом?', 'Мы отказываемся от задания Ареса.']) {
+    const changed = await say('refuse', words)
+    assert.equal(changed.status, 409)
+    assert.equal(changed.body.code, 'IDEMPOTENCY_CONFLICT')
+  }
   await server.restart()
   expectStatus(await ask())
   const restored = await journal()
