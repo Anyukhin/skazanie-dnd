@@ -97,7 +97,10 @@ impl Inputs {
             ruleset_id: sk_combat_content::combat_spells::ruleset_id_of(options.as_ref()),
             class_resources_2024: sk_combat_content::combat_actions::class_resource_options_for(state).class_resources_2024,
             vitality: state.is_some_and(|state| crate::spells::vitality::active(state, actor.get("id"))),
-            continuation: state.and_then(|state| crate::enervation_link::enervation_continuation_action_for(state, actor.get("id"), None)),
+            continuation: state.and_then(|state| {
+                crate::enervation_link::enervation_continuation_action_for(state, actor.get("id"), None)
+                    .or_else(|| crate::spells::heat_metal::action_for(state, actor.get("id"), Some(crate::spells::heat_metal::ACTION)))
+            }),
             compulsion: state.is_some_and(|state| crate::spells::compulsion::active(state, actor.get("id"))),
         }
     }

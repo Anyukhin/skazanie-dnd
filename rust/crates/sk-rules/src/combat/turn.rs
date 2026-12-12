@@ -540,7 +540,8 @@ pub fn assert_turn(command: &Value, state: &Value, context: &Context) -> Step {
             let action = sk_combat_content::combat_actions::combat_action_for(find_actor(), action_id)
                 .or_else(|| crate::enervation_link::enervation_continuation_action_for(state, actor_id, action_id))
                 .or_else(|| crate::spells::vitality::action_for(state, actor_id, action_id))
-                .or_else(|| crate::spells::compulsion::action_for(state, actor_id, action_id));
+                .or_else(|| crate::spells::compulsion::action_for(state, actor_id, action_id))
+                .or_else(|| crate::spells::heat_metal::action_for(state, actor_id, action_id.and_then(Value::as_str)));
             let resource = match at(action.as_ref(), "actionType").and_then(Value::as_str) {
                 Some("bonus_action") => Some("bonus_action"),
                 Some("reaction") => Some("reaction"),

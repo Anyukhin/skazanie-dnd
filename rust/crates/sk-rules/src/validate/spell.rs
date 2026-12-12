@@ -550,6 +550,9 @@ fn check_creature_targets(v: &mut Validation<'_>, spell: &Value, from: Point, ma
             }
         }
         check_sight(state, spell, &actor_id, id)?;
+        if sk_core::game::uses_2014(state) && spell["id"] == crate::spells::heat_metal::SPELL {
+            crate::spells::heat_metal::require_contact(state, id)?;
+        }
         if sk_core::game::uses_2014(state) && matches!(spell["id"].as_str(), Some("animal-friendship" | "compulsion")) {
             let conditions = condition_ids_for(state, id);
             let source = condition_ids_for(state, &actor_id);

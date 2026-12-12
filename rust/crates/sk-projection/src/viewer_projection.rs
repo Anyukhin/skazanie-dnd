@@ -1396,6 +1396,18 @@ fn public_conditions_for(value: Option<&Value>, enemies: &IndexSet<String>, visi
         let mut conditions = Vec::new();
         for condition in stored_list {
             let scoped = matches!(get(Some(condition), "true_strike_version"), Some(Value::Number(number)) if number.as_f64() == Some(1.0));
+            if is_str(get(Some(condition), "spell_id"), "heat-metal") {
+                if visible.contains(owner) {
+                    let mut copy = spread_any(Some(condition));
+                    copy.shift_remove("source_item_id");
+                    copy.shift_remove("recurring_skip_turn_key");
+                    if !visible.contains(&js::string(copy.get("source_actor"))) {
+                        copy.shift_remove("source_actor");
+                    }
+                    conditions.push(Value::Object(copy));
+                }
+                continue;
+            }
             if !scoped
                 && !is_str(get(Some(condition), "id"), "longstrider")
                 && !is_str(get(Some(condition), "spell_id"), "longstrider")
@@ -1960,7 +1972,7 @@ fn player_items_with_capabilities(players: Option<&Value>, viewer: &str, ruleset
             if let Some(Value::Array(actions)) = public.get("combatActions") {
                 let filtered: Vec<Value> = actions.iter().filter(|action| {
                     let id = js::s(get(Some(action), "id"));
-                    !matches!(id.as_str(), "enervation-repeat" | "aura-of-vitality-self" | "aura-of-vitality-heal" | "witch-bolt-repeat" | "flame-blade-strike" | "vampiric-touch-repeat" | "grasping-vine-pull" | "swift-quiver-volley") && !id.starts_with("compulsion-")
+                    !matches!(id.as_str(), "enervation-repeat" | "heat-metal-repeat" | "aura-of-vitality-self" | "aura-of-vitality-heal" | "witch-bolt-repeat" | "flame-blade-strike" | "vampiric-touch-repeat" | "grasping-vine-pull" | "swift-quiver-volley") && !id.starts_with("compulsion-")
                 }).cloned().collect();
                 public.insert("combatActions".into(), Value::Array(filtered));
             }

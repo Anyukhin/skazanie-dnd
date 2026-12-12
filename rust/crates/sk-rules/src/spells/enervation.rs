@@ -289,7 +289,9 @@ pub fn close_finished_spell_buffs(result: Resolved, before: &Value) -> Result<Re
         });
         let lost_quiver = condition["spell_id"] == "swift-quiver" && condition["continuation_version"] == 2
             && crate::spells::ammunition::quiver(&after, &caster_id).is_none_or(|id| condition["source_item_id"] != id);
-        if still_held && !lost_quiver {
+        let lost_metal = condition["id"] == crate::spells::heat_metal::SPELL
+            && condition["continuation_version"] == 1 && crate::spells::heat_metal::link(&after, &caster_id).is_none();
+        if still_held && !lost_quiver && !lost_metal {
             continue;
         }
         let source = command_with_rules(&command_with(&result.command, "actor_id", Value::String(caster_id.clone())), &[rule_ids::CONCENTRATION]);

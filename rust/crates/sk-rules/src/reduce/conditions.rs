@@ -28,6 +28,7 @@ fn condition_uses_effect_identity(condition: &str, payload: &Value) -> bool {
         || (condition == crate::spells::protection::EVIL_AND_GOOD && payload.get("ward_version").and_then(Value::as_i64) == Some(1))
         || condition == "longstrider"
         || (condition == "witch-bolt-link" && payload["continuation_version"] == 1)
+        || (condition == crate::spells::heat_metal::SPELL && payload["continuation_version"] == 1)
         || condition.starts_with("protected-from-energy:")
         || SOURCE_SCOPED_BOOLEAN_CONDITIONS.contains(&condition)
         || present(payload.get("repeat_save_timing"))

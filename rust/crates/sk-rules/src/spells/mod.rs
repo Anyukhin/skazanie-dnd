@@ -12,6 +12,7 @@ pub mod identification;
 pub mod illumination;
 pub mod languages;
 pub(crate) mod revival;
+pub(crate) mod heat_metal;
 pub mod ritual;
 pub mod senses;
 pub mod slots;
