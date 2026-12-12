@@ -248,7 +248,8 @@ pub(super) fn dispel_magic(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
     let uses_2014 = sk_core::game::uses_2014(&state);
     let at_point = sk_geometry::Point::from_value(command.get("to"));
     let slot_level = slot_level_of(&spell, &command);
-    let caught: Vec<Value> = items(sk_core::game::mechanics(&state).get("active_effects")).into_iter().filter(|effect| crate::areas::shape::position_in_effect(&state, Some(at_point), effect, None)).collect();
+    let caught: Vec<Value> = items(sk_core::game::mechanics(&state).get("active_effects")).into_iter()
+        .filter(|effect| !is_true(effect.get("undispellable")) && crate::areas::shape::position_in_effect(&state, Some(at_point), effect, None)).collect();
     if caught.is_empty() {
         return Err(rule("В этой точке нет магического эффекта", "NO_MAGIC_TO_DISPEL"));
     }

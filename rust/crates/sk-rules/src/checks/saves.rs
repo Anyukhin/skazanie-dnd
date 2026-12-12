@@ -363,6 +363,14 @@ pub fn condition_attack_modifiers(state: &Value, attacker_id: &str, target_id: &
     if target_conditions.contains(crate::spells::protection::EVIL_AND_GOOD) && crate::spells::protection::protected_from(state, target_id, attacker_id) {
         result.disadvantage.push("target:protection-from-evil-and-good".into());
     }
+    // У атакующего помеха за невидимую цель и преимущество за то, что
+    // цель не видит его. Если обзор закрыт в обе стороны, они гасят друг друга.
+    if crate::spells::field::obscured_between(state, attacker_id, target_id) {
+        result.disadvantage.push("target:obscured".into());
+    }
+    if crate::spells::field::obscured_between(state, target_id, attacker_id) {
+        result.advantage.push("attacker:unseen".into());
+    }
     let devils_sight = sees_in_magical_darkness(find(state, attacker_id));
     let flag = |effect: Option<&Value>, key: &str| js::truthy(effect.and_then(|effect| effect.get(key)));
     for condition in &attacker_conditions {

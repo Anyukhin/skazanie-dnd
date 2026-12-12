@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { canonicalCombatSpellFor, combatSpellFor } from '../server/combat-spells.mjs'
 import { DiceService } from '../server/dice-service.mjs'
 import { ITEM_CATALOG, materializeCatalogItem } from '../server/item-catalog.mjs'
-import { createTacticalMap, serializeTacticalMap, setDoor } from '../server/tactical-map.mjs'
+import { createTacticalMap, serializeTacticalMap, setCell, setDoor } from '../server/tactical-map.mjs'
 import { applyGameEvent, normalizeCampaignState, replayEvents, resolveCommand } from '../server/rules-engine.mjs'
 
 const root = new URL('../', import.meta.url)
@@ -67,6 +67,15 @@ export function spellRuntimeFixture(id) {
   const command = { command_type: 'CastSpell', command_id: `audit:${id}`, actor_id: 'caster', spell_id: id, server_authoritative: true }
   if (profile.target === 'point') command.to = profile.areaOrigin === 'self' ? { x: 3, y: 2 } : { x: 4, y: 2 }
   if (id === 'cordon-of-arrows') command.to = { x: 3, y: 2 }
+  // Эти профили проверяют саму местность. Обычная пустая клетка стенда
+  // не даёт ни травы для роста, ни гарантированной опоры под каменной стеной.
+  if (['plant-growth', 'wall-of-force', 'wall-of-stone'].includes(id)) {
+    const map = createTacticalMap({ width: 20, height: 8, fill: { passable: true, revealed: true, material: 'stone' } })
+    if (id === 'plant-growth') setCell(map, 4, 2, { material: 'grass' })
+    else command.to = { x: 6, y: 2 }
+    state.scene.map = serializeTacticalMap(map)
+    delete state.scene.cells
+  }
   if (profile.target !== 'point' && profile.target !== 'self' || profile.selectTargetsInArea) {
     const target = profile.target === 'ally' || profile.kind === 'healing' ? 'ally' : 'enemy'
     command.target_id = target; command.target_ids = [target]

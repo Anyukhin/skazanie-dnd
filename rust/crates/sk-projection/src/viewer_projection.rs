@@ -1503,7 +1503,7 @@ fn public_active_effect_for(scene: &Scene<'_>, effect: &Value, cells: &IndexSet<
     let center = public_point(get(source, "center"));
     let center_visible = center.is_some_and(|center| cells.contains(&center.key()));
     let grid_origin = public_point(get(source, "grid_origin"));
-    let covered: Vec<Value> = cells
+    let mut covered: Vec<Value> = cells
         .iter()
         .filter_map(|key| {
             let mut parts = key.split(',').map(js::parse_number);
@@ -1514,6 +1514,13 @@ fn public_active_effect_for(scene: &Scene<'_>, effect: &Value, cells: &IndexSet<
         .collect();
     let source_actor = text_of(get(source, "source_actor"), 120);
     let source_visible = !source_actor.is_empty() && visible.contains(&source_actor);
+    let wall = effect.get("barrier").filter(|barrier| barrier["version"] == 1);
+    if let Some(side) = wall.and_then(|barrier| barrier["side"].as_str()) {
+        covered.retain(|point| {
+            sk_rules::spells::barriers::neighbour(sk_geometry::Point::from_value(Some(point)), side)
+                .is_some_and(|other| cells.contains(&format!("{},{}", other.x as i64, other.y as i64)))
+        });
+    }
     if !center_visible && covered.is_empty() && !(js::is_true(get(source, "follows_source")) && source_visible) {
         return None;
     }
@@ -1534,11 +1541,25 @@ fn public_active_effect_for(scene: &Scene<'_>, effect: &Value, cells: &IndexSet<
             out.insert("grid_origin".into(), grid.to_value());
         }
     }
-    if !covered.is_empty() {
+    if let Some(barrier) = wall.filter(|_| !covered.is_empty() && (center_visible || source_visible)) {
+        if matches!(barrier["kind"].as_str(), Some("force" | "stone")) && matches!(barrier["side"].as_str(), Some("west" | "east" | "north" | "south")) {
+            out.insert("barrier".into(), json!({"version": 1, "kind": barrier["kind"], "side": barrier["side"]}));
+        }
+    }
+    if !covered.is_empty() || wall.is_some() {
         out.insert("cells".into(), Value::Array(covered));
     }
     if js::is_true(get(source, "difficult_terrain")) {
         out.insert("difficult_terrain".into(), Value::Bool(true));
+        let multiplier = integer(get(source, "movement_cost_multiplier"), 2).clamp(2, 4);
+        if multiplier > 2 {
+            out.insert("movement_cost_multiplier".into(), Value::from(multiplier));
+        }
+    }
+    // У неизвестной завесы видны только открытые клетки и сам факт
+    // перекрытого обзора. Источник, тип магии и центр остаются скрыты.
+    if let Some(kind @ ("heavy" | "magical-darkness")) = get(source, "obscurement").and_then(Value::as_str) {
+        out.insert("obscurement".into(), Value::from(if center_visible || source_visible { kind } else { "heavy" }));
     }
     if js::is_true(get(source, "concentration")) {
         out.insert("concentration".into(), Value::Bool(true));

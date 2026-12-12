@@ -2,6 +2,7 @@
 //! (`rules-engine.mjs`). Задача Р5. Ритуал (`ritual`) — уже на Rust (Р13).
 
 pub(crate) mod ammunition;
+pub mod barriers;
 pub mod components;
 pub(crate) mod compulsion;
 pub mod enervation;
@@ -13,6 +14,7 @@ pub mod illumination;
 pub mod languages;
 pub(crate) mod revival;
 pub(crate) mod heat_metal;
+pub mod field;
 pub mod ritual;
 pub mod senses;
 pub mod slots;

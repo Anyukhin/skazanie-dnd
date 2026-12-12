@@ -123,6 +123,21 @@ pub(super) fn teleport(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
     let spell_id = cast.spell_id();
     let to = sk_geometry::Point::from_value(command.get("to"));
     let from = crate::tactical_geometry::actor_point(&state, &actor_id);
+    let phb_teleport = sk_core::game::uses_2014(&state) && matches!(spell_id.as_str(), "misty-step" | "dimension-door");
+    if phb_teleport && spell_id == "dimension-door" && !crate::geometry::footprint::actor_footprint_fits(&state, &actor_id, to, Default::default()) {
+        // Слот и действие уже израсходованы. В журнал не попадает ни
+        // идентификатор занятой цели, ни вид скрытого препятствия.
+        let roll = r.spell_roll(json!("4d6"), "spell_damage:dimension-door")?;
+        r.rolls.push(roll.clone());
+        r.push_die(roll.clone());
+        let damage = r.resolve_damage_payload(&state, &actor_id, roll["total"].clone(), &json!("force"), None, None)?;
+        r.push_ruled(&[rule_ids::DAMAGE], "DamageApplied", payload_with(&damage, json!({"spell_id": spell_id, "trigger": "teleport-collision"})), json!([actor_id]));
+        if hp_after_zero(&damage) {
+            let before = fold_but_last(&state, &r.events)?;
+            r.push_zero_hp(&before, &actor_id, &damage, false);
+        }
+        return Ok(());
+    }
     let combat = sk_core::game::combat(&state);
     let spent = super::common::nn(at(at(combat.get("action_economy"), &actor_id), "movement_spent")).cloned().unwrap_or(json!(0));
     let movement = crate::geometry::movement::movement_for_actor(&state, &actor_id);
@@ -134,8 +149,27 @@ pub(super) fn teleport(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
     payload.insert("movement_spent".into(), spent);
     put(&mut payload, "movement_remaining", movement.get("movement_remaining"));
     payload.insert("teleport".into(), Value::Bool(true));
+    if phb_teleport {
+        payload.insert("spend_movement".into(), Value::Bool(false));
+        payload.insert("movement_cost".into(), json!(0));
+        payload.insert("spell_id".into(), json!(spell_id));
+    }
     r.push_ruled(&[rule_ids::TURNS], "ActorMoved", Value::Object(payload), json!([actor_id]));
     let Some(origin) = from else { return Ok(()) };
+    if phb_teleport {
+        let landed = r.project_events()?;
+        if !sk_core::game::is_enemy_actor(&landed, &actor_id) {
+            if let Some(map) = crate::tactical_geometry::scene_tactical_map(&landed) {
+                let cells = crate::spells::field::scouted_cells(&landed, &actor_id, to, map);
+                if !cells.is_empty() {
+                    r.push_ruled(&[rule_ids::TURNS], "AreaRevealed", json!({"cells": cells}), json!([]));
+                }
+            }
+        }
+        let entry = r.area_entry_consequences(&landed, &actor_id, Some(&point_json(origin)), Some(&point_json(to)), Some("teleport-entry"))?;
+        r.events.extend(entry);
+        r.burning_forced_entry(&actor_id, &[to])?;
+    }
     if !js::truthy(field(&spell, "damage")) || !js::truthy(field(&spell, "saveAbility")) {
         return Ok(());
     }

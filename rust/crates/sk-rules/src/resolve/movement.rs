@@ -29,7 +29,7 @@ use crate::pause::{pending_execution_for, rule, Fault, Interrupt, Flow};
 use crate::reactions::{opportunity_attackers, opportunity_blocking_conditions};
 use crate::resolve::world_time::TimeAdvanceOptions;
 use crate::speed::{effective_speed_feet, movement_bonus_feet};
-use crate::tactical_geometry::{cells_visible_from, point_json, points_json, scene_tactical_map, shortest_tactical_path, tactical_cell_map, PathOptions, MOVEMENT_SIGHT_CELLS};
+use crate::tactical_geometry::{point_json, points_json, scene_tactical_map, shortest_tactical_path, tactical_cell_map, PathOptions};
 
 fn living(actor: Option<&Value>) -> bool {
     actor.is_some_and(sk_core::game::is_living_actor)
@@ -359,6 +359,7 @@ pub fn move_actor(r: &mut Resolve<'_>) -> Flow {
     }
 
     let entries = intermediate_entries(&state, &actor_id, from, route.points(), mode.as_deref())?;
+    let crossing_cost = crate::geometry::movement::water_crossing_cost(&state, &actor_id, route.points(), &entries)?;
     let path_values: Vec<Value> = route.points().iter().copied().map(point_json).collect();
     let first = entries.first().copied().unwrap_or(path_values.len());
     let check_opportunities = combat_active && from.is_some() && !is_enemy;
@@ -366,6 +367,14 @@ pub fn move_actor(r: &mut Resolve<'_>) -> Flow {
         let after = resolve_opportunities(r, state.clone(), &actor_id, from_json.as_ref(), &path_values[..first])?;
         if !living(sk_core::game::find_actor(&after, &actor_id)) {
             return Ok(());
+        }
+        if let Some(cost) = crossing_cost {
+            // Удар за выход из досягаемости совершается до шага. Если после
+            // него перейти уже нельзя, сохраняем исход удара без ActorMoved.
+            let movement = crate::geometry::movement::movement_for_actor(&after, &actor_id);
+            if crate::geometry::movement::water_walk_until(&after, &actor_id).is_none() || js::number(movement.get("movement_remaining")) < cost {
+                return Ok(());
+            }
         }
     }
     let aggressive_bonus = if command.get("monster_ability").and_then(Value::as_str) == Some("aggressive") && r.context.truthy("isNpcScheduler") && monster_trait_for(actor, "aggressive").is_some_and(|value| js::truthy(Some(value))) {
@@ -492,11 +501,7 @@ pub fn move_actor(r: &mut Resolve<'_>) -> Flow {
             r.projector = crate::replay::CommandProjector::new(&r.state);
         }
         if let Some(map) = scouted_map {
-            let scouted: Vec<Value> = cells_visible_from(&map, to, MOVEMENT_SIGHT_CELLS, None)
-                .into_iter()
-                .filter(|cell| !sk_tactical::tactical_map::cell_at(&map, cell.x, cell.y).is_some_and(|tactical| tactical.revealed))
-                .map(|cell| cell.to_value())
-                .collect();
+            let scouted = crate::spells::field::scouted_cells(&r.state, &actor_id, to, map);
             if !scouted.is_empty() {
                 r.events.push(event_from(&command, "AreaRevealed", Some(json!({ "cells": scouted })), Some(&json!([]))));
             }
@@ -649,11 +654,12 @@ fn opportunity_reactor(state: &Value, mover: Option<&Value>, from: &Value, route
         let reach = js::safe_int(opportunity.profile.get("range_feet"), 5).max(5) as f64;
         let at_point = json!({ "x": position.x, "y": position.y });
         let before = footprint_distance(Some(candidate), mover, &at_point, from).unwrap_or(0.0);
-        let leaves = match route {
-            Route::None => false,
-            Route::Points(points) => points.iter().any(|step| footprint_distance(Some(candidate), mover, &at_point, &point_json(*step)).unwrap_or(0.0) > reach),
-        };
-        if before <= reach && leaves {
+        if before > reach {
+            continue;
+        }
+        let Some(exit) = route.points().iter().position(|step| footprint_distance(Some(candidate), mover, &at_point, &point_json(*step)).unwrap_or(0.0) > reach) else { continue };
+        let last = if exit == 0 { Point::from_value(Some(from)) } else { route.points()[exit - 1] };
+        if crate::spells::field::sees_departure(state, &id, &mover.map(sk_core::game::actor_id).unwrap_or_default(), last) {
             eligible.push(id);
         }
     }

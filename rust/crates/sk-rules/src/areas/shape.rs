@@ -19,7 +19,7 @@ use serde_json::{Map, Value};
 use sk_core::{game, js};
 use sk_geometry::actor_footprint::footprint_distance_feet;
 use sk_geometry::circular_area_geometry::{
-    circular_area_cells, circular_area_line_of_effect, circular_cell_covered, grid_origin_for_target_cell, CircularAreaOptions, LineOfEffectOptions, CIRCULAR_AREA_GEOMETRY_VERSION,
+    circular_area_cells, circular_area_line_of_effect, circular_cell_covered, circular_spread_cells, grid_origin_for_target_cell, CircularAreaOptions, LineOfEffectOptions, CIRCULAR_AREA_GEOMETRY_VERSION,
 };
 use sk_geometry::{GridCell, Point};
 
@@ -231,11 +231,12 @@ fn circular_line_of_effect_for(scene: &Scene<'_>, origin: Point, target: Point, 
     let map = scene.map();
     let is_open = |cell: GridCell| is_transparent_cell(scene.cell(grid_point(cell)));
     let is_blocked = |from: GridCell, to: GridCell| sight_edge_blocked(map, grid_point(from), grid_point(to));
-    circular_area_line_of_effect(
-        origin,
-        target,
-        &LineOfEffectOptions { radius_feet, spreads_around_corners: around_corners, is_open_cell: Some(&is_open), is_blocked_edge: Some(&is_blocked) },
-    )
+    let options = LineOfEffectOptions { radius_feet, spreads_around_corners: around_corners, is_open_cell: Some(&is_open), is_blocked_edge: Some(&is_blocked) };
+    if around_corners && is_safe(target.x) && is_safe(target.y) && target.x.abs().max(target.y.abs()) <= 1_000_000.0 {
+        return scene.spreads.borrow_mut().entry((key_of(origin), radius_feet.to_bits()))
+            .or_insert_with(|| circular_spread_cells(origin, &options)).contains(&GridCell::new(target.x as i64, target.y as i64));
+    }
+    circular_area_line_of_effect(origin, target, &options)
 }
 
 /// `areaLineOfEffectClear(state, origin, target, spell)`: есть ли линия

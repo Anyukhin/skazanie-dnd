@@ -106,6 +106,15 @@ fn strict_number(value: Option<&Value>, expected: f64) -> bool {
     value.and_then(Value::as_f64) == Some(expected)
 }
 
+/// «Прыжок» увеличивает дальность самого прыжка, но не скорость существа.
+pub(crate) fn jump_multiplier(state: &Value, id: &str) -> f64 {
+    if game::uses_2014(state) && game::conditions(state, id).iter().any(|condition| game::condition_id(condition) == "jump") {
+        3.0
+    } else {
+        1.0
+    }
+}
+
 /// `longJumpMovementFor(state, actorId, destination, { runningStart, minimumDistanceFeet })`:
 /// серверная проверка одной горизонтальной траектории прыжка в длину.
 pub fn long_jump_movement_for(state: &Value, actor_id: &str, destination: Option<&Value>, running_start: bool, minimum_distance_feet: f64) -> Result<LongJump, RuleError> {
@@ -162,7 +171,7 @@ pub fn long_jump_movement_for(state: &Value, actor_id: &str, destination: Option
         return Err(rule("JUMP_RUNNING_START_REQUIRED", "Для прыжка с разбега сначала нужно потратить 10 фт на разбег"));
     }
     let strength = js::safe_int(js::path(actor, &["abilities", "str"]), 10).max(1) as f64;
-    let maximum_jump_feet = if running_start { strength } else { (strength / 2.0).floor() };
+    let maximum_jump_feet = (strength * jump_multiplier(state, actor_id) * if running_start { 1.0 } else { 0.5 }).floor();
     let speed = effective_speed_feet(state, actor, actor_id);
     let budget = (speed + movement_bonus_feet(state, actor_id, speed)) as f64 - movement_spent;
     let dx = to.x - from.x;
@@ -322,6 +331,37 @@ fn condition_deadline(condition: &Value) -> Option<f64> {
         Some(seconds) => seconds.as_f64(),
         None => condition.get("expires_at_minutes").filter(|value| !value.is_null()).map(|minutes| js::number(Some(minutes)) * 60.0),
     }
+}
+
+/// До какого момента герой может пересечь воду по поверхности.
+pub(crate) fn water_walk_until(state: &Value, id: &str) -> Option<f64> {
+    if !game::uses_2014(state) {
+        return None;
+    }
+    game::conditions(state, id).iter()
+        .filter(|condition| game::condition_id(condition) == "water-walk")
+        .filter_map(condition_deadline)
+        .filter(|&deadline| deadline > world_time_seconds(state))
+        .max_by(f64::total_cmp)
+}
+
+/// Плавание пока недоступно. Разрешаем пересечь открытую воду за один
+/// непрерывный отрезок до суши. Если вход в область способен прервать путь
+/// до выхода на берег, игрок должен сначала пройти этот участок отдельно.
+pub(crate) fn water_crossing_cost(state: &Value, id: &str, path: &[Point], entries: &[usize]) -> Result<Option<f64>, RuleError> {
+    let Some(until) = water_walk_until(state, id) else { return Ok(None) };
+    let scene = Scene::new(state);
+    let last_water = path.iter().rposition(|&point| actor_footprint_cells_at(state, id, Some(point)).iter()
+        .any(|&cell| scene.cell(cell).is_some_and(|tile| tile["type"] == "water")));
+    let Some(last_water) = last_water else { return Ok(None) };
+    if last_water + 1 >= path.len() || entries.iter().any(|&entry| entry <= last_water + 1) {
+        return Err(rule("Для перехода по воде нужен непрерывный путь до свободного берега без входа в опасную область", "WATER_CROSSING_UNSAFE"));
+    }
+    let cost = super::terrain::movement_cost_of_path(state, id, &path[..=last_water + 1], None);
+    if !game::combat_active(state) && world_time_seconds(state) + exploration_movement_duration_seconds(state, id, cost)? > until {
+        return Err(rule("Заклинание закончится до выхода на берег", "WATER_WALK_EXPIRES"));
+    }
+    Ok(Some(cost))
 }
 
 /// `explorationMovementDurationSeconds(state, id, costFeet)`: время пути вне

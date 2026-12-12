@@ -147,6 +147,7 @@ pub struct MovementStepCost<'a> {
     pub ignores_terrain: bool,
     pub web_walker: bool,
     pub crawling: bool,
+    water_walk: bool,
 }
 
 /// `movementStepCostFor(state, actorId, { tacticalMap })`: `tactical_map`
@@ -163,6 +164,7 @@ pub fn movement_step_cost_for<'a>(state: &'a Value, actor_id: &str, tactical_map
         ignores_terrain: ignores_difficult_terrain(state, actor_id),
         web_walker: monster_trait_for(mover, "web-walker").is_some_and(|value| js::truthy(Some(value))),
         crawling: condition_ids_for(state, actor_id).contains("prone"),
+        water_walk: super::movement::water_walk_until(state, actor_id).is_some(),
     }
 }
 
@@ -184,6 +186,13 @@ impl<'a> MovementStepCost<'a> {
     }
 
     fn kinds_at(&self, step: Point, path_map: Option<&TacticalMap>) -> TerrainKinds {
+        if self.water_walk {
+            let mut kinds = difficult_terrain_kinds_at(&self.scene, step, None, Some(&self.lookup), self.large_mover());
+            kinds.other |= inspected_points(step, self.large_mover()).into_iter().any(|point| {
+                path_map.and_then(|map| map_cell_at(map, point.x, point.y)).is_some_and(|cell| cell.surface != "water" && cell.move_cost > 1)
+            });
+            return kinds;
+        }
         difficult_terrain_kinds_at(&self.scene, step, path_map, Some(&self.lookup), self.large_mover())
     }
 

@@ -141,11 +141,11 @@ import {
   spellVisualProfile,
   systemPrefersReducedMotion,
 } from './spell-effects'
-import { cellAt, doorsReachableFrom, sceneTacticalMap } from './tactical-map-client'
+import { cellAt, doorsReachableFrom, sceneTacticalMap, spellBarrierMap } from './tactical-map-client'
 import { publicShapeModelKey, summonModelKey } from './astohan-actor-figures'
 import { combatActionTargetGuard } from './tactical-command-guard.mjs'
 import { sceneMapContentSignature } from './scene-map-cache'
-import { circularGridPointLineOfEffect, createSpellTargetRenderer, maskSpellAreaCells, selfLineObstacles, spellPreviewActors } from './spell-targeting'
+import { circularGridPointLineOfEffect, createSpellTargetRenderer, maskSpellAreaCells, selfLineObstacles, spellPointSight, spellPreviewActors, spellRadiusAtLevel } from './spell-targeting'
 import type { CombatAudio } from './combat-audio'
 import { sceneActionAudioCues, sceneAudioSnapshot, type SceneAudioSnapshot } from './action-audio'
 import { defaultWeaponSelectionId, nextWeaponSelection, shortEnemyLabel, type WeaponChoiceMemory } from './combat-readability'
@@ -770,6 +770,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
   const boardMap = useMemo(() => sceneTacticalMap(state.scene), [
     boardMapContent, state.scene.location_id, state.scene.location, state.scene.title,
   ])
+  const targetingMap = useMemo(() => spellBarrierMap(boardMap, state.mechanics?.active_effects), [boardMap, state.mechanics?.active_effects])
   // Этаж входит в сброс наравне с локацией: лестница, у которой стоял герой,
   // на новом этаже не существует, а идентификаторы предметов у карт свои.
   useEffect(() => setSelectedSceneObjectId(null), [boardMap?.locationId, boardMap?.levelIndex])
@@ -1267,7 +1268,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
   const attackRangeFeet = Math.max(CELL_FEET, Number(selectedWeaponCombat?.longRange ?? selectedWeaponCombat?.normalRange) || baseRangeFeet)
   const normalRangeFeet = Math.max(CELL_FEET, Number(selectedWeaponCombat?.normalRange ?? genericProfile?.attack_profile?.normal_range_feet) || attackRangeFeet)
   const areaRadiusFeet = selectedItem?.combat?.kind === 'thrown-area' ? Number(selectedItem.combat.radius) || 5 : 0
-  const spellAreaRadiusFeet = combatMode === 'magic' && (selectedSpell?.target === 'point' || selfAreaSpell) ? Math.max(0, Number(selectedSpell.radius) || 0) : 0
+  const spellAreaRadiusFeet = combatMode === 'magic' && selectedSpell && (selectedSpell.target === 'point' || selfAreaSpell) ? spellRadiusAtLevel(selectedSpell, selectedSpellCastLevel) : 0
   const equippedWeapon = activeHero?.inventory.find((item) => item.type === 'weapon' && item.equipped)
   const needsWeaponChange = Boolean(selectedItem?.type === 'weapon' && !selectedItem.equipped && equippedWeapon && equippedWeapon.id !== selectedItem.id)
   const economy = combat.action_economy?.[turnActorId]
@@ -2216,18 +2217,18 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
         isWalkable: (point) => previewWalkableKeys.has(boardPositionKey(point.x, point.y)),
         // Линия «от себя» обрывается на тех же преградах, что серверный
         // `self_line_cells`, и на тумане — предпросмотр не раскрывает карту.
-        ...(selfLine && boardMap ? selfLineObstacles(boardMap, true) : {}),
+        ...(selfLine && targetingMap ? selfLineObstacles(targetingMap, true) : {}),
       }, active, boardMap)
     // Отдельная проверка линии действия до каждой клетки срезала бы боковые
     // клетки полосы, которые сервер задевает.
-    if (!boardMap || selfLine) return new Set(geometryCells.map((point) => boardPositionKey(point.x, point.y)))
+    if (!targetingMap || selfLine) return new Set(geometryCells.map((point) => boardPositionKey(point.x, point.y)))
     const profile = selectedSpell
       ? spellVisualProfile(selectedSpell.id, selectedSpell)
       : null
     const origins = selectedSpell?.areaOrigin === 'self' || selectedSpell?.target === 'self'
       ? actorFootprintCells(active)
       : [previewBlastCenter]
-    return maskSpellAreaCells(boardMap, geometryCells, {
+    return maskSpellAreaCells(targetingMap, geometryCells, {
       origins,
       spreadsAroundCorners: profile?.spreadsAroundCorners === true,
       radiusFeet: previewBlastSizeFeet,
@@ -2239,17 +2240,23 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
   }, [
     active?.id, active?.x, active?.y, active?.footprint?.version, active?.footprint?.size, boardMap,
     columns, previewBlastCenter?.x, previewBlastCenter?.y, previewBlastShape, previewBlastSizeFeet,
-    rows, previewBlastGeometryVersion, previewBlastGridOrigin?.x, previewBlastGridOrigin?.y,
+    rows, previewBlastGeometryVersion, previewBlastGridOrigin?.x, previewBlastGridOrigin?.y, targetingMap,
     selectedSpell?.areaOrigin, selectedSpell?.areaSideFeet, state.scene.cells,
   ])
 
   const pointSpellUsesCircularGeometry = selectedSpell?.areaGeometryVersion === CIRCULAR_AREA_GEOMETRY_VERSION
     && (previewBlastShape === 'sphere' || previewBlastShape === 'cylinder')
+  const dimensionDoor = state.ruleset_id === 'dnd_5e_2014' && selectedSpell?.id === 'dimension-door'
+  const needsPointSight = state.ruleset_id === 'dnd_5e_2014' && selectedSpell?.requiresSight === true
+  const seesPoint = useMemo(() => spellPointSight(state, boardMap, active ?? null), [state, boardMap, active])
   const clearPointSpellLineOfEffect = (point: { x: number; y: number }) => {
     if (!active) return false
-    if (pointSpellUsesCircularGeometry && boardMap) {
+    if (dimensionDoor) return true
+    if (needsPointSight && !seesPoint(point)) return false
+    if (needsPointSight && selectedSpell?.id === 'misty-step' && boardMap) return true
+    if (pointSpellUsesCircularGeometry && targetingMap) {
       const origin = gridOriginForTargetCell(point)
-      return actorFootprintCells(active).some((casterCell) => circularGridPointLineOfEffect(boardMap, origin, casterCell, {
+      return actorFootprintCells(active).some((casterCell) => circularGridPointLineOfEffect(targetingMap, origin, casterCell, {
         radiusFeet: 600,
         spreadsAroundCorners: false,
       }))
@@ -2262,6 +2269,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
     if (!cell?.revealed || (cell.type !== 'floor' && cell.type !== 'door')) return 'Недоступная точка'
     if (selectedSpell?.areaOrigin === 'self' && ['cone', 'cube', 'line'].includes(previewBlastShape) && actorDistanceFeet(active, point) === 0) return 'Укажите направление'
     if (actorDistanceFeet(active, point) > selectedSpellRange) return 'Вне дальности'
+    if (needsPointSight && !seesPoint(point)) return 'Заклинателю не видно выбранную точку'
     if (!clearPointSpellLineOfEffect(point)) return pointSpellUsesCircularGeometry
       ? 'Недоступная траектория области'
       : actorTrajectoryBlockReason(state, active, point)
@@ -2674,9 +2682,9 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
     })())
     const occupied = Boolean(actorAtCell || player || enemy || summon || sceneNpc)
     const commandRangeVisible = Boolean(selected && targetRangeFeet > 0 && (enemyAiming || spellEconomyReady))
-    const cellInCommandRange = Boolean(commandRangeVisible && active && cell.revealed && (cell.type === 'floor' || cell.type === 'door') && actorDistanceFeet(active, cell) <= targetRangeFeet && (targetRangeFeet <= CELL_FEET || hasClearBoardTrajectory(state, active, cell)))
+    const cellInCommandRange = Boolean(commandRangeVisible && active && cell.revealed && (cell.type === 'floor' || cell.type === 'door') && actorDistanceFeet(active, cell) <= targetRangeFeet && (pointSpellSelected ? clearPointSpellLineOfEffect(cell) : targetRangeFeet <= CELL_FEET || hasClearBoardTrajectory(state, active, cell)))
     const moveUnavailable = Boolean(selected && movementAvailable && active && cell.revealed && (cell.type === 'floor' || cell.type === 'door') && !occupied && !canMoveHere && moveReason)
-    const canPointSpellHere = Boolean(selected && combatMode === 'magic' && selectedSpell?.target === 'point' && spellEconomyReady && (!selectTargetsInAreaSpell || !areaSpellPoint) && active && actorDistanceFeet(active, cell) <= selectedSpellRange && clearPointSpellLineOfEffect(cell) && cell.revealed && (cell.type === 'floor' || cell.type === 'door') && (!['summon', 'teleport'].includes(selectedSpellKind ?? '') || !occupied))
+    const canPointSpellHere = Boolean(selected && combatMode === 'magic' && selectedSpell?.target === 'point' && spellEconomyReady && (!selectTargetsInAreaSpell || !areaSpellPoint) && active && cell.revealed && (cell.type === 'floor' || cell.type === 'door') && actorDistanceFeet(active, cell) <= selectedSpellRange && clearPointSpellLineOfEffect(cell) && (!['summon', 'teleport'].includes(selectedSpellKind ?? '') || !occupied))
     const canSummonHere = Boolean(canPointSpellHere && selectedSpellKind === 'summon')
     const canAimHere = canThrowHere || canPointSpellHere
     const canPreviewSpellHere = Boolean(spellAreaPreviewSelected && cell.revealed && (cell.type === 'floor' || cell.type === 'door'))

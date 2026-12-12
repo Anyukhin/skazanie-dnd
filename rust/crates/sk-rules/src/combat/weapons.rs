@@ -675,7 +675,8 @@ pub fn swing_details_for(state: &Value, actor_id: &str, prop_id: Option<&Value>,
     if reach_distance > js::number(profile.get("reach_feet")) {
         return Err(rule("До люстры нужно подойти вплотную", "SWING_PROP_OUT_OF_REACH"));
     }
-    let high_jump = (3 + ability_modifier(at_path(Some(actor), &["abilities", "str"]))) as f64 * if running_start { 1.0 } else { 0.5 };
+    let high_jump = (3 + ability_modifier(at_path(Some(actor), &["abilities", "str"]))) as f64
+        * crate::geometry::movement::jump_multiplier(state, actor_id) * if running_start { 1.0 } else { 0.5 };
     let reach_height = 1.5 * creature_height_feet(Some(actor)) + high_jump;
     if reach_height < js::number(profile.get("height_feet")) {
         return Err(rule(format!("До опоры не достать: нужен рост и прыжок до {} фт", js::string(profile.get("height_feet"))), "SWING_HEIGHT_UNREACHABLE"));

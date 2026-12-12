@@ -349,20 +349,20 @@ function directGridRayClear(origin, target, radius, isOpenCell, isBlockedEdge) {
  * ровно у начала не открыло путь во вторую комнату.
  *
  * @param {GridCell} origin
- * @param {GridCell} target
+ * @param {GridCell | null} target
  * @param {number} radius
  * @param {(cell: GridCell) => boolean} isOpenCell
  * @param {(from: GridCell, to: GridCell) => boolean} isBlockedEdge
- * @returns {boolean}
+ * @returns {Set<string>}
  */
-function cornerFloodReaches(origin, target, radius, isOpenCell, isBlockedEdge) {
-  if (!circularCellCovered({ x: target.x - origin.x, y: target.y - origin.y }, radius)) return false
+function cornerFlood(origin, target, radius, isOpenCell, isBlockedEdge) {
+  if (target && !circularCellCovered({ x: target.x - origin.x, y: target.y - origin.y }, radius)) return new Set()
   const seeds = accessibleOriginSeeds(origin, radius, isOpenCell, isBlockedEdge)
   const queue = [...seeds]
   const visited = new Set(seeds.map(cellKey))
   for (let queueIndex = 0; queueIndex < queue.length; queueIndex += 1) {
     const current = queue[queueIndex]
-    if (current.x === target.x && current.y === target.y) return true
+    if (target && current.x === target.x && current.y === target.y) break
     for (const [dx, dy] of CARDINAL_OFFSETS) {
       const next = offsetCell(current, dx, dy)
       const nextKey = cellKey(next)
@@ -374,7 +374,7 @@ function cornerFloodReaches(origin, target, radius, isOpenCell, isBlockedEdge) {
       queue.push(next)
     }
   }
-  return false
+  return visited
 }
 
 /**
@@ -397,6 +397,28 @@ export function circularAreaLineOfEffect(origin, targetCell, options = {}) {
   const radius = radiusCells(radiusFeet / 5)
   if (!(radius > 0)) return false
 
+  const { isOpenCell, isBlockedEdge } = lineProbes(options)
+  return options.spreadsAroundCorners === true
+    ? cornerFlood(safeOrigin, safeTarget, radius, isOpenCell, isBlockedEdge).has(cellKey(safeTarget))
+    : directGridRayClear(safeOrigin, safeTarget, radius, isOpenCell, isBlockedEdge)
+}
+
+/**
+ * Все клетки огибающей углы области за один обход для предпросмотра.
+ * @param {GridCell} origin
+ * @param {{radiusFeet: number, isOpenCell?: (cell: GridCell) => boolean, isBlockedEdge?: (from: GridCell, to: GridCell) => boolean}} options
+ * @returns {Set<string>}
+ */
+export function circularSpreadCells(origin, options) {
+  const start = safeGridPoint(origin)
+  const radius = radiusCells(finiteNumber(options?.radiusFeet, 0) / 5)
+  if (!start || !(radius > 0)) return new Set()
+  const { isOpenCell, isBlockedEdge } = lineProbes(options)
+  return cornerFlood(start, null, radius, isOpenCell, isBlockedEdge)
+}
+
+/** @param {{isOpenCell?: (cell: GridCell) => boolean, isBlockedEdge?: (from: GridCell, to: GridCell) => boolean}} options */
+function lineProbes(options) {
   const openCallback = typeof options.isOpenCell === 'function' ? options.isOpenCell : null
   const edgeCallback = typeof options.isBlockedEdge === 'function' ? options.isBlockedEdge : null
   /** @param {GridCell} cell */
@@ -410,9 +432,7 @@ export function circularAreaLineOfEffect(origin, targetCell, options = {}) {
     try { return Boolean(edgeCallback(from, to)) } catch { return true }
   }
 
-  return options.spreadsAroundCorners === true
-    ? cornerFloodReaches(safeOrigin, safeTarget, radius, isOpenCell, isBlockedEdge)
-    : directGridRayClear(safeOrigin, safeTarget, radius, isOpenCell, isBlockedEdge)
+  return { isOpenCell, isBlockedEdge }
 }
 
 /**

@@ -23,14 +23,50 @@ for (const name of modules) {
   const output = readFileSync(join(temporary, 'src', `${name}.js`), 'utf8')
   writeFileSync(join(temporary, 'src', `${name}.mjs`), output.replace(/from '(\.\/[^']+)'/gu, "from '$1.mjs'"))
 }
-const { maskSpellAreaCells, spellPreviewActors, createSpellTargetRenderer, circularGridPointLineOfEffect } = await import(pathToFileURL(join(temporary, 'src/spell-targeting.mjs')))
-const { decodeTacticalMap } = await import(pathToFileURL(join(temporary, 'src/tactical-map-client.mjs')))
+const { maskSpellAreaCells, spellPreviewActors, createSpellTargetRenderer, circularGridPointLineOfEffect, spellPointSight, spellRadiusAtLevel } = await import(pathToFileURL(join(temporary, 'src/spell-targeting.mjs')))
+const { decodeTacticalMap, spellBarrierMap, movementStepBlocked, sightEdgeBlocked } = await import(pathToFileURL(join(temporary, 'src/tactical-map-client.mjs')))
 
 function fixture() {
   const raw = createTacticalMap({ width: 8, height: 8, fill: { passable: true, revealed: true } })
   setCell(raw, 5, 5, { revealed: false })
   return decodeTacticalMap(JSON.parse(JSON.stringify(serializeTacticalMap(raw))))
 }
+
+test('радиус тумана растёт с ячейкой, а завеса закрывает точку и на пути к ней', () => {
+  const cloud = { level: 1, radius: 20, upcastRadiusPerLevel: 20 }
+  assert.equal(spellRadiusAtLevel(cloud, 3), 60)
+  assert.equal(spellRadiusAtLevel(cloud, 1000), 180)
+  assert.equal(spellRadiusAtLevel({ level: 2, radius: 20 }, 6), 20)
+  const map = fixture()
+  const hero = { id: 'hero', x: 1, y: 1, characterClass: 'warlock', selectedFeatureIds: ['devils-sight'] }
+  const veil = { id: 'fog', cells: [{ x: 2, y: 1 }], obscurement: 'heavy' }
+  const state = { players: [hero], mechanics: { active_effects: [veil] } }
+  const sees = () => spellPointSight(state, map, hero)
+  assert.equal(sees()({ x: 3, y: 1 }), false)
+  assert.equal(sees()({ x: 1, y: 3 }), true)
+  assert.equal(sees()({ x: 5, y: 5 }), false)
+  veil.obscurement = 'magical-darkness'
+  assert.equal(sees()({ x: 3, y: 1 }), true)
+  hero.selectedFeatureIds = []
+  assert.equal(sees()({ x: 3, y: 1 }), false)
+  state.mechanics.conditions = { hero: [{ id: 'blinded' }] }
+  assert.equal(sees()({ x: 1, y: 3 }), false)
+})
+
+test('грани стены отрезают движение и физическую траекторию, сила пропускает взгляд, скрытая грань не выдаётся', () => {
+  const map = fixture()
+  const hero = { id: 'hero', x: 1, y: 1 }
+  const area = { cells: [{ x: 2, y: 1 }, { x: 5, y: 5 }], barrier: { version: 1, kind: 'force', side: 'west' } }
+  const state = { players: [hero], mechanics: { active_effects: [area] } }
+  const effective = spellBarrierMap(map, [area])
+  assert.equal(movementStepBlocked(effective, 1, 1, 2, 1), true)
+  assert.equal(sightEdgeBlocked(effective, hero, { x: 2, y: 1 }), true)
+  assert.equal(movementStepBlocked(effective, 4, 5, 5, 5), false)
+  assert.equal(movementStepBlocked(map, 1, 1, 2, 1), false)
+  assert.equal(spellPointSight(state, map, hero)({ x: 3, y: 1 }), true)
+  area.barrier.kind = 'stone'
+  assert.equal(spellPointSight(state, map, hero)({ x: 3, y: 1 }), false)
+})
 
 test('клиентский луч новой области проверяет стену от пересечения до заклинателя', () => {
   const raw = createTacticalMap({ width: 7, height: 7, fill: { passable: true, revealed: true } })

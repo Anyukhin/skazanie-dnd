@@ -202,15 +202,6 @@ impl Resolve<'_> {
         self.roll_saving_throw(state, Some(&Value::String(target_id.into())), &options)
     }
 
-    /// `areaEntryConsequences(events.reduce(applyGameEvent, state), command, id,
-    /// from, to, { …, trigger: 'forced-entry' })`.
-    pub(super) fn forced_entry(&mut self, moved_id: &str, from: &Value, to: &Value) -> Flow {
-        let state = fold(&self.state, &self.events)?;
-        let consequences = self.area_entry_consequences(&state, moved_id, Some(from), Some(to), Some("forced-entry"))?;
-        self.events.extend(consequences);
-        Ok(())
-    }
-
     /// Принудительное перемещение заклинанием: `ActorMoved` и вход в области.
     /// `extra` — поля события после `forced_movement` (`pushed`/`pulled`,
     /// `spell_id`, …), `movement_remaining` считается по `speed_state`.
@@ -230,7 +221,9 @@ impl Resolve<'_> {
             extend(&mut payload, tail);
         }
         self.push_ruled(&[rule_ids::CONDITIONS], "ActorMoved", Value::Object(payload), json!([moved_id]));
-        self.forced_entry(moved_id, &point_value(from), &point_json(last))?;
+        let state = fold(&self.state, &self.events)?;
+        let consequences = self.forced_area_consequences(&state, moved_id, from, path)?;
+        self.events.extend(consequences);
         self.burning_forced_entry(moved_id, path)
     }
 }
@@ -643,7 +636,7 @@ fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
             payload.insert("area_origin".into(), origin.clone());
         }
         if nn(field(&spell, "radius")).is_some() {
-            payload.insert("radius_feet".into(), Value::from(js::safe_int(field(&spell, "radius"), 0).max(0)));
+            payload.insert("radius_feet".into(), Value::from(crate::spells::field::radius_feet(&spell, &command, 0)));
         }
         if nn(field(&spell, "areaSideFeet")).is_some() {
             payload.insert("area_side_feet".into(), Value::from(js::safe_int(field(&spell, "areaSideFeet"), 0).max(0)));
@@ -926,7 +919,7 @@ fn spell_area_created(r: &mut Resolve<'_>, state: &Value, cast: &Cast, center: &
     }
     effect.insert("center".into(), json!({ "x": js::num(js::number(center.get("x"))), "y": js::num(js::number(center.get("y"))) }));
     extend(&mut effect, crate::areas::shape::circular_area_metadata(spell, Some(center)));
-    effect.insert("radius_feet".into(), Value::from(js::safe_int(field(spell, "radius"), 5).max(0)));
+    effect.insert("radius_feet".into(), Value::from(crate::spells::field::radius_feet(spell, command, 5)));
     effect.insert("area_shape".into(), nn(field(spell, "areaShape")).cloned().unwrap_or_else(|| json!("sphere")));
     if nn(field(spell, "areaSideFeet")).is_some() {
         effect.insert("area_side_feet".into(), Value::from(js::safe_int(field(spell, "areaSideFeet"), 0).max(0)));
@@ -939,6 +932,19 @@ fn spell_area_created(r: &mut Resolve<'_>, state: &Value, cast: &Cast, center: &
     effect.insert("trigger_on_enter".into(), Value::Bool(is_true(cae_field("triggerOnEnter"))));
     effect.insert("trigger_on_turn_start".into(), Value::Bool(is_true(cae_field("triggerOnTurnStart"))));
     effect.insert("trigger_on_turn_end".into(), Value::Bool(is_true(cae_field("triggerOnTurnEnd"))));
+    if uses_2014 {
+        if let Some(kind @ ("heavy" | "magical-darkness")) = cae_field("obscurement").and_then(Value::as_str) {
+            effect.insert("obscurement".into(), Value::from(kind));
+        }
+        for (key, stored) in [
+            ("damagePerStep", "damage_per_step"), ("entryDuringOwnTurn", "entry_during_own_turn"), ("releaseOnExit", "release_on_exit"),
+            ("dispersesFog", "disperses_fog"), ("dispersedByWind", "dispersed_by_wind"),
+        ] {
+            if is_true(cae_field(key)) {
+                effect.insert(stored.into(), Value::Bool(true));
+            }
+        }
+    }
     effect.insert("save_ability".into(), nn(save_ability).cloned().unwrap_or(Value::Null));
     effect.insert("save_dc".into(), Value::from(cast.spell_save_dc));
     effect.insert("condition".into(), nn(cae_field("condition")).cloned().unwrap_or(Value::Null));
@@ -982,9 +988,19 @@ fn spell_area_created(r: &mut Resolve<'_>, state: &Value, cast: &Cast, center: &
     if is_true(cae_field("openFlame")) {
         effect.insert("open_flame".into(), Value::Bool(true));
     }
-    if field(spell, "areaShape").and_then(Value::as_str) == Some("line") {
+    if let Some(wall) = crate::spells::barriers::layout(state, command, spell)? {
+        effect.insert("cells".into(), crate::areas::shape::cells_json(&wall.cells));
+        effect.insert("barrier".into(), wall.barrier);
+    } else if field(spell, "areaShape").and_then(Value::as_str) == Some("line") {
         let cells = crate::areas::shape::wall_cells(state, command, spell);
         effect.insert("cells".into(), crate::areas::shape::cells_json(&cells));
+    }
+    if uses_2014 && is_true(cae_field("requiresPlants")) {
+        let cells = crate::spells::field::plant_cells(state, command, spell);
+        effect.insert("cells".into(), crate::areas::shape::cells_json(&cells));
+    }
+    if uses_2014 && is_true(cae_field("undispellable")) {
+        effect.insert("undispellable".into(), json!(true));
     }
     if is_true(cae_field("oncePerTurn")) {
         effect.insert("once_per_turn".into(), Value::Bool(true));
@@ -1034,7 +1050,14 @@ fn spell_area_created(r: &mut Resolve<'_>, state: &Value, cast: &Cast, center: &
         };
         crate::areas::lifecycle::stamp(&mut effect, &cae, started_at, cast.metamagic.contains("metamagic-extended"));
     }
-    r.push_ruled(&[rule_ids::CONDITIONS], "SpellAreaCreated", json!({ "effect": Value::Object(effect) }), json!([]));
+    let effect = Value::Object(effect);
+    let wind = if (is_true(cae_field("dispersesFog")) || is_true(cae_field("dispersedByWind"))) && uses_2014 {
+        crate::spells::field::wind_removals(&r.project_events()?, command, &effect)
+    } else {
+        Vec::new()
+    };
+    r.push_ruled(&[rule_ids::CONDITIONS], "SpellAreaCreated", json!({ "effect": effect }), json!([]));
+    r.events.extend(wind);
     if is_true(cae_field("dousesFlames")) {
         let incoming = area_probe(spell, center, 0);
         for burning in items(sk_core::game::mechanics(state).get("active_effects")) {

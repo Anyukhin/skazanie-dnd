@@ -932,7 +932,21 @@
         "saveAbility": "dex",
         "condition": "prone"
       },
-      "description": "Жир покрывает 10-футовый квадрат труднопроходимой местности; при появлении, входе и окончании хода в области требуется спасбросок Ловкости, иначе существо падает ничком."
+      "description": "Жир покрывает 10-футовый квадрат труднопроходимой местности; при появлении, входе и окончании хода в области требуется спасбросок Ловкости, иначе существо падает ничком.",
+      "mechanics2014": {
+        "durationRounds": 10,
+        "conditionDuration": "until-removed",
+        "supportNote": "При появлении скользкого квадрата, входе в него и в конце хода внутри требуется спасбросок Ловкости. Провал валит с ног. Чтобы встать, потратьте половину скорости. Местность труднопроходима минуту.",
+        "createsAreaEffect": {
+          "difficultTerrain": true,
+          "triggerOnEnter": true,
+          "triggerOnTurnEnd": true,
+          "saveAbility": "dex",
+          "condition": "prone",
+          "durationSeconds": 60,
+          "conditionDuration": "until-removed"
+        }
+      }
     },
     "entangle": {
       "kind": "area-save",
@@ -950,7 +964,15 @@
       "createsAreaEffect": {
         "difficultTerrain": true
       },
-      "description": "Растения создают 20-футовый квадрат труднопроходимой местности; находящиеся внутри существа при провале спасброска Силы становятся опутанными до окончания концентрации."
+      "description": "Растения создают 20-футовый квадрат труднопроходимой местности; находящиеся внутри существа при провале спасброска Силы становятся опутанными до окончания концентрации.",
+      "mechanics2014": {
+        "durationRounds": 10,
+        "supportNote": "При сотворении растения опутывают тех, кто провалил спасбросок Силы. Для освобождения потратьте действие на проверку Силы. Квадрат со стороной 20 футов остаётся труднопроходимым до окончания концентрации, до минуты.",
+        "createsAreaEffect": {
+          "difficultTerrain": true,
+          "durationSeconds": 60
+        }
+      }
     },
     "faerie-fire": {
       "kind": "area-save",
@@ -1296,13 +1318,16 @@
           },
           "triggerOnEnter": true,
           "triggerOnTurnStart": true,
-          "oncePerTurn": true,
           "skipAlreadyAffected": true,
           "saveAbility": "dex",
           "condition": "restrained",
-          "conditionDuration": "concentration"
+          "conditionDuration": "concentration",
+          "durationSeconds": 3600,
+          "resolveOnCast": false,
+          "entryDuringOwnTurn": true,
+          "releaseOnExit": true
         },
-        "supportNote": "D&D 2014: паутина заполняет 20-футовый куб труднопроходимой местностью; оказавшиеся в ней при сотворении, впервые за ход вошедшие и начавшие в ней ход спасаются Ловкостью или опутаны. «Высвободиться» — проверка Силы против Сл заклинания, освобождает только себя, паутина остаётся. Огонь сжигает паутину. Сильно заслонённая местность и опоры паутины не моделируются."
+        "supportNote": "В начале своего хода в паутине или при входе в неё в свой ход пройдите спасбросок Ловкости. При провале вы опутаны до выхода или успешной проверки Силы действием. Паутина затрудняет движение. Опоры, слабая заслонённость и выгорание по отдельным клеткам пока не учитываются."
       }
     },
     "hypnotic-pattern": {
@@ -1370,7 +1395,11 @@
       "actionType": "bonus_action",
       "damage": null,
       "conditions": [],
-      "description": "Бонусным действием исчезнуть в серебристой дымке и появиться в свободном видимом пространстве в пределах 30 футов. Перемещение мгновенно и не провоцирует атак по возможности."
+      "description": "Бонусным действием исчезнуть в серебристой дымке и появиться в свободном видимом пространстве в пределах 30 футов. Перемещение мгновенно и не провоцирует атак по возможности.",
+      "mechanics2014": {
+        "requiresSight": true,
+        "supportNote": "Бонусным действием перенеситесь на свободную видимую клетку в пределах 30 футов. Перенос не тратит скорость и не вызывает атак по возможности. Опасная область в точке прибытия может сработать."
+      }
     },
     "blindness-deafness": {
       "kind": "debuff",
@@ -2307,7 +2336,10 @@
       "damage": null,
       "conditions": [],
       "supportNote": "Перенос исполняется. Не исполняются: перенос спутника вместе с собой и 4к6 силового урона обоим, если точка прибытия занята.",
-      "description": "Заклинатель мгновенно переносится в видимую или описанную точку в пределах 500 футов."
+      "description": "Заклинатель мгновенно переносится в видимую или описанную точку в пределах 500 футов.",
+      "mechanics2014": {
+        "supportNote": "Переносит вас на текущей карте на расстояние до 500 футов, в том числе за стену. Если место занято, вы остаётесь на месте, тратите ячейку и получаете 4к6 урона силовым полем. Перенос спутника пока недоступен."
+      }
     },
     "steel-wind-strike": {
       "kind": "damage",
@@ -2875,7 +2907,25 @@
         "failedActionName": "Тошнота"
       },
       "supportNote": "Сервер проверяет существ, полностью находящихся в облаке, в начале их хода; провал спасброска Телосложения тратит обычное действие на рвоту до следующего хода, сохраняя движение, бонусное действие и реакцию. Недееспособность не накладывается: это не состояние, а расход обычного действия. Иммунитет к яду и явный признак отсутствия дыхания дают автоматический успех. Рассеивание сильным ветром не моделируется.",
-      "description": "Облако ядовитого газа радиусом 20 футов. Полностью находящееся внутри существо в начале своего хода совершает спасбросок Телосложения; при провале оно тратит обычное действие на рвоту."
+      "description": "Облако ядовитого газа радиусом 20 футов. Полностью находящееся внутри существо в начале своего хода совершает спасбросок Телосложения; при провале оно тратит обычное действие на рвоту.",
+      "mechanics2014": {
+        "durationRounds": 10,
+        "areaGeometryVersion": "circle-grid-v2",
+        "supportNote": "Облако перекрывает обзор. Полностью накрытое им существо в начале своего хода спасается Телосложением. При провале оно тратит основное действие на рвоту. Иммунитет к яду или отсутствие дыхания защищают. Рассеивание ветром по раундам пока не учитывается.",
+        "createsAreaEffect": {
+          "triggerOnEnter": false,
+          "triggerOnTurnStart": true,
+          "saveAbility": "con",
+          "saveDamageType": "poison",
+          "requiresBreathing": true,
+          "requiresFullFootprint": true,
+          "spendActionOnFail": true,
+          "failedActionName": "Тошнота",
+          "durationSeconds": 60,
+          "resolveOnCast": false,
+          "obscurement": "heavy"
+        }
+      }
     },
     "tidal-wave": {
       "kind": "area-save",
@@ -3101,9 +3151,12 @@
           "triggerOnTurnStart": true,
           "saveAbility": "str",
           "pushFeet": 15,
-          "resolveOnCast": false
+          "resolveOnCast": false,
+          "durationSeconds": 60,
+          "dispersesFog": true
         },
-        "supportNote": "D&D 2014: полоса ветра из заклинателя держится до конца концентрации; существо, начинающее ход в ней, спасается Силой или отброшено на 15 футов от заклинателя — в том числе в опасную область. Полоса шириной 5 футов, а не 10; удвоенная цена движения против ветра, смена направления бонусным действием, разгон газа и гашение огня не исполняются."
+        "supportNote": "Порыв разгоняет «Туманное облако» и «Облако смерти». В начале хода в полосе ветра спасбросок Силы защищает от толчка на 15 футов. Полоса пока шириной 5 футов. Смена направления, доплата за движение против ветра и гашение огня недоступны.",
+        "durationRounds": 10
       }
     },
     "flesh-to-stone": {
@@ -3587,7 +3640,18 @@
       "supportNote": "Труднопроходимость и 2к4 колющего при входе в заросли исполняются без спасброска, как и написано в редакции. Расхождение: правило считает урон за каждые пройденные 5 футов, сервер берёт плату один раз за вход в область.",
       "description": "Земля в радиусе 20 футов покрывается шипами: клетки труднопроходимы, а вошедший получает 2к4 колющего урона без спасброска.",
       "mechanics2014": {
-        "durationRounds": 100
+        "durationRounds": 100,
+        "areaGeometryVersion": "circle-grid-v2",
+        "supportNote": "Каждые 5 футов пути по шипам наносят 2к4 колющего урона, в том числе при толчке или притягивании. Местность становится труднопроходимой. Маскировка шипов и проверка Восприятия пока недоступны.",
+        "createsAreaEffect": {
+          "difficultTerrain": true,
+          "triggerOnEnter": true,
+          "damage": "2d4",
+          "damageType": "piercing",
+          "durationSeconds": 600,
+          "damagePerStep": true,
+          "resolveOnCast": false
+        }
       }
     },
     "wind-wall": {
@@ -3661,12 +3725,15 @@
           "turnStartProfile": {
             "damage": "2d6",
             "damageType": "cold",
-            "saveAbility": null,
-            "condition": "blinded",
-            "conditionDuration": "until-own-turn-end"
-          }
+            "saveAbility": null
+          },
+          "durationSeconds": 60,
+          "obscurement": "heavy",
+          "difficultTerrain": true
         },
-        "supportNote": "D&D 2014: при сотворении урона нет. Существо, начинающее ход в пустоте, получает 2к6 холодом без спасброска и слепнет до конца своего хода; заканчивающее ход внутри спасается Ловкостью или получает 2к6 кислотой. Слепота держится до конца хода, а не пока существо внутри: вошедший посреди хода не слепнет."
+        "supportNote": "Пустота закрывает обзор и затрудняет движение. В начале хода внутри существо получает 2к6 урона холодом. В конце хода при провале спасброска Ловкости оно получает 2к6 урона кислотой. Эффекты на разных высотах пока недоступны.",
+        "durationRounds": 10,
+        "areaGeometryVersion": "circle-grid-v2"
       }
     },
     "flame-strike": {
@@ -3845,9 +3912,12 @@
           "damageType": "slashing",
           "halfOnSave": true,
           "triggerOnTurnEnd": true,
-          "oncePerTurn": true
+          "oncePerTurn": true,
+          "durationSeconds": 600,
+          "obscurement": "heavy",
+          "movementCostMultiplier": 4
         },
-        "supportNote": "D&D 2014: заросли встают прямой линией от выбранной клетки прочь от заклинателя: 7к8 колющего при появлении, затем 7к8 рубящего, когда существо впервые за ход входит в заросли или заканчивает в них ход. Клетки труднопроходимы. Кольцевая форма и учетверённая цена перемещения внутри зарослей не моделируются.",
+        "supportNote": "Прямая стена закрывает обзор. Проход через каждую клетку стоит 20 футов движения. При появлении стены она наносит колющий урон, при первом входе за ход и в конце хода внутри стены — рубящий. Кольцевая форма пока недоступна.",
         "durationRounds": 100
       }
     },
@@ -4077,13 +4147,17 @@
         "createsAreaEffect": {
           "openFlame": true,
           "triggerOnEnter": true,
-          "saveAbility": "dex",
+          "saveAbility": null,
           "damage": "5d8",
           "damageType": "fire",
-          "halfOnSave": true,
+          "halfOnSave": false,
           "triggerOnTurnEnd": true,
-          "oncePerTurn": true
-        }
+          "oncePerTurn": true,
+          "durationSeconds": 60,
+          "obscurement": "heavy"
+        },
+        "durationRounds": 10,
+        "supportNote": "Прямая огненная стена закрывает обзор. При её появлении спасбросок Ловкости уменьшает урон вдвое. Впервые за ход войдя в стену или закончив в ней ход, существо получает полный урон. Кольцо и выбор горячей стороны пока недоступны."
       }
     },
     "blade-barrier": {
@@ -4657,10 +4731,14 @@
           "halfOnSave": true,
           "triggerOnTurnStart": true,
           "oncePerTurn": true,
-          "resolveOnCast": false
+          "resolveOnCast": false,
+          "durationSeconds": 600,
+          "obscurement": "heavy",
+          "dispersedByWind": true
         },
-        "supportNote": "D&D 2014: урон, когда существо впервые за ход входит в облако или начинает в нём ход; при сотворении урона нет. Самостоятельное движение облака на 10 футов в раунд пока не исполняется.",
-        "durationRounds": 100
+        "supportNote": "Ядовитый туман закрывает обзор и наносит урон при первом входе за ход или в начале хода. «Порыв ветра» рассеивает облако. Автоматическое смещение облака в начале хода пока недоступно.",
+        "durationRounds": 100,
+        "areaGeometryVersion": "circle-grid-v2"
       }
     },
     "insect-plague": {
@@ -4977,7 +5055,27 @@
         "concentrationSaveOnTurnStart": true
       },
       "supportNote": "Сервер проверяет спасбросок Ловкости при первом входе за ход и в начале хода; провал валит цель ничком. Заклинатель внутри в начале хода совершает отдельный спасбросок Телосложения против Сл заклинания, при провале концентрация заканчивается. Гасит открытое пламя и создаёт труднопроходимую область радиусом 40 футов; высота цилиндра и обзор пока не моделируются.",
-      "description": "Метель заполняет область и делает землю труднопроходимой. Существо, впервые вошедшее в неё за ход или начавшее там ход, совершает спасбросок Ловкости или падает ничком; заклинатели внутри в начале хода дополнительно проверяют концентрацию."
+      "description": "Метель заполняет область и делает землю труднопроходимой. Существо, впервые вошедшее в неё за ход или начавшее там ход, совершает спасбросок Ловкости или падает ничком; заклинатели внутри в начале хода дополнительно проверяют концентрацию.",
+      "mechanics2014": {
+        "durationRounds": 10,
+        "areaGeometryVersion": "circle-grid-v2",
+        "areaShape": "cylinder",
+        "supportNote": "Метель перекрывает обзор, гасит открытое пламя и затрудняет движение. При первом входе за ход и в начале хода спасбросок Ловкости защищает от падения. В начале хода спасбросок Телосложения нужен для сохранения концентрации. Высота цилиндра пока не учитывается.",
+        "createsAreaEffect": {
+          "difficultTerrain": true,
+          "dousesFlames": true,
+          "triggerOnEnter": true,
+          "triggerOnTurnStart": true,
+          "saveAbility": "dex",
+          "condition": "prone",
+          "concentrationSaveOnTurnStart": true,
+          "durationSeconds": 60,
+          "resolveOnCast": false,
+          "obscurement": "heavy",
+          "oncePerTurn": true,
+          "conditionDuration": "until-removed"
+        }
+      }
     },
     "compelled-duel": {
       "kind": "debuff",
@@ -5467,7 +5565,24 @@
       "mechanicsSupport": "heuristic",
       "mechanicsAccuracy": "heuristic",
       "spreadsAroundCorners": true,
-      "supportNote": "Каноническая геометрия огибания углов сохранена как metadata; исполняемая механика тумана пока заблокирована."
+      "supportNote": "Каноническая геометрия огибания углов сохранена как metadata; исполняемая механика тумана пока заблокирована.",
+      "mechanics2014": {
+        "mechanicsSupport": "partial",
+        "mechanicsAccuracy": "verified-dndsu",
+        "areaGeometryVersion": "circle-grid-v2",
+        "range": 120,
+        "radius": 20,
+        "upcastRadiusPerLevel": 20,
+        "areaShape": "sphere",
+        "supportNote": "Густой туман скрывает существ и клетки от взора до часа при концентрации. За каждый круг ячейки сверх первого радиус увеличивается на 20 футов. «Порыв ветра» разгоняет туман. Обычный ветер на карте пока не учитывается.",
+        "durationRounds": 600,
+        "createsAreaEffect": {
+          "durationSeconds": 3600,
+          "obscurement": "heavy",
+          "resolveOnCast": false,
+          "dispersedByWind": true
+        }
+      }
     },
     "darkness": {
       "spreadsAroundCorners": true,
@@ -5487,7 +5602,18 @@
         "triggerOnTurnEnd": true
       },
       "supportNote": "Область даёт помеху и атакам изнутри, и атакам по тем, кто внутри: преимущество невидимого нападающего в редакции гасится встречной помехой, поэтому отдельно оно не выдаётся. Тёмного зрения, дьявольского зрения и перекрытия света движок не считает, поэтому исключений из правила нет. Состояние держится до следующего хода и обновляется, пока существо остаётся в области.",
-      "description": "Сфера магической тьмы радиусом 15 футов: внутрь и наружу атакуют с помехой, пока держится концентрация."
+      "description": "Сфера магической тьмы радиусом 15 футов: внутрь и наружу атакуют с помехой, пока держится концентрация.",
+      "mechanics2014": {
+        "durationRounds": 100,
+        "areaGeometryVersion": "circle-grid-v2",
+        "conditions": [],
+        "supportNote": "Магическая тьма закрывает обзор внутри сферы и сквозь неё. Дьявольское зрение позволяет видеть сквозь тьму в пределах 120 футов. Привязка тьмы к переносимому предмету пока недоступна.",
+        "createsAreaEffect": {
+          "durationSeconds": 600,
+          "obscurement": "magical-darkness",
+          "resolveOnCast": false
+        }
+      }
     },
     "healing-spirit": {
       "kind": "utility",
@@ -6111,6 +6237,113 @@
           "gentle-repose"
         ],
         "supportNote": "Только погибший герой отряда с точной отметкой смерти. На 10 дней приостанавливает отсчёт для «Возрождения». Ритуал должен завершиться до истечения срока. Нужен мешочек с компонентами или подходящая фокусировка. Монеты на глазах, разложение и превращение в нежить отдельно не моделируются."
+      }
+    },
+    "jump": {
+      "mechanicsSupport": "heuristic",
+      "mechanicsAccuracy": "heuristic",
+      "mechanics2014": {
+        "mechanicsSupport": "partial",
+        "mechanicsAccuracy": "verified-dndsu",
+        "kind": "buff",
+        "target": "creature",
+        "range": 5,
+        "conditions": [
+          "jump"
+        ],
+        "conditionDurationSeconds": 60,
+        "supportNote": "Коснитесь существа. На минуту дальность его прыжков утраивается. Каждый фут прыжка по-прежнему требует фута движения. В бою можно заявить прыжок с атакой. Прыжки между уровнями карты недоступны.",
+        "conditionExpiryPolicy": "dnd2014-timed-buff/v1"
+      }
+    },
+    "plant-growth": {
+      "mechanicsSupport": "heuristic",
+      "mechanicsAccuracy": "heuristic",
+      "mechanics2014": {
+        "mechanicsSupport": "partial",
+        "mechanicsAccuracy": "verified-dndsu",
+        "areaGeometryVersion": "circle-grid-v2",
+        "kind": "utility",
+        "target": "point",
+        "range": 150,
+        "areaShape": "sphere",
+        "radius": 100,
+        "createsAreaEffect": {
+          "anchoredToScene": true,
+          "permanent": true,
+          "resolveOnCast": false,
+          "difficultTerrain": true,
+          "movementCostMultiplier": 4,
+          "requiresPlants": true,
+          "undispellable": true
+        },
+        "supportNote": "На клетках травы и кустарника в радиусе 100 футов каждый шаг стоит 20 футов движения. Заросли остаются до смены карты. Выбор исключений и восьмичасовое обогащение земли пока недоступны."
+      }
+    },
+    "water-walk": {
+      "mechanicsSupport": "heuristic",
+      "mechanicsAccuracy": "heuristic",
+      "mechanics2014": {
+        "mechanicsSupport": "partial",
+        "mechanicsAccuracy": "verified-dndsu",
+        "kind": "buff",
+        "target": "ally",
+        "range": 30,
+        "requiresSight": true,
+        "maxTargets": 10,
+        "conditions": [
+          "water-walk"
+        ],
+        "conditionDurationSeconds": 3600,
+        "conditionExpiryPolicy": "dnd2014-timed-buff/v1",
+        "supportNote": "До десяти видимых союзников могут час пересекать открытую воду как сушу. Выберите свободное место на другом берегу. Путь до берега должен быть непрерывным, без входа в опасную область. Остановка на воде, подъём из глубины, отдельное подтверждение согласия и другие жидкости пока недоступны."
+      }
+    },
+    "wall-of-force": {
+      "mechanicsSupport": "heuristic",
+      "mechanicsAccuracy": "heuristic",
+      "mechanics2014": {
+        "mechanicsSupport": "partial",
+        "mechanicsAccuracy": "verified-dndsu",
+        "kind": "utility",
+        "target": "point",
+        "range": 120,
+        "areaShape": "line",
+        "radius": 100,
+        "saveAbility": null,
+        "damage": null,
+        "conditions": [],
+        "durationRounds": 100,
+        "createsAreaEffect": {
+          "physicalBarrier": "force",
+          "resolveOnCast": false,
+          "durationSeconds": 600,
+          "undispellable": true
+        },
+        "supportNote": "Выберите клетку по горизонтали или вертикали от себя. На её ближней грани встаёт прозрачная стена до 100 футов. Блокирует путь и линию действия, пропускает взгляд. Нужен открытый отрезок от 10 футов. Купол, выталкивание и разрушение «Распадом» недоступны."
+      }
+    },
+    "wall-of-stone": {
+      "mechanicsSupport": "heuristic",
+      "mechanicsAccuracy": "heuristic",
+      "mechanics2014": {
+        "mechanicsSupport": "partial",
+        "mechanicsAccuracy": "verified-dndsu",
+        "kind": "utility",
+        "target": "point",
+        "range": 120,
+        "areaShape": "line",
+        "radius": 100,
+        "saveAbility": null,
+        "damage": null,
+        "conditions": [],
+        "durationRounds": 100,
+        "createsAreaEffect": {
+          "physicalBarrier": "stone",
+          "resolveOnCast": false,
+          "durationSeconds": 600
+        },
+        "supportNote": "Выберите клетку по горизонтали или вертикали от себя. Нужна свободная граница на камне от 10 футов. Прямая стена закрывает обзор и путь до окончания концентрации, до 10 минут. Проломы, выталкивание и постоянное закрепление стены пока недоступны."
       }
     }
   }
