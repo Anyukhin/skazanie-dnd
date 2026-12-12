@@ -673,7 +673,8 @@ async fn execute(core: &Rc<GameCore>, state: &Arc<AppState>, admitted: &Admitted
     // Удар из исследования и судьбу пленного решает весь отряд, включая
     // игроков, которые сейчас не в комнате.
     let opening_attack = !combat_before && types_any(&["AttackNpc", "MakeAttack", "CastSpell", "UseCombatAction"]);
-    if (opening_attack || types.contains("ExecuteCaptive")) && sk_scenario::protected_npcs::astohan_adventure(&before) {
+    let captive_fate = types_any(&["ReleaseCaptive", "HandCaptiveToGuards", "ExecuteCaptive"]);
+    if (opening_attack || captive_fate) && sk_scenario::protected_npcs::astohan_adventure(&before) {
         input["scenarioHostilityVoters"] = crate::access::unanimous_voter_snapshot(state, campaign_id, &before).await?;
     }
     let mut result = {

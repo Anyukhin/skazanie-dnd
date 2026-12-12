@@ -96,6 +96,10 @@ test('Арес становится противником после двух �
   assert.equal(partial.state.agentInteraction.status, 'open')
   assert.equal(count(await journal(), 'CombatStarted'), 0)
   await server.restart()
+  // Пока оба игрока вне комнаты, ведущий не может подать голос за них
+  // ни с новым ключом, ни повтором уже записанного голоса.
+  assert.equal((await vote(admin, decision.id, ally.id, 'accept', 'admin-vote')).status, 403)
+  assert.equal((await vote(admin, decision.id, hero.id, 'accept', occupied)).status, 403)
   assert.equal(expectStatus(await room(second)).state.agentInteraction.id, decision.id)
   const split = expectStatus(await vote(second, decision.id, ally.id, 'decline', 'not-yet'))
   assert.equal(split.state.agentInteraction.status, 'open')
