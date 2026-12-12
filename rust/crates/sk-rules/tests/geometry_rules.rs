@@ -332,6 +332,34 @@ fn scouting_step_sees_across_water_but_not_through_a_wall() {
     assert!(!behind_wall.contains(&"7,1".to_string()), "сквозь стену не смотрят");
 }
 
+#[test]
+fn scouting_respects_the_door_leaf_even_without_a_solid_edge() {
+    let seen = |map: &TacticalMap, opened: Option<&str>, x, y| {
+        geo::cells_visible_from(map, p(1.0, 0.0), geo::MOVEMENT_SIGHT_CELLS, opened).iter().any(|cell| (cell.x, cell.y) == (x, y))
+    };
+    for (state, passes) in [("closed", false), ("locked", false), ("open", true), ("broken", true)] {
+        let mut map = open_map(7, 3);
+        for y in [0, 2] {
+            tmap::set_edge(&mut map, 2, y, 3, y, &EdgePatch { kind: Some("wall"), blocks_sight: Some(true), ..EdgePatch::default() }).expect("простенок");
+        }
+        // Авторский формат хранит состояние в двери, а не в кромке.
+        tmap::set_door(&mut map, &json!({"id":"gate", "x":2, "y":1, "dir":"e", "state":state})).expect("дверь");
+        assert!(seen(&map, None, 2, 1));
+        assert_eq!(seen(&map, None, 3, 0), passes, "{state}: взгляд из-за угла");
+        assert_eq!(seen(&map, Some("other"), 3, 1), passes, "{state}: открывают другую дверь");
+        assert!(seen(&map, Some("gate"), 3, 1), "{state}: дверь открывается сейчас");
+        assert!(tmap::cell_at(&map, 3, 1).expect("пол").revealed, "разведка не стирает открытое раньше");
+    }
+
+    let mut map = open_map(6, 1);
+    tmap::set_door(&mut map, &json!({"id":"old", "x":1, "y":0, "dir":"e", "state":"closed", "blocksSight":true})).expect("старая дверь");
+    tmap::set_edge(&mut map, 2, 0, 3, 0, &EdgePatch { kind: Some("window"), blocks_move: Some(true), blocks_sight: Some(false), ..EdgePatch::default() }).expect("окно");
+    tmap::set_door(&mut map, &json!({"id":"vault", "x":3, "y":0, "dir":"e", "state":"locked"})).expect("тайник");
+    assert!(!seen(&map, None, 2, 0));
+    assert!(seen(&map, Some("old"), 3, 0), "окно пропускает взгляд");
+    assert!(!seen(&map, Some("old"), 4, 0), "открытие первой двери не открывает вторую");
+}
+
 // --- test/circular-spell-targeting.test.mjs ---------------------------------
 
 fn circle_field(map: &TacticalMap, enemies: Value) -> Value {
