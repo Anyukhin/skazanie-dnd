@@ -241,6 +241,9 @@ export function fallbackCombatActions(player: Player): CombatAction[] {
   const classKey = playerClassKey(player)
   const catalog = classKey ? generatedClasses.get(classKey) : undefined
   const selectedSubclass = normalizedName(player.subclass)
+  if (player.subclassProgressionVersion === 1 && classKey === 'bard' && selectedSubclass === 'коллегия доблести' && level >= 6) {
+    result.push({ id: 'extra-attack', name: 'Дополнительная атака', category: 'class', target: 'enemy', actionType: 'action', range: 600, requiresWeapon: true, description: 'Дважды атаковать оружием действием Атака.' })
+  }
   const existingNames = new Set(result.map((entry) => normalizedName(entry.name)))
   for (const entry of catalog?.actions ?? []) {
     if (entry.minimumLevel && level < entry.minimumLevel) continue

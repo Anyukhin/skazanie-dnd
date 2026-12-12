@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
 import { assignByOrder } from '../src/character-creation-draft.mjs'
@@ -14,13 +15,16 @@ import { runnerTimeout } from './shared-runner-timeout.mjs'
  * `nextRandomAdvancementCommand` — командами `SetCharacterChoices`,
  * `SetSpellSelections` и `LevelUp`, которые проверяет и считает сервер. Тест
  * гоняет этот выбор против бинаря для каждого класса: в Асстохане (2014,
- * 7-й уровень) и в «Своём мире» (5.2.1, 5-й уровень).
+ * 7-й уровень) и в «Своём мире» (2014, 12-й уровень и 5.2.1, 5-й уровень).
  */
 
 const PRIMARY = {
   barbarian: 'str', bard: 'cha', cleric: 'wis', druid: 'wis', fighter: 'str', monk: 'dex',
   paladin: 'str', ranger: 'dex', rogue: 'dex', sorcerer: 'cha', warlock: 'cha', wizard: 'int',
 }
+
+const spellSources = new Map(JSON.parse(readFileSync(new URL('../data/dndsu-spells-0-6.json', import.meta.url), 'utf8')).spells.map((spell) => [spell.id, spell]))
+const casterNames = { bard: 'бард', cleric: 'жрец', druid: 'друид', paladin: 'паладин', ranger: 'следопыт', sorcerer: 'чародей', warlock: 'колдун', wizard: 'волшебник' }
 
 /** Детерминированный генератор вместо `Math.random`: прогон воспроизводим. */
 function seeded(seed) {
@@ -67,6 +71,7 @@ function levelOneDocument(catalog, classId, name) {
   const abilities = Object.fromEntries(Object.entries(baseScores).map(([ability, score]) => [ability, Math.min(20, score + originBonuses[ability])]))
   const rules = entry.spell_selection
   const cantrips = (rules?.spells ?? []).filter((spell) => spell.level === 0).slice(0, rules?.cantrips ?? 0).map((spell) => spell.id)
+  if (phb && classId === 'warlock' && !cantrips.includes('eldritch-blast')) cantrips[0] = 'eldritch-blast'
   const firstCircle = (rules?.spells ?? []).filter((spell) => spell.level === 1)
   const leveled = firstCircle.slice(0, rules?.mode === 'known' ? rules.spellsKnown : rules?.mode === 'spellbook' ? rules.spellbookMinimum : 0).map((spell) => spell.id)
   const prepared = rules?.mode === 'prepared' ? firstCircle.slice(0, 1).map((spell) => spell.id) : rules?.mode === 'spellbook' ? leveled.slice(0, 1) : []
@@ -104,7 +109,20 @@ const view = async (client, code, actorId) => expectStatus(await client.get(`/ap
 
 async function advance(next, client, code, actorId, target, rulesetId, random) {
   for (let step = 0; step < 60; step += 1) {
-    const hero = await view(client, code, actorId)
+    const state = expectStatus(await client.get(`/api/rooms/${code}`)).state
+    const hero = state.players.find((entry) => entry.id === actorId)
+    if (rulesetId === 'dnd_5e_2014') {
+      const label = `${code}/${hero.characterClass} ур. ${hero.level}`
+      assert.equal(hero.maxHp, hero.characterSheet.hit_points.value, `${label}: максимум после изменения Телосложения`)
+      assert.equal(hero.hp, hero.maxHp, `${label}: полные хиты при подготовке`)
+      assert.equal(hero.proficiency, 2 + Math.floor((hero.level - 1) / 4), `${label}: владение`)
+      assert.equal(hero.experience, [0, 300, 900, 2700, 6500, 14000, 23000, 34000, 48000, 64000, 85000, 100000][hero.level - 1], `${label}: опыт`)
+      for (const [resource, max] of Object.entries(hero.characterSheet.class_resources.maximums)) {
+        const pool = state.mechanics.resources[actorId][resource]
+        assert.equal(pool?.max, max, `${label}: максимум ${resource}`)
+        assert.equal(pool?.current, max, `${label}: доступно ${resource}`)
+      }
+    }
     const command = next(hero, target, rulesetId, random)
     if (!command) return { hero, steps: step }
     const response = await sendCommand(client, code, `random-${actorId}-${step}`, command)
@@ -125,6 +143,7 @@ function assertCompleteHero(hero, { target, label }) {
 
 const SETUPS = [
   { rulesetId: 'dnd_5e_2014', target: 7, bootstrap: { worldTemplateId: 'astohan-plains', campaignMode: 'adventure' }, prefix: 'RNDA' },
+  { rulesetId: 'dnd_5e_2014', target: 12, bootstrap: { campaignMode: 'adventure', world: { premise: 'Двенадцать путей к вершине' } }, prefix: 'RNDP' },
   { rulesetId: 'srd_5_2_1', target: 5, bootstrap: { campaignMode: 'adventure', world: { premise: 'Пограничный городок у старого тракта' } }, prefix: 'RNDW' },
 ]
 
@@ -152,6 +171,17 @@ test('случайный герой в кампании с повышенным 
         assert.equal(imported.characterSetupStage, 'leveling', label)
         const { hero } = await advance(next, player, code, actorId, target, rulesetId, seeded(start * 31 + index + target))
         assertCompleteHero(hero, { target, label })
+        if (target === 12) {
+          const levels = classId === 'fighter' ? [4, 6, 8, 12] : classId === 'rogue' ? [4, 8, 10, 12] : [4, 8, 12]
+          assert.deepEqual(Object.keys(hero.abilityScoreIncreases).map(Number), levels, label)
+          if (hero.subclass === 'Чемпион') assert.equal(new Set(hero.selectedFeatureIds).size, 2, label)
+          if (hero.subclass === 'Коллегия доблести') assert.ok(hero.combatActions.some((card) => card.id === 'extra-attack'), label)
+          for (const id of [...hero.knownSpellIds, ...hero.preparedSpellIds]) {
+            const source = spellSources.get(id)
+            assert.ok(source?.sourceBooks.some((book) => /^player's handbook$/iu.test(book)), `${label}: книга заклинания ${id}`)
+            assert.ok(source.sourceClasses.includes(casterNames[classId]) || hero.creationBenefits?.expanded_spells?.includes(id), `${label}: классовый список ${id}`)
+          }
+        }
         assert.ok(hero.maxHp > imported.maxHp, `${label}: хиты выросли`)
         // Выбор после подготовки ничего не меняет: повтор не шлёт команд.
         assert.equal(next(hero, target, rulesetId, seeded(7)), null, `${label}: подготовка закончена`)
@@ -168,6 +198,9 @@ test('случайный герой в кампании с повышенным 
   await server.restart()
   const reloaded = await view(owner, 'RNDA-1', 'hero-slot-1')
   assertCompleteHero(reloaded, { target: 7, label: 'после перезапуска' })
+  const twelfth = await view(owner, 'RNDP-1', 'hero-slot-1')
+  assertCompleteHero(twelfth, { target: 12, label: '12-й уровень после перезапуска' })
+  assert.equal(twelfth.maxHp, twelfth.characterSheet.hit_points.value)
 })
 
 test('случайная подготовка идёт тем же путём прав и повторов, что ручная', { timeout: runnerTimeout(120_000) }, async (t) => {

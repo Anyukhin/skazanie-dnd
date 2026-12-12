@@ -858,8 +858,13 @@ export function CharacterCreationWizard({
           const usable = entry.spell_selection.spells.filter(selectable)
           const zero = usable.filter((spell) => spell.level === 0)
           const first = usable.filter((spell) => spell.level === 1)
+          // Три доступных воззвания усиливают «Мистический заряд». Только
+          // для случайной прокачки резервируем один заговор под их условие.
+          const blast = catalog.phb && entry.id === 'warlock' && startLevel >= 2
+            ? zero.find((spell) => spell.id === 'eldritch-blast') : undefined
+          const count = Math.min(entry.spell_selection.cantrips ?? 0, zero.length)
           const known = [
-            ...pickMany(zero, Math.min(entry.spell_selection.cantrips ?? 0, zero.length)),
+            ...(blast && count > 0 ? [blast, ...pickMany(zero.filter((spell) => spell !== blast), count - 1)] : pickMany(zero, count)),
             ...pickMany(first, Math.min(
               entry.spell_selection.mode === 'spellbook'
                 ? entry.spell_selection.spellbookMinimum ?? 0

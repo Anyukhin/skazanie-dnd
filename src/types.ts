@@ -223,6 +223,7 @@ export type Player = {
   characterClass?: DndClassKey
   subclass?: string
   selectedFeatureIds?: string[]
+  subclassProgressionVersion?: number
   classSkillProficiencies?: string[]
   knownSpellIds?: string[]
   preparedSpellIds?: string[]
