@@ -472,6 +472,10 @@ fn check_creature_targets(v: &mut Validation<'_>, spell: &Value, from: Point, ma
                 return Err(rule("Для этого заклинания нужно видеть выбранное существо", "SPELL_TARGET_REQUIRES_SIGHT"));
             }
         }
+        if sk_core::game::uses_2014(state) && field(spell, "id").and_then(Value::as_str) == Some(crate::spells::heat_metal::SPELL) {
+            crate::geometry::forced::assert_clear_actor_trajectory(state, &actor_id, id, Some(from), Some(to), false)?;
+            crate::spells::heat_metal::require_contact(state, id)?;
+        }
     }
     if separation > 0 && anchor.is_none() {
         for first in 0..requested.len() {

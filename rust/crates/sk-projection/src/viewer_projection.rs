@@ -1396,6 +1396,18 @@ fn public_conditions_for(value: Option<&Value>, enemies: &IndexSet<String>, visi
         let mut conditions = Vec::new();
         for condition in stored_list {
             let scoped = matches!(get(Some(condition), "true_strike_version"), Some(Value::Number(number)) if number.as_f64() == Some(1.0));
+            if is_str(get(Some(condition), "spell_id"), "heat-metal") {
+                if visible.contains(owner) {
+                    let mut copy = spread_any(Some(condition));
+                    copy.shift_remove("source_item_id");
+                    copy.shift_remove("recurring_skip_turn_key");
+                    if !visible.contains(&js::string(copy.get("source_actor"))) {
+                        copy.shift_remove("source_actor");
+                    }
+                    conditions.push(Value::Object(copy));
+                }
+                continue;
+            }
             if !scoped
                 && !is_str(get(Some(condition), "id"), "longstrider")
                 && !is_str(get(Some(condition), "spell_id"), "longstrider")
@@ -1925,7 +1937,7 @@ fn player_items_with_capabilities(players: Option<&Value>, viewer: &str, ruleset
         let Value::Object(mut public) = public_actor_with_footprint(player, false) else { continue };
         if !own {
             if let Some(Value::Array(actions)) = public.get("combatActions") {
-                let filtered: Vec<Value> = actions.iter().filter(|action| js::s(get(Some(action), "id")) != "enervation-repeat").cloned().collect();
+                let filtered: Vec<Value> = actions.iter().filter(|action| !matches!(get(Some(action), "id").and_then(Value::as_str), Some("enervation-repeat" | "heat-metal-repeat"))).cloned().collect();
                 public.insert("combatActions".into(), Value::Array(filtered));
             }
         }

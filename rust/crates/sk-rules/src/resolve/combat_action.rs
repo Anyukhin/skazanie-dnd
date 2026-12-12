@@ -385,6 +385,10 @@ fn run(r: &mut Resolve<'_>, a: &Act) -> Flow {
     if kind == Some("enervation-continuation") {
         return enervation_continuation(r, a);
     }
+    if id == crate::spells::heat_metal::ACTION {
+        r.events.push(a.action_event(vec![("spell_id", json!(crate::spells::heat_metal::SPELL)), ("continuation", json!(true))]));
+        return super::spell::heat_metal::repeat(r, &a.actor_id);
+    }
     if js::truthy(a.window_field("pending_protective_reaction")) && (matches!(id.as_str(), "cast:shield" | "uncanny-dodge" | "cast:absorb-elements") || kind == Some("ally_attack_reaction")) {
         a.spend(r)?;
         let mut extra = a.window_id_field();

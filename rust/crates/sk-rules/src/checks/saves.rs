@@ -155,6 +155,9 @@ fn insert_present(map: &mut Map<String, Value>, key: &str, value: Option<&Value>
 /// `checkDisadvantageConditionFor(state, id, ability = null)`.
 pub fn check_disadvantage_condition_for(state: &Value, id: &str, ability: Option<&Value>) -> Option<String> {
     let conditions = condition_ids_for(state, id);
+    if conditions.contains(crate::spells::heat_metal::PENALTY) && sk_core::game::uses_2014(state) {
+        return Some(crate::spells::heat_metal::PENALTY.into());
+    }
     let ability_text = match ability {
         None | Some(Value::Null) => "null".to_string(),
         Some(value) => js::string(Some(value)),
@@ -354,7 +357,9 @@ pub fn condition_attack_modifiers(state: &Value, attacker_id: &str, target_id: &
         if condition == "magical-darkness" && devils_sight {
             continue;
         }
-        if flag(effect, "attackDisadvantage") && (condition != "frightened" || frightened_source_in_sight(state, attacker_id)) {
+        if (flag(effect, "attackDisadvantage") && (condition != "frightened" || frightened_source_in_sight(state, attacker_id)))
+            || (condition == crate::spells::heat_metal::PENALTY && sk_core::game::uses_2014(state))
+        {
             result.disadvantage.push(format!("attacker:{condition}"));
         }
         if flag(effect, "attackDisadvantageAgainstSource")

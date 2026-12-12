@@ -260,7 +260,9 @@ pub fn close_finished_spell_buffs(result: Resolved, before: &Value) -> Result<Re
         let still_held = sk_core::game::mechanics(&after).get("conditions").and_then(Value::as_object).is_some_and(|all| {
             all.values().any(|entries| entries.as_array().is_some_and(|items| items.iter().any(|entry| crate::validate::common::strict_equal(entry.get("effect_id"), condition.get("effect_id")))))
         });
-        if still_held {
+        let lost_metal = condition["id"] == crate::spells::heat_metal::SPELL
+            && condition["continuation_version"] == 1 && crate::spells::heat_metal::link(&after, &caster_id).is_none();
+        if still_held && !lost_metal {
             continue;
         }
         let source = command_with_rules(&command_with(&result.command, "actor_id", Value::String(caster_id.clone())), &[rule_ids::CONCENTRATION]);

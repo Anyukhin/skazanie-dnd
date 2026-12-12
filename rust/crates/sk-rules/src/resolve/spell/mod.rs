@@ -6,6 +6,7 @@
 pub mod attack;
 pub mod common;
 pub mod heal_buff;
+pub(crate) mod heat_metal;
 pub mod save;
 pub mod summon;
 pub mod utility;

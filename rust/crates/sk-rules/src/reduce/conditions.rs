@@ -25,6 +25,7 @@ fn condition_uses_effect_identity(condition: &str, payload: &Value) -> bool {
         return false;
     }
     condition == "longstrider"
+        || (condition == crate::spells::heat_metal::SPELL && payload["continuation_version"] == 1)
         || condition.starts_with("protected-from-energy:")
         || SOURCE_SCOPED_BOOLEAN_CONDITIONS.contains(&condition)
         || present(payload.get("repeat_save_timing"))

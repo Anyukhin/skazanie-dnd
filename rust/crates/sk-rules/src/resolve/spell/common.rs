@@ -719,6 +719,9 @@ fn dispatch_kind(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
     let spell = cast.spell.clone();
     let kind = template(field(&spell, "kind"));
     let id = field(&spell, "id").and_then(Value::as_str).unwrap_or("");
+    if id == crate::spells::heat_metal::SPELL && sk_core::game::uses_2014(&r.state) {
+        return super::heat_metal::cast_spell(r, cast);
+    }
     if is_true(field(&spell, "automaticHit")) && js::truthy(field(&spell, "projectileCount")) {
         return super::attack::magic_missile(r, cast);
     }

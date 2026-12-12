@@ -217,17 +217,27 @@ pub fn check_combat_action(v: &mut Validation<'_>) -> Step {
             None => match reaction_spell.as_ref().filter(|spell| spell.get("actionType").and_then(Value::as_str) == Some("reaction")) {
                 Some(spell) => Some(reaction_spell_action(spell, reaction_option.as_ref())),
                 None => sk_combat_content::combat_actions::combat_action_for(actor, action_id_value.as_ref())
-                    .or_else(|| enervation_continuation_action_for(state, v.command.get("actor_id"), action_id_value.as_ref())),
+                    .or_else(|| enervation_continuation_action_for(state, v.command.get("actor_id"), action_id_value.as_ref()))
+                    .or_else(|| crate::spells::heat_metal::action_for(state, v.command.get("actor_id"), action_id_value.as_ref().and_then(Value::as_str))),
             },
         },
     };
     let Some(action) = action.filter(|action| js::truthy(Some(action))) else {
+        if action_id == crate::spells::heat_metal::ACTION {
+            return Err(rule("Нагрев можно повторить со следующего хода при сохранении концентрации и контакта с вещью", "HEAT_METAL_NOT_ACTIVE"));
+        }
         if action_id == "enervation-repeat" {
             return Err(rule("Связь «Обессиливания» больше не существует", "ENERVATION_NOT_ACTIVE"));
         }
         return Err(rule("Это действие недоступно активному герою", "COMBAT_ACTION_NOT_AVAILABLE"));
     };
     let action = crate::executable::Executable::admit(Some(action), "действия")?;
+    if action_id == crate::spells::heat_metal::ACTION
+        && (v.command.get("target_id").is_some_and(|id| !id.is_null() && id != &actor_id)
+            || v.command.get("target_ids").and_then(Value::as_array).is_some_and(|ids| ids.iter().any(|id| id != &actor_id)))
+    {
+        return Err(rule("При повторном нагреве нельзя изменить цель", "HEAT_METAL_TARGET_MISMATCH"));
+    }
     let action_spell = action.get("spell").filter(|spell| js::truthy(Some(spell))).cloned();
     if let Some(spell) = &action_spell {
         assert_spell_components_allowed(state, actor, Some(spell), &Context::default())?;
