@@ -374,6 +374,10 @@ export function fitSunShadow(sun: THREE.DirectionalLight, bounds: BoardBounds): 
   sun.updateMatrixWorld()
 }
 
+function excludedFromOcclusion(material: THREE.Material) {
+  return (material.transparent && !material.depthWrite) || isFoliageMaterial(material)
+}
+
 /**
  * GTAO по умолчанию учитывает все сетки. Полупрозрачные слои без записи
  * глубины — подсветка клеток, кольца под фигурками, вспышки заклинаний —
@@ -385,30 +389,52 @@ export function fitSunShadow(sun: THREE.DirectionalLight, bounds: BoardBounds): 
 class BoardGTAOPass extends GTAOPass {
   private hiddenOverlays: THREE.Object3D[] = []
   private readonly resolutionScale: number
+  private readonly colour: RenderPass
+  private readonly colourTarget: THREE.WebGLRenderTarget
 
   constructor(scene: THREE.Scene, camera: THREE.Camera, width: number, height: number, resolutionScale = 1) {
     super(scene, camera, Math.max(1, Math.round(width * resolutionScale)), Math.max(1, Math.round(height * resolutionScale)))
     this.resolutionScale = resolutionScale
+    // Сглаживание нужно на краях моделей. Дальше GTAO читает уже готовый
+    // цвет сцены, а полноэкранные фильтры работают с одним отсчётом на пиксель.
+    this.colour = new RenderPass(scene, camera)
+    this.colourTarget = new THREE.WebGLRenderTarget(width, height, { type: THREE.HalfFloatType, samples: 4, resolveDepthBuffer: false })
   }
 
   override setSize(width: number, height: number): void {
+    this.colourTarget.setSize(width, height)
     super.setSize(Math.max(1, Math.round(width * this.resolutionScale)), Math.max(1, Math.round(height * this.resolutionScale)))
   }
 
-  override render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget, deltaTime: number, maskActive: boolean): void {
+  override dispose(): void {
+    this.colourTarget.dispose()
+    this.colour.dispose()
+    // В three r186 эти два материала пропущены в GTAOPass.dispose.
+    this.gtaoMaterial.dispose()
+    this.blendMaterial.dispose()
+    super.dispose()
+  }
+
+  override render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, _readBuffer: THREE.WebGLRenderTarget, deltaTime: number, maskActive: boolean): void {
+    this.colour.render(renderer, writeBuffer, this.colourTarget, deltaTime, maskActive)
     this.scene.traverseVisible((object) => {
       // Спрайт (ореол огня) — картинка, а не поверхность: в проходе нормалей он
       // был бы сплошным квадратом и затенял пол вокруг огня.
       if ((object as THREE.Sprite).isSprite) { this.hiddenOverlays.push(object); return }
       const mesh = object as THREE.Mesh
       if (!mesh.isMesh) return
-      const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
-      if (materials.every((material) => (material.transparent && !material.depthWrite) || isFoliageMaterial(material))) this.hiddenOverlays.push(mesh)
+      const { material } = mesh
+      if (Array.isArray(material) ? material.every(excludedFromOcclusion) : excludedFromOcclusion(material)) this.hiddenOverlays.push(mesh)
     })
     for (const object of this.hiddenOverlays) object.visible = false
+    // В проходе нормалей меняется только видимость. Матрицы уже посчитаны
+    // при рисовании цвета в этом же кадре.
+    const autoUpdate = this.scene.matrixWorldAutoUpdate
+    this.scene.matrixWorldAutoUpdate = false
     try {
-      super.render(renderer, writeBuffer, readBuffer, deltaTime, maskActive)
+      super.render(renderer, writeBuffer, this.colourTarget, deltaTime, maskActive)
     } finally {
+      this.scene.matrixWorldAutoUpdate = autoUpdate
       for (const object of this.hiddenOverlays) object.visible = true
       this.hiddenOverlays.length = 0
     }
@@ -417,11 +443,16 @@ class BoardGTAOPass extends GTAOPass {
 
 /**
  * Конвейер кадра. Без постобработки — обычный `renderer.render`. С ней —
- * EffectComposer с MSAA-целью: RenderPass → GTAO → Bloom → OutputPass, где
+ * EffectComposer со сглаживанием сцены: RenderPass → GTAO → Bloom → OutputPass, где
  * последний делает тонмаппинг и перевод в sRGB. UI-слой (прицел) рисуется
  * отдельной сценой поверх готового кадра, чтобы его цвета не тонмапились.
  */
 export function createBoardRenderPipeline(renderer: THREE.WebGLRenderer, scene: THREE.Scene, uiScene: THREE.Scene, camera: THREE.Camera) {
+  // Карты теней строятся из положения света. Поворот и зум камеры их не
+  // меняют. Three сбрасывает needsUpdate сразу после первого прохода сцены,
+  // поэтому проход нормалей GTAO не рисует те же тени во второй раз.
+  renderer.shadowMap.autoUpdate = false
+  renderer.shadowMap.needsUpdate = true
   let composer: EffectComposer | null = null
   let gtao: BoardGTAOPass | null = null
   let bloom: UnrealBloomPass | null = null
@@ -435,9 +466,9 @@ export function createBoardRenderPipeline(renderer: THREE.WebGLRenderer, scene: 
 
   const disposeComposer = () => {
     if (!composer) return
+    bloom?.materialHighPassFilter.dispose()
     for (const pass of composer.passes) pass.dispose()
-    composer.renderTarget1.dispose()
-    composer.renderTarget2.dispose()
+    composer.dispose()
     composer = null
     gtao = null
     bloom = null
@@ -458,12 +489,12 @@ export function createBoardRenderPipeline(renderer: THREE.WebGLRenderer, scene: 
     disposeComposer()
     if (!settings.ambientOcclusion && !settings.bloom && !settings.tiltShift) return
     const pixelRatio = renderer.getPixelRatio()
-    // MSAA-цель сохраняет сглаживание, которое иначе даёт сам холст.
-    const target = new THREE.WebGLRenderTarget(width * pixelRatio, height * pixelRatio, { type: THREE.HalfFloatType, samples: 4 })
+    const target = new THREE.WebGLRenderTarget(width * pixelRatio, height * pixelRatio, {
+      type: THREE.HalfFloatType, samples: settings.ambientOcclusion ? 0 : 4, depthBuffer: !settings.ambientOcclusion,
+    })
     composer = new EffectComposer(renderer, target)
     composer.setPixelRatio(pixelRatio)
     composer.setSize(width, height)
-    composer.addPass(new RenderPass(scene, camera))
     if (settings.ambientOcclusion) {
       const scale = Math.min(1, Math.max(.25, settings.ambientOcclusionScale ?? 1))
       gtao = new BoardGTAOPass(scene, camera, width * pixelRatio, height * pixelRatio, scale)
@@ -476,7 +507,7 @@ export function createBoardRenderPipeline(renderer: THREE.WebGLRenderer, scene: 
       gtao.blendIntensity = .85
       if (clipBox) gtao.setSceneClipBox(clipBox)
       composer.addPass(gtao)
-    }
+    } else composer.addPass(new RenderPass(scene, camera))
     if (settings.bloom) {
       // Порог выше яркости освещённого пола: светятся огонь, вспышки и
       // аддитивные эффекты заклинаний, а не светлые камни.
@@ -510,8 +541,7 @@ export function createBoardRenderPipeline(renderer: THREE.WebGLRenderer, scene: 
       composer.setSize(width, height)
       updateTiltShift()
     },
-    /** Смена DPR требует новой цели: EffectComposer не пересчитывает samples. */
-    refresh() { build() },
+    invalidateShadows() { renderer.shadowMap.needsUpdate = true },
     setSceneBounds(bounds: BoardBounds) {
       clipBox = new THREE.Box3(new THREE.Vector3(bounds.minX - 1, bounds.minY - 1, bounds.minZ - 1), new THREE.Vector3(bounds.maxX + 1, bounds.maxY + 3, bounds.maxZ + 1))
       gtao?.setSceneClipBox(clipBox)

@@ -1014,6 +1014,11 @@ export default function TacticalBoard3D(props: Props) {
     function invalidate() {
       if (!disposed && !frameId && !document.hidden) frameId = requestAnimationFrame(render)
     }
+    /** Изменилась геометрия, освещение или видимость объектов, отбрасывающих тень. */
+    function invalidateScene() {
+      pipeline.invalidateShadows()
+      invalidate()
+    }
     /** Ставит фигурку в покое: в клетку снимка или в старт ещё не показанного хода. */
     function placeActor(actor: BoardAnimationActor, view: ActorView) {
       const map = latest.current.map
@@ -1082,7 +1087,7 @@ export default function TacticalBoard3D(props: Props) {
       restoreActors()
       paintOverlay()
       setPlaying(false)
-      invalidate()
+      invalidateScene()
     }
     function clearCuePresentation() {
       applyEffectLights(null)
@@ -1364,6 +1369,9 @@ export default function TacticalBoard3D(props: Props) {
           && !(active ? combatAnimationUsesReducedMotion(active.cue) : systemPrefersReducedMotion())
         const lab = latest.current.lab
         syncViewOffset()
+        // Проверяем до animate и swings.update, чтобы и в последнем кадре
+        // тень дошла до конечного положения фигурки, двери или крышки.
+        if (active || pending.length || swings.playing || lab?.figurePose) pipeline.invalidateShadows()
         if (lab && !active && !lab.projectedPoses) {
           const { pose, progress } = lab.figurePose ?? { pose: 'idle', progress: 0 }
           for (const actor of actorViews.values()) actor.model.setPose(pose, progress)
@@ -1410,6 +1418,7 @@ export default function TacticalBoard3D(props: Props) {
             crownTargets.push({ x: crownTarget.x, y: crownTarget.y + view.height * .55, z: crownTarget.z })
           }
           terrain.setSeeThroughTargets(crownTargets)
+          terrain.updatePropVisibility(camera)
         }
         for (const view of actorViews.values()) {
           if (view.activeTurn) {
@@ -1539,7 +1548,6 @@ export default function TacticalBoard3D(props: Props) {
         sun.shadow.mapSize.set(profile.shadowSize, profile.shadowSize)
         sun.shadow.dispose(); sun.shadow.map = null; sun.shadow.mapPass = null
         pipeline.configure({ ambientOcclusion: profile.ambientOcclusion, ambientOcclusionScale: profile.ambientOcclusionScale, bloom: profile.bloom, tiltShift: profile.tiltShift })
-        pipeline.refresh()
         lastQuality = qualityKey
         measuredFrames = 0; measuredRenderMs = 0; measuredSince = performance.now()
         renderSamples = []; frameSamples = []; previousTime = 0
@@ -1613,7 +1621,7 @@ export default function TacticalBoard3D(props: Props) {
           }
         }
         if (mapChanged || styleChanged) {
-          terrain = createBoard3DScene(map, { liveDoors: swings.liveDoors, palette, lighting: current.lighting, pointLightShadows: profile.pointLightShadows, roofMode: settings.current.roofMode, backdropStyle: settings.current.backdropStyle, artUrl: current.artUrl, artMode: current.artMode, artOverlayOpacity: pipeline.active ? BOARD3D_LIGHTING.linearArtOverlayOpacity : undefined, landscapeDetail: profile.detail, darkness, floorParallax: profile.detail !== 'minimal', floorRelief: profile.floorRelief, grassStyle: profile.grassStyle, onReady: invalidate })
+          terrain = createBoard3DScene(map, { liveDoors: swings.liveDoors, palette, lighting: current.lighting, pointLightShadows: profile.pointLightShadows, roofMode: settings.current.roofMode, backdropStyle: settings.current.backdropStyle, artUrl: current.artUrl, artMode: current.artMode, artOverlayOpacity: pipeline.active ? BOARD3D_LIGHTING.linearArtOverlayOpacity : undefined, landscapeDetail: profile.detail, darkness, floorParallax: profile.detail !== 'minimal', floorRelief: profile.floorRelief, grassStyle: profile.grassStyle, onReady: invalidateScene })
           diagnostics.created += 1
           diagnostics.rebuilds += 1
           diagnostics.rebuildReason = !terrainSignature ? 'initial' : mapChanged ? 'content-changed' : 'style-changed'
@@ -1656,7 +1664,7 @@ export default function TacticalBoard3D(props: Props) {
           // У публичной формы свой рост. Внешность героя остаётся входом для экипировки.
           const height = actorFigureHeight(actor.shapeModelKey ? { ...input, appearance: undefined } : input, entry, side, entry.height ?? 1.25)
           const model = createProceduralActorModel(input, settings.current.catalog, height)
-          model.onEquipmentChange = invalidate
+          model.onEquipmentChange = invalidateScene
           const cue = currentVisualCue()
           if (cue?.kind === 'strike' && cue.actorId === actor.id) applyStrikeAppearance(model, cue)
           const root = new THREE.Group()
@@ -1675,7 +1683,7 @@ export default function TacticalBoard3D(props: Props) {
               if (disposed || actorViews.get(actor.id) !== expected) { loaded.dispose(); diagnostics.disposed += 1; return }
               root.remove(expected.model); expected.model.dispose(); diagnostics.disposed += 1
               expected.model = loaded; root.add(loaded)
-              loaded.onEquipmentChange = invalidate
+              loaded.onEquipmentChange = invalidateScene
               labelsDirty = true
               const currentActor = latest.current.animationActors?.find((item) => item.id === actor.id) ?? actor
               const cue = currentVisualCue()
@@ -1689,7 +1697,7 @@ export default function TacticalBoard3D(props: Props) {
                 expected.loadError = `Модель «${entry.name_ru ?? entry.key}» недоступна.`
                 setModelWarning(`${expected.loadError} Используется встроенная фигурка.`)
               }
-              invalidate()
+              invalidateScene()
             }).catch(() => { /* Отмена при уходе с карты не является ошибкой игрока. */ }).finally(() => {
               expected.loading = false
               if (latest.current.lab) invalidate()
@@ -1766,7 +1774,7 @@ export default function TacticalBoard3D(props: Props) {
       paintOverlay()
       paintTargetPreview()
       publishDiagnostics(map.catalogRevision ?? LEGACY_CATALOG_REVISION)
-      invalidate()
+      invalidateScene()
     }
     function resize() {
       labelsDirty = true

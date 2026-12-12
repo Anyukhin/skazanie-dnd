@@ -977,6 +977,7 @@ function addProps(map: TacticalMap, parent: THREE.Group, lighting: boolean, poin
   return {
     group: propsGroup,
     pickTargets,
+    updateVisibility: batches.updateVisibility,
     lights,
     fire,
     dispose() {
@@ -1452,6 +1453,9 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
           groundGroup.add(copy)
         }
         copy.geometry = floor.geometry
+        // Сетка и туман повторяют рельеф, включая видимый диапазон плиток.
+        copy.onBeforeRender = floor.onBeforeRender
+        copy.onAfterRender = floor.onAfterRender
       }
     }
   }
@@ -1648,6 +1652,7 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
       props.fire?.animate(seconds)
     },
     getPropPickTargets: () => disposed ? [] : props.pickTargets,
+    updatePropVisibility: (camera: THREE.Camera) => props.updateVisibility(camera),
     /** Тающая крона: середины фигурок в мире на этот кадр. */
     setSeeThroughTargets: (points: ReadonlyArray<{ x: number; y: number; z: number; radius?: number }>) => seeThrough.setTargets(points),
     setRoofMode: (mode: Board3DRoofMode) => roofs.setMode(mode),

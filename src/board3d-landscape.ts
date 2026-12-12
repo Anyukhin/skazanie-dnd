@@ -194,6 +194,8 @@ export type TileGroundRelief = {
 /** Ширина спада смещения от жёсткой кромки, в клетках. */
 export const TILE_RELIEF_FALLOFF = .16
 
+export type FloorStrip = { start: number; end: number; bounds: THREE.Box3 }
+
 export function createTileGroundGeometry(map: TacticalMap, options: {
   include?: (x: number, y: number, cell: TacticalCell) => boolean
   uvCells?: number
@@ -203,6 +205,7 @@ export function createTileGroundGeometry(map: TacticalMap, options: {
   indexForGrass?: boolean
   neutralShade?: boolean
   relief?: TileGroundRelief | null
+  strips?: FloorStrip[]
 } = {}): THREE.BufferGeometry {
   const positions: number[] = [], uvs: number[] = [], colors: number[] = [], indices: number[] = []
   const width = Math.max(1, map.width), height = Math.max(1, map.height)
@@ -299,10 +302,21 @@ export function createTileGroundGeometry(map: TacticalMap, options: {
     return vertex++
   }
   const quad = (a: number, b: number, c: number, d: number) => { indices.push(a, b, c, a, c, d) }
+  let strip: FloorStrip | undefined
   for (let y = 0; y < map.height; y += 1) for (let x = 0; x < map.width; x += 1) {
     const cell = cellAt(map, x, y)
     if (!cell?.revealed) continue
     if (options.include && !options.include(x, y, cell)) continue
+    // Индексы идут построчно. Границы коротких отрезков нужны крупному плану
+    // и кубическим картам теней огня, порядок вершин при этом не меняется.
+    if (options.strips) {
+      if (!strip || strip.bounds.min.z !== y || x - strip.bounds.min.x >= LANDSCAPE_CHUNK) {
+        const bounds = new THREE.Box3(new THREE.Vector3(x, 0, y), new THREE.Vector3(x + 1, 0, y + 1))
+        strip = { start: indices.length, end: 0, bounds }
+        options.strips.push(strip)
+      }
+      strip.bounds.max.x = x + 1
+    }
     const level = terrainHeightAt(map, x, y)
     const water = cell.surface === 'water'
     const smooth = !water && joins(cell)
@@ -424,6 +438,7 @@ export function createTileGroundGeometry(map: TacticalMap, options: {
     if (inS || edgeHeight('s') !== top) quad(i1, o1, o2, i2)
     if (inE || edgeHeight('e') !== top) quad(i3, i2, o2, o3)
     if (inN || edgeHeight('n') !== top) quad(o0, i0, i3, o3)
+    if (strip) strip.end = indices.length
   }
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
@@ -438,6 +453,11 @@ export function createTileGroundGeometry(map: TacticalMap, options: {
   }
   geometry.computeBoundingBox()
   geometry.computeBoundingSphere()
+  if (options.strips && geometry.boundingBox) for (const { bounds } of options.strips) {
+    bounds.min.y = geometry.boundingBox.min.y
+    bounds.max.y = geometry.boundingBox.max.y
+    bounds.expandByScalar(.001)
+  }
   if (reliefFirst) geometry.userData.grassSurfaceGrid = { firstByCell: reliefFirst, width, height, subdivisions: latticeSteps }
   return geometry
 }
@@ -1200,7 +1220,10 @@ export function createGrassTufts(map: TacticalMap, props: readonly TacticalProp[
     return Boolean(cell?.revealed && cell.passable && cell.material === 'grass' && cell.surface === 'none')
   }
   const density = detail === 'full' ? 1 : .55
-  const tufts: Array<{ matrix: THREE.Matrix4; color: THREE.Color }> = []
+  // Общая партия газона тянулась на всю карту. Крупный план теперь
+  // отсекает дальние участки штатной проверкой сферы каждого InstancedMesh.
+  const tufts = new Map<number, Array<{ matrix: THREE.Matrix4; color: THREE.Color }>>()
+  const chunksAcross = Math.ceil(map.width / LANDSCAPE_CHUNK)
   const flowers: Array<{ matrix: THREE.Matrix4; color: THREE.Color }> = []
   const object = new THREE.Object3D()
   const tint = new THREE.Color()
@@ -1218,7 +1241,10 @@ export function createGrassTufts(map: TacticalMap, props: readonly TacticalProp[
     // Пучки чуть разнятся: свежие, потемнее, изредка подсохшие.
     const dry = n(6) > .9
     tint.setRGB(dry ? .95 : .73 + n(7) * .20, dry ? .84 : .82 + n(8) * .15, dry ? .45 : .68 + n(9) * .18)
-    tufts.push({ matrix: object.matrix.clone(), color: tint.clone() })
+    const key = Math.floor(y / LANDSCAPE_CHUNK) * chunksAcross + Math.floor(x / LANDSCAPE_CHUNK)
+    let chunk = tufts.get(key)
+    if (!chunk) { chunk = []; tufts.set(key, chunk) }
+    chunk.push({ matrix: object.matrix.clone(), color: tint.clone() })
   }
   for (let y = 0; y < map.height; y += 1) for (let x = 0; x < map.width; x += 1) {
     if (!lawn(x, y) || occupied.has(`${x},${y}`)) continue
@@ -1280,19 +1306,22 @@ export function createGrassTufts(map: TacticalMap, props: readonly TacticalProp[
       if (blend.grassAt(px, pz) > .58) place(x, y, px, pz, .46 + n(4) * .28, 500 + index * 13)
     }
   }
-  if (!tufts.length) return null
+  if (!tufts.size) return null
   const group = new THREE.Group()
   group.name = 'landscape-grass'
   const geometry = createGrassTuftGeometry()
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .85, metalness: 0, side: THREE.DoubleSide })
-  const mesh = new THREE.InstancedMesh(geometry, material, tufts.length)
-  tufts.forEach((tuft, index) => { mesh.setMatrixAt(index, tuft.matrix); mesh.setColorAt(index, tuft.color) })
-  mesh.instanceMatrix.needsUpdate = true
-  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
-  mesh.name = 'landscape-grass-blades'
-  mesh.receiveShadow = true
-  mesh.computeBoundingSphere()
-  group.add(mesh)
+  const blades = Array.from(tufts.values(), chunk => {
+    const mesh = new THREE.InstancedMesh(geometry, material, chunk.length)
+    chunk.forEach((tuft, index) => { mesh.setMatrixAt(index, tuft.matrix); mesh.setColorAt(index, tuft.color) })
+    mesh.instanceMatrix.needsUpdate = true
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+    mesh.name = 'landscape-grass-blades'
+    mesh.receiveShadow = true
+    mesh.computeBoundingSphere()
+    group.add(mesh)
+    return mesh
+  })
   const flowerGeometry = flowers.length ? createGrassFlowerGeometry() : null
   const flowerMaterial = flowers.length ? new THREE.MeshStandardMaterial({ roughness: .7, metalness: 0, side: THREE.DoubleSide, emissive: '#ffffff', emissiveIntensity: .06 }) : null
   const blossoms = flowerGeometry && flowerMaterial ? new THREE.InstancedMesh(flowerGeometry, flowerMaterial, flowers.length) : null
@@ -1316,14 +1345,16 @@ export function createGrassTufts(map: TacticalMap, props: readonly TacticalProp[
     const sample = grassSurfaceSampler(surfaceGeometry)
     if (!sample) return
     const matrix = new THREE.Matrix4()
-    for (let index = 0; index < mesh.count; index++) {
-      mesh.getMatrixAt(index, matrix)
-      const slope = blend?.liftAt?.(matrix.elements[12], matrix.elements[14]) ?? 0
-      matrix.elements[13] = sample(matrix.elements[12], matrix.elements[14], matrix.elements[13] - slope) + slope
-      mesh.setMatrixAt(index, matrix)
+    for (const mesh of blades) {
+      for (let index = 0; index < mesh.count; index++) {
+        mesh.getMatrixAt(index, matrix)
+        const slope = blend?.liftAt?.(matrix.elements[12], matrix.elements[14]) ?? 0
+        matrix.elements[13] = sample(matrix.elements[12], matrix.elements[14], matrix.elements[13] - slope) + slope
+        mesh.setMatrixAt(index, matrix)
+      }
+      mesh.instanceMatrix.needsUpdate = true
+      mesh.computeBoundingSphere()
     }
-    mesh.instanceMatrix.needsUpdate = true
-    mesh.computeBoundingSphere()
     if (blossoms) {
       for (let index = 0; index < blossoms.count; index++) {
         blossoms.getMatrixAt(index, matrix)
@@ -1342,7 +1373,7 @@ export function createGrassTufts(map: TacticalMap, props: readonly TacticalProp[
       disposed = true
       group.removeFromParent()
       group.clear()
-      mesh.dispose()
+      for (const mesh of blades) mesh.dispose()
       blossoms?.dispose()
       geometry.dispose()
       material.dispose()
