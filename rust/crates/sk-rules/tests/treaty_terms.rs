@@ -97,6 +97,15 @@ fn flight_rejects_direct_treaty_even_with_a_signed_confession() {
 }
 
 #[test]
+fn loss_of_the_king_does_not_replace_missing_evidence() {
+    let mut state = lair(&[("hero", 2_000)], None);
+    state["npc_world"] = json!({ "vitals": { "astohan-ares": { "alive": false } } });
+    state["worldMemory"]["knowledge_revealed"] = json!([{ "fact_id": format!("{CLUE_PREFIX}stormberg-journal-page") }]);
+    let error = resolve_with(NoRolls, &treaty("offer", "hero", None), &state, as_hero(&["hero"])).expect_err("одной улики недостаточно");
+    assert!(error.contains("SCENARIO_TREATY_TRUTH_MISSING"), "{error}");
+}
+
+#[test]
 fn empty_voter_snapshot_cannot_authorize_a_treaty() {
     let state = lair(&[("hero", 2_000)], None);
     let context = json!({ "allowedActorIds": ["hero"], "scenarioTreatyVoters": { "eligibleVoterIds": [] } });

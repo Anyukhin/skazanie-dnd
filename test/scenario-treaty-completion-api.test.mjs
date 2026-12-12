@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
-  campaignScenario, createCampaignState, normalizeCampaignState, planScene, resolveCommands, scenarioClueFactId, scenarioEnding,
+  campaignScenario, createCampaignState, normalizeCampaignState, planScene, resolveCommands, scenarioClueFactId, scenarioEnding, scenarioSecretsFor,
 } from './kit/fixtures.mjs'
 import { addPlayer, createCampaign, expectStatus, sendCommand, setupAdmin, startTestServer } from './kit/http.mjs'
 import { readJournal } from './kit/journal.mjs'
@@ -311,9 +311,10 @@ test('без Ареса журнал и слова Гедрика дают пр�
   const server = await startTestServer(t, { dice: MAX_DICE })
   const { client: admin } = await setupAdmin(server)
   const state = await lairState(code)
-  const scenario = await campaignScenario(state)
-  state.worldMemory.facts = state.worldMemory.facts.filter((fact) => fact.id !== 'fact-found-ares-confession')
-  state.worldMemory.knowledge_revealed = [{ fact_id: await scenarioClueFactId(scenario, 'camp-gedrik') }]
+  const testimony = (await scenarioSecretsFor(state, 'astohan-quiet-watch-camp')).find((secret) => secret.clue_id === 'camp-gedrik')
+  Object.assign(state.worldMemory.facts.find((fact) => fact.id === 'fact-found-ares-confession'), {
+    id: 'fact-found-camp-gedrik', subject_id: 'astohan-gedrik', summary: testimony.clue, supersedes_fact_id: testimony.fact_id,
+  })
   state.npc_world.vitals['astohan-ares'] = { ...state.npc_world.vitals['astohan-ares'], alive: false, hp: 0 }
   await createCampaign(admin, { code, state })
   const { client: player } = await addPlayer(server, admin, code, { heroIds: [HERO_ID] })
@@ -348,21 +349,36 @@ async function addressSargat(player, code) {
   })
 }
 
-test('удар и провал морали завершают охоту сразу, подписанное признание не меняет исход', { timeout: runnerTimeout(180_000) }, async (t) => {
-  const server = await startTestServer(t, { dice: MAX_DICE })
+test('удар и провал морали, поражение отряда завершают охоту сразу, признание не меняет исход', { timeout: runnerTimeout(240_000) }, async (t) => {
+  const dice = { ...MAX_DICE, rules: [
+    { purpose: '^death_saving_throw$', sides: 20, value: 10 },
+    { actor: '^astohan-sargat$', purpose: '^attack$', sides: 20, value: 19 },
+    ...MAX_DICE.rules,
+  ] }
+  const server = await startTestServer(t, { dice })
   const { client: admin } = await setupAdmin(server)
   const cases = []
   // Для ENDING-FLY-2 проверка морали в начале второго раунда даёт бегство.
   for (const [code, outcome, ending, command] of [
     ['ENDING-FLY-2', 'fled', 'banished', { command_type: 'EndTurn', actor_id: HERO_ID }],
     ['ENDING-REAL-SLAIN', 'enemies_defeated', 'slain', { command_type: 'MakeAttack', actor_id: HERO_ID, target_id: SARGAT }],
+    ['ENDING-REAL-DEFEAT', 'party_incapacitated', 'defeat', { command_type: 'EndTurn', actor_id: HERO_ID }],
   ]) {
     const state = await lairState(code, { combat: true })
     state.campaign_id = code
     state.dialogues = { 'astohan-ares': { flags: ['ares-signed-confession'] } }
     const boss = state.enemies.find(({ id }) => id === SARGAT)
-    boss.hp = ending === 'slain' ? 1 : Math.floor(boss.maxHp * 0.3)
     const hero = state.players.find(({ id }) => id === HERO_ID)
+    if (ending === 'defeat') {
+      // Герой выдержит урон без мгновенной гибели и стабилизируется за три спасброска.
+      Object.assign(hero, { hp: 1, maxHp: 180 })
+      boss.hp = boss.maxHp
+      state.mechanics.combat.initiative = [{ actor_id: HERO_ID, total: 20 }, { actor_id: SARGAT, total: 10 }]
+      state.mechanics.combat.active_index = 0
+      state.mechanics.conditions[SARGAT] = []
+    } else {
+      boss.hp = ending === 'slain' ? 1 : Math.floor(boss.maxHp * 0.3)
+    }
     state.mechanics.positions = { [HERO_ID]: { x: 2, y: 3 }, [SARGAT]: { x: 3, y: 3 } }
     Object.assign(hero, state.mechanics.positions[HERO_ID])
     Object.assign(boss, state.mechanics.positions[SARGAT])
@@ -413,6 +429,10 @@ test('старое сохранение между бегством и нагр�
   assert.ok(!room.social.npcs.some((npc) => npc.id === SARGAT && npc.available !== false))
   const initial = await readJournal(server, code, { useSnapshots: false })
   assert.match((await addressSargat(player, code)).body.code, /^NPC_(?:NOT_VISIBLE|UNAVAILABLE)$/u)
+  const phrase = await player.post('/api/narrate', {
+    campaign_id: code, actor_id: HERO_ID, action: 'Предлагаю Саргату договор', idempotency_key: 'late-treaty-phrase',
+  })
+  assert.equal(phrase.body.code, 'SCENARIO_TREATY_BOSS_GONE', phrase.text)
   for (const choice of ['signed-treaty', 'treaty', 'why']) {
     assert.equal((await sendCommand(player, code, choice, treatyOption(choice))).body.code, 'DIALOGUE_NPC_ABSENT')
   }
