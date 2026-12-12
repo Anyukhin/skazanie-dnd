@@ -397,6 +397,44 @@ fn enemy_facts_open_only_with_knowledge() {
 }
 
 #[test]
+fn observed_immunities_are_personal_and_caster_pools_stay_private() {
+    let mut state = private_state();
+    state["ruleset_id"] = json!("dnd_5e_2014");
+    state["enemies"][0]["x"] = json!(1);
+    state["enemies"][0]["y"] = json!(0);
+    state["mechanics"]["resources"] = json!({
+        "hero":{"spell_slots_1":{"current":2,"max":3}},
+        "goblin-secret":{"spell_slots_1":{"current":1,"max":2},"pact_slots":{"current":1,"max":2},"other":{"current":1,"max":1}}
+    });
+    state["mechanics"]["combat"]["observed_immunities"] = json!([
+        {"actor_id":"hero","target_id":"goblin-secret","damage_type":"fire","through_round":2,"private":"secret"},
+        {"actor_id":"goblin-secret","target_id":"hero","damage_type":"cold"},
+        {"actor_id":"hero","target_id":"unseen","damage_type":"poison"}
+    ]);
+    let public = room(&state, &user(), "hero");
+    assert_eq!(public["mechanics"]["combat"]["observed_immunities"], json!([{"actor_id":"hero","target_id":"goblin-secret","damage_type":"fire"}]));
+    assert_eq!(public["mechanics"]["resources"]["hero"], state["mechanics"]["resources"]["hero"]);
+    assert_eq!(public["mechanics"]["resources"]["goblin-secret"], json!({"other":{"current":1,"max":1}}));
+    assert_eq!(room(&state, &admin(), "")["mechanics"]["resources"], state["mechanics"]["resources"]);
+    state["scene"]["cells"][1]["revealed"] = json!(false);
+    assert!(room(&state, &user(), "hero")["mechanics"]["combat"].get("observed_immunities").is_none());
+    state["scene"]["cells"][1]["revealed"] = json!(true);
+    state["mechanics"]["conditions"]["goblin-secret"] = json!([{"id":"invisible"}]);
+    assert!(room(&state, &user(), "hero")["mechanics"]["combat"].get("observed_immunities").is_none());
+    let pool = json!({"resource":"spell_slots_1","before":3,"after":2,"amount":1,"max":4});
+    let raw = json!([
+        {"event_type":"ResourceSpent","actor_id":"goblin-secret","target_ids":["goblin-secret"],"visibility":"public","payload":pool},
+        {"event_type":"ResourceRestored","actor_id":"hero","target_ids":["goblin-secret"],"visibility":"public","payload":pool},
+        {"event_type":"ResourceSpent","actor_id":"goblin-secret","target_ids":["hero"],"visibility":"public","payload":pool}
+    ]);
+    let safe = events(&raw, &user(), "hero", Some(&state));
+    assert_eq!(safe[0]["payload"], json!({"resource":"spell_slots_1","amount":1}));
+    assert_eq!(safe[1]["payload"], safe[0]["payload"]);
+    assert_eq!(safe[2]["payload"], pool);
+    assert_eq!(events(&raw, &admin(), "", Some(&state)), raw);
+}
+
+#[test]
 fn combat_events_hide_enemy_numbers_inventory_and_saves() {
     let state = private_state();
     let projected = events(

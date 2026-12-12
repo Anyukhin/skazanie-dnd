@@ -34,6 +34,7 @@ use sk_geometry::Point;
 use sk_rules::areas::shape::spell_targets_at;
 use sk_rules::combat::turn::initiative_group_ids;
 use sk_rules::combat::monsters::{legendary_after_other_turn, legendary_trajectory};
+use sk_rules::combat::observations::{concealed, observed_immunity, spell_ineffective, wound_band};
 use sk_rules::combat::weapons::attack_profile_for;
 use sk_rules::constants::NPC_NO_TARGET_SKIP;
 use sk_rules::context::Context;
@@ -286,6 +287,16 @@ fn living_party(state: &Value) -> Vec<&Value> {
     party
 }
 
+/// Скрытый герой остаётся в очереди и удерживает бой открытым, но его
+/// координат нет у противника при выборе цели, укрытия и направления атаки.
+fn detected_party(state: &Value) -> Vec<&Value> {
+    let mut party = living_party(state);
+    if game::uses_2014(state) {
+        party.retain(|member| !concealed(state, &id_of(member)));
+    }
+    party
+}
+
 /// `unstableDyingParty(state)`: упавшие герои, чьи спасброски ещё идут.
 fn unstable_dying_party(state: &Value) -> Vec<&Value> {
     let members = party_members(state);
@@ -344,6 +355,9 @@ fn attackable_targets_for<'a>(state: &'a Value, enemy: &Value) -> Vec<&'a Value>
         targets.extend(living_enemies(state).into_iter().filter(|other| id_of(other) != enemy_id && !(is_hostile_summon(Some(other)) && source_effect(other) == own)));
     } else {
         targets.extend(living_enemies(state).into_iter().filter(|other| is_hostile_summon(Some(other))));
+    }
+    if game::uses_2014(state) {
+        targets.retain(|target| !concealed(state, &id_of(target)));
     }
     targets
 }
@@ -559,16 +573,16 @@ fn adjacent_enemy_ally(state: &Value, enemy: &Value, target: &Value) -> bool {
 
 fn adjacent_party_member(state: &Value, enemy: &Value) -> bool {
     let enemy_id = id_of(enemy);
-    living_party(state).iter().any(|member| distance_default(state, &id_of(member), &enemy_id) == CELL_FEET)
+    detected_party(state).iter().any(|member| distance_default(state, &id_of(member), &enemy_id) == CELL_FEET)
 }
 
 /// `meleeThreatWithinReach(state, enemy)`.
 fn melee_threat_within_reach(state: &Value, enemy: &Value) -> bool {
     let enemy_id = id_of(enemy);
-    living_party(state).iter().any(|member| {
+    detected_party(state).iter().any(|member| {
         let id = id_of(member);
         let feet = distance_default(state, &id, &enemy_id);
-        let speed = effective_speed_feet(state, member, &id) as f64;
+        let speed = if game::uses_2014(state) { 30.0 } else { effective_speed_feet(state, member, &id) as f64 };
         feet <= speed + CELL_FEET
     })
 }
@@ -592,7 +606,7 @@ fn ranged_threats<'a>(state: &'a Value, enemy: &Value) -> Result<Vec<&'a Value>,
     let enemy_id = id_of(enemy);
     let Some(from) = actor_point(state, &enemy_id) else { return Ok(Vec::new()) };
     let mut entries: Vec<(&Value, Option<Point>)> = Vec::new();
-    for hero in living_party(state) {
+    for hero in detected_party(state) {
         if ranged_profile_for(state, hero)?.is_some() && actor_point(state, &id_of(hero)).is_some() {
             entries.push((hero, actor_point(state, &id_of(hero))));
         }
@@ -873,7 +887,7 @@ fn bloodied_retreat_for(state: &Value, enemy: &Value) -> Result<Option<Point>, H
     let Some(from) = actor_point(state, &enemy_id) else { return Ok(None) };
     let budget_feet = remaining_movement_feet(state, &enemy_id);
     let mut heroes: Vec<(String, Point, Option<Value>)> = Vec::new();
-    for hero in living_party(state) {
+    for hero in detected_party(state) {
         let id = id_of(hero);
         let at = actor_point(state, &id);
         let profile = attack_profile_for(state, &id, None)?;
@@ -1081,8 +1095,10 @@ pub fn target_candidates<'a>(state: &'a Value, enemy: &Value) -> Result<Vec<Cand
             let range = number(profile.get("range_feet"));
             let in_range = in_attack_range(state, &enemy_id, &target_id, profile, enemy_at);
             let damage = average_damage(profile.get("damage_expression"), profile.get("damage_amount"));
-            let target_hp = max2(1.0, number_or(target.get("hp"), 1.0));
-            let target_armor = max2(0.0, number_or(target.get("armor"), 10.0));
+            let classic = game::uses_2014(state);
+            // Сравниваем собственные атаки при одной опорной КД (как в
+            // prefers_ranged_combat), без знания КД и оставшихся хитов героя.
+            let target_armor = if classic { 15.0 } else { max2(0.0, number_or(target.get("armor"), 10.0)) };
             let on_hit_condition = path(Some(profile), &["on_hit", "condition"]);
             let control_value = if js::truthy(on_hit_condition) && !condition_ids(state, &target_id).contains(&js::string(on_hit_condition)) {
                 let priority = profile.get("tactical_priority");
@@ -1090,6 +1106,12 @@ pub fn target_candidates<'a>(state: &'a Value, enemy: &Value) -> Result<Vec<Cand
             } else {
                 0.0
             };
+            if control_value == 0.0 && observed_immunity(state, &enemy_id, &target_id, profile.get("damage_type")) {
+                let extra_type = path(Some(profile), &["on_hit", "damage_type"]);
+                if extra_type.is_none() || observed_immunity(state, &enemy_id, &target_id, extra_type) {
+                    continue;
+                }
+            }
             let pack_value = if support && pack_trait { 90.0 } else { 0.0 };
             let recharge_value = if number(profile.get("recharge")) > 0.0 { RECHARGE_READY_BONUS } else { 0.0 };
             let distance = match (enemy_at, target_at) {
@@ -1102,7 +1124,6 @@ pub fn target_candidates<'a>(state: &'a Value, enemy: &Value) -> Result<Vec<Cand
             let cover_penalty = cover_target_penalty(&cover_level);
             let high_ground = if ranged { high_ground_bonus(state, enemy_at, target_at, &enemy_id, &target_id) } else { 0.0 };
             let blocked_shot = ranged && distance >= CELL_FEET && distance <= range && !in_range;
-            let finishing_blow = damage >= target_hp && ranged_at_melee_penalty == 0.0;
             let expected_damage = damage * hit_chance_for(profile, target_armor, ranged_at_melee_penalty != 0.0);
             let reachable_melee = !in_range && kind == Some("melee") && melee_reachable_this_turn(state, enemy, route.as_deref(), profile);
             let open = f64::from(u8::from(in_range && !blocked_shot)) * 1_000.0;
@@ -1112,10 +1133,20 @@ pub fn target_candidates<'a>(state: &'a Value, enemy: &Value) -> Result<Vec<Cand
             } else {
                 let wounded = if relentless {
                     max2(0.0, 800.0 - path_distance * 80.0)
-                } else if finishing_blow {
-                    260.0
+                } else if classic {
+                    match wound_band(target) {
+                        3 => 150.0,
+                        2 => 65.0,
+                        1 => 25.0,
+                        _ => 0.0,
+                    }
                 } else {
-                    js::round((1.0 - target_hp / max2(target_hp, number_or(target.get("maxHp"), target_hp))) * 100.0)
+                    let target_hp = max2(1.0, number_or(target.get("hp"), 1.0));
+                    if damage >= target_hp && ranged_at_melee_penalty == 0.0 {
+                        260.0
+                    } else {
+                        js::round((1.0 - target_hp / max2(target_hp, number_or(target.get("maxHp"), target_hp))) * 100.0)
+                    }
                 };
                 let armor_and_tactics = if relentless { 0.0 } else { max2(0.0, 22.0 - target_armor) * 4.0 + control_value + pack_value };
                 open + (if reachable_melee { reachable_melee_score(enemy) } else { 0.0 }) + has_path + min2(300.0, expected_damage * 24.0) + wounded + armor_and_tactics + recharge_value - path_distance * 3.0 - ranged_at_melee_penalty - cover_penalty
@@ -1425,14 +1456,17 @@ fn thrown_flask_command_for(state: &Value, enemy: &Value, usable: &[Value], econ
     let from = from?;
     let enemy_id = id_of(enemy);
     let range_feet = max2(CELL_FEET, number_or(path(Some(flask), &["use", "range_feet"]), 20.0));
-    let heroes: Vec<(String, f64)> = living_party(state)
+    let heroes: Vec<(String, f64)> = detected_party(state)
         .into_iter()
         .filter_map(|hero| actor_point(state, &id_of(hero)).map(|at| (id_of(hero), at)))
         .map(|(id, at)| {
             let feet = distance_between(state, &enemy_id, &id, Some(from), Some(at));
             (id, feet, at)
         })
-        .filter(|(id, feet, at)| *feet >= CELL_FEET && *feet <= range_feet && has_clear_actor_trajectory(state, &enemy_id, id, Some(from), Some(*at), false))
+        .filter(|(id, feet, at)| {
+            *feet >= CELL_FEET && *feet <= range_feet && has_clear_actor_trajectory(state, &enemy_id, id, Some(from), Some(*at), false)
+                && !observed_immunity(state, &enemy_id, id, path(Some(flask), &["use", "damage_type"]))
+        })
         .map(|(id, feet, _)| (id, feet))
         .collect();
     let order = sorted_indices(heroes.len(), |left, right| or_else(heroes[left].1 - heroes[right].1, || compare_text(&heroes[left].0, &heroes[right].0)));
@@ -1487,6 +1521,11 @@ fn spell_cast_command(enemy: &Value, spell: &Value, extra: (&str, Value)) -> Val
     if type_is(spell.get("id"), "command") {
         command.insert("spell_option".into(), single("halt"));
     }
+    if extra.0 == "target_ids" {
+        if let Some(first) = extra.1.get(0) {
+            command.insert("target_id".into(), first.clone());
+        }
+    }
     command.insert(extra.0.into(), extra.1);
     Value::Object(command)
 }
@@ -1537,9 +1576,53 @@ fn spell_level_value(command: &Value, spell: &Value) -> Value {
     js::num(number(nullish(command.get("slot_level"), spell.get("level"))))
 }
 
+/// Для лечения касанием ищем клетку, до которой хватает обычного движения.
+/// Не покидаем досягаемость противника и не идём по огню ради подхода.
+fn approach_for_healing(state: &NormalizedState, enemy: &Value, ally: &str, at: Point, spell: &Value) -> Result<Option<Vec<Value>>, Halt> {
+    let id = id_of(enemy);
+    let budget = remaining_movement_feet(state, &id);
+    let range = max2(CELL_FEET, number(spell.get("range")));
+    let Some(from) = actor_point(state, &id) else { return Ok(None) };
+    if budget < CELL_FEET || distance_between(state, &id, ally, Some(from), Some(at)) > budget + range {
+        return Ok(None);
+    }
+    let destinations = ranked_positions(state, enemy, budget, Some(at), |cell| {
+        let close = distance_between(state, &id, ally, Some(cell), Some(at)) <= range;
+        (close && clear_between(state, &id, ally, Some(cell), Some(at))).then_some(-chebyshev(from, cell))
+    }, None, false);
+    let threats = attackable_targets_for(state, enemy);
+    let fire = sk_rules::burning_surface::burning_cells(state);
+    for (_, destination) in destinations {
+        let Some(route) = affordable_route_to(state, enemy, destination, budget) else { continue };
+        let mut previous = from;
+        let unsafe_path = route.path.iter().any(|&to| {
+            let leaves_reach = threats.iter().any(|threat| {
+                let target = id_of(threat);
+                let location = actor_point(state, &target);
+                distance_between(state, &id, &target, Some(previous), location) <= CELL_FEET
+                    && distance_between(state, &id, &target, Some(to), location) > CELL_FEET
+            });
+            previous = to;
+            leaves_reach || sk_rules::burning_surface::anchor_in_fire(state, &fire, &id, to)
+        });
+        if unsafe_path {
+            continue;
+        }
+        let step = json!({ "command_type": "MoveActor", "actor_id": id, "to": point_json(destination) });
+        if !npc_command_valid(state, &step)? {
+            continue;
+        }
+        let moved = state_after_approach(state, &id, destination, economy_of(state, &id), route.cost_feet)?;
+        if let Some(cast) = validate_spell_plan(&moved, enemy, spell, ("target_id", single(ally)))? {
+            return Ok(Some(vec![step, cast]));
+        }
+    }
+    Ok(None)
+}
+
 /// Союзники упорядочены по тяжести ран. Недосягаемый или неподходящий
 /// для данного заклинания союзник не мешает оказать помощь следующему.
-fn healing_spell_for(state: &NormalizedState, enemy: &Value, spells: &[Value]) -> Result<Option<Value>, Halt> {
+fn healing_spell_for(state: &NormalizedState, enemy: &Value, spells: &[Value]) -> Result<Option<Vec<Value>>, Halt> {
     if !spells.iter().any(|spell| type_is(spell.get("kind"), "healing")) {
         return Ok(None);
     }
@@ -1547,7 +1630,7 @@ fn healing_spell_for(state: &NormalizedState, enemy: &Value, spells: &[Value]) -
     let Some(from) = actor_point(state, &id) else { return Ok(None) };
     let wounded: Vec<(String, Point, f64, f64)> = living_enemies(state)
         .into_iter()
-        .filter(|ally| id_of(ally) != id && !is_hostile_summon(Some(ally)) && !js::is_true(enemy.get("hostile_to_all")))
+        .filter(|ally| id_of(ally) != id && !is_hostile_summon(Some(ally)) && !js::is_true(enemy.get("hostile_to_all")) && (!game::uses_2014(state) || !concealed(state, &id_of(ally))))
         .map(|ally| (id_of(ally), actor_point(state, &id_of(ally)), max2(0.0, number_or(ally.get("hp"), 0.0)), max2(1.0, number_or(ally.get("maxHp"), 1.0))))
         .filter_map(|(ally_id, at, hp, maximum)| at.map(|at| (ally_id, at, hp, maximum)))
         .filter(|(_, _, hp, maximum)| *hp > 0.0 && hp * 100.0 <= maximum * NPC_SPELL_HEAL_HP_PERCENT)
@@ -1560,10 +1643,15 @@ fn healing_spell_for(state: &NormalizedState, enemy: &Value, spells: &[Value]) -
         let (ally_id, at, _, _) = &wounded[index];
         for healing in spells.iter().filter(|spell| type_is(spell.get("kind"), "healing") && matches!(spell["target"].as_str(), Some("ally" | "creature"))) {
             if distance_between(state, &id, ally_id, Some(from), Some(*at)) > max2(CELL_FEET, number(healing.get("range"))) || !clear_between(state, &id, ally_id, Some(from), Some(*at)) {
+                if game::uses_2014(state) && type_is(healing.get("actionType"), "action") {
+                    if let Some(plan) = approach_for_healing(state, enemy, ally_id, *at, healing)? {
+                        return Ok(Some(plan));
+                    }
+                }
                 continue;
             }
             if let Some(command) = validate_spell_plan(state, enemy, healing, ("target_id", Value::String(ally_id.clone())))? {
-                return Ok(Some(command));
+                return Ok(Some(vec![command]));
             }
         }
     }
@@ -1572,7 +1660,7 @@ fn healing_spell_for(state: &NormalizedState, enemy: &Value, spells: &[Value]) -
 
 /// `monsterSpellPlanFor(state, enemy, candidate, economy)`: лечение союзника,
 /// контроль, область по двоим героям, урон по лучшей цели.
-fn monster_spell_plan_for(state: &NormalizedState, enemy: &Value, candidate: Option<&Candidate<'_>>, economy: Option<&Value>) -> Result<Option<Value>, Halt> {
+fn monster_spell_plan_for(state: &NormalizedState, enemy: &Value, candidate: Option<&Candidate<'_>>, economy: Option<&Value>) -> Result<Option<Vec<Value>>, Halt> {
     if js::is_false(get(economy, "action")) {
         return Ok(None);
     }
@@ -1587,12 +1675,34 @@ fn monster_spell_plan_for(state: &NormalizedState, enemy: &Value, candidate: Opt
             Some(target_id) => (distance_between(state, &id, target_id, Some(from), Some(at)), clear_between(state, &id, target_id, Some(from), Some(at))),
             None => (distance_to_point(state, &id, Some(from), at), clear_to_point(state, &id, Some(from), at)),
         };
-        distance <= max2(CELL_FEET, number(spell.get("range"))) && (distance <= CELL_FEET || clear)
+        distance <= max2(CELL_FEET, number(spell.get("range"))) && (clear || (!game::uses_2014(state) && distance <= CELL_FEET))
     };
     let active_concentration = js::truthy(path(Some(state), &["mechanics", "concentration", &id]));
 
     if let Some(command) = healing_spell_for(state, enemy, &spells)? {
         return Ok(Some(command));
+    }
+
+    // Прислужник MM14 помогает сразу нескольким бойцам, когда лечить
+    // некого. Не прерываем уже поддерживаемое заклинание ради нового.
+    if game::uses_2014(state) && !active_concentration && !js::is_true(enemy.get("hostile_to_all")) {
+        if let Some(bless) = spells.iter().find(|spell| type_is(spell.get("id"), "bless")) {
+            let mut allies: Vec<String> = living_enemies(state).into_iter()
+                .filter(|ally| !is_hostile_summon(Some(ally)))
+                .map(id_of)
+                .filter(|ally| {
+                    !concealed(state, ally) && !game::has_condition(state, ally, "bless-d4")
+                        && (ally == &id || actor_point(state, ally).is_some_and(|at| in_range(bless, at, Some(ally))))
+                })
+                .collect();
+            allies.sort_by_key(|ally| ally == &id);
+            allies.truncate(js::safe_int(bless.get("maxTargets"), 1).max(1) as usize);
+            if allies.len() >= 2 {
+                if let Some(cast) = validate_spell_plan(state, enemy, bless, ("target_ids", json!(allies)))? {
+                    return Ok(Some(vec![cast]));
+                }
+            }
+        }
     }
 
     // Лучший противник для оружия уже может быть под контролем или за
@@ -1613,6 +1723,7 @@ fn monster_spell_plan_for(state: &NormalizedState, enemy: &Value, candidate: Opt
             let conditions = list(spell.get("conditions"));
             let control = type_is(spell.get("target"), "enemy")
                 && matches!(spell.get("conditions"), Some(Value::Array(items)) if !items.is_empty())
+                && !spell_ineffective(state, &id, &target_id, spell)
                 && conditions.iter().all(|condition| !target_conditions.contains(&js::string(Some(condition))))
                 && (!js::truthy(spell.get("concentration")) || !active_concentration)
                 && in_range(spell, target_at, Some(&target_id));
@@ -1622,23 +1733,24 @@ fn monster_spell_plan_for(state: &NormalizedState, enemy: &Value, candidate: Opt
             let Some(command) = validate_spell_plan(state, enemy, spell, ("target_id", Value::String(target_id.clone())))? else { continue };
             let targets = living_targets(state, &command, spell);
             if targets.len() == 1 && id_of(&targets[0]) == target_id {
-                return Ok(Some(command));
+                return Ok(Some(vec![command]));
             }
         }
     }
 
-    // У фанатика SRD «Приказ» не требует концентрации. Поддерживаем
-    // «Удержание личности» и останавливаем другого противника.
-    if !game::uses_2014(state) {
+    // «Приказ» не требует концентрации. Фанатик MM14 может продолжить
+    // «Удержание личности» и попытаться остановить второго героя.
+    if !game::uses_2014(state) || (active_concentration && targets.len() > 1) {
         if let Some(command) = spells.iter().find(|spell| type_is(spell.get("id"), "command")) {
             for target in &targets {
                 let target_id = id_of(target);
                 let Some(at) = actor_point(state, &target_id) else { continue };
-                if incapacitating_condition_for(state, &target_id).is_some() || condition_ids(state, &target_id).iter().any(|id| id.starts_with("command:")) || !in_range(command, at, Some(&target_id)) {
+                if incapacitating_condition_for(state, &target_id).is_some() || condition_ids(state, &target_id).iter().any(|id| id.starts_with("command:"))
+                    || !in_range(command, at, Some(&target_id)) || spell_ineffective(state, &id, &target_id, command) {
                     continue;
                 }
                 if let Some(cast) = validate_spell_plan(state, enemy, command, ("target_id", single(&target_id)))? {
-                    return Ok(Some(cast));
+                    return Ok(Some(vec![cast]));
                 }
             }
         }
@@ -1662,18 +1774,24 @@ fn monster_spell_plan_for(state: &NormalizedState, enemy: &Value, candidate: Opt
         }
         centers.push(Center { at, priority, tie });
     };
-    for hero in &targets {
-        if let Some(at) = actor_point(state, &id_of(hero)) {
-            add_center(at, 0, id_of(hero));
+    let area_spells: Vec<_> = spells.iter().filter(|spell| {
+        type_is(spell.get("target"), "point") && number(spell.get("radius")) > 0.0 && js::truthy(spell.get("damage"))
+            && (!js::truthy(spell.get("concentration")) || !active_concentration)
+    }).collect();
+    if targets.len() >= 2 && !area_spells.is_empty() {
+        for hero in &targets {
+            if let Some(at) = actor_point(state, &id_of(hero)) {
+                add_center(at, 0, id_of(hero));
+            }
         }
-    }
-    for cell in scene_cells(state) {
-        if type_is(cell.get("type"), "wall") || js::is_false(cell.get("revealed")) {
-            continue;
+        for cell in scene_cells(state) {
+            if type_is(cell.get("type"), "wall") || js::is_false(cell.get("revealed")) {
+                continue;
+            }
+            let x = cell.get("x");
+            let y = cell.get("y");
+            add_center(cell_point(cell), 1, format!("{},{}", js::string(x), js::string(y)));
         }
-        let x = cell.get("x");
-        let y = cell.get("y");
-        add_center(cell_point(cell), 1, format!("{},{}", js::string(x), js::string(y)));
     }
     struct AreaOption<'s> {
         spell: &'s Value,
@@ -1685,8 +1803,9 @@ fn monster_spell_plan_for(state: &NormalizedState, enemy: &Value, candidate: Opt
         command: Option<Value>,
     }
     let mut options: Vec<AreaOption<'_>> = Vec::new();
-    for spell in &spells {
-        if !type_is(spell.get("target"), "point") || !(number(spell.get("radius")) > 0.0) || !js::truthy(spell.get("damage")) || (js::truthy(spell.get("concentration")) && active_concentration) {
+    for spell in area_spells {
+        let eligible: IndexSet<_> = targets.iter().copied().map(id_of).filter(|target| !spell_ineffective(state, &id, target, spell)).collect();
+        if eligible.len() < 2 {
             continue;
         }
         let mut best: Option<AreaOption<'_>> = None;
@@ -1696,7 +1815,7 @@ fn monster_spell_plan_for(state: &NormalizedState, enemy: &Value, candidate: Opt
             }
             let command = spell_cast_command(enemy, spell, ("to", point_json(center.at)));
             let affected = living_targets(state, &command, spell);
-            let party_targets = affected.iter().filter(|target| targets.iter().any(|known| id_of(known) == id_of(target))).count();
+            let party_targets = affected.iter().filter(|target| eligible.contains(&id_of(target))).count();
             let friendly_fire = affected.iter().any(|target| game::is_enemy_actor(state, &id_of(target)));
             if party_targets < 2 || friendly_fire {
                 continue;
@@ -1739,7 +1858,7 @@ fn monster_spell_plan_for(state: &NormalizedState, enemy: &Value, candidate: Opt
     }
     let order = area_order(&validated);
     if let Some(first) = order.first() {
-        return Ok(validated[*first].command.clone());
+        return Ok(validated[*first].command.clone().map(|cast| vec![cast]));
     }
 
     for target in targets {
@@ -1747,7 +1866,8 @@ fn monster_spell_plan_for(state: &NormalizedState, enemy: &Value, candidate: Opt
         let Some(target_at) = actor_point(state, &target_id) else { continue };
         let mut damaging: Vec<(&Value, Value, f64, bool)> = Vec::new();
         for spell in &spells {
-            if !matches!(spell["target"].as_str(), Some("enemy" | "creature")) || !js::truthy(spell.get("damage")) || (js::truthy(spell.get("concentration")) && active_concentration) || !in_range(spell, target_at, Some(&target_id)) {
+            if !matches!(spell["target"].as_str(), Some("enemy" | "creature")) || !js::truthy(spell.get("damage")) || spell_ineffective(state, &id, &target_id, spell)
+                || (js::truthy(spell.get("concentration")) && active_concentration) || !in_range(spell, target_at, Some(&target_id)) {
                 continue;
             }
             let Some(command) = validate_spell_plan(state, enemy, spell, ("target_id", Value::String(target_id.clone())))? else { continue };
@@ -1761,7 +1881,7 @@ fn monster_spell_plan_for(state: &NormalizedState, enemy: &Value, candidate: Opt
         }
         // Для тяжело раненой цели сохраняем ресурс, если заговор
         // даёт хотя бы половину среднего урона лучшего заклинания.
-        let wounded = number(target.get("hp")) <= number(target.get("maxHp")) * BLOODIED_RATIO;
+        let wounded = if game::uses_2014(state) { wound_band(target) == 3 } else { number(target.get("hp")) <= number(target.get("maxHp")) * BLOODIED_RATIO };
         let strongest = damaging.iter().map(|(_, _, score, _)| *score).fold(0.0, f64::max);
         let conserve = wounded && damaging.iter().any(|(_, _, score, limited)| !limited && *score * 2.0 >= strongest);
         if conserve {
@@ -1772,7 +1892,7 @@ fn monster_spell_plan_for(state: &NormalizedState, enemy: &Value, candidate: Opt
             or_else(r.2 - l.2, || or_else(f64::from(l.3) - f64::from(r.3), || compare_text(&js::s(l.0.get("id")), &js::s(r.0.get("id")))))
         });
         if let Some(index) = order.first() {
-            return Ok(Some(damaging[*index].1.clone()));
+            return Ok(Some(vec![damaging[*index].1.clone()]));
         }
     }
     Ok(None)
@@ -1812,7 +1932,7 @@ pub fn plan_legendary_action_normalized(state: &NormalizedState, boss_id: &str) 
     let from = actor_point(&state, boss_id);
     let Some(from) = from.filter(|_| remaining > 0.0) else { return Ok(None) };
     let scene = sk_rules::tactical_geometry::Scene::new(&state);
-    let targets: Vec<LegendaryTarget> = living_party(&state)
+    let targets: Vec<LegendaryTarget> = detected_party(&state)
         .into_iter()
         .filter_map(|hero| actor_point(&state, &id_of(hero)).map(|at| (id_of(hero), at)))
         .map(|(id, at)| LegendaryTarget { distance_feet: distance_between(&state, boss_id, &id, Some(from), Some(at)), id })
@@ -1827,6 +1947,24 @@ pub fn plan_legendary_action_normalized(state: &NormalizedState, boss_id: &str) 
 /// `publicTacticFor(state, enemy, candidate, commands)`: причина выбора,
 /// видимая за столом (`{ tactic, target_id }`).
 pub fn public_tactic_for(state: &Value, enemy: &Value, candidate: Option<&Candidate<'_>>, commands: &[Value]) -> Option<Value> {
+    // У области и помощи союзнику нет индивидуальной цели среди героев.
+    // Не выдаём за неё противника, выбранного для запасного удара.
+    if game::uses_2014(state) {
+        if commands.iter().any(|command| type_is(command.get("command_type"), "UseMonsterAction")) {
+            return Some(json!({"tactic":"накрывает область"}));
+        }
+        if let Some(cast) = commands.iter().find(|command| type_is(command.get("command_type"), "CastSpell")) {
+            if type_is(cast.get("spell_id"), "bless") {
+                return Some(json!({"tactic":"поддерживает союзников"}));
+            }
+            if cast.get("target_id").and_then(Value::as_str).is_some_and(|id| game::is_enemy_actor(state, id)) {
+                return Some(json!({"tactic":"выхаживает союзника"}));
+            }
+            if cast.get("to").is_some() {
+                return Some(json!({"tactic":"бьёт заклинанием по области"}));
+            }
+        }
+    }
     let candidate = candidate?;
     let target_id = id_of(candidate.actor);
     let profile = &candidate.profile;
@@ -1882,7 +2020,11 @@ fn monster_area_plan_for(state: &Value, enemy: &Value, candidate: Option<&Candid
         return Ok(None);
     }
     let actions: Vec<&Value> = list(enemy.get("special_actions")).iter().filter(|action| type_is(action.get("kind"), "save_area")).collect();
-    let origins: Vec<Point> = living_party(state).into_iter().filter_map(|target| actor_point(state, &id_of(target))).collect();
+    if actions.is_empty() {
+        return Ok(None);
+    }
+    let party = detected_party(state);
+    let origins: Vec<Point> = party.iter().filter_map(|target| actor_point(state, &id_of(target))).collect();
     let attack_value = match candidate {
         Some(candidate) => average_damage(candidate.profile.get("damage_expression"), candidate.profile.get("damage_amount")) * multiattack_count(enemy) * 0.6,
         None => 0.0,
@@ -1898,8 +2040,15 @@ fn monster_area_plan_for(state: &Value, enemy: &Value, candidate: Option<&Candid
             if preview.affected_ids.iter().any(|target| game::is_enemy_actor(state, target)) {
                 continue;
             }
-            let damage: f64 = list(preview.action.get("damage")).iter().fold(0.0, |sum, component| sum + average_damage(component.get("expression"), component.get("amount")));
-            let score = damage * preview.affected_ids.len() as f64;
+            let score: f64 = preview.affected_ids.iter()
+                .filter(|target| !game::uses_2014(state) || party.iter().any(|known| id_of(known) == **target))
+                .map(|target| list(preview.action.get("damage")).iter()
+                    .filter(|component| !observed_immunity(state, &id, target, component.get("type")))
+                    .map(|component| average_damage(component.get("expression"), component.get("amount"))).sum::<f64>())
+                .sum();
+            if game::uses_2014(state) && score <= 0.0 {
+                continue;
+            }
             if score >= attack_value && best.as_ref().is_none_or(|(best_score, _, _)| score > *best_score) {
                 best = Some((score, action.get("id").cloned(), *to));
             }
@@ -2002,7 +2151,8 @@ fn plan_npc_turn_candidate(state: &NormalizedState, enemy_id: &str, preferred: O
     // «Лечащее слово» оставляет действие для обычной атаки. Одно бонусное
     // действие делят лечение, зелье, яд и манёвры. Двойную магию не планируем.
     let bonus_heal = if healing_sip.is_none() && bloodied_retreat.is_none() && !js::is_false(get(economy, "bonus_action")) && used_before_plan == 0.0 {
-        healing_spell_for(state, enemy, &available_monster_spells(state, enemy, "bonus_action"))?
+        // Подход предусмотрен только для заклинания за основное действие.
+        healing_spell_for(state, enemy, &available_monster_spells(state, enemy, "bonus_action"))?.and_then(|mut commands| commands.pop())
     } else {
         None
     };
@@ -2020,7 +2170,7 @@ fn plan_npc_turn_candidate(state: &NormalizedState, enemy_id: &str, preferred: O
     }
     let spell_plan = if cast_bonus || bloodied_retreat.is_some() { None } else { monster_spell_plan_for(state, enemy, candidate, economy)? };
     if let Some(spell) = spell_plan {
-        return Ok(with_support(vec![spell]));
+        return Ok(with_support(spell));
     }
     let enemy_at = actor_point(state, enemy_id);
     let Some(candidate) = candidate else {
@@ -2128,6 +2278,19 @@ fn plan_npc_turn_candidate(state: &NormalizedState, enemy_id: &str, preferred: O
         commands.extend(attack_commands(state, enemy, &target_id, profile));
     }
     let attack_planned = commands.iter().any(|command| type_is(command.get("command_type"), "MakeAttack"));
+    // После обычного сближения конус может накрыть сразу нескольких героев.
+    // Заново оцениваем область с новой позиции, не меняя начатую мультиатаку
+    // и не добавляя второе действие к Рывку.
+    if game::uses_2014(state) && attack_planned && used_before_plan == 0.0 && !list(enemy.get("special_actions")).is_empty() {
+        if let Some(position) = planned_position.filter(|_| commands.len() == 2 && type_is(commands[0].get("command_type"), "MoveActor") && commands[0].get("monster_ability").is_none()) {
+            let moved = state_after_approach(state, enemy_id, position, economy, planned_movement_feet)?;
+            if let Some(area) = monster_area_plan_for(&moved, enemy, Some(candidate))? {
+                if npc_command_valid(&moved, &area)? {
+                    return Ok(with_support(vec![commands[0].clone(), area]));
+                }
+            }
+        }
+    }
     if !attack_planned && !movement_only_phase && planned_position.is_none() {
         if let Some(flask) = thrown_flask_command_for(state, enemy, &usable, economy, enemy_at) {
             commands.push(flask);
@@ -2142,7 +2305,7 @@ fn plan_npc_turn_candidate(state: &NormalizedState, enemy_id: &str, preferred: O
     }
     if attack_planned && !has_bonus_equipment && profile_kind(Some(profile)) == Some("melee") && attacks_allowed <= 1.0 && has_trait(enemy, "nimble-escape") && !js::is_false(get(economy, "bonus_action")) {
         let retreat_state = match planned_position {
-            Some(position) => Some(retreat_state_at(state, enemy_id, position, economy, planned_movement_feet)?),
+            Some(position) => Some(state_after_approach(state, enemy_id, position, economy, planned_movement_feet)?),
             None => None,
         };
         let retreat_state_ref = retreat_state.as_ref().unwrap_or(state);
@@ -2160,10 +2323,10 @@ fn plan_npc_turn_candidate(state: &NormalizedState, enemy_id: &str, preferred: O
     Ok(commands)
 }
 
-/// Состояние для хитрого отхода после подхода: существо уже стоит на
-/// клетке плана и потратило его движение.
-fn retreat_state_at(state: &Value, enemy_id: &str, position: Point, economy: Option<&Value>, planned_movement_feet: f64) -> Result<Value, Halt> {
-    let mut retreat = normalize_campaign_state(state)?;
+/// Проверка следующей команды после подхода: существо уже стоит на клетке
+/// плана и потратило его движение. Сам путь впоследствии исполняет движок.
+fn state_after_approach(state: &NormalizedState, enemy_id: &str, position: Point, economy: Option<&Value>, planned_movement_feet: f64) -> Result<NormalizedState, Halt> {
+    let mut retreat = (**state).clone();
     let spent = max2(0.0, number_or(get(economy, "movement_spent"), 0.0)) + planned_movement_feet;
     if let Some(mechanics) = retreat.get_mut("mechanics").and_then(Value::as_object_mut) {
         let positions = mechanics.entry("positions").or_insert_with(|| json!({}));
@@ -2180,7 +2343,7 @@ fn retreat_state_at(state: &Value, enemy_id: &str, position: Point, economy: Opt
         entry.insert("movement_spent".into(), js::num(spent));
         economy.insert(enemy_id.to_string(), Value::Object(entry));
     }
-    Ok(retreat)
+    NormalizedState::normalize_owned(retreat)
 }
 
 // --- цикл сервера --------------------------------------------------------------------

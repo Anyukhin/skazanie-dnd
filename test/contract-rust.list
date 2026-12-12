@@ -213,6 +213,7 @@ test/social-memory-api.test.mjs # память собеседника о пос�
 test/promises-api.test.mjs # обещания словами: срок по мировым часам, без выгоды и без дублей, список «что я обещал», replay и restart
 test/social-outcomes-api.test.mjs # социальный исход словами: подкуп по сумме, отказ без денег, нажим и обман по social_dcs, Проницательность слышит тему, тайна хранителя только после проверки, replay и restart
 test/npc-turn-fallback-api.test.mjs    # ход NPC при перекрытой линии, летопись, повтор и restart
+test/enemy-decisions-api.test.mjs      # иммунитет по попаданию, подход для лечения, проекция, повтор и restart
 test/combat-journal-order-api.test.mjs # порядок хроники при атаке по возможности, restart, повтор (кости данными)
 test/shillelagh-api.test.mjs           # «Дубинка» друида через API, restart (кости данными)
 test/sneak-attack-http.test.mjs        # Скрытая атака: права, ключ, журнал через readJournal, restart

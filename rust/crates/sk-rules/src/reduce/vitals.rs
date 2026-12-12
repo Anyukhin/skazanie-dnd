@@ -54,6 +54,7 @@ fn resting_reason(state: &Value, target: &str) -> String {
 use crate::combat::monsters::{sync_authored_npc_vital, sync_social_npc_vital};
 
 pub fn damage_applied(state: &mut Value, event: &Event) {
+    crate::combat::observations::record_hit(state, event);
     let target = target_of(event);
     let payload = payload(event).clone();
     if let Some(effect_id) = payload.get("area_damage_effect_id").filter(|value| truthy(Some(value))).map(|value| s(Some(value))) {
