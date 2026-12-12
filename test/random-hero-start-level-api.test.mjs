@@ -201,7 +201,9 @@ test('Мистический рыцарь и Мистический ловкач
     assert.equal(expectStatus(await sendCommand(caster, arena, 'cast', cast)).idempotent_replay, true)
     const after = expectStatus(await caster.get(`/api/rooms/${arena}`)).state
     assert.equal(after.mechanics.resources[hero.id].spell_slots_2.current, 2)
-    assert.ok(after.enemies[0].hp < 40)
+    assert.equal(after.enemies[0].hp, undefined, 'точные хиты противника скрыты от игрока')
+    const journal = await readJournal(server, arena)
+    assert.ok(journal.state.enemies[0].hp < 40, 'сервер применил урон заклинания')
   }
 })
 
