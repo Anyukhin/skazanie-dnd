@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { compileClientModules } from './kit/client-ts.mjs'
 
-const { modules: [actions, progression, spells, advancement] } = await compileClientModules([
-  'src/combat-actions.ts', 'src/character-progression.ts', 'src/combat-spells.ts', 'src/random-hero-advancement.ts',
+const { modules: [actions, progression, spells, advancement, cards] } = await compileClientModules([
+  'src/combat-actions.ts', 'src/character-progression.ts', 'src/combat-spells.ts', 'src/random-hero-advancement.ts', 'src/hero-combat-catalog.ts',
 ], { args: ['src/phb-rules.d.ts'] })
 
 // Короткий ответ сервера специально уже полного набора PHB. Даже вариант из
@@ -119,4 +119,46 @@ test('если каталог утратил обязательную Волше
   assert.throws(() => advancement.nextRandomAdvancementCommand(rogue, 3, 'dnd_5e_2014', () => 0, {
     ...policy, class_spell_ids: { wizard: ['light', 'shield'] },
   }), /каталог/iu)
+})
+
+const strictRoom = { ruleset_id: 'dnd_5e_2014', catalog_policy_id: policy.id }
+
+test('боевые карточки и ресурсы строгого мира берутся только из проекции, даже пустой', () => {
+  const hero = { id: 'hero', level: 7, characterClass: 'wizard', role: 'Волшебник', combatActions: [], combatSpells: [] }
+  assert.deepEqual(cards.heroCombatCardsFor(strictRoom, hero), { actions: [], spells: [] })
+  assert.deepEqual(cards.heroResourcesFor(strictRoom, hero.id, hero), {})
+  const spell = { id: 'light', prepared: false }
+  const action = { id: 'hide' }
+  const projected = { ...hero, combatSpells: [spell], combatActions: [action] }
+  assert.deepEqual(cards.heroCombatCardsFor(strictRoom, projected), { spells: [spell], actions: [action] })
+  const pool = { spell_slots_1: { current: 0, max: 1 } }
+  assert.deepEqual(cards.heroResourcesFor({ ...strictRoom, mechanics: { resources: { hero: pool } } }, hero.id, hero), pool)
+  for (const ruleset_id of ['dnd_5e_2014', 'srd_5_2_1']) {
+    const previous = cards.heroCombatCardsFor({ ruleset_id }, hero)
+    assert.ok(previous.actions.length > 0 && previous.spells.length > 0)
+    assert.ok(cards.heroResourcesFor({ ruleset_id }, hero.id, hero).spell_slots_1)
+  }
+})
+
+test('книга для чтения отделена от действий героя и не расширяется при отказе или чужом ответе', () => {
+  const hero = { combatSpells: [{ id: 'aid', prepared: false, sourceClasses: ['бард (TCE)', 'жрец'] }] }
+  const ids = (entries) => entries.map(({ id }) => id)
+  for (const response of [undefined, { ...policy, id: 'other' }]) {
+    const pending = cards.spellbookForRoom(strictRoom, hero.combatSpells, response)
+    assert.deepEqual(ids(pending.catalog), ['aid'])
+    assert.deepEqual(ids(pending.hero), ['aid'])
+  }
+  const book = cards.spellbookForRoom(strictRoom, hero.combatSpells, policy)
+  assert.deepEqual(ids(book.catalog).sort(), [...policy.spell_ids].sort())
+  assert.deepEqual(ids(book.hero), ['aid'])
+  assert.equal(book.hero[0].prepared, false)
+  for (const list of [book.hero, book.catalog]) {
+    const aid = list.find((spell) => spell.id === 'aid')
+    assert.deepEqual(aid.classes, ['cleric'])
+    assert.deepEqual(aid.subclasses, [])
+    assert.ok(!aid.sourceClasses?.some((name) => name.includes('TCE')))
+  }
+  const legacy = cards.spellbookForRoom({ ruleset_id: 'dnd_5e_2014' }, hero.combatSpells)
+  assert.ok(ids(legacy.catalog).includes('absorb-elements'))
+  assert.equal(legacy.hero[0].sourceClasses[0], 'бард (TCE)')
 })

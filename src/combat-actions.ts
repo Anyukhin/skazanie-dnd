@@ -147,6 +147,15 @@ export function subclassOptionsFor(player?: Player, policy?: CatalogPolicy) {
   return policy ? options.filter((option) => policy.subclass_ids.includes(option.id)) : options
 }
 
+/** В описании заклинания подклассы записаны подписями «домен жизни (жрец)».
+ * Сопоставляем их только для чтения, право выбора выше проверяется по id. */
+export function spellSubclassLabels(policy: CatalogPolicy) {
+  const allowed = new Set(policy.subclass_ids)
+  return new Set([...generatedClasses.values()].flatMap((entry) => entry.subclasses
+    .filter((option) => allowed.has(option.id))
+    .map((option) => `${option.name} (${entry.label})`.toLocaleLowerCase('ru'))))
+}
+
 export function classFeatureCatalogFor(player?: Player, includeLocked = false, rulesetId = 'srd_5_2_1', policy?: CatalogPolicy): CatalogAction[] {
   const classKey = playerClassKey(player)
   const catalog = classKey ? generatedClasses.get(classKey) : undefined

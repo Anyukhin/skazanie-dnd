@@ -55,6 +55,7 @@ import {
   Minus,
 } from 'lucide-react'
 import type {
+  CatalogPolicy,
   CombatAction,
   CombatSpell,
   CombatVisualBatch,
@@ -123,8 +124,9 @@ import {
   sceneObjectDistanceFeet,
   type MovementPath,
 } from './tactical-ui'
-import { SUPERSEDED_FEATURE_POOLS, fallbackCombatActions } from './combat-actions'
-import { allCatalogCombatSpells, fallbackCombatSpells, spellNameById as catalogSpellName, spellSelectionRules } from './combat-spells'
+import { SUPERSEDED_FEATURE_POOLS } from './combat-actions'
+import { spellNameById as catalogSpellName, spellSelectionRules } from './combat-spells'
+import { heroCombatCardsFor, spellbookForRoom, usesServerCatalog } from './hero-combat-catalog'
 import { heroSpellCounts, heroSpellSummary, heroSpellTileLabel } from './spellbook-summary.mjs'
 import { spellRangeLabel } from './SpellDetail'
 import { CombatIcon } from './CombatIcon'
@@ -347,8 +349,10 @@ const DIALOGUE_SKILL_LABELS: Record<string, string> = {
   history: 'История', religion: 'Религия', arcana: 'Магия', performance: 'Выступление', medicine: 'Медицина',
 }
 
-export function DungeonMap({ state, players, turnActorId, typingActorId, canAct, canConverse, dialogueBusy, dialogueDraft, tacticalBusy, tacticalError, autoAttackRoll, scenicBackdrop, boardLighting, combatAnimations, combatAudio, visualBatch, onStartCombat, onNpcAttack, onMove, onAttack, onAreaAttack, onCastSpell, onUseCombatAction, onSetSpellBonusPreference, onSetReactionMode, onChangeWeapon, onOperateDoor, onOperateSceneObject, onUseLevelTransition, onLeaveLocation, leaveLocationDisabled, onOpenMerchant, merchantOpen, onFinishTurn, onFreeAction, onNpcAction, onCaptiveAction, onLootContainer, onBeastAction, onResolveGuardEncounter, onProposeParley, onSettleParley, onOpenTavernDiceRound, onAnswerTavernDiceRound, onLeaveTavernDiceRound, onOrderTavernDrink, onSendLetter, onReceiveNpcBlessing, onTransferItem, onDialogueOption, onStartRest, onSpendHitPointDie, onCompleteRest, onTypingChange, narrating, playerHud, foreignTurn, statusContent, chronicleStatus, freeRoll, children }: {
+export function DungeonMap({ state, players, turnActorId, typingActorId, canAct, canConverse, dialogueBusy, dialogueDraft, tacticalBusy, tacticalError, autoAttackRoll, scenicBackdrop, boardLighting, combatAnimations, combatAudio, visualBatch, onStartCombat, onNpcAttack, onMove, onAttack, onAreaAttack, onCastSpell, onUseCombatAction, onSetSpellBonusPreference, onSetReactionMode, onChangeWeapon, onOperateDoor, onOperateSceneObject, onUseLevelTransition, onLeaveLocation, leaveLocationDisabled, onOpenMerchant, merchantOpen, onFinishTurn, onFreeAction, onNpcAction, onCaptiveAction, onLootContainer, onBeastAction, onResolveGuardEncounter, onProposeParley, onSettleParley, onOpenTavernDiceRound, onAnswerTavernDiceRound, onLeaveTavernDiceRound, onOrderTavernDrink, onSendLetter, onReceiveNpcBlessing, onTransferItem, onDialogueOption, onStartRest, onSpendHitPointDie, onCompleteRest, onTypingChange, narrating, playerHud, foreignTurn, statusContent, chronicleStatus, freeRoll, catalogPolicy, onRequestCatalog, children }: {
   state: GameState
+  catalogPolicy?: CatalogPolicy
+  onRequestCatalog?: () => void
   players: Player[]
   turnActorId: string
   typingActorId: string
@@ -1198,20 +1202,17 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
       : selectedWeaponMode?.ability
   const selectedWeaponCombat = selectedWeaponMode ?? selectedItem?.combat
   const weaponSelectionId = selectedItem?.id ?? BASE_ATTACK_ID
-  const projectedSpells = activeHero?.combatSpells ?? []
-  const fallbackSpells = fallbackCombatSpells(activeHero, state.ruleset_id)
-  const spellbookSpells = useMemo(() => allCatalogCombatSpells(projectedSpells, state.ruleset_id), [projectedSpells, state.ruleset_id])
-  const fallbackSpellById = new Map(fallbackSpells.map((spell) => [spell.id, spell]))
+  const { spells, actions } = useMemo(() => heroCombatCardsFor(state, activeHero), [activeHero, state.ruleset_id, state.catalog_policy_id])
+  const { hero: heroBook, catalog: spellbookSpells } = useMemo(() => spellbookOpen
+    ? spellbookForRoom(state, spells, catalogPolicy, activeHero?.combatSpells ?? [])
+    : { hero: [], catalog: [] },
+  [spellbookOpen, state.ruleset_id, state.catalog_policy_id, spells, catalogPolicy, activeHero?.combatSpells])
+  const openSpellbook = () => {
+    if (usesServerCatalog(state) && catalogPolicy?.id !== state.catalog_policy_id) onRequestCatalog?.()
+    setSpellbookOpen(true)
+  }
   // Имя заклинания по id — для врождённой магии расы в лотке ресурсов.
   const spellNameById = (spellId: string) => spells.find((spell) => spell.id === spellId)?.name
-  const spells = [...new Map([...fallbackSpells, ...projectedSpells].map((spell) => [spell.id, spell])).entries()]
-    .map(([id, spell]) => {
-      const fallback = fallbackSpellById.get(id)
-      /* Старые projections могут принести авторитетную availability без
-         повторения каталожного описания компонентов. Сохраняем метаданные из
-         fallback, но не переносим из него решение о доступности. */
-      return fallback?.components && !spell.components ? { ...spell, components: fallback.components } : spell
-    })
   /* Плейтест 2026-10-04, OB-02 / MG-02: `spells` — список класса до
      доступного круга, а не книга героя; «45 в списке» новичок читал как свои
      сорок пять заклинаний. Счётчики разведены по тому же флагу `prepared`,
@@ -1222,7 +1223,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
   const selectedSpell = spells.find((spell) => spell.id === selectedSpellId) ?? spells[0]
   const selectedSpellItemOption = selectedSpell?.id === 'shillelagh' && shillelaghItemId ? { itemId: shillelaghItemId } : {}
   const selectedSpellItemReady = selectedSpell?.id !== 'shillelagh' || Boolean(shillelaghItemId)
-  const combatActions = withoutCatalogDuplicates(activeHero ? (activeHero.combatActions?.length ? activeHero.combatActions : fallbackCombatActions(activeHero)) : [])
+  const combatActions = withoutCatalogDuplicates(actions)
   const selectedCombatAction = combatActions.find((action) => action.id === selectedCombatActionId) ?? null
   const selectedSpellKind = spellKind(selectedSpell)
   const selectedSpellRange = spellRange(selectedSpell)
@@ -3474,7 +3475,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
      или занятого действия. Числа берутся из серверной проекции, поэтому
      счётчик не может обещать выстрел, в котором движок откажет. */
   if (inDeck('weapon')) combatItems.filter((item) => item.type === 'weapon').forEach((item) => { const ammunition = ammunitionSupplyFor(activeHero?.inventory, item); const quiverEmpty = Boolean(ammunition && ammunition.shots <= 0); const ammunitionLabel = ammunition ? `${ammunition.shots}×${ammunition.unit}` : ''; deckTiles.push({ id: item.id, cost: 'action', section: 'action', node: <button key={item.id} className={`action-tile weapon ${combatMode === 'weapon' && weaponTargeting && selectedItemId === item.id ? 'selected' : ''}`} disabled={!selected || !weaponAttackReady || actionsLocked || quiverEmpty || (!combatActive && !explorationStrikeAvailable)} onClick={() => { chooseWeapon(item.id); setCombatMode('weapon'); setWeaponArmed(true) }} title={`${quiverEmpty ? `${item.name}: колчан пуст — для выстрела нужен боеприпас «${ammunition?.unit}»` : ammunition ? `${item.name} ${ammunitionLabel}: ${item.description || item.properties}` : `${item.name}: ${item.description || item.properties}`}${combatActive ? '' : explorationStrikeAvailable ? ` · ${explorationStrikeHint(freeOpeningStrike)}` : ` · ${NO_FOE_HINT}`}`}><CombatIcon id={item.id} kind="weapon" hint={`${item.name} ${item.combat?.kind ?? ''} ${item.combat?.damageType ?? ''}`} /><strong>{item.name}</strong><small>{item.combat?.damage ?? 'атака'} · {item.combat?.normalRange ?? 5} фт{ammunition ? ` · ${ammunitionLabel}` : ''}</small>{ammunition && <em>{ammunition.shots}</em>}<i className="action-cost action">действие</i></button> }) })
-  if (activeDeck === 'magic' || (activeDeck === 'all' && spells.length > 0)) deckTiles.push({ id: 'spellbook', section: 'spell', node: <button className="action-tile spellbook-tile" onClick={() => setSpellbookOpen(true)} disabled={tacticalBusy} title={`Открыть книгу заклинаний. ${heroSpellLine}. Весь каталог — отдельной вкладкой внутри`}><CombatIcon id="spellbook" kind="spellbook" hint="книга заклинаний" /><strong>Книга</strong><small>{heroSpellTileLabel(heroSpellTally)}</small></button> })
+  if (activeDeck === 'magic' || (activeDeck === 'all' && spells.length > 0)) deckTiles.push({ id: 'spellbook', section: 'spell', node: <button className="action-tile spellbook-tile" onClick={openSpellbook} disabled={tacticalBusy} title={`Открыть книгу заклинаний. ${heroSpellLine}. Весь каталог — отдельной вкладкой внутри`}><CombatIcon id="spellbook" kind="spellbook" hint="книга заклинаний" /><strong>Книга</strong><small>{heroSpellTileLabel(heroSpellTally)}</small></button> })
   const slotFilteredSpells = slotLevelFilter
     ? hotbarSpells.filter((spell) => spell.level > 0 && spell.level <= slotLevelFilter)
     : hotbarSpells
@@ -3900,7 +3901,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
         </div>
       </details>
       {spellbookOpen && <Suspense fallback={<section className="spellbook-catalog spellbook-loading" role="dialog" aria-modal="true" aria-label={`Книга заклинаний: ${activeName}`} onPointerDown={(event) => event.stopPropagation()}><p role="status">Открываем книгу заклинаний…</p><button type="button" onClick={() => setSpellbookOpen(false)}>Закрыть</button></section>}><Spellbook
-        spells={spells}
+        spells={heroBook}
         catalogSpells={spellbookSpells}
         heroSummary={heroSpellLine}
         activeName={activeName}

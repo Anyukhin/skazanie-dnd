@@ -33,8 +33,9 @@ import {
   tokenConditionGlyph,
   turnClockPresentation,
 } from './tactical-ui'
-import { fallbackCombatResources, featureResourceName } from './combat-actions'
-import { fallbackSpellResources, spellNameById } from './combat-spells'
+import { featureResourceName } from './combat-actions'
+import { spellNameById } from './combat-spells'
+export { heroResourcesFor } from './hero-combat-catalog'
 import { spellIdFromEffect } from './spell-effects'
 import { localizedQuestClockLabel } from './desktop-ui.mjs'
 import type { SceneVisualTheme } from './scene-art'
@@ -346,22 +347,6 @@ export function heroResourceShortLabel(key: string, spellName?: SpellNameLookup)
   const innate = speciesSpellName(key, spellName)
   if (innate) return innate.toLocaleLowerCase('ru')
   return HERO_RESOURCE_SHORT_LABELS[key] ?? heroResourceLabel(key).toLocaleLowerCase('ru')
-}
-
-/**
- * Ресурсы героя принадлежат серверной проекции целиком. Fallback нужен только
- * старым снимкам, где карты ресурсов ещё нет; пустая карта — тоже авторитетный
- * ответ и не должна дополняться клиентским каталогом.
- */
-export function heroResourcesFor(
-  state: GameState,
-  actorId: string,
-  player?: Player | null,
-): Record<string, { current: number; max: number }> {
-  const resources = state.mechanics?.resources
-  if (resources && Object.hasOwn(resources, actorId)) return resources[actorId] ?? {}
-  const fallbackPlayer = player ?? undefined
-  return { ...fallbackCombatResources(fallbackPlayer), ...fallbackSpellResources(fallbackPlayer) }
 }
 
 /** Круг ячеек заклинаний — цифра после общего слова «Ячейки», а не имя. */
