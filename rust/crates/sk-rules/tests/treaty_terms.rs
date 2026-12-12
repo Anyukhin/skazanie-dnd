@@ -29,7 +29,7 @@ struct NoRolls;
 
 impl Rng for NoRolls {
     fn randint(&mut self, _minimum: i64, _maximum: i64) -> Result<i64, DiceError> {
-        panic!("отказ по нехватке денег приходит до броска")
+        panic!("отказ до проверки не требует броска")
     }
 }
 
@@ -80,6 +80,28 @@ fn treaty(id: &str, actor: &str, choice: Option<&str>) -> Value {
 
 fn as_hero(ids: &[&str]) -> Value {
     json!({ "allowedActorIds": ids })
+}
+
+#[test]
+fn flight_rejects_direct_treaty_even_with_a_signed_confession() {
+    let mut state = lair(&[("hero", 2_000)], Some(gedrik_profile()));
+    state["mechanics"] = json!({ "encounter": { "id": "boss", "status": "ended", "outcome": "fled", "enemy_ids": [SARGAT] } });
+    for signed in [false, true] {
+        if signed {
+            state["dialogues"] = json!({ "astohan-ares": { "flags": ["ares-signed-confession"] } });
+        }
+        let result = resolve_with(NoRolls, &treaty("offer", "hero", Some("protect")), &state, as_hero(&["hero"]));
+        let error = result.expect_err("после бегства не открываем голосование и не списываем виру");
+        assert!(error.contains("Договариваться больше не с кем"), "{error}");
+    }
+}
+
+#[test]
+fn empty_voter_snapshot_cannot_authorize_a_treaty() {
+    let state = lair(&[("hero", 2_000)], None);
+    let context = json!({ "allowedActorIds": ["hero"], "scenarioTreatyVoters": { "eligibleVoterIds": [] } });
+    let error = resolve_with(NoRolls, &treaty("offer", "hero", None), &state, context).expect_err("голосующие не определены");
+    assert!(error.contains("PARTY_DECISION_REQUIRED"), "{error}");
 }
 
 fn resolve_with(rng: impl Rng + 'static, command: &Value, state: &Value, context: Value) -> Result<Vec<Value>, String> {

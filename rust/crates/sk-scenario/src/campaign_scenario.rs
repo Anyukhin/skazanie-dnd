@@ -644,6 +644,7 @@ fn validate_scenario(scenario: &Value) -> Result<(), String> {
                     || !safe_int_in(field(treaty, "dc"), 5.0, 30.0)
                     || !ratio_ok
                     || clean_len(field(treaty, "success_text"), 1_000) < 40
+                    || (js::present(field(treaty, "council_success_text")) && clean_len(field(treaty, "council_success_text"), 1_000) < 40)
                     || clean_len(field(treaty, "failure_text"), 1_000) < 20
                 {
                     return invalid(format!("{sid}/{id}: договору нужны правда, навык, СЛ, порог ранения и тексты"));
@@ -1532,6 +1533,7 @@ pub fn scenario_treaty_rules(state: &Value) -> Option<Value> {
         return None;
     }
     let boss = field(finale, "boss");
+    let success = if crate::protected_npcs::crown_independent(state) { "council_success_text" } else { "success_text" };
     Some(json!({
         "boss_npc_id": string_of(field(boss, "npc_id")),
         "boss_location_id": string_of(field(boss, "location_id")),
@@ -1540,7 +1542,7 @@ pub fn scenario_treaty_rules(state: &Value) -> Option<Value> {
         "dc": js::num(num(field(treaty, "dc"))),
         "wounded_ratio": js::num(num(field(treaty, "wounded_ratio"))),
         "concluded": treaty_concluded(state),
-        "success_text": clean(field(treaty, "success_text"), 1_000),
+        "success_text": clean(field(treaty, success).or_else(|| field(treaty, "success_text")), 1_000),
         "failure_text": clean(field(treaty, "failure_text"), 1_000),
     }))
 }
@@ -1567,38 +1569,49 @@ pub fn scenario_encounter_end_reason(state: &Value) -> Option<&'static str> {
     fled.then_some("fled")
 }
 
-/// Встреча с главным противником финала — последняя записанная. Исход берётся
-/// только у завершённой встречи в месте финала с записанным
-/// `EncounterOutcomeRecorded`.
-fn boss_encounter_outcome(state: &Value, scenario: &Value) -> String {
-    // Договор, заключённый до боя, — тоже исход финала: боя не было вовсе.
-    if treaty_concluded(state) {
-        return "parley".into();
-    }
-    let finale = finale_beat(Some(scenario));
-    let encounter = field(state.get("mechanics"), "encounter");
-    if finale.is_none() || !js::truthy(field(encounter, "id")) || !is_str(field(encounter, "status"), "ended") {
-        return String::new();
-    }
-    let boss = field(finale, "boss");
-    if !matches!(field(encounter, "enemy_ids"), Some(Value::Array(_))) || !ids_include(field(encounter, "enemy_ids"), field(boss, "npc_id")) {
-        return String::new();
+/// `EncounterEnded` уже определил исход боя. Распределение наград и
+/// `EncounterOutcomeRecorded` могут прийти позже, в том числе после рестарта.
+fn ended_boss_encounter<'a>(state: &'a Value, scenario: &Value) -> Option<&'a Value> {
+    let encounter = state.get("mechanics")?.get("encounter")?;
+    let boss = finale_beat(Some(scenario))?.get("boss")?;
+    if !js::truthy(encounter.get("id")) || encounter["status"] != "ended" || !ids_include(encounter.get("enemy_ids"), boss.get("npc_id")) {
+        return None;
     }
     // Развязку решает только бой в логове: стычка с ним в другом месте —
     // эпизод, а не финал кампании.
-    let mut location_id = clean(world_location_for(state, None, field(encounter, "location")).and_then(|place| place.get("id")), 120);
+    let mut location_id = clean(world_location_for(state, None, encounter.get("location")).and_then(|place| place.get("id")), 120);
     if location_id.is_empty() {
         location_id = current_location_id(state);
     }
-    if !is_str(field(boss, "location_id"), &location_id) {
-        return String::new();
+    is_str(boss.get("location_id"), &location_id).then_some(encounter)
+}
+
+/// Только исход из списка развязок в Жаровне. Обычная стычка или прерванный
+/// бой не закрывают переговоры.
+pub fn astohan_finale_ended(state: &Value) -> bool {
+    let Some(scenario) = campaign_scenario(state).filter(|scenario| scenario["id"] == "astohan-dragon-hunt") else { return false };
+    let Some(encounter) = ended_boss_encounter(state, scenario) else { return false };
+    array(scenario.get("endings")).iter().any(|ending| ids_include(ending.get("outcomes"), encounter.get("outcome")))
+}
+
+/// В том числе для старой партии, остановившейся после бегства дракона:
+/// профиль Саргата в журнале остаётся живым, но говорить с ним уже нельзя.
+pub fn sargat_dialogue_closed(state: &Value, npc_id: &str) -> bool {
+    npc_id == "astohan-sargat" && (astohan_finale_ended(state) || (treaty_concluded(state) && crate::protected_npcs::astohan_adventure(state)))
+}
+
+/// Для эпилога ждём записи исхода и наград. Мир до боя обходится без встречи.
+fn boss_encounter_outcome(state: &Value, scenario: &Value) -> String {
+    if treaty_concluded(state) {
+        return "parley".into();
     }
-    let encounter_id = string_of(field(encounter, "id"));
+    let Some(encounter) = ended_boss_encounter(state, scenario) else { return String::new() };
+    let encounter_id = string_of(encounter.get("id"));
     let recorded = array(field(state.get("autonomy"), "encounter_outcomes"))
         .iter()
         .any(|entry| string_of(entry.get("encounter_id")) == encounter_id);
     if recorded {
-        clean(field(encounter, "outcome"), 60)
+        clean(encounter.get("outcome"), 60)
     } else {
         String::new()
     }
@@ -1967,7 +1980,8 @@ pub fn scenario_encounter_for(state: &Value) -> Option<Value> {
     let scenario = campaign_scenario(state)?;
     let progress = scenario_progress(state)?;
     let vitals = field(state.get("npc_world"), "vitals");
-    if progress.at_boss_location && progress.boss_outcome.is_empty() && !js::is_false(field(field(vitals, &progress.boss.npc_id), "alive")) {
+    if progress.at_boss_location && progress.boss_outcome.is_empty() && !astohan_finale_ended(state)
+        && !js::is_false(field(field(vitals, &progress.boss.npc_id), "alive")) {
         return Some(json!({ "npc_id": progress.boss.npc_id, "difficulty": progress.boss.difficulty }));
     }
     let encounter = location_card(scenario, &progress.current_location_id).and_then(|card| card.get("encounter"));

@@ -122,7 +122,17 @@ async function lairState(code = CODE, { combat = false, players = [HERO], decisi
   })
 }
 
-test('договор через диалог сразу завершает кампанию и не создаёт новый бой', { timeout: runnerTimeout(180_000) }, async (t) => {
+// Даже у единственного игрока предложение условий и необратимое согласие — два шага.
+async function confirmSolo(player, code, proposal) {
+  const state = proposal.authoritative_state
+  assert.equal(state.mechanics.campaign_lifecycle.status, 'active')
+  assert.ok(state.agentInteraction?.scenarioTreaty)
+  assert.equal(state.agentInteraction.requiredVotes, 1)
+  assert.ok(!proposal.mechanics.some((event) => ['AbilityCheckResolved', 'ScenarioTreatyConcluded', 'CampaignCompleted', 'CombatActionUsed'].includes(event.event_type)))
+  return expectStatus(await castTreatyVote(player, code, state.agentInteraction, HERO, 'accept', 'solo-accept')).state
+}
+
+test('договор через диалог после подтверждения одним игроком завершает кампанию без нового боя', { timeout: runnerTimeout(180_000) }, async (t) => {
   const server = await startTestServer(t, { dice: MAX_DICE, storagePrefix: 'skazanie-treaty-completion-' })
   const { client: admin } = await setupAdmin(server, {
     name: 'Ведущий договора',
@@ -149,7 +159,7 @@ test('договор через диалог сразу завершает ка�
     npc_id: SARGAT,
     option_id: 'treaty',
   }))
-  assert.ok(chosen.mechanics.some((event) => event.event_type === 'ScenarioTreatyConcluded'))
+  await confirmSolo(player, CODE, chosen)
 
   const after = expectStatus(await player.get(`/api/rooms/${CODE}`))
   assert.equal(after.state.mechanics.campaign_lifecycle.status, 'completed')
@@ -242,10 +252,12 @@ test('диалог о подписанном признании завершае
   const result = expectStatus(await sendCommand(player, code, 'signed-treaty-dialogue', {
     command_type: 'ChooseDialogueOption', actor_id: HERO_ID, npc_id: SARGAT, option_id: option.id,
   }))
-  assert.ok(result.mechanics.some((event) => event.event_type === 'ScenarioTreatyConcluded'))
-  assert.ok(result.mechanics.every((event) => event.event_type !== 'AbilityCheckResolved'))
-  assert.equal(result.authoritative_state.mechanics.campaign_lifecycle.status, 'completed')
-  assert.equal(result.authoritative_state.mechanics.campaign_lifecycle.ending.id, 'treaty')
+  const done = await confirmSolo(player, code, result)
+  const { events } = await readJournal(server, code)
+  assert.ok(events.some((event) => event.event_type === 'ScenarioTreatyConcluded'))
+  assert.ok(events.every((event) => event.event_type !== 'AbilityCheckResolved'))
+  assert.equal(done.mechanics.campaign_lifecycle.status, 'completed')
+  assert.equal(done.mechanics.campaign_lifecycle.ending.id, 'treaty')
   assert.equal(fake.requests.length, 0)
 })
 
@@ -253,6 +265,7 @@ test('директор записывает исходы финала без п�
   const server = await startTestServer(t)
   const { client: admin } = await setupAdmin(server)
   const lair = await lairState()
+  const completed = []
   for (const [outcome, ending] of [
     ['enemies_defeated', 'slain'], ['fled', 'banished'], ['parley', 'treaty'], ['party_incapacitated', 'defeat'],
   ]) {
@@ -274,18 +287,158 @@ test('директор записывает исходы финала без п�
     assert.deepEqual(replay.state.mechanics.campaign_lifecycle, result.mechanics.campaign_lifecycle)
     assert.equal(replay.events.filter((event) => event.event_type === 'CampaignCompleted').length, 1)
     assert.ok(!replay.events.some((event) => event.event_type === 'EncounterCreated'), outcome)
+    completed.push({ player, code, lifecycle: result.mechanics.campaign_lifecycle })
+  }
+  await server.restart()
+  for (const { player, code, lifecycle } of completed) {
+    const restored = expectStatus(await player.get(`/api/rooms/${code}`)).state
+    assert.deepEqual(restored.mechanics.campaign_lifecycle, lifecycle)
+    assert.equal(restored.scene_dialogues?.[SARGAT], undefined)
+    const again = await sendCommand(player, code, 'late-dialogue', treatyOption('treaty'))
+    assert.equal(again.body.code, 'CAMPAIGN_READ_ONLY')
+    const replay = await readJournal(server, code, { useSnapshots: false })
+    assert.deepEqual(replay.state.mechanics.campaign_lifecycle, lifecycle)
+    assert.equal(replay.events.filter((event) => event.event_type === 'CampaignCompleted').length, 1)
   }
 })
 
-test('подписанное признание в группе завершается после двух голосов без проверки', { timeout: runnerTimeout(180_000) }, async (t) => {
+function treatyOption(option_id) {
+  return { command_type: 'ChooseDialogueOption', actor_id: HERO_ID, npc_id: SARGAT, option_id }
+}
+
+test('без Ареса журнал и слова Гедрика дают проверку, после успеха Совет принимает улики', { timeout: runnerTimeout(180_000) }, async (t) => {
+  const code = 'TREATY-COUNCIL'
+  const server = await startTestServer(t, { dice: MAX_DICE })
+  const { client: admin } = await setupAdmin(server)
+  const state = await lairState(code)
+  const scenario = await campaignScenario(state)
+  state.worldMemory.facts = state.worldMemory.facts.filter((fact) => fact.id !== 'fact-found-ares-confession')
+  state.worldMemory.knowledge_revealed = [{ fact_id: await scenarioClueFactId(scenario, 'camp-gedrik') }]
+  state.npc_world.vitals['astohan-ares'] = { ...state.npc_world.vitals['astohan-ares'], alive: false, hp: 0 }
+  await createCampaign(admin, { code, state })
+  const { client: player } = await addPlayer(server, admin, code, { heroIds: [HERO_ID] })
+  const room = expectStatus(await player.get(`/api/rooms/${code}`)).state
+  const options = room.scene_dialogues[SARGAT].options
+  assert.ok(options.some((entry) => entry.id === 'treaty'))
+  assert.ok(!options.some((entry) => entry.id === 'signed-treaty'))
+  assert.doesNotMatch(JSON.stringify(room.scene_dialogues[SARGAT]), /Люди Ареса|Король её назовёт/u)
+  const result = expectStatus(await sendCommand(player, code, 'witnesses', treatyOption('treaty')))
+  assert.doesNotMatch(result.authoritative_state.agentInteraction.description, /Король Арес|Подписанное признание/u)
+  const lifecycle = (await confirmSolo(player, code, result)).mechanics.campaign_lifecycle
+  assert.equal(lifecycle.ending?.id, 'treaty')
+  assert.match(lifecycle.epilogue, /Совет Штормберга/u)
+  assert.doesNotMatch(lifecycle.epilogue, /на троне|признание Ареса/u)
+  await server.restart()
+  const replay = await readJournal(server, code, { useSnapshots: false })
+  assert.deepEqual(replay.state.mechanics.campaign_lifecycle, lifecycle)
+  const checks = replay.events.filter((event) => event.event_type === 'AbilityCheckResolved')
+  assert.equal(checks.length, 1)
+  assert.equal(checks[0].payload.skill, 'persuasion')
+  assert.equal(checks[0].payload.success, true)
+  const treaty = replay.events.find((event) => event.event_type === 'ScenarioTreatyConcluded')
+  assert.match(treaty.payload.text, /Совет огласит/u)
+  assert.equal(replay.events.filter((event) => event.event_type === 'CampaignCompleted').length, 1)
+})
+
+async function addressSargat(player, code) {
+  return player.post('/api/narrate', {
+    campaign_id: code, actor_id: HERO_ID, npc_id: SARGAT, request_kind: 'action',
+    manual_roll: true, npc_dialogue: true, idempotency_key: 'late-offer',
+    action: 'Саргат, я предлагаю тебе мир по письменному признанию короля.',
+  })
+}
+
+test('удар и провал морали завершают охоту сразу, подписанное признание не меняет исход', { timeout: runnerTimeout(180_000) }, async (t) => {
+  const server = await startTestServer(t, { dice: MAX_DICE })
+  const { client: admin } = await setupAdmin(server)
+  const cases = []
+  // Для ENDING-FLY-2 проверка морали в начале второго раунда даёт бегство.
+  for (const [code, outcome, ending, command] of [
+    ['ENDING-FLY-2', 'fled', 'banished', { command_type: 'EndTurn', actor_id: HERO_ID }],
+    ['ENDING-REAL-SLAIN', 'enemies_defeated', 'slain', { command_type: 'MakeAttack', actor_id: HERO_ID, target_id: SARGAT }],
+  ]) {
+    const state = await lairState(code, { combat: true })
+    state.campaign_id = code
+    state.dialogues = { 'astohan-ares': { flags: ['ares-signed-confession'] } }
+    const boss = state.enemies.find(({ id }) => id === SARGAT)
+    boss.hp = ending === 'slain' ? 1 : Math.floor(boss.maxHp * 0.3)
+    const hero = state.players.find(({ id }) => id === HERO_ID)
+    state.mechanics.positions = { [HERO_ID]: { x: 2, y: 3 }, [SARGAT]: { x: 3, y: 3 } }
+    Object.assign(hero, state.mechanics.positions[HERO_ID])
+    Object.assign(boss, state.mechanics.positions[SARGAT])
+    state.mechanics.combat.action_economy[HERO_ID].action = true
+    state.scene = { ...state.scene, grid: { width: 8, height: 8, cellSize: 1 }, map: undefined, walls: [],
+      cells: Array.from({ length: 64 }, (_, i) => ({ x: i % 8, y: Math.floor(i / 8), type: 'floor', revealed: true })) }
+    await createCampaign(admin, { code, state })
+    const { client: player } = await addPlayer(server, admin, code, { heroIds: [HERO_ID] })
+    const result = expectStatus(await sendCommand(player, code, 'resolve-ending', command))
+    const lifecycle = result.authoritative_state.mechanics.campaign_lifecycle
+    assert.equal(lifecycle.ending?.id, ending)
+    assert.equal(lifecycle.ending.outcome, outcome)
+    assert.ok(lifecycle.epilogue)
+    const room = expectStatus(await player.get(`/api/rooms/${code}`)).state
+    assert.equal(room.scene_dialogues?.[SARGAT], undefined)
+    assert.equal((await addressSargat(player, code)).body.code, 'CAMPAIGN_READ_ONLY')
+    assert.equal((await sendCommand(player, code, 'late-treaty', treatyOption('signed-treaty'))).body.code, 'CAMPAIGN_READ_ONLY')
+    cases.push({ player, code, command, lifecycle, outcome })
+  }
+  await server.restart()
+  for (const { player, code, command, lifecycle, outcome } of cases) {
+    const retry = expectStatus(await sendCommand(player, code, 'resolve-ending', command))
+    assert.equal(retry.idempotent_replay, true)
+    assert.deepEqual(retry.authoritative_state.mechanics.campaign_lifecycle, lifecycle)
+    const replay = await readJournal(server, code, { useSnapshots: false })
+    assert.deepEqual(replay.state.mechanics.campaign_lifecycle, lifecycle)
+    for (const type of ['EncounterEnded', 'EncounterOutcomeRecorded']) {
+      assert.deepEqual(replay.events.filter((event) => event.event_type === type).map((event) => event.payload.outcome), [outcome])
+    }
+    assert.equal(replay.events.filter((event) => event.event_type === 'CampaignCompleted').length, 1)
+    assert.ok(!replay.events.some((event) => ['ScenarioTreatyConcluded', 'EncounterCreated'].includes(event.event_type)))
+  }
+})
+
+test('старое сохранение между бегством и наградами закрывает разговор и договор до хода Режиссёра', { timeout: runnerTimeout(180_000) }, async (t) => {
+  const code = 'ENDING-RECOVER-FLED'
+  const server = await startTestServer(t, { dice: MAX_DICE })
+  const { client: admin } = await setupAdmin(server)
+  const state = await lairState(code)
+  state.dialogues = { 'astohan-ares': { flags: ['ares-signed-confession'] } }
+  state.mechanics.encounter = { id: 'boss', status: 'ended', outcome: 'fled', enemy_ids: [SARGAT], difficulty: 'deadly', location: state.scene.location }
+  await createCampaign(admin, { code, state })
+  const { client: player } = await addPlayer(server, admin, code, { heroIds: [HERO_ID] })
+  await server.restart()
+  const room = expectStatus(await player.get(`/api/rooms/${code}`)).state
+  assert.equal(room.mechanics.campaign_lifecycle.status, 'active')
+  assert.equal(room.scene_dialogues?.[SARGAT], undefined)
+  assert.ok(!room.social.npcs.some((npc) => npc.id === SARGAT && npc.available !== false))
+  const initial = await readJournal(server, code, { useSnapshots: false })
+  assert.match((await addressSargat(player, code)).body.code, /^NPC_(?:NOT_VISIBLE|UNAVAILABLE)$/u)
+  for (const choice of ['signed-treaty', 'treaty', 'why']) {
+    assert.equal((await sendCommand(player, code, choice, treatyOption(choice))).body.code, 'DIALOGUE_NPC_ABSENT')
+  }
+  const before = await readJournal(server, code, { useSnapshots: false })
+  assert.deepEqual(before.events, initial.events, 'отказы не меняют журнал')
+  const result = expectStatus(await player.post(`/api/campaigns/${code}/autonomy/advance`, {
+    idempotency_key: 'recover-finale', actor_id: HERO_ID, player_action: 'Подводим итог встречи с Саргатом',
+  }))
+  assert.equal(result.state.mechanics.campaign_lifecycle.ending?.id, 'banished')
+  const replay = await readJournal(server, code, { useSnapshots: false })
+  assert.deepEqual(replay.state.mechanics.campaign_lifecycle, result.state.mechanics.campaign_lifecycle)
+  assert.equal(replay.events.filter((event) => event.event_type === 'CampaignCompleted').length, 1)
+  assert.ok(!replay.events.some((event) => ['ScenarioTreatyConcluded', 'EncounterCreated'].includes(event.event_type)))
+})
+
+test('подписанное признание требует три голоса из трёх и обходится без проверки', { timeout: runnerTimeout(180_000) }, async (t) => {
   const code = 'SIGNED-TREATY-PARTY'
   const server = await startTestServer(t, { storagePrefix: 'skazanie-signed-treaty-party-', dice: MAX_DICE })
   const { client: admin } = await setupAdmin(server)
-  const state = await lairState(code, { players: [HERO, COMPANION] })
+  const witness = { ...HERO, id: 'treaty-http-witness', character: 'Зоя' }
+  const state = await lairState(code, { players: [HERO, COMPANION, witness] })
   state.dialogues = { 'astohan-ares': { flags: ['ares-signed-confession'] } }
   await createCampaign(admin, { code, state })
   const first = (await addPlayer(server, admin, code, { heroIds: [HERO_ID] })).client
   const second = (await addPlayer(server, admin, code, { heroIds: [COMPANION.id] })).client
+  const third = (await addPlayer(server, admin, code, { heroIds: [witness.id] })).client
   const before = expectStatus(await first.get("/api/rooms/" + code)).state
   const option = before.scene_dialogues[SARGAT].options.find((entry) => entry.id === 'signed-treaty')
   assert.ok(option)
@@ -294,11 +447,18 @@ test('подписанное признание в группе завершае
   }))
   assert.equal(opened.mechanics.filter((event) => event.event_type === 'PartyDecisionOpened').length, 1)
   const decision = opened.authoritative_state.agentInteraction
-  assert.equal(decision.requiredVotes, 2)
+  assert.equal(decision.requiredVotes, 3)
   const one = expectStatus(await castTreatyVote(first, code, decision, HERO, 'accept', 'signed-party-a'))
   assert.equal(one.state.mechanics.campaign_lifecycle.status, 'active')
   assert.equal(one.state.agentInteraction.status, 'open')
-  const done = expectStatus(await castTreatyVote(second, code, decision, COMPANION, 'accept', 'signed-party-b'))
+  const two = expectStatus(await castTreatyVote(second, code, decision, COMPANION, 'accept', 'signed-party-b'))
+  assert.equal(two.state.mechanics.campaign_lifecycle.status, 'active')
+  assert.equal(two.state.agentInteraction.status, 'open')
+  await server.restart()
+  const after = expectStatus(await third.get(`/api/rooms/${code}`)).state
+  assert.equal(after.agentInteraction.requiredVotes, 3)
+  assert.equal(after.agentInteraction.id, decision.id)
+  const done = expectStatus(await castTreatyVote(third, code, decision, witness, 'accept', 'signed-party-c'))
   assert.equal(done.state.mechanics.campaign_lifecycle.status, 'completed')
   assert.equal(done.state.mechanics.campaign_lifecycle.ending.id, 'treaty')
   const journal = await readJournal(server, code)
@@ -472,29 +632,15 @@ test('договор в уже начатом бою через обычную �
     manual_roll: true,
     idempotency_key: 'treaty-combat-narrate',
   }
-  let response = await player.post('/api/narrate', body)
-  assert.equal(response.status, 200, response.text)
-  let answer = response.body
-  if (answer.check?.check_id) {
-    const rolled = expectStatus(await player.post('/api/roll', {
-      campaignId: code, playerId: HERO_ID, checkId: answer.check.check_id,
-    }))
-    response = await player.post('/api/narrate', {
-      ...body,
-      action: body.action,
-      idempotency_key: 'treaty-combat-narrate-roll',
-      roll: { roll_id: rolled.roll_id },
-    })
-    assert.equal(response.status, 200, response.text)
-    answer = response.body
-  }
-  const events = answer.mechanics ?? []
-  assert.ok(events.some((event) => event.event_type === 'ScenarioTreatyConcluded'))
-  assert.ok(events.some((event) => event.event_type === 'CampaignCompleted'))
-  assert.equal(answer.authoritative_state.mechanics.campaign_lifecycle.status, 'completed')
-  assert.equal(answer.authoritative_state.mechanics.campaign_lifecycle.ending?.id, 'treaty')
-  assert.equal(answer.authoritative_state.mechanics.combat?.active, false)
+  const answer = expectStatus(await player.post('/api/narrate', body))
+  assert.equal(answer.check ?? null, null)
+  assert.equal(answer.authoritative_state.mechanics.combat.active, true)
+  const done = await confirmSolo(player, code, answer)
+  assert.equal(done.mechanics.campaign_lifecycle.status, 'completed')
+  assert.equal(done.mechanics.campaign_lifecycle.ending?.id, 'treaty')
+  assert.equal(done.mechanics.combat?.active, false)
   const journal = await readJournal(server, code)
+  assert.equal(journal.events.filter((event) => event.event_type === 'ScenarioTreatyConcluded').length, 1)
   assert.equal(journal.events.filter((event) => event.event_type === 'CampaignCompleted').length, 1)
   assert.equal(journal.events.filter((event) => event.event_type === 'EncounterOutcomeRecorded' && event.payload?.outcome === 'parley').length, 1)
   assert.equal(journal.events.filter((event) => event.event_type === 'CombatActionUsed' && event.payload.action_id === 'scenario-treaty').length, 1)

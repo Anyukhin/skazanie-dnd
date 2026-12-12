@@ -159,6 +159,7 @@ pub fn check_dialogue(v: &mut Validation<'_>) -> Step {
             let id = js::string(npc.get("id"));
             js::is_false(npc.get("available"))
                 || js::is_false(at(v.state.get("npc_world"), &["vitals", &id, "alive"]))
+                || sk_scenario::campaign_scenario::sargat_dialogue_closed(v.state, &id)
                 || place(npc.get("location")) != place(at(v.state.get("scene"), &["location"]))
         }
     };
@@ -280,7 +281,8 @@ pub fn check_scenario_treaty(v: &mut Validation<'_>) -> Step {
         return Err(rule("Саргат не станет слушать, пока правда о походе на Вулканиса не раскрыта", "SCENARIO_TREATY_TRUTH_MISSING"));
     }
     let boss_id = js::s(rules.get("boss_npc_id"));
-    if js::is_false(at(v.state.get("npc_world"), &["vitals", &boss_id, "alive"])) {
+    if js::is_false(at(v.state.get("npc_world"), &["vitals", &boss_id, "alive"]))
+        || sk_scenario::campaign_scenario::sargat_dialogue_closed(v.state, &boss_id) {
         return Err(rule("Договариваться больше не с кем", "SCENARIO_TREATY_BOSS_GONE"));
     }
     let signed_confession = sk_story::campaign_dialogues::dialogue_flags(v.state).contains("ares-signed-confession")
