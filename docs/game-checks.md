@@ -17,6 +17,7 @@
 | Что должно сохраниться | Rust и модульные тесты | HTTP |
 | --- | --- | --- |
 | Владелец выбирает редакцию до первого игрового события. После начала игры она закреплена | `sk-ruleset/tests/campaign_ruleset.rs` | `ruleset-selection-api` |
+| Мастер героя в обеих редакциях. Убедись, что видны все классы, навык можно снять при полном лимите, а рисунок и цена предмета относятся к выбранному варианту | `test/character-creation-draft.test.mjs`, `test/hero-creation-art.test.mjs`, `test/hero-equipment-picker.test.mjs` | `character-creation-api`, `world-template-api` |
 | [Базовый каталог 2014](core-catalog-2014.md) закрепляется при новом старте Асстохана. Проверь смену комнаты и аккаунта, доступ класса, старые сохранения и редакцию 2024 | `test/character-catalog-policy.test.mjs`, `test/character-catalog-request.test.mjs`, `test/character-creation-draft.test.mjs` | `core-catalog-policy-api`, `random-hero-start-level-api` |
 | Повтор атаки с тем же ключом до и после реакции возвращает исходный ответ. Смена цели или источника заявки даёт конфликт. Повтор после перезапуска не расходует ресурсы заново | `sk-server/tests/command_guard.rs` | `pending-attack-idempotency-api` |
 | Новый герой требует выборов первого уровня, для 2014 — `phbCreation`. Импортом нельзя перезаписать готового героя | `sk-character/tests/character_lifecycle.rs`, `sk-heroes/tests/character_creation_phb.rs` | `heroes-api` |

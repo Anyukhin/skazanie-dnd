@@ -1,3 +1,4 @@
+import { ChoiceLabel } from './character-creation/IllustratedChoices'
 import './character-creation.css'
 import { useState } from 'react'
 import { resolveCharacterCreationFeat } from '../server/character-creation-feats.mjs'
@@ -170,6 +171,7 @@ export function PhbCharacterOptions({
     onToggle,
     disabled,
     name,
+    kind,
   }: {
     title: string
     options: Array<{ id: string; label: string }>
@@ -178,7 +180,8 @@ export function PhbCharacterOptions({
     onToggle: (id: string) => void
     disabled?: (id: string) => boolean
     name: string
-  }) => <fieldset className="creation-choice-group" key={name}>
+    kind?: 'language' | 'tool' | 'equipment'
+  }) => <fieldset className={`creation-choice-group${kind ? ' hw-picture-group' : ''}`} key={name}>
     <legend>{title}</legend>
     <span aria-live="polite">{selected.length}/{count}</span>
     <div>
@@ -187,7 +190,7 @@ export function PhbCharacterOptions({
         const isDisabled = !checked && (selected.length >= count || disabled?.(entry.id) === true)
         return <label key={entry.id}>
           <input type="checkbox" name={name} checked={checked} disabled={isDisabled} onChange={() => onToggle(entry.id)} />
-          <span>{entry.label}</span>
+          {kind ? <ChoiceLabel kind={kind} entry={entry} /> : <span>{entry.label}</span>}
         </label>
       })}
     </div>
@@ -208,10 +211,10 @@ export function PhbCharacterOptions({
 
     return <>
       {option.id === 'bard' && toolChoice && renderSelection({
-        title: 'Музыкальные инструменты (3)', name: 'phb-bard-instruments', options: toolOptions, selected: selectedIds(classChoices, ['instruments']), count: 3,
+        title: 'Музыкальные инструменты (3)', name: 'phb-bard-instruments', kind: 'tool', options: toolOptions, selected: selectedIds(classChoices, ['instruments']), count: 3,
         onToggle: (id) => updateClassChoices((choices) => ({ instruments: toggle(selectedIds(choices, ['instruments']), id, 3) })),
       })}
-      {option.id === 'monk' && toolChoice && <section className="creation-choice-group">
+      {option.id === 'monk' && toolChoice && <section className="creation-choice-group hw-picture-group">
         <header><span>Ремесленный инструмент или музыкальный инструмент</span></header>
         <div>
           {classToolOptions(option, catalog).map((entry) => {
@@ -219,7 +222,7 @@ export function PhbCharacterOptions({
             const isArtisan = list(toolChoice.option_kinds?.artisan_tools).map(idOf).includes(entry.id)
             return <label key={entry.id}>
               <input type="radio" name="phb-monk-tool" checked={chosen} onChange={() => updateClassChoices({ tool_or_instrument: { kind: isArtisan ? 'artisan_tool' : 'musical_instrument', id: entry.id } })} />
-              <span>{entry.label}</span>
+              <ChoiceLabel kind="tool" entry={entry} />
             </label>
           })}
         </div>
@@ -255,7 +258,7 @@ export function PhbCharacterOptions({
           onToggle: (id) => updateClassChoices((choices) => ({ knowledge_skills: toggle(selectedIds(choices, ['knowledge_skills']), id, 2) })),
         })}
         {renderSelection({
-          title: 'Домен знаний: языки', name: 'phb-knowledge-languages', options: catalog.languages.map((entry) => ({ id: entry.id, label: entryName(entry) })),
+          title: 'Домен знаний: языки', name: 'phb-knowledge-languages', kind: 'language', options: catalog.languages.map((entry) => ({ id: entry.id, label: entryName(entry) })),
           selected: selectedIds(classChoices, ['knowledge_languages']), count: 2,
           onToggle: (id) => updateClassChoices((choices) => ({ knowledge_languages: toggle(selectedIds(choices, ['knowledge_languages']), id, 2) })),
         })}
@@ -310,10 +313,12 @@ export function PhbCharacterOptions({
       onToggle: (id) => updateFeatChoices((choices) => ({ [key]: toggle(selectedIds(choices, [key]), id, count) })),
     })
     if (type === 'language') return renderSelection({
+      kind: 'language',
       title: featChoiceLabel(key), name: `phb-feat-${featEntry.id}-${key}`, options: catalog.languages.map((entry) => ({ id: entry.id, label: entryName(entry) })),
       selected: selectedIds(featChoices, [key]), count, onToggle: (id) => updateFeatChoices((choices) => ({ [key]: toggle(selectedIds(choices, [key]), id, count) })),
     })
     if (type === 'weapon') return renderSelection({
+      kind: 'equipment',
       title: featChoiceLabel(key), name: `phb-feat-${featEntry.id}-${key}`, options: WEAPONS.map(([id, label]) => ({ id, label })),
       selected: selectedIds(featChoices, [key]), count, onToggle: (id) => updateFeatChoices((choices) => ({ [key]: toggle(selectedIds(choices, [key]), id, count) })),
     })
@@ -326,7 +331,7 @@ export function PhbCharacterOptions({
       return <div key={key}>
         <p aria-live="polite">Одарённый: {total}/3 владений</p>
         {key === 'skills' && renderSelection({ title: featChoiceLabel(key), name: `phb-feat-${featEntry.id}-skills`, options: skillOptions, selected: selectedSkills, count: 3, disabled: (id) => knownSkills.has(token(id)) || (total >= 3 && !selectedSkills.includes(id)), onToggle: (id) => updateFeatChoices((choices) => ({ skills: toggle(selectedIds(choices, ['skills']), id, 3, [selectedIds(choices, ['tools'])]) })) })}
-        {key === 'tools' && renderSelection({ title: featChoiceLabel(key), name: `phb-feat-${featEntry.id}-tools`, options: toolOptions, selected: selectedTools, count: 3, disabled: (id) => knownTools.has(token(id)) || (total >= 3 && !selectedTools.includes(id)), onToggle: (id) => updateFeatChoices((choices) => ({ tools: toggle(selectedIds(choices, ['tools']), id, 3, [selectedIds(choices, ['skills'])]) })) })}
+        {key === 'tools' && renderSelection({ kind: 'tool', title: featChoiceLabel(key), name: `phb-feat-${featEntry.id}-tools`, options: toolOptions, selected: selectedTools, count: 3, disabled: (id) => knownTools.has(token(id)) || (total >= 3 && !selectedTools.includes(id)), onToggle: (id) => updateFeatChoices((choices) => ({ tools: toggle(selectedIds(choices, ['tools']), id, 3, [selectedIds(choices, ['skills'])]) })) })}
       </div>
     }
     if (type === 'cantrip' || type === 'first_level_spell' || type === 'first_level_ritual' || type === 'attack_roll_cantrip') {

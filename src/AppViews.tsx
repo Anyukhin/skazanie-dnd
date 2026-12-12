@@ -147,6 +147,7 @@ export function CampaignModal({ state, rulesets = RULESET_FALLBACK, onSwitch, on
       .finally(() => { if (active) setWorldTemplatesLoading(false) })
     return () => { active = false }
   }, [])
+  const selectedRuleset = rulesets.find((profile) => profile.id === rulesetId)
   const selectedWorldTemplate = worldTemplates.find((template) => template.id === worldTemplateId)
   // Авторские миры уже знают рекомендуемый диапазон; берём его нижнюю
   // границу как безопасный старт и оставляем игроку полный выбор 1–12.
@@ -163,7 +164,7 @@ export function CampaignModal({ state, rulesets = RULESET_FALLBACK, onSwitch, on
 
   const validateStep = () => {
     setError('')
-    if (step === 1 && code && !/^[A-Z0-9-]{3,24}$/.test(code)) { setError('Код комнаты должен содержать 3–24 латинских буквы, цифры или дефисы — либо оставьте его пустым для автогенерации.'); return false }
+    if (step === 1 && code && !/^[A-Z0-9-]{3,24}$/.test(code)) { setError('Введите 3–24 латинские буквы, цифры или дефисы либо оставьте код пустым.'); return false }
     return true
   }
 
@@ -202,8 +203,13 @@ export function CampaignModal({ state, rulesets = RULESET_FALLBACK, onSwitch, on
         <button className="modal-close" onClick={onClose} aria-label="Закрыть выбор кампании" title="Закрыть"><X size={19} /></button>
         <header className="campaign-modal-header">
           <div className="modal-icon"><ScrollText size={23} /></div>
-          <span className="eyebrow">КАМПАНИИ И ГРУППЫ</span>
+          {!wizard && <span className="eyebrow">КАМПАНИИ И ГРУППЫ</span>}
           <h2 id="campaign-modal-title">{wizard ? 'Создание нового мира' : 'Выберите приключение'}</h2>
+          {wizard && <div className="campaign-steps" aria-label="Этапы создания мира">
+            {['Мир', 'Герои', 'Пролог'].map((title, index) => <span key={title} aria-current={step === index + 1 ? 'step' : undefined} className={step >= index + 1 ? 'active' : ''}>
+              {index + 1} · {title}
+            </span>)}
+          </div>}
         </header>
         {!wizard ? <>
           <div className="campaign-list">
@@ -216,13 +222,13 @@ export function CampaignModal({ state, rulesets = RULESET_FALLBACK, onSwitch, on
           </div>
           <button className="campaign-start-wizard" onClick={() => setWizard(true)}><Plus size={15} />Создать полностью новую кампанию</button>
         </> : <>
-          <div className="campaign-steps"><span className={step >= 1 ? 'active' : ''}>1 · Мир</span><i /><span className={step >= 2 ? 'active' : ''}>2 · Герои</span><i /><span className={step >= 3 ? 'active' : ''}>3 · Пролог</span></div>
           {step === 1 && <div className="world-creator">
-            <section className="world-template-picker" aria-labelledby="world-template-title">
-              <header><div><span className="eyebrow">АВТОРСКИЕ МИРЫ</span><h3 id="world-template-title">Начать с большой готовой карты</h3></div><small>История, города и дороги уже написаны; решения игроков по-прежнему меняют мир.</small></header>
+            <section className="world-template-picker" aria-label="Миры">
               <div className="world-template-grid" role="group" aria-label="Основа нового мира">
-                <button type="button" className={`world-template-card custom${worldTemplateId ? '' : ' selected'}`} aria-pressed={!worldTemplateId} onClick={() => setWorldTemplateId('')}>
-                  <span className="world-template-custom-icon"><Globe2 size={28} /></span><strong>Свой мир</strong><small>Свободное описание или полная генерация рассказчиком</small><em>БЕЗ ГОТОВОЙ КАРТЫ</em>
+                <button type="button" className={`world-template-card${worldTemplateId ? '' : ' selected'}`} aria-pressed={!worldTemplateId} onClick={() => setWorldTemplateId('')}>
+                  <img src="/assets/scenes/road-01.webp" alt="" />
+                  {!worldTemplateId && <Check aria-hidden="true" />}
+                  <span className="world-template-card-copy"><strong>Свой мир</strong><small>Задайте сюжет или доверьтесь рассказчику.</small></span>
                 </button>
                 {worldTemplates.map((template) => <button
                   type="button"
@@ -233,67 +239,124 @@ export function CampaignModal({ state, rulesets = RULESET_FALLBACK, onSwitch, on
                   style={{ '--world-template-accent': template.accent || '#b8844f' } as React.CSSProperties}
                 >
                   <img src={template.image} alt="" aria-hidden="true" />
-                  <span className="world-template-card-shade" />
-                  <span className="world-template-card-copy"><strong>{template.name}</strong><small>{template.tagline}</small><em>{template.locationCount ?? 0} мест · {template.routeCount ?? 0} путей{template.cityOverviewCount ? ' · план столицы' : ''}</em></span>
+                  {worldTemplateId === template.id && <Check aria-hidden="true" />}
+                  <span className="world-template-card-copy"><strong>{template.name}</strong><small>{template.tagline}</small></span>
                 </button>)}
               </div>
               {worldTemplatesLoading && <p className="world-template-status" role="status"><RefreshCw className="spinning" size={14} />Загружаем четыре авторских мира…</p>}
               {!worldTemplatesLoading && worldTemplatesError && <p className="world-template-status warning">{worldTemplatesError} Свой мир можно создать без каталога.</p>}
-              {selectedWorldTemplate && <article className="world-template-preview">
-                <div><b>{selectedWorldTemplate.description}</b><small>{[selectedWorldTemplate.world?.era, selectedWorldTemplate.world?.genre, selectedWorldTemplate.recommendedLevels ? `уровни ${selectedWorldTemplate.recommendedLevels}` : ''].filter(Boolean).join(' · ')}</small></div>
-                <p>{selectedWorldTemplate.historyTeaser}</p>
-                {!!selectedWorldTemplate.cities?.length && <span><MapPin size={14} />Опорные точки: {selectedWorldTemplate.cities.join(', ')}</span>}
-              </article>}
             </section>
-            <div className="field-grid three"><label><span>Название кампании · необязательно</span><input value={name} onChange={(event) => setName(event.target.value)} placeholder="Придумает рассказчик" /></label><label><span>Название группы · необязательно</span><input value={partyName} onChange={(event) => setPartyName(event.target.value)} placeholder="Новый отряд" /></label><label><span>Код комнаты · необязательно</span><input value={code} onChange={(event) => setCode(event.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ''))} placeholder="Создастся автоматически" maxLength={24} /></label></div>
-            {selectedWorldTemplate ? <>
-              <div className="world-auto-note"><ScrollText size={15} /><span><b>Авторская основа зафиксирована.</b> Сервер возьмёт именно эту историю, карту, города и стартовую сцену — модель их не заменит.</span></div>
-              <details className="campaign-advanced-fields"><summary>Дополнительные параметры мира <ChevronDown size={15} /></summary>
-                <label><span>Границы контента</span><input value={world.boundaries} onChange={(event) => setWorld({ ...world, boundaries: event.target.value })} placeholder="Что не должно появляться в истории" /><small>Границы стола применяются и к готовому миру.</small></label>
+            <section className="world-settings">
+              {selectedWorldTemplate ? <>
+                <h3>{selectedWorldTemplate.name}</h3>
+                <article className="world-template-preview">
+                  <b>{selectedWorldTemplate.description}</b>
+                  <small>{[selectedWorldTemplate.world?.era, selectedWorldTemplate.world?.genre, selectedWorldTemplate.recommendedLevels && `уровни ${selectedWorldTemplate.recommendedLevels}`].filter(Boolean).join(' · ')}</small>
+                </article>
+                <details className="campaign-advanced-fields" key={selectedWorldTemplate.id}>
+                  <summary>Подробнее о мире<ChevronDown size={16} /></summary>
+                  <article className="world-template-preview">
+                    <p>{selectedWorldTemplate.historyTeaser}</p>
+                    {selectedWorldTemplate.world?.startingLocation && <span><MapPin size={16} />Начало — {selectedWorldTemplate.world.startingLocation}</span>}
+                    {!!selectedWorldTemplate.cities?.length && <small>{selectedWorldTemplate.cities.join(', ')}</small>}
+                    <small>{selectedWorldTemplate.locationCount ?? 0} мест · {selectedWorldTemplate.routeCount ?? 0} путей{selectedWorldTemplate.cityOverviewCount ? ' · план столицы' : ''}</small>
+                    <p>Карта, история и первая сцена заданы автором.</p>
+                  </article>
+                </details>
+              </> : <>
+                <h3>Замысел <small>по желанию</small></h3>
+                <label><span>Какой это мир?</span>
+                  <input list="world-preset-options" value={world.preset} onChange={(event) => setWorld({ ...world, preset: event.target.value })} placeholder="Выберите из списка или опишите своими словами" />
+                  <datalist id="world-preset-options"><option value="Классическое фэнтези" /><option value="Тёмное фэнтези" /><option value="Далёкое будущее" /><option value="Космическая опера" /><option value="Современная мистика" /><option value="Постапокалипсис" /></datalist>
+                </label>
+                <div className="field-grid">
+                  <label><span>О чём история?</span><textarea value={world.premise} onChange={(event) => setWorld({ ...world, premise: event.target.value })} placeholder="Из королевства исчезают тени…" /></label>
+                  <label><span>Первая сцена</span><textarea value={world.openingSituation} onChange={(event) => setWorld({ ...world, openingSituation: event.target.value })} placeholder="На рассвете у городских ворот…" /></label>
+                </div>
+              </>}
+              <details className="campaign-advanced-fields">
+                <summary>{selectedWorldTemplate ? 'Границы истории' : 'Детали мира и границы истории'}<ChevronDown size={16} /></summary>
+                {!selectedWorldTemplate && <div className="field-grid">
+                  {([['era', 'Эпоха'], ['genre', 'Жанр'], ['tone', 'Тон истории'], ['startingLocation', 'Стартовая локация'], ['magicLevel', 'Уровень магии'], ['technologyLevel', 'Уровень технологий']] as const).map(([field, label]) =>
+                    <label key={field}><span>{label}</span><input value={world[field]} onChange={(event) => setWorld({ ...world, [field]: event.target.value })} /></label>)}
+                  <label><span>Темы и мотивы</span><input value={world.themes} onChange={(event) => setWorld({ ...world, themes: event.target.value })} placeholder="Исследование, политика, выживание…" /></label>
+                </div>}
+                <label><span>Границы контента</span><input value={world.boundaries} onChange={(event) => setWorld({ ...world, boundaries: event.target.value })} placeholder="Что не должно появляться в истории" /></label>
               </details>
-            </> : <>
-              <div className="world-auto-note"><Sparkles size={15} /><span><b>Все поля необязательны.</b> Оставьте их пустыми, и рассказчик сам случайно придумает мир, его историю и первую сцену.</span></div>
-              <label><span>Пресет или своё описание · необязательно</span><input list="world-preset-options" value={world.preset} onChange={(event) => setWorld({ ...world, preset: event.target.value })} placeholder="Например: фэнтези, далёкое будущее — или любое своё описание" /><datalist id="world-preset-options"><option value="Классическое фэнтези" /><option value="Тёмное фэнтези" /><option value="Далёкое будущее" /><option value="Космическая опера" /><option value="Современная мистика" /><option value="Постапокалипсис" /></datalist></label>
-              <label><span>Основа мира и желаемая история</span><textarea value={world.premise} onChange={(event) => setWorld({ ...world, premise: event.target.value })} placeholder="Что существует в мире, о чём должна быть кампания, какие конфликты интересны?" /></label>
-              <label><span>С чего начинается первая сцена</span><textarea value={world.openingSituation} onChange={(event) => setWorld({ ...world, openingSituation: event.target.value })} placeholder="Например: герои прибывают на станцию в момент исчезновения дипломатического корабля" /></label>
-              <details className="campaign-advanced-fields"><summary>Дополнительные параметры мира <ChevronDown size={15} /></summary>
-                <div className="field-grid"><label><span>Эпоха · необязательно</span><input value={world.era} onChange={(event) => setWorld({ ...world, era: event.target.value })} placeholder="На усмотрение рассказчика" /></label><label><span>Жанр · необязательно</span><input value={world.genre} onChange={(event) => setWorld({ ...world, genre: event.target.value })} placeholder="На усмотрение рассказчика" /></label><label><span>Тон истории · необязательно</span><input value={world.tone} onChange={(event) => setWorld({ ...world, tone: event.target.value })} placeholder="На усмотрение рассказчика" /></label><label><span>Уровень магии · необязательно</span><input value={world.magicLevel} onChange={(event) => setWorld({ ...world, magicLevel: event.target.value })} placeholder="На усмотрение рассказчика" /></label><label><span>Уровень технологий · необязательно</span><input value={world.technologyLevel} onChange={(event) => setWorld({ ...world, technologyLevel: event.target.value })} placeholder="На усмотрение рассказчика" /></label><label><span>Стартовая локация · необязательно</span><input value={world.startingLocation} onChange={(event) => setWorld({ ...world, startingLocation: event.target.value })} placeholder="На усмотрение рассказчика" /></label></div>
-                <div className="field-grid"><label><span>Темы и мотивы</span><input value={world.themes} onChange={(event) => setWorld({ ...world, themes: event.target.value })} placeholder="Исследование, политика, выживание…" /></label><label><span>Границы контента</span><input value={world.boundaries} onChange={(event) => setWorld({ ...world, boundaries: event.target.value })} placeholder="Что не должно появляться в истории" /></label></div>
-              </details>
-            </>}
-            <div className="ruleset-picker" role="group" aria-label="Правила кампании">
-              <span className="ruleset-picker-title"><b>Правила кампании</b><small>Редакция сохраняется в кампании и после первого игрового события блокируется.</small></span>
-              <div>{rulesets.map((profile) => <button key={profile.id} type="button" className={rulesetId === profile.id ? 'selected' : ''} aria-pressed={rulesetId === profile.id} onClick={() => setRulesetId(profile.id)}>
-                <strong>{profile.label}</strong><small>{profile.description}</small><em>{profile.availability === 'preview' ? 'В работе' : 'Основная'}</em>
-              </button>)}</div>
-              {rulesets.find((profile) => profile.id === rulesetId)?.limitations.map((limitation) => <small className="secure-note" key={limitation}><Shield size={13} />{limitation}</small>)}
-            </div>
-            <label><span>Режим импровизации</span>
-              <select value={improvMode} onChange={(event) => setImprovMode(event.currentTarget.value as CampaignAiSettings['improvMode'])} aria-label="Режим импровизации кампании">
-                {IMPROV_MODE_FALLBACK.map((improv) => <option key={improv.id} value={improv.id}>{improv.label} — {improv.description}</option>)}
-              </select>
-              <small>Режим можно поменять и позже, на экране настроек кампании.</small>
-            </label>
-            <label><span>Формат кампании</span>
-              <select value={campaignMode} onChange={(event) => setCampaignMode(event.currentTarget.value as CampaignMode)} aria-label="Формат кампании">
-                <option value="adventure">Приключение — отдельная история с финалом</option>
-                <option value="persistent">Постоянный мир — завершённые истории и свободное продолжение</option>
-              </select>
-              <small>В постоянном мире завершение одной истории оставляет мир открытым для следующей цели.</small>
-            </label>
+            </section>
+            <section className="world-settings">
+              <h3>Кампания <small>по желанию</small></h3>
+              <div className="field-grid three">
+                <label><span>Название кампании</span><input value={name} onChange={(event) => setName(event.target.value)} placeholder="Придумает рассказчик" /></label>
+                <label><span>Название группы</span><input value={partyName} onChange={(event) => setPartyName(event.target.value)} placeholder="Новый отряд" /></label>
+                <label><span>Код комнаты</span><input value={code} onChange={(event) => setCode(event.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ''))} placeholder="Создастся автоматически" maxLength={24} /></label>
+              </div>
+              <div className="ruleset-picker" role="group" aria-label="Правила кампании">
+                <span className="ruleset-picker-title"><b>Правила кампании</b><small>После первого игрового события редакцию сменить нельзя.</small></span>
+                <div>{rulesets.map((profile) => <button key={profile.id} type="button" className={rulesetId === profile.id ? 'selected' : ''} aria-pressed={rulesetId === profile.id} onClick={() => setRulesetId(profile.id)}>
+                  <strong>{profile.label}</strong><em>{profile.availability === 'preview' ? 'В работе' : 'Основная'}</em>
+                </button>)}</div>
+                {selectedRuleset && <>
+                  <small className="secure-note"><Shield size={15} />{selectedRuleset.mechanicsStatus === 'partial' ? 'Некоторые правила пока работают частично.' : selectedRuleset.description}</small>
+                  {!!selectedRuleset.limitations.length && <details className="campaign-advanced-fields">
+                    <summary>Ограничения редакции<ChevronDown size={16} /></summary>
+                    <p>{selectedRuleset.description}</p>
+                    {selectedRuleset.limitations.map((limitation) => <p key={limitation}>{limitation}</p>)}
+                  </details>}
+                </>}
+              </div>
+            </section>
           </div>}
           {step === 2 && <div className="hero-creator slot-creator">
-            <div className="world-auto-note"><Users size={17} /><span><b>Сколько игроков сядет за стол?</b> Первое место всегда ваше, остальные заполнят приглашённые друзья при входе по ссылке. Пустых мест не останется.</span></div>
-            <label><span>Начальный уровень героев</span><select value={startLevel} onChange={(event) => setStartLevel(Number(event.currentTarget.value))}>{START_LEVELS.map((level) => <option key={level} value={level}>{level}-й уровень</option>)}</select><small>{selectedWorldTemplate?.recommendedLevels ? `Для этого мира рекомендованы уровни ${selectedWorldTemplate.recommendedLevels}; можно выбрать любой поддерживаемый уровень.` : 'Герои создаются с первого уровня и затем проходят выбранные уровни по одному, как в Baldur’s Gate 3.'}</small></label>
-            <div className="slot-count-picker" role="group" aria-label="Число мест героев">
-              {[1, 2, 3, 4, 5].map((count) => <button key={count} type="button" className={count === slotCount ? 'selected' : ''} aria-pressed={count === slotCount} onClick={() => setSlotCount(count)}>
-                <strong>{count}</strong><small>{count === 1 ? 'соло-кампания' : `${count} ${count >= 5 ? 'игроков' : 'игрока'}`}</small>
-              </button>)}
-            </div>
-            <div className="hero-library">{Array.from({ length: slotCount }, (_, index) => index + 1).map((slot) => <div className="hero-slot-preview" key={slot}><span>{slot}</span><div><b>{slot === 1 ? 'Ваш герой' : `Герой друга ${slot - 1}`}</b><small>Класс, вид, характеристики и история ещё не выбраны</small></div><ShieldCheck size={16} /></div>)}</div>
+            <img className="campaign-illustration" src={selectedWorldTemplate?.image || '/assets/scenes/common-camp.webp'} alt="" />
+            <section className="world-settings">
+              <h3>Сколько игроков за столом?</h3>
+              <div className="slot-count-picker" role="group" aria-label="Число мест героев">
+                {[1, 2, 3, 4, 5].map((count) => <button key={count} type="button" className={count === slotCount ? 'selected' : ''} aria-pressed={count === slotCount} onClick={() => setSlotCount(count)}>
+                  <strong>{count}</strong><small> {count === 1 ? 'соло' : count === 5 ? 'игроков' : 'игрока'}</small>
+                </button>)}
+              </div>
+              <p>{slotCount === 1 ? 'Вы играете в одиночку.' : 'Первое место ваше. Остальных игроков пригласите по ссылке.'}</p>
+              <label><span>Начальный уровень героев</span>
+                <select value={startLevel} onChange={(event) => setStartLevel(Number(event.currentTarget.value))}>{START_LEVELS.map((level) => <option key={level} value={level}>{level}-й уровень</option>)}</select>
+                <small>{selectedWorldTemplate?.recommendedLevels && `Рекомендуемые уровни ${selectedWorldTemplate.recommendedLevels}. `}Герои начинают с первого уровня и развиваются до выбранного.</small>
+              </label>
+              <label><span>Режим импровизации</span>
+                <select value={improvMode} onChange={(event) => setImprovMode(event.currentTarget.value as CampaignAiSettings['improvMode'])} aria-label="Режим импровизации кампании">
+                  {IMPROV_MODE_FALLBACK.map((improv) => <option key={improv.id} value={improv.id}>{improv.label}</option>)}
+                </select>
+                <small>{improvMode === 'chaos' ? 'Мир подстраивается под выбор отряда.' : 'Рассказчик держит в фокусе главную линию.'} Режим можно сменить в настройках.</small>
+              </label>
+              <label><span>Формат кампании</span>
+                <select value={campaignMode} onChange={(event) => setCampaignMode(event.currentTarget.value as CampaignMode)} aria-label="Формат кампании">
+                  <option value="adventure">Приключение</option>
+                  <option value="persistent">Постоянный мир</option>
+                </select>
+                <small>{campaignMode === 'persistent' ? 'После финала можно продолжить игру в том же мире.' : 'Отдельная история с финалом.'}</small>
+              </label>
+            </section>
           </div>}
-          {step === 3 && <div className="campaign-review"><span><Sparkles size={22} /></span><h3>Рассказчик готов создать мир</h3><p>Сначала появятся мир, первая сцена и места героев. Затем каждый игрок соберёт своего героя — мастер подскажет на каждом шаге.</p><dl><div><dt>Кампания</dt><dd>{name.trim() || (selectedWorldTemplate ? selectedWorldTemplate.name : 'Название придумает рассказчик')}{partyName.trim() ? ` · отряд «${partyName.trim()}»` : ''}</dd></div><div><dt>Мир</dt><dd>{selectedWorldTemplate?.name || [world.preset, world.era, world.genre].filter(Boolean).join(' · ') || 'Полная автоматическая генерация'}</dd></div>{selectedWorldTemplate ? <><div><dt>Основа</dt><dd>{selectedWorldTemplate.description}</dd></div><div><dt>Карта</dt><dd>{selectedWorldTemplate.regionCount ?? 0} регионов · {selectedWorldTemplate.locationCount ?? 0} мест · {selectedWorldTemplate.routeCount ?? 0} путей{selectedWorldTemplate.cityOverviewCount ? ' · план столицы' : ''}</dd></div></> : world.premise.trim() && <div><dt>Основа</dt><dd>{world.premise.trim()}</dd></div>}<div><dt>Начало</dt><dd>{selectedWorldTemplate?.world?.startingLocation || world.openingSituation || 'Придумает рассказчик'}</dd></div><div><dt>Герои</dt><dd>{slotCount === 1 ? 'одно место · соло-кампания' : `${slotCount} места · первый герой ваш`} · старт с {startLevel}-го уровня</dd></div><div><dt>Правила</dt><dd>{rulesets.find((profile) => profile.id === rulesetId)?.label ?? rulesetId}</dd></div><div><dt>Импровизация</dt><dd>{IMPROV_MODE_FALLBACK.find((improv) => improv.id === improvMode)?.label ?? 'Сюжет'}</dd></div><div><dt>Формат</dt><dd>{campaignMode === 'persistent' ? 'Постоянный мир' : 'Приключение'}</dd></div></dl><small>Ни один игрок не сможет сделать первый ход, пока не завершит создание закреплённого за ним героя и поэтапную подготовку до стартового уровня.</small></div>}
-          <div className="campaign-wizard-actions"><button onClick={() => step === 1 ? setWizard(false) : setStep((current) => current - 1)}>{step === 1 ? 'К списку кампаний' : 'Назад'}</button>{step < 3 ? <button className="primary" onClick={() => { if (validateStep()) setStep((current) => current + 1) }}>Продолжить<ChevronRight size={14} /></button> : <button className="primary" onClick={() => { void create() }} disabled={busy}><Sparkles size={14} />{busy ? 'Рассказчик создаёт мир…' : 'Создать мир и написать пролог'}</button>}</div>
+          {step === 3 && <div className="campaign-review">
+            <img className="campaign-illustration" src={selectedWorldTemplate?.image || '/assets/scenes/road-01.webp'} alt="" />
+            <section className="world-settings">
+              <h3>{name.trim() || selectedWorldTemplate?.name || 'Ваша кампания'}</h3>
+              <dl>
+                {partyName.trim() && <div><dt>Отряд</dt><dd>{partyName.trim()}</dd></div>}
+                {code && <div><dt>Код комнаты</dt><dd>{code}</dd></div>}
+                <div><dt>Мир</dt><dd>{selectedWorldTemplate?.name || [world.preset, world.era, world.genre].filter(Boolean).join(' · ') || 'Свой мир'}</dd></div>
+                {selectedWorldTemplate ? <div><dt>Карта</dt><dd>{selectedWorldTemplate.regionCount ?? 0} регионов · {selectedWorldTemplate.locationCount ?? 0} мест · {selectedWorldTemplate.routeCount ?? 0} путей{selectedWorldTemplate.cityOverviewCount ? ' · план столицы' : ''}</dd></div>
+                  : world.premise.trim() && <div><dt>Основа</dt><dd>{world.premise.trim()}</dd></div>}
+                <div><dt>Начало</dt><dd>{selectedWorldTemplate ? selectedWorldTemplate.world?.startingLocation || 'По замыслу автора' : world.openingSituation || world.startingLocation || 'Придумает рассказчик'}</dd></div>
+                {world.boundaries && <div><dt>Границы</dt><dd>{world.boundaries}</dd></div>}
+                <div><dt>Герои</dt><dd>{slotCount === 1 ? 'Соло' : `${slotCount} ${slotCount === 5 ? 'игроков' : 'игрока'}`} · {startLevel}-й уровень</dd></div>
+                <div><dt>Правила</dt><dd>{selectedRuleset?.label ?? rulesetId}</dd></div>
+                <div><dt>Импровизация</dt><dd>{IMPROV_MODE_FALLBACK.find((improv) => improv.id === improvMode)?.label ?? 'Сюжет'}</dd></div>
+                <div><dt>Формат</dt><dd>{campaignMode === 'persistent' ? 'Постоянный мир' : 'Приключение'}</dd></div>
+              </dl>
+              <p>До первого хода каждый игрок должен создать героя и довести его до стартового уровня.</p>
+            </section>
+          </div>}
+          <div className="campaign-wizard-actions"><button onClick={() => step === 1 ? setWizard(false) : setStep((current) => current - 1)}>{step === 1 ? 'К кампаниям' : 'Назад'}</button>{step < 3 ? <button className="primary" onClick={() => { if (validateStep()) setStep((current) => current + 1) }}>Продолжить<ChevronRight size={14} /></button> : <button className="primary" onClick={() => { void create() }} disabled={busy}><Sparkles size={14} />{busy ? 'Рассказчик создаёт мир…' : 'Создать мир'}</button>}</div>
         </>}
         {error && <div className="admin-error">{error}</div>}
       </div>

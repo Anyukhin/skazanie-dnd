@@ -222,9 +222,8 @@ test('мастер хранит черновик под ключом кампа�
   assert.match(wizard, /useState<CreationStepId>\(restored\?\.step \?\? 'class'\)/u)
   assert.match(app, /<CharacterCreationWizard[\s\S]{0,600}campaignCode=\{state\.sessionCode\}/u)
   assert.match(app, /<CharacterCreationWizard[\s\S]{0,600}draftAccountId=\{account\.id\}/u)
-  // Обещание «вернуться позже» звучит, только когда черновику есть где лежать.
-  assert.match(wizard, /draftPersists\s*\n?\s*\? 'Пока герой не создан, ходить он не может\. Мастер можно закрыть и вернуться позже: выбор сохранится в этой вкладке до создания героя\.'/u)
-  assert.doesNotMatch(wizard, /'Пока герой не создан, ходить он не может\. Мастер можно закрыть и вернуться позже\.'/u)
+  // Если хранилища нет, обязательный шаг должен предупреждать о потере черновика.
+  assert.match(wizard, /draftPersists\s*\? 'Черновик сохраняется в этой вкладке\.'\s*: required \? 'Если закрыть мастер, черновик не сохранится\.'/u)
   // Escape закрывает мастер одним обработчиком, но в поле ввода только снимает
   // фокус: прежде Escape посреди предыстории закрывал весь мастер.
   assert.match(wizard, /if \(event\.key !== 'Escape' \|\| busy\) return/u)
@@ -293,10 +292,13 @@ test('мелочи мастера: имя первым, мастерство п�
   const choices = wizard.slice(wizard.indexOf("currentStep === 'proficiencies' && <div"))
   assert.ok(choices.indexOf('Классовые навыки') < choices.indexOf('<PhbCharacterOptions'), 'классовые выборы PHB — после навыков')
   assert.match(wizard, /wis: 'Мдр'/u)
-  // Строка навыка: кнопка «Взять/Убрать» — настоящая кнопка с aria-pressed,
-  // навык от расы или предыстории — «Есть» и недоступен (§4.3).
-  assert.match(wizard, /<button type="button" aria-pressed=\{draft\.classSkillIds\.includes\(skill\.id\)\} className="hw-skill-action"/u)
-  assert.match(wizard, /elsewhere && !chosen\s*\? <button type="button" className="hw-skill-action" disabled[^>]*>Есть<\/button>/u)
+  // Карточка нажимается целиком. Полученные навыки нельзя снять, а выбранные
+  // пользователем можно снять даже при полном лимите.
+  assert.match(wizard, /const blocked = !canChoose \|\| \(!chosen && skillsFull\)/u)
+  assert.match(wizard, /<button key=\{skill\.id\} type="button" className="hw-card hw-skill-card"\s+aria-pressed=\{chosen \|\| granted\} disabled=\{blocked\}/u)
+  assert.match(wizard, /automaticSkills\.map\(renderSkill\)/u)
+  assert.match(wizard, /catalog\.classes\.map\(\(entry\) => \{\s+const copy = CLASS_COPY/u)
+  assert.doesNotMatch(wizard, /roleFilter|copy\.difficulty/u)
   assert.match(wizard, /role="tab"/u)
   assert.match(wizard, /recommendedStandardArray\(current\.classId, catalog\.ability_policy\.standard_array\)/u)
 })
@@ -484,8 +486,10 @@ test('длинный боевой комплект раскладывается 
   // Мастер: оба шага выбора сводятся к id варианта каталога; число вариантов
   // нигде не зашито — разбор включается по длине группы, иначе карточки или список.
   assert.match(wizard, /const split = group\.options\.length > 6 && group\.count === 1 \? splitLoadoutOptions\(group\.options\) : null/)
-  assert.match(wizard, /\{split\.shield\.map\(\(entry\) => <option key=\{entry\.optionId\} value=\{entry\.optionId\}>/)
-  assert.match(wizard, /\{partners\.map\(\(entry\) => <option key=\{entry\.optionId\} value=\{entry\.optionId\}>/)
+  for (const pool of ['split.shield', 'partners']) {
+    assert.ok(wizard.includes('options={' + pool + '.map(({ optionId, weapon }) => ({ id: optionId, label: weapon.name, artId: weapon.id }))}'),
+      'выбор передаёт серверный id комплекта отдельно от рисунка ' + pool)
+  }
   // Группа из одного варианта — «всегда в наборе», а не выбор.
   assert.match(wizard, /group\.options\.length === 1 \? 'всегда в наборе'/)
 })
