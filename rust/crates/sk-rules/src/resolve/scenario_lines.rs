@@ -269,9 +269,10 @@ pub fn treaty_card_terms(state: &Value, command: &Value) -> Option<(Value, Strin
     let can_protect = js::is_true(record.and_then(|record| record.get("can_protect")));
     let can_swear = js::is_true(record.and_then(|record| record.get("can_swear")));
     let mut options = vec![json!({ "id": "decline", "label": "Не заключать договор" }), json!({ "id": "surrender", "label": "Договор: выдать Гедрика Саргату" })];
-    let mut description = format!("Саргат требует коменданта Гедрика Сола: выдать его или защитить вирой {}.", crate::validate::scenario_lines::coins(cp("protect_cp")));
+    let full = crate::validate::scenario_lines::coins(cp("protect_cp"));
+    let mut description = format!("Гедрика можно выдать без платы. Вира за защиту — {full} из кошельков отряда.");
     if can_protect {
-        options.push(json!({ "id": "protect", "label": format!("Договор: защитить Гедрика, вира {}", crate::validate::scenario_lines::coins(cp("protect_cp"))) }));
+        options.push(json!({ "id": "protect", "label": format!("Защитить Гедрика. Отряд заплатит {full} из своих кошельков.") }));
     } else {
         description.push(' ');
         description.push_str(&js::s(wergild.and_then(|wergild| wergild.get("short_text"))));
@@ -280,8 +281,11 @@ pub fn treaty_card_terms(state: &Value, command: &Value) -> Option<(Value, Strin
             let debt = crate::validate::scenario_lines::coins(cp("protect_cp") - cp("oath_cp"));
             let minutes = js::safe_int(wergild.and_then(|rules| rules.get("oath_deadline_minutes")), 0);
             let term = sk_social::promise_words::remaining_label(minutes);
-            options.push(json!({ "id": "oath", "label": format!("Защитить Гедрика. Задаток {deposit}, ещё {debt} по клятве за {term}.") }));
+            options.push(json!({ "id": "oath", "label": format!("Защитить Гедрика. Задаток {deposit} из кошельков отряда, ещё {debt} по клятве за {term}.") }));
         }
+    }
+    if can_protect || can_swear {
+        description.push_str(" Сначала платит переговорщик, при нехватке — остальные по порядку.");
     }
     Some((Value::Array(options), description))
 }

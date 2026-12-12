@@ -56,10 +56,12 @@ async function lairAfterCamp(code, players) {
   return { ...state, locationMaps: undefined, messages: [], battleLog: [] }
 }
 
-async function startParty(t, code, players) {
+async function startParty(t, code, players, { signed = false } = {}) {
   const server = await startTestServer(t, { dice: DICE, storagePrefix: `skazanie-${code.toLowerCase()}-` })
   const { client: admin } = await setupAdmin(server)
-  await createCampaign(admin, { code, state: await lairAfterCamp(code, players) })
+  const state = await lairAfterCamp(code, players)
+  if (signed) state.dialogues = { 'astohan-ares': { flags: ['ares-signed-confession'] } }
+  await createCampaign(admin, { code, state })
   const clients = []
   for (const player of players) clients.push((await addPlayer(server, admin, code, { heroIds: [player.id] })).client)
   return { server, clients }
@@ -102,6 +104,34 @@ test('один герой выдаёт Гедрика карточкой дог�
   assert.equal(replay.state.scenario_lines.gedrik.outcome, 'surrendered')
 })
 
+test('подпись Ареса отменяет бросок, оба игрока заранее видят оплату виры из кошельков отряда', { timeout: runnerTimeout(300_000) }, async (t) => {
+  const code = 'TERMS-SIGNED'
+  const first = hero('terms-signed-first', 'Рейна', 1_456)
+  const second = hero('terms-signed-second', 'Тавин', 45)
+  const { server, clients: [one, two] } = await startParty(t, code, [first, second], { signed: true })
+  const proposal = expectStatus(await sendCommand(one, code, 'signed-offer', {
+    command_type: 'ChooseDialogueOption', actor_id: first.id, npc_id: SARGAT, option_id: 'signed-treaty',
+  }))
+  const decision = proposal.authoritative_state.agentInteraction
+  const viewer = expectStatus(await two.get(`/api/rooms/${code}`)).state.agentInteraction
+  assert.equal(viewer.description, decision.description)
+  assert.deepEqual(viewer.options, decision.options)
+  assert.match(decision.description, /Подпись Ареса отменяет только бросок.*Гедрика можно выдать без платы.*1000 зм из кошельков отряда.*Сначала платит переговорщик/u)
+  assert.match(decision.options.find(({ id }) => id === 'protect').label, /Отряд заплатит 1000 зм/u)
+  assert.doesNotMatch(decision.description, /король.*заплатит|Арес заплатит/iu)
+  expectStatus(await vote(one, code, decision, first.id, 'protect', 'signed-a'))
+  const pending = await readJournal(server, code)
+  assert.equal(purse(pending.state, first.id), 145_600)
+  assert.equal(ofType(pending.events, 'ScenarioWergildPaid').length, 0)
+  expectStatus(await vote(two, code, decision, second.id, 'protect', 'signed-b'))
+  const replay = await readJournal(server, code, { useSnapshots: false })
+  assert.equal(ofType(replay.events, 'AbilityCheckResolved').length, 0)
+  assert.deepEqual(ofType(replay.events, 'ScenarioWergildPaid').map(({ payload }) => [payload.hero_id, payload.paid_cp]), [[first.id, 100_000]])
+  assert.equal(purse(replay.state, first.id), 45_600)
+  assert.equal(purse(replay.state, second.id), 4_500)
+  assert.equal(replay.state.mechanics.campaign_lifecycle.ending.id, 'treaty')
+})
+
 test('двое защищают Гедрика: вира с двух кошельков по правилу, разные голоса — отказ', { timeout: runnerTimeout(300_000) }, async (t) => {
   const code = 'TERMS-PROTECT'
   const first = hero('terms-first', 'Рейна', 600)
@@ -119,6 +149,7 @@ test('двое защищают Гедрика: вира с двух кошел�
 
   const decision = expectStatus(await offer(one, code, first.id, 'terms-offer')).authoritative_state.agentInteraction
   assert.ok(decision.options.some((option) => option.id === 'protect'), 'на полную виру у отряда хватает')
+  assert.match(decision.description, /1000 зм из кошельков отряда.*Сначала платит переговорщик, при нехватке — остальные по порядку/u)
   expectStatus(await vote(one, code, decision, first.id, 'protect', 'terms-vote-a'))
   const done = expectStatus(await vote(two, code, decision, second.id, 'protect', 'terms-vote-b'))
   assert.equal(done.state.mechanics.campaign_lifecycle.ending?.id, 'treaty')
@@ -145,7 +176,8 @@ test('на полную виру денег нет: карточка говор�
   const decision = expectStatus(await offer(player, code, poor.id, 'terms-offer')).authoritative_state.agentInteraction
   assert.deepEqual(decision.options.map((option) => option.id), ['decline', 'surrender', 'oath'], 'вместо полной виры — меньшая с клятвой')
   assert.match(decision.description, /не хватает/u)
-  assert.match(decision.options.find(({ id }) => id === 'oath').label, /Задаток 300 зм.*700 зм.*30 дн/u)
+  assert.match(decision.options.find(({ id }) => id === 'oath').label, /Задаток 300 зм из кошельков отряда.*700 зм.*30 дн/u)
+  assert.match(decision.description, /Сначала платит переговорщик.*эпилогом\.$/u)
   let journal = await readJournal(server, code)
   assert.equal(ofType(journal.events, 'AbilityCheckResolved').length, 0, 'честный ответ — до броска')
 
