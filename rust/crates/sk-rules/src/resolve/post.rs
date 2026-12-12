@@ -575,6 +575,13 @@ pub fn finish(mut r: Resolve<'_>) -> Result<Resolved, Interrupt> {
         if let Some(story) = sk_society::campaign_stories::campaign_story_completion_draft(&state, &resolved).map_err(Interrupt::Rule)? {
             resolved.push(event_from(&with_draft_visibility(&command, &story), &js::s(story.get("event_type")), story.get("payload").cloned(), story.get("target_ids")));
         }
+        let clues: Vec<_> = resolved.iter().filter_map(|event| crate::scenario_map::party_clue(event, &state)).collect();
+        if !clues.is_empty() {
+            let after = r.projector.project(&resolved)?;
+            if let Some(event) = crate::scenario_map::reveal_event(after, &clues, &command) {
+                resolved.push(event);
+            }
+        }
         if let Some(level_before) = sk_scenario::campaign_scenario::scenario_milestone_level(&state) {
             let after = r.projector.project(&resolved)?;
             if let Some(level_after) = sk_scenario::campaign_scenario::scenario_milestone_level(&after).filter(|level| *level > level_before) {
