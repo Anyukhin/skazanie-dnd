@@ -10860,17 +10860,18 @@
         "model": "orchestrated",
         "turn_id": "turn-5bb0dbfa31bc2e385edde30547131878",
         "engine_mode": "enforce",
-        "state_version": 8,
-        "mechanics": "<sha256:e4865b56e90c245cb6a57b866b517ff5192f1f85106c64453f220e285a967b96:11361>",
+        "state_version": 11,
+        "mechanics": "<sha256:bf272839d3c2c05fc83fdfafd27cd2a3b1e4d9ddbbaaa2850d97021ebfc74e47:13315>",
         "visible_state_changes": [
           {
             "event_type": "EncounterCreated",
             "actor_id": null,
             "target_ids": [
-              "encounter-452663a9cf16899a-orc-1"
+              "encounter-452663a9cf16899a-skeleton-1",
+              "encounter-452663a9cf16899a-violet-fungus-2"
             ],
             "payload": {
-              "encounter": "<sha256:72d622c21975cfe86c6dc828234d2e6014b33b2f1e2adcd039d93a0cf41759a8:4626>",
+              "encounter": "<sha256:a0ebb60a522a619ea10872a3e6d88bad464d1f8743df1a97bbeed1ee1b2aaaca:4244>",
               "authored_npc_identity_schema_version": 1,
               "encounter_id": "encounter-452663a9cf16899a93077fe6",
               "proposal_id": "encounter-proposal-452663a9cf16899a93077fe6",
@@ -10886,15 +10887,26 @@
             "target_ids": [
               "hero",
               "hero-2",
-              "encounter-452663a9cf16899a-orc-1"
+              "encounter-452663a9cf16899a-skeleton-1",
+              "encounter-452663a9cf16899a-violet-fungus-2"
             ],
             "payload": {
               "round": 1,
               "initiative": [
                 {
-                  "actor_id": "encounter-452663a9cf16899a-orc-1",
-                  "total": 21,
-                  "modifier": 1,
+                  "actor_id": "encounter-452663a9cf16899a-skeleton-1",
+                  "total": 23,
+                  "modifier": 3,
+                  "roll": 20,
+                  "dice": [
+                    20
+                  ],
+                  "roll_id": "<uuid>"
+                },
+                {
+                  "actor_id": "encounter-452663a9cf16899a-violet-fungus-2",
+                  "total": 15,
+                  "modifier": -5,
                   "roll": 20,
                   "dice": [
                     20
@@ -10928,7 +10940,8 @@
                 "hero-2"
               ],
               "enemy_ids": [
-                "encounter-452663a9cf16899a-orc-1"
+                "encounter-452663a9cf16899a-skeleton-1",
+                "encounter-452663a9cf16899a-violet-fungus-2"
               ],
               "combat_instance_id": "combat-instance:b37d1077f790f5f760f58172bf0144f6c93c3cfa6c82c09b1b98dd9e69c6b72b"
             },
@@ -10942,7 +10955,7 @@
             "event_type": "TurnStarted",
             "actor_id": "hero",
             "target_ids": [
-              "encounter-452663a9cf16899a-orc-1"
+              "encounter-452663a9cf16899a-skeleton-1"
             ],
             "payload": {
               "round": 1,
@@ -11067,201 +11080,183 @@
           ],
           "enemies": [
             {
-              "id": "encounter-452663a9cf16899a-orc-1",
-              "name": "Орк 1",
-              "hp": 15,
-              "maxHp": 15,
-              "armor": 13,
+              "id": "encounter-452663a9cf16899a-skeleton-1",
+              "name": "Скелет 1",
+              "hp": 13,
+              "maxHp": 13,
+              "armor": 14,
               "speed": 30,
-              "initiativeBonus": 1,
+              "initiativeBonus": 3,
               "attackBonus": 5,
-              "damageDice": 12,
+              "damageDice": 6,
               "damageBonus": 3,
               "abilities": {
-                "str": 16,
-                "dex": 12,
-                "con": 16,
-                "int": 7,
-                "wis": 11,
-                "cha": 10
+                "str": 10,
+                "dex": 16,
+                "con": 15,
+                "int": 6,
+                "wis": 8,
+                "cha": 5
               },
-              "creature_type": "humanoid",
+              "creature_type": "undead",
               "footprint": {
                 "version": 1,
                 "size": 1
               },
-              "image": "/assets/enemies/orc.png",
-              "source_url": "https://dnd.su/bestiary/20-orc/",
+              "image": "/assets/enemies/skeleton.png",
+              "source_url": "https://dnd.su/bestiary/24-skeleton/",
               "traits": [
                 {
-                  "id": "aggressive",
-                  "name": "Агрессивный"
+                  "id": "undead-nature",
+                  "name": "Природа нежити"
                 }
               ],
               "action_profiles": [
                 {
-                  "id": "greataxe",
-                  "name": "Секира",
+                  "id": "shortsword",
+                  "name": "Короткий меч",
                   "kind": "melee",
                   "attack_modifier": 5,
-                  "damage_expression": "1d12+3",
-                  "damage_type": "slashing",
+                  "damage_expression": "1d6+3",
+                  "damage_type": "piercing",
                   "range_feet": 5
                 },
                 {
-                  "id": "javelin",
-                  "name": "Метательное копьё",
+                  "id": "shortbow",
+                  "name": "Короткий лук",
                   "kind": "ranged",
                   "attack_modifier": 5,
                   "damage_expression": "1d6+3",
                   "damage_type": "piercing",
-                  "range_feet": 120,
-                  "normal_range_feet": 30
+                  "range_feet": 320,
+                  "normal_range_feet": 80
                 }
               ],
               "attack_profile": {
-                "id": "greataxe",
-                "name": "Секира",
+                "id": "shortsword",
+                "name": "Короткий меч",
                 "kind": "melee",
                 "attack_modifier": 5,
-                "damage_expression": "1d12+3",
-                "damage_type": "slashing",
+                "damage_expression": "1d6+3",
+                "damage_type": "piercing",
                 "range_feet": 5
               },
               "x": 6,
               "y": 0,
               "alive": true,
-              "stat_block_id": "srd_5_2_1:orc",
+              "stat_block_id": "srd_5_2_1:skeleton",
               "loadout": {
                 "schema_version": 1,
                 "policy_id": "enemy-loadout-v1",
-                "template_id": "srd_5_2_1:orc",
-                "items": [
-                  {
-                    "schema_version": 1,
-                    "item_instance_id": "encounter-452663a9cf16899a-orc-1-item-1",
-                    "catalog_id": "srd_5_2_1:greataxe",
-                    "snapshot": {
-                      "catalog_id": "srd_5_2_1:greataxe",
-                      "catalog_schema_version": "skazanie:item-catalog:v1",
-                      "name": "Секира",
-                      "type": "weapon",
-                      "weight": 7,
-                      "description": "Крупный тяжёлый топор для боя двумя руками. Широкое лезвие и длинное топорище позволяют наносить мощные рубящие удары.",
-                      "base_price_cp": 3000,
-                      "mechanics_status": "partial",
-                      "combat": {
-                        "abilities": [
-                          "str"
-                        ],
-                        "properties": [
-                          "heavy",
-                          "two-handed"
-                        ],
-                        "kind": "melee",
-                        "ability": "str",
-                        "damage": "1d12",
-                        "damageType": "slashing",
-                        "normalRange": 5,
-                        "twoHanded": true,
-                        "modes": [
-                          {
-                            "id": "melee",
-                            "kind": "melee",
-                            "ability": "str",
-                            "damage": "1d12",
-                            "damageType": "slashing",
-                            "normalRange": 5,
-                            "twoHanded": true
-                          }
-                        ]
-                      }
-                    },
-                    "quantity": 1,
-                    "equipped": true,
-                    "owner": {
-                      "kind": "enemy",
-                      "actor_id": "encounter-452663a9cf16899a-orc-1"
-                    },
-                    "origin": {
-                      "kind": "enemy_loadout",
-                      "template_id": "srd_5_2_1:orc",
-                      "source_id": "encounter-proposal-452663a9cf16899a93077fe6"
-                    },
-                    "lootable": true
-                  },
-                  {
-                    "schema_version": 1,
-                    "item_instance_id": "encounter-452663a9cf16899a-orc-1-item-2",
-                    "catalog_id": "srd_5_2_1:javelin",
-                    "snapshot": {
-                      "catalog_id": "srd_5_2_1:javelin",
-                      "catalog_schema_version": "skazanie:item-catalog:v1",
-                      "name": "Дротик",
-                      "type": "weapon",
-                      "weight": 2,
-                      "description": "Лёгкое метательное копьё с длинным древком и острым наконечником. Им можно также колоть в ближнем бою.",
-                      "base_price_cp": 50,
-                      "mechanics_status": "partial",
-                      "combat": {
-                        "abilities": [
-                          "str"
-                        ],
-                        "properties": [
-                          "thrown"
-                        ],
-                        "kind": "melee",
-                        "ability": "str",
-                        "damage": "1d6",
-                        "damageType": "piercing",
-                        "normalRange": 5,
-                        "modes": [
-                          {
-                            "id": "melee",
-                            "kind": "melee",
-                            "ability": "str",
-                            "damage": "1d6",
-                            "damageType": "piercing",
-                            "normalRange": 5
-                          },
-                          {
-                            "id": "thrown",
-                            "kind": "ranged",
-                            "ability": "str",
-                            "damage": "1d6",
-                            "damageType": "piercing",
-                            "normalRange": 30,
-                            "longRange": 120,
-                            "thrown": true
-                          }
-                        ]
-                      }
-                    },
-                    "quantity": 1,
-                    "equipped": false,
-                    "owner": {
-                      "kind": "enemy",
-                      "actor_id": "encounter-452663a9cf16899a-orc-1"
-                    },
-                    "origin": {
-                      "kind": "enemy_loadout",
-                      "template_id": "srd_5_2_1:orc",
-                      "source_id": "encounter-proposal-452663a9cf16899a93077fe6"
-                    },
-                    "lootable": true
-                  }
-                ],
-                "purse_cp": 13
+                "template_id": null,
+                "items": [],
+                "purse_cp": 0
               },
               "provenance": {
                 "kind": "server-owned-srd-primary-attack-projection",
                 "ruleset_id": "srd_5_2_1",
                 "source_version": "5.2.1",
                 "source_sha256": "8974902d109d6e63672d7c490bde9ccf052410503d9cfa768237154fbc5e3d87",
-                "source_page": 315,
-                "challenge_rating": "1/2",
-                "xp": 100,
-                "dndsu_url": "https://dnd.su/bestiary/20-orc/"
+                "source_page": 325,
+                "challenge_rating": "1/4",
+                "xp": 50,
+                "dndsu_url": "https://dnd.su/bestiary/24-skeleton/"
+              },
+              "damage_vulnerabilities": [
+                "bludgeoning"
+              ],
+              "damage_immunities": [
+                "poison"
+              ],
+              "condition_immunities": [
+                "exhaustion",
+                "poisoned"
+              ]
+            },
+            {
+              "id": "encounter-452663a9cf16899a-violet-fungus-2",
+              "name": "Лиловый гриб 1",
+              "hp": 18,
+              "maxHp": 18,
+              "armor": 5,
+              "speed": 5,
+              "initiativeBonus": -5,
+              "attackBonus": 2,
+              "damageDice": 8,
+              "damageBonus": 0,
+              "abilities": {
+                "str": 3,
+                "dex": 1,
+                "con": 10,
+                "int": 1,
+                "wis": 3,
+                "cha": 1
+              },
+              "creature_type": "plant",
+              "footprint": {
+                "version": 1,
+                "size": 1
+              },
+              "condition_immunities": [
+                "blinded",
+                "charmed",
+                "deafened",
+                "frightened"
+              ],
+              "image": "/assets/enemies/violet-fungus.png",
+              "source_url": "https://dnd.su/bestiary/157-violet-fungus/",
+              "traits": [
+                {
+                  "id": "multiattack",
+                  "name": "Мультиатака",
+                  "attacks": 2,
+                  "action_id": "rotting-touch"
+                },
+                {
+                  "id": "relentless-pursuit",
+                  "name": "Неотступная охота"
+                }
+              ],
+              "action_profiles": [
+                {
+                  "id": "rotting-touch",
+                  "name": "Разлагающее касание",
+                  "kind": "melee",
+                  "attack_modifier": 2,
+                  "damage_expression": "1d8",
+                  "damage_type": "necrotic",
+                  "range_feet": 10
+                }
+              ],
+              "attack_profile": {
+                "id": "rotting-touch",
+                "name": "Разлагающее касание",
+                "kind": "melee",
+                "attack_modifier": 2,
+                "damage_expression": "1d8",
+                "damage_type": "necrotic",
+                "range_feet": 10
+              },
+              "x": 1,
+              "y": 4,
+              "alive": true,
+              "stat_block_id": "srd_5_2_1:violet-fungus",
+              "loadout": {
+                "schema_version": 1,
+                "policy_id": "enemy-loadout-v1",
+                "template_id": null,
+                "items": [],
+                "purse_cp": 0
+              },
+              "provenance": {
+                "kind": "server-owned-srd-primary-attack-projection",
+                "ruleset_id": "srd_5_2_1",
+                "source_version": "5.2.1",
+                "source_sha256": "8974902d109d6e63672d7c490bde9ccf052410503d9cfa768237154fbc5e3d87",
+                "source_page": 286,
+                "challenge_rating": "1/4",
+                "xp": 50,
+                "dndsu_url": "https://dnd.su/bestiary/157-violet-fungus/"
               }
             }
           ],
@@ -11653,7 +11648,7 @@
               "Поле битвы"
             ]
           },
-          "mechanics": "<sha256:4365ec72b47b435493fadff15cff5d2927d06d740de899cae56793613c642cb6:6008>",
+          "mechanics": "<sha256:a1ea3998abe4b7709c25ce37e5e38d86b6cf30daea1289404d1328b02831faa6:8683>",
           "ruleset_id": "srd_5_2_1",
           "ruleset_version": "5.2.1",
           "enabled_rule_packs": [
@@ -11712,13 +11707,13 @@
             "knowledge_ledger": []
           },
           "character_start_level": 1,
-          "state_version": 8,
+          "state_version": 11,
           "ruleset_locked_at": null,
           "actors": [],
           "merchants": [],
           "mapFeedback": [
             {
-              "id": "attack-resolved:npc:COERCE-18:bbc6c0daa52a4e049e0469928db3501b179b17ef713ef55898a13728e78ee248:1",
+              "id": "attack-resolved:npc:COERCE-18:73d8db7b1106966f28680750dbf37454dea8bd082b80b73cb8fc1d58cde3f477:1",
               "x": 0,
               "y": 0,
               "text": "Промах",
@@ -11731,7 +11726,8 @@
               "type": "encounter-created",
               "encounterId": "encounter-452663a9cf16899a93077fe6",
               "participantIds": [
-                "encounter-452663a9cf16899a-orc-1"
+                "encounter-452663a9cf16899a-skeleton-1",
+                "encounter-452663a9cf16899a-violet-fungus-2"
               ],
               "difficulty": "easy",
               "theme": "generic"
@@ -11743,15 +11739,16 @@
               "participantIds": [
                 "hero",
                 "hero-2",
-                "encounter-452663a9cf16899a-orc-1"
+                "encounter-452663a9cf16899a-skeleton-1",
+                "encounter-452663a9cf16899a-violet-fungus-2"
               ]
             },
             {
-              "id": "attack-resolved:npc:COERCE-18:bbc6c0daa52a4e049e0469928db3501b179b17ef713ef55898a13728e78ee248:1",
+              "id": "attack-resolved:npc:COERCE-18:73d8db7b1106966f28680750dbf37454dea8bd082b80b73cb8fc1d58cde3f477:1",
               "sceneTurn": 1,
               "round": 1,
               "type": "attack",
-              "actorId": "encounter-452663a9cf16899a-orc-1",
+              "actorId": "encounter-452663a9cf16899a-skeleton-1",
               "actorKind": "enemy",
               "targetId": "hero",
               "roll": {
@@ -11773,11 +11770,15 @@
               "damage": 0,
               "twoHanded": false,
               "thrown": false,
-              "attackKind": "thrown",
+              "attackKind": "ranged",
               "attackVisual": {
                 "version": 2,
-                "equipment": "unknown",
-                "loadout": {}
+                "equipment": "bow",
+                "loadout": {
+                  "main_hand": {
+                    "model_key": "shortbow"
+                  }
+                }
               },
               "from": {
                 "x": 6,
@@ -11788,14 +11789,60 @@
                 "y": 0
               },
               "distanceFeet": 30,
-              "actionName": "Метательное копьё"
+              "actionName": "Короткий лук"
             },
             {
               "id": "<uuid>",
               "sceneTurn": 1,
               "round": 1,
               "type": "turn-end",
-              "actorId": "encounter-452663a9cf16899a-orc-1",
+              "actorId": "encounter-452663a9cf16899a-skeleton-1",
+              "actorKind": "enemy"
+            },
+            {
+              "id": "<uuid>",
+              "sceneTurn": 1,
+              "round": 1,
+              "type": "action",
+              "actorId": "encounter-452663a9cf16899a-violet-fungus-2",
+              "actorKind": "enemy",
+              "targetId": "encounter-452663a9cf16899a-violet-fungus-2",
+              "actionId": "dash",
+              "actionName": "Рывок"
+            },
+            {
+              "id": "<uuid>",
+              "sceneTurn": 1,
+              "round": 1,
+              "type": "move",
+              "actorId": "encounter-452663a9cf16899a-violet-fungus-2",
+              "actorKind": "enemy",
+              "from": {
+                "x": 3,
+                "y": 4
+              },
+              "to": {
+                "x": 1,
+                "y": 4
+              },
+              "distanceFeet": 10,
+              "path": [
+                {
+                  "x": 2,
+                  "y": 4
+                },
+                {
+                  "x": 1,
+                  "y": 4
+                }
+              ]
+            },
+            {
+              "id": "<uuid>",
+              "sceneTurn": 1,
+              "round": 1,
+              "type": "turn-end",
+              "actorId": "encounter-452663a9cf16899a-violet-fungus-2",
               "actorKind": "enemy"
             }
           ],
@@ -12572,7 +12619,7 @@
             "movementSpent": 0,
             "actionUsed": false,
             "round": 1,
-            "activeIndex": 1
+            "activeIndex": 2
           },
           "agentInteraction": null,
           "actor_appearances": {
@@ -12588,7 +12635,13 @@
               "equipment": "unarmed",
               "loadout": {}
             },
-            "encounter-452663a9cf16899a-orc-1": {
+            "encounter-452663a9cf16899a-skeleton-1": {
+              "version": 2,
+              "profile": "skeleton",
+              "equipment": "unknown",
+              "loadout": {}
+            },
+            "encounter-452663a9cf16899a-violet-fungus-2": {
               "version": 2,
               "profile": "warrior",
               "equipment": "unknown",
@@ -12673,7 +12726,7 @@
         "idempotent_replay": false,
         "npc_turns": [
           {
-            "actor_id": "encounter-452663a9cf16899a-orc-1",
+            "actor_id": "encounter-452663a9cf16899a-skeleton-1",
             "round": 1,
             "active_index": 0,
             "kind": "enemy-turn",
@@ -12684,11 +12737,27 @@
             "creative_decision": null,
             "tactic": "держит линию огня",
             "target_id": "hero",
-            "idempotency_key": "npc:COERCE-18:bbc6c0daa52a4e049e0469928db3501b179b17ef713ef55898a13728e78ee248",
-            "state_version": 8
+            "idempotency_key": "npc:COERCE-18:73d8db7b1106966f28680750dbf37454dea8bd082b80b73cb8fc1d58cde3f477",
+            "state_version": 7
+          },
+          {
+            "actor_id": "encounter-452663a9cf16899a-violet-fungus-2",
+            "round": 1,
+            "active_index": 1,
+            "kind": "enemy-turn",
+            "commands": [
+              "UseCombatAction",
+              "MoveActor",
+              "EndTurn"
+            ],
+            "creative_decision": null,
+            "tactic": "сокращает дистанцию",
+            "target_id": "hero",
+            "idempotency_key": "npc:COERCE-18:e2094b270c076e8f9f39ea0a2d078b64408e3a64daa0c6a19409a64fbee6f764",
+            "state_version": 11
           }
         ],
-        "encounter_proposal": "<sha256:72d622c21975cfe86c6dc828234d2e6014b33b2f1e2adcd039d93a0cf41759a8:4626>",
+        "encounter_proposal": "<sha256:a0ebb60a522a619ea10872a3e6d88bad464d1f8743df1a97bbeed1ee1b2aaaca:4244>",
         "room_version": 2
       }
     },
