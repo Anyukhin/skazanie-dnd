@@ -479,3 +479,144 @@ fn banishing_smite_tests_remaining_hp_and_uses_the_original_concentration_deadli
         }
     }
 }
+
+fn confused_foe(second_x: i64) -> Value {
+    let mut state = battle("confusion");
+    state["enemies"][0]["x"] = json!(7);
+    state["enemies"][1]["x"] = json!(second_x);
+    step(&mut state, area("confusion", 4, 7, &[]), 1);
+    assert!(game::has_condition(&state, "first", "confused"));
+    state
+}
+
+#[test]
+fn confusion_rolls_once_per_turn_and_never_ends_the_victims_own_concentration() {
+    for face in [2, 6, 9, 10] {
+        let mut state = confused_foe(13);
+        state["mechanics"]["concentration"]["first"] = json!({ "effect_id": "unrelated" });
+        let initial = state.clone();
+        let mut events = step(&mut state, end("mage"), face);
+        assert_eq!(events.iter().filter(|e| e["payload"]["purpose"] == "spell:confusion:behavior").count(), 1);
+        assert_eq!(state["mechanics"]["concentration"]["first"]["effect_id"], "unrelated");
+        let walk = json!({ "command_type": "MoveActor", "command_id": "walk", "actor_id": "first", "to": { "x": 8, "y": 3 }, "server_authoritative": true });
+        let movement = sk_rules::geometry::movement::movement_for_actor(&state, "first");
+        if face <= 6 {
+            assert_eq!(movement["movement_remaining"], 0);
+            assert_eq!(movement["blocked_reason"], "Движение недоступно: Смятение");
+            rejects(&state, walk, "CONFUSION_RESTRICTS_TURN");
+            rejects(&state, attack("first", "second"), "CONFUSION_RESTRICTS_TURN");
+        } else {
+            assert!(resolve(&state, &walk, 1).is_ok());
+        }
+        events.extend(step(&mut state, end("first"), 20));
+        assert!(!game::has_condition(&state, "first", "confusion-turn"));
+        assert!(!game::has_condition(&state, "first", "confused"));
+        assert!(!holds(&state));
+        assert_eq!(replay_events(&initial, &events).unwrap(), state);
+    }
+}
+
+#[test]
+fn confusion_random_walk_stops_at_map_boundary_and_spends_movement() {
+    let mut state = confused_foe(13);
+    let events = step(&mut state, end("mage"), 1);
+    let moved = events.iter().find(|e| e["event_type"] == "ActorMoved").unwrap();
+    assert_eq!(moved["actor_id"], "first");
+    assert_eq!(moved["payload"]["to"], json!({ "x": 7, "y": 0 }));
+    assert_eq!(moved["payload"]["movement_spent"], 15);
+    assert_eq!(events.iter().filter(|e| e["payload"]["purpose"] == "spell:confusion:direction").count(), 1);
+    rejects(&state, attack("first", "second"), "CONFUSION_RESTRICTS_TURN");
+    step(&mut state, end("first"), 1);
+    assert!(game::has_condition(&state, "first", "confused"));
+    assert!(!game::has_condition(&state, "first", "confusion-turn"));
+}
+
+#[test]
+fn confusion_attack_uses_real_melee_against_a_random_creature_including_allies() {
+    let mut state = confused_foe(8);
+    let mut another = state["enemies"][1].clone();
+    another["id"] = json!("third");
+    another["x"] = json!(6);
+    state["enemies"].as_array_mut().unwrap().push(another);
+    let events = step(&mut state, end("mage"), 8);
+    let attacks: Vec<_> = events.iter().filter(|e| e["event_type"] == "AttackResolved").collect();
+    assert_eq!(attacks.len(), 1);
+    assert_eq!(attacks[0]["actor_id"], "first");
+    assert_eq!(attacks[0]["target_ids"][0], "third");
+    assert_eq!(events.iter().filter(|e| e["payload"]["purpose"] == "spell:confusion:target").count(), 1);
+    assert!(game::actor_hp(game::find_actor(&state, "third").unwrap()) < 40);
+    assert_eq!(game::actor_hp(game::find_actor(&state, "second").unwrap()), 40);
+    rejects(&state, attack("first", "second"), "CONFUSION_RESTRICTS_TURN");
+    let movement = sk_rules::geometry::movement::movement_for_actor(&state, "first");
+    assert_eq!(movement["movement_remaining"], 30);
+    assert!(resolve(&state, &json!({ "command_type": "MoveActor", "command_id": "step", "actor_id": "first", "to": { "x": 7, "y": 2 }, "server_authoritative": true }), 1).is_ok());
+
+    let mut alone = confused_foe(13);
+    let skipped = step(&mut alone, end("mage"), 7);
+    assert!(skipped.iter().all(|e| e["event_type"] != "AttackResolved"));
+    rejects(&alone, attack("first", "second"), "CONFUSION_RESTRICTS_TURN");
+}
+
+#[test]
+fn confusion_upcast_and_unsupported_group_initiative() {
+    let mut grouped = battle("confusion");
+    grouped["mechanics"]["combat"]["group_initiative"] = json!(true);
+    rejects(&grouped, area("confusion", 4, 7, &[]), "SPELL_GROUP_INITIATIVE_UNSUPPORTED");
+    for slot in 4..=6 {
+        let mut state = battle("confusion");
+        state["enemies"][0]["x"] = json!(7);
+        state["enemies"][1]["x"] = json!(9);
+        let events = step(&mut state, area("confusion", slot, 7, &[]), 1);
+        let spell = events.iter().find(|e| e["event_type"] == "SpellCast").unwrap();
+        assert_eq!(spell["payload"]["radius_feet"], 10 + (slot - 4) * 5);
+        assert_eq!(game::has_condition(&state, "second", "confused"), slot >= 5);
+    }
+}
+
+#[test]
+fn domination_only_grants_initial_combat_advantage_and_repeats_on_each_hit() {
+    for spell in ["dominate-person", "dominate-beast"] {
+        let mut state = battle(spell);
+        let beast = spell == "dominate-beast";
+        if beast {
+            state["players"][0]["characterClass"] = json!("druid");
+            state["enemies"][0]["creature_type"] = json!("beast");
+        }
+        let events = step(&mut state, cast(spell, 6, &["first"]), 1);
+        let initial = events.iter().find(|e| e["event_type"] == "SpellSavingThrowResolved").unwrap();
+        assert_eq!(initial["payload"]["mode"], "advantage");
+        let charm = game::conditions(&state, "first").iter().find(|condition| condition["id"] == "charmed").unwrap();
+        assert_eq!(charm["expires_at_seconds"], if beast { 3600 } else { 600 });
+        for (face, kind) in [(1, "cold"), (20, "fire")] {
+            let damaged = step(&mut state, damage("first", kind), face);
+            let saves: Vec<_> = damaged.iter().filter(|e| e["event_type"] == "SpellSavingThrowResolved").collect();
+            assert_eq!(saves.len(), 1);
+            assert_eq!(saves[0]["payload"]["mode"], "normal");
+            assert_eq!(saves[0]["payload"]["trigger"], "damage-repeat");
+            assert_eq!(game::has_condition(&state, "first", "charmed"), face == 1);
+            assert_eq!(holds(&state), face == 1);
+        }
+    }
+}
+
+#[test]
+fn eyebite_sleep_breaks_on_damage_and_sickness_ignores_poison_immunity() {
+    let mut state = battle("eyebite");
+    let mut gaze = cast("eyebite", 6, &["first"]);
+    gaze["spell_option"] = json!("asleep");
+    let mut sleeping = state.clone();
+    step(&mut sleeping, gaze.clone(), 1);
+    assert!(game::has_condition(&sleeping, "first", "unconscious"));
+    step(&mut sleeping, damage("first", "fire"), 1);
+    assert!(!game::has_condition(&sleeping, "first", "unconscious"));
+    assert!(!holds(&sleeping));
+    state["enemies"][0]["condition_immunities"] = json!(["poisoned"]);
+    gaze["spell_option"] = json!("sickened");
+    step(&mut state, gaze, 1);
+    step(&mut state, end("mage"), 1);
+    let result = resolve(&state, &attack("first", "mage"), 1).unwrap();
+    assert_eq!(result.rolls[0]["mode"], "disadvantage");
+    step(&mut state, end("first"), 20);
+    assert!(!game::has_condition(&state, "first", "eyebite-sickened"));
+    assert!(!holds(&state));
+}

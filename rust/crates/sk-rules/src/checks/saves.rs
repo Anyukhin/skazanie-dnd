@@ -159,8 +159,10 @@ pub fn check_disadvantage_condition_for(state: &Value, id: &str, ability: Option
         None | Some(Value::Null) => "null".to_string(),
         Some(value) => js::string(Some(value)),
     };
-    if sk_core::game::uses_2014(state) && conditions.contains("staggering-smite") {
-        return Some("staggering-smite".into());
+    if sk_core::game::uses_2014(state) {
+        if let Some(effect) = ["staggering-smite", "eyebite-sickened"].into_iter().find(|id| conditions.contains(*id)) {
+            return Some(effect.into());
+        }
     }
     if sk_core::game::uses_2014(state) && js::truthy(ability) {
         if let Some(curse) = crate::conditions::ability_curse(state, id, &ability_text) {
@@ -360,7 +362,7 @@ pub fn condition_attack_modifiers(state: &Value, attacker_id: &str, target_id: &
         if condition == "magical-darkness" && devils_sight {
             continue;
         }
-        let staggered = condition == "staggering-smite" && sk_core::game::uses_2014(state);
+        let staggered = matches!(condition.as_str(), "staggering-smite" | "eyebite-sickened") && sk_core::game::uses_2014(state);
         if staggered || flag(effect, "attackDisadvantage") && (condition != "frightened" || frightened_source_in_sight(state, attacker_id)) {
             result.disadvantage.push(format!("attacker:{condition}"));
         }

@@ -598,6 +598,9 @@ pub fn end_turn(r: &mut Resolve<'_>) -> Flow {
     r.events.extend(recharge.events);
     r.rolls.extend(recharge.rolls);
     r.events.extend(crate::combat::monsters::legendary_actions_reset_at_turn_start(&start_state, &command, Some(&next_id)));
+    if uses_2014 && sk_core::game::has_condition(&start_state, &next_key, "confused") {
+        super::spell::confusion::resolve_turn(r, &next_key)?;
+    }
     Ok(())
 }
 

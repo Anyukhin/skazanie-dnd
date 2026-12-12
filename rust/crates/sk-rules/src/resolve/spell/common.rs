@@ -391,9 +391,14 @@ fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
     };
     let spell = raw_spell.map(|spell| {
         let mut card = crate::spells::slots::with_spell_option_overrides(&spell, r.command.get("spell_option"));
-        // Только уже выбранная при проверке команды ячейка изменяет режим концентрации.
-        if sk_core::game::uses_2014(&state) && card["id"] == "bestow-curse" && slot_level_of(&card, &r.command) >= 5 {
-            card["concentration"] = Value::Bool(false);
+        // Используем только ячейку, подтверждённую при проверке команды.
+        if sk_core::game::uses_2014(&state) {
+            let slot = slot_level_of(&card, &r.command);
+            match card["id"].as_str() {
+                Some("bestow-curse") if slot >= 5 => card["concentration"] = Value::Bool(false),
+                Some("confusion") => card["radius"] = json!(10 + 5 * (slot - 4).clamp(0, 2)),
+                _ => {}
+            }
         }
         card
     });
@@ -787,7 +792,7 @@ fn readied_spell_window(r: &mut Resolve<'_>, state: &Value, combat: &Value, comm
                 && ready_id != actor_id
                 && sk_core::game::is_enemy_actor(state, ready_id) != caster_is_enemy
                 && living(sk_core::game::find_actor(state, ready_id))
-                && !js::is_false(at(at(combat.get("action_economy"), ready_id), "reaction"))
+                && crate::reactions::reaction_available(state, ready_id)
                 && {
                     let ids = condition_ids_for(state, ready_id);
                     !blocking.iter().any(|condition| ids.contains(*condition))

@@ -443,6 +443,13 @@ pub fn assert_turn(command: &Value, state: &Value, context: &Context) -> Step {
             return Err(rule("Существо должно потратить ход на перемещение согласно приказу", "COMMAND_RESTRICTS_TURN"));
         }
     }
+    if game::uses_2014(state) && !matches!(command_type.as_str(), "EndTurn" | "EndCombat") {
+        if let Some(turn) = actor_conditions.iter().find(|condition| condition["id"] == "confusion-turn") {
+            if turn["spell_option"] != "attack" || command_type == "MakeAttack" {
+                return Err(rule("В этом ходу действия существа определило «Смятение»", "CONFUSION_RESTRICTS_TURN"));
+            }
+        }
+    }
     let incapacitating = incapacitating_condition_for(state, &actor_key);
     if let Some(incapacitating) = incapacitating {
         let exempt = matches!(command_type.as_str(), "MoveActor" | "EndTurn" | "EndCombat") || (command_type == "UseCombatAction" && action_id.and_then(Value::as_str) == Some("indomitable"));

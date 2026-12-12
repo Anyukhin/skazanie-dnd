@@ -245,6 +245,7 @@ pub fn completed_straight_charge(state: &Value, actor_id: &str, target_id: &str,
 /// Подпись состояния нулевой скорости для `blocked_reason`.
 fn blocked_label(condition: &str) -> &'static str {
     match condition {
+        "confusion-turn" => "Смятение",
         "grappled" => "захват",
         "restrained" => "опутывание",
         "paralyzed" => "паралич",
@@ -267,7 +268,11 @@ pub fn movement_for_actor(state: &Value, id: &str) -> Value {
     let combat = js::is_true(game::combat(state).get("active"));
     let spent = if combat { js::safe_int(js::path(game::combat(state), &["action_economy", id, "movement_spent"]), 0).max(0) } else { 0 };
     let bonus = if combat { movement_bonus_feet(state, id, current_speed) } else { 0 };
-    let blocked = speed_zero_condition(state, id);
+    let blocked = speed_zero_condition(state, id).or_else(|| {
+        (combat && game::uses_2014(state) && game::conditions(state, id).iter().any(|entry| {
+            entry["id"] == "confusion-turn" && entry["spell_option"] != "attack"
+        })).then_some("confusion-turn")
+    });
     let now = world_time_seconds(state);
     let effects: Vec<Value> = active_longstrider_conditions(state, id)
         .into_iter()

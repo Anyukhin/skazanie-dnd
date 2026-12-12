@@ -72,3 +72,54 @@ test('Глухота 2014 — выбор до списания, спасброс
   assert.equal(log.events.filter(e => e.event_type === 'SpellCast').length, 1)
   assert.ok(!log.state.mechanics.conditions.first.some(c => c.id === 'deafened'))
 })
+
+function secondHero(state) {
+  const guest = 'hero-slot-2'
+  state.players.push({
+    ...state.players[0], id: guest, character: 'Лев', characterClass: 'fighter', level: 8,
+    knownSpellIds: [], preparedSpellIds: [], inventory: [], x: 7, y: 3,
+  })
+  state.partyMemberIds.push(guest)
+  state.mechanics.combat.initiative.splice(1, 0, { actor_id: guest, total: 22 })
+  state.mechanics.combat.action_economy[guest] = { ...state.mechanics.combat.action_economy[caster] }
+  state.enemies[0].x = 12
+  state.enemies[1].x = 14
+  return guest
+}
+
+test('Смятение 2014 — пропуск действий во втором кресле, конец хода и повтор без переброса', { timeout: runnerTimeout(90_000) }, async t => {
+  const server = await startTestServer(t, { storagePrefix: 'skazanie-confusion-', dice: { rules: [
+    { purpose: '^spell:confusion:behavior$', value: 2 },
+    { purpose: '^spell_repeat_save:confusion:', value: 'max' },
+    { value: 'min' },
+  ] } })
+  const state = battle('confusion')
+  const guestId = secondHero(state)
+  const code = state.sessionCode
+  const { client: admin } = await setupAdmin(server)
+  await createCampaign(admin, { code, state })
+  const { client: owner } = await addPlayer(server, admin, code, { heroIds: [caster] })
+  const { client: guest } = await addPlayer(server, admin, code, { heroIds: [guestId] })
+  const room = async () => expectStatus(await guest.get(`/api/rooms/${code}`)).state
+  expectStatus(await sendCommand(owner, code, 'cast', { command_type: 'CastSpell', spell_id: 'confusion', slot_level: 4, actor_id: caster, to: { x: 7, y: 3 } }))
+  const pass = () => sendCommand(owner, code, 'pass', { command_type: 'EndTurn', actor_id: caster })
+  expectStatus(await pass())
+  assert.equal(expectStatus(await pass()).idempotent_replay, true)
+  const paused = await room()
+  assert.equal(paused.mechanics.movement[guestId].movement_remaining, 0)
+  assert.match(paused.mechanics.movement[guestId].blocked_reason, /Смятение/u)
+  const end = { command_type: 'EndTurn', actor_id: guestId }
+  expectStatus(await sendCommand(owner, code, 'foreign', end), 403)
+  const illegal = expectStatus(await sendCommand(guest, code, 'illegal', { command_type: 'MoveActor', actor_id: guestId, to: { x: 7, y: 2 } }), 400)
+  assert.equal(illegal.code, 'CONFUSION_RESTRICTS_TURN')
+  assert.equal((await room()).state_version, paused.state_version)
+  await server.restart()
+  assert.equal((await room()).mechanics.movement[guestId].movement_remaining, 0)
+  expectStatus(await sendCommand(guest, code, 'end', end))
+  const restored = await room()
+  assert.ok(!restored.mechanics.conditions[guestId]?.some(c => c.id === 'confused' || c.id === 'confusion-turn'))
+  await server.stop()
+  const journal = await readJournal(server, code, { useSnapshots: false })
+  assert.equal(journal.events.filter(e => e.payload?.purpose === 'spell:confusion:behavior').length, 1)
+  assert.ok(!journal.state.mechanics.concentration[caster])
+})

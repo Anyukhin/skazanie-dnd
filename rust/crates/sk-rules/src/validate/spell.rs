@@ -143,6 +143,9 @@ pub fn check_cast_spell(v: &mut Validation<'_>) -> Step {
         crate::spells::slots::assert_bonus_action_spell_allowed(state, &actor_id, &spell, effective.as_ref())?;
     }
     let spell_id = field(&spell, "id").and_then(Value::as_str).unwrap_or("");
+    if uses_2014 && spell_id == "confusion" && js::is_true(sk_core::game::combat(state).get("group_initiative")) {
+        return Err(rule("Для «Смятения» требуется индивидуальная инициатива", "SPELL_GROUP_INITIATIVE_UNSUPPORTED"));
+    }
     if spell_id == crate::combat::weapons::SHILLELAGH_CONDITION {
         let item = crate::combat::weapons::combat_item_for_command(actor, v.command.get("item_id"));
         if item.is_none() || crate::combat::weapons::shillelagh_weapon_for(item).is_none() {

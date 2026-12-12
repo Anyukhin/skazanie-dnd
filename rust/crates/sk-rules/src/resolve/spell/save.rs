@@ -472,7 +472,7 @@ fn apply_failed_condition(r: &mut Resolve<'_>, cast: &Cast, state: &Value, targe
     payload.insert("duration".into(), Value::String(failure_duration(spell, rounds_text)));
     payload.insert("source_actor".into(), source_actor);
     payload.insert("effect_id".into(), Value::String(cast.effect_id.clone()));
-    if sk_core::game::uses_2014(state) && matches!(spell_id, "hypnotic-pattern" | "bane" | "tasha-s-hideous-laughter" | "bestow-curse" | "animal-friendship") {
+    if sk_core::game::uses_2014(state) && matches!(spell_id, "hypnotic-pattern" | "bane" | "tasha-s-hideous-laughter" | "bestow-curse" | "animal-friendship" | "eyebite") {
         put(&mut payload, "spell_id", field(spell, "id"));
     }
     if spell_id == "bestow-curse" && sk_core::game::uses_2014(state) {

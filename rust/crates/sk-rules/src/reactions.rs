@@ -56,7 +56,7 @@ fn by_initiative(order: &IndexMap<String, usize>, left: &str, right: &str) -> Or
 /// Запрет реакции вступает в силу в момент наложения, до следующего хода.
 pub(crate) fn reaction_available(state: &Value, id: &str) -> bool {
     if sk_core::game::uses_2014(state) && sk_core::game::conditions(state, id).iter().any(|entry| {
-        matches!(entry.get("id").and_then(Value::as_str), Some("slowed" | "staggering-smite"))
+        matches!(entry.get("id").and_then(Value::as_str), Some("slowed" | "staggering-smite" | "confused"))
     }) {
         return false;
     }

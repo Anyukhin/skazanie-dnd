@@ -14,7 +14,7 @@ use crate::spells::enervation::{remove_silvery_fortune_event, silvery_fortune_fo
 /// Состояние на цели обязательно. Длительные области и заклинания с
 /// повторным применением продолжают работать, даже если никто не поражён.
 pub(crate) fn requires_target(id: &str) -> bool {
-    matches!(id, "hold-person" | "hold-monster" | "slow" | "hypnotic-pattern" | "fear" | "tasha-s-hideous-laughter" | "bane" | "bestow-curse")
+    matches!(id, "hold-person" | "hold-monster" | "slow" | "hypnotic-pattern" | "fear" | "tasha-s-hideous-laughter" | "bane" | "bestow-curse" | "confusion" | "dominate-person" | "dominate-beast" | "eyebite")
 }
 
 /// При групповой инициативе сервер открывает одну фазу сразу нескольким
