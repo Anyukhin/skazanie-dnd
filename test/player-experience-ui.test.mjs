@@ -149,7 +149,8 @@ test('окно судьбы при живом отряде открываетс�
 })
 
 test('заклинание на погибшего выбирает тело отдельно от обычной фишки союзника', () => {
-  assert.match(appSource, /const revivingSpell = spellAiming && selectedSpell\?\.revivesDead === true/u)
+  assert.match(appSource, /const targetsFallenHero = selectedSpell\?\.revivesDead === true \|\| selectedSpell\?\.id === 'gentle-repose'/u)
+  assert.match(appSource, /const revivingSpell = spellAiming && targetsFallenHero/u)
   assert.match(appSource, /if \(revivingSpell\) \{\s*for \(const hero of players\) \{\s*if \(state\.mechanics\?\.death\?\.heroes\?\.\[hero\.id\]\?\.status !== 'dead'\) continue/u)
   assert.match(appSource, /fallenHere = cell\.revealed \? fallenHeroesByCell\.get\(cellKey\) : undefined/u)
   assert.match(appSource, /className="revival-targets"[\s\S]*?castAtTarget\(hero\.id\)/u)

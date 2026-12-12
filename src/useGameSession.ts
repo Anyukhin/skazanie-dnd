@@ -2144,7 +2144,7 @@ export function useGameSession(options: {
       if (current.catalog_policy_id !== catalogPolicy?.id) throw new Error('Обновите каталог создания героя для этой кампании.')
       const player = current.players.find((candidate) => candidate.id === playerId)
       if (!player) throw new Error('Герой не найден в кампании.')
-      const command = nextRandomAdvancementCommand(player, targetLevel, current.ruleset_id ?? 'srd_5_2_1', Math.random, catalogPolicy)
+      const command = nextRandomAdvancementCommand(player, targetLevel, current.ruleset_id ?? 'srd_5_2_1', undefined, catalogPolicy)
       if (!command) return
       if (command.command_type === 'LevelUp') {
         const outcome = await levelUpCharacter(playerId, command.expected_level)
