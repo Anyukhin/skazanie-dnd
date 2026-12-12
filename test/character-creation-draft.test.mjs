@@ -87,7 +87,7 @@ test('черновик переживает закрытие мастера и �
   assert.deepEqual(readCreationDraft(storage, reopenedKey), { draft: alna, step: 'abilities', furthestStep: 'abilities' })
 })
 
-test('черновик не переходит к другому месту, кампании, аккаунту или редакции', () => {
+test('черновик не переходит к другому месту, кампании, аккаунту, редакции или набору книг', () => {
   const storage = memoryStorage()
   const parts = { campaignCode: 'ESC0410', accountName: 'playtest-agent02', playerId: 'hero-slot-1', rulesetId: 'dnd_5e_2014' }
   writeCreationDraft(storage, creationDraftKey(parts), { draft: alna, step: 'abilities' })
@@ -97,6 +97,7 @@ test('черновик не переходит к другому месту, к�
     { ...parts, campaignCode: 'ONB0410' },
     { ...parts, accountName: 'playtest-agent01' },
     { ...parts, rulesetId: 'srd_5_2_1' },
+    { ...parts, catalogPolicyId: 'phb-2014-core-v1' },
   ]) {
     const key = creationDraftKey(other)
     assert.notEqual(key, creationDraftKey(parts))
@@ -192,7 +193,7 @@ test('корзина дороже бюджета называет точное �
 })
 
 test('мастер хранит черновик под ключом кампании и места и стирает его после создания', () => {
-  assert.match(wizard, /creationDraftKey\(\{ campaignCode, accountName, playerId: player\.id, rulesetId: rulesetId \?\? catalog\.ruleset_id \}\)/u)
+  assert.match(wizard, /creationDraftKey\(\{ campaignCode, accountName, playerId: player\.id, rulesetId: rulesetId \?\? catalog\.ruleset_id, catalogPolicyId: catalog\.catalog_policy\?\.id \}\)/u)
   assert.match(wizard, /readCreationDraft\(draftStorage, draftKey\)/u)
   assert.match(wizard, /writeCreationDraft\(draftStorage, draftKey, \{ draft, step, furthestStep \}\)/u)
   // Стирание — после успешного импорта и до закрытия; при отказе сервера черновик остаётся.

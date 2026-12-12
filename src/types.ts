@@ -1868,6 +1868,7 @@ export type GameState = {
   lastDiceRoll?: DiceRollEvent | null
   state_version?: number
   ruleset_id?: string
+  catalog_policy_id?: CatalogPolicy['id']
   ruleset_version?: string
   enabled_rule_packs?: string[]
   enabled_house_rules?: string[]
@@ -3162,7 +3163,17 @@ export type CharacterAbilityGeneration = {
   speciesOptionId: string
 }
 
+/** Списки разрешений выдаёт сервер для закреплённого в комнате набора книг. */
+export type CatalogPolicy = {
+  id: 'phb-2014-core-v1'
+  spell_ids: string[]
+  class_spell_ids: Record<string, string[]>
+  subclass_ids: string[]
+  feature_ids: string[]
+}
+
 export type CharacterCreationCatalog = {
+  catalog_policy?: CatalogPolicy
   starting_wealth?: { formulas: Record<string, { expression: string; multiplier: number }>; items: Array<{ id: string; name: string; price_cp: number; weight: number | null }> }
   phb?: import('./phb-character-types').PhbCharacterOptionsCatalog
   ability_methods?: Array<'standard_array' | 'point_buy' | 'rolled'>

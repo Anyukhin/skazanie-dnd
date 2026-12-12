@@ -25,7 +25,7 @@ export const CREATION_DRAFT_VERSION = 1
 const DRAFT_KEY_PREFIX = 'skazanie-hero-draft-v1'
 
 /**
- * Ключ черновика: кампания, аккаунт, место героя и редакция правил.
+ * Ключ черновика учитывает кампанию, аккаунт, место героя, редакцию и набор книг.
  *
  * Плейтест 2026-10-04, OB-01: черновик не должен переходить ни к другому
  * герою, ни в другую кампанию — `hero-slot-1` есть в каждой кампании, поэтому
@@ -33,14 +33,16 @@ const DRAFT_KEY_PREFIX = 'skazanie-hero-draft-v1'
  * браузера, редакция — потому что каталог классов и заклинаний у редакций
  * разный. Без кампании или места ключа нет, и черновик не сохраняется вовсе.
  *
- * @param {{ campaignCode?: string | null, accountName?: string | null, playerId?: string | null, rulesetId?: string | null }} parts
+ * @param {{ campaignCode?: string | null, accountName?: string | null, playerId?: string | null, rulesetId?: string | null, catalogPolicyId?: string | null }} parts
  * @returns {string | null}
  */
-export function creationDraftKey({ campaignCode, accountName, playerId, rulesetId } = {}) {
+export function creationDraftKey({ campaignCode, accountName, playerId, rulesetId, catalogPolicyId } = {}) {
   const campaign = String(campaignCode ?? '').trim()
   const player = String(playerId ?? '').trim()
   if (!campaign || !player) return null
   const parts = [campaign, String(accountName ?? '').trim(), player, String(rulesetId ?? '').trim() || 'default']
+  // Сохраняем ключ уже начатого героя в кампаниях без ограничения по книгам.
+  if (catalogPolicyId) parts.push(catalogPolicyId)
   return `${DRAFT_KEY_PREFIX}:${parts.map((part) => encodeURIComponent(part)).join(':')}`
 }
 

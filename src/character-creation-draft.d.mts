@@ -5,6 +5,7 @@ export function creationDraftKey(parts?: {
   accountName?: string | null
   playerId?: string | null
   rulesetId?: string | null
+  catalogPolicyId?: string | null
 }): string | null
 
 export function sessionDraftStorage(): Storage | null

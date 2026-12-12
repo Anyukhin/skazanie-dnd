@@ -320,9 +320,9 @@ export function CharacterCreationWizard({
   /* Плейтест 2026-10-04, OB-01: мастер обещал «можно закрыть и вернуться
      позже», а черновик жил только в state компонента — второй Escape или
      крестик стирали вручную собранного героя. Теперь черновик лежит в
-     хранилище вкладки под ключом «кампания + аккаунт + место + редакция» и
+     хранилище вкладки под ключом «кампания + аккаунт + место + редакция + книги» и
      восстанавливается при следующем открытии того же места. */
-  const draftKey = creationDraftKey({ campaignCode, accountName, playerId: player.id, rulesetId: rulesetId ?? catalog.ruleset_id })
+  const draftKey = creationDraftKey({ campaignCode, accountName, playerId: player.id, rulesetId: rulesetId ?? catalog.ruleset_id, catalogPolicyId: catalog.catalog_policy?.id })
   const [draftStorage] = useState(() => sessionDraftStorage())
   const freshDraft = (): CreationDraft => {
     const initial = initialDraft(catalog)
