@@ -2070,7 +2070,9 @@ fn admin_room(state: &Value, actor: &Value) -> R<Value> {
         })
         .collect();
     room.insert("merchants".into(), Value::Array(merchants));
-    room.insert("scene".into(), admin_scene_for(get(source, "scene"), &scenario_id));
+    let mut scene = admin_scene_for(get(source, "scene"), &scenario_id);
+    project_astohan_result(state, &mut scene);
+    room.insert("scene".into(), scene);
     room.insert("scene_npcs".into(), Value::Array(protected_npcs_peaceful(state, scene_npcs)));
     // Герои — с производными полями (урок 2: в состоянии — пустые слоты).
     let players = sk_rules::derived::materialized_players(state);
@@ -2306,6 +2308,24 @@ fn protected_npcs_peaceful(state: &Value, mut scene_npcs: Vec<Value>) -> Vec<Val
     scene_npcs
 }
 
+/// После эпилога строка цели показывает уже объявленную развязку. Ход,
+/// записавший награды, может оставить в самой сцене прежнюю цель задания.
+/// Исход не угадываем по скрытым фактам или состоянию ещё идущего боя.
+fn project_astohan_result(state: &Value, scene: &mut Value) -> bool {
+    let lifecycle = &state["mechanics"]["campaign_lifecycle"];
+    if !matches!(lifecycle["status"].as_str(), Some("completed" | "archived" | "failed"))
+        || !sk_scenario::protected_npcs::astohan_adventure(state)
+    {
+        return false;
+    }
+    if let Some(scene) = scene.as_object_mut() {
+        let fallback = if lifecycle["status"] == "failed" { "Приключение завершилось поражением" } else { "Приключение завершено" };
+        let title = lifecycle["ending"]["title"].as_str().filter(|title| !title.trim().is_empty()).unwrap_or(fallback);
+        scene.insert("objective".into(), json!(title));
+    }
+    true
+}
+
 /// Следующий шаг выводится из уже открытой зрителю памяти.
 fn apply_astohan_journal_guidance(state: &Value, scene: &mut Value, memory: &mut Value, hero: &str) {
     let concept = state.get("campaignConcept");
@@ -2500,7 +2520,9 @@ fn player_room(raw_state: &Value, user: Option<&Value>, actor: &Value) -> R<Valu
     let viewer_card = json!({ "playerId": actor_s, "isAdmin": false, "isPartyMember": true });
     let mut memory = sk_memory::world_memory::world_memory_for_viewer(get(source, "worldMemory").unwrap_or(&Value::Null), &viewer_card);
     if let Some(scene) = room.get_mut("scene") {
-        apply_astohan_journal_guidance(state, scene, &mut memory, &actor_s);
+        if !project_astohan_result(state, scene) {
+            apply_astohan_journal_guidance(state, scene, &mut memory, &actor_s);
+        }
     }
     room.insert("worldMemory".into(), compact_public_memory(memory, user));
     // Карточка зрителя со `state` — без копии состояния в неё (Ск4).

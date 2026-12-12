@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
-  campaignScenario, createCampaignState, normalizeCampaignState, planScene, resolveCommands, scenarioClueFactId, scenarioEnding, scenarioSecretsFor,
+  campaignScenario, createCampaignState, normalizeCampaignState, planScene, replayEvents, resolveCommands, scenarioClueFactId, scenarioEnding, scenarioSecretsFor,
 } from './kit/fixtures.mjs'
 import { addPlayer, createCampaign, expectStatus, sendCommand, setupAdmin, startTestServer } from './kit/http.mjs'
 import { readJournal } from './kit/journal.mjs'
@@ -293,9 +293,12 @@ test('директор записывает исходы финала без п�
   for (const { player, code, lifecycle } of completed) {
     const restored = expectStatus(await player.get(`/api/rooms/${code}`)).state
     assert.deepEqual(restored.mechanics.campaign_lifecycle, lifecycle)
+    assert.equal(restored.scene.objective, lifecycle.ending.title)
+    const adminView = expectStatus(await admin.get(`/api/rooms/${code}`)).state
+    assert.equal(adminView.scene.objective, lifecycle.ending.title)
     assert.equal(restored.scene_dialogues?.[SARGAT], undefined)
     const again = await sendCommand(player, code, 'late-dialogue', treatyOption('treaty'))
-    assert.equal(again.body.code, 'CAMPAIGN_READ_ONLY')
+    assert.equal(again.body.code, 'DIALOGUE_NPC_ABSENT')
     const replay = await readJournal(server, code, { useSnapshots: false })
     assert.deepEqual(replay.state.mechanics.campaign_lifecycle, lifecycle)
     assert.equal(replay.events.filter((event) => event.event_type === 'CampaignCompleted').length, 1)
@@ -327,6 +330,7 @@ test('без Ареса журнал и слова Гедрика дают пр�
   assert.doesNotMatch(result.authoritative_state.agentInteraction.description, /Король Арес|Подписанное признание/u)
   const lifecycle = (await confirmSolo(player, code, result)).mechanics.campaign_lifecycle
   assert.equal(lifecycle.ending?.id, 'treaty')
+  assert.equal(expectStatus(await player.get(`/api/rooms/${code}`)).state.scene.objective, lifecycle.ending.title)
   assert.match(lifecycle.epilogue, /Совет Штормберга/u)
   assert.doesNotMatch(lifecycle.epilogue, /на троне|признание Ареса/u)
   await server.restart()
@@ -394,8 +398,9 @@ test('удар и провал морали, поражение отряда з�
     assert.ok(lifecycle.epilogue)
     const room = expectStatus(await player.get(`/api/rooms/${code}`)).state
     assert.equal(room.scene_dialogues?.[SARGAT], undefined)
+    assert.equal(room.scene.objective, lifecycle.ending.title)
     assert.equal((await addressSargat(player, code)).body.code, 'CAMPAIGN_READ_ONLY')
-    assert.equal((await sendCommand(player, code, 'late-treaty', treatyOption('signed-treaty'))).body.code, 'CAMPAIGN_READ_ONLY')
+    assert.equal((await sendCommand(player, code, 'late-treaty', treatyOption('signed-treaty'))).body.code, 'DIALOGUE_NPC_ABSENT')
     cases.push({ player, code, command, lifecycle, outcome })
   }
   await server.restart()
@@ -417,15 +422,25 @@ test('старое сохранение между бегством и нагр�
   const code = 'ENDING-RECOVER-FLED'
   const server = await startTestServer(t, { dice: MAX_DICE })
   const { client: admin } = await setupAdmin(server)
-  const state = await lairState(code)
+  // Сохраняем полный состав встречи, нужный для расчёта наград. Стадия
+  // после коммита ещё не запущена, как при остановке сразу за EncounterEnded.
+  // После провала морали ConditionAdded отмечает бегство живого противника.
+  const combat = await replayEvents(await lairState(code, { combat: true }), [{
+    event_type: 'ConditionAdded', actor_id: SARGAT, target_ids: [SARGAT], payload: { condition: 'fled', source_actor: SARGAT },
+  }])
+  const { state } = await resolveCommands([{
+    command_type: 'EndCombat', actor_id: HERO_ID, command_id: 'dragon-fled', reason: 'fled',
+  }], combat, { fixed: 10, context: { isDirector: true } })
   state.dialogues = { 'astohan-ares': { flags: ['ares-signed-confession'] } }
-  state.mechanics.encounter = { id: 'boss', status: 'ended', outcome: 'fled', enemy_ids: [SARGAT], difficulty: 'deadly', location: state.scene.location }
+  assert.equal(state.mechanics.encounter.outcome, 'fled')
+  assert.equal((await scenarioEnding(state)) ?? null, null)
   await createCampaign(admin, { code, state })
   const { client: player } = await addPlayer(server, admin, code, { heroIds: [HERO_ID] })
   await server.restart()
   const room = expectStatus(await player.get(`/api/rooms/${code}`)).state
   assert.equal(room.mechanics.campaign_lifecycle.status, 'active')
   assert.equal(room.scene_dialogues?.[SARGAT], undefined)
+  assert.notEqual(room.scene.objective, 'Саргат изгнан')
   assert.ok(!room.social.npcs.some((npc) => npc.id === SARGAT && npc.available !== false))
   const initial = await readJournal(server, code, { useSnapshots: false })
   assert.match((await addressSargat(player, code)).body.code, /^NPC_(?:NOT_VISIBLE|UNAVAILABLE)$/u)
@@ -441,7 +456,7 @@ test('старое сохранение между бегством и нагр�
   const result = expectStatus(await player.post(`/api/campaigns/${code}/autonomy/advance`, {
     idempotency_key: 'recover-finale', actor_id: HERO_ID, player_action: 'Подводим итог встречи с Саргатом',
   }))
-  assert.equal(result.state.mechanics.campaign_lifecycle.ending?.id, 'banished')
+  assert.equal(result.state.mechanics.campaign_lifecycle.ending?.id, 'banished', server.output())
   const replay = await readJournal(server, code, { useSnapshots: false })
   assert.deepEqual(replay.state.mechanics.campaign_lifecycle, result.state.mechanics.campaign_lifecycle)
   assert.equal(replay.events.filter((event) => event.event_type === 'CampaignCompleted').length, 1)
