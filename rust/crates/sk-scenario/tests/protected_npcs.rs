@@ -67,6 +67,9 @@ fn loss_of_the_crown_and_hostility_are_not_proof_of_death() {
     assert!(!ares_unavailable(&state));
     state["captives"] = json!({ "captives": [{ "actor_id": ARES_ID, "status": "held" }] });
     assert!(ares_held(&state) && ares_unavailable(&state) && !ares_dead(&state));
+    state["captives"]["captives"][0]["status"] = json!("handed_over");
+    assert!(!ares_held(&state) && ares_unavailable(&state) && !ares_dead(&state));
+    state["mechanics"] = json!({ "encounter": { "status": "ended", "outcome": "surrendered", "enemy_ids": [ARES_ID] } });
     state["captives"]["captives"][0]["status"] = json!("released");
     assert!(!ares_held(&state) && !ares_unavailable(&state));
     state["npc_world"] = json!({ "vitals": { (ARES_ID): { "alive": true, "hp": 0 } } });

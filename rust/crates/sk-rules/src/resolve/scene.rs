@@ -405,6 +405,9 @@ fn draft_event(command: &Value, draft: &Value) -> Value {
 
 /// `AdvanceScene` (22485–22620).
 pub fn advance_scene(r: &mut Resolve<'_>) -> Flow {
+    if r.state["agentInteraction"]["scenarioHostility"].is_object() {
+        return Err(rule("Сначала завершите решение о судьбе Ареса", "PARTY_DECISION_CONFLICT"));
+    }
     if r.state.get("agentInteraction").and_then(|card| card.get("scenarioTreaty")).is_some() {
         return Err(rule("Сначала завершите решение о договоре", "PARTY_DECISION_CONFLICT"));
     }

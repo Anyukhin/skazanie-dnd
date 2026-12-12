@@ -21,18 +21,19 @@ pub(super) fn resolve_hostility(r: &mut Resolve<'_>) -> Flow {
     let decision = &r.state["agentInteraction"];
     let marker = &decision["scenarioHostility"];
     let npc_id = js::s(marker.get("npcId"));
+    let disposition = sk_memory::party_decision::scenario_captive_command(marker);
     let mut consumed = json!({ "interaction_id": decision["id"], "resolved_option_id": decision["resolvedOptionId"] });
-    let mut started = None;
+    let mut result = None;
     if sk_memory::party_decision::scenario_hostility_approved(decision) {
-        if marker["schemaVersion"] != 1 || !requires_hostility_decision(&r.state, &npc_id) {
-            consumed["unavailable"] = json!("Условия нападения изменились. Предложите отряду новое решение.");
+        if !requires_hostility_decision(&r.state, &npc_id) || (disposition.is_none() && (!marker["action"].is_null() || !marker["captiveId"].is_null())) {
+            consumed["unavailable"] = json!("Обстоятельства изменились. Предложите отряду новое решение.");
         } else {
             let mut input = json!({
                 "campaign_id": r.command["campaign_id"], "actor_id": marker["actorId"],
                 "command_id": format!("{}:hostility", js::s(r.command.get("command_id"))),
             });
-            if marker["action"] == "execute-captive" {
-                input["command_type"] = json!("ExecuteCaptive");
+            if let Some(command) = disposition {
+                input["command_type"] = json!(command);
                 input["captive_id"] = marker["captiveId"].clone();
             } else {
                 input["command_type"] = json!("AttackNpc");
@@ -42,7 +43,7 @@ pub(super) fn resolve_hostility(r: &mut Resolve<'_>) -> Flow {
                 .with("scenarioHostilityResolution", json!(true))
                 .with("__resolve_depth", json!(r.context.resolve_depth()));
             match super::resolve_command_internal(&input, &r.state, &mut r.dice, &context, &mut *r.uuid) {
-                Ok(resolved) => started = Some(resolved),
+                Ok(resolved) => result = Some(resolved),
                 Err(Interrupt::Rule(error)) => consumed["unavailable"] = json!(error.message),
                 Err(other) => return Err(other),
             }
@@ -50,8 +51,8 @@ pub(super) fn resolve_hostility(r: &mut Resolve<'_>) -> Flow {
     }
     let source = command_with(&r.command, "visibility", json!("party"));
     r.events.push(event_from(&source, "PartyDecisionConsumed", Some(consumed), decision.get("eligibleActorIds")));
-    if let Some(started) = started {
-        r.absorb(&started);
+    if let Some(result) = result {
+        r.absorb(&result);
         r.nested_consequences_resolved = true;
     }
     Ok(())
