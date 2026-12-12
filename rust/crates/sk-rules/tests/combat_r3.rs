@@ -333,6 +333,22 @@ fn functions_match_js() {
     report(&failures, checked);
 }
 
+#[test]
+fn encounter_still_rejects_a_large_creature_across_an_internal_barrier() {
+    // В прежнем составе s2 огр-зомби перекрывал преграду. Теперь при s2
+    // помещаются четыре одноклеточных существа. На той же карте s5
+    // сохраняет проверку отказа при пересечении преграды.
+    let case = &DATA["calls"][24755];
+    let state = state_of(&case["s"]);
+    let mut command = Args::new(state, &case["a"]).owned(0);
+    assert_eq!(command["seed"], "s2");
+    let encounter = enc::assemble_encounter_from_state(state, &command).unwrap();
+    assert_eq!(encounter["enemies"].as_array().unwrap().len(), 4);
+    command["seed"] = json!("s5");
+    let result = outcome(enc::assemble_encounter_from_state(state, &command));
+    assert_eq!(result["err"], json!(["ENCOUNTER_FOOTPRINT_BLOCKED", "Площадь существа пересекает внутреннюю преграду"]));
+}
+
 /// Намеренная правка поведения: `SK_FIXTURE_DUMP=<файл>` сохраняет ответы Rust
 /// расходящихся вызовов (`индекс\t{"o": исход, "value": полный итог}`), чтобы
 /// поправить эталон данными; `SK_FIXTURE_DUMP_CASES=1,2` добавляет названные
