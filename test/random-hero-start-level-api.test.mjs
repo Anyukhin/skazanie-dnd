@@ -108,9 +108,24 @@ function levelOneDocument(catalog, classId, name) {
 
 const view = async (client, code, actorId) => expectStatus(await client.get(`/api/rooms/${code}`)).state.players.find((entry) => entry.id === actorId)
 
-async function advance(next, client, code, actorId, target, rulesetId, random) {
+async function roomCatalog(client, state) {
+  const suffix = state.catalog_policy_id ? `?catalog_policy_id=${encodeURIComponent(state.catalog_policy_id)}` : ''
+  const catalog = expectStatus(await client.get(`/api/rulesets/${state.ruleset_id}/character-creation${suffix}`))
+  assert.equal(catalog.catalog_policy?.id, state.catalog_policy_id)
+  if (catalog.catalog_policy) {
+    assert.ok(catalog.phb.feats.some((entry) => entry.id === 'magic-initiate'))
+    for (const spell of catalog.phb.spells) {
+      assert.ok(catalog.catalog_policy.spell_ids.includes(spell.id), `Выбор заклинания черты ${spell.id}`)
+      for (const key of spell.classes) assert.ok(catalog.catalog_policy.class_spell_ids[key].includes(spell.id), `${key}: ${spell.id}`)
+    }
+  }
+  return catalog
+}
+
+async function advance(next, client, code, actorId, target, rulesetId, random, policy) {
   for (let step = 0; step < 60; step += 1) {
     const state = expectStatus(await client.get(`/api/rooms/${code}`)).state
+    assert.equal(state.catalog_policy_id, policy?.id, `${code}: каталог подготовки соответствует текущей комнате`)
     const hero = state.players.find((entry) => entry.id === actorId)
     if (rulesetId === 'dnd_5e_2014') {
       const label = `${code}/${hero.characterClass} ур. ${hero.level}`
@@ -124,7 +139,7 @@ async function advance(next, client, code, actorId, target, rulesetId, random) {
         assert.equal(pool?.current, max, `${label}: доступно ${resource}`)
       }
     }
-    const command = next(hero, target, rulesetId, random)
+    const command = next(hero, target, rulesetId, random, policy)
     if (!command) return { hero, steps: step }
     const response = await sendCommand(client, code, `random-${actorId}-${step}`, command)
     assert.equal(response.status, 200, `${code}/${actorId} шаг ${step} ${command.command_type}: ${JSON.stringify(response.body)}`)
@@ -320,12 +335,14 @@ test('случайный герой в кампании с повышенным 
   const players = [owner]
   for (let index = 1; index < 4; index++) players.push((await registerUser(server)).client)
   for (const { rulesetId, target, bootstrap, prefix } of SETUPS) {
-    const catalog = expectStatus(await owner.get(`/api/rulesets/${rulesetId}/character-creation`))
-    const classes = catalog.classes.map((entry) => entry.id)
+    const classes = Object.keys(PRIMARY)
     for (let start = 0; start < classes.length; start += 4) {
       const group = classes.slice(start, start + 4)
       const code = `${prefix}-${start / 4 + 1}`
-      await createCampaign(owner, { code, bootstrap: { ...bootstrap, rulesetId, startLevel: target, slotCount: group.length } })
+      const { state } = await createCampaign(owner, { code, bootstrap: { ...bootstrap, rulesetId, startLevel: target, slotCount: group.length } })
+      const catalog = await roomCatalog(owner, state)
+      const policy = catalog.catalog_policy
+      assert.deepEqual(catalog.classes.map((entry) => entry.id).sort(), [...classes].sort())
       for (const [index, classId] of group.entries()) {
         const actorId = `hero-slot-${index + 1}`
         const label = `${rulesetId} ${classId}`
@@ -340,13 +357,20 @@ test('случайный герой в кампании с повышенным 
         // Так было после импорта: первый уровень и поэтапная подготовка.
         assert.equal(imported.level, 1, label)
         assert.equal(imported.characterSetupStage, 'leveling', label)
-        const { hero } = await advance(next, player, code, actorId, target, rulesetId, seeded(start * 31 + index + target))
+        const { hero } = await advance(next, player, code, actorId, target, rulesetId, seeded(start * 31 + index + target), policy)
         assertCompleteHero(hero, { target, label })
+        if (policy) {
+          const entry = catalog.classes.find((option) => option.id === classId)
+          assert.ok(entry.subclasses.some((option) => option.name === hero.subclass), `${label}: подкласс доступен и в мастере`)
+          assert.ok(hero.selectedFeatureIds.every((id) => policy.feature_ids.includes(id)), `${label}: доступные умения`)
+        }
         if (target === 12) {
           const levels = classId === 'fighter' ? [4, 6, 8, 12] : classId === 'rogue' ? [4, 8, 10, 12] : [4, 8, 12]
           assert.deepEqual(Object.keys(hero.abilityScoreIncreases).map(Number), levels, label)
           if (hero.subclass === 'Чемпион') assert.equal(new Set(hero.selectedFeatureIds).size, 2, label)
           if (hero.subclass === 'Коллегия доблести') assert.ok(hero.combatActions.some((card) => card.id === 'extra-attack'), label)
+        }
+        if (target === 12 || policy) {
           for (const id of [...hero.knownSpellIds, ...hero.preparedSpellIds]) {
             const source = spellSources.get(id)
             assert.ok(source?.sourceBooks.some((book) => /^player's handbook$/iu.test(book)), `${label}: книга заклинания ${id}`)
@@ -356,7 +380,7 @@ test('случайный герой в кампании с повышенным 
         }
         assert.ok(hero.maxHp > imported.maxHp, `${label}: хиты выросли`)
         // Выбор после подготовки ничего не меняет: повтор не шлёт команд.
-        assert.equal(next(hero, target, rulesetId, seeded(7)), null, `${label}: подготовка закончена`)
+        assert.equal(next(hero, target, rulesetId, seeded(7), policy), null, `${label}: подготовка закончена`)
         const casting = hero.combatSpells?.length > 0 || (hero.knownSpellIds ?? []).length > 0
         if (['bard', 'cleric', 'druid', 'sorcerer', 'warlock', 'wizard'].includes(classId)) {
           assert.ok(casting, `${label}: заклинания выбраны`)
@@ -380,9 +404,9 @@ test('случайная подготовка идёт тем же путём п
   const { modules: [client] } = await compileClientModules(['src/random-hero-advancement.ts'], { args: ['--resolveJsonModule', 'src/phb-rules.d.ts'] })
   const next = client.nextRandomAdvancementCommand
   const { client: owner } = await registerUser(server)
-  const catalog = expectStatus(await owner.get('/api/rulesets/dnd_5e_2014/character-creation'))
   const code = 'RND-RIGHTS'
-  await createCampaign(owner, { code, bootstrap: { worldTemplateId: 'astohan-plains', campaignMode: 'adventure', rulesetId: 'dnd_5e_2014', startLevel: 7, slotCount: 2 } })
+  const { state } = await createCampaign(owner, { code, bootstrap: { worldTemplateId: 'astohan-plains', campaignMode: 'adventure', rulesetId: 'dnd_5e_2014', startLevel: 7, slotCount: 2 } })
+  const catalog = await roomCatalog(owner, state)
   const { client: stranger } = await addPlayer(server, owner, code, { heroIds: ['hero-slot-2'] })
   expectStatus(await sendCommand(owner, code, 'import', { command_type: 'ImportCharacter', actor_id: 'hero-slot-1', document: levelOneDocument(catalog, 'fighter', 'Борен') }))
 
@@ -392,7 +416,7 @@ test('случайная подготовка идёт тем же путём п
 
   // Чужой игрок не может повысить и выбрать за владельца.
   const random = seeded(11)
-  const first = next(await view(owner, code, 'hero-slot-1'), 7, 'dnd_5e_2014', random)
+  const first = next(await view(owner, code, 'hero-slot-1'), 7, 'dnd_5e_2014', random, catalog.catalog_policy)
   assert.ok(first)
   const forbidden = await sendCommand(stranger, code, 'stranger-step', first)
   assert.notEqual(forbidden.status, 200)
@@ -407,7 +431,7 @@ test('случайная подготовка идёт тем же путём п
   assert.equal((await view(owner, code, 'hero-slot-1')).level, 2)
 
   // Подготовка продолжается с того места, где остановилась.
-  const { hero } = await advance(next, owner, code, 'hero-slot-1', 7, 'dnd_5e_2014', random)
+  const { hero } = await advance(next, owner, code, 'hero-slot-1', 7, 'dnd_5e_2014', random, catalog.catalog_policy)
   assertCompleteHero(hero, { target: 7, label: 'fighter после повтора' })
   const early = await sendCommand(owner, code, 'past-start', { command_type: 'LevelUp', actor_id: 'hero-slot-1', expected_level: 7 })
   assert.equal(early.body?.code, 'LEVEL_UP_PROGRESSION_REQUIRED')
