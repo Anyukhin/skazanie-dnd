@@ -212,6 +212,7 @@ export type AgentInteraction = {
 }
 
 export type Player = {
+  appearanceV1?: HeroAppearanceV1
   phbCreation?: import('./phb-character-types').PhbCharacterOptionsValue & { backgroundEquipmentChoices?: Record<string, string[]> }
   creationBenefits?: Record<string, unknown>
   creationSkillProficiencies?: string[]
@@ -1752,14 +1753,29 @@ export type AssetPreparationReport = {
   items_note: string
 }
 
+/** Публичный облик фигурки. У героев прежних версий остаётся прежняя модель. */
+export type HeroAppearanceV1 = {
+  version: 1
+  heightCm: number
+  face: 'oval' | 'angular' | 'broad' | 'round'
+  hair: 'bald' | 'short' | 'swept' | 'long' | 'braid' | 'crest'
+  beard: 'none' | 'short' | 'long' | 'braided' | 'moustache'
+  build: 'slim' | 'balanced' | 'sturdy'
+  skinTone: 'porcelain' | 'sand' | 'honey' | 'bronze' | 'umber' | 'ebony' | 'ash' | 'slate' | 'olive' | 'crimson' | 'azure' | 'gold'
+  hairColor: 'black' | 'brown' | 'chestnut' | 'copper' | 'blond' | 'silver' | 'white' | 'indigo'
+  eyeColor: 'brown' | 'hazel' | 'green' | 'blue' | 'grey' | 'amber' | 'violet' | 'red'
+}
+
 export type ActorAppearanceV1 = {
   version: 1
+  customization?: HeroAppearanceV1
   profile: 'warrior' | 'mage' | 'rogue' | 'goblin' | 'skeleton' | 'beast' | 'dragon'
   equipment: 'unknown' | 'unarmed' | 'sword' | 'sword-shield' | 'bow' | 'staff' | 'dagger'
 }
 
 export type ActorAppearanceV2 = {
   version: 2
+  customization?: HeroAppearanceV1
   profile: ActorAppearanceV1['profile']
   /** Coarse v1 alias для старых компонентов и нейтрального fallback. */
   equipment: ActorAppearanceV1['equipment']
@@ -3179,6 +3195,7 @@ export type CatalogPolicy = {
 }
 
 export type CharacterCreationCatalog = {
+  appearanceVersion?: 1
   catalog_policy?: CatalogPolicy
   starting_wealth?: { formulas: Record<string, { expression: string; multiplier: number }>; items: Array<{ id: string; name: string; price_cp: number; weight: number | null }> }
   phb?: import('./phb-character-types').PhbCharacterOptionsCatalog
