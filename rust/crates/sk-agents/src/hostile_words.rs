@@ -103,11 +103,11 @@ fn strike() -> &'static Regex {
 /// Инфинитив в начале заявки или сразу после намерения самого героя.
 /// «Обсуждаем, как напасть», «Ивара хочет убить» не являются командами.
 fn declared_attack() -> &'static Regex {
-    re!(r"^(?:(?:(?:я|мы)\s+)?(?:хочу|хотим|пытаюсь|пытаемся|решаю|решаем|собираюсь|собираемся|намерен[аы]?)\s+)?(?:убить|атаковать|напасть\s+на)(?![\p{L}\p{M}])", "iu")
+    re!(r"^(?:(?:(?:я|мы)\s+)?(?:хочу|хотим|пытаюсь|пытаемся|решаю|решаем|собираюсь|собираемся|намерен[аы]?)\s+)?(?:убить|атаковать|(?:напасть|нападать)\s+на)(?![\p{L}\p{M}])", "iu")
 }
 
 pub fn mentions_attack(value: &str) -> bool {
-    text::test(open_attack(), value) || text::test(re!(r"(?<![\p{L}\p{M}])(?:убить|напасть|атаковать)(?![\p{L}\p{M}])", "iu"), value)
+    text::test(open_attack(), value) || text::test(re!(r"(?<![\p{L}\p{M}])(?:убить|напасть|нападать|атаковать)(?![\p{L}\p{M}])", "iu"), value)
 }
 
 /// Вопросы, условия, косвенная речь и отказ от удара нельзя отдавать и
@@ -117,7 +117,7 @@ pub fn discusses_attack(value: &str) -> bool {
         return true;
     }
     (mentions_attack(value) || text::test(strike(), value)) && text::test(
-        re!(r"\?|(?<![\p{L}\p{M}])(?:если|бы|ли|вдруг|предположим|допустим|хочет|хотят|можно|обсужда\p{L}*|говорю|скажу|сказал[аи]?|спрашиваю|угрожаю|не\s+(?:хочу|хотим|буду|стану|собираюсь|убить|напасть|атаковать|атакую|бью)|(?:убить|атаковать|напасть\s+на)\s+не)(?![\p{L}\p{M}])", "iu"),
+        re!(r"\?|(?<![\p{L}\p{M}])(?:если|бы|ли|вдруг|предположим|допустим|(?:хочет|хотят|можно)\s+(?:убить|напасть|атаковать)|обсужда\p{L}*|говорю|скажу|сказал[аи]?|спрашиваю|угрожаю|не\s+(?:хочу|хотим|буду|стану|собираюсь|убить|напасть|атаковать|атакую|бью)|(?:убить|атаковать|напасть\s+на)\s+не)(?![\p{L}\p{M}])", "iu"),
         value,
     )
 }
@@ -174,8 +174,7 @@ fn name_forms(word: &str) -> Vec<String> {
 }
 
 fn token_matches(token: &str, word: &str) -> bool {
-    let length = token.chars().count();
-    name_forms(word).iter().any(|form| token.starts_with(form.as_str()) && length <= form.chars().count() + 3)
+    name_forms(word).iter().any(|form| sk_story::intent_parser::same_name_token(token, form))
 }
 
 /// Слова имени и его номер: «Лев 1» → (["лев"], ["1"]).
@@ -250,6 +249,30 @@ pub fn hostile_words_reading(value_text: &str, context: &HostileContext) -> Opti
         PersonRef::Unnamed => HostileReading::Absent { text: absence_text(&Absence::HostileNobody { nearby: nearby_line(context) }) },
         PersonRef::Implied { .. } => return None,
     })
+}
+
+/// Ответ одним именем на «Ареса или Ивару» уточняет ровно одну ранее
+/// предложенную цель. Новое намерение, вопрос и отрицание сюда не попадут.
+pub fn clarified_attack(action: &str, answer: &str, context: &HostileContext) -> Option<String> {
+    let (PersonRef::Several(ids), _) = hostile_target(action, context)? else { return None };
+    let name = answer.trim().trim_end_matches(['.', '!']);
+    if !text::test(re!(r"^[\p{L}\d-]+(?:\s+[\p{L}\d-]+){0,4}$", "u"), name) {
+        return None;
+    }
+    let words = tokens(name);
+    let mut matched = context.candidates.iter().filter(|candidate| {
+        let (parts, numbers) = name_parts(&candidate.name);
+        ids.contains(&candidate.id) && !words.is_empty() && words.iter().all(|word| {
+            if word.number { numbers.contains(&word.word) } else { parts.iter().any(|part| token_matches(&word.word, part)) }
+        })
+    });
+    let target = matched.next()?;
+    if matched.next().is_some() {
+        return None;
+    }
+    let end = affirmed_start(declared_attack(), action).or_else(|| affirmed_start(open_attack(), action)).or_else(|| affirmed_start(strike(), action))?.1;
+    let subject = if words.iter().all(|word| word.number) { target.name.as_str() } else { name };
+    Some(format!("{} {subject}", &action[..end]))
 }
 
 /// Цель нападения в общей форме ссылки на человека (`sk_rules::scene_view`)
@@ -532,6 +555,11 @@ mod tests {
     #[test]
     fn attack_in_the_infinitive_requires_a_direct_declaration() {
         let scene = court();
+        let choice = "Напасть на Ареса или Ивару";
+        assert_eq!(clarified_attack(choice, "Ареса", &scene).as_deref(), Some("Напасть на Ареса"));
+        for answer in ["Не Ареса", "Ареса?", "Ареса или Ивару", "Ларса", "Передумал"] {
+            assert_eq!(clarified_attack(choice, answer, &scene), None);
+        }
         for action in ["Хочу убить короля Ареса", "Я хочу напасть на короля Ареса", "Напасть на Ареса!", "Пытаюсь атаковать Ареса"] {
             assert_eq!(hostile_words_reading(action, &scene), Some(HostileReading::Assault { npc_id: "ares".into() }), "{action}");
         }
@@ -568,6 +596,8 @@ mod tests {
         assert!(token_matches("ларса", "ларс"));
         assert!(token_matches("ивару", "ивара"));
         assert!(token_matches("аресом", "арес"));
+        assert!(!token_matches("аресова", "арес"));
+        assert!(!token_matches("королеву", "король"));
         assert!(token_matches("орла", "орел"));
         assert!(!token_matches("ворота", "орен"));
     }

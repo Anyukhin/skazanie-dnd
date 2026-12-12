@@ -4212,7 +4212,14 @@ impl GameOrchestrator {
             };
         }
         let message = match &pending_clarification {
-            Some(pending) if request_kind == "action" && !standalone_action => merge_clarification_action(pending, &raw_message),
+            Some(pending) if request_kind == "action" && !standalone_action => {
+                let target = list(pending.pointer("/original_intent/missing_information")).iter().any(|key| key == "hostile_target");
+                let clarified = target.then(|| {
+                    let context = sk_agents::hostile_words::hostile_context(&original_state, &player_id);
+                    sk_agents::hostile_words::clarified_attack(&js::s(pending.get("action")), &raw_message, &context)
+                }).flatten();
+                clarified.unwrap_or_else(|| merge_clarification_action(pending, &raw_message))
+            }
             _ => raw_message.clone(),
         };
         let mut idempotency_key = match input.either("idempotencyKey", "idempotency_key") {

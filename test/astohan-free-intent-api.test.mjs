@@ -39,8 +39,8 @@ test('Отсутствующую цель нельзя осмотреть бро
   for (const [key, words, clue] of [
     ['inspect', 'Осмотреть обелиск и символы на нем', /обелиск/iu],
     ['enter', 'Я протискиваусь внутрь монастыря', /здания|монастыр/iu],
-    ['ask', 'Поговорить со стражниками у ворот, чтобы узнать подробности о пропавшем разведчике.', /стражник/iu],
-    ['talk', 'Хочу поговорить со стражниками', /стражник/iu],
+    ['ask', 'Поговорить со стражниками у ворот, чтобы узнать подробности о пропавшем разведчике.', /рядом нет.*Арес/iu],
+    ['talk', 'Хочу поговорить со стражниками', /рядом нет.*Арес/iu],
   ]) {
     const reply = expectStatus(await say(key, words, { manual_roll: true }))
     assert.match(reply.narration, clue)
@@ -55,6 +55,9 @@ test('Отсутствующую цель нельзя осмотреть бро
 
 test('Упоминание лжи другого героя не вызывает Обман говорящего', { timeout: runnerTimeout(90_000) }, async t => {
   const { say } = await openCourt(t, 'INTENT-LIES')
+  const claim = expectStatus(await say('claim', 'Арес солгал'))
+  assert.deepEqual(types(claim), [])
+  assert.doesNotMatch(claim.narration, /так и происходит|никто не мешает|ничто этому не препятствует/iu)
   const about = expectStatus(await say('about', 'Арес солгал нам о Вулканисе.', { npc_id: marshal }))
   assert.ok(!types(about).includes('AbilityCheckResolved'))
   const lie = expectStatus(await say('lie', 'Я лгу Иваре', { npc_id: marshal }))
@@ -62,10 +65,13 @@ test('Упоминание лжи другого героя не вызывае�
 })
 
 test('Обсуждение нападения не открывает бой, прямая заявка открывает одно голосование', { timeout: runnerTimeout(90_000) }, async t => {
-  const { say, journal } = await openCourt(t, 'INTENT-ATTACK')
+  const code = 'INTENT-ATTACK'
+  const { say, journal, client } = await openCourt(t, code)
   for (const [key, words] of [
     ['question', 'Можно ли напасть на короля Ареса?'],
     ['not', 'Не хочу убить короля Ареса'],
+    ['refuse', 'Я не хочу нападать на Ареса'],
+    ['conditional-question', 'Если я атакую короля Ареса?'],
     ['condition', 'Если король откажет, нападу на Ареса'],
     ['quote', 'Я сказал: «Хочу напасть на Ареса»'],
     ['other', 'Кто-то хочет убить короля Ареса'],
@@ -74,6 +80,10 @@ test('Обсуждение нападения не открывает бой, п
     assert.doesNotMatch(reply.narration, /так и происходит|никто не мешает|ничто этому не препятствует/iu)
     assert.ok(!types(reply).some(type => ['PartyDecisionOpened', 'CombatStarted', 'NpcAssaulted', 'NpcDied'].includes(type)))
   }
+  const ambiguous = expectStatus(await say('choice', 'Напасть на Ареса или Ивару'))
+  assert.ok(ambiguous.clarification)
+  assert.match(ambiguous.narration, /Арес.*Ивара|Ивара.*Арес/u)
+  assert.deepEqual(types(ambiguous), [])
   const attack = () => say('attack', 'Хочу убить короля Ареса', {
     scenarioHostilityVoters: { eligibleHeroIds: ['fake'], eligibleVoterIds: ['fake'] },
   })
@@ -89,6 +99,33 @@ test('Обсуждение нападения не открывает бой, п
   expectStatus(await attack())
   assert.equal((await journal()).events.length, initial.events.length)
   assert.equal((await say('attack', 'Я хочу напасть на Ивару')).status, 409)
+  const blocked = expectStatus(await say('pending', 'Я хочу напасть на короля Ареса'))
+  assert.deepEqual(types(blocked), [])
+  assert.ok(!blocked.clarification)
+  assert.match(blocked.narration, /голосован/iu)
+  const decision = initial.state.agentInteraction
+  expectStatus(await client.post('/api/campaigns/' + code + '/party-decisions/' + decision.id + '/votes', {
+    actor_id: actor, option_id: 'decline', idempotency_key: 'decline',
+  }))
+  const after = await journal()
+  assert.ok(!after.state.agentInteraction)
+  expectStatus(await attack())
+  const repeated = await journal()
+  assert.ok(!repeated.state.agentInteraction)
+  assert.equal(repeated.events.length, after.events.length)
+  assert.ok(!expectStatus(await client.get('/api/rooms/' + code)).state.agentInteraction)
+  const fresh = expectStatus(await say('new-attack', 'Я хочу напасть на короля Ареса'))
+  assert.ok(types(fresh).includes('PartyDecisionOpened'), fresh.narration)
+  assert.notEqual((await journal()).state.agentInteraction.id, decision.id)
+})
+
+test('Уточнение цели одним именем сохраняет ранее объявленное намерение', { timeout: runnerTimeout(90_000) }, async t => {
+  const { say, journal } = await openCourt(t, 'INTENT-TARGET')
+  const choice = expectStatus(await say('choice', 'Напасть на Ареса или Ивару'))
+  const selected = expectStatus(await say('name', 'Ареса', { clarification_id: choice.clarification.id }))
+  assert.ok(types(selected).includes('PartyDecisionOpened'), selected.narration)
+  assert.equal((await journal()).state.agentInteraction.scenarioHostility.npcId, king)
+  assert.ok(!types(selected).includes('NpcAssaulted'))
 })
 
 test('Отказ от задания отрядом открывает голосование только по поручению Ареса', { timeout: runnerTimeout(90_000) }, async t => {
