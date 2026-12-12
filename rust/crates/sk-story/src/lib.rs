@@ -18,6 +18,7 @@
 pub mod campaign_loop_policy;
 pub mod llm_json_schemas;
 pub mod campaign_dialogues;
+pub mod court_intent;
 pub mod intent_parser;
 pub mod map_library;
 mod support;

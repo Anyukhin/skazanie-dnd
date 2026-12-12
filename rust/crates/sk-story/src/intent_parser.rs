@@ -526,6 +526,12 @@ const ROLE_ALIASES: [(&str, &[&str]); 5] = [
     ("blacksmith", &["кузнец"]),
 ];
 
+/// Должность в заявке сопоставляется тем же словарём, что и у NPC.
+pub fn names_social_role(address: &str) -> bool {
+    let word = text::lower(address);
+    ROLE_ALIASES.iter().flat_map(|(_, aliases)| aliases.iter()).any(|alias| same_role_word(&word, alias))
+}
+
 /// `ROLE_ALIASES[key] ?? []` по собственному ключу.
 fn role_aliases(key: &str) -> Vec<String> {
     if let Some((_, aliases)) = ROLE_ALIASES.iter().find(|(role, _)| *role == key) {

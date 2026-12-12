@@ -162,6 +162,16 @@ pub struct QuestDecisionRequest<'a> {
 }
 
 pub fn request_quest_decision(executor: &AuthoritativeExecutor<'_>, request: QuestDecisionRequest<'_>) -> QuestDecisionResult<Executed> {
+    quest_decision(executor, request, None)
+}
+
+/// Та же проверка задания и кворума, что для кнопки. Отпечаток разделяет
+/// маршруты и не позволяет повторить ключ с другой фразой.
+pub fn propose_quest_abandonment(executor: &AuthoritativeExecutor<'_>, request: QuestDecisionRequest<'_>, message: &str) -> QuestDecisionResult<Executed> {
+    quest_decision(executor, QuestDecisionRequest { action: Some("abandon"), ..request }, Some(message))
+}
+
+fn quest_decision(executor: &AuthoritativeExecutor<'_>, request: QuestDecisionRequest<'_>, message: Option<&str>) -> QuestDecisionResult<Executed> {
     assert_request(request.actor_id, request.quest_id, request.idempotency_key)?;
     let action = request.action.unwrap_or("abandon");
     if action != "abandon" && action != "accept" {
@@ -173,7 +183,11 @@ pub fn request_quest_decision(executor: &AuthoritativeExecutor<'_>, request: Que
     let quest_id = js::s(request.quest_id);
     let idempotency_key = js::s(request.idempotency_key);
     let tag = if acceptance { "quest-acceptance/v1" } else { "quest-abandonment/v1" };
-    let fingerprint = hash::sha256_hex(js::stringify(&json!([tag, campaign_id, actor_id, quest_id])).as_bytes());
+    let fields = match message {
+        Some(words) => json!(["narrate-quest-abandonment/v1", campaign_id, actor_id, quest_id, words]),
+        None => json!([tag, campaign_id, actor_id, quest_id]),
+    };
+    let fingerprint = hash::sha256_hex(js::stringify(&fields).as_bytes());
     if let Some(previous) = executor.journal().get_by_idempotency_key(campaign_id, &idempotency_key)? {
         return assert_same_request(Some(Executed { commit: previous, replayed: true, resolved: None }), &fingerprint);
     }

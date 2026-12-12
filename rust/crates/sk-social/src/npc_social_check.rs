@@ -65,7 +65,9 @@ pub fn classify_npc_social_check(message: &Value) -> Option<&'static str> {
     if test(re!(r"(запуг|угрож|шантаж|припуг|intimidat|threaten|coerce)", "iu")) {
         return Some("intimidation");
     }
-    if test(re!(r"(обман|лгу|солг|вру|блеф|выдаю\s+себя|deceiv|\blie\b|bluff)", "iu")) {
+    // Улика или обвинение («Арес солгал», «они обманули нас») не
+    // приписывает обман говорящему. Сохраняем заявку от первого лица.
+    if !text.contains('?') && test(re!(r"(?<![\p{L}\p{M}])(?:обманыва(?:ю|ем|ть)|обман(?:у|ем|уть)|(?:со)?лгу|(?:со)?лж[её]м|солгать|вру|вр[её]м|совр(?:у|[её]м|ать)|блеф(?:ую|уем|овать)?|выдаю\s+себя|deceiv\p{L}*|lie|bluff\p{L}*)(?![\p{L}\p{M}])", "iu")) {
         return Some("deception");
     }
     if test(re!(r"(убежд|уговар|дипломат|склоняю|прошу\s+согласиться|persuad|convinc|negotiate)", "iu")) {

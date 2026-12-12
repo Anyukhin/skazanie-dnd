@@ -9,7 +9,7 @@
 //!   оружием героя, тем же путём, что «атакую X» ([`HostileReading::Attack`];
 //!   вне боя удар открывает бой правилом удара-открытия);
 //! - мирный собеседник без листа или мирное сюжетное лицо сценария с листом
-//!   (решение владельца Р11: король Арес, маршал Ивара) — нападение по месту
+//!   (например, маршал Ивара) — нападение по месту
 //!   командой `AssaultNpc` ([`HostileReading::Assault`]): насилие при
 //!   свидетелях и испорченное отношение, без урона;
 //! - названного рядом нет — прямой ответ ([`HostileReading::Absent`]);
@@ -92,12 +92,34 @@ pub enum HostileReading {
 /// Глаголы открытого нападения на человека: если цель не найдена, отвечают,
 /// что нападать не на кого.
 fn open_attack() -> &'static Regex {
-    re!(r"(?<![\p{L}\p{M}])(?:напада\p{L}*|нападу|нападем|нападём|атаку[юе]\p{L}*|набрасыва\p{L}*с[ья]|наброшусь|набросимся|бросаюсь\s+на|бросаемся\s+на|кидаюсь\s+на|(?:начина\p{L}*|затева\p{L}*|завязыва\p{L}*|начну|начнем|начнём|затею|лезу|полезу)\s+(?:в\s+)?(?:драк\p{L}*|бой|схватк\p{L}*|потасовк\p{L}*)|убиваю|убью|убиваем|зарежу|задушу)(?![\p{L}\p{M}])", "iu")
+    re!(r"(?<![\p{L}\p{M}])(?:напада(?:ю|ем)|нападу|нападем|нападём|атаку(?:ю|ем)|набрасыва(?:юсь|емся)|наброшусь|набросимся|бросаюсь\s+на|бросаемся\s+на|кидаюсь\s+на|(?:(?:начина|затева|завязыва)(?:ю|ем)|начну|начнем|начнём|затею|лезу|полезу)\s+(?:в\s+)?(?:драк\p{L}*|бой|схватк\p{L}*|потасовк\p{L}*)|убиваю|убью|убиваем|зарежу|задушу)(?![\p{L}\p{M}])", "iu")
 }
 
 /// Глаголы удара: нападением они становятся, только если названа цель.
 fn strike() -> &'static Regex {
     re!(r"(?<![\p{L}\p{M}])(?:бью|бьем|бьём|ударяю|ударю|ударим|рублю|рубаю|рубану|рубанем|рубаним|рубаем|колю|пыряю|заколю|обрушиваю|обрушиваем|обрушу|замахиваюсь|стреляю|стреляем|выстрелю|пускаю\s+стрел\p{L}*|всаживаю|вонзаю|протыкаю|луплю|кромсаю|полосую)(?![\p{L}\p{M}])", "iu")
+}
+
+/// Инфинитив в начале заявки или сразу после намерения самого героя.
+/// «Обсуждаем, как напасть», «Ивара хочет убить» не являются командами.
+fn declared_attack() -> &'static Regex {
+    re!(r"^(?:(?:(?:я|мы)\s+)?(?:хочу|хотим|пытаюсь|пытаемся|решаю|решаем|собираюсь|собираемся|намерен[аы]?)\s+)?(?:убить|атаковать|напасть\s+на)(?![\p{L}\p{M}])", "iu")
+}
+
+pub fn mentions_attack(value: &str) -> bool {
+    text::test(open_attack(), value) || text::test(re!(r"(?<![\p{L}\p{M}])(?:убить|напасть|атаковать)(?![\p{L}\p{M}])", "iu"), value)
+}
+
+/// Вопросы, условия, косвенная речь и отказ от удара нельзя отдавать и
+/// запасному разбору «атака» после того, как этот слой пропустил их.
+pub fn discusses_attack(value: &str) -> bool {
+    if text::test(re!(r"(?<!\p{L})(?:атаку(?:ет|ют)|напада(?:ет|ют))(?!\p{L})", "iu"), value) {
+        return true;
+    }
+    (mentions_attack(value) || text::test(strike(), value)) && text::test(
+        re!(r"\?|(?<![\p{L}\p{M}])(?:если|бы|ли|вдруг|предположим|допустим|хочет|хотят|можно|обсужда\p{L}*|говорю|скажу|сказал[аи]?|спрашиваю|угрожаю|не\s+(?:хочу|хотим|буду|стану|собираюсь|убить|напасть|атаковать|атакую|бью)|(?:убить|атаковать|напасть\s+на)\s+не)(?![\p{L}\p{M}])", "iu"),
+        value,
+    )
 }
 
 /// Глагол найден и не отрицается («не бью его»).
@@ -211,7 +233,8 @@ pub fn hostile_words_reading(value_text: &str, context: &HostileContext) -> Opti
     Some(match target {
         PersonRef::Several(ids) => {
             let names: Vec<String> = ids.iter().filter_map(|id| candidate(id)).take(6).map(|candidate| clean(&candidate.name, 60)).collect();
-            HostileReading::Ambiguous { text: format!("Кого именно — {}? Назовите цель точнее или выберите её на карте. Попытка ничего не расходует.", names_line(&names)) }
+            let question = if names.len() < 2 { "Кого именно?".to_string() } else { format!("Кого именно — {}?", names_line(&names)) };
+            HostileReading::Ambiguous { text: format!("{question} Назовите цель точнее или выберите её на карте. Попытка ничего не расходует.") }
         }
         PersonRef::One(id) => {
             let target = candidate(&id)?;
@@ -238,24 +261,42 @@ fn hostile_target(value_text: &str, context: &HostileContext) -> Option<(PersonR
     let value = clean(value_text, 1_000);
     // Слова в кавычках — речь героя, а не его действие.
     let narrated = text::replace_all(re!(r#"«[^»]*»|"[^"]*"|“[^”]*”|„[^“”]*[“”]"#, "gu"), &value, " ");
-    let (open, (verb_start, verb_end)) = match affirmed_start(open_attack(), &narrated) {
+    if discusses_attack(&narrated) {
+        return None;
+    }
+    let declared = affirmed_start(declared_attack(), &narrated);
+    let (open, (verb_start, verb_end)) = match declared.or_else(|| affirmed_start(open_attack(), &narrated)) {
         Some(found) => (true, found),
         None => (false, affirmed_start(strike(), &narrated)?),
     };
     // Выстрел достаёт издалека; удар рукой и клинком — только вплотную.
     let ranged = text::test(re!(r"^(?:стрел|выстрел|пуска)", "iu"), &narrated[verb_start..verb_end]);
     // Предложение, в котором стоит глагол.
-    let sentence_start = narrated[..verb_start].rfind(['.', '!', '?', '…']).map_or(0, |index| index + 1);
+    let sentence_start = narrated[..verb_start].rmatch_indices(['.', '!', '?', '…']).next().map_or(0, |(index, end)| index + end.len());
     let sentence_end = narrated[verb_end..].find(['.', '!', '?', '…']).map_or(narrated.len(), |index| verb_end + index);
     let words: Vec<Token> = tokens(&narrated[sentence_start..sentence_end]).into_iter().map(|token| Token { start: token.start + sentence_start, ..token }).collect();
     let verb_index = words.iter().position(|token| token.start >= verb_end).unwrap_or(words.len());
+    if words[verb_index..].iter().any(|token| token.word == "или") {
+        let ids = context.candidates.iter().filter(|candidate| !mentions(candidate, &words[verb_index..]).is_empty()).map(|candidate| candidate.id.clone()).collect();
+        return Some((PersonRef::Several(ids), ranged));
+    }
     let distance = |index: usize| if index >= verb_index { index - verb_index } else { verb_index - index + 100 };
     let eligible = |candidate: &&HostileCandidate| !context.in_combat || candidate.kind == HostileTargetKind::Enemy;
     let mut best: Option<(usize, usize)> = None;
     let mut matched: Vec<(&HostileCandidate, usize, usize)> = Vec::new();
+    let named_after_title = words.get(verb_index).is_some_and(|word| matches!(word.word.as_str(), "короля" | "маршала" | "капитана"))
+        && words.get(verb_index + 1).is_some_and(|name| name.upper);
     for candidate in context.candidates.iter().filter(eligible) {
-        let Some(index) = mentions(candidate, &words).into_iter().min_by_key(|&index| distance(index)) else { continue };
+        let hits = mentions(candidate, &words);
+        let Some(index) = hits.iter().copied().min_by_key(|&index| distance(index)) else { continue };
         let score = distance(index);
+        // «Убить убийцу короля Ареса» не означает «убить короля Ареса».
+        if named_after_title && !hits.contains(&(verb_index + 1)) {
+            continue;
+        }
+        if declared.is_some() && score != 0 && !(named_after_title && score == 1) {
+            continue;
+        }
         matched.push((candidate, score, index));
         if best.is_none_or(|(top, _)| score < top) {
             best = Some((score, index));
@@ -486,6 +527,24 @@ mod tests {
         staged.candidates.push(candidate("ogre", "Огр", HostileTargetKind::Enemy));
         assert_eq!(hostile_words_reading("Атакую ближайшего врага мечом", &staged), None);
         assert_eq!(hostile_words_reading("Выманиваем тварь и нападаем на неё!", &staged), None);
+    }
+
+    #[test]
+    fn attack_in_the_infinitive_requires_a_direct_declaration() {
+        let scene = court();
+        for action in ["Хочу убить короля Ареса", "Я хочу напасть на короля Ареса", "Напасть на Ареса!", "Пытаюсь атаковать Ареса"] {
+            assert_eq!(hostile_words_reading(action, &scene), Some(HostileReading::Assault { npc_id: "ares".into() }), "{action}");
+        }
+        for words in [
+            "Я не хочу убить короля Ареса", "Хочу не убить Ареса, а поговорить", "Можно напасть на Ареса?",
+            "Я хочу убить короля Ареса?", "Если я нападу на Ареса, что будет?", "Если он солжёт, убью Ареса",
+            "Я убью Ареса, если он солжёт", "Я говорю Иваре, что хочу убить короля Ареса", "Ивара хочет убить Ареса",
+            "Обсуждаем, как напасть на короля Ареса", "Хочу убить не Ареса, а дракона", "Говорю: «Хочу напасть на Ареса»",
+            "Если нападаю на Ареса, Ивара помогает", "Я хочу убить убийцу короля Ареса", "Убить время у короля Ареса",
+            "Напасть на Ареса или Ивару", "Напасть на короля Ларса", "Маршал нападает на Ареса",
+        ] {
+            assert!(!matches!(hostile_words_reading(words, &scene), Some(HostileReading::Assault { .. } | HostileReading::Fight { .. } | HostileReading::Attack { .. })), "{words}");
+        }
     }
 
     #[test]

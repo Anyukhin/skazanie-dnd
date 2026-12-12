@@ -1237,6 +1237,8 @@ pub struct UnknownAction {
     pub intent: Option<Value>,
     pub verified_roll: Option<Value>,
     pub confirmed_action: bool,
+    /// Состав голосования от сервера, только для атаки через AttackNpc.
+    pub hostility_voters: Option<Value>,
     /// Прочтение завершённой заявки из проверенной серверной трассы.
     pub replay_reading: Option<Value>,
 }
@@ -1254,6 +1256,7 @@ impl UnknownAction {
             intent: field("intent").filter(|value| !value.is_null()).cloned(),
             verified_roll: field("verifiedRoll").filter(|value| !value.is_null()).cloned(),
             confirmed_action: js::truthy(field("confirmedAction")),
+            hostility_voters: None,
             replay_reading: None,
         }
     }
@@ -2196,7 +2199,13 @@ impl AutonomousCampaignOrchestrator {
             if actual.is_empty() {
                 return Ok(json!({ "state": state, "state_version": loaded.state_version, "events": [], "commands": [], "rolls": [], "duplicate": false }));
             }
-            let committed = self.run_commands(campaign_id, idempotency_key, &actual, &json!({ "allowedActorIds": [actor_id] }), Some(version.get()))?;
+            let mut context = json!({ "allowedActorIds": [actor_id] });
+            if let Some(voters) = &request.hostility_voters {
+                context["scenarioHostilityVoters"] = voters.clone();
+                context["scenarioHostilityNow"] = json!((self.now)());
+                context["scenarioTreatyNow"] = context["scenarioHostilityNow"].clone();
+            }
+            let committed = self.run_commands(campaign_id, idempotency_key, &actual, &context, Some(version.get()))?;
             if let Some(next) = committed.get("state_version").and_then(Value::as_i64) {
                 version.set(next);
             }
@@ -2319,6 +2328,10 @@ impl AutonomousCampaignOrchestrator {
                     let hero_name = actor.map(|actor| js::s(nullish(actor.get("character"), actor.get("name")))).unwrap_or_default();
                     let after = commit.get("state").unwrap_or(state);
                     if fight {
+                        if list(commit.get("events")).iter().any(|e| type_is(e, "PartyDecisionOpened") && e.pointer("/payload/interaction/scenarioHostility").is_some()) {
+                            let words = "Нападение вынесено на голосование. Бой начнётся только при единогласном решении отряда.";
+                            return Ok(committed_reply(meta, "hostility_vote", str_value(words), &commit));
+                        }
                         let npc_name = list(at(Some(state), &["social", "npcs"])).iter().find(|npc| js::string(npc.get("id")) == npc_id).map(|npc| js::s(npc.get("name"))).unwrap_or_default();
                         return Ok(committed_reply(meta, "npc_fight", str_value(fight_narration(&hero_name, &npc_name)), &commit));
                     }
@@ -2443,7 +2456,7 @@ impl AutonomousCampaignOrchestrator {
                 let inside = if js::truthy(location) { format!(" — внутри «{}»", text::head(&js::string(location), 80)) } else { String::new() };
                 format!("{hero_name} уже под крышей{inside}: дверь позади, можно осмотреться.")
             } else if is_str(passage_plan.get("reason"), "destination_mismatch") {
-                "Здесь такого здания нет — до него ещё надо дойти.".to_string()
+                return Ok(answer_only(plain(meta, "clarification", str_value("Такого здания здесь не видно. Осмотритесь или выберите другое место на карте мира."))));
             } else if is_str(passage_plan.get("reason"), "alternate_route") {
                 "Так не пролезть: нужен лаз — окно, пролом или щель. Укажите его на карте.".to_string()
             } else {
