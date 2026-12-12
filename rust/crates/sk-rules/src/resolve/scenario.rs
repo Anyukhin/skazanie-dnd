@@ -422,16 +422,19 @@ pub fn negotiate_scenario_treaty(r: &mut Resolve<'_>) -> Flow {
         }
         let digest = sk_core::hash::sha256_hex(js::s(r.command.get("command_id")).as_bytes());
         let (choices, terms) = match super::scenario_lines::treaty_card_terms(&r.state, &r.command) {
-            Some((choices, terms)) => (choices, format!(" {terms}")),
-            None => (json!([{"id": "decline", "label": "Не заключать договор"}, {"id": "accept", "label": "Согласиться на условия"}]), String::new()),
+            Some(card) => card,
+            None => (
+                json!([{"id": "decline", "label": "Не заключать договор"}, {"id": "accept", "label": "Согласиться на условия"}]),
+                "С героев виру не взимают.".to_string(),
+            ),
         };
-        let check = if signed_confession { "Подписанное признание Ареса позволяет обойтись без броска." } else { "Переговорщику предстоит проверка Убеждения." };
+        let check = if signed_confession { "Подпись Ареса отменяет только бросок." } else { "Переговорщику предстоит проверка Убеждения." };
         let interaction = json!({
             "id": format!("treaty-{}", &digest[..24]),
             "type": "vote",
             "createdAt": r.context.get("scenarioTreatyNow").and_then(Value::as_i64).unwrap_or(0),
             "title": "Предложить договор Саргату?",
-            "description": format!("Саргат требует огласить правду о походе на Вулканиса и внести виру за кладку. {check}{terms} Нужно согласие всех игроков. При успехе приключение завершится эпилогом."),
+            "description": format!("Саргат требует огласить правду о походе на Вулканиса. {check} {terms} Нужно согласие всех игроков. Успех завершит приключение эпилогом."),
             "options": choices,
             "scenarioTreaty": { "schemaVersion": 1, "actorId": r.command["actor_id"] },
         });

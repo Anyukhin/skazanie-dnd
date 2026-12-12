@@ -128,6 +128,7 @@ async function confirmSolo(player, code, proposal) {
   assert.equal(state.mechanics.campaign_lifecycle.status, 'active')
   assert.ok(state.agentInteraction?.scenarioTreaty)
   assert.equal(state.agentInteraction.requiredVotes, 1)
+  assert.match(state.agentInteraction.description, /С героев виру не взимают/u)
   assert.ok(!proposal.mechanics.some((event) => ['AbilityCheckResolved', 'ScenarioTreatyConcluded', 'CampaignCompleted', 'CombatActionUsed'].includes(event.event_type)))
   return expectStatus(await castTreatyVote(player, code, state.agentInteraction, HERO, 'accept', 'solo-accept')).state
 }
@@ -184,6 +185,7 @@ test('договор через диалог после подтверждени
   const journal = await readJournal(server, CODE)
   const completed = journal.events.filter((event) => event.event_type === 'CampaignCompleted')
   const treaty = journal.events.filter((event) => event.event_type === 'ScenarioTreatyConcluded')
+  assert.ok(!journal.events.some((event) => event.event_type === 'ScenarioWergildPaid'))
   assert.equal(treaty.length, 1)
   assert.equal(completed.length, 1)
   assert.ok(journal.events.indexOf(completed[0]) > journal.events.indexOf(treaty[0]))
