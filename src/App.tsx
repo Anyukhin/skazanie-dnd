@@ -644,7 +644,7 @@ function InviteModal({ code, onClose }: { code: string; onClose: () => void }) {
   const [error, setError] = useState('')
   // Ссылка остаётся на экране: буфер обмена есть не везде. По http с адреса
   // сети `navigator.clipboard` нет вовсе, и прежде кнопка писала «Скопировано»,
-  // ничего не скопировав, а созданная одноразовая ссылка терялась.
+  // ничего не скопировав, а созданная ссылка терялась.
   const [token, setToken] = useState('')
   // С локального адреса ссылка друзьям не годится: нужен адрес туннеля.
   const local = isLocalHost(location.hostname)
@@ -706,7 +706,7 @@ function InviteModal({ code, onClose }: { code: string; onClose: () => void }) {
         <div className="modal-icon"><Users size={23} /></div>
         <span className="eyebrow">ПРИГЛАШЕНИЕ В ОТРЯД</span>
         <h2 id="invite-modal-title">Соберите героев</h2>
-        <p>Создайте одноразовую ссылку. Она закрепляет за новым игроком одного свободного героя и действует семь дней.</p>
+        <p>Одна ссылка для друзей. Каждый новый игрок получает свободное место для героя. Ссылка действует семь дней.</p>
         <div className="invite-code"><span>{code}</span><button onClick={copy} disabled={busy}><Copy size={16} />{busy ? 'Создаём…' : copied ? 'Скопировано' : link ? 'Копировать' : 'Создать и скопировать'}</button></div>
         {local && <label className="invite-public">
           <span>Адрес игры для друзей</span>
