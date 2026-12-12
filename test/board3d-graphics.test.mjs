@@ -39,6 +39,33 @@ test('вспышки эффекта: не больше двух, мусор и �
   assert.equal(clamped.distance, 12)
 })
 
+test('тени обновляются один раз после изменения сцены и сохраняются при движении камеры', () => {
+  let shadows = 0
+  const renderer = {
+    info: { reset() {} },
+    shadowMap: { enabled: true, autoUpdate: true, needsUpdate: false },
+    render() {
+      if (this.shadowMap.enabled && (this.shadowMap.autoUpdate || this.shadowMap.needsUpdate)) {
+        shadows++
+        this.shadowMap.needsUpdate = false
+      }
+    },
+  }
+  const pipeline = graphics.createBoardRenderPipeline(renderer, {}, { children: [] }, {})
+  pipeline.render()
+  assert.equal(shadows, 1)
+  pipeline.setSize(1024, 768)
+  pipeline.setTiltShiftStrength(.6)
+  pipeline.render()
+  assert.equal(shadows, 1, 'размер и масштаб меняют проекцию, источник света остаётся на месте')
+  pipeline.invalidateShadows()
+  pipeline.invalidateShadows()
+  pipeline.render()
+  pipeline.render()
+  assert.equal(shadows, 2, 'несколько изменений до кадра требуют один проход света')
+  pipeline.dispose()
+})
+
 test('тень солнца охватывает всю карту и смотрит в её центр', () => {
   const sun = new DirectionalLight()
   const bounds = { minX: 0, minZ: 0, maxX: 60, maxZ: 40, minY: 0, maxY: 3 }

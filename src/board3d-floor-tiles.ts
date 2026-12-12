@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { terrainFloorKeyFor } from './board-render'
-import { createTileGroundGeometry, type TileGroundRelief } from './board3d-landscape'
+import { createTileGroundGeometry, type FloorStrip, type TileGroundRelief } from './board3d-landscape'
 import { createTerrainSideGeometry, terrainHeightAt } from './board3d-terrain'
 import { BOARD3D_FLOOR_RELIEF, heightSamplerFromTexture, reliefSubdivisions, type FloorReliefLevel } from './board3d-floor-relief'
 import type { GraphicsStylePack, StyleFloor } from './board3d-style'
@@ -228,6 +228,30 @@ export function buildStyledTerrainSides(map: TacticalMap, pack: GraphicsStylePac
 }
 
 /**
+ * Отсекаем только начало и конец единого буфера плиток. Между ними остаются
+ * и невидимые клетки, зато покрытие по-прежнему рисуется одним вызовом.
+ * У света своя камера, в том числе у каждой из шести граней тени фонаря.
+ */
+export function clipFloorStrips(mesh: THREE.Mesh, strips: FloorStrip[]) {
+  if (strips.length < 2) return
+  const frustum = new THREE.Frustum()
+  const transform = new THREE.Matrix4()
+  const setRange = (camera: THREE.Camera) => {
+    transform.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(mesh.matrixWorld)
+    frustum.setFromProjectionMatrix(transform)
+    let first = 0, last = strips.length - 1
+    while (first <= last && !frustum.intersectsBox(strips[first].bounds)) first++
+    while (last >= first && !frustum.intersectsBox(strips[last].bounds)) last--
+    if (first > last) mesh.geometry.setDrawRange(0, 0)
+    else mesh.geometry.setDrawRange(strips[first].start, strips[last].end - strips[first].start)
+  }
+  const reset = () => mesh.geometry.setDrawRange(0, Infinity)
+  mesh.onBeforeRender = (_renderer, _scene, camera) => setRange(camera)
+  mesh.onBeforeShadow = (_renderer, _scene, _camera, shadowCamera) => setRange(shadowCamera)
+  mesh.onAfterRender = mesh.onAfterShadow = reset
+}
+
+/**
  * Сетки пола стиля по покрытиям. Возвращает группу и освобождение ресурсов;
  * клетки без покрытия в пакете остаются на прежнем полу.
  *
@@ -248,7 +272,7 @@ export function buildStyledFloors(map: TacticalMap, pack: GraphicsStylePack, { p
   const level = relief ? BOARD3D_FLOOR_RELIEF[relief] : null
   for (const key of [...keys].sort()) {
     const floor = pack.floors[key]
-    const build = (reliefOptions: TileGroundRelief | null = null) => {
+    const build = (reliefOptions: TileGroundRelief | null = null, strips?: FloorStrip[]) => {
       const geometry = createTileGroundGeometry(map, {
         include: (_x, _y, cell) => floorKeyForCell(map, cell) === key,
         uvCells: floor.cells,
@@ -257,6 +281,7 @@ export function buildStyledFloors(map: TacticalMap, pack: GraphicsStylePack, { p
         indexForGrass: key === 'grass',
         neutralShade: true,
         relief: reliefOptions,
+        strips,
       })
       geometry.setAttribute('uv1', geometry.attributes.uv)
       return geometry
@@ -270,9 +295,11 @@ export function buildStyledFloors(map: TacticalMap, pack: GraphicsStylePack, { p
       const subdivisions = reliefSubdivisions(cells, level.subdivisions)
       const height = heightSamplerFromTexture(heightTexture, floor.cells * subdivisions)
       if (!height) return
-      const next = build({ subdivisions, depth: floor.relief * level.depthScale, height, surfaceKey: (cell) => floorKeyForCell(map, cell) })
+      const strips: FloorStrip[] = []
+      const next = build({ subdivisions, depth: floor.relief * level.depthScale, height, surfaceKey: (cell) => floorKeyForCell(map, cell) }, strips)
       const previous = mesh.geometry
       mesh.geometry = next
+      clipFloorStrips(mesh, strips)
       owned.delete(previous)
       previous.dispose()
       owned.add(next)

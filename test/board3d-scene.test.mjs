@@ -695,6 +695,36 @@ test('трава: изогнутые травинки, гуще у кромки 
   reduced.dispose()
 })
 
+test('дальние участки газона отсекаются, стык участков не теряет травинки, все партии освобождаются', () => {
+  const width = landscape.LANDSCAPE_CHUNK * 3
+  const map = terrainMap({ width, height: 2, cell: () => ({}) })
+  const built = landscape.createGrassTufts(map, [], 'reduced', 'carpet')
+  const blades = built.group.children.filter(mesh => mesh.name === 'landscape-grass-blades')
+  const disposed = new Set()
+  for (const mesh of blades) mesh.addEventListener('dispose', () => disposed.add(mesh))
+  try {
+    const cells = new Set()
+    const matrix = new THREE.Matrix4()
+    const camera = new THREE.OrthographicCamera(-3, 3, 2, -2, .1, 30)
+    camera.position.set(3, 0, 8)
+    camera.updateMatrixWorld()
+    const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
+    for (const mesh of blades) {
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, matrix)
+        const [x, , z] = matrix.elements.slice(12)
+        cells.add(Math.floor(x) + ',' + Math.floor(z))
+      }
+    }
+    assert.equal(cells.size, width * 2)
+    assert.equal(blades.filter(mesh => frustum.intersectsObject(mesh)).length, 1)
+    assert.ok(blades.length > 1)
+  } finally {
+    built.dispose()
+  }
+  assert.equal(disposed.size, blades.length)
+})
+
 test('геометрия пучка распределяет корни по площади, а не собирает звезду в центре', () => {
   const geometry = landscape.createGrassTuftGeometry()
   const position = geometry.getAttribute('position')
