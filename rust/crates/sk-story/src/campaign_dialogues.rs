@@ -23,6 +23,10 @@ use sk_social::npc_social::npc_profile_at_world_time;
 use crate::support::{head_utf16, utf16_len, PROTOTYPE_KEYS};
 use sk_world_story::scenario_knight::{scenario_knight_riddle_solved, scenario_knight_state, scenario_night_index};
 
+mod court;
+pub use court::dialogue_for_hero;
+pub use sk_social::court::refused_service;
+
 pub const DIALOGUES_SCHEMA_VERSION: i64 = 1;
 /// Команда игрока: выбрать вариант разговора.
 pub const DIALOGUE_COMMAND_TYPE: &str = "ChooseDialogueOption";
@@ -799,7 +803,8 @@ fn dialogue_action_open(state: &Value, item: &DialogueOption, hero: &str, progre
 ///
 /// `{ greeting, options: [{ id, label, check?, asked, ends }] }` или `None`.
 pub fn dialogue_options_for(state: &Value, npc_id: Option<&Value>, hero_id: Option<&Value>) -> Option<Value> {
-    let dialogue = dialogue_for(state, npc_id)?;
+    let hero = clean(hero_id, 120);
+    let dialogue = dialogue_for_hero(state, npc_id, &hero)?;
     let npc_id_text = js::s(npc_id);
     let npcs = field(field(Some(state), "social"), "npcs")
         .and_then(Value::as_array)
@@ -813,13 +818,12 @@ pub fn dialogue_options_for(state: &Value, npc_id: Option<&Value>, hero_id: Opti
             return None;
         }
     }
-    let hero = clean(hero_id, 120);
     let progress = dialogue_progress(state, &dialogue.id);
     let chosen_by_hero = |option_id: &str| js_includes(heroes_of(&progress.chosen, option_id), &hero);
     let options: Vec<Value> = dialogue
         .options
         .iter()
-        .filter(|item| dialogue_option_unlocked(state, dialogue, item))
+        .filter(|item| dialogue_option_unlocked(state, &dialogue, item))
         .filter(|item| !(item.check.is_some() && item.action.is_none() && js_includes(heroes_of(&progress.attempted, &item.id), &hero)))
         // Из группы герой выбирает один вариант: остальные для него закрыты.
         .filter(|item| {

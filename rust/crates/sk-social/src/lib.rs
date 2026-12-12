@@ -8,6 +8,7 @@
 
 mod common;
 
+pub mod court;
 pub mod npc_social;
 pub mod npc_social_check;
 // Голоса собеседников без модели: каталог `data/npc-voices-v1.json`.

@@ -221,6 +221,11 @@ pub fn npc_memory_of_hero(state: &Value, npc_id: &str, hero_id: &str) -> NpcMemo
         }
     }
 
+    // История насилия, свидетели и розыск остаются. Принятое извинение
+    // снимает только личную обиду Ареса и только до следующего поступка.
+    if npc_id == sk_scenario::protected_npcs::ARES_ID && crate::court::reconciled(state, hero_id) {
+        found.retain(|entry| !matches!(entry.kind, RememberedKind::Assaulted | RememberedKind::Insulted));
+    }
     found.sort_by_key(|entry| entry.kind);
     memory.remembered = found;
     memory
