@@ -398,7 +398,7 @@ test('Сфера неуязвимости остаётся на месте и п
   await api.send('back-out', { command_type: 'MoveActor', actor_id: ally, to: { x: 7, y: 1 } }, 200, api.guest)
   await api.send('sixth', asAlly(cast('heal', caster)), 200, api.guest)
   assert.equal(hero(await api.replay(), caster).hp, 60)
-  await api.send('move', { command_type: 'MoveActor', actor_id: caster, to: { x: 5, y: 3 } })
+  await api.send('move', { command_type: 'MoveActor', actor_id: caster, to: { x: 6, y: 2 } })
   await api.send('outside', asAlly(cast('death-ward', caster)), 200, api.guest)
   const moved = await api.replay()
   assert.ok(has(moved, 'death-ward', caster))
