@@ -141,6 +141,8 @@ pub(super) fn teleport(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
     }
     let radius = js::safe_int(field(&spell, "radius"), 10).max(5) as f64;
     let origin_json = point_json(origin);
+    let scene = crate::tactical_geometry::Scene::new(&state);
+    let barriers = crate::spells::globe::barriers(&scene, &actor_id, &spell);
     let caught: Vec<Value> = sk_core::game::list_actors(&state)
         .into_iter()
         .filter(|candidate| {
@@ -149,6 +151,9 @@ pub(super) fn teleport(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
                 return false;
             }
             let Some(at_point) = crate::tactical_geometry::actor_point(&state, &id) else { return false };
+            if crate::spells::globe::excludes(&scene, &barriers, Some(at_point), Some(candidate)) {
+                return false;
+            }
             // Неизвестное расстояние — цель не в области (как у `MakeAttack`).
             sk_geometry::actor_footprint::footprint_distance_feet(Some(candidate), cast.actor.as_ref(), Some(&point_json(at_point)), Some(&origin_json)).is_some_and(|distance| distance <= radius)
         })
@@ -179,7 +184,7 @@ pub(super) fn teleport(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
         resolved.insert("difficulty".into(), Value::from(cast.spell_save_dc));
         resolved.insert("saved".into(), Value::Bool(saved));
         r.push_ruled(&[rule_ids::SAVING_THROW], "SpellSavingThrowResolved", Value::Object(resolved), json!([target_id]));
-        let amount = crate::checks::saves::saved_damage_amount(&state, &target_id, Some(&ability_value), saved, js::truthy(field(&spell, "halfOnSave")), blast.get("total"));
+        let amount = crate::checks::saves::spell_damage_after_save(&state, &target_id, Some(&ability_value), saved, js::truthy(field(&spell, "halfOnSave")), blast.get("total"));
         if amount <= 0 {
             continue;
         }

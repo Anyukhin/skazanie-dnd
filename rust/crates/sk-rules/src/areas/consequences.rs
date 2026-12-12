@@ -90,6 +90,11 @@ pub(crate) fn entered_areas<'scene, 'state>(scene: &'scene Scene<'state>, moved_
     })
 }
 
+fn circle_negates_area_damage(state: &Value, target_id: &str, effect: &Value) -> bool {
+    crate::checks::saves::within_circle_of_power(state, target_id)
+        && sk_combat_content::combat_spells::canonical_combat_spell_for(effect.get("spell_id"), None).is_some()
+}
+
 /// До бросков проверяем, может ли вход лишить существо возможности
 /// освободить занятую транзитную клетку. Для урона берём верхнюю границу
 /// броска и обычный расчёт защит, временных хитов и лимита области.
@@ -110,7 +115,7 @@ pub(crate) fn entry_can_stop_mover(state: &Value, id: &str, effect: &Value) -> R
         None => js::safe_int(effect.get("damage_amount"), 0),
     };
     if saved {
-        maximum = if js::is_true(effect.get("half_on_save")) { maximum / 2 } else { 0 };
+        maximum = if js::is_true(effect.get("half_on_save")) && !circle_negates_area_damage(state, id, effect) { maximum / 2 } else { 0 };
     }
     if maximum <= 0 {
         return Ok(false);
@@ -175,7 +180,7 @@ impl Resolve<'_> {
             None => flat as f64,
         };
         let raw = if saved {
-            if js::is_true(effect.get("half_on_save")) {
+            if js::is_true(effect.get("half_on_save")) && !circle_negates_area_damage(state, target_id, effect) {
                 (total / 2.0).floor()
             } else {
                 0.0

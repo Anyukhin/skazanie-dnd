@@ -1792,7 +1792,7 @@ fn next_weapon_hit(r: &mut Resolve<'_>, state: &Value, hit: &NextWeaponHit<'_>) 
             r.rolls.push(save.clone());
             let body = spread(&save, vec![("spell_id", spell_id.clone()), ("ability", Value::String(ability.clone())), ("difficulty", json!(save_dc)), ("saved", json!(burst_saved)), ("trigger", json!("next-weapon-hit-burst"))]);
             r.events.push(event_from(&command_with_rules(&command, &[rule_ids::SAVING_THROW]), "SpellSavingThrowResolved", Some(body), Some(&targets(&burst_target_value))));
-            let amount = saved_damage_amount(&burst_state, &burst_target_id, Some(&Value::String(ability)), burst_saved, js::truthy(burst.get("halfOnSave")), burst_roll.get("total"));
+            let amount = crate::checks::saves::spell_damage_after_save(&burst_state, &burst_target_id, Some(&Value::String(ability)), burst_saved, js::truthy(burst.get("halfOnSave")), burst_roll.get("total"));
             if amount <= 0 {
                 continue;
             }

@@ -976,7 +976,7 @@ export function combatAnimationCuesFromEvents(
     }
     // Прерванное Контрзаклинанием заклинание пишет SpellCast с `countered`:
     // его эффекта не было, и рисовать его как сработавшее нельзя.
-    if (event.event_type === 'SpellCast' && event.command_id && event.payload?.countered !== true) spellCastByCommand.set(String(event.command_id), event)
+    if (event.event_type === 'SpellCast' && event.command_id && event.payload?.countered !== true && event.payload?.no_effect_reason !== 'magical-barrier') spellCastByCommand.set(String(event.command_id), event)
     if (event.event_type === 'SpellAreaCreated' && event.command_id) areaCommands.add(String(event.command_id))
     if (event.event_type === 'ActorMoved' && event.command_id && event.payload?.teleport === true) {
       teleportMovesByCommand.set(String(event.command_id), event)
@@ -1094,7 +1094,7 @@ export function combatAnimationCuesFromEvents(
     }
 
     if (event.event_type === 'SpellCast') {
-      if (payload.countered === true) continue
+      if (payload.countered === true || payload.no_effect_reason === 'magical-barrier') continue
       if (event.command_id && multiBeamCommands.has(beamCommandRoot(event.command_id))) continue
       const cue = spellCueFromCast(event, event.command_id ? projectileCountByCommand.get(String(event.command_id)) : undefined)
       const teleportMove = event.command_id ? teleportMovesByCommand.get(String(event.command_id)) : undefined
@@ -1451,6 +1451,7 @@ export function combatAnimationCuesFromBattleLog(
       continue
     }
     if (event.type === 'spell' && event.actorId && event.spellId) {
+      if ((event as BattleEvent & { noEffectReason?: string }).noEffectReason === 'magical-barrier') continue
       const casterKey = `${event.actorId}|${event.spellId}`
       if (event.area) spellAreaCenterByCaster.set(casterKey, { x: event.area.x, y: event.area.y })
       else spellAreaCenterByCaster.delete(casterKey)

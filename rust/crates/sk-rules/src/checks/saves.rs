@@ -434,6 +434,27 @@ pub(crate) fn within_aura_of_purity(state: &Value, target_id: &str) -> bool {
     sk_core::game::uses_2014(state) && active_aura_source(state, target_id, "aura-of-purity-source").is_some()
 }
 
+pub(crate) fn within_circle_of_power(state: &Value, target_id: &str) -> bool {
+    sk_core::game::uses_2014(state) && active_aura_source(state, target_id, "circle-of-power").is_some()
+}
+
+/// Источник проверки задаёт сервер. Ловушка, дыхание, обычная атака и
+/// спасбросок концентрации сами по себе не считаются заклинаниями.
+fn spell_save_purpose(purpose: Option<&Value>) -> bool {
+    let Some(purpose) = purpose.and_then(Value::as_str) else { return false };
+    if purpose == "reaction:hellish-rebuke" {
+        return true;
+    }
+    let Some((kind, details)) = purpose.split_once(':') else { return false };
+    let Some((spell, _)) = details.split_once(':') else { return false };
+    matches!(kind,
+        "spell_save" | "npc_spell_save" | "spell_action_save" | "spell_on_hit_save" | "spell_secondary_save"
+        | "spell_repeat_save" | "spell_damage_repeat_save" | "spell_next_weapon_hit_save" | "spell_next_weapon_hit_burst_save"
+        | "spell_area_enter" | "spell_area_turn-start" | "spell_area_turn-end"
+    ) && !matches!(spell, "" | "null" | "undefined")
+        && sk_combat_content::combat_spells::canonical_combat_spell_for(Some(&json!(spell)), None).is_some()
+}
+
 fn active_aura_source(state: &Value, target_id: &str, name: &str) -> Option<AuraOfLife> {
     find(state, target_id)?;
     let target_is_enemy = sk_core::game::is_enemy_actor(state, target_id);
@@ -744,7 +765,9 @@ pub fn roll_saving_throw_d20(state: &Value, dice: &mut dyn RulesDice, target_id:
     let authored = saving_throw_modifier_for_actor(actor, ability, opt(options, "modifier"), Some(state), true) + condition_save_bonus;
     let aura = saving_throw_modifier_with_aura(state, target_id, Some(&Value::from(authored)))?;
     let auto_failed = auto_failed_save_condition_for(state, target_id, ability);
-    let advantage_condition = save_advantage_condition_for(state, target_id, ability).or_else(|| save_advantage_against_condition_for(state, target_id, condition_context, opt(options, "purpose")));
+    let advantage_condition = save_advantage_condition_for(state, target_id, ability)
+        .or_else(|| save_advantage_against_condition_for(state, target_id, condition_context, opt(options, "purpose")))
+        .or_else(|| (within_circle_of_power(state, target_id) && spell_save_purpose(opt(options, "purpose"))).then(|| "circle-of-power".into()));
     let disadvantage_condition = save_disadvantage_condition_for(state, target_id, ability);
     let bloodied_frenzy = bloodied_frenzy_save_advantage(state, target_id);
     let antitoxin = active_antitoxin_save_advantage(state, target_id, condition_context);
@@ -848,6 +871,15 @@ pub fn has_evasion(state: &Value, target_id: &str) -> bool {
     }
     let ids = condition_ids_for(state, target_id);
     !["incapacitated", "paralyzed", "stunned", "unconscious", "petrified"].iter().any(|condition| ids.contains(*condition))
+}
+
+/// Только для урона заклинания. Сначала учитываем «Круг силы», при
+/// провале по-прежнему применяем обычные правила, в том числе Увёртливость.
+pub(crate) fn spell_damage_after_save(state: &Value, target_id: &str, ability: Option<&Value>, saved: bool, half_on_save: bool, total: Option<&Value>) -> i64 {
+    if saved && half_on_save && within_circle_of_power(state, target_id) {
+        return 0;
+    }
+    saved_damage_amount(state, target_id, ability, saved, half_on_save, total)
 }
 
 /// `savedDamageAmount(state, targetId, { ability, saved, halfOnSave, total })`.

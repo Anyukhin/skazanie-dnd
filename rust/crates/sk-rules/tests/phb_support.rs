@@ -136,7 +136,7 @@ fn death_ward_survives_absorption_then_yields_to_relentless_endurance() {
 
 #[test]
 fn newly_playable_support_spells_remain_blocked_in_other_editions() {
-    for id in ["protection-from-evil-and-good", "aura-of-vitality", "remove-curse"] {
+    for id in ["protection-from-evil-and-good", "aura-of-vitality", "remove-curse", "stoneskin", "circle-of-power", "globe-of-invulnerability"] {
         let card = |edition: &str| sk_combat_content::combat_spells::canonical_combat_spell_for(Some(&json!(id)), Some(&json!(edition))).unwrap();
         assert_eq!(card("srd_5_2_1")["mechanicsSupport"], "heuristic");
         assert_eq!(card("dnd_5e_2014")["mechanicsSupport"], "partial");
@@ -161,4 +161,71 @@ fn ending_one_protection_preserves_another_casters_concentration() {
     assert_eq!(left.len(), 1);
     assert_eq!(left[0]["effect_id"], "first");
     assert_eq!(after["mechanics"]["concentration"]["hero"]["effect_id"], "first");
+}
+
+#[test]
+fn stoneskin_only_halves_physical_damage_from_nonmagical_attacks() {
+    let mut state = scene();
+    state["mechanics"]["conditions"]["ally"] = json!([{"id":"stoneskin"}]);
+    let mundane = json!({"kind":"weapon","magical":false});
+    let magic = json!({"kind":"weapon","magical":true});
+    for kind in ["slashing", "piercing", "bludgeoning", "fire", "force"] {
+        let amount = |source: Option<&Value>| damage_payload(&state, "ally", Some(&json!(7)), Some(&json!(kind)), None, source).unwrap()["applied_amount"].clone();
+        assert_eq!(amount(Some(&mundane)), if matches!(kind, "fire" | "force") { 7 } else { 3 });
+        assert_eq!(amount(Some(&magic)), 7);
+        assert_eq!(amount(None), 7);
+    }
+    state["ruleset_id"] = json!("srd_5_2_1");
+    assert_eq!(damage_payload(&state, "ally", Some(&json!(7)), Some(&json!("slashing")), None, Some(&mundane)).unwrap()["applied_amount"], 7);
+}
+
+#[test]
+fn circle_distinguishes_spells_from_breath_traps_and_concentration() {
+    use sk_rules::checks::saves::{roll_saving_throw_d20, saved_damage_amount};
+    let mut state = scene();
+    state["mechanics"]["conditions"]["hero"] = json!([{"id":"circle-of-power","source_actor":"hero","effect_id":"circle"}]);
+    state["mechanics"]["concentration"]["hero"] = json!({"effect_id":"circle"});
+    let mode = |state: &Value, purpose: &str| {
+        let mut dice = ServiceDice::new(DiceService::deterministic(Low, "circle"));
+        roll_saving_throw_d20(state, &mut dice, "ally", &json!({"ability":"dex","purpose":purpose})).unwrap()["mode"].clone()
+    };
+    for purpose in ["spell_save:fireball:dex", "spell_area_enter:moonbeam:con", "spell_repeat_save:hold-person:wis"] {
+        assert_eq!(mode(&state, purpose), "advantage");
+    }
+    for purpose in ["monster_action_save:breath:dex", "trap:dex", "concentration:fireball:turn-start", "spell_area_enter:unknown:con"] {
+        assert_eq!(mode(&state, purpose), "normal");
+    }
+    assert_eq!(saved_damage_amount(&state, "ally", Some(&json!("dex")), true, true, Some(&json!(13))), 6);
+    state["players"][1]["x"] = json!(8);
+    assert_eq!(mode(&state, "spell_save:fireball:dex"), "normal");
+    state["players"][1]["x"] = json!(3);
+    state["mechanics"]["concentration"]["hero"] = json!({"effect_id":"another"});
+    assert_eq!(mode(&state, "spell_save:fireball:dex"), "normal");
+}
+
+#[test]
+fn stationary_globe_uses_cast_position_for_lingering_areas_and_stops_at_expiry() {
+    use sk_rules::areas::shape::{position_in_effect, spell_targets_at};
+    use sk_rules::tactical_geometry::actor_point;
+    let mut state = scene();
+    state["mechanics"]["concentration"]["hero"] = json!({"effect_id":"dome"});
+    state["mechanics"]["active_effects"] = json!([{
+        "spell_id":"globe-of-invulnerability","slot_level":6,"id":"dome","effect_id":"dome",
+        "source_actor":"hero","center":{"x":1,"y":1},"area_shape":"sphere","radius_feet":10
+    }]);
+    let area = json!({"target":"point","kind":"area-save","radius":20,"areaShape":"sphere","level":3,"id":"fireball"});
+    let command = json!({"actor_id":"ally","slot_level":6,"to":{"x":3,"y":1}});
+    let hits = |state: &Value, spell: &Value| spell_targets_at(state, &command, spell).iter().any(|entry| entry["id"] == "hero");
+    assert!(!hits(&state, &area));
+    let mut sixth = area.clone();
+    sixth["level"] = json!(6);
+    assert!(hits(&state, &sixth));
+    let cloud = json!({"spell_id":"cloudkill","source_actor":"ally","center":{"x":1,"y":1},"radius_feet":20,"excluded_globe_ids":["dome"]});
+    let inside_cloud = |state: &Value| position_in_effect(state, actor_point(state, "hero"), &cloud, None);
+    assert!(!inside_cloud(&state));
+    state["players"][1]["x"] = json!(2);
+    assert!(hits(&state, &area));
+    assert!(!inside_cloud(&state));
+    state["mechanics"]["concentration"]["hero"] = Value::Null;
+    assert!(inside_cloud(&state));
 }

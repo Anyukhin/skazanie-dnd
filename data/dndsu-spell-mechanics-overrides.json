@@ -6033,6 +6033,57 @@
         "mechanicsSupport": "partial",
         "supportNote": "На час вы или союзник понимаете чужую речь. Слова того, кого вы коснулись, поймёт любой слушатель, знающий хотя бы один язык. Это учитывается для «Приказа» и обоих «Внушений». Глухоту и тишину перевод не преодолевает. Диалоги пока не разделены по языкам."
       }
+    },
+    "stoneskin": {
+      "mechanicsSupport": "heuristic",
+      "mechanicsAccuracy": "heuristic",
+      "mechanics2014": {
+        "mechanicsAccuracy": "verified-dndsu",
+        "mechanicsSupport": "partial",
+        "kind": "buff",
+        "target": "ally",
+        "range": 5,
+        "conditions": [
+          "stoneskin"
+        ],
+        "supportNote": "Сопротивление дробящему, колющему и рубящему урону от немагических атак оружием. Для ловушек и других источников без отметки о магии сопротивление не применяется. Требуется бриллиантовая пыль на 100 зм. Согласие союзника отдельно не запрашивается."
+      }
+    },
+    "circle-of-power": {
+      "mechanicsSupport": "heuristic",
+      "mechanicsAccuracy": "heuristic",
+      "mechanics2014": {
+        "mechanicsAccuracy": "verified-dndsu",
+        "mechanicsSupport": "partial",
+        "kind": "buff",
+        "target": "self",
+        "range": 0,
+        "radius": 30,
+        "conditions": [
+          "circle-of-power"
+        ],
+        "supportNote": "В пределах 30 футов заклинатель и союзники получают преимущество на спасброски против заклинаний. При успехе вместо половины урона они не получают урон. Магические эффекты, которые не относятся к заклинаниям, пока не учитываются."
+      }
+    },
+    "globe-of-invulnerability": {
+      "mechanicsSupport": "heuristic",
+      "mechanicsAccuracy": "heuristic",
+      "mechanics2014": {
+        "mechanicsAccuracy": "verified-dndsu",
+        "mechanicsSupport": "partial",
+        "kind": "utility",
+        "target": "self",
+        "range": 0,
+        "radius": 10,
+        "areaShape": "sphere",
+        "durationRounds": 10,
+        "conditions": [],
+        "createsAreaEffect": {
+          "resolveOnCast": false,
+          "durationSeconds": 60
+        },
+        "supportNote": "Неподвижная сфера радиусом 10 футов блокирует внешние заклинания исходного круга 0–5, включая усиленные ячейкой. При прямом выборе защищённой цели действие и ячейка расходуются без эффекта. Реакции, волшебные предметы и отдельные эффекты объектов пока не охвачены."
+      }
     }
   }
 }

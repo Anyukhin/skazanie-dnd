@@ -5,6 +5,7 @@ pub(crate) mod ammunition;
 pub mod components;
 pub(crate) mod compulsion;
 pub mod enervation;
+pub(crate) mod globe;
 pub(crate) mod protection;
 pub(crate) mod restoration;
 pub mod identification;

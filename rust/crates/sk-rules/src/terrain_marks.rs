@@ -162,7 +162,11 @@ pub fn cast_mark(state: &Value, command: &Value, spell: &Value, damage_type: &st
     let mut seen = std::collections::BTreeSet::new();
     let mut cells = Vec::new();
     let mut burning = Vec::new();
+    let barriers = crate::spells::globe::barriers(&scene, &js::s(command.get("actor_id")), spell);
     for point in cast_cells(&scene, command, spell) {
+        if crate::spells::globe::excludes(&scene, &barriers, Some(point), None) {
+            continue;
+        }
         if !point.x.is_finite() || !point.y.is_finite() {
             continue;
         }

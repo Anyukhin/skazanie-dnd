@@ -751,7 +751,7 @@ fn hellish_rebuke(r: &mut Resolve<'_>, a: &Act, spell: &Value, slot_level: f64) 
     }
     rolled.push(("slot_level", js::num(slot_level)));
     r.events.push(a.die_rolled(&damage_roll, rolled));
-    let raw = saved_damage_amount(&state, &source_id, Some(&Value::String("dex".into())), saved, true, damage_roll.get("total"));
+    let raw = crate::checks::saves::spell_damage_after_save(&state, &source_id, Some(&Value::String("dex".into())), saved, true, damage_roll.get("total"));
     let payload = r.resolve_damage_payload(&state, &source_id, Value::from(raw), &Value::String("fire".into()), None, None)?;
     let mut damage_payload = spread_value(Some(&payload));
     if let Some(id) = &spell_id {

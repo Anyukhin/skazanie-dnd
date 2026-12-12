@@ -305,14 +305,14 @@ pub(super) fn saving_throw_spell(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
         } else if js::truthy(field(&spell, "saveDamage")) {
             js::safe_int(outcome_roll.as_ref().and_then(|roll| nn(roll.get("total"))), 0)
         } else if let Some(shared) = shared_roll.as_ref() {
-            crate::checks::saves::saved_damage_amount(&state, &target_id, Some(&save_ability_value), saved, half_on_save, shared.get("total"))
+            crate::checks::saves::spell_damage_after_save(&state, &target_id, Some(&save_ability_value), saved, half_on_save, shared.get("total"))
         } else {
             0
         };
         let bonus_damage = if immune_by_type || sculpted.contains(&target_id) {
             0
         } else if let Some(bonus) = bonus_roll.as_ref() {
-            crate::checks::saves::saved_damage_amount(&state, &target_id, Some(&save_ability_value), saved, half_on_save, bonus.get("total"))
+            crate::checks::saves::spell_damage_after_save(&state, &target_id, Some(&save_ability_value), saved, half_on_save, bonus.get("total"))
         } else {
             0
         };
@@ -706,8 +706,8 @@ fn npc_saving_throws(r: &mut Resolve<'_>, cast: &Cast, shared_roll: Option<&Valu
             r.events.push(prone.clone());
             npc_state = apply_game_event(&npc_state, &prone)?;
         }
-        let base_amount = shared_roll.map_or(0, |roll| crate::checks::saves::saved_damage_amount(&npc_context, &npc_id, Some(&save_ability_value), saved, half_on_save, roll.get("total")));
-        let bonus_amount = bonus_roll.map_or(0, |roll| crate::checks::saves::saved_damage_amount(&npc_context, &npc_id, Some(&save_ability_value), saved, half_on_save, roll.get("total")));
+        let base_amount = shared_roll.map_or(0, |roll| crate::checks::saves::spell_damage_after_save(&npc_context, &npc_id, Some(&save_ability_value), saved, half_on_save, roll.get("total")));
+        let bonus_amount = bonus_roll.map_or(0, |roll| crate::checks::saves::spell_damage_after_save(&npc_context, &npc_id, Some(&save_ability_value), saved, half_on_save, roll.get("total")));
         let mut parts: Vec<(Value, i64)> = Vec::new();
         if shared_roll.is_some() {
             parts.push((cast.damage_type.clone(), base_amount));

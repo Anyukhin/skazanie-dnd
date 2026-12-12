@@ -12,8 +12,8 @@ const hero = (state, id = ally) => state.players.find((actor) => actor.id === id
 const has = (state, condition, id = ally) => state.mechanics.conditions[id]?.some((item) => item.id === condition) ?? false
 const cast = (spell_id, target_id = ally, extra = {}) => ({ command_type: 'CastSpell', actor_id: caster, spell_id, target_id, ...extra })
 
-async function campaign(t, code, spells, { characterClass = 'cleric', subclass, inventory = [], conditions = {}, combat = false, casterX = 1, allyX = 2, expanded = [] } = {}) {
-  const server = await startTestServer(t, { dice: { format: 'skazanie.test-dice/1', rules: [{ value: 2 }] } })
+async function campaign(t, code, spells, { characterClass = 'cleric', subclass, inventory = [], conditions = {}, combat = false, casterX = 1, allyX = 2, expanded = [], allySetup = {}, foeSetup = {}, extraEnemies = [], dice = [{ value: 2 }] } = {}) {
+  const server = await startTestServer(t, { dice: { format: 'skazanie.test-dice/1', rules: dice } })
   const { client: gm } = await setupAdmin(server)
   const actor = (id, character, x) => ({
     id, character, characterClass: 'fighter', level: 12, proficiency: 4, hp: 10, maxHp: 60, speed: 30, armor: 14,
@@ -26,15 +26,15 @@ async function campaign(t, code, spells, { characterClass = 'cleric', subclass, 
     partyMemberIds: [caster, ally], activePlayerId: caster, character_start_level: 12,
     players: [
       { ...actor(caster, 'Иара', casterX), characterClass, subclass, inventory, creationBenefits: { expanded_spells: expanded }, knownSpellIds: spells, preparedSpellIds: spells },
-      actor(ally, 'Бор', allyX),
+      { ...actor(ally, 'Бор', allyX), ...allySetup },
     ],
-    enemies: [{ ...actor('foe', 'Мертвец', 3), name: 'Мертвец', creature_type: 'undead', hp: 60, alive: true, attackBonus: 4, damageDice: 4 }],
+    enemies: [{ ...actor('foe', 'Мертвец', 3), name: 'Мертвец', creature_type: 'undead', hp: 60, alive: true, attackBonus: 4, damageDice: 4, ...foeSetup }, ...extraEnemies],
     scene: { turn: 1, title: 'Часовня', location: 'chapel', cells: Array.from({ length: 60 }, (_, i) => ({
       x: i % 12, y: Math.floor(i / 12), type: 'floor', revealed: true,
     })) },
     mechanics: {
       conditions, world_time: { elapsed_minutes: 0, elapsed_seconds: 0, clock_version: 2 },
-      resources: { [caster]: Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => ['spell_slots_' + n, { current: 2, max: 2 }])) },
+      resources: Object.fromEntries([caster, ally].map((id) => [id, Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => ['spell_slots_' + n, { current: 2, max: 2 }]))])),
       combat: combat ? {
         active: true, round: 1, active_index: 0,
         initiative: participants.map((actor_id, i) => ({ actor_id, total: 20 - i })),
@@ -327,4 +327,207 @@ test('Записанное восстановление максимума не 
   assert.equal(has(await replayEvents(state, [event]), 'unconscious'), false)
   event.payload.restoration_version = 1
   assert.ok(has(await replayEvents(state, [event]), 'unconscious'))
+})
+
+const casterSetup = (characterClass, spells, inventory = []) => ({
+  characterClass, knownSpellIds: spells, preparedSpellIds: spells, inventory, hp: 60,
+  abilities: { str: 10, dex: 14, con: 14, int: 16, wis: 18, cha: 16 },
+})
+const asAlly = (command) => ({ ...command, actor_id: ally })
+const pouchFor = (id) => materializeCatalogItem('srd_5_2_1:component-pouch', { id, quantity: 1 })
+
+test('Каменная кожа требует пыль и уменьшает физический урон обычного удара', options, async (t) => {
+  const dust = await materializeCatalogItem('srd_5_2_1:material-diamond-dust-100gp', { id: 'dust', quantity: 1 })
+  const api = await campaign(t, 'PHB-STONE', ['stoneskin'], { characterClass: 'wizard', combat: true, inventory: [dust], foeSetup: { attackBonus: 20 } })
+  await api.send('enemy', cast('stoneskin', 'foe'), 400)
+  const stone = await api.send('skin', cast('stoneskin'))
+  assert.ok(stone.mechanics.some((event) => event.event_type === 'ItemConsumed' && event.payload.item_id === 'dust'))
+  assert.ok(has(stone.authoritative_state, 'stoneskin'))
+  await api.send('end-caster', { command_type: 'EndTurn', actor_id: caster })
+  await api.send('end-ally', { command_type: 'EndTurn', actor_id: ally }, 200, api.guest)
+  const { events } = await readJournal(api.server, 'PHB-STONE', { useSnapshots: false })
+  const damage = events.find((e) => e.event_type === 'DamageApplied' && e.actor_id === 'foe')
+  assert.equal(damage?.target_ids[0], ally)
+  assert.ok(damage.payload.resistant)
+  assert.ok(damage.payload.raw_amount > 0)
+  assert.equal(damage.payload.applied_amount, Math.floor(damage.payload.raw_amount / 2))
+  assert.equal((await api.send('no-dust', cast('stoneskin'), 400)).code, 'SPELL_MATERIAL_COMPONENT_REQUIRED')
+})
+
+test('Круг силы даёт преимущество и отменяет половину урона только союзникам в ауре', options, async (t) => {
+  const api = await campaign(t, 'PHB-POWER', ['circle-of-power'], {
+    characterClass: 'bard', expanded: ['circle-of-power'], combat: true, allyX: 3,
+    allySetup: casterSetup('sorcerer', ['fireball'], [await pouchFor('fire-pouch')]),
+    foeSetup: { x: 8 }, dice: [{ sides: 20, value: 18 }, { value: 2 }],
+  })
+  await api.send('circle', cast('circle-of-power', caster))
+  await api.send('end', { command_type: 'EndTurn', actor_id: caster })
+  await api.send('blast', asAlly({ command_type: 'CastSpell', spell_id: 'fireball', to: { x: 5, y: 1 } }), 200, api.guest)
+  const { events, state } = await readJournal(api.server, 'PHB-POWER', { useSnapshots: false })
+  const save = (id) => events.find((e) => e.event_type === 'SpellSavingThrowResolved' && e.target_ids.includes(id))?.payload
+  assert.equal(save(ally)?.mode, 'advantage')
+  assert.equal(save(ally)?.saved, true)
+  assert.equal(save('foe')?.mode, 'normal')
+  assert.equal(save('foe')?.saved, true)
+  assert.equal(hero(state).hp, 60)
+  assert.equal(state.enemies[0].hp, 52)
+})
+
+test('Сфера неуязвимости остаётся на месте и проверяет исходный круг, сторону и концентрацию', options, async (t) => {
+  const api = await campaign(t, 'PHB-GLOBE', ['globe-of-invulnerability', 'detect-magic'], {
+    characterClass: 'wizard', inventory: [await pouchFor('globe-pouch')], allyX: 7,
+    allySetup: casterSetup('cleric', ['healing-word', 'heal', 'death-ward']),
+  })
+  await api.send('globe', cast('globe-of-invulnerability', caster))
+  await api.server.restart()
+  const heal = asAlly(cast('healing-word', caster, { slot_level: 6 }))
+  await api.send('foreign', heal, 403)
+  const blocked = await api.send('upcast', heal, 200, api.guest)
+  const stopped = blocked.mechanics.find((e) => e.event_type === 'SpellCast')
+  assert.deepEqual(stopped.target_ids, [])
+  assert.equal(stopped.payload.no_effect_reason, 'magical-barrier')
+  assert.ok(!blocked.mechanics.some((e) => e.event_type === 'HealingApplied'))
+  assert.match(blocked.narration, /преград/iu)
+  assert.equal((await api.send('upcast', heal, 200, api.guest)).idempotent_replay, true)
+  const before = await api.replay()
+  assert.equal(hero(before, caster).hp, 10)
+  assert.equal(before.mechanics.resources[ally].spell_slots_6.current, 1)
+  await api.send('inside', { command_type: 'MoveActor', actor_id: ally, to: { x: 2, y: 2 } }, 200, api.guest)
+  await api.send('low-inside', { ...heal, slot_level: 1 }, 200, api.guest)
+  assert.equal(hero(await api.replay(), caster).hp, 16)
+  await api.send('back-out', { command_type: 'MoveActor', actor_id: ally, to: { x: 7, y: 1 } }, 200, api.guest)
+  await api.send('sixth', asAlly(cast('heal', caster)), 200, api.guest)
+  assert.equal(hero(await api.replay(), caster).hp, 60)
+  await api.send('move', { command_type: 'MoveActor', actor_id: caster, to: { x: 5, y: 3 } })
+  await api.send('outside', asAlly(cast('death-ward', caster)), 200, api.guest)
+  const moved = await api.replay()
+  assert.ok(has(moved, 'death-ward', caster))
+  assert.deepEqual(moved.mechanics.active_effects.find((e) => e.spell_id === 'globe-of-invulnerability')?.center, { x: 1, y: 1 })
+  await api.send('replace', cast('detect-magic', caster))
+  assert.equal((await api.replay()).mechanics.active_effects.some((e) => e.spell_id === 'globe-of-invulnerability'), false)
+})
+
+test('Сфера неуязвимости исключает из внешней области и союзника, и противника', options, async (t) => {
+  const api = await campaign(t, 'PHB-GLOBE-BATTLE', ['globe-of-invulnerability'], {
+    characterClass: 'wizard', inventory: [await pouchFor('globe-pouch')], allyX: 6, combat: true,
+    allySetup: casterSetup('sorcerer', ['fireball', 'magic-missile'], [await pouchFor('fire-pouch')]), foeSetup: { x: 2 },
+    extraEnemies: [
+      { id: 'outside', name: 'Разведчик', creature_type: 'humanoid', x: 5, y: 2, hp: 40, maxHp: 40, alive: true, armor: 12 },
+      { id: 'veiled-guard', name: 'Невидимый спутник', visibility: 'gm_only', x: 2, y: 2, hp: 40, maxHp: 40, alive: true, armor: 12 },
+    ],
+  })
+  await api.send('globe', cast('globe-of-invulnerability', caster))
+  await api.send('end', { command_type: 'EndTurn', actor_id: caster })
+  const blast = await api.send('fire', asAlly({ command_type: 'CastSpell', spell_id: 'fireball', to: { x: 3, y: 1 } }), 200, api.guest)
+  const affected = blast.mechanics.find((e) => e.event_type === 'SpellCast').target_ids
+  assert.ok(affected.includes('outside'))
+  assert.ok(!affected.includes('foe') && !affected.includes(caster))
+  assert.doesNotMatch(JSON.stringify(blast.mechanics), /veiled-guard|Невидимый спутник/u)
+  const after = await api.replay()
+  assert.equal(hero(after, caster).hp, 10)
+  assert.equal(after.enemies.find((e) => e.id === 'foe').hp, 60)
+  assert.equal(after.enemies.find((e) => e.id === 'veiled-guard').hp, 40)
+  assert.equal(after.enemies.find((e) => e.id === 'outside').hp, 24)
+  assert.equal(hero(after).hp, 44)
+  assert.equal(after.mechanics.resources[ally].spell_slots_1.current, 2)
+})
+
+test('Внешнее облако не бьёт внутри сферы и возвращается после единственного рассеивания', options, async (t) => {
+  const globe = 'globe-of-invulnerability'
+  const api = await campaign(t, 'PHB-GLOBE-CLOUD', [globe, 'dispel-magic'], {
+    characterClass: 'wizard', inventory: [await pouchFor('globe-pouch')], allyX: 8, combat: true,
+    allySetup: casterSetup('wizard', ['cloudkill'], [await pouchFor('cloud-pouch')]), foeSetup: { x: 2 },
+  })
+  await api.send('globe', cast(globe, caster))
+  await api.send('end1', { command_type: 'EndTurn', actor_id: caster })
+  const cloud = await api.send('cloud', asAlly({ command_type: 'CastSpell', spell_id: 'cloudkill', to: { x: 2, y: 1 } }), 200, api.guest)
+  assert.ok(!JSON.stringify(cloud.authoritative_state.mechanics.active_effects).includes('excluded_globe_ids'))
+  const effects = (await api.replay()).mechanics.active_effects
+  assert.deepEqual(effects.find((e) => e.spell_id === 'cloudkill').excluded_globe_ids, [effects.find((e) => e.spell_id === globe).effect_id])
+  await api.send('ally1', { command_type: 'EndTurn', actor_id: ally }, 200, api.guest)
+  const protectedState = await api.replay()
+  assert.equal(protectedState.enemies[0].hp, 60)
+  assert.equal(hero(protectedState, caster).hp, 10)
+  const dispel = { command_type: 'CastSpell', actor_id: caster, spell_id: 'dispel-magic', slot_level: 6, to: { x: 1, y: 1 } }
+  const simultaneous = await Promise.all([api.send('dispel', dispel), api.send('dispel', dispel)])
+  assert.equal(simultaneous.filter((reply) => reply.idempotent_replay).length, 1)
+  await api.server.restart()
+  const restored = await api.replay()
+  assert.deepEqual(restored.mechanics.active_effects.map((e) => e.spell_id), ['cloudkill'])
+  assert.equal(restored.mechanics.resources[caster].spell_slots_6.current, 0)
+  await api.send('end2', { command_type: 'EndTurn', actor_id: caster })
+  await api.send('ally2', { command_type: 'EndTurn', actor_id: ally }, 200, api.guest)
+  assert.equal((await api.replay()).enemies[0].hp, 50)
+})
+
+test('Сфера неуязвимости гаснет по мировым часам вне боя', options, async (t) => {
+  const api = await campaign(t, 'PHB-GLOBE-TIME', ['globe-of-invulnerability'], {
+    characterClass: 'wizard', inventory: [await pouchFor('globe-pouch')], allyX: 7,
+    allySetup: casterSetup('cleric', ['healing-word']),
+  })
+  await api.send('globe', cast('globe-of-invulnerability', caster))
+  await api.send('advance', { command_type: 'AdvanceTime', actor_id: caster, amount: 1, unit: 'minute' }, 200, api.gm)
+  const after = await api.replay()
+  assert.equal(after.mechanics.active_effects.some((effect) => effect.spell_id === 'globe-of-invulnerability'), false)
+  assert.ok(!after.mechanics.concentration[caster])
+  await api.send('heal', asAlly(cast('healing-word', caster)), 200, api.guest)
+  assert.ok(hero(await api.replay(), caster).hp > 10)
+})
+
+async function barrierEncounter(t, code) {
+  const api = await campaign(t, code, ['globe-of-invulnerability'], {
+    characterClass: 'wizard', inventory: [await pouchFor('globe-pouch')], allyX: 7, combat: true,
+    allySetup: casterSetup('sorcerer', ['magic-missile', 'scorching-ray', 'ray-of-frost', 'hold-person'], [await pouchFor('spells')]),
+    foeSetup: { x: 2, creature_type: 'humanoid' },
+    extraEnemies: [{ id: 'outside', name: 'Разведчик', creature_type: 'humanoid', x: 5, y: 1, hp: 40, maxHp: 40, alive: true, armor: 12 }],
+    dice: [{ sides: 20, value: 18 }, { value: 2 }],
+  })
+  await api.send('globe', cast('globe-of-invulnerability', caster))
+  await api.send('end', { command_type: 'EndTurn', actor_id: caster })
+  return api
+}
+
+test('Сфера гасит явную цель и сопутствующий эффект, сохраняя цену и результат после перезапуска', options, async (t) => {
+  const api = await barrierEncounter(t, 'PHB-GLOBE-DIRECT')
+  const hold = asAlly(cast('hold-person', 'foe'))
+  await api.send('foreign', hold, 403)
+  const blocked = await api.send('hold', hold, 200, api.guest)
+  assert.match(blocked.narration, /преград/iu)
+  const stopped = blocked.mechanics.find((e) => e.event_type === 'SpellCast')
+  assert.deepEqual(stopped.target_ids, [])
+  assert.equal(stopped.payload.no_effect_reason, 'magical-barrier')
+  assert.equal(stopped.payload.concentration, false)
+  assert.ok(!blocked.mechanics.some((e) => ['SpellSavingThrowResolved', 'DamageApplied', 'ConditionAdded', 'ConcentrationStarted'].includes(e.event_type)))
+  const state = await api.replay()
+  assert.equal(state.mechanics.combat.action_economy[ally].action, false)
+  assert.equal(state.mechanics.resources[ally].spell_slots_2.current, 1)
+  await api.server.restart()
+  assert.equal((await api.send('hold', hold, 200, api.guest)).idempotent_replay, true)
+  assert.equal((await api.replay()).mechanics.resources[ally].spell_slots_2.current, 1)
+})
+
+test('Сфера не перенаправляет погашенные дротики в открытую цель', options, async (t) => {
+  const api = await barrierEncounter(t, 'PHB-GLOBE-BOLTS')
+  const bolts = asAlly(cast('magic-missile', 'foe', { target_ids: ['foe', 'outside'], missile_target_ids: ['foe', 'outside', 'foe'] }))
+  const reply = await api.send('bolts', bolts, 200, api.guest)
+  const fired = reply.mechanics.find((e) => e.event_type === 'SpellCast')
+  assert.deepEqual(fired.target_ids, ['outside'])
+  assert.deepEqual(fired.payload.missile_target_ids, ['outside'])
+  assert.equal(fired.payload.partial_effect_reason, 'magical-barrier')
+  const state = await api.replay()
+  assert.equal(state.enemies.find((e) => e.id === 'foe').hp, 60)
+  assert.equal(state.enemies.find((e) => e.id === 'outside').hp, 37)
+  assert.equal(state.mechanics.resources[ally].spell_slots_1.current, 1)
+})
+
+test('Из трёх палящих лучей в защищённого, открытого и снова защищённого врага долетает только второй', options, async (t) => {
+  const api = await barrierEncounter(t, 'PHB-GLOBE-RAYS')
+  await api.send('rays', asAlly(cast('scorching-ray', 'foe', { target_ids: ['foe', 'outside'] })), 200, api.guest)
+  const { events, state } = await readJournal(api.server, 'PHB-GLOBE-RAYS', { useSnapshots: false })
+  const rays = events.filter((e) => e.event_type === 'SpellCast' && e.payload.spell_id === 'scorching-ray')
+  assert.deepEqual(rays.map((e) => e.target_ids), [[], ['outside'], []])
+  assert.equal(events.filter((e) => e.event_type === 'AttackResolved').length, 1)
+  assert.equal(state.enemies.find((e) => e.id === 'foe').hp, 60)
+  assert.equal(state.enemies.find((e) => e.id === 'outside').hp, 36)
+  assert.equal(state.mechanics.resources[ally].spell_slots_2.current, 1)
 })

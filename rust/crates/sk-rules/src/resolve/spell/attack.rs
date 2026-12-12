@@ -928,6 +928,8 @@ fn secondary_burst(r: &mut Resolve<'_>, cast: &Cast, state: &Value, burst: &Valu
     let center = crate::tactical_geometry::actor_point(&burst_state, target_id).or_else(|| crate::tactical_geometry::actor_point(state, target_id));
     let radius = js::safe_int(burst.get("radius"), 5).max(0) as f64;
     let target_actor = sk_core::game::find_actor(&burst_state, target_id).cloned();
+    let scene = crate::tactical_geometry::Scene::new(state);
+    let barriers = crate::spells::globe::barriers(&scene, &cast.actor_id, spell);
     let targets: Vec<Value> = sk_core::game::list_actors(&burst_state)
         .into_iter()
         .filter(|candidate| {
@@ -935,7 +937,9 @@ fn secondary_burst(r: &mut Resolve<'_>, cast: &Cast, state: &Value, burst: &Valu
             let (Some(at_point), Some(center)) = (crate::tactical_geometry::actor_point(&burst_state, &id), center) else { return false };
             let distance = sk_geometry::actor_footprint::footprint_distance_feet(Some(candidate), target_actor.as_ref(), Some(&point_json(at_point)), Some(&point_json(center)));
             // Неизвестное расстояние — цель не в области (как у `MakeAttack`).
-            distance.is_some_and(|distance| distance <= radius) && (sk_core::game::is_living_actor(candidate) || id == target_id)
+            distance.is_some_and(|distance| distance <= radius)
+                && (sk_core::game::is_living_actor(candidate) || id == target_id)
+                && !crate::spells::globe::excludes(&scene, &barriers, Some(at_point), Some(candidate))
         })
         .cloned()
         .collect();
@@ -958,7 +962,7 @@ fn secondary_burst(r: &mut Resolve<'_>, cast: &Cast, state: &Value, burst: &Valu
         payload.insert("saved".into(), Value::Bool(saved));
         payload.insert("trigger".into(), json!("secondary-burst"));
         r.push_ruled(&[rule_ids::SAVING_THROW], "SpellSavingThrowResolved", Value::Object(payload), json!([candidate_id]));
-        let raw = crate::checks::saves::saved_damage_amount(&burst_state, &candidate_id, Some(&Value::String(ability.clone())), saved, js::truthy(burst.get("halfOnSave")), burst_roll.get("total"));
+        let raw = crate::checks::saves::spell_damage_after_save(&burst_state, &candidate_id, Some(&Value::String(ability.clone())), saved, js::truthy(burst.get("halfOnSave")), burst_roll.get("total"));
         if raw <= 0 {
             continue;
         }

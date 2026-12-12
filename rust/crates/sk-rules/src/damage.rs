@@ -253,6 +253,10 @@ pub fn damage_payload(state: &Value, target_id: &str, raw_amount: Option<&Value>
     let uncanny_resistance = conditions.contains("uncanny-dodge");
     let absorbing_resistance = conditions.contains(format!("absorbing-element:{}", js::string(Some(damage_type))).as_str());
     let blade_ward_resistance = conditions.contains("blade-ward") && physical && (!sk_core::game::uses_2014(state) || at(source, "kind").and_then(Value::as_str) == Some("weapon"));
+    // Для источника без признака магии не приписываем сопротивление:
+    // в частности, физический урон от заклинания сюда не подходит.
+    let stoneskin = physical && conditions.contains("stoneskin") && sk_core::game::uses_2014(state)
+        && at(source, "kind").and_then(Value::as_str) == Some("weapon") && js::is_false(at(source, "magical"));
     let aura_of_life = if typed == Some("necrotic") { crate::checks::saves::active_aura_of_life_source(state, target_id) } else { None };
     let condition_resistance = conditions.iter().any(|condition| {
         let effect = condition_effect(condition);
@@ -267,6 +271,7 @@ pub fn damage_payload(state: &Value, target_id: &str, raw_amount: Option<&Value>
             || uncanny_resistance
             || absorbing_resistance
             || blade_ward_resistance
+            || stoneskin
             || condition_resistance
             || aura_of_life.is_some()
             || (typed == Some("poison") && crate::checks::saves::within_aura_of_purity(state, target_id))

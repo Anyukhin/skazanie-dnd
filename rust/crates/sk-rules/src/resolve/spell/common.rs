@@ -428,7 +428,7 @@ fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
             r.append_world_time_consequences(&source, Some(&js::num(minutes)), Some(&json!("minute")), crate::resolve::world_time::TimeAdvanceOptions::default())?;
         }
     }
-    let command = r.command.clone();
+    let mut command = r.command.clone();
     let counterspell = if r.context.truthy("readiedRelease") || r.context.truthy("additionalBeam") { None } else { crate::reactions::counterspell_window_for(&state, &command, &spell) };
     if let Some(counterspell) = counterspell {
         r.events.push(counterspell);
@@ -502,7 +502,9 @@ fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
         }
     }
     let zone_only_cast = js::is_false(at(field(&spell, "createsAreaEffect"), "resolveOnCast"));
-    let affected = if zone_only_cast { Vec::new() } else { crate::areas::shape::spell_targets_at(&state, &command, &spell) };
+    let mut affected = if zone_only_cast { Vec::new() } else { crate::areas::shape::spell_targets_at(&state, &command, &spell) };
+    let intercepted = crate::spells::globe::filter_direct_targets(&state, &actor_id, &spell, &mut command, &mut affected);
+    let no_effect = intercepted && affected.is_empty();
     let affected_ids: Vec<String> = affected.iter().map(actor_id_of).collect();
     let npc_affected = if zone_only_cast { Vec::new() } else { crate::areas::shape::npc_spell_targets_at(&state, &command, &spell) };
     // Вредное заклинание, задевающее мирное сюжетное лицо (Р11): герою —
@@ -599,7 +601,12 @@ fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
     put(&mut payload, "level", field(&spell, "level"));
     put(&mut payload, "slot_level", nn(command.get("slot_level")).or_else(|| field(&spell, "level")));
     put(&mut payload, "range_feet", effective_range.as_ref());
-    payload.insert("concentration".into(), Value::Bool(js::truthy(field(&spell, "concentration"))));
+    payload.insert("concentration".into(), Value::Bool(!no_effect && js::truthy(field(&spell, "concentration"))));
+    if intercepted {
+        payload.insert("barrier_version".into(), json!(1));
+        let reason = if no_effect { "no_effect_reason" } else { "partial_effect_reason" };
+        payload.insert(reason.into(), json!("magical-barrier"));
+    }
     put(&mut payload, "source_url", field(&spell, "sourceUrl"));
     payload.insert("spell_option".into(), nn(command.get("spell_option")).cloned().unwrap_or(Value::Null));
     if js::s(field(&spell, "id")) == "magic-missile" {
@@ -647,7 +654,11 @@ fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
         }
     }
     let cast_targets = Value::Array(all_affected_ids);
-    let explicit_targets = cast_targets.as_array().is_some_and(|ids| !ids.is_empty()).then_some(&cast_targets);
+    // Если сфера отсекла все цели области, пустой список значим:
+    // event_from без него подставляет исходные target_ids команды.
+    let protected_area = matches!(target_kind, Some("point" | "self"))
+        && !crate::spells::globe::barriers(&crate::tactical_geometry::Scene::new(&state), &actor_id, &spell).is_empty();
+    let explicit_targets = (intercepted || protected_area || cast_targets.as_array().is_some_and(|ids| !ids.is_empty())).then_some(&cast_targets);
     let mut cast_event = event_from(&command, "SpellCast", Some(Value::Object(payload)), explicit_targets);
     cast_event["event_id"] = Value::String(spell_cast_event_id.clone());
     super::utility::divination(r, &spell, &actor_id, &mut cast_event)?;
@@ -661,7 +672,7 @@ fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
             r.push_ruled(&[rule_ids::CONDITIONS], "ConditionRemoved", json!({ "condition": condition }), actor_targets.clone());
         }
     }
-    if js::truthy(field(&spell, "concentration")) {
+    if !no_effect && js::truthy(field(&spell, "concentration")) {
         r.push_ruled(&[rule_ids::CONCENTRATION], "ConcentrationStarted", json!({ "effect_id": effect_id }), actor_targets.clone());
     }
     if js::truthy(field(&spell, "nextWeaponHit")) {
@@ -724,6 +735,9 @@ fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
         effective_range,
         spell_cast_event_id,
     };
+    if no_effect {
+        return super::summon::additional_beams(r, &cast);
+    }
     let center = spell_area_center.filter(|value| js::truthy(Some(value)));
     if js::truthy(cae) {
         if let Some(center) = center.as_ref() {
@@ -898,6 +912,12 @@ fn spell_area_created(r: &mut Resolve<'_>, state: &Value, cast: &Cast, center: &
     put(&mut effect, "spell_id", field(spell, "id"));
     effect.insert("source_actor".into(), command.get("actor_id").cloned().unwrap_or(Value::Null));
     if uses_2014 {
+        let scene = crate::tactical_geometry::Scene::new(state);
+        let excluded: Vec<_> = crate::spells::globe::barriers(&scene, &cast.actor_id, spell)
+            .into_iter().filter_map(|globe| globe.get("effect_id").cloned()).collect();
+        if !excluded.is_empty() {
+            effect.insert("excluded_globe_ids".into(), Value::Array(excluded));
+        }
         effect.insert("spell_level_version".into(), json!(1));
         effect.insert("slot_level".into(), Value::from(slot_level_of(spell, command)));
     }
