@@ -79,6 +79,17 @@ pub fn check_rebuild_location_map(v: &mut Validation<'_>) -> Step {
     Ok(())
 }
 
+/// Общая проверка до предложения маршрута и при исполнении перехода.
+pub fn assert_scene_change_available(state: &Value) -> Result<(), sk_core::RuleError> {
+    if sk_core::game::combat_active(state) {
+        return Err(rule("Нельзя сменить сцену до завершения активного боя", "SCENE_ADVANCE_DURING_COMBAT"));
+    }
+    if sk_society::law_and_order::guard_encounter_is_here(state, None) {
+        return Err(rule("Стража стоит перед отрядом: пока ей не ответили, отряд никуда не уходит", "GUARD_ENCOUNTER_BLOCKS_SCENE"));
+    }
+    Ok(())
+}
+
 /// Блок 46 (6901–6921): смена сцены.
 pub fn check_advance_scene(v: &mut Validation<'_>) -> Step {
     if command_type(v) != "AdvanceScene" {
@@ -87,12 +98,7 @@ pub fn check_advance_scene(v: &mut Validation<'_>) -> Step {
     if !v.context.is_admin() && !v.context.is_director() {
         return Err(rule("Переход между сценами доступен только системному контуру кампании", "SCENE_ADVANCE_FORBIDDEN"));
     }
-    if sk_core::game::combat_active(v.state) {
-        return Err(rule("Нельзя сменить сцену до завершения активного боя", "SCENE_ADVANCE_DURING_COMBAT"));
-    }
-    if sk_society::law_and_order::guard_encounter_is_here(v.state, None) {
-        return Err(rule("Стража стоит перед отрядом: пока ей не ответили, отряд никуда не уходит", "GUARD_ENCOUNTER_BLOCKS_SCENE"));
-    }
+    assert_scene_change_available(v.state)?;
     // `normalizeCommand` JS (4671–4673) держит место `scene_args` и
     // `party_decision` даже без значения (`command.x = command.x ?? alias`
     // кладёт `undefined`), а каркас Rust такой ключ удаляет. От места зависит
