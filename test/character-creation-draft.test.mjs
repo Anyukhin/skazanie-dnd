@@ -401,7 +401,7 @@ test('черновик, закрытый на «Подрасе», открыва
   // Мастер: подрасы выбираются на шаге расы, отдельного шага нет, черновик
   // восстанавливается через ту же функцию.
   const stepIds = wizard.match(/const CREATION_STEP_IDS[^\n]*/)?.[0] ?? ''
-  assert.match(stepIds, /'race', 'background'/)
+  assert.match(stepIds, /'race', 'appearance', 'background'/)
   assert.doesNotMatch(stepIds, /subrace/)
   assert.doesNotMatch(wizard, /currentStep === 'subrace'/)
   assert.match(wizard, /restoredStepId\(stored\.step, CREATION_STEP_IDS\)/)

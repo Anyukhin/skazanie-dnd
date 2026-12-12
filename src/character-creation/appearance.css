@@ -1,0 +1,240 @@
+.hw-main:has(> .look-editor) {
+  grid-column: 1 / -1;
+  padding: 0;
+  overflow: hidden;
+  flex: 1;
+}
+
+.look-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(532px, 52%, 818px);
+  grid-template-rows: minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.look-stage {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  justify-items: center;
+  min-width: 0;
+  min-height: 0;
+  padding: clamp(12px, 2.8vh, 30px) 0;
+  background: radial-gradient(ellipse at 50% 45%, #785534 0%, #352518 50%, #18130f 85%);
+}
+.look-stage .hero-preview { background: transparent }
+.hero-preview-portrait > svg {
+  position: absolute;
+  height: 88%;
+  width: 90%;
+  mask-image: linear-gradient(black 80%, transparent);
+}
+.look-stage:has(canvas[hidden]) .look-camera { visibility: hidden }
+.look-caption {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  max-width: 95%;
+  color: var(--cw-accent-text);
+  font-size: 17px;
+  white-space: nowrap;
+}
+.look-caption strong {
+  overflow: hidden;
+  color: var(--cw-heading);
+  font: 700 clamp(20px, 1.5vw, 29px)/1.2 var(--f-serif);
+  text-overflow: ellipsis;
+}
+
+.look-controls {
+  --look-space: clamp(12px, calc(4vh - 16px), 30px);
+  --look-row: clamp(8px, calc(3vh - 14px), 20px);
+  --look-label: 125px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--look-space);
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  padding: var(--look-space) clamp(17px, 2vw, 46px);
+  border-left: 1px solid var(--cw-rule);
+  background: var(--cw-raised);
+  container: look / inline-size;
+}
+.look-controls > * { flex: none }
+.look-heading, .look-styles, .look-styles label, .look-ruler, .look-centimeters {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.look-heading h3 {
+  flex: 1;
+  color: var(--cw-heading);
+  font: 700 clamp(23px, 1.7vw, 32px)/1.1 var(--f-serif);
+}
+.look-heading .hw-btn { padding: 0 12px }
+.look-heading button svg { color: var(--cw-accent-text) }
+.look-edit { margin-top: 6px; align-self: flex-start }
+.look-group {
+  display: grid;
+  gap: var(--look-row);
+  border-top: 1px solid var(--cw-rule-mid);
+  padding-top: var(--look-space);
+}
+.look-presets {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.look-presets button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--cw-rule-mid);
+  border-radius: 3px;
+  background: radial-gradient(ellipse at 20% 60%, #714f34, var(--cw-sunken) 75%);
+  text-align: left;
+}
+.look-presets button > svg:first-child { width: 43%; max-height: 11vh; flex: none }
+.look-presets button > svg:last-child { position: absolute; right: 4px; top: 4px; color: var(--cw-link) }
+.look-presets span { color: var(--cw-heading); font: 700 clamp(15px, 1vw, 19px)/1.2 var(--f-serif) }
+.look-presets small { display: block; margin-top: 4px; color: var(--cw-secondary); font: 400 14px/1.2 var(--f-ui) }
+.look-presets button[aria-pressed=true] {
+  border-color: var(--cw-accent-text);
+  box-shadow: inset 0 0 0 1px var(--cw-accent-text);
+  background: radial-gradient(ellipse at 22% 55%, #986233, #3c2918 80%);
+}
+.look-presets button:hover { border-color: var(--cw-link) }
+
+.look-height, .look-shape, .look-palette {
+  display: grid;
+  grid-template-columns: var(--look-label) minmax(0, 1fr);
+  align-items: center;
+}
+.look-height { grid-template-columns: var(--look-label) minmax(0, 1fr) auto }
+.look-ruler { color: var(--cw-secondary); font-size: 14px }
+.look-ruler input[type=range] {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  accent-color: var(--cw-accent-text);
+}
+.look-centimeters { margin-left: 20px; gap: 7px }
+.look-centimeters input[type=number] {
+  width: 76px;
+  padding: 4px;
+  color: var(--cw-heading);
+  text-align: center;
+  font: 700 22px var(--f-serif);
+  font-variant-numeric: lining-nums;
+}
+.look-camera, .look-segments {
+  display: flex;
+  border: 1px solid var(--cw-rule-mid);
+  border-radius: 3px;
+  background: var(--cw-sunken);
+  color: var(--cw-secondary);
+}
+.look-camera button, .look-segments label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  padding: 0 16px;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+.look-segments label { flex: 1; padding: 0 6px; position: relative }
+.look-camera button:hover, .look-segments label:hover { color: var(--cw-link) }
+.look-camera button[aria-pressed=true], .look-segments label:has(:checked) {
+  color: var(--cw-link);
+  background: var(--cw-track);
+  box-shadow: 0 0 0 1px var(--cw-accent-text);
+}
+.look-editor input[type=radio] { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer }
+.look-editor label:has(input[type=radio]:focus-visible) { outline: 2px solid var(--cw-link); outline-offset: 3px }
+.look-styles { gap: clamp(16px, 2vw, 42px) }
+.look-styles label { min-width: 0; flex: 1 }
+.look-styles label:first-child { display: grid; grid-template-columns: var(--look-label) minmax(0, 1fr); gap: 0; flex: 1.25 }
+.look-styles select { padding: 4px 8px }
+.look-palette small { display: block; color: var(--cw-muted); font-size: 13px }
+.look-palette > div { display: flex; flex-wrap: wrap }
+.look-palette label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: min(8.33%, 48px);
+  height: 44px;
+  cursor: pointer;
+}
+.look-palette i {
+  width: min(78%, 34px);
+  aspect-ratio: 1;
+  border: 1px solid #fff2d343;
+  border-radius: 50%;
+  background-image: linear-gradient(145deg, #fff2dc29, transparent 47%, #26160e38);
+}
+.look-palette label:hover i { border-color: var(--cw-link) }
+.look-palette input:checked + i { box-shadow: 0 0 0 2px var(--cw-sunken), 0 0 0 4px var(--cw-accent-text) }
+
+@container look (max-width: 614px) {
+  .look-group { --look-label: 111px; font-size: 14px }
+  .look-presets button { gap: 4px; padding: 7px 4px }
+  .look-presets button > svg:first-child { width: 39% }
+  .look-presets span { font-size: 14px; overflow-wrap: anywhere }
+  .look-segments label { padding: 0 3px }
+  .look-styles select { padding: 4px; font-size: 14px }
+  .look-palette i { width: 72% }
+}
+@container look (max-width: 477px) {
+  .look-group { --look-label: 0; gap: 12px }
+  .look-heading { gap: 6px }
+  .look-heading h3 { font-size: 21px }
+  .look-heading .hw-btn { font-size: 13px; padding: 0 8px; gap: 4px }
+  .look-presets { gap: 6px }
+  .look-presets button { flex-direction: column; padding: 5px 2px; text-align: center }
+  .look-presets button > svg:first-child { width: 62px; max-height: 7vh }
+  .look-presets small { font-size: 12px; margin-top: 2px }
+  .look-height { grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px }
+  .look-centimeters { margin: 0; gap: 4px }
+  .look-centimeters input[type=number] { width: 62px; font-size: 18px }
+  .look-shape, .look-palette { grid-template-columns: minmax(0, 1fr); gap: 5px }
+  .look-styles label, .look-styles label:first-child { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; flex: 1 }
+  .look-palette small { display: inline; margin-left: 10px }
+  .look-palette label { width: 12.5% }
+  .look-palette:first-child label { width: 16.66% }
+  .look-palette i { width: min(73%, 34px) }
+}
+@media (max-width: 1100px) {
+  .look-editor { grid-template-columns: minmax(0, 1fr) min(60%, 540px) }
+  .look-camera button { padding: 0 10px; font-size: 14px }
+  .look-controls { padding-inline: 14px; scrollbar-gutter: auto }
+}
+@media (max-width: 910px) {
+  .look-editor { grid-template-columns: 1fr; grid-template-rows: 41% minmax(0, 1fr) }
+  .look-stage { position: relative; padding: 0 0 40px; grid-template-rows: minmax(0, 1fr) }
+  .look-camera { position: absolute; bottom: 4px; z-index: 1 }
+  .look-camera button { min-height: 34px }
+  .look-caption { position: absolute; top: 8px; left: 10px; display: grid; gap: 3px; max-width: 28%; font-size: 14px; pointer-events: none }
+  .look-caption strong { font: 600 13px/1.2 var(--f-ui); white-space: normal; overflow-wrap: anywhere }
+  .look-controls { border-left: none; border-top: 1px solid var(--cw-rule); --look-space: 12px }
+}
+@media (max-width: 370px) {
+  .look-heading .hw-btn svg { display: none }
+  .look-controls { padding-inline: 9px }
+  .look-segments { font-size: 13px }
+}
+@media (max-height: 520px) {
+  .hw-main:has(> .look-editor) { overflow: auto }
+  .look-editor { flex: none; min-height: 450px }
+  .look-stage { max-height: 450px }
+}

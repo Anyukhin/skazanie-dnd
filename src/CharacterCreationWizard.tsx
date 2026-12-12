@@ -5,6 +5,7 @@ import { Check, LockKeyhole, Plus, ShieldCheck, X } from 'lucide-react'
 import type {
   CharacterAbilityScores,
   CharacterCreationCatalog,
+  HeroAppearanceV1,
   MechanicsSupport,
   Player,
 } from './types'
@@ -13,6 +14,9 @@ import { SKILL_LABELS } from './app-shared'
 import { CombatIcon } from './CombatIcon'
 import './character-creation.css'
 import './character-creation/art.css'
+import './character-creation/appearance.css'
+import { AppearanceEditor } from './character-creation/AppearanceEditor'
+import { appearanceChoices, randomAppearance, validAppearance } from './character-creation/appearance'
 import { CreationArt } from './character-creation/art'
 import { HeroPreview } from './character-creation/HeroPreview'
 import { ChoiceLabel, EquipmentPicker } from './character-creation/IllustratedChoices'
@@ -91,8 +95,8 @@ const ABILITY_HINTS: Record<(typeof abilityIds)[number], string> = {
 
 /* Отдельного шага «Подраса» нет: подраса выбирается на шаге расы (UI-5).
    Черновик, закрытый на прежнем шаге `subrace`, открывается на `race`. */
-type CreationStepId = 'class' | 'race' | 'background' | 'abilities' | 'proficiencies' | 'equipment' | 'magic' | 'identity'
-const CREATION_STEP_IDS: readonly CreationStepId[] = ['class', 'race', 'background', 'abilities', 'proficiencies', 'equipment', 'magic', 'identity']
+type CreationStepId = 'class' | 'race' | 'appearance' | 'background' | 'abilities' | 'proficiencies' | 'equipment' | 'magic' | 'identity'
+const CREATION_STEP_IDS: readonly CreationStepId[] = ['class', 'race', 'appearance', 'background', 'abilities', 'proficiencies', 'equipment', 'magic', 'identity']
 type SpeciesOption = CharacterCreationCatalog['ability_policy']['species_options'][number]
 type ProficiencyTab = 'skills' | 'features' | 'tools'
 /** Откуда владение навыком — подпись в строке навыка и в панели. */
@@ -169,6 +173,7 @@ type CreationDraft = {
   preparedSpellIds: string[]
   character: string
   appearance: string
+  looks: Record<string, HeroAppearanceV1>
   backstory: string
 }
 
@@ -239,6 +244,7 @@ function initialDraft(catalog: CharacterCreationCatalog): CreationDraft {
     preparedSpellIds: [],
     character: '',
     appearance: '',
+    looks: {},
     backstory: '',
   }
 }
@@ -385,6 +391,12 @@ export function CharacterCreationWizard({
   const speciesOption = catalog.ability_policy.species_options.find((entry) => entry.id === draft.speciesOptionId)
   const raceChoices = useMemo(() => raceChoicesFor(catalog.ability_policy.species_options), [catalog])
   const selectedRaceId = String(speciesOption?.race_id ?? speciesOption?.id ?? '')
+  // Старый сервер не принимает новый формат. Его каталог оставляет прежний маршрут мастера.
+  const appearanceEnabled = catalog.appearanceVersion === 1
+  const looks = useMemo(() => appearanceEnabled ? appearanceChoices(draft.speciesOptionId) : undefined,
+    [appearanceEnabled, draft.speciesOptionId])
+  const savedLook = draft.looks[draft.speciesOptionId]
+  const look = looks && (validAppearance(savedLook, looks) ? savedLook : looks.presets[0].look)
   const selectedRaceChoice = raceChoices.find((choice) => choice.subraces.length > 0
     ? choice.raceId === selectedRaceId
     : choice.option.id === speciesOption?.id)
@@ -480,6 +492,7 @@ export function CharacterCreationWizard({
     const base = [
       { id: 'class' as const, title: 'Класс', description: 'Двенадцать классов на выбор' },
       { id: 'race' as const, title: 'Раса', description: 'Основной вид героя' },
+      ...(appearanceEnabled ? [{ id: 'appearance' as const, title: 'Внешность', description: 'Облик и рост' }] : []),
       { id: 'background' as const, title: 'Предыстория', description: 'Опыт до приключения' },
       { id: 'abilities' as const, title: 'Характеристики', description: draft.abilityMethod === 'rolled' ? `Броски 4к6 · ${abilityRollCount}/6` : draft.abilityMethod === 'point_buy' ? 'Покупка за 27 очков' : 'Стандартный массив' },
       { id: 'proficiencies' as const, title: 'Владения', description: 'Навыки и расовые выборы' },
@@ -488,9 +501,9 @@ export function CharacterCreationWizard({
       { id: 'identity' as const, title: 'Итог', description: 'Имя и проверка' },
     ]
     return base
-  }, [abilityRollCount, draft.abilityMethod])
+  }, [abilityRollCount, draft.abilityMethod, appearanceEnabled])
   const steps = useMemo(() => magicAvailable ? allSteps : allSteps.filter((entry) => entry.id !== 'magic'), [allSteps, magicAvailable])
-  const currentStep = step
+  const currentStep = step === 'appearance' && !look ? 'race' : step
   useEffect(() => {
     const main = mainRef.current
     main?.scrollTo({ top: 0 })
@@ -501,7 +514,9 @@ export function CharacterCreationWizard({
   useEffect(() => { setProfTab('skills') }, [currentStep])
   const currentStepIndex = Math.max(0, steps.findIndex((entry) => entry.id === currentStep))
   // Дальний шаг «магия» у класса без магии — значит, пройдено и снаряжение.
-  const furthestStepIndex = Math.max(0, steps.findIndex((entry) => entry.id === (furthestStep === 'magic' && !magicAvailable ? 'identity' : furthestStep)))
+  const furthestAvailable = furthestStep === 'appearance' && !look ? 'race' : furthestStep
+  const furthestStepIndex = Math.max(0, steps.findIndex((entry) => entry.id === (furthestAvailable === 'magic' && !magicAvailable ? 'identity' : furthestAvailable)))
+  useEffect(() => { if (step === 'appearance' && !look) setStep('race') }, [step, look])
   useEffect(() => { if (step === 'magic' && !magicAvailable) setStep('identity') }, [step, magicAvailable])
 
   const patch = <K extends keyof CreationDraft>(key: K, value: CreationDraft[K]) => {
@@ -815,6 +830,8 @@ export function CharacterCreationWizard({
     // Авторский вид требует ручного названия — случайному герою он не подходит.
     const species = pick(catalog.ability_policy.species_options.filter((option) => option.id !== 'custom'))
       ?? catalog.ability_policy.species_options[0]
+    const rolledChoices = appearanceEnabled && species && appearanceChoices(species.id)
+    const rolledLook = rolledChoices && randomAppearance(rolledChoices)
     const rolledSpeciesProfile = catalog.ability_policy.origin_bonus_profiles.find((profile) => profile.id === species?.bonus_profile_id)
     const rolledSpeciesAbilities = pickMany(
       abilityIds.filter((ability) => !(rolledSpeciesProfile?.excluded_choices ?? []).includes(ability)),
@@ -904,6 +921,7 @@ export function CharacterCreationWizard({
       ),
       backgroundReplacementTools: (catalog.phb?.tools ?? []).filter((tool) => !rolledToolSet.has(tool.id)).slice(0, rolledTools.length - rolledToolSet.size).map((tool) => tool.id),
       speciesOptionId: species?.id ?? current.speciesOptionId,
+      ...(species && rolledLook ? { looks: { ...current.looks, [species.id]: rolledLook } } : {}),
       speciesBonusAbilities: rolledSpeciesAbilities,
       speciesChoices: rolledSpeciesChoices,
       backgroundReplacementSkills: catalog.ruleset_id === 'dnd_5e_2014'
@@ -1193,6 +1211,7 @@ export function CharacterCreationWizard({
         },
       } : {}),
         traits: draft.appearance.trim(),
+        ...(look ? { appearanceV1: look } : {}),
         alignment: draft.alignment, ideals: draft.ideals, bonds: draft.bonds, flaws: draft.flaws,
         backstory: draft.backstory.trim(),
         notes: '',
@@ -1816,6 +1835,7 @@ export function CharacterCreationWizard({
   const stepSummary = (id: CreationStepId, reached: boolean): string => {
     if (id === 'class') return classOption?.label ?? 'не выбран'
     if (id === 'race') return selectedSpecies || 'не выбрана'
+    if (id === 'appearance' && reached && look) return `${look.heightCm} см`
     if (id === 'background') return selectedBackground?.name ?? 'не выбрана'
     if (id === 'abilities') return reached && abilityIds.every((ability) => draft.abilities[ability])
       ? abilityIds.filter((ability) => classKeyAbilities.includes(ability) || ability === 'con').slice(0, 3).map((ability) => `${abilityShortLabels[ability]} ${finalAbilities[ability]}`).join(' · ')
@@ -1825,6 +1845,14 @@ export function CharacterCreationWizard({
     return steps.find((entry) => entry.id === id)?.description ?? ''
   }
 
+  const preview = {
+    classId: draft.classId, speciesId: draft.speciesOptionId, raceId: selectedRaceId, name: draft.character,
+    equipmentIds: draft.equipmentMode === 'wealth' ? draft.purchases.map((item) => item.id) : [
+      ...starterGroups.flatMap((group) => group.options.filter((option) => draft.starterEquipmentChoices[group.id]?.includes(option.id))
+        .flatMap((option) => option.items?.length ? option.items.map((item) => item.catalog_id ?? option.id) : [option.id])),
+      ...(starterProfile?.fixed_items ?? []).flatMap((item) => item.catalog_id ? [item.catalog_id] : []),
+    ],
+  }
   return (
     <div className="character-creation-backdrop">
       <section className="hero-wizard" role="dialog" aria-modal="true" aria-labelledby="character-creation-title">
@@ -1952,6 +1980,9 @@ export function CharacterCreationWizard({
               </div>
             </section>}
           </>}
+          {currentStep === 'appearance' && looks && look && <AppearanceEditor
+            choices={looks} value={look} preview={preview} speciesName={selectedSpecies}
+            onChange={(nextLook) => patch('looks', { ...draft.looks, [draft.speciesOptionId]: nextLook })} />}
           {currentStep === 'background' && <>
             <div className="hw-main-head">
               <h3>Кем герой был раньше?</h3>
@@ -2365,7 +2396,8 @@ export function CharacterCreationWizard({
                   : advancesRandomly
                     ? `${classOption?.label ?? ''} · ${startLevel}-й уровень · случайное развитие`
                     : `${classOption?.label ?? ''} 1 уровня${draft.subclass ? ` (${draft.subclass})` : ''}`,
-                selectedSpecies, selectedBackground?.name].filter(Boolean).join(' · ')}</span>
+                selectedSpecies, look && `${look.heightCm} см`, selectedBackground?.name].filter(Boolean).join(' · ')}</span>
+                {look && <button type="button" className="hw-btn small look-edit" onClick={() => setStep('appearance')}>Изменить внешность</button>}
               </header>
               {!selectedPilotBuild && <dl className="creation-review-vitals">
                 {levelOnePreview.hitPoints != null && <div><dt>Хиты</dt><dd>{levelOnePreview.hitPoints}</dd><small>к{classOption?.hit_die} + Тел{hitPointBonus ? ` + ${hitPointBonus}` : ''}</small></div>}
@@ -2388,17 +2420,12 @@ export function CharacterCreationWizard({
             </section>
           </div>}
         </main>
-        <aside className="hw-aside" aria-label="Подробности шага">
+        {currentStep !== 'appearance' && <aside className="hw-aside" aria-label="Подробности шага">
           {(currentStep === 'abilities' || currentStep === 'identity' || currentStep === 'equipment') && <div className="hw-model">
-            <HeroPreview classId={draft.classId} speciesId={draft.speciesOptionId} raceId={selectedRaceId} name={draft.character}
-              equipmentIds={draft.equipmentMode === 'wealth' ? draft.purchases.map((item) => item.id) : [
-                ...starterGroups.flatMap((group) => group.options.filter((option) => draft.starterEquipmentChoices[group.id]?.includes(option.id))
-                  .flatMap((option) => option.items?.length ? option.items.map((item) => item.catalog_id ?? option.id) : [option.id])),
-                ...(starterProfile?.fixed_items ?? []).flatMap((item) => item.catalog_id ? [item.catalog_id] : []),
-              ]} />
+            <HeroPreview {...preview} customization={look} />
           </div>}
           {renderAside()}
-        </aside>
+        </aside>}
         </div>
         <footer className="hw-footer">
           <div className={`hw-footer-note${error ? ' error' : ''}`} role={error ? 'alert' : undefined}>
@@ -2413,14 +2440,14 @@ export function CharacterCreationWizard({
           <div className="hw-footer-actions">
             {/* Готовый герой одним нажатием: заполняет все шаги валидными
                 значениями, дальше их можно править вручную. */}
-            <button
+            {currentStep !== 'appearance' && <button
               className="hw-btn dashed"
               disabled={busy}
               title="Заполнить все шаги случайным, но корректным героем"
               type="button"
               onClick={rollRandomHero}
               aria-label="Случайный герой"
-            >Случайный<span className="hw-btn-detail"> герой</span></button>
+            >Случайный<span className="hw-btn-detail"> герой</span></button>}
             <button type="button" className="hw-btn" disabled={currentStepIndex === 0 || busy} onClick={() => { setError(''); if (previousProfTab) return setProfTab(previousProfTab.id); setStep((current) => steps[Math.max(0, steps.findIndex((entry) => entry.id === current) - 1)]?.id ?? current) }}>Назад</button>
             {nextProfTab
               ? <button type="button" className="hw-btn primary" aria-label={`Дальше: ${nextProfTab.label}`} onClick={() => { setError(''); setProfTab(nextProfTab.id) }}>Дальше<span className="hw-btn-detail">: {nextProfTab.label.toLocaleLowerCase('ru')}</span></button>
