@@ -23,8 +23,18 @@ const TYPES: [&str; 3] = ["vote", "roll", "choice"];
 /// Версия политики решений отряда (`PARTY_DECISION_POLICY_VERSION`).
 pub const PARTY_DECISION_POLICY_VERSION: &str = "skazanie:party-decision-policy:v1";
 
-/// Версия для новых переходов. Голосующие и кворум фиксируются при открытии.
+/// Версия для переходов, заданий и сюжетных решений. Состав и кворум
+/// фиксируются при открытии.
 pub const ROSTER_DECISION_POLICY_VERSION: &str = "skazanie:party-decision-policy:v2";
+
+/// Необратимый шаг подтверждает каждый участник, включая отсутствующих.
+pub const UNANIMOUS_DECISION_POLICY_VERSION: &str = "skazanie:party-decision-policy:v3";
+
+pub fn unanimous_decision_policy(value: Option<&Value>) -> Value {
+    let mut policy = normalize_party_decision_policy(value);
+    policy["policyVersion"] = json!(UNANIMOUS_DECISION_POLICY_VERSION);
+    normalize_party_decision_policy(Some(&policy))
+}
 
 pub fn roster_decision_policy(value: Option<&Value>) -> Value {
     let mut policy = normalize_party_decision_policy(value);
@@ -33,7 +43,7 @@ pub fn roster_decision_policy(value: Option<&Value>) -> Value {
 }
 
 pub fn uses_roster_quorum(interaction: &Value) -> bool {
-    interaction["policy"]["policyVersion"] == ROSTER_DECISION_POLICY_VERSION
+    matches!(interaction["policy"]["policyVersion"].as_str(), Some(ROSTER_DECISION_POLICY_VERSION | UNANIMOUS_DECISION_POLICY_VERSION))
 }
 
 /// Политика по умолчанию (`DEFAULT_PARTY_DECISION_POLICY`).
@@ -152,15 +162,20 @@ pub fn normalize_party_decision_policy(value: Option<&Value>) -> Value {
     };
     let raw_ttl = coalesce(get(source, "decisionTtlMs"), coalesce(get(source, "decision_ttl_ms"), get(source, "ttlMs")));
     let hero = is_str(get(source, "voterScope"), "hero") || is_str(get(source, "voter_scope"), "hero");
-    let roster = is_str(get(source, "policyVersion"), ROSTER_DECISION_POLICY_VERSION);
+    let (version, name, quorum, expiry) = match get(source, "policyVersion").and_then(Value::as_str) {
+        Some(UNANIMOUS_DECISION_POLICY_VERSION) => (3, UNANIMOUS_DECISION_POLICY_VERSION, "unanimous_roster", "cancel_without_unanimity"),
+        Some(ROSTER_DECISION_POLICY_VERSION) => (2, ROSTER_DECISION_POLICY_VERSION, "majority_of_roster", "cancel_without_majority"),
+        _ => (1, PARTY_DECISION_POLICY_VERSION, "majority_of_active_voters", "plurality_first_option"),
+    };
+    let roster = version >= 2;
     json!({
-        "schemaVersion": if roster { 2 } else { 1 },
-        "policyVersion": if roster { ROSTER_DECISION_POLICY_VERSION } else { PARTY_DECISION_POLICY_VERSION },
+        "schemaVersion": version,
+        "policyVersion": name,
         "voterScope": if hero && !roster { "hero" } else { "account" },
         "decisionTtlMs": safe_number(raw_ttl, DEFAULT_TTL_MS).clamp(1_000, 30 * 60 * 1_000),
-        "quorumMode": if roster { "majority_of_roster" } else { "majority_of_active_voters" },
+        "quorumMode": quorum,
         "disconnectAction": if roster { "retain" } else { "abstain" },
-        "expiryResolution": if roster { "cancel_without_majority" } else { "plurality_first_option" },
+        "expiryResolution": expiry,
         "visibility": "party",
     })
 }
@@ -255,7 +270,7 @@ pub fn normalize_party_decision(value: &Value, policy: Option<&Value>) -> Decide
     };
     let kind_value = Value::String(kind.clone());
     let recorded_policy = field("policy");
-    let policy = recorded_policy.filter(|value| value["policyVersion"] == ROSTER_DECISION_POLICY_VERSION).or(policy);
+    let policy = recorded_policy.filter(|_| uses_roster_quorum(value)).or(policy);
     let decision_policy = normalize_party_decision_policy(coalesce(policy, recorded_policy));
     let voter_scope = s(decision_policy.get("voterScope"));
     let mut options: Vec<(String, String)> = Vec::new();
@@ -323,9 +338,10 @@ pub fn normalize_party_decision(value: &Value, policy: Option<&Value>) -> Decide
         json!(0)
     };
     let treaty = field("scenarioTreaty").filter(|reference| get(Some(reference), "schemaVersion").and_then(Value::as_i64) == Some(1));
-    let roster = decision_policy["policyVersion"] == ROSTER_DECISION_POLICY_VERSION;
+    let unanimous = decision_policy["policyVersion"] == UNANIMOUS_DECISION_POLICY_VERSION;
+    let roster = unanimous || decision_policy["policyVersion"] == ROSTER_DECISION_POLICY_VERSION;
     let counted = if treaty.is_some() || roster || active_voter_ids.is_empty() { eligible_voter_ids.len() } else { active_voter_ids.len() };
-    let calculated_required = required_votes_for(Some(&kind_value), counted);
+    let calculated_required = if unanimous { counted as i64 } else { required_votes_for(Some(&kind_value), counted) };
     let raw_required = safe_number(coalesce(field("requiredVotes"), field("required_votes")), calculated_required);
     let required_votes = if treaty.is_some() || roster { calculated_required } else { raw_required.min(counted as i64).max(0) };
     let destination = text(coalesce(field("destinationLocationId"), field("destination_location_id")), 120, "");
@@ -372,6 +388,13 @@ pub fn normalize_party_decision(value: &Value, policy: Option<&Value>) -> Decide
     if let Some(reference) = scenario_line_reference(field("scenarioLine"))? {
         result.insert("scenarioLine".into(), reference);
     }
+    if let Some(reference) = field("scenarioHostility").filter(|marker| marker["schemaVersion"] == 1) {
+        result.insert("scenarioHostility".into(), json!({
+            "schemaVersion": 1,
+            "actorId": id(reference.get("actorId"), "Инициатор")?,
+            "npcId": id(reference.get("npcId"), "Персонаж")?,
+        }));
+    }
     result.insert("resolutionPrompt".into(), Value::String(text(field("resolutionPrompt"), 360, "")));
     result.insert("createdAt".into(), json!(created_at));
     result.insert("expiresAt".into(), expires_at);
@@ -381,8 +404,52 @@ pub fn normalize_party_decision(value: &Value, policy: Option<&Value>) -> Decide
     Ok(Value::Object(result))
 }
 
+/// Для новой политики при исполнении повторно проверяем голоса по аккаунтам.
+pub fn unanimously_approved(interaction: &Value, option: &str) -> bool {
+    if interaction["policy"]["policyVersion"] != UNANIMOUS_DECISION_POLICY_VERSION
+        || interaction["status"] != "resolved" || interaction["resolvedOptionId"] != option || interaction["resolutionReason"] != "quorum" {
+        return false;
+    }
+    let context = participant_context(interaction, &[]);
+    let votes = clean_votes(interaction, &context, false);
+    !context.eligible_voters.is_empty() && context.required == context.eligible_voters.len() as i64
+        && context.eligible_voters.iter().all(|voter| votes.iter().any(|(hero, vote)| vote == option && context.voter_for(hero) == *voter))
+}
+
+pub fn scenario_hostility_approved(interaction: &Value) -> bool {
+    interaction["scenarioHostility"]["schemaVersion"] == 1 && unanimously_approved(interaction, "accept")
+}
+
+/// Открытие вражды само по себе не наносит урон и не расходует действие.
+pub fn scenario_hostility_opened_event(state: &Value, command: &Value, context: &Value, npc_id: &str) -> Result<Value, PartyDecisionError> {
+    if js::truthy(state.get("agentInteraction")) {
+        return Err(PartyDecisionError::new("Сначала завершите текущее решение отряда", "PARTY_DECISION_CONFLICT"));
+    }
+    let actor = assert_hero_in_party(state, command.get("actor_id"))?;
+    let digest = sk_core::hash::sha256_hex(js::s(command.get("command_id")).as_bytes());
+    let mut snapshot = context.get("scenarioHostilityVoters").cloned().filter(Value::is_object)
+        .unwrap_or_else(|| json!({ "eligibleHeroIds": party_ids(state) }));
+    if !ids(snapshot.get("eligibleHeroIds")).contains(&actor) {
+        return Err(PartyDecisionError::new("Инициатор не входит в состав голосующих", "ACTOR_FORBIDDEN"));
+    }
+    snapshot["policy"] = unanimous_decision_policy(state.get("partyDecisionPolicy"));
+    let interaction = json!({
+        "id": format!("scenario-hostility-{}", &digest[..24]),
+        "type": "vote",
+        "createdAt": context["scenarioTreatyNow"],
+        "title": "Начать вражду?",
+        "description": "Нападение втянет в конфликт весь отряд. Нужно согласие каждого игрока.",
+        "options": [{ "id": "decline", "label": "Не нападать" }, { "id": "accept", "label": "Подтвердить нападение" }],
+        "scenarioHostility": { "schemaVersion": 1, "actorId": actor, "npcId": npc_id },
+    });
+    party_decision_opened_event(&interaction, command.get("actor_id"), &snapshot)
+}
+
 /// Договор вступает в силу только после явно поданных голосов за условия.
 pub fn scenario_treaty_decision_approved(interaction: &Value) -> bool {
+    if interaction["policy"]["policyVersion"] == UNANIMOUS_DECISION_POLICY_VERSION {
+        return unanimously_approved(interaction, "accept");
+    }
     let required = interaction.get("requiredVotes").and_then(Value::as_u64).unwrap_or(0) as usize;
     is_str(interaction.get("resolvedOptionId"), "accept") && is_str(interaction.get("resolutionReason"), "quorum")
         && required > 0
@@ -660,11 +727,22 @@ fn party_decision_event(event_type: &str, actor_id: Option<&str>, context: &Part
     ])
 }
 
+fn quest_marker(interaction: &Value) -> Option<&Value> {
+    interaction.get("questAbandonment").or_else(|| interaction.get("questAcceptance"))
+}
+
 fn cancel_without_quorum(interaction: &Value, context: &Participants) -> Value {
-    party_decision_event("PartyDecisionConsumed", None, context, vec![
+    let mut payload = vec![
         ("interaction_id", interaction["id"].clone()),
         ("reason", json!("quorum_not_reached")),
-    ])
+    ];
+    if let Some(quest) = quest_marker(interaction) {
+        payload.push(("quest_id", quest["questId"].clone()));
+    }
+    if let Some(marker) = interaction.get("scenarioHostility") {
+        payload.push(("npc_id", marker["npcId"].clone()));
+    }
+    party_decision_event("PartyDecisionConsumed", None, context, payload)
 }
 
 fn votes_value(votes: &Map<String, Value>) -> Value {
@@ -954,8 +1032,8 @@ pub fn party_decision_active_voter_ids(interaction: &Value, connected_hero_ids: 
 /// activeVoterIds, abstainedVoterIds }`.
 pub fn party_decision_presence_events(state: &Value, input: &Value) -> Decided<Value> {
     let interaction = validate_party_vote_state(state, get(get(Some(state), "agentInteraction"), "id"), None)?;
-    // Разрыв соединения не отзывает голос и не меняет фиксированный кворум.
-    if interaction.get("scenarioTreaty").is_some() || uses_roster_quorum(&interaction) {
+    // Включая уже открытые решения по заданиям из сохранений v1.
+    if interaction.get("scenarioTreaty").is_some() || uses_roster_quorum(&interaction) || quest_marker(&interaction).is_some() {
         return Ok(json!({ "events": [], "activeVoterIds": interaction["activeVoterIds"], "abstainedVoterIds": interaction["abstainedVoterIds"] }));
     }
     let context = participant_context(&interaction, &[]);
@@ -1025,6 +1103,11 @@ pub fn party_decision_expiry_events(state: &Value, now: Option<f64>) -> Decided<
     let roster = uses_roster_quorum(&interaction);
     let winner = if interaction.get("scenarioTreaty").is_some() {
         "decline".to_string()
+    } else if !roster && quest_marker(&interaction).is_some() {
+        // Старый редьюсер завершает v1 только с известным вариантом.
+        // Без большинства сохраняем текущее состояние задания.
+        let unchanged = if interaction.get("questAcceptance").is_some() { "later" } else { "keep" };
+        winner_for(&interaction, &context, &votes, true).unwrap_or_else(|| unchanged.to_string())
     } else if roster && context.required == 0 {
         String::new()
     } else {

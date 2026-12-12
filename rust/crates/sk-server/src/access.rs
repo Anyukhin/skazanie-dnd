@@ -244,42 +244,44 @@ pub(crate) fn claimed_party_heroes(memberships: &[Value], party: &[String]) -> V
     party.iter().filter(|id| owned.contains(id.as_str())).cloned().collect()
 }
 
+/// Необратимые решения с кнопки и из свободной заявки используют один состав.
+/// В старых кампаниях без членств право на героя задаёт профиль игрока.
+pub(crate) fn unanimous_voter_snapshot_with(memberships: &[Value], campaign_id: &str, state: &Value) -> Value {
+    let party = party_hero_ids(state);
+    let eligible = if memberships.is_empty() { party } else { claimed_party_heroes(memberships, &party) };
+    let policy = sk_memory::party_decision::unanimous_decision_policy(state.get("partyDecisionPolicy"));
+    let mut snapshot = party_voter_snapshot_with(memberships, campaign_id, &serde_json::json!({ "partyDecisionPolicy": policy }), &eligible);
+    snapshot["eligibleHeroIds"] = js::strings_value(eligible);
+    snapshot["policy"] = policy;
+    snapshot
+}
+
+pub async fn unanimous_voter_snapshot(app: &crate::state::AppState, campaign_id: &str, state: &Value) -> Result<Value, Failure> {
+    let accounts = app.accounts.clone();
+    let code = campaign_id.to_string();
+    let memberships = crate::core::blocking(move || accounts.list_campaign_memberships(&code)).await??;
+    Ok(unanimous_voter_snapshot_with(&memberships, campaign_id, state))
+}
+
 /// Для договора берём назначенных героям игроков, включая отключённых.
-pub async fn scenario_treaty_voter_snapshot(app: &crate::state::AppState, campaign_id: &str, state: &Value, actor_id: &str) -> Result<Value, Failure> {
+pub async fn scenario_treaty_voter_snapshot(app: &crate::state::AppState, campaign_id: &str, state: &Value, _actor_id: &str) -> Result<Value, Failure> {
     use sk_scenario::campaign_scenario::{scenario_location_id, scenario_treaty_rules};
     let Some(rules) = scenario_treaty_rules(state) else { return Ok(Value::Null) };
     if rules["boss_location_id"] != scenario_location_id(state) {
         return Ok(Value::Null);
     }
-    assigned_voter_snapshot(app, campaign_id, state, actor_id).await
+    unanimous_voter_snapshot(app, campaign_id, state).await
 }
 
 /// Голосующие о сломе барьера Древа (решение владельца Р17): те же
 /// назначенные героям игроки, что у договора, — только у Сердца леса, пока
 /// линия Ломара есть в кампании.
-pub async fn scenario_line_voter_snapshot(app: &crate::state::AppState, campaign_id: &str, state: &Value, actor_id: &str) -> Result<Value, Failure> {
+pub async fn scenario_line_voter_snapshot(app: &crate::state::AppState, campaign_id: &str, state: &Value, _actor_id: &str) -> Result<Value, Failure> {
     let Some(line) = sk_scenario::scenario_lines::lomar_line(state) else { return Ok(Value::Null) };
     if line["barrier"]["location_id"] != sk_scenario::campaign_scenario::scenario_location_id(state) {
         return Ok(Value::Null);
     }
-    assigned_voter_snapshot(app, campaign_id, state, actor_id).await
-}
-
-/// Герои отряда с назначенным аккаунтом (и сам актёр) и их голосующие.
-async fn assigned_voter_snapshot(app: &crate::state::AppState, campaign_id: &str, state: &Value, actor_id: &str) -> Result<Value, Failure> {
-    let accounts = app.accounts.clone();
-    let code = campaign_id.to_string();
-    let actor = actor_id.to_string();
-    let heroes = party_hero_ids(state);
-    let policy = serde_json::json!({ "partyDecisionPolicy": state["partyDecisionPolicy"] });
-    crate::core::blocking(move || {
-        let memberships = accounts.list_campaign_memberships(&code)?;
-        let owned: IndexSet<&str> = memberships.iter().flat_map(|member| array(member.get("heroIds"))).filter_map(Value::as_str).collect();
-        let eligible: Vec<String> = heroes.into_iter().filter(|id| id == &actor || owned.contains(id.as_str())).collect();
-        let mut snapshot = party_voter_snapshot_with(&memberships, &code, &policy, &eligible);
-        snapshot["eligibleHeroIds"] = serde_json::json!(eligible);
-        Ok(snapshot)
-    }).await.map_err(|error| Failure::new(error.to_string(), None))?
+    unanimous_voter_snapshot(app, campaign_id, state).await
 }
 
 /// `campaignVoterCount(campaignId, state)` (2533–2535).
