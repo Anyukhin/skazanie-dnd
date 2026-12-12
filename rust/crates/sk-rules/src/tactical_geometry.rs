@@ -319,9 +319,14 @@ pub fn cells_visible_from(map: &TacticalMap, origin: Point, radius: f64, opened_
             let Some(cell) = tmap::cell_at(map, next.x, next.y) else { continue };
             let edge = tmap::edge_between(map, current.x, current.y, next.x, next.y).ok().flatten();
             // Дверь, которую открывают прямо сейчас, ещё числится закрытой.
-            let just_opened = !opened.is_empty() && edge.and_then(|edge| edge.door_id.as_deref()).unwrap_or("") == opened;
-            if edge.is_some_and(|edge| edge.blocks_sight) && !just_opened {
-                continue;
+            if let Some(edge) = edge {
+                let door = edge.kind == EdgeKind::Door;
+                let just_opened = door && !opened.is_empty() && edge.door_id.as_deref() == Some(opened);
+                // У авторской двери кромка бывает прозрачной при любом
+                // состоянии. Как и для линии обзора, учитываем само полотно.
+                if !just_opened && (edge.blocks_sight || door && tmap::door_blocks_step(map, current.x, current.y, next.x, next.y).ok().flatten().is_some()) {
+                    continue;
+                }
             }
             seen.insert((next.x, next.y), distance + 1.0);
             found.push(next);

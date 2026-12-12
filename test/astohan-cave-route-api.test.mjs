@@ -27,6 +27,16 @@ async function advance(state, destinationLocationId) {
 
 const location = (state, id) => state.worldMap.locations.find((row) => row.id === id)
 const road = (state, id) => state.worldMap.routes.find((row) => row.id === 'astohan-route-' + id)
+const room = async (client, code = CODE) => expectStatus(await client.get('/api/rooms/' + code)).state
+
+function actions(client, code) {
+  const send = (key, command) => sendCommand(client, code, key, { actor_id: 'lada', ...command })
+  return {
+    move: async (x, y) => expectStatus(await send('move-' + x + '-' + y, { command_type: 'MoveActor', to: { x, y } })),
+    door: async (id, intent = 'open') => expectStatus(await send('door-' + id, { command_type: 'OperateDoor', door_id: id, intent })),
+    readLetter: (key) => send(key, { command_type: 'OperateSceneObject', prop_id: LETTER, intent: 'inspect', approach: 'hand' }),
+  }
+}
 
 test('Асстохан открывает пещеру всей группе по улике, а письмо можно прочитать только за дверью', { timeout: runnerTimeout(240_000) }, async (t) => {
   let state = await createCampaignState({ code: CODE, worldTemplateId: 'astohan-plains', campaignMode: 'adventure', rulesetId: 'dnd_5e_2014', players })
@@ -36,10 +46,7 @@ test('Асстохан открывает пещеру всей группе п�
   await createCampaign(admin, { code: CODE, state: { ...state, locationMaps: undefined, messages: [], battleLog: [] } })
   const { client: lada } = await addPlayer(server, admin, CODE, { heroIds: ['lada'], email: 'lada-cave@example.test' })
   const { client: gleb } = await addPlayer(server, admin, CODE, { heroIds: ['gleb'], email: 'gleb-cave@example.test' })
-  const room = async (client) => expectStatus(await client.get('/api/rooms/' + CODE)).state
-  const send = (key, command) => sendCommand(lada, CODE, key, { actor_id: 'lada', ...command })
-  const move = async (x, y) => expectStatus(await send('move-' + x + '-' + y, { command_type: 'MoveActor', to: { x, y } }))
-  const door = async (id, intent = 'open') => expectStatus(await send('door-' + id, { command_type: 'OperateDoor', door_id: id, intent }))
+  const { move, door } = actions(lada, CODE)
 
   // Двор → амбар → жерновой зал. Секретная каморка мельника остаётся запертой.
   await move(21, 21)
@@ -72,19 +79,37 @@ test('Асстохан открывает пещеру всей группе п�
   await server.restart()
   assert.ok(location(await room(gleb), CAVE)?.known)
 
-  const { sceneArgs } = await planScene({ state: journal.state, decision: 'В Пещеру Чёрного Эха', destinationLocationId: CAVE })
-  expectStatus(await sendCommand(admin, CODE, 'travel-cave', { command_type: 'AdvanceScene', scene_args: sceneArgs }))
+  expectStatus(await lada.post('/api/narrate', {
+    campaign_id: CODE, actor_id: 'lada', idempotency_key: 'travel-cave',
+    action: '[ГЛОБАЛЬНАЯ КАРТА] [destination_location_id=' + CAVE + '] Идём в Пещеру Чёрного Эха.',
+  }))
+  const decision = (await room(lada)).agentInteraction
+  assert.equal(decision?.destinationLocationId, CAVE)
+  for (const [client, actor] of [[lada, 'lada'], [gleb, 'gleb']]) {
+    expectStatus(await client.post('/api/campaigns/' + CODE + '/party-decisions/' + decision.id + '/votes', {
+      actor_id: actor, option_id: decision.options[0].id, idempotency_key: 'vote-' + actor,
+    }))
+  }
   assert.equal((await room(lada)).scene.location_id, CAVE)
-  const readLetter = (key) => send(key, { command_type: 'OperateSceneObject', prop_id: LETTER, intent: 'inspect', approach: 'hand' })
-  await move(16, 9)
-  const atDoor = await room(lada)
+  assert.equal((await room(gleb)).scene.location_id, CAVE)
+
+  // На прибытие Режиссёр может добавить бой. Геометрию проверяем отдельно
+  // на результате самого AdvanceScene из того же журнала с открытым путём.
+  const cache = CODE + '-CACHE'
+  const cave = await advance(journal.state, CAVE)
+  await createCampaign(admin, { code: cache, state: { ...cave, sessionCode: cache, locationMaps: undefined, messages: [], battleLog: [] } })
+  const { client: explorer } = await addPlayer(server, admin, cache, { heroIds: ['lada'], email: 'explorer-cave@example.test' })
+  const inside = actions(explorer, cache)
+  await inside.move(16, 9)
+  const atDoor = await room(explorer, cache)
+  assert.equal(atDoor.scene.map.doors.find((d) => d.id === CAVE + ':door-1')?.state, 'locked')
   assert.ok(!atDoor.scene.map.props.some((p) => p.id === LETTER))
-  assert.equal((await readLetter('before-unlocking')).status, 400)
-  await door(CAVE + ':door-1', 'force')
-  await move(13, 10)
-  const letter = expectStatus(await readLetter('read-letter'))
+  assert.equal((await inside.readLetter('before-unlocking')).status, 400)
+  await inside.door(CAVE + ':door-1', 'force')
+  await inside.move(13, 10)
+  const letter = expectStatus(await inside.readLetter('read-letter'))
   assert.ok(letter.mechanics.some((e) => e.event_type === 'WorldFactRecorded' && e.payload.fact.supersedes_fact_id?.endsWith(':smugglers-letter')))
-  assert.equal(expectStatus(await readLetter('read-letter')).idempotent_replay, true)
-  const replay = await readJournal(server, CODE, { useSnapshots: false })
+  assert.equal(expectStatus(await inside.readLetter('read-letter')).idempotent_replay, true)
+  const replay = await readJournal(server, cache, { useSnapshots: false })
   assert.equal(replay.state.worldMemory.facts.filter((f) => f.supersedes_fact_id?.endsWith(':smugglers-letter')).length, 1)
 })
