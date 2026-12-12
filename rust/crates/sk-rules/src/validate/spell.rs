@@ -145,7 +145,9 @@ pub fn check_cast_spell(v: &mut Validation<'_>) -> Step {
     }
     let combat_active = js::truthy(sk_core::game::combat(state).get("active"));
     let kind = js::string(field(&spell, "kind"));
-    if !combat_active && crate::resolve::opening_strike::HARMFUL_SPELL_KINDS.contains(&kind.as_str()) {
+    if !combat_active && crate::resolve::opening_strike::HARMFUL_SPELL_KINDS.contains(&kind.as_str())
+        && !crate::resolve::opening_strike::blocked_long_cast(state, &spell)
+    {
         return Err(rule("Боевое заклинание требует инициативы: сначала начните бой", "COMBAT_NOT_ACTIVE"));
     }
     let action_type = field(&spell, "actionType").and_then(Value::as_str).map(str::to_owned);

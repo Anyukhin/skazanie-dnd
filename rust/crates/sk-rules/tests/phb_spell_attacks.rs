@@ -354,6 +354,16 @@ fn cordon_spends_one_arrow_on_each_end_turn_even_when_the_enemy_saves() {
 }
 
 #[test]
+fn unavailable_long_cast_in_exploration_does_not_roll_initiative_or_report_an_active_battle() {
+    for id in ["glyph-of-warding", "contact-other-plane", "dream", "geas", "scrying"] {
+        let mut start = encounter("wizard", &[id], 11);
+        start["mechanics"]["combat"] = json!({"active":false});
+        let error = cast(&start, id, json!({}), &[]).unwrap_err();
+        assert_eq!(error.code(), Some("MECHANICS_NOT_VERIFIED"), "{id}");
+    }
+}
+
+#[test]
 fn blindness_and_beam_options_are_validated_before_rolling_and_do_not_change_2024() {
     let mut start = encounter("wizard", &["magic-missile", "acid-splash", "scorching-ray"], 5);
     start["mechanics"]["conditions"]["caster"] = json!([{"id":"blinded","duration":"rounds:2"}]);
