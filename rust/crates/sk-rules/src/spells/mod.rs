@@ -11,6 +11,7 @@ pub(crate) mod restoration;
 pub mod identification;
 pub mod illumination;
 pub mod languages;
+pub(crate) mod revival;
 pub mod ritual;
 pub mod senses;
 pub mod slots;

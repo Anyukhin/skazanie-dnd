@@ -531,3 +531,93 @@ test('Из трёх палящих лучей в защищённого, отк�
   assert.equal(state.enemies.find((e) => e.id === 'outside').hp, 36)
   assert.equal(state.mechanics.resources[ally].spell_slots_2.current, 1)
 })
+
+const diamond = (id, quantity = 1) => materializeCatalogItem('srd_5_2_1:diamond-50gp', { id, quantity })
+const kill = async (api) => {
+  const fatal = await api.send('fatal', { command_type: 'ApplyDamage', actor_id: caster, target_id: ally, damage_type: 'force', amount: 80 }, 200, api.gm)
+  assert.ok(fatal.mechanics.some((e) => e.event_type === 'HeroDied'))
+  assert.equal((await api.replay()).mechanics.death.heroes[ally].status, 'dead')
+}
+const advance = (api, key, amount) => api.send(key, { command_type: 'AdvanceTime', actor_id: caster, amount, unit: 'second' }, 200, api.gm)
+
+test('Возрождение в бою принимает шесть отдельных алмазов, сохраняет проклятие и снижает истощение на одну ступень', options, async (t) => {
+  const base = await diamond('gem')
+  const inventory = Array.from({ length: 6 }, (_, index) => ({ ...base, id: 'gem-' + index }))
+  const api = await campaign(t, 'PHB-REVIVE', ['revivify'], {
+    combat: true, inventory,
+    conditions: { [ally]: [{ id: 'exhaustion:3' }, { id: 'bestow-curse:wis', spell_id: 'bestow-curse', effect_id: 'curse:one' }] },
+  })
+  await api.send('living', cast('revivify'), 400)
+  await kill(api)
+  await api.server.restart()
+  await api.send('wrong-owner', cast('revivify'), 403, api.guest)
+  const result = await api.send('restore', cast('revivify'))
+  const paid = result.mechanics.filter((e) => e.event_type === 'ItemConsumed')
+  assert.equal(new Set(paid.map((e) => e.payload.item_id)).size, 6)
+  assert.equal((await api.send('restore', cast('revivify'))).idempotent_replay, true)
+  const state = await api.replay()
+  assert.equal(hero(state).hp, 1)
+  assert.equal(hero(state, caster).inventory.length, 0)
+  assert.ok(has(state, 'exhaustion:2'))
+  assert.ok(has(state, 'bestow-curse:wis'))
+  assert.ok(!has(state, 'dead'))
+  assert.equal(state.mechanics.resources[caster].spell_slots_3.current, 1)
+  assert.equal(state.mechanics.combat.action_economy[caster].action, false)
+})
+
+test('Возрождение за пределом 60 секунд не расходует алмазы и ячейку', options, async (t) => {
+  const api = await campaign(t, 'PHB-REVIVE-LATE', ['revivify'], { inventory: [await diamond('gems', 6)] })
+  await advance(api, 'offset', 17)
+  await kill(api)
+  await advance(api, 'late', 61)
+  await api.server.restart()
+  const rejected = await api.send('too-late', cast('revivify'), 400)
+  assert.equal(rejected.code, 'REVIVIFY_TOO_LATE')
+  const state = await api.replay()
+  assert.equal(hero(state, caster).inventory[0].quantity, 6)
+  assert.equal(state.mechanics.resources[caster].spell_slots_3.current, 2)
+  assert.ok(has(state, 'dead'))
+})
+
+test('Нетленные останки останавливают отсчёт на десять дней без потери уже истекших секунд', options, async (t) => {
+  const api = await campaign(t, 'PHB-REPOSE', ['gentle-repose', 'revivify'], { inventory: [await pouchFor('pouch'), await diamond('gems', 6)] })
+  await kill(api)
+  await advance(api, 'before', 59)
+  const tooSlow = await api.send('ritual', cast('gentle-repose', ally, { as_ritual: true }), 400)
+  assert.equal(tooSlow.code, 'GENTLE_REPOSE_TOO_LATE')
+  const stored = await api.send('pause', cast('gentle-repose'))
+  assert.ok(has(stored.authoritative_state, 'gentle-repose'))
+  assert.equal(hero(stored.authoritative_state).hp, 0)
+  assert.equal(stored.authoritative_state.mechanics.resources[caster].spell_slots_2.current, 1)
+  assert.equal((await api.send('pause', cast('gentle-repose'))).idempotent_replay, true)
+  await api.server.restart()
+  await advance(api, 'ten-days', 864000)
+  const unsealed = await api.replay()
+  assert.ok(!has(unsealed, 'gentle-repose'))
+  const tooLate = await resolveCommand({ command_type: 'AdvanceTime', actor_id: caster, command_id: 'test-time', amount: 2, unit: 'second' }, unsealed, { context: { isAdmin: true } })
+  await assert.rejects(resolveCommand({ ...cast('revivify'), command_id: 'late', server_authoritative: true }, tooLate.state,
+    { context: { isAdmin: true, serverAuthoritativeCombat: true } }), { code: 'REVIVIFY_TOO_LATE' })
+  await advance(api, 'exactly', 1)
+  await api.send('revive', cast('revivify'))
+  const state = await api.replay()
+  assert.equal(hero(state).hp, 1)
+  assert.equal(state.mechanics.death.heroes[ally].status, 'resolved')
+  assert.equal(state.mechanics.world_time.elapsed_minutes, 14401)
+})
+
+test('Пять алмазов и отсутствие фокусировки не позволяют сохранить или возродить тело', options, async (t) => {
+  const api = await campaign(t, 'PHB-REPOSE-COST', ['gentle-repose', 'revivify'], {
+    inventory: [await diamond('gems', 5)], combat: true,
+  })
+  await kill(api)
+  const pending = await api.replay()
+  const rejected = await api.send('not-enough', cast('revivify'), 400)
+  assert.equal(rejected.code, 'SPELL_MATERIAL_COMPONENT_REQUIRED')
+  const noPouch = await api.send('no-reagent', cast('gentle-repose'), 400)
+  assert.equal(noPouch.code, 'SPELL_MATERIAL_COMPONENT_REQUIRED')
+  const after = await api.replay()
+  assert.deepEqual(after.mechanics.resources[caster], pending.mechanics.resources[caster])
+  assert.equal(after.mechanics.combat.action_economy[caster].action, true)
+  assert.equal(hero(after, caster).inventory[0].quantity, 5)
+  assert.ok(has(after, 'dead'))
+})

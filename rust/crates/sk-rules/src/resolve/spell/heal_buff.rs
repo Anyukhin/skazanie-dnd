@@ -413,6 +413,21 @@ pub(super) fn buff(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
         }
         let slot_level = slot_level_of(&spell, &command);
         let extra_levels = (slot_level - level).max(0);
+        if uses_2014 && spell_id == crate::spells::revival::REPOSE {
+            // Отсчёт начинается после возможных десяти минут ритуала.
+            let started = crate::world_clock::world_time_seconds(&fold(&state, &r.events)?);
+            let seconds = crate::spells::revival::REPOSE_SECONDS;
+            r.push_ruled(
+                &[rule_ids::CONDITIONS, rule_ids::ZERO_HP], "ConditionAdded",
+                json!({
+                    "condition": spell_id, "spell_id": spell_id, "source_actor": actor_id, "effect_id": cast.effect_id,
+                    "repose_version": 1, "timing_version": 2, "duration": format!("seconds:{seconds}"),
+                    "started_at_seconds": js::num(started), "expires_at_seconds": js::num(started + seconds as f64),
+                }),
+                json!([target_id]),
+            );
+            continue;
+        }
         if is_true(field(&spell, "revivesDead")) {
             let hero = crate::core::player_actor(&state, Some(&Value::String(target_id.clone())));
             let name = nn(at(hero, "character")).or_else(|| nn(at(hero, "name"))).map(|value| js::string(Some(value))).unwrap_or_else(|| target_id.clone());
@@ -420,8 +435,14 @@ pub(super) fn buff(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
             payload.insert("hp_after".into(), json!(1));
             payload.insert("previous_name".into(), Value::String(name));
             payload.insert("method".into(), json!("revivify"));
+            if uses_2014 {
+                payload.insert("revivify_version".into(), json!(1));
+            }
             put(&mut payload, "spell_id", field(&spell, "id"));
             r.push_ruled(&[rule_ids::ZERO_HP, rule_ids::HEALING], "HeroResurrected", Value::Object(payload), json!([target_id]));
+            if uses_2014 {
+                r.events.extend(crate::conditions::exhaustion_step_down_events(&state, &command, &target_id, field(&spell, "id")));
+            }
             continue;
         }
         if is_true(field(&spell, "stabilizesDying")) {

@@ -481,6 +481,7 @@ fn check_creature_targets(v: &mut Validation<'_>, spell: &Value, from: Point, ma
     let anchor = (field(spell, "targetSeparationAnchor").and_then(Value::as_str) == Some("primary") && separation > 0).then(|| requested.first().cloned()).flatten();
     let kind = field(spell, "kind").and_then(Value::as_str);
     let kind_heals = matches!(kind, Some("healing" | "buff"));
+    let preserving = sk_core::game::uses_2014(state) && field(spell, "id").and_then(Value::as_str) == Some(crate::spells::revival::REPOSE);
     let revives = js::is_true(field(spell, "revivesDead"));
     let actor_enemy = sk_core::game::is_enemy_actor(state, &actor_id);
     let combat_active = js::truthy(sk_core::game::combat(state).get("active"));
@@ -493,10 +494,14 @@ fn check_creature_targets(v: &mut Validation<'_>, spell: &Value, from: Point, ma
             _ => state.clone(),
         };
         let dying = target.is_some() && crate::targets::is_dying_hero(state, id) && kind_heals;
-        if revives {
+        if preserving {
+            if let Some(result) = crate::spells::revival::check_time(state, id, true, crate::spells::ritual::requested(&command)) {
+                result?;
+            }
+        } else if revives {
             crate::death::assert_revivable_hero(state, id, spell)?;
         }
-        let Some(target) = target.filter(|target| living(Some(target)) || dying || revives) else {
+        let Some(target) = target.filter(|target| living(Some(target)) || dying || revives || preserving) else {
             return Err(rule("Нужна допустимая цель заклинания", "INVALID_SPELL_TARGET"));
         };
         let target_id = sk_core::game::actor_id(&target);

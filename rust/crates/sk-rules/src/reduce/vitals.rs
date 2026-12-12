@@ -448,9 +448,10 @@ pub fn hero_died(state: &mut Value, event: &Event) {
     record.insert("replacement_name".into(), Value::Null);
     death_heroes_mut(state).insert(target.clone(), Value::Object(record));
     let rules = Value::Array(event.source_rule_ids.iter().map(|id| Value::String(id.clone())).collect());
+    let dead = crate::spells::revival::death_condition(state, rules, p(event, "death_clock_version"));
     let list = conditions_mut(state, &target);
     list.retain(|condition| !matches!(condition.get("id").map(|id| s(Some(id))).as_deref(), Some("unconscious") | Some("dead")));
-    list.push(json!({ "id": "dead", "source_rule_ids": rules }));
+    list.push(dead);
     let member_ids: Vec<String> = {
         let members = sk_core::js::unique_strings(state.get("partyMemberIds"));
         let raw_members = state.get("partyMemberIds").and_then(Value::as_array).map(|list| list.iter().map(|id| s(Some(id))).collect::<Vec<_>>()).unwrap_or_default();
@@ -489,7 +490,9 @@ pub fn hero_resurrected_or_replaced(state: &mut Value, event: &Event) {
         let fallback = if replaced { actor_max_hp(actor) } else { 1 };
         actor["hp"] = Value::from(safe_int(payload.get("hp_after"), fallback).max(1).min(actor_max_hp(actor)));
     });
-    if let Some(all) = mechanics_mut(state).get_mut("conditions").and_then(Value::as_object_mut) {
+    if !replaced && payload.get("revivify_version").and_then(Value::as_i64) == Some(1) {
+        conditions_mut(state, &target).retain(|condition| !matches!(condition_id(condition).as_str(), "dead" | "unconscious" | "gentle-repose"));
+    } else if let Some(all) = mechanics_mut(state).get_mut("conditions").and_then(Value::as_object_mut) {
         all.insert(target.clone(), Value::Array(Vec::new()));
     } else {
         conditions_mut(state, &target).clear();

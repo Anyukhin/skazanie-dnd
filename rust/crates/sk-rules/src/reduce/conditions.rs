@@ -185,6 +185,9 @@ pub fn condition_added(state: &mut Value, event: &Event) {
 
     let source_text = s(Some(&source_actor));
     let list = conditions_mut(state, &target);
+    if condition == crate::spells::revival::REPOSE {
+        crate::spells::revival::preserve(list, &payload);
+    }
     let existing = list.iter().position(|item| {
         s(item.get("id")) == condition
             && match (&incoming_effect, effect_scoped) {
@@ -223,6 +226,10 @@ pub fn condition_removed(state: &mut Value, event: &Event) {
     let target = target_of(event);
     let condition = s(event.payload.get("condition"));
     let effect = present(event.payload.get("effect_id")).then(|| s(event.payload.get("effect_id")));
+    if condition == crate::spells::revival::REPOSE {
+        let now = crate::world_clock::world_time_seconds(state);
+        crate::spells::revival::interrupt(conditions_mut(state, &target), effect.as_deref(), now);
+    }
     conditions_mut(state, &target).retain(|item| s(item.get("id")) != condition || effect.as_ref().is_some_and(|effect| s(item.get("effect_id")) != *effect));
 }
 

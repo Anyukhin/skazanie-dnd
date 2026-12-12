@@ -136,7 +136,7 @@ fn death_ward_survives_absorption_then_yields_to_relentless_endurance() {
 
 #[test]
 fn newly_playable_support_spells_remain_blocked_in_other_editions() {
-    for id in ["protection-from-evil-and-good", "aura-of-vitality", "remove-curse", "stoneskin", "circle-of-power", "globe-of-invulnerability"] {
+    for id in ["protection-from-evil-and-good", "aura-of-vitality", "remove-curse", "stoneskin", "circle-of-power", "globe-of-invulnerability", "gentle-repose"] {
         let card = |edition: &str| sk_combat_content::combat_spells::canonical_combat_spell_for(Some(&json!(id)), Some(&json!(edition))).unwrap();
         assert_eq!(card("srd_5_2_1")["mechanicsSupport"], "heuristic");
         assert_eq!(card("dnd_5e_2014")["mechanicsSupport"], "partial");
@@ -228,4 +228,52 @@ fn stationary_globe_uses_cast_position_for_lingering_areas_and_stops_at_expiry()
     assert!(!inside_cloud(&state));
     state["mechanics"]["concentration"]["hero"] = Value::Null;
     assert!(inside_cloud(&state));
+}
+
+#[test]
+fn revival_window_measures_seconds_across_round_and_minute_boundaries() {
+    let cast = json!({"id":"revivify","reviveWindowRounds":10,"reviveWindowMinutes":1});
+    let advance = |seconds| json!({"event_type":"TimeAdvanced","event_schema_version":2,"payload":{"clock_version":2,"elapsed_seconds":seconds}});
+    for combat in [false, true] {
+        let mut state = scene();
+        state["mechanics"]["combat"] = json!({"active":combat,"round":7,"initiative":[{"actor_id":"hero"},{"actor_id":"ally"}],"active_index":0});
+        state["players"][1]["hp"] = json!(0);
+        let death = sk_rules::core::hero_died_event_from(
+            &json!({"actor_id":"foe","ruleset_id":"dnd_5e_2014"}), Some(json!({"reason":"massive-damage"})), Some(&json!(["ally"])),
+        );
+        let dead = replay_events(&state, &[advance(57), death.clone()]).unwrap();
+        for elapsed in [59, 60, 61] {
+            let aged = replay_events(&dead, &[advance(elapsed)]).unwrap();
+            assert_eq!(sk_rules::death::assert_revivable_hero(&aged, "ally", &cast).is_ok(), elapsed <= 60, "бой={combat}, секунд={elapsed}");
+        }
+        let mut legacy = death;
+        legacy["payload"].as_object_mut().unwrap().remove("death_clock_version");
+        let old = replay_events(&state, &[advance(57), legacy, advance(61)]).unwrap();
+        let marker = sk_core::game::conditions(&old, "ally").iter().find(|entry| entry["id"] == "dead").unwrap();
+        assert!(marker.get("died_world_seconds").is_none());
+        assert!(sk_rules::death::assert_revivable_hero(&old, "ally", &cast).is_ok());
+    }
+}
+
+#[test]
+fn repose_recast_credits_the_union_and_early_removal_preserves_spent_time() {
+    let advance = |seconds| json!({"event_type":"TimeAdvanced","event_schema_version":2,"payload":{"clock_version":2,"elapsed_seconds":seconds}});
+    let protect = |id: &str, start: i64| json!({
+        "event_type":"ConditionAdded","actor_id":"hero","target_ids":["ally"], "payload":{
+            "condition":"gentle-repose", "effect_id":id, "spell_id":"gentle-repose",
+            "timing_version":2, "repose_version":1, "started_at_seconds":start, "expires_at_seconds":start+864_000
+        }
+    });
+    let mut state = scene();
+    state["players"][1]["hp"] = json!(0);
+    let death = json!({"event_type":"HeroDied","target_ids":["ally"],"event_schema_version":2,"payload":{"death_clock_version":1}});
+    let repeated = replay_events(&state, &[death, advance(55), protect("first",55), advance(600), protect("second",655)]).unwrap();
+    let cast = json!({"id":"revivify"});
+    let check = |state: &Value, delay| sk_rules::death::assert_revivable_hero(&replay_events(state, &[advance(delay)]).unwrap(), "ally", &cast).is_ok();
+    assert!(check(&repeated, 864_005));
+    assert!(!check(&repeated, 864_006));
+    let end = json!({"event_type":"ConditionRemoved","target_ids":["ally"],"payload":{"condition":"gentle-repose","effect_id":"second"}});
+    let interrupted = replay_events(&repeated, &[advance(15), end]).unwrap();
+    assert!(check(&interrupted, 5));
+    assert!(!check(&interrupted, 6));
 }

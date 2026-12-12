@@ -386,6 +386,9 @@ pub fn npc_world_events_from(command: &Value, drafts: &Value) -> Vec<Value> {
 /// `heroDiedEventFrom(command, payload, targets)`: `HeroDied` второй схемы.
 pub fn hero_died_event_from(command: &Value, payload: Option<Value>, targets: Option<&Value>) -> Value {
     let mut event = event_from(command, "HeroDied", payload, targets);
+    if command.get("ruleset_id").and_then(Value::as_str) == Some("dnd_5e_2014") {
+        event["payload"]["death_clock_version"] = json!(1);
+    }
     event["event_schema_version"] = Value::from(2);
     event
 }

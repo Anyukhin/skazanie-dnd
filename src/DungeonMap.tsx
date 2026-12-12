@@ -2061,8 +2061,9 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
   }
   /* Что именно уедет по «Отправить». Ярлык показывается прямо в строке ввода,
      поэтому игрок видит выбранное действие там же, где пишет слова к нему. */
+  const targetsFallenHero = selectedSpell?.revivesDead === true || selectedSpell?.id === 'gentle-repose'
   const targetWord = combatMode === 'magic' && selectedSpell
-    ? (selectedSpell.revivesDead ? 'выберите погибшего героя' : selectedSpell.target === 'point' ? 'выберите клетку' : selectedSpell.target === 'ally' ? 'выберите союзника' : selectedSpell.target === 'creature' ? 'выберите существо' : 'выберите врага')
+    ? (targetsFallenHero ? 'выберите погибшего героя' : selectedSpell.target === 'point' ? 'выберите клетку' : selectedSpell.target === 'ally' ? 'выберите союзника' : selectedSpell.target === 'creature' ? 'выберите существо' : 'выберите врага')
     : combatMode === 'action' && selectedCombatAction
       ? (selectedCombatAction.target === 'ally' ? 'выберите союзника' : selectedCombatAction.target === 'creature' ? 'выберите существо' : 'выберите врага')
       : selectedItem?.combat?.kind === 'thrown-area' ? 'выберите клетку' : 'выберите цель'
@@ -2077,7 +2078,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
   const clearPrepared = () => { setPendingCommand(null); setSpellTargetIds([]); setMissileTargetIds([]); setAreaSpellPoint(null); setAimCell(null); setCombatMode('weapon'); setWeaponArmed(false) }
 
   const spellAiming = Boolean(selected && combatMode === 'magic' && selectedSpell && spellEconomyReady)
-  const revivingSpell = spellAiming && selectedSpell?.revivesDead === true
+  const revivingSpell = spellAiming && targetsFallenHero
   const missileAiming = Boolean(missileSelectionScope && (spellAiming || missileSubmitting))
   const pointSpellSelected = Boolean(selected && combatMode === 'magic' && selectedSpell?.target === 'point' && spellEconomyReady)
   const spellAreaPreviewSelected = Boolean(pointSpellSelected || areaTargetSelectionActive)

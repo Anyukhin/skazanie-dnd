@@ -155,6 +155,38 @@ pub fn spell_material_payment_for(state: &Value, actor: Option<&Value>, spell: O
     None
 }
 
+/// У «Возрождения» засчитывается сумма алмазов, в том числе отдельных
+/// экземпляров по 50 зм. Для остальных заклинаний сохраняется требование
+/// одного предмета. Не допускаем двойного учёта одного ID.
+fn material_payments(state: &Value, actor: Option<&Value>, spell: Option<&Value>) -> Option<Vec<(Value, f64)>> {
+    if !sk_core::game::uses_2014(state) || !SUMMED_DIAMOND_SPELLS.contains(&js::s(at(spell, "id")).as_str()) {
+        return spell_material_payment_for(state, actor, spell).map(|payment| vec![payment]);
+    }
+    let mut remaining = minimum_material_value(spell);
+    let mut payments = Vec::new();
+    let mut seen = sk_core::indexmap::IndexSet::new();
+    for item in spell_inventory_for(state, actor) {
+        let id = js::s(item.get("id"));
+        if !id.is_empty() && !seen.insert(id.clone()) {
+            return None;
+        }
+        let material = catalog_of(&item).and_then(|entry| entry.get("material_component"));
+        if id.is_empty() || remaining <= 0.0 || at(material, "kind").and_then(Value::as_str) != Some("diamond") {
+            continue;
+        }
+        let each = js::safe_int(at(material, "value_cp"), 0) as f64;
+        if each <= 0.0 {
+            continue;
+        }
+        let take = (remaining / each).ceil().min(js::safe_int(item.get("quantity"), 1).max(0) as f64);
+        if take > 0.0 {
+            remaining -= take * each;
+            payments.push((item, take));
+        }
+    }
+    (remaining <= 0.0 && !payments.is_empty()).then_some(payments)
+}
+
 /// `spellComponentCostEvents(state, command, spell, context)`: расход
 /// материального компонента (2014).
 pub fn spell_component_cost_events(state: &Value, command: &Value, spell: Option<&Value>, context: &Context) -> Result<Vec<Value>, Halt> {
@@ -169,9 +201,13 @@ pub fn spell_component_cost_events(state: &Value, command: &Value, spell: Option
     }
     let actor_id = js::s(command.get("actor_id"));
     let actor = sk_core::game::find_actor(state, &actor_id);
-    let Some((item, quantity)) = spell_material_payment_for(state, actor, spell) else {
+    let Some(payments) = material_payments(state, actor, spell) else {
         return Err(rule("Не найден расходуемый материальный компонент", "SPELL_MATERIAL_COMPONENT_REQUIRED"));
     };
+    Ok(payments.into_iter().map(|(item, quantity)| material_spent_event(state, command, spell, &item, quantity)).collect())
+}
+
+fn material_spent_event(state: &Value, command: &Value, spell: Option<&Value>, item: &Value, quantity: f64) -> Value {
     let spell_id = at(spell, "id").cloned();
     if sk_core::game::is_enemy_actor(state, &js::string(command.get("actor_id"))) {
         let mut payload = Map::new();
@@ -189,7 +225,7 @@ pub fn spell_component_cost_events(state: &Value, command: &Value, spell: Option
         if let Some(spell_id) = spell_id {
             payload.insert("spell_id".into(), spell_id);
         }
-        return Ok(vec![crate::combat::npc_items::npc_equipment_spent_event(command, &Value::Object(payload))]);
+        return crate::combat::npc_items::npc_equipment_spent_event(command, &Value::Object(payload));
     }
     let mut payload = Map::new();
     if let Some(id) = item.get("id") {
@@ -204,7 +240,7 @@ pub fn spell_component_cost_events(state: &Value, command: &Value, spell: Option
         payload.insert("spell_id".into(), spell_id);
     }
     let targets = json!([command.get("actor_id").cloned().unwrap_or(Value::Null)]);
-    Ok(vec![event_from(&command_with_rules(command, &[rule_ids::RESOURCE]), "ItemConsumed", Some(Value::Object(payload)), Some(&targets))])
+    event_from(&command_with_rules(command, &[rule_ids::RESOURCE]), "ItemConsumed", Some(Value::Object(payload)), Some(&targets))
 }
 
 /// Итог `spellComponentAvailabilityFor`: `{ available }` или отказ с кодом и причиной.
@@ -336,7 +372,7 @@ pub fn spell_component_availability_for(state: &Value, actor: Option<&Value>, sp
                 return ComponentAvailability::refuse("SPELL_MATERIAL_HAND_REQUIRED", "Нужна свободная рука для материального компонента.");
             }
         } else {
-            if spell_material_payment_for(state, actor, spell).is_none() {
+            if material_payments(state, actor, spell).is_none() {
                 if holy_water {
                     return ComponentAvailability::refuse("SPELL_MATERIAL_COMPONENT_REQUIRED", "Нужна святая вода. Порошок металлов пока не поддержан.");
                 }
