@@ -355,11 +355,11 @@ pub(crate) fn water_crossing_cost(state: &Value, id: &str, path: &[Point], entri
         .any(|&cell| scene.cell(cell).is_some_and(|tile| tile["type"] == "water")));
     let Some(last_water) = last_water else { return Ok(None) };
     if last_water + 1 >= path.len() || entries.iter().any(|&entry| entry <= last_water + 1) {
-        return Err(rule("Для перехода по воде нужен непрерывный путь до свободного берега без входа в опасную область", "WATER_CROSSING_UNSAFE"));
+        return Err(rule("WATER_CROSSING_UNSAFE", "Для перехода по воде нужен непрерывный путь до свободного берега без входа в опасную область"));
     }
     let cost = super::terrain::movement_cost_of_path(state, id, &path[..=last_water + 1], None);
     if !game::combat_active(state) && world_time_seconds(state) + exploration_movement_duration_seconds(state, id, cost)? > until {
-        return Err(rule("Заклинание закончится до выхода на берег", "WATER_WALK_EXPIRES"));
+        return Err(rule("WATER_WALK_EXPIRES", "Заклинание закончится до выхода на берег"));
     }
     Ok(Some(cost))
 }

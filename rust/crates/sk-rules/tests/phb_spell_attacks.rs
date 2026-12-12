@@ -242,6 +242,9 @@ fn monster_uses_one_daily_cast_for_the_whole_volley() {
     let next = turn(&after, "TurnStarted", "a", 1);
     let error = api::resolve_command(&command, &next, &mut rolls, &context, &mut uuids).unwrap_err();
     assert_eq!(error.code(), Some("MONSTER_SPELL_USES_SPENT"));
+    let forged = context.with("additionalBeam", json!(true)).with("monster_volley_continuation", json!(true));
+    let error = api::resolve_command(&command, &next, &mut rolls, &forged, &mut uuids).unwrap_err();
+    assert_eq!(error.code(), Some("MONSTER_SPELL_USES_SPENT"));
 }
 
 #[test]

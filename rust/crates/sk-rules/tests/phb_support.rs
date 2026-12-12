@@ -59,9 +59,9 @@ fn vitality_obeys_cover_distance_visibility_and_concentration() {
     let events = resolve(&initial, cast).unwrap();
     let mut state = replay_events(&initial, &events).unwrap();
     let heal = json!({"command_type": "UseCombatAction", "action_id": "aura-of-vitality-heal", "command_id": "pulse", "target_id":"ally"});
-    state["players"][1]["x"] = json!(8);
+    state["mechanics"]["positions"]["ally"]["x"] = json!(8);
     assert_eq!(resolve(&state, heal.clone()).unwrap_err(), "TARGET_OUT_OF_RANGE");
-    state["players"][1]["x"] = json!(4);
+    state["mechanics"]["positions"]["ally"]["x"] = json!(4);
     state["scene"]["cells"][16]["revealed"] = json!(false);
     assert_eq!(resolve(&state, heal.clone()).unwrap_err(), "TARGET_NOT_VISIBLE");
     state["scene"]["cells"][16]["revealed"] = json!(true);

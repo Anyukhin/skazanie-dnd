@@ -266,12 +266,14 @@ fn water_walk_crosses_known_water_only_and_cannot_end_or_be_interrupted_there() 
     after["mechanics"]["combat"]["active"] = json!(false);
     after["mechanics"]["world_time"] = json!({"elapsed_minutes": 59, "second_remainder": 59});
     reject(&after, &walk(2, 5), "WATER_WALK_EXPIRES");
-    for cell in after["scene"]["cells"].as_array_mut().unwrap() {
+    let mut hidden = water_state();
+    hidden["mechanics"]["conditions"] = after["mechanics"]["conditions"].clone();
+    for cell in hidden["scene"]["cells"].as_array_mut().unwrap() {
         if cell["y"] == 3 {
             cell["revealed"] = json!(false);
         }
     }
-    reject(&after, &walk(2, 5), "PATH_BLOCKED");
+    reject(&hidden, &walk(2, 5), "PATH_BLOCKED");
 }
 
 #[test]

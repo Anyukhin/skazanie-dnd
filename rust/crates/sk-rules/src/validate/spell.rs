@@ -104,7 +104,7 @@ pub fn check_monster_spell(v: &mut Validation<'_>) -> Step {
     }
     // У всего залпа одно применение из стат-блока. Первичный разбор уже
     // проверил планировщика и записал расход. Контекст продолжения внутренний.
-    if sk_core::game::uses_2014(v.state) && v.context.is_npc_scheduler() && v.context.truthy("additionalBeam") {
+    if v.context.monster_volley_continuation && v.context.is_npc_scheduler() && v.context.is_true("additionalBeam") {
         return Ok(());
     }
     let extra = crate::combat::monsters::validate_monster_spell_command(&v.command, v.state, v.context)?;

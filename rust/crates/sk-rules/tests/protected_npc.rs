@@ -217,6 +217,10 @@ fn direct_harmful_spell_cannot_target_protected_npc_during_combat() {
         "target_ids":["enemy",ARES],"server_authoritative":true
     });
     let refusal = resolve(&command, &state, hero()).expect_err("цель заклинания защищена и во время уже идущего боя");
+    assert!(refusal.contains("SCENARIO_HOSTILITY_CONFIRMATION_REQUIRED"), "{refusal}");
+    let mut marshal = command.clone();
+    marshal["target_ids"] = json!(["enemy", IVARA]);
+    let refusal = resolve(&marshal, &state, hero()).expect_err("Ивара защищена независимо от голосования об Аресе");
     assert!(refusal.contains("SCENARIO_NPC_PROTECTED"), "{refusal}");
     let free = resolve(&command, &persistent(state), hero()).expect("в вольной кампании есть две цели");
     assert_eq!(events_of(&free, "SpellSavingThrowResolved").len(), 2);

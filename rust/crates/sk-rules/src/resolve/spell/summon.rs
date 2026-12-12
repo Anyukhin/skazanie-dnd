@@ -236,7 +236,8 @@ pub(super) fn additional_beams(r: &mut Resolve<'_>, cast: &Cast) -> Flow {
     };
     let fallback = js::string(Some(&r.target_id));
     let mut beam_state = r.project_events()?;
-    let context = r.context.with("additionalBeam", Value::Bool(true));
+    let mut context = r.context.with("additionalBeam", Value::Bool(true));
+    context.monster_volley_continuation = sk_core::game::uses_2014(&beam_state) && context.is_npc_scheduler();
     let mut index = 1_i64;
     while index < beams {
         let position = usize::try_from(index).unwrap_or(usize::MAX);
