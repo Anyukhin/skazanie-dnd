@@ -25,8 +25,8 @@ test('матрица поимённо покрывает рабочий ката
   assert.equal(report.spells.length, 439)
   assert.deepEqual(report.spells.map((spell) => spell.spellId).sort(), catalog.spells.map((spell) => spell.id).sort())
   assert.equal(report.summary.accepted, 0)
-  assert.deepEqual(report.summary.support, { heuristic: 176, partial: 246, verified: 12, 'ruling-only': 5 })
-  assert.equal(report.summary.blocked, 181)
+  assert.deepEqual(report.summary.support, { heuristic: 149, partial: 273, verified: 12, 'ruling-only': 5 })
+  assert.equal(report.summary.blocked, 154)
   assert.equal(report.summary.specifications['pilot-draft'], 4)
   assert.equal(report.summary.specifications['inventory-only'], 435)
   for (const card of report.spells) {

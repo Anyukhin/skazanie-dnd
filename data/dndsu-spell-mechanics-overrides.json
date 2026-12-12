@@ -5764,8 +5764,8 @@
       "description": "На час заклинатель понимает буквальный смысл любой услышанной речи и прочитанного письма."
     },
     "flame-blade": {
-      "mechanicsSupport": "heuristic",
       "mechanicsAccuracy": "heuristic",
+      "mechanicsSupport": "heuristic",
       "mechanics2014": {
         "mechanicsAccuracy": "verified-dndsu",
         "mechanicsSupport": "partial",
@@ -5784,8 +5784,8 @@
       }
     },
     "grasping-vine": {
-      "mechanicsSupport": "heuristic",
       "mechanicsAccuracy": "heuristic",
+      "mechanicsSupport": "heuristic",
       "mechanics2014": {
         "mechanicsAccuracy": "verified-dndsu",
         "mechanicsSupport": "partial",
@@ -5809,8 +5809,8 @@
       }
     },
     "swift-quiver": {
-      "mechanicsSupport": "heuristic",
       "mechanicsAccuracy": "heuristic",
+      "mechanicsSupport": "heuristic",
       "mechanics2014": {
         "mechanicsAccuracy": "verified-dndsu",
         "mechanicsSupport": "partial",
@@ -5829,8 +5829,8 @@
       }
     },
     "remove-curse": {
-      "mechanicsSupport": "heuristic",
       "mechanicsAccuracy": "heuristic",
+      "mechanicsSupport": "heuristic",
       "mechanics2014": {
         "mechanicsAccuracy": "verified-dndsu",
         "mechanicsSupport": "partial",
@@ -5846,8 +5846,8 @@
       }
     },
     "aura-of-vitality": {
-      "mechanicsSupport": "heuristic",
       "mechanicsAccuracy": "heuristic",
+      "mechanicsSupport": "heuristic",
       "mechanics2014": {
         "mechanicsAccuracy": "verified-dndsu",
         "mechanicsSupport": "partial",
@@ -5861,8 +5861,8 @@
       }
     },
     "protection-from-evil-and-good": {
-      "mechanicsSupport": "heuristic",
       "mechanicsAccuracy": "heuristic",
+      "mechanicsSupport": "heuristic",
       "mechanics2014": {
         "mechanicsAccuracy": "verified-dndsu",
         "mechanicsSupport": "partial",
@@ -5876,8 +5876,8 @@
       }
     },
     "bestow-curse": {
-      "mechanicsSupport": "heuristic",
       "mechanicsAccuracy": "heuristic",
+      "mechanicsSupport": "heuristic",
       "mechanics2014": {
         "mechanicsSupport": "partial",
         "mechanicsAccuracy": "verified-dndsu",
@@ -5936,8 +5936,8 @@
       }
     },
     "animal-friendship": {
-      "mechanicsSupport": "heuristic",
       "mechanicsAccuracy": "heuristic",
+      "mechanicsSupport": "heuristic",
       "mechanics2014": {
         "mechanicsSupport": "partial",
         "mechanicsAccuracy": "verified-dndsu",
@@ -5957,8 +5957,8 @@
       }
     },
     "staggering-smite": {
-      "mechanicsSupport": "heuristic",
       "mechanicsAccuracy": "heuristic",
+      "mechanicsSupport": "heuristic",
       "mechanics2014": {
         "mechanicsSupport": "partial",
         "mechanicsAccuracy": "verified-dndsu",
@@ -5980,8 +5980,8 @@
       }
     },
     "banishing-smite": {
-      "mechanicsSupport": "heuristic",
       "mechanicsAccuracy": "heuristic",
+      "mechanicsSupport": "heuristic",
       "mechanics2014": {
         "mechanicsSupport": "partial",
         "mechanicsAccuracy": "verified-dndsu",
@@ -6000,8 +6000,8 @@
       }
     },
     "confusion": {
-      "mechanicsSupport": "heuristic",
       "mechanicsAccuracy": "heuristic",
+      "mechanicsSupport": "heuristic",
       "mechanics2014": {
         "mechanicsSupport": "partial",
         "mechanicsAccuracy": "verified-dndsu",
@@ -6021,8 +6021,8 @@
       }
     },
     "compulsion": {
-      "mechanicsSupport": "heuristic",
       "mechanicsAccuracy": "heuristic",
+      "mechanicsSupport": "heuristic",
       "mechanics2014": {
         "mechanicsSupport": "partial",
         "mechanicsAccuracy": "verified-dndsu",
@@ -6041,8 +6041,8 @@
       }
     },
     "darkvision": {
-      "mechanicsSupport": "heuristic",
       "mechanicsAccuracy": "heuristic",
+      "mechanicsSupport": "heuristic",
       "mechanics2014": {
         "kind": "buff",
         "target": "ally",
@@ -6056,8 +6056,8 @@
       }
     },
     "dancing-lights": {
-      "mechanicsSupport": "heuristic",
       "mechanicsAccuracy": "heuristic",
+      "mechanicsSupport": "heuristic",
       "mechanics2014": {
         "kind": "utility",
         "target": "point",
@@ -6078,8 +6078,8 @@
       }
     },
     "daylight": {
-      "mechanicsSupport": "heuristic",
       "mechanicsAccuracy": "heuristic",
+      "mechanicsSupport": "heuristic",
       "mechanics2014": {
         "kind": "utility",
         "target": "point",
@@ -6099,8 +6099,8 @@
       }
     },
     "find-traps": {
-      "mechanicsSupport": "heuristic",
       "mechanicsAccuracy": "heuristic",
+      "mechanicsSupport": "heuristic",
       "mechanics2014": {
         "kind": "utility",
         "target": "self",
@@ -6112,8 +6112,8 @@
       }
     },
     "see-invisibility": {
-      "mechanicsSupport": "heuristic",
       "mechanicsAccuracy": "heuristic",
+      "mechanicsSupport": "heuristic",
       "mechanics2014": {
         "kind": "buff",
         "target": "self",
@@ -6127,8 +6127,8 @@
       }
     },
     "detect-evil-and-good": {
-      "mechanicsSupport": "heuristic",
       "mechanicsAccuracy": "heuristic",
+      "mechanicsSupport": "heuristic",
       "mechanics2014": {
         "kind": "utility",
         "target": "self",
@@ -6143,8 +6143,8 @@
       }
     },
     "detect-poison-and-disease": {
-      "mechanicsSupport": "heuristic",
       "mechanicsAccuracy": "heuristic",
+      "mechanicsSupport": "heuristic",
       "mechanics2014": {
         "kind": "utility",
         "target": "self",
@@ -6159,8 +6159,8 @@
       }
     },
     "tongues": {
-      "mechanicsSupport": "heuristic",
       "mechanicsAccuracy": "heuristic",
+      "mechanicsSupport": "heuristic",
       "mechanics2014": {
         "kind": "buff",
         "target": "ally",
@@ -6174,8 +6174,8 @@
       }
     },
     "stoneskin": {
-      "mechanicsSupport": "heuristic",
       "mechanicsAccuracy": "heuristic",
+      "mechanicsSupport": "heuristic",
       "mechanics2014": {
         "mechanicsAccuracy": "verified-dndsu",
         "mechanicsSupport": "partial",
@@ -6189,8 +6189,8 @@
       }
     },
     "circle-of-power": {
-      "mechanicsSupport": "heuristic",
       "mechanicsAccuracy": "heuristic",
+      "mechanicsSupport": "heuristic",
       "mechanics2014": {
         "mechanicsAccuracy": "verified-dndsu",
         "mechanicsSupport": "partial",
@@ -6205,8 +6205,8 @@
       }
     },
     "globe-of-invulnerability": {
-      "mechanicsSupport": "heuristic",
       "mechanicsAccuracy": "heuristic",
+      "mechanicsSupport": "heuristic",
       "mechanics2014": {
         "mechanicsAccuracy": "verified-dndsu",
         "mechanicsSupport": "partial",
@@ -6225,8 +6225,8 @@
       }
     },
     "gentle-repose": {
-      "mechanicsSupport": "heuristic",
       "mechanicsAccuracy": "heuristic",
+      "mechanicsSupport": "heuristic",
       "mechanics2014": {
         "mechanicsAccuracy": "verified-dndsu",
         "mechanicsSupport": "partial",
@@ -6240,8 +6240,8 @@
       }
     },
     "jump": {
-      "mechanicsSupport": "heuristic",
       "mechanicsAccuracy": "heuristic",
+      "mechanicsSupport": "heuristic",
       "mechanics2014": {
         "mechanicsSupport": "partial",
         "mechanicsAccuracy": "verified-dndsu",
@@ -6257,8 +6257,8 @@
       }
     },
     "plant-growth": {
-      "mechanicsSupport": "heuristic",
       "mechanicsAccuracy": "heuristic",
+      "mechanicsSupport": "heuristic",
       "mechanics2014": {
         "mechanicsSupport": "partial",
         "mechanicsAccuracy": "verified-dndsu",
@@ -6281,8 +6281,8 @@
       }
     },
     "water-walk": {
-      "mechanicsSupport": "heuristic",
       "mechanicsAccuracy": "heuristic",
+      "mechanicsSupport": "heuristic",
       "mechanics2014": {
         "mechanicsSupport": "partial",
         "mechanicsAccuracy": "verified-dndsu",
@@ -6300,8 +6300,8 @@
       }
     },
     "wall-of-force": {
-      "mechanicsSupport": "heuristic",
       "mechanicsAccuracy": "heuristic",
+      "mechanicsSupport": "heuristic",
       "mechanics2014": {
         "mechanicsSupport": "partial",
         "mechanicsAccuracy": "verified-dndsu",
@@ -6324,8 +6324,8 @@
       }
     },
     "wall-of-stone": {
-      "mechanicsSupport": "heuristic",
       "mechanicsAccuracy": "heuristic",
+      "mechanicsSupport": "heuristic",
       "mechanics2014": {
         "mechanicsSupport": "partial",
         "mechanicsAccuracy": "verified-dndsu",

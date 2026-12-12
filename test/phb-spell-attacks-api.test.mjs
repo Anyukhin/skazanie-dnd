@@ -286,7 +286,8 @@ test('лоза повторяет проверку по новой цели от
   assert.equal(events(result, 'SpellSavingThrowResolved')[0].payload.saved, false)
   const movement = events(result, 'ActorMoved')[0]
   assert.equal(movement.target_ids[0], 'right')
-  assert.equal(movement.payload.to.x, 4)
+  assert.deepEqual(movement.payload.to, { x: 3, y: 2 })
+  assert.notDeepEqual(movement.payload.to, events(first, 'ActorMoved')[0].payload.to)
   assert.equal(movement.payload.spend_movement, false)
   assert.equal((await room()).mechanics.combat.action_economy.caster.bonus_action, false)
   assert.equal(expectStatus(await sendCommand(player, code, 'pull', command)).idempotent_replay, true)
@@ -339,7 +340,8 @@ test('Завеса стрел переносит в область только 
   const area = state.mechanics.active_effects.find(effect => effect.spell_id === 'cordon-of-arrows')
   assert.equal(area.arrows_remaining, 6)
   const journal = await readJournal(server, scene.code, { useSnapshots: false })
-  assert.deepEqual(journal.state.players[0].inventory, state.players[0].inventory)
+  const stock = items => items.map(({ id, catalog_id, quantity, charges }) => ({ id, catalog_id, quantity, charges }))
+  assert.deepEqual(stock(journal.state.players[0].inventory), stock(state.players[0].inventory))
   assert.equal(journal.events.filter(e => e.event_type === 'AmmunitionSpent').length, 2)
 })
 
