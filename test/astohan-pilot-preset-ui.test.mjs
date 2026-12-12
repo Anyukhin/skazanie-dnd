@@ -56,6 +56,6 @@ test('случайный герой в кампании с повышенным 
   assert.match(app, /startLevel=\{state\.character_start_level \?\? 1\}/u)
   assert.match(app, /await advanceRandomHero\(creatingPlayerId, state\.character_start_level \?\? 1, characterCreationCatalog\?\.catalog_policy\)/u)
   // Выборы и повышения идут теми же командами, что у ручного героя.
-  assert.match(session, /nextRandomAdvancementCommand\(player, targetLevel, current\.ruleset_id \?\? 'srd_5_2_1', Math\.random, catalogPolicy\)/u)
+  assert.match(session, /nextRandomAdvancementCommand\(player, targetLevel, current\.ruleset_id \?\? 'srd_5_2_1', undefined, catalogPolicy\)/u)
   assert.match(session, /const advanceRandomHero = useCallback[\s\S]{0,900}levelUpCharacter\(playerId, command\.expected_level\)[\s\S]{0,300}executeCharacterBuild\(\[command\]\)/u)
 })
