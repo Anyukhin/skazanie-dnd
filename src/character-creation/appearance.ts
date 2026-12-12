@@ -1,5 +1,20 @@
 import catalog from '../../data/hero-appearance-v1.json'
 import type { HeroAppearanceV1 as Look } from '../types'
+import type { Ancestry } from '../hero-sculpture'
+
+/** Мастер передаёт ключ варианта, а публичный игрок — локализованное название. */
+export function ancestryOf(species: string): Ancestry {
+  const name = species.toLowerCase()
+  if (/half-elf|полуэльф/u.test(name)) return 'half-elf'
+  if (/half-orc|полуорк/u.test(name)) return 'half-orc'
+  if (/elf|эльф|дроу/u.test(name)) return 'elf'
+  if (/gnome|гном/u.test(name)) return 'gnome'
+  if (/halfling|полурослик/u.test(name)) return 'halfling'
+  if (/dwarf|дварф/u.test(name)) return 'dwarf'
+  if (/tiefling|тифлинг/u.test(name)) return 'tiefling'
+  if (/dragonborn|драконорожд/u.test(name)) return 'dragonborn'
+  return 'human'
+}
 
 type Species = keyof typeof catalog.heights
 type Portrait = [name: string, face: Look['face'], hair: Look['hair'], beard: Look['beard'],

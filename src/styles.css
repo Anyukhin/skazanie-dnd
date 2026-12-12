@@ -98,6 +98,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .player-card.active { border-color: color-mix(in srgb, var(--acc) 20%, var(--acc2) 5%); background: rgba(185,126,62,.075); }
 .player-card.locked { opacity: .48; cursor: not-allowed; }.player-card.locked:hover { background: transparent; }.player-card.locked .player-name-row svg { color: color-mix(in srgb, var(--panel) 25%, var(--muted)); }
 .avatar { position: relative; width: 46px; height: 46px; display: grid; place-items: center; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--avatar), white 20%); background: color-mix(in srgb, var(--avatar), var(--panel) 62%); font-family: var(--f-serif); font-size: var(--fs-xs); color: var(--text); box-shadow: inset 0 0 0 3px rgba(0,0,0,.2); }
+[data-face="appearance"] > :is(img, svg) {
+  display: block; width: 100%; height: 100%; border-radius: inherit; pointer-events: none;
+  background: radial-gradient(ellipse at 50% 42%, #785534, #352518 58%, #18130f 85%);
+}
 .portrait-avatar { background-size: 200% 200%; background-repeat: no-repeat; box-shadow: inset 0 0 0 2px rgba(0,0,0,.22), 0 3px 8px rgba(0,0,0,.25); }
 .presence { position: absolute; right: -1px; bottom: 0; width: 9px; height: 9px; border: 2px solid var(--panel); border-radius: 50%; background: color-mix(in srgb, var(--well) 65%, var(--text)); }
 .presence.online { background: color-mix(in srgb, var(--frame) 15%, var(--ally)); }

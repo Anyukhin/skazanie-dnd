@@ -27,7 +27,7 @@ export function previewInput(classId: string, species: string, equipmentIds: str
 
 // Замеряем в покое один раз. Вращение и перемещение ползунка не требуют
 // повторного разбора GLB, скиннинга вершин на CPU и пересборки материалов.
-function measure(model: ActorModel) {
+function measure(model: ActorModel, species?: string) {
   model.setPose('idle', .12)
   model.update(.001)
   model.updateMatrixWorld(true)
@@ -56,12 +56,13 @@ function measure(model: ActorModel) {
   const headSize = head?.getWorldScale(new Vector3()).y ?? 1
   const center = new Vector3((right+left)/2, 0, (near+far)/2)
   const width = Math.min(radius, Math.hypot(right-left, far-near)/2)
-  return { low, high, radius, center, width, face, headSize, bearded }
+  return { low, high, radius, center, width, face, headSize, bearded, species }
 }
 
-export function showHero(canvas: HTMLCanvasElement, signal: AbortSignal) {
+export function showHero(canvas: HTMLCanvasElement, signal: AbortSignal, snapshotSize?: number) {
   const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true })
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+  if (snapshotSize) renderer.setSize(snapshotSize, snapshotSize, false)
+  else renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = PCFShadowMap
   const scene = new Scene()
@@ -100,8 +101,8 @@ export function showHero(canvas: HTMLCanvasElement, signal: AbortSignal) {
   let height = 175, maximum = 175, portrait = false
   const center = new Vector3()
   function render() {
-    if (signal.aborted || !bounds || !canvas.clientWidth || !canvas.clientHeight) return
-    const aspect = canvas.clientWidth / canvas.clientHeight
+    if (signal.aborted || !bounds || (!snapshotSize && (!canvas.clientWidth || !canvas.clientHeight))) return
+    const aspect = snapshotSize ? 1 : canvas.clientWidth / canvas.clientHeight
     const scale = height / maximum
     figure.scale.setScalar(scale)
     figure.position.y = -bounds.low * scale
@@ -110,6 +111,20 @@ export function showHero(canvas: HTMLCanvasElement, signal: AbortSignal) {
       // Центр крупного плана следует самой голове при повороте корпуса.
       center.copy(bounds.face).applyQuaternion(figure.quaternion).multiplyScalar(scale).add(figure.position)
       half = bounds.headSize * scale * Math.max(bounds.bearded ? .305 : .267, .19/aspect)
+      if (snapshotSize) {
+        // Нижнюю часть медальона закрывают хиты. Чуть поднимаем лицо,
+        // оставляя над причёской место для круглой оправы.
+        const { species } = bounds
+        if (species === 'tiefling' || species === 'dragonborn') {
+          // Кончики рогов должны попасть внутрь круга, в том числе с длинной бородой.
+          half *= 1.06
+        } else if (model?.appearance?.customization?.hair === 'crest') {
+          center.y -= half * .06
+        } else {
+          center.y -= half * .15
+          half *= .91
+        }
+      }
     } else {
       // Камера рассчитана на максимальный рост выбранной расы. Подставка,
       // плоскость пола и масштаб сантиметра неподвижны при изменении роста.
@@ -127,14 +142,14 @@ export function showHero(canvas: HTMLCanvasElement, signal: AbortSignal) {
     camera.updateProjectionMatrix()
     renderer.render(scene, camera)
   }
-  const resize = new ResizeObserver(() => {
+  const resize = snapshotSize ? null : new ResizeObserver(() => {
     if (!canvas.clientWidth || !canvas.clientHeight || signal.aborted) return
     renderer.setSize(canvas.clientWidth, canvas.clientHeight, false)
     render()
   })
-  resize.observe(canvas)
+  resize?.observe(canvas)
   signal.addEventListener('abort', () => {
-    resize.disconnect()
+    resize?.disconnect()
     model?.dispose()
     for (const part of [floor, stone, band]) {
       part.geometry.dispose()
@@ -142,6 +157,7 @@ export function showHero(canvas: HTMLCanvasElement, signal: AbortSignal) {
     }
     key.shadow.dispose()
     renderer.dispose()
+    if (snapshotSize) renderer.forceContextLoss()
   }, { once: true })
   return {
     async select(input: ActorModelInput, request: AbortSignal) {
@@ -153,7 +169,7 @@ export function showHero(canvas: HTMLCanvasElement, signal: AbortSignal) {
         await next.equipmentReady
         request.throwIfAborted()
         if (next.source !== 'glb' && input.appearance?.customization) throw new Error('Нет модели для примерки')
-        bounds = measure(next)
+        bounds = measure(next, input.species)
       } catch (error) {
         next.dispose()
         throw error
@@ -166,7 +182,15 @@ export function showHero(canvas: HTMLCanvasElement, signal: AbortSignal) {
       maximum = input.appearance?.customization ? (catalog.heights[id]?.max ?? catalog.heights.custom.max) : 175
       // Текущие программы шейдеров пригодятся следующей модели того же рига.
       // Снимаем ссылки старых материалов только после первого нового кадра.
-      try { render() } finally { previous?.dispose() }
+      try {
+        if (snapshotSize) {
+          portrait = true
+          height = input.appearance?.customization?.heightCm ?? 175
+          figure.rotation.y = 20 * Math.PI / 180
+        }
+        render()
+        if (snapshotSize && !renderer.getContext().isContextLost()) return canvas.toDataURL()
+      } finally { previous?.dispose() }
     },
     view(angle: number, close: boolean, heightCm = 175) {
       figure.rotation.y = angle * Math.PI / 180

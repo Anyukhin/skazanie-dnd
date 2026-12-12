@@ -91,6 +91,7 @@ import {
   heroFaceStyle,
   useDialogEscape,
 } from './app-shared'
+import { GameHeroPortrait } from './GameHeroPortrait'
 import type { BoardCombatant } from './app-shared'
 import { activeInitiativeIndex as initiativeIndexOf, combatTurnActive } from './game-session-state.mjs'
 import { LootCellMarker, LootPanel, PostCombatLootSummary, useVanishedLoot } from './LootPanel'
@@ -3641,7 +3642,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
           {combatActive ? <>
             <div className={`initiative-active-chip ${activeEnemy ? 'enemy' : activeSummon ? 'summon' : 'hero'}${activeEnemy?.boss ? ' boss' : ''}`}>
               {activeHero
-                ? <span className="initiative-active-avatar portrait" data-face={heroFaceMode(activeHero)} style={heroFaceStyle(activeHero)}>{!hasHeroPortrait(activeHero) && <HeroFaceInitials hero={activeHero} />}</span>
+                ? <GameHeroPortrait player={activeHero} className="initiative-active-avatar portrait" />
                 : activeEnemy
                   ? <span className="initiative-active-avatar enemy">{activeEnemy.image ? <img src={activeEnemy.image} alt="" /> : <EnemyGlyph kind={enemyVisualKind(activeEnemy)} />}</span>
                   : <span className="initiative-active-avatar summon"><Sparkles size={18} /></span>}
@@ -3688,7 +3689,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
                 >
                   <span className="initiative-order" aria-hidden="true">{index + 1}</span>
                   {hero
-                    ? <span className="initiative-avatar portrait" data-face={heroFaceMode(hero)} style={heroFaceStyle(hero)}>{!hasHeroPortrait(hero) && <HeroFaceInitials hero={hero} />}</span>
+                    ? <GameHeroPortrait player={hero} className="initiative-avatar portrait" />
                     : enemy
                       ? <span className="initiative-avatar enemy">{enemy.image ? <img src={enemy.image} alt="" /> : <EnemyGlyph kind={enemyKind ?? 'raider'} />}</span>
                       : <span className="initiative-avatar summon"><Sparkles size={18} /></span>}
@@ -3708,7 +3709,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
           </> : <div className="initiative-exploration-lead">
             <span className="initiative-ribbon-label">Свободная сцена</span>
             <div className="initiative-active-chip exploration">
-              <span className="initiative-active-avatar portrait" data-face={heroFaceMode(activeHero)} style={heroFaceStyle(activeHero)}>{!hasHeroPortrait(activeHero) && <HeroFaceInitials hero={activeHero} />}</span>
+              <GameHeroPortrait player={activeHero} className="initiative-active-avatar portrait" />
               <span><strong>Говорит любой герой</strong><small>Групповые решения — голосованием</small></span>
             </div>
           </div>}

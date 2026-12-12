@@ -2,20 +2,7 @@ import { Color, MathUtils, MeshStandardMaterial, SkinnedMesh, type Group, type O
 import catalog from '../data/hero-appearance-v1.json'
 import type { HeroAppearanceV1 } from './types'
 import { sculptBeard, sculptFeatures, sculptHair, type Ancestry } from './hero-sculpture'
-
-/** Мастер передаёт ключ варианта, а публичный игрок — локализованное название. */
-function ancestryOf(species: string): Ancestry {
-  const name = species.toLowerCase()
-  if (/half-elf|полуэльф/u.test(name)) return 'half-elf'
-  if (/half-orc|полуорк/u.test(name)) return 'half-orc'
-  if (/elf|эльф|дроу/u.test(name)) return 'elf'
-  if (/gnome|гном/u.test(name)) return 'gnome'
-  if (/halfling|полурослик/u.test(name)) return 'halfling'
-  if (/dwarf|дварф/u.test(name)) return 'dwarf'
-  if (/tiefling|тифлинг/u.test(name)) return 'tiefling'
-  if (/dragonborn|драконорожд/u.test(name)) return 'dragonborn'
-  return 'human'
-}
+import { ancestryOf } from './character-creation/appearance'
 
 const pointedEars: Partial<Record<Ancestry, number>> = {
   elf: 1, 'half-elf': .6, gnome: .76, 'half-orc': .56, tiefling: .7,

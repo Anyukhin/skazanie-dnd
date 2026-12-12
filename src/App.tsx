@@ -19,6 +19,7 @@ import {
   REPUTATION_TIER_LABELS, damageTypeLabel,
   hasHeroPortrait, heroFaceMode, heroFaceStyle, useDialogEscape,
 } from './app-shared'
+import { GameHeroPortrait } from './GameHeroPortrait'
 import { ActionRefusal, useActionAnchor, useRefusalPlacement } from './ActionRefusal'
 import { combatTurnActive, currentTurnActorId, currentTurnActorIds } from './game-session-state.mjs'
 import { AdminView, CampaignModal, ChatPanel, JournalView, SettingsView } from './AppViews'
@@ -130,14 +131,13 @@ function PlayerCard({ player, selected, turn, accessible, typing, deathSaves, st
   const downedLabel = dead ? 'Погиб' : deathSaves?.stable ? 'Стабилизирован' : 'Без сознания'
   return (
     <button className={`player-card ${selected ? 'active' : ''} ${accessible ? '' : 'locked'} ${downed ? 'downed' : ''}`} onClick={onClick} disabled={!accessible} title={accessible ? `${player.character}: ${player.online ? 'в сети' : 'не в сети'}${typing ? ', формулирует намерение' : ''}` : `${player.character}: этот герой закреплён за другим игроком`}>
-      <div className="avatar portrait-avatar" data-face={heroFaceMode(player)} style={heroFaceStyle(player, { '--avatar': player.color } as React.CSSProperties)}>
-        {!hasHeroPortrait(player) && <HeroFaceInitials hero={player} />}
+      <GameHeroPortrait as="div" player={player} className="avatar portrait-avatar" style={{ '--avatar': player.color } as React.CSSProperties}>
         {/* Портрет карточкой, как в макете стола: урон заливает его снизу, ОЗ —
             числом на нижней кромке. Вне стола эти слои скрыты стилями. */}
         <i className="portrait-damage" aria-hidden="true" style={{ height: `${Math.round((1 - Math.max(0, Math.min(1, player.hp / Math.max(1, player.maxHp)))) * 100)}%` }} />
         <b className="portrait-hp" aria-hidden="true">{Math.max(0, player.hp)}/{player.maxHp}{status && status.temporaryHp > 0 ? ` +${status.temporaryHp}` : ''}</b>
         <span className={`presence ${player.online ? 'online' : ''}`} aria-label={player.online ? 'В сети' : 'Не в сети'} />
-      </div>
+      </GameHeroPortrait>
       <div className="player-meta">
         <div className="player-name-row"><strong>{player.character}</strong>{turn && <Crown size={12} />}{!accessible && <LockKeyhole size={11} />}</div>
         <span>{playerRoleLabel(player)}{typing ? ' · печатает…' : ''}</span>
@@ -589,7 +589,7 @@ function PlayerHud({ player, hazards = [], combatActive = false, status, onChara
             внутри круга. КД и уровень вынесены в строку характеристик: значки
             поверх портрета наезжали на ОЗ. */}
         <span className="hud-portrait-frame">
-          <span className={`hud-portrait${hp <= 0 ? ' down' : ''}`} data-face={heroFaceMode(player)} style={heroFaceStyle(player)}>{!hasHeroPortrait(player) && <HeroFaceInitials hero={player} />}</span>
+          <GameHeroPortrait player={player} className={`hud-portrait${hp <= 0 ? ' down' : ''}`} />
           <span className="hud-portrait-damage" style={{ height: `${damagePercent}%` }} aria-hidden="true" />
           <span className={`hud-portrait-hp${hp <= 0 ? ' down' : ''}`} aria-hidden="true">{hp <= 0 ? 'без сознания' : `${hp}${temporaryHp > 0 ? ` +${temporaryHp}` : ''} / ${maxHp}`}</span>
         </span>
