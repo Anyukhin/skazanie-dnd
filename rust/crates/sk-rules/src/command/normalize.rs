@@ -146,6 +146,10 @@ pub fn normalize_command(input: &Value, state: &Value, uuid: Uuid<'_>) -> Result
             None => serde_json::json!({}),
         };
         let spell = sk_combat_content::combat_spells::canonical_combat_spell_for(Some(&Value::String(spell_id.clone())), Some(&options));
+        if let Some(targets) = first(&command, &["beam_target_ids", "beamTargetIds"]).cloned() {
+            set(&mut command, "beam_target_ids", targets);
+            delete(&mut command, "beamTargetIds");
+        }
         if let Some(missile_targets) = first(&command, &["missile_target_ids", "missileTargetIds"]) {
             if spell_id != "magic-missile" {
                 return Err(rule("Распределение дротиков допустимо только для «Волшебной стрелы»", "INVALID_MISSILE_TARGETS"));

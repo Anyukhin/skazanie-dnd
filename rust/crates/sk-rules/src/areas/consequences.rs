@@ -451,6 +451,11 @@ impl Resolve<'_> {
             if !effect_id.is_empty() && live.is_none() {
                 continue;
             }
+            if !turn_start && effect["cordon_version"] == 1 {
+                if let Some(mark) = area_trigger_mark_event(&working, &self.command, Some(&effect), &id, trigger) {
+                    push_all(&mut events, &mut working, vec![mark])?;
+                }
+            }
             if turn_start {
                 if area_effect_triggered_this_turn(&working, Some(live.as_ref().unwrap_or(&effect)), &id) {
                     continue;

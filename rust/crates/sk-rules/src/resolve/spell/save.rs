@@ -80,7 +80,16 @@ pub(super) fn saving_throw_spell(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
     };
     careful.extend(sculpted.iter().cloned());
     let any_affected = !cast.affected.is_empty() || !cast.npc_affected.is_empty();
-    let shared_roll = if js::truthy(cast.damage_expression.as_ref()) && any_affected && !js::truthy(field(&spell, "saveDamage")) {
+    // У «Усыхания» одна цель. Для существа-растения урон известен заранее,
+    // поэтому в журнал не должен попасть фиктивный бросок урона.
+    let blighted_plant = spell_id == "blight" && sk_core::game::uses_2014(&state)
+        && matches!(crate::spells::slots::creature_type_for(cast.affected.first()).as_str(), "plant" | "растение");
+    let shared_roll = if blighted_plant {
+        let expression = js::string(cast.damage_expression.as_ref());
+        let dice = sk_dice::parse_dice_expression(&expression)
+            .map_err(|_| crate::pause::rule::<crate::pause::Interrupt>("Не удалось определить максимум урона «Усыхания»", "INVALID_SPELL_DAMAGE"))?;
+        Some(json!({ "total": i64::from(dice.count) * i64::from(dice.sides) + dice.modifier }))
+    } else if js::truthy(cast.damage_expression.as_ref()) && any_affected && !js::truthy(field(&spell, "saveDamage")) {
         let roll = r.spell_roll(cast.damage_expression.clone().unwrap_or(Value::Null), &format!("spell_damage:{spell_id}"))?;
         r.rolls.push(roll.clone());
         r.push_die(roll.clone());
@@ -181,7 +190,7 @@ pub(super) fn saving_throw_spell(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
         options.insert("purpose".into(), Value::String(format!("spell_save:{spell_id}:{save_ability}")));
         options.insert("resistanceEligible".into(), Value::Bool(!automatic_save && auto_failed.is_none() && !careful.contains(&target_id)));
         options.insert("advantage".into(), advantage);
-        options.insert("disadvantage".into(), Value::Bool(cast.metamagic.contains("metamagic-heightened")));
+        options.insert("disadvantage".into(), Value::Bool(blighted_plant || cast.metamagic.contains("metamagic-heightened")));
         options.insert("avoid_or_end_condition".into(), if chosen.iter().any(|condition| condition.as_str() == Some("poisoned")) { json!("poisoned") } else { Value::Null });
         options.insert("visibility".into(), undef(command.get("visibility")));
         options.insert("difficulty".into(), Value::from(cast.spell_save_dc));
@@ -300,6 +309,9 @@ pub(super) fn saving_throw_spell(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
             put(&mut extra, "save_total", save.get("total"));
             extra.insert("save_dc".into(), Value::from(cast.spell_save_dc));
             extra.insert("saved".into(), Value::Bool(saved));
+            if blighted_plant {
+                extra.insert("maximized_by".into(), json!("blight"));
+            }
             payload_with(payload, Value::Object(extra))
         };
         if damage > 0 {

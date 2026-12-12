@@ -1,4 +1,4 @@
-//! Связь «Обессиливания» — `enervationLinkFor` и
+//! Связь «Обессиливания» и «Ведьминого снаряда» — `enervationLinkFor` и
 //! `enervationContinuationActionFor` (`rules-engine.mjs`, 10831–10901).
 //! Задача Р0.
 //!
@@ -11,7 +11,7 @@ use sk_core::{js, MechanicsSupport};
 
 use crate::core::{safe_integer_or, spread_value, string_of};
 
-/// Связь заклинателя с целью «Обессиливания».
+/// Связь с исходной целью заклинания, поддерживаемая действием.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EnervationLink {
     pub caster_id: String,
@@ -26,6 +26,10 @@ pub struct EnervationLink {
 }
 
 impl EnervationLink {
+    pub fn spell_id(&self) -> &str {
+        self.spell["id"].as_str().expect("заклинание из каталога")
+    }
+
     /// Объект связи JS (`{ caster_id, target_id, effect_id, slot_level, condition, spell, continuation }`).
     pub fn to_value(&self) -> Value {
         json!({
@@ -61,11 +65,15 @@ pub fn enervation_link_for(state: &Value, caster_id: Option<&Value>) -> Option<E
                 Some(id) => string_of(id),
                 None => string_of(condition),
             };
-            id == "enervated"
+            let linked = match id.as_str() {
+                "enervated" => !js::present(field("spell_id")) || js::string(field("spell_id")) == "enervation",
+                "witch-bolt-link" => sk_core::game::uses_2014(state) && js::s(field("spell_id")) == "witch-bolt",
+                _ => false,
+            };
+            linked
                 && js::s(field("source_actor")) == caster_id
                 && js::s(field("effect_id")) == effect_id
                 && js::safe_int(field("continuation_version"), 0) == 1
-                && (!js::present(field("spell_id")) || js::string(field("spell_id")) == "enervation")
         })
         .collect();
     candidates.sort_by(|left, right| sk_core::text::locale_compare(left.0, right.0));
@@ -74,7 +82,8 @@ pub fn enervation_link_for(state: &Value, caster_id: Option<&Value>) -> Option<E
         Some(ruleset) => json!({ "rulesetId": ruleset }),
         None => json!({}),
     };
-    let spell = sk_combat_content::combat_spells::canonical_combat_spell_for(Some(&json!("enervation")), Some(&options))?;
+    let spell_id = if condition["id"] == "witch-bolt-link" { "witch-bolt" } else { "enervation" };
+    let spell = sk_combat_content::combat_spells::canonical_combat_spell_for(Some(&json!(spell_id)), Some(&options))?;
     let continuation = spell.get("continuation").filter(|value| js::truthy(Some(value)))?;
     if js::s(continuation.get("actionId")).is_empty() {
         return None;
@@ -111,7 +120,9 @@ pub fn enervation_link_for(state: &Value, caster_id: Option<&Value>) -> Option<E
 /// `enervationContinuationActionFor(state, casterId, actionId)`: серверная
 /// запись действия продолжения, пока связь жива.
 pub fn enervation_continuation_action_for(state: &Value, caster_id: Option<&Value>, action_id: Option<&Value>) -> Option<Value> {
-    let link = enervation_link_for(state, caster_id)?;
+    let Some(link) = enervation_link_for(state, caster_id) else {
+        return crate::resolve::spell::continued::action_for(state, caster_id, action_id);
+    };
     let continuation_action = js::string(link.continuation.get("actionId"));
     if js::present(action_id) && js::string(action_id) != continuation_action {
         return None;
@@ -119,16 +130,20 @@ pub fn enervation_continuation_action_for(state: &Value, caster_id: Option<&Valu
     let range = js::max_of([0.0, js::number(Some(&safe_integer_or(link.continuation.get("range"), link.spell.get("range"))))]);
     let mut action = Map::new();
     action.insert("id".into(), Value::String(continuation_action));
-    action.insert("name".into(), Value::String("Продолжить «Обессиливание»".into()));
+    let witch_bolt = link.spell_id() == "witch-bolt";
+    let name = if witch_bolt { "Продолжить «Ведьмин снаряд»" } else { "Продолжить «Обессиливание»" };
+    action.insert("name".into(), Value::String(name.into()));
     action.insert("category".into(), Value::String("class".into()));
     action.insert("target".into(), Value::String("enemy".into()));
     action.insert("actionType".into(), Value::String("action".into()));
     action.insert("range".into(), js::num(range));
-    action.insert(
-        "description".into(),
-        Value::String("Действием повторно нанести исходной цели 4к8 некротического урона и восстановить половину фактически нанесённого урона.".into()),
-    );
-    action.insert("iconId".into(), Value::String("enervation".into()));
+    let description = if witch_bolt {
+        "Действием нанести той же цели 1к12 урона без броска атаки и расхода ячейки."
+    } else {
+        "Действием повторно нанести исходной цели 4к8 некротического урона и восстановить половину фактически нанесённого урона."
+    };
+    action.insert("description".into(), Value::String(description.into()));
+    action.insert("iconId".into(), Value::String(link.spell_id().into()));
     if let Some(url) = link.spell.get("sourceUrl") {
         action.insert("sourceUrl".into(), url.clone());
     }
@@ -138,7 +153,7 @@ pub fn enervation_continuation_action_for(state: &Value, caster_id: Option<&Valu
     }
     action.insert(
         "effect".into(),
-        json!({ "kind": "enervation-continuation", "spell_id": "enervation", "effect_id": link.effect_id, "target_id": link.target_id }),
+        json!({ "kind": "enervation-continuation", "spell_id": link.spell_id(), "effect_id": link.effect_id, "target_id": link.target_id }),
     );
     action.insert("continuation".into(), link.continuation.clone());
     Some(Value::Object(action))

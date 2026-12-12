@@ -79,7 +79,14 @@ pub fn enervation_trigger_reason(state: &Value, link: &EnervationLink) -> Option
     if expires_at.is_finite() && crate::world_clock::world_time_seconds(state) >= expires_at {
         return Some("duration-expired");
     }
-    if !condition_ids_for(state, &link.target_id).contains("enervated") {
+    let active = if link.spell_id() == "witch-bolt" {
+        sk_core::game::conditions(state, &link.target_id).iter().any(|entry| {
+            entry["id"] == "witch-bolt-link" && entry["effect_id"] == link.effect_id
+        })
+    } else {
+        condition_ids_for(state, &link.target_id).contains("enervated")
+    };
+    if !active {
         return Some("target-condition-missing");
     }
     None
@@ -111,7 +118,8 @@ pub fn has_enervation_continuation(state: &Value) -> bool {
     let Some(all) = state.get("mechanics").and_then(|mechanics| mechanics.get("conditions")).and_then(Value::as_object) else { return false };
     all.values().any(|conditions| {
         conditions.as_array().is_some_and(|items| {
-            items.iter().any(|condition| condition.get("id").and_then(Value::as_str) == Some("enervated") && js::safe_int(condition.get("continuation_version"), 0) > 0)
+            items.iter().any(|condition| matches!(condition.get("id").and_then(Value::as_str), Some("enervated" | "witch-bolt-link"))
+                && js::safe_int(condition.get("continuation_version"), 0) > 0)
         })
     })
 }
@@ -139,13 +147,16 @@ fn consumes_action(event: &Value, actor_id: &str) -> bool {
 pub fn close_enervation_after_other_action(result: Resolved, state: crate::normalized::StateIn<'_>) -> Result<Resolved, Halt> {
     let raw_state = state.raw;
     let command = &result.command;
-    if !js::truthy(Some(command)) || js::s(command.get("action_id")) == "enervation-repeat" {
+    if !js::truthy(Some(command)) {
         return Ok(result);
     }
     if !has_enervation_continuation(raw_state) {
         return Ok(result);
     }
     let Some(link) = enervation_link_for(state.normalized, command.get("actor_id")) else { return Ok(result) };
+    if command.get("action_id") == link.continuation.get("actionId") {
+        return Ok(result);
+    }
     let actor = js::string(command.get("actor_id"));
     let ended = result.events.iter().any(|event| {
         event.get("event_type").and_then(Value::as_str) == Some("ConcentrationEnded")
@@ -163,7 +174,7 @@ pub fn close_enervation_after_other_action(result: Resolved, state: crate::norma
     let ended_event = event_from(
         &command_with_rules(command, &[rule_ids::CONCENTRATION]),
         "ConcentrationEnded",
-        Some(json!({ "reason": "action-other", "effect_id": link.effect_id, "spell_id": "enervation" })),
+        Some(json!({ "reason": "action-other", "effect_id": link.effect_id, "spell_id": link.spell_id() })),
         Some(&targets),
     );
     let mut events = Vec::with_capacity(result.events.len() + 1);
@@ -183,7 +194,7 @@ pub fn close_enervation_after_triggers(result: Resolved, state: crate::normalize
     let creates_link = result.events.iter().any(|event| {
         let payload = event.get("payload");
         event.get("event_type").and_then(Value::as_str) == Some("ConditionAdded")
-            && payload.and_then(|payload| payload.get("condition")).and_then(Value::as_str) == Some("enervated")
+            && matches!(payload.and_then(|payload| payload.get("condition")).and_then(Value::as_str), Some("enervated" | "witch-bolt-link"))
             && js::safe_int(payload.and_then(|payload| payload.get("continuation_version")), 0) > 0
     });
     if !has_enervation_continuation(raw_state) && !creates_link {
@@ -215,7 +226,7 @@ pub fn close_enervation_after_triggers(result: Resolved, state: crate::normalize
         }
         let Some(reason) = enervation_trigger_reason(&projected, &link) else { continue };
         let source = command_with_rules(&command_with(&result.command, "actor_id", Value::String(link.caster_id.clone())), &[rule_ids::CONCENTRATION]);
-        let event = event_from(&source, "ConcentrationEnded", Some(json!({ "reason": reason, "effect_id": link.effect_id, "spell_id": "enervation" })), Some(&json!([link.caster_id])));
+        let event = event_from(&source, "ConcentrationEnded", Some(json!({ "reason": reason, "effect_id": link.effect_id, "spell_id": link.spell_id() })), Some(&json!([link.caster_id])));
         ended.insert(link.effect_id.clone());
         projected = apply_game_event(&projected, &event)?;
         appended.push(event);
@@ -260,7 +271,9 @@ pub fn close_finished_spell_buffs(result: Resolved, before: &Value) -> Result<Re
         let still_held = sk_core::game::mechanics(&after).get("conditions").and_then(Value::as_object).is_some_and(|all| {
             all.values().any(|entries| entries.as_array().is_some_and(|items| items.iter().any(|entry| crate::validate::common::strict_equal(entry.get("effect_id"), condition.get("effect_id")))))
         });
-        if still_held {
+        let lost_quiver = condition["spell_id"] == "swift-quiver" && condition["continuation_version"] == 2
+            && crate::spells::ammunition::quiver(&after, &caster_id).is_none_or(|id| condition["source_item_id"] != id);
+        if still_held && !lost_quiver {
             continue;
         }
         let source = command_with_rules(&command_with(&result.command, "actor_id", Value::String(caster_id.clone())), &[rule_ids::CONCENTRATION]);

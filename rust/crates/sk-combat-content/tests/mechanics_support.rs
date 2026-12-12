@@ -23,6 +23,17 @@ fn statuses_load_from_overrides_and_defaults() {
 }
 
 #[test]
+fn variant_only_in_phb_does_not_authorize_the_generated_card_in_another_edition() {
+    let overrides = json!({ "spells": { "fire-bolt": {
+        "mechanics2014": { "mechanicsSupport": "partial", "kind": "attack", "damage": "1d10" }
+    } } });
+    let cards = combat_spells::load_spell_cards(&payload(), &overrides).expect("вариант PHB 2014");
+    assert_eq!(cards[0]["mechanicsSupport"], "heuristic");
+    assert_eq!(cards[0]["mechanicsAccuracy"], "heuristic");
+    assert_eq!(cards[0]["mechanics2014"]["mechanicsSupport"], "partial");
+}
+
+#[test]
 fn typo_in_status_fails_the_load_and_names_the_card() {
     let overrides = json!({ "spells": { "fire-bolt": { "mechanicsSupport": "verified" }, "bless": { "mechanicsSupport": "verifed" } } });
     let error = combat_spells::load_spell_cards(&payload(), &overrides).expect_err("опечатка не загружается");

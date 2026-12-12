@@ -756,7 +756,9 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
             r.events.push(crate::combat::npc_items::npc_equipment_spent_event(&command, &Value::Object(spent)));
         }
     }
-    let hero_expenditure = if selected_profile.is_some() && !actor_is_enemy { hero_ammunition_expenditure(actor_ref, selected_profile.as_ref()) } else { None };
+    // Зачарованный колчан восполняет только стрелы своего бонусного залпа.
+    let replaced = sk_core::game::uses_2014(&state) && r.context.truthy("swiftQuiverVolley");
+    let hero_expenditure = if selected_profile.is_some() && !actor_is_enemy && !replaced { hero_ammunition_expenditure(actor_ref, selected_profile.as_ref()) } else { None };
     if let Some(expenditure) = hero_expenditure {
         let mut spent = Map::new();
         spent.insert("schema_version".into(), Value::from(AMMUNITION_SPENT_EVENT_SCHEMA_VERSION));
