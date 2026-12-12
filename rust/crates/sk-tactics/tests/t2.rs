@@ -7,7 +7,7 @@
 //! что у движка JS.
 
 use std::io::Read;
-use std::sync::LazyLock;
+use std::sync::{LazyLock, Mutex};
 
 use serde_json::{json, Value};
 use sk_core::js;
@@ -95,11 +95,14 @@ fn same(expected: &Value, actual: &Value) -> bool {
 }
 
 /// Намеренная правка поведения: `SK_FIXTURE_DUMP=<файл>` дописывает в файл
-/// ответы Rust разошедшихся случаев — ими эталон правится данными
+/// ответы Rust разошедшихся случаев (`t2` — решение, `t2-accept` —
+/// исполнение нового плана). Ими эталон правится данными
 /// (`rust/AGENTS.md` §1).
 fn dump_line(line: String) {
     use std::io::Write;
+    static LOCK: Mutex<()> = Mutex::new(());
     if let Ok(path) = std::env::var("SK_FIXTURE_DUMP") {
+        let _guard = LOCK.lock().expect("замок выгрузки");
         if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
             let _ = writeln!(file, "{line}");
         }
@@ -121,10 +124,22 @@ fn check_source(prefix: &str) {
         }
         total += 1;
         let f = js::s(case.get("f"));
-        let actual = run(&f, &args_of(case));
+        let args = args_of(case);
+        let actual = run(&f, &args);
         let expected = case.get("o").cloned().unwrap_or(Value::Null);
         if !same(&expected, &actual) {
             dump_line(format!("t2\t{index}\t{}", js::stringify(&actual)));
+            if std::env::var_os("SK_FIXTURE_DUMP").is_some()
+                && case.get("accept").is_some()
+                && matches!(f.as_str(), "planHeroCombatCommand" | "planHeroTurn")
+            {
+                if let Some(plan) = actual.get("ok") {
+                    let accepted = engine_acceptance(&f, &args[0], plan);
+                    if case["accept"] != accepted {
+                        dump_line(format!("t2-accept\t{index}\t{}", js::stringify(&accepted)));
+                    }
+                }
+            }
             failures.push(format!("#{index} {source} {f}\n  JS:   {}\n  Rust: {}", clip(&expected), clip(&actual)));
         }
     }
@@ -191,6 +206,26 @@ fn crossing_fire_interrupts_the_plan_before_end_turn() {
     assert_eq!(event["payload"]["trigger"], "spell-area-damage");
     assert_eq!(event["payload"]["actor_id"], "mage");
     assert_eq!(event["payload"]["action_ids"], json!(["cast:absorb-elements"]));
+}
+
+#[test]
+fn spells_selected_without_enemy_hp_resolve_on_the_full_state() {
+    // Вариант без хитов проверяет выбор игрока. Для исполнения сервер
+    // располагает полным состоянием этой же сцены.
+    for (full, projected) in [(617, 625), (659, 668), (1280, 1286), (1873, 1882)] {
+        let original = args_of(&FIXTURE.cases[full]);
+        let public = args_of(&FIXTURE.cases[projected]);
+        let selected = run("planHeroCombatCommand", &public);
+        assert_eq!(selected, run("planHeroCombatCommand", &original), "выбор #{projected}");
+        let plan = &selected["ok"];
+        assert_eq!(plan["command"]["command_type"], "CastSpell");
+        let target = &plan["command"]["target_id"];
+        let enemy = public[0]["enemies"].as_array().unwrap().iter().find(|enemy| enemy["id"] == *target).unwrap();
+        assert!(enemy.get("hp").is_none() && enemy.get("maxHp").is_none());
+        let resolved = engine_acceptance("planHeroCombatCommand", &original[0], plan);
+        assert!(resolved["ok"].as_u64().is_some_and(|count| count > 0), "#{projected} на #{full}: {resolved}");
+        assert_eq!(engine_acceptance("planHeroCombatCommand", &public[0], plan)["err"][0], "INVALID_SPELL_TARGET");
+    }
 }
 
 #[test]
