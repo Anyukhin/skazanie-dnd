@@ -54,6 +54,34 @@ fn scenario_state() -> Value {
 }
 
 #[test]
+fn loss_of_the_crown_and_hostility_are_not_proof_of_death() {
+    use sk_scenario::protected_npcs::{ares_dead, ares_held, ares_unavailable, crown_conflict, crown_holder, crown_independent, ARES_ID, CROWN_CONFLICT_FACT_ID, INDEPENDENT_QUEST_ID};
+    let mut state = scenario_state();
+    assert!(!crown_independent(&state));
+    state["worldMemory"] = json!({ "quests": [{ "id": INDEPENDENT_QUEST_ID }] });
+    assert!(crown_independent(&state));
+    assert!(!crown_conflict(&state));
+    state["worldMemory"] = json!({ "facts": [{ "id": CROWN_CONFLICT_FACT_ID }] });
+    assert!(crown_conflict(&state));
+    assert!(crown_independent(&state));
+    assert!(!ares_unavailable(&state));
+    state["captives"] = json!({ "captives": [{ "actor_id": ARES_ID, "status": "held" }] });
+    assert!(ares_held(&state) && ares_unavailable(&state) && !ares_dead(&state));
+    state["captives"]["captives"][0]["status"] = json!("released");
+    assert!(!ares_held(&state) && !ares_unavailable(&state));
+    state["npc_world"] = json!({ "vitals": { (ARES_ID): { "alive": true, "hp": 0 } } });
+    assert!(ares_unavailable(&state) && !ares_dead(&state));
+    state["npc_world"]["vitals"][ARES_ID]["alive"] = json!(false);
+    state["world_offices"] = json!({ "offices": [{ "id": "office:astohan-crown", "status": "vacant", "holder_npc_id": null }] });
+    assert!(ares_dead(&state));
+    assert_eq!(crown_holder(&state), None);
+    state["world_offices"]["offices"][0] = json!({ "id": "office:astohan-crown", "status": "held", "holder_npc_id": "astohan-ivara" });
+    assert_eq!(crown_holder(&state), Some("astohan-ivara"));
+    state["campaignConcept"]["campaign_mode"] = json!("persistent");
+    assert!(!ares_dead(&state) && !ares_unavailable(&state) && !crown_conflict(&state) && !crown_independent(&state));
+}
+
+#[test]
 fn protected_npcs_are_npcs_of_the_world_and_never_story_foes() {
     let scenario = scenario();
     let places = npc_places(scenario, &template());
