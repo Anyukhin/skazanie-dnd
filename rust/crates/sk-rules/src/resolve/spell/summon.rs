@@ -230,7 +230,10 @@ pub(super) fn additional_beams(r: &mut Resolve<'_>, cast: &Cast) -> Flow {
     }
     let command = cast.command.clone();
     let beams = crate::spells::slots::beam_count_for(cast.actor.as_ref(), Some(spell), command.get("slot_level"));
-    let requested = unique_strings(Some(command.get("target_ids").unwrap_or(&json!([]))));
+    let requested = match command.get("beam_target_ids").and_then(Value::as_array) {
+        Some(ids) => ids.iter().map(|id| js::s(Some(id))).collect(),
+        None => unique_strings(command.get("target_ids")),
+    };
     let fallback = js::string(Some(&r.target_id));
     let mut beam_state = r.project_events()?;
     let context = r.context.with("additionalBeam", Value::Bool(true));
@@ -243,6 +246,7 @@ pub(super) fn additional_beams(r: &mut Resolve<'_>, cast: &Cast) -> Flow {
             continue;
         }
         let mut beam_command = spread_value(Some(&command));
+        beam_command.shift_remove("beam_target_ids");
         beam_command.insert("command_id".into(), Value::String(format!("{}:beam:{}", template(command.get("command_id")), position + 1)));
         match beam_state.get("state_version") {
             Some(version) => {

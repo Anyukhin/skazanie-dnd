@@ -80,9 +80,12 @@ static TEMPLATES_2014: LazyLock<Vec<Value>> = LazyLock::new(|| SPELLS.iter().map
 fn merge_override(spell: &Value, overrides: Option<&Value>) -> Value {
     let id = js::s(spell.get("id"));
     let mechanics_override = prop(overrides, &id).filter(|value| js::truthy(Some(value)));
+    // Вариант только для PHB 2014 не должен открывать сгенерированный профиль
+    // в остальных редакциях, даже если у правки забыли указать внешний статус.
+    let common_override = mechanics_override.is_some_and(|card| card.get("mechanics2014").is_none() || card.get("kind").is_some());
     let mechanics_support = match defined(prop(mechanics_override, "mechanicsSupport")) {
         Some(value) => value.clone(),
-        None => Value::from(if mechanics_override.is_some() { MechanicsSupport::Partial } else { MechanicsSupport::Heuristic }),
+        None => Value::from(if common_override { MechanicsSupport::Partial } else { MechanicsSupport::Heuristic }),
     };
     let mut card = spell.as_object().cloned().unwrap_or_default();
     jsv::spread_into(&mut card, mechanics_override);
@@ -96,7 +99,7 @@ fn merge_override(spell: &Value, overrides: Option<&Value>) -> Value {
     }
     let accuracy = match defined(prop(mechanics_override, "mechanicsAccuracy")) {
         Some(value) => value.clone(),
-        None => Value::from(if mechanics_override.is_some() { "verified-dndsu" } else { "heuristic" }),
+        None => Value::from(if common_override { "verified-dndsu" } else { "heuristic" }),
     };
     card.insert("mechanicsAccuracy".into(), accuracy);
     card.insert("mechanicsSupport".into(), mechanics_support.clone());

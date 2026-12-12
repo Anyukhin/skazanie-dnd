@@ -538,13 +538,14 @@ pub fn condition_uses_effect_identity(condition: &str, payload: Option<&Value>) 
         return false;
     }
     condition == "longstrider"
+        || condition == "witch-bolt-link" && js::safe_int(field("continuation_version"), 0) == 1
         || condition.starts_with("protected-from-energy:")
         || crate::constants::SOURCE_SCOPED_BOOLEAN_CONDITIONS.contains(&condition)
         || js::present(field("repeat_save_timing"))
         || js::is_true(field("repeat_save_on_damage"))
         || js::present(field("escape_check_ability"))
         || js::present(field("start_turn_save"))
-        || field("spell_id").and_then(Value::as_str) == Some("vitriolic-sphere") && field("recurring_damage_timing").and_then(Value::as_str) == Some("turn-end")
+        || matches!(field("spell_id").and_then(Value::as_str), Some("vitriolic-sphere" | "melf-s-acid-arrow")) && field("recurring_damage_timing").and_then(Value::as_str) == Some("turn-end")
 }
 
 /// `castingTimeMinutes(castingTime)`: минуты накладывания по первому числу с

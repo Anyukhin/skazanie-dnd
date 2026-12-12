@@ -225,6 +225,9 @@ pub fn check_combat_action(v: &mut Validation<'_>) -> Step {
         if action_id == "enervation-repeat" {
             return Err(rule("Связь «Обессиливания» больше не существует", "ENERVATION_NOT_ACTIVE"));
         }
+        if action_id == "witch-bolt-repeat" && sk_core::game::uses_2014(state) {
+            return Err(rule("Связь «Ведьминого снаряда» больше не существует", "WITCH_BOLT_NOT_ACTIVE"));
+        }
         return Err(rule("Это действие недоступно активному герою", "COMBAT_ACTION_NOT_AVAILABLE"));
     };
     let action = crate::executable::Executable::admit(Some(action), "действия")?;
@@ -360,6 +363,9 @@ fn check_action_target(v: &mut Validation<'_>, action: &Value, actor_id: &str, a
     let continuation = at(effect, "kind").and_then(Value::as_str) == Some("enervation-continuation");
     let continuation_matches = continuation && js::string(Some(&target_value)) == js::string(at(effect, "target_id"));
     if continuation && !continuation_matches {
+        if at(effect, "spell_id").and_then(Value::as_str) == Some("witch-bolt") {
+            return Err(rule("«Ведьмин снаряд» можно продолжить только по исходной цели", "WITCH_BOLT_TARGET_MISMATCH"));
+        }
         return Err(rule("«Обессиливание» можно продолжить только по исходной цели", "ENERVATION_TARGET_MISMATCH"));
     }
     let action_id = action.get("id").and_then(Value::as_str);
@@ -389,6 +395,9 @@ fn check_action_target(v: &mut Validation<'_>, action: &Value, actor_id: &str, a
         let Some(link) = link.filter(|link| link.target_id == js::string(Some(&target_value))) else {
             return Err(rule("Связь «Обессиливания» больше не существует", "ENERVATION_NOT_ACTIVE"));
         };
+        if link.spell_id() == "witch-bolt" && crate::spells::enervation::enervation_trigger_reason(state, &link).is_some() {
+            return Err(rule("Цель больше недоступна для «Ведьминого снаряда»", "WITCH_BOLT_NOT_ACTIVE"));
+        }
         let reason = enervation_continuation_invalid_reason(state, &link).map_or(Value::Null, |reason| Value::String(reason.into()));
         let record = json!({
             "effect_id": link.effect_id,

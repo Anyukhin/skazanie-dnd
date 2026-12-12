@@ -422,7 +422,9 @@ fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
         r.events.push(counterspell);
         return Ok(());
     }
-    if combat_active && !r.events.iter().any(|event| event.get("event_type").and_then(Value::as_str) == Some("ReactionWindowOpened")) {
+    if combat_active && !(uses_2014 && r.context.truthy("additionalBeam"))
+        && !r.events.iter().any(|event| event.get("event_type").and_then(Value::as_str) == Some("ReactionWindowOpened"))
+    {
         readied_spell_window(r, &state, &combat, &command, &actor_id);
     }
     let spell_ability = field(&spell, "spellcastingAbility").filter(|value| js::truthy(Some(value))).map(|value| js::string(Some(value))).unwrap_or_else(|| "int".into());
@@ -757,6 +759,9 @@ fn dispatch_kind(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
     }
     if kind == "summon" {
         return super::summon::summon(r, cast);
+    }
+    if sk_core::game::uses_2014(&r.state) {
+        return Err(rule("Для этого вида заклинания нет серверного обработчика", "MECHANICS_NOT_VERIFIED"));
     }
     Ok(())
 }

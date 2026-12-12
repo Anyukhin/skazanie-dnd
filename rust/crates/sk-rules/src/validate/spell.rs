@@ -9,7 +9,7 @@
 //! навык усиления (`spell_option`).
 
 use serde_json::{json, Value};
-use sk_core::{js, MechanicsSupport};
+use sk_core::js;
 use sk_geometry::Point;
 
 use super::Validation;
@@ -73,6 +73,24 @@ fn living(target: Option<&Value>) -> bool {
     target.is_some_and(sk_core::game::is_living_actor)
 }
 
+/// Открытая клетка ещё не означает, что заклинатель видит существо.
+/// Для выбранных целей в области действует то же требование, что для одной цели.
+fn check_sight(state: &Value, spell: &Value, actor_id: &str, id: &str) -> Step {
+    if !js::is_true(field(spell, "requiresSight")) {
+        return Ok(());
+    }
+    let source = condition_ids_for(state, actor_id);
+    let target = condition_ids_for(state, id);
+    let darkness = (source.contains("magical-darkness") || target.contains("magical-darkness"))
+        && !crate::checks::saves::sees_in_magical_darkness(sk_core::game::find_actor(state, actor_id));
+    let sees_invisible = sk_core::game::uses_2014(state) && source.contains("see-invisibility");
+    let invisible = target.contains("invisible") && id != actor_id && !sees_invisible;
+    if source.contains("blinded") || source.contains("cannot-see") || invisible || darkness {
+        return Err(rule("Для этого заклинания нужно видеть выбранное существо", "SPELL_TARGET_REQUIRES_SIGHT"));
+    }
+    Ok(())
+}
+
 /// Блок 30 (6733–6735): магия стат-блока.
 pub fn check_monster_spell(v: &mut Validation<'_>) -> Step {
     if v.command.get("command_type").and_then(Value::as_str) != Some("CastSpell") {
@@ -132,6 +150,11 @@ pub fn check_cast_spell(v: &mut Validation<'_>) -> Step {
     }
     let spell = crate::executable::Executable::admit(Some(spell), "заклинания")?;
     let uses_2014 = sk_core::game::uses_2014(state);
+    if nn(v.command.get("beam_target_ids")).is_some()
+        && !(uses_2014 && kind == "attack" && crate::spells::slots::has_multiple_beams(Some(&spell)))
+    {
+        return Err(rule("Это заклинание не позволяет распределять лучи", "INVALID_BEAM_TARGETS"));
+    }
     if uses_2014 && action_type == Some("reaction") {
         return Err(rule("Заклинание-реакция применяется через окно реакции после подходящего события", "REACTION_NOT_AVAILABLE"));
     }
@@ -321,6 +344,7 @@ fn check_point_target(v: &mut Validation<'_>, spell: &Value, from: Point, maximu
             if !selected_in_area(state, &v.command, spell, id) {
                 return Err(rule("Цель находится вне области заклинания", "INVALID_SPELL_TARGET"));
             }
+            check_sight(state, spell, &actor_id, id)?;
         }
     }
     Ok(())
@@ -357,6 +381,7 @@ fn check_self_area_targets(v: &mut Validation<'_>, spell: &Value) -> Step {
         if !selected_in_area(state, &v.command, spell, id) {
             return Err(rule("Цель находится вне области заклинания", "INVALID_SPELL_TARGET"));
         }
+        check_sight(state, spell, &js::s(v.command.get("actor_id")), id)?;
     }
     let first = requested.first().cloned().unwrap_or_default();
     set_field(&mut v.command, "target_ids", js::strings_value(requested));
@@ -382,6 +407,19 @@ fn check_creature_targets(v: &mut Validation<'_>, spell: &Value, from: Point, ma
     };
     if requested.len() as i64 > maximum {
         return Err(rule("Слишком много целей для этого уровня ячейки", "TOO_MANY_SPELL_TARGETS"));
+    }
+    if let Some(raw) = nn(command.get("beam_target_ids")) {
+        let Some(ids) = raw.as_array().filter(|ids| ids.len() as i64 == maximum) else {
+            return Err(rule(format!("Нужно назначить цель для каждого из {maximum} лучей"), "INVALID_BEAM_TARGETS"));
+        };
+        if ids.iter().any(|id| !id.as_str().is_some_and(|id| requested.iter().any(|target| target == id)))
+            || requested.iter().any(|target| !ids.iter().any(|id| id == target))
+        {
+            return Err(rule("Цели лучей должны совпадать с выбранными существами", "INVALID_BEAM_TARGETS"));
+        }
+        // Общий разбор начинает с первой цели, остальные лучи исполняются по порядку.
+        set_field(&mut v.command, "target_ids", js::strings_value(unique_strings(Some(raw))));
+        set_field(&mut v.command, "target_id", ids[0].clone());
     }
     if field(spell, "id").and_then(Value::as_str) == Some("magic-missile") {
         if let Some(raw) = command.get("missile_target_ids").filter(|value| !value.is_null()) {
@@ -459,18 +497,18 @@ fn check_creature_targets(v: &mut Validation<'_>, spell: &Value, from: Point, ma
             if distance_value > maximum_range {
                 return Err(rule("Цель находится вне дальности заклинания", "TARGET_OUT_OF_RANGE"));
             }
-            let verified_2014 = sk_core::game::uses_2014(state) && MechanicsSupport::is(field(spell, "mechanicsSupport"), MechanicsSupport::Verified);
-            if distance_value > 5.0 || field(spell, "id").and_then(Value::as_str) == Some("longstrider") || verified_2014 {
+            // Соседние клетки разделяет в том числе стена или закрытая дверь.
+            if distance_value > 5.0 || field(spell, "id").and_then(Value::as_str) == Some("longstrider") || sk_core::game::uses_2014(state) {
                 crate::geometry::forced::assert_clear_actor_trajectory(&target_state, &source_id, id, Some(source_position), Some(to), blind)?;
             }
         }
-        if js::is_true(field(spell, "requiresSight")) {
-            let source_conditions = condition_ids_for(state, &actor_id);
-            let target_conditions = condition_ids_for(state, id);
-            let darkness = (source_conditions.contains("magical-darkness") || target_conditions.contains("magical-darkness")) && !crate::checks::saves::sees_in_magical_darkness(sk_core::game::find_actor(state, &actor_id));
-            if source_conditions.contains("blinded") || (target_conditions.contains("invisible") && *id != actor_id) || darkness {
-                return Err(rule("Для этого заклинания нужно видеть выбранное существо", "SPELL_TARGET_REQUIRES_SIGHT"));
-            }
+        check_sight(state, spell, &actor_id, id)?;
+    }
+    // У прямого заклинания NPC может быть временным боевым актёром.
+    // Поэтому его нет среди целей области, которые защищает spare_protected_npcs.
+    if sk_core::game::uses_2014(state) && kind.is_some_and(|kind| crate::resolve::opening_strike::HARMFUL_SPELL_KINDS.contains(&kind)) {
+        if let Some(refusal) = crate::society_helpers::protected_npc_harm_refusal(state, &requested) {
+            return Err(refusal);
         }
     }
     if separation > 0 && anchor.is_none() {

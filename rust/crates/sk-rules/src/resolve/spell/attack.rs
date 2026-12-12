@@ -375,6 +375,31 @@ pub(super) fn spell_attack(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
     if hit {
         on_hit(r, cast, &HitContext { state: &state, target: target.as_ref(), target_id: &target_id, weapon_profile: weapon_profile.as_ref(), weapon_source: weapon_source.as_ref(), critical, hit, attack: &attack, armor_class, protective_key: &protective_key })?;
     }
+    if spell_id == "ray-of-enfeeblement" && !hit && sk_core::game::uses_2014(&state) {
+        r.push_ruled(&[rule_ids::CONCENTRATION], "ConcentrationEnded",
+            json!({ "reason":"miss", "effect_id":cast.effect_id, "spell_id":spell_id }), actor_targets.clone());
+    }
+    if spell_id == "witch-bolt" && sk_core::game::uses_2014(&state) {
+        if hit {
+            let started = crate::world_clock::world_time_seconds(&state);
+            let base = js::safe_int(spell.get("continuationDurationSeconds"), 60);
+            let seconds = if cast.metamagic.contains("metamagic-extended") { 2 * base } else { base };
+            r.push_ruled(&[rule_ids::CONDITIONS, rule_ids::CONCENTRATION], "ConditionAdded", json!({
+                "condition": "witch-bolt-link", "duration": "concentration",
+                "source_actor": actor_id, "effect_id": cast.effect_id, "spell_id": spell_id,
+                "slot_level": super::common::slot_level_of(&spell, &command),
+                "timing_version": 2, "started_at_seconds": js::num(started),
+                "expires_at_seconds": js::num(started + seconds as f64),
+                "continuation_version": spell["continuationVersion"],
+                "continuation_damage": spell["continuation"]["damage"],
+                "continuation_damage_type": cast.damage_type, "continuation_range": cast.effective_range,
+                "continuation_upcast_dice_per_level": 0, "continuation_duration_seconds": seconds
+            }), json!([target_id]));
+        } else {
+            r.push_ruled(&[rule_ids::CONCENTRATION], "ConcentrationEnded",
+                json!({ "reason":"miss", "effect_id":cast.effect_id, "spell_id":spell_id }), actor_targets);
+        }
+    }
     if !hit && field(&spell, "damageOnMiss").and_then(Value::as_str) == Some("half") && js::truthy(cast.damage_expression.as_ref()) {
         let expression = Value::String(js::string(cast.damage_expression.as_ref()));
         let splash_roll = r.spell_roll(expression, &format!("spell_damage_on_miss:{spell_id}"))?;
@@ -673,6 +698,14 @@ fn on_hit(r: &mut Resolve<'_>, cast: &Cast, hit: &HitContext<'_>) -> Flow {
             let damage_type = nn(field(spell, "delayedDamageType")).or_else(|| nn(field(spell, "damageType"))).map(|value| js::string(Some(value))).unwrap_or_else(|| "untyped".into());
             payload.insert("recurring_damage_type".into(), Value::String(damage_type));
             payload.insert("recurring_once".into(), Value::Bool(true));
+            if uses_2014 && spell_id == "melf-s-acid-arrow" {
+                payload.insert("recurring_damage_timing".into(), json!("turn-end"));
+                if crate::combat::turn::is_active_turn_actor(state, target_id) {
+                    if let Some(key) = crate::areas::consequences::area_trigger_turn_key(state) {
+                        payload.insert("recurring_skip_turn_key".into(), Value::String(key));
+                    }
+                }
+            }
             put(&mut payload, "spell_id", field(spell, "id"));
         }
         r.push_ruled(&[rule_ids::CONDITIONS], "ConditionAdded", Value::Object(payload), json!([target_id]));

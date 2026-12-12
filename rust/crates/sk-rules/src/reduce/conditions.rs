@@ -25,13 +25,14 @@ fn condition_uses_effect_identity(condition: &str, payload: &Value) -> bool {
         return false;
     }
     condition == "longstrider"
+        || (condition == "witch-bolt-link" && payload["continuation_version"] == 1)
         || condition.starts_with("protected-from-energy:")
         || SOURCE_SCOPED_BOOLEAN_CONDITIONS.contains(&condition)
         || present(payload.get("repeat_save_timing"))
         || is_true(payload.get("repeat_save_on_damage"))
         || present(payload.get("escape_check_ability"))
         || present(payload.get("start_turn_save"))
-        || (s(payload.get("spell_id")) == "vitriolic-sphere" && s(payload.get("recurring_damage_timing")) == "turn-end")
+        || (matches!(payload["spell_id"].as_str(), Some("vitriolic-sphere" | "melf-s-acid-arrow")) && s(payload.get("recurring_damage_timing")) == "turn-end")
 }
 
 fn or_null(value: Option<&Value>) -> Value {

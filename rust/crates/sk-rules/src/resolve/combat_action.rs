@@ -571,20 +571,21 @@ fn run(r: &mut Resolve<'_>, a: &Act) -> Flow {
     }
 }
 
-/// Продолжение «Обессиливания» (15767–15849).
+/// Повтор урона действием по исходной цели заклинания.
 fn enervation_continuation(r: &mut Resolve<'_>, a: &Act) -> Flow {
     let link = crate::enervation_link::enervation_link_for(&a.state, a.command.get("actor_id"));
     let Some(link) = link.filter(|link| link.target_id == js::string(a.effect_field("target_id"))) else {
         return Err(rule("Связь «Обессиливания» больше не существует", "ENERVATION_NOT_ACTIVE"));
     };
     let continuation = coalesce(&[a.command.get("enervation_continuation")]).cloned().unwrap_or_else(js::obj);
-    r.events.push(a.action_event(vec![("spell_id", Value::String("enervation".into())), ("effect_id", Value::String(link.effect_id.clone())), ("continuation", Value::Bool(true))]));
+    let spell_id = link.spell_id();
+    r.events.push(a.action_event(vec![("spell_id", Value::String(spell_id.into())), ("effect_id", Value::String(link.effect_id.clone())), ("continuation", Value::Bool(true))]));
     let invalid = match coalesce(&[continuation.get("invalid_reason")]) {
         Some(reason) => js::string(Some(reason)),
         None => crate::spells::enervation::enervation_continuation_invalid_reason(&a.state, &link).unwrap_or("").to_string(),
     };
     if !invalid.is_empty() {
-        let payload = json!({ "reason": invalid, "effect_id": link.effect_id, "spell_id": "enervation" });
+        let payload = json!({ "reason": invalid, "effect_id": link.effect_id, "spell_id": spell_id });
         r.events.push(event_from(&a.rules(&[rule_ids::CONCENTRATION]), "ConcentrationEnded", Some(payload), Some(&a.actor_targets())));
         return Ok(());
     }
@@ -599,16 +600,16 @@ fn enervation_continuation(r: &mut Resolve<'_>, a: &Act) -> Flow {
     let upcast = safe_or(link.continuation.get("upcastDicePerLevel"), js::safe_int(link.spell.get("upcastDicePerLevel"), 0) as f64);
     let spell = spread_with(&link.spell, vec![("damage", Value::String(damage.clone())), ("upcastDicePerLevel", js::num(upcast))]);
     let expression = crate::spells::slots::scaled_spell_dice(Some(&spell), caster.as_ref(), Some(&js::num(slot_level))).filter(|value| !value.is_null()).unwrap_or(Value::String(damage));
-    let damage_roll = a.roll(r, Value::String(js::string(Some(&expression))), "spell_continuation_damage:enervation")?;
+    let damage_roll = a.roll(r, Value::String(js::string(Some(&expression))), &format!("spell_continuation_damage:{spell_id}"))?;
     r.rolls.push(damage_roll.clone());
-    r.events.push(a.die_rolled(&damage_roll, vec![("spell_id", Value::String("enervation".into())), ("effect_id", Value::String(link.effect_id.clone())), ("continuation", Value::Bool(true))]));
+    r.events.push(a.die_rolled(&damage_roll, vec![("spell_id", Value::String(spell_id.into())), ("effect_id", Value::String(link.effect_id.clone())), ("continuation", Value::Bool(true))]));
     let damage_state = reduce_events(&a.state, &r.events)?;
     let damage_type = js::string(coalesce(&[link.continuation.get("damageType")]).or_else(|| coalesce(&[link.spell.get("damageType")])).or(Some(&Value::String("necrotic".into()))));
     let payload = r.resolve_damage_payload(&damage_state, &link.target_id, damage_roll.get("total").cloned().unwrap_or(Value::Null), &Value::String(damage_type), None, None)?;
     let damage_event = event_from(
         &a.rules(&[rule_ids::DAMAGE]),
         "DamageApplied",
-        Some(spread_with(&payload, vec![("spell_id", Value::String("enervation".into())), ("effect_id", Value::String(link.effect_id.clone())), ("continuation", Value::Bool(true))])),
+        Some(spread_with(&payload, vec![("spell_id", Value::String(spell_id.into())), ("effect_id", Value::String(link.effect_id.clone())), ("continuation", Value::Bool(true))])),
         Some(&json!([link.target_id])),
     );
     r.events.push(damage_event.clone());
@@ -621,15 +622,15 @@ fn enervation_continuation(r: &mut Resolve<'_>, a: &Act) -> Flow {
     let life_steal = js::safe_int(payload.get("applied_amount"), 0).max(0) + js::safe_int(payload.get("temporary_hp_absorbed"), 0).max(0);
     let requested = (life_steal as f64 / 2.0).floor() as i64;
     let after = if condition_ids_for(&after_damage, &a.actor_id).contains("healing-blocked") { before } else { max_hp(healed).min(before + requested) };
-    if after > before {
+    if after > before && js::is_true(link.continuation.get("healsCasterHalfAppliedDamage")) {
         let payload = json!({
-            "spell_id": "enervation", "effect_id": link.effect_id, "continuation": true, "requested_amount": requested, "applied_amount": after - before,
+            "spell_id": spell_id, "effect_id": link.effect_id, "continuation": true, "requested_amount": requested, "applied_amount": after - before,
             "damage_for_life_steal": life_steal, "hp_before": before, "hp_after": after, "life_steal": true,
         });
         r.events.push(event_from(&a.rules(&[rule_ids::HEALING]), "HealingApplied", Some(payload), Some(&a.actor_targets())));
     }
     if hp_after_zero(&payload) {
-        let payload = json!({ "reason": "target-defeated", "effect_id": link.effect_id, "spell_id": "enervation" });
+        let payload = json!({ "reason": "target-defeated", "effect_id": link.effect_id, "spell_id": spell_id });
         r.events.push(event_from(&a.rules(&[rule_ids::CONCENTRATION]), "ConcentrationEnded", Some(payload), Some(&a.actor_targets())));
     }
     Ok(())
