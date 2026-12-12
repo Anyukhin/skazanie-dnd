@@ -4233,6 +4233,10 @@ impl GameOrchestrator {
         if let Some(voters) = input.field("scenarioLineVoters").filter(|voters| !voters.is_null()) {
             rules_context["scenarioLineVoters"] = voters.clone();
         }
+        if let Some(voters) = input.field("scenarioHostilityVoters").filter(|voters| !voters.is_null()) {
+            rules_context["scenarioHostilityVoters"] = voters.clone();
+            rules_context["scenarioHostilityNow"] = json!(self.now_ms());
+        }
         let mut turn_id = structured_command_turn_id(&campaign_id, &idempotency_key);
         let manual_roll = js::is_true(input.field("manualRoll"));
         let verified_roll = nullish(input.field("verifiedRoll"), None).cloned();
@@ -4281,7 +4285,13 @@ impl GameOrchestrator {
                 turn_id = structured_command_turn_id(&campaign_id, &idempotency_key);
             }
         }
-        let direct_speech = if !input.has_commands() && request_kind == "action" { direct_dialogue_speech(&message, &visible_state, &explicit_npc_id) } else { None };
+        let direct_speech = if !input.has_commands() && request_kind == "action" {
+            direct_dialogue_speech(&message, &visible_state, &explicit_npc_id).or_else(|| {
+                explicit_npc_id.is_empty().then(|| sk_story::court_intent::addressed_deed(&message, &visible_state)).flatten()
+            })
+        } else {
+            None
+        };
         let addressed_authored_speech = explicit_npc_id.is_empty() && direct_speech.as_ref().is_some_and(|(npc_id, utterance)| {
             dialogue_option_for_utterance(&original_state, npc_id, &player_id, utterance).is_some()
         });
@@ -5257,6 +5267,7 @@ impl GameOrchestrator {
                 intent: Some(intent.clone()),
                 verified_roll: verified_roll.clone(),
                 confirmed_action,
+                hostility_voters: rules_context.get("scenarioHostilityVoters").cloned(),
                 replay_reading: at(request_trace.as_ref(), &["adjudication_plan", "free_action_reading"]).cloned(),
             };
             let _ = manual_roll;

@@ -39,6 +39,16 @@ fn classify(message: &str) -> Option<&'static str> {
 }
 
 #[test]
+fn describing_a_lie_is_not_telling_one() {
+    for words in ["Арес солгал", "Арес обманул нас", "Они лгут", "Вы обманули меня!", "Разве я лгу?", "Я не хочу солгать Иваре", "Обвиняю Ареса в обмане"] {
+        assert_eq!(classify(words), None, "{words}");
+    }
+    for words in ["Я лгу Иваре", "Обманываю Ареса", "Хочу солгать Иваре", "Блефую", "Совру Иваре"] {
+        assert_eq!(classify(words), Some("deception"), "{words}");
+    }
+}
+
+#[test]
 fn classifier_reads_the_skill_and_ignores_negations_and_quotes() {
     assert_eq!(classify("убеждаю Марту помочь."), Some("persuasion"));
     assert_eq!(classify("обманываю Марту."), Some("deception"));

@@ -1046,17 +1046,18 @@ pub fn dialogue_option_for_utterance(state: &Value, npc_id: &str, player_id: &st
     }
     let aliases = RAW_DIALOGUE_CATALOG.as_ref().ok()?.get("utterance_aliases").and_then(|entries| entries.get(&dialogue.id));
     let plain_question = question_without_courtesy(&speech);
+    let court_option = crate::court_intent::court_option(npc_id, message);
     let mut matches = dialogue.options.iter().filter(|option| {
         let safe_question = ends_in_question(&option.label) && option.action.is_none() && option.check.is_none() && !option.ends;
         let matches_speech = |utterance: &str| {
             let normalized = normalized_utterance(utterance);
             normalized == speech || (safe_question && normalized == plain_question)
         };
-        matches_speech(&option.label) || aliases.and_then(|entry| entry.get(&option.id)).and_then(Value::as_array)
+        court_option == Some(option.id.as_str()) || matches_speech(&option.label) || aliases.and_then(|entry| entry.get(&option.id)).and_then(Value::as_array)
             .is_some_and(|aliases| aliases.iter().filter_map(Value::as_str).any(matches_speech))
     });
     let matched = matches.next()?;
-    let asks_instead_of_choosing = ends_in_question(message) && !ends_in_question(&matched.label)
+    let asks_instead_of_choosing = court_option.is_none() && ends_in_question(message) && !ends_in_question(&matched.label)
         && (matched.action.is_some() || matched.check.is_some() || matched.ends);
     if matches.next().is_some() || asks_instead_of_choosing {
         return Some(None);

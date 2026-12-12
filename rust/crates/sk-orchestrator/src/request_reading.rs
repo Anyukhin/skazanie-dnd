@@ -35,7 +35,7 @@ use serde_json::Value;
 use sk_agents::hostile_words::{hostile_context, hostile_words_reading, HostileReading};
 use sk_agents::scene_answers::{asks_about_belongings, asks_about_the_place, belongings_answer, look_around_answer, names_its_own_object, scene_answer, unclear_answer, SceneAnswerContext};
 use sk_agents::spell_out_of_combat::{named_cast_out_of_combat, no_magic_answer, NamedCast};
-use sk_core::js;
+use sk_core::{js, re, text};
 use sk_scenario::director_requests::{director_request, DirectorRequest};
 
 /// `value ?? []` для массива; не массив — пусто.
@@ -548,7 +548,17 @@ pub fn read_assault(input: &ReadingInput<'_>, intent: &Value) -> Option<HostileR
     // Вне боя и «атакую X» читается здесь: X может быть мирным или не вплотную.
     let out_of_combat = !js::is_true(js::path(input.original_state, &["mechanics", "combat", "active"]));
     let open = ["improvised_action", "unknown", "explore", "ability_check", "social"].contains(&kind.as_str()) || (kind == "attack" && (out_of_combat || targets_len(intent) == 0));
+    if !input.explicit_npc && ["attack", "improvised_action", "unknown"].contains(&kind.as_str()) && sk_agents::hostile_words::discusses_attack(input.message) {
+        return Some(HostileReading::Absent { text: "Нападение не объявлено. Если герой решит вступить в бой, укажите действие и одну цель.".to_string() });
+    }
     let reading = if open { hostile_words_reading(input.message, &hostile_context(input.original_state, input.player_id)) } else { None };
+    // Угроза трону даже вплотную требует того же подтверждения, что
+    // AttackNpc на карте. После начала боя остаются обычные атаки.
+    if let Some(HostileReading::Attack { target_id }) = &reading {
+        if out_of_combat && sk_scenario::protected_npcs::requires_hostility_decision(input.state, target_id) {
+            return Some(HostileReading::Fight { npc_id: target_id.clone() });
+        }
+    }
     // Участника доски (героя отряда, фигуру без записи NPC) разбор уже назвал
     // целью — заявку решает прежний путь.
     let named_on_board = targets_len(intent) > 0;
@@ -719,6 +729,23 @@ pub fn absent_addressee_intent(input: &ReadingInput<'_>, intent: &Value) -> Opti
         return None;
     }
     let kind = intent_kind(intent);
+    // У «поговорить со стражниками у ворот, чтобы узнать о разведчике»
+    // адресат стоит до темы разговора. Выбираем его только среди тех,
+    // кто виден здесь, даже если в конце фразы назван другой человек.
+    if let Some(address) = text::capture(
+        re!(r"^(?:(?:я|мы)\s+)?(?:(?:хочу|хотим|пытаюсь|пытаемся)\s+)?(?:поговорить|поговорю|поговорим|побеседовать|заговорить|заговариваю)\s+со?\s+([^,.:?!]{1,60}?)(?=\s+(?:у|про|о|об|около|на|для|чтобы|насчет|насчёт|и)\s+|[,.:?!]|$)", "iu"),
+        input.message, 1,
+    ) {
+        let ids = sk_rules::scene_view::named_partner_ids(&address, input.visible_state);
+        match ids.as_slice() {
+            [id] => return Some(serde_json::json!({ "intent": "social", "targets": [id], "mentioned_entities": [id], "missing_information": [], "requires_clarification": false })),
+            [] if sk_story::intent_parser::names_social_role(&address) => {
+                return Some(serde_json::json!({ "intent": "social", "targets": [], "mentioned_entities": [], "missing_information": ["npc_id"], "requires_clarification": true, "absent_npc": { "name": address, "reason": "not_here" } }));
+            }
+            [] => {}
+            _ => return Some(ambiguous_partner_intent(&ids, input.visible_state)),
+        }
+    }
     if !["improvised_action", "unknown", "explore", "social"].contains(&kind.as_str()) || js::truthy(intent.get("free_action_kind")) || js::is_true(intent.get("roleplay_speech")) {
         return None;
     }
@@ -951,12 +978,36 @@ pub fn read_nothing_left(scene: &SceneReading<'_>, reading: &Value, hero_name: &
         return None;
     }
     sk_scenario::campaign_scenario::campaign_scenario(state)?;
+    if let Some(answer) = missing_landmark(state, message) {
+        return Some(answer);
+    }
     let skill = js::s(reading.get("skill")).replace('_', "-");
     let request = outcomes::record_request(message, reading).filter(|request| outcomes::nothing_left_applies(state, message, *request))?;
     if sk_memory::world_memory::has_unambiguous_authored_clue(state, &skill, message) || outcomes::scene_record_secret(state, &skill).is_some() {
         return None;
     }
     living.then(|| scene.place()).flatten().or_else(|| Some(outcomes::nothing_left_text(request, hero_name, &js::s(js::path(state, &["scene", "location"])))))
+}
+
+/// Прицельный осмотр требует видимого объекта. Общий поиск места или
+/// улики («ищу…») по-прежнему может открыть то, что пока не видно.
+fn missing_landmark(state: &Value, message: &str) -> Option<String> {
+    let words = text::lower(message);
+    let object = text::capture(
+        re!(r"^(?:(?:я|мы)\s+)?(?:хочу\s+)?(?:осмотр(?:еть|ю|им)|осматрива(?:ю|ем)|изуч(?:ить|аю|аем))\s+(\p{L}+(?:\s+\p{L}+){0,2})", "u"),
+        &words, 1,
+    )?;
+    let noun = object.split_whitespace().next()?;
+    let kind = sk_scene_base::scene_requirements::SCENE_REQUIREMENT_KINDS.iter().find(|kind| {
+        !kind.assets.is_empty() && (kind.pattern.find(&object).ok().flatten().is_some_and(|m| m.start() == 0)
+            || kind.label.split_whitespace().last() == Some(noun))
+    })?;
+    let revealed = sk_agents::action_adjudicator::revealed_prop_predicate(state);
+    let visible = list(js::path(state, &["scene", "map", "props"])).iter().any(|prop| {
+        let asset = js::s(prop.get("assetId").or_else(|| prop.get("asset_id")));
+        revealed.test(prop) && (kind.assets.contains(&asset.as_str()) || text::lower(&js::s(prop.get("label"))).split_whitespace().any(|word| word == noun))
+    });
+    (!visible).then(|| format!("Сейчас здесь не видно объекта «{noun}». Осмотритесь или выберите видимый предмет на карте. Бросок не нужен."))
 }
 
 // ---------------------------------------------------------------------------

@@ -34,6 +34,7 @@ use axum::http::StatusCode;
 use serde_json::{json, Map, Value};
 use sk_agents::free_action_adjudication::assert_free_action_confirmation;
 use sk_agents::player_request_router::{propose_agent_interaction, propose_routed_travel, resolve_party_decision};
+use sk_character::quest_decisions::{propose_quest_abandonment, QuestDecisionRequest};
 use sk_core::{js, text};
 use sk_director::director_scene_transition::{director_transition_fingerprint, resolved_party_decision_reference};
 use sk_orchestrator::game_orchestrator::{authored_dialogue_request_fingerprint, authored_narration_replay_matches, HandleInput, NarrationProgress, NarrationStart};
@@ -442,6 +443,48 @@ fn interaction_description(effects: &Value) -> Result<Value, Failure> {
     }
 }
 
+/// Уточняем только видимое принятое поручение короля. Голосование остаётся
+/// обычным PartyDecisionOpened, ни одного голоса за игрока здесь нет.
+async fn propose_crown_refusal(core: &Rc<GameCore>, turn: &Turn, previous: Option<&sk_store::CommitResult>) -> Result<Value, Failure> {
+    let Turn { app, campaign_id, player_id, action, idempotency_key, state, .. } = turn;
+    let quest = if let Some(previous) = previous {
+        previous.events.iter().find_map(|event| event.pointer("/payload/interaction/questAbandonment/questId"))
+            .ok_or_else(|| policy_error("Этот ключ уже использован для другого действия", "IDEMPOTENCY_CONFLICT"))?
+    } else {
+        let mut active = state.pointer("/worldMemory/quests").and_then(Value::as_array).into_iter().flatten().filter(|quest| {
+            quest["status"] == "active" && matches!(quest["visibility"].as_str(), Some("party" | "public"))
+                && quest.pointer("/responsibility/npc_id").and_then(Value::as_str) == Some(sk_scenario::protected_npcs::ARES_ID)
+                && quest["id"].as_str().is_some_and(|id| !id.starts_with("quest:chapter:"))
+        });
+        let Some(quest) = active.next() else {
+            return Ok(director_reply(json!("У отряда нет принятого поручения Ареса. О своём отказе от службы можно сказать королю лично."), empty_effects(), state));
+        };
+        if active.next().is_some() {
+            return Ok(director_reply(json!("У отряда несколько поручений короля. Выберите нужное в журнале заданий и предложите отказаться от него."), empty_effects(), state));
+        }
+        &quest["id"]
+    };
+    let voters = crate::access::unanimous_voter_snapshot(app, campaign_id, state).await?;
+    let journal = crate::projection::HookedJournal(&core.events);
+    let executor = sk_store::executor::AuthoritativeExecutor::new(&journal);
+    let request = QuestDecisionRequest {
+        campaign_id,
+        actor_id: Some(&json!(player_id)),
+        quest_id: Some(quest),
+        idempotency_key: Some(&json!(idempotency_key)),
+        voter_snapshot: &|_| voters.clone(),
+        now: sk_core::clock::now_ms(),
+        action: Some("abandon"),
+    };
+    let executed = propose_quest_abandonment(&executor, request, action).map_err(|error| Failure::new(error.message(), Some(error.code())))?;
+    let commit = executed.commit;
+    let mut result = director_reply(json!("Отказ от поручения Ареса вынесен на голосование. До решения отряда задание остаётся в силе."), empty_effects(), &commit.state);
+    result["mechanics"] = Value::Array(commit.events);
+    result["authoritative_state"] = (*commit.state).clone();
+    result["idempotent_replay"] = Value::Bool(executed.replayed);
+    Ok(result)
+}
+
 async fn turn_body(core: &Rc<GameCore>, turn: &Turn, hub: &NarrationHub, message_id: &str, transport: &Arc<Mutex<Transport>>, reservation: &mut Option<Value>) -> Result<Value, Caught> {
     let Turn { app, user, body, action, request_kind, conversation_only, campaign_id, room, state, player_id, explicit_npc_id, npc_dialogue, authored_dialogue_replay, idempotency_key } = turn;
     let (conversation_only, request_kind) = (*conversation_only, *request_kind);
@@ -557,6 +600,14 @@ async fn turn_body(core: &Rc<GameCore>, turn: &Turn, hub: &NarrationHub, message
     };
     let services = crate::orchestration::orchestration(core, app)?;
     let branch = async {
+        if !conversation_only && explicit_npc_id.is_empty() && !authored_dialogue_replay && verified_roll.is_null()
+            && !js::truthy(body.get("clarification_id")) && !js::truthy(body.get("confirmed_proposal_id"))
+            && sk_scenario::protected_npcs::astohan_adventure(state)
+            && sk_story::court_intent::proposes_abandonment(action)
+        {
+            let previous = core.events.get_by_idempotency_key(campaign_id, idempotency_key).map_err(Failure::from)?;
+            return propose_crown_refusal(core, turn, previous.as_ref()).await;
+        }
         if let Some((duplicate, resolution)) = director_replay {
             return replay_director_scene_transition(core, app, &services, campaign_id, state, user, action, idempotency_key, &duplicate, resolution).await;
         }
@@ -603,6 +654,16 @@ async fn turn_body(core: &Rc<GameCore>, turn: &Turn, hub: &NarrationHub, message
         let mut patch = Map::new();
         let treaty_voters = crate::access::scenario_treaty_voter_snapshot(app, campaign_id, state, player_id).await?;
         patch.insert("scenarioTreatyVoters".into(), treaty_voters);
+        // Перекрыть и заведомо подложенное клиентом поле вне сцены Ареса.
+        let hostility_voters = if !conversation_only && sk_scenario::protected_npcs::astohan_adventure(state)
+            && sk_rules::scene_view::npcs_here(state).iter().any(|npc| npc["id"] == sk_scenario::protected_npcs::ARES_ID)
+            && !js::truthy(state.pointer("/mechanics/combat/active"))
+        {
+            crate::access::unanimous_voter_snapshot(app, campaign_id, state).await?
+        } else {
+            Value::Null
+        };
+        patch.insert("scenarioHostilityVoters".into(), hostility_voters);
         if barrier_request {
             let line_voters = crate::access::scenario_line_voter_snapshot(app, campaign_id, state, player_id).await?;
             if !line_voters.is_null() {
