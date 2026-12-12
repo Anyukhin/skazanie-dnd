@@ -27,11 +27,17 @@ pub(super) fn resolve_hostility(r: &mut Resolve<'_>) -> Flow {
         if marker["schemaVersion"] != 1 || !requires_hostility_decision(&r.state, &npc_id) {
             consumed["unavailable"] = json!("Условия нападения изменились. Предложите отряду новое решение.");
         } else {
-            let input = json!({
-                "command_type": "AttackNpc", "campaign_id": r.command["campaign_id"],
+            let mut input = json!({
+                "campaign_id": r.command["campaign_id"], "actor_id": marker["actorId"],
                 "command_id": format!("{}:hostility", js::s(r.command.get("command_id"))),
-                "actor_id": marker["actorId"], "npc_id": npc_id,
             });
+            if marker["action"] == "execute-captive" {
+                input["command_type"] = json!("ExecuteCaptive");
+                input["captive_id"] = marker["captiveId"].clone();
+            } else {
+                input["command_type"] = json!("AttackNpc");
+                input["npc_id"] = json!(npc_id);
+            }
             let context = Context::default()
                 .with("scenarioHostilityResolution", json!(true))
                 .with("__resolve_depth", json!(r.context.resolve_depth()));

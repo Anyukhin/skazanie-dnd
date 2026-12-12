@@ -220,6 +220,21 @@ pub fn neglect_captive(r: &mut Resolve<'_>) -> Flow {
 pub fn execute_captive(r: &mut Resolve<'_>) -> Flow {
     let captive = captive_of(r, "npc_id")?;
     let npc_id = get(&captive, "npc_id");
+    // Согласие на бой не даёт разрешения на казнь после его окончания.
+    if r.context.is_true("scenarioHostilityResolution") {
+        let decision = &r.state["agentInteraction"];
+        let marker = &decision["scenarioHostility"];
+        if !sk_memory::party_decision::scenario_hostility_approved(decision) || marker["action"] != "execute-captive"
+            || marker["npcId"] != npc_id || marker["captiveId"] != captive["id"] || marker["actorId"] != r.command["actor_id"]
+        {
+            return Err(crate::pause::rule("Нет согласия отряда на казнь этого пленника", "SCENARIO_HOSTILITY_CONFIRMATION_REQUIRED"));
+        }
+    } else if sk_scenario::protected_npcs::requires_hostility_decision(&r.state, &js::s(Some(&npc_id))) {
+        let event = sk_memory::party_decision::scenario_hostility_opened_event(&r.state, &r.command, &r.context.json(), &js::s(Some(&npc_id)))
+            .map_err(|error| Interrupt::Rule(error.into()))?;
+        r.events.push(event);
+        return Ok(());
+    }
     let vital = npc_vital_for(&r.state, &npc_id);
     let amount = js::safe_int(vital.get("hp"), 1).max(1);
     let options = NpcHarmOptions {
