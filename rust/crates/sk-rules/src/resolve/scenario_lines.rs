@@ -46,7 +46,7 @@ pub fn resolve_scenario_line(r: &mut Resolve<'_>) -> Flow {
 /// «Барьер не восстановить. Ломаете?». Голосующих снимает маршрут
 /// (`scenarioLineVoters`: назначенные героям игроки, и отключённые тоже),
 /// без него голосует весь отряд по героям. Кворум и голоса фиксируются при
-/// открытии (`roster_decision_policy`), исход исполняет сервер командой
+/// открытии (`unanimous_decision_policy`), исход исполняет сервер командой
 /// `ResolveScenarioLineDecision`.
 pub fn propose_scenario_line(r: &mut Resolve<'_>) -> Flow {
     let actor = js::string(r.command.get("actor_id"));
@@ -71,7 +71,7 @@ pub fn propose_scenario_line(r: &mut Resolve<'_>) -> Flow {
             fallback
         }
     };
-    options.insert("policy".into(), sk_memory::party_decision::roster_decision_policy(r.state.get("partyDecisionPolicy")));
+    options.insert("policy".into(), sk_memory::party_decision::unanimous_decision_policy(r.state.get("partyDecisionPolicy")));
     let event = sk_memory::party_decision::party_decision_opened_event(&interaction, r.command.get("actor_id"), &Value::Object(options)).map_err(|error| Interrupt::Rule(error.into()))?;
     r.events.push(event);
     Ok(())
@@ -80,6 +80,9 @@ pub fn propose_scenario_line(r: &mut Resolve<'_>) -> Flow {
 /// Решение отряда принято за шаг `choice`: вариант набрал кворум явных
 /// голосов (как договор, `scenario_treaty_decision_approved`).
 fn line_decision_approved(decision: &Value, choice: &str) -> bool {
+    if decision["policy"]["policyVersion"] == sk_memory::party_decision::UNANIMOUS_DECISION_POLICY_VERSION {
+        return sk_memory::party_decision::unanimously_approved(decision, choice);
+    }
     let required = decision.get("requiredVotes").and_then(Value::as_u64).unwrap_or(0) as usize;
     let votes = decision.get("votes").and_then(Value::as_object).map_or(0, |votes| votes.values().filter(|vote| vote.as_str() == Some(choice)).count());
     text(decision.get("resolvedOptionId")) == choice && required > 0 && votes >= required
@@ -287,6 +290,9 @@ pub fn treaty_card_terms(state: &Value, command: &Value) -> Option<(Value, Strin
 pub fn treaty_decision_choice(decision: &Value) -> Option<&'static str> {
     let resolved = text(decision.get("resolvedOptionId"));
     let (_, choice) = TREATY_TERMS_OPTIONS.iter().find(|(option, _)| *option == resolved)?;
+    if decision["policy"]["policyVersion"] == sk_memory::party_decision::UNANIMOUS_DECISION_POLICY_VERSION {
+        return sk_memory::party_decision::unanimously_approved(decision, resolved).then_some(*choice);
+    }
     let required = decision.get("requiredVotes").and_then(Value::as_u64).unwrap_or(0) as usize;
     let votes = decision.get("votes").and_then(Value::as_object).map_or(0, |votes| votes.values().filter(|vote| vote.as_str() == Some(resolved)).count());
     (text(decision.get("resolutionReason")) == "quorum" && required > 0 && votes >= required).then_some(*choice)

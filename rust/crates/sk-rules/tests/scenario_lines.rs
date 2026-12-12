@@ -452,7 +452,22 @@ fn a_lone_hero_breaks_the_barrier_after_answering_a_one_vote_decision() {
 }
 
 #[test]
-fn two_heroes_break_the_barrier_only_by_majority_and_a_refusal_leaves_the_line_open() {
+fn two_of_three_cannot_break_the_barrier() {
+    let heroes = ["hero", "ally", "third"];
+    let state = at_heart_with(&heroes);
+    let open = settled(&state, &resolve(&propose("ask", "hero"), &state, party(&heroes)).expect("предложение"));
+    assert_eq!(open["agentInteraction"]["requiredVotes"], 3);
+    let two = vote(&vote(&open, "hero", "break_barrier"), "ally", "break_barrier");
+    assert_eq!(two["agentInteraction"]["status"], "open");
+    let split = vote(&two, "third", "decline");
+    assert!(execute(&split).expect_err("единогласия нет").contains("PARTY_DECISION_REQUIRED"));
+    let all = vote(&split, "third", "break_barrier");
+    let done = execute(&all).expect("все согласны");
+    assert_eq!(lomar_outcome(&settled(&all, &done)), Some("barrier_broken"));
+}
+
+#[test]
+fn two_heroes_break_the_barrier_only_together_and_a_refusal_leaves_the_line_open() {
     let state = at_heart_with(&["hero", "ally"]);
     let open = settled(&state, &resolve(&propose("ask", "ally"), &state, party(&["hero", "ally"])).expect("предложение"));
     assert_eq!(open["agentInteraction"]["requiredVotes"], 2, "{:#?}", open["agentInteraction"]);

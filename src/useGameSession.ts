@@ -1379,7 +1379,7 @@ export function useGameSession(options: {
     const idle: CommandOutcome = { ok: false, error: 'Нет принятого решения, которое можно продолжить.' }
     if (!interaction || interaction.status !== 'resolved') return idle
     // Типизированное решение исполняет сервер и восстанавливает при reconnect.
-    if (interaction.questAbandonment || interaction.questAcceptance || interaction.scenarioTreaty || interaction.scenarioLine || isAutomaticWorldTravel(interaction)) return idle
+    if (interaction.questAbandonment || interaction.questAcceptance || interaction.scenarioTreaty || interaction.scenarioLine || interaction.scenarioHostility || isAutomaticWorldTravel(interaction)) return idle
     const winner = interaction.options.find((option) => option.id === interaction.resolvedOptionId)
     if (!winner) return idle
     return submitAction(`[РЕШЕНИЕ ГРУППЫ] ${winner.label}`, playerId)
