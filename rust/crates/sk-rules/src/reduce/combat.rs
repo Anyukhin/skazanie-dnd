@@ -298,6 +298,11 @@ pub fn combat_action_used(state: &mut Value, event: &Event) {
                     next = with(&spent, json!({ "action_economy_version": ACTION_ECONOMY_EVENT_VERSION }));
                 }
             }
+            // Магия накладывается при заготовке. При выпуске в другой
+            // ход новых ограничений на заклинания не возникает.
+            if payload.get("readied_spell_2014_version").and_then(Value::as_u64) == Some(1) {
+                next["other_spell_cast_2014"] = Value::Bool(true);
+            }
             set_economy(state, &actor_id, next);
         } else if truthy(payload.get("restore_action")) {
             let already_ready = economy.get("action") != Some(&Value::Bool(false));

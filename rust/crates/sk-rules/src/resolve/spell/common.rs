@@ -422,8 +422,15 @@ fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
         r.events.push(counterspell);
         return Ok(());
     }
-    if combat_active && !r.events.iter().any(|event| event.get("event_type").and_then(Value::as_str) == Some("ReactionWindowOpened")) {
+    if combat_active && combat.get("readied").and_then(Value::as_object).is_some_and(|entries| !entries.is_empty())
+        && !r.events.iter().any(|event| event.get("event_type").and_then(Value::as_str) == Some("ReactionWindowOpened"))
+        && (!uses_2014 || (!r.context.truthy("readiedRelease") && !r.context.truthy("additionalBeam") && !js::is_true(command.get("readied_bypassed"))
+            && crate::reactions::perceptible_cast(&state, &actor_id, &spell)))
+    {
         readied_spell_window(r, &state, &combat, &command, &actor_id);
+        if uses_2014 && r.events.last().and_then(|event| event.get("event_type")).and_then(Value::as_str) == Some("ReactionWindowOpened") {
+            return Ok(());
+        }
     }
     let spell_ability = field(&spell, "spellcastingAbility").filter(|value| js::truthy(Some(value))).map(|value| js::string(Some(value))).unwrap_or_else(|| "int".into());
     let spell_modifier = ability_modifier(at(at(actor.as_ref(), "abilities"), &spell_ability));
@@ -783,14 +790,22 @@ fn readied_spell_window(r: &mut Resolve<'_>, state: &Value, combat: &Value, comm
                     !blocking.iter().any(|condition| ids.contains(*condition))
                 }
         })
-        .filter(|(ready_id, entry)| js::truthy(at(Some(entry), "spell_id")) || crate::targets::distance_between_actors(state, ready_id, actor_id).is_none_or(|distance| distance <= 5.0))
+        .filter(|(ready_id, entry)| {
+            if !sk_core::game::uses_2014(state) {
+                return js::truthy(entry.get("spell_id")) || crate::targets::distance_between_actors(state, ready_id, actor_id).is_none_or(|distance| distance <= 5.0);
+            }
+            let range = entry.get("range_feet").and_then(Value::as_f64).unwrap_or(5.0);
+            let other_target = matches!(entry.get("target_kind").and_then(Value::as_str), Some("self" | "ally"));
+            (other_target || crate::targets::distance_between_actors(state, ready_id, actor_id).is_some_and(|distance| distance <= range))
+                && crate::reactions::readied_source_visible(state, ready_id, actor_id, crate::tactical_geometry::actor_point(state, actor_id))
+        })
         .collect();
     let rank = |id: &str| order.get(id).map_or(9_007_199_254_740_991_i64, |index| *index as i64);
     candidates.sort_by(|(left, _), (right, _)| rank(left).cmp(&rank(right)).then_with(|| sk_core::text::locale_compare(left, right)));
     let Some((ready_id, entry)) = candidates.into_iter().next() else { return };
     let option = crate::core::readied_option_for(Some(&entry), None);
     let reasoned = crate::core::readied_option_for(Some(&entry), Some("Враг начал творить заклинание"));
-    let payload = json!({
+    let mut payload = json!({
         "id": format!("reaction:{}:readied", template(command.get("command_id"))),
         "trigger": "readied",
         "readied_trigger": "enemy-casts-spell",
@@ -801,6 +816,9 @@ fn readied_spell_window(r: &mut Resolve<'_>, state: &Value, combat: &Value, comm
         "action_options": [reasoned],
         "damage": null,
     });
+    if sk_core::game::uses_2014(state) {
+        payload["pending_spell_command"] = crate::core::command_with(command, "readied_bypassed", json!(true));
+    }
     r.push_ruled(&[rule_ids::REACTION], "ReactionWindowOpened", payload, json!([ready_id]));
 }
 

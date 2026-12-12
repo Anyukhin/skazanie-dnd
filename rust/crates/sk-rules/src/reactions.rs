@@ -26,6 +26,14 @@ use crate::tactical_geometry::{actor_point, point_json};
 /// закрывают в одной команде.
 pub const REACTION_PREFERENCE_CHAIN_LIMIT: usize = 8;
 
+/// Пауза между командами. При сближении шаг уже совершён, поэтому
+/// повторяемой команды нет, но следующая атака должна дождаться решения.
+pub(crate) fn waits_for_choice(state: &Value, window: &Value) -> bool {
+    js::truthy(window.get("pending_command"))
+        || js::truthy(window.get("pending_spell_command"))
+        || (window.get("trigger").and_then(Value::as_str) == Some("readied") && sk_core::game::uses_2014(state))
+}
+
 fn at<'a>(value: Option<&'a Value>, key: &str) -> Option<&'a Value> {
     value.and_then(|value| value.as_object()).and_then(|map| map.get(key))
 }
@@ -623,6 +631,28 @@ pub fn silvery_barbs_reaction_for(state: &Value, source_actor_id: &str, preferre
     reactors.into_iter().next()
 }
 
+/// Восприятие сигнала для «Готовности». Учитываем реальную конечную клетку
+/// перемещения. Заготовка сама по себе не открывает скрытого противника.
+pub(crate) fn readied_source_visible(state: &Value, id: &str, source: &str, to: Option<sk_geometry::Point>) -> bool {
+    let conditions = condition_ids_for(state, source);
+    if conditions.contains("invisible") || conditions.contains("hidden") || condition_ids_for(state, id).contains("blinded") {
+        return false;
+    }
+    let actor = sk_core::game::find_actor(state, source);
+    if matches!(at(actor, "visibility").and_then(Value::as_str), Some("gm_only" | "hidden")) || js::is_true(at(actor, "hidden")) {
+        return false;
+    }
+    crate::geometry::forced::has_clear_actor_trajectory(state, id, source, actor_point(state, id), to, false)
+}
+
+/// Воспринять можно хотя бы один не скрытый компонент заклинания.
+pub(crate) fn perceptible_cast(state: &Value, id: &str, spell: &Value) -> bool {
+    let Some(components) = spell.get("components").filter(|value| js::truthy(Some(value))) else { return true };
+    let subtle = condition_ids_for(state, id).contains("metamagic-subtle");
+    let special = matches!(components.get("special"), Some(Value::Array(items)) if !items.is_empty()) || matches!(components.get("special"), Some(Value::String(text)) if !text.is_empty());
+    js::truthy(components.get("material")) || special || (!subtle && (js::truthy(components.get("verbal")) || js::truthy(components.get("somatic"))))
+}
+
 /// `counterspellWindowFor(state, command, spell)`: окно контрзаклинания при
 /// заклинании врага (или `None`).
 pub fn counterspell_window_for(state: &Value, command: &Value, spell: &Value) -> Option<Value> {
@@ -630,15 +660,8 @@ pub fn counterspell_window_for(state: &Value, command: &Value, spell: &Value) ->
         return None;
     }
     let actor_id = js::s(command.get("actor_id"));
-    if sk_core::game::uses_2014(state) {
-        if let Some(components) = spell.get("components").filter(|value| js::truthy(Some(value))) {
-            let subtle = condition_ids_for(state, &js::string(command.get("actor_id"))).contains("metamagic-subtle");
-            let special = matches!(components.get("special"), Some(Value::Array(items)) if !items.is_empty()) || matches!(components.get("special"), Some(Value::String(text)) if !text.is_empty());
-            let perceptible = js::truthy(components.get("material")) || special || (!subtle && (js::truthy(components.get("verbal")) || js::truthy(components.get("somatic"))));
-            if !perceptible {
-                return None;
-            }
-        }
+    if sk_core::game::uses_2014(state) && !perceptible_cast(state, &actor_id, spell) {
+        return None;
     }
     let reaction = counterspell_reaction_for(state, &actor_id)?;
     let mut option = Map::new();

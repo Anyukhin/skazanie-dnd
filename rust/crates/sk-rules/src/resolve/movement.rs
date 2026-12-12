@@ -693,7 +693,9 @@ fn readied_reactor(state: &Value, mover_id: &str, from: &Value, destination: Opt
         let before = footprint_distance(ready_actor, mover, &at_point, from);
         let after = footprint_distance(ready_actor, mover, &at_point, destination);
         // Именно «подошёл»: был дальше досягаемости, стал в её пределах.
-        if before.unwrap_or(0.0) > 5.0 && after.unwrap_or(0.0) <= 5.0 {
+        if before.unwrap_or(0.0) > 5.0 && after.is_some_and(|distance| distance <= 5.0)
+            && (!sk_core::game::uses_2014(state) || crate::reactions::readied_source_visible(state, &ready_id, mover_id, Some(Point::from_value(Some(destination)))))
+        {
             eligible.push((ready_id, entry));
         }
     }

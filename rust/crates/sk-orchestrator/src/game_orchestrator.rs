@@ -111,6 +111,8 @@ fn trace_error(error: TraceStoreError) -> OrchestratorError {
     }
 }
 
+mod ready_intent;
+
 /// Отказ реестра уточнений: `Object.assign(new Error(message), { code })`.
 fn registry_error(error: RuleError) -> OrchestratorError {
     OrchestratorError::coded(&error.code, error.message)
@@ -4696,6 +4698,14 @@ impl GameOrchestrator {
         // Прочтения заявки (`request_reading`): каждый слой спрашивается на своём
         // месте потока, старшее берётся один раз — после социального поступка.
         let mut readings = Claims::default();
+        if !input.has_commands() && explicit_npc_id.is_empty() && !npc_dialogue && !question_to_npc && verified_roll.is_none() {
+            if let Some(command) = ready_intent::command(authoritative_state.value(), &player_id, &message)
+                .map_err(|message| OrchestratorError::Rule(RuleError::new("READIED_ACTION_AMBIGUOUS", message)))?
+            {
+                rules_context["serverAuthoritativeCombat"] = json!(true);
+                input = input.with(vec![("commands", json!([command]))]);
+            }
+        }
         if !input.has_commands() && explicit_npc_id.is_empty() && verified_roll.is_none() {
             if let Some(command) = barrier_break_command(authoritative_state.value(), &player_id, &message) {
                 readings.claim(ReadingKind::BarrierBreak);
