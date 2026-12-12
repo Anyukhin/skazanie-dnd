@@ -2334,6 +2334,7 @@ fn apply_astohan_journal_guidance(state: &Value, scene: &mut Value, memory: &mut
             text.starts_with("Получить поручение Ареса") || text.starts_with("Получить кошель короля")
         });
         let next = if signed { "Предъявить подписанное признание Саргату в Жаровне Вулканиса." }
+            else if both && sk_social::court::public_hearing(state) { "Двор выслушал показания. Обсудить с Саргатом условия мира." }
             else if both { "Предъявить двору собранные показания или обсудить их с Саргатом." }
             else if testimony { "Сверить показания Гедрика с походным журналом в архиве Штормберга." }
             else { "Изучить донесения о налёте и выбрать, с чего начать расследование." };

@@ -236,12 +236,16 @@ test('давние показания и показанный Ореном жу�
     event_type: 'KnowledgeRevealed', event_id: 'court-proof', actor_id: hero, target_ids: [hero, ally], visibility: 'party',
     payload: { fact_id: fact, source_kind: 'npc', source_event_ids: ['gedrik-testimony'] },
   }])
+  expectStatus(await first.choose('my-choice', 'refuse-service'))
   expectStatus(await second.choose('journal', 'journal', oren))
   const open = expectStatus(await first.choose('present', 'accuse', ivara))
   assert.ok(choice(open).sets.includes('astohan-public-hearing'))
   assert.match(choice(open).reply, /показани|обвинени/iu)
   assert.equal(events(open, 'WorldFactRecorded').length, 1)
   assert.equal(events(open, 'KnowledgeRevealed').length, 0)
+  const personal = await first.room()
+  assert.doesNotMatch(personal.scene.objective, /предъявить двору|подписанное признание/iu)
+  assert.match(personal.scene.objective, /Саргат/iu)
   const other = await second.room()
   assert.ok(!options(other, ivara).includes('accuse'))
   assert.ok(!options(other).includes('accuse'))
