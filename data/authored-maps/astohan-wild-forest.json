@@ -24,7 +24,8 @@
  "checks": [
   {"name": "у Трента на тропе к Сердцу", "x": 53, "y": 22},
   {"name": "у брода через ручей", "x": 40, "y": 46},
-  {"name": "у кострища Ломара", "x": 68, "y": 23}
+  {"name": "у кострища Ломара", "x": 68, "y": 23},
+  {"name": "у дуба над обрывом", "x": 52, "y": 38}
  ],
  "legend": {
   "0": {"zone": "thicket", "moveCost": 2},
@@ -319,7 +320,7 @@
   {"asset": "tree_spruce", "at": [47, 12, 2, 2]},
   {"asset": "tree_spruce", "at": [79, 12, 2, 2]},
   {"asset": "tree_spruce", "at": [32, 12, 2, 2]},
-  {"asset": "tree_oak", "at": [30, 12, 2, 2]},
+  {"asset": "tree_stump", "at": [30, 12]},
   {"asset": "tree_birch", "at": [54, 12, 2, 2]},
   {"asset": "tree_spruce", "at": [74, 12, 2, 2]},
   {"asset": "tree_oak", "at": [40, 12, 2, 2]},
@@ -634,7 +635,7 @@
   {"asset": "tree_birch", "at": [55, 37, 2, 2]},
   {"asset": "tree_birch", "at": [86, 37, 2, 2]},
   {"asset": "tree_birch", "at": [8, 37, 2, 2]},
-  {"asset": "tree_birch", "at": [51, 37, 2, 2]},
+  {"asset": "tree_birch", "at": [51, 37]},
   {"asset": "tree_spruce", "at": [13, 38, 2, 2]},
   {"asset": "tree_oak", "at": [40, 38, 2, 2]},
   {"asset": "rock_cluster", "at": [58, 38, 2, 2]},
