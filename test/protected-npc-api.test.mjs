@@ -281,6 +281,9 @@ for (const [command_type, words, event, status] of [
     const { server, client, room, send, vote, journal, dice } = await playCourtBattle(t, code)
     const captiveOf = (state) => state.captives.captives.find((entry) => entry.npc_id === ARES)
     const captive_id = captiveOf(journal.state).id
+    assert.notEqual((await room()).scene_npcs.find((npc) => npc.id === ARES)?.can_start_combat, true)
+    assert.ok((await send('attack-captive', { command_type: 'AttackNpc', npc_id: ARES })).status >= 400)
+    assert.equal((await readJournal(server, code)).events.length, journal.events.length)
     const first = expectStatus(await send('propose-disposition', { command_type, captive_id }))
     assert.deepEqual(first.mechanics.map((entry) => entry.event_type), ['PartyDecisionOpened'])
     const proposed = (await readJournal(server, code)).state.agentInteraction
