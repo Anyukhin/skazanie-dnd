@@ -1949,6 +1949,64 @@ fn with_hero_promise(out: &mut Map<String, Value>, state: &Value, profile: &Valu
     }
 }
 
+/// Вопрос об отношении или службе не меняет ни того, ни другого. Право
+/// выдать жалование и принять донесение берётся из тех же правил, что у
+/// самой команды. Знать об отказе и о новом правителе можно и без модели.
+fn court_response(state: &Value, npc: &str, hero: &str, message: &str, check: Option<&Value>) -> Option<Value> {
+    use sk_scenario::protected_npcs::{ares_dead, ares_unavailable, astohan_adventure, crown_conflict, crown_holder, ARES_ID};
+    use sk_social::court::{crown_service_refusal, needs_apology, personal_conflict, public_hearing, reconciled, refused_service, IVARA, OREN};
+    if !matches!(npc, ARES_ID | IVARA | OREN) || check.is_some() || !astohan_adventure(state)
+        || sk_social::social_words::insult_words(message)
+    {
+        return None;
+    }
+    let subject = text::lower(message).replace('ё', "е");
+    let service = text::test(re!(r"поручен|служб|служи|награ[дт]|кошел|кошль|казн[аеуы]|казначе|оружейн|довери|жалован|снаряж|задани", "u"), &subject);
+    let relation = text::test(re!(r"вражд|враг|отношен|относит|серди|обид|примир|извин|прощен|простил|ссор|мир между|помниш|помните", "u"), &subject);
+    let office = text::test(re!(r"престол|правит|держит власть|на троне|от имени корон|принимает донесени|жив ли (?:король|арес)|(?:король|арес) жив", "u"), &subject);
+    let relation_question = relation || service;
+    let political = text::test(re!(r"обвинен|показани|разбирательств|слушани|протокол", "u"), &subject);
+    let truce = text::test(re!(r"перемири|договор|мир с|миром|соглашени", "u"), &subject);
+    let (stance, line) = match npc {
+        ARES_ID if needs_apology(state, hero) && (relation_question || truce || message.contains('?')) => (
+            "guarded", "Я помню, что произошло между нами. Поручений и денег от меня не получишь. Хочешь говорить мирно — начни с извинения.",
+        ),
+        ARES_ID if (personal_conflict(state, hero) || crown_conflict(state)) && (relation_question || truce || message.contains('?')) => (
+            "hostile", "Я тебе не доверяю. Моей печати и золота тебе не дам. Если принёс свидетельства о походе, предъяви их при дворе.",
+        ),
+        ARES_ID if relation_question && refused_service(state, hero) => (
+            "neutral", "Я помню твой отказ. Ты волен идти своим путём, без моей грамоты и денег. За своих спутников ты не решал.",
+        ),
+        ARES_ID if service && crown_service_refusal(state, hero).is_some() => (
+            "neutral", "Вы решили действовать самостоятельно. Корона не снабжает ваш отряд.",
+        ),
+        ARES_ID if relation && reconciled(state, hero) => (
+            "guarded", "Я принял твоё извинение. Говорить мы можем. За то, что помнит стража, отвечай перед ней.",
+        ),
+        IVARA | OREN if ares_unavailable(state) && (office || truce || service || political) => {
+            let line = if crown_holder(state) == Some(IVARA) {
+                if npc == IVARA { "Печать Валедора теперь у меня. Донесения принимаю я. Говорите, что видели сами." }
+                else { "Печать Валедора теперь у маршала Ивары. Я могу засвидетельствовать то, что видел в архиве." }
+            } else if ares_dead(state) {
+                "Арес погиб. Престол пока пуст. Донесения и показания можно сохранить для двора. Распоряжаться казной сейчас некому."
+            } else {
+                "Арес сейчас не принимает. Мои полномочия не дают права говорить от его имени. Документы для двора можно сохранить в архиве."
+            };
+            ("guarded", line)
+        }
+        _ if political && public_hearing(state) => (
+            "neutral", "Показания внесены в протокол. Теперь их можно проверить при дворе. Решения по делу ещё нет.",
+        ),
+        _ => return None,
+    };
+    let name = match npc { ARES_ID => "Арес", IVARA => "Ивара", _ => "Орен" };
+    Some(json!({
+        "reply": format!("{name} отвечает: «{line}»"),
+        "stance": stance, "confidence": 1, "disclosed_fact_ids": [], "disclosed_claim_ids": [],
+        "relationship_delta": 0, "promise": null,
+    }))
+}
+
 /// Авторский вариант Ивары работает и из свободной реплики, как карточка
 /// `ChooseDialogueOption`. Это не модельная догадка: ответ и раскрытие берутся
 /// из каталога диалогов, а доступность проверяется тем же списком вариантов.
@@ -2162,7 +2220,9 @@ impl NpcSocialController {
             return Ok(None);
         };
         let profile = npc_profile_at_world_time(persisted, state);
-        if js::is_false(get(Some(&profile), "available")) {
+        if js::is_false(get(Some(&profile), "available"))
+            || (npc_id == sk_scenario::protected_npcs::ARES_ID && sk_scenario::protected_npcs::ares_unavailable(state))
+        {
             return Ok(None);
         }
         let role = str_value("npc_social");
@@ -2187,7 +2247,8 @@ impl NpcSocialController {
         let hero_id = js::string(Some(player_id));
         let leads = conversation_leads(state, &profile, message, Some(&social), &hero_id)?;
         let request = RespondInput { state: reply_state, hero_id, message, turn_id, check, just_seen };
-        let authored = deed.and_then(|words| authored_free_dialogue_response(state, &profile, &request.hero_id, &js::s(Some(words))))
+        let authored = court_response(state, &npc_id, &request.hero_id, &js::s(message), check)
+            .or_else(|| deed.and_then(|words| authored_free_dialogue_response(state, &profile, &request.hero_id, &js::s(Some(words)))))
             .or_else(|| authored_stance_response(state, &profile, &request.hero_id, message, check));
         if let Some(authored) = authored {
             let mut out = normalized_result(&authored, &profile, state, &request.hero_id, message, turn_id, check, &leads, self.living_voice)?;

@@ -793,9 +793,10 @@ export function JournalView({ state, onAbandonQuest, onAcceptQuest, questBusy = 
           <header><ScrollText size={15} /><strong>Предложенные задания</strong><span>{offers.length}</span></header>
           {offers.map((quest) => <article className="quest-card" key={quest.id}>
             <b>{quest.title}</b>{quest.summary && <p>{quest.summary}</p>}
-            {questGiver(quest) && <p>{questGiver(quest)}</p>}
+            {quest.can_accept === false ? <p>Ваш герой сейчас не может принять это задание.</p>
+              : questGiver(quest) && <p>{questGiver(quest)}</p>}
             {onAcceptQuest && quest.visibility !== 'gm_only' && <button className="quest-abandon-button"
-              disabled={!canAbandonQuest || questBusy || Boolean(state.agentInteraction)}
+              disabled={quest.can_accept === false || !canAbandonQuest || questBusy || Boolean(state.agentInteraction)}
               aria-label={`Принять задание «${quest.title}»`} onClick={() => onAcceptQuest(quest.id)}>Принять задание</button>}
           </article>)}
         </div>}

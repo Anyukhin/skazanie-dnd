@@ -2092,6 +2092,7 @@ export type WorldMemoryProjection = {
     status?: string
     objectives?: string[]
     giver_npc_id?: string | null
+    can_accept?: boolean
     responsibility?: { schema_version: 1; type: 'npc'; npc_id: string; death_policy: 'impossible' }
       | { schema_version: 1; type: 'office'; office_id: string; death_policy: 'transfer' }
     visibility?: 'public' | 'party' | 'gm_only'

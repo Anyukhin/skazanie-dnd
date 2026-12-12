@@ -84,6 +84,9 @@ pub fn check_scenario_purse(v: &mut Validation<'_>) -> Step {
     if string_list(at(v.state.get("scenario_attention"), &["purse_paid"])).contains(&actor_key(v)) {
         return Err(rule("Этот герой уже получил кошель короля", "SCENARIO_PURSE_ALREADY_PAID"));
     }
+    if let Some(reason) = sk_social::court::crown_service_refusal(v.state, &actor_key(v)) {
+        return Err(rule(reason, "CROWN_SERVICE_UNAVAILABLE"));
+    }
     set_field(&mut v.command, "visibility", json!("party"));
     Ok(())
 }
@@ -140,7 +143,10 @@ pub fn check_dialogue(v: &mut Validation<'_>) -> Step {
     if command_type(v) != DIALOGUE_COMMAND_TYPE {
         return Ok(());
     }
-    let Some(dialogue) = sk_story::campaign_dialogues::dialogue_for(v.state, v.command.get("npc_id")) else {
+    let Some(dialogue) = sk_story::campaign_dialogues::dialogue_for_hero(v.state, v.command.get("npc_id"), &actor_key(v)) else {
+        if v.command["npc_id"] == sk_scenario::protected_npcs::ARES_ID && sk_scenario::protected_npcs::ares_unavailable(v.state) {
+            return Err(rule("Собеседника здесь нет", "DIALOGUE_NPC_ABSENT"));
+        }
         return Err(rule("С этим собеседником нет разговора с вариантами", "DIALOGUE_ABSENT"));
     };
     let Some(hero) = party_hero(v) else { return Err(rule("Говорит герой отряда", "ACTOR_FORBIDDEN")) };
@@ -212,6 +218,9 @@ pub fn check_scenario_armory(v: &mut Validation<'_>) -> Step {
     }
     if string_list(at(v.state.get("scenario_attention"), &["armory_taken"])).contains(&actor_key(v)) {
         return Err(rule("Этот герой уже выбрал вещь в оружейной", "SCENARIO_ARMORY_ALREADY_TAKEN"));
+    }
+    if let Some(reason) = sk_social::court::crown_service_refusal(v.state, &actor_key(v)) {
+        return Err(rule(reason, "CROWN_SERVICE_UNAVAILABLE"));
     }
     if !includes(rules.get("catalog_ids"), v.command.get("catalog_id")) {
         let names: Vec<String> = rules

@@ -1665,6 +1665,7 @@ dependencies = [
  "sk-memory",
  "sk-npc-world",
  "sk-ruleset",
+ "sk-social",
  "sk-society",
  "sk-store",
  "thiserror",

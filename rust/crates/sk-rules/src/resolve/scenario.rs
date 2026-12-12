@@ -19,6 +19,8 @@ use crate::dice_record::RulesDice;
 use crate::pause::{Fault, Interrupt, Flow};
 use crate::society_helpers::npc_departure_events;
 
+mod court;
+
 fn missing(key: &str) -> Interrupt {
     Fault::type_error(format!("Cannot read properties of null (reading '{key}')")).into()
 }
@@ -307,6 +309,7 @@ pub fn choose_dialogue_option(r: &mut Resolve<'_>) -> Flow {
         conversation.insert("check".into(), json!({ "skill": field(check, "skill"), "success": field(check, "success"), "total": field(check, "total") }));
     }
     r.events.push(event_from(&r.command, "NpcConversationRecorded", Some(json!({ "conversation": Value::Object(conversation) })), Some(&pair)));
+    court::consequences(r, &option, &outcome, &chosen_event_id);
     if grant_reward {
         let reward = reward_id.unwrap_or_default();
         let item = sk_items::item_catalog::materialize_catalog_item(&reward, Some(&json!({ "quantity": 1, "origin": "gifted" })));

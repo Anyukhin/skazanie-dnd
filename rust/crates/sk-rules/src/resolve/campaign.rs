@@ -47,6 +47,13 @@ fn draft_event(command: &Value, draft: &Value) -> Value {
 pub fn resolve_quest_decision(r: &mut Resolve<'_>) -> Flow {
     let drafts = sk_memory::party_decision::quest_decision_events(&r.command, &r.state, &r.context.json()).map_err(quest_decision_halt)?;
     for draft in drafts {
+        // Пока отряд голосовал, корона могла лишиться представителя.
+        // Тогда погашаем голосование, не обещая невыполнимого поручения.
+        if draft["event_type"] == "QuestAccepted" && draft["payload"]["quest_id"] == sk_social::court::CROWN_REPORT
+            && sk_social::court::report_refusal(&r.state, "").is_some()
+        {
+            continue;
+        }
         r.events.push(draft_event(&r.command, &draft));
     }
     Ok(())
