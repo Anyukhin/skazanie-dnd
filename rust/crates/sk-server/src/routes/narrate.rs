@@ -467,11 +467,13 @@ async fn propose_crown_refusal(core: &Rc<GameCore>, turn: &Turn, previous: Optio
     let voters = crate::access::unanimous_voter_snapshot(app, campaign_id, state).await?;
     let journal = crate::projection::HookedJournal(&core.events);
     let executor = sk_store::executor::AuthoritativeExecutor::new(&journal);
+    let actor = json!(player_id);
+    let key = json!(idempotency_key);
     let request = QuestDecisionRequest {
         campaign_id,
-        actor_id: Some(&json!(player_id)),
+        actor_id: Some(&actor),
         quest_id: Some(quest),
-        idempotency_key: Some(&json!(idempotency_key)),
+        idempotency_key: Some(&key),
         voter_snapshot: &|_| voters.clone(),
         now: sk_core::clock::now_ms(),
         action: Some("abandon"),
