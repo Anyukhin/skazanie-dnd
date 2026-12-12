@@ -1,0 +1,134 @@
+/* Локальный множитель применяется только к шрифту. Размеры сетки,
+   значков и портретов по-прежнему задаёт общий масштаб интерфейса. */
+.table-shell {
+  --story-base: var(--fs-2xl);
+  --tab-base: 15px;
+  --story-size: calc(var(--story-base) * var(--chronicle-text-scale));
+  --author-size: calc(var(--fs-lg) * var(--chronicle-text-scale));
+  --tab-size: calc(var(--tab-base) * var(--hud-text-scale));
+}
+@media (max-height: 820px) {
+  .table-shell { --story-base: var(--fs-xl); }
+}
+@media (max-width: 1600px) {
+  .table-shell { --tab-base: 14px; }
+}
+@media (max-width: 760px) {
+  .table-shell { --tab-base: var(--fs-sm); }
+}
+.table-shell .server-column .message.system .message-body > p { font-size: calc(var(--fs-sm) * var(--chronicle-text-scale)); }
+.table-shell .server-column .action-hints li { font-size: calc(var(--fs-md) * var(--chronicle-text-scale)); }
+
+/* Сохраняем исходную вёрстку при 100%. В длинном ряду каждая вкладка
+   получает место под полную подпись, фокус и прокрутку до её края. */
+.table-shell[data-hud-text] .turn-rail > .hotbar-decks > .hotbar-tabs {
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: 2px;
+}
+.table-shell[data-hud-text] .turn-rail > .hotbar-decks > .hotbar-tabs button {
+  flex: none;
+  white-space: nowrap;
+  scroll-snap-align: start;
+  font-size: var(--tab-size);
+}
+.table-shell[data-hud-text] .turn-rail > .hotbar-decks > .hotbar-tabs button > span:not(.hotbar-tab-count) { font-size: var(--tab-size); }
+.table-shell[data-hud-text] .turn-rail .hud-side-title { font-size: calc(14px * var(--hud-text-scale)); }
+@media (min-width: 761px) {
+  /* Не позволяем подписи вытеснить колонку действий. */
+  .table-shell[data-hud-text] .turn-rail-side .end-turn-move {
+    max-width: 134px;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.05;
+  }
+  .table-shell[data-hud-text] .turn-rail .hud-side-title {
+    max-width: 103px;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+    text-align: center;
+    line-height: 1;
+  }
+  /* «Переключатели» занимают всю ширину блока уже при 100%.
+     Одно длинное слово оставляем целым над двумя плитками. */
+  .table-shell[data-hud-text] .turn-rail .hud-toggles .hud-side-title {
+    font-size: min(15px, calc(14px * var(--hud-text-scale)));
+    letter-spacing: -.04em;
+  }
+  .table-shell[data-hud-text] .turn-rail > .hud-tray .hero-resource.class-pool {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+  .table-shell[data-hud-text] .turn-rail > .hud-tray .hero-resource.class-pool em {
+    min-width: 0;
+    white-space: normal;
+    text-align: center;
+    line-height: min(.97em, 14px);
+  }
+}
+.table-shell[data-hud-text] .turn-rail > .hud-tray .hero-resource.class-pool em { font-size: calc(var(--fs-xxs) * var(--hud-text-scale)); }
+@media (min-width: 761px) {
+  .table-shell[data-hud-text] .turn-rail-hero .hud-identity strong { font-size: calc(20px * var(--hud-text-scale)); }
+  .table-shell[data-hud-text] .turn-rail-hero .hud-identity small,
+  .table-shell[data-hud-text] .turn-rail-hero .hud-actions button,
+  .table-shell[data-hud-text] .turn-rail-side .end-turn-move { font-size: calc(14px * var(--hud-text-scale)); }
+  .table-shell[data-hud-text] .turn-rail-hero .hud-stats dt { font-size: min(14px, calc(12px * var(--hud-text-scale))); }
+  .table-shell[data-hud-text] .turn-rail-hero .hud-stats dd { font-size: calc(17px * var(--hud-text-scale)); }
+}
+@media (min-width: 761px) and (max-width: 1133px) {
+  .table-shell[data-hud-text] .turn-rail-hero .hud-identity strong { font-size: calc(16px * var(--hud-text-scale)); }
+}
+@media (max-width: 760px) {
+  .table-shell[data-hud-text] .turn-rail-hero .hud-identity strong { font-size: calc(var(--fs-xl) * var(--hud-text-scale)); }
+  .table-shell[data-hud-text] .turn-rail-hero .hud-identity small { font-size: calc(var(--fs-xs) * var(--hud-text-scale)); }
+}
+
+@media (min-width: 761px) and (max-width: 1600px) {
+  .table-shell[data-hud-text] .turn-rail-hero .hud-actions button:first-child {
+    font-size: min(16px, calc(14px * var(--hud-text-scale)));
+    padding-inline: 2px;
+    letter-spacing: -.02em;
+  }
+}
+
+/* Предпросмотр использует те же гарнитуры и кегли, что и стол. */
+.table-text-options { padding: 14px 0 16px; border-bottom: 1px solid var(--rt-line-soft); }
+.table-text-options > p { margin: 0; color: var(--text2); font: var(--fs-md)/1.35 var(--f-ui); }
+.table-text-control {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 5px 12px;
+  margin: 14px 0 8px;
+  color: var(--text);
+  font: 600 var(--fs-lg)/1.25 var(--f-ui);
+}
+.table-text-control output { color: var(--acc2); font-variant-numeric: tabular-nums; }
+.table-text-control input { grid-column: 1 / -1; width: 100%; margin: 0; min-height: 26px; accent-color: var(--acc2); cursor: pointer; }
+.table-text-control input:focus-visible { outline-offset: 3px; }
+.table-text-control button {
+  display: inline-flex;
+  gap: 6px;
+  justify-content: center;
+  width: auto;
+  height: auto;
+  min-height: 34px;
+  padding: 4px 10px;
+  color: var(--text);
+  font: 600 var(--fs-sm) var(--f-ui);
+  cursor: pointer;
+}
+.table-text-control button:disabled { opacity: .6; cursor: default; }
+.text-sample { padding: 9px 13px; border-left: 2px solid var(--acc); background: var(--panel); }
+.text-sample strong { color: var(--acc2); font: 700 var(--author-size)/1.3 var(--f-ui); }
+.text-sample-story { margin: 2px 0 0; max-height: 4.5em; overflow-y: auto; overflow-wrap: anywhere; color: var(--text); font: 500 var(--story-size)/1.5 var(--f-serif); }
+.text-sample-tabs { display: flex; flex-wrap: wrap; gap: 5px; }
+.text-sample-tab { padding: 7px 10px; color: var(--text); border: 1px solid var(--rt-line); background: var(--well); font: 700 var(--tab-size)/1 var(--f-display); }
+@media (max-width: 760px) {
+  .text-sample-tab { font: 600 var(--tab-size)/1.2 var(--f-ui); }
+  .table-text-control { gap: 6px; }
+  .table-text-control label { grid-column: 1 / 3; }
+  .table-text-control output { grid-column: 3; grid-row: 1; text-align: right; }
+  .table-text-control input { grid-column: 1 / 3; grid-row: 2; }
+  .table-text-control button { grid-column: 3; grid-row: 2; }
+}

@@ -27,6 +27,8 @@ import { useBoardFrame } from './hud-parts'
 import { ConditionMark, PartyQuestHud } from './dungeon-map-parts'
 import { useAuth } from './auth-client'
 import { AuthScreen } from './AuthScreen'
+import { TableTextControls } from './TableTextControls'
+import { TEXT_SCALE_DEFAULT, loadTableTextScale, saveTableTextScale, type TableTextZone } from './table-text-scale'
 import { CharacterEditor, InventoryView } from './InventoryViews'
 import { resetCustomImage, uploadCustomImage, type CustomImageTarget } from './custom-images'
 import { CharacterCreationWizard } from './CharacterCreationWizard'
@@ -1044,6 +1046,11 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
     levels: Object.fromEntries(state.players.map((player) => [player.id, player.level])),
   })
   const [uiScale, setUiScale] = useState(loadUiScale)
+  const [tableText, setTableText] = useState(loadTableTextScale)
+  function changeTableText(zone: TableTextZone, percent: number) {
+    const value = saveTableTextScale(zone, percent)
+    setTableText((current) => ({ ...current, [zone]: value }))
+  }
   // По умолчанию кубик бросает игрок: автоматика включается осознанно.
   const [autoAttackRoll, setAutoAttackRoll] = useState(() => window.localStorage.getItem('skazanie-auto-attack-roll') === 'true')
   const [scenicBackdrop, setScenicBackdrop] = useState(loadScenicBackdrop)
@@ -1837,7 +1844,9 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
   />
 
   return (
-    <div className={`app table-shell mobile-pane-${mobilePane}`} style={{
+    <div className={`app table-shell mobile-pane-${mobilePane}`} data-hud-text={tableText.hud !== TEXT_SCALE_DEFAULT ? tableText.hud : undefined} style={{
+      '--chronicle-text-scale': tableText.chronicle / 100,
+      '--hud-text-scale': tableText.hud / 100,
       '--ui-sidebar-width': `${Math.round(256 + Math.max(0, uiScale - 100) * .4)}px`,
       '--ui-hud-width': `${Math.round(246 + Math.max(0, uiScale - 100) * .25)}px`,
     } as React.CSSProperties}>
@@ -2023,7 +2032,9 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
           onActivate={(itemId, activated) => activateItem(activePlayer.id, itemId, activated)}
           itemImageControls={(itemId) => customImageControls({ kind: 'item', heroId: activePlayer.id, itemId })}
         />}
-        {view === 'settings' && <SettingsView audioPlaceLabel={audioPlaceLabel} onAudioSettingsChange={updateAudioSettings} onPreviewMusic={previewMusic} onPreviewEffects={previewEffects} health={aiHealth} campaignAi={campaignAi} currentRulesetId={state.ruleset_id} campaignAiBusy={campaignAiBusy} campaignAiError={campaignAiError} uiScale={uiScale} autoAttackRoll={autoAttackRoll} scenicBackdrop={scenicBackdrop} boardLighting={boardLighting} combatAnimations={combatAnimations} atmosphereSettings={atmosphereSettings} notificationPermission={notificationPermission} voiceMode={voiceMode} voiceSupported={voiceSupported} onVoiceModeChange={setVoiceMode} actionHintsEnabled={actionHintsEnabled} onActionHintsEnabledChange={setActionHintsEnabled} onCampaignAiChange={(patch) => { void updateCampaignAi(patch) }} onCampaignRulesetChange={(rulesetId) => { void updateCampaignRuleset(rulesetId) }} onCampaignHouseRuleChange={(houseRuleId, enabled) => { void updateCampaignHouseRule(houseRuleId, enabled) }} onUiScaleChange={setUiScale} onAutoAttackRollChange={setAutoAttackRoll} onScenicBackdropChange={setScenicBackdrop} onBoardLightingChange={setBoardLighting} onCombatAnimationsChange={setCombatAnimations} onRequestNotifications={() => { void requestTurnNotifications() }} />}
+        {view === 'settings' && <SettingsView
+          textControls={<TableTextControls scale={tableText} onChange={changeTableText} narration={latestNarratorMessage?.text} />}
+          audioPlaceLabel={audioPlaceLabel} onAudioSettingsChange={updateAudioSettings} onPreviewMusic={previewMusic} onPreviewEffects={previewEffects} health={aiHealth} campaignAi={campaignAi} currentRulesetId={state.ruleset_id} campaignAiBusy={campaignAiBusy} campaignAiError={campaignAiError} uiScale={uiScale} autoAttackRoll={autoAttackRoll} scenicBackdrop={scenicBackdrop} boardLighting={boardLighting} combatAnimations={combatAnimations} atmosphereSettings={atmosphereSettings} notificationPermission={notificationPermission} voiceMode={voiceMode} voiceSupported={voiceSupported} onVoiceModeChange={setVoiceMode} actionHintsEnabled={actionHintsEnabled} onActionHintsEnabledChange={setActionHintsEnabled} onCampaignAiChange={(patch) => { void updateCampaignAi(patch) }} onCampaignRulesetChange={(rulesetId) => { void updateCampaignRuleset(rulesetId) }} onCampaignHouseRuleChange={(houseRuleId, enabled) => { void updateCampaignHouseRule(houseRuleId, enabled) }} onUiScaleChange={setUiScale} onAutoAttackRollChange={setAutoAttackRoll} onScenicBackdropChange={setScenicBackdrop} onBoardLightingChange={setBoardLighting} onCombatAnimationsChange={setCombatAnimations} onRequestNotifications={() => { void requestTurnNotifications() }} />}
         {view === 'admin' && isAdmin && <AdminView account={account} state={state} onUpdateWorld={updateWorld} onAssembleEncounter={assembleEncounter} onAssembleMerchant={assembleMerchant} onMoveMerchant={moveMerchant} onSetMerchantAvailability={setMerchantAvailability} />}
         {view === 'combat-lab' && isAdmin && <CombatLabView combatAudio={combatAudio ?? undefined} soundMuted={atmosphereSettings.effectsMuted} onSoundMutedChange={changeEffectsMuted} />}
       </main>
