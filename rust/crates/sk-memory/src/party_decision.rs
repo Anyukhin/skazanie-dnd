@@ -395,10 +395,10 @@ pub fn normalize_party_decision(value: &Value, policy: Option<&Value>) -> Decide
             "npcId": id(reference.get("npcId"), "Персонаж")?,
         });
         if reference.get("action").is_some() || reference.get("captiveId").is_some() {
-            if reference["action"] != "execute-captive" {
+            if scenario_captive_command(reference).is_none() {
                 return Err(PartyDecisionError::invalid("Неизвестный вид решения о судьбе пленника"));
             }
-            marker["action"] = json!("execute-captive");
+            marker["action"] = reference["action"].clone();
             marker["captiveId"] = json!(id(reference.get("captiveId"), "Пленный")?);
         }
         result.insert("scenarioHostility".into(), marker);
@@ -428,6 +428,26 @@ pub fn scenario_hostility_approved(interaction: &Value) -> bool {
     interaction["scenarioHostility"]["schemaVersion"] == 1 && unanimously_approved(interaction, "accept")
 }
 
+struct CaptiveChoice {
+    command: &'static str,
+    action: &'static str,
+    title: &'static str,
+    consequence: &'static str,
+    accept: &'static str,
+}
+
+// При исполнении доверяем только метке из этого перечня. Подпись варианта
+// не определяет команду, а подтверждение одного решения не разрешает другое.
+const CAPTIVE_CHOICES: [CaptiveChoice; 3] = [
+    CaptiveChoice { command: "ExecuteCaptive", action: "execute-captive", title: "Казнить пленника?", consequence: "Пленник погибнет.", accept: "Подтвердить казнь" },
+    CaptiveChoice { command: "ReleaseCaptive", action: "release-captive", title: "Отпустить пленника?", consequence: "Он выйдет на свободу.", accept: "Отпустить" },
+    CaptiveChoice { command: "HandCaptiveToGuards", action: "hand-captive-to-guards", title: "Передать пленника страже?", consequence: "Он останется под стражей. Награды за передачу не будет.", accept: "Передать страже" },
+];
+
+pub fn scenario_captive_command(marker: &Value) -> Option<&'static str> {
+    CAPTIVE_CHOICES.iter().find(|choice| marker["action"] == choice.action).map(|choice| choice.command)
+}
+
 /// Открытие вражды само по себе не наносит урон и не расходует действие.
 pub fn scenario_hostility_opened_event(state: &Value, command: &Value, context: &Value, npc_id: &str) -> Result<Value, PartyDecisionError> {
     if js::truthy(state.get("agentInteraction")) {
@@ -453,12 +473,12 @@ pub fn scenario_hostility_opened_event(state: &Value, command: &Value, context: 
         "options": [{ "id": "decline", "label": "Не нападать" }, { "id": "accept", "label": "Подтвердить нападение" }],
         "scenarioHostility": { "schemaVersion": 1, "actorId": actor, "npcId": npc_id },
     });
-    if command["command_type"] == "ExecuteCaptive" {
-        interaction["scenarioHostility"]["action"] = json!("execute-captive");
+    if let Some(choice) = CAPTIVE_CHOICES.iter().find(|choice| command["command_type"] == choice.command) {
+        interaction["scenarioHostility"]["action"] = json!(choice.action);
         interaction["scenarioHostility"]["captiveId"] = json!(id(command.get("captive_id"), "Пленный")?);
-        interaction["title"] = json!("Казнить пленника?");
-        interaction["description"] = json!(format!("В плену — {name}. Казнь необратима. Даже после согласия на бой решение о казни требует отдельного голоса каждого игрока."));
-        interaction["options"] = json!([{ "id": "decline", "label": "Не казнить" }, { "id": "accept", "label": "Подтвердить казнь" }]);
+        interaction["title"] = json!(choice.title);
+        interaction["description"] = json!(format!("В плену — {name}. {} Решение необратимо и требует согласия каждого игрока.", choice.consequence));
+        interaction["options"] = json!([{ "id": "decline", "label": "Оставить в плену" }, { "id": "accept", "label": choice.accept }]);
     }
     party_decision_opened_event(&interaction, command.get("actor_id"), &snapshot)
 }

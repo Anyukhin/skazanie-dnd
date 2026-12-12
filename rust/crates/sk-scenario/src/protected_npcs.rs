@@ -51,11 +51,13 @@ pub fn ares_dead(state: &Value) -> bool {
     astohan_adventure(state) && state["npc_world"]["vitals"][ARES_ID]["alive"] == false
 }
 
+fn captivity(state: &Value) -> Option<&str> {
+    array(state["captives"].get("captives")).iter().rev()
+        .find(|entry| entry["npc_id"] == ARES_ID || entry["actor_id"] == ARES_ID)?["status"].as_str()
+}
+
 pub fn ares_held(state: &Value) -> bool {
-    astohan_adventure(state)
-        && array(state["captives"].get("captives")).iter().any(|entry| {
-            entry["status"] == "held" && (entry["npc_id"] == ARES_ID || entry["actor_id"] == ARES_ID)
-        })
+    astohan_adventure(state) && captivity(state) == Some("held")
 }
 
 /// Вакансия не передаёт власть преемнику. Должность меняется по событиям
@@ -76,13 +78,14 @@ pub fn ares_unavailable(state: &Value) -> bool {
     }
     let vital = &state["npc_world"]["vitals"][ARES_ID];
     let encounter = &state["mechanics"]["encounter"];
+    let status = captivity(state);
     vital["alive"] == false
         || vital["hp"].as_f64().is_some_and(|hp| hp <= 0.0)
-        || ares_held(state)
+        || matches!(status, Some("held" | "handed_over"))
         || crown_holder(state).is_some_and(|holder| holder != ARES_ID)
         || array(state["social"].get("npcs")).iter().any(|npc| npc["id"] == ARES_ID && npc["available"] == false)
         || (encounter["status"] == "ended"
-            && matches!(encounter["outcome"].as_str(), Some("fled" | "surrendered"))
+            && (encounter["outcome"] == "fled" || (encounter["outcome"] == "surrendered" && status != Some("released")))
             && array(encounter.get("enemy_ids")).iter().any(|id| id == ARES_ID))
 }
 
@@ -101,6 +104,9 @@ pub fn crown_independent(state: &Value) -> bool {
 /// содержимое закрытой улики. Подготовленный в каталоге секрет не считается
 /// открытым. Две улики дают возможность переговоров, их исход решает Саргат.
 pub fn investigation_objective(state: &Value) -> &'static str {
+    if array(state["worldMemory"].get("quests")).iter().any(|quest| quest["id"] == INDEPENDENT_QUEST_ID && quest["status"] == "abandoned") {
+        return "Выбрать, кому помочь на равнинах и куда отправиться дальше.";
+    }
     let clues = crate::campaign_scenario::scenario_found_clue_ids(state);
     if !clues.contains("stormberg-journal-page") {
         return "Провести своё расследование. Спросить Орена Фаля в архиве Штормберга о журнале похода на Вулканиса.";

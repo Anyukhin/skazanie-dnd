@@ -2300,8 +2300,12 @@ mod viewer_memo_tests {
 /// флаг `can_start_combat` у его фишки — `false`, и клиент не предлагает по
 /// нему удар-открытие. Отказ в правилах — `sk-rules` (`SCENARIO_NPC_PROTECTED`).
 fn protected_npcs_peaceful(state: &Value, mut scene_npcs: Vec<Value>) -> Vec<Value> {
+    use sk_scenario::protected_npcs::{ares_unavailable, scenario_npc_protected, ARES_ID};
     for npc in &mut scene_npcs {
-        if npc.get("can_start_combat") == Some(&Value::Bool(true)) && sk_scenario::protected_npcs::scenario_npc_protected(state, &js::s(npc.get("id"))) {
+        let id = js::s(npc.get("id"));
+        // Сдавшийся Арес может оставаться на карте с положительными ОЗ.
+        // Его судьбу решают через действия с пленным, новый бой недоступен.
+        if npc.get("can_start_combat") == Some(&Value::Bool(true)) && (scenario_npc_protected(state, &id) || (id == ARES_ID && ares_unavailable(state))) {
             npc["can_start_combat"] = Value::Bool(false);
         }
     }
