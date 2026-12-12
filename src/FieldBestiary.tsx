@@ -1,0 +1,203 @@
+import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { BookOpen, Footprints, Library, Search, X } from 'lucide-react'
+import { BookAccessError, bookWriter, readBestiary, visiblePages, type Bestiary, type BestiaryEntry, type BookAction, type Reader } from './field-bestiary'
+import './field-bestiary.css'
+
+type Props = {
+  reader: Reader
+  library?: boolean
+  approach?: { costFeet: number; walk: () => Promise<{ ok: boolean }> }
+}
+
+export function BestiaryButton(props: Props) {
+  const { reader, library } = props
+  // Смена читателя размонтирует и книгу, и все её частные черновики.
+  return <ReaderButton key={JSON.stringify([reader.accountId, reader.campaignId, reader.actorId, library])} {...props} />
+}
+
+function ReaderButton(props: Props) {
+  const [open, setOpen] = useState(false)
+  return <>
+    <button className="bestiary-open game-action is-primary is-compact" type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+      {props.library ? <><Library size={17} />Библиотека</> : <><BookOpen size={17} />Открыть бестиарий</>}
+    </button>
+    {open && createPortal(<FieldBestiary {...props} close={() => setOpen(false)} />, document.body)}
+  </>
+}
+
+function FieldBestiary({ reader, library = false, approach, close }: Props & { close: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [write] = useState(() => bookWriter(reader))
+  const [refresh, setRefresh] = useState(0)
+  const [page, setPage] = useState<{ version: number; book: Bestiary }>()
+  const [error, setError] = useState('')
+  const [search, setSearch] = useState('')
+  const [selected, setSelected] = useState('')
+  const [confirm, setConfirm] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  const [drafts, setDrafts] = useState(new Map<string, string>())
+  const { version } = reader
+  const book = page?.version === version ? page.book : undefined
+  const archive = library ? book?.library : null
+  const pages = book ? visiblePages(book, library, search) : []
+  const entry = pages.find(item => item.id === selected) ?? pages[0]
+  const draft = entry && drafts.get(entry.id)
+  const note = draft ?? entry?.note ?? ''
+
+  useEffect(() => {
+    const element = dialog.current!
+    element.showModal()
+    // Во время перезагрузки страницы кнопка под фокусом может исчезнуть.
+    // Тогда клавиши получает body, а под книгой ещё открыт разговор с NPC.
+    const isolate = (event: KeyboardEvent) => {
+      if (event.target === document.body && element.matches(':modal')) event.stopPropagation()
+    }
+    document.addEventListener('keydown', isolate)
+    return () => {
+      document.removeEventListener('keydown', isolate)
+      element.close()
+    }
+  }, [])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    setError('')
+    readBestiary(reader, controller.signal).then(result => {
+      if (controller.signal.aborted) return
+      setPage({ version, book: result })
+      if (!result.library?.canBuy) setConfirm(false)
+    }).catch(reason => {
+      if (!controller.signal.aborted) {
+        setPage(undefined)
+        setConfirm(false)
+        if (reason instanceof BookAccessError) {
+          setDrafts(new Map())
+          setMessage('')
+          setError('Нет доступа к этой книге. Проверьте аккаунт и выбранного героя.')
+        } else setError('Не удалось открыть книгу этого героя.')
+      }
+    })
+    return () => controller.abort()
+  }, [version, refresh])
+
+  const run = async (action: BookAction | 'walk') => {
+    if (busy) return
+    setBusy(true)
+    setMessage('')
+    try {
+      if (action === 'walk') {
+        if (!(await approach?.walk())?.ok) setMessage('Путь закрыт. Выберите другую клетку на карте.')
+      } else {
+        await write(action)
+        if (action.action === 'buy') {
+          setConfirm(false)
+          setMessage('Полевой бестиарий в рюкзаке. Открывайте его через «Вещи».')
+        } else {
+          setDrafts(current => {
+            const next = new Map(current)
+            next.delete(action.entryId)
+            return next
+          })
+          setMessage(action.note ? 'Заметка сохранена.' : 'Заметка удалена.')
+        }
+      }
+    } catch {
+      setMessage('Нет подтверждения. Проверьте обновлённую страницу книги и при необходимости повторите действие.')
+    } finally {
+      setRefresh(count => count + 1)
+      setBusy(false)
+    }
+  }
+
+  return <dialog ref={dialog} className="bestiary" aria-labelledby="book-title"
+    onKeyDown={event => event.stopPropagation()} onCancel={event => { event.preventDefault(); close() }}>
+    <header className="bestiary-title">
+      <BookOpen size={29} strokeWidth={1.5} />
+      <div>
+        <h2 id="book-title">{library ? archive?.name ?? 'Библиотека' : 'Полевой бестиарий'}</h2>
+        <span>{reader.character}</span>
+      </div>
+      <button type="button" onClick={close} aria-label="Закрыть бестиарий"><X size={21} /></button>
+    </header>
+    {message && <p className="bestiary-message" role="status">{message}</p>}
+    {!book ? <div className="bestiary-empty" role="status">
+      {error ? <>{error}
+        <button type="button" className="game-action" onClick={() => setRefresh(count => count + 1)}>Проверить доступ</button>
+      </> : 'Открываем бестиарий…'}
+    </div> : <>
+      {archive && !book.owned && <div className="bestiary-offer">
+        <img alt="" src="/assets/items/starter-2014/reference-book.png" />
+        <div><strong>Полевой бестиарий{!archive.canBuy && ` · ${archive.priceCp / 100} зм`}</strong>
+          <p>{confirm ? `Списать ${archive.priceCp / 100} зм из кошеля героя «${reader.character}»?` : 'Сохраняет наблюдения, победы и личные заметки. Можно читать в пути.'}</p>
+          {!archive.canBuy && <p>{archive.hint}</p>}
+        </div>
+        {archive.canBuy && <div className="bestiary-confirm">
+          <button type="button" disabled={busy} className="game-action is-primary"
+            onClick={() => confirm ? void run({ action: 'buy' }) : setConfirm(true)}>
+            {confirm ? 'Заплатить' : 'Купить за'} {archive.priceCp / 100} зм
+          </button>
+          {confirm && <button className="game-action" type="button" disabled={busy} onClick={() => setConfirm(false)}>Отмена</button>}
+        </div>}
+      </div>}
+      {archive && !archive.accessible && <div className="bestiary-access">
+        {book.owned && <p>{archive.hint}</p>}
+        {approach && <button type="button" disabled={busy} className="game-action" onClick={() => void run('walk')}>
+          <Footprints size={18} />Подойти · {approach.costFeet} фт.
+        </button>}
+      </div>}
+      {pages.length > 0 || search ? <div className="bestiary-spread">
+        <nav aria-label="Указатель существ">
+          <label><Search size={16} /><input type="search" aria-label="Поиск по названию" placeholder="Найти существо" value={search}
+            onChange={event => { setSearch(event.target.value); setMessage('') }} /></label>
+          {pages.length > 0 && <>
+            <div className="bestiary-index">{pages.map(item =>
+              <button type="button" key={item.id} aria-current={entry.id === item.id || undefined}
+                onClick={() => { setSelected(item.id); setMessage('') }}>{item.name}</button>)}</div>
+            <select aria-label="Страница бестиария" value={entry.id}
+              onChange={event => { setSelected(event.target.value); setMessage('') }}>
+              {pages.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+          </>}
+        </nav>
+        {entry ? <article key={entry.id} className="bestiary-page">
+          <Creature entry={entry} />
+          {book.owned && entry.encountered && <>
+            <section><h4>Наблюдения героя</h4>
+              <p>Побед — {entry.victories}</p>
+              {entry.observations.map((text, i) => <p key={i}>{text}</p>)}
+            </section>
+            <section className="bestiary-note">
+              <label htmlFor="private-note">Личная заметка</label>
+              <textarea id="private-note" autoComplete="off" disabled={busy} rows={3}
+                placeholder="Видна только вам" value={note} onChange={event => {
+                  const value = Array.from(event.target.value.replace(/\p{Cc}/gu, c => c === '\n' ? c : ' ')).slice(0, 240).join('')
+                  setDrafts(current => new Map(current).set(entry.id, value))
+                  setMessage('')
+                }} />
+              <div><small>{Array.from(note).length} / 240</small>
+                <button className="game-action is-primary is-compact" type="button" disabled={busy || note.trim() === entry.note}
+                  onClick={() => void run({ action: 'note', entryId: entry.id, note: note.trim() })}>
+                  {!note.trim() && entry.note ? 'Удалить заметку' : 'Сохранить заметку'}
+                </button>
+              </div>
+            </section>
+          </>}
+          {book.owned && !entry.encountered && <p className="bestiary-aside">После встречи здесь появятся наблюдения героя и место для заметок.</p>}
+        </article> : <p className="bestiary-empty" role="status">Такой страницы нет. Попробуйте другое название.</p>}
+      </div> : book.owned ? <p className="bestiary-empty">Пока записей нет. В бою книга запомнит существ, которых увидит герой.</p>
+        : !archive && <p className="bestiary-empty">Книга недоступна. Проверьте вещи выбранного героя.</p>}
+    </>}
+  </dialog>
+}
+
+function Creature({ entry }: { entry: BestiaryEntry }) {
+  const image = entry.image && /^\/assets\/enemies\/(?:[a-z0-9-]+\/)*[a-z0-9-]+\.png$/i.test(entry.image) ? entry.image : ''
+  return <section className="bestiary-creature">
+    {image && <img alt="" src={image} onError={event => { event.currentTarget.hidden = true }} />}
+    <h3>{entry.name}</h3>
+    <h4>Повадки</h4>
+    <p>{entry.habits}</p>
+  </section>
+}

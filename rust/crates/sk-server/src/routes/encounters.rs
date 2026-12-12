@@ -413,7 +413,7 @@ async fn run(core: Rc<GameCore>, app: Arc<AppState>, job: Assembly) -> Result<Va
         _ => format!("{}:{}", js::string(get(Some(event), "state_version_after")), js::string(get(Some(event), "event_type"))),
     };
     let mut seen = HashSet::new();
-    let mechanics: Vec<Value> = array(result.get("mechanics")).iter().cloned().chain(subsequent).filter(|event| seen.insert(identity(event))).collect();
+    let mechanics: Vec<Value> = array(result.get("mechanics")).iter().cloned().chain(subsequent).filter(|event| !sk_rules::bestiary::is_private(event) && seen.insert(identity(event))).collect();
     let fallback = js_string_or_empty(result.get("narration"))?;
     let options = json!({ "npcTurns": npc_turns });
     let combat_narration_text = sk_narration::combat_narration::tactical_narration_or_text(&mechanics, &latest.state, &fallback, Some(&options)).map_err(|error| Failure::new(error.to_string(), None))?;

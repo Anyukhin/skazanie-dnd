@@ -23,6 +23,7 @@ pub mod catalog;
 pub mod combat_lab;
 pub mod commands;
 pub mod controls;
+pub mod bestiary;
 pub mod custom_images;
 pub mod dialogue;
 pub mod encounters;
@@ -46,6 +47,7 @@ pub fn table(extra: Vec<Route>) -> Vec<Route> {
         combat_lab::routes(),
         map_import::routes(),
         custom_images::routes(),
+        bestiary::routes(),
         auth::routes(),
         assets::routes(),
         stream::routes(),
@@ -123,7 +125,7 @@ mod tests {
             }
             let here = window[1];
             // Маршруты только Rust (этап В5, свои картинки): проверки в JS нет.
-            if matches!(route.matcher.pattern, Pattern::Template(template) if custom_images::RUST_ONLY_PATHS.contains(&template)) {
+            if matches!(route.matcher.pattern, Pattern::Template(template) if custom_images::RUST_ONLY_PATHS.contains(&template) || template == bestiary::PATH) {
                 continue;
             }
             // Модули, вынесенные из `index.mjs` (combat-lab 3959, map-import

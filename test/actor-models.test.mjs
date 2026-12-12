@@ -29,12 +29,12 @@ test('каталог фигурок содержит шесть профилей
   assert.deepEqual(models.availableActorModels(validated).map((entry) => entry.key), validated.models.map((entry) => entry.key))
 })
 
-test('оживлённый доспех — закрытый рыцарь, а не воин с открытым лицом', () => {
-  for (const label of ['Оживлённый доспех 1', 'Оживленный доспех', 'Animated Armor 2']) {
-    assert.equal(models.resolveModelProfile({ id: 'enemy-1', label, kind: 'enemy', archetype: 'construct' }, manifest).key, 'kaykit-knight', label)
+test('оживлённый доспех обеих редакций получает собственную фигуру пустых лат', () => {
+  for (const label of ['Оживлённый доспех 1', 'Оживленный доспех', 'Живой доспех', 'Animated Armor 2']) {
+    assert.equal(models.resolveModelProfile({ id: 'enemy-1', label, kind: 'enemy', archetype: 'construct' }, manifest).key, 'astohan-figure-animated-armor', label)
   }
   // Герой с таким именем остаётся при фигуре своего класса.
-  assert.notEqual(models.resolveModelProfile({ id: 'hero-1', label: 'Оживлённый доспех', kind: 'hero', archetype: 'fighter' }, manifest).key, 'kaykit-knight')
+  assert.notEqual(models.resolveModelProfile({ id: 'hero-1', label: 'Оживлённый доспех', kind: 'hero', archetype: 'fighter' }, manifest).key, 'astohan-figure-animated-armor')
 })
 
 test('пилотный NPC-ростер получает нужные модели и права', () => {

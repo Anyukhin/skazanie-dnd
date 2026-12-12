@@ -29,7 +29,7 @@ import { LEGACY_CATALOG_REVISION } from './prop-model-catalog'
 import { mapSignaturesFor } from './board3d-scene-signature'
 import { BOARD3D_QUALITY, board3DQuality, cueForQuality, type Board3DQuality } from './board3d-quality'
 import type { BoardBackdropStyle } from './board3d-distant-terrain'
-import { BOARD3D_LIGHTING, boardDarkness, lightingForDarkness, boardEffectLights, createBoardBackdropTexture, createBoardEnvironment, createBoardRenderPipeline, dungeonBackdrop, fitSunShadow, tiltShiftStrength } from './board3d-graphics'
+import { BOARD3D_LIGHTING, boardDarkness, lightingForDarkness, boardEffectLights, createBoardBackdropTexture, createBoardEnvironment, createBoardRenderPipeline, createFigureContacts, dungeonBackdrop, fitSunShadow, tiltShiftStrength } from './board3d-graphics'
 import { surroundingsBackdrop } from './board3d-surroundings'
 import { themeSolidKind } from './board3d-landscape'
 import type { TacticalMap } from './types'
@@ -495,7 +495,9 @@ export default function TacticalBoard3D(props: Props) {
         light.distance = next.distance
       })
     }
+    const contacts = createFigureContacts()
     type ActorView = {
+      contact: THREE.Mesh
       root: THREE.Group; model: ActorModel; key: string; defeated: boolean; height: number;
       ring: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>; abort: AbortController; loading?: boolean; loadError?: string;
       restPose?: ActorPose; activeTurn?: boolean; reactionX?: number; reactionZ?: number;
@@ -1727,8 +1729,11 @@ export default function TacticalBoard3D(props: Props) {
           root.add(model)
           const ring = new THREE.Mesh(new THREE.RingGeometry(.405 * side - .068, .405 * side, 40), new THREE.MeshBasicMaterial({ color: actor.color ?? '#e2bb72', transparent: true, opacity: .90, side: THREE.DoubleSide }))
           ring.rotation.x = -Math.PI / 2; ring.position.y = .045
-          root.add(ring); scene.add(root)
-          view = { root, model, ring, key, defeated: Boolean(actor.defeated), height, abort: new AbortController() }; actorViews.set(actor.id, view)
+          // Тень наследует видимость и движение фигуры, включая исчезновение
+          // при телепортации. В аудиенции кольца временно скрыты отдельно.
+          const contact = contacts.create(side)
+          root.add(ring, contact); scene.add(root)
+          view = { root, model, ring, contact, key, defeated: Boolean(actor.defeated), height, abort: new AbortController() }; actorViews.set(actor.id, view)
           diagnostics.created += 1
           if (entry.url) {
             const expected = view
@@ -1741,6 +1746,7 @@ export default function TacticalBoard3D(props: Props) {
               loaded.onEquipmentChange = invalidateScene
               labelsDirty = true
               const currentActor = latest.current.animationActors?.find((item) => item.id === actor.id) ?? actor
+              expected.contact.visible = renderer.shadowMap.enabled && contacts.visible(loaded, currentActor.kind, latest.current.conditions?.[actor.id])
               const cue = currentVisualCue()
               const acting = cueActsOnActor(cue, actor.id)
               if (cue?.kind === 'strike' && cue.actorId === actor.id) applyStrikeAppearance(loaded, cue)
@@ -1764,6 +1770,7 @@ export default function TacticalBoard3D(props: Props) {
         view.root.visible = true
         view.defeated = Boolean(actor.defeated)
         const conditions = current.conditions?.[actor.id]
+        view.contact.visible = renderer.shadowMap.enabled && contacts.visible(view.model, actor.kind, conditions)
         const focus = concentrated.has(actor.id)
         if (conditions?.length || focus) {
           if (!view.marker) {
@@ -2091,6 +2098,7 @@ export default function TacticalBoard3D(props: Props) {
       persistentSpellVisuals.clear()
       if (terrain) { terrain.dispose(); diagnostics.disposed += 1 }
       for (const [id, view] of actorViews) disposeActorView(id, view)
+      contacts.dispose()
       clearTargetPreview()
       diagnostics.disposed += 2
       overlay.dispose(); spell.dispose(); sun.shadow.dispose()

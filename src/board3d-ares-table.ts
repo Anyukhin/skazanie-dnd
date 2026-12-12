@@ -31,9 +31,17 @@ function reportPaper(owned: Resources) {
 /** Рабочие бумаги совета в локальных координатах столешницы. Это части
  * модели стола без отдельных целей, подписей или взаимодействий. */
 export function addCouncilPapers(owned: Resources, parent: THREE.Group, width: number, depth: number, height: number) {
+  // 0,54 клетки ≈ 82 см. Меняем только каркас (GLB или сборную модель).
+  // Фигурки и книги сохраняют размер, а опора и выбор получают новую высоту.
+  const surface = .54
+  for (const piece of parent.children) {
+    piece.position.y *= surface / height
+    piece.scale.y *= surface / height
+  }
+  parent.userData.surfaceHeight = surface
   const papers = new THREE.Group()
   papers.name = 'ares-council-papers'
-  papers.position.y = height
+  papers.position.y = surface
   const paper = reportPaper(owned)
   const brass = material(owned, 'ares-map-weight', '#d2a54e', { roughness: .4, metalness: .55 })
   const wax = material(owned, 'ares-wax', '#9c261d', { roughness: .58 })

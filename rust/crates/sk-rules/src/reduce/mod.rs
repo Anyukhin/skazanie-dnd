@@ -88,6 +88,7 @@ pub fn apply_event_checked(state: &mut Value, event: &Event) -> Reduced {
     if let Some(replaced) = world::replace_state(state, event) {
         return replaced;
     }
+    crate::bestiary::observe(state, event);
     let branch = match handler(&event.event_type) {
         Some(apply) => apply(state, event),
         // События Rust без метки JS: своя ветка, если она есть.
@@ -95,6 +96,7 @@ pub fn apply_event_checked(state: &mut Value, event: &Event) -> Reduced {
             crate::terrain_marks::apply_marked(state, event);
             Ok(())
         }
+        None if crate::bestiary::private_event(&event.event_type) => crate::bestiary::apply(state, event),
         None if event.event_type == crate::custom_images::EVENT_TYPE => {
             crate::custom_images::apply_set(state, event);
             Ok(())

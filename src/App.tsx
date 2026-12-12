@@ -1718,6 +1718,10 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
       .then((outcome) => { if (outcome.ok) setLeavePickerOpen(false) })
   }
   const mapHero = partyPlayers.find((player) => player.id === mapActorId)
+  const bestiaryReader = ownedHeroIds.includes(activePlayer.id) && !activePlayer.characterSetupRequired
+    && connectionState !== 'revoked' && lifecycleStatus === 'active'
+    ? { accountId: account.id, campaignId: state.sessionCode, actorId: activePlayer.id, character: activePlayer.character, version: state.state_version ?? 0 }
+    : undefined
   const mapSummon = state.actors?.find((actor) => actor.id === mapActorId && actor.alive)
 
   const canControlHero = Boolean(mapHero && partyIdSet.has(mapActorId) && (isAdmin || accessibleHeroIds.includes(mapActorId)))
@@ -1884,6 +1888,7 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
               чужого броска открылась бы дважды. */}
           {combatActive && <DiceTray key={state.sessionCode} compact latestRoll={state.lastDiceRoll} onRoll={(sides) => rollFreeDie(activePlayer.id, sides)} onRollSettled={playDiceSettled} />}
           <DungeonMap
+            bestiaryReader={bestiaryReader}
             state={state}
             catalogPolicy={characterCreationCatalog?.catalog_policy}
             onRequestCatalog={requestCatalog}
@@ -1982,6 +1987,7 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
           onOpenInventory={() => navigate('inventory')} onOpenJournal={() => navigate('journal')} onOpenRoom={() => navigate('room')}
           onStartRest={(kind) => startRest(activePlayer.id, kind)} />}
         {view === 'inventory' && <InventoryView
+          bestiaryReader={bestiaryReader}
           onCreateHero={accessibleHeroIds.includes(activePlayer.id) ? () => openHeroEditor(activePlayer.id) : undefined}
           onSelectHero={setSelectedHeroId}
           selectableHeroIds={accessibleHeroIds}

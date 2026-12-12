@@ -31,6 +31,7 @@ import { BOARD3D_FIRE_LIGHT, fireFlicker, fireLightFor, zoneDarkness } from './b
 import { createFireGlow, flameAnchor, type FireGlowDetail, type FirePoint } from './board3d-fire'
 import { createSeeThrough, type SeeThrough } from './board3d-see-through'
 import { createTerrainSideGeometry, propTerrainHeight, terrainHeightAt } from './board3d-terrain'
+import { createPlinthGeometry, fogVeilTexture, plinthShadow } from './board3d-plinth'
 import { createBoard3DRoofs, structuralRoofRolesForMap, type Board3DRoofMode } from './board3d-roofs'
 import { createMasonryDressing, masonryStyleFor, MASONRY_COLORS, type MasonryRun } from './board3d-masonry'
 import { createBridgeRails, createFogCapGeometry, createGrassTufts, createRockClusters, createTileGroundGeometry, createLavaMaterial, createLavaSurfaceGeometry, createWaterMaterial, createWaterPlants, createWaterSurfaceGeometry, isRockCell, lavaGlowPoints, landscapeWantsModels, structuralBridgeRolesForMap, type LandscapeDetail, type LandscapeInstances } from './board3d-landscape'
@@ -968,7 +969,9 @@ function addProps(map: TacticalMap, parent: THREE.Group, lighting: boolean, poin
     return bounds.isEmpty() ? [] : [{ propId: prop.id, zOrder: prop.zOrder, object, bounds }]
   })
   // Декор галереи не входит в объёмы выбора и не перехватывает щелчки.
-  const windows = map.locationId === 'astohan-stormberg' ? library.dressGallery(propsGroup, map) : undefined
+  const windows = map.locationId === 'astohan-stormberg'
+    ? library.dressGallery(propsGroup, map, lighting && detail !== 'minimal' ? darkness : undefined)
+    : undefined
   const batches = batchEnvironmentMeshes(propsGroup)
   const upperTier = windows && batchEnvironmentMeshes(windows)
   if (windows) propsGroup.add(windows)
@@ -1154,7 +1157,13 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
   const fogGeometry = createFogCapGeometry(map)
   if (fogGeometry) {
     ownGeometry(resources, fogGeometry)
-    const fog = new THREE.Mesh(fogGeometry, material(resources, '#27221c', { roughness: 1, metalness: 0 }))
+    const position = fogGeometry.getAttribute('position')
+    const uv = new THREE.BufferAttribute(new Float32Array(position.count * 2), 2)
+    for (let i = 0; i < position.count; i++) uv.setXY(i, position.getX(i) / 10, position.getZ(i) / 10)
+    fogGeometry.setAttribute('uv', uv)
+    const fog = new THREE.Mesh(fogGeometry, ownMaterial(resources, new THREE.MeshBasicMaterial({
+      map: ownTexture(resources, fogVeilTexture()),
+    })))
     fog.name = 'fog-cap'
     fog.receiveShadow = false
     groundGroup.add(fog)
@@ -1172,6 +1181,22 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
   const surroundingsOwned: THREE.BufferGeometry[] = []
   let surroundings = surroundingsEnabled ? createSurroundings(map, landscapeDetail, surroundingsModels, backdropStyle, darkness) : null
   if (surroundings) groundGroup.add(surroundings.group)
+  if (surroundingsEnabled && !surroundings && landscapeDetail !== 'minimal') {
+    const plinth = createPlinthGeometry(map)
+    if (plinth) {
+      const base = new THREE.Mesh(ownGeometry(resources, plinth), material(resources, '#ffffff', { vertexColors: true, roughness: .48, metalness: .26 }))
+      base.name = 'board-plinth'
+      base.raycast = () => {}
+      groundGroup.add(base)
+      const shade = options.lighting !== false && plinthShadow(map)
+      if (shade) {
+        ownGeometry(resources, shade.geometry)
+        ownMaterial(resources, shade.material)
+        ownTexture(resources, shade.texture)
+        groundGroup.add(shade.shadow)
+      }
+    }
+  }
   const rebuildSurroundings = () => {
     if (!surroundingsEnabled || disposed) return
     const next = createSurroundings(map, landscapeDetail, surroundingsModels, backdropStyle, darkness)

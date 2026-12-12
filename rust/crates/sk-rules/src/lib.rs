@@ -38,6 +38,7 @@ pub mod terrain_marks;
 // Этап В5 плана: свои картинки героя и предмета (событие `CustomImageSet`).
 pub mod custom_images;
 // Правило дома «горящая трава как в BG3» (решение владельца 2026-12-04).
+pub mod bestiary;
 pub mod burning_surface;
 pub mod speed;
 pub mod tactical_geometry;

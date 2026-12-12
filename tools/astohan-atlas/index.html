@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ru" id="astohan-atlas">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Асстоханские равнины · Атлас Сказания</title>
+  <link rel="icon" href="data:,">
+  <script type="module" src="./atlas.ts"></script>
+</head>
+<body id="root">
+  <aside>
+    <h1>Асстоханские равнины</h1>
+    <button id="world" aria-haspopup="dialog"><img alt="Карта Асстоханских равнин"><span>Общий план</span></button>
+    <nav aria-label="Локации кампании"></nav>
+  </aside>
+  <main>
+    <header>
+      <button class="game-action is-back" id="prev" title="Предыдущая карта (←)" aria-label="Предыдущая карта">←</button>
+      <div class="caption">
+        <h2 aria-live="polite"></h2>
+        <select aria-label="Выбрать карту"></select>
+        <div id="size"></div>
+      </div>
+      <button class="game-action is-next" id="next" title="Следующая карта (→)" aria-label="Следующая карта">→</button>
+    </header>
+    <section>
+      <canvas tabindex="0" aria-describedby="hint"></canvas>
+      <p role="status">Загружаем атлас…</p>
+    </section>
+    <footer>
+      <div id="hint">
+        <span class="desktop">Левая кнопка — сдвиг, правая — поворот, колесо — масштаб</span>
+        <span class="touch">Сдвиг одним пальцем, поворот и масштаб двумя</span>
+      </div>
+      <button id="mobile-world" class="game-action is-compact" aria-haspopup="dialog">Общий план</button>
+      <div id="tools">
+        <button class="game-action is-icon" id="left" title="Повернуть влево (Shift + ←)" aria-label="Повернуть влево">↶</button>
+        <button class="game-action is-icon" id="right" title="Повернуть вправо (Shift + →)" aria-label="Повернуть вправо">↷</button>
+        <button class="game-action" id="reset" title="Сбросить вид (Home)">Вся карта</button>
+        <button class="game-action is-icon" id="out" title="Отдалить (−)" aria-label="Отдалить">−</button>
+        <button class="game-action is-icon" id="in" title="Приблизить (+)" aria-label="Приблизить">+</button>
+      </div>
+    </footer>
+  </main>
+  <dialog aria-labelledby="plan-heading">
+    <header>
+      <h2 id="plan-heading">Общий план</h2>
+      <span>Все локации открыты. Возможны спойлеры.</span>
+      <button class="game-action is-compact" id="close">Закрыть</button>
+    </header>
+    <div id="scroll">
+      <div id="plan">
+        <img alt="Асстоханские равнины">
+        <svg aria-hidden="true"></svg>
+      </div>
+    </div>
+    <div id="regions"></div>
+  </dialog>
+</body>
+</html>

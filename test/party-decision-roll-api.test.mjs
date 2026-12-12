@@ -118,6 +118,14 @@ test('общий бросок отряда: серверная кость, пр�
   assert.equal(repeated.body.roll?.roll_id, rolled.body.roll?.roll_id)
   assert.equal(repeated.body.state_version, rolled.body.state_version)
 
+  // Чужой герой и другое решение не могут получить даже уже готовый бросок.
+  for (const [client, id, decision] of [[admin.client, 'hero-a', DECISION], [guest.client, 'hero-b', 'roll-gate-2']]) {
+    const changed = await client.post(rollPath(decision), { actor_id: id, idempotency_key: 'guest-roll-1' })
+    assert.equal(changed.status, 409, changed.text)
+    assert.equal(changed.body.code, 'IDEMPOTENCY_CONFLICT')
+    assert.equal(changed.body.mechanics, undefined)
+  }
+
   // Решение уже принято: новый ключ — конфликт, а не второй бросок.
   const again = await admin.client.post(rollPath(), { actor_id: 'hero-a', idempotency_key: 'admin-roll-2' })
   assert.equal(again.status, 409, again.text)

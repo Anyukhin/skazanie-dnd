@@ -527,6 +527,11 @@ pub fn finish(mut r: Resolve<'_>) -> Result<Resolved, Interrupt> {
     if top {
         let extra = concentration_reconciliation_events(&state, &command, &resolved)?;
         resolved.extend(extra);
+        if sk_core::game::uses_2014(&state) && (crate::combat::monster_grapple::has_linked_conditions(&state)
+            || resolved.iter().any(|e| e["event_type"] == "ConditionAdded" && e["payload"]["condition"] == "grappled")) {
+            let after = r.projector.project(&resolved)?;
+            resolved.extend(crate::combat::monster_grapple::release_events(&after, &command));
+        }
     }
     if top && resolved.iter().any(|event| matches!(event_type(event), "DamageApplied" | "ActorMoved")) {
         let after = r.projector.project(&resolved)?;
@@ -601,6 +606,9 @@ pub fn finish(mut r: Resolve<'_>) -> Result<Resolved, Interrupt> {
                 }
             }
         }
+    }
+    if top {
+        crate::bestiary::mark_observations(&state, &mut resolved);
     }
     Ok(Resolved { command, events: resolved, rolls: r.rolls })
 }

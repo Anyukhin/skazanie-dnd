@@ -466,7 +466,7 @@ pub fn assert_turn(command: &Value, state: &Value, context: &Context) -> Step {
     }
     let target = js::string(Some(&target_for(command)));
     let charmed_by_target = actor_conditions.iter().any(|condition| condition_text(condition) == "charmed" && js::s(at(Some(condition), "source_actor")) == target);
-    if charmed_by_target && matches!(command_type.as_str(), "MakeAttack" | "CastSpell" | "UseCombatAction") {
+    if charmed_by_target && (matches!(command_type.as_str(), "MakeAttack" | "CastSpell" | "UseCombatAction") || command_type == "UseMonsterAction" && command["action_id"] == "tentacles") {
         return Err(rule("Очарованное существо не может атаковать очаровавшего его", "CHARMED_ATTACK_FORBIDDEN"));
     }
     let economy = economy_at(combat, &actor_key);
@@ -603,6 +603,10 @@ pub fn assert_turn(command: &Value, state: &Value, context: &Context) -> Step {
                 check_multiattack(command, state, context, economy, find_actor(), attacks_used)?;
             }
             if js::truthy(economy) && unavailable("action") {
+                if command_type == "UseMonsterAction" && command["action_id"] == "tentacles" && context.is_npc_scheduler()
+                    && super::monster_grapple::after_pincers(state, &actor_key) {
+                    return Ok(());
+                }
                 if command_type == "MakeAttack" && is_monk_bonus_attack_context(context) {
                     return Ok(());
                 }

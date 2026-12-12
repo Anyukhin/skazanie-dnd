@@ -299,7 +299,6 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
     let helped = actor_conditions.contains("helped");
     let hidden = actor_conditions.contains("hidden");
     let steady_aim = actor_conditions.contains("steady-aim");
-    let pack_tactics = monster_trait_for(actor_ref, "pack-tactics").is_some_and(|value| js::truthy(Some(value))) && allied_support;
     let true_strike = crate::checks::saves::active_true_strike_for(&state, &actor_id, &target_id);
     let silvery_fortune = actor_conditions.contains("silvery-fortune");
     let guiding_bolt_advantage = target_conditions.contains("guiding-bolt-advantage");
@@ -693,7 +692,7 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
     if recharge_minimum_of(profile_ref) > 0 {
         payload.insert("recharge_action".into(), Value::Bool(true));
     }
-    payload.insert("pack_tactics".into(), Value::Bool(pack_tactics));
+    payload.insert("pack_tactics".into(), Value::Bool(swing.pack_tactics));
     payload.insert("bloodied_frenzy".into(), Value::Bool(bloodied_frenzy));
     payload.insert("charge".into(), Value::Bool(charge_active));
     // Траектория начинается с anchor тела, а не с первой клетки луча.
@@ -1116,7 +1115,14 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
                 if escape > 0 {
                     condition.insert("escape_dc".into(), Value::from(escape));
                 }
-                pending_condition = Some(Value::Object(condition));
+                if sk_combat_content::combat_lab_monsters::pincer_grapple(on_hit) {
+                    if let Some(effect) = crate::combat::monster_grapple::new_grip(&state, &actor_id, &target_id) {
+                        condition.insert("effect_id".into(), Value::String(effect));
+                        pending_condition = Some(Value::Object(condition));
+                    }
+                } else {
+                    pending_condition = Some(Value::Object(condition));
+                }
             }
         }
         if charge_active {

@@ -81,6 +81,32 @@ test('нераскрытые клетки накрыты плитой туман
   open.dispose()
 })
 
+test('туман и подставка не показывают высоты и материалы скрытой комнаты', () => {
+  const plain = mapOf({ revealed: [{ x: 1, y: 1 }] })
+  const secret = mapOf({ revealed: [{ x: 1, y: 1 }], elevationAt: x => x === 1 ? 0 : -20 })
+  setCell(secret, 2, 1, { material: 'marble', passable: false })
+  const a = scene3d.createBoard3DScene(plain)
+  const b = scene3d.createBoard3DScene(secret)
+  const low = scene3d.createBoard3DScene(plain, { landscapeDetail: 'minimal' })
+  const walk = scene3d.createBoard3DScene(plain, { surroundings: false })
+  try {
+    for (const name of ['fog-cap', 'board-plinth']) {
+      const first = a.group.getObjectByName(name), second = b.group.getObjectByName(name)
+      assert.ok(first && second)
+      for (const attr of Object.keys(first.geometry.attributes)) {
+        assert.deepEqual(first.geometry.attributes[attr].array, second.geometry.attributes[attr].array, name + ' ' + attr)
+      }
+    }
+    const fog = a.group.getObjectByName('fog-cap')
+    assert.ok(fog.material.depthWrite && !fog.material.transparent && !fog.receiveShadow)
+    assert.ok(fog.material.map.image.data.every((byte, i) => i % 4 !== 3 || byte === 255))
+    for (const scene of [low, walk]) {
+      assert.ok(scene.group.getObjectByName('fog-cap'))
+      assert.equal(scene.group.getObjectByName('board-plinth'), undefined)
+    }
+  } finally { for (const scene of [a, b, low, walk]) scene.dispose() }
+})
+
 test('поверхность и обрывы используют высоту раскрытых клеток', () => {
   const map = mapOf({
     width: 3,

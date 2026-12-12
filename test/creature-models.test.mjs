@@ -34,16 +34,15 @@ const enemy = (label) => ({ id: label, label, kind: 'enemy', appearance: { versi
 test('фигурка зверя выбирается по имени врага, для волка сохраняется базовая модель', () => {
   const pick = (label) => models.resolveModelProfile(enemy(label), manifest).key
   assert.equal(pick('Гигантская крыса 1'), 'rat')
-  assert.equal(pick('Гигантский паук 2'), 'spider')
+  assert.equal(pick('Гигантский паук 2'), 'astohan-figure-giant-spider')
   assert.equal(pick('Гигантская оса'), 'wasp')
   assert.equal(pick('Гигантская лягушка'), 'frog')
   assert.equal(pick('Гигантская ядовитая змея'), 'snake')
   assert.equal(pick('Волк 3'), 'wolf')
   assert.equal(pick('Бурый медведь'), 'astohan-figure-brown-bear')
-  // Членистоногие без своей модели рисуются пауком, а не волком.
-  assert.equal(pick('Скорпион'), 'spider')
-  assert.equal(pick('Гигантский огненный жук'), 'spider')
-  assert.equal(pick('Гигантская многоножка 1'), 'spider')
+  assert.equal(pick('Скорпион'), 'astohan-figure-scorpion')
+  assert.equal(pick('Гигантский огненный жук'), 'astohan-figure-giant-fire-beetle')
+  assert.equal(pick('Гигантская многоножка 1'), 'astohan-figure-giant-centipede')
 })
 
 test('модели зверей лежат в каталоге, их хеши совпадают с NOTICE, рост — по категории размера', () => {

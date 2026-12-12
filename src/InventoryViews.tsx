@@ -22,6 +22,8 @@ import { itemsWithoutModel } from './equipment-missing-models'
 import { equipmentChoice, equipSlotOf, matchesEquipmentSlot, selectedInventoryItem } from './inventory-selection'
 import './equipment-preview.css'
 import './inventory-doll.css'
+import { BestiaryButton } from './FieldBestiary'
+import { FIELD_BOOK, type Reader } from './field-bestiary'
 import { mechanicsSupportPresentation } from './tactical-ui'
 
 // Сцена куклы — единственное место вкладки, которому нужен three. Она грузится
@@ -733,6 +735,7 @@ function weaponLine(item: InventoryItem): string {
 }
 
 export function InventoryView({
+  bestiaryReader,
   player,
   party,
   enemyTargets = [],
@@ -774,6 +777,7 @@ export function InventoryView({
   /** Переключение героя во вкладке: только герои, к которым у зрителя есть доступ. */
   onSelectHero?: (heroId: string) => void
   selectableHeroIds?: string[]
+  bestiaryReader?: Reader
   campaignId?: string
   appearance?: ActorAppearance
   /** Своя картинка вещи (этап В5): владелец вещи или ведущий; иначе кнопок нет. */
@@ -1136,6 +1140,7 @@ export function InventoryView({
         </details>}
       </div>
       <div className="inv-detail-actions item-actions">
+        {item.id === FIELD_BOOK && item.quantity > 0 && bestiaryReader?.actorId === player.id && <BestiaryButton reader={bestiaryReader} />}
         {item.capabilities?.equippable && renderEquipActions(item)}
         {item.capabilities?.equippable && combatActive && <small className="item-use-hint" role="status">{equipDisabledReasonFor(item) || equipCostHintFor(item)}</small>}
         {item.capabilities?.usable && item.capabilities.use?.use_modes && <label className="item-use-target">
@@ -1183,7 +1188,7 @@ export function InventoryView({
         {item.capabilities?.activatable && activationDisabledReason && <small className="item-use-hint" role="status">{activationDisabledReason}</small>}
         {item.capabilities?.requires_attunement && <button className="game-action is-compact" disabled={busy || Boolean(attunementDisabledReason)} title={attunementDisabledReason || undefined} onClick={() => onAttune(item.id, item.attuned_to !== player.id)}>{item.attuned_to === player.id ? 'Разорвать настройку' : 'Настроиться'}</button>}
         {item.capabilities?.requires_attunement && attunementDisabledReason && <small className="item-use-hint" role="status">{attunementDisabledReason}</small>}
-        {recipients.length > 0 && <div className="item-transfer">
+        {item.id !== FIELD_BOOK && recipients.length > 0 && <div className="item-transfer">
           <label className="item-transfer-recipient"><span>Кому</span><select value={activeRecipientId} disabled={busy || Boolean(transferDisabledReason)} aria-label="Получатель передачи" onChange={(event) => setRecipientId(event.target.value)}>{recipients.map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.character}</option>)}</select></label>
           <label><span>Сколько</span><input type="number" min={1} max={Math.max(1, item.quantity)} step={1} value={transferQuantityFor(item)} disabled={busy || Boolean(transferDisabledReason)} aria-label={`Количество для передачи: ${item.name}`} onChange={(event) => setTransferQuantityFor(item, Number(event.target.value))} /></label>
           <button className="game-action is-compact" disabled={busy || Boolean(transferDisabledReason)} title={transferDisabledReason || undefined} onClick={() => onTransfer(item.id, activeRecipientId, transferQuantityFor(item))}>Передать</button>

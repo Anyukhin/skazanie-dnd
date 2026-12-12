@@ -28,12 +28,13 @@ import {
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { ActorAppearance, ActorStature, PublicLoadout } from './types'
 import { normalizePublicLoadout } from '../server/equipment-visuals.mjs'
-import { eldrinBarkTexture, eldrinOakGeometry } from './board3d-eldrin'
-import { addGhostMaidGlbOverlays, buildGhostMaidModel } from './ghost-maid-model'
-import { applyAstohanNpcFigure, astohanNpcModelKey } from './astohan-npc-figures'
+import { buildAncientOak } from './astohan-ancient-oaks'
+import { addGhostMaidGlbOverlays, buildGhostMaidModel, ghostMaidIdle } from './ghost-maid-model'
+import { applyAstohanNpcFigure, astohanNpcModelKey, astohanNpcStyle } from './astohan-npc-figures'
 import { dressTradeNpc } from './astohan-story-figures'
 import { astohanHeroFigureEntry, decorateAstohanHeroFigure, publicFigureStature } from './astohan-hero-figures'
-import { authoredEnemyEntry, buildCampaignEnemy, dressCampaignEnemy } from './astohan-enemy-figures'
+import { authoredEnemyEntry, buildCampaignEnemy, campaignEnemySlug, dressCampaignEnemy } from './astohan-enemy-figures'
+import { sculptRedDragon, shapeFallbackDragon } from './astohan-red-dragons'
 import { combatConditionLean, isCombatConditionPose, preparePoseGrounding, type CombatConditionPose, type PoseGrounding } from './astohan-combat-poses'
 import { prepareAstohanFigureRig } from './astohan-figure-rig'
 import { prepareAstohanGlb } from './astohan-glb-figures'
@@ -521,11 +522,6 @@ export function resolveModelProfile(input: ActorModelInput, manifest: ActorModel
   }
   const astohanHero = astohanHeroFigureEntry(actor, catalog.models)
   if (astohanHero) return astohanHero
-  // «Оживлённый доспех» — пустые латы: закрытый рыцарь, а не воин с открытым лицом.
-  if (actor.kind !== 'hero' && /(?:^|-)(?:оживл\p{L}*-доспех\p{L}*|animated-armou?r)(?:-|$)/u.test(slug(actor.label))) {
-    const armour = catalog.models.find((entry) => entry.key === 'kaykit-knight')
-    if (armour) return armour
-  }
   // Дальше — только автоподбор: записи с auto=false открываются лишь по ключу.
   const automatic = catalog.models.filter((entry) => entry.auto !== false)
   const visibleProfile = visibleActorProfile(actor)
@@ -1298,20 +1294,6 @@ function buildBeast(input: NormalizedActorModelInput): { root: Group; rig: Rig }
   return { root, rig }
 }
 
-/** Фишка Элдрина показывает лицо в коре, без второго монументального ствола. */
-function buildEldrinAvatar(input: NormalizedActorModelInput): { root: Group; rig: Rig } {
-  const root = new Group()
-  root.name = `procedural-elder-tree-${input.id}`
-  const rig = newRig(root)
-  const surface = material('#ffffff', { roughness: 1, metalness: 0 })
-  surface.vertexColors = true
-  surface.side = DoubleSide
-  surface.map = eldrinBarkTexture()
-  surface.needsUpdate = true
-  mesh(rig.motion, eldrinOakGeometry('bust'), surface, 'elder-tree-face')
-  return { root, rig }
-}
-
 type DragonSection = [x: number, y: number, z: number, halfWidth: number, halfDepth: number]
 
 /** Эллиптические сечения вдоль позвоночника, конечности или рога. Общие вершины
@@ -1377,7 +1359,15 @@ function dragonWingMembrane(wrist: Vector3, firstTip: Vector3, secondTip: Vector
   return geometry
 }
 
-/** Резервная миниатюра Саргата, когда файл модели недоступен. */
+/** Уточнение по видимому имени не затрагивает ручной выбор и маскировку. */
+function visibleRedDragon(input: NormalizedActorModelInput) {
+  if (input.modelKey || (input.kind !== 'neutral' && input.kind !== 'enemy')) return null
+  if (astohanNpcStyle(input) === 'sargat') return 'sargat'
+  const variant = campaignEnemySlug(input)
+  return variant === 'young-red-dragon' || variant === 'red-dragon-wyrmling' ? variant : null
+}
+
+/** Резервная миниатюра дракона, когда файл модели недоступен. */
 function buildDragon(input: NormalizedActorModelInput): { root: Group; rig: Rig } {
   const root = new Group()
   root.name = `procedural-dragon-${input.id}`
@@ -1483,6 +1473,8 @@ function buildDragon(input: NormalizedActorModelInput): { root: Group; rig: Rig 
     const h = .29 - Math.abs(z-.04)*.18
     dragonLoft(body,'dragon-dorsal-spine-'+i,horn,[[0,h-.015,z,.044,.062],[0,h+.075,z+.025,.032,.045],[0,h+.16,z+.065,.003,.004]],12)
   }
+  const variant = visibleRedDragon(input)
+  if (variant) shapeFallbackDragon(root, variant)
   return { root, rig }
 }
 
@@ -2202,7 +2194,10 @@ async function createGlbModel(input: NormalizedActorModelInput, entry: ActorMode
   let mixer: AnimationMixer | undefined
   let model: ActorModel | undefined
   try {
-    const clips = prepareAstohanGlb(root, gltf.animations ?? [], entry.key)
+    const clips = entry.profile === 'ghost-maid' ? ghostMaidIdle(root, gltf.animations ?? [])
+      : prepareAstohanGlb(root, gltf.animations ?? [], entry.key)
+    const variant = entry.profile === 'dragon' && visibleRedDragon(input)
+    if (variant) sculptRedDragon(root, variant)
     let strikes: Map<string, AnimationClip> | undefined
     enableActorShadows(root)
     if (entry.profile === 'ghost-maid') addGhostMaidGlbOverlays(root)
@@ -2300,23 +2295,23 @@ export function createProceduralActorModel(input: ActorModelInput, manifest: Act
   const targetHeight = finitePositive(height, entry.height ?? DEFAULT_HEIGHT)
   const creature = entry.key === 'astohan-mounted-kaelan' ? buildAstohanKaelan(new Group())
     : entry.key === 'astohan-ash-traveler' ? buildAshTraveler()
+    : entry.profile === 'elder-tree' ? buildAncientOak(astohanNpcStyle(normalized) === 'trent')
     : isCampaignSummonKey(entry.key) ? buildCampaignSummon(entry.key) : buildCampaignEnemy(entry.key)
   if (creature) {
     const root = new Group()
     const rig = newRig(root)
     rig.motion.add(creature)
-    const authoredEnemy = entry.key.startsWith('astohan-figure-')
-    fitToHeight(root, targetHeight, true, authoredEnemy)
-    const authoredPose = authoredEnemy ? prepareAstohanFigureRig(rig.motion, creature) : undefined
+    const authoredEnemy = entry.key.startsWith('astohan-figure-') || isCampaignSummonKey(entry.key)
+    const authored = authoredEnemy || entry.key === 'astohan-mounted-kaelan' || entry.key === 'astohan-ash-traveler' || entry.profile === 'elder-tree'
+    fitToHeight(root, targetHeight, true, authored)
+    const authoredPose = authored ? prepareAstohanFigureRig(rig.motion, creature) : undefined
     enableActorShadows(root)
     const model = decorateModel(root, normalized, entry, 'procedural', targetHeight)
     addProceduralMethods(model, rig, authoredPose)
     return model
   }
-  const built = entry.profile === 'elder-tree'
-    ? buildEldrinAvatar(normalized)
-    : entry.profile === 'ghost-maid' ? buildGhostMaidModel(normalized)
-      : entry.profile === 'dragon' ? buildDragon(normalized) : entry.profile === 'beast' ? buildBeast(normalized) : buildHumanoid(normalized, entry.profile)
+  const built = entry.profile === 'ghost-maid' ? buildGhostMaidModel(normalized)
+    : entry.profile === 'dragon' ? buildDragon(normalized) : entry.profile === 'beast' ? buildBeast(normalized) : buildHumanoid(normalized, entry.profile)
   // Встроенная фигурка собрана лицом в −Z, а доска, GLB-модели и слой
   // экипировки считают перёд по +Z. Разворачивается только тело: корень
   // остаётся без поворота, и плащ одежды ложится на спину, а не на грудь.

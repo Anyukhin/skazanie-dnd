@@ -256,6 +256,34 @@ export function createUvLookMaterial(pack: GraphicsStylePack, look: string, opti
     metalness: maps.orm ? spec.metalness : 0,
   })
   material.name = `roof:${look}`
+  if (look === 'shingles') {
+    // У деревянной кровли волокна идут вверх по скату (U). Черепица
+    // отдельного материала уже имеет швы, её второй раз не размечаем.
+    const repeat = lookRepeat(pack, look)
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.boardShingles = { value: new THREE.Vector2(repeat.v / .29, repeat.u / .235) }
+      shader.fragmentShader = 'uniform vec2 boardShingles;\n' + shader.fragmentShader.replace('#include <map_fragment>', `
+        #include <map_fragment>
+        vec2 courses = vMapUv.yx * boardShingles;
+        // Мелкие швы уходят на дальнем плане до появления муара.
+        vec2 footprint = fwidth(courses);
+        float detail = 1. - smoothstep(.16, .64, max(footprint.x, footprint.y));
+        courses.x += .5 * mod(floor(courses.y), 2.);
+        vec2 plank = floor(courses);
+        vec2 local = fract(courses);
+        float variation = fract(52.982 * fract(dot(plank, vec2(.06711, .00584))));
+        float crack = min(local.x, 1. - local.x);
+        float lip = local.y - .055 * pow(1. - 2. * crack, 6.);
+        float seam = smoothstep(.005, .07, crack) * smoothstep(.0, .08, lip);
+        float face = (.94 + .24 * variation) * (1. - .42 * smoothstep(.48, 1., local.y));
+        face += .26 * (1. - smoothstep(.055, .15, lip));
+        diffuseColor.rgb *= mix(.88, mix(.32, face, seam), detail);
+        float value = dot(diffuseColor.rgb, vec3(.2126, .7152, .0722));
+        diffuseColor.rgb = mix(diffuseColor.rgb, value * vec3(.66, .84, 1.), .36);
+      `)
+    }
+    material.customProgramCacheKey = () => 'board3d-roof-shingles-v1'
+  }
   return material
 }
 

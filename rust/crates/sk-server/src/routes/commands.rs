@@ -778,7 +778,7 @@ async fn settle_after_commit(core: &Rc<GameCore>, campaign_id: &str, result: &mu
         _ => format!("{}:{}", js::string(get(Some(event), "state_version_after")), js::string(get(Some(event), "event_type"))),
     };
     let mut seen = HashSet::new();
-    let merged: Vec<Value> = mechanics.into_iter().chain(subsequent).filter(|event| seen.insert(identity(event))).collect();
+    let merged: Vec<Value> = mechanics.into_iter().chain(subsequent).filter(|event| !sk_rules::bestiary::is_private(event) && seen.insert(identity(event))).collect();
     if let Some(map) = result.as_object_mut() {
         map.insert("state_version".into(), Value::from(latest.state_version));
         map.insert("authoritative_state".into(), std::sync::Arc::unwrap_or_clone(latest.state));

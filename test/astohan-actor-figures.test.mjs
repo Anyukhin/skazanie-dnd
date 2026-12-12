@@ -9,7 +9,7 @@ const { modules: [figures, models] } = await compileClientModules(['src/astohan-
 const manifest = JSON.parse(readFileSync(new URL('../public/assets/models/manifest.json', import.meta.url), 'utf8'))
 
 test('формы дикого облика выбирают публичную подходящую фигурку', () => {
-  assert.equal(figures.publicShapeModelKey({ id: 'giant-spider', name: 'Гигантский паук', wild_shape: true }), 'spider')
+  assert.equal(figures.publicShapeModelKey({ id: 'giant-spider', name: 'Гигантский паук', wild_shape: true }), 'astohan-figure-giant-spider')
   assert.equal(figures.publicShapeModelKey({ id: 'brown-bear', name: 'Бурый медведь', wild_shape: true }), 'astohan-figure-brown-bear')
   assert.equal(figures.publicShapeModelKey({ id: 'lion', name: 'Лев', wild_shape: true }), 'astohan-figure-lion')
   assert.equal(figures.publicShapeModelKey({ id: 'giant-boar', name: 'Кабан', wild_shape: true }), 'astohan-figure-giant-boar')
@@ -17,7 +17,7 @@ test('формы дикого облика выбирают публичную �
 })
 
 test('призыв выбирает модель по открытому имени, без скрытого actor id', () => {
-  assert.equal(figures.summonModelKey({ name: 'Гигантский паук', creature_type: 'beast' }), 'spider')
+  assert.equal(figures.summonModelKey({ name: 'Гигантский паук', creature_type: 'beast' }), 'astohan-figure-giant-spider')
   assert.equal(figures.summonModelKey({ name: 'Дух зверя', sourceSpellId: 'summon-beast' }), 'astohan-summon-beast')
   assert.equal(figures.summonModelKey({ name: 'Дух стихии', sourceSpellId: 'summon-elemental' }), 'astohan-summon-elemental')
   assert.equal(figures.summonModelKey({ name: 'Союзник', creature_type: 'celestial' }), undefined)
@@ -25,17 +25,17 @@ test('призыв выбирает модель по открытому име�
 
 test('временная форма имеет приоритет над сохранённой фигуркой и снимается при возврате', () => {
   const form = figures.publicShapeModelKey({ id: 'giant-spider', name: 'Гигантский паук', wild_shape: true })
-  assert.equal(form, 'spider')
+  assert.equal(form, 'astohan-figure-giant-spider')
   assert.equal(figures.publicShapeModelKey(undefined), undefined)
 })
 
 test('ключ формы проходит реальный createActorModel и грузит локальный GLB', async () => {
-  const key = figures.publicShapeModelKey({ id: 'giant-spider', name: 'Гигантский паук', wild_shape: true })
+  const key = figures.publicShapeModelKey({ id: 'wolf', name: 'Волк', wild_shape: true })
   const entry = manifest.models.find((item) => item.key === key)
   assert.ok(entry?.url)
   const bytes = readFileSync(join(fileURLToPath(new URL('..', import.meta.url)), 'public', entry.url))
   const model = await models.createActorModel(
-    { id: 'shape-giant-spider', label: 'Гигантский паук', kind: 'hero', modelKey: key },
+    { id: 'shape-wolf', label: 'Волк', kind: 'hero', modelKey: key },
     { manifest, fetcher: async () => new Response(bytes, { status: 200 }) },
   )
   try {
@@ -48,6 +48,7 @@ test('ключ формы проходит реальный createActorModel и 
 
 test('новые формы зверей проходят createActorModel через authored figure API', async () => {
   for (const [id, name, key] of [
+    ['giant-spider', 'Гигантский паук', 'astohan-figure-giant-spider'],
     ['brown-bear', 'Бурый медведь', 'astohan-figure-brown-bear'],
     ['lion', 'Лев', 'astohan-figure-lion'],
     ['giant-boar', 'Кабан', 'astohan-figure-giant-boar'],

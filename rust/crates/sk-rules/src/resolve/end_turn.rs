@@ -174,10 +174,11 @@ pub fn end_turn(r: &mut Resolve<'_>) -> Flow {
         modifier += modifier_result.modifier;
         let silvery = if auto_failed.is_none() && !silvery_consumed { silvery_fortune_for(&repeat_state, &actor_id) } else { None };
         let spell_id = condition.get("spell_id").cloned();
+        let tentacles = crate::combat::monster_grapple::is_tentacle_poison(&condition);
         let options = save_options(
             &ability,
             modifier,
-            format!("spell_repeat_save:{}:{ability}", js::string(spell_id.as_ref())),
+            if tentacles { format!("monster_repeat_save:tentacles:{ability}") } else { format!("spell_repeat_save:{}:{ability}", js::string(spell_id.as_ref())) },
             Some(silvery.is_some() || crate::spells::protection::repeat_advantage(&repeat_state, &actor_id, &condition)),
             Some(auto_failed.is_none()),
             Some(condition.get("id").and_then(Value::as_str) == Some("poisoned")),
@@ -192,7 +193,13 @@ pub fn end_turn(r: &mut Resolve<'_>) -> Flow {
             &save,
             vec![("spell_id", spell_id.clone()), ("ability", Some(Value::String(ability.clone()))), ("difficulty", Some(Value::from(difficulty))), ("saved", Some(Value::Bool(saved))), ("trigger", Some(Value::String("turn-end-repeat".into())))],
         );
-        let event = event_from(&command_with_rules(&command, &[rule_ids::SAVING_THROW]), "SpellSavingThrowResolved", Some(payload), Some(&actor_targets));
+        let source = command_with_rules(&command, &[rule_ids::SAVING_THROW]);
+        let event = if tentacles {
+            let body = js::spread(&payload, json!({"action_id":"tentacles", "success":saved, "source":"monster-action"}));
+            event_from(&source, "SavingThrowResolved", Some(body), Some(&actor_targets))
+        } else {
+            event_from(&source, "SpellSavingThrowResolved", Some(payload), Some(&actor_targets))
+        };
         push_applied(r, &mut repeat_state, event)?;
         if silvery.is_some() {
             let removed = remove_silvery_fortune_event(&command, &repeat_state, &actor_id, Some("turn-end-repeat"));

@@ -51,6 +51,7 @@ fn unique(list: Vec<String>) -> Vec<String> {
 /// Итог `attackSwingShape`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SwingShape {
+    pub pack_tactics: bool,
     pub advantage: bool,
     pub disadvantage: bool,
     pub advantage_sources: Vec<String>,
@@ -109,12 +110,27 @@ pub(crate) fn is_strength_melee_attack(profile: Option<&Value>) -> bool {
     at(profile, "kind").and_then(Value::as_str) == Some("melee") && at(profile, "ability").and_then(Value::as_str).unwrap_or("str") == "str"
 }
 
+/// Тактика стаи учитывает соседство с целью, включая край большой
+/// фигуры. При реакции цель может находиться на промежуточной клетке.
+pub fn pack_tactics_for(state: &Value, attacker_id: &str, target_id: &str, target_at: Option<Point>) -> bool {
+    let attacker = game::find_actor(state, attacker_id);
+    if target_at.is_none() || monster_trait_for(attacker, "pack-tactics").is_none() {
+        return false;
+    }
+    let enemy = game::is_enemy_actor(state, attacker_id);
+    game::list_actors(state).into_iter().any(|candidate| {
+        let id = game::actor_id(candidate);
+        id != attacker_id && id != target_id && game::is_enemy_actor(state, &id) == enemy && game::is_living_actor(candidate)
+            && crate::core::incapacitating_condition_for(state, &id).is_none()
+            && actor_point(state, &id).is_some_and(|at| distance_between_actor_positions(state, &id, Some(at), target_id, target_at) == Some(5.0))
+    })
+}
+
 /// `attackSwingShape(state, attackerId, targetId, profile, options)`:
 /// преимущество, помеха и их причины.
 pub fn attack_swing_shape(state: &Value, attacker_id: &str, target_id: &str, profile: Option<&Value>, options: SwingOptions) -> SwingShape {
     let SwingOptions { actor_at, target_at, distance_feet, condition_modifiers, command_advantage, command_disadvantage, extra_advantage } = options;
     let condition_modifiers = condition_modifiers.unwrap_or_else(|| swing_condition_modifiers(state, attacker_id, target_id, profile, distance_feet));
-    let attacker = game::find_actor(state, attacker_id);
     let attacker_conditions = condition_ids_for(state, attacker_id);
     let target_conditions = condition_ids_for(state, target_id);
     let adjacent_to = |candidate_id: &str, position: Option<Point>, other_id: &str, other: Option<Point>| {
@@ -128,11 +144,7 @@ pub fn attack_swing_shape(state: &Value, attacker_id: &str, target_id: &str, pro
             game::is_enemy_actor(state, &id) != attacker_is_enemy && game::is_living_actor(candidate) && adjacent_to(&id, actor_point(state, &id), attacker_id, actor_at)
         });
     let long_range = profile.is_some() && distance_feet.is_some_and(|distance| distance > js::number(at(profile, "normal_range_feet")));
-    let allied_support = game::list_actors(state).into_iter().any(|candidate| {
-        let id = game::actor_id(candidate);
-        id != attacker_id && game::is_enemy_actor(state, &id) == attacker_is_enemy && game::is_living_actor(candidate) && adjacent_to(&id, actor_point(state, &id), target_id, target_at)
-    });
-    let pack_tactics = monster_trait_for(attacker, "pack-tactics").is_some_and(|value| js::truthy(Some(value))) && allied_support;
+    let pack_tactics = pack_tactics_for(state, attacker_id, target_id, target_at);
     let high_ground = high_ground_between(state, actor_at, target_at, distance_feet);
     let compelled_against_other = game::conditions(state, attacker_id)
         .iter()
@@ -178,6 +190,7 @@ pub fn attack_swing_shape(state: &Value, attacker_id: &str, target_id: &str, pro
     let advantage = if profile.is_some() { !advantage_sources.is_empty() } else { command_advantage || !advantage_sources.is_empty() };
     let disadvantage = if profile.is_some() { !disadvantage_sources.is_empty() } else { command_disadvantage || !disadvantage_sources.is_empty() };
     SwingShape {
+        pack_tactics,
         advantage,
         disadvantage,
         advantage_sources: unique(advantage_sources),

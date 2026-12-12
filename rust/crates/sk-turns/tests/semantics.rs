@@ -1206,6 +1206,262 @@ fn archer_2014() -> Value {
     state
 }
 
+fn chuul_2014() -> Value {
+    let mut state = archer_2014();
+    let catalog: Value = serde_json::from_str(include_str!("../../../../data/compendia/dnd_5e_2014/monsters.json")).unwrap();
+    let record = catalog["monsters"].as_array().unwrap().iter().find(|m| m["id"] == "dnd_5e_2014:monster:chuul").unwrap();
+    let mut enemy = sk_combat_content::combat_lab_monsters::enemy_from_2014(record, Some(&json!({"x":2,"y":1})), 0.0);
+    enemy["id"] = json!("wolf"); // Сохраняем идентификатор участника в очереди и экономике.
+    state["enemies"][0] = enemy;
+    state["mechanics"]["positions"]["wolf"] = json!({"x":2,"y":1});
+    state["players"][0]["x"] = json!(1);
+    state["mechanics"]["positions"]["hero"]["x"] = json!(1);
+    state["players"][1]["x"] = json!(8);
+    state["mechanics"]["positions"]["second"]["x"] = json!(8);
+    state
+}
+
+#[test]
+fn chuul_scheduler_uses_two_pincers_then_one_save_and_replays() {
+    let journal = store();
+    initialize(&journal, "CHUUL", chuul_2014());
+    let engine = dice(&[15, 3, 3, 15, 3, 3, 2]);
+    let result = block_on(run_npc_turn_scheduler(run("CHUUL", &journal, &engine, None))).expect("планировщик");
+    let events = &result.events;
+    let actions: Vec<_> = events.iter().filter(|e| matches!(e["event_type"].as_str(), Some("AttackResolved" | "CombatActionUsed"))).map(|e| &e["payload"]["action_id"]).collect();
+    assert_eq!(actions, ["pincer", "pincer", "tentacles"], "{:?}", event_types(events));
+    let conditions = sk_core::game::conditions(&result.state, "hero");
+    assert_eq!(conditions.iter().filter(|c| c["id"] == "grappled" && c["escape_dc"] == 14 && c["source_actor"] == "wolf").count(), 1, "{}",result.state["mechanics"]["conditions"]);
+    assert!(conditions.iter().any(|c| c["id"] == "poisoned" && c["save_dc"] == 13 && c["save_ability"] == "con"));
+    assert!(conditions.iter().any(|c| c["id"] == "paralyzed"));
+    assert_eq!(Journal::load(&journal, "CHUUL").unwrap().state["mechanics"], result.state["mechanics"]);
+    assert!(block_on(run_npc_turn_scheduler(run("CHUUL", &journal, &engine, None))).unwrap().events.is_empty());
+}
+
+fn chuul_step(state: &Value, command: Value, rolls: &[i64]) -> Result<Value, Halt> {
+    let scheduler = command["actor_id"] == "wolf";
+    let context = json!({"isAdmin": true, "isNpcScheduler": scheduler, "serverAuthoritativeCombat":true});
+    dice(rolls).resolve_plan(&[command], state, &context)
+}
+
+fn pincer(state: &Value, target: &str, index: i64, rolls: &[i64]) -> Result<Value, Halt> {
+    let command = json!({"command_type":"MakeAttack","actor_id":"wolf","action_id":"pincer","target_id":target,
+        "monster_ability":"multiattack","multiattack_index":index,"multiattack_count":2});
+    chuul_step(state, command, rolls)
+}
+
+fn tentacles() -> Value {
+    json!({"command_type":"UseMonsterAction","actor_id":"wolf","action_id":"tentacles","target_id":"hero"})
+}
+
+fn hero_turn(mut state: Value) -> Value {
+    state["mechanics"]["combat"]["active_index"] = json!(0);
+    state["activePlayerId"] = json!("hero");
+    state
+}
+
+fn has_hero_condition(state: &Value, id: &str) -> bool {
+    sk_core::game::conditions(state, "hero").iter().any(|c| c["id"] == id)
+}
+
+#[test]
+fn chuul_repeat_save_and_escape_resolve_independently() {
+    let mut initial = chuul_2014();
+    initial["mechanics"]["conditions"] = json!({});
+    let first = pincer(&initial, "hero", 1, &[15,3,3]).unwrap();
+    let second = pincer(&first["state"], "hero", 2, &[1]).unwrap();
+    let poisoned = chuul_step(&second["state"], tentacles(), &[2]).unwrap();
+    assert_eq!(poisoned["state"]["mechanics"]["combat"]["action_economy"]["wolf"]["attacks_used"], 2);
+    assert_eq!(chuul_step(&poisoned["state"], tentacles(), &[]).unwrap_err().code(), Some("MONSTER_ACTION_SPENT"));
+    let state = hero_turn(poisoned["state"].clone());
+    let escape = json!({"command_type":"UseCombatAction","actor_id":"hero","action_id":"break-free","target_id":"hero"});
+    assert_eq!(chuul_step(&state, escape.clone(), &[]).unwrap_err().code(), Some("ACTOR_INCAPACITATED"));
+    let end = json!({"command_type":"EndTurn","actor_id":"hero"});
+    let failed = chuul_step(&state, end.clone(), &[2]).unwrap();
+    assert!(has_hero_condition(&failed["state"], "poisoned") && has_hero_condition(&failed["state"], "paralyzed"));
+    let retry = chuul_step(&hero_turn(failed["state"].clone()), end, &[12]).unwrap();
+    let saved = hero_turn(retry["state"].clone());
+    assert_eq!(retry["events"].as_array().unwrap().iter().filter(|e| e["event_type"] == "SavingThrowResolved" && e["payload"]["difficulty"] == 13).count(),1);
+    assert!(!has_hero_condition(&saved, "poisoned") && !has_hero_condition(&saved, "paralyzed"));
+    assert!(has_hero_condition(&saved, "grappled"));
+    assert_eq!(sk_rules::speed::effective_speed_feet(&saved, &saved["players"][0], "hero"), 0);
+    let fail = chuul_step(&saved, escape.clone(), &[2]).unwrap();
+    assert!(has_hero_condition(&fail["state"], "grappled"), "{}", fail["events"]);
+    assert!(fail["events"].as_array().unwrap().iter().any(|e| e["event_type"] == "AbilityCheckResolved" && e["payload"]["difficulty"] == 14 && e["payload"]["skill"] == "athletics"));
+    assert_eq!(fail["state"]["mechanics"]["combat"]["action_economy"]["hero"]["action"],false);
+    let success = chuul_step(&saved, escape, &[18]).unwrap();
+    assert!(!has_hero_condition(&success["state"], "grappled"));
+    assert_eq!(sk_rules::speed::effective_speed_feet(&success["state"], &success["state"]["players"][0], "hero"), 30);
+}
+
+#[test]
+fn chuul_checks_source_capacity_size_and_immunity() {
+    let mut initial = chuul_2014();
+    let cmd = tentacles();
+    assert_eq!(chuul_step(&initial, cmd.clone(), &[]).unwrap_err().code(), Some("MONSTER_ACTION_TARGET_CONDITION"));
+    let forbidden = dice(&[]).resolve_plan(std::slice::from_ref(&cmd), &initial, &json!({"isAdmin":true})).unwrap_err();
+    assert_eq!(forbidden.code(),Some("NPC_ACTION_FORBIDDEN"));
+    initial["mechanics"]["conditions"]["hero"] = json!([{"id":"grappled","source_actor":"other","effect_id":"other-grapple"}]);
+    assert_eq!(chuul_step(&initial, cmd.clone(), &[]).unwrap_err().code(), Some("MONSTER_ACTION_TARGET_CONDITION"));
+    let mut huge = initial.clone();
+    huge["players"][0]["size"] = json!("huge");
+    let hit = pincer(&huge,"hero",1,&[15,3,3]).unwrap();
+    assert!(!hit["events"].as_array().unwrap().iter().any(|e| e["payload"]["condition"] == "grappled"));
+    let first = pincer(&initial,"hero",1,&[15,3,3]).unwrap();
+    assert_eq!(sk_core::game::conditions(&first["state"], "hero").iter().filter(|c|c["id"]=="grappled").count(),2);
+    let mut busy = initial.clone();
+    busy["mechanics"]["conditions"]["second"] = json!([{"id":"grappled","source_actor":"wolf"}]);
+    busy["mechanics"]["conditions"]["third"] = json!([{"id":"grappled","source_actor":"wolf"}]);
+    assert_eq!(pincer(&busy,"hero",1,&[]).unwrap_err().code(), Some("MONSTER_ACTION_TARGET_CONDITION"));
+    let mut second = pincer(&first["state"], "hero", 2, &[1]).unwrap()["state"].clone();
+    let saved = chuul_step(&second,cmd.clone(),&[12]).unwrap();
+    assert!(!has_hero_condition(&saved["state"], "poisoned") && !has_hero_condition(&saved["state"], "paralyzed"));
+    second["players"][0]["condition_immunities"] = json!(["poisoned"]);
+    let immune = chuul_step(&second,cmd.clone(),&[2]).unwrap();
+    assert!(!has_hero_condition(&immune["state"],"poisoned") && !has_hero_condition(&immune["state"],"paralyzed"));
+    assert!(immune["events"].as_array().unwrap().iter().any(|e|e["event_type"]=="ConditionImmunityResolved"));
+    second["players"][0]["condition_immunities"] = json!(["paralyzed"]);
+    let immune = chuul_step(&second,cmd.clone(),&[2]).unwrap();
+    assert!(has_hero_condition(&immune["state"],"poisoned") && !has_hero_condition(&immune["state"],"paralyzed"));
+    second["enemies"][0]["special_actions"][0]["mechanicsSupport"] = json!("heuristic");
+    assert_eq!(chuul_step(&second,cmd.clone(),&[]).unwrap_err().code(),Some("MECHANICS_NOT_VERIFIED"));
+    second["enemies"][0]["special_actions"][0]["mechanics"]["duration_minutes"] = json!(2);
+    assert_eq!(chuul_step(&second,cmd,&[]).unwrap_err().code(),Some("MONSTER_ACTION_UNSUPPORTED"));
+}
+
+#[test]
+fn chuul_two_misses_never_grant_a_third_attack() {
+    let journal = store();
+    initialize(&journal, "MISS", chuul_2014());
+    let engine = dice(&[1,1]);
+    let result = block_on(run_npc_turn_scheduler(run("MISS", &journal, &engine, None))).unwrap();
+    assert_eq!(result.events.iter().filter(|e|e["event_type"]=="AttackResolved").count(),2);
+    assert!(!result.events.iter().any(|e|e["event_type"]=="SavingThrowResolved" || e["event_type"]=="ConditionAdded"));
+}
+
+#[test]
+fn chuul_venom_expires_in_a_minute_and_does_not_remove_other_sources() {
+    let first = pincer(&chuul_2014(), "hero", 1, &[15,3,3]).unwrap();
+    let second = pincer(&first["state"], "hero", 2, &[1]).unwrap();
+    let mut poisoned = chuul_step(&second["state"], tentacles(), &[2]).unwrap()["state"].clone();
+    poisoned["mechanics"]["conditions"]["hero"].as_array_mut().unwrap().push(json!({
+        "id":"paralyzed","effect_id":"another-effect","source_actor":"second"
+    }));
+    let advance = |state: &Value, seconds| apply_game_event(state, &json!({
+        "event_type":"TimeAdvanced","actor_id":"hero","payload":{"clock_version":2,"elapsed_seconds":seconds}
+    })).unwrap();
+    let before = advance(&poisoned,59);
+    assert!(has_hero_condition(&before,"poisoned"));
+    let expired = advance(&before,1);
+    assert!(!has_hero_condition(&expired,"poisoned"));
+    let paralysis: Vec<_> = sk_core::game::conditions(&expired, "hero").iter().filter(|c| c["id"]=="paralyzed").collect();
+    assert_eq!(paralysis.len(),1);
+    assert_eq!(paralysis[0]["effect_id"],"another-effect");
+
+    let mut released = poisoned.clone();
+    released["mechanics"]["conditions"]["wolf"] = json!([{"id":"stunned"}]);
+    let ended = chuul_step(&released,json!({"command_type":"EndTurn","actor_id":"wolf"}),&[]).unwrap();
+    assert!(!has_hero_condition(&ended["state"],"grappled"));
+    assert!(has_hero_condition(&ended["state"],"poisoned"));
+    let recovered = chuul_step(&hero_turn(poisoned),json!({"command_type":"EndTurn","actor_id":"hero"}),&[18]).unwrap();
+    assert_eq!(sk_core::game::conditions(&recovered["state"], "hero").iter().filter(|c|c["id"]=="paralyzed").count(),1);
+}
+
+#[test]
+fn srd_raiders_keep_their_own_attack_counts_and_damage() {
+    let blocks: Value = serde_json::from_str(include_str!("../../sk-encounters/src/srd_5_2_1_monsters.json")).unwrap();
+    for (id, count, melee, ranged) in [
+        ("bandit", 1, ("scimitar",4), ("light-crossbow",4)),
+        ("bandit-captain", 2, ("scimitar",6), ("pistol",6)),
+        ("tough-boss", 2, ("warhammer",9), ("heavy-crossbow",8)),
+    ] {
+        for (x,(action,damage)) in [(8,ranged),(1,melee)] {
+            let mut state = fixture();
+            let key = format!("srd_5_2_1:{id}");
+            let block = &blocks[&key];
+            let enemy = js::spread(block, json!({"id":"wolf","stat_block_id":key,"x":x,"y":1,"maxHp":block["hp"],"alive":true}));
+            state["enemies"][0] = enemy;
+            state["players"][0]["maxHp"] = json!(100);
+            state["players"][0]["hp"] = json!(100);
+            state["mechanics"]["positions"]["wolf"] = json!({"x":x,"y":1});
+            state["mechanics"]["combat"]["active_index"] = json!(1);
+            let journal = store();
+            initialize(&journal, "RAIDERS", state);
+            let result = block_on(run_npc_turn_scheduler(run("RAIDERS", &journal, &bounded(), None))).unwrap();
+            let attacks: Vec<_> = result.events.iter().filter(|e|e["event_type"]=="AttackResolved").map(|e|&e["payload"]["action_id"]).collect();
+            assert_eq!(attacks, vec![action;count],"{id}, {x}");
+            assert_eq!(result.state["players"][0]["hp"],100-damage*count,"{id}, {x}");
+        }
+    }
+}
+
+#[test]
+fn pack_tactics_needs_a_capable_ally_next_to_the_target() {
+    use sk_rules::preview_attack::{attack_swing_shape, SwingOptions};
+    use sk_rules::tactical_geometry::actor_point;
+    let blocks: Value = serde_json::from_str(include_str!("../../sk-encounters/src/srd_5_2_1_monsters.json")).unwrap();
+    let book: Value = serde_json::from_str(include_str!("../../../../data/compendia/dnd_5e_2014/monsters.json")).unwrap();
+    let record = book["monsters"].as_array().unwrap().iter().find(|m| m["id"] == "dnd_5e_2014:monster:kobold").unwrap();
+    let kobold = sk_combat_content::combat_lab_monsters::enemy_from_2014(record, Some(&json!({"x":1,"y":1})), 0.0);
+    for (profile, action, bonus, damage) in [(&kobold,"dagger",4,5), (&blocks["srd_5_2_1:tough-boss"],"warhammer",5,9)] {
+        for (ally_x, status, expected) in [(0,"",true), (3,"",false), (0,"paralyzed",false), (0,"stunned",false), (0,"prone",true)] {
+            let mut state = if action == "dagger" { archer_2014() } else { fixture() };
+            state["mechanics"]["combat"]["active_index"] = json!(1);
+            state["enemies"] = json!([
+                js::spread(profile,json!({"id":"wolf","x":1,"y":1,"alive":true})),
+                {"id":"ally","hp":10,"maxHp":10,"x":ally_x,"y":0,"alive":true}
+            ]);
+            state["mechanics"]["positions"]["wolf"] = json!({"x":1,"y":1});
+            state["mechanics"]["positions"]["ally"] = json!({"x":ally_x,"y":0});
+            if !status.is_empty() { state["mechanics"]["conditions"]["ally"] = json!([{"id":status}]); }
+            let options = SwingOptions {
+                actor_at: actor_point(&state,"wolf"), target_at: actor_point(&state,"hero"), distance_feet: Some(5.0), ..SwingOptions::default()
+            };
+            let forecast = attack_swing_shape(&state,"wolf","hero",Some(&profile["action_profiles"][0]), options);
+            assert_eq!(forecast.advantage, expected, "{action}, союзник {ally_x} {status}");
+            let command = json!({"command_type":"MakeAttack","actor_id":"wolf","target_id":"hero","action_id":action});
+            let result = chuul_step(&state,command,&[2,16,3,3]).unwrap();
+            let attack = &result["events"].as_array().unwrap().iter().find(|e|e["event_type"]=="AttackResolved").unwrap()["payload"];
+            assert_eq!(attack["pack_tactics"], expected);
+            assert_eq!(attack["hit"], expected);
+            assert_eq!(attack["total"], (if expected {16} else {2}) + bonus);
+            assert_eq!(result["state"]["players"][0]["hp"],30-if expected {damage} else {0});
+        }
+    }
+}
+
+#[test]
+fn scimitars_preserve_eight_catalog_profiles_and_their_reach() {
+    let blocks: Value = serde_json::from_str(include_str!("../../sk-encounters/src/srd_5_2_1_monsters.json")).unwrap();
+    let book: Value = serde_json::from_str(include_str!("../../../../data/compendia/dnd_5e_2014/monsters.json")).unwrap();
+    let command = json!({"command_type":"MakeAttack","actor_id":"wolf","target_id":"hero","action_id":"scimitar"});
+    for (classic, id, bonus, expression, damage) in [
+        (true, "goblin",4,"1d6+2",5), (true,"bandit",3,"1d6+1",4), (true,"bandit-captain",5,"1d6+3",6),
+        (true,"cultist",3,"1d6+1",4), (false,"goblin-minion",4,"1d4+2",5), (false,"goblin-warrior",4,"1d6+2",5),
+        (false,"bandit",3,"1d6+1",4), (false,"bandit-captain",5,"1d6+3",6),
+    ] {
+        let mut state = if classic { archer_2014() } else { fixture() };
+        let profile = if classic {
+            let record = book["monsters"].as_array().unwrap().iter().find(|m| m["id"] == format!("dnd_5e_2014:monster:{id}")).unwrap();
+            sk_combat_content::combat_lab_monsters::enemy_from_2014(record,Some(&json!({"x":1,"y":1})),0.0)
+        } else {
+            blocks[format!("srd_5_2_1:{id}")].clone()
+        };
+        state["mechanics"]["combat"]["active_index"] = json!(1);
+        state["enemies"][0] = js::spread(&profile,json!({"id":"wolf","x":1,"y":1,"alive":true}));
+        state["mechanics"]["positions"]["wolf"] = json!({"x":1,"y":1});
+        let result = chuul_step(&state,command.clone(),&[15,3]).unwrap();
+        let events = result["events"].as_array().unwrap();
+        let attack = events.iter().find(|e|e["event_type"]=="AttackResolved").unwrap();
+        assert_eq!(attack["payload"]["total"],15+bonus,"{classic} {id}");
+        assert_eq!(events.iter().find(|e|e["event_type"]=="DieRolled").unwrap()["payload"]["expression"],expression,"{classic} {id}");
+        assert_eq!(result["state"]["players"][0]["hp"],30-damage,"{classic} {id}");
+        state["mechanics"]["positions"]["wolf"]["x"] = json!(2);
+        state["enemies"][0]["x"] = json!(2);
+        assert_eq!(chuul_step(&state,command.clone(),&[]).unwrap_err().code(),Some("TARGET_OUT_OF_RANGE"));
+    }
+}
+
 #[test]
 fn archer_changes_target_for_cover_but_not_for_secret_armor_or_exact_hit_points() {
     let open = archer_2014();

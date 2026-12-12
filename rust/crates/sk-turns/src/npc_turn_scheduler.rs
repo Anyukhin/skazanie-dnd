@@ -568,6 +568,9 @@ fn keeps_distance(enemy: &Value) -> bool {
 fn adjacent_enemy_ally(state: &Value, enemy: &Value, target: &Value) -> bool {
     let target_id = id_of(target);
     let enemy_id = id_of(enemy);
+    if has_trait(enemy, "pack-tactics") && !has_trait(enemy, "martial-advantage") {
+        return sk_rules::preview_attack::pack_tactics_for(state, &enemy_id, &target_id, actor_point(state, &target_id));
+    }
     living_enemies(state).iter().any(|ally| id_of(ally) != enemy_id && distance_default(state, &id_of(ally), &target_id) == CELL_FEET)
 }
 
@@ -1088,7 +1091,8 @@ pub fn target_candidates<'a>(state: &'a Value, enemy: &Value) -> Result<Vec<Cand
         let support = adjacent_enemy_ally(state, enemy, target);
         let target_conditions = conditions_of(state, &target_id);
         for profile in &profiles {
-            if !monster_attack_target_allowed(Some(profile), target_conditions, Some(&enemy_id)) {
+            if !monster_attack_target_allowed(Some(profile), target_conditions, Some(&enemy_id))
+                || !sk_rules::combat::monster_grapple::attack_allowed(state, &enemy_id, &target_id, profile) {
                 continue;
             }
             let kind = profile_kind(Some(profile));
@@ -2129,6 +2133,19 @@ fn plan_npc_turn_candidate(state: &NormalizedState, enemy_id: &str, preferred: O
         declared
     };
     if js::is_false(get(economy, "action")) && (used_before_plan == 0.0 || used_before_plan >= attacks_allowed) {
+        // После двух атак переоцениваем захват по уже записанным событиям.
+        if used_before_plan == 2.0 && sk_rules::combat::monster_grapple::after_pincers(state, enemy_id) {
+            for target in attackable_targets_for(state, enemy) {
+                let id = id_of(target);
+                if condition_ids(state, &id).contains("paralyzed") {
+                    continue;
+                }
+                let use_action = json!({"command_type":"UseMonsterAction", "actor_id":enemy_id, "action_id":"tentacles", "target_id":id});
+                if npc_command_valid(state, &use_action)? {
+                    return Ok(vec![use_action, end()]);
+                }
+            }
+        }
         return Ok(vec![end()]);
     }
     let candidates;

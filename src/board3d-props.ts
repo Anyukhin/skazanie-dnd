@@ -1284,7 +1284,7 @@ export function createEnvironmentModels(palette: BoardPalette, assets?: PropMode
   const t = tones(palette)
   let disposed = false
   return {
-    dressGallery: (parent: THREE.Group, map: TacticalMap) => dressGallery(owned, parent, map),
+    dressGallery: (parent: THREE.Group, map: TacticalMap, darkness?: number) => dressGallery(owned, parent, map, darkness),
     create(prop: TacticalProp) {
       if (disposed) throw new Error('Каталог моделей окружения уже освобождён')
       const layout = propVisualLayout(prop)

@@ -44,7 +44,11 @@ pub fn check_monster_action(v: &mut Validation<'_>) -> Step {
     if !game::combat_active(v.state) {
         return Err(rule("Приём требует начатого боя", "COMBAT_NOT_ACTIVE"));
     }
-    preview_monster_action(v.state, &js::string(v.command.get("actor_id")), v.command.get("action_id"), v.command.get("to"))?;
+    if v.command["action_id"] == "tentacles" {
+        crate::combat::monster_grapple::tentacles(v.state, &v.command)?;
+    } else {
+        preview_monster_action(v.state, &js::string(v.command.get("actor_id")), v.command.get("action_id"), v.command.get("to"))?;
+    }
     Ok(())
 }
 
@@ -101,7 +105,8 @@ pub fn check_make_attack(v: &mut Validation<'_>) -> Step {
         None => trusted_attack_profile(state, Some(actor), command.get("action_id"))?,
     };
     let target_conditions = game::conditions(state, &js::string(Some(&target_value)));
-    if !sk_combat_base::monster_actions::monster_attack_target_allowed(Some(&attack_profile), target_conditions, Some(&actor_id)) {
+    if !sk_combat_base::monster_actions::monster_attack_target_allowed(Some(&attack_profile), target_conditions, Some(&actor_id))
+        || !crate::combat::monster_grapple::attack_allowed(state, &actor_id, &target_id, &attack_profile) {
         return Err(rule("Цель не соответствует условиям выбранного приёма", "MONSTER_ACTION_TARGET_CONDITION"));
     }
     if js::truthy(command.get("sneak_attack")) {

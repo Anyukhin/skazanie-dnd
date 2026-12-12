@@ -2974,85 +2974,10 @@
         "actor_id": "hero-one",
         "idempotency_key": "golden-open-roll"
       },
-      "status": 200,
+      "status": 409,
       "body_norm": {
-        "version": 3,
-        "updatedAt": "<time>",
-        "state": "<sha256:f8b17e140dd5ad8bde43b346de2e58b881076e8f40fe2688eb20c802a93fb7a4:31603>",
-        "mechanics": [
-          {
-            "event_type": "PartyDecisionOpened",
-            "actor_id": "hero-one",
-            "visibility": "party",
-            "target_ids": [],
-            "source_rule_ids": [],
-            "payload": {
-              "interaction": {
-                "id": "roll-gate-1",
-                "type": "roll",
-                "title": "Прорваться через ворота?",
-                "description": "Один общий бросок решает, успеет ли отряд.",
-                "options": [
-                  {
-                    "id": "through",
-                    "label": "Прорваться"
-                  },
-                  {
-                    "id": "retreat",
-                    "label": "Отступить"
-                  }
-                ],
-                "votes": {},
-                "status": "open",
-                "eligibleActorIds": [
-                  "hero-one",
-                  "hero-two"
-                ],
-                "eligibleVoterIds": [
-                  "hero:hero-one",
-                  "hero:hero-two"
-                ],
-                "voterByActorId": {
-                  "hero-one": "hero:hero-one",
-                  "hero-two": "hero:hero-two"
-                },
-                "activeVoterIds": [
-                  "hero:hero-one",
-                  "hero:hero-two"
-                ],
-                "abstainedVoterIds": [],
-                "abstentions": {},
-                "requiredVotes": 2,
-                "voterScope": "account",
-                "policy": {
-                  "schemaVersion": 1,
-                  "policyVersion": "skazanie:party-decision-policy:v1",
-                  "voterScope": "account",
-                  "decisionTtlMs": 120000,
-                  "quorumMode": "majority_of_active_voters",
-                  "disconnectAction": "abstain",
-                  "expiryResolution": "plurality_first_option",
-                  "visibility": "party"
-                },
-                "policyVersion": "skazanie:party-decision-policy:v1",
-                "difficulty": 12,
-                "resolutionPrompt": "",
-                "createdAt": "<time>",
-                "expiresAt": "<time>"
-              }
-            },
-            "event_id": "<uuid>",
-            "campaign_id": "PARTY-3",
-            "command_id": "<uuid>",
-            "idempotency_key": "golden-open-roll",
-            "reducer_version": 15,
-            "ruling_id": null,
-            "state_version_before": 0,
-            "state_version_after": 1,
-            "created_at": "<time>"
-          }
-        ],
-        "state_version": 1
+        "error": "Ключ уже использован для другого действия",
+        "code": "IDEMPOTENCY_CONFLICT"
       }
     },
     {

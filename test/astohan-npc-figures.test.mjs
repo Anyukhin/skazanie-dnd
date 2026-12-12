@@ -89,7 +89,11 @@ test('аксессуары NPC прикреплены к костям, а габ
   assert.equal(root.getObjectByName('astohan-npc-cape')?.parent?.name, 'spine_02')
   const bounds = new THREE.Box3().setFromObject(root)
   const crown = new THREE.Box3().setFromObject(root.getObjectByName('astohan-npc-crown'))
-  assert.ok(crown.max.y > 1.96, 'венец выступает над волосами базовой модели')
+  assert.ok(crown.max.y < 1.93, 'зубцы венца не вытягивают силуэт головы')
+  const plate = root.getObjectByName('astohan-npc-royal-breastplate')
+  assert.equal(plate.parent.name, 'spine_02')
+  const chest = new THREE.Box3().setFromObject(plate)
+  assert.ok(chest.min.z < -.1 && chest.max.z > .1, 'кираса охватывает корпус спереди и со спины')
   assert.ok(bounds.max.y < 2.3 && bounds.max.x - bounds.min.x < 1.4)
 })
 
@@ -130,6 +134,60 @@ test('дворовые NPC проходят через настоящую GLB-в
         const part = model.getObjectByName(accessory)
         assert.ok(part, `${label}: accessory`)
         assert.ok(part.parent?.isBone, `${label}: accessory must follow a GLB bone`)
+        if (label === 'Король Арес') {
+          const crown = new THREE.Box3().setFromObject(part, true)
+          const hair = new THREE.Box3().setFromObject(model.getObjectByName('Hair_SimpleParted'), true)
+          assert.ok(crown.min.y < hair.max.y && crown.max.y > hair.max.y, 'венец сидит на волосах')
+          for (const [side, suffix] of [['left', 'l'], ['right', 'r']]) {
+            assert.equal(model.getObjectByName(`astohan-npc-${side}-sleeve`).parent.name, 'upperarm_' + suffix)
+            assert.equal(model.getObjectByName(`astohan-npc-${side}-bracer`).parent.name, 'lowerarm_' + suffix)
+          }
+        }
+        const costume = name => model.getObjectByName('astohan-npc-' + name)
+        const garments = label === 'Орен Фаль' ? ['archive-robe']
+          : ['left-breeches', 'right-breeches', 'left-greave', 'right-greave', label === 'Король Арес' ? 'royal-basque' : 'coat-belt']
+        for (const name of garments) {
+          const garment = costume(name)
+          assert.equal(garment.skeleton, model.getObjectByName('Body').skeleton, label + ' / ' + name)
+          const weights = garment.geometry.getAttribute('skinWeight')
+          for (let i = 0; i < weights.count; i++) {
+            const row = new THREE.Vector4().fromBufferAttribute(weights, i).toArray()
+            assert.ok(row.every(w => w >= 0) && Math.abs(row.reduce((a, b) => a + b) - 1) < 1e-5,
+              label + ' / ' + name + ' / ' + i)
+          }
+        }
+        if (modelKey === 'hero-female') {
+          const normals = model.getObjectByName('Head_Face').geometry.getAttribute('normal')
+          const normal = new THREE.Vector3()
+          for (let i = 0; i < normals.count; i++) {
+            assert.ok(normal.fromBufferAttribute(normals, i).length() > .9, 'рельеф лица сохраняет освещение')
+          }
+          assert.equal(costume('left-pauldron').parent.name, 'upperarm_l')
+          assert.equal(costume('right-vambrace').parent.name, 'lowerarm_r')
+        }
+        for (const pose of ['idle', 'walk', 'attack']) {
+          model.setPose(pose, pose === 'attack' ? .46 : .30)
+          model.update(.001)
+          model.updateMatrixWorld(true)
+          const box = part => new THREE.Box3().setFromObject(part, true)
+          if (label === 'Маршал Ивара Тейн') {
+            assert.equal(costume('signal-horn').parent.name, 'hand_r')
+            const finger = model.getObjectByName('middle_02_r').getWorldPosition(new THREE.Vector3())
+            assert.ok(box(costume('signal-horn')).distanceToPoint(finger) < .025, 'рог в кисти / ' + pose)
+          }
+          if (label === 'Мира Венн') {
+            assert.ok(box(costume('bow-sling')).intersectsBox(box(costume('riding-bow'))), 'лук на перевязи / ' + pose)
+          }
+          if (label !== 'Орен Фаль') {
+            for (const side of ['left', 'right']) {
+              assert.ok(box(costume(side + '-greave')).intersectsBox(box(costume(side + '-breeches'))),
+                label + ' / колено / ' + pose)
+            }
+          }
+        }
+        model.setPose('idle', .12)
+        model.update(.001)
+        model.updateMatrixWorld(true)
         const bounds = new THREE.Box3().setFromObject(model)
         assert.ok(bounds.max.y > bounds.min.y && bounds.min.y >= -.001, `${label}: finite GLB bounds`)
       } finally {
@@ -204,6 +262,11 @@ test('те же четыре NPC проходят процедурную вет�
     try {
       assert.equal(model.source, 'procedural', `${label}: procedural source`)
       assert.equal(model.getObjectByName(accessory)?.userData.board3dPickable, false, `${label}: accessory pickability`)
+      if (label === 'Король Арес') {
+        const head = model.getObjectByName('head-shape').parent
+        assert.equal(model.getObjectByName('astohan-npc-royal-gaze').parent, head)
+        assert.equal(model.getObjectByName('astohan-npc-royal-beard').parent, head)
+      }
       const bounds = new THREE.Box3().setFromObject(model)
       assert.ok(bounds.max.y > 1.1, `${label}: procedural height ${bounds.max.y}`)
       assert.ok(bounds.min.y >= -.001, `${label}: procedural floor ${bounds.min.y}`)

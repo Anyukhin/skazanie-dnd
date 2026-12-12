@@ -1397,6 +1397,17 @@ fn public_conditions_for(value: Option<&Value>, enemies: &IndexSet<String>, visi
         };
         let mut conditions = Vec::new();
         for condition in stored_list {
+            if sk_rules::combat::monster_grapple::is_linked_effect(condition.get("effect_id")) {
+                if visible.contains(owner) {
+                    let mut copy = spread_any(Some(condition));
+                    remove_keys(&mut copy, &["effect_id", "save_dc", "escape_dc"]);
+                    if !visible.contains(&js::s(copy.get("source_actor"))) {
+                        copy.shift_remove("source_actor");
+                    }
+                    conditions.push(Value::Object(copy));
+                }
+                continue;
+            }
             let scoped = matches!(get(Some(condition), "true_strike_version"), Some(Value::Number(number)) if number.as_f64() == Some(1.0));
             if is_str(get(Some(condition), "spell_id"), "heat-metal") {
                 if visible.contains(owner) {
@@ -2358,6 +2369,7 @@ fn room_for_viewer(state: &Value, user: Option<&Value>, actor: &Value) -> R<Valu
     // Реестр включает и вещи, которых больше нет в видимом инвентаре.
     if let Some(mechanics) = room.get_mut("mechanics").and_then(Value::as_object_mut) {
         mechanics.shift_remove(sk_rules::custom_images::STATE_KEY);
+        mechanics.shift_remove(sk_rules::bestiary::STATE_KEY);
     }
     show_detection(&mut room, state, actor);
     if let Some(Value::Array(players)) = room.get_mut("players") {
@@ -2932,6 +2944,9 @@ fn remove_keys(map: &mut Map<String, Value>, keys: &[&str]) {
 
 /// `eventForViewer(event, user, actorId, state)`: `None` — событие зрителю не видно.
 fn event_for_viewer(event: &Value, user: Option<&Value>, actor: &Value, state: &Value) -> R<Option<Value>> {
+    if sk_rules::bestiary::is_private(event) {
+        return Ok(None);
+    }
     // Картинку игрок видит на герое или вещи в текущей проекции. В хвосте
     // событий есть прежние адреса, ключ запроса и уже скрытые цели.
     if event.get("event_type").and_then(Value::as_str) == Some(sk_rules::custom_images::EVENT_TYPE) {
@@ -2980,6 +2995,14 @@ fn event_for_viewer(event: &Value, user: Option<&Value>, actor: &Value, state: &
     let event_type = visible.get("event_type").cloned();
     let is_type = |name: &str| is_str(event_type.as_ref(), name);
     let type_string = js::string(event_type.as_ref());
+    payload.shift_remove("field_observation_version");
+    if sk_rules::combat::monster_grapple::is_linked_effect(payload.get("effect_id")) {
+        remove_keys(&mut payload, &["effect_id", "save_dc", "escape_dc", "source_actor"]);
+    }
+    if is_type("SavingThrowResolved") && is_str(payload.get("action_id"), "tentacles")
+        || is_type("AbilityCheckResolved") && matches!(payload.get("purpose").and_then(Value::as_str), Some("break_free:athletics" | "break_free:acrobatics")) {
+        payload.shift_remove("difficulty");
+    }
     if is_type("SpellAreaCreated") && objectish(payload.get("effect")) {
         let ids = visible_actor_ids(state, &viewer)?;
         let cells = scene_revealed_keys(get(source, "scene"))?;
@@ -3417,7 +3440,7 @@ fn event_for_viewer(event: &Value, user: Option<&Value>, actor: &Value, state: &
 pub fn mechanics_for_viewer(events: Option<&Value>, user: Option<&Value>, actor_id: Option<&Value>, state: Option<&Value>) -> ProjectionResult<Option<Value>> {
     let Some(Value::Array(list)) = events else { return Ok(events.cloned()) };
     if is_admin(user) {
-        return Ok(events.cloned());
+        return Ok(Some(Value::Array(sk_rules::bestiary::public_history(list.clone()))));
     }
     let actor = actor_arg(actor_id);
     let empty = Value::Object(Map::new());
@@ -3429,6 +3452,17 @@ pub fn mechanics_for_viewer(events: Option<&Value>, user: Option<&Value>, actor_
         }
     }
     Ok(Some(Value::Array(out)))
+}
+
+/// Бросок героя виден, но СЛ принадлежит закрытому профилю чудовища.
+fn player_roll(roll: &Value) -> Value {
+    let mut public = roll.clone();
+    if matches!(roll["purpose"].as_str(), Some("break_free:athletics" | "break_free:acrobatics" | "monster_action_save:tentacles:con" | "monster_repeat_save:tentacles:con")) {
+        if let Some(fields) = public.as_object_mut() {
+            fields.shift_remove("difficulty");
+        }
+    }
+    public
 }
 
 /// `rollVisibleFor(roll, user)`.
@@ -3490,7 +3524,7 @@ pub fn turn_explanation_for_viewer(explanation: Option<&Value>, user: Option<&Va
         .map(|roll| {
             let roll_ref = Some(roll);
             if !enemies.contains(&js::s(coalesce(get(roll_ref, "actor_id"), get(roll_ref, "actorId")))) {
-                return roll.clone();
+                return player_roll(roll);
             }
             json!({
                 "roll_id": text_of(coalesce(get(roll_ref, "roll_id"), get(roll_ref, "id")), 160),
@@ -3549,6 +3583,11 @@ pub fn turn_result_for_viewer(result: Option<&Value>, user: Option<&Value>, acto
             Value::Object(map) if replaced => map.iter().map(|(key, value)| (key.clone(), if key == "authoritative_state" { Value::Null } else { value.clone() })).collect(),
             _ => spread_any(source_ref),
         };
+        for key in ["mechanics", "visible_state_changes"] {
+            if let Some(Value::Array(events)) = out.get_mut(key) {
+                events.retain(|event| !sk_rules::bestiary::is_private(event));
+            }
+        }
         if js::truthy(authoritative) {
             if let Some(state) = campaign_state_for_viewer(authoritative, user, actor_id)? {
                 out.insert("authoritative_state".into(), state);
@@ -3603,6 +3642,8 @@ pub fn turn_result_for_viewer(result: Option<&Value>, user: Option<&Value>, acto
                     public.insert("success".into(), Value::Bool(*success));
                 }
                 map.insert("roll".into(), Value::Object(public));
+            } else {
+                map.insert("roll".into(), player_roll(&roll));
             }
         }
     }
@@ -3632,7 +3673,7 @@ pub fn turn_result_for_viewer(result: Option<&Value>, user: Option<&Value>, acto
     // Броски — из уже спроецированного результата: закрытые корзины внутри
     // броска вырезает общая проекция.
     if let Some(Value::Array(rolls)) = get(Some(&visible), "rolls") {
-        out.insert("rolls".into(), Value::Array(rolls.iter().filter(|roll| roll_visible_for(roll, user)).cloned().collect()));
+        out.insert("rolls".into(), Value::Array(rolls.iter().filter(|roll| roll_visible_for(roll, user)).map(player_roll).collect()));
     }
     if let Some(changes @ Value::Array(_)) = get(Some(&visible), "visible_state_changes") {
         if let Some(projected) = mechanics_for_viewer(Some(changes), user, Some(&actor), authoritative)? {

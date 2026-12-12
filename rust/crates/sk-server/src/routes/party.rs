@@ -54,8 +54,8 @@ pub fn routes() -> Vec<Route> {
 const QUEST_CONFLICTS: &[&str] = &["IDEMPOTENCY_CONFLICT", "PARTY_DECISION_CONFLICT", "WORLD_QUEST_CLOSED", "WORLD_QUEST_ALREADY_ACCEPTED", "CAMPAIGN_NOT_ACTIVE", "QUEST_DECISION_DURING_COMBAT"];
 /// Коды 409 голоса (4369).
 const VOTE_CONFLICTS: &[&str] = &["STATE_VERSION_CONFLICT", "PARTY_DECISION_CONFLICT", "PARTY_DECISION_CLOSED", "PARTY_DECISION_ABSTAINED", "IDEMPOTENCY_CONFLICT"];
-/// Коды 409 общего броска (4421): без `IDEMPOTENCY_CONFLICT`.
-const ROLL_CONFLICTS: &[&str] = &["STATE_VERSION_CONFLICT", "PARTY_DECISION_CONFLICT", "PARTY_DECISION_CLOSED", "PARTY_DECISION_ABSTAINED"];
+/// Повтор допустим только для броска того же героя по тому же решению.
+const ROLL_CONFLICTS: &[&str] = &["STATE_VERSION_CONFLICT", "PARTY_DECISION_CONFLICT", "PARTY_DECISION_CLOSED", "PARTY_DECISION_ABSTAINED", "IDEMPOTENCY_CONFLICT"];
 const FORBIDDEN: &[&str] = &["ACTOR_FORBIDDEN"];
 
 const NO_ACCESS: &str = "Нет доступа к этой кампании";
@@ -357,8 +357,8 @@ async fn cast_vote(core: &Rc<GameCore>, app: &std::sync::Arc<crate::state::AppSt
 
 /// Общий бросок отряда (4375–4425): `1d20` бросает серверный кубик
 /// (назначение `party_decision`, видимость `party`) до разбора решения;
-/// исход и `DieRolled` — производным коммитом. Повтор по ключу отдаёт
-/// найденный коммит без сверки с запросом (как в JS).
+/// исход и `DieRolled` — производным коммитом. Проверка повтора до ответа
+/// не даёт получить по ключу события другой команды, включая личные заметки.
 fn party_roll(ctx: &mut RouteCtx) -> RouteFuture<'_> {
     Box::pin(async move {
         let user = require_user(ctx).await?;
@@ -398,10 +398,14 @@ fn roll_for_party(core: &Rc<GameCore>, campaign_id: &str, user: &Value, interact
     let resolved_roll = committed
         .events
         .iter()
-        .find(|event| event.get("event_type").and_then(Value::as_str) == Some("PartyDecisionResolved"))
+        .find(|event| event["event_type"] == "PartyDecisionResolved" && event["actor_id"] == hero_id
+            && event["payload"]["interaction_id"] == interaction_id && event["payload"]["resolution_reason"] == "roll")
         .and_then(|event| event.get("payload"))
         .and_then(|payload| payload.get("roll"))
         .cloned();
+    if resolved_roll.is_none() {
+        return Err(Failure::new("Ключ уже использован для другого действия", Some("IDEMPOTENCY_CONFLICT")));
+    }
     let projected = projection::persist_authoritative_projection(core, campaign_id, &committed.state, &committed.events, None, PersistOptions::default())?;
     let latest = match projected {
         Some(room) => room,

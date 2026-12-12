@@ -34,6 +34,8 @@
 | Ярость 2014 истекает через минуту, в том числе при отдыхе между боями. Старый журнал воспроизводится без изменений | `sk-rules/tests/world_time.rs` | `astohan-pilot-progression-api` |
 | Старые окна реакции на «Высшее восстановление» и «Призыв залпа» завершаются один раз. Проверь отказ, повтор, чужой ответ и запрет новой заявки с теми же параметрами | `sk-tactics/tests/t2.rs`, `legacy_spell_reactions_finish_once_without_admitting_the_same_fresh_cast` | — |
 | Легендарное действие возможно после чужого хода. Цель и каждого участника в области проверяй на перекрытие стены с учётом размера фигур | `sk-turns/tests/semantics.rs`, `sk-turns/tests/n1.rs` | — |
+| Чууль 2014 после двух ударов выбирает для щупалец только собственную захваченную цель. Проверь лимит клешней, иммунитеты, повторный спасбросок, освобождение, доступ двух игроков, скрытые СЛ и повтор после перезапуска | `sk-combat-content/tests/combat_lab_monsters.rs`, `sk-turns/tests/semantics.rs` (`chuul_`) | `chuul-combat-api` |
+| Тактика стаи требует дееспособного союзника в пяти футах от цели. Сверь прогноз и исход броска, восемь профилей скимитара, две дистанции и число атак трёх разбойников SRD | `sk-turns/tests/semantics.rs` (`pack_tactics_`, `scimitars_`, `srd_raiders_`), `test/bestiary-catalog.test.mjs` | — |
 | Кости бросает сервер. Бросок применяется один раз к своей проверке. После сорванного коммита резерв освобождается | `sk-dice`, `sk-infra/tests/roll_registry.rs`, `sk-rules/tests/dice_pause.rs` | `roll-binding`, `roll-reservation-api` |
 | Оставшиеся вещи погибшего NPC переходят в контейнер в том же коммите. `LootContainer` переносит весь выбранный набор или ничего. Два игрока не получают один предмет дважды | `sk-director/tests/loot_containers.rs`, `sk-director/tests/loot_containers_rules.rs` | `loot-containers-api` |
 | Витрина открывается из разговора рядом с торговцем. Проверь путь, дверь и смену героя. Сервер проверяет владельца, цены и остатки. После потери ответа повтор с прежними ключом и версией цен не списывает монеты дважды и не дублирует запись в летописи | `test/merchant-conversation.test.mjs`, `test/player-experience-ui.test.mjs`, `test/merchant-session-ui.test.mjs` | `merchant-api`, `merchant-lifecycle-api` |
@@ -204,8 +206,13 @@ Rust](../rust/AGENTS.md) §4. Для рабочего тома действуе�
 | `data/dndsu-spell-mechanics-overrides.json` | Обязательно `pnpm spells:verify` и тесты исполняемого правила в Rust |
 | Рисунки `data/authored-maps/` | `node tools/build-ascii-location-maps.mjs --all --check`. Без `--check` обновляется `data/authored-location-maps-v1.json` |
 | Масштаб, рост фигурок, пределы высоты, каталог моделей | `pnpm models:scale` |
-| Обращение короля, поворот советников, пропуск сцены | `node --test test/astohan-audience.test.mjs` |
+| Состав четырёх тем Асстохана, 84 стат-блока 2014, позы и рост в [описи фигурок](3d-figures-roster.md) | `node tools/build-3d-figures-roster.mjs --check` и `node --test test/3d-figures-roster.test.mjs test/astohan-enemy-roster.test.mjs test/model-scale.test.mjs`. При изменении моделей пересобери опись без `--check` и сверь разницу |
+| Открытые имена, маскировка и костюмы при движении и без GLB | `node --test test/astohan-npc-figures.test.mjs test/astohan-legends.test.mjs test/astohan-villagers.test.mjs test/astohan-outlaws.test.mjs` |
+| Опора, движение суставов и атаки существ обеих редакций | `node --test test/creature-models.test.mjs test/astohan-carving.test.mjs test/astohan-chuul.test.mjs test/astohan-deep-bestiary.test.mjs test/astohan-fauna.test.mjs test/astohan-monstrosities.test.mjs` |
+| Облики героев и призывов, выбор по публичным полям и освобождение ресурсов | `node --test test/astohan-actor-figures.test.mjs test/astohan-summon-figures.test.mjs` |
+| Обращение короля, поворот советников, пропуск сцены и подсветка видимых витражей | `node --test test/astohan-audience.test.mjs` |
 | Камера карты, качество графики, переход в резервный режим | `node --test test/board3d-ui.test.mjs test/board3d-camera.test.mjs test/board3d-graphics.test.mjs` |
+| Тени наземных фигур, туман и основание карты без утечки высот и материалов скрытых клеток | `node --test test/board3d-graphics.test.mjs test/board3d-scene.test.mjs` |
 | Опыт героя, порог следующего уровня и вехи отряда | `node --test test/hero-experience.test.mjs` |
 | Хват и момент удара героев, видимость и снятие брони | `node --test test/actor-models.test.mjs test/astohan-hero-figures.test.mjs test/equipment-rig.test.mjs test/equipment-models.test.mjs` |
 | Атлас предметов и фактуры | `pnpm props:atlas --check` и `pnpm terrain:tiles --check`. После намеренной пересборки обнови соответствующие хеши через `pnpm props:rights` или `pnpm terrain:rights` в `data/asset-rights.json` |

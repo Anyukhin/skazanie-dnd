@@ -96,6 +96,8 @@ import { activeInitiativeIndex as initiativeIndexOf, combatTurnActive } from './
 import { LootCellMarker, LootPanel, PostCombatLootSummary, useVanishedLoot } from './LootPanel'
 import { merchantApproach, merchantVisitKey, withinTradeReach } from './merchant-conversation'
 import './merchant-conversation.css'
+import { BestiaryButton } from './FieldBestiary'
+import { FIELD_BOOK, isLibrarian, readingApproach, type Reader } from './field-bestiary'
 import { VoiceInput } from './VoiceInput'
 import type { BeastAction, CaptiveAction, CaptiveInterrogationSkill, CommandOutcome, WeaponAttackChoice } from './useGameSession'
 import { CELL_FEET, currentTacticalTurn, mapGridDimensions } from './tactical-engine'
@@ -349,7 +351,7 @@ const DIALOGUE_SKILL_LABELS: Record<string, string> = {
   history: 'История', religion: 'Религия', arcana: 'Магия', performance: 'Выступление', medicine: 'Медицина',
 }
 
-export function DungeonMap({ state, players, turnActorId, typingActorId, canAct, canConverse, dialogueBusy, dialogueDraft, tacticalBusy, tacticalError, autoAttackRoll, scenicBackdrop, boardLighting, combatAnimations, combatAudio, visualBatch, onStartCombat, onNpcAttack, onMove, onAttack, onAreaAttack, onCastSpell, onUseCombatAction, onSetSpellBonusPreference, onSetReactionMode, onChangeWeapon, onOperateDoor, onOperateSceneObject, onUseLevelTransition, onLeaveLocation, leaveLocationDisabled, onOpenMerchant, merchantOpen, onFinishTurn, onFreeAction, onNpcAction, onCaptiveAction, onLootContainer, onBeastAction, onResolveGuardEncounter, onProposeParley, onSettleParley, onOpenTavernDiceRound, onAnswerTavernDiceRound, onLeaveTavernDiceRound, onOrderTavernDrink, onSendLetter, onReceiveNpcBlessing, onTransferItem, onDialogueOption, onStartRest, onSpendHitPointDie, onCompleteRest, onTypingChange, narrating, playerHud, foreignTurn, statusContent, chronicleStatus, freeRoll, catalogPolicy, onRequestCatalog, children }: {
+export function DungeonMap({ state, bestiaryReader, players, turnActorId, typingActorId, canAct, canConverse, dialogueBusy, dialogueDraft, tacticalBusy, tacticalError, autoAttackRoll, scenicBackdrop, boardLighting, combatAnimations, combatAudio, visualBatch, onStartCombat, onNpcAttack, onMove, onAttack, onAreaAttack, onCastSpell, onUseCombatAction, onSetSpellBonusPreference, onSetReactionMode, onChangeWeapon, onOperateDoor, onOperateSceneObject, onUseLevelTransition, onLeaveLocation, leaveLocationDisabled, onOpenMerchant, merchantOpen, onFinishTurn, onFreeAction, onNpcAction, onCaptiveAction, onLootContainer, onBeastAction, onResolveGuardEncounter, onProposeParley, onSettleParley, onOpenTavernDiceRound, onAnswerTavernDiceRound, onLeaveTavernDiceRound, onOrderTavernDrink, onSendLetter, onReceiveNpcBlessing, onTransferItem, onDialogueOption, onStartRest, onSpendHitPointDie, onCompleteRest, onTypingChange, narrating, playerHud, foreignTurn, statusContent, chronicleStatus, freeRoll, catalogPolicy, onRequestCatalog, children }: {
   state: GameState
   catalogPolicy?: CatalogPolicy
   onRequestCatalog?: () => void
@@ -381,6 +383,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
   onUseLevelTransition: (actorId: string, propId: string) => Promise<CommandOutcome>
   onLeaveLocation: () => void
   leaveLocationDisabled?: boolean
+  bestiaryReader?: Reader
   onOpenMerchant: (merchantId: string) => void
   merchantOpen: boolean
   onFinishTurn: () => Promise<CommandOutcome>
@@ -1108,6 +1111,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
   const giftSender = players.find((player) => player.id === typingActorId)
   const transferableGiftItems = (giftSender?.inventory ?? []).filter((item) => (
     Number(item.quantity ?? 0) > 0
+    && item.id !== FIELD_BOOK
     && !item.equipped
     && !item.attuned_to
   ))
@@ -2383,6 +2387,16 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
   const approach = useMemo(() => merchantPrompt && !merchantNearby && activeHero
     ? merchantApproach(boardMap, activeHero, merchantPrompt, movementPaths, reachable)
     : null, [merchantPrompt, merchantNearby, activeHero, boardMap, movementPaths, reachable])
+  const visiting = bestiaryReader && !combatActive && !dossierProposalPending && activeHero?.id === typingActorId
+  const librarian = visiting ? sceneNpcs.find(npc => npc.alive && isLibrarian(sceneLocationId, npc)) : undefined
+  const inReadingRoom = visiting && boardMap && activeHero && ['astohan-stormberg', 'tides-veld-burg'].includes(sceneLocationId)
+    && ['archive', 'archive-reading-room', 'main-library'].includes(cellAt(boardMap, activeHero.x, activeHero.y)?.zone ?? '')
+  const toLibrary = useMemo(() => librarian && activeHero && readingApproach(activeHero, librarian, point => {
+    const key = boardPositionKey(point.x, point.y)
+    return reachable.has(key) ? movementPaths.get(key)?.costFeet : undefined
+  }, point => hasClearBoardTrajectory(state, point, librarian)), [librarian, activeHero, state, movementPaths, reachable])
+  const libraryButton = bestiaryReader && (librarian || inReadingRoom) && <BestiaryButton library reader={bestiaryReader}
+    approach={toLibrary && canStartMerchantTalk ? { costFeet: toLibrary.costFeet, walk: () => onMove(typingActorId, toLibrary.x, toLibrary.y) } : undefined} />
   const approachBlocked = !merchantPrompt ? ''
     : npcDossier?.walking ? 'Герой идёт к собеседнику…'
     : dossierWaiting || tacticalBusy ? 'Дождитесь завершения текущего действия.'
@@ -2917,6 +2931,8 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
             <span><b>{sceneObjectLabel(sceneObject)}</b><small>{selectedSceneObjectAtHand ? 'Выберите действие' : selectedSceneObjectApproach}</small></span>
             <button type="button" className="scene-object-menu-close" aria-label="Закрыть действия объекта" onClick={() => setSelectedSceneObjectId(null)}><X size={13} /></button>
           </header>
+          {((sceneLocationId === 'astohan-stormberg' && ['war-table', 'archive-desk', 'painted:reading-desk', 'painted:archive-main-table'].includes(sceneObject.id))
+            || (inReadingRoom && /^(table|bookshelf)/.test(sceneObject.assetId))) && libraryButton}
           {sceneObjectVerbs(sceneObject).map((intent) => {
             const label = SCENE_OBJECT_VERB_LABELS[intent]
             const unavailable = !selectedSceneObjectAtHand
@@ -3970,6 +3986,8 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
           <header>
             <NpcPortrait campaignId={state.sessionCode} npcId={dossierSceneNpc.id} name={dossierSceneNpc.name} />
             <span><small>{dossierSceneNpc.role || 'Персонаж сцены'}</small><strong id="npc-dialog-title">{dossierSceneNpc.name}</strong></span>
+            {!merchantTalk && npcDossier?.mode === 'talk' && dossierSceneNpc.id === librarian?.id && libraryButton &&
+              <div className="npc-library">{libraryButton}</div>}
             <button type="button" onClick={() => setNpcDossier(null)} aria-label="Закрыть разговор"><X size={18} /></button>
           </header>
           <div className="npc-dialog-status">
@@ -4039,6 +4057,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
                   {tacticalError && <p className="npc-gift-error">{tacticalError}</p>}
                 </form>
               : <>
+                  {merchantTalk && dossierSceneNpc.id === librarian?.id && libraryButton}
                   {merchantTalk && <>
                     <p className="merchant-greeting">{dossierConversations[0]?.npc_reply || dossierDialogue?.greeting || dossierSocialNpc?.public_summary || 'Можно спросить о товарах и услугах.'}</p>
                     <button className="npc-dialog-trade game-action is-primary is-compact" type="button" autoFocus disabled={!dossierCanTalk || !canStartMerchantTalk || dossierProposalPending}
@@ -4147,6 +4166,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
             оставлен без сдвига намеренно: смысл вложенности виден по обёртке,
             а не по лишним 430 строкам диффа. */}
         <div className="server-situational">
+        {inReadingRoom && libraryButton}
         {truce && <SituationalSlot id="truce" icon={<Handshake size={14} />} label="Перемирие" open={openSituational === 'truce'} onToggle={toggleSituational} onClose={closeSituational}>
         <section className="truce-panel" aria-label="Условия перемирия" aria-live="polite">
           <header><Handshake size={15} /><span><small>Перемирие · раунд {truce.round ?? combat.round ?? 1}</small><strong>Говорит {truce.leader_name || 'предводитель уцелевших'}</strong></span></header>

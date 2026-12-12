@@ -66,8 +66,10 @@ test('каждый вид из встреч Асстохана и финальн
 })
 
 test('варианты SRD выбираются по открытой подписи и типу', () => {
-  assert.equal(figures.campaignEnemySlug({ kind:'enemy', label:'Гнолл-воин 2', archetype:'fiend' }), 'gnoll')
-  assert.equal(figures.campaignEnemySlug({ kind:'enemy', label:'Гоблин-воин', archetype:'humanoid' }), 'goblin')
+  assert.equal(figures.campaignEnemySlug({ kind:'enemy', label:'Гнолл-воин 2', archetype:'fiend' }), 'gnoll-warrior')
+  assert.equal(figures.campaignEnemySlug({ kind:'enemy', label:'Гоблин-воин', archetype:'humanoid' }), 'goblin-warrior')
+  assert.equal(figures.campaignEnemySlug({ kind:'enemy', label:'Гнолл', archetype:'humanoid' }), 'gnoll')
+  assert.equal(figures.campaignEnemySlug({ kind:'enemy', label:'Гоблин', archetype:'humanoid' }), 'goblin')
   assert.equal(figures.campaignEnemySlug({ kind:'enemy', label:'Гнолл-воин', archetype:'celestial' }), null)
   assert.equal(figures.campaignEnemySlug({ kind:'enemy', label:'Существо', archetype:'humanoid' }), null)
 })

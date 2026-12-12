@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import test from 'node:test'
-import { Color, DirectionalLight, Vector3 } from 'three'
+import { Box3, Color, DirectionalLight, Group, Vector3 } from 'three'
 
 // Сборка внутри репозитория: из временного каталога снаружи Node не видит `three`.
 const testTempRoot = fileURLToPath(new URL('../tmp/', import.meta.url))
@@ -27,6 +27,31 @@ for (const name of readdirSync(buildDir).filter((entry) => entry.endsWith('.js')
   renameSync(path, path.replace(/\.js$/u, '.mjs'))
 }
 const graphics = await import(pathToFileURL(join(buildDir, 'board3d-graphics.mjs')).href)
+
+test('контактная тень остаётся внутри кольца и не выдаёт невидимых или парящих участников', () => {
+  const contacts = graphics.createFigureContacts()
+  const figure = Object.assign(new Group(), { profile: 'warrior' })
+  const spirit = Object.assign(new Group(), { profile: 'beast' })
+  const floating = new Group()
+  floating.userData.floating = true
+  spirit.add(floating)
+  try {
+    assert.ok(contacts.visible(figure, 'hero'))
+    assert.equal(contacts.visible(figure, 'summon'), false)
+    assert.equal(contacts.visible(spirit, 'enemy'), false)
+    assert.equal(contacts.visible(Object.assign(new Group(), { profile: 'ghost-maid' }), 'neutral'), false)
+    for (const id of ['invisible', 'fly', 'levitate']) assert.equal(contacts.visible(figure, 'hero', [{ id }]), false)
+    figure.visible = false
+    assert.equal(contacts.visible(figure, 'hero'), false)
+    for (const side of [1, 2, 4]) {
+      const shade = contacts.create(side)
+      const size = new Box3().setFromObject(shade).getSize(new Vector3())
+      assert.ok(Math.max(size.x, size.z) < 2 * (.405 * side - .068))
+      assert.equal(shade.castShadow || shade.material.depthWrite, false)
+      assert.ok(shade.position.y < .045, 'выделение лежит выше тени')
+    }
+  } finally { contacts.dispose() }
+})
 
 test('вспышки эффекта: не больше двух, мусор и нулевые отбрасываются, значения ограничены', () => {
   const light = { x: 1, y: 2, z: 3, color: '#ffaa33', intensity: 4, distance: 6 }

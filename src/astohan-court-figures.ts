@@ -1,4 +1,7 @@
 import * as THREE from 'three'
+import { archiveDress, ridingDress } from './astohan-court-attire'
+import { courtLegs, tailor, weave, type Fit } from './astohan-court-tailoring'
+import { dressAresRegalia } from './astohan-ares-regalia'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
 type CourtStyle = 'ares' | 'ivara' | 'oren' | 'mira'
@@ -23,7 +26,7 @@ function anchor(root: THREE.Object3D, ...names: string[]) {
   return root
 }
 
-function tint(root: THREE.Object3D, color: string, matches: (object: THREE.Mesh, material: THREE.MeshStandardMaterial) => boolean) {
+function tint(root: THREE.Object3D, color: THREE.ColorRepresentation, matches: (object: THREE.Mesh, material: THREE.MeshStandardMaterial) => boolean) {
   root.traverse(node => {
     if (!(node instanceof THREE.Mesh)) return
     for (const material of Array.isArray(node.material) ? node.material : [node.material]) {
@@ -67,32 +70,6 @@ function decorate(parent: THREE.Object3D, frame: THREE.Object3D, transform: THRE
 
 type Decorate = ReturnType<typeof decorate>
 
-function sheet(
-  columns: number, rows: number, point: (u: number, v: number) => Point,
-  color?: (u: number, v: number) => THREE.Color,
-) {
-  const vertices: number[] = []
-  const indices: number[] = []
-  const colors: number[] = []
-  for (let row = 0; row <= rows; row++) {
-    for (let column = 0; column <= columns; column++) {
-      const u = column / columns, v = row / rows
-      vertices.push(...point(u, v))
-      if (color) colors.push(...color(u, v).toArray())
-      if (row < rows && column < columns) {
-        const i = row * (columns + 1) + column
-        indices.push(i, i + columns + 1, i + 1, i + 1, i + columns + 1, i + columns + 2)
-      }
-    }
-  }
-  const geometry = new THREE.BufferGeometry()
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3))
-  if (color) geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
-  geometry.setIndex(indices)
-  geometry.computeVertexNormals()
-  return geometry
-}
-
 function ball(position: Point, radii: Point) {
   return new THREE.SphereGeometry(1, 12, 8).scale(...radii).translate(...position)
 }
@@ -109,88 +86,81 @@ function ring(position: Point, radius: number, tube: number) {
   return new THREE.TorusGeometry(radius, tube, 6, 16).translate(...position)
 }
 
-function plate(outline: [number, number][], z: number, depth: number) {
-  const shape = new THREE.Shape(outline.map(point => new THREE.Vector2(...point)))
-  return new THREE.ExtrudeGeometry(shape, { depth, steps: 1, bevelThickness: .012, bevelSize: .012, bevelSegments: 1 }).translate(0, 0, z)
-}
-
-function hairCap(female: boolean, color: string, silverTemples = false) {
-  const hair = new THREE.Color(color), silver = new THREE.Color('#9c9b98')
-  return sheet(36, 9, (u, v) => {
+function hairCap(color: string) {
+  const hair = new THREE.Color(color)
+  return weave(36, 9, (u, i) => {
     const a = u * TAU, front = Math.cos(a)
     const edge = 1.32 - front * .51 + .13 * Math.sin(a * 3)
-    const polar = .012 + v * edge
+    const polar = .012 + i / 9 * edge
     const shape = Math.sin(polar) * (1 + .035 * Math.cos(a * 12))
-    return [.105 * shape * Math.sin(a), (female ? 1.666 : 1.710) + .128 * Math.cos(polar),
-      -.018 + .125 * shape * front]
-  }, (u, v) => {
-    const distanceFromPart = Math.min(u, 1 - u)
-    const atTemple = distanceFromPart > .115 && distanceFromPart < .181 && v > .55 + .24 * Math.sin(u * TAU)
-    return silverTemples && atTemple ? silver : hair
+    return [.105 * shape * Math.sin(a), 1.710 + .128 * Math.cos(polar), -.018 + .125 * shape * front, hair]
   })
 }
 
-function dressAres(root: THREE.Object3D, head: Decorate, torso: Decorate, orientation: Orientation) {
-  const gold = surface('#d8aa52', .47, .47), sapphire = surface('#347ccb', .24, .25)
-  gold.side = THREE.DoubleSide
-  // Глубокие вырезы и отогнутые вершины читаются с высокой камеры доски.
-  const bands = sheet(60, 3, (u, v) => {
-    const a = u * TAU
-    const peak = Math.max(0, 1 - Math.acos(Math.cos(5 * a)) / (Math.PI * .64))
-    const height = .143 + .056 * Math.pow(Math.max(0, Math.cos(a)), 9)
-    const top = 1.78 + peak * height
-    const y = v === 0 ? 1.739 : v < .5 ? 1.757 : v < 1 ? top : top - .009
-    const flare = 1 + .19 * peak * Math.min(1, v * 1.5)
-    const rim = v === 1 ? flare - .10 : flare
-    return [.114 * Math.sin(a) * rim, y, -.013 + .126 * Math.cos(a) * rim]
-  })
-  head('crown', gold, bands)
-  head('crown-sapphire', sapphire, ...[-TAU / 5, 0, TAU / 5].map(a => {
-    const size = a === 0 ? .034 : .022
-    const radius = a === 0 ? .142 : .126
-    return new THREE.OctahedronGeometry(size).scale(.81, 1.22, .62).rotateY(a)
-      .translate(radius * Math.sin(a), a === 0 ? 1.823 : 1.799, -.013 + radius * Math.cos(a))
-  }))
-  if (orientation === 'procedural') head('grey-hair', cloth(), hairCap(false, '#b7b1a7'))
-  tint(root, '#c5bdae', (_mesh, material) => material.name.startsWith('MI_Hair'))
-  const fur = new THREE.Color('#e0d6be'), furShadow = new THREE.Color('#aa9d83')
-  torso('mantle-ermine', cloth(), sheet(44, 6, (u, v) => {
-    const a = .33 + (TAU - .66) * u, c = Math.cos(a)
-    const waves = Math.cos(a * 18)
-    const frontDrop = Math.max(0, c) * v
-    return [(.109 + .325 * v + .015 * v * waves) * Math.sin(a), 1.562 - .146 * v - .132 * frontDrop + .012 * v * waves,
-      (.103 + .079 * v) * c - .021]
-  }, (u, v) => fur.clone().lerp(furShadow, v * (.13 + .25 * Math.sin(u * TAU * 19) ** 2))))
+// У резервной фигуры вместо лица простой многогранник. Сохраняем
+// нахмуренные брови и клин седой бороды даже при недоступном GLB.
+function fallbackAres(head: Decorate, torso: Decorate) {
+  const ash = surface('#c2c1bb')
+  const sides = [-1, 1]
+  head('grey-hair', cloth(), hairCap('#b7b1a7').scale(.94, 1, .77))
+  head('royal-beard', ash,
+    ball([0, 1.624, .058], [.072, .057, .045]),
+    ...sides.flatMap(s => [
+      ball([s * .063, 1.653, .045], [.022, .051, .027]),
+      path([[s * .002, 1.664, .106], [s * .034, 1.662, .101], [s * .061, 1.633, .083]], .01, 7),
+      path([[s * .009, 1.721, .1], [s * .044, 1.733, .09], [s * .066, 1.731, .072]], .008, 6),
+    ]))
+  head('royal-features', surface('#a67759'), ball([0, 1.691, .101], [.013, .028, .016]),
+    ...sides.map(s => ball([s * .089, 1.693, 0], [.014, .026, .016])))
+  head('royal-eyes', surface('#e5d7c6'), ...sides.map(s => ball([s * .036, 1.707, .092], [.017, .011, .009])))
+  head('royal-gaze', surface('#30231f'), ball([0, 1.644, .101], [.023, .004, .005]),
+    ...sides.map(s => ball([s * .037, 1.707, .099], [.007, .009, .004])))
+  torso('royal-collar', surface('#22324f'), ball([0, 1.579, 0], [.117, .143, .095]))
+}
 
-  const velvet = new THREE.Color('#2a4b72'), brocade = new THREE.Color('#c89e56')
-  torso('cape', cloth(), sheet(48, 15, (u, v) => {
-    const gap = .34 + .85 * Math.min(1, v * 2.2) - .13 * v
-    const angle = gap + (TAU - 2 * gap) * u
-    const fold = Math.cos(12 * angle + v)
-    const shoulder = Math.min(1, v * 5)
-    const width = .124 + .235 * shoulder + .174 * v
-    const depth = .121 + .074 * shoulder + .101 * v
-    const side = Math.sin(angle)
-    const hem = 1.544 - 1.169 * v - .052 * shoulder * Math.abs(side) + .06 * v * side + .023 * v * fold
-    return [(width + .019 * v * fold) * side + .08 * v ** 2, hem,
-      (depth + .024 * v * fold) * Math.cos(angle) - .15 * v]
-  }, (u, v) => (u < .038 || u > .962 || v >= .93 ? brocade : velvet).clone()
-    .multiplyScalar(.80 + .19 * Math.cos(u * TAU * 8 + v) ** 2)))
+// Геометрия принадлежит текущему экземпляру GLB. У маршала шире челюсть
+// и ниже внутренний угол брови, у Миры уже подбородок и выше скулы.
+function shapeFace(root: THREE.Object3D, rider: boolean) {
+  for (const name of ['Head_Face', 'Head_Eyebrows']) {
+    const mesh = root.getObjectByName(name)
+    if (!(mesh instanceof THREE.SkinnedMesh)) continue
+    const p = mesh.geometry.getAttribute('position')
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i)
+      if (name === 'Head_Eyebrows') {
+        const tilt = .005 - .14 * Math.abs(x)
+        const height = rider ? 1.674 + (y - 1.669) * .78 + tilt : y - .001 - tilt * .71
+        p.setXYZ(i, x, height, z + .001)
+      } else {
+        const jaw = 1 - THREE.MathUtils.smoothstep(y, 1.578, 1.635)
+        const cheek = Math.exp(-(((y - 1.624) / .015) ** 2)) * Math.min(1, Math.abs(x) / .043)
+        p.setXYZ(i, x * (1 + jaw * (rider ? -.12 : .12)), y - jaw * (rider ? 0 : .005),
+          z + (z > .02 ? cheek * (rider ? .003 : .005) : 0))
+      }
+    }
+    // Сохраняем авторские сжатые нормали на швах UV.
+    p.needsUpdate = true
+    mesh.geometry.computeBoundingBox()
+    mesh.geometry.computeBoundingSphere()
+  }
+}
 
-  torso('royal-breastplate', surface('#788791', .49, .53), plate([
-    [-.21, 1.421], [-.113, 1.49], [.114, 1.49], [.21, 1.421], [.177, 1.126], [0, 1.065], [-.174, 1.126],
-  ], .105, .060))
-  torso('royal-clasp', gold,
-    ball([-.122, 1.398, .188], [.044, .047, .023]), ball([.122, 1.398, .188], [.044, .047, .023]),
-    path([[-.122, 1.392, .203], [0, 1.348, .190], [.122, 1.392, .203]], .010),
-    path([[-.111, 1.293, .181], [0, 1.233, .179], [.111, 1.293, .181]], .008),
-    path([[-.098, 1.240, .181], [0, 1.181, .179], [.098, 1.240, .181]], .006))
+function fallbackFace(head: Decorate, torso: Decorate, female: boolean) {
+  const y = female ? 1.665 : 1.704, sides = [-1, 1]
+  head('face-eyes', surface('#eedccb'), ...sides.map(s => ball([s * .035, y, .094], [.017, .011, .009])))
+  head('face-gaze', surface('#38241d'), ball([0, y - .054, .09], [.019, .003, .005]),
+    ...sides.flatMap(s => [
+      ball([s * .036, y, .101], [.007, .009, .004]),
+      path([[s * .016, y + .016, .101], [s * .039, y + .024, .093], [s * .059, y + .02, .078]], .005, 5),
+    ]))
+  head('face-nose', surface('#b57b5c'), ball([0, y - .022, .099], [.012, .023, .013]))
+  torso('throat', surface('#653e2c'), ball([0, 1.595, 0], [.084, .126, .06]))
 }
 
 function makeHorn() {
   const curve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, .12, .006), new THREE.Vector3(.012, .017, .038),
-    new THREE.Vector3(.020, -.082, .103), new THREE.Vector3(.020, -.095, .239),
+    new THREE.Vector3(.005, .044, -.179), new THREE.Vector3(0, 0, -.044),
+    new THREE.Vector3(-.004, 0, .091), new THREE.Vector3(-.035, .043, .193),
   ])
   const segments = 20, sides = 10
   const tube = new THREE.TubeGeometry(curve, segments, 1, sides)
@@ -207,163 +177,93 @@ function makeHorn() {
   tube.computeVertexNormals()
   const tip = curve.getPointAt(1), axis = curve.getTangentAt(1)
   const rotate = new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), axis))
-  const rim = new THREE.TorusGeometry(radius(1), .013, 6, 20).applyMatrix4(rotate).translate(tip.x, tip.y, tip.z)
-  const mouth = new THREE.CircleGeometry(.070, 16).applyMatrix4(rotate)
+  const rim = [.08, .33, .63, .82, .9, .99].map(t => {
+    const p = curve.getPointAt(t)
+    return new THREE.TorusGeometry(radius(t), t > .96 ? .009 : .005, 6, 18)
+      .applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), curve.getTangentAt(t)))
+      .translate(p.x, p.y, p.z)
+  })
+  const mouth = new THREE.CircleGeometry(.066, 16).applyMatrix4(rotate)
     .translate(tip.x - .024 * axis.x, tip.y - .024 * axis.y, tip.z - .024 * axis.z)
   return { tube, rim, mouth }
 }
 
-function dressIvara(root: THREE.Object3D, head: Decorate, torso: Decorate, hand: Decorate) {
-  head('marshal-hair', cloth(), hairCap(true, '#211f22', true))
-  const steel = surface('#82939c', .47, .49), accents = surface('#acb9bc', .47, .50)
-  torso('steel-cuirass', steel,
-    plate([[-.174, 1.42], [-.112, 1.476], [.112, 1.476], [.174, 1.42], [.178, 1.23], [.087, 1.153], [-.087, 1.153], [-.178, 1.23]], .115, .048),
-    plate([[-.141, 1.218], [.141, 1.218], [.116, 1.081], [.071, 1.05], [-.071, 1.05], [-.116, 1.081]], .133, .030))
-  const pad = (side: number, y: number, size: number) => plate([
-    [.119 * side, 1.493 + y], [.206 * side, 1.568 + y], [(.265 + size) * side, 1.543 + y],
-    [(.277 + size) * side, 1.449 + y], [.202 * side, 1.422 + y], [.138 * side, 1.444 + y],
-  ], -.105, .217)
-  torso('marshal-pauldrons', steel, pad(1, -.036, -.037), pad(-1, .006, .048))
-  torso('marshal-plate-ridges', accents,
-    path([[-.145, 1.391, .172], [0, 1.32, .192], [.145, 1.391, .172]], .009),
-    path([[-.13, 1.219, .177], [0, 1.172, .179], [.13, 1.219, .177]], .009))
-  const indigo = new THREE.Color('#366397'), stitch = new THREE.Color('#789bb9')
-  torso('marshal-half-cloak', cloth(), sheet(22, 13, (u, v) => {
-    const a = .62 + .80 * v + (2.63 - .42 * v) * u
-    const ripple = Math.sin(u * TAU * 4)
-    const width = .148 + .135 * v + .018 * ripple * v
-    return [(.054 + .11 * v) + width * Math.sin(a), 1.548 - v * (.30 + .13 * Math.sin(u * Math.PI)) + .015 * ripple * v,
-      (.154 + .078 * v) * Math.cos(a) - .047 * v]
-  }, (u, v) => (u < .055 || u > .945 || v > .92 ? stitch : indigo).clone()
-    .multiplyScalar(.83 + .17 * Math.cos(u * TAU * 4) ** 2)))
-  torso('marshal-clasp', accents, ball([.169, 1.482, .137], [.035, .037, .019]))
+function signalHorn(hand: Decorate) {
   const { tube, rim, mouth } = makeHorn()
   const horn = surface('#b89c68', .03, .73), brass = surface('#ad8c54', .39, .43), dark = surface('#3d3425')
   horn.side = THREE.DoubleSide
   dark.side = THREE.DoubleSide
   hand('signal-horn', horn, tube)
-  hand('signal-horn-rim', brass, rim)
+  hand('signal-horn-rim', brass, ...rim)
   hand('signal-horn-mouth', dark, mouth)
 }
 
-function fitArchiveRobe(root: THREE.Object3D, torso: Decorate, orientation: Orientation, geometry: THREE.BufferGeometry) {
-  const material = cloth()
-  const body = root.getObjectByName('Body')
-  const joints = ['spine_03', 'spine_02', 'pelvis', 'thigh_l', 'thigh_r', 'calf_l', 'calf_r']
-  const skeleton = body instanceof THREE.SkinnedMesh ? body.skeleton : null
-  const bones = skeleton ? joints.map(name => skeleton.bones.findIndex(bone => bone.name === name)) : []
-  if (orientation === 'procedural' || !skeleton || bones.includes(-1)) {
-    torso('archive-robe', material, geometry)
-    return
+function archivist(head: Decorate, torso: Decorate, procedural: boolean) {
+  const wire = surface('#886336', .48, .43)
+  for (const side of [-1, 1]) {
+    const frame = new THREE.TorusGeometry(.025, .0026, 6, 24).scale(1, .92, 1)
+      .rotateY(side * .18).translate(side * .036, 1.699, .102)
+    head(side < 0 ? 'spectacles-left' : 'spectacles-right', wire, frame,
+      path([[side * .061, 1.699, .097], [side * .075, 1.698, .06], [side * .082, 1.687, .003]], .0024, 7))
   }
-
-  // Мантия сгибается вместе с поясом и ногами, когда архивист шагает
-  // или падает. У переднего и заднего швов обе ноги делят нагрузку.
-  const indices: number[] = [], weights: number[] = []
-  const [chest, waist, hips, leftThigh, rightThigh, leftCalf, rightCalf] = bones
-  const vertices = geometry.getAttribute('position')
-  for (let i = 0; i < vertices.count; i++) {
-    const y = vertices.getY(i)
-    const left = .5 + .44 * THREE.MathUtils.clamp(vertices.getX(i) / .22, -1, 1)
-    if (y >= 1.17) {
-      const blend = THREE.MathUtils.smoothstep(y, 1.17, 1.38)
-      indices.push(waist, chest, 0, 0)
-      weights.push(1 - blend, blend, 0, 0)
-    } else if (y >= .93) {
-      const blend = THREE.MathUtils.smoothstep(y, .93, 1.17)
-      indices.push(hips, waist, 0, 0)
-      weights.push(1 - blend, blend, 0, 0)
-    } else if (y >= .70) {
-      const blend = THREE.MathUtils.smoothstep(y, .70, .93)
-      indices.push(hips, leftThigh, rightThigh, 0)
-      weights.push(blend, (1 - blend) * left, (1 - blend) * (1 - left), 0)
-    } else {
-      const blend = THREE.MathUtils.smoothstep(y, .46, .70)
-      indices.push(leftThigh, rightThigh, leftCalf, rightCalf)
-      weights.push(blend * left, blend * (1 - left), (1 - blend) * left, (1 - blend) * (1 - left))
-    }
+  head('spectacles-bridge', wire, path([[-.011, 1.698, .107], [0, 1.704, .111], [.011, 1.698, .107]], .0026, 8))
+  if (procedural) {
+    head('grey-hair', cloth(), hairCap('#827d79'))
+    head('beard', surface('#aaa196'), ball([0, 1.622, .06], [.068, .059, .042]))
   }
-  geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(indices, 4))
-  geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(weights, 4))
-  const robe = new THREE.SkinnedMesh(geometry, material)
-  // GLTFLoader использует ту же матрицу для геометрии костюма в координатах GLB.
-  robe.bind(skeleton, new THREE.Matrix4())
-  addPart(root, robe, 'archive-robe')
-}
-
-function dressOren(root: THREE.Object3D, head: Decorate, torso: Decorate, orientation: Orientation) {
-  if (orientation === 'procedural') head('grey-hair', cloth(), hairCap(false, '#827d79'))
-  tint(root, '#918f89', (_mesh, material) => material.name.startsWith('MI_Hair'))
-  const ash = surface('#a5a096'), wire = surface('#55514b', .43, .60)
-  head('beard', ash,
-    ball([0, 1.570, .079], [.067, .097, .045]),
-    new THREE.ConeGeometry(.060, .175, 7).scale(1, 1, .62).rotateZ(Math.PI).rotateX(-.20).translate(0, 1.510, .068))
-  head('spectacles-left', wire, ring([-.049, 1.708, .101], .040, .009), bar([0, 1.715, .106], [.029, .012, .016]))
-  head('spectacles-right', wire, ring([.049, 1.708, .101], .040, .009))
-  const wool = new THREE.Color('#282734'), seam = new THREE.Color('#636175')
-  fitArchiveRobe(root, torso, orientation, sheet(44, 18, (u, v) => {
-    const a = u * TAU, c = Math.cos(a), fold = Math.cos(a * 13)
-    const shoulder = Math.sin(Math.PI * Math.min(v * 2.9, 1))
-    const width = .087 + .124 * shoulder + .102 * Math.min(1, v * 4.6) + .057 * v * v
-    const depth = .091 + .065 * shoulder + .052 * Math.min(1, v * 4) + .067 * v * v
-    return [(width + .022 * v * fold) * Math.sin(a), 1.543 - 1.363 * v + .015 * v * fold,
-      (depth + .025 * v * fold) * c - .013]
-  }, (u, v) => (u < .029 || u > .971 || v > .935 ? seam : wool).clone()
-    .multiplyScalar(.74 + .26 * Math.cos(u * TAU * 13) ** 2)))
-  const leather = surface('#45372d'), brass = surface('#c6a16d', .37, .55)
-  torso('archive-belt', leather, new THREE.CylinderGeometry(.204, .204, .049, 18, 1, true).scale(1, 1, .79).translate(0, .994, -.013))
-  const keys = [[.116, .952, .145], [.156, .917, .135], [.187, .881, .120]] as const
-  torso('archive-key', brass, ring([.148, .977, .144], .035, .008),
+  const brass = surface('#c5995a', .36, .51)
+  torso('archive-clasp', brass, ring([0, 1.29, .164], .028, .006),
+    bar([0, 1.29, .164], [.046, .006, .007], .76), bar([0, 1.064, .148], [.068, .052, .017]))
+  torso('archive-seal', surface('#582c23'), bar([0, 1.064, .158], [.05, .035, .006]))
+  const keys = [[.074, .993, .154], [.109, .973, .143], [.143, .986, .122]] as const
+  torso('archive-key', brass, ring([.108, 1.022, .138], .046, .006),
     ...keys.flatMap(([x, y, z], i) => [
-      ring([x, y, z], .023 - .003 * i, .006),
-      bar([x + .006, y - .045, z], [.012, .064, .012], .22),
-      bar([x + .014, y - .074, z], [.028, .014, .013]),
+      ring([x, y, z], .019 - .002 * i, .0045),
+      bar([x + .006, y - .052, z], [.009, .079, .01], .13),
+      bar([x + .016, y - .089, z], [.024, .012, .012]),
+      bar([x + .02, y - .077, z], [.015, .005, .012]),
     ]))
 }
 
 function dressMira(head: Decorate, torso: Decorate) {
-  head('rider-hair', cloth(), hairCap(true, '#2c201b'))
-  const darkHair = surface('#34251c'), hairLight = surface('#493327')
   const braid = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(.062, 1.696, -.115), new THREE.Vector3(.105, 1.582, -.114),
-    new THREE.Vector3(.174, 1.485, -.053), new THREE.Vector3(.195, 1.375, .051),
-    new THREE.Vector3(.190, 1.252, .151), new THREE.Vector3(.153, 1.115, .154),
+    new THREE.Vector3(-.041, 1.611, -.066), new THREE.Vector3(-.087, 1.579, -.052),
+    new THREE.Vector3(-.13, 1.587, .077), new THREE.Vector3(-.123, 1.479, .18),
+    new THREE.Vector3(-.127, 1.343, .151), new THREE.Vector3(-.129, 1.19, .112),
   ])
   const strands = Array.from({ length: 3 }, (_, strand) => {
-    const points = Array.from({ length: 25 }, (_, i): Point => {
-      const t = i / 24, p = braid.getPointAt(t), curl = TAU * (t * 6 + strand / 3)
-      const thickness = .022 * (1 - .59 * t ** 3)
+    const points = Array.from({ length: 34 }, (_, i): Point => {
+      const t = i / 33, p = braid.getPointAt(t), curl = TAU * (t * 6 + strand / 3)
+      const thickness = .016 * (1 - .61 * t ** 3)
       return [p.x + thickness * Math.cos(curl), p.y, p.z + thickness * Math.sin(curl)]
     })
-    return path(points, strand === 2 ? .023 : .025, 38)
+    return path(points, strand === 2 ? .016 : .019, 40)
   })
-  head('rider-braid', darkHair, strands[0], strands[1])
-  head('rider-braid-edge', hairLight, strands[2])
-  head('rider-braid-bind', surface('#a4864f'), ball([.154, 1.123, .153], [.032, .018, .031]))
-  const hide = surface('#694832'), green = surface('#506248'), brushedLeather = surface('#a88251')
-  torso('riding-kit', green, plate([
-    [-.148, 1.416], [-.068, 1.446], [0, 1.418], [.068, 1.446], [.148, 1.416], [.153, 1.249],
-    [.106, 1.154], [.154, 1.038], [0, 1.012], [-.148, 1.038], [-.104, 1.154], [-.152, 1.252],
-  ], .115, .043))
-  torso('riding-leather', hide,
-    plate([[-.198, 1.475], [-.135, 1.489], [-.087, 1.42], [-.134, 1.342], [-.201, 1.382]], -.107, .236),
-    plate([[.141, 1.453], [.185, 1.466], [.213, 1.411], [.172, 1.355], [.135, 1.387]], -.106, .20),
-    bar([0, 1.197, .177], [.053, .526, .026], -.57),
-    bar([-.01, 1.019, .170], [.34, .049, .028]),
-    bar([-.166, .994, .140], [.092, .123, .073], -.17),
-    new THREE.CylinderGeometry(.043, .034, .402, 9).rotateZ(.27).rotateX(-.20).translate(-.19, 1.254, -.187))
-  torso('riding-straps', brushedLeather,
-    path([[-.126, 1.385, .177], [-.083, 1.267, .185], [-.087, 1.051, .177]], .009),
-    path([[.126, 1.385, .177], [.083, 1.267, .185], [.087, 1.051, .177]], .009),
-    bar([0, 1.02, .194], [.057, .064, .016]),
-    ...[-.03, 0, .028].map((offset, i) => bar([-.255 + offset, 1.503 + i * .021, -.225], [.013, .168, .020], .27)))
+  // Верхний узел следует за головой, сама коса лежит на перевязи.
+  head('rider-braid', surface('#39241b'), ball([-.069, 1.637, -.093], [.032, .046, .032]))
+  torso('rider-plait', surface('#3b291e'), strands[0], strands[1])
+  torso('rider-braid-edge', surface('#593927'), strands[2])
+  torso('rider-braid-bind', surface('#a4864f'), ball([-.129, 1.206, .115], [.029, .015, .03]))
+
+  const walnut = surface('#764524', .05, .61), hide = surface('#583423'), brass = surface('#b08d54', .38, .52)
   const bowPoints: Point[] = [
-    [-.283, .649, -.282], [-.244, .696, -.280], [-.069, .778, -.287], [.188, 1.075, -.275],
-    [.411, 1.403, -.244], [.437, 1.570, -.224], [.492, 1.687, -.216],
+    [-.215, .71, -.339], [-.172, .768, -.339], [-.058, .845, -.306], [.112, 1.14, -.338],
+    [.252, 1.437, -.333], [.249, 1.587, -.333], [.28, 1.677, -.334],
   ]
-  torso('riding-bow', surface('#9d6b3c', .05, .60), path(bowPoints, .023, 32))
-  const bowstring = new THREE.LineCurve3(new THREE.Vector3(...bowPoints[0]), new THREE.Vector3(...bowPoints[bowPoints.length - 1]))
-  torso('bowstring', brushedLeather, new THREE.TubeGeometry(bowstring, 1, .005, 5))
+  torso('riding-bow', walnut, path(bowPoints, .015, 32))
+  torso('bowstring', surface('#c9b991'), path([bowPoints[0], bowPoints[6]], .0025, 1))
+  torso('bow-sling', hide, path([[.11, 1.136, -.183], [.121, 1.134, -.284], [.112, 1.14, -.338]], .036, 4),
+    path([[.088, 1.079, -.34], [.112, 1.14, -.338], [.144, 1.209, -.337]], .023, 6),
+    path([[-.118, 1.208, -.17], [-.118, 1.208, -.328]], .034, 2),
+    path([[-.092, .991, -.36], [-.118, 1.208, -.328], [-.158, 1.396, -.258]], .046, 13))
+  const binding = (x: number, y: number, z: number, radius: number, tilt: number) =>
+    new THREE.TorusGeometry(radius, .005, 5, 14).rotateX(Math.PI / 2).rotateZ(tilt).translate(x, y, z)
+  torso('bow-bindings', brass,
+    binding(.087, 1.082, -.34, .024, -.43), binding(.144, 1.207, -.337, .024, -.43),
+    binding(-.156, 1.389, -.261, .047, .2), binding(-.098, 1.048, -.356, .046, .1),
+    ball([-.092, .991, -.36], [.045, .014, .045]), ball(bowPoints[0], [.016, .023, .017]), ball(bowPoints[6], [.016, .023, .017]))
+  torso('rider-dispatch', surface('#c4a878'),
+    path([[-.158, 1.39, -.258], [-.182, 1.47, -.223]], .027, 3))
 }
 
 export function dressCourtNpc(root: THREE.Object3D, style: CourtStyle, orientation: Orientation): void {
@@ -381,25 +281,65 @@ export function dressCourtNpc(root: THREE.Object3D, style: CourtStyle, orientati
   hide(root, 'helmet', 'helmet-rim', 'helmet-crest', 'mage-hood', 'mage-hood-band', 'rogue-hood', 'Male_Ranger_Head_Hood')
   if (female) hide(root, 'Hair_Long', 'Hair_SimpleParted', 'Hair_Beard')
 
+  if (procedural) {
+    hide(root, 'torso-panel', 'torso-armor', 'hip-cloth', 'belt')
+    if (style !== 'ares') fallbackFace(head, torso, female)
+  } else if (female) shapeFace(root, style === 'mira')
+
+  const body = root.getObjectByName('Body')
+  const fit = body instanceof THREE.SkinnedMesh && !procedural
+    ? tailor(body, (mesh, name) => addPart(root, mesh, name)) : null
+  // Снимаем базовую рубаху только вместе с установкой рукавов на обе руки.
+  const joints = ['upperarm_l', 'lowerarm_l', 'upperarm_r', 'lowerarm_r'].map(name => root.getObjectByName(name))
+  const arms: Decorate[] = []
+  if (!procedural && joints.every(joint => !!joint)) {
+    hide(root, 'Body')
+    for (const joint of joints) arms.push(decorate(joint, frame, torsoFrame))
+  }
+  if (style !== 'oren') {
+    if (fit) {
+      hide(root, 'Legs', 'Feet')
+      courtLegs(fit, style)
+    } else if (procedural) {
+      // У встроенной фигуры нога цельная, без отдельной голени и стопы.
+      const legFrame = new THREE.Matrix4().makeScale(-1.06, .48, -.98).setPosition(0, .068, -.029)
+      const rigid: Fit = (name, material, geometry) => {
+        const joint = anchor(root, name.startsWith('left-') ? 'rig-leftLeg' : 'rig-rightLeg')
+        decorate(joint, frame, legFrame)(name, material, geometry)
+      }
+      hide(root, 'left-leg', 'left-boot', 'right-leg', 'right-boot')
+      courtLegs(rigid, style)
+    }
+  }
+  if (female) ridingDress(head, torso, arms, fit, style === 'mira')
   switch (style) {
-    case 'ares':
-      dressAres(root, head, torso, orientation)
+    case 'ares': {
+      if (procedural) {
+        fallbackAres(head, torso)
+        tint(root, '#294572', mesh => mesh.name.endsWith('-upper-arm'))
+      }
+      tint(root, new THREE.Color(1.23, 1.27, 1.3), (_mesh, material) => material.name.startsWith('MI_Hair'))
+      dressAresRegalia(head, torso, arms, fit)
       break
+    }
     case 'ivara': {
       tint(root, '#7e8a99', (mesh, material) => material.name === 'MI_Peasant' || /^(?:torso-armor|hip-cloth)$/u.test(mesh.name))
       const handFrame = procedural
         ? new THREE.Matrix4().makeRotationY(Math.PI).scale(new THREE.Vector3(.79, .79, .79)).setPosition(.24, .455, -.035)
-        : new THREE.Matrix4().makeTranslation(-.720, 1.425, .014)
+        : new THREE.Matrix4().makeRotationX(-.38).setPosition(-.74, 1.392, -.053)
       const hand = decorate(anchor(root, 'hand_r', 'rig-rightArm'), frame, handFrame)
-      dressIvara(root, head, torso, hand)
+      signalHorn(hand)
       break
     }
     case 'oren':
       tint(root, '#575164', (mesh, material) => material.name === 'MI_Peasant' || /^(?:left|right)-(?:upper-arm|leg)$/u.test(mesh.name))
-      dressOren(root, head, torso, orientation)
+      tint(root, new THREE.Color(1.11, 1.08, 1.045), (_mesh, material) => material.name.startsWith('MI_Hair'))
+      if (fit) hide(root, 'Legs')
+      archiveDress(torso, arms, fit)
+      archivist(head, torso, procedural)
       break
     case 'mira':
-      tint(root, '#cc9e78', mesh => mesh.name === 'Head_Face' || mesh.name === 'head-shape')
+      tint(root, '#fbdac0', mesh => mesh.name === 'Head_Face' || mesh.name === 'head-shape')
       tint(root, '#849073', (mesh, material) => material.name === 'MI_Peasant' || /^(?:torso-armor|hip-cloth)$/u.test(mesh.name))
       dressMira(head, torso)
       break

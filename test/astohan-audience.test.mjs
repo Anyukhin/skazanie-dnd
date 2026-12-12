@@ -68,6 +68,19 @@ test('архивист, посланница и маршал смотрят че
   assert.equal(council.councilFacing(map, hero, false), undefined)
 })
 
+test('витраж освещает стол только в раскрытой галерее с включённым светом', () => {
+  const light = (hidden, options = {}) => {
+    const scene = scene3d.createBoard3DScene(gallery(hidden), options)
+    try { return scene.group.getObjectByName('gallery-bounce')?.intensity ?? 0 }
+    finally { scene.dispose() }
+  }
+  assert.ok(light([]) > light([], { darkness: .95 }))
+  assert.equal(light(['12,2']), 0, 'скрыто окно')
+  assert.equal(light(['12,5']), 0, 'скрыт след на полу')
+  assert.equal(light([], { lighting: false }), 0)
+  assert.equal(light([], { landscapeDetail: 'minimal' }), 0)
+})
+
 test('ковёр обходит туман, витражи не перехватывают выбор и уходят со стороны камеры', () => {
   const map = gallery(['9,4', '10,2'])
   map.props.find(prop => prop.id === 'war-table').interactive = true

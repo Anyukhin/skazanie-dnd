@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { material, part, type Resources } from './board3d-prop-resources'
-import { revealedAt } from './tactical-map-client'
+import { cellAt, revealedAt } from './tactical-map-client'
 import type { TacticalMap } from './types'
 
 const gold = '#e8b960'
@@ -86,7 +86,7 @@ function textile(owned: Resources, kind: 'tapestry' | 'glass' | 'rug') {
     for (const x of [137, w - 137]) for (const y of [137, h - 137]) medallion(pen, x, y, 59)
     medallion(pen, w / 2, 194, 114)
     medallion(pen, w / 2, h - 194, 114)
-    pen.fillStyle = '#290d22a1'
+    pen.fillStyle = '#290d226b'
     pen.fillRect(0, 0, w, h)
     pen.fillStyle = '#ffefc822'
     for (let y = 0; y < h; y += 3) pen.fillRect(0, y, w, 1)
@@ -102,7 +102,7 @@ function textile(owned: Resources, kind: 'tapestry' | 'glass' | 'rug') {
     // У плитки стиля есть смещение глубины на целый пиксель. На общем
     // плане оно больше толщины ткани. Повторяем смещение напольных декалей.
     ...(rug ? { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 } : {}),
-    ...(glass ? { emissive: '#b7dcff', emissiveMap: texture, emissiveIntensity: 1.15 } : {}) })
+    ...(glass ? { emissive: '#caeaff', emissiveMap: texture, emissiveIntensity: 2.3 } : {}) })
 }
 
 /** Раскрой по открытым клеткам, включая старые карты с неполным обзором. */
@@ -134,7 +134,87 @@ function silk() {
   return geometry
 }
 
-export function dressGallery(owned: Resources, parent: THREE.Group, map: TacticalMap) {
+/**
+ * Наклонный свет через витражи. Узор берём с самого стекла и слегка
+ * размываем его проекцию на пол. Проём и весь след света должны быть
+ * в открытой части галереи. Скрытый за дверью зал не участвует.
+ */
+function stainedGlassLight(owned: Resources, parent: THREE.Group, map: TacticalMap, bays: number[][], darkness: number) {
+  const panes = bays.filter(([x, z]) => {
+    for (let row = z; row <= z + 4; row++) for (let col = x - 1; col <= Math.min(16, x + 2); col++) {
+      const cell = cellAt(map, col, row)
+      if (!cell?.revealed || cell.zone !== 'gallery') return false
+    }
+    return true
+  })
+  if (!panes.length) return
+  const strength = 1 - .78 * THREE.MathUtils.smoothstep(darkness, .6, .9)
+  // Рассеянный свет среднего окна достаёт до лиц и карты на столе.
+  // Радиус заканчивается перед стенами боковых кабинетов.
+  if (panes.some(([x]) => x === 12)) {
+    const fill = new THREE.PointLight('#ffe3c3', 7 * strength, 4.85, 1.5)
+    fill.name = 'gallery-bounce'
+    fill.position.set(12.2, 2.85, 6.65)
+    parent.add(fill)
+  }
+  const glass = owned.materialPool.get('gallery-glass')?.map?.image
+  if (typeof HTMLCanvasElement === 'undefined' || !(glass instanceof HTMLCanvasElement)) return
+  const canvas = document.createElement('canvas')
+  const w = canvas.width = 192, h = canvas.height = 384
+  const pen = canvas.getContext('2d')
+  if (!pen) return
+  pen.filter = 'blur(4px)'
+  pen.drawImage(glass, 7, 7, w - 14, h - 14)
+  pen.filter = 'none'
+  pen.globalCompositeOperation = 'destination-in'
+  const fade = pen.createLinearGradient(0, 0, 0, h)
+  fade.addColorStop(0, 'transparent')
+  fade.addColorStop(.21, '#ffffff94')
+  fade.addColorStop(.82, '#ffffff')
+  fade.addColorStop(1, 'transparent')
+  pen.fillStyle = fade
+  pen.fillRect(0, 0, w, h)
+  const pattern = new THREE.CanvasTexture(canvas)
+  pattern.colorSpace = THREE.SRGBColorSpace
+  owned.textures.add(pattern)
+  const floor: number[] = [], uv: number[] = [], shafts: number[] = [], colors: number[] = []
+  for (const [x, z] of panes) {
+    const skew = x === 16 ? .08 : 1.18
+    for (const [u, v] of [[0, 0], [0, 1], [1, 0], [1, 0], [0, 1], [1, 1]]) {
+      floor.push(x + (u - .5) * 1.78 + skew * (.22 + v * .78), .028, z + 1.18 + v * 3.78)
+      uv.push(u, v)
+    }
+    // Редкие полосы света от переплёта. Поперечный спад убирает
+    // жёсткий край ленты, конец луча постепенно растворяется над полом.
+    for (let strip = 0; strip < 24; strip++) {
+      for (const [du, t] of [[0, 0], [0, 1], [1, 0], [1, 0], [0, 1], [1, 1]]) {
+        const u = (strip + du) / 24
+        const power = .07 * Math.sin(Math.PI * u) ** 2 * (.68 + .32 * Math.cos(12 * Math.PI * u)) * (1 - t)
+        shafts.push(x + (u - .5) * 1.64 + t * skew, 2.84 - 2.8 * t, z + .22 + 4.65 * t)
+        colors.push(.4 * power, .66 * power, power)
+      }
+    }
+  }
+  const add = (name: string, positions: number[], attr: string, values: number[], options: THREE.MeshBasicMaterialParameters) => {
+    const shape = new THREE.BufferGeometry()
+    shape.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+    shape.setAttribute(attr, new THREE.Float32BufferAttribute(values, attr === 'uv' ? 2 : 3))
+    const light = new THREE.MeshBasicMaterial({
+      blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      forceSinglePass: true, toneMapped: false, ...options,
+    })
+    const mesh = new THREE.Mesh(shape, light)
+    mesh.name = name
+    mesh.renderOrder = 4
+    owned.geometries.add(shape)
+    owned.materials.add(light)
+    parent.add(mesh)
+  }
+  add('gallery-refraction', floor, 'uv', uv, { map: pattern, opacity: .32 * strength })
+  add('gallery-rays', shafts, 'color', colors, { vertexColors: true, opacity: strength })
+}
+
+export function dressGallery(owned: Resources, parent: THREE.Group, map: TacticalMap, darkness?: number) {
   if (!map.props.some(prop => prop.id === 'war-table' && !['destroyed', 'broken', 'burned', 'toppled'].includes(prop.state))) return
   const frame = material(owned, 'gallery-oak', '#402a2b')
   const stone = material(owned, 'gallery-marble', '#86766b')
@@ -144,6 +224,7 @@ export function dressGallery(owned: Resources, parent: THREE.Group, map: Tactica
   part(owned, parent, 'council-carpet', 'council-carpet', () => galleryCarpet(map), textile(owned, 'rug'), size, [0, 0, 0], [0, 0, 0], false)
 
   const windows = new THREE.Group()
+  const bays: number[][] = []
   windows.name = 'gallery-windows'
   for (const [x, z] of [[8, 4], [10, 2], [12, 2], [14, 2], [16, 4]]) {
     if (!revealedAt(map, x - 1, z) || !revealedAt(map, x, z)) continue
@@ -169,6 +250,7 @@ export function dressGallery(owned: Resources, parent: THREE.Group, map: Tactica
       part(owned, bay, 'standard', 'gallery-silk', silk, textile(owned, 'tapestry'), [1.32, 2, 1], [0, 1.89, .22])
       part(owned, bay, 'crosspiece', 'gallery-box', box, brass, [1.74, .054, .075], [0, 2.9, .21])
     } else {
+      bays.push([x, z])
       part(owned, bay, 'lancet', 'gallery-window', () => new THREE.PlaneGeometry(), textile(owned, 'glass'), [1.65, 2.28, 1], [0, 1.84, .09])
       for (const side of [-1, 1]) {
         part(owned, bay, 'mullion', 'gallery-box', box, frame, [.05, 2.29, .13], [side * .46, 1.84, .14])
@@ -179,5 +261,6 @@ export function dressGallery(owned: Resources, parent: THREE.Group, map: Tactica
     }
     windows.add(bay)
   }
+  if (darkness != null) stainedGlassLight(owned, parent, map, bays, darkness)
   return windows
 }

@@ -1,4 +1,6 @@
 import * as THREE from 'three'
+import { animateAnimal } from './astohan-fauna-motion'
+import { sculpture, sides } from './astohan-creature-sculpt'
 import { addAstohanJoint } from './astohan-figure-rig'
 
 type Point = [number, number, number]
@@ -6,10 +8,10 @@ type Section = [z: number, y: number, halfWidth: number, halfHeight: number]
 
 const colors = {
   'brown-bear': ['#6b4933', '#402a20', '#b0845a', '#f1d2a0', '#e8a95a'],
-  'dire-wolf': ['#66717a', '#354047', '#a7afaf', '#e8dcc5', '#e8b850'],
-  lion: ['#d79a49', '#7e3f27', '#ecd197', '#f4e2ba', '#e9b14f'],
+  'dire-wolf': ['#66717a', '#354047', '#a7afaf', '#e8dcc5', '#86f2ff'],
+  lion: ['#d79a49', '#7e3f27', '#ecd197', '#f4e2ba', '#f9bf4c'],
   jackal: ['#bb8852', '#523c32', '#e0bb86', '#eddfc1', '#ecae61'],
-  'giant-boar': ['#755342', '#3f2b28', '#b17b65', '#f3d5a7', '#dc9e53'],
+  'giant-boar': ['#755342', '#3f2b28', '#b17b65', '#f3d5a7', '#ff641c'],
   'hell-hound': ['#40272a', '#261e29', '#84504a', '#ffd18f', '#ffc44e'],
   hyena: ['#ac835b', '#544036', '#d4ac81', '#eddbba', '#efbd68'],
 } as const
@@ -24,7 +26,7 @@ export function isAstohanBeastSlug(value: unknown): value is AstohanBeastSlug {
 }
 
 function material(color: string) {
-  return new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: .88 })
+  return new THREE.MeshStandardMaterial({ color, roughness: .81 })
 }
 
 function mesh(root: THREE.Group, name: string, geometry: THREE.BufferGeometry, paint: Material, position: Point = [0, 0, 0]) {
@@ -39,35 +41,18 @@ function mesh(root: THREE.Group, name: string, geometry: THREE.BufferGeometry, p
 }
 
 function facet(root: THREE.Group, name: string, paint: Material, center: Point, size: Point) {
-  const part = mesh(root, name, new THREE.SphereGeometry(1, 8, 5), paint, center)
+  const part = mesh(root, name, new THREE.SphereGeometry(1, 12, 8), paint, center)
   part.scale.set(...size)
   return part
 }
 
-// Сечения идут от хвоста к морде. Грани спины, боков и груди сходятся без швов.
-const outline = [[-.52, -1], [.52, -1], [1, -.46], [1, .48], [.55, 1], [-.55, 1], [-1, .48], [-1, -.46]]
-
+// Округлые сечения сохраняют исходные размеры головы, спины и груди.
 function volume(root: THREE.Group, name: string, paint: Material, sections: Section[]) {
-  const vertices = sections.flatMap(([z, y, width, height]) =>
-    outline.flatMap(([x, level]) => [x * width, y + level * height, z]))
-  const indices: number[] = []
-  const sides = outline.length
-  const lastRing = (sections.length - 1) * sides
-  for (let start = 0; start < lastRing; start += sides) {
-    for (let corner = 0; corner < sides; corner += 1) {
-      const a = start + corner
-      const b = start + (corner + 1) % sides
-      indices.push(a, b, a + sides, b, b + sides, a + sides)
-    }
-  }
-  for (let corner = 1; corner < sides - 1; corner += 1) {
-    indices.push(0, corner + 1, corner, lastRing, lastRing + corner, lastRing + corner + 1)
-  }
-  const geometry = new THREE.BufferGeometry()
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3))
-  geometry.setIndex(indices)
-  geometry.computeVertexNormals()
-  return mesh(root, name, geometry, paint)
+  const part = sculpture(undefined, .81, 0).loft(root, sections.map(([z,y,w,h]) =>
+    [0,y,z,w,h,'#'+paint.color.getHexString()]), 16, .022, [1,0,0], [0,0,1])
+  part.name = name
+  part.userData.board3dPickable = false
+  return part
 }
 
 function taper(root: THREE.Group, name: string, paint: Material, start: Point, end: Point, base: number, tip = 0) {
@@ -92,8 +77,19 @@ function legs(torso: THREE.Group, paint: Palette, front: Leg, rear: Leg, feet: '
       const leg = addAstohanJoint(torso, `leg-${side < 0 ? 'left' : 'right'}-${end}`, [side * x, y, z])
       const knee: Point = [0, -y * .56, bend]
       const ankle: Point = [0, -y + width * .62, 0]
-      taper(leg, 'upper-leg', paint.coat, [0, 0, 0], knee, width, width * .66)
-      taper(leg, 'lower-leg', paint.dark, knee, ankle, width * .66, width * .51)
+      const coat = '#'+paint.coat.color.getHexString(), dark = '#'+paint.dark.color.getHexString()
+      const upper = sculpture(undefined,.81,0).loft(leg, [
+        [0,width*1.52,0,width*.37,width*.52,coat],[0,width*.72,0,width*.99,width*1.09,coat],
+        [0,-.076*y,bend*.29,width*1.09,width*1.24,coat],
+        [0,-.311*y,bend*.65,width*.883,width*.92,coat],[...knee,width*.66,width*.76,dark],
+      ],12,.03,[1,0,0],[0,-1,0])
+      upper.name='upper-leg'
+      const lower = sculpture(undefined,.81,0).loft(leg, [
+        [0,-y*.48,bend*.91,width*.64,width*.73,coat],[...knee,width*.67,width*.72,dark],
+        [0,-y*.766,bend*.48,width*.52,width*.54,coat],[...ankle,width*.57,width*.58,dark],
+        [0,-y+width*.29,width*.21,width*.63,width*.69,dark],
+      ],12,.02,[1,0,0],[0,-1,0])
+      lower.name='lower-leg'
       if (feet === 'hoof') {
         for (const split of [-1, 1]) {
           mesh(leg, 'cloven-hoof', new THREE.BoxGeometry(width * .61, width * .9, width * 1.26),
@@ -101,10 +97,14 @@ function legs(torso: THREE.Group, paint: Palette, front: Leg, rear: Leg, feet: '
         }
       } else {
         facet(leg, 'paw', paint.dark, [0, -y + width * .38, width * .23], [width * .84, width * .4, width * 1.1])
+        for (const toe of [-1,0,1]) {
+          facet(leg, 'toe', paint.coat, [toe*width*.456,-y+width*.247,width*(.97-.14*Math.abs(toe))],
+            [width*.329,width*.241,width*.527])
+        }
         if (feet === 'claw') {
           for (const toe of [-1, 0, 1]) {
             taper(leg, 'claw', paint.ivory, [toe * width * .38, -y + width * .24, width * .78],
-              [toe * width * .44, -y + width * .1, width * 1.38], width * .14)
+              [toe * width * .44, -y + width * .1, width * 1.62], width * .14)
           }
         }
       }
@@ -123,8 +123,15 @@ function eyes(head: THREE.Group, paint: Palette, x: number, y: number, z: number
   for (const side of [-1, 1]) {
     const brow = facet(head, 'brow', paint.dark, [side * x, y, z], [radius * 1.55, radius * 1.07, radius * 1.62])
     brow.rotation.y = side * .48
-    facet(head, 'eye', paint.eyes, [side * (x + radius * .66), y, z + radius * .83],
-      [radius * .58, radius * .52, radius * .81])
+    brow.rotation.z = side*.34
+    const px=side*(x+radius*.51)
+    facet(head, 'eye', paint.eyes, [px,y,z+radius*1.073],
+      [radius*.93,radius*.57,radius*.81]).rotation.z=side*.29
+    facet(head,'iris',paint.dark,[px,y,z+radius*1.832],[radius*.184,radius*.531,radius*.166])
+    facet(head,'glint',paint.ivory,[px-radius*.216,y+radius*.216,z+radius*1.837],[radius*.125,radius*.135,radius*.141])
+    const lid=facet(head,'eyelid',paint.coat,[px,y+radius*.933,z+radius*.842],[radius*1.57,radius*.618,radius*.756])
+    lid.rotation.z=side*.342
+    lid.rotation.y=side*.328
   }
 }
 
@@ -135,8 +142,14 @@ function jaw(head: THREE.Group, paint: Palette, at: Point, width: number, length
     [length * .52, -height * .42, width * .92, height * .77],
     [length, -height * .16, width * .55, height * .44],
   ])
+  facet(mandible, 'tongue', material('#914440'), [0,-height*.082,length*.551],[width*.751,height*.413,length*.407])
   if (tooth) {
     for (const side of [-1, 1]) {
+      for(let i=0;i<3;i++) {
+        const d=length*(.23+.131*i)
+        taper(head,'tooth',paint.ivory,[side*width*.826,at[1]+.021,at[2]+d],
+          [side*width*.81,at[1]-tooth*.418,at[2]+d],tooth*.137)
+      }
       taper(head, 'fang', paint.ivory, [side * width * .74, at[1] + .04, at[2] + length * .72],
         [side * width * .68, at[1] + .04 - tooth, at[2] + length * .65], tooth * .25)
     }
@@ -282,6 +295,8 @@ function boar(torso: THREE.Group, paint: Palette) {
 
 function hellHound(torso: THREE.Group, paint: Palette) {
   const embers = material('#df552d')
+  embers.emissive.set('#ef3709')
+  embers.emissiveIntensity = 1.3
   volume(torso, 'body', paint.coat, [
     [-.83, .776, .13, .155], [-.57, .835, .239, .245], [-.18, .852, .171, .16],
     [.173, .818, .303, .353], [.415, .918, .33, .337], [.73, .918, .22, .189],
@@ -342,18 +357,111 @@ function hyena(torso: THREE.Group, paint: Palette) {
   return .75
 }
 
+/** Остевой волос, пряди гривы и отметины прикреплены к своим суставам. */
+function winterCoat(slug: AstohanBeastSlug, body: THREE.Group) {
+  const head=body.getObjectByName('rig-head') as THREE.Group
+  const tail=body.getObjectByName('rig-tail') as THREE.Group
+  const { loft, oval, spine }=sculpture('#ff5816',.81,0)
+  const [coat,dark,pale,ivory]=colors[slug]
+  const black='#19141c'
+  const tuft=(parent:THREE.Group,p:Point,q:Point,r:number,root:string,tip:string)=>{
+    const [x,y,z]=p,[u,v,w]=q
+    loft(parent,[[...p,r*.58,r*.67,root],[x*.65+u*.35,y*.65+v*.35,z*.65+w*.35,r,r*.79,root],
+      [x*.3+u*.7,y*.3+v*.7,z*.3+w*.7,r*.58,r*.47,tip],[...q,.001,.002,tip]],8,.126)
+  }
+  if(slug==='lion') {
+    for(let i=0;i<22;i++) {
+      const t=i*Math.PI/11,x=Math.cos(t),y=Math.sin(t),bend=.076*Math.cos(i*7.7)
+      tuft(head,[x*.327,y*.318,.314],[x*(.58+bend),y*.616-.068,.154],.126,i%2?dark:'#ae5c2c',i%3?'#5c261f':coat)
+      tuft(head,[x*.287,y*.288,.159],[x*.53,y*.531-.095,-.168],.137,i%2?'#9b4621':dark,'#5b291d')
+    }
+    for(const s of sides) {
+      oval(head,[s*.101,-.075,.591],[.123,.091,.088],pale)
+      for(let j=0;j<3;j++)oval(head,[s*(.093+j*.033),-.109+j*.017,.674-.01*j],[.008,.009,.009],dark)
+      tuft(head,[s*.173,.062,.413],[s*.337,-.219,.444],.097,coat,pale)
+      tuft(tail,[.18,.258,-.677],[.18+s*.107,.512,-.815],.059,dark,'#4e2017')
+    }
+  } else if(slug==='brown-bear') {
+    for(const s of sides) {
+      for(let i=0;i<9;i++) {
+        const z=-.639+i*.15,y=1.006+.14*z,x=.465-.239*z*z+.049*z
+        tuft(body,[s*x*.84,y+.056,z],[s*x*1.14,y-.401+.065*Math.sin(i*2),z-.16],.116,i%2?coat:'#865633',dark)
+        tuft(body,[s*x*.55,y+.233,z],[s*x*1.109,y-.196+.053*Math.sin(i*3),z-.136],.108,i%2?'#94673e':coat,coat)
+      }
+      for(let i=0;i<4;i++)tuft(head,[s*.219,.097-.051*i,.117],[s*(.37-.027*i),-.137-.059*i,.046],.088,i%2?coat:'#825532',dark)
+      oval(head,[s*.056,-.064,.51],[.024,.016,.014],black)
+      for(let i=0;i<4;i++)tuft(body,[s*(.068+i*.067),.741+.046*i,.642],[s*(.065+i*.067),.556+.052*i,.801],.088,coat,pale)
+    }
+  } else if(slug==='dire-wolf'||slug==='jackal') {
+    const wolf=slug==='dire-wolf',k=wolf?1:.585
+    for(const s of sides) {
+      for(let i=0;i<6;i++) {
+        const y=.161-i*.048
+        tuft(head,[s*.181*k,y*k,.164*k],[s*(.394-.017*i)*k,(y-.172)*k,-.074*k],.092*k,i%2?coat:dark,i>1?pale:coat)
+        const z=(.548-i*.107)*k,top=wolf?1.31-i*.022:.912-i*.019
+        tuft(body,[s*.167*k,top-.052,z],[s*.441*k,top-.189,z-.293*k],.109*k,i%2?dark:coat,wolf?coat:dark)
+      }
+      for(let i=0;i<4;i++) {
+        const z=-.065-i*.111,y=(wolf?.69:.578)*z
+        tuft(tail,[0,y,z],[s*.119*k,y-.083*k,z-.279*k],.077*k,coat,wolf?pale:dark)
+      }
+      tuft(head,[s*.094*k,.097*k,.27*k],[s*.228*k,.19*k,.271*k],.043*k,pale,ivory)
+    }
+    if(wolf)for(let i=0;i<7;i++)tuft(body,[0,1.311-i*.035,.512-i*.115],
+      [0,1.589-i*.059,.216-i*.125],.112,dark,i%2?pale:coat)
+  } else if(slug==='hyena') {
+    for(let i=0;i<10;i++) {
+      const z=.467-i*.09,y=1.32-.021*i-.0037*i*i
+      tuft(body,[0,y-.09,z],[.034*Math.cos(i),y+.147,z-.193],.092,i%2?coat:dark,black)
+    }
+    for(const s of sides) {
+      for(let i=0;i<4;i++)tuft(head,[s*.192,.082-.065*i,.103],[s*(.33-.019*i),-.05-.068*i,-.069],.076,coat,i>1?pale:dark)
+      for(const row of ['front','rear']) {
+        const leg=body.getObjectByName('rig-leg-'+(s<0?'left':'right')+'-'+row) as THREE.Group
+        for(let i=0;i<3;i++)oval(leg,[s*(row==='front'?.118:.094),.041-i*.071,.02*Math.cos(i*4)],[.024,.028,.034],dark)
+      }
+    }
+  } else if(slug==='giant-boar') {
+    for(const s of sides) {
+      spine(head,[s*.182,-.209,.481],[s*.248,-.131,.473],[s*.247,-.058,.44],.043,dark,ivory)
+      for(let i=0;i<8;i++) {
+        const z=.557-i*.133,y=1.161-.006*i*i
+        tuft(body,[s*.082,y-.068,z],[s*(.188+.02*Math.cos(i)),y+.149,z-.269],.109,i%2?dark:coat,black)
+        tuft(body,[s*.286,y-.181,z],[s*.453,y-.326,z-.227],.091,i%2?coat:'#8a6054',dark)
+      }
+      for(let i=0;i<4;i++)tuft(head,[s*.23,.036-.047*i,.126],[s*(.38-i*.017),-.096-.062*i,-.049],.067,coat,dark)
+    }
+  } else if(slug==='hell-hound') {
+    for(const s of sides) {
+      loft(head,[[s*.127,.193,.162,.083,.086,dark],[s*.222,.289,.106,.074,.066,pale],
+        [s*.314,.347,-.02,.049,.043,'#df7626'],[s*.369,.302,-.181,.003,.001,'#ffa82c']],10,.14)
+      for(let i=0;i<4;i++){
+        const z=.423-i*.138,x=.294-.015*i,y=1.014-i*.045
+        tuft(body,[s*x*.81,y+.068,z],[s*x*1.28,y-.118,z-.184],.104,dark,black)
+        oval(body,[s*x*1.118,y-.026,z-.099],[.026,.117,.023],'eye').rotation.x=-.64
+        tuft(head,[s*.213,.128-i*.067,.053],[s*.36,-.094-i*.053,-.167],.074,coat,i%2?'#ae3f24':'#ff7519')
+      }
+      tuft(tail,[.039,.373,-.552],[s*.082,.622,-.814],.069,'#e53f14','#ffc13a')
+    }
+  }
+}
+
 const build = { 'brown-bear': bear, 'dire-wolf': direWolf, lion, jackal, 'giant-boar': boar, 'hell-hound': hellHound, hyena }
 
 export function buildAstohanBeast(value: unknown): THREE.Group | null {
   const slug = slugOf(value)
   if (!isAstohanBeastSlug(slug)) return null
   const [coat, dark, pale, ivory, eyes] = colors[slug].map(material)
+  eyes.emissive.copy(eyes.color)
+  eyes.emissiveIntensity=slug==='hell-hound'?1.65:.79
   const root = new THREE.Group()
   root.name = 'astohan-beast:' + slug
   root.userData.astohanBeastSlug = slug
   root.userData.board3dPickable = false
   const torso = addAstohanJoint(root, 'torso')
   const pivotHeight = build[slug](torso, { coat, dark, pale, ivory, eyes })
+  winterCoat(slug,torso)
+  animateAnimal(root,.34)
   // Переносим ось вращения в туловище, сохраняя исходную высоту лап.
   torso.position.y = pivotHeight
   for (const part of torso.children) part.position.y -= pivotHeight

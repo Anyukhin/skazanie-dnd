@@ -44,6 +44,9 @@ pub fn check_item_use(v: &mut Validation<'_>) -> Step {
     if !ITEM_LIFECYCLE_COMMAND_TYPES.contains(&kind.as_str()) {
         return Ok(());
     }
+    if kind == "TransferItem" && v.command["item_id"] == crate::bestiary::BOOK_ID && crate::bestiary::has_book(v.state, &actor_id) {
+        return Err(rule("Полевой бестиарий принадлежит только его владельцу", "PERSONAL_ITEM"));
+    }
     let context = v.context.json();
     let patch = validate_item_lifecycle_command(&v.command, v.state, Some(&context)).map_err(item_lifecycle_halt)?;
     js::assign(&mut v.command, patch);

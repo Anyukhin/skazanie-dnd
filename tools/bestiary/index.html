@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Бестиарий · Сказание</title>
+<link rel="icon" href="data:,"><link rel="stylesheet" href="./book.css">
+<script type="module" src="./book.ts"></script>
+</head>
+<body id="skazanie-bestiary">
+<svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs>
+<symbol id="bookmark" viewBox="0 0 24 24"><path d="M5 3h14v18l-7-5-7 5Z"/></symbol>
+<symbol id="seek" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.8"/><path d="M15 15l6 6"/></symbol>
+<symbol id="cross" viewBox="0 0 24 24"><path d="M5 5l14 14m0-14L5 19"/></symbol>
+<symbol id="back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+<symbol id="next" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+<symbol id="turn" viewBox="0 0 24 24"><path d="M8 16c-4-.7-6-2-6-4 0-5.8 20-5.8 20 0 0 2.4-3 4-9 4.5m3-3.5-3 3.5 4 2.7"/></symbol>
+<symbol id="feather" viewBox="0 0 24 24"><path d="M3 22 17 8M6 19c-1-8 7-15 16-17 0 3-1 6-3 9l-5 2h3Q13 19 6 19Z"/></symbol>
+<symbol id="grid" viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></symbol>
+<symbol id="book" viewBox="0 0 24 24"><path d="M12 6q-4-3-10-2v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15"/></symbol>
+<symbol id="star" viewBox="0 0 24 24"><path d="M12 1l2 7 5-3-3 5 7 2-7 2 3 5-5-3-2 7-2-7-5 3 3-5-7-2 7-2-3-5 5 3Z"/></symbol>
+</defs></svg>
+<header>
+<svg class="sigil" viewBox="0 0 76 90" fill="none" stroke="currentColor" stroke-width="1.45" aria-hidden="true">
+<path d="M6 12 38 3l32 9v35q0 21-32 39Q6 68 6 47Z M10 15l28-8 28 8v32q0 18-28 34Q10 65 10 47Z"/>
+<path d="M38 13l3 15 9-5-5 9 14 3-14 3 5 9-9-5-3 13-3-13-9 5 5-9-14-3 14-3-5-9 9 5Z" fill="currentColor" stroke="none"/>
+<path d="M38 58q-8-7-19-7v10q10 .5 19 8 9-7.5 19-8V51q-11 0-19 7v11M23 56l10 4m20-4-10 4"/></svg>
+<div><h1>Бестиарий</h1><p>Сказание</p></div>
+<button id="saved"><svg><use href="#bookmark"/></svg>Мой выбор <span id="counter">0</span></button>
+</header>
+<nav aria-label="Разделы книги">
+<button id="menu"><svg><use href="#seek"/></svg><span>Поиск</span></button>
+<a id="browse" href="#chuul"><svg><use href="#book"/></svg>Книга</a>
+<a id="gallery" href="#gallery"><svg><use href="#grid"/></svg>Галерея</a>
+<a id="skills" href="#ability"><svg><use href="#star"/></svg>Умения</a>
+<div id="quick"><span>Быстрый переход</span><a href="#chuul">Чууль</a><a href="#srd-tough-boss">Бандиты</a></div>
+<label id="spoil"><input type="checkbox" id="reveal">Показать спойлеры</label>
+</nav>
+<main>
+<aside id="index" aria-label="Указатель">
+<div class="filters">
+<div class="search"><svg><use href="#seek"/></svg><input id="query" type="search" aria-label="Поиск по указателю" placeholder="Имя, номер или умение"><button id="close" aria-label="Закрыть указатель"><svg><use href="#cross"/></svg></button></div>
+<select id="chapter" aria-label="Раздел"></select>
+<select id="where" aria-label="Место встречи"></select>
+<div id="found"><span aria-live="polite"></span><button id="clear">Сбросить</button></div>
+</div>
+<div id="list"></div>
+</aside>
+<section id="studio" aria-label="Модель">
+<div id="caption"><button id="prev" title="Предыдущий лист (Page Up)" aria-label="Предыдущий"><svg><use href="#back"/></svg></button>
+<div><i id="folio"></i><h2 id="name"></h2></div>
+<button id="forward" title="Следующий лист (Page Down)" aria-label="Следующий"><svg><use href="#next"/></svg></button></div>
+<div id="stage"><div id="shadow"></div><canvas id="model" title="Потяните для поворота и наклона. При увеличении перемещайте фигуру или удерживайте Shift для поворота." tabindex="0"></canvas><p id="message" role="status"></p></div>
+<div id="controls">
+<div class="controls">
+<button id="left" title="Повернуть влево (←)" aria-label="Повернуть влево"><svg><use href="#turn"/></svg></button>
+<output id="angle"></output>
+<button id="right" title="Повернуть вправо (→)" aria-label="Повернуть вправо"><svg><use href="#turn"/></svg></button>
+<button id="minus" aria-label="Отдалить">−</button><output id="zoom">1×</output><button id="plus" aria-label="Приблизить">+</button>
+<button id="reset">Сбросить</button></div>
+<div class="pose"><select id="pose" aria-label="Поза"><option value="idle">Стойка</option><option value="walk">Шаг</option><option value="attack">Атака</option><option value="hit">Ранение</option><option value="death">Падение</option></select>
+<button id="play" aria-label="Воспроизвести позу" title="Воспроизвести позу">▶</button>
+<label><input id="phase" type="range" min="0" max="100" aria-label="Кадр позы"></label>
+<button id="note"><svg><use href="#feather"/></svg>Заметка</button></div>
+</div></section>
+<article id="sheet"></article>
+<section id="spread" hidden></section>
+</main>
+<dialog id="modal"><button id="dismiss" aria-label="Закрыть"><svg><use href="#cross"/></svg></button><div id="content"></div></dialog>
+</body></html>

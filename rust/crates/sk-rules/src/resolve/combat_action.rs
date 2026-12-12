@@ -1250,7 +1250,9 @@ fn stand_up(r: &mut Resolve<'_>, a: &Act, conditions: &sk_core::indexmap::IndexS
 
 /// Высвободиться (16172–16184).
 fn break_free(r: &mut Resolve<'_>, a: &Act) -> Flow {
-    let restrained = conditions_of(&a.state, &a.actor_id).iter().find(|condition| condition_name(condition) == "restrained").cloned();
+    let conditions = conditions_of(&a.state, &a.actor_id);
+    let restrained = conditions.iter().find(|condition| condition_name(condition) == "restrained")
+        .or_else(|| conditions.iter().find(|condition| crate::combat::monster_grapple::is_grip(condition))).cloned();
     let Some(restrained) = restrained else {
         return Err(rule("Высвобождаться можно только из удерживающего эффекта", "ACTOR_NOT_RESTRAINED"));
     };
@@ -1271,17 +1273,23 @@ fn break_free(r: &mut Resolve<'_>, a: &Act) -> Flow {
     }
     let dc_source = coalesce(&[restrained.get("escape_dc"), restrained.get("save_dc")]).or_else(|| at(effect.as_ref(), "save_dc"));
     let difficulty = js::safe_int(dc_source, 10).max(1);
+    let grip = crate::combat::monster_grapple::is_grip(&restrained);
+    let (ability, modifier) = if grip { crate::checks::saves::contest_defense_check(&a.state, a.actor()) } else { ("str", ability_of(a.actor(), "str")) };
+    let skill = if ability == "dex" { "acrobatics" } else { "athletics" };
     let check_options = options(vec![
-        ("modifier", Value::from(ability_of(a.actor(), "str"))),
+        ("modifier", Value::from(modifier)),
         ("difficulty", Value::from(difficulty)),
-        ("purpose", Value::String("break_free:strength".into())),
+        ("purpose", Value::String(if grip { format!("break_free:{skill}") } else { "break_free:strength".into() })),
         ("actorId", undef(a.command.get("actor_id"))),
         ("visibility", a.raw_visibility()),
     ]);
-    let check = a.check(r, "str", check_options, D20Method::RollCheck)?;
+    let check = a.check(r, ability, check_options, D20Method::RollCheck)?;
     r.rolls.push(check.clone());
     let mut payload = Map::new();
-    payload.insert("ability".into(), Value::String("str".into()));
+    payload.insert("ability".into(), Value::String(ability.into()));
+    if grip {
+        payload.insert("skill".into(), Value::String(skill.into()));
+    }
     for (key, value) in spread_value(Some(&check)) {
         payload.insert(key, value);
     }
@@ -1297,12 +1305,16 @@ fn break_free(r: &mut Resolve<'_>, a: &Act) -> Flow {
             let payload = json!({ "reason": "break-free", "effect_id": effect_id.cloned().unwrap_or(Value::Null) });
             r.events.push(event_from(&command_with_rules(&a.as_actor(&source), &[rule_ids::CONCENTRATION]), "ConcentrationEnded", Some(payload), Some(&json!([source]))));
         } else {
-            let mut fields = vec![("condition", Some(Value::String("restrained".into())))];
+            let mut fields = vec![("condition", Some(Value::String(condition_name(&restrained))))];
             fields.extend(effect_id_fields(&restrained));
             r.events.push(event_from(&a.rules(&[rule_ids::CONDITIONS]), "ConditionRemoved", Some(object(fields)), Some(&a.actor_targets())));
         }
     }
-    r.events.push(a.action_event(vec![("success", check.get("success").cloned().unwrap_or(Value::String(js::UNDEFINED.into()))), ("difficulty", Value::from(difficulty))]).strip_marker());
+    let mut details = vec![("success", check.get("success").cloned().unwrap_or(Value::String(js::UNDEFINED.into())))];
+    if !grip {
+        details.push(("difficulty", Value::from(difficulty)));
+    }
+    r.events.push(a.action_event(details).strip_marker());
     Ok(())
 }
 

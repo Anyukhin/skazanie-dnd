@@ -14,6 +14,9 @@ const capture = buildFigureCaptureManifest(roster)
 
 test('опись покрывает все виды Асстохана и стат-блоки 2014 без дублей', () => {
   assert.equal(roster.astohan.length, 53)
+  const themes = new Set(roster.authoredEncounters.map(row => row.theme))
+  const candidates = roster.compendium.filter(row => row.encounterThemes.some(theme => themes.has(theme)))
+  assert.deepEqual(new Set(roster.astohan.map(row => row.slug)), new Set(candidates.map(row => row.slug)))
   assert.equal(roster.compendium.length, 84)
   assert.equal(new Set(roster.astohan.map((row) => row.slug)).size, roster.astohan.length)
   assert.equal(new Set(roster.compendium.map((row) => row.slug)).size, roster.compendium.length)

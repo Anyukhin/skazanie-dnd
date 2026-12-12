@@ -1,0 +1,167 @@
+/* Разговор с хранителем должен помещаться между навигацией и нижней
+   панелью. На коротком экране прокручиваются реплики и досье. */
+.npc-dialog-backdrop:has(.bestiary-open) { grid-template-rows: minmax(0, 1fr); }
+.npc-dialog:has(.bestiary-open) {
+  max-height: 100%;
+  grid-template-rows: auto auto minmax(60px, 1fr) auto;
+  overflow-y: auto;
+}
+.npc-dialog:has(.bestiary-open) > footer form { padding-right: 0; }
+.npc-dialog:has(.bestiary-open) .npc-dialogue-options ol { max-height: 26dvh; }
+.npc-dialog:not(.merchant-talk) > header:has(.npc-library) { grid-template-columns: 56px minmax(0,1fr) auto auto; }
+.npc-library { display: flex; }
+
+.bestiary {
+  box-sizing: border-box;
+  width: min(940px, calc(100vw - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 40px);
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: var(--text);
+  background: var(--raise);
+  border: 1px solid var(--acc-line);
+  border-radius: 10px;
+  box-shadow: 0 24px 84px #000b;
+  font: 17px/1.45 var(--f-serif);
+  overflow-wrap: anywhere;
+  color-scheme: dark;
+}
+.bestiary::backdrop { background: rgb(8 6 4 / .76); backdrop-filter: blur(5px); }
+.bestiary :is(h2,h3,h4,p) { margin: 0; }
+.bestiary :focus-visible { outline: 2px solid var(--acc2); outline-offset: -2px; }
+.bestiary-title {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  background: var(--bg);
+  color: var(--acc2);
+  padding: 15px 24px;
+  border-bottom: 1px solid var(--acc-line);
+}
+.bestiary-title > svg { flex: none; }
+.bestiary-title h2 { font: 700 26px/1.1 var(--f-display); }
+.bestiary-title span { font: 16px var(--f-ui); color: var(--text2); }
+.bestiary-title button {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  flex: none;
+  margin-left: auto;
+  color: var(--text);
+  border: 1px solid var(--line2);
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+.bestiary-title button:hover { color: var(--acc2); border-color: currentColor; }
+.bestiary-offer {
+  display: grid;
+  grid-template-columns: 76px minmax(0,1fr) auto;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 24px;
+  border-bottom: 1px solid var(--line2);
+  color: var(--text2);
+}
+.bestiary-offer img { width: 100%; border-radius: 5px; }
+.bestiary-offer strong { font-size: 19px; color: var(--text); }
+.bestiary-offer p+p { color: var(--acc2); margin-top: 6px; }
+.bestiary-confirm, .bestiary-access { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.bestiary-access:not(:empty), .bestiary-message { padding: 12px 24px; }
+.bestiary-message { color: var(--acc2); background: var(--well); }
+.bestiary-spread {
+  display: grid;
+  grid-template-columns: minmax(210px, 30%) minmax(0, 1fr);
+  height: clamp(350px, 61dvh, 590px);
+}
+.bestiary-spread nav {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: 12px;
+  padding: 18px 12px;
+  background: var(--well);
+  border-right: 1px solid var(--acc-line);
+}
+.bestiary-spread nav label { display: flex; align-items: center; gap: 9px; color: var(--acc2); padding: 0 11px; }
+.bestiary-spread :is(nav label,select,textarea) {
+  border-radius: 5px;
+  border: 1px solid var(--line2);
+  background: var(--bg);
+}
+.bestiary-spread :is(input, select, textarea) {
+  width: 100%;
+  min-width: 0;
+  padding: 10px;
+  color: var(--text);
+  font: 16px/1.35 var(--f-serif);
+}
+.bestiary-spread input { padding-inline: 0; border: 0; background: transparent; }
+.bestiary-spread select { display: none; }
+.bestiary-index { overflow: auto; scrollbar-color: var(--spent) transparent; }
+.bestiary-index button {
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 12px;
+  border: 0;
+  border-left: 3px solid transparent;
+  text-align: left;
+  font: 17px/1.25 var(--f-serif);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+.bestiary-index button:hover { background: var(--raise); }
+.bestiary-index button[aria-current] { border-color: var(--acc); color: var(--acc2); background: var(--acc-soft); }
+.bestiary-page { overflow: auto; padding: 26px 32px; }
+@media (min-width: 701px) {
+  .bestiary-spread:has(.bestiary-note) { height: min(660px, calc(100dvh - 185px)); }
+  .bestiary-page:has(.bestiary-note) .bestiary-creature img { width: min(38%, 21dvh); }
+}
+.bestiary-creature { display: flow-root; }
+.bestiary-creature img {
+  float: right;
+  width: min(44%, 230px);
+  margin: 0 0 12px 22px;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border: 1px solid var(--acc-line);
+  border-radius: 48% 48% 4px 4px;
+  box-shadow: 0 0 0 4px var(--raise), 0 0 0 5px var(--line2);
+}
+.bestiary-page h3 { font: 700 35px/1.08 var(--f-display); margin-bottom: 22px; }
+.bestiary-page h4, .bestiary-note label { display: block; color: var(--acc2); margin-bottom: 6px; font-size: 19px; font-weight: 600; }
+.bestiary-page p+p { margin-top: 5px; }
+.bestiary-page section+section { margin-top: 18px; border-top: 1px solid var(--line2); padding-top: 14px; }
+.bestiary-aside { padding-top: 12px; font-style: italic; color: var(--text2); }
+.bestiary-note textarea { display: block; resize: vertical; }
+.bestiary-note div { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; gap: 10px; }
+.bestiary-note small { color: var(--text2); font: 15px var(--f-ui); }
+.bestiary-empty { display: grid; justify-items: start; align-content: start; padding: 30px; gap: 16px; }
+@media (max-width: 700px) {
+  .npc-dialog:has(.bestiary-open) .npc-dialog-status { grid-template-columns: 1fr 1fr; }
+  .npc-dialog:not(.merchant-talk) > header:has(.npc-library) { grid-template-columns: 42px minmax(0,1fr) auto; padding: 10px 12px; }
+  .npc-dialog:has(.npc-library) .npc-dialog-portrait { width: 42px; height: 42px; }
+  .npc-library { grid-area: 2 / 1 / 3 / -1; }
+  .npc-library button { width: 100%; }
+  .npc-dialog:has(.bestiary-open) .npc-dialogue-options ol { max-height: 19dvh; }
+  .bestiary { width: calc(100vw - 16px); max-height: calc(100dvh - 16px); font-size: 16px; }
+  .bestiary-title { padding: 12px 14px; gap: 8px; }
+  .bestiary-title h2 { font-size: 22px; }
+  .bestiary-title > svg { display: none; }
+  .bestiary-offer { grid-template-columns: 52px minmax(0,1fr); gap: 10px; padding: 12px 14px; }
+  .bestiary-confirm { grid-column: 1 / -1; justify-content: flex-end; }
+  .bestiary-spread { display: block; height: auto; }
+  .bestiary-spread nav { padding: 12px 14px; border-right: 0; gap: 8px; }
+  .bestiary-spread select { display: block; }
+  .bestiary-index { display: none; }
+  .bestiary-page, .bestiary-message, .bestiary-empty { padding: 16px; }
+  .bestiary-page h3 { font-size: 27px; margin-bottom: 12px; }
+  .bestiary-creature img { width: 37%; margin: 6px 5px 12px 16px; }
+}
