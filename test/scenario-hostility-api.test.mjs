@@ -143,3 +143,33 @@ test('Сбой после записи единственного голоса �
     assert.equal(count(result, type), 1, type)
   }
 })
+
+for (const route of ['commands', 'narrate']) {
+  test(`/${route} отличает смену намерения от повтора после сбоя при открытии голосования`, { timeout: runnerTimeout(120_000) }, async t => {
+    const code = `CRASH-${route.toUpperCase()}`
+    const key = 'crash-before-trace'
+    const { server, first, journal } = await openCourt(t, code, [hero], {
+      commit: [{ idempotency_key: key, mode: 'exit-after' }],
+    })
+    const command = input => sendCommand(first, code, key, input)
+    const say = action => first.post('/api/narrate', { campaignId: code, actor_id: hero.id, idempotency_key: key, request_kind: 'action', action })
+    const words = 'Хочу убить короля Ареса'
+    await assert.rejects(route === 'commands' ? command(attack) : say(words))
+    assert.equal(await server.waitForExit(), 71)
+    await server.start({ faults: null })
+    for (const changed of [
+      await command({ command_type: 'ExecuteCaptive', actor_id: hero.id, captive_id: 'changed-id' }),
+      await say('Поговорить с Иварой'),
+    ]) {
+      assert.equal(changed.status, 409)
+      assert.equal(changed.body.code, 'IDEMPOTENCY_CONFLICT')
+    }
+    const replay = route === 'commands' ? await command({ commandType: 'AttackNpc', actorId: hero.id, npcId: king }) : await say(words)
+    assert.equal(expectStatus(replay).idempotent_replay, true)
+    const result = await journal()
+    assert.equal(count(result, 'PartyDecisionOpened'), 1)
+    assert.ok(result.events.find(event => event.event_type === 'PartyDecisionOpened').narration_request_fingerprint)
+    assert.equal(count(result, 'CombatStarted'), 0)
+    assert.equal(result.state.agentInteraction.status, 'open')
+  })
+}

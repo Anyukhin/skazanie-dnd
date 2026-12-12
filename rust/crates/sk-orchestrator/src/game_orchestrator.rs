@@ -1597,6 +1597,10 @@ pub fn authored_dialogue_request_fingerprint(events: &[Value]) -> Option<&str> {
     events.iter().find_map(|event| event.get("narration_request_fingerprint").and_then(Value::as_str))
 }
 
+fn hostility_opened(event: &Value) -> bool {
+    event["event_type"] == "PartyDecisionOpened" && event["payload"]["interaction"]["scenarioHostility"]["schemaVersion"] == 1
+}
+
 pub fn authored_narration_replay_matches(events: &[Value], campaign_id: &str, player_id: &str, message: &str, npc_id: &str, body: &Value) -> bool {
     let Some(stored) = authored_dialogue_request_fingerprint(events) else { return false };
     let field = |camel, snake, limit| text::head(text::trim(&js::s(nullish(body.get(camel), body.get(snake)))), limit);
@@ -1614,12 +1618,18 @@ pub fn authored_narration_replay_matches(events: &[Value], campaign_id: &str, pl
 /// `assertNarrationRequestIdempotency(duplicate, trace, request)`.
 fn assert_narration_request_idempotency(duplicate: Option<&Value>, trace: Option<&Value>, request: &RequestFingerprint, idempotency_key: &str) -> OrchestratorResult<()> {
     let Some(duplicate) = duplicate.filter(|value| js::truthy(Some(value))) else { return Ok(()) };
-    let dialogue_event = list(duplicate.get("events")).iter().find(|event| is_str(event.get("event_type"), DIALOGUE_EVENT));
-    if let Some(fingerprint) = authored_dialogue_request_fingerprint(list(duplicate.get("events"))) {
+    let events = list(duplicate.get("events"));
+    let dialogue_event = events.iter().find(|event| is_str(event.get("event_type"), DIALOGUE_EVENT));
+    if let Some(fingerprint) = authored_dialogue_request_fingerprint(events) {
         if fingerprint != narration_request_fingerprint(request) {
             return Err(idempotency_conflict(&request.campaign_id, idempotency_key));
         }
         return Ok(());
+    }
+    // У старой карточки без отпечатка ActionDeclared отличает свободную
+    // заявку от кнопки даже при потере трассы после коммита.
+    if request.operation != MESSAGE_REQUEST_OPERATION && events.iter().any(hostility_opened) && events.iter().any(|event| event["event_type"] == "ActionDeclared") {
+        return Err(idempotency_conflict(&request.campaign_id, idempotency_key));
     }
     let fields = RequestFingerprint { operation: String::new(), ..request.clone() };
     let request_fingerprint = narration_request_fingerprint(&fields);
@@ -4660,10 +4670,11 @@ impl GameOrchestrator {
             request_fingerprint,
         } = context;
         let pre_resolve_span = sk_store::perf::span("orch.planned.pre_resolve");
-        let replayed_dialogue = list(get(duplicate.as_ref(), "events")).iter().find_map(|event| {
+        let replayed_events = list(get(duplicate.as_ref(), "events"));
+        let replayed_dialogue = replayed_events.iter().find_map(|event| {
             if is_str(event.get("event_type"), DIALOGUE_EVENT) { event.get("payload") } else { event.get("authored_dialogue_option") }
         });
-        if !input.has_commands() && replayed_dialogue.is_none() && authored_dialogue_request_fingerprint(list(get(duplicate.as_ref(), "events"))).is_some() {
+        if !input.has_commands() && replayed_dialogue.is_none() && authored_dialogue_request_fingerprint(replayed_events).is_some() && !replayed_events.iter().any(hostility_opened) {
             input = input.with(vec![("commands", json!([{ "command_type": "NegotiateScenarioTreaty", "actor_id": player_id }]))]);
         }
         let dialogue_npc_id = if explicit_npc_id.is_empty() {
@@ -5611,6 +5622,10 @@ impl GameOrchestrator {
                             if let Some(event) = events.iter_mut().find(|event| matches!(event.get("event_type").and_then(Value::as_str), Some("PartyDecisionOpened" | "ScenarioTreatyConcluded" | "ScenarioTreatyRefused"))) {
                                 set(event, "narration_request_fingerprint", str_value(request_fingerprint.clone()));
                             }
+                        } else if let Some(event) = events.iter_mut().find(|event| hostility_opened(event)) {
+                            // Журнал и отпечаток фиксируются одной транзакцией,
+                            // даже если процесс остановится до записи трассы.
+                            set(event, "narration_request_fingerprint", str_value(request_fingerprint.clone()));
                         }
                     }
                     let events = list(engine.get("events")).to_vec();
