@@ -465,6 +465,16 @@ async fn create_body(ctx: &mut RouteCtx, creator: &Value) -> Result<axum::respon
     };
     let initial = if generated_state.is_none() { locked_import(&body, initial)? } else { initial };
     let mut state = sk_rules::normalize::normalize_campaign_state(&initial).map_err(Failure::from)?;
+    // Метка попадает только в начальное состояние нового авторского мира
+    // с серверными местами. Чтение комнаты, загрузка старого журнала и
+    // импорт готовой партии никогда не вычисляют её из названия сценария.
+    let template = nullish(boot("worldTemplateId"), boot("world_template_id")).and_then(Value::as_str).map(str::trim);
+    if generated_state.is_some() && uses_server_slots && template == Some("astohan-plains")
+        && state.pointer("/campaignConcept/world_template_id").and_then(Value::as_str) == Some("astohan-plains")
+        && sk_core::game::uses_2014(&state)
+    {
+        state["catalog_policy_id"] = Value::from(sk_ruleset::catalog_policy::PHB_2014_CORE);
+    }
     if let Some(map) = state.as_object_mut() {
         map.insert("sessionCode".into(), Value::from(code.clone()));
         map.insert("engine_mode".into(), Value::from("enforce"));

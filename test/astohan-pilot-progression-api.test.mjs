@@ -25,10 +25,12 @@ test('пилотные листы 7–12-го уровня, Ярость и Бе
   const { client: admin } = await setupAdmin(server)
   const { client: owner } = await registerUser(server)
   const { builds, target_level: startLevel } = astohanPilotBuildCatalog()
-  const catalog = expectStatus(await owner.get(`/api/rulesets/${RULESET}/character-creation`))
-  await createCampaign(owner, { code: PILOT, bootstrap: {
+  const { state: fresh } = await createCampaign(owner, { code: PILOT, bootstrap: {
     worldTemplateId: 'astohan-plains', campaignMode: 'adventure', rulesetId: RULESET, startLevel, slotCount: builds.length,
   } })
+  assert.equal(fresh.catalog_policy_id, 'phb-2014-core-v1')
+  const catalog = expectStatus(await owner.get(`/api/rulesets/${RULESET}/character-creation?catalog_policy_id=${fresh.catalog_policy_id}`))
+  const optionalFeatures = new Set(['instinctive-pounce', 'quickened-healing'])
   const view = async (client, code, actorId) => expectStatus(await client.get(`/api/rooms/${code}`)).state.players.find((entry) => entry.id === actorId)
   for (const [index, recipe] of builds.entries()) {
     const actorId = `hero-slot-${index + 1}`
@@ -43,7 +45,10 @@ test('пилотные листы 7–12-го уровня, Ярость и Бе
     assert.equal(hero.level, startLevel)
     assert.equal(hero.characterSetupRequired, false)
     const actions = new Map(hero.combatActions.map((action) => [action.id, action]))
-    for (const id of recipe.exposed_actions) assert.equal(actions.get(id)?.mechanicsSupport, 'verified', `${recipe.id}/${id}`)
+    for (const id of recipe.exposed_actions) {
+      if (optionalFeatures.has(id)) assert.ok(!actions.has(id), `Книга игрока не даёт ${id}`)
+      else assert.equal(actions.get(id)?.mechanicsSupport, 'verified', `${recipe.id}/${id}`)
+    }
     const early = await sendCommand(player, PILOT, `early-${actorId}`, { command_type: 'LevelUp', actor_id: actorId, expected_level: startLevel })
     assert.equal(early.body?.code, 'LEVEL_UP_PROGRESSION_REQUIRED')
   }
@@ -60,6 +65,10 @@ test('пилотные листы 7–12-го уровня, Ярость и Бе
     const actorId = `hero-slot-${index + 1}`
     const { client: player } = await addPlayer(server, admin, ADVANCE, { heroIds: [actorId] })
     const before = await view(player, ADVANCE, actorId)
+    // У той же партии в прежней кампании без политики сохраняются
+    // все прежние карточки рецепта, включая дополнительные возможности.
+    const actions = new Map(before.combatActions.map((action) => [action.id, action]))
+    for (const id of recipe.exposed_actions) assert.equal(actions.get(id)?.mechanicsSupport, 'verified', `${recipe.id}/${id}`)
     const ability = { fighter: 'con', monk: 'dex' }[recipe.class] ?? 'str'
     const features = [...recipe.features]
     for (let level = startLevel; level < 12; level += 1) {
