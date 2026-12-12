@@ -76,6 +76,23 @@ export function latestRoomVersion(current, candidate) {
   return Number.isSafeInteger(version) && version >= 0 ? Math.max(current, version) : current
 }
 
+/** Выдачу боевых карточек определяет сама комната ещё до загрузки справочника. */
+export function usesServerCatalog(state) {
+  return state.ruleset_id === 'dnd_5e_2014' && state.catalog_policy_id != null
+}
+
+// В другую комнату или редакцию переводит полный снимок при переключении.
+// Повтор уже принятой команды может прийти позже нового снимка с сервера.
+function staleCatalogResponse(current, incoming, resultVersion) {
+  if (!usesServerCatalog(current) && !usesServerCatalog(incoming)) return false
+  const version = incoming.state_version ?? resultVersion
+  return (incoming.sessionCode != null && incoming.sessionCode !== current.sessionCode)
+    || (incoming.ruleset_id != null && incoming.ruleset_id !== current.ruleset_id)
+    || (incoming.ruleset_version != null && current.ruleset_version != null && incoming.ruleset_version !== current.ruleset_version)
+    || (Object.hasOwn(incoming, 'catalog_policy_id') && incoming.catalog_policy_id !== current.catalog_policy_id)
+    || (Number.isSafeInteger(version) && version < current.state_version)
+}
+
 /** Идёт ли бой с очередью инициативы. Бой без очереди — ещё не бой. */
 export function combatTurnActive(state) {
   const combat = state.mechanics?.combat
@@ -128,6 +145,7 @@ function activePlayerIdForRemote(current, next) {
  * локальной копии; реплика повествования добавляется один раз.
  */
 export function mergeTacticalCommandState(current, authoritative, result, requestId) {
+  if (staleCatalogResponse(current, authoritative, result.state_version)) return current
   const currentPlayers = new Map(current.players.map((player) => [player.id, player]))
   const players = (authoritative.players?.length ? authoritative.players : current.players).map((player) => {
     const fallback = currentPlayers.get(player.id)
@@ -181,7 +199,9 @@ export function mergeTacticalCommandState(current, authoritative, result, reques
  */
 export function mergeAuthoritativeState(current, result) {
   const authoritative = result?.authoritative_state
-  if (!authoritative) return current
+  if (!authoritative || staleCatalogResponse(current, authoritative, result.state_version)) return current
+  const strict = usesServerCatalog(current)
+  const room = strict ? { ...current, ...authoritative } : authoritative
   const eventTypes = new Set((result.mechanics ?? []).map((event) => event.event_type))
   const byId = new Map(authoritative.players.map((player) => [player.id, player]))
   const players = current.players.map((player) => {
@@ -190,6 +210,10 @@ export function mergeAuthoritativeState(current, result) {
     return {
       ...player,
       hp: server.hp,
+      // Пропуск поля в частичном ответе сохраняет прежний выбор. Пустой
+      // массив означает, что сервер отозвал все карточки этого вида.
+      ...(strict && Object.hasOwn(server, 'combatActions') ? { combatActions: server.combatActions } : {}),
+      ...(strict && Object.hasOwn(server, 'combatSpells') ? { combatSpells: server.combatSpells } : {}),
       ...(eventTypes.has('ItemGranted') ? { inventory: server.inventory } : {}),
       ...(eventTypes.has('ActorMoved') || eventTypes.has('SceneAdvanced') || eventTypes.has('MapLevelChanged') ? { x: server.x, y: server.y } : {}),
     }
@@ -201,7 +225,7 @@ export function mergeAuthoritativeState(current, result) {
     players,
     enemies: authoritative.enemies ?? current.enemies,
     merchants: authoritative.merchants ?? current.merchants,
-    mechanics: authoritative.mechanics,
+    mechanics: room.mechanics,
     turn_clock: authoritative.turn_clock ?? null,
     turn_phase_actor_ids: authoritative.turn_phase_actor_ids,
     messages: authoritative.messages ?? current.messages,
@@ -211,12 +235,12 @@ export function mergeAuthoritativeState(current, result) {
     social: authoritative.social,
     scene_dialogues: authoritative.scene_dialogues,
     engine_mode: authoritative.engine_mode ?? result.engine_mode ?? current.engine_mode,
-    state_version: authoritative.state_version ?? result.state_version,
-    ruleset_id: authoritative.ruleset_id,
-    ruleset_version: authoritative.ruleset_version,
-    enabled_rule_packs: authoritative.enabled_rule_packs,
-    enabled_house_rules: authoritative.enabled_house_rules,
-    ruleset_locked_at: authoritative.ruleset_locked_at,
+    state_version: authoritative.state_version ?? result.state_version ?? (strict ? current.state_version : undefined),
+    ruleset_id: room.ruleset_id,
+    ruleset_version: room.ruleset_version,
+    enabled_rule_packs: room.enabled_rule_packs,
+    enabled_house_rules: room.enabled_house_rules,
+    ruleset_locked_at: room.ruleset_locked_at,
     ...(sceneChanged ? {
       scene: authoritative.scene,
       adventure: authoritative.adventure,

@@ -18,6 +18,7 @@ export function parseNarrationPreview(value: string): NarrationPreview | null
 
 export function pendingActionForSnapshot(current: GameState, incoming: GameState): GameState['pendingAction'] | null
 export function latestRoomVersion(current: number, candidate: unknown): number
+export function usesServerCatalog(state: Pick<GameState, 'ruleset_id' | 'catalog_policy_id'>): boolean
 
 export function combatTurnActive(state: Pick<GameState, 'mechanics'>): boolean
 export function activeInitiativeIndex(combat: Pick<CombatMechanics, 'active_index'> | null | undefined): number

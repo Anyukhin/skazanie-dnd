@@ -1,13 +1,11 @@
 import { fallbackCombatActions, fallbackCombatResources, spellSubclassLabels } from './combat-actions'
 import { allCatalogCombatSpells, fallbackCombatSpells, fallbackSpellResources, type CatalogCombatSpell } from './combat-spells'
+import { usesServerCatalog } from './game-session-state.mjs'
 import type { CatalogPolicy, GameState, Player } from './types'
 
-type CatalogRoom = Pick<GameState, 'ruleset_id' | 'catalog_policy_id'>
+export { usesServerCatalog }
 
-/** До загрузки справочника доступность уже определена самой комнатой. */
-export function usesServerCatalog(state: CatalogRoom) {
-  return state.ruleset_id === 'dnd_5e_2014' && state.catalog_policy_id != null
-}
+type CatalogRoom = Pick<GameState, 'ruleset_id' | 'catalog_policy_id'>
 
 export function heroCombatCardsFor(state: CatalogRoom, hero?: Player) {
   const projectedSpells = hero?.combatSpells ?? []

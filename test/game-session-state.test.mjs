@@ -227,6 +227,47 @@ test('ответ свободной реплики обновляет прошл
   assert.equal(next.scene, current.scene)
 })
 
+test('боевые карточки комнаты PHB обновляются пустыми списками и переживают частичную дельту', () => {
+  const profile = { ruleset_id: 'dnd_5e_2014', catalog_policy_id: 'phb-2014-core-v1' }
+  const held = { combatActions: [{ id: 'hide' }], combatSpells: [{ id: 'aid', prepared: true }] }
+  const start = gameState({ ...profile, players: [hero('hero', held)] })
+  const incoming = gameState({ ...profile, state_version: 2, players: [hero('hero', { combatActions: [], combatSpells: [] })] })
+  for (const merge of [
+    (current, next) => mergeTacticalCommandState(current, next, {}, 'шаг'),
+    (current, next) => mergeAuthoritativeState(current, { authoritative_state: next }),
+  ]) {
+    const partial = merge(start, { players: [{ id: 'hero', hp: 8 }] })
+    assert.deepEqual(partial.players[0].combatActions, held.combatActions)
+    assert.deepEqual(partial.players[0].combatSpells, held.combatSpells)
+    assert.equal(partial.catalog_policy_id, profile.catalog_policy_id)
+    assert.equal(partial.ruleset_id, profile.ruleset_id)
+    const next = merge(partial, incoming)
+    assert.deepEqual(next.players[0].combatActions, [])
+    assert.deepEqual(next.players[0].combatSpells, [])
+    assert.equal(next.state_version, 2)
+  }
+})
+
+test('запоздавшая команда или ручной повтор не возвращают прежние права на карточки PHB', () => {
+  const profile = { ruleset_id: 'dnd_5e_2014', ruleset_version: '2014.1.0', catalog_policy_id: 'phb-2014-core-v1' }
+  const current = gameState({ ...profile, state_version: 7, players: [hero('hero', { combatActions: [], combatSpells: [] })] })
+  const changed = gameState({ ...profile, state_version: 8, players: [hero('hero', { combatSpells: [{ id: 'aid' }] })] })
+  for (const other of [
+    { ...changed, sessionCode: 'B' },
+    { ...changed, ruleset_id: 'srd_5_2_1' },
+    { ...changed, ruleset_version: '2014.0.9' },
+    { ...changed, catalog_policy_id: 'other' },
+    { ...changed, state_version: 6 },
+  ]) {
+    assert.equal(mergeTacticalCommandState(current, other, { idempotent_replay: true }, 'повтор'), current)
+    assert.equal(mergeAuthoritativeState(current, { authoritative_state: other }), current)
+  }
+  const retry = mergeTacticalCommandState(current, changed, { idempotent_replay: true }, 'повтор')
+  assert.equal(retry.players[0].combatSpells[0].id, 'aid')
+  assert.equal(retry.state_version, 8)
+  assert.equal(mergeTacticalCommandState(gameState({ ruleset_id: 'srd_5_2_1' }), changed, {}, 'другая редакция').catalog_policy_id, undefined)
+})
+
 test('mergeTacticalCommandState: игроки сервера поверх локального представления', () => {
   const current = gameState({
     players: [hero('hero', { abilities: { str: 10, dex: 14 }, currency: { gp: 1, sp: 5 }, portrait: 'local.png', portraitPosition: 'top' })],
