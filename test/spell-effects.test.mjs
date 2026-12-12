@@ -1268,6 +1268,29 @@ test('лечение поднимается мягкими потоками вв
   assert.ok(context.ops.some((operation) => operation.op === 'lineTo'))
 })
 
+test('2D Туманный шаг не пропадает между вихрями, не проводит след через туман и замирает на месте прибытия', () => {
+  const cue = { id: 'mist', kind: 'channel', actorId: 'mage', targetId: 'mage', from: { x: 1, y: 3 }, position: { x: 10, y: 3 },
+    channelType: 'teleport', spellId: 'misty-step', school: 'conjuration', durationMs: 1880 }
+  const frame = (progress, hidden = [], reducedMotion = false) => {
+    const context = recordingContext()
+    effects.drawSpellEffect(context, scene(13, 8, hidden), {
+      cue, actors: [actor('mage', 10, 3)], progress, detail: 'full', reducedMotion,
+    })
+    return context.ops.slice(context.ops.findIndex(op => op.op === 'clip') + 1)
+  }
+  const middle = trace => trace.some(op => op.op === 'lineTo' && op.x > 90 && op.x < 190)
+  assert.ok(middle(frame(.5)), 'на видимом пути направление показывают искры')
+  const obscured = frame(.5, [{ x: 5, y: 3 }])
+  assert.equal(middle(obscured), false)
+  assert.ok(obscured.some(op => op.op === 'arc' && op.x === 36))
+  assert.ok(obscured.some(op => op.op === 'arc' && op.x === 252))
+  assert.equal(frame(.49, [cue.position]).some(op => op.op === 'fill'), false)
+  assert.equal(frame(1).some(op => op.op === 'fill'), false)
+  const still = frame(.2, [], true)
+  assert.deepEqual(still, frame(.88, [], true))
+  assert.equal(still.some(op => op.op === 'arc' && op.x < 190), false)
+})
+
 test('teleport channel рисует departure и arrival portals без физического луча', () => {
   const cue = {
     id: 'teleport', kind: 'channel', actorId: 'mage', targetId: undefined, from: { x: 1, y: 1 }, position: { x: 4, y: 1 },

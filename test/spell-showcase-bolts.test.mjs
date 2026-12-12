@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createTacticalMap, serializeTacticalMap, setCell } from '../server/tactical-map.mjs'
+import { createTacticalMap, serializeTacticalMap, setCell, setEdge } from '../server/tactical-map.mjs'
 import { compileClientModules } from './kit/client-ts.mjs'
 
-const { modules: [showcase, board3d, mapClient, bolts] } = await compileClientModules([
+const { modules: [showcase, board3d, mapClient, bolts, mist] } = await compileClientModules([
   'src/spell-showcase-3d.ts', 'src/board3d-spell-effects.ts', 'src/tactical-map-client.ts', 'src/spell-showcase-bolts.ts',
+  'src/spell-mist.ts',
 ], { args: ['--resolveJsonModule'] })
 
 const actors = [{ id: 'mage', x: 1, y: 6 }, { id: 'ally', x: 2, y: 8 }, { id: 'foe', x: 6, y: 6 }, { id: 'weapon', x: 4, y: 5 }]
@@ -60,7 +61,8 @@ test('у заклинаний пачки свой образцовый эффе�
     const effect = board3d.createSpellEffect3D(cue(spellId), actors, board)
     assert.ok(effect, spellId)
     assert.equal(effect.group.userData.showcase, spellId)
-    assert.notEqual(effect.group.userData.astohanPrimary, true, `${spellId}: без слоя штампов`)
+    assert.equal(effect.group.userData.astohanPrimary === true, spellId === 'misty-step',
+      `${spellId}: объёмный вихрь заменяет второй портал на полу`)
     assert.ok(Array.isArray(effect.group.userData.lights), `${spellId}: контракт света`)
     effect.dispose()
   }
@@ -303,12 +305,12 @@ function centroid(layer, from = 0, to = layer.count) {
   return n ? [x / n, z / n, n] : null
 }
 
-test('«Туманный шаг»: фигура рассыпается туманом на месте ухода, нить тянется, туман собирается на месте прибытия', () => {
+test('«Туманный шаг»: вихрь закрывает уход, искры видны только в промежутке, туман раскрывается на месте прибытия', () => {
   const board = map()
   const effect = showcase.createShowcaseSpellEffect3D(cue('misty-step'), actors, board)
   assert.equal(effect.group.userData.departs, true)
   const mist = effect.group.children.filter((child) => child.isInstancedMesh)[0]
-  const puffs = 10
+  const puffs = mist.count / 2
   effect.update(.12)
   const leaving = centroid(mist, 0, puffs)
   assert.ok(leaving && Math.hypot(leaving[0] - 1.5, leaving[1] - 6.5) < 1, `туман ухода у точки ухода: ${leaving}`)
@@ -316,11 +318,31 @@ test('«Туманный шаг»: фигура рассыпается тума�
   effect.update(.62)
   const arriving = centroid(mist, puffs, puffs * 2)
   assert.ok(arriving && Math.hypot(arriving[0] - 4.5, arriving[1] - 8.5) < .8, `туман собирается у точки прибытия: ${arriving}`)
-  // Нить: клубы по пути между точками.
-  effect.update(.3)
-  const thread = centroid(mist, puffs * 2)
-  assert.ok(thread && thread[0] > 1.8 && thread[0] < 4.2, `нить между точками: ${thread}`)
+  // Ни модель, ни облако по всей траектории не перемещаются.
+  const sparks = effect.group.children.find(layer => layer.geometry?.type === 'OctahedronGeometry')
+  const inFlight = phase => {
+    effect.update(phase)
+    const a = sparks.instanceMatrix.array
+    let count = 0
+    for (let i = 0; i < sparks.count; i++) {
+      if (a[16 * i + 12] > 2.67 && a[16 * i + 12] < 3.33) count++
+    }
+    return count
+  }
+  assert.equal(inFlight(.38), 0)
+  assert.ok(inFlight(.5) > 0)
+  assert.equal(inFlight(.61), 0)
+  effect.update(.4)
+  assert.ok(centroid(mist, 0, puffs), 'вихрь ещё скрывает исчезновение фигуры')
+  const repeat = signature(effect)
+  effect.update(.9)
+  effect.update(.4)
+  assert.equal(signature(effect), repeat)
+  const textures = effect.group.children.map(mesh => mesh.material.map).filter(Boolean)
+  const disposed = new Set()
+  for (const texture of textures) texture.addEventListener('dispose', () => disposed.add(texture))
   effect.dispose()
+  assert.ok(textures.length && disposed.size === textures.length)
   // Скрытая точка ухода — прежний путь (эффекта нет); скрытая точка прибытия — тоже.
   assert.equal(showcase.createShowcaseSpellEffect3D(cue('misty-step'), actors, map((value) => setCell(value, 1, 6, { revealed: false }))), null)
   assert.equal(showcase.createShowcaseSpellEffect3D(cue('misty-step'), actors, map((value) => setCell(value, 4, 8, { revealed: false }))), null)
@@ -329,6 +351,32 @@ test('«Туманный шаг»: фигура рассыпается тума�
   assert.ok(arrival)
   assert.equal(arrival.group.userData.departs, false)
   arrival.dispose()
+})
+
+test('у переноса через скрытый угол или стену сохраняются вихри, но исчезает намёк на направление', () => {
+  const from = { x: 1, y: 6 }, to = { x: 6, y: 1 }
+  const boards = [
+    map(value => setCell(value, 3, 5, { revealed: false })),
+    map(value => setEdge(value, 2, 5, 3, 5, { kind: 'wall', blocksSight: true, blocksMove: true })),
+  ]
+  assert.equal(mist.mistTraceVisible(map(), from, to), true)
+  for (const board of boards) {
+    assert.equal(mist.mistTraceVisible(board, from, to), false)
+    assert.equal(mist.mistTraceVisible(board, to, from), false)
+    const effect = board3d.createSpellEffect3D(cue('misty-step', { position: to }), actors, board)
+    assert.ok(effect)
+    effect.update(.51)
+    assert.ok(visibleParts(effect) > 0)
+    for (const layer of effect.group.children) {
+      if (!layer.isInstancedMesh) continue
+      const a = layer.instanceMatrix.array
+      for (let i = 0; i < layer.count; i++) {
+        const x = a[16 * i + 12]
+        assert.ok(x < 3 || x > 5)
+      }
+    }
+    effect.dispose()
+  }
 })
 
 test('«Духовное оружие»: оружие из звеньев собирается из света и делает замах от заклинателя', () => {

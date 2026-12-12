@@ -561,19 +561,20 @@ function drawChannelForm(paint: Paint, cue: Kind<'channel'>, actors: readonly Sp
   const casterCenter = caster && visiblePoint(paint.scene, caster) ? centerOf(paint, caster, caster) : null
   if (family.form === 'teleport') {
     if (targetOutcomeIsMiss(cue, cue.targetId)) return
-    const to = cue.position && visiblePoint(paint.scene, cue.position) ? pointCenter(cue.position, cell, paint.scene) : null
-    const from = cue.from ? visiblePoint(paint.scene, cue.from) ? pointCenter(cue.from, cell, paint.scene) : null : casterCenter
+    const to = cue.position ? visiblePoint(paint.scene, cue.position) ? pointCenter(cue.position, cell, paint.scene) : null : casterCenter
+    if ((cue.from && !visiblePoint(paint.scene, cue.from)) || !to) return
+    const from = cue.from ? pointCenter(cue.from, cell, paint.scene) : null
     if (from) {
       drawMotif(paint, from, to ? t / .53 : t)
-      const fold = smoothstep(.1, .45, t)
+      const fold = smoothstep(.22, .42, t)
       ring(paint, from, cell * (.8 - .7 * fold), cell * .06, family.palette.body, (1 - smoothstep(.45, .55, t)) * .9)
-      glow(paint, from, cell * .4 * bell(t, .45, .06), family.palette.core, 1)
+      glow(paint, from, cell * .58 * bell(t, .4, .07), family.palette.core, .88)
     }
     if (to) {
-      drawMotif(paint, to, (t - .24) / .76)
-      const open = smoothstep(.45, .7, t)
+      drawMotif(paint, to, from ? (t - .47) / .53 : t)
+      const open = smoothstep(from ? .46 : .08, .68, t)
       ring(paint, to, cell * (.1 + .7 * open), cell * .06, family.palette.body, open * paint.fade)
-      glow(paint, to, cell * .45 * bell(t, .5, .08), family.palette.core, 1)
+      glow(paint, to, cell * .62 * bell(t, from ? .784 : .72, .08), family.palette.core, .93)
       burstOfMotes(paint, to, byDetail(detail, 10, 6, 3), (t - .48) / .5, cell * .6, 1, 3)
       glow(paint, to, cell * .4, family.palette.residue, .35 * open * paint.fade)
     }
@@ -758,7 +759,8 @@ export function drawFamilySpellLook2D(
   if (!family) return false
   const still = cue.motion === 'reduced' || (input.reducedMotion ?? systemPrefersReducedMotion())
   // Без движения показываем кадр удара: форма читается без анимации.
-  const t = still ? family.form === 'teleport' ? .64 : .5 : familyBeat(clamp01(Number(input.progress) || 0))
+  const progress = clamp01(Number(input.progress) || 0)
+  const t = family.form === 'teleport' ? (still ? .74 : progress) : (still ? .5 : familyBeat(progress))
   if (!still && (t <= 0 || t >= 1)) return true
   const paint: Paint = { context, scene, family, cell: scene.cellSize, t, detail, fade: still ? 1 : 1 - smoothstep(.84, 1, t) }
   context.save()

@@ -25,7 +25,7 @@ import {
 } from './spell-effects'
 import type { PersistentSpellEffect } from './spell-effects'
 import { spellActorsForAnimationFrame } from './astohan-spell-frame'
-import { spellEffectFrame } from './astohan-combat-motion'
+import { spellEffectFrame, teleportFigureFrame } from './astohan-combat-motion'
 import {
   BOARD_LID_SWING_MS,
   DOOR_SWING_MS,
@@ -1266,10 +1266,8 @@ function TacticalBoard2D({
         ])
         budget?.recordFrame(frameDurationMs)
         if (activeAnimation.kind === 'channel' && activeAnimation.channelType === 'teleport') {
-          const reduced = activeAnimation.motion === 'reduced'
-          const position = reduced || phase >= .6 ? activeAnimation.position : activeAnimation.from
-          if (position && (reduced || phase < .4 || phase >= .6) && revealedAt(scene.map, position.x, position.y)) {
-            const alpha = reduced ? 1 : phase < .4 ? 1 - phase / .4 : (phase - .6) / .4
+          const { position, alpha } = teleportFigureFrame(activeAnimation, phase)
+          if (position && revealedAt(scene.map, position.x, position.y)) {
             drawFrameActor(position, activeAnimation.actorId, alpha)
           }
         }

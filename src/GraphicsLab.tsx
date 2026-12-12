@@ -7,6 +7,7 @@ import { ASTOHAN_HERO_FIGURES } from './astohan-hero-figures'
 import { COMBAT_EFFECTS_ATTACK_ENTRIES, COMBAT_EFFECTS_SPELL_ENTRIES, buildPreviewEvents, previewActors } from './CombatEffectsLab'
 import { DEFAULT_BOARD_PALETTE, TILE_CELLS, drawBoardEffects, drawTerrainTile, visibleTiles, type BoardEffectRenderer, type BoardScene } from './board-render'
 import { combatAnimationCuesFromEvents, combatAnimationUsesReducedMotion } from './combat-animation'
+import { spellEffectFrame, teleportFigureFrame } from './astohan-combat-motion'
 import { createSpellEffectRenderer, isSpellAnimationCue, persistentSpellEffectsFromProjection, spellBurstCells } from './spell-effects'
 import { actorPresentationCenter, areaCellsForActor } from './tactical-ui'
 import TacticalBoard3D from './TacticalBoard3D'
@@ -238,6 +239,7 @@ function GraphicsLab2D({ actors, events, progress, revision, effectOff, viewOffs
     const tiles = visibleTiles(map, { x: 0, y: 0, width: WIDTH, height: HEIGHT })
     let currentCue = cues[0]
     let currentProgress = progress ?? 0
+    const teleport = cues.find(cue => cue.kind === 'channel' && cue.channelType === 'teleport')
 
     const placeBoard = (surface: CanvasRenderingContext2D) => {
       surface.setTransform(1, 0, 0, 1, 0, 0)
@@ -254,11 +256,24 @@ function GraphicsLab2D({ actors, events, progress, revision, effectOff, viewOffs
       context.setTransform(1, 0, 0, 1, 0, 0)
       context.clearRect(0, 0, canvas.width, canvas.height)
       context.drawImage(terrain, 0, 0)
+      const channel = currentCue?.kind === 'channel' && currentCue.channelType === 'teleport' ? currentCue : null
+      const effectTime = channel ? spellEffectFrame(channel, currentProgress) : currentProgress
       if (currentCue && !effectOff) {
         placeBoard(context)
         drawBoardEffects(context, lab2DScene, [createSpellEffectRenderer({
-          cue: currentCue, progress: currentProgress, actors, reducedMotion: combatAnimationUsesReducedMotion(currentCue),
+          cue: currentCue, progress: effectTime, actors, reducedMotion: combatAnimationUsesReducedMotion(currentCue),
         })])
+      }
+      if (teleport?.kind === 'channel') {
+        const actor = actors.find(a => a.id === teleport.actorId)
+        const { position, alpha } = teleportFigureFrame(teleport, channel ? effectTime : 1, combatAnimationUsesReducedMotion(teleport))
+        if (actor && position && alpha > 0) {
+          placeBoard(context)
+          context.save()
+          context.globalAlpha = alpha
+          drawLabActor(context, { ...actor, ...position })
+          context.restore()
+        }
       }
       canvas.dataset.labRenderer = '2d'
       canvas.dataset.labRevision = String(revision)
@@ -286,7 +301,7 @@ function GraphicsLab2D({ actors, events, progress, revision, effectOff, viewOffs
         floor.restore()
       }
       if (areaReference) drawBoardEffects(floor, lab2DScene, areaReference)
-      for (const actor of actors) drawLabActor(floor, actor)
+      for (const actor of actors) if (actor.id !== teleport?.actorId) drawLabActor(floor, actor)
       paint()
     }
     resize()

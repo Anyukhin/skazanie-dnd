@@ -24,6 +24,15 @@ export function spellEffectTime(cue: SpellAnimationCue, frame: number) {
   return easePhase(clampProgress(frame), 1 / (1 + .5 * fullTempo(cue)))
 }
 
+/** Видим только два положения переноса. Во время между ними есть след
+ * заклинания, но у фигуры нет промежуточного положения на клетках. */
+export function teleportFigureFrame(cue: Extract<SpellAnimationCue, { kind: 'channel' }>, phase: number, reduced = cue.motion === 'reduced') {
+  if (reduced) return { position: cue.position, alpha: 1 }
+  if (phase < .4) return { position: cue.from, alpha: clampProgress((.4 - phase) / .16) }
+  if (phase < .6) return { position: undefined, alpha: 0 }
+  return { position: cue.position, alpha: clampProgress((phase - .6) / .14) }
+}
+
 /** Моменты вылета и прибытия в цикле эффекта, общие для обеих досок и записи. */
 export function spellProjectileTiming(spellId: string, index = 0, count = 1) {
   if (spellId === 'magic-missile') {
