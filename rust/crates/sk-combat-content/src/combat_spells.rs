@@ -52,6 +52,8 @@ static OVERRIDE_PAYLOAD: LazyLock<Value> = LazyLock::new(|| jsv::embedded_json(i
 /// тихий `RULING_REQUIRED` в бою.
 static SPELLS: LazyLock<Vec<Value>> = LazyLock::new(|| load_spell_cards(&PAYLOAD, &OVERRIDE_PAYLOAD).unwrap_or_else(|error| panic!("Каталог заклинаний не загружается: {error}")));
 
+pub mod core_policy;
+
 /// Карточки каталога `payload` с правками `overrides` (`{ spells: { id: … } }`).
 /// Статус механики карточки и её варианта D&D 2014 разбирается строго.
 pub fn load_spell_cards(payload: &Value, overrides: &Value) -> Result<Vec<Value>, UnknownMechanicsSupport> {

@@ -23,6 +23,7 @@
 
 pub mod backgrounds;
 pub mod campaign_ruleset;
+pub mod catalog_policy;
 pub mod character_creation_catalog;
 pub mod character_creation_class_options;
 pub mod character_creation_feats;
