@@ -87,6 +87,19 @@ test('Бой блокирует маршрут из фразы и с карты 
   assert.equal((await room(first, code)).agentInteraction.destinationLocationId, DESTINATION)
 })
 
+test('Стража в текущем городе блокирует открытие маршрута до ответа отряда', { timeout: runnerTimeout(90_000) }, async (t) => {
+  const code = 'TRAVEL-GUARD'
+  const { server, first } = await setup(t, code)
+  await restartWith(server, code, 'stop', [{
+    event_type: 'GuardEncounterStarted', visibility: 'party',
+    payload: { encounter: { id: 'guard', region_id: 'stormberg', node_id: START, demand: 'Стойте!' } },
+  }])
+  const before = await readJournal(server, code)
+  assert.equal(before.state.law.encounter.node_id, START)
+  assert.equal(expectStatus(await say(first, code, 'Идём в Митглайд', 'blocked'), 400).code, 'GUARD_ENCOUNTER_BLOCKS_SCENE')
+  assert.equal((await readJournal(server, code)).state_version, before.state_version)
+})
+
 test('Бой во время голосования отменяет переход в коммите последнего голоса', { timeout: runnerTimeout(90_000) }, async (t) => {
   const code = 'TRAVEL-INTERRUPTED'
   const { server, first, second } = await setup(t, code, { fight: true })
