@@ -26,12 +26,22 @@ pub struct Context {
     pub offhand_attack: bool,
     /// Дополнительный луч уже оплаченного залпа существа. Из JSON не читается.
     pub monster_volley_continuation: bool,
+    /// Уже открытое сервером окно старой версии. Из JSON не читается.
+    pub(crate) legacy_pending_spell: Option<Box<Value>>,
     /// `context[LOADING_ACTION_TYPE_CONTEXT]`: каким ресурсом оплачен выстрел
     /// оружием с перезарядкой (`action`, `bonus_action`, `reaction`).
     pub loading_action_type: Option<Value>,
 }
 
 impl Context {
+    pub(crate) fn resumes_legacy_spell(&self, command: &Value) -> bool {
+        self.legacy_pending_spell.as_deref().is_some_and(|saved| {
+            ["command_type", "command_id", "actor_id", "spell_id", "spell_option", "target_id", "target_ids",
+             "to", "monster_spell_use", "spell_slot_resource", "slot_level", "casting_resource"]
+                .iter().all(|key| saved.get(*key) == command.get(*key))
+        })
+    }
+
     /// Контекст из JSON-объекта (не объект — пустой контекст, как `context = {}`).
     pub fn from_json(value: &Value) -> Self {
         Self { fields: value.as_object().cloned().unwrap_or_default(), ..Self::default() }

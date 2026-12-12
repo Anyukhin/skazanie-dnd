@@ -409,7 +409,10 @@ pub(super) fn buff(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
     for target in targets {
         let target_id = actor_id_of(&target);
         if uses_2014 && crate::spells::restoration::applies(&spell_id) {
-            r.events.extend(crate::spells::restoration::events(&state, &command, &target_id, &spell_id, &option_text)?);
+            // У старой цели без истощения снимать нечего. Оплата к этому моменту уже рассчитана.
+            if !r.context.resumes_legacy_spell(&command) {
+                r.events.extend(crate::spells::restoration::events(&state, &command, &target_id, &spell_id, &option_text)?);
+            }
             continue;
         }
         let slot_level = slot_level_of(&spell, &command);

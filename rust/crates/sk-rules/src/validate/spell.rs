@@ -269,7 +269,9 @@ pub fn check_cast_spell(v: &mut Validation<'_>) -> Step {
         check_creature_targets(v, &spell, from, maximum_range, resolved_slot_level, blind)?;
     }
     if uses_2014 {
-        crate::spells::ammunition::validate_choice(state, &v.command, actor, spell_id)?;
+        if spell_id != "conjure-volley" || !context.resumes_legacy_spell(&v.command) {
+            crate::spells::ammunition::validate_choice(state, &v.command, actor, spell_id)?;
+        }
         crate::resolve::spell::continued::validate_cast(state, &v.command, spell_id)?;
     }
     if uses_2014 && spell_id == "aid" {
@@ -283,7 +285,7 @@ pub fn check_cast_spell(v: &mut Validation<'_>) -> Step {
             return Err(rule("На одной из целей уже действует «Подмога». Замена прежнего эффекта пока недоступна", "AID_ALREADY_ACTIVE"));
         }
     }
-    if uses_2014 && crate::spells::restoration::applies(spell_id) {
+    if uses_2014 && crate::spells::restoration::applies(spell_id) && !context.resumes_legacy_spell(&v.command) {
         let target = unique_strings(v.command.get("target_ids")).into_iter().next().unwrap_or_else(|| js::s(Some(&target_for(&v.command))));
         crate::spells::restoration::selected(state, &target, spell_id, &js::s(v.command.get("spell_option")))?;
     }

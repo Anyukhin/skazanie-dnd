@@ -79,6 +79,56 @@ pub struct Resume {
     pub automatic_decline: Map<String, Value>,
 }
 
+/// До проверки истощения и типа снаряда сервер мог открыть эти окна.
+/// Берём только команду из сохранённого состояния, пока окно ещё открыто.
+fn legacy_pending_spell(r: &Resolve<'_>, window: Option<&Value>) -> Option<Box<Value>> {
+    let saved = sk_core::game::combat(&r.state).get("reaction_window")?;
+    if window != Some(saved) || saved.get("pending_execution").is_some()
+        || saved["actor_id"] != r.command["actor_id"] || !sk_core::game::uses_2014(&r.state)
+    {
+        return None;
+    }
+    let (pending, action) = match saved["trigger"].as_str()? {
+        "spell-cast" => {
+            let p = saved.get("pending_spell_command")?;
+            if p["spell_id"] != "greater-restoration" || p["spell_option"] != "exhaustion"
+                || saved["pending_spell"]["id"] != p["spell_id"] || p["monster_spell_use"]["spell_id"] != p["spell_id"]
+                || p["target_id"] != p["actor_id"] || !sk_core::game::is_enemy_actor(&r.state, p["actor_id"].as_str()?)
+                || crate::conditions::exhaustion_level_of(&r.state, p["actor_id"].as_str()?) != 0
+                || saved["id"] != format!("reaction:{}:counterspell", p["command_id"].as_str()?)
+            {
+                return None;
+            }
+            (p, "cast:counterspell")
+        }
+        "failed-saving-throw" => {
+            let p = saved.get("pending_command")?;
+            if p["spell_id"] != "conjure-volley" || p["spell_option"] != "bludgeoning"
+                || p["spell_slot_resource"].as_str()?.is_empty() || saved["target_id"] != saved["actor_id"]
+                || saved["id"] != format!("indomitable:{}", p["command_id"].as_str()?)
+                || saved["failed_roll_id"].as_str()?.is_empty()
+                || !saved["pending_dice_transcript"].as_array()?.iter().any(|entry| {
+                    let result = &entry["result"];
+                    result["roll_id"] == saved["failed_roll_id"] && result["actor_id"] == saved["actor_id"]
+                        && result["purpose"] == "spell_save:conjure-volley:dex"
+                })
+            {
+                return None;
+            }
+            (p, "indomitable")
+        }
+        _ => return None,
+    };
+    if pending["command_type"] != "CastSpell" || pending["server_authoritative"] != true
+        || pending["command_id"].as_str()?.is_empty() || pending["actor_id"] != saved["source_actor_id"]
+        || !saved["action_ids"].as_array()?.iter().any(|id| id == action)
+        || (r.command["action_id"] != action && r.command["action_id"] != "decline-reaction")
+    {
+        return None;
+    }
+    Some(Box::new(pending.clone()))
+}
+
 impl Resume {
     /// Подготовка ветки `UseCombatAction` (15367–15399).
     pub fn new(r: &Resolve<'_>) -> Self {
@@ -89,6 +139,7 @@ impl Resume {
         let pending_actor = at(pending, "actor_id");
         let execution = at(window_ref, "pending_execution").filter(|execution| at(Some(execution), "schema_version").and_then(Value::as_f64) == Some(1.0));
         let mut context = r.context.clone();
+        context.legacy_pending_spell = legacy_pending_spell(r, window_ref);
         context.set("isAdmin", Value::Bool(true));
         context.set("serverAuthoritativeCombat", Value::Bool(true));
         context.set("readiedRelease", Value::Bool(js::is_true(at(execution, "readied_release"))));

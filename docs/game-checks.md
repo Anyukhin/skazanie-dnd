@@ -25,6 +25,7 @@
 | Дополнительный урон паладина с 11-го уровня и варвара с 9-го проверяй на обычном попадании, критическом ударе и на расстоянии. Редакция 2024 сохраняет свои правила | `sk-rules` модуль `resolve::attack` | `combat-class-damage-2014` |
 | `MechanicsSupport` допускает к исполнению только `verified` и `partial`. Сохраняй причины отказа | `sk-rules/tests/executable.rs` | — |
 | Ярость 2014 истекает через минуту, в том числе при отдыхе между боями. Старый журнал воспроизводится без изменений | `sk-rules/tests/world_time.rs` | `astohan-pilot-progression-api` |
+| Старые окна реакции на «Высшее восстановление» и «Призыв залпа» завершаются один раз. Проверь отказ, повтор, чужой ответ и запрет новой заявки с теми же параметрами | `sk-tactics/tests/t2.rs`, `legacy_spell_reactions_finish_once_without_admitting_the_same_fresh_cast` | — |
 | Легендарное действие возможно после чужого хода. Цель и каждого участника в области проверяй на перекрытие стены с учётом размера фигур | `sk-turns/tests/semantics.rs`, `sk-turns/tests/n1.rs` | — |
 | Кости бросает сервер. Бросок применяется один раз к своей проверке. После сорванного коммита резерв освобождается | `sk-dice`, `sk-infra/tests/roll_registry.rs`, `sk-rules/tests/dice_pause.rs` | `roll-binding`, `roll-reservation-api` |
 | Оставшиеся вещи погибшего NPC переходят в контейнер в том же коммите. `LootContainer` переносит весь выбранный набор или ничего. Два игрока не получают один предмет дважды | `sk-director/tests/loot_containers.rs`, `sk-director/tests/loot_containers_rules.rs` | `loot-containers-api` |

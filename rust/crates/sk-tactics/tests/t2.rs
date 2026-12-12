@@ -370,3 +370,65 @@ fn engine_acceptance(f: &str, state: &Value, ok: &Value) -> Value {
     let mut uuid = sk_rules::context::sequence_uuids("t2");
     accepted(resolve_command(&command, state, &mut dice, &context, &mut uuid).map(|outcome| outcome.resolved().events.len()))
 }
+
+/// Эти окна создал прежний движок до проверки истощения и типа снаряда.
+#[test]
+fn legacy_spell_reactions_finish_once_without_admitting_the_same_fresh_cast() {
+    use sk_rules::replay::apply_game_event;
+    for (index, key, expected) in [
+        (2752, "pending_spell_command", "RESTORATION_EFFECT_NOT_FOUND"),
+        (3140, "pending_command", "SPELL_MATERIAL_COMPONENT_REQUIRED"),
+    ] {
+        let case = &FIXTURE.cases[index];
+        let state = args_of(case).remove(0);
+        let window = &state["mechanics"]["combat"]["reaction_window"];
+        let pending = &window[key];
+        let actor = &window["actor_id"];
+        let context = Context::from_json(&json!({"serverAuthoritativeCombat": true, "allowedActorIds": [actor]}));
+        let mut command = case["o"]["ok"]["command"].clone();
+        command["command_id"] = json!("legacy-answer");
+        let run = |cmd: &Value, s: &Value, ctx: &Context| {
+            resolve_command(cmd, s, &mut dice(), ctx, &mut sk_rules::context::sequence_uuids("t2"))
+        };
+        let mut before = state.clone();
+        before["mechanics"]["combat"]["reaction_window"] = Value::Null;
+        let forged = Context::from_json(&json!({
+            "serverAuthoritativeCombat": true, "allowedActorIds": [pending["actor_id"]],
+            "isNpcScheduler": index == 2752, "legacy_pending_spell": pending,
+        }));
+        let mut cast = pending.clone();
+        cast["legacy_pending_spell"] = pending.clone();
+        assert_eq!(accepted(run(&cast, &before, &forged).map(|_| 0))["err"][0], expected);
+        let mut invalid = state.clone();
+        invalid["mechanics"]["combat"]["reaction_window"]["id"] = json!("other-window");
+        assert!(run(&command, &invalid, &context).is_err());
+        let outsider = Context::from_json(&json!({"serverAuthoritativeCombat": true, "allowedActorIds": ["other"]}));
+        assert!(run(&command, &state, &outsider).is_err());
+        for decline in [false, true] {
+            if decline {
+                command["action_id"] = json!("decline-reaction");
+            }
+            let answer = run(&command, &state, &context).expect("ответ на старое окно");
+            let events = &answer.resolved().events;
+            let replay = |stream: &[Value]| stream.iter().try_fold(state.clone(), |s, e| apply_game_event(&s, e)).unwrap();
+            let after = replay(events);
+            assert!(after["mechanics"]["combat"]["reaction_window"].is_null());
+            assert!(run(&command, &after, &context).is_err());
+            let saved: Vec<Value> = serde_json::from_slice(&serde_json::to_vec(events).unwrap()).unwrap();
+            assert_eq!(replay(&saved), after);
+            if index == 3140 {
+                let resource = &pending["spell_slot_resource"];
+                assert_eq!(events.iter().filter(|e| e["event_type"] == "ResourceSpent"
+                    && e["actor_id"] == pending["actor_id"] && e["payload"]["resource"] == *resource).count(), 1);
+                assert_eq!(after["mechanics"]["resources"]["caster"][resource.as_str().unwrap()]["current"], 0);
+            } else {
+                let spent: Vec<_> = events.iter().filter(|e| e["event_type"] == "NpcEquipmentSpent").collect();
+                assert_eq!(spent.len(), 1);
+                assert_eq!(spent[0]["visibility"], "gm_only");
+                assert_eq!(after["enemies"][0]["loadout"]["items"][0]["quantity"], 1);
+                assert_eq!(after["mechanics"]["conditions"]["enemy"].as_array().unwrap().iter()
+                    .filter(|e| e["id"] == "monster-spell-used:greater-restoration#1").count(), 1);
+            }
+        }
+    }
+}
