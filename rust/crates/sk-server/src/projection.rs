@@ -311,43 +311,49 @@ fn expiry_pending(state: &Value, now_ms: i64) -> Result<bool, Failure> {
     Ok(expiry.get("events").and_then(Value::as_array).is_some_and(|events| !events.is_empty()))
 }
 
-fn scenario_treaty_decision_pending(state: &Value) -> bool {
-    state["agentInteraction"].get("scenarioTreaty").is_some() && state["agentInteraction"]["status"] == "resolved"
-        && state["mechanics"]["campaign_lifecycle"]["status"] == "active"
-}
-
-/// Решённое голосование о развилке линии (`scenarioLine`, решение владельца
-/// Р17) ждёт исполнения сервером.
-fn scenario_line_decision_pending(state: &Value) -> bool {
-    state["agentInteraction"].get("scenarioLine").is_some() && state["agentInteraction"]["status"] == "resolved"
-        && state["mechanics"]["campaign_lifecycle"]["status"] == "active"
-}
-
-fn finish_scenario_treaty_decision(core: &GameCore, campaign_id: &str, state: &Value) -> Result<bool, Failure> {
-    if !scenario_treaty_decision_pending(state) {
-        return Ok(false);
+/// Одна и та же проверка после голоса, при чтении комнаты и после перезапуска.
+fn pending_scenario_decision(state: &Value) -> Option<(&'static str, &'static str)> {
+    let decision = &state["agentInteraction"];
+    if decision["status"] != "resolved" || state["mechanics"]["campaign_lifecycle"]["status"] != "active" {
+        return None;
     }
-    finish_resolved_decision(core, campaign_id, state, "scenario-treaty-decision", "ResolveScenarioTreatyDecision")
-}
-
-fn finish_scenario_line_decision(core: &GameCore, campaign_id: &str, state: &Value) -> Result<bool, Failure> {
-    if !scenario_line_decision_pending(state) {
-        return Ok(false);
+    if decision.get("scenarioTreaty").is_some() {
+        Some(("scenario-treaty-decision", "ResolveScenarioTreatyDecision"))
+    } else if decision.get("scenarioLine").is_some() {
+        Some(("scenario-line-decision", sk_scenario::scenario_lines::LINE_DECISION_COMMAND_TYPE))
+    } else if decision["scenarioHostility"]["schemaVersion"] == 1 {
+        Some(("scenario-hostility-decision", sk_scenario::protected_npcs::HOSTILITY_DECISION_COMMAND))
+    } else {
+        None
     }
-    finish_resolved_decision(core, campaign_id, state, "scenario-line-decision", sk_scenario::scenario_lines::LINE_DECISION_COMMAND_TYPE)
 }
 
 /// Исполнить решённое голосование командой сервера `command_type` под ключом
 /// `<prefix>:<id решения>`: повтор ключа — прежний коммит.
-fn finish_resolved_decision(core: &GameCore, campaign_id: &str, state: &Value, prefix: &str, command_type: &str) -> Result<bool, Failure> {
+fn finish_resolved_decision(core: &GameCore, campaign_id: &str, state: &Value) -> Result<bool, Failure> {
+    let Some((prefix, command_type)) = pending_scenario_decision(state) else { return Ok(false) };
     let interaction_id = &state["agentInteraction"]["id"];
-    let key = format!("{prefix}:{}", js::s(Some(interaction_id)));
+    let base = format!("{prefix}:{}", js::s(Some(interaction_id)));
+    let mut key = base.clone();
+    let consumed = |event: &Value| event["event_type"] == "PartyDecisionConsumed" && &event["payload"]["interaction_id"] == interaction_id;
+    // У голоса и служебной команды общее пространство ключей. Если клиент
+    // занял ключ голосом, решение всё равно должно завершиться после рестарта.
+    if command_type == sk_scenario::protected_npcs::HOSTILITY_DECISION_COMMAND {
+        let mut suffix = 0;
+        while let Some(previous) = core.events.get_by_idempotency_key(campaign_id, &key)? {
+            if previous.events.iter().any(consumed) {
+                return Ok(true);
+            }
+            suffix += 1;
+            key = format!("{base}:{suffix}");
+        }
+    }
     let commands = [json!({ "command_type": command_type, "interaction_id": interaction_id })];
     let journal = HookedJournal(&core.events);
     let resolved = with_rules_plan(core, |resolve| AuthoritativeExecutor::new(&journal)
         .execute_commands(campaign_id, &key, &commands, &json!({ "isDirector": true }), resolve))
         .map_err(executor_failure)?;
-    if !resolved.commit.events.iter().any(|event| event["event_type"] == "PartyDecisionConsumed" && &event["payload"]["interaction_id"] == interaction_id) {
+    if !resolved.commit.events.iter().any(consumed) {
         return Err(Failure::new("Ключ исполнения уже занят", Some("IDEMPOTENCY_CONFLICT")));
     }
     Ok(true)
@@ -359,7 +365,7 @@ fn reconcile_inner(core: &Rc<GameCore>, campaign_id: &str, now_ms: i64) -> Resul
     // комната совпадает с головой — голова читается по ссылке, без копии
     // состояния. Любое действие — прежний путь целиком.
     let quiet = core.events.inspect(campaign_id, &LoadOptions::default(), |state, _| -> Result<bool, Failure> {
-        Ok(!expiry_pending(state, now_ms)? && !sk_character::quest_decisions::quest_decision_pending(Some(state)) && !scenario_treaty_decision_pending(state) && !scenario_line_decision_pending(state))
+        Ok(!expiry_pending(state, now_ms)? && !sk_character::quest_decisions::quest_decision_pending(Some(state)) && pending_scenario_decision(state).is_none())
     })??;
     if quiet {
         let pending = core.events.pending_projection(campaign_id, false)?;
@@ -391,8 +397,7 @@ fn reconcile_inner(core: &Rc<GameCore>, campaign_id: &str, now_ms: i64) -> Resul
     let journal = HookedJournal(&core.events);
     let quest = with_rules_plan(core, |resolve| sk_character::quest_decisions::finish_quest_decision(&AuthoritativeExecutor::new(&journal), campaign_id, Some(&authoritative.state), resolve));
     if quest.map_err(|error| Failure::new(error.message().to_string(), Some(error.code())))?.is_some()
-        || finish_scenario_treaty_decision(core, campaign_id, &authoritative.state)?
-        || finish_scenario_line_decision(core, campaign_id, &authoritative.state)? {
+        || finish_resolved_decision(core, campaign_id, &authoritative.state)? {
         authoritative = load()?;
     }
     let pending = core.events.pending_projection(campaign_id, false)?;

@@ -322,11 +322,21 @@ async fn cast_vote(core: &Rc<GameCore>, app: &std::sync::Arc<crate::state::AppSt
         return Err(Failure::new("Ключ уже использован для другого голоса", Some("IDEMPOTENCY_CONFLICT")));
     }
     assert_snapshot_voter(&committed.state).map_err(Failure::from)?;
+    // Удерживаем таймер до конца первого хода NPC так же, как при AttackNpc.
+    // Повтор старого голоса не должен продвинуть уже идущий бой.
+    let hostility = !committed.duplicate && sk_memory::party_decision::scenario_hostility_approved(&committed.state["agentInteraction"]);
+    let _hold = if hostility { crate::clocks::hold_combat(core, campaign_id) } else { None };
     let projected = projection::persist_authoritative_projection(core, campaign_id, &committed.state, &committed.events, None, PersistOptions::default())?;
     let mut latest = match projection::reconcile_campaign_projection(core, campaign_id)?.or(projected) {
         Some(room) => room,
         None => room::get_room(core, campaign_id)?,
     };
+    if hostility && core.events.get_events(campaign_id, committed.state_version, None)?.iter().any(|event| event["event_type"] == "CombatStarted") {
+        crate::clocks::settle_combat_continuation(core, campaign_id, true).await?;
+        if let Some(projected) = projection::reconcile_campaign_projection(core, campaign_id)? {
+            latest = projected;
+        }
+    }
     let resolved_key = format!("scenario-treaty-decision:{interaction_id}");
     if let Some(state) = latest.state.as_ref().filter(|state| state["mechanics"]["campaign_lifecycle"]["status"] == "active"
         && sk_director::campaign_lifecycle::treaty_ends_adventure(state)) {
