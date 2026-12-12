@@ -8,7 +8,7 @@
 
 use serde_json::{json, Map, Value};
 use sk_core::{hash, js, RuleError};
-use sk_memory::party_decision::{party_decision_opened_event, PartyDecisionError};
+use sk_memory::party_decision::{party_decision_opened_event, uses_roster_quorum, PartyDecisionError};
 use sk_society::campaign_stories::{campaign_mode_for, persistent_story_quest};
 use sk_society::quest_consequences::{quest_for_knowledge, quest_is_impossible};
 use sk_store::executor::{AuthoritativeExecutor, DerivedRequest, Executed, ExecutorError, Producer, ResolvePlan};
@@ -105,6 +105,11 @@ pub fn quest_decision_chronicle_entry(event: &Value) -> Option<Value> {
     if is_str(event_type, "QuestAccepted") && is_number(schema, 1.0) {
         return Some(entry("quest-accepted"));
     }
+    if is_str(event_type, "PartyDecisionConsumed") && is_str(get(payload, "reason"), "quorum_not_reached") && get(payload, "quest_id").is_some() {
+        let mut result = entry("quest-decision");
+        result["text"] = json!("Не все участники подтвердили выбор. Решение по заданию можно предложить снова.");
+        return Some(result);
+    }
     if !is_str(event_type, "QuestResolved") || !js::is_true(get(payload, "stay_in_location")) {
         return None;
     }
@@ -146,7 +151,7 @@ fn assert_same_request(committed: Option<Executed>, fingerprint: &str) -> QuestD
 
 /// Запрос решения (`requestQuestDecision`). Поля запроса — сырые значения
 /// тела HTTP (`actor_id`, `quest_id`, ключ). `voter_snapshot` по свежему
-/// состоянию даёт `{ eligibleHeroIds, eligibleVoterIds, voterByHeroId }`.
+/// состоянию даёт `{ eligibleHeroIds, eligibleVoterIds, voterByHeroId, policy }`.
 /// `action` — `abandon` (по умолчанию) или `accept`.
 ///
 /// Повтор с тем же ключом возвращает прежний коммит с `replayed: true` (JS
@@ -282,21 +287,22 @@ fn derive_quest_decision(state: &Value, draft: &DecisionDraft<'_>) -> Result<Vec
     interaction.insert("options".into(), options);
     let marker = json!({ "schemaVersion": 1, "questId": draft.quest_id });
     interaction.insert(if draft.acceptance { "questAcceptance" } else { "questAbandonment" }.into(), marker);
-    // `{ ...voterSnapshot(state), policy: state.partyDecisionPolicy }`: ключ
-    // `policy` всегда перекрывает снимок, даже значением `undefined`.
-    let mut options = match (draft.voter_snapshot)(state) {
-        Value::Object(map) => map,
-        _ => Map::new(),
-    };
-    match state.get("partyDecisionPolicy") {
-        Some(policy) => {
-            options.insert("policy".into(), policy.clone());
+    let mut options = (draft.voter_snapshot)(state);
+    // У новых снимков состав привязан к политике голосования. Для старых
+    // сохраняем политику кампании.
+    if uses_roster_quorum(&options) {
+        if !array(options.get("eligibleHeroIds")).iter().any(|id| id == draft.actor_id) {
+            return refuse("Инициатор не входит в состав голосующих", "ACTOR_FORBIDDEN");
         }
-        None => {
-            options.shift_remove("policy");
+        let explanation = format!("{description} Нужно согласие каждого игрока.");
+        interaction.insert("description".into(), json!(explanation));
+    } else {
+        if !options.is_object() {
+            options = json!({});
         }
+        options["policy"] = state.get("partyDecisionPolicy").cloned().unwrap_or(Value::Null);
     }
-    let mut opened = party_decision_opened_event(&Value::Object(interaction), Some(&json!(draft.actor_id)), &Value::Object(options))?;
+    let mut opened = party_decision_opened_event(&Value::Object(interaction), Some(&json!(draft.actor_id)), &options)?;
     opened["payload"]["request_fingerprint"] = json!(draft.fingerprint);
     Ok(vec![opened])
 }
