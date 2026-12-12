@@ -179,8 +179,8 @@ test('SSR скрывает FPS по умолчанию и уважает сох�
     delete globalThis.localStorage
     const off = renderBoard([])
     assert.match(off, />Показать частоту кадров<\/button>/u)
-    // Настройки вида убраны в меню «Вид»: на виду остаётся только камера.
-    assert.match(off, /<details class="board3d-models board3d-view"><summary>Вид<\/summary>/u)
+    assert.match(off, /<details class="board3d-view"><summary class="game-action is-compact">Вид<\/summary>[^]*?<details class="board3d-models">[^]*?Модель фигурки[^]*?<\/details>[^]*?Если поле не отображается[^]*?<\/details>/u)
+    assert.doesNotMatch(off, /Повернуть камеру|Приблизить карту|Отдалить карту|>Вся карта</u)
     assert.match(off, /aria-label="Показывать FPS"/u)
     assert.match(off, /aria-pressed="false"/u)
     assert.doesNotMatch(off, /Частота кадров/u)

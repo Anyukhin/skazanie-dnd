@@ -3,15 +3,14 @@ import {
   BookOpen, ChevronDown, Copy, Crown,
   Dices, Flame, Footprints, History, Menu,
   Pause, Play, Plus, RotateCcw,
-  ScrollText, Settings, Shield, Sparkles, Swords, Target, Users, X,
-  Check, Compass, WifiOff,
+  ScrollText, Settings, Shield, Sparkles, Swords, Users, X,
+  Check, WifiOff,
   Heart, HeartCrack,
   LockKeyhole, LockOpen, LogOut, ShieldCheck, RefreshCw,
   Skull, Globe2, ShieldAlert,
-  Sun, Cloudy, CloudRain, CloudFog, CloudLightning, Map as MapIcon,
-  Mountain,
+  Map as MapIcon,
 } from 'lucide-react'
-import type { Account, AiHealth, BattleEvent, CampaignAiSettings, CampaignAiSettingsResponse, CharacterCreationCatalog, CombatReactionWindow, GameState, PendingCheck, Player, WeatherConditionId, WeatherProjection } from './types'
+import type { Account, AiHealth, BattleEvent, CampaignAiSettings, CampaignAiSettingsResponse, CharacterCreationCatalog, CombatReactionWindow, GameMechanics, GameState, PendingCheck, Player } from './types'
 import { getAiHealth, getCharacterCreationCatalog } from './ai-client'
 import { inviteLink, isLocalHost, publicOriginFrom } from './invite-link'
 import {
@@ -24,7 +23,7 @@ import { ActionRefusal, useActionAnchor, useRefusalPlacement } from './ActionRef
 import { combatTurnActive, currentTurnActorId, currentTurnActorIds } from './game-session-state.mjs'
 import { AdminView, CampaignModal, ChatPanel, JournalView, SettingsView } from './AppViews'
 import { CombatTurnClock, DungeonMap, heroStatusFor, heroStatusSummary, type HeroStatus } from './DungeonMap'
-import { useBoardFrame } from './hud-parts'
+import { TileTooltip, useBoardFrame, useTileTooltip } from './hud-parts'
 import { ConditionMark, PartyQuestHud } from './dungeon-map-parts'
 import { lazyScreen } from './lazy-screen'
 import { usesServerCatalog } from './hero-combat-catalog'
@@ -54,7 +53,8 @@ import {
 import { PartyPage } from './PartyPage'
 import { MobileTabBar, type MobilePane } from './MobileTabBar'
 import { LeaveLocationPicker, SceneTransitionBanner, sceneTransitionNotice, type SceneTransitionNotice } from './SceneTransitionOverlay'
-import { sceneChapter } from './scene-chapter'
+import { heroExperience } from './hero-experience'
+import './hero-hud.css'
 import { combatBeatsView } from './CombatBeats'
 import { useCombatChronicleLinks } from './useCombatChronicle'
 import { shouldAutoOpenCampaignModal } from './desktop-ui.mjs'
@@ -171,12 +171,13 @@ type SidebarReputation = { label: string; known: boolean }
 
 /** Верхнее меню. На телефоне те же разделы открываются по кнопке. */
 function Sidebar({
-  isAdmin, collapsed, onCollapse, view, onNavigate,
+  isAdmin, collapsed, onCollapse, view, onNavigate, questMenu,
   canManageLifecycle, lifecycleStatus, lifecycleBusy, onChangeLifecycle,
   masterMenuOpen, masterMenuRef, campaignControlBusy, arcChainEnabled, persistentCampaign, onToggleMasterMenu,
   onRunCampaignControl, onImportMap, accountName, activeHeroName, onLogout, onOpenCampaigns,
 }: {
   isAdmin: boolean; collapsed: boolean; onCollapse: (collapsed: boolean) => void; view: View; onNavigate: (view: View) => void
+  questMenu: React.ReactNode
   canManageLifecycle: boolean; lifecycleStatus: string; lifecycleBusy: boolean; onChangeLifecycle: (action: SidebarLifecycleAction) => void
   masterMenuOpen: boolean; masterMenuRef: React.RefObject<HTMLDivElement | null>
   campaignControlBusy: boolean; arcChainEnabled: boolean; persistentCampaign: boolean; onToggleMasterMenu: () => void
@@ -217,7 +218,10 @@ function Sidebar({
         onCollapse(true)
         triggerRef.current?.focus()
       }}>
-      <button type="button" className="rail-logo" onClick={() => { onCollapse(true); onOpenCampaigns() }} title="Кампании и группы" aria-label="Сказание: кампании и группы"><span className="rail-logo-mark" aria-hidden="true"><Dices size={22} /></span><span>Сказание</span></button>
+      <button type="button" className="rail-logo" onClick={() => { onCollapse(true); onOpenCampaigns() }} aria-haspopup="dialog">
+        <span className="rail-logo-mark" aria-hidden="true"><Dices size={22} /></span>
+        <span className="rail-logo-title"><span>Сказание</span><strong>Кампании <ChevronDown size={15} aria-hidden="true" /></strong></span>
+      </button>
       <button ref={triggerRef} type="button" className="mobile-menu icon-button" onClick={() => onCollapse(!collapsed)}
         aria-label={collapsed ? 'Открыть меню' : 'Закрыть меню'} aria-controls="table-sections" aria-expanded={!collapsed}>
         {collapsed ? <Menu size={21} /> : <X size={21} />}
@@ -227,6 +231,7 @@ function Sidebar({
           {item('room', 'Игра', 'Игровая комната', <MapSymbol />)}
           {item('world-map', 'Мир', 'Глобальная карта', <Globe2 size={22} strokeWidth={1.6} />)}
           {item('journal', 'Журнал', 'Журнал кампании', <ScrollText size={22} strokeWidth={1.6} />)}
+          {questMenu}
           {item('characters', 'Отряд', 'Персонажи', <Users size={22} strokeWidth={1.6} />)}
           {item('inventory', 'Вещи', 'Инвентарь', <BackpackIcon />)}
         </div>
@@ -277,11 +282,11 @@ function PartyOverlay({ players, selectedPlayerId, turnPlayerId, accessibleHeroI
 function RoomHeaderBar({
   campaignName, partyName, sessionCode, connectionState, pacing, progression, reputationStanding,
   combatActive, round, canManageLifecycle, lifecycleStatus, lifecycleBusy, onChangeLifecycle, inviteEnabled, onInvite,
-  onOpenCampaigns, onOpenLevelUp, location = '', weather,
+  onOpenCampaigns, onOpenLevelUp, location = '',
 }: {
   campaignName: string; partyName: string; sessionCode: string; connectionState: ConnectionState
   /** Где отряд: строка статуса хроники начинается с места, как в макете. */
-  location?: string; weather?: WeatherProjection
+  location?: string
   pacing?: SidebarPacing | null; progression?: SidebarProgression | null; reputationStanding: SidebarReputation[]
   combatActive: boolean; round: number
   canManageLifecycle: boolean; lifecycleStatus: string; lifecycleBusy: boolean; onChangeLifecycle: (action: SidebarLifecycleAction) => void
@@ -289,13 +294,12 @@ function RoomHeaderBar({
 }) {
   return <div className="room-header-bar">
     {location && <span className="room-place" title={location}>{location}</span>}
-    <span className={`header-chip mode ${combatActive ? 'fight' : ''}`}>{combatActive ? <><Swords size={14} />Бой · раунд {round}</> : <><Compass size={14} />Свободная сцена</>}</span>
+    {combatActive && <span className="header-chip mode fight"><Swords size={14} />Бой · раунд {round}</span>}
     {pacing && <span className={`header-chip director-status ${pacing.phase}`} title={pacing.title}><Sparkles size={13} />{pacing.label}<b>{pacing.tension}</b></span>}
     {progression && progression.milestonesSinceLevel > 0 && (progression.levelUpAvailable
       ? <button type="button" className="header-chip progression-status earned" onClick={onOpenLevelUp} title="Отряд заслужил уровень. Откройте лист героя, чтобы выбрать умения."><Sparkles size={13} />Уровень готов</button>
       : <span className="header-chip progression-status" title={`Вех до нового уровня: ${progression.milestonesSinceLevel} из ${progression.milestonesPerLevel}`}><Sparkles size={13} />Вехи<b>{progression.milestonesSinceLevel}/{progression.milestonesPerLevel}</b></span>)}
     {reputationStanding.length > 0 && <span className="header-chip reputation-status" title={reputationStanding.map((entry) => entry.label).join('; ')}><Shield size={13} />Слава<b>{reputationStanding.filter((entry) => entry.known).length || '—'}</b></span>}
-    <SceneWeather weather={weather} />
     <span className="room-header-spacer" />
     <button type="button" className="header-campaign" onClick={onOpenCampaigns} title={`Кампания «${campaignName}», группа «${partyName}», комната ${sessionCode}. Переключить кампанию`}>
       <small>{partyName || 'Отряд'} · {sessionCode}</small><strong>{campaignName}</strong><ChevronDown size={14} />
@@ -348,53 +352,10 @@ function LevelUpScreen({ levelUp, canOpenSheet, onOpenSheet, onClose }: {
   </div>
 }
 
-/**
- * Иконка неба по погоде. Таблица здесь единственная и только про картинку:
- * подписи, строку индикатора и список помех считает сервер
- * (`server/weather.mjs`), клиент их не выводит.
- */
-const WEATHER_ICONS: Record<WeatherConditionId, typeof Sun> = {
-  clear: Sun,
-  overcast: Cloudy,
-  rain: CloudRain,
-  fog: CloudFog,
-  storm: CloudLightning,
-}
 
-function SceneWeather({ weather }: { weather?: WeatherProjection }) {
-  if (!weather?.indicator) return null
-  const Icon = weather.underground ? Mountain : WEATHER_ICONS[weather.weather] ?? Cloudy
-  // Подсказка объясняет не «что на небе» — это и так написано, — а чем оно
-  // сейчас мешает или помогает. Под крышей строка честно говорит, что не мешает
-  // ничем: игрок не должен гадать, действует ли дождь в трактире.
-  const lines = [
-    `День ${weather.day}, ${weather.clock}`,
-    weather.weather_summary,
-    weather.indoors ? 'Герой под крышей: погода на броски не влияет.' : '',
-    ...weather.effects,
-  ].filter(Boolean)
-  return (
-    <div
-      className={`scene-weather phase-${weather.phase} sky-${weather.weather}`}
-      role="note"
-      // Тот же текст, что в подсказке: помехи от неба игрок обязан узнать и
-      // без мыши, а не только наведением.
-      aria-label={[`Время и погода: ${weather.indicator}`, ...lines].join('. ')}
-      title={lines.join('\n')}
-    >
-      <Icon size={13} />
-      <span>{weather.indicator}</span>
-      {weather.effects.length > 0 && <b aria-hidden="true">!</b>}
-    </div>
-  )
-}
-
-function SceneHeader({ title, location, objective, turn, chapter, illustration, illustrationKey, locationArtUrl, scenicBackdrop, wantedSigns, weather, combat = false, children }: {
+function SceneHeader({ title, location, illustration, illustrationKey, locationArtUrl, scenicBackdrop, wantedSigns }: {
   title: string
   location: string
-  objective: string
-  turn: number
-  chapter: number
   illustration: SceneArt
   illustrationKey: string
   /**
@@ -409,17 +370,7 @@ function SceneHeader({ title, location, objective, turn, chapter, illustration, 
    * своей таблицы у клиента нет, потому что самой ступени он не знает.
    */
   wantedSigns: string[]
-  /**
-   * Небо над отрядом. Строка «Вечер · Дождь», подписи помех и признак «под
-   * крышей» приходят готовыми из проекции (`server/weather.mjs`).
-   */
-  weather?: WeatherProjection
-  /** Идёт ли бой: на столе заголовок сцены уступает место ленте очерёдности. */
-  combat?: boolean
-  /** Задачи отряда — под целью сцены, в той же плашке поверх доски. */
-  children?: React.ReactNode
 }) {
-  const [objectiveExpanded, setObjectiveExpanded] = useState(false)
   // Готовой картинки у локации может и не быть — это норма, а не ошибка.
   // Поэтому изображение грузится незаметно и проявляется только после
   // `onLoad`: пока его нет, шапка выглядит ровно как раньше.
@@ -438,15 +389,7 @@ function SceneHeader({ title, location, objective, turn, chapter, illustration, 
       })
     return () => controller.abort()
   }, [locationArtUrl, scenicBackdrop])
-  const objectiveRef = useRef<HTMLButtonElement>(null)
-  useEffect(() => {
-    if (!objectiveExpanded) return
-    const closeOutside = (event: PointerEvent) => {
-      if (!objectiveRef.current?.contains(event.target as Node)) setObjectiveExpanded(false)
-    }
-    document.addEventListener('pointerdown', closeOutside)
-    return () => document.removeEventListener('pointerdown', closeOutside)
-  }, [objectiveExpanded])
+  const sceneName = title.replace(/^Глава\s+\d+\s*[·:–—-]\s*/iu, '').trim() || location
   return (
     <div className={`scene-header ${scenicBackdrop ? 'has-illustration' : ''}`}>
       {scenicBackdrop && <span key={`${illustrationKey}:${illustration.id}`} className="scene-illustration" aria-hidden="true">
@@ -463,28 +406,7 @@ function SceneHeader({ title, location, objective, turn, chapter, illustration, 
           onError={() => setLoadedLocationArt('')}
         />}
       </span>}
-      {/* Подписи у иллюстрации нет: она печатала ровно то же `location`, что
-          строкой ниже стоит в `.scene-title`. Скринридер читал название места
-          дважды подряд, а глазами оно и так видно рядом — вторая копия ничего
-          не добавляла ни тем, ни другим. */}
-      {/* `turn` — номер сцены, а не ход отряда: он растёт только при переходе
-          Директора. Подпись «ХОД» читалась как замерший счётчик действий. */}
-      {/* Карточка места в сценарии сама называет свою главу («Глава 1 · Пепельная
-          застава», «Линия Древа · …»), а счётчик глав вечерней арки при этом
-          живёт отдельно: над «Главой 1» стояло «Глава 2». Тогда номер арки не
-          печатается. */}
-      <div className="scene-title"><span>{sceneChapter(title, chapter).inTitle ? '' : `Глава ${chapter} ◆ `}Сцена {turn} ◆ {location}</span><h1>{title}</h1><p><Target size={13} />{location}</p></div>
-      {/* Время суток и погода стоят рядом с названием места: это часть ответа
-          на вопрос «где мы», а не отдельная панель. */}
-      <SceneWeather weather={weather} />
-      {/* Цель не помещается в строку заголовка и обрезается многоточием, а
-          читать её игроку надо: замерено — из 571 px текста видно 311. Полная
-          формулировка уходит в подсказку, иначе цель просто теряется. */}
-      <button ref={objectiveRef} type="button" className={`objective ${objectiveExpanded ? 'expanded' : ''}`} title={objective} aria-expanded={objectiveExpanded} onClick={() => setObjectiveExpanded((value) => !value)}><small>Цель сцены</small><strong>{objective}</strong></button>
-      {/* Под целью — режим сцены рядом с погодой, как в макете стола: погода
-          сама стоит выше, а чип режима говорит, свободная ли сцена. */}
-      <span className={`scene-mode-chip ${combat ? 'fight' : ''}`}>{combat ? 'Бой' : 'Свободная сцена'}</span>
-      {children}
+      <div className="scene-title"><h1>{sceneName}</h1></div>
       {/* Розыск игрок видит миром, а не индикатором: в шапке стоит одна примета,
           остальные — в подсказке. Цифры ступени в проекции нет, и выводить её
           из числа строк клиенту нечем и незачем. */}
@@ -564,7 +486,14 @@ function DiceCheckCard({ check, onRoll, onCancel, busy = false, children }: { ch
  * кнопки-иконки. Счётчики действия, бонусного действия, реакции и ячеек
  * заклинаний живут рядом в `DungeonMap` и читают ту же серверную проекцию.
  */
-function PlayerHud({ player, hazards = [], combatActive = false, status, onCharacter, onInventory }: { player: Player; hazards?: Array<{ id: string; label?: string; severity?: string; description?: string }>; combatActive?: boolean; status?: HeroStatus; onCharacter: () => void; onInventory: () => void }) {
+function hudHint(heading: string, body: string) {
+  return { tabIndex: 0, 'data-hud-tip': heading, 'data-hud-body': body, 'aria-label': `${heading}. ${body}` }
+}
+
+function PlayerHud({ player, progression, hazards = [], combatActive = false, status, onCharacter, onInventory }: { player: Player; progression?: GameMechanics['progression']; hazards?: Array<{ id: string; label?: string; severity?: string; description?: string }>; combatActive?: boolean; status?: HeroStatus; onCharacter: () => void; onInventory: () => void }) {
+  const hud = useRef<HTMLElement>(null)
+  const tip = useTileTooltip(hud)
+  const progress = heroExperience(player, progression)
   const hazardLabel = hazards.map((hazard) => hazard.label || hazard.id).join(', ')
   const hp = Math.max(0, Number(player.hp) || 0)
   const maxHp = Math.max(1, Number(player.maxHp) || 1)
@@ -583,30 +512,30 @@ function PlayerHud({ player, hazards = [], combatActive = false, status, onChara
   const damagePercent = Math.round((1 - Math.max(0, Math.min(1, hp / maxHp))) * 100)
   const equippedWeapons = (player.inventory ?? []).filter((item) => item.equipped && item.type === 'weapon').slice(0, 2)
   return (
-    <aside className="player-hud" aria-label={`${player.character}: здоровье ${hp} из ${maxHp}, класс доспеха ${player.armor}, скорость ${player.speed} футов`}>
+    <aside ref={hud} className="player-hud" aria-label={`${player.character}: здоровье ${hp} из ${maxHp}, класс доспеха ${player.armor}, скорость ${player.speed} футов`}>
       <div className="hud-identity">
         {/* Портрет как в BG3: полученный урон заливает его снизу, ОЗ — полосой
             внутри круга. КД и уровень вынесены в строку характеристик: значки
             поверх портрета наезжали на ОЗ. */}
-        <span className="hud-portrait-frame">
+        <span className="hud-portrait-frame" {...hudHint(player.character, `${roleLine}. Здоровье ${hp} из ${maxHp}${temporaryHp ? `, временные хиты ${temporaryHp}` : ''}. ${progress.details}`)}>
           <GameHeroPortrait player={player} className={`hud-portrait${hp <= 0 ? ' down' : ''}`} />
           <span className="hud-portrait-damage" style={{ height: `${damagePercent}%` }} aria-hidden="true" />
           <span className={`hud-portrait-hp${hp <= 0 ? ' down' : ''}`} aria-hidden="true">{hp <= 0 ? 'без сознания' : `${hp}${temporaryHp > 0 ? ` +${temporaryHp}` : ''} / ${maxHp}`}</span>
         </span>
-        <span><strong title={player.character}>{player.character}</strong><small title={roleLine}>{roleLine}</small></span>
+        <span><strong title={player.character}>{player.character}</strong><small {...hudHint(roleLine, progress.details)}>{roleLine}</small></span>
       </div>
       <dl className="hud-stats" aria-label="Характеристики героя">
-        <div title={`Класс доспеха ${player.armor}`}><dt>КД</dt><dd>{player.armor}</dd></div>
-        {initiative != null && <div title="Инициатива: прибавка к броску очерёдности"><dt>Иниц.</dt><dd>{signedNumber(initiative)}</dd></div>}
-        <div title={`Скорость ${player.speed} футов`}><dt>Скор.</dt><dd>{player.speed}</dd></div>
+        <div {...hudHint(`Класс доспеха · ${player.armor}`, 'Чтобы попасть по герою, противнику нужно получить в броске атаки не меньше этого значения.')}><dt>КД</dt><dd>{player.armor}</dd></div>
+        {initiative != null && <div {...hudHint(`Инициатива · ${signedNumber(initiative)}`, 'Эта поправка к броску к20 определяет очерёдность ходов в начале боя.')}><dt>Иниц.</dt><dd>{signedNumber(initiative)}</dd></div>}
+        <div {...hudHint(`Скорость · ${player.speed} футов`, 'Столько герой может пройти за ход по обычной местности без рывка. Одна клетка — 5 футов.')}><dt>Скор.</dt><dd>{player.speed}</dd></div>
         {/* Заклинателю — СЛ и бонус атаки из проекции (та же функция, что у
             CastSpell); остальным — пассивная внимательность. */}
         {spellcaster
           ? <>
-              <div title="Сложность спасброска от заклинаний героя"><dt>СЛ</dt><dd>{spellcaster.save_dc}</dd></div>
-              <div title="Бонус атаки заклинанием"><dt>Атака</dt><dd>{signedNumber(spellcaster.attack_bonus)}</dd></div>
+              <div {...hudHint(`Сложность спасброска · ${spellcaster.save_dc}`, 'Чтобы успешно защититься от заклинания героя, цели нужно набрать не меньше этого значения в спасброске.')}><dt>СЛ</dt><dd>{spellcaster.save_dc}</dd></div>
+              <div {...hudHint(`Атака заклинанием · ${signedNumber(spellcaster.attack_bonus)}`, 'Эта поправка добавляется к броску к20, когда заклинание требует броска атаки.')}><dt>Атака</dt><dd>{signedNumber(spellcaster.attack_bonus)}</dd></div>
             </>
-          : passivePerception != null && <div title="Пассивная внимательность: что герой замечает, не тратя действий"><dt>Вним.</dt><dd>{passivePerception}</dd></div>}
+          : passivePerception != null && <div {...hudHint(`Пассивная внимательность · ${passivePerception}`, 'Помогает заметить скрытого противника или важную деталь без отдельного броска.')}><dt>Вним.</dt><dd>{passivePerception}</dd></div>}
       </dl>
       {/* Что герой держит в руках — из серверного инвентаря, без своей логики. */}
       {equippedWeapons.length > 0 && <div className="hud-weapons" role="group" aria-label="Оружие в руках">
@@ -622,13 +551,17 @@ function PlayerHud({ player, hazards = [], combatActive = false, status, onChara
         </span>
       </div>
       <div className="hud-vitals">
+        {progress.xp && <div className="hud-experience" {...hudHint(`Уровень ${player.level}`, progress.details)}>
+          <div>{progress.xp}</div>{progress.next}
+        </div>}
         {!combatActive && <span title="Скорость" aria-label={`Скорость ${player.speed} футов`}><Footprints size={14} /><b>{player.speed}</b><small>фт</small></span>}
         {hazards.length > 0 && <em className="hud-hazard" title={`Активная опасность: ${hazardLabel}`}><Flame size={13} />{hazardLabel}</em>}
       </div>
       <div className="hud-actions">
-        <button onClick={onCharacter} title="Лист героя" aria-label="Лист героя"><BookOpen size={15} /><span className="hud-action-label">Лист героя</span></button>
+        <button onClick={onCharacter} data-hud-tip="Лист героя" data-hud-body="Характеристики, история и развитие персонажа." aria-label="Лист героя"><BookOpen size={15} /><span className="hud-action-label">Лист героя</span></button>
         <button onClick={onInventory} title={`Инвентарь · ${player.inventory.length}`} aria-label={`Инвентарь, предметов: ${player.inventory.length}`}><BackpackIcon /><span className="hud-action-label">Вещи</span><b>{player.inventory.length}</b></button>
       </div>
+      <TileTooltip tip={tip} />
       {/* Вторая строка — словами, потому что по ним принимают решения: держать
           ли концентрацию под ударом, чем лечить отравление. Рисуется только
           когда есть что сказать; пустой строки у здорового героя нет. */}
@@ -1848,7 +1781,6 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
   const roomHeaderBar = <RoomHeaderBar
     campaignName={state.campaign}
     location={state.scene.location}
-    weather={state.weather_by_actor?.[activePlayer.id] ?? state.weather}
     partyName={state.partyName ?? ''}
     sessionCode={state.sessionCode ?? ''}
     connectionState={connectionState}
@@ -1887,6 +1819,7 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
       '--ui-hud-width': `${Math.round(246 + Math.max(0, uiScale - 100) * .25)}px`,
     } as React.CSSProperties}>
       <Sidebar
+        questMenu={<PartyQuestHud state={state} weather={state.weather_by_actor?.[activePlayer.id] ?? state.weather} onResolvePromise={isAdmin ? (heroId, promiseId, status) => { void resolveNpcPromise(heroId, promiseId, status) } : undefined} />}
         isAdmin={isAdmin}
         collapsed={sidebarCollapsed}
         onCollapse={setSidebarCollapsed}
@@ -2020,8 +1953,8 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
             onTypingChange={updateTypingPresence}
             narrating={state.isNarrating}
             foreignTurn={combatActive && !canControlHero && !canControlSummon ? { turnName: turnActorName, heroName: activePlayer.character } : null}
-            playerHud={<PlayerHud player={hudHero} combatActive={combatActive} status={heroStatusByHero[(hudHero).id]} hazards={((state.mechanics as { hazards?: Record<string, Array<{ id: string; label?: string; severity?: string; description?: string }>> } | undefined)?.hazards?.[(hudHero).id] ?? [])} onCharacter={() => openHeroEditor((hudHero).id)} onInventory={() => navigate('inventory')} />}
-            statusContent={<><SceneHeader {...state.scene} chapter={state.adventure?.chapter ?? 1} illustration={sceneIllustration} illustrationKey={sceneLocationKey} locationArtUrl={locationArtUrl} scenicBackdrop={scenicBackdrop} wantedSigns={state.law?.signs ?? []} weather={state.weather_by_actor?.[activePlayer.id] ?? state.weather} combat={combatActive}><PartyQuestHud state={state} onResolvePromise={isAdmin ? (heroId, promiseId, status) => { void resolveNpcPromise(heroId, promiseId, status) } : undefined} /></SceneHeader>{roomHeaderBar}</>}
+            playerHud={<PlayerHud player={hudHero} progression={progression} combatActive={combatActive} status={heroStatusByHero[(hudHero).id]} hazards={((state.mechanics as { hazards?: Record<string, Array<{ id: string; label?: string; severity?: string; description?: string }>> } | undefined)?.hazards?.[(hudHero).id] ?? [])} onCharacter={() => openHeroEditor((hudHero).id)} onInventory={() => navigate('inventory')} />}
+            statusContent={<><SceneHeader {...state.scene} illustration={sceneIllustration} illustrationKey={sceneLocationKey} locationArtUrl={locationArtUrl} scenicBackdrop={scenicBackdrop} wantedSigns={state.law?.signs ?? []} />{roomHeaderBar}</>}
             chronicleStatus={roomHeaderBar}
             freeRoll={combatActive ? undefined : <DiceTray key={state.sessionCode} panel latestRoll={state.lastDiceRoll} onRoll={(sides) => rollFreeDie(activePlayer.id, sides)} onRollSettled={playDiceSettled} />}
           >
@@ -2223,6 +2156,7 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
         key={`${catalogKey}:${editingPlayerId}:${editorInitialTab}:${editorRequestLevelUp ? 'levelup' : 'browse'}`}
         player={state.players.find((player) => player.id === editingPlayerId) ?? activePlayer}
         rulesetId={state.ruleset_id}
+        progression={progression}
         targetLevel={state.character_start_level}
         initialTab={editorInitialTab}
         phbCatalog={characterCreationCatalog?.phb}

@@ -137,19 +137,19 @@ function dressAres(root: THREE.Object3D, head: Decorate, torso: Decorate, orient
   const bands = sheet(60, 3, (u, v) => {
     const a = u * TAU
     const peak = Math.max(0, 1 - Math.acos(Math.cos(5 * a)) / (Math.PI * .64))
-    const height = .152 + .107 * Math.pow(Math.max(0, Math.cos(a)), 9)
-    const top = 1.797 + peak * height
-    const y = v === 0 ? 1.755 : v < .5 ? 1.77 : v < 1 ? top : top - .009
-    const flare = 1 + .35 * peak * Math.min(1, v * 1.5)
+    const height = .143 + .056 * Math.pow(Math.max(0, Math.cos(a)), 9)
+    const top = 1.78 + peak * height
+    const y = v === 0 ? 1.739 : v < .5 ? 1.757 : v < 1 ? top : top - .009
+    const flare = 1 + .19 * peak * Math.min(1, v * 1.5)
     const rim = v === 1 ? flare - .10 : flare
-    return [.133 * Math.sin(a) * rim, y, -.013 + .130 * Math.cos(a) * rim]
+    return [.114 * Math.sin(a) * rim, y, -.013 + .126 * Math.cos(a) * rim]
   })
   head('crown', gold, bands)
   head('crown-sapphire', sapphire, ...[-TAU / 5, 0, TAU / 5].map(a => {
-    const size = a === 0 ? .041 : .025
-    const radius = a === 0 ? .159 : .146
+    const size = a === 0 ? .034 : .022
+    const radius = a === 0 ? .142 : .126
     return new THREE.OctahedronGeometry(size).scale(.81, 1.22, .62).rotateY(a)
-      .translate(radius * Math.sin(a), a === 0 ? 1.858 : 1.813, -.013 + radius * Math.cos(a))
+      .translate(radius * Math.sin(a), a === 0 ? 1.823 : 1.799, -.013 + radius * Math.cos(a))
   }))
   if (orientation === 'procedural') head('grey-hair', cloth(), hairCap(false, '#b7b1a7'))
   tint(root, '#c5bdae', (_mesh, material) => material.name.startsWith('MI_Hair'))
@@ -159,7 +159,7 @@ function dressAres(root: THREE.Object3D, head: Decorate, torso: Decorate, orient
     const waves = Math.cos(a * 18)
     const frontDrop = Math.max(0, c) * v
     return [(.109 + .325 * v + .015 * v * waves) * Math.sin(a), 1.562 - .146 * v - .132 * frontDrop + .012 * v * waves,
-      (.103 + .118 * v) * c - .021]
+      (.103 + .079 * v) * c - .021]
   }, (u, v) => fur.clone().lerp(furShadow, v * (.13 + .25 * Math.sin(u * TAU * 19) ** 2))))
 
   const velvet = new THREE.Color('#2a4b72'), brocade = new THREE.Color('#c89e56')

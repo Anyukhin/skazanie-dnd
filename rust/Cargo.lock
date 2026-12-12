@@ -2007,6 +2007,7 @@ dependencies = [
  "sk-encounters",
  "sk-geometry",
  "sk-items",
+ "sk-map-core",
  "sk-memory",
  "sk-npc-world",
  "sk-rules",

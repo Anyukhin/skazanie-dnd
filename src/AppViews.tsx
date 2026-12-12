@@ -9,6 +9,8 @@ import {
 import { fetchWithTimeout, subscribeNarrationPreview } from './ai-client'
 import { SERVER_WIDTH_KEY } from './dungeon-map-parts'
 import { PaletteSettingsCard } from './hud-parts'
+import { GameHeroPortrait } from './GameHeroPortrait'
+import { playerRoleLabel } from './player-experience'
 import {
   ABILITY_LABELS, DIFFICULTY_LABELS, PageHeader, SKILL_LABELS, UI_SCALE_MAX, UI_SCALE_MIN,
   UI_SCALE_PRESETS, battleEventText, clampUiScale, locationsMatch, useDialogEscape,
@@ -66,6 +68,52 @@ const RULESET_FALLBACK: RulesetProfileDescriptor[] = [
 ]
 
 const START_LEVELS = Array.from({ length: 12 }, (_, index) => index + 1)
+const campaignDate = new Intl.DateTimeFormat('ru', { dateStyle: 'medium', timeStyle: 'short' })
+const seatCount = new Intl.PluralRules('ru')
+const campaignStatuses = { setup: 'Подготовка', active: '', paused: 'На паузе', completed: 'Завершена', failed: 'Поражение', archived: 'В архиве' }
+
+function CampaignEntry({ campaign, current, ruleset }: { campaign: CampaignSummary; current: boolean; ruleset?: string }) {
+  const party = useRef<HTMLSpanElement>(null)
+  const [visible, setVisible] = useState(false)
+  useEffect(() => {
+    if (!party.current) return
+    // Ушедшая за край строка отписывается от очереди рендера портретов.
+    const observer = new IntersectionObserver(entries => setVisible(entries[entries.length - 1].isIntersecting))
+    observer.observe(party.current)
+    return () => observer.disconnect()
+  }, [])
+  const updated = campaign.updatedAt ? Date.parse(campaign.updatedAt) : NaN
+  const status = campaign.lifecycleStatus && campaignStatuses[campaign.lifecycleStatus]
+  const form = seatCount.select(campaign.memberCount)
+  const seats = `${campaign.memberCount} ${form === 'one' ? 'место' : form === 'few' ? 'места' : 'мест'}`
+  return <>
+    <span className="campaign-party" ref={party}>
+      {campaign.ownHeroes?.length ? campaign.ownHeroes.map(hero => {
+        const leveling = hero.characterSetupStage === 'leveling'
+        const empty = hero.characterSetupRequired && !leveling
+        return <span className="campaign-hero" key={hero.id}>
+          {empty || !visible ? <span className="campaign-portrait">{empty && <Plus aria-hidden="true" />}</span>
+            : <GameHeroPortrait player={hero} className="campaign-portrait portrait-avatar" />}
+          <span>
+            <strong>{empty ? 'Герой не создан' : hero.character}</strong>
+            {!empty && <small>{hero.level ? playerRoleLabel({ role: hero.role ?? '', level: hero.level }) : hero.role}</small>}
+            {leveling && <small>Повышение уровня</small>}
+          </span>
+        </span>
+      }) : <span className="campaign-hero"><span className="campaign-portrait"><ScrollText aria-hidden="true" /></span>
+        <strong>{campaign.membershipRole === 'admin' ? 'Администратор' : campaign.partyName}</strong></span>}
+    </span>
+    <span className="campaign-world">
+      <strong>{campaign.name}</strong>
+      <small>{[campaign.ownHeroes?.length || campaign.membershipRole === 'admin' ? campaign.partyName : '', seats, ruleset, status].filter(Boolean).join(' · ')}</small>
+    </span>
+    <span className="campaign-record">
+      {current && <strong>Сейчас здесь</strong>}
+      {Number.isFinite(updated) && <small>Обновлено {campaignDate.format(updated)}</small>}
+      <small>{campaign.code}</small>
+    </span>
+  </>
+}
 
 type WorldTemplatePreview = {
   id: string
@@ -90,6 +138,12 @@ type WorldTemplatePreview = {
 
 export function CampaignModal({ state, rulesets = RULESET_FALLBACK, onSwitch, onAccountRefresh, onCreateHero, onWizardChange, onClose }: { state: GameState; rulesets?: RulesetProfileDescriptor[]; onSwitch: (code: string, room?: { version?: number; state?: GameState | null }) => Promise<void>; onAccountRefresh: () => Promise<Account | null>; onCreateHero: (heroId: string) => void; onWizardChange?: (open: boolean) => void; onClose: () => void }) {
   const [campaigns, setCampaigns] = useState<CampaignSummary[]>([])
+  const [query, setQuery] = useState('')
+  const search = query.trim().toLocaleLowerCase('ru')
+  const matches = !search ? campaigns : campaigns.filter(campaign =>
+    [campaign.name, campaign.code, campaign.partyName, ...(campaign.ownHeroes?.flatMap(hero => [hero.character, hero.role]) ?? [])]
+      .some(value => value?.toLocaleLowerCase('ru').includes(search)))
+  const closeButton = useRef<HTMLButtonElement>(null)
   const [campaignsLoading, setCampaignsLoading] = useState(true)
   const [worldTemplates, setWorldTemplates] = useState<WorldTemplatePreview[]>([])
   const [worldTemplatesLoading, setWorldTemplatesLoading] = useState(true)
@@ -119,7 +173,7 @@ export function CampaignModal({ state, rulesets = RULESET_FALLBACK, onSwitch, on
     setError('')
     try {
       const campaignsResponse = await fetchWithTimeout(
-        '/api/campaigns',
+        '/api/campaigns?view=picker',
         {},
         15_000,
         'Список кампаний не загрузился вовремя. Сохранённые кампании не удалены.',
@@ -133,7 +187,10 @@ export function CampaignModal({ state, rulesets = RULESET_FALLBACK, onSwitch, on
       setCampaignsLoading(false)
     }
   }
-  useEffect(() => { void load() }, [])
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => { closeButton.current?.focus(); void load() })
+    return () => cancelAnimationFrame(frame)
+  }, [])
   useEffect(() => {
     let active = true
     setWorldTemplatesLoading(true)
@@ -200,10 +257,9 @@ export function CampaignModal({ state, rulesets = RULESET_FALLBACK, onSwitch, on
   return (
     <div className="modal-backdrop campaign-page-modal" onMouseDown={onClose}>
       <div className={'modal campaign-modal ' + (wizard ? 'campaign-wizard' : '')} role="dialog" aria-modal="true" aria-labelledby="campaign-modal-title" onMouseDown={(event) => event.stopPropagation()}>
-        <button className="modal-close" onClick={onClose} aria-label="Закрыть выбор кампании" title="Закрыть"><X size={19} /></button>
+        <button ref={closeButton} className="modal-close" onClick={onClose} aria-label="Закрыть выбор кампании" title="Закрыть"><X size={19} /></button>
         <header className="campaign-modal-header">
           <div className="modal-icon"><ScrollText size={23} /></div>
-          {!wizard && <span className="eyebrow">КАМПАНИИ И ГРУППЫ</span>}
           <h2 id="campaign-modal-title">{wizard ? 'Создание нового мира' : 'Выберите приключение'}</h2>
           {wizard && <div className="campaign-steps" aria-label="Этапы создания мира">
             {['Мир', 'Герои', 'Пролог'].map((title, index) => <span key={title} aria-current={step === index + 1 ? 'step' : undefined} className={step >= index + 1 ? 'active' : ''}>
@@ -212,11 +268,13 @@ export function CampaignModal({ state, rulesets = RULESET_FALLBACK, onSwitch, on
           </div>}
         </header>
         {!wizard ? <>
+          {campaigns.length > 5 && <input type="search" className="campaign-search" aria-label="Поиск кампаний" placeholder="Герой, класс, мир, отряд или код" value={query} onChange={event => setQuery(event.target.value)} />}
           <div className="campaign-list">
             {campaignsLoading && <p className="campaign-empty campaign-loading" role="status"><RefreshCw className="spinning" size={14} />Загружаем кампании…</p>}
-            {campaigns.map((campaign) => <button key={campaign.code} className={campaign.code === state.sessionCode ? 'active' : ''} onClick={async () => { setBusy(true); setError(''); try { await onSwitch(campaign.code); onClose() } catch (reason) { setError(reason instanceof Error ? reason.message : 'Ошибка переключения') } finally { setBusy(false) } }} disabled={busy}>
-              <span><b>{campaign.name}</b><small>{campaign.partyName} · {campaign.memberCount} участников{campaign.setting ? ' · ' + campaign.setting : ''}{campaign.rulesetId ? ` · ${rulesets.find((entry) => entry.id === campaign.rulesetId)?.label ?? campaign.rulesetId}` : ''}</small></span><em>{campaign.code}</em>
+            {matches.map((campaign) => <button key={campaign.code} className="campaign-entry" aria-current={campaign.code === state.sessionCode || undefined} onClick={async () => { setBusy(true); setError(''); try { await onSwitch(campaign.code); onClose() } catch (reason) { setError(reason instanceof Error ? reason.message : 'Ошибка переключения') } finally { setBusy(false) } }} disabled={busy}>
+              <CampaignEntry campaign={campaign} current={campaign.code === state.sessionCode} ruleset={rulesets.find(entry => entry.id === campaign.rulesetId)?.label} />
             </button>)}
+            {!!campaigns.length && !matches.length && <p className="campaign-empty" role="status">Ничего не найдено. Измените запрос.</p>}
             {!campaignsLoading && !campaigns.length && !error && <p className="campaign-empty">Доступных кампаний пока нет.</p>}
             {!campaignsLoading && !!error && <button type="button" className="campaign-retry game-action" onClick={() => void load()} disabled={busy}><RefreshCw size={14} />Повторить загрузку кампаний</button>}
           </div>
@@ -367,7 +425,7 @@ export function CampaignModal({ state, rulesets = RULESET_FALLBACK, onSwitch, on
             </button>}
           </div>
         </>}
-        {error && <div className="admin-error">{error}</div>}
+        {error && <div role="alert" className="admin-error">{error}</div>}
       </div>
     </div>
   )

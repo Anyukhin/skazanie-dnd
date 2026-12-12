@@ -10,8 +10,9 @@ import { classSkillRulesFor, featureChoiceGroupsFor, normalizedSelectedFeatures 
 import { itemImageFor, starterItemPresentationFor } from './item-images'
 import { itemCardText } from './item-card-text'
 import type { FeatureChoiceGroup } from './character-progression'
-import type { ActorAppearance, CatalogPolicy, InventoryItem, ItemUseOptions, Player } from './types'
+import type { ActorAppearance, CatalogPolicy, GameMechanics, InventoryItem, ItemUseOptions, Player } from './types'
 import { playerRoleLabel } from './player-experience'
+import { heroExperience } from './hero-experience'
 import { CombatIcon } from './CombatIcon'
 import { PhbCharacterOptions } from './PhbCharacterOptions'
 import { CustomImagePicker } from './CustomImagePicker'
@@ -174,7 +175,7 @@ function CharacterDevelopmentWizard({
 /** Свой портрет героя (этап В5): есть только у того, кому сервер его разрешит. */
 export type CustomImageControls = { upload: (blob: Blob, key: string) => Promise<void>; reset: (key: string) => Promise<void> }
 
-export function CharacterEditor({ player, rulesetId, phbCatalog, catalogPolicy, targetLevel = player.level, initialTab = 'sheet', requestLevelUp = false, onClose, onSave, onImport, onLevelUp, portraitControls }: { player: Player; rulesetId?: string; phbCatalog?: PhbCharacterOptionsCatalog; catalogPolicy?: CatalogPolicy; targetLevel?: number; initialTab?: 'sheet' | 'story' | 'advancement'; requestLevelUp?: boolean; onClose: () => void; onSave: (patch: Partial<Player>) => void | Promise<void>; onImport?: (source: string) => Promise<void>; onLevelUp: () => void | Promise<{ ok?: boolean; error?: string } | void>; portraitControls?: CustomImageControls }) {
+export function CharacterEditor({ player, progression, rulesetId, phbCatalog, catalogPolicy, targetLevel = player.level, initialTab = 'sheet', requestLevelUp = false, onClose, onSave, onImport, onLevelUp, portraitControls }: { player: Player; progression?: GameMechanics['progression']; rulesetId?: string; phbCatalog?: PhbCharacterOptionsCatalog; catalogPolicy?: CatalogPolicy; targetLevel?: number; initialTab?: 'sheet' | 'story' | 'advancement'; requestLevelUp?: boolean; onClose: () => void; onSave: (patch: Partial<Player>) => void | Promise<void>; onImport?: (source: string) => Promise<void>; onLevelUp: () => void | Promise<{ ok?: boolean; error?: string } | void>; portraitControls?: CustomImageControls }) {
   const [draft, setDraft] = useState<Player>(() => structuredClone(player))
   const [tab, setTab] = useState<'sheet' | 'story' | 'advancement'>(() => player.characterSetupStage === 'leveling' ? 'advancement' : initialTab)
   const [notice, setNotice] = useState('')
@@ -596,7 +597,9 @@ export function CharacterEditor({ player, rulesetId, phbCatalog, catalogPolicy, 
             </div>
             {portraitControls && <CustomImagePicker compact label="Загрузить портрет" hasCustom={Boolean(player.portraitCustom)} onPreview={setPortraitPreview} onUpload={portraitControls.upload} onReset={portraitControls.reset} />}
           </div>
-          <div><span>ЛИСТ ПЕРСОНАЖА</span><h2>{draft.character}</h2><p>{playerRoleLabel(draft)}</p></div>
+          <div><span>ЛИСТ ПЕРСОНАЖА</span><h2>{draft.character}</h2><p>{playerRoleLabel(draft)}</p>
+            <p className="sheet-experience">{heroExperience(player, progression).details}</p>
+          </div>
           <div className="editor-actions">
             <input ref={importInput} hidden type="file" accept="application/json,.json" onChange={(event) => importSheet(event.target.files?.[0])} />
             {/* Готового героя лист целиком заменяет только ведущий: игроку сервер откажет. */}

@@ -18,6 +18,7 @@ sk-economy = { path = "../sk-economy" }
 sk-encounters = { path = "../sk-encounters" }
 sk-geometry = { path = "../sk-geometry" }
 sk-items = { path = "../sk-items" }
+sk-map-core = { path = "../sk-map-core" }
 sk-memory = { path = "../sk-memory" }
 sk-npc-world = { path = "../sk-npc-world" }
 sk-ruleset = { path = "../sk-ruleset" }

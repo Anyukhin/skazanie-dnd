@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { createCampaignState, normalizeCampaignState, replayEvents, scenarioClueFactId, scenarioSecretsFor } from './kit/fixtures.mjs'
+import { createCampaignState, normalizeCampaignState, readMap, replayEvents, scenarioClueFactId, scenarioSecretsFor } from './kit/fixtures.mjs'
 import { addPlayer, createCampaign, expectStatus, sendCommand, setupAdmin, startTestServer } from './kit/http.mjs'
 import { readJournal } from './kit/journal.mjs'
 import { runnerTimeout } from './shared-runner-timeout.mjs'
@@ -62,6 +62,40 @@ async function court(t, code, seed = [], prepare) {
   const advance = (key, amount) => sendCommand(gm, code, key, { command_type: 'AdvanceTime', actor_id: hero, amount, unit: 'minute' })
   return { server, first: await seat(hero), second: await seat(ally), log, advance }
 }
+
+test('оба героя видят галерею Ареса целиком, за закрытыми дверями остаётся туман', { timeout: runnerTimeout(90_000) }, async t => {
+  const { first, second, log, server } = await court(t, 'COURT-VIEW', [], state => {
+    const npc = state.social.npcs.find(n => n.id === oren)
+    npc.visibility = 'gm_only'
+    npc.reveal_on_presence = false
+  })
+  const original = (await log()).state.scene
+  const map = await readMap(original.map)
+  const gallery = map.cells.filter(c => c.zone === 'gallery')
+  assert.equal(gallery.length, 112)
+  assert.ok(gallery.some(c => !c.revealed))
+  const check = async state => {
+    const shown = await readMap(state.scene.map)
+    const lit = gallery.filter(c => shown.cellAt(c.x, c.y)?.revealed)
+    assert.equal(lit.length, gallery.length)
+    for (const cell of map.cells) {
+      const { x, y } = cell
+      const expected = cell.zone === 'gallery' || cell.revealed
+      assert.equal(shown.cellAt(x, y)?.revealed, expected)
+      assert.equal(state.scene.cells.find(c => c.x === x && c.y === y)?.revealed, expected)
+    }
+    assert.ok(shown.props.some(prop => prop.id === 'throne'))
+    assert.ok(!shown.props.some(prop => ['council-table', 'archive-desk', 'east-chest'].includes(prop.id)))
+    assert.ok(!shown.zones.some(zone => ['war-room', 'archive'].includes(zone.id)))
+    assert.ok(state.scene_npcs.some(n => n.id === ares))
+    assert.ok(!state.scene_npcs.some(n => n.id === oren))
+  }
+  await check(await first.room())
+  await check(await second.room())
+  await server.restart()
+  await check(await second.room())
+  assert.deepEqual((await log(false)).state.scene.map, original.map)
+})
 
 test('личный отказ закрывает поручение и снабжение одному герою, второй берёт своё', { timeout: runnerTimeout(90_000) }, async t => {
   const { first, second, server, log } = await court(t, 'COURT-SPLIT')

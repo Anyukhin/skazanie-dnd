@@ -3,12 +3,13 @@ import { buildVulkanisBones, type FossilPart } from './board3d-vulkanis-bones'
 import { buildVulkanisSkull } from './board3d-vulkanis-skull'
 import { buildGedrikTable } from './board3d-gedrik-table'
 import { addCouncilPapers } from './board3d-ares-table'
+import { dressGallery } from './board3d-gallery'
 import { buildLomarBench } from './board3d-lomar-bench'
 import { buildOathCircle } from './board3d-oath-circle'
 
 import { propDrawingFor, propVisualLayout, resolvePropAssetId, stampFit, PROP_DECAL_ALPHA, PROP_FOOTPRINT_FILL, type BoardPalette } from './board-render'
 import { detailPropAlias } from './detail-props'
-import type { TacticalProp } from './types'
+import type { TacticalMap, TacticalProp } from './types'
 import { paintScorchBlot, scorchPropReach, scorchPropSeed, SCORCH_PROP_ASSET } from './terrain-marks'
 import { frontFacingEntry, propModelFit, propModelFloorFit, propModelFor, propModelTreeStretch, propModelVerticalStretch } from './prop-model-catalog'
 import type { PropModelAssets } from './prop-model-assets'
@@ -1278,16 +1279,17 @@ function hideSpentFlame(parent: THREE.Object3D) {
 }
 
 /** Общий процедурный каталог окружения. Видимость и свет принадлежат вызывающему коду. */
-export function createEnvironmentModels(palette: BoardPalette, assets?: PropModelAssets | null, options: { seeThrough?: SeeThrough | null; storyFrescoAtlas?: THREE.Texture | null } = {}): { create: (prop: TacticalProp) => THREE.Group; dispose: () => void } {
+export function createEnvironmentModels(palette: BoardPalette, assets?: PropModelAssets | null, options: { seeThrough?: SeeThrough | null; storyFrescoAtlas?: THREE.Texture | null } = {}) {
   const owned = resources()
   const t = tones(palette)
   let disposed = false
   return {
-    create(prop) {
+    dressGallery: (parent: THREE.Group, map: TacticalMap) => dressGallery(owned, parent, map),
+    create(prop: TacticalProp) {
       if (disposed) throw new Error('Каталог моделей окружения уже освобождён')
       const layout = propVisualLayout(prop)
       const canonical = resolvePropAssetId(prop.assetId)
-      const castleThrone = canonical === 'royal_throne' && prop.id === 'astohan-forgotten-cliffs:throne'
+      const castleThrone = canonical === 'royal_throne' && (prop.id === 'astohan-forgotten-cliffs:throne' || prop.id === 'throne')
       const councilTable = canonical === 'table_royal' && prop.id === 'war-table'
         && !['toppled', 'burned', 'broken', 'destroyed'].includes(prop.state)
       const storyKind = storyPropKind(prop.id)

@@ -884,6 +884,47 @@ fn barrier_state() -> Value {
 }
 
 #[test]
+fn audience_light_only_shows_the_authored_hall_and_preserves_unseen_tokens_and_effects() {
+    use sk_map_core::authored_location_maps::authored_location_map_for;
+    use sk_tactical::tactical_map as map;
+
+    let location = json!("astohan-stormberg");
+    let mut gallery = authored_location_map_for(Some(&location)).expect("Штормберг");
+    let mut state = barrier_state();
+    state["players"][0]["x"] = json!(9);
+    state["players"][0]["y"] = json!(9);
+    state["scene"] = json!({
+        "location_id": location, "location": "Штормберг",
+        "map": map::serialize_tactical_map(&gallery).unwrap(), "cells": map::legacy_cells_from_tactical_map(&gallery),
+    });
+    state["social"]["npcs"] = json!([{ "id": "observer", "name": "Дозорный", "location": "Штормберг", "visibility": "party", "available": true }]);
+    state["npc_world"]["placements"] = json!([{ "npc_id": "observer", "location_id": location, "x": 14, "y": 4 }]);
+    state["mechanics"]["active_effects"] = json!([{
+        "id": "unseen", "spell_id": "grease", "center": {"x": 14, "y": 4}, "cells": [{"x": 14, "y": 4}]
+    }]);
+    assert_eq!(sk_npc_world::npc_positioning::scene_npcs_for_viewer(&state).len(), 1);
+    let view = room(&state, &user(), "hero");
+    let fog = &state["scene"]["map"]["layers"]["revealed"];
+    assert_ne!(&view["scene"]["map"]["layers"]["revealed"], fog);
+    assert_eq!(view["scene_npcs"], json!([]));
+    assert_eq!(view["mechanics"]["active_effects"], json!([]));
+    assert_eq!(&room(&state, &user(), "")["scene"]["map"]["layers"]["revealed"], fog);
+    let mut blind = state.clone();
+    blind["mechanics"]["conditions"]["hero"] = json!(["blinded"]);
+    assert_eq!(&room(&blind, &user(), "hero")["scene"]["map"]["layers"]["revealed"], fog);
+    let mut dark = state.clone();
+    dark["mechanics"]["active_effects"][0]["obscurement"] = json!("magical-darkness");
+    assert_eq!(&room(&dark, &user(), "hero")["scene"]["map"]["layers"]["revealed"], fog);
+
+    // У изменённой карты могут совпадать идентификатор, зерно и все зоны.
+    map::set_edge_json(&mut gallery, 14, 4, 14, 5, &json!({ "kind": "wall", "blocksMove": true, "blocksSight": true })).unwrap();
+    let mut edited = state.clone();
+    edited["scene"]["map"] = map::serialize_tactical_map(&gallery).unwrap();
+    edited["scene"]["cells"] = json!(map::legacy_cells_from_tactical_map(&gallery));
+    assert_eq!(&room(&edited, &user(), "hero")["scene"]["map"]["layers"]["revealed"], fog);
+}
+
+#[test]
 fn barrier_choice_is_a_flag_for_party_viewers_only_while_available() {
     let state = normalize_campaign_state(&barrier_state()).expect("нормализация");
     let boren = room(&state, &json!({ "role": "player", "heroIds": ["hero"] }), "hero");

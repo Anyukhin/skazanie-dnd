@@ -34,7 +34,8 @@ body.is-resizing-columns .map-stage { pointer-events: none; }
 .board-view-controls button { border-radius: 6px; background: transparent; color: var(--text2); }
 .board-view-controls button:hover { background: var(--acc-soft); color: var(--text); }
 .board-view-controls button[aria-pressed="true"] { background: var(--acc-soft); color: var(--acc2); }
-.board-camera-controls { position: absolute; z-index: 30; top: 12px; left: 104px; display: flex; gap: 2px; padding: 3px; border: 1px solid var(--line2); border-radius: 8px; background: var(--float); }
+.board-camera-controls { position: absolute; z-index: 30; top: 12px; left: 12px; display: flex; gap: 2px; padding: 3px; border: 1px solid var(--line2); border-radius: 8px; background: var(--float); }
+.board-view-controls + .board-camera-controls { left: 104px; }
 .board-camera-controls button { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text2); cursor: pointer; }
 .board-camera-controls button:hover { background: var(--acc-soft); color: var(--acc2); }
 .board-camera-controls button[aria-pressed="true"] { color: var(--acc2); }
@@ -42,8 +43,7 @@ body.is-resizing-columns .map-stage { pointer-events: none; }
 .board-minimap { position: absolute; z-index: 29; top: 74px; right: 18px; padding: 3px; border-radius: 8px; background: var(--float); box-shadow: 0 0 0 1px var(--line2), var(--shadow); }
 .board-minimap canvas { display: block; border-radius: 5px; cursor: pointer; }
 .board-minimap-probe { position: absolute; width: 0; height: 0; overflow: hidden; }
-@container (max-width: 620px) { .board-minimap { display: none; } }
-@media (max-width: 1099px) { .board-minimap { display: none; } }
+
 
 /* ---------------- очередь инициативы: здоровье ---------------- */
 

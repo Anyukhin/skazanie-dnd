@@ -98,7 +98,12 @@ async function preparePage(page, view, seat) {
   await page.command('Network.enable')
   await page.command('Emulation.setDeviceMetricsOverride', { ...viewport, deviceScaleFactor: 1, mobile: false })
   await page.command('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
-    localStorage.setItem('skazanie-board-view', ${JSON.stringify(view)});
+    if (${JSON.stringify(view)} === '2d') {
+      const context = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function(type, ...args) {
+        return this.classList.contains('board3d-canvas') && type === 'webgl2' ? null : context.call(this, type, ...args);
+      };
+    }
     localStorage.setItem('skazanie-3d-fps', 'true');
     window.astohanShaderLogs = [];
     if (typeof WebGL2RenderingContext === 'undefined') return;
@@ -158,7 +163,7 @@ async function chooseBuild(page, id, name) {
   assert.ok(recipe)
   await byText(page, '[aria-label="Готовые листы первой партии"] button', recipe.label)
   await page.type('.hero-wizard input[aria-label="Имя героя"]', name)
-  await byText(page, '.hero-wizard footer button.primary', 'Создать героя')
+  await byText(page, '.hero-wizard footer .hw-submit', 'Создать героя')
   await page.waitFor(() => !document.querySelector('.hero-wizard') || Boolean(document.querySelector('.hero-wizard footer [role="alert"]')?.textContent?.trim()),
     { timeoutMs, label: 'готовый лист принят' })
   const error = await page.evaluate(() => document.querySelector('.hero-wizard footer [role="alert"]')?.textContent?.trim())
@@ -235,7 +240,7 @@ async function displaySlice(page) {
     }))
     return { view, actors, status, cells2d, canvas: board ? { width: board.width, height: board.height, ...board.dataset } : null,
       initiative,
-      panels: [...document.querySelectorAll('.player-hud, .map-turn-banner, .scene-who-card, .server-column .messages, .pending-check-overlay, .agent-interaction')]
+      panels: [...document.querySelectorAll('.player-hud, .map-turn-banner, .server-column .messages, .pending-check-overlay, .agent-interaction')]
         .map(node => node.innerText.trim().slice(-340)).filter(Boolean) }
   })
 }
@@ -265,7 +270,7 @@ async function receipt(id, title, players) {
       }, { args: [source.location], timeoutMs, label: 'фигурки загружены на текущей карте' })
     }
     const browser = await displaySlice(page)
-    const overlaps = await textOverlaps(page, ['.player-hud', '.scene-who-card', '.map-turn-banner', '.initiative-ribbon', '.pending-check-overlay', '.agent-interaction'])
+    const overlaps = await textOverlaps(page, ['.player-hud', '.map-turn-banner', '.initiative-ribbon', '.pending-check-overlay', '.agent-interaction'])
     const photo = resolve(output, `${id}-${seat}.png`)
     await page.screenshot(photo, { fullPage: false })
     step.seats.push({ seat, source, browser, overlaps, screenshot: photo })
@@ -295,7 +300,8 @@ async function receipt(id, title, players) {
 async function openNpc(page, name) {
   await page.command('Page.bringToFront')
   await dismissLevelCelebration(page)
-  await byText(page, '.scene-who-row', name)
+  await byText(page, '.neutral-token', name)
+  await byText(page, '.npc-menu-primary', 'Заговорить')
   await page.waitForSelector('.npc-dialog [type=submit]', { timeoutMs: actionTimeoutMs })
 }
 

@@ -28,7 +28,6 @@ import {
   Swords,
   X,
   SlidersHorizontal,
-  HelpCircle,
   Lock,
   LockKeyhole,
   LockOpen,
@@ -133,6 +132,7 @@ import { spellRangeLabel } from './SpellDetail'
 import { CombatIcon } from './CombatIcon'
 import { ReactionAskMark, ReactionModesPanel, reactionIconId, reactionModeTitle } from './ReactionModes'
 import { TacticalBoard, type BoardAnimationActor, type BoardCellHint, type BoardCellNode } from './TacticalBoard'
+import { canShowAudience } from './astohan-council'
 import { moveFireSteps, moveRiskPoint, type BoardMovePreview } from './move-preview'
 import { drawLingeringSpellEffects, type BoardAreaEffect, type BoardEffectRenderer, type BoardOverlayCell } from './board-render'
 import { burningGroundCells, createTerrainMarksRenderer, terrainMarkCells } from './terrain-marks'
@@ -201,7 +201,6 @@ import {
   NpcPortrait,
   NpcTokenPortrait,
   PARLEY_TERM_LABELS,
-  PartyQuestHud,
   type PendingCombatCommand,
   RAIL_HEIGHT_KEY,
   HUD_ROWS_KEY,
@@ -639,20 +638,33 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
     event.preventDefault()
   }
   const startServerResize = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || !event.isPrimary) return
     event.preventDefault()
+    const handle = event.currentTarget
+    handle.setPointerCapture(event.pointerId)
     const startX = event.clientX
     const startWidth = document.querySelector('.server-column')?.getBoundingClientRect().width ?? 320
+    let width: number | null = null
     const move = (moveEvent: PointerEvent) => {
+      if (moveEvent.pointerId !== event.pointerId) return
       const next = Math.round(Math.min(window.innerWidth * .4, Math.max(300, startWidth + (startX - moveEvent.clientX))))
-      setServerWidth(next)
+      if (width === next) return
+      width = next
+      // Во время перетаскивания меняется только сетка. Пересчёт клеток,
+      // теней и наложений всей сцены нужен лишь при обновлении игры.
+      document.documentElement.style.setProperty('--ui-server-column', `${next}px`)
+      handle.setAttribute('aria-valuenow', String(next))
     }
-    const stop = () => {
-      window.removeEventListener('pointermove', move)
-      window.removeEventListener('pointerup', stop)
-      setServerWidth((value) => { if (value) window.localStorage.setItem(SERVER_WIDTH_KEY, String(value)); return value })
+    const stop = (end: PointerEvent) => {
+      if (end.pointerId !== event.pointerId) return
+      handle.removeEventListener('pointermove', move)
+      handle.removeEventListener('lostpointercapture', stop)
+      if (width === null) return
+      setServerWidth(width)
+      viewerStorage.set(SERVER_WIDTH_KEY, String(width))
     }
-    window.addEventListener('pointermove', move)
-    window.addEventListener('pointerup', stop)
+    handle.addEventListener('pointermove', move)
+    handle.addEventListener('lostpointercapture', stop)
   }
   /* Ручка хроники с клавиатуры, как в макете: стрелки двигают край на 16 px
      (с Shift — на 48), Home и End — к пределам, Enter возвращает обычную. */
@@ -762,13 +774,6 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
   /* Какая ситуативная панель раскрыта поверх ленты; чипы — в одной строке. */
   const [openSituational, setOpenSituational] = useState<string | null>(null)
   const [npcGroupOpen, setNpcGroupOpen] = useState(false)
-  // «Кто в сцене» по умолчанию — полоска портретов: список в пять строк
-  // оставлял рассказу ведущего восемь строк на экране 1080p.
-  const [sceneWhoOpen, setSceneWhoOpen] = useState(() => window.localStorage.getItem('skazanie-scene-who-v1') === 'open')
-  const toggleSceneWho = () => setSceneWhoOpen((open) => {
-    window.localStorage.setItem('skazanie-scene-who-v1', open ? 'compact' : 'open')
-    return !open
-  })
   const { columns: cellColumns, rows: cellRows } = mapGridDimensions(state.scene.cells)
   // Канон сцены — `scene.map`; старая проекция без него собирается из клеток.
   const boardMapContent = sceneMapContentSignature(state.scene)
@@ -3741,7 +3746,6 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
           onClick={() => { setNpcDossier(null); setOpenTokenLabelId(`scene-npc:${merchantPrompt.id}`) }}><Ellipsis size={18} /></button>
         <button type="button" aria-label="Закрыть" onClick={() => setNpcDossier(null)}><X size={18} /></button>
       </section>}
-      {!combatActive && <PartyQuestHud state={state} />}
       {pendingNpcTarget && preparedOpensCombat && <div className="combat-target-plate enemy" role="status" aria-label={`Выбранная цель: ${pendingNpcTarget.name}`}>
         <strong>{pendingNpcTarget.name}</strong>
         <small>{freeOpeningStrike
@@ -3800,6 +3804,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
       <TacticalBoard
         minimapCaption={state.scene.location}
         campaignId={state.sessionCode}
+        royalAudience={canShowAudience(state, boardMap, typingActorId, combatActive)}
         key={state.sessionCode}
         map={boardMap}
         columns={columns}
@@ -3883,7 +3888,7 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
           window.localStorage.setItem(MAP_LEGEND_KEY, open ? 'open' : 'closed')
         }}
       >
-        <summary><HelpCircle size={13} />Легенда доски</summary>
+        <summary aria-label="Легенда доски" title="Легенда доски">{legendOpen ? 'Легенда доски' : '?'}</summary>
         <div>
           <span><i className="legend-dot party" />Отряд</span>
           <span><i className="legend-dot summon" />Призыв</span>
@@ -4106,16 +4111,6 @@ export function DungeonMap({ state, players, turnActorId, typingActorId, canAct,
             противников — свёртком под полоской. ОЗ ходящего здесь не
             повторяются: они есть в списке отряда и в полоске жизни. */}
         {chronicleStatus && <div className="chronicle-status">{chronicleStatus}</div>}
-        {/* «Кто в сцене», как в макете исследования: живые NPC сцены, щелчок —
-            тот же разговор, что «Заговорить» в меню фишки. */}
-        {!combatActive && sceneNpcs.some((npc) => npc.alive) && <section className={`scene-who-card${sceneWhoOpen ? '' : ' compact'}`} aria-label="Кто в сцене">
-          <header><b>Кто в сцене</b><small>щелчок — заговорить</small><button type="button" className="scene-who-toggle" aria-expanded={sceneWhoOpen} aria-label={sceneWhoOpen ? 'Свернуть список до портретов' : 'Развернуть список с ролями'} title={sceneWhoOpen ? 'Свернуть до портретов' : 'Показать роли и отношение'} onClick={toggleSceneWho}><ChevronDown size={14} /></button></header>
-          {sceneNpcs.filter((npc) => npc.alive).slice(0, 5).map((npc) => <button key={npc.id} type="button" className="scene-who-row" disabled={narrating} onClick={() => openNpcDossier(npc.id, 'talk')} title={`Заговорить: ${npc.name}${npc.role ? ` — ${npc.role}` : ''}`}>
-            <NpcTokenPortrait campaignId={state.sessionCode} npcId={npc.id} name={npc.name} />
-            <span><b>{npc.name}</b><small>{npc.role || 'Персонаж'}</small></span>
-            <em>{NPC_STANCE_LABELS[visibleNpcStance(npc.stance)]}</em>
-          </button>)}
-        </section>}
         {combatActive && <div className="turn-strip" role="status" aria-live="polite" aria-label={`Раунд ${combat.round ?? 1}, ходит ${activeName}`}>
           <span className="turn-strip-round">Раунд {combat.round ?? 1}</span>
           <span className="turn-strip-actor">ходит <b className={activeHero || activeSummon ? 'ally' : 'enemy'}>{activeName}</b></span>

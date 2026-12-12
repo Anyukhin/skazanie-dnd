@@ -25,12 +25,17 @@ function assertLook(state, id, expected) {
 
 test('Два героя Асстохана сохраняют свою внешность после смены брони, повышения и перезапуска', { timeout: runnerTimeout(120_000) }, async t => {
   const server = await startTestServer(t, { storagePrefix: 'skazanie-appearance-' })
-  await setupAdmin(server)
+  const { client: admin } = await setupAdmin(server)
   const { client: owner } = await registerUser(server)
   const code = 'LOOK-2014'
   const bootstrap = { rulesetId: 'dnd_5e_2014', worldTemplateId: 'astohan-plains', campaignMode: 'adventure', startLevel: 2, slotCount: 2 }
   const { state } = await createCampaign(owner, { code, bootstrap })
   const { client: guest } = await addPlayer(server, owner, code, { heroIds: [second] })
+  const picker = '/api/campaigns?view=picker'
+  const ownHeroes = async client => expectStatus(await client.get(picker)).campaigns.find(card => card.code === code).ownHeroes
+  assert.deepEqual(await ownHeroes(owner), [{ id: first, characterSetupRequired: true }])
+  assert.deepEqual(await ownHeroes(guest), [{ id: second, characterSetupRequired: true }])
+  assert.equal(expectStatus(await owner.get('/api/campaigns')).campaigns[0].ownHeroes, undefined)
   const url = '/api/rulesets/dnd_5e_2014/character-creation'
   assert.equal(expectStatus(await owner.get(url)).appearanceVersion, 1)
   assert.equal(state.catalog_policy_id, 'phb-2014-core-v1')
@@ -49,6 +54,17 @@ test('Два героя Асстохана сохраняют свою внеш�
   assert.equal(expectStatus(await create(owner, first, 'first-look', look)).idempotent_replay, true)
   assert.equal(expectStatus(await create(owner, first, 'first-look', other), 409).code, 'IDEMPOTENCY_CONFLICT')
   const both = expectStatus(await create(guest, second, 'second-look', other)).authoritative_state
+  assert.deepEqual(await ownHeroes(admin), [])
+  for (const [client, id, appearance] of [[owner, first, look], [guest, second, other]]) {
+    const cards = await ownHeroes(client)
+    assert.deepEqual(cards.map(card => card.id), [id])
+    assert.deepEqual(cards[0].appearanceV1, appearance)
+    assert.equal(cards[0].character, hero(both, id).character)
+    assert.equal(cards[0].characterClass, 'fighter')
+    assert.equal(cards[0].level, 1)
+    assert.equal(cards[0].characterSetupStage, 'leveling')
+    assert.ok(!('inventory' in cards[0]) && !('abilities' in cards[0]))
+  }
   for (const key of ['abilities', 'hp', 'armor', 'speed', 'proficiency', 'footprint']) {
     assert.deepEqual(hero(both, first)[key], hero(both, second)[key], key)
   }
@@ -73,6 +89,11 @@ test('Два героя Асстохана сохраняют свою внеш�
     assert.equal(hero(restored, first).level, 2)
   }
   assert.equal(expectStatus(await create(owner, first, 'first-look', look)).idempotent_replay, true)
+  assert.equal((await ownHeroes(owner))[0].level, 2)
+  assert.equal((await ownHeroes(owner))[0].characterSetupRequired, undefined)
+  const cookie = guest.cookie
+  expectStatus(await guest.post('/api/auth/logout', {}))
+  expectStatus(await guest.get(picker, { cookie }), 401)
   const journal = await readJournal(server, code, { useSnapshots: false })
   const imports = journal.events.filter(event => event.event_type === 'CharacterImported')
   assert.deepEqual(imports.map(event => event.payload.patch.appearanceV1), [look, other])

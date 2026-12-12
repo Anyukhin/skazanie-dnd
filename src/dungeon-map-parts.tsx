@@ -805,8 +805,22 @@ export function BattleRollTokenCallout({ event, context }: { event: BattleEvent;
  * ведущему: он отмечает обещание исполненным или нарушенным, отношение NPC
  * сдвигает сервер (игроку та же команда — отказ).
  */
-export function PartyQuestHud({ state, onResolvePromise }: { state: GameState; onResolvePromise?: (heroId: string, promiseId: string, status: 'fulfilled' | 'broken') => void }) {
+export function PartyQuestHud({ state, weather, onResolvePromise }: { state: GameState; weather?: GameState['weather']; onResolvePromise?: (heroId: string, promiseId: string, status: 'fulfilled' | 'broken') => void }) {
   const [expanded, setExpanded] = useState(false)
+  const menu = useRef<HTMLElement>(null)
+  const toggle = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!expanded) return
+    const closeOutside = (event: Event) => {
+      if (event.target instanceof Node && !menu.current?.contains(event.target)) setExpanded(false)
+    }
+    document.addEventListener('pointerdown', closeOutside)
+    document.addEventListener('focusin', closeOutside)
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside)
+      document.removeEventListener('focusin', closeOutside)
+    }
+  }, [expanded])
   const quests = (state.worldMemory?.quests ?? []).filter((quest) => quest.status === 'active')
   const threads = (state.worldMemory?.threads ?? []).filter((thread) => (
     !['closed', 'completed', 'resolved'].includes(thread.status ?? 'active')
@@ -817,21 +831,50 @@ export function PartyQuestHud({ state, onResolvePromise }: { state: GameState; o
   const promises = (state.social?.promises ?? []).filter((promise) => promise.status === 'open')
   const npcNames = new Map((state.social?.npcs ?? []).map((npc) => [npc.id, npc.name]))
   const reputation = state.autonomy?.reputation_standing ?? []
-  if (quests.length === 0 && threads.length === 0 && promises.length === 0 && reputation.length === 0) return null
   const signalCount = quests.length + threads.length + promises.length
-  return <section className={`party-quest-hud ${expanded ? 'expanded' : ''}`} aria-label="Задачи отряда">
-    <button type="button" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>
-      <ScrollText size={15} />
-      <span>
-        <small>Задачи {quests.length} · Обещания {promises.length} · Нити {threads.length}</small>
-      </span>
+  // В авторской сцене у цели и сюжетной задачи бывают одна сводка, но
+  // разные счётчики. Оставляем оба счётчика, сводку читаем только один раз.
+  const sceneQuest = quests.find(quest => quest.title === state.scene.objective)
+  const otherQuests = quests.filter(quest => quest !== sceneQuest)
+  const questCard = (quest: typeof quests[number]) => {
+    const shared = quest === sceneQuest && otherQuests.some(other => other.summary === quest.summary)
+    const summary = shared ? '' : quest.summary?.trim()
+    const includesTitle = summary?.startsWith(quest.title)
+    const objectives = quest.objectives?.filter(text => text !== quest.title && text !== state.scene.objective && text !== summary)
+    return <article key={quest.id}>
+      <p><b>{quest.title}</b>{includesTitle && summary?.slice(quest.title.length)}</p>
+      {summary && !includesTitle && <p>{summary}</p>}
+      {objectives?.length ? <ul>{objectives.slice(0, 4).map((objective) => <li key={objective}>{objective}</li>)}</ul> : null}
+      {quest.clock && quest.clock.max > 0 && <small>{localizedQuestClockLabel(quest.clock.label)} · {quest.clock.current}/{quest.clock.max}</small>}
+    </article>
+  }
+  return <section ref={menu} className={`party-quest-hud ${expanded ? 'expanded' : ''}`} aria-label="Задачи отряда"
+    onKeyDown={(event) => {
+      if (event.key !== 'Escape' || !expanded) return
+      event.stopPropagation()
+      setExpanded(false)
+      toggle.current?.focus()
+    }}>
+    <button ref={toggle} type="button" className={`rail-item ${expanded ? 'open' : ''}`} aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>
+      <ScrollText size={20} strokeWidth={1.6} />
+      <span>Задачи</span>
       <ChevronDown size={15} />
     </button>
-    {reputation.length > 0 && <p className="party-reputation-rule">
-      <Crown size={13} />
-      <span>Слава меняет цены до ±10% и СЛ разговоров до ±3</span>
-    </p>}
     {expanded && <div>
+      {state.scene.objective && <section className="party-signal-group quest-objective">
+        <h3>Цель сцены</h3>
+        {sceneQuest ? questCard(sceneQuest) : <p>{state.scene.objective}</p>}
+      </section>}
+      {weather?.indicator && <details className="quest-weather">
+        <summary>День {weather.day}, {weather.clock} · {weather.indicator}</summary>
+        <p>{weather.weather_summary}</p>
+        {weather.indoors && <p>Герой под крышей. Погода на броски не влияет.</p>}
+        {weather.effects.map(effect => <p key={effect}>{effect}</p>)}
+      </details>}
+      {reputation.length > 0 && <p className="party-reputation-rule">
+        <Crown size={13} />
+        <span>Слава меняет цены до ±10% и СЛ разговоров до ±3</span>
+      </p>}
       {promises.length > 0 && <section className="party-signal-group">
         <h3>Открытые обещания</h3>
         {promises.map((promise) => <article key={promise.id} className="promise">
@@ -851,14 +894,9 @@ export function PartyQuestHud({ state, onResolvePromise }: { state: GameState; o
           {thread.summary && <p>{thread.summary}</p>}
         </article>)}
       </section>}
-      {quests.length > 0 && <section className="party-signal-group">
+      {otherQuests.length > 0 && <section className="party-signal-group">
         <h3>Активные задачи</h3>
-        {quests.map((quest) => <article key={quest.id}>
-          <b>{quest.title}</b>
-          {quest.summary && <p>{quest.summary}</p>}
-          {quest.objectives?.length ? <ul>{quest.objectives.slice(0, 4).map((objective) => <li key={objective}>{objective}</li>)}</ul> : null}
-          {quest.clock && quest.clock.max > 0 && <small>{localizedQuestClockLabel(quest.clock.label)} · {quest.clock.current}/{quest.clock.max}</small>}
-        </article>)}
+        {otherQuests.map(questCard)}
       </section>}
       {reputation.length > 0 && <section className="party-signal-group reputation-impact">
         <h3>Как слава влияет на правила</h3>

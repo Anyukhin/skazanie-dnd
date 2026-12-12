@@ -961,10 +961,14 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .map-legend summary { display: flex; align-items: center; gap: 7px; padding: 9px 13px; color: color-mix(in srgb, var(--spent) 30%, var(--acc2)); font-weight: 700; letter-spacing: .04em; cursor: pointer; list-style: none; }
 .map-legend summary::-webkit-details-marker { display: none; }
 .map-legend summary::after { content: '▾'; margin-left: auto; color: color-mix(in srgb, var(--frame) 35%, var(--muted)); transition: transform .15s ease; }
-.map-legend:not([open]) summary::after { transform: rotate(-90deg); }
+.map-legend:not([open]) { border-radius: 50%; border-color: var(--line2); }
+.map-legend:not([open]) summary { width: 36px; height: 36px; justify-content: center; padding: 0; color: var(--acc2); font: 700 22px/1 var(--f-serif); }
+.map-legend:not([open]) summary::after { content: none; }
+.map-legend summary:focus-visible { outline: 2px solid var(--acc2); outline-offset: 2px; }
+.map-legend[open] { z-index: 31; }
 .map-legend-credit { grid-column: 1 / -1; padding-top: 6px; border-top: 1px solid color-mix(in srgb, var(--text) 6.5%, var(--acc) 3.5%); color: var(--muted); line-height: 1.45; }
 .map-legend-credit a { color: color-mix(in srgb, var(--text2) 10%, var(--acc)); }
-.map-legend > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; padding: 0 13px 11px; border-top: 1px solid color-mix(in srgb, var(--text) 6.5%, var(--acc) 3.5%); }
+.map-legend > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; padding: 0 13px 11px; border-top: 1px solid color-mix(in srgb, var(--text) 6.5%, var(--acc) 3.5%); max-height: calc(100cqh - 85px); overflow-y: auto; overscroll-behavior: contain; }
 /* Нижнюю строку стола в бою занимает остаток хода, и легенда встаёт над ней:
    вместе они шире поля (533 + 473 при ~900 доступных) и наезжали друг на друга. */
 .map-legend span { display: flex; align-items: center; gap: 7px; }
@@ -1902,7 +1906,7 @@ body:has(.spellbook-panel) .game-area .scene-header { visibility: hidden; pointe
   .hotbar-hero-cluster { max-width: 150px; }
   .hero-pip-label, .hero-cluster-move-label, .hero-cluster-resources { display: none; }
   .combat-hotbar .action-tile { width: 138px; min-width: 138px; height: 140px; }
-  .map-legend { display: none; }
+  .map-legend { left: 10px; bottom: 10px; max-width: calc(100% - 20px); }
 }
 
 /* После вычета боковой панели рабочая ширина ноутбука меньше ширины viewport.

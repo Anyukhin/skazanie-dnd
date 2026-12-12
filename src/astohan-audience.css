@@ -1,0 +1,45 @@
+dialog.royal-audience {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  background: #100e0d;
+  color: #ffefd7;
+}
+.royal-audience::backdrop { background: #100e0d; }
+.royal-audience .board3d-canvas { width: 100%; height: 100%; pointer-events: none; }
+.royal-audience > div {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 0 5vw max(5dvh, env(safe-area-inset-bottom));
+  background: linear-gradient(#0b070884, transparent 16%, transparent 58%, #0b0708ad 81%, #0b0708 100%);
+  font-family: Georgia, serif;
+  text-shadow: 0 1px 5px #000, 0 2px 2px #000;
+  text-align: center;
+}
+.royal-audience strong { color: #f0bf72; font-size: clamp(17px, 2.45dvh, 30px); }
+.royal-audience p {
+  margin: .35em 0 0;
+  min-height: 2.65em;
+  max-width: 39em;
+  font-size: clamp(18px, min(3.2dvh, 3.4vw), 38px);
+  text-wrap: balance;
+  line-height: 1.32;
+}
+.royal-audience footer {
+  position: absolute;
+  top: max(20px, env(safe-area-inset-top));
+  right: max(22px, env(safe-area-inset-right));
+  --action-height: 44px;
+}

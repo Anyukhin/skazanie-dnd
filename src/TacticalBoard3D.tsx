@@ -12,6 +12,8 @@ import { COMBAT_ANIMATION_QUEUE_LIMIT, combatAnimationCuesFromBattleLog, combatA
 import { createSpellEffectRenderer, isSpellAnimationCue, persistentSpellLayers, systemPrefersReducedMotion, type SpellEffectActor, type SpellEffectRenderInput } from './spell-effects'
 import { createCombatEffect3D } from './board3d-effects'
 import { combatRestPose } from './astohan-combat-poses'
+import { createAudience } from './astohan-audience'
+import { councilFacing } from './astohan-council'
 import { combatCastFrame, combatDodgeReaction, combatHitReaction, teleportFigureFrame } from './astohan-combat-motion'
 import { createCombatMarker } from './astohan-combat-markers'
 import { createPersistentSpellEffect3D, createSpellEffect3D } from './board3d-spell-effects'
@@ -104,6 +106,7 @@ export function nameplateShifts(rects: readonly NameplateRect[], height: number)
 }
 
 type Runtime = {
+  replayAudience: () => void
   sync: () => void
   refresh: () => void
   skip: () => void
@@ -358,7 +361,11 @@ export default function TacticalBoard3D(props: Props) {
     let renderSamples: number[] = [], frameSamples: number[] = []
     let renderer: THREE.WebGLRenderer
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' })
+      const canvas = document.createElement('canvas')
+      canvas.className = 'board3d-canvas'
+      const context = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' })
+      if (!context) throw new Error('WebGL 2 недоступен')
+      renderer = new THREE.WebGLRenderer({ canvas, context })
     } catch {
       latest.current.onUnavailable('Браузер не смог включить 3D-графику.')
       return
@@ -371,12 +378,12 @@ export default function TacticalBoard3D(props: Props) {
     // Постобработка вызывает render несколько раз за кадр; счётчики draw calls
     // сбрасывает конвейер в начале кадра, а не каждый проход.
     renderer.info.autoReset = false
-    renderer.domElement.className = 'board3d-canvas'
     const gl = renderer.getContext()
     const debugRenderer = gl.getExtension('WEBGL_debug_renderer_info')
     renderer.domElement.dataset.gpu = String(gl.getParameter(debugRenderer?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER))
     renderer.domElement.tabIndex = 0
-    renderer.domElement.setAttribute('aria-label', 'Поле боя 3D. Стрелки выбирают клетку, Enter подтверждает. Перетаскивание двигает камеру, правая кнопка поворачивает.')
+    renderer.domElement.setAttribute('aria-label', 'Поле боя 3D. Стрелки выбирают клетку, Enter подтверждает.')
+    renderer.domElement.setAttribute('aria-description', 'Плюс и минус меняют масштаб. Shift со стрелками влево и вправо поворачивает камеру. Home показывает всю карту, End возвращает к герою.')
     element.prepend(renderer.domElement)
     const scene = new THREE.Scene()
     const persistentSpellVisuals = new Map<string, { signature: string; effect: ReturnType<typeof createPersistentSpellEffect3D> }>()
@@ -498,6 +505,7 @@ export default function TacticalBoard3D(props: Props) {
     const crownTarget = new THREE.Vector3()
     const crownTargets: Array<{ x: number; y: number; z: number }> = []
     const actorViews = new Map<string, ActorView>()
+    const audience = createAudience(renderer, scene, actorViews, invalidate)
     function labActorsReady() {
       return settings.current.catalog !== DEFAULT_ACTOR_MODEL_MANIFEST
         && [...actorViews.values()].every(({ loading, model }) => !loading && model.equipmentStatus !== 'loading')
@@ -704,7 +712,17 @@ export default function TacticalBoard3D(props: Props) {
         // дверь должна выиграть hit-test у дальней, иначе клик по открываемой
         // двери попадает в безопасную подсказку соседней.
         const reachableDoor = node.querySelector('.door-hotspot:not(.door-hotspot--out-of-reach)')
-        node.style.zIndex = String(20 + Math.round(screen.y) + (reachableDoor ? 100 : 0))
+        const npcMenu = node.querySelector<HTMLElement>('.neutral-token-menu')
+        node.style.zIndex = String(npcMenu ? 10000 : 20 + Math.round(screen.y) + (reachableDoor ? 100 : 0))
+        if (npcMenu) {
+          // У края поля меню раскрывается к центру. На низкой доске все
+          // команды остаются доступны за счёт прокрутки внутри меню.
+          const half = Math.min(164, width / 2 - 8)
+          const side = screen.x < width / 2 ? 1 : -1
+          const center = THREE.MathUtils.clamp(screen.x + side * (half + 28), half + 8, width - half - 8)
+          npcMenu.style.left = `${center - screen.x + size / 2}px`
+          npcMenu.style.top = `${height / 2 - screen.y + size / 2}px`
+        }
         // Дверь лежит на ребре, а не в центре клетки. В перспективе и после
         // поворота камеры это ребро больше не совпадает с «восточной» или
         // «южной» стороной экранного квадрата, поэтому хит-зона считается по
@@ -812,13 +830,17 @@ export default function TacticalBoard3D(props: Props) {
       }
       labelsDirty = false
     }
-    function boardScene(canvas: HTMLCanvasElement): BoardScene | null {
+    function boardScene({ canvas, texture }: ReturnType<typeof makeLayer>): BoardScene | null {
       const map = latest.current.map
       if (!map) return null
       const size = Math.max(4, Math.min(48, Math.floor(2048 / Math.max(map.width, map.height))))
       if (canvas.width !== map.width * size || canvas.height !== map.height * size) {
+        // WebGL не меняет размер уже выделенной текстуры вслед за холстом.
+        // При смене габаритов карты выделяем её заново.
+        texture.dispose()
         canvas.width = map.width * size
         canvas.height = map.height * size
+        texture.needsUpdate = true
       }
       return { map, cellSize: size, palette }
     }
@@ -831,7 +853,7 @@ export default function TacticalBoard3D(props: Props) {
     }
     function paintOverlay() {
       const current = latest.current
-      const board = boardScene(overlay.canvas), context = overlay.canvas.getContext('2d')
+      const board = boardScene(overlay), context = overlay.canvas.getContext('2d')
       if (!board || !context) return
       const size = board.cellSize
       context.clearRect(0, 0, overlay.canvas.width, overlay.canvas.height)
@@ -1029,6 +1051,10 @@ export default function TacticalBoard3D(props: Props) {
       view.root.scale.setScalar(1)
       view.reactionX = 0; view.reactionZ = 0
       view.root.rotation.x = 0; view.root.rotation.z = 0
+      if (!latest.current.passClickThroughAnimation) {
+        const facing = councilFacing(map, actor, !!latest.current.royalAudience)
+        if (facing != null) view.root.rotation.y = facing
+      }
     }
     function projectedPose(actor: BoardAnimationActor) {
       return combatRestPose(actor, latest.current.conditions?.[actor.id])
@@ -1302,7 +1328,7 @@ export default function TacticalBoard3D(props: Props) {
         if (current.lab?.effectOff === true) active.effect.group.visible = false
       }
       applyEffectLights(current.lab?.effectOff === true ? null : active.effect?.group.visible ? active.effect.group : null)
-      const board = boardScene(spell.canvas), context = spell.canvas.getContext('2d')
+      const board = boardScene(spell), context = spell.canvas.getContext('2d')
       if (board && context) {
         context.clearRect(0, 0, spell.canvas.width, spell.canvas.height)
         const primaryVolume = active.effect?.group.userData.astohanPrimary === true
@@ -1361,6 +1387,17 @@ export default function TacticalBoard3D(props: Props) {
         if (!pending.length) setPlaying(false)
       }
     }
+    // На ходу переиспользуем буферы. После последнего движения возвращаем
+    // полное разрешение и затенение даже у доски, которая обычно засыпает.
+    let settleTimer = 0
+    function cameraMoving() {
+      clearTimeout(settleTimer)
+      settleTimer = window.setTimeout(() => {
+        settleTimer = 0
+        invalidate()
+      }, 120)
+    }
+    let bufferWidth = 0, bufferHeight = 0
     function render(now: number) {
       frameId = 0
       if (disposed || document.hidden) return
@@ -1370,6 +1407,18 @@ export default function TacticalBoard3D(props: Props) {
         const motionAllowed = latest.current.animationsEnabled !== false
           && !(active ? combatAnimationUsesReducedMotion(active.cue) : systemPrefersReducedMotion())
         const lab = latest.current.lab
+        const width = element.clientWidth, height = element.clientHeight
+        if (!width || !height) return
+        // Запись width/height очищает WebGL. Между ней и отрисовкой
+        // браузер не должен успеть показать пустой холст.
+        if (!settleTimer && (bufferWidth !== width || bufferHeight !== height)) {
+          const ratio = Math.min(window.devicePixelRatio || 1, BOARD3D_QUALITY[settings.current.quality].maxDpr)
+          renderer.setDrawingBufferSize(width, height, ratio)
+          renderer.domElement.dataset.pixelRatio = String(ratio)
+          pipeline.setSize(width, height)
+          bufferWidth = width
+          bufferHeight = height
+        }
         syncViewOffset()
         // Проверяем до animate и swings.update, чтобы и в последнем кадре
         // тень дошла до конечного положения фигурки, двери или крышки.
@@ -1435,7 +1484,11 @@ export default function TacticalBoard3D(props: Props) {
           }
         }
         pipeline.setTiltShiftStrength(tiltShiftStrength(camera.zoom / fitZoom))
-        pipeline.render()
+        const staging = latest.current.royalAudience && motionAllowed && !active && !pending.length && terrain
+        if (!staging) audience.stop()
+        if (!staging || !audience.play(now, latest.current, staging.propsReady && labActorsReady(), staging.updatePropVisibility, overlay.mesh)) {
+          pipeline.render(Boolean(settleTimer))
+        }
         // Пламя живёт само: пока земля горит, доска не засыпает.
         if (burningGround && motionAllowed) invalidate()
         if (lab) {
@@ -1545,7 +1598,6 @@ export default function TacticalBoard3D(props: Props) {
       const qualityKey = settings.current.quality, profile = BOARD3D_QUALITY[qualityKey]
       const qualityChanged = lastQuality !== qualityKey
       if (qualityChanged) {
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, profile.maxDpr))
         // Карта теней пересоздаётся под новый размер при следующем кадре.
         sun.shadow.mapSize.set(profile.shadowSize, profile.shadowSize)
         sun.shadow.dispose(); sun.shadow.map = null; sun.shadow.mapPass = null
@@ -1554,7 +1606,7 @@ export default function TacticalBoard3D(props: Props) {
         measuredFrames = 0; measuredRenderMs = 0; measuredSince = performance.now()
         renderSamples = []; frameSamples = []; previousTime = 0
         renderer.domElement.dataset.quality = qualityKey
-        renderer.domElement.dataset.pixelRatio = String(renderer.getPixelRatio())
+        bufferWidth = 0
         resize()
       }
       renderer.shadowMap.enabled = current.lighting !== false && profile.shadows
@@ -1735,6 +1787,8 @@ export default function TacticalBoard3D(props: Props) {
       }
       for (const layer of [overlay, spell]) {
         if (layer.geometryKey !== signatures.geometryKey) {
+          // И слой эффектов должен иметь размер карты до первой анимации.
+          boardScene(layer)
           layer.mesh.geometry.dispose()
           diagnostics.disposed += 1
           layer.mesh.geometry = createTerrainSurfaceGeometry(map)
@@ -1782,8 +1836,7 @@ export default function TacticalBoard3D(props: Props) {
     function resize() {
       labelsDirty = true
       const width = Math.max(1, element.clientWidth), height = Math.max(1, element.clientHeight)
-      renderer.setSize(width, height, false)
-      pipeline.setSize(width, height)
+      if (bufferWidth && (bufferWidth !== width || bufferHeight !== height)) cameraMoving()
       const aspect = width / height
       camera.left = -7 * aspect; camera.right = 7 * aspect; camera.top = 7; camera.bottom = -7
       camera.updateProjectionMatrix()
@@ -1929,6 +1982,21 @@ export default function TacticalBoard3D(props: Props) {
       if (cell) latest.current.cells.find((node) => node.x === cell.x && node.y === cell.y && node.interactive)?.onActivate?.()
     }
     const keyDown = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return
+      const direction = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0
+      if (event.key === '+' || event.key === '=' || event.key === '-' || (direction && event.shiftKey) || event.key === 'Home' || event.key === 'End') {
+        event.preventDefault()
+        event.stopPropagation()
+        cameraGoal = null
+        lastUserCameraAt = performance.now()
+        if (event.key === 'Home') reset()
+        else if (event.key === 'End') {
+          const hero = latest.current.animationActors?.find((actor) => actor.id === latest.current.focusActorId)
+          if (hero) runtime.current?.focus(hero.x, hero.y)
+        } else if (direction) runtime.current?.turn(direction * Math.PI / 4)
+        else runtime.current?.zoom(event.key === '-' ? .8 : 1.25)
+        return
+      }
       const directions: Record<string, [number, number]> = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }
       if (directions[event.key]) {
         event.preventDefault()
@@ -1963,6 +2031,7 @@ export default function TacticalBoard3D(props: Props) {
     }
     const wheelGuard = (event: WheelEvent) => { controls.enableZoom = !latest.current.wheelZoomRequiresAltKey || event.altKey }
     const visibility = () => {
+      if (document.hidden) audience.stop()
       measuredFrames = 0; measuredRenderMs = 0; measuredSince = performance.now()
       if (terrain && document.hidden) swings.update(terrain.group, performance.now(), false)
       skip(); sync()
@@ -1977,12 +2046,17 @@ export default function TacticalBoard3D(props: Props) {
     renderer.domElement.addEventListener('wheel', wheelGuard, { capture: true, passive: true })
     renderer.domElement.addEventListener('webglcontextlost', contextLost)
     document.addEventListener('visibilitychange', visibility)
-    const cameraChanged = () => { labelsDirty = true; invalidate() }
+    const cameraChanged = () => {
+      if (userCameraActive) cameraMoving()
+      labelsDirty = true
+      invalidate()
+    }
     controls.addEventListener('change', cameraChanged)
     // Игрок взял камеру сам — подъезд к действию больше не тянет её обратно.
     controls.addEventListener('start', () => { cameraGoal = null; userCameraActive = true; lastUserCameraAt = performance.now() })
     controls.addEventListener('end', () => { userCameraActive = false; lastUserCameraAt = performance.now() })
     runtime.current = { sync, refresh: invalidate, skip, reset,
+      replayAudience: audience.replay,
       turn(angle) { camera.position.sub(controls.target).applyAxisAngle(new THREE.Vector3(0, 1, 0), angle).add(controls.target); controls.update(); invalidate() },
       zoom(factor) { labelsDirty = true; camera.zoom = THREE.MathUtils.clamp(camera.zoom * factor, controls.minZoom, controls.maxZoom); camera.updateProjectionMatrix(); invalidate() },
       focus(x, y, onlyIfHidden) {
@@ -2000,6 +2074,8 @@ export default function TacticalBoard3D(props: Props) {
     return () => {
       disposed = true
       sceneAbort.abort()
+      audience.stop()
+      clearTimeout(settleTimer)
       if (frameId) cancelAnimationFrame(frameId)
       if (initialCameraFit) cameras.set(cameraKey, { position: camera.position.clone(), target: controls.target.clone(), zoom: camera.zoom, fitZoom })
       else cameras.delete(cameraKey)
@@ -2057,58 +2133,64 @@ export default function TacticalBoard3D(props: Props) {
   }} onClickCapture={(event) => {
     if (props.animationsEnabled !== false && playing && (event.target as HTMLElement).closest('.board3d-labels')) { event.preventDefault(); event.stopPropagation(); runtime.current?.skip() }
   }}>
-    <div className="board3d-tools" role="group" aria-label="Камера 3D">
-      <button type="button" onClick={() => runtime.current?.turn(-Math.PI / 4)} aria-label="Повернуть камеру влево">↶</button>
-      <button type="button" onClick={() => runtime.current?.turn(Math.PI / 4)} aria-label="Повернуть камеру вправо">↷</button>
-      <button type="button" onClick={() => runtime.current?.zoom(1.25)} aria-label="Приблизить карту">+</button>
-      <button type="button" onClick={() => runtime.current?.zoom(.8)} aria-label="Отдалить карту">−</button>
-      <button type="button" onClick={() => runtime.current?.reset()}>Вся карта</button>
+    <div className="board3d-tools">
       {qualityNote && <span className="board3d-quality-note" role="status">{qualityNote}</span>}
-      {/* Настройки вида — раз в сессию, а не каждый ход: они убраны в одно
-          меню, на виду остаётся только камера. */}
-      <details className="board3d-models board3d-view">
-        <summary>Вид</summary>
-        <div>
-      <label>Качество<select className="board3d-quality" aria-label="Качество 3D" title="Качество 3D" value={quality} onChange={(event) => {
-        const next = board3DQuality(event.target.value)
-        // Выбор игрока сильнее автоснижения: дальше качество не трогаем.
-        autoQuality.current = false
-        setQualityNote('')
-        setQuality(next)
-        try { localStorage.setItem(QUALITY_STORAGE_KEY, next) } catch { /* Профиль работает без сохранения. */ }
-      }}>{Object.entries(BOARD3D_QUALITY).map(([key, profile]) => <option key={key} value={key}>{profile.label}</option>)}</select></label>
-      <label>Крыша<select className="board3d-roof-mode" aria-label="Крыша" title="Отображение крыши и сводов" value={roofMode} onChange={(event) => {
-        const next = roofModeValue(event.target.value)
-        setRoofMode(next)
-        try { localStorage.setItem(ROOF_STORAGE_KEY, next) } catch { /* Режим работает без сохранения. */ }
+      <details className="board3d-view" onKeyDown={(event) => {
+        if (event.key !== 'Escape' || !event.currentTarget.open) return
+        event.stopPropagation()
+        event.currentTarget.open = false
+        event.currentTarget.querySelector('summary')?.focus()
       }}>
-        <option value="cutaway">Срез крыши</option>
-        <option value="full">Полная крыша</option>
-        <option value="hidden">Без крыши</option>
-      </select></label>
-      <label>Задний план<select className="board3d-backdrop" aria-label="Фон 3D" title="Вид заднего плана 3D" value={backdropStyle} onChange={(event) => {
-        const next = backdropStyleValue(event.target.value)
-        setBackdropStyle(next)
-        try { localStorage.setItem(BACKDROP_STORAGE_KEY, next) } catch { /* Режим работает без сохранения. */ }
-      }}>
-        <option value="landscape">Пейзаж</option>
-        <option value="atlas">Атлас</option>
-        <option value="classic">Классический</option>
-      </select></label>
-      <button type="button" aria-label="Показывать FPS" aria-pressed={showFps} onClick={() => {
-        const value = !showFps
-        setShowFps(value)
-        try { localStorage.setItem(FPS_STORAGE_KEY, String(value)) } catch { /* Счётчик работает без сохранения. */ }
-      }}>{showFps ? 'Скрыть частоту кадров' : 'Показать частоту кадров'}</button>
-        </div>
-      </details>
-      <details className="board3d-models">
-        <summary>Фигурки</summary>
+        <summary className="game-action is-compact">Вид</summary>
         <div>
-          <label>Участник<select aria-label="Участник для выбора фигурки" value={selectedModelActor} onChange={(event) => setModelActor(event.target.value)} disabled={!actors.length}>{actors.map((actor) => <option key={actor.id} value={actor.id}>{actor.label}</option>)}</select></label>
-          <label>Модель<select aria-label="Модель фигурки" value={models[selectedModelActor] ?? ''} onChange={(event) => chooseModel(event.target.value)} disabled={!actors.length}><option value="">По персонажу</option>{availableActorModels(catalog).map((option) => <option key={option.key} value={option.key}>{option.label}</option>)}</select></label>
-          <p>Внешний вид сохраняется в этом браузере.</p>
-          {modelWarning && <p role="status">{modelWarning}</p>}
+          {props.royalAudience && props.animationsEnabled !== false && !systemPrefersReducedMotion() && <button className="game-action is-compact" type="button" onClick={event => {
+            event.currentTarget.blur()
+            event.currentTarget.closest('details')?.removeAttribute('open')
+            runtime.current?.replayAudience()
+          }}>Повторить аудиенцию</button>}
+          <label>Качество<select className="board3d-quality" aria-label="Качество 3D" title="Качество 3D" value={quality} onChange={(event) => {
+            const next = board3DQuality(event.target.value)
+            // Выбор игрока сильнее автоснижения: дальше качество не трогаем.
+            autoQuality.current = false
+            setQualityNote('')
+            setQuality(next)
+            try { localStorage.setItem(QUALITY_STORAGE_KEY, next) } catch { /* Профиль работает без сохранения. */ }
+          }}>{Object.entries(BOARD3D_QUALITY).map(([key, profile]) => <option key={key} value={key}>{profile.label}</option>)}</select></label>
+          <label>Крыша<select className="board3d-roof-mode" aria-label="Крыша" title="Отображение крыши и сводов" value={roofMode} onChange={(event) => {
+            const next = roofModeValue(event.target.value)
+            setRoofMode(next)
+            try { localStorage.setItem(ROOF_STORAGE_KEY, next) } catch { /* Режим работает без сохранения. */ }
+          }}>
+            <option value="cutaway">Срез крыши</option>
+            <option value="full">Полная крыша</option>
+            <option value="hidden">Без крыши</option>
+          </select></label>
+          <label>Задний план<select className="board3d-backdrop" aria-label="Фон 3D" title="Вид заднего плана 3D" value={backdropStyle} onChange={(event) => {
+            const next = backdropStyleValue(event.target.value)
+            setBackdropStyle(next)
+            try { localStorage.setItem(BACKDROP_STORAGE_KEY, next) } catch { /* Режим работает без сохранения. */ }
+          }}>
+            <option value="landscape">Пейзаж</option>
+            <option value="atlas">Атлас</option>
+            <option value="classic">Классический</option>
+          </select></label>
+          <button type="button" className="game-action is-compact" aria-label="Показывать FPS" aria-pressed={showFps} onClick={() => {
+            const value = !showFps
+            setShowFps(value)
+            try { localStorage.setItem(FPS_STORAGE_KEY, String(value)) } catch { /* Счётчик работает без сохранения. */ }
+          }}>{showFps ? 'Скрыть частоту кадров' : 'Показать частоту кадров'}</button>
+          <details className="board3d-models">
+            <summary>Фигурки</summary>
+            <div>
+              <label>Участник<select aria-label="Участник для выбора фигурки" value={selectedModelActor} onChange={(event) => setModelActor(event.target.value)} disabled={!actors.length}>{actors.map((actor) => <option key={actor.id} value={actor.id}>{actor.label}</option>)}</select></label>
+              <label>Модель<select aria-label="Модель фигурки" value={models[selectedModelActor] ?? ''} onChange={(event) => chooseModel(event.target.value)} disabled={!actors.length}><option value="">По персонажу</option>{availableActorModels(catalog).map((option) => <option key={option.key} value={option.key}>{option.label}</option>)}</select></label>
+              <p>Внешний вид сохраняется в этом браузере.</p>
+              {modelWarning && <p role="status">{modelWarning}</p>}
+            </div>
+          </details>
+          <p>Перетаскивание сдвигает карту, правая кнопка поворачивает. {props.wheelZoomRequiresAltKey ? 'Alt + колесо меняют' : 'Колесо меняет'} масштаб. На сенсорном экране поворачивайте и масштабируйте двумя пальцами.</p>
+          <p>На поле клавиши + и − меняют масштаб, Shift + ← и → поворачивают камеру. Home показывает всю карту{props.focusActorId ? ', End возвращает к герою' : ''}.</p>
+          {!props.lab && !props.compareRenderers && <button type="button" className="board3d-recover" onClick={() => props.onUnavailable('Выбран запасной режим.')}>Если поле не отображается</button>}
         </div>
       </details>
     </div>
@@ -2130,6 +2212,5 @@ export default function TacticalBoard3D(props: Props) {
       {props.movePreview.label.fire && <small className="risk">{props.movePreview.label.fire}</small>}
     </span>}
     {props.animationsEnabled !== false && playing && props.lab?.cueProgress == null && <button type="button" className="board3d-skip" onClick={() => runtime.current?.skip()}>Пропустить анимацию</button>}
-    <p className="board3d-help">Перетащить — сдвиг · Правая кнопка — поворот · {props.wheelZoomRequiresAltKey ? 'Alt + колесо' : 'Колесо'} — масштаб</p>
   </div>
 }

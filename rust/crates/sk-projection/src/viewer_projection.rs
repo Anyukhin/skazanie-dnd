@@ -22,9 +22,8 @@
 //! - `slice(0, n)` считает единицы UTF-16, как JS; суррогатная пара, которую JS
 //!   разрезал бы пополам, отбрасывается целиком (строка Rust не держит
 //!   одиночный суррогат);
-//! - ключи раскрытых клеток для подсветки областей в событиях собираются прямо
-//!   из `scene.cells` (тот же набор, что `publicSceneFor(...).cells`), без
-//!   проекции карты, которая в этот набор не входит.
+//! - подсветка областей в событиях использует исследованные клетки из
+//!   `scene.cells`, даже если вне боя видна вся освещённая галерея Штормберга.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -35,6 +34,8 @@ use sk_core::{hash, js, re, text};
 use sk_rules::combat::observations::{concealed, observed_immunities, OBSERVED_IMMUNITIES};
 use sk_rules::tactical_geometry::Scene;
 use sk_tactical::tactical_map::{self as tmap, PropMount, TacticalMap, TacticalMapError, TacticalProp};
+
+mod audience;
 
 // --- ошибки ------------------------------------------------------------------------
 
@@ -2159,7 +2160,8 @@ fn admin_room(state: &Value, actor: &Value) -> R<Value> {
         })
         .collect();
     room.insert("merchants".into(), Value::Array(merchants));
-    let mut scene = admin_scene_for(get(source, "scene"), &scenario_id);
+    let audience = audience::scene_for(state, &actor_s, true);
+    let mut scene = admin_scene_for(audience.as_ref().or_else(|| get(source, "scene")), &scenario_id);
     project_astohan_result(state, &mut scene);
     room.insert("scene".into(), scene);
     room.insert("scene_npcs".into(), Value::Array(protected_npcs_peaceful(state, scene_npcs)));
@@ -2636,7 +2638,8 @@ fn player_room(raw_state: &Value, user: Option<&Value>, actor: &Value) -> R<Valu
     let raw_scene = get(source, "scene");
     let current_location = js::s(coalesce(coalesce(get(raw_scene, "location_id"), get(raw_scene, "locationId")), get(get(source, "worldMap"), "currentLocationId")));
     let scenario_id = scenario_id_for(source);
-    let scene = public_scene_for_with_scenario(raw_scene, get(get(source, "locationLevels"), &current_location), &scenario_id)?;
+    let audience = audience::scene_for(state, &actor_s, false);
+    let scene = public_scene_for_with_scenario(audience.as_ref().or(raw_scene), get(get(source, "locationLevels"), &current_location), &scenario_id)?;
     let merchants: Vec<Value> = arr(get(visible_ref, "merchants"))
         .iter()
         .filter(|merchant| sk_economy::merchant_economy::merchant_trade_availability_for(state, Some(merchant), false).can_trade)
@@ -2653,7 +2656,16 @@ fn player_room(raw_state: &Value, user: Option<&Value>, actor: &Value) -> R<Valu
         }
         actors.push(public_actor_with_footprint(entry, false));
     }
-    let scene_npcs = sk_npc_world::npc_positioning::scene_npcs_for_viewer(state);
+    let mut scene_npcs = sk_npc_world::npc_positioning::scene_npcs_for_viewer(state);
+    // Дополнительный свет относится только к плану зала. Посты персонажей,
+    // эффекты и журнал проверяем по исследованным клеткам исходной сцены.
+    let cell_keys = if audience.is_some() {
+        let explored = scene_revealed_keys(raw_scene)?;
+        scene_npcs.retain(|npc| public_point(Some(npc)).is_some_and(|point| explored.contains(&point.key())));
+        explored
+    } else {
+        revealed_keys_from_cells(scene.get("cells"))
+    };
     let public_players = public_state.get("players").cloned();
     let visible_ids: IndexSet<String> = arr(public_players.as_ref())
         .iter()
@@ -2663,7 +2675,6 @@ fn player_room(raw_state: &Value, user: Option<&Value>, actor: &Value) -> R<Valu
         .map(|entry| text_of(get(Some(entry), "id"), 120))
         .filter(|id| !id.is_empty())
         .collect();
-    let cell_keys = revealed_keys_from_cells(scene.get("cells"));
     let enemy_set = enemy_ids(source)?;
     let mut social_ids: IndexSet<String> = IndexSet::new();
     for npc in list_or_empty(get(get(source, "social"), "npcs"), "state.social.npcs")? {

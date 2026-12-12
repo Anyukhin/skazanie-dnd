@@ -342,17 +342,23 @@ export function useTileTooltip(containerRef: React.RefObject<HTMLElement | null>
     if (!container) return
     const release = () => {
       if (current.current) {
-        if (!current.current.tile.getAttribute('title')) current.current.tile.setAttribute('title', current.current.title)
+        if (current.current.title && !current.current.tile.getAttribute('title')) current.current.tile.setAttribute('title', current.current.title)
         current.current = null
       }
       setTip(null)
     }
     const show = (target: EventTarget | null) => {
-      const tile = (target as HTMLElement | null)?.closest?.('.action-tile') as HTMLElement | null
+      const tile = (target as HTMLElement | null)?.closest?.('.action-tile, [data-hud-tip]') as HTMLElement | null
       if (!tile || !container.contains(tile)) return
       if (current.current?.tile === tile) return
       release()
       const title = tile.getAttribute('title') ?? ''
+      if (tile.dataset.hudTip) {
+        const rect = tile.getBoundingClientRect()
+        current.current = { tile, title: '' }
+        setTip({ left: rect.left + rect.width / 2, top: rect.top, title: tile.dataset.hudTip, body: tile.dataset.hudBody ?? '', cost: '', costKind: '', meta: '' })
+        return
+      }
       if (!title) return
       tile.removeAttribute('title')
       current.current = { tile, title }
@@ -371,12 +377,15 @@ export function useTileTooltip(containerRef: React.RefObject<HTMLElement | null>
       if (current.current && next && current.current.tile.contains(next)) return
       release()
     }
+    const dismiss = (event: KeyboardEvent) => { if (event.key === 'Escape') release() }
+    container.addEventListener('keydown', dismiss)
     container.addEventListener('pointerover', over)
     container.addEventListener('pointerout', out)
     container.addEventListener('focusin', over)
     container.addEventListener('focusout', out)
     container.addEventListener('pointerdown', release)
     return () => {
+      container.removeEventListener('keydown', dismiss)
       container.removeEventListener('pointerover', over)
       container.removeEventListener('pointerout', out)
       container.removeEventListener('focusin', over)

@@ -179,6 +179,42 @@ fn created_hero_ids(state: &Value) -> Vec<String> {
 
 // --- GET /api/campaigns -----------------------------------------------------
 
+/// Только явно закреплённые за аккаунтом слоты этой кампании. Право
+/// администратора управлять любым героем не означает владение им.
+fn own_hero_cards(user: &Value, code: &str, state: &Value) -> Vec<Value> {
+    let ids = array(campaign_membership(user, code).and_then(|member| member.get("heroIds")));
+    if ids.is_empty() || state.get("sessionCode").and_then(Value::as_str) != Some(code) {
+        return Vec::new();
+    }
+    let mut heroes = Vec::new();
+    for player in array(state.get("players")) {
+        let Some(id) = player.get("id").filter(|id| id.is_string() && ids.contains(id)) else { continue };
+        let mut hero = json!({ "id": id });
+        if js::is_true(player.get("characterSetupRequired")) {
+            hero["characterSetupRequired"] = Value::Bool(true);
+            if player.get("characterSetupStage").and_then(Value::as_str) != Some("leveling") {
+                heroes.push(hero);
+                continue;
+            }
+            hero["characterSetupStage"] = Value::from("leveling");
+        }
+        for field in ["character", "role", "characterClass", "level", "species", "appearanceV1", "portraitPosition", "initials"] {
+            if let Some(value) = player.get(field) {
+                hero[field] = value.clone();
+            }
+        }
+        if let Some(species) = player.pointer("/abilityGeneration/speciesOptionId").and_then(Value::as_str) {
+            hero["abilityGeneration"] = json!({ "speciesOptionId": species });
+        }
+        if player.get("portrait").and_then(Value::as_str) == Some("/assets/party-portraits.png") {
+            hero["portrait"] = player["portrait"].clone();
+        }
+        heroes.push(hero);
+    }
+    sk_rules::custom_images::overlay_players(state, &mut heroes);
+    heroes
+}
+
 /// Карточка кампании списка (4452–4467).
 fn campaign_card(user: &Value, code: &str, room: &Room, state: &Value) -> Value {
     let party = state.get("partyMemberIds");
@@ -224,6 +260,7 @@ fn campaign_card(user: &Value, code: &str, room: &Room, state: &Value) -> Value 
 fn list_campaigns(ctx: &mut RouteCtx) -> RouteFuture<'_> {
     Box::pin(async move {
         let user = require_user(ctx).await?;
+        let include_heroes = ctx.search_param("view").as_deref() == Some("picker");
         let rooms = all_rooms(&ctx.state).await?;
         let accounts = ctx.state.accounts.clone();
         let listed = match rooms {
@@ -236,7 +273,11 @@ fn list_campaigns(ctx: &mut RouteCtx) -> RouteFuture<'_> {
                             continue;
                         }
                         let updated = room.updated_at.clone().unwrap_or_default();
-                        cards.push((updated, campaign_card(&user, &room.code, room, state)));
+                        let mut card = campaign_card(&user, &room.code, room, state);
+                        if include_heroes {
+                            card["ownHeroes"] = Value::Array(own_hero_cards(&user, &room.code, state));
+                        }
+                        cards.push((updated, card));
                     }
                     // `String(right.updatedAt || '').localeCompare(String(left.updatedAt || ''))`.
                     cards.sort_by(|left, right| sk_core::text::locale_compare(&right.0, &left.0));

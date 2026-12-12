@@ -41,23 +41,30 @@
 .table-shell .rail-logo {
   flex: none;
   display: flex;
-  gap: 14px;
+  align-self: center;
+  gap: 12px;
   align-items: center;
   width: auto;
-  height: auto;
+  height: min(58px, calc(100% - 6px));
   margin: 0;
+  padding: 0 12px;
+  border: 1px solid var(--menu-metal);
+  border-radius: 6px;
+  background: var(--acc-soft);
   color: var(--acc2);
-  font: 600 29px/1 var(--f-display);
+  font: 600 22px/1 var(--f-display);
 }
+.table-shell .rail-logo-title { display: grid; gap: 2px; text-align: left; }
+.table-shell .rail-logo-title strong { display: flex; align-items: center; justify-content: space-between; gap: 5px; font: 600 15px/1 var(--f-ui); color: var(--text); }
+.table-shell .rail-logo:hover { border-color: var(--acc2); background: color-mix(in srgb, var(--acc) 18%, var(--panel)); }
 .table-shell .rail-logo-mark {
-  width: 33px;
-  height: 33px;
+  width: 27px;
+  height: 27px;
   border: 1px solid var(--acc2);
   border-radius: 4px;
   background: linear-gradient(135deg, var(--acc2), var(--acc));
   box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--acc-ink) 45%, transparent);
 }
-.table-shell .rail-logo:hover .rail-logo-mark { background: var(--acc2); }
 .table-shell .rail-navs, .rail-sections {
   display: flex;
   flex-direction: row;
@@ -120,12 +127,12 @@
 }
 @media (min-width: 761px) and (max-width: 1250px) {
   .table-shell .rail-navs > .rail-item span, .table-shell .master-menu-button span { display: none; }
-  .table-shell .rail-logo { font-size: 25px; }
+  .table-shell .rail-logo { padding-inline: 8px; }
   .rail-sections .rail-item { font-size: 19px; }
   .table-shell .rail-navs { gap: 4px; }
 }
 @media (min-width: 761px) and (max-width: 1000px) {
-  .table-shell .rail-logo > span:last-child { display: none; }
+  .table-shell .rail-logo-mark { display: none; }
   .table-shell .app-rail { gap: 6px; }
   .table-shell .rail-item { gap: 5px; padding-inline: 5px; }
 }
@@ -138,8 +145,7 @@
 @media (max-width: 760px) {
   .app.table-shell { --shell-top: 58px; padding-bottom: var(--mobile-tabbar); }
   .table-shell .app-rail { align-items: center; gap: 6px; padding-inline: 18px 10px; }
-  .table-shell .rail-logo { margin-right: auto; font-size: 25px; height: 100%; }
-  .table-shell .rail-logo-mark { width: 27px; height: 27px; }
+  .table-shell .rail-logo { margin-right: auto; }
   .table-shell .rail-logo-mark svg { width: 18px; }
   .table-shell .mobile-menu {
     position: static;

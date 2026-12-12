@@ -109,13 +109,17 @@ test('Арес становится противником после двух �
   assert.ok(!accepted.state.agentInteraction)
   const combat = accepted.state.mechanics.combat
   assert.equal(combat.active, true)
+  const before = await journal()
+  const combatFog = before.state.scene.map.layers.revealed
+  assert.notEqual(split.state.scene.map.layers.revealed, combatFog, 'панорама галереи действует только до начала боя')
+  assert.equal(accepted.state.scene.map.layers.revealed, combatFog)
   assert.ok([hero.id, ally.id].includes(combat.initiative[combat.active_index].actor_id), 'После первого хода NPC управление вернулось отряду')
   for (const client of [first, second]) {
     const view = expectStatus(await room(client))
     assert.equal(view.state.mechanics.combat.active, true)
+    assert.equal(view.state.scene.map.layers.revealed, combatFog)
     assert.doesNotMatch(JSON.stringify(view), /astohan:ares-v1|action_profiles|server-owned-authored-npc-profile/u)
   }
-  const before = await journal()
   assert.equal(count(before, 'PartyDecisionOpened'), 1)
   assert.equal(count(before, 'PartyDecisionConsumed'), 1)
   assert.equal(count(before, 'CombatStarted'), 1)

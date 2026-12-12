@@ -967,7 +967,11 @@ function addProps(map: TacticalMap, parent: THREE.Group, lighting: boolean, poin
     const bounds = new THREE.Box3().setFromObject(object)
     return bounds.isEmpty() ? [] : [{ propId: prop.id, zOrder: prop.zOrder, object, bounds }]
   })
+  // Декор галереи не входит в объёмы выбора и не перехватывает щелчки.
+  const windows = map.locationId === 'astohan-stormberg' ? library.dressGallery(propsGroup, map) : undefined
   const batches = batchEnvironmentMeshes(propsGroup)
+  const upperTier = windows && batchEnvironmentMeshes(windows)
+  if (windows) propsGroup.add(windows)
   propsGroup.userData.originalDrawCalls = batches.originalDrawCalls
   propsGroup.userData.batchedDrawCalls = batches.batchedDrawCalls
   if (propsGroup.children.length) parent.add(propsGroup)
@@ -977,7 +981,12 @@ function addProps(map: TacticalMap, parent: THREE.Group, lighting: boolean, poin
   return {
     group: propsGroup,
     pickTargets,
-    updateVisibility: batches.updateVisibility,
+    updateVisibility(camera: THREE.Camera) {
+      batches.updateVisibility(camera)
+      // При взгляде с севера убираем верхний ярус, чтобы он не заслонял фигуры.
+      if (windows) windows.visible = camera.getWorldDirection(new THREE.Vector3()).z < -.08
+      if (windows?.visible) upperTier?.updateVisibility(camera)
+    },
     lights,
     fire,
     dispose() {
@@ -985,6 +994,7 @@ function addProps(map: TacticalMap, parent: THREE.Group, lighting: boolean, poin
       propsGroup.removeFromParent()
       lightGroup.removeFromParent()
       fire?.dispose()
+      upperTier?.dispose()
       batches.dispose()
       library.dispose()
       for (const light of lights) {
@@ -1289,6 +1299,7 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
   const contactShadows = options.lighting !== false && landscapeDetail !== 'minimal' ? createContactShadows3D(map) : null
   if (contactShadows) groundGroup.add(contactShadows.mesh)
   let propAssets: PropModelAssets | null = null
+  let propsReady = false
   const propAbort = new AbortController()
   // Пакет стиля нужен и полу, и предметам: один запрос на оба.
   const stylePack: Promise<GraphicsStylePack | null> = options.graphicsStyle !== false && typeof window !== 'undefined'
@@ -1367,8 +1378,12 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
         roofs = nextRoofs
         group.add(roofs.group)
       }
+    }).catch(() => {}).finally(() => {
+      if (disposed) return
+      // После ошибки остаётся встроенный реквизит. Замены в кадре уже не будет.
+      propsReady = true
       options.onReady?.()
-    }).catch(() => {})
+    })
   }
 
   let authoritativeArtLoaded = false
@@ -1652,6 +1667,7 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
       props.fire?.animate(seconds)
     },
     getPropPickTargets: () => disposed ? [] : props.pickTargets,
+    get propsReady() { return propsReady },
     updatePropVisibility: (camera: THREE.Camera) => props.updateVisibility(camera),
     /** Тающая крона: середины фигурок в мире на этот кадр. */
     setSeeThroughTargets: (points: ReadonlyArray<{ x: number; y: number; z: number; radius?: number }>) => seeThrough.setTargets(points),

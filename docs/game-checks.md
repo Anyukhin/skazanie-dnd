@@ -23,6 +23,7 @@
 | Новый герой требует выборов первого уровня, для 2014 — `phbCreation`. Импортом нельзя перезаписать готового героя | `sk-character/tests/character_lifecycle.rs`, `sk-heroes/tests/character_creation_phb.rs` | `heroes-api` |
 | Внешность героя необязательна. Рост ограничен выбранным видом, остальные параметры берутся из каталога. Сверь фигурки двух игроков после смены брони, повышения уровня и перезапуска, а также повтор старого импорта без внешности | `sk-chargen/src/hero_appearance.rs`, `sk-character/tests/character_lifecycle.rs`, `sk-projection/tests/viewer_projection.rs` | `hero-appearance-api` |
 | Медальон, карточки отряда и инициатива используют один снимок облика. Проверь смену героя, отсутствие WebGL, приоритет своей картинки и прежний спрайт | `test/game-hero-portrait.test.mjs`, `test/game-session-state.test.mjs` | — |
+| В `GET /api/campaigns?view=picker` видны только свои места в каждой партии. Проверь пустое место, повышение уровня, загруженный портрет, администратора без места и завершённую сессию | `sk-server/src/routes/campaigns.rs` | `hero-appearance-api`, `custom-images-api` |
 | Для каждого вида и подрасы в обеих редакциях есть три готовых облика. Проверь границы роста, недопустимые поля и восстановление черновика после смены подрасы | `test/hero-appearance-ui.test.mjs`, `test/character-creation-draft.test.mjs` | — |
 | Сверь снимки причёсок и бород с портретом героя после смены цвета волос. Для снимков используется одна сцена, которая освобождается при выходе из шага. Без WebGL все варианты доступны по имени | `test/style-preview.test.mjs`, `test/hero-appearance-ui.test.mjs` | — |
 | На трёх базовых моделях GLB в мастере и на доске рост учитывается один раз. Сверь форму лица, цвета, нормали, шлем, смену поз и освобождение ресурсов. Фигурки NPC и модели, выбранные вручную, должны сохранить прежний вид | `test/hero-appearance-model.test.mjs` | — |
@@ -62,6 +63,7 @@ Rust](../rust/AGENTS.md) §4. Для рабочего тома действуе�
 | Что должно сохраниться | Rust и модульные тесты | HTTP |
 | --- | --- | --- |
 | Сервер проверяет членство и владельца героя, заново определяет цель, путь и дальность | `sk-tactics/tests/security.rs`, `sk-server/tests/command_guard.rs`, `test/tactical-command-guard.test.mjs` | `api-integration` |
+| На мирной аудиенции виден план всей галереи. Сверь закрытые двери, скрытых персонажей и улики, начало боя и перезапуск с двумя игроками | `sk-projection/tests/viewer_projection.rs` | `astohan-court-api`, `scenario-hostility-api`, `authored-map-movement` |
 | При создании кампании игрок видит ту же карту, что при входе в комнату. Закрытые места и маршруты доступны администратору | `sk-projection/tests/viewer_projection.rs` | `world-template-api` |
 | Игрок видит только разрешённые сведения. Прогноз не раскрывает скрытую КД через процент попадания. Открытый поток учитывает выход, истечение сессии и смену доступа | `sk-projection/tests/viewer_projection.rs`, `sk-projection/tests/p1.rs`, `sk-tactics/tests/combat_forecast_disclosure.rs` | `viewer-projection-api`, `stream-live-access-api`, `stream-viewer-isolation-api` |
 | Личное наблюдение об иммунитете не переходит другому герою. Запас ячеек врага закрыт в комнате, ответе команды и уже открытом потоке | `sk-projection/tests/viewer_projection.rs`, `sk-rules/tests/observed_immunity.rs` | `enemy-decisions-api` |
@@ -202,6 +204,9 @@ Rust](../rust/AGENTS.md) §4. Для рабочего тома действуе�
 | `data/dndsu-spell-mechanics-overrides.json` | Обязательно `pnpm spells:verify` и тесты исполняемого правила в Rust |
 | Рисунки `data/authored-maps/` | `node tools/build-ascii-location-maps.mjs --all --check`. Без `--check` обновляется `data/authored-location-maps-v1.json` |
 | Масштаб, рост фигурок, пределы высоты, каталог моделей | `pnpm models:scale` |
+| Обращение короля, поворот советников, пропуск сцены | `node --test test/astohan-audience.test.mjs` |
+| Камера карты, качество графики, переход в резервный режим | `node --test test/board3d-ui.test.mjs test/board3d-camera.test.mjs test/board3d-graphics.test.mjs` |
+| Опыт героя, порог следующего уровня и вехи отряда | `node --test test/hero-experience.test.mjs` |
 | Хват и момент удара героев, видимость и снятие брони | `node --test test/actor-models.test.mjs test/astohan-hero-figures.test.mjs test/equipment-rig.test.mjs test/equipment-models.test.mjs` |
 | Атлас предметов и фактуры | `pnpm props:atlas --check` и `pnpm terrain:tiles --check`. После намеренной пересборки обнови соответствующие хеши через `pnpm props:rights` или `pnpm terrain:rights` в `data/asset-rights.json` |
 

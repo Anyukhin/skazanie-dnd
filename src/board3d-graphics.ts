@@ -5,6 +5,7 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
+import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { isFoliageMaterial } from './board3d-cutout'
 
@@ -387,6 +388,8 @@ function excludedFromOcclusion(material: THREE.Material) {
  * Стволы, мебель и стены затенение сохраняют.
  */
 class BoardGTAOPass extends GTAOPass {
+  moving = false
+  private readonly colourCopy = new FullScreenQuad(this.copyMaterial)
   private hiddenOverlays: THREE.Object3D[] = []
   private readonly resolutionScale: number
   private readonly colour: RenderPass
@@ -407,6 +410,7 @@ class BoardGTAOPass extends GTAOPass {
   }
 
   override dispose(): void {
+    this.colourCopy.dispose()
     this.colourTarget.dispose()
     this.colour.dispose()
     // В three r186 эти два материала пропущены в GTAOPass.dispose.
@@ -417,6 +421,15 @@ class BoardGTAOPass extends GTAOPass {
 
   override render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, _readBuffer: THREE.WebGLRenderTarget, deltaTime: number, maskActive: boolean): void {
     this.colour.render(renderer, writeBuffer, this.colourTarget, deltaTime, maskActive)
+    if (this.moving) {
+      // Пока камера движется, пропускаем второй проход всей геометрии для
+      // затенения стыков. Сглаживание, свет и цвет остаются теми же.
+      this.copyMaterial.uniforms.tDiffuse.value = this.colourTarget.texture
+      this.copyMaterial.blending = THREE.NoBlending
+      renderer.setRenderTarget(writeBuffer)
+      this.colourCopy.render(renderer)
+      return
+    }
     this.scene.traverseVisible((object) => {
       // Спрайт (ореол огня) — картинка, а не поверхность: в проходе нормалей он
       // был бы сплошным квадратом и затенял пол вокруг огня.
@@ -559,8 +572,9 @@ export function createBoardRenderPipeline(renderer: THREE.WebGLRenderer, scene: 
       tiltStrength = next
       updateTiltShift()
     },
-    render() {
+    render(moving = false) {
       renderer.info.reset()
+      if (gtao) gtao.moving = moving
       if (composer) composer.render()
       else renderer.render(scene, camera)
       if (uiScene.children.length) {

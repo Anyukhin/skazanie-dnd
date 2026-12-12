@@ -555,7 +555,7 @@ export function CombatEffectsLab({ combatAudio, soundMuted: soundMutedProp, onSo
           </div>
         </div>
         <div className="combat-effects-lab-board-shell">
-          {map && <TacticalBoard key={`${current?.type}:${previewId(current)}`} map={map} campaignId="combat-effects-lab" columns={WIDTH} rows={HEIGHT} irregular={false} ariaLabel="Карта галереи боевых эффектов" themeKey="combat-lab" artUrl={null} cells={cells} overlayCells={[]} lighting={false} viewResetKey={`${current?.type}:${previewId(current)}`} animationsEnabled visualBatch={batch} animationActors={boardActors} wheelZoomRequiresAltKey combatAudio={combatAudio} />}
+          {map && <TacticalBoard compareRenderers key={`${current?.type}:${previewId(current)}`} map={map} campaignId="combat-effects-lab" columns={WIDTH} rows={HEIGHT} irregular={false} ariaLabel="Карта галереи боевых эффектов" themeKey="combat-lab" artUrl={null} cells={cells} overlayCells={[]} lighting={false} viewResetKey={`${current?.type}:${previewId(current)}`} animationsEnabled visualBatch={batch} animationActors={boardActors} wheelZoomRequiresAltKey combatAudio={combatAudio} />}
           {!batch && <div className="combat-effects-lab-board-empty"><Play size={20} /><span>Нажмите «Воспроизвести»</span></div>}
         </div>
         <footer className="combat-effects-lab-stage-meta">

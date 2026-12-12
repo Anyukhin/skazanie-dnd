@@ -96,6 +96,12 @@ test('свой портрет и картинка вещи: права, пров
   assert.equal(image.url, `/api/campaigns/${CODE}/custom-images/${image.hash}`)
   assert.equal(heroIn(uploaded.body.state, 'hero-a').portrait, image.url)
   assert.equal(heroIn(uploaded.body.state, 'hero-a').portraitCustom, true)
+  const picker = async client => expectStatus(await client.get('/api/campaigns?view=picker')).campaigns.find(card => card.code === CODE)
+  const mine = await picker(a.client)
+  assert.equal(mine.ownHeroes[0].portrait, image.url)
+  assert.equal(mine.ownHeroes[0].portraitCustom, true)
+  assert.equal(JSON.stringify(await picker(b.client)).includes(image.url), false)
+  assert.equal(await picker(outsider.client), undefined)
 
   // Второй игрок видит адрес в проекции и получает файл — уже без EXIF/текста.
   const seen = heroIn(await room(b.client), 'hero-a')

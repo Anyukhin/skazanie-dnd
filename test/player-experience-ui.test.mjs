@@ -210,10 +210,12 @@ test('neutral-фишка строится только из viewer-safe scene_np
   assert.match(stylesSource, /\.neutral-token \{[\s\S]*0 0 0 2px var\(--neutral-ring\)/u)
 })
 
-test('фишка и хроника ведут к разговору, единственная кнопка торговли находится внутри него', () => {
+test('фишка открывает разговор без списка в хронике, единственная кнопка торговли находится внутри него', () => {
   assert.match(appSource, /merchantForSceneNpc\(state, sceneNpc\.id\)/u)
   assert.match(appSource, /openNpcDossier\(sceneNpc\.id, 'approach'\)/u)
-  assert.match(appSource, /openNpcDossier\(npc\.id, 'talk'\)/u)
+  assert.match(appSource, /className="npc-menu-primary[^"]*"[^]*?openNpcDossier\(sceneNpc\.id, 'talk'\)[^]*?>Заговорить<\/button>/u)
+  assert.match(appSource, /className="merchant-approach-confirm[^"]*"[^]*?approachAndTalk\(\)/u)
+  assert.doesNotMatch(appSource, /scene-who-card|scene-who-row/u)
   assert.equal(appSource.match(/onOpenMerchant\(/gu)?.length, 1)
   assert.match(appSource, /merchantTalk && <>[^]*?className="npc-dialog-trade(?:\s[^"]*)?"[^]*?onOpenMerchant\(dossierSceneNpc\.id\)/u)
   assert.match(appSource, /<MerchantScreen key=\{[^}]+\} merchant=\{selectedMerchant\}/u)

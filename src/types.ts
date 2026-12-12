@@ -2972,7 +2972,13 @@ export type RestCommand =
   | { command_type: 'SpendHitPointDie'; actor_id: string }
   | { command_type: 'CompleteRest'; actor_id: string }
 
+export type CampaignHero = Pick<Player, 'id'> & Partial<Pick<Player,
+  'character' | 'role' | 'level' | 'characterClass' | 'species' | 'appearanceV1' | 'initials' |
+  'portrait' | 'portraitPosition' | 'portraitCustom' | 'characterSetupRequired' | 'characterSetupStage'
+>> & { abilityGeneration?: Pick<CharacterAbilityGeneration, 'speciesOptionId'> }
+
 export type CampaignSummary = {
+  ownHeroes?: CampaignHero[]
   code: string
   name: string
   partyName: string

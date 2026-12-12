@@ -476,9 +476,14 @@ async function main() {
       await browser.page(0).navigate(`${baseUrl}/?room=${campaignId}`)
       const merchantNpc = (await room(baseUrl, accountCookies[0])).state.scene_npcs?.find(npc => npc.id === merchantId)
       assert.ok(merchantNpc, 'торговец присутствует на видимой карте')
-      const merchantButton = `.scene-who-row[title=${JSON.stringify(`Заговорить: ${merchantNpc.name}`)}]`
+      const merchantButton = `.neutral-token[data-actor-id=${JSON.stringify(merchantNpc.id)}]`
       await browser.page(0).waitForSelector(merchantButton, { timeoutMs: 30_000 })
-      await browser.page(0).click(merchantButton)
+      await browser.page(0).evaluate(selector => document.querySelector(selector).focus(), merchantButton)
+      for (const type of ['keyDown', 'keyUp']) {
+        await browser.page(0).command('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+      }
+      await browser.page(0).waitForSelector('.merchant-approach-confirm:not(:disabled)', { timeoutMs: 30_000 })
+      await browser.page(0).click('.merchant-approach-confirm')
       await browser.page(0).waitForSelector('.npc-dialog-trade', { timeoutMs: 30_000 })
       await browser.page(0).click('.npc-dialog-trade')
       await browser.page(0).waitForSelector('.merchant-backdrop', { timeoutMs: 30_000 })

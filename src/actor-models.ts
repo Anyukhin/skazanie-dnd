@@ -1635,7 +1635,7 @@ function lerpDirection(from: BodyDirection, to: BodyDirection, share: number): B
  * заданную сторону мира. Работает на любом риге: оси костей Quaternius и
  * KayKit разные, а направление руки — нет.
  */
-function pointBoneAt(bone: Object3D, joint: Object3D, worldDirection: Vector3): void {
+export function pointBoneAt(bone: Object3D, joint: Object3D, worldDirection: Vector3): void {
   bone.updateWorldMatrix(true, true)
   const { from, current, direction, turn, target, parent } = POINT_BONE_SCRATCH
   bone.getWorldPosition(from)

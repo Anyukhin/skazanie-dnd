@@ -46,9 +46,10 @@ import { combatAudioSpatialFromScreen, type CombatAudio } from './combat-audio'
 import { stepAudioKeyForCell } from './action-audio'
 import { cueActorId, paceCombatCuesPerActor, unseenBattleLogSuffix } from './combat-readability'
 import { BoardMiniMap, useMinimapPreference } from './hud-parts'
-import { Crosshair, Map as MapIcon } from 'lucide-react'
+import { Map as MapIcon } from 'lucide-react'
 import './tactical-board.css'
 import './board3d.css'
+import './astohan-audience.css'
 
 const TacticalBoard3D = lazy(() => import('./TacticalBoard3D'))
 const BOARD_VIEW_KEY = 'skazanie-board-view'
@@ -60,9 +61,10 @@ class Board3DErrorBoundary extends Component<{ onError: (message: string) => voi
   render() { return this.state.failed ? null : this.props.children }
 }
 
-/** Режим принадлежит зрителю, а не кампании: оба вида отправляют те же команды. */
+/** Игровой стол открывается в 3D. В лаборатории можно сравнить обе отрисовки. */
 export function TacticalBoard(props: TacticalBoardProps) {
   const [view, setView] = useState<'2d' | '3d'>(() => {
+    if (!props.compareRenderers) return '3d'
     try { return localStorage.getItem(BOARD_VIEW_KEY) === '3d' ? '3d' : '2d' } catch { return '2d' }
   })
   const [error, setError] = useState('')
@@ -74,10 +76,8 @@ export function TacticalBoard(props: TacticalBoardProps) {
   const fallback = useCallback((message: string) => {
     setError(message)
     setView('2d')
-    try { localStorage.setItem(BOARD_VIEW_KEY, '2d') } catch { /* Настройка необязательна. */ }
   }, [])
-  // Мини-карта и кнопка «К герою» принадлежат зрителю, как и вид: команды
-  // они не отправляют, только двигают камеру своего поля.
+  // Мини-карта двигает только камеру своего поля.
   const [minimapVisible, toggleMinimap] = useMinimapPreference()
   const [focusRequest, setFocusRequest] = useState<BoardFocusRequest | null>(null)
   const focusCell = useCallback((x: number, y: number) => setFocusRequest((current) => ({ x, y, nonce: (current?.nonce ?? 0) + 1 })), [])
@@ -107,13 +107,12 @@ export function TacticalBoard(props: TacticalBoardProps) {
     setFocusRequest((current) => ({ x: actor.x, y: actor.y, nonce: (current?.nonce ?? 0) + 1, onlyIfHidden: true }))
   }, [followKey])
   return <>
-    <div className="board-view-controls" role="group" aria-label="Вид карты">
+    {props.compareRenderers && <div className="board-view-controls" role="group" aria-label="Вид карты">
       <button type="button" aria-pressed={view === '2d'} onClick={() => changeView('2d')}>2D</button>
       <button type="button" aria-pressed={view === '3d'} onClick={() => changeView('3d')}>3D</button>
-    </div>
-    {props.map && <div className="board-camera-controls" role="group" aria-label="Камера поля">
+    </div>}
+    {props.map && <div className="board-camera-controls">
       <button type="button" aria-pressed={minimapVisible} onClick={toggleMinimap} aria-label="Мини-карта" title={minimapVisible ? 'Скрыть мини-карту' : 'Показать мини-карту'}><MapIcon size={17} strokeWidth={1.7} /></button>
-      {focusActor && <button type="button" onClick={() => focusCell(focusActor.x, focusActor.y)} aria-label="Камера к герою" title={`К герою: ${focusActor.label}`}><Crosshair size={17} strokeWidth={1.7} /></button>}
     </div>}
     {props.map && minimapVisible && <BoardMiniMap map={props.map} actors={props.animationActors ?? []} focusActorId={props.focusActorId} onPick={focusCell} caption={props.minimapCaption} />}
     {error && <p className="board-view-error" role="status">{error} Включён вид 2D.</p>}
@@ -467,8 +466,10 @@ const framedCameras = new Set<string>()
 
 export type TacticalBoardProps = {
   map: TacticalMap | null
+  compareRenderers?: boolean
   /** Подпись под мини-картой: где сейчас отряд. */
   minimapCaption?: string
+  royalAudience?: boolean
   campaignId?: string
   columns: number
   rows: number

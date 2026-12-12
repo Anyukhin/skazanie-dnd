@@ -2,7 +2,7 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { HeroFaceInitials, hasHeroPortrait, heroFaceMode, heroFaceStyle } from './app-shared'
 import { ancestryOf, validAppearance } from './character-creation/appearance'
 import { AppearanceMiniature } from './character-creation/AppearanceMiniature'
-import type { Player } from './types'
+import type { CampaignHero } from './types'
 import { portraitCache, type Portrait } from './character-creation/portrait-cache'
 
 export { portraitCache }
@@ -15,7 +15,7 @@ function PortraitImage({ id, portrait }: { id: string; portrait: Portrait }) {
   return url ? <img src={url} alt="" /> : <AppearanceMiniature {...portrait} />
 }
 
-type Props = { player: Player | undefined; className: string; style?: CSSProperties; children?: ReactNode; as?: 'span' | 'div' }
+type Props = { player: CampaignHero | undefined; className: string; style?: CSSProperties; children?: ReactNode; as?: 'span' | 'div' }
 
 export function GameHeroPortrait({ player, className, style, children, as: Frame = 'span' }: Props) {
   const customization = player?.appearanceV1
@@ -26,7 +26,7 @@ export function GameHeroPortrait({ player, className, style, children, as: Frame
     </Frame>
   }
   const speciesId = player.abilityGeneration?.speciesOptionId || ancestryOf(player.species || '')
-  const portrait = { classId: player.characterClass ?? player.role, speciesId, customization }
+  const portrait = { classId: player.characterClass ?? player.role ?? '', speciesId, customization }
   // Новый ключ сразу убирает предыдущего героя, даже до выполнения эффекта.
   const id = JSON.stringify(portrait)
   return <Frame className={className} data-face="appearance" style={style}>
