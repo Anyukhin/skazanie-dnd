@@ -224,6 +224,8 @@ export type Player = {
   subclass?: string
   selectedFeatureIds?: string[]
   subclassProgressionVersion?: number
+  subclassSpellSwapLevel?: number
+  bardSecrets?: { '6'?: (string | null)[]; '10'?: (string | null)[]; replacedAt?: number }
   classSkillProficiencies?: string[]
   knownSpellIds?: string[]
   preparedSpellIds?: string[]

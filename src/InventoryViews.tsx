@@ -270,7 +270,7 @@ export function CharacterEditor({ player, rulesetId, phbCatalog, targetLevel = p
     : spellRules?.schools && developmentSpells.filter((spell) => spell.level > 0 && knownSpellIds.includes(spell.id)
       && !spellRules.schools?.includes(spell.school ?? '')).length > (spellRules.unrestricted ?? 0)
       ? `Школы подкласса — ${spellRules.schools.join(' и ')}. Можно выбрать заклинаний других школ — ${spellRules.unrestricted}.` : ''
-  const stagedSpellsComplete = (!stagedSetup && !spellRules?.schools) || !spellRules || (!subclassSpellHint && knownCantrips === spellRules.cantrips
+  const stagedSpellsComplete = (!stagedSetup && !spellRules?.schools && !spellRules?.secrets) || !spellRules || (!subclassSpellHint && knownCantrips === spellRules.cantrips
     && (spellRules.mode !== 'known' || knownLeveled === spellRules.spellsKnown)
     && (spellRules.mode !== 'spellbook' || knownLeveled >= spellRules.spellbookMinimum)
     && preparedLeveled <= spellRules.preparedLimit)
@@ -287,7 +287,9 @@ export function CharacterEditor({ player, rulesetId, phbCatalog, targetLevel = p
     : !skillsValid ? 'Завершите выбор классовых навыков.'
       : !featureChoicesValid ? 'Завершите выбор классовых умений.'
         : !abilityScoreChoicesValid ? 'Выберите улучшение характеристик этого уровня.'
-          : !stagedSpellsComplete ? subclassSpellHint || 'Выберите все обязательные заговоры и заклинания этого уровня.'
+          : !stagedSpellsComplete ? subclassSpellHint || (spellRules?.secrets?.pending.length
+            ? `Тайны магии: выберите по два заклинания любого класса до ${[...new Set(spellRules.secrets.pending)].join('-го и ')}-го круга. Можно взять заговор.`
+            : 'Выберите все обязательные заговоры и заклинания этого уровня.')
             : 'Исправьте превышенные лимиты заклинаний.'
   const developmentStages = useMemo<CharacterDevelopmentStageEntry[]>(() => [
     { id: 'class', title: 'Класс', description: classOption?.label ?? 'Текущий класс' },
@@ -320,7 +322,7 @@ export function CharacterEditor({ player, rulesetId, phbCatalog, targetLevel = p
     const spell = developmentSpells.find((entry) => entry.id === spellId)
     if (!spell) return
     if (spell.level === 0) {
-      toggleSpellId('knownSpellIds', spellId, spellRules.cantrips, developmentSpells.filter((entry) => entry.level === 0 && knownSpellIds.includes(entry.id)).map((entry) => entry.id))
+      toggleSpellId('knownSpellIds', spellId, spellRules.secrets?.maximumCantrips ?? spellRules.cantrips, developmentSpells.filter((entry) => entry.level === 0 && knownSpellIds.includes(entry.id)).map((entry) => entry.id))
       return
     }
     if (spellRules.mode === 'known') {

@@ -2159,6 +2159,9 @@ fn apply_level_up(next: &Value, actor: &Value, payload: &Value, event_ruleset_id
     if field("subclass_progression_version").and_then(Value::as_i64) == Some(1) {
         updated.insert("subclassProgressionVersion".into(), int(1));
     }
+    if field("bard_secrets_version").and_then(Value::as_i64) == Some(1) {
+        updated.insert("bardSecrets".into(), json!({}));
+    }
     updated.insert("experience".into(), int(experience));
     updated.insert("hitPointIncreases".into(), Value::Array(increases.into_iter().map(int).collect()));
     let mut updated = Value::Object(updated);

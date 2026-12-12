@@ -205,6 +205,103 @@ test('Мистический рыцарь и Мистический ловкач
   }
 })
 
+test('версии развития нельзя передать импортом, повышением или выбором вместо решения сервера', { timeout: runnerTimeout(90_000) }, async (t) => {
+  const server = await startTestServer(t)
+  const { client: player } = await registerUser(server)
+  for (const [rulesetId, code] of [['dnd_5e_2014', 'PROFILE-14'], ['srd_5_2_1', 'PROFILE-24']]) {
+    const catalog = expectStatus(await player.get(`/api/rulesets/${rulesetId}/character-creation`))
+    await createCampaign(player, { code, bootstrap: { rulesetId, startLevel: 3, slotCount: 1, campaignMode: 'adventure', world: { premise: 'Учебная кампания' } } })
+    const actorId = 'hero-slot-1'
+    const document = levelOneDocument(catalog, 'fighter', 'Лин')
+    const send = (key, command) => sendCommand(player, code, key, { ...command, actor_id: actorId })
+    for (const version of [0, 1]) {
+      const forged = { ...document, schema_version: version, character: { ...document.character, subclassProgressionVersion: 1 } }
+      const refused = await send(`import-fake-${version}`, { command_type: 'ImportCharacter', document: forged })
+      assert.equal(refused.body.code, 'IMPORT_UNKNOWN_FIELD')
+    }
+    const markers = { subclassProgressionVersion: 1, subclass_progression_version: 1, growth_version: 1 }
+    expectStatus(await send('import', { command_type: 'ImportCharacter', document, ...markers }))
+    const hero = await view(player, code, actorId)
+    assert.equal(hero.subclassProgressionVersion, undefined)
+    const choices = { command_type: 'SetCharacterChoices', class_skill_proficiencies: hero.classSkillProficiencies, selected_feature_ids: hero.selectedFeatureIds, ...markers }
+    expectStatus(await send('choices', { ...choices, subclass: '' }))
+    for (const level of [1, 2]) {
+      expectStatus(await send(`level-${level}`, { command_type: 'LevelUp', expected_level: level, ...markers }))
+      assert.equal((await view(player, code, actorId)).subclassProgressionVersion, undefined)
+    }
+    if (rulesetId === 'srd_5_2_1') {
+      expectStatus(await send('subclass', { ...choices, subclass: 'Мистический рыцарь' }))
+      const knight = await view(player, code, actorId)
+      assert.equal(knight.subclassProgressionVersion, undefined)
+      assert.equal(knight.characterSheet.class_resources.maximums.spell_slots_1, undefined)
+      const learned = await send('magic', { command_type: 'SetSpellSelections', ...markers, known_spell_ids: ['magic-missile'], prepared_spell_ids: [] })
+      assert.equal(learned.body.code, 'SPELLCASTING_NOT_AVAILABLE')
+    }
+  }
+})
+
+test('Тайны магии барда хранят выборы 6-го и 10-го уровней и не выдают чужие списки раньше срока', { timeout: runnerTimeout(240_000) }, async (t) => {
+  const server = await startTestServer(t)
+  const { client: owner } = await registerUser(server)
+  const { modules: [client] } = await compileClientModules(['src/random-hero-advancement.ts'], { args: ['--resolveJsonModule', 'src/phb-rules.d.ts'] })
+  const rulesetId = 'dnd_5e_2014'
+  const catalog = expectStatus(await owner.get(`/api/rulesets/${rulesetId}/character-creation`))
+  const code = 'BARDS'
+  await createCampaign(owner, { code, bootstrap: { rulesetId, startLevel: 12, slotCount: 2, campaignMode: 'adventure', world: { premise: 'Две коллегии' } } })
+  const { client: guest } = await addPlayer(server, owner, code, { heroIds: ['hero-slot-2'] })
+  for (const [actorId, subclass, player, other] of [
+    ['hero-slot-1', 'Коллегия знаний', owner, guest],
+    ['hero-slot-2', 'Коллегия доблести', guest, owner],
+  ]) {
+    const lore = subclass === 'Коллегия знаний'
+    const random = seeded(41)
+    const document = levelOneDocument(catalog, 'bard', subclass)
+    expectStatus(await sendCommand(player, code, `import-${actorId}`, { command_type: 'ImportCharacter', actor_id: actorId, document }))
+    for (let step = 0; step < 60; step++) {
+      const hero = await view(player, code, actorId)
+      const command = client.nextRandomAdvancementCommand(hero, 12, rulesetId, random)
+      if (!command) break
+      if (command.command_type === 'SetCharacterChoices') command.subclass = hero.level >= 3 ? subclass : ''
+      if (hero.level === 9 && command.command_type === 'LevelUp') {
+        const early = { command_type: 'SetSpellSelections', actor_id: actorId, known_spell_ids: [...hero.knownSpellIds.slice(0, -1), 'aura-of-life'], prepared_spell_ids: [] }
+        assert.equal((await sendCommand(player, code, `early-${actorId}`, early)).body.code, 'SPELL_SELECTION_NOT_ALLOWED')
+      }
+      if (command.command_type === 'SetSpellSelections' && ((lore && hero.level === 6) || hero.level === 10)) {
+        // Мастер предлагает список. Подменяем только два новых места
+        // Тайн на заранее выбранные игроком заклинания.
+        const ordinary = command.known_spell_ids.filter((id) => hero.knownSpellIds.includes(id) || spellSources.get(id).sourceClasses.includes('бард'))
+        assert.equal(command.known_spell_ids.length - ordinary.length, 2)
+        const chosen = hero.level === 6 ? ['fire-bolt', 'fireball'] : ['staggering-smite', 'swift-quiver']
+        command.known_spell_ids = [...ordinary, ...chosen]
+        assert.notEqual((await sendCommand(other, code, `stranger-${actorId}-${hero.level}`, command)).status, 200)
+        const wrong = { ...command, known_spell_ids: [...ordinary, 'aura-of-purity', 'chain-lightning'] }
+        assert.equal((await sendCommand(player, code, `over-${actorId}-${hero.level}`, wrong)).body.code, 'SPELL_SELECTION_NOT_ALLOWED')
+      }
+      const key = `learn-${actorId}-${step}`
+      expectStatus(await sendCommand(player, code, key, command))
+      if (hero.level === 10 && command.command_type === 'SetSpellSelections') {
+        assert.equal(expectStatus(await sendCommand(player, code, key, command)).idempotent_replay, true)
+      }
+    }
+    const final = await view(player, code, actorId)
+    assertCompleteHero(final, { target: 12, label: subclass })
+    assert.equal(final.knownSpellIds.length, lore ? 21 : 19)
+    assert.deepEqual(final.bardSecrets['6'], lore ? ['fire-bolt', 'fireball'] : undefined)
+    assert.deepEqual(final.bardSecrets['10'], ['staggering-smite', 'swift-quiver'])
+    assert.equal(final.characterSheet.class_resources.maximums.spell_slots_5, 2)
+    assert.equal(final.characterSheet.class_resources.maximums.spell_slots_6, 1)
+  }
+  await server.restart()
+  for (const [player, id] of [[owner, 'hero-slot-1'], [guest, 'hero-slot-2']]) {
+    const hero = await view(player, code, id)
+    assert.equal(hero.level, 12)
+    assert.deepEqual(hero.bardSecrets['10'], ['staggering-smite', 'swift-quiver'])
+    const card = hero.combatSpells.find((entry) => entry.id === 'swift-quiver')
+    assert.equal(card.prepared, true)
+    assert.equal(card.spellcastingAbility, 'cha')
+  }
+})
+
 const SETUPS = [
   { rulesetId: 'dnd_5e_2014', target: 7, bootstrap: { worldTemplateId: 'astohan-plains', campaignMode: 'adventure' }, prefix: 'RNDA' },
   { rulesetId: 'dnd_5e_2014', target: 12, bootstrap: { campaignMode: 'adventure', world: { premise: 'Двенадцать путей к вершине' } }, prefix: 'RNDP' },
@@ -243,7 +340,8 @@ test('случайный герой в кампании с повышенным 
           for (const id of [...hero.knownSpellIds, ...hero.preparedSpellIds]) {
             const source = spellSources.get(id)
             assert.ok(source?.sourceBooks.some((book) => /^player's handbook$/iu.test(book)), `${label}: книга заклинания ${id}`)
-            assert.ok(source.sourceClasses.includes(casterNames[classId]) || hero.creationBenefits?.expanded_spells?.includes(id), `${label}: классовый список ${id}`)
+            const secret = hero.bardSecrets?.['6']?.includes(id) || hero.bardSecrets?.['10']?.includes(id)
+            assert.ok(source.sourceClasses.includes(casterNames[classId]) || hero.creationBenefits?.expanded_spells?.includes(id) || secret, `${label}: классовый список ${id}`)
           }
         }
         assert.ok(hero.maxHp > imported.maxHp, `${label}: хиты выросли`)

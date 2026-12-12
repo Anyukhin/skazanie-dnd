@@ -29,6 +29,8 @@ use sk_ruleset::character_progression::normalized_selected_feature_ids;
 
 use crate::jsv::{self, array, defined, is_num, is_str, nullish, num, prop, table_index};
 
+pub(crate) mod bard;
+
 const DEFAULT_PARTIAL_NOTE: &str = "Сервер исполняет формализованную часть карточки; полный набор исключений и взаимодействий ещё не подтверждён.";
 const DEFAULT_RULING_NOTE: &str = "Карточка известна каталогу, но для её эффекта ещё нет исполняемого серверного решения.";
 const DND_2014_RULESET_ID: &str = "dnd_5e_2014";
@@ -576,11 +578,14 @@ pub fn spell_selection_rules_for(actor: Option<&Value>) -> Option<SpellSelection
     } else {
         0.0
     };
+    let cantrips = cantrips_table(profile.key).and_then(|table| table_at(&table, level)).unwrap_or(0) as f64;
+    let known = spells_known_table(profile.key).and_then(|table| table_at(&table, level)).unwrap_or(0) as f64;
+    let (cantrips, spells_known) = if profile.key == "bard" { bard::limits(actor, cantrips, known) } else { (cantrips, known) };
     Some(SpellSelectionRules {
         class_key: profile.key,
         mode,
-        cantrips: cantrips_table(profile.key).and_then(|table| table_at(&table, level)).unwrap_or(0) as f64,
-        spells_known: spells_known_table(profile.key).and_then(|table| table_at(&table, level)).unwrap_or(0) as f64,
+        cantrips,
+        spells_known,
         prepared_limit,
         spellbook_minimum: if profile.key == "wizard" { 6.0 + (level - 1.0) * 2.0 } else { 0.0 },
         maximum_spell_level: maximum_spell_level(profile, level),
@@ -607,7 +612,8 @@ struct Selection {
 
 fn class_spell_available(spell: &Value, profile: CasterProfile, actor: Option<&Value>) -> bool {
     if profile.progression != Progression::Third {
-        return is_class_spell_available(Some(spell), profile.key, actor);
+        let ordinary = is_class_spell_available(Some(spell), profile.key, actor);
+        return if profile.key == "bard" { bard::available(actor, spell, ordinary) } else { ordinary };
     }
     // Поздние дополнения расширяют списки классов даже для заклинаний PHB.
     array(spell.get("sourceBooks")).iter().filter_map(Value::as_str).any(|book| book.eq_ignore_ascii_case("Player's Handbook"))
@@ -658,8 +664,8 @@ fn bounded_selection(actor: Option<&Value>, profile: CasterProfile, rules: &Spel
             by_id.insert(js::s(spell.get("id")), spell);
         }
     }
-    let raw_known = selected_spell_ids(actor, "knownSpellIds", "known_spell_ids")
-        .or_else(|| (profile.progression == Progression::Third).then(IndexSet::new));
+    let explicit = profile.progression == Progression::Third || (profile.key == "bard" && prop(actor, "bardSecrets").is_some_and(Value::is_object));
+    let raw_known = selected_spell_ids(actor, "knownSpellIds", "known_spell_ids").or_else(|| explicit.then(IndexSet::new));
     let raw_prepared = selected_spell_ids(actor, "preparedSpellIds", "prepared_spell_ids");
     let take = |source: &Option<IndexSet<String>>, predicate: &dyn Fn(Option<&Value>) -> bool, maximum: f64| -> Option<IndexSet<String>> {
         let source = source.as_ref()?;
