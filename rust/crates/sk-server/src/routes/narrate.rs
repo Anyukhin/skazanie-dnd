@@ -618,6 +618,9 @@ async fn turn_body(core: &Rc<GameCore>, turn: &Turn, hub: &NarrationHub, message
     let solo_exit = match director_interaction.as_ref().filter(|proposal| proposal.get("type").and_then(Value::as_str) == Some("vote")) {
         Some(_) => {
             sk_rules::validate::assert_scene_change_available(state).map_err(Failure::from)?;
+            if sk_scenario::party_exit_intent::classify_party_decision(action).abandons_quest {
+                return Err(crate::director_transition::separate_quest_decision().into());
+            }
             let accounts = app.accounts.clone();
             let (campaign, voters_state) = (campaign_id.clone(), state.clone());
             blocking(move || crate::access::campaign_voter_count(&accounts, &campaign, &voters_state)).await?? <= 1

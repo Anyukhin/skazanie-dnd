@@ -198,10 +198,33 @@ test('винительный падеж и маркер дают одну цел
   expectStatus(await say(first, code, 'Идём в Сосновый хутор', 'detour'))
   const detour = (await room(first, code)).agentInteraction
   assert.equal(detour.destinationLocationId, 'detour')
-  assert.ok(detour.options.some((option) => /бросаем задание/u.test(option.label)))
+  assert.ok(!detour.options.some((option) => /бросаем задание/u.test(option.label)))
   const journal = await readJournal(server, code)
   assert.equal(journal.events.filter((event) => event.event_type === 'SceneAdvanced').length, 0)
   assert.equal(journal.events.filter((event) => event.event_type === 'PartyDecisionConsumed' && event.payload.reason === 'quorum_not_reached').length, 2)
+})
+
+test('старое голосование об уходе с отказом не закрывает общее задание и не двигает отряд', { timeout: runnerTimeout(90_000) }, async (t) => {
+  const code = 'TRAVEL-MIXED'
+  const { server, first } = await setup(t, code, { detour: true })
+  const before = await readJournal(server, code)
+  const mixed = 'Уходим из «Штормберг» и идём в «Митглайд», бросаем задание «Охота на дракона»'
+  const opened = await partyDecisionOpenedEvent({
+    id: 'legacy-mixed', type: 'vote', destinationLocationId: DESTINATION,
+    options: [{ id: 'go', label: mixed }, { id: 'stay', label: 'Остаться' }],
+  }, 'first', { eligibleHeroIds: ['first', 'second', 'first-alt'] })
+  const draft = { ...before.state, agentInteraction: opened.payload.interaction }
+  const cast = (hero) => resolvePartyVote(draft, { interactionId: 'legacy-mixed', heroId: hero, optionId: 'go' })
+  const one = await cast('first')
+  draft.agentInteraction = { ...draft.agentInteraction, votes: one.votes }
+  const two = await cast('second')
+  await restartWith(server, code, 'legacy', [opened, ...one.events, ...two.events])
+  const after = await waitUntilRoom(first, code, (state) => !state.agentInteraction)
+  assert.equal(after.worldMap.currentLocationId, START)
+  assert.deepEqual(after.mechanics.world_time, before.state.mechanics.world_time)
+  const journal = await readJournal(server, code, { useSnapshots: false })
+  assert.equal(journal.events.filter((e) => ['SceneAdvanced', 'QuestResolved'].includes(e.event_type)).length, 0)
+  assert.equal(journal.events.find((e) => e.event_type === 'PartyDecisionConsumed').payload.reason, 'travel_quest_confirmation')
 })
 
 test('сохранённое решение прежней версии исполняется при запуске один раз', { timeout: runnerTimeout(90_000) }, async (t) => {
