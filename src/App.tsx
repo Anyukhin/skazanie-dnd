@@ -2175,6 +2175,7 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
         key={`${catalogKey}:${creatingPlayerId}`}
         player={state.players.find((player) => player.id === creatingPlayerId) ?? activePlayer}
         accountName={account.name}
+        draftAccountId={account.id}
         catalog={wizardCatalog}
         rulesetId={state.ruleset_id}
         campaignCode={state.sessionCode}

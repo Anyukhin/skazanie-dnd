@@ -22,27 +22,27 @@
  */
 export const CREATION_DRAFT_VERSION = 1
 
-const DRAFT_KEY_PREFIX = 'skazanie-hero-draft-v1'
+// У записей v1 в ключе было только отображаемое имя. Доказать, что их
+// оставил именно этот игрок, нельзя. Не читаем и не удаляем старые записи.
+const DRAFT_KEY_PREFIX = 'skazanie-hero-draft-v2'
 
 /**
  * Ключ черновика учитывает кампанию, аккаунт, место героя, редакцию и набор книг.
  *
  * Плейтест 2026-10-04, OB-01: черновик не должен переходить ни к другому
  * герою, ни в другую кампанию — `hero-slot-1` есть в каждой кампании, поэтому
- * одного идентификатора места мало. Аккаунт в ключе — на случай общего
- * браузера, редакция — потому что каталог классов и заклинаний у редакций
- * разный. Без кампании или места ключа нет, и черновик не сохраняется вовсе.
+ * одного идентификатора места мало. Нужен также уникальный id игрока, ведь
+ * отображаемые имена разных учётных записей могут совпадать.
  *
- * @param {{ campaignCode?: string | null, accountName?: string | null, playerId?: string | null, rulesetId?: string | null, catalogPolicyId?: string | null }} parts
+ * @param {{ campaignCode?: string | null, accountId?: string | null, playerId?: string | null, rulesetId?: string | null, catalogPolicyId?: string | null }} parts
  * @returns {string | null}
  */
-export function creationDraftKey({ campaignCode, accountName, playerId, rulesetId, catalogPolicyId } = {}) {
+export function creationDraftKey({ campaignCode, accountId, playerId, rulesetId, catalogPolicyId } = {}) {
   const campaign = String(campaignCode ?? '').trim()
+  const account = String(accountId ?? '').trim()
   const player = String(playerId ?? '').trim()
-  if (!campaign || !player) return null
-  const parts = [campaign, String(accountName ?? '').trim(), player, String(rulesetId ?? '').trim() || 'default']
-  // Сохраняем ключ уже начатого героя в кампаниях без ограничения по книгам.
-  if (catalogPolicyId) parts.push(catalogPolicyId)
+  if (!campaign || !account || !player) return null
+  const parts = [campaign, account, player, String(rulesetId ?? '').trim() || 'default', catalogPolicyId ?? '']
   return `${DRAFT_KEY_PREFIX}:${parts.map((part) => encodeURIComponent(part)).join(':')}`
 }
 

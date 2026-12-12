@@ -76,26 +76,45 @@ const alna = {
   purchases: [{ id: 'longsword', quantity: 1 }],
 }
 
+test('одноимённые аккаунты не делят черновики, запись прежнего формата остаётся нетронутой', () => {
+  const storage = memoryStorage()
+  const player = { campaignCode: 'ESC0410', accountName: 'Ира', playerId: 'hero-slot-1', rulesetId: 'dnd_5e_2014' }
+  const previous = 'skazanie-hero-draft-v1:ESC0410:%D0%98%D1%80%D0%B0:hero-slot-1:dnd_5e_2014'
+  writeCreationDraft(storage, previous, { draft: alna })
+  for (const profile of [{}, { catalogPolicyId: 'phb-2014-core-v1' }, { rulesetId: 'srd_5_2_1' }]) {
+    const parts = { ...player, ...profile }
+    const mine = creationDraftKey({ ...parts, accountId: 'one' })
+    const other = creationDraftKey({ ...parts, accountId: 'two' })
+    assert.ok(mine && other)
+    assert.equal(readCreationDraft(storage, mine), null)
+    writeCreationDraft(storage, mine, { draft: { character: 'Ирена' } })
+    assert.equal(readCreationDraft(storage, other), null)
+    assert.equal(creationDraftKey({ ...parts, accountId: 'one', accountName: 'Ирина' }), mine)
+    assert.equal(creationDraftKey(parts), null)
+  }
+  assert.deepEqual(readCreationDraft(storage, previous).draft, alna)
+})
+
 test('черновик переживает закрытие мастера и возвращается тому же месту той же кампании', () => {
   const storage = memoryStorage()
-  const key = creationDraftKey({ campaignCode: 'ESC0410', accountName: 'playtest-agent02', playerId: 'hero-slot-1', rulesetId: 'dnd_5e_2014' })
+  const key = creationDraftKey({ campaignCode: 'ESC0410', accountId: 'playtest-agent02', playerId: 'hero-slot-1', rulesetId: 'dnd_5e_2014' })
   assert.ok(key)
   assert.equal(writeCreationDraft(storage, key, { draft: alna, step: 'abilities', furthestStep: 'abilities' }), true)
 
   // Мастер размонтирован и открыт снова: ключ собирается из тех же частей.
-  const reopenedKey = creationDraftKey({ campaignCode: 'ESC0410', accountName: 'playtest-agent02', playerId: 'hero-slot-1', rulesetId: 'dnd_5e_2014' })
+  const reopenedKey = creationDraftKey({ campaignCode: 'ESC0410', accountId: 'playtest-agent02', playerId: 'hero-slot-1', rulesetId: 'dnd_5e_2014' })
   assert.deepEqual(readCreationDraft(storage, reopenedKey), { draft: alna, step: 'abilities', furthestStep: 'abilities' })
 })
 
 test('черновик не переходит к другому месту, кампании, аккаунту, редакции или набору книг', () => {
   const storage = memoryStorage()
-  const parts = { campaignCode: 'ESC0410', accountName: 'playtest-agent02', playerId: 'hero-slot-1', rulesetId: 'dnd_5e_2014' }
+  const parts = { campaignCode: 'ESC0410', accountId: 'playtest-agent02', playerId: 'hero-slot-1', rulesetId: 'dnd_5e_2014' }
   writeCreationDraft(storage, creationDraftKey(parts), { draft: alna, step: 'abilities' })
 
   for (const other of [
     { ...parts, playerId: 'hero-slot-2' },
     { ...parts, campaignCode: 'ONB0410' },
-    { ...parts, accountName: 'playtest-agent01' },
+    { ...parts, accountId: 'playtest-agent01' },
     { ...parts, rulesetId: 'srd_5_2_1' },
     { ...parts, catalogPolicyId: 'phb-2014-core-v1' },
   ]) {
@@ -103,20 +122,21 @@ test('черновик не переходит к другому месту, к�
     assert.notEqual(key, creationDraftKey(parts))
     assert.equal(readCreationDraft(storage, key), null, JSON.stringify(other))
   }
-  // Без кампании или места ключа нет — и черновика тоже.
+  // Без кампании, аккаунта или места ключа нет — и черновика тоже.
   assert.equal(creationDraftKey({ ...parts, campaignCode: '' }), null)
+  assert.equal(creationDraftKey({ ...parts, accountId: '   ' }), null)
   assert.equal(creationDraftKey({ ...parts, playerId: undefined }), null)
   assert.equal(writeCreationDraft(storage, null, { draft: alna }), false)
-  // Разделитель в имени аккаунта не склеивает части ключа.
+  // Разделитель в id аккаунта не склеивает части ключа.
   assert.notEqual(
-    creationDraftKey({ ...parts, accountName: 'a:b', playerId: 'c' }),
-    creationDraftKey({ ...parts, accountName: 'a', playerId: 'b:c' }),
+    creationDraftKey({ ...parts, accountId: 'a:b', playerId: 'c' }),
+    creationDraftKey({ ...parts, accountId: 'a', playerId: 'b:c' }),
   )
 })
 
 test('после создания героя черновик стирается', () => {
   const storage = memoryStorage()
-  const key = creationDraftKey({ campaignCode: 'ESC0410', accountName: 'a', playerId: 'hero-slot-1' })
+  const key = creationDraftKey({ campaignCode: 'ESC0410', accountId: 'a', playerId: 'hero-slot-1' })
   writeCreationDraft(storage, key, { draft: alna, step: 'identity' })
   clearCreationDraft(storage, key)
   assert.equal(readCreationDraft(storage, key), null)
@@ -125,7 +145,7 @@ test('после создания героя черновик стирается
 
 test('битая, чужая и недоступная запись не роняет мастер, а просто не читается', () => {
   const storage = memoryStorage()
-  const key = creationDraftKey({ campaignCode: 'ESC0410', accountName: 'a', playerId: 'hero-slot-1' })
+  const key = creationDraftKey({ campaignCode: 'ESC0410', accountId: 'a', playerId: 'hero-slot-1' })
   for (const raw of ['{не json', 'null', '[]', JSON.stringify({ version: CREATION_DRAFT_VERSION + 1, draft: alna }), JSON.stringify({ version: CREATION_DRAFT_VERSION, draft: [] })]) {
     storage.setItem(key, raw)
     assert.equal(readCreationDraft(storage, key), null, raw)
@@ -193,7 +213,7 @@ test('корзина дороже бюджета называет точное �
 })
 
 test('мастер хранит черновик под ключом кампании и места и стирает его после создания', () => {
-  assert.match(wizard, /creationDraftKey\(\{ campaignCode, accountName, playerId: player\.id, rulesetId: rulesetId \?\? catalog\.ruleset_id, catalogPolicyId: catalog\.catalog_policy\?\.id \}\)/u)
+  assert.match(wizard, /creationDraftKey\(\{ campaignCode, accountId: draftAccountId, playerId: player\.id, rulesetId: rulesetId \?\? catalog\.ruleset_id, catalogPolicyId: catalog\.catalog_policy\?\.id \}\)/u)
   assert.match(wizard, /readCreationDraft\(draftStorage, draftKey\)/u)
   assert.match(wizard, /writeCreationDraft\(draftStorage, draftKey, \{ draft, step, furthestStep \}\)/u)
   // Стирание — после успешного импорта и до закрытия; при отказе сервера черновик остаётся.
@@ -201,6 +221,7 @@ test('мастер хранит черновик под ключом кампа�
   // Шаг тоже восстанавливается: игрок возвращается туда, где закрыл мастер.
   assert.match(wizard, /useState<CreationStepId>\(restored\?\.step \?\? 'class'\)/u)
   assert.match(app, /<CharacterCreationWizard[\s\S]{0,600}campaignCode=\{state\.sessionCode\}/u)
+  assert.match(app, /<CharacterCreationWizard[\s\S]{0,600}draftAccountId=\{account\.id\}/u)
   // Обещание «вернуться позже» звучит, только когда черновику есть где лежать.
   assert.match(wizard, /draftPersists\s*\n?\s*\? 'Пока герой не создан, ходить он не может\. Мастер можно закрыть и вернуться позже: выбор сохранится в этой вкладке до создания героя\.'/u)
   assert.doesNotMatch(wizard, /'Пока герой не создан, ходить он не может\. Мастер можно закрыть и вернуться позже\.'/u)

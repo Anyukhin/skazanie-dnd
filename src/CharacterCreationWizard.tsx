@@ -284,6 +284,7 @@ function signed(value: number) {
 export function CharacterCreationWizard({
   player,
   accountName,
+  draftAccountId,
   catalog,
   rulesetId,
   campaignCode,
@@ -300,6 +301,7 @@ export function CharacterCreationWizard({
 }: {
   player: Player
   accountName: string
+  draftAccountId: string
   catalog: CharacterCreationCatalog
   rulesetId?: string
   /** Код кампании — часть ключа черновика: без него черновик не сохраняется. */
@@ -322,7 +324,7 @@ export function CharacterCreationWizard({
      крестик стирали вручную собранного героя. Теперь черновик лежит в
      хранилище вкладки под ключом «кампания + аккаунт + место + редакция + книги» и
      восстанавливается при следующем открытии того же места. */
-  const draftKey = creationDraftKey({ campaignCode, accountName, playerId: player.id, rulesetId: rulesetId ?? catalog.ruleset_id, catalogPolicyId: catalog.catalog_policy?.id })
+  const draftKey = creationDraftKey({ campaignCode, accountId: draftAccountId, playerId: player.id, rulesetId: rulesetId ?? catalog.ruleset_id, catalogPolicyId: catalog.catalog_policy?.id })
   const [draftStorage] = useState(() => sessionDraftStorage())
   const freshDraft = (): CreationDraft => {
     const initial = initialDraft(catalog)

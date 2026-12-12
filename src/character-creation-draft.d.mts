@@ -2,7 +2,7 @@ export const CREATION_DRAFT_VERSION: number
 
 export function creationDraftKey(parts?: {
   campaignCode?: string | null
-  accountName?: string | null
+  accountId?: string | null
   playerId?: string | null
   rulesetId?: string | null
   catalogPolicyId?: string | null
