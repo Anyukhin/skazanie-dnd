@@ -96,11 +96,8 @@ fn protected_npcs_are_npcs_of_the_world_and_never_story_foes() {
         assert!(foes.contains(foe), "{foe}: противник сюжета");
         assert!(!protected.contains(&foe), "{foe} дерётся");
     }
-    // Король, маршал и хранитель архива — мирные; мелкий соглядатай без листа
-    // в список не входит: на него и так выходит нападение, а не бой.
-    for id in ["astohan-ares", "astohan-ivara", "astohan-oren"] {
-        assert!(protected.contains(&id), "{id}");
-    }
+    // Владелец открыл конфликт только с Аресом. Остальные семь лиц защищены.
+    assert_eq!(protected, ["astohan-ivara", "astohan-oren", "astohan-mira", "astohan-eldrin", "astohan-lars", "astohan-toban", "astohan-gedrik"]);
     assert!(!protected.contains(&"astohan-ash-watcher"));
 }
 
@@ -127,7 +124,7 @@ fn every_armed_npc_in_a_peaceful_place_is_protected_or_a_story_foe() {
             continue;
         }
         checked += 1;
-        assert!(protected.contains(id.as_str()) || foes.contains(id), "{id} ({place}): боевой лист в мирном месте — в protected_npc_ids или в противники сюжета");
+        assert!(id == "astohan-ares" || protected.contains(id.as_str()) || foes.contains(id), "{id} ({place}): боевой лист в мирном месте — в protected_npc_ids или в противники сюжета");
     }
     assert!(checked >= 4, "проверены NPC с листом в мирных местах: {checked}");
 }
@@ -135,13 +132,15 @@ fn every_armed_npc_in_a_peaceful_place_is_protected_or_a_story_foe() {
 #[test]
 fn protection_follows_the_scenario_and_only_it() {
     let state = scenario_state();
-    assert!(scenario_npc_protected(&state, "astohan-ares"));
+    assert!(!scenario_npc_protected(&state, "astohan-ares"));
+    assert!(scenario_npc_protected(&state, "astohan-ivara"));
     assert!(!scenario_npc_protected(&state, "astohan-lomar"));
     assert!(!scenario_npc_protected(&state, "astohan-ash-watcher"));
     // Вольная кампания того же мира сценария не ведёт — и мирных лиц у неё нет.
     let mut persistent = state.clone();
     persistent["campaignConcept"]["campaign_mode"] = json!("persistent");
     assert!(!scenario_npc_protected(&persistent, "astohan-ares"));
+    assert!(!scenario_npc_protected(&persistent, "astohan-ivara"));
     assert!(!scenario_npc_protected(&json!({}), "astohan-ares"));
 }
 
