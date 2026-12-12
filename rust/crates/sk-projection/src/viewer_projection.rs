@@ -1967,6 +1967,9 @@ fn player_items_with_capabilities(players: Option<&Value>, viewer: &str, ruleset
         }
         let own = viewer.is_empty() || js::s(get(Some(player), "id")) == viewer;
         let Value::Object(mut public) = public_actor_with_footprint(player, false) else { continue };
+        if public.get("appearanceV1").is_some_and(|look| sk_chargen::hero_appearance::validate(look, player.get("abilityGeneration")).is_err()) {
+            public.shift_remove("appearanceV1");
+        }
         if ruleset_id == "dnd_5e_2014" {
             if let Some(Value::Array(actions)) = public.get_mut("combatActions") {
                 // Клиент передаёт id выбранной карточки и оружия.
@@ -2074,7 +2077,13 @@ pub fn actor_appearances_for_viewer(visible: Option<&Value>) -> Value {
             if id.is_empty() {
                 continue;
             }
-            appearances.insert(id, sk_scene_base::actor_appearance::actor_appearance_for(Some(&kind), Some(actor)));
+            let mut appearance = sk_scene_base::actor_appearance::actor_appearance_for(Some(&kind), Some(actor));
+            if key == "players" {
+                if let Some(look) = actor.get("appearanceV1").filter(|look| sk_chargen::hero_appearance::validate(look, actor.get("abilityGeneration")).is_ok()) {
+                    appearance["customization"] = look.clone();
+                }
+            }
+            appearances.insert(id, appearance);
         }
     }
     Value::Object(appearances)

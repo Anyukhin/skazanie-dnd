@@ -345,6 +345,33 @@ fn strict_v1_importer_returns_safe_fields() {
 }
 
 #[test]
+fn halfling_appearance_changes_only_the_figure_in_import_and_replay() {
+    let mut document = import_document(json!({ "species": "Полурослик", "baseSpeed": 25 }));
+    document["character"]["abilityGeneration"]["speciesOptionId"] = json!("halfling");
+    let old = parse(&document).unwrap();
+    let slot = create_character_slot(Some(&json!("slot")), None).unwrap();
+    let seed = json!({ "players": [slot], "mechanics": { "combat": { "active": false } } });
+    let replay = |parsed: &ParsedImport| {
+        let command = json!({ "command_type": "ImportCharacter", "actor_id": "slot", "patch": parsed.patch });
+        apply_character_lifecycle_event(&seed, &character_import_event(Some(&command)).unwrap()).unwrap()
+    };
+    let original = replay(&old);
+    assert!(original["players"][0].get("appearanceV1").is_none());
+    document["character"]["appearanceV1"] = json!({
+        "version": 1, "heightCm": 175, "face": "broad", "build": "sturdy", "hair": "swept",
+        "beard": "none", "skinTone": "honey", "eyeColor": "green", "hairColor": "copper"
+    });
+    assert_eq!(parse(&document).unwrap_err().code.as_deref(), Some("IMPORT_APPEARANCE_INVALID"));
+    document["character"]["appearanceV1"]["heightCm"] = json!(95);
+    let customized = parse(&document).unwrap();
+    assert_eq!(customized.sheet, old.sheet);
+    let mut restored = replay(&customized);
+    let removed = restored["players"][0].as_object_mut().unwrap().shift_remove("appearanceV1");
+    assert_eq!(removed.as_ref(), document["character"].get("appearanceV1"));
+    assert_eq!(restored, original);
+}
+
+#[test]
 fn import_fills_role_of_empty_slot_only() {
     let parsed = parse(&import_document(json!({}))).unwrap();
     let event = character_import_event(Some(&json!({ "command_type": "ImportCharacter", "actor_id": "slot", "patch": parsed.patch }))).unwrap();

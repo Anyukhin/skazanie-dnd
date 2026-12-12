@@ -749,7 +749,8 @@
             "background_features_supported": false
           },
           "starter_equipment": null,
-          "classes": "<sha256:760542b98f7f516dc3f525caf5f0d565030c971ab3127d6240581aa231aac6fe:122258>"
+          "classes": "<sha256:760542b98f7f516dc3f525caf5f0d565030c971ab3127d6240581aa231aac6fe:122258>",
+          "appearanceVersion": 1
         },
         "tools": []
       },
@@ -1502,7 +1503,8 @@
             "background_features_supported": false
           },
           "starter_equipment": null,
-          "classes": "<sha256:760542b98f7f516dc3f525caf5f0d565030c971ab3127d6240581aa231aac6fe:122258>"
+          "classes": "<sha256:760542b98f7f516dc3f525caf5f0d565030c971ab3127d6240581aa231aac6fe:122258>",
+          "appearanceVersion": 1
         },
         "tools": []
       },
@@ -1526,7 +1528,7 @@
       "headers": {},
       "body": null,
       "status": 200,
-      "body_norm": "<sha256:3d51e09b44f5d4e5fc6dd9d6de333dd6a109a04eefb2725c0ee2716f5c5c6933:819577>"
+      "body_norm": "<sha256:c6cfccf9f742a318b55d4c76e3fec85a08053da6cc272cc0099d6c84075e0dec:819599>"
     },
     {
       "as": "anon",
@@ -2232,7 +2234,8 @@
           "background_features_supported": false
         },
         "starter_equipment": null,
-        "classes": "<sha256:760542b98f7f516dc3f525caf5f0d565030c971ab3127d6240581aa231aac6fe:122258>"
+        "classes": "<sha256:760542b98f7f516dc3f525caf5f0d565030c971ab3127d6240581aa231aac6fe:122258>",
+        "appearanceVersion": 1
       }
     },
     {

@@ -292,6 +292,33 @@ fn footprint_is_public_only_when_valid_and_fully_revealed() {
 }
 
 #[test]
+fn customized_figures_are_validated_and_limited_to_visible_heroes() {
+    let look = json!({
+        "version": 1, "heightCm": 168, "face": "oval", "build": "balanced", "hair": "swept",
+        "beard": "none", "skinTone": "honey", "eyeColor": "blue", "hairColor": "copper"
+    });
+    let mut source = placed_npc_state();
+    for actor in ["/players/0", "/social/npcs/0", "/social/npcs/1"] {
+        let record = source.pointer_mut(actor).unwrap();
+        record["abilityGeneration"] = json!({"speciesOptionId": "human"});
+        record["appearanceV1"] = look.clone();
+    }
+    let projected = room(&source, &user(), "hero");
+    let appearances = &projected["actor_appearances"];
+    assert_eq!(appearances["hero"]["customization"], look);
+    assert!(appearances["brom"].get("customization").is_none());
+    assert!(appearances.get("hidden").is_none());
+
+    source["players"][0]["appearanceV1"]["url"] = json!("private-marker");
+    for viewer in [admin(), user()] {
+        let invalid = room(&source, &viewer, "hero");
+        assert!(invalid["players"][0].get("appearanceV1").is_none());
+        assert!(invalid["actor_appearances"]["hero"].get("customization").is_none());
+        assert!(!text(&invalid).contains("private-marker"));
+    }
+}
+
+#[test]
 fn enemy_mask_hides_figure_identity_and_reveal_restores_stature() {
     let cells: Vec<Value> = (0..3).flat_map(|y| (0..8).map(move |x| json!({ "x": x, "y": y, "type": "floor", "revealed": true }))).collect();
     let mut source = json!({

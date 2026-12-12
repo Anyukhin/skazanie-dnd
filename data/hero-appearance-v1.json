@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "heights": {
+    "human":              { "min": 145, "max": 205, "default": 175 },
+    "human-variant":      { "min": 145, "max": 205, "default": 175 },
+    "dwarf":              { "min": 120, "max": 155, "default": 138 },
+    "dwarf-hill":         { "min": 120, "max": 150, "default": 135 },
+    "dwarf-mountain":     { "min": 125, "max": 155, "default": 140 },
+    "elf":                { "min": 145, "max": 195, "default": 170 },
+    "elf-high":           { "min": 150, "max": 195, "default": 175 },
+    "elf-wood":           { "min": 145, "max": 190, "default": 168 },
+    "elf-drow":           { "min": 140, "max": 180, "default": 160 },
+    "halfling":           { "min":  80, "max": 110, "default":  95 },
+    "halfling-lightfoot": { "min":  80, "max": 105, "default":  92 },
+    "halfling-stout":     { "min":  85, "max": 110, "default":  97 },
+    "gnome":              { "min":  90, "max": 125, "default": 108 },
+    "gnome-forest":       { "min":  90, "max": 120, "default": 105 },
+    "gnome-rock":         { "min":  95, "max": 125, "default": 110 },
+    "half-elf":           { "min": 150, "max": 195, "default": 173 },
+    "half-orc":           { "min": 165, "max": 215, "default": 190 },
+    "tiefling":           { "min": 145, "max": 200, "default": 172 },
+    "dragonborn":         { "min": 175, "max": 225, "default": 200 },
+    "custom":             { "min":  80, "max": 225, "default": 175 }
+  },
+  "options": {
+    "face": ["oval", "angular", "broad", "round"],
+    "hair": ["bald", "short", "swept", "long", "braid", "crest"],
+    "beard": ["none", "short", "long", "braided", "moustache"],
+    "build": ["slim", "balanced", "sturdy"]
+  },
+  "colors": {
+    "skinTone": {
+      "porcelain": "#f1cbb3", "sand": "#deb18c", "honey": "#cc9364", "bronze": "#ab6944",
+      "umber": "#794837", "ebony": "#4c302b", "ash": "#a89b9c", "slate": "#66647e",
+      "olive": "#869364", "crimson": "#ad4e49", "azure": "#557e9e", "gold": "#ca943f"
+    },
+    "hairColor": {
+      "black": "#251f24", "brown": "#513229", "chestnut": "#85422c", "copper": "#bc5e30",
+      "blond": "#dbac68", "silver": "#b2b4c1", "white": "#f3eadb", "indigo": "#484168"
+    },
+    "eyeColor": {
+      "brown": "#784327", "hazel": "#9c783c", "green": "#488060", "blue": "#4486b8",
+      "grey": "#94a9b5", "amber": "#edac30", "violet": "#9662cc", "red": "#d34b3f"
+    }
+  }
+}

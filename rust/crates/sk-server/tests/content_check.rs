@@ -25,6 +25,7 @@ fn real_data_passes_every_catalog_check() {
         "data/backgrounds-dnd-5e-2014.json",
         "data/character-creation-policy-v1.json",
         "data/character-creation-dnd-5e-2014.json",
+        "data/hero-appearance-v1.json",
         "data/dndsu-class-build-rules-1-12.json",
         "data/character-rules-manifest.json",
         "data/starter-equipment-dnd-5e-2014.json",

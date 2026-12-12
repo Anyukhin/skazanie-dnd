@@ -147,6 +147,7 @@ pub fn catalogs() -> Vec<Catalog> {
         Catalog { name: "миры", files: &[sk_world_time::world_template_catalog::WORLD_TEMPLATE_CATALOG_FILE], check: sk_world_time::world_template_catalog::check_world_template_catalog },
         Catalog { name: "предыстории", files: &[backgrounds::CURRENT_CATALOG_FILE, backgrounds::CLASSIC_CATALOG_FILE], check: backgrounds::check_background_catalogs },
         Catalog { name: "происхождение", files: &[character_creation_catalog::CURRENT_POLICY_FILE, character_creation_catalog::CLASSIC_POLICY_FILE], check: character_creation_catalog::check_creation_policies },
+        Catalog { name: "внешность героя", files: &[sk_chargen::hero_appearance::FILE], check: sk_chargen::hero_appearance::check_catalog },
         Catalog { name: "развитие классов", files: &[character_progression::CATALOG_FILE, character_progression::MANIFEST_FILE], check: character_progression::check_character_rules },
         Catalog { name: "стартовое снаряжение", files: &[sk_chargen::starter_kit::STARTER_EQUIPMENT_FILE, sk_chargen::starter_kit::STARTER_PRESENTATION_FILE], check: sk_chargen::starter_kit::check_starter_catalogs },
         Catalog { name: "таблицы движка", files: &[sk_rules::tables::CONDITION_EFFECTS_FILE, sk_rules::tables::ITEM_CATALOG_FILE], check: sk_rules::tables::check_tables },

@@ -110,7 +110,9 @@ impl RuleCatalog {
 
 /// `characterCreationCatalog(rulesetId)` как ошибка `{ message, code }`.
 pub fn character_creation_catalog(ruleset_id: &str) -> Result<Value, Failure> {
-    sk_character::character_lifecycle::character_creation_catalog(ruleset_id).map_err(|error| Failure::new(error.message, error.code.as_deref()))
+    let mut catalog = sk_character::character_lifecycle::character_creation_catalog(ruleset_id).map_err(|error| Failure::new(error.message, error.code.as_deref()))?;
+    catalog["appearanceVersion"] = Value::from(sk_chargen::hero_appearance::VERSION);
+    Ok(catalog)
 }
 
 /// Каталог создания героя для `/api/health` — статичные данные (~130 КБ):

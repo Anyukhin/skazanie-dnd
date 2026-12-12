@@ -78,6 +78,7 @@ test/map-import-api.test.mjs  # тело не объект и граница 500
 test/authored-map-movement.test.mjs        # перемещение по нарисованной карте через /commands
 test/chain-lightning-api.test.mjs          # «Цепная молния»: цели, ячейка, повтор
 test/character-creation-api.test.mjs       # импорт листа и выбор при создании героя
+test/hero-appearance-api.test.mjs          # внешность героя, права, два игрока и повтор событий обеих редакций
 test/combat-lab-api.test.mjs               # боевой стенд администратора поверх кампании
 test/creator-seat-api.test.mjs             # место создателя: свой герой, чужой — 403
 test/critical-moment-journal-api.test.mjs  # строка боя до реплики рассказчика, повтор ключа отдаёт записанную

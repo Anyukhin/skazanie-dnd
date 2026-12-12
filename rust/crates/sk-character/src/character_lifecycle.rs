@@ -157,7 +157,8 @@ const SAVING_THROW_PROFICIENCIES: [(&str, [&str; 2]); 12] = [
 const ABILITY_GENERATION_FIELDS: [&str; 8] = ["policyId", "policyVersion", "method", "baseScores", "originBonusProfileId", "originBonuses", "speciesOptionId", "rollId"];
 
 const IMPORT_TOP_LEVEL_V1: [&str; 3] = ["schema", "schema_version", "character"];
-const IMPORT_CHARACTER_V1: [&str; 30] = [
+const IMPORT_CHARACTER_V1: [&str; 31] = [
+    "appearanceV1",
     "phbCreation",
     "character",
     "name",
@@ -2534,6 +2535,11 @@ pub fn parse_character_import(raw: Option<&Value>, options: &ImportOptions<'_>) 
     }
     if !derived_species.is_empty() {
         canonical.insert("species".into(), Value::String(derived_species));
+    }
+    if let Some(look) = source.get("appearanceV1") {
+        sk_chargen::hero_appearance::validate(look, ability_generation.as_ref())
+            .map_err(|message| CharacterLifecycleError::invalid(message, "IMPORT_APPEARANCE_INVALID"))?;
+        canonical.insert("appearanceV1".into(), look.clone());
     }
     if ability_generation.is_some() {
         canonical.insert("speciesChoices".into(), defined(source.get("speciesChoices")).cloned().unwrap_or_else(|| json!({})));
