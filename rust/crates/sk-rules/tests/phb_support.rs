@@ -63,8 +63,14 @@ fn vitality_obeys_cover_distance_visibility_and_concentration() {
     assert_eq!(resolve(&state, heal.clone()).unwrap_err(), "TARGET_OUT_OF_RANGE");
     state["mechanics"]["positions"]["ally"]["x"] = json!(4);
     state["scene"]["cells"][16]["revealed"] = json!(false);
-    assert_eq!(resolve(&state, heal.clone()).unwrap_err(), "TARGET_NOT_VISIBLE");
+    // Для дальней цели общая проверка траектории уже отсеивает закрытую клетку.
+    assert_eq!(resolve(&state, heal.clone()).unwrap_err(), "TRAJECTORY_BLOCKED");
     state["scene"]["cells"][16]["revealed"] = json!(true);
+    state["mechanics"]["positions"]["ally"]["x"] = json!(2);
+    state["scene"]["cells"][14]["revealed"] = json!(false);
+    assert_eq!(resolve(&state, heal.clone()).unwrap_err(), "TARGET_NOT_VISIBLE");
+    state["scene"]["cells"][14]["revealed"] = json!(true);
+    state["mechanics"]["positions"]["ally"]["x"] = json!(4);
     state["scene"]["cells"][15]["type"] = json!("wall");
     assert_eq!(resolve(&state, heal.clone()).unwrap_err(), "TRAJECTORY_BLOCKED");
     state["scene"]["cells"][15]["type"] = json!("floor");
