@@ -650,12 +650,16 @@ test('после отзыва доступа позднее подтвержде
     [/\/merchants\/shop\/commands$/u, () => { sent.resolve(); return reply.promise }],
   ] })
   await harness.render().loadMerchant('shop', 'hero')
+  streamFor('A').emit('room', { version: 2, state: roomState('A', { messages: [{ id: 'm', text: 'Прежняя запись' }] }) })
+  assert.equal(harness.render().state.messages[0].text, 'Прежняя запись')
   const buying = harness.render().buyFromMerchant('shop', 'hero', 'torch', 1)
   await sent.promise
-  const original = harness.render().state.campaign
   streamFor('A').emit('room', { version: 5, state: roomState('A', { campaign: 'Отложенный снимок' }) })
   streamFor('A').emit('access', { status: 'revoked', reason: 'access_lost' })
   await settle()
+  const closed = harness.render().state
+  assert.equal(closed.campaign, 'Доступ к кампании закрыт')
+  assert.deepEqual(closed.messages, [])
   reply.resolve(json(200, {
     merchant_view: view, narration: 'Сообщение прежнего героя',
     authoritative_state: roomState('A', { campaign: 'Прежняя проекция' }),
@@ -663,7 +667,7 @@ test('после отзыва доступа позднее подтвержде
   await buying
   const session = harness.render()
   assert.equal(session.connectionState, 'revoked')
-  assert.equal(session.state.campaign, original)
+  assert.equal(session.state, closed, 'ответ прежней покупки не подменяет закрытую комнату')
   assert.equal(session.merchantView, null)
   assert.equal(session.merchantNarration, null)
   assert.equal(session.merchantBusy, false)
@@ -734,6 +738,112 @@ test('LIVE-01/02: кадр отзыва закрывает поток, акка�
   assert.equal(harness.render().connectionState, 'revoked')
   stream.onerror?.()
   assert.equal(harness.timers.length, 0, 'поздняя ошибка закрытого потока не будит переподключение')
+  harness.unmount()
+})
+
+test('после отзыва старый опрос комнаты не открывает личные сведения даже при повторном входе', async () => {
+  for (const restored of [false, true]) {
+    const waiting = deferred()
+    let reads = 0
+    const harness = mountSession({
+      routes: [[/\/api\/rooms\/A$/u, () => {
+        if (++reads === 1) return waiting.promise
+        return restored ? json(200, { version: 3, state: roomState('A') }) : json(403, { error: 'Доступ закрыт' })
+      }]],
+    })
+    harness.render()
+    const stream = streamFor('A')
+    stream.open()
+    stream.emit('room', { version: 1, state: roomState('A') })
+    stream.emit('access', { status: 'revoked', reason: 'membership_removed' })
+    await settle()
+    if (restored) {
+      streamFor('A').open()
+      streamFor('A').emit('room', { version: 3, state: roomState('A', { campaign: 'Обновлённый доступ' }) })
+    }
+    waiting.resolve(json(200, { version: 5, state: roomState('A', { campaign: 'Закрытые сведения' }) }))
+    await settle()
+    const session = harness.render()
+    assert.notEqual(session.state.campaign, 'Закрытые сведения')
+    if (restored) assert.equal(session.state.campaign, 'Обновлённый доступ')
+    else assert.equal(session.connectionState, 'revoked')
+    assert.equal(reads, 2)
+    harness.unmount()
+  }
+})
+
+test('перечитывание после конфликта не возвращает данные прежнего допуска', async () => {
+  const held = deferred()
+  let reads = 0
+  const harness = mountSession({
+    routes: [
+      [/\/api\/rooms\/A$/u, () => {
+        reads += 1
+        if (reads === 2) return held.promise
+        return json(200, { version: 1, state: roomState('A') })
+      }],
+      [/\/api\/narrate$/u, () => json(409, { code: 'STATE_VERSION_CONFLICT', error: 'Состояние изменилось' })],
+    ],
+  })
+  harness.render()
+  await settle()
+  const pending = harness.render().submitAction('Осматриваюсь', 'hero')
+  await settle()
+  assert.equal(reads, 2)
+  streamFor('A').emit('access', { status: 'revoked', reason: 'access_unverified' })
+  await settle()
+  streamFor('A').emit('room', { version: 4, state: roomState('A', { campaign: 'Обновлённый доступ' }) })
+  held.resolve(json(200, { version: 5, state: roomState('A', { campaign: 'Прежний доступ' }) }))
+  await pending
+  await settle()
+  assert.equal(harness.render().state.campaign, 'Обновлённый доступ')
+  assert.equal(reads, 3)
+  harness.unmount()
+})
+
+test('отзыв во время хода отбрасывает отложенный кадр и поздний ответ до восстановления доступа', async () => {
+  const held = deferred()
+  const harness = mountSession({
+    routes: [
+      [/\/api\/rooms\/A$/u, () => json(403, { error: 'Доступ закрыт' })],
+      [/\/api\/narrate$/u, () => held.promise],
+    ],
+  })
+  harness.render()
+  const stream = streamFor('A')
+  stream.emit('room', { version: 1, state: roomState('A') })
+  const pending = harness.render().submitAction('Осматриваюсь', 'hero')
+  await settle()
+  stream.emit('room', { version: 5, state: roomState('A', { campaign: 'Закрытый кадр' }) })
+  stream.emit('access', { status: 'revoked', reason: 'membership_removed' })
+  await settle()
+  held.resolve(json(200, { narration: 'Закрытый ответ', effects: {}, room_version: 2 }))
+  await pending
+  await settle()
+  harness.render()
+  const session = harness.render()
+  assert.equal(session.connectionState, 'revoked')
+  assert.notEqual(session.state.campaign, 'Закрытый кадр')
+  assert.ok(!session.state.messages.some(({ text }) => text === 'Закрытый ответ'))
+  assert.equal(harness.requests.filter(({ method }) => method === 'POST').length, 1)
+  harness.unmount()
+})
+
+test('при новом вступлении в ту же комнату снова открывается ровно один поток', async () => {
+  let allowed = false
+  const harness = mountSession({ routes: [[/\/api\/rooms\/A$/u, () => allowed
+    ? json(200, { version: 3, state: roomState('A') })
+    : json(403, { error: 'Доступ закрыт' })]] })
+  harness.render()
+  streamFor('A').emit('access', { status: 'revoked', reason: 'membership_removed' })
+  await settle()
+  assert.equal(harness.render().connectionState, 'revoked')
+  allowed = true
+  await harness.render().switchCampaign('A')
+  harness.render()
+  assert.equal(FakeEventSource.instances.filter((stream) => !stream.closed).length, 1)
+  streamFor('A').open()
+  assert.equal(harness.render().connectionState, 'connected')
   harness.unmount()
 })
 

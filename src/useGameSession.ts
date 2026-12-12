@@ -350,6 +350,10 @@ export function useGameSession(options: {
   const tacticalRecoveryByCampaign = useRef<Map<string, TacticalCommandRecovery>>(new Map())
   const roomVersion = useRef(0)
   const openingRoom = useRef<{ accountId: string; campaignId: string; request: Promise<void> } | null>(null)
+  // Отзыв и восстановление доступа меняют ссылку. Снимок прежнего входа
+  // устарел даже при том же номере комнаты и той же учётной записи.
+  const roomAccess = useRef({ revoked: false })
+  const [rejoined, setRejoined] = useState(0)
   const busy = useRef(false)
   const directorBusyRef = useRef(false)
   const directorPendingRequestRef = useRef<{ accountId: string; campaignId: string; actorId: string; playerAction: string; interactionId?: string; key: string } | null>(null)
@@ -424,6 +428,7 @@ export function useGameSession(options: {
   }, [])
 
   const applyRemote = useCallback((next: GameState, campaignChange = false): boolean => {
+    if (!campaignChange && roomAccess.current.revoked) return false
     // Аудит PR #131, REC-04: сменить кампанию на экране может только
     // `switchCampaign`. Любой другой снимок или ответ чужой кампании —
     // поздний хвост прежней — отбрасывается, а не перекрывает текущую.
@@ -460,7 +465,7 @@ export function useGameSession(options: {
    * кампания, потом версия — номер чужого журнала не сдвигает счётчик текущей.
    */
   const applyRoomSnapshot = useCallback((room: RoomSnapshot, sourceCampaignId: string) => {
-    if (!room.state) return
+    if (!room.state || roomAccess.current.revoked) return
     if (!roomSnapshotAcceptable(stateRef.current.sessionCode, sourceCampaignId, room.state)) return
     roomVersion.current = latestRoomVersion(roomVersion.current, room.version)
     applyRemote(room.state)
@@ -485,12 +490,16 @@ export function useGameSession(options: {
     // Запрос помнит свою кампанию: ответ, пришедший после смены кампании, к
     // новой не применяется, а запрос новой не ждёт чужой (аудит PR #131, REC-04).
     const campaignId = stateRef.current.sessionCode
+    const access = roomAccess.current
+    if (access.revoked) return Promise.resolve(false)
     if (fullRoomRequest.current?.campaignId === campaignId) return fullRoomRequest.current.request
     const request = (async () => {
       try {
         const response = await transportFetch(roomUrl(campaignId))
         if (!response.ok) return false
-        const room = roomWithSceneMap(await response.json() as RoomSnapshot & { version?: number })
+        const received = await response.json() as RoomSnapshot & { version?: number }
+        if (access !== roomAccess.current || !sameCampaign(stateRef.current.sessionCode, campaignId)) return false
+        const room = roomWithSceneMap(received)
         if (!room?.state) return false
         if (force || Number(room.version) > roomVersion.current) applyRoomSnapshot(room, campaignId)
         return true
@@ -632,13 +641,27 @@ export function useGameSession(options: {
     let opened = false
     let failedConnects = 0
     const stopIfRoomMissing = async (finalState: ConnectionState = 'offline') => {
+      const access = roomAccess.current
       try {
         const response = await transportFetch(`/api/rooms/${encodeURIComponent(state.sessionCode)}`)
         const room = await response.json().catch(() => null) as { state?: unknown } | null
         if (response.ok && room?.state) return false
-      } catch { return false }
+      } catch {
+        if (finalState !== 'revoked') return false
+      }
+      if (!active || roomAccess.current !== access || !sameCampaign(stateRef.current.sessionCode, campaignId)) return true
       active = false
       closeSource()
+      if (finalState === 'revoked') {
+        const closed = { ...structuredClone(emptyState), sessionCode: campaignId, campaign: 'Доступ к кампании закрыт' }
+        stateRef.current = closed
+        setState(closed)
+        forgetSceneMaps()
+        setLastDialogueAnswer('')
+        setDialogueDraft(null)
+        setPendingClarification(null)
+        setCombatVisualBatch(null)
+      }
       setConnectionState(finalState)
       return true
     }
@@ -655,24 +678,31 @@ export function useGameSession(options: {
       const revocation = streamAccessRevocation(event.data)
       if (!active || !revocation || revoked || !sameCampaign(stateRef.current.sessionCode, campaignId)) return
       revoked = true
+      const denied = { revoked: true }
+      roomAccess.current = denied
+      // Поздние ответы команд и отложенные снимки содержат прежнюю проекцию.
+      // Отбрасываем их до сверки прав, даже при повторном входе тем же героем.
       openingRoom.current = null
+      fullRoomRequest.current = null
+      queuedRooms.current = []
+      actionEpoch.current += 1
+      tacticalRequestEpoch.current += 1
+      merchantEpoch.current += 1
+      busy.current = tacticalBusyRef.current = merchantBusyRef.current = false
+      setTacticalBusy(false)
+      setMerchantBusy(false)
+      clearMerchantView()
       closeSource()
       if (retryTimer !== null) window.clearTimeout(retryTimer)
       retryTimer = null
       retryScheduled = false
-      // Поздний ответ торговца и отложенные за время сделки снимки ещё
-      // содержат проекцию прежнего владельца. Отбрасываем их до сверки прав.
-      merchantEpoch.current += 1
-      queuedRooms.current = []
-      merchantBusyRef.current = false
-      setMerchantBusy(false)
-      clearMerchantView()
       setConnectionState('reconnecting')
       void (async () => {
         try { await onAccessRevokedRef.current?.(revocation.reason) } catch { /* сверка аккаунта не решает судьбу потока */ }
-        if (!active) return
+        if (!active || roomAccess.current !== denied) return
         if (await stopIfRoomMissing('revoked')) return
-        if (!active) return
+        if (!active || roomAccess.current !== denied) return
+        roomAccess.current = { revoked: false }
         revoked = false
         opened = false
         failedConnects = 0
@@ -720,7 +750,7 @@ export function useGameSession(options: {
       if (retryTimer !== null) window.clearTimeout(retryTimer)
       closeSource()
     }
-  }, [applyRoomSnapshot, clearMerchantView, flushQueuedRooms, queueRoomSnapshot, refreshFullRoom, state.sessionCode])
+  }, [applyRoomSnapshot, clearMerchantView, flushQueuedRooms, queueRoomSnapshot, refreshFullRoom, rejoined, state.sessionCode])
 
   // Пакет анимации принадлежит одной кампании. При смене комнаты это состояние
   // представления сбрасывается, чтобы не проиграть последний ход чужого стола.
@@ -737,6 +767,8 @@ export function useGameSession(options: {
     const campaignId = state.sessionCode
     let active = true
     const sync = async (opening = false): Promise<void> => {
+      const access = roomAccess.current
+      if (access.revoked) return
       try {
         // Сервер узнаёт, какая карта уже есть, и молчит о ней, если она не
         // менялась. При входе у нового зрителя своей карты ещё нет.
@@ -746,7 +778,7 @@ export function useGameSession(options: {
         if (!response.ok && !opening) return
         const received = await response.json() as RoomSnapshot & { version: number; error?: string }
         // Аудит PR #131, REC-04: кампания проверяется до сравнения версий.
-        if (!active || accountScopeRef.current !== accountId || !sameCampaign(stateRef.current.sessionCode, campaignId)) return
+        if (!active || roomAccess.current !== access || accountScopeRef.current !== accountId || !sameCampaign(stateRef.current.sessionCode, campaignId)) return
         if (opening && openingRoom.current?.request !== first) return
         if (opening && (!response.ok || !received?.state)) throw new Error(received?.error || 'Кампания не найдена')
         const resolved = roomWithSceneMap(received)
@@ -904,7 +936,6 @@ export function useGameSession(options: {
         authoritativeError = await normalizeCommandError(error)
       }
       if (epoch !== actionEpoch.current) {
-        busy.current = false
         return { ok: false, error: 'Действие было отменено.' }
       }
       if (authoritativeError) {
@@ -2122,6 +2153,11 @@ export function useGameSession(options: {
 
   const switchCampaign = useCallback(async (code: string, prefetched?: { version?: number; state?: GameState | null }) => {
     const normalized = code.toUpperCase()
+    const access = roomAccess.current
+    const acceptAccess = () => {
+      if (access.revoked && sameCampaign(stateRef.current.sessionCode, normalized)) setRejoined((current) => current + 1)
+      roomAccess.current = { revoked: false }
+    }
     const opening = openingRoom.current
     if (!prefetched?.state && opening?.campaignId === normalized && opening.accountId === accountScopeRef.current
       && !roomVersion.current && !stateRef.current.players.length) return opening.request
@@ -2145,6 +2181,7 @@ export function useGameSession(options: {
     // чистится и перед применением B: пока она загружалась, хвост A мог успеть.
     queuedRooms.current = queuedRoomsForCampaign(queuedRooms.current, normalized)
     if (prefetched?.state) {
+      acceptAccess()
       roomVersion.current = prefetched.version ?? 0
       applyRemote(prefetched.state, true)
       const url = new URL(window.location.href)
@@ -2159,7 +2196,9 @@ export function useGameSession(options: {
       'Кампания не загрузилась вовремя. Попробуйте ещё раз.',
     )
     const room = await response.json() as { version?: number; state?: GameState | null; error?: string }
+    if (roomAccess.current !== access && sameCampaign(stateRef.current.sessionCode, normalized)) return
     if (!response.ok || !room.state) throw new Error(room.error || 'Кампания не найдена')
+    acceptAccess()
     queuedRooms.current = queuedRoomsForCampaign(queuedRooms.current, normalized)
     roomVersion.current = room.version ?? 0
     applyRemote(room.state, true)
@@ -2364,8 +2403,9 @@ export function useGameSession(options: {
       ? previous
       : { accountId, campaignId: current.sessionCode, actorId, playerAction, interactionId, key: commandId() }
     directorPendingRequestRef.current = pending
+    const access = roomAccess.current
     const belongsToCurrentSession = () => stateRef.current.sessionCode === pending.campaignId
-      && accountScopeRef.current === pending.accountId
+      && accountScopeRef.current === pending.accountId && roomAccess.current === access && !access.revoked
     directorBusyRef.current = true
     setDirectorBusy(true)
     setDirectorError(null)
