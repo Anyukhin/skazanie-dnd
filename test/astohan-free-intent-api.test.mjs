@@ -67,6 +67,8 @@ test('Упоминание лжи другого героя не вызывае�
 test('Обсуждение нападения не открывает бой, прямая заявка открывает одно голосование', { timeout: runnerTimeout(90_000) }, async t => {
   const code = 'INTENT-ATTACK'
   const { say, journal, client } = await openCourt(t, code)
+  const addressed = expectStatus(await say('addressed', 'Могу ли я атаковать короля Ареса?', { npc_id: king }))
+  assert.ok(!types(addressed).some(type => ['PartyDecisionOpened', 'CombatStarted', 'NpcAssaulted'].includes(type)))
   for (const [key, words] of [
     ['question', 'Можно ли напасть на короля Ареса?'],
     ['not', 'Не хочу убить короля Ареса'],
@@ -75,6 +77,8 @@ test('Обсуждение нападения не открывает бой, п
     ['condition', 'Если король откажет, нападу на Ареса'],
     ['quote', 'Я сказал: «Хочу напасть на Ареса»'],
     ['other', 'Кто-то хочет убить короля Ареса'],
+    ['order', 'Арес приказывает атаковать Ивару'],
+    ['consider', 'Думаю о том, что нападу на Ареса'],
   ]) {
     const reply = expectStatus(await say(key, words))
     assert.doesNotMatch(reply.narration, /так и происходит|никто не мешает|ничто этому не препятствует/iu)
