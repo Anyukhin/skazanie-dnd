@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   BookOpen, ChevronDown, Copy, Crown,
   Dices, Flame, Footprints, History, Menu,
@@ -25,13 +25,10 @@ import { AdminView, CampaignModal, ChatPanel, JournalView, SettingsView } from '
 import { CombatTurnClock, DungeonMap, heroStatusFor, heroStatusSummary, type HeroStatus } from './DungeonMap'
 import { useBoardFrame } from './hud-parts'
 import { ConditionMark, PartyQuestHud } from './dungeon-map-parts'
-import { useAuth } from './auth-client'
-import { AuthScreen } from './AuthScreen'
+import { lazyScreen } from './lazy-screen'
 import { TableTextControls } from './TableTextControls'
 import { TEXT_SCALE_DEFAULT, loadTableTextScale, saveTableTextScale, type TableTextZone } from './table-text-scale'
-import { CharacterEditor, InventoryView } from './InventoryViews'
 import { resetCustomImage, uploadCustomImage, type CustomImageTarget } from './custom-images'
-import { CharacterCreationWizard } from './CharacterCreationWizard'
 import { astohanPilotBuildCatalog, astohanPilotTargetLevel } from './astohan-pilot-builds'
 import { DiceTray } from './DiceTray'
 import { DiceRollScene, type DiceRollResult } from './DiceRollScene'
@@ -45,7 +42,6 @@ import { actionAudioKeyForElement, turnStartAudioKey } from './action-audio'
 import { normalizeVoiceMode, pickNarrationVoice, shouldAutoSpeak, type NarrationVoiceMode } from './narration-tts.mjs'
 import { cancelNarration, observeVoices, russianVoiceAvailable, speakNarration } from './narration-speech'
 import { reactionSlotChoices } from './tactical-ui'
-import { CombatLabView } from './CombatLabView'
 import { MapImportModal } from './MapImportModal'
 import { MerchantScreen } from './MerchantView'
 import { merchantVisit } from './merchant-conversation'
@@ -53,7 +49,6 @@ import { CombatIcon } from './CombatIcon'
 import {
   systemPrefersReducedMotion,
 } from './spell-effects'
-import { WorldMapView } from './WorldMapView'
 import { PartyPage } from './PartyPage'
 import { MobileTabBar, type MobilePane } from './MobileTabBar'
 import { LeaveLocationPicker, SceneTransitionBanner, sceneTransitionNotice, type SceneTransitionNotice } from './SceneTransitionOverlay'
@@ -79,6 +74,12 @@ import {
   levelUpSeenKey,
   type ConfirmedLevelUp,
 } from './player-experience'
+
+const CharacterCreationWizard = lazyScreen(() => import('./CharacterCreationWizard').then(module => module.CharacterCreationWizard))
+const CharacterEditor = lazyScreen(() => import('./InventoryViews').then(module => module.CharacterEditor))
+const InventoryView = lazyScreen(() => import('./InventoryViews').then(module => module.InventoryView))
+const CombatLabView = lazyScreen(() => import('./CombatLabView').then(module => module.CombatLabView))
+const WorldMapView = lazyScreen(() => import('./WorldMapView').then(module => module.WorldMapView))
 
 /** Пустой журнал боя одной ссылкой: иначе `?? []` давал бы новый массив на каждый рендер. */
 const NO_BATTLE_LOG: BattleEvent[] = []
@@ -895,7 +896,7 @@ function pendingCheckKey(check: Pick<PendingCheck, 'check_id' | 'playerId' | 'ac
   return check.check_id ?? `${check.playerId}:${check.action}`
 }
 
-function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; onAccountRefresh: () => Promise<Account | null>; onLogout: () => void }) {
+export default function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; onAccountRefresh: () => Promise<Account | null>; onLogout: () => void }) {
   // Сервер отозвал живой поток (аудит PR #131, LIVE-01/02): один раз сверяем
   // аккаунт. Завершённый вход вернёт `user: null`, и откроется экран входа.
   const gameSession = useGameSession({
@@ -1016,7 +1017,7 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
   const [joinError, setJoinError] = useState<string | null>(null)
   const [view, setView] = useState<View>(() => new URLSearchParams(window.location.search).get('combatLab') === '1' ? 'combat-lab' : 'room')
   const [aiHealth, setAiHealth] = useState<AiHealth | null>(null)
-  const [characterCreationCatalog, setCharacterCreationCatalog] = useState<CharacterCreationCatalog | null>(null)
+  const [loadedCatalog, setLoadedCatalog] = useState<{ campaignId: string; catalog: CharacterCreationCatalog } | null>(null)
   const [characterCreationError, setCharacterCreationError] = useState('')
   const [campaignAi, setCampaignAi] = useState<CampaignAiSettingsResponse | null>(null)
   const [campaignAiBusy, setCampaignAiBusy] = useState(false)
@@ -1302,19 +1303,25 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
     void getAiHealth().then((health) => { if (active) setAiHealth(health) }).catch(() => { if (active) setAiHealth(null) })
     return () => { active = false }
   }, [state.sessionCode, state.isNarrating, directorBusy, campaignAi?.settings.model])
+  // Каталог нужен только мастеру и редактору 2014. У пустой комнаты ещё
+  // нет редакции, так что запрашивать для неё каталог SRD тоже не нужно.
+  const rulesetId = state.ruleset_id === 'dnd_5e_2014' ? 'dnd_5e_2014' : 'srd_5_2_1'
+  const catalogNeeded = Boolean(creatingPlayerId || (editingPlayerId && rulesetId === 'dnd_5e_2014'))
+  const characterCreationCatalog = loadedCatalog?.campaignId === state.sessionCode && loadedCatalog.catalog.ruleset_id === rulesetId
+    ? loadedCatalog.catalog : null
   useEffect(() => {
-    let active = true
-    setCharacterCreationCatalog(null)
     setCharacterCreationError('')
-    if (!state.sessionCode) return () => { active = false }
-    const rulesetId = state.ruleset_id === 'dnd_5e_2014' ? 'dnd_5e_2014' : 'srd_5_2_1'
-    void getCharacterCreationCatalog(rulesetId)
-      .then((catalog) => { if (active) setCharacterCreationCatalog(catalog) })
-      .catch((error) => {
-        if (active) setCharacterCreationError(error instanceof Error ? error.message : 'Каталог создания героя недоступен')
+    if (!catalogNeeded || !state.sessionCode || characterCreationCatalog) return
+    const controller = new AbortController()
+    void getCharacterCreationCatalog(rulesetId, { signal: controller.signal })
+      .then((catalog) => {
+        if (!controller.signal.aborted) setLoadedCatalog({ campaignId: state.sessionCode, catalog })
       })
-    return () => { active = false }
-  }, [state.sessionCode, state.ruleset_id])
+      .catch((error) => {
+        if (!controller.signal.aborted) setCharacterCreationError(error instanceof Error ? error.message : 'Каталог создания героя недоступен')
+      })
+    return () => controller.abort()
+  }, [catalogNeeded, characterCreationCatalog, rulesetId, state.sessionCode])
   useEffect(() => {
     const controller = new AbortController()
     setCampaignAi(null)
@@ -1638,7 +1645,8 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
     if (next === 'combat-lab') url.searchParams.set('combatLab', '1')
     else url.searchParams.delete('combatLab')
     window.history.replaceState(null, '', url)
-    setView(next)
+    // Пока загружается новый раздел, текущий остаётся на экране.
+    startTransition(() => setView(next))
     // Шторка разделов на телефоне (≤ 760px, `mockup-pages.css`) закрывается переходом.
     if (window.innerWidth <= 760) setSidebarCollapsed(true)
   }
@@ -2137,7 +2145,7 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
         onClose={() => setMapImportOpen(false)}
       />}
       {campaignsOpen && <CampaignModal state={state} rulesets={aiHealth?.installedRulesets} onSwitch={switchCampaign} onAccountRefresh={onAccountRefresh} onCreateHero={setCreatingPlayerId} onWizardChange={setWorldWizardOpen} onClose={() => setCampaignsOpen(false)} />}
-      {creatingPlayerId && (characterCreationCatalog ?? (state.ruleset_id !== 'dnd_5e_2014' ? aiHealth?.characterCreation : null)) && <CharacterCreationWizard
+      {creatingPlayerId && (characterCreationCatalog ?? (state.ruleset_id !== 'dnd_5e_2014' ? aiHealth?.characterCreation : null)) && <Suspense fallback={null}><CharacterCreationWizard
         key={`${creatingPlayerId}:${state.ruleset_id ?? 'srd_5_2_1'}`}
         player={state.players.find((player) => player.id === creatingPlayerId) ?? activePlayer}
         accountName={account.name}
@@ -2183,8 +2191,8 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
         }}
         onRollAbilities={(rollIndex) => gameSession.rollCharacterAbilities(creatingPlayerId, rollIndex)}
         onRollWealth={(classId) => gameSession.rollCharacterWealth(creatingPlayerId, classId)}
-      />}
-      {editingPlayerId && <CharacterEditor
+      /></Suspense>}
+      {editingPlayerId && <Suspense fallback={null}><CharacterEditor
         key={`${state.sessionCode}:${editingPlayerId}:${editorInitialTab}:${editorRequestLevelUp ? 'levelup' : 'browse'}`}
         player={state.players.find((player) => player.id === editingPlayerId) ?? activePlayer}
         rulesetId={state.ruleset_id}
@@ -2202,7 +2210,7 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
           return player ? levelUpCharacter(player.id, player.level) : Promise.resolve({ ok: false, error: 'Герой не найден' })
         }}
         portraitControls={customImageControls({ kind: 'hero', heroId: editingPlayerId }) ?? undefined}
-      />}
+      /></Suspense>}
       {reactionWindow && promptReactionWindow && canAnswerReaction && <ReactionPrompt actorName={String(reactionActorName)} sourceName={String(reactionSourceName)} window={promptReactionWindow} clock={state.turn_clock} busy={tacticalBusy} beneficiaries={reactionBeneficiaries} slotLevels={reactionSlotLevels} onChoose={(actionId, beneficiaryId, slotLevel) => useCombatAction(reactionWindow.actor_id, actionId, reactionWindow.source_actor_id, undefined, beneficiaryId, undefined, slotLevel)} onDecline={() => useCombatAction(reactionWindow.actor_id, 'decline-reaction')} />}
       {!campaignsOpen && showDeathScreen && <DeathScreen heroes={resolvableFallenHeroes} partyDefeated={partyDefeated} busy={tacticalBusy} error={tacticalError} onResolve={(heroId, resolution, replacementName) => {
         if (resolution === 'replace') setReplacementEditorId(heroId)
@@ -2221,11 +2229,3 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
     </div>
   )
 }
-
-function App() {
-  const auth = useAuth()
-  if (!auth.user) return <AuthScreen loading={auth.loading} error={auth.error} setupRequired={auth.setupRequired} onLogin={auth.login} onRegister={auth.register} onSetupAdmin={auth.setupAdmin} />
-  return <GameApp key={auth.user.id} account={auth.user} onAccountRefresh={auth.refresh} onLogout={auth.logout} />
-}
-
-export default App
