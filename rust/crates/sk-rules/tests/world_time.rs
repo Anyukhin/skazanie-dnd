@@ -79,3 +79,73 @@ fn corpus_states_match_js() {
     assert!(failures.is_empty(), "{} из {total}:\n{}", failures.len(), failures.join("\n"));
     eprintln!("совпало {total} случаев корпуса");
 }
+
+fn rage_state(edition: &str) -> Value {
+    json!({
+        "ruleset_id": edition, "activePlayerId": "bran", "partyMemberIds": ["bran"],
+        "players": [{ "id": "bran", "name": "Бран", "characterClass": "barbarian", "level": 7, "hp": 58, "maxHp": 68, "x": 0, "y": 0 }],
+        "enemies": [{ "id": "enemy", "name": "Враг", "hp": 20, "maxHp": 20, "alive": true, "x": 1, "y": 0 }],
+        "mechanics": {
+            "world_time": { "elapsed_minutes": 5, "second_remainder": 3 },
+            "combat": { "active": true, "round": 1, "active_index": 0, "initiative": [{ "actor_id": "bran" }, { "actor_id": "enemy" }],
+                "action_economy": { "bran": { "action": true, "bonus_action": true } } }
+        }
+    })
+}
+
+fn advance(state: &Value, seconds: i64) -> Vec<Value> {
+    let mut dice = ServiceDice::new(DiceService::deterministic(SequenceRng::new(vec![]), "time"));
+    let command = json!({ "command_type": "AdvanceTime", "command_id": "advance", "actor_id": "bran" });
+    world_time_consequences(state, &command, Some(&json!(seconds)), Some(&json!("second")), TimeAdvanceOptions::default(), &mut dice).expect("часы").0
+}
+
+fn raging(state: &Value) -> bool {
+    state["mechanics"]["conditions"]["bran"].as_array().is_some_and(|list| list.iter().any(|entry| entry["id"] == "raging"))
+}
+
+#[test]
+fn rage_has_a_world_clock_deadline_only_in_2014() {
+    use sk_rules::context::{sequence_uuids, Context};
+    use sk_rules::outcome::Outcome;
+    use sk_rules::replay::replay_events;
+
+    for edition in ["dnd_5e_2014", "srd_5_2_1"] {
+        let state = rage_state(edition);
+        let mut dice = ServiceDice::new(DiceService::deterministic(SequenceRng::new(vec![]), "rage"));
+        let command = json!({ "command_type": "UseCombatAction", "action_id": "rage", "actor_id": "bran", "command_id": "test", "server_authoritative": true });
+        let context = Context::from_json(&json!({ "allowedActorIds": ["bran"] }));
+        let result = sk_rules::resolve::api::resolve_command(&command, &state, &mut dice, &context, &mut sequence_uuids("rage")).expect("Ярость");
+        let Outcome::Committed(result) = result else { panic!("Ярость не требует реакции") };
+        let active = replay_events(&state, &result.events).expect("активация");
+        let condition = &active["mechanics"]["conditions"]["bran"][0];
+        if edition == "dnd_5e_2014" {
+            assert_eq!(condition["timing_version"], 2);
+            assert_eq!(condition["started_at_seconds"], 303);
+            assert_eq!(condition["expires_at_seconds"], 363);
+        } else {
+            assert!(condition.get("timing_version").is_none());
+        }
+        let before = replay_events(&active, &advance(&active, 59)).expect("до предела");
+        assert!(raging(&before));
+        let after = replay_events(&before, &advance(&before, 1)).expect("на пределе");
+        assert_eq!(raging(&after), edition != "dnd_5e_2014");
+    }
+}
+
+#[test]
+fn legacy_rage_expires_only_on_a_new_step_covering_remaining_rounds() {
+    use sk_rules::replay::replay_events;
+
+    let old = [
+        json!({ "event_type": "ConditionAdded", "actor_id": "bran", "target_ids": ["bran"], "payload": { "condition": "raging", "duration": "rounds:7", "effect_id": "rage:old" } }),
+        json!({ "event_type": "TimeAdvanced", "event_schema_version": 2, "payload": { "clock_version": 2, "elapsed_seconds": 3600, "elapsed_minutes": 60 } }),
+    ];
+    let state = replay_events(&rage_state("dnd_5e_2014"), &old).expect("старый журнал");
+    assert!(raging(&state));
+    assert!(raging(&replay_events(&state, &advance(&state, 41)).unwrap()));
+    let step = advance(&state, 42);
+    let removed = step.iter().find(|event| event["event_type"] == "ConditionRemoved").expect("истекли семь раундов");
+    assert_eq!(removed["target_ids"], json!(["bran"]));
+    assert_eq!(removed["payload"]["effect_id"], "rage:old");
+    assert!(!raging(&replay_events(&state, &step).unwrap()));
+}

@@ -86,6 +86,15 @@ fn draft_event(command: &Value, draft: &Value, targets_default_empty: bool) -> V
     event_from(&with_visibility(command, draft), &js::s(draft.get("event_type")), draft.get("payload").cloned(), targets)
 }
 
+fn expired_legacy_rage(condition: &Value, elapsed: f64) -> Option<&str> {
+    if js::present(condition.get("expires_at_seconds")) || js::present(condition.get("expires_at_minutes")) {
+        return None;
+    }
+    let effect = condition.get("effect_id")?.as_str().filter(|id| id.starts_with("rage:"))?;
+    let rounds = condition.get("duration")?.as_str()?.strip_prefix("rounds:")?.parse::<u32>().ok()?;
+    (rounds > 0 && elapsed >= f64::from(rounds) * 6.0).then_some(effect)
+}
+
 impl Resolve<'_> {
     /// `appendTimeAdvance(sourceCommand, amount, unit, options)` (13141):
     /// `TimeAdvanced`, отпуск истёкших призывов, часы мира и рассвет
@@ -209,17 +218,26 @@ impl Resolve<'_> {
             .filter(|event| event.get("event_type").and_then(Value::as_str) == Some("ConcentrationEnded"))
             .map(|event| format!("{}:{}", js::s(event.get("actor_id")), js::s(event.get("payload").and_then(|payload| payload.get("effect_id")))))
             .collect();
-        let condition_lists: Vec<Value> = match mechanics.and_then(|mechanics| mechanics.get("conditions")) {
-            Some(Value::Object(map)) => js::entries(map).into_iter().map(|(_, value)| value.clone()).collect(),
+        let condition_lists: Vec<_> = match mechanics.and_then(|mechanics| mechanics.get("conditions")) {
+            Some(Value::Object(map)) => js::entries(map),
             _ => Vec::new(),
         };
-        for conditions in condition_lists {
+        let elapsed = normalized_clock_seconds(after_seconds - world_time_seconds(&source_state));
+        for (target, conditions) in condition_lists {
             let list = match conditions {
-                Value::Null => Vec::new(),
+                Value::Null => continue,
                 Value::Array(items) => items,
                 _ => return Err(Interrupt::Fault(Fault::type_error("conditions is not iterable"))),
             };
             for condition in list {
+                // В старом журнале нет момента начала Ярости. Снимаем только её
+                // конкретный эффект, если этот шаг часов покрыл весь остаток.
+                if condition.get("id").and_then(Value::as_str) == Some("raging") && sk_core::game::uses_2014(&source_state) {
+                    if let Some(effect) = expired_legacy_rage(condition, elapsed) {
+                        let payload = json!({ "condition": "raging", "effect_id": effect, "reason": "duration-expired" });
+                        self.events.push(event_from(&command_with_rules(source_command, &[rule_ids::CONDITIONS]), "ConditionRemoved", Some(payload), Some(&json!([target]))));
+                    }
+                }
                 let policy = condition.get("expiry_policy").and_then(Value::as_str);
                 let pfe = policy == Some(PROTECTION_FROM_ENERGY_EXPIRY_POLICY);
                 let skill = condition.get("skill_buff_version").and_then(Value::as_f64) == Some(1.0) && condition.get("spell_id").and_then(Value::as_str) == Some("skill-empowerment");

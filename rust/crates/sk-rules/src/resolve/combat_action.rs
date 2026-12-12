@@ -1944,12 +1944,18 @@ fn effect_condition(r: &mut Resolve<'_>, a: &Act) -> Flow {
         }
         r.events.push(event_from(&a.rules(&[rule_ids::CONCENTRATION]), "ConcentrationStarted", Some(json!({ "effect_id": effect_id })), Some(&a.actor_targets())));
     }
-    let payload = object(vec![
+    let mut payload = object(vec![
         ("condition", a.effect_field("condition").cloned()),
         ("duration", Some(duration)),
         ("source_actor", a.command.get("actor_id").cloned()),
         ("effect_id", Some(Value::String(effect_id))),
     ]);
+    if a.uses_2014() && a.action.get("id").and_then(Value::as_str) == Some("rage") {
+        let start = crate::world_clock::world_time_seconds(&a.state);
+        payload["timing_version"] = json!(2);
+        payload["started_at_seconds"] = js::num(start);
+        payload["expires_at_seconds"] = js::num(start + 60.0);
+    }
     r.events.push(event_from(&a.rules(&[rule_ids::CONDITIONS]), "ConditionAdded", Some(payload), Some(&a.target_targets())));
     r.events.push(a.action_event(Vec::new()));
     Ok(())

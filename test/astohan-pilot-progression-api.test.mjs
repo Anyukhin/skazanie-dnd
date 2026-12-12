@@ -137,6 +137,9 @@ test('пилотные листы 7–12-го уровня, Ярость и Бе
     const result = expectStatus(await use(id))
     assert.ok(result.mechanics.some((event) => event.event_type === 'ConditionAdded' && event.payload.condition === condition))
   }
+  assert.equal(expectStatus(await use('rage')).idempotent_replay, true)
+  const denied = await sendCommand(player, duel, 'rage-again', { command_type: 'UseCombatAction', actor_id: actorId, action_id: 'rage' })
+  expectStatus(denied, 400)
   const ready = await readBattle()
   assert.equal(ready.mechanics.resources[actorId].rage.current, before.mechanics.resources[actorId].rage.current - 1)
   const forecast = (itemId) => ready.combatForecast.targets.target.find((entry) => entry.item_id === itemId)
@@ -151,4 +154,18 @@ test('пилотные листы 7–12-го уровня, Ярость и Бе
     const rolled = events.find((event) => event.event_type === 'DieRolled' && event.payload.purpose === 'damage')?.payload.total
     assert.equal(events.find((event) => event.event_type === 'DamageApplied')?.payload.applied_amount, rolled + rageBonus)
   }
+  const raging = (state) => state.mechanics.conditions[actorId]?.find((entry) => entry.id === 'raging')
+  const command = (client, command_type) => sendCommand(client, duel, command_type, { command_type, actor_id: actorId })
+  expectStatus(await command(admin, 'EndCombat'))
+  assert.ok(raging(await readBattle()))
+  const rest = expectStatus(await command(player, 'StartRest'))
+  assert.equal(rest.mechanics.find((event) => event.event_type === 'TimeAdvanced')?.payload.elapsed_seconds, 3600)
+  expectStatus(await command(player, 'CompleteRest'))
+  assert.equal(raging(await readBattle()), undefined)
+  await server.restart()
+  expectStatus(await command(admin, 'StartCombat'))
+  const next = await readBattle()
+  assert.equal(next.mechanics.combat.active, true)
+  assert.equal(raging(next), undefined)
+  assert.equal(next.mechanics.resources[actorId].rage.current, ready.mechanics.resources[actorId].rage.current)
 })
