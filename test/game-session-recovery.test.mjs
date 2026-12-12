@@ -93,8 +93,17 @@ class FakeEventSource {
 }
 
 class FakeBroadcastChannel {
-  postMessage() {}
-  close() {}
+  static open = new Set()
+  constructor(name) {
+    this.name = name
+    FakeBroadcastChannel.open.add(this)
+  }
+  postMessage(value) {
+    for (const peer of FakeBroadcastChannel.open) {
+      if (peer !== this && peer.name === this.name) peer.onmessage?.({ data: structuredClone(value) })
+    }
+  }
+  close() { FakeBroadcastChannel.open.delete(this) }
 }
 
 function roomState(campaign, extra = {}) {
@@ -246,6 +255,35 @@ function mountSession({ campaign = 'A', accountId = 'account-a', initialCampaign
 
 const streamFor = (campaign) => FakeEventSource.instances.filter((source) => source.url.includes(`/campaigns/${campaign}/stream`)).at(-1)
 const roomReads = (harness, campaign) => harness.requests.filter(({ url }) => url === `/api/rooms/${campaign}`).length
+
+test('две вкладки разных аккаунтов получают личное только из своих ответов сервера', async (t) => {
+  const first = mountSession({ accountId: 'owner' })
+  t.after(() => first.unmount())
+  first.render()
+  const ownerStream = streamFor('A')
+  const second = mountSession({ accountId: 'guest' })
+  t.after(() => second.unmount())
+  second.render()
+  const guestStream = streamFor('A')
+  const outsider = new FakeBroadcastChannel('skazanie-room:A')
+  t.after(() => outsider.close())
+  const overheard = []
+  outsider.onmessage = ({ data }) => overheard.push(data)
+  await settle()
+  const before = [first.requests.length, second.requests.length]
+  const personal = (secret) => roomState('A', { messages: [{ id: 'm', text: secret }] })
+  ownerStream.emit('room', { version: 3, state: personal('секрет первого') })
+  guestStream.emit('room', { version: 3, state: personal('секрет второго') })
+  assert.equal(first.render().state.messages[0]?.text, 'секрет первого')
+  assert.equal(second.render().state.messages[0]?.text, 'секрет второго')
+  assert.doesNotMatch(JSON.stringify(overheard), /секрет|partyMemberIds/u)
+  // Соседняя вкладка может открыть канал, даже не имея членства в кампании.
+  outsider.postMessage(personal('поддельный снимок'))
+  await settle()
+  assert.equal(first.render().state.messages[0]?.text, 'секрет первого')
+  assert.equal(second.render().state.messages[0]?.text, 'секрет второго')
+  assert.deepEqual([first.requests.length, second.requests.length], before, 'получение SSE не дублирует запрос комнаты или ход')
+})
 
 test('разрешённый путь ожидает перехода сервера без второго запроса рассказчику', async () => {
   const harness = mountSession()
@@ -677,6 +715,7 @@ test('LIVE-01/02: кадр отзыва закрывает поток, акка�
   session = harness.render()
   assert.equal(session.connectionState, 'connected')
 
+  const delayedRoom = stream.listeners.get('room')
   stream.emit('access', { status: 'revoked', reason: 'session_ended' })
   assert.equal(stream.closed, true, 'поток закрыт сразу, браузер не переподключится сам')
   await settle()
@@ -685,6 +724,14 @@ test('LIVE-01/02: кадр отзыва закрывает поток, акка�
   assert.equal(session.connectionState, 'revoked')
   assert.equal(FakeEventSource.instances.length, 1, 'нового подключения нет')
   assert.equal(harness.timers.length, 0, 'переподключение не запланировано')
+  const outsider = new FakeBroadcastChannel('skazanie-room:A')
+  outsider.postMessage(roomState('A', { messages: [{ id: 'm', text: 'после отзыва' }] }))
+  outsider.close()
+  assert.ok(!harness.render().state.messages.some(({ text }) => text === 'после отзыва'))
+  delayedRoom?.({ data: JSON.stringify({ version: 5, state: roomState('A', { messages: [{ id: 'm', text: 'поздний кадр' }] }) }) })
+  stream.open()
+  assert.ok(!harness.render().state.messages.some(({ text }) => text === 'поздний кадр'))
+  assert.equal(harness.render().connectionState, 'revoked')
   stream.onerror?.()
   assert.equal(harness.timers.length, 0, 'поздняя ошибка закрытого потока не будит переподключение')
   harness.unmount()

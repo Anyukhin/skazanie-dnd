@@ -66,7 +66,6 @@ import type { QueuedRoomSnapshot } from './room-stream.mjs'
 import type { ActionClarification, AiTurnResult, BattleEvent, CombatVisualBatch, DiceRollEvent, EncounterDifficulty, EncounterProposal, EncounterTheme, GameEvent, GameState, GuardResolution, ItemUseOptions, LetterAddresseeKind, LootContainersProjection, Merchant, MerchantView, Message, ParleyOutcome, Player, PlayerRequestKind, ReactionMode, RestCommand, RollResult, SceneObjectIntent, TavernDiceApproach } from './types'
 
 const ACTIVE_CAMPAIGN_KEY = 'skazanie-active-campaign-v2'
-const channelNameFor = (campaignId: string) => `skazanie-room:${String(campaignId || '').toUpperCase()}`
 
 export type CaptiveInterrogationSkill = 'persuasion' | 'intimidation'
 export type CaptiveAction = 'interrogate' | 'release' | 'hand-over' | 'feed' | 'execute'
@@ -349,7 +348,6 @@ export function useGameSession(options: {
   const accountScopeRef = useRef(accountId)
   accountScopeRef.current = accountId
   const tacticalRecoveryByCampaign = useRef<Map<string, TacticalCommandRecovery>>(new Map())
-  const channel = useRef<BroadcastChannel | null>(null)
   const roomVersion = useRef(0)
   const openingRoom = useRef<{ accountId: string; campaignId: string; request: Promise<void> } | null>(null)
   const busy = useRef(false)
@@ -453,7 +451,6 @@ export function useGameSession(options: {
     stateRef.current = local
     setState(local)
     persistLocal(recovered)
-    channel.current?.postMessage(recovered)
     return true
   }, [persistLocal])
 
@@ -543,22 +540,8 @@ export function useGameSession(options: {
     // persisted only by typed campaign endpoints and their event commits.
   }, [])
 
-  useEffect(() => {
-    if (!('BroadcastChannel' in window)) return
-    channel.current?.close()
-    channel.current = new BroadcastChannel(channelNameFor(state.sessionCode))
-    channel.current.onmessage = (event: MessageEvent<GameState>) => {
-      if (event.data.sessionCode !== state.sessionCode) return
-      const recovered = stateForPersistence(event.data)
-      const pendingAction = pendingActionForSnapshot(stateRef.current, recovered)
-      if (stateRef.current.pendingAction && !pendingAction) setTacticalError('Обстановка изменилась. Отправьте заявку заново, чтобы согласовать маршрут.')
-      const local = { ...recovered, pendingCheck: stateRef.current.pendingCheck, pendingAction }
-      stateRef.current = local
-      setState(local)
-    }
-    return () => channel.current?.close()
-  }, [state.sessionCode])
-
+  // Каждая вкладка получает только собственную проекцию по SSE и HTTP.
+  // Общий канал вкладок переживает смену входа и не проверяет членство.
   useEffect(() => {
     if (!state.sessionCode) {
       setConnectionState('offline')
@@ -579,7 +562,7 @@ export function useGameSession(options: {
       try {
         // Аудит PR #131, REC-04: кадр потока прежней кампании, долетевший уже
         // после переключения, не трогает ни экран, ни кэш карт, ни очередь.
-        if (!sameCampaign(stateRef.current.sessionCode, campaignId)) return
+        if (!active || revoked || !sameCampaign(stateRef.current.sessionCode, campaignId)) return
         const received = JSON.parse(event.data) as RoomSnapshot
         if (!received.state) return
         const room = roomWithSceneMap(received)
@@ -598,7 +581,7 @@ export function useGameSession(options: {
     }
     const receivePresence = (event: MessageEvent<string>) => {
       try {
-        if (!sameCampaign(stateRef.current.sessionCode, campaignId)) return
+        if (!active || revoked || !sameCampaign(stateRef.current.sessionCode, campaignId)) return
         const payload = JSON.parse(event.data) as { typing_actor_ids?: string[] }
         const typingActorIds = Array.isArray(payload.typing_actor_ids) ? payload.typing_actor_ids.map(String) : []
         setState((current) => {
@@ -621,7 +604,7 @@ export function useGameSession(options: {
     }
     const receiveNarration = (event: MessageEvent<string>) => {
       try {
-        if (!sameCampaign(stateRef.current.sessionCode, campaignId)) return
+        if (!active || revoked || !sameCampaign(stateRef.current.sessionCode, campaignId)) return
         const preview = parseNarrationPreview(event.data)
         if (!preview) return
         // Предпросмотр уходит слушателям `ai-client`, а не в состояние хука:
@@ -722,6 +705,7 @@ export function useGameSession(options: {
       nextSource.addEventListener('narration.complete', receiveNarration as EventListener)
       nextSource.addEventListener('access', receiveAccess as EventListener)
       nextSource.onopen = () => {
+        if (!active || revoked || nextSource !== source) return
         retryDelay = 1_000
         opened = true
         failedConnects = 0
@@ -801,7 +785,6 @@ export function useGameSession(options: {
     setState(next)
     const shared = stateForPersistence(next)
     persistLocal(shared)
-    channel.current?.postMessage(shared)
     persistRemote(next)
   }, [persistLocal, persistRemote])
 
@@ -813,7 +796,6 @@ export function useGameSession(options: {
     setState(next)
     const shared = stateForPersistence(next)
     persistLocal(shared)
-    channel.current?.postMessage(shared)
     persistRemote(next)
   }, [persistLocal, persistRemote])
 
