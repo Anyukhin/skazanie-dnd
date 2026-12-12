@@ -162,9 +162,9 @@ export type PartyDecisionPolicy = {
   policyVersion: string
   voterScope: 'account' | 'hero'
   decisionTtlMs: number
-  quorumMode: 'majority_of_active_voters' | 'majority_of_roster'
+  quorumMode: 'majority_of_active_voters' | 'majority_of_roster' | 'unanimous_roster'
   disconnectAction: 'abstain' | 'retain'
-  expiryResolution: 'plurality_first_option' | 'cancel_without_majority'
+  expiryResolution: 'plurality_first_option' | 'cancel_without_majority' | 'cancel_without_unanimity'
   visibility: 'party'
 }
 
@@ -202,6 +202,7 @@ export type AgentInteraction = {
   questAbandonment?: { schemaVersion: 1; questId: string }
   questAcceptance?: { schemaVersion: 1; questId: string }
   scenarioTreaty?: { schemaVersion: 1; actorId: string }
+  scenarioHostility?: { schemaVersion: 1; actorId: string; npcId: string }
   /** Решение отряда о шаге на развилке сценария (слом барьера Древа). Исполняет сервер. */
   scenarioLine?: { schemaVersion: 1; actorId: string; lineId: string; choice: string }
   resolutionPrompt: string

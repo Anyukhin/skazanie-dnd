@@ -42,6 +42,9 @@ test('«продолжим» после принятого решения про
   // Отказ от задания и её принятие исполняет сервер своим путём.
   assert.equal(awaitsDecisionContinuation({ status: 'resolved', resolvedOptionId: 'yes', questAbandonment: {} }), false)
   assert.equal(awaitsDecisionContinuation({ status: 'resolved', resolvedOptionId: 'yes', questAcceptance: {} }), false)
+  for (const marker of ['scenarioLine', 'scenarioTreaty', 'scenarioHostility']) {
+    assert.equal(awaitsDecisionContinuation({ status: 'resolved', resolvedOptionId: 'accept', [marker]: { schemaVersion: 1 } }), false, marker)
+  }
   // Исполненное решение сервер снимает: повторного перехода не будет.
   assert.equal(awaitsDecisionContinuation(null), false)
 })

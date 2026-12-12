@@ -433,12 +433,15 @@ pub fn scenario_hostility_opened_event(state: &Value, command: &Value, context: 
         return Err(PartyDecisionError::new("Инициатор не входит в состав голосующих", "ACTOR_FORBIDDEN"));
     }
     snapshot["policy"] = unanimous_decision_policy(state.get("partyDecisionPolicy"));
+    let name = array(state["social"].get("npcs")).iter().find(|npc| npc["id"] == npc_id)
+        .and_then(|npc| npc["name"].as_str()).filter(|name| !name.trim().is_empty())
+        .unwrap_or(if npc_id == "astohan-ares" { "Король Арес" } else { "Персонаж" });
     let interaction = json!({
         "id": format!("scenario-hostility-{}", &digest[..24]),
         "type": "vote",
-        "createdAt": context["scenarioTreatyNow"],
+        "createdAt": context.get("scenarioHostilityNow").or_else(|| context.get("scenarioTreatyNow")),
         "title": "Начать вражду?",
-        "description": "Нападение втянет в конфликт весь отряд. Нужно согласие каждого игрока.",
+        "description": format!("Цель нападения — {name}. В конфликт вступит весь отряд. Персонаж может погибнуть. Нужно согласие каждого игрока."),
         "options": [{ "id": "decline", "label": "Не нападать" }, { "id": "accept", "label": "Подтвердить нападение" }],
         "scenarioHostility": { "schemaVersion": 1, "actorId": actor, "npcId": npc_id },
     });
@@ -492,8 +495,12 @@ pub fn quest_decision_events(command: &Value, state: &Value, context: &Value) ->
     put(&mut party_decision, "resolved_option_id", resolved_option);
     let party_decision = Value::Object(party_decision);
     let shared = |visibility: Option<&Value>| is_str(visibility, "public") || is_str(visibility, "party");
+    // Уже подтверждённые решения прежних версий остаются исполнимы.
+    let approved = interaction.is_some_and(|decision| {
+        decision["policy"]["policyVersion"] != UNANIMOUS_DECISION_POLICY_VERSION || unanimously_approved(decision, allowed[1])
+    });
     let mut events = Vec::new();
-    if js::truthy(acceptance)
+    if approved && js::truthy(acceptance)
         && is_str(resolved_option, "accept")
         && !quest_is_impossible(state, quest)
         && (is_str(quest_field("status"), "offered") || is_str(quest_field("status"), "active"))
@@ -523,7 +530,7 @@ pub fn quest_decision_events(command: &Value, state: &Value, context: &Value) ->
         event.insert("payload".into(), Value::Object(payload));
         events.push(Value::Object(event));
     }
-    if is_str(resolved_option, "abandon") && is_str(quest_field("status"), "active") && shared(quest_field("visibility")) {
+    if approved && is_str(resolved_option, "abandon") && is_str(quest_field("status"), "active") && shared(quest_field("visibility")) {
         let next_objective = QUEST_ABANDONMENT_NEXT_OBJECTIVE;
         let mut texts: Vec<Value> = vec![quest_field("title").cloned().unwrap_or(Value::Null), quest_field("summary").cloned().unwrap_or(Value::Null)];
         texts.extend(spread(coalesce(quest_field("objectives"), None)));
