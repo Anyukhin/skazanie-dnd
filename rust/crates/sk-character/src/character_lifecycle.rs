@@ -1750,6 +1750,18 @@ pub fn validate_character_import_command(command: Option<&Value>, state: Option<
     if js::is_true(actor.get("characterSetupRequired")) && !strict_eq(parsed.patch.get("level"), Some(&int(1))) {
         return invalid("Новый герой должен начинать с первого уровня; последующие уровни проходят по одному в мастере подготовки", "IMPORT_LEVEL_MUST_START_AT_ONE");
     }
+    if state.is_some_and(sk_ruleset::catalog_policy::active) {
+        let hero = Value::Object(parsed.patch.clone());
+        if !sk_combat_content::combat_spells::core_policy::subclass_allowed(&hero)
+            || array_of(hero.get("selectedFeatureIds")).iter().filter_map(Value::as_str).any(|id| !sk_ruleset::catalog_policy::FEATURES.contains(&id))
+        {
+            return invalid("Этот подкласс или особенность недоступны в базовой кампании 2014 года", "CHARACTER_CHOICE_NOT_ALLOWED");
+        }
+        let spells = array_of(hero.get("knownSpellIds")).iter().chain(array_of(hero.get("preparedSpellIds")));
+        if spells.filter_map(Value::as_str).any(|id| !sk_combat_content::combat_spells::core_policy::spell_allowed(&hero, id)) {
+            return invalid("В листе есть заклинание вне доступного герою списка Книги игрока 2014 года", "SPELL_SELECTION_NOT_ALLOWED");
+        }
+    }
     let starter_catalog = starter_equipment_catalog_for(&ruleset_id, false);
     let species_policy = character_creation_policy_for(&ruleset_id)?;
     let is_2014 = ruleset_id == DND_2014_RULESET_ID;

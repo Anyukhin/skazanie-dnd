@@ -80,6 +80,8 @@ pub fn strip_derived_fields(state: &mut Value) {
 /// Входы вычисления помимо самого героя.
 #[derive(Debug, Clone, PartialEq)]
 struct Inputs {
+    /// У миров одной редакции могут различаться источники вариантов героя.
+    core_catalog: bool,
     /// `ruleset_id` опций `combatSpellsFor` (`{ rulesetId: state.ruleset_id }`).
     ruleset_id: String,
     /// `classResourceOptionsFor(state).classResources2024` — опция листа.
@@ -92,6 +94,7 @@ impl Inputs {
     fn of(state: Option<&Value>, actor: &Value) -> Self {
         let options = state.and_then(|state| state.get("ruleset_id")).map(|ruleset| json!({ "rulesetId": ruleset }));
         Inputs {
+            core_catalog: state.is_some_and(sk_ruleset::catalog_policy::active),
             ruleset_id: sk_combat_content::combat_spells::ruleset_id_of(options.as_ref()),
             class_resources_2024: sk_combat_content::combat_actions::class_resource_options_for(state).class_resources_2024,
             continuation: state.and_then(|state| crate::enervation_link::enervation_continuation_action_for(state, actor.get("id"), None)),
@@ -99,6 +102,7 @@ impl Inputs {
     }
 
     fn hash_into(&self, hasher: &mut impl Hasher) {
+        self.core_catalog.hash(hasher);
         self.ruleset_id.hash(hasher);
         self.class_resources_2024.hash(hasher);
         match &self.continuation {
@@ -128,7 +132,11 @@ impl Entry {
         self.spells
             .get_or_init(|| {
                 let options = Value::String(self.inputs.ruleset_id.clone());
-                Arc::new(Value::Array(sk_combat_content::combat_spells::combat_spells_for(Some(&self.actor), Some(&options))))
+                let mut spells = sk_combat_content::combat_spells::combat_spells_for(Some(&self.actor), Some(&options));
+                if self.inputs.core_catalog {
+                    spells.retain(|spell| spell["id"].as_str().is_some_and(|id| sk_combat_content::combat_spells::core_policy::spell_allowed(&self.actor, id)));
+                }
+                Arc::new(Value::Array(spells))
             })
             .clone()
     }
@@ -137,6 +145,9 @@ impl Entry {
         self.actions
             .get_or_init(|| {
                 let mut actions = sk_combat_content::combat_actions::combat_actions_for(Some(&self.actor));
+                if self.inputs.core_catalog {
+                    actions.retain(|action| action["category"] == "common" || action["id"].as_str().is_some_and(sk_ruleset::catalog_policy::class_action));
+                }
                 if let Some(continuation) = &self.inputs.continuation {
                     actions.push(continuation.clone());
                 }
@@ -149,7 +160,23 @@ impl Entry {
         self.sheet
             .get_or_init(|| {
                 let options = sk_combat_content::combat_actions::ClassResourceOptions { class_resources_2024: self.inputs.class_resources_2024 }.to_value();
-                Arc::new(sk_character::character_lifecycle::derive_character_sheet(Some(&self.actor), Some(&options)).unwrap_or(Value::Null))
+                let mut sheet = sk_character::character_lifecycle::derive_character_sheet(Some(&self.actor), Some(&options)).unwrap_or(Value::Null);
+                if self.inputs.core_catalog {
+                    use sk_combat_content::combat_spells::core_policy::resource_allowed;
+                    if let Some(resources) = sheet.get_mut("class_resources") {
+                        for key in ["maximums", "recovery"] {
+                            if let Some(map) = resources.get_mut(key).and_then(Value::as_object_mut) {
+                                map.retain(|id, _| resource_allowed(id));
+                            }
+                        }
+                        for rest in ["short", "long"] {
+                            if let Some(entries) = resources.get_mut("by_rest").and_then(|by_rest| by_rest.get_mut(rest)).and_then(Value::as_array_mut) {
+                                entries.retain(|item| item.as_str().is_some_and(resource_allowed));
+                            }
+                        }
+                    }
+                }
+                Arc::new(sheet)
             })
             .clone()
     }

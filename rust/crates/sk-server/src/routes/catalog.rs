@@ -129,9 +129,18 @@ pub fn health_character_creation_catalog(ruleset_id: &str) -> Result<Value, Fail
 fn character_creation(ctx: &mut RouteCtx) -> RouteFuture<'_> {
     Box::pin(async move {
         let requested = ctx.param(0).to_string();
+        let policies = crate::url::search_params_all(&ctx.raw_url, "catalog_policy_id");
+        let core = !policies.is_empty();
+        if core && (policies.len() != 1 || policies[0] != sk_ruleset::catalog_policy::PHB_2014_CORE || requested != sk_ruleset::ruleset_config::DND_2014_RULESET_ID) {
+            return Err(ApiError::coded(StatusCode::BAD_REQUEST, "Набор источников недоступен для этой редакции", "CATALOG_POLICY_INVALID"));
+        }
         let result = blocking(move || {
             let profile = ruleset_profile(&requested, ProfileOptions { fallback: None, require_creation: true }).map_err(|error| Failure::new(error.message, Some(&error.code)))?;
-            character_creation_catalog(profile.id)
+            let mut catalog = character_creation_catalog(profile.id)?;
+            if core {
+                sk_combat_content::combat_spells::core_policy::restrict_catalog(&mut catalog);
+            }
+            Ok::<_, Failure>(catalog)
         })
         .await?;
         match result {

@@ -911,7 +911,11 @@ fn spell_candidates_for(candidates: &mut Candidates<'_, '_>, actor: &Value) -> R
     if let Some(ruleset) = state.get("ruleset_id") {
         options.insert("rulesetId".into(), ruleset.clone());
     }
-    let spells = sk_combat_content::combat_spells::combat_spells_for(Some(actor), Some(&Value::Object(options)));
+    let spells = if sk_ruleset::catalog_policy::active(state) {
+        sk_rules::derived::combat_spells(Some(state), actor).as_array().cloned().unwrap_or_default()
+    } else {
+        sk_combat_content::combat_spells::combat_spells_for(Some(actor), Some(&Value::Object(options)))
+    };
     for spell in &spells {
         if !MechanicsSupport::executable(spell.get("mechanicsSupport")) || js::is_false(spell.get("prepared")) {
             continue;
@@ -1542,7 +1546,12 @@ fn add_action_candidates(candidates: &mut Candidates<'_, '_>, actor: &Value) -> 
     let tactics = candidates.tactics;
     let state = tactics.state;
     let actor_id = candidates.actor_id.clone();
-    let actions: Vec<Value> = sk_combat_content::combat_actions::combat_actions_for(Some(actor))
+    let available = if sk_ruleset::catalog_policy::active(state) {
+        sk_rules::derived::combat_actions(Some(state), actor).as_array().cloned().unwrap_or_default()
+    } else {
+        sk_combat_content::combat_actions::combat_actions_for(Some(actor))
+    };
+    let actions: Vec<Value> = available
         .into_iter()
         .filter(|action| MechanicsSupport::executable(action.get("mechanicsSupport")) && action.get("id").and_then(Value::as_str) != Some("extra-attack"))
         .collect();

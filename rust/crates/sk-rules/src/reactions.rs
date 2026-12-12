@@ -66,6 +66,13 @@ fn reaction_available(state: &Value, id: &str) -> bool {
     !js::is_false(at(sk_core::game::combat(state).get("action_economy").and_then(|all| all.get(id)), "reaction"))
 }
 
+fn reaction_spells(state: &Value, actor: &Value) -> Vec<Value> {
+    if sk_ruleset::catalog_policy::active(state) && sk_core::game::player_actor(state, &sk_core::game::actor_id(actor)).is_some() {
+        return crate::derived::combat_spells(Some(state), actor).as_array().cloned().unwrap_or_default();
+    }
+    sk_combat_content::combat_spells::combat_spells_for(Some(actor), Some(&ruleset_options(state)))
+}
+
 /// `chooseSpellSlot(state, id, spell)` без запроса круга (отказа не бывает).
 fn default_slot(state: &Value, id: &str, spell: &Value) -> Option<SpellSlot> {
     choose_spell_slot(state, id, Some(spell), None, None).ok().flatten()
@@ -202,7 +209,7 @@ pub fn reaction_options_after_attack(state: &Value, target: &Value, options: &At
             Value::Object(option)
         })
         .collect();
-    for spell in sk_combat_content::combat_spells::combat_spells_for(Some(target), Some(&ruleset_options(state))) {
+    for spell in reaction_spells(state, target) {
         if spell.get("actionType").and_then(Value::as_str) != Some("reaction") || js::is_false(spell.get("prepared")) {
             continue;
         }
@@ -242,7 +249,7 @@ pub fn reaction_options_after_elemental_damage(state: &Value, target: Option<&Va
     if damage_taken(damage) <= 0 || !ELEMENTAL_TYPES.contains(&kind.as_str()) {
         return Vec::new();
     }
-    sk_combat_content::combat_spells::combat_spells_for(Some(target), Some(&ruleset_options(state)))
+    reaction_spells(state, target)
         .into_iter()
         .filter(|spell| spell.get("id").and_then(Value::as_str) == Some("absorb-elements") && spell.get("actionType").and_then(Value::as_str) == Some("reaction") && !js::is_false(spell.get("prepared")))
         .filter(|spell| spell_component_availability_for(state, Some(target), Some(spell)).available)
@@ -403,7 +410,7 @@ pub fn shield_reaction_option(state: &Value, target: Option<&Value>) -> Option<V
     if !sk_core::game::is_living_actor(target) || incapacitating_condition_for(state, &target_id).is_some() || !reaction_available(state, &target_id) {
         return None;
     }
-    let spell = sk_combat_content::combat_spells::combat_spells_for(Some(target), Some(&ruleset_options(state)))
+    let spell = reaction_spells(state, target)
         .into_iter()
         .find(|candidate| candidate.get("id").and_then(Value::as_str) == Some("shield") && !js::is_false(candidate.get("prepared")))?;
     let slot = default_slot(state, &target_id, &spell)?;
@@ -590,7 +597,7 @@ fn party_reactors(state: &Value) -> Vec<&Value> {
 /// Заклинатель `spell_id` в пределах дальности и видимости `source_id`.
 fn spell_reactor(state: &Value, candidate: &Value, spell_id: &str, source_id: &str, range: impl Fn(&Value) -> f64) -> Option<SpellReactor> {
     let id = sk_core::game::actor_id(candidate);
-    let spell = sk_combat_content::combat_spells::combat_spells_for(Some(candidate), Some(&ruleset_options(state)))
+    let spell = reaction_spells(state, candidate)
         .into_iter()
         .find(|entry| entry.get("id").and_then(Value::as_str) == Some(spell_id) && !js::is_false(entry.get("prepared")));
     let slot = spell.as_ref().and_then(|spell| default_slot(state, &id, spell));
@@ -718,6 +725,9 @@ pub fn hero_reaction_modes_for(state: &Value, hero_id: Option<&Value>) -> Vec<Va
     let mut entries = vec![json!({ "id": "opportunity-attack", "name": "Атака по возможности", "kind": "action" })];
     let options = ruleset_options(state);
     for spell_id in REACTION_PREFERENCE_SPELL_IDS {
+        if sk_ruleset::catalog_policy::active(state) && !sk_combat_content::combat_spells::core_policy::spell_allowed(hero, spell_id) {
+            continue;
+        }
         let spell = sk_combat_content::combat_spells::combat_spell_for(Some(hero), Some(&json!(spell_id)), Some(&options));
         if let Some(spell) = spell.filter(|spell| spell.get("actionType").and_then(Value::as_str) == Some("reaction")) {
             let mut entry = Map::new();

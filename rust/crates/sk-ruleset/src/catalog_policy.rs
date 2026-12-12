@@ -83,7 +83,17 @@ pub fn class_action(id: &str) -> bool {
         "monk-otrazhenie-snaryadov" | "monk-medlennoe-padenie" | "paladin-zaschita" |
         "ranger-maskirovka-na-vidu" | "rogue-hitroe-deystvie" | "rogue-neveroyatnoe-uklonenie" |
         "sorcerer-svobodnoe-zaklinatelstvo" | "sorcerer-uskorennoe-zaklinanie" |
-        "warlock-dogovor-tsepi" | "warlock-odin-sredi-teney"
+        "warlock-dogovor-tsepi" | "warlock-odin-sredi-teney" |
+        "fighter-indomitable" | "paladin-aura-of-protection" |
+        "barbarian-zaschita-bez-dospehov" | "barbarian-bezrassudnaya-ataka" | "barbarian-dikiy-instinkt" | "barbarian-nepreklonnaya-yarost" |
+        "cleric-bozhestvennyy-kanal" | "cleric-bozhestvennoe-vmeshatelstvo" |
+        "fighter-srazhenie-bolshim-oruzhiem" | "fighter-srazhenie-dvumya-oruzhiyami" | "fighter-vsplesk-deystviy" |
+        "monk-oshelomlyayuschiy-udar" | "paladin-nalozhenie-ruk" | "paladin-srazhenie-bolshim-oruzhiem" | "paladin-bozhestvennaya-kara" |
+        "ranger-issledovatel-prirody" | "ranger-srazhenie-dvumya-oruzhiyami" | "rogue-nadezhnyy-talant" |
+        "sorcerer-akkuratnoe-zaklinanie" | "sorcerer-dalekoe-zaklinanie" | "sorcerer-nepreodolimoe-zaklinanie" |
+        "sorcerer-neulovimoe-zaklinanie" | "sorcerer-prodlennoe-zaklinanie" | "sorcerer-udvoennoe-zaklinanie" | "sorcerer-usilennoe-zaklinanie" |
+        "warlock-tainstvennye-vozzvaniya" | "warlock-dogovor-grimuara" | "warlock-dogovor-klinka" | "warlock-glas-tsepnogo-mastera" |
+        "warlock-kniga-drevnih-sekretov" | "warlock-ottalkivayuschiy-zaryad" | "wizard-magicheskoe-vosstanovlenie"
     ) || (id != "ranger-povelitel-zverey-pervichnyy-sputnik" && SUBCLASSES.iter().any(|prefix| {
         id.strip_prefix(*prefix).is_some_and(|suffix| suffix.starts_with('-'))
     }))

@@ -2260,6 +2260,18 @@ mod viewer_memo {
 /// подставлена в портрет и вещи — её видит тот, кто видит героя.
 fn room_for_viewer(state: &Value, user: Option<&Value>, actor: &Value) -> R<Value> {
     let mut room = if is_admin(user) { admin_room(state, actor)? } else { player_room(state, user, actor)? };
+    if sk_ruleset::catalog_policy::active(state) {
+        room["catalog_policy_id"] = json!(sk_ruleset::catalog_policy::PHB_2014_CORE);
+        if let Some(resources) = room.pointer_mut("/mechanics/resources").and_then(Value::as_object_mut) {
+            for hero in arr(state.get("players")) {
+                if let Some(pool) = resources.get_mut(&sk_core::game::actor_id(hero)).and_then(Value::as_object_mut) {
+                    pool.retain(|key, _| sk_combat_content::combat_spells::core_policy::resource_allowed(key));
+                }
+            }
+        }
+    } else if let Some(fields) = room.as_object_mut() {
+        fields.shift_remove("catalog_policy_id");
+    }
     // Реестр включает и вещи, которых больше нет в видимом инвентаре.
     if let Some(mechanics) = room.get_mut("mechanics").and_then(Value::as_object_mut) {
         mechanics.shift_remove(sk_rules::custom_images::STATE_KEY);

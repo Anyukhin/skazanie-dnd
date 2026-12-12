@@ -101,6 +101,11 @@ pub fn check_cast_spell(v: &mut Validation<'_>) -> Step {
     let actor_id = js::s(v.command.get("actor_id"));
     let actor = sk_core::game::find_actor(state, &actor_id);
     let options = json!({ "rulesetId": state.get("ruleset_id").cloned().unwrap_or(Value::Null) });
+    if sk_ruleset::catalog_policy::active(state) && sk_core::game::player_actor(state, &actor_id)
+        .is_some_and(|hero| !sk_combat_content::combat_spells::core_policy::spell_allowed(hero, &js::s(v.command.get("spell_id"))))
+    {
+        return Err(rule("Это заклинание недоступно герою в базовой кампании 2014 года", "SPELL_NOT_AVAILABLE"));
+    }
     // Ритуал (Р13): карточка может прийти и из книги заклинаний или ритуалов.
     let ritual = crate::spells::ritual::requested(&v.command);
     let spell = if sk_combat_content::combat_spells::monster_spellcasting_for(actor).is_some() {

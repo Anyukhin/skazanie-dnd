@@ -480,6 +480,11 @@ pub fn validate_character_build_command(command: &Value, state: &Value, context:
         let canonical_subclass = normalized_combat_subclass_for(Some(&candidate)).unwrap_or_default();
         let canonical_skills = normalized_class_skill_proficiencies(Some(&candidate));
         let canonical_features = normalized_selected_feature_ids(Some(&candidate));
+        if sk_ruleset::catalog_policy::active(state) && (!crate::combat_spells::core_policy::subclass_allowed(&candidate)
+            || selected_features.iter().any(|id| !sk_ruleset::catalog_policy::FEATURES.contains(&id.as_str())))
+        {
+            return Err(CharacterBuildValidationError::new("В этой кампании можно выбрать только подклассы и особенности из Книги игрока 2014 года", "CHARACTER_CHOICE_NOT_ALLOWED"));
+        }
         if actor_value["bardSecrets"]["6"].is_array() && canonical_subclass != "Коллегия знаний" {
             return Err(CharacterBuildValidationError::new("Вы уже выбрали дополнительные Тайны магии Коллегии знаний", "CHARACTER_CHOICE_NOT_ALLOWED"));
         }
@@ -538,7 +543,11 @@ pub fn validate_character_build_command(command: &Value, state: &Value, context:
     }
     candidate.insert("knownSpellIds".into(), json!(known));
     candidate.insert("preparedSpellIds".into(), json!(prepared));
-    let normalized = normalized_spell_selections_for(Some(&Value::Object(candidate)));
+    let candidate = Value::Object(candidate);
+    if sk_ruleset::catalog_policy::active(state) && known.iter().chain(&prepared).any(|id| !crate::combat_spells::core_policy::spell_allowed(&candidate, id)) {
+        return Err(CharacterBuildValidationError::new("Это заклинание не входит в доступный герою список Книги игрока 2014 года", "SPELL_SELECTION_NOT_ALLOWED"));
+    }
+    let normalized = normalized_spell_selections_for(Some(&candidate));
     let strings = |key: &str| -> Vec<String> { array(normalized.get(key)).iter().map(|id| js::s(Some(id))).collect() };
     let canonical_known = strings("knownSpellIds");
     let canonical_prepared = strings("preparedSpellIds");

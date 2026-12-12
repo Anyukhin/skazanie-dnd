@@ -399,8 +399,11 @@ async fn create_body(ctx: &mut RouteCtx, creator: &Value) -> Result<axum::respon
     if !admin && js::truthy(body.get("state")) {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "Обычный игрок создаёт кампанию только через проверенный мастер создания").into());
     }
-    if has_bootstrap && has_any(bootstrap, &["rulesetVersion", "ruleset_version", "enabledRulePacks", "enabled_rule_packs"]) {
+    if has_bootstrap && has_any(bootstrap, &["rulesetVersion", "ruleset_version", "enabledRulePacks", "enabled_rule_packs", "catalog_policy_id", "catalogPolicyId"]) {
         return Err(ApiError::coded(StatusCode::BAD_REQUEST, "Версию и состав rule packs определяет сервер", "RULESET_FIELDS_SERVER_OWNED").into());
+    }
+    if has_any(body.get("state"), &["catalog_policy_id", "catalogPolicyId"]) || has_any(Some(&body), &["catalog_policy_id", "catalogPolicyId"]) {
+        return Err(ApiError::coded(StatusCode::BAD_REQUEST, "Набор источников для нового мира определяет сервер", "RULESET_FIELDS_SERVER_OWNED").into());
     }
     if has_bootstrap && has_any(bootstrap, &["worldTemplateVersion", "world_template_version", "worldMap", "world_map"]) {
         return Err(ApiError::coded(StatusCode::BAD_REQUEST, "Версию и содержимое авторского мира определяет сервер", "WORLD_TEMPLATE_FIELDS_SERVER_OWNED").into());

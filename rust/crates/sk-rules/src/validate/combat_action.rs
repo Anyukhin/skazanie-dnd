@@ -201,6 +201,21 @@ pub fn check_combat_action(v: &mut Validation<'_>) -> Step {
         return Ok(());
     }
     let reaction_spell_id = action_id.strip_prefix("cast:").map(str::to_string).unwrap_or_default();
+    if sk_ruleset::catalog_policy::active(state) && sk_core::game::player_actor(state, &actor_id).is_some() {
+        if let Some(hero) = actor {
+            let spell_id = action_id.strip_prefix("cast:").or_else(|| {
+                matches!(action_id.as_str(), "ready-action" | "ready").then(|| v.command.get("readied_spell_id").and_then(Value::as_str)).flatten()
+            });
+            if spell_id.is_some_and(|id| !sk_combat_content::combat_spells::core_policy::spell_allowed(hero, id)) {
+                return Err(rule("Это заклинание недоступно герою в базовой кампании 2014 года", "SPELL_NOT_AVAILABLE"));
+            }
+        }
+        if sk_combat_content::combat_actions::combat_action_for(actor, action_id_value.as_ref()).is_some_and(|card| {
+            card["category"] != "common" && !sk_ruleset::catalog_policy::class_action(&action_id)
+        }) {
+            return Err(rule("Это умение не входит в базовые правила 2014 года", "COMBAT_ACTION_NOT_AVAILABLE"));
+        }
+    }
     let options = ruleset_options(state);
     let reaction_spell = if reaction_spell_id.is_empty() { None } else { sk_combat_content::combat_spells::combat_spell_for(actor, Some(&Value::String(reaction_spell_id)), Some(&options)) };
     let offered = find_by_id(at(window, "action_options"), action_id_value.as_ref())?.cloned();

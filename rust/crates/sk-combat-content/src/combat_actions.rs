@@ -482,6 +482,23 @@ pub fn combat_subclass_options_for(actor: Option<&Value>) -> Vec<Value> {
     generated_class(actor_class(actor)).map(|catalog| array(catalog.get("subclasses")).to_vec()).unwrap_or_default()
 }
 
+/// Включает и пассивные записи справочника. Исполнимые приёмы героя
+/// отбираются отдельно с учётом изученных умений и уровня.
+pub(crate) fn core_action_ids() -> Vec<String> {
+    let mut ids = Vec::new();
+    for class in GENERATED_CLASSES.values() {
+        for action in array(class.get("actions")) {
+            if let Some(id) = action.get("id").and_then(Value::as_str).filter(|id| sk_ruleset::catalog_policy::class_action(id)) {
+                ids.push(id.to_owned());
+            }
+        }
+    }
+    ids.extend(["fighter-indomitable".to_owned(), "paladin-aura-of-protection".to_owned()]);
+    ids.sort();
+    ids.dedup();
+    ids
+}
+
 /// Подкласс героя, если уровень уже его открыл; иначе `None`.
 pub fn normalized_combat_subclass_for(actor: Option<&Value>) -> Option<String> {
     let class_key = actor_class(actor);

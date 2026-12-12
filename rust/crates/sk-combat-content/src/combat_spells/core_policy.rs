@@ -18,6 +18,7 @@ pub fn descriptor() -> &'static Value {
         json!({
             "id": PHB_2014_CORE,
             "spell_ids": ids(None),
+            "class_action_ids": crate::combat_actions::core_action_ids(),
             "class_spell_ids": lists,
             "subclass_ids": SUBCLASSES.as_slice(),
             "feature_ids": FEATURES.as_slice(),
@@ -62,6 +63,21 @@ pub fn subclass_allowed(actor: &Value) -> bool {
     crate::combat_actions::combat_subclass_options_for(Some(actor)).iter().any(|entry| {
         entry.get("name").and_then(Value::as_str) == Some(name.as_str()) && entry.get("id").and_then(Value::as_str).is_some_and(|id| SUBCLASSES.contains(&id))
     })
+}
+
+/// Счётчики недоступных особенностей не должны появляться в листе или
+/// панели ресурсов. В журнале состав ранее начисленных запасов не меняем.
+pub fn resource_allowed(key: &str) -> bool {
+    if key == "favored_foe" {
+        return false;
+    }
+    if let Some(id) = key.strip_prefix("feature_") {
+        return sk_ruleset::catalog_policy::class_action(id);
+    }
+    if let Some(id) = key.strip_prefix("species_spell_") {
+        return spell_index(id).is_some_and(|index| in_book(&SPELLS[index]));
+    }
+    true
 }
 
 /// Фильтруем только готовые варианты выбора. Не изменяем исходный каталог
