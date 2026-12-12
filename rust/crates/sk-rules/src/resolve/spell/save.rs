@@ -146,7 +146,12 @@ pub(super) fn saving_throw_spell(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
             || minimum_intelligence.is_some_and(|minimum| js::number(Some(nn(at(target.get("abilities"), "int")).unwrap_or(&json!(10)))) < js::number(Some(minimum)));
         let immune_by_language = is_true(field(&spell, "requiresLanguage")) && (!crate::spells::slots::understands_spell_language(Some(&target)) || target_conditions.contains("cannot-understand-language"));
         let deafened = target_conditions.contains("deafened");
+        // При чистом контроле защищённому существу не достаются и связанные
+        // состояния (например, недееспособность «Гипнотического узора»).
+        let warded = !js::truthy(field(&spell, "damage"))
+            && chosen.iter().any(|condition| crate::spells::protection::blocks_condition(&state, &target_id, &actor_id, condition.as_str().unwrap_or_default()));
         let automatic_save = immune_by_type
+            || warded
             || immune_by_language
             || (list_includes(field(&spell, "conditions"), "frightened") && target_conditions.contains("heroism"))
             || (is_true(field(&spell, "deafenedAutoSave")) && (deafened || is_true(target.get("deafened"))));
@@ -226,6 +231,8 @@ pub(super) fn saving_throw_spell(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
         }
         let immunity = if immune_by_type {
             Value::String(creature_type.clone())
+        } else if warded {
+            json!(crate::spells::protection::EVIL_AND_GOOD)
         } else if immune_by_language {
             json!("language")
         } else if is_true(field(&spell, "deafenedAutoSave")) && deafened {

@@ -1959,7 +1959,7 @@ fn player_items_with_capabilities(players: Option<&Value>, viewer: &str, ruleset
         if !own {
             if let Some(Value::Array(actions)) = public.get("combatActions") {
                 let filtered: Vec<Value> = actions.iter().filter(|action| !matches!(get(Some(action), "id").and_then(Value::as_str),
-                    Some("enervation-repeat" | "witch-bolt-repeat" | "flame-blade-strike" | "vampiric-touch-repeat" | "grasping-vine-pull" | "swift-quiver-volley")
+                    Some("enervation-repeat" | "aura-of-vitality-self" | "aura-of-vitality-heal" | "witch-bolt-repeat" | "flame-blade-strike" | "vampiric-touch-repeat" | "grasping-vine-pull" | "swift-quiver-volley")
                 )).cloned().collect();
                 public.insert("combatActions".into(), Value::Array(filtered));
             }

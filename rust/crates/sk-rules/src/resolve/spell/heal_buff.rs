@@ -111,7 +111,12 @@ pub(super) fn healing(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
         if immune(&target) {
             continue;
         }
-        let healing = crate::damage::resolved_healing_roll(&state, &target_id, expression.as_ref(), Some(&healed_total_value));
+        let mut healing = crate::damage::resolved_healing_roll(&state, &target_id, expression.as_ref(), Some(&healed_total_value));
+        // «Маяк» заменяет результат костей максимумом с модификатором.
+        // «Ученик жизни» даёт отдельную прибавку сверх этой формулы.
+        if disciple > 0 && healing.get("maximized_by").is_some() {
+            healing["amount"] = js::num(js::number(healing.get("amount")) + disciple as f64);
+        }
         let amount = js::number(healing.get("amount"));
         let before = sk_core::game::actor_hp(&target) as f64;
         let blocked = condition_ids_for(&state, &target_id).contains("healing-blocked");
@@ -394,6 +399,10 @@ pub(super) fn buff(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
     let option_text = js::s(command.get("spell_option"));
     for target in targets {
         let target_id = actor_id_of(&target);
+        if uses_2014 && crate::spells::restoration::applies(&spell_id) {
+            r.events.extend(crate::spells::restoration::events(&state, &command, &target_id, &spell_id, &option_text)?);
+            continue;
+        }
         let slot_level = slot_level_of(&spell, &command);
         let extra_levels = (slot_level - level).max(0);
         if is_true(field(&spell, "revivesDead")) {
@@ -485,6 +494,22 @@ pub(super) fn buff(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
                 continue;
             }
             let mut payload = Map::new();
+            if uses_2014 && spell_id == "protection-from-poison" && name == "poisoned" {
+                let poisons: Vec<_> = sk_core::game::conditions(&state, &target_id).iter()
+                    .filter(|entry| sk_core::game::condition_id(entry) == "poisoned")
+                    .collect();
+                if poisons.len() > 1 {
+                    if poisons.iter().any(|entry| !js::truthy(entry.get("effect_id"))) {
+                        return Err(rule("Нельзя различить источники отравления", "RESTORATION_EFFECT_AMBIGUOUS"));
+                    }
+                    let roll = r.spell_roll(json!(format!("1d{}", poisons.len())), "spell_poison_selection:protection-from-poison")?;
+                    let index = js::safe_int(roll.get("total"), 1).max(1) as usize - 1;
+                    r.rolls.push(roll.clone());
+                    r.push_die(roll);
+                    let Some(poison) = poisons.get(index) else { return Err(rule("Неверный результат выбора яда", "INVALID_POISON_ROLL")) };
+                    put(&mut payload, "effect_id", poison.get("effect_id"));
+                }
+            }
             payload.insert("condition".into(), Value::String(name));
             put(&mut payload, "spell_id", field(&spell, "id"));
             payload.insert("trigger".into(), json!("restoration"));
@@ -524,6 +549,9 @@ pub(super) fn buff(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
             put(&mut payload, "spell_id", field(&spell, "id"));
             if uses_2014 && (spell_id == "hex" || (is_true(field(&spell, "storesSpellOption")) && js::truthy(command.get("spell_option")))) {
                 payload.insert("spell_option".into(), Value::String(js::string(command.get("spell_option"))));
+            }
+            if uses_2014 && spell_id == crate::spells::protection::EVIL_AND_GOOD {
+                payload.insert("ward_version".into(), Value::from(1));
             }
             if scoped_true_strike {
                 payload.insert("true_strike_version".into(), json!(1));

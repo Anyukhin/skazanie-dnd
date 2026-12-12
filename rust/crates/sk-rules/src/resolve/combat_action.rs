@@ -2026,8 +2026,17 @@ fn effect_heal(r: &mut Resolve<'_>, a: &Act) -> Flow {
     for (key, value) in spread_value(Some(&healing)) {
         payload.insert(key, value);
     }
+    let vitality = crate::spells::vitality::action_id(a.id());
+    if vitality {
+        payload.insert("spell_id".into(), json!(crate::spells::vitality::SPELL));
+        payload.insert("continuation".into(), Value::Bool(true));
+    }
     r.events.push(event_from(&a.rules(&[rule_ids::HEALING]), "HealingApplied", Some(Value::Object(payload)), Some(&a.target_targets())));
     r.events.push(a.action_event(Vec::new()));
+    if vitality && !sk_core::game::combat_active(&a.state) {
+        let options = super::world_time::TimeAdvanceOptions { policy_id: Some("aura-of-vitality-round/v1".into()), ..Default::default() };
+        r.append_world_time_consequences(&a.rules(&[rule_ids::TURNS]), Some(&json!(6)), Some(&json!("second")), options)?;
+    }
     Ok(())
 }
 

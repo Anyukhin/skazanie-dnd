@@ -4,5 +4,8 @@
 pub(crate) mod ammunition;
 pub mod components;
 pub mod enervation;
+pub(crate) mod protection;
+pub(crate) mod restoration;
 pub mod ritual;
 pub mod slots;
+pub(crate) mod vitality;

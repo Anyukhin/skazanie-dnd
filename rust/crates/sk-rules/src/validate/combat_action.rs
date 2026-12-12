@@ -217,7 +217,8 @@ pub fn check_combat_action(v: &mut Validation<'_>) -> Step {
             None => match reaction_spell.as_ref().filter(|spell| spell.get("actionType").and_then(Value::as_str) == Some("reaction")) {
                 Some(spell) => Some(reaction_spell_action(spell, reaction_option.as_ref())),
                 None => sk_combat_content::combat_actions::combat_action_for(actor, action_id_value.as_ref())
-                    .or_else(|| enervation_continuation_action_for(state, v.command.get("actor_id"), action_id_value.as_ref())),
+                    .or_else(|| enervation_continuation_action_for(state, v.command.get("actor_id"), action_id_value.as_ref()))
+                    .or_else(|| crate::spells::vitality::action_for(state, v.command.get("actor_id"), action_id_value.as_ref())),
             },
         },
     };
@@ -350,6 +351,9 @@ pub fn check_combat_action(v: &mut Validation<'_>) -> Step {
     }
     if action.get("target").and_then(Value::as_str) != Some("self") {
         check_action_target(v, &action, &actor_id, actor)?;
+    }
+    if crate::spells::vitality::action_id(&action_id) {
+        crate::spells::vitality::check_target(state, &actor_id, &action_id, &v.command)?;
     }
     Ok(())
 }

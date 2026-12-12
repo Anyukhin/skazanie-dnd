@@ -243,6 +243,21 @@ pub fn check_cast_spell(v: &mut Validation<'_>) -> Step {
         crate::spells::ammunition::validate_choice(state, &v.command, actor, spell_id)?;
         crate::resolve::spell::continued::validate_cast(state, &v.command, spell_id)?;
     }
+    if uses_2014 && spell_id == "aid" {
+        let targets = unique_strings(v.command.get("target_ids"));
+        let already_aided = if targets.is_empty() {
+            crate::conditions::hit_point_maximum_bonus_of(state, &js::s(Some(&target_for(&v.command)))) > 0
+        } else {
+            targets.iter().any(|id| crate::conditions::hit_point_maximum_bonus_of(state, id) > 0)
+        };
+        if already_aided {
+            return Err(rule("На одной из целей уже действует «Подмога». Замена прежнего эффекта пока недоступна", "AID_ALREADY_ACTIVE"));
+        }
+    }
+    if uses_2014 && crate::spells::restoration::applies(spell_id) {
+        let target = unique_strings(v.command.get("target_ids")).into_iter().next().unwrap_or_else(|| js::s(Some(&target_for(&v.command))));
+        crate::spells::restoration::selected(state, &target, spell_id, &js::s(v.command.get("spell_option")))?;
+    }
     if spell_id == "borrowed-knowledge" || spell_id == "skill-empowerment" {
         let skill = crate::checks::skills::canonical_skill_id(v.command.get("spell_option"));
         let skill_value = Value::String(skill.clone());
