@@ -201,7 +201,9 @@ test('Мистический рыцарь и Мистический ловкач
     assert.equal(expectStatus(await sendCommand(caster, arena, 'cast', cast)).idempotent_replay, true)
     const after = expectStatus(await caster.get(`/api/rooms/${arena}`)).state
     assert.equal(after.mechanics.resources[hero.id].spell_slots_2.current, 2)
-    assert.ok(after.enemies[0].hp < 40)
+    assert.equal(after.enemies[0].hp, undefined, 'точные хиты противника скрыты от игрока')
+    const journal = await readJournal(server, arena)
+    assert.ok(journal.state.enemies[0].hp < 40, 'сервер применил урон заклинания')
   }
 })
 
@@ -313,6 +315,10 @@ test('случайный герой в кампании с повышенным 
   const { modules: [client] } = await compileClientModules(['src/random-hero-advancement.ts'], { args: ['--resolveJsonModule', 'src/phb-rules.d.ts'] })
   const next = client.nextRandomAdvancementCommand
   const { client: owner } = await registerUser(server)
+  // Те же четверо игроков создают героев в каждой кампании. Новые
+  // регистрации на каждый класс исчерпывали обычный лимит сервера.
+  const players = [owner]
+  for (let index = 1; index < 4; index++) players.push((await registerUser(server)).client)
   for (const { rulesetId, target, bootstrap, prefix } of SETUPS) {
     const catalog = expectStatus(await owner.get(`/api/rulesets/${rulesetId}/character-creation`))
     const classes = catalog.classes.map((entry) => entry.id)
@@ -323,7 +329,11 @@ test('случайный герой в кампании с повышенным 
       for (const [index, classId] of group.entries()) {
         const actorId = `hero-slot-${index + 1}`
         const label = `${rulesetId} ${classId}`
-        const player = index === 0 ? owner : (await addPlayer(server, owner, code, { heroIds: [actorId] })).client
+        const player = players[index]
+        if (index > 0) {
+          const invite = expectStatus(await owner.post(`/api/campaigns/${code}/invites`, { hero_ids: [actorId] }), 201)
+          expectStatus(await player.post(`/api/campaigns/${code}/join`, { invite_token: invite.token }))
+        }
         const document = levelOneDocument(catalog, classId, `Случайный ${classId}`)
         expectStatus(await sendCommand(player, code, `import-${actorId}`, { command_type: 'ImportCharacter', actor_id: actorId, document }))
         const imported = await view(player, code, actorId)
