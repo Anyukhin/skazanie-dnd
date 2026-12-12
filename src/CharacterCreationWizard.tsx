@@ -2437,7 +2437,7 @@ export function CharacterCreationWizard({
                 ? 'Черновик сохраняется в этой вкладке.'
                 : required ? 'Если закрыть мастер, черновик не сохранится.' : ''))}
           </div>
-          <div className="hw-footer-actions">
+          <div className={currentStep === 'appearance' ? 'hw-footer-actions look-navigation' : 'hw-footer-actions'}>
             {/* Готовый герой одним нажатием: заполняет все шаги валидными
                 значениями, дальше их можно править вручную. */}
             {currentStep !== 'appearance' && <button
@@ -2448,9 +2448,13 @@ export function CharacterCreationWizard({
               onClick={rollRandomHero}
               aria-label="Случайный герой"
             >Случайный<span className="hw-btn-detail"> герой</span></button>}
-            <button type="button" className="hw-btn" disabled={currentStepIndex === 0 || busy} onClick={() => { setError(''); if (previousProfTab) return setProfTab(previousProfTab.id); setStep((current) => steps[Math.max(0, steps.findIndex((entry) => entry.id === current) - 1)]?.id ?? current) }}>Назад</button>
+            <button type="button" className="hw-btn" disabled={currentStepIndex === 0 || busy} onClick={() => { setError(''); if (previousProfTab) return setProfTab(previousProfTab.id); setStep((current) => steps[Math.max(0, steps.findIndex((entry) => entry.id === current) - 1)]?.id ?? current) }}>
+              {currentStep === 'appearance' ? 'К расе' : 'Назад'}
+            </button>
             {nextProfTab
               ? <button type="button" className="hw-btn primary" aria-label={`Дальше: ${nextProfTab.label}`} onClick={() => { setError(''); setProfTab(nextProfTab.id) }}>Дальше<span className="hw-btn-detail">: {nextProfTab.label.toLocaleLowerCase('ru')}</span></button>
+              : currentStep === 'appearance'
+              ? <button type="button" className="hw-btn primary" onClick={next}>К предыстории</button>
               : nextStepEntry
               ? <button type="button" className="hw-btn primary" aria-label={`Дальше: ${nextStepEntry.title}`} onClick={next}>Дальше<span className="hw-btn-detail">: {nextStepEntry.title.toLocaleLowerCase('ru')}</span></button>
               : <>

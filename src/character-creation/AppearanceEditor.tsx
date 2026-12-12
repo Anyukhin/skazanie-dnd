@@ -69,7 +69,7 @@ export function AppearanceEditor({ choices, value, onChange, speciesName, previe
   }
   const shape = (key: 'face' | 'build', title: string) => <div className="look-shape" role="group" aria-label={title}>
     <span>{title}</span>
-    <div className="look-segments">
+    <div className={key === 'build' ? 'look-build-scale' : 'look-segments'}>
       {Object.entries(shapes[key]).map(([id, label]) => <label key={id}>
         <input type="radio" name={key} value={id} checked={value[key] === id}
           onChange={() => change(key, id as Look[typeof key])} />
