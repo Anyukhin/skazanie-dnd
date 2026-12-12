@@ -114,6 +114,10 @@ for (const [action, initial, alternative, final, outcome] of [
     checkTie(await room(first))
     one.abort()
     checkTie(await waitForRoom(second, (state) => state.players.find((p) => p.id === 'first').online === false))
+    // Ведущий управляет кампанией, но не голосует за отключившегося участника.
+    expectStatus(await vote(admin, decision, 'first', action, 'admin-vote'), 403)
+    expectStatus(await vote(admin, decision, 'first', alternative, 'first-vote'), 403)
+    checkTie(await room(second))
     two.abort()
     await server.restart()
     await connect(t, second)
