@@ -224,13 +224,24 @@ pub fn condition_save_bonus_for(state: &Value, id: &str, ability: Option<&Value>
         .sum()
 }
 
+/// Помеха «Проклятия» на проверки и спасброски одной характеристики.
+pub(crate) fn ability_curse(state: &Value, id: &str, ability: &str) -> Option<String> {
+    if !sk_core::game::uses_2014(state) {
+        return None;
+    }
+    sk_core::game::conditions(state, id).iter().find(|condition| {
+        condition.get("spell_id").and_then(Value::as_str) == Some("bestow-curse")
+            && condition.get("spell_option").and_then(Value::as_str) == Some(ability)
+    }).and_then(|condition| condition.get("id")?.as_str().map(str::to_owned))
+}
+
 /// `saveDisadvantageConditionFor(state, id, ability)`.
 pub fn save_disadvantage_condition_for(state: &Value, id: &str, ability: Option<&Value>) -> Option<String> {
     if !js::truthy(ability) {
         return None;
     }
     let ability = ability_text(ability);
-    first_table_condition(state, id, |_, effect| includes_str(effect.get("saveDisadvantageAbilities"), &ability))
+    ability_curse(state, id, &ability).or_else(|| first_table_condition(state, id, |_, effect| includes_str(effect.get("saveDisadvantageAbilities"), &ability)))
 }
 
 /// `savingThrowAgainstCondition(condition, purpose)`: `{ spell, against }`.
@@ -259,6 +270,15 @@ pub fn save_advantage_against_condition_for(state: &Value, id: &str, condition: 
         return None;
     }
     let base = against.split(':').next().unwrap_or_default().to_string();
+    if sk_core::game::uses_2014(state) {
+        if base == "poisoned" && condition_ids_for(state, id).contains("protected-from-poison") {
+            return Some("protected-from-poison".into());
+        }
+        let purity = condition_effect("aura-of-purity").and_then(|effect| effect.get("saveAdvantageAgainstConditions"));
+        if includes_str(purity, &base) && crate::checks::saves::within_aura_of_purity(state, id) {
+            return Some("aura-of-purity".into());
+        }
+    }
     first_table_condition(state, id, |_, effect| includes_str(effect.get("saveAdvantageAgainstConditions"), &base))
 }
 

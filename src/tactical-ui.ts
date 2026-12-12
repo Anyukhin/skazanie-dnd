@@ -1,4 +1,4 @@
-import { cellAt, movementStepBlocked, revealedAt } from './tactical-map-client'
+import { cellAt, movementStepBlocked, revealedAt, spellBarrierMap } from './tactical-map-client'
 import {
   footprintCellsFor as serverFootprintCellsFor,
   footprintDistanceFeet as serverFootprintDistanceFeet,
@@ -193,6 +193,35 @@ export function isDifficultTerrain(state: GameState, point: { x: number; y: numb
   ))
 }
 
+/** Пересекающиеся области берут наибольшую цену. Проекция уже отсекла
+ * скрытые клетки. Индекс нужен, чтобы не обходить все заросли на каждом шаге. */
+function terrainMultiplierAt(state: GameState, map: TacticalMap | null | undefined, waterWalk: boolean) {
+  const cells = new Map<string, number>()
+  const templates: Array<[AreaEffectWithCells, number]> = []
+  for (const effect of state.mechanics?.active_effects ?? []) {
+    if (!effect.difficult_terrain) continue
+    const raw = Number(effect.movement_cost_multiplier)
+    const multiplier = Number.isSafeInteger(raw) ? Math.min(4, Math.max(2, raw)) : 2
+    if (!Array.isArray(effect.cells)) {
+      templates.push([effect, multiplier])
+      continue
+    }
+    for (const cell of effect.cells) {
+      const key = boardPositionKey(cell.x, cell.y)
+      cells.set(key, Math.max(cells.get(key) ?? 1, multiplier))
+    }
+  }
+  return (point: ActorFootprintCell) => {
+    let multiplier = cells.get(boardPositionKey(point.x, point.y)) ?? 1
+    const tile = map && cellAt(map, point.x, point.y)
+    if (tile && Number(tile.moveCost) > 1 && !(waterWalk && tile.surface === 'water')) multiplier = Math.max(multiplier, 2)
+    for (const [effect, cost] of templates) {
+      if (cost > multiplier && pointInAreaEffect(effect, point)) multiplier = cost
+    }
+    return multiplier
+  }
+}
+
 export function movementCostLabel(route: MovementPath) {
   const surcharges = [
     ...(route.difficultTerrainFeet > 0 ? [`${route.difficultTerrainFeet} фт за трудную местность`] : []),
@@ -250,8 +279,11 @@ export function occupiedBoardPositions(state: GameState, exceptId?: string) {
  * source of truth; this result is only used to preview a command before it is
  * sent.
  */
-export function buildMovementPaths(state: GameState, actor: BoardActor, cellFeet = 5, map?: TacticalMap | null) {
+export function buildMovementPaths(state: GameState, actor: BoardActor, cellFeet = 5, baseMap?: TacticalMap | null) {
+  const map = spellBarrierMap(baseMap ?? null, state.mechanics?.active_effects)
   const cells = new Map(state.scene.cells.map((cell) => [boardPositionKey(cell.x, cell.y), cell]))
+  const waterWalk = state.ruleset_id === 'dnd_5e_2014' && Boolean(actor.id && state.mechanics?.conditions?.[actor.id]?.some(({ id }) => id === 'water-walk'))
+  const waterTransit = (cell?: MapCell) => waterWalk && cell?.type === 'water' && cell.revealed && !cell.movementBlocked
   const blocked = occupiedBoardPositions(state, actor.id)
   const occupiedActorsByCell = new Map<string, BoardActor[]>()
   const addOccupiedActor = (candidate: BoardActor, living: boolean) => {
@@ -325,7 +357,7 @@ export function buildMovementPaths(state: GameState, actor: BoardActor, cellFeet
     if (!footprint.length || footprintPlacementEdgesBlocked(footprint)) return false
     return footprint.every((cell) => {
       const key = boardPositionKey(cell.x, cell.y)
-      if (!isWalkable(cells.get(key))) return false
+      if (!isWalkable(cells.get(key)) && !waterTransit(cells.get(key))) return false
       if (propBlocked.has(key)) return false
       // A peaceful NPC may be crossed in transit, but it cannot be a final
       // destination. A species trait may also allow passing through a larger
@@ -343,6 +375,9 @@ export function buildMovementPaths(state: GameState, actor: BoardActor, cellFeet
   const conditionIds = new Set(actorConditions.map((condition) => String(condition.id)))
   const crawling = conditionIds.has('prone')
   const ignoresDifficultTerrain = conditionIds.has('freedom-of-movement')
+  const terrainAt = terrainMultiplierAt(state, map, waterWalk)
+  const stepMultiplier = (point: ActorFootprintCell) => ignoresDifficultTerrain ? 1
+    : Math.max(throughCreature(point) ? 2 : 1, ...actorFootprintCells(actor, point).map(terrainAt))
   const start = boardPositionKey(actor.x, actor.y)
   if (!canOccupyAnchor(actor) || !cells.has(start)) return new Map<string, MovementPath>()
   const costs = new Map<string, number>([[start, 0]])
@@ -393,9 +428,7 @@ export function buildMovementPaths(state: GameState, actor: BoardActor, cellFeet
       // Закрытая и запертая дверь останавливают шаг ровно так же, как на
       // сервере: иначе предпросмотр вёл бы маршрут сквозь запертую дверь.
       if (footprintStepBlocked({ x, y }, { x: nextX, y: nextY })) continue
-      const difficultTerrain = !ignoresDifficultTerrain
-        && (isDifficultTerrain(state, { x: nextX, y: nextY }, map) || throughCreature({ x: nextX, y: nextY }))
-      const nextCost = current.cost + cellFeet * (1 + (difficultTerrain ? 1 : 0) + (crawling ? 1 : 0))
+      const nextCost = current.cost + cellFeet * (stepMultiplier({ x: nextX, y: nextY }) + (crawling ? 1 : 0))
       if (nextCost >= (costs.get(next) ?? Number.POSITIVE_INFINITY)) continue
       costs.set(next, nextCost)
       previous.set(next, current.key)
@@ -406,6 +439,10 @@ export function buildMovementPaths(state: GameState, actor: BoardActor, cellFeet
   const result = new Map<string, MovementPath>()
   for (const destination of previous.keys()) {
     if (destination === start || blocked.has(destination)) continue
+    if (waterWalk) {
+      const [x, y] = destination.split(',').map(Number)
+      if (actorFootprintCells(actor, { x, y }).some((cell) => waterTransit(cells.get(boardPositionKey(cell.x, cell.y))))) continue
+    }
     const path: Array<{ x: number; y: number }> = []
     let cursor: string | null = destination
     while (cursor && cursor !== start) {
@@ -414,11 +451,9 @@ export function buildMovementPaths(state: GameState, actor: BoardActor, cellFeet
       cursor = previous.get(cursor) ?? null
     }
     const baseCostFeet = path.length * cellFeet
-    const difficultTerrainFeet = ignoresDifficultTerrain
-      ? 0
-      : path.filter((step) => isDifficultTerrain(state, step, map) || throughCreature(step)).length * cellFeet
     const crawlingFeet = crawling ? path.length * cellFeet : 0
-    const costFeet = costs.get(destination) ?? baseCostFeet + difficultTerrainFeet + crawlingFeet
+    const costFeet = costs.get(destination) ?? baseCostFeet + crawlingFeet
+    const difficultTerrainFeet = costFeet - baseCostFeet - crawlingFeet
     result.set(destination, { path, baseCostFeet, difficultTerrainFeet, crawlingFeet, costFeet })
   }
   return result
@@ -658,6 +693,24 @@ const CONDITION_LABELS: Record<string, string> = {
   unconscious: 'Без сознания',
   incapacitated: 'Недееспособен',
   stunned: 'Ошеломлён',
+  compelled: 'Принуждение',
+  'compulsion-direction': 'Направление задано Принуждением',
+  confused: 'Смятение',
+  'confusion-turn': 'Ход определён Смятением',
+  'staggering-smite': 'Оглушающая кара',
+  'eyebite-sickened': 'Слабость от Разящего ока',
+  slowed: 'Замедлен',
+  deafened: 'Оглох',
+  'magical-sleep': 'Магический сон',
+  banished: 'Изгнан',
+  'bestow-curse:str': 'Проклятие Силы',
+  'bestow-curse:dex': 'Проклятие Ловкости',
+  'bestow-curse:con': 'Проклятие Телосложения',
+  'bestow-curse:int': 'Проклятие Интеллекта',
+  'bestow-curse:wis': 'Проклятие Мудрости',
+  'bestow-curse:cha': 'Проклятие Харизмы',
+  'bestow-curse:attacks-against-caster': 'Проклятие помехи атакам по заклинателю',
+  'bestow-curse:waste-action': 'Проклятие потери действия',
   paralyzed: 'Парализован',
   petrified: 'Окаменел',
   restrained: 'Опутан',
@@ -687,6 +740,8 @@ const CONDITION_LABELS: Record<string, string> = {
   'rime-encased': 'Скован льдом',
   'chill-touch-undead': 'Помеха атакам по заклинателю',
   longstrider: 'Скороход',
+  jump: 'Прыжок',
+  'water-walk': 'Хождение по воде',
   /* Малое благословение алтаря или жреца (`server/blessings.mjs`). Имя у него
      своё, отдельное от заклинания «Благословение»: у того кость на каждый
      бросок и концентрация, у этого — плоская единица до первой атаки. */
@@ -714,7 +769,10 @@ const IMPLEMENTED_CONDITIONS = new Set([
 const PARTIAL_CONDITIONS = new Set([
   'incapacitated', 'stunned', 'paralyzed', 'petrified', 'restrained', 'grappled', 'prone',
   'invisible', 'dodging', 'helped', 'raging', 'reckless', 'favored-foe', 'hunters-mark',
-  'vitriolic-acid-covered',
+  'vitriolic-acid-covered', 'jump', 'water-walk', 'confused', 'confusion-turn', 'staggering-smite', 'eyebite-sickened',
+  'slowed', 'deafened', 'magical-sleep', 'banished', 'compelled', 'compulsion-direction',
+  'bestow-curse:str', 'bestow-curse:dex', 'bestow-curse:con', 'bestow-curse:int', 'bestow-curse:wis', 'bestow-curse:cha',
+  'bestow-curse:attacks-against-caster', 'bestow-curse:waste-action',
 ])
 
 const ELEMENT_DAMAGE_LABELS: Record<string, string> = {
@@ -827,6 +885,42 @@ function enabledContractCondition(id: string) {
       label: `Усиление навыка: ${skill}`,
       explanation: `Бонус мастерства навыка «${skill}» удвоен на время концентрации.`,
     }
+  }
+  if (id === 'gentle-repose') return {
+    label: 'Нетленные останки',
+    explanation: 'Пока тело под защитой, время для «Возрождения» не расходуется. Уже прошедшие секунды учитываются.',
+  }
+  if (id === 'stoneskin') return {
+    label: 'Каменная кожа',
+    explanation: 'Сопротивление дробящему, колющему и рубящему урону от немагических атак оружием.',
+  }
+  if (id === 'circle-of-power') return {
+    label: 'Круг силы',
+    explanation: 'У союзников в 30 футах преимущество на спасброски против заклинаний. При успехе вместо половины урона они не получают урон.',
+  }
+  if (id === 'aura-of-vitality') return {
+    label: 'Аура живучести',
+    explanation: 'Бонусным действием можно восстановить 2к6 хитов себе или существу в пределах 30 футов. Вне боя проходит 6 секунд.',
+  }
+  if (id === 'aura-of-purity-source') return {
+    label: 'Аура очищения',
+    explanation: 'В пределах 30 футов заклинатель и союзники получают сопротивление урону ядом и преимущество на спасброски против ряда состояний.',
+  }
+  if (id === 'protection-from-evil-and-good') return {
+    label: 'Защита от зла и добра',
+    explanation: 'Аберрации, небожители, элементали, феи, исчадия и нежить атакуют с помехой и не могут очаровать или испугать цель.',
+  }
+  if (id === 'protected-from-poison') return {
+    label: 'Защита от яда',
+    explanation: 'Пока действует заклинание, цель получает сопротивление урону ядом.',
+  }
+  if (id === 'hit-point-maximum-reduced') return {
+    label: 'Максимум хитов снижен',
+    explanation: '«Высшее восстановление» может снять одно снижение максимума хитов. Текущие хиты при этом не меняются.',
+  }
+  if (id.startsWith('aid-hit-point-maximum:')) return {
+    label: 'Подмога',
+    explanation: 'Максимум хитов временно увеличен. Прибавка снимается после продолжительного отдыха.',
   }
   if (id === 'enervated') return {
     label: 'Обессиливание',

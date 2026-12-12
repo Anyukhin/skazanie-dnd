@@ -100,6 +100,9 @@ pub fn spell_cast(state: &mut Value, event: &Event) {
         .set("targetId", target_of(event))
         .opt("spellId", payload.get("spell_id").cloned())
         .opt("spellName", payload.get("name").cloned());
+    if payload.get("barrier_version").and_then(Value::as_i64) == Some(1) && payload.get("no_effect_reason").and_then(Value::as_str) == Some("magical-barrier") {
+        entry = entry.set("targetId", Value::Null).set("noEffectReason", "magical-barrier");
+    }
     if payload.get("spell_id").and_then(Value::as_str) == Some("longstrider") {
         let targets = Value::Array(event.target_ids.iter().map(|id| Value::String(id.clone())).collect());
         entry = entry.set("targetIds", sk_core::js::strings_value(unique_strings(Some(&targets))));

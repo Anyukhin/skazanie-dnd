@@ -239,6 +239,9 @@ pub fn zero_hit_point_damage_consequences(state: &Value, command: &Value, target
 /// `assertRevivableHero(state, targetId, spell)`: «Возрождение» — погибшему
 /// герою отряда, не позже окна заклинания.
 pub fn assert_revivable_hero(state: &Value, target_id: &str, spell: &Value) -> Result<(), Halt> {
+    if let Some(result) = crate::spells::revival::check_time(state, target_id, false, false) {
+        return result;
+    }
     let mechanics = sk_core::game::mechanics(state);
     let fate = at_path(Some(mechanics), &["death", "heroes", target_id]);
     if player_actor(state, Some(&Value::String(target_id.into()))).is_none() || !strict_str(at(fate, "status"), "dead") {

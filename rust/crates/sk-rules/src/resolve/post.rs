@@ -373,7 +373,8 @@ impl Resolve<'_> {
             options.insert("ability".into(), ability_value.clone());
             options.insert("modifier".into(), Value::from(modifier));
             options.insert("purpose".into(), Value::String(format!("spell_damage_repeat_save:{}:{ability}", js::string(condition.get("spell_id")))));
-            options.insert("advantage".into(), Value::Bool(js::is_true(condition.get("damage_save_advantage")) || silvery.is_some()));
+            let ward = crate::spells::protection::repeat_advantage(&triggered, damaged, &condition);
+            options.insert("advantage".into(), Value::Bool(js::is_true(condition.get("damage_save_advantage")) || silvery.is_some() || ward));
             options.insert("resistanceEligible".into(), Value::Bool(auto_failed.is_none()));
             let avoid = if condition.get("id").and_then(Value::as_str) == Some("poisoned") { Value::String("poisoned".into()) } else { Value::Null };
             options.insert("avoid_or_end_condition".into(), avoid);

@@ -26,6 +26,13 @@ pub const OPENING_STRIKE_COMMAND_TYPES: [&str; 4] = ["MakeAttack", "MakeAreaAtta
 /// `HARMFUL_SPELL_KINDS`: виды заклинаний, которые открывают бой.
 pub const HARMFUL_SPELL_KINDS: [&str; 6] = ["attack", "damage", "area-damage", "save", "area-save", "debuff"];
 
+/// Сгенерированный вид у неподдержанного долгого заклинания не даёт
+/// основания начинать бой. Обычная проверка назовёт причину отказа карточки.
+pub(crate) fn blocked_long_cast(state: &Value, spell: &Value) -> bool {
+    sk_core::game::uses_2014(state) && spell["actionType"] == "long_cast"
+        && !sk_core::MechanicsSupport::executable(spell.get("mechanicsSupport"))
+}
+
 fn at<'a>(value: Option<&'a Value>, key: &str) -> Option<&'a Value> {
     value.and_then(|value| value.as_object()).and_then(|map| map.get(key))
 }
@@ -79,6 +86,9 @@ pub fn opening_strike_for(input: &Value, state: crate::normalized::StateIn<'_>, 
     } else {
         None
     };
+    if spell.as_ref().is_some_and(|spell| blocked_long_cast(&state, spell)) {
+        return Ok(None);
+    }
     let harmful = spell.as_ref().is_some_and(|spell| HARMFUL_SPELL_KINDS.contains(&js::string(spell.get("kind")).as_str()));
     let hostile_action = command_type == "UseCombatAction" && {
         let action = sk_combat_content::combat_actions::combat_action_for(Some(hero), either(input, "action_id", "actionId"));

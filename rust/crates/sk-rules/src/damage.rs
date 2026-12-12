@@ -246,12 +246,17 @@ pub fn damage_payload(state: &Value, target_id: &str, raw_amount: Option<&Value>
     });
     let knight_ward = sk_world_story::scenario_knight::scenario_knight_ward(state, Some(&Value::String(target_id.to_string())));
     let ward_kind = knight_ward.as_ref().and_then(|ward| ward.get("kind")).and_then(Value::as_str);
-    let immune = has(&defenses.immunities) || conditional_immune || condition_immunity || sk_combat_content::combat_spells::is_untargetable_summon(Some(actor)) || ward_kind == Some("immune");
+    let silence = typed == Some("thunder") && sk_core::game::uses_2014(state) && crate::spells::senses::wholly_in_silence(state, target_id);
+    let immune = silence || has(&defenses.immunities) || conditional_immune || condition_immunity || sk_combat_content::combat_spells::is_untargetable_summon(Some(actor)) || ward_kind == Some("immune");
     let physical = typed.is_some_and(|kind| ["bludgeoning", "piercing", "slashing"].contains(&kind));
     let raging_resistance = conditions.contains("raging") && physical;
     let uncanny_resistance = conditions.contains("uncanny-dodge");
     let absorbing_resistance = conditions.contains(format!("absorbing-element:{}", js::string(Some(damage_type))).as_str());
     let blade_ward_resistance = conditions.contains("blade-ward") && physical && (!sk_core::game::uses_2014(state) || at(source, "kind").and_then(Value::as_str) == Some("weapon"));
+    // Для источника без признака магии не приписываем сопротивление:
+    // в частности, физический урон от заклинания сюда не подходит.
+    let stoneskin = physical && conditions.contains("stoneskin") && sk_core::game::uses_2014(state)
+        && at(source, "kind").and_then(Value::as_str) == Some("weapon") && js::is_false(at(source, "magical"));
     let aura_of_life = if typed == Some("necrotic") { crate::checks::saves::active_aura_of_life_source(state, target_id) } else { None };
     let condition_resistance = conditions.iter().any(|condition| {
         let effect = condition_effect(condition);
@@ -266,8 +271,10 @@ pub fn damage_payload(state: &Value, target_id: &str, raw_amount: Option<&Value>
             || uncanny_resistance
             || absorbing_resistance
             || blade_ward_resistance
+            || stoneskin
             || condition_resistance
             || aura_of_life.is_some()
+            || (typed == Some("poison") && crate::checks::saves::within_aura_of_purity(state, target_id))
             || knight_resistance);
     let vulnerable = has(&defenses.vulnerabilities);
     let mut after_defense = if immune { 0.0 } else { raw };
@@ -306,6 +313,9 @@ pub fn damage_payload(state: &Value, target_id: &str, raw_amount: Option<&Value>
     payload.insert("damage_type".into(), damage_type.clone());
     payload.insert("raw_amount".into(), js::num(raw));
     payload.insert("applied_amount".into(), js::num(applied));
+    if conditions.contains("magical-sleep") && sk_core::game::uses_2014(state) {
+        payload.insert("sleep_wake_version".into(), Value::from(2));
+    }
     payload.insert("immune".into(), Value::Bool(immune));
     payload.insert("resistant".into(), Value::Bool(resistant));
     payload.insert("vulnerable".into(), Value::Bool(vulnerable));
@@ -377,7 +387,12 @@ pub fn without_immune_conditions(state: &Value, command: &Value, events: &[Value
         let condition = js::s(at(payload, "condition"));
         let lowered = sk_core::text::lower(&condition);
         let targets = unique_strings(event.get("target_ids"));
-        let immune: Vec<String> = targets.iter().filter(|id| stat_block_condition_immunities(state, id).contains(&lowered)).cloned().collect();
+        let source = js::s(nullish_chain(&[at(payload, "source_actor"), event.get("actor_id")]));
+        let immune: Vec<String> = targets.iter()
+            .filter(|id| stat_block_condition_immunities(state, id).contains(&lowered)
+                || crate::spells::protection::blocks_condition(state, id, &source, &lowered))
+            .cloned()
+            .collect();
         if immune.is_empty() {
             result.push(event.clone());
             continue;

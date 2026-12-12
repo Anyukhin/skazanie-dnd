@@ -110,7 +110,18 @@ pub fn damage_applied(state: &mut Value, event: &Event) {
         mechanics_map_remove(state, "resting", &target);
     }
     if safe_int(payload.get("raw_amount"), 0) > 0 && has_condition(state, &target, "magical-sleep") {
-        conditions_mut(state, &target).retain(|condition| !matches!(condition_id(condition).as_str(), "magical-sleep" | "unconscious"));
+        if safe_int(payload.get("sleep_wake_version"), 0) != 2 {
+            // Старый журнал будил по объявленному урону, включая полный иммунитет.
+            conditions_mut(state, &target).retain(|condition| !matches!(condition_id(condition).as_str(), "magical-sleep" | "unconscious"));
+        } else if safe_int(payload.get("applied_amount"), 0) > 0 || safe_int(payload.get("temporary_hp_absorbed"), 0) > 0 {
+            let effect = conditions(state, &target).iter().find(|condition| condition_id(condition) == "magical-sleep")
+                .and_then(|condition| condition.get("effect_id")).cloned();
+            conditions_mut(state, &target).retain(|condition| {
+                condition_id(condition) != "magical-sleep" && !(condition_id(condition) == "unconscious"
+                    && (condition.get("spell_id").and_then(Value::as_str) == Some("sleep")
+                        || effect.as_ref().is_some_and(|id| !id.is_null() && condition.get("effect_id") == Some(id))))
+            });
+        }
     }
     if safe_int(payload.get("temporary_hp_before"), 0) > 0 && safe_int(payload.get("temporary_hp_after"), 0) == 0 {
         conditions_mut(state, &target).retain(|condition| !condition_id(condition).starts_with("armor-of-agathys:"));
@@ -242,7 +253,9 @@ pub fn hit_point_maximum_increased(state: &mut Value, event: &Event) {
         }
     });
     sync_authored_npc_vital(state, &target, payload.get("hp_after"), payload.get("maximum_hp_after"));
-    if safe_int(payload.get("hp_after"), 0) > 0 {
+    // Восстановление максимума не лечит и не будит цель. Старые события
+    // «Подмоги» по-прежнему возвращают в сознание вместе с прибавкой хитов.
+    if payload.get("restoration_version").and_then(Value::as_i64) != Some(1) && safe_int(payload.get("hp_after"), 0) > 0 {
         conditions_mut(state, &target).retain(|condition| condition.get("id").map(|id| s(Some(id))).as_deref() != Some("unconscious"));
         death_saves_mut(state).shift_remove(&target);
     }
@@ -436,9 +449,10 @@ pub fn hero_died(state: &mut Value, event: &Event) {
     record.insert("replacement_name".into(), Value::Null);
     death_heroes_mut(state).insert(target.clone(), Value::Object(record));
     let rules = Value::Array(event.source_rule_ids.iter().map(|id| Value::String(id.clone())).collect());
+    let dead = crate::spells::revival::death_condition(state, rules, p(event, "death_clock_version"));
     let list = conditions_mut(state, &target);
     list.retain(|condition| !matches!(condition.get("id").map(|id| s(Some(id))).as_deref(), Some("unconscious") | Some("dead")));
-    list.push(json!({ "id": "dead", "source_rule_ids": rules }));
+    list.push(dead);
     let member_ids: Vec<String> = {
         let members = sk_core::js::unique_strings(state.get("partyMemberIds"));
         let raw_members = state.get("partyMemberIds").and_then(Value::as_array).map(|list| list.iter().map(|id| s(Some(id))).collect::<Vec<_>>()).unwrap_or_default();
@@ -477,7 +491,9 @@ pub fn hero_resurrected_or_replaced(state: &mut Value, event: &Event) {
         let fallback = if replaced { actor_max_hp(actor) } else { 1 };
         actor["hp"] = Value::from(safe_int(payload.get("hp_after"), fallback).max(1).min(actor_max_hp(actor)));
     });
-    if let Some(all) = mechanics_mut(state).get_mut("conditions").and_then(Value::as_object_mut) {
+    if !replaced && payload.get("revivify_version").and_then(Value::as_i64) == Some(1) {
+        conditions_mut(state, &target).retain(|condition| !matches!(condition_id(condition).as_str(), "dead" | "unconscious" | "gentle-repose"));
+    } else if let Some(all) = mechanics_mut(state).get_mut("conditions").and_then(Value::as_object_mut) {
         all.insert(target.clone(), Value::Array(Vec::new()));
     } else {
         conditions_mut(state, &target).clear();

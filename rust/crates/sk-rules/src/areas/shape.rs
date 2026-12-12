@@ -19,7 +19,7 @@ use serde_json::{Map, Value};
 use sk_core::{game, js};
 use sk_geometry::actor_footprint::footprint_distance_feet;
 use sk_geometry::circular_area_geometry::{
-    circular_area_cells, circular_area_line_of_effect, circular_cell_covered, grid_origin_for_target_cell, CircularAreaOptions, LineOfEffectOptions, CIRCULAR_AREA_GEOMETRY_VERSION,
+    circular_area_cells, circular_area_line_of_effect, circular_cell_covered, circular_spread_cells, grid_origin_for_target_cell, CircularAreaOptions, LineOfEffectOptions, CIRCULAR_AREA_GEOMETRY_VERSION,
 };
 use sk_geometry::{GridCell, Point};
 
@@ -231,11 +231,12 @@ fn circular_line_of_effect_for(scene: &Scene<'_>, origin: Point, target: Point, 
     let map = scene.map();
     let is_open = |cell: GridCell| is_transparent_cell(scene.cell(grid_point(cell)));
     let is_blocked = |from: GridCell, to: GridCell| sight_edge_blocked(map, grid_point(from), grid_point(to));
-    circular_area_line_of_effect(
-        origin,
-        target,
-        &LineOfEffectOptions { radius_feet, spreads_around_corners: around_corners, is_open_cell: Some(&is_open), is_blocked_edge: Some(&is_blocked) },
-    )
+    let options = LineOfEffectOptions { radius_feet, spreads_around_corners: around_corners, is_open_cell: Some(&is_open), is_blocked_edge: Some(&is_blocked) };
+    if around_corners && is_safe(target.x) && is_safe(target.y) && target.x.abs().max(target.y.abs()) <= 1_000_000.0 {
+        return scene.spreads.borrow_mut().entry((key_of(origin), radius_feet.to_bits()))
+            .or_insert_with(|| circular_spread_cells(origin, &options)).contains(&GridCell::new(target.x as i64, target.y as i64));
+    }
+    circular_area_line_of_effect(origin, target, &options)
 }
 
 /// `areaLineOfEffectClear(state, origin, target, spell)`: есть ли линия
@@ -531,6 +532,9 @@ pub fn position_in_effect(state: &Value, position: Option<Point>, effect: &Value
 /// [`position_in_effect`] над уже разобранной сценой.
 pub fn position_in_effect_in(scene: &Scene<'_>, position: Option<Point>, effect: &Value, actor: Option<&Value>) -> bool {
     let Some(position) = position else { return false };
+    if crate::spells::globe::excluded_from_area(scene, effect, Some(position), actor) {
+        return false;
+    }
     let points = match actor {
         Some(actor) => footprint_cells(Some(actor), Some(position)),
         None => vec![position],
@@ -586,7 +590,9 @@ pub fn area_cells_of(state: &Value, effect: &Value) -> Vec<Point> {
 /// [`area_cells_of`] над уже разобранной сценой.
 pub fn area_cells_of_in(scene: &Scene<'_>, effect: &Value) -> Vec<Point> {
     if let Some(Value::Array(cells)) = effect.get("cells") {
-        return cells.iter().map(|cell| Point::new(js::number(cell.get("x")), js::number(cell.get("y")))).collect();
+        return cells.iter().map(|cell| Point::new(js::number(cell.get("x")), js::number(cell.get("y"))))
+            .filter(|cell| !crate::spells::globe::excluded_from_area(scene, effect, Some(*cell), None))
+            .collect();
     }
     let Some(center) = area_center_of(scene.state, effect) else { return Vec::new() };
     let shape = js::s(Some(effect.get("area_shape").filter(|shape| !shape.is_null()).unwrap_or(&Value::String("sphere".into()))));
@@ -617,7 +623,9 @@ pub fn area_cells_of_in(scene: &Scene<'_>, effect: &Value) -> Vec<Point> {
         let mut x = min_x;
         while x <= max_x {
             let point = Point::new(x, y);
-            if area_line_of_effect_clear_in(scene, Some(center), Some(point), &spell) {
+            if area_line_of_effect_clear_in(scene, Some(center), Some(point), &spell)
+                && !crate::spells::globe::excluded_from_area(scene, effect, Some(point), None)
+            {
                 cells.push(point);
             }
             x += 1.0;
@@ -659,7 +667,10 @@ pub fn spell_targets_at(state: &Value, command: &Value, spell: &Value) -> Vec<Va
     let scene = Scene::new(state);
     let actor_id = js::s(command.get("actor_id"));
     let is_caster = |id: &str| command.get("actor_id").and_then(Value::as_str) == Some(id);
-    let can_be_affected = |actor: &Value| !sk_combat_content::combat_spells::is_untargetable_summon(Some(actor))
+    let barriers = crate::spells::globe::barriers(&scene, &actor_id, spell);
+    let can_be_affected = |actor: &Value| (barriers.is_empty()
+        || !crate::spells::globe::excludes(&scene, &barriers, actor_point(state, &game::actor_id(actor)), Some(actor)))
+        && !sk_combat_content::combat_spells::is_untargetable_summon(Some(actor))
         && (game::is_living_actor(actor) || is_dying_hero(state, &game::actor_id(actor)))
         && (spell.get("id").and_then(Value::as_str) != Some("hypnotic-pattern") || susceptible_to_hypnotic_pattern(state, actor));
     let target = spell.get("target").and_then(Value::as_str);
@@ -802,7 +813,9 @@ pub fn npc_spell_targets_at(state: &Value, command: &Value, spell: &Value) -> Ve
     let scene = Scene::new(state);
     let actor_id = js::s(command.get("actor_id"));
     let target_ids = command.get("target_ids");
+    let barriers = crate::spells::globe::barriers(&scene, &actor_id, spell);
     let candidates: Vec<NpcTarget> = placed_scene_npc_targets(state).into_iter().filter(|target| game::find_actor(state, &target.id()).is_none()
+        && (barriers.is_empty() || !crate::spells::globe::excludes(&scene, &barriers, Some(target.position()), Some(&target.footprint_actor())))
         && (spell.get("id").and_then(Value::as_str) != Some("hypnotic-pattern") || susceptible_to_hypnotic_pattern(state, &target.npc))).collect();
     let explicit = select_in_area && has_length(target_ids);
     let selected_ids: Option<Vec<String>> = explicit.then(|| unique_strings(target_ids));

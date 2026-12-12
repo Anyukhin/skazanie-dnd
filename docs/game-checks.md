@@ -201,6 +201,25 @@ Rust](../rust/AGENTS.md) §4. Для рабочего тома действуе�
 результат JS-генератора. Для проверки карты в игре используй тесты Rust
 выше и зафиксируй исходный сид при воспроизведении ошибки.
 
+## Заклинания PHB 2014
+
+Наборы Rust запускаются из `rust/` через `cargo test --release --locked -p sk-rules --test <имя>`.
+Для HTTP из корня используй `node --test test/<имя>.test.mjs` с актуальным
+[бинарём test-hooks](../rust/AGENTS.md#4-команды).
+
+| Что проверяется | Rust | HTTP |
+| --- | --- | --- |
+| Порядок лучей, суточный лимит существа на залп, материалы и продолжение атаки | `phb_spell_attacks` | `phb-spell-attacks-api` |
+| Обе цели «Брызг кислоты» с учётом защиты Ареса и Ивары | `protected_npc` | `phb-spell-attacks-api` для видимости второй цели |
+| Области защиты, лечение, смерть и её срок при replay | `phb_support` | `phb-support-spells-api` |
+| Спасброски, реакции, принудительные действия | `phb_control` | `phb-control-api` |
+| Переправа, туман, преграды и телепорт | `phb_field` | `phb-field-api` |
+| Нагрев исходного предмета и смена владельца | `phb_item_spells` | `phb-item-spells-api` |
+| Видимость, частные результаты, свет, речь и ритуалы | `divination_2014` | `divination-2014-api` |
+
+Совместимость проверяют `r5`, `r9` и `replay_corpus`.
+При расхождении сравни события с исходной веткой по [правилам эталонов](../rust/AGENTS.md#1-источник-истины-и-эталоны).
+
 ## Эталон приёмки заклинаний
 
 При изменении темпа проверьте `node --test test/combat-effects-lab.test.mjs test/astohan-combat-motion.test.mjs test/astohan-spell-look-2d.test.mjs test/spell-audio.test.mjs test/combat-audio.test.mjs`.

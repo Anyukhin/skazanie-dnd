@@ -28,7 +28,7 @@ const EXECUTABLE_KINDS = new Set([
 ])
 const TARGETS = new Set(['self', 'ally', 'enemy', 'point', 'creature'])
 const ABILITIES = new Set(['str', 'dex', 'con', 'int', 'wis', 'cha'])
-const AREA_SHAPES = new Set(['sphere', 'cone', 'cube', 'line'])
+const AREA_SHAPES = new Set(['sphere', 'cone', 'cube', 'line', 'cylinder'])
 const CREATURE_TYPES = new Set(['humanoid', 'undead', 'construct', 'beast', 'fiend', 'celestial', 'giant', 'dragon', 'elemental', 'fey', 'monstrosity', 'ooze', 'plant', 'aberration'])
 
 /**
@@ -39,12 +39,11 @@ const CREATURE_TYPES = new Set(['humanoid', 'undead', 'construct', 'beast', 'fie
 const ENFORCED_CONDITIONS = new Set([
   'blinded', 'charmed', 'deafened', 'frightened', 'grappled', 'incapacitated', 'invisible',
   'paralyzed', 'petrified', 'poisoned', 'prone', 'restrained', 'speed-zero', 'stunned', 'unconscious',
-  // Не состояния SRD, но следствия у них движок считает наравне с ними, и
-  // назвать их «маркером без последствий» было бы неправдой. «Тьма» двигает
-  // режим броска атаки через `CONDITION_EFFECTS`; «Свет» снимает ночную помеху
-  // Восприятию (`litByLightCantrip`) — единственную темноту, которая в движке
-  // вообще выражена числом.
+  // «Тьма» меняет режим атаки, «Свет» помогает замечать предметы ночью.
   'magical-darkness', 'light',
+  // D&D 2014. Чувства читают проверка обзора и личная проекция заклинателя.
+  'darkvision', 'see-invisibility', 'detect-magic', 'detect-poison-and-disease', 'detect-evil-and-good',
+  'comprehend-languages', 'tongues',
 ])
 
 const isPlainObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value)
@@ -60,6 +59,18 @@ const ENGINE_SOURCE = readFileSync(new URL('./rules-engine.mjs', import.meta.url
 // Опциональная цепочка (`spell?.beams`) — такое же чтение поля, как обычная
 // точка, и пропускать её нельзя: иначе живое поле выглядит мёртвым.
 const FIELDS_READ_BY_ENGINE = new Set([...ENGINE_SOURCE.matchAll(/\bspell\??\.([A-Za-z_][A-Za-z0-9_]*)/gu)].map((match) => match[1]))
+// Синхронно с sk-combat-content. В изолированной проверке ошибочных
+// карточек доступен только переданный тестом исходник.
+for (const handler of ['spells/field.rs', 'resolve/spell/save.rs']) {
+  try {
+    const source = readFileSync(new URL(`../rust/crates/sk-rules/src/${handler}`, import.meta.url), 'utf8')
+    for (const match of source.matchAll(/\b(?:spell\.get\(\s*|field\(\s*&?spell,\s*)"([A-Za-z_][A-Za-z0-9_]*)"/gu)) {
+      FIELDS_READ_BY_ENGINE.add(match[1])
+    }
+  } catch (error) {
+    if (error?.code !== 'ENOENT') throw error
+  }
+}
 
 /** Метаданные карточки: их читают каталог и интерфейс, а не движок правил. */
 const PRESENTATION_FIELDS = new Set([
@@ -90,6 +101,7 @@ function diceProblem(expression, label, id) {
  * scale of the correction stays visible instead of implicit.
  */
 const UPCAST_FIELDS = Object.freeze([
+  'upcastRadiusPerLevel',
   'upcastDicePerLevel', 'upcastHealingDicePerLevel', 'upcastTargetsPerLevel', 'upcastSummonsPerLevel',
   'summonCountMultiplierBySlotLevel', 'upcastBeamsPerLevel', 'upcastProjectilesPerLevel', 'hitPointPoolUpcastDice',
   'saveDamageUpcastDicePerLevel', 'temporaryHpPerSlotLevel', 'temporaryHpPerUpcastLevel', 'hitPointMaximumBonusPerSlotLevel',

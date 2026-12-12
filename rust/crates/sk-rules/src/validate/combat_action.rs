@@ -232,17 +232,32 @@ pub fn check_combat_action(v: &mut Validation<'_>) -> Step {
             None => match reaction_spell.as_ref().filter(|spell| spell.get("actionType").and_then(Value::as_str) == Some("reaction")) {
                 Some(spell) => Some(reaction_spell_action(spell, reaction_option.as_ref())),
                 None => sk_combat_content::combat_actions::combat_action_for(actor, action_id_value.as_ref())
-                    .or_else(|| enervation_continuation_action_for(state, v.command.get("actor_id"), action_id_value.as_ref())),
+                    .or_else(|| enervation_continuation_action_for(state, v.command.get("actor_id"), action_id_value.as_ref()))
+                    .or_else(|| crate::spells::vitality::action_for(state, v.command.get("actor_id"), action_id_value.as_ref()))
+                    .or_else(|| crate::spells::compulsion::action_for(state, v.command.get("actor_id"), action_id_value.as_ref()))
+                    .or_else(|| crate::spells::heat_metal::action_for(state, v.command.get("actor_id"), action_id_value.as_ref().and_then(Value::as_str))),
             },
         },
     };
     let Some(action) = action.filter(|action| js::truthy(Some(action))) else {
+        if action_id == crate::spells::heat_metal::ACTION {
+            return Err(rule("Нагрев можно повторить со следующего хода при сохранении концентрации и контакта с вещью", "HEAT_METAL_NOT_ACTIVE"));
+        }
         if action_id == "enervation-repeat" {
             return Err(rule("Связь «Обессиливания» больше не существует", "ENERVATION_NOT_ACTIVE"));
+        }
+        if action_id == "witch-bolt-repeat" && sk_core::game::uses_2014(state) {
+            return Err(rule("Связь «Ведьминого снаряда» больше не существует", "WITCH_BOLT_NOT_ACTIVE"));
         }
         return Err(rule("Это действие недоступно активному герою", "COMBAT_ACTION_NOT_AVAILABLE"));
     };
     let action = crate::executable::Executable::admit(Some(action), "действия")?;
+    if action_id == crate::spells::heat_metal::ACTION
+        && (v.command.get("target_id").is_some_and(|id| !id.is_null() && id != &actor_id)
+            || v.command.get("target_ids").and_then(Value::as_array).is_some_and(|ids| ids.iter().any(|id| id != &actor_id)))
+    {
+        return Err(rule("При повторном нагреве нельзя изменить цель", "HEAT_METAL_TARGET_MISMATCH"));
+    }
     let action_spell = action.get("spell").filter(|spell| js::truthy(Some(spell))).cloned();
     if let Some(spell) = &action_spell {
         assert_spell_components_allowed(state, actor, Some(spell), &Context::default())?;
@@ -360,8 +375,17 @@ pub fn check_combat_action(v: &mut Validation<'_>) -> Step {
             return Err(rule("Недостаточно классового ресурса", "INSUFFICIENT_RESOURCE"));
         }
     }
+    if effect_kind.as_deref() == Some("compulsion-direction") {
+        let target = js::s(v.command.get("target_id"));
+        if (!target.is_empty() && target != actor_id) || v.command["target_ids"].as_array().is_some_and(|targets| targets.iter().any(|entry| entry.as_str() != Some(actor_id.as_str()))) {
+            return Err(rule("Направление Принуждения задаётся всем поражённым целям", "INVALID_COMBAT_ACTION_TARGET"));
+        }
+    }
     if action.get("target").and_then(Value::as_str) != Some("self") {
         check_action_target(v, &action, &actor_id, actor)?;
+    }
+    if crate::spells::vitality::action_id(&action_id) {
+        crate::spells::vitality::check_target(state, &actor_id, &action_id, &v.command)?;
     }
     Ok(())
 }
@@ -375,6 +399,9 @@ fn check_action_target(v: &mut Validation<'_>, action: &Value, actor_id: &str, a
     let continuation = at(effect, "kind").and_then(Value::as_str) == Some("enervation-continuation");
     let continuation_matches = continuation && js::string(Some(&target_value)) == js::string(at(effect, "target_id"));
     if continuation && !continuation_matches {
+        if at(effect, "spell_id").and_then(Value::as_str) == Some("witch-bolt") {
+            return Err(rule("«Ведьмин снаряд» можно продолжить только по исходной цели", "WITCH_BOLT_TARGET_MISMATCH"));
+        }
         return Err(rule("«Обессиливание» можно продолжить только по исходной цели", "ENERVATION_TARGET_MISMATCH"));
     }
     let action_id = action.get("id").and_then(Value::as_str);
@@ -405,6 +432,9 @@ fn check_action_target(v: &mut Validation<'_>, action: &Value, actor_id: &str, a
         let Some(link) = link.filter(|link| link.target_id == js::string(Some(&target_value))) else {
             return Err(rule("Связь «Обессиливания» больше не существует", "ENERVATION_NOT_ACTIVE"));
         };
+        if link.spell_id() == "witch-bolt" && crate::spells::enervation::enervation_trigger_reason(state, &link).is_some() {
+            return Err(rule("Цель больше недоступна для «Ведьминого снаряда»", "WITCH_BOLT_NOT_ACTIVE"));
+        }
         let reason = enervation_continuation_invalid_reason(state, &link).map_or(Value::Null, |reason| Value::String(reason.into()));
         let record = json!({
             "effect_id": link.effect_id,
@@ -417,6 +447,9 @@ fn check_action_target(v: &mut Validation<'_>, action: &Value, actor_id: &str, a
     }
     let Some(target) = target else { return Err(invalid()) };
     let target_id = sk_core::game::actor_id(target);
+    if sk_core::game::uses_2014(state) && crate::resolve::spell::continued::validate_action(state, &mut v.command, action, &target_id)? {
+        return Ok(());
+    }
     let from = actor_point(state, actor_id);
     let to = actor_point(state, &target_id);
     if from.is_none() || to.is_none() {

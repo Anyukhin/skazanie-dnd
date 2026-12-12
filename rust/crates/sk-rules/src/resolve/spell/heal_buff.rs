@@ -111,7 +111,12 @@ pub(super) fn healing(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
         if immune(&target) {
             continue;
         }
-        let healing = crate::damage::resolved_healing_roll(&state, &target_id, expression.as_ref(), Some(&healed_total_value));
+        let mut healing = crate::damage::resolved_healing_roll(&state, &target_id, expression.as_ref(), Some(&healed_total_value));
+        // «Маяк» заменяет результат костей максимумом с модификатором.
+        // «Ученик жизни» даёт отдельную прибавку сверх этой формулы.
+        if disciple > 0 && healing.get("maximized_by").is_some() {
+            healing["amount"] = js::num(js::number(healing.get("amount")) + disciple as f64);
+        }
         let amount = js::number(healing.get("amount"));
         let before = sk_core::game::actor_hp(&target) as f64;
         let blocked = condition_ids_for(&state, &target_id).contains("healing-blocked");
@@ -243,7 +248,8 @@ pub(super) fn dispel_magic(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
     let uses_2014 = sk_core::game::uses_2014(&state);
     let at_point = sk_geometry::Point::from_value(command.get("to"));
     let slot_level = slot_level_of(&spell, &command);
-    let caught: Vec<Value> = items(sk_core::game::mechanics(&state).get("active_effects")).into_iter().filter(|effect| crate::areas::shape::position_in_effect(&state, Some(at_point), effect, None)).collect();
+    let caught: Vec<Value> = items(sk_core::game::mechanics(&state).get("active_effects")).into_iter()
+        .filter(|effect| !is_true(effect.get("undispellable")) && crate::areas::shape::position_in_effect(&state, Some(at_point), effect, None)).collect();
     if caught.is_empty() {
         return Err(rule("В этой точке нет магического эффекта", "NO_MAGIC_TO_DISPEL"));
     }
@@ -388,14 +394,41 @@ pub(super) fn buff(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
         Vec::new()
     };
     let conditions = buff_conditions(&spell, &command, uses_2014);
+    // У ритуала время тратится до начала эффекта. Для расчёта срока
+    // берём уже совершённый шаг мировых часов, в том числе остаток секунд.
+    let after_cast = if uses_2014 && !conditions.is_empty() && r.events.iter().any(|event| event["event_type"] == "TimeAdvanced") {
+        Some(r.project_events()?)
+    } else {
+        None
+    };
+    let clock = after_cast.as_ref().unwrap_or(&state);
     let level = level_of(&spell);
     let extended = cast.metamagic.contains("metamagic-extended");
     let source_actor = command.get("actor_id").cloned().unwrap_or(Value::Null);
     let option_text = js::s(command.get("spell_option"));
     for target in targets {
         let target_id = actor_id_of(&target);
+        if uses_2014 && crate::spells::restoration::applies(&spell_id) {
+            r.events.extend(crate::spells::restoration::events(&state, &command, &target_id, &spell_id, &option_text)?);
+            continue;
+        }
         let slot_level = slot_level_of(&spell, &command);
         let extra_levels = (slot_level - level).max(0);
+        if uses_2014 && spell_id == crate::spells::revival::REPOSE {
+            // Отсчёт начинается после возможных десяти минут ритуала.
+            let started = crate::world_clock::world_time_seconds(&fold(&state, &r.events)?);
+            let seconds = crate::spells::revival::REPOSE_SECONDS;
+            r.push_ruled(
+                &[rule_ids::CONDITIONS, rule_ids::ZERO_HP], "ConditionAdded",
+                json!({
+                    "condition": spell_id, "spell_id": spell_id, "source_actor": actor_id, "effect_id": cast.effect_id,
+                    "repose_version": 1, "timing_version": 2, "duration": format!("seconds:{seconds}"),
+                    "started_at_seconds": js::num(started), "expires_at_seconds": js::num(started + seconds as f64),
+                }),
+                json!([target_id]),
+            );
+            continue;
+        }
         if is_true(field(&spell, "revivesDead")) {
             let hero = crate::core::player_actor(&state, Some(&Value::String(target_id.clone())));
             let name = nn(at(hero, "character")).or_else(|| nn(at(hero, "name"))).map(|value| js::string(Some(value))).unwrap_or_else(|| target_id.clone());
@@ -403,8 +436,14 @@ pub(super) fn buff(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
             payload.insert("hp_after".into(), json!(1));
             payload.insert("previous_name".into(), Value::String(name));
             payload.insert("method".into(), json!("revivify"));
+            if uses_2014 {
+                payload.insert("revivify_version".into(), json!(1));
+            }
             put(&mut payload, "spell_id", field(&spell, "id"));
             r.push_ruled(&[rule_ids::ZERO_HP, rule_ids::HEALING], "HeroResurrected", Value::Object(payload), json!([target_id]));
+            if uses_2014 {
+                r.events.extend(crate::conditions::exhaustion_step_down_events(&state, &command, &target_id, field(&spell, "id")));
+            }
             continue;
         }
         if is_true(field(&spell, "stabilizesDying")) {
@@ -485,6 +524,22 @@ pub(super) fn buff(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
                 continue;
             }
             let mut payload = Map::new();
+            if uses_2014 && spell_id == "protection-from-poison" && name == "poisoned" {
+                let poisons: Vec<_> = sk_core::game::conditions(&state, &target_id).iter()
+                    .filter(|entry| sk_core::game::condition_id(entry) == "poisoned")
+                    .collect();
+                if poisons.len() > 1 {
+                    if poisons.iter().any(|entry| !js::truthy(entry.get("effect_id"))) {
+                        return Err(rule("Нельзя различить источники отравления", "RESTORATION_EFFECT_AMBIGUOUS"));
+                    }
+                    let roll = r.spell_roll(json!(format!("1d{}", poisons.len())), "spell_poison_selection:protection-from-poison")?;
+                    let index = js::safe_int(roll.get("total"), 1).max(1) as usize - 1;
+                    r.rolls.push(roll.clone());
+                    r.push_die(roll);
+                    let Some(poison) = poisons.get(index) else { return Err(rule("Неверный результат выбора яда", "INVALID_POISON_ROLL")) };
+                    put(&mut payload, "effect_id", poison.get("effect_id"));
+                }
+            }
             payload.insert("condition".into(), Value::String(name));
             put(&mut payload, "spell_id", field(&spell, "id"));
             payload.insert("trigger".into(), json!("restoration"));
@@ -496,13 +551,13 @@ pub(super) fn buff(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
                 Some("hexed") => Value::String(format!("hexed:{actor_id}")),
                 _ => configured.clone(),
             };
-            let started_minutes = js::safe_int(at(sk_core::game::mechanics(&state).get("world_time"), "elapsed_minutes"), 0).max(0);
+            let started_minutes = js::safe_int(at(sk_core::game::mechanics(clock).get("world_time"), "elapsed_minutes"), 0).max(0);
             let duration_minutes = js::safe_int(field(&spell, "conditionDurationMinutes"), 0).max(0);
             let by_slot = nn(at(field(&spell, "conditionDurationSecondsBySlotLevel"), &slot_level.to_string())).or_else(|| field(&spell, "conditionDurationSeconds"));
             let combat_active = js::truthy(sk_core::game::combat(&state).get("active"));
             let primary = js::safe_int(by_slot, 0);
             let duration_seconds = (if primary != 0 { primary } else if !combat_active { js::safe_int(field(&spell, "conditionDurationSecondsOutsideCombat"), 0) } else { 0 }).max(0);
-            let started_seconds = crate::world_clock::world_time_seconds(&state);
+            let started_seconds = crate::world_clock::world_time_seconds(clock);
             let duration = if js::truthy(field(&spell, "conditionDuration")) {
                 Value::String(template(field(&spell, "conditionDuration")))
             } else if js::truthy(field(&spell, "concentration")) {
@@ -524,6 +579,9 @@ pub(super) fn buff(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
             put(&mut payload, "spell_id", field(&spell, "id"));
             if uses_2014 && (spell_id == "hex" || (is_true(field(&spell, "storesSpellOption")) && js::truthy(command.get("spell_option")))) {
                 payload.insert("spell_option".into(), Value::String(js::string(command.get("spell_option"))));
+            }
+            if uses_2014 && spell_id == crate::spells::protection::EVIL_AND_GOOD {
+                payload.insert("ward_version".into(), Value::from(1));
             }
             if scoped_true_strike {
                 payload.insert("true_strike_version".into(), json!(1));
@@ -550,7 +608,7 @@ pub(super) fn buff(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
             if let Some(policy) = field(&spell, "conditionExpiryPolicy").filter(|value| js::truthy(Some(value))) {
                 payload.insert("expiry_policy".into(), policy.clone());
             }
-            for (key, value) in crate::conditions::spell_timed_condition_payload(&state, &command, &spell, extended) {
+            for (key, value) in crate::conditions::spell_timed_condition_payload(clock, &command, &spell, extended) {
                 payload.insert(key, value);
             }
             if js::truthy(field(&spell, "temporaryHpAbilityModifier")) {

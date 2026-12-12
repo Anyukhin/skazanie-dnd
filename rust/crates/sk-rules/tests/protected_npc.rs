@@ -199,6 +199,34 @@ fn striking_the_marshal_is_an_assault_not_a_fight() {
 }
 
 #[test]
+fn direct_harmful_spell_cannot_target_protected_npc_during_combat() {
+    let mut state = stormberg(&[ARES, IVARA]);
+    state["players"][0] = sk_core::js::spread(&state["players"][0], json!({
+        "characterClass":"wizard", "level":5, "proficiency":3, "abilities":{"int":18},
+        "knownSpellIds":["acid-splash"], "preparedSpellIds":["acid-splash"], "inventory":[]
+    }));
+    state["enabled_house_rules"] = json!(["skazanie:2014-preview-legacy-catalogs-v1"]);
+    state["scene"]["cells"] = Value::Array((0..48).map(|i| json!({"x":i%8,"y":i/8,"type":"floor","revealed":true})).collect());
+    state["enemies"] = json!([{"id":"enemy","hp":30,"maxHp":30,"armor":10,"x":4,"y":2,"alive":true}]);
+    state["mechanics"]["combat"] = json!({
+        "active":true,"round":1,"active_index":0,"initiative":[{"actor_id":"hero"},{"actor_id":"enemy"}],
+        "action_economy":{"hero":{"action":true,"bonus_action":true,"reaction":true}}
+    });
+    let command = json!({
+        "command_type":"CastSpell","command_id":"acid-two","actor_id":"hero","spell_id":"acid-splash",
+        "target_ids":["enemy",ARES],"server_authoritative":true
+    });
+    let refusal = resolve(&command, &state, hero()).expect_err("цель заклинания защищена и во время уже идущего боя");
+    assert!(refusal.contains("SCENARIO_HOSTILITY_CONFIRMATION_REQUIRED"), "{refusal}");
+    let mut marshal = command.clone();
+    marshal["target_ids"] = json!(["enemy", IVARA]);
+    let refusal = resolve(&marshal, &state, hero()).expect_err("Ивара защищена независимо от голосования об Аресе");
+    assert!(refusal.contains("SCENARIO_NPC_PROTECTED"), "{refusal}");
+    let free = resolve(&command, &persistent(state), hero()).expect("в вольной кампании есть две цели");
+    assert_eq!(events_of(&free, "SpellSavingThrowResolved").len(), 2);
+}
+
+#[test]
 fn every_road_to_a_fight_with_a_protected_npc_is_refused() {
     let state = stormberg(&[ARES, IVARA, LOMAR]);
     let attack = json!({ "command_type": "AttackNpc", "command_id": "attack-ivara", "actor_id": "hero", "npc_id": IVARA });

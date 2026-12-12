@@ -8,9 +8,9 @@
 //! быть исполнимыми, формулы — разбираться, объявленное поле — читаться Rules
 //! Engine. Прочие расхождения считаются и показываются.
 //!
-//! Поля, которые читает движок, собираются из его исходника. Пока движок —
-//! `server/rules-engine.mjs`, его текст встроен в сборку так же, как JS читал
-//! его при импорте модуля.
+//! Для общих полей база сравнения — встроенный `server/rules-engine.mjs`.
+//! Для полей редакции 2014 аудит дополнительно читает обработчики Rust
+//! в том же дереве исходников, что используется для сверки приёмки.
 
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -57,14 +57,16 @@ fn base_spells(catalog: &Value) -> HashMap<String, &Value> {
 const EXECUTABLE_KINDS: [&str; 11] = ["attack", "save", "area-save", "damage", "area-damage", "debuff", "buff", "utility", "healing", "teleport", "summon"];
 const TARGETS: [&str; 5] = ["self", "ally", "enemy", "point", "creature"];
 const ABILITIES: [&str; 6] = ["str", "dex", "con", "int", "wis", "cha"];
-const AREA_SHAPES: [&str; 4] = ["sphere", "cone", "cube", "line"];
+const AREA_SHAPES: [&str; 5] = ["sphere", "cone", "cube", "line", "cylinder"];
 const CREATURE_TYPES: [&str; 14] = ["humanoid", "undead", "construct", "beast", "fiend", "celestial", "giant", "dragon", "elemental", "fey", "monstrosity", "ooze", "plant", "aberration"];
 
 /// Состояния, следствия которых движок исполняет; «Тьма» и «Свет» — не
 /// состояния SRD, но их следствия движок считает наравне с ними.
-const ENFORCED_CONDITIONS: [&str; 17] = [
+const ENFORCED_CONDITIONS: [&str; 24] = [
     "blinded", "charmed", "deafened", "frightened", "grappled", "incapacitated", "invisible", "paralyzed", "petrified", "poisoned", "prone", "restrained", "speed-zero", "stunned",
     "unconscious", "magical-darkness", "light",
+    "darkvision", "see-invisibility", "detect-magic", "detect-poison-and-disease", "detect-evil-and-good",
+    "comprehend-languages", "tongues",
 ];
 
 /// Поля карточки, которые Rules Engine действительно читает (`spell.x` и `spell?.x`).
@@ -76,7 +78,19 @@ fn fields_read_by_engine(source: &str) -> IndexSet<String> {
         .collect()
 }
 
-static FIELDS_READ_BY_ENGINE: LazyLock<IndexSet<String>> = LazyLock::new(|| fields_read_by_engine(ENGINE_SOURCE));
+static FIELDS_READ_BY_ENGINE: LazyLock<IndexSet<String>> = LazyLock::new(|| {
+    let mut fields = fields_read_by_engine(ENGINE_SOURCE);
+    // У реального каталога учитываем также обработчики Rust. В синтетике
+    // audit_spell_overrides_with читает только переданный тестом исходник.
+    let root = sk_core::data_root::build_root().join("rust/crates/sk-rules/src");
+    for handler in ["spells/field.rs", "resolve/spell/save.rs"] {
+        let Ok(source) = std::fs::read_to_string(root.join(handler)) else { continue };
+        let reads = re!(r#"\b(?:spell\.get\(\s*|field\(\s*&?spell,\s*)"([A-Za-z_][A-Za-z0-9_]*)""#, "gu");
+        fields.extend(reads.captures_iter(&source).filter_map(Result::ok)
+            .filter_map(|captures| captures.get(1).map(|name| name.as_str().to_string())));
+    }
+    fields
+});
 
 /// Метаданные карточки: их читают каталог и интерфейс, а не движок правил.
 const PRESENTATION_FIELDS: [&str; 20] = [
@@ -84,7 +98,8 @@ const PRESENTATION_FIELDS: [&str; 20] = [
     "sourceUrl", "prepared", "damageTypes", "radius", "areaShape", "areaOrigin", "createsAreaEffect",
 ];
 
-const UPCAST_FIELDS: [&str; 17] = [
+const UPCAST_FIELDS: [&str; 18] = [
+    "upcastRadiusPerLevel",
     "upcastDicePerLevel", "upcastHealingDicePerLevel", "upcastTargetsPerLevel", "upcastSummonsPerLevel", "summonCountMultiplierBySlotLevel", "upcastBeamsPerLevel", "upcastProjectilesPerLevel",
     "hitPointPoolUpcastDice", "saveDamageUpcastDicePerLevel", "temporaryHpPerSlotLevel", "temporaryHpPerUpcastLevel", "hitPointMaximumBonusPerSlotLevel", "meleeRetaliationDamagePerSlotLevel",
     "delayedDamageUpcastDicePerLevel", "conditionDurationSecondsBySlotLevel", "upcastDiceEveryLevels", "conditionsBySlotLevel",

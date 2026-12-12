@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { CircleAlert, X } from 'lucide-react'
 import type { CombatMechanics, GameState, Player, ReputationTier, SummonedCreature, TacticalMap } from './types'
-import { sceneTacticalMap, sightEdgeBlocked } from './tactical-map-client'
+import { sceneTacticalMap, sightEdgeBlocked, spellBarrierMap } from './tactical-map-client'
 import { concentrationEndReasonLabel } from '../server/concentration-end-reasons.mjs'
 import { isCustomImageUrl } from './custom-images'
 export { canonicalLocationKey, locationsMatch } from './player-experience'
@@ -560,7 +560,7 @@ export function boardTrajectoryTrace(state: GameState, from: { x: number; y: num
   // Стена на ребре клетки (`server/thin-walls.mjs`) и закрытая дверь режут
   // линию так же, как на сервере (`sightEdgeBlocked` в tactical-geometry):
   // по обеим кромкам диагонального шага и на последнем шаге — в клетку цели.
-  const map = boardMapFor(state)
+  const map = spellBarrierMap(boardMapFor(state), state.mechanics?.active_effects)
   let previous = { x: from.x, y: from.y }
   let x = from.x
   let y = from.y

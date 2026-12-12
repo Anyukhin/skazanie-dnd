@@ -61,8 +61,13 @@ fn by_initiative(order: &IndexMap<String, usize>, left: &str, right: &str) -> Or
     rank(left).cmp(&rank(right)).then_with(|| sk_core::text::locale_compare(left, right))
 }
 
-/// Реакция у героя не потрачена (`action_economy[id]?.reaction !== false`).
-fn reaction_available(state: &Value, id: &str) -> bool {
+/// Запрет реакции вступает в силу в момент наложения, до следующего хода.
+pub(crate) fn reaction_available(state: &Value, id: &str) -> bool {
+    if sk_core::game::uses_2014(state) && sk_core::game::conditions(state, id).iter().any(|entry| {
+        matches!(entry.get("id").and_then(Value::as_str), Some("slowed" | "staggering-smite" | "confused"))
+    }) {
+        return false;
+    }
     !js::is_false(at(sk_core::game::combat(state).get("action_economy").and_then(|all| all.get(id)), "reaction"))
 }
 
@@ -90,7 +95,7 @@ pub fn opportunity_attackers(state: &Value, mover_id: &str, from: Option<&Value>
         return Ok(Vec::new());
     }
     let mover_conditions = condition_ids_for(state, mover_id);
-    if ["disengaged", "invisible", "zephyr-strike"].iter().any(|condition| mover_conditions.contains(*condition)) {
+    if ["disengaged", "zephyr-strike"].iter().any(|condition| mover_conditions.contains(*condition)) {
         return Ok(Vec::new());
     }
     let mover_is_enemy = sk_core::game::is_enemy_actor(state, mover_id);
@@ -105,6 +110,9 @@ pub fn opportunity_attackers(state: &Value, mover_id: &str, from: Option<&Value>
         if !reaction_available(state, &candidate_id) {
             continue;
         }
+        if mover_conditions.contains("invisible") && !crate::spells::senses::sees_invisible_mover(state, &candidate_id, mover_id) {
+            continue;
+        }
         let conditions = condition_ids_for(state, &candidate_id);
         if opportunity_blocking_conditions().iter().any(|condition| conditions.contains(*condition)) {
             continue;
@@ -117,8 +125,11 @@ pub fn opportunity_attackers(state: &Value, mover_id: &str, from: Option<&Value>
         if distance > reach {
             continue;
         }
-        if path.iter().any(|step| sk_geometry::actor_footprint::footprint_distance_feet(Some(candidate), mover, Some(&position), Some(step)).unwrap_or(0.0) > reach) {
-            attackers.push(candidate.clone());
+        if let Some(exit) = path.iter().position(|step| sk_geometry::actor_footprint::footprint_distance_feet(Some(candidate), mover, Some(&position), Some(step)).unwrap_or(0.0) > reach) {
+            let last = if exit == 0 { from } else { path.get(exit - 1) };
+            if crate::spells::field::sees_departure(state, &candidate_id, mover_id, sk_geometry::Point::from_value(last)) {
+                attackers.push(candidate.clone());
+            }
         }
     }
     attackers.sort_by(|left, right| by_initiative(&order, &sk_core::game::actor_id(left), &sk_core::game::actor_id(right)));
@@ -347,7 +358,7 @@ pub fn ally_attack_reaction_for(state: &Value, attacker_id: &str, target_id: &st
             if !sk_core::game::is_living_actor(candidate) || incapacitating_condition_for(state, &id).is_some() || !reaction_available(state, &id) {
                 return None;
             }
-            if condition_ids_for(state, &id).contains("blinded") {
+            if condition_ids_for(state, &id).contains("blinded") || crate::spells::field::obscured_between(state, &id, attacker_id) {
                 return None;
             }
             let at_point = actor_point(state, &id)?;
@@ -605,6 +616,9 @@ fn spell_reactor(state: &Value, candidate: &Value, spell_id: &str, source_id: &s
     let from = actor_point(state, &id);
     let to = actor_point(state, source_id);
     let (spell, slot) = (spell?, slot?);
+    if sk_core::game::uses_2014(state) && (crate::spells::field::blind(state, &id) || crate::spells::field::obscured_between(state, &id, source_id)) {
+        return None;
+    }
     if !spell_component_availability_for(state, Some(candidate), Some(&spell)).available {
         return None;
     }

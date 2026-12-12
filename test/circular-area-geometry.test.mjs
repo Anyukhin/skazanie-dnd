@@ -8,6 +8,7 @@ import {
   circularCellCoverage,
   circularCellCovered,
   circularAreaLineOfEffect,
+  circularSpreadCells,
   gridOriginForTargetCell,
 } from '../server/circular-area-geometry.mjs'
 
@@ -228,6 +229,20 @@ test('диагональный луч из origin проверяет четыр�
     assert.equal(circularAreaLineOfEffect(origin, target, {
       radiusFeet: 10, ...callbacks({ blockedEdges: [blockedEdge] }),
     }), false, `закрытое origin-ребро ${pointKey(blockedEdge[0])}—${pointKey(blockedEdge[1])} пропустило луч`)
+  }
+})
+
+test('однократный обход всего облака равен отдельным проверкам и не пересекает закрытую стену', () => {
+  const origin = { x: 4, y: 3 }
+  const options = { radiusFeet: 30, spreadsAroundCorners: true, ...callbacks({
+    closedCells: [{ x: 4, y: 5 }],
+    blockedEdges: Array.from({ length: 16 }, (_, index) => [{ x: index - 3, y: 1 }, { x: index - 3, y: 2 }]),
+  }) }
+  const cells = circularSpreadCells(origin, options)
+  assert.ok(cells.has('4,6'))
+  assert.ok(!cells.has('4,1'))
+  for (const point of circularAreaCells({ origin, radiusFeet: options.radiusFeet })) {
+    assert.equal(cells.has(pointKey(point)), circularAreaLineOfEffect(origin, point, options))
   }
 })
 

@@ -80,7 +80,16 @@ pub(super) fn saving_throw_spell(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
     };
     careful.extend(sculpted.iter().cloned());
     let any_affected = !cast.affected.is_empty() || !cast.npc_affected.is_empty();
-    let shared_roll = if js::truthy(cast.damage_expression.as_ref()) && any_affected && !js::truthy(field(&spell, "saveDamage")) {
+    // У «Усыхания» одна цель. Для существа-растения урон известен заранее,
+    // поэтому в журнал не должен попасть фиктивный бросок урона.
+    let blighted_plant = spell_id == "blight" && sk_core::game::uses_2014(&state)
+        && matches!(crate::spells::slots::creature_type_for(cast.affected.first()).as_str(), "plant" | "растение");
+    let shared_roll = if blighted_plant {
+        let expression = js::string(cast.damage_expression.as_ref());
+        let dice = sk_dice::parse_dice_expression(&expression)
+            .map_err(|_| crate::pause::rule::<crate::pause::Interrupt>("Не удалось определить максимум урона «Усыхания»", "INVALID_SPELL_DAMAGE"))?;
+        Some(json!({ "total": i64::from(dice.count) * i64::from(dice.sides) + dice.modifier }))
+    } else if js::truthy(cast.damage_expression.as_ref()) && any_affected && !js::truthy(field(&spell, "saveDamage")) {
         let roll = r.spell_roll(cast.damage_expression.clone().unwrap_or(Value::Null), &format!("spell_damage:{spell_id}"))?;
         r.rolls.push(roll.clone());
         r.push_die(roll.clone());
@@ -132,12 +141,28 @@ pub(super) fn saving_throw_spell(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
         let required_types = field(&spell, "requiredCreatureTypes");
         let required_count = required_types.and_then(Value::as_array).map_or(0, Vec::len);
         let minimum_intelligence = nn(field(&spell, "minimumIntelligence"));
+        let maximum_intelligence = nn(field(&spell, "maximumIntelligence"));
+        let intelligence = || js::number(Some(nn(at(target.get("abilities"), "int")).unwrap_or(&json!(10))));
         let immune_by_type = list_includes(immune_types, &creature_type)
             || (required_count > 0 && !list_includes(required_types, &creature_type))
-            || minimum_intelligence.is_some_and(|minimum| js::number(Some(nn(at(target.get("abilities"), "int")).unwrap_or(&json!(10)))) < js::number(Some(minimum)));
-        let immune_by_language = is_true(field(&spell, "requiresLanguage")) && (!crate::spells::slots::understands_spell_language(Some(&target)) || target_conditions.contains("cannot-understand-language"));
+            || minimum_intelligence.is_some_and(|minimum| intelligence() < js::number(Some(minimum)))
+            || maximum_intelligence.is_some_and(|maximum| intelligence() > js::number(Some(maximum)));
+        let immune_by_language = is_true(field(&spell, "requiresLanguage")) && if sk_core::game::uses_2014(&state) {
+            !crate::spells::languages::understands_speech(&state, &actor_id, &target)
+        } else {
+            !crate::spells::slots::understands_spell_language(Some(&target)) || target_conditions.contains("cannot-understand-language")
+        };
         let deafened = target_conditions.contains("deafened");
+        // При чистом контроле защищённому существу не достаются и связанные
+        // состояния (например, недееспособность «Гипнотического узора»).
+        let warded = !js::truthy(field(&spell, "damage"))
+            && chosen.iter().any(|condition| crate::spells::protection::blocks_condition(&state, &target_id, &actor_id, condition.as_str().unwrap_or_default()));
+        let immune_to_compulsion = spell_id == "compulsion" && sk_core::game::uses_2014(&state)
+            && (target_conditions.contains("charm-immune") || target_conditions.contains("immune:charmed")
+                || crate::damage::stat_block_condition_immunities(&state, &target_id).contains("charmed"));
         let automatic_save = immune_by_type
+            || warded
+            || immune_to_compulsion
             || immune_by_language
             || (list_includes(field(&spell, "conditions"), "frightened") && target_conditions.contains("heroism"))
             || (is_true(field(&spell, "deafenedAutoSave")) && (deafened || is_true(target.get("deafened"))));
@@ -181,7 +206,7 @@ pub(super) fn saving_throw_spell(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
         options.insert("purpose".into(), Value::String(format!("spell_save:{spell_id}:{save_ability}")));
         options.insert("resistanceEligible".into(), Value::Bool(!automatic_save && auto_failed.is_none() && !careful.contains(&target_id)));
         options.insert("advantage".into(), advantage);
-        options.insert("disadvantage".into(), Value::Bool(cast.metamagic.contains("metamagic-heightened")));
+        options.insert("disadvantage".into(), Value::Bool(blighted_plant || cast.metamagic.contains("metamagic-heightened")));
         options.insert("avoid_or_end_condition".into(), if chosen.iter().any(|condition| condition.as_str() == Some("poisoned")) { json!("poisoned") } else { Value::Null });
         options.insert("visibility".into(), undef(command.get("visibility")));
         options.insert("difficulty".into(), Value::from(cast.spell_save_dc));
@@ -215,8 +240,12 @@ pub(super) fn saving_throw_spell(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
         if legendary.is_some() {
             payload.insert("legendary_resistance".into(), Value::Bool(true));
         }
-        let immunity = if immune_by_type {
+        let immunity = if immune_to_compulsion {
+            json!("charmed")
+        } else if immune_by_type {
             Value::String(creature_type.clone())
+        } else if warded {
+            json!(crate::spells::protection::EVIL_AND_GOOD)
         } else if immune_by_language {
             json!("language")
         } else if is_true(field(&spell, "deafenedAutoSave")) && deafened {
@@ -276,14 +305,14 @@ pub(super) fn saving_throw_spell(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
         } else if js::truthy(field(&spell, "saveDamage")) {
             js::safe_int(outcome_roll.as_ref().and_then(|roll| nn(roll.get("total"))), 0)
         } else if let Some(shared) = shared_roll.as_ref() {
-            crate::checks::saves::saved_damage_amount(&state, &target_id, Some(&save_ability_value), saved, half_on_save, shared.get("total"))
+            crate::checks::saves::spell_damage_after_save(&state, &target_id, Some(&save_ability_value), saved, half_on_save, shared.get("total"))
         } else {
             0
         };
         let bonus_damage = if immune_by_type || sculpted.contains(&target_id) {
             0
         } else if let Some(bonus) = bonus_roll.as_ref() {
-            crate::checks::saves::saved_damage_amount(&state, &target_id, Some(&save_ability_value), saved, half_on_save, bonus.get("total"))
+            crate::checks::saves::spell_damage_after_save(&state, &target_id, Some(&save_ability_value), saved, half_on_save, bonus.get("total"))
         } else {
             0
         };
@@ -300,6 +329,9 @@ pub(super) fn saving_throw_spell(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
             put(&mut extra, "save_total", save.get("total"));
             extra.insert("save_dc".into(), Value::from(cast.spell_save_dc));
             extra.insert("saved".into(), Value::Bool(saved));
+            if blighted_plant {
+                extra.insert("maximized_by".into(), json!("blight"));
+            }
             payload_with(payload, Value::Object(extra))
         };
         if damage > 0 {
@@ -412,6 +444,16 @@ fn apply_failed_condition(r: &mut Resolve<'_>, cast: &Cast, state: &Value, targe
         return Ok(());
     }
     let source_actor = command.get("actor_id").cloned().unwrap_or(Value::Null);
+    // «Смех Таши» заставляет упасть. Конец смеха снова разрешает
+    // встать, но сам по себе не поднимает существо с земли.
+    if sk_core::game::uses_2014(state) && spell["id"] == "tasha-s-hideous-laughter" && condition_text == "prone" {
+        let fall = json!({
+            "condition": "prone", "duration": null, "source_actor": source_actor,
+            "effect_id": format!("{}:fall", cast.effect_id), "spell_id": "tasha-s-hideous-laughter"
+        });
+        r.push_ruled(&[rule_ids::CONDITIONS], "ConditionAdded", fall, json!([target_id]));
+        return Ok(());
+    }
     if condition.as_str() == Some("exhaustion") {
         let current = crate::conditions::exhaustion_level_of(state, target_id);
         if current >= 6 {
@@ -445,7 +487,13 @@ fn apply_failed_condition(r: &mut Resolve<'_>, cast: &Cast, state: &Value, targe
     let stored = if spell_id == "vitriolic-sphere" && condition.as_str() == Some("acid-covered") { json!("vitriolic-acid-covered") } else { condition.clone() };
     let enervated = spell_id == "enervation" && condition.as_str() == Some("enervated");
     let first_condition = field(spell, "conditions").and_then(Value::as_array).and_then(|list| list.first());
-    let is_first = first_condition == Some(condition);
+    // Повторный спасбросок привязан к первому эффекту выбранного варианта.
+    // У «Слепоты/Глухоты» базовая карточка всегда называет только слепоту.
+    let is_first = if sk_core::game::uses_2014(state) && field(spell, "conditionsByOption").is_some() {
+        chosen_conditions(spell, command).first() == Some(condition)
+    } else {
+        first_condition == Some(condition)
+    };
     let dc = Value::from(cast.spell_save_dc);
     let mut payload = Map::new();
     payload.insert("condition".into(), stored);
@@ -453,6 +501,16 @@ fn apply_failed_condition(r: &mut Resolve<'_>, cast: &Cast, state: &Value, targe
     payload.insert("duration".into(), Value::String(failure_duration(spell, rounds_text)));
     payload.insert("source_actor".into(), source_actor);
     payload.insert("effect_id".into(), Value::String(cast.effect_id.clone()));
+    if sk_core::game::uses_2014(state) && matches!(spell_id, "hypnotic-pattern" | "bane" | "tasha-s-hideous-laughter" | "bestow-curse" | "animal-friendship" | "eyebite") {
+        put(&mut payload, "spell_id", field(spell, "id"));
+    }
+    if spell_id == "bestow-curse" && sk_core::game::uses_2014(state) {
+        put(&mut payload, "spell_option", command.get("spell_option"));
+        if condition_text == "bestow-curse:waste-action" {
+            payload.insert("start_turn_save".into(), json!("wis"));
+            payload.insert("save_dc".into(), dc.clone());
+        }
+    }
     let continuation_seconds = js::safe_int(field(spell, "continuationDurationSeconds"), 60).max(1);
     if enervated {
         let started = crate::world_clock::world_time_seconds(state);
@@ -556,7 +614,7 @@ fn reaction_move_away(r: &mut Resolve<'_>, cast: &Cast, state: &Value, target: &
     let command = &cast.command;
     let actor_id = cast.actor_id.as_str();
     let mut movement_state = fold(state, &r.events)?;
-    let ready = !js::is_false(at(at(sk_core::game::combat(&movement_state).get("action_economy"), target_id), "reaction"))
+    let ready = crate::reactions::reaction_available(&movement_state, target_id)
         && !condition_ids_for(&movement_state, target_id).contains("no-reactions")
         && living(sk_core::game::find_actor(&movement_state, target_id));
     let origin = crate::tactical_geometry::actor_point(&movement_state, actor_id);
@@ -648,8 +706,8 @@ fn npc_saving_throws(r: &mut Resolve<'_>, cast: &Cast, shared_roll: Option<&Valu
             r.events.push(prone.clone());
             npc_state = apply_game_event(&npc_state, &prone)?;
         }
-        let base_amount = shared_roll.map_or(0, |roll| crate::checks::saves::saved_damage_amount(&npc_context, &npc_id, Some(&save_ability_value), saved, half_on_save, roll.get("total")));
-        let bonus_amount = bonus_roll.map_or(0, |roll| crate::checks::saves::saved_damage_amount(&npc_context, &npc_id, Some(&save_ability_value), saved, half_on_save, roll.get("total")));
+        let base_amount = shared_roll.map_or(0, |roll| crate::checks::saves::spell_damage_after_save(&npc_context, &npc_id, Some(&save_ability_value), saved, half_on_save, roll.get("total")));
+        let bonus_amount = bonus_roll.map_or(0, |roll| crate::checks::saves::spell_damage_after_save(&npc_context, &npc_id, Some(&save_ability_value), saved, half_on_save, roll.get("total")));
         let mut parts: Vec<(Value, i64)> = Vec::new();
         if shared_roll.is_some() {
             parts.push((cast.damage_type.clone(), base_amount));

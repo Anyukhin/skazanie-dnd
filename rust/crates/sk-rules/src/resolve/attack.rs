@@ -756,7 +756,9 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
             r.events.push(crate::combat::npc_items::npc_equipment_spent_event(&command, &Value::Object(spent)));
         }
     }
-    let hero_expenditure = if selected_profile.is_some() && !actor_is_enemy { hero_ammunition_expenditure(actor_ref, selected_profile.as_ref()) } else { None };
+    // Зачарованный колчан восполняет только стрелы своего бонусного залпа.
+    let replaced = sk_core::game::uses_2014(&state) && r.context.truthy("swiftQuiverVolley");
+    let hero_expenditure = if selected_profile.is_some() && !actor_is_enemy && !replaced { hero_ammunition_expenditure(actor_ref, selected_profile.as_ref()) } else { None };
     if let Some(expenditure) = hero_expenditure {
         let mut spent = Map::new();
         spent.insert("schema_version".into(), Value::from(AMMUNITION_SPENT_EVENT_SCHEMA_VERSION));
@@ -1672,6 +1674,24 @@ fn next_weapon_hit(r: &mut Resolve<'_>, state: &Value, hit: &NextWeaponHit<'_>) 
             r.events.push(event_from(&conditions_command, "ConditionAdded", Some(Value::Object(body)), Some(&targets(target_value))));
         };
         match spell_key.as_str() {
+            "staggering-smite" if game::uses_2014(state) => {
+                // Удар погасил концентрацию. Помеха переживает её до конца хода цели.
+                let stagger = json!({
+                    "condition": "staggering-smite", "duration": "until-own-turn-end",
+                    "source_actor": actor_value, "spell_id": spell_id, "effect_id": format!("{}:stagger", js::s(Some(&effect_id)))
+                });
+                r.events.push(event_from(&conditions_command, "ConditionAdded", Some(stagger), Some(&targets(target_value))));
+            }
+            "banishing-smite" if game::uses_2014(state) => {
+                // Порог проверяется после обычного урона и добавки заклинания.
+                // Срок изгнания отсчитывается от сотворения, а не от попадания.
+                let hp = game::find_actor(&hit_effect_state, target_id).map_or(0, game::actor_hp);
+                if hp <= 50 && target.is_some_and(|before| game::actor_hp(before) > hp) {
+                    let timing = ["timing_version", "started_at_seconds", "expires_at_seconds", "expiry_policy"]
+                        .into_iter().filter_map(|key| condition.get(key).map(|value| (key, value.clone()))).collect();
+                    add_linked(r, json!("banished"), timing);
+                }
+            }
             "searing-smite" => add_linked(r, json!("searing-smite-flames"), vec![("start_turn_save", json!("con")), ("recurring_damage", json!("1d6")), ("recurring_damage_type", json!("fire"))]),
             "wrathful-smite" => {
                 add_linked(r, json!("wrathful-smite-frightened"), vec![("escape_check_ability", json!("wis"))]);
@@ -1712,9 +1732,7 @@ fn next_weapon_hit(r: &mut Resolve<'_>, state: &Value, hit: &NextWeaponHit<'_>) 
                 });
                 r.events.push(event_from(&command_with_rules(&command, &[rule_ids::TURNS]), "ActorMoved", Some(body), Some(&targets(target_value))));
                 let moved_state = r.project_events()?;
-                let from_value = point_or_null(pushed_from);
-                let to_value = point_json(last);
-                let consequences = r.area_entry_consequences(&moved_state, target_id, Some(&from_value), Some(&to_value), Some("forced-entry"))?;
+                let consequences = r.forced_area_consequences(&moved_state, target_id, pushed_from, &path)?;
                 r.events.extend(consequences);
                 r.burning_forced_entry(target_id, &path)?;
             }
@@ -1772,7 +1790,7 @@ fn next_weapon_hit(r: &mut Resolve<'_>, state: &Value, hit: &NextWeaponHit<'_>) 
             r.rolls.push(save.clone());
             let body = spread(&save, vec![("spell_id", spell_id.clone()), ("ability", Value::String(ability.clone())), ("difficulty", json!(save_dc)), ("saved", json!(burst_saved)), ("trigger", json!("next-weapon-hit-burst"))]);
             r.events.push(event_from(&command_with_rules(&command, &[rule_ids::SAVING_THROW]), "SpellSavingThrowResolved", Some(body), Some(&targets(&burst_target_value))));
-            let amount = saved_damage_amount(&burst_state, &burst_target_id, Some(&Value::String(ability)), burst_saved, js::truthy(burst.get("halfOnSave")), burst_roll.get("total"));
+            let amount = crate::checks::saves::spell_damage_after_save(&burst_state, &burst_target_id, Some(&Value::String(ability)), burst_saved, js::truthy(burst.get("halfOnSave")), burst_roll.get("total"));
             if amount <= 0 {
                 continue;
             }

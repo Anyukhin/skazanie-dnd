@@ -155,11 +155,22 @@ fn insert_present(map: &mut Map<String, Value>, key: &str, value: Option<&Value>
 /// `checkDisadvantageConditionFor(state, id, ability = null)`.
 pub fn check_disadvantage_condition_for(state: &Value, id: &str, ability: Option<&Value>) -> Option<String> {
     let conditions = condition_ids_for(state, id);
+    if conditions.contains(crate::spells::heat_metal::PENALTY) && sk_core::game::uses_2014(state) {
+        return Some(crate::spells::heat_metal::PENALTY.into());
+    }
     let ability_text = match ability {
         None | Some(Value::Null) => "null".to_string(),
         Some(value) => js::string(Some(value)),
     };
+    if sk_core::game::uses_2014(state) {
+        if let Some(effect) = ["staggering-smite", "eyebite-sickened"].into_iter().find(|id| conditions.contains(*id)) {
+            return Some(effect.into());
+        }
+    }
     if sk_core::game::uses_2014(state) && js::truthy(ability) {
+        if let Some(curse) = crate::conditions::ability_curse(state, id, &ability_text) {
+            return Some(curse);
+        }
         let hex = sk_core::game::conditions(state, id).iter().find(|condition| js::string(condition.get("id")).starts_with("hexed:") && js::string(condition.get("spell_option")) == ability_text);
         if let Some(hex) = hex {
             return Some(js::string(hex.get("id")));
@@ -276,6 +287,11 @@ pub fn surprised_participants(state: &Value, party: &[String], enemies: &[String
             continue;
         }
         for observer in observers {
+            if crate::spells::senses::sees_invisible(state, observer)
+                && threats.iter().any(|threat| crate::spells::senses::sees_invisible_mover(state, observer, threat))
+            {
+                continue;
+            }
             let perception = passive_perception(find(state, observer), Some(state));
             if threats.iter().all(|threat| (hidden_stealth_total(state, threat) as f64) > perception) {
                 surprised.push(Value::String(observer.clone()));
@@ -344,6 +360,17 @@ pub fn condition_attack_modifiers(state: &Value, attacker_id: &str, target_id: &
     let beyond_reach = options.distance_feet.is_some_and(|distance| distance > condition_reach);
     let ranged = options.profile_kind == Some("ranged");
     let mut result = AttackConditionModifiers::default();
+    if target_conditions.contains(crate::spells::protection::EVIL_AND_GOOD) && crate::spells::protection::protected_from(state, target_id, attacker_id) {
+        result.disadvantage.push("target:protection-from-evil-and-good".into());
+    }
+    // У атакующего помеха за невидимую цель и преимущество за то, что
+    // цель не видит его. Если обзор закрыт в обе стороны, они гасят друг друга.
+    if crate::spells::field::obscured_between(state, attacker_id, target_id) {
+        result.disadvantage.push("target:obscured".into());
+    }
+    if crate::spells::field::obscured_between(state, target_id, attacker_id) {
+        result.advantage.push("attacker:unseen".into());
+    }
     let devils_sight = sees_in_magical_darkness(find(state, attacker_id));
     let flag = |effect: Option<&Value>, key: &str| js::truthy(effect.and_then(|effect| effect.get(key)));
     for condition in &attacker_conditions {
@@ -354,10 +381,12 @@ pub fn condition_attack_modifiers(state: &Value, attacker_id: &str, target_id: &
         if condition == "magical-darkness" && devils_sight {
             continue;
         }
-        if flag(effect, "attackDisadvantage") && (condition != "frightened" || frightened_source_in_sight(state, attacker_id)) {
+        let staggered = matches!(condition.as_str(), "staggering-smite" | "eyebite-sickened" | crate::spells::heat_metal::PENALTY) && sk_core::game::uses_2014(state);
+        if staggered || flag(effect, "attackDisadvantage") && (condition != "frightened" || frightened_source_in_sight(state, attacker_id)) {
             result.disadvantage.push(format!("attacker:{condition}"));
         }
-        if flag(effect, "attackDisadvantageAgainstSource")
+        let against_caster = condition == "bestow-curse:attacks-against-caster" && sk_core::game::uses_2014(state);
+        if (against_caster || flag(effect, "attackDisadvantageAgainstSource"))
             && sk_core::game::conditions(state, attacker_id).iter().any(|entry| entry.get("id").and_then(Value::as_str) == Some(condition.as_str()) && js::s(entry.get("source_actor")) == target_id)
         {
             result.disadvantage.push(format!("attacker:{condition}"));
@@ -409,6 +438,35 @@ impl AuraOfLife {
 
 /// `activeAuraOfLifeSource(state, targetId)`.
 pub fn active_aura_of_life_source(state: &Value, target_id: &str) -> Option<AuraOfLife> {
+    active_aura_source(state, target_id, "aura-of-life")
+}
+
+pub(crate) fn within_aura_of_purity(state: &Value, target_id: &str) -> bool {
+    sk_core::game::uses_2014(state) && active_aura_source(state, target_id, "aura-of-purity-source").is_some()
+}
+
+pub(crate) fn within_circle_of_power(state: &Value, target_id: &str) -> bool {
+    sk_core::game::uses_2014(state) && active_aura_source(state, target_id, "circle-of-power").is_some()
+}
+
+/// Источник проверки задаёт сервер. Ловушка, дыхание, обычная атака и
+/// спасбросок концентрации сами по себе не считаются заклинаниями.
+fn spell_save_purpose(purpose: Option<&Value>) -> bool {
+    let Some(purpose) = purpose.and_then(Value::as_str) else { return false };
+    if purpose == "reaction:hellish-rebuke" {
+        return true;
+    }
+    let Some((kind, details)) = purpose.split_once(':') else { return false };
+    let Some((spell, _)) = details.split_once(':') else { return false };
+    matches!(kind,
+        "spell_save" | "npc_spell_save" | "spell_action_save" | "spell_on_hit_save" | "spell_secondary_save"
+        | "spell_repeat_save" | "spell_damage_repeat_save" | "spell_next_weapon_hit_save" | "spell_next_weapon_hit_burst_save"
+        | "spell_area_enter" | "spell_area_turn-start" | "spell_area_turn-end"
+    ) && !matches!(spell, "" | "null" | "undefined")
+        && sk_combat_content::combat_spells::canonical_combat_spell_for(Some(&json!(spell)), None).is_some()
+}
+
+fn active_aura_source(state: &Value, target_id: &str, name: &str) -> Option<AuraOfLife> {
     find(state, target_id)?;
     let target_is_enemy = sk_core::game::is_enemy_actor(state, target_id);
     for source in sk_core::game::list_actors(state) {
@@ -416,7 +474,7 @@ pub fn active_aura_of_life_source(state: &Value, target_id: &str) -> Option<Aura
         if sk_core::game::is_enemy_actor(state, &source_id) != target_is_enemy || !sk_core::game::is_living_actor(source) {
             continue;
         }
-        let Some(aura) = sk_core::game::conditions(state, &source_id).iter().find(|condition| sk_core::game::condition_id(condition) == "aura-of-life") else { continue };
+        let Some(aura) = sk_core::game::conditions(state, &source_id).iter().find(|condition| sk_core::game::condition_id(condition) == name) else { continue };
         let ids = condition_ids_for(state, &source_id);
         if ids.contains("unconscious") || ids.contains("incapacitated") || ids.contains("dead") {
             continue;
@@ -427,6 +485,13 @@ pub fn active_aura_of_life_source(state: &Value, target_id: &str) -> Option<Aura
         }
         let distance = if source_id == target_id { Some(0.0) } else { distance_between_actors(state, &source_id, target_id) };
         if distance.is_some_and(|distance| distance <= 30.0) {
+            if source_id != target_id && sk_core::game::uses_2014(state)
+                && !crate::geometry::forced::has_clear_actor_trajectory(
+                    state, &source_id, target_id, crate::tactical_geometry::actor_point(state, &source_id), crate::tactical_geometry::actor_point(state, target_id), true,
+                )
+            {
+                continue;
+            }
             return Some(AuraOfLife { source_id, effect_id: aura.get("effect_id").filter(|value| !value.is_null()).cloned().unwrap_or(Value::Null) });
         }
     }
@@ -677,8 +742,12 @@ pub fn lit_by_light_cantrip(state: &Value, actor_id: &str) -> bool {
 /// помеху Восприятию снимает «Свет».
 pub fn weather_check_swing_for(state: &Value, skill: Option<&Value>, actor_id: Option<&Value>) -> Option<Value> {
     let swing = sk_world_time::weather::weather_check_swing(state, skill, actor_id)?;
-    if swing.get("effect_id").and_then(Value::as_str) == Some(NIGHT_PERCEPTION_EFFECT_ID) && lit_by_light_cantrip(state, &js::s(actor_id)) {
-        return None;
+    if swing.get("effect_id").and_then(Value::as_str) == Some(NIGHT_PERCEPTION_EFFECT_ID) {
+        let id = js::s(actor_id);
+        let illuminated = if sk_core::game::uses_2014(state) { crate::spells::illumination::removes_night_penalty(state, &id) } else { lit_by_light_cantrip(state, &id) };
+        if illuminated {
+            return None;
+        }
     }
     Some(swing)
 }
@@ -707,7 +776,9 @@ pub fn roll_saving_throw_d20(state: &Value, dice: &mut dyn RulesDice, target_id:
     let authored = saving_throw_modifier_for_actor(actor, ability, opt(options, "modifier"), Some(state), true) + condition_save_bonus;
     let aura = saving_throw_modifier_with_aura(state, target_id, Some(&Value::from(authored)))?;
     let auto_failed = auto_failed_save_condition_for(state, target_id, ability);
-    let advantage_condition = save_advantage_condition_for(state, target_id, ability).or_else(|| save_advantage_against_condition_for(state, target_id, condition_context, opt(options, "purpose")));
+    let advantage_condition = save_advantage_condition_for(state, target_id, ability)
+        .or_else(|| save_advantage_against_condition_for(state, target_id, condition_context, opt(options, "purpose")))
+        .or_else(|| (within_circle_of_power(state, target_id) && spell_save_purpose(opt(options, "purpose"))).then(|| "circle-of-power".into()));
     let disadvantage_condition = save_disadvantage_condition_for(state, target_id, ability);
     let bloodied_frenzy = bloodied_frenzy_save_advantage(state, target_id);
     let antitoxin = active_antitoxin_save_advantage(state, target_id, condition_context);
@@ -765,7 +836,12 @@ pub fn roll_saving_throw_check(state: &Value, dice: &mut dyn RulesDice, target_i
     let antitoxin = active_antitoxin_save_advantage(state, target_id, condition_context);
     // Пустая строка (`''.includes`) у JS ложна: преимущества нет.
     let species = species_save_advantage_for(state, target_id, ability, condition_context, opt(options, "purpose")).filter(|value| !value.is_empty());
-    let advantage = js::is_true(opt(options, "advantage")) || bloodied_frenzy || antitoxin.is_some() || species.is_some();
+    let protection = if sk_core::game::uses_2014(state) {
+        save_advantage_against_condition_for(state, target_id, condition_context, opt(options, "purpose"))
+    } else {
+        None
+    };
+    let advantage = js::is_true(opt(options, "advantage")) || protection.is_some() || bloodied_frenzy || antitoxin.is_some() || species.is_some();
     dice_options.insert("advantage".into(), Value::Bool(advantage));
     dice_options.insert("modifier".into(), modifier_value(aura.modifier));
     dice_options.insert("actorId".into(), Value::String(target_id.into()));
@@ -773,6 +849,9 @@ pub fn roll_saving_throw_check(state: &Value, dice: &mut dyn RulesDice, target_i
     let mut result = crate::core::spread_value(Some(&roll));
     result.extend(aura_of_protection_payload(aura.aura.as_ref()));
     result.extend(item_saving_throw_payload(aura.item_saving_throw_bonus));
+    if let Some(condition) = protection {
+        result.insert("save_advantage_condition".into(), Value::String(condition));
+    }
     if bloodied_frenzy {
         result.insert("bloodied_frenzy".into(), Value::Bool(true));
     }
@@ -803,6 +882,15 @@ pub fn has_evasion(state: &Value, target_id: &str) -> bool {
     }
     let ids = condition_ids_for(state, target_id);
     !["incapacitated", "paralyzed", "stunned", "unconscious", "petrified"].iter().any(|condition| ids.contains(*condition))
+}
+
+/// Только для урона заклинания. Сначала учитываем «Круг силы», при
+/// провале по-прежнему применяем обычные правила, в том числе Увёртливость.
+pub(crate) fn spell_damage_after_save(state: &Value, target_id: &str, ability: Option<&Value>, saved: bool, half_on_save: bool, total: Option<&Value>) -> i64 {
+    if saved && half_on_save && within_circle_of_power(state, target_id) {
+        return 0;
+    }
+    saved_damage_amount(state, target_id, ability, saved, half_on_save, total)
 }
 
 /// `savedDamageAmount(state, targetId, { ability, saved, halfOnSave, total })`.

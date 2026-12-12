@@ -202,15 +202,6 @@ impl Resolve<'_> {
         self.roll_saving_throw(state, Some(&Value::String(target_id.into())), &options)
     }
 
-    /// `areaEntryConsequences(events.reduce(applyGameEvent, state), command, id,
-    /// from, to, { …, trigger: 'forced-entry' })`.
-    pub(super) fn forced_entry(&mut self, moved_id: &str, from: &Value, to: &Value) -> Flow {
-        let state = fold(&self.state, &self.events)?;
-        let consequences = self.area_entry_consequences(&state, moved_id, Some(from), Some(to), Some("forced-entry"))?;
-        self.events.extend(consequences);
-        Ok(())
-    }
-
     /// Принудительное перемещение заклинанием: `ActorMoved` и вход в области.
     /// `extra` — поля события после `forced_movement` (`pushed`/`pulled`,
     /// `spell_id`, …), `movement_remaining` считается по `speed_state`.
@@ -230,7 +221,9 @@ impl Resolve<'_> {
             extend(&mut payload, tail);
         }
         self.push_ruled(&[rule_ids::CONDITIONS], "ActorMoved", Value::Object(payload), json!([moved_id]));
-        self.forced_entry(moved_id, &point_value(from), &point_json(last))?;
+        let state = fold(&self.state, &self.events)?;
+        let consequences = self.forced_area_consequences(&state, moved_id, from, path)?;
+        self.events.extend(consequences);
         self.burning_forced_entry(moved_id, path)
     }
 }
@@ -389,7 +382,19 @@ fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
     } else {
         sk_combat_content::combat_spells::combat_spell_for(actor.as_ref(), r.command.get("spell_id"), Some(&ruleset_options))
     };
-    let spell = raw_spell.map(|spell| crate::spells::slots::with_spell_option_overrides(&spell, r.command.get("spell_option")));
+    let spell = raw_spell.map(|spell| {
+        let mut card = crate::spells::slots::with_spell_option_overrides(&spell, r.command.get("spell_option"));
+        // Используем только ячейку, подтверждённую при проверке команды.
+        if sk_core::game::uses_2014(&state) {
+            let slot = slot_level_of(&card, &r.command);
+            match card["id"].as_str() {
+                Some("bestow-curse") if slot >= 5 => card["concentration"] = Value::Bool(false),
+                Some("confusion") => card["radius"] = json!(10 + 5 * (slot - 4).clamp(0, 2)),
+                _ => {}
+            }
+        }
+        card
+    });
     let spell = Executable::admit(spell, "заклинания")?;
     let uses_2014 = sk_core::game::uses_2014(&state);
     let spell_id_value = spell.get("id").cloned();
@@ -416,7 +421,7 @@ fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
             r.append_world_time_consequences(&source, Some(&js::num(minutes)), Some(&json!("minute")), crate::resolve::world_time::TimeAdvanceOptions::default())?;
         }
     }
-    let command = r.command.clone();
+    let mut command = r.command.clone();
     let counterspell = if r.context.truthy("readiedRelease") || r.context.truthy("additionalBeam") { None } else { crate::reactions::counterspell_window_for(&state, &command, &spell) };
     if let Some(counterspell) = counterspell {
         r.events.push(counterspell);
@@ -471,7 +476,10 @@ fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
         let mut payload = Map::new();
         payload.insert("reason".into(), json!("replaced"));
         put(&mut payload, "effect_id", previous_effect);
-        r.push_ruled(&[rule_ids::CONCENTRATION], "ConcentrationEnded", Value::Object(payload), actor_targets.clone());
+        // Ритуал прерывает прежнюю концентрацию ещё до перевода часов.
+        if !(uses_2014 && ritual && previous_effect.is_some_and(|id| js::truthy(Some(id)))) {
+            r.push_ruled(&[rule_ids::CONCENTRATION], "ConcentrationEnded", Value::Object(payload), actor_targets.clone());
+        }
         let wanted = js::string(previous_effect);
         for summon in crate::normalize::summons::party_summons_for_expiry(&state) {
             let source = nn(summon.get("sourceEffectId")).or_else(|| nn(summon.get("source_effect_id")));
@@ -487,7 +495,9 @@ fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
         }
     }
     let zone_only_cast = js::is_false(at(field(&spell, "createsAreaEffect"), "resolveOnCast"));
-    let affected = if zone_only_cast { Vec::new() } else { crate::areas::shape::spell_targets_at(&state, &command, &spell) };
+    let mut affected = if zone_only_cast { Vec::new() } else { crate::areas::shape::spell_targets_at(&state, &command, &spell) };
+    let intercepted = crate::spells::globe::filter_direct_targets(&state, &actor_id, &spell, &mut command, &mut affected);
+    let no_effect = intercepted && affected.is_empty();
     let affected_ids: Vec<String> = affected.iter().map(actor_id_of).collect();
     let npc_affected = if zone_only_cast { Vec::new() } else { crate::areas::shape::npc_spell_targets_at(&state, &command, &spell) };
     // Вредное заклинание, задевающее мирное сюжетное лицо (Р11): герою —
@@ -584,7 +594,12 @@ fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
     put(&mut payload, "level", field(&spell, "level"));
     put(&mut payload, "slot_level", nn(command.get("slot_level")).or_else(|| field(&spell, "level")));
     put(&mut payload, "range_feet", effective_range.as_ref());
-    payload.insert("concentration".into(), Value::Bool(js::truthy(field(&spell, "concentration"))));
+    payload.insert("concentration".into(), Value::Bool(!no_effect && js::truthy(field(&spell, "concentration"))));
+    if intercepted {
+        payload.insert("barrier_version".into(), json!(1));
+        let reason = if no_effect { "no_effect_reason" } else { "partial_effect_reason" };
+        payload.insert(reason.into(), json!("magical-barrier"));
+    }
     put(&mut payload, "source_url", field(&spell, "sourceUrl"));
     payload.insert("spell_option".into(), nn(command.get("spell_option")).cloned().unwrap_or(Value::Null));
     if js::s(field(&spell, "id")) == "magic-missile" {
@@ -621,7 +636,7 @@ fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
             payload.insert("area_origin".into(), origin.clone());
         }
         if nn(field(&spell, "radius")).is_some() {
-            payload.insert("radius_feet".into(), Value::from(js::safe_int(field(&spell, "radius"), 0).max(0)));
+            payload.insert("radius_feet".into(), Value::from(crate::spells::field::radius_feet(&spell, &command, 0)));
         }
         if nn(field(&spell, "areaSideFeet")).is_some() {
             payload.insert("area_side_feet".into(), Value::from(js::safe_int(field(&spell, "areaSideFeet"), 0).max(0)));
@@ -632,9 +647,14 @@ fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
         }
     }
     let cast_targets = Value::Array(all_affected_ids);
-    let explicit_targets = cast_targets.as_array().is_some_and(|ids| !ids.is_empty()).then_some(&cast_targets);
+    // Если сфера отсекла все цели области, пустой список значим:
+    // event_from без него подставляет исходные target_ids команды.
+    let protected_area = matches!(target_kind, Some("point" | "self"))
+        && !crate::spells::globe::barriers(&crate::tactical_geometry::Scene::new(&state), &actor_id, &spell).is_empty();
+    let explicit_targets = (intercepted || protected_area || cast_targets.as_array().is_some_and(|ids| !ids.is_empty())).then_some(&cast_targets);
     let mut cast_event = event_from(&command, "SpellCast", Some(Value::Object(payload)), explicit_targets);
     cast_event["event_id"] = Value::String(spell_cast_event_id.clone());
+    super::utility::divination(r, &spell, &actor_id, &mut cast_event)?;
     r.events.push(cast_event);
     if is_shillelagh {
         let removal = crate::combat::weapons::shillelagh_removal_events(&state, &command, crate::combat::weapons::ShillelaghRemoval { item_key: None, exclude_item_key: None, reason: Some("recast") });
@@ -645,7 +665,7 @@ fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
             r.push_ruled(&[rule_ids::CONDITIONS], "ConditionRemoved", json!({ "condition": condition }), actor_targets.clone());
         }
     }
-    if js::truthy(field(&spell, "concentration")) {
+    if !no_effect && js::truthy(field(&spell, "concentration")) {
         r.push_ruled(&[rule_ids::CONCENTRATION], "ConcentrationStarted", json!({ "effect_id": effect_id }), actor_targets.clone());
     }
     if js::truthy(field(&spell, "nextWeaponHit")) {
@@ -664,6 +684,9 @@ fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
         put(&mut payload, "spell_id", spell_id_value.as_ref());
         payload.insert("save_dc".into(), Value::from(spell_save_dc));
         payload.insert("slot_level".into(), Value::from(slot_level_of(&spell, &command)));
+        if uses_2014 && matches!(spell_id.as_str(), "staggering-smite" | "banishing-smite") {
+            payload.extend(crate::conditions::spell_timed_condition_payload(&state, &command, &spell, metamagic.contains("metamagic-extended")));
+        }
         r.push_ruled(&[rule_ids::CONDITIONS], "ConditionAdded", Value::Object(payload), actor_targets.clone());
     }
     if js::truthy(field(&spell, "grantsDashOnCast")) {
@@ -705,6 +728,9 @@ fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
         effective_range,
         spell_cast_event_id,
     };
+    if no_effect {
+        return super::summon::additional_beams(r, &cast);
+    }
     let center = spell_area_center.filter(|value| js::truthy(Some(value)));
     if js::truthy(cae) {
         if let Some(center) = center.as_ref() {
@@ -714,7 +740,13 @@ fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
     if js::string(Some(&cast.damage_type)) == "fire" {
         burn_flammable_areas(r, &state, &cast, if js::truthy(cae) { center.as_ref() } else { None })?;
     }
+    if uses_2014 && spell_id == "light" {
+        super::utility::dismiss_previous_light(r, &cast);
+    }
     dispatch_kind(r, &mut cast)?;
+    if uses_2014 && matches!(spell_id.as_str(), "light" | "daylight" | "dancing-lights" | "darkness") {
+        super::utility::resolve_lighting(r, &cast)?;
+    }
     super::summon::additional_beams(r, &cast)?;
     // Этап Г2: площадное заклинание со стихийным уроном оставляет след на карте.
     crate::terrain_marks::push_cast_mark(&mut r.events, &r.context, &state, &cast.command, &cast.spell, &js::string(Some(&cast.damage_type)), &cast.spell_cast_event_id);
@@ -723,9 +755,15 @@ fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
 
 /// Ветка по виду заклинания (17242–18778).
 fn dispatch_kind(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
+    if sk_core::game::uses_2014(&r.state) && super::continued::begin(r, cast)? {
+        return Ok(());
+    }
     let spell = cast.spell.clone();
     let kind = template(field(&spell, "kind"));
     let id = field(&spell, "id").and_then(Value::as_str).unwrap_or("");
+    if id == crate::spells::heat_metal::SPELL && sk_core::game::uses_2014(&r.state) {
+        return super::heat_metal::cast_spell(r, cast);
+    }
     if is_true(field(&spell, "automaticHit")) && js::truthy(field(&spell, "projectileCount")) {
         return super::attack::magic_missile(r, cast);
     }
@@ -765,6 +803,9 @@ fn dispatch_kind(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
     if kind == "summon" {
         return super::summon::summon(r, cast);
     }
+    if sk_core::game::uses_2014(&r.state) {
+        return Err(rule("Для этого вида заклинания нет серверного обработчика", "MECHANICS_NOT_VERIFIED"));
+    }
     Ok(())
 }
 
@@ -784,7 +825,7 @@ fn readied_spell_window(r: &mut Resolve<'_>, state: &Value, combat: &Value, comm
                 && ready_id != actor_id
                 && sk_core::game::is_enemy_actor(state, ready_id) != caster_is_enemy
                 && living(sk_core::game::find_actor(state, ready_id))
-                && !js::is_false(at(at(combat.get("action_economy"), ready_id), "reaction"))
+                && crate::reactions::reaction_available(state, ready_id)
                 && {
                     let ids = condition_ids_for(state, ready_id);
                     !blocking.iter().any(|condition| ids.contains(*condition))
@@ -867,12 +908,18 @@ fn spell_area_created(r: &mut Resolve<'_>, state: &Value, cast: &Cast, center: &
     put(&mut effect, "spell_id", field(spell, "id"));
     effect.insert("source_actor".into(), command.get("actor_id").cloned().unwrap_or(Value::Null));
     if uses_2014 {
+        let scene = crate::tactical_geometry::Scene::new(state);
+        let excluded: Vec<_> = crate::spells::globe::barriers(&scene, &cast.actor_id, spell)
+            .into_iter().filter_map(|globe| globe.get("effect_id").cloned()).collect();
+        if !excluded.is_empty() {
+            effect.insert("excluded_globe_ids".into(), Value::Array(excluded));
+        }
         effect.insert("spell_level_version".into(), json!(1));
         effect.insert("slot_level".into(), Value::from(slot_level_of(spell, command)));
     }
     effect.insert("center".into(), json!({ "x": js::num(js::number(center.get("x"))), "y": js::num(js::number(center.get("y"))) }));
     extend(&mut effect, crate::areas::shape::circular_area_metadata(spell, Some(center)));
-    effect.insert("radius_feet".into(), Value::from(js::safe_int(field(spell, "radius"), 5).max(0)));
+    effect.insert("radius_feet".into(), Value::from(crate::spells::field::radius_feet(spell, command, 5)));
     effect.insert("area_shape".into(), nn(field(spell, "areaShape")).cloned().unwrap_or_else(|| json!("sphere")));
     if nn(field(spell, "areaSideFeet")).is_some() {
         effect.insert("area_side_feet".into(), Value::from(js::safe_int(field(spell, "areaSideFeet"), 0).max(0)));
@@ -885,6 +932,19 @@ fn spell_area_created(r: &mut Resolve<'_>, state: &Value, cast: &Cast, center: &
     effect.insert("trigger_on_enter".into(), Value::Bool(is_true(cae_field("triggerOnEnter"))));
     effect.insert("trigger_on_turn_start".into(), Value::Bool(is_true(cae_field("triggerOnTurnStart"))));
     effect.insert("trigger_on_turn_end".into(), Value::Bool(is_true(cae_field("triggerOnTurnEnd"))));
+    if uses_2014 {
+        if let Some(kind @ ("heavy" | "magical-darkness")) = cae_field("obscurement").and_then(Value::as_str) {
+            effect.insert("obscurement".into(), Value::from(kind));
+        }
+        for (key, stored) in [
+            ("damagePerStep", "damage_per_step"), ("entryDuringOwnTurn", "entry_during_own_turn"), ("releaseOnExit", "release_on_exit"),
+            ("dispersesFog", "disperses_fog"), ("dispersedByWind", "dispersed_by_wind"),
+        ] {
+            if is_true(cae_field(key)) {
+                effect.insert(stored.into(), Value::Bool(true));
+            }
+        }
+    }
     effect.insert("save_ability".into(), nn(save_ability).cloned().unwrap_or(Value::Null));
     effect.insert("save_dc".into(), Value::from(cast.spell_save_dc));
     effect.insert("condition".into(), nn(cae_field("condition")).cloned().unwrap_or(Value::Null));
@@ -928,12 +988,27 @@ fn spell_area_created(r: &mut Resolve<'_>, state: &Value, cast: &Cast, center: &
     if is_true(cae_field("openFlame")) {
         effect.insert("open_flame".into(), Value::Bool(true));
     }
-    if field(spell, "areaShape").and_then(Value::as_str) == Some("line") {
+    if let Some(wall) = crate::spells::barriers::layout(state, command, spell)? {
+        effect.insert("cells".into(), crate::areas::shape::cells_json(&wall.cells));
+        effect.insert("barrier".into(), wall.barrier);
+    } else if field(spell, "areaShape").and_then(Value::as_str) == Some("line") {
         let cells = crate::areas::shape::wall_cells(state, command, spell);
         effect.insert("cells".into(), crate::areas::shape::cells_json(&cells));
     }
+    if uses_2014 && is_true(cae_field("requiresPlants")) {
+        let cells = crate::spells::field::plant_cells(state, command, spell);
+        effect.insert("cells".into(), crate::areas::shape::cells_json(&cells));
+    }
+    if uses_2014 && is_true(cae_field("undispellable")) {
+        effect.insert("undispellable".into(), json!(true));
+    }
     if is_true(cae_field("oncePerTurn")) {
         effect.insert("once_per_turn".into(), Value::Bool(true));
+    }
+    if uses_2014 && field(spell, "id").and_then(Value::as_str) == Some("cordon-of-arrows") {
+        let inventory = crate::spells::components::spell_inventory_for(state, cast.actor.as_ref());
+        effect.insert("cordon_version".into(), json!(1));
+        effect.insert("arrows_remaining".into(), json!(crate::spells::ammunition::cordon_stock(&inventory, command)));
     }
     if is_true(cae_field("skipAlreadyAffected")) {
         effect.insert("skip_already_affected".into(), Value::Bool(true));
@@ -966,7 +1041,23 @@ fn spell_area_created(r: &mut Resolve<'_>, state: &Value, cast: &Cast, center: &
         js::safe_int(sk_core::game::combat(state).get("round"), 1) + js::safe_int(field(spell, "durationRounds"), 1).max(1)
     };
     effect.insert("expires_round".into(), Value::from(expires));
-    r.push_ruled(&[rule_ids::CONDITIONS], "SpellAreaCreated", json!({ "effect": Value::Object(effect) }), json!([]));
+    if uses_2014 && (cae_field("durationSeconds").is_some() || is_true(cae_field("anchoredToScene"))) {
+        // Ритуал и долгое сотворение сдвигают часы до появления области.
+        let started_at = if r.events.iter().any(|event| event["event_type"] == "TimeAdvanced") {
+            crate::world_clock::world_time_seconds(&r.project_events()?)
+        } else {
+            crate::world_clock::world_time_seconds(state)
+        };
+        crate::areas::lifecycle::stamp(&mut effect, &cae, started_at, cast.metamagic.contains("metamagic-extended"));
+    }
+    let effect = Value::Object(effect);
+    let wind = if (is_true(cae_field("dispersesFog")) || is_true(cae_field("dispersedByWind"))) && uses_2014 {
+        crate::spells::field::wind_removals(&r.project_events()?, command, &effect)
+    } else {
+        Vec::new()
+    };
+    r.push_ruled(&[rule_ids::CONDITIONS], "SpellAreaCreated", json!({ "effect": effect }), json!([]));
+    r.events.extend(wind);
     if is_true(cae_field("dousesFlames")) {
         let incoming = area_probe(spell, center, 0);
         for burning in items(sk_core::game::mechanics(state).get("active_effects")) {

@@ -24,6 +24,8 @@ pub struct Context {
     pub divine_smite: Option<Value>,
     /// `context[OFFHAND_ATTACK_CONTEXT] === true`: удар второй рукой.
     pub offhand_attack: bool,
+    /// Дополнительный луч уже оплаченного залпа существа. Из JSON не читается.
+    pub monster_volley_continuation: bool,
     /// `context[LOADING_ACTION_TYPE_CONTEXT]`: каким ресурсом оплачен выстрел
     /// оружием с перезарядкой (`action`, `bonus_action`, `reaction`).
     pub loading_action_type: Option<Value>,

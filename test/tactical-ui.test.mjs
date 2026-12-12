@@ -300,6 +300,41 @@ test('труднопроходимая область удваивает тол�
   )
 })
 
+test('пересечение зарослей и грязи берёт максимальную цену шага с пределом 4', () => {
+  const current = state()
+  const cells = [{ x: 1, y: 0 }]
+  current.mechanics = {
+    active_effects: [
+      { id: 'mud', cells, difficult_terrain: true },
+      { id: 'growth', cells, difficult_terrain: true, movement_cost_multiplier: 4 },
+    ],
+  }
+  const route = () => tacticalUi.buildMovementPaths(current, current.players[0], 5).get('2,0')
+  assert.equal(route().costFeet, 30)
+  assert.equal(route().difficultTerrainFeet, 15)
+  current.mechanics.active_effects[1].movement_cost_multiplier = 9999
+  assert.equal(route().costFeet, 30)
+  current.mechanics.conditions = { hero: [{ id: 'prone' }] }
+  assert.equal(route().costFeet, 45)
+  current.mechanics.conditions.hero.push({ id: 'freedom-of-movement' })
+  assert.equal(route().costFeet, 30)
+})
+
+test('Хождение по воде ведёт на берег, не предлагает остановку на воде или путь через туман', () => {
+  const current = state()
+  current.players = [current.players[0]]
+  current.enemies = []
+  current.ruleset_id = 'dnd_5e_2014'
+  current.scene.cells.forEach(cell => { cell.type = cell.x === 1 ? 'water' : 'floor' })
+  const route = () => tacticalUi.buildMovementPaths(current, current.players[0])
+  assert.equal(route().has('2,1'), false)
+  current.mechanics = { conditions: { hero: [{ id: 'water-walk' }] } }
+  assert.equal(route().has('1,1'), false)
+  assert.equal(route().get('2,1')?.costFeet, 10)
+  current.scene.cells.forEach(cell => { if (cell.type === 'water') cell.revealed = false })
+  assert.equal(route().has('2,1'), false)
+})
+
 test('клеточный moveCost карты также считается труднопроходимым без двойной доплаты', () => {
   const current = state()
   current.mechanics = {
@@ -491,6 +526,22 @@ test('новые spell conditions получают русскую подпись
   assert.equal(tacticalUi.conditionPresentation({ id: 'enervated' }).status, 'partial')
   assert.equal(tacticalUi.conditionPresentation({ id: 'shillelagh' }).label, 'Дубинка')
   assert.equal(tacticalUi.conditionPresentation({ id: 'shillelagh' }).status, 'partial')
+  for (const id of ['stoneskin', 'circle-of-power', 'aura-of-vitality', 'aura-of-purity-source', 'protection-from-evil-and-good', 'hit-point-maximum-reduced', 'protected-from-poison', 'aid-hit-point-maximum:10']) {
+    const condition = tacticalUi.conditionPresentation(id)
+    assert.equal(condition.status, 'partial', id)
+    assert.match(condition.label, /[А-Яа-яЁё]/u)
+    assert.doesNotMatch(condition.explanation, /только маркер/u)
+  }
+  for (const [id, label] of [
+    ['compelled', 'Принуждение'], ['compulsion-direction', 'Направление задано Принуждением'],
+    ['confused', 'Смятение'], ['confusion-turn', 'Ход определён Смятением'], ['staggering-smite', 'Оглушающая кара'],
+    ['eyebite-sickened', 'Слабость от Разящего ока'], ['bestow-curse:dex', 'Проклятие Ловкости'],
+    ['bestow-curse:waste-action', 'Проклятие потери действия'], ['magical-sleep', 'Магический сон'],
+  ]) {
+    const condition = tacticalUi.conditionPresentation({ id })
+    assert.equal(condition.label, label)
+    assert.equal(condition.status, 'partial')
+  }
 })
 
 test('смазанный клинок читается в обеих формах: и чужой без ключа, и свой с ключом', () => {

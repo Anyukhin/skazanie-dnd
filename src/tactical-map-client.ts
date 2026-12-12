@@ -181,6 +181,30 @@ export function edgeKey(x: number, y: number, dir: TacticalEdgeDirection) {
   return `${x},${y},${dir}`
 }
 
+/** Временные грани только на копии карты для расчёта. Невидимую стену
+ * силы можно видеть насквозь, но через неё нельзя пройти или выстрелить. */
+export function spellBarrierMap(
+  map: TacticalMap | null,
+  effects: NonNullable<import('./types').GameState['mechanics']>['active_effects'],
+  sightOnly = false,
+) {
+  if (!map || !effects?.length) return map
+  let edges: TacticalMap['edges'] | null = null
+  for (const { cells, barrier } of effects) {
+    if (barrier?.version !== 1 || !cells?.length || (sightOnly && barrier.kind === 'force')) continue
+    const dx = barrier.side === 'west' ? -1 : barrier.side === 'east' ? 1 : 0
+    const dy = barrier.side === 'north' ? -1 : barrier.side === 'south' ? 1 : 0
+    for (const { x, y } of cells) {
+      if (!revealedAt(map, x, y) || !revealedAt(map, x + dx, y + dy)) continue
+      const edge = canonicalEdge(x, y, x + dx, y + dy)
+      if (!edge) continue
+      edges ??= { ...map.edges }
+      edges[edgeKey(edge.x, edge.y, edge.dir)] = { ...edge, kind: 'wall', blocksMove: true, blocksSight: true, cover: 'none', doorId: null }
+    }
+  }
+  return edges ? { ...map, edges } : map
+}
+
 export function edgeBetween(map: TacticalMap, ax: number, ay: number, bx: number, by: number): TacticalEdge | null {
   const canonical = canonicalEdge(ax, ay, bx, by)
   if (!canonical) return null

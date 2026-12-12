@@ -33,7 +33,7 @@ mod scene;
 pub use scene::assert_scene_change_available;
 mod social_check;
 mod society;
-mod spell;
+pub(crate) mod spell;
 mod trade;
 mod vitals;
 

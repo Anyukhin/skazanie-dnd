@@ -122,6 +122,9 @@ pub fn end_turn(r: &mut Resolve<'_>) -> Flow {
     if !js::truthy(combat.get("active")) || initiative.is_empty() {
         return Err(rule("Бой не начат", "COMBAT_NOT_ACTIVE"));
     }
+    if sk_core::game::uses_2014(&state) && super::spell::control::finish_compelled_move(r)? {
+        return Ok(());
+    }
     let actor_id = js::s(command.get("actor_id"));
     let actor_value = command.get("actor_id").cloned().unwrap_or(Value::Null);
     let actor_targets = json!([actor_value]);
@@ -150,6 +153,12 @@ pub fn end_turn(r: &mut Resolve<'_>) -> Flow {
     let mut repeat_state = state.clone();
     let repeating: Vec<Value> = conditions_list(&state, &actor_id)?.into_iter().filter(|condition| condition.get("repeat_save_timing").and_then(Value::as_str) == Some("turn-end")).collect();
     for condition in repeating {
+        // По «Принуждению» спасаются только после выполненного перемещения.
+        if uses_2014 && condition["spell_id"] == "compulsion" && !sk_core::game::conditions(&repeat_state, &actor_id).iter().any(|entry| {
+            entry["id"] == "compulsion-direction" && entry["spell_option"] == "moved" && entry["effect_id"] == condition["effect_id"]
+        }) {
+            continue;
+        }
         // «Ужас» позволяет повторить спасбросок только вне линии обзора источника.
         if uses_2014 && condition.get("spell_id").and_then(Value::as_str) == Some("fear") && fear_source_in_sight(&repeat_state, &actor_id, &js::s(condition.get("source_actor"))) {
             continue;
@@ -169,7 +178,7 @@ pub fn end_turn(r: &mut Resolve<'_>) -> Flow {
             &ability,
             modifier,
             format!("spell_repeat_save:{}:{ability}", js::string(spell_id.as_ref())),
-            Some(silvery.is_some()),
+            Some(silvery.is_some() || crate::spells::protection::repeat_advantage(&repeat_state, &actor_id, &condition)),
             Some(auto_failed.is_none()),
             Some(condition.get("id").and_then(Value::as_str) == Some("poisoned")),
             false,
@@ -423,7 +432,11 @@ pub fn end_turn(r: &mut Resolve<'_>) -> Flow {
     let mut start_state = r.project_events()?;
     let aura = active_aura_of_life_source(&start_state, &next_key);
     let aura_target = sk_core::game::find_actor(&start_state, &next_key).cloned();
-    if let Some(aura) = aura.filter(|_| hp(aura_target.as_ref()) == 0 && !is_dead_hero(&start_state, &next_key)) {
+    if let Some(aura) = aura.filter(|_| {
+        hp(aura_target.as_ref()) == 0
+            && !is_dead_hero(&start_state, &next_key)
+            && !(uses_2014 && sk_core::game::has_condition(&start_state, &next_key, "healing-blocked"))
+    }) {
         let payload = json!({
             "spell_id": "aura-of-life", "requested_amount": 1, "applied_amount": 1, "hp_before": 0,
             "hp_after": crate::core::actor_max_hp(aura_target.as_ref()).min(1), "trigger": "turn-start", "aura_of_life_source": aura.source_id,
@@ -485,6 +498,9 @@ pub fn end_turn(r: &mut Resolve<'_>) -> Flow {
             r.events.push(event_from(&command_with_rules(&source_command, &[rule_ids::CONDITIONS]), "ConditionAdded", Some(payload), Some(&next_targets)));
         }
         start_state = r.project_events()?;
+    }
+    if uses_2014 {
+        super::spell::control::start_turn(r, &mut start_state, &next_key)?;
     }
     let starting_actor = sk_core::game::find_actor(&start_state, &next_key).cloned();
     let recurring: Vec<Value> = conditions_list(&start_state, &next_key)?
@@ -601,6 +617,9 @@ pub fn end_turn(r: &mut Resolve<'_>) -> Flow {
     r.events.extend(recharge.events);
     r.rolls.extend(recharge.rolls);
     r.events.extend(crate::combat::monsters::legendary_actions_reset_at_turn_start(&start_state, &command, Some(&next_id)));
+    if uses_2014 && sk_core::game::has_condition(&start_state, &next_key, "confused") {
+        super::spell::confusion::resolve_turn(r, &next_key)?;
+    }
     Ok(())
 }
 

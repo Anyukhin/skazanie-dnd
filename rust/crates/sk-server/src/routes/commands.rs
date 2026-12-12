@@ -889,7 +889,12 @@ async fn respond(
             "turnConsumed": false,
         }));
     }
-    let first_entries: Vec<Value> = note_entry.into_iter().chain(dialogue_entries).chain(turn_entry.clone()).collect();
+    let divination = sk_agents::spell_out_of_combat::private_divination(&mechanics, actor).map(|(title, text)| json!({
+        "id": combat_message_id(&format!("{idempotency_key}:divination")),
+        "text": text, "speaker": "system", "author": title, "turnConsumed": false,
+        "knowledge_gate": { "visibility": "specific_player", "player_ids": [actor], "fact_ids": [], "source_event_ids": [] }
+    }));
+    let first_entries: Vec<Value> = note_entry.into_iter().chain(dialogue_entries).chain(turn_entry.clone()).chain(divination).collect();
     // Строка хода ложится в летопись сразу после commit, до ожидания
     // рассказчика (5863–5867).
     let projected = match &committed_state {

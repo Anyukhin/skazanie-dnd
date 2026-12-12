@@ -24,14 +24,18 @@ fn condition_uses_effect_identity(condition: &str, payload: &Value) -> bool {
     if !present(payload.get("effect_id")) {
         return false;
     }
-    condition == "longstrider"
+    (condition == crate::spells::restoration::MAXIMUM_REDUCTION && payload.get("reduction_version").and_then(Value::as_i64) == Some(1))
+        || (condition == crate::spells::protection::EVIL_AND_GOOD && payload.get("ward_version").and_then(Value::as_i64) == Some(1))
+        || condition == "longstrider"
+        || (condition == "witch-bolt-link" && payload["continuation_version"] == 1)
+        || (condition == crate::spells::heat_metal::SPELL && payload["continuation_version"] == 1)
         || condition.starts_with("protected-from-energy:")
         || SOURCE_SCOPED_BOOLEAN_CONDITIONS.contains(&condition)
         || present(payload.get("repeat_save_timing"))
         || is_true(payload.get("repeat_save_on_damage"))
         || present(payload.get("escape_check_ability"))
         || present(payload.get("start_turn_save"))
-        || (s(payload.get("spell_id")) == "vitriolic-sphere" && s(payload.get("recurring_damage_timing")) == "turn-end")
+        || (matches!(payload["spell_id"].as_str(), Some("vitriolic-sphere" | "melf-s-acid-arrow")) && s(payload.get("recurring_damage_timing")) == "turn-end")
 }
 
 fn or_null(value: Option<&Value>) -> Value {
@@ -67,6 +71,10 @@ pub fn condition_added(state: &mut Value, event: &Event) {
     };
     put("id", Value::String(condition.clone()));
     put("duration", duration.clone());
+    if condition == crate::spells::restoration::MAXIMUM_REDUCTION && payload.get("reduction_version").and_then(Value::as_i64) == Some(1) {
+        put("reduction_version", Value::from(1));
+        put("reduction_amount", Value::from(safe_int(payload.get("reduction_amount"), 0).max(0)));
+    }
     put("source_actor", source_actor.clone());
     if present(payload.get("source_item_id")) {
         put("source_item_id", Value::String(s(payload.get("source_item_id"))));
@@ -137,6 +145,9 @@ pub fn condition_added(state: &mut Value, event: &Event) {
     put("slot_level", or_null(payload.get("slot_level")));
     if payload.as_object().is_some_and(|map| map.contains_key("continuation_version")) {
         put("continuation_version", Value::from(safe_int(payload.get("continuation_version"), 0).max(0)));
+        if payload["continuation_version"] == 2 && payload["spell_id"] == "grasping-vine" {
+            put("continuation_origin", payload["continuation_origin"].clone());
+        }
         if present(payload.get("continuation_damage")) {
             put("continuation_damage", Value::String(s(payload.get("continuation_damage"))));
         }
@@ -175,6 +186,9 @@ pub fn condition_added(state: &mut Value, event: &Event) {
 
     let source_text = s(Some(&source_actor));
     let list = conditions_mut(state, &target);
+    if condition == crate::spells::revival::REPOSE {
+        crate::spells::revival::preserve(list, &payload);
+    }
     let existing = list.iter().position(|item| {
         s(item.get("id")) == condition
             && match (&incoming_effect, effect_scoped) {
@@ -213,6 +227,10 @@ pub fn condition_removed(state: &mut Value, event: &Event) {
     let target = target_of(event);
     let condition = s(event.payload.get("condition"));
     let effect = present(event.payload.get("effect_id")).then(|| s(event.payload.get("effect_id")));
+    if condition == crate::spells::revival::REPOSE {
+        let now = crate::world_clock::world_time_seconds(state);
+        crate::spells::revival::interrupt(conditions_mut(state, &target), effect.as_deref(), now);
+    }
     conditions_mut(state, &target).retain(|item| s(item.get("id")) != condition || effect.as_ref().is_some_and(|effect| s(item.get("effect_id")) != *effect));
 }
 

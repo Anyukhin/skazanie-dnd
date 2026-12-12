@@ -620,6 +620,19 @@ fn cast_spell(mut command: Map<String, Value>, input: &Value) -> GuardResult<Val
     } else if js::present(missile_targets) {
         return Err(policy_error("Нужен список целей дротиков", "INVALID_MISSILE_TARGETS"));
     }
+    let beams = nn(get(source, "beam_target_ids"), get(source, "beamTargetIds"));
+    if js::present(beams) {
+        let valid = matches!(spell_id.as_str(), "eldritch-blast" | "scorching-ray")
+            && beams.and_then(Value::as_array).is_some_and(|ids| {
+                !ids.is_empty() && ids.len() <= 10
+                    && ids.iter().all(|id| id.as_str().is_some_and(|id| !text::trim(id).is_empty() && len16(id) <= 120))
+            });
+        if !valid {
+            return Err(policy_error("Нужен список целей лучей подходящего заклинания", "INVALID_BEAM_TARGETS"));
+        }
+        // Список целей команды уникален, а порядок и повторы лучей значимы.
+        put_raw(&mut command, "beam_target_ids", beams);
+    }
     let casting_resource = get(source, "casting_resource");
     if js::present(casting_resource) && !casting_resource.and_then(Value::as_str).is_some_and(is_casting_resource) {
         return Err(policy_error("Неверный источник применения заклинания", "INVALID_CASTING_RESOURCE"));

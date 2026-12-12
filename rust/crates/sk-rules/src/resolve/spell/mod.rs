@@ -5,7 +5,11 @@
 
 pub mod attack;
 pub mod common;
+pub(crate) mod continued;
+pub(crate) mod confusion;
+pub(crate) mod control;
 pub mod heal_buff;
+pub(crate) mod heat_metal;
 pub mod save;
 pub mod summon;
 pub mod utility;

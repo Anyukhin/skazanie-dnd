@@ -1,9 +1,9 @@
 import type { BoardEffectRenderer } from './board-render'
 import type { BoardPoint } from './combat-animation'
-import { circularAreaLineOfEffect } from '../server/circular-area-geometry.mjs'
-import type { ActorFootprint, AreaGeometryVersion, TacticalMap } from './types'
-import { cellAt, revealedAt, sightEdgeBlocked } from './tactical-map-client'
-import { actorFootprintCells, actorPresentationSize } from './tactical-ui'
+import { circularAreaLineOfEffect, circularSpreadCells } from '../server/circular-area-geometry.mjs'
+import type { ActorFootprint, AreaGeometryVersion, CombatSpell, GameState, TacticalMap } from './types'
+import { cellAt, revealedAt, sightEdgeBlocked, spellBarrierMap } from './tactical-map-client'
+import { actorFootprintCells, actorPresentationSize, pointInAreaEffect } from './tactical-ui'
 
 const key = (point: BoardPoint) => `${point.x},${point.y}`
 
@@ -91,6 +91,37 @@ function clearStraightLoE(map: TacticalMap, origin: BoardPoint, target: BoardPoi
   return true
 }
 
+/** На карте показывается радиус выбранной ячейки из профиля сервера. */
+export function spellRadiusAtLevel(spell: Pick<CombatSpell, 'level' | 'radius' | 'upcastRadiusPerLevel'>, castLevel: number) {
+  const radius = Math.max(0, Number(spell.radius) || 0)
+  const extra = Number.isSafeInteger(castLevel) ? Math.max(0, Math.min(9, castLevel) - Math.max(1, spell.level)) : 0
+  const growth = Number(spell.upcastRadiusPerLevel)
+  return radius + extra * (Number.isSafeInteger(growth) ? Math.min(20, Math.max(0, growth)) : 0)
+}
+
+/** Видимость точки с учётом завес. Не подменяет линию действия для
+ * заклинаний, которые можно навести без зрения. Читаем только проекцию. */
+export function spellPointSight(state: GameState, baseMap: TacticalMap | null, viewer: SpellTargetingActor | null) {
+  const map = spellBarrierMap(baseMap, state.mechanics?.active_effects, true)
+  const hero = state.players.find((player) => player.id === viewer?.id)
+  const devilsSight = hero?.characterClass === 'warlock' && hero.selectedFeatureIds?.includes('devils-sight')
+  const blind = (state.mechanics?.conditions?.[viewer?.id ?? ''] ?? []).some(({ id }) =>
+    id === 'blinded' || id === 'cannot-see' || (id === 'magical-darkness' && !devilsSight))
+  const veils = (state.mechanics?.active_effects ?? []).filter((effect) => effect.obscurement)
+  const origins = viewer ? actorFootprintCells(viewer) : []
+  return (point: BoardPoint) => {
+    if (!viewer || blind || (map && !revealedAt(map, point.x, point.y))) return false
+    return origins.some((origin) => {
+      if (map && (!revealedAt(map, origin.x, origin.y) || !clearStraightLoE(map, origin, point))) return false
+      if (!veils.length) return true
+      const pierceDarkness = devilsSight && Math.max(Math.abs(origin.x - point.x), Math.abs(origin.y - point.y)) * 5 <= 120
+      const ray = [origin, ...lineCells(origin, point)]
+      return !veils.some((effect) => !(pierceDarkness && effect.obscurement === 'magical-darkness')
+        && ray.some((cell) => pointInAreaEffect(effect, cell)))
+    })
+  }
+}
+
 function canFloodTo(map: TacticalMap, origin: BoardPoint, target: BoardPoint, radiusFeet: number) {
   const radius = Math.max(0, Math.floor(Number(radiusFeet) / 5))
   if (!openCell(map, origin) || !openCell(map, target)) return false
@@ -127,13 +158,18 @@ export function maskSpellAreaCells(
     && Number.isSafeInteger(options.gridOrigin.y)
     ? options.gridOrigin
     : null
+  const spreadCells = circleGridLoE && spreads ? circularSpreadCells(circleGridLoE, {
+    radiusFeet: Number(options.radiusFeet) || 0,
+    isOpenCell: (point) => openCell(map, point),
+    isBlockedEdge: (from, to) => sightEdgeBlocked(map, from, to),
+  }) : null
   const result = new Set<string>()
   for (const cell of cells) {
     // Большая цель может занимать соседние клетки, но LoE проверяется только
     // по её части, попавшей в исходную геометрию области. Иначе footprint
     // способен «спасти» клетку, которую сама область не покрывает.
     const targets = targetCells(cell).filter((target) => areaKeys.has(key(target)))
-    const reaches = circleGridLoE
+    const reaches = spreadCells ? targets.some((target) => spreadCells.has(key(target))) : circleGridLoE
       ? targets.some((target) => circularGridPointLineOfEffect(map, circleGridLoE, target, {
         radiusFeet: Number(options.radiusFeet) || 0,
         spreadsAroundCorners: spreads,

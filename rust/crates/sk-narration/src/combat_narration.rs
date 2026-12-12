@@ -1270,6 +1270,14 @@ fn tactical_narration_lines(list: &[Value], state: &Value, options: Option<&Valu
                 let saved = field("saved").and_then(Value::as_bool);
                 meaningful.push(save_phrase(&mut book, &target, saved, &source, ev));
             }
+            "SpellCast" if is_str(field("no_effect_reason"), "magical-barrier") => {
+                let name = text_or2(field("name"), field("spell_id"), "магия");
+                meaningful.push(format!("Магическая преграда останавливает чары «{name}»."));
+            }
+            "SpellCast" if is_str(field("partial_effect_reason"), "magical-barrier") => {
+                let name = text_or2(field("name"), field("spell_id"), "магия");
+                meaningful.push(format!("{actor} творит «{name}». Магическая преграда останавливает часть чар."));
+            }
             "SpellCast" if !is_additional_beam_spell_cast(event) => {
                 let spell = format!("«{}»", text_or2(field("name"), field("spell_id"), "магия"));
                 meaningful.push(book.pick(

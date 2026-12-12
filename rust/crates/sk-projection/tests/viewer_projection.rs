@@ -39,6 +39,25 @@ fn text(value: &Value) -> String {
 }
 
 #[test]
+fn field_preview_shows_only_exposed_cells_and_bounds_the_cost() {
+    let mut state = private_state();
+    state["mechanics"]["active_effects"] = json!([{
+        "id": "secret-cloud", "spell_id": "darkness", "source_actor": "secret-caster", "center": {"x": 0, "y": 0},
+        "cells": [{"x": 0, "y": 0}, {"x": 1, "y": 0}], "obscurement": "magical-darkness",
+        "difficult_terrain": true, "movement_cost_multiplier": 90, "save_dc": 18
+    }]);
+    let visible = room(&state, &user(), "hero");
+    let area = &visible["mechanics"]["active_effects"][0];
+    assert_eq!(area["cells"], json!([{"x": 1, "y": 0}]));
+    assert_eq!(area["obscurement"], "heavy");
+    assert_eq!(area["movement_cost_multiplier"], 4);
+    for key in ["center", "source_actor", "save_dc"] {
+        assert!(area.get(key).is_none());
+    }
+    assert_ne!(area["spell_id"], "darkness");
+}
+
+#[test]
 fn compact_memory_transport_removes_only_public_alias_for_opted_in_player() {
     let mut state = private_state();
     state["worldMemory"] = json!({

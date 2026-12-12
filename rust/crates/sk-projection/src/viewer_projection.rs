@@ -1397,6 +1397,18 @@ fn public_conditions_for(value: Option<&Value>, enemies: &IndexSet<String>, visi
         let mut conditions = Vec::new();
         for condition in stored_list {
             let scoped = matches!(get(Some(condition), "true_strike_version"), Some(Value::Number(number)) if number.as_f64() == Some(1.0));
+            if is_str(get(Some(condition), "spell_id"), "heat-metal") {
+                if visible.contains(owner) {
+                    let mut copy = spread_any(Some(condition));
+                    copy.shift_remove("source_item_id");
+                    copy.shift_remove("recurring_skip_turn_key");
+                    if !visible.contains(&js::string(copy.get("source_actor"))) {
+                        copy.shift_remove("source_actor");
+                    }
+                    conditions.push(Value::Object(copy));
+                }
+                continue;
+            }
             if !scoped
                 && !is_str(get(Some(condition), "id"), "longstrider")
                 && !is_str(get(Some(condition), "spell_id"), "longstrider")
@@ -1502,7 +1514,7 @@ fn public_active_effect_for(scene: &Scene<'_>, effect: &Value, cells: &IndexSet<
     let center = public_point(get(source, "center"));
     let center_visible = center.is_some_and(|center| cells.contains(&center.key()));
     let grid_origin = public_point(get(source, "grid_origin"));
-    let covered: Vec<Value> = cells
+    let mut covered: Vec<Value> = cells
         .iter()
         .filter_map(|key| {
             let mut parts = key.split(',').map(js::parse_number);
@@ -1513,6 +1525,13 @@ fn public_active_effect_for(scene: &Scene<'_>, effect: &Value, cells: &IndexSet<
         .collect();
     let source_actor = text_of(get(source, "source_actor"), 120);
     let source_visible = !source_actor.is_empty() && visible.contains(&source_actor);
+    let wall = effect.get("barrier").filter(|barrier| barrier["version"] == 1);
+    if let Some(side) = wall.and_then(|barrier| barrier["side"].as_str()) {
+        covered.retain(|point| {
+            sk_rules::spells::barriers::neighbour(sk_geometry::Point::from_value(Some(point)), side)
+                .is_some_and(|other| cells.contains(&format!("{},{}", other.x as i64, other.y as i64)))
+        });
+    }
     if !center_visible && covered.is_empty() && !(js::is_true(get(source, "follows_source")) && source_visible) {
         return None;
     }
@@ -1533,11 +1552,25 @@ fn public_active_effect_for(scene: &Scene<'_>, effect: &Value, cells: &IndexSet<
             out.insert("grid_origin".into(), grid.to_value());
         }
     }
-    if !covered.is_empty() {
+    if let Some(barrier) = wall.filter(|_| !covered.is_empty() && (center_visible || source_visible)) {
+        if matches!(barrier["kind"].as_str(), Some("force" | "stone")) && matches!(barrier["side"].as_str(), Some("west" | "east" | "north" | "south")) {
+            out.insert("barrier".into(), json!({"version": 1, "kind": barrier["kind"], "side": barrier["side"]}));
+        }
+    }
+    if !covered.is_empty() || wall.is_some() {
         out.insert("cells".into(), Value::Array(covered));
     }
     if js::is_true(get(source, "difficult_terrain")) {
         out.insert("difficult_terrain".into(), Value::Bool(true));
+        let multiplier = integer(get(source, "movement_cost_multiplier"), 2).clamp(2, 4);
+        if multiplier > 2 {
+            out.insert("movement_cost_multiplier".into(), Value::from(multiplier));
+        }
+    }
+    // У неизвестной завесы видны только открытые клетки и сам факт
+    // перекрытого обзора. Источник, тип магии и центр остаются скрыты.
+    if let Some(kind @ ("heavy" | "magical-darkness")) = get(source, "obscurement").and_then(Value::as_str) {
+        out.insert("obscurement".into(), Value::from(if center_visible || source_visible { kind } else { "heavy" }));
     }
     if js::is_true(get(source, "concentration")) {
         out.insert("concentration".into(), Value::Bool(true));
@@ -1969,7 +2002,10 @@ fn player_items_with_capabilities(players: Option<&Value>, viewer: &str, ruleset
         }
         if !own {
             if let Some(Value::Array(actions)) = public.get("combatActions") {
-                let filtered: Vec<Value> = actions.iter().filter(|action| js::s(get(Some(action), "id")) != "enervation-repeat").cloned().collect();
+                let filtered: Vec<Value> = actions.iter().filter(|action| {
+                    let id = js::s(get(Some(action), "id"));
+                    !matches!(id.as_str(), "enervation-repeat" | "heat-metal-repeat" | "aura-of-vitality-self" | "aura-of-vitality-heal" | "witch-bolt-repeat" | "flame-blade-strike" | "vampiric-touch-repeat" | "grasping-vine-pull" | "swift-quiver-volley") && !id.starts_with("compulsion-")
+                }).cloned().collect();
                 public.insert("combatActions".into(), Value::Array(filtered));
             }
         }
@@ -2255,6 +2291,42 @@ mod viewer_memo {
     }
 }
 
+/// Результат меняется вместе с положением героев. Он не попадает в общий
+/// журнал, данные карты или подсказки другим участникам.
+fn show_detection(room: &mut Value, state: &Value, actor: &Value) {
+    let id = js::s(Some(actor));
+    let Some(report) = sk_rules::spells::senses::detection_for(state, &id) else { return };
+    let spell = report["spell_id"].as_str().unwrap_or_default();
+    let (author, empty) = match spell {
+        "detect-evil-and-good" => ("Обнаружение зла и добра", "В пределах 30 футов присутствие искомых существ не ощущается."),
+        "detect-poison-and-disease" => ("Обнаружение болезней и яда", "В пределах 30 футов признаков яда и болезни не обнаружено."),
+        "detect-magic" => ("Обнаружение магии", "В пределах 30 футов признаков магии нет."),
+        _ => return,
+    };
+    let results: Vec<String> = arr(report.get("signals")).iter().filter_map(|signal| {
+        let label = match signal.get("kind")?.as_str()? {
+            "magic" => return Some("В пределах 30 футов чувствуется магия.".to_string()),
+            "undead" => "Нежить",
+            "fiend" => "Исчадие",
+            "celestial" => "Небожитель",
+            "aberration" => "Аберрация",
+            "fey" => "Фея",
+            "elemental" => "Элементаль",
+            "poisoned" => "Признаки отравления",
+            "diseased" => "Признаки болезни",
+            "basic-poison" => "Простой яд",
+            "venomous" => "Ядовитый зверь",
+            _ => return None,
+        };
+        Some(format!("{label} в клетке ({}, {}).", signal["x"].as_i64()?, signal["y"].as_i64()?))
+    }).collect();
+    let text = if results.is_empty() { empty.to_string() } else { results.join(" ") };
+    if let Some(messages) = room.get_mut("messages").and_then(Value::as_array_mut) {
+        messages.push(json!({"id":format!("divination:{spell}:{id}"), "speaker":"system", "author":author, "text":text, "timestamp":"Сейчас"}));
+    }
+    room["divination"] = report;
+}
+
 /// Комната зрителя: ведущему — [`admin_room`], игроку — [`player_room`]; в
 /// обоих героях своя картинка (этап В5, `sk_rules::custom_images`)
 /// подставлена в портрет и вещи — её видит тот, кто видит героя.
@@ -2276,6 +2348,7 @@ fn room_for_viewer(state: &Value, user: Option<&Value>, actor: &Value) -> R<Valu
     if let Some(mechanics) = room.get_mut("mechanics").and_then(Value::as_object_mut) {
         mechanics.shift_remove(sk_rules::custom_images::STATE_KEY);
     }
+    show_detection(&mut room, state, actor);
     if let Some(Value::Array(players)) = room.get_mut("players") {
         sk_rules::custom_images::overlay_players(state, players);
     }
