@@ -175,7 +175,25 @@ fn make_attack_primary_event(event: &Value) -> bool {
 /// удар из исследования, отложенный до хода героя, несёт `CombatStarted`.
 pub fn make_attack_event_fingerprints(events: Option<&Value>) -> Vec<String> {
     let mut found: Vec<Option<&Value>> = Vec::new();
+    let mut pending = None;
     for event in list(events) {
+        match event.get("event_type").and_then(Value::as_str) {
+            Some("ReactionWindowOpened") => {
+                // До решения о перебросе или защите AttackResolved ещё нет.
+                // Учитываем только сохранённую сервером команду с собственным
+                // отпечатком. Сама по себе пауза ничего не подтверждает.
+                pending = event.pointer("/payload/pending_command").filter(|command| {
+                    command.get("command_type").and_then(Value::as_str) == Some("MakeAttack")
+                        && js::is_true(command.get("server_authoritative"))
+                        && command.get("actor_id") == event.get("actor_id")
+                        && command.get("request_fingerprint").and_then(Value::as_str).is_some_and(|stamp| stamp == make_attack_command_fingerprint(command))
+                });
+            }
+            // Автоматическая реакция может открыть и закрыть окно в одном
+            // коммите. Тогда запрос подтверждает только завершённая атака.
+            Some("ReactionWindowClosed") => pending = None,
+            _ => {}
+        }
         if make_attack_primary_event(event) {
             found.push(get(get(Some(event), "payload"), "request_fingerprint"));
             continue;
@@ -188,6 +206,9 @@ pub fn make_attack_event_fingerprints(events: Option<&Value>) -> Vec<String> {
         if get(opening, "status").and_then(Value::as_str) == Some("deferred") && get(opening, "command_type").and_then(Value::as_str) == Some("MakeAttack") {
             found.push(get(opening, "request_fingerprint"));
         }
+    }
+    if let Some(command) = pending {
+        found.push(command.get("request_fingerprint"));
     }
     found.into_iter().filter(|value| js::truthy(*value)).map(js::string).collect()
 }

@@ -184,6 +184,34 @@ fn merchant_route_id_wins_and_price_is_dropped() {
 }
 
 #[test]
+fn attack_receipt_requires_an_open_window_and_an_authentic_attack() {
+    let attack = guard::normalize_make_attack_command(&json!({
+        "command_type": "MakeAttack", "actor_id": "hero", "target_id": "goblin", "item_id": "bow"
+    }), None).expect("серверная команда");
+    let stamp = fp::make_attack_command_fingerprint(&attack);
+    let open = json!({
+        "event_type": "ReactionWindowOpened", "actor_id": "hero",
+        "payload": { "id": "window", "trigger": "failed-saving-throw", "actor_id": "mage", "pending_command": attack }
+    });
+    let close = json!({"event_type": "ReactionWindowClosed", "payload": {"id": "window"}});
+    let done = json!({"event_type": "AttackResolved", "payload": {"request_fingerprint": stamp}});
+    let receipts = |events: Value| fp::make_attack_event_fingerprints(Some(&events));
+    assert_eq!(receipts(json!([open])), vec![stamp.clone()]);
+    assert_eq!(receipts(json!([done, open])), vec![stamp.clone(), stamp.clone()]);
+    assert!(receipts(json!([open, close])).is_empty());
+    assert_eq!(receipts(json!([open, close, done])), vec![stamp]);
+    for (field, changed) in [
+        ("command_type", json!("CastSpell")), ("server_authoritative", json!(false)),
+        ("actor_id", json!("mage")), ("target_id", json!("other")), ("item_id", json!("other")),
+        ("request_fingerprint", Value::Null), ("request_fingerprint", json!("подмена")),
+    ] {
+        let mut bad = open.clone();
+        bad["payload"]["pending_command"][field] = changed;
+        assert!(receipts(json!([bad])).is_empty(), "{field}");
+    }
+}
+
+#[test]
 fn attack_replay_authorizes_before_comparing() {
     let user = owner();
     let caller = Caller::new(&user, &false);
