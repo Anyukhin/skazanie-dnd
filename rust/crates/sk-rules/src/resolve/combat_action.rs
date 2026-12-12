@@ -449,6 +449,7 @@ fn run(r: &mut Resolve<'_>, a: &Act) -> Flow {
         }
         "opportunity-attack" if has_window => return opportunity_attack(r, a),
         "ready-action" => return ready_action(r, a),
+        "ready" if a.uses_2014() => return ready_action(r, a),
         "readied-spell" if has_window => return readied_spell(r, a),
         "readied-attack" if has_window => return readied_attack(r, a),
         "stand-up" => return stand_up(r, a, &conditions),
@@ -992,12 +993,25 @@ fn ready_action(r: &mut Resolve<'_>, a: &Act) -> Flow {
     }
     let trigger = js::s(a.command.get("readied_trigger"));
     let Some(label) = readied_trigger_label(&trigger) else {
-        let known: Vec<&str> = READIED_TRIGGERS.iter().map(|(key, _)| *key).collect();
-        return Err(rule(format!("Сервер распознаёт только такие триггеры готовности: {}", known.join(", ")), "READIED_TRIGGER_UNKNOWN"));
+        return Err(rule("Укажите действие и условие в заявке. Например, «Готовлю удар, когда враг подойдёт вплотную» или «Готовлю Волшебную стрелу, когда враг начнёт колдовать».", "READIED_TRIGGER_UNKNOWN"));
     };
     let round = Value::from(js::safe_int(sk_core::game::combat(&a.state).get("round"), 1));
     let readied_spell_id = js::s(a.command.get("readied_spell_id"));
+    if a.uses_2014() && js::is_false(js::path(sk_core::game::combat(&a.state), &["action_economy", &a.actor_id, "reaction"])) {
+        return Err(rule("Реакция уже потрачена, а заготовка исчезнет до её восстановления", "REACTION_SPENT"));
+    }
     if !readied_spell_id.is_empty() {
+        if a.uses_2014() {
+            if js::present(a.command.get("item_id")) {
+                return Err(rule("Для готовности выберите либо атаку, либо заклинание", "READIED_ACTION_AMBIGUOUS"));
+            }
+            if js::is_true(js::path(sk_core::game::mechanics(&a.state), &["shapes", &a.actor_id, "form", "wild_shape"])) {
+                return Err(rule("В диком облике нельзя заготовить заклинание", "WILD_SHAPE_NO_SPELLS"));
+            }
+            if condition_ids_for(&a.state, &a.actor_id).contains("metamagic-quickened") {
+                return Err(rule("Ускоренное заклинание требует бонусного действия, поэтому его нельзя заготовить", "READIED_SPELL_ACTION_ONLY"));
+            }
+        }
         // Заготовленное заклинание творится сейчас: ячейка тратится сразу, а
         // магия держится концентрацией до срабатывания триггера.
         let options_value = ruleset_options(&a.state);
@@ -1011,6 +1025,9 @@ fn ready_action(r: &mut Resolve<'_>, a: &Act) -> Flow {
         assert_spell_components_allowed(&a.state, a.actor(), Some(&spell), &Context::default())?;
         if spell.get("actionType").and_then(Value::as_str) != Some("action") {
             return Err(rule("Заготовить можно только заклинание с временем накладывания «действие»", "READIED_SPELL_ACTION_ONLY"));
+        }
+        if a.uses_2014() {
+            crate::spells::slots::assert_bonus_action_spell_allowed(&a.state, &a.actor_id, &spell, spell.get("actionType"))?;
         }
         let has_slot_resource = js::truthy(spell.get("slotResource"));
         let slot = if has_slot_resource { crate::spells::slots::choose_spell_slot(&a.state, &a.actor_id, Some(&spell), a.command.get("slot_level"), None)? } else { None };
@@ -1051,12 +1068,17 @@ fn ready_action(r: &mut Resolve<'_>, a: &Act) -> Flow {
             ("readied_action_id", Some(Value::String("readied-spell".into()))),
             ("spell_id", spell.get("id").cloned()),
             ("spell_name", spell.get("name").cloned()),
+            ("range_feet", spell.get("range").filter(|_| a.uses_2014()).cloned()),
+            ("target_kind", spell.get("target").filter(|_| a.uses_2014()).cloned()),
             ("slot_level", slot_level),
             ("effect_id", Some(Value::String(effect_id))),
             ("round", Some(round)),
         ]);
         r.events.push(event_from(&a.rules(&[rule_ids::TURNS, rule_ids::REACTION]), "ActionReadied", Some(payload), Some(&a.actor_targets())));
         let mut extra = vec![("readied_trigger", Value::String(trigger))];
+        if a.uses_2014() && js::safe_int(spell.get("level"), 0) > 0 {
+            extra.push(("readied_spell_2014_version", json!(1)));
+        }
         if let Some(id) = spell.get("id") {
             extra.push(("readied_spell_id", id.clone()));
         }
@@ -1064,14 +1086,32 @@ fn ready_action(r: &mut Resolve<'_>, a: &Act) -> Flow {
         return Ok(());
     }
     // Заготовить можно только то, что сервер потом действительно исполнит.
-    if crate::combat::weapons::opportunity_attack_profile(&a.state, a.actor())?.is_none() {
-        return Err(rule("Нечем нанести заготовленный удар: нужно оружие", "WEAPON_REQUIRED"));
-    }
+    let mut range = None;
+    let weapon = if a.uses_2014() {
+        let weapons = crate::combat::weapons::equipped_weapon_attacks(&a.state, a.actor());
+        let chosen = match a.command.get("item_id").and_then(Value::as_str) {
+            Some(id) => weapons.iter().find(|entry| entry.item_id == id),
+            None if weapons.len() > 1 => return Err(rule("Выберите оружие для заготовленной атаки", "WEAPON_CHOICE_REQUIRED")),
+            None => weapons.first(),
+        };
+        let Some(chosen) = chosen else { return Err(rule("Для заготовленной атаки выберите надетое оружие", "WEAPON_REQUIRED")) };
+        if crate::combat::weapons::hero_ammunition_supply(a.actor(), Some(&chosen.profile)).is_some_and(|supply| js::safe_int(supply.get("shots_left"), 0) <= 0) {
+            return Err(rule("Для выбранного оружия нет боеприпасов", "AMMUNITION_REQUIRED"));
+        }
+        range = chosen.profile.get("range_feet").cloned();
+        Value::String(chosen.item_id.clone())
+    } else {
+        if crate::combat::weapons::opportunity_attack_profile(&a.state, a.actor())?.is_none() {
+            return Err(rule("Нечем нанести заготовленный удар: нужно оружие", "WEAPON_REQUIRED"));
+        }
+        coalesce(&[a.command.get("item_id")]).cloned().unwrap_or(Value::Null)
+    };
     let payload = object(vec![
         ("trigger", Some(Value::String(trigger.clone()))),
         ("trigger_label", Some(label?)),
         ("readied_action_id", Some(Value::String("readied-attack".into()))),
-        ("item_id", Some(coalesce(&[a.command.get("item_id")]).cloned().unwrap_or(Value::Null))),
+        ("item_id", Some(weapon)),
+        ("range_feet", range),
         ("round", Some(round)),
     ]);
     r.events.push(event_from(&a.rules(&[rule_ids::TURNS, rule_ids::REACTION]), "ActionReadied", Some(payload), Some(&a.actor_targets())));
@@ -1120,14 +1160,15 @@ fn readied_spell(r: &mut Resolve<'_>, a: &Act) -> Flow {
             map.shift_remove("expected_state_version");
         }
     }
-    let target_id = coalesce(&[a.command.get("target_id")]).cloned().unwrap_or_else(|| Value::String(source.clone()));
-    map.insert("target_id".into(), target_id);
+    let self_only = readied.get("target_kind").and_then(Value::as_str) == Some("self");
+    let target_id = if self_only { a.actor_value() } else { coalesce(&[a.command.get("target_id")]).cloned().unwrap_or_else(|| Value::String(source.clone())) };
+    map.insert("target_id".into(), target_id.clone());
     let has_targets = match a.command.get("target_ids") {
         Some(Value::Array(items)) => !items.is_empty(),
         Some(Value::String(text)) => !text.is_empty(),
         _ => false,
     };
-    let target_ids = if has_targets { a.command.get("target_ids").cloned().unwrap_or(Value::Null) } else { json!([source]) };
+    let target_ids = if has_targets && !self_only { a.command.get("target_ids").cloned().unwrap_or(Value::Null) } else { json!([target_id]) };
     map.insert("target_ids".into(), target_ids);
     let command = Value::Object(map);
     let mut context = r.context.clone();
@@ -1137,7 +1178,7 @@ fn readied_spell(r: &mut Resolve<'_>, a: &Act) -> Flow {
     let result = resolve_pending(r, &command, &release_state, PendingDice::Direct, &context)?;
     r.events.extend(result.events);
     r.rolls.extend(result.rolls);
-    Ok(())
+    finish_readied_action(r, a)
 }
 
 /// Выпуск заготовленного удара (16140–16157).
@@ -1150,8 +1191,27 @@ fn readied_attack(r: &mut Resolve<'_>, a: &Act) -> Flow {
     let mut used = a.window_id_field();
     used.push(("economy_consumed_by_attack", Value::Bool(false)));
     r.events.push(a.action_event(used));
-    let item = coalesce(&[a.command.get("item_id")]).or_else(|| coalesce(&[readied.get("item_id")])).cloned().unwrap_or_else(|| Value::String(js::UNDEFINED.into()));
-    release_attack(r, a, Some(item), vec![("reaction_attack", Value::Bool(true))], |context| context.set("reactionResolution", Value::Bool(true)))
+    let item = if a.uses_2014() {
+        coalesce(&[readied.get("item_id"), a.command.get("item_id")])
+    } else {
+        coalesce(&[a.command.get("item_id"), readied.get("item_id")])
+    };
+    let item = item.cloned().unwrap_or_else(|| Value::String(js::UNDEFINED.into()));
+    release_attack(r, a, Some(item), vec![("reaction_attack", Value::Bool(true))], |context| context.set("reactionResolution", Value::Bool(true)))?;
+    finish_readied_action(r, a)
+}
+
+/// Ответ на начало сотворения предшествует эффекту вражеского заклинания.
+/// Если ответ вывел заклинателя из боя, тому уже нечего завершать.
+fn finish_readied_action(r: &mut Resolve<'_>, a: &Act) -> Flow {
+    if !js::truthy(a.window_field("pending_spell_command")) {
+        return Ok(());
+    }
+    let after = r.project_events()?;
+    if !sk_core::game::find_actor(&after, &a.source_actor_id()).is_some_and(sk_core::game::is_living_actor) {
+        return Ok(());
+    }
+    resume::resume_pending_spell(r, &a.resume)
 }
 
 /// Встать (16158–16166).
@@ -1851,6 +1911,13 @@ fn effect_dash(r: &mut Resolve<'_>, a: &Act) -> Flow {
 /// Состояние умения (16459–16469).
 fn effect_condition(r: &mut Resolve<'_>, a: &Act) -> Flow {
     a.spend(r)?;
+    // В 2014 году чувство сохраняется до конца следующего хода паладина.
+    // Два окончания хода источника учитывают и групповую инициативу.
+    let duration = if a.uses_2014() && a.action.get("id").and_then(Value::as_str) == Some("divine-sense") {
+        json!("source-turns:2")
+    } else {
+        coalesce(&[a.effect_field("duration")]).cloned().unwrap_or(Value::Null)
+    };
     let effect_id = format!("{}:{}", js::string(a.action.get("id")), js::string(a.command.get("command_id")));
     if js::truthy(a.action.get("concentration")) {
         if let Some(previous) = a.concentration(&a.actor_id) {
@@ -1861,7 +1928,7 @@ fn effect_condition(r: &mut Resolve<'_>, a: &Act) -> Flow {
     }
     let payload = object(vec![
         ("condition", a.effect_field("condition").cloned()),
-        ("duration", Some(coalesce(&[a.effect_field("duration")]).cloned().unwrap_or(Value::Null))),
+        ("duration", Some(duration)),
         ("source_actor", a.command.get("actor_id").cloned()),
         ("effect_id", Some(Value::String(effect_id))),
     ]);

@@ -73,7 +73,7 @@ const CONTINUATION_BLOCKED: [&str; 14] = [
 pub fn check_pending_reaction(v: &mut Validation<'_>) -> Step {
     let pending = sk_core::game::combat(v.state).get("reaction_window");
     let field = |key: &str| pending.and_then(|window| window.as_object()).and_then(|window| window.get(key));
-    let awaiting = js::truthy(field("pending_command")) || js::truthy(field("pending_spell_command"));
+    let awaiting = pending.is_some_and(|window| crate::reactions::waits_for_choice(v.state, window));
     let kind = command_type(v);
     let action_id = v.command.get("action_id");
     let reaction_choice = kind == "UseCombatAction"

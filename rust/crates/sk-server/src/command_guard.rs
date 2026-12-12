@@ -563,7 +563,7 @@ pub fn sanitize_player_combat_command(caller: &Caller<'_>, state: &Value, input:
         }
         "ChangeWeapon" => put(&mut command, "item_id", string_or_empty(get(source, "item_id"))),
         "CastSpell" => return cast_spell(command, input),
-        "UseCombatAction" => return combat_action(command, input),
+        "UseCombatAction" => return combat_action(command, input, sk_core::game::uses_2014(state)),
         "ResolveHeroDeath" => {
             let resolution = sliced(get(source, "resolution"), 20);
             let replace = resolution == "replace";
@@ -669,7 +669,7 @@ fn cast_spell(mut command: Map<String, Value>, input: &Value) -> GuardResult<Val
 }
 
 /// Ветка `UseCombatAction` санитайзера боя (1376–1403).
-fn combat_action(mut command: Map<String, Value>, input: &Value) -> GuardResult<Value> {
+fn combat_action(mut command: Map<String, Value>, input: &Value, uses_2014: bool) -> GuardResult<Value> {
     let source = Some(input);
     let action_id = sliced(nn(get(source, "action_id"), get(source, "actionId")), 120);
     if action_id.is_empty() {
@@ -709,6 +709,28 @@ fn combat_action(mut command: Map<String, Value>, input: &Value) -> GuardResult<
         put(&mut command, "shove_mode", sliced(shove_mode, 20));
     }
     let slot_level = get(source, "slot_level");
+    if uses_2014 && (matches!(action, "ready-action" | "ready") || sk_rules::constants::READY_WEAPON_ACTIONS_2014.iter().any(|(id, _, _)| *id == action)) {
+        let trigger = nn(get(source, "readied_trigger"), get(source, "readiedTrigger"));
+        let spell = nn(get(source, "readied_spell_id"), get(source, "readiedSpellId"));
+        if js::present(trigger) {
+            put(&mut command, "readied_trigger", sliced(trigger, 40));
+        }
+        if js::present(spell) {
+            let Some(id) = spell.and_then(Value::as_str).filter(|id| !text::trim(id).is_empty() && len16(id) <= 120) else {
+                return Err(policy_error("Выберите заклинание для заготовки", "INVALID_READIED_SPELL"));
+            };
+            if js::present(item_id) {
+                return Err(policy_error("Выберите что-то одно — удар или заклинание", "READIED_ACTION_AMBIGUOUS"));
+            }
+            put(&mut command, "readied_spell_id", text::trim(id));
+        }
+        if js::present(slot_level) {
+            if !js::present(spell) || !safe_int_in(slot_level, 1.0, 9.0) {
+                return Err(policy_error("Укажите круг ячейки для заготовленного заклинания", "INVALID_SLOT_LEVEL"));
+            }
+            put_raw(&mut command, "slot_level", slot_level);
+        }
+    }
     if (action == "divine-smite" || action == "font-of-magic") && safe_int_in(slot_level, 1.0, 5.0) {
         put_raw(&mut command, "slot_level", slot_level);
     }

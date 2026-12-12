@@ -252,6 +252,13 @@ pub fn turn_ended(state: &mut Value, event: &Event) {
 }
 
 pub fn combat_ended(state: &mut Value, event: &Event) {
+    // У прежних событий «Божественного чувства» срок until-next-turn.
+    // Снимаем только новую разновидность, чтобы она не перешла в новый бой.
+    if let Some(conditions) = mechanics_mut(state).get_mut("conditions").and_then(Value::as_object_mut) {
+        for list in conditions.values_mut().filter_map(Value::as_array_mut) {
+            list.retain(|condition| condition.get("id").and_then(Value::as_str) != Some("divine-sense") || !matches!(duration(condition), Some("source-turns:1" | "source-turns:2")));
+        }
+    }
     let round = safe_int(event.payload.get("round"), combat_round(state));
     let reason = if truthy(event.payload.get("reason")) { s(event.payload.get("reason")) } else { "resolved".into() };
     append_battle_log(state, event, Entry::new().set("type", "combat-end").set("round", round).set("reason", reason).build());

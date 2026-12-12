@@ -793,7 +793,29 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
     let on_hit = at(profile_ref, "on_hit").filter(|value| js::truthy(Some(value))).cloned();
     let mut secondary_damage: Option<(f64, String, Value)> = None;
     if landed && (configured.is_some() || js::present(command.get("damage_amount"))) {
+        let level = js::safe_int(at(actor_ref, "level"), 1);
+        let weapon_class = if game::uses_2014(&state) && level >= 9 && !actor_is_enemy && selected_profile.is_some() && !monk_bonus_attack && !replacing_weapon_hit {
+            actor_ref.and_then(crate::tables::character_class_key)
+        } else {
+            None
+        };
+        // «Жестокий критический удар» добавляет одну кость оружия, даже
+        // если у него несколько костей. Прибавка идёт после удвоения.
+        let brutal_dice = if critical && kind == Some("melee") && weapon_class.as_deref() == Some("barbarian") {
+            match level {
+                17.. => 3,
+                13.. => 2,
+                _ => 1,
+            }
+        } else {
+            0
+        };
         let damage_expression = match configured {
+            Some(expression) if brutal_dice > 0 => {
+                let parsed = sk_dice::parse_dice_expression(&js::s(Some(expression))).map_err(crate::core::dice_fault)?;
+                let count = (parsed.count * 2 + brutal_dice).min(100);
+                Some(json!(format!("{count}d{}{}", parsed.sides, crate::core::signed(parsed.modifier))))
+            }
             Some(expression) if critical => Some(Value::String(critical_damage_expression(&js::s(Some(expression)))?)),
             other => other.cloned(),
         };
@@ -846,7 +868,6 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
             r.events.push(event_from(&source, "SneakAttackApplied", Some(Value::Object(applied)), Some(&targets(&target_value))));
         }
         let marked = target_conditions.contains(&format!("hunters-mark:{actor_id}")) || target_conditions.contains("hunters-mark") || target_conditions.contains("favored-foe");
-        let level = js::safe_int(at(actor_ref, "level"), 1);
         let mark_sides = if target_conditions.contains("favored-foe") {
             if level >= 10 {
                 8
@@ -957,22 +978,38 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
         }
         let total_of = |roll: Option<&Value>| roll.map_or(0.0, |roll| number(roll, "total"));
         let folded_spell_rider_damage = if edition_spell_riders.is_empty() { total_of(hex_roll.as_ref()) + total_of(divine_favor_roll.as_ref()) } else { 0.0 };
-        // Божественная кара: 2к8 за 1-й круг, +1к8 за круг выше (до 5к8), +1к8 по нежити и исчадиям.
-        let smite_roll = match r.context.divine_smite.clone() {
+        // Улучшенная кара с 11-го уровня относится к самому оружию
+        // ближнего боя, включая его метательный режим. Она не требует
+        // ячейки. Оба источника излучения проходят сопротивление вместе.
+        let improved = level >= 11 && weapon_class.as_deref() == Some("paladin") && (kind == Some("melee") || (
+            attack_kind == "thrown" && selected_item.as_ref().is_some_and(|item| {
+                let catalog = sk_items::item_catalog::catalog_item(&js::s(coalesce(&[item.get("catalog_id"), item.get("catalogId")])));
+                let combat = catalog.and_then(|entry| entry.get("combat")).or_else(|| item.get("combat"));
+                at(combat, "kind").and_then(Value::as_str) == Some("melee")
+            })
+        ));
+        let mut typed_spell_riders = edition_spell_riders;
+        match r.context.divine_smite.clone() {
             Some(smite) => {
                 let creature_type = js::s(coalesce(&[at(target_ref, "creature_type"), at(target_ref, "creatureType"), at(target_ref, "type")])).to_lowercase();
                 let extra = if text::test(sk_core::re!(r"undead|fiend|нежить|исчади", "u"), &creature_type) { 1 } else { 0 };
                 let slot_level = js::safe_int(smite.get("slot_level"), 1);
-                let count = (1 + slot_level).min(5) + extra;
+                let count = (1 + slot_level).min(5) + extra + i64::from(improved);
                 let roll = r.attack_roll(Value::String(format!("{}d8", if critical { count * 2 } else { count })), "divine_smite_damage", &actor_value)?;
-                r.events.push(event_from(&command, "DieRolled", Some(spread(&roll, vec![("damage_type", json!("radiant")), ("divine_smite", json!(true)), ("slot_level", json!(slot_level))])), Some(&json!([]))));
-                Some(roll)
+                let mut details = spread(&roll, vec![("damage_type", json!("radiant")), ("divine_smite", json!(true)), ("slot_level", json!(slot_level))]);
+                if improved {
+                    details["improved_divine_smite"] = json!(true);
+                }
+                r.events.push(event_from(&command, "DieRolled", Some(details), Some(&json!([]))));
+                typed_spell_riders.push((roll, "radiant".into(), "divine-smite".into()));
             }
-            None => None,
-        };
-        let mut typed_spell_riders = edition_spell_riders.clone();
-        if let Some(roll) = smite_roll.as_ref().filter(|roll| number(roll, "total") > 0.0) {
-            typed_spell_riders.push((roll.clone(), "radiant".into(), "divine-smite".into()));
+            None if improved => {
+                let roll = r.attack_roll(json!(if critical { "2d8" } else { "1d8" }), "improved_divine_smite_damage", &actor_value)?;
+                let details = spread(&roll, vec![("damage_type", json!("radiant")), ("improved_divine_smite", json!(true))]);
+                r.events.push(event_from(&command_with_rules(&command, &[rule_ids::DAMAGE]), "DieRolled", Some(details), Some(&json!([]))));
+                typed_spell_riders.push((roll, "radiant".into(), "improved-divine-smite".into()));
+            }
+            None => {}
         }
         let base_damage = match &damage_roll {
             Some(roll) => number(roll, "total"),
@@ -1128,6 +1165,9 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
             payload = absorb_elements_damage_payload(&payload, &state, &target_id)?;
         }
         payload = apply_knockout_choice(payload);
+        if brutal_dice > 0 {
+            payload["brutal_critical_dice"] = json!(brutal_dice);
+        }
         if let Some(roll) = &sneak_attack_roll {
             payload = spread(
                 &payload,
@@ -1207,13 +1247,21 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
             }
             let resolved = r.resolve_damage_payload(&after_damage_state, &target_id, roll.get("total").cloned().unwrap_or(Value::Null), &Value::String(kind_name.clone()), None, None)?;
             let rider_payload = apply_knockout_choice(resolved);
-            let body = spread(&rider_payload, vec![("spell_id", Value::String(spell_id.clone())), ("spell_damage_rider", json!(true))]);
+            let passive = spell_id == "improved-divine-smite";
+            let mut body = if passive {
+                spread(&rider_payload, vec![("class_feature", json!("improved-divine-smite"))])
+            } else {
+                spread(&rider_payload, vec![("spell_id", Value::String(spell_id.clone())), ("spell_damage_rider", json!(true))])
+            };
+            if passive || (improved && spell_id == "divine-smite") {
+                body["improved_divine_smite"] = json!(true);
+            }
             let rider_event = event_from(&damage_command(&attack_command, &rider_payload), "DamageApplied", Some(body), Some(&targets(&target_value)));
             r.events.push(rider_event.clone());
             after_damage_state = apply_game_event(&after_damage_state, &rider_event)?;
             final_payload = rider_payload.clone();
-            let mut entry = component(&rider_payload, "spell");
-            entry.insert("spell_id".into(), Value::String(spell_id.clone()));
+            let mut entry = component(&rider_payload, if passive { "class" } else { "spell" });
+            entry.insert(if passive { "class_feature".into() } else { "spell_id".into() }, Value::String(spell_id.clone()));
             damage_components.push(entry);
         }
         // Доза яда расходуется первым же попаданием, которое нанесло урон.

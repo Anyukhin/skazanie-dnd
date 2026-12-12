@@ -405,14 +405,20 @@ pub fn end_turn(r: &mut Resolve<'_>) -> Flow {
     let next_key = js::s(Some(&next_id));
     let next_targets = json!([next_id]);
     r.events.push(event_from(&command, "TurnStarted", Some(json!({ "round": js::num(next_round), "active_index": js::num(next_index), "action_economy_version": ACTION_ECONOMY_EVENT_VERSION })), Some(&next_targets)));
-    // Заготовка живёт до начала собственного следующего хода.
-    if let Some(expiring) = sk_core::game::combat(&state).get("readied").and_then(|all| all.get(&next_key)).filter(|value| js::truthy(Some(value))) {
+    // В групповой инициативе одно событие начала хода для всей стороны.
+    let mut starters = vec![next_key.clone()];
+    if uses_2014 && js::truthy(combat.get("group_initiative")) && combat.get("readied").and_then(Value::as_object).is_some_and(|entries| !entries.is_empty()) {
+        let started = r.project_events()?;
+        starters.extend(crate::combat::turn::initiative_group_ids(&started).into_iter().filter(|id| id != &next_key));
+    }
+    for starter in starters {
+        let Some(expiring) = combat.get("readied").and_then(|all| all.get(&starter)).filter(|value| js::truthy(Some(value))) else { continue };
         let payload = object(vec![
             ("reason", Some(Value::String("turn-came-around".into()))),
             ("trigger", expiring.get("trigger").cloned()),
             ("spell_id", expiring.get("spell_id").filter(|value| js::truthy(Some(value))).cloned()),
         ]);
-        r.events.push(event_from(&command_with_rules(&command, &[rule_ids::TURNS]), "ReadiedActionExpired", Some(payload), Some(&next_targets)));
+        r.events.push(event_from(&command_with_rules(&command, &[rule_ids::TURNS]), "ReadiedActionExpired", Some(payload), Some(&json!([starter]))));
     }
     let mut start_state = r.project_events()?;
     let aura = active_aura_of_life_source(&start_state, &next_key);

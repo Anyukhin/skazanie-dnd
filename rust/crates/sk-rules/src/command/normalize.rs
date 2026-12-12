@@ -129,6 +129,16 @@ pub fn normalize_command(input: &Value, state: &Value, uuid: Uuid<'_>) -> Result
     set(&mut command, "actor_id", actor_id);
     let target_id = optional_string(&command, &["target_id", "targetId"], usize::MAX);
     set(&mut command, "target_id", target_id);
+    if command_type == "UseCombatAction" && sk_core::game::uses_2014(state) {
+        let id = command.get("action_id").and_then(Value::as_str);
+        if let Some((_, trigger, _)) = crate::constants::READY_WEAPON_ACTIONS_2014.iter().find(|(key, _, _)| id == Some(*key)) {
+            if js::present(command.get("readied_spell_id")) || command.get("readied_trigger").is_some_and(|value| value.as_str() != Some(*trigger)) {
+                return Err(rule("Выберите одно действие и одно условие готовности", "READIED_ACTION_AMBIGUOUS"));
+            }
+            set_text(&mut command, "action_id", "ready-action".into());
+            set_text(&mut command, "readied_trigger", (*trigger).into());
+        }
+    }
     if command_type == "CastSpell" {
         let spell_id = js::string(first(&command, &["spell_id", "spellId"]));
         let options = match state.get("ruleset_id") {

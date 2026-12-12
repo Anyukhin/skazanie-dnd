@@ -64,6 +64,11 @@ pub const MOVE_BATTLE_LOG_PATH_VERSION: i64 = 1;
 pub const EXTINGUISHABLE_FLAME_CONDITIONS: [&str; 2] = ["searing-smite-flames", "alchemists-fire-flames"];
 /// Триггеры «Готовности», которые сервер распознаёт (`READIED_TRIGGERS`).
 pub const READIED_TRIGGERS: [(&str, &str); 2] = [("enemy-approaches", "враг подойдёт вплотную"), ("enemy-casts-spell", "враг начнёт творить заклинание")];
+/// Две кнопки обычной атаки. Каждая явно задаёт условие «Готовности».
+pub const READY_WEAPON_ACTIONS_2014: [(&str, &str, &str); 2] = [
+    ("ready-approach", "enemy-approaches", "Удар при сближении"),
+    ("ready-casting", "enemy-casts-spell", "Удар по колдующему"),
+];
 /// Существа среди сущностей `SpawnEntity` (`CREATURE_ENTITY_KINDS`).
 pub const CREATURE_ENTITY_KINDS: [&str; 1] = ["enemy"];
 

@@ -388,7 +388,7 @@ fn resolve_plan_inner(commands: &[Value], initial_state: NormalizedState, dice: 
         all_rolls.extend(result.rolls);
         let paused = sk_core::game::combat(chain.raw()).get("reaction_window").filter(|window| js::truthy(Some(window)));
         if let Some(paused) = paused {
-            let pending = js::truthy(paused.get("pending_command")) || js::truthy(paused.get("pending_spell_command"));
+            let pending = crate::reactions::waits_for_choice(chain.raw(), paused);
             if pending && js::s(paused.get("id")) != window_before {
                 break;
             }

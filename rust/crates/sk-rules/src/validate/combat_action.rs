@@ -368,7 +368,8 @@ fn check_action_target(v: &mut Validation<'_>, action: &Value, actor_id: &str, a
     if target.is_none() && !continuation_matches {
         return Err(invalid());
     }
-    if target.is_some_and(|target| super::common::strict_equal(Some(&Value::String(sk_core::game::actor_id(target))), v.command.get("actor_id"))) {
+    let lay_on_hands = action_id == Some("lay-on-hands") && sk_core::game::uses_2014(state);
+    if !lay_on_hands && target.is_some_and(|target| super::common::strict_equal(Some(&Value::String(sk_core::game::actor_id(target))), v.command.get("actor_id"))) {
         return Err(invalid());
     }
     if target.is_some_and(|target| !sk_core::game::is_living_actor(target)) && !can_target_dying && !continuation_matches {
@@ -425,11 +426,22 @@ fn check_action_target(v: &mut Validation<'_>, action: &Value, actor_id: &str, a
         range
     };
     let distance = distance_between_actor_positions(state, actor_id, from, &target_id, to).unwrap_or(0.0);
-    if distance < 5.0 || distance > maximum {
+    let self_heal = lay_on_hands && actor_id == target_id;
+    if (distance < 5.0 && !self_heal) || distance > maximum {
         return Err(rule("Цель находится вне дальности действия", "TARGET_OUT_OF_RANGE"));
     }
-    if distance > 5.0 {
+    if distance > 5.0 || (lay_on_hands && !self_heal) {
         assert_clear_actor_trajectory(state, actor_id, &target_id, from, to, false)?;
+    }
+    // Проверяем особенности лечения после проверки стороны и дальности,
+    // чтобы отказ не выдал тип или состояние здоровья постороннего.
+    if lay_on_hands {
+        if matches!(crate::spells::slots::creature_type_for(Some(target)).as_str(), "undead" | "construct") {
+            return Err(rule("Наложение рук не лечит нежить и конструктов", "INVALID_COMBAT_ACTION_TARGET"));
+        }
+        if sk_core::game::actor_hp(target) >= sk_core::game::actor_max_hp(target) {
+            return Err(rule("У цели уже полные хиты", "HEALING_NOT_NEEDED"));
+        }
     }
     Ok(())
 }

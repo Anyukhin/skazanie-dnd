@@ -1923,6 +1923,39 @@ fn player_items_with_capabilities(players: Option<&Value>, viewer: &str, ruleset
         }
         let own = viewer.is_empty() || js::s(get(Some(player), "id")) == viewer;
         let Value::Object(mut public) = public_actor_with_footprint(player, false) else { continue };
+        if ruleset_id == "dnd_5e_2014" {
+            if let Some(Value::Array(actions)) = public.get_mut("combatActions") {
+                // Клиент передаёт id выбранной карточки и оружия.
+                // Обе карточки нормализуются в одну команду «Готовность».
+                if let Some(template) = actions.iter().find(|card| card["id"] == "ready-action").cloned() {
+                    for (old, (id, trigger, name)) in ["ready", "ready-action"].into_iter().zip(sk_rules::constants::READY_WEAPON_ACTIONS_2014) {
+                        if let Some(entry) = actions.iter_mut().find(|card| card["id"] == old) {
+                            *entry = template.clone();
+                            entry["id"] = json!(id);
+                            entry["name"] = json!(name);
+                            entry["requiresWeapon"] = json!(true);
+                            entry["effect"]["triggers"] = json!([trigger]);
+                            let condition = if trigger == "enemy-approaches" { "подойдёт вплотную" } else { "начнёт творить заклинание" };
+                            entry["description"] = json!(format!("Потратить действие сейчас. Если до начала вашего следующего хода видимый враг {condition}, вы сможете атаковать его выбранным оружием за реакцию или отказаться."));
+                            entry["supportNote"] = json!("Для заклинания напишите, например, «Готовлю Волшебную стрелу, когда враг начнёт колдовать». Ячейка тратится сразу, нужна концентрация. Выбор точки пока недоступен.");
+                        }
+                    }
+                }
+                for entry in actions {
+                    match entry["id"].as_str() {
+                        Some("divine-sense") => {
+                            entry["description"] = json!("До конца следующего хода чувствуете тип и положение нежити, небожителей и исчадий в 60 футах без полного укрытия. Результат видите только вы.");
+                            entry["mechanicsSupport"] = json!("partial");
+                            entry["supportNote"] = json!("Освящённые и осквернённые места и предметы пока не отмечены на картах.");
+                        }
+                        Some("lay-on-hands") => {
+                            entry["description"] = json!("Коснитесь союзника или напишите «Лечу себя наложением рук». Без указания суммы тратится столько очков, сколько не хватает цели, в пределах запаса.");
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
         if !own {
             if let Some(Value::Array(actions)) = public.get("combatActions") {
                 let filtered: Vec<Value> = actions.iter().filter(|action| js::s(get(Some(action), "id")) != "enervation-repeat").cloned().collect();
@@ -2222,6 +2255,27 @@ fn room_for_viewer(state: &Value, user: Option<&Value>, actor: &Value) -> R<Valu
     }
     if let Some(Value::Array(players)) = room.get_mut("players") {
         sk_rules::custom_images::overlay_players(state, players);
+    }
+    if let Some(found) = sk_rules::combat::divine_sense::perception_for(state, &js::s(Some(actor))) {
+        // Личная сводка живёт только в проекции. В общей летописи и во
+        // входе рассказчика не остаётся ни одной тайной клетки.
+        let locations: Vec<String> = found.iter().map(|entry| {
+            let name = match entry["type"].as_str() {
+                Some("celestial") => "небожитель",
+                Some("fiend") => "исчадие",
+                _ => "нежить",
+            };
+            format!("{} в клетке ({}, {})", name, entry["x"], entry["y"])
+        }).collect();
+        let text = if locations.is_empty() {
+            "В пределах 60 футов вы не ощущаете ни нежити, ни исчадий, ни небожителей.".to_string()
+        } else {
+            format!("В пределах 60 футов — {}.", locations.join(", "))
+        };
+        if let Some(messages) = room.get_mut("messages").and_then(Value::as_array_mut) {
+            messages.push(json!({ "id": format!("divine-sense:{}", js::s(Some(actor))), "speaker": "system", "author": "Божественное чувство", "text": text, "timestamp": "Сейчас" }));
+        }
+        room["divineSense"] = Value::Array(found);
     }
     Ok(room)
 }
