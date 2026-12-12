@@ -28,16 +28,34 @@ fn push_draft(r: &mut Resolve<'_>, draft: &Value) {
 
 /// `SetCharacterChoices`, `SetSpellSelections` (22880–22885).
 pub fn character_build(r: &mut Resolve<'_>) -> Flow {
-    let Some(draft) = sk_combat_content::character_build::character_build_event(&r.command) else {
+    let Some(mut draft) = sk_combat_content::character_build::character_build_event(&r.command) else {
         return Err(Fault::type_error("Cannot read properties of null (reading 'event_type')").into());
     };
+    // Маркер ставит сервер. События старых журналов сохраняют расчёт
+    // хитов и запасов, который действовал при их записи.
+    if r.state.get("ruleset_id").and_then(Value::as_str) == Some(sk_ruleset::ruleset_config::DND_2014_RULESET_ID) && draft["event_type"] == "CharacterChoicesUpdated" {
+        if draft["payload"]["ability_score_level"].is_number() {
+            draft["payload"]["growth_version"] = json!(1);
+        }
+        if matches!(draft["payload"]["subclass"].as_str(), Some("Чемпион" | "Коллегия доблести" | "Мистический рыцарь" | "Мистический ловкач")) {
+            draft["payload"]["subclass_progression_version"] = json!(1);
+        }
+    }
     push_draft(r, &draft);
     Ok(())
 }
 
 /// `LevelUp` (22886–22890).
 pub fn level_up(r: &mut Resolve<'_>) -> Flow {
-    let draft = sk_character::character_lifecycle::level_up_event(Some(&r.command)).map_err(lifecycle_fault)?;
+    let mut draft = sk_character::character_lifecycle::level_up_event(Some(&r.command)).map_err(lifecycle_fault)?;
+    // У старого героя первый новый уровень также открывает умение,
+    // даже если подкласс уже выбран и команда выбора не повторяется.
+    if r.state.get("ruleset_id").and_then(Value::as_str) == Some(sk_ruleset::ruleset_config::DND_2014_RULESET_ID) {
+        let actor = sk_core::game::find_actor(&r.state, &js::s(r.command.get("actor_id")));
+        if matches!(actor.and_then(|hero| hero.get("subclass")).and_then(Value::as_str), Some("Чемпион" | "Коллегия доблести")) {
+            draft["payload"]["subclass_progression_version"] = json!(1);
+        }
+    }
     push_draft(r, &draft);
     Ok(())
 }

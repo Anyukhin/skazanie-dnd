@@ -2156,6 +2156,9 @@ fn apply_level_up(next: &Value, actor: &Value, payload: &Value, event_ruleset_id
     increases.push(roll);
     let mut updated = spread_of(Some(actor));
     updated.insert("level".into(), int(level_after));
+    if field("subclass_progression_version").and_then(Value::as_i64) == Some(1) {
+        updated.insert("subclassProgressionVersion".into(), int(1));
+    }
     updated.insert("experience".into(), int(experience));
     updated.insert("hitPointIncreases".into(), Value::Array(increases.into_iter().map(int).collect()));
     let mut updated = Value::Object(updated);

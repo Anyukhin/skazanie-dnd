@@ -93,3 +93,38 @@ fn refusals_carry_codes() {
     assert_eq!(m::validate_character_build_command(&other, &state, None), Ok(other.clone()));
     assert_eq!(m::character_build_event(&other), None);
 }
+
+/// Проверяем выбор базовых подклассов в самой команде. Наличие варианта в
+/// справочнике ещё не означает, что его можно сохранить, или что он доступен
+/// до достижения нужного уровня. Механики этих подклассов проверяются отдельно.
+#[test]
+fn all_forty_phb_subclass_choices_unlock_on_their_class_level() {
+    let rows: &[(&str, i64, &[&str])] = &[
+        ("barbarian", 3, &["Путь берсерка", "Путь тотемного воина"]),
+        ("bard", 3, &["Коллегия доблести", "Коллегия знаний"]),
+        ("cleric", 1, &["Домен знаний", "Домен жизни", "Домен света", "Домен природы", "Домен бури", "Домен обмана", "Домен войны"]),
+        ("druid", 2, &["Круг земли", "Круг луны"]),
+        ("fighter", 3, &["Мастер боевых искусств", "Мистический рыцарь", "Чемпион"]),
+        ("monk", 3, &["Путь открытой ладони", "Путь тени", "Путь четырёх стихий"]),
+        ("paladin", 3, &["Клятва преданности", "Клятва древних", "Клятва мести"]),
+        ("ranger", 3, &["Охотник", "Повелитель зверей"]),
+        ("rogue", 3, &["Вор", "Убийца", "Мистический ловкач"]),
+        ("sorcerer", 1, &["Наследие драконьей крови", "Дикая магия"]),
+        ("warlock", 1, &["Архифея", "Исчадие", "Великий Древний"]),
+        ("wizard", 2, &["Школа Воплощения", "Школа Вызова", "Школа Иллюзии", "Школа Некромантии", "Школа Ограждения", "Школа Очарования", "Школа Преобразования", "Школа Прорицания"]),
+    ];
+    let owner = json!({"allowedActorIds": ["hero"]});
+    assert_eq!(rows.iter().map(|(_, _, names)| names.len()).sum::<usize>(), 40);
+    for &(class, unlock, subclasses) in rows {
+        for &subclass in subclasses {
+            let command = json!({"command_type": "SetCharacterChoices", "actor_id": "hero", "subclass": subclass});
+            let at = |level: i64| json!({"ruleset_id": "dnd_5e_2014", "players": [{"id": "hero", "characterClass": class, "level": level}]});
+            if unlock > 1 {
+                let error = m::validate_character_build_command(&command, &at(unlock - 1), Some(&owner)).unwrap_err();
+                assert_eq!(error.code, "CHARACTER_CHOICE_NOT_ALLOWED", "{subclass}");
+            }
+            let choice = m::validate_character_build_command(&command, &at(unlock), Some(&owner)).unwrap();
+            assert_eq!(m::character_build_event(&choice).unwrap()["payload"]["subclass"], subclass);
+        }
+    }
+}

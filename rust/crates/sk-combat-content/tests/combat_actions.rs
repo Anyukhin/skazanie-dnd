@@ -155,3 +155,24 @@ fn extra_attack_counts() {
     assert_eq!(m::weapon_attacks_per_action_for(Some(&fighter(11))), 3.0);
     assert_eq!(m::weapon_attacks_per_action_for(Some(&json!({ "characterClass": "wizard", "level": 12 }))), 1.0);
 }
+
+#[test]
+fn phb_attack_limits_by_level_and_subclass() {
+    for level in 1..=12 {
+        for class in ["barbarian", "bard", "cleric", "druid", "fighter", "monk", "paladin", "ranger", "rogue", "sorcerer", "warlock", "wizard"] {
+            let hero = json!({"characterClass": class, "level": level, "subclassProgressionVersion": 1});
+            let expected = match class {
+                "fighter" if level >= 11 => 3.0,
+                "barbarian" | "fighter" | "monk" | "paladin" | "ranger" if level >= 5 => 2.0,
+                _ => 1.0,
+            };
+            assert_eq!(m::weapon_attacks_per_action_for(Some(&hero)), expected, "{class} ур. {level}");
+        }
+        let mut bard = json!({"characterClass": "bard", "level": level, "subclass": "Коллегия доблести"});
+        assert_eq!(m::weapon_attacks_per_action_for(Some(&bard)), 1.0, "прежний журнал");
+        bard["subclassProgressionVersion"] = json!(1);
+        assert_eq!(m::weapon_attacks_per_action_for(Some(&bard)), if level < 6 { 1.0 } else { 2.0 });
+        bard["subclass"] = json!("Коллегия знаний");
+        assert_eq!(m::weapon_attacks_per_action_for(Some(&bard)), 1.0);
+    }
+}

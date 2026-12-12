@@ -30,7 +30,8 @@ export function featureChoiceGroupsFor(player?: Player) {
     .filter((group) => group.classKey === classKey && level >= group.unlockLevel && (!group.subclass || normalizedName(group.subclass) === subclass))
     .map((group) => ({
       ...structuredClone(group),
-      choiceCount: Number(Object.entries(group.countsByLevel).sort(([left], [right]) => Number(right) - Number(left)).find(([minimum]) => level >= Number(minimum))?.[1] ?? 0),
+      choiceCount: player?.subclassProgressionVersion === 1 && level >= 10 && subclass === 'чемпион' && group.id === 'fighter-fighting-style'
+        ? 2 : Number(Object.entries(group.countsByLevel).sort(([left], [right]) => Number(right) - Number(left)).find(([minimum]) => level >= Number(minimum))?.[1] ?? 0),
     }))
 }
 

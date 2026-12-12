@@ -20,7 +20,7 @@ const stagedCommandsForPilotBuild = async (/** @type {any} */ recipe, /** @type 
 const PILOT = 'PILOT-HTTP'
 const ADVANCE = 'PILOT-LEVELS'
 
-test('пилотные листы 7–10-го уровня, Ярость и Безрассудная атака работают через HTTP', { timeout: runnerTimeout(120_000) }, async (t) => {
+test('пилотные листы 7–12-го уровня, Ярость и Безрассудная атака работают через HTTP', { timeout: runnerTimeout(180_000) }, async (t) => {
   const server = await startTestServer(t, { dice: { format: 'skazanie.test-dice/1', rules: [{ sides: 20, value: 14 }, { value: 'min' }] } })
   const { client: admin } = await setupAdmin(server)
   const { client: owner } = await registerUser(server)
@@ -51,17 +51,18 @@ test('пилотные листы 7–10-го уровня, Ярость и Бе
   const { state: prepared } = await readJournal(server, PILOT)
   // Подготовка высокой награды тестовой кампании. Сами повышения и выбор
   // характеристики проходят через тот же маршрут, что в обычной игре.
-  const tenthLevelExperience = await experienceForLevel(10)
+  const twelfthLevelExperience = await experienceForLevel(12)
   await createCampaign(admin, { code: ADVANCE, state: {
     ruleset_id: RULESET, character_start_level: startLevel, activePlayerId: 'hero-slot-1', partyMemberIds: prepared.partyMemberIds,
-    players: prepared.players.map((hero) => ({ ...hero, experience: tenthLevelExperience })),
+    players: prepared.players.map((hero) => ({ ...hero, experience: twelfthLevelExperience })),
   } })
   for (const [index, recipe] of builds.entries()) {
     const actorId = `hero-slot-${index + 1}`
     const { client: player } = await addPlayer(server, admin, ADVANCE, { heroIds: [actorId] })
     const before = await view(player, ADVANCE, actorId)
     const ability = { fighter: 'con', monk: 'dex' }[recipe.class] ?? 'str'
-    for (let level = startLevel; level < 10; level += 1) {
+    const features = [...recipe.features]
+    for (let level = startLevel; level < 12; level += 1) {
       const command = { command_type: 'LevelUp', actor_id: actorId, expected_level: level }
       const key = `level-${actorId}-${level}`
       const raised = expectStatus(await sendCommand(player, ADVANCE, key, command))
@@ -70,11 +71,25 @@ test('пилотные листы 7–10-го уровня, Ярость и Бе
         const retry = expectStatus(await sendCommand(player, ADVANCE, key, command))
         assert.equal(retry.idempotent_replay, true)
         assert.equal(retry.state_version, raised.state_version)
-        expectStatus(await sendCommand(player, ADVANCE, `asi-${actorId}`, {
+      }
+      if (level === 9 && recipe.subclass === 'Чемпион') {
+        features.push('fighting-style-dueling')
+        expectStatus(await sendCommand(player, ADVANCE, `second-style-${actorId}`, {
           command_type: 'SetCharacterChoices', actor_id: actorId, subclass: recipe.subclass,
-          class_skill_proficiencies: recipe.class_skills, selected_feature_ids: recipe.features,
-          ability_score_level: 8, ability_score_increases: [ability],
+          class_skill_proficiencies: recipe.class_skills, selected_feature_ids: features,
         }))
+        assert.deepEqual((await view(player, ADVANCE, actorId)).selectedFeatureIds, features)
+      }
+      if (level === 7 || level === 11) {
+        const selected = level === 7 ? ability : 'int'
+        expectStatus(await sendCommand(player, ADVANCE, `asi-${actorId}-${level + 1}`, {
+          command_type: 'SetCharacterChoices', actor_id: actorId, subclass: recipe.subclass,
+          class_skill_proficiencies: recipe.class_skills, selected_feature_ids: features,
+          ability_score_level: level + 1, ability_score_increases: [selected],
+        }))
+        const updated = await view(player, ADVANCE, actorId)
+        assert.equal(updated.maxHp, updated.characterSheet.hit_points.value, recipe.id)
+        assert.deepEqual(updated.abilityScoreIncreases[String(level + 1)], [selected])
       }
     }
     const hero = await view(player, ADVANCE, actorId)
@@ -83,7 +98,8 @@ test('пилотные листы 7–10-го уровня, Ярость и Бе
   }
   await server.restart()
   const loaded = expectStatus(await admin.get(`/api/rooms/${ADVANCE}`)).state
-  assert.deepEqual(loaded.players.map((hero) => hero.level), [10, 10, 10, 10])
+  assert.deepEqual(loaded.players.map((hero) => hero.level), [12, 12, 12, 12])
+  assert.equal(loaded.players.find((hero) => hero.characterClass === 'fighter').selectedFeatureIds.length, 2)
 
   const barbarian = prepared.players.find((hero) => hero.characterClass === 'barbarian')
   const actorId = barbarian.id

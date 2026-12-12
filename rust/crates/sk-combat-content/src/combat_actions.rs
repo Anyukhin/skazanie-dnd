@@ -324,6 +324,9 @@ static SUBCLASS_ACTIONS: LazyLock<Vec<(String, Vec<Value>)>> = LazyLock::new(|| 
             action("wild-shape", "Дикая форма", json!({"actionType":"bonus_action","minimumLevel":2,"resource":"wild_shape","description":"Боевой дикий облик: бонусным действием принять облик зверя (ПО 1 со 2-го уровня, с 6-го — уровень / 3): его хиты, КД, скорость и атака. Повторно — вернуться в свой облик. В облике нельзя колдовать.","effect":{"kind":"wild_shape"}})),
             action("druid-krug-luny-boevoy-dikiy-oblik", "Целебный облик", json!({"actionType":"bonus_action","minimumLevel":2,"description":"В диком облике бонусным действием потратить ячейку заклинаний и восстановить 1к8 хитов за каждый её круг.","effect":{"kind":"wild_shape_heal"}})),
         ]),
+        (normalized_text("Коллегия доблести"), vec![
+            action("extra-attack", "Дополнительная атака", json!({"target":"enemy","range":600,"minimumLevel":6,"requiresWeapon":true,"description":"Дважды атаковать оружием действием Атака.","effect":{"kind":"weapon_attack","attacks":2}})),
+        ]),
         (normalized_text("Коллегия знаний"), vec![
             action("bard-kollegiya-znaniy-ostroe-slovtso", "Острое словцо", json!({"actionType":"reaction","target":"self","minimumLevel":3,"resource":"bardic_inspiration","description":"Реакцией, когда враг в 60 футах попадает броском атаки по герою, вычесть из броска кость Вдохновения барда — удар может сорваться. Тратит одно Вдохновение.","effect":{"kind":"ally_attack_reaction","reaction":"cutting-words"}})),
         ]),
@@ -498,7 +501,14 @@ fn feature_selected(actor: Option<&Value>, id: Option<&Value>) -> bool {
 fn curated_actions_for(actor: Option<&Value>, class_key: Option<&str>, subclass: Option<&str>) -> Vec<&'static Value> {
     // Умение подкласса с тем же id заменяет умение класса (Боевой дикий облик
     // Круга луны — та же «Дикая форма», только бонусным действием).
-    let subclass_list = subclass_actions(subclass);
+    let subclass_list = if class_key == Some("bard") && subclass == Some("Коллегия доблести")
+        && prop(actor, "subclassProgressionVersion").and_then(Value::as_i64) != Some(1)
+    {
+        // Старые события расходуют атаки по прежнему лимиту.
+        &[][..]
+    } else {
+        subclass_actions(subclass)
+    };
     let subclass_ids: Vec<&Value> = subclass_list.iter().filter_map(|entry| entry.get("id")).collect();
     let Some(class_key) = class_key else {
         return Vec::new();

@@ -10,9 +10,12 @@ const fullSlots = [[], [2], [3], [4, 2], [4, 3], [4, 3, 2], [4, 3, 3], [4, 3, 3,
 const halfSlots = [[], [], [2], [3], [3], [4, 2], [4, 2], [4, 3], [4, 3], [4, 3, 2], [4, 3, 2], [4, 3, 3], [4, 3, 3]]
 const pactSlots = [null, [1, 1], [2, 1], [2, 2], [2, 2], [2, 3], [2, 3], [2, 4], [2, 4], [2, 5], [2, 5], [3, 5], [3, 5]] as const
 
-type Caster = { key: string; ability: CombatSpell['spellcastingAbility']; progression: 'full' | 'half' | 'pact' }
+const thirdSlots = [[], [], [], [2], [3], [3], [3], [4, 2], [4, 2], [4, 2], [4, 3], [4, 3], [4, 3]]
+type Caster = { key: string; ability: CombatSpell['spellcastingAbility']; progression: 'full' | 'half' | 'third' | 'pact' }
 
 const CANTRIPS: Record<string, number[]> = {
+  fighter: [0, 0, 0, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3],
+  rogue: [0, 0, 0, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4],
   bard: [0, 2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4],
   cleric: [0, 3, 3, 3, 4, 4, 4, 4, 4, 4, 5, 5, 5],
   druid: [0, 2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4],
@@ -22,14 +25,22 @@ const CANTRIPS: Record<string, number[]> = {
 }
 
 const SPELLS_KNOWN: Record<string, number[]> = {
+  fighter: [0, 0, 0, 3, 4, 4, 4, 5, 6, 6, 7, 8, 8],
+  rogue: [0, 0, 0, 3, 4, 4, 4, 5, 6, 6, 7, 8, 8],
   bard: [0, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 15],
   ranger: [0, 0, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7],
   sorcerer: [0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 12],
   warlock: [0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 11, 11],
 }
 
-function caster(player?: Player): Caster | null {
+function caster(player?: Player, previewRuleset?: string): Caster | null {
   const explicit = player?.characterClass
+  // В редакторе игрок выбирает подкласс и заклинания до первой отправки.
+  // На сохранённом листе доступность подтверждает событие сервера.
+  if ((previewRuleset === 'dnd_5e_2014' || player?.subclassProgressionVersion === 1) && Number(player?.level) >= 3) {
+    if (explicit === 'fighter' && player?.subclass === 'Мистический рыцарь') return { key: explicit, ability: 'int', progression: 'third' }
+    if (explicit === 'rogue' && player?.subclass === 'Мистический ловкач') return { key: explicit, ability: 'int', progression: 'third' }
+  }
   if (explicit === 'cleric') return { key: 'cleric', ability: 'wis', progression: 'full' }
   if (explicit === 'druid') return { key: 'druid', ability: 'wis', progression: 'full' }
   if (explicit === 'bard') return { key: 'bard', ability: 'cha', progression: 'full' }
@@ -52,8 +63,8 @@ function caster(player?: Player): Caster | null {
 
 const selectedIds = (player: Player | undefined, key: 'knownSpellIds' | 'preparedSpellIds') => Object.hasOwn(player ?? {}, key) ? new Set((player?.[key] ?? []).map(String)) : null
 
-export function spellSelectionRules(player?: Player) {
-  const profile = caster(player)
+export function spellSelectionRules(player?: Player, previewRuleset?: string) {
+  const profile = caster(player, previewRuleset)
   if (!profile) return null
   const level = Math.max(1, Math.min(12, Number(player?.level) || 1))
   const modifier = Math.floor(((player?.abilities?.[profile.ability] ?? 10) - 10) / 2)
@@ -68,7 +79,12 @@ export function spellSelectionRules(player?: Player) {
     spellsKnown: SPELLS_KNOWN[profile.key]?.[level] ?? 0,
     preparedLimit,
     spellbookMinimum: profile.key === 'wizard' ? 6 + (level - 1) * 2 : 0,
-    maximumSpellLevel: profile.progression === 'full' ? fullSlots[level].length : profile.progression === 'half' ? halfSlots[level].length : level >= 11 ? 6 : pactSlots[level]?.[1] ?? 0,
+    maximumSpellLevel: profile.progression === 'full' ? fullSlots[level].length : profile.progression === 'half' ? halfSlots[level].length
+      : profile.progression === 'third' ? thirdSlots[level].length : level >= 11 ? 6 : pactSlots[level]?.[1] ?? 0,
+    ...(profile.progression === 'third' ? {
+      schools: profile.key === 'fighter' ? ['Ограждение', 'Воплощение'] : ['Иллюзия', 'Очарование'],
+      unrestricted: level >= 8 ? 2 : 1,
+    } : {}),
   }
 }
 
@@ -81,6 +97,8 @@ export function spellNameById(id: string | null | undefined): string | null {
 
 export type CatalogCombatSpell = CombatSpell & {
   school?: string
+  sourceBooks?: string[]
+  sourceClasses?: string[]
   classes?: readonly string[]
   subclasses?: readonly string[]
 }
@@ -120,18 +138,24 @@ export function allCatalogCombatSpells(projectedSpells: readonly Partial<Catalog
   })
 }
 
-export function fallbackCombatSpells(player?: Player, rulesetId = 'srd_5_2_1'): CombatSpell[] {
-  const profile = caster(player)
+function isPhbWizardSpell(spell: CatalogCombatSpell) {
+  return spell.sourceBooks?.some((book) => book.toLowerCase() === "player's handbook") && spell.sourceClasses?.includes('волшебник')
+}
+
+export function fallbackCombatSpells(player?: Player, rulesetId = 'srd_5_2_1'): CatalogCombatSpell[] {
+  const profile = caster(player, rulesetId)
   if (!profile) return []
   const sourceBackedComponents = rulesetId === 'dnd_5e_2014'
   const level = Math.max(1, Math.min(12, Number(player?.level) || 1))
-  const maximum = profile.progression === 'full' ? fullSlots[level].length : profile.progression === 'half' ? halfSlots[level].length : level >= 11 ? 6 : pactSlots[level]?.[1] ?? 0
-  const known = selectedIds(player, 'knownSpellIds')
+  const rules = spellSelectionRules(player, rulesetId)
+  const maximum = rules?.maximumSpellLevel ?? 0
+  const known = selectedIds(player, 'knownSpellIds') ?? (profile.progression === 'third' ? new Set<string>() : null)
   const prepared = selectedIds(player, 'preparedSpellIds')
-  const rules = spellSelectionRules(player)
   const overrides = mechanicsOverrides.spells as unknown as Record<string, Partial<CombatSpell>>
   return (catalogPayload.spells as unknown as CombatSpell[])
-    .filter((spell) => isClassSpellAvailable(spell, profile.key, player) && (spell.level === 0 || spell.level <= maximum))
+    .filter((spell) => spell.level <= maximum && (profile.progression === 'third'
+      ? isPhbWizardSpell(spell)
+      : isClassSpellAvailable(spell, profile.key, player)))
     .map((spell) => {
       const isPrepared = spell.level === 0 ? (known ? known.has(spell.id) : true)
         : rules?.mode === 'known' ? (known ? known.has(spell.id) : true)
@@ -173,6 +197,6 @@ export function fallbackSpellResources(player?: Player): Record<string, { curren
     const pact = pactSlots[level]
     return { ...(pact ? { pact_slots: { current: pact[0], max: pact[0] } } : {}), ...(level >= 11 ? { mystic_arcanum_6: { current: 1, max: 1 } } : {}) }
   }
-  const slots = profile.progression === 'full' ? fullSlots[level] : halfSlots[level]
+  const slots = profile.progression === 'full' ? fullSlots[level] : profile.progression === 'third' ? thirdSlots[level] : halfSlots[level]
   return Object.fromEntries(slots.map((maximum, index) => [`spell_slots_${index + 1}`, { current: maximum, max: maximum }]))
 }
