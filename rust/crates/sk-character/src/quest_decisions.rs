@@ -240,6 +240,11 @@ fn derive_quest_decision(state: &Value, draft: &DecisionDraft<'_>) -> Result<Vec
     if known.get("status") != quest.get("status") || known.get("giver_npc_id") != quest.get("giver_npc_id") {
         return refuse("Сейчас решение по этому поручению недоступно. Уточните его условия в мире.", "QUEST_DECISION_UNAVAILABLE");
     }
+    if draft.acceptance && draft.quest_id == sk_social::court::CROWN_REPORT {
+        if let Some(reason) = sk_social::court::report_refusal(state, draft.actor_id) {
+            return refuse(reason, "QUEST_DECISION_UNAVAILABLE");
+        }
+    }
     if draft.acceptance && quest_is_impossible(state, Some(quest)) {
         return refuse("Необходимый для поручения NPC погиб", "WORLD_QUEST_IMPOSSIBLE");
     }

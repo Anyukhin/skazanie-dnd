@@ -2121,11 +2121,24 @@ fn insert_viewer_cards(room: &mut Map<String, Value>, state: &Value, actor_s: &s
     room.insert("tavern".into(), sk_npc_world::tavern_life::tavern_for_viewer(state, &player).unwrap_or(Value::Null));
     room.insert("blessings".into(), sk_npc_world::blessings::blessings_for_viewer(state, &player));
     room.insert("lockpicking".into(), sk_ruleset::lockpicking::lockpicking_for_viewer(Some(state), Some(&actor_value)));
-    let court = match sk_attention::scenario_attention::scenario_court_for_viewer(state, actor_s) {
+    let court = match sk_attention::scenario_attention::scenario_court_for_viewer(state, actor_s)
+        .filter(|_| sk_social::court::crown_service_refusal(state, actor_s).is_none())
+    {
         Some(court) => serde_json::to_value(court).map_err(|error| ProjectionError::type_error(error.to_string()))?,
         None => Value::Null,
     };
     room.insert("scenario_court".into(), court);
+    // У каждого героя свой допуск. Не передаём ни причину, ни скрытое
+    // назначение нового представителя, только доступность уже видимого действия.
+    if let Some(report) = room.get_mut("worldMemory").and_then(|memory| memory.get_mut("quests"))
+        .and_then(Value::as_array_mut).and_then(|quests| quests.iter_mut().find(|quest| {
+            quest["id"] == sk_social::court::CROWN_REPORT && quest["status"] == "offered"
+        }))
+    {
+        if sk_social::court::report_refusal(state, actor_s).is_some() {
+            report["can_accept"] = Value::Bool(false);
+        }
+    }
     // Только когда действие доступно: прочие комнаты и эталоны без ключа.
     if let Some(choices) = sk_rules::validate::scenario_lines::scenario_choices_for_viewer(state, actor_s) {
         room.insert("scenario_choices".into(), choices);
@@ -2294,7 +2307,7 @@ fn protected_npcs_peaceful(state: &Value, mut scene_npcs: Vec<Value>) -> Vec<Val
 }
 
 /// Следующий шаг выводится из уже открытой зрителю памяти.
-fn apply_astohan_journal_guidance(state: &Value, scene: &mut Value, memory: &mut Value) {
+fn apply_astohan_journal_guidance(state: &Value, scene: &mut Value, memory: &mut Value, hero: &str) {
     let concept = state.get("campaignConcept");
     let arc = get(concept, "arc");
     if !is_str(get(arc, "scenario_id"), "astohan-dragon-hunt") || !is_str(get(arc, "version"), "skazanie:scenario-arc-v1")
@@ -2306,13 +2319,49 @@ fn apply_astohan_journal_guidance(state: &Value, scene: &mut Value, memory: &mut
         arr(memory.get("facts")).iter().any(|fact| is_str(fact.get("predicate"), "discovery") && is_str(fact.get("supersedes_fact_id"), &id))
             || arr(memory.get("knowledge_revealed")).iter().any(|entry| is_str(entry.get("fact_id"), &id))
     };
-    if !knows("camp-gedrik") {
-        return;
-    }
-    let both = knows("stormberg-journal-page");
+    let testimony = knows("camp-gedrik");
+    let both = testimony && knows("stormberg-journal-page");
     let signed = plain(state.get("dialogues")).is_some_and(|dialogues| dialogues.values().any(|entry| {
         arr(entry.get("flags")).iter().any(|flag| is_str(Some(flag), "ares-signed-confession"))
     }));
+    let independent = sk_scenario::protected_npcs::crown_independent(state);
+    let estranged = sk_social::court::personal_conflict(state, hero);
+    let personal = estranged || sk_social::court::refused_service(state, hero);
+    if independent || personal {
+        // Сохранённая прежней версией цель аудиенции могла остаться у уже
+        // ушедшего от короны героя. Общее решение и квесты других не трогаем.
+        let stale = |value: &Value| value.as_str().is_some_and(|text| {
+            text.starts_with("Получить поручение Ареса") || text.starts_with("Получить кошель короля")
+        });
+        let next = if signed { "Предъявить подписанное признание Саргату в Жаровне Вулканиса." }
+            else if both { "Предъявить двору собранные показания или обсудить их с Саргатом." }
+            else if testimony { "Сверить показания Гедрика с походным журналом в архиве Штормберга." }
+            else { "Изучить донесения о налёте и выбрать, с чего начать расследование." };
+        if is_str(scene.get("location_id"), "astohan-stormberg") && stale(&scene["objective"]) {
+            scene["objective"] = json!(next);
+        }
+        for quest in memory["quests"].as_array_mut().into_iter().flatten() {
+            if quest["status"] != "active" {
+                continue;
+            }
+            if quest["id"] == "quest:chapter:1" && stale(&quest["title"]) {
+                quest["title"] = json!(next);
+            }
+            // Та же начальная цель есть в списке задач расследования.
+            // Остальные пункты и ответственного за общее задание сохраняем.
+            for entry in quest.get_mut("objectives").and_then(Value::as_array_mut).into_iter().flatten() {
+                if stale(entry) {
+                    *entry = json!(next);
+                }
+            }
+        }
+        if independent || estranged {
+            return;
+        }
+    }
+    if !testimony {
+        return;
+    }
     let wants_signature = both && !signed;
     let current_id = format!("quest:chapter:{}", js::s(get(state.get("adventure"), "chapter")));
     let at_camp = is_str(scene.get("location_id"), "astohan-quiet-watch-camp")
@@ -2451,7 +2500,7 @@ fn player_room(raw_state: &Value, user: Option<&Value>, actor: &Value) -> R<Valu
     let viewer_card = json!({ "playerId": actor_s, "isAdmin": false, "isPartyMember": true });
     let mut memory = sk_memory::world_memory::world_memory_for_viewer(get(source, "worldMemory").unwrap_or(&Value::Null), &viewer_card);
     if let Some(scene) = room.get_mut("scene") {
-        apply_astohan_journal_guidance(state, scene, &mut memory);
+        apply_astohan_journal_guidance(state, scene, &mut memory, &actor_s);
     }
     room.insert("worldMemory".into(), compact_public_memory(memory, user));
     // Карточка зрителя со `state` — без копии состояния в неё (Ск4).
