@@ -445,6 +445,15 @@ fn line_outcomes_reach_the_epilogue() {
     assert_eq!(read.wergild_cp, Some(30_000));
     let text = scenario_composed_epilogue(&state).expect("составной эпилог").text();
     assert!(text.contains(&coins_label(30_000)), "сумма виры — из состояния: {text}");
+    assert!(!text.contains("задаток"), "сумма без записи о клятве не доказывает долг");
+
+    state["scenario_lines"]["wergild"] = json!({ "paid_cp": 30_000, "oath": true, "promised_cp": 70_000 });
+    let sworn = scenario_composed_epilogue(&state).expect("составной эпилог с клятвой");
+    let pledge = sworn.part("scenario-fate:wergild:oath").expect("клятва");
+    assert!(pledge.contains("задаток 300 зм") && pledge.contains("700 зм") && pledge.contains("тридцать дней"), "{pledge}");
+    assert!(sworn.part("scenario-fate:wergild:paid:30000").is_none());
+    let other = EpilogueFates { ending: "slain".into(), ..fates(&state) };
+    assert!(!compose_scenario_epilogue(scenario(), &other).expect("другая развязка").text().contains("задаток"));
 
     state["scenario_lines"]["gedrik"] = json!({ "outcome": "gone" });
     state["scenario_lines"]["wergild"] = json!({ "paid_cp": 0 });
