@@ -94,6 +94,9 @@ pub(super) fn spell_selections_updated(state: &mut Value, event: &Event) -> Redu
             if let Some(level) = payload.get("subclass_spell_swap_level") {
                 map.insert("subclassSpellSwapLevel".into(), level.clone());
             }
+            if let Some(secrets) = payload.get("bard_secrets").filter(|value| value.is_object()) {
+                map.insert("bardSecrets".into(), secrets.clone());
+            }
         }
     });
     let key = target_key(event);
@@ -117,6 +120,9 @@ pub(super) fn character_choices_updated(state: &mut Value, event: &Event) -> Red
     patch.insert("subclass".into(), Value::String(s(field("subclass"))));
     if safe_int(field("subclass_progression_version"), 0) >= 1 {
         patch.insert("subclassProgressionVersion".into(), json!(1));
+    }
+    if safe_int(field("bard_secrets_version"), 0) == 1 {
+        patch.insert("bardSecrets".into(), json!({}));
     }
     patch.insert("classSkillProficiencies".into(), js::strings_value(unique_strings(field("class_skill_proficiencies"))));
     patch.insert("selectedFeatureIds".into(), js::strings_value(unique_strings(field("selected_feature_ids"))));

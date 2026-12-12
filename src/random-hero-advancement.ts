@@ -159,7 +159,7 @@ function choicesCommand(player: Player, random: Random, phb: boolean): RandomAdv
  * книгу из одних заблокированных карточек.
  */
 function spellsCommand(player: Player, rulesetId: string, random: Random): RandomAdvancementCommand | null {
-  const rules = spellSelectionRules(player)
+  const rules = spellSelectionRules(player, rulesetId)
   if (!rules) return null
   const existing = new Set([...(player.knownSpellIds ?? []), ...(player.preparedSpellIds ?? [])])
   const expanded = player.creationBenefits?.expanded_spells
@@ -169,7 +169,8 @@ function spellsCommand(player: Player, rulesetId: string, random: Random): Rando
     // книгами. В исходных данных такие классы идут с пометкой «(TCE)».
     const { sourceBooks, sourceClasses } = spell
     return sourceBooks?.some((book) => book.toLowerCase() === "player's handbook")
-      && (sourceClasses?.includes(PHB_SPELL_CLASS[rules.classKey]) || (Array.isArray(expanded) && expanded.includes(spell.id)))
+      && (sourceClasses?.includes(PHB_SPELL_CLASS[rules.classKey]) || (Array.isArray(expanded) && expanded.includes(spell.id))
+        || (spell.level > 0 && rules.secrets?.pending.some((cap) => spell.level <= cap)))
   })
   const byId = new Map(available.map((spell) => [spell.id, spell]))
   const rank = (id: string) => {
@@ -201,8 +202,14 @@ function spellsCommand(player: Player, rulesetId: string, random: Random): Rando
   let free = (rules.unrestricted ?? 0) - keptLeveled.filter((id) => !inSchool(id)).length
   const ordered = pickLeveled(leveledPool.filter((id) => !keptLeveled.includes(id)), leveledPool.length)
   const nextLeveled = [...keptLeveled]
+  for (const cap of rules.secrets?.pending ?? []) {
+    if (nextLeveled.length >= knownTarget) break
+    const secret = ordered.find((id) => !nextLeveled.includes(id) && levelOf(id) <= cap && !byId.get(id)?.sourceClasses?.includes('бард') && rank(id) < 2)
+    if (secret) nextLeveled.push(secret)
+  }
   for (const id of ordered) {
     if (nextLeveled.length >= knownTarget) break
+    if (rules.secrets && !byId.get(id)?.sourceClasses?.includes('бард')) continue
     if (!inSchool(id)) {
       if (free <= 0) continue
       free -= 1

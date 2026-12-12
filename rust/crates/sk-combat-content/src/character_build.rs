@@ -480,6 +480,9 @@ pub fn validate_character_build_command(command: &Value, state: &Value, context:
         let canonical_subclass = normalized_combat_subclass_for(Some(&candidate)).unwrap_or_default();
         let canonical_skills = normalized_class_skill_proficiencies(Some(&candidate));
         let canonical_features = normalized_selected_feature_ids(Some(&candidate));
+        if actor_value["bardSecrets"]["6"].is_array() && canonical_subclass != "Коллегия знаний" {
+            return Err(CharacterBuildValidationError::new("Вы уже выбрали дополнительные Тайны магии Коллегии знаний", "CHARACTER_CHOICE_NOT_ALLOWED"));
+        }
         if (!subclass.is_empty() && canonical_subclass != subclass) || !same_ids(&class_skills, &canonical_skills) || !same_ids(&selected_features, &canonical_features) {
             return Err(CharacterBuildValidationError::new("Выбор подкласса, навыков или классовых особенностей недоступен для уровня героя", "CHARACTER_CHOICE_NOT_ALLOWED"));
         }
@@ -528,6 +531,11 @@ pub fn validate_character_build_command(command: &Value, state: &Value, context:
         return Err(CharacterBuildValidationError::new("У этого героя нет доступной системы заклинаний", "SPELLCASTING_NOT_AVAILABLE"));
     }
     let mut candidate = actor_value.as_object().cloned().unwrap_or_default();
+    let secrets = crate::combat_spells::bard::selection(actor_value, &known)
+        .map_err(|reason| CharacterBuildValidationError::new(reason, "SPELL_SELECTION_NOT_ALLOWED"))?;
+    if let Some(value) = &secrets {
+        candidate.insert("bardSecrets".into(), value.clone());
+    }
     candidate.insert("knownSpellIds".into(), json!(known));
     candidate.insert("preparedSpellIds".into(), json!(prepared));
     let normalized = normalized_spell_selections_for(Some(&Value::Object(candidate)));
@@ -541,6 +549,10 @@ pub fn validate_character_build_command(command: &Value, state: &Value, context:
         return Err(CharacterBuildValidationError::new(reason, "SPELL_SELECTION_NOT_ALLOWED"));
     }
     let mut safe = command.as_object().cloned().unwrap_or_default();
+    safe.shift_remove("bard_secrets");
+    if let Some(value) = secrets {
+        safe.insert("bard_secrets".into(), value);
+    }
     safe.shift_remove("subclass_spell_swap_level");
     if rules.is_some_and(|rules| matches!(rules.class_key, "fighter" | "rogue"))
         && array(actor_value.get("knownSpellIds")).iter().any(|old| !known.iter().any(|id| old.as_str() == Some(id.as_str())))
@@ -581,7 +593,7 @@ pub fn character_build_event(command: &Value) -> Option<Value> {
         return None;
     }
     let mut payload = Map::new();
-    for key in ["known_spell_ids", "prepared_spell_ids", "subclass_spell_swap_level"] {
+    for key in ["known_spell_ids", "prepared_spell_ids", "subclass_spell_swap_level", "bard_secrets"] {
         if let Some(value) = field(key) {
             payload.insert(key.into(), value.clone());
         }

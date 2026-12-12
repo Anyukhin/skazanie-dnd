@@ -63,20 +63,45 @@ function caster(player?: Player, previewRuleset?: string): Caster | null {
 
 const selectedIds = (player: Player | undefined, key: 'knownSpellIds' | 'preparedSpellIds') => Object.hasOwn(player ?? {}, key) ? new Set((player?.[key] ?? []).map(String)) : null
 
+const catalogCantrips = new Set(catalogPayload.spells.filter((spell) => spell.level === 0).map((spell) => spell.id))
+
+/** У каждой ступени собственный предел круга. При просмотре черновика
+ * дополнительный заговор занимает место одного заклинания Тайн. */
+function bardSecrets(player: Player, level: number, baseCantrips: number) {
+  const lore = player.subclass === 'Коллегия знаний' && level >= 6
+  if (!lore && level < 10) return null
+  const pending: number[] = []
+  const chosen: string[] = []
+  for (const tier of ['6', '10'] as const) {
+    if (tier === '6' ? !lore : level < 10) continue
+    const saved = player.bardSecrets?.[tier]
+    if (saved) chosen.push(...saved.filter((id): id is string => id !== null))
+    else pending.push(...(tier === '6' ? [3, 3] : [5, 5]))
+  }
+  const previous = chosen.filter((id) => catalogCantrips.has(id)).length
+  const proposed = (player.knownSpellIds ?? []).filter((id) => catalogCantrips.has(id)).length - baseCantrips
+  const extra = Math.max(previous, Math.min(proposed, previous + pending.length))
+  return { chosen, pending, extra, bonus: lore ? 2 : 0, maximumCantrips: baseCantrips + previous + pending.length }
+}
+
 export function spellSelectionRules(player?: Player, previewRuleset?: string) {
   const profile = caster(player, previewRuleset)
   if (!profile) return null
   const level = Math.max(1, Math.min(12, Number(player?.level) || 1))
   const modifier = Math.floor(((player?.abilities?.[profile.ability] ?? 10) - 10) / 2)
   const mode = profile.key === 'wizard' ? 'spellbook' : SPELLS_KNOWN[profile.key] ? 'known' : 'prepared'
+  const baseCantrips = CANTRIPS[profile.key]?.[level] ?? 0
+  const secrets = profile.key === 'bard' && player && (previewRuleset === 'dnd_5e_2014' || player.bardSecrets)
+    ? bardSecrets(player, level, baseCantrips) : null
   const preparedLimit = profile.key === 'paladin' ? (level < 2 ? 0 : Math.max(1, Math.floor(level / 2) + modifier))
     : mode === 'prepared' || profile.key === 'wizard' ? Math.max(1, level + modifier)
       : 0
   return {
     classKey: profile.key,
     mode,
-    cantrips: CANTRIPS[profile.key]?.[level] ?? 0,
-    spellsKnown: SPELLS_KNOWN[profile.key]?.[level] ?? 0,
+    cantrips: baseCantrips + (secrets?.extra ?? 0),
+    spellsKnown: (SPELLS_KNOWN[profile.key]?.[level] ?? 0) + (secrets?.bonus ?? 0) - (secrets?.extra ?? 0),
+    ...(secrets ? { secrets } : {}),
     preparedLimit,
     spellbookMinimum: profile.key === 'wizard' ? 6 + (level - 1) * 2 : 0,
     maximumSpellLevel: profile.progression === 'full' ? fullSlots[level].length : profile.progression === 'half' ? halfSlots[level].length
@@ -149,13 +174,20 @@ export function fallbackCombatSpells(player?: Player, rulesetId = 'srd_5_2_1'): 
   const level = Math.max(1, Math.min(12, Number(player?.level) || 1))
   const rules = spellSelectionRules(player, rulesetId)
   const maximum = rules?.maximumSpellLevel ?? 0
-  const known = selectedIds(player, 'knownSpellIds') ?? (profile.progression === 'third' ? new Set<string>() : null)
+  const known = selectedIds(player, 'knownSpellIds') ?? (profile.progression === 'third' || rules?.secrets ? new Set<string>() : null)
   const prepared = selectedIds(player, 'preparedSpellIds')
   const overrides = mechanicsOverrides.spells as unknown as Record<string, Partial<CombatSpell>>
   return (catalogPayload.spells as unknown as CombatSpell[])
-    .filter((spell) => spell.level <= maximum && (profile.progression === 'third'
-      ? isPhbWizardSpell(spell)
-      : isClassSpellAvailable(spell, profile.key, player)))
+    .filter((spell) => {
+      if (spell.level > maximum) return false
+      if (profile.progression === 'third') return isPhbWizardSpell(spell)
+      const ordinary = isClassSpellAvailable(spell, profile.key, player)
+      const secrets = rules?.secrets
+      if (!secrets) return ordinary
+      const source = spell as CatalogCombatSpell
+      if (source.sourceClasses?.includes('бард') || !source.sourceBooks?.some((book) => book.toLowerCase() === "player's handbook")) return ordinary
+      return (ordinary && known?.has(spell.id)) || secrets.chosen.includes(spell.id) || secrets.pending.some((max) => spell.level <= max)
+    })
     .map((spell) => {
       const isPrepared = spell.level === 0 ? (known ? known.has(spell.id) : true)
         : rules?.mode === 'known' ? (known ? known.has(spell.id) : true)

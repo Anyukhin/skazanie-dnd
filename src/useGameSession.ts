@@ -2402,6 +2402,7 @@ export function useGameSession(options: {
     }
     if (commands.length) await executeCharacterBuild(commands)
     const mechanical = new Set<keyof Player>([
+      'subclassProgressionVersion', 'subclassSpellSwapLevel', 'bardSecrets',
       'subclass', 'classSkillProficiencies', 'selectedFeatureIds', 'knownSpellIds', 'preparedSpellIds', 'abilityScoreIncreases', 'levelFeats',
       'role', 'characterClass', 'level', 'experience', 'hp', 'maxHp', 'armor', 'speed', 'proficiency', 'abilities', 'currency',
       'inventory', 'combatActions', 'combatSpells',
