@@ -177,6 +177,16 @@ test('Отказ от задания отрядом открывает голо�
   assert.equal(restored.state.agentInteraction.id, first.state.agentInteraction.id)
 })
 
+test('Отказ служить королю без обращения не выдаёт кошель и не решает за отряд', { timeout: runnerTimeout(90_000) }, async t => {
+  const { say, journal } = await openCourt(t, 'INTENT-SERVICE')
+  const before = (await journal()).state
+  const result = expectStatus(await say('service', 'Я отказываюсь служить королю Аресу. Не беру кошель и не принимаю поручение'))
+  assert.equal(result.mechanics.find(e => e.event_type === 'DialogueOptionChosen')?.payload.option_id, 'refuse-service', result.narration)
+  assert.ok(!types(result).some(type => ['PartyDecisionOpened', 'QuestAccepted', 'QuestResolved'].includes(type)))
+  const after = (await journal()).state
+  assert.deepEqual(after.players[0].currency, before.players[0].currency)
+})
+
 test('Слова против короля идут в авторский разговор без выдуманной улики', { timeout: runnerTimeout(90_000) }, async t => {
   const { say, journal } = await openCourt(t, 'INTENT-COURT')
   const about = expectStatus(await say('about', 'Арес, я отказываюсь от службы?', { npc_id: king }))

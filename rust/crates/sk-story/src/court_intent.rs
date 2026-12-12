@@ -23,7 +23,7 @@ pub fn court_option(npc_id: &str, message: &str) -> Option<&'static str> {
         return None;
     }
     let words = normalized(message);
-    if words.contains(['«', '»', '"', '“', '”']) || text::test(re!(r"(?<!\p{L})(?:если|бы|либо|иначе|или)(?!\p{L})", "u"), &words) {
+    if words.contains(['«', '»', '"', '“', '”']) || text::test(re!(r"(?<!\p{L})(?:если|бы|либо|иначе|или|пока|когда)(?!\p{L})", "u"), &words) {
         return None;
     }
     let mut selected = None;
@@ -37,7 +37,7 @@ pub fn court_option(npc_id: &str, message: &str) -> Option<&'static str> {
         let option = if npc_id == "astohan-ares" && !words.contains('?') && matches!(lead, "берем кошель" | "беру кошель" | "возьмем кошель" | "возьму кошель") {
             "purse"
         } else if npc_id == "astohan-ares" && text::test(
-            re!(r"^(?:отказыва(?:юсь|емся) от (?:(?:вашего|этого|королевского|вашей|королевской) )?(?:службы|поручения|задания)(?: (?:королю|короне|аресу|короля(?: ареса)?|ареса|короны))?(?:$| и |,)|не (?:буду|будем|стану|станем) служить (?:вам|королю|короне|аресу)$|служить (?:вам|королю|короне|аресу) не (?:буду|будем|стану|станем)$)", "u"), lead,
+            re!(r"^(?:отказыва(?:юсь|емся) от (?:(?:вашего|этого|королевского|вашей|королевской) )?(?:службы|поручения|задания)(?: (?:королю|короне|аресу|короля(?: ареса)?|ареса|короны))?(?:$| и |,)|(?:отказыва(?:юсь|емся)|не (?:буду|будем|стану|станем)) служить (?:вам|королю(?: аресу)?|короне|аресу)(?:$| и |,)|служить (?:вам|королю(?: аресу)?|короне|аресу) не (?:буду|будем|стану|станем)$)", "u"), lead,
         ) {
             "refuse-service"
         } else if npc_id == "astohan-ares" && text::test(
@@ -96,6 +96,8 @@ mod tests {
         }
         assert_eq!(court_option(king, "Я тоже отказываюсь от службы и не возьму ваших денег."), Some("refuse-service"));
         assert_eq!(court_option(king, "Мы отказываемся от вашего поручения. Служить короне не будем."), Some("refuse-service"));
+        assert_eq!(court_option(king, "Я отказываюсь служить королю Аресу. Не беру кошель и не принимаю поручение"), Some("refuse-service"));
+        assert_eq!(court_option(king, "Я отказываюсь служить королю Аресу, пока он не ответит"), None);
         assert_eq!(court_option(king, "Прошу прощения за свои слова."), Some("reconcile"));
         assert_eq!(court_option(king, "Берём кошель."), Some("purse"));
         assert_eq!(court_option(king, "При всём дворе обвиняю вас в сокрытии правды! Требую публичного признания."), Some("accuse"));
