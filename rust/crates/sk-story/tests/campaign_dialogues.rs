@@ -60,3 +60,14 @@ fn catalog_round_trips_like_js() {
     assert_eq!(first.id, "astohan-ares");
     assert!(first.options.iter().any(|option| option.id == "task"));
 }
+
+#[test]
+fn gedrik_does_not_contradict_the_death_of_vulkanis() {
+    let gedrik = DIALOGUES.iter().find(|npc| npc.id == "astohan-gedrik").expect("Гедрик в Лагере Тихой Стражи");
+    for id in ["confess-guilt", "confess-press", "sealed-deposition"] {
+        let option = gedrik.options.iter().find(|item| item.id == id).expect("вариант показаний");
+        let reply = &option.success.reply;
+        assert_eq!(option.success.reveal, "camp-gedrik", "{id}");
+        assert!(!reply.contains("дракон ушёл") && !reply.contains("ухода Вулканиса"), "{id}: {reply}");
+    }
+}
