@@ -85,6 +85,10 @@ Rust](../rust/AGENTS.md) §4. Для рабочего тома действуе�
 
 ## Роли модели и повествование
 
+Отдельный [локальный маршрут фоновых реплик](ambient.md) встраивает
+`prompts/npc_controller/ambient_v2.txt` через `sk-server/src/routes/ambient/speech.rs`.
+Этот промпт не участвует в маршрутизации игровых действий и реестре ролей ведущего.
+
 Действующие промпты встраивает `include_str!` в [sk-agents/src](../rust/crates/sk-agents/src/).
 В первой колонке указаны файлы этого каталога. Рассказчик также читает
 `prompts/narrator/few-shot-v2.json` при сборке.
@@ -93,7 +97,7 @@ Rust](../rust/AGENTS.md) §4. Для рабочего тома действуе�
 | --- | --- | --- |
 | `director_agent.rs` | `prompts/director/v4_story.txt`, `prompts/director/v4_chaos.txt` | темп, развилки, переходы. Вариант по `improv_mode` в `choose()` |
 | `npc_controller.rs` | `prompts/npc_controller/v1.txt` | мораль и перелом боя NPC |
-| `npc_social_controller.rs`, `npc_social_controller/dialogue.rs` | `prompts/npc_controller/social_v9.txt` | социальные сцены. Зацепки карты о собеседнике (`public_hooks_naming_npc`), встречные зацепки (`leads`), карточка героя (`speaking_hero`), антиповтор (`already_said`) |
+| `npc_social_controller.rs`, `npc_social_controller/dialogue.rs` | `prompts/npc_controller/social_v10.txt` | социальные сцены. Зацепки карты о собеседнике (`public_hooks_naming_npc`), встречные зацепки (`leads`), карточка героя (`speaking_hero`), антиповтор (`already_said`) |
 | `narrator.rs` | `prompts/narrator/v15.txt` | ответ на цель и оговорки игрока по видимым событиям, памяти, ориентирам и сценарию |
 | `scene_architect.rs` | `prompts/map_architect/v9.txt` | новые области, заготовки (`secrets`), якоря (`map.design.landmarks`) |
 | `campaign_bootstrap.rs` | `prompts/campaign_creator/v9.txt` | исходная ситуация, заготовки (`secrets`), якоря первой карты |
@@ -115,7 +119,7 @@ Rust](../rust/AGENTS.md) §4. Для рабочего тома действуе�
 
 | Что должно сохраниться | Rust и модульные тесты | HTTP |
 | --- | --- | --- |
-| Модель не создаёт события рассказом. Ноль ОЗ сам по себе не подтверждает смерть. Отсутствующие на карте ориентиры нельзя описывать как существующие | `sk-agents/tests/a5_semantics.rs` (`ABSENT_LANDMARK_MENTIONED`) | — |
+| Уровень воды из подтверждённого исхода не считается действием NPC. Если «Вода» — имя собеседника, действуют обычные ограничения. Модель не создаёт события рассказом. Ноль ОЗ сам по себе не подтверждает смерть. Отсутствующие на карте ориентиры нельзя описывать как существующие | `sk-agents/tests/a5_semantics.rs` (`ABSENT_LANDMARK_MENTIONED`) | — |
 | Зацепки из предыстории создаются один раз на героя. Режиссёр получает мотивы без тайного текста. Replay совпадает | `sk-agents/tests/a2_semantics.rs`, `sk-society/tests/post_commit_coordinator.rs` | `hero-hooks-api` |
 | Все вызовы моделей и генерации картинок проходят учёт расхода. Учитывается и известный расход непригодного ответа | `sk-server/tests/server_guards.rs`, `sk-infra/tests/usage_ledger.rs` | `item-images-api` |
 | Ядро не зависит от ролей модели. HTTP-контракты не импортируют JS-библиотеку | `sk-server/tests/crate_layers.rs`, `test/contract-purity.test.mjs` | — |
@@ -142,14 +146,15 @@ Rust](../rust/AGENTS.md) §4. Для рабочего тома действуе�
 
 | Что должно сохраниться | Rust | HTTP |
 | --- | --- | --- |
-| NPC знает своё, публичное, увиденное и секреты, хранителем которых назначен. Сервер отсеивает повторы. Отказ оставляет зацепку | `sk-social/tests/npc_social_behaviour.rs`, `sk-agents/tests/a4_semantics.rs` | `gm-fallback-api` |
+| NPC знает своё, публичное, увиденное и секреты, хранителем которых назначен. В карточке слух помечен `reported`. В длинной беседе проверь авторство, вторую фразу с условием и встречный отказ. Чужие личные реплики скрыты. Сервер отсеивает повторы. Отказ оставляет зацепку | `sk-social/tests/npc_social_behaviour.rs`, `sk-agents/tests/a4_semantics.rs` | `gm-fallback-api` |
 | Речь без модели из `data/npc-voices-v1.json` сохраняет набор открытых фактов и видимость. Только сервер включает `with_living_voice`. Рассказчик не подменяет исход названием навыка или числом броска | `sk-agents/tests/living_voice.rs` | `npc-voices-api` |
+| Локальная речь мирных жителей. Проверь общий пакет для двух игроков, туман, стены, владельца героя, отказ модели, выход из сессии, шаг, начало боя и переход во время ожидания. В журнале кампании не должно появиться событий генерации | `cargo test --release --locked -p sk-server --lib ambient`, `test/resident-motion.test.mjs` | `ambient-api` |
 | Проверь жителей в новых кампаниях Асстохана и «Своего мира». Сверь 14 авторских карт, 12 сидов, маршруты 13 жителей, обычный шаг на трёх сидах, остановку в бою, туман, чужие тайны, возвращение и replay старых кампаний | `sk-npc-world/tests/residents.rs`, `sk-npc-world/tests/resident_routes.rs`, `sk-agents/tests/resident_campaign.rs`, `sk-rules/tests/resident_walk.rs`, `sk-projection/tests/viewer_projection.rs`, `test/resident-motion.test.mjs` | `residents-api` |
 | Обратись к NPC через окно разговора. До подхода сервер отклоняет реплику без вызова модели. После подхода проверь выбор модели кампании, занятие, знания, память после перезапуска, видимость и источник ответа. Чужой ответ и закрытый факт требуют резервной реплики | `sk-agents/tests/a4_semantics.rs` | `npc-dialogue-model-api`, `npc-dialogue-speech-api` |
 | Различай реплику NPC, вопрос ведущему, обещание со сроком и действие. Проверяй расход и журнал событий, в том числе после перезапуска | — | `npc-dialogue-speech-api`, `question-answers-api`, `promises-api`, `social-outcomes-api` |
 | Вступление и полные цитаты берутся из видимой памяти. Вопрос о дороге не начинает переход, явно названное направление передаётся на голосование | `sk-agents` модуль `question_answers`, `sk-orchestrator` модуль `request_reading`, `test/eval-lore-trace.test.mjs` | `inquiry-proposal-recall-api`, `travel-phrases-api` |
 | Новые факты, убеждения и слухи учитывают вид записи и подлежащего в онтологии. Replay старых событий не зависит от актуального словаря | `sk-memory/tests/world_ontology_write.rs`, `sk-society/tests/world_ontology.rs` | `world-data-flow-api` |
-| Авторская реплика и осмотр улики доступны без модели. Свободный ввод соблюдает те же ограничения знания, видимости и расстояния | — | `authored-dialogue-narrate-api`, `astohan-scene-clues-api` |
+| Авторская реплика и осмотр улики доступны без модели. Свободный ввод соблюдает те же ограничения знания, видимости и расстояния. Сверь вопросы служанке и Саргату до и после улик, а также меню Тобана при личном знании одного из двух героев | `sk-story/tests/campaign_dialogues.rs` | `campaign-dialogues-api`, `authored-dialogue-narrate-api`, `astohan-scene-clues-api` |
 | Личный отказ от службы влияет на снабжение одного героя. Придворные помнят его поступки, а второй герой видит только доступные ему улики | `sk-projection/tests/p1.rs` | `astohan-court-api` |
 | Свободная заявка уточняет цель. Вражду с Аресом подтверждают отдельно даже в одиночку. Отказ от службы открывает путь к самостоятельному расследованию | `sk-rules/tests/protected_npc.rs`, `sk-agents/tests/protected_hostile_words.rs` | `astohan-free-intent-api`, `scenario-hostility-api`, `protected-npc-api` |
 | Разрыв связи не меняет состав голосующих и не отменяет поданные голоса. Без единогласия задание остаётся активным. После истечения срока можно предложить решение снова | `sk-memory/tests/party_decision.rs`, `sk-rules/tests/scenario_lines.rs` | `quest-vote-recovery` |
@@ -214,6 +219,7 @@ Rust](../rust/AGENTS.md) §4. Для рабочего тома действуе�
 | Рисунки `data/authored-maps/` | `node tools/build-ascii-location-maps.mjs --all --check`. Без `--check` обновляется `data/authored-location-maps-v1.json` |
 | [24 модели реквизита](scenery-kit.md), обе отделки, размеры, опоры и освобождение ресурсов | `node --test test/scenery-kit.test.mjs` |
 | 104 предмета на 14 картах Асстохана. Сверь расстановку, туман, проходы, точки входа и цели взаимодействия | `node --test test/astohan-scenery.test.mjs`. Для просмотра всех локаций без тумана используй [атлас](../tools/astohan-atlas/README.md) |
+| Отделка Штормберга и крепи подземелий видны только на открытых участках. Проверь опоры мебели и срез при смене камеры | `node --test test/board3d-astohan-maps.test.mjs tools/stormberg-walk/cavern.test.mjs` |
 | Окрестности за краем карты. Проверь повторяемость по сиду, скрытые границы и отсутствие новых целей | `node --test test/board3d-surroundings.test.mjs` |
 | Дороги к видимым дверям, обход препятствий и фасады поселений под туманом | `node --test test/board3d-roads.test.mjs test/board3d-roofs.test.mjs` |
 | Мебель у очага, утварь Ломара и растительность вдоль дороги | `node --test test/astohan-interiors.test.mjs test/astohan-woodland.test.mjs test/prop-supports.test.mjs` |
@@ -277,3 +283,15 @@ Rust](../rust/AGENTS.md) §4. Для рабочего тома действуе�
 `node rust/crates/sk-combat-content/fixtures/gen-spell-acceptance-audit.mjs`.
 Не затирай существующие файлы. Убери только свои временные копии,
 проверь diff эталона и повтори тест.
+
+## Автотактика и иммунитеты в бою 2014
+
+- В `sk-tactics/tests/observed_elements.rs` проверь смену стихии «Цветного
+  шарика», замедление без урона, выбор между областью и одиночной целью
+  и сохранение реакции и ячейки при отказе от «Адского возмездия».
+- В `sk-turns/tests/semantics.rs` (`observed_fire_`) проверь выбор заклинания,
+  конус, смешанную атаку и смену цели легендарного действия. Базовый выбор
+  и расход применений проверяет `sk-combat-base/tests/legendary_actions.rs`.
+- Личное наблюдение, скрытая цель, временная защита и старые события —
+  `sk-rules/tests/observed_immunity.rs`. Перезапуск и доступ двух игроков —
+  `enemy-decisions-api`.
