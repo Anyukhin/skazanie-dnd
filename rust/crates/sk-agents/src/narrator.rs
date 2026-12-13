@@ -2270,6 +2270,19 @@ fn verify_craft(narration: &str, brief: &Value, arc_override: Option<&Option<Val
             let named = found.get(1).map_or("", |group| group.as_str());
             let words = split_re(re!(r"\s+", "u"), named);
             let known = (0..words.len()).any(|index| known_actors.contains(&normalized_name_str(&words[index..].join(" "))));
+            // «Вода достаёт до сапог» описывает уровень воды из исхода.
+            // Проверяем именно этот оборот, а не все действия в предложении.
+            if !known && named == "Вода" {
+                let from = found.get(0).expect("совпадение").start();
+                let level = re!(r"^вода\s+доста[её]т\s+до\s+[а-яё]+(?=\s*(?:[,.!?;…]|$))", "iu");
+                if let Some(phrase) = first_match(level, &current[from..]) {
+                    let detail = js::s(prop(player_intent(brief), "outcome_detail"));
+                    let levels = text::find_all(re!(r"(?<![а-яё])вода\s+доста[её]т\s+до\s+[а-яё]+", "giu"), &detail);
+                    if levels.iter().any(|level| folded(level) == folded(&phrase)) {
+                        continue;
+                    }
+                }
+            }
             if !known {
                 add_violation(&mut violations, "NPC_REACTION_NOT_PERMITTED", "Повествование добавило реакцию неподтверждённого персонажа", found.get(0).map_or("", |whole| whole.as_str()));
                 break;

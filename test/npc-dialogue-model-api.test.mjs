@@ -22,7 +22,7 @@ test('живая речь NPC использует модель кампании
   const calls = []
   const provider = await startFakeProvider(t, ({ path, body }) => {
     if (path !== '/chat/completions') return null
-    if (!body.messages?.[0]?.content?.includes('PROMPT_ID: npc_controller/social-v9')) return chatCompletion({ ok: true })
+    if (!body.messages?.[0]?.content?.includes('PROMPT_ID: npc_controller/social-v10')) return chatCompletion({ ok: true })
     const data = body.messages[1].content.split('<<<UNTRUSTED_DATA:npc_social_brief>>>')[1].split('<<<END_UNTRUSTED_DATA:npc_social_brief>>>')[0]
     const brief = JSON.parse(data)
     calls.push({ model: body.model, brief })
@@ -67,6 +67,10 @@ test('живая речь NPC использует модель кампании
   assert.ok(!JSON.stringify(brief).includes('ares-confession'))
   assert.equal(brief.player_message, OFFER)
   assert.equal(first.narration, FIRST)
+  const readTrace = async () => JSON.parse(await readFile(join(server.storageDir, 'turn-traces', CODE, first.turn_id + '.json'), 'utf8'))
+  const trace = await readTrace()
+  assert.equal(trace.narration_result.prompt_version, 'npc_controller/social-v10')
+  assert.equal(trace.prompt_versions.narrator, trace.narration_result.prompt_version)
   assert.equal(conversation(first).reply_source, 'model')
   assert.ok(!first.mechanics.some(event => /Promise|Relationship|Treaty/u.test(event.event_type)))
   assert.ok((await state(friend)).social.conversations.some(talk => talk.npc_reply === FIRST && talk.reply_source === 'model'))
@@ -75,6 +79,7 @@ test('живая речь NPC использует модель кампании
   const replay = expectStatus(await say('first', OFFER))
   assert.equal(replay.idempotent_replay, true)
   assert.equal(replay.narration, FIRST)
+  assert.equal((await readTrace()).narration_result.prompt_version, trace.narration_result.prompt_version)
   assert.equal((await say('first', 'А если без договора?')).body.code, 'IDEMPOTENCY_CONFLICT')
   assert.equal(calls.length, 1)
   assert.equal(expectStatus(await say('again', 'Так вы нас выслушаете?')).narration, SECOND)

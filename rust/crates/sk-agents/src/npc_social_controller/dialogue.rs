@@ -6,8 +6,8 @@ use serde_json::{json, Value};
 use sk_npc_world::npc_positioning::npc_activity;
 use sk_social::npc_social::npc_schedule_entry_at;
 
-pub(super) const VERSION: &str = "npc_controller/social-v9";
-pub(super) const PROMPT: &str = include_str!("../../../../../prompts/npc_controller/social_v9.txt");
+pub(super) const VERSION: &str = "npc_controller/social-v10";
+pub(super) const PROMPT: &str = include_str!("../../../../../prompts/npc_controller/social_v10.txt");
 
 pub(super) fn prepare(brief: &mut Value, state: &Value, profile: &Value, position: Option<&Value>) {
     // Цели отряда, находки и пространственная память игрока не равны

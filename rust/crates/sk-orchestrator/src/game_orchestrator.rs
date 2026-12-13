@@ -5552,6 +5552,7 @@ impl GameOrchestrator {
 
         let mut social_base_state = authoritative_state.clone();
         let mut social_token_usage = None;
+        let mut social_prompt_version = None;
         let mut preceding_events: Vec<Value> = Vec::new();
         let mut preceding_rolls: Vec<Value> = Vec::new();
         let mut preceding_commands: Vec<Value> = Vec::new();
@@ -5655,6 +5656,9 @@ impl GameOrchestrator {
                 social_token_usage = social_turn.get("token_usage").cloned();
                 if let Some(source) = social_turn.get("reply_source") {
                     set(&mut rules_context, "npcReplySource", source.clone());
+                    if matches!(source.as_str(), Some("model" | "fallback")) {
+                        social_prompt_version = social_turn.get("prompt_version").cloned();
+                    }
                 }
                 set(&mut rules_context, "isSocialController", Value::Bool(true));
                 set(&mut rules_context, "socialCheckOutcome", check_outcome.clone());
@@ -5864,6 +5868,11 @@ impl GameOrchestrator {
             "verification": { "valid": true, "violations": [] },
         }));
         let mut stored_social = authored_narration.clone().or_else(|| npc_conversation_narration(&committed_events, &committed_state));
+        // Новый вызов знает свою версию промпта. Старые события без версии
+        // восстанавливаются как прежде, а сохранённая трасса имеет приоритет.
+        if let (Some(social), Some(version)) = (stored_social.as_mut(), social_prompt_version.filter(|_| !idempotent_replay)) {
+            set(social, "prompt_version", version);
+        }
         if let (Some(social), Some(usage)) = (stored_social.as_mut(), social_token_usage) {
             set(social, "token_usage", usage);
         }

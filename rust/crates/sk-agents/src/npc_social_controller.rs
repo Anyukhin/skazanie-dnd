@@ -383,8 +383,15 @@ fn retrieve(memory: &Value, message: Option<&Value>) -> Vec<Value> {
     retrieve_world_memory(memory, &json!({ "isAdmin": true }), &options)
 }
 
-/// `npcFacts(state, profile, message, { summaryLimit, spokenAloud })`.
-fn npc_facts(state: &Value, profile: &Value, message: Option<&Value>, summary_limit: usize, spoken_aloud: bool) -> R<Vec<Value>> {
+#[derive(Clone, Copy, PartialEq)]
+enum FactUse {
+    Summary,
+    Dialogue,
+    SpokenAloud,
+}
+
+fn npc_facts(state: &Value, profile: &Value, message: Option<&Value>, summary_limit: usize, usage: FactUse) -> R<Vec<Value>> {
+    let spoken_aloud = usage == FactUse::SpokenAloud;
     let speakable: Vec<&Value> =
         npc_speakable_fact_records(state, profile)?.into_iter().filter(|fact| !spoken_aloud || !is_str(get(Some(fact), "predicate"), "opening_narration")).collect();
     let allowed: HashSet<String> = speakable.iter().map(|fact| js::string(get(Some(fact), "id"))).collect();
@@ -405,10 +412,10 @@ fn npc_facts(state: &Value, profile: &Value, message: Option<&Value>, summary_li
         if !["public", "party"].contains(&js::string(get(fact, "visibility")).as_str()) {
             entry.insert("guarded".into(), Value::Bool(true));
         }
+        if usage != FactUse::Summary && is_str(get(fact, "predicate"), "rumor") {
+            entry.insert("reported".into(), Value::Bool(true));
+        }
         if let Some(known) = &known {
-            if is_str(get(fact, "predicate"), "rumor") {
-                entry.insert("reported".into(), Value::Bool(true));
-            }
             let supersedes = get(fact, "supersedes_fact_id");
             if is_str(get(fact, "predicate"), "discovery") && !(js::truthy(supersedes) && known.contains(&js::string(supersedes))) {
                 entry.insert("party_finding".into(), Value::Bool(true));
@@ -649,7 +656,7 @@ fn template_pair(a: Option<&Value>, b: Option<&Value>) -> String {
     format!("{} {}", js::string(a), js::string(b))
 }
 
-fn relevant_npc_memory(social: &Value, profile: &Value, player_id: &str, message: Option<&Value>) -> Vec<Value> {
+fn relevant_npc_memory(social: &Value, profile: &Value, player_id: &str, message: Option<&Value>, recent_ids: Option<&[&Value]>) -> Vec<Value> {
     let query = memory_terms(&js::s(message));
     let score = |value: &str| memory_terms(value).iter().filter(|term| query.contains(*term)).count() as i64;
     struct Ranked<'a> {
@@ -658,17 +665,36 @@ fn relevant_npc_memory(social: &Value, profile: &Value, player_id: &str, message
         recency: i64,
         dossier: bool,
     }
+    // Для живой речи отбор идёт среди старых пар реплик. Последние ответы
+    // уже есть в карточке. Считаем совпадения основ слов, в том числе
+    // «расписка» и «расписку». Старый контракт и резерв сохраняют свой отбор.
+    let terms = recent_ids.map(|_| lead_stems(&js::s(message), Some(profile)));
     let mut ranked: Vec<Ranked<'_>> = conversations(social)
         .iter()
         .filter(|entry| same_npc(entry, profile) && conversation_visible_to(entry, player_id))
         .enumerate()
-        .map(|(index, entry)| Ranked {
-            entry,
-            relevance: score(&template_pair(get(Some(entry), "player_message"), get(Some(entry), "npc_reply"))),
-            recency: index as i64,
-            dossier: false,
+        .filter(|(_, entry)| !recent_ids.is_some_and(|ids| ids.iter().any(|id| **id == entry["id"])))
+        .map(|(index, entry)| {
+            let topic = template_pair(entry.get("player_message"), entry.get("npc_reply"));
+            let relevance = match &terms {
+                Some(terms) => 3 * stem_overlap(terms, &lead_stems(&topic, Some(profile))),
+                None => score(&topic),
+            };
+            Ranked { entry, relevance, recency: index as i64, dossier: false }
         })
         .collect();
+    if recent_ids.is_some() {
+        // Рядом с ценой или условием бывает короткий встречный вопрос
+        // («А за один?» — «Нет»). Два соседа слабее одного прямого совпадения.
+        for index in 1..ranked.len() {
+            let (left, right) = ranked.split_at_mut(index);
+            let (a, b) = (&mut left[index - 1], &mut right[0]);
+            if a.entry["hero_id"] == b.entry["hero_id"] && b.recency == a.recency + 1 {
+                a.relevance += i64::from(b.relevance >= 3);
+                b.relevance += i64::from(a.relevance >= 3);
+            }
+        }
+    }
     ranked.extend(
         arr(get(Some(profile), "dossier"))
             .iter()
@@ -677,9 +703,12 @@ fn relevant_npc_memory(social: &Value, profile: &Value, player_id: &str, message
             .map(|(index, entry)| Ranked { entry, relevance: score(&js::s(get(Some(entry), "summary"))), recency: index as i64, dossier: true }),
     );
     ranked.sort_by(|a, b| b.relevance.cmp(&a.relevance).then(b.recency.cmp(&a.recency)));
+    ranked.truncate(NPC_SOCIAL_MEMORY_LIMIT);
+    if recent_ids.is_some() {
+        ranked.sort_by_key(|item| (item.dossier, item.recency));
+    }
     ranked
         .into_iter()
-        .take(8)
         .map(|item| {
             let entry = Some(item.entry);
             let mut out = Map::new();
@@ -1237,12 +1266,12 @@ fn brief_for(state: &Value, profile: &Value, player_id: &str, message: Option<&V
         .iter()
         .filter(|entry| same_npc(entry, profile) && is_str(get(Some(entry), "hero_id"), player_id) && is_str(get(Some(entry), "status"), "open"))
         .collect();
-    let relevant_memory = relevant_npc_memory(social, profile, player_id, message);
-    let speakable_facts = npc_facts(state, profile, message, 500, false)?;
+    let relevant_memory = relevant_npc_memory(social, profile, player_id, message, options.live.then_some(&recent_ids));
+    let speakable_facts = npc_facts(state, profile, message, 500, if options.live { FactUse::Dialogue } else { FactUse::Summary })?;
     let speakable_claims = npc_claims(state, profile, message)?;
     let public_hooks = public_hooks_naming_npc(state, profile);
     let dossier_count = arr(get(Some(profile), "dossier")).iter().filter(|entry| dossier_visible(entry, player_id)).count();
-    let relevant_memory_candidates = current_conversation.len() + dossier_count;
+    let relevant_memory_candidates = current_conversation.len() + dossier_count + if options.live { party_conversation.len() } else { 0 };
     let speakable_fact_count = npc_speakable_fact_records(state, profile)?.len();
     let speakable_claim_count = npc_speakable_claim_records(state, profile)?.len();
     let fact_selection = selection("facts_known_to_npc_and_available_for_dialogue", speakable_fact_count, NPC_SOCIAL_MEMORY_LIMIT);
@@ -1318,7 +1347,7 @@ fn brief_for(state: &Value, profile: &Value, player_id: &str, message: Option<&V
             out
         })
         .collect();
-    brief.insert("recent_conversation".into(), Value::Array(with_reply_gists(recent, 2)));
+    brief.insert("recent_conversation".into(), Value::Array(with_reply_gists(recent, if options.live { 6 } else { 2 })));
     let mut party = Vec::new();
     for entry in last_n(&party_conversation, 4) {
         let entry = Some(*entry);
@@ -1329,7 +1358,7 @@ fn brief_for(state: &Value, profile: &Value, player_id: &str, message: Option<&V
         }
         party.push(out);
     }
-    brief.insert("recent_party_conversation".into(), Value::Array(with_reply_gists(party, 1)));
+    brief.insert("recent_party_conversation".into(), Value::Array(with_reply_gists(party, if options.live { 4 } else { 1 })));
     // План Асстохана, 4.1: что собеседник помнит о поступках говорящего героя
     // (`sk_social::social_memory`) — только случившееся с ним или при нём и
     // публичный розыск; идёт первым, как самое весомое.
@@ -1337,17 +1366,23 @@ fn brief_for(state: &Value, profile: &Value, player_id: &str, message: Option<&V
         .into_iter()
         .chain(relevant_memory)
         .filter(|entry| !is_str(get(Some(entry), "kind"), "conversation") || !get(Some(entry), "id").is_some_and(|id| recent_ids.iter().any(|recent| strict_eq(Some(recent), Some(id)))))
-        .map(|entry| {
+        .map(|mut entry| {
+            if options.live && entry["kind"] == "conversation" {
+                entry["hero"] = str_value(hero_name(state, entry.get("hero_id"))?);
+                let reply = clean(entry.get("npc_reply"), 600);
+                entry["npc_reply"] = str_value(reply);
+                return Ok(entry);
+            }
             if is_str(get(Some(&entry), "kind"), "conversation") && js::truthy(get(Some(&entry), "npc_reply")) {
                 let mut rest = entry.as_object().cloned().unwrap_or_default();
                 let reply = rest.shift_remove("npc_reply");
                 rest.insert("npc_reply_gist".into(), str_value(reply_gist(reply.as_ref())));
-                Value::Object(rest)
+                Ok(Value::Object(rest))
             } else {
-                entry
+                Ok(entry)
             }
         })
-        .collect();
+        .collect::<R<_>>()?;
     brief.insert("relevant_memory".into(), Value::Array(memory));
     brief.insert("speakable_facts".into(), Value::Array(speakable_facts));
     brief.insert("speakable_claims".into(), Value::Array(speakable_claims));
@@ -1737,8 +1772,8 @@ fn raw_ids(raw: &Value, key: &str) -> Vec<String> {
 fn normalized_result(raw: &Value, profile: &Value, state: &Value, player_id: &str, message: Option<&Value>, turn_id: Option<&Value>, check: Option<&Value>, leads: &[Value], living: bool) -> R<Map<String, Value>> {
     let social = social_state(state);
     let social = &social;
-    let facts = npc_facts(state, profile, message, 500, false)?;
-    let memory = relevant_npc_memory(social, profile, player_id, message);
+    let facts = npc_facts(state, profile, message, 500, FactUse::Summary)?;
+    let memory = relevant_npc_memory(social, profile, player_id, message, None);
     let claims = npc_claims(state, profile, message)?;
     let allowed_facts: HashSet<String> = npc_speakable_fact_records(state, profile)?.iter().map(|fact| js::string(get(Some(fact), "id"))).collect();
     let allowed_claims: HashSet<String> = npc_speakable_claim_records(state, profile)?.iter().map(|claim| js::string(get(Some(claim), "id"))).collect();
@@ -1748,7 +1783,7 @@ fn normalized_result(raw: &Value, profile: &Value, state: &Value, player_id: &st
     };
     let (answer_facts, fallback) = if model_reply.is_empty() {
         let stems = str_value(fallback_question_stems(profile, message).join(" "));
-        let answer_facts = npc_facts(state, profile, Some(&stems), 4_000, true)?;
+        let answer_facts = npc_facts(state, profile, Some(&stems), 4_000, FactUse::SpokenAloud)?;
         let answer_hooks = public_hooks_naming_npc(state, profile);
         let earlier = npc_earlier_replies(social, profile, player_id, true);
         let fallback = fallback_disclosure(profile, &answer_facts, &claims, check, &memory, message, &answer_hooks, &earlier, leads, living);
@@ -2252,7 +2287,7 @@ impl NpcSocialController {
             gated = without_locked_facts(state, &locked);
             &gated
         };
-        let facts = npc_facts(reply_state, &profile, message, 500, false)?;
+        let facts = npc_facts(reply_state, &profile, message, 500, FactUse::Summary)?;
         let hero_id = js::string(Some(player_id));
         let leads = conversation_leads(state, &profile, message, Some(&social), &hero_id)?;
         let authored = court_response(state, &npc_id, &hero_id, &js::s(message), check)

@@ -526,3 +526,48 @@ fn live_dialogue_rejects_another_persons_secret_even_without_a_fact_id() {
     assert!(!result["reply"].as_str().unwrap().contains(OWNER_CLUE));
     assert_eq!(result["disclosed_fact_ids"], json!([]));
 }
+
+#[test]
+fn live_dialogue_retains_the_other_speakers_terms_and_labels_hearsay() {
+    let mut state = dialogue_state();
+    let turn = |id: usize, hero: &str, question: &str, reply: &str| {
+        json!({
+            "id":format!("turn-{id}"), "hero_id":hero, "npc_id":"npc:mira", "visibility":"party",
+            "player_message":question, "npc_reply":reply, "stance":"neutral"
+        })
+    };
+    let mut history = vec![
+        turn(0, "rogue", "Можно ключ от верхней комнаты?", "Покажи расписку. Верни ключ до первого удара колокола."),
+        turn(1, "rogue", "А если до второго?", "Нет, мы договорились."),
+    ];
+    // Оба обмена ушли и из последних четырёх бесед с Реном,
+    // и из окна простого отбора восьми самых свежих реплик.
+    history.extend((2..16).map(|id| turn(id, "rogue", "Есть свободный стол?", "Посмотри у окна.")));
+    let mut hidden = turn(16, "rogue", "Ключ остался в кармане?", "Сообщи пароль мельнику.");
+    hidden["visibility"] = json!("specific_player");
+    history.push(hidden);
+    state["social"]["conversations"] = json!(history);
+    state["worldMemory"] = json!({"facts":[
+        {"id":"report", "visibility":"public", "status":"active", "predicate":"rumor", "summary":"Перевозчик украл кошель."},
+        {"id":"door", "visibility":"public", "status":"active", "predicate":"location", "summary":"Дверь выходит во двор."}
+    ]});
+    let client = scripted(vec![reply_with("Рен говорил про ключ.", json!({"npc_id":"npc:mira"}))]);
+    let result = respond(&with_model(&client).with_living_voice(), json!({
+        "state":state, "playerId":"hero", "npcId":"npc:mira", "message":"Кому нужен был ключ от верхней комнаты? А перевозчик украл кошель? Куда выходит дверь?", "turnId":"remind",
+    }));
+    let calls = client.calls();
+    let brief = untrusted_payload(&calls[0], "npc_social_brief");
+    let memory = brief["relevant_memory"].as_array().unwrap();
+    assert_eq!(memory[0]["hero"], "Рен");
+    assert_eq!(memory[0]["npc_reply"], "Покажи расписку. Верни ключ до первого удара колокола.");
+    assert_eq!(memory[1]["player_message"], "А если до второго?");
+    assert_eq!(memory[1]["npc_reply"], "Нет, мы договорились.");
+    assert!(memory.len() <= 8);
+    assert!(!brief.to_string().contains("пароль мельнику"));
+    let facts = brief["speakable_facts"].as_array().unwrap();
+    assert_eq!(facts.iter().find(|f| f["id"] == "report").unwrap()["reported"], true);
+    assert!(facts.iter().find(|f| f["id"] == "door").unwrap().get("reported").is_none());
+    assert_eq!(result["prompt_version"], "npc_controller/social-v10");
+    assert_eq!(brief["context_metadata"]["contract_version"], result["prompt_version"]);
+    assert!(calls[0]["messages"][0]["content"].as_str().unwrap().starts_with("PROMPT_ID: npc_controller/social-v10\n"));
+}
