@@ -213,6 +213,9 @@ export function isolatedServerEnv({ port, storageDir, setupToken, env = {} }) {
     DND_AI_OLLAMA_BASE_URL: String(callerOllamaUrl),
     OPENROUTER_API_KEY: String(callerOpenRouterKey),
     DND_AI_OPENROUTER_BASE_URL: String(callerOpenRouterUrl),
+    DND_AMBIENT_LLAMA_SERVER: String(env.DND_AMBIENT_LLAMA_SERVER ?? ''),
+    DND_AMBIENT_GGUF: String(env.DND_AMBIENT_GGUF ?? ''),
+    DND_AMBIENT_STUB_URL: String(env.DND_AMBIENT_STUB_URL ?? ''),
   }
   return /** @type {Record<string, string>} */ (Object.fromEntries(
     Object.entries(merged).filter(([, value]) => value !== undefined).map(([name, value]) => [name, String(value)]),

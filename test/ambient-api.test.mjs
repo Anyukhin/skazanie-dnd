@@ -1,0 +1,219 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import test from 'node:test'
+import { tacticalMap } from './kit/fixtures.mjs'
+import { addPlayer, createCampaign, createClient, expectStatus, registerUser, sendCommand, setupAdmin, startTestServer } from './kit/http.mjs'
+import { readJournal } from './kit/journal.mjs'
+import { chatCompletion, startFakeProvider } from './kit/llm.mjs'
+import { runnerTimeout } from './shared-runner-timeout.mjs'
+
+const code = 'AMBIENT'
+const endpoint = '/api/rooms/' + code + '/ambient'
+const line = 'Перебираю травы, а руки пахнут мятой.'
+const reply = lines => {
+  const result = chatCompletion(lines)
+  result.choices[0].finish_reason = 'stop'
+  return result
+}
+
+async function setup(t, answer, enemies = []) {
+  const provider = await startFakeProvider(t, answer)
+  const server = await startTestServer(t, {
+    storagePrefix: 'skazanie-ambient-',
+    env: { DND_AMBIENT_STUB_URL: new URL(provider.baseUrl).origin },
+  })
+  const { client: gm } = await setupAdmin(server)
+  const scene = await tacticalMap({ width: 18, height: 16, locationId: 'yard', seed: code, fill: { passable: true, revealed: true } })
+    .cell(1, 5, { revealed: false })
+    .edge(4, 1, 5, 1, { kind: 'wall', blocksSight: true, blocksMove: true })
+    .build()
+  const people = [
+    ['mira', 3, 1], ['anya', 3, 2], ['bor', 2, 3], ['hidden', 1, 5],
+    ['beyond', 1, 7], ['wall', 6, 1], ['far', 15, 8], ['sleeping', 3, 3],
+  ]
+  const hero = (id, y) => ({ id, name: id, character: id, x: 1, y, hp: 15, maxHp: 15, armor: 12, speed: 30, level: 3, inventory: [] })
+  await createCampaign(gm, { code, state: {
+    sessionCode: code, campaign: 'Окраина', partyMemberIds: ['lada', 'gleb'], activePlayerId: 'lada', enemies,
+    players: [hero('lada', 1), hero('gleb', 2)],
+    scene: { ...scene, location: 'Двор', location_id: 'yard', turn: 1 },
+    social: { npcs: people.map(([id]) => ({
+      id, name: 'Житель ' + id, role: 'Травница', voice: 'Говорит тихо', available: true, visibility: 'party',
+      location: 'Двор', location_id: 'yard', tags: ['activity:tend'], beliefs: ['Личная тайна'], goals: ['Скрытая цель'],
+    })) },
+    npc_world: {
+      placements: people.map(([npc_id, x, y]) => ({ npc_id, location_id: 'yard', x, y })),
+      vitals: { sleeping: { hp: 0, max_hp: 4, alive: true } },
+    },
+  } })
+  const { client: lada } = await addPlayer(server, gm, code, { heroIds: ['lada'] })
+  const { client: gleb } = await addPlayer(server, gm, code, { heroIds: ['gleb'] })
+  const fetchLines = (client, npc_ids, actor_id = client === gleb ? 'gleb' : 'lada') => client.post(endpoint, { actor_id, npc_ids })
+  return { server, provider, gm, lada, gleb, fetchLines }
+}
+
+function delayed() {
+  let signal, finish
+  const started = new Promise(resolve => { signal = resolve })
+  const pending = new Promise(resolve => { finish = resolve })
+  return { finish, answer: () => { signal(); return pending }, async wait(request) {
+    await Promise.race([started, request.then(r => assert.fail('Генерация не началась ' + r.text))])
+  } }
+}
+
+test('двое видимых жителей, два игрока и один локальный пакет без записи в журнал', { timeout: runnerTimeout(90_000) }, async t => {
+  const delay = delayed()
+  const { server, provider, gm, lada, gleb, fetchLines } = await setup(t, delay.answer)
+  const before = await readJournal(server, code)
+  const { client: stranger } = await registerUser(server)
+  assert.equal((await fetchLines(createClient(server), ['mira'])).status, 401)
+  for (const client of [stranger, gm, gleb]) assert.equal((await fetchLines(client, ['mira'], 'lada')).status, 403)
+  for (const npc_ids of [[], ['mira', 'mira'], ['a', 'b', 'c', 'd', 'e'], [123]]) {
+    assert.equal((await fetchLines(lada, npc_ids)).status, 400)
+  }
+  assert.equal((await lada.post(endpoint, { actor_id: 'lada', npc_ids: ['mira'], prompt: 'Текст игрока' })).status, 400)
+  for (const ids of [['hidden', 'wall', 'beyond', 'far'], ['unknown', 'sleeping']]) {
+    assert.deepEqual(expectStatus(await fetchLines(lada, ids)).lines, [])
+  }
+  assert.equal(provider.requests.length, 0)
+  const first = fetchLines(lada, ['mira', 'anya', 'hidden'])
+  await delay.wait(first)
+  const second = fetchLines(gleb, ['anya', 'mira'])
+  try {
+    assert.deepEqual(expectStatus(await fetchLines(lada, ['bor'])).lines, [])
+    const view = expectStatus(await gleb.get('/api/rooms/' + code)).state
+    assert.ok(view.scene_npcs.some(n => n.id === 'mira'))
+    assert.ok(!view.scene_npcs.some(n => n.id === 'hidden'))
+  } finally {
+    delay.finish(reply({ n1: 'Найди тайник под старым мостом.', n2: line }))
+  }
+  for (const result of await Promise.all([first, second])) {
+    const data = expectStatus(result)
+    assert.deepEqual(data.lines, [{ npc_id: 'mira', text: line }])
+    assert.ok(data.retry_after_ms > 0)
+  }
+  assert.deepEqual(expectStatus(await fetchLines(lada, ['anya', 'mira'])).lines, [])
+  assert.equal(provider.requests.length, 1)
+  const [{ body, path, headers }] = provider.requests
+  assert.equal(path, '/v1/chat/completions')
+  assert.equal(headers.authorization, undefined)
+  assert.equal(body.temperature, 0.35)
+  assert.match(body.messages[0].content, /npc_controller\/ambient-v2/u)
+  assert.deepEqual(JSON.parse(body.messages[1].content), {
+    тема: 'Какое ощущение замечаю за работой',
+    lines: ['n1', 'n2'].map(id => ({ id, занятие: 'Перебирает травы' })),
+  })
+  assert.deepEqual((await readJournal(server, code)).events, before.events)
+  const ledger = JSON.parse(await readFile(join(server.storageDir, 'engine', 'ambient-usage.json'), 'utf8'))
+  assert.equal(Object.values(ledger.requests).filter(entry => entry.role === 'npc-ambient').length, 1)
+  assert.ok(!JSON.stringify(ledger).includes(line))
+  await server.restart({ env: { DND_AMBIENT_STUB_URL: '' } })
+  assert.deepEqual(expectStatus(await fetchLines(lada, ['mira'])).lines, [])
+  assert.equal(provider.requests.length, 1)
+})
+
+test('ожидание генерации не задерживает шаг, смену поста и выход из сессии', { timeout: runnerTimeout(90_000) }, async t => {
+  let delay = delayed()
+  const { provider, gm, lada, gleb, fetchLines } = await setup(t, () => delay.answer())
+  const pending = fetchLines(lada, ['mira'])
+  await delay.wait(pending)
+  const started = performance.now()
+  try {
+    expectStatus(await sendCommand(gleb, code, 'step', { command_type: 'MoveActor', actor_id: 'gleb', to: { x: 2, y: 2 } }))
+    expectStatus(await sendCommand(gm, code, 'move', { command_type: 'MoveNpc', npc_id: 'mira', location_id: 'yard', to: { x: 14, y: 10 } }))
+  } finally {
+    delay.finish(reply({ n1: line }))
+  }
+  t.diagnostic('Шаг и смена поста при ожидающей модели за ' + Math.round(performance.now() - started) + ' мс')
+  assert.deepEqual(expectStatus(await pending).lines, [])
+  delay = delayed()
+  const signedOut = fetchLines(lada, ['anya'])
+  await delay.wait(signedOut)
+  try {
+    expectStatus(await lada.post('/api/auth/logout', {}))
+  } finally {
+    delay.finish(reply({ n1: line }))
+  }
+  assert.equal((await signedOut).status, 401)
+  assert.equal(provider.requests.length, 2)
+})
+
+test('при ошибке локального процесса фоновый ответ пуст и повтор генерации отложен', { timeout: runnerTimeout(90_000) }, async t => {
+  const { provider, lada, gleb, fetchLines } = await setup(t, () => ({ status: 503 }))
+  for (const client of [lada, gleb]) {
+    const data = expectStatus(await fetchLines(client, ['mira']))
+    assert.deepEqual(data.lines, [])
+    assert.ok(data.retry_after_ms >= 60_000)
+  }
+  assert.equal(provider.requests.length, 1)
+})
+
+async function changeLifecycle(gm, action) {
+  const result = await gm.post('/api/campaigns/' + code + '/lifecycle', { action }, { idempotencyKey: 'ambient-' + action })
+  return expectStatus(result).lifecycle.status
+}
+
+test('в приостановленной и архивной кампании фоновые реплики не запускают модель', { timeout: runnerTimeout(90_000) }, async t => {
+  const { provider, gm, lada, fetchLines } = await setup(t, () => reply({ n1: line }))
+  for (const [action, status] of [['pause', 'paused'], ['archive', 'archived']]) {
+    assert.equal(await changeLifecycle(gm, action), status)
+    assert.deepEqual(expectStatus(await fetchLines(lada, ['mira'])).lines, [])
+    assert.equal(provider.requests.length, 0)
+  }
+})
+
+test('пауза во время генерации закрывает ожидающий ответ и готовый пакет для второго игрока', { timeout: runnerTimeout(90_000) }, async t => {
+  const delay = delayed()
+  const { provider, gm, lada, gleb, fetchLines } = await setup(t, delay.answer)
+  const pending = fetchLines(lada, ['mira'])
+  await delay.wait(pending)
+  try {
+    assert.equal(await changeLifecycle(gm, 'pause'), 'paused')
+  } finally {
+    delay.finish(reply({ n1: line }))
+  }
+  assert.deepEqual(expectStatus(await pending).lines, [])
+  assert.deepEqual(expectStatus(await fetchLines(gleb, ['mira'])).lines, [])
+  assert.equal(provider.requests.length, 1)
+})
+
+test('с началом боя отложенные реплики отменяются, новых вызовов нет', { timeout: runnerTimeout(90_000) }, async t => {
+  const delay = delayed()
+  const { provider, lada, gleb, fetchLines } = await setup(t, delay.answer, [
+    { id: 'enemy', name: 'Гоблин', hp: 9, maxHp: 9, armor: 12, x: 8, y: 7, alive: true },
+  ])
+  const pending = fetchLines(lada, ['mira'])
+  await delay.wait(pending)
+  try {
+    const result = expectStatus(await sendCommand(lada, code, 'battle', { command_type: 'StartCombat', actor_id: 'lada' }))
+    assert.ok(result.mechanics.some(event => event.event_type === 'CombatStarted'))
+  } finally {
+    delay.finish(reply({ n1: line }))
+  }
+  assert.deepEqual(expectStatus(await pending).lines, [])
+  assert.deepEqual(expectStatus(await fetchLines(gleb, ['mira'])).lines, [])
+  assert.equal(provider.requests.length, 1)
+})
+
+test('после перехода отряда в другую сцену готовый пакет старой карты не выдаётся', { timeout: runnerTimeout(90_000) }, async t => {
+  const delay = delayed()
+  const { provider, gm, lada, gleb, fetchLines } = await setup(t, delay.answer)
+  const pending = fetchLines(lada, ['mira'])
+  await delay.wait(pending)
+  try {
+    const narrate = (key, action) => gm.post('/api/narrate', { campaignId: code, action }, { idempotencyKey: key })
+    const vote = expectStatus(await narrate('open-vote', 'Предлагаю покинуть двор и отправиться в большой город Норвин')).effects.interaction
+    const option = vote.options[0]
+    for (const [client, actor_id] of [[lada, 'lada'], [gleb, 'gleb']]) {
+      expectStatus(await client.post('/api/campaigns/' + code + '/party-decisions/' + encodeURIComponent(vote.id) + '/votes',
+        { actor_id, option_id: option.id }, { idempotencyKey: 'vote-' + actor_id }))
+    }
+    const result = expectStatus(await narrate('travel', '[РЕШЕНИЕ ГРУППЫ] ' + option.label))
+    assert.ok(result.mechanics.some(event => event.event_type === 'SceneAdvanced'))
+  } finally {
+    delay.finish(reply({ n1: line }))
+  }
+  assert.deepEqual(expectStatus(await pending).lines, [])
+  assert.deepEqual(expectStatus(await fetchLines(gleb, ['mira'])).lines, [])
+  assert.equal(provider.requests.length, 1)
+})

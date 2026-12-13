@@ -39,6 +39,7 @@ const DEFAULT_OPENROUTER_MODELS: &str = "openrouter/free";
 /// Все настройки процесса.
 #[derive(Clone)]
 pub struct Config {
+    pub(crate) ambient: Option<crate::ambient_engine::Source>,
     /// `AGENT_HOST || '0.0.0.0'`.
     pub host: String,
     /// `Number(AGENT_PORT || 8787)`; допустимость порта проверяет `main.rs`.
@@ -216,6 +217,7 @@ impl Config {
         let ollama_base_url = ollama_base_url.strip_suffix('/').map_or_else(|| ollama_base_url.clone(), str::to_string);
         let storage_dir = non_empty(env("DND_STORAGE_DIR")).map_or_else(|| cwd.join("storage"), |dir| absolute(cwd, Path::new(&dir)));
         Self {
+            ambient: crate::ambient_engine::Source::from_env(env, &storage_dir),
             host: non_empty(env("AGENT_HOST")).unwrap_or_else(|| "0.0.0.0".to_string()),
             port: env_number(env, "AGENT_PORT", 8787.0),
             storage_dir,

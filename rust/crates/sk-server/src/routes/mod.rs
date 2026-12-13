@@ -15,6 +15,7 @@ use axum::http::StatusCode;
 use crate::dispatch::{Matcher, Methods, PassFuture, Route, RouteCtx};
 use crate::error::ApiError;
 
+pub(crate) mod ambient;
 pub mod assets;
 pub mod auth;
 pub mod autonomy;

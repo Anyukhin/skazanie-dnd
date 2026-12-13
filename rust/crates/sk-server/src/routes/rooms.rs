@@ -44,6 +44,7 @@ pub fn routes() -> Vec<Route> {
         Route::new(6204, Methods::Set(ROOM_METHODS), Matcher::path_template("/api/rooms/{id}"), room_route),
         // `req.url?.match(/^\/api\/rooms\/([A-Za-z0-9-]+)\/dice$/)` и `POST` (6011–6012).
         Route::post(6205, Matcher::raw_template("/api/rooms/{id}/dice"), public_die),
+        Route::post(6205, Matcher::path_template("/api/rooms/{id}/ambient"), super::ambient::handle),
         // `req.url === '/api/roll' && req.method === 'POST'` (6094).
         Route::post(6290, Matcher::raw("/api/roll"), issue_roll),
     ]

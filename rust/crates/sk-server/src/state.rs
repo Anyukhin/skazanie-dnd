@@ -151,6 +151,8 @@ impl Default for Injected {
 /// Состояние обработчиков.
 pub struct AppState {
     pub config: Config,
+    pub(crate) ambient_engine: Option<crate::ambient_engine::AmbientEngine>,
+    pub(crate) ambient: crate::routes::ambient::Ambient,
     /// Аккаунты, сессии, членство, настройки ИИ (`store.mjs`, SQLite).
     pub accounts: Arc<Accounts>,
     /// Игровое ядро в своём потоке.
@@ -205,7 +207,12 @@ impl AppState {
         crate::routes::map_import::install(&config);
         let core = start_core(database, storage.join("engine").join("roll-registry.json"), dice, clock.clone(), streams)?;
         let images = build_images(&config, &ledger)?;
-        Ok(Self { config, accounts: Arc::new(accounts), core, ledger, architect_usage, rules, models, limits: Limits::new(clock), routes: crate::routes::table(injected.extra_routes), images })
+        let ambient_engine = crate::ambient_engine::AmbientEngine::new(&config);
+        Ok(Self {
+            config, accounts: Arc::new(accounts), core, ledger, architect_usage, rules, models,
+            limits: Limits::new(clock), routes: crate::routes::table(injected.extra_routes), images,
+            ambient_engine, ambient: Default::default(),
+        })
     }
 
     /// Клиент для ролей агентов: `apiKey ? llmClient : null` (310, 397–399…).

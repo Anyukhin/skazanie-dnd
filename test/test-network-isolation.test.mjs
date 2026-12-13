@@ -236,6 +236,32 @@ test('бинарь Rust получает изолированное окруже
   }, 'ключ, адрес и крючки окружения не доходят до бинаря')
 })
 
+test('rust-play --offline явно перекрывает модели из окружения и .env до запуска сервера', () => {
+  const launcher = readFileSync(join(testDir, '..', 'tools', 'rust-play.mjs'), 'utf8')
+  const beforeSpawn = launcher.split('const server = spawn(')[0]
+  const offline = beforeSpawn.match(/if \(flag\('--offline'\)\) \{([^}]+)\}/u)?.[1]
+  assert.ok(offline, 'Нет настройки --offline')
+  for (const key of ['ROUTERAI_API_KEY', 'OPENROUTER_API_KEY', 'DND_AI_OLLAMA_MODEL',
+    'DND_AMBIENT_LLAMA_SERVER', 'DND_AMBIENT_GGUF', 'DND_AMBIENT_STUB_URL']) {
+    assert.ok(offline.includes(`serverEnv.${key} = ''`), `--offline пропускает ${key}`)
+  }
+})
+
+test('isolatedServerEnv не наследует локальный движок жителей и адрес заглушки', () => {
+  const keys = ['DND_AMBIENT_LLAMA_SERVER', 'DND_AMBIENT_GGUF', 'DND_AMBIENT_STUB_URL']
+  const saved = keys.map(key => [key, process.env[key]])
+  try {
+    for (const key of keys) process.env[key] = 'inherited'
+    const plain = isolatedServerEnv({ port: 1, storageDir: 'storage-dir', setupToken: 'token' })
+    for (const key of keys) assert.equal(plain[key], '')
+  } finally {
+    for (const [key, value] of saved) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+  }
+})
+
 test('isolatedServerEnv закрывает сеть: пустой ключ, ключ только с локальным адресом, ничего из окружения', () => {
   const saved = { key: process.env.ROUTERAI_API_KEY, url: process.env.ROUTERAI_BASE_URL, ollama: process.env.DND_AI_OLLAMA_MODEL }
   // Окружение разработчика с боевым ключом — ровно то, что наследовал бы

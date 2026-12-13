@@ -95,9 +95,13 @@ if (process.platform === 'win32') {
 mkdirSync(storage, { recursive: true })
 const serverEnv = { ...env, AGENT_PORT: String(port), AGENT_HOST: option('--host', '127.0.0.1'), DND_STORAGE_DIR: storage, DND_DATA_DIR: root }
 if (flag('--offline')) {
+  // Пустые значения не дают серверу повторно взять настройки моделей из .env.
   serverEnv.ROUTERAI_API_KEY = ''
   serverEnv.OPENROUTER_API_KEY = ''
   serverEnv.DND_AI_OLLAMA_MODEL = ''
+  serverEnv.DND_AMBIENT_LLAMA_SERVER = ''
+  serverEnv.DND_AMBIENT_GGUF = ''
+  serverEnv.DND_AMBIENT_STUB_URL = ''
 }
 console.log(`Rust-сервер: http://127.0.0.1:${port}  хранилище: ${storage}${flag('--offline') ? '  без модели' : ''}`)
 console.log('Остановить — Ctrl+C.')

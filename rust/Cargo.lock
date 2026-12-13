@@ -2126,6 +2126,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "indexmap",
+ "libc",
  "mimalloc",
  "regex",
  "serde",
@@ -2177,6 +2178,7 @@ dependencies = [
  "tokio",
  "tower",
  "uuid",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
