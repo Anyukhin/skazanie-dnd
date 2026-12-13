@@ -17,6 +17,7 @@ use sk_rules::resolve::api;
 use sk_scenario::campaign_scenario::apply_scenario_map_reveals;
 use sk_scenario::line_outcomes::{lomar_outcome, SCENARIO_LINES_KEY, SCENARIO_LINE_RESOLVED_EVENT};
 use sk_scenario::scenario_lines::{lomar_hidden_route_open, lomar_ward_rounds};
+use sk_story::campaign_dialogues::{dialogue_option_for_utterance, scene_dialogues_for_viewer};
 
 /// Кость d20 всегда выпадает наибольшей: проверка Убеждения проходит.
 struct Highest;
@@ -51,9 +52,9 @@ fn astohan(location_id: &str, place: &str) -> Value {
     })
 }
 
-/// Отряд знает тайны `clues` (рассказ хранителя — `knowledge_revealed`).
+/// Герой выслушал хранителя. В журнале `KnowledgeRevealed` слушателя задаёт `hero_id`.
 fn knowing(mut state: Value, clues: &[&str]) -> Value {
-    let revealed: Vec<Value> = clues.iter().map(|clue| json!({ "fact_id": format!("{CLUE_PREFIX}{clue}"), "entity_id": "hero" })).collect();
+    let revealed: Vec<Value> = clues.iter().map(|clue| json!({ "fact_id": format!("{CLUE_PREFIX}{clue}"), "hero_id": "hero" })).collect();
     state["worldMemory"]["knowledge_revealed"] = json!(revealed);
     state
 }
@@ -164,6 +165,47 @@ fn dissuading_lomar_after_the_tree_story_keeps_the_forest_and_opens_the_lava_pat
     // Без истории Древа вариант не предложен, и исхода нет.
     let blind = astohan(TOWER, "Башня Ломара");
     assert!(resolve(&dissuade(), &blind, hero()).expect_err("варианта нет").contains("DIALOGUE_OPTION_UNAVAILABLE"));
+}
+
+#[test]
+fn only_a_listener_or_a_hero_with_a_shared_discovery_can_dissuade_lomar() {
+    let mut state = knowing(astohan(TOWER, "Башня Ломара"), &["eldrin-story"]);
+    state["players"].as_array_mut().unwrap().push(json!({
+        "id": "ally", "name": "Лада", "character": "Лада", "hp": 20, "maxHp": 20, "x": 2, "y": 1
+    }));
+    state["partyMemberIds"] = json!(["hero", "ally"]);
+    let entry = &mut state["worldMemory"]["knowledge_revealed"][0];
+    entry["entity_id"] = json!("ally");
+    let fact_id = entry["fact_id"].clone();
+    let option = |state: &Value, id: &str| {
+        let view = scene_dialogues_for_viewer(state, Some(&json!(id)));
+        view[LOMAR]["options"].as_array().expect("меню Ломара").iter()
+            .find(|item| item["id"] == "dissuade").map(|item| item["label"].as_str().unwrap().to_owned())
+    };
+    let label = option(&state, "hero").expect("слушатель знает историю");
+    let ask = |state: &Value, id: &str| dialogue_option_for_utterance(state, LOMAR, id, &label);
+    assert_eq!(ask(&state, "hero"), Some(Some("dissuade")));
+    let mut command = dissuade();
+    command["actor_id"] = json!("ally");
+    let choose = |state: &Value| resolve(&command, state, party(&["ally"]));
+
+    // Ни чужая запись, ни запись без слушателя не дают права на реплику.
+    let assert_locked = |state: &Value| {
+        assert_eq!(option(state, "ally"), None);
+        assert_eq!(ask(state, "ally"), Some(None));
+        assert!(choose(state).expect_err("Лада не слышала рассказ").contains("DIALOGUE_OPTION_UNAVAILABLE"));
+    };
+    assert_locked(&state);
+    state["worldMemory"]["knowledge_revealed"][0].as_object_mut().unwrap().remove("hero_id");
+    assert_locked(&state);
+
+    state["worldMemory"]["facts"] = json!([{
+        "id": "found", "predicate": "discovery", "supersedes_fact_id": fact_id, "visibility": "party"
+    }]);
+    assert_eq!(option(&state, "ally"), Some(label.clone()));
+    assert_eq!(ask(&state, "ally"), Some(Some("dissuade")));
+    let events = choose(&state).expect("отряд нашёл улику");
+    assert_eq!(lomar_outcome(&settled(&state, &events)), Some("dissuaded"));
 }
 
 #[test]
