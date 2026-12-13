@@ -2,7 +2,7 @@ import { Color, MathUtils, MeshStandardMaterial, SkinnedMesh, type Group, type O
 import catalog from '../data/hero-appearance-v1.json'
 import type { HeroAppearanceV1 } from './types'
 import { sculptBeard, sculptFeatures, sculptHair, type Ancestry } from './hero-sculpture'
-import { ancestryOf } from './character-creation/appearance'
+import { ancestryOf, hasSpeciesHead, speciesLayer } from './character-creation/appearance'
 
 const pointedEars: Partial<Record<Ancestry, number>> = {
   elf: 1, 'half-elf': .6, gnome: .76, 'half-orc': .56, tiefling: .7,
@@ -121,10 +121,12 @@ export function customizeHero(root: Group, species: string, look: HeroAppearance
   const parted = root.getObjectByName('Hair_SimpleParted')
   if (!parted?.visible) sculptHair(head, look, hair)
   sculptBeard(head, look, hair)
-  sculptFeatures(head, ancestry, skin, look)
+  const layer = speciesLayer(species)
+  const ownFeatures = hasSpeciesHead(species) || layer === 'satyr' || layer === 'orc' || layer === 'hobgoblin'
+  sculptFeatures(head, ownFeatures ? 'human' : ancestry, skin, look)
   root.updateMatrixWorld(true)
   const hairMesh = parted?.visible ? parted : head.getObjectByName('hero-hair')
-  if (hairMesh) {
+  if (hairMesh && !hasSpeciesHead(species)) {
     const fitHelmet = () => { hairMesh.visible = !head.getObjectByName('helmet-crown') }
     head.addEventListener('childadded', fitHelmet)
     head.addEventListener('childremoved', fitHelmet)

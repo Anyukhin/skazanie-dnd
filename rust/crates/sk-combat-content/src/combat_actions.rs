@@ -384,6 +384,10 @@ fn role_text(actor: Option<&Value>) -> String {
 
 /// Класс героя по роли, полю класса и `characterClass` (`actorClass`).
 fn actor_class(actor: Option<&Value>) -> Option<&'static str> {
+    if crate::subclasses_2024::active(actor) {
+        let class = sk_ruleset::character_progression::character_class_key(actor)?;
+        return GENERATED_CLASSES.get_key_value(&class).map(|(key, _)| key.as_str());
+    }
     let role = role_text(actor);
     let patterns: [(&str, &sk_core::fancy_regex::Regex); 12] = [
         ("barbarian", re!(r"варвар|barbarian", "u")),
@@ -404,6 +408,7 @@ fn actor_class(actor: Option<&Value>) -> Option<&'static str> {
 
 /// Подкласс героя по выбору или по словам роли (`actorSubclass`).
 fn actor_subclass(actor: Option<&Value>, class_key: Option<&str>) -> Option<String> {
+    if crate::subclasses_2024::active(actor) { return None; }
     let selected = normalized_name(nullish(nullish(prop(actor, "subclass"), prop(actor, "subClass")), prop(actor, "archetype")));
     let catalog = generated_class(class_key)?;
     let subclasses = array(catalog.get("subclasses"));
@@ -479,6 +484,9 @@ fn generated_actions_for(class_key: Option<&str>, subclass: Option<&str>) -> Vec
 
 /// Подклассы класса героя из каталога.
 pub fn combat_subclass_options_for(actor: Option<&Value>) -> Vec<Value> {
+    if crate::subclasses_2024::active(actor) {
+        return crate::subclasses_2024::for_class(actor_class(actor).unwrap_or_default()).cloned().collect();
+    }
     generated_class(actor_class(actor)).map(|catalog| array(catalog.get("subclasses")).to_vec()).unwrap_or_default()
 }
 
@@ -499,7 +507,21 @@ pub(crate) fn core_action_ids() -> Vec<String> {
     ids
 }
 
-/// Подкласс героя, если уровень уже его открыл; иначе `None`.
+/// Выбор в листе включает справочные специализации своей редакции.
+pub fn normalized_character_subclass_for(actor: Option<&Value>) -> Option<String> {
+    if !crate::subclasses_2024::active(actor) {
+        return normalized_combat_subclass_for(actor);
+    }
+    if bounded_level(actor) < crate::subclasses_2024::LEVEL as f64 {
+        return None;
+    }
+    let selected = prop(actor, "subclass")?.as_str()?;
+    crate::subclasses_2024::for_class(actor_class(actor)?)
+        .find(|entry| entry["name"] == selected)
+        .map(|_| selected.to_owned())
+}
+
+/// Подкласс героя, если уровень уже его открыл и доступна механика.
 pub fn normalized_combat_subclass_for(actor: Option<&Value>) -> Option<String> {
     let class_key = actor_class(actor);
     let catalog = generated_class(class_key)?;

@@ -288,7 +288,7 @@ pub fn colossus_slayer_ready(state: &Value, actor: Option<&Value>, target: Optio
         return false;
     }
     let subclass = sk_combat_content::combat_actions::normalized_combat_subclass_for(actor).unwrap_or_default();
-    if !text::test(sk_core::re!(r"охотник|hunter", "iu"), &subclass) {
+    if !text::test(sk_core::re!(r"^(охотник|hunter)$", "iu"), &subclass) {
         return false;
     }
     if game::actor_hp(target) >= game::actor_max_hp(target) {

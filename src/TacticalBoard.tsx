@@ -393,6 +393,7 @@ export type BoardCellNode = {
   y: number
   className: string
   interactive: boolean
+  aimTarget?: boolean
   ariaLabel?: string
   title?: string
   /** Досюда герою не дойти. Метка рисуется только под указателем — см. ниже. */
@@ -408,6 +409,7 @@ export type BoardCellNode = {
 export type BoardCellHint = { title?: string; ariaLabel?: string; blocked?: boolean }
 
 export type BoardAnimationActor = {
+  seatId?: string
   id: string
   activity?: { kind: string; text: string }
   x: number
@@ -463,6 +465,10 @@ const cameraByLocation = new Map<string, { zoom: number; pan: { x: number; y: nu
 const framedCameras = new Set<string>()
 
 export type TacticalBoardProps = {
+  suspended?: boolean
+  aimingIcon?: React.ReactNode
+  aimingControls?: React.ReactNode
+  archiveAvailable?: boolean
   map: TacticalMap | null
   walk?: import('./exploration-walk').ExplorationWalk
   /** Подпись под мини-картой: где сейчас отряд. */

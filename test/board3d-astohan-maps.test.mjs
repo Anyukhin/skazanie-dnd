@@ -478,3 +478,25 @@ test('Ковёр и окна галереи не зависят от состо�
     }
   } finally { library.dispose() }
 })
+
+test('Штормберг: створки соединяются у середины, распахиваются к противоположным косякам, кабинет независим', () => {
+  const map = revealedClientMap(ASTOHAN.find(m => m.locationId === 'astohan-stormberg'))
+  for (const state of ['open', 'closed']) {
+    for (const door of map.doors) if (door.id.startsWith('ares-gallery-entrance-')) door.state = state
+    const scene = scene3d.createBoard3DScene(map)
+    try {
+      scene.group.updateMatrixWorld(true)
+      const bounds = id => new THREE.Box3().setFromObject(scene.group.getObjectByName('door-swing:ares-' + id))
+      const west = bounds('gallery-entrance-west'), east = bounds('gallery-entrance-east')
+      if (state === 'closed') {
+        assert.ok(Math.abs(west.max.x - 12) < .02 && Math.abs(east.min.x - 12) < .02)
+        assert.ok(west.max.z < 14.1 && east.max.z < 14.1)
+      } else {
+        assert.ok(west.max.x < 11.2 && east.min.x > 12.8)
+        assert.ok(west.max.z > 14.8 && east.max.z > 14.8)
+      }
+      const study = bounds('west-study')
+      assert.ok(study.min.z < 8.15 && study.max.z > 8.85 && study.max.x - study.min.x < .15)
+    } finally { scene.dispose() }
+  }
+})

@@ -96,12 +96,12 @@ function cell(x, y, patch = {}) {
   return { x, y, className: '', interactive: false, ...patch }
 }
 
-function renderBoard(cells) {
+function renderBoard(cells, animationActors = []) {
   return renderToStaticMarkup(h(TacticalBoard3D, {
     map: mapForUi(), campaignId: 'board3d-ui', columns: 20, rows: 20, irregular: false,
     ariaLabel: 'Поле боя 3D', themeKey: 'map-theme-interior', artUrl: null,
     cells, overlayCells: [], effectRenderers: [], battleLog: [], visualBatch: null,
-    animationActors: [], animationsEnabled: false, conditions: {}, onUnavailable: () => {}, onRetry: () => {},
+    animationActors, animationsEnabled: false, conditions: {}, onUnavailable: () => {}, onRetry: () => {},
   }))
 }
 
@@ -173,11 +173,20 @@ test('SSR не создаёт DOM-обёртки для пустых клето�
   assert.doesNotMatch(markup, /Скрытый герой/u)
 })
 
+test('в партии выбор фигурки исключает героев, в том числе при старом локальном выборе', () => {
+  const hero = { id: 'hero', kind: 'hero', label: 'Рыцарь', x: 1, y: 1 }
+  assert.doesNotMatch(renderBoard([], [hero]), /Модель фигурки/u)
+  const markup = renderBoard([], [hero, { id: 'enemy', kind: 'enemy', label: 'Страж', x: 2, y: 1 }])
+  const menu = markup.match(/<select aria-label="Участник для выбора фигурки"[^]*?<\/select>/u)?.[0]
+  assert.match(menu, /Страж/u)
+  assert.doesNotMatch(menu, /Рыцарь/u)
+})
+
 test('SSR скрывает FPS по умолчанию и уважает сохранённую настройку', () => {
   const previousStorage = globalThis.localStorage
   try {
     delete globalThis.localStorage
-    const off = renderBoard([])
+    const off = renderBoard([], [{ id: 'enemy', kind: 'enemy', label: 'Страж', x: 1, y: 1 }])
     assert.match(off, />Показать частоту кадров<\/button>/u)
     assert.match(off, /<details class="board3d-view"><summary class="game-action is-compact">Вид<\/summary>[^]*?<details class="board3d-models">[^]*?Модель фигурки[^]*?<\/details>[^]*?Перезагрузить 3D-карту[^]*?<\/details>/u)
     assert.doesNotMatch(off, /2D|запасной режим/u)

@@ -108,11 +108,11 @@ function textile(owned: Resources, kind: 'tapestry' | 'glass' | 'rug') {
 /** Раскрой по открытым клеткам, включая старые карты с неполным обзором. */
 function galleryCarpet(map: TacticalMap) {
   const vertices: number[] = [], uv: number[] = []
-  for (let z = 4; z < 11; z++) for (let x = 9; x < 15; x++) {
+  for (let z = 4; z < 12; z++) for (let x = 8; x < 16; x++) {
     if (!revealedAt(map, x, z)) continue
     for (const [dx, dz] of [[0, 0], [0, 1], [1, 0], [1, 0], [0, 1], [1, 1]]) {
       vertices.push(x + dx, .019, z + dz)
-      uv.push((x + dx - 9) / 6, (11 - z - dz) / 7)
+      uv.push((x + dx - 8) / 8, (12 - z - dz) / 8)
     }
   }
   const geometry = new THREE.BufferGeometry()

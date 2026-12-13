@@ -5,11 +5,21 @@ import * as THREE from 'three'
 import { compileClientModules } from './kit/client-ts.mjs'
 import { deserializeTacticalMap, serializeTacticalMap, setCell } from '../server/tactical-map.mjs'
 
-const { modules: [council, scene3d, client, prologue, voices, catalog] } = await compileClientModules([
-  'src/astohan-council.ts', 'src/board3d-scene.ts', 'src/tactical-map-client.ts', 'src/astohan-prologue.ts', 'src/astohan-speech.ts', 'src/local-voices.ts',
+const { modules: [council, scene3d, client, prologue, voices, catalog, performance] } = await compileClientModules([
+  'src/astohan-council.ts', 'src/board3d-scene.ts', 'src/tactical-map-client.ts', 'src/astohan-prologue.ts', 'src/astohan-speech.ts', 'src/local-voices.ts', 'src/astohan-performance.ts',
 ])
 const raw = JSON.parse(readFileSync(new URL('../data/authored-location-maps-v1.json', import.meta.url), 'utf8'))
   .maps.find(m => m.locationId === 'astohan-stormberg')
+
+test('Арес делает паузу между предложениями и по-разному заканчивает вопрос и утверждение', () => {
+  const pose = performance.phraseMotion('Куда? Сюда.', 4)
+  assert.equal(pose(0).jaw, 0)
+  assert.ok(pose(.5).jaw > .6)
+  assert.ok(pose(1.7).nod < 0)
+  assert.equal(pose(2).jaw, 0)
+  assert.ok(pose(3.7).nod > 0)
+  assert.equal(pose(4).jaw, 0)
+})
 
 function gallery(hidden = []) {
   const map = deserializeTacticalMap(raw)
@@ -139,7 +149,7 @@ test('ковёр обходит туман, витражи не перехват
   try {
     const carpet = scene.group.getObjectByName('council-carpet')
     const windows = scene.group.getObjectByName('gallery-windows')
-    assert.equal(carpet.geometry.attributes.position.count, 41 * 6)
+    assert.equal(carpet.geometry.attributes.position.count, (8 * 8 - 1) * 6)
     assert.equal(windows.getObjectsByProperty('name', 'gallery-bay').length, 4)
     const targets = scene.getPropPickTargets()
     assert.ok(targets.some(t => t.propId === 'war-table'))
@@ -202,7 +212,7 @@ test('при открытии, повторе и смене сцены звук 
 })
 
 test('BotChat озвучивает только выбранную роль. Отмена запроса и поздний ответ сохраняют тишину', async t => {
-  const prior = [globalThis.window, globalThis.Audio]
+  const prior = globalThis.window
   const requests = [], waves = [], browser = new EventTarget()
   const device = { lang: 'ru-RU', name: 'Ирина', localService: true }
   const synth = Object.assign(new EventTarget(), {
@@ -225,16 +235,29 @@ test('BotChat озвучивает только выбранную роль. О�
       return new Promise(resolve => { respond = resolve })
     },
   }
-  globalThis.Audio = class {
-    play() { waves.push('play'); this.onplaying(); return Promise.resolve() }
-    pause() { waves.push('pause') }
-    removeAttribute() {}
+  let source
+  globalThis.window.AudioContext = class {
+    currentTime = 0
+    state = 'running'
+    async resume() {}
+    async close() {}
+    createGain() { return { gain: {}, connect() {} } }
+    async decodeAudioData(bytes) {
+      assert.ok(bytes instanceof ArrayBuffer)
+      return { duration: 1 }
+    }
+    createBufferSource() {
+      source = {
+        connect() {}, disconnect() {},
+        start() { waves.push('play') },
+        stop() { waves.push('pause') },
+      }
+      return source
+    }
   }
   t.after(() => {
-    for (const [i, key] of ['window', 'Audio'].entries()) {
-      if (prior[i] === undefined) delete globalThis[key]
-      else globalThis[key] = prior[i]
-    }
+    if (prior === undefined) delete globalThis.window
+    else globalThis.window = prior
   })
   const settle = () => new Promise(resolve => setImmediate(resolve))
   const wav = () => new Response('stub', { headers: { 'Content-Type': 'audio/wav' } })
@@ -283,11 +306,23 @@ test('BotChat озвучивает только выбранную роль. О�
   await settle()
   assert.deepEqual(waves, ['play', 'pause'])
   playback.cancel()
+  const progress = []
+  catalog.playVoice(catalog.chosenVoice(voicesList, 'ares'), ['Раз.', 'Два.'], 'ares', {
+    preparing: (index, total) => progress.push([index, total]),
+    start: () => progress.push('start'), finish: error => progress.push(error),
+  })
+  respond(wav())
+  await settle()
+  source.onended()
+  respond(wav())
+  await settle()
+  source.onended()
+  assert.deepEqual(progress, [[1, 2], 'start', [2, 2], 'start', false])
   globalThis.window.location.hostname = 'remote.example'
   let rejected = false
   catalog.playVoice(catalog.chosenVoice(voicesList, 'ares'), ['Проверка'], 'ares', {
     finish: error => { rejected = error },
   })
   assert.equal(rejected, true)
-  assert.equal(requests.length, 4)
+  assert.equal(requests.length, 6)
 })

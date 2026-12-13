@@ -6,6 +6,30 @@
  * этих преимуществ остаётся владельцам соответствующей механики.
  */
 
+// Дополнительные специализации для предпросмотра в мастере. Список
+// совпадает с additional_subclasses в sk-ruleset, без выдачи эффектов.
+const additionalSubclasses = [
+  { id: 'cleric-domen-smerti', label: 'Домен смерти' },
+  { id: 'cleric-domen-magii', label: 'Домен магии' },
+  { id: 'cleric-domen-kuzni', label: 'Домен кузни' },
+  { id: 'cleric-domen-upokoeniya', label: 'Домен упокоения' },
+  { id: 'cleric-domen-mira', label: 'Домен мира' },
+  { id: 'cleric-domen-poryadka', label: 'Домен порядка' },
+  { id: 'cleric-domen-sumerek', label: 'Домен сумерек' },
+  { id: 'sorcerer-bozhestvennaya-dusha', label: 'Божественная душа' },
+  { id: 'sorcerer-tenevaya-magiya', label: 'Теневая магия' },
+  { id: 'sorcerer-shtormovoe-koldovstvo', label: 'Штормовое колдовство' },
+  { id: 'sorcerer-aberrantnyy-razum', label: 'Аберрантный разум' },
+  { id: 'sorcerer-zavodnaya-dusha', label: 'Заводная душа' },
+  { id: 'sorcerer-lunnoe-charodeystvo', label: 'Лунное чародейство' },
+  { id: 'warlock-bessmertnyy', label: 'Бессмертный' },
+  { id: 'warlock-vedmovskoy-klinok', label: 'Ведьмовской клинок' },
+  { id: 'warlock-nebozhitel', label: 'Небожитель' },
+  { id: 'warlock-bezdonnyy', label: 'Бездонный' },
+  { id: 'warlock-geniy', label: 'Гений' },
+  { id: 'warlock-nezhit', label: 'Нежить' },
+]
+
 const BASIC_RULES_SOURCE = 'https://www.dndbeyond.com/sources/dnd/basic-rules-2014/classes'
 
 const DND_SU_CLASS_SOURCES = Object.freeze({
@@ -493,7 +517,7 @@ function selectedSubclass(definition, rawValue, errors) {
     return null
   }
   const token = normalizedToken(rawValue)
-  const option = definition.subclass_options.find((entry) => [entry.id, entry.label, ...(entry.aliases ?? [])].some((value) => normalizedToken(value) === token))
+  const option = [...definition.subclass_options, ...additionalSubclasses.filter(({ id }) => id.startsWith(definition.id + '-'))].find((entry) => [entry.id, entry.label, ...(entry.aliases ?? [])].some((value) => normalizedToken(value) === token))
   if (!option) {
     errors.push(`${definition.subclass_label}: выбран вариант вне PHB 2014`)
     return null

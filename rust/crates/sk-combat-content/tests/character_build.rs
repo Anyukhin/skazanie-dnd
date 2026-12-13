@@ -128,3 +128,63 @@ fn all_forty_phb_subclass_choices_unlock_on_their_class_level() {
         }
     }
 }
+
+#[test]
+fn monk_paths_follow_the_edition_level_and_class_without_unlocking_unverified_actions() {
+    use sk_combat_content::combat_actions::{combat_actions_for, combat_subclass_options_for, normalized_combat_subclass_for};
+    let classic = json!({
+        "id":"hero", "characterClass":"monk", "level":3, "classSkillProficiencies":[], "selectedFeatureIds":[]
+    });
+    let mut modern = classic.clone();
+    modern["subclassCatalogVersion"] = json!("phb-2024-v1");
+    let choose = |hero: &Value, name: &str| {
+        let modern = hero.get("subclassCatalogVersion").is_some();
+        let mut state = json!({"ruleset_id":"dnd_5e_2014", "players":[hero]});
+        if modern {
+            state["ruleset_id"] = json!("srd_5_2_1");
+        } else {
+            state["catalog_policy_id"] = json!("phb-2014-core-v1");
+        }
+        let command = json!({"command_type":"SetCharacterChoices","actor_id":"hero","subclass":name,
+            "class_skill_proficiencies":[], "selected_feature_ids":[]});
+        m::validate_character_build_command(&command, &state, Some(&json!({"allowedActorIds":["hero"]})))
+    };
+    for (hero, count) in [(&classic, 10), (&modern, 5)] {
+        let options = combat_subclass_options_for(Some(hero));
+        assert_eq!(options.len(), count);
+        for option in options {
+            let name = option["name"].as_str().unwrap();
+            let mut selected = hero.clone();
+            selected["level"] = json!(2);
+            assert_eq!(choose(&selected, name).unwrap_err().code, "CHARACTER_CHOICE_NOT_ALLOWED");
+            for level in [3, 6, 11, 12] {
+                selected["level"] = json!(level);
+                let choices = choose(&selected, name).unwrap();
+                assert_eq!(choices["subclass"], name);
+                selected["subclass"] = choices["subclass"].clone();
+                if count == 5 {
+                    assert!(normalized_combat_subclass_for(Some(&selected)).is_none());
+                }
+                for card in combat_actions_for(Some(&selected)) {
+                    if card["id"].as_str().unwrap().starts_with("monk-put-") {
+                        assert_eq!(count, 10);
+                        assert!(card["minimumLevel"].as_i64().unwrap_or(1) <= level);
+                        if !name.contains("открытой ладони") {
+                            assert!(matches!(card["mechanicsSupport"].as_str(), Some("ruling-only" | "heuristic")), "{card}");
+                        }
+                    }
+                }
+            }
+        }
+        assert!(choose(hero, "Кавалерист").is_err());
+        assert!(choose(hero, "Мой собственный путь").is_err());
+    }
+    let mut disguised = classic.clone();
+    disguised["role"] = json!("Воин Фаэруна");
+    assert!(choose(&disguised, "Кавалерист").is_err());
+    modern["role"] = json!("Воин Фаэруна");
+    assert!(choose(&modern, "Чемпион (2024)").is_err());
+    assert!(choose(&modern, "Воин милосердия (2024)").is_ok());
+    assert!(choose(&classic, "Воин милосердия (2024)").is_err());
+    assert!(choose(&modern, "Путь милосердия").is_err());
+}

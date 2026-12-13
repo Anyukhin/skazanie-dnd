@@ -155,6 +155,36 @@ test('Туман, занятая клетка и стена с обходом з
   assert.equal(walk.walkFits(state, 2.87, 3.5), false)
 })
 
+test('Диагональ мимо угла стола не срезает закрытую клетку между двумя свободными точками', () => {
+  const state = controls(() => assert.fail('без отправки'))
+  state.paths.delete('3,3')
+  confirm(state, { x: 2.79, y: 2.814 })
+  const steps = walk.createWalkMotion(() => {})
+  steps.press('KeyD', 10)
+  steps.press('KeyW', 10)
+  const { point } = steps.tick(30, state, 0)
+  assert.ok(point.y < 2.8, 'продолжаем вдоль стола')
+  assert.ok(point.x <= 2.8, 'не проходим через угол по диагонали')
+  assert.ok(steps.tick(50, state, 0).point.x > 2.8, 'за углом диагональ свободна')
+})
+
+test('Подход к королевскому столу и спинкам стульев завершается на их фактической границе', () => {
+  for (const [y, limit] of [[8.5, 11.35], [7.55, 10.81]]) {
+    const cells = Array.from({ length: 24 * 18 }, (_, i) => ({ x: i % 24, y: Math.floor(i / 24), type: 'floor', revealed: true }))
+    const state = controls(async () => ({ ok: true }))
+    state.area = mapClient.sceneTacticalMap({ cells })
+    state.paths = new Map(cells.map(({ x, y }) => [`${x},${y}`, {}]))
+    state.council = true
+    confirm(state, { x: 10.5, y })
+    const steps = walk.createWalkMotion(() => {})
+    steps.press('KeyD', 10)
+    let frame
+    for (let t = 20; t < 900; t += 16) frame = steps.tick(t, state, 0)
+    assert.ok(frame.point.x <= limit && frame.point.x > limit - .04, JSON.stringify(frame))
+    assert.equal(frame.moving, false)
+  }
+})
+
 test('Плечо камеры укорачивается перед непрозрачным краем и туманом', () => {
   for (const obstacle of ['wall', 'fog', 'clear']) {
     const map = mapClient.sceneTacticalMap({ cells: [0, 1, 2, 3].map(x => ({

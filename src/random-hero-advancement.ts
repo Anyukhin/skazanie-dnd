@@ -108,7 +108,7 @@ function choicesCommand(player: Player, random: Random, legacyPhb: boolean, poli
   const level = Math.max(1, Number(player.level) || 1)
   const classOption = DND_CLASS_OPTIONS.find((entry) => entry.key === classKey)
   let subclass = String(player.subclass ?? '')
-  if (!subclass && classOption && level >= classOption.subclassLevel) {
+  if (!subclass && classOption && level >= (player.subclassCatalogVersion === 'phb-2024-v1' ? 3 : classOption.subclassLevel)) {
     const options = subclassOptionsFor(player, policy).filter((entry) => !legacyPhb || PHB_SUBCLASSES.has(entry.id))
     subclass = shuffled(options, random)[0]?.name ?? ''
   }

@@ -24,8 +24,9 @@ use sk_chargen::starter_kit::{
     starter_kit_2024_preview,
     validate_complete_background_choices, with_starter_kit, StarterKitError, StarterKitOptions, STARTER_KIT_2024_POLICY,
 };
+use sk_combat_content::subclasses_2024;
 use sk_combat_content::combat_actions::{
-    combat_class_catalog_info, combat_resource_maximums_for, combat_resource_recovery_for, normalized_combat_subclass_for, ClassResourceOptions, ONE_ON_SHORT_REST,
+    combat_class_catalog_info, combat_resource_maximums_for, combat_resource_recovery_for, normalized_character_subclass_for, ClassResourceOptions, ONE_ON_SHORT_REST,
 };
 use sk_combat_content::combat_spells::{combat_spells_for, normalized_spell_selections_for, spell_selection_rules_for, spell_slot_maximums_for};
 use sk_core::{js, text};
@@ -40,7 +41,7 @@ use sk_ruleset::character_creation_catalog::{
     character_creation_policy_for, default_species_choices, origin_bonus_profile_for, resolve_species_choices, species_benefits_for, species_option_for,
     validate_species_origin_bonuses,
 };
-use sk_ruleset::character_creation_class_options::class_option_for;
+use sk_ruleset::character_creation_class_options::{additional_subclasses, class_option_for};
 use sk_ruleset::character_progression::{
     ability_score_choice_levels_for, catalog_skill_id, character_class_key, class_build_catalog_info, class_skill_rule_for, feature_choice_groups_for,
     normalized_class_skill_proficiencies, normalized_selected_feature_ids, skill_ability,
@@ -819,6 +820,8 @@ pub fn character_creation_catalog(ruleset_id: &str) -> LifecycleResult<Value> {
             Some(phb) if js::number(phb.get("subclass_level")) == 1.0 && phb.get("subclass_level").is_some_and(Value::is_number) => Value::Array(
                 array_of(phb.get("subclass_options"))
                     .iter()
+                    .cloned()
+                    .chain(additional_subclasses(&key).cloned())
                     .map(|entry| {
                         let mut item = Map::new();
                         put(&mut item, "id", entry.get("id"));
@@ -827,6 +830,7 @@ pub fn character_creation_catalog(ruleset_id: &str) -> LifecycleResult<Value> {
                     })
                     .collect(),
             ),
+            _ if !is_2014 => Value::Array(subclasses_2024::for_class(&key).cloned().collect()),
             _ => class_option.get("subclassOptions").cloned().unwrap_or(Value::Null),
         };
         let class_skills = match &skill_rule {
@@ -891,7 +895,11 @@ pub fn character_creation_catalog(ruleset_id: &str) -> LifecycleResult<Value> {
         put(&mut entry, "id", class_option.get("classKey"));
         put(&mut entry, "label", class_option.get("label"));
         put(&mut entry, "source_url", class_option.get("sourceUrl"));
-        put(&mut entry, "subclass_level", class_option.get("subclassLevel"));
+        if is_2014 {
+            put(&mut entry, "subclass_level", class_option.get("subclassLevel"));
+        } else {
+            entry.insert("subclass_level".into(), int(subclasses_2024::LEVEL));
+        }
         // Предпросмотр мастера (хиты 1 уровня, спасброски) берёт числа отсюда,
         // а не из своей копии таблиц: лист всё равно пересчитывает сервер
         // (`server/character-lifecycle.mjs:398`, #190).
@@ -926,6 +934,12 @@ pub fn character_creation_catalog(ruleset_id: &str) -> LifecycleResult<Value> {
                 Value::Object(item)
             })
             .collect();
+        for class in phb.get_mut("classes").and_then(Value::as_array_mut).into_iter().flatten() {
+            let id = js::s(class.get("id"));
+            if let Some(options) = class.get_mut("subclass_options").and_then(Value::as_array_mut) {
+                options.extend(additional_subclasses(&id).cloned());
+            }
+        }
         phb.insert("skills".into(), Value::Array(skill_names));
         catalog.insert("phb".into(), Value::Object(phb));
     }
@@ -1252,7 +1266,7 @@ fn with_value<T>(fields: &mut Map<String, Value>, read: impl FnOnce(&Value) -> T
 fn canonical_character_choices(actor: Map<String, Value>) -> Canonical {
     let mut candidate = actor;
     let mut unset = Vec::new();
-    let subclass = with_value(&mut candidate, |actor| normalized_combat_subclass_for(Some(actor)));
+    let subclass = with_value(&mut candidate, |actor| normalized_character_subclass_for(Some(actor)));
     if candidate.contains_key("subclass") {
         match subclass {
             Some(subclass) => {
@@ -1542,8 +1556,12 @@ pub fn missing_character_creation_choice(actor: Option<&Value>, options: Option<
     let catalog = combat_class_catalog_info();
     let class_info = array_of(catalog.get("classes")).iter().find(|entry| key.as_deref().is_some_and(|key| is_str(entry.get("classKey"), key)));
     if let Some(class_info) = class_info {
-        let subclass_level = js::number(Some(nullish(class_info.get("subclassLevel"), Some(&json!(1))).unwrap_or(&json!(1))));
-        if (normalized_level(prop(actor, "level"))? as f64) >= subclass_level && js::number(class_info.get("subclasses")) > 0.0 && normalized_combat_subclass_for(actor).is_none() {
+        let subclass_level = if subclasses_2024::active(actor) {
+            subclasses_2024::LEVEL as f64
+        } else {
+            js::number(Some(nullish(class_info.get("subclassLevel"), Some(&json!(1))).unwrap_or(&json!(1))))
+        };
+        if (normalized_level(prop(actor, "level"))? as f64) >= subclass_level && js::number(class_info.get("subclasses")) > 0.0 && normalized_character_subclass_for(actor).is_none() {
             return Ok(Some("Выберите подкласс".into()));
         }
     }
@@ -1792,6 +1810,14 @@ pub fn validate_character_import_command(command: Option<&Value>, state: Option<
     result.insert("actor_id".into(), json!(actor_id));
     result.insert("target_id".into(), json!(actor_id));
     result.insert("target_ids".into(), json!([actor_id]));
+    // Версию назначает сервер при заполнении нового места. Прежние
+    // события и импорт готового листа продолжают использовать старый набор.
+    if ruleset_id == "srd_5_2_1" && js::is_true(actor.get("characterSetupRequired")) {
+        if parsed.patch.get("subclass").is_some_and(|value| js::truthy(Some(value))) {
+            return invalid("В редакции 2024 подкласс выбирают на третьем уровне", "CHARACTER_CHOICE_NOT_ALLOWED");
+        }
+        result.insert("subclass_catalog_version".into(), json!(subclasses_2024::VERSION));
+    }
     result.insert("document".into(), parsed.document.clone());
     result.insert("patch".into(), Value::Object(parsed.patch.clone()));
     if js::truthy(parsed.creation.as_ref()) {
@@ -1900,6 +1926,9 @@ pub fn character_import_event(command: Option<&Value>) -> LifecycleResult<Value>
     payload.insert("schema".into(), json!(CHARACTER_IMPORT_SCHEMA));
     payload.insert("schema_version".into(), int(CHARACTER_IMPORT_SCHEMA_VERSION));
     payload.insert("ruleset_id".into(), defined(field("ruleset_id")).cloned().unwrap_or_else(|| json!(LEGACY_DEFAULT_RULESET_ID)));
+    if is_str(field("subclass_catalog_version"), subclasses_2024::VERSION) {
+        payload.insert("subclass_catalog_version".into(), json!(subclasses_2024::VERSION));
+    }
     payload.insert("starter_equipment_policy_id".into(), or_null("starter_equipment_policy_id"));
     payload.insert("starter_equipment_policy_version".into(), or_null("starter_equipment_policy_version"));
     payload.insert("species_policy_version".into(), or_null("species_policy_version"));
@@ -2021,6 +2050,9 @@ fn apply_import(next: &Value, actor: &Value, payload: &Value, event_ruleset_id: 
         None
     };
     let mut merged = spread_of(Some(actor));
+    if event_ruleset_id == "srd_5_2_1" && is_str(field("subclass_catalog_version"), subclasses_2024::VERSION) {
+        merged.insert("subclassCatalogVersion".into(), json!(subclasses_2024::VERSION));
+    }
     for (key, value) in patch {
         merged.insert(key.clone(), value.clone());
     }

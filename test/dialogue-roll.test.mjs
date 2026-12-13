@@ -32,3 +32,12 @@ test('не воспроизводим чужой, скрытый или непо
   assert.equal(dialogueRoll([check, spoken], 'me', 'ivara'), undefined)
   assert.equal(dialogueRoll([check], 'me', 'ares'), undefined)
 })
+
+test('источник модификатора берём из результата проверки, без догадки по названию навыка', () => {
+  const resolved = event('AbilityCheckResolved', { ability: 'wis', kept: 20, skill: 'insight', modifier: 2, total: 22, success: true })
+  const roll = dialogueRoll([resolved, spoken], 'me', 'ares')
+  assert.equal(roll.ability, 'wis')
+  assert.equal(roll.modifier, 2)
+  assert.equal(roll.details, '')
+  assert.equal(dialogueRoll([check, spoken], 'me', 'ares').ability, undefined)
+})

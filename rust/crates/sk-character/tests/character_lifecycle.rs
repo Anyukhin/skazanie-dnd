@@ -699,3 +699,26 @@ fn missing_event_actor_names_the_event_type() {
     let error = apply_character_lifecycle_event(&json!({ "players": [] }), &json!({ "event_type": "CharacterImported", "target_ids": ["nobody"] })).unwrap_err();
     assert_eq!((error.code(), error.message.as_str()), (Some("ACTOR_NOT_FOUND"), "Событие CharacterImported ссылается на отсутствующего героя"));
 }
+
+#[test]
+fn modern_subclasses_are_versioned_on_import_without_changing_recorded_events() {
+    let state = slot_state(json!({}));
+    let validated = import_into(&state, fighter_document(json!({})), player()).unwrap();
+    let mut event = character_import_event(Some(&validated)).unwrap();
+    let after = apply_character_lifecycle_event(&state, &event).unwrap();
+    assert_eq!(after["players"][0]["subclassCatalogVersion"], "phb-2024-v1");
+    assert_eq!(after, apply_character_lifecycle_event(&state, &event).unwrap());
+    event["payload"].as_object_mut().unwrap().shift_remove("subclass_catalog_version");
+    let old = apply_character_lifecycle_event(&state, &event).unwrap();
+    assert!(old["players"][0].get("subclassCatalogVersion").is_none());
+
+    let modern = character_creation_catalog("srd_5_2_1").unwrap();
+    let classic = character_creation_catalog("dnd_5e_2014").unwrap();
+    let count = |catalog: &Value| catalog["classes"].as_array().unwrap().iter().map(|class| class["subclasses"].as_array().unwrap().len()).sum::<usize>();
+    assert_eq!(count(&modern), 70);
+    assert_eq!(count(&classic), 114);
+    for class in modern["classes"].as_array().unwrap() {
+        assert_eq!(class["subclass_level"], 3);
+        assert!(class["subclasses"].as_array().unwrap().iter().all(|option| option["mechanicsSupport"] == "ruling-only"));
+    }
+}

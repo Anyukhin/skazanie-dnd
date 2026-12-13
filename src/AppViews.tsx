@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type React from 'react'
 import {
   ArrowUpRight, BookOpen, BrainCircuit, ChevronDown, Dices, Ear, Flame, Globe2, HelpCircle, History, Hourglass,
@@ -15,7 +15,7 @@ import {
   ABILITY_LABELS, DIFFICULTY_LABELS, PageHeader, SKILL_LABELS, UI_SCALE_MAX, UI_SCALE_MIN,
   UI_SCALE_PRESETS, battleEventText, clampUiScale, locationsMatch, useDialogEscape,
 } from './app-shared'
-import { chronicleFollowAfterScroll, chronicleMatchesFilter, chronicleMessageText, isChronicleNearBottom, type ChronicleFilter } from './chat-chronicle.mjs'
+import { chronicleFollowAfterScroll, chronicleMatchesFilter, chronicleMessageText, isChronicleNearBottom, recentChronicleMessages, type ChronicleFilter } from './chat-chronicle.mjs'
 import { VoiceSettings } from './VoiceSettings'
 import type { LocalVoice } from './local-voices'
 import type { NarrationVoiceMode } from './narration-tts.mjs'
@@ -466,7 +466,7 @@ export function AgentInteractionCard({ interaction, players, playerId, canContin
   const treaty = Boolean(interaction.scenarioTreaty)
   // Решение о развилке сценария, как договор, исполняет сервер: «Продолжить
   // историю» ему не нужна.
-  const serverExecuted = treaty || Boolean(interaction.levelTransition || interaction.scenarioLine || interaction.scenarioHostility || interaction.questAcceptance || interaction.questAbandonment)
+  const serverExecuted = treaty || Boolean(interaction.crownTrial || interaction.levelTransition || interaction.scenarioLine || interaction.scenarioHostility || interaction.questAcceptance || interaction.questAbandonment)
   const unanimous = interaction.policy?.quorumMode === 'unanimous_roster'
   const rosterQuorum = unanimous || interaction.policy?.quorumMode === 'majority_of_roster'
   const canVote = !resolved && (!(treaty || rosterQuorum)
@@ -477,7 +477,9 @@ export function AgentInteractionCard({ interaction, players, playerId, canContin
         <span><BrainCircuit size={15} />Решение отряда</span>
         <strong>{interaction.title}</strong>
         <p>{interaction.description}</p>
-        <small className="agent-interaction__policy">{unanimous
+        <small className="agent-interaction__policy">{interaction.crownTrial
+          ? 'Срока нет. Нужно согласие всех. Любой игрок может снять предложение, даже если остальные не в сети.'
+          : unanimous
           ? `Все игроки должны выбрать один вариант за ${ttlSeconds} с. При разрыве связи голос сохраняется.`
           : treaty
             ? `Для согласия нужно ${quorum} голосов за ${ttlSeconds} с. Без кворума игра продолжится.`
@@ -497,7 +499,7 @@ export function AgentInteractionCard({ interaction, players, playerId, canContin
               .filter(([, vote]) => vote === option.id)
               .map(([actorId]) => players.find((player) => player.id === actorId)?.character ?? actorId)
             return <button key={option.id} className={[selected === option.id ? 'selected' : '', winner?.id === option.id ? 'winner' : ''].join(' ')} onClick={() => onVote(option.id)} disabled={!canVote}>
-              <span>{option.label}</span><small>{votes} / {quorum} голосов{voters.length ? ` · ${voters.join(', ')}` : ''}</small>
+              <span>{option.label}</span>{!(interaction.crownTrial && option.id === 'decline') && <small>{votes} / {quorum} голосов{voters.length ? ` · ${voters.join(', ')}` : ''}</small>}
             </button>
           })}
         </div>
@@ -509,7 +511,7 @@ export function AgentInteractionCard({ interaction, players, playerId, canContin
           return <span key={voterId} className={status}><i />{player.character}<small>{label}</small></span>
         })}
       </div>}
-      {canVote && interaction.type !== 'roll' && <button className="agent-abstain game-action is-compact" onClick={onAbstain}>Воздержаться</button>}
+      {canVote && !interaction.crownTrial && interaction.type !== 'roll' && <button className="agent-abstain game-action is-compact" onClick={onAbstain}>Воздержаться</button>}
       {resolved && !serverExecuted && !isAutomaticWorldTravel(interaction) && <button className="agent-continue game-action is-primary" onClick={onContinue} disabled={!canContinue} title={canContinue ? 'Передать подтверждённое решение Рассказчику' : 'Продолжить может владелец выбранного героя'}><Sparkles size={14} />Продолжить историю: {winner?.label}</button>}
     </section>
   )
@@ -690,6 +692,8 @@ export function ChatPanel({ onOpenJournal, campaignId, connected, messages, isNa
   const [hintsDismissedFor, setHintsDismissedFor] = useState('')
   const hintsKey = `${sceneKey}`
   const visibleHints = hintsDismissedFor === hintsKey ? [] : suggestedActions
+  const historyRef = useRef<HTMLDialogElement>(null)
+  const [historyOpen, setHistoryOpen] = useState(false)
   const [filter, setFilter] = useState<ChronicleFilter>('all')
   const [followLatest, setFollowLatest] = useState(true)
   const [unreadCount, setUnreadCount] = useState(0)
@@ -697,13 +701,23 @@ export function ChatPanel({ onOpenJournal, campaignId, connected, messages, isNa
   const visibleMessages = useMemo(
     // Врезка «Пока вас не было…» и конверт почты приходят системной записью, но
     // читаются как рассказ: под фильтром «Бой» им не место.
-    () => messages.filter((message) => chronicleMatchesFilter(message.speaker, filter, Boolean(message.offscreen || message.letter || message.beast))),
-    [filter, messages],
+    () => historyOpen
+      ? messages.filter((message) => chronicleMatchesFilter(message.speaker, filter, Boolean(message.offscreen || message.letter || message.beast)))
+      : recentChronicleMessages(messages),
+    [historyOpen, filter, messages],
   )
   const visibleCountRef = useRef(visibleMessages.length)
   const followLatestRef = useRef(followLatest)
   followLatestRef.current = followLatest
   const landedRef = useRef(false)
+
+  useLayoutEffect(() => {
+    if (historyOpen && !historyRef.current?.open) historyRef.current?.showModal()
+    landedRef.current = false
+    lastScrollTopRef.current = 0
+    setFollowLatest(true)
+    setUnreadCount(0)
+  }, [historyOpen, filter])
 
   // Эффект ведёт себя как реакция на приход сообщений, поэтому `followLatest`
   // читается, но в зависимости не входит намеренно: сам по себе возврат к низу
@@ -734,7 +748,7 @@ export function ChatPanel({ onOpenJournal, campaignId, connected, messages, isNa
     } else if (newMessageCount > 0) {
       setUnreadCount((count) => count + newMessageCount)
     }
-  }, [isNarrating, visibleMessages.length])
+  }, [isNarrating, visibleMessages.length, visibleMessages.at(-1)?.id, historyOpen, filter])
 
   // Ответ рассказчика приходит потоком: число записей то же, а текст растёт,
   // и лента отставала от него на несколько строк. Пока игрок следит за низом,
@@ -747,7 +761,7 @@ export function ChatPanel({ onOpenJournal, campaignId, connected, messages, isNa
     })
     observer.observe(viewport, { childList: true, subtree: true, characterData: true })
     return () => observer.disconnect()
-  }, [])
+  }, [historyOpen])
 
   // Вернувшись во вкладку, игрок видит последнюю запись, если он за лентой следил.
   useEffect(() => {
@@ -758,11 +772,6 @@ export function ChatPanel({ onOpenJournal, campaignId, connected, messages, isNa
     document.addEventListener('visibilitychange', onVisible)
     return () => document.removeEventListener('visibilitychange', onVisible)
   }, [])
-
-  function chooseFilter(nextFilter: ChronicleFilter) {
-    setFilter(nextFilter)
-    setFollowLatest(true)
-  }
 
   function handleScroll() {
     const viewport = messagesRef.current
@@ -782,9 +791,63 @@ export function ChatPanel({ onOpenJournal, campaignId, connected, messages, isNa
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
   }
 
-  /* Свёрнутого состояния у хроники больше нет: в правой колонке она и есть
-     колонка, и сворачивать её было не во что — кнопка «История N» лишь
-     освобождала место штабелю панелей, которого тоже больше нет. */
+  const feed = <>
+      <div className="messages" ref={messagesRef} onScroll={handleScroll}>
+        {visibleMessages.map((message) => message.offscreen ? (
+          <OffscreenChronicleEntry key={message.id} card={message.offscreen} timestamp={message.timestamp} />
+        ) : message.letter ? (
+          <LetterChronicleEntry key={message.id} card={message.letter} timestamp={message.timestamp} />
+        ) : message.beast ? (
+          <BeastChronicleEntry key={message.id} card={message.beast} timestamp={message.timestamp} />
+        ) : (() => {
+          // Ход врагов одной строкой сервера раскладывается по существам из
+          // записей боя; строка одного деятеля остаётся текстом с плашкой броска.
+          // Текст рассказчика (начало боя, критический удар) не заменяется:
+          // строки по существам встают под ним.
+          const beats = !historyOpen || message.speaker === 'player' ? null : combatBeatsFor?.(message.id) ?? null
+          const replacesText = Boolean(beats?.replacesText) && message.speaker === 'system'
+          return (
+          <article key={message.id} className={`message ${message.speaker}${beats ? ' with-beats' : ''}`}>
+            <div className="message-body">
+              <ChronicleMessageMeta message={message} />
+              {!replacesText && <p>{chronicleMessageText(message.text)}</p>}
+              {beats?.node}
+              {/* Ставки: что проверялось, против какой СЛ и чем грозил провал.
+                  Сервер считал их и раньше, но игрок их не видел. */}
+              {message.stakes?.difficulty != null && (
+                <div className="turn-stakes">
+                  <Target size={13} />
+                  <span>
+                    <b>{stakesTitle(message.stakes)}</b>
+                    {message.stakes.on_failure && <small>при провале: {message.stakes.on_failure}</small>}
+                  </span>
+                </div>
+              )}
+              {historyOpen && message.roll && (
+                <div className={`roll-result ${message.roll.success ? 'success' : 'failure'}`}>
+                  <Dices size={18} /><span><small>{message.roll.label}</small><b>d20: {message.roll.value} <i>+ {message.roll.modifier}</i></b></span><strong>{message.roll.total}</strong>
+                  <em>{message.roll.success ? 'Успех' : 'Осложнение'}</em>
+                </div>
+              )}
+              {/* Провенанс правила нажимается. Сырой rule_id в игровом интерфейсе не
+                  показываем — сервер отвечает разбором по запросу. */}
+              {historyOpen && message.roll && <button className="why-link game-action is-compact" onClick={onWhy} disabled={isNarrating}><HelpCircle size={15} />Почему так?</button>}
+              {/* Озвучка ручным нажатием. Кнопки нет вовсе, если игрок выключил
+                  озвучку или в системе нет русского голоса. */}
+              {message.speaker === 'narrator' && onSpeak && (
+                <button className="why-link game-action is-compact" type="button" onClick={() => onSpeak(message.text)} aria-label="Озвучить рассказ"><Volume2 size={15} />Озвучить</button>
+              )}
+            </div>
+          </article>
+          )
+        })())}
+        <ChronicleNarrationPreview key={campaignId} campaignId={campaignId} connected={connected} messages={messages} visible={!historyOpen || chronicleMatchesFilter('narrator', filter)} />
+        {typingActorIds.length > 0 && <div className="typing player-typing"><span /><span /><span /> {typingActorIds.map((actorId) => players.find((player) => player.id === actorId)?.character ?? actorId).join(', ')} формулирует намерение…</div>}
+        {isNarrating && <div className="typing"><span /><span /><span /> Рассказчик меняет мир…</div>}
+        <div ref={endRef} />
+      </div>
+      {!followLatest && <button className="chronicle-to-latest" type="button" onClick={scrollToLatest} aria-label="К последним сообщениям"><ChevronDown size={16} />{unreadCount > 0 && <b>{unreadCount}</b>}</button>}
+  </>
 
   return (
     <section className="chat-panel" aria-label="Что происходит в сцене">
@@ -792,11 +855,9 @@ export function ChatPanel({ onOpenJournal, campaignId, connected, messages, isNa
         <div>
           <span className="chat-head-eyebrow"><BookOpen size={20} aria-hidden="true" />Хроника</span>
           {onOpenJournal && <button className="chat-open-journal" type="button" onClick={onOpenJournal} title="Открыть журнал" aria-label="Открыть журнал"><ArrowUpRight size={19} /></button>}
-          <nav className="chronicle-filters" aria-label="Фильтр хроники">
-            <button className={filter === 'all' ? 'active' : ''} type="button" onClick={() => chooseFilter('all')} aria-pressed={filter === 'all'}>Всё</button>
-            <button className={filter === 'story' ? 'active' : ''} type="button" onClick={() => chooseFilter('story')} aria-pressed={filter === 'story'}>Рассказ</button>
-            <button className={filter === 'combat' ? 'active' : ''} type="button" onClick={() => chooseFilter('combat')} aria-pressed={filter === 'combat'}>Бой</button>
-          </nav>
+          <button type="button" className="chronicle-open" aria-haspopup="dialog" onClick={() => { setFilter('all'); setHistoryOpen(true) }}>
+            <History size={16} aria-hidden="true" />Вся лента
+          </button>
         </div>
       </div>
       {/* Групповое решение остаётся рядом с хроникой. Проверка вынесена на карту:
@@ -816,61 +877,20 @@ export function ChatPanel({ onOpenJournal, campaignId, connected, messages, isNa
           <ul>{visibleHints.map((hint) => <li key={hint.id}>{hint.text}</li>)}</ul>
         </aside>
       )}
-      <div className="messages" ref={messagesRef} onScroll={handleScroll}>
-        {visibleMessages.map((message) => message.offscreen ? (
-          <OffscreenChronicleEntry key={message.id} card={message.offscreen} timestamp={message.timestamp} />
-        ) : message.letter ? (
-          <LetterChronicleEntry key={message.id} card={message.letter} timestamp={message.timestamp} />
-        ) : message.beast ? (
-          <BeastChronicleEntry key={message.id} card={message.beast} timestamp={message.timestamp} />
-        ) : (() => {
-          // Ход врагов одной строкой сервера раскладывается по существам из
-          // записей боя; строка одного деятеля остаётся текстом с плашкой броска.
-          // Текст рассказчика (начало боя, критический удар) не заменяется:
-          // строки по существам встают под ним.
-          const beats = message.speaker === 'player' ? null : combatBeatsFor?.(message.id) ?? null
-          const replacesText = Boolean(beats?.replacesText) && message.speaker === 'system'
-          return (
-          <article key={message.id} className={`message ${message.speaker}${beats ? ' with-beats' : ''}`}>
-            <div className="message-body">
-              <ChronicleMessageMeta message={message} />
-              {!replacesText && <p>{chronicleMessageText(message.text)}</p>}
-              {beats?.node}
-              {/* Ставки: что проверялось, против какой СЛ и чем грозил провал.
-                  Сервер считал их и раньше, но игрок их не видел. */}
-              {message.stakes?.difficulty != null && (
-                <div className="turn-stakes">
-                  <Target size={13} />
-                  <span>
-                    <b>{stakesTitle(message.stakes)}</b>
-                    {message.stakes.on_failure && <small>при провале: {message.stakes.on_failure}</small>}
-                  </span>
-                </div>
-              )}
-              {message.roll && (
-                <div className={`roll-result ${message.roll.success ? 'success' : 'failure'}`}>
-                  <Dices size={18} /><span><small>{message.roll.label}</small><b>d20: {message.roll.value} <i>+ {message.roll.modifier}</i></b></span><strong>{message.roll.total}</strong>
-                  <em>{message.roll.success ? 'Успех' : 'Осложнение'}</em>
-                </div>
-              )}
-              {/* Провенанс правила нажимается. Сырой rule_id в игровом интерфейсе не
-                  показываем — сервер отвечает разбором по запросу. */}
-              {message.roll && <button className="why-link game-action is-compact" onClick={onWhy} disabled={isNarrating}><HelpCircle size={15} />Почему так?</button>}
-              {/* Озвучка ручным нажатием. Кнопки нет вовсе, если игрок выключил
-                  озвучку или в системе нет русского голоса. */}
-              {message.speaker === 'narrator' && onSpeak && (
-                <button className="why-link game-action is-compact" type="button" onClick={() => onSpeak(message.text)} aria-label="Озвучить рассказ"><Volume2 size={15} />Озвучить</button>
-              )}
-            </div>
-          </article>
-          )
-        })())}
-        <ChronicleNarrationPreview key={campaignId} campaignId={campaignId} connected={connected} messages={messages} visible={chronicleMatchesFilter('narrator', filter)} />
-        {typingActorIds.length > 0 && <div className="typing player-typing"><span /><span /><span /> {typingActorIds.map((actorId) => players.find((player) => player.id === actorId)?.character ?? actorId).join(', ')} формулирует намерение…</div>}
-        {isNarrating && <div className="typing"><span /><span /><span /> Рассказчик меняет мир…</div>}
-        <div ref={endRef} />
-      </div>
-      {!followLatest && <button className="chronicle-to-latest" type="button" onClick={scrollToLatest} aria-label="К последним сообщениям"><ChevronDown size={16} />{unreadCount > 0 && <b>{unreadCount}</b>}</button>}
+      {historyOpen ? (
+        <dialog ref={historyRef} className="chronicle-history" aria-label="Вся лента" onClose={() => setHistoryOpen(false)}>
+          <header>
+            <strong>Хроника</strong>
+            <button type="button" className="icon-button" aria-label="Закрыть ленту" onClick={() => historyRef.current?.close()}><X size={20} /></button>
+          </header>
+          <nav className="chronicle-filters" aria-label="Фильтр хроники">
+            <button className={filter === 'all' ? 'active' : ''} type="button" onClick={() => setFilter('all')} aria-pressed={filter === 'all'}>Всё</button>
+            <button className={filter === 'story' ? 'active' : ''} type="button" onClick={() => setFilter('story')} aria-pressed={filter === 'story'}>Рассказ</button>
+            <button className={filter === 'combat' ? 'active' : ''} type="button" onClick={() => setFilter('combat')} aria-pressed={filter === 'combat'}>Бой</button>
+          </nav>
+          {feed}
+        </dialog>
+      ) : feed}
     </section>
   )
 }

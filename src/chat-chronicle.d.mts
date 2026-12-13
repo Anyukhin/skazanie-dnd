@@ -1,6 +1,7 @@
 export type ChronicleFilter = 'all' | 'story' | 'combat'
 
 export const CHRONICLE_FILTERS: readonly ChronicleFilter[]
+export function recentChronicleMessages(messages: readonly import('./types').Message[]): import('./types').Message[]
 export function chronicleMessageText(text: string): string
 
 export function chronicleMatchesFilter(

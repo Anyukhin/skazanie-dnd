@@ -23,7 +23,14 @@
 }
 .voice-settings button { min-height: 38px }
 .voice-settings :focus-visible { outline: 2px solid var(--acc); outline-offset: 2px }
+.voice-choice small { grid-column: 1 / -1; color: var(--acc2) }
+.voice-results { margin: 0; padding: 0; max-height: 160px; overflow: auto; overscroll-behavior: contain }
+.voice-results li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 0 }
+.voice-results li + li { border-top: 1px solid var(--line) }
+.voice-results span { flex: 1 1 130px; overflow-wrap: anywhere }
+.voice-results button[aria-pressed=true] { border-color: var(--acc); color: var(--acc2) }
 @media (max-width: 490px) {
+  .voice-results span { flex-basis: 100% }
   .voice-settings .voice-choice { grid-template-columns: minmax(0, 1fr) }
   .voice-settings button { justify-self: end }
 }

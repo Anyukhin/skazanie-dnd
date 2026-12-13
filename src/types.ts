@@ -202,6 +202,7 @@ export type AgentInteraction = {
   questAbandonment?: { schemaVersion: 1; questId: string }
   questAcceptance?: { schemaVersion: 1; questId: string }
   scenarioTreaty?: { schemaVersion: 1; actorId: string }
+  crownTrial?: { schemaVersion: 1; actorId: string; encounterId: string; choice: CrownChoice; statement: string }
   levelTransition?: { schemaVersion: 1; actorId: string; propId: string; locationId: string; fromLevel: number; toLevel: number }
   scenarioHostility?: { schemaVersion: 1; actorId: string; npcId: string }
   /** Решение отряда о шаге на развилке сценария (слом барьера Древа). Исполняет сервер. */
@@ -213,6 +214,7 @@ export type AgentInteraction = {
 }
 
 export type Player = {
+  seat_id?: string
   appearanceV1?: HeroAppearanceV1
   phbCreation?: import('./phb-character-types').PhbCharacterOptionsValue & { backgroundEquipmentChoices?: Record<string, string[]> }
   creationBenefits?: Record<string, unknown>
@@ -225,6 +227,7 @@ export type Player = {
   role: string
   characterClass?: DndClassKey
   subclass?: string
+  subclassCatalogVersion?: 'phb-2024-v1'
   selectedFeatureIds?: string[]
   subclassProgressionVersion?: number
   subclassSpellSwapLevel?: number
@@ -756,6 +759,7 @@ export type ItemUseOptions = {
 
 export type InventoryItem = {
   id: string
+  contents?: Array<{ name: string; quantity: number; weight?: number }>
   catalog_id?: string
   spellcasting_focus?: string[]
   focus_mode?: 'held' | 'worn'
@@ -1189,7 +1193,7 @@ export type TacticalDoor = {
  * `server/scene-interactions.mjs`) и в отличие от остальных глаголов бросает
  * кость: молитва идёт двухфазной проверкой Религии.
  */
-export type SceneObjectIntent = 'inspect' | 'open' | 'lockpick' | 'take' | 'use' | 'topple' | 'ignite' | 'pray'
+export type SceneObjectIntent = 'sit' | 'stand' | 'inspect' | 'open' | 'lockpick' | 'take' | 'use' | 'topple' | 'ignite' | 'pray'
 
 export type TacticalProp = {
   id: string
@@ -2047,6 +2051,7 @@ export type ReputationTier = 'reviled' | 'distrusted' | 'unknown' | 'respected' 
 export type SceneNpcStance = 'neutral' | 'friendly' | 'wary' | 'hostile' | 'panicked'
 
 export type SceneNpcProjection = {
+  seat_id?: string
   id: string
   activity?: { kind: string; text: string }
   name: string
@@ -2893,7 +2898,21 @@ export type HeroReactionMode = {
   mode: ReactionMode
 }
 
+export type CrownChoice = 'defend' | 'escape' | 'serve'
+export type CrownTrial = {
+  encounter_id: string
+  status: 'held' | 'caught' | 'offered' | 'escaped' | 'served' | 'released' | 'sentenced'
+  survivors: string[]
+  summary: string
+  actor_id?: string
+  statement?: string
+  skill?: 'stealth' | 'persuasion'
+  roll?: { total: number; difficulty: number; success: boolean; modifier: number; dice: number[] }
+  next?: string
+}
+
 export type GameMechanics = Record<string, unknown> & {
+  crown_trial?: CrownTrial
   positions?: import('./exploration-walk').WalkPositions
   /** Свои режимы реакций; чужие проекция не отдаёт. */
   reaction_preferences?: Record<string, Record<string, ReactionMode>>

@@ -34,6 +34,7 @@ fn real_data_passes_every_catalog_check() {
         "data/talespire-assets-v1.json",
         "data/room-prefabs-v1.json",
         "data/compendia/dnd_5e_2014",
+        "data/subclasses-2024.json",
         "data/dndsu-class-actions-1-12.json",
         "data/dndsu-spells-0-6.json",
         "data/dndsu-spell-mechanics-overrides.json",

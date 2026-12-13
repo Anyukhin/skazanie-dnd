@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import catalog from '../../data/hero-appearance-v1.json'
 import type { ReactNode } from 'react'
 
 /**
@@ -50,30 +51,17 @@ const SPECIES_EMBLEMS: Record<string, ReactNode> = {
   custom: <><circle cx="12" cy="12" r="8.6" /><path d="M12 8v5" /><path d="M12 16h.01" /></>,
 }
 
-// Для новых видов без отдельного портрета показываем символ из набора игры.
-const speciesIcons: Record<string, string> = {
-  aarakocra: 'fly', aasimar: 'divine-spark', 'air-genasi': 'gust-of-wind', centaur: 'dash',
-  changeling: 'minor-illusion', 'deep-gnome': 'darkvision', duergar: 'invisibility', 'earth-genasi': 'meld-into-stone',
-  eladrin: 'misty-step', fairy: 'faerie-fire', firbolg: 'speak-with-plants', 'fire-genasi': 'burning-hands',
-  githyanki: 'mage-hand', githzerai: 'stillness-of-mind', goliath: 'stoneskin', harengon: 'jump',
-  kenku: 'comprehend-languages', lizardfolk: 'hunter-s-mark', satyr: 'otto-s-irresistible-dance',
-  'sea-elf': 'water-breathing', 'shadar-kai': 'shadow-of-moil', shifter: 'wild-shape', tabaxi: 'cunning-dash',
-  tortle: 'resistance', triton: 'control-water', 'water-genasi': 'shape-water', 'yuan-ti': 'poison-spray',
-  kender: 'vicious-mockery', 'astral-elf': 'dancing-lights', autognome: 'fabricate', giff: 'heroism',
-  hadozee: 'feather-fall', plasmoid: 'watery-sphere', 'thri-kreen': 'giant-insect', owlin: 'cunning-hide',
-  dhampir: 'spider-climb', hexblood: 'pact-talisman', reborn: 'death-ward', leonin: 'rage',
-  kalashtar: 'dream', warforged: 'mage-armor', verdan: 'mind-sliver', loxodon: 'beast-sense',
-  'simic-hybrid': 'summon-beast', vedalken: 'arcane-eye', locathah: 'water-walk', grung: 'protection-from-poison',
-  'chromatic-dragonborn': 'dragon-s-breath', 'metallic-dragonborn': 'breath-weapon', 'gem-dragonborn': 'mind-spike',
-  lupin: 'moonbeam', faerie: 'summon-fey', flamekin: 'fire-shield', kithkin: 'warding-bond',
-  'lorwyn-changeling': 'blur', 'lorwyn-elf': 'tree-stride', rimekin: 'frostbite', bariaur: 'divine-favor', duskling: 'far-step',
-}
-const speciesPortraits: Record<string, string> = {
-  'human-variant': '/assets/npcs/roles/traveler.png', 'elf-drow': '/assets/species/elf-drow.png',
-  'feral-tiefling': '/assets/species/tiefling.png', khoravar: '/assets/species/half-elf.png',
-  orc: '/assets/enemies/orc.png', goblin: '/assets/enemies/goblin.png', 'goblin-volo': '/assets/enemies/goblin-minion.png',
-  boggart: '/assets/enemies/goblin.png', hobgoblin: '/assets/enemies/hobgoblin.png', bugbear: '/assets/enemies/bugbear.png',
-  kobold: '/assets/enemies/kobold.png', minotaur: '/assets/enemies/dnd-2014/minotaur.png',
+// У книжных вариантов сохраняем авторскую иллюстрацию. Остальные портреты
+// сняты с тех же фигурок, что и примерка героя, включая четвероногий силуэт.
+export function speciesPortrait(speciesId: string) {
+  const id = speciesId.replace(/-2024$/, '')
+  if (id === 'human-variant') return '/assets/npcs/roles/traveler.png'
+  if (id === 'custom') return ''
+  if (Object.hasOwn(SPECIES_EMBLEMS, id) || id === 'elf-drow') return `/assets/species/${id}.png`
+  if (!Object.hasOwn(catalog.heights, id)) return ''
+  const base = id.split('-')[0]
+  if (['elf', 'dwarf', 'gnome', 'halfling'].includes(base)) return `/assets/species/${base}.png`
+  return `/assets/species/figures/${id}.webp`
 }
 
 /**
@@ -82,9 +70,7 @@ const speciesPortraits: Record<string, string> = {
  * загруженный портрет ложится поверх эмблемы.
  */
 export function SpeciesEmblem({ speciesId, label }: { speciesId: string; label: string }) {
-  const symbol = speciesIcons[speciesId]
-  const src = speciesPortraits[speciesId] ?? (symbol ? `/assets/ui/action-icons/${symbol}.png`
-    : SPECIES_EMBLEMS[speciesId] ? `/assets/species/${speciesId}.png` : '')
+  const src = speciesPortrait(speciesId)
   // Состояние привязано к адресу: смена расы снова показывает эмблему до загрузки.
   const [settled, setSettled] = useState<{ src: string; ok: boolean } | null>(null)
   const ready = settled?.src === src && settled.ok

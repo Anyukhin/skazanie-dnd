@@ -10,7 +10,7 @@ const { smoothstep, lerp, damp } = T.MathUtils
 const half = PI / 2
 type Cell = { x: number; y: number }
 
-function workPose(model: ActorModel, kind: string, role?: string, court?: CourtRole) {
+function humanRigBones(model: ActorModel) {
   const body = model.getObjectByName('Body')
   if (!(body instanceof T.SkinnedMesh) || !['hero-male', 'hero-female'].includes(model.modelKey)) return
   const bones = body.skeleton.bones
@@ -20,6 +20,44 @@ function workPose(model: ActorModel, kind: string, role?: string, court?: CourtR
     ...['index', 'middle', 'ring', 'pinky'].flatMap(f => [f + '_01', f + '_02', f + '_03']),
   ].map(key => key + '_' + s))].every(name => names.has(name))) return
 
+  return bones
+}
+
+/** Та же посадка и опора стоп, что в трактире. Снимаем калибровку в
+ * локальных координатах фигуры, с выходом из позы возвращаем управление микшеру. */
+export function sitAtCouncil(model: ActorModel) {
+  const bones = humanRigBones(model)
+  if (!bones) return
+  const rest = bones.map(b => [b.position.clone(), b.quaternion.clone(), b.scale.clone()] as const)
+  const origin = model.position.clone()
+  const parent = model.parent
+  model.removeFromParent()
+  const rig = residentRig(model, new T.Group())
+  parent?.add(model)
+  const k = model.modelHeight / 1.17
+  rig.shift.set(0, .373 + .063 * k - rig.hip.y, .025)
+  rig.bend(.12, 0, 0, .13, 0)
+  for (const [i, leg] of rig.legs.entries()) {
+    const side = i ? 1 : -1
+    leg.sole(new T.Vector3(side * .102 * k, leg.ankle, .265 * k), 0)
+    const wrist = new T.Vector3(side * .155 * k, .53, .21 * k)
+    const arm = i ? rig.left : rig.right
+    arm.wrist(wrist, .72, -side * .2, -side * half, .32)
+  }
+  return () => {
+    model.position.copy(origin)
+    bones.forEach((b, i) => {
+      const [position, rotation, scale] = rest[i]
+      b.position.copy(position)
+      b.quaternion.copy(rotation)
+      b.scale.copy(scale)
+    })
+  }
+}
+
+function workPose(model: ActorModel, kind: string, role?: string, court?: CourtRole) {
+  const bones = humanRigBones(model)
+  if (!bones) return
   // Калибровка в локальной системе доски без поворота и смещения клетки.
   // При смене режима вернём микшеру исходные кости, в том числе пальцы.
   const rest = bones.map(b => [b.position.clone(), b.quaternion.clone(), b.scale.clone()] as const)
@@ -102,7 +140,7 @@ function workPose(model: ActorModel, kind: string, role?: string, court?: CourtR
         .27 + .52 * gesture, half - (kind === 'watch' ? 1.38 : .24) * gesture, .42 - .24 * gesture)
     }
   }
-  function release() {
+  const release = () => {
     for (const prop of [tools.right, tools.left]) if (prop) {
       prop.removeFromParent()
       prop.geometry.dispose()

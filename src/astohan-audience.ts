@@ -4,14 +4,18 @@ import type { TacticalBoardProps } from './TacticalBoard'
 import { kingId } from './astohan-council'
 import { revealedAt } from './tactical-map-client'
 import { address } from './astohan-prologue'
-import { kingSpeech } from './astohan-performance'
+import { kingSpeech, phraseMotion } from './astohan-performance'
 import { sceneSpeech } from './astohan-speech'
 
 type Figure = { root: THREE.Group; model: ActorModel; ring: THREE.Mesh; height: number; defeated: boolean }
 const ease = THREE.MathUtils.smoothstep
+const speechMarks = address.map((line, i) => {
+  const start = address[i - 1]?.until ?? 0
+  return { start, pose: phraseMotion(line.text, line.until - start) }
+})
 
 /** Движение поверх позы покоя только на время прохода рендера. */
-function perform(king: Figure, t: number, draw: () => void) {
+function perform(king: Figure, t: number, nod: number, draw: () => void) {
   const { root, model } = king
   const head = model.getObjectByName('head') ?? model.getObjectByName('Head') ?? model.getObjectByName('rig-head')
   const chest = model.getObjectByName('spine_02') ?? model.getObjectByName('rig-torso')
@@ -47,8 +51,8 @@ function perform(king: Figure, t: number, draw: () => void) {
     }
     if (chest) turn(chest, new THREE.Vector3(1, 0, .6), .09 * (1 - lookUp + point) + .014 * pulse)
     if (head) {
-      turn(head, new THREE.Vector3(1, 0, .7), .22 * (1 - lookUp + point) + .043 * Math.sin(t * 4.8) - .2 * lookUp)
-      turn(head, new THREE.Vector3(0, 1, 0), .13 * Math.sin(t * 1.72) + .18 * appeal)
+      turn(head, new THREE.Vector3(1, 0, .7), .22 * (1 - lookUp + point) + .016 * Math.sin(t * 3.9) + nod - .2 * lookUp)
+      turn(head, new THREE.Vector3(0, 1, 0), .045 * Math.sin(t * 1.3) + .14 * appeal)
     }
     const lift = greet + point + appeal
     if (arm && elbow && hand) {
@@ -226,7 +230,10 @@ export function createAudience(renderer: THREE.WebGLRenderer, scene: THREE.Scene
       performer = king.model
       mouth = kingSpeech(performer)
     }
-    if (!paused) mouth?.(speech?.syllable(t) ?? t)
+    const marks = speechMarks[address.indexOf(caption)]
+    const local = t - marks.start
+    const gesture = marks.pose(local)
+    if (!paused) mouth?.(speech?.syllable(local) ?? local, gesture.jaw)
     const width = dialog.clientWidth, height = dialog.clientHeight
     camera.aspect = width / Math.max(1, height)
     if (canvas.width !== Math.floor(width * renderer.getPixelRatio()) || canvas.height !== Math.floor(height * renderer.getPixelRatio())) {
@@ -238,7 +245,7 @@ export function createAudience(renderer: THREE.WebGLRenderer, scene: THREE.Scene
       .filter((mesh): mesh is THREE.Object3D => !!mesh?.visible)
     hidden.forEach(mesh => { mesh.visible = false })
     try {
-      perform(king, t, () => {
+      perform(king, t, gesture.nod, () => {
         renderer.info.reset()
         renderer.shadowMap.needsUpdate = true
         renderer.render(scene, camera)

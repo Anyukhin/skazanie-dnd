@@ -14,6 +14,7 @@ type Props = {
   title?: string
   freeRollHint?: string
   actualResult?: DiceRollResult | null
+  modifierSource?: string
   check?: { success: boolean; details: string }
   /**
    * Кость легла: значение пришло от сервера и показано. Зовётся один раз на
@@ -24,7 +25,7 @@ type Props = {
   onClose: () => void
 }
 
-export function DiceRollScene({ sides, value, rolling, reducedMotion, playerName, title = 'Свободный бросок', freeRollHint, actualResult, check, onSettled, onClose }: Props) {
+export function DiceRollScene({ sides, value, rolling, reducedMotion, playerName, title = 'Свободный бросок', freeRollHint, actualResult, modifierSource, check, onSettled, onClose }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const settled = useRef(false)
   const onSettledRef = useRef(onSettled)
@@ -41,9 +42,7 @@ export function DiceRollScene({ sides, value, rolling, reducedMotion, playerName
   const titleId = useId()
   const shownValue = actualResult?.value ?? value
   const modifier = actualResult?.modifier ?? 0
-  const resultDetails = actualResult
-    ? `d${sides} · ${actualResult.value} ${modifier >= 0 ? '+' : '−'} ${Math.abs(modifier)} = ${actualResult.total}`
-    : sides === 100 ? 'd100 · десятки и единицы' : `d${sides} · результат виден всем`
+  const resultDetails = sides === 100 ? 'd100 · десятки и единицы' : `d${sides} · результат виден всем`
   useEffect(() => {
     const element = dialog.current!
     if (!element.open) element.showModal()
@@ -64,12 +63,25 @@ export function DiceRollScene({ sides, value, rolling, reducedMotion, playerName
     let frame = 0
     const render = (now: number) => {
       const elapsed = now - start
-      const progress = Math.min(elapsed / 650, 1)
-      angle.current = reducedMotion ? 0 : rolling ? initial + elapsed / 420 : initial + (landing - initial) * (1 - (1 - progress) ** 3)
+      const progress = reducedMotion ? 1 : Math.min(elapsed / 650, 1)
+      angle.current = reducedMotion ? 0 : rolling ? initial + elapsed / 290 : initial + (landing - initial) * (1 - (1 - progress) ** 3)
       ctx.clearRect(0,0,600,400)
       ctx.save()
-      const bounce = rolling && !reducedMotion ? -Math.abs(Math.sin(elapsed / 160)) * 28 : 0
-      ctx.translate(0,bounce)
+      // Два затухающих отскока. При остановке кость возвращается точно в центр.
+      const flight = !rolling || reducedMotion ? 1 : Math.min(elapsed / 760, 1)
+      const phase = flight < .6 ? flight / .6 : (flight - .6) / .4
+      const lift = 4 * phase * (1 - phase) * (flight < .6 ? 42 : 15)
+      const lateral = -76 * (1 - flight) ** 2
+      ctx.save()
+      ctx.translate(300 + lateral, sides === 100 ? 316 : 348)
+      ctx.scale(1, .14)
+      const shadow = ctx.createRadialGradient(0, 0, 0, 0, 0, 172)
+      shadow.addColorStop(0, `rgba(0,0,0,${.86 - lift / 100})`)
+      shadow.addColorStop(1, 'rgba(0,0,0,0)')
+      ctx.fillStyle = shadow
+      ctx.fillRect(-172, -172, 344, 344)
+      ctx.restore()
+      ctx.translate(lateral, -lift)
       if (sides === 100) {
         drawDie(ctx,mesh,angle.current,rolling ? null : Math.floor(shownValue % 100 / 10) || 10,100,190,105,true)
         drawDie(ctx,mesh,-angle.current,rolling ? null : shownValue % 10 || 10,100,410,105)
@@ -87,7 +99,11 @@ export function DiceRollScene({ sides, value, rolling, reducedMotion, playerName
     <div className="dice-cinematic__stage"><div className="dice-cinematic__circle" aria-hidden="true" /><canvas ref={canvas} aria-hidden="true" /></div>
     <div className="dice-cinematic__outcome" role="status" aria-live="polite">
       <p>{rolling ? 'Кость катится…' : check ? (check.success ? 'Успех' : 'Неудача') : `Выпало ${shownValue}`}</p>
-      <span>{rolling ? `d${sides}` : resultDetails}</span>
+      {!rolling && actualResult ? <div className="dice-sum">
+        <div><small>Кость d{sides}</small><b>{actualResult.value}</b></div>
+        <div><small>{modifierSource || 'Модификатор'}</small><b>{modifier >= 0 ? '+' : '−'}{Math.abs(modifier)}</b></div>
+        <div><small>Итого</small><b>{actualResult.total}</b></div>
+      </div> : <span>{rolling ? `d${sides}` : resultDetails}</span>}
       {freeRollHint && <small>{freeRollHint}</small>}
       {!rolling && check?.details && <div className="dialogue-roll-details">{check.details}</div>}
     </div>

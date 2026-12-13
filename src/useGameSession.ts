@@ -87,6 +87,7 @@ type TacticalCommand =
   | { command_type: 'ChangeWeapon'; actor_id: string; item_id: string }
   | { command_type: 'OperateDoor'; actor_id: string; door_id: string; intent: 'open' | 'close' | 'force' | 'lockpick'; approach?: 'mage-hand' }
   | { command_type: 'OperateSceneObject'; actor_id: string; prop_id: string; intent: SceneObjectIntent }
+  | { command_type: 'ProposeCrownTrial'; actor_id: string; choice: import('./types').CrownChoice; statement: string }
   | { command_type: 'UseLevelTransition'; actor_id: string; prop_id: string }
   | { command_type: 'EndTurn'; actor_id: string }
   | { command_type: 'ProposeParley'; actor_id: string; skill: 'persuasion' | 'intimidation' }
@@ -1807,6 +1808,8 @@ export function useGameSession(options: {
 
   const operateSceneObject = useCallback((actorId: string, propId: string, intent: SceneObjectIntent) => {
     const label: Record<SceneObjectIntent, string> = {
+      sit: 'Сесть за стол',
+      stand: 'Встать из-за стола',
       inspect: 'Осмотреть объект сцены',
       open: 'Открыть объект сцены',
       lockpick: 'Взломать замок объекта сцены',
@@ -1997,6 +2000,10 @@ export function useGameSession(options: {
      карты: сервер решает, дошёл ли герой до лестницы и не идёт ли бой, и
      отказывает кодами `TRANSITION_*` / `LEVEL_*`. Клиент только называет
      предмет. */
+  const proposeCrownTrial = useCallback((actorId: string, choice: import('./types').CrownChoice, statement: string) => {
+    return executeTacticalCommand({ command_type: 'ProposeCrownTrial', actor_id: actorId, choice, statement }, 'Предложить отряду решение в караульной')
+  }, [executeTacticalCommand])
+
   const useLevelTransition = useCallback((actorId: string, propId: string) => {
     return executeTacticalCommand({ command_type: 'UseLevelTransition', actor_id: actorId, prop_id: propId }, 'Перейти на другой этаж')
   }, [executeTacticalCommand])
@@ -2604,6 +2611,7 @@ export function useGameSession(options: {
     receiveNpcBlessing,
     proposeParley,
     settleParley,
+    proposeCrownTrial,
     useLevelTransition,
     finishMapTurn,
     resolveHeroDeath,

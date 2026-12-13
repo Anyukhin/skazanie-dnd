@@ -1,3 +1,4 @@
+import { councilSeats } from './astohan-council'
 import type { StepPoint } from './move-steps'
 import { movementStepBlocked, passableAt, revealedAt } from './tactical-map-client'
 import type { TacticalMap } from './types'
@@ -16,6 +17,7 @@ export type ExplorationWalk = {
   levelIndex: number
   paused: boolean
   ready: boolean
+  council?: boolean
   paths: ReadonlyMap<string, unknown>
   move: (id: string, x: number, y: number, walk?: WalkRoute) => Promise<{ ok: boolean }>
   hint?: string
@@ -70,6 +72,52 @@ export function walkFits(walk: ExplorationWalk, x: number, y: number) {
   return true
 }
 
+// За подшаг длиной до .04 с каждой оси может пересечь границу только
+// один край фигуры. Если пересекли оба, сервер проверит и короткий
+// промежуток между ними. У угла мебели он может задевать препятствие,
+// даже когда обе конечные точки свободны.
+function edgeCrossing(a: number, b: number) {
+  for (const offset of [-HALF_WIDTH, HALF_WIDTH]) {
+    const start = a + offset, end = b + offset
+    if (Math.floor(start) !== Math.floor(end)) return (Math.floor(Math.max(start, end)) - start) / (b - a)
+  }
+  return null
+}
+
+// Проверяем те же прямоугольники, что и geometry/walk.rs. Даже короткая
+// диагональ не должна срезать угол спинки или столешницы между кадрами.
+const councilObstacles = [
+  { x: 12, y: 8.5, w: .45, h: 1.35 },
+  ...councilSeats.map(seat => ({ x: seat.seatX, y: seat.seatZ, w: .19, h: .19 })),
+]
+
+function crossesCouncil(from: StepPoint, x: number, y: number) {
+  return councilObstacles.some(box => {
+    let enter = 0, leave = 1
+    for (const [start, delta, center, half] of [[from.x, x - from.x, box.x, box.w], [from.y, y - from.y, box.y, box.h]]) {
+      const min = center - half - HALF_WIDTH, max = center + half + HALF_WIDTH
+      if (!delta) {
+        if (start <= min || start >= max) return false
+      } else {
+        const a = (min - start) / delta, b = (max - start) / delta
+        enter = Math.max(enter, Math.min(a, b))
+        leave = Math.min(leave, Math.max(a, b))
+      }
+    }
+    return enter < leave
+  })
+}
+
+function stepFits(walk: ExplorationWalk, from: StepPoint, x: number, y: number) {
+  if (!walkFits(walk, x, y) || walk.council && crossesCouncil(from, x, y)) return false
+  const tx = edgeCrossing(from.x, x)
+  if (tx === null) return true
+  const ty = edgeCrossing(from.y, y)
+  if (ty === null || tx === ty) return true
+  const t = (tx + ty) / 2
+  return walkFits(walk, from.x + t * (x - from.x), from.y + t * (y - from.y))
+}
+
 /** Плавно скользим по открытой грани, сохраняя излом пути для проверки.
  * Подшаг короче ширины героя, даже если на экране был долгий кадр. */
 function advance(walk: ExplorationWalk, path: StepPoint[], direction: StepPoint, length: number) {
@@ -79,9 +127,9 @@ function advance(walk: ExplorationWalk, path: StepPoint[], direction: StepPoint,
     const point = path[path.length - 1]
     let x = point.x + direction.x * length / count
     let y = point.y + direction.y * length / count
-    if (!walkFits(walk, x, y)) {
-      if (walkFits(walk, x, point.y) && Math.abs(x - point.x) > 1e-6) y = point.y
-      else if (walkFits(walk, point.x, y) && Math.abs(y - point.y) > 1e-6) x = point.x
+    if (!stepFits(walk, point, x, y)) {
+      if (stepFits(walk, point, x, point.y) && Math.abs(x - point.x) > 1e-6) y = point.y
+      else if (stepFits(walk, point, point.x, y) && Math.abs(y - point.y) > 1e-6) x = point.x
       else break
     }
     const previous = path[path.length - 2]

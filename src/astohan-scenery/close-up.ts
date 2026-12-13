@@ -3,8 +3,9 @@ import { cellAt, edgeBetween } from '../tactical-map-client'
 import type { SeeThrough } from '../board3d-see-through'
 import type { TacticalMap, TacticalProp } from '../types'
 import { entranceSupports } from './entrance-supports'
-import { half, sides, workshop } from './palace-atelier'
-import { archiveDesk, chartDesk, councilDesk, throne } from './palace-furniture'
+import { crimson, half, sides, workshop } from './palace-atelier'
+import { councilSeats, councilTable } from '../astohan-council'
+import { archiveDesk, bookStack, chair, chartDesk, councilDesk, throne } from './palace-furniture'
 import { palacePaint } from './palace-paint'
 import { picture, portalFrame, wall } from './palace-walls'
 
@@ -34,12 +35,28 @@ function gallery(group: THREE.Group, high: THREE.Group, map: TacticalMap,
   if (desk?.getObjectByName('ares-council-papers') && Number.isFinite(desk.userData.surfaceHeight)) {
     councilDesk(low.place, desk, art)
   }
+  const council = councilTable(map)
+  if (council && props.get(council.id) === council && council.footprint.every(c => openFloor(map, c.x, c.y))) {
+    for (const seat of councilSeats) {
+      // Приглушённая контактная тень не должна выступать за раскрытое пятно.
+      if (openFloor(map, seat.x, seat.y)) chair(low.place(seat.seatX, seat.seatZ, seat.yaw, .019), crimson, art.shade)
+    }
+  }
   const seat = support('throne', 'royal_throne', 12, 3)
   if (seat) throne(low.place, seat, null, art.shade)
   const west = support('council-table', 'table_round', 4, 8)
   const east = support('archive-desk', 'table_small', 20, 8)
   if (west) chartDesk(low.place, new THREE.Box3().setFromObject(west).max.y, art)
   if (east) archiveDesk(low.place, new THREE.Box3().setFromObject(east).max.y)
+  const shelf = props.get('east-books'), bookcase = models.get('east-books')
+  if (bookcase && shelf?.assetId === 'bookshelf' && !shelf.state && !shelf.mount && !shelf.rotation
+    && shelf.footprint.length === 4 && [18, 19, 20, 21].every(x => openFloor(map, x, 5)
+      && shelf.footprint.some(c => c.x === x && c.y === 5))) {
+    const top = new THREE.Box3().setFromObject(bookcase).max.y
+    for (const [x, count] of [[18.48, 3], [18.75, 4], [19.25, 2], [20.46, 3], [21.2, 4], [21.45, 2]]) {
+      bookStack(low.place, x, 5.57, top, count)
+    }
+  }
 
   // Отделка на лицевой стороне каждого простенка. Не достраиваем стену
   // в тумане, поверх пробитого проёма или в соседней закрытой комнате.
@@ -65,7 +82,7 @@ function gallery(group: THREE.Group, high: THREE.Group, map: TacticalMap,
     // Над существующей створкой, без замены её петли и полотна.
     const inside = s < 0 ? 7 : 16
     if (openFloor(map, inside, 8) && hasDoor(inside, 8, s, 0)) {
-      portalFrame(upper.place(12 + s * 5, 8.5, -s * half, 0, .5), art, 1.916, 1.38)
+      portalFrame(upper.place(12 + s * 5, 8.5, -s * half, 0, .5), art, 1.916, 1.695)
     }
     panel(12 + s * 5, 6, -s * half, 4, s < 0 ? 'harbour' : 'dusk')
     panel(12 + s * 5, 11.5, -s * half, 5, s < 0 ? 'dusk' : 'harbour')
@@ -76,7 +93,7 @@ function gallery(group: THREE.Group, high: THREE.Group, map: TacticalMap,
     panel(12 + s * 8, 5, 0, 6)
   }
   if ([11, 12].every(x => openFloor(map, x, 13) && hasDoor(x, 13, 0, 1))) {
-    portalFrame(upper.place(12, 14, Math.PI), art, 1.916, 1.38)
+    portalFrame(upper.place(12, 14, Math.PI), art, 1.916)
   }
   low.finish()
   upper.finish()

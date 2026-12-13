@@ -582,7 +582,7 @@ fn normalize_player(state: &Value, player: &Value) -> Result<Value, Halt> {
     let has = |key: &str| fields.is_some_and(|fields| fields.contains_key(key));
     let mut normalized = Value::Object(spread_of(Some(player)));
     if has("subclass") {
-        match sk_combat_content::combat_actions::normalized_combat_subclass_for(Some(player)) {
+        match sk_combat_content::combat_actions::normalized_character_subclass_for(Some(player)) {
             Some(subclass) => normalized["subclass"] = Value::String(subclass),
             None => js::delete(&mut normalized, "subclass"),
         }

@@ -1,0 +1,65 @@
+.hero-wizard .hw-footer-note.error {
+  display:block; padding:9px 14px; border-left:4px solid var(--cw-attention);
+  background:var(--cw-attention-bg); color:var(--cw-attention); font:600 16px/1.35 var(--f-ui);
+  max-height:7em; overflow:auto;
+}
+.hero-wizard .hw-main [tabindex="-1"]:focus {
+  outline:2px solid var(--cw-attention); outline-offset:-2px; scroll-margin-block:14px;
+  background:var(--cw-attention-bg);
+}
+.hero-wizard .hw-step[data-missing=true] i { border-color:var(--cw-attention); color:var(--cw-attention); background:var(--cw-paper) }
+.hero-wizard .choice-book,.hero-wizard .creation-choices section>.choice-book,.hero-wizard .level-book {
+  display:grid; grid-template-columns:minmax(0, 5fr) minmax(0, 6fr); align-items:start;
+  gap:18px; min-width:0; container-type:inline-size;
+}
+.hero-wizard .level-book { grid-template-columns:minmax(0, 3fr) minmax(0, 2fr) }
+.hero-wizard .choice-index { display:grid; max-height:clamp(240px, 42vh, 500px); overflow:auto; scrollbar-color:var(--cw-accent) var(--cw-paper) }
+.hero-wizard :is(.choice-index,.level-book,.increase-picker) button {
+  display:inline-flex; align-items:center; gap:9px; text-align:left; padding:8px;
+  border:1px solid transparent; border-bottom-color:var(--cw-rule); border-radius:2px;
+  font:500 15px/1.3 var(--f-ui); color:var(--cw-text); background:transparent;
+}
+.hero-wizard .choice-index button { min-height:44px }
+.hero-wizard .choice-index button span { flex:1; overflow-wrap:anywhere }
+.hero-wizard :is(.choice-index,.level-book) svg { flex:none; color:var(--cw-accent-text) }
+.hero-wizard :is(.choice-index,.level-book,.increase-picker) button:where(:hover,:focus-visible) {
+  color:var(--cw-heading); background:var(--cw-tile); outline:1px solid var(--cw-link); outline-offset:-2px;
+}
+.hero-wizard :is(.choice-index,.level-book,.increase-picker) button[aria-pressed=true] {
+  border-color:var(--cw-accent); background:var(--cw-selected); color:var(--cw-link)
+}
+.hero-wizard .choice-reading {
+  position:sticky; top:0; display:grid; align-content:start; gap:12px; min-width:0;
+  border-top:2px solid var(--cw-accent); background:var(--cw-own); padding:16px; overflow-wrap:anywhere;
+}
+.hero-wizard .choice-reading strong { color:var(--cw-heading); font:700 22px/1.22 var(--f-serif) }
+.hero-wizard .choice-reading b { color:var(--cw-link); font-size:15px }
+.hero-wizard .choice-reading p { color:var(--cw-text); font:400 16px/1.45 var(--f-ui) }
+.hero-wizard .choice-reading small { color:var(--cw-secondary); font:400 14px/1.4 var(--f-ui) }
+.hero-wizard .choice-reading p.invalid { color:var(--cw-attention) }
+.hero-wizard .level-book table { width:100%; border-collapse:collapse; text-align:left }
+.hero-wizard .level-book :is(td,th) { padding:3px 4px; border-bottom:1px solid var(--cw-rule); color:var(--cw-muted) }
+.hero-wizard .level-book th { color:var(--cw-secondary); font:500 14px var(--f-ui) }
+.hero-wizard .level-book th button { min-width:36px; justify-content:center; font-variant-numeric:tabular-nums }
+.hero-wizard .level-book th button[aria-current=step] { background:var(--cw-accent-text); color:var(--cw-paper); font-weight:700 }
+.hero-wizard .level-book td button { padding:4px 6px; border-bottom-color:transparent; max-width:100%; overflow-wrap:anywhere }
+.hero-wizard .level-book tr.reading { background:var(--cw-raised) }
+.hero-wizard .increase-picker { display:grid; padding:14px; gap:6px }
+.hero-wizard .increase-picker>div {
+  display:grid; grid-template-columns:minmax(114px,1fr) minmax(72px,1fr) repeat(2, minmax(40px, 70px));
+  align-items:center; gap:6px; padding-block:5px; border-bottom:1px solid var(--cw-rule);
+}
+.hero-wizard .increase-picker em { color:var(--cw-done); font-style:normal }
+.hero-wizard .increase-picker button { justify-content:center; min-height:40px; border-color:var(--cw-rule-mid); background:var(--cw-sunken) }
+.hero-wizard .increase-picker button:disabled { opacity:.4 }
+@container (max-width:570px) {
+  .hero-wizard :is(.choice-index,.level-book table,.choice-reading) { grid-column:1/-1 }
+  .hero-wizard .choice-index { max-height:210px }
+  .hero-wizard .choice-reading { position:static }
+  .hero-wizard .level-book table { display:block; max-height:270px; overflow:auto }
+}
+@media (max-width:480px) {
+  .hero-wizard .increase-picker>div { grid-template-columns:minmax(0,1fr) 66px 40px 40px; font-size:14px }
+}
+
+.hero-wizard .creation-choices .choice-index button svg { opacity:1 }

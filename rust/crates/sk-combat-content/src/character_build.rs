@@ -13,7 +13,7 @@ use sk_ruleset::character_creation_feats::resolve_character_creation_feat;
 use sk_ruleset::character_progression::{ability_score_choice_levels_for, catalog_skill_id, normalized_class_skill_proficiencies, normalized_selected_feature_ids};
 use sk_ruleset::ruleset_config::DND_2014_RULESET_ID;
 
-use crate::combat_actions::normalized_combat_subclass_for;
+use crate::combat_actions::normalized_character_subclass_for;
 use crate::combat_spells::{normalized_spell_selections_for, spell_selection_rules_for};
 use crate::jsv::{self, array, defined, is_str, nullish, num, prop};
 
@@ -477,13 +477,13 @@ pub fn validate_character_build_command(command: &Value, state: &Value, context:
         candidate.insert("classSkillProficiencies".into(), json!(class_skills));
         candidate.insert("selectedFeatureIds".into(), json!(selected_features));
         let candidate = Value::Object(candidate);
-        let canonical_subclass = normalized_combat_subclass_for(Some(&candidate)).unwrap_or_default();
+        let canonical_subclass = normalized_character_subclass_for(Some(&candidate)).unwrap_or_default();
         let canonical_skills = normalized_class_skill_proficiencies(Some(&candidate));
         let canonical_features = normalized_selected_feature_ids(Some(&candidate));
         if sk_ruleset::catalog_policy::active(state) && (!crate::combat_spells::core_policy::subclass_allowed(&candidate)
             || selected_features.iter().any(|id| !sk_ruleset::catalog_policy::FEATURES.contains(&id.as_str())))
         {
-            return Err(CharacterBuildValidationError::new("В этой кампании можно выбрать только подклассы и особенности из Книги игрока 2014 года", "CHARACTER_CHOICE_NOT_ALLOWED"));
+            return Err(CharacterBuildValidationError::new("Подкласс или особенность недоступны в каталоге этой кампании", "CHARACTER_CHOICE_NOT_ALLOWED"));
         }
         if actor_value["bardSecrets"]["6"].is_array() && canonical_subclass != "Коллегия знаний" {
             return Err(CharacterBuildValidationError::new("Вы уже выбрали дополнительные Тайны магии Коллегии знаний", "CHARACTER_CHOICE_NOT_ALLOWED"));

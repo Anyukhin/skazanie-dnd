@@ -18,7 +18,7 @@
 use std::collections::HashSet;
 
 mod activity;
-pub use activity::{npc_activity, plan_resident_step};
+pub use activity::{council_gallery, npc_activity, plan_resident_step};
 
 use serde_json::{json, Map, Value};
 use sk_core::indexmap::{IndexMap, IndexSet};

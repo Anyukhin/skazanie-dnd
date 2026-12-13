@@ -57,7 +57,7 @@ function measure(model: ActorModel, species?: string) {
   const headSize = head?.getWorldScale(new Vector3()).y ?? 1
   const center = new Vector3((right+left)/2, 0, (near+far)/2)
   const width = Math.min(radius, Math.hypot(right-left, far-near)/2)
-  return { low, high, radius, center, width, face, headSize, bearded, species }
+  return { low, high, radius, center, width, face, headSize, bearded, species, steed: model.userData.quadruped }
 }
 
 export function showHero(canvas: HTMLCanvasElement, signal: AbortSignal, snapshotSize?: number) {
@@ -112,16 +112,26 @@ export function showHero(canvas: HTMLCanvasElement, signal: AbortSignal, snapsho
     const scale = height / maximum
     figure.scale.setScalar(scale)
     figure.position.y = -bounds.low * scale
+    const base = bounds.steed ? 1.65 : 1
+    stone.scale.z = band.scale.z = base
+    stone.position.z = band.position.z = bounds.steed ? -.25*scale : 0
+    stone.rotation.y = band.rotation.y = figure.rotation.y
+    stone.position.x = band.position.x = stone.position.z * Math.sin(figure.rotation.y)
+    stone.position.z = band.position.z = stone.position.z * Math.cos(figure.rotation.y)
     let half: number
     if (portrait) {
       // Центр крупного плана следует самой голове при повороте корпуса.
       center.copy(bounds.face).applyQuaternion(figure.quaternion).multiplyScalar(scale).add(figure.position)
       half = bounds.headSize * scale * Math.max(bounds.bearded ? .305 : .267, .19/aspect)
+      if (bounds.species === 'harengon') {
+        center.y += .035 * scale
+        half *= 1.16
+      }
       if (snapshotSize) {
         // Нижнюю часть медальона закрывают хиты. Чуть поднимаем лицо,
         // оставляя над причёской место для круглой оправы.
         const { species } = bounds
-        if (species === 'tiefling' || species === 'dragonborn') {
+        if (species === 'tiefling' || species === 'dragonborn' || species === 'minotaur' || species === 'harengon') {
           // Кончики рогов должны попасть внутрь круга, в том числе с длинной бородой.
           half *= 1.06
         } else if (model?.appearance?.customization?.hair === 'crest') {
@@ -137,7 +147,7 @@ export function showHero(canvas: HTMLCanvasElement, signal: AbortSignal, snapsho
       const extent = Math.max(1.35, bounds.high - bounds.low)
       half = Math.max(extent*.54 + bounds.radius*.068 + .04, .48/aspect, bounds.width*1.04/aspect)
       center.set(0, extent*.47, 0)
-      if (bounds.radius > half*aspect) center.x = bounds.center.clone().applyQuaternion(figure.quaternion).x
+      if (bounds.steed || bounds.radius > half*aspect) center.x = bounds.center.clone().applyQuaternion(figure.quaternion).x * scale
     }
     camera.position.copy(center).add(new Vector3(0, portrait ? .095 : .59, 4))
     camera.lookAt(center)

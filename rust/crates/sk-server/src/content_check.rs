@@ -160,6 +160,7 @@ pub fn catalogs() -> Vec<Catalog> {
         Catalog { name: "заготовки комнат", files: &[sk_props::room_prefabs::ROOM_PREFABS_FILE], check: sk_props::room_prefabs::check_room_prefab_catalog },
         Catalog { name: "TaleSpire", files: &[sk_talespire::talespire_import::TALESPIRE_ASSET_TABLE_FILE], check: sk_talespire::talespire_import::check_talespire_asset_table },
         Catalog { name: "справочник 2014", files: &[sk_combat_base::dndsu_2014_content::DEFAULT_CONTENT_DIRECTORY], check: sk_combat_base::dndsu_2014_content::check_dndsu_2014_content },
+        Catalog { name: "подклассы 2024", files: &[sk_combat_content::subclasses_2024::FILE], check: sk_combat_content::subclasses_2024::check_subclasses },
         Catalog { name: "действия классов", files: &["data/dndsu-class-actions-1-12.json"], check: class_actions },
         Catalog { name: "заклинания", files: &["data/dndsu-spells-0-6.json", "data/dndsu-spell-mechanics-overrides.json"], check: spells },
         Catalog { name: "дикий облик", files: &["data/compendia/dnd_5e_2014/monsters.json"], check: wild_shape },

@@ -81,6 +81,47 @@ fn grid_cuts(cuts: &mut Vec<f64>, a: f64, b: f64) {
     }
 }
 
+// Клетки авторского стола включают свободные подходы и стулья. При WASD
+// проверяем непрерывный след по столешнице и спинкам. Для крупных фигур,
+// повреждённого стола и иной планировки сохраняем полное клеточное пятно.
+pub(crate) fn council_layout(map: &TacticalMap) -> bool {
+    map.location_id == "astohan-stormberg" && map.level_index == 0
+        && map.seed == "authored-tactical:astohan-stormberg:v1" && (map.width, map.height) == (24, 18)
+        && map.prop("war-table").is_some_and(|p| {
+            p.asset_id == "table_royal" && p.state.is_empty() && p.blocks_move
+                && (p.x == 12.0 || p.x == 12.5) && p.y == 8.5 && p.rotation == 90.0 && p.scale == 1.0 && p.mount.is_none()
+                && p.footprint.len() == 10 && (11..=12).all(|x| (6..=10).all(|y| p.footprint.contains(&sk_core::Point { x, y })))
+        })
+}
+
+// Полуразмеры в клетках. Синхронно с councilObstacles на клиенте.
+// Стулья входят в исходное пятно, у каждого свободна клетка подхода.
+const COUNCIL: [(f64, f64, f64, f64); 5] = [
+    (12.0, 8.5, 0.45, 1.35),
+    (11.20, 7.55, 0.19, 0.19), (11.20, 9.45, 0.19, 0.19),
+    (12.80, 7.55, 0.19, 0.19), (12.80, 9.45, 0.19, 0.19),
+];
+
+fn crosses_council(a: Point, b: Point) -> bool {
+    COUNCIL.iter().any(|&(x, y, w, h)| {
+        let mut enter = 0.0_f64;
+        let mut leave = 1.0_f64;
+        for (start, delta, center, half) in [(a.x, b.x - a.x, x, w), (a.y, b.y - a.y, y, h)] {
+            let min = center - half - HALF_WIDTH;
+            let max = center + half + HALF_WIDTH;
+            if delta == 0.0 {
+                if start <= min || start >= max { return false; }
+            } else {
+                let t0 = (min - start) / delta;
+                let t1 = (max - start) / delta;
+                enter = enter.max(t0.min(t1));
+                leave = leave.min(t0.max(t1));
+            }
+        }
+        enter < leave
+    })
+}
+
 pub(crate) struct Route {
     pub cells: Vec<Point>,
     pub end: Point,
@@ -167,8 +208,15 @@ pub(crate) fn trace(
         map
     };
     let occupied = occupied_positions(state, Some(id), true);
-    let props = prop_movement_positions(map);
     let actor = game::find_actor(state, id);
+    let council = sk_geometry::actor_footprint::footprint_size_for(actor) == 1 && map.is_some_and(council_layout);
+    let props = if let Some(gallery) = map.filter(|_| council) {
+        let mut without_table = gallery.clone();
+        without_table.props.retain(|p| p.id != "war-table");
+        prop_movement_positions(Some(&without_table))
+    } else {
+        prop_movement_positions(map)
+    };
     let options = FitOptions { map: Some(map), cells: Some(cells), occupied: Some(&occupied), prop_occupied: Some(&props), allow_occupied: false };
     let mut path = Vec::new();
     let mut previous = from;
@@ -200,6 +248,7 @@ pub(crate) fn trace(
         if length > MAX_DISTANCE + 1e-9 {
             return Err(rule("Слишком длинный отрезок ходьбы", "WALK_TOO_LONG"));
         }
+        if council && crosses_council(a, b) { return Err(blocked()); }
         let mut cuts = vec![0.0, 1.0];
         grid_cuts(&mut cuts, a.x, b.x);
         grid_cuts(&mut cuts, a.y, b.y);

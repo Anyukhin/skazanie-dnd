@@ -408,6 +408,9 @@ pub fn end_combat(r: &mut Resolve<'_>) -> Flow {
         payload.insert("enemy_ids".into(), enemy_ids.clone());
         r.events.push(event_from(&command, "EncounterEnded", Some(Value::Object(payload)), Some(&enemy_ids)));
     }
+    if reason == "party_incapacitated" {
+        super::crown_trial::capture(r)?;
+    }
     let drafts = sk_world_life::captives::plan_capture_drafts(&state);
     r.events.extend(npc_world_events_from(&command, &Value::Array(drafts)));
     // Итог обычной встречи не различает бегство и гибель противника.

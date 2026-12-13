@@ -25,7 +25,7 @@ test('Базовый каталог различает книгу и класс,
   const policy = catalog.catalog_policy
   assert.equal(policy.id, policyId)
   assert.equal(new Set(policy.spell_ids).size, 307)
-  assert.equal(new Set(policy.subclass_ids).size, 40)
+  assert.equal(new Set(policy.subclass_ids).size, 114)
   assert.equal(policy.feature_ids.length, 38)
   assert.equal(catalog.phb.feats.length, 42)
   assert.ok(policy.class_spell_ids.cleric.includes('revivify'))
@@ -35,7 +35,11 @@ test('Базовый каталог различает книгу и класс,
   assert.ok(policy.class_action_ids.includes('fighter-indomitable'))
   assert.ok(!policy.class_action_ids.includes('rogue-tochnoe-pritselivanie'))
   const choices = data => data.classes.find(entry => entry.id === 'fighter').subclasses.map(entry => entry.id)
-  assert.equal(choices(catalog).length, 3)
+  assert.equal(choices(catalog).length, 10)
+  assert.deepEqual(choices(catalog), choices(legacy))
+  for (const [id, count] of Object.entries({ cleric: 14, sorcerer: 8, warlock: 9, monk: 10 })) {
+    assert.equal(catalog.classes.find(entry => entry.id === id).subclasses.length, count)
+  }
   assert.ok(choices(legacy).length > 3)
   assert.deepEqual(choices(expectStatus(await client.get(catalogUrl))), choices(legacy))
   for (const url of [strictCatalog.replace(classic, modern), strictCatalog.replace(policyId, 'future'), strictCatalog + '&catalog_policy_id=other']) {
@@ -67,20 +71,37 @@ test('Метка выдаётся только новому Асстохану 2
   assert.equal(clean.catalog_policy_id, policyId)
 
   const catalog = expectStatus(await owner.get(strictCatalog))
+  const baseScores = { str: 10, dex: 12, con: 13, int: 8, wis: 15, cha: 14 }
+  const cleric = { schema: catalog.import_schema, schema_version: catalog.import_schema_version, character: {
+    character: 'Зоя', characterClass: 'cleric', subclass: 'Домен кузни', species: 'Человек', background: 'Прислужник', backgroundId: 'acolyte',
+    phbCreation: { schema_version: 1, classChoices: { subclass: 'Домен кузни' } }, level: 1, experience: 0,
+    abilities: Object.fromEntries(Object.entries(baseScores).map(([id, value]) => [id, value + 1])),
+    abilityGeneration: { policyId: catalog.ability_policy.policy_id, policyVersion: catalog.ability_policy.policy_version,
+      method: 'standard_array', baseScores, originBonusProfileId: 'human',
+      originBonuses: { str: 1, dex: 1, con: 1, int: 1, wis: 1, cha: 1 }, speciesOptionId: 'human' },
+    speciesChoices: { 'extra-language': ['dwarvish'] }, backgroundChoices: { tools: [], languages: ['elvish', 'draconic'] },
+    starterEquipmentChoices: { armor: ['scale-mail'], weapon: ['mace'], 'ranged-or-simple': ['javelin'], pack: ['priests-pack'] },
+    baseSpeed: 30, hitPointIncreases: [], classSkillProficiencies: ['medicine', 'history'],
+    selectedFeatureIds: [], knownSpellIds: ['light', 'mending', 'guidance'], preparedSpellIds: ['healing-word'],
+  } }
+  expectStatus(await sendCommand(guest, code, 'forge', { actor_id: 'hero-slot-2', command_type: 'ImportCharacter', document: cleric }))
+  const forge = (await room(guest, code)).players.find(hero => hero.id === 'hero-slot-2')
+  assert.equal(forge.subclass, 'Домен кузни')
+  assert.deepEqual(forge.preparedSpellIds, ['healing-word'])
   const fighter = JSON.parse(readFileSync(new URL('../data/astohan-pilot-builds-v1.json', import.meta.url), 'utf8')).builds.find(recipe => recipe.class === 'fighter')
   const actor_id = 'hero-slot-1'
   const run = (key, command) => sendCommand(owner, code, key, { actor_id, ...command })
   const document = pilotImportDocument(catalog, fighter, 'Нина')
   expectStatus(await run('import', { command_type: 'ImportCharacter', document }))
   for (const level of [1, 2]) expectStatus(await run('raise-' + level, { command_type: 'LevelUp', expected_level: level }))
-  const choices = { command_type: 'SetCharacterChoices', subclass: 'Чемпион', class_skill_proficiencies: fighter.class_skills, selected_feature_ids: fighter.features }
-  for (const [key, change] of [['style', { selected_feature_ids: ['fighting-style-blind'] }], ['subclass', { subclass: 'Кавалерист' }]]) {
+  const choices = { command_type: 'SetCharacterChoices', subclass: 'Кавалерист', class_skill_proficiencies: fighter.class_skills, selected_feature_ids: fighter.features }
+  for (const [key, change] of [['style', { selected_feature_ids: ['fighting-style-blind'] }], ['subclass', { subclass: 'Путь милосердия' }]]) {
     assert.equal(expectStatus(await run(key, { ...choices, ...change }), 400).code, 'CHARACTER_CHOICE_NOT_ALLOWED')
   }
   expectStatus(await run('class', choices))
   assert.equal(expectStatus(await run('class', choices)).idempotent_replay, true)
   const before = await room(owner, code)
-  assert.equal(before.players[0].subclass, 'Чемпион')
+  assert.equal(before.players[0].subclass, 'Кавалерист')
   assert.equal(before.players[0].level, 3)
 
   for (const [otherCode, options] of [['CORE-2024', { ...bootstrap, rulesetId: modern }], ['CORE-OTHER', { rulesetId: classic, slotCount: 1 }]]) {
@@ -95,6 +116,7 @@ test('Метка выдаётся только новому Асстохану 2
   await server.restart()
   const loaded = await room(owner, code)
   assert.equal(loaded.catalog_policy_id, policyId)
+  assert.equal(loaded.players[0].subclass, before.players[0].subclass)
   assert.deepEqual(loaded.players[0].selectedFeatureIds, before.players[0].selectedFeatureIds)
   const loadedOld = await room(admin, 'CORE-IMPORT')
   assert.equal(loadedOld.catalog_policy_id, undefined)
@@ -178,4 +200,79 @@ test('Ритуальная книга даёт воину право на рит
   assert.ok(ritual.events.some(event => event.event_type === 'SpellCast' && event.payload.ritual))
   assert.ok(!ritual.events.some(event => event.event_type === 'ResourceSpent'))
   assert.deepEqual(await replayEvents(state, ritual.events), ritual.state)
+})
+
+test('Путь милосердия в Асстохане сохраняется до 12 уровня и не открывает чужие умения', { timeout: runnerTimeout(180_000) }, async t => {
+  const server = await startTestServer(t, { storagePrefix: 'skazanie-core-monk-' })
+  await setupAdmin(server)
+  const { client } = await registerUser(server)
+  const code = 'CORE-MONK'
+  await createCampaign(client, { code, bootstrap: { ...bootstrap, startLevel: 12, slotCount: 1 } })
+  const catalog = expectStatus(await client.get(strictCatalog))
+  const monk = JSON.parse(readFileSync(new URL('../data/astohan-pilot-builds-v1.json', import.meta.url), 'utf8')).builds.find(recipe => recipe.class === 'monk')
+  const actor_id = 'hero-slot-1'
+  const run = (key, command) => sendCommand(client, code, key, { actor_id, ...command })
+  expectStatus(await run('import', { command_type: 'ImportCharacter', document: pilotImportDocument(catalog, monk, 'Ли') }))
+  const choices = { command_type: 'SetCharacterChoices', subclass: 'Путь милосердия', class_skill_proficiencies: monk.class_skills, selected_feature_ids: [] }
+  for (let level = 2; level <= 12; level++) {
+    expectStatus(await run('raise-' + level, { command_type: 'LevelUp', expected_level: level - 1 }))
+    if (level === 2) assert.equal(expectStatus(await run('early', choices), 400).code, 'CHARACTER_CHOICE_NOT_ALLOWED')
+    if (level === 3) {
+      expectStatus(await run('path', choices))
+      assert.equal(expectStatus(await run('path', choices)).idempotent_replay, true)
+    }
+    if ([4, 8, 12].includes(level)) expectStatus(await run('asi-' + level, {
+      ...choices, ability_score_level: level, ability_score_increases: [{ 4: 'dex', 8: 'wis', 12: 'int' }[level]],
+    }))
+  }
+  await server.restart()
+  const hero = (await room(client, code)).players[0]
+  assert.equal(hero.level, 12)
+  assert.equal(hero.subclass, choices.subclass)
+  assert.equal(hero.characterSetupRequired, false)
+  const paths = hero.combatActions.filter(card => card.id.startsWith('monk-put-'))
+  // Все четыре особенности пути помечены free. Они доступны в справке,
+  // но не создают отдельных боевых кнопок и не выдают чужие действия.
+  assert.ok(catalog.catalog_policy.class_action_ids.includes('monk-put-miloserdiya-shkval-istseleniya-i-povrezhdeniya'))
+  assert.deepEqual(paths, [])
+  assert.ok(!hero.combatActions.some(card => card.id === 'quickened-healing'))
+})
+
+test('У нового героя 2024 выбор на третьем уровне не подключает одноимённый подкласс 2014', { timeout: runnerTimeout(120_000) }, async t => {
+  const server = await startTestServer(t, { storagePrefix: 'skazanie-modern-subclass-' })
+  await setupAdmin(server)
+  const { client } = await registerUser(server)
+  const code = 'MODERN-MONK'
+  await createCampaign(client, { code, bootstrap: { rulesetId: modern, startLevel: 3, slotCount: 1 } })
+  const catalog = expectStatus(await client.get(catalogUrl.replace(classic, modern)))
+  const monk = catalog.classes.find(entry => entry.id === 'monk')
+  assert.equal(monk.subclass_level, 3)
+  assert.equal(monk.subclasses.length, 5)
+  assert.ok(catalog.classes.every(entry => entry.subclass_level === 3))
+  const run = (key, command) => sendCommand(client, code, key, { actor_id: 'hero-slot-1', ...command })
+  const baseScores = { str: 10, dex: 15, con: 13, int: 12, wis: 14, cha: 8 }
+  const document = { schema: catalog.import_schema, schema_version: catalog.import_schema_version, character: {
+    character: 'Ли', characterClass: 'monk', species: 'Человек', level: 1, experience: 0, abilities: baseScores,
+    abilityGeneration: {
+      policyId: catalog.ability_policy.policy_id, policyVersion: catalog.ability_policy.policy_version,
+      method: 'standard_array', baseScores, originBonusProfileId: 'none',
+      originBonuses: { str: 0, dex: 0, con: 0, int: 0, wis: 0, cha: 0 }, speciesOptionId: 'human',
+    },
+    baseSpeed: 30, hitPointIncreases: [], classSkillProficiencies: ['acrobatics', 'stealth'],
+    selectedFeatureIds: [], knownSpellIds: [], preparedSpellIds: [],
+  } }
+  expectStatus(await run('new', { command_type: 'ImportCharacter', document }))
+  const hero = async () => (await room(client, code)).players[0]
+  assert.equal((await hero()).subclassCatalogVersion, 'phb-2024-v1')
+  const choices = { command_type: 'SetCharacterChoices', subclass: 'Воин милосердия (2024)', class_skill_proficiencies: ['acrobatics', 'stealth'], selected_feature_ids: [] }
+  expectStatus(await run('second', { command_type: 'LevelUp', expected_level: 1 }))
+  assert.equal(expectStatus(await run('early', choices), 400).code, 'CHARACTER_CHOICE_NOT_ALLOWED')
+  expectStatus(await run('third', { command_type: 'LevelUp', expected_level: 2 }))
+  assert.equal(expectStatus(await run('old', { ...choices, subclass: 'Путь милосердия' }), 400).code, 'CHARACTER_CHOICE_NOT_ALLOWED')
+  expectStatus(await run('modern', choices))
+  await server.restart()
+  const restored = await hero()
+  assert.equal(restored.subclass, choices.subclass)
+  assert.equal(restored.characterSetupRequired, false)
+  assert.ok(!restored.combatActions.some(card => card.id.startsWith('monk-put-')))
 })

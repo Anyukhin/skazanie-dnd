@@ -351,6 +351,7 @@ pub fn concentration_save_advantage_for(actor: Option<&Value>) -> bool {
 
 /// `lifeDomainCaster(actor)`: жрец домена Жизни.
 pub fn life_domain_caster(actor: Option<&Value>) -> bool {
+    if sk_combat_content::subclasses_2024::active(actor) { return false; }
     let Some(actor_value) = actor else { return false };
     if crate::tables::character_class_key(actor_value).as_deref() != Some("cleric") {
         return false;

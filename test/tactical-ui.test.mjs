@@ -447,6 +447,7 @@ test('серверный дедлайн превращается только в
     '0:00',
   )
   assert.equal(tacticalUi.turnClockPresentation(null), null)
+  assert.equal(tacticalUi.turnClockPresentation({ ...clock, duration_ms: 0 }), null)
 })
 
 test('недоступные клетки получают конкретную причину', () => {

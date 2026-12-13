@@ -98,6 +98,7 @@ pub static WILD_SHAPE_FORMS: LazyLock<Vec<WildShapeForm>> = LazyLock::new(|| {
 
 /// Друид Круга луны.
 pub fn is_moon_druid(actor: Option<&Value>) -> bool {
+    if crate::subclasses_2024::active(actor) { return false; }
     text::test(re!(r"луны|moon", "iu"), &js::s(nullish(prop(actor, "subclass"), prop(actor, "subClass"))))
 }
 

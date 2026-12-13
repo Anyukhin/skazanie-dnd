@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { compileClientModules } from './kit/client-ts.mjs'
 
-const { modules: [actions, progression, spells, advancement, cards, milestones] } = await compileClientModules([
-  'src/combat-actions.ts', 'src/character-progression.ts', 'src/combat-spells.ts', 'src/random-hero-advancement.ts', 'src/hero-combat-catalog.ts', 'src/character-creation/milestones.ts',
+const { modules: [actions, progression, spells, advancement, cards, milestones, descriptions] } = await compileClientModules([
+  'src/combat-actions.ts', 'src/character-progression.ts', 'src/combat-spells.ts', 'src/random-hero-advancement.ts', 'src/hero-combat-catalog.ts', 'src/character-creation/milestones.ts', 'src/subclass-descriptions.ts',
 ], { args: ['src/phb-rules.d.ts'] })
 
 // Короткий ответ сервера специально уже полного набора PHB. Даже вариант из
@@ -176,5 +176,63 @@ test('мастер показывает фактические этапы пал
     assert.equal(spells.spellSelectionRules({ ...hero, level: 7 }, edition).preparedLimit, 6)
     assert.equal(Boolean(plan('cleric').difference), edition === 'srd_5_2_1')
     assert.equal(Boolean(plan('paladin').difference), edition === 'srd_5_2_1')
+  }
+})
+
+test('новый каталог монаха 2024 отделён от сохранённых путей 2014', () => {
+  const hero = { characterClass: 'monk', level: 12, subclassCatalogVersion: 'phb-2024-v1' }
+  const options = actions.subclassOptionsFor(hero)
+  assert.equal(options.length, 5)
+  assert.ok(options.every(option => option.id.startsWith('2024-monk-') && option.mechanicsSupport === 'ruling-only'))
+  for (const { name } of options) {
+    assert.ok(!actions.classFeatureCatalogFor({ ...hero, subclass: name }, true).some(action => action.subclass))
+  }
+  assert.equal(actions.subclassOptionsFor({ characterClass: 'monk', level: 12 }).length, 10)
+})
+
+
+test('таблица уровней сохраняет выданные действия и не выдаёт справочные варианты за полученные', () => {
+  const monk = { characterClass: 'monk', level: 2, combatActions: [
+    { id: 'step-of-the-wind', category: 'class', name: 'Шаг ветра', minimumLevel: 2, mechanicsSupport: 'verified' },
+    { id: 'monk-postup-vetra', category: 'class', name: 'ПОСТУПЬ ВЕТРА', minimumLevel: 2, mechanicsSupport: 'ruling-only' },
+    { id: 'patient-defense', category: 'class', name: 'Терпеливая оборона', minimumLevel: 2, mechanicsSupport: 'partial' },
+    { id: 'dodge', category: 'common', name: 'Уклонение' },
+  ] }
+  const visible = progression.developmentActions(monk, 'dnd_5e_2014', {
+    ...policy, class_action_ids: ['monk-postup-vetra', 'monk-terpelivaya-oborona', 'monk-medlennoe-padenie'],
+  })
+  assert.deepEqual(visible.map(({ action, projected }) => [action.id, projected]), [
+    ['step-of-the-wind', true], ['patient-defense', true], ['monk-medlennoe-padenie', false],
+  ])
+  assert.equal(visible[1].action.mechanicsSupport, 'partial')
+  assert.equal(monk.level, 2)
+  assert.equal(monk.combatActions.length, 4)
+})
+
+test('прибавки +2 и +1/+1 передаются в формате команды сервера', () => {
+  assert.deepEqual(progression.abilityIncreaseCommand(['dex', 'dex']), ['dex'])
+  assert.deepEqual(progression.abilityIncreaseCommand(['dex', 'wis']), ['dex', 'wis'])
+})
+
+test('у специализаций есть описание, у каждого пути монаха 2014 — вехи до 12 уровня', () => {
+  const versions = [undefined, 'phb-2024-v1']
+  for (const [index, subclassCatalogVersion] of versions.entries()) {
+    const ids = new Set()
+    for (const { key: characterClass } of actions.DND_CLASS_OPTIONS) {
+      const player = { characterClass, level: 12, subclassCatalogVersion }
+      for (const { id, name } of actions.subclassOptionsFor(player)) {
+        assert.ok(descriptions.subclassDescriptions[id]?.length > 20, id)
+        assert.ok(!ids.has(id))
+        ids.add(id)
+        if (index || characterClass !== 'monk') continue
+        const techniques = actions.classFeatureCatalogFor({ ...player, subclass: name }, true, 'dnd_5e_2014')
+          .filter(action => action.subclass === name)
+        const levels = new Set(techniques.map(action => action.minimumLevel))
+        for (const action of techniques) assert.ok(descriptions.monkFeatureDescriptions[action.id], action.id)
+        for (const item of descriptions.monkMilestones[name] ?? []) levels.add(item.level)
+        for (const level of [3, 6, 11]) assert.ok(levels.has(level), name + ' · ' + level)
+      }
+    }
+    assert.equal(ids.size, index ? 70 : 114)
   }
 })

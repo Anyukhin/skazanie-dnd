@@ -46,6 +46,24 @@ export function doorState(map: TacticalMap, edge: TacticalEdge): TacticalDoorSta
   return door?.state ?? 'closed'
 }
 
+/** Только авторские проёмы галереи. Две петли у внешних косяков
+ * соответствуют двум серверным рёбрам, в центре нет третьей стойки. */
+export function galleryDoor(map: TacticalMap, edge: TacticalEdge) {
+  if (map.locationId !== 'astohan-stormberg' || map.levelIndex !== 0 || map.width !== 24 || map.height !== 18
+    || map.seed !== 'authored-tactical:astohan-stormberg:v1') return
+  if (edge.dir === 's' && edge.y === 13 && (
+    edge.x === 11 && edge.doorId === 'ares-gallery-entrance-west'
+    || edge.x === 12 && edge.doorId === 'ares-gallery-entrance-east'
+  )) {
+    const east = edge.x === 12
+    return { east, pivot: east ? .4 : -.4, posts: [east ? .45 : -.45], width: .899, height: 1.81 }
+  }
+  if (edge.dir === 'e' && edge.y === 8 && (
+    edge.x === 6 && edge.doorId === 'ares-west-study'
+    || edge.x === 16 && edge.doorId === 'ares-east-archive'
+  )) return { east: false, pivot: -.4, posts: [-.45, .45], width: .8, height: 1.59 }
+}
+
 export function edgeCenter(edge: TacticalEdge) {
   return edge.dir === 'e'
     ? { x: edge.x + 1, z: edge.y + 0.5 }
@@ -834,8 +852,12 @@ export function buildStyledEdges(map: TacticalMap, pack: GraphicsStylePack, opti
     }
     const state = doorState(map, edge)
     // Коробка двери: брусья по бокам и притолока, как у Door Frame Quaternius.
-    for (const side of [-1, 1]) box(frame, 'timber', [side * .28, H / 2, 0], [.1, H, T + .04], TIMBER, undefined, false, 'doors')
-    box(frame, 'timber', [0, H - .05, 0], [.66, .1, T + .05], TIMBER, undefined, false, 'doors')
+    const gallery = galleryDoor(map, edge)
+    const frameHeight = gallery ? gallery.height + .105 : H
+    for (const offset of gallery?.posts ?? [-.28, .28]) {
+      box(frame, 'timber', [offset, frameHeight / 2, 0], [.1, frameHeight, T + .04], TIMBER, undefined, false, 'doors')
+    }
+    box(frame, 'timber', [0, frameHeight - .05, 0], [gallery ? 1 : .66, .1, T + .05], TIMBER, undefined, false, 'doors')
     const leafHeight = H - .13
     const leaf = (matrix: THREE.Matrix4, part: [number, number, number], size: [number, number, number], look: string, color: string | THREE.Color, rotation?: [number, number, number], swap = false, target = 'doors') => {
       add('box', look, matrix.clone().multiply(local(part, size, rotation)), color, swap, target)
@@ -852,17 +874,19 @@ export function buildStyledEdges(map: TacticalMap, pack: GraphicsStylePack, opti
         if (locked) leaf(matrix, [.15, leafHeight * .48 - .075, side * .05], [.06, .07, .03], 'iron', '#8a6a3a', undefined, false, target)
       }
     }
-    if (edge.doorId && options.liveDoors?.has(edge.doorId) && state !== 'broken') {
+    if (edge.doorId && (gallery || options.liveDoors?.has(edge.doorId)) && state !== 'broken') {
       // Створка в движении: петля — в начале координат узла, доска
       // поворачивает `door-swing-leaf` от закрытой (0) к `openYaw`.
-      const openSign = edge.dir === 's' ? 1 : -1
+      const openSign = edge.dir === 's' && !gallery?.east ? 1 : -1
       const target = `door-live:${edge.doorId}`
       leafPieces(new THREE.Matrix4().makeTranslation(.25, 0, 0), state === 'locked', target)
       const pivot = new THREE.Group()
       pivot.name = `door-swing:${edge.doorId}`
-      pivot.applyMatrix4(frame.clone().multiply(new THREE.Matrix4().makeTranslation(-.25, 0, 0)))
+      pivot.applyMatrix4(frame.clone().multiply(new THREE.Matrix4().makeTranslation(gallery?.pivot ?? -.25, 0, 0)))
+      if (gallery?.east) pivot.rotateY(Math.PI)
       const swing = new THREE.Group()
       swing.name = 'door-swing-leaf'
+      if (gallery) swing.scale.set(gallery.width / .5, gallery.height / leafHeight, 1)
       swing.userData = { animated: true, openYaw: -openSign * Math.PI / 2 }
       swing.rotation.y = state === 'open' ? -openSign * Math.PI / 2 : 0
       // У движущейся двери каждое кольцо свободно подвешено за верх.

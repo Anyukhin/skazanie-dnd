@@ -2,6 +2,35 @@ import * as THREE from 'three'
 import { bronze, crimson, ebony, gilt, half, linen, oak, sea, sides, walnut, type Frame, type Place } from './palace-atelier'
 import type { PalacePaint } from './palace-paint'
 
+export function chair(f: Frame, color: string, shade: THREE.Material) {
+  const { box, ball, solid } = f
+  solid(0, -.01, .367, .373, .823)
+  f.art(0, .004, 0, .741, .695, shade, -half)
+  for (const s of sides) {
+    box(s * .154, .143, .143, .042, .286, .043, walnut)
+    box(s * .154, .393, -.154, .045, .786, .046, walnut)
+    for (const t of sides) {
+      box(s * .154, .071, t * .143, .049, .021, .055, gilt)
+      f.art(s * .154, .005, t * .143, .175, .157, shade, -half)
+    }
+    box(s * .154, .14, 0, .032, .03, .301, oak)
+    box(s * .154, .777, -.154, .053, .025, .053, gilt)
+    ball(s * .154, .807, -.154, .052, .063, .052, bronze)
+    box(s * .154, .43, -.022, .042, .036, .291, oak)
+    box(s * .154, .359, .093, .032, .135, .034, walnut)
+  }
+  box(0, .273, 0, .365, .059, .351, oak)
+  box(0, .302, 0, .352, .014, .34, gilt)
+  box(0, .314, 0, .346, .053, .333, color)
+  ball(0, .331, 0, .352, .047, .336, color)
+  box(0, .579, -.156, .287, .32, .045, walnut)
+  box(0, .735, -.155, .326, .035, .063, bronze)
+  box(0, .578, -.156, .247, .262, .057, gilt)
+  box(0, .578, -.156, .233, .244, .065, color)
+  for (const angle of [0, Math.PI / 4]) box(0, .59, -.156, .058, .058, .084, gilt, angle)
+  for (const s of sides) for (const t of sides) box(s * .099, .578 + t * .104, -.156, .019, .019, .073, bronze, Math.PI / 4)
+}
+
 function correspondence(place: Place, table: THREE.Object3D, art: PalacePaint) {
   // После объединения моделей сами листы распределены по пакетам.
   // Оставшиеся узлы писем задают место и направление каждого оттиска.
@@ -84,7 +113,6 @@ function flower({ box, ball }: Frame) {
 // Засушенный цветок лежит на страницах этого тома, а не на самой столешнице.
 function books(place: Place, x: number, surface: number) {
   const { box: cube } = place(0, 0)
-  const spines = ['#6b2632', '#1d5550', '#613831']
   const ink = '#53372e'
   const paper = '#ffe5ae'
   if (x === 20) {
@@ -97,11 +125,17 @@ function books(place: Place, x: number, surface: number) {
     }
     cube(x, surface + .064, 8.08, .014, .003, .225, '#831b32')
   }
-  for (let i = 0; i < 3; i++) {
-    const stackX = x + (x === 4 ? .41 : .24), stackZ = x === 4 ? 7.68 : 7.75, y = surface + i * .065
+  bookStack(place, x + (x === 4 ? .41 : .24), x === 4 ? 7.68 : 7.75, surface)
+}
+
+export function bookStack(place: Place, stackX: number, stackZ: number, surface: number, count = 3) {
+  const { box: cube } = place(0, 0)
+  const spines = ['#6b2632', '#1d5550', '#613831']
+  for (let i = 0; i < count; i++) {
+    const y = surface + i * .065
     cube(stackX, y + .031, stackZ, .185, .046, .216, '#d7bc8d')
-    for (const dy of [.005, .059]) cube(stackX, y + dy, stackZ, .20, .012, .23, spines[i])
-    cube(stackX - .092, y + .031, stackZ, .016, .06, .23, spines[i])
+    for (const dy of [.005, .059]) cube(stackX, y + dy, stackZ, .20, .012, .23, spines[i % spines.length])
+    cube(stackX - .092, y + .031, stackZ, .016, .06, .23, spines[i % spines.length])
   }
 }
 

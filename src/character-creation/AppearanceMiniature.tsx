@@ -1,3 +1,4 @@
+import { appearanceChoices, beastHeads, speciesVisualId } from './appearance'
 import catalog from '../../data/hero-appearance-v1.json'
 import type { HeroAppearanceV1 } from '../types'
 
@@ -25,6 +26,16 @@ const beard = {
 
 // Маленькие портреты работают и без WebGL. Цвета берём из тех же палитр, что и у фигурки.
 export function AppearanceMiniature({ speciesId, customization: look }: { speciesId: string; customization: HeroAppearanceV1 }) {
+  const id = speciesVisualId(speciesId)
+  const index = beastHeads.indexOf(id)
+  if (index >= 0) {
+    const variant = appearanceChoices(id)?.presets.findIndex(item => item.look.face === look.face) ?? 0
+    const x = (index % 3 * 3 + Math.max(0, variant)) * 160
+    const y = Math.floor(index / 3) * 160
+    return <svg viewBox={`${x} ${y} 160 160`} overflow="hidden" aria-hidden="true">
+      <image href="/assets/species/hero-presets.webp" width="1440" height="1120" />
+    </svg>
+  }
   const skin = catalog.colors.skinTone[look.skinTone]
   const locks = catalog.colors.hairColor[look.hairColor]
   const eyes = catalog.colors.eyeColor[look.eyeColor]

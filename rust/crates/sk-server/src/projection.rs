@@ -321,6 +321,8 @@ fn pending_scenario_decision(state: &Value) -> Option<(&'static str, &'static st
         Some(("scenario-treaty-decision", "ResolveScenarioTreatyDecision"))
     } else if decision.get("scenarioLine").is_some() {
         Some(("scenario-line-decision", sk_scenario::scenario_lines::LINE_DECISION_COMMAND_TYPE))
+    } else if decision["crownTrial"]["schemaVersion"] == 1 {
+        Some(("crown-trial-decision", sk_rules::resolve::crown_trial::DECIDE))
     } else if decision["levelTransition"]["schemaVersion"] == 1 {
         Some(("level-transition-decision", sk_rules::scene::astohan::DECISION))
     } else if decision["scenarioHostility"]["schemaVersion"] == 1 {
@@ -340,7 +342,7 @@ fn finish_resolved_decision(core: &GameCore, campaign_id: &str, state: &Value) -
     let consumed = |event: &Value| event["event_type"] == "PartyDecisionConsumed" && &event["payload"]["interaction_id"] == interaction_id;
     // У голоса и служебной команды общее пространство ключей. Если клиент
     // занял ключ голосом, решение всё равно должно завершиться после рестарта.
-    if matches!(command_type, sk_scenario::protected_npcs::HOSTILITY_DECISION_COMMAND | sk_rules::scene::astohan::DECISION) {
+    if matches!(command_type, sk_rules::resolve::crown_trial::DECIDE | sk_scenario::protected_npcs::HOSTILITY_DECISION_COMMAND | sk_rules::scene::astohan::DECISION) {
         let mut suffix = 0;
         while let Some(previous) = core.events.get_by_idempotency_key(campaign_id, &key)? {
             if previous.events.iter().any(consumed) {

@@ -304,3 +304,54 @@ fn an_old_assault_event_replays_with_the_old_wanted_rule() {
     let crimes = after["law"]["crimes"].to_string();
     assert!(crimes.contains("\"points\":1"), "старое событие — одно очко: {crimes}");
 }
+
+#[test]
+fn old_defeat_is_only_an_offer_and_does_not_change_replay_or_revive_anyone() {
+    use sk_rules::resolve::crown_trial::{held, legacy_offer, DECIDE, PROPOSE};
+    let mut before = stormberg(&[ARES]);
+    before["enemies"] = json!([{"id":ARES, "name":"Арес", "hp":64, "maxHp":168, "alive":true}]);
+    before["partyMemberIds"] = json!(["hero","fallen"]);
+    before["players"].as_array_mut().expect("герои").push(json!({"id":"fallen","name":"Рина","character":"Рина","hp":0,"maxHp":30,"alive":false}));
+    before["mechanics"]["death"] = json!({"campaign_status":"active","heroes":{"fallen":{"status":"dead"}},"saving_throws":{}});
+    before["mechanics"]["encounter"] = json!({"id":"fight","status":"active","enemy_ids":[ARES]});
+    let events = vec![
+        json!({"event_type":"CombatEnded","event_id":"end","payload":{"reason":"party_incapacitated","round":3}}),
+        json!({"event_type":"EncounterEnded","event_id":"loss","payload":{"encounter_id":"fight","enemy_ids":[ARES],"outcome":"party_incapacitated","reason":"party_incapacitated"}}),
+    ];
+    let old = replay_events(&before, &events).expect("старый бой");
+    assert!(old["mechanics"].get("crown_trial").is_none() && !held(&old));
+    assert_eq!(legacy_offer(&old).expect("продолжение")["survivors"], json!(["hero"]));
+    assert_eq!(old, replay_events(&before, &events).expect("повтор"));
+    let mut recovered = old.clone();
+    recovered["enemies"][0]["alive"] = json!(false);
+    recovered["mechanics"]["conditions"][ARES] = json!([{"id":"fled"}]);
+    assert!(legacy_offer(&recovered).is_some(), "король ушёл после победы, но не погиб");
+    let mut dead = old.clone();
+    dead["npc_world"]["vitals"][ARES] = json!({"alive":false,"hp":0});
+    assert!(legacy_offer(&dead).is_none());
+    let mut defeated = old.clone();
+    defeated["enemies"][0]["hp"] = json!(0);
+    assert!(legacy_offer(&defeated).is_none());
+    let mut elsewhere = old.clone();
+    elsewhere["scene"]["location_id"] = json!("astohan-ash-watch");
+    assert!(legacy_offer(&elsewhere).is_none());
+    for (choice, statement, outcome) in [("serve","","served"), ("defend","Приношу извинения.","sentenced"), ("escape","","escaped")] {
+        let mut state = old.clone();
+        state["players"][0]["abilities"] = json!({"cha":8,"dex":20});
+        let action = json!({"command_type":PROPOSE,"actor_id":"hero","command_id":choice,"choice":choice,"statement":statement});
+        let context = json!({"allowedActorIds":["hero"],"crownTrialVoters":{"eligibleHeroIds":["hero"]}});
+        let proposed = resolve(&action, &state, context).expect("предложение");
+        let open = replay_events(&state, &proposed).expect("голосование");
+        let expiry = sk_memory::party_decision::party_decision_expiry_events(&open, Some(9_000_000_000_000.0)).expect("нет срока");
+        assert_eq!(expiry["events"], json!([]));
+        let approved = resolve_vote(&open, "accept");
+        let finish = json!({"command_type":DECIDE,"command_id":"judge","interaction_id":approved["agentInteraction"]["id"]});
+        let result = resolve(&finish, &approved, json!({"isDirector":true})).expect("решение");
+        let after = replay_events(&approved, &result).expect("приговор");
+        assert_eq!(after["mechanics"]["crown_trial"]["status"], outcome);
+        assert!(legacy_offer(&after).is_none() && !held(&after));
+        assert_eq!(after["mechanics"]["death"]["heroes"]["fallen"]["status"], "dead");
+        assert_eq!(after["players"][1]["hp"], 0);
+        assert_eq!(after, replay_events(&approved, &result).expect("повтор приговора"));
+    }
+}

@@ -247,7 +247,7 @@ test('версии развития нельзя передать импорто
       assert.equal((await view(player, code, actorId)).subclassProgressionVersion, undefined)
     }
     if (rulesetId === 'srd_5_2_1') {
-      expectStatus(await send('subclass', { ...choices, subclass: 'Мистический рыцарь' }))
+      expectStatus(await send('subclass', { ...choices, subclass: 'Мистический рыцарь (2024)' }))
       const knight = await view(player, code, actorId)
       assert.equal(knight.subclassProgressionVersion, undefined)
       assert.equal(knight.characterSheet.class_resources.maximums.spell_slots_1, undefined)

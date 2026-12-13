@@ -111,7 +111,11 @@
   overflow: auto;
   background: var(--panel);
 }
+.npc-read { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.npc-read button { flex: none; }
 .npc-dialog.npc-talk > footer form { flex: none; padding: 0; }
+.npc-dialog.npc-talk > footer .voice-input-button { padding-inline: 9px; }
+.npc-dialog.npc-talk > footer .voice-input-message { max-width: min(250px, 48vw); }
 .npc-dialog.npc-talk > footer input { height: 45px; font: var(--fs-lg) var(--f-ui); }
 .npc-talk .npc-dialogue-options { display: flex; flex: 1; min-height: 90px; flex-direction: column; }
 .npc-dialog.npc-talk .npc-dialogue-options ol { max-height: none; align-content: start; gap: 5px; overscroll-behavior: contain; }

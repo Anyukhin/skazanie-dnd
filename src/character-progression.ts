@@ -1,6 +1,6 @@
 import buildRules from '../data/dndsu-class-build-rules-1-12.json'
-import type { CatalogPolicy, Player } from './types'
-import { playerClassKey } from './combat-actions'
+import type { CatalogPolicy, CombatAction, Player } from './types'
+import { classFeatureCatalogFor, playerClassKey } from './combat-actions'
 
 export type DndSkill = { id: string; name: string; ability: keyof Player['abilities'] }
 export type ClassSkillRule = { classKey: string; choiceCount: number; skills: string[]; sourceUrl: string }
@@ -38,4 +38,28 @@ export function featureChoiceGroupsFor(player?: Player, policy?: CatalogPolicy) 
 export function normalizedSelectedFeatures(player?: Player, policy?: CatalogPolicy) {
   const selected = new Set(player?.selectedFeatureIds ?? [])
   return featureChoiceGroupsFor(player, policy).flatMap((group) => group.options.filter((option) => selected.has(option.id)).slice(0, group.choiceCount).map((option) => option.id))
+}
+
+// В справочнике и на сервере одно умение иногда названо по-разному.
+// Статус и описание уже выданного действия берём только из проекции.
+const actionAliases: Record<string, string> = {
+  'monk-postup-vetra': 'step-of-the-wind',
+  'monk-uskorennoe-istselenie': 'quickened-healing',
+}
+
+export function developmentActions(player: Player, rulesetId?: string, policy?: CatalogPolicy) {
+  const projection = (player.combatActions ?? []).filter(action => action.category === 'class')
+  const ids = new Set(projection.map(action => action.id))
+  const projected = projection.filter(action => !ids.has(actionAliases[action.id]))
+  const names = new Set(projected.map(action => normalizedName(action.name)))
+  const reference = classFeatureCatalogFor(player, true, rulesetId, policy)
+    .filter(action => !ids.has(action.id) && !ids.has(actionAliases[action.id]) && !names.has(normalizedName(action.name)))
+  return [
+    ...projected.map((action: CombatAction) => ({ action, projected: true })),
+    ...reference.map((action: CombatAction) => ({ action, projected: false })),
+  ]
+}
+
+export function abilityIncreaseCommand(points: string[]) {
+  return points.length === 2 && points[0] === points[1] ? [points[0]] : points
 }

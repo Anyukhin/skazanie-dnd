@@ -42,7 +42,7 @@ pub const PUBLIC_DIE_SIDES: &[i64] = &[4, 6, 8, 10, 12, 20, 100];
 /// Безопасные команды на тактической доске (`PLAYER_COMBAT_COMMANDS`).
 pub const PLAYER_COMBAT_COMMANDS: &[&str] = &[
     "StartCombat", "AttackNpc", "MoveActor", "MakeAttack", "MakeAreaAttack", "ChangeWeapon", "CastSpell", "UseCombatAction", "SetSpellBonusPreference", "SetReactionPreference", "IdentifyEnemy",
-    "ProposeParley", "SettleParley", "OperateDoor", "OperateSceneObject", "UseLevelTransition", "EndTurn", "ResolveHeroDeath",
+    "ProposeParley", "SettleParley", "OperateDoor", "OperateSceneObject", "UseLevelTransition", "EndTurn", "ResolveHeroDeath", sk_rules::resolve::crown_trial::PROPOSE,
 ];
 /// Вход в бой с NPC (`PLAYER_NPC_COMBAT_COMMANDS`).
 pub const PLAYER_NPC_COMBAT_COMMANDS: &[&str] = &["AttackNpc"];
@@ -656,8 +656,12 @@ pub fn sanitize_player_combat_command(caller: &Caller<'_>, state: &Value, input:
         "OperateSceneObject" => {
             let intent = s_or(get(source, "intent"), "inspect");
             put(&mut command, "prop_id", sliced(nn(get(source, "prop_id"), get(source, "propId")), 120));
-            put(&mut command, "intent", if ["inspect", "open", "lockpick", "take", "use", "topple", "ignite", "pray"].contains(&intent.as_str()) { intent } else { "inspect".into() });
+            put(&mut command, "intent", if ["inspect", "open", "lockpick", "take", "use", "topple", "ignite", "pray", "sit", "stand"].contains(&intent.as_str()) { intent } else { "inspect".into() });
             put(&mut command, "approach", "hand");
+        }
+        sk_rules::resolve::crown_trial::PROPOSE => {
+            put(&mut command, "choice", string_or_empty(get(source, "choice")));
+            put(&mut command, "statement", string_or_empty(get(source, "statement")));
         }
         "UseLevelTransition" => put(&mut command, "prop_id", sliced(nn(get(source, "prop_id"), get(source, "propId")), 120)),
         "MakeAreaAttack" => {

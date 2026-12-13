@@ -116,7 +116,7 @@ export function createBoardWalk(canvas: HTMLCanvasElement, current: () => Explor
     get held() { return steps.held },
     turn(angle: number) { yaw += angle; moved() },
     reset() { turning.clear(); yaw = 0; pitch = .29; zoom = 2.45; invalidate() },
-    update(map: TacticalMap, position: THREE.Vector3, height: number, aspect: number, now: number, delta: number, motion: boolean) {
+    update(map: TacticalMap, position: THREE.Vector3, height: number, aspect: number, now: number, delta: number, motion: boolean, seated = false) {
       const walk = active()
       if ((steps.held || turning.size) && keyboardCaptured()) stop()
       // Короткое нажатие даёт точный угол, удержание не зависит от настройки
@@ -130,7 +130,7 @@ export function createBoardWalk(canvas: HTMLCanvasElement, current: () => Explor
         leaving = false
         walk?.setEnabled(false)
       }
-      if (frame) {
+      if (frame && !seated) {
         const { x, y } = frame.point
         position.set(x, terrainHeightAt(map, Math.floor(x), Math.floor(y)), y)
       }

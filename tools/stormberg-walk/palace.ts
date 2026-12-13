@@ -3,37 +3,8 @@ import type { createBoard3DScene } from '../../src/board3d-scene'
 import { bronze, crimson, ebony, gilt, half, linen, navy, oak, sea, sides, walnut, workshop, type Block, type Frame } from './palace-atelier'
 import { paint } from './palace-paint'
 import { palaceWalls } from './palace-walls'
-import { archiveDesk, chartDesk, councilDesk, throne } from '../../src/astohan-scenery/palace-furniture'
+import { chair, archiveDesk, chartDesk, councilDesk, throne } from '../../src/astohan-scenery/palace-furniture'
 import { column, displays } from './palace-regalia'
-
-function chair(f: Frame, color: string, shade: THREE.Material) {
-  const { box, ball, solid } = f
-  solid(0, -.01, .367, .373, .823)
-  f.art(0, .004, 0, .741, .695, shade, -half)
-  for (const s of sides) {
-    box(s * .154, .143, .143, .042, .286, .043, walnut)
-    box(s * .154, .393, -.154, .045, .786, .046, walnut)
-    for (const t of sides) {
-      box(s * .154, .071, t * .143, .049, .021, .055, gilt)
-      f.art(s * .154, .005, t * .143, .175, .157, shade, -half)
-    }
-    box(s * .154, .14, 0, .032, .03, .301, oak)
-    box(s * .154, .777, -.154, .053, .025, .053, gilt)
-    ball(s * .154, .807, -.154, .052, .063, .052, bronze)
-    box(s * .154, .43, -.022, .042, .036, .291, oak)
-    box(s * .154, .359, .093, .032, .135, .034, walnut)
-  }
-  box(0, .273, 0, .365, .059, .351, oak)
-  box(0, .302, 0, .352, .014, .34, gilt)
-  box(0, .314, 0, .346, .053, .333, color)
-  ball(0, .331, 0, .352, .047, .336, color)
-  box(0, .579, -.156, .287, .32, .045, walnut)
-  box(0, .735, -.155, .326, .035, .063, bronze)
-  box(0, .578, -.156, .247, .262, .057, gilt)
-  box(0, .578, -.156, .233, .244, .065, color)
-  for (const angle of [0, Math.PI / 4]) box(0, .59, -.156, .058, .058, .084, gilt, angle)
-  for (const s of sides) for (const t of sides) box(s * .099, .578 + t * .104, -.156, .019, .019, .073, bronze, Math.PI / 4)
-}
 
 function ship({ box, ball }: Frame) {
   const rope = (x: number, y: number, x2: number, y2: number, z: number, width: number, tint: string) =>

@@ -1,0 +1,566 @@
+{
+  "version": "phb-2024-v1",
+  "subclassLevel": 3,
+  "options": [
+    {
+      "classKey": "barbarian",
+      "id": "2024-barbarian-berserker",
+      "name": "Путь берсерка (2024)",
+      "description": "Вкладывает ярость в сокрушительные атаки и отвечает на раны ударом.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "barbarian",
+      "id": "2024-barbarian-wild-heart",
+      "name": "Путь дикого сердца (2024)",
+      "description": "В бою перенимает повадки и силу разных животных.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "barbarian",
+      "id": "2024-barbarian-world-tree",
+      "name": "Путь Мирового древа (2024)",
+      "description": "Сила ветвей оберегает союзников и перемещает существ по полю боя.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "barbarian",
+      "id": "2024-barbarian-zealot",
+      "name": "Путь фанатика (2024)",
+      "description": "Черпает в вере силы для боя и восстановления.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "bard",
+      "id": "2024-bard-dance",
+      "name": "Коллегия танца (2024)",
+      "description": "Сражается без оружия и движениями танца направляет союзников.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "bard",
+      "id": "2024-bard-glamour",
+      "name": "Коллегия очарования (2024)",
+      "description": "Покоряет публику чарами и выводит спутников из опасности.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "bard",
+      "id": "2024-bard-lore",
+      "name": "Коллегия знаний (2024)",
+      "description": "Срывает чужие замыслы острым словом и перенимает магию других классов.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "bard",
+      "id": "2024-bard-valor",
+      "name": "Коллегия доблести (2024)",
+      "description": "Воодушевляет воинов и сочетает удары с колдовством.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "cleric",
+      "id": "2024-cleric-life",
+      "name": "Домен жизни (2024)",
+      "description": "Усиливает целительную магию и спасает тяжелораненых.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "cleric",
+      "id": "2024-cleric-light",
+      "name": "Домен света (2024)",
+      "description": "Ослепляет нападающих и обращает свет против врагов.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "cleric",
+      "id": "2024-cleric-trickery",
+      "name": "Домен обмана (2024)",
+      "description": "Скрывает присутствие союзников и обманывает врагов иллюзорным двойником.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "cleric",
+      "id": "2024-cleric-war",
+      "name": "Домен войны (2024)",
+      "description": "Поддерживает соратников в атаке и сам сражается в первых рядах.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "druid",
+      "id": "2024-druid-land",
+      "name": "Круг земли (2024)",
+      "description": "Меняет набор заклинаний в зависимости от выбранной местности.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "druid",
+      "id": "2024-druid-moon",
+      "name": "Круг луны (2024)",
+      "description": "Принимает боевые облики зверей и призывает лунное сияние.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "druid",
+      "id": "2024-druid-sea",
+      "name": "Круг моря (2024)",
+      "description": "Окружает себя бурей и отбрасывает врагов силой волн.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "druid",
+      "id": "2024-druid-stars",
+      "name": "Круг звёзд (2024)",
+      "description": "Принимает облик созвездия для атаки, лечения или сосредоточения.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "fighter",
+      "id": "2024-fighter-battle-master",
+      "name": "Мастер боевых искусств (2024)",
+      "description": "Использует манёвры для нападения, защиты и помощи соратникам.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "fighter",
+      "id": "2024-fighter-champion",
+      "name": "Чемпион (2024)",
+      "description": "Чаще наносит критические удары и полагается на физическое превосходство.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "fighter",
+      "id": "2024-fighter-eldritch-knight",
+      "name": "Мистический рыцарь (2024)",
+      "description": "Чередует атаки оружием и заклинания волшебника.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "fighter",
+      "id": "2024-fighter-psi-warrior",
+      "name": "Пси-воин (2024)",
+      "description": "Силой мысли отражает удары и перемещает существ.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "monk",
+      "id": "2024-monk-mercy",
+      "name": "Воин милосердия (2024)",
+      "description": "Одним касанием лечит союзника, другим направляет разрушительную энергию во врага.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "monk",
+      "id": "2024-monk-shadow",
+      "name": "Воин тени (2024)",
+      "description": "Создаёт магическую тьму и перемещается между тенями.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "monk",
+      "id": "2024-monk-elements",
+      "name": "Воин стихий (2024)",
+      "description": "Наделяет удары стихийной силой и поражает цели на расстоянии.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "monk",
+      "id": "2024-monk-open-hand",
+      "name": "Воин открытой ладони (2024)",
+      "description": "После серии ударов сбивает врага с ног, отталкивает или лишает ответной реакции.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "paladin",
+      "id": "2024-paladin-devotion",
+      "name": "Клятва преданности (2024)",
+      "description": "Освящает оружие и защищает союзников от очарования.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "paladin",
+      "id": "2024-paladin-glory",
+      "name": "Клятва славы (2024)",
+      "description": "Вдохновляет спутников на атлетические подвиги и стремительное наступление.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "paladin",
+      "id": "2024-paladin-ancients",
+      "name": "Клятва древних (2024)",
+      "description": "Сковывает врагов лозами и оберегает отряд силой природы.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "paladin",
+      "id": "2024-paladin-vengeance",
+      "name": "Клятва мести (2024)",
+      "description": "Сосредоточивает удары на заклятом враге и преследует его.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "ranger",
+      "id": "2024-ranger-beast-master",
+      "name": "Повелитель зверей (2024)",
+      "description": "Призывает зверя-спутника и координирует с ним атаки.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "ranger",
+      "id": "2024-ranger-fey-wanderer",
+      "name": "Странник фей (2024)",
+      "description": "Ранит разум и оборачивает чары против нападающего.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "ranger",
+      "id": "2024-ranger-gloom-stalker",
+      "name": "Сумрачный охотник (2024)",
+      "description": "Скрывается в темноте, опережает врагов и вселяет ужас.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "ranger",
+      "id": "2024-ranger-hunter",
+      "name": "Охотник (2024)",
+      "description": "Узнаёт слабости добычи и приспосабливает приёмы к противнику.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "rogue",
+      "id": "2024-rogue-arcane-trickster",
+      "name": "Мистический ловкач (2024)",
+      "description": "Пользуется иллюзиями и незримой волшебной рукой.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "rogue",
+      "id": "2024-rogue-assassin",
+      "name": "Убийца (2024)",
+      "description": "Полагается на маскировку и внезапное нападение в начале боя.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "rogue",
+      "id": "2024-rogue-soulknife",
+      "name": "Клинок души (2024)",
+      "description": "Создаёт клинки из мысли и без слов общается с отрядом.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "rogue",
+      "id": "2024-rogue-thief",
+      "name": "Вор (2024)",
+      "description": "Проворно лазает и быстро использует предметы в бою.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "sorcerer",
+      "id": "2024-sorcerer-aberrant",
+      "name": "Аберрантное чародейство (2024)",
+      "description": "Общается мысленно и насылает псионические чары.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "sorcerer",
+      "id": "2024-sorcerer-clockwork",
+      "name": "Механическое чародейство (2024)",
+      "description": "Магией порядка уравнивает шансы и оберегает соратников.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "sorcerer",
+      "id": "2024-sorcerer-draconic",
+      "name": "Драконье чародейство (2024)",
+      "description": "Наследует драконью стойкость и сродство со стихией.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "sorcerer",
+      "id": "2024-sorcerer-wild-magic",
+      "name": "Дикая магия (2024)",
+      "description": "Вмешивается в игру случая и вызывает неожиданные магические эффекты.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "warlock",
+      "id": "2024-warlock-archfey",
+      "name": "Покровитель-архифея (2024)",
+      "description": "Ускользает от врагов туманным шагом и оставляет за собой чары.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "warlock",
+      "id": "2024-warlock-celestial",
+      "name": "Небесный покровитель (2024)",
+      "description": "Исцеляет союзников и поражает врагов сиянием.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "warlock",
+      "id": "2024-warlock-fiend",
+      "name": "Покровитель-исчадие (2024)",
+      "description": "Укрепляется при гибели врагов и взывает к тёмной удаче.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "warlock",
+      "id": "2024-warlock-great-old-one",
+      "name": "Великий Древний (2024)",
+      "description": "Устанавливает мысленную связь и воздействует на разум.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "wizard",
+      "id": "2024-wizard-abjurer",
+      "name": "Оградитель (2024)",
+      "description": "Создаёт магический заслон и разрушает чужую магию.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "wizard",
+      "id": "2024-wizard-diviner",
+      "name": "Прорицатель (2024)",
+      "description": "Заглядывает в будущее и подменяет исходы бросков.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "wizard",
+      "id": "2024-wizard-evoker",
+      "name": "Воплотитель (2024)",
+      "description": "Сосредоточивает разрушительную магию вокруг союзников, защищая их от неё.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "wizard",
+      "id": "2024-wizard-illusionist",
+      "name": "Иллюзионист (2024)",
+      "description": "Создаёт убедительные зрительные и звуковые образы.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/phb-2024",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "bard",
+      "id": "2024-bard-moon",
+      "name": "Коллегия луны (2024)",
+      "description": "Призывает лунный свет и магию фей, чтобы поддержать спутников.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/frhof",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "cleric",
+      "id": "2024-cleric-knowledge",
+      "name": "Домен знаний (2024)",
+      "description": "Черпает сведения из божественной мудрости и читает чужие мысли.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/frhof",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "fighter",
+      "id": "2024-fighter-banneret",
+      "name": "Знаменосец (2024)",
+      "description": "Ведёт отряд за собой и помогает союзникам действовать сообща.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/frhof",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "paladin",
+      "id": "2024-paladin-genies",
+      "name": "Клятва благородных гениев (2024)",
+      "description": "Подчиняет стихии и воплощает силу разных видов гениев.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/frhof",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "ranger",
+      "id": "2024-ranger-winter-walker",
+      "name": "Зимний странник (2024)",
+      "description": "Черпает силы в холоде и преследует добычу сквозь зимнюю тьму.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/frhof",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "rogue",
+      "id": "2024-rogue-scion-of-the-three",
+      "name": "Наследник Троих (2024)",
+      "description": "Направляет силу Мёртвой Троицы в скрытые удары и внушает ужас.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/frhof",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "sorcerer",
+      "id": "2024-sorcerer-spellfire",
+      "name": "Чародейство волшебного огня (2024)",
+      "description": "Высвобождает энергию Плетения для исцеления или разрушения.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/frhof",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "wizard",
+      "id": "2024-wizard-bladesinger",
+      "name": "Певец клинка (2024)",
+      "description": "Сплетает танец с клинком и защитную магию.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/frhof",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "bard",
+      "id": "2024-bard-spirits",
+      "name": "Коллегия духов (2024)",
+      "description": "Приглашает духов умерших и направляет их силу через рассказы.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/rthw",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "cleric",
+      "id": "2024-cleric-grave",
+      "name": "Домен упокоения (2024)",
+      "description": "Охраняет границу между жизнью и смертью и помогает умирающим.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/rthw",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "ranger",
+      "id": "2024-ranger-hollow-warden",
+      "name": "Страж пустоши (2024)",
+      "description": "Принимает устрашающий облик, чтобы обратить страх против чудовищ.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/rthw",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "rogue",
+      "id": "2024-rogue-phantom",
+      "name": "Фантом (2024)",
+      "description": "Обращается за помощью к мёртвым и собирает отголоски душ.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/rthw",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "sorcerer",
+      "id": "2024-sorcerer-shadow",
+      "name": "Теневое чародейство (2024)",
+      "description": "Призывает тьму и посылает за врагом теневую гончую.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/rthw",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "warlock",
+      "id": "2024-warlock-undead",
+      "name": "Покровитель-нежить (2024)",
+      "description": "Принимает пугающий облик и черпает стойкость в силе нежити.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/rthw",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "cleric",
+      "id": "2024-cleric-arcana",
+      "name": "Домен магии (2024)",
+      "description": "Сочетает жреческие молитвы с тайной магией волшебников.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/au",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "fighter",
+      "id": "2024-fighter-arcane-archer",
+      "name": "Мистический лучник (2024)",
+      "description": "Зачаровывает выстрелы, выбирая магический эффект для каждой цели.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/au",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "monk",
+      "id": "2024-monk-mystic-arts",
+      "name": "Воин мистических искусств (2024)",
+      "description": "Соединяет рукопашные приёмы с тайной магией.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/au",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "warlock",
+      "id": "2024-warlock-vestige",
+      "name": "Покровитель-отголосок (2024)",
+      "description": "Взывает к уцелевшему отголоску древней силы.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/au",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "wizard",
+      "id": "2024-wizard-conjurer",
+      "name": "Вызыватель (2024)",
+      "description": "Призывает существ и переносит объекты в пространстве.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/au",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "wizard",
+      "id": "2024-wizard-enchanter",
+      "name": "Чарователь (2024)",
+      "description": "Зачаровывает противников и влияет на их решения.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/au",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "wizard",
+      "id": "2024-wizard-necromancer",
+      "name": "Некромант (2024)",
+      "description": "Направляет энергию смерти и поднимает нежить.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/au",
+      "mechanicsSupport": "ruling-only"
+    },
+    {
+      "classKey": "wizard",
+      "id": "2024-wizard-transmuter",
+      "name": "Преобразователь (2024)",
+      "description": "Меняет свойства материи и облик существ.",
+      "sourceUrl": "https://www.dndbeyond.com/sources/dnd/au",
+      "mechanicsSupport": "ruling-only"
+    }
+  ]
+}

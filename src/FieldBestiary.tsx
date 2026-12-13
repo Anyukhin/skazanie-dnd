@@ -7,6 +7,8 @@ import './field-bestiary.css'
 type Props = {
   reader: Reader
   library?: boolean
+  hint?: string
+  trigger?: React.RefObject<HTMLButtonElement | null>
   approach?: { costFeet: number; walk: () => Promise<{ ok: boolean }> }
 }
 
@@ -19,7 +21,7 @@ export function BestiaryButton(props: Props) {
 function ReaderButton(props: Props) {
   const [open, setOpen] = useState(false)
   return <>
-    <button className="bestiary-open game-action is-primary is-compact" type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+    <button ref={props.trigger} title={props.hint} className="bestiary-open game-action is-primary is-compact" type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}>
       {props.library ? <><Library size={17} />Библиотека</> : <><BookOpen size={17} />Открыть бестиарий</>}
     </button>
     {open && createPortal(<FieldBestiary {...props} close={() => setOpen(false)} />, document.body)}

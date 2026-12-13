@@ -96,7 +96,7 @@
 .inv-bag-tools .inventory-sort select { height: 34px; padding: 0 8px; border: 1px solid rgba(212,183,147,.16); border-radius: 5px; background: #171411; color: #c5b49e; color-scheme: dark; font: var(--fs-xs) var(--f-ui); }
 .inv-bag-tools .inventory-clear { height: 34px; display: inline-flex; align-items: center; gap: 6px; padding: 0 11px; border: 1px solid rgba(212,183,147,.15); border-radius: 5px; background: transparent; color: #8c7e6e; font-size: var(--fs-xs); cursor: pointer; }
 .inv-bag-tools .inventory-clear:hover { border-color: rgba(199,145,80,.4); color: #d1a266; }
-.inv-bag .inventory-result-count { flex: none; width: auto; margin: 0; padding: 8px 18px 0; color: #746b62; font-size: var(--fs-xs); }
+.inv-bag .inventory-result-count { flex: none; width: auto; margin: 0; padding: 8px 18px 0; color: #c2b59d; font-size: var(--fs-sm); }
 .inv-grid { flex: 1 1 auto; min-height: 120px; display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); align-content: start; gap: 14px 12px; overflow: auto; padding: 10px 18px 16px; scrollbar-width: thin; }
 .inv-tile { width: 100%; display: grid; gap: 6px; padding: 0; border: 0; background: transparent; color: inherit; text-align: center; cursor: pointer; }
 .inv-tile-art { position: relative; display: block; aspect-ratio: 1; overflow: hidden; border: 1px solid var(--edge, rgba(236,227,213,.18)); border-radius: 8px; background: #0f0d0b; }
@@ -221,3 +221,10 @@
   .inv-head { flex-direction: column; align-items: flex-start; }
   .inv-heroes { justify-content: flex-start; }
 }
+
+.inv-grip, .inv-contents { margin: 12px 0; color: #e8dcc4; font: 400 15px/1.45 var(--f-ui); }
+.inv-contents h4 { margin: 0; font: 600 18px var(--f-serif); }
+.inv-contents ul { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(180px,100%),1fr)); gap: 5px 16px; padding: 0; list-style: none; }
+.inv-contents li { display: flex; justify-content: space-between; gap: 6px; border-bottom: 1px solid #e8c89e26; }
+.inv-contents b { color: #d9ad5c; }
+.inv-contents p { color: #c2b59d; }

@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Square, Volume2 } from 'lucide-react'
 import {
-  chosenVoice, playVoice, refreshVoiceLibrary, savedVoice, selectVoice,
-  type LocalVoice, type Playback, type VoiceRole,
+  chosenVoice, refreshVoiceLibrary, savedVoice, selectVoice, type LocalVoice, type VoiceRole,
 } from './local-voices'
+import { useVoicePlayback } from './useVoicePlayback'
 import './voice-settings.css'
 
 const roles = [
@@ -13,39 +13,36 @@ const roles = [
 
 export function VoiceSettings({ voices }: { voices: LocalVoice[] }) {
   const [query, setQuery] = useState('')
-  const [playing, setPlaying] = useState<VoiceRole | null>(null)
-  const [error, setError] = useState(false)
-  const [preparing, setPreparing] = useState(false)
-  const preview = useRef<Playback | null>(null)
-  useEffect(() => {
-    refreshVoiceLibrary()
-    return () => preview.current?.cancel()
-  }, [])
+  const { playing, status, toggle, stop } = useVoicePlayback()
+  useEffect(() => { refreshVoiceLibrary() }, [])
   const terms = query.toLowerCase().trim().split(/\s+/)
   const matches = voices.filter(v => {
     const words = [v.name, v.device ? 'устройство' : 'BotChat',
       v.gender?.toLowerCase() === 'male' ? 'мужской' : v.gender?.toLowerCase() === 'female' ? 'женский' : ''].join(' ').toLowerCase()
     return terms.every(term => words.includes(term))
   })
-  function listen(role: VoiceRole, example: string, voice: LocalVoice) {
-    preview.current?.cancel()
-    if (playing === role) return
-    setError(false)
-    setPlaying(role)
-    setPreparing(!voice.device)
-    preview.current = playVoice(voice, [example], role, {
-      start() { setPreparing(false) },
-      finish(failed) {
-        setPreparing(false)
-        setPlaying(null)
-        setError(failed)
-      },
-    })
+  function choose(role: VoiceRole, id: string) {
+    stop()
+    selectVoice(role, id)
   }
   return <section className="voice-settings" aria-label="Голоса">
-    <p>Рассказчик читает хронику и пролог. В прологе и на аудиенции голос включается только кнопкой «Озвучить».</p>
+    <p>Король Арес читает свои реплики. Рассказчик читает хронику, пролог и реплики остальных собеседников.</p>
     <input type="search" aria-label="Поиск голоса" placeholder="Поиск по имени, источнику или полу"
       value={query} onChange={event => setQuery(event.currentTarget.value)} />
+    {query.trim() && <>
+      <small role="status">{matches.length ? 'Найдено голосов — ' + matches.length + '. Выберите, кому назначить голос.' : 'Совпадений нет. Измените запрос.'}</small>
+      {!!matches.length && <ul className="voice-results" aria-label="Найденные голоса">
+        {matches.map(voice => <li key={voice.id}>
+          <span>{voice.name}</span>
+          {roles.map(({ id, label }) => {
+            const selected = chosenVoice(voices, id)?.id === voice.id
+            return <button type="button" className="game-action is-compact" key={id}
+              aria-pressed={selected} aria-label={label + ' — ' + voice.name} data-sound="none"
+              onClick={() => choose(id, voice.id)}>{selected && '✓ '}{label}</button>
+          })}
+        </li>)}
+      </ul>}
+    </>}
     {roles.map(({ id, label, example }) => {
       const current = chosenVoice(voices, id)
       const selected = savedVoice(id)
@@ -53,11 +50,7 @@ export function VoiceSettings({ voices }: { voices: LocalVoice[] }) {
       return <div key={id} className="voice-choice">
         <label>{label}
           <select aria-label={'Голос — ' + label} value={current?.id ?? ''} disabled={!voices.length}
-            onChange={event => {
-              preview.current?.cancel()
-              setError(false)
-              selectVoice(id, event.currentTarget.value)
-            }}>
+            onChange={event => choose(id, event.currentTarget.value)}>
             {!current && <option value="" disabled>{selected ? 'Выбранный голос недоступен' : 'Выберите голос'}</option>}
             {pinned && <option value={current.id}>{current.name}</option>}
             {['Устройство', 'BotChat'].map((source, i) => {
@@ -71,15 +64,14 @@ export function VoiceSettings({ voices }: { voices: LocalVoice[] }) {
         <button type="button" className="game-action is-compact" data-sound="none"
           aria-label={(playing === id ? 'Стоп' : 'Прослушать') + ' — ' + label}
           disabled={!current && playing !== id}
-          onClick={() => current ? listen(id, example, current) : preview.current?.cancel()}>
+          onClick={() => toggle(id, example, id, current)}>
           {playing === id ? <><Square size={14} />Стоп</> : <><Volume2 size={16} />Прослушать</>}
         </button>
+        {status?.id === id && <small role="status">{status.message}
+          {status.since !== undefined && !current?.device && ' · Первый запуск может занять несколько минут.'}</small>}
       </div>
     })}
-    <small role="status">{preparing ? 'Готовим голос. Первый запуск модели может занять до двух с половиной минут.'
-      : error ? 'Не удалось воспроизвести голос. Выберите другой или повторите попытку.'
-      : !voices.length ? 'Нет доступных русских голосов.'
-      : query.trim() ? matches.length ? 'Найдено голосов — ' + matches.length : 'Совпадений нет. Измените запрос.'
+    <small role="status">{!voices.length ? 'Нет доступных русских голосов.'
       : voices.some(v => !v.device) ? 'BotChat озвучивает текст на игровом сервере. Голоса устройства работают в браузере.'
       : 'Библиотека BotChat недоступна. Можно выбрать голос устройства.'}</small>
   </section>

@@ -4,7 +4,8 @@ import type { Ancestry } from '../hero-sculpture'
 
 /** Мастер передаёт ключ варианта, а публичный игрок — локализованное название. */
 export function ancestryOf(species: string): Ancestry {
-  const name = species.toLowerCase()
+  const id = speciesVisualId(species)
+  const name = (variants[id as keyof typeof variants]?.[0] ?? id).toLowerCase()
   if (/half-elf|полуэльф/u.test(name)) return 'half-elf'
   if (/half-orc|полуорк|^orc$|^орк$|hobgoblin|хобгоблин|bugbear|багбир/u.test(name)) return 'half-orc'
   if (/elf|эльф|дроу|eladrin|эладрин|shadar-kai|шадар-кай/u.test(name)) return 'elf'
@@ -211,15 +212,37 @@ const variants: Record<Exclude<Species, Base>, [Base, string, Look['skinTone']?]
   'duskling': ['human', 'Сумеречник', 'slate'],
 }
 
+// Публичная проекция может содержать одно название без ключа вида.
+const localized = new Map(Object.entries(variants).map(([id, [, label]]) => [label.toLowerCase(), id]))
+export function speciesVisualId(species: string): string {
+  const name = species.trim().toLowerCase()
+  return (localized.get(name) ?? name).replace(/-2024$/, '').replace(/^goblin-volo$/, 'goblin')
+}
+
+// Порядок троек в атласе hero-presets.webp, слева направо по три вида в строке.
+export const beastHeads: readonly string[] = [
+  'minotaur', 'aarakocra', 'kenku', 'owlin', 'leonin', 'tabaxi', 'lupin', 'harengon', 'bugbear', 'hadozee',
+  'kobold', 'lizardfolk', 'tortle', 'locathah', 'grung', 'giff', 'loxodon', 'autognome', 'warforged', 'thri-kreen', 'plasmoid',
+]
+export function hasSpeciesHead(species: string) {
+  return beastHeads.includes(speciesVisualId(species))
+}
+
+export function speciesLayer(species: string) {
+  const id = speciesVisualId(species)
+  if (Object.hasOwn(variants, id) && !['feral-tiefling', 'khoravar'].includes(id)) return id
+}
+
 export function appearanceChoices(speciesId: string) {
   if (!Object.hasOwn(catalog.heights, speciesId)) return
   const species = speciesId as Species
   const [base, title, tint] = variants[species as keyof typeof variants] ?? [species as Base]
   const range = catalog.heights[species]
   const heights = [range.default, Math.round((range.min + range.default) / 2), Math.round((range.max + range.default) / 2)]
+  const animal = hasSpeciesHead(speciesId)
   const presets = portraits[base].map(([name, face, hair, beard, skinTone, hairColor, eyeColor, build], i) => ({
     name: title ? `${title} · ${name}` : name,
-    look: { version: 1 as const, heightCm: heights[i], face, hair, beard, skinTone: tint ?? skinTone, hairColor, eyeColor, build },
+    look: { version: 1 as const, heightCm: heights[i], face, hair: animal ? 'bald' as const : hair, beard: animal ? 'none' as const : beard, skinTone: tint ?? skinTone, hairColor, eyeColor, build },
   }))
   return { range, presets }
 }

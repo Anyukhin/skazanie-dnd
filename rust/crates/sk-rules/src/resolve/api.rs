@@ -358,7 +358,8 @@ pub fn resolve_commands_normalized(commands: &[Value], initial_state: &Normalize
 /// (`state = applyGameEvent(state, event)`), разбор шага получает его
 /// нормализацию, посчитанную один раз.
 fn resolve_plan_inner(commands: &[Value], initial_state: NormalizedState, dice: &mut dyn RulesDice, context: &Context, stop_attack_after_movement: bool, uuid: Uuid<'_>) -> Result<ResolvedPlan, Interrupt> {
-    let walking = initial_state["resident_policy_id"] == sk_npc_world::residents::POLICY
+    let walking = (initial_state["resident_policy_id"] == sk_npc_world::residents::POLICY
+        || sk_npc_world::npc_positioning::council_gallery(&initial_state))
         && matches!(commands, [command] if matches!(command["command_type"].as_str(), Some("MoveActor" | "AdvanceTime")))
         && initial_state["mechanics"]["combat"]["active"] != true;
     let before = walking.then(|| crate::world_clock::world_time_seconds(&initial_state));

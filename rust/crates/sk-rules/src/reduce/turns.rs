@@ -251,6 +251,12 @@ pub fn turn_ended(state: &mut Value, event: &Event) {
     append_battle_log(state, event, entry);
 }
 
+/// Плен хранится только по новому событию, без изменения старых CombatEnded.
+pub fn crown_custody_changed(state: &mut Value, event: &Event) -> super::Reduced {
+    mechanics_mut(state).insert("crown_trial".into(), event.payload.clone());
+    Ok(())
+}
+
 pub fn combat_ended(state: &mut Value, event: &Event) {
     // У прежних событий «Божественного чувства» срок until-next-turn.
     // Снимаем только новую разновидность, чтобы она не перешла в новый бой.

@@ -16,6 +16,30 @@ export function courtGesture(role: CourtRole, seconds: number) {
   return { x: mix(1), y: mix(2), z: mix(3), yaw: mix(4), gaze: mix(5), nod: mix(6) }
 }
 
+/** Паузы отмечены в каждой реплике у знаков препинания. Пока голос
+ * выключен, ту же разметку читает таймер субтитров. */
+export function phraseMotion(text: string, duration: number) {
+  const segments = [...text.matchAll(/[^.!?…]+[.!?…]*/gu)].map(match => match[0].trim()).filter(Boolean)
+  const total = segments.reduce((n, line) => n + line.length, 0)
+  let start = 0
+  const phrases = segments.map(line => {
+    const end = start + duration * line.length / total
+    const part = { start, end, question: line.endsWith('?') }
+    start = end
+    return part
+  })
+  return (time: number) => {
+    const part = phrases.find(p => time >= p.start && time < p.end)
+    if (!part) return { jaw: 0, nod: 0 }
+    const local = time - part.start, remaining = part.end - time
+    const ease = THREE.MathUtils.smoothstep
+    const voice = ease(local, .04, .16) * ease(remaining, .13, .32)
+    const emphasis = ease(remaining, .08, .27) * (1 - ease(remaining, .3, .64))
+    return { jaw: voice * (.82 + .1 * Math.sin(local * 8.3) + .08 * emphasis),
+      nod: emphasis * (part.question ? -.055 : .068) }
+  }
+}
+
 /** Арес на базовом GLB Quaternius. Индексы привязаны к исходной сетке.
  * Процедурный двойник и сменившаяся геометрия остаются без мимики. */
 export function kingSpeech(model: ActorModel) {
@@ -30,10 +54,10 @@ export function kingSpeech(model: ActorModel) {
     return [{ position, points }]
   })
   if (parts.length !== 2) return
-  return (seconds: number) => {
-    const frame = seconds < 0 ? 0 : (seconds * 24) % (motions.speech.length - 1)
+  return (seconds: number, strength = 1) => {
+    const frame = seconds < 0 ? 0 : (seconds * 24 + .8 * Math.sin(seconds * 3.2)) % (motions.speech.length - 1)
     const i = Math.floor(frame)
-    const value = THREE.MathUtils.lerp(motions.speech[i], motions.speech[i + 1], frame - i)
+    const value = strength * THREE.MathUtils.lerp(motions.speech[i], motions.speech[i + 1], frame - i)
     for (const { position, points } of parts) {
       for (const p of points) {
         position.setY(p.index, p.y + p.dy * value)

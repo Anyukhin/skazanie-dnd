@@ -81,6 +81,9 @@ pub fn check_rebuild_location_map(v: &mut Validation<'_>) -> Step {
 
 /// Общая проверка до предложения маршрута и при исполнении перехода.
 pub fn assert_scene_change_available(state: &Value) -> Result<(), sk_core::RuleError> {
+    if crate::resolve::crown_trial::held(state) {
+        return Err(rule("Под стражей нельзя отправиться в путь", "CROWN_CUSTODY"));
+    }
     if sk_core::game::combat_active(state) {
         return Err(rule("Нельзя сменить сцену до завершения активного боя", "SCENE_ADVANCE_DURING_COMBAT"));
     }

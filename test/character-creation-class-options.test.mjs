@@ -141,3 +141,15 @@ test('полный список инструментов PHB 2014 пригоде
   assert.equal(PHB_2014_TOOL_CATALOG.filter((entry) => entry.kind === 'other_tool').length, 8)
   assert.ok(PHB_2014_TOOL_CATALOG.every((entry) => entry.id && entry.label))
 })
+
+test('мастер принимает дополнительные специализации 2014 без выдачи чужих заклинаний и умений', () => {
+  for (const [key, name] of [['cleric', 'Домен кузни'], ['sorcerer', 'Лунное чародейство'], ['warlock', 'Нежить']]) {
+    const result = classBenefitsFor(key, { skills: skillsFor(key), subclass: name })
+    assert.equal(result.ok, true)
+    assert.equal(result.subclass.label, name)
+    assert.deepEqual(result.subclass.features, [])
+    assert.equal(result.subclass.domain_spells, null)
+    assert.equal(result.subclass.expanded_spell_list, null)
+  }
+  assert.equal(classBenefitsFor('cleric', { skills: skillsFor('cleric'), subclass: 'Нежить' }).ok, false)
+})

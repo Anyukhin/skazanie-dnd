@@ -10,7 +10,7 @@ export function heroExperience(player: Pick<Player, 'characterSheet' | 'level' |
   const level = sheet?.level ?? player.level
   const xp = Number.isSafeInteger(current) && current >= 0 ? `Опыт ${number.format(current)}` : ''
   const milestones = progression && progression.milestones_per_level > 0
-    ? `Вехи отряда ${progression.milestones_since_level} из ${progression.milestones_per_level}`
+    ? `Вехи отряда ${progression.milestones_since_level} из ${progression.milestones_per_level}. Вехи отмечают важные события приключения. Когда отряд соберёт все вехи, герои смогут повысить уровень независимо от опыта.`
     : ''
   let next = ''
   if (threshold === null) next = 'Высший уровень'

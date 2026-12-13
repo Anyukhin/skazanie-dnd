@@ -126,7 +126,8 @@ pub static ALLOWED_COMMAND_TYPES: LazyLock<IndexSet<&'static str>> = LazyLock::n
 
 /// Команды, которых не было в JS: они появились уже на Rust и в эталоне
 /// `ALLOWED_COMMAND_TYPES` JS (`fixtures/core.json`) не значатся.
-pub const RUST_ONLY_COMMAND_TYPES: [&str; 10] = [
+pub const RUST_ONLY_COMMAND_TYPES: [&str; 12] = [
+    crate::resolve::crown_trial::PROPOSE, crate::resolve::crown_trial::DECIDE,
     crate::scene::astohan::DECISION,
     sk_society::npc_assault::ASSAULT_COMMAND_TYPE,
     sk_society::free_action_outcome::OUTCOME_COMMAND_TYPE,
@@ -152,7 +153,7 @@ pub fn is_allowed_command_type(command_type: &str) -> bool {
 /// Команды, которым нужен действующий персонаж (`needsActor`).
 pub const NEEDS_ACTOR_COMMAND_TYPES: &[&str] = &[
     "UseMonsterAction", "DeclareAction", "MakeAbilityCheck", "MakeSavingThrow", "MakeAttack", "MakeAreaAttack", "ChangeWeapon", "ApplyDamage", "ApplyHealing", "ReduceHitPointMaximum",
-    "ResolveHeroDeath",
+    "ResolveHeroDeath", crate::resolve::crown_trial::PROPOSE,
     "GrantTemporaryHitPoints", "SpendResource", "RestoreResource", "AddCondition", "RemoveCondition", "CastSpell",
     "UseCombatAction", "MoveActor", "BarricadeDoor", "ClearDoorBarricade", "OperateSceneObject", "UseLevelTransition", "EndCombat", "EndTurn", "StartRest", "SpendHitPointDie",
     "CompleteRest", "StartConcentration", "EndConcentration", "GrantItem",

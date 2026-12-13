@@ -517,3 +517,13 @@ fn multiattack_counts_sorted_and_capped() {
     let ids = mon::monster_multiattack_action_ids(Some(&actor), None, None).expect("последовательность");
     assert_eq!(ids, vec!["bite", "claw", "claw", "tail", "tail", "tail", "tail", "tail"]);
 }
+
+#[test]
+fn only_hunter_gets_colossus_slayer() {
+    let target = json!({"id":"target","hp":3,"maxHp":10});
+    for (subclass, expected) in [("Охотник", true), ("Сумрачный охотник", false)] {
+        let ranger = json!({"id":"ranger","characterClass":"ranger","level":3,"subclass":subclass});
+        let state = json!({"players":[ranger],"enemies":[target]});
+        assert_eq!(cf::colossus_slayer_ready(&state, Some(&ranger), Some(&target)), expected);
+    }
+}

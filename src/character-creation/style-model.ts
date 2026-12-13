@@ -46,7 +46,7 @@ export function styleBounds(figure: Group, feature: 'hair' | 'beard') {
   const point = new Vector3()
   figure.updateMatrixWorld(true)
   figure.traverseVisible(mesh => {
-    if (!(mesh instanceof Mesh) || !/^(Head_Face|Hair_SimpleParted|Hair_Beard|hero-hair|hero-beard|hero-features)$/u.test(mesh.name)) return
+    if (!(mesh instanceof Mesh) || !/^(species-Head|Head_Face|Hair_SimpleParted|Hair_Beard|hero-hair|hero-beard|hero-features)$/u.test(mesh.name)) return
     // В ряду причёсок не отдаляем лицо из-за длинной бороды на груди.
     if (feature === 'hair' && mesh.name === 'hero-beard') return
     const count = mesh.geometry.getAttribute('position').count

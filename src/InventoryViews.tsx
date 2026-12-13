@@ -1,13 +1,16 @@
+import { AbilityIncreases, ChoiceSymbol, SubclassBook } from './DevelopmentChoices'
+import { LevelTable } from './LevelTable'
+import { focusChoice } from './character-creation/focus-choice'
 import { Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState, type ComponentType, type DragEvent, type ReactNode } from 'react'
 import {
-  Backpack, Badge, Check, Circle, Coins, Download, Gem, ImagePlus, LockKeyhole, PackageOpen,
+  Backpack, Badge, Check, Circle, Coins, Download, Gem, ImagePlus, PackageOpen,
   Plus, Save, Search, Shield, ShieldHalf, Shirt, Sparkles, Sword, Upload, Wind, X,
 } from 'lucide-react'
 import { classMilestones } from './character-creation/milestones'
 import { SKILL_LABELS, ABILITY_SHORT_LABELS, HeroFaceInitials, damageTypeLabel, hasHeroPortrait, heroFaceMode, heroFaceStyle } from './app-shared'
-import { DND_CLASS_OPTIONS, classFeatureCatalogFor, playerClassKey, subclassOptionsFor } from './combat-actions'
+import { DND_CLASS_OPTIONS, playerClassKey, subclassOptionsFor } from './combat-actions'
 import { fallbackCombatSpells, spellNameById, spellSelectionRules } from './combat-spells'
-import { classSkillRulesFor, featureChoiceGroupsFor, normalizedSelectedFeatures } from './character-progression'
+import { abilityIncreaseCommand, classSkillRulesFor, featureChoiceGroupsFor, normalizedSelectedFeatures } from './character-progression'
 import { itemImageFor, starterItemPresentationFor } from './item-images'
 import { itemCardText } from './item-card-text'
 import type { FeatureChoiceGroup } from './character-progression'
@@ -20,7 +23,7 @@ import { CustomImagePicker } from './CustomImagePicker'
 import type { PhbCharacterOptionsCatalog, PhbCharacterOptionsValue } from './phb-character-types'
 import { resolveCharacterCreationFeat } from '../server/character-creation-feats.mjs'
 import { itemsWithoutModel } from './equipment-missing-models'
-import { equipmentChoice, equipSlotOf, matchesEquipmentSlot, selectedInventoryItem } from './inventory-selection'
+import { equipmentChoice, equipSlotOf, matchesEquipmentSlot, russianDice, selectedInventoryItem, weaponGripHint } from './inventory-selection'
 import './equipment-preview.css'
 import './inventory-doll.css'
 import { BestiaryButton } from './FieldBestiary'
@@ -99,6 +102,7 @@ function CharacterDevelopmentWizard({
   valid,
   notice,
   hint,
+  missing,
   onFinish,
   onClose,
   children,
@@ -118,6 +122,7 @@ function CharacterDevelopmentWizard({
   valid: boolean
   notice: string
   hint: string
+  missing?: { stage: CharacterDevelopmentStage; selector: string }
   onFinish: (advance: boolean) => void | Promise<unknown>
   onClose: () => void
   children: ReactNode
@@ -134,7 +139,16 @@ function CharacterDevelopmentWizard({
   }
   useEffect(() => { setConfirmSkip(false) }, [draft.preparedSpellIds, stage])
   useEffect(() => { mainRef.current?.scrollTo(0, 0); mainRef.current?.parentElement?.scrollTo(0, 0) }, [draft.level, stage])
-  const finish = (advance: boolean) => { void onFinish(advance) }
+  const [attempt, setAttempt] = useState(0)
+  const finish = (advance: boolean) => {
+    if (!valid && missing) {
+      onStageChange(missing.stage)
+      setAttempt(count => count + 1)
+      focusChoice(mainRef, missing.selector)
+      return
+    }
+    void onFinish(advance)
+  }
   const message = completed ? 'Все обязательные выборы сохранены. Герой готов к приключению.' : notice || (valid
     ? review ? review : stagedSetup ? draft.level >= targetLevel ? `Выбор уровня ${draft.level} готов. Можно завершить подготовку.` : `Выбор уровня ${draft.level} готов. Следующий шаг — уровень ${draft.level + 1}.`
       : levelUpRequested ? 'Проверьте выборы и подтвердите повышение уровня.' : 'Изменения можно сохранить сейчас или применить при повышении уровня.'
@@ -158,10 +172,10 @@ function CharacterDevelopmentWizard({
           type="button"
           disabled={saving}
           aria-label={entry.title}
-          className={`hw-step ${entry.id === stage ? 'current' : index < currentIndex ? 'done' : ''}`}
+          data-missing={entry.id === missing?.stage} className={`hw-step ${entry.id === stage ? 'current' : index < currentIndex ? 'done' : ''}`}
           aria-current={entry.id === stage ? 'step' : undefined}
           onClick={() => onStageChange(entry.id)}
-        ><i>{index < currentIndex ? <Check size={12} /> : index + 1}</i><span><b>{entry.title}</b><small>{entry.description}</small></span></button>)}
+        ><i>{entry.id === missing?.stage ? '!' : index < currentIndex ? <Check size={12} /> : index + 1}</i><span><b>{entry.title}</b><small>{entry.description}</small></span></button>)}
       </nav>
       <div className="hw-stage">
         <main className="hw-main" ref={mainRef} inert={saving} aria-busy={saving}>{children}</main>
@@ -172,7 +186,7 @@ function CharacterDevelopmentWizard({
         </aside>
       </div>
       <footer className="hw-footer">
-        <div className={`hw-footer-note${notice || !valid || confirmSkip ? ' error' : ''}`} role={notice || !valid || confirmSkip ? 'alert' : 'status'}>{confirmSkip ? 'Вы не подготовили заклинания. В бою выбрать их уже не получится. Продолжить без подготовки?' : message}</div>
+        <div key={attempt} className={`hw-footer-note${notice || !valid || confirmSkip ? ' error' : ''}`} role={notice || !valid || confirmSkip ? 'alert' : 'status'}>{confirmSkip ? 'Вы не подготовили заклинания. В бою выбрать их уже не получится. Продолжить без подготовки?' : message}</div>
         {completed ? <span className="hw-footer-actions"><button type="button" className="primary game-action is-primary is-next" onClick={onClose}>К приключению</button></span> : <span className="hw-footer-actions">
           <button className="game-action is-back" type="button" disabled={saving || currentIndex === 0} onClick={() => onStageChange(stages[currentIndex - 1]?.id ?? stage)}>Назад</button>
           {last ? review ? <>
@@ -214,9 +228,10 @@ export function CharacterEditor({ player, combatActive = false, progression, rul
   const patch = <K extends keyof Player>(key: K, value: Player[K]) => setDraft((current) => ({ ...current, [key]: value }))
   const classKey = playerClassKey(draft)
   const classOption = DND_CLASS_OPTIONS.find((entry) => entry.key === classKey)
-  const milestones = classMilestones(classKey ?? '', classOption?.subclassLevel, rulesetId)
+  const subclassLevel = draft.subclassCatalogVersion === 'phb-2024-v1' ? 3 : classOption?.subclassLevel
+  const milestones = classMilestones(classKey ?? '', subclassLevel, rulesetId)
   const subclasses = subclassOptionsFor(draft, catalogPolicy)
-  const subclassUnlocked = Boolean(classOption && draft.level >= classOption.subclassLevel)
+  const subclassUnlocked = Boolean(subclassLevel && draft.level >= subclassLevel)
   const selection = spellSelectionRules(draft, rulesetId)
   const spellRules = selection?.maximumSpellLevel || selection?.cantrips ? selection : null
   const spellbookMaximum = spellRules?.spellbookMinimum ?? 0
@@ -244,7 +259,6 @@ export function CharacterEditor({ player, combatActive = false, progression, rul
     ...group,
     options: group.options.filter((option) => !developmentQuery || `${group.name} ${option.name}`.toLocaleLowerCase('ru').includes(developmentQuery)),
   })).filter((group) => group.options.length > 0)
-  const developmentFeatures = classFeatureCatalogFor(draft, true, rulesetId, catalogPolicy).filter((feature) => !developmentQuery || `${feature.name} ${feature.description} ${feature.subclass ?? ''}`.toLocaleLowerCase('ru').includes(developmentQuery))
   const filteredDevelopmentSpells = developmentSpells.filter((spell) => (spellLevelFilter === 'all' || spell.level === spellLevelFilter) && (!developmentQuery || `${spell.name} ${spell.englishName ?? ''} ${spell.description ?? ''}`.toLocaleLowerCase('ru').includes(developmentQuery)))
   const skillsValid = !Object.hasOwn(draft, 'classSkillProficiencies') || !classSkillRules || selectedClassSkills.length === classSkillRules.choiceCount
   const featureChoicesRequired = Object.hasOwn(draft, 'selectedFeatureIds') || draft.level > player.level
@@ -264,9 +278,10 @@ export function CharacterEditor({ player, combatActive = false, progression, rul
   // Зависимость от player обязательна: эффект выше сбрасывает шаг на «Класс»
   // при каждом обновлении листа, а после повышения их приходит несколько.
   useEffect(() => { if (finalPreparationReview) setDevelopmentStage('spells') }, [finalPreparationReview, player])
-  const setupTargetLevel =Math.max(draft.level, Math.min(12, Number(targetLevel) || draft.level))
+  const setupTargetLevel = Math.max(draft.level, Math.min(12, Number(targetLevel) || draft.level))
   const stagedAbilityScoreLevel = abilityScoreChoiceLevels.find((level) => level <= draft.level && !draft.abilityScoreIncreases?.[String(level)] && !draft.levelFeats?.[String(level)]) ?? null
-  const [abilityScoreChoice, setAbilityScoreChoice] = useState<string[]>([])
+  const [points, setPoints] = useState<string[]>([])
+  const abilityScoreChoice = abilityIncreaseCommand(points)
   const [improvementMode, setImprovementMode] = useState<'abilities' | 'feat'>('abilities')
   const [featChoice, setFeatChoice] = useState<PhbCharacterOptionsValue>({ schema_version: 1, classChoices: {} })
   useEffect(() => { setImprovementMode('abilities'); setFeatChoice({ schema_version: 1, classChoices: {} }) }, [stagedAbilityScoreLevel])
@@ -285,10 +300,8 @@ export function CharacterEditor({ player, combatActive = false, progression, rul
     languages: player.creationBenefits?.languages ?? [],
   }
   const featResult = improvementMode === 'feat' && featChoice.feat ? resolveCharacterCreationFeat(featChoice.feat.id, featChoice.feat.choices, featContext) : null
-  useEffect(() => {
-    setAbilityScoreChoice(stagedAbilityScoreLevel == null ? [] : [...(draft.abilityScoreIncreases?.[String(stagedAbilityScoreLevel)] ?? [])])
-  }, [draft.abilityScoreIncreases, stagedAbilityScoreLevel])
-  const abilityScoreChoicesValid = stagedAbilityScoreLevel == null || (improvementMode === 'feat' ? featResult?.ok === true : [1, 2].includes(abilityScoreChoice.length))
+  useEffect(() => { setPoints([]) }, [stagedAbilityScoreLevel])
+  const abilityScoreChoicesValid = stagedAbilityScoreLevel == null || (improvementMode === 'feat' ? featResult?.ok === true : points.length === 2)
   const abilityScoreChoiceSaved = stagedAbilityScoreLevel == null
     || JSON.stringify(player.abilityScoreIncreases?.[String(stagedAbilityScoreLevel)] ?? []) === JSON.stringify(abilityScoreChoice)
   const subclassSpellHint = spellRules?.schools && classKey === 'rogue' && !knownSpellIds.includes('mage-hand')
@@ -312,11 +325,20 @@ export function CharacterEditor({ player, combatActive = false, progression, rul
     ? 'Выберите подкласс, чтобы открыть выборы этого уровня.'
     : !skillsValid ? 'Завершите выбор классовых навыков.'
       : !featureChoicesValid ? 'Завершите выбор классовых умений.'
-        : !abilityScoreChoicesValid ? 'Выберите улучшение характеристик этого уровня.'
+        : !abilityScoreChoicesValid ? improvementMode === 'feat' ? featResult?.reason || 'Выберите черту этого уровня.'
+          : points.length === 1 ? 'Распределите оставшееся очко характеристик.' : 'Выберите прибавку +2 или две прибавки +1 к характеристикам.'
           : !stagedSpellsComplete ? subclassSpellHint || (spellRules?.secrets?.pending.length
             ? `Тайны магии: выберите по два заклинания любого класса до ${[...new Set(spellRules.secrets.pending)].join('-го и ')}-го круга. Можно взять заговор.`
             : 'Выберите все обязательные заговоры и заклинания этого уровня.')
             : 'Исправьте превышенные лимиты заклинаний.'
+  const missing: { stage: CharacterDevelopmentStage; selector: string } | undefined = developmentValid ? undefined
+    : unavailableSpellIds.length || (spellRules?.mode === 'spellbook' && knownLeveled > spellbookMaximum) ? { stage: 'spells', selector: '.spell-development' }
+    : !subclassValid ? { stage: 'subclass', selector: '.choice-book' }
+    : !skillsValid ? { stage: 'choices', selector: '.skill-development' }
+    : !featureChoicesValid ? { stage: 'choices', selector: '.feature-choice-groups section:has(.invalid)' }
+    : !abilityScoreChoicesValid ? { stage: 'abilities', selector: improvementMode !== 'feat' ? '.increase-picker'
+      : featChoice.feat ? '.choice-reading .creation-form' : '.choice-book' }
+    : { stage: 'spells', selector: '.spell-development' }
   const developmentStages = useMemo<CharacterDevelopmentStageEntry[]>(() => [
     { id: 'class', title: 'Класс', description: classOption?.label ?? 'Текущий класс' },
     ...(subclassUnlocked ? [{ id: 'subclass' as const, title: milestones.title, description: draft.subclass || 'Выбор подкласса' }] : []),
@@ -483,32 +505,31 @@ export function CharacterEditor({ player, combatActive = false, progression, rul
       : { label: 'Подготовлено', value: `${preparedLeveled} из ${spellRules.preparedLimit}` }] : []),
     ...(preparedLeveled ? [{ label: 'Заклинания', value: preparedNames }] : []),
   ]
+  const levelTable = <LevelTable key={draft.level} player={draft} policy={catalogPolicy} rulesetId={rulesetId}
+    catalog={phbCatalog} increases={abilityScoreChoiceLevels} subclassLevel={subclassLevel} query={developmentQuery} />
   const developmentContent = <div className="development-stage-content">
     {developmentStage === 'class' && <section className="advancement-block development-stage-intro">
       <header><div><Sparkles size={17} /><span><strong>Развитие класса</strong><small>Проверьте умения и сохраните выбор</small></span></div><b>{draft.level} уровень</b></header>
-      <p>Класс <strong>{classOption?.label ?? 'героя'}</strong> уже выбран. Пройдите доступные этапы слева, затем сохраните выборы или подтвердите повышение уровня.</p>
-      {classOption && <p>{milestones.title} · {draft.subclass || milestones.choice}</p>}
+      {levelTable}
       {milestones.magic && <p>Магия {milestones.magic}. {classKey === 'paladin' ? 'У паладина нет классовых заговоров. На шаге «Магия» подготовьте заклинания до боя.' : 'На шаге «Магия» выберите известные заклинания.'}</p>}
       {milestones.difference && <p>{milestones.difference}</p>}
     </section>}
     {developmentStage === 'subclass' && <section className="advancement-block development-stage-panel">
       <header><div><Sparkles size={17} /><span><strong>{milestones.title}</strong><small>Обязательный выбор при открытии</small></span></div><b className={!subclassValid ? 'invalid' : ''}>{draft.subclass ? 'готово' : 'нужно выбрать'}</b></header>
-      <label className="sheet-field staged-subclass-choice"><span>{milestones.title} · с {classOption?.subclassLevel ?? 1} уровня</span><select value={draft.subclass ?? ''} onChange={(event) => {
-        const nextSubclass = event.target.value || undefined
+      <SubclassBook options={subclasses} value={draft.subclass} onShowLevels={() => {
+        setDevelopmentStage('class')
+        setNotice('')
+      }} onChange={nextSubclass => {
         setDraft((current) => {
           const next = { ...current, subclass: nextSubclass }
           return { ...next, selectedFeatureIds: normalizedSelectedFeatures(next, catalogPolicy) }
         })
-      }}><option value="">Выберите подкласс</option>{subclasses.map((entry) => <option key={entry.id} value={entry.name}>{entry.name}</option>)}</select></label>
-      <p>Подкласс — ваша специализация: от него зависят умения на следующих уровнях.</p>
+      }} />
     </section>}
     {developmentStage === 'abilities' && <section className="advancement-block ability-score-development">
-      <header><div><Sparkles size={17} /><span><strong>Развитие · {stagedAbilityScoreLevel} уровень</strong><small>Улучшение характеристик{rulesetId === 'dnd_5e_2014' ? ' или черта PHB 2014' : ''}</small></span></div><b className={!abilityScoreChoicesValid ? 'invalid' : ''}>{improvementMode === 'feat' ? featResult?.ok ? 'готово' : 'выберите черту' : abilityScoreChoice.length === 2 ? '+1 и +1' : abilityScoreChoice.length ? '+2' : 'выберите прибавку'}</b></header>
+      <header><div><Sparkles size={17} /><span><strong>Развитие · {stagedAbilityScoreLevel} уровень</strong><small>Улучшение характеристик{rulesetId === 'dnd_5e_2014' ? ' или черта PHB 2014' : ''}</small></span></div><b className={!abilityScoreChoicesValid ? 'invalid' : ''}>{improvementMode === 'feat' ? featResult?.ok ? 'готово' : featChoice.feat ? 'уточните выбор' : 'выберите черту' : points.length < 2 ? `Осталось очков — ${2 - points.length}` : abilityScoreChoice.length === 2 ? '+1 и +1' : '+2'}</b></header>
       {rulesetId === 'dnd_5e_2014' && phbCatalog && <div className="development-improvement-mode" role="group" aria-label="Способ улучшения героя"><button type="button" aria-pressed={improvementMode === 'abilities'} onClick={() => setImprovementMode('abilities')}>Повысить характеристики</button><button type="button" aria-pressed={improvementMode === 'feat'} onClick={() => setImprovementMode('feat')}>Выбрать черту</button></div>}
-      {improvementMode === 'feat' && phbCatalog ? <div className="development-feat-choice"><PhbCharacterOptions catalog={phbCatalog} classId={classKey ?? ''} subclass={draft.subclass} abilities={player.abilities} knownSkillIds={featContext.skills} knownToolIds={Array.isArray(featContext.tools) ? featContext.tools as string[] : []} variantHuman={false} featOnly featContext={featContext} value={featChoice} onChange={setFeatChoice} />{featChoice.feat && !featResult?.ok && <p role="status">{featResult?.reason}</p>}</div> : <div className="ability-score-choice-grid">
-        <label><span>Первая прибавка</span><select value={abilityScoreChoice[0] ?? ''} onChange={(event) => setAbilityScoreChoice((current) => [event.target.value, current[1]].filter(Boolean))}><option value="">Выберите характеристику</option>{Object.keys(abilityNames).map((ability) => <option key={ability} value={ability}>{abilityNames[ability as keyof Player['abilities']]}</option>)}</select></label>
-        <label><span>Вторая прибавка <small>(пусто = +2 к первой)</small></span><select value={abilityScoreChoice[1] ?? ''} onChange={(event) => setAbilityScoreChoice((current) => event.target.value ? [current[0] ?? '', event.target.value].filter(Boolean) : [current[0]].filter(Boolean))}><option value="">Не выбирать</option>{Object.keys(abilityNames).map((ability) => <option key={ability} value={ability}>{abilityNames[ability as keyof Player['abilities']]}</option>)}</select></label>
-      </div>}
+      {improvementMode === 'feat' && phbCatalog ? <div className="development-feat-choice"><PhbCharacterOptions catalog={phbCatalog} classId={classKey ?? ''} subclass={draft.subclass} abilities={player.abilities} knownSkillIds={featContext.skills} knownToolIds={Array.isArray(featContext.tools) ? featContext.tools as string[] : []} variantHuman={false} featOnly featContext={featContext} value={featChoice} onChange={setFeatChoice} /></div> : <AbilityIncreases scores={draft.abilities} choice={points} onChange={setPoints} />}
     </section>}
     {developmentStage === 'choices' && <>
       <label className="advancement-search"><Search size={16} /><input value={developmentSearch} onChange={(event) => setDevelopmentSearch(event.target.value)} placeholder="Поиск навыка или умения…" /></label>
@@ -525,17 +546,11 @@ export function CharacterEditor({ player, combatActive = false, progression, rul
           const chosen = group.options.filter((option) => selectedFeatureIds.includes(option.id)).length
           return <section key={group.id}><header><span><strong>{group.name}</strong><small>Открыто на {group.unlockLevel} уровне</small></span><b className={chosen !== group.choiceCount ? 'invalid' : ''}>{chosen}/{group.choiceCount}</b></header><div>{group.options.map((option) => {
             const selected = selectedFeatureIds.includes(option.id)
-            return <button key={option.id} className={selected ? 'selected' : ''} onClick={() => toggleFeatureChoice(group, option.id)}><i>{selected ? <Check size={14} /> : <Plus size={14} />}</i><span><strong>{option.name}</strong>{option.minimumLevel && <small>с {option.minimumLevel} уровня</small>}</span></button>
+            return <button key={option.id} className={selected ? 'selected' : ''} onClick={() => toggleFeatureChoice(group, option.id)}><i>{selected ? <Check size={14} /> : <ChoiceSymbol {...option} />}</i><span><strong>{option.name}</strong>{option.minimumLevel && <small>с {option.minimumLevel} уровня</small>}</span></button>
           })}</div></section>
         })}</div>
       </section>}
-      <section className="advancement-block">
-        <header><div><Shield size={17} /><span><strong>Классовые умения</strong><small>Автоматически открываются на требуемом уровне</small></span></div><b>{developmentFeatures.filter((feature) => draft.level >= Number(feature.minimumLevel ?? 1)).length}</b></header>
-        <div className="feature-progression-list">{developmentFeatures.length ? developmentFeatures.map((feature) => {
-          const unlocked = draft.level >= Number(feature.minimumLevel ?? 1)
-          return <article key={feature.id} className={unlocked ? 'unlocked' : 'locked'}><i>{unlocked ? <Check size={14} /> : <LockKeyhole size={14} />}</i><span><strong>{feature.name}</strong><small>{feature.subclass || classOption?.label} · {feature.minimumLevel ?? 1} уровень</small><p>{feature.description}</p></span></article>
-        }) : <p className="advancement-empty">Выберите класс и подкласс, чтобы увидеть развитие умений.</p>}</div>
-      </section>
+      {levelTable}
     </>}
     {developmentStage === 'spells' && <section className="advancement-block spell-development">
       <header><div><Sparkles size={17} /><span><strong>Заклинания</strong><small>{spellRules ? spellRules.mode === 'known' ? 'Известные заклинания' : spellRules.mode === 'spellbook' ? 'Книга и подготовка' : 'Подготовьте заклинания до боя' : 'Этот класс не использует заклинания'}</small></span></div>{spellRules && <b>до {spellRules.maximumSpellLevel} круга</b>}</header>
@@ -588,7 +603,7 @@ export function CharacterEditor({ player, combatActive = false, progression, rul
     draft={draft}
     stages={developmentStages}
     stage={developmentStage}
-    onStageChange={setDevelopmentStage}
+    onStageChange={stage => { setDevelopmentStage(stage); setNotice(''); setDevelopmentSearch('') }}
     stagedSetup={false}
     levelUpRequested={false}
     review={`Уровень ${player.level}: подготовлено ${preparedLeveled} из ${spellRules?.preparedLimit ?? 0}. Сохраните выбор до боя. Позже его можно изменить в листе героя.`}
@@ -597,6 +612,7 @@ export function CharacterEditor({ player, combatActive = false, progression, rul
     valid={developmentValid}
     notice={notice}
     hint={developmentHint}
+    missing={missing}
     onFinish={saveCharacter}
     onClose={onClose}
     summary={developmentSummary}
@@ -606,7 +622,7 @@ export function CharacterEditor({ player, combatActive = false, progression, rul
     draft={draft}
     stages={developmentStages}
     stage={developmentStage}
-    onStageChange={setDevelopmentStage}
+    onStageChange={stage => { setDevelopmentStage(stage); setNotice(''); setDevelopmentSearch('') }}
     stagedSetup={false}
     levelUpRequested={false}
     completed
@@ -622,6 +638,7 @@ export function CharacterEditor({ player, combatActive = false, progression, rul
     <section className="advancement-block development-stage-intro character-development-complete">
       <header><div><Sparkles size={20} /><span><strong>Герой готов к приключению</strong><small>{playerRoleLabel(player)}</small></span></div><b>{player.level} уровень</b></header>
       <p>Все обязательные выборы сохранены. Здоровье: {player.hp} из {player.maxHp}. Можно присоединяться к отряду.</p>
+      {levelTable}
     </section>
   </CharacterDevelopmentWizard>
 
@@ -629,7 +646,7 @@ export function CharacterEditor({ player, combatActive = false, progression, rul
     draft={draft}
     stages={developmentStages}
     stage={developmentStage}
-    onStageChange={setDevelopmentStage}
+    onStageChange={stage => { setDevelopmentStage(stage); setNotice(''); setDevelopmentSearch('') }}
     stagedSetup={stagedSetup}
     levelUpRequested={levelUpRequested}
     targetLevel={setupTargetLevel}
@@ -637,6 +654,7 @@ export function CharacterEditor({ player, combatActive = false, progression, rul
     valid={developmentValid}
     notice={notice}
     hint={developmentHint}
+    missing={missing}
     onFinish={saveCharacter}
     onClose={onClose}
     summary={developmentSummary}
@@ -682,7 +700,7 @@ export function CharacterEditor({ player, combatActive = false, progression, rul
                   preparedSpellIds: [],
                 }))
               }}><option value="">Выберите класс</option>{DND_CLASS_OPTIONS.map((entry) => <option key={entry.key} value={entry.key}>{entry.label}</option>)}</select></label>
-              <label className="sheet-field"><span>{milestones.title}{classOption ? ` · с ${classOption.subclassLevel} ур.` : ''}</span><select value={draft.subclass ?? ''} disabled={!subclassUnlocked} onChange={(event) => {
+              <label className="sheet-field"><span>{milestones.title}{classOption ? ` · с ${subclassLevel} ур.` : ''}</span><select value={draft.subclass ?? ''} disabled={!subclassUnlocked} onChange={(event) => {
                 const nextSubclass = event.target.value || undefined
                 setDraft((current) => {
                   const next = { ...current, subclass: nextSubclass }
@@ -787,11 +805,11 @@ function weaponLine(item: InventoryItem): string {
     const sign = summary.attack_modifier >= 0 ? '+' : ''
     const kind = (damageTypeLabel(summary.damage_type) || summary.damage_type).toLocaleLowerCase('ru')
     const range = summary.kind === 'ranged' ? ` · ${summary.normal_range_feet}/${summary.range_feet} фт.` : ''
-    return `${sign}${summary.attack_modifier} · ${summary.damage_expression} ${kind}${range}`
+    return `Атака ${sign}${summary.attack_modifier} · ${russianDice(summary.damage_expression)} ${kind}${range}`
   }
   const ability = combat.ability ? abilityNames[combat.ability] : ''
   const range = combat.kind === 'melee' ? '' : ` · ${combat.normalRange}/${combat.longRange ?? combat.normalRange} фт.`
-  return `${combat.damage} ${damageTypeLabel(combat.damageType) || combat.damageType}${ability ? ` · ${ability}` : ''}${range}`
+  return `${russianDice(combat.damage)} ${damageTypeLabel(combat.damageType) || combat.damageType}${ability ? ` · ${ability}` : ''}${range}`
 }
 
 export function InventoryView({
@@ -939,7 +957,7 @@ export function InventoryView({
   const emptyInventoryMessage = setupRequired
     ? { title: 'Герой ещё не создан', text: 'Сначала завершите создание героя — после этого здесь появятся его вещи.', action: 'Создать героя' }
     : filtersActive && player.inventory.length
-      ? { title: 'Ничего не найдено', text: slotSpec ? `В сумке нет вещей для места «${slotSpec.label}».` : 'Попробуйте изменить запрос или сбросить фильтры.', action: null }
+      ? { title: 'Ничего не найдено', text: slotSpec?.id === 'off_hand' ? 'Здесь доступны щиты и лёгкое оружие ближнего боя. Хват двумя руками выбирают при атаке.' : slotSpec ? `В сумке нет вещей для места «${slotSpec.label}».` : 'Попробуйте изменить запрос или сбросить фильтры.', action: null }
       : { title: 'Сумка пуста', text: 'Предметы появятся здесь, когда герой найдёт или получит их в приключении.', action: null }
   const heroChoices = party.filter((candidate) => !selectableHeroIds || selectableHeroIds.includes(candidate.id))
 
@@ -1122,6 +1140,7 @@ export function InventoryView({
       className={`doll-slot doll-slot--${hand ? 'hand' : 'body'}${item ? ` is-filled ${rarityClass(item)}` : ' is-empty'}${active ? ' is-active' : ''}${droppable ? ' can-drop' : ''}${dropTarget === id ? ' is-drop-target' : ''}`}
       aria-pressed={active}
       aria-label={item ? `${spec.label}: ${item.name}` : `${spec.label}: пусто${blocked ? ', занято двуручным оружием' : ''}`}
+      title={item?.combat ? `${item.name} · ${weaponLine(item)}. ${weaponGripHint(item, player.inventory)}` : undefined}
       onClick={() => pickSlot(id)}
       draggable={Boolean(item?.capabilities?.equippable) && !busy}
       onDragStart={item ? (event) => startDrag(event, item) : undefined}
@@ -1159,6 +1178,7 @@ export function InventoryView({
     const { description, properties, catalogDescription, focus } = itemCardText(item, starterItemPresentationFor(item)?.description, DND_CLASS_OPTIONS)
     const combat = item.combat
     const combatRange = combat ? combat.kind === 'melee' ? `${combat.normalRange} фт.` : `${combat.normalRange}/${combat.longRange ?? combat.normalRange} фт.` : ''
+    const grip = weaponGripHint(item, player.inventory)
     const slot = equipSlotOf(item)
     const equipSlot = equipSlotNames[slot] ?? DOLL_SLOTS.find((place) => place.accepts(slot))?.label
     const activated = item.capabilities?.activated ?? item.activated === true
@@ -1173,6 +1193,7 @@ export function InventoryView({
       <div className="inv-detail-body">
         <div className="inv-detail-meta"><span>{itemTypeNames[item.type]}</span><em className={`rarity ${item.rarity.replace(' ', '-')}`}>{item.rarity}</em></div>
         <h3>{item.name}</h3>
+        {item.id.startsWith('armory:') && <p className="inv-grip">Выдано в королевской оружейной Штормберга.</p>}
         <p className="inv-detail-description">{description}</p>
         {focus && <p className="inv-detail-properties"><Sparkles size={13} /><span>{focus}</span></p>}
         {properties && <p className="inv-detail-properties"><Shield size={13} /><span>{properties}</span></p>}
@@ -1180,11 +1201,17 @@ export function InventoryView({
         <dl className="inv-detail-facts">
           <div><dt>в сумке</dt><dd>×{item.quantity}</dd></div>
           <div><dt>вес</dt><dd>{(item.weight * item.quantity).toFixed(1)} фнт.</dd></div>
-          {combat && <div><dt>урон</dt><dd>{weaponLine(item)}</dd></div>}
+          {combat && <div><dt>{item.attack_summary ? 'атака и урон' : 'базовый урон'}</dt><dd>{weaponLine(item)}</dd></div>}
           {combat && combat.kind === 'melee' && <div><dt>досягаемость</dt><dd>{combatRange}{combat.twoHanded ? ' · двуручное' : ''}</dd></div>}
-          {equipSlot && (!combat || item.equipped) && <div><dt>место</dt><dd>{equipSlot}</dd></div>}
+          {equipSlot && <div><dt>{item.equipped ? 'место' : 'куда надеть'}</dt><dd>{equipSlot}</dd></div>}
           {item.capabilities?.charges && <div><dt>заряды</dt><dd>{item.capabilities.charges.current}/{item.capabilities.charges.max}</dd></div>}
         </dl>
+        {grip && <p className="inv-grip">{grip}</p>}
+        {!!item.contents?.length && <section className="inv-contents">
+          <h4>Состав набора</h4>
+          <ul>{item.contents.map((entry, index) => <li key={index}>{entry.name} <b>×{entry.quantity}</b></li>)}</ul>
+          <p>Содержимое учитывается вместе с набором. Выбрать отдельную вещь из него нельзя.</p>
+        </section>}
         {(item.equipped || item.attuned_to === player.id || activated) && <div className="item-state-list">
           {item.equipped && <span className="active">Надето</span>}
           {item.attuned_to === player.id && <span className="active">Настроено</span>}
@@ -1305,13 +1332,13 @@ export function InventoryView({
           <label className="inventory-sort"><select value={sort} aria-label="Сортировка инвентаря" disabled={busy} onChange={(event) => setSort(event.target.value as InventorySort)}>{inventorySortOptions.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label>
           {filtersActive && <button type="button" className="inventory-clear game-action is-compact" onClick={() => { showAll(); setSort('default') }}><X size={14} />Сбросить</button>}
         </div>
-        <p className="inventory-result-count" aria-live="polite">{items.length === player.inventory.length ? `${player.inventory.length} стопок · ${totalQuantity} шт.` : `Показано ${items.length} из ${player.inventory.length} стопок`}</p>
+        <p className="inventory-result-count" aria-live="polite">{items.length === player.inventory.length ? `Всего предметов — ${totalQuantity}. Галочкой отмечено надетое. Выберите вещь, чтобы увидеть подробности.` : `Показано ${items.length} из ${player.inventory.length} стопок`}</p>
         {items.length ? <div className={`inv-grid${dropTarget === 'bag' ? ' is-drop-target' : ''}`} role="list" onDragOver={(event) => { if (!canDropInBag) return; event.preventDefault(); event.dataTransfer.dropEffect = 'move'; if (dropTarget !== 'bag') setDropTarget('bag') }} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTarget((current) => current === 'bag' ? null : current) }} onDrop={dropInBag}>{items.map((item) => <div role="listitem" key={item.id}><button
           type="button"
           className={`inv-tile ${rarityClass(item)}${selected?.id === item.id ? ' is-selected' : ''}`}
           aria-pressed={selected?.id === item.id}
           aria-label={`${item.name}${item.quantity > 1 ? `, ${item.quantity} шт.` : ''}${item.equipped ? ', надето' : ''}`}
-          title={item.name}
+          title={item.combat ? `${item.name} · ${weaponLine(item)}` : item.name}
           onClick={() => choose(item.id)}
           draggable={Boolean(item.capabilities?.equippable) && !busy}
           onDragStart={(event) => startDrag(event, item)}

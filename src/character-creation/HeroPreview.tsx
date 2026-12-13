@@ -19,7 +19,7 @@ type HeroPreviewProps = {
 export function HeroPreview({ classId, speciesId, raceId, equipmentIds, name, customization, appearance, portrait = false }: HeroPreviewProps) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const [ready, setReady] = useState(false)
-  const [angle, setAngle] = useState(20)
+  const [angle, setAngle] = useState(speciesId === 'centaur' || speciesId === 'bariaur' ? 56 : 20)
   const [scene, setScene] = useState<(ReturnType<typeof showHero> & { input: typeof previewInput }) | null>(null)
   const height = customization?.heightCm
   useEffect(() => { scene?.view(angle, portrait, height) }, [scene, angle, portrait, height])

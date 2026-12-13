@@ -67,6 +67,7 @@
   text-overflow: ellipsis;
   pointer-events: none;
 }
+.board3d-prop-pin[data-prop-pin="east-books"],
 .board3d[data-highlight] .board3d-prop-pin {
   pointer-events: auto;
   cursor: pointer;
@@ -88,6 +89,43 @@
   background: #19150ef5 !important;
   pointer-events: auto;
 }
+.board3d-aim-cursor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 35;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 3px #100900);
+}
+.board3d-aim-cursor .combat-icon {
+  display: block;
+  width: 32px;
+  height: 32px;
+  border: 1px solid #efcd87;
+  border-radius: 4px;
+  background-color: #21190f;
+}
+.board3d-aim-controls {
+  position: absolute;
+  z-index: 10;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 5px;
+  max-width: 90%;
+}
+.board3d-aim-controls button {
+  padding: 5px 10px;
+  color: #ffedc8;
+  background: #21190fef;
+  border: 1px solid #977545;
+  border-radius: 4px;
+  font: 14px/1.35 var(--f-ui);
+  cursor: pointer;
+}
+.board3d-aim-controls button:first-child:not(:only-child) { background: #e4be7e; color: #24170a; }
+.board3d-aim-controls button:hover { border-color: #efcd87; }
 .board3d-walk-hint {
   position: absolute;
   z-index: 9;

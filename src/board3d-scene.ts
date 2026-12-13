@@ -23,6 +23,7 @@ import {
 import type { TacticalCell, TacticalEdge, TacticalMap, TacticalProp } from './types'
 import { cellAt, edgeList, edgeNeighbor, revealedAt } from './tactical-map-client'
 import { poseToppled, createEnvironmentModels, STORY_FRESCO_PROP_IDS } from './board3d-props'
+import { councilTable } from './astohan-council'
 import { dressAstohan } from './astohan-scenery'
 import { mountLanding } from './astohan-scenery/landings'
 import { dressCloseUp } from './astohan-scenery/close-up'
@@ -44,7 +45,7 @@ import type { BoardBackdropStyle } from './board3d-distant-terrain'
 import { landscapeModelsOf } from './landscape-model-assets'
 import { propModelFor } from './prop-model-catalog'
 import { loadGraphicsStylePack, peekGraphicsStylePack, type GraphicsStylePack } from './board3d-style'
-import { buildStyledEdges, createPortalWedgeGeometry, doorState, edgeCenter, edgeFloorHeight, edgeSideCell, edgeVisible, libraryPortalBlocks, libraryPortalContext, libraryPortalMetrics, packHasWallLooks, structuralEdgeRolesForMap, wallEdgeEndpoints, wallEndpointKey, type StyledEdges } from './board3d-walls'
+import { buildStyledEdges, createPortalWedgeGeometry, doorState, galleryDoor, edgeCenter, edgeFloorHeight, edgeSideCell, edgeVisible, libraryPortalBlocks, libraryPortalContext, libraryPortalMetrics, packHasWallLooks, structuralEdgeRolesForMap, wallEdgeEndpoints, wallEndpointKey, type StyledEdges } from './board3d-walls'
 import { buildStyledFloors, buildStyledTerrainSides, floorKeyForCell, NATURAL_FLOORS } from './board3d-floor-tiles'
 import { createGroundBlend } from './board3d-ground-blend'
 import { paintedGround, placeRoadsidePlant } from './board3d-roads'
@@ -599,6 +600,29 @@ function addEdgeScene(resources: OwnedResources, map: TacticalMap, parent: THREE
     }
     const frameMaterial = material(resources, palette.doorFrame)
     const leafMaterial = material(resources, boardFillColor({ kind: 'door', state }, palette, false))
+    const gallery = galleryDoor(map, edge)
+    if (gallery && state !== 'broken') {
+      const along = (offset: number, y: number): [number, number, number] => horizontal
+        ? [center.x + offset, floorY + y, center.z] : [center.x, floorY + y, center.z + offset]
+      const h = gallery.height + .105
+      for (const offset of gallery.posts) {
+        mesh(resources, doorGroup, 'gallery-door-post', new THREE.BoxGeometry(.1, h, .13), frameMaterial, along(offset, h / 2))
+      }
+      mesh(resources, doorGroup, 'gallery-door-lintel', new THREE.BoxGeometry(horizontal ? 1 : .13, .1, horizontal ? .13 : 1), frameMaterial, along(0, h - .05))
+      const hinge = new THREE.Group(), leaf = new THREE.Group()
+      hinge.name = `door-swing:${edge.doorId}`
+      hinge.position.set(...along(gallery.pivot, 0))
+      if (gallery.east) hinge.rotation.y = Math.PI
+      leaf.name = 'door-swing-leaf'
+      leaf.userData = { animated: true, openYaw: horizontal && !gallery.east ? -Math.PI / 2 : Math.PI / 2 }
+      leaf.rotation.y = state === 'open' ? leaf.userData.openYaw : 0
+      const w = gallery.width
+      mesh(resources, leaf, `door-leaf:${edge.x},${edge.y},${edge.dir}:${state}`, new THREE.BoxGeometry(horizontal ? w : .1, gallery.height, horizontal ? .1 : w), leafMaterial,
+        [horizontal ? w / 2 : 0, gallery.height / 2, horizontal ? 0 : w / 2])
+      hinge.add(leaf)
+      doorGroup.add(hinge)
+      continue
+    }
     const frameWidth = 0.09
     const leafHeight = BOARD3D_WALL_HEIGHT - 0.13
     const baseX = center.x
@@ -909,6 +933,30 @@ function addProps(map: TacticalMap, parent: THREE.Group, lighting: boolean, poin
     // Высота предмета следует за раскрытым футпринтом; батчер ниже увидит уже
     // установленную мировую матрицу, поэтому возвышенные предметы не упадут на Y=0.
     model.position.y = propTerrainHeight(map, prop)
+    if (!collectWalkBounds && map.seed === 'authored-tactical:astohan-stormberg:v1' && !map.levelIndex && !prop.state && !prop.mount) {
+      // В боковых комнатах прежний GLB занимал лишь половину непроходимого
+      // квадрата. Подгоняем основание под занимаемые клетки, сохраняя высоту.
+      const round = prop.id === 'council-table' && prop.assetId === 'table_round'
+      const desk = prop.id === 'archive-desk' && prop.assetId === 'table_small'
+      const shelf = prop.id === 'east-books' && prop.assetId === 'bookshelf'
+      if (!prop.rotation && prop.footprint.length === 4 && (round || desk || shelf)) {
+        const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3())
+        if (size.x > .1 && size.z > .1) {
+          model.scale.x *= (shelf ? 3.84 : 1.89) / size.x
+          model.scale.z *= (shelf ? .74 : 1.89) / size.z
+        }
+      }
+      if (prop.id === 'royal-runner' && prop.assetId === 'rug' && prop.footprint.length === 4
+        && prop.footprint.every(c => revealedAt(map, c.x, c.y)) && [11, 12].every(x => revealedAt(map, x, 13))) {
+        const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3())
+        if (size.x > .1 && size.z > .1) {
+          model.scale.x *= 1.8 / size.x
+          model.scale.z *= 1.98 / size.z
+          model.position.z = 13
+          model.position.y += .012
+        }
+      }
+    }
     if (model.userData.topple) {
       model.userData.topple.ground = model.position.y
       poseToppled(model, 1)
@@ -1000,7 +1048,7 @@ function addProps(map: TacticalMap, parent: THREE.Group, lighting: boolean, poin
     ? library.dressGallery(propsGroup, map, lighting && detail !== 'minimal' ? darkness : undefined)
     : undefined
   // Прогулка сама собирает полную декорацию и измеряет её препятствия.
-  const closeUp = assets && map.generator.id !== 'astohan-landing' && !collectWalkBounds && detail !== 'minimal'
+  const closeUp = map.generator.id !== 'astohan-landing' && !collectWalkBounds && ((assets && detail !== 'minimal') || councilTable(map))
     ? dressCloseUp(map, propsById, models, seeThrough) : undefined
   const batches = batchEnvironmentMeshes(propsGroup)
   if (closeUp) propsGroup.add(closeUp.group)

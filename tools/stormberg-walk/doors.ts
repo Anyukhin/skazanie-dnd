@@ -36,7 +36,7 @@ export function dressDoors(board: Board, map: TacticalMap, block: Block) {
       pivot.rotation.y = angle - basis
     }
     const span = width / (styled ? .5 : .57)
-    if (!arched && !outside) leaf.scale.set(verticalFallback ? 1 : span, height / 1.25, verticalFallback ? span : 1)
+    if (!arched && !outside && !stormberg) leaf.scale.set(verticalFallback ? 1 : span, height / 1.25, verticalFallback ? span : 1)
     const details = new THREE.Group()
     details.userData.walkOwned = true
     pivot.add(details)

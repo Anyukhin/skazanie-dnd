@@ -375,6 +375,13 @@ async fn execute(core: &Rc<GameCore>, state: &Arc<AppState>, admitted: &Admitted
     }
     let before = latest_normalized_state(core, campaign_id, room.state.as_ref())?;
 
+    if sk_rules::resolve::crown_trial::held(&before)
+        && commands.iter().any(|command| !matches!(command_type(command).as_str(), sk_rules::resolve::crown_trial::PROPOSE | sk_rules::resolve::crown_trial::DECIDE))
+        && core.events.get_by_idempotency_key(campaign_id, idempotency_key)?.is_none()
+    {
+        return Err(policy_error("Отряд под стражей. Сначала решите, как ответить суду или выбраться.", "CROWN_CUSTODY").into());
+    }
+
     // Вход в бой с NPC — отдельная атомарная команда (5559–5564).
     let requested_npc_combat = of_type(&commands, PLAYER_NPC_COMBAT_COMMANDS).len();
     if requested_npc_combat > 0 && commands.len() != 1 {
@@ -438,6 +445,9 @@ async fn execute(core: &Rc<GameCore>, state: &Arc<AppState>, admitted: &Admitted
     for command in &commands {
         let kind = command_type(command);
         let kind = kind.as_str();
+        if kind == sk_rules::resolve::crown_trial::DECIDE || (kind == sk_rules::resolve::crown_trial::PROPOSE && commands.len() != 1) {
+            return Err(policy_error("Порядок защиты или побега отряд выбирает отдельным голосованием", "PLAYER_COMMAND_FORBIDDEN").into());
+        }
         if kind == sk_rules::scene::astohan::DECISION {
             return Err(policy_error("Переход отряда исполняет сервер после голосования", "PLAYER_COMMAND_FORBIDDEN").into());
         }
@@ -486,7 +496,7 @@ async fn execute(core: &Rc<GameCore>, state: &Arc<AppState>, admitted: &Admitted
             } else {
                 sanitize_player_combat_command(&caller, &before, command, is_attack_replay)?
             }
-        } else if !admin {
+        } else if !admin || kind == sk_rules::resolve::crown_trial::PROPOSE {
             sanitize_player_combat_command(&caller, &before, command, false)?
         } else if has(PLAYER_COMBAT_COMMANDS, kind) {
             spread_with(command, "server_authoritative", Value::Bool(true))
@@ -698,6 +708,17 @@ async fn execute(core: &Rc<GameCore>, state: &Arc<AppState>, admitted: &Admitted
     // игроков, которые сейчас не в комнате.
     let opening_attack = !combat_before && types_any(&["AttackNpc", "MakeAttack", "CastSpell", "UseCombatAction"]);
     let captive_fate = types_any(&["ReleaseCaptive", "HandCaptiveToGuards", "ExecuteCaptive"]);
+    if types_any(&[sk_rules::resolve::crown_trial::PROPOSE]) {
+        let voters = crate::access::unanimous_voter_snapshot(state, campaign_id, &before).await?;
+        // Защита содержит прямую речь. Как и голос, её вправе подать
+        // только владелец героя, даже если у ведущего есть права на доску.
+        if let Some(voter) = voters["voterByHeroId"][&actor].as_str().filter(|v| v.starts_with("account:")) {
+            if voter != crate::access::party_voter_id_for_account(campaign_id, &js::s(user.get("id"))) {
+                return Err(policy_error("Выступать перед судом можно только своим героем", "ACTOR_FORBIDDEN").into());
+            }
+        }
+        input["crownTrialVoters"] = voters;
+    }
     if types_any(&["UseLevelTransition"]) {
         input["levelTransitionVoters"] = crate::access::unanimous_voter_snapshot(state, campaign_id, &before).await?;
     }

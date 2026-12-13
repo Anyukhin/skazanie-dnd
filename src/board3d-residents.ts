@@ -71,7 +71,7 @@ export function createResidentLayer(views: ReadonlyMap<string, View>) {
       if (!view) continue
       const { root, model } = view
       let motion = people.get(actor.id)
-      const allowed = enabled && !props.passClickThroughAnimation && !!actor.activity
+      const allowed = enabled && !actor.seatId && !props.passClickThroughAnimation && !!actor.activity
         && !actor.defeated && view.restPose === 'idle' && root.visible && !view.loading
         && actorFootprintSize(actor) === 1 && revealedAt(map, actor.x, actor.y)
       const facing = allowed ? councilFacing(map, actor, false) : undefined

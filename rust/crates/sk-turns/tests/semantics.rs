@@ -799,7 +799,7 @@ impl CoordinatorHost for TestHost {
 }
 
 fn settings(timeout_ms: i64) -> CoordinatorSettings {
-    CoordinatorSettings { timeout_ms: json!(timeout_ms), ..CoordinatorSettings::default() }
+    CoordinatorSettings { timeout_ms: Some(timeout_ms), ..CoordinatorSettings::default() }
 }
 
 fn active_actor(state: &Value) -> Value {
@@ -875,7 +875,7 @@ fn an_ordinary_auto_skip_error_schedules_a_delayed_retry() {
     clock.store((start + 30_000) as u64, Ordering::SeqCst);
     let host = TestHost { now: Cell::new((start + 30_000) as f64), skip_npc: true, ..TestHost::default() };
     let engine = FlakyEngine { inner: dice(&[]), attempts: Cell::new(0) };
-    let coordinator = CombatTurnCoordinator::new(&journal, &engine, None, &host, &CoordinatorSettings { timeout_ms: json!(20_000), retry_base_delay_ms: json!(100), retry_max_delay_ms: json!(1_000), ..CoordinatorSettings::default() });
+    let coordinator = CombatTurnCoordinator::new(&journal, &engine, None, &host, &CoordinatorSettings { timeout_ms: Some(20_000), retry_base_delay_ms: json!(100), retry_max_delay_ms: json!(1_000), ..CoordinatorSettings::default() });
     block_on(coordinator.settle_now("RETRY-AFTER-ERROR"));
     assert_eq!(engine.attempts.get(), 1);
     assert_eq!(host.errors.borrow().len(), 1);
@@ -927,7 +927,7 @@ fn a_version_conflict_retries_only_with_bounded_exponential_delay() {
         &engine,
         None,
         &host,
-        &CoordinatorSettings { timeout_ms: json!(20_000), retry_base_delay_ms: json!(100), retry_max_delay_ms: json!(400), retry_backoff_steps: json!(3), ..CoordinatorSettings::default() },
+        &CoordinatorSettings { timeout_ms: Some(20_000), retry_base_delay_ms: json!(100), retry_max_delay_ms: json!(400), retry_backoff_steps: json!(3), ..CoordinatorSettings::default() },
     );
     block_on(coordinator.settle_now("CONFLICT-BACKOFF"));
     assert_eq!(journal.commits.get(), 1);
@@ -957,6 +957,30 @@ fn an_unclaimed_hero_seat_gets_the_short_deadline() {
     }
 }
 
+#[test]
+fn players_keep_their_turn_and_reaction_after_a_day_offline() {
+    let start = ms("2026-07-30T12:00:00.000Z");
+    for (campaign, group, reaction) in [("SOLO", false, false), ("GROUP", true, false), ("REACTION", false, true)] {
+        let mut state = clock_fixture("hero", group);
+        let combat = &mut state["mechanics"]["combat"];
+        combat["turn_started_at"] = json!(sk_core::clock::iso(start));
+        if reaction {
+            combat["reaction_window"] = json!({ "id": "window", "actor_id": "hero", "opened_at": sk_core::clock::iso(start) });
+        }
+        let journal = CurrentJournal { current: RefCell::new((state, 1)) };
+        let host = TestHost { now: Cell::new(start as f64), skip_npc: true, ..TestHost::default() };
+        let engine = dice(&[]);
+        for elapsed in [0, 86_400_000] {
+            host.now.set((start + elapsed) as f64);
+            let coordinator = CombatTurnCoordinator::new(&journal, &engine, None, &host, &CoordinatorSettings::default());
+            block_on(coordinator.settle_now(campaign));
+            assert!(host.errors.borrow().is_empty());
+            assert!(host.timers.borrow().is_empty());
+            assert!(coordinator.clock_for(campaign).is_none());
+        }
+    }
+}
+
 /// Пропуск хода героя без игрока несёт отметку пустого места: хроника пишет
 /// «у героя нет игрока», а не «время хода вышло».
 #[test]
@@ -968,7 +992,7 @@ fn an_unclaimed_seat_auto_skip_is_marked_in_the_event() {
     clock.store((start + 5_000) as u64, Ordering::SeqCst);
     let host = TestHost { now: Cell::new((start + 5_000) as f64), skip_npc: true, unclaimed: true, ..TestHost::default() };
     let engine = dice(&[]);
-    let coordinator = CombatTurnCoordinator::new(&journal, &engine, None, &host, &settings(120_000));
+    let coordinator = CombatTurnCoordinator::new(&journal, &engine, None, &host, &CoordinatorSettings::default());
     block_on(coordinator.settle_now("SEAT-SKIP"));
     assert!(host.errors.borrow().is_empty());
     let events = journal.get_events("SEAT-SKIP", 0, None).expect("события");

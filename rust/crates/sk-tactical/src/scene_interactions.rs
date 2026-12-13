@@ -811,6 +811,14 @@ pub fn scene_interaction_narration(events: Option<&Value>) -> String {
         Some(Value::Array(items)) => items,
         _ => &[],
     };
+    if let Some(seat) = batch.iter().find(|event| event["event_type"] == "CouncilSeatChanged") {
+        let actor = seat["payload"]["actor_name"].as_str().unwrap_or("Герой");
+        return if seat["payload"]["seated"] == true {
+            format!("{actor} садится за стол совета.")
+        } else {
+            format!("{actor} встаёт из-за стола совета.")
+        };
+    }
     let relevant: Vec<&Value> = batch
         .iter()
         .filter(|event| {

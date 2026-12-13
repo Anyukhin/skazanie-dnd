@@ -60,3 +60,28 @@ test('переключатель героев во вкладке огранич
   assert.match(app, /selectableHeroIds=\{accessibleHeroIds\}/u)
   assert.match(inventory, /party\.filter\(\(candidate\) => !selectableHeroIds \|\| selectableHeroIds\.includes\(candidate\.id\)\)/u)
 })
+
+
+test('посох и длинный меч +1 из оружейной меняют хват при атаке и занимают главную руку', () => {
+  const weapon = (name, id, damage, twoHanded) => ({
+    id, name, type: 'weapon', capabilities: { equippable: true, equip_slot: 'main_hand' },
+    combat: { kind: 'melee', damage, modes: [{ id: 'melee', damage }, { id: 'two-handed', damage: twoHanded }] },
+  })
+  const staff = weapon('Боевой посох', 'staff', '1d6', '1d8')
+  const blade = weapon('Длинный меч +1', 'armory:1', '1d8', '1d10')
+  const worn = [{ ...staff, equipped: true }, blade]
+  const picked = selection.selectedInventoryItem(worn, blade.id)
+  assert.equal(selection.equipmentChoice(picked, worn, false, false).replaces, '«Боевой посох»')
+  assert.match(selection.weaponGripHint(picked, worn), /1к8, двумя — 1к10/)
+  assert.match(selection.weaponGripHint(worn[0], worn), /1к6, двумя — 1к8/)
+  for (const item of [staff, blade]) {
+    assert.equal(selection.matchesEquipmentSlot(item, second), false)
+    const equipped = { ...item, equipped: true }
+    assert.equal(selection.equipSlotOf(equipped), 'main_hand')
+    assert.match(selection.weaponGripHint(equipped, [equipped, { ...shield, equipped: true }]), /освободите вторую руку/)
+    const removed = selection.selectedInventoryItem([staff, blade], item.id)
+    assert.equal(removed.id, item.id)
+    assert.equal(selection.equipmentChoice(removed, [staff, blade], false, false).replaces, '')
+    assert.match(selection.weaponGripHint(removed, [staff, blade]), /Параметры действия/)
+  }
+})

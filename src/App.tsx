@@ -17,7 +17,9 @@ import {
   ErrorToasts, HeroFaceInitials, UI_SCALE_MAX, UI_SCALE_MIN,
   REPUTATION_TIER_LABELS, damageTypeLabel,
   hasHeroPortrait, heroFaceMode, heroFaceStyle, useDialogEscape,
+  ABILITY_LABELS, SKILL_LABELS, hudWeaponHint,
 } from './app-shared'
+import { CrownHearing, DefeatNotice } from './CrownHearing'
 import { GameHeroPortrait } from './GameHeroPortrait'
 import { ActionRefusal, useActionAnchor, useRefusalPlacement } from './ActionRefusal'
 import { combatTurnActive, currentTurnActorId, currentTurnActorIds } from './game-session-state.mjs'
@@ -541,7 +543,7 @@ function PlayerHud({ player, progression, hazards = [], combatActive = false, st
       </dl>
       {/* Что герой держит в руках — из серверного инвентаря, без своей логики. */}
       {equippedWeapons.length > 0 && <div className="hud-weapons" role="group" aria-label="Оружие в руках">
-        {equippedWeapons.map((item) => <span key={item.id} className="hud-weapon" title={`${item.name}${item.combat?.damage ? ` · ${item.combat.damage}` : ''}`}><CombatIcon id={item.id} kind="weapon" hint={`${item.name} ${item.combat?.kind ?? ''} ${item.combat?.damageType ?? ''}`} size={28} compact /><span>{item.name}</span></span>)}
+        {equippedWeapons.map((item) => <span key={item.id} className="hud-weapon" {...hudHint(item.name, hudWeaponHint(item))}><CombatIcon id={item.id} kind="weapon" hint={`${item.name} ${item.combat?.kind ?? ''} ${item.combat?.damageType ?? ''}`} size={28} compact /><span>{item.name}</span></span>)}
       </div>}
       {/* Полоса здоровья с хвостом временных хитов: они уходят первыми и
           не лечатся, поэтому цвет у них свой (`--bonus`), а не продолжение красного. */}
@@ -561,7 +563,7 @@ function PlayerHud({ player, progression, hazards = [], combatActive = false, st
       </div>
       <div className="hud-actions">
         <button onClick={onCharacter} data-hud-tip="Лист героя" data-hud-body="Характеристики, история и развитие персонажа." aria-label="Лист героя"><BookOpen size={15} /><span className="hud-action-label">Лист героя</span></button>
-        <button onClick={onInventory} title={`Инвентарь · ${player.inventory.length}`} aria-label={`Инвентарь, предметов: ${player.inventory.length}`}><BackpackIcon /><span className="hud-action-label">Вещи</span><b>{player.inventory.length}</b></button>
+        <button onClick={onInventory} {...hudHint(`Инвентарь · ${player.inventory.length}`, 'Посмотрите всё снаряжение героя, наденьте вещи или используйте предметы.')}><BackpackIcon /><span className="hud-action-label">Вещи</span><b>{player.inventory.length}</b></button>
       </div>
       <TileTooltip tip={tip} />
       {/* Вторая строка — словами, потому что по ним принимают решения: держать
@@ -569,8 +571,8 @@ function PlayerHud({ player, progression, hazards = [], combatActive = false, st
           когда есть что сказать; пустой строки у здорового героя нет. */}
       {status && (readied || status.concentration || status.conditions.length > 0) && <div className="hud-status" role="group" aria-label="Состояния героя">
         {readied && <span className="hud-chip marker" {...hudHint('Действие подготовлено', readied)}>Подготовлено</span>}
-        {status.concentration && <span className="hud-chip concentration" title={`Концентрация: ${status.concentration}. Урон требует спасброска Телосложения, иначе заклинание спадёт`}><b>К</b>{status.concentration}</span>}
-        {status.conditions.map((condition) => <span key={condition.instanceKey} className={`hud-chip ${condition.status}`} title={`${condition.statusLabel}. ${condition.explanation}${condition.duration ? ` Длительность: ${condition.duration}` : ''}`}>{condition.label}{condition.duration && <small>· {condition.duration}</small>}</span>)}
+        {status.concentration && <span className="hud-chip concentration" {...hudHint(`Концентрация · ${status.concentration}`, 'При получении урона нужен спасбросок Телосложения, иначе заклинание спадёт.')}><b>К</b>{status.concentration}</span>}
+        {status.conditions.map((condition) => <span key={condition.instanceKey} className={`hud-chip ${condition.status}`} {...hudHint(condition.label, `${condition.statusLabel}. ${condition.explanation}${condition.duration ? ` Длительность: ${condition.duration}` : ''}`)}>{condition.label}{condition.duration && <small>· {condition.duration}</small>}</span>)}
       </div>}
     </aside>
   )
@@ -716,8 +718,9 @@ function ReactionPrompt({ actorName, sourceName, window, clock, busy, beneficiar
   </section></div>
 }
 
-function DeathScreen({ heroes, partyDefeated, busy, error, onResolve, onClose, onContinueToEpilogue }: {
+function DeathScreen({ heroes, fallenNames, partyDefeated, busy, error, onResolve, onClose, onContinueToEpilogue }: {
   heroes: Player[]
+  fallenNames: string[]
   partyDefeated: boolean
   busy: boolean
   error: string | null
@@ -759,6 +762,7 @@ function DeathScreen({ heroes, partyDefeated, busy, error, onResolve, onClose, o
         ? 'В живых не осталось ни одного героя. Эта история завершена: действия, новые сцены и бои в этом мире больше недоступны.'
         : 'Погибший герой больше не может действовать. Вы можете воскресить его, создать нового героя или вернуться к сцене.'}</p>
 
+      {partyDefeated && <p>Погибли — {fallenNames.join(', ')}.</p>}
       {!partyDefeated && <div className="fallen-heroes">{heroes.map((hero) => {
         const replacing = replacementOpen[hero.id] === true
         return <article key={hero.id} className="fallen-hero-card">
@@ -830,6 +834,7 @@ function ConnectionIndicator({ status }: { status: ConnectionState }) {
 
 type PendingCheckDiceScene = {
   key: string
+  modifierSource: string
   label: string
   rolling: boolean
   value: number
@@ -922,6 +927,7 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
     const scene: PendingCheckDiceScene = {
       key,
       label: check.label,
+      modifierSource: [check.skill && SKILL_LABELS[check.skill], check.ability && ABILITY_LABELS[check.ability]].filter(Boolean).join(' · ') || check.label,
       rolling: !actualResult,
       value: actualResult?.value ?? check.sides,
       actualResult,
@@ -999,6 +1005,7 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
     requestedRoom: requestedRoomAtEntry.current,
   }))
   const [joinError, setJoinError] = useState<string | null>(null)
+  const [settingsRoom, setSettingsRoom] = useState<string | null>(null)
   const [view, setView] = useState<View>(() => new URLSearchParams(window.location.search).get('combatLab') === '1' ? 'combat-lab' : 'room')
   const [aiHealth, setAiHealth] = useState<AiHealth | null>(null)
   const [campaignAi, setCampaignAi] = useState<CampaignAiSettingsResponse | null>(null)
@@ -1116,7 +1123,9 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
     ? partyPlayers.map((player) => player.id)
     : (currentMembership?.heroIds ?? account.heroIds).filter((id) => partyIdSet.has(id))
   const resolvableFallenHeroes = fallenHeroes.filter((hero) => accessibleHeroIds.includes(hero.id))
-  const canOpenDeathScreen = !partyDefeated && !showConclusion && resolvableFallenHeroes.length > 0
+  const trial = state.mechanics?.crown_trial
+  const underGuard = trial?.status === 'held' || trial?.status === 'caught'
+  const canOpenDeathScreen = !underGuard && !partyDefeated && !showConclusion && resolvableFallenHeroes.length > 0
   const showDeathScreen = partyDefeated
     ? fallenHeroes.length > 0 && !partyDefeatReviewed
     : canOpenDeathScreen && openDeathCampaign === state.sessionCode
@@ -1362,7 +1371,8 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
     // Мастер открывается сам только для героя, закреплённого за этим аккаунтом.
     // У администратора accessibleHeroIds — весь отряд, и прежнее условие
     // затягивало его в бесконечную цепочку чужих мест без выхода.
-    if (state.partyTable && !state.partyTable.met) return
+    // Во время боя сервер не принимает импорт и повышение уровня.
+    if (combatActive || state.partyTable && !state.partyTable.met) return
     const pendingHero = partyPlayers.find((hero) => ownedHeroIds.includes(hero.id) && hero.characterSetupRequired)
     if (pendingHero && creatingPlayerId == null && editingPlayerId == null && !heroWizardDismissed) {
       if (pendingHero.characterSetupStage === 'leveling') {
@@ -1372,7 +1382,7 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
       }
       else setCreatingPlayerId(pendingHero.id)
     }
-  }, [creatingPlayerId, editingPlayerId, heroWizardDismissed, ownedHeroIds, partyPlayers, state.partyTable])
+  }, [combatActive, creatingPlayerId, editingPlayerId, heroWizardDismissed, ownedHeroIds, partyPlayers, state.partyTable])
   useEffect(() => {
     window.localStorage.setItem(UI_SCALE_KEY, String(uiScale))
     /* Масштаб живёт на корне документа, а не на `.app`: шкала кегля объявлена
@@ -1628,7 +1638,10 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
     else url.searchParams.delete('combatLab')
     window.history.replaceState(null, '', url)
     // Пока загружается новый раздел, текущий остаётся на экране.
-    startTransition(() => setView(next))
+    startTransition(() => {
+      setSettingsRoom(next === 'settings' && view === 'room' ? state.sessionCode : null)
+      setView(next)
+    })
     // Шторка разделов на телефоне (≤ 760px, `mockup-pages.css`) закрывается переходом.
     if (window.innerWidth <= 760) setSidebarCollapsed(true)
   }
@@ -1765,8 +1778,7 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
   const hudHero = mapHero && canControlHero ? mapHero : activePlayer
   const summonControllerIds = mapSummon ? [mapSummon.ownerId, mapSummon.controllerId] : []
   const canControlSummon = Boolean(mapSummon && mapSummon.faction === 'party' && (isAdmin || summonControllerIds.some((id) => accessibleHeroIds.includes(id))))
-  const canAct = !tacticalBusy && !directorBusy && !pendingTacticalCommand && !mapHero?.characterSetupRequired && lifecycleStatus === 'active' && !partyDefeated && !deadHeroIds.has(mapActorId) && (canControlHero || canControlSummon)
-  const needsHeroSetup = Boolean(activePlayer.characterSetupRequired)
+  const canAct = !underGuard && !tacticalBusy && !directorBusy && !pendingTacticalCommand && !mapHero?.characterSetupRequired && lifecycleStatus === 'active' && !partyDefeated && !deadHeroIds.has(mapActorId) && (canControlHero || canControlSummon)
   const openHeroEditor = (heroId: string, intent: 'sheet' | 'development' | 'levelup' = 'sheet') => {
     if (!accessibleHeroIds.includes(heroId)) return
     if (characterCreationError) requestCatalog()
@@ -1781,6 +1793,10 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
     }
   }
   const reactionWindow = state.mechanics?.combat?.reaction_window ?? null
+  const setupTurnHero = combatActive && partyPlayers.find((hero) =>
+    hero.characterSetupRequired && hero.characterSetupStage === 'leveling' && ownedHeroIds.includes(hero.id)
+    && (reactionWindow ? reactionWindow.actor_id === hero.id : turnActorIds.includes(hero.id)))
+  const needsHeroSetup = Boolean(setupTurnHero || (!combatActive && activePlayer.characterSetupRequired))
   const reactionActor = reactionWindow ? [...state.players, ...(state.actors ?? [])].find((actor) => actor.id === reactionWindow.actor_id) : null
   const reactionSource = reactionWindow ? [...state.players, ...(state.actors ?? []), ...(state.enemies ?? [])].find((actor) => actor.id === reactionWindow.source_actor_id) : null
   const reactionBeneficiaries = [...state.players, ...(state.actors ?? []).filter((actor) => actor.faction === 'party')]
@@ -1891,12 +1907,23 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
           <p>Ответ на действие «{pendingTacticalCommand.message}» не получен. Повтор запроса вернёт результат без повторного применения сохранённого действия.</p>
           <button className="game-action is-compact" type="button" disabled={tacticalBusy || directorBusy} onClick={() => { void retryPendingTacticalCommand() }}>{tacticalBusy ? 'Проверяем результат…' : 'Повторить запрос'}</button>
         </section>}
+        {view === 'room' && !trial && !combatActive && !partyDefeated && !showConclusion && <DefeatNotice state={state} players={partyPlayers} />}
         {canOpenDeathScreen && <section className="command-recovery-notice" aria-label="Судьба павших">
           <p>{resolvableFallenHeroes.map((hero) => hero.character).join(', ')} · {resolvableFallenHeroes.length === 1 ? 'герой погиб' : 'герои погибли'}</p>
           <button className="game-action is-primary is-compact" type="button" aria-haspopup="dialog" onClick={() => setOpenDeathCampaign(state.sessionCode)}>Судьба героя</button>
         </section>}
-        {view === 'room' && <div className={`game-area ${combatActive ? 'combat-active' : 'exploration-active'} ${state.isNarrating ? 'is-narrating' : ''} ${needsHeroSetup ? 'needs-hero-setup' : ''}`}>
-          {needsHeroSetup && <section className="hero-setup-notice" aria-label="Подготовка героя">
+        {(view === 'room' || (view === 'settings' && settingsRoom === state.sessionCode)) && <div
+          hidden={view !== 'room'} inert={view !== 'room'} style={view !== 'room' ? { display: 'none' } : undefined}
+          className={`game-area ${combatActive ? 'combat-active' : 'exploration-active'} ${state.isNarrating ? 'is-narrating' : ''} ${needsHeroSetup ? 'needs-hero-setup' : ''}`}>
+          {setupTurnHero ? <section className="hero-setup-notice" aria-label="Подготовка героя">
+            <div><strong>{setupTurnHero.character} · {reactionWindow ? 'Выбор реакции' : 'Ваш ход'}</strong>
+              <p>Повышение уровня приостановлено до конца боя. Сделанные выборы сохранятся.</p></div>
+            <button type="button" className="game-action is-primary is-compact"
+              disabled={underGuard || lifecycleStatus !== 'active' || tacticalBusy || directorBusy || Boolean(pendingTacticalCommand)}
+              onClick={() => reactionWindow ? void useCombatAction(setupTurnHero.id, 'decline-reaction') : void finishMapTurn(setupTurnHero.id)}>
+              {reactionWindow ? 'Не реагировать' : 'Завершить ход'}
+            </button>
+          </section> : needsHeroSetup && <section className="hero-setup-notice" aria-label="Подготовка героя">
             <div><strong>{activePlayer.characterSetupStage === 'leveling' ? `Подготовьте героя к ${(state.character_start_level ?? 1)}-му уровню` : 'Создайте героя, чтобы начать приключение'}</strong>
               <p>{activePlayer.characterSetupStage === 'leveling' ? `Сейчас уровень ${activePlayer.level}. Сохранённые выборы останутся при возвращении.` : 'Выберите класс, расу и историю. После подготовки станут доступны игровые действия.'}</p></div>
             <button className="game-action is-primary is-compact" disabled={!accessibleHeroIds.includes(activePlayer.id)} onClick={() => openHeroEditor(activePlayer.id)}>{accessibleHeroIds.includes(activePlayer.id) ? activePlayer.characterSetupStage === 'leveling' ? 'Продолжить подготовку' : 'Создать героя' : 'Ожидаем владельца героя'}</button>
@@ -1924,6 +1951,7 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
               чужого броска открылась бы дважды. */}
           {combatActive && <DiceTray key={state.sessionCode} compact latestRoll={state.lastDiceRoll} onRoll={(sides) => rollFreeDie(activePlayer.id, sides)} onRollSettled={playDiceSettled} />}
           <DungeonMap
+            suspended={view !== 'room'}
             bestiaryReader={bestiaryReader}
             state={state}
             catalogPolicy={characterCreationCatalog?.catalog_policy}
@@ -1934,7 +1962,7 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
             canConverse={accessibleHeroIds.includes(activePlayer.id)}
             dialogueBusy={tacticalBusy || merchantBusy || directorBusy}
             dialogueDraft={gameSession.dialogueDraft?.actorId === activePlayer.id && gameSession.dialogueDraft.campaignId === state.sessionCode ? gameSession.dialogueDraft : null}
-            canAct={canAct && !state.pendingCheck && !state.pendingAction}
+            canAct={view === 'room' && canAct && !state.pendingCheck && !state.pendingAction}
             tacticalBusy={tacticalBusy || directorBusy || Boolean(state.pendingCheck || state.pendingAction)}
             tacticalError={tacticalError}
             autoAttackRoll={autoAttackRoll}
@@ -1994,6 +2022,7 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
             onTypingChange={updateTypingPresence}
             narrating={state.isNarrating}
             foreignTurn={combatActive && !canControlHero && !canControlSummon ? { turnName: turnActorName, heroName: activePlayer.character } : null}
+            onOpenInventory={() => navigate('inventory')}
             playerHud={<PlayerHud player={hudHero} readied={readiedStatus(state.mechanics?.combat, hudHero, ownedHeroIds)} progression={progression} combatActive={combatActive} status={heroStatusByHero[(hudHero).id]} hazards={((state.mechanics as { hazards?: Record<string, Array<{ id: string; label?: string; severity?: string; description?: string }>> } | undefined)?.hazards?.[(hudHero).id] ?? [])} onCharacter={() => openHeroEditor((hudHero).id)} onInventory={() => navigate('inventory')} />}
             statusContent={<><SceneHeader {...state.scene} illustration={sceneIllustration} illustrationKey={sceneLocationKey} locationArtUrl={locationArtUrl} scenicBackdrop={scenicBackdrop} wantedSigns={state.law?.signs ?? []} />{roomHeaderBar}</>}
             chronicleStatus={roomHeaderBar}
@@ -2070,6 +2099,7 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
         sides={20}
         value={checkDiceScene.value}
         actualResult={checkDiceScene.actualResult}
+        modifierSource={checkDiceScene.modifierSource}
         rolling={checkDiceScene.rolling}
         reducedMotion={reducedMotion}
         title="Проверка"
@@ -2224,8 +2254,15 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
         }}
         portraitControls={customImageControls({ kind: 'hero', heroId: editingPlayerId }) ?? undefined}
       /></Suspense>}
-      {reactionWindow && promptReactionWindow && canAnswerReaction && <ReactionPrompt actorName={String(reactionActorName)} sourceName={String(reactionSourceName)} window={promptReactionWindow} clock={state.turn_clock} busy={tacticalBusy} beneficiaries={reactionBeneficiaries} slotLevels={reactionSlotLevels} onChoose={(actionId, beneficiaryId, slotLevel) => useCombatAction(reactionWindow.actor_id, actionId, reactionWindow.source_actor_id, undefined, beneficiaryId, undefined, slotLevel)} onDecline={() => useCombatAction(reactionWindow.actor_id, 'decline-reaction')} />}
-      {!campaignsOpen && showDeathScreen && <DeathScreen heroes={resolvableFallenHeroes} partyDefeated={partyDefeated} busy={tacticalBusy} error={tacticalError} onResolve={(heroId, resolution, replacementName) => {
+      {reactionWindow && promptReactionWindow && canAnswerReaction && !setupTurnHero && <ReactionPrompt actorName={String(reactionActorName)} sourceName={String(reactionSourceName)} window={promptReactionWindow} clock={state.turn_clock} busy={tacticalBusy} beneficiaries={reactionBeneficiaries} slotLevels={reactionSlotLevels} onChoose={(actionId, beneficiaryId, slotLevel) => useCombatAction(reactionWindow.actor_id, actionId, reactionWindow.source_actor_id, undefined, beneficiaryId, undefined, slotLevel)} onDecline={() => useCombatAction(reactionWindow.actor_id, 'decline-reaction')} />}
+      {!campaignsOpen && !showDeathScreen && !showConclusion && lifecycleStatus === 'active' && !combatActive && view === 'room' && trial && <CrownHearing
+        key={state.sessionCode + trial.encounter_id} trial={trial} players={partyPlayers}
+        actorId={activePlayer.id} ownedHeroIds={ownedHeroIds} interaction={state.agentInteraction}
+        busy={tacticalBusy || directorBusy} error={directorError || tacticalError}
+        onRetry={pendingTacticalCommand ? retryPendingTacticalCommand : undefined}
+        onPropose={gameSession.proposeCrownTrial} onVote={voteAgentInteraction} onAbstain={abstainAgentInteraction}
+        onCampaigns={() => setCampaignsOpen(true)} />}
+      {!campaignsOpen && showDeathScreen && <DeathScreen heroes={resolvableFallenHeroes} fallenNames={fallenHeroes.map(hero => hero.character)} partyDefeated={partyDefeated} busy={tacticalBusy} error={tacticalError} onResolve={(heroId, resolution, replacementName) => {
         if (resolution === 'replace') setReplacementEditorId(heroId)
         void resolveHeroDeath(heroId, resolution, replacementName)
       }} onClose={() => setOpenDeathCampaign(null)} onContinueToEpilogue={() => setReviewedPartyDefeat(state.sessionCode)} />}

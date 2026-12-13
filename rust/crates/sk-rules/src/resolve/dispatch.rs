@@ -53,6 +53,8 @@ fn branch(r: &mut Resolve<'_>) -> Flow {
         "ClearDoorBarricade" => doors::clear_door_barricade(r),
         "OperateDoor" => doors::operate_door(r),
         "OperateSceneObject" => objects::operate_scene_object(r),
+        super::crown_trial::PROPOSE => super::crown_trial::propose(r),
+        super::crown_trial::DECIDE => super::crown_trial::decide(r),
         crate::scene::astohan::DECISION => scene::resolve_level_decision(r),
         "UseLevelTransition" => scene::use_level_transition(r),
         "AttackNpc" => combat_lifecycle::attack_npc(r),

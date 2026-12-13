@@ -197,7 +197,7 @@ test('прицел применяется кликом по карте без о
   // Ответ от предыдущего прицела дротиков не сбрасывает новый выбор.
   assert.match(issue, /if \(outcome\.ok && \(!missileScope \|\| currentMissileScope\.current === missileScope\)\) \{[^}]*setCombatMode\('weapon'\)[^}]*return true/u)
   assert.match(issue, /finally \{\s+spellCommandInFlight\.current = false/u)
-  assert.match(source, /onCancelAiming=\{spellAiming \? clearPrepared : undefined\}/u)
+  assert.match(source, /onCancelAiming=\{preparingCommand && !missileSubmitting \? clearPrepared : undefined\}/u)
   assert.match(source, /combatMode !== 'magic' && inspectedTarget && inspectedAnchor/u)
 })
 

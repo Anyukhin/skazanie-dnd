@@ -34,23 +34,51 @@ pub fn class_spell(spell: &Value, class: &str) -> bool {
     })
 }
 
-/// Подклассы двенадцати классов по PHB 2014, гл. 3. Сравнение по id карточки
-/// из `dndsu-class-actions-1-12`, а не по русскому имени или порядку записей.
-pub const SUBCLASSES: [&str; 40] = [
-    "barbarian-put-berserka", "barbarian-put-totemnogo-voina",
-    "bard-kollegiya-doblesti", "bard-kollegiya-znaniy",
-    "cleric-domen-buri", "cleric-domen-voyny", "cleric-domen-zhizni", "cleric-domen-znaniy",
-    "cleric-domen-obmana", "cleric-domen-prirody", "cleric-domen-sveta",
-    "druid-krug-zemli", "druid-krug-luny",
+/// Официальные подклассы 2014 для двенадцати классов. Явный перечень
+/// исключает автоматическое подключение новых источников при импорте.
+pub const SUBCLASSES: [&str; 114] = [
+    "barbarian-put-berserka", "barbarian-put-totemnogo-voina", "barbarian-put-bushuyuschego-v-boyu",
+    "barbarian-put-burevestnika", "barbarian-put-predka-hranitelya", "barbarian-put-fanatika",
+    "barbarian-put-dikoy-magii", "barbarian-put-zverya", "barbarian-put-velikana",
+    "bard-kollegiya-doblesti", "bard-kollegiya-znaniy", "bard-kollegiya-mechey",
+    "bard-kollegiya-ocharovaniya", "bard-kollegiya-shepotov", "bard-kollegiya-krasnorechiya",
+    "bard-kollegiya-sozidaniya", "bard-kollegiya-duhov",
+    "cleric-domen-buri", "cleric-domen-voyny", "cleric-domen-zhizni",
+    "cleric-domen-znaniy", "cleric-domen-obmana", "cleric-domen-prirody",
+    "cleric-domen-sveta", "cleric-domen-smerti", "cleric-domen-magii",
+    "cleric-domen-kuzni", "cleric-domen-upokoeniya", "cleric-domen-mira",
+    "cleric-domen-poryadka", "cleric-domen-sumerek",
+    "druid-krug-zemli", "druid-krug-luny", "druid-krug-pastyrya",
+    "druid-krug-snov", "druid-krug-dikogo-ognya", "druid-krug-zvezd",
+    "druid-krug-spor",
     "fighter-master-boevyh-iskusstv", "fighter-misticheskiy-rytsar", "fighter-chempion",
+    "fighter-rytsar-purpurnogo-drakona", "fighter-kavalerist", "fighter-misticheskiy-luchnik",
+    "fighter-samuray", "fighter-rytsar-eha", "fighter-psi-voin",
+    "fighter-runnyy-rytsar",
     "monk-put-otkrytoy-ladoni", "monk-put-teni", "monk-put-chetyreh-stihiy",
+    "monk-put-dolgoy-smerti", "monk-put-kenseya", "monk-put-pyanogo-mastera",
+    "monk-put-solnechnoy-dushi", "monk-put-astralnogo-tela", "monk-put-miloserdiya",
+    "monk-put-voshodyaschego-drakona",
     "paladin-klyatva-predannosti", "paladin-klyatva-drevnih", "paladin-klyatva-mesti",
-    "ranger-ohotnik", "ranger-povelitel-zverey",
+    "paladin-klyatvoprestupnik", "paladin-klyatva-korony", "paladin-klyatva-iskupleniya",
+    "paladin-klyatva-pokoreniya", "paladin-klyatva-slavy", "paladin-klyatva-smotriteley",
+    "ranger-ohotnik", "ranger-povelitel-zverey", "ranger-strannik-gorizonta",
+    "ranger-sumrachnyy-ohotnik", "ranger-ubiytsa-chudovisch", "ranger-strannik-fey",
+    "ranger-hranitel-roya", "ranger-naezdnik-na-dreyke",
     "rogue-vor", "rogue-ubiytsa", "rogue-misticheskiy-lovkach",
-    "sorcerer-nasledie-drakoney-krovi", "sorcerer-dikaya-magiya",
+    "rogue-duelyant", "rogue-kombinator", "rogue-skaut",
+    "rogue-syschik", "rogue-fantom", "rogue-klinok-dushi",
+    "sorcerer-nasledie-drakoney-krovi", "sorcerer-dikaya-magiya", "sorcerer-bozhestvennaya-dusha",
+    "sorcerer-tenevaya-magiya", "sorcerer-shtormovoe-koldovstvo", "sorcerer-aberrantnyy-razum",
+    "sorcerer-zavodnaya-dusha", "sorcerer-lunnoe-charodeystvo",
     "warlock-arhifeya", "warlock-ischadie", "warlock-velikiy-drevniy",
-    "wizard-shkola-voploscheniya", "wizard-shkola-vyzova", "wizard-shkola-illyuzii", "wizard-shkola-nekromantii",
-    "wizard-shkola-ograzhdeniya", "wizard-shkola-ocharovaniya", "wizard-shkola-preobrazovaniya", "wizard-shkola-proritsaniya",
+    "warlock-bessmertnyy", "warlock-vedmovskoy-klinok", "warlock-nebozhitel",
+    "warlock-bezdonnyy", "warlock-geniy", "warlock-nezhit",
+    "wizard-shkola-voploscheniya", "wizard-shkola-vyzova", "wizard-shkola-illyuzii",
+    "wizard-shkola-nekromantii", "wizard-shkola-ograzhdeniya", "wizard-shkola-ocharovaniya",
+    "wizard-shkola-preobrazovaniya", "wizard-shkola-proritsaniya", "wizard-voennaya-magiya",
+    "wizard-magiya-hronurgii", "wizard-magiya-graviturgii", "wizard-orden-pistsov",
+    "wizard-pesn-klinka",
 ];
 
 /// Базовые варианты существующих групп выбора. Число выборов и уровень

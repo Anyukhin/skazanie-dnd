@@ -92,6 +92,7 @@ pub fn apply_event_checked(state: &mut Value, event: &Event) -> Reduced {
     let branch = match handler(&event.event_type) {
         Some(apply) => apply(state, event),
         // События Rust без метки JS: своя ветка, если она есть.
+        None if event.event_type == "CrownCustodyChanged" => turns::crown_custody_changed(state, event),
         None if event.event_type == "ActorWalkAdjusted" => scene::actor_walk_adjusted(state, event),
         None if event.event_type == crate::terrain_marks::EVENT_TYPE => {
             crate::terrain_marks::apply_marked(state, event);
@@ -113,6 +114,7 @@ pub fn apply_event_checked(state: &mut Value, event: &Event) -> Reduced {
         "DoorStateChanged" | "DoorBarricaded" => crate::geometry::walk::center_obstructed(state, true),
         _ => {}
     }
+    crate::resolve::seating::apply(state, event);
     crate::scene_maps::remember_current_scene_map(state);
     let event_json = serde_json::to_value(event).unwrap_or(Value::Null);
     if let Err(error) = registries::apply_registries(state, &event_json) {

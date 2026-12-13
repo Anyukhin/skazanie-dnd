@@ -146,7 +146,7 @@ export const RAIL_HEIGHT_KEY = 'skazanie-rail-height-v1'
 export const HUD_ROWS_KEY = 'skazanie-hud-rows-v1'
 export const HUD_ROWS_MIN = 2
 export const HUD_ROWS_MAX = 5
-export const HUD_ROWS_DEFAULT = 3
+export const HUD_ROWS_DEFAULT = 2
 /** Сколько рядов помещается: панель не выше 40 % окна, доска остаётся главной.
     112 px — лоток, вкладки и поля панели, 52 px — ряд плиток с зазором. */
 export function hudRowsLimit(viewportHeight: number) {
@@ -156,13 +156,15 @@ export const SERVER_WIDTH_KEY = 'skazanie-server-width-v1'
 export const TILE_LOCK_KEY = 'skazanie-tiles-locked-v1'
 export const TILE_ORDER_KEY = 'skazanie-tile-order-v1'
 /* Хроника свёрнута во вкладку у края стола: бой и исследование целиком на
-   доске, а слово Рассказчику — одним щелчком по вкладке или «Своё действие». */
+   доске, а слово Рассказчику — одним щелчком по вкладке. */
 export const CHAT_COLLAPSED_KEY = 'skazanie-chat-collapsed-v1'
 /* Высота поля ввода под хроникой: тянется ручкой над полем. */
 export const COMPOSER_HEIGHT_KEY = 'skazanie-composer-height-v1'
 export const MAP_LEGEND_KEY = 'skazanie-map-legend-open-v1'
 export const BASE_ATTACK_ID = '__base-attack__'
 export const SCENE_OBJECT_VERB_LABELS: Record<SceneObjectIntent, string> = {
+  sit: 'Сесть за стол',
+  stand: 'Встать из-за стола',
   inspect: 'Осмотреть',
   open: 'Открыть',
   lockpick: 'Взломать',
@@ -851,21 +853,21 @@ export function PartyQuestHud({ state, weather, onResolvePromise }: { state: Gam
   </aside>
 }
 
-export function CombatTurnClock({ clock, actorName, compact = false }: { clock: GameState['turn_clock']; actorName?: string; compact?: boolean }) {
+export function CombatTurnClock({ clock, actorName, compact = false, inPanel = false }: { clock: GameState['turn_clock']; actorName?: string; compact?: boolean; inPanel?: boolean }) {
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
     setNow(Date.now())
-    if (!clock) return
+    if (!turnClockPresentation(clock)) return
     const timer = window.setInterval(() => setNow(Date.now()), 250)
     return () => window.clearInterval(timer)
-  }, [clock?.deadline_at, clock?.turn_id])
+  }, [clock?.deadline_at, clock?.turn_id, clock?.duration_ms])
   const presentation = turnClockPresentation(clock, now)
   if (!presentation) return null
   /* Компактный вид — для полоски хода: одни цифры и нить таймера, а подпись
      «до автопропуска» уходит в title и aria — в строке шириной с колонку ей
      места нет, а смысл цифр и так ясен из соседства с именем ходящего. */
   const caption = `${clock?.reaction_window_id ? 'Ответ на реакцию' : 'До автопропуска'}${actorName ? ` · ${actorName}` : ''}`
-  return <div
+  const timer = <div
     className={`combat-turn-clock ${compact ? 'compact' : ''} ${presentation.urgent ? 'urgent' : ''} ${presentation.expired ? 'expired' : ''}`}
     role="timer"
     aria-live={presentation.urgent ? 'polite' : 'off'}
@@ -876,6 +878,7 @@ export function CombatTurnClock({ clock, actorName, compact = false }: { clock: 
     <b>{presentation.label}</b>
     <span aria-hidden="true"><i style={{ width: `${presentation.remainingRatio * 100}%` }} /></span>
   </div>
+  return inPanel ? <div className="hud-turn-clock"><small>{clock?.reaction_window_id ? 'На ответ' : 'До пропуска'}</small>{timer}</div> : timer
 }
 
 /** Рамка фишки в момент наведения — якорь для поповера инспектора цели. */

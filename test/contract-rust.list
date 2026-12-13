@@ -142,11 +142,11 @@ test/merchant-lifecycle-api.test.mjs  # lifecycle-команды ведущег�
 
 # С17 (2026-10-24): системный такт, мировые часы, зацепки героев, координатор хода боя.
 # mvp-player-cycle-api зовёт system-tick, но идёт через /autonomy/advance (С18.4) — вне списка до неё.
-test/authoritative-combat-api.test.mjs   # turn_clock комнаты от координатора хода боя, бой через /commands, restart
+test/authoritative-combat-api.test.mjs   # бой без таймера, ручное завершение хода через /commands и перезапуск
 test/captives-api.test.mjs               # голод пленного: серверные часы без system-tick, сутки одним коммитом
 test/world-rumor-clock-api.test.mjs      # часы молвы идут сами: слух и репутация после создания кампании
 test/hero-hooks-api.test.mjs             # зацепки героя на хуке проекции: одно плетение, переживает restart
-test/reaction-preferences-api.test.mjs   # режим реакции своего героя, повтор и restart (DND_COMBAT_TURN_TIMEOUT_MS)
+test/reaction-preferences-api.test.mjs   # режим реакции своего героя, повтор и перезапуск
 test/merchant-api.test.mjs               # торговля игрока и POST /system-tick с часами лавки (С14 + С18.2 + С17)
 # С18.3 (2026-10-24): сборка встречи POST encounters/assemble. shillelagh-api проходит
 # сборку, но запускает сервер с preload (кости) — вне списка до перевода на dice;
@@ -212,6 +212,8 @@ test/request-reading-traps-api.test.mjs # ловушки прочтения: д�
 test/place-encounters-api.test.mjs # встречи по месту: змей у озера по приходу (SRD 5.2.1 — гигантский крокодил: укус опутывает, хвост сбивает), свои составы озера и проклятого леса без драконов и толпы, в лагере драки нет
 test/protected-npc-api.test.mjs # подтверждение самостоятельного расследования и вражды с Аресом, защита придворных, розыск и повтор
 test/scenario-hostility-api.test.mjs # отдельное согласие на вражду, права, сбой после голоса, повтор и восстановление боя
+test/council-seats-api.test.mjs # общие стулья совета, туман, обход придворных, перезапуск и replay
+test/crown-trial-api.test.mjs # стража и суд Ареса, единогласие, продолжение игры и окончательная гибель
 test/astohan-court-api.test.mjs # личный отказ, снабжение и память придворных, смена власти и видимость улик
 test/astohan-landings-api.test.mjs # двор, порт, таверна и башня Ломара, голоса двух игроков и возврат
 test/astohan-cave-route-api.test.mjs # общая улика открывает путь к пещере, письмо доступно за дверью
@@ -261,7 +263,7 @@ test/astohan-ash-gate-api.test.mjs # улика с заставы и два сч
 test/melee-obstruction-api.test.mjs # ближний удар и прогноз через стену или дверь, повтор после перезапуска
 test/astohan-pilot-progression-api.test.mjs # импорт четырёх листов, повышение до 10-го и боевые действия варвара
 test/core-catalog-policy-api.test.mjs # каталог новой кампании Асстохана 2014, импорт, прежние сохранения и редакция 2024
-test/pending-attack-idempotency-api.test.mjs # повтор атаки во время реакции и после ответа, конфликт изменённой команды
+test/pending-attack-idempotency-api.test.mjs # ход и реакция двух игроков без таймера, повтор атаки и конфликт изменённой команды
 test/random-hero-start-level-api.test.mjs # случайный герой каждого класса доводится до стартового уровня кампании
 test/combat-sense-ready-api.test.mjs # личная сводка паладина, условие готовности, концентрация и расход реакции
 test/combat-class-damage-2014.test.mjs # классовый урон варвара и паладина, границы уровня, дистанции и редакции

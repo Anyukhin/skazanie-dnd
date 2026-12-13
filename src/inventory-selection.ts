@@ -35,3 +35,24 @@ export function equipmentChoice(item: InventoryItem, inventory: InventoryItem[],
 export function selectedInventoryItem(items: InventoryItem[], selectedId: string | null) {
   return items.find((item) => item.id === selectedId) ?? items[0] ?? null
 }
+
+export function russianDice(expression: string) {
+  return expression.replace(/(\d)d(?=\d)/gi, '$1к')
+}
+
+/** Варианты хвата относятся к атаке. Доступность второй руки задаётся отдельно. */
+export function weaponGripHint(item: InventoryItem, inventory: InventoryItem[]) {
+  if (!item.combat || item.type !== 'weapon') return ''
+  const modes = item.combat.modes ?? []
+  const one = modes.find(mode => mode.id === 'melee')
+  const both = modes.find(mode => mode.id === 'two-handed')
+  const occupied = inventory.find(entry => entry.equipped && equipSlotOf(entry) === 'off_hand')
+  const grip = one && both
+    ? `Базовый урон одной рукой — ${russianDice(one.damage)}, двумя — ${russianDice(both.damage)}. ${occupied
+      ? `Для хвата двумя руками освободите вторую руку. Сейчас там «${occupied.name}».`
+      : 'При атаке откройте «Параметры действия» и выберите «Двумя руками».'}`
+    : item.combat.twoHanded ? 'Занимает обе руки.' : ''
+  const offHand = item.combat.kind === 'melee' && !item.combat.twoHanded && !item.capabilities?.off_hand
+    ? 'Во вторую руку отдельно можно взять только лёгкое оружие ближнего боя или щит.' : ''
+  return [grip, offHand].filter(Boolean).join(' ')
+}

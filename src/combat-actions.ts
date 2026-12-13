@@ -1,3 +1,4 @@
+import modernSubclasses from '../data/subclasses-2024.json'
 import catalogPayload from '../data/dndsu-class-actions-1-12.json'
 import buildRules from '../data/dndsu-class-build-rules-1-12.json'
 import type { CatalogPolicy, CombatAction, Player } from './types'
@@ -143,6 +144,7 @@ function optionalFeatureSelected(player: Player, featureId: string) {
 
 export function subclassOptionsFor(player?: Player, policy?: CatalogPolicy) {
   const classKey = playerClassKey(player)
+  if (player?.subclassCatalogVersion === modernSubclasses.version) return modernSubclasses.options.filter(entry => entry.classKey === classKey)
   const options = classKey ? generatedClasses.get(classKey)?.subclasses ?? [] : []
   return policy ? options.filter((option) => policy.subclass_ids.includes(option.id)) : options
 }

@@ -195,7 +195,7 @@ fn recorded_world_destination(state: &Value, decision: &Value) -> Option<String>
 fn is_exit_vote(decision: &Value) -> bool {
     decision["type"] == "vote"
         && !decision["id"].as_str().is_some_and(|id| id.starts_with("autonomy-"))
-        && !["questAcceptance", "questAbandonment", "scenarioTreaty", "scenarioLine", "scenarioHostility", "levelTransition"]
+        && !["questAcceptance", "questAbandonment", "scenarioTreaty", "scenarioLine", "scenarioHostility", "crownTrial", "levelTransition"]
             .iter().any(|field| decision.get(field).is_some())
 }
 

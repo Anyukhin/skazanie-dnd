@@ -62,20 +62,46 @@ pub fn npc_activity(profile: &Value) -> Option<Value> {
     Some(json!({ "kind": kind, "text": text }))
 }
 
+/// У старых партий Асстохана нет флага фоновых жителей. Разрешение
+/// ограничено исходной галереей и тремя именными постами у карты.
+pub fn council_gallery(state: &Value) -> bool {
+    state["scene"]["location_id"] == "astohan-stormberg"
+        && state["scene"]["map"]["seed"] == "authored-tactical:astohan-stormberg:v1"
+        && !matches!(state["mechanics"]["crown_trial"]["status"].as_str(), Some("held" | "caught"))
+        && state["agentInteraction"].is_null()
+}
+
+fn gallery_route(id: &str) -> &'static [(i64, i64)] {
+    match id {
+        // Командующая проходит от стола к восточной колонне, посланница
+        // подносит письмо к северному стулу, хранитель изучает южный край карты.
+        "astohan-ivara" => &[(13, 9), (13, 8), (14, 8), (15, 8), (15, 9), (15, 10)],
+        "astohan-mira" => &[(13, 8), (13, 7), (13, 6), (14, 6), (14, 7)],
+        "astohan-oren" => &[(13, 10), (13, 11), (14, 11)],
+        _ => &[],
+    }
+}
+
 /// За один ход двигается не более одного жителя. Используем порядок
 /// постов: обычный редьюсер переставляет сдвинувшегося в конец списка.
 /// Сюжетные посты и прилавки сохраняют место. Заговорить с жителем можно
 /// даже после хода другого героя — в двух шагах от любого героя он ждёт.
 pub fn plan_resident_step(state: &Value, from: Option<&Value>, unsafe_at: impl Fn(i64, i64) -> bool) -> Option<Value> {
     let combat = &state["mechanics"]["combat"];
-    if state["resident_policy_id"] != crate::residents::POLICY || combat["active"] == true || !combat["reaction_window"].is_null() {
+    let gallery = council_gallery(state);
+    let ordinary = state["resident_policy_id"] == crate::residents::POLICY;
+    if (!ordinary && !gallery) || combat["active"] == true || !combat["reaction_window"].is_null() {
         return None;
     }
     let location = scene_location_id(state);
     let world = &state["npc_world"];
     let residents: Vec<_> = social_npcs(state).iter()
-        .filter(|npc| npc["id"].as_str().is_some_and(|id| id.starts_with("resident-")))
-        .filter(|npc| array(npc.get("tags")).iter().any(|tag| tag == "resident"))
+        .filter(|npc| {
+            let id = npc["id"].as_str().unwrap_or_default();
+            let tags = array(npc.get("tags"));
+            (ordinary && id.starts_with("resident-") && tags.iter().any(|tag| tag == "resident"))
+                || (gallery && !gallery_route(id).is_empty() && tags.iter().any(|tag| tag == "post:gallery"))
+        })
         .filter(|npc| npc_at_current_location(Some(npc), state))
         .filter(|npc| npc["visibility"] != "gm_only" || npc["reveal_on_presence"] == true)
         .collect();
@@ -133,6 +159,8 @@ pub fn plan_resident_step(state: &Value, from: Option<&Value>, unsafe_at: impl F
     for (post, id, x, y) in eligible {
         let Some(start) = cell_at(&map, x, y).filter(|c| c.revealed && c.passable) else { continue };
         let anchor = post["anchor_prop_id"].as_str().unwrap_or_default();
+        let route = gallery_route(id);
+        let mut reason = "resident-step-v1";
         let (ax, ay) = if anchor.is_empty() {
             // На пустой автокарте каждый участок 3×3 имеет неизменный центр.
             // Шаги не выводят за его границу даже после перезапуска.
@@ -141,7 +169,7 @@ pub fn plan_resident_step(state: &Value, from: Option<&Value>, unsafe_at: impl F
             let Some(prop) = map.props.iter().find(|prop| prop.id == anchor) else { continue };
             let cells = prop_cells(prop);
             let Some(&(ax, ay)) = cells.iter().min_by_key(|&&(a, b)| x.abs_diff(a).max(y.abs_diff(b))) else { continue };
-            if x.abs_diff(ax).max(y.abs_diff(ay)) > 2 || !cell_at(&map, ax, ay).is_some_and(|c| c.revealed) {
+            if (route.is_empty() && x.abs_diff(ax).max(y.abs_diff(ay)) > 2) || !cell_at(&map, ax, ay).is_some_and(|c| c.revealed) {
                 continue;
             }
             (ax, ay)
@@ -151,9 +179,23 @@ pub fn plan_resident_step(state: &Value, from: Option<&Value>, unsafe_at: impl F
         // от опоры. Проверка ребра не даёт пересечь стену между клетками.
         let mut steps = [(1, 0), (0, 1), (-1, 0), (0, -1)];
         steps.sort_by_key(|&(dx, dy)| ((y - ay) * dx - (x - ax) * dy, (x + dx - ax).abs().max((y + dy - ay).abs())));
-        for (dx, dy) in steps {
+        let mut count = steps.len();
+        if !route.is_empty() {
+            if anchor != "war-table" || map.level_index != 0 || (map.width, map.height) != (24, 18)
+                || map.prop(anchor).is_none_or(|table| table.asset_id != "table_royal" || !table.state.is_empty())
+            {
+                continue;
+            }
+            let Some(i) = route.iter().position(|&cell| cell == (x, y)) else { continue };
+            let back = i + 1 == route.len() || (i > 0 && post["placement_reason"] == "council-return-v1");
+            reason = if back { "council-return-v1" } else { "council-round-v1" };
+            let (nx, ny) = route[if back { i - 1 } else { i + 1 }];
+            steps[0] = (nx - x, ny - y);
+            count = 1;
+        }
+        for &(dx, dy) in &steps[..count] {
             let (nx, ny) = (x + dx, y + dy);
-            if near(nx, ny) || nx.abs_diff(ax).max(ny.abs_diff(ay)) > radius
+            if near(nx, ny) || (route.is_empty() && nx.abs_diff(ax).max(ny.abs_diff(ay)) > radius)
                 || !cell_allowed(&map, nx as f64, ny as f64, &occupied, &props, None)
                 || movement_step_blocked(&map, x, y, nx, ny).unwrap_or(true)
                 || !cell_at(&map, nx, ny).is_some_and(|c| {
@@ -171,7 +213,7 @@ pub fn plan_resident_step(state: &Value, from: Option<&Value>, unsafe_at: impl F
                 "payload": {
                     "npc_id": id, "location_id": location, "from": { "x": x, "y": y },
                     "x": nx, "y": ny, "anchor_prop_id": anchor,
-                    "placement_reason": "resident-step-v1", "policy_id": NPC_WORLD_POLICY_ID
+                    "placement_reason": reason, "policy_id": NPC_WORLD_POLICY_ID
                 }
             }));
         }

@@ -1974,6 +1974,11 @@ fn player_items_with_capabilities(players: Option<&Value>, viewer: &str, ruleset
         }
         let own = viewer.is_empty() || js::s(get(Some(player), "id")) == viewer;
         let Value::Object(mut public) = public_actor_with_footprint(player, false) else { continue };
+        if let (Some(state), Some(id)) = (state, player["id"].as_str()) {
+            if let Some(seat) = state["mechanics"]["council_seats"][id].as_str() {
+                public.insert("seat_id".into(), json!(seat));
+            }
+        }
         if public.get("appearanceV1").is_some_and(|look| sk_chargen::hero_appearance::validate(look, player.get("abilityGeneration")).is_err()) {
             public.shift_remove("appearanceV1");
         }
@@ -2191,6 +2196,7 @@ fn admin_room(state: &Value, actor: &Value) -> R<Value> {
     room.insert("weather_by_actor".into(), weather_by_actor_for(state, true, &actor_s));
     let mut mechanics = spread_any(coalesce(get(source, "mechanics"), None));
     project_authored_epilogue(state, &mut mechanics);
+    project_court(state, &mut mechanics);
     let mut movement = Map::new();
     for actor in actor_list(source, &["players", "actors", "enemies"])? {
         let id = actor_key(actor)?;
@@ -2487,6 +2493,9 @@ fn protected_npcs_peaceful(state: &Value, mut scene_npcs: Vec<Value>) -> Vec<Val
             npc["can_start_combat"] = Value::Bool(false);
         }
         if peaceful && npc["alive"] == true && npc["stance"] == "neutral" {
+            if let Some(seat) = state["mechanics"]["council_seats"][&id].as_str() {
+                npc["seat_id"] = json!(seat);
+            }
             if let Some(activity) = arr(state["social"].get("npcs")).iter().find(|profile| profile["id"] == id)
                 .and_then(sk_npc_world::npc_positioning::npc_activity)
             {
@@ -2804,6 +2813,15 @@ fn visible_social_ids(state: Option<&Value>, visible: &IndexSet<String>) -> R<In
         .collect())
 }
 
+fn project_court(state: &Value, mechanics: &mut Map<String, Value>) {
+    if let Some(offer) = sk_rules::resolve::crown_trial::legacy_offer(state) {
+        mechanics.insert("crown_trial".into(), offer);
+    } else if state["mechanics"]["crown_trial"]["encounter_id"] != state["mechanics"]["encounter"]["id"]
+        || state["scene"]["location_id"] != "astohan-stormberg" {
+        mechanics.shift_remove("crown_trial");
+    }
+}
+
 fn project_authored_epilogue(state: &Value, mechanics: &mut Map<String, Value>) {
     let Some(lifecycle) = mechanics.get_mut("campaign_lifecycle").and_then(Value::as_object_mut) else { return };
     if let Some(epilogue) = sk_director::campaign_lifecycle::authored_completed_epilogue(state) {
@@ -2828,6 +2846,8 @@ fn player_mechanics(
     let source = Some(state);
     let mut out = spread_any(mechanics);
     project_authored_epilogue(state, &mut out);
+    project_court(state, &mut out);
+    out.shift_remove("council_seats");
     for key in ["enemy_knowledge", "active_effects", "concentration", "reaction_preferences"] {
         out.shift_remove(key);
     }

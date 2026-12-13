@@ -1,6 +1,21 @@
 import type { GameState, TacticalMap } from './types'
 import { revealedAt } from './tactical-map-client'
 
+export const councilSeats = [
+  { id: 'council-west-north', x: 10, y: 7, seatX: 11.20, seatZ: 7.55, yaw: Math.PI / 2 },
+  { id: 'council-west-south', x: 10, y: 9, seatX: 11.20, seatZ: 9.45, yaw: Math.PI / 2 },
+  { id: 'council-east-north', x: 13, y: 7, seatX: 12.80, seatZ: 7.55, yaw: -Math.PI / 2 },
+  { id: 'council-east-south', x: 13, y: 9, seatX: 12.80, seatZ: 9.45, yaw: -Math.PI / 2 },
+] as const
+
+export function councilTable(map: TacticalMap | null | undefined) {
+  if (!map || map.locationId !== 'astohan-stormberg' || map.levelIndex !== 0
+    || map.seed !== 'authored-tactical:astohan-stormberg:v1' || map.width !== 24 || map.height !== 18) return
+  return map.props.find(p => p.id === 'war-table' && p.assetId === 'table_royal'
+    && !p.state && !p.mount && p.blocksMove && (p.x === 12 || p.x === 12.5) && p.y === 8.5 && p.rotation === 90 && p.scale === 1
+    && p.footprint.length === 10 && [11, 12].every(x => [6, 7, 8, 9, 10].every(y => p.footprint.some(c => c.x === x && c.y === y))))
+}
+
 export const kingId = 'astohan-ares'
 const court = new Set([kingId, 'astohan-mira', 'astohan-ivara', 'astohan-oren'])
 type Participant = { id: string; x: number; y: number; kind: string; defeated?: boolean }

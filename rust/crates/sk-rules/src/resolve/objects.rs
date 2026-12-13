@@ -183,6 +183,9 @@ pub fn operate_scene_object(r: &mut Resolve<'_>) -> Flow {
     let Some(index) = map.props.iter().position(|candidate| Some(candidate.id.as_str()) == wanted) else {
         return Err(rule("Такого объекта нет на карте", "SCENE_OBJECT_NOT_FOUND"));
     };
+    if matches!(r.command["intent"].as_str(), Some("sit" | "stand")) {
+        return super::seating::operate(r, &map);
+    }
     let tactical_prop = map.props[index].clone();
     let prop = props[index].clone();
     let prop_id = Value::String(tactical_prop.id.clone());

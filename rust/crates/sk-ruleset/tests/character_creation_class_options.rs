@@ -51,3 +51,23 @@ fn tempest_domain_spells_by_level() {
     let tempest_option = option["subclass_options"].as_array().and_then(|options| options.iter().find(|entry| entry["id"] == json!("tempest"))).cloned();
     assert_eq!(tempest_option.map(|entry| entry["domain_spells"]["always_prepared"].clone()), Some(json!(true)));
 }
+
+#[test]
+fn supplements_keep_first_level_choices_separate_from_phb_grants() {
+    for (class, count, skills) in [
+        ("cleric", 7, ["history", "religion"]),
+        ("sorcerer", 6, ["arcana", "persuasion"]),
+        ("warlock", 6, ["arcana", "history"]),
+    ] {
+        assert_eq!(m::additional_subclasses(class).count(), count);
+        for entry in m::additional_subclasses(class) {
+            let result = m::class_benefits_for(Some(&json!(class)), Some(&json!({"skills":skills, "subclass":entry["label"]})), None);
+            assert_eq!(result["ok"], true, "{result}");
+            assert_eq!(result["subclass"]["id"], entry["id"]);
+            assert_eq!(result["subclass"]["features"], json!([]));
+            assert!(result["subclass"]["domain_spells"].is_null());
+            assert!(result["subclass"]["expanded_spell_list"].is_null());
+            assert!(sk_ruleset::catalog_policy::SUBCLASSES.contains(&entry["id"].as_str().unwrap()));
+        }
+    }
+}

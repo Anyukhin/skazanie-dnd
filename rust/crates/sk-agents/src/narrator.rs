@@ -3274,8 +3274,21 @@ fn deterministic_narration_candidate(brief: &Value, resolve: NameResolver<'_>, v
         vec![without_visible_numbers(&outcome_detail)]
     } else {
         let source = if ordered.len() > 4 && !essential.is_empty() { &essential } else { &ordered };
+        // Обе створки меняют коллизию своими событиями, но в рассказе
+        // одно открытие галереи не должно звучать дважды.
+        let mut gallery_changes = IndexSet::new();
         source
             .iter()
+            .filter(|event| {
+                if event_type(event) != Some("DoorStateChanged")
+                    || !matches!(payload_field(event, "door_id").and_then(Value::as_str),
+                        Some("ares-gallery-entrance-west" | "ares-gallery-entrance-east"))
+                {
+                    return true;
+                }
+                gallery_changes.insert((js::s(event.get("command_id")), js::s(event.get("actor_id")),
+                    js::s(payload_field(event, "state"))))
+            })
             .map(|event| {
                 let spoken = if living.is_some() && event_type(event) == Some("AbilityCheckResolved") { living_check_summary(event, resolve, variant) } else { None };
                 spoken.unwrap_or_else(|| without_visible_numbers(&qualitative_event_summary(event, resolve)))

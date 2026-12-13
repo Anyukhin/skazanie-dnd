@@ -96,8 +96,8 @@ pub struct Config {
     pub openrouter_api_key: String,
     /// В production фиксирован openrouter.ai; loopback override только в тестах.
     pub openrouter_base_url: String,
-    /// `Number(DND_COMBAT_TURN_TIMEOUT_MS || 120000)`.
-    pub combat_turn_timeout_ms: f64,
+    /// Прежний режим только для эталонного теста координатора.
+    pub combat_turn_timeout_ms: Option<i64>,
     /// `DND_IMAGE_MODEL || 'openai/gpt-image-1'`.
     pub image_model: String,
     /// `['on','true','1','yes'].includes(String(DND_RUNTIME_IMAGE_GENERATION ?? '').trim().toLowerCase())`.
@@ -249,7 +249,7 @@ impl Config {
             ollama_base_url,
             openrouter_api_key,
             openrouter_base_url: openrouter_test_url(env).unwrap_or_else(|| DEFAULT_OPENROUTER_BASE_URL.to_string()),
-            combat_turn_timeout_ms: env_number(env, "DND_COMBAT_TURN_TIMEOUT_MS", 120_000.0),
+            combat_turn_timeout_ms: None,
             image_model: non_empty(env("DND_IMAGE_MODEL")).unwrap_or_else(|| DEFAULT_IMAGE_MODEL.to_string()),
             runtime_image_generation: ["on", "true", "1", "yes"].contains(&lowered(env("DND_RUNTIME_IMAGE_GENERATION")).as_str()),
             architect_alert_threshold: env_number(env, "DND_ARCHITECT_ALERT_THRESHOLD", sk_agents_base::architect_usage::DEFAULT_ARCHITECT_ALERT_THRESHOLD as f64),

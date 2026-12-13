@@ -34,6 +34,7 @@ export function dialogueRoll(events: GameEvent[] | undefined, hero: string, npc:
   if (integer(roll.bardic_inspiration) && roll.bardic_inspiration > 0) extras.push('Вдохновение барда +' + roll.bardic_inspiration)
   return {
     value: roll.kept, modifier: roll.total - roll.kept, total: roll.total, success: roll.success,
+    ...(typeof roll.ability === 'string' && { ability: roll.ability }),
     skill: DIALOGUE_SKILL_LABELS[check.skill] ?? 'Проверка',
     dc: 'dc' in check && integer(check.dc) ? check.dc : undefined,
     details: extras.join(' · '),

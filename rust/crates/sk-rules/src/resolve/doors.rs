@@ -229,6 +229,39 @@ fn reveal_beyond_door(r: &mut Resolve<'_>, map: &TacticalMap, at: sk_core::Point
     }
 }
 
+/// У входа в галерею общая ручка и два ребра карты. Учитываем только
+/// исходный проём: соседство дверей или совпадение имён в другой локации
+/// не связывает их. В старой партии одна из створок могла быть уже открыта.
+pub(crate) fn gallery_partner<'a>(map: &'a TacticalMap, door: &TacticalDoor) -> Option<&'a TacticalDoor> {
+    use sk_tactical::tactical_map::EdgeDir;
+    if map.location_id != "astohan-stormberg" || map.level_index != 0
+        || map.seed != "authored-tactical:astohan-stormberg:v1" || (map.width, map.height) != (24, 18)
+        || door.dir != EdgeDir::S || door.y != 13
+    {
+        return None;
+    }
+    let (id, x) = match (door.id.as_str(), door.x) {
+        ("ares-gallery-entrance-west", 11) => ("ares-gallery-entrance-east", 12),
+        ("ares-gallery-entrance-east", 12) => ("ares-gallery-entrance-west", 11),
+        _ => return None,
+    };
+    map.door(id).filter(|other| other.x == x && other.y == 13 && other.dir == EdgeDir::S)
+}
+
+/// Обе створки проверяем до первого события. Одно действие создаёт обычные
+/// события для изменившихся рёбер, поэтому старые записи остаются одиночными.
+pub(crate) fn moving_leaves<'a>(state: &Value, map: &'a TacticalMap, door: &'a TacticalDoor) -> Result<Vec<&'a TacticalDoor>, crate::pause::Halt> {
+    let mut leaves = vec![door];
+    if let Some(other) = gallery_partner(map, door) {
+        super::spell::doors::check_leaf(state, door)?;
+        super::spell::doors::check_leaf(state, other)?;
+        if other.state == door.state {
+            leaves.push(other);
+        }
+    }
+    Ok(leaves)
+}
+
 /// `OperateDoor` (19187–19279).
 pub fn operate_door(r: &mut Resolve<'_>) -> Flow {
     if r.command["approach"] == "mage-hand" {
@@ -305,20 +338,31 @@ pub fn operate_door(r: &mut Resolve<'_>) -> Flow {
         if before != "closed" {
             return Err(rule("Эта дверь и так открыта", "DOOR_ALREADY_OPEN"));
         }
-        let payload = json!({ "door_id": door.id, "state": "open", "previous_state": before, "method": "hand" });
-        r.events.push(event_from(&r.command, "DoorStateChanged", Some(payload), Some(&json!([]))));
-        reveal_beyond_door(r, &map, at, &door.id);
-        return Ok(());
-    }
-    if intent == "close" {
+    } else if intent == "close" {
         if before == "broken" {
             return Err(rule("Выломанную дверь уже не закрыть", "DOOR_BROKEN"));
         }
         if before != "open" {
             return Err(rule("Эта дверь и так закрыта", "DOOR_ALREADY_CLOSED"));
         }
-        let payload = json!({ "door_id": door.id, "state": "closed", "previous_state": before, "method": "hand" });
-        r.events.push(event_from(&r.command, "DoorStateChanged", Some(payload), Some(&json!([]))));
+    }
+    if matches!(intent.as_str(), "open" | "close") {
+        let leaves = moving_leaves(&r.state, &map, &door)?;
+        for leaf in &leaves {
+            let payload = json!({ "door_id": leaf.id, "state": if intent == "open" { "open" } else { "closed" },
+                "previous_state": before, "method": "hand" });
+            r.events.push(event_from(&r.command, "DoorStateChanged", Some(payload), Some(&json!([]))));
+        }
+        if intent == "open" {
+            if leaves.len() == 2 {
+                let after = r.project_events()?;
+                if let Some(opened) = crate::tactical_geometry::scene_tactical_map(&after) {
+                    reveal_beyond_door(r, &opened, at, &door.id);
+                }
+            } else {
+                reveal_beyond_door(r, &map, at, &door.id);
+            }
+        }
         return Ok(());
     }
     if before == "open" || before == "broken" {

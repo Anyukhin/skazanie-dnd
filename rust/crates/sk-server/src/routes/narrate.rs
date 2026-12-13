@@ -551,6 +551,9 @@ async fn turn_body(core: &Rc<GameCore>, turn: &Turn, hub: &NarrationHub, message
     let mut director_resolution: Option<Value> = None;
     let mut director_replay: Option<(sk_store::CommitResult, Value)> = None;
     let previous = core.events.get_by_idempotency_key(campaign_id, idempotency_key).map_err(Failure::from)?;
+    if previous.is_none() && sk_rules::resolve::crown_trial::held(state) {
+        return Err(policy_error("Стража не выпускает отряд. Предложите защиту или побег в окне суда.", "CROWN_CUSTODY").into());
+    }
     let crown_refusal = !conversation_only && explicit_npc_id.is_empty() && !authored_dialogue_replay && verified_roll.is_null()
         && !js::truthy(body.get("clarification_id")) && !js::truthy(body.get("confirmed_proposal_id"))
         && sk_scenario::protected_npcs::astohan_adventure(state)
@@ -562,7 +565,7 @@ async fn turn_body(core: &Rc<GameCore>, turn: &Turn, hub: &NarrationHub, message
         let opened = commit.events.iter().find(|event| event["event_type"] == "PartyDecisionOpened");
         let interaction = opened.and_then(|event| event.pointer("/payload/interaction"));
         let conflict = || policy_error("Этот ключ идемпотентности уже использован для другого игрового действия", "IDEMPOTENCY_CONFLICT");
-        if !crown_refusal && get(interaction, "questAbandonment").is_some() {
+        if get(interaction, "crownTrial").is_some() || (!crown_refusal && get(interaction, "questAbandonment").is_some()) {
             return Err(conflict().into());
         }
         if get(interaction, "scenarioHostility").is_some() {

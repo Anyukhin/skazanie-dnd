@@ -32,7 +32,7 @@ fn accessible(state: &Value, map: &TacticalMap, actor: &str, x: i64, y: i64, ran
 }
 
 /// Проход занят, только если одно крупное существо стоит по обе стороны ребра.
-fn check_leaf(state: &Value, door: &TacticalDoor) -> Step {
+pub(crate) fn check_leaf(state: &Value, door: &TacticalDoor) -> Step {
     if door.barricade().is_some() {
         return Err(rule("Сначала снимите баррикаду", "DOOR_BARRICADED"));
     }
@@ -102,6 +102,7 @@ pub(crate) fn select_target(state: &Value, command: &mut Value, spell: &Executab
             if door.barricade().is_some() { return Err(rule("Сначала снимите баррикаду", "DOOR_BARRICADED")); }
         } else {
             check_leaf(state, door)?;
+            crate::resolve::doors::moving_leaves(state, &map, door)?;
         }
         command["door_id"] = json!(door.id);
     } else if let Some(id) = container {
@@ -114,10 +115,10 @@ pub(crate) fn select_target(state: &Value, command: &mut Value, spell: &Executab
 
 pub(super) fn thaumaturgy(r: &mut Resolve<'_>, cast: &Cast) -> Flow {
     let map = scene_tactical_map(&r.state);
-    let Some(door) = map.as_ref().and_then(|map| map.door(&js::s(cast.command.get("door_id")))) else {
+    let Some((map, door)) = map.as_ref().and_then(|map| map.door(&js::s(cast.command.get("door_id"))).map(|door| (map, door))) else {
         return Err(rule("Выберите видимую дверь", "INVALID_SPELL_DOOR"));
     };
-    change_leaf(r, door, "thaumaturgy")
+    change_leaf(r, map, door, "thaumaturgy")
 }
 
 pub(crate) fn mage_hand(r: &mut Resolve<'_>) -> Flow {
@@ -133,12 +134,13 @@ pub(crate) fn mage_hand(r: &mut Resolve<'_>) -> Flow {
         return Err(rule("Для управления рукой нужно действие", "ACTION_SPENT"));
     }
     let map = scene_tactical_map(&r.state);
-    let Some(door) = map.as_ref().and_then(|map| map.door(&js::s(r.command.get("door_id"))).filter(|door| {
+    let Some((map, door)) = map.as_ref().and_then(|map| map.door(&js::s(r.command.get("door_id"))).filter(|door| {
         endpoints(door).iter().any(|&(x, y)| accessible(&r.state, map, &actor, x, y, 30.0))
-    })) else {
+    }).map(|door| (map, door))) else {
         return Err(rule("Выберите видимую дверь в пределах 30 футов", "INVALID_SPELL_DOOR"));
     };
     check_leaf(&r.state, door)?;
+    crate::resolve::doors::moving_leaves(&r.state, map, door)?;
     if r.command["intent"] != (if door.state == "open" { "close" } else { "open" }) {
         return Err(rule("Выберите открытие закрытой двери или закрытие открытой", "INVALID_DOOR_INTENT"));
     }
@@ -147,7 +149,7 @@ pub(crate) fn mage_hand(r: &mut Resolve<'_>) -> Flow {
         "action_id": "mage-hand-door", "name": "Управление волшебной рукой", "category": "class",
         "action_type": "action", "spell_id": "mage-hand", "action_economy_version": crate::constants::ACTION_ECONOMY_EVENT_VERSION
     })), Some(&json!([actor]))));
-    change_leaf(r, door, "mage-hand")?;
+    change_leaf(r, map, door, "mage-hand")?;
     if !game::combat_active(&r.state) {
         let options = TimeAdvanceOptions { policy_id: Some("mage-hand-round/v1".into()), ..Default::default() };
         r.append_world_time_consequences(&source, Some(&json!(6)), Some(&json!("second")), options)?;
@@ -155,13 +157,15 @@ pub(crate) fn mage_hand(r: &mut Resolve<'_>) -> Flow {
     Ok(())
 }
 
-fn change_leaf(r: &mut Resolve<'_>, door: &TacticalDoor, spell: &str) -> Flow {
+fn change_leaf(r: &mut Resolve<'_>, map: &TacticalMap, door: &TacticalDoor, spell: &str) -> Flow {
     let opening = door.state == "closed";
-    let payload = json!({
-        "door_id": door.id, "state": if opening { "open" } else { "closed" },
-        "previous_state": door.state, "method": spell, "spell_id": spell
-    });
-    r.events.push(event_from(&r.command, "DoorStateChanged", Some(payload), Some(&json!([]))));
+    for leaf in crate::resolve::doors::moving_leaves(&r.state, map, door)? {
+        let payload = json!({
+            "door_id": leaf.id, "state": if opening { "open" } else { "closed" },
+            "previous_state": leaf.state, "method": spell, "spell_id": spell
+        });
+        r.events.push(event_from(&r.command, "DoorStateChanged", Some(payload), Some(&json!([]))));
+    }
     // Осматривается только то, что видно герою после изменения двери.
     if opening {
         let after = r.project_events()?;

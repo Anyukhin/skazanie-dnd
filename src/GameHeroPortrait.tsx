@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { HeroFaceInitials, hasHeroPortrait, heroFaceMode, heroFaceStyle } from './app-shared'
-import { ancestryOf, validAppearance } from './character-creation/appearance'
+import { ancestryOf, speciesLayer, validAppearance } from './character-creation/appearance'
 import { AppearanceMiniature } from './character-creation/AppearanceMiniature'
 import type { CampaignHero } from './types'
 import { portraitCache, type Portrait } from './character-creation/portrait-cache'
@@ -25,7 +25,7 @@ export function GameHeroPortrait({ player, className, style, children, as: Frame
       {!hasHeroPortrait(player) && <HeroFaceInitials hero={player} />}{children}
     </Frame>
   }
-  const speciesId = player.abilityGeneration?.speciesOptionId || ancestryOf(player.species || '')
+  const speciesId = player.abilityGeneration?.speciesOptionId || speciesLayer(player.species || '') || ancestryOf(player.species || '')
   const portrait = { classId: player.characterClass ?? player.role ?? '', speciesId, customization }
   // Новый ключ сразу убирает предыдущего героя, даже до выполнения эффекта.
   const id = JSON.stringify(portrait)

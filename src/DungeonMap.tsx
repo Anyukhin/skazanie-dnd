@@ -89,6 +89,7 @@ import {
   heroFaceMode,
   heroFaceStyle,
   useDialogEscape,
+  hudWeaponHint,
 } from './app-shared'
 import { GameHeroPortrait } from './GameHeroPortrait'
 import type { BoardCombatant } from './app-shared'
@@ -140,7 +141,7 @@ import { CombatIcon } from './CombatIcon'
 import { ReactionAskMark, ReactionModesPanel, reactionIconId, reactionModeTitle } from './ReactionModes'
 import { TacticalBoard, type BoardAnimationActor, type BoardCellHint, type BoardCellNode } from './TacticalBoard'
 import { useResidentLines } from './resident-lines'
-import { canShowAudience } from './astohan-council'
+import { canShowAudience, councilSeats, councilTable } from './astohan-council'
 import { moveFireSteps, moveRiskPoint, type BoardMovePreview } from './move-preview'
 import { drawLingeringSpellEffects, visiblePropsOnBoard, type BoardAreaEffect, type BoardEffectRenderer, type BoardOverlayCell } from './board-render'
 import { burningGroundCells, createTerrainMarksRenderer, terrainMarkCells } from './terrain-marks'
@@ -259,7 +260,7 @@ const DECK_HINTS: Record<CombatDeck, string> = {
   weapon: 'атаки оружием из снаряжения героя',
   magic: 'книга и заклинания, вынесенные на панель',
   class: 'умения класса и их запасы',
-  items: 'расходуемые предметы из сумки',
+  items: 'предметы для применения на карте. Остальное снаряжение находится в инвентаре.',
 }
 
 /* Подсказки плиток вне боя. Удар из исследования открывает бой
@@ -287,6 +288,14 @@ const HOTBAR_SECTION_LABELS: Record<HotbarSection | 'deck' | 'combat', string> =
   items: 'Предметы',
   deck: 'Плитки колоды',
   combat: 'Только в бою',
+}
+
+const SECTION_HINTS = {
+  action: ['Действия', 'Выберите атаку или приём. В бою обычно можно потратить одно основное действие за ход.'],
+  spell: ['Магия', 'Откройте книгу или выберите заклинание. На плитке указаны круг и цена применения.'],
+  bonus: ['Бонус', 'Бонусное действие можно использовать раз за ход дополнительно к основному. Свободные действия не тратят ни одно из них.'],
+  items: ['Вещи', 'Выберите предмет, затем укажите цель на карте. Снаряжение и припасы находятся в инвентаре.'],
+  combat: ['В бою', 'Эти приёмы доступны после начала боя. Наведите на приём, чтобы узнать его условия.'],
 }
 
 /** Виды реплики игрока: подпись на переключателе и подсказка. */
@@ -355,7 +364,8 @@ function awakenSpellOptionsFor(state: GameState, targetId: string | null | undef
   return choices.filter(([spellId, ids]) => has(spellId, ids)).map(([spellId]) => spellId)
 }
 
-export function DungeonMap({ state, bestiaryReader, players, turnActorId, typingActorId, canAct, canConverse, dialogueBusy, dialogueDraft, tacticalBusy, tacticalError, autoAttackRoll, scenicBackdrop, boardLighting, combatAnimations, combatAudio, visualBatch, onStartCombat, onNpcAttack, onMove, onAttack, onAreaAttack, onCastSpell, onUseCombatAction, onSetSpellBonusPreference, onSetReactionMode, onChangeWeapon, onOperateDoor, onOperateSceneObject, onUseLevelTransition, onLeaveLocation, leaveLocationDisabled, onOpenMerchant, merchantOpen, onFinishTurn, onFreeAction, onNpcAction, onCaptiveAction, onLootContainer, onBeastAction, onResolveGuardEncounter, onProposeParley, onSettleParley, onOpenTavernDiceRound, onAnswerTavernDiceRound, onLeaveTavernDiceRound, onOrderTavernDrink, onSendLetter, onReceiveNpcBlessing, onTransferItem, onDialogueOption, onStartRest, onSpendHitPointDie, onCompleteRest, onTypingChange, narrating, playerHud, foreignTurn, statusContent, chronicleStatus, freeRoll, catalogPolicy, onRequestCatalog, children }: {
+export function DungeonMap({ suspended = false, state, bestiaryReader, players, turnActorId, typingActorId, canAct, canConverse, dialogueBusy, dialogueDraft, tacticalBusy, tacticalError, autoAttackRoll, scenicBackdrop, boardLighting, combatAnimations, combatAudio, visualBatch, onStartCombat, onNpcAttack, onMove, onAttack, onAreaAttack, onCastSpell, onUseCombatAction, onSetSpellBonusPreference, onSetReactionMode, onChangeWeapon, onOperateDoor, onOperateSceneObject, onUseLevelTransition, onLeaveLocation, leaveLocationDisabled, onOpenMerchant, merchantOpen, onFinishTurn, onFreeAction, onNpcAction, onCaptiveAction, onLootContainer, onBeastAction, onResolveGuardEncounter, onProposeParley, onSettleParley, onOpenTavernDiceRound, onAnswerTavernDiceRound, onLeaveTavernDiceRound, onOrderTavernDrink, onSendLetter, onReceiveNpcBlessing, onTransferItem, onDialogueOption, onStartRest, onSpendHitPointDie, onCompleteRest, onTypingChange, narrating, playerHud, onOpenInventory, foreignTurn, statusContent, chronicleStatus, freeRoll, catalogPolicy, onRequestCatalog, children }: {
+  suspended?: boolean
   state: GameState
   catalogPolicy?: CatalogPolicy
   onRequestCatalog?: () => void
@@ -417,6 +427,7 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
   onTypingChange: (actorId: string, typing: boolean) => void
   narrating: boolean
   playerHud?: ReactNode
+  onOpenInventory?: () => void
   /** Ходит не герой зрителя: вместо чужих неактивных плиток — кто ходит и чей лист внизу. */
   foreignTurn?: { turnName: string; heroName: string } | null
   statusContent: React.ReactNode
@@ -740,6 +751,8 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
   const closeUpcastPrompt = useCallback(() => setUpcastPrompt(null), [])
   const hotbarActionsRef = useRef<HTMLDivElement | null>(null)
   const tileTip = useTileTooltip(hotbarActionsRef)
+  const deckRef = useRef<HTMLElement>(null)
+  const deckTip = useTileTooltip(deckRef)
   const fitTileColumns = useFitColumns(hotbarActionsRef)
   /* Ширина ряда плиток и размер ячейки: самая длинная секция занимает целое
      число колонок, а что не влезло — уходит на страницы (▲ 1/2 ▼), как в
@@ -881,12 +894,12 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
     ...players.map((player) => {
       const shape = state.mechanics?.shapes?.[player.id]?.form
       const shapeModelKey = publicShapeModelKey(shape)
-      return { id: player.id, x: player.x, y: player.y, label: shape?.name ?? player.character, color: player.color, kind: 'hero' as const, archetype: player.characterClass ?? player.role, species: shape ? undefined : player.species, modelKey: shapeModelKey, shapeModelKey, footprint: player.footprint, defeated: player.hp <= 0 }
+      return { id: player.id, seatId: !shape && !walkCombat ? player.seat_id : undefined, x: player.x, y: player.y, label: shape?.name ?? player.character, color: player.color, kind: 'hero' as const, archetype: player.characterClass ?? player.role, species: shape ? undefined : player.species, modelKey: shapeModelKey, shapeModelKey, footprint: player.footprint, defeated: player.hp <= 0 }
     }),
     ...(state.enemies ?? []).map((enemy) => ({ id: enemy.id, x: enemy.x, y: enemy.y, label: enemy.name, color: '#c86c5d', kind: 'enemy' as const, archetype: enemy.creature_type, footprint: enemy.footprint, defeated: enemy.alive === false })),
     ...(state.actors ?? []).map((actor) => ({ id: actor.id, x: actor.x, y: actor.y, label: actor.name, color: '#70a78b', kind: 'summon' as const, modelKey: summonModelKey(actor), footprint: actor.footprint, defeated: actor.alive === false })),
-    ...sceneNpcs.filter((npc) => npc.alive).map((npc) => ({ id: npc.id, x: npc.x, y: npc.y, label: npc.name, archetype: npc.role, color: '#9d8f72', kind: 'neutral' as const, footprint: npc.footprint, activity: npc.activity })),
-  ].map((actor) => ({ ...actor, appearance: state.actor_appearances?.[actor.id] })), [players, state.enemies, state.actors, sceneNpcs, state.actor_appearances])
+    ...sceneNpcs.filter((npc) => npc.alive).map((npc) => ({ id: npc.id, seatId: !walkCombat ? npc.seat_id : undefined, x: npc.x, y: npc.y, label: npc.name, archetype: npc.role, color: '#9d8f72', kind: 'neutral' as const, footprint: npc.footprint, activity: npc.activity })),
+  ].map((actor) => ({ ...actor, appearance: state.actor_appearances?.[actor.id] })), [players, state.enemies, state.actors, sceneNpcs, state.actor_appearances, state.mechanics?.shapes, walkCombat])
   /* Субтитр — первое предложение последней реплики Рассказчика; мини-журнал —
      три последних удара: кто → кого, бросок против КД, если она открыта, итог. */
   const latestNarration = [...state.messages].reverse().find((message) => message.speaker === 'narrator')
@@ -1408,8 +1421,13 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
   const doorsAtHand = active && boardMap
     ? doorsReachableFrom(boardMap, active.x, active.y).filter((door) => door.state !== 'broken')
     : []
+  const archiveButton = useRef<HTMLButtonElement>(null)
   const interactiveSceneObjects = boardMap ? visiblePropsOnBoard(boardMap).filter((prop) => prop.interactive) : []
   const onPropActivate = (propId: string) => {
+    if (propId === 'east-books' && boardMap?.locationId === 'astohan-stormberg' && inReadingRoom && archiveButton.current) {
+      archiveButton.current?.click()
+      return
+    }
     if (!interactiveSceneObjects.some((prop) => prop.id === propId)) return
     setSelectedSceneObjectId((current) => current === propId ? null : propId)
   }
@@ -1489,25 +1507,24 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
     : new Set<string>(), [selected, active, movementAvailable, movementPaths, movementLimit])
   // Выбранная клетка принадлежит ходу, в котором её выбрали: после смены хода
   // второй клик по ней не должен двигать уже другого героя.
-  useEffect(() => { setPendingMoveKey(null) }, [turnActorId, selected, combatActive])
-  /* Изготовка — намерение одного удара из исследования. Начался или кончился
-     бой, сменился герой или режим — оружие опускается. */
-  useEffect(() => { setWeaponArmed(false) }, [combatActive, selected])
-  useEffect(() => { if (combatMode !== 'weapon') setWeaponArmed(false) }, [combatMode])
+  // Во время запроса selected временно пуст. Отказ сети не завершает ход
+  // и не снимает подготовленную атаку или выбранный маршрут.
   useEffect(() => {
-    if (!weaponArmed || combatActive) return
-    const lower = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || (event.target as HTMLElement)?.closest('input, textarea, [contenteditable="true"]')) return
-      setWeaponArmed(false)
-      setPendingCommand(null)
-    }
-    window.addEventListener('keydown', lower)
-    return () => window.removeEventListener('keydown', lower)
-  }, [weaponArmed, combatActive])
-  const pendingMovePoint = combatActive && pendingMoveKey && reachable.has(pendingMoveKey)
+    setPendingMoveKey(null)
+    setWeaponArmed(false)
+  }, [turnActorId, combat.round, combatActive, boardMap?.locationId, sceneLevelIndex])
+  useEffect(() => { if (combatMode !== 'weapon') setWeaponArmed(false) }, [combatMode])
+  // Обычная атака доступна по клику на противника и без выбора плитки.
+  // Только явный выбор команды меняет смысл клика по свободной клетке.
+  const preparingCommand = combatMode !== 'weapon' || weaponArmed || Boolean(pendingCommand)
+  const movementMode = !walkMode && !preparingCommand
+  useEffect(() => {
+    if (!movementMode) { setPendingMoveKey(null); setHoveredMoveKey(null) }
+  }, [movementMode])
+  const pendingMovePoint = movementMode && combatActive && pendingMoveKey && reachable.has(pendingMoveKey)
     ? (() => { const [x, y] = pendingMoveKey.split(',').map(Number); return { x, y } })()
     : null
-  const previewMoveKey = walkMode ? null : pendingMoveKey ?? hoveredMoveKey
+  const previewMoveKey = movementMode ? pendingMoveKey ?? hoveredMoveKey : null
   const previewRoute = previewMoveKey ? movementPaths.get(previewMoveKey) ?? null : null
   const maneuverPath = state.pendingAction?.proposal.actor_id === turnActorId ? state.pendingAction.proposal.path : null
   /* Вне боя экономики хода нет (`action_economy` не заводится), поэтому
@@ -1624,11 +1641,11 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
      открыта, Escape принадлежит ей (`useDialogEscape`), иначе одно нажатие
      закрывало бы окно и заодно сбрасывало выборку под ним. */
   useEffect(() => {
-    if (!costFilter || spellbookOpen) return
+    if (!costFilter || spellbookOpen || preparingCommand || suspended) return
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setCostFilter(null) }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [costFilter, spellbookOpen])
+  }, [costFilter, spellbookOpen, preparingCommand, suspended])
   /* Пробел завершает ход — но только когда ход вообще можно завершить и когда
      клавиша никому больше не нужна: в поле ввода это пробел между словами, а на
      кнопке в фокусе — её собственное нажатие. */
@@ -1961,6 +1978,7 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
     }
     if (autoAttackRoll) void onAttack(selected, enemyId, selectedItem?.id, choice).then((outcome) => {
       if (outcome.ok && sneakAttack) setSneakAttack(false)
+      if (outcome.ok) setWeaponArmed(false)
     })
     /* Как в BG3: первый щелчок наводит удар на цель, второй по той же цели —
        бьёт. Поле ввода по-прежнему подтверждает удар с добавленными словами. */
@@ -1969,7 +1987,7 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
   }
   const chooseArea = (x: number, y: number) => {
     if (!selected || !selectedItem || selectedItem.combat?.kind !== 'thrown-area') return
-    if (autoAttackRoll) onAreaAttack(selected, selectedItem.id, x, y)
+    if (autoAttackRoll) void onAreaAttack(selected, selectedItem.id, x, y).then(outcome => { if (outcome.ok) clearPrepared() })
     else setPendingCommand({ kind: 'area', x, y })
   }
   const issueSpell = async (target: Parameters<typeof onCastSpell>[2]) => {
@@ -2123,9 +2141,18 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
   const awaitingTarget = Boolean(selected && !pendingCommand && !selfCastReady && selectedCommandReady && (
     (combatMode === 'magic' && selectedSpell && selectedSpell.target !== 'self')
     || (combatMode === 'action' && selectedCombatAction && selectedCombatAction.target !== 'self')
-    || (combatMode === 'weapon' && weaponTargeting)
+    || (combatMode === 'weapon' && weaponArmed && weaponTargeting)
   ))
-  const clearPrepared = () => { setPendingCommand(null); setSpellTargetIds([]); setMissileTargetIds([]); setAreaSpellPoint(null); setAimCell(null); setCombatMode('weapon'); setWeaponArmed(false) }
+  const clearPrepared = () => {
+    if (selectedItem?.combat?.kind === 'thrown-area') chooseWeapon(weaponDefaultId)
+    setPendingCommand(null)
+    setSpellTargetIds([])
+    setMissileTargetIds([])
+    setAreaSpellPoint(null)
+    setAimCell(null)
+    setCombatMode('weapon')
+    setWeaponArmed(false)
+  }
 
   const spellAiming = Boolean(selected && combatMode === 'magic' && selectedSpell && spellEconomyReady)
   const revivingSpell = spellAiming && targetsFallenHero
@@ -2134,11 +2161,11 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
   const spellAreaPreviewSelected = Boolean(pointSpellSelected || areaTargetSelectionActive)
   /* Предпросмотр хода (`src/move-preview.ts`): нить маршрута и одно число у
      цели вместо номера на каждой клетке, а в бою ещё контур — докуда хватает
-     движения. Прицел заклинания гасит и то и другое: клик по клетке тогда
-     значит «колдовать сюда», а не «идти сюда». Вне боя контура нет — движение
+     движения. При выборе команды маршрут и контур исчезают до её
+     применения или отмены. Вне боя контура нет — движение
      не ограничено, и он обвёл бы всю карту. */
   const movePreview: BoardMovePreview | null = (() => {
-    if (!active || spellAiming) return null
+    if (!active || !movementMode) return null
     const routePath = maneuverPath ?? previewRoute?.path ?? []
     const reach = combatActive ? [...reachable] : []
     if (!routePath.length && !reach.length) return null
@@ -2167,21 +2194,16 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
     setAimCell(null)
   }, [spellEconomyReady])
   useEffect(() => {
-    if (!spellAiming || spellbookOpen) return
+    if (!preparingCommand || spellbookOpen || suspended) return
     const cancel = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || spellCommandInFlight.current || (event.target as HTMLElement)?.closest('input, textarea, [contenteditable="true"]')) return
-      setPendingCommand(null)
-      setSpellTargetIds([])
-      setMissileTargetIds([])
-      setAreaSpellPoint(null)
-      setAimCell(null)
-      setCombatMode('weapon')
+      clearPrepared()
     }
     window.addEventListener('keydown', cancel)
     return () => window.removeEventListener('keydown', cancel)
-  }, [spellAiming, spellbookOpen])
+  }, [preparingCommand, spellbookOpen, suspended, selectedItemId, weaponDefaultId])
   const confirmAimingFromKey = useEffectEvent((event: KeyboardEvent) => {
-    if (event.key !== 'Enter' || event.defaultPrevented || event.repeat) return
+    if (suspended || event.key !== 'Enter' || event.defaultPrevented || event.repeat) return
     const target = event.target as HTMLElement
     if (target?.closest('input, textarea, select, [contenteditable="true"]')) return
     if (missileSpell ? !missileCanCast || target?.closest('button, [role="button"]') : !spellTargetIds.length) return
@@ -2222,11 +2244,7 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
     }
     if (outcome?.ok) {
       if (pendingCommand.kind === 'target' && pendingCommand.sneakAttack) setSneakAttack(false)
-      setPendingCommand(null)
-      setSpellTargetIds([])
-      setMissileTargetIds([])
-      setAreaSpellPoint(null)
-      setAimCell(null)
+      clearPrepared()
     }
     return outcome
   }
@@ -2441,10 +2459,22 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
     openNpcDossier(nearbyTalkNpc.id, 'talk')
     return true
   }
+  const council = !walkCombat && activeHero && activeHero.id === typingActorId && councilTable(boardMap)
+  // При ходьбе у стола точные препятствия вместо его прямоугольника
+  // из десяти клеток. Остальные предметы и занятые клетки проверяются как обычно.
+  const walkCouncil = Boolean(walkMode && council && walkHero && actorFootprintSize(walkHero) === 1)
+  const walkPaths = useMemo(() => walkCouncil && boardMap && active
+    ? buildMovementPaths(state, active, CELL_FEET, { ...boardMap, props: boardMap.props.filter(p => p.id !== 'war-table') })
+    : movementPaths, [walkCouncil, boardMap, active, state, movementPaths])
+  const seatHere = council && (!council.destructible || council.hp === 30) && activeHero
+    && actorFootprintSize(activeHero) === 1 && councilSeats.find(seat => seat.x === activeHero.x && seat.y === activeHero.y)
+  const seatIntent = seatHere && !animationActors.some(actor => actor.id !== typingActorId && actor.seatId === seatHere.id)
+    ? activeHero?.seat_id === seatHere.id ? 'stand' : 'sit' : undefined
   const walkDoor = walkMode && doorsAtHand.find(door => door.state !== 'locked' && visibleDoors.includes(door))
   const walkProp = walkMode && boardMap && sceneObjectsAtHand.find(prop =>
     sceneObjectCells(prop).some(cell => cellAt(boardMap, cell.x, cell.y)?.revealed))
-  const walkHint = nearbyTalkNpc ? `Поговорить · ${nearbyTalkNpc.name}`
+  const walkHint = seatIntent ? SCENE_OBJECT_VERB_LABELS[seatIntent]
+    : nearbyTalkNpc ? `Поговорить · ${nearbyTalkNpc.name}`
     : walkDoor ? `${walkDoor.state === 'open' ? 'Закрыть' : 'Открыть'} дверь`
     : walkProp ? walkProp.transition?.label || sceneObjectLabel(walkProp) : undefined
 
@@ -2459,8 +2489,14 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
     const key = boardPositionKey(point.x, point.y)
     return reachable.has(key) ? movementPaths.get(key)?.costFeet : undefined
   }, point => hasClearBoardTrajectory(state, point, librarian)), [librarian, activeHero, state, movementPaths, reachable])
-  const libraryButton = bestiaryReader && (librarian || inReadingRoom) && <BestiaryButton library reader={bestiaryReader}
-    approach={toLibrary && canStartMerchantTalk ? { costFeet: toLibrary.costFeet, walk: () => onMove(typingActorId, toLibrary.x, toLibrary.y) } : undefined} />
+  const libraryHint = inReadingRoom ? 'Вы в читальном зале. Нажмите, чтобы открыть библиотеку.'
+    : librarian ? toLibrary ? `Подойдите к хранителю — ${librarian.name}. До места чтения ${toLibrary.costFeet} фт.`
+      : `Библиотека при хранителе — ${librarian.name}. Для чтения встаньте в пределах 15 фт в прямой видимости.` : undefined
+  const libraryProps = bestiaryReader && (librarian || inReadingRoom) ? {
+    library: true, reader: bestiaryReader, hint: libraryHint,
+    approach: toLibrary && canStartMerchantTalk ? { costFeet: toLibrary.costFeet, walk: () => onMove(typingActorId, toLibrary.x, toLibrary.y) } : undefined,
+  } : null
+  const libraryButton = libraryProps && <BestiaryButton {...libraryProps} />
   const approachBlocked = !approachPrompt ? ''
     : npcDossier?.walking ? 'Герой идёт к собеседнику…'
     : combatActive ? 'Разговор недоступен во время боя.'
@@ -2554,7 +2590,7 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
   })
   const npcDialogueDigitsActive = Boolean(dossierDialogue && npcTalk && !merchantOpen)
   useEffect(() => {
-    if (!npcDialogueDigitsActive) return
+    if (!npcDialogueDigitsActive || suspended) return
     const onKey = (event: KeyboardEvent) => {
       const match = /^Digit([1-9])$/.exec(event.code)
       if (!match || event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
@@ -2565,7 +2601,7 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [npcDialogueDigitsActive])
+  }, [npcDialogueDigitsActive, suspended])
 
   const submitNpcGift = async (event: React.FormEvent) => {
     event.preventDefault()
@@ -2784,11 +2820,11 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
        лестница» игрок спрашивает раньше — наведением с другого конца зала. */
     const sceneObjectHint = [sceneObject ? `Выбрать: ${sceneObjectLabel(sceneObject)}${sceneObjectOpen(sceneObject) ? ' · открыто' : ''}` : '',
       levelTransitionHint(sceneObject?.transition, knownSceneLevels) ?? ''].filter(Boolean).join(' · ')
-    const canMoveHere = !walkMode && reachable.has(cellKey)
+    const canMoveHere = movementMode && reachable.has(cellKey)
     const route = movementPaths.get(cellKey)
-    const moveReason = movement.blockedReason ?? (active ? movementCellReason(state, active, cell, movementLimit, movementPaths) : null)
+    const moveReason = !movementMode ? null : movement.blockedReason ?? (active ? movementCellReason(state, active, cell, movementLimit, movementPaths) : null)
     const opportunityRisk = Boolean(canMoveHere && opportunityThreats.some((threat) => actorDistanceFeet(threat, cell) > CELL_FEET))
-    const canThrowHere = Boolean(weaponTargeting && selected && combatMode === 'weapon' && actionReady && selectedItem?.combat?.kind === 'thrown-area' && active && actorDistanceFeet(active, cell) <= normalRangeFeet && hasClearBoardTrajectory(state, active, cell) && cell.revealed && cell.type !== 'wall')
+    const canThrowHere = Boolean(weaponArmed && weaponTargeting && selected && combatMode === 'weapon' && actionReady && selectedItem?.combat?.kind === 'thrown-area' && active && actorDistanceFeet(active, cell) <= normalRangeFeet && hasClearBoardTrajectory(state, active, cell) && cell.revealed && cell.type !== 'wall')
     const actorIsAnchor = Boolean(actorAtCell && actorAtCell.x === cell.x && actorAtCell.y === cell.y)
     const actorLayout = actorAtCell ? actorLayoutById.get(actorAtCell.id) ?? null : null
     const actorHasFullArea = Boolean(actorAtCell && fullActorIds.has(actorAtCell.id) && actorLayout && actorLayout.width > 1)
@@ -3088,6 +3124,14 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
           </header>
           {((sceneLocationId === 'astohan-stormberg' && ['war-table', 'archive-desk', 'painted:reading-desk', 'painted:archive-main-table'].includes(sceneObject.id))
             || (inReadingRoom && /^(table|bookshelf)/.test(sceneObject.assetId))) && libraryButton}
+          {council && sceneObject.id === council.id && (seatIntent
+            ? <button className="scene-object-menu-action" type="button" disabled={!selected || !selectedSceneObjectAtHand}
+                onClick={() => { if (selected) void onOperateSceneObject(selected, council.id, seatIntent).then(result => {
+                  if (result.ok) setSelectedSceneObjectId(null)
+                }) }}>
+                {SCENE_OBJECT_VERB_LABELS[seatIntent]}
+              </button>
+            : <small>{seatHere ? 'Это место занято' : 'Чтобы сесть, подойдите к стулу сбоку от стола'}</small>)}
           {sceneObjectVerbs(sceneObject).map((intent) => {
             const label = SCENE_OBJECT_VERB_LABELS[intent]
             const unavailable = !selectedSceneObjectAtHand
@@ -3147,6 +3191,7 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
       y: cell.y,
       className: stateClasses.join(' '),
       interactive: cellIsInteractive,
+      aimTarget: actorCanActivate || canAimHere,
       ariaLabel: cellLabel,
       title: cellTitle,
       blocked: moveBlockedHere,
@@ -3649,6 +3694,8 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
   const strikeRange = combatMode === 'action' && !selectedCombatAction?.requiresWeapon ? selectedCombatAction?.range : attackRangeFeet
   const strikeChoices = [...strikeTargets].sort(([, a], [, b]) => Number(b.allowed) - Number(a.allowed) || a.distance - b.distance)
   const chosenStrike = pendingTargetId ? strikeTargets.get(pendingTargetId) : null
+  const usesKi = Boolean(activeResources.ki || combatActions.some(action => action.resource === 'ki'))
+  const deckHints = usesKi ? { ...DECK_HINTS, class: 'Приёмы монаха. Запас Ци указан над панелью. Цена каждого приёма указана в подсказке.' } : DECK_HINTS
   const movementTileCount = combatActive ? 1 : 0
   const deckCounts: Record<CombatDeck, number> = {
     all: 0,
@@ -3665,14 +3712,14 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
   /* Заклинание, которое герой держит сейчас: его плитка обводится кольцом. */
   const heroConcentration = activeHero ? heroStatusForActor(state, activeHero.id).concentration : null
   const deckTiles: Array<{ id: string; node: React.ReactElement; cost?: TileCost; section: HotbarSection }> = []
-  if (activeDeck === 'common' && combatActive) deckTiles.push({ id: 'movement', cost: 'movement', section: 'action', node: <button className="action-tile movement-tile" disabled={!selected || !movementAvailable || remainingFeet <= 0 || actionsLocked || !combatActive} onClick={() => { setSelectedCombatActionId(''); setCombatMode('weapon') }} title="Перемещение — выберите подсвеченную клетку на карте"><CombatIcon id="movement" kind="movement" hint="перемещение" /><strong>Перемещение</strong><small>{remainingFeet} фт</small><i className="action-cost movement">движение</i></button> })
-  if (inDeck('weapon')) deckTiles.push({ id: BASE_ATTACK_ID, cost: 'action', section: 'action', node: <button className={`action-tile weapon ${combatMode === 'weapon' && weaponTargeting && weaponSelectionId === BASE_ATTACK_ID ? 'selected' : ''}`} disabled={!selected || !weaponAttackReady || actionsLocked || (!combatActive && !explorationStrikeAvailable)} onClick={() => { chooseWeapon(BASE_ATTACK_ID); setCombatMode('weapon'); setWeaponArmed(true) }} title={`Базовая атака · ${baseRangeFeet} фт${combatActive ? '' : explorationStrikeAvailable ? ` · ${explorationStrikeHint(freeOpeningStrike)}` : ` · ${NO_FOE_HINT}`}`}><CombatIcon id={BASE_ATTACK_ID} kind="weapon" hint="базовая атака оружием" /><strong>Базовая атака</strong><small>{baseRangeFeet} фт</small><i className="action-cost action">{weaponAttacksAllowed > 1 ? 'атака' : 'действие'}</i></button> })
+  if (activeDeck === 'common' && combatActive) deckTiles.push({ id: 'movement', cost: 'movement', section: 'action', node: <button className="action-tile movement-tile" disabled={!selected || !movementAvailable || remainingFeet <= 0 || actionsLocked || !combatActive} onClick={() => { setSelectedCombatActionId(''); clearPrepared() }} title="Перемещение — выберите подсвеченную клетку на карте"><CombatIcon id="movement" kind="movement" hint="перемещение" /><strong>Перемещение</strong><small>{remainingFeet} фт</small><i className="action-cost movement">движение</i></button> })
+  if (inDeck('weapon')) deckTiles.push({ id: BASE_ATTACK_ID, cost: 'action', section: 'action', node: <button className={`action-tile weapon ${combatMode === 'weapon' && weaponArmed && weaponSelectionId === BASE_ATTACK_ID ? 'selected' : ''}`} disabled={!selected || !weaponAttackReady || actionsLocked || (!combatActive && !explorationStrikeAvailable)} onClick={() => { chooseWeapon(BASE_ATTACK_ID); setCombatMode('weapon'); setWeaponArmed(true) }} title={`Базовая атака · ${baseRangeFeet} фт${combatActive ? '' : explorationStrikeAvailable ? ` · ${explorationStrikeHint(freeOpeningStrike)}` : ` · ${NO_FOE_HINT}`}`}><CombatIcon id={BASE_ATTACK_ID} kind="weapon" hint="базовая атака оружием" /><strong>Базовая атака</strong><small>{baseRangeFeet} фт</small><i className="action-cost action">{weaponAttacksAllowed > 1 ? 'атака' : 'действие'}</i></button> })
   /* Колчан объясняется той же кнопкой, что и всё остальное на панели: пустой —
      плитка гаснет и в подсказке названа причина, ровно как у потраченной ячейки
      или занятого действия. Числа берутся из серверной проекции, поэтому
      счётчик не может обещать выстрел, в котором движок откажет. */
-  if (inDeck('weapon')) combatItems.filter((item) => item.type === 'weapon').forEach((item) => { const ammunition = ammunitionSupplyFor(activeHero?.inventory, item); const quiverEmpty = Boolean(ammunition && ammunition.shots <= 0); const ammunitionLabel = ammunition ? `${ammunition.shots}×${ammunition.unit}` : ''; deckTiles.push({ id: item.id, cost: 'action', section: 'action', node: <button key={item.id} className={`action-tile weapon ${combatMode === 'weapon' && weaponTargeting && selectedItemId === item.id ? 'selected' : ''}`} disabled={!selected || !weaponAttackReady || actionsLocked || quiverEmpty || (!combatActive && !explorationStrikeAvailable)} onClick={() => { chooseWeapon(item.id); setCombatMode('weapon'); setWeaponArmed(true) }} title={`${quiverEmpty ? `${item.name}: колчан пуст — для выстрела нужен боеприпас «${ammunition?.unit}»` : ammunition ? `${item.name} ${ammunitionLabel}: ${item.description || item.properties}` : `${item.name}: ${item.description || item.properties}`}${combatActive ? '' : explorationStrikeAvailable ? ` · ${explorationStrikeHint(freeOpeningStrike)}` : ` · ${NO_FOE_HINT}`}`}><CombatIcon id={item.id} kind="weapon" hint={`${item.name} ${item.combat?.kind ?? ''} ${item.combat?.damageType ?? ''}`} /><strong>{item.name}</strong><small>{item.combat?.damage ?? 'атака'} · {item.combat?.normalRange ?? 5} фт{ammunition ? ` · ${ammunitionLabel}` : ''}</small>{ammunition && <em>{ammunition.shots}</em>}<i className="action-cost action">{weaponAttacksAllowed > 1 ? 'атака' : 'действие'}</i></button> }) })
-  if (activeDeck === 'magic' || (activeDeck === 'all' && spells.length > 0)) deckTiles.push({ id: 'spellbook', section: 'spell', node: <button className="action-tile spellbook-tile" onClick={openSpellbook} disabled={tacticalBusy} title={`Открыть книгу заклинаний. ${heroSpellLine}. Весь каталог — отдельной вкладкой внутри`}><CombatIcon id="spellbook" kind="spellbook" hint="книга заклинаний" /><strong>Книга</strong><small>{heroSpellTileLabel(heroSpellTally)}</small></button> })
+  if (inDeck('weapon')) combatItems.filter((item) => item.type === 'weapon').forEach((item) => { const ammunition = ammunitionSupplyFor(activeHero?.inventory, item); const quiverEmpty = Boolean(ammunition && ammunition.shots <= 0); const ammunitionLabel = ammunition ? `${ammunition.shots}×${ammunition.unit}` : ''; deckTiles.push({ id: item.id, cost: 'action', section: 'action', node: <button key={item.id} className={`action-tile weapon ${combatMode === 'weapon' && weaponArmed && selectedItemId === item.id ? 'selected' : ''}`} disabled={!selected || !weaponAttackReady || actionsLocked || quiverEmpty || (!combatActive && !explorationStrikeAvailable)} onClick={() => { chooseWeapon(item.id); setCombatMode('weapon'); setWeaponArmed(true) }} title={`${quiverEmpty ? `${item.name}: колчан пуст — для выстрела нужен боеприпас «${ammunition?.unit}»` : ammunition ? `${item.name} ${ammunitionLabel}: ${item.description || item.properties}` : `${item.name}: ${item.description || item.properties}`}${combatActive ? '' : explorationStrikeAvailable ? ` · ${explorationStrikeHint(freeOpeningStrike)}` : ` · ${NO_FOE_HINT}`}`}><CombatIcon id={item.id} kind="weapon" hint={`${item.name} ${item.combat?.kind ?? ''} ${item.combat?.damageType ?? ''}`} /><strong>{item.name}</strong><small>{hudWeaponHint(item)}{ammunition ? ` · ${ammunitionLabel}` : ''}</small>{ammunition && <em>{ammunition.shots}</em>}<i className="action-cost action">{weaponAttacksAllowed > 1 ? 'атака' : 'действие'}</i></button> }) })
+  if (inDeck('magic') && spells.length > 0) deckTiles.push({ id: 'spellbook', section: 'spell', node: <button className="action-tile spellbook-tile" onClick={openSpellbook} disabled={tacticalBusy} title={`Открыть книгу заклинаний. ${heroSpellLine}. Весь каталог — отдельной вкладкой внутри`}><CombatIcon id="spellbook" kind="spellbook" hint="книга заклинаний" /><strong>Книга</strong><small>{heroSpellTileLabel(heroSpellTally)}</small></button> })
   const slotFilteredSpells = slotLevelFilter
     ? hotbarSpells.filter((spell) => spell.level > 0 && spell.level <= slotLevelFilter)
     : hotbarSpells
@@ -3735,13 +3782,13 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
       : attackReplacement && combatActive && !canReplaceStrike(economy) ? 'Ускоренный удар нельзя заменить приёмом.'
       : !economyReady ? action.actionType === 'bonus_action' ? 'Бонусное действие потрачено.' : attackReplacement ? 'Атак в этом действии не осталось.' : 'Действие потрачено.'
       : attackReplacement ? 'Заменяет одну атаку.' : ''
-    deckTiles.push({ id: action.id, cost: action.actionType === 'bonus_action' ? 'bonus_action' : action.actionType === 'free' ? 'free' : action.actionType === 'reaction' ? 'reaction' : 'action', section: action.actionType === 'bonus_action' || action.actionType === 'free' ? 'bonus' : 'action', node: <button key={action.id} className={`action-tile feature-action support-${support.status} ${combatMode === 'action' && selectedCombatAction?.id === action.id ? 'selected' : ''}`} disabled={support.blocked || !selected || !targetReady || !ready || !economyReady || actionsLocked || !actionUsableNow(action)} onClick={() => selectCombatAction(action)} title={`${action.name} — ${reason ? reason + ' ' : ''}${action.description}${combatActive || !actionUsableNow(action) ? '' : actionExplorationHint(action, explorationStrikeAvailable, freeOpeningStrike)}`}><CombatIcon id={action.id} kind="action" hint={`${action.name} ${action.category} ${action.target}`} /><strong>{action.name}</strong><small>{action.target === 'self' ? 'на себя' : action.target === 'ally' ? `${action.range} фт · союзник` : `${action.range} фт · враг`}</small>{pool && <em>{Number(pool.current ?? 0)}/{Number(pool.max ?? 0)}</em>}{support.badge && <i className={`mechanics-support-badge support-${support.status}`}>{support.badge}</i>}<i className={`action-cost ${action.actionType}`}>{attackReplacement ? 'атака' : action.actionType === 'bonus_action' ? 'бонус' : action.actionType === 'free' ? 'свободно' : 'действие'}</i></button>  }) })
+    deckTiles.push({ id: action.id, cost: action.actionType === 'bonus_action' ? 'bonus_action' : action.actionType === 'free' ? 'free' : action.actionType === 'reaction' ? 'reaction' : 'action', section: action.actionType === 'bonus_action' || action.actionType === 'free' ? 'bonus' : 'action', node: <button key={action.id} className={`action-tile feature-action support-${support.status} ${combatMode === 'action' && selectedCombatAction?.id === action.id ? 'selected' : ''}`} disabled={support.blocked || !selected || !targetReady || !ready || !economyReady || actionsLocked || !actionUsableNow(action)} onClick={() => selectCombatAction(action)} title={`${action.name} — ${reason ? reason + ' ' : ''}${action.resource === 'ki' ? `Расход Ци — ${action.cost ?? 1}. ` : ''}${action.description}${combatActive || !actionUsableNow(action) ? '' : actionExplorationHint(action, explorationStrikeAvailable, freeOpeningStrike)}`}><CombatIcon id={action.id} kind="action" hint={`${action.name} ${action.category} ${action.target}`} /><strong>{action.name}</strong><small>{action.target === 'self' ? 'на себя' : action.target === 'ally' ? `${action.range} фт · союзник` : `${action.range} фт · враг`}</small>{pool && <em>{Number(pool.current ?? 0)}/{Number(pool.max ?? 0)}</em>}{support.badge && <i className={`mechanics-support-badge support-${support.status}`}>{support.badge}</i>}<i className={`action-cost ${action.actionType}`}>{attackReplacement ? 'атака' : action.actionType === 'bonus_action' ? 'бонус' : action.actionType === 'free' ? 'свободно' : 'действие'}</i></button>  }) })
   /* Переговоры — плиткой среди действий, как в макете боя: цена — действие,
      отклик решает мораль противника. */
   if (combatActive && !truce && (activeDeck === 'all' || activeDeck === 'common')) deckTiles.push({ id: 'propose-parley', cost: 'action', section: 'action', node: <button className="action-tile parley-hotbar" disabled={!canAct || tacticalBusy || narrating || Boolean(state.pendingCheck) || !actionReady} onClick={() => { void onProposeParley('persuasion') }}
     title={canAct && !actionReady ? 'Действие на этом ходу уже потрачено: переговоры станут доступны в следующий ход' : parleyAttempted ? 'Повторный окрик в этом бою идёт с помехой. Тратит действие; отклик решает мораль противника' : 'Проверка Убеждения против серверной СЛ по морали противника. Тратит действие'}
   ><CombatIcon id="parley" kind="action" hint="переговоры перемирие поговорить" /><strong>{parleyAttempted ? 'Переговоры (помеха)' : 'Переговоры'}</strong><small>Убеждение</small><i className="action-cost action">действие</i></button> })
-  if (inDeck('items')) combatItems.filter((item) => item.type !== 'weapon').forEach((item) => deckTiles.push({ id: item.id, cost: 'action', section: 'items', node: <button key={item.id} className={`action-tile item ${combatMode === 'weapon' && selectedItemId === item.id ? 'selected' : ''}`} disabled={!selected || !actionReady || actionsLocked} onClick={() => { chooseWeapon(item.id); setCombatMode('weapon') }} title={`${item.name} — ${item.description}`}><CombatIcon id={item.id} kind="item" hint={`${item.name} ${item.type} ${item.combat?.kind ?? ''} ${item.combat?.damageType ?? ''}`} /><strong>{item.name}</strong><small>{item.quantity} шт. · {item.combat?.radius ? `радиус ${item.combat.radius} фт` : 'предмет'}</small><i className="action-cost action">действие</i></button> }))
+  if (inDeck('items')) combatItems.filter((item) => item.type !== 'weapon').forEach((item) => deckTiles.push({ id: item.id, cost: 'action', section: 'items', node: <button key={item.id} className={`action-tile item ${combatMode === 'weapon' && weaponArmed && selectedItemId === item.id ? 'selected' : ''}`} disabled={!selected || !actionReady || actionsLocked} onClick={() => { chooseWeapon(item.id); setCombatMode('weapon'); setWeaponArmed(true) }} title={`${item.name} — ${item.description}`}><CombatIcon id={item.id} kind="item" hint={`${item.name} ${item.type} ${item.combat?.kind ?? ''} ${item.combat?.damageType ?? ''}`} /><strong>{item.name}</strong><small>{item.quantity} шт. · {item.combat?.radius ? `радиус ${item.combat.radius} фт` : 'предмет'}</small><i className="action-cost action">действие</i></button> }))
   const tileOrderKey = `${turnActorId}:${activeDeck}`
   const savedTileOrder = tileOrder[tileOrderKey] ?? []
   const orderedTiles = savedTileOrder.length
@@ -3806,10 +3853,6 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
   const setReactionMode = (reaction: HeroReactionMode, mode: ReactionMode) => {
     if (!reactionHero || !onSetReactionMode) return
     void onSetReactionMode(reactionHero.id, reaction.id, mode, reaction.name)
-  }
-  const openChatForOwnAction = () => {
-    toggleChat(false)
-    window.requestAnimationFrame(() => freeInputRef.current?.focus())
   }
   const moveTile = (targetId: string) => {
     if (!draggedTileId || draggedTileId === targetId) return
@@ -3991,19 +4034,23 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
         </footer>
       </section>}
       <TacticalBoard
+        suspended={suspended}
+        archiveAvailable={Boolean(inReadingRoom && sceneLocationId === 'astohan-stormberg')}
         takeResidentLine={residentLine}
         talkingNpcId={npcTalk ? dossierSceneNpc?.id : null}
         minimapCaption={state.scene.level?.label || state.scene.location}
         walk={{
           enabled: walkMode, setEnabled: setWalkRequested, combat: walkCombat, hero: walkHero,
           ready: Boolean(selected && selected === typingActorId && movementAvailable && !dialogueBusy),
-          paused: Boolean(npcDossier || selectedSceneObject || merchantOpen || spellbookOpen || pendingCommand || spellAiming
-            || weaponTargeting || openSituational || openTokenLabelId || state.pendingAction || state.pendingCheck),
+          paused: Boolean(suspended || preparingCommand || npcDossier || selectedSceneObject || merchantOpen || spellbookOpen
+            || openSituational || openTokenLabelId || state.pendingAction || state.pendingCheck),
           positions: state.mechanics?.positions, area: targetingMap,
           locationId: state.scene.location_id ?? '', levelIndex: state.scene.level?.index ?? 0,
-          paths: movementPaths, move: onMove, hint: walkHint,
+          paths: walkPaths, council: walkCouncil, move: onMove, hint: walkHint,
           interact: () => {
-            if (!walkMode || !selected || selected !== typingActorId || talkToNearbyNpc()) return
+            if (!walkMode || !selected || selected !== typingActorId) return
+            if (seatIntent && council) { void onOperateSceneObject(selected, council.id, seatIntent); return }
+            if (talkToNearbyNpc()) return
             if (walkDoor) void onOperateDoor(selected, walkDoor.id, walkDoor.state === 'open' ? 'close' : 'open')
             else if (walkProp && walkProp.transition && canAct && !tacticalBusy) void onUseLevelTransition(selected, walkProp.id)
             else if (walkProp) onPropActivate(walkProp.id)
@@ -4029,7 +4076,23 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
         effectRenderers={aimingEffectRenderers}
         persistentSpellEffects={persistentSpellEffects}
         burningGround={burningGround}
-        onCancelAiming={spellAiming ? clearPrepared : undefined}
+        onCancelAiming={preparingCommand && !missileSubmitting ? clearPrepared : undefined}
+        aimingControls={preparingCommand && !choosingStrike && !missileAiming && <>
+          {selfCastReady && !conversationOnly && !composerBlocked && <button type="button"
+            onClick={() => freeInputRef.current?.form?.requestSubmit()}>
+            {selfCastSpell?.name ?? selfUseAction?.name} · на себя
+          </button>}
+          <button type="button" onClick={clearPrepared} title="Снять выбор правой кнопкой мыши или клавишей Esc">Отмена · Esc</button>
+        </>}
+        aimingIcon={preparingCommand && selected && selectedCommandReady && !selfCastReady && (
+          combatMode === 'magic' && selectedSpell
+            ? <CombatIcon id={selectedSpell.id} kind="spell" hint={`${selectedSpell.kind} ${selectedSpell.damageType ?? ''} ${selectedSpell.name}`} />
+            : combatMode === 'action' && selectedCombatAction
+              ? <CombatIcon id={selectedCombatAction.id} kind="action" hint={`${selectedCombatAction.name} ${selectedCombatAction.category} ${selectedCombatAction.target}`} />
+              : selectedItem
+                ? <CombatIcon id={selectedItem.id} kind={selectedItem.type === 'weapon' ? 'weapon' : 'item'} hint={`${selectedItem.name} ${selectedItem.combat?.kind ?? ''} ${selectedItem.combat?.damageType ?? ''}`} />
+                : <CombatIcon id={BASE_ATTACK_ID} kind="weapon" hint="базовая атака оружием" />
+        )}
         onConfirmAiming={multiTargetSpell && (missileSpell ? missileCanCast : spellTargetIds.length > 0 && !pendingCommand) ? confirmSpellTargetSelection : undefined}
         targetHint={pointSpellSelected && previewBlastCenter && !areaTargetSelectionActive && (spellAimReason || spellAffectedAllies.length) ? {
           point: previewBlastGridOrigin ?? previewBlastCenter,
@@ -4189,7 +4252,7 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
               <summary>О собеседнике{dossierPromises.length > 0 && ` · Обещания (${dossierPromises.length})`}</summary>
               {npcProfile}
             </details>
-            <NpcTranscript entries={visibleTranscript} heroId={typingActorId} npcName={dossierSceneNpc.name} players={players}
+            <NpcTranscript key={dossierSceneNpc.id} npcId={dossierSceneNpc.id} entries={visibleTranscript} heroId={typingActorId} npcName={dossierSceneNpc.name} players={players}
               greeting={dossierDialogue?.greeting || dossierSocialNpc?.public_summary || 'Собеседник слушает.'}
               waiting={pendingLine?.text} />
           </div> : npcProfile}
@@ -4267,6 +4330,8 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
                       placeholder={dossierWaiting ? 'Ожидаем ответ собеседника…' : dossierCanTalk ? (dossierDialogue ? 'Свои слова или цифра 1–9…' : 'Сказать своими словами…') : combatActive ? 'Разговор недоступен во время боя' : dossierProposalPending ? 'Сначала ответьте на проверку ведущего' : 'Собеседник сейчас недоступен'}
                       aria-label={`Реплика для ${dossierSceneNpc.name}`}
                     />
+                    <VoiceInput key={state.sessionCode + typingActorId + dossierSceneNpc.id} value={npcDialogueText}
+                      onChange={setNpcDialogueText} disabled={!dossierCanTalk} />
                     <button className="game-action is-primary is-compact" type="submit" disabled={!dossierCanTalk || !npcDialogueText.trim()}><Send size={15} />Сказать</button>
                   </form>
                 </>}
@@ -4290,7 +4355,7 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
           ложится на доску и не прячет фишки. */}
       {chatCollapsed && <button type="button" className="chat-reopen-tab" data-hud="chat-toggle" onClick={() => toggleChat(false)} aria-label="Открыть хронику и поле ввода" title="Открыть хронику: рассказ, бой и поле ввода"><Feather size={18} aria-hidden="true" /><span>Хроника</span></button>}
       <aside className="server-column" aria-label="Состояние сцены" data-collapsed={chatCollapsed ? 'true' : undefined}>
-        <button type="button" className="chat-collapse-button" data-hud="chat-toggle" onClick={() => toggleChat(true)} aria-label="Свернуть хронику" title="Свернуть хронику: стол целиком под доской, слово Рассказчику — вкладкой у края или «Своё действие»"><PanelRightClose size={16} aria-hidden="true" /></button>
+        <button type="button" className="chat-collapse-button" data-hud="chat-toggle" onClick={() => toggleChat(true)} aria-label="Свернуть хронику" title="Свернуть хронику: стол целиком под доской, слово Рассказчику — вкладкой у края"><PanelRightClose size={16} aria-hidden="true" /></button>
         <div className="server-resize column-grip" role="separator" aria-orientation="vertical" aria-label="Ширина хроники" aria-valuemin={300} aria-valuenow={serverWidth || undefined} tabIndex={0} onPointerDown={startServerResize} onDoubleClick={() => { setServerWidth(0); viewerStorage.remove(SERVER_WIDTH_KEY) }} onKeyDown={resizeServerWithKeys} title="Потяните, чтобы изменить ширину. Двойной щелчок — вернуть обычную"><i aria-hidden="true" /></div>
         {/* Полоска хода — всё, что колонка говорит о бое сверху: раунд, кто
             ходит, его состояния чипами и часы автопропуска одной строкой.
@@ -4338,7 +4403,7 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
             оставлен без сдвига намеренно: смысл вложенности виден по обёртке,
             а не по лишним 430 строкам диффа. */}
         <div className="server-situational">
-        {libraryButton}
+        {libraryProps && <BestiaryButton {...libraryProps} trigger={archiveButton} />}
         {truce && <SituationalSlot id="truce" icon={<Handshake size={14} />} label="Перемирие" open={openSituational === 'truce'} onToggle={toggleSituational} onClose={closeSituational}>
         <section className="truce-panel" aria-label="Условия перемирия" aria-live="polite">
           <header><Handshake size={15} /><span><small>Перемирие · раунд {truce.round ?? combat.round ?? 1}</small><strong>Говорит {truce.leader_name || 'предводитель уцелевших'}</strong></span></header>
@@ -4959,7 +5024,7 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
               {id === pendingTargetId ? 'Подтвердить' : target.name} · {target.distance} фт
             </button>)}
           </div>
-          <button type="button" className="hud-choice-cancel" onClick={clearPrepared}>Отмена</button>
+          <button type="button" className="hud-choice-cancel" onClick={clearPrepared}>Отмена · Esc</button>
         </section>}
         {!choosingStrike && savedHero && savedHero.id !== dismissedSaves && ownHero && <section className="hud-choice hud-recovery" aria-label="Итог спасбросков">
           <div role="status">
@@ -4969,8 +5034,8 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
           <button type="button" onClick={() => setDismissedSaves(savedHero.id)}>Понятно</button>
         </section>}
         {/* Ручка высоты: тянется вверх и вниз на целый ряд плиток, число рядов
-            переживает перезагрузку. Стрелки — ряд, Enter — три ряда. */}
-        <div className="rail-resize" role="separator" aria-orientation="horizontal" aria-label="Высота нижней панели, рядов плиток" aria-valuemin={HUD_ROWS_MIN} aria-valuemax={hudRowsMax} aria-valuenow={hudRows} tabIndex={0} onPointerDown={startRailResize} onKeyDown={resizeRailWithKeys} onDoubleClick={() => setHudRows(HUD_ROWS_DEFAULT)} title="Потяните, чтобы добавить или убрать ряд плиток. Двойной щелчок — три ряда" />
+            переживает перезагрузку. Стрелки — ряд, Enter — два ряда. */}
+        <div className="rail-resize" role="separator" aria-orientation="horizontal" aria-label="Высота нижней панели, рядов плиток" aria-valuemin={HUD_ROWS_MIN} aria-valuemax={hudRowsMax} aria-valuenow={hudRows} tabIndex={0} onPointerDown={startRailResize} onKeyDown={resizeRailWithKeys} onDoubleClick={() => setHudRows(HUD_ROWS_DEFAULT)} title="Потяните, чтобы добавить или убрать ряд плиток. Двойной щелчок — два ряда" />
       {/* Свободный ввод присутствует во ВСЕХ состояниях, включая бой. Продуктовые
           принципы 2 и 3 требуют, чтобы предложения интерфейса не были границами;
           раньше в бою на месте этого поля стоял только хотбар, и у принципа не было
@@ -5016,21 +5081,21 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
             concentration={(viewerHero ?? activeHero) ? heroStatusForActor(state, (viewerHero ?? activeHero)!.id).concentration : null}
             onToggleLevel={(level) => {
               setSlotLevelFilter((current) => current === level ? null : level)
-              setActiveDeck((current) => current === 'all' ? 'all' : 'magic')
+              setActiveDeck((current) => current === 'all' || !spells.length ? 'all' : 'magic')
             }}
           />
         </div>
         <div className="hotbar-decks">
         {/* Колоды и их счётчики — ходящего героя; в чужой ход их нет, как и плиток. */}
-        <nav className="hotbar-tabs" role="tablist" aria-label="Категории действий" hidden={Boolean(viewerHero)}>
+        <nav ref={deckRef} className="hotbar-tabs" role="tablist" aria-label="Категории действий" hidden={Boolean(viewerHero)}>
           {([
             ['all', 'Все', <ChevronsRight size={18} aria-hidden="true" />],
             ['common', 'Общие', null],
             ['weapon', 'Атаки', null],
             ['magic', 'Заклинания', null],
-            ['class', 'Классовые', null],
+            ['class', usesKi ? 'Приёмы и Ци' : 'Классовые', null],
             ['items', 'Предметы', null],
-          ] as Array<[CombatDeck, string, React.ReactNode]>).map(([deck, label, icon]) => <button type="button" key={deck} role="tab" aria-selected={activeDeck === deck} className={`${activeDeck === deck ? 'active' : ''}${icon ? ' icon-tab' : ''}`} onClick={() => setActiveDeck(deck)} disabled={tacticalBusy} title={`${label}: ${DECK_HINTS[deck]}${deckCounts[deck] ? ` · плиток: ${deckCounts[deck]}` : ''}`}>{icon}<span>{label}</span>{deckCounts[deck] > 0 && <b className="hotbar-tab-count" aria-label={`плиток: ${deckCounts[deck]}`}>{deckCounts[deck]}</b>}</button>)}
+          ] as Array<[CombatDeck, string, React.ReactNode]>).filter(([deck]) => deck !== 'magic' || spells.length > 0).map(([deck, label, icon]) => <button type="button" key={deck} role="tab" aria-selected={activeDeck === deck} className={`${activeDeck === deck ? 'active' : ''}${icon ? ' icon-tab' : ''}`} onClick={() => setActiveDeck(deck)} disabled={tacticalBusy} data-hud-tip={label} data-hud-body={deckHints[deck]}>{icon}<span>{label}</span>{deckCounts[deck] > 0 && <b className="hotbar-tab-count" aria-label={`плиток: ${deckCounts[deck]}`}>{deckCounts[deck]}</b>}</button>)}
         </nav>
         {combatActive && <div className="hotbar-combat-controls">
             {combatActive && selectedItem && needsWeaponChange && <button disabled={!canAct || tacticalBusy || !actionReady} onClick={() => selected && onChangeWeapon(selected, selectedItem.id)}><CombatIcon id={`swap-${selectedItem.id}`} kind="swap" hint={`сменить оружие ${selectedItem.name}`} size={18} compact /><span>Сменить оружие</span></button>}
@@ -5040,7 +5105,7 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
           «исследование», а колоды и плитки не рендерились вовсе: игрок не видел, чем
           вообще владеет герой, пока не бросит инициативу. Место под панель в сетке
           зарезервировано всегда, поэтому показывать арсенал ничего не стоит. */}
-      <section className={`tactical-control combat-hotbar ${combatActive ? '' : 'out-of-combat'}`} data-busy={tacticalBusy ? 'true' : undefined} aria-busy={tacticalBusy || undefined} aria-label={combatActive ? `Панель боевых действий: ${activeName}` : `Панель действий вне боя: ${activeName}`}>
+      <section className={`tactical-control combat-hotbar ${combatActive ? '' : 'out-of-combat'}`} data-walking={walkMode && !state.pendingCheck && !state.pendingAction || undefined} data-busy={tacticalBusy ? 'true' : undefined} aria-busy={tacticalBusy || undefined} aria-label={combatActive ? `Панель боевых действий: ${activeName}` : `Панель действий вне боя: ${activeName}`}>
         <div className="hotbar-main">
           {/* Кнопки хода живут внутри карточки действий, прижатые к её правому
               краю: они завершают тот же выбор, что и плитки, а отдельной колонкой
@@ -5066,9 +5131,11 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
               const { size, pages: pageCount, cols } = layout[index]
               const page = pageOf(section.id, index)
               const label = HOTBAR_SECTION_LABELS[section.id]
+              const heading = section.id === 'deck' ? null : SECTION_HINTS[section.id]
               return <Fragment key={section.id}>
               {index > 0 && <HotbarDivider index={index} label={`Ширина секции «${HOTBAR_SECTION_LABELS[hotbarSections[index - 1].id]}»`} layout={layout} update={update} />}
               <div className={`hotbar-section ${section.id}`} role="group" aria-label={label} style={{ '--section-cols': cols, '--section-width': `${size - (pageCount > 1 ? PAGER_WIDTH : 0)}px` } as React.CSSProperties}>
+                {heading && <span className="hotbar-heading" tabIndex={0} data-hud-tip={label} data-hud-body={heading[1]} aria-label={`${label}. ${heading[1]}`}>{heading[0]}</span>}
                 {sectionTiles(section, index).map(({ id, node }) => cloneElement(node as React.ReactElement<Record<string, unknown>>, {
                   key: id,
                   ...(hotkeyTileIds.includes(id) ? {
@@ -5091,7 +5158,11 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
               </div>}
             </Fragment>
             })}
-            {((activeDeck === 'magic' && !spells.length) || (activeDeck === 'class' && !combatActions.some((action) => action.category === 'class')) || (activeDeck === 'items' && !combatItems.some((item) => item.type !== 'weapon'))) && <div className="hotbar-empty"><LockKeyhole size={18} /><span>У героя нет доступных действий этой категории</span></div>}
+            {(activeDeck === 'class' && !deckCounts.class) && <div className="hotbar-empty"><LockKeyhole size={18} /><span>У героя пока нет активных классовых приёмов.</span></div>}
+            {activeDeck === 'items' && !deckCounts.items && <div className="hotbar-empty hotbar-inventory">
+              <span>Нет предметов для применения на карте. Снаряжение и припасы можно посмотреть в инвентаре.</span>
+              {onOpenInventory && <button type="button" onClick={onOpenInventory}>Открыть инвентарь</button>}
+            </div>}
             {/* Фильтр может не оставить ничего — и тогда пустая карточка обязана
                 сказать почему, иначе она читается как «у героя ничего нет». */}
             {costFilter && !visibleTiles.length && orderedTiles.length > 0 && <div className="hotbar-empty"><LockKeyhole size={18} /><span>В этой колоде нет плиток стоимостью «{HOTBAR_COST_FILTER_LABELS[costFilter]}»</span></div>}
@@ -5125,8 +5196,6 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
            </div>}
            </div>
         </div>
-        <span className="hotbar-section-divider own-action-divider" aria-hidden="true" />
-        <button type="button" className="own-action-tile" onClick={openChatForOwnAction} title="Своё действие: опишите словами — Рассказчик разберёт, а цена хода спишется так же, как с панели"><Feather size={22} aria-hidden="true" /><span>Своё действие</span></button>
         {/* Настройка панели, как в макете: замок бережёт расстановку плиток,
             «+» и «−» добавляют и убирают ряд, рядом — параметры действия. */}
         <div className="hud-panel-tools" role="group" aria-label="Настройка панели">
@@ -5281,7 +5350,7 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
           </div>}
           {/* Часы хода — под реакциями, как в макете: тот же серверный срок, что
               и в полосе хода хроники. */}
-          {combatActive && state.turn_clock && <div className="hud-turn-clock"><small>{state.turn_clock.reaction_window_id ? 'На ответ' : 'До пропуска'}</small><CombatTurnClock clock={state.turn_clock} actorName={actorNameById(state.turn_clock?.actor_ids?.[0])} compact /></div>}
+          {combatActive && state.turn_clock && <CombatTurnClock clock={state.turn_clock} actorName={actorNameById(state.turn_clock?.actor_ids?.[0])} compact inPanel />}
           {state.mechanics?.movement?.[viewerHero?.id ?? turnActorId] && <div className="hero-cluster-speed" aria-label="Скорость героя">
             <span>Скорость: <b>{railMovement.currentSpeed} фт</b> · базовая {railMovement.baseSpeed} фт</span>
             {railMovement.effects.filter((effect) => effect.applied).map((effect) => <span key={effect.effect_id}>{effect.name} {effect.bonus_feet >= 0 ? '+' : ''}{effect.bonus_feet} фт</span>)}
@@ -5354,11 +5423,11 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
             </div>
             <label><input type="checkbox" checked={skipEndTurnConfirm} onChange={(event) => setSkipEndTurnConfirm(event.target.checked)} /> Не спрашивать до конца боя</label>
           </div>}
-          <small className={`end-turn-move${railMovementAvailable && railRemainingFeet > 0 ? '' : ' spent'}`} title={railMovement.blockedReason ?? undefined}>{railMovement.blockedReason ?? `Ходьба ${railMovementAvailable ? railRemainingFeet : 0}/${railSpeedFeet} фт${stepFeet ? ` · шаг −${stepFeet}` : ''}`}</small>
+          <small className={`end-turn-move${railMovementAvailable && railRemainingFeet > 0 ? '' : ' spent'}`} title={railMovement.blockedReason ?? undefined}>{railMovement.blockedReason ?? <>Ходьба {railMovementAvailable ? railRemainingFeet : 0}/{railSpeedFeet} фт<span className="step-cost">{stepFeet ? `Шаг −${stepFeet} фт` : ''}</span></>}</small>
         </div>}
         {!combatActive && freeRoll && <div className="free-roll-dock">{freeRoll}</div>}
       </aside>
-      <TileTooltip tip={tileTip} />
+      <TileTooltip tip={tileTip ?? deckTip} />
       {upcastPrompt && selectedSpell?.id === upcastPrompt.spellId && combatMode === 'magic' && <UpcastPopover
         spellName={selectedSpell.name}
         baseLevel={selectedSpell.level}

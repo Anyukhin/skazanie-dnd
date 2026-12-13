@@ -714,6 +714,36 @@ fn normalize_language(value: Option<&Value>) -> Option<String> {
     (!result.is_empty()).then_some(result)
 }
 
+/// Дополнения к выбору первого уровня. Сохраняем специализацию без
+/// автоматической выдачи заклинаний и ещё не реализованных преимуществ.
+/// Сам справочник PHB остаётся доступен отдельно для сверки с книгой.
+pub fn additional_subclasses(class: &str) -> impl Iterator<Item = &'static Value> + '_ {
+    static OPTIONS: LazyLock<Vec<Value>> = LazyLock::new(|| [
+        ("cleric-domen-smerti", "Домен смерти"),
+        ("cleric-domen-magii", "Домен магии"),
+        ("cleric-domen-kuzni", "Домен кузни"),
+        ("cleric-domen-upokoeniya", "Домен упокоения"),
+        ("cleric-domen-mira", "Домен мира"),
+        ("cleric-domen-poryadka", "Домен порядка"),
+        ("cleric-domen-sumerek", "Домен сумерек"),
+        ("sorcerer-bozhestvennaya-dusha", "Божественная душа"),
+        ("sorcerer-tenevaya-magiya", "Теневая магия"),
+        ("sorcerer-shtormovoe-koldovstvo", "Штормовое колдовство"),
+        ("sorcerer-aberrantnyy-razum", "Аберрантный разум"),
+        ("sorcerer-zavodnaya-dusha", "Заводная душа"),
+        ("sorcerer-lunnoe-charodeystvo", "Лунное чародейство"),
+        ("warlock-bessmertnyy", "Бессмертный"),
+        ("warlock-vedmovskoy-klinok", "Ведьмовской клинок"),
+        ("warlock-nebozhitel", "Небожитель"),
+        ("warlock-bezdonnyy", "Бездонный"),
+        ("warlock-geniy", "Гений"),
+        ("warlock-nezhit", "Нежить"),
+    ].into_iter().map(|(id, label)| json!({
+        "id": id, "label": label, "features": [], "mechanics_support": "ruling-only"
+    })).collect());
+    OPTIONS.iter().filter(move |entry| entry["id"].as_str().and_then(|id| id.split_once('-')).is_some_and(|(key, _)| key == class))
+}
+
 fn selected_subclass(definition: &'static Value, raw_value: Option<&Value>, errors: &mut Vec<String>) -> Option<&'static Value> {
     let label = js::s(definition.get("subclass_label"));
     let has_text = |value: Option<&Value>| js::present(value) && !text::trim(&js::s(value)).is_empty();
@@ -728,7 +758,8 @@ fn selected_subclass(definition: &'static Value, raw_value: Option<&Value>, erro
         return None;
     }
     let token = normalized_token(raw_value);
-    let option = array(definition.get("subclass_options")).iter().find(|entry| {
+    let class = definition["id"].as_str().unwrap_or_default();
+    let option = array(definition.get("subclass_options")).iter().chain(additional_subclasses(class)).find(|entry| {
         let mut names: Vec<Option<&Value>> = vec![entry.get("id"), entry.get("label")];
         names.extend(array(entry.get("aliases")).iter().map(Some));
         names.into_iter().any(|value| normalized_token(value) == token)

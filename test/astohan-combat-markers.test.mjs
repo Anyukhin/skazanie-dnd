@@ -48,7 +48,7 @@ test('3D-метки рисуют только известные состоян�
   assert.deepEqual(text, ['+2'])
   assert.equal(canvases, 1)
   const texture = object.material.map
-  assert.equal(texture.repeat.x, 1)
+  assert.equal(texture.repeat.x, .5)
   const version = texture.version
 
   marker.update([...conditions].reverse(), true, 2)
@@ -57,8 +57,12 @@ test('3D-метки рисуют только известные состоян�
 
   marker.update(['hasted'])
   assert.deepEqual(text, ['СК'])
-  assert.equal(texture.repeat.x, .25)
+  assert.equal(texture.repeat.x, .125)
   assert.equal(object.material.map, texture)
+  marker.update(['prone', 'unconscious'])
+  assert.deepEqual(text, ['Без сознания', 'Сбит с ног'])
+  assert.equal(texture.repeat.x, .75)
+  assert.equal(object.scale.x, 6 * object.scale.y)
   marker.update([])
   assert.equal(object.visible, false)
   marker.update([], true)

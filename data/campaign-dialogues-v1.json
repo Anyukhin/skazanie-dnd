@@ -202,13 +202,13 @@
         },
         {
           "id": "armory-longsword",
-          "label": "Беру длинный меч +1.",
+          "label": "Беру длинный меч +1 из королевской оружейной.",
           "requires": {
             "flags": [
               "armory-open"
             ]
           },
-          "reply": "— Хороший клинок. Он прошёл со мной две войны.",
+          "reply": "— Берите этот меч из оружейной. Он прошёл со мной две войны. Пусть и вам послужит.",
           "action": {
             "command_type": "ChooseScenarioArmoryItem",
             "catalog_id": "srd_5_2_1:longsword-plus-1"

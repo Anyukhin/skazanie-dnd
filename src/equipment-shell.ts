@@ -393,7 +393,7 @@ export function buildArmorShellLayer(root: Object3D, layer: ArmorShellLayer, hei
   const tokens = [...new Set(layer.regions.flatMap((region) => REGION_BONES[region]))]
   const threshold = .42
   const sources: SkinnedMesh[] = []
-  root.traverse((object) => {
+  root.traverseVisible((object) => {
     if (!(object instanceof SkinnedMesh) || !object.skeleton) return
     if (object.userData.equipmentShell || object.userData.equipmentCoverageClone) return
     if (SKIP_MESH.test(object.name)) return

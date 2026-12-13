@@ -60,8 +60,12 @@ pub fn spell_allowed(actor: &Value, id: &str) -> bool {
 
 pub fn subclass_allowed(actor: &Value) -> bool {
     let Some(name) = crate::combat_actions::normalized_combat_subclass_for(Some(actor)) else { return true };
+    let Some(class) = sk_ruleset::character_progression::character_class_key(Some(actor)) else { return false };
     crate::combat_actions::combat_subclass_options_for(Some(actor)).iter().any(|entry| {
-        entry.get("name").and_then(Value::as_str) == Some(name.as_str()) && entry.get("id").and_then(Value::as_str).is_some_and(|id| SUBCLASSES.contains(&id))
+        entry.get("name").and_then(Value::as_str) == Some(name.as_str())
+            && entry.get("id").and_then(Value::as_str).is_some_and(|id| {
+                id.split_once('-').is_some_and(|(key, _)| key == class) && SUBCLASSES.contains(&id)
+            })
     })
 }
 

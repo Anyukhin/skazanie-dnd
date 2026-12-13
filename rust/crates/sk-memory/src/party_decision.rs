@@ -330,7 +330,11 @@ pub fn normalize_party_decision(value: &Value, policy: Option<&Value>) -> Decide
     let created_at = safe_number(coalesce(field("createdAt"), field("created_at")), 0).max(0);
     let raw_expires_at = safe_number(coalesce(field("expiresAt"), field("expires_at")), 0);
     let ttl = decision_policy["decisionTtlMs"].as_i64().unwrap_or(DEFAULT_TTL_MS);
-    let expires_at = if raw_expires_at > 0 {
+    // В караульной нет боевого хода или срока. Каждый участник вправе
+    // снять предложение, но утвердить его можно только единогласно.
+    let expires_at = if field("crownTrial").is_some_and(|marker| marker["schemaVersion"] == 1) {
+        json!(0)
+    } else if raw_expires_at > 0 {
         json!(created_at.max(raw_expires_at))
     } else if created_at > 0 {
         integer_value(created_at as f64 + ttl as f64)
@@ -387,6 +391,15 @@ pub fn normalize_party_decision(value: &Value, policy: Option<&Value>) -> Decide
     }
     if let Some(reference) = scenario_line_reference(field("scenarioLine"))? {
         result.insert("scenarioLine".into(), reference);
+    }
+    if let Some(marker) = field("crownTrial").filter(|marker| marker["schemaVersion"] == 1) {
+        result.insert("crownTrial".into(), json!({
+            "schemaVersion": 1,
+            "actorId": id(marker.get("actorId"), "Инициатор")?,
+            "encounterId": id(marker.get("encounterId"), "Встреча")?,
+            "choice": marker["choice"],
+            "statement": text(marker.get("statement"), 240, ""),
+        }));
     }
     if let Some(marker) = field("levelTransition").filter(|marker| marker["schemaVersion"] == 1) {
         result.insert("levelTransition".into(), json!({
@@ -977,7 +990,9 @@ pub fn resolve_party_vote(state: &Value, input: &Value) -> Decided<Value> {
     votes.insert(voter.clone(), Value::String(selected.clone()));
     let majority = winner_for(&interaction, &context, &votes, true);
     let winner = majority.clone().or_else(|| {
-        ((interaction.get("scenarioTreaty").is_some() || interaction.get("levelTransition").is_some()) && votes.len() == context.active_voters.len()).then(|| "decline".to_string())
+        let veto = interaction.get("crownTrial").is_some() && selected == "decline";
+        let split = (interaction.get("scenarioTreaty").is_some() || interaction.get("levelTransition").is_some()) && votes.len() == context.active_voters.len();
+        (veto || split).then(|| "decline".to_string())
     });
     let mut cast = vec![
         ("interaction_id", interaction["id"].clone()),
@@ -1047,7 +1062,7 @@ pub fn resolve_party_abstain(state: &Value, input: &Value) -> Decided<Value> {
             ("votes", votes_value(&votes)),
         ],
     )];
-    let winner = if treaty {
+    let winner = if treaty || interaction.get("crownTrial").is_some() {
         (active.len() < required as usize || votes.len() == active.len()).then(|| "decline".to_string())
     } else if !roster && active.is_empty() { options_of(&interaction).first().cloned() } else { winner_for(&interaction, &next, &votes, true) };
     if let Some(winner) = &winner {

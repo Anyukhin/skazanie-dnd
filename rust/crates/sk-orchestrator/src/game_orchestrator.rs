@@ -629,6 +629,22 @@ fn empty_effects() -> Value {
 /// Авторская улика не должна уезжать в общий маршрут `ability_check`: текст
 /// выбирает тот же `OperateSceneObject`, что и кнопка на карте.
 fn authored_scene_object_command_for(state: &Value, actor_id: &str, message: &str) -> Option<Value> {
+    if state["scene"]["location_id"] == "astohan-stormberg" {
+        // Только самостоятельное намерение. Просьба «скажи Орену сесть»
+        // и отрицания не должны менять позу говорящего.
+        let words = message.trim().trim_end_matches(['.', '!']).to_lowercase().replace('ё', "е");
+        let seated = state["mechanics"]["council_seats"][actor_id].is_string();
+        let intent = match words.as_str() {
+            "сажусь за стол" | "сяду за стол" | "сесть за стол" | "сажусь за стол совета"
+            | "сажусь на стул" | "сесть на стул" | "сяду на стул" | "сажусь на стул у стола" => Some("sit"),
+            "встаю из-за стола" | "встать из-за стола" | "встаю со стула" | "встать со стула" => Some("stand"),
+            "встать" | "встаю" | "поднимаюсь" if seated => Some("stand"),
+            _ => None,
+        };
+        if let Some(intent) = intent {
+            return Some(json!({"command_type":"OperateSceneObject","prop_id":"war-table","intent":intent}));
+        }
+    }
     let message = str_value(message.to_string());
     if scene_object_operation_from_text(Some(&message))?.intent != "inspect" { return None; }
     let props = at(Some(state), &["scene", "map", "props"])?.as_array()?;
@@ -4330,6 +4346,10 @@ impl GameOrchestrator {
         if let Some(voters) = input.field("scenarioLineVoters").filter(|voters| !voters.is_null()) {
             rules_context["scenarioLineVoters"] = voters.clone();
         }
+        if let Some(voters) = input.field("crownTrialVoters").filter(|voters| !voters.is_null()) {
+            rules_context["crownTrialVoters"] = voters.clone();
+            rules_context["crownTrialNow"] = json!(self.now_ms());
+        }
         if let Some(voters) = input.field("levelTransitionVoters").filter(|voters| !voters.is_null()) {
             rules_context["levelTransitionVoters"] = voters.clone();
             rules_context["levelTransitionNow"] = json!(self.now_ms());
@@ -5788,7 +5808,8 @@ impl GameOrchestrator {
                             if let Some(event) = events.iter_mut().find(|event| matches!(event.get("event_type").and_then(Value::as_str), Some("PartyDecisionOpened" | "ScenarioTreatyConcluded" | "ScenarioTreatyRefused"))) {
                                 set(event, "narration_request_fingerprint", str_value(request_fingerprint.clone()));
                             }
-                        } else if let Some(event) = events.iter_mut().find(|event| hostility_opened(event)) {
+                        } else if let Some(event) = events.iter_mut().find(|event| hostility_opened(event)
+                            || (event["event_type"] == "PartyDecisionOpened" && event["payload"]["interaction"]["crownTrial"]["schemaVersion"] == 1)) {
                             // Журнал и отпечаток фиксируются одной транзакцией,
                             // даже если процесс остановится до записи трассы.
                             set(event, "narration_request_fingerprint", str_value(request_fingerprint.clone()));

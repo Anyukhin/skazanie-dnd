@@ -5,7 +5,7 @@ import type { HeroAppearanceV1 as Look } from '../types'
 import { HeroPreview } from './HeroPreview'
 import { AppearanceMiniature } from './AppearanceMiniature'
 import { StyleOptions } from './StyleOptions'
-import { randomAppearance, type AppearanceChoices } from './appearance'
+import { hasSpeciesHead, randomAppearance, type AppearanceChoices } from './appearance'
 
 const shapes = {
   face: { oval: 'Овальное', angular: 'Угловатое', broad: 'Широкое', round: 'Круглое' },
@@ -60,6 +60,7 @@ function Height({ range: { min, max }, value, onChange }: {
 
 export function AppearanceEditor({ choices, value, onChange, speciesName, preview }: Props) {
   const [portrait, setPortrait] = useState(false)
+  const animal = hasSpeciesHead(preview.speciesId)
   const { range, presets } = choices
   const active = presets.find(({ look }) => (Object.keys(look) as Array<keyof Look>).every((key) => look[key] === value[key]))
   const change = <K extends keyof Look>(key: K, id: Look[K]) => {
@@ -120,12 +121,12 @@ export function AppearanceEditor({ choices, value, onChange, speciesName, previe
         <Height range={range} value={value.heightCm} onChange={(n) => { if (n !== value.heightCm) change('heightCm', n) }} />
         {shape('build', 'Телосложение')}
         {shape('face', 'Форма лица')}
-        <StyleOptions classId={preview.classId} speciesId={preview.speciesId} value={value}
-          onChange={onChange} onPreview={() => setPortrait(true)} />
+        {!animal && <StyleOptions classId={preview.classId} speciesId={preview.speciesId} value={value}
+          onChange={onChange} onPreview={() => setPortrait(true)} />}
       </div>
       <div className="look-group">
         {palette('skinTone', 'Кожа')}
-        {palette('hairColor', 'Цвет волос')}
+        {!animal && palette('hairColor', 'Цвет волос')}
         {palette('eyeColor', 'Глаза')}
       </div>
     </section>

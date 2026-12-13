@@ -86,7 +86,12 @@ export function observeVoices(listener: CatalogListener) {
 }
 
 export type Playback = { cancel: () => void; pause: (value: boolean) => void; waveTime: () => number | undefined }
-type Hooks = { start?: () => void; boundary?: () => void; finish?: (error: boolean) => void }
+type Hooks = {
+  preparing?: (part: number, total: number) => void
+  start?: () => void
+  boundary?: () => void
+  finish?: (error: boolean, reason?: string) => void
+}
 let speaking: Playback | undefined
 export function cancelNarration() { speaking?.cancel() }
 
@@ -96,21 +101,22 @@ export function playVoice(voice: LocalVoice, texts: string[], role: VoiceRole, h
   cancelNarration()
   const controller = new AbortController()
   const synth = window.speechSynthesis
-  let audio: HTMLAudioElement | undefined, url = '', paused = false, index = 0
+  let context: AudioContext | undefined, source: AudioBufferSourceNode | undefined
+  let paused = false, index = 0, startedAt: number | undefined
+  const blocked = 'Браузер не разрешил звук. Проверьте разрешения сайта и нажмите ещё раз.'
   let utterance: SpeechSynthesisUtterance | undefined
   let timeout: ReturnType<typeof setTimeout> | undefined
   function release() {
     clearTimeout(timeout)
-    if (audio) {
-      audio.onended = audio.onerror = audio.onplaying = null
-      audio.pause()
-      audio.removeAttribute('src')
-      audio = undefined
+    if (source) {
+      source.onended = null
+      if (startedAt !== undefined) source.stop()
+      source.disconnect()
+      source = undefined
+      startedAt = undefined
     }
-    if (url) URL.revokeObjectURL(url)
-    url = ''
   }
-  function finish(error = false) {
+  function finish(error = false, reason?: string) {
     if (controller.signal.aborted) return
     controller.abort()
     speaking = undefined
@@ -119,10 +125,14 @@ export function playVoice(voice: LocalVoice, texts: string[], role: VoiceRole, h
       if (paused && synth.paused) synth.resume()
     }
     release()
-    hooks.finish?.(error)
+    if (context) void context.close().catch(() => {})
+    hooks.finish?.(error, reason)
   }
   function playWave() {
-    if (audio && !paused) void audio.play().catch(() => { if (!paused) finish(true) })
+    if (!source || !context || paused || startedAt !== undefined) return
+    startedAt = context.currentTime
+    source.start()
+    hooks.start?.()
   }
   async function next() {
     if (controller.signal.aborted) return
@@ -130,6 +140,7 @@ export function playVoice(voice: LocalVoice, texts: string[], role: VoiceRole, h
     utterance = undefined
     if (index >= texts.length) return finish()
     const text = texts[index++]
+    hooks.preparing?.(index, texts.length)
     try {
       if (voice.device) {
         if (!voice.device.localService || !synth) return finish(true)
@@ -140,44 +151,64 @@ export function playVoice(voice: LocalVoice, texts: string[], role: VoiceRole, h
         u.rate = 1.25
         u.pitch = role === 'ares' ? .88 : 1
         u.volume = .75
-        u.onstart = () => hooks.start?.()
+        timeout = setTimeout(() => finish(true, 'Голос устройства не отвечает. Выберите другой голос.'), 15_000)
+        u.onstart = () => { clearTimeout(timeout); hooks.start?.() }
         u.onboundary = () => hooks.boundary?.()
         u.onend = next
-        u.onerror = () => finish(true)
+        u.onerror = event => finish(true, event.error === 'not-allowed' ? blocked : 'Голос устройства недоступен. Выберите другой голос.')
         synth.speak(u)
         return
       }
       if (!localServer() || !voice.id.startsWith('bot:') || text.length > 220) return finish(true)
-      // Первый запуск локальной модели включает чтение весов и очередь.
-      timeout = setTimeout(() => finish(true), 160_000)
+      // Открываем вывод по нажатию, до долгого запроса. CSP игры запрещает
+      // blob: для <audio>, поэтому декодируем ответ прямо в памяти.
+      if (!context) {
+        context = new window.AudioContext()
+        const activation = setTimeout(() => finish(true, blocked), 8000)
+        controller.signal.addEventListener('abort', () => clearTimeout(activation), { once: true })
+        void context.resume().then(() => clearTimeout(activation), () => finish(true, blocked))
+      }
+      timeout = setTimeout(() => finish(true, 'Сервер не успел подготовить голос. Повторите попытку.'), 160_000)
       const response = await window.fetch('/api/voices/synthesize', {
         method: 'POST', mode: 'same-origin', redirect: 'error', signal: controller.signal,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ voice: voice.id.slice(4), text }),
       })
-      if (!response.ok || !response.headers.get('content-type')?.startsWith('audio/wav')) return finish(true)
-      const wave = await response.blob()
+      if (!response.ok) return finish(true, response.status === 401 ? 'Войдите в игру заново.'
+        : response.status === 400 ? 'Проверьте выбранный голос и длину реплики.'
+        : 'Сервер не смог подготовить голос. Повторите попытку или выберите голос устройства.')
+      if (!response.headers.get('content-type')?.startsWith('audio/wav')) return finish(true, 'Вместо записи сервер вернул другой формат.')
+      const bytes = await response.arrayBuffer()
       if (controller.signal.aborted) return
-      url = URL.createObjectURL(wave)
-      audio = new Audio(url)
-      audio.volume = .75
-      audio.onplaying = () => { clearTimeout(timeout); hooks.start?.() }
-      audio.onended = next
-      audio.onerror = () => finish(true)
+      const buffer = await context.decodeAudioData(bytes)
+      if (controller.signal.aborted) return
+      clearTimeout(timeout)
+      const gain = context.createGain()
+      gain.gain.value = .75
+      gain.connect(context.destination)
+      source = context.createBufferSource()
+      source.buffer = buffer
+      source.connect(gain)
+      source.onended = next
       playWave()
-    } catch { finish(true) }
+    } catch (error) {
+      finish(true, error instanceof Error && error.name === 'EncodingError'
+        ? 'Браузер не смог прочитать запись. Попробуйте другой голос.'
+        : 'Не удалось запустить озвучку. Проверьте соединение с игрой и повторите.')
+    }
   }
   const session: Playback = {
     cancel: () => finish(),
-    waveTime: () => audio?.currentTime,
+    waveTime: () => context && startedAt !== undefined ? context.currentTime - startedAt : undefined,
     pause(value) {
       if (controller.signal.aborted || value === paused) return
       paused = value
       if (utterance) {
         if (value) synth.pause()
         else synth.resume()
-      } else if (value) audio?.pause()
-      else playWave()
+      } else if (context && startedAt !== undefined) {
+        void (value ? context.suspend() : context.resume()).catch(() => finish(true, blocked))
+      } else if (!value) playWave()
     },
   }
   speaking = session

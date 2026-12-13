@@ -242,6 +242,22 @@ export function damageTypeLabel(damageType: string | null | undefined): string {
   return DAMAGE_TYPE_LABELS[String(damageType ?? '').toLowerCase()] ?? ''
 }
 
+/** Числа для надетого оружия берём из сводки движка. Без неё известна только базовая кость. */
+export function hudWeaponHint(item: Player['inventory'][number]) {
+  const attack = item.attack_summary
+  const combat = item.combat
+  const damage = attack?.damage_expression ?? combat?.damage
+  const kind = damageTypeLabel(attack?.damage_type ?? combat?.damageType)
+  const range = attack?.normal_range_feet ?? combat?.normalRange
+  const modes = combat?.modes ?? []
+  return [
+    damage && `${attack ? 'Урон' : 'Базовый урон'} ${damage.replace(/(\d)d(?=\d)/gi, '$1к')}${kind ? ' · ' + kind.toLocaleLowerCase('ru') : ''}.`,
+    attack && `К атаке ${attack.attack_modifier >= 0 ? '+' : ''}${attack.attack_modifier}.`,
+    range && `Дальность ${range} фт.`,
+    modes.length > 1 && modes.some(mode => mode.id === 'two-handed') && 'Выберите оружие на панели, затем откройте «Параметры действия» → «Двумя руками».',
+  ].filter(Boolean).join(' ') || item.properties || item.description || 'Оружие в руках героя.'
+}
+
 /**
  * «8 колющего» — величина вместе с видом. Незнакомый или отсутствующий вид даёт
  * прежнее «8 урона»: выдумывать слово вместо неизвестного вида хуже, чем

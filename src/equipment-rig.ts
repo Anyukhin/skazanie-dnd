@@ -826,7 +826,7 @@ export function createEquipmentRig(root: Group, options: { height: number; profi
     root.traverse((object) => { if (object instanceof SkinnedMesh) sources.push(object) })
     maskStats = { meshes: sources.length, masked: 0, skipped: 0 }
     for (const source of sources) {
-      if (preserveFaceOrHand(source)) { maskStats.skipped += 1; continue }
+      if (!source.visible || preserveFaceOrHand(source)) { maskStats.skipped += 1; continue }
       const geometry = maskedGeometry(source, tokens)
       if (!geometry || !source.parent) { maskStats.skipped += 1; continue }
       const parent = source.parent
@@ -855,6 +855,7 @@ export function createEquipmentRig(root: Group, options: { height: number; profi
   const mountTailored = (meshes: readonly Mesh[], skeleton: SkinnedMesh['skeleton']) => {
     const belt = skeleton.bones.findIndex(bone => bone.name === 'spine_01')
     for (const mesh of meshes) {
+      if (root.userData.quadruped && /^(thigh|calf|foot)_/.test(mesh.userData.anchor)) continue
       const index = skeleton.bones.findIndex(bone => bone.name === mesh.userData.anchor)
       // Исходный GLB владеет ресурсами и переживает повторный монтаж при ошибке соседнего слота.
       const detail = mesh.clone(false)

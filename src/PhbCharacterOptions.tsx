@@ -1,3 +1,4 @@
+import { ChoiceBook } from './DevelopmentChoices'
 import { ChoiceLabel } from './character-creation/IllustratedChoices'
 import './character-creation.css'
 import { useState } from 'react'
@@ -358,12 +359,6 @@ export function PhbCharacterOptions({
       .some((value) => text(value).toLocaleLowerCase('ru').replace(/ё/gu, 'е').includes(needle)))
     return <section className="phb-feats">
       <header><span>{featOnly ? 'Черта вместо улучшения характеристик' : 'Черта вариативного человека'}</span><b>{feat ? feat.name ?? feat.label ?? feat.id : 'не выбрана'}</b></header>
-      <p className="creation-form">{featOnly ? 'Выберите одну черту PHB 2014 вместо +2 к характеристикам. Требования и дополнительные выборы проверяются сервером.' : 'Вариативный человек получает одну черту PHB 2014 на 1 уровне. Требования показаны на карточках и проверяются сервером.'}</p>
-      {feat && <div className="phb-feat-current" role="status">
-        <span>Выбрано сейчас</span>
-        <strong>{feat.name ?? feat.label ?? feat.id}</strong>
-        {feat.summary && <p>{feat.summary}</p>}
-      </div>}
       <div className="phb-feat-filter">
         <label>
           <span>Найти черту</span>
@@ -371,8 +366,8 @@ export function PhbCharacterOptions({
         </label>
         <span className="phb-feat-filter-count" aria-live="polite">Найдено: {visibleFeats.length} из {catalog.feats.length}</span>
       </div>
-      {visibleFeats.length > 0 ? <div className="creation-card-grid phb-feat-grid">
-        {visibleFeats.map((entry) => {
+      {visibleFeats.length > 0 ? <ChoiceBook selected={featSelection?.id} onChoose={id => updateFeat(id)}
+        entries={visibleFeats.map((entry) => {
           const status = featPrerequisiteStatus(entry, option, abilities)
           if (featOnly && featContext) {
             const result = resolveCharacterCreationFeat(entry.id, entry.id === featSelection?.id ? featSelection.choices : {}, featContext)
@@ -383,36 +378,25 @@ export function PhbCharacterOptions({
               status.failures = [{ label: result.reason }]
             }
           }
-          const checked = entry.id === featSelection?.id
           const name = entry.name ?? entry.label ?? entry.id
           const requirementText = !status.available || (entry.prerequisites ?? []).length > 0
             ? status.available
               ? 'Требования выполнены'
               : `Требуется: ${(status.failures.length ? status.failures : (entry.prerequisites ?? [])).map((prerequisite) => text(prerequisite.label ?? prerequisite.description ?? prerequisite.value ?? prerequisite.kind)).join('; ')}`
             : ''
-          return <article key={entry.id} className={`phb-feat-card ${checked ? 'selected' : ''} ${!status.available ? 'disabled' : ''}`}>
-            <label className="phb-feat-select">
-            <input type="radio" name="phb-feat" value={entry.id} checked={checked} disabled={!status.available} onChange={() => updateFeat(entry.id, {})} />
-            <span className="phb-feat-card-body">
-              <span className="phb-feat-card-heading">
-                <strong>{name}</strong>
-                {entry.english_name && <small className="phb-feat-card-english">{entry.english_name}</small>}
-              </span>
-              {entry.summary && <span className="phb-feat-card-summary">{entry.summary}</span>}
-              {requirementText && <span className={`phb-feat-card-requirement ${status.available ? 'met' : 'unmet'}`}>{requirementText}</span>}
-            </span>
-            </label>
-            {!!entry.description?.length && <details className="phb-feat-description" open={checked}>
-              <summary aria-label={`Полное описание: ${name}`}>Полное описание</summary>
-              <ul>{entry.description.map((paragraph) => <li key={paragraph}>{paragraph}</li>)}</ul>
-            </details>}
-          </article>
-        })}
-      </div> : <p className="phb-feat-empty" role="status">По запросу «{featSearch.trim()}» ничего не найдено. Попробуйте другое слово или очистите поиск.</p>}
+          return {
+            id: entry.id, name, locked: status.available ? undefined : requirementText,
+            description: <>
+              {(entry.description?.length ? entry.description : [entry.summary]).map((paragraph, index) => <p key={index}>{paragraph}</p>)}
+              {entry.mechanics_status === 'partial' && <small>Часть эффектов пока не применяется автоматически.</small>}
+            </>,
+          }
+        })}>
       {feat && Object.keys(feat.choice_schema ?? {}).length > 0 && <div className="creation-form">
         <h3>Выборы черты: {feat.name ?? feat.label ?? feat.id}</h3>
         {Object.entries(feat.choice_schema ?? {}).map(([key, schema]) => renderFeatChoice(feat, key, schema ?? {}))}
       </div>}
+      </ChoiceBook> : <p className="phb-feat-empty" role="status">По запросу «{featSearch.trim()}» ничего не найдено. Попробуйте другое слово или очистите поиск.</p>}
     </section>
   }
 

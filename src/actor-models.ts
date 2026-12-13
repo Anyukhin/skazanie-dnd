@@ -41,7 +41,8 @@ import { combatConditionLean, isCombatConditionPose, preparePoseGrounding, type 
 import { prepareAstohanFigureRig } from './astohan-figure-rig'
 import { prepareBlenderFigure } from './blender-figures'
 import { prepareAstohanGlb } from './astohan-glb-figures'
-import { validAppearance } from './character-creation/appearance'
+import { appearanceChoices, speciesLayer, validAppearance } from './character-creation/appearance'
+import { attachSpecies, updateSteed } from './hero-species'
 import { customizeHero } from './hero-appearance'
 import { heroStrikeClips, heroStrikeStyle } from './hero-strike'
 import { buildCampaignSummon, isCampaignSummonKey } from './astohan-summon-figures'
@@ -2141,6 +2142,7 @@ function decorateModel(root: Group, input: NormalizedActorModelInput, entry: Act
   const setGlbPose = (pose: ActorPose, progress?: number) => {
     setGlbPoseInternal(pose, progress)
     applyDwarfHeroProportions(root, input, entry)
+    updateSteed(root)
     wardrobe.rig.refresh()
   }
   model.setPose = source === 'glb' ? setGlbPose : model.setPose
@@ -2148,6 +2150,7 @@ function decorateModel(root: Group, input: NormalizedActorModelInput, entry: Act
     if (!disposed && !appliedCondition && mixer && Number.isFinite(deltaSeconds) && deltaSeconds > 0) mixer.update(Math.min(deltaSeconds, .25))
     equipmentController?.refresh()
     if (source === 'glb') applyDwarfHeroProportions(root, input, entry)
+    updateSteed(root)
     wardrobe.rig.refresh()
   }
   if (source === 'glb') for (const pose of ACTOR_POSES) {
@@ -2215,11 +2218,14 @@ async function createGlbModel(input: NormalizedActorModelInput, entry: ActorMode
     if (entry.profile === 'ghost-maid') addGhostMaidGlbOverlays(root)
     decorateAstohanHeroFigure(root, input)
     fitToHeight(root, targetHeight, false, false)
-    const look = heroLook(input, entry)
+    const defaultSpecies = input.kind === 'hero' && !input.modelKey && /^(?:hero|mage|ranger)-male$/u.test(entry.key)
+      ? speciesLayer(input.species ?? '') : undefined
+    const look = heroLook(input, entry) ?? (defaultSpecies ? appearanceChoices(defaultSpecies)?.presets[0].look : undefined)
     if (look) customizeHero(root, input.species ?? '', look)
     dressCampaignEnemy(root, input)
     dressNpc(root, input, entry, 'glb')
     await dressBlenderCharacter(root, input, entry, options, disposeObject)
+    if (look) await attachSpecies(root, motion, input.species ?? '', look, options, disposeObject)
     // Запрос может быть отменён уже после parse callback. Не отдаём компоненту
     // частично готовую сцену и сразу освобождаем поздно пришедший результат.
     if (options.signal?.aborted) {

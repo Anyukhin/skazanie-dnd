@@ -372,9 +372,29 @@ fn hostility_decision_chronicle_entry(event: &Value) -> Option<Value> {
     Some(json!({ "id": format!("hostility-decision:{}", js::s(event.get("event_id"))), "speaker": "system", "author": "Решение отряда", "text": text, "turnConsumed": false }))
 }
 
+fn court_chronicle_entry(event: &Value) -> Option<Value> {
+    let payload = &event["payload"];
+    let text = match event["event_type"].as_str()? {
+        "CrownCustodyChanged" if event["visibility"] == "party" => {
+            let summary = payload["summary"].as_str()?;
+            match payload["statement"].as_str().filter(|s| !s.is_empty()) {
+                Some(plea) => format!("Слова защиты — «{plea}» {summary}"),
+                None => summary.to_owned(),
+            }
+        }
+        "PartyDecisionConsumed" if payload["interaction_id"].as_str()?.starts_with("crown-trial-")
+            && payload["resolved_option_id"] != "accept" => "Отряд не договорился. Можно предложить другой ответ суду.".to_owned(),
+        _ => return None,
+    };
+    Some(json!({
+        "id": format!("crown-trial:{}", event["event_id"].as_str()?),
+        "speaker":"system", "author":"Суд Штормберга", "text":text, "turnConsumed":false,
+    }))
+}
+
 fn travel_decision_chronicle_entry(event: &Value) -> Option<Value> {
     let payload = &event["payload"];
-    if event["event_type"] != "PartyDecisionConsumed" || is_scenario_line_decision(payload) || payload.get("quest_id").is_some() || payload.get("npc_id").is_some() {
+    if event["event_type"] != "PartyDecisionConsumed" || payload["interaction_id"].as_str().is_some_and(|id| id.starts_with("crown-trial-")) || is_scenario_line_decision(payload) || payload.get("quest_id").is_some() || payload.get("npc_id").is_some() {
         return None;
     }
     let text = match event["payload"]["reason"].as_str()? {
@@ -418,6 +438,7 @@ pub fn journal_candidates_for(events: &[Value], journal_message: Option<&Value>)
     candidates.extend(events.iter().filter_map(scenario_treaty_chronicle_entry));
     candidates.extend(events.iter().filter_map(scenario_line_chronicle_entry));
     candidates.extend(events.iter().filter_map(hostility_decision_chronicle_entry));
+    candidates.extend(events.iter().filter_map(court_chronicle_entry));
     candidates.extend(events.iter().filter_map(npc_no_target_chronicle_entry));
     candidates.extend(events.iter().filter_map(travel_decision_chronicle_entry));
     candidates.extend(events.iter().filter_map(sk_society::campaign_stories::campaign_story_chronicle_entry));

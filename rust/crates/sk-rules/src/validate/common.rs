@@ -51,7 +51,7 @@ pub fn check_command_allowed(v: &mut Validation<'_>) -> Step {
     if !is_allowed_command_type(&command_type(v)) {
         return Err(rule("Тип команды не разрешён", "COMMAND_NOT_ALLOWED"));
     }
-    Ok(())
+    crate::resolve::crown_trial::validate(v)
 }
 
 /// Блок 3 (6160–6162): версия состояния совпадает.
@@ -85,7 +85,7 @@ pub fn check_pending_reaction(v: &mut Validation<'_>) -> Step {
 }
 
 /// Блок 37 (6777–6802, с объявлениями 34–36): недособранный герой действует
-/// только командами сборки; сервер по тайм-ауту завершает за него ход.
+/// только командами сборки. Во время боя повышение уровня приостановлено.
 pub fn check_character_setup(v: &mut Validation<'_>) -> Step {
     let actor_id = js::s(v.command.get("actor_id"));
     let setup_actor = v.state.get("players").and_then(Value::as_array).into_iter().flatten().find(|actor| sk_core::game::actor_id(actor) == actor_id);
@@ -101,8 +101,19 @@ pub fn check_character_setup(v: &mut Validation<'_>) -> Step {
         && v.context.is_admin()
         && v.context.server_authoritative_combat()
         && (command_field("auto_skip_reason").and_then(Value::as_str) == Some("turn-timeout") || ends_turn && v.context.is_npc_scheduler());
-    let staged = setup_actor.get("characterSetupStage").and_then(Value::as_str) == Some("leveling") && matches!(kind.as_str(), "SetCharacterChoices" | "SetSpellSelections" | "LevelUp");
-    if !matches!(kind.as_str(), "ImportCharacter" | "RollCharacterAbilities" | "RollCharacterWealth") && !staged && !server_timeout_may_skip {
+    let leveling = setup_actor.get("characterSetupStage").and_then(Value::as_str) == Some("leveling");
+    let staged = leveling && matches!(kind.as_str(), "SetCharacterChoices" | "SetSpellSelections" | "LevelUp");
+    // Обвинение нельзя отложить ради повышения. Доступность суда и
+    // принадлежность к выжившим до этого проверил crown_trial::validate.
+    // Лекарь завершает штатное восстановление отряда после боя.
+    let court = leveling && (kind == crate::resolve::crown_trial::PROPOSE
+        || (v.context.is_director() && matches!(kind.as_str(), "StartRest" | "CompleteRest")
+            && (crate::resolve::crown_trial::held(v.state) || crate::resolve::crown_trial::legacy_offer(v.state).is_some())));
+    // Повышение запрещено до конца боя, но герой уже может попасть в инициативу.
+    // Владельца, очередь и адресата окна проверяют следующие блоки валидации.
+    let pass = leveling && sk_core::game::combat_active(v.state)
+        && (kind == "EndTurn" || kind == "UseCombatAction" && command_field("action_id").and_then(Value::as_str) == Some("decline-reaction"));
+    if !matches!(kind.as_str(), "ImportCharacter" | "RollCharacterAbilities" | "RollCharacterWealth") && !staged && !server_timeout_may_skip && !pass && !court {
         return Err(rule("Сначала завершите создание этого героя", "CHARACTER_SETUP_REQUIRED"));
     }
     Ok(())
