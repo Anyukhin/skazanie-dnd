@@ -178,3 +178,68 @@ test('личная улика мельницы открывает вопросы
   }))
   assert.ok(result.mechanics.some((event) => event.event_type === 'DialogueOptionChosen' && event.payload.option_id === 'correspondence'))
 })
+
+const reportQuestion = 'Изучаю донесение о сожжённой Пепельной заставе: кто открыл ворота и откуда начинаются следы когтей?'
+
+async function reportScene(t, code, d20) {
+  const server = await startTestServer(t, { dice: { unmatched: 'random', rules: [{ sides: 20, value: d20 }] } })
+  const { client: gm } = await setupAdmin(server)
+  await createCampaign(gm, { code, bootstrap: {
+    partyName: 'Отряд', worldTemplateId: 'astohan-plains', rulesetId: 'dnd_5e_2014', campaignMode: 'adventure',
+    players: [hero('thorvald', 'Торвальд'), { ...hero('lada', 'Лада'), abilities: { wis: 18 } }],
+  } })
+  const { client: first } = await addPlayer(server, gm, code, { heroIds: ['thorvald'] })
+  const { client: second } = await addPlayer(server, gm, code, { heroIds: ['lada'] })
+  const narrate = async (id, action, extra = {}) => expectStatus(await second.post('/api/narrate', {
+    campaign_id: code, actor_id: 'lada', idempotency_key: id, action, manual_roll: true, ...extra,
+  }))
+  const listen = async () => expectStatus(await sendCommand(first, code, 'ask-ivara', {
+    command_type: 'ChooseDialogueOption', actor_id: 'thorvald', npc_id: 'astohan-ivara', option_id: 'ash-watch-report',
+  }))
+  return { server, second, narrate, listen }
+}
+
+test('Лада перечитывает донесение после того, как Торвальд узнал о воротах у Ивары', { timeout: runnerTimeout(90_000) }, async (t) => {
+  const code = 'ASH-REPORT-RECALL'
+  const { server, narrate, listen } = await reportScene(t, code, 18)
+  const told = await listen()
+  assert.ok(told.mechanics.some((event) => event.event_type === 'KnowledgeRevealed'))
+  const journal = async () => (await readJournal(server, code, { useSnapshots: false })).events.length
+  const before = await journal()
+  const result = await narrate('study', reportQuestion)
+  assert.match(result.narration, /ворота открыли изнутри.*следы когтей.*за стен/u)
+  assert.match(result.narration, /Имени .* в донесении нет/u)
+  assert.equal(result.turn_consumed, false)
+  assert.ok(!result.check)
+  assert.deepEqual(result.mechanics ?? [], [])
+  assert.equal((await narrate('study-again', reportQuestion)).narration, result.narration)
+  assert.equal(await journal(), before)
+  const fresh = await narrate('seal', 'Подношу донесения к свету и проверяю, вскрывали ли их')
+  assert.equal(fresh.check?.skill, 'investigation', fresh.narration)
+})
+
+for (const d20 of [1, 18]) {
+  test(`Первый осмотр донесения сохраняет проверку и исход при d20 = ${d20}`, { timeout: runnerTimeout(90_000) }, async (t) => {
+    const code = `ASH-REPORT-CHECK-${d20}`
+    const { second, narrate } = await reportScene(t, code, d20)
+    const offer = await narrate('study', reportQuestion)
+    assert.equal(offer.check?.skill, 'perception')
+    const roll = expectStatus(await second.post('/api/roll', { campaignId: code, playerId: 'lada', checkId: offer.check.check_id }))
+    assert.equal(roll.success, d20 === 18)
+    const result = await narrate('study-roll', reportQuestion, { roll: { roll_id: roll.roll_id } })
+    const checks = result.mechanics.filter((event) => event.event_type === 'AbilityCheckResolved')
+    assert.deepEqual(checks.map((event) => event.payload.success), [roll.success])
+    const discoveries = result.mechanics.filter((event) => event.event_type === 'WorldFactRecorded')
+    assert.equal(discoveries.length, roll.success ? 1 : 0)
+    if (roll.success) {
+      assert.match(result.narration, /ворота открыли изнутри/u)
+      const reread = await narrate('reread', reportQuestion)
+      assert.match(reread.narration, /ворота открыли изнутри/u)
+      assert.ok(!reread.check)
+      assert.deepEqual(reread.mechanics ?? [], [])
+    } else {
+      assert.ok(result.mechanics.some((event) => event.event_type === 'TimeAdvanced'))
+      assert.doesNotMatch(result.narration, /ворота открыли изнутри|Имени .* в донесении нет/u)
+    }
+  })
+}

@@ -4386,6 +4386,10 @@ impl GameOrchestrator {
             None
         } else {
             let known = answer_known_lore(&message, &worldkeeper_state, &KnownLoreOptions { viewer: Some(worldkeeper_viewer), actor_id: None });
+            // Доступ к донесению мог появиться между заявкой и броском.
+            // Уже начатую проверку или уточнение завершаем прежним путём.
+            let known = known.filter(|answer| answer["model"] != "known-ash-report"
+                || (verified_roll.is_none() && pending_clarification.is_none()));
             self.voice_lore(known, &message, &worldkeeper_state, &player_id).await?
         };
         if let Some(lore_answer) = lore_answer {

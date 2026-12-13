@@ -897,6 +897,52 @@ pub(crate) fn current_place_question(action: &str) -> bool {
     )
 }
 
+/// Повторное чтение уже известной сводки не даёт второй находки.
+/// Вопросы о печатях, подделке или другом предмете остаются осмотром.
+fn known_ash_report(action: &str, state: &Value, options: &KnownLoreOptions) -> Option<Value> {
+    use sk_scenario::campaign_scenario::{campaign_scenario, scenario_clue_fact_id};
+    use sk_story::campaign_dialogues::{dialogue_for, dialogue_outcome_fact_id};
+
+    if state["scene"]["location_id"] != "astohan-stormberg" || state["mechanics"]["combat"]["active"] == true {
+        return None;
+    }
+    let report = re!(
+        r"^(?:я |мы )?(?:(?:снова|ещё раз|еще раз) )?(?:изуча(?:ю|ем)|(?:пере)?чита(?:ю|ем)|просматрива(?:ю|ем)) донесение о (?:сожж[её]нной )?пепельной заставе\s*[:—–-]\s*(.+?)\s*\??$",
+        "iu"
+    );
+    let question = text::capture(report, &text::squash_spaces(action), 1)?;
+    let parts = split(re!(r",? и |, ", "iu"), &question);
+    let known_subject = re!(
+        r"^(?:(?:кто|как|с какой стороны) (?:открыл[аи]?|отп[её]р(?:ли|ла)?|распахнул[аи]?) ворота|(?:откуда|где) (?:начинаются|начинались|начались) следы когтей)$",
+        "iu"
+    );
+    if parts.is_empty() || !parts.iter().all(|part| test(known_subject, part)) {
+        return None;
+    }
+
+    let actor = options.viewer.as_ref().and_then(|viewer| viewer.get("playerId")).or(options.actor_id.as_ref())?.as_str().filter(|id| !id.is_empty())?;
+    let scenario = campaign_scenario(state).filter(|scenario| scenario["id"] == "astohan-dragon-hunt")?;
+    let ivara = dialogue_for(state, Some(&sv("astohan-ivara")))?;
+    let report = ivara.options.iter().find(|item| item.id == "ash-watch-report")?;
+    let report_id = dialogue_outcome_fact_id(state, &report.success);
+    let gate_id = scenario_clue_fact_id(scenario, "ash-gate");
+    // Даже у ведущего, действующего за героя, проверяем знание этого героя.
+    let visible = sk_memory::world_memory::world_memory_for_viewer(&state["worldMemory"], &json!({ "playerId": actor, "isPartyMember": true }));
+    let source = |id: &str| {
+        array(visible.get("facts")).iter().find(|fact| {
+            !id.is_empty() && ((fact["predicate"] == "gm_secret" && fact["id"] == id)
+                || (fact["predicate"] == "discovery" && fact["supersedes_fact_id"] == id))
+        })
+    };
+    let (fact, note) = if let Some(report) = source(&report_id) {
+        (report, "Имени того, кто открыл ворота, в донесении нет.")
+    } else {
+        (source(&gate_id)?, "По этим следам нельзя сказать, кто именно открыл ворота.")
+    };
+    let summary = as_sentence(fact.get("summary"), 1_000);
+    (!summary.is_empty()).then(|| reply(format!("{summary} {note}"), "known-ash-report"))
+}
+
 /// `answerKnownLore(action, state, options)`: детерминированный Хранитель
 /// знаний — видимая сцена, направление, предыстория героя, находки, слова
 /// собеседников и память мира. `None` — вопрос не к Хранителю.
@@ -907,6 +953,9 @@ pub fn answer_known_lore(action: &str, state: &Value, options: &KnownLoreOptions
     let normalized = text::nfkc(action);
     if npc_speech_request(&normalized) {
         return None;
+    }
+    if let Some(answer) = known_ash_report(&normalized, state, options) {
+        return Some(answer);
     }
     if current_place_question(&normalized) {
         let scene = state.get("scene");

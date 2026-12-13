@@ -154,3 +154,55 @@ fn an_inspection_speaks_of_its_object_before_an_incidental_find() {
     // Вопрос заявки старше предмета.
     assert!(unanswered_inquiry_detail("Борен", "Осматриваю печати на донесениях — их вскрывали?", &gate).unwrap().contains("«их вскрывали»"));
 }
+
+#[test]
+fn report_recall_uses_only_the_readers_sources_and_only_for_reading() {
+    use sk_agents::player_request_router::{answer_known_lore, KnownLoreOptions};
+
+    let mut state = json!({
+        "campaignConcept": { "arc": {
+            "version": "skazanie:scenario-arc-v1", "scenario_id": "astohan-dragon-hunt", "scenario_version": 1
+        }},
+        "scene": { "location_id": "astohan-stormberg" },
+        "worldMemory": {
+            "facts": [{
+                "id": "fact:report", "subject_id": "location:stormberg", "predicate": "gm_secret",
+                "object": json!({ "topic": "донесение о сожжённой Пепельной заставе" }).to_string(),
+                "summary": "В караульном листе отмечен поднятый засов.", "visibility": "gm_only", "status": "active"
+            }],
+            "knowledge_revealed": [{ "id": "knowledge:one", "fact_id": "fact:report", "hero_id": "first" }]
+        }
+    });
+    let question = "Изучаю донесение о сожжённой Пепельной заставе: кто открыл ворота и откуда начинаются следы когтей?";
+    let read = |state: &Value, id: &str, phrase: &str| {
+        let options = KnownLoreOptions { viewer: Some(json!({ "playerId": id, "isAdmin": true })), actor_id: None };
+        answer_known_lore(phrase, state, &options).filter(|reply| reply["model"] == "known-ash-report")
+    };
+    assert!(read(&state, "second", question).is_none());
+    let first = read(&state, "first", question).expect("получатель донесения знает его содержание");
+    assert!(first["narration"].as_str().unwrap().contains("караульном листе"));
+    assert_eq!(first["turn_consumed"], false);
+
+    state["worldMemory"]["facts"].as_array_mut().unwrap().push(json!({
+        "id": "fact:gate", "subject_id": "location:ash", "predicate": "discovery",
+        "summary": "В пепле у ворот виден след.", "visibility": "party", "status": "active",
+        "supersedes_fact_id": "fact:secret:scenario:astohan-dragon-hunt:ash-gate"
+    }));
+    let second = read(&state, "second", question).expect("найденный отрядом след открыт обоим");
+    let report = second["narration"].as_str().unwrap();
+    assert!(report.contains("В пепле") && !report.contains("караульном листе"), "{report}");
+    assert_eq!(read(&state, "first", question), Some(first));
+    for action in [
+        "Изучаю донесение о Пепельной заставе: вскрывали ли печать?",
+        "Изучаю донесение о Пепельной заставе: кто открыл ворота и не подделана ли подпись?",
+        "Изучаю донесение о Пепельной заставе: кто открыл ворота? Прячу лист в сумку.",
+        "Изучаю дорожную карту: кто открыл ворота?",
+    ] {
+        assert!(read(&state, "first", action).is_none(), "{action}");
+    }
+    state["scene"]["location_id"] = json!("astohan-ash-watch");
+    assert!(read(&state, "first", question).is_none());
+    state["scene"]["location_id"] = json!("astohan-stormberg");
+    state["campaignConcept"]["arc"]["scenario_id"] = json!("another-scenario");
+    assert!(read(&state, "first", question).is_none());
+}
