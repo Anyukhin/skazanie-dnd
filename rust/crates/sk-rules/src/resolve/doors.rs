@@ -231,6 +231,9 @@ fn reveal_beyond_door(r: &mut Resolve<'_>, map: &TacticalMap, at: sk_core::Point
 
 /// `OperateDoor` (19187–19279).
 pub fn operate_door(r: &mut Resolve<'_>) -> Flow {
+    if r.command["approach"] == "mage-hand" {
+        return super::spell::doors::mage_hand(r);
+    }
     let Some(map) = ensure_map(r)? else {
         return Err(rule("Для двери нужна тактическая карта", "TACTICAL_MAP_REQUIRED"));
     };

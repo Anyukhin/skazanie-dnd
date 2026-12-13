@@ -333,6 +333,7 @@ struct View {
     hero_ids: Vec<String>,
     actor_id: String,
     controls_party: bool,
+    table_mode: bool,
     /// Capability negotiated on the stream handshake and retained on reconnect.
     memory_transport_version: i64,
     /// Хеш карты, которую соединение действительно отправило.
@@ -513,7 +514,7 @@ impl LiveStreams {
         }
         view.user = scoped_user;
         view.user_id = js::string(user.get("id"));
-        view.controls_party = user.get("role").and_then(Value::as_str) == Some("admin");
+        view.controls_party = !view.table_mode && user.get("role").and_then(Value::as_str) == Some("admin");
         if let Some(state) = state {
             let actor_id = actor_for(&hero_ids, state);
             // Сменился актёр — клиентский кэш карты принадлежал прежней
@@ -1049,9 +1050,10 @@ impl LiveStreams {
         let actor_id = actor_for(&hero_ids, room_state);
         // Администратор ведёт весь отряд, но за его аккаунтом герои не
         // закреплены, поэтому heroIds пуст и присутствие показывало «0 в сети».
-        let controls_party = user.get("role").and_then(Value::as_str) == Some("admin");
+        let table_mode = room_state["table_mode"] == true;
+        let controls_party = !table_mode && user.get("role").and_then(Value::as_str) == Some("admin");
         let memory_transport_version = user.get("memory_transport_version").and_then(Value::as_i64).unwrap_or(1);
-        let view = View { user: user.clone(), user_id: js::string(user.get("id")), hero_ids, actor_id, controls_party, memory_transport_version, map_hash: String::new() };
+        let view = View { user: user.clone(), user_id: js::string(user.get("id")), hero_ids, actor_id, controls_party, table_mode, memory_transport_version, map_hash: String::new() };
         // Одна ограниченная очередь на соединение для всех кадров:
         // `room`/`presence` схлопываются до последнего, переполнение закрывает
         // поток — переподключение получит полное разрешённое состояние.
@@ -1213,7 +1215,7 @@ pub fn narration(core: &Rc<GameCore>) -> NarrationHub {
 
 /// Проверки `PUT …/presence/typing` до чтения тела (4175–4179): комната без
 /// сверки, затем доступ.
-pub fn typing_room_check(core: &GameCore, user: &Value, campaign_id: &str) -> Result<(), ApiError> {
+pub fn typing_room_check(core: &GameCore, user: &Value, campaign_id: &str) -> Result<Value, ApiError> {
     let Some(live) = core.streams.live() else { return Err(ApiError::internal("Реестр живых потоков не подключён")) };
     let room = crate::room::get_room(core, campaign_id)?;
     if room.state.is_none() {
@@ -1222,7 +1224,7 @@ pub fn typing_room_check(core: &GameCore, user: &Value, campaign_id: &str) -> Re
     if !crate::access::can_access_room(&live.accounts, Some(user), &room)? {
         return Err(ApiError::new(axum::http::StatusCode::FORBIDDEN, "Нет доступа к этой кампании"));
     }
-    Ok(())
+    Ok(crate::routes::table::actor_user(user.clone(), room.state.as_ref()))
 }
 
 /// Остаток `PUT …/presence/typing` (4181–4192): владелец героя, запись

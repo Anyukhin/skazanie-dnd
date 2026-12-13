@@ -24,8 +24,9 @@ import type { TacticalCell, TacticalEdge, TacticalMap, TacticalProp } from './ty
 import { cellAt, edgeList, edgeNeighbor, revealedAt } from './tactical-map-client'
 import { createEnvironmentModels, STORY_FRESCO_PROP_IDS } from './board3d-props'
 import { dressAstohan } from './astohan-scenery'
+import { mountLanding } from './astohan-scenery/landings'
 import { dressCloseUp } from './astohan-scenery/close-up'
-import { loadPropModelAssets, type PropModelAssets } from './prop-model-assets'
+import { loadPropModelAssets, type createPropTemplateCache, type PropModelAssets } from './prop-model-assets'
 import { LIGHT_SOURCE_ASSETS, lightSourceAssetId } from './board-lighting'
 import { createContactShadows3D, createLightPools3D } from './board3d-light-pools'
 import { batchEnvironmentMeshes } from './board3d-batching'
@@ -64,6 +65,8 @@ const STORY_FRESCO_ATLAS_URL = '/assets/maps/story/astohan-cliffs-frescoes-v1.we
 
 export type Board3DOptions = {
   lighting?: boolean
+  propTemplates?: ReturnType<typeof createPropTemplateCache>
+  floorSources?: Map<string, THREE.Texture['source']>
   /** Двери, чья створка сейчас поворачивается: собираются подвижным узлом. */
   liveDoors?: ReadonlySet<string>
   /** Только для прогулки: измерить также видимые препятствия без игровых действий. */
@@ -914,7 +917,9 @@ function addProps(map: TacticalMap, parent: THREE.Group, lighting: boolean, poin
         model.rotation.z = .8
       }
     }
-    propsGroup.add(model)
+    // Модель перехода служит для выбора мышью. Сами ступени и двери
+    // уже входят в обстановку площадки.
+    if (!(map.generator.id === 'astohan-landing' && prop.transition)) propsGroup.add(model)
     const sourceId = lightSourceAssetId(prop.assetId, prop.state)
     // Источник света не отбрасывает тень сам: иначе чаша жаровни кладёт под
     // себя тёмный диск от собственного огня.
@@ -965,7 +970,7 @@ function addProps(map: TacticalMap, parent: THREE.Group, lighting: boolean, poin
     lightGroup.add(light)
     lights.push(light)
   }
-  const dropScenery = dressAstohan(propsGroup, map, propsById, models, BOARD3D_WALL_THICKNESS, seeThrough)
+  const dropScenery = map.generator.id === 'astohan-landing' ? undefined : dressAstohan(propsGroup, map, propsById, models, BOARD3D_WALL_THICKNESS, seeThrough)
   propsGroup.updateMatrixWorld(true)
   const pickTargets: Board3DPropPickTarget[] = visibleProps.flatMap((prop) => {
     if (!prop.interactive && !collectWalkBounds?.(prop)) return []
@@ -983,11 +988,11 @@ function addProps(map: TacticalMap, parent: THREE.Group, lighting: boolean, poin
     return bounds.isEmpty() ? [] : [{ propId: prop.id, zOrder: prop.zOrder, object, bounds }]
   })
   // Декор галереи не входит в объёмы выбора и не перехватывает щелчки.
-  const windows = map.locationId === 'astohan-stormberg'
+  const windows = map.locationId === 'astohan-stormberg' && !map.levelIndex
     ? library.dressGallery(propsGroup, map, lighting && detail !== 'minimal' ? darkness : undefined)
     : undefined
   // Прогулка сама собирает полную декорацию и измеряет её препятствия.
-  const closeUp = assets && !collectWalkBounds && detail !== 'minimal'
+  const closeUp = assets && map.generator.id !== 'astohan-landing' && !collectWalkBounds && detail !== 'minimal'
     ? dressCloseUp(map, propsById, models, seeThrough) : undefined
   const batches = batchEnvironmentMeshes(propsGroup)
   if (closeUp) propsGroup.add(closeUp.group)
@@ -1139,10 +1144,33 @@ function surroundingsLoadProps(): TacticalProp[] {
   }))
 }
 
+/** У каждого пола свои настройки и срок жизни. Общее изображение позволяет
+ * Three использовать ту же текстуру GPU при пересборке из-за тумана. */
+export function loadFloorSource(loader: THREE.TextureLoader, sources: Board3DOptions['floorSources'], url: string, ready: (texture: THREE.Texture) => void) {
+  const cached = sources?.get(url)
+  if (!cached) return loader.load(url, texture => {
+    sources?.set(url, texture.source)
+    ready(texture)
+  })
+  const texture = new THREE.Texture()
+  // Отмечаем новый экземпляр до подстановки источника, чтобы не увеличивать
+  // версию уже загруженного изображения. Геометрия ожидает асинхронный ответ.
+  texture.needsUpdate = true
+  texture.source = cached
+  queueMicrotask(() => ready(texture))
+  return texture
+}
+
 export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {}) {
   const resources: OwnedResources = { geometries: new Set(), materials: new Set(), textures: new Set() }
   const group = new THREE.Group()
   group.name = 'board-3d-scene'
+  const landing = mountLanding(group, map, options.propTemplates)
+  if (landing) {
+    // Коллизии оставляем серверу. Столы и колодцы уже есть в авторской
+    // обстановке, поэтому для рисунка пола убираем процедурные скалы.
+    map = { ...map, layers: { ...map.layers, passable: map.layers.present } }
+  }
   let disposed = false
   let readyCalled = false
   // Холсты пола рисуют палитрой темы как есть, как и 2D-доска; материалы
@@ -1171,6 +1199,7 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
   }
   const ground = new THREE.Mesh(groundGeometry, groundMaterial)
   ground.name = 'ground-plane'
+  if (landing) ground.visible = false
   ground.receiveShadow = true
   ground.castShadow = false
   groundGroup.add(ground)
@@ -1195,7 +1224,7 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
   // Окрестности: земля, деревья и камни за краем карты вместо пустоты.
   // Модели окрестностей приходят позже (набор местности, деревья и утёсы
   // стиль-пака): до них — заменители, по приходу окрестности пересобираются.
-  const surroundingsEnabled = options.surroundings !== false
+  const surroundingsEnabled = !landing && options.surroundings !== false
   const darkness = Math.max(0, Math.min(1, options.darkness ?? 0))
   let backdropStyle = options.backdropStyle ?? 'landscape'
   let surroundingsModels: SurroundingsModels = {}
@@ -1378,7 +1407,7 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
     void stylePack.then(async (pack) => {
       resolvedStylePack = pack
       if (disposed) return null
-      return loadPropModelAssets([...visibleProps, ...structuralLoadProps(pack, structuralRoles), ...(surroundings ? surroundingsLoadProps() : [])], propAbort.signal, map.catalogRevision, pack)
+      return loadPropModelAssets([...visibleProps, ...structuralLoadProps(pack, structuralRoles), ...(surroundings ? surroundingsLoadProps() : [])], propAbort.signal, map.catalogRevision, pack, options.propTemplates)
     }).then((assets) => {
       if (!assets) return
       if (disposed) { assets.dispose(); return }
@@ -1590,11 +1619,17 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
   void stylePack.then((pack) => {
     if (!pack || disposed || typeof document === 'undefined') return
     const loader = new THREE.TextureLoader()
+    const loadFloor = (url: string, ready?: (texture: THREE.Texture) => void) =>
+      loadFloorSource(loader, options.floorSources, url, texture => {
+        if (disposed) return
+        ready?.(texture)
+        options.onReady?.()
+      })
     // Боковины уступов и края доски — фактурой пакета; прежние, однотонные,
     // остаются без пакета и на «Экономном». Готовая карта с архитектурой
     // правит только верх клеток, боковины ей не мешают.
     if (terrainSides && landscapeDetail !== 'minimal') {
-      const sides = buildStyledTerrainSides(map, pack, { loadTexture: (url) => loader.load(url, () => { if (!disposed) options.onReady?.() }) })
+      const sides = buildStyledTerrainSides(map, pack, { loadTexture: loadFloor })
       if (sides.keys.length) {
         styledSides = sides
         terrainSides.visible = false
@@ -1607,20 +1642,18 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
     const groundFloor = surroundingsEnabled && landscapeDetail !== 'minimal' ? surroundingsGroundFloor(map) : null
     const groundSpec = groundFloor ? pack.floors[groundFloor] : null
     if (groundSpec) {
-      const groundDetail = ownTexture(resources, loader.load(groundSpec.color, (texture) => {
-        if (disposed) return
+      const groundDetail = ownTexture(resources, loadFloor(groundSpec.color, (texture) => {
         surroundingsModels = { ...surroundingsModels, groundDetail: { texture, cells: groundSpec.cells, road: styledFloors?.road } }
         rebuildSurroundings()
-        options.onReady?.()
       }))
       groundDetail.wrapS = groundDetail.wrapT = THREE.RepeatWrapping
       groundDetail.colorSpace = THREE.SRGBColorSpace
       groundDetail.anisotropy = 8
     }
-    if (authoritativeArtLoaded) return
+    if (landing || authoritativeArtLoaded) return
     const built = buildStyledFloors(floorMap, pack, {
       parallax: options.floorParallax !== false,
-      loadTexture: (url, onLoad) => loader.load(url, (texture) => { onLoad?.(texture); if (!disposed) options.onReady?.() }),
+      loadTexture: loadFloor,
       relief: landscapeDetail === 'minimal' ? null : options.floorRelief ?? null,
       blend: groundBlend,
       onRelief: (key, geometry) => {
@@ -1673,6 +1706,7 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
     if (disposed) return
     group.removeFromParent()
     disposed = true
+    landing?.dispose()
     propAbort.abort()
     storyFrescoAbort.abort()
     props.dispose()
@@ -1710,9 +1744,10 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
   return {
     group,
     /** Вода рябит, лава течёт, море за краем катит волны, огонь дышит; на «Экономном» всё стоит. */
-    get animated() { return Boolean(waterMaterial || lavaMaterial || surroundings?.animated || props.lights.length || props.fire) && landscapeDetail !== 'minimal' },
+    get animated() { return Boolean(landing?.animated || waterMaterial || lavaMaterial || surroundings?.animated || props.lights.length || props.fire) && landscapeDetail !== 'minimal' },
     animate(nowMs: number) {
       if (landscapeDetail === 'minimal') return
+      landing?.animate(nowMs)
       const seconds = nowMs / 1000
       if (waterMaterial) waterMaterial.userData.time.value = seconds
       if (lavaMaterial) lavaMaterial.userData.time.value = seconds
@@ -1723,7 +1758,7 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
     },
     getPropPickTargets: () => disposed ? [] : props.pickTargets,
     get propsReady() { return propsReady },
-    updatePropVisibility: (camera: THREE.Camera) => props.updateVisibility(camera),
+    updatePropVisibility: (camera: THREE.Camera) => { props.updateVisibility(camera); landing?.update(camera) },
     /** Тающая крона: середины фигурок в мире на этот кадр. */
     setSeeThroughTargets: (points: ReadonlyArray<{ x: number; y: number; z: number; radius?: number }>) => seeThrough.setTargets(points),
     setRoofMode: (mode: Board3DRoofMode) => roofs.setMode(mode),

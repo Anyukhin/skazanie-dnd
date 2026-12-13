@@ -302,10 +302,14 @@ async fn narrate_body(ctx: &mut RouteCtx, user: Value) -> Result<axum::response:
     let Some(trusted) = room.state.clone() else {
         return Err(ApiError::new(StatusCode::NOT_FOUND, "Кампания не найдена").into());
     };
+    let user = super::table::actor_user(user, Some(&trusted));
     let accounts = state.accounts.clone();
     let (checked_user, checked_room) = (user.clone(), room.clone());
     if !blocking(move || can_access_room(&accounts, Some(&checked_user), &checked_room)).await?? {
         return Err(ApiError::new(StatusCode::FORBIDDEN, NO_ACCESS).into());
+    }
+    if super::table::waiting(&trusted) {
+        return Err(ApiError::coded(StatusCode::FORBIDDEN, super::table::WAIT, "TABLE_WAITING").into());
     }
     let requested_player = js::s(body.get("actor_id"));
     let player_id = if requested_player.is_empty() { or_empty(trusted.get("activePlayerId")) } else { requested_player };
@@ -709,6 +713,10 @@ async fn turn_body(core: &Rc<GameCore>, turn: &Turn, hub: &NarrationHub, message
             Value::Null
         };
         patch.insert("scenarioHostilityVoters".into(), hostility_voters);
+        let voters = if !conversation_only && matches!(state["scene"]["location_id"].as_str(), Some("astohan-lomar-tower" | "astohan-stormberg")) {
+            crate::access::unanimous_voter_snapshot(app, campaign_id, state).await?
+        } else { Value::Null };
+        patch.insert("levelTransitionVoters".into(), voters);
         if barrier_request {
             let line_voters = crate::access::scenario_line_voter_snapshot(app, campaign_id, state, player_id).await?;
             if !line_voters.is_null() {
@@ -836,12 +844,16 @@ async fn turn_body(core: &Rc<GameCore>, turn: &Turn, hub: &NarrationHub, message
     // Вторая фаза ручного броска приходит с тем же текстом действия: реплика
     // игрока уже записана первой фазой.
     let player_entry = (!meta_command && !js::truthy(get(body.get("roll"), "roll_id")) && !js::truthy(body.get("confirmed_proposal_id")) && !text::trim(action).is_empty()).then(|| {
-        json!({
+        let mut entry = json!({
             "id": player_message_id(idempotency_key),
             "text": action,
             "speaker": "player",
             "author": nullish(nullish(get(player.as_ref(), "character"), get(player.as_ref(), "name")), None).cloned().unwrap_or_else(|| json!("Герой")),
-        })
+        });
+        if result["narration_visibility"] == "specific_player" && result["request_kind"] == "question" {
+            entry["knowledge_gate"] = json!({ "visibility": "specific_player", "player_ids": [player_id], "fact_ids": [], "source_event_ids": [] });
+        }
+        entry
     });
     let authoritative = result.get("authoritative_state").filter(|state| js::truthy(Some(state))).cloned();
     let projected = match &authoritative {

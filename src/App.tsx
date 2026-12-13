@@ -39,6 +39,8 @@ import { atmosphereScreenAttenuation, atmosphereScreenFor } from './atmosphere-s
 import { createScreenMusic, type ScreenMusicPlayer } from './screen-music'
 import { createCombatAudio, type CombatAudio } from './combat-audio'
 import { useAstohanPrologue } from './AstohanPrologue'
+import { TableLobby, TableRequests } from './GameTable'
+import { readiedStatus } from './ready-action'
 import { AudioMixerIntro, type AudioMixPatch } from './AudioMixer'
 import { actionAudioKeyForElement, turnStartAudioKey } from './action-audio'
 import { normalizeVoiceMode, pickNarrationVoice, shouldAutoSpeak, type NarrationVoiceMode } from './narration-tts.mjs'
@@ -491,7 +493,7 @@ function hudHint(heading: string, body: string) {
   return { tabIndex: 0, 'data-hud-tip': heading, 'data-hud-body': body, 'aria-label': `${heading}. ${body}` }
 }
 
-function PlayerHud({ player, progression, hazards = [], combatActive = false, status, onCharacter, onInventory }: { player: Player; progression?: GameMechanics['progression']; hazards?: Array<{ id: string; label?: string; severity?: string; description?: string }>; combatActive?: boolean; status?: HeroStatus; onCharacter: () => void; onInventory: () => void }) {
+function PlayerHud({ player, progression, hazards = [], combatActive = false, status, readied, onCharacter, onInventory }: { player: Player; progression?: GameMechanics['progression']; hazards?: Array<{ id: string; label?: string; severity?: string; description?: string }>; combatActive?: boolean; status?: HeroStatus; readied?: string; onCharacter: () => void; onInventory: () => void }) {
   const hud = useRef<HTMLElement>(null)
   const tip = useTileTooltip(hud)
   const progress = heroExperience(player, progression)
@@ -566,7 +568,8 @@ function PlayerHud({ player, progression, hazards = [], combatActive = false, st
       {/* Вторая строка — словами, потому что по ним принимают решения: держать
           ли концентрацию под ударом, чем лечить отравление. Рисуется только
           когда есть что сказать; пустой строки у здорового героя нет. */}
-      {status && (status.concentration || status.conditions.length > 0) && <div className="hud-status" role="group" aria-label="Состояния героя">
+      {status && (readied || status.concentration || status.conditions.length > 0) && <div className="hud-status" role="group" aria-label="Состояния героя">
+        {readied && <span className="hud-chip marker" {...hudHint('Действие подготовлено', readied)}>Подготовлено</span>}
         {status.concentration && <span className="hud-chip concentration" title={`Концентрация: ${status.concentration}. Урон требует спасброска Телосложения, иначе заклинание спадёт`}><b>К</b>{status.concentration}</span>}
         {status.conditions.map((condition) => <span key={condition.instanceKey} className={`hud-chip ${condition.status}`} title={`${condition.statusLabel}. ${condition.explanation}${condition.duration ? ` Длительность: ${condition.duration}` : ''}`}>{condition.label}{condition.duration && <small>· {condition.duration}</small>}</span>)}
       </div>}
@@ -668,6 +671,7 @@ function InviteModal({ code, onClose }: { code: string; onClose: () => void }) {
 }
 
 function ReactionPrompt({ actorName, sourceName, window, clock, busy, beneficiaries, slotLevels = [], onChoose, onDecline }: { actorName: string; sourceName: string; window: CombatReactionWindow; clock?: GameState['turn_clock']; busy: boolean; beneficiaries: Array<{ id: string; name: string }>; slotLevels?: number[]; onChoose: (actionId: string, beneficiaryId?: string, slotLevel?: number) => void; onDecline: () => void }) {
+  const readied = window.trigger === 'readied'
   const hit = ['attack-hit', 'spell-attack-hit'].includes(window.trigger)
   const protectiveAttack = ['attack-shield-choice', 'attack-protective-choice'].includes(window.trigger)
   const cuttingWords = window.trigger === 'attack-cutting-words-choice'
@@ -697,8 +701,8 @@ function ReactionPrompt({ actorName, sourceName, window, clock, busy, beneficiar
   const boardFrame = useBoardFrame()
   return <div className="reaction-backdrop hud-react-layer" style={boardFrame ? { left: boardFrame.left, width: boardFrame.width, right: 'auto', bottom: boardFrame.bottom + 12 } : undefined}><section className="reaction-prompt" role="alertdialog" aria-label={savingThrowBonus ? 'Выбор бонуса спасброска' : 'Выбор реакции'}>
     {reactionClock && <CombatTurnClock clock={reactionClock} actorName={actorName} compact />}
-    <header><div><RefreshCw size={21} /><span><small>{savingThrowBonus ? 'БОНУС СПАСБРОСКА' : failedSave ? 'ПРОВАЛЕННЫЙ СПАСБРОСОК' : 'ПРЕРЫВАЮЩАЯ РЕАКЦИЯ'}</small><strong>{savingThrowBonus ? `${actorName}, добавить бонус?` : failedSave ? `${actorName}, использовать особенность?` : `${actorName}, реагировать?`}</strong></span></div><em>{savingThrowBonus ? 'Сопротивление' : failedSave ? 'Спасбросок' : elementalDamage ? elementalDamageLabel || 'Стихийный урон' : spellCast || magicMissile ? 'Заклинание' : opportunity ? 'Движение' : protection ? 'До броска' : cuttingWords ? 'Бросок атаки' : hit || protectiveAttack ? 'Попадание' : 'Промах'}</em></header>
-    <p>{savingThrowBonus ? savingThrowBonusText : failedSave ? failedSaveText : elementalDamage ? `${actorName} может защититься от стихийного урона. Последствия будут определены после выбора реакции.` : magicMissile ? `${sourceName} направляет «Волшебную стрелу» на героя. Щит может полностью остановить её урон.` : protectiveAttack ? `${sourceName} попадает по герою. Можно защититься до применения урона.` : cuttingWords ? `${sourceName} бросает атаку по союзнику: ${window.trigger_roll?.total ?? '—'} против КД ${window.trigger_roll?.armor_class ?? '—'}. Острое словцо вычтет кость Вдохновения — удар может сорваться.` : protection ? `${sourceName} атакует союзника рядом с ${actorName}. «Оборона» щитом наложит помеху на бросок.` : spellCast ? `${sourceName} начинает накладывать «${window.pending_spell?.name ?? 'заклинание'}»${window.pending_spell?.slot_level ? ` ячейкой ${window.pending_spell.slot_level} уровня` : ''}.` : opportunity ? `${sourceName} покидает досягаемость героя.` : hit ? `${sourceName} попадает по герою${window.damage?.applied_amount ? ` и наносит ${window.damage.applied_amount} урона` : ''}.` : `${sourceName} промахивается в ближнем бою.`} {savingThrowBonus ? 'Выберите, использовать ли бонус сейчас.' : failedSave ? 'Выберите «Несгибаемый» или оставьте исходный провал.' : 'Выберите одну доступную реакцию или продолжите бой без неё.'}</p>
+    <header><div><RefreshCw size={21} /><span><small>{savingThrowBonus ? 'БОНУС СПАСБРОСКА' : failedSave ? 'ПРОВАЛЕННЫЙ СПАСБРОСОК' : 'ПРЕРЫВАЮЩАЯ РЕАКЦИЯ'}</small><strong>{savingThrowBonus ? `${actorName}, добавить бонус?` : failedSave ? `${actorName}, использовать особенность?` : `${actorName}, реагировать?`}</strong></span></div><em>{readied ? 'Подготовка' : savingThrowBonus ? 'Сопротивление' : failedSave ? 'Спасбросок' : elementalDamage ? elementalDamageLabel || 'Стихийный урон' : spellCast || magicMissile ? 'Заклинание' : opportunity ? 'Движение' : protection ? 'До броска' : cuttingWords ? 'Бросок атаки' : hit || protectiveAttack ? 'Попадание' : 'Промах'}</em></header>
+    <p>{readied ? `${sourceName} выполняет условие подготовки. Ответ стоит одну реакцию.` : savingThrowBonus ? savingThrowBonusText : failedSave ? failedSaveText : elementalDamage ? `${actorName} может защититься от стихийного урона. Последствия будут определены после выбора реакции.` : magicMissile ? `${sourceName} направляет «Волшебную стрелу» на героя. Щит может полностью остановить её урон.` : protectiveAttack ? `${sourceName} попадает по герою. Можно защититься до применения урона.` : cuttingWords ? `${sourceName} бросает атаку по союзнику: ${window.trigger_roll?.total ?? '—'} против КД ${window.trigger_roll?.armor_class ?? '—'}. Острое словцо вычтет кость Вдохновения — удар может сорваться.` : protection ? `${sourceName} атакует союзника рядом с ${actorName}. «Оборона» щитом наложит помеху на бросок.` : spellCast ? `${sourceName} начинает накладывать «${window.pending_spell?.name ?? 'заклинание'}»${window.pending_spell?.slot_level ? ` ячейкой ${window.pending_spell.slot_level} уровня` : ''}.` : opportunity ? `${sourceName} покидает досягаемость героя.` : hit ? `${sourceName} попадает по герою${window.damage?.applied_amount ? ` и наносит ${window.damage.applied_amount} урона` : ''}.` : `${sourceName} промахивается в ближнем бою.`} {savingThrowBonus ? 'Выберите, использовать ли бонус сейчас.' : failedSave ? 'Выберите «Несгибаемый» или оставьте исходный провал.' : 'Выберите одну доступную реакцию или продолжите бой без неё.'}</p>
     {needsBeneficiary && <label className="reaction-beneficiary"><span>Преимущество получит</span><select value={beneficiaryId} disabled={busy} onChange={(event) => setBeneficiaryId(event.target.value)}>{beneficiaries.map((beneficiary) => <option key={beneficiary.id} value={beneficiary.id}>{beneficiary.name}</option>)}</select></label>}
     <div className="reaction-options">{window.action_options.map((option) => {
       const slotChoices = reactionSlotChoices(option, slotLevels)
@@ -708,7 +712,7 @@ function ReactionPrompt({ actorName, sourceName, window, clock, busy, beneficiar
         {slotChoices.length > 1 && <label className="reaction-slot"><span>Ячейка</span><select value={chosenSlot} disabled={busy} onChange={(event) => setChosenSlots((current) => ({ ...current, [option.id]: Number(event.target.value) }))}>{slotChoices.map((level) => <option key={level} value={level}>{level}-й круг</option>)}</select></label>}
       </div>
     })}</div>
-    {!savingThrowBonus && <footer><button className="game-action is-compact" disabled={busy} onClick={onDecline}>{busy ? 'Применяем…' : failedSave ? 'Оставить провал' : 'Не реагировать'}</button><span>{failedSave ? 'Несгибаемый не расходует реакцию и восстанавливается после продолжительного отдыха.' : 'Реакция восстановится в начале следующего хода героя. Чтобы отвечать без вопроса, выберите режим «Сразу» на панели героя.'}</span></footer>}
+    {!savingThrowBonus && <footer><button className={readied ? "game-action is-compact ready-decline" : "game-action is-compact"} disabled={busy} onClick={onDecline}>{busy ? 'Применяем…' : failedSave ? 'Оставить провал' : readied ? 'Пропустить' : 'Не реагировать'}</button><span>{readied ? 'Если пропустите, реакция сохранится. Расходы на подготовку не вернутся.' : failedSave ? 'Несгибаемый не расходует реакцию и восстанавливается после продолжительного отдыха.' : 'Реакция восстановится в начале следующего хода героя. Чтобы отвечать без вопроса, выберите режим «Сразу» на панели героя.'}</span></footer>}
     {savingThrowBonus && <footer><span>Этот выбор не расходует реакцию.</span></footer>}
   </section></div>
 }
@@ -1107,7 +1111,7 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
   const canManageLifecycle = isAdmin || currentMembership?.role === 'owner'
   const persistentCampaign = state.campaignConcept?.campaign_mode === 'persistent'
   const arcChainEnabled = !persistentCampaign && state.campaignConcept?.arc_chain === true
-  const accessibleHeroIds = isAdmin
+  const accessibleHeroIds = isAdmin && !state.partyTable
     ? partyPlayers.map((player) => player.id)
     : (currentMembership?.heroIds ?? account.heroIds).filter((id) => partyIdSet.has(id))
   const resolvableFallenHeroes = fallenHeroes.filter((hero) => accessibleHeroIds.includes(hero.id))
@@ -1347,7 +1351,7 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
         await onAccountRefresh()
         await switchCampaign(requestedRoom)
         setCampaignsOpen(false)
-        if (body?.hero_ids?.[0]) setCreatingPlayerId(body.hero_ids[0])
+        setHeroWizardDismissed(false)
       } catch (error) {
         setJoinError(error instanceof Error ? error.message : 'Не удалось присоединиться к кампании')
       }
@@ -1357,6 +1361,7 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
     // Мастер открывается сам только для героя, закреплённого за этим аккаунтом.
     // У администратора accessibleHeroIds — весь отряд, и прежнее условие
     // затягивало его в бесконечную цепочку чужих мест без выхода.
+    if (state.partyTable && !state.partyTable.met) return
     const pendingHero = partyPlayers.find((hero) => ownedHeroIds.includes(hero.id) && hero.characterSetupRequired)
     if (pendingHero && creatingPlayerId == null && editingPlayerId == null && !heroWizardDismissed) {
       if (pendingHero.characterSetupStage === 'leveling') {
@@ -1366,7 +1371,7 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
       }
       else setCreatingPlayerId(pendingHero.id)
     }
-  }, [creatingPlayerId, editingPlayerId, heroWizardDismissed, ownedHeroIds, partyPlayers])
+  }, [creatingPlayerId, editingPlayerId, heroWizardDismissed, ownedHeroIds, partyPlayers, state.partyTable])
   useEffect(() => {
     window.localStorage.setItem(UI_SCALE_KEY, String(uiScale))
     /* Масштаб живёт на корне документа, а не на `.app`: шкала кегля объявлена
@@ -1659,8 +1664,10 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
       body: JSON.stringify({ actor_id: actorId, typing }),
     }).catch(() => undefined)
   }, [state.sessionCode])
+  const waitingTable = state.partyTable && !state.partyTable.met ? state.partyTable : null
   const prologue = useAstohanPrologue(state, account.id,
-    view === 'room' && lifecycleStatus === 'active' && !combatActive && connectionState !== 'revoked'
+    (!state.partyTable || (waitingTable?.started && !waitingTable.members[waitingTable.me ?? -1]?.arrived))
+    && (waitingTable || view === 'room') && lifecycleStatus === 'active' && !combatActive && connectionState !== 'revoked'
     && !campaignsOpen && !creatingPlayerId && !editingPlayerId && !state.pendingCheck && !state.pendingAction
     && !state.agentInteraction && activePlayer && ownedHeroIds.includes(activePlayer.id) ? activePlayer.id : undefined)
   if (prologue) return prologue
@@ -1839,6 +1846,9 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
       '--ui-sidebar-width': `${Math.round(256 + Math.max(0, uiScale - 100) * .4)}px`,
       '--ui-hud-width': `${Math.round(246 + Math.max(0, uiScale - 100) * .25)}px`,
     } as React.CSSProperties}>
+      {waitingTable ? <TableLobby key={state.sessionCode} state={state} table={waitingTable} account={account}
+        onCampaigns={() => setCampaignsOpen(true)} onInvite={() => setInviteOpen(true)} onLogout={onLogout}
+        onCreate={() => openHeroEditor(activePlayer.id)} /> : <>
       <Sidebar
         questMenu={<PartyQuestHud state={state} weather={state.weather_by_actor?.[activePlayer.id] ?? state.weather} onResolvePromise={isAdmin ? (heroId, promiseId, status) => { void resolveNpcPromise(heroId, promiseId, status) } : undefined} />}
         isAdmin={isAdmin}
@@ -1975,7 +1985,7 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
             onTypingChange={updateTypingPresence}
             narrating={state.isNarrating}
             foreignTurn={combatActive && !canControlHero && !canControlSummon ? { turnName: turnActorName, heroName: activePlayer.character } : null}
-            playerHud={<PlayerHud player={hudHero} progression={progression} combatActive={combatActive} status={heroStatusByHero[(hudHero).id]} hazards={((state.mechanics as { hazards?: Record<string, Array<{ id: string; label?: string; severity?: string; description?: string }>> } | undefined)?.hazards?.[(hudHero).id] ?? [])} onCharacter={() => openHeroEditor((hudHero).id)} onInventory={() => navigate('inventory')} />}
+            playerHud={<PlayerHud player={hudHero} readied={readiedStatus(state.mechanics?.combat, hudHero, ownedHeroIds)} progression={progression} combatActive={combatActive} status={heroStatusByHero[(hudHero).id]} hazards={((state.mechanics as { hazards?: Record<string, Array<{ id: string; label?: string; severity?: string; description?: string }>> } | undefined)?.hazards?.[(hudHero).id] ?? [])} onCharacter={() => openHeroEditor((hudHero).id)} onInventory={() => navigate('inventory')} />}
             statusContent={<><SceneHeader {...state.scene} illustration={sceneIllustration} illustrationKey={sceneLocationKey} locationArtUrl={locationArtUrl} scenicBackdrop={scenicBackdrop} wantedSigns={state.law?.signs ?? []} />{roomHeaderBar}</>}
             chronicleStatus={roomHeaderBar}
             freeRoll={combatActive ? undefined : <DiceTray key={state.sessionCode} panel latestRoll={state.lastDiceRoll} onRoll={(sides) => rollFreeDie(activePlayer.id, sides)} onRollSettled={playDiceSettled} />}
@@ -1998,8 +2008,8 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
               if (opened) navigate('room')
             })
           }} />}
-        {view === 'characters' && <PartyPage state={state} players={partyPlayers} selectedId={activePlayer.id} turnId={turnActorId} combatActive={combatActive} accessibleHeroIds={accessibleHeroIds} ownedHeroIds={ownedHeroIds} statusByHero={heroStatusByHero}
-          canInvite={canManageLifecycle && lifecycleStatus === 'active'} canAct={canAct}
+        {view === 'characters' && <PartyPage key={state.sessionCode} account={account} state={state} players={partyPlayers} selectedId={activePlayer.id} turnId={turnActorId} combatActive={combatActive} accessibleHeroIds={accessibleHeroIds} ownedHeroIds={ownedHeroIds} statusByHero={heroStatusByHero}
+          canInvite={!state.partyTable && canManageLifecycle && lifecycleStatus === 'active'} canAct={canAct}
           onInvite={() => setInviteOpen(true)} onSelect={setSelectedHeroId} onEdit={openHeroEditor}
           onOpenInventory={() => navigate('inventory')} onOpenJournal={() => navigate('journal')} onOpenRoom={() => navigate('room')}
           onStartRest={(kind) => startRest(activePlayer.id, kind)} />}
@@ -2105,6 +2115,8 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
           </details>
         )}
       </div>
+      {state.partyTable?.met && <TableRequests key={state.sessionCode} code={state.sessionCode} table={state.partyTable} />}
+      </>}
       {/* Одна лента на все отказы: раньше их было три в трёх углах, и вторая
           ошибка затирала первую. Тексты не переписываются — очередь только
           показывает их по порядку. */}

@@ -4,6 +4,19 @@ import { compileClientModules } from './kit/client-ts.mjs'
 
 const { modules: [invite] } = await compileClientModules(['src/invite-link.ts'])
 
+test('персональная ссылка отделена от обычной и не отправляет секрет в запросе страницы', () => {
+  const origin = 'https://world.example.org'
+  const token = 'A_0-'.repeat(10) + 'abc'
+  const link = new URL(invite.recoveryLink(origin, 'local-2', token))
+  assert.equal(link.search, '?room=local-2')
+  assert.equal(invite.readInvitation(link), null)
+  assert.deepEqual(invite.readRecovery(link), { room: 'LOCAL-2', token })
+  assert.equal(invite.readRecovery(new URL(invite.inviteLink(origin, 'local-2', token))), null)
+  for (const suffix of ['#return=', '#return=' + token, '?room=ABC#return=x', '?room=ABC#return=' + token + '&invite=x']) {
+    assert.deepEqual(invite.readRecovery(new URL(origin + suffix)), { room: '', token: '' })
+  }
+})
+
 test('локальный адрес узнаётся: по нему друзья извне не войдут', () => {
   for (const host of ['localhost', 'LOCALHOST', 'game.localhost', '127.0.0.1', '127.8.8.8', '[::1]', '10.0.0.5', '192.168.1.20', '172.16.0.1', '172.31.255.1', '169.254.3.3', '0.0.0.0']) {
     assert.equal(invite.isLocalHost(host), true, host)

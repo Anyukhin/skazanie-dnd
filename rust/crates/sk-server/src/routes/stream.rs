@@ -25,10 +25,10 @@ fn typing(ctx: &mut RouteCtx) -> RouteFuture<'_> {
     Box::pin(async move {
         let user = require_user(ctx).await?;
         let campaign_id = ctx.param(0).to_uppercase();
-        {
-            let (user, campaign_id) = (user.clone(), campaign_id.clone());
-            ctx.state.core.call(move |core| Box::pin(async move { crate::streams::typing_room_check(&core, &user, &campaign_id) })).await??;
-        }
+        let user = {
+            let campaign_id = campaign_id.clone();
+            ctx.state.core.call(move |core| Box::pin(async move { crate::streams::typing_room_check(&core, &user, &campaign_id) })).await??
+        };
         let body = ctx.json_body().await?;
         // `String(body.actor_id ?? '')`.
         let actor_id = match body.get("actor_id") {

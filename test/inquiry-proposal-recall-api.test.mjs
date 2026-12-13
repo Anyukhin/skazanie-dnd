@@ -227,6 +227,12 @@ test('обращение по имени — разговор с названн�
   assert.equal(replay.narration, again.narration)
   assert.equal((await journal()).length, after)
   assert.ok(after > before)
+
+  const follow = await narrate('Какого именно решения?', { request_kind: 'action' })
+  assert.equal(follow.narration, '«По мне, мир с драконом — решение короля.»')
+  assert.equal(follow.turn_consumed, false)
+  assert.deepEqual(follow.mechanics.map(event => event.event_type), ['NpcConversationRecorded'])
+  assert.equal((await journal()).at(-1).payload.conversation.npc_id, 'astohan-ivara')
   // Действие с собеседником-объектом — не разговор; отсутствующему — честный ответ.
   const blow = await narrate('Бью Ивару')
   assert.notEqual(blow.action_kind, 'social', String(blow.narration))

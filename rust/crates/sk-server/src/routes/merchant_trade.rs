@@ -114,6 +114,7 @@ async fn trade_try(ctx: &mut RouteCtx, user: Value, campaign_id: String) -> Resu
     let state = ctx.state.clone();
     let code = campaign_id.clone();
     let room = state.core.call(move |core| Box::pin(async move { get_room(&core, &code) })).await??;
+    let user = super::table::actor_user(user, room.state.as_ref());
     if !js::truthy(room.state.as_ref()) {
         return Err(Caught::Reply(ApiError::new(StatusCode::NOT_FOUND, "Кампания не найдена")));
     }

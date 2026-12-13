@@ -583,6 +583,12 @@ pub fn sanitize_player_combat_command(caller: &Caller<'_>, state: &Value, input:
         "SettleParley" => put(&mut command, "outcome", sliced(get(source, "outcome"), 40)),
         "OperateDoor" => {
             let intent = s_or(get(source, "intent"), "open");
+            if input["approach"] == "mage-hand" {
+                if !matches!(intent.as_str(), "open" | "close") {
+                    return Err(policy_error("Волшебная рука может только открыть или закрыть дверь", "INVALID_DOOR_INTENT"));
+                }
+                put(&mut command, "approach", "mage-hand");
+            }
             put(&mut command, "door_id", sliced(nn(get(source, "door_id"), get(source, "doorId")), 120));
             put(&mut command, "intent", if ["open", "close", "force", "lockpick"].contains(&intent.as_str()) { intent } else { "open".into() });
         }
@@ -680,6 +686,14 @@ fn cast_spell(mut command: Map<String, Value>, input: &Value) -> GuardResult<Val
     let slot_level = nn(get(source, "slot_level"), get(source, "slotLevel"));
     if js::present(slot_level) && !safe_int_in(slot_level, 1.0, 9.0) {
         return Err(policy_error("Неверный уровень ячейки", "INVALID_SPELL_SLOT_LEVEL"));
+    }
+    if matches!(spell_id.as_str(), "thaumaturgy" | "knock") {
+        if let Some(door) = input.get("door_id") {
+            if !door.as_str().is_some_and(|id| !text::trim(id).is_empty() && len16(id) <= 120) {
+                return Err(policy_error("Неверная дверь для заклинания", "INVALID_SPELL_DOOR"));
+            }
+            put_raw(&mut command, "door_id", Some(door));
+        }
     }
     put(&mut command, "spell_id", spell_id);
     if let Some(targets) = targets {

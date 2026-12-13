@@ -2,6 +2,7 @@ import { StrictMode, Suspense, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { useAuth } from './auth-client'
 import { AuthScreen } from './AuthScreen'
+import { GuestRecoveryEntry } from './GuestRecoveryEntry'
 import { OpeningSigil } from './OpeningSigil'
 import { shouldShowOpening } from './opening'
 import { LoadFailure } from './lazy-screen'
@@ -37,6 +38,7 @@ import './rich-tavern.css'
 import './table-menu.css'
 import './table-text.css'
 import './action-buttons.css'
+import './guest-recovery.css'
 
 function App() {
   const auth = useAuth()
@@ -47,6 +49,8 @@ function App() {
     if (auth.user && !game) void import('./App').then(setGame, () => setGame({ default: LoadFailure }))
   }, [auth.user, game])
   const screen = <AuthScreen loading={auth.loading || Boolean(auth.user)} error={auth.error} setupRequired={auth.setupRequired} onLogin={auth.login} onJoinGuest={auth.joinGuest} onRegister={auth.register} onSetupAdmin={auth.setupAdmin} />
+  if (auth.recovery && !auth.loading) return <GuestRecoveryEntry invitation={auth.recovery} signedIn={Boolean(auth.user)}
+    onAccept={auth.acceptRecovery} onClose={auth.dismissRecovery} />
   if (!auth.user || !game) return screen
   const GameApp = game.default
   return <Suspense fallback={screen}>

@@ -48,5 +48,5 @@ export { isDirectorPartyDecision } from './director-decision.mjs'
 export function awaitsDecisionContinuation(interaction) {
   return interaction?.status === 'resolved' && Boolean(interaction?.resolvedOptionId)
     && !interaction?.questAbandonment && !interaction?.questAcceptance && !interaction?.scenarioTreaty
-    && !interaction?.scenarioLine && !interaction?.scenarioHostility
+    && !interaction?.levelTransition && !interaction?.scenarioLine && !interaction?.scenarioHostility
 }

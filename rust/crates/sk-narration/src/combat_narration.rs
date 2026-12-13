@@ -1141,10 +1141,13 @@ fn tactical_narration_lines(list: &[Value], state: &Value, options: Option<&Valu
                 let explicit = js::s(field("level_label"));
                 let explicit = text::trim(&explicit);
                 let label = if explicit.is_empty() { format!("этаж {}", n(num_or0(field("to_level")))) } else { explicit.to_string() };
-                meaningful.push(if js::number(field("to_level")) > js::number(field("from_level")) {
-                    format!("Партия поднимается по лестнице — {label}.")
-                } else {
-                    format!("Партия спускается по лестнице — {label}.")
+                meaningful.push(match field("arrival_prop_id").and_then(Value::as_str) {
+                    Some("stormberg:castle") => "Отряд выходит через южные ворота во двор. За парапетом видны корабли в гавани.".into(),
+                    Some("stormberg:court") => "Отряд входит в таверну «Семь узлов».".into(),
+                    Some("stormberg:tavern") => "Отряд выходит из «Семи узлов» в южный двор.".into(),
+                    Some("stormberg:south-gate") => "Отряд возвращается через ворота в галерею Ареса.".into(),
+                    _ if js::number(field("to_level")) > js::number(field("from_level")) => format!("Партия поднимается по лестнице — {label}."),
+                    _ => format!("Партия спускается по лестнице — {label}."),
                 });
             }
             "DoorLockpicked" => meaningful.push(if js::is_true(field("success")) {
@@ -1411,7 +1414,11 @@ fn tactical_narration_lines(list: &[Value], state: &Value, options: Option<&Valu
                     Some(value) => js::s(Some(value)),
                     None => "сработает выбранный триггер".into(),
                 };
-                meaningful.push(format!("{target} замирает с оружием наготове и ждёт, когда {trigger}."));
+                meaningful.push(if js::truthy(field("spell_id")) {
+                    format!("{target} удерживает заклинание и ждёт, когда {trigger}.")
+                } else {
+                    format!("{target} замирает с оружием наготове и ждёт, когда {trigger}.")
+                });
             }
             "ReadiedActionExpired" => {
                 if is_str(field("reason"), "concentration-lost") {

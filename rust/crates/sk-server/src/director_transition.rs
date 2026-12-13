@@ -195,7 +195,7 @@ fn recorded_world_destination(state: &Value, decision: &Value) -> Option<String>
 fn is_exit_vote(decision: &Value) -> bool {
     decision["type"] == "vote"
         && !decision["id"].as_str().is_some_and(|id| id.starts_with("autonomy-"))
-        && !["questAcceptance", "questAbandonment", "scenarioTreaty", "scenarioLine", "scenarioHostility"]
+        && !["questAcceptance", "questAbandonment", "scenarioTreaty", "scenarioLine", "scenarioHostility", "levelTransition"]
             .iter().any(|field| decision.get(field).is_some())
 }
 
@@ -212,6 +212,7 @@ fn travel_block_reason(code: &str) -> Option<&'static str> {
     match code {
         "SCENE_ADVANCE_DURING_COMBAT" => Some("travel_combat"),
         "GUARD_ENCOUNTER_BLOCKS_SCENE" => Some("travel_guards"),
+        "LEVEL_RETURN_REQUIRED" => Some("travel_return_required"),
         "QUEST_CONFIRMATION_REQUIRED" => Some("travel_quest_confirmation"),
         _ => None,
     }

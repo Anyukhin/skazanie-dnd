@@ -49,7 +49,7 @@ use sk_core::js;
 use sk_narration_base::projection_integrity::{compare_projection_with, projection_hash_with_players, ProjectionComparison};
 use sk_rules::constants::GAME_STATE_PROJECTOR_VERSION;
 use sk_rules::normalize::normalize_campaign_state;
-use sk_rules::replay::{apply_game_event, with_retention_mode, RETENTION_REDUCER_VERSION};
+use sk_rules::replay::{apply_game_event_owned, with_retention_mode, RETENTION_REDUCER_VERSION};
 use sk_store::{EventStore, LoadOptions, MapCells, Reducer, RetentionMode, StoreOptions};
 use sk_tactical::tactical_map::{deserialize_tactical_map, legacy_cells_from_tactical_map};
 
@@ -111,7 +111,7 @@ impl Reducer for GameReducer {
     }
 
     fn apply(&self, state: Value, event: &Value, mode: RetentionMode) -> Result<Value, String> {
-        with_retention_mode(mode_name(mode), || apply_game_event(&state, event))?.map_err(|error| error.to_string())
+        with_retention_mode(mode_name(mode), || apply_game_event_owned(state, event))?.map_err(|error| error.to_string())
     }
 
     /// Голова хранилища нормализована в текущем режиме: ветка редьюсера без

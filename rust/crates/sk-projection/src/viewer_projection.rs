@@ -36,6 +36,7 @@ use sk_rules::tactical_geometry::Scene;
 use sk_tactical::tactical_map::{self as tmap, PropMount, TacticalMap, TacticalMapError, TacticalProp};
 
 mod audience;
+mod table;
 mod enemy_sight;
 use enemy_sight::EnemySight;
 
@@ -544,6 +545,7 @@ fn materialize_prop_metadata(projected: &mut Value, props: &[TacticalProp], scen
 /// `computePublicTacticalMap(value)`.
 fn compute_public_tactical_map(value: &Value, scenario_id: &str) -> R<Option<ProjectedMap>> {
     let Ok(mut map) = tmap::deserialize_tactical_map(value) else { return Ok(None) };
+    sk_rules::scene::astohan::entrance(&mut map)?;
     let width = map.width;
     let height = map.height;
     let revealed = map.layers.revealed.clone();
@@ -741,7 +743,8 @@ pub fn public_tactical_map_for(value: Option<&Value>) -> ProjectionResult<Option
 /// `adminTacticalMapFor(value)`: `None` — та же карта (JS вернул бы `value`).
 fn admin_tactical_map_for(value: Option<&Value>, scenario_id: &str) -> Option<Value> {
     let value @ Value::Object(_) = value? else { return None };
-    let map = tmap::deserialize_tactical_map(value).ok()?;
+    let mut map = tmap::deserialize_tactical_map(value).ok()?;
+    sk_rules::scene::astohan::entrance(&mut map).ok()?;
     let mut projected = tmap::serialize_tactical_map(&map).ok()?;
     materialize_prop_metadata(&mut projected, &map.props, scenario_id);
     Some(projected)
@@ -2345,6 +2348,12 @@ fn show_detection(room: &mut Value, state: &Value, actor: &Value) {
 /// обоих героях своя картинка (этап В5, `sk_rules::custom_images`)
 /// подставлена в портрет и вещи — её видит тот, кто видит героя.
 fn room_for_viewer(state: &Value, user: Option<&Value>, actor: &Value) -> R<Value> {
+    let scoped = if state["table_mode"] == true && is_admin(user) {
+        let mut player = user.cloned().unwrap_or_default();
+        player["role"] = json!("player");
+        Some(player)
+    } else { None };
+    let user = scoped.as_ref().or(user);
     let mut room = if is_admin(user) { admin_room(state, actor)? } else { player_room(state, user, actor)? };
     if sk_ruleset::catalog_policy::active(state) {
         room["catalog_policy_id"] = json!(sk_ruleset::catalog_policy::PHB_2014_CORE);
@@ -2387,6 +2396,9 @@ fn room_for_viewer(state: &Value, user: Option<&Value>, actor: &Value) -> R<Valu
             messages.push(json!({ "id": format!("divine-sense:{}", js::s(Some(actor))), "speaker": "system", "author": "Божественное чувство", "text": text, "timestamp": "Сейчас" }));
         }
         room["divineSense"] = Value::Array(found);
+    }
+    if state["table_mode"] == true {
+        table::project(&mut room, state, user);
     }
     Ok(room)
 }

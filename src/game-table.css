@@ -1,0 +1,125 @@
+.gt {
+  --gt-gold: #e5c28a;
+  --gt-muted: #c7b698;
+  --gt-line: #ba946342;
+  color: #f6e8cd;
+  font: 500 18px/1.35 var(--f-serif);
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: linear-gradient(#130e0985, transparent 33%, #130e0999 70%, #100c09),
+    linear-gradient(90deg, #120c0877, transparent 45%, #120c0844),
+    #110d09 url('/assets/scenes/road-01.webp') center / cover;
+}
+.gt-lobby { grid-area: 1 / 1 / -1 / -1 }
+.app.table-shell:has(> .gt-lobby) { padding-bottom: 0 }
+.gt-party { flex: 1; width: 100% }
+.gt-bar, .gt-bar strong, .gt h2, .gt-person, .gt-host, .gt-status, .gt-chat form,
+.gt-wait footer, .gt-wait footer p, .gt-actions, .gt-group > p {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.gt-bar {
+  padding: 12px 3vw;
+  min-height: 72px;
+  background: linear-gradient(#211c16, #130f0cf7);
+  border-bottom: 1px solid #796147;
+  color: var(--gt-gold);
+  flex-wrap: wrap;
+}
+.gt-bar strong { font: 700 29px/1.1 var(--f-display); margin-right: auto }
+.gt-body { width: min(1020px,93%); margin: auto; padding: clamp(24px,8vh,105px) 0 42px }
+.gt-party .gt-body { padding-top: 30px }
+.gt h1 { font: 700 clamp(38px, 4vw, 64px)/1.12 var(--f-display); text-align: center; margin: 0; color: #ffebbe; text-shadow: 0 2px 3px #241408, 0 0 16px #2c1604, 0 0 45px #130a03 }
+.gt-caption { text-align: center; margin: 12px 0; text-shadow: 0 2px 3px #000; color: #fff3da; font: 600 21px/1.3 var(--f-ui) }
+.gt-rule { margin: 23px auto 28px; width: min(75%,410px); height: 1px; background: linear-gradient(90deg,transparent,#ffe6ac,transparent); display: grid; place-content: center }
+.gt-rule::after { content: ''; width: 7px; height: 7px; background: #f2ca8b; transform: rotate(45deg); box-shadow: 0 0 8px #f6cc738a }
+.gt-panel {
+  background: linear-gradient(120deg,#30251af7,#1d1712f7 48%,#171411f7);
+  border: 1px solid #c29a62;
+  outline: 1px solid #b78a515e;
+  outline-offset: -6px;
+  box-shadow: 0 14px 40px #08050199, inset 0 0 35px #0e090466;
+  border-radius: 4px;
+  color: #f6e8cd;
+}
+.gt-wait { display: grid; grid-template-columns: 1fr 1.07fr }
+.gt-wait > section { min-width: 0; padding: 27px 34px 20px }
+.gt-wait > section:first-child { border-right: 1px solid var(--gt-line) }
+.gt h2 { font: 700 28px/1.12 var(--f-display); margin: 0; color: var(--gt-gold) }
+.gt-wait h2 { padding-bottom: 15px; border-bottom: 1px solid var(--gt-line) }
+.gt small, .gt-log, .gt-wait footer p, .gt-group > p, .gt-status, .gt-free { font: 500 17px/1.32 var(--f-ui); color: var(--gt-muted) }
+.gt h2 small, .gt-status { margin-left: auto }
+.gt-person { min-height: 78px; font-size: 22px; font-weight: 600; gap: 17px; overflow-wrap: anywhere }
+.gt-person + .gt-person { border-top: 1px solid #b79b7026 }
+.gt-coin { display: grid; place-items: center; flex: none; width: 47px; aspect-ratio: 1; border: 1px solid #d5ad70; box-shadow: inset 0 0 0 3px #1a100c, inset 0 0 0 4px #d4ad686e, 0 3px 8px #0007; border-radius: 50%; font: 700 28px var(--f-display); color: #ffe1a3; background: radial-gradient(at 32% 22%,#985239,#481c16) }
+.gt-person:nth-of-type(3n+2) .gt-coin { background: radial-gradient(at 32% 22%,#467472,#162f2e) }
+.gt-person:nth-of-type(3n+3) .gt-coin { background: radial-gradient(at 32% 22%,#846242,#3d2c19) }
+.gt .gt-host { gap: 5px; font-size: 15px; color: var(--gt-gold) }
+.gt-status { gap: 6px; color: #edc887; flex: none }
+.gt-ready { color: #b4d7a2 }
+.gt-chat { display: flex; flex-direction: column }
+.gt-log { height: 160px; flex: auto; overflow: auto; scrollbar-color: #826342 transparent; padding-right: 10px; overflow-wrap: anywhere; color: #efdfc3 }
+.gt-log b { display: block; color: #ffbc96; font: 600 19px var(--f-serif) }
+.gt-log b[data-tone="1"] { color: #9ed0c8 }
+.gt-log b[data-tone="2"] { color: #edc58b }
+.gt-log p { margin: 13px 0 }
+.gt-chat input { background: #100d0bd9; border: 1px solid #735535; border-radius: 3px; flex: 1; min-width: 0; padding: 0 13px; height: 44px; font: 500 17px var(--f-ui); color: inherit }
+.gt-chat input::placeholder { color: #b5a68e }
+.gt-wait footer { grid-column: 1/-1; justify-content: space-between; padding: 20px 34px 23px; border-top: 1px solid var(--gt-line); background: #100c0966; gap: 20px; flex-wrap: wrap }
+.gt-wait footer p { margin: 0; max-width: 385px }
+.gt svg { flex: none }
+.gt-actions { flex-wrap: wrap; justify-content: center }
+.gt-actions .game-action { --action-height: 48px; --action-size: 19px }
+.gt-group { padding: 22px 30px; text-align: center }
+.gt-group h2, .gt-group > p { justify-content: center }
+.gt-group > p { margin: 8px 0 }
+.gt-group .gt-actions { margin: 16px 0 }
+.gt-figures { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,255px),1fr)); gap: 20px; margin: 20px 0 }
+.gt-figure { border: 1px solid #947043; display: flex; flex-direction: column; align-items: center; position: relative; background: #14120f; padding: 0 0 13px; overflow: hidden }
+.gt-figure:hover, .gt-figure:focus-within { box-shadow: 0 0 14px #f2c17155 }
+.gt-figure .hero-preview { height: clamp(220px,32vh,320px); width: 100%; position: relative; isolation: isolate; background: radial-gradient(ellipse 48% 63% at 50% 45%,#e8ba7459,#be874622 66%,transparent) }
+.gt-figure canvas { width: 100%; height: 100%; cursor: grab; touch-action: pan-y }
+.gt-figure .hero-preview-portrait { position: absolute; inset: 5%; display: grid; place-items: center }
+.gt-figure .hero-preview-portrait > * { max-height: 100%; max-width: 100% }
+.gt-figure .hero-preview-turn { position: absolute; bottom: 5%; right: 5%; opacity: .8 }
+.gt-figure button { width: 100%; background: none; border: none; color: inherit; font: inherit; cursor: pointer; overflow-wrap: anywhere; padding: 8px 4px }
+.gt-figure button:hover strong { text-decoration: underline }
+.gt-figure strong { display: block; color: var(--gt-gold); font: 700 27px/1.1 var(--f-display) }
+.gt-figure small, .gt-detail small { display: block; margin-top: 4px }
+.gt-more { margin: 20px 0; background: #19130ef2; padding: 14px 20px; border: 1px solid #826342 }
+.gt-more > summary { cursor: pointer; color: var(--gt-gold) }
+.gt-request { position: fixed; z-index: 450; inset: auto 16px max(16px, env(safe-area-inset-bottom)) auto; padding: 22px; width: min(410px,calc(100vw - 32px)); font: 500 18px/1.3 var(--f-ui) }
+.gt-request p { margin: 0 0 12px; overflow-wrap: anywhere }
+.gt-detail .gt-request { position: static; width: auto; margin-bottom: 16px; padding: 12px }
+body:has(.gt-detail[open]) .gt-request:not(.gt-detail .gt-request) { display: none }
+.gt-detail { width: min(520px,94%); max-height: 85dvh; overflow: auto; padding: 32px; margin: auto; overflow-wrap: anywhere }
+.gt-detail::backdrop { background: #0c0806be }
+.gt-close { float: right }
+.gt-detail li { margin-bottom: 14px }
+.gt-error { color: #ffcaab; background: #341b13; padding: 10px 16px }
+.gt :focus-visible { outline: 2px solid #ffd58a; outline-offset: -2px }
+.table-choice input[type=checkbox] { width: 18px; height: 18px; accent-color: #aa7438; vertical-align: middle }
+@media (max-width: 790px) {
+  .gt-wait { grid-template-columns: minmax(0,1fr) }
+  .gt-wait > section:first-child { border: 0 }
+  .gt-wait > section, .gt-wait footer, .gt-group { padding: 16px 20px }
+  .gt-person { gap: 9px; font-size: 19px; min-height: 58px }
+  .gt-coin { width: 38px; font-size: 23px }
+  .gt-bar { gap: 7px; justify-content: center }
+  .gt-bar strong { width: 100%; justify-content: center; font-size: 23px }
+  .gt-bar .game-action { --action-pad: 10px; --action-size: 16px; --action-height: 39px }
+  .gt-lobby .gt-body { padding-block: 14px max(16px, env(safe-area-inset-bottom)) }
+  .gt-lobby h1 { font-size: clamp(26px,7vw,34px) }
+  .gt-caption { font-size: 18px; margin: 8px 0 }
+  .gt-lobby .gt-rule { margin: 13px auto 18px }
+  .gt-wait h2 { padding-bottom: 9px }
+  .gt-wait .gt-chat { padding-top: 2px }
+  .gt-log p { margin: 7px 0 }
+  .gt-wait footer { gap: 12px; justify-content: center }
+  .gt-actions .game-action { --action-pad: 11px; --action-size: 17px }
+  .gt h2 { font-size: 25px }
+  .gt-log { height: 112px }
+  .gt .gt-status { font-size: 15px }
+}

@@ -5,9 +5,12 @@ import { library } from '../../vite.figures.mjs'
 import { checkedPath, checkReplacement, readReplacements } from '../../vite.replacements.mjs'
 
 // Команда только копирует уже перечисленные в описях файлы. Список разрешений не обновляет.
-export function importReplacements(root, { manifest, output = library } = {}) {
+export function importReplacements(root, { manifest, output = library, armorOnly = false } = {}) {
   const sources = new Map()
+  const withArmor = armorOnly || existsSync(join(root, 'armor-atelier'))
   for (const { file, sha256 } of readReplacements(manifest)) {
+    // Выкройки распространяются отдельно. Старая полная библиотека без них остаётся пригодной.
+    if (file.startsWith('armor-atelier/') ? !withArmor : armorOnly) continue
     const input = checkedPath(root, file)
     checkReplacement(readFileSync(input), sha256)
     sources.set(sha256, input)

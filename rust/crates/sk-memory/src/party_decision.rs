@@ -388,6 +388,16 @@ pub fn normalize_party_decision(value: &Value, policy: Option<&Value>) -> Decide
     if let Some(reference) = scenario_line_reference(field("scenarioLine"))? {
         result.insert("scenarioLine".into(), reference);
     }
+    if let Some(marker) = field("levelTransition").filter(|marker| marker["schemaVersion"] == 1) {
+        result.insert("levelTransition".into(), json!({
+            "schemaVersion": 1,
+            "actorId": id(marker.get("actorId"), "Инициатор")?,
+            "propId": id(marker.get("propId"), "Переход")?,
+            "locationId": id(marker.get("locationId"), "Место")?,
+            "fromLevel": marker["fromLevel"],
+            "toLevel": marker["toLevel"],
+        }));
+    }
     if let Some(reference) = field("scenarioHostility").filter(|marker| marker["schemaVersion"] == 1) {
         let mut marker = json!({
             "schemaVersion": 1,
@@ -967,7 +977,7 @@ pub fn resolve_party_vote(state: &Value, input: &Value) -> Decided<Value> {
     votes.insert(voter.clone(), Value::String(selected.clone()));
     let majority = winner_for(&interaction, &context, &votes, true);
     let winner = majority.clone().or_else(|| {
-        (interaction.get("scenarioTreaty").is_some() && votes.len() == context.active_voters.len()).then(|| "decline".to_string())
+        ((interaction.get("scenarioTreaty").is_some() || interaction.get("levelTransition").is_some()) && votes.len() == context.active_voters.len()).then(|| "decline".to_string())
     });
     let mut cast = vec![
         ("interaction_id", interaction["id"].clone()),

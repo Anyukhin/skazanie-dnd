@@ -135,7 +135,7 @@ fn js_length(value: Option<&Value>) -> Option<Value> {
 }
 
 /// `getRoom(code)` в ядре.
-async fn get_room(state: &AppState, code: &str) -> Result<Result<Room, Failure>, CoreError> {
+pub(super) async fn get_room(state: &AppState, code: &str) -> Result<Result<Room, Failure>, CoreError> {
     let code = code.to_string();
     state.core.call(move |core| Box::pin(async move { room::get_room(&core, &code) })).await
 }
@@ -164,7 +164,7 @@ async fn refreshed_user(ctx: &RouteCtx, fallback: &Value) -> Result<Value, Caugh
 
 /// `String(hero.id)` героев комнаты: `partyMemberIds`, если он не пуст, иначе
 /// `players` (`room.state.partyMemberIds?.length ? … : room.state.players.map(…)`).
-fn party_ids(state: &Value) -> Vec<String> {
+pub(super) fn party_ids(state: &Value) -> Vec<String> {
     let party = state.get("partyMemberIds");
     if js::truthy(js_length(party).as_ref()) {
         array(party).iter().map(|id| js::string(Some(id))).collect()
@@ -302,12 +302,17 @@ fn list_campaigns(ctx: &mut RouteCtx) -> RouteFuture<'_> {
 /// по имени в русской локали.
 fn list_heroes(ctx: &mut RouteCtx) -> RouteFuture<'_> {
     Box::pin(async move {
-        crate::access::require_admin(ctx).await?;
+        let admin = crate::access::require_admin(ctx).await?;
         match all_rooms(&ctx.state).await? {
             Ok(rooms) => {
                 let mut heroes: IndexMap<String, Value> = IndexMap::new();
                 for room in &rooms {
                     for hero in array(room.state.as_ref().and_then(|state| state.get("players"))) {
+                        if room.state.as_ref().is_some_and(|s| s["table_mode"] == true)
+                            && !array(campaign_membership(&admin, &room.code).and_then(|m| m.get("heroIds"))).contains(&hero["id"])
+                        {
+                            continue;
+                        }
                         // Герой целиком, как в комнате JS: с производными полями (урок 2).
                         heroes.insert(js::string(hero.get("id")), sk_rules::derived::materialize_player(room.state.as_ref(), hero));
                     }
@@ -523,6 +528,13 @@ async fn create_body(ctx: &mut RouteCtx, creator: &Value) -> Result<axum::respon
         map.insert("sessionCode".into(), Value::from(code.clone()));
         map.insert("engine_mode".into(), Value::from("enforce"));
     }
+    // Такой режим выбирают при создании. Старые кампании никогда не ждут старта.
+    let table = if generated_state.is_some() && uses_server_slots && slot_count > 1 && body["lobby"] == true {
+        state["table_mode"] = json!(true);
+        Some(super::table::initial(creator, &state["partyMemberIds"][0]))
+    } else {
+        None
+    };
     let request = initialize_request(&code, &state);
     let room_code = code.clone();
     let room = ctx
@@ -541,6 +553,9 @@ async fn create_body(ctx: &mut RouteCtx, creator: &Value) -> Result<axum::respon
                     return Ok(None);
                 }
                 let mut room_state = std::sync::Arc::unwrap_or_clone(initialized.state);
+                if let Some(table) = table {
+                    room_state["party_table"] = table;
+                }
                 if let Some(map) = room_state.as_object_mut() {
                     let messages = map.get("messages").filter(|value| value.is_array()).cloned().unwrap_or_else(|| json!([]));
                     map.insert("messages".into(), messages);
@@ -572,7 +587,7 @@ async fn create_body(ctx: &mut RouteCtx, creator: &Value) -> Result<axum::respon
     if let Some(state) = room.state.as_ref() {
         // Даже без сценария карта может содержать закрытые места и маршруты.
         // Владелец-игрок получает тот же вид, что при входе в комнату.
-        body["state"] = if admin {
+        body["state"] = if admin && state["table_mode"] != true {
             sk_rules::derived::materialized_state(state)
         } else {
             viewer_state_for(state, &user, owner_hero_ids.first())?.unwrap_or(Value::Null)
@@ -675,12 +690,17 @@ async fn join_body(ctx: &mut RouteCtx, user: &Value) -> Result<axum::response::R
     let party_list: Vec<String> = party.iter().cloned().collect();
     let accounts = ctx.state.accounts.clone();
     let (user_id, campaign) = (js::s(user.get("id")), campaign_id.clone());
-    let (membership, duplicate) = blocking(move || accounts.redeem_campaign_invite(&campaign, &token, &user_id, &created, Some(&party_list))).await??;
+    let session = ctx.session_token().unwrap_or_default();
+    let (membership, duplicate) = blocking(move || accounts.redeem_session_invite(&campaign, &token, &user_id, &session, &created, &party_list)).await??;
     let hero_ids = membership.get("heroIds").cloned().unwrap_or(Value::Null);
     if array(Some(&hero_ids)).iter().any(|id| !party.contains(&js::string(Some(id)))) {
         return Err(ApiError::new(StatusCode::CONFLICT, "Приглашение ссылается на героя, которого нет в кампании").into());
     }
     let updated = refreshed_user(ctx, user).await?;
+    if state["table_mode"] == true {
+        // Членство уже выдано. Если накладка временно недоступна, повторим при GET комнаты.
+        let _ = super::table::seat(ctx, &campaign_id, &updated).await;
+    }
     let mut reply = Map::new();
     reply.insert("code".into(), Value::from(campaign_id));
     reply.insert("hero_ids".into(), hero_ids);
@@ -733,7 +753,11 @@ async fn guest_body(ctx: &mut RouteCtx) -> Result<axum::response::Response, Caug
     let session = ctx.session_token().unwrap_or_default();
     let nickname = body.get("nickname").and_then(Value::as_str).unwrap_or_default().to_owned();
     let token = token.to_owned();
-    let (user, cookie) = blocking(move || accounts.join_guest(&campaign, &token, &nickname, &session, &created, &party)).await??;
+    let guest_code = campaign.clone();
+    let (user, cookie) = blocking(move || accounts.join_guest(&guest_code, &token, &nickname, &session, &created, &party)).await??;
+    if state["table_mode"] == true {
+        let _ = super::table::seat(ctx, &campaign, &user).await;
+    }
     let response = json(StatusCode::OK, &json!({ "user": user, "setupRequired": false }));
     Ok(match cookie {
         Some(token) => super::auth::with_cookie(response, session_cookie(&ctx.headers, &token, false, ctx.state.config.cookie_secure)),

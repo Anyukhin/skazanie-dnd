@@ -132,10 +132,17 @@ pub(crate) fn save_composed_room_with_ack(core: &Rc<GameCore>, code: &str, mut p
     let key = room_key(code)?;
     // Признак загрузки принадлежит запросу браузера, а не кампании (JS 457–458).
     persistent["isNarrating"] = Value::Bool(false);
-    let body = {
+    // Квитанции чата живут в конверте накладки, вне полей игровой
+    // проекции. Сохраняются в той же транзакции, что и само сообщение.
+    let receipt = persistent.get_mut("party_table").and_then(Value::as_object_mut).and_then(|table| table.remove("new_receipt"));
+    let mut body = {
         let _span = sk_store::perf::span("room.overlay_for");
         overlay_for(&core.events, &key, &persistent)?
     };
+    if let Some(receipt) = receipt {
+        let id = js::s(receipt.get("digest"));
+        body["chat_receipts"][id] = json!({ "text": receipt["text"], "version": base_version + 1 });
+    }
     // Сбой подтверждения из данных (`DND_COMMIT_FAULTS`, С2): подтверждение не
     // идёт в транзакцию, комната пишется — как отказ обещания в JS.
     let mut faulted = None;
@@ -195,7 +202,13 @@ fn with_base<T>(events: &EventStore, campaign_id: &str, state: &Value, operation
 /// для записи комнаты мимо сервера подкомандой набора тестов
 /// (`test_hooks::room_cli`).
 pub(crate) fn overlay_for(events: &EventStore, key: &str, state: &Value) -> Result<Value, Failure> {
-    with_base(events, key, state, |base| overlay_body(key, state, base))
+    let mut body = with_base(events, key, state, |base| overlay_body(key, state, base))?;
+    if state["table_mode"] == true && state["party_table"]["messages"].as_array().is_some_and(|messages| !messages.is_empty()) {
+        if let Some(receipts) = events.room_overlay(key)?.and_then(|mut previous| previous.body.get_mut("chat_receipts").map(Value::take)) {
+            body["chat_receipts"] = receipts;
+        }
+    }
+    Ok(body)
 }
 
 fn overlay_body(key: &str, state: &Value, base: Option<(i64, &Value)>) -> Result<Value, Failure> {

@@ -103,3 +103,90 @@ test('Плечо камеры укорачивается перед непроз
     else assert.ok(d > 1 && d < 1.5, `${obstacle}: ${d}`)
   }
 })
+
+test('Отклик начинается в исходной клетке, подтверждённый шаг продолжает его без отката', async () => {
+  const steps = walk.createWalkSteps()
+  let resolve
+  const state = controls(() => new Promise(done => { resolve = done }))
+  steps.press('KeyW')
+  steps.tick(100, state, 0, false)
+  const pending = steps.request
+  steps.release('KeyW')
+  const first = walk.walkAnticipation(pending, 116)
+  const late = walk.walkAnticipation(pending, 5100)
+  assert.ok(first > 0 && first < late && late < .5)
+  const shown = { ...pending, progress: late }
+  const cue = { actorId: 'hero', from: { x: 2, y: 3 }, to: { x: 2, y: 2 } }
+  const continueStep = walk.walkContinuation(shown, cue)
+  assert.equal(continueStep(0), late)
+  assert.equal(continueStep(1), 1)
+  for (const change of [{ actorId: 'other' }, { from: { x: 1, y: 2 } }, { to: { x: 3, y: 3 } }]) {
+    assert.equal(walk.walkContinuation(shown, { ...cue, ...change }), undefined)
+  }
+  resolve({ ok: false })
+  await setImmediate()
+  assert.equal(steps.request, null)
+  assert.deepEqual(state.hero, { id: 'hero', x: 2, y: 3 })
+})
+
+test('Удержание берёт новое направление после ответа, смена героя прерывает его', async () => {
+  const calls = []
+  const state = controls(async (...args) => { calls.push(args); return { ok: true } })
+  state.paths.set('3,2', { path: [{ x: 3, y: 2 }] })
+  const steps = walk.createWalkSteps()
+  steps.press('KeyW')
+  steps.tick(0, state, 0, false)
+  steps.press('KeyD')
+  steps.release('KeyW')
+  await setImmediate()
+  state.hero.y = 2
+  steps.tick(500, state, 0, false)
+  assert.deepEqual(calls, [['hero', 2, 2], ['hero', 3, 2]])
+  await setImmediate()
+  steps.tick(1000, { ...state, hero: { id: 'other', x: 3, y: 2 } }, 0, false)
+  assert.equal(steps.held, false)
+  assert.equal(steps.request, null)
+})
+
+test('Клавиша поворота плавно ведёт камеру без скачка и добирается до заданного угла', () => {
+  const goal = Math.PI / 2
+  let angle = camera.walkCameraAngle(0, goal, .016)
+  assert.ok(angle > 0 && angle < goal / 2)
+  for (let i = 0; i < 40; i++) angle = camera.walkCameraAngle(angle, goal, .016)
+  assert.equal(angle, goal)
+  assert.equal(camera.walkCameraAngle(0, goal, .016, false), goal)
+})
+
+test('Удержание стрелки крутит камеру без автоповтора, потеря фокуса останавливает поворот', t => {
+  const saved = { window: globalThis.window, document: globalThis.document, HTMLElement: globalThis.HTMLElement }
+  globalThis.window = new EventTarget()
+  globalThis.document = Object.assign(new EventTarget(), { querySelector: () => null })
+  globalThis.HTMLElement = class {}
+  t.after(() => {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete globalThis[key]
+      else globalThis[key] = value
+    }
+  })
+  const state = controls(() => assert.fail('обзор не двигает героя'))
+  const board = camera.createBoardWalk(new EventTarget(), () => state, () => false, () => {}, () => {})
+  t.after(() => board.dispose())
+  const map = mapClient.sceneTacticalMap({ cells: Array.from({ length: 64 }, (_, i) =>
+    ({ x: i % 8, y: Math.floor(i / 8), type: 'floor', revealed: true })) })
+  const hero = new Vector3(3.5, 0, 3.5)
+  let time = performance.now()
+  const update = () => board.update(map, hero, 1, 1, time += 20, .02, false)
+  const press = repeat => window.dispatchEvent(Object.assign(new Event('keydown'), { code: 'ArrowRight', key: 'ArrowRight', repeat }))
+  press(false)
+  update()
+  const first = board.camera.position.clone()
+  press(true)
+  update()
+  assert.ok(first.equals(board.camera.position), 'автоповтор не дублирует короткое нажатие')
+  for (let i = 0; i < 20; i++) update()
+  const turned = board.camera.position.clone()
+  assert.ok(first.distanceTo(turned) > .3)
+  window.dispatchEvent(new Event('blur'))
+  update()
+  assert.ok(turned.equals(board.camera.position))
+})

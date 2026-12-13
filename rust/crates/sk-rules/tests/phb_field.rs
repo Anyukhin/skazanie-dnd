@@ -400,3 +400,126 @@ fn gust_ends_the_cloud_owner_concentration_only_when_the_line_meets_the_fog() {
     assert!(hit["mechanics"]["concentration"]["ally"].is_null());
     assert_eq!(hit["mechanics"]["active_effects"][0]["spell_id"], "gust-of-wind");
 }
+
+fn door_scene(class: &str, spells: &[&str], status: &str) -> Value {
+    use sk_tactical::tactical_map::{self as map, CellPatch, TacticalMapOptions};
+    let mut scene = initial(class, spells);
+    let mut grid = map::create_tactical_map(&TacticalMapOptions {
+        width: 20, height: 10, location_id: "doors",
+        fill: Some(CellPatch { passable: Some(true), revealed: Some(true), ..Default::default() }),
+        ..Default::default()
+    }).unwrap();
+    for (id, x, dir) in [("gate", 5, "e"), ("side", 5, "s"), ("far", 12, "e")] {
+        map::set_door(&mut grid, &json!({"id":id,"x":x,"y":2,"dir":dir,"state":status,
+            "blocksMove":status != "open","blocksSight":status != "open"})).unwrap();
+    }
+    scene["scene"]["map"] = map::serialize_tactical_map(&grid).unwrap();
+    scene["scene"]["cells"] = json!(map::legacy_cells_from_tactical_map(&grid));
+    scene
+}
+
+fn door_status(state: &Value, id: &str) -> String {
+    sk_rules::tactical_geometry::scene_tactical_map(state).unwrap().door(id).unwrap().state.clone()
+}
+
+#[test]
+fn thaumaturgy_chooses_one_unlocked_leaf_and_requires_a_visible_clear_path() {
+    let mut state = door_scene("cleric", &["thaumaturgy"], "closed");
+    let mut command = cast("thaumaturgy", 5, 2);
+    reject(&state, &command, "SPELL_DOOR_AMBIGUOUS");
+    command["door_id"] = json!("far");
+    reject(&state, &command, "INVALID_SPELL_DOOR");
+    command["door_id"] = json!("gate");
+    reject(&state, &cast("thaumaturgy", 12, 2), "TARGET_OUT_OF_RANGE");
+    reject(&door_scene("cleric", &["thaumaturgy"], "locked"), &command, "DOOR_LOCKED");
+    state["mechanics"]["conditions"]["caster"] = json!([{"id":"blinded"}]);
+    reject(&state, &command, "SPELL_TARGET_REQUIRES_SIGHT");
+    state["mechanics"]["conditions"]["caster"] = json!([]);
+    let (events, after) = resolve(&state, &command, 1).unwrap();
+    assert_eq!(count(&events, "DoorStateChanged"), 1);
+    assert_eq!(count(&events, "ResourceSpent"), 0);
+    assert_eq!(after["mechanics"]["combat"]["action_economy"]["caster"]["action"], false);
+    assert_eq!(door_status(&after, "gate"), "open");
+    assert_eq!(door_status(&after, "side"), "closed");
+    let (_, closed) = resolve(&door_scene("cleric", &["thaumaturgy"], "open"), &command, 1).unwrap();
+    assert_eq!(door_status(&closed, "gate"), "closed");
+    let mut occupied = door_scene("cleric", &["thaumaturgy"], "open");
+    occupied["enemies"][0]["x"] = json!(5);
+    occupied["enemies"][0]["footprint"] = json!({"version":1,"size":2});
+    reject(&occupied, &command, "DOOR_OCCUPIED");
+    state["ruleset_id"] = json!("srd_5_2_1");
+    reject(&state, &command, "MECHANICS_NOT_VERIFIED");
+}
+
+#[test]
+fn knock_never_chooses_a_random_neighbour_and_leaves_the_door_closed() {
+    let state = door_scene("wizard", &["knock"], "locked");
+    let mut command = cast("knock", 5, 2);
+    reject(&state, &command, "SPELL_DOOR_AMBIGUOUS");
+    command["door_id"] = json!("far");
+    reject(&state, &command, "NO_LOCK_TO_OPEN");
+    command["door_id"] = json!("gate");
+    reject(&door_scene("wizard", &["knock"], "closed"), &command, "NO_LOCK_TO_OPEN");
+    let (events, after) = resolve(&state, &command, 1).unwrap();
+    assert_eq!(count(&events, "ResourceSpent"), 1);
+    assert_eq!(after["mechanics"]["resources"]["caster"]["spell_slots_2"]["current"], 2);
+    assert_eq!(door_status(&after, "gate"), "closed");
+    assert_eq!(door_status(&after, "side"), "locked");
+}
+
+#[test]
+fn mage_hand_requires_a_separate_action_and_expires_after_one_minute() {
+    let mut state = door_scene("wizard", &["mage-hand"], "closed");
+    let cast = at_actor("mage-hand", "caster");
+    let mut action = json!({"command_type":"OperateDoor", "actor_id":"caster", "command_id":"hand",
+        "door_id":"gate", "intent":"open", "approach":"mage-hand", "server_authoritative":true});
+    reject(&state, &action, "MAGE_HAND_REQUIRED");
+    let (_, in_combat) = resolve(&state, &cast, 1).unwrap();
+    reject(&in_combat, &action, "ACTION_SPENT");
+    let mut turn = in_combat;
+    for actor in ["caster", "enemy", "ally"] {
+        let end = json!({"command_type":"EndTurn","command_id":format!("end-{actor}"),"actor_id":actor,"server_authoritative":true});
+        let context = Context::from_json(&json!({"serverAuthoritativeCombat":true,"allowedActorIds":[actor]}));
+        let mut dice = ServiceDice::new(DiceService::deterministic(Fixed(10), "doors"));
+        let mut uuid = sequence_uuids("doors");
+        let Outcome::Committed(next) = api::resolve_command(&end, &turn, &mut dice, &context, &mut uuid).unwrap() else { panic!("Лишняя реакция") };
+        turn = replay_events(&turn, &next.events).unwrap();
+    }
+    let (events, used) = resolve(&turn, &action, 1).unwrap();
+    assert_eq!(door_status(&used, "gate"), "open");
+    assert_eq!(used["mechanics"]["combat"]["action_economy"]["caster"]["action"], false);
+    assert_eq!(count(&events, "CombatActionUsed"), 1);
+    assert_eq!(count(&events, "ResourceSpent"), 0);
+    reject(&used, &action, "ACTION_SPENT");
+    state["mechanics"]["combat"]["active"] = json!(false);
+    let (_, active) = resolve(&state, &cast, 1).unwrap();
+    action["door_id"] = json!("far");
+    reject(&active, &action, "INVALID_SPELL_DOOR");
+    action["door_id"] = json!("gate");
+    let (events, opened) = resolve(&active, &action, 1).unwrap();
+    assert_eq!(door_status(&opened, "gate"), "open");
+    assert_eq!(count(&events, "CombatActionUsed"), 1);
+    assert_eq!(count(&events, "SpellCast"), 0);
+    assert_eq!(count(&events, "TimeAdvanced"), 1);
+    let advance = json!({"command_type":"AdvanceTime","command_id":"expiry","actor_id":"caster","amount":54,"unit":"second"});
+    let (_, expired) = resolve(&opened, &advance, 1).unwrap();
+    action["intent"] = json!("close");
+    reject(&expired, &action, "MAGE_HAND_REQUIRED");
+}
+
+#[test]
+fn guardian_of_faith_requires_space_and_expires_on_the_world_clock() {
+    let mut state = initial("cleric", &["guardian-of-faith"]);
+    reject(&state, &cast("guardian-of-faith", 3, 2), "INVALID_DESTINATION");
+    let (_, mut active) = resolve(&state, &cast("guardian-of-faith", 5, 2), 1).unwrap();
+    assert_eq!(active["mechanics"]["active_effects"][0]["expires_at_seconds"], 28800);
+    active["mechanics"]["combat"]["active"] = json!(false);
+    let advance = |amount| json!({"command_type":"AdvanceTime","command_id":"clock","actor_id":"caster","amount":amount,"unit":"second"});
+    let (_, last) = resolve(&active, &advance(28799), 1).unwrap();
+    assert_eq!(last["mechanics"]["active_effects"].as_array().unwrap().len(), 1);
+    let (events, expired) = resolve(&last, &advance(1), 1).unwrap();
+    assert_eq!(count(&events, "SpellAreaRemoved"), 1);
+    assert_eq!(expired["mechanics"]["active_effects"], json!([]));
+    state["mechanics"]["conditions"]["caster"] = json!([{"id":"blinded"}]);
+    reject(&state, &cast("guardian-of-faith", 5, 2), "SPELL_TARGET_REQUIRES_SIGHT");
+}

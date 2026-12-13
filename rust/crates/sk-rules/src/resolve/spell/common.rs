@@ -764,6 +764,12 @@ fn dispatch_kind(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
     if id == crate::spells::heat_metal::SPELL && sk_core::game::uses_2014(&r.state) {
         return super::heat_metal::cast_spell(r, cast);
     }
+    if sk_core::game::uses_2014(&r.state) && id == "thaumaturgy" {
+        return super::doors::thaumaturgy(r, cast);
+    }
+    if sk_core::game::uses_2014(&r.state) && id == "mage-hand" && sk_core::game::has_condition(&r.state, &cast.actor_id, id) {
+        r.push_ruled(&[rule_ids::CONDITIONS], "ConditionRemoved", json!({"condition": id, "reason": "recast"}), json!([cast.actor_id]));
+    }
     if is_true(field(&spell, "automaticHit")) && js::truthy(field(&spell, "projectileCount")) {
         return super::attack::magic_missile(r, cast);
     }

@@ -26,6 +26,13 @@ function keyboardCaptured() {
     || Boolean(document.querySelector('dialog[open], [role="dialog"][aria-modal="true"], [role="alertdialog"], .board3d-view[open], .neutral-token-menu'))
 }
 
+/** Поворачиваем к цели с одинаковой инерцией при разной частоте кадров.
+ * Угол накапливается без обрезания на границе ±π. */
+export function walkCameraAngle(value: number, target: number, delta: number, motion = true) {
+  if (!motion || Math.abs(target - value) < .001) return target
+  return THREE.MathUtils.damp(value, target, 22, delta)
+}
+
 /** Обзор за плечом работает в том же кадре, что и ходьба фигурки.
  * У тактической камеры остаются собственные масштаб, центр и ориентация. */
 export function createBoardWalk(canvas: HTMLCanvasElement, current: () => ExplorationWalk | undefined,
@@ -36,8 +43,11 @@ export function createBoardWalk(canvas: HTMLCanvasElement, current: () => Explor
   const abort = new AbortController()
   const options = { signal: abort.signal }
   let yaw = 0, pitch = .29, zoom = 2.45, distance = zoom
+  let viewYaw = yaw, viewPitch = pitch
+  const turning = new Set<string>()
+  let turnAfter = 0
   let drag: { id: number; x: number; y: number } | null = null
-  function stop() { steps.stop(); drag = null }
+  function stop() { steps.stop(); turning.clear(); drag = null }
   function moved() { cameraMoving(); invalidate() }
   function active() {
     const walk = current()
@@ -46,7 +56,10 @@ export function createBoardWalk(canvas: HTMLCanvasElement, current: () => Explor
   window.addEventListener('blur', stop, options)
   document.addEventListener('visibilitychange', stop, options)
   document.addEventListener('focusin', () => { if (keyboardCaptured()) stop() }, options)
-  window.addEventListener('keyup', e => steps.release(walkKey(e)), options)
+  window.addEventListener('keyup', e => {
+    const key = walkKey(e)
+    if (!turning.delete(key)) steps.release(key)
+  }, options)
   window.addEventListener('keydown', e => {
     const walk = active()
     if (!walk || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || keyboardCaptured()) return
@@ -54,12 +67,15 @@ export function createBoardWalk(canvas: HTMLCanvasElement, current: () => Explor
     if (!key) return
     e.preventDefault()
     if (key === 'ArrowLeft' || key === 'ArrowRight') {
+      if (e.repeat) return
+      turning.add(key)
+      turnAfter = performance.now() + 140
       yaw += (key === 'ArrowRight' ? 1 : -1) * Math.PI / (e.shiftKey ? 4 : 12)
       moved()
     } else if (key === 'KeyE') {
       stop()
       if (!e.repeat && walk.ready && !walk.paused && !steps.busy) walk.interact()
-    } else if (!e.repeat && walk.ready && !walk.paused) {
+    } else if (!e.repeat && (walk.ready || steps.waiting) && !walk.paused) {
       steps.press(key)
       steps.tick(performance.now(), walk, yaw, animating())
       invalidate()
@@ -89,23 +105,34 @@ export function createBoardWalk(canvas: HTMLCanvasElement, current: () => Explor
   }, { ...options, passive: false })
   return {
     camera, stop, changeZoom,
+    get request() { return steps.request },
+    get held() { return steps.held },
     turn(angle: number) { yaw += angle; moved() },
-    reset() { yaw = 0; pitch = .29; zoom = 2.45; invalidate() },
-    update(map: TacticalMap, position: THREE.Vector3, height: number, aspect: number, now: number, delta: number) {
+    reset() { turning.clear(); yaw = 0; pitch = .29; zoom = 2.45; invalidate() },
+    update(map: TacticalMap, position: THREE.Vector3, height: number, aspect: number, now: number, delta: number, motion: boolean) {
       const walk = active()
-      if (steps.held && keyboardCaptured()) stop()
+      if ((steps.held || turning.size) && keyboardCaptured()) stop()
+      // Короткое нажатие даёт точный угол, удержание не зависит от настройки
+      // автоповтора клавиатуры.
+      if (turning.size && now >= turnAfter) {
+        const side = Number(turning.has('ArrowRight')) - Number(turning.has('ArrowLeft'))
+        yaw += side * delta * Math.PI * .75
+      }
       steps.tick(now, walk ?? undefined, yaw, animating())
       camera.aspect = aspect
       camera.fov = aspect < 1 ? 66 : 54
       camera.updateProjectionMatrix()
       anchor.set(position.x, position.y + height * .78, position.z)
-      back.set(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch))
+      viewYaw = walkCameraAngle(viewYaw, yaw, delta, motion)
+      viewPitch = walkCameraAngle(viewPitch, pitch, delta, motion)
+      back.set(-Math.sin(viewYaw) * Math.cos(viewPitch), Math.sin(viewPitch), Math.cos(viewYaw) * Math.cos(viewPitch))
       const limit = cameraClearance(map, anchor, back, zoom)
       distance = Math.min(limit, THREE.MathUtils.damp(distance, limit, 10, delta))
       camera.position.copy(anchor).addScaledVector(back, distance)
       camera.lookAt(anchor)
       camera.updateMatrixWorld()
-      if ((steps.held && !steps.waiting) || limit - distance > .005) invalidate()
+      if (turning.size || viewYaw !== yaw || viewPitch !== pitch) moved()
+      else if (steps.request?.started === now || (steps.held && !steps.waiting) || limit - distance > .005) invalidate()
       return distance > height * .48
     },
     dispose() { stop(); abort.abort() },

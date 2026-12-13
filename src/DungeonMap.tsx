@@ -126,6 +126,8 @@ import {
   sceneObjectDistanceFeet,
   type MovementPath,
 } from './tactical-ui'
+import { ReadyActionDialog } from './ReadyActionDialog'
+import { withReadyAction } from './ready-action'
 import { SUPERSEDED_FEATURE_POOLS } from './combat-actions'
 import { spellNameById as catalogSpellName, spellSelectionRules } from './combat-spells'
 import { heroCombatCardsFor, spellbookForRoom, usesServerCatalog } from './hero-combat-catalog'
@@ -374,12 +376,12 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
   onMove: (actorId: string, x: number, y: number) => Promise<CommandOutcome>
   onAttack: (actorId: string, enemyId: string, itemId?: string, choice?: WeaponAttackChoice) => Promise<CommandOutcome>
   onAreaAttack: (actorId: string, itemId: string, x: number, y: number, note?: string) => Promise<CommandOutcome>
-  onCastSpell: (actorId: string, spellId: string, target: (({ targetId: string } | { targetIds: string[] } | { x: number; y: number } | { x: number; y: number; targetIds: string[] }) & { missileTargetIds?: string[]; itemId?: string; spellOption?: string; slotLevel?: number; castingResource?: string; knockOut?: boolean; note?: string })) => Promise<CommandOutcome>
-  onUseCombatAction: (actorId: string, actionId: string, targetId?: string, itemId?: string, beneficiaryId?: string, note?: string, slotLevel?: number, options?: { shoveMode?: 'push', fontMode?: 'create' | 'convert', formId?: string, wakeSpellId?: 'sleep' | 'hypnotic-pattern' }) => Promise<CommandOutcome>
+  onCastSpell: (actorId: string, spellId: string, target: (({ targetId: string } | { targetIds: string[] } | { x: number; y: number } | { x: number; y: number; targetIds: string[] }) & { doorId?: string; missileTargetIds?: string[]; itemId?: string; spellOption?: string; slotLevel?: number; castingResource?: string; knockOut?: boolean; note?: string })) => Promise<CommandOutcome>
+  onUseCombatAction: (actorId: string, actionId: string, targetId?: string, itemId?: string, beneficiaryId?: string, note?: string, slotLevel?: number, options?: { shoveMode?: 'push', fontMode?: 'create' | 'convert', formId?: string, wakeSpellId?: 'sleep' | 'hypnotic-pattern', readiedTrigger?: 'enemy-approaches' | 'enemy-casts-spell', readiedSpellId?: string }) => Promise<CommandOutcome>
   onSetSpellBonusPreference?: (actorId: string, enabled: boolean) => Promise<CommandOutcome>
   onSetReactionMode?: (actorId: string, reactionId: string, mode: ReactionMode, reactionName?: string) => Promise<CommandOutcome>
   onChangeWeapon: (actorId: string, itemId: string) => Promise<CommandOutcome>
-  onOperateDoor: (actorId: string, doorId: string, intent: 'open' | 'close' | 'force' | 'lockpick') => Promise<CommandOutcome>
+  onOperateDoor: (actorId: string, doorId: string, intent: 'open' | 'close' | 'force' | 'lockpick', approach?: 'mage-hand') => Promise<CommandOutcome>
   onOperateSceneObject: (actorId: string, propId: string, intent: SceneObjectIntent) => Promise<CommandOutcome>
   onUseLevelTransition: (actorId: string, propId: string) => Promise<CommandOutcome>
   onLeaveLocation: () => void
@@ -706,6 +708,7 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
   const [missileTargetIds, setMissileTargetIds] = useState<string[]>([])
   const [submittingMissileScope, setSubmittingMissileScope] = useState<string | null>(null)
   const spellCommandInFlight = useRef(false)
+  const [readyTurn, setReadyTurn] = useState('')
   const [selectedCombatActionId, setSelectedCombatActionId] = useState('')
   const [attackMode, setAttackMode] = useState<WeaponAttackChoice['attackMode']>()
   const [attackAbility, setAttackAbility] = useState<WeaponAttackChoice['attackAbility']>()
@@ -1239,7 +1242,7 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
   const selectedSpell = spells.find((spell) => spell.id === selectedSpellId) ?? spells[0]
   const selectedSpellItemOption = selectedSpell?.id === 'shillelagh' && shillelaghItemId ? { itemId: shillelaghItemId } : {}
   const selectedSpellItemReady = selectedSpell?.id !== 'shillelagh' || Boolean(shillelaghItemId)
-  const combatActions = withoutCatalogDuplicates(actions)
+  const combatActions = withReadyAction(withoutCatalogDuplicates(actions), state.ruleset_id)
   const selectedCombatAction = combatActions.find((action) => action.id === selectedCombatActionId) ?? null
   const selectedSpellKind = spellKind(selectedSpell)
   const selectedSpellRange = spellRange(selectedSpell)
@@ -1380,10 +1383,8 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
     }
     return renderers
   }, [persistentSpellEffects, state.mechanics?.active_effects, players, state.enemies, state.actors, terrainCells])
-  /* Двери остаются видимыми на всей раскрытой карте, даже если до них ещё
-     нужно дойти: иначе закрытая дверь выглядит как обычная стена и игрок не
-     понимает, почему путь обрывается. Сервер всё равно проверяет близость;
-     кнопка на расстоянии только объясняет, куда подойти. */
+  /* Достаточно видеть хотя бы одну сторону прохода. При выборе заклинания
+     отдельно проверяем дальность и обзор до той стороны, откуда его творят. */
   const visibleDoors = boardMap
     ? boardMap.doors.filter((door) => {
       if (door.state === 'broken') return false
@@ -1457,6 +1458,7 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
   const selectedLevelTransition = selectedSceneObject?.transition
     ? levelTransitionPresentation({
         transition: selectedSceneObject.transition,
+        passage: selectedSceneObject.id.startsWith('stormberg:'),
         currentLevel: sceneLevelIndex,
         levels: knownSceneLevels,
         atHand: selectedSceneObjectAtHand,
@@ -1824,7 +1826,11 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
   const visualTheme = fortressMap ? 'map-theme-fortress' : boardVisualTheme(sceneTheme)
   const mapArt = boardMapArtForMap(sceneTheme, boardMap)
 
-  const defaultHotbarSpellIds = spells.filter((spell) => !mechanicsSupportPresentation(spell.mechanicsSupport, spell.supportNote).blocked && spell.prepared !== false && spell.actionType !== 'long_cast' && spellActionType(spell) !== 'reaction' && spell.kind !== 'utility').slice(0, 18).map((spell) => spell.id)
+  const doorMagic = (id: string) => state.ruleset_id === 'dnd_5e_2014' && ['thaumaturgy', 'knock', 'mage-hand'].includes(id)
+  const defaultHotbarSpellIds = spells.filter((spell) => !mechanicsSupportPresentation(spell.mechanicsSupport, spell.supportNote).blocked
+    && spell.prepared !== false && spell.actionType !== 'long_cast' && spellActionType(spell) !== 'reaction'
+    && (spell.kind !== 'utility' || doorMagic(spell.id)))
+    .slice(0, 18).map((spell) => spell.id)
   const defaultHotbarKey = defaultHotbarSpellIds.join('|')
   const savedHotbarSpellIds = (): string[] => {
     try { return JSON.parse(window.localStorage.getItem(`skazanie-hotbar-spells:${turnActorId}`) ?? '[]') } catch { return [] }
@@ -2063,6 +2069,7 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
     if (pendingCommand?.kind === 'action-target' && pendingCommand.targetId === targetId) void confirmPreparedCommand()
     else setPendingCommand({ kind: 'action-target', targetId })
   }
+  const currentReadyTurn = JSON.stringify([state.sessionCode, combat.round, turnActorId])
   const selectCombatAction = (action: CombatAction) => {
     if (mechanicsSupportPresentation(action.mechanicsSupport, action.supportNote).blocked) return
     if (!selected || tacticalBusy) return
@@ -2072,6 +2079,12 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
     const resourceReady = action.id === 'divine-smite' ? smiteSlotLevels.length > 0 : action.id === 'font-of-magic' ? fontOptions.length > 0 : !action.resource || Number(pool?.current ?? 0) >= Number(action.cost ?? 1)
     const economyReady = action.actionType === 'free' || (action.actionType === 'bonus_action' ? bonusReady : action.actionType === 'reaction' ? reactionReady : actionReady)
     if (!resourceReady || !economyReady || !actionUsableNow(action)) return
+    if (action.id === 'ready-action') {
+      setCombatMode('weapon')
+      setPendingCommand(null)
+      setReadyTurn(currentReadyTurn)
+      return
+    }
     setSelectedCombatActionId(action.id)
     setCombatMode('action')
     // Как и заклинание на себя: выбор, описание, и только потом подтверждение.
@@ -2079,8 +2092,9 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
   /* Что именно уедет по «Отправить». Ярлык показывается прямо в строке ввода,
      поэтому игрок видит выбранное действие там же, где пишет слова к нему. */
   const targetsFallenHero = selectedSpell?.revivesDead === true || selectedSpell?.id === 'gentle-repose'
+  const doorSpell = state.ruleset_id === 'dnd_5e_2014' && combatMode === 'magic' && (selectedSpell?.id === 'thaumaturgy' || selectedSpell?.id === 'knock') ? selectedSpell.id : null
   const targetWord = combatMode === 'magic' && selectedSpell
-    ? (targetsFallenHero ? 'выберите погибшего героя' : selectedSpell.target === 'point' ? 'выберите клетку' : selectedSpell.target === 'ally' ? 'выберите союзника' : selectedSpell.target === 'creature' ? 'выберите существо' : 'выберите врага')
+    ? doorSpell === 'thaumaturgy' ? 'нажмите на незапертую дверь' : doorSpell === 'knock' ? 'выберите запертую дверь или клетку у замка' : (targetsFallenHero ? 'выберите погибшего героя' : selectedSpell.target === 'point' ? 'выберите клетку' : selectedSpell.target === 'ally' ? 'выберите союзника' : selectedSpell.target === 'creature' ? 'выберите существо' : 'выберите врага')
     : combatMode === 'action' && selectedCombatAction
       ? (selectedCombatAction.target === 'ally' ? 'выберите союзника' : selectedCombatAction.target === 'creature' ? 'выберите существо' : 'выберите врага')
       : selectedItem?.combat?.kind === 'thrown-area' ? 'выберите клетку' : 'выберите цель'
@@ -2279,6 +2293,15 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
     }
     return hasClearBoardTrajectory(state, active, point)
   }
+  const doorCellProblem = (point: { x: number; y: number }) => {
+    if (!boardMap || doorSpell !== 'thaumaturgy') return null
+    const doors = doorsReachableFrom(boardMap, point.x, point.y)
+    if (doors.length !== 1) return 'Нажмите на нужную дверь'
+    if (doors[0].barricade) return 'Сначала снимите баррикаду'
+    if (doors[0].state === 'broken') return 'Дверь выломана'
+    if (doors[0].state === 'locked') return 'Сначала отоприте дверь'
+    return null
+  }
   const pointSpellReason = (point: { x: number; y: number }) => {
     if (!active || !pointSpellSelected) return 'Заклинание недоступно'
     const cell = state.scene.cells.find((candidate) => candidate.x === point.x && candidate.y === point.y)
@@ -2289,7 +2312,9 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
     if (!clearPointSpellLineOfEffect(point)) return pointSpellUsesCircularGeometry
       ? 'Недоступная траектория области'
       : actorTrajectoryBlockReason(state, active, point)
-    return ['summon', 'teleport'].includes(selectedSpellKind ?? '')
+    const doorProblem = doorCellProblem(point)
+    if (doorProblem) return doorProblem
+    return (['summon', 'teleport'].includes(selectedSpellKind ?? '') || selectedSpell?.id === 'guardian-of-faith')
       && animationActors.some((actor) => !actor.defeated && actorFootprintCells(actor).some((occupied) => occupied.x === point.x && occupied.y === point.y))
       ? 'Клетка занята'
       : null
@@ -2402,7 +2427,7 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
     sceneObjectCells(prop).some(cell => cellAt(boardMap, cell.x, cell.y)?.revealed))
   const walkHint = nearbyTalkNpc ? `Поговорить · ${nearbyTalkNpc.name}`
     : walkDoor ? `${walkDoor.state === 'open' ? 'Закрыть' : 'Открыть'} дверь`
-    : walkProp ? sceneObjectLabel(walkProp) : undefined
+    : walkProp ? walkProp.transition?.label || sceneObjectLabel(walkProp) : undefined
 
   const approach = useMemo(() => approachPrompt && !npcNearby && activeHero
     ? merchantApproach(boardMap, activeHero, approachPrompt, movementPaths, reachable)
@@ -2735,7 +2760,7 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
     const commandRangeVisible = Boolean(selected && targetRangeFeet > 0 && (enemyAiming || spellEconomyReady))
     const cellInCommandRange = Boolean(commandRangeVisible && active && cell.revealed && (cell.type === 'floor' || cell.type === 'door') && actorDistanceFeet(active, cell) <= targetRangeFeet && (pointSpellSelected ? clearPointSpellLineOfEffect(cell) : targetRangeFeet <= CELL_FEET || hasClearBoardTrajectory(state, active, cell)))
     const moveUnavailable = Boolean(selected && movementAvailable && active && cell.revealed && (cell.type === 'floor' || cell.type === 'door') && !occupied && !canMoveHere && moveReason)
-    const canPointSpellHere = Boolean(selected && combatMode === 'magic' && selectedSpell?.target === 'point' && spellEconomyReady && (!selectTargetsInAreaSpell || !areaSpellPoint) && active && cell.revealed && (cell.type === 'floor' || cell.type === 'door') && actorDistanceFeet(active, cell) <= selectedSpellRange && clearPointSpellLineOfEffect(cell) && (!['summon', 'teleport'].includes(selectedSpellKind ?? '') || !occupied))
+    const canPointSpellHere = Boolean(selected && combatMode === 'magic' && selectedSpell?.target === 'point' && spellEconomyReady && (!selectTargetsInAreaSpell || !areaSpellPoint) && active && cell.revealed && (cell.type === 'floor' || cell.type === 'door') && actorDistanceFeet(active, cell) <= selectedSpellRange && clearPointSpellLineOfEffect(cell) && !doorCellProblem(cell) && ((!['summon', 'teleport'].includes(selectedSpellKind ?? '') && selectedSpell?.id !== 'guardian-of-faith') || !occupied))
     const canSummonHere = Boolean(canPointSpellHere && selectedSpellKind === 'summon')
     const canAimHere = canThrowHere || canPointSpellHere
     const canPreviewSpellHere = Boolean(spellAreaPreviewSelected && cell.revealed && (cell.type === 'floor' || cell.type === 'door'))
@@ -2912,6 +2937,24 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
           const direction = active ? doorDirectionFromActor(door, active) : ''
           const locked = door.state === 'locked'
           const atHand = doorsAtHand.some((candidate) => candidate.id === door.id)
+          const remoteHand = !atHand && !locked && state.ruleset_id === 'dnd_5e_2014' && activeConditionIds.has('mage-hand')
+          const magic = doorSpell ?? (remoteHand ? 'mage-hand' : null)
+          // У ребра две клетки. Центр, используемый для рисования, может
+          // оказаться с дальней стороны закрытой двери.
+          const target = active && magic && !door.barricade && (magic === 'knock') === locked
+            ? doorOverlayCells(door).find((point) => actorDistanceFeet(active, point) <= (magic === 'mage-hand' ? 30 : selectedSpellRange)
+              && seesPoint(point) && hasClearBoardTrajectory(state, active, point))
+            : undefined
+          const magicReady = Boolean(target && (doorSpell ? spellEconomyReady : actionReady))
+          const magicLabel = !magic ? null
+            : door.barricade ? 'Сначала снимите баррикаду'
+            : locked && magic !== 'knock' ? 'Сначала отоприте дверь'
+            : !locked && magic === 'knock' ? 'Замок не заперт'
+            : !target ? 'Дверь вне дальности или поля зрения'
+            : !magicReady ? 'На этом ходу действие недоступно'
+            : magic === 'knock' ? 'Открывание · отпереть замок, не распахивая дверь'
+            : `${magic === 'mage-hand' ? 'Волшебная рука' : 'Чудотворство'} · ${door.state === 'open' ? 'закрыть' : 'открыть'} дверь за действие`
+          const reachableDoor = magic ? magicReady : atHand
           const approachHint = atHand
             ? ''
             : active
@@ -2923,12 +2966,13 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
           return <button
             key={door.id}
             type="button"
-            className={`door-hotspot door-hotspot--${edge} door-hotspot--${door.state}${atHand ? '' : ' door-hotspot--out-of-reach'}`}
+            className={`door-hotspot door-hotspot--${edge} door-hotspot--${door.state}${reachableDoor ? '' : ' door-hotspot--out-of-reach'}`}
             data-door-id={door.id}
             data-door-edge={edge}
-            aria-label={label}
-            title={locked ? `${label}. Щелчок не ломает дверь автоматически` : `${label}: свободное взаимодействие`}
-            aria-disabled={!atHand || undefined}
+            data-door-spell={magicReady ? magic : undefined}
+            aria-label={magicLabel ?? label}
+            title={magicLabel ?? (locked ? `${label}. Щелчок не ломает дверь автоматически` : `${label}: свободное взаимодействие`)}
+            aria-disabled={!reachableDoor || undefined}
             disabled={!canAct || tacticalBusy}
             onPointerDown={(event) => event.stopPropagation()}
             onPointerUp={(event) => event.stopPropagation()}
@@ -2938,6 +2982,12 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
             onBlur={() => setHoveredDoorId((current) => current === door.id ? null : current)}
             onClick={(event) => {
               event.stopPropagation()
+              if (magic) {
+                if (!magicReady || !selected || !target) return
+                if (magic === 'mage-hand') void onOperateDoor(selected, door.id, door.state === 'open' ? 'close' : 'open', 'mage-hand')
+                else void issueSpell({ ...target, doorId: door.id })
+                return
+              }
               if (locked || !selected || !atHand) return
               void onOperateDoor(selected, door.id, door.state === 'open' ? 'close' : 'open')
             }}
@@ -3059,7 +3109,7 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
         }
         else setPendingMoveKey(cellKey)
       },
-      hotspot: !pointSpellSelected && (doorHotspot || sceneObject) ? <>
+      hotspot: pointSpellSelected && doorSpell ? doorHotspot : !pointSpellSelected && (doorHotspot || sceneObject) ? <>
         {doorHotspot}
         {sceneObject ? <span
           role="button"
@@ -3563,9 +3613,10 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
     const componentReason = componentAvailability.blocked
       ? unavailableUiReason(componentAvailability.reason)
       : null
+    const tileDescription = doorMagic(spell.id) && spell.supportNote ? spell.supportNote : spell.description
     const tileReason = support.blocked
       ? `${support.label}. ${support.explanation}`
-      : componentReason ?? (reactionOnly ? 'Применяется через окно реакции после подходящего события' : `${spell.description ?? ''}${spell.concentration ? ' · Концентрация' : ''}${combatActive || castableOutOfCombat(spell) ? '' : explorationStrikeAvailable ? ` · ${explorationStrikeHint(freeOpeningStrike)}` : ` · ${NO_FOE_HINT}`}`)
+      : componentReason ?? (reactionOnly ? 'Применяется через окно реакции после подходящего события' : `${tileDescription ?? ''}${spell.concentration ? ' · Концентрация' : ''}${combatActive || castableOutOfCombat(spell) ? '' : explorationStrikeAvailable ? ` · ${explorationStrikeHint(freeOpeningStrike)}` : ` · ${NO_FOE_HINT}`}`)
     const componentReasonId = `spell-component-availability-${spell.id}`
     deckTiles.push({
       id: spell.id,
@@ -3693,6 +3744,18 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
   }
   return (
     <>
+      {readyTurn === currentReadyTurn && combatActive && actionReady && selected && activeHero && <ReadyActionDialog
+        weapons={combatItems.filter(item => item.type === 'weapon' && item.equipped && (ammunitionSupplyFor(activeHero.inventory, item)?.shots ?? 1) > 0)}
+        spells={wildShaped || activeConditionIds.has('metamagic-quickened') ? [] : spells}
+        cantripsOnly={Boolean(economy && 'bonus_spell_cast_2014' in economy && economy.bonus_spell_cast_2014)}
+        resources={activeResources}
+        reactionReady={reactionReady}
+        busy={tacticalBusy}
+        onCancel={() => setReadyTurn('')}
+        onPrepare={(trigger, itemId, spellId, slotLevel) => onUseCombatAction(selected, 'ready-action', undefined, itemId, undefined, undefined, slotLevel, {
+          readiedTrigger: trigger, readiedSpellId: spellId,
+        })}
+      />}
       <div className="status-bar">
         {statusContent}
         <section className={`initiative-ribbon ${combatActive ? 'combat' : 'exploration'}`} aria-label={combatActive ? `Раунд ${combat.round ?? 1}, порядок инициативы` : 'Кто ведёт отряд'} aria-live="polite">
@@ -3850,7 +3913,7 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
       <TacticalBoard
         takeResidentLine={residentLine}
         talkingNpcId={npcTalk ? dossierSceneNpc?.id : null}
-        minimapCaption={state.scene.location}
+        minimapCaption={state.scene.level?.label || state.scene.location}
         walk={{
           enabled: walkMode, setEnabled: setWalkRequested, combat: walkCombat, hero: walkHero,
           ready: Boolean(selected && selected === typingActorId && movementAvailable && !dialogueBusy),
@@ -3860,6 +3923,7 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
           interact: () => {
             if (!walkMode || !selected || selected !== typingActorId || talkToNearbyNpc()) return
             if (walkDoor) void onOperateDoor(selected, walkDoor.id, walkDoor.state === 'open' ? 'close' : 'open')
+            else if (walkProp && walkProp.transition && canAct && !tacticalBusy) void onUseLevelTransition(selected, walkProp.id)
             else if (walkProp) onPropActivate(walkProp.id)
           },
         }}

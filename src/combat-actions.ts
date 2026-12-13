@@ -190,7 +190,7 @@ const common: CombatAction[] = [
   { id: 'awaken', name: 'Разбудить', category: 'common', target: 'ally', actionType: 'action', range: 5, description: 'Разбудить союзника рядом и снять с него «Усыпление» или «Гипнотический узор».' },
   { id: 'grapple', name: 'Захват', category: 'common', target: 'enemy', actionType: 'action', range: 5, description: 'Состязание Атлетики; при успехе цель схвачена.' },
   { id: 'shove', name: 'Толчок', category: 'common', target: 'enemy', actionType: 'action', range: 5, description: 'Состязание Силы: при успехе цель сбита с ног.' },
-  { id: 'ready', name: 'Подготовка', category: 'common', target: 'self', actionType: 'action', range: 0, description: 'Подготовить действие и условие для реакции.', mechanicsSupport: 'partial', supportNote: 'Сервер фиксирует подготовку до следующего хода; настройка условия и автоматический запуск реакции пока не реализованы.' },
+  { id: 'ready', name: 'Подготовка', category: 'common', target: 'self', actionType: 'action', range: 0, description: 'Выберите условие и подготовьте атаку или заклинание до начала следующего хода.', mechanicsSupport: 'partial', supportNote: 'Подготовка с выбором условия доступна в боях по правилам 2014 года.' },
   { id: 'search', name: 'Поиск', category: 'common', target: 'self', actionType: 'action', range: 0, description: 'Проверка Мудрости (Восприятие).' },
 ]
 

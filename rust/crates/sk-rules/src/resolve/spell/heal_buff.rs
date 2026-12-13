@@ -181,7 +181,9 @@ pub(super) fn knock(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
     let to = command.get("to");
     let at_point = sk_geometry::Point::from_value(to);
     let integral = |value: f64| value.is_finite() && value.fract() == 0.0;
+    let selected = sk_core::game::uses_2014(&state);
     let door = match map.as_ref() {
+        Some(map) if selected => command["door_id"].as_str().and_then(|id| map.door(id)).filter(|door| door.state == "locked").cloned(),
         Some(map) if integral(at_point.x) && integral(at_point.y) => sk_tactical::tactical_map::doors_reachable_from(map, at_point.x as i64, at_point.y as i64).into_iter().find(|door| door.state == "locked").cloned(),
         _ => None,
     };
@@ -192,6 +194,9 @@ pub(super) fn knock(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
                 .iter()
                 .zip(props.iter())
                 .find(|(prop, json)| {
+                    if selected {
+                        return command["knock_prop_id"] == prop.id;
+                    }
                     if !prop.interactive || crate::geometry::footprint::actor_object_distance_cells(&state, &actor_id, json, Some(at_point)) > 1.0 {
                         return false;
                     }

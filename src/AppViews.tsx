@@ -158,6 +158,7 @@ export function CampaignModal({ state, canCreate, rulesets = RULESET_FALLBACK, o
   // Соло-кампания — полноценный режим. Мест ровно столько, сколько игроков
   // сядет за стол; лишние места иначе висят пустыми и блокируют ход.
   const [slotCount, setSlotCount] = useState(1)
+  const [lobby, setLobby] = useState(true)
   const [startLevel, setStartLevel] = useState(1)
   const [campaignMode, setCampaignMode] = useState<CampaignMode>('adventure')
   // Режим импровизации выбирается при старте, но записывается тем же
@@ -231,7 +232,7 @@ export function CampaignModal({ state, canCreate, rulesets = RULESET_FALLBACK, o
     setError('')
     try {
       const resolvedCode = code || `WORLD-${(globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36)).replace(/-/g, '').slice(0, 8).toUpperCase()}`
-      const response = await fetch('/api/campaigns', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: resolvedCode, name: name.trim(), bootstrap: { partyName: partyName.trim(), world, worldTemplateId: worldTemplateId || undefined, slotCount, startLevel, rulesetId, campaignMode } }) })
+      const response = await fetch('/api/campaigns', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: resolvedCode, name: name.trim(), lobby: slotCount > 1 && lobby, bootstrap: { partyName: partyName.trim(), world, worldTemplateId: worldTemplateId || undefined, slotCount, startLevel, rulesetId, campaignMode } }) })
       const body = await response.json() as { version?: number; state?: GameState | null; error?: string }
       if (!response.ok) throw new Error(body.error || 'Не удалось создать кампанию')
       // «Сюжет» — серверный дефолт, поэтому лишний PATCH не отправляем: он
@@ -249,7 +250,7 @@ export function CampaignModal({ state, canCreate, rulesets = RULESET_FALLBACK, o
       await onSwitch(resolvedCode, body)
       onClose()
       const ownerSlotId = body.state?.players.find((hero) => hero.characterSetupRequired)?.id
-      if (ownerSlotId) onCreateHero(ownerSlotId)
+      if (ownerSlotId && !body.state?.partyTable) onCreateHero(ownerSlotId)
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Не удалось создать кампанию') }
     finally { setBusy(false) }
   }
@@ -375,6 +376,10 @@ export function CampaignModal({ state, canCreate, rulesets = RULESET_FALLBACK, o
                 </button>)}
               </div>
               <p>{slotCount === 1 ? 'Вы играете в одиночку.' : 'Первое место ваше. Остальных игроков пригласите по ссылке.'}</p>
+              {slotCount > 1 && <label className="table-choice">
+                <span><input type="checkbox" checked={lobby} onChange={event => setLobby(event.target.checked)} /> Собраться в лобби</span>
+                <small>{lobby ? 'Начнём, когда все займут места и будут готовы. Герои скрыты до встречи, вещи открываются с разрешения.' : 'Игра начнётся сразу. Герои и их вещи видны всему отряду.'}</small>
+              </label>}
               <label><span>Начальный уровень героев</span>
                 <select value={startLevel} onChange={(event) => setStartLevel(Number(event.currentTarget.value))}>{START_LEVELS.map((level) => <option key={level} value={level}>{level}-й уровень</option>)}</select>
                 <small>{selectedWorldTemplate?.recommendedLevels && `Рекомендуемые уровни ${selectedWorldTemplate.recommendedLevels}. `}Герои начинают с первого уровня и развиваются до выбранного.</small>
@@ -458,7 +463,7 @@ export function AgentInteractionCard({ interaction, players, playerId, canContin
   const treaty = Boolean(interaction.scenarioTreaty)
   // Решение о развилке сценария, как договор, исполняет сервер: «Продолжить
   // историю» ему не нужна.
-  const serverExecuted = treaty || Boolean(interaction.scenarioLine || interaction.scenarioHostility || interaction.questAcceptance || interaction.questAbandonment)
+  const serverExecuted = treaty || Boolean(interaction.levelTransition || interaction.scenarioLine || interaction.scenarioHostility || interaction.questAcceptance || interaction.questAbandonment)
   const unanimous = interaction.policy?.quorumMode === 'unanimous_roster'
   const rosterQuorum = unanimous || interaction.policy?.quorumMode === 'majority_of_roster'
   const canVote = !resolved && (!(treaty || rosterQuorum)

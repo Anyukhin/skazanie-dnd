@@ -744,6 +744,10 @@ test('кнопка перехода называет направление и �
   })
   assert.equal(down.label, 'Спуститься: Винный погреб', 'пустая подпись перехода обязана подхватываться из известных этажей')
   assert.equal(down.direction, 'down')
+  const passage = tacticalUi.levelTransitionPresentation({
+    transition: { toLevel: -1, label: 'Южный двор и порт' }, currentLevel: 0, passage: true, atHand: true, combatActive: false,
+  })
+  assert.equal(passage.label, 'Перейти · Южный двор и порт')
 
   const unknown = tacticalUi.levelTransitionPresentation({
     transition: { toLevel: 2 }, currentLevel: 1, levels: [], atHand: true, combatActive: false,

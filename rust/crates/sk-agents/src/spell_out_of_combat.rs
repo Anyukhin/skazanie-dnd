@@ -30,6 +30,8 @@ pub struct NamedCast {
     pub target_detail_required: bool,
     /// Вещь из снаряжения заклинателя для «Опознания» или «Дубинки».
     pub item_id: Option<String>,
+    /// Единственная дверь на границе клетки заклинателя.
+    pub door_id: Option<String>,
     /// Игрок просит ритуал («ритуалом», «как ритуал», «ритуально»): команда
     /// получает `as_ritual`, право и метку проверяют правила (Р13).
     pub ritual: bool,
@@ -176,7 +178,23 @@ pub fn named_cast_out_of_combat(message: &str, state: &Value, player_id: &str) -
     } else {
         (named_party_target(&action, state, player_id), false)
     };
-    Some(NamedCast { spell_id, name, target_id, target_detail_required, item_id, ritual })
+    let door_id = if sk_core::game::uses_2014(state) && matches!(spell_id.as_str(), "thaumaturgy" | "knock") {
+        adjacent_spell_door(&action, state, player_id)
+    } else { None };
+    Some(NamedCast { spell_id, name, target_id, target_detail_required, item_id, door_id, ritual })
+}
+
+/// Слова «на дверь рядом со мной» указывают на дверь в своей клетке.
+/// При нескольких створках или ином описании оставляем выбор за игроком.
+fn adjacent_spell_door(action: &str, state: &Value, id: &str) -> Option<String> {
+    if !text::test(re!(r"^\s*(?:я\s+)?(?:колдую|творю|накладываю|сотворяю|кастую)\s+(?:заклинание\s+)?(?:чудотворство|открывание)\s+на\s+дверь\s+(?:рядом\s+со\s+мной|здесь)\s*[.!]?\s*$", "iu"), action) {
+        return None;
+    }
+    let at = sk_core::game::actor_position(state, id)?;
+    let map = sk_rules::tactical_geometry::scene_tactical_map(state)?;
+    let doors = sk_tactical::tactical_map::doors_reachable_from(&map, at.x, at.y);
+    if doors.len() != 1 { return None; }
+    Some(doors[0].id.clone())
 }
 
 /// Просьба о ритуале: «ритуалом», «как ритуал», «ритуал …», «ритуально».
@@ -299,7 +317,10 @@ pub fn cast_command_in_state(cast: &NamedCast, card: Option<&Value>, actor_id: &
         if let Some(item_id) = &cast.item_id {
             command["item_id"] = json!(item_id);
         }
-        if matches!(cast.spell_id.as_str(), "silence" | "daylight" | "dancing-lights") && cast.target_id.as_deref() == Some(actor_id) {
+        if let Some(door) = &cast.door_id {
+            command["door_id"] = json!(door);
+        }
+        if cast.door_id.is_some() || (matches!(cast.spell_id.as_str(), "silence" | "daylight" | "dancing-lights") && cast.target_id.as_deref() == Some(actor_id)) {
             if let Some(point) = sk_core::game::actor_position(state, actor_id) {
                 command["to"] = json!({"x":point.x, "y":point.y});
                 if let Some(fields) = command.as_object_mut() {
@@ -423,6 +444,10 @@ fn named_inventory_item(action: &str, state: &Value, actor_id: &str) -> Option<S
 /// Ответ до правил, когда заявке не хватает предмета заклинания; `None` —
 /// можно творить.
 pub fn precheck(cast: &NamedCast, state: &Value, actor_id: &str) -> Option<String> {
+    if sk_core::game::uses_2014(state) && matches!(cast.spell_id.as_str(), "thaumaturgy" | "knock") && cast.door_id.is_none() {
+        let target = if cast.spell_id == "knock" { "запертую дверь или замок контейнера" } else { "незапертую дверь" };
+        return Some(format!("Для «{}» выберите на карте {target}. Если стоите у одной двери, скажите «Творю {} на дверь рядом со мной». Действие и ячейка не потрачены.", cast.name, cast.name));
+    }
     if cast.target_detail_required {
         return Some(format!("Кому предназначено заклинание «{}»? Назовите одного героя, укажите «на себя» или выберите цель на карте. Броска нет, ячейка не потрачена.",cast.name));
     }
@@ -585,7 +610,17 @@ pub fn cast_narration(cast: &NamedCast, events: &[Value], state: &Value, actor_i
         "tongues" if sk_core::game::uses_2014(state) => added("tongues").map(|event| format!("В течение часа {} понимает любую слышимую речь и может говорить со всеми, кто знает хотя бы один язык.", target_of(Some(event)))),
         "light" => added("light").map(|event| format!("{} светится ярким светом на 20 футов и тусклым ещё на 20; огонёк держится час по мировым часам.", target_of(Some(event)))),
         "guidance" => added("guidance-d4").map(|event| format!("{} может добавить 1к4 к ближайшей проверке характеристики — пока {caster} держит концентрацию, до минуты.", target_of(Some(event)))),
+        "mage-hand" if sk_core::game::uses_2014(state) => added("mage-hand").map(|_| "На минуту появляется призрачная рука. Нажмите на видимую незапертую дверь в пределах 30 футов, чтобы открыть или закрыть её отдельным действием. Перенос вещей пока недоступен.".to_string()),
         "mage-hand" => added("mage-hand").map(|_| format!("Рядом появляется призрачная рука и держится минуту: поднять, открыть или перенести вещь до 10 фунтов в 30 футах. Что сделать рукой, {caster} решает следующей заявкой.")),
+        "knock" | "thaumaturgy" if sk_core::game::uses_2014(state) => events.iter()
+            .find(|event| event["event_type"] == "DoorStateChanged" && event["payload"]["spell_id"] == spell_id)
+            .map(|event| if spell_id == "knock" {
+                "Раздаётся громкий стук. Замок отперся, дверь осталась закрыта."
+            } else if event["payload"]["state"] == "open" {
+                "Дверь распахнулась."
+            } else {
+                "Дверь захлопнулась."
+            }.to_string()),
         "prestidigitation" => Some("Случается мелкое чудо — искры, запах, чистка или подогрев; следа в правилах оно не оставляет.".to_string()),
         "comprehend-languages" => added("comprehend-languages").map(|_| format!("Час по мировым часам {caster} понимает буквальный смысл любой речи и письма.")),
         "see-invisibility" if sk_core::game::uses_2014(state) => added("see-invisibility").map(|_| "В течение часа невидимость существа не мешает видеть его на открытом месте.".to_string()),

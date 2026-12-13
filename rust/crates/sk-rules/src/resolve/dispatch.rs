@@ -53,6 +53,7 @@ fn branch(r: &mut Resolve<'_>) -> Flow {
         "ClearDoorBarricade" => doors::clear_door_barricade(r),
         "OperateDoor" => doors::operate_door(r),
         "OperateSceneObject" => objects::operate_scene_object(r),
+        crate::scene::astohan::DECISION => scene::resolve_level_decision(r),
         "UseLevelTransition" => scene::use_level_transition(r),
         "AttackNpc" => combat_lifecycle::attack_npc(r),
         sk_scenario::protected_npcs::HOSTILITY_DECISION_COMMAND => crown_path::resolve_hostility(r),

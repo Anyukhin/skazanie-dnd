@@ -481,6 +481,68 @@ pub fn read_question(message: &str, visible_state: &Value) -> Option<String> {
     sk_rules::scene_view::addressed_partner_id(message, visible_state)
 }
 
+/// Только неполный вопрос. Для диктовки допускаем отсутствие знака вопроса.
+/// Не перехватываем полные вопросы ведущему о правилах, месте или листе героя.
+pub(crate) fn follow_up_question(message: &str) -> bool {
+    let words = text::lower(&text::squash_spaces(message)).replace('ё', "е");
+    let words = words.trim_end_matches(['?', '!', '.', '…']);
+    let question = words.strip_prefix("а ").unwrap_or(words);
+    matches!(words, "и что дальше" | "а где" | "а он" | "а она" | "а они")
+        || matches!(question, "почему" | "зачем" | "когда" | "кто именно" | "что именно" | "где именно" | "когда именно" | "в смысле" | "то есть" | "о чем вы" | "что вы имеете в виду")
+        || text::test(re!(r"^(?:о |про |из-за |для |с )?как(?:ой|ая|ое|ие|ого|ому|ом|ую|их|им|ими) (?:именно )?[а-я-]+$", "u"), question)
+}
+
+pub(crate) fn follow_up_quote(message: &str, reply: &str) -> Option<String> {
+    let words = text::lower(message).replace('ё', "е");
+    if !words.split_whitespace().any(|word| word.starts_with("как")) {
+        return None;
+    }
+    let topic = words.trim_end_matches(['?', '!', '.', '…']).split_whitespace().last()?;
+    let mut matching = reply.split_inclusive(['.', '!', '?', '…']).filter(|sentence| {
+        text::lower(sentence).replace('ё', "е").split(|c: char| !c.is_alphabetic()).any(|word| sk_story::intent_parser::same_name_token(topic, word))
+    });
+    let line = matching.next()?;
+    if matching.next().is_some() {
+        return None;
+    }
+    let quote = line.rsplit_once('«').map_or(line, |(_, speech)| speech).trim().trim_end_matches('»');
+    (!quote.is_empty()).then(|| format!("«{quote}»"))
+}
+
+/// Последняя видимая реплика и конец журнала должны описывать одну беседу.
+/// Даже если прежний NPC снова рядом, не перескакиваем через чужую реплику,
+/// переход, действие или вопрос ведущему без игровых событий.
+pub(crate) fn follow_up_partner(visible: &Value, hero: &str, message: &str, events: &[Value]) -> Option<String> {
+    let talk = visible.pointer("/social/conversations")?.as_array()?.last()?;
+    if !matches!(talk["visibility"].as_str(), Some("party" | "public" | "specific_player")) {
+        return None;
+    }
+    let last = visible.get("messages")?.as_array()?.last()?;
+    let reply = talk.get("npc_reply")?.as_str()?.trim();
+    if talk["hero_id"] != hero || reply.is_empty() || last["speaker"] != "narrator" || !last["text"].as_str()?.ends_with(reply) {
+        return None;
+    }
+    let words = text::lower(message).replace('ё', "е");
+    // Указание на третье лицо не даёт оснований выбирать человека по близости.
+    if matches!(text::squash_spaces(&words).trim_end_matches(['?', '!', '.', '…']), "а он" | "а она" | "а они") {
+        return None;
+    }
+    if words.split_whitespace().any(|word| word.starts_with("как")) && follow_up_quote(message, reply).is_none() {
+        return None;
+    }
+    let event = events.iter().rev().find(|event| !matches!(event["event_type"].as_str(),
+        Some("KnowledgeRevealed" | "NpcRelationshipAdjusted" | "NpcRelationshipTierChanged" | "NpcPromiseRecorded")))?;
+    let recorded = event.pointer("/payload/conversation")?;
+    let npc = talk.get("npc_id")?.as_str()?;
+    if event["event_type"] != "NpcConversationRecorded" || recorded["id"].as_str()? != talk["id"].as_str()? || recorded["hero_id"] != hero || recorded["npc_id"] != npc {
+        return None;
+    }
+    if !sk_rules::scene_view::named_partner_ids(message, visible).is_empty() || !sk_rules::scene_view::talk_partner_ids(visible).iter().any(|id| id == npc) {
+        return None;
+    }
+    Some(npc.to_owned())
+}
+
 // ---------------------------------------------------------------------------
 // После разбора намерения
 // ---------------------------------------------------------------------------
@@ -1082,6 +1144,37 @@ pub fn phrase_claims(input: &ReadingInput<'_>, intent: &Value, request_kind: &st
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn follow_up_needs_the_same_visible_exchange() {
+        use serde_json::json;
+        let talk = json!({"id":"one","visibility":"party","hero_id":"hero","npc_id":"king","npc_reply":"Жду решения."});
+        let mut visible = json!({
+            "social":{"npcs":[{"id":"king","name":"Арес","visibility":"party"}],"conversations":[talk]},
+            "messages":[{"speaker":"narrator","text":"Жду решения."}]
+        });
+        let mut events = vec![json!({"event_type":"NpcConversationRecorded","payload":{"conversation":talk}}), json!({"event_type":"KnowledgeRevealed"})];
+        for line in ["А почему?", "А зачем", "Какого решения?", "О каком именно решении?", "Какого именно решения?", "И что дальше?", "А где?", "То есть?"] {
+            assert!(follow_up_question(line));
+            assert_eq!(follow_up_partner(&visible, "hero", line, &events).as_deref(), Some("king"));
+        }
+        for line in ["Кто я?", "Что дальше?", "Какие у меня обещания?", "Почему? Я ухожу", "Арес, почему?"] {
+            assert!(!follow_up_question(line));
+        }
+        assert_eq!(follow_up_partner(&visible, "hero", "Какого договора?", &events), None);
+        assert_eq!(follow_up_quote("Какого решения?", "Король ждёт решения. Стража тоже ждёт решения."), None);
+        visible["social"]["conversations"][0]["visibility"] = json!("gm_only");
+        assert_eq!(follow_up_partner(&visible, "hero", "Почему?", &events), None);
+        visible["social"]["conversations"][0]["visibility"] = json!("specific_player");
+        assert!(follow_up_question("А он?"));
+        assert_eq!(follow_up_partner(&visible, "hero", "А он?", &events), None);
+        assert_eq!(follow_up_partner(&visible, "friend", "Почему?", &events), None);
+        events.push(json!({"event_type":"SceneTransitioned"}));
+        assert_eq!(follow_up_partner(&visible, "hero", "Почему?", &events), None);
+        events.pop();
+        visible["messages"][0]["text"] = json!("У вас две ячейки.");
+        assert_eq!(follow_up_partner(&visible, "hero", "Почему?", &events), None);
+    }
 
     #[test]
     fn quote_completion_requires_the_same_visible_reply() {

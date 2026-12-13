@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { readInvitation } from './invite-link'
+import { readInvitation, readRecovery } from './invite-link'
 import type { Account } from './types'
 
 type AuthResponse = { user?: Account | null; setupRequired?: boolean; error?: string }
@@ -12,6 +12,7 @@ async function authRequest(path: string, options?: RequestInit): Promise<AuthRes
 }
 
 export function useAuth() {
+  const [recovery, setRecovery] = useState(() => readRecovery(new URL(location.href)))
   const [user, setUser] = useState<Account | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -39,7 +40,15 @@ export function useAuth() {
   // При повторной вставке ссылки в ту же вкладку меняется только фрагмент.
   // Браузер тогда не загружает страницу и не запускает обычную проверку входа.
   useEffect(() => {
+    if (recovery) history.replaceState(null, '', location.pathname)
+  }, [recovery])
+
+  useEffect(() => {
     const openInvitation = () => {
+      if (readRecovery(new URL(location.href))) {
+        location.reload()
+        return
+      }
       const invitation = readInvitation(new URL(location.href))
       if (!invitation) return
       if (user?.role === 'admin' || user?.campaignMemberships?.some(member => member.campaignId === invitation.room)) {
@@ -51,6 +60,18 @@ export function useAuth() {
     window.addEventListener('hashchange', openInvitation)
     return () => window.removeEventListener('hashchange', openInvitation)
   }, [user])
+
+  const acceptRecovery = async () => {
+    if (!recovery?.token || user) return
+    const accept = async () => authRequest(`/api/campaigns/${encodeURIComponent(recovery.room)}/guest-recovery/accept`, {
+      method: 'POST', body: JSON.stringify({ token: recovery.token }),
+    })
+    const result = navigator.locks ? await navigator.locks.request('skazanie-guest-login', accept) : await accept()
+    if (!result.user?.guest) throw new Error('Вход не подтверждён. Откройте игру заново.')
+    history.replaceState(null, '', `${location.pathname}?room=${encodeURIComponent(recovery.room)}`)
+    setUser(result.user)
+    setRecovery(null)
+  }
 
   const login = useCallback(async (email: string, password: string) => {
     setError('')
@@ -122,5 +143,6 @@ export function useAuth() {
     }
   }, [user?.guest])
 
-  return { user, loading, error, setupRequired, login, joinGuest, register, setupAdmin, logout, refresh }
+  return { user, loading, error, setupRequired, login, joinGuest, register, setupAdmin, logout, refresh,
+    recovery, acceptRecovery, dismissRecovery: () => setRecovery(null) }
 }

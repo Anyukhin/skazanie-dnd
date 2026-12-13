@@ -5,6 +5,20 @@ export function readInvitation(url: URL) {
   return room && token ? { room, token } : null
 }
 
+export function readRecovery(url: URL) {
+  const fragment = new URLSearchParams(url.hash.slice(1))
+  if (!fragment.has('return')) return null
+  const room = url.searchParams.get('room')?.trim().toUpperCase() ?? ''
+  const token = fragment.get('return') ?? ''
+  const valid = /^[A-Z0-9-]{3,24}$/.test(room) && /^[A-Za-z0-9_-]{43}$/.test(token)
+    && fragment.size === 1 && url.searchParams.getAll('room').length === 1
+  return valid ? { room, token } : { room: '', token: '' }
+}
+
+export function recoveryLink(origin: string, code: string, token: string) {
+  return `${origin}?room=${encodeURIComponent(code)}#return=${encodeURIComponent(token)}`
+}
+
 function ipv4(host: string) {
   const parts = host.split('.').map(Number)
   return parts.length === 4 && parts.every(part => Number.isInteger(part) && part >= 0 && part <= 255) ? parts : []

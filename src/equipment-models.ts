@@ -16,6 +16,7 @@ import type {
   PublicLoadout,
 } from '../server/equipment-visuals.mjs'
 import {
+  getBlenderReplacement,
   loadModelAssetBuffer,
   loadSharedModelBuffer,
   recordModelAssetCacheHit,
@@ -54,6 +55,7 @@ export type EquipmentControllerStatus = 'idle' | 'loading' | 'ready' | 'error' |
 export type EquipmentControllerOptions = {
   height: number
   profile: string
+  equipmentBase?: string | null
   manifestUrl?: string
   fetcher?: typeof fetch
   signal?: AbortSignal
@@ -81,7 +83,8 @@ export type EquipmentController = {
 }
 
 type RawRecord = Record<string, unknown>
-type LoadedModel = { entry: EquipmentModelManifestEntry; root: THREE.Group }
+type Tailored = { meshes: THREE.Mesh[]; skeleton: THREE.Skeleton }
+type LoadedModel = { entry: EquipmentModelManifestEntry; root: THREE.Group; tailored?: Tailored }
 type MountPlan = { loaded: LoadedModel; parts: Array<{ object: THREE.Object3D; key: string }> }
 type SlotFailure = { slot: EquipmentVisualSlot; error: unknown }
 
@@ -374,6 +377,39 @@ async function loadEquipmentModel(entry: EquipmentModelManifestEntry, options: E
   return root
 }
 
+// Выкройки сняты с двух ригов Quaternius. Для остальных фигур сохраняется
+// штатная подгонка по оболочке или по отдельным частям предмета.
+async function loadForRig(rig: EquipmentRig, entry: EquipmentModelManifestEntry, options: EquipmentControllerOptions,
+  signal: AbortSignal, loader: GLTFLoader): Promise<LoadedModel> {
+  const fit = options.equipmentBase?.match(/\/quaternius\/(?:heroes|equipment-bases)-[a-f0-9]+\/(?:hero|human|mage|ranger)-(female|male)\.glb$/u)?.[1]
+  const url = fit && rig.family === 'quaternius' && (entry.slot === 'body' || entry.slot === 'cloak')
+    ? getBlenderReplacement(`wardrobe:${entry.key}-${fit}`) : undefined
+  if (url) {
+    let layer: THREE.Group | undefined
+    try {
+      layer = await loadEquipmentModel({ ...entry, url }, options, signal, loader)
+      const body = rig.root.getObjectByName('Body') ?? rig.root.getObjectByName(fit === 'male' ? 'Male_Ranger_Body' : 'Female_Ranger_Body')
+      if (!(body instanceof THREE.SkinnedMesh)) throw Error('Нет основы выкройки')
+      const skeleton = body.skeleton
+      const anchors = new Set<string>()
+      const meshes = layer.children[0].children.map(part => {
+        const { item, anchor, fit: size } = part.userData
+        if (!(part instanceof THREE.Mesh) || part instanceof THREE.SkinnedMesh || part.children.length
+          || item !== entry.key || size !== fit || anchors.has(anchor) || !/^#[a-f0-9]{6}$/u.test(part.userData.lining)
+          || !skeleton.bones.some(bone => bone.name === anchor)) throw Error('Не совпала выкройка ' + entry.key)
+        anchors.add(anchor)
+        return part
+      })
+      if (!anchors.has('spine_03') || (entry.slot === 'body' && !anchors.has('spine_01'))) throw Error('Нет нагрудника или пояса')
+      return { root: layer, entry, tailored: { meshes, skeleton } }
+    } catch {
+      if (layer) disposeObject(layer)
+      signal.throwIfAborted()
+    }
+  }
+  return { entry, root: await loadEquipmentModel(entry, options, signal, loader) }
+}
+
 const PART_KEYS = Object.freeze([
   'chest', 'waist', 'upper-arm-left', 'upper-arm-right', 'forearm-left', 'forearm-right',
   'thigh-left', 'thigh-right', 'shin-left', 'shin-right', 'foot-left', 'foot-right',
@@ -452,6 +488,7 @@ function rolesForPlan(plan: MountPlan): string[] {
 }
 
 function planForLoaded(rig: EquipmentRig, loaded: LoadedModel): MountPlan {
+  if (loaded.tailored) return { loaded, parts: [] }
   const side = sideForSlot(loaded.entry.slot)
   if (side) {
     if (!rig.grips[side] && !rig.diagnostics.aliases[`grip-${side}`]) throw new Error(`Для ${loaded.entry.slot} нет совместимой руки`)
@@ -479,6 +516,12 @@ function mountPlan(rig: EquipmentRig, plan: MountPlan, offHandBusy = true): void
   // Доспех — оболочкой по телу: коробки, растянутые по частям, давали клетку
   // вместо кольчуги и кубики вместо лат.
   const shell = entry.slot === 'body' ? ARMOR_SHELLS[entry.key] : undefined
+  if (plan.loaded.tailored) {
+    const { meshes, skeleton } = plan.loaded.tailored
+    if (shell) rig.mountShell(shell, entry.variant, meshes[0].userData.lining)
+    rig.mountTailored(meshes, skeleton)
+    return
+  }
   if (shell && rig.mountShell(shell, entry.variant) > 0) return
   if (entry.slot === 'cloak' && mountCape(rig, plan)) return
   // Кольцо — на палец в настоящем размере, брошь — у ключицы; подгонка по
@@ -580,10 +623,10 @@ export function createEquipmentController(root: THREE.Group, options: EquipmentC
       if (!entry) { failures.push({ slot, error: new Error(`В манифесте нет модели ${slot}/${descriptor.model_key}`) }); return [] }
       return [{ slot, entry }]
     })
-    const settled = await Promise.allSettled(descriptors.map(({ entry }) => loadEquipmentModel(entry, options, signal, loader)))
+    const settled = await Promise.allSettled(descriptors.map(({ entry }) => loadForRig(rig, entry, options, signal, loader)))
     const loaded: LoadedModel[] = []
     for (const [index, result] of settled.entries()) {
-      if (result.status === 'fulfilled') loaded.push({ entry: descriptors[index].entry, root: result.value })
+      if (result.status === 'fulfilled') loaded.push(result.value)
       else failures.push({ slot: descriptors[index].slot, error: result.reason })
     }
     if (id !== generation || disposed) {

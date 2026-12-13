@@ -130,8 +130,9 @@
 .map-level-stack {
   position: absolute;
   z-index: 8;
-  left: 22px;
+  left: calc(86px * var(--ui-readable-scale, 1));
   top: 64px;
+  max-width: min(230px, calc(100% - 115px));
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -144,6 +145,8 @@
 }
 
 .map-level-stack span {
+  overflow: hidden;
+  text-overflow: ellipsis;
   padding: 4px 10px;
   border: 1px solid transparent;
   border-radius: 4px;
@@ -430,6 +433,11 @@
   border-color: rgba(193, 75, 59, .5);
   background: rgba(155, 55, 42, .08);
   cursor: not-allowed;
+}
+.tactical-scroll .board-hotspot-cell .door-hotspot[data-door-spell] {
+  border-color: #f1ce8e;
+  background: rgba(238, 187, 112, .16);
+  box-shadow: 0 0 8px rgba(238, 187, 112, .6);
 }
 .tactical-scroll .board-hotspot-cell .door-hotspot--out-of-reach:hover,
 .tactical-scroll .board-hotspot-cell .door-hotspot--out-of-reach:focus-visible {

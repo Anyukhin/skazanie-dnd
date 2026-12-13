@@ -294,9 +294,18 @@ pub fn campaign_voter_count(accounts: &Accounts, campaign_id: &str, state: &Valu
 /// прогнозом удара (закрытая КД не раскрывается процентом попадания) и
 /// сводкой удара надетым оружием своего героя (#188).
 pub fn viewer_state_for(state: &Value, user: &Value, actor_id: Option<&Value>) -> Result<Option<Value>, Failure> {
+    // У стола даже административный ответ и живой поток смотрят глазами
+    // своего героя. Нельзя сначала построить проекцию для чужого actor_id.
+    let actor_id = if state["table_mode"] == true {
+        let own = array(campaign_membership(user, &js::s(state.get("sessionCode"))).and_then(|m| m.get("heroIds")));
+        actor_id.filter(|actor| own.contains(actor)).or_else(|| own.first())
+    } else { actor_id };
     let span = sk_store::perf::span("viewer.projection");
     let projected = sk_projection::viewer_projection::campaign_state_for_viewer(Some(state), Some(user), actor_id)?;
     drop(span);
+    if state["table_mode"] == true && (crate::routes::table::waiting(state) || actor_id.is_none()) {
+        return Ok(projected);
+    }
     let span = sk_store::perf::span("viewer.forecast");
     let forecast = sk_tactics::combat_forecast_view::with_combat_forecast(projected.as_ref(), Some(state), actor_id)?;
     drop(span);

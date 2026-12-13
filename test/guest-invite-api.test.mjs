@@ -3,6 +3,7 @@ import test from 'node:test'
 
 import { createCampaign, createClient, expectStatus, registerUser, sendCommand, setupAdmin, startTestServer } from './kit/http.mjs'
 import { expireSession } from './kit/sessions.mjs'
+import { importHero } from './kit/guest-hero.mjs'
 import { runnerTimeout } from './shared-runner-timeout.mjs'
 
 const code = 'GUESTS'
@@ -21,25 +22,6 @@ async function table(t, slotCount) {
 
 const me = async client => expectStatus(await client.get('/api/auth/me')).user
 const users = async gm => expectStatus(await gm.get('/api/admin/users')).users
-
-function importHero(actor_id, name) {
-  const baseScores = { str: 15, dex: 13, con: 14, int: 10, wis: 12, cha: 8 }
-  return {
-    command_type: 'ImportCharacter', actor_id,
-    document: {
-      schema: 'skazanie.character', schema_version: 1,
-      character: {
-        character: name, name, role: 'Варвар · ур. 1', characterClass: 'barbarian', species: 'Человек', background: 'Солдат',
-        level: 1, experience: 0, abilities: baseScores, baseSpeed: 30, hitPointIncreases: [],
-        classSkillProficiencies: ['athletics', 'perception'], selectedFeatureIds: [], knownSpellIds: [], preparedSpellIds: [],
-        abilityGeneration: {
-          policyId: 'skazanie.character-abilities.standard-array', policyVersion: 1, method: 'standard_array', baseScores,
-          originBonusProfileId: 'none', originBonuses: { str: 0, dex: 0, con: 0, int: 0, wis: 0, cha: 0 }, speciesOptionId: 'human',
-        },
-      },
-    },
-  }
-}
 
 test('Два гостя по одной ссылке получают свои места, героев и личные сведения после перезапуска', { timeout }, async t => {
   const { server, gm, invite } = await table(t, 3)

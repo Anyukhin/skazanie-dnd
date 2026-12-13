@@ -130,6 +130,7 @@ async fn admit(ctx: &mut RouteCtx, user: Value) -> Result<Admitted, Caught> {
     if room.state.is_none() {
         return Err(ApiError::new(StatusCode::NOT_FOUND, "Кампания не найдена").into());
     }
+    let user = super::table::actor_user(user, room.state.as_ref());
     let accounts = state.accounts.clone();
     let checked_user = user.clone();
     if !blocking(move || can_access_room(&accounts, Some(&checked_user), &room)).await?? {

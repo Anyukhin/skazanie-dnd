@@ -143,6 +143,7 @@ async fn dialogue_body(ctx: &mut RouteCtx, user: Value) -> Result<axum::response
     // `searchParams.get('actor_id') ?? ownedViewerActorId(...)`: пустая
     // строка запроса — тоже значение.
     let requested = ctx.search_param("actor_id");
+    let user = super::table::actor_user(user, Some(&room_state));
     let accounts = state.accounts.clone();
     let (checked_user, checked_code, checked_state) = (user.clone(), campaign_id.clone(), room_state.clone());
     let admitted = blocking(move || -> Result<Result<String, &'static str>, Failure> {
@@ -210,6 +211,7 @@ fn explanation(ctx: &mut RouteCtx) -> RouteFuture<'_> {
             state.core.call(move |core| Box::pin(async move { room::get_room(&core, &code) })).await??
         };
         let accounts = state.accounts.clone();
+        let user = super::table::actor_user(user, room.state.as_ref());
         let (checked_user, checked_code, checked_room) = (user.clone(), campaign_id.clone(), room.clone());
         let player_id = blocking(move || -> Result<Option<String>, Failure> {
             if !can_access_room(&accounts, Some(&checked_user), &checked_room)? {

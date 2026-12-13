@@ -15,6 +15,9 @@ use serde_json::{json, Map, Value};
 
 use crate::error::{StoreError, StoreResult};
 
+mod guest_recovery;
+pub use guest_recovery::{RecoveryAction, RecoveredGuest};
+
 const SESSION_TTL_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 
 /// Отказ операции с аккаунтом: текст для игрока и необязательный код.
@@ -567,7 +570,7 @@ impl Accounts {
     fn save_invite(conn: &Connection, invite: &Value) -> AccountResult<()> {
         let seq: i64 = conn.query_row("SELECT COALESCE(MAX(seq), 0) + 1 FROM invites", [], |row| row.get(0))?;
         conn.execute(
-            "INSERT INTO invites (id, campaign_id, token_hash, seq, body) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(id) DO UPDATE SET body = excluded.body",
+            "INSERT INTO invites (id, campaign_id, token_hash, seq, body) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(id) DO UPDATE SET token_hash = excluded.token_hash, body = excluded.body",
             params![sk_core::js::s(invite.get("id")), sk_core::js::s(invite.get("campaignId")), sk_core::js::s(invite.get("tokenHash")), seq, serde_json::to_string(invite)?],
         )?;
         Ok(())
@@ -577,9 +580,22 @@ impl Accounts {
     /// `party_hero_ids` — герои отряда: ссылка на героя вне его отказывает
     /// (`INVITE_HERO_NOT_IN_PARTY`) до записи членства; `None` — без сверки.
     pub fn redeem_campaign_invite(&self, campaign_id: &str, token: &str, user_id: &str, unavailable_hero_ids: &[String], party_hero_ids: Option<&[String]>) -> AccountResult<(Value, bool)> {
+        self.redeem_for_user(campaign_id, token, user_id, unavailable_hero_ids, party_hero_ids, None)
+    }
+
+    /// Между проверкой HTTP и выдачей места прежняя сессия гостя могла
+    /// завершиться. Тогда нельзя добавить кампанию уже восстановленному гостю.
+    pub fn redeem_session_invite(&self, campaign_id: &str, token: &str, user_id: &str, session: &str, unavailable: &[String], party: &[String]) -> AccountResult<(Value, bool)> {
+        self.redeem_for_user(campaign_id, token, user_id, unavailable, Some(party), Some(session))
+    }
+
+    fn redeem_for_user(&self, campaign_id: &str, token: &str, user_id: &str, unavailable_hero_ids: &[String], party_hero_ids: Option<&[String]>, session: Option<&str>) -> AccountResult<(Value, bool)> {
         let mut conn = self.lock();
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let user = Self::user_by(&tx, "id", user_id)?.ok_or_else(|| AccountError::new("Пользователь не найден"))?;
+        let user = match session {
+            Some(cookie) => self.session_user(&tx, cookie)?.filter(|u| u["id"] == user_id).ok_or_else(|| AccountError::new("Сессия завершена"))?,
+            None => Self::user_by(&tx, "id", user_id)?.ok_or_else(|| AccountError::new("Пользователь не найден"))?,
+        };
         let result = self.redeem_invite(&tx, campaign_id, token, &user, unavailable_hero_ids, party_hero_ids)?;
         tx.commit()?;
         Ok(result)

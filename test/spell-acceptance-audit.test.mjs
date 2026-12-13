@@ -25,8 +25,10 @@ test('матрица поимённо покрывает рабочий ката
   assert.equal(report.spells.length, 439)
   assert.deepEqual(report.spells.map((spell) => spell.spellId).sort(), catalog.spells.map((spell) => spell.id).sort())
   assert.equal(report.summary.accepted, 0)
-  assert.deepEqual(report.summary.support, { heuristic: 149, partial: 273, verified: 12, 'ruling-only': 5 })
-  assert.equal(report.summary.blocked, 154)
+  assert.deepEqual(report.summary.support, { heuristic: 148, partial: 274, verified: 12, 'ruling-only': 5 })
+  assert.equal(report.summary.blocked, 153)
+  assert.equal(canonicalCombatSpellFor('thaumaturgy', 'dnd_5e_2014').mechanicsSupport, 'partial')
+  assert.equal(canonicalCombatSpellFor('thaumaturgy', 'srd_5_2_1').mechanicsSupport, 'heuristic')
   assert.equal(report.summary.specifications['pilot-draft'], 4)
   assert.equal(report.summary.specifications['inventory-only'], 435)
   for (const card of report.spells) {

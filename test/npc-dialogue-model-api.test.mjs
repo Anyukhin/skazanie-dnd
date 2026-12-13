@@ -14,8 +14,8 @@ const HERO = 'mirta'
 const KING = 'astohan-ares'
 const MODEL = 'openai/gpt-6-luna'
 const OFFER = 'Арес, а если мы заключим с драконом договор?'
-const FIRST = 'Пусть на юге стихнет грохот. Вернёшься с условиями дракона — выслушаю.'
-const SECOND = 'Сказал же, выслушаю. Но сперва хочу услышать, чего требует дракон.'
+const FIRST = 'Пусть на юге стихнет грохот. Пока что я жду решения.'
+const SECOND = 'Решения дракона. Хочу услышать, на каких условиях он готов отступить.'
 const conversation = result => result.mechanics.find(event => event.event_type === 'NpcConversationRecorded')?.payload.conversation
 
 test('живая речь NPC использует модель кампании, сохраняет память и отбрасывает чужой ответ', { timeout: runnerTimeout(150_000) }, async t => {
@@ -75,6 +75,9 @@ test('живая речь NPC использует модель кампании
   assert.ok(!first.mechanics.some(event => /Promise|Relationship|Treaty/u.test(event.event_type)))
   assert.ok((await state(friend)).social.conversations.some(talk => talk.npc_reply === FIRST && talk.reply_source === 'model'))
 
+  const ask = (key, action, client = player, actor = HERO) => client.post('/api/narrate', {
+    campaign_id: CODE, actor_id: actor, request_kind: 'question', idempotency_key: key, action,
+  })
   await server.restart()
   const replay = expectStatus(await say('first', OFFER))
   assert.equal(replay.idempotent_replay, true)
@@ -82,10 +85,26 @@ test('живая речь NPC использует модель кампании
   assert.equal((await readTrace()).narration_result.prompt_version, trace.narration_result.prompt_version)
   assert.equal((await say('first', 'А если без договора?')).body.code, 'IDEMPOTENCY_CONFLICT')
   assert.equal(calls.length, 1)
-  assert.equal(expectStatus(await say('again', 'Так вы нас выслушаете?')).narration, SECOND)
+  const follow = expectStatus(await ask('follow', 'Какого решения?'))
+  const savedFollow = (await state(player)).social.conversations.at(-1)
+  assert.equal(savedFollow.npc_id, KING)
+  assert.equal(savedFollow.visibility, 'specific_player')
+  assert.equal(savedFollow.npc_reply, SECOND)
+  assert.equal(follow.narration, SECOND)
+  assert.equal(follow.turn_consumed, false)
+  assert.deepEqual(follow.mechanics.map(event => event.event_type), ['NpcConversationRecorded'])
+  assert.equal(calls[1].brief.player_message, 'Какого решения?')
   assert.deepEqual(calls[1].brief.recent_conversation.at(-1), { player_message: OFFER, npc_reply: FIRST, stance: 'guarded' })
   assert.deepEqual(calls[1].brief.relationship, brief.relationship)
   assert.deepEqual(calls[1].brief.open_promises, [])
+  const other = await state(friend)
+  assert.ok(!JSON.stringify(other).includes(SECOND))
+  assert.ok(!JSON.stringify(other).includes('Какого решения?'))
+  const crossReplay = await ask('follow', 'Какого решения?', friend, 'wolf')
+  assert.equal(crossReplay.body.code, 'IDEMPOTENCY_CONFLICT')
+  assert.ok(!JSON.stringify(crossReplay.body).includes(SECOND))
+  assert.deepEqual(expectStatus(await ask('other-hero', 'Почему?', friend, 'wolf')).mechanics, [])
+  assert.equal(calls.length, 2)
 
   for (const [key, question] of [['wrong-person', 'Кто сегодня на страже?'], ['secret', 'Что вы скрываете?']]) {
     const result = expectStatus(await say(key, question))
@@ -93,6 +112,11 @@ test('живая речь NPC использует модель кампании
     assert.deepEqual(conversation(result).disclosed_fact_ids, [])
     assert.doesNotMatch(result.narration, /Чужая реплика|Закрытая разгадка/u)
   }
+  assert.equal(calls.length, 4)
+  const replayFollow = expectStatus(await ask('follow', 'Какого решения?'))
+  assert.equal(replayFollow.idempotent_replay, true)
+  assert.equal(replayFollow.narration, SECOND)
+  assert.equal((await ask('follow', 'Почему?')).body.code, 'IDEMPOTENCY_CONFLICT')
   assert.equal(calls.length, 4)
   const saved = (await readJournal(server, CODE)).state.social.conversations.filter(talk => talk.npc_id === KING)
   assert.deepEqual(saved.map(talk => talk.reply_source), ['model', 'model', 'fallback', 'fallback'])
@@ -138,4 +162,29 @@ test('разговор с местным жителем через угол ст
   const talk = conversation(expectStatus(await say('face-to-face', true)))
   assert.equal(talk.npc_id, npc)
   assert.equal(talk.reply_source, 'offline')
+  const ask = (key, action) => player.post('/api/narrate', {
+    campaign_id: code, actor_id: HERO, request_kind: 'action', idempotency_key: key, action,
+  })
+  const short = expectStatus(await ask('short', 'А почему'))
+  assert.deepEqual(short.mechanics.map(event => event.event_type), ['NpcConversationRecorded'])
+  assert.equal((await readJournal(server, code)).events.at(-1).payload.conversation.npc_id, npc)
+  assert.equal(short.turn_consumed, false)
+  for (const [index, line] of ['А где?', 'То есть?', 'И что дальше?'].entries()) {
+    const continued = expectStatus(await ask('continued-' + index, line))
+    assert.deepEqual(continued.mechanics.map(event => event.event_type), ['NpcConversationRecorded'], line)
+    assert.equal(continued.turn_consumed, false)
+  }
+  const ambiguous = expectStatus(await ask('ambiguous', 'А он?'))
+  assert.deepEqual(ambiguous.mechanics, [])
+  assert.match(ambiguous.narration, /уточнить/u)
+  assert.equal(ambiguous.turn_consumed, false)
+  expectStatus(await say('face-to-face-again', true))
+  expectStatus(await sendCommand(player, code, 'move-away', { command_type: 'MoveActor', actor_id: HERO, to: { x: 1, y: 1 } }))
+  expectStatus(await sendCommand(player, code, 'come-back', { command_type: 'MoveActor', actor_id: HERO, to: { x: 1, y: 2 } }))
+  const interrupted = expectStatus(await ask('interrupted', 'Почему?'))
+  assert.deepEqual(interrupted.mechanics, [])
+  assert.equal(interrupted.turn_consumed, false)
+  const duplicate = expectStatus(await ask('short', 'А почему'))
+  assert.equal(duplicate.idempotent_replay, true)
+  assert.equal(duplicate.narration, short.narration)
 })

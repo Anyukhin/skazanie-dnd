@@ -262,6 +262,9 @@ pub fn check_cast_spell(v: &mut Validation<'_>) -> Step {
     let select_in_area = js::is_true(field(&spell, "selectTargetsInArea"));
     if target_kind == Some("point") {
         check_point_target(v, &spell, from, maximum_range, blind)?;
+        if uses_2014 && matches!(spell_id, "thaumaturgy" | "knock") {
+            crate::resolve::spell::doors::select_target(state, &mut v.command, &spell, maximum_range)?;
+        }
         crate::spells::barriers::layout(state, &v.command, &spell)?;
     } else if target_kind == Some("self") && select_in_area {
         check_self_area_targets(v, &spell)?;

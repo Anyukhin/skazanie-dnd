@@ -84,6 +84,9 @@ pub fn assert_scene_change_available(state: &Value) -> Result<(), sk_core::RuleE
     if sk_core::game::combat_active(state) {
         return Err(rule("Нельзя сменить сцену до завершения активного боя", "SCENE_ADVANCE_DURING_COMBAT"));
     }
+    if crate::scene::astohan::on_landing(state) {
+        return Err(rule("Перед путешествием вернитесь к выходу через главный зал", "LEVEL_RETURN_REQUIRED"));
+    }
     if sk_society::law_and_order::guard_encounter_is_here(state, None) {
         return Err(rule("Стража стоит перед отрядом: пока ей не ответили, отряд никуда не уходит", "GUARD_ENCOUNTER_BLOCKS_SCENE"));
     }
@@ -92,6 +95,15 @@ pub fn assert_scene_change_available(state: &Value) -> Result<(), sk_core::RuleE
 
 /// Блок 46 (6901–6921): смена сцены.
 pub fn check_advance_scene(v: &mut Validation<'_>) -> Step {
+    if command_type(v) == crate::scene::astohan::DECISION {
+        let decision = &v.state["agentInteraction"];
+        if !v.context.is_director() || decision["levelTransition"]["schemaVersion"] != 1
+            || decision["status"] != "resolved" || !decision["id"].is_string() || decision["id"] != v.command["interaction_id"] {
+            return Err(rule("Нужно подтверждённое решение отряда о переходе", "PARTY_DECISION_REQUIRED"));
+        }
+        v.command["house_rule_id"] = Value::String(crate::scene::astohan::RULE.into());
+        return Ok(());
+    }
     if command_type(v) != "AdvanceScene" {
         return Ok(());
     }
@@ -99,6 +111,9 @@ pub fn check_advance_scene(v: &mut Validation<'_>) -> Step {
         return Err(rule("Переход между сценами доступен только системному контуру кампании", "SCENE_ADVANCE_FORBIDDEN"));
     }
     assert_scene_change_available(v.state)?;
+    if v.state["agentInteraction"]["levelTransition"].is_object() {
+        return Err(rule("Сначала завершите голосование о переходе", "PARTY_DECISION_CONFLICT"));
+    }
     // `normalizeCommand` JS (4671–4673) держит место `scene_args` и
     // `party_decision` даже без значения (`command.x = command.x ?? alias`
     // кладёт `undefined`), а каркас Rust такой ключ удаляет. От места зависит

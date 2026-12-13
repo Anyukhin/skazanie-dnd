@@ -18,6 +18,7 @@ use crate::error::ApiError;
 pub(crate) mod ambient;
 pub mod assets;
 pub mod auth;
+mod guest_recovery;
 pub mod autonomy;
 pub mod campaigns;
 pub mod catalog;
@@ -33,6 +34,7 @@ pub mod merchant_trade;
 pub mod merchants_admin;
 pub mod narrate;
 pub mod party;
+pub mod table;
 pub mod recap;
 pub mod rooms;
 pub mod service;
@@ -50,9 +52,11 @@ pub fn table(extra: Vec<Route>) -> Vec<Route> {
         custom_images::routes(),
         bestiary::routes(),
         auth::routes(),
+        guest_recovery::routes(),
         assets::routes(),
         stream::routes(),
         party::routes(),
+        table::routes(),
         campaigns::routes(),
         recap::routes(),
         settings::routes(),
@@ -125,6 +129,10 @@ mod tests {
                 window.push(at(5616));
             }
             let here = window[1];
+            if matches!(route.matcher.pattern, Pattern::Template(template) if guest_recovery::PATHS.contains(&template)) {
+                assert_eq!(route.line, 4993);
+                continue;
+            }
             // Гостевой вход появился после переноса. Он идёт сразу за обычным
             // входом и принимает только POST без строки запроса.
             if matches!(route.matcher.pattern, Pattern::Template("/api/campaigns/{id}/join-guest")) {
@@ -134,7 +142,7 @@ mod tests {
                 continue;
             }
             // Маршруты только Rust (этап В5, свои картинки): проверки в JS нет.
-            if matches!(route.matcher.pattern, Pattern::Template(template) if custom_images::RUST_ONLY_PATHS.contains(&template) || template == bestiary::PATH) {
+            if matches!(route.matcher.pattern, Pattern::Template(template) if custom_images::RUST_ONLY_PATHS.contains(&template) || template == bestiary::PATH || template == table::PATH) {
                 continue;
             }
             // Модули, вынесенные из `index.mjs` (combat-lab 3959, map-import

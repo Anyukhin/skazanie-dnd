@@ -2249,6 +2249,7 @@ async function createGlbModel(input: NormalizedActorModelInput, entry: ActorMode
       equipmentController.setEquipment(input.appearance?.version === 2 ? 'unarmed' : input.appearance?.equipment)
       loadoutController = createEquipmentController(root, {
         height: targetHeight, profile: entry.profile, fetcher: options.fetcher, signal: options.signal,
+        equipmentBase: input.kind === 'hero' && options.blender !== false ? entry.equipmentUrl ?? entry.url : undefined,
         onChange: () => (root as ActorModel).onEquipmentChange?.(),
       })
       if (idleClip && input.kind === 'hero' && entry.url?.includes('/quaternius/heroes-')) {

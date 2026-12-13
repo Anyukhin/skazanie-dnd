@@ -512,7 +512,11 @@ impl Resolve<'_> {
 }
 
 /// Хвост после ветки и итог `{ command, events: resolvedEvents, rolls }`.
-pub fn finish(mut r: Resolve<'_>) -> Result<Resolved, Interrupt> {
+pub fn finish(r: Resolve<'_>) -> Result<Resolved, Interrupt> {
+    finish_step(r, None)
+}
+
+pub(super) fn finish_step(mut r: Resolve<'_>, projection: Option<&mut super::api::MoveProjection<'_>>) -> Result<Resolved, Interrupt> {
     r.nested_consequences()?;
     if let Some(window) = r.indomitable_window()? {
         return Ok(Resolved { command: r.command, events: vec![window], rolls: Vec::new() });
@@ -573,6 +577,11 @@ pub fn finish(mut r: Resolve<'_>) -> Result<Resolved, Interrupt> {
         }
         let consequences = sk_society::quest_consequences::plan_quest_consequence_drafts(&projected, &resolved, &Value::Object(options));
         append_world_drafts(&command, &mut resolved, &mut projected, consequences)?;
+        if let Some(step) = projection {
+            if resolved.iter().all(|event| matches!(event_type(event), "ActorMoved" | "AreaRevealed" | "TimeAdvanced")) {
+                step.remember(r.projector.initial(), &resolved, projected);
+            }
+        }
     }
     if top && sk_director::loot_containers::loot_commit_touches_containers(&state, &Value::Array(resolved.clone())) {
         let after = r.projector.project(&resolved)?;

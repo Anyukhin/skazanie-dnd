@@ -167,6 +167,13 @@ async fn read_room(ctx: &mut RouteCtx) -> ApiResult {
     // `null` — `TypeError` мимо маршрута.
     let reconciled = std::sync::Arc::try_unwrap(reconciled).unwrap_or_else(|shared| (*shared).clone());
     let mut room = reconciled.ok_or_else(|| ApiError::internal("TypeError: Cannot read properties of null (reading 'state')"))?;
+    if room.state.as_ref().is_some_and(|s| s["table_mode"] == true
+        && !s["party_table"]["members"].as_array().is_some_and(|seats| seats.iter().any(|m| m["user"] == user["id"])))
+        && campaign_membership(&user, &code).is_some()
+    {
+        super::table::seat(ctx, &code.to_uppercase(), &user).await?;
+        room = get_room(&state, &code).await??;
+    }
     let Some(room_state) = room.state.take() else { return Ok(json(StatusCode::OK, &room.to_json())) };
     // Поле недоверенное: лишь ключ поиска в кэше проекций. Неизвестный или
     // чужой хеш — «карты у клиента нет», карта уходит целиком.
@@ -233,6 +240,8 @@ async fn public_die_body(ctx: &mut RouteCtx, user: Value) -> Result<axum::respon
     let code = ctx.param(0).to_uppercase();
     let state = ctx.state.clone();
     let player_id = string_or_empty(body.get("playerId"));
+    let current = get_room(&state, &code).await??;
+    let user = super::table::actor_user(user, current.state.as_ref());
     let accounts = state.accounts.clone();
     let (checked_user, checked_player, checked_code) = (user.clone(), player_id.clone(), code.clone());
     let allowed = blocking(move || can_use_hero(&accounts, &checked_user, Some(&Value::String(checked_player)), &checked_code)).await??;
@@ -248,7 +257,6 @@ async fn public_die_body(ctx: &mut RouteCtx, user: Value) -> Result<axum::respon
     }
     let sides = sides as i64;
 
-    let current = get_room(&state, &code).await??;
     let Some(current_state) = current.state.clone() else {
         return Err(ApiError::new(StatusCode::CONFLICT, "Комната ещё не готова — повторите бросок через секунду").into());
     };
@@ -336,15 +344,19 @@ async fn issue_roll_body(ctx: &mut RouteCtx, user: Value) -> Result<axum::respon
     if campaign_id.is_empty() {
         return Err(forbidden().into());
     }
+    let room = get_room(&state, &campaign_id).await??;
+    let user = super::table::actor_user(user, room.state.as_ref());
     let accounts = state.accounts.clone();
     let (checked_user, checked_player, checked_code) = (user.clone(), player.clone(), campaign_id.clone());
     if !blocking(move || can_use_hero(&accounts, &checked_user, checked_player.as_ref(), &checked_code)).await?? {
         return Err(forbidden().into());
     }
-    let room = get_room(&state, &campaign_id).await??;
     let Some(room_state) = room.state.clone() else { return Err(ApiError::new(StatusCode::FORBIDDEN, "Нет доступа к этой кампании").into()) };
     if !access(&state, &user, room).await?? {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "Нет доступа к этой кампании").into());
+    }
+    if super::table::waiting(&room_state) {
+        return Err(ApiError::coded(StatusCode::FORBIDDEN, super::table::WAIT, "TABLE_WAITING").into());
     }
     let mut options = Map::new();
     if let Some(check) = nullish(body.get("checkId"), body.get("check_id")) {

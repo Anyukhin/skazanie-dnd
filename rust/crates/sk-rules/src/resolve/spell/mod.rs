@@ -8,6 +8,7 @@ pub mod common;
 pub(crate) mod continued;
 pub(crate) mod confusion;
 pub(crate) mod control;
+pub(crate) mod doors;
 pub mod heal_buff;
 pub(crate) mod heat_metal;
 pub mod save;

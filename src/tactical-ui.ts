@@ -335,7 +335,7 @@ export function buildMovementPaths(state: GameState, actor: BoardActor, cellFeet
     }
   }
   const footprintPlacementEdgesBlocked = (footprint: ActorFootprintCell[]) => {
-    if (!map) return false
+    if (!map || footprint.length < 2) return false
     const keys = new Set(footprint.map((cell) => boardPositionKey(cell.x, cell.y)))
     for (const cell of footprint) {
       for (const [dx, dy] of [[1, 0], [0, 1]]) {
@@ -381,7 +381,8 @@ export function buildMovementPaths(state: GameState, actor: BoardActor, cellFeet
   const start = boardPositionKey(actor.x, actor.y)
   if (!canOccupyAnchor(actor) || !cells.has(start)) return new Map<string, MovementPath>()
   const costs = new Map<string, number>([[start, 0]])
-  const previous = new Map<string, string | null>([[start, null]])
+  type Step = { x: number; y: number; length: number; previous: Step | null }
+  const steps = new Map<string, Step | null>([[start, null]])
   const frontier: Array<{ key: string; cost: number }> = [{ key: start, cost: 0 }]
   const pushFrontier = (entry: { key: string; cost: number }) => {
     frontier.push(entry)
@@ -416,9 +417,11 @@ export function buildMovementPaths(state: GameState, actor: BoardActor, cellFeet
   while (frontier.length) {
     const current = popFrontier()
     if (!current || current.cost !== costs.get(current.key)) continue
-    const [x, y] = current.key.split(',').map(Number)
+    const previous = steps.get(current.key) ?? null
+    const { x, y } = previous ?? actor
     for (const [nextX, nextY] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
       const next = boardPositionKey(nextX, nextY)
+      if ((costs.get(next) ?? Infinity) <= current.cost) continue
       if (!canOccupyAnchor({ x: nextX, y: nextY })) continue
       if (blocked.has(next) && !npcTransit.has(next)) {
         const mechanics = (actor as { speciesBenefits?: { mechanics?: Record<string, unknown> } | null }).speciesBenefits?.mechanics
@@ -431,30 +434,36 @@ export function buildMovementPaths(state: GameState, actor: BoardActor, cellFeet
       const nextCost = current.cost + cellFeet * (stepMultiplier({ x: nextX, y: nextY }) + (crawling ? 1 : 0))
       if (nextCost >= (costs.get(next) ?? Number.POSITIVE_INFINITY)) continue
       costs.set(next, nextCost)
-      previous.set(next, current.key)
+      steps.set(next, { x: nextX, y: nextY, length: (previous?.length ?? 0) + 1, previous })
       pushFrontier({ key: next, cost: nextCost })
     }
   }
 
   const result = new Map<string, MovementPath>()
-  for (const destination of previous.keys()) {
-    if (destination === start || blocked.has(destination)) continue
+  for (const [destination, step] of steps) {
+    if (!step || blocked.has(destination)) continue
     if (waterWalk) {
-      const [x, y] = destination.split(',').map(Number)
+      const { x, y } = step
       if (actorFootprintCells(actor, { x, y }).some((cell) => waterTransit(cells.get(boardPositionKey(cell.x, cell.y))))) continue
     }
-    const path: Array<{ x: number; y: number }> = []
-    let cursor: string | null = destination
-    while (cursor && cursor !== start) {
-      const [x, y] = cursor.split(',').map(Number)
-      path.unshift({ x, y })
-      cursor = previous.get(cursor) ?? null
-    }
-    const baseCostFeet = path.length * cellFeet
-    const crawlingFeet = crawling ? path.length * cellFeet : 0
+    const baseCostFeet = step.length * cellFeet
+    const crawlingFeet = crawling ? step.length * cellFeet : 0
     const costFeet = costs.get(destination) ?? baseCostFeet + crawlingFeet
     const difficultTerrainFeet = costFeet - baseCostFeet - crawlingFeet
-    result.set(destination, { path, baseCostFeet, difficultTerrainFeet, crawlingFeet, costFeet })
+    // Для подсветки и подсказок достаточно стоимости. При ходьбе нужен
+    // путь в одну соседнюю клетку, а не массив для каждой клетки города.
+    let path: MovementPath['path'] | undefined
+    result.set(destination, {
+      get path() {
+        if (path) return path
+        path = new Array(step.length)
+        for (let cursor: Step | null = step; cursor; cursor = cursor.previous) {
+          path[cursor.length - 1] = { x: cursor.x, y: cursor.y }
+        }
+        return path
+      },
+      baseCostFeet, difficultTerrainFeet, crawlingFeet, costFeet,
+    })
   }
   return result
 }
@@ -1128,6 +1137,7 @@ export type LevelTransitionPresentation = {
  * в Rules Engine.
  */
 export function levelTransitionPresentation(input: {
+  passage?: boolean
   transition: { toLevel: number; label?: string }
   currentLevel?: number
   levels?: readonly SceneLevel[]
@@ -1137,7 +1147,8 @@ export function levelTransitionPresentation(input: {
   const current = Number.isSafeInteger(Number(input.currentLevel)) ? Number(input.currentLevel) : 0
   const toLevel = Number(input.transition?.toLevel) || 0
   const direction: 'up' | 'down' = toLevel > current ? 'up' : 'down'
-  const label = `${direction === 'up' ? 'Подняться' : 'Спуститься'}: ${levelLabelFor(toLevel, input.transition?.label, input.levels ?? [])}`
+  const destination = levelLabelFor(toLevel, input.transition?.label, input.levels ?? [])
+  const label = input.passage ? `Перейти · ${destination}` : `${direction === 'up' ? 'Подняться' : 'Спуститься'}: ${destination}`
   const refusal = input.combatActive
     ? 'Сначала завершите бой'
     : input.atHand ? '' : 'Подойдите вплотную'

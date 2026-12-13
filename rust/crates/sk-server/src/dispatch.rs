@@ -490,6 +490,7 @@ async fn dispatch(mut ctx: RouteCtx) -> ApiResult {
             continue;
         }
         ctx.params = params;
+        crate::routes::table::guard(&ctx).await?;
         match route.handler {
             Handler::Final(handler) => return handler(&mut ctx).await,
             Handler::Pass(handler) => {

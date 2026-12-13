@@ -31,6 +31,7 @@
 | На трёх базовых моделях GLB в мастере и на доске рост учитывается один раз. Сверь форму лица, цвета, нормали, шлем, смену поз и освобождение ресурсов. Фигурки NPC и модели, выбранные вручную, должны сохранить прежний вид | `test/hero-appearance-model.test.mjs` | — |
 | Рост до 12-го уровня по PHB 2014 сохраняет ранения и потраченные заряды. Проверь заклинания Мистического рыцаря и Мистического ловкача, воспроизведение старых выборов и отдельные правила SRD 5.2.1 | `sk-rules/tests/phb_advancement.rs`, `sk-rules/tests/r6.rs` | `astohan-pilot-progression-api`, `random-hero-start-level-api` |
 | Божественное чувство видно только паладину. Готовность задаёт одно условие, заготовка заклинания списывает ячейку один раз. Проверь срок действия, концентрацию и реакцию | `sk-rules` модуль `combat::divine_sense`, [проверки PHB 2014](combat-sense-ready-2014.md) | `combat-sense-ready-api` |
+| В «Подготовке» 2014 выбери условие, оружие или заклинание и круг ячейки. Сверь условие в летописи с выбором | `test/ready-action-ui.test.mjs`, `sk-narration` наборы `combat_narration_behaviour` и `combat_narration_fixtures` | `combat-sense-ready-api` |
 | Дополнительный урон паладина с 11-го уровня и варвара с 9-го проверяй на обычном попадании, критическом ударе и на расстоянии. Редакция 2024 сохраняет свои правила | `sk-rules` модуль `resolve::attack` | `combat-class-damage-2014` |
 | `MechanicsSupport` допускает к исполнению только `verified` и `partial`. Сохраняй причины отказа | `sk-rules/tests/executable.rs` | — |
 | Ярость 2014 истекает через минуту, в том числе при отдыхе между боями. Старый журнал воспроизводится без изменений | `sk-rules/tests/world_time.rs` | `astohan-pilot-progression-api` |
@@ -68,6 +69,8 @@ Rust](../rust/AGENTS.md) §4. Для рабочего тома действуе�
 | --- | --- | --- |
 | Сервер проверяет членство и владельца героя, заново определяет цель, путь и дальность | `sk-tactics/tests/security.rs`, `sk-server/tests/command_guard.rs`, `test/tactical-command-guard.test.mjs` | `api-integration` |
 | Гость входит по приглашению и свободному никнейму. Проверь отзыв и срок ссылки, повторный вход, старый аккаунт, одновременное занятие последнего места, личные сведения и команды двух игроков, перезапуск, выход и истечение сессии | `sk-store/tests/accounts.rs`, `test/invite-link.test.mjs` | `guest-invite-api` |
+| Лобби и отряд. Проверь готовность каждого, чат, запуск только хозяином, запрет раннего хода, скрытие героев в ответах и SSE до общей аудиенции, согласие на вещи только для запрашивающего, отказ, отзыв и перезапуск | `sk-projection/src/viewer_projection/table.rs`, `sk-server/src/routes/table.rs` | `party-table-api` |
+| Хозяин возвращает прежнего гостя на занятое место. Проверь сверку игрока и героя, срок, замену, отмену, одновременное принятие, перезапуск, закрытие прежней сессии и SSE, отказ для чужих прав, нескольких кампаний и архива | `sk-store/tests/accounts.rs`, `test/invite-link.test.mjs` | `guest-recovery-api` |
 | На мирной аудиенции виден план всей галереи. Сверь закрытые двери, скрытых персонажей и улики, начало боя и перезапуск с двумя игроками | `sk-projection/tests/viewer_projection.rs` | `astohan-court-api`, `scenario-hostility-api`, `authored-map-movement` |
 | При создании кампании игрок видит ту же карту, что при входе в комнату. Закрытые места и маршруты доступны администратору | `sk-projection/tests/viewer_projection.rs` | `world-template-api` |
 | Игрок видит только разрешённые сведения. Прогноз не раскрывает скрытую КД через процент попадания. Открытый поток учитывает выход, истечение сессии и смену доступа | `sk-projection/tests/viewer_projection.rs`, `sk-projection/tests/p1.rs`, `sk-tactics/tests/combat_forecast_disclosure.rs` | `viewer-projection-api`, `stream-live-access-api`, `stream-viewer-isolation-api` |
@@ -152,6 +155,7 @@ Rust](../rust/AGENTS.md) §4. Для рабочего тома действуе�
 | Локальная речь мирных жителей. Проверь общий пакет для двух игроков, туман, стены, владельца героя, отказ модели, выход из сессии, шаг, начало боя и переход во время ожидания. В журнале кампании не должно появиться событий генерации | `cargo test --release --locked -p sk-server --lib ambient`, `test/resident-motion.test.mjs` | `ambient-api` |
 | Проверь жителей в новых кампаниях Асстохана и «Своего мира». Сверь 14 авторских карт, 12 сидов, маршруты 13 жителей, обычный шаг на трёх сидах, остановку в бою, туман, чужие тайны, возвращение и replay старых кампаний | `sk-npc-world/tests/residents.rs`, `sk-npc-world/tests/resident_routes.rs`, `sk-agents/tests/resident_campaign.rs`, `sk-rules/tests/resident_walk.rs`, `sk-projection/tests/viewer_projection.rs`, `test/resident-motion.test.mjs` | `residents-api` |
 | Обратись к NPC через окно разговора. До подхода сервер отклоняет реплику без вызова модели. После подхода проверь выбор модели кампании, занятие, знания, память после перезапуска, видимость и источник ответа. Чужой ответ и закрытый факт требуют резервной реплики | `sk-agents/tests/a4_semantics.rs` | `npc-dialogue-model-api`, `npc-dialogue-speech-api` |
+| Сразу после ответа NPC переспроси «Какого решения?». Проверь адресата, приватность для второго игрока, повтор ключа и прерывание разговора перемещением. Уточнение не тратит ход | `sk-orchestrator` модуль `request_reading` | `npc-dialogue-model-api` |
 | Различай реплику NPC, вопрос ведущему, обещание со сроком и действие. Проверяй расход и журнал событий, в том числе после перезапуска | — | `npc-dialogue-speech-api`, `question-answers-api`, `promises-api`, `social-outcomes-api` |
 | Вступление и полные цитаты берутся из видимой памяти. Вопрос о дороге не начинает переход, явно названное направление передаётся на голосование | `sk-agents` модуль `question_answers`, `sk-orchestrator` модуль `request_reading`, `test/eval-lore-trace.test.mjs` | `inquiry-proposal-recall-api`, `travel-phrases-api` |
 | Новые факты, убеждения и слухи учитывают вид записи и подлежащего в онтологии. Replay старых событий не зависит от актуального словаря | `sk-memory/tests/world_ontology_write.rs`, `sk-society/tests/world_ontology.rs` | `world-data-flow-api` |
@@ -195,6 +199,7 @@ Rust](../rust/AGENTS.md) §4. Для рабочего тома действуе�
 
 | Что должно сохраниться | Rust | HTTP |
 | --- | --- | --- |
+| Два героя идут из Штормберга к порту и в «Семь узлов», с этажа входа башни Ломара в обсерваторию и обратно. Проверь голоса, туман, посты жителей, сохранность дверей и replay | `sk-rules/src/scene/astohan.rs` | `astohan-landings-api` |
 | Карта играбельна. Комнаты, выходы и окна доступны, мебель остаётся внутри и не перекрывает проходы | `sk-map-core/tests/map_quality.rs` | — |
 | Центр, посты и улики достижимы на всех двадцати картах корпуса `test/fixtures/scene-programs/corpus.json`. Неподходящая библиотечная карта отклоняется | `sk-settlements/tests/scene_program_layout.rs`, `sk-story/tests/map_library.rs`, `sk-director/tests/adventure_director.rs` | — |
 | В поселении к каждой двери ведёт свободная дорога. Вход соответствует направлению прибытия, центр сцены на площади | `sk-settlements/tests/settlement_generator.rs` (`DOOR_OFF_ROAD`, `PATH_BLOCKED`), `sk-director/tests/adventure_director.rs` | — |
@@ -233,10 +238,12 @@ Rust](../rust/AGENTS.md) §4. Для рабочего тома действуе�
 | Облики героев и призывов, выбор по публичным полям и освобождение ресурсов | `node --test test/astohan-actor-figures.test.mjs test/astohan-summon-figures.test.mjs` |
 | Обращение короля, поворот советников, пропуск сцены и подсветка видимых витражей | `node --test test/astohan-audience.test.mjs` |
 | Камера карты, качество графики, переход в резервный режим | `node --test test/board3d-ui.test.mjs test/board3d-camera.test.mjs test/board3d-graphics.test.mjs` |
+| При удержании WASD проверь смену направления, остановку перед стеной, отпускание во время запроса, смену героя и переход в бой. В Митглайде с двумя игроками отдельно замерь первый отклик и время до подтверждения. Сверь туман, движения фигурки и камеры, повторный разбор GLB при открытии клеток | `node --test test/exploration-walk.test.mjs test/move-steps.test.mjs test/tactical-ui.test.mjs test/prop-model-assets.test.mjs` |
 | Тени наземных фигур, туман и основание карты без утечки высот и материалов скрытых клеток | `node --test test/board3d-graphics.test.mjs test/board3d-scene.test.mjs` |
 | Опыт героя, порог следующего уровня и вехи отряда | `node --test test/hero-experience.test.mjs` |
 | [Библиотека Blender](../tools/blender-figures/README.md), разделение вариантов, целостность GLB, общий кэш, отмена и сохранение позы | `node --test test/blender-figures.test.mjs test/actor-models.test.mjs test/bestiary-catalog.test.mjs` |
 | Хват и момент удара героев, видимость и снятие брони | `node --test test/actor-models.test.mjs test/astohan-hero-figures.test.mjs test/equipment-rig.test.mjs test/equipment-models.test.mjs` |
+| [Выкройки доспехов и плаща](../tools/blender-figures/README.md#доспехи-и-плащ-героев), привязка к костям и возврат к оболочке при несовместимости | `node --test test/blender-armor.test.mjs test/blender-replacements.test.mjs`. С установленной библиотекой проверь все 26 GLB. На сайте во вкладке «Вещи» сними и надень кольчугу, сверь 3D-модель, класс доспеха и отказ другому игроку при попытке изменить чужое снаряжение. |
 | Атлас предметов и фактуры | `pnpm props:atlas --check` и `pnpm terrain:tiles --check`. После намеренной пересборки обнови соответствующие хеши через `pnpm props:rights` или `pnpm terrain:rights` в `data/asset-rights.json` |
 
 Для автономных инструментов отдельно проверь [атлас](../tools/astohan-atlas/README.md),
@@ -263,6 +270,7 @@ Rust](../rust/AGENTS.md) §4. Для рабочего тома действуе�
 | Области защиты, лечение, смерть и её срок при replay | `phb_support` | `phb-support-spells-api` |
 | Спасброски, реакции, принудительные действия | `phb_control` | `phb-control-api` |
 | Переправа, туман, преграды и телепорт | `phb_field` | `phb-field-api` |
+| «Чудотворство», «Волшебная рука» и «Открывание» на соседних дверях. Проверьте дальность, видимость, действие руки, повтор и перезапуск. «Страж веры» исчезает через восемь часов | `phb_field` | `phb-spell-doors-api` |
 | Нагрев исходного предмета и смена владельца | `phb_item_spells` | `phb-item-spells-api` |
 | Видимость, частные результаты, свет, речь и ритуалы | `divination_2014` | `divination-2014-api` |
 | «Творю Лечение ран на Борена» лечит союзника один раз. Вопрос, неясный адресат и чужой герой не расходуют ячейку. Проверь повтор после перезапуска, выбор посоха для «Дубинки» и отдельный разбор SRD 5.2.1 | `sk-agents` модуль `spell_out_of_combat`, `sk-orchestrator/tests/request_reading_exclusivity.rs` | `spells-out-of-combat-api`, `divination-2014-api` |

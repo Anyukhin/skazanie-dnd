@@ -134,6 +134,24 @@ fn generated_residents_move_even_without_suitable_props() {
 }
 
 #[test]
+fn peaceful_steps_keep_full_replay_with_and_without_newly_revealed_cells() {
+    for fog in [true, false] {
+        let mut initial = village();
+        if fog {
+            let mut field = map::deserialize_tactical_map(&initial["scene"]["map"]).unwrap();
+            map::set_cell_json(&mut field, 3, 1, &json!({"revealed":false})).unwrap();
+            initial["scene"]["map"] = map::serialize_tactical_map(&field).unwrap();
+            initial["scene"]["cells"] = Value::Array(map::legacy_cells_from_tactical_map(&field));
+        }
+        let plan = run(&initial, &[step(2), step(3)]);
+        assert_eq!(plan.events.iter().filter(|e| e["event_type"] == "ActorMoved").count(), 2);
+        assert_eq!(plan.events.iter().filter(|e| e["event_type"] == "TimeAdvanced").count(), 2);
+        assert_eq!(plan.events.iter().any(|e| e["event_type"] == "AreaRevealed"), fog);
+        assert_eq!(serde_json::to_vec(&plan.state).unwrap(), serde_json::to_vec(&replay_events(&initial, &plan.events).unwrap()).unwrap());
+    }
+}
+
+#[test]
 fn exploration_step_replays_reveal_damage_and_the_minute_boundary_once() {
     let mut initial = village();
     let mut field = map::deserialize_tactical_map(&initial["scene"]["map"]).unwrap();

@@ -418,6 +418,44 @@ test('готовая библиотека содержит самодостат�
 const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js')
 const libraryManifest = JSON.parse(readFileSync(join(root, 'public/assets/models/environment/manifest.json'), 'utf8'))
 
+test('раскрытие тумана переиспользует шаблон GLB только на своей доске, без скрытых предметов', async (t) => {
+  const revision = 'walk-fog'
+  const release = `/assets/models/environment/releases/${revision}/`
+  const models = [entry('counter-a', ['bar_counter']), entry('cask', ['barrel'])].map(model =>
+    ({ ...model, url: `${release}skazanie/${model.key}.glb` }))
+  const binary = readFileSync(join(root, 'public', libraryManifest.models[0].url))
+  const saved = globalThis.window
+  globalThis.window = {}
+  t.after(() => { if (saved === undefined) delete globalThis.window; else globalThis.window = saved })
+  t.mock.method(globalThis, 'fetch', async url => new Response(url.endsWith('.glb') ? binary : JSON.stringify({
+    version: 1, models, atlas: { image: `${release}atlas.png`, key: 'walk' }, release: { id: revision },
+  })))
+  const parser = t.mock.method(GLTFLoader.prototype, 'parseAsync', async () => ({ scene: fakeTemplate() }))
+  const cache = assetsModule.createPropTemplateCache()
+  const load = props => assetsModule.loadPropModelAssets(props, new AbortController().signal, revision, null, cache)
+  const first = await load([prop()])
+  const template = first.models.get('counter-a')
+  let disposed = 0
+  template.children[0].children[0].geometry.addEventListener('dispose', () => disposed++)
+  first.dispose()
+  assert.equal(disposed, 0)
+  const barrel = prop({ assetId: 'barrel' })
+  const next = await load([prop(), barrel])
+  assert.equal(next.models.get('counter-a'), template)
+  assert.equal(parser.mock.callCount(), 2)
+  next.dispose()
+  const hidden = await load([barrel])
+  assert.deepEqual([...hidden.models.keys()], ['cask'])
+  hidden.dispose()
+  cache.dispose()
+  cache.dispose()
+  assert.equal(disposed, 1)
+  const other = await load([prop()])
+  assert.notEqual(other.models.get('counter-a'), template)
+  other.dispose()
+  cache.dispose()
+})
+
 /** Реальный GLB библиотеки, разобранный как в браузере; текстуры в node не нужны. */
 async function realTemplate(key) {
   const model = libraryManifest.models.find((item) => item.key === key)

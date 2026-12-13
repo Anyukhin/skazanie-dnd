@@ -232,6 +232,57 @@ fn rejected_guests_and_failed_session_leave_no_records_or_spent_invites() {
 }
 
 #[test]
+fn recovery_rechecks_rights_deadline_and_room_and_rolls_back_session_failure() {
+    use sk_store::accounts::RecoveryAction;
+    use sk_store::{EventStore, RoomOverlayWrite, StoreOptions, VersionOnlyReducer};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("test.sqlite");
+    let store = EventStore::open(&path, Arc::new(VersionOnlyReducer), StoreOptions::default()).unwrap();
+    store.save_room_overlay(RoomOverlayWrite { room_id: "RUN-1", expected_version: 0, body: &json!({}), ack: None }).unwrap();
+    let now = Arc::new(AtomicI64::new(10_000));
+    let clock = now.clone();
+    let accounts = Accounts::open(&path).unwrap().with_clock(Arc::new(move || clock.load(Ordering::SeqCst)));
+    let party = ["hero-b".into()];
+    let ordinary = guest_invite(&accounts, &party, true);
+    let (user, cookie) = accounts.join_guest("RUN-1", &ordinary, "Рысь", "", &[], &party).unwrap();
+    let cookie = cookie.unwrap();
+    let users = accounts.list_users().unwrap();
+    let owner = users[0]["id"].as_str().unwrap();
+    let host = accounts.create_session(owner).unwrap();
+    let target = &accounts.recovery_seats("RUN-1", &host, &party).unwrap()[0];
+    let issue = |target: &Value| accounts.change_recovery("RUN-1", &host, &party, 1, target, RecoveryAction::Issue).unwrap();
+    let first = issue(target);
+    let accept = |link: &Value| accounts.recover_guest("RUN-1", link["token"].as_str().unwrap(), "", &party, 1);
+    assert_eq!(first["expiresAt"], 910_000);
+    now.store(910_000, Ordering::SeqCst);
+    assert!(accept(&first).is_err());
+    let renewed = issue(&first);
+    let token = renewed["token"].as_str().unwrap();
+    assert!(accounts.check_campaign_invite("RUN-1", token).is_err());
+    assert!(accounts.recover_guest("RUN-1", token, "", &[], 1).is_err());
+    assert!(accounts.recover_guest("RUN-1", token, "", &party, 2).is_err());
+    let db = rusqlite::Connection::open(&path).unwrap();
+    let stored: String = db.query_row("SELECT body FROM invites WHERE token_hash LIKE 'return:%'", [], |r| r.get(0)).unwrap();
+    assert!(!stored.contains(token));
+    accounts.upsert_campaign_membership("RUN-1", owner, "player", &[]).unwrap();
+    assert!(accept(&renewed).is_err());
+    accounts.upsert_campaign_membership("RUN-1", owner, "owner", &["hero-a".into()]).unwrap();
+    db.execute_batch("CREATE TRIGGER reject_cookie BEFORE INSERT ON sessions BEGIN SELECT RAISE(FAIL, 'test'); END;").unwrap();
+    assert!(accept(&renewed).is_err());
+    assert_eq!(accounts.user_for_token(&cookie).unwrap(), Some(user.clone()));
+    db.execute_batch("DROP TRIGGER reject_cookie;").unwrap();
+    let recovered = accept(&renewed).unwrap();
+    assert_eq!(recovered.user, user);
+    assert!(accounts.user_for_token(&cookie).unwrap().is_none());
+    accounts.upsert_campaign_membership("RUN-2", owner, "owner", &["hero-a".into()]).unwrap();
+    let (other, _) = accounts.create_campaign_invite("RUN-2", owner, &party, None, true).unwrap();
+    let id = user["id"].as_str().unwrap();
+    assert!(accounts.redeem_session_invite("RUN-2", &other, id, &cookie, &[], &party).is_err());
+    assert!(accounts.campaign_membership_for(id, "RUN-2").unwrap().is_none());
+    assert!(accept(&renewed).is_err());
+}
+
+#[test]
 fn racing_guest_requests_cannot_spend_two_seats_on_one_name() {
     let accounts = Accounts::in_memory().expect("аккаунты");
     let heroes = ["hero-b".into(), "hero-c".into()];

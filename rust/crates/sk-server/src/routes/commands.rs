@@ -234,6 +234,7 @@ async fn admit(ctx: &mut RouteCtx, campaign_id: &str, user: Value) -> Result<Adm
     }
     let accounts = state.accounts.clone();
     let access_span = sk_store::perf::span("admit.can_access_room");
+    let user = super::table::actor_user(user, room.state.as_ref());
     let (can_access, user, room) = blocking(move || -> Result<_, Failure> {
         Ok((can_access_room(&accounts, Some(&user), &room)?, user, room))
     }).await??;
@@ -357,6 +358,16 @@ async fn execute(core: &Rc<GameCore>, state: &Arc<AppState>, admitted: &Admitted
     if commands.is_empty() {
         return Err(Stop::Reply(StatusCode::BAD_REQUEST, json!({ "error": "Нужна command или commands" })));
     }
+    if super::table::waiting(room_state) {
+        for command in &commands {
+            let kind = command_type(command);
+            if !(has(PLAYER_CHARACTER_COMMANDS, &kind) || has(PLAYER_CHARACTER_LIFECYCLE_COMMANDS, &kind))
+                || !admitted.hero_ids.contains(&Value::String(actor_of(command)))
+            {
+                return Err(Stop::Reply(StatusCode::FORBIDDEN, json!({ "error": super::table::WAIT, "code": "TABLE_WAITING" })));
+            }
+        }
+    }
     if let Some(loot) = commands.iter().find(|command| has(PLAYER_LOOT_COMMANDS, &command_type(command))) {
         pending.loot_actor_id = actor_of(loot);
         let container = js::s(nullish(get(Some(loot), "container_id"), get(Some(loot), "containerId")));
@@ -427,6 +438,9 @@ async fn execute(core: &Rc<GameCore>, state: &Arc<AppState>, admitted: &Admitted
     for command in &commands {
         let kind = command_type(command);
         let kind = kind.as_str();
+        if kind == sk_rules::scene::astohan::DECISION {
+            return Err(policy_error("Переход отряда исполняет сервер после голосования", "PLAYER_COMMAND_FORBIDDEN").into());
+        }
         if kind == sk_scenario::protected_npcs::HOSTILITY_DECISION_COMMAND {
             return Err(policy_error("Решение о вражде исполняет сервер после голосования отряда", "PLAYER_COMMAND_FORBIDDEN").into());
         }
@@ -684,6 +698,9 @@ async fn execute(core: &Rc<GameCore>, state: &Arc<AppState>, admitted: &Admitted
     // игроков, которые сейчас не в комнате.
     let opening_attack = !combat_before && types_any(&["AttackNpc", "MakeAttack", "CastSpell", "UseCombatAction"]);
     let captive_fate = types_any(&["ReleaseCaptive", "HandCaptiveToGuards", "ExecuteCaptive"]);
+    if types_any(&["UseLevelTransition"]) {
+        input["levelTransitionVoters"] = crate::access::unanimous_voter_snapshot(state, campaign_id, &before).await?;
+    }
     if (opening_attack || captive_fate) && sk_scenario::protected_npcs::astohan_adventure(&before) {
         input["scenarioHostilityVoters"] = crate::access::unanimous_voter_snapshot(state, campaign_id, &before).await?;
     }

@@ -80,11 +80,11 @@ type TacticalCommand =
   | { command_type: 'MakeAreaAttack'; actor_id: string; item_id: string; to: { x: number; y: number } }
   | { command_type: 'CastSpell'; actor_id: string; spell_id: string; target_id: string; missile_target_ids?: string[]; item_id?: string; spell_option?: string; slot_level?: number; casting_resource?: string; knock_out?: boolean }
   | { command_type: 'CastSpell'; actor_id: string; spell_id: string; target_ids: string[]; missile_target_ids?: string[]; item_id?: string; spell_option?: string; slot_level?: number; casting_resource?: string; knock_out?: boolean }
-  | { command_type: 'CastSpell'; actor_id: string; spell_id: string; to: { x: number; y: number }; item_id?: string; spell_option?: string; slot_level?: number; casting_resource?: string }
+  | { command_type: 'CastSpell'; actor_id: string; spell_id: string; to: { x: number; y: number }; door_id?: string; item_id?: string; spell_option?: string; slot_level?: number; casting_resource?: string }
   | { command_type: 'CastSpell'; actor_id: string; spell_id: string; to: { x: number; y: number }; target_ids: string[]; missile_target_ids?: string[]; item_id?: string; spell_option?: string; slot_level?: number; casting_resource?: string; knock_out?: boolean }
   | { command_type: 'UseCombatAction'; actor_id: string; action_id: string; target_id?: string; item_id?: string; beneficiary_id?: string }
   | { command_type: 'ChangeWeapon'; actor_id: string; item_id: string }
-  | { command_type: 'OperateDoor'; actor_id: string; door_id: string; intent: 'open' | 'close' | 'force' | 'lockpick' }
+  | { command_type: 'OperateDoor'; actor_id: string; door_id: string; intent: 'open' | 'close' | 'force' | 'lockpick'; approach?: 'mage-hand' }
   | { command_type: 'OperateSceneObject'; actor_id: string; prop_id: string; intent: SceneObjectIntent }
   | { command_type: 'UseLevelTransition'; actor_id: string; prop_id: string }
   | { command_type: 'EndTurn'; actor_id: string }
@@ -1423,7 +1423,7 @@ export function useGameSession(options: {
     const idle: CommandOutcome = { ok: false, error: 'Нет принятого решения, которое можно продолжить.' }
     if (!interaction || interaction.status !== 'resolved') return idle
     // Типизированное решение исполняет сервер и восстанавливает при reconnect.
-    if (interaction.questAbandonment || interaction.questAcceptance || interaction.scenarioTreaty || interaction.scenarioLine || interaction.scenarioHostility || isAutomaticWorldTravel(interaction)) return idle
+    if (interaction.questAbandonment || interaction.questAcceptance || interaction.scenarioTreaty || interaction.levelTransition || interaction.scenarioLine || interaction.scenarioHostility || isAutomaticWorldTravel(interaction)) return idle
     const winner = interaction.options.find((option) => option.id === interaction.resolvedOptionId)
     if (!winner) return idle
     return submitAction(`[РЕШЕНИЕ ГРУППЫ] ${winner.label}`, playerId)
@@ -1771,7 +1771,7 @@ export function useGameSession(options: {
     return executeTacticalCommand({ command_type: 'MakeAreaAttack', actor_id: playerId, item_id: itemId, to: { x, y } }, base, {}, { playerNote: note })
   }, [executeTacticalCommand])
 
-  const castSpell = useCallback((actorId: string, spellId: string, target: ({ targetId: string } | { targetIds: string[] } | { x: number; y: number } | { x: number; y: number; targetIds: string[] }) & { missileTargetIds?: string[]; itemId?: string; spellOption?: string; slotLevel?: number; castingResource?: string; knockOut?: boolean; note?: string }) => {
+  const castSpell = useCallback((actorId: string, spellId: string, target: ({ targetId: string } | { targetIds: string[] } | { x: number; y: number } | { x: number; y: number; targetIds: string[] }) & { doorId?: string; missileTargetIds?: string[]; itemId?: string; spellOption?: string; slotLevel?: number; castingResource?: string; knockOut?: boolean; note?: string }) => {
     const slotLevel = {
       ...(Number.isSafeInteger(target.slotLevel) && Number(target.slotLevel) > 0 ? { slot_level: Number(target.slotLevel) } : {}),
       ...(target.castingResource ? { casting_resource: target.castingResource } : {}),
@@ -1782,7 +1782,7 @@ export function useGameSession(options: {
         ? { command_type: 'CastSpell', actor_id: actorId, spell_id: spellId, to: { x: target.x, y: target.y }, target_ids: [...new Set(target.targetIds)], ...(target.missileTargetIds ? { missile_target_ids: target.missileTargetIds } : {}), ...(target.itemId ? { item_id: target.itemId } : {}), ...slotLevel, ...(target.spellOption ? { spell_option: target.spellOption } : {}), ...(target.knockOut ? { knock_out: true } : {}) }
       : 'targetIds' in target
         ? { command_type: 'CastSpell', actor_id: actorId, spell_id: spellId, target_ids: [...new Set(target.targetIds)], ...(target.missileTargetIds ? { missile_target_ids: target.missileTargetIds } : {}), ...(target.itemId ? { item_id: target.itemId } : {}), ...slotLevel, ...(target.spellOption ? { spell_option: target.spellOption } : {}), ...(target.knockOut ? { knock_out: true } : {}) }
-        : { command_type: 'CastSpell', actor_id: actorId, spell_id: spellId, to: { x: target.x, y: target.y }, ...(target.itemId ? { item_id: target.itemId } : {}), ...slotLevel, ...(target.spellOption ? { spell_option: target.spellOption } : {}) }
+        : { command_type: 'CastSpell', actor_id: actorId, spell_id: spellId, to: { x: target.x, y: target.y }, ...(target.doorId ? { door_id: target.doorId } : {}), ...(target.itemId ? { item_id: target.itemId } : {}), ...slotLevel, ...(target.spellOption ? { spell_option: target.spellOption } : {}) }
     return executeTacticalCommand(command, 'Сотворить выбранное заклинание', {}, { playerNote: target.note })
   }, [executeTacticalCommand])
 
@@ -1790,13 +1790,13 @@ export function useGameSession(options: {
     return executeTacticalCommand({ command_type: 'ChangeWeapon', actor_id: playerId, item_id: itemId }, 'Сменить оружие')
   }, [executeTacticalCommand])
 
-  const operateDoor = useCallback((playerId: string, doorId: string, intent: 'open' | 'close' | 'force' | 'lockpick') => {
+  const operateDoor = useCallback((playerId: string, doorId: string, intent: 'open' | 'close' | 'force' | 'lockpick', approach?: 'mage-hand') => {
     // «Взломать» и «Выломать» — разные ярлыки, потому что это разные действия:
     // после отмычки дверь цела, после плеча от неё остаются щепки.
     const label = intent === 'lockpick'
       ? 'Взломать замок двери'
       : intent === 'force' ? 'Выломать дверь' : intent === 'close' ? 'Закрыть дверь' : 'Открыть дверь'
-    return executeTacticalCommand({ command_type: 'OperateDoor', actor_id: playerId, door_id: doorId, intent }, label)
+    return executeTacticalCommand({ command_type: 'OperateDoor', actor_id: playerId, door_id: doorId, intent, ...(approach ? { approach } : {}) }, approach ? `Волшебная рука · ${label}` : label)
   }, [executeTacticalCommand])
 
   const operateSceneObject = useCallback((actorId: string, propId: string, intent: SceneObjectIntent) => {
@@ -1995,7 +1995,7 @@ export function useGameSession(options: {
     return executeTacticalCommand({ command_type: 'UseLevelTransition', actor_id: actorId, prop_id: propId }, 'Перейти на другой этаж')
   }, [executeTacticalCommand])
 
-  const useCombatAction = useCallback((actorId: string, actionId: string, targetId?: string, itemId?: string, beneficiaryId?: string, note?: string, slotLevel?: number, options?: { shoveMode?: 'push', fontMode?: 'create' | 'convert', formId?: string, wakeSpellId?: 'sleep' | 'hypnotic-pattern' }) => {
+  const useCombatAction = useCallback((actorId: string, actionId: string, targetId?: string, itemId?: string, beneficiaryId?: string, note?: string, slotLevel?: number, options?: { shoveMode?: 'push', fontMode?: 'create' | 'convert', formId?: string, wakeSpellId?: 'sleep' | 'hypnotic-pattern', readiedTrigger?: 'enemy-approaches' | 'enemy-casts-spell', readiedSpellId?: string }) => {
     return executeTacticalCommand({
       command_type: 'UseCombatAction', actor_id: actorId, action_id: actionId,
       ...(targetId ? { target_id: targetId } : {}),
@@ -2006,6 +2006,8 @@ export function useGameSession(options: {
       ...(options?.fontMode ? { font_mode: options.fontMode } : {}),
       ...(options?.formId ? { form_id: options.formId } : {}),
       ...(options?.wakeSpellId ? { wake_spell_id: options.wakeSpellId } : {}),
+      ...(options?.readiedTrigger ? { readied_trigger: options.readiedTrigger } : {}),
+      ...(options?.readiedSpellId ? { readied_spell_id: options.readiedSpellId } : {}),
     }, 'Использовать выбранное боевое действие', {}, { playerNote: note })
   }, [executeTacticalCommand])
 
@@ -2517,7 +2519,7 @@ export function useGameSession(options: {
   useEffect(() => {
     const campaignId = state.sessionCode
     const actorId = state.activePlayerId
-    if (!campaignId || !actorId) return
+    if (!campaignId || !actorId || state.partyTable?.met === false) return
     let cancelled = false
     void transportFetch(`/api/campaigns/${encodeURIComponent(campaignId)}/dialogue`)
       .then(async response => response.ok ? await response.json() as {
@@ -2533,7 +2535,7 @@ export function useGameSession(options: {
         })
       }).catch(() => {})
     return () => { cancelled = true }
-  }, [state.sessionCode, state.activePlayerId, mutate])
+  }, [state.sessionCode, state.activePlayerId, state.partyTable?.met, mutate])
 
   return {
     state,

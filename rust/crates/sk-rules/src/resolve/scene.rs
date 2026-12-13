@@ -18,6 +18,7 @@ use crate::core::{command_with, event_from, npc_world_events_from, slice_utf16};
 use crate::normalize::scene::canonical_scene_metadata;
 use crate::normalize::summons::{party_summons_for_expiry, summon_expiry_events, summon_ids_expired_at};
 use crate::pause::{rule, Fault, Interrupt, Flow};
+use crate::scene::astohan;
 use crate::scene::levels::{declared_scene_levels, level_arrival_positions, level_transition_back_to, plan_import_relocations, remembered_level_map, restore_scene_level_transitions, scene_level_label, LOCATION_MAP_IMPORT_SCHEMA_VERSION};
 use crate::scene::placement::{map_error, scene_advance_party_ids, scene_advance_party_positions};
 use crate::scene_maps::{scene_level_index, scene_location_id};
@@ -80,11 +81,78 @@ fn expired_summon_events(r: &mut Resolve<'_>) -> IndexSet<String> {
     expired
 }
 
+/// Решение связано с конкретным входом. Повторно проверяем позицию,
+/// живого героя, бой и препятствия уже после получения последнего голоса.
+pub(super) fn resolve_level_decision(r: &mut Resolve<'_>) -> Flow {
+    let decision = &r.state["agentInteraction"];
+    let marker = &decision["levelTransition"];
+    let mut consumed = json!({ "interaction_id": decision["id"], "resolved_option_id": decision["resolvedOptionId"] });
+    let mut result = None;
+    if sk_memory::party_decision::unanimously_approved(decision, "accept") {
+        let input = json!({
+            "command_type": "UseLevelTransition", "campaign_id": r.command["campaign_id"],
+            "actor_id": marker["actorId"], "prop_id": marker["propId"],
+            "command_id": format!("{}:passage", js::s(r.command.get("command_id"))),
+        });
+        let context = crate::context::Context::default().with("levelTransitionResolution", marker.clone())
+            .with("__resolve_depth", json!(r.context.resolve_depth()));
+        match super::resolve_command_internal(&input, &r.state, &mut r.dice, &context, &mut *r.uuid) {
+            Ok(resolved) => result = Some(resolved),
+            Err(Interrupt::Rule(error)) => consumed["unavailable"] = json!(error.message),
+            Err(other) => return Err(other),
+        }
+    }
+    let source = command_with(&r.command, "visibility", json!("party"));
+    r.events.push(event_from(&source, "PartyDecisionConsumed", Some(consumed), decision.get("eligibleActorIds")));
+    if let Some(result) = result {
+        r.absorb(&result);
+        r.nested_consequences_resolved = true;
+    }
+    Ok(())
+}
+
+fn ask_party(r: &mut Resolve<'_>, marker: &Value, label: &str) -> Result<bool, Interrupt> {
+    use sk_memory::party_decision::{party_decision_opened_event, unanimous_decision_policy};
+    if let Some(approval) = r.context.get("levelTransitionResolution") {
+        if approval != marker {
+            return Err(rule("Обстоятельства перехода изменились", "TRANSITION_NOT_FOUND"));
+        }
+        return Ok(false);
+    }
+    if js::truthy(r.state.get("agentInteraction")) {
+        return Err(rule("Сначала завершите текущее решение отряда", "PARTY_DECISION_CONFLICT"));
+    }
+    let mut roster = r.context.get("levelTransitionVoters").filter(|v| v.is_object()).cloned()
+        .unwrap_or_else(|| json!({ "eligibleHeroIds": scene_advance_party_ids(&r.state) }));
+    if !roster["eligibleHeroIds"].as_array().is_some_and(|ids| ids.contains(&marker["actorId"])) {
+        return Err(rule("Инициатор не входит в отряд", "ACTOR_FORBIDDEN"));
+    }
+    if roster.get("eligibleVoterIds").unwrap_or(&roster["eligibleHeroIds"]).as_array().is_some_and(|ids| ids.len() == 1) {
+        return Ok(false);
+    }
+    roster["policy"] = unanimous_decision_policy(r.state.get("partyDecisionPolicy"));
+    let digest = sk_core::hash::sha256_hex(js::s(r.command.get("command_id")).as_bytes());
+    let card = json!({
+        "id": format!("level-transition-{}", &digest[..24]), "type": "vote",
+        "createdAt": r.context.get("levelTransitionNow"), "title": "Перейти всем отрядом?",
+        "description": format!("Место назначения — {label}. Все герои перейдут вместе после согласия каждого игрока."),
+        "options": [{ "id": "decline", "label": "Остаться" }, { "id": "accept", "label": "Перейти" }],
+        "levelTransition": marker,
+    });
+    let mut event = party_decision_opened_event(&card, r.command.get("actor_id"), &roster)
+        .map_err(|error| Interrupt::Rule(error.into()))?;
+    event["payload"]["request_command_type"] = r.command["command_type"].clone();
+    event["payload"]["request_fingerprint"] = r.command["request_fingerprint"].clone();
+    r.events.push(event);
+    Ok(true)
+}
+
 /// `UseLevelTransition` (19731–19804).
 pub fn use_level_transition(r: &mut Resolve<'_>) -> Flow {
     let Some(mut map) = crate::scene_map_sync::ensure_scene_tactical_map(&mut r.state).map_err(map_halt)? else {
         return Err(rule("Для перехода между этажами нужна тактическая карта", "TACTICAL_MAP_REQUIRED"));
     };
+    astohan::entrance(&mut map).map_err(map_halt)?;
     let prop_id = r.command.get("prop_id").cloned().unwrap_or(Value::Null);
     let find = |map: &TacticalMap| map.props.iter().position(|candidate| prop_id.as_str() == Some(candidate.id.as_str()));
     let mut index = find(&map);
@@ -114,8 +182,41 @@ pub fn use_level_transition(r: &mut Resolve<'_>) -> Flow {
     let from_level = map.level_index;
     let to_level = transition.to_level;
     let label = scene_level_label(&r.state, to_level, &transition.label);
+    let authored = astohan::is_passage(&map, &prop.id);
+    if authored {
+        if !prop.footprint.iter().all(|p| sk_tactical::tactical_map::cell_at(&map, p.x, p.y).is_some_and(|cell| cell.revealed)) {
+            return Err(rule("Переход ещё не открыт", "TRANSITION_NOT_FOUND"));
+        }
+        if sk_society::law_and_order::guard_encounter_is_here(&r.state, None) {
+            return Err(rule("Сначала ответьте страже", "GUARD_ENCOUNTER_BLOCKS_SCENE"));
+        }
+        let marker = json!({
+            "schemaVersion": 1, "actorId": actor_id, "propId": prop.id,
+            "locationId": location_id, "fromLevel": from_level, "toLevel": to_level,
+        });
+        r.command["house_rule_id"] = json!(astohan::RULE);
+        if ask_party(r, &marker, &label)? {
+            return Ok(());
+        }
+    } else if r.context.get("levelTransitionResolution").is_some() {
+        return Err(rule("Переход изменился", "TRANSITION_NOT_FOUND"));
+    }
     let mut target = remembered_level_map(&r.state, &location_id, to_level).map_err(map_halt)?;
     let mut generated = false;
+    if authored {
+        if let Some(remembered) = target.as_mut() {
+            astohan::entrance(remembered).map_err(map_halt)?;
+            if to_level != 0 && remembered.generator.id != "astohan-landing" {
+                return Err(rule("У этого этажа уже есть другой план", "LEVEL_ARRIVAL_MISSING"));
+            }
+        } else {
+            target = astohan::build(&location_id, to_level).map_err(map_halt)?;
+            if target.is_none() {
+                return Err(rule("План обратного пути не найден", "LEVEL_ARRIVAL_MISSING"));
+            }
+            generated = true;
+        }
+    }
     if target.is_none() {
         let declared = declared_scene_levels(&r.state).into_iter().find(|entry| js::number(entry.get("offset")) == to_level as f64);
         let declared_hint = js::s(declared.as_ref().and_then(|entry| entry.get("hint")));
@@ -172,6 +273,23 @@ pub fn use_level_transition(r: &mut Resolve<'_>) -> Flow {
     let targets = position_actors(&positions);
     r.events.extend(crate::areas::lifecycle::expiry_events(&r.state, &r.command, None));
     r.events.push(event_from(&r.command, "MapLevelChanged", Some(Value::Object(payload)), Some(&targets)));
+    if authored {
+        // При первом входе редьюсер открывает только клетки под ногами.
+        // Видимость считаем после смены карты и снятия эффектов старого этажа.
+        let arrived = r.project_events()?;
+        let mut visible = IndexSet::new();
+        for position in &positions {
+            let Some(actor) = position["actor_id"].as_str() else { continue };
+            let Some(origin) = crate::tactical_geometry::actor_point(&arrived, actor) else { continue };
+            for cell in crate::spells::field::scouted_cells(&arrived, actor, origin, target.clone()) {
+                visible.insert((cell["x"].as_i64().unwrap_or_default(), cell["y"].as_i64().unwrap_or_default()));
+            }
+        }
+        let cells: Vec<Value> = visible.into_iter().map(|(x, y)| json!({ "x": x, "y": y })).collect();
+        if !cells.is_empty() {
+            r.events.push(event_from(&r.command, "AreaRevealed", Some(json!({ "cells": cells })), Some(&targets)));
+        }
+    }
     Ok(())
 }
 

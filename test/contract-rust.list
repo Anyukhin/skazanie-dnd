@@ -29,6 +29,8 @@ test/speech-input-api.test.mjs          # speech status и transcribe: прав�
 test/world-template-api.test.mjs  # GET шаблонов и POST /api/campaigns с авторским миром, серверные поля шаблона
 test/heroes-api.test.mjs          # GET /api/heroes: права, герои всех кампаний без повторов, порядок в русской локали
 test/guest-invite-api.test.mjs    # гостевой вход по приглашению, права, одновременное вступление и перезапуск
+test/party-table-api.test.mjs     # лобби, общая встреча, личный доступ к вещам и отзыв в открытом потоке
+test/guest-recovery-api.test.mjs  # одноразовая ссылка на занятое место, отзыв старых сессий и SSE
 
 # С7 (2026-10-23): настройки ИИ, редакция, домашние правила. campaign-reasoning-settings,
 # campaign-improv-mode и house-rule-default-api проходят все шаги /settings (с рестартом и
@@ -148,6 +150,7 @@ test/merchant-api.test.mjs               # торговля игрока и POST
 test/encounter-api.test.mjs           # права, белый список полей, устаревшая версия, ходы врагов до героя, проекция игроку, restart, повтор и конфликт ключа
 test/longstrider-api.test.mjs         # «Скороход»: развитие, сборка встречи, бой и движение через /commands, restart
 test/phb-field-api.test.mjs           # PHB 2014, туман и телепорт у двух игроков, цена, права, повтор и перезапуск
+test/phb-spell-doors-api.test.mjs     # Выбор двери, замок и действие волшебной руки у двух владельцев, повтор и перезапуск
 test/phb-spell-attacks-api.test.mjs   # Цели лучей, повторные атаки, расход боеприпасов и материалов
 test/phb-support-spells-api.test.mjs  # Концентрация, защита, лечение и воскрешение
 test/phb-control-api.test.mjs         # Управление целями, реакциями и направлением движения
@@ -206,6 +209,7 @@ test/place-encounters-api.test.mjs # встречи по месту: змей у
 test/protected-npc-api.test.mjs # подтверждение самостоятельного расследования и вражды с Аресом, защита придворных, розыск и повтор
 test/scenario-hostility-api.test.mjs # отдельное согласие на вражду, права, сбой после голоса, повтор и восстановление боя
 test/astohan-court-api.test.mjs # личный отказ, снабжение и память придворных, смена власти и видимость улик
+test/astohan-landings-api.test.mjs # двор, порт, таверна и башня Ломара, голоса двух игроков и возврат
 test/astohan-cave-route-api.test.mjs # общая улика открывает путь к пещере, письмо доступно за дверью
 test/astohan-free-intent-api.test.mjs # свободные заявки двора, уточнение цели, разговор и голосование по поручению
 test/quest-vote-recovery.test.mjs # состав и голоса при обрыве связи, истечении срока и перезапуске

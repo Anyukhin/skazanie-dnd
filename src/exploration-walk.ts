@@ -43,13 +43,29 @@ export function walkDestination(walk: ExplorationWalk, delta: StepPoint) {
   return walk.paths.get(`${x},${y}`)?.path.length === 1 ? { x, y } : null
 }
 
+export type WalkRequest = { actorId: string; from: StepPoint; to: StepPoint; started: number }
+
+/** До ответа переносим вес внутри исходной клетки. Даже на медленной
+ * сети центр фигурки не пересечёт её край. Здесь нет смены позиции в игре. */
+export function walkAnticipation(request: WalkRequest, now: number) {
+  return .43 * (1 - Math.exp(-Math.max(0, now - request.started) / 360))
+}
+
+/** Только подтверждение того же шага продолжает начатое движение. */
+export function walkContinuation(shown: (WalkRequest & { progress: number }) | null, move: Pick<WalkRequest, 'actorId' | 'from' | 'to'>) {
+  if (!shown || shown.actorId !== move.actorId || shown.from.x !== move.from.x || shown.from.y !== move.from.y
+    || shown.to.x !== move.to.x || shown.to.y !== move.to.y) return undefined
+  const start = shown.progress
+  return (progress: number) => start + (1 - start) * progress
+}
+
 /** Один запрос в полёте. Удержание не накапливает команд. Даже после
  * ответа HTTP ждём проекцию с новой позицией героя и конец анимации. */
 export function createWalkSteps(onReply?: () => void) {
   const keys = new Set<string>()
   let axis: 'x' | 'y' | undefined
   let sending = false
-  let expected: StepPoint | null = null
+  let expected: WalkRequest | null = null
   let awaitingProjectionSince: number | null = null
   let earliest = 0
   const stop = () => { keys.clear(); axis = undefined }
@@ -59,16 +75,17 @@ export function createWalkSteps(onReply?: () => void) {
     release(key: string) { keys.delete(key); if (!keys.size) axis = undefined },
     get held() { return keys.size > 0 },
     get waiting() { return sending },
+    get request() { return expected },
     get busy() { return sending || Boolean(expected) },
     tick(now: number, walk: ExplorationWalk | undefined, yaw: number, animating: boolean) {
-      if (!walk?.enabled || walk.combat || !walk.hero || walk.paused) {
+      if (!walk?.enabled || walk.combat || !walk.hero || walk.paused || (expected && expected.actorId !== walk.hero.id)) {
         stop()
         expected = null
         return
       }
       if (sending) return
       if (expected) {
-        if (walk.hero.x !== expected.x || walk.hero.y !== expected.y) {
+        if (walk.hero.x !== expected.to.x || walk.hero.y !== expected.to.y) {
           awaitingProjectionSince ??= now
           if (now - awaitingProjectionSince > 2000) { stop(); expected = null }
           return
@@ -84,7 +101,7 @@ export function createWalkSteps(onReply?: () => void) {
       axis = direction.x ? 'x' : 'y'
       earliest = now + moveDurationMs(1)
       sending = true
-      expected = target
+      expected = { actorId: walk.hero.id, from: { x: walk.hero.x, y: walk.hero.y }, to: target, started: now }
       awaitingProjectionSince = null
       const fail = () => { stop(); expected = null }
       void walk.move(walk.hero.id, target.x, target.y)

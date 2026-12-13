@@ -3828,6 +3828,24 @@ impl GameOrchestrator {
         request_reading::read_question(&head.message, visible_state)
     }
 
+    fn follow_up_addressee(&self, head: &RequestHead, state: &Value, visible: &Value) -> OrchestratorResult<Option<String>> {
+        // Повтор после смены сцены проверяется по прежнему адресату и отпечатку.
+        if let Some(commit) = self.by_key(&head.campaign_id, &head.idempotency_key)? {
+            return Ok(list(commit.get("events")).iter().find(|event| event["event_type"] == "NpcConversationRecorded")
+                .and_then(|event| event.pointer("/payload/conversation/npc_id")?.as_str()).map(str::to_owned));
+        }
+        if js::is_true(state.pointer("/mechanics/combat/active")) || sk_director::campaign_lifecycle::assert_campaign_playable(state).is_err()
+            || is_str(at(Some(state), &["mechanics", "death", "heroes", &head.player_id, "status"]), "dead") {
+            return Ok(None);
+        }
+        let version = js::safe_int(state.get("state_version"), 0);
+        let tail = self.event_store.events_between(&head.campaign_id, (version - 16).max(0), Some(version)).transpose()?.unwrap_or_default();
+        // Как при обращении по имени из общей строки, у жителя проверяем
+        // соседство, а в зале аудиенций придворным можно отвечать с места.
+        Ok(request_reading::follow_up_partner(visible, &head.player_id, &head.message, &tail)
+            .filter(|npc| check_dialogue_reach(state, visible, &head.player_id, npc, false).is_ok()))
+    }
+
     /// Ответ по существу на вопрос ведущему (`sk_agents::question_answers`):
     /// правило из свода сервера, лист героя, известное о названной сущности.
     /// Свод ищется только для вопроса о правиле; `None` — вопрос прежним путям.
@@ -4312,6 +4330,10 @@ impl GameOrchestrator {
         if let Some(voters) = input.field("scenarioLineVoters").filter(|voters| !voters.is_null()) {
             rules_context["scenarioLineVoters"] = voters.clone();
         }
+        if let Some(voters) = input.field("levelTransitionVoters").filter(|voters| !voters.is_null()) {
+            rules_context["levelTransitionVoters"] = voters.clone();
+            rules_context["levelTransitionNow"] = json!(self.now_ms());
+        }
         if let Some(voters) = input.field("scenarioHostilityVoters").filter(|voters| !voters.is_null()) {
             rules_context["scenarioHostilityVoters"] = voters.clone();
             rules_context["scenarioHostilityNow"] = json!(self.now_ms());
@@ -4350,13 +4372,29 @@ impl GameOrchestrator {
         set(&mut visible_state, "social", npc_social_for_viewer_in(&ensured, &social_options, &original_state));
         // Обращение уточняет адресата, но сохраняет режим и ключ вопроса.
         // Повтор под тем же ключом в режиме действия должен дать конфликт.
-        let partner = self.question_addressee(&input, &head, &original_state, &visible_state, pending_clarification.is_some());
+        let mut partner = self.question_addressee(&input, &head, &original_state, &visible_state, pending_clarification.is_some());
+        if partner.is_none() && head.is_follow_up(&input) && self.npc_social_controller.is_some() {
+            partner = self.follow_up_addressee(&head, &original_state, &visible_state)?;
+            if partner.is_none() {
+                // Уточнение из поля действия само по себе не объявляет действие.
+                // Самостоятельный вопрос о герое или правилах остаётся ведущему.
+                let answer = self.question_answer(&message, &visible_state, &player_id, &viewer).await?;
+                let line = answer.as_ref().and_then(|value| value.get("narration")).and_then(Value::as_str)
+                    .unwrap_or("К кому вы обращаетесь и какую реплику хотите уточнить?");
+                return Ok(json!({
+                    "narration": line, "narration_visibility": "specific_player", "effects": empty_effects(),
+                    "provider": question_answers::QUESTION_PROVIDER, "model": "deterministic", "turn_id": turn_id,
+                    "engine_mode": "enforce", "state_version": original_state.get("state_version"), "mechanics": [],
+                    "visible_state_changes": [], "turn_consumed": false, "action_kind": "answer", "request_kind": "question"
+                }));
+            }
+        }
         let question_to_npc = partner.is_some();
         let explicit_npc_id = partner.unwrap_or_else(|| head.npc_id.clone());
         // До разделения режимов разговор записывался вложенным действием с
         // ключом «:ask». При повторе читаем тот же коммит с прежним отпечатком.
         let mut legacy_question = false;
-        if question_to_npc {
+        if question_to_npc && request_kind == "question" {
             let legacy_key = format!("{idempotency_key}:ask");
             if self.by_key(&campaign_id, &legacy_key)?.is_some() && self.by_key(&campaign_id, &idempotency_key)?.is_none() {
                 legacy_question = true;
@@ -4716,7 +4754,7 @@ impl GameOrchestrator {
         })
         .await?;
         if question_to_npc {
-            Ok(with(&answer, json!({ "request_kind": "question", "question_routed_to_npc": true })))
+            Ok(with(&answer, json!({ "request_kind": "question", "question_routed_to_npc": true, "turn_consumed": false })))
         } else {
             Ok(answer)
         }
@@ -5640,10 +5678,24 @@ impl GameOrchestrator {
                 // Модель может предложить последствия даже без броска.
                 // В режиме вопроса герой лишь беседует с собеседником.
                 if question_to_npc {
+                    let fallback = is_str(social_turn.get("provider"), "deterministic-social-fallback");
                     if let Some(conversation) = social_turn.get_mut("conversation") {
                         unset(conversation, "promise");
                         unset(conversation, "deed");
                         set(conversation, "relationship_delta", json!(0));
+                        if request_reading::follow_up_question(&message) {
+                            set(conversation, "visibility", str_value("specific_player"));
+                            // Без модели повторяем только предложение по теме
+                            // из проверенной реплики. Новых знаний оно не даёт.
+                            if fallback {
+                                let last = list(visible_state.pointer("/social/conversations")).last();
+                                if let Some(line) = last.and_then(|talk| request_reading::follow_up_quote(&message, talk["npc_reply"].as_str()?)) {
+                                    set(conversation, "npc_reply", str_value(line));
+                                    set(conversation, "disclosed_fact_ids", json!([]));
+                                    set(conversation, "disclosed_claim_ids", json!([]));
+                                }
+                            }
+                        }
                     }
                 }
                 // План Асстохана, 3.4: исход проверки решает сервер — хранитель
@@ -6303,6 +6355,14 @@ struct RequestHead {
 }
 
 impl RequestHead {
+    fn is_follow_up(&self, input: &HandleInput) -> bool {
+        matches!(self.request_kind.as_str(), "question" | "action") && !input.has_commands() && self.npc_id.is_empty()
+            && self.clarification_id.is_empty() && self.question_check_id.is_empty() && self.question_proposal_id.is_empty()
+            && self.supersedes_check_id.is_empty() && self.supersedes_proposal_id.is_empty()
+            && !["routeRedirect", "verifiedRoll", "confirmedProposalId", "authoredDialogueReplay"].iter().any(|key| js::truthy(input.field(key)))
+            && request_reading::follow_up_question(&self.message)
+    }
+
     fn read(input: &HandleInput, original_state: &Value) -> Self {
         let trimmed = |a: &str, b: &str, maximum: usize| text::head(text::trim(&js::s(input.either(a, b))), maximum);
         let message = text::head(text::trim(&js::s(input.either("message", "action"))), 2_000);

@@ -14,6 +14,37 @@ const build = await compileClientModules(['src/board3d-scene.ts', 'src/tactical-
 const [scene3d, mapClient, render] = build.modules
 const THREE = await import('three')
 
+test('при раскрытии карты пол получает прежнее изображение и независимые настройки текстуры', async () => {
+  const sources = new Map()
+  let requests = 0
+  const loader = { load(url, done) {
+    requests++
+    const texture = new THREE.Texture({ url })
+    texture.needsUpdate = true
+    queueMicrotask(() => done(texture))
+    return texture
+  } }
+  const ready = []
+  const load = url => scene3d.loadFloorSource(loader, sources, url, texture => ready.push(texture))
+  const first = load('stone')
+  await Promise.resolve()
+  const version = first.source.version
+  first.dispose()
+  const second = load('stone')
+  const other = load('sand')
+  assert.deepEqual(ready, [first])
+  await Promise.resolve()
+  assert.deepEqual(ready, [first, second, other])
+  assert.equal(requests, 2)
+  assert.equal(first.source, second.source)
+  assert.notEqual(first.source, other.source)
+  assert.equal(first.source.version, version)
+  second.repeat.set(3, 5)
+  assert.equal(first.repeat.x, 1)
+  second.dispose()
+  other.dispose()
+})
+
 function mapOf({ width = 4, height = 3, revealed = [], elevationAt = () => 0 } = {}) {
   const map = createTacticalMap({ width, height, seed: 'board3d-test', theme: 'building' })
   for (let y = 0; y < height; y += 1) {

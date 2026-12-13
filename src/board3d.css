@@ -254,6 +254,11 @@
   z-index: 0;
   cursor: not-allowed;
 }
+.board3d-hotspot > .door-hotspot[data-door-spell] {
+  border-color: #f1ce8e;
+  background: rgba(238, 187, 112, .16);
+  box-shadow: 0 0 8px rgba(238, 187, 112, .6);
+}
 .board3d-hotspot > .door-hotspot:disabled {
   cursor: not-allowed;
   opacity: .45;

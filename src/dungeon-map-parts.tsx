@@ -427,6 +427,7 @@ export function sceneObjectVerbs(prop: TacticalProp): SceneObjectIntent[] {
 }
 
 export function sceneObjectLabel(prop: TacticalProp) {
+  if (prop.id.startsWith('stormberg:') && prop.transition?.label) return prop.transition.label
   return prop.label?.trim() || (prop.interaction?.pointOfInterest ? 'Точка интереса' : 'Объект сцены')
 }
 

@@ -112,3 +112,49 @@ node --test test/blender-figures.test.mjs test/actor-models.test.mjs test/bestia
 автономном бестиарии. Для прямого сравнения в тестах доступен параметр
 `createActorModel(input, { manifest, blender: false })` для процедурных
 фигур. Синхронный `createProceduralActorModel` не начинает загрузку.
+
+## Доспехи и плащ героев
+
+Отдельный архив содержит папку `armor-atelier`. Импортировать его можно
+независимо от остальной библиотеки. Первая команда проверяет SHA-256 по
+[описи проекта](replacements/armor.json), копирует 26 GLB в локальный кэш
+и оставляет прежние файлы на месте.
+
+```powershell
+node tools/blender-figures/armor-library.mjs import D:/Artwork/armor
+node --test test/blender-armor.test.mjs test/equipment-models.test.mjs test/equipment-rig.test.mjs
+pnpm build
+```
+
+Это оригинальные сетки «Сказания» для скелетов Quaternius
+[Heroes](../../public/assets/models/quaternius/heroes-d7ecad9ee5bd5e3f1283/NOTICE.json)
+и [человеческих основ](../../public/assets/models/quaternius/equipment-bases-40520897dfea4af085180fc82b0083baa/NOTICE.json)
+(CC0). Мужская и женская выкройки каждой вещи используют ключи
+`wardrobe:<model_key>-male` и `wardrobe:<model_key>-female`. Каждая деталь
+хранит имя кости в `anchor`. Клиент привязывает её через обратную матрицу
+исходной T-позы. Мягкая подкладка следует за телом. У плаща жёсткое
+крепление к груди, симуляции ткани и столкновений нет. На несовместимой
+основе и при недоступном GLB остаётся прежний способ показа экипировки.
+
+Для нового выпуска создайте пустой каталог командой
+`node tools/blender-figures/armor-library.mjs prepare tmp/armor-next`.
+После `get_scene_info` передайте Blender MCP содержимое [armor.py](armor.py)
+и последней строкой напечатанный командой вызов `build(...)`. Скрипт
+работает во временных сценах, экспортирует их отдельно и возвращает
+исходную сцену. Используйте новый каталог для каждого запуска.
+
+Для сохранения редактируемых копий в отдельном процессе Blender с
+заводскими настройками выполните команды ниже. [Архиватор](archive-armor.py)
+только открывает готовые GLB и сохраняет их как `.blend` рядом с экспортом.
+Так в архив не попадают другие сцены живой сессии MCP.
+
+```powershell
+blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python tools/blender-figures/archive-armor.py -- tmp/armor-next
+node tools/blender-figures/armor-library.mjs review tmp/armor-next
+```
+
+Сверьте файлы и хеши в `tmp/armor-next/review/armor.json`, затем перенесите
+проверенную опись в `replacements/armor.json` и повторите импорт. В игре
+сверьте снятие и надевание во вкладке «Вещи», класс доспеха и смену вида
+на доске. Для каждой выкройки проверьте шаг и поворот корпуса, особенно
+перекрытие панелей у колен, плеч и у пояса.

@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { GuestRecovery } from './GuestRecovery'
+import { TableParty } from './GameTable'
 import { Coins, Crown, HeartCrack, Link2, LockKeyhole, Moon, Target, UserPlus } from 'lucide-react'
 import type { GameState, Player } from './types'
 import type { CommandOutcome } from './useGameSession'
@@ -162,6 +164,7 @@ function HeroCard({ state, player, selected, turn, accessible, owned, status, on
 }
 
 export type PartyPageProps = {
+  account: import('./types').Account
   state: GameState
   players: Player[]
   selectedId: string
@@ -183,7 +186,7 @@ export type PartyPageProps = {
   onStartRest: (kind: 'short' | 'long') => Promise<CommandOutcome>
 }
 
-export function PartyPage({ state, players, selectedId, turnId, combatActive, accessibleHeroIds, ownedHeroIds, statusByHero, canInvite, canAct, onInvite, onSelect, onEdit, onOpenInventory, onOpenJournal, onOpenRoom, onStartRest }: PartyPageProps) {
+export function PartyPage({ account, state, players, selectedId, turnId, combatActive, accessibleHeroIds, ownedHeroIds, statusByHero, canInvite, canAct, onInvite, onSelect, onEdit, onOpenInventory, onOpenJournal, onOpenRoom, onStartRest }: PartyPageProps) {
   const [restError, setRestError] = useState('')
   const [restBusy, setRestBusy] = useState(false)
   const selected = players.find((player) => player.id === selectedId) ?? players[0]
@@ -205,7 +208,7 @@ export function PartyPage({ state, players, selectedId, turnId, combatActive, ac
     }
   }
 
-  return <section className="section-page party-page" aria-labelledby="party-page-title">
+  const party = <section className="section-page party-page" aria-labelledby="party-page-title">
     <header className="party-page-header">
       <div>
         <span className="party-eyebrow">Ваш отряд{state.partyName ? ` · ${state.partyName}` : ''}</span>
@@ -213,6 +216,7 @@ export function PartyPage({ state, players, selectedId, turnId, combatActive, ac
         <p>{players.length} {plural(players.length, 'герой', 'героя', 'героев')} · {online} в сети · сцена «{state.scene.title || state.scene.location}»</p>
       </div>
       {canInvite && <button type="button" className="party-button game-action" onClick={onInvite}><Link2 size={17} />Ссылка-приглашение</button>}
+      {canInvite && players.length > 1 && <GuestRecovery account={account} code={state.sessionCode} heroes={players} appearances={state.actor_appearances} />}
     </header>
 
     <div className="party-grid">
@@ -247,7 +251,7 @@ export function PartyPage({ state, players, selectedId, turnId, combatActive, ac
         <Coins size={24} aria-hidden="true" />
         <div>
           <strong>Кошельки</strong>
-          <ul>{players.map((player) => <li key={player.id}><span>{player.character}</span><b>{purseText(player)}</b></li>)}</ul>
+          <ul>{players.filter(player => !state.partyTable || ownedHeroIds.includes(player.id)).map((player) => <li key={player.id}><span>{player.character}</span><b>{purseText(player)}</b></li>)}</ul>
         </div>
       </section>
       <section className="party-summary-card" aria-label="Отдых">
@@ -277,4 +281,7 @@ export function PartyPage({ state, players, selectedId, turnId, combatActive, ac
       </section>
     </div>
   </section>
+  return state.partyTable?.met
+    ? <TableParty state={state} account={account} onInventory={onOpenInventory}>{party}</TableParty>
+    : party
 }

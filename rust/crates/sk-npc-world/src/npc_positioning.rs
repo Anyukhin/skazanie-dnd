@@ -347,6 +347,9 @@ fn scene_place_name(state: &Value) -> Option<&Value> {
 }
 
 fn npc_location_matches_current_scene(npc: Option<&Value>, state: &Value) -> bool {
+    if sk_social::npc_social::outside_active_level(state, get(npc, "id").and_then(Value::as_str).unwrap_or_default()) {
+        return false;
+    }
     let current_id = jstext::lower(&text_str(&scene_location_id(state), 180));
     let current_name = comparable(scene_place_name(state));
     let location_id = comparable(coalesce(get(npc, "location_id"), get(npc, "locationId")));

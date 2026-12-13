@@ -202,6 +202,7 @@ export type AgentInteraction = {
   questAbandonment?: { schemaVersion: 1; questId: string }
   questAcceptance?: { schemaVersion: 1; questId: string }
   scenarioTreaty?: { schemaVersion: 1; actorId: string }
+  levelTransition?: { schemaVersion: 1; actorId: string; propId: string; locationId: string; fromLevel: number; toLevel: number }
   scenarioHostility?: { schemaVersion: 1; actorId: string; npcId: string }
   /** Решение отряда о шаге на развилке сценария (слом барьера Древа). Исполняет сервер. */
   scenarioLine?: { schemaVersion: 1; actorId: string; lineId: string; choice: string }
@@ -1827,7 +1828,18 @@ export type SceneDialogue = {
   options: SceneDialogueOption[]
 }
 
+export type PartyTable = {
+  me: number | null
+  started: boolean
+  met: boolean
+  capacity: number
+  members: Array<{ name: string; owner: boolean; ready: boolean; arrived: boolean; hero?: string }>
+  messages: Array<{ seat: number; author: string; id: string; text: string }>
+  links: Array<{ viewer: number; holder: number; status: 'pending' | 'granted' | 'denied' | 'revoked' }>
+}
+
 export type GameState = {
+  partyTable?: PartyTable
   sessionCode: string
   campaign: string
   /** Начальный уровень кампании; старые комнаты получают 1. */

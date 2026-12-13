@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Rotate3D } from 'lucide-react'
 import { SpeciesEmblem } from './emblems'
-import type { HeroAppearanceV1 } from '../types'
+import type { ActorAppearance, HeroAppearanceV1 } from '../types'
 import type { previewInput, showHero } from './hero-scene'
 import { AppearanceMiniature } from './AppearanceMiniature'
 
@@ -12,10 +12,11 @@ type HeroPreviewProps = {
   equipmentIds: string[]
   name: string
   customization?: HeroAppearanceV1
+  appearance?: ActorAppearance
   portrait?: boolean
 }
 
-export function HeroPreview({ classId, speciesId, raceId, equipmentIds, name, customization, portrait = false }: HeroPreviewProps) {
+export function HeroPreview({ classId, speciesId, raceId, equipmentIds, name, customization, appearance, portrait = false }: HeroPreviewProps) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const [ready, setReady] = useState(false)
   const [angle, setAngle] = useState(20)
@@ -57,11 +58,13 @@ export function HeroPreview({ classId, speciesId, raceId, equipmentIds, name, cu
   useEffect(() => {
     if (!scene) return
     const request = new AbortController()
-    scene.select(scene.input(classId, species, selection.split(','), customization), request.signal).then(() => {
+    const model = scene.input(classId, species, selection.split(','), customization)
+    if (appearance) model.appearance = appearance
+    scene.select(model, request.signal).then(() => {
       if (!request.signal.aborted) setReady(true)
     }).catch(() => { if (!request.signal.aborted) setReady(false) })
     return () => request.abort()
-  }, [classId, species, selection, shape, scene])
+  }, [classId, species, selection, shape, scene, appearance])
 
   return <div className="hero-preview">
     {!ready && <div className="hero-preview-portrait" role="img" aria-label={description}>

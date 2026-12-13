@@ -3,6 +3,7 @@ import {
   Bone,
   type BufferAttribute,
   BufferGeometry,
+  Color,
   Euler,
   Group,
   type InterleavedBufferAttribute,
@@ -62,7 +63,9 @@ export type EquipmentRig = {
   refresh: () => void
   setCoverage: (parts: string[]) => void
   /** Доспех оболочкой по телу фигурки (см. equipment-shell.ts). Возвращает число мешей. */
-  mountShell: (spec: ArmorShellSpec, variant?: string) => number
+  mountShell: (spec: ArmorShellSpec, variant?: string, lining?: string) => number
+  /** Крепит детали выкройки в исходной T-позе, независимо от текущей фазы шага. */
+  mountTailored: (meshes: readonly Mesh[], skeleton: SkinnedMesh['skeleton']) => void
   /** Кадр части тела в позе калибровки: центр, ориентация, размер. */
   getFrame: (partKey: string) => Readonly<{ center: Vector3; quaternion: Quaternion; size: Vector3 }> | null
   /** Крепит объект, построенный в мировых координатах позы калибровки, к кости части. */
@@ -652,6 +655,7 @@ export function createEquipmentRig(root: Group, options: { height: number; profi
   const heldBase = new Map<EquipmentSide, { quaternion: Quaternion; position: Vector3 }>()
   const masked: MaskedMesh[] = []
   const owned: Object3D[] = []
+  const borrowed: Mesh[] = []
   let disposed = false
   let maskStats = { meshes: 0, masked: 0, skipped: 0 }
 
@@ -806,12 +810,26 @@ export function createEquipmentRig(root: Group, options: { height: number; profi
     }
   }
 
-  const mountShell = (spec: ArmorShellSpec, variant?: string): number => {
+  const mountTailored = (meshes: readonly Mesh[], skeleton: SkinnedMesh['skeleton']) => {
+    for (const mesh of meshes) {
+      const index = skeleton.bones.findIndex(bone => bone.name === mesh.userData.anchor)
+      // Исходный GLB владеет ресурсами и переживает повторный монтаж при ошибке соседнего слота.
+      const detail = mesh.clone(false)
+      detail.matrixAutoUpdate = false
+      detail.matrix.copy(skeleton.boneInverses[index]).multiply(mesh.matrixWorld)
+      skeleton.bones[index].add(detail)
+      borrowed.push(detail)
+    }
+  }
+
+  const mountShell = (spec: ArmorShellSpec, variant?: string, lining?: string): number => {
     if (disposed || !spec?.layers?.length) return 0
     root.updateMatrixWorld(true)
     let count = 0
     for (const layer of spec.layers) {
+      if (lining && layer.regions.includes('shoulders')) continue
       const material = armorShellMaterial(layer.kind, variant)
+      if (lining) material.color.multiply(new Color(lining))
       const shells = buildArmorShellLayer(root, layer, height, material)
       if (!shells.length) { material.dispose(); continue }
       for (const shell of shells) {
@@ -823,7 +841,7 @@ export function createEquipmentRig(root: Group, options: { height: number; profi
       }
     }
     const kind = spec.layers.find(layer => layer.regions.includes('chest'))?.kind
-    if (count && family === 'quaternius' && kind) {
+    if (!lining && count && family === 'quaternius' && kind) {
       // Применяем обратную матрицу стойки, даже если на момент загрузки
       // доспеха герой уже поднял руку или повернулся вместе с доской.
       const trim = (role: EquipmentPartKey, side: number) => {
@@ -922,6 +940,7 @@ export function createEquipmentRig(root: Group, options: { height: number; profi
 
   const clear = () => {
     if (disposed) return
+    for (const mesh of borrowed.splice(0)) mesh.removeFromParent()
     clearOwned()
     for (const item of mountedHeld.values()) detach(item)
     mountedHeld.clear()
@@ -949,6 +968,7 @@ export function createEquipmentRig(root: Group, options: { height: number; profi
     refresh: () => { if (!disposed) root.updateMatrixWorld(true) },
     setCoverage,
     mountShell,
+    mountTailored,
     getFrame,
     attachRigid,
     mountRingOnFinger,

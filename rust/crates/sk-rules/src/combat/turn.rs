@@ -288,7 +288,7 @@ pub fn command_requires_normal_action_frame(command: &Value, economy: Option<&Va
     match js::s(command.get("command_type")).as_str() {
         "LootContainer" => command.get("loot_combat_action").and_then(Value::as_str) != Some("object_interaction"),
         "IdentifyEnemy" | "ProposeParley" | "NegotiateScenarioTreaty" | "CalmBeast" | "FeedBeast" | "UseMonsterAction" | "ChangeWeapon" | "MakeAreaAttack" | "OperateSceneObject" | "BarricadeDoor" | "ClearDoorBarricade" => true,
-        "OperateDoor" => matches!(js::s(command.get("intent")).as_str(), "force" | "lockpick"),
+        "OperateDoor" => command["approach"] == "mage-hand" || matches!(js::s(command.get("intent")).as_str(), "force" | "lockpick"),
         // Первое взаимодействие с предметом бесплатно; после его расхода
         // валидатор жизненного цикла поднимает команду до обычного действия.
         "EquipItem" => js::is_false(economy.and_then(|economy| economy.get("object_interaction"))),

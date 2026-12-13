@@ -240,11 +240,11 @@ pub fn truce_broken_event(state: &Value, command: &Value, target_id: &Value, tru
 /// `resolveCommandInternal(input, rawState, { diceService, context })`.
 pub fn resolve_command_internal(input: &Value, raw_state: &Value, dice: &mut dyn RulesDice, context: &Context, uuid: Uuid<'_>) -> Result<Resolved, Interrupt> {
     let normalized = NormalizedState::normalize(raw_state)?;
-    resolve_command_internal_state(input, &normalized, dice, context, uuid)
+    resolve_command_internal_state(input, &normalized, dice, context, uuid, None)
 }
 
 /// [`resolve_command_internal`] над нормализованным состоянием.
-pub(crate) fn resolve_command_internal_state(input: &Value, normalized: &NormalizedState, dice: &mut dyn RulesDice, context: &Context, uuid: Uuid<'_>) -> Result<Resolved, Interrupt> {
+fn resolve_command_internal_state(input: &Value, normalized: &NormalizedState, dice: &mut dyn RulesDice, context: &Context, uuid: Uuid<'_>, projection: Option<&mut api::MoveProjection<'_>>) -> Result<Resolved, Interrupt> {
     let depth = context.resolve_depth().max(0);
     let context = context.with("__resolve_depth", Value::from(depth + 1));
     let recording = Recording::new(dice);
@@ -281,7 +281,7 @@ pub(crate) fn resolve_command_internal_state(input: &Value, normalized: &Normali
     };
     r.append_truce_broken();
     dispatch::dispatch(&mut r)?;
-    post::finish(r)
+    post::finish_step(r, projection)
 }
 
 impl Resolve<'_> {

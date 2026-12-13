@@ -1002,10 +1002,20 @@ pub fn npc_profile_at_world_time(profile: &Value, state_or_elapsed_minutes: &Val
         }
     }
     if js::is_false(get(vital, "alive")) || js::number(get(vital, "hp")) <= 0.0 || combat_npc_ids.contains(id)
+        || outside_active_level(state_or_elapsed_minutes, id)
         || sk_scenario::campaign_scenario::sargat_dialogue_closed(state_or_elapsed_minutes, id) {
         current.insert("available".into(), Value::Bool(false));
     }
     Value::Object(current)
+}
+
+/// У площадок Асстохана общий адрес на карте мира. Персонажи другого
+/// этажа не участвуют ни в разговоре, ни в бою, ни в расстановке постов.
+pub fn outside_active_level(state: &Value, id: &str) -> bool {
+    state["scene"]["map"]["generator"]["id"] == "astohan-landing"
+        && !array(state["npc_world"].get("placements")).iter().any(|post| {
+            post["npc_id"] == id && post["location_id"] == state["scene"]["location_id"]
+        })
 }
 
 /// У местных жителей нет сюжетной роли даже при случайном совпадении имён.
