@@ -4,6 +4,8 @@ import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { buildCast } from './build-cast.mjs'
 import { buildCatalog } from './build-catalog.mjs'
+import { blenderFigures } from '../../vite.figures.mjs'
+import { blenderReplacements } from '../../vite.replacements.mjs'
 
 const root = import.meta.dirname
 const output = resolve(process.argv[2] ?? 'tmp/bestiary')
@@ -49,6 +51,7 @@ for (const url of files) {
   await copyFile(fromPublic(url), target)
 }
 await build({
+  plugins: [blenderFigures('display'), blenderReplacements('bestiary')],
   configFile: false, envDir: false, root, publicDir: join(root, '../../public'),
   build: { outDir: site, assetsDir: 'app', copyPublicDir: false, emptyOutDir: false, chunkSizeWarningLimit: 2000 },
 })

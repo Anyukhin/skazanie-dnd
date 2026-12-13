@@ -144,11 +144,11 @@ export async function show(card: Card) {
     elevation = angled ? .23 : .12
     reset()
     canvas.dataset.key = actor.modelKey
-    canvas.dataset.source = actor.source
+    canvas.dataset.source = actor.blenderFigure ? 'glb' : actor.source
     canvas.dataset.ready = 'true'
     canvas.style.visibility = shadow.style.visibility = ''
     message.textContent = ''
-    get('model-info').textContent = (actor.source === 'glb' ? 'Сетка GLB' : 'Процедурная фигура') + ' · ' + actor.modelKey
+    get('model-info').textContent = (canvas.dataset.source === 'glb' ? 'Сетка GLB' : 'Процедурная фигура') + ' · ' + actor.modelKey
   } catch (error) {
     if (signal.aborted) return
     release()

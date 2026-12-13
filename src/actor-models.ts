@@ -31,12 +31,15 @@ import { normalizePublicLoadout } from '../server/equipment-visuals.mjs'
 import { buildAncientOak } from './astohan-ancient-oaks'
 import { addGhostMaidGlbOverlays, buildGhostMaidModel, ghostMaidIdle } from './ghost-maid-model'
 import { applyAstohanNpcFigure, astohanNpcModelKey, astohanNpcStyle } from './astohan-npc-figures'
+import { dressResident, residentModelKey } from './resident-wardrobe'
+import { dressBlenderCharacter } from './character-wardrobe'
 import { dressTradeNpc } from './astohan-story-figures'
 import { astohanHeroFigureEntry, decorateAstohanHeroFigure, publicFigureStature } from './astohan-hero-figures'
 import { authoredEnemyEntry, buildCampaignEnemy, campaignEnemySlug, dressCampaignEnemy } from './astohan-enemy-figures'
 import { sculptRedDragon, shapeFallbackDragon } from './astohan-red-dragons'
 import { combatConditionLean, isCombatConditionPose, preparePoseGrounding, type CombatConditionPose, type PoseGrounding } from './astohan-combat-poses'
 import { prepareAstohanFigureRig } from './astohan-figure-rig'
+import { prepareBlenderFigure } from './blender-figures'
 import { prepareAstohanGlb } from './astohan-glb-figures'
 import { validAppearance } from './character-creation/appearance'
 import { customizeHero } from './hero-appearance'
@@ -162,6 +165,9 @@ export type ActorModel = Group & {
   modelKey: string
   profile: ActorModelProfile
   source: 'glb' | 'procedural'
+  /** Уточнённая сетка на прежнем процедурном скелете. */
+  blenderFigure?: string
+  loadBlenderFigure?: (options: ActorModelOptions) => Promise<void>
   /** Высота после нормализации. Нижняя точка модели находится на y = 0. */
   modelHeight: number
   /** Суставы процедурной фигуры обновляются в свободной стойке. */
@@ -199,6 +205,8 @@ export type ActorModel = Group & {
 }
 
 export type ActorModelOptions = {
+  /** Отключает подмену сетки на процедурном скелете для сравнения с исходником. */
+  blender?: boolean
   manifest?: ActorModelManifest
   /** Алиас `manifest` для компонентов, где каталог уже называется catalog. */
   catalog?: ActorModelManifest
@@ -515,7 +523,7 @@ export function resolveModelProfile(input: ActorModelInput, manifest: ActorModel
   }
   const species = authoredEnemyEntry(actor, catalog.models)
   if (species) return species
-  const astohanNpcKey = astohanNpcModelKey(actor)
+  const astohanNpcKey = astohanNpcModelKey(actor) ?? residentModelKey(actor)
   if (astohanNpcKey) {
     const astohanNpc = catalog.models.find((entry) => entry.key === astohanNpcKey)
     if (astohanNpc) return astohanNpc
@@ -2147,6 +2155,7 @@ function decorateModel(root: Group, input: NormalizedActorModelInput, entry: Act
   model.dispose = () => {
     if (disposed) return
     disposed = true
+    model.loadBlenderFigure = undefined
     conditionOverlay?.reset()
     mixer?.stopAllAction()
     mixer?.uncacheRoot(root)
@@ -2172,6 +2181,7 @@ function dressNpc(root: Group, input: NormalizedActorModelInput, entry: ActorMod
   // авторский силуэт и прочие серверные профили остаются как есть.
   if (input.kind !== 'neutral' || entry.profile !== 'warrior') return
   if (entry.key !== 'hero-male' && entry.key !== 'hero-female' && !(source === 'procedural' && entry.key === 'warrior')) return
+  if (dressResident(root, input, source === 'procedural')) return
   dressTradeNpc(root, input.archetype ?? '', source)
 }
 
@@ -2207,6 +2217,7 @@ async function createGlbModel(input: NormalizedActorModelInput, entry: ActorMode
     if (look) customizeHero(root, input.species ?? '', look)
     dressCampaignEnemy(root, input)
     dressNpc(root, input, entry, 'glb')
+    await dressBlenderCharacter(root, input, entry, options, disposeObject)
     // Запрос может быть отменён уже после parse callback. Не отдаём компоненту
     // частично готовую сцену и сразу освобождаем поздно пришедший результат.
     if (options.signal?.aborted) {
@@ -2307,6 +2318,11 @@ export function createProceduralActorModel(input: ActorModelInput, manifest: Act
     const authoredPose = authored ? prepareAstohanFigureRig(rig.motion, creature) : undefined
     enableActorShadows(root)
     const model = decorateModel(root, normalized, entry, 'procedural', targetHeight)
+    if (authoredPose && !entry.url) {
+      const id = entry.profile === 'elder-tree' ? (astohanNpcStyle(normalized) === 'trent' ? 'trent' : 'eldrin')
+        : entry.key.replace(/^astohan-(?:figure-)?/u, '')
+      prepareBlenderFigure(model, creature, id, disposeObject)
+    }
     addProceduralMethods(model, rig, authoredPose)
     return model
   }
@@ -2358,5 +2374,12 @@ export async function createActorModel(input: ActorModelInput, options: ActorMod
       if (options.signal?.aborted) throw error
     }
   }
-  return createProceduralActorModel(normalized, manifest, targetHeight)
+  const model = createProceduralActorModel(normalized, manifest, targetHeight)
+  try {
+    if (options.blender !== false && model.loadBlenderFigure) await model.loadBlenderFigure(options)
+    return model
+  } catch (error) {
+    model.dispose()
+    throw error
+  }
 }

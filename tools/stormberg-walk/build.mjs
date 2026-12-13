@@ -1,4 +1,5 @@
 import { build } from 'vite'
+import { blenderReplacements } from '../../vite.replacements.mjs'
 import { copyFile, mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { join, dirname, resolve, sep } from 'node:path'
 
@@ -20,6 +21,7 @@ const entries = scenario.locations.map(({ location_id: id }) => {
 if (entries.length !== 14 || entries[0].id !== 'astohan-stormberg') throw Error('Проверьте набор карт Асстохана')
 await mkdir(site, { recursive: true })
 await build({
+  plugins: [blenderReplacements('walk')],
   configFile: false, envDir: false, root, publicDir: false,
   build: { outDir: site, assetsDir: 'app', emptyOutDir: false, chunkSizeWarningLimit: 2400 },
 })

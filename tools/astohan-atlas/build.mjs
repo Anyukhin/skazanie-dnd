@@ -1,5 +1,6 @@
 // node tools/astohan-atlas/build.mjs [папка результата]
 import { build } from 'vite'
+import { blenderReplacements } from '../../vite.replacements.mjs'
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 
@@ -29,6 +30,7 @@ for (const id of [...locations.map(entry => entry.id), ...maps.map(map => map.lo
 }
 await mkdir(site, { recursive: true })
 await build({
+  plugins: [blenderReplacements('atlas')],
   configFile: false, envDir: false, root, publicDir: join(root, '../../public'),
   build: { outDir: site, assetsDir: 'app', copyPublicDir: false, emptyOutDir: false, chunkSizeWarningLimit: 2000 },
 })
