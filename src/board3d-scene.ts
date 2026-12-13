@@ -45,6 +45,7 @@ import { loadGraphicsStylePack, peekGraphicsStylePack, type GraphicsStylePack } 
 import { buildStyledEdges, createPortalWedgeGeometry, doorState, edgeCenter, edgeFloorHeight, edgeSideCell, edgeVisible, libraryPortalBlocks, libraryPortalContext, libraryPortalMetrics, packHasWallLooks, structuralEdgeRolesForMap, wallEdgeEndpoints, wallEndpointKey, type StyledEdges } from './board3d-walls'
 import { buildStyledFloors, buildStyledTerrainSides, floorKeyForCell, NATURAL_FLOORS } from './board3d-floor-tiles'
 import { createGroundBlend } from './board3d-ground-blend'
+import { paintedGround, placeRoadsidePlant } from './board3d-roads'
 import type { FloorReliefLevel } from './board3d-floor-relief'
 import { structuralLoadProps, structuralTemplate, type StructuralRole } from './board3d-structural'
 
@@ -895,12 +896,14 @@ function addProps(map: TacticalMap, parent: THREE.Group, lighting: boolean, poin
   const firePoints: FirePoint[] = []
   const visibleProps = visiblePropsOnBoard(map)
   const models = new Map(visibleProps.map((prop) => [prop.id, library.create(prop)]))
+  library.furnish(map, visibleProps, models)
   const propsById = new Map(visibleProps.map((prop) => [prop.id, prop]))
   for (const prop of visibleProps) {
     const model = models.get(prop.id)!
     // Высота предмета следует за раскрытым футпринтом; батчер ниже увидит уже
     // установленную мировую матрицу, поэтому возвышенные предметы не упадут на Y=0.
     model.position.y = propTerrainHeight(map, prop)
+    placeRoadsidePlant(map, prop, model.position)
     if (prop.mount?.kind === 'surface') {
       const support = models.get(prop.mount.propId), supportProp = propsById.get(prop.mount.propId)
       if (support && supportProp && !['toppled', 'burned', 'broken'].includes(supportProp.state)) {
@@ -970,6 +973,12 @@ function addProps(map: TacticalMap, parent: THREE.Group, lighting: boolean, poin
     object.userData.propId = prop.id
     object.updateMatrixWorld(true)
     const bounds = new THREE.Box3().setFromObject(object)
+    // Узор можно растянуть по комнате, а осмотр остаётся на исходном месте.
+    const rug = object.userData.rugPickBounds
+    if (rug) bounds.intersect(new THREE.Box3(
+      new THREE.Vector3(rug.min.x, bounds.min.y, rug.min.z),
+      new THREE.Vector3(rug.max.x, bounds.max.y, rug.max.z),
+    ))
     return bounds.isEmpty() ? [] : [{ propId: prop.id, zOrder: prop.zOrder, object, bounds }]
   })
   // Декор галереи не входит в объёмы выбора и не перехватывает щелчки.
@@ -1253,8 +1262,9 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
   if (rocks.group.children.length) group.add(rocks.group)
   // Граница травы — поле, общее для пола стиля и травинок; без пакета стиля
   // пол остаётся по клеткам, и травинки тоже.
-  const groundBlend = options.graphicsStyle !== false && landscapeDetail !== 'minimal' ? createGroundBlend(map, (cell) => floorKeyForCell(map, cell), (key) => NATURAL_FLOORS.has(key)) : null
-  const grass = createGrassTufts(map, visiblePropsOnBoard(map), landscapeDetail, options.grassStyle ?? 'tufts', groundBlend)
+  const floorMap = options.graphicsStyle !== false && landscapeDetail !== 'minimal' ? paintedGround(map) : map
+  const groundBlend = options.graphicsStyle !== false && landscapeDetail !== 'minimal' ? createGroundBlend(floorMap, (cell) => floorKeyForCell(floorMap, cell), (key) => NATURAL_FLOORS.has(key)) : null
+  const grass = createGrassTufts(floorMap, visiblePropsOnBoard(map), landscapeDetail, options.grassStyle ?? 'tufts', groundBlend)
   if (grass) group.add(grass.group)
   let bridges = createBridgeRails(map, null, structuralAssets)
   if (bridges) group.add(bridges.group)
@@ -1320,7 +1330,7 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
   let storyFrescoTexture: THREE.Texture | null = null
   const storyFrescoAbort = new AbortController()
   const buildProps = (assets: PropModelAssets | null) => addProps(
-    map, group, options.lighting !== false, options.pointLightShadows !== false, palette,
+    floorMap, group, options.lighting !== false, options.pointLightShadows !== false, palette,
     assets, darkness, seeThrough, landscapeDetail, storyFrescoTexture, options.collectWalkBounds,
   )
   let props = buildProps(null)
@@ -1481,7 +1491,7 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
     if (!cut.length || !layers.length) return
     if (!overlayFlat || overlayFlat.userData.keys !== cut.join(',')) {
       overlayFlat?.dispose()
-      overlayFlat = createTileGroundGeometry(map, { include: (_x, _y, cell) => !cut.includes(floorKeyForCell(map, cell) ?? '') })
+      overlayFlat = createTileGroundGeometry(floorMap, { include: (_x, _y, cell) => !cut.includes(floorKeyForCell(floorMap, cell) ?? '') })
       overlayFlat.userData.keys = cut.join(',')
     }
     for (const layer of layers) {
@@ -1534,6 +1544,10 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
     overlayMaterial.needsUpdate = true
   }
   function removeStyledFloors() {
+    if (surroundingsModels.groundDetail?.road) {
+      delete surroundingsModels.groundDetail.road
+      rebuildSurroundings()
+    }
     styledFloors?.group.removeFromParent()
     styledFloors?.dispose()
     styledFloors = null
@@ -1588,7 +1602,7 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
     if (groundSpec) {
       const groundDetail = ownTexture(resources, loader.load(groundSpec.color, (texture) => {
         if (disposed) return
-        surroundingsModels = { ...surroundingsModels, groundDetail: { texture, cells: groundSpec.cells } }
+        surroundingsModels = { ...surroundingsModels, groundDetail: { texture, cells: groundSpec.cells, road: styledFloors?.road } }
         rebuildSurroundings()
         options.onReady?.()
       }))
@@ -1597,7 +1611,7 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
       groundDetail.anisotropy = 8
     }
     if (authoritativeArtLoaded) return
-    const built = buildStyledFloors(map, pack, {
+    const built = buildStyledFloors(floorMap, pack, {
       parallax: options.floorParallax !== false,
       loadTexture: (url, onLoad) => loader.load(url, (texture) => { onLoad?.(texture); if (!disposed) options.onReady?.() }),
       relief: landscapeDetail === 'minimal' ? null : options.floorRelief ?? null,
@@ -1611,7 +1625,7 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
         // тумана остаётся на всей карте.
         reliefKeys.add(key)
         const previous = ground.geometry
-        ground.geometry = createGroundGeometry(resources, map, palette, !groundTexture, (_x, _y, cell) => !reliefKeys.has(floorKeyForCell(map, cell) ?? ''))
+        ground.geometry = createGroundGeometry(resources, floorMap, palette, !groundTexture, (_x, _y, cell) => !reliefKeys.has(floorKeyForCell(floorMap, cell) ?? ''))
         // Общая сетка слоя сетки и тумана остаётся; прежний вырез — освобождается.
         if (previous !== groundGeometry) { resources.geometries.delete(previous); previous.dispose() }
         syncReliefOverlays()

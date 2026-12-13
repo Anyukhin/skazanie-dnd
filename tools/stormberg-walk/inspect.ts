@@ -79,7 +79,7 @@ export function inspection(board: Board, palace = true) {
     const { x, z } = bounds.getCenter(new THREE.Vector3())
     return [{ x, z, label, text, prompt, dismiss, bounds, propId }]
   })
-  if (palace) for (const [x, z, dusk] of [[7.2, 6, 0], [16.8, 6, 1], [7.2, 11.5, 1], [16.8, 11.5, 0]]) {
+  if (palace) for (const [x, z, dusk] of [[7.2, 6, 1], [16.8, 6, 0], [7.2, 11.5, 0], [16.8, 11.5, 1]]) {
     entries.push({
       x, z, bounds: new THREE.Box3(new THREE.Vector3(x, 0, z - .9), new THREE.Vector3(x, 2, z + .9)),
       label: dusk ? 'Порт на закате' : 'Ночная гавань', prompt: 'Рассмотреть картину', dismiss: 'Закончить осмотр',

@@ -5,6 +5,8 @@ import { buildGedrikTable } from './board3d-gedrik-table'
 import { addCouncilPapers } from './board3d-ares-table'
 import { dressGallery } from './board3d-gallery'
 import { buildLomarBench } from './board3d-lomar-bench'
+import { furnishInteriors } from './astohan-scenery/interiors'
+import { woodlandVariation } from './astohan-scenery/woodland'
 import { buildOathCircle } from './board3d-oath-circle'
 
 import { propDrawingFor, propVisualLayout, resolvePropAssetId, stampFit, PROP_DECAL_ALPHA, PROP_FOOTPRINT_FILL, type BoardPalette } from './board-render'
@@ -524,6 +526,38 @@ function buildFire(resources: Resources, parent: THREE.Group, t: Tones, kind: 'f
     else for (const x of [-0.2, 0.2]) cube(resources, parent, `${kind}-log`, material(resources, 'wood-dark', t.woodDark), [0.46, 0.1, 0.1], [x, 0.13, 0], [0, x > 0 ? 0.28 : -0.28, 0])
     rock(resources, parent, `${kind}-embers`, ember, [0.3, 0.18, 0.3], [0, 0.17, 0]); cone(resources, parent, `${kind}-flame`, flame, 0.23, 0.46, [0, 0.43, 0], false)
   }
+}
+
+/** В штольнях Асстохана часть светильников размечена в проходе, без стены.
+ * У них своя стойка. Центр света остаётся в исходной клетке. */
+function buildMineLight(owned: Resources, parent: THREE.Group, lantern: boolean) {
+  const iron = material(owned, 'mine-iron', '#393334', { metalness: .48, roughness: .53 })
+  const brass = material(owned, 'mine-brass', '#ab7740', { metalness: .56, roughness: .49 })
+  const wood = material(owned, 'mine-oak', '#694431')
+  const glass = material(owned, 'mine-glass', '#ffe4ad', { emissive: '#ffac44', emissiveIntensity: 2 })
+  round(owned, parent, 'lamp-foot', iron, .33, .07, [0, .035, 0])
+  round(owned, parent, 'lamp-plinth', brass, .23, .065, [0, .099, 0])
+  round(owned, parent, 'lamp-post', wood, .095, .79, [0, .495, 0])
+  for (const y of [.15, .76, .84]) round(owned, parent, 'lamp-band', iron, .125, .049, [0, y, 0])
+  const wick = new THREE.Object3D()
+  wick.name = 'flame-socket'
+  parent.add(wick)
+  if (lantern) {
+    for (const y of [.9, 1.17]) round(owned, parent, 'lamp-ring', brass, .29, .041, [0, y, 0])
+    round(owned, parent, 'lamp-glass', glass, .191, .24, [0, 1.035, 0])
+    for (let i = 0; i < 6; i++) {
+      const a = i * Math.PI / 3
+      round(owned, parent, 'lamp-rib', iron, .023, .26, [.117 * Math.sin(a), 1.035, .117 * Math.cos(a)])
+    }
+    cone(owned, parent, 'lamp-cap', iron, .34, .135, [0, 1.25, 0])
+    sphere(owned, parent, 'lamp-knob', brass, [.06, .08, .06], [0, 1.315, 0])
+    wick.position.y = 1.035
+  } else {
+    for (let i = 0; i < 4; i++) round(owned, parent, 'torch-basket', iron, .143 + .037 * i, .044, [0, .89 + .042 * i, 0])
+    round(owned, parent, 'torch-coals', glass, .192, .02, [0, 1.04, 0])
+    wick.position.y = 1.055
+  }
+  parent.userData.lightHeight = wick.position.y
 }
 
 function buildLight(resources: Resources, parent: THREE.Group, t: Tones, kind: 'wall-torch' | 'wall-lantern' | 'stand-light' | 'chandelier' | 'candle') {
@@ -1076,14 +1110,39 @@ function buildTempleCrypt(resources: Resources, parent: THREE.Group, layout: Lay
   else if (kind === 'crypt-niche') { for (const x of [-0.36, 0.36]) cube(resources, parent, 'niche-pillar', stone, [0.16, 0.8, 0.18], [x, 0.4, 0]); cube(resources, parent, 'niche-lintel', lightStone, [0.88, 0.16, 0.2], [0, 0.82, 0]) }
   else if (kind === 'mushroom-cluster') { for (const [x, z, s] of [[-0.18, 0, 0.7], [0.12, 0.04, 0.9], [0, -0.12, 0.58]] as Array<[number, number, number]>) { round(resources, parent, 'mushroom-stem', lightStone, 0.08 * s, 0.3 * s, [x, 0.15 * s, z]); sphere(resources, parent, 'mushroom-cap', cloth, [0.3 * s, 0.12 * s, 0.3 * s], [x, 0.34 * s, z], false) } }
   else if (kind === 'cave-pool') { flat(resources, parent, 'pool-edge', material(resources, 'earth', t.earth), width * 0.9, depth * 0.9); flat(resources, parent, 'pool-water', material(resources, 'water', t.water, { transparent: true, opacity: 0.76 }), width * 0.74, depth * 0.74, 0.04) }
-  else if (kind === 'ore-vein') for (const [x, y, z] of [[-0.16, 0.28, 0], [0, 0.43, 0], [0.15, 0.3, 0]] as Array<[number, number, number]>) rock(resources, parent, 'ore-chunk', material(resources, 'ore', t.woodLight, { metalness: 0.3 }), [0.14, 0.22, 0.08], [x, y, z])
+  else if (kind === 'ore-vein') {
+    // Металл выходит из породы. В основании жила связана с камнем даже
+    // посреди открытого пола, где нет вертикальной скалы.
+    const ore = material(resources, 'ore', '#be8247', { metalness: .55, roughness: .46 })
+    rock(resources, parent, 'ore-bed', stone, [.58, .26, .43], [0, .089, 0])
+    for (const [x, y, z, angle] of [[-.16, .15, .024, .67], [.012, .193, -.044, -.32], [.134, .127, .099, -.73]]) {
+      rock(resources, parent, 'ore-chunk', ore, [.122, .237, .12], [x, y, z]).rotation.z = angle
+    }
+  }
   else if (kind === 'roadside-shrine') { cube(resources, parent, 'shrine-base', stone, [0.65, 0.15, 0.38], [0, 0.08, 0]); for (const x of [-0.25, 0.25]) round(resources, parent, 'shrine-post', woodMaterial(t, resources), 0.08, 0.7, [x, 0.43, 0]); cone(resources, parent, 'shrine-roof', cloth, 0.8, 0.22, [0, 0.88, 0]) }
   else if (kind === 'temple-banner') {
     const height = 1.56 / layout.scale
     cube(resources, parent, 'temple-banner-cloth', cloth, [Math.max(.28, width), height * .69, .025], [0, height * .59, 0], undefined, false)
     round(resources, parent, 'temple-banner-pole', metal, .04, height, [-width * .48, height / 2, 0], false)
   }
-  else if (kind === 'cobweb') { for (const angle of [0, Math.PI / 4, Math.PI / 2, Math.PI * 3 / 4]) cube(resources, parent, 'cobweb-thread', material(resources, 'cobweb', t.stoneLight, { transparent: true, opacity: 0.55 }), [0.018, 0.018, 0.52], [0, 0.45, 0], [0, angle, 0], false) }
+  else if (kind === 'cobweb') {
+    // У отдельной паутинки нет стены-носителя. Нити закреплены на камнях
+    // осыпи и сходятся к провисшей середине.
+    const silk = material(resources, 'cobweb', '#ccc5b4', { transparent: true, opacity: .63 })
+    const hub = new THREE.Vector3(0, .119, 0)
+    const points = [[-.23, .21, -.061], [-.03, .015, -.16], [.23, .127, -.1], [.12, .031, .18], [-.08, .041, .21]]
+      .map(([x, y, z]) => new THREE.Vector3(x, y, z))
+    function strand(a: THREE.Vector3, b: THREE.Vector3) {
+      const mid = a.clone().lerp(b, .5)
+      const mesh = cube(resources, parent, 'cobweb-thread', silk, [.004, .004, a.distanceTo(b)], mid.toArray(), undefined, false)
+      mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), b.clone().sub(a).normalize())
+    }
+    points.forEach((point, i) => {
+      rock(resources, parent, 'web-anchor', stone, [.136, point.y * 1.56, .139], [point.x, point.y * .38, point.z])
+      strand(hub, point)
+      for (const k of [.31, .56, .78]) strand(hub.clone().lerp(point, k), hub.clone().lerp(points[(i + 1) % points.length], k))
+    })
+  }
   else { cube(resources, parent, 'banner-cloth', cloth, [Math.max(0.28, width), 0.7, 0.025], [0, 0.55, 0], undefined, false); round(resources, parent, 'banner-pole', metal, 0.04, 1.05, [-width * 0.48, 0.52, 0], false) }
 }
 
@@ -1281,10 +1340,12 @@ function hideSpentFlame(parent: THREE.Object3D) {
 /** Общий процедурный каталог окружения. Видимость и свет принадлежат вызывающему коду. */
 export function createEnvironmentModels(palette: BoardPalette, assets?: PropModelAssets | null, options: { seeThrough?: SeeThrough | null; storyFrescoAtlas?: THREE.Texture | null } = {}) {
   const owned = resources()
+  const varyPlant = woodlandVariation(owned)
   const t = tones(palette)
   let disposed = false
   return {
     dressGallery: (parent: THREE.Group, map: TacticalMap, darkness?: number) => dressGallery(owned, parent, map, darkness),
+    furnish: (map: TacticalMap, props: TacticalProp[], models: Map<string, THREE.Group>) => furnishInteriors(owned, map, props, models),
     create(prop: TacticalProp) {
       if (disposed) throw new Error('Каталог моделей окружения уже освобождён')
       const layout = propVisualLayout(prop)
@@ -1327,7 +1388,12 @@ export function createEnvironmentModels(palette: BoardPalette, assets?: PropMode
       const useTemplate = !storyKind && Boolean(template) && !qualityOverride && !needsHinges
         && (!openContainerState(prop.state) || Boolean(templateHinge))
       const stamp = !storyKind && !useTemplate && FLOOR_STAMP_KINDS.has(kind) ? assets?.stamps?.get(canonical) : undefined
-      if (useTemplate && template) {
+      const mineLight = !prop.mount && (kind === 'wall-torch' || kind === 'wall-lantern')
+        && /^(astohan-vulkanis-brazier|astohan-smugglers-cave):/u.test(prop.id)
+      if (mineLight) {
+        buildMineLight(owned, group, kind === 'wall-lantern')
+        group.userData.modelSource = 'procedural-story'
+      } else if (useTemplate && template) {
         const model = template.clone(true)
         model.updateMatrixWorld(true)
         const box = new THREE.Box3().setFromObject(model)
@@ -1412,6 +1478,7 @@ export function createEnvironmentModels(palette: BoardPalette, assets?: PropMode
       }
       applyContainerState(group, kind, prop.state)
       if (prop.state === 'toppled' || prop.state === 'burned' || prop.state === 'broken') applyState(owned, group, layout, t, prop.state)
+      varyPlant(prop, group)
       if (options.seeThrough && CANOPY_ASSETS.has(canonical) && prop.state !== 'toppled') {
         const seeThrough = options.seeThrough
         group.traverse((object) => {

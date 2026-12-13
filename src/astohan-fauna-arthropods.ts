@@ -1,6 +1,7 @@
 import { addAstohanJoint as pivot } from './astohan-figure-rig'
 import { dusk, gold, hand, horn, ivory, sides, type Point } from './astohan-creature-sculpt'
 import { animal, type Animal } from './astohan-fauna-motion'
+import { sculptEye } from './astohan-orbits'
 
 type Palette = [shell: string, mid: string, edge: string]
 const pitch = '#100e20', ruby = '#c32736', amber = '#ef9d39'
@@ -67,9 +68,8 @@ function spider(slug: string) {
         [s*(.4-j*.015),y+.064,z-.142,.001,.001,edge]],6)
     }
     for(const [x,y,z,r] of [[.088,.103,.313,wolf?.078:.058],[.211,.059,.258,.049],[.17,.189,.218,.046],[.282,.107,.137,.039]]) {
-      oval(head,[s*x,y,z],[r*1.29,r*1.28,r*1.26],pitch)
-      oval(head,[s*(x+.009),y+.004,z+r*.53],[r,r,r],'eye')
-      oval(head,[s*(x+.015),y+r*.4,z+r*1.43],[r*.24,r*.23,r*.14],ivory)
+      oval(head,[s*x,y,z],[r*1.23,r*1.17,r*.96],pitch)
+      sculptEye(head,[s*(x+.009),y+.004,z+r*.75],r*.93,'ocellus',wolf?'#81d6bc':'#dc4844')
     }
     const fang = pivot(head,'fang-'+hand(s),[s*.13,-.054,.28])
     loft(fang,[[0,.049,-.04,.082,.072,pitch],[s*.033,-.018,.068,.106,.088,mid],
@@ -101,7 +101,7 @@ function beetle() {
       oval(body,[s*.278*k,.698-.037*(i-2)**2,-.646+i*.168],[.052,.062,.058],dusk)
     }
     oval(head,[s*.301,.172,.028],[.127,.124,.135],'eye')
-    oval(head,[s*.184,.058,.318],[.064,.051,.056],'eye')
+    sculptEye(head,[s*.187,.067,.333],.054,'ocellus','#ff9e38')
     loft(head,[[0,.358,.562,.046,.037,dusk],[s*.056,.409,.562,.029,.028,horn],[s*.097,.478,.553,.001,.002,ivory]],8)
     loft(head,[[s*.176,-.081,.255,.085,.064,dusk],[s*.222,-.119,.411,.069,.061,'#892721'],
       [s*.174,-.095,.531,.036,.034,amber],[s*.067,-.076,.571,.002,.001,ivory]],10)
@@ -132,7 +132,7 @@ function scorpion(slug: string) {
     for(let i=0;i<3;i++) {
       const x=.081+i*.071, z=.225-i*.021
       oval(head,[s*x,.126-i*.02,z],[.072,.061,.071],pitch)
-      oval(head,[s*x,.15-i*.02,z+.032],[.038,.041,.046],'eye')
+      sculptEye(head,[s*x,.144-i*.02,z+.051],.04-.004*i,'ocellus',giant?'#aece72':'#fc992e')
     }
     spine(head,[s*.136,-.041,.261],[s*.14,-.121,.377],[s*.021,-.177,.401],.084,mid,ivory)
     const claw=pivot(body,'pincer-'+hand(s),[s*.212,.326,.219])
@@ -147,6 +147,19 @@ function scorpion(slug: string) {
       [-s*.23,.093,.231,.07,.067,edge],[-s*.224,.055,.34,.037,.039,horn],
       [-s*.143,.028,.432,.001,.001,ivory]],10,.08)
     for(let i=0;i<3;i++) spine(claw,[s*.382,.142,.54+i*.083],[s*.477,.193,.512+i*.083],[s*.507,.219,.463+i*.083],.041,mid,edge)
+    // На каждой створке свой ряд бугорков. При сжимании они двигаются вместе с пальцами.
+    for(let i=0;i<6;i++) {
+      const t=i/5,z=.799+.208*t,x=.196-.058*t
+      spine(claw,[s*x,.056-.061*t,z],[s*(x-.027),.064-.061*t,z+.012],
+        [s*(x-.055),.077-.061*t,z+.014],.019,mid,ivory)
+      spine(finger,[-s*(.121+.096*t),.072,.125+.219*t],[-s*(.097+.097*t),.055,.128+.22*t],
+        [-s*(.066+.108*t),.038,.123+.218*t],.018,mid,ivory)
+    }
+    for(let i=0;i<3;i++){
+      const x=.241+i*.064
+      loft(claw,[[s*(x+.08),.073,.439,.017,.021,shell],[s*(x+.031),r+.028,.59,.019,.016,edge],
+        [s*x,r+.038,.681,.016,.013,mid],[s*(x-.028),.161,.814,.002,.001,shell]],7)
+    }
   }
   const sting=pivot(body,'sting',[0,.319,-.552])
   const curve: Point[]=giant?[[0,0,0],[.01,.102,-.27],[.078,.378,-.383],[.124,.706,-.391],[.141,.968,-.251],[.114,1.087,.002],[.051,1.049,.277]]
@@ -162,7 +175,11 @@ function scorpion(slug: string) {
   loft(sting,[[x,y,z-.076,r*.75,r*.74,shell],[x,y,z+.089,r*1.29,r*1.34,mid],
     [x,y-.091,z+.203,r,r,edge],[x,y-.163,z+.246,r*.56,r*.54,horn],
     [x,y-.269,z+.292,r*.32,r*.31,ivory],[x,y-.447,z+.263,.002,.001,pitch]],11,.16)
-  for(const s of sides) oval(sting,[x+s*r,y-.043,z+.135],[.042,.059,.084],'eye')
+  for(const s of sides) {
+    oval(sting,[x+s*r,y-.043,z+.135],[.03,.047,.067],edge)
+    loft(sting,[[x+s*r*.69,y+.048,z+.092,.032,.031,mid],[x+s*r*.98,y-.013,z+.149,.026,.031,edge],
+      [x+s*r*.63,y-.142,z+.229,.011,.014,horn],[x+s*r*.16,y-.224,z+.276,.002,.002,ivory]],8)
+  }
   return a.finish(.84)
 }
 
@@ -189,7 +206,7 @@ function centipede() {
   oval(head,[0,.02,.094],[.279,.19,.247],'#bf3522')
   for(const s of sides) {
     oval(head,[s*.148,.071,.266],[.08,.06,.066],pitch)
-    oval(head,[s*.151,.077,.294],[.057,.042,.051],'eye')
+    sculptEye(head,[s*.151,.077,.308],.042,'ocellus','#f56f25')
     const feeler=pivot(head,'feeler-'+hand(s),[s*.154,.11,.167])
     loft(feeler,[[0,0,0,.036,.034,horn],[s*.114,.077,.169,.026,.023,amber],[s*.306,.147,.258,.019,.016,ruby],
       [s*.515,.122,.31,.009,.009,dusk]],7)

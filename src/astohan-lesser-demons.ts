@@ -76,7 +76,7 @@ export function lesserDemon(dretch: boolean) {
         oval(body, [s*x, .02+i*.019, .313 - 2.09*x*x], [r, r, r], i%2 ? hide : '#bea14c')
       }
     } else {
-      iris(head, s*.089, .054, .182, .055)
+      iris(head, s*.089, .054, .189, .05, 'infernal')
       loft(head, [[s*.112, .094, -.037, .082, .084, dark], [s*.188, .191, -.052, .057, .046, gold],
         [s*.193, .268, -.125, .036, .031, '#7a443b'], [s*.126, .342, -.086, .002, .001, ivory]], 9)
       const wing = pivot(body, 'wing-'+hand(s), [s*.118, .336, -.109])

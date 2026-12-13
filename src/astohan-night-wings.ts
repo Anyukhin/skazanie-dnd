@@ -58,7 +58,7 @@ export function familiar(imp: boolean) {
     if(imp) {
       loft(head, [[s*.124,.241,-.021,.096,.088,dark],[s*.211,.337,-.031,.076,.069,'#8e472a'],
         [s*.241,.475,-.096,.045,.041,'#eba055'],[s*.174,.605,-.076,.002,.003,ivory]],10,.089)
-      iris(head,s*.118,.083,.212,.069,.409)
+      iris(head,s*.118,.083,.213,.058,'infernal')
       tuft(head,[s*.027,.109,.232],[s*.252,.241,.124],.048,dark,skin,.019)
       tuft(head,[s*.173,.037,.144],[s*.319,-.009,.095],.052,skin,pale)
       for(let i=0;i<3;i++) fang(head,s*(.041+i*.043),-.034,.231-i*.011,i===2?-.103:-.056,.022)
@@ -114,7 +114,7 @@ export function vrock() {
   const tail=pivot(body,'tail',[0,-.029,-.112])
   for(let n=-3;n<=3;n++) tuft(tail,[n*.038,0,0],[n*.103,-.369+.043*Math.abs(n),-.535],.079,plume,blue,-.029)
   for(const s of sides) {
-    iris(head,s*.119,.203,.219,.05,.403)
+    iris(head,s*.119,.203,.226,.05,'raptor')
     tuft(head,[s*.063,.236,.297],[s*.211,.312,.07],.053,plume,blue)
     oval(head,[s*.098,.153,.379],[.018,.017,.041],dusk)
     tuft(head,[s*.116,.138,.141],[s*.103,-.111,.182],.048,skin,beak)

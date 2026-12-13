@@ -44,7 +44,7 @@ function windowBay(w: Workshop, x: number, y: number, z: number, shutters: strin
   if (garden) flowers(w, x, y - .47, z + .22, .94, '#eb6674')
 }
 
-function townhouse(w: Workshop, span: number, eave: number, plaster: string, roof: string, shutters: string) {
+function townhouse(w: Workshop, span: number, eave: number, plaster: string, roof: string, shutters: string, entry?: number) {
   const { box, beam, random } = w
   const side = span / 2
   box(0, eave / 2, -2.05, span, eave, 4.1, plaster)
@@ -68,7 +68,7 @@ function townhouse(w: Workshop, span: number, eave: number, plaster: string, roo
     windowBay(w, s * side / 2, (eave + 2.21) / 2, .25, shutters, s === 1)
   }
   box(0, eave / 2 + 1.1, .25, .14, eave - 2.2, .14, timber)
-  const door = -side * .46
+  const door = entry ?? -side * .46
   box(door, .88, .068, 1.13, 1.76, .13, timber)
   for (let i = -3; i <= 3; i++) box(door + .133 * i, .811, .15, .124, 1.61, .06, oak)
   for (const y of [.27, 1.3]) box(door, y, .19, .9, .054, .022, iron)
@@ -192,17 +192,19 @@ export function addCourt(scene: THREE.Scene, block: Block): void {
   const shade = paving(group, random)
   const w = workshop(group, random)
   const { box, round, cone } = w
-  function house(s: number, x: number, from: number, to: number, eave: number, plaster: string, roof: string, shutters: string) {
+  function house(s: number, x: number, from: number, to: number, eave: number, plaster: string, roof: string, shutters: string, entry?: number) {
     w.frame(x, (from + to) / 2, s * Math.PI / 2)
-    townhouse(w, to - from, eave, plaster, roof, shutters)
+    townhouse(w, to - from, eave, plaster, roof, shutters, entry)
     shade(x, (from + to) / 2, 1.28, (to - from) * .75)
     block(s > 0 ? x - 4.1 : x - .24, from, s > 0 ? x + .24 : x + 4.1, to, eave)
   }
-  house(1, 5.87, 16.75, 21.51, 4.8, '#ebbf88', red, '#2b645a')
+  // Конёк выступает на 0,30 клетки. Даже с ним между первой крышей и
+  // выступающей кладкой (z=17,12) остаётся 0,55 клетки открытого неба.
+  house(1, 5.87, 17.97, 21.51, 4.8, '#ebbf88', red, '#2b645a', -.485)
   house(1, 4.54, 21.51, 26.55, 4.18, '#e1d7bc', slate, '#8e3b2a')
   house(1, 5.34, 26.55, 31.52, 4.6, '#dba876', red, '#31656b')
-  house(-1, 18.16, 16.75, 20.3, 4.28, '#d9bb8f', red, '#31656b')
-  house(-1, 18.16, 20.3, 24.36, 4.84, '#efca92', slate, '#91382e')
+  house(-1, 18.16, 17.97, 21.16, 4.28, '#d9bb8f', red, '#31656b')
+  house(-1, 18.16, 21.16, 24.36, 4.84, '#efca92', slate, '#91382e')
   house(-1, 19.34, 24.36, 28.41, 4.34, '#d6ddd0', '#774130', '#426b5f')
   house(-1, 18.58, 28.41, 32.97, 4.7, '#daa16c', slate, '#81412f')
   w.frame()
@@ -210,6 +212,13 @@ export function addCourt(scene: THREE.Scene, block: Block): void {
   // проход, стены и коллизии даёт сама карта галереи.
   for (const s of [-1, 1]) {
     const x = 12 + s * 5.6
+    // Калитки замыкают переулки по бокам замка. За ними сохраняется
+    // видимый просвет между фронтонами домов и крепостной стеной.
+    const side = s < 0 ? 5.64 : 18.37
+    block(side - .093, 17.065, side + .093, 17.99, 1.94)
+    for (let j = 0; j < 8; j++) box(side, .927, 17.115 + j * .117, .11, 1.851, .111, j % 3 ? oak : timber)
+    for (const h of [.26, 1.49, 1.87]) box(side, h, 17.536, .171, .095, .939, iron)
+    for (const z of [17.151, 17.91]) box(side, .963, z, .215, 1.926, .149, timber)
     block(x - 2.6, 16.35, x + 2.6, 17.12, 5)
     box(x, 2.29, 16.65, 5.2, 4.58, .69, '#a28c78')
     for (let i = 0; i < 16; i++) {
@@ -254,16 +263,20 @@ export function addCourt(scene: THREE.Scene, block: Block): void {
   box(12, 2.5, 17.24, .344, .103, .052, brass)
   for (const y of [2.4, 2.34]) box(12, y, 17.24, .328, .023, .044, brass)
 
-  block(3, 30.7, 21, 31.2, .69)
-  box(12, .255, 30.97, 15, .51, .46, '#968579')
-  box(12, .607, 30.97, 15, .13, .55, chalk)
+  block(3, 30.7, 21, 31.2, .593)
+  box(12, .195, 30.97, 15, .39, .46, '#968579')
+  for (let i = 0; i < 21; i++) {
+    box(5 + i * .7, .517, 30.97, .693, .13, .55, i % 3 ? chalk : '#cbbd9d')
+    box(5 + i * .7, .427, 30.97, .693, .058, .52, '#a79173')
+  }
   for (let i = 0; i < 20; i++) {
-    box(5.35 + i * .7, .28, 30.94, .68, .51, .48, stone[i % stone.length])
+    box(5.35 + i * .7, .202, 30.94, .68, .404, .48, stone[i % stone.length])
     if (i % 4 !== 1) continue
-    const x = 5.35 + i * .7 + (i === 9 ? 1 : 0)
-    box(x, .48, 30.87, .59, .96, .6, '#a79787')
-    box(x, .94, 30.87, .66, .12, .69, chalk)
-    block(x - .31, 30.56, x + .31, 31.17, 1)
+    const x = 5.35 + i * .7 + (i === 9 ? 1.77 : 0)
+    box(x, .425, 30.87, .419, .85, .58, '#a79787')
+    box(x, .861, 30.87, .478, .104, .641, chalk)
+    box(x, .765, 30.87, .464, .057, .601, '#bea984')
+    block(x - .24, 30.56, x + .24, 31.17, .918)
   }
   market(w, block)
   tree(w, block, 6.55, 25.69, 3.91, true)

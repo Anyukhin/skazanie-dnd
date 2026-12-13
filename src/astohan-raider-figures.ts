@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { sculptEye, type EyeShape } from './astohan-orbits'
 import { carving, brass, gilt, ink } from './astohan-carving'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { addAstohanJoint } from './astohan-figure-rig'
@@ -104,11 +105,11 @@ function tusks(jaw: THREE.Group, width: number, length: number, depth: number) {
   }
 }
 
-function brow(skull: THREE.Group, width: number, y: number, z: number, skin: string, eyes: string) {
+function brow(skull: THREE.Group, width: number, y: number, z: number, skin: string, eyes: string, kind: EyeShape) {
   for (const side of [-1, 1]) {
-    block(skull, 'eye-socket', dark, [side * width, y, z], [.057, .040, .025], [0, side * .22, side * .20])
-    block(skull, 'eye', eyes, [side * width, y, z + .014], [.029, .019, .012], [0, side * .22, side * .20])
-    block(skull, 'heavy-brow', skin, [side * width, y + .035, z + .008], [.094, .041, .063], [0, side * .26, side * .28])
+    const socket=oval(skull,'eye-socket',dark,[side*width,y,z],[.039,.021,.015],[0,side*.18,side*.156])
+    sculptEye(skull,[side*width,y,z+.009],.03,kind,eyes,socket.material).name='astohan-raider-eye'
+    oval(skull,'heavy-brow',skin,[side*width,y+.031,z+.004],[.052,.019,.027],[0,side*.26,side*.22])
   }
 }
 
@@ -129,7 +130,7 @@ function bugbear() {
   oval(skull, 'skull', mane, [0, .118, -.044], [.221, .191, .164])
   oval(skull, 'face', fur, [0, .067, .067], [.171, .137, .138])
   oval(skull, 'nose', dark, [0, .078, .190], [.077, .036, .034])
-  brow(skull, .083, .123, .169, mane, '#e8a447')
+  brow(skull, .083, .123, .169, mane, '#e8a447', 'bear')
   const jaw = addAstohanJoint(skull, 'jaw', [0, -.007, .106])
   oval(jaw, 'jaw', '#a06546', [0, -.029, .016], [.142, .071, .104])
   tusks(jaw, .088, .079, .079)
@@ -189,7 +190,7 @@ function orc() {
   oval(skull, 'squared-skull', skin, [0, .08, 0], [.194, .195, .159])
   block(skull, 'square-jaw', jawSkin, [0, -.045, .074], [.264, .143, .212], [.06, 0, 0])
   oval(skull, 'broad-nose', jawSkin, [0, .054, .145], [.075, .055, .070])
-  brow(skull, .078, .094, .135, skin, '#e1b159')
+  brow(skull, .078, .094, .135, skin, '#e1b159', 'human')
   const jaw = addAstohanJoint(skull, 'jaw', [0, -.063, .045])
   tusks(jaw, .105, .150, .116)
   oval(skull, 'hair-knot', dark, [0, .23, -.096], [.087, .12, .09], [-.35, 0, 0])
@@ -250,7 +251,7 @@ function hobgoblin() {
 
   oval(skull, 'narrow-long-skull', skin, [0, .095, .007], [.143, .191, .131])
   oval(skull, 'nose', '#c4794d', [0, .072, .128], [.045, .055, .051])
-  brow(skull, .065, .108, .111, '#804432', '#f2bd65')
+  brow(skull, .065, .108, .111, '#804432', '#f2bd65', 'fey')
   block(skull, 'mouth', '#4c2b28', [0, -.019, .104], [.082, .026, .020])
   oval(skull, 'helmet', iron, [0, .177, -.022], [.159, .126, .154])
   plate(skull, 'helmet-plume', red, [0, .240, -.03], [[-.133, -.035], [.128, -.045], [.103, .073], [.025, .114], [-.103, .066]], .053, [0, Math.PI / 2, 0])
@@ -328,7 +329,7 @@ function gnoll() {
   const muzzle = taper(skull, 'hyena-muzzle', '#786047', [0, .027, .091], [0, -.038, .390], .114, .066)
   muzzle.scale.z = .72
   oval(skull, 'nose', dark, [0, -.030, .373], [.072, .049, .045])
-  brow(skull, .093, .105, .111, mane, '#e0a34d')
+  brow(skull, .093, .105, .111, mane, '#e0a34d', 'hound')
   const jaw = addAstohanJoint(skull, 'jaw', [0, -.042, .087])
   oval(jaw, 'lower-jaw', tawny, [0, -.035, .139], [.100, .043, .170], [.11, 0, 0])
 

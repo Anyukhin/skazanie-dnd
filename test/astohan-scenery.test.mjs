@@ -136,6 +136,20 @@ test('Прогулка измеряет видимые препятствия б
   } finally { game.dispose(); tour.dispose() }
 })
 
+test('Увеличенный ковёр перед очагом не перехватывает выбор соседних клеток', () => {
+  const raw = structuredClone(maps.find(m => m.locationId === 'astohan-mittlayd'))
+  raw.layers.revealed = raw.layers.present
+  const map = decodeTacticalMap(publicTacticalMapFor(raw, 'astohan-dragon-hunt'))
+  const scene = createBoard3DScene(map, options)
+  try {
+    const target = scene.getPropPickTargets().find(t => t.propId.endsWith(':rug_round-49'))
+    assert.ok(target)
+    assert.ok(target.object.scale.x > 1.4)
+    assert.ok(target.bounds.min.x >= 56 && target.bounds.max.x <= 57)
+    assert.ok(target.bounds.min.z >= 14 && target.bounds.max.z <= 15)
+  } finally { scene.dispose() }
+})
+
 test('Травы не проступают сквозь туман или отсутствующую стену, рогоз не растёт на дороге', () => {
   const map = decodeTacticalMap(maps.find(raw => raw.locationId === 'astohan-mirror-lake'))
   const labels = () => {

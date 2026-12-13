@@ -6,6 +6,7 @@ import { BOARD3D_FLOOR_RELIEF, heightSamplerFromTexture, reliefSubdivisions, typ
 import type { GraphicsStylePack, StyleFloor } from './board3d-style'
 import { cellAt } from './tactical-map-client'
 import { createTurfTexture } from './board3d-turf'
+import { applyRoadWear, roadGravel, roadWear } from './board3d-roads'
 import { createGroundFringeGeometry, createGroundSlopeGeometry, type GroundBlend } from './board3d-ground-blend'
 import type { TacticalCell, TacticalMap } from './types'
 
@@ -118,12 +119,12 @@ export function createStyledFloorMaterial(floor: StyleFloor, textures: FloorText
           vec2 turfUv = ${scale > 0 ? 'floorUv' : 'vMapUv'} * uTurfTiles;
           vec3 leaves = texture2D(uTurf, turfUv).rgb;
           float soil = clamp(dot(diffuseColor.rgb, vec3(.2126,.7152,.0722)) / .173, .55, 1.55);
-          diffuseColor.rgb = mix(diffuseColor.rgb, leaves * soil, .86);
+          diffuseColor.rgb = mix(diffuseColor.rgb, leaves * soil, ${floor.turf === false ? '.77' : '.86'});
           #include <color_fragment>
         `)
       }
     }
-    material.customProgramCacheKey = () => turf ? `board3d-turf-${scale > 0}` : 'board3d-floor-parallax-v1'
+    material.customProgramCacheKey = () => turf ? `board3d-turf-${scale > 0}-${floor.turf !== false}` : 'board3d-floor-parallax-v1'
   }
   return material
 }
@@ -270,8 +271,11 @@ export function buildStyledFloors(map: TacticalMap, pack: GraphicsStylePack, { p
   const owned = new Set<{ dispose(): void }>()
   let disposed = false
   const level = relief ? BOARD3D_FLOOR_RELIEF[relief] : null
+  let road: { texture: THREE.Texture; cells: number } | undefined
   for (const key of [...keys].sort()) {
-    const floor = pack.floors[key]
+    const wear = key === 'earth' && blend ? roadWear(map) : null
+    const source = pack.floors[key]
+    const floor = wear ? { ...source, cells: Math.min(source.cells, 3.8) } : source
     const build = (reliefOptions: TileGroundRelief | null = null, strips?: FloorStrip[]) => {
       const geometry = createTileGroundGeometry(map, {
         include: (_x, _y, cell) => floorKeyForCell(map, cell) === key,
@@ -306,9 +310,22 @@ export function buildStyledFloors(map: TacticalMap, pack: GraphicsStylePack, { p
       onRelief?.(key, next)
     }
     const textures = loadFloorTextures(floor, loadTexture, level ? applyRelief : undefined)
-    const turf = key === 'grass' && floor.turf !== false ? createTurfTexture() : undefined
+    // У лугов Асстохана на восемь клеток приходится один рисунок травы.
+    // Подмешиваем мелкие листья, сохраняя светотень и цвет больших пятен.
+    const meadow = map.locationId?.startsWith('astohan-') && floor.cells >= 6
+    const turf = key === 'grass' && (floor.turf !== false || meadow) ? createTurfTexture() : undefined
     if (turf) owned.add(turf)
     const material = createStyledFloorMaterial(floor, textures, { parallax, turf })
+    if (wear) {
+      owned.add(wear.mask)
+      const gravel = level ? null : roadGravel(map, wear.streets)
+      if (gravel) {
+        group.add(gravel)
+        for (const part of [gravel, gravel.geometry, gravel.material]) owned.add(part)
+      }
+      road = { texture: textures.color, cells: floor.cells }
+      applyRoadWear(material, wear.mask, map, floor.cells)
+    }
     mesh = new THREE.Mesh(geometry, material)
     mesh.name = `styled-floor:${key}`
     mesh.receiveShadow = true
@@ -323,6 +340,7 @@ export function buildStyledFloors(map: TacticalMap, pack: GraphicsStylePack, { p
     const slope = blend ? createGroundSlopeGeometry(map, blend, { key, uvCells: floor.cells }) : null
     if (fringe || slope) {
       const fringeMaterial = createStyledFloorMaterial(floor, textures, { parallax: false, turf })
+      if (wear) applyRoadWear(fringeMaterial, wear.mask, map, floor.cells)
       fringeMaterial.polygonOffsetFactor = -2
       fringeMaterial.polygonOffsetUnits = -8
       owned.add(fringeMaterial)
@@ -337,5 +355,5 @@ export function buildStyledFloors(map: TacticalMap, pack: GraphicsStylePack, { p
       }
     }
   }
-  return { group, keys: [...keys].sort(), dispose() { disposed = true; for (const item of owned) item.dispose(); owned.clear() } }
+  return { group, road, keys: [...keys].sort(), dispose() { disposed = true; for (const item of owned) item.dispose(); owned.clear() } }
 }

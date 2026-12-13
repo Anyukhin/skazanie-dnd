@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { sculptEye } from './astohan-orbits'
 import { carving, brass, chalk, gilt, ink, patina } from './astohan-carving'
 import { addAstohanJoint as joint } from './astohan-figure-rig'
 
@@ -158,11 +159,14 @@ function face(d: ReturnType<typeof carving>, head: THREE.Group, kind: Giant, p: 
   if (troll) limb(head, 'troll-hooked-nose', [0, .012, .177], [.012, -.092, .301], .07, .029, p.light)
 
   for (const x of cyclops ? [0] : [-width * .46, width * .46]) {
-    const eyeWidth = cyclops ? .117 : .051
-    facet(head, 'giant-eye-socket', [x, eyeY, .151], [eyeWidth * 1.33, cyclops ? .087 : .052, .048], p.shade)
-    facet(head, 'giant-eye', [x, eyeY, .184], [eyeWidth, cyclops ? .066 : .026, .032], troll ? '#f4cf5f' : '#f7db9e')
-    facet(head, 'giant-pupil', [x, eyeY, .211], [cyclops ? .04 : .021, cyclops ? .044 : .025, .013], night)
-    block(head, 'giant-brow', [x, eyeY + (cyclops ? .077 : .041), .174], [eyeWidth * 2.35, .05, .084], p.skin, x < 0 ? -.15 : .15)
+    const eyeWidth=cyclops?.09:troll?.039:.044
+    const socket=facet(head,'giant-eye-socket',[x,eyeY,.147],[eyeWidth*1.29,cyclops?.092:.046,.039],p.shade)
+    const shape=cyclops?'watcher':troll?'fox':hill?'bear':ettin&&!second?'hungry':'human'
+    sculptEye(head,[x,eyeY,.176],eyeWidth,shape,cyclops?'#56c6aa':troll?'#eabb4e':'#c7945a',socket.material).name='giant-eye'
+    const s=x<0?-1:1, y=eyeY+(cyclops?.077:.039)
+    d.loft(head,[[x-s*eyeWidth*1.19,y-.017,.167,.017,.024,p.shade],
+      [x,y,.17,.029,.035,p.skin],[x+s*eyeWidth,y+.017,.149,.031,.039,p.light],
+      [x+s*eyeWidth*1.8,y+.011,.101,.006,.009,p.skin]],8,.048,[0,1,0])
   }
   if (!hill && !cyclops) {
     for (const side of [-1, 1]) {

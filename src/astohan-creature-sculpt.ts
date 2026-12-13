@@ -3,6 +3,7 @@ import {
   LinearMipmapLinearFilter, Mesh, MeshStandardMaterial, RepeatWrapping, SphereGeometry, Vector3,
 } from 'three'
 import { registerAstohanRig } from './astohan-figure-rig'
+import { sculptEye, type EyeShape } from './astohan-orbits'
 
 export type Point = [number, number, number]
 type Ring = [x: number, y: number, z: number, width: number, depth: number, color: string]
@@ -167,11 +168,8 @@ export function creature(name: string, emission?: string, roughness?: number, me
     weatherSurface(root, .53)
     return undefined
   })
-  function iris(parent: Group, x: number, y: number, z: number, w: number, tilt = .25) {
-    const s = Math.sign(x)
-    tools.oval(parent, [x, y, z], [w*1.35, w*.85, w*.66], dusk).rotation.z = s*tilt
-    tools.oval(parent, [x, y, z+w*.34], [w, w*.5, w*.48], 'eye').rotation.z = s*tilt
-    tools.oval(parent, [x, y, z+w*.8], [w*.15, w*.46, w*.12], dusk)
+  function iris(parent: Group, x: number, y: number, z: number, w: number, kind: EyeShape) {
+    return sculptEye(parent, [x, y, z], w, kind, emission ?? '#eba04b')
   }
   function fang(parent: Group, x: number, y: number, z: number, h: number, r: number, flare = 0) {
     tools.loft(parent, [[x, y, z, r, r, horn], [x+flare*.5, y+h*.53, z+r*.52, r*.6, r*.58, ivory],

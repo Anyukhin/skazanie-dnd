@@ -147,6 +147,61 @@ function chart() {
 }
 
 export function paint() {
+  const letter = canvas(512, 384, (p, random) => {
+    const hue = p.createLinearGradient(0, 0, 511, 20)
+    for (const [at, color] of [[0, '#b48453'], [.05, '#e8ca85'], [.45, '#ffe4ae'], [.5, '#d6ad70'], [.53, '#fde0a4'], [.95, '#eacd90'], [1, '#bb8d58']] as const) hue.addColorStop(at, color)
+    p.fillStyle = hue
+    p.fillRect(0, 0, 512, 384)
+    p.strokeStyle = '#b06d42'
+    p.lineWidth = 2
+    p.strokeRect(16, 16, 480, 352)
+    p.strokeStyle = '#88572f'
+    p.strokeRect(21, 21, 470, 342)
+    p.fillStyle = '#922b26'
+    p.font = 'bold 33px Alegreya, Georgia, serif'
+    p.fillText('Королевскому совету', 56, 68)
+    star(p, 448, 53, 26, '#912e26')
+    for (let row = 0; row < 7; row++) {
+      const y = 101 + row * 28
+      let x = row === 0 ? 77 : 47
+      const end = row === 6 ? 303 : 406 + random() * 45
+      p.strokeStyle = '#59352c'
+      p.lineWidth = 2.8
+      while (x < end) {
+        p.beginPath()
+        p.moveTo(x, y)
+        const n = Math.min(7, 2 + Math.floor(random() * 9))
+        for (let i = 0; i < n; i++) {
+          p.bezierCurveTo(x + 13, y - 25 * random(), x - 5, y + 10 * random(), x + 8, y)
+          x += 8
+        }
+        p.stroke()
+        x += 9 + random() * 7
+      }
+    }
+    path(p, 'M58 326 Q139 252 96 320 Q155 282 130 322 Q166 297 190 325 T287 313 M73 335 L221 325', '#77372c', 4)
+  })
+  const binding = canvas(384, 512, (p, random) => {
+    p.fillStyle = '#692228'
+    p.fillRect(0, 0, 384, 512)
+    for (let i = 0; i < 9500; i++) {
+      p.fillStyle = i % 2 ? '#f4895e1f' : '#2c12222c'
+      p.fillRect(random() * 384, random() * 512, 4, 3)
+    }
+    for (const n of [9, 15, 32, 38]) {
+      p.strokeStyle = gilt
+      p.lineWidth = n === 15 ? 6 : 2
+      p.strokeRect(n, n, 384 - 2 * n, 512 - 2 * n)
+    }
+    for (const x of [57, 327]) for (const y of [59, 453]) star(p, x, y, 34)
+    disk(p, 192, 229, 98, gilt)
+    disk(p, 192, 229, 90, navy)
+    star(p, 192, 229, 83)
+    p.fillStyle = linen
+    p.textAlign = 'center'
+    p.font = 'bold 31px Alegreya, Georgia, serif'
+    p.fillText('ШТОРМБЕРГ', 192, 385)
+  })
   const oak = canvas(384, 384, (p, random) => {
     p.fillStyle = '#47262a'
     p.fillRect(0, 0, 384, 384)
@@ -220,10 +275,36 @@ export function paint() {
     }
     for (let y = 0; y < 768; y += 2) { p.fillStyle = '#240a2060'; p.fillRect(0, y, 768, 1) }
   })
+  const runner = canvas(512, 896, p => {
+    p.fillStyle = '#77192e'
+    p.fillRect(0, 0, 512, 896)
+    for (let j = 0; j < 17; j++) for (let i = 0; i < 10; i++) {
+      p.fillStyle = '#9b3541'
+      p.fillRect(22 + i * 52, 28 + j * 52, 4, 4)
+    }
+    for (const n of [6, 13, 35, 57, 64]) {
+      p.lineWidth = n === 35 ? 36 : 3
+      p.strokeStyle = n === 35 ? navy : gilt
+      p.strokeRect(n, n, 512 - n * 2, 896 - n * 2)
+    }
+    for (let y = 35; y <= 861; y += 41.3) for (const x of [35, 477]) star(p, x, y, 15)
+    for (let x = 75; x < 475; x += 40) for (const y of [35, 861]) star(p, x, y, 15)
+    for (const y of [202, 448, 694]) {
+      const r = y === 448 ? 105 : 63
+      star(p, 256, y, r * 1.41)
+      disk(p, 256, y, r, gilt)
+      disk(p, 256, y, r * .939, navy)
+      star(p, 256, y, r * .82)
+    }
+    p.fillStyle = '#270f2852'
+    for (let y = 0; y < 896; y += 3) p.fillRect(0, y, 512, 1)
+  })
   // Тот же приоритет глубины, что у ковра галереи поверх рельефных плиток.
-  rug.polygonOffset = true
-  rug.polygonOffsetFactor = -1
-  rug.polygonOffsetUnits = -4
-  return { oak, damask, standard, aura, shade, rug, chart: chart(), harbour: harbour(false), dusk: harbour(true) }
+  for (const mat of [rug, runner]) {
+    mat.polygonOffset = true
+    mat.polygonOffsetFactor = -1
+    mat.polygonOffsetUnits = -4
+  }
+  return { letter, binding, oak, damask, standard, aura, shade, rug, runner, chart: chart(), harbour: harbour(false), dusk: harbour(true) }
 }
 export type Paint = ReturnType<typeof paint>

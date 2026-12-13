@@ -85,7 +85,7 @@ export function moonHunter(name: 'werewolf'|'wererat'|'gnoll-warrior') {
         tuft(body,[s*.207,.585-.042*i,.109],[s*(.317-.029*i),.434-.073*i,.197],.087,wolf?coat:mane,pale)
       }
     }
-    iris(head,s*.122,.047,.186,rat?.045:.049,.37)
+    iris(head,s*.122,.047,.19,rat?.039:.052,rat?'rodent':'hound')
     tuft(head,[s*.036,.083,.216],[s*.243,.156,.101],.047,mane,coat)
     const leg = pawLeg(s,[s*.126,pelvis,0],rat?.78:wolf?1.09:1,rat?vest:coat,paws,paws)
     if(!rat) for(let j=0;j<3;j++) tuft(leg,[s*.141,-.125-j*.062,.031],[s*.238,-.242-j*.079,-.121],.064,coat,paws,-.033)

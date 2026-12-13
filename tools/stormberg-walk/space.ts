@@ -8,22 +8,28 @@ import type { createBoard3DScene } from '../../src/board3d-scene'
 type Board = ReturnType<typeof createBoard3DScene>
 const radius = .19
 const clamp = THREE.MathUtils.clamp
-export function makeSpace() {
+export function makeSpace(passes = 2) {
   type Frame = { local: THREE.Matrix4; world: THREE.Matrix4 }
   type Solid = { box: THREE.Box3; frame?: Frame; overhead: boolean }
   const buckets = new Map<number, Solid[]>()
   const moving: Solid[] = []
   const cellKey = (x: number, z: number) => 1024 * Math.floor(x / 8) + Math.floor(z / 8)
   const around = (p: THREE.Vector3) => buckets.get(cellKey(p.x, p.z)) ?? []
-  function canStand(x: number, z: number, y: number) {
-    const p = new THREE.Vector3(x, y, z)
-    for (const { box, frame, overhead } of [...moving, ...around(p)]) {
+  const stand = new THREE.Vector3()
+  function overlaps(p: THREE.Vector3, solids: Solid[]) {
+    for (const { box: { min, max }, frame, overhead } of solids) {
       if (overhead) continue
       const q = frame ? localPoint.copy(p).applyMatrix4(frame.local) : p
-      const dx = q.x - clamp(q.x, box.min.x, box.max.x), dz = q.z - clamp(q.z, box.min.z, box.max.z)
-      if (Math.hypot(dx, dz) < radius - 1e-6) return false
+      if (q.x < min.x - radius || q.x > max.x + radius || q.z < min.z - radius || q.z > max.z + radius) continue
+      const dx = q.x - clamp(q.x, min.x, max.x), dz = q.z - clamp(q.z, min.z, max.z)
+      if (dx * dx + dz * dz < (radius - 1e-6) ** 2) return true
     }
-    return true
+    return false
+  }
+  function canStand(x: number, z: number, y: number) {
+    // Поиск старта проверяет тысячи точек. Не копируем списки препятствий.
+    stand.set(x, y, z)
+    return !overlaps(stand, around(stand)) && !overlaps(stand, moving)
   }
   const localPoint = new THREE.Vector3()
   const localRay = new THREE.Ray()
@@ -50,7 +56,7 @@ export function makeSpace() {
     for (let i = 0; i < steps; i++) {
       p.x += dx / steps
       p.z += dz / steps
-      for (let pass = 0; pass < 2; pass++) for (const { box: { min, max }, frame, overhead } of solids) {
+      for (let pass = 0; pass < passes; pass++) for (const { box: { min, max }, frame, overhead } of solids) {
         const q = frame ? localPoint.copy(p).applyMatrix4(frame.local) : p
         if (overhead || q.x < min.x - radius || q.x > max.x + radius || q.z < min.z - radius || q.z > max.z + radius) continue
         const x = q.x - clamp(q.x, min.x, max.x), z = q.z - clamp(q.z, min.z, max.z)
@@ -78,9 +84,9 @@ export function makeSpace() {
 type Block = ReturnType<typeof makeSpace>['block']
 
 export function furnish(map: TacticalMap, board: Board, block: Block, scene: THREE.Scene) {
-  // Продолжаем стены выше тактического среза и доводим колонны до потолка.
+  // Продолжаем стены выше тактического среза. Колонны строятся в palace.ts.
   const posts: [THREE.Matrix4, THREE.Color][] = []
-  const oak = '#53372e', dark = '#342126', gilt = '#cb9652', stone = '#a08b77'
+  const oak = '#53372e', dark = '#342126', gilt = '#cb9652'
   function cube(x: number, y: number, z: number, w: number, h: number, d: number, color: string) {
     posts.push([new THREE.Matrix4().makeScale(w, h, d).setPosition(x, y, z), new THREE.Color(color)])
   }
@@ -131,16 +137,6 @@ export function furnish(map: TacticalMap, board: Board, block: Block, scene: THR
     const pillar = propId.startsWith('gallery-pillar')
     const pad = pillar ? Math.max(0, .25 - (max.x - min.x) / 2) : 0
     block(min.x - pad, min.z - pad, max.x + pad, max.z + pad, pillar ? ceiling : max.y)
-    if (!pillar) continue
-    const x = (min.x + max.x) / 2, z = (min.z + max.z) / 2
-    const span = clamp(max.x - min.x, .19, .40)
-    cube(x, (max.y + ceiling) / 2, z, span, ceiling - max.y, span, stone)
-    cube(x, (max.y + ceiling) / 2, z, span * .24, ceiling - max.y, span + .012, oak)
-    for (const y of [max.y, ceiling - .27]) {
-      cube(x, y, z, .56, .10, .56, oak)
-      cube(x, y + .065, z, .59, .035, .59, gilt)
-    }
-    cube(x, ceiling - .12, z, .7, .19, .7, oak)
   }
   for (const [x, z, width, depth] of [[12, 3, 6, 2], [12, 9, 10, 10], [4, 8, 6, 6], [20, 8, 6, 6], [12, 15.5, 6, 3]]) {
     cube(x, ceiling + .1, z, width + .02, .2, depth, '#694c3b')

@@ -1,4 +1,5 @@
 import { cellAt, cellExists, revealedAt } from './tactical-map-client'
+import { roadObstacles, ROAD_ZONE } from './board3d-roads'
 import type { TacticalMap } from './types'
 import type { SurroundingsBiome } from './board3d-surroundings'
 
@@ -29,7 +30,7 @@ export function horizonRandom(seed: number) {
 }
 
 /** Начинаем с первой существующей клетки: просматривать туман в поисках пути нельзя. */
-function boundary(map: TacticalMap, edge: Border, along: number, grassland: boolean): Outlet | null {
+function boundary(map: TacticalMap, edge: Border, along: number, grassland: boolean, blocked: ReadonlySet<number>): Outlet | null {
   for (let inset = 0; inset <= 6; inset++) {
     const x = Math.floor(edge.x + (edge.nz ? along + .5 : 0) - edge.nx * (inset + .5))
     const z = Math.floor(edge.z + (edge.nx ? along + .5 : 0) - edge.nz * (inset + .5))
@@ -40,10 +41,10 @@ function boundary(map: TacticalMap, edge: Border, along: number, grassland: bool
     if (zone?.kind !== 'exterior') return null
     const elevation = cell.elevation / 5
     if (cell.surface === 'water') return { kind: 'water', elevation, inset }
-    if (!cell.passable || cell.surface !== 'none') return null
+    if (!cell.passable || cell.surface !== 'none' || blocked.has(z * map.width + x)) return null
     // Генератор лесов и трактов иногда ведёт просёлок через зону «поле».
     const lane = grassland && cell.zone === 'field' && cell.material === 'earth'
-    if (lane || /(?:^|-)(?:path|street|road|trail|track|ascent|narrows|quay|exit)(?:-|$)/u.test(cell.zone)) {
+    if (lane || ROAD_ZONE.test(cell.zone)) {
       return { kind: 'road', elevation, inset }
     }
     return null
@@ -108,6 +109,7 @@ export function planHorizon(map: TacticalMap, biome: Biome): HorizonPlan {
   for (const c of map.seed || map.locationId || '') seed = Math.imul(seed ^ c.charCodeAt(0), 16777619)
   const sides: Record<Side, Biome> = { n: biome, s: biome, w: biome, e: biome }
   const plan: HorizonPlan = { seed, sides, routes: [], plots: [] }
+  const blocked = roadObstacles(map)
   let grass = 0, visible = 0, burnt = false
   for (let z = 0; z < height; z++) for (let x = 0; x < width; x++) {
     if (!revealedAt(map, x, z)) continue
@@ -120,7 +122,7 @@ export function planHorizon(map: TacticalMap, biome: Biome): HorizonPlan {
     const side = map.surroundings?.sides?.[edge.side]
     sides[edge.side] = side === 'sea' || side === 'mountain' || side === 'forest' || side === 'deadwood' || side === 'meadow' || side === 'rock'
       ? side : burnt && biome === 'meadow' ? 'deadwood' : biome
-    const outlets = Array.from({ length: edge.length }, (_, i) => boundary(map, edge, i, grass > visible * .12))
+    const outlets = Array.from({ length: edge.length }, (_, i) => boundary(map, edge, i, grass > visible * .12, blocked))
     for (let i = 0, count = 0; i < edge.length && count < 5; i++) {
       const first = outlets[i]
       if (!first) continue

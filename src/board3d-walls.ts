@@ -1,4 +1,5 @@
 import { createLibraryLeaf } from './board3d-library-leaf'
+import { houseStyle } from './board3d-facades'
 import * as THREE from 'three'
 import { wallSideCell, zoneOfCell } from './board-render'
 import { isMasonryCell, isRockCell } from './board3d-landscape'
@@ -93,7 +94,10 @@ const STONE_TINTS: Record<string, string> = {
  * иначе материал. Таблица та же по смыслу, что `wallTextureKeyForSide` 2D-доски.
  */
 export function wallLookFor(map: TacticalMap, side: TacticalCell | null | undefined): WallLook {
-  switch (zoneOfCell(map, side)?.wall) {
+  const zone = zoneOfCell(map, side)
+  const house = side?.revealed && houseStyle(map, zone)
+  if (house) return { kind: house.barn ? 'planks' : 'masonry', body: house.body, tint: house.tint }
+  switch (zone?.wall) {
     case 'brick': return { kind: 'masonry', body: 'brick', tint: '#ffffff' }
     case 'fortress': return { kind: 'masonry', body: 'fortress', tint: '#ffffff' }
     case 'fachwerk': return { kind: 'fachwerk', body: 'plaster', tint: '#f4efe6' }

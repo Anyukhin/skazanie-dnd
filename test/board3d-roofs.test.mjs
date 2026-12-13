@@ -304,6 +304,22 @@ test('полная крыша открытого фасада не раскры�
   }
 })
 
+test('полная крыша не заменяет туман за границей видимости на улице', () => {
+  const source = createTacticalMap({ width: 14, height: 12, seed: 'street-fog', theme: 'building' })
+  addZone(source, { id: 'street', kind: 'exterior', material: 'earth', label: 'Улица' })
+  for (let y = 0; y < source.height; y++) for (let x = 0; x < source.width; x++) {
+    // У дороги видна одна стена. За ней нет замкнутого контура дома.
+    setCell(source, x, y, { passable: true, material: 'earth', zone: 'street', revealed: x <= 6 && y < 9 })
+  }
+  for (let y = 2; y <= 5; y++) setEdge(source, 6, y, 7, y, { kind: 'wall', blocksMove: true, blocksSight: true })
+  const map = mapClient.decodeTacticalMap(publicTacticalMapWithHashFor(serializeTacticalMap(source)).map)
+  const roofs = roofs3d.createBoard3DRoofs(map, render.DEFAULT_BOARD_PALETTE, { mode: 'full' })
+  try {
+    assert.equal(meshesNamed(roofs.group, 'roof-slope:').length, 0)
+    assert.equal(meshesNamed(roofs.group, 'roof-closed:').length, 0)
+  } finally { roofs.dispose() }
+})
+
 test('публичная проекция сохраняет оболочку обнаруженного дома без зоны туманной комнаты', () => {
   const source = createTacticalMap({ width: 10, height: 8, seed: 'roof-public-projection', theme: 'building' })
   addZone(source, { id: 'room', kind: 'interior', material: 'stone', lightLevel: 'dim', floorDirection: 'horizontal', label: 'Дом' })
@@ -526,6 +542,45 @@ function houseMap(cells, zones = { main: cells }) {
   }
   return mapClient.decodeTacticalMap(JSON.parse(JSON.stringify(serializeTacticalMap(map))))
 }
+
+test('фасады Митглайда различаются высотой, не закрывают окна и уходят вместе с верхом стен', () => {
+  const map = houseMap([], { 'inn-hall': rectCells(1, 1, 5, 5), stable: rectCells(7, 7, 4, 4) })
+  map.locationId = 'astohan-mittlayd'
+  mapClient.edgeList(map).find(e => e.dir === 's' && e.x === 3 && e.y === 5).kind = 'window'
+  const roofs = paintedRoofs(map, { wallHeight: 1.38 })
+  try {
+    roofs.group.updateMatrixWorld(true)
+    const facades = meshesNamed(roofs.group, 'house-facade:')
+    assert.equal(facades.length, 2)
+    const heights = meshesNamed(roofs.group, 'roof-pitched:').map(o => o.position.y)
+    assert.ok(Math.max(...heights) - Math.min(...heights) > 1)
+    const ray = new THREE.Raycaster(new THREE.Vector3(3.5, .76, 7), new THREE.Vector3(0, 0, -1), 0, 1.3)
+    assert.equal(ray.intersectObjects(facades).length, 0, 'рама оставляет просвет окна')
+    ray.ray.origin.x = 3.825
+    assert.ok(ray.intersectObjects(facades).length, 'брус у правого косяка')
+    roofs.setMode('cutaway')
+    roofs.group.updateMatrixWorld(true)
+    assert.ok(facades.every(f => !f.parent.visible))
+    for (const eave of meshesNamed(roofs.group, 'roof-eave:')) {
+      assert.ok(Math.abs(eave.getWorldPosition(new THREE.Vector3()).y - 1.355) < .001)
+    }
+    roofs.setMode('full')
+    assert.ok(facades.every(f => f.parent.visible))
+  } finally { roofs.dispose() }
+})
+
+test('под вальмой изнутри видна подшивка, в срезе она скрыта', () => {
+  const map = houseMap([...rectCells(1, 1, 6, 3), ...rectCells(1, 4, 3, 4)])
+  const roofs = paintedRoofs(map)
+  try {
+    roofs.group.updateMatrixWorld(true)
+    const lining = roofs.group.getObjectByName('roof-lining:hip')
+    const ray = new THREE.Raycaster(new THREE.Vector3(2.42, 1.12, 3.25), new THREE.Vector3(0, 1, 0))
+    assert.ok(ray.intersectObject(lining).length)
+    roofs.setMode('cutaway')
+    assert.equal(lining.visible, false)
+  } finally { roofs.dispose() }
+})
 
 test('скрытый Г-образный дом получает цельную inferred-крышу, а детали скрываются в cutaway', () => {
   const source = createTacticalMap({ width: 12, height: 12, seed: 'hidden-hip-roof', theme: 'building' })

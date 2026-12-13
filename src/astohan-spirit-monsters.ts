@@ -21,7 +21,7 @@ export function demon(devil: boolean) {
     fang(head,j*.024,-.016,.205-.002*j*j,-.049,.015)
   }
   for (const s of sides) {
-    iris(head,s*.076,.076,.173,.051,.42)
+    iris(head,s*.076,.076,.174,.043,devil?'infernal':'hungry')
     plume(head,[s*.014,.084,.194],[s*.116,.16,.152],[s*.237,.207,.04],.043,dark,hot,dark,.673,[0,1,0])
     fang(jaw,s*.122,-.082,.139,.148,.037,s*.026)
     if (devil) {
@@ -120,7 +120,7 @@ export function draconicSpirit() {
   loft(jaw,[[0,0,0,.104,.056,jade],[0,-.057,.137,.126,.063,gold],
     [0,-.038,.311,.097,.044,ivory]],10)
   for (const s of sides) {
-    iris(head,s*.109,.049,.178,.043)
+    iris(head,s*.11,.049,.18,.045,'drake')
     plume(head,[s*.044,.071,.223],[s*.129,.123,.155],[s*.218,.129,.027],.031,pine,jade,sun,.761,[0,1,0])
     oval(head,[s*.066,-.013,.387],[.036,.021,.021],dusk)
     loft(head,[[s*.096,.119,-.011,.063,.071,brass],[s*.191,.247,-.149,.042,.043,gold],

@@ -1,4 +1,6 @@
 import * as THREE from 'three'
+import { assemble } from './scenery-kit/workshop'
+import { gardenPath } from './astohan-scenery/furniture'
 import { places } from './astohan-scenery/places'
 import { WATER_BED_DEPTH } from './board3d-landscape'
 import { resources } from './board3d-prop-resources'
@@ -132,6 +134,17 @@ export function dressAstohan(
     part.scale.setScalar(piece.scale)
     parent.add(part)
     record(part, true)
+  }
+  // Плиты между ручным насосом и клумбой не входят в объём выбора бочки.
+  if (map.locationId === 'astohan-mittlayd' && models.has(key('rain_barrel-801'))
+    && models.has(key('flower_bed-804')) && [6, 7, 8, 9].every(z => {
+      const c = cellAt(map, 53, z)
+      return c?.revealed && c.passable && !c.elevation && c.zone === 'yards'
+    })) {
+    const stones = assemble(pool, 'yard/mill-path', gardenPath, false)
+    stones.position.set(53.5, 0, 8)
+    stones.scale.set(1.38, 1, 1.014)
+    parent.add(stones)
   }
   // Перед героем ткань и прилавки прореживаются вместе со стенами.
   if (seeThrough) for (const material of pool.materials) seeThrough.wall(material)

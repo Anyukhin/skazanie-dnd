@@ -2,7 +2,9 @@
 
 Справочник к [правилам работы](../AGENTS.md) §§4–6. Выбери разделы, которые
 затрагивает изменение. Для новой ветки поведения добавь свой пример, даже
-если соседние сценарии уже проходят.
+если соседние сценарии уже проходят. Для контента и интерфейса сверь
+[критерии приёмки](content-acceptance.md) и отметь, где выполнен каждый
+сценарий — в партии или в автономном инструменте.
 
 - Пути `sk-…/tests/*.rs` указаны от `rust/crates/`. Например, для проверки
   доступа из `rust/` запусти `cargo test --release --locked -p sk-tactics --test security`.
@@ -68,6 +70,7 @@ Rust](../rust/AGENTS.md) §4. Для рабочего тома действуе�
 | На мирной аудиенции виден план всей галереи. Сверь закрытые двери, скрытых персонажей и улики, начало боя и перезапуск с двумя игроками | `sk-projection/tests/viewer_projection.rs` | `astohan-court-api`, `scenario-hostility-api`, `authored-map-movement` |
 | При создании кампании игрок видит ту же карту, что при входе в комнату. Закрытые места и маршруты доступны администратору | `sk-projection/tests/viewer_projection.rs` | `world-template-api` |
 | Игрок видит только разрешённые сведения. Прогноз не раскрывает скрытую КД через процент попадания. Открытый поток учитывает выход, истечение сессии и смену доступа | `sk-projection/tests/viewer_projection.rs`, `sk-projection/tests/p1.rs`, `sk-tactics/tests/combat_forecast_disclosure.rs` | `viewer-projection-api`, `stream-live-access-api`, `stream-viewer-isolation-api` |
+| Полевой бестиарий. Проверь доступ к архиву, покупку, личные наблюдения и заметки, смену героя, повтор, SSE и восстановление | `sk-rules/tests/field_bestiary.rs`, `test/field-bestiary-ui.test.mjs` | `field-bestiary-api` |
 | Личное наблюдение об иммунитете не переходит другому герою. Запас ячеек врага закрыт в комнате, ответе команды и уже открытом потоке | `sk-projection/tests/viewer_projection.rs`, `sk-rules/tests/observed_immunity.rs` | `enemy-decisions-api` |
 | У медленного читателя очередь ограничена. Комната и присутствие обновляются до последнего состояния, отзыв доступа доставляется напрямую | `sk-infra/tests/narration_stream.rs` | `stream-backpressure-api` |
 | Слова игрока, ход и критическая реплика идут по порядку до автохода врага и переживают устаревшую проекцию и перезапуск | — | `combat-journal-order-api` |
@@ -208,6 +211,9 @@ Rust](../rust/AGENTS.md) §4. Для рабочего тома действуе�
 | [24 модели реквизита](scenery-kit.md), обе отделки, размеры, опоры и освобождение ресурсов | `node --test test/scenery-kit.test.mjs` |
 | 104 предмета на 14 картах Асстохана. Сверь расстановку, туман, проходы, точки входа и цели взаимодействия | `node --test test/astohan-scenery.test.mjs`. Для просмотра всех локаций без тумана используй [атлас](../tools/astohan-atlas/README.md) |
 | Окрестности за краем карты. Проверь повторяемость по сиду, скрытые границы и отсутствие новых целей | `node --test test/board3d-surroundings.test.mjs` |
+| Дороги к видимым дверям, обход препятствий и фасады поселений под туманом | `node --test test/board3d-roads.test.mjs test/board3d-roofs.test.mjs` |
+| Мебель у очага, утварь Ломара и растительность вдоль дороги | `node --test test/astohan-interiors.test.mjs test/astohan-woodland.test.mjs test/prop-supports.test.mjs` |
+| Модели предметов на процедурных картах и объединение неподвижных сеток | `node --test test/board3d-generation.test.mjs test/board3d-batching.test.mjs` |
 | Масштаб, рост фигурок, пределы высоты, каталог моделей | `pnpm models:scale` |
 | Состав четырёх тем Асстохана, 84 стат-блока 2014, позы и рост в [описи фигурок](3d-figures-roster.md) | `node tools/build-3d-figures-roster.mjs --check` и `node --test test/3d-figures-roster.test.mjs test/astohan-enemy-roster.test.mjs test/model-scale.test.mjs`. При изменении моделей пересобери опись без `--check` и сверь разницу |
 | Открытые имена, маскировка и костюмы при движении и без GLB | `node --test test/astohan-npc-figures.test.mjs test/astohan-legends.test.mjs test/astohan-villagers.test.mjs test/astohan-outlaws.test.mjs` |
@@ -219,6 +225,13 @@ Rust](../rust/AGENTS.md) §4. Для рабочего тома действуе�
 | Опыт героя, порог следующего уровня и вехи отряда | `node --test test/hero-experience.test.mjs` |
 | Хват и момент удара героев, видимость и снятие брони | `node --test test/actor-models.test.mjs test/astohan-hero-figures.test.mjs test/equipment-rig.test.mjs test/equipment-models.test.mjs` |
 | Атлас предметов и фактуры | `pnpm props:atlas --check` и `pnpm terrain:tiles --check`. После намеренной пересборки обнови соответствующие хеши через `pnpm props:rights` или `pnpm terrain:rights` в `data/asset-rights.json` |
+
+Для автономных инструментов отдельно проверь [атлас](../tools/astohan-atlas/README.md),
+[бестиарий ведущего](../tools/bestiary/README.md) и [прогулку](../tools/stormberg-walk/README.md).
+Из корня выполни `node --test tools/stormberg-walk/lomar.test.mjs tools/stormberg-walk/cavern.test.mjs tools/stormberg-walk/tavern-life.test.mjs`.
+Проверь подъём и спуск в башне, восстановление ракурса из заметки,
+камеру под сводом и возврат собеседника к занятию в таверне.
+Эти тесты не входят в `pnpm verify`.
 
 Регистрация хеша не подтверждает лицензию. `pnpm maps:preview` показывает
 результат JS-генератора. Для проверки карты в игре используй тесты Rust

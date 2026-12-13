@@ -22,7 +22,9 @@ const server = createServer(async (req, res) => {
   try {
     if (req.headers.host !== host + ':' + port || !['HEAD', 'GET'].includes(req.method)) throw Error()
     if (!req.url.startsWith('/')) throw Error()
-    const path = req.url.split('?')[0].slice(1) || 'index.html'
+    const request = req.url.split('?')[0].slice(1)
+    // Сохранённые ссылки на предварительный просмотр открывают текущую сборку.
+    const path = !request || request === 'app/preview.html' ? 'index.html' : request
     const type = mime[extname(path)]
     if (!type || !/^(?:index\.html|app\/maps\.json|app\/[\w-]+\.(?:js|css|woff2)|assets\/[a-zA-Z0-9._/-]+)$/.test(path) || path.includes('..')) throw Error()
     const data = await getFile(site, path)

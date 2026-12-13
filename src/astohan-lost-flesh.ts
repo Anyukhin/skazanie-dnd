@@ -93,7 +93,7 @@ export function lemure() {
   const jaw=pivot(head,'jaw',[0,-.047,.062])
   oval(jaw,[0,-.154,.093],[.196,.069,.099],flesh)
   for(const s of sides){
-    iris(head,s*.119,.115,.189,.051,-.32)
+    iris(head,s*.119,.115,.186,.047,'drowned')
     tuft(head,[s*.043,.177,.196],[s*.225,.092,.096],.049,flesh,shade,.03)
     for(let i=0;i<3;i++) {
       const x=s*(.038+i*.034)

@@ -169,7 +169,7 @@ export function xorn() {
     sector.rotation.y = a
     body.add(sector)
     const face = pivot(sector, 'head-'+i, [0, .23, .481])
-    iris(face, 0, 0, 0, .154)
+    iris(face, 0, 0, .012, .134, 'watcher')
     for (let k = -2; k <= 2; k++) {
       rock(face, [k*.053, -.091 + k*k*.011, .032], [.047, .035, .039], ridge)
       rock(sector, [k*.063, -.121 - .017*Math.abs(k), .441], [.058, .086, .071], k%2 ? ridge : rockSkin)

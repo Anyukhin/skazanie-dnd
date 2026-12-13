@@ -41,13 +41,11 @@ export function scaledRaider(fish: boolean) {
   oval(jaw, [0, -.012, snout*.55], [.163, .031, snout*.51], dusk)
   for (const s of sides) {
     if (fish) {
-      oval(head, [s*.143, .095, .152], [.075, .079, .062], dark)
-      oval(head, [s*.148, .1, .181], [.048, .052, .044], 'eye')
-      oval(head, [s*.152, .101, .207], [.035, .039, .026], dusk)
+      iris(head,s*.148,.097,.18,.052,'watcher')
       rock(head, [s*.132, .154, .193], [.093, .05, .047], dark).rotation.z = s*.362
       fang(head, s*.104, -.008, .216, -.133, .024, s*.028)
       fang(head, s*.016, -.026, .234, -.064, .019)
-    } else iris(head, s*.117, .117, .161, .057)
+    } else iris(head, s*.117, .117, .166, .047, 'lizard')
     limb(head, [s*.046, .148, .191], [s*.207, .203, .054], .027, .048, skin, dark)
     oval(head, [s*.064, .04, snout], [.024, .013, .027], dusk)
     for (let j = 0; j < 3; j++) fang(head, s*(.047+j*.033), -.023, snout - j*.024, j===2 ? -.091 : -.058, .017)

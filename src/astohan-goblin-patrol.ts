@@ -18,7 +18,7 @@ export function goblinPatrol(guard: boolean) {
   oval(jaw,[0,-.012,.151],[.191,.046,.078],dusk)
   for(const s of sides) {
     oval(head,[s*.187,.032,.141],[.125,.079,.083],skin).rotation.z=s*.339
-    iris(head,s*.144,.099,.216,.072,.354)
+    iris(head,s*.144,.099,.212,.062,guard?'hound':'fox')
     tuft(head,[s*.047,.117,.263],[s*.31,.22,.115],.054,dark,skin,.018)
     fang(jaw,s*.145,-.079,.204,guard?.157:.107,.034,s*.028)
     fang(jaw,s*.066,-.047,.219,.06,.021)

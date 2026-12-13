@@ -61,7 +61,7 @@ function spiderBody(kit: Anatomy) {
     }
     for(let i=0;i<3;i++) {
       const x=s*(.052+i*.081),z=.379-i*.039
-      iris(carapace,x,-.037+i*.031,z,.042-.006*i,.12)
+      iris(carapace,x,-.037+i*.031,z,.033-.005*i,'ocellus')
     }
     loft(carapace, [[s*.093,-.061,.274,.087,.081,shell],[s*.158,-.154,.366,.069,.073,sheen],
       [s*.132,-.252,.399,.051,.042,indigo],[s*.043,-.283,.424,.011,.009,ivory]],9)
@@ -127,7 +127,7 @@ export function nightCourt(name: 'medusa'|'succubus'|'drider') {
     }
   }
   for(const s of sides){
-    iris(head,s*.077,.052,.148,.037,.239)
+    iris(head,s*.077,.052,.15,.036,medusa?'snake':spider?'fey':'human')
     tuft(head,[s*.029,.078,.157],[s*.149,.122,.098],.019,lining,lining,.014)
     loft(head, [[s*.126,.041,.002,.048,.034,skin],[s*.197,.052,-.015,.043,.029,skin],
       [s*.287,.142,-.063,.002,.003,skin]],9,0,[0,1,0])

@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { animateAnimal } from './astohan-fauna-motion'
 import { sculpture, sides } from './astohan-creature-sculpt'
+import { sculptEye, type EyeShape } from './astohan-orbits'
 import { addAstohanJoint } from './astohan-figure-rig'
 
 type Point = [number, number, number]
@@ -18,7 +19,7 @@ const colors = {
 
 export type AstohanBeastSlug = keyof typeof colors
 type Material = THREE.MeshStandardMaterial
-type Palette = { coat: Material; dark: Material; pale: Material; ivory: Material; eyes: Material }
+type Palette = { coat: Material; dark: Material; pale: Material; ivory: Material; eyes: string }
 
 const slugOf = (value: unknown) => String(value ?? '').trim().toLowerCase().replaceAll('_', '-').replace(/\s+/gu, '-')
 export function isAstohanBeastSlug(value: unknown): value is AstohanBeastSlug {
@@ -92,8 +93,13 @@ function legs(torso: THREE.Group, paint: Palette, front: Leg, rear: Leg, feet: '
       lower.name='lower-leg'
       if (feet === 'hoof') {
         for (const split of [-1, 1]) {
-          mesh(leg, 'cloven-hoof', new THREE.BoxGeometry(width * .61, width * .9, width * 1.26),
-            paint.dark, [split * width * .34, -y + width * .45, width * .25])
+          const x=split*width*.32
+          sculpture(undefined,.81,0).loft(leg,[
+            [x*.66,-y+width*.91,0,width*.23,width*.51,coat],
+            [x*.88,-y+width*.66,width*.07,width*.29,width*.59,dark],
+            [x,-y+width*.22,width*.31,width*.34,width*.81,'#241925'],
+            [x,-y,width*.36,width*.32,width*.83,dark],
+          ],9,0,[1,0,0],[0,-1,0]).name='cloven-hoof'
         }
       } else {
         facet(leg, 'paw', paint.dark, [0, -y + width * .38, width * .23], [width * .84, width * .4, width * 1.1])
@@ -119,19 +125,17 @@ function skull(torso: THREE.Group, paint: Palette, at: Point, cranium: Section[]
   return head
 }
 
-function eyes(head: THREE.Group, paint: Palette, x: number, y: number, z: number, radius: number) {
-  for (const side of [-1, 1]) {
-    const brow = facet(head, 'brow', paint.dark, [side * x, y, z], [radius * 1.55, radius * 1.07, radius * 1.62])
-    brow.rotation.y = side * .48
-    brow.rotation.z = side*.34
-    const px=side*(x+radius*.51)
-    facet(head, 'eye', paint.eyes, [px,y,z+radius*1.073],
-      [radius*.93,radius*.57,radius*.81]).rotation.z=side*.29
-    facet(head,'iris',paint.dark,[px,y,z+radius*1.832],[radius*.184,radius*.531,radius*.166])
-    facet(head,'glint',paint.ivory,[px-radius*.216,y+radius*.216,z+radius*1.837],[radius*.125,radius*.135,radius*.141])
-    const lid=facet(head,'eyelid',paint.coat,[px,y+radius*.933,z+radius*.842],[radius*1.57,radius*.618,radius*.756])
-    lid.rotation.z=side*.342
-    lid.rotation.y=side*.328
+function eyes(head: THREE.Group, paint: Palette, x: number, y: number, z: number, radius: number, kind: EyeShape) {
+  const { loft } = sculpture(undefined,.81,0)
+  const coat='#'+paint.coat.color.getHexString(), dark='#'+paint.dark.color.getHexString()
+  for (const s of sides) {
+    sculptEye(head,[s*x,y,z],radius,kind,paint.eyes)
+    // Надбровная дуга уходит в висок. У медведя и кабана она почти горизонтальна.
+    const lift=kind==='bear'||kind==='boar'?.12:.49
+    loft(head,[[s*(x-radius*1.25),y+radius*.28,z+radius*.11,radius*.18,radius*.23,coat],
+      [s*x,y+radius*.74,z,radius*.42,radius*.46,coat],
+      [s*(x+radius*.91),y+radius*(.74+lift),z-radius*.66,radius*.46,radius*.47,coat],
+      [s*(x+radius*1.61),y+radius*.41,z-radius*1.85,.003,.003,dark]],9,.08,[0,1,0])
   }
 }
 
@@ -172,7 +176,7 @@ function bear(torso: THREE.Group, paint: Palette) {
     taper(head, 'cheek-fur', paint.coat, [side * .22, .0, .13], [side * .38, -.17, .08], .133)
   }
   facet(head, 'nose', paint.dark, [0, -.068, .467], [.123, .074, .055])
-  eyes(head, paint, .24, .069, .278, .055)
+  eyes(head,paint,.192,.069,.308,.042,'bear')
   jaw(head, paint, [0, -.19, .17], .178, .276, .065, .072)
   const tail = addAstohanJoint(torso, 'tail', [0, .78, -.78])
   facet(tail, 'tail-stump', paint.dark, [0, -.07, -.105], [.15, .12, .183])
@@ -198,7 +202,7 @@ function direWolf(torso: THREE.Group, paint: Palette) {
     taper(torso, 'neck-fur', paint.coat, [side * .275, 1.08, .46], [side * .42, .91, .19], .12)
   }
   facet(head, 'nose', paint.dark, [0, -.063, .622], [.115, .067, .055])
-  eyes(head, paint, .203, .09, .282, .062)
+  eyes(head,paint,.174,.09,.314,.048,'hound')
   jaw(head, paint, [0, -.17, .2], .167, .39, .057, .112)
   const tail = addAstohanJoint(torso, 'tail', [0, .91, -.8])
   volume(tail, 'brush-tail', paint.dark, [[-.71, -.46, .024, .03], [-.53, -.35, .111, .099], [-.25, -.18, .145, .128], [.04, 0, .111, .095]])
@@ -224,8 +228,25 @@ function lion(torso: THREE.Group, paint: Palette) {
     taper(head, 'mane-flare', paint.dark, [side * .386, -.055, .19], [side * .575, -.295, .02], .138)
     taper(head, 'mane-tuft', paint.dark, [side * .33, -.24, .23], [side * .334, -.547, .11], .153)
   }
-  facet(head, 'nose', paint.dark, [0, -.053, .665], [.133, .06, .043])
-  eyes(head, paint, .2, .13, .528, .054)
+  const {loft}=sculpture(undefined,.81,0)
+  loft(head,[[0,.211,.49,.108,.054,'#c38441'],[0,.119,.552,.077,.066,'#dd9b50'],
+    [0,.061,.606,.072,.054,'#d7984f'],[0,.008,.654,.101,.046,'#d8a361']],12)
+  loft(head,[[0,.016,.651,.081,.047,'#a77247'],[0,-.013,.684,.107,.041,'#472d29'],
+    [0,-.048,.694,.085,.043,'#2c1f24'],[0,-.079,.695,.031,.029,'#321e20']],11).name='nose'
+  for(const s of sides){
+    const dark='#482822'
+    loft(head,[[s*.108,.11,.558,.012,.014,dark],[s*.121,.064,.576,.018,.013,dark],
+      [s*.152,.017,.599,.01,.012,dark],[s*.201,-.033,.587,.003,.004,dark]],8)
+    loft(head,[[s*.067,.149,.562,.012,.019,dark],[s*.133,.167,.554,.028,.029,'#e5af62'],
+      [s*.199,.174,.526,.023,.024,'#ecd692'],[s*.267,.156,.439,.003,.002,dark]],9)
+    facet(head,'nostril',paint.dark,[s*.066,-.028,.718],[.022,.013,.012])
+    for(let i=0;i<4;i++) {
+      loft(head,[[s*.104,-.066-i*.017,.674,.0045,.004,'#7c503e'],
+        [s*.192,-.057-i*.024,.694,.003,.003,'#e8c995'],
+        [s*(.314-i*.019),-.073-i*.029,.656,.001,.001,'#ebd3a6']],6)
+    }
+  }
+  eyes(head,paint,.141,.113,.561,.05,'cat')
   jaw(head, paint, [0, -.154, .41], .194, .231, .051, .082)
   const tail = addAstohanJoint(torso, 'tail', [0, .823, -.83])
   bend(tail, 'long-tail', paint.coat, .041, [[0, 0, .02], [.06, -.14, -.255], [.17, -.034, -.49], [.205, .215, -.621], [.185, .308, -.694]])
@@ -254,7 +275,7 @@ function jackal(torso: THREE.Group, paint: Palette) {
     inner.scale.z = .4
   }
   facet(head, 'nose', paint.dark, [0, -.086, .477], [.059, .045, .042])
-  eyes(head, paint, .13, .054, .204, .036)
+  eyes(head,paint,.114,.054,.225,.031,'fox')
   jaw(head, paint, [0, -.147, .153], .099, .31, .043, .053)
   const tail = addAstohanJoint(torso, 'tail', [0, .67, -.61])
   volume(tail, 'low-tail', paint.coat, [[-.42, -.244, .065, .071], [-.22, -.12, .095, .087], [.02, -.017, .081, .081]])
@@ -275,7 +296,7 @@ function boar(torso: THREE.Group, paint: Palette) {
     taper(head, 'ear', paint.dark, [side * .223, .229, .041], [side * .382, .457, -.024], .102)
     facet(head, 'nostril', paint.dark, [side * .067, -.2, .742], [.029, .022, .014])
   }
-  eyes(head, paint, .265, -.006, .241, .048)
+  eyes(head,paint,.234,-.006,.271,.039,'boar')
   const lower = jaw(head, paint, [0, -.256, .266], .214, .404, .096)
   for (const side of [-1, 1]) {
     bend(lower, 'tusk', paint.ivory, .043,
@@ -314,7 +335,7 @@ function hellHound(torso: THREE.Group, paint: Palette) {
     taper(torso, 'ember-spine', embers, [0, y, z], [0, y + size * 1.98, z - size], size)
   }
   facet(head, 'nose', paint.dark, [0, -.103, .578], [.117, .07, .048])
-  eyes(head, paint, .235, .07, .267, .065)
+  eyes(head,paint,.183,.07,.307,.054,'infernal')
   const lower = jaw(head, paint, [0, -.178, .175], .191, .382, .089, .127)
   facet(lower, 'ember-throat', embers, [0, -.011, .173], [.126, .025, .148])
   const tail = addAstohanJoint(torso, 'tail', [0, .805, -.76])
@@ -349,7 +370,7 @@ function hyena(torso: THREE.Group, paint: Palette) {
     }
   }
   facet(head, 'nose', paint.dark, [0, -.114, .54], [.127, .062, .05])
-  eyes(head, paint, .205, .071, .29, .05)
+  eyes(head,paint,.17,.071,.32,.045,'hound')
   jaw(head, paint, [0, -.2, .173], .176, .35, .067, .089)
   const tail = addAstohanJoint(torso, 'tail', [0, .575, -.632])
   volume(tail, 'short-sloping-tail', paint.dark, [[-.397, -.287, .026, .023],
@@ -371,14 +392,21 @@ function winterCoat(slug: AstohanBeastSlug, body: THREE.Group) {
   }
   if(slug==='lion') {
     for(let i=0;i<22;i++) {
-      const t=i*Math.PI/11,x=Math.cos(t),y=Math.sin(t),bend=.076*Math.cos(i*7.7)
+      const t=i*Math.PI/11,x=Math.cos(t),y=Math.sin(t),bend=.063*Math.cos(i*7.7)
+      const length=.521+.061*Math.sin(i*4.77)
+      loft(head,[[x*.229,y*.241,.334,.073,.064,dark],[x*.344,y*.369,.379,.096,.067,i%2?coat:'#a85429'],
+        [x*.419,y*.467-.045,.354,.069,.048,'#9b4927'],[x*length+.044*y,y*length-.146,.274,.006,.003,dark]],8,.13)
+      tuft(head,[x*.261,y*.265,.441],[x*.402+.061*y,y*.417-.151,.429],.066,i%2?'#aa572f':dark,i%3?coat:'#e3ae5e')
       tuft(head,[x*.327,y*.318,.314],[x*(.58+bend),y*.616-.068,.154],.126,i%2?dark:'#ae5c2c',i%3?'#5c261f':coat)
       tuft(head,[x*.287,y*.288,.159],[x*.53,y*.531-.095,-.168],.137,i%2?'#9b4621':dark,'#5b291d')
     }
     for(const s of sides) {
-      oval(head,[s*.101,-.075,.591],[.123,.091,.088],pale)
+      oval(head,[s*.101,-.072,.609],[.113,.092,.084],pale)
       for(let j=0;j<3;j++)oval(head,[s*(.093+j*.033),-.109+j*.017,.674-.01*j],[.008,.009,.009],dark)
-      tuft(head,[s*.173,.062,.413],[s*.337,-.219,.444],.097,coat,pale)
+      for(let j=0;j<5;j++){
+        tuft(head,[s*(.18+j*.016),.048-j*.047,.454],
+          [s*(.309+j*.014),-.126-j*.069,.39-j*.033],.066,j%2?dark:coat,j===0?pale:coat)
+      }
       tuft(tail,[.18,.258,-.677],[.18+s*.107,.512,-.815],.059,dark,'#4e2017')
     }
   } else if(slug==='brown-bear') {
@@ -451,9 +479,8 @@ const build = { 'brown-bear': bear, 'dire-wolf': direWolf, lion, jackal, 'giant-
 export function buildAstohanBeast(value: unknown): THREE.Group | null {
   const slug = slugOf(value)
   if (!isAstohanBeastSlug(slug)) return null
-  const [coat, dark, pale, ivory, eyes] = colors[slug].map(material)
-  eyes.emissive.copy(eyes.color)
-  eyes.emissiveIntensity=slug==='hell-hound'?1.65:.79
+  const [coat,dark,pale,ivory] = colors[slug].slice(0,4).map(material)
+  const eyes = colors[slug][4]
   const root = new THREE.Group()
   root.name = 'astohan-beast:' + slug
   root.userData.astohanBeastSlug = slug

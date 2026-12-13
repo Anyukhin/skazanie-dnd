@@ -1,4 +1,5 @@
 import { Group } from 'three'
+import { sculptEye } from './astohan-orbits'
 import type { ActorPose } from './actor-models'
 import { addAstohanJoint, registerAstohanRig } from './astohan-figure-rig'
 import { sculpture, edge, horn, ivory, jade, joint, shade, shell, tip, weatherSurface, type Sculpture } from './astohan-creature-sculpt'
@@ -96,13 +97,9 @@ function headAndFeelers(body: Group, { loft, oval, spine }: Sculpture) {
       const angle = s * (.29 + i*.37)
       const socket = oval(head, [x, y, z], [r*1.49, r*1.06, r*.84], '#081522')
       socket.rotation.set(0, angle, s*.31)
-      const eye = oval(eyes, [x+s*r*.18, y, z+r*.49], [r*1.07, r*.574, r*.56], 'eye')
-      eye.rotation.copy(socket.rotation)
-      if (!i) {
-        const pupil = oval(eyes, [x+s*.021, y, z+r], [.012, .043, .012], '#280f13')
-        pupil.rotation.y = angle
-        oval(eyes, [x+s*.036, y+.018, z+r*.99], [.009, .008, .009], '#fff0bd')
-      }
+      const eye=sculptEye(eyes,[x+s*r*.21,y,z+r*.61],r,i?'ocellus':'lizard','#f4ac34')
+      eye.rotation.y=angle
+      eye.rotation.z=s*.23
     }
     loft(head, [
       [s*.35, -.015, .115, .121, .119, joint], [s*.327, -.128, .284, .10, .088, shell],

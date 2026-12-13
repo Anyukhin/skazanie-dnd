@@ -17,6 +17,7 @@ import { entrance, tavernId, tavernPlan, tavernSign } from './tavern-portal'
 import { addCourt } from './court'
 import { addPalace } from './palace'
 import { furnish, makeSpace } from './space'
+import { createLomarTower } from './lomar'
 import '../../src/action-buttons.css'
 import './walk.css'
 
@@ -47,13 +48,53 @@ export function createViewer() {
   renderer.toneMapping = THREE.ACESFilmicToneMapping
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = THREE.PCFShadowMap
-  return { renderer, environment: createBoardEnvironment(renderer)?.texture ?? null }
+  // Three переиспользует загруженные картинки пакета стиля между локациями.
+  // Встроенные текстуры GLB имеют одноразовые blob-адреса и в кэш не входят.
+  THREE.Cache.enabled = true
+  const actors = new Map<number, ReturnType<typeof createActorModel>>()
+  const actor = (index: number) => {
+    const { label, key, role, height } = party[index]
+    if (!actors.has(index)) {
+      const loaded = loadActorModelManifest().then(manifest =>
+        createActorModel({ id: 'guest-' + index, label, modelKey: key, archetype: role ?? 'warrior', kind: index ? 'neutral' : 'hero' }, { height, manifest }))
+      actors.set(index, loaded)
+      loaded.catch(() => actors.delete(index))
+    }
+    return actors.get(index)!
+  }
+  // Для совпадающих картинок на соседних локациях сохраняем один Source.
+  // Three ведёт собственный счётчик ссылок и различает разные режимы фильтрации.
+  const sources = new WeakMap<HTMLImageElement, THREE.Texture['source']>()
+  function shareMaps(scene: THREE.Scene) {
+    const seen = new Set<THREE.Material>()
+    scene.traverse(node => {
+      if (!(node instanceof THREE.Mesh)) return
+      for (const material of Array.isArray(node.material) ? node.material : [node.material]) {
+        if (seen.has(material)) continue
+        seen.add(material)
+        for (const texture of Object.values(material)) {
+          if (!(texture instanceof THREE.Texture) || !(texture.image instanceof HTMLImageElement)) continue
+          const shared = sources.get(texture.image)
+          if (shared) texture.source = shared
+          else sources.set(texture.image, texture.source)
+        }
+      }
+    })
+  }
+  let retired: (() => void) | undefined
+  function release() { retired?.(); retired = undefined }
+  return {
+    renderer, actor, shareMaps, environment: createBoardEnvironment(renderer)?.texture ?? null,
+    release, retire(cleanup: () => void) { release(); retired = cleanup },
+  }
 }
 
-export async function openWalk({ renderer, environment }: ReturnType<typeof createViewer>, entry: Location, paused: () => boolean, travel: () => void) {
+export async function openWalk({ renderer, environment, actor, retire, release, shareMaps }: ReturnType<typeof createViewer>, entry: Location, paused: () => boolean, travel: () => void) {
+  performance.mark('walk:opening')
   const controller = new AbortController()
   const { signal } = controller
   const palace = entry.id === palaceId
+  const lomar = entry.id === 'astohan-lomar-tower'
   const tavern = entry.id === tavernId
   const decoded = tavern ? tavernPlan() : decodeTacticalMap(entry.map)
   if (!decoded) throw Error('Карта недоступна')
@@ -62,12 +103,22 @@ export async function openWalk({ renderer, environment }: ReturnType<typeof crea
   // Прорезаем выход только в копии для прогулки. Рёбра наружного портала
   // нужны отделке и ограничению высоты камеры.
   const interior = { ...map, edges: { ...map.edges } }
+  // В прогулке на месте тактической миниатюры стоит винтовая лестница.
+  if (lomar) interior.props = map.props.filter(p => p.id !== 'astohan-lomar-tower:stairs-to-upper-floor')
   for (const [id, edge] of Object.entries(interior.edges)) {
+    // У границы пещеры вместо среза кладки видна скальная порода.
+    if (map.theme === 'cave' && edge.kind === 'wall' && (!cellAt(map, edge.x, edge.y)
+      || !cellAt(map, edge.x + Number(edge.dir === 'e'), edge.y + Number(edge.dir === 's')))) delete interior.edges[id]
     if (palace && edge.dir === 's' && edge.y === 16 && [11, 12].includes(edge.x)) delete interior.edges[id]
   }
   // Для сундука нужна модель с отдельной крышкой. Сбор габаритов прочего
   // реквизита сам по себе не должен менять действия и оформление доски.
-  for (const prop of map.props) if (prop.assetId === 'chest') prop.interactive = true
+  for (const prop of map.props) {
+    if (prop.assetId === 'chest') prop.interactive = true
+    // В прогулке северную половину площадки занимают ступени. Кости
+    // Вулканиса остаются на ровном камне у подножия лестницы.
+    if (prop.id === 'astohan-vulkanis-brazier:vulkanis-hips') prop.footprint = prop.footprint.filter(cell => cell.y === 21)
+  }
   const scene = new THREE.Scene()
   const camera = new THREE.PerspectiveCamera(54, 1, .035, palace ? 90 : 230)
   function resize() {
@@ -84,10 +135,14 @@ export async function openWalk({ renderer, environment }: ReturnType<typeof crea
   const heights = visibleTerrainHeightRange(map)
   const sun = new THREE.DirectionalLight(light.sunColor, light.sun)
   sun.castShadow = true
+  // На больших картах глубину всей местности пересчитываем до 30 раз
+  // в секунду. Управление и кадр персонажа остаются на частоте экрана.
+  sun.shadow.autoUpdate = palace
+  let lastShadow = -Infinity
   sun.shadow.mapSize.setScalar(2048)
   sun.shadow.bias = -.00025
   sun.shadow.normalBias = .018
-  fitSunShadow(sun, { minX: 0, maxX: map.width, minZ: 1, maxZ: palace ? 31 : map.height, minY: heights.min, maxY: heights.max + 6 })
+  fitSunShadow(sun, { minX: 0, maxX: map.width, minZ: 1, maxZ: palace ? 31 : map.height, minY: heights.min, maxY: heights.max + (lomar ? 19 : 6) })
   const sky = new THREE.HemisphereLight(light.hemisphereSky, light.hemisphereGround, light.hemisphere)
   const reflected = new THREE.DirectionalLight('#d5e7ff', 0)
   reflected.position.set(1, .7, -1.6)
@@ -124,43 +179,53 @@ export async function openWalk({ renderer, environment }: ReturnType<typeof crea
     sky.intensity = Math.max(sky.intensity, 1.21)
   }
   renderer.toneMappingExposure = tavern ? 1.12 : light.exposure
+  performance.mark('walk:decoded')
+  const models = Promise.all((palace ? party : party.slice(0, 1)).map((_, index) => actor(index)))
   const board = tavern ? null : createBoard3DScene(interior, {
-    lighting: true, roofMode: palace ? 'hidden' : 'full', darkness, surroundings: !palace, backdropStyle: 'landscape',
+    lighting: true, roofMode: palace ? 'hidden' : 'full', darkness, surroundings: !palace && map.theme !== 'cave', backdropStyle: 'landscape',
     collectWalkBounds: p => p.blocksMove || (!palace && solidDecoration(p.assetId)),
     liveDoors: new Set(map.doors.map(door => door.id)), pointLightShadows: false, landscapeDetail: 'reduced',
   })
+  performance.mark('walk:board')
   if (board) scene.add(board.group)
   const space = makeSpace()
   const layout = tavern ? buildTavern(scene, space.block) : null
   if (palace) addCourt(scene, space.block)
-  const manifest = await loadActorModelManifest()
-  const [hero, ...court] = await Promise.all((palace ? party : party.slice(0, 1)).map(async ({ label, key, role, height, x, z, yaw }, index) => {
-    const model = await createActorModel({ id: 'guest-' + index, label, modelKey: key, archetype: role ?? 'warrior', kind: index ? 'neutral' : 'hero' }, { height, manifest })
+  performance.mark('walk:preActors')
+  const [hero, ...court] = await models
+  ;[hero, ...court].forEach((model, index) => {
+    const { x, z, yaw, height } = party[index]
+    model.visible = true
     model.position.set(x, 0, z)
     model.rotation.y = yaw
+    model.setPose('idle', 0)
     model.setPose('idle')
     model.update(.17 * (index + 1))
     scene.add(model)
     if (index) space.block(x - .18, z - .18, x + .18, z + .18, height)
-    return model
-  }))
+  })
+  performance.mark('walk:actors')
   while (board && !board.propsReady) await new Promise(resolve => setTimeout(resolve, 25))
+  performance.mark('walk:models')
   await document.fonts.ready
+  const additions: Entry[] = []
   if (palace && board) {
-    addPalace(scene, board, space.block)
+    additions.push(...addPalace(scene, board, space.block))
     tavernSign(scene)
   }
   const terrain = palace || !board ? null : landscape(map, board, space, scene)
-  const height = (point: THREE.Vector3) => terrain ? terrain(point.x, point.z) : palace ? palaceFloor(point) : 0
+  const tower = lomar ? createLomarTower(scene, space) : null
+  const height = (point: THREE.Vector3) => tower?.height() ?? (terrain ? terrain(point.x, point.z) : palace ? palaceFloor(point) : 0)
   const doors = !board ? [] : palace ? furnish(map, board, space.block, scene) : dressDoors(board, map, space.block)
-  const additions: Entry[] = []
   for (const { minX, maxX, minZ, maxZ, low, high, label, overhead } of board ? sceneryBounds(board.group) : []) {
     const bounds = space.block(minX, minZ, maxX, maxZ, high, low, undefined, overhead)
     additions.push({ bounds, label, x: (minX + maxX) / 2, z: (minZ + maxZ) / 2,
       prompt: 'Осмотреть · ' + label, dismiss: 'Закончить осмотр', text: 'Высота — ' + Math.round((high - low) * 152.4) + ' см.' })
   }
+  performance.mark('walk:geometry')
   const spawn = layout?.spawn ?? arrival(map, space)
   hero.position.set(spawn.x, 0, spawn.z)
+  performance.mark('walk:spawn')
   const ui = get('#tavern-ui')
   const life = layout ? await createTavernLife(scene, layout, space, hero, ui) : null
   const exit = layout?.exit ?? (palace ? entrance : null)
@@ -185,21 +250,24 @@ export async function openWalk({ renderer, environment }: ReturnType<typeof crea
   function free(x: number, z: number) {
     if (!Number.isFinite(x) || !Number.isFinite(z) || x < 0 || z < 0 || x >= map.width || z >= (palace ? 31 : map.height)) return false
     if (life?.blocked(x, z)) return false
+    if (tower?.level()) return tower.free(x, z)
     return (palace && z >= 17 ? x > 4 && x < 19 : !!cellAt(map, Math.floor(x), Math.floor(z))?.passable) && space.canStand(x, z, terrain?.(x, z) ?? 0)
   }
   function restore(view?: Partial<View>) {
     const { x = spawn.x, z = spawn.z } = view ?? {}
-    if (view?.id && !free(x, z)) {
+    const oldLevel = tower?.level()
+    if (tower && !tower.restore(view?.level)) return false
+    if (view?.id && !tower?.level() && !free(x, z)) {
       const spot = new THREE.Vector3(x, terrain?.(x, z) ?? 0, z)
       for (const door of doors) door.clear(spot)
     }
-    if (!free(x, z)) return false
+    if (!free(x, z)) { tower?.restore(oldLevel); return false }
     stop()
     life?.close()
     companion = undefined
     focus = 0
     yaw = view?.yaw ?? spawn.yaw
-    pitch = clamp(view?.pitch ?? (palace ? .29 : tavern ? .17 : .205), -.1, .94)
+    pitch = clamp(view?.pitch ?? (palace ? .29 : tavern ? .17 : lomar && z > 44 ? -.134 : .205), lomar ? -.48 : -.1, .94)
     distance = zoom = clamp(view?.zoom ?? 2.26, 1.02, 4)
     p.set(x, 0, z)
     vertical = p.y = height(p)
@@ -215,6 +283,16 @@ export async function openWalk({ renderer, environment }: ReturnType<typeof crea
   reset()
   function nearby() {
     selected = undefined
+    const stairs = tower?.near(p)
+    if (stairs || tower?.level()) {
+      speaking = undefined
+      speech.hidden = true
+      interact.hidden = !stairs
+      interact.toggleAttribute('disabled', false)
+      const hint = stairs && tower ? (stairs.to > tower.level() ? 'Подняться ' : 'Спуститься ') + stairs.label.toLowerCase() : ''
+      if (action.textContent !== hint) action.textContent = hint
+      return
+    }
     let best = Infinity
     for (const item of targets) {
       const d = approach(item, p)
@@ -247,6 +325,17 @@ export async function openWalk({ renderer, environment }: ReturnType<typeof crea
   }
   function activate() {
     if (paused()) return
+    const landing = tower?.travel(p)
+    if (landing) {
+      stop()
+      speaking = undefined
+      yaw = landing.yaw
+      hero.rotation.y = Math.PI - yaw
+      vertical = p.y
+      pitch = .16
+      nearby()
+      return
+    }
     if (nearExit) { stop(); travel(); return }
     if (life) {
       if (life.talking()) { life.close(); companion = undefined }
@@ -302,7 +391,7 @@ export async function openWalk({ renderer, environment }: ReturnType<typeof crea
   canvas.onpointermove = e => {
     if (paused() || !canvas.hasPointerCapture(e.pointerId)) return
     yaw += e.movementX * .005
-    pitch = clamp(pitch + e.movementY * .004, -.1, .94)
+    pitch = clamp(pitch + e.movementY * .004, lomar ? -.48 : -.1, .94)
   }
   canvas.onwheel = e => {
     e.preventDefault()
@@ -313,6 +402,18 @@ export async function openWalk({ renderer, environment }: ReturnType<typeof crea
   const anchor = new THREE.Vector3(), back = new THREE.Vector3()
   const area = get('#area'), compass = get('#compass')
   const offset = new THREE.Vector3()
+  performance.mark('walk:controls')
+  if (board) {
+    // Число ламп входит в ключ WebGL-программы. Нулевые лампы оставляют
+    // неизменными цвет и яркость света при переходе между разными картами.
+    let lights = 0
+    scene.traverseVisible(node => { if (node instanceof THREE.PointLight) lights++ })
+    for (; lights < 9; lights++) scene.add(new THREE.PointLight(0, 0))
+    shareMaps(scene)
+    await renderer.compileAsync(scene, camera)
+    performance.mark('walk:compiled')
+  }
+  let first = true
   let scheduled = 0
   function frame(now: number) {
     if (signal.aborted) return
@@ -330,10 +431,11 @@ export async function openWalk({ renderer, environment }: ReturnType<typeof crea
     const pace = (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 2.6 : 1.25) / Math.max(1, Math.hypot(right, forward))
     velocity.x = damp(velocity.x, (forward * sn + right * cs) * pace, 20, dt)
     velocity.z = damp(velocity.z, (-forward * cs + right * sn) * pace, 20, dt)
-    doors.forEach(door => door.step(dt, p))
+    if (!tower?.level()) doors.forEach(door => door.step(dt, p))
     items?.update(speaking, dt)
     offset.copy(p)
-    space.move(p, velocity.x * dt, velocity.z * dt)
+    const floorSpace = tower?.space() ?? space
+    floorSpace.move(p, velocity.x * dt, velocity.z * dt)
     offset.subVectors(p, offset)
     const speed = offset.length() / Math.max(.001, dt)
     const walking = speed > .09
@@ -358,8 +460,8 @@ export async function openWalk({ renderer, environment }: ReturnType<typeof crea
     vertical = damp(vertical, p.y, 19, dt)
     anchor.set(p.x, vertical + .93 + .22 * focus, p.z)
     back.set(-sn * Math.cos(tilt), Math.sin(tilt), cs * Math.cos(tilt))
-    let limit = space.clearance(anchor, back, 4)
-    if (terrain) for (let d = .07; d < limit; d += .07) {
+    let limit = floorSpace.clearance(anchor, back, 4)
+    if (terrain && !tower?.level()) for (let d = .07; d < limit; d += .07) {
       if (anchor.y + d * back.y < terrain(p.x + d * back.x, p.z + d * back.z) + .13) { limit = Math.max(.035, d - .075); break }
     }
     distance = Math.min(limit, damp(distance, Math.min(zoom, limit), 8, dt))
@@ -372,6 +474,10 @@ export async function openWalk({ renderer, environment }: ReturnType<typeof crea
     camera.lookAt(anchor)
     hero.visible = distance > .57
     camera.updateMatrixWorld()
+    if (now - lastShadow >= 1000 / 30) {
+      sun.shadow.needsUpdate = true
+      lastShadow = now
+    }
     board?.animate(now)
     board?.updatePropVisibility(camera)
     layout?.step(dt)
@@ -379,18 +485,26 @@ export async function openWalk({ renderer, environment }: ReturnType<typeof crea
     if (windows) windows.visible = true
     reflected.intensity = palace ? THREE.MathUtils.smoothstep(p.z, 15, 18) * 1.25 : .84
     if (!palace) board?.setSeeThroughTargets([{ x: p.x, y: p.y + .69, z: p.z, radius: .72 }])
+    if (first) performance.mark('walk:preRender')
     renderer.render(scene, camera)
+    if (first) {
+      performance.mark('walk:render')
+      first = false
+      release()
+      canvas.dataset.resources = JSON.stringify({ ...renderer.info.memory, programs: renderer.info.programs?.length })
+    }
     nearby()
     const zone = cellAt(map, Math.floor(p.x), Math.floor(p.z))?.zone
-    const room = tavern ? 'Штормберг · отдельная прогулка' : map.zones.find(item => item.id === zone)?.label || (palace ? 'Южный двор · эскиз' : 'Осмотр местности')
+    const room = tower?.room() ?? (tavern ? 'Штормберг · отдельная прогулка' : map.zones.find(item => item.id === zone)?.label || (palace ? 'Южный двор · эскиз' : 'Осмотр местности'))
     if (area.textContent !== room) area.textContent = room
     compass.style.transform = 'rotate(' + -yaw + 'rad)'
-    canvas.dataset.state = JSON.stringify({ id: entry.id, scenery: additions.length, pitch, zoom, y: p.y, crown, x: p.x, z: p.z, yaw, distance, walking, room, source: hero.source, doors: doors.map(door => door.open), leaves: doors.map(door => door.angles()), tavern: life?.snapshot(), chest: items?.openness, action: action.textContent })
+    canvas.dataset.state = JSON.stringify({ id: entry.id, level: tower?.level(), scenery: additions.length, pitch, zoom, y: p.y, crown, x: p.x, z: p.z, yaw, distance, walking, room, source: hero.source, doors: doors.map(door => door.open), leaves: doors.map(door => door.angles()), tavern: life?.snapshot(), chest: items?.openness, action: action.textContent })
   }
   scheduled = requestAnimationFrame(frame)
   return {
     entry, map, free, restore, stop, talking: () => !!life?.talking(),
-    capture: () => ({ id: entry.id, name: entry.name, x: p.x, z: p.z, yaw, pitch: Math.min(.94, pitch + focus), zoom }),
+    stairs: () => tower?.stairs() ?? [],
+    capture: () => ({ id: entry.id, level: tower?.level(), name: entry.name, x: p.x, z: p.z, yaw, pitch: Math.min(.94, pitch + focus), zoom }),
     async snapshot() {
       renderer.render(scene, camera)
       const mini = document.createElement('canvas')
@@ -407,27 +521,32 @@ export async function openWalk({ renderer, environment }: ReturnType<typeof crea
       interact.hidden = speech.hidden = true
       life?.dispose()
       ui.replaceChildren()
-      for (const actor of [hero, ...court]) { actor.removeFromParent(); actor.dispose() }
-      // Сначала отделяем добавленные в прогулке детали от общих моделей доски.
-      const materials = new Set<THREE.Material>()
-      const extras: THREE.Object3D[] = []
-      board?.group.traverse(node => { if (node.userData.walkOwned) extras.push(node) })
-      board?.group.removeFromParent()
-      for (const extra of extras) scene.add(extra)
-      scene.traverse(node => {
-        if (node instanceof THREE.InstancedMesh) node.dispose()
-        if (!(node instanceof THREE.Mesh)) return
-        node.geometry.dispose()
-        for (const mat of Array.isArray(node.material) ? node.material : [node.material]) materials.add(mat)
-      })
-      for (const mat of materials) {
-        if ('map' in mat && mat.map instanceof THREE.Texture) mat.map.dispose()
-        mat.dispose()
-      }
-      board?.dispose()
-      sun.shadow.dispose()
-      scene.clear()
-      renderer.renderLists.dispose()
+      for (const model of [hero, ...court]) model.removeFromParent()
+      // Освобождаем старые материалы сразу после первого кадра новой сцены.
+      // Тогда Three может переиспользовать ещё живые программы шейдеров.
+      retire(clearScene)
     },
+  }
+  function clearScene() {
+    // Сначала отделяем добавленные в прогулке детали от общих моделей доски.
+    const materials = new Set<THREE.Material>()
+    const extras: THREE.Object3D[] = []
+    board?.group.traverse(node => { if (node.userData.walkOwned) extras.push(node) })
+    board?.group.removeFromParent()
+    for (const extra of extras) scene.add(extra)
+    scene.traverse(node => {
+      if (node instanceof THREE.InstancedMesh) node.dispose()
+      if (!(node instanceof THREE.Mesh)) return
+      node.geometry.dispose()
+      for (const mat of Array.isArray(node.material) ? node.material : [node.material]) materials.add(mat)
+    })
+    for (const mat of materials) {
+      if ('map' in mat && mat.map instanceof THREE.Texture) mat.map.dispose()
+      mat.dispose()
+    }
+    board?.dispose()
+    sun.shadow.dispose()
+    scene.clear()
+    renderer.renderLists.dispose()
   }
 }

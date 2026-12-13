@@ -1,6 +1,7 @@
 import { BufferGeometry, Color, Float32BufferAttribute, Mesh, MeshStandardMaterial, Vector3, type Group } from 'three'
 import { addAstohanJoint as pivot } from './astohan-figure-rig'
-import { dusk, gold, hand, horn, ivory, sides, type Point } from './astohan-creature-sculpt'
+import { sculptEye } from './astohan-orbits'
+import { gold, hand, horn, ivory, sides, type Point } from './astohan-creature-sculpt'
 import { animal, type Animal } from './astohan-fauna-motion'
 
 type Palette = [shadow: string, scales: string, crest: string, belly: string, hornTip: string]
@@ -62,9 +63,8 @@ function muzzle(a: Animal,p: Palette,at: Point,serpent=false) {
     [0,-.082,.275,.154,.073,belly],[0,-.08,.424,.141,.064,crest],[0,-.063,.479,.106,.039,shadow]],12,.128)
   oval(jaw,[0,-.031,.252],[.145,.052,.203],'#7e2334')
   for(const s of sides) {
-    oval(head,[s*.194,.077,.196],[.093,.068,.071],dusk).rotation.z=s*.48
-    oval(head,[s*.204,.076,.228],[.067,.037,.056],'eye').rotation.z=s*.48
-    oval(head,[s*.209,.079,.28],[.01,.036,.014],dusk)
+    sculptEye(head,[s*.193,.078,.227],serpent?.052:.06,serpent?'snake':'drake',
+      p===snow?'#8be2f9':p===brass?'#79ba92':p===lake?'#abdfff':'#ebad39')
     loft(head,[[s*.113,.089,.242,.032,.029,shadow],[s*.188,.139,.201,.054,.054,crest],
       [s*.265,.183,.092,.049,.043,scales],[s*.338,.213,-.017,.002,.003,tip]],9,.19,[0,0,1])
     oval(head,[s*.097,.032,.509],[.037,.024,.044],shadow).rotation.x=.31

@@ -1,4 +1,4 @@
-import { brass, cobalt, cyan, dusk, gold, hand, ivory, night, pearl, pivot, rose, sides, spirit, sun, teal, type Point } from './astohan-spirit-sculpt'
+import { brass, cobalt, cyan, gold, hand, ivory, night, pearl, pivot, rose, sides, spirit, sun, teal, type Point } from './astohan-spirit-sculpt'
 
 /** Обитатель звёздной пустоты. Щупальца тянутся в разные стороны от мягкого колокола. */
 export function aberration() {
@@ -13,15 +13,13 @@ export function aberration() {
       const x = s*(.08+i*.049)
       plume(head,[x,.285,.068],[x*1.193,.44-i*.034,-.064],[x*1.56,.601-i*.05,-.352],
         .066,dark,shell,rose,.62)
-      if (i<3) iris(head,s*(.169+.043*i),.249-.091*i,.243-.042*i,.034)
+      if (i<3) iris(head,s*(.169+.043*i),.249-.091*i,.254-.042*i,.03,'ocellus')
       const y=.326+i*.042
       plume(head,[s*.026,y-.044,.239-i*.053],[s*.156,y+.021,.153-i*.066],
         [s*.282,y+.047,-.113-i*.034],.044,dark,shell,rose,.452,[0,1,0])
     }
   }
-  oval(head,[0,.171,.29],[.166,.164,.081],dark)
-  oval(head,[0,.171,.333],[.132,.135,.071],'eye')
-  oval(head,[0,.167,.395],[.038,.106,.019],dusk)
+  iris(head,0,.171,.306,.132,'watcher')
   for (let i=0;i<9;i++) {
     const t=i*Math.PI*2/9, x=Math.sin(t), z=Math.cos(t)
     const tendril = pivot(body,'tail-'+i,[x*.166,0,z*.123])
@@ -113,7 +111,7 @@ export function tidalSpirit() {
   loft(head,[[0,-.049,.011,.092,.084,teal],[0,.142,.037,.184,.131,deep],
     [0,.293,0,.207,.142,sea],[0,.429,-.071,.154,.101,cyan],[0,.491,-.174,.051,.041,foam]],12,.21)
   for (const s of sides) {
-    iris(head,s*.077,.138,.147,.056)
+    iris(head,s*.077,.138,.151,.052,'snake')
     for (let i=0;i<5;i++) {
       const x=s*(.038+i*.043)
       plume(head,[x,.175,.094],[x*1.176,.409-i*.038,-.014],[x*1.72,.561-i*.065,-.208],
@@ -146,7 +144,7 @@ export function elementalPair() {
     const head=pivot(imp,'head-'+hand(s))
     rock(head,[0,.073,0],[.249,.219,.213],base)
     for (const d of sides) {
-      iris(head,d*.091,.078,.154,.054)
+      iris(head,d*.091,.078,.167,.049,fire?'infernal':'drowned')
       for (let i=0;i<4;i++) {
         const x=d*(.024+i*.052)
         plume(head,[x,.143,.066],[x*1.23,.297-i*.038,-.027],
@@ -177,7 +175,7 @@ export function woodlandSprite() {
   loft(head,[[0,-.153,.014,.101,.098,bark],[0,-.042,0,.221,.178,gold],
     [0,.148,-.037,.297,.201,brass],[0,.23,-.063,.273,.186,bark]],12,.19)
   for (const s of sides) {
-    iris(head,s*.101,.029,.145,.057)
+    iris(head,s*.101,.029,.151,.049,'fey')
     const leg=pivot(body,hand(s)+'Leg',[s*.11,-.006,.053*s])
     loft(leg,[[0,0,0,.086,.093,brass],[s*.037,-.179,.055,.069,.061,bark],
       [s*.058,-.347,.006,.062,.068,brass],[s*.048,-.429,.019,.092,.094,bark]],9)

@@ -35,7 +35,9 @@ async function start() {
       loadingMap = true
       loading.hidden = false
       loading.textContent = entry === tavern ? 'Входим в «Семь узлов»…' : 'Открываем карту «' + entry.name + '»…'
+      performance.mark('walk:change')
       active?.dispose()
+      performance.mark('walk:disposed')
       active = undefined
       delete canvas.dataset.state
       try {
@@ -112,10 +114,12 @@ async function start() {
 
 function drawPlan(walk: Walk) {
   const { entry, map } = walk
-  const { x, z, yaw } = walk.capture()
-  const left = entry.id === tavernId ? 5 : 0, top = entry.id === tavernId ? 3 : 0
-  const width = map.width - left, height = entry.id === palaceId ? 31 : map.height - top
-  const scale = 16
+  const { x, z, yaw, level } = walk.capture()
+  const left = level ? 20 : entry.id === tavernId ? 5 : 0
+  const top = level ? 14 : entry.id === tavernId ? 3 : 0
+  const width = level ? 20 : map.width - left
+  const height = level ? 20 : entry.id === palaceId ? 31 : map.height - top
+  const scale = level ? 32 : 16
   chart.width = width * scale
   chart.height = height * scale
   chart.style.width = 'min(660px,77vw,' + 60 * width / height + 'vh)'
@@ -126,14 +130,22 @@ function drawPlan(walk: Walk) {
   c.translate(-left, -top)
   for (let j = top; j < height + top; j++) for (let i = left; i < width + left; i++) {
     const cell = cellAt(map, i, j)
+    if (level) {
+      if (walk.free(i + .5, j + .5)) {
+        c.fillStyle = '#b88453'
+        c.fillRect(i, j, 1, 1)
+      }
+      continue
+    }
     if (!cell && !(entry.id === palaceId && j >= 17 && walk.free(i + .5, j + .5))) continue
     c.fillStyle = cell?.surface === 'water' ? '#3d6575' : !walk.free(i + .5, j + .5) ? '#4e4137'
       : cell?.material === 'grass' ? '#76855b' : cell?.material === 'wood' ? '#b88453' : '#b5a286'
     c.fillRect(i, j, 1, 1)
   }
-  for (const edge of edgeList(map)) {
-    if (edge.kind === 'none' || entry.id === palaceId && edge.dir === 's' && edge.y === 16 && [11, 12].includes(edge.x)) continue
-    c.strokeStyle = edge.kind === 'door' ? '#ffe987' : '#392318'
+  for (const edge of level ? [] : edgeList(map)) {
+    if (edge.kind === 'none') continue
+    const gate = entry.id === palaceId && edge.dir === 's' && edge.y === 16 && [11, 12].includes(edge.x)
+    c.strokeStyle = gate || edge.kind === 'door' ? '#ffe987' : '#392318'
     c.lineWidth = .23
     c.beginPath()
     c.moveTo(edge.x + 1, edge.y + 1)
@@ -152,6 +164,17 @@ function drawPlan(walk: Walk) {
     c.strokeText(label, door.x, door.z - .45)
     c.fillText(label, door.x, door.z - .45)
   }
+  for (const stair of walk.stairs()) {
+    c.fillStyle = '#ffe4a8'
+    c.strokeStyle = '#27160a'
+    c.lineWidth = level ? .16 : .4
+    c.fillRect(stair.x - .7, stair.z - .7, 1.4, 1.4)
+    c.font = level ? 'bold .9px Alegreya, Georgia, serif' : 'bold 2px Alegreya, Georgia, serif'
+    const labelZ = stair.z + (level ? stair.z > 24 ? 2.2 : -1.6 : -1.2)
+    c.textAlign = 'center'
+    c.strokeText(stair.label, stair.x, labelZ)
+    c.fillText(stair.label, stair.x, labelZ)
+  }
   c.translate(x, z)
   c.rotate(yaw)
   const r = Math.max(.58, width * .017)
@@ -166,13 +189,13 @@ function drawPlan(walk: Walk) {
   c.closePath()
   c.fill()
   c.stroke()
-  get('#plan-title').textContent = entry.name
+  get('#plan-title').textContent = entry.name + (level != null ? ' · Этаж ' + (level + 1) : '')
   const status = get('#plan-status')
   status.textContent = 'Стрелка показывает героя. Нажмите на свободное место для перехода.'
   chart.onclick = event => {
     const box = chart.getBoundingClientRect()
     const x = left + (event.clientX - box.left) * width / box.width, z = top + (event.clientY - box.top) * height / box.height
-    if (walk.restore({ x, z, yaw })) plan.close()
+    if (walk.restore({ x, z, yaw, level })) plan.close()
     else status.textContent = 'Здесь нет прохода. Выберите свободное место.'
   }
 }

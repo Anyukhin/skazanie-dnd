@@ -40,7 +40,7 @@ export function mirage() {
     [0,.094,0,.258,.174,ivory],[0,.23,-.032,.22,.141,sun],[0,.321,-.074,.042,.083,rose]],16,.1,[-1,0,0])
   loft(mask,[[0,-.106,.227,.061,.031,brass],[0,-.077,.272,.048,.045,ivory],[0,.132,.136,.017,.024,sun]],8)
   for (const s of sides) {
-    iris(mask,s*.111,.026,.171,.067,.36)
+    iris(mask,s*.111,.026,.176,.058,'wraith')
     plume(mask,[s*.033,.07,.195],[s*.149,.137,.157],[s*.324,.23,.011],.037,dusk,violet,rose,.6,[0,1,0])
     limb(mask,[0,-.193,.205],[s*.122,-.133,.182],.014,.006,dusk,rose)
     gem(mask,[s*.209,-.104,.126],.026,rose)
@@ -99,7 +99,7 @@ export function arcaneEye() {
 
 /** Раскрытый фолиант машет переплётом. На срезе видны отдельные тетради. */
 export function livingBook() {
-  const { root, body, block, limb, oval, gem, plume } = spirit('#ffb050')
+  const { root, body, block, limb, gem, plume, iris } = spirit('#ffb050')
   body.position.y = .47
   body.rotation.set(-.227,.075,-.17)
   const hide = '#873332'
@@ -121,9 +121,7 @@ export function livingBook() {
       const y = .249-i*.059
       block(cover,[s*.231,y,.101],[.181+(i%3)*.039,.009,.006],i%4 ? brass : rose)
     }
-    oval(cover,[s*.156,.017,.116],[.077,.052,.021],dusk).rotation.z = s*.26
-    oval(cover,[s*.162,.018,.129],[.047,.031,.014],'eye')
-    oval(cover,[s*.149,.021,.142],[.009,.028,.007],dusk)
+    iris(cover,s*.163,.021,.119,.047,'watcher')
     gem(cover,[s*.208,0,-.09],.107,teal)
     for (let i=0;i<3;i++) {
       const page = pivot(cover,'page-'+hand(s)+i,[s*.019,.209,.081])
@@ -151,7 +149,7 @@ export function platinumShield() {
   loft(body,[[0,-.217,.264,.05,.058,silver],[0,-.14,.271,.106,.064,pearl],
     [0,.017,.237,.091,.089,silver],[0,.141,.231,.176,.091,pearl],[0,.24,.209,.044,.064,silver]],9,.36,[-1,0,0])
   for (const s of sides) {
-    iris(body,s*.071,.077,.302,.044)
+    iris(body,s*.071,.077,.306,.044,'drake')
     oval(body,[s*.048,-.139,.34],[.017,.013,.008],night)
     for (let i=0;i<5;i++) {
       plume(body,[s*.085,.084-.032*i,.201],[s*.229,.303-.087*i,.193],

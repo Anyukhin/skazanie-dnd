@@ -3,6 +3,37 @@ import type { createBoard3DScene } from '../../src/board3d-scene'
 import { bronze, crimson, ebony, gilt, half, linen, navy, oak, sea, sides, walnut, workshop, type Block, type Frame } from './palace-atelier'
 import { paint } from './palace-paint'
 import { palaceWalls } from './palace-walls'
+import { column, displays, throne } from './palace-regalia'
+
+function correspondence(place: ReturnType<typeof workshop>['place'], table: THREE.Object3D, art: ReturnType<typeof paint>) {
+  // После объединения моделей сами листы распределены по пакетам.
+  // Оставшиеся узлы писем задают место и направление каждого оттиска.
+  table.updateWorldMatrix(true, true)
+  const papers = table.getObjectByName('ares-council-papers')!
+  const width = new THREE.Box3().setFromObject(table).getSize(new THREE.Vector3()).z
+  for (const sheet of papers.getObjectsByProperty('name', 'council-report')) {
+    const { x, y, z } = sheet.getWorldPosition(new THREE.Vector3())
+    const angle = new THREE.Euler().setFromQuaternion(sheet.getWorldQuaternion(new THREE.Quaternion()), 'YXZ').y
+    const f = place(x, z, angle, y)
+    f.art(0, .015, 0, width * .135, .275, art.letter, -half)
+    const cx = width * .038, cz = .066
+    f.disc(cx, .035, cz, .066, .006, '#741326')
+    f.hoop(cx, .038, cz, .056, '#bf4a31', 0, half)
+    for (const [w, d] of [[.011, .04], [.04, .011]]) f.box(cx, .038, cz, w, .006, d, '#cc5738')
+    for (const s of sides) f.box(cx + s * .013, .017, cz + .04, .016, .004, .047, crimson, 0)
+  }
+  // Переплёт верхнего тома и корешки обеих книг вращаются вместе с ними.
+  const books = papers.children.filter(child => child instanceof THREE.Group && child.scale.x === .7)
+  for (const [i, book] of books.entries()) {
+    const { x, y, z } = book.getWorldPosition(new THREE.Vector3())
+    const f = place(x, z, book.rotation.y + table.rotation.y, y)
+    if (i === books.length - 1) f.art(0, .0645, 0, .251, .309, art.binding, -half)
+    for (const t of sides) for (let j = 0; j < 4; j++) f.box(0, .016 + j * .01, t * .147, .237, .002, .003, j % 2 ? '#a98152' : linen)
+    f.box(.133, .032, 0, .008, .041, .118, gilt)
+    f.box(.138, .032, 0, .005, .029, .104, walnut)
+    for (let j = -2; j <= 2; j++) f.box(.142, .032, j * .015, .005, .019, .005, gilt)
+  }
+}
 
 function chair(f: Frame, color: string, shade: THREE.Material) {
   const { box, ball, solid } = f
@@ -82,10 +113,48 @@ function flower({ box, ball }: Frame) {
   ball(0, .009, -.081, .028, .009, .028, gilt)
 }
 
+function ship({ box, ball }: Frame) {
+  const rope = (x: number, y: number, x2: number, y2: number, z: number, width: number, tint: string) =>
+    box((x + x2) / 2, (y + y2) / 2, z, width, Math.hypot(x2 - x, y2 - y), width, tint, -Math.atan2(x2 - x, y2 - y))
+  box(0, .685, .344, .618, .049, .167, walnut)
+  box(0, .714, .344, .582, .015, .133, gilt)
+  for (let j = -6; j <= 6; j++) {
+    const x = .058 * j, h = .825 + .00167 * j * j, depth = .169 - .0028 * j * j
+    const foot = .721 + .00132 * j * j
+    box(x, (h + foot) / 2, .344, .059, h - foot, depth, j % 3 ? oak : walnut)
+    box(x, h, .344, .062, .013, depth + .009, gilt)
+    box(x, h - .071, .344, .062, .009, depth + .002, ebony)
+    box(x, h - .033, .345 + depth / 2, .029, .028, .009, navy)
+  }
+  rope(-.333, .797, -.454, .931, .344, .016, bronze)
+  for (const [x, h, width] of [[-.157, 1.301, .24], [.103, 1.382, .256], [.297, 1.186, .115]]) {
+    box(x, (.814 + h) / 2, .344, .014, h - .814, .019, walnut)
+    const span = (h - .986) / 2
+    for (let j = 0; j < 2; j++) {
+      const top = h - .073 - j * span, w = width * (.801 + j * .146)
+      box(x, top, .361, w + .021, .009, .013, bronze)
+      // Полотнища выгнуты к зрителю, края пришнурованы к реям.
+      for (let i = 0; i < 7; i++) {
+        const sag = 1 - ((i - 3) / 3) ** 2
+        box(x + (i - 3) * w / 7, top - span * .454, .361 + .012 * sag, w / 7 + .001, span * (.814 + sag * .109), .009, i % 3 ? linen : '#e3ca95')
+      }
+      if (j === 1 && x < .29) {
+        for (const angle of [0, Math.PI / 4]) box(x, top - span * .43, .384, .048, .048, .005, crimson, angle)
+        ball(x, top - span * .43, .391, .024, .024, .012, gilt)
+      }
+      for (const s of sides) rope(x + s * w / 2, top, x + s * .054, .837, .351, .004, oak)
+    }
+    box(x + .055, h - .021, .344, .113, .035, .012, crimson)
+    ball(x, h, .344, .022, .023, .022, gilt)
+  }
+  rope(-.454, .931, -.157, 1.289, .345, .005, oak)
+  rope(.103, 1.365, .356, .89, .354, .005, oak)
+}
+
 // Макет корабля в кабинете и отдельные ячейки под свитки в архиве.
 function credenza(f: Frame, study: boolean) {
   const { box, solid, disc, ball, bell } = f
-  solid(0, .34, 1.674, .397, 1.238)
+  solid(0, .34, 1.674, .397, study ? 1.392 : 1.238)
   box(0, .337, .324, 1.548, .556, .349, walnut)
   box(0, .628, .334, 1.652, .064, .395, oak)
   box(0, .592, .334, 1.609, .018, .379, gilt)
@@ -109,15 +178,7 @@ function credenza(f: Frame, study: boolean) {
     }
   }
   if (study) {
-    box(0, .688, .344, .613, .046, .159, bronze)
-    ball(0, .784, .344, .824, .163, .163, walnut)
-    box(0, .819, .344, .741, .025, .154, gilt)
-    for (const s of sides) {
-      box(s * .155, 1.028, .344, .014, .512, .019, walnut)
-      box(s * .155, 1.056, .354, .249, .188, .018, linen, -.08)
-      box(s * .155, 1.161, .354, .281, .012, .023, bronze, -.08)
-      box(s * .155 + .063, 1.257, .344, .125, .043, .012, crimson)
-    }
+    ship(f)
   } else {
     box(0, .881, .271, .87, .442, .182, ebony)
     for (const y of [.683, .828, .974, 1.118]) box(0, y, .351, .822, .024, .317, oak)
@@ -143,13 +204,19 @@ export function addPalace(scene: THREE.Scene, board: ReturnType<typeof createBoa
     floor.art(0, .02, 0, 2.64, 2.64, art.shade, -half)
     floor.art(0, .022, 0, 1.097, 1.097, art.shade, -half)
   }
-  for (const x of [8.5, 15.5]) for (const z of [5.5, 11.5]) {
-    const pillar = place(x, z)
-    for (const y of [1.525, 2.786]) {
-      pillar.box(0, y, 0, .436, .048, .436, walnut)
-      pillar.box(0, y + .032, 0, .447, .018, .447, gilt)
+  for (const { propId, object, bounds } of board.getPropPickTargets()) {
+    if (propId.startsWith('gallery-pillar')) column(place, object, bounds, art.shade)
+    if (propId === 'throne') throne(place, object, bounds, art.shade)
+  }
+  const entries = displays(place, art)
+  const runner = board.group.getObjectByName('prop:royal-runner')
+  if (runner) {
+    runner.visible = false
+    const path = place(12, 12.5)
+    path.art(0, .012, 0, 1.648, 2.895, art.runner, -half)
+    for (const s of sides) for (let i = -22; i <= 22; i++) {
+      path.box(i * .036, .01, s * 1.465, .021, .007, .045, i % 2 ? gilt : linen)
     }
-    pillar.art(0, .025, 0, 1.108, 1.108, art.shade, -half)
   }
   // У стола совета поверхность уже выставлена общей моделью. В архиве
   // подгоняем только стол, до раскладки книг и расчёта препятствий.
@@ -173,6 +240,7 @@ export function addPalace(scene: THREE.Scene, board: ReturnType<typeof createBoa
   chair(place(2.917, 8, 1.62, .019), sea, art.shade)
 
   const surface = prop('war-table').object.userData.surfaceHeight
+  correspondence(place, prop('war-table').object, art)
   const boardTop = place(12, 8.5, 0, surface)
   // Кожаная вставка заполняет просвет до точки опоры surface-top в GLB.
   boardTop.box(0, -.007, 0, .781, .014, 2.507, walnut)
@@ -182,6 +250,10 @@ export function addPalace(scene: THREE.Scene, board: ReturnType<typeof createBoa
     boardTop.box(s * .418, -.048, 0, .024, .012, 2.606, gilt)
     boardTop.box(0, -.048, s * 1.321, .813, .012, .023, gilt)
     boardTop.box(0, -.092, s * 1.275, .689, .047, .057, walnut)
+    boardTop.box(0, -.201, s * 1.136, .631, .116, .062, walnut)
+    boardTop.box(0, -.245, s * 1.136, .605, .018, .073, gilt)
+    boardTop.box(s * .299, -.401, 0, .063, .056, 2.246, oak)
+    for (let i = -3; i <= 3; i++) boardTop.box(i * .067, -.192, s * 1.169, .035, .035, .016, gilt, Math.PI / 4)
     for (const t of sides) {
       boardTop.box(s * .299, -.432, t * 1.135, .127, .022, .127, bronze)
       boardTop.box(s * .299, -.146, t * 1.135, .143, .054, .143, oak)
@@ -195,4 +267,5 @@ export function addPalace(scene: THREE.Scene, board: ReturnType<typeof createBoa
     chair(place(x, z, angle, .019), crimson, art.shade)
   }
   finish()
+  return entries
 }

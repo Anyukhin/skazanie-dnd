@@ -8,6 +8,45 @@ import type { makeSpace } from './space'
 type Board = ReturnType<typeof createBoard3DScene>
 type Block = ReturnType<typeof makeSpace>['block']
 
+// Внешняя пара принадлежит только прогулке. В исходной карте на этом
+// месте стена. Открывание, проверка диска героя и луча камеры общие.
+function gateLeaf(parent: THREE.Group, width: number, height: number) {
+  const pivot = new THREE.Group()
+  pivot.userData.walkOwned = true
+  const leaf = new THREE.Group()
+  pivot.add(leaf)
+  parent.add(pivot)
+  const boxes: [THREE.Matrix4, THREE.Color][] = []
+  function box(x: number, y: number, z: number, w: number, h: number, d: number, color: string, a = 0) {
+    const m = new THREE.Matrix4().makeRotationZ(a).scale(new THREE.Vector3(w, h, d)).setPosition(x, y, z)
+    boxes.push([m, new THREE.Color(color)])
+  }
+  const oak = '#452322', iron = '#27242c', gilt = '#cb9652'
+  box(width / 2, height / 2, 0, width, height, .079, oak)
+  for (let i = 0; i < 9; i++) box((i + .5) * width / 9, height / 2, 0, width / 9 - .005, height, .087,
+    ['#632f22', '#743b29', '#693528'][i % 3])
+  for (const x of [.051, width - .051]) box(x, height / 2, 0, .084, height, .108, oak)
+  for (const y of [.086, .34, 1.05, 1.65, 1.889]) {
+    box(width / 2, y, 0, width, .081, .127, iron)
+    for (let i = 0; i < 5; i++) box(.064 + i * .19, y, 0, .025, .025, .138, gilt, Math.PI / 4)
+  }
+  for (const s of [-1, 1]) {
+    box(width / 2, 1.345, s * .054, .327, .327, .034, gilt, Math.PI / 4)
+    box(width / 2, 1.345, s * .074, .267, .267, .019, '#163455', Math.PI / 4)
+    for (let i = 0; i < 4; i++) box(width / 2, 1.345, s * .089, .054, .217, .018, gilt, i * Math.PI / 4)
+    box(width - .171, .832, s * .062, .117, .143, .051, iron, Math.PI / 4)
+    for (let i = 0; i < 12; i++) {
+      const a = i * Math.PI / 6
+      box(width - .171 + .079 * Math.cos(a), .763 + .079 * Math.sin(a), s * .098, .022, .047, .026, gilt, a)
+    }
+  }
+  const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({ roughness: .64 }), boxes.length)
+  boxes.forEach(([frame, color], i) => { mesh.setMatrixAt(i, frame); mesh.setColorAt(i, color) })
+  mesh.receiveShadow = mesh.castShadow = true
+  leaf.add(mesh)
+  return { pivot, leaf }
+}
+
 /** Одна команда на весь дверной проём. Каждая створка сохраняет
  * собственную петлю, ручку и геометрию штатной двери доски. */
 export function dressDoors(board: Board, map: TacticalMap, block: Block) {
@@ -21,8 +60,10 @@ export function dressDoors(board: Board, map: TacticalMap, block: Block) {
   const cube = new THREE.BoxGeometry()
   const stud = new THREE.SphereGeometry(.014, 8, 6)
   function leafFor(id: string, x: number, z: number, angle: number, width: number, height: number, hand: number, floor: number, arched: boolean) {
-    const pivot = board.group.getObjectByName('door-swing:' + id)!
-    const leaf = pivot.getObjectByName('door-swing-leaf')!
+    const outside = stormberg && z === 17
+    const gate = outside ? gateLeaf(board.group, width, height) : null
+    const pivot = gate?.pivot ?? board.group.getObjectByName('door-swing:' + id)!
+    const leaf = gate?.leaf ?? pivot.getObjectByName('door-swing-leaf')!
     // На случай резервной палитры доска строит створки вдоль разных осей.
     // У всех петель демо локальный +X направлен от петли к ручке.
     const verticalFallback = !styled && angle === -Math.PI / 2
@@ -32,11 +73,11 @@ export function dressDoors(board: Board, map: TacticalMap, block: Block) {
       pivot.rotation.y = angle - basis
     }
     const span = width / (styled ? .5 : .57)
-    if (!arched) leaf.scale.set(verticalFallback ? 1 : span, height / 1.25, verticalFallback ? span : 1)
+    if (!arched && !outside) leaf.scale.set(verticalFallback ? 1 : span, height / 1.25, verticalFallback ? span : 1)
     const details = new THREE.Group()
     details.userData.walkOwned = true
     pivot.add(details)
-    if (stormberg) for (const side of [-1, 1]) for (const y of [.14 * height, .86 * height]) {
+    if (stormberg && !outside) for (const side of [-1, 1]) for (const y of [.14 * height, .86 * height]) {
       const hinge = new THREE.Mesh(pin, trim)
       hinge.position.set(0, y, side * .054)
       details.add(hinge)
@@ -49,7 +90,8 @@ export function dressDoors(board: Board, map: TacticalMap, block: Block) {
     const local = new THREE.Matrix4(), world = new THREE.Matrix4(), relative = new THREE.Vector3()
     // Одинаковая ориентированная коробка у камеры и у героя. Пустой угол
     // между косяком и приоткрытой дверью остаётся свободным для обзора.
-    const bounds = block(0, -.064, width, .064, height, 0, { local, world })
+    const thickness = outside ? .111 : .064
+    const bounds = block(0, -thickness, width, thickness, height, 0, { local, world })
     function pose(yaw: number) {
       leaf.rotation.y = yaw * hand
       details.rotation.y = basis + leaf.rotation.y
@@ -73,6 +115,10 @@ export function dressDoors(board: Board, map: TacticalMap, block: Block) {
     if (other) pairs.add(other.id)
     return [other ? [first, other] : [first]]
   })
+  if (stormberg) {
+    const entrance = edges.find(d => d.dir === 's')!
+    groups.push([11, 12].map(x => ({ ...entrance, id: 'walk-gate-' + x, x, y: 16, state: 'open' })))
+  }
   // Одиночные двери и смежные пары используют одну физику поворота.
   return groups.map(parts => {
     const double = parts.length === 2, first = parts[0]
@@ -83,7 +129,8 @@ export function dressDoors(board: Board, map: TacticalMap, block: Block) {
     const x = first.x + (horizontal ? parts.length / 2 : 1)
     const z = first.y + (horizontal ? 1 : parts.length / 2)
     const half = arched ? .445 : parts.length / 2 - .1
-    const height = arched ? 1.65 : stormberg ? (double ? 1.81 : 1.59) : 1.28
+    const gate = stormberg && z === 17
+    const height = gate ? 1.96 : arched ? 1.65 : stormberg ? (double ? 1.81 : 1.59) : 1.28
     const width = double ? half - .001 : half * 2
     const leaves = parts.map(({ id }, index) => {
       const along = index ? half : -half
@@ -135,7 +182,7 @@ export function dressDoors(board: Board, map: TacticalMap, block: Block) {
       x, z, step, blocked, get open() { return open },
       get busy() { return progress > 0 && progress < 1 },
       angles: () => leaves.map(leaf => leaf.yaw()),
-      name: stormberg ? (double ? 'двери галереи' : x < 12 ? 'дверь кабинета' : 'дверь архива') :
+      name: gate ? 'ворота дворца' : stormberg ? (double ? 'двери галереи' : x < 12 ? 'дверь кабинета' : 'дверь архива') :
         first.state === 'locked' ? 'замок в режиме осмотра' : double ? 'ворота' : 'дверь',
       toggle(p: THREE.Vector3) {
         if (blocked(p) || (progress > 0 && progress < 1)) return

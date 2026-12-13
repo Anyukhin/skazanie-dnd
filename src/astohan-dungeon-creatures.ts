@@ -1,11 +1,11 @@
-import { Group, Mesh, MeshStandardMaterial } from 'three'
+import { BufferGeometry, CatmullRomCurve3, Color, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial, Vector3 } from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { addAstohanJoint as pivot, registerAstohanRig } from './astohan-figure-rig'
 import { creature, dusk, gold, ivory, leather, sides, steel, weatherSurface } from './astohan-creature-sculpt'
 
 /** Деревянные створки раскрываются вокруг общей петли на задней стенке сундука. */
 export function mimic() {
-  const { root, block, limb, loft, oval, fang, rock } = creature('mimic', '#ff831a', .63)
+  const { root, block, limb, loft, oval, fang, rock, iris } = creature('mimic', '#ff831a', .63)
   const oak = '#99542c', iron = '#39404c', gum = '#8b2841'
   const body = pivot(root, 'torso')
   const lid = pivot(body, 'jaw', [0, .344, -.313])
@@ -45,9 +45,7 @@ export function mimic() {
     }
   }
   for (const s of sides) {
-    oval(lid, [s*.18, .132, .639], [.113, .078, .049], dusk)
-    oval(lid, [s*.18, .132, .679], [.071, .044, .021], 'eye').rotation.z = .237*s
-    oval(lid, [s*.18, .13, .696], [.014, .042, .011], dusk)
+    iris(lid,s*.18,.132,.651,.069,'infernal')
     for (let i = 0; i < 2; i++) {
       const z = i ? .179 : -.204
       rock(body, [s*.374, .051, z], [.097, .076, .112], iron)
@@ -75,6 +73,55 @@ export function mimic() {
     }
   })
   return root
+}
+
+/** Слитная оболочка с лопастями у пола и вмятинами на своде.
+ * Внутренние взвеси видны через тонкий, более светлый внешний слой. */
+function jellyDome(body: Group, black: boolean) {
+  const geo=new BufferGeometry()
+  const points:number[]=[],colors:number[]=[],indices:number[]=[],uv:number[]=[]
+  const sectors=52,rings=16
+  const dark=new Color(black?'#151627':'#a84005')
+  const rim=new Color(black?'#4c405e':'#ffb32a')
+  const light=new Color(black?'#9875a2':'#ffe783')
+  for(let i=0;i<rings;i++) {
+    const t=i/rings, y=.563*t**1.49
+    for(let j=0;j<sectors;j++){
+      const a=j*2*Math.PI/sectors,s=Math.sin(a),c=Math.cos(a)
+      const wave=Math.sin(a*5+.68)+.58*Math.sin(a*9-1.6)+.48*Math.sin(a*13+t*3.1)
+      const bulb=.5+.5*Math.cos(a*3+1.5*t)
+      const r=(.69+.077*wave+.046*bulb+.1*Math.sin(t*5.7))*Math.sqrt(1-t*t)
+      const b=y*(1+(.081*wave+.24*bulb)*(1-t**4))
+      const x=s*r+.077*t*t,z=c*r*.89-.1*t*t
+      points.push(x,b,z)
+      uv.push(x,z)
+      const glow=.31+Math.sin(11*a+3*t)*.11+.45*bulb+.094*Math.sin(20*t)
+      const pigment=dark.clone().lerp(rim,glow).lerp(light,.55*Math.exp(-((t-.16)**2)*72)+.15*t)
+      colors.push(pigment.r,pigment.g,pigment.b)
+      const k=i*sectors+j,next=i*sectors+(j+1)%sectors
+      if(i)indices.push(k-sectors,next-sectors,k,k,next-sectors,next)
+    }
+  }
+  const apex=points.length/3
+  points.push(.077,.563,-.1)
+  colors.push(rim.r,rim.g,rim.b)
+  uv.push(.077,-.1)
+  for(let j=0;j<sectors;j++){
+    const last=apex-sectors
+    indices.push(last+j,last+(j+1)%sectors,apex)
+  }
+  geo.setAttribute('position',new Float32BufferAttribute(points,3))
+  geo.setAttribute('color',new Float32BufferAttribute(colors,3))
+  geo.setAttribute('uv',new Float32BufferAttribute(uv,2))
+  geo.setIndex(indices)
+  geo.computeVertexNormals()
+  const film=new MeshStandardMaterial({
+    vertexColors:true,transparent:true,opacity:black?.85:.63,depthWrite:false,roughness:.19,metalness:.045,
+  })
+  const surface=new Mesh(geo,film)
+  surface.name='ooze-membrane'
+  body.add(surface)
+  return film
 }
 
 export function ooze(kind: 'gelatinous-cube' | 'ochre-jelly' | 'black-pudding') {
@@ -119,31 +166,57 @@ export function ooze(kind: 'gelatinous-cube' | 'ochre-jelly' | 'black-pudding') 
       rock(body, [Math.cos(a)*.371, .149 + .03*Math.sin(5*a), Math.sin(a)*.401], [.047, .026, .065], gold)
     }
   } else {
-    loft(body, [[0, 0, 0, .613, .586, main], [0, .063, 0, .694, .623, edge], [0, .167, 0, .577, .494, main],
-      [.057, .319, -.061, .396, .375, main], [-.029, .449, -.026, .173, .161, edge]], 21)
-    for (let i = 0; i < 14; i++) {
-      const a = i*2.399, x = Math.sin(a), z = Math.cos(a)
-      oval(body, [x*.524, .101, z*.49], [.143 + i%3*.037, .103, .226], i%2 ? main : edge)
-      const r = .071 + .043*(i%3)
-      oval(body, [x*.278, .293+i%4*.045, z*.23], [r, r, r], i%3 ? main : edge)
-      oval(body, [x*.338, .371+i%4*.043, z*.289], [.023, .017, .021], edge)
+    const film=jellyDome(body,black)
+    const amber=black?'#292137':'#db790b', glint=black?'#a481a4':'#ffea94'
+    loft(body,[[0,.003,0,.532,.467,main],[0,.077,0,.651,.541,amber],
+      [.014,.159,-.031,.578,.453,main],[.064,.299,-.067,.429,.342,amber],
+      [.074,.437,-.107,.197,.16,edge],[.071,.462,-.109,.064,.043,main]],22,0,[1,0,0],[0,1,0])
+    // Между полупрозрачной кожицей и ядром застыли пузырьки воздуха.
+    for(let i=0;i<38;i++){
+      const a=i*2.39996,x=Math.sin(a),z=Math.cos(a),r=.012+.039*Math.sin(15.75*i)**4
+      const t=(i%9)/9,d=.621-.274*t*t, y=.1+.354*t
+      const b=oval(body,[x*d,y,z*d*.844-.048*t],[r,r*1.12,r],i%4?edge:main)
+      b.material=film
+      if(i%3===0)oval(body,[x*d-r*.38,y+r*.59,z*d*.844-.048*t+r*.59],[r*.24,r*.23,r*.22],glint)
     }
-    for (let j = 0; j < (black ? 5 : 3); j++) {
-      const a = j*2.4, x = Math.sin(a), z = Math.cos(a)
-      const arm = pivot(body, 'tendril-'+j, [x*.303, .234, z*.273])
+    for(let i=0;i<9;i++){
+      const a=i*2.39,x=Math.sin(a),z=Math.cos(a),r=.037+.063*(i%3)*.51
+      oval(body,[x*.727,r*.39,z*.624],[r*1.37,r*.39,r],i%3===0?amber:edge).material=film
+    }
+    for (let j=0;j<(black?5:3);j++) {
+      const a=j*2.31+.47,x=Math.sin(a),z=Math.cos(a)
+      const arm=pivot(body,'tendril-'+j,[x*.26,.247,z*.235])
       arms.push(arm)
-      const h = .497 + .183*Math.cos(a*1.77)
-      loft(arm, [[0, -.092, 0, .164, .153, main], [.163*x, h*.488, .161*z, .117, .105, main],
-        [.26*x, h*.827, .243*z, .076, .079, edge], [.236*x, h, .261*z, .048, .057, main],
-        [.15*x, h*1.06, .201*z, .014, .012, edge]], 10)
-      if (!black) {
-        oval(arm, [x*.154, h, z*.231], [.086, .091, .086], edge)
-      } else {
-        for (const s of sides) {
-          loft(arm, [[x*.18, h*.61, z*.212, .058, .047, main],
-            [x*.229+s*.083, h*.739, z*.266, .033, .031, edge],
-            [x*.202+s*.14, h*.877, z*.246, .002, .003, main]], 7)
-        }
+      const h=.486+.176*Math.cos(a*1.77), reach=black?.364:.256
+      const curl=(black?.128:.198)*(j%2?1:-1)
+      const outline:Parameters<typeof loft>[1]=[[0,-.092,0,.187,.178,main],
+        [x*.071,.003,z*.073,.215,.183,amber],
+        [x*.126-z*curl*.29,h*.283,z*.137+x*curl*.29,.16,.143,main],
+        [x*reach*.68-z*curl*.61,h*.549,z*reach*.64+x*curl*.61,.113,.108,amber],
+        [x*reach*.87-z*curl*.51,h*.826,z*reach*.86+x*curl*.51,.081,.09,edge],
+        [x*reach-z*curl*.22,h*.971,z*reach+x*curl*.22,.091,.083,amber],
+        [x*reach+z*curl*.27,h*1.01,z*reach-x*curl*.27,.074,.071,edge],
+        [x*reach+z*curl*.58,h*.949,z*reach-x*curl*.58,.039,.037,glint],
+        [x*reach+z*curl*.63,h*.827,z*reach-x*curl*.63,.009,.011,edge]]
+      const path=new CatmullRomCurve3(outline.map(([x,y,z])=>new Vector3(x,y,z)))
+      const smooth:typeof outline=[]
+      for(let i=1;i<outline.length;i++){
+        const a=outline[i-1],b=outline[i],mid=path.getPoint((i-.5)/(outline.length-1))
+        smooth.push(a,[mid.x,mid.y,mid.z,(a[3]+b[3])*.5,(a[4]+b[4])*.5,b[5]])
+      }
+      smooth.push(outline.at(-1)!)
+      const skin=loft(arm,smooth,13)
+      skin.material=film
+      loft(arm,[[0,-.091,0,.167,.168,main],[x*.117-z*curl*.27,h*.29,z*.124+x*curl*.27,.119,.099,amber],
+        [x*reach*.751-z*curl*.562,h*.64,z*reach*.73+x*curl*.56,.052,.059,main],
+        [x*reach-z*curl*.377,h*.889,z*reach+x*curl*.36,.027,.031,edge],
+        [x*reach,h*.966,z*reach,.003,.004,glint]],10)
+      const tipX=x*reach+z*curl*.63, tipZ=z*reach-x*curl*.63
+      oval(arm,[tipX,h*.795,tipZ],[.027,.049,.029],edge).material=film
+      if(black)for(const s of sides) {
+        loft(arm,[[x*.18,h*.604,z*.19,.067,.057,main],
+          [x*.236+s*.088,h*.731,z*.249,.033,.031,edge],
+          [x*.243+s*.161,h*.896,z*.259,.002,.003,main]],8)
       }
     }
   }

@@ -50,7 +50,7 @@ export function steed(pegasus: boolean) {
     [0,-.174,.304,.094,.084,dark],[0,-.204,.347,.071,.061,dark]],12,.13)
   for (const s of sides) {
     plume(head,[s*.066,.124,-.026],[s*.094,.213,-.047],[s*.123,.304,-.094],.041,dark,hide,tip,.72)
-    iris(head,s*.096,.055,.137,.031)
+    iris(head,s*.098,.055,.13,.028,'ungulate')
     oval(head,[s*.055,-.167,.354],[.023,.014,.017],dusk)
     limb(head,[s*.119,.093,.074],[s*.089,-.152,.282],.012,.011,mane,sun)
     oval(head,[s*.092,-.152,.282],[.024,.027,.021],gold)
@@ -108,7 +108,7 @@ export function forestStag() {
   loft(head,[[0,.026,-.07,.058,.099,velvet],[0,.028,.021,.111,.117,coat],
     [0,.021,.132,.093,.095,coat],[0,-.039,.213,.066,.059,ivory],[0,-.05,.259,.042,.034,dusk]],12)
   for (const s of sides) {
-    iris(head,s*.07,.034,.136,.027)
+    iris(head,s*.074,.034,.14,.026,'ungulate')
     plume(head,[s*.053,.065,.013],[s*.166,.125,-.019],[s*.252,.179,-.061],.052,coat,ivory,velvet,.4,[0,1,0])
     loft(head,[[s*.058,.075,0,.038,.036,velvet],[s*.126,.212,-.056,.032,.029,brass],
       [s*.323,.31,-.172,.028,.028,gold],[s*.461,.455,-.215,.024,.019,sun],
@@ -152,7 +152,7 @@ export function guardian(hound: boolean) {
     [0,-.039,snout,hound ? .104 : .043,.052,tip]],12)
   oval(head,[0,-.006,snout+.017],[hound ? .069 : .038,.034,.034],dusk)
   for (const s of sides) {
-    iris(head,s*.071,.058,.131,.036)
+    iris(head,s*.082,.058,.127,hound?.035:.032,hound?'hound':'fox')
     fang(head,s*(hound ? .079 : .042),-.064,snout-.019,-.058,.017)
     if (hound) {
       plume(head,[s*.116,.137,-.047],[s*.193,.052,-.014],[s*.208,-.118,-.103],.086,dark,dark,teal,.68)
@@ -201,7 +201,8 @@ export function familiars() {
     oval(head,[0,0,0],[.202,.171,.139],coat)
     for (const s of sides) {
       oval(head,[s*.074,-.021,.096],[.104,.117,.062],ivory)
-      iris(head,s*.08,.004,.143,.044)
+      iris(head,s*.079,.003,.138,.043,'owl')
+      plume(head,[s*.016,.021,.131],[s*.079,.066,.136],[s*.159,.098,.079],.024,coat,ivory,base,.75,[0,1,0])
       plume(head,[s*.026,.058,.075],[s*.146,.122,.037],[s*.179,.228,-.028],.049,coat,base,coat)
       for (let j=0;j<3;j++) {
         plume(owl,[s*.024,-.065,-.047],[s*j*.036,-.192,-.158],[s*j*.059,-.265,-.247],.042,coat,base,ivory)

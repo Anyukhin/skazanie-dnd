@@ -1,4 +1,4 @@
-export type View = { id: string; name: string; x: number; z: number; yaw: number; pitch: number; zoom: number }
+export type View = { id: string; name: string; x: number; z: number; yaw: number; pitch: number; zoom: number; level?: number }
 export type Note = { key: string; created: string; view: View; text: string; image: string }
 
 // Один снимок на запись. Успех запроса ещё не означает, что транзакция поместилась на диске.
@@ -30,6 +30,7 @@ export function coordinates(view: View) {
   const degrees = 180 / Math.PI
   const bearing = ((Math.round(yaw * degrees) % 360) + 360) % 360
   return [
+    ...(view.level === undefined ? [] : ['Ярус ' + (view.level + 1)]),
     `X ${x.toFixed(2)}   Z ${z.toFixed(2)}   •   Камера ${zoom.toFixed(2)} кл.`,
     `Азимут ${bearing}°   •   Наклон ${(pitch * degrees).toFixed(1)}°`,
   ]
@@ -37,7 +38,8 @@ export function coordinates(view: View) {
 
 function details(note: Note) {
   const { x, z, yaw, pitch, zoom } = note.view
-  return `X = ${x}, Z = ${z}, расстояние = ${zoom} кл.\nyaw = ${yaw} рад, pitch = ${pitch} рад\n${note.created}`
+  const floor = note.view.level === undefined ? '' : 'Ярус ' + (note.view.level + 1) + '\n'
+  return floor + `X = ${x}, Z = ${z}, расстояние = ${zoom} кл.\nyaw = ${yaw} рад, pitch = ${pitch} рад\n${note.created}`
 }
 
 export function markdown(notes: Note[]) {

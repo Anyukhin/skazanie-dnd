@@ -32,7 +32,7 @@ export function labyrinthBull(temple: boolean) {
   }
   for(const s of sides) {
     oval(head,[s*.101,-.148,.399],[.052,.032,.02],dusk).rotation.z = -.36*s
-    iris(head,s*.144,.038,.209,.047,.39)
+    iris(head,s*.144,.038,.214,.051,'bull')
     tuft(head,[s*.047,.074,.229],[s*.293,.199,.093],.049,temple?gold:coat,pale)
     for(let i=0;i<3;i++) tuft(head,[s*.193,.049-i*.054,.073],
       [s*(.355-i*.022),-.115-i*.081,-.018],.083,i===1?coat:mane,pale)

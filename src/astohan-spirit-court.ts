@@ -174,7 +174,7 @@ export function spectre(shadow: boolean) {
   }
   for (const s of sides) {
     if (shadow) {
-      iris(head,s*.061,.048,.175,.046)
+      iris(head,s*.061,.048,.179,.043,'wraith')
       plume(head,[s*.034,.089,.171],[s*.127,.182,.151],[s*.212,.356,.067],.049,dusk,cloth,hem,.861)
       plume(head,[s*.008,.164,.117],[s*.076,.313,.043],[s*.106,.508,-.09],.037,dusk,cloth,hem,.883)
     } else {

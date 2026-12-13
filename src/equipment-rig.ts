@@ -1,9 +1,11 @@
 import {
   Box3,
   Bone,
+  type BufferAttribute,
   BufferGeometry,
   Euler,
   Group,
+  type InterleavedBufferAttribute,
   Matrix4,
   Mesh,
   Object3D,
@@ -317,9 +319,26 @@ function sourceBounds(part: Object3D): Box3 {
   return new Box3().setFromObject(part)
 }
 
-function tokenMatches(name: string, tokens: string[]): boolean {
-  const value = normalized(name)
-  return tokens.some((token) => value === token || value.startsWith(token) || value.endsWith(token))
+/** Для одной области имя кости проверяется один раз на сетку.
+ * Порядок индексов берём у её скелета, включая пустые привязки. */
+function regionWeightFor(
+  mesh: SkinnedMesh, tokens: string[],
+  indices: BufferAttribute | InterleavedBufferAttribute,
+  weights: BufferAttribute | InterleavedBufferAttribute,
+) {
+  const mask = mesh.skeleton?.bones.map(bone => {
+    if (!bone) return false
+    const name = normalized(bone.name)
+    return tokens.some(token => name === token || name.startsWith(token) || name.endsWith(token))
+  }) ?? []
+  const slots = Math.min(4, indices.itemSize, weights.itemSize)
+  return (index: number) => {
+    let value = 0
+    for (let slot = 0; slot < slots; slot++) {
+      if (mask[indices.getComponent(index, slot)]) value += weights.getComponent(index, slot)
+    }
+    return value
+  }
 }
 
 function addSkinnedRegionPoints(root: Group, role: EquipmentPartKey, points: Vector3[]): void {
@@ -331,17 +350,10 @@ function addSkinnedRegionPoints(root: Group, role: EquipmentPartKey, points: Vec
     const skinWeights = geometry.getAttribute('skinWeight')
     if (!positions || !skinIndices || !skinWeights) return
     object.skeleton.update()
-    const tokens = REGION_TOKENS[role]
+    const weight = regionWeightFor(object, REGION_TOKENS[role], skinIndices, skinWeights)
     const vertex = new Vector3()
     for (let index = 0; index < positions.count; index += 1) {
-      let regionWeight = 0
-      for (let slot = 0; slot < Math.min(4, skinIndices.itemSize, skinWeights.itemSize); slot += 1) {
-        const boneIndex = skinIndices.getComponent(index, slot)
-        const weight = skinWeights.getComponent(index, slot)
-        const bone = object.skeleton.bones[boneIndex]
-        if (bone && tokenMatches(bone.name, tokens)) regionWeight += weight
-      }
-      if (regionWeight < .18) continue
+      if (weight(index) < .18) continue
       object.getVertexPosition(index, vertex)
       object.localToWorld(vertex)
       if (vertex.x !== undefined && vertex.y !== undefined && vertex.z !== undefined && vertex.toArray().every(Number.isFinite)) points.push(vertex.clone())
@@ -445,25 +457,13 @@ function preserveFaceOrHand(object: Object3D): boolean {
   return /face|eye|jaw|teeth|nose|pupil|hand/u.test(token)
 }
 
-function coveredVertex(mesh: SkinnedMesh, index: number, tokens: string[]): boolean {
-  const indices = mesh.geometry.getAttribute('skinIndex')
-  const weights = mesh.geometry.getAttribute('skinWeight')
-  if (!indices || !weights) return false
-  let value = 0
-  for (let slot = 0; slot < Math.min(4, indices.itemSize, weights.itemSize); slot += 1) {
-    const boneIndex = indices.getComponent(index, slot)
-    const bone = mesh.skeleton?.bones[boneIndex]
-    if (bone && tokenMatches(bone.name, tokens)) value += weights.getComponent(index, slot)
-  }
-  return value >= .25
-}
-
 function maskedGeometry(source: SkinnedMesh, tokens: string[]): BufferGeometry | null {
   const geometry = source.geometry
   const positions = geometry.getAttribute('position')
   const skinIndices = geometry.getAttribute('skinIndex')
   const skinWeights = geometry.getAttribute('skinWeight')
   if (!positions || !skinIndices || !skinWeights) return null
+  const weight = regionWeightFor(source, tokens, skinIndices, skinWeights)
   const indexed = geometry.index
   const groups: Array<{ start: number; count: number; materialIndex: number }> = geometry.groups.length
     ? geometry.groups.map((group) => ({ start: group.start, count: group.count, materialIndex: group.materialIndex ?? 0 }))
@@ -477,7 +477,7 @@ function maskedGeometry(source: SkinnedMesh, tokens: string[]): BufferGeometry |
       const a = indexed ? indexed.getX(offset) : offset
       const b = indexed ? indexed.getX(offset + 1) : offset + 1
       const c = indexed ? indexed.getX(offset + 2) : offset + 2
-      if (coveredVertex(source, a, tokens) && coveredVertex(source, b, tokens) && coveredVertex(source, c, tokens)) continue
+      if (weight(a) >= .25 && weight(b) >= .25 && weight(c) >= .25) continue
       kept.push(a, b, c)
     }
     if (kept.length > start) ranges.push({ start, count: kept.length - start, materialIndex: group.materialIndex })

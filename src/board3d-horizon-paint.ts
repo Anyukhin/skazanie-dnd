@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { horizonRandom, routePoint, type HorizonPlan, type HorizonPlot, type HorizonRoute } from './board3d-horizon'
+import { WHEEL_OFFSET } from './board3d-roads'
 
 /** Дороги уходят в дымку раньше силуэта дальних гор. */
 export const HORIZON_PAINT_MARGIN = 82
@@ -57,23 +58,31 @@ function drawPlot(pen: CanvasRenderingContext2D, plot: HorizonPlot) {
 function drawRoute(pen: CanvasRenderingContext2D, route: HorizonRoute) {
   const road = route.kind === 'road'
   const length = !road && route.width > 10 ? Math.min(80, route.width * .94) : 80
-  const roadTone = route.edge.side === 'n' || route.edge.side === 'e' ? '#b79865' : '#b79464'
+  const roadTone = '#ad8866'
   const rand = horizonRandom(Math.floor(route.phase * 100000))
   const sides: Array<{ x: number; z: number; opacity: number }> = []
   for (let d = -route.inset; d < length; d += .52) {
     const point = routePoint(route, d)
     sides.push({ ...point, opacity: 1 - THREE.MathUtils.smoothstep(d, 46, 80) })
   }
-  const bank = (index: number, across: number) => routePoint(route, index * .52 - route.inset, across)
-  const stroke = (a: number, b: number, color: string, wobble = .05) => {
+  const bank = (index: number, across: number, track = false) => {
+    const out = index * .52 - route.inset
+    const point = routePoint(route, out, track ? 0 : across)
+    if (track) {
+      if (route.edge.nx) point.z += across
+      else point.x += across
+    }
+    return point
+  }
+  const stroke = (a: number, b: number, color: string, wobble = .05, track = false) => {
     pen.beginPath()
     for (let index = 0; index < sides.length; index++) {
-      const { x, z } = bank(index, a + (rand() - .5) * wobble)
+      const { x, z } = bank(index, a + (rand() - .5) * wobble, track)
       if (!index) pen.moveTo(x, z)
       else pen.lineTo(x, z)
     }
     for (let index = sides.length - 1; index >= 0; index--) {
-      const { x, z } = bank(index, b + (rand() - .5) * wobble)
+      const { x, z } = bank(index, b + (rand() - .5) * wobble, track)
       pen.lineTo(x, z)
     }
     pen.closePath()
@@ -89,11 +98,12 @@ function drawRoute(pen: CanvasRenderingContext2D, route: HorizonRoute) {
     pen.fill()
   }
   if (road) {
-    stroke(-1.22, 1.22, '#645338b0', .32)
-    stroke(-.99, .99, roadTone, .18)
-    stroke(-.71, -.40, '#57412d80')
-    stroke(.40, .71, '#57412d80')
-    stroke(-.23, .23, '#88834a9a', .36)
+    stroke(-1.1, 1.1, '#64533890', .21)
+    stroke(-.99, .99, roadTone, .12)
+    for (const wheel of route.width < 2 ? [0] : [-WHEEL_OFFSET, WHEEL_OFFSET]) {
+      stroke(wheel - .18, wheel + .18, '#64463561', .08, true)
+      stroke(wheel - .09, wheel + .09, '#54372170', .045, true)
+    }
   } else {
     stroke(-1.24, 1.24, '#4b4d34c7', .14)
     stroke(-1.12, 1.12, '#a78e67', .09)

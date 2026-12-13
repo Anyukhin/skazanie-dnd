@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { sculptEye, type EyeShape } from './astohan-orbits'
 import { carving, brass, gilt, chalk, ink, patina } from './astohan-carving'
 import { addAstohanJoint } from './astohan-figure-rig'
 
@@ -80,30 +81,29 @@ function taperedTube(root: THREE.Group, name: string, path: Vec3[], start: numbe
 const sides = [-1, 1] as const
 const sideName = (side: number) => side < 0 ? 'left' : 'right'
 
-function eyes(head: THREE.Group, x: number, y: number, z: number, size: number, dark: Paint, iris: Paint) {
-  for (const side of sides) {
-    const socket = mass(head, 'eye-socket', [side * x, y, z], [size * 1.20, size, size * .43], dark)
-    socket.rotation.z = side * .28
-    mass(head, 'eye', [side * x, y, z + size * .39], [size * .60, size * .57, size * .24], iris)
-    mass(head, 'pupil', [side*x,y,z+size*.61], [size*.23,size*.41,size*.09], dark)
-    mass(head, 'catchlight', [side*x-size*.16,y+size*.21,z+size*.69], [size*.12,size*.12,size*.047], paint('#ffebc5'))
-  }
+function eyes(head: THREE.Group, x: number, y: number, z: number, size: number, dark: Paint, iris: Paint, kind: EyeShape) {
+  for (const side of sides) sculptEye(head,[side*x,y,z],size,kind,'#'+iris.color.getHexString(),dark)
 }
 
 function paw(leg: THREE.Group, x: number, y: number, z: number, width: number, fur: Paint, claw: Paint) {
-  mass(leg, 'paw', [x, y, z], [width, .095, width * 1.34], fur)
-  for (const toe of [-1, 0, 1]) {
-    const offset = x + toe * width * .56
-    taper(leg, 'claw', [offset, y, z + width * .84], [offset, y - .045, z + width * 1.56], width * .21, 0, claw)
+  mass(leg,'paw',[x,y,z],[width,.092,width*1.34],fur)
+  for(const toe of [-1,0,1]){
+    const center=x+toe*width*.55, reach=z+width*(.96-.19*Math.abs(toe))
+    mass(leg,'toe',[center,y-.027,reach],[width*.41,.063,width*.6],fur)
+    taperedTube(leg,'claw',[[center,y-.017,reach+width*.29],[center+toe*.011,y-.029,reach+width*.61],
+      [center+toe*.019,y-.084,reach+width*.83]],width*.19,.002,claw)
   }
 }
 
 function buildQuadrupedLeg(leg: THREE.Group, side: number, hip: number, reach: number, width: number, fur: Paint, claw: Paint) {
-  const knee: Vec3 = [side * width * .48, -hip * .48, -reach * .25]
-  const ankle: Vec3 = [side * width * .75, -hip + .12, reach]
-  mass(leg, 'haunch', [knee[0] / 2, knee[1] / 2, knee[2] / 2], [width, hip * .38, width * 1.15], fur)
-  taper(leg, 'shin', knee, ankle, width * .73, width * .50, fur)
-  paw(leg, ankle[0], -hip + .1, reach + width * .28, width * .82, fur, claw)
+  const rear=reach<0
+  const knee:Vec3=[side*width*.45,-hip*.46,rear?.117:-.071]
+  const ankle:Vec3=[side*width*.72,-hip+.112,reach]
+  const hock:Vec3=[side*width*.69,-hip*.71,rear?-.136:-.021]
+  mass(leg,'haunch',[knee[0]*.57,-hip*.15,knee[2]*.49],[width*1.07,hip*.41,width*1.28],fur,rear?-.26:.14)
+  taperedTube(leg,'shin',[[0,0,0],knee,hock,ankle],width*.83,width*.49,fur)
+  mass(leg,'hock',hock,[width*.69,width*.72,width*.74],fur)
+  paw(leg,ankle[0],-hip+.1,reach+width*.28,width*.82,fur,claw)
 }
 
 function quadrupedLeg(torso: THREE.Group, side: number, joint: string, position: Vec3, reach: number, width: number, fur: Paint, claw: Paint) {
@@ -112,40 +112,60 @@ function quadrupedLeg(torso: THREE.Group, side: number, joint: string, position:
 }
 
 function membraneWing(torso: THREE.Group, side: number, pos: Vec3, span: number, rise: number, sweep: number, skin: Paint, rib: Paint) {
-  const wing = addAstohanJoint(torso, 'wing-' + sideName(side), pos)
-  const root: Vec3 = [0, 0, 0]
-  const wrist: Vec3 = [side * span * .56, rise * .77, .12]
-  const tip: Vec3 = [side * span, rise, -.19]
-  const fingers: Vec3[] = [tip, [side * span * .85, rise * .27, -sweep * .68], [side * span * .56, rise * -.15, -sweep], [side * span * .11, -.18, -sweep * .75], root]
-  const positions: number[] = []
-  for (let index = 1; index < fingers.length; index++) {
-    const end = fingers[index]
-    const previous = fingers[index - 1]
-    const scallop = new THREE.Vector3(...end).lerp(new THREE.Vector3(...previous), .5).lerp(new THREE.Vector3(...wrist), .19)
-    positions.push(...wrist, ...previous, ...scallop.toArray(), ...wrist, ...scallop.toArray(), ...end)
+  const wing=addAstohanJoint(torso,'wing-'+sideName(side),pos)
+  const root: Vec3=[0,0,0], wrist: Vec3=[side*span*.49,rise*.89,.116]
+  const fingers: Vec3[]=[[side*span,rise*1.04,-.174],[side*span*1.036,rise*.41,-sweep*.54],
+    [side*span*.87,rise*.028,-sweep*.89],[side*span*.53,-.147,-sweep],
+    [side*span*.14,-.27,-sweep*.75],root]
+  const points:number[]=[],colors:number[]=[],uv:number[]=[],indices:number[]=[]
+  const n=8
+  const joint=new THREE.Vector3(...wrist)
+  // Свободный край втянут между пальцами. У запястья сходятся лучевые
+  // складки, вдоль костей просвечивают более тёмные полоски перепонки.
+  for(let i=1;i<fingers.length;i++){
+    const prev=new THREE.Vector3(...fingers[i-1]), end=new THREE.Vector3(...fingers[i])
+    const offset=points.length/3
+    for(let k=0;k<=n;k++)for(let j=0;j<=n;j++){
+      const u=j/n,v=k/n,fold=Math.sin(u*Math.PI)
+      const reach=v*(1-(.126+.019*i)*fold*v**3)
+      const point=prev.clone().lerp(end,u).lerp(joint,1-reach)
+      const arch=Math.sin(Math.PI*reach)
+      point.y+=.057*span*arch*(1-.45*fold)
+      point.z+=.099*span*fold*arch
+      points.push(point.x,point.y,point.z)
+      const shade=.55+.34*fold+.27*v+.093*Math.sin(20*u)*v
+      colors.push(shade*(.91+.25*v),shade*(.57+.33*v),shade*(.72+.24*fold))
+      uv.push(point.x+point.y*.39,point.y-point.z)
+      if(!k||!j)continue
+      const d=offset+k*(n+1)+j
+      if(k>1)indices.push(d-n-2,d-1,d-n-1)
+      indices.push(d-n-1,d-1,d)
+    }
   }
-  const geometry = new THREE.BufferGeometry()
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-  geometry.computeVertexNormals()
-  const tones = [], coords = []
-  for (let i=0;i<positions.length;i+=3) {
-    const x=positions[i], y=positions[i+1], z=positions[i+2]
-    const distance=Math.hypot(x-wrist[0],y-wrist[1],z-wrist[2])
-    tones.push(.58+distance*.78,.31+distance*.75,.52+distance*.8)
-    coords.push(x,y-z)
-  }
-  geometry.setAttribute('color',new THREE.Float32BufferAttribute(tones,3))
-  geometry.setAttribute('uv',new THREE.Float32BufferAttribute(coords,2))
+  const geo=new THREE.BufferGeometry()
+  geo.setAttribute('position',new THREE.Float32BufferAttribute(points,3))
+  geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2))
+  geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3))
+  geo.setIndex(indices)
+  geo.computeVertexNormals()
   skin.vertexColors=true
-  shape(wing, 'membrane', geometry, skin, root)
-  const tipPaint=paint('#ddbe8a')
-  for (const end of fingers.slice(0,-1)) {
-    const p = new THREE.Vector3(...end).lerp(new THREE.Vector3(...wrist),.1)
-    taper(wing,'wing-nail',p.toArray(),end,.019,.004,tipPaint)
+  skin.flatShading=false
+  shape(wing,'membrane',geo,skin,root)
+  const bone=paint('#ddbe8a')
+  const elbow: Vec3=[side*span*.236,rise*.44,-.121]
+  taperedTube(wing,'leading-edge',[root,elbow,wrist],.095,.044,rib)
+  mass(wing,'wing-wrist',wrist,[.063,.059,.067],rib)
+  for(const [i,end] of fingers.entries()) {
+    const mid=joint.clone().lerp(new THREE.Vector3(...end),.49)
+    mid.y+=.057*span
+    taperedTube(wing,'wing-finger',[wrist,mid.toArray(),end],i===0?.054:.029,.009,rib)
+    if(i===fingers.length-1)continue
+    const base=mid.clone().lerp(new THREE.Vector3(...end),.85)
+    const tip:Vec3=[end[0]+side*.023,end[1]-.041,end[2]-.048]
+    taperedTube(wing,'wing-nail',[base.toArray(),end,tip],.021,.001,bone)
   }
-  taper(wing, 'leading-edge', root, wrist, .077, .047, rib)
-  for (const end of fingers.slice(0, -1)) taper(wing, 'wing-finger', wrist, end, .040, .010, rib)
-  taper(wing, 'wrist-claw', wrist, [wrist[0] + side * .06, wrist[1] + .15, wrist[2] + .10], .054, 0, rib)
+  taperedTube(wing,'wrist-claw',[wrist,[wrist[0]+side*.052,wrist[1]+.098,.131],
+    [wrist[0]+side*.027,wrist[1]+.176,.176]],.04,.001,bone)
   return wing
 }
 
@@ -207,7 +227,7 @@ function owlBear() {
     taper(head, 'ear-tuft', [side * .27, .30, .10], [side * .46, .65, .08], .153, 0, sienna)
     block(head, 'owl-brow', [side * .20, .26, .42], [.28, .071, .105], sienna).rotation.z = side * .22
   }
-  eyes(head, .19, .143, .438, .104, dark, honey)
+  eyes(head, .19, .143, .429, .101, dark, honey, 'owl')
   taper(head, 'hooked-beak', [0, .175, .46], [0, -.056, .55], .114, 0, honey)
   const jaw = addAstohanJoint(head, 'jaw', [0, -.067, .30])
   mass(jaw, 'lower-beak', [0, 0, .117], [.071, .053, .103], dark)
@@ -259,7 +279,7 @@ function chimera() {
   mass(lion, 'lion-face', [0, .12, .25], [.235, .255, .18], ocher)
   mass(lion, 'lion-muzzle', [0, -.015, .409], [.16, .104, .104], cream)
   mass(lion, 'lion-nose', [0, .046, .487], [.086, .052, .041], dark)
-  eyes(lion, .102, .16, .406, .049, dark, ember)
+  eyes(lion, .102, .16, .408, .045, dark, ember, 'cat')
   for (const side of sides) mass(lion, 'round-ear', [side * .21, .30, .17], [.096, .099, .060], ocher)
 
   const goat = addAstohanJoint(torso, 'head-goat', [.49, 1.19, .50])
@@ -267,7 +287,7 @@ function chimera() {
   mass(goat, 'goat-face', [0, .10, .28], [.185, .256, .21], cream, -.38)
   mass(goat, 'goat-nose', [0, -.035, .433], [.113, .076, .078], horn)
   taper(goat, 'goat-beard', [0, -.08, .35], [0, -.30, .41], .095, 0, cream)
-  eyes(goat, .106, .144, .424, .038, dark, ember)
+  eyes(goat, .106, .144, .424, .036, dark, ember, 'ungulate')
   for (const side of sides) {
     taperedTube(goat, 'goat-horn', [[side * .12, .28, .19], [side * .245, .43, .10], [side * .254, .56, -.01], [side * .17, .59, -.08]], .084, .005, horn)
   }
@@ -276,7 +296,7 @@ function chimera() {
   taper(dragon, 'dragon-neck', [0, -.15, -.12], [0, .51, .22], .27, .164, rust)
   mass(dragon, 'dragon-skull', [0, .49, .30], [.223, .193, .23], rust)
   block(dragon, 'dragon-snout', [0, .47, .50], [.27, .14, .29], rust, -.13)
-  eyes(dragon, .119, .53, .507, .044, dark, ember)
+  eyes(dragon, .119, .535, .514, .044, dark, ember, 'drake')
   for (const side of sides) taper(dragon, 'dragon-horn', [side * .135, .62, .24], [side * .206, .78, .08], .062, 0, cream)
   const jaw = offset(dragon, [0, .37, .27])
   block(jaw, 'dragon-jaw', [0, -.009, .213], [.232, .079, .31], horn)
@@ -316,34 +336,73 @@ function manticore() {
   const torso = addAstohanJoint(root, 'torso')
   const copper = paint('#bb6a43')
   const umber = paint('#512828')
-  const ocher = paint('#e2aa6e')
   const cream = paint('#f2d5a2')
   const wingSkin = paint('#a96569')
   const orange = paint('#ffb34a')
   const dark = paint('#251b23')
 
-  mass(torso, 'lion-body', [0, .72, -.13], [.49, .44, .86], copper)
-  mass(torso, 'shoulder-mane', [0, .91, .41], [.56, .55, .40], umber)
+  const coat='#af5836', burgundy='#5c2430', caramel='#cf854e', skin='#c48057'
+  d.loft(torso,[[0,.723,-.951,.177,.169,burgundy],[0,.747,-.733,.395,.362,coat],
+    [0,.761,-.462,.414,.329,caramel],[0,.783,-.231,.372,.287,coat],[0,.79,.023,.47,.394,coat],
+    [0,.878,.256,.512,.486,burgundy],[0,.973,.489,.486,.453,'#76332c'],
+    [0,1.043,.606,.313,.317,burgundy]],18)
   for (const side of sides) {
     quadrupedLeg(torso, side, 'front', [side * .32, .68, .43], .14, .18, copper, cream)
     quadrupedLeg(torso, side, 'rear', [side * .34, .63, -.56], -.15, .19, copper, cream)
-    membraneWing(torso, side, [side * .38, 1.06, -.02], .91, .31, .95, wingSkin, umber)
+    membraneWing(torso,side,[side*.354,1.036,-.052],1.028,.596,1.027,wingSkin,umber)
+    for(let i=0;i<7;i++){
+      const y=1.167-i*.069,x=.44-.014*i
+      d.stroke(torso,[side*.264,y,.279],[side*x,y-.128,.358-i*.046],
+        [side*(x+.129),y-.259,.21-i*.079],.088,burgundy,i%2?coat:'#803527',caramel)
+    }
   }
 
-  const head = addAstohanJoint(torso, 'head', [0, 1.10, .57])
-  mass(head, 'mane', [0, .08, .075], [.42, .43, .34], umber)
-  mass(head, 'human-face', [0, .10, .325], [.247, .295, .128], ocher)
-  mass(head, 'human-nose', [0, .076, .453], [.073, .092, .068], ocher)
-  eyes(head, .109, .161, .432, .051, dark, orange)
-  for (const side of sides) {
-    block(head, 'furrowed-brow', [side * .103, .204, .438], [.140, .034, .041], umber).rotation.z = side * .22
-    taper(head, 'pointed-ear', [side * .20, .21, .17], [side * .373, .39, .16], .101, 0, copper)
-    feather(head, [side * .34, .13, .14], [side * .32, -.34, .29], .116, umber)
+  const head=addAstohanJoint(torso,'head',[0,1.078,.592])
+  // Лицо старого хищника. Виски и выступающие скулы переходят в бакенбарды,
+  // переносица остаётся человеческой, верхняя губа задрана над клыками.
+  d.loft(head,[[0,-.181,.123,.252,.199,burgundy],[0,-.022,.146,.414,.286,'#743028'],
+    [0,.151,.117,.417,.311,burgundy],[0,.315,.08,.374,.274,'#75342c'],
+    [0,.447,.083,.237,.212,coat],[0,.516,.062,.123,.096,burgundy]],17)
+  d.loft(head,[[0,-.049,.323,.114,.108,'#6b312b'],[0,.038,.34,.184,.119,skin],
+    [0,.113,.296,.235,.159,caramel],[0,.177,.281,.209,.151,skin],
+    [0,.251,.273,.221,.159,'#d4925d'],[0,.333,.244,.191,.132,coat],
+    [0,.372,.202,.093,.069,burgundy]],16,0,[1,0,0],[0,1,0])
+  eyes(head,.092,.158,.421,.052,dark,orange,'human')
+  d.loft(head,[[0,.222,.405,.023,.027,coat],[0,.173,.437,.028,.03,caramel],
+    [0,.101,.48,.034,.036,skin],[0,.079,.498,.047,.034,'#a04d38'],
+    [0,.056,.485,.026,.022,'#55262a']],12)
+  d.oval(head,[0,-.034,.368],[.146,.092,.117],'#351727')
+  const jaw=addAstohanJoint(head,'jaw',[0,.019,.258])
+  d.loft(jaw,[[0,-.039,.044,.127,.067,coat],[0,-.109,.121,.136,.061,'#9b4a32'],
+    [0,-.138,.192,.086,.049,skin],[0,-.126,.223,.038,.031,caramel]],12)
+  d.oval(jaw,[0,-.083,.174],[.139,.032,.064],'#783039')
+  for(const s of sides){
+    d.loft(head,[[s*.122,.19,.138,.101,.069,burgundy],[s*.244,.22,.176,.093,.041,coat],
+      [s*.364,.301,.103,.057,.032,caramel],[s*.43,.405,.025,.002,.003,burgundy]],9,.134,[0,1,0])
+    d.stroke(head,[s*.234,.21,.203],[s*.319,.274,.197],[s*.381,.353,.094],.036,ink,'#7f3540','#b57544')
+    d.stroke(head,[s*.014,.18,.441],[s*.092,.212,.436],[s*.204,.237,.346],.034,'#a95b37',caramel,coat)
+    d.stroke(head,[s*.014,.189,.444],[s*.118,.221,.442],[s*.207,.274,.358],.016,burgundy,'#602b29',burgundy)
+    d.stroke(head,[s*.031,.21,.423],[s*.047,.262,.438],[s*.033,.289,.409],.008,coat,'#99412f',caramel)
+    d.stroke(head,[s*.191,.17,.323],[s*.186,.104,.399],[s*.093,.024,.432],.052,coat,caramel,skin)
+    d.stroke(head,[s*.064,.117,.429],[s*.147,.118,.414],[s*.208,.149,.346],.013,'#8e4838','#88382c',caramel)
+    d.oval(head,[s*.038,.076,.487],[.032,.023,.029],coat)
+    d.oval(head,[s*.035,.066,.511],[.016,.009,.009],'#411e24')
+    d.loft(head,[[s*.014,.041,.455,.027,.039,skin],[s*.069,.042,.453,.039,.037,caramel],
+      [s*.119,.031,.436,.034,.033,'#9e4f37'],[s*.157,.002,.391,.021,.017,burgundy]],10,.13,[0,1,0])
+    d.stroke(head,[s*.033,.063,.47],[s*.088,.052,.494],[s*.193,-.043,.392],.019,burgundy,coat,caramel)
+    for(let i=0;i<6;i++) {
+      const x=s*(.013+i*.023),z=.485-.0021*i*i,r=i===3?.021:.012
+      const length=i===3?.106:.031+.011*Math.sin(2*i)
+      d.loft(head,[[x,.022,z-.014,r,r,'#7e3828'],[x,.009,z,r*.95,r*.86,'#e1ba7a'],
+        [x*.981,-length*.61,z+.008,r*.61,r*.53,chalk],[x*.86,-length,z-.003,.001,.001,'#fff2c4']],7)
+      d.loft(jaw,[[x,-.099,z-.265,.013,.013,'#983c37'],[x,-.067,z-.259,.011,.01,chalk],
+        [x*.93,i===4?-.021:-.047,z-.253,.002,.002,'#f1d7a4']],7)
+    }
+    for(let i=0;i<8;i++){
+      d.stroke(head,[s*.177,.173-i*.031,.278],[s*(.238+.027*Math.sin(i)),.152-i*.043,.33],
+        [s*(.34-.022*i),.061-i*.061,.339-.033*Math.cos(i)],.057,burgundy,i%2?'#7b2c26':coat,caramel)
+    }
   }
-  const jaw = addAstohanJoint(head, 'jaw', [0, -.075, .282])
-  mass(jaw, 'grinning-mouth', [0, .025, .15], [.182, .107, .075], dark)
-  block(jaw, 'teeth', [0, .047, .217], [.229, .053, .030], cream)
-  mass(jaw, 'chin', [0, -.084, .144], [.145, .093, .088], ocher)
 
   const tail = addAstohanJoint(torso, 'tail', [0, .76, -.81])
   taperedTube(tail, 'arched-tail', [[0, 0, 0], [.16, .11, -.36], [.37, .53, -.46], [.52, .84, -.18], [.54, .84, .06]], .147, .085, umber)
@@ -361,15 +420,19 @@ function manticore() {
       d.stroke(head,[s*.103,.093,.272],[s*.235*Math.sin(a),.094+.282*Math.cos(a),.343],
         [s*.354*Math.sin(a),.061+.388*Math.cos(a),.317],.068,'#391d29',i%2?'#5c2733':'#80302e','#b05334')
     }
-    d.stroke(head,[s*.055,.092,.408],[s*.177,.091,.414],[s*.213,-.026,.344],.034,'#924532','#d88850','#792f32')
-    d.stroke(head,[s*.023,.201,.431],[s*.153,.23,.443],[s*.233,.326,.277],.029,ink,'#59252c','#9e3930')
     for(let i=0;i<3;i++) {
-      d.limb(jaw,[s*(.023+i*.043),.077,.232],[s*(.029+i*.041),.009-i*.018,.245],.021,.001,'#c79856',chalk)
+      d.stroke(jaw,[s*.016,-.16,.192],[s*(.035+i*.036),-.197,.203],
+        [s*(.06+i*.048),-.332+.036*i,.109],.041,burgundy,'#723026','#b76236')
       d.stroke(tail,[.55+s*.044,.812,-.06+i*.137],[.55+s*.122,.873,-.029+i*.137],
         [.55+s*.207,.907,.049+i*.151],.049,'#943731','#e48644',chalk)
     }
   }
-  d.stroke(jaw,[0,-.147,.161],[0,-.227,.182],[0,-.392,.103],.107,ink,'#6b2126','#d4763b')
+  for(let i=0;i<5;i++){
+    const t=i*.18,x=.181+.349*t,y=.129+.742*t,z=-.36-.095*Math.sin(4*t)
+    d.stroke(tail,[x-.037,y,z],[x+.053,y+.094,z-.053],
+      [x+.112,y+.21,z-.166],.044,burgundy,caramel,chalk)
+  }
+  d.stroke(jaw,[0,-.147,.161],[0,-.227,.182],[0,-.392,.103],.077,ink,'#6b2126','#d4763b')
   return d.finish()
 }
 
@@ -377,55 +440,108 @@ function wyvern() {
   const root = base('wyvern')
   const d = carving(root, .83, .47, true)
   const torso = addAstohanJoint(root, 'torso')
-  const plum = paint('#566274')
   const charcoal = paint('#2d3443')
   const velvet = paint('#a26575')
   const pearl = paint('#c0b0a2')
   const gold = paint('#f2ad5a')
   const dark = paint('#2b1d28')
 
-  mass(torso, 'wyvern-body', [0, .90, -.19], [.41, .43, .59], plum, .40)
-  taper(torso, 'raised-neck', [0, .94, .13], [0, 1.49, .48], .271, .156, plum)
-  taper(torso, 'breast', [0, .78, .28], [0, 1.48, .53], .19, .112, pearl)
+  const slate='#505c71',deep='#273345',scale='#69778a',shell='#bc9d8e',red='#843753'
+  d.loft(torso,[[0,.771,-.773,.186,.159,deep],[0,.801,-.546,.304,.301,slate],
+    [0,.879,-.312,.391,.404,scale],[0,.959,-.046,.438,.437,slate],
+    [0,1.034,.183,.367,.321,deep],[0,1.184,.294,.258,.276,slate],
+    [0,1.354,.353,.197,.191,scale],[0,1.522,.493,.16,.169,deep]],17,.063)
+  for(let i=0;i<9;i++){
+    const t=i/8,z=.291+.314*Math.sin(t*1.713),y=.708+t*.678,w=.191+.046*Math.sin(t*4.9)
+    d.loft(torso,[[0,y-.045,z-.057,w*.74,.067,deep],[0,y,z,w,.071,'#a38680'],
+      [0,y+.045,z+.009,w*.96,.059,shell],[0,y+.072,z-.033,w*.71,.043,'#ad918c']],11,.107)
+  }
   for (const side of sides) {
     const leg = addAstohanJoint(torso, sideName(side) + 'Leg', [side * .29, .81, -.10])
-    mass(leg, 'thigh', [side * .05, -.18, .085], [.168, .294, .155], plum, -.27)
-    taper(leg, 'hock', [side * .09, -.29, .17], [side * .14, -.57, -.05], .115, .070, charcoal)
-    taper(leg, 'ankle', [side * .14, -.57, -.05], [side * .17, -.71, .14], .078, .061, plum)
-    paw(leg, side * .17, -.71, .19, .121, plum, pearl)
-    membraneWing(torso, side, [side * .27, 1.12, -.07], 1.09, .72, .98, velvet, charcoal)
+    d.loft(leg,[[0,.145,-.079,.089,.083,deep],[side*.054,.048,.009,.169,.145,scale],
+      [side*.091,-.128,.074,.181,.174,slate],[side*.113,-.263,.173,.124,.136,deep],
+      [side*.102,-.344,.122,.105,.113,scale],[side*.113,-.48,-.013,.079,.086,deep],
+      [side*.136,-.564,-.035,.069,.074,slate],[side*.162,-.663,.079,.059,.069,scale],
+      [side*.172,-.722,.174,.071,.091,slate]],12,.053,[1,0,0],[0,-1,0])
+    d.oval(leg,[side*.17,-.719,.168],[.131,.064,.136],slate)
+    for(let j=-1;j<=1;j++){
+      const x=side*.17+j*.087,z=.331-.048*Math.abs(j)
+      d.loft(leg,[[side*.17+j*.054,-.704,.168,.044,.055,deep],[x,-.741,z-.067,.056,.049,scale],
+        [x+j*.017,-.729,z,.042,.042,slate],[x+j*.033,-.742,z+.047,.028,.032,shell],
+        [x+j*.039,-.807,z+.108,.002,.001,chalk]],9)
+      d.stroke(leg,[side*.08,-.059+j*.066,-.019],[side*.211,-.096+j*.068,.025],
+        [side*.302,-.083+j*.069,-.143],.058,deep,slate,j===1?shell:scale)
+    }
+    for(let j=0;j<4;j++) {
+      const t=j*.039
+      d.loft(leg,[[side*.121,-.522-t,-.026+.76*t,.067,.053,deep],
+        [side*(.139+t*.18),-.547-t,.029+t,.076,.057,scale],
+        [side*.159,-.56-t,.041+t,.058,.052,slate]],9,.08)
+    }
+    membraneWing(torso,side,[side*.266,1.137,-.047],1.136,.773,.921,velvet,charcoal)
   }
 
   const head = addAstohanJoint(torso, 'head', [0, 1.48, .48])
-  mass(head, 'wyvern-skull', [0, .088, .105], [.245, .182, .211], plum)
-  mass(head, 'long-snout', [0, .022, .321], [.155, .099, .246], charcoal, .13)
-  eyes(head, .128, .12, .265, .047, dark, gold)
-  for (const side of sides) {
-    taper(head, 'swept-horn', [side * .142, .205, .035], [side * .259, .349, -.19], .082, 0, pearl)
-    taper(head, 'cheek-spur', [side * .166, .004, .08], [side * .307, -.025, -.077], .081, 0, plum)
+  d.loft(head,[[0,.07,-.153,.14,.123,deep],[0,.097,-.011,.218,.193,scale],
+    [0,.093,.132,.224,.165,slate],[0,.038,.257,.185,.103,deep],
+    [0,.021,.372,.128,.081,slate],[0,.023,.483,.141,.073,scale],
+    [0,.014,.551,.113,.063,deep],[0,-.031,.607,.045,.032,slate]],16,.154,[1,0,0],[0,0,1])
+  eyes(head,.15,.118,.232,.054,dark,gold,'drake')
+  const jaw=addAstohanJoint(head,'jaw',[0,-.027,.149])
+  d.loft(jaw,[[0,0,-.082,.159,.079,deep],[0,-.044,.086,.164,.083,slate],
+    [0,-.076,.234,.112,.046,scale],[0,-.079,.344,.111,.044,slate],[0,-.068,.417,.047,.034,deep]],12)
+  d.oval(jaw,[0,-.043,.238],[.111,.036,.159],'#753447')
+  for(const s of sides) {
+    d.loft(head,[[s*.069,.166,.126,.069,.061,deep],[s*.128,.219,.039,.079,.071,scale],
+      [s*.182,.285,-.058,.064,.059,shell],[s*.229,.337,-.185,.047,.039,'#d7c6a9'],
+      [s*.263,.341,-.297,.024,.021,'#a4826b'],[s*.291,.314,-.386,.002,.003,deep]],10,.13)
+    for(let i=0;i<4;i++){
+      const t=i*.044
+      d.loft(head,[[s*(.122+t*.78),.19+t*.64,.034-t*1.53,.059-t*.19,.053-t*.18,deep],
+        [s*(.146+t*.78),.224+t*.72,.012-t*1.53,.077-t*.23,.071-t*.22,shell],
+        [s*(.157+t*.78),.242+t*.76,-.011-t*1.53,.067-t*.21,.059-t*.21,slate]],9)
+    }
+    d.stroke(head,[s*.077,.128,.258],[s*.157,.181,.204],[s*.262,.215,.012],.047,deep,scale,shell)
+    d.stroke(head,[s*.193,.055,.181],[s*.232,.021,.141],[s*.334,-.057,-.094],.067,deep,scale,shell)
+    d.stroke(jaw,[s*.107,-.038,.052],[s*.178,-.084,.03],[s*.186,-.177,-.081],.038,deep,slate,shell)
+    for(let i=0;i<3;i++) {
+      const z=.126+i*.091,x=.14-i*.012
+      d.loft(jaw,[[s*x,-.086,z,.02,.018,slate],[s*x,-.046,z+.009,.017,.012,shell],
+        [s*(x-.008),i===2?.013:-.012,z+.018,.001,.002,chalk]],7)
+    }
   }
-  const jaw = addAstohanJoint(head, 'jaw', [0, -.041, .17])
-  mass(jaw, 'lower-jaw', [0, -.029, .155], [.142, .074, .227], plum)
-  for (const side of sides) taper(jaw, 'lower-fang', [side * .097, .01, .20], [side * .097, .102, .224], .036, 0, pearl)
 
   const tail = addAstohanJoint(torso, 'tail', [0, .86, -.64])
-  taperedTube(tail, 'whip-tail', [[0, 0, 0], [-.24, -.19, -.31], [-.49, -.12, -.63], [-.73, .09, -.80]], .147, .068, plum)
+  const spine:Vec3[]=[[0,0,0],[-.24,-.19,-.31],[-.49,-.12,-.63],[-.73,.09,-.8]]
+  taperedTube(tail,'whip-tail',spine,.147,.068,paint(slate))
+  const arc=new THREE.CatmullRomCurve3(spine.map(p=>new THREE.Vector3(...p)))
   const tip = addAstohanJoint(tail, 'tail-sting', [-.73, .09, -.80])
   taperedTube(tip, 'arced-tip', [[0, 0, 0], [-.18, .22, .01], [-.25, .42, .10]], .076, .084, charcoal)
-  taper(tip, 'hooked-stinger', [-.25, .42, .10], [-.29, .39, .39], .121, 0, pearl)
+  const stinger=taperedTube(tip,'hooked-stinger',[[-.25,.42,.1],[-.275,.49,.221],[-.259,.452,.354],[-.219,.361,.422]],.105,.001,pearl)
+  stinger.material.flatShading=false
+  for(let i=0;i<7;i++){
+    const t=i/6,{x,y,z}=arc.getPoint(t)
+    d.stroke(tail,[x,y,z],[x-.034,y+.121-.048*t,z-.052],[x-.11,y+.236-.068*t,z-.148],.044,deep,red,shell)
+    d.stroke(tip,[-.212+.114*Math.cos(t*2),.247+t*.154,.067],[-.24,.298+t*.167,.061],
+      [-.351,.294+t*.236,-.035],.027,deep,slate,shell)
+  }
   for(const s of sides) {
     d.stroke(head,[s*.047,.13,.282],[s*.137,.181,.254],[s*.241,.254,.077],.036,ink,'#8f5e73','#d39462')
-    d.oval(head,[s*.074,.024,.512],[.033,.021,.028],ink)
+    d.oval(head,[s*.074,.077,.496],[.024,.012,.029],ink)
+    d.stroke(head,[s*.059,.069,.446],[s*.089,.093,.489],[s*.079,.062,.543],.016,deep,scale,deep)
     for(let i=0;i<4;i++) {
       d.stroke(head,[s*.127,.163-i*.038,.103],[s*.223,.191-i*.066,.054],[s*.356,.274-i*.125,-.124],
         .062,ink,i%2?'#5e4466':'#8d4361','#da8465')
-      d.limb(head,[s*(.094+i*.012),-.018+i*.009,.469-i*.054],[s*(.099+i*.009),-.11+i*.021,.466-i*.053],
-        .024,.001,'#bf7150',chalk)
+      const x=s*(.098+i*.012),z=.492-i*.06
+      d.loft(head,[[x,-.017,z,.022,.021,'#54343d'],[x,-.049,z+.008,.017,.014,shell],
+        [x*.92,i===1?-.144:-.092,z-.017,.001,.001,chalk]],8)
     }
-    for(let i=0;i<6;i++) {
-      const y=1.392-i*.098,z=.623-i*.029
-      d.stroke(torso,[s*.123,y,.366-i*.068],[s*(.089+i*.013),y,z-.039],[0,y-.078,z],.05,
-        '#222134',i%2?'#856779':'#947181','#d9af96')
+    for(let i=0;i<8;i++) {
+      const t=i/7, x=.149+.214*t,y=1.41-.386*t,z=.414-.391*t*t
+      d.stroke(torso,[s*x*.74,y+.031,z+.077],[s*x,y,z],
+        [s*(x+.088),y-.107,z-.124],.059,deep,i%2?slate:scale,'#86888a')
+      d.stroke(torso,[s*x*.59,y+.057,z-.097],[s*x*.82,y+.083,z-.153],
+        [s*x,y+.151,z-.283],.047,deep,i%2?red:slate,'#c77364')
     }
   }
   for(let i=0;i<6;i++) d.stroke(torso,[0,1.144,-.02-i*.091],[0,1.283-i*.021,-.078-i*.089],
@@ -474,7 +590,7 @@ function basilisk() {
     brow.rotation.z = side * .30
     taper(head, 'cheek-spike', [side * .261, .036, .13], [side * .445, .017, .03], .095, 0, stone)
   }
-  eyes(head, .178, .110, .412, .079, dark, citron)
+  eyes(head, .178, .114, .425, .061, dark, citron, 'lizard')
   const jaw = addAstohanJoint(head, 'jaw', [0, -.072, .079])
   mass(jaw, 'lower-jaw', [0, -.032, .266], [.277, .075, .238], moss)
   for (const side of sides) taper(jaw, 'fang', [side * .176, .015, .385], [side * .17, .099, .40], .039, 0, bone)
@@ -516,7 +632,7 @@ function couatl() {
   const head = addAstohanJoint(torso, 'head', [0, 1.12, .47])
   mass(head, 'serpent-head', [0, .065, .126], [.205, .145, .253], emerald)
   mass(head, 'golden-muzzle', [0, .021, .291], [.161, .081, .145], yellow)
-  eyes(head, .115, .098, .314, .052, dark, vermilion)
+  eyes(head, .115, .098, .314, .046, dark, vermilion, 'snake')
   for (const side of sides) {
     feather(head, [side * .107, .13, .148], [side * .278, .328, -.08], .099, vermilion)
     feather(head, [side * .07, .14, .167], [side * .119, .391, -.015], .087, yellow)
@@ -571,7 +687,7 @@ function displacer() {
   for (const side of sides) taper(head, 'cat-ear', [side * .185, .17, .127], [side * .24, .35, .072], .093, 0, dark)
   mass(head, 'cat-muzzle', [0, -.045, .348], [.207, .12, .111], purple)
   mass(head, 'cat-nose', [0, .003, .432], [.082, .059, .042], dark)
-  eyes(head, .133, .108, .366, .062, dark, eye)
+  eyes(head, .133, .108, .391, .057, dark, eye, 'fox')
   const jaw = offset(head, [0, -.061, .164])
   mass(jaw, 'lower-jaw', [0, -.058, .139], [.175, .069, .137], dark)
   for (const side of sides) taper(jaw, 'cat-fang', [side * .098, -.038, .238], [side * .103, .071, .237], .029, 0, fangs)
@@ -641,7 +757,7 @@ function gorgon() {
   mass(head, 'bull-forehead', [0, .17, .102], [.363, .353, .273], steel, -.18)
   block(head, 'forehead-plate', [0, .238, .301], [.324, .254, .090], plate, -.30)
   mass(head, 'blunt-muzzle', [0, -.065, .408], [.262, .161, .197], dark)
-  eyes(head, .162, .121, .330, .062, dark, eye)
+  eyes(head, .162, .121, .33, .054, dark, eye, 'bull')
   for (const side of sides) {
     taperedTube(head, 'swept-bull-horn', [[side * .244, .30, .109], [side * .443, .31, .115], [side * .61, .413, .187], [side * .677, .62, .242]], .106, .009, pale)
     mass(head, 'nostril', [side * .13, -.018, .579], [.068, .048, .035], rust)
@@ -695,7 +811,7 @@ function harpy() {
   mass(head, 'hair-crown', [0, .238, -.001], [.235, .305, .218], hair)
   mass(head, 'human-face', [0, .212, .192], [.178, .226, .119], skin)
   mass(head, 'human-nose', [0, .184, .296], [.057, .069, .062], skin)
-  eyes(head, .087, .241, .284, .04, hair, horn)
+  eyes(head, .087, .241, .284, .038, hair, horn, 'human')
   for (const side of sides) feather(head, [side * .146, .31, .083], [side * .232, -.132, .039], .124, hair)
   const jaw = addAstohanJoint(head, 'jaw', [0, .086, .237])
   mass(jaw, 'singing-mouth', [0, .017, .053], [.074, .059, .033], hair)
