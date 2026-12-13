@@ -109,33 +109,3 @@ export function column(place: Place, object: THREE.Object3D, bounds: THREE.Box3,
     for (const s of sides) stripe.box(.069 * s, 2.799, .249, .05, .186, .038, bronze, -s * .354, .389)
   }
 }
-
-export function throne(place: Place, object: THREE.Object3D, bounds: THREE.Box3, shade: THREE.Material) {
-  object.scale.multiply(new THREE.Vector3(1.38, 1.144, 1.28))
-  object.position.y = .071
-  bounds.setFromObject(object)
-  const { box, ball, bell, disc, hoop, art, solid } = place(12, 3)
-  solid(0, .008, 1.149, .908, .074)
-  box(0, .035, 0, 1.133, .071, .883, walnut)
-  box(0, .053, 0, 1.144, .014, .9, gilt)
-  art(0, .077, 0, 1.095, .855, shade, -half)
-  box(0, .347, .312, .773, .182, .065, crimson)
-  for (const s of sides) {
-    const x = s * .427
-    disc(x, 1.36, -.265, .083, 1.571, walnut)
-    for (const h of [.617, .844, 1.49, 1.923, 2.105]) disc(x, h, -.265, .101, .043, gilt)
-    bell(x, 2.169, -.265, .119, .163, bronze, Math.PI)
-    ball(x, 2.252, -.265, .077, .109, .077, gilt)
-    box(s * .224, 2.12, -.238, .074, .546, .075, gilt, s * .945)
-    box(s * .223, 2.096, -.176, .042, .532, .042, bronze, s * .945)
-    for (let i = 0; i < 4; i++) {
-      ball(s * (.09 + .078 * i), 2.242 - i * .057, -.176, .043, .065, .044, linen)
-    }
-    disc(s * .397, .575, .262, .076, .528, bronze)
-    ball(s * .397, .846, .262, .098, .103, .12, gilt)
-    for (let i = 0; i < 6; i++) box(s * (.049 + .056 * i), .353, .348, .023, .023, .017, gilt, Math.PI / 4)
-  }
-  hoop(0, 1.335, -.154, .322, gilt)
-  for (let i = 0; i < 4; i++) box(0, 2.295, -.19, .051, .239, .058, gilt, i * Math.PI / 4)
-  ball(0, 2.295, -.151, .092, .095, .051, '#307e99')
-}

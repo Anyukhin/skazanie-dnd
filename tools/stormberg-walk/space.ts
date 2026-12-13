@@ -147,8 +147,7 @@ export function furnish(map: TacticalMap, board: Board, block: Block, scene: THR
     }
     for (let i = 1; i < width; i += 2) cube(x - width / 2 + i, ceiling - .045, z, .13, .09, depth, oak)
   }
-  // Заполняем открытые полки с обеих сторон и кладём раскрытый том
-  // точно на поверхность восточного стола.
+  // Заполняем открытые полки с обеих сторон.
   const spines = ['#6b2632', '#1d5550', '#613831', '#293958', '#853e2d', '#2c4144']
   for (const x of [4, 20]) {
     for (let row = 0; row < 3; row++) for (let column = 0; column < 10; column++) {
@@ -158,25 +157,6 @@ export function furnish(map: TacticalMap, board: Board, block: Block, scene: THR
       const y = .37 + row * .187
       cube(spine, y + h / 2, 5.57, .054, h, .11, spines[key % spines.length])
       cube(spine, y + h * .72, 5.628, .044, .009, .008, gilt)
-    }
-    const desk = board.getPropPickTargets().find(t => t.propId === (x === 4 ? 'council-table' : 'archive-desk'))!
-    const surface = desk.bounds.max.y + .004
-    const paper = '#ffe5ae'
-    if (x === 20) {
-      cube(x, surface + .009, 8, .39, .018, .30, '#762f31')
-      for (const s of [-1, 1]) {
-        cube(x + s * .092, surface + .039, 8, .178, .046, .278, paper)
-        for (let line = 0; line < 10; line++) {
-          cube(x + s * .092, surface + .063, 7.904 + line * .021, line % 4 === 3 ? .081 : .13, .002, .005, oak)
-        }
-      }
-      cube(x, surface + .064, 8.08, .014, .003, .225, '#831b32')
-    }
-    for (let i = 0; i < 3; i++) {
-      const stackX = x + (x === 4 ? .41 : .24), stackZ = x === 4 ? 7.68 : 7.75, y = surface + i * .065
-      cube(stackX, y + .031, stackZ, .185, .046, .216, '#d7bc8d')
-      for (const dy of [.005, .059]) cube(stackX, y + dy, stackZ, .20, .012, .23, spines[i])
-      cube(stackX - .092, y + .031, stackZ, .016, .06, .23, spines[i])
     }
     // Книжные шкафы у стен повторяют рисунок тёмной рамы галереи.
     for (const center of [x - 1.53, x + 1.53]) {

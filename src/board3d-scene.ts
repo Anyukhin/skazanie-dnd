@@ -24,6 +24,7 @@ import type { TacticalCell, TacticalEdge, TacticalMap, TacticalProp } from './ty
 import { cellAt, edgeList, edgeNeighbor, revealedAt } from './tactical-map-client'
 import { createEnvironmentModels, STORY_FRESCO_PROP_IDS } from './board3d-props'
 import { dressAstohan } from './astohan-scenery'
+import { dressCloseUp } from './astohan-scenery/close-up'
 import { loadPropModelAssets, type PropModelAssets } from './prop-model-assets'
 import { LIGHT_SOURCE_ASSETS, lightSourceAssetId } from './board-lighting'
 import { createContactShadows3D, createLightPools3D } from './board3d-light-pools'
@@ -985,7 +986,11 @@ function addProps(map: TacticalMap, parent: THREE.Group, lighting: boolean, poin
   const windows = map.locationId === 'astohan-stormberg'
     ? library.dressGallery(propsGroup, map, lighting && detail !== 'minimal' ? darkness : undefined)
     : undefined
+  // Прогулка сама собирает полную декорацию и измеряет её препятствия.
+  const closeUp = assets && !collectWalkBounds && detail !== 'minimal'
+    ? dressCloseUp(map, propsById, models, seeThrough) : undefined
   const batches = batchEnvironmentMeshes(propsGroup)
+  if (closeUp) propsGroup.add(closeUp.group)
   const upperTier = windows && batchEnvironmentMeshes(windows)
   if (windows) propsGroup.add(windows)
   propsGroup.userData.originalDrawCalls = batches.originalDrawCalls
@@ -998,6 +1003,7 @@ function addProps(map: TacticalMap, parent: THREE.Group, lighting: boolean, poin
     group: propsGroup,
     pickTargets,
     updateVisibility(camera: THREE.Camera) {
+      closeUp?.update(camera)
       batches.updateVisibility(camera)
       // При взгляде с севера убираем верхний ярус, чтобы он не заслонял фигуры.
       if (windows) windows.visible = camera.getWorldDirection(new THREE.Vector3()).z < -.08
@@ -1012,6 +1018,7 @@ function addProps(map: TacticalMap, parent: THREE.Group, lighting: boolean, poin
       fire?.dispose()
       upperTier?.dispose()
       batches.dispose()
+      closeUp?.dispose()
       dropScenery?.()
       library.dispose()
       for (const light of lights) {

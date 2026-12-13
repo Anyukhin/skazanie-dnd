@@ -384,3 +384,84 @@ test('3D: тюремные iron_cage остаются решёткой, а не 
     models.dispose()
   }
 })
+
+const { dressCloseUp } = await build.load('src/astohan-scenery/close-up.ts')
+
+test('отделка держится на раскрытой мебели Штормберга и не оставляет в воздухе предметов', async () => {
+  const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js')
+  const map = revealedClientMap(ASTOHAN.find(m => m.locationId === 'astohan-stormberg'))
+  const assets = { catalog: { models: [] }, models: new Map() }
+  const style = new URL('../public/assets/styles/stylized/', import.meta.url)
+  const manifest = JSON.parse(readFileSync(new URL('manifest.json', style), 'utf8'))
+  for (const asset of ['table_royal', 'royal_throne', 'table_small', 'table_round']) {
+    const entry = manifest.props[asset][0]
+    const bytes = readFileSync(new URL(entry.url, style))
+    const { scene } = await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer, '')
+    assets.models.set(entry.key, scene)
+    assets.catalog.models.push({ ...entry, assetIds: [asset] })
+  }
+  const library = props3d.createEnvironmentModels(boardRender.DEFAULT_BOARD_PALETTE, assets)
+  try {
+    map.layers.revealed.fill(0)
+    for (const id of ['war-table', 'throne', 'archive-desk', 'council-table']) {
+      const prop = map.props.find(p => p.id === id)
+      const model = library.create(prop)
+      const props = new Map([[id, prop]]), models = new Map([[id, model]])
+      const buildDetail = (patch = {}) => dressCloseUp({ ...map, ...patch }, props, models, null)
+      function reveal({ x, y }) {
+        const i = y * map.width + x
+        map.layers.revealed[i >> 3] |= 1 << (i & 7)
+      }
+      for (const point of prop.footprint.slice(1)) reveal(point)
+      assert.equal(buildDetail(), undefined, id + ' в тумане')
+      reveal(prop.footprint[0])
+      assert.equal(buildDetail({ seed: 'import' }), undefined)
+      assert.equal(buildDetail({ levelIndex: 1 }), undefined)
+      for (const patch of [{ state: 'burned' }, { state: 'toppled' }, { rotation: prop.rotation + 90 }]) {
+        props.set(id, { ...prop, ...patch })
+        assert.equal(buildDetail(), undefined, id + ' после изменения')
+      }
+      props.set(id, prop)
+      const decoration = buildDetail()
+      assert.ok(decoration, id)
+      const bounds = new THREE.Box3().setFromObject(decoration.group)
+      assert.ok(bounds.min.y >= -.01 && bounds.max.y > .3, id)
+      for (const axis of ['x', 'z']) {
+        const coordinates = prop.footprint.map(c => axis === 'x' ? c.x : c.y)
+        assert.ok(bounds.min[axis] >= Math.min(...coordinates) && bounds.max[axis] <= Math.max(...coordinates) + 1, id)
+      }
+      const instances = []
+      decoration.group.traverse(o => { if (o.isInstancedMesh) instances.push(o) })
+      const disposed = new Set()
+      for (const mesh of instances) mesh.addEventListener('dispose', () => disposed.add(mesh))
+      decoration.dispose()
+      assert.equal(disposed.size, instances.length)
+      map.layers.revealed.fill(0)
+    }
+  } finally { library.dispose() }
+})
+
+test('верхняя отделка не пересекает срез, а крепи оставляют ход вдоль штольни', () => {
+  for (const [id, from, direction, length] of [
+    ['stormberg'], ['smugglers-cave', [58.5, 1, 28.5], [-1, 0, 0], 9],
+    ['vulkanis-brazier', [60.5, 1, 53], [0, 0, -1], 6],
+  ]) {
+    const map = revealedClientMap(ASTOHAN.find(m => m.locationId === 'astohan-' + id))
+    const build = () => dressCloseUp(map, new Map(), new Map(), null)
+    const details = build()
+    assert.ok(details, id)
+    const upper = details.group.getObjectByName('authored-upper-tier')
+    details.update(new THREE.PerspectiveCamera())
+    assert.equal(upper.visible, true)
+    assert.ok(new THREE.Box3().setFromObject(upper).max.y > 1.8)
+    if (from) {
+      const ray = new THREE.Raycaster(new THREE.Vector3(...from), new THREE.Vector3(...direction), 0, length)
+      assert.equal(ray.intersectObject(upper).length, 0, id)
+    }
+    details.update(new THREE.OrthographicCamera())
+    assert.equal(upper.visible, false)
+    details.dispose()
+    map.layers.revealed.fill(0)
+    assert.equal(build(), undefined)
+  }
+})

@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
+import { entranceSupports, gateHeights, mineGalleries } from '../../src/astohan-scenery/entrance-supports'
 import { cellAt, edgeKey } from '../../src/tactical-map-client'
 import { cellNoise, smoothNoise, isLavaCell } from '../../src/board3d-landscape'
 import { terrainHeightAt } from '../../src/board3d-terrain'
@@ -180,55 +180,17 @@ export function addCavern(map: TacticalMap, board: Board, scene: THREE.Scene, bl
     // В прогулке кромка закрывает тактический контур опасности на полу.
     if (node.name === 'lava-surface') node.position.y += .02
   })
-  dressEntrances(hot, scene, rock, block)
-}
-
-/** У Жаровни — разбитые ворота культа. У шахты — затяжки над путями
- * и бревенчатый накат над конторой. Ни одна стойка не сужает проход. */
-function dressEntrances(hot: boolean, scene: THREE.Scene, rock: THREE.Texture, block: Block) {
-  const pieces: [THREE.Matrix4, THREE.Color][] = []
-  const oak = '#946246', iron = '#514444', gold = '#e5ae58', basalt = '#88767a', rim = '#bf9873'
-  function box(x: number, y: number, z: number, w: number, h: number, d: number, color: string, lean = 0) {
-    const matrix = hot ? new THREE.Matrix4().makeRotationZ(lean) : new THREE.Matrix4().makeRotationX(lean)
-    pieces.push([matrix.scale(new THREE.Vector3(w, h, d)).setPosition(x, y, z), new THREE.Color(color)])
-  }
+  const { box, finish } = entranceSupports(hot, () => true)
   if (hot) {
-    for (const z of [52, 48]) {
-      const height = z === 52 ? 2.19 : 1.94
-      for (const sign of [-1, 1]) {
-        const x = 60.5 + 1.57 * sign
-        for (let j = 0; j < 6; j++) {
-          const chipped = sign === 1 && z === 52 && j === 3
-          box(x + (chipped ? .055 : 0), (j + .5) * height / 6, z, chipped ? .24 : .35, height / 6 - .009, .51, j % 3 ? basalt : rim, .03 * sign)
-        }
-        for (const y of [.12, height - .105]) {
-          box(x, y, z, .44, .175, .62, rim)
-          box(x, y, z, .45, .046, .637, gold)
-        }
-        box(x - sign * .235, height - .18, z, .88, .18, .34, basalt, -.72 * sign)
-      }
-      box(60.5, height + .075, z, 3.66, .22, .47, basalt)
-      for (const side of [-1, 1]) {
-        for (let j = -5; j <= 5; j++) {
-          if ((j === -3 && z === 52) || (j === 2 && z === 48)) continue
-          box(60.5 + j * .301, height + .078, z + side * .246, .22, .09, .026, rim)
-        }
-        for (let j = 0; j < 3; j++) {
-          const d = .38 - .118 * j
-          box(60.5, height + .04, z + side * (.26 + .036 * j), d, d, .072, j === 1 ? iron : gold, Math.PI / 4)
-        }
-      }
+    for (const [z, height] of gateHeights) {
       block(58.7, z - .34, 62.3, z + .34, height + .38, height - .32, undefined, true)
       for (const x of [59, 62]) block(x - .18, z - .31, x + .18, z + .31, height)
     }
   } else {
-    for (const x of [57.77, 54.23, 50.55]) {
-      box(x, 2.11, 28.5, .235, .24, 3.35, oak)
+    const oak = '#946246'
+    for (const x of mineGalleries) {
       for (const s of [-1, 1]) {
         const z = 28.5 + s * 1.436
-        box(x, 1, z, .184, 2, .185, oak)
-        box(x, 1.724, z - s * .307, .126, .138, .89, oak, s * .77)
-        for (const y of [.16, 1.5, 1.919]) box(x, y, z, .206, .099, .21, iron)
         block(x - .103, z - .11, x + .103, z + .11, 2.11)
       }
       block(x - .14, 27, x + .14, 30, 2.27, 1.92, undefined, true)
@@ -242,9 +204,5 @@ function dressEntrances(hot: boolean, scene: THREE.Scene, rock: THREE.Texture, b
     for (let x = 47; x <= 54; x++) box(x, 2.056, 33, .157, .16, 6.05, '#684231')
     block(47, 30, 54, 36, 2.3, 1.97, undefined, true)
   }
-  const mesh = new THREE.InstancedMesh(new RoundedBoxGeometry(1, 1, 1, 1, .051), new THREE.MeshStandardMaterial({ map: rock }), pieces.length)
-  pieces.forEach(([matrix, tint], i) => { mesh.setMatrixAt(i, matrix); mesh.setColorAt(i, tint) })
-  mesh.receiveShadow = mesh.castShadow = true
-  mesh.name = hot ? 'vulkanis-gate' : 'mine-beams'
-  scene.add(mesh)
+  scene.add(finish(() => rock)!)
 }
