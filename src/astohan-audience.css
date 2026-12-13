@@ -42,4 +42,14 @@ dialog.royal-audience {
   top: max(20px, env(safe-area-inset-top));
   right: max(22px, env(safe-area-inset-right));
   --action-height: 44px;
+  display: flex;
+  gap: 8px;
+  max-width: calc(100vw - 44px);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.royal-audience button[hidden] { display: none }
+@media (max-width: 550px) {
+  .royal-audience footer { gap: 4px; right: 8px; max-width: calc(100vw - 16px) }
+  .royal-audience footer .game-action { padding-inline: 8px; font-size: 15px }
 }

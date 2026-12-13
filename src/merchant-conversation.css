@@ -51,51 +51,109 @@
 .merchant-approach button:hover:enabled, .npc-dialog.merchant-talk button:hover:enabled { filter: brightness(1.13); }
 .merchant-approach button:focus-visible, .npc-dialog.merchant-talk button:focus-visible { outline: 2px solid var(--acc2); outline-offset: 3px; }
 
-/* В разговоре видны портрет, слова собеседника и доступные ответы.
-   Подробности и история остаются в «Осмотреть». */
-.npc-dialog.merchant-talk {
-  width: min(660px, calc(100vw - 40px));
-  grid-template-columns: 40% minmax(0, 1fr);
-  grid-template-rows: max-content auto;
-  border-radius: 4px;
-  border-color: var(--acc-line);
-  background: linear-gradient(150deg, var(--raise), var(--panel));
-  overflow: auto;
+/* История и выбор реплики прокручиваются независимо. Портрет, имя и ввод
+   остаются видны даже в длинном разговоре с королём или торговцем. */
+.npc-dialog-backdrop:has(.npc-talk) { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.npc-dialog.npc-talk {
+  width: min(1440px, 100%);
+  height: min(880px, 100%);
+  max-height: 100%;
+  grid-template: auto minmax(0, 1fr) / repeat(2, minmax(0, 1fr));
+  border-radius: 6px;
+  overflow: hidden;
   overscroll-behavior: contain;
 }
-.npc-dialog.merchant-talk > header { display: contents; }
-.npc-dialog.merchant-talk > header .npc-dialog-portrait {
-  grid-row: 1 / 3;
-  width: 100%;
-  height: 100%;
-  min-height: 350px;
-  position: relative;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
+.npc-dialog.npc-talk > header { grid-column: 1 / -1; padding-inline: 22px; background: var(--raise); }
+.npc-dialog.npc-talk > header small { color: var(--text2); font: var(--fs-sm) var(--f-ui); letter-spacing: normal; }
+.npc-dialog.npc-talk > header strong { line-height: 1.12; overflow-wrap: anywhere; }
+.npc-talk-history { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.npc-talk-profile { flex: none; max-height: 52%; overflow: auto; border-bottom: 1px solid var(--line); }
+.npc-talk-profile > summary { cursor: pointer; color: var(--text2); padding: 10px 24px; font: 600 var(--fs-md) var(--f-ui); }
+.npc-talk-profile > summary:hover { color: var(--acc2); }
+.npc-talk-profile .npc-dialog-body { grid-template-columns: minmax(0, 1fr); }
+.npc-talk-profile .npc-public-dossier { grid-row: auto; }
+.npc-transcript {
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  padding: 0 24px 12px;
+  font: var(--fs-lg)/1.44 var(--f-serif);
+  color: var(--text2);
 }
-.npc-dialog.merchant-talk .npc-dialog-portrait img { position: absolute; inset: 0; object-position: center 26%; }
-.npc-dialog.merchant-talk > header > span { grid-area: 1 / 2; padding: 24px 60px 4px 24px; overflow-wrap: anywhere; }
-.npc-dialog.merchant-talk > header small { color: var(--acc2); letter-spacing: normal; font-size: var(--fs-sm); }
-.npc-dialog.merchant-talk > header > button { grid-area: 1 / 2; align-self: start; justify-self: end; margin: 12px; color: var(--text); }
-.npc-dialog.merchant-talk > .npc-dialog-status, .npc-dialog.merchant-talk > .npc-dialog-body { display: none; }
-.npc-dialog.merchant-talk > footer { min-width: 0; grid-template-columns: minmax(0, 1fr); align-content: start; padding: 12px 24px 22px; gap: 14px; border: 0; }
-.npc-dialog.merchant-talk .merchant-greeting { margin: 0; font: 600 var(--fs-lg)/1.45 var(--f-serif); color: var(--text); overflow-wrap: anywhere; }
-.npc-dialog.merchant-talk > footer form { padding: 0; }
+.npc-transcript .npc-dialogue-greeting { margin: 20px 0; font-size: var(--fs-xl); }
+.npc-transcript article { padding: 15px 0; }
+.npc-transcript article + article { border-top: 1px solid var(--line); }
+.npc-transcript p { margin: 0 0 6px; white-space: pre-line; }
+.npc-transcript b { margin-right: 5px; font: 700 var(--fs-md) var(--f-ui); }
+.npc-transcript .npc-spoken { color: var(--text); font: var(--fs-md)/1.35 var(--f-ui); }
+.npc-transcript .npc-spoken b { color: var(--bonus); }
+.npc-transcript .npc-answer b, .npc-transcript .npc-check-summary { color: var(--acc2); }
+.npc-transcript .npc-current-reply .npc-answer {
+  padding: 10px 14px;
+  margin: 10px 0 6px;
+  border-left: 3px solid var(--acc);
+  background: color-mix(in srgb, var(--acc) 9%, transparent);
+  font-size: var(--fs-xl);
+  color: var(--text);
+}
+.npc-transcript .npc-current-reply .npc-answer b { display: block; margin-bottom: 4px; }
+.npc-transcript small, .npc-transcript .npc-check-summary { display: block; font: var(--fs-sm)/1.4 var(--f-ui); }
+.npc-dialog.npc-talk > footer {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px 24px;
+  border: 0;
+  border-left: 1px solid var(--acc-line);
+  overflow: auto;
+  background: var(--panel);
+}
+.npc-dialog.npc-talk > footer form { flex: none; padding: 0; }
+.npc-dialog.npc-talk > footer input { height: 45px; font: var(--fs-lg) var(--f-ui); }
+.npc-talk .npc-dialogue-options { display: flex; flex: 1; min-height: 90px; flex-direction: column; }
+.npc-dialog.npc-talk .npc-dialogue-options ol { max-height: none; align-content: start; gap: 5px; overscroll-behavior: contain; }
+.npc-dialog.npc-talk .npc-dialogue-options button {
+  display: block;
+  padding: 10px 14px 10px 44px;
+  position: relative;
+  min-height: 42px;
+  overflow-wrap: anywhere;
+  font: var(--fs-lg)/1.25 var(--f-ui);
+}
+.npc-dialog.npc-talk .npc-dialogue-options ol { scrollbar-width: thin; scrollbar-color: var(--acc) var(--well); scrollbar-gutter: stable; padding-right: 6px; }
+.npc-options-heading { display: flex; justify-content: space-between; font: 600 var(--fs-md) var(--f-ui); color: var(--acc2); }
+.npc-options-heading span { font-weight: normal; color: var(--text2); }
+.npc-talk .npc-dialogue-index { position: absolute; left: 10px; min-width: 24px; text-align: right; }
+.npc-talk .npc-dialogue-check { display: block; white-space: normal; font-size: var(--fs-md); color: var(--acc2); }
+.npc-dialog.npc-talk :focus-visible { outline: 2px solid var(--acc2); outline-offset: -2px; }
+.npc-dialog.npc-talk .npc-dialog-pending-check { margin: 0; }
 .npc-dialog.merchant-talk .merchant-end-talk { justify-content: start; border-top: 1px solid var(--line); color: var(--acc2); font-family: var(--f-serif); }
-.npc-dialog.merchant-talk .npc-dialog-pending-check { margin: 0; }
-.npc-current-reply { max-height: 20dvh; overflow-y: auto; overflow-wrap: anywhere; }
-.npc-current-reply small { display: block; color: var(--text2); font: var(--fs-sm)/1.4 var(--f-ui); }
-.npc-current-reply small:first-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.npc-dialog:has(.npc-current-reply) .npc-dialogue-options ol { max-height: min(27dvh, 300px); }
+.dialogue-roll-details { margin-top: 6px; color: var(--text2); font: var(--fs-md) var(--f-ui); }
+.dice-cinematic__outcome:has(.dialogue-roll-details) span { color: var(--text); font-size: var(--fs-lg); }
 @media (max-width: 850px) {
   .merchant-approach { grid-template-columns: auto minmax(0, 1fr) auto auto; bottom: 8px; padding: 8px; }
   .merchant-approach .merchant-approach-confirm { grid-area: 2 / 1 / 3 / -1; }
+  .npc-dialog-backdrop:has(.npc-talk) { position: fixed; inset: 0; z-index: 250; }
+  .npc-dialog.npc-talk { grid-template: auto minmax(0, 1.1fr) minmax(0, 1fr) / minmax(0, 1fr); }
+  .npc-dialog.npc-talk > header { grid-template-columns: 42px minmax(0, 1fr) auto; padding: 8px 12px; }
+  .npc-dialog.npc-talk > header strong { font-size: var(--fs-2xl); }
+  .npc-dialog.npc-talk > header .npc-dialog-portrait { width: 42px; height: 42px; }
+  .npc-dialog.npc-talk > footer { border: 0; border-top: 1px solid var(--acc-line); padding: 10px; gap: 8px; }
+  .npc-dialog.npc-talk .npc-dialogue-options button { padding: 8px 9px 8px 38px; font-size: var(--fs-md); }
+  .npc-transcript { padding: 0 14px 6px; font-size: var(--fs-md); }
+  .npc-transcript .npc-current-reply .npc-answer { font-size: var(--fs-lg); padding: 6px 10px; }
+  .npc-talk-profile > summary { padding: 7px 14px; }
 }
-@media (max-width: 620px), (max-height: 520px) {
-  .npc-dialog.merchant-talk { width: min(480px, calc(100vw - 28px)); grid-template-columns: minmax(0, 1fr); max-height: calc(100dvh - 106px); }
-  .npc-dialog.merchant-talk > header { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; padding: 14px; }
-  .npc-dialog.merchant-talk > header .npc-dialog-portrait { grid-row: auto; height: 70px; min-height: 0; border-radius: 4px; }
-  .npc-dialog.merchant-talk > header > span, .npc-dialog.merchant-talk > header > button { grid-area: auto; margin: 0; padding: 0; }
-  .npc-dialog.merchant-talk > footer { padding: 14px; }
+@media (max-height: 530px) {
+  .npc-dialog.npc-talk { overflow-y: auto; }
+  .npc-dialog.npc-talk > header { padding-block: 4px; }
+  .npc-dialog.npc-talk > header small { display: none; }
+  .npc-dialog.npc-talk > footer { padding-block: 6px; }
+}
+@media (min-width: 620px) and (max-height: 530px) {
+  .npc-dialog.npc-talk { grid-template: auto minmax(0, 1fr) / repeat(2, minmax(0, 1fr)); }
+  .npc-dialog.npc-talk > footer { border-top: 0; border-left: 1px solid var(--acc-line); padding-inline: 14px; }
 }

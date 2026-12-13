@@ -6,11 +6,11 @@ import type { Ancestry } from '../hero-sculpture'
 export function ancestryOf(species: string): Ancestry {
   const name = species.toLowerCase()
   if (/half-elf|полуэльф/u.test(name)) return 'half-elf'
-  if (/half-orc|полуорк/u.test(name)) return 'half-orc'
-  if (/elf|эльф|дроу/u.test(name)) return 'elf'
-  if (/gnome|гном/u.test(name)) return 'gnome'
+  if (/half-orc|полуорк|^orc$|^орк$|hobgoblin|хобгоблин|bugbear|багбир/u.test(name)) return 'half-orc'
+  if (/elf|эльф|дроу|eladrin|эладрин|shadar-kai|шадар-кай/u.test(name)) return 'elf'
+  if (/gnome|гном|goblin|гоблин|боггарт|boggart|verdan|вердан/u.test(name)) return 'gnome'
   if (/halfling|полурослик/u.test(name)) return 'halfling'
-  if (/dwarf|дварф/u.test(name)) return 'dwarf'
+  if (/dwarf|дварф|duergar|дуэргар/u.test(name)) return 'dwarf'
   if (/tiefling|тифлинг/u.test(name)) return 'tiefling'
   if (/dragonborn|драконорожд/u.test(name)) return 'dragonborn'
   return 'human'
@@ -22,7 +22,7 @@ type Portrait = [name: string, face: Look['face'], hair: Look['hair'], beard: Lo
 
 // Порядок в каждой тройке — средний, ниже и выше среднего роста для этого вида.
 // Названия принадлежат мастеру. Сервер получает только итоговые черты.
-const portraits: Record<Species, [Portrait, Portrait, Portrait]> = {
+const portraits = {
   human: [
     ['Странник', 'oval', 'swept', 'short', 'sand', 'brown', 'hazel', 'balanced'],
     ['Искра', 'round', 'braid', 'none', 'umber', 'black', 'green', 'slim'],
@@ -123,15 +123,103 @@ const portraits: Record<Species, [Portrait, Portrait, Portrait]> = {
     ['Туман', 'round', 'long', 'none', 'ash', 'indigo', 'violet', 'slim'],
     ['Буря', 'angular', 'swept', 'long', 'ebony', 'white', 'amber', 'sturdy'],
   ],
+} satisfies Record<string, [Portrait, Portrait, Portrait]>
+
+// Дополнительные виды используют готовые формы лица и палитру редактора.
+// Название набора и основной тон подбираются отдельно для каждого народа.
+type Base = keyof typeof portraits
+const variants: Record<Exclude<Species, Base>, [Base, string, Look['skinTone']?]> = {
+  'goblin': ['gnome', 'Гоблин', 'olive'],
+  'goblin-volo': ['gnome', 'Гоблин (Воло)', 'olive'],
+  'aarakocra': ['human', 'Ааракокра', 'bronze'],
+  'aasimar': ['human', 'Аасимар', 'gold'],
+  'air-genasi': ['human', 'Дженази воздуха', 'azure'],
+  'bugbear': ['half-orc', 'Багбир', 'umber'],
+  'centaur': ['human', 'Кентавр'],
+  'changeling': ['human', 'Подменыш', 'ash'],
+  'deep-gnome': ['gnome', 'Глубинный гном', 'slate'],
+  'duergar': ['dwarf', 'Дуэргар', 'slate'],
+  'earth-genasi': ['human', 'Дженази земли', 'umber'],
+  'eladrin': ['elf', 'Эладрин'],
+  'fairy': ['elf', 'Фея'],
+  'firbolg': ['human', 'Фирболг', 'ash'],
+  'fire-genasi': ['human', 'Дженази огня', 'crimson'],
+  'githyanki': ['elf', 'Гитьянки', 'olive'],
+  'githzerai': ['elf', 'Гитцерай', 'gold'],
+  'goliath': ['half-orc', 'Голиаф', 'ash'],
+  'harengon': ['human', 'Зайцегон', 'ash'],
+  'hobgoblin': ['half-orc', 'Хобгоблин', 'crimson'],
+  'kenku': ['human', 'Кенку', 'ebony'],
+  'kobold': ['dragonborn', 'Кобольд', 'bronze'],
+  'lizardfolk': ['dragonborn', 'Людоящер', 'olive'],
+  'minotaur': ['half-orc', 'Минотавр', 'umber'],
+  'orc': ['half-orc', 'Орк', 'olive'],
+  'satyr': ['tiefling', 'Сатир', 'honey'],
+  'sea-elf': ['elf', 'Морской эльф', 'azure'],
+  'shadar-kai': ['elf-drow', 'Шадар-кай'],
+  'shifter': ['human', 'Шифтер'],
+  'tabaxi': ['human', 'Табакси', 'gold'],
+  'tortle': ['human', 'Тортл', 'olive'],
+  'triton': ['human', 'Тритон', 'azure'],
+  'water-genasi': ['human', 'Дженази воды', 'azure'],
+  'yuan-ti': ['human', 'Юань-ти', 'olive'],
+  'kender': ['halfling', 'Кендер'],
+  'astral-elf': ['elf-high', 'Астральный эльф'],
+  'autognome': ['gnome', 'Автогном', 'bronze'],
+  'giff': ['human', 'Гифф', 'slate'],
+  'hadozee': ['human', 'Хадози', 'umber'],
+  'plasmoid': ['human', 'Плазмоид', 'azure'],
+  'thri-kreen': ['human', 'Три-крин', 'olive'],
+  'owlin': ['human', 'Совлин', 'ash'],
+  'dhampir': ['human', 'Дампир', 'ash'],
+  'hexblood': ['human', 'Ведьмокровный', 'olive'],
+  'reborn': ['human', 'Возрождённый', 'ash'],
+  'leonin': ['human', 'Леонин', 'gold'],
+  'kalashtar': ['human', 'Калаштар'],
+  'warforged': ['human', 'Кованый', 'bronze'],
+  'verdan': ['gnome', 'Вердан', 'olive'],
+  'loxodon': ['human', 'Локсодон', 'ash'],
+  'simic-hybrid': ['human', 'Гибрид Симиков', 'azure'],
+  'vedalken': ['human', 'Ведалкен', 'azure'],
+  'feral-tiefling': ['tiefling', 'Дикий тифлинг'],
+  'locathah': ['human', 'Локата', 'azure'],
+  'grung': ['human', 'Грунг', 'olive'],
+  'chromatic-dragonborn': ['dragonborn', 'Цветной драконорождённый'],
+  'metallic-dragonborn': ['dragonborn', 'Металлический драконорождённый'],
+  'gem-dragonborn': ['dragonborn', 'Самоцветный драконорождённый'],
+  'human-2024': ['human', 'Человек'],
+  'dragonborn-2024': ['dragonborn', 'Драконорождённый'],
+  'dwarf-2024': ['dwarf', 'Дварф'],
+  'elf-high-2024': ['elf-high', 'Высший эльф'],
+  'elf-wood-2024': ['elf-wood', 'Лесной эльф'],
+  'elf-drow-2024': ['elf-drow', 'Дроу'],
+  'gnome-2024': ['gnome', 'Гном'],
+  'halfling-2024': ['halfling', 'Полурослик'],
+  'tiefling-2024': ['tiefling', 'Тифлинг'],
+  'khoravar': ['half-elf', 'Хоравар'],
+  'shifter-2024': ['human', 'Шифтер 2024'],
+  'warforged-2024': ['human', 'Кованый 2024', 'bronze'],
+  'lupin': ['human', 'Люпин', 'ash'],
+  'boggart': ['gnome', 'Боггарт', 'olive'],
+  'faerie': ['elf', 'Фейри'],
+  'flamekin': ['human', 'Пламенник', 'crimson'],
+  'kithkin': ['halfling', 'Киткин'],
+  'lorwyn-changeling': ['human', 'Подменыш Лорвина', 'azure'],
+  'lorwyn-elf': ['elf', 'Эльф Лорвина и Шэдоумура'],
+  'rimekin': ['human', 'Инейник', 'azure'],
+  'bariaur': ['human', 'Бариавр'],
+  'duskling': ['human', 'Сумеречник', 'slate'],
 }
 
 export function appearanceChoices(speciesId: string) {
-  if (!Object.hasOwn(portraits, speciesId)) return
+  if (!Object.hasOwn(catalog.heights, speciesId)) return
   const species = speciesId as Species
+  const [base, title, tint] = variants[species as keyof typeof variants] ?? [species as Base]
   const range = catalog.heights[species]
   const heights = [range.default, Math.round((range.min + range.default) / 2), Math.round((range.max + range.default) / 2)]
-  const presets = portraits[species].map(([name, face, hair, beard, skinTone, hairColor, eyeColor, build], i) => ({
-    name, look: { version: 1 as const, heightCm: heights[i], face, hair, beard, skinTone, hairColor, eyeColor, build },
+  const presets = portraits[base].map(([name, face, hair, beard, skinTone, hairColor, eyeColor, build], i) => ({
+    name: title ? `${title} · ${name}` : name,
+    look: { version: 1 as const, heightCm: heights[i], face, hair, beard, skinTone: tint ?? skinTone, hairColor, eyeColor, build },
   }))
   return { range, presets }
 }
@@ -139,7 +227,9 @@ export function appearanceChoices(speciesId: string) {
 export type AppearanceChoices = NonNullable<ReturnType<typeof appearanceChoices>>
 
 // Хранилище вкладки может содержать устаревшие поля. Не переносим их в импорт.
-export function validAppearance(value: unknown, { range }: Pick<AppearanceChoices, 'range'> = { range: catalog.heights.custom }): value is Look {
+const allRanges = Object.values(catalog.heights)
+const fullRange = { min: Math.min(...allRanges.map((range) => range.min)), max: Math.max(...allRanges.map((range) => range.max)) }
+export function validAppearance(value: unknown, { range }: { range: Pick<AppearanceChoices['range'], 'min' | 'max'> } = { range: fullRange }): value is Look {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false
   const look = value as Look
   return look.version === 1 && Number.isInteger(look.heightCm) && look.heightCm >= range.min && look.heightCm <= range.max

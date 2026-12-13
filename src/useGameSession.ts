@@ -1,3 +1,4 @@
+import { dialogueRoll, type DialogueRoll } from './dialogue-roll'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { emptyState } from './data'
 import {
@@ -75,7 +76,7 @@ export type BeastAction = 'calm' | 'feed' | 'scare'
 type TacticalCommand =
   | { command_type: 'StartCombat'; actor_id: string }
   | { command_type: 'AttackNpc'; actor_id: string; npc_id: string }
-  | { command_type: 'MoveActor'; actor_id: string; to: { x: number; y: number } }
+  | { command_type: 'MoveActor'; actor_id: string; to: { x: number; y: number }; walk?: import('./exploration-walk').WalkRoute }
   | { command_type: 'MakeAttack'; actor_id: string; target_id: string; item_id?: string; attack_mode?: 'melee' | 'ranged' | 'thrown' | 'two-handed'; attack_ability?: 'str' | 'dex'; sneak_attack?: boolean; knock_out?: boolean }
   | { command_type: 'MakeAreaAttack'; actor_id: string; item_id: string; to: { x: number; y: number } }
   | { command_type: 'CastSpell'; actor_id: string; spell_id: string; target_id: string; missile_target_ids?: string[]; item_id?: string; spell_option?: string; slot_level?: number; casting_resource?: string; knock_out?: boolean }
@@ -185,7 +186,7 @@ export type PendingTacticalCommand = {
 }
 
 export type CommandOutcome =
-  | { ok: true }
+  | { ok: true; dialogueRoll?: DialogueRoll }
   | { ok: false; error: string; conflict?: boolean; uncertain?: boolean }
 
 export type WeaponAttackChoice = {
@@ -1044,7 +1045,9 @@ export function useGameSession(options: {
           }))
         })
       }
-      return { ok: true }
+      return npcDialogue && npcId
+        ? { ok: true, dialogueRoll: dialogueRoll(aiResult?.mechanics, player.id, npcId) }
+        : { ok: true }
     } catch (error) {
       if (epoch !== actionEpoch.current) return { ok: false, error: 'Действие было отменено.' }
       console.warn('Ход не удалось показать:', error instanceof Error ? error.message : error)
@@ -1571,7 +1574,9 @@ export function useGameSession(options: {
       }
       applyRemote(mergeTacticalCommandState(stateRef.current, authoritative, result ?? {}, requestId))
       forgetPendingTacticalCommand(current.sessionCode, requestId)
-      return { ok: true }
+      return command.command_type === 'ChooseDialogueOption'
+        ? { ok: true, dialogueRoll: dialogueRoll(result?.mechanics, command.actor_id, command.npc_id) }
+        : { ok: true }
     } catch (error) {
       const uncertain = isTacticalCommandUnknown(error)
       const text = uncertain && command.command_type === 'MoveActor' && error instanceof TypeError
@@ -1744,8 +1749,9 @@ export function useGameSession(options: {
     return executeRestCommand({ command_type: 'CompleteRest', actor_id: playerId }, 'Завершить короткий отдых')
   }, [executeRestCommand])
 
-  const movePlayer = useCallback((playerId: string, x: number, y: number) => {
-    return executeTacticalCommand({ command_type: 'MoveActor', actor_id: playerId, to: { x, y } }, `Переместить героя на клетку ${x}, ${y}`)
+  const movePlayer = useCallback((playerId: string, x: number, y: number, walk?: import('./exploration-walk').WalkRoute) => {
+    return executeTacticalCommand({ command_type: 'MoveActor', actor_id: playerId, to: { x, y }, ...(walk ? { walk } : {}) },
+      walk ? 'Пройти по карте' : `Переместить героя на клетку ${x}, ${y}`)
   }, [executeTacticalCommand])
 
   /* Слова игрока едут вместе с командой: подтверждение теперь одно на всё —

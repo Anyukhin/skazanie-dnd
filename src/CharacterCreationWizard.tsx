@@ -10,13 +10,16 @@ import type {
   Player,
 } from './types'
 import { mechanicsSupportPresentation } from './tactical-ui'
+import { classMilestones } from './character-creation/milestones'
 import { SKILL_LABELS } from './app-shared'
 import { CombatIcon } from './CombatIcon'
 import './character-creation.css'
 import './character-creation/art.css'
 import './character-creation/appearance.css'
+import './character-creation/species.css'
 import { AppearanceEditor } from './character-creation/AppearanceEditor'
 import { appearanceChoices, randomAppearance, validAppearance } from './character-creation/appearance'
+import { AbilityRolls } from './character-creation/AbilityRolls'
 import { CreationArt } from './character-creation/art'
 import { HeroPreview } from './character-creation/HeroPreview'
 import { ChoiceLabel, EquipmentPicker } from './character-creation/IllustratedChoices'
@@ -157,6 +160,7 @@ type CreationDraft = {
   speciesOptionId: string
   /** Дополнительные +1 вида, например две характеристики полуэльфа. */
   speciesBonusAbilities: string[]
+  splitSpeciesBonus: boolean
   speciesChoices: Record<string, string[]>
   customSpecies: string
   background: string
@@ -231,6 +235,7 @@ function initialDraft(catalog: CharacterCreationCatalog): CreationDraft {
     subclass: '',
     // Раса заранее не выбрана: пока игрок не выбрал сам, прибавок нет нигде.
     speciesOptionId: '',
+    splitSpeciesBonus: false,
     speciesBonusAbilities: [],
     speciesChoices: {},
     customSpecies: '',
@@ -394,7 +399,17 @@ export function CharacterCreationWizard({
   const [firstWeapon, setFirstWeapon] = useState('')
   const classOption = catalog.classes.find((entry) => entry.id === draft.classId) ?? catalog.classes[0]
   const speciesOption = catalog.ability_policy.species_options.find((entry) => entry.id === draft.speciesOptionId)
-  const raceChoices = useMemo(() => raceChoicesFor(catalog.ability_policy.species_options), [catalog])
+  // Записанные варианты ранней редакции по-прежнему открываются из черновика.
+  const currentSpecies = useMemo(() => catalog.ability_policy.species_options.filter(
+    (option) => option.id !== 'custom' && !catalog.ability_policy.legacy_species_ids?.includes(option.id),
+  ), [catalog])
+  const raceChoices = useMemo(() => raceChoicesFor(currentSpecies), [currentSpecies])
+  const [raceQuery, setRaceQuery] = useState('')
+  const raceTerm = raceQuery.toLocaleLowerCase('ru').replaceAll('ё', 'е').trim()
+  const speciesBook = (option: SpeciesOption) => option.source_book ?? (catalog.ruleset_id === 'dnd_5e_2014' ? 'Player’s Handbook 2014' : '')
+  const matchingRaces = raceChoices.filter(({ label, option, subraces }) =>
+    [label, option.label, option.id, speciesBook(option), ...subraces.map((subrace) => subrace.label)]
+      .some((value) => value?.toLocaleLowerCase('ru').replaceAll('ё', 'е').includes(raceTerm)))
   const selectedRaceId = String(speciesOption?.race_id ?? speciesOption?.id ?? '')
   // Старый сервер не принимает новый формат. Его каталог оставляет прежний маршрут мастера.
   const appearanceEnabled = catalog.appearanceVersion === 1
@@ -493,6 +508,8 @@ export function CharacterCreationWizard({
      выбрать. Паладин и следопыт приходят с нулевым spell_selection. В
      навигации пропущенный шаг виден прочерком, «Дальше» и «Назад» его минуют. */
   const magicAvailable = magicStepAvailable({ cantripLimit, leveledSpellCount: leveledSpells.length })
+  const milestones = classMilestones(draft.classId, classOption?.subclass_level, catalog.ruleset_id)
+  const skippedMagic = selectedPilotBuild ? selectedPilotBuild.class === 'paladin' ? 'после создания' : 'в готовом листе нет' : milestones.magic
   const allSteps = useMemo<Array<{ id: CreationStepId; title: string; description: string }>>(() => {
     const base = [
       { id: 'class' as const, title: 'Класс', description: 'Двенадцать классов на выбор' },
@@ -618,8 +635,10 @@ export function CharacterCreationWizard({
   const replacementToolCount = catalog.phb ? grantedTools.length - knownTools.size : 0
   const replacementTools = draft.backgroundReplacementTools.filter((id) => !knownTools.has(id)).slice(0, replacementToolCount)
   const speciesChoicesReady = speciesChoiceGroups.every((group) => (draft.speciesChoices[group.id] ?? []).length === group.count)
-  const speciesChoiceCount = speciesBonusProfile?.choice_count ?? 0
-  const speciesChoiceAmount = speciesBonusProfile?.choice_amount ?? 0
+  const speciesSplit = speciesBonusProfile?.alternate_bonuses
+  const speciesAmounts = speciesSplit && (draft.splitSpeciesBonus ? speciesSplit : speciesBonusProfile.bonuses)
+  const speciesChoiceCount = speciesAmounts?.length ?? speciesBonusProfile?.choice_count ?? 0
+  const speciesChoiceAmount = (index: number) => speciesAmounts?.[index] ?? speciesBonusProfile?.choice_amount ?? 0
   const speciesChoiceOptions = abilityIds.filter((ability) => !(speciesBonusProfile?.excluded_choices ?? []).includes(ability))
   const originIncreases = abilityModes.find((mode) => mode.id === draft.backgroundAbilityMode)?.increases ?? []
   const originBonusReady = bonusSource === 'species'
@@ -637,7 +656,9 @@ export function CharacterCreationWizard({
   const originBonuses = zeroScores()
   if (bonusSource === 'species') {
     for (const ability of abilityIds) originBonuses[ability] = speciesBonusProfile?.fixed_bonuses?.[ability] ?? 0
-    for (const ability of draft.speciesBonusAbilities) originBonuses[ability as keyof CharacterAbilityScores] += speciesChoiceAmount
+    draft.speciesBonusAbilities.forEach((ability, index) => {
+      originBonuses[ability as keyof CharacterAbilityScores] += speciesChoiceAmount(index)
+    })
   } else {
     draft.backgroundAbilities.forEach((ability, index) => {
       originBonuses[ability as keyof CharacterAbilityScores] = originIncreases[index] ?? 0
@@ -713,6 +734,7 @@ export function CharacterCreationWizard({
     setDraft((current) => stripRepeatedClassSkills({
       ...current,
       speciesOptionId: option.id,
+      splitSpeciesBonus: false,
       phb: option.id === 'human-variant'
         ? { schema_version: 1, classChoices: current.phb.classChoices, ...(current.phb.feat ? { feat: current.phb.feat } : {}) }
         : { schema_version: 1, classChoices: current.phb.classChoices },
@@ -833,7 +855,7 @@ export function CharacterCreationWizard({
     const entry = pick(catalog.classes)
     if (!entry) return
     // Авторский вид требует ручного названия — случайному герою он не подходит.
-    const species = pick(catalog.ability_policy.species_options.filter((option) => option.id !== 'custom'))
+    const species = pick(currentSpecies)
       ?? catalog.ability_policy.species_options[0]
     const rolledChoices = appearanceEnabled && species && appearanceChoices(species.id)
     const rolledLook = rolledChoices && randomAppearance(rolledChoices)
@@ -928,6 +950,7 @@ export function CharacterCreationWizard({
       speciesOptionId: species?.id ?? current.speciesOptionId,
       ...(species && rolledLook ? { looks: { ...current.looks, [species.id]: rolledLook } } : {}),
       speciesBonusAbilities: rolledSpeciesAbilities,
+      splitSpeciesBonus: false,
       speciesChoices: rolledSpeciesChoices,
       backgroundReplacementSkills: catalog.ruleset_id === 'dnd_5e_2014'
         ? pickMany(allSkills.filter((skill) => !rolledKnownSkills.has(skill.id)), rolledGrantedSkills.length - rolledKnownSkills.size).map((skill) => skill.id)
@@ -1281,6 +1304,7 @@ export function CharacterCreationWizard({
   /** Прибавки профиля метками: «+2 Лов», «+1 к 2 на выбор». */
   const bonusTags = (profile: BonusProfile | undefined) => {
     if (!profile) return []
+    if (profile.alternate_bonuses) return ['+2 и +1 или три по +1']
     const tags = abilityIds.filter((ability) => Number(profile.fixed_bonuses?.[ability] ?? 0) > 0)
       .map((ability) => `+${profile.fixed_bonuses?.[ability]} ${abilityShortLabels[ability]}`)
     if ((profile.choice_count ?? 0) > 0) tags.push(`+${profile.choice_amount ?? 0} к ${profile.choice_count} на выбор`)
@@ -1303,7 +1327,7 @@ export function CharacterCreationWizard({
   const languageName = (id: string) => catalog.backgrounds?.language_options.find((entry) => entry.id === id)?.name
     ?? catalog.phb?.languages.find((entry) => entry.id === id)?.name
     ?? catalog.phb?.languages.find((entry) => entry.id === id)?.label
-    ?? (id === 'common' ? 'Общий' : id)
+    ?? ({ common: 'Общий', leonin: 'Леонинский', quori: 'Квори', loxodon: 'Локсодонский', vedalken: 'Ведалкенский', aquan: 'Акван', grung: 'Грунгский' } as Record<string, string>)[id] ?? id
 
   /** Раса: портрет, прибавки, таблица, особенности и выбор прибавок. */
   const renderRaceAside = (): ReactNode => {
@@ -1313,7 +1337,8 @@ export function CharacterCreationWizard({
     </>
     const tags = bonusSource === 'species' ? bonusTags(speciesBonusProfile) : []
     const languages = speciesOption.languages ?? []
-    const extraLanguages = speciesOption.language_choice_count ?? 0
+    const extraLanguages = speciesOption.language_choice_count ?? speciesChoiceGroups.find((group) => group.kind === 'language')?.count ?? 0
+    const size = draft.speciesChoices.size?.[0] ?? speciesOption.size
     return <>
       <span className="hw-kicker">ВЫБРАНА РАСА</span>
       <div className="hw-aside-hero">
@@ -1326,11 +1351,21 @@ export function CharacterCreationWizard({
       {speciesOption.id === 'custom' && <label className="hw-field"><span>Название авторского вида</span><input value={draft.customSpecies} onChange={(event) => patch('customSpecies', event.target.value)} maxLength={120} /></label>}
       <dl className="hw-facts">
         <dt>Скорость</dt><dd>{speciesOption.base_speed} фт.</dd>
-        {speciesOption.size && <><dt>Размер</dt><dd>{speciesOption.size === 'small' ? 'Маленький' : 'Средний'}</dd></>}
+        {size && <><dt>Размер</dt><dd>{size === 'small' ? 'Маленький' : 'Средний'}</dd></>}
         {(languages.length > 0 || extraLanguages > 0) && <><dt>Языки</dt><dd>{[...languages.map(languageName), ...(extraLanguages > 0 ? [`ещё ${extraLanguages} на выбор`] : [])].join(', ')}</dd></>}
       </dl>
+      {speciesChoiceGroups.filter((group) => group.kind === 'size').map(renderSpeciesChoiceGroup)}
       {bonusSource === 'species' && speciesChoiceCount > 0 && <div className="hw-block">
         <b className="hw-block-title">Прибавки на выбор <span className="hw-count" aria-live="polite">{draft.speciesBonusAbilities.length} из {speciesChoiceCount}</span></b>
+        {speciesSplit && <div className="hw-filters" role="group" aria-label="Распределение расовых прибавок">
+          {[false, true].map((split) => <button key={String(split)} className="hw-chip" type="button"
+            aria-pressed={draft.splitSpeciesBonus === split}
+            onClick={() => setDraft((current) => ({ ...current, splitSpeciesBonus: split,
+              speciesBonusAbilities: current.speciesBonusAbilities.slice(0, split ? 3 : 2) }))}>
+            {split ? '+1, +1 и +1' : '+2 и +1'}
+          </button>)}
+        </div>}
+        {speciesSplit && !draft.splitSpeciesBonus && <p className="hw-caption">Первая отмеченная характеристика получает +2, вторая +1.</p>}
         <div className="hw-ability-picks">
           {speciesChoiceOptions.map((ability) => <button
             key={ability}
@@ -1338,16 +1373,18 @@ export function CharacterCreationWizard({
             className="hw-card"
             aria-pressed={draft.speciesBonusAbilities.includes(ability)}
             onClick={() => toggleSpeciesAbility(ability)}
-          ><span>{abilityLabels[ability]}</span><b>{draft.speciesBonusAbilities.includes(ability) ? `+${speciesChoiceAmount}` : '—'}</b></button>)}
+          ><span>{abilityLabels[ability]}</span><b>{draft.speciesBonusAbilities.includes(ability) ? `+${speciesChoiceAmount(draft.speciesBonusAbilities.indexOf(ability))}` : '—'}</b></button>)}
         </div>
       </div>}
       {(speciesOption.trait_summaries?.length ?? 0) > 0 && <div className="hw-block">
-        <b className="hw-block-title">Что это даёт в игре</b>
+        <b className="hw-block-title">Особенности по книге</b>
         <ul className="hw-traits">{speciesOption.trait_summaries?.map((trait) => <li key={trait}>{trait}</li>)}</ul>
       </div>}
-      <p className="hw-caption">{bonusSource === 'species'
+      {speciesBook(speciesOption) && <p className="hw-caption">{speciesBook(speciesOption)}</p>}
+      {speciesOption.source_book && <p className="hw-caption">Поддержка частичная. Игра учитывает скорость и доступные выборы. Описанные особые действия и магия вида пока недоступны.</p>}
+      {(!speciesOption.source_book || bonusSource !== 'species') && <p className="hw-caption">{bonusSource === 'species'
         ? 'Особенности записываются в лист; исполнит ли их игра сама, зависит от конкретной механики.'
-        : 'Прибавки к характеристикам в этой редакции даёт предыстория — их выберете на следующем шаге.'}</p>
+        : 'Прибавки к характеристикам в этой редакции даёт предыстория.'}</p>}
     </>
   }
 
@@ -1462,7 +1499,7 @@ export function CharacterCreationWizard({
   /* Владения разбиты на вкладки: навыки, умения класса, инструменты и языки.
      Вкладка показывается, только если на ней есть что выбрать. */
   const speciesSkillGroups = speciesChoiceGroups.filter((group) => group.kind === 'skill')
-  const speciesOtherGroups = speciesChoiceGroups.filter((group) => group.kind !== 'skill')
+  const speciesOtherGroups = speciesChoiceGroups.filter((group) => group.kind !== 'skill' && group.kind !== 'size')
   const groupReady = (group: (typeof speciesChoiceGroups)[number]) => (draft.speciesChoices[group.id] ?? []).length === group.count
   const featuresChosen = featureGroups.reduce((sum, group) => sum + group.options.filter((option) => draft.selectedFeatureIds.includes(option.id)).length, 0)
   const featuresTotal = featureGroups.reduce((sum, group) => sum + group.choiceCount, 0)
@@ -1509,7 +1546,9 @@ export function CharacterCreationWizard({
         className={kind ? 'hw-card hw-illustrated' : detail ? 'hw-card' : 'hw-chip'}
         aria-pressed={selected}
         disabled={known}
-        onClick={() => toggleCatalogChoice('speciesChoices', group.id, option.id, group.count)}
+        onClick={() => {
+          if (!selected || group.count > 1) toggleCatalogChoice('speciesChoices', group.id, option.id, group.count)
+        }}
       >{kind ? <ChoiceLabel kind={kind} entry={option} reason={known ? 'Уже известен' : undefined} /> : detail ? <><b>{option.label}</b><small>{detail}</small></> : option.label}</button>
     })}</div>
   </section>
@@ -1525,7 +1564,7 @@ export function CharacterCreationWizard({
     const granted = automaticSkills.includes(skill)
     const canChoose = classSkills.includes(skill)
     const blocked = !canChoose || (!chosen && skillsFull)
-    const reason = granted ? bonus.sources.map((source) => SKILL_SOURCE_LABELS[source]).join(', ')
+    const reason = granted ? bonus.sources.map((source) => source === 'species' ? speciesOption?.label : source === 'background' ? selectedBackground?.name : SKILL_SOURCE_LABELS[source]).join(', ')
       : !canChoose ? 'Вне класса' : chosen ? 'Выбрано' : skillsFull ? 'Лимит' : ''
     return <button key={skill.id} type="button" className="hw-card hw-skill-card"
       aria-pressed={chosen || granted} disabled={blocked}
@@ -1547,15 +1586,15 @@ export function CharacterCreationWizard({
       .map((skill) => `${skill.name} ${signed(skillPreview.skills[skill.id].total)}`)
     const rows: Array<[string, string[]]> = [
       [`Класс · ${draft.classSkillIds.length} из ${skillRule?.choice_count ?? 0}`, bySource('class')],
-      ['Раса', bySource('species')],
-      ['Предыстория', bySource('background')],
+      [`Раса · ${speciesOption?.label ?? 'не выбрана'}`, bySource('species')],
+      [`Предыстория · ${selectedBackground?.name ?? 'не выбрана'}`, bySource('background')],
       ['Другое', bySource('other')],
     ]
     const left = profTabs.filter((tab) => !tab.ready)
     return <>
       <span className="hw-kicker">ВЛАДЕНИЯ ГЕРОЯ · {proficient.length} {plural(proficient.length, ['НАВЫК', 'НАВЫКА', 'НАВЫКОВ'])}</span>
       <dl className="hw-facts hw-sources">
-        {rows.filter(([, names], index) => index === 0 || names.length > 0).map(([label, names]) => <Fragment key={label}><dt>{label}</dt><dd>{names.join(', ') || '—'}</dd></Fragment>)}
+        {rows.filter(([, names], index) => index <= 2 || names.length > 0).map(([label, names], index) => <Fragment key={label}><dt>{label}</dt><dd>{names.join(', ') || (index === 1 && !speciesSkillGroups.length ? 'Не даёт навыков' : '—')}</dd></Fragment>)}
       </dl>
       <dl className="hw-facts hw-preview">
         <dt>Пассивное восприятие</dt><dd><b>{skillPreview.passivePerception}</b></dd>
@@ -1771,7 +1810,8 @@ export function CharacterCreationWizard({
     const firstCircle = rules?.spells.filter((spell) => spell.level === 1).length ?? 0
     const upcoming: Array<[string, string]> = [
       ...(classOption.class_skills ? [[`Навыки класса`, `${classOption.class_skills.choice_count} из ${classOption.class_skills.options.length}`] as [string, string]] : []),
-      ...(classOption.subclass_level === 1 && classOption.subclasses.length ? [['Подкласс', `1 из ${classOption.subclasses.length}`] as [string, string]] : []),
+      [milestones.title, milestones.choice],
+      ...(milestones.magic ? [['Магия', milestones.magic] as [string, string]] : []),
       ...classOption.feature_choice_groups.map((group) => [group.name, `${group.choiceCount} из ${group.options.length}`] as [string, string]),
       ...(rules && rules.cantrips > 0 ? [['Заговоры', String(rules.cantrips)] as [string, string]] : []),
       ...(rules && firstCircle > 0 && rules.mode === 'known' && rules.spellsKnown > 0 ? [['Заклинания 1 круга', String(rules.spellsKnown)] as [string, string]] : []),
@@ -1796,6 +1836,7 @@ export function CharacterCreationWizard({
         <b className="hw-block-title">Что выберете дальше</b>
         <ul className="hw-list-box">{upcoming.map(([label, value]) => <li key={label}><span>{label}</span><b>{value}</b></li>)}</ul>
       </div>}
+      {milestones.difference && <p className="hw-caption">{milestones.difference}</p>}
       {copy && <div className="hw-note good"><b>Подойдёт, если</b><span>{copy.fit}</span></div>}
     </>
   }
@@ -1807,7 +1848,7 @@ export function CharacterCreationWizard({
       <header><span>Перед созданием</span><b role="status">{missingCount ? `${plural(missingCount, ['остался', 'осталось', 'осталось'])} ${missingCount} ${plural(missingCount, ['шаг', 'шага', 'шагов'])}` : 'всё готово'}</b></header>
       <ul>{allSteps.map((entry) => {
         const item = checklist.find((candidate) => candidate.id === entry.id)
-        if (!item) return <li key={entry.id} className="skipped"><i aria-hidden="true">–</i><span><b>{entry.title}</b><small>{selectedPilotBuild ? 'в готовом листе нет' : 'нет на 1 уровне'}</small></span></li>
+        if (!item) return <li key={entry.id} className="skipped"><i aria-hidden="true">–</i><span><b>{entry.title}</b><small>{skippedMagic || 'нет на 1 уровне'}</small></span></li>
         return <li key={item.id} className={item.done ? 'done' : 'missing'}>
           <i aria-hidden="true">{item.done ? <Check size={12} /> : '!'}</i>
           <span><b>{item.title}</b>{!item.done && <small>{item.message}</small>}</span>
@@ -1881,9 +1922,9 @@ export function CharacterCreationWizard({
         <nav className="hw-steps" aria-label="Шаги создания персонажа">
           {allSteps.map((entry, position) => {
             const index = steps.findIndex((flow) => flow.id === entry.id)
-            if (index < 0) return <button type="button" key={entry.id} className="hw-step skipped" disabled title={selectedPilotBuild ? 'Готовый лист собран без заклинаний' : 'На 1 уровне у этого класса нет выбора заклинаний'}>
+            if (index < 0) return <button type="button" key={entry.id} className="hw-step skipped" disabled title={skippedMagic || 'На 1 уровне у этого класса нет выбора заклинаний'}>
               <i aria-hidden="true">–</i>
-              <span><b>{entry.title}</b><small>{selectedPilotBuild ? 'в готовом листе нет' : 'нет на 1 уровне'}</small></span>
+              <span><b>{entry.title}</b><small>{skippedMagic || 'нет на 1 уровне'}</small></span>
             </button>
             // Галочка — только у шагов до первого незавершённого: после смены
             // класса сброшенные навыки и заклинания не прячутся за «готово».
@@ -1911,7 +1952,7 @@ export function CharacterCreationWizard({
                 className="hw-card"
                 aria-pressed={selectedPilotBuild?.id === recipe.id}
                 onClick={() => applyPilotBuild(recipe)}
-              ><strong>{recipe.label}</strong><small>{recipe.exposed_actions.length} проверенных действий · без заклинаний</small></button>)}</div>
+              ><strong>{recipe.label}</strong><small>{recipe.exposed_actions.length} проверенных действий · {recipe.class === 'paladin' ? 'подготовка после создания' : 'без заклинаний'}</small></button>)}</div>
             </section>}
             <div className="hw-class-grid" role="radiogroup" aria-label="Выбор класса">{catalog.classes.map((entry) => {
               const copy = CLASS_COPY[entry.id]
@@ -1939,8 +1980,12 @@ export function CharacterCreationWizard({
                 ? 'Раса даёт прибавки к характеристикам, скорость и врождённые особенности.'
                 : 'Вид определяет скорость и врождённые особенности. Прибавки к характеристикам в этой редакции даёт предыстория.'}</p>
             </div>
+            <label className="hw-field"><span>Поиск по расе, подрасе или книге</span>
+              <input type="search" value={raceQuery} placeholder="Введите название" onChange={(event) => setRaceQuery(event.target.value)} />
+            </label>
+            {!matchingRaces.length && <p role="status" className="hw-caption">Совпадений нет. Попробуйте другое название или очистите поиск.</p>}
             <div className="hw-race-grid" role="radiogroup" aria-label="Выбор расы">
-              {raceChoices.map((choice) => {
+              {matchingRaces.map((choice) => {
                 const selected = selectedRaceChoice?.id === choice.id
                 const option = choice.option
                 const bonus = bonusSource === 'species' ? raceBonusLabel(choice) : ''
@@ -1965,7 +2010,7 @@ export function CharacterCreationWizard({
               })}
             </div>
             {selectedRaceChoice && subraceOptions.length > 0 && <section ref={subracesRef} className="hw-subraces" aria-label={`Подраса: ${selectedRaceChoice.label}`}>
-              <header><b>Подраса: {selectedRaceChoice.label}</b><span>у каждой своя прибавка и особенность</span></header>
+              <header><b>Подраса: {selectedRaceChoice.label}</b><span>у каждой свои особенности</span></header>
               <div role="radiogroup" aria-label="Выбор подрасы">
                 {subraceOptions.map((entry) => {
                   const extra = bonusSource === 'species' ? subraceBonusLabel(selectedRaceChoice, entry) : ''
@@ -2137,23 +2182,7 @@ export function CharacterCreationWizard({
                 setBusy(true); setError('')
                 try { await onRollAbilities?.(abilityRollCount) } catch (error) { setError(error instanceof Error ? error.message : 'Ошибка броска') } finally { setBusy(false) }
               }}>Бросить 4к6 · {abilityRollCount + 1} из 6</button>}
-              <section className="creation-roll-panel" aria-label="Сохранённые броски характеристик">
-                <header><span>Броски характеристик</span><b>{abilityRollCount}/6</b></header>
-                {abilityRollCount === 0
-                  ? <p>Каждый бросок запускается отдельно. Минимальная кость из четырёх отбрасывается.</p>
-                  : <div className="creation-roll-list">{(abilityRoll?.rolls ?? []).map((roll, index) => {
-                    const minimumIndex = roll.dice.length
-                      ? roll.dice.reduce((lowest, value, dieIndex, dice) => value < dice[lowest] ? dieIndex : lowest, 0)
-                      : -1
-                    return <article className="creation-roll-row" key={index}>
-                      <span>Бросок {index + 1}</span>
-                      <div className="creation-roll-dice" aria-label={`Кости броска ${index + 1}: ${roll.dice.join(', ')}`}>
-                        {roll.dice.map((die, dieIndex) => <b className={dieIndex === minimumIndex ? 'discarded' : ''} key={`${index}-${dieIndex}`} title={dieIndex === minimumIndex ? 'Минимальная кость отброшена' : undefined}>{die}</b>)}
-                      </div>
-                      <span className="creation-roll-total"><small>Итог</small><strong>{abilityRoll?.scores[index] ?? '—'}</strong></span>
-                    </article>
-                  })}</div>}
-              </section>
+              <AbilityRolls result={abilityRoll} />
             </>}
             {/* Покупка за очки — кнопками −/+ и полосой бюджета: прежде значение
                 выбиралось списком, и о перерасходе мастер говорил только у «Дальше». */}
@@ -2217,11 +2246,11 @@ export function CharacterCreationWizard({
               <section className="hw-skill-table" aria-label="Классовые навыки">
                 <header className="hw-skill-legend">
                   <b>Классовые навыки <span className="hw-count" aria-live="polite">{draft.classSkillIds.length} из {skillRule?.choice_count ?? 0}</span></b>
-                  <span>{skillsFull ? 'Чтобы изменить выбор, снимите отметку.' : 'Отметьте нужные навыки.'}</span>
+                  <span>{skillsFull ? 'Чтобы изменить выбор, снимите отметку.' : 'Выберите навыки класса. Остальные владения считаются отдельно.'}</span>
                 </header>
                 <div className="hw-skill-grid">{classSkills.map(renderSkill)}</div>
                 {automaticSkills.length > 0 && <>
-                  <h4>Уже есть <small>не занимают выбор класса</small></h4>
+                  <h4>Уже есть · {automaticSkills.length} <small>не занимают выбор класса</small></h4>
                   <div className="hw-skill-grid">{automaticSkills.map(renderSkill)}</div>
                 </>}
                 {otherSkills.length > 0 && <details>
@@ -2240,7 +2269,7 @@ export function CharacterCreationWizard({
             </>}
             {activeProfTab === 'features' && <>
               {classOption?.subclass_level === 1 && <section className="hw-panel" aria-label="Подкласс первого уровня">
-                <header><b>Подкласс первого уровня</b><span aria-live="polite">{draft.subclass ? 'выбран' : 'выберите один'}</span></header>
+                <header><b>{milestones.title} первого уровня</b><span aria-live="polite">{draft.subclass ? 'выбран' : 'выберите один'}</span></header>
                 <div className="hw-choice-grid" role="radiogroup" aria-label="Подкласс">{classOption.subclasses.map((subclass) => <button
                   key={subclass.id} type="button" role="radio" className="hw-card" aria-checked={draft.subclass === subclass.name}
                   onClick={() => patch('subclass', subclass.name)}
@@ -2262,7 +2291,7 @@ export function CharacterCreationWizard({
                 variantHuman={speciesOption?.id === 'human-variant'} value={draft.phb} onChange={(value) => patch('phb', value)} onUpdate={(update) => { setDraft((current) => ({ ...current, phb: update(current.phb) })); setError('') }} />}
             </>}
             {activeProfTab === 'tools' && <>
-              {speciesChoiceGroups.filter((group) => group.kind !== 'skill').map((group) => renderSpeciesChoiceGroup(group))}
+              {speciesOtherGroups.map(renderSpeciesChoiceGroup)}
               {replacementToolCount > 0 && <section className="hw-panel" aria-label="Замена повторяющихся инструментов">
                 <header><b>Замена повторяющихся инструментов</b><span aria-live="polite">{replacementTools.length} из {replacementToolCount}</span></header>
                 <div className="hw-choice-gallery">{catalog.phb?.tools.filter((tool) => !knownTools.has(tool.id)).map((tool) => <button

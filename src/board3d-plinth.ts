@@ -139,8 +139,9 @@ export function plinthShadow(map: TacticalMap) {
 
 const VEIL_SIZE = 128
 let veil: Uint8Array | undefined
+let haze: Uint8Array | undefined
 
-function veilPixels(size: number) {
+function veilPixels(size: number, outside = false) {
   const pixels = new Uint8Array(size * size * 4)
   let seed = 173
   const random = () => {
@@ -162,9 +163,10 @@ function veilPixels(size: number) {
   for (let i = 0; i < field.length; i++) {
     const cloud = THREE.MathUtils.smoothstep(field[i], -.48, .72)
     const grain = 3 * random()
-    pixels[i * 4] = 17 + cloud * 26 + grain
-    pixels[i * 4 + 1] = 18 + cloud * 26 + grain
-    pixels[i * 4 + 2] = 21 + cloud * 29 + grain
+    // Снаружи крупные матовые клубы, без синей ряби, похожей на воду.
+    pixels[i * 4] = (outside ? 52 + cloud * 12 : 17 + cloud * 26) + grain
+    pixels[i * 4 + 1] = (outside ? 53 + cloud * 12 : 18 + cloud * 26) + grain
+    pixels[i * 4 + 2] = (outside ? 46 + cloud * 13 : 21 + cloud * 29) + grain
     pixels[i * 4 + 3] = 255
   }
   return pixels
@@ -174,9 +176,9 @@ function veilPixels(size: number) {
  * Бесшовный дымчатый узор. Фактура общая для любых карт, хранит только
  * цвет, не зависит от высот, предметов, дверей или освещения за ними.
  */
-export function fogVeilTexture() {
-  veil ??= veilPixels(VEIL_SIZE)
-  const texture = new THREE.DataTexture(veil, VEIL_SIZE, VEIL_SIZE)
+export function fogVeilTexture(outside = false) {
+  const pixels = outside ? haze ??= veilPixels(VEIL_SIZE, true) : veil ??= veilPixels(VEIL_SIZE)
+  const texture = new THREE.DataTexture(pixels, VEIL_SIZE, VEIL_SIZE)
   texture.colorSpace = THREE.SRGBColorSpace
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping
   texture.generateMipmaps = true

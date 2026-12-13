@@ -39,6 +39,8 @@ const DEFAULT_OPENROUTER_MODELS: &str = "openrouter/free";
 /// Все настройки процесса.
 #[derive(Clone)]
 pub struct Config {
+    pub(crate) botchat_dir: Option<PathBuf>,
+    pub(crate) local_voice_manifest: Option<PathBuf>,
     pub(crate) ambient: Option<crate::ambient_engine::Source>,
     /// `AGENT_HOST || '0.0.0.0'`.
     pub host: String,
@@ -218,6 +220,8 @@ impl Config {
         let storage_dir = non_empty(env("DND_STORAGE_DIR")).map_or_else(|| cwd.join("storage"), |dir| absolute(cwd, Path::new(&dir)));
         Self {
             ambient: crate::ambient_engine::Source::from_env(env, &storage_dir),
+            botchat_dir: non_empty(env("SKAZANIE_BOTCHAT_DIR")).map(PathBuf::from),
+            local_voice_manifest: non_empty(env("SKAZANIE_LOCAL_VOICE_MANIFEST")).map(PathBuf::from),
             host: non_empty(env("AGENT_HOST")).unwrap_or_else(|| "0.0.0.0".to_string()),
             port: env_number(env, "AGENT_PORT", 8787.0),
             storage_dir,

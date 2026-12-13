@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { BookOpen, Pause, Play, RotateCcw } from 'lucide-react'
-import { canStartPrologue, prologueScroll } from './astohan-prologue'
+import { canStartPrologue, prologueScroll, prologueShots } from './astohan-prologue'
+import { sceneSpeech } from './astohan-speech'
 import type { GameState } from './types'
 import './astohan-prologue.css'
 
@@ -36,6 +37,8 @@ function AstohanPrologue({ onFinish }: { onFinish: () => void }) {
   const control = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
   const tale = useRef<HTMLDivElement>(null)
+  const voice = useRef<HTMLButtonElement>(null)
+  const speech = useRef<ReturnType<typeof sceneSpeech> | null>(null)
   const progress = useRef(0)
   const [mode, setMode] = useState<Mode>(() => reducedMotion().matches ? 'full' : 'play')
   const playing = mode === 'play'
@@ -48,9 +51,11 @@ function AstohanPrologue({ onFinish }: { onFinish: () => void }) {
     const hide = () => { if (document.hidden) setMode(current => current === 'play' ? 'pause' : current) }
     element.showModal()
     control.current?.focus()
+    speech.current = sceneSpeech(voice.current!, false)
     motion.addEventListener('change', reduce)
     document.addEventListener('visibilitychange', hide)
     return () => {
+      speech.current?.dispose()
       element.close()
       motion.removeEventListener('change', reduce)
       document.removeEventListener('visibilitychange', hide)
@@ -60,19 +65,32 @@ function AstohanPrologue({ onFinish }: { onFinish: () => void }) {
   useLayoutEffect(() => {
     const viewport = panel.current!, text = tale.current!, element = dialog.current!
     viewport.scrollTop = 0
+    if (full || mode === 'end') speech.current?.reset()
+    speech.current?.pause(!playing)
     if (full) {
       text.style.transform = ''
       viewport.focus()
       return
     }
     let frame = 0, last = performance.now()
-    let scroll = prologueScroll(viewport.clientHeight, text.offsetHeight)
+    const paragraphs = Array.from(text.children) as HTMLElement[]
+    const measure = () => prologueScroll(viewport.clientHeight, paragraphs.map(p => p.offsetHeight))
+    let scroll = measure()
+    let lastShot = -1
     function draw() {
+      const shot = Math.min(prologueShots.length - 1, Math.floor(progress.current * prologueShots.length))
+      if (shot !== lastShot) {
+        lastShot = shot
+        element.dataset.shot = String(shot)
+        if (playing) speech.current?.say(prologueShots[shot].text)
+      }
       text.style.transform = `translateY(${scroll.start - scroll.distance * progress.current}px)`
       element.style.setProperty('--read', progress.current * 100 + '%')
     }
     function tick(now: number) {
-      progress.current = Math.min(1, progress.current + Math.min(100, Math.max(0, now - last)) / scroll.duration)
+      const delta = Math.min(100, Math.max(0, now - last))
+      const next = Math.min(1, progress.current + delta / scroll.duration)
+      if (next * prologueShots.length < lastShot + 1 || !speech.current?.hold(delta)) progress.current = next
       last = now
       draw()
       if (progress.current === 1) setMode('end')
@@ -80,7 +98,7 @@ function AstohanPrologue({ onFinish }: { onFinish: () => void }) {
     }
     draw()
     const resize = new ResizeObserver(() => {
-      scroll = prologueScroll(viewport.clientHeight, text.offsetHeight)
+      scroll = measure()
       draw()
     })
     resize.observe(viewport)
@@ -90,7 +108,7 @@ function AstohanPrologue({ onFinish }: { onFinish: () => void }) {
       resize.disconnect()
       cancelAnimationFrame(frame)
     }
-  }, [playing, full])
+  }, [mode, playing, full])
 
   function toggle() {
     if (full || mode === 'end') progress.current = 0
@@ -99,9 +117,12 @@ function AstohanPrologue({ onFinish }: { onFinish: () => void }) {
   const Icon = playing ? Pause : mode === 'pause' || (full && reducedMotion().matches) ? Play : RotateCcw
   return <dialog ref={dialog} className="sk-prologue" data-reading={mode} aria-labelledby="sk-prologue-title"
     onCancel={event => { event.preventDefault(); onFinish() }} onKeyDown={event => event.stopPropagation()}>
+    {!full && <div className="sp-scenes" aria-hidden="true">
+      {prologueShots.map(({ scene }) => <div key={scene} style={{ backgroundImage: `url(/assets/scenes/${scene}.webp)` }} />)}
+    </div>}
     <div className="sp-top">
       <button type="button" className="sp-skip" onClick={onFinish}>Пропустить</button>
-      <span>Пролог</span>
+      <button type="button" className="sp-skip" ref={voice} />
     </div>
     <div className="sp-head">
       <h1 id="sk-prologue-title">Асстоханские равнины</h1>
@@ -112,14 +133,7 @@ function AstohanPrologue({ onFinish }: { onFinish: () => void }) {
     </div>
     <div ref={panel} className="sp-window" role="region" aria-label="Пролог" tabIndex={full ? 0 : -1}>
       <div ref={tale} className="sp-tale">
-        <p>Первыми с юга вернулись лошади.<br/>Без всадников.</p>
-        <p>На обгорелой упряжи ещё можно было разобрать клеймо королевской стражи. Так десять дней назад на дальних хуторах узнали, что пала Пепельная застава.</p>
-        <p>Над полями снова и снова проходит крылатая тень. В гавани Штормберга, как всегда, пахнет солью и смолой. А со вчерашнего вечера, когда ветер повернул с юга, ещё и гарью.</p>
-        <p>Тридцать лет в Валедоре поют о том, как Арес со своим отрядом убил Вулканиса. Арес уже тогда слыл драконоборцем. След зубов на правой руке остался от его первой схватки с драконом. Шрам через всю грудь оставил Вулканис. Это был самый тяжёлый бой Ареса.</p>
-        <p>Два года на севере идёт война с Тарном. Король не может оставить войско и послал за вами.</p>
-        <p>Вы столько лет в одном отряде, что понимаете друг друга с полувзгляда. У замковых ворот стража узнаёт вас раньше, чем глашатай успевает назвать первое имя.</p>
-        <p>На столе в зале совета развёрнута королевская карта. Вот дорога к Пепельной заставе. Ни одного из хуторов, откуда бежали люди, на карте нет.</p>
-        <p>Арес поднимает голову.</p>
+        {prologueShots.map(({ scene, text }) => <p key={scene}>{text}</p>)}
       </div>
     </div>
     <div className="sp-foot">

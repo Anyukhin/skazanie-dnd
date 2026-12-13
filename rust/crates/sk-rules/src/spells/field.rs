@@ -4,11 +4,14 @@
 use serde_json::Value;
 use sk_core::{game, js};
 use sk_geometry::Point;
+use sk_tactical::tactical_map::TacticalMap;
+use sk_world_time::weather;
 
 use crate::areas::shape::position_in_effect_in;
 use crate::checks::saves::sees_in_magical_darkness;
 use crate::core::condition_ids_for;
-use crate::tactical_geometry::{actor_footprint_cells_at, actor_point, cells_visible_from, grid_point, line_cells, trajectory_details_in, Scene, MOVEMENT_SIGHT_CELLS};
+use crate::tactical_geometry::{actor_footprint_cells_at, actor_point, cells_visible_from, grid_point, is_transparent_map_cell, key_of, line_cells, map_cell_at,
+    prop_movement_positions, sight_edge_blocked, trajectory_details_in, KeySet, Scene, MOVEMENT_SIGHT_CELLS};
 
 fn obscurants(state: &Value) -> impl Iterator<Item = &Value> {
     game::mechanics(state).get("active_effects").and_then(Value::as_array).into_iter().flatten()
@@ -82,22 +85,65 @@ pub(crate) fn sees_departure(state: &Value, viewer_id: &str, target_id: &str, at
     obscurants(state).next().is_none() || !obscured(state, viewer_id, &actor_footprint_cells_at(state, target_id, Some(at)))
 }
 
+const OUTDOOR_SIGHT_CELLS: f64 = 12.0;
+
+#[cfg(test)]
+mod outdoor_tests;
+
+pub(crate) fn outdoor_daylight(state: &Value) -> bool {
+    let map = &state["scene"]["map"];
+    map["sizeClass"] == "region" && map["theme"] == "forest"
+        && matches!(weather::time_of_day_of(weather::elapsed_minutes_of(state)), "morning" | "day")
+        && matches!(weather::weather_of(state), "clear" | "overcast")
+}
+
+fn open_air(map: &TacticalMap, point: Point) -> bool {
+    map_cell_at(map, point.x, point.y).is_some_and(|cell| map.zones.iter().any(|zone| {
+        zone.id == cell.zone && zone.kind == "exterior" && matches!(zone.light_level.as_str(), "bright" | "dim")
+    }))
+}
+
+pub(crate) fn outdoor_scout(state: &Value, id: &str, map: &TacticalMap, origin: Point) -> bool {
+    outdoor_daylight(state) && open_air(map, origin) && !blind(state, id)
+        && !game::has_condition(state, id, "unconscious")
+        && game::find_actor(state, id).is_some_and(|actor| js::number(actor.get("hp")) > 0.0)
+}
+
+// Обход в ширину может обойти валун или стену сбоку. Для дальнего обзора
+// нужен прямой луч до самой клетки. Ствол или камень видно, за ним — туман.
+fn open_ray(map: &TacticalMap, props: &KeySet, origin: Point, target: Point) -> bool {
+    let mut previous = origin;
+    for next in line_cells(origin, target) {
+        if !open_air(map, next) || sight_edge_blocked(Some(map), previous, next) || sight_edge_blocked(Some(map), next, previous) {
+            return false;
+        }
+        if next != target && (props.contains(&key_of(next)) || !is_transparent_map_cell(map_cell_at(map, next.x, next.y).as_ref())) {
+            return false;
+        }
+        previous = next;
+    }
+    true
+}
+
 /// Разведка после хода или телепорта. Даже ослепший герой знает клетку
 /// под собой и может уйти из неё, но не открывает помещения вокруг.
-pub(crate) fn scouted_cells(state: &Value, id: &str, origin: Point, map: sk_tactical::tactical_map::TacticalMap) -> Vec<Value> {
+pub(crate) fn scouted_cells(state: &Value, id: &str, origin: Point, map: TacticalMap) -> Vec<Value> {
     let Some(map) = super::barriers::map_for(state, Some(map), true) else { return Vec::new() };
     let blind = game::uses_2014(state) && blind(state, id);
     let eyes = sees_in_magical_darkness(game::find_actor(state, id));
     let veils: Vec<_> = obscurants(state).filter(|effect| !eyes || effect["obscurement"] != "magical-darkness").collect();
     let scene = Scene::new(state);
-    cells_visible_from(&map, origin, MOVEMENT_SIGHT_CELLS, None).into_iter()
+    let outdoor = outdoor_scout(state, id, &map, origin);
+    let props = outdoor.then(|| prop_movement_positions(Some(&map)));
+    let radius = if outdoor { OUTDOOR_SIGHT_CELLS } else { MOVEMENT_SIGHT_CELLS };
+    cells_visible_from(&map, origin, radius, None).into_iter()
         .filter(|cell| !sk_tactical::tactical_map::cell_at(&map, cell.x, cell.y).is_some_and(|tile| tile.revealed))
         .filter(|cell| {
             let target = grid_point(*cell);
             if target == origin {
                 return true;
             }
-            if blind {
+            if blind || props.as_ref().is_some_and(|props| !open_ray(&map, props, origin, target)) {
                 return false;
             }
             veils.is_empty() || !std::iter::once(origin).chain(line_cells(origin, target)).any(|point|

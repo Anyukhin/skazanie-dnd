@@ -34,7 +34,7 @@ const fn descriptor(role: &'static str, prompt_id: &'static str, module: &'stati
 /// дескриптора.
 pub const PROMPT_DESCRIPTORS: &[PromptDescriptor] = &[
     descriptor("npc_morale", "npc_controller/v1", "npc-controller.mjs"),
-    descriptor("npc_social", "npc_controller/social_v10", "npc_social_controller/dialogue.rs"),
+    descriptor("npc_social", "npc_controller/social_v11", "npc_social_controller/dialogue.rs"),
     descriptor("narrator", "narrator/v15", "narrator.rs"),
     descriptor("director_story", "director/v4_story", "director-agent.mjs"),
     descriptor("director_chaos", "director/v4_chaos", "director-agent.mjs"),

@@ -3,7 +3,7 @@
 mod common;
 
 use common::{check, ok, Outcome};
-use serde_json::Value;
+use serde_json::{json, Value};
 use sk_ruleset::character_creation_catalog as m;
 use sk_ruleset::ruleset_config::RulesetSelectionError;
 
@@ -33,4 +33,54 @@ fn catalog_matches_js() {
         }
     });
     assert!(count > 3000);
+}
+
+#[test]
+fn each_official_species_resolves_its_own_choices_and_bonuses() {
+    for edition in ["dnd_5e_2014", "srd_5_2_1"] {
+        let policy = m::character_creation_policy_for(edition).unwrap();
+        for option in policy["species_options"].as_array().unwrap().iter().filter(|row| row.get("source_book").is_some()) {
+            let id = option["id"].as_str().unwrap();
+            let choices = m::default_species_choices(id, edition).unwrap().unwrap();
+            let benefits = m::species_benefits_for(id, edition, Some(&choices)).unwrap().unwrap();
+            assert_eq!(benefits["source_book"], option["source_book"], "{edition}/{id}");
+            assert_eq!(benefits["base_speed"], option["base_speed"]);
+            assert_eq!(benefits["traits_supported"], false);
+            assert!(matches!(benefits["traits_mechanics_status"].as_str(), Some("partial" | "ruling-only")));
+            assert!(m::species_benefits_for(id, edition, Some(&json!({"intruder": ["dex"]}))).unwrap().is_none());
+            if edition == "srd_5_2_1" {
+                assert!(option.get("bonus_profile_id").is_none());
+                continue;
+            }
+            let profile_id = option["bonus_profile_id"].as_str().unwrap();
+            let profile = m::origin_bonus_profile_for(profile_id, edition).unwrap().unwrap();
+            let mut bonuses = profile["fixed_bonuses"].clone();
+            if profile_id == "flexible" {
+                bonuses = json!({"str": 2, "cha": 1});
+            } else if profile["choice_count"] == 1 {
+                bonuses["dex"] = json!(1);
+            }
+            assert_eq!(m::validate_species_origin_bonuses(id, Some(&profile["id"]), Some(&bonuses), edition).unwrap()["ok"], true, "{id}");
+        }
+    }
+}
+
+#[test]
+fn flexible_choices_do_not_change_fixed_species_or_grant_legacy_dragon_breath() {
+    let edition = "dnd_5e_2014";
+    let check = |id, profile: &str, bonuses: Value| {
+        m::validate_species_origin_bonuses(id, Some(&json!(profile)), Some(&bonuses), edition).unwrap()["ok"] == true
+    };
+    assert!(check("goblin", "flexible", json!({"str": 1, "dex": 1, "wis": 1})));
+    assert!(!check("goblin", "flexible", json!({"str": 3})));
+    assert!(!check("goblin-volo", "flexible", json!({"str": 2, "cha": 1})));
+    assert!(!check("goblin-volo", "goblin-volo", json!({"str": 2, "cha": 1})));
+    assert!(check("goblin-volo", "goblin-volo", json!({"dex": 2, "con": 1})));
+    let choices = json!({"size":["small"], "resistance":["chthonic"]});
+    let tiefling = m::species_benefits_for("tiefling-2024", "srd_5_2_1", Some(&choices)).unwrap().unwrap();
+    assert_eq!(tiefling["size"], "small");
+    assert_eq!(tiefling["mechanics"]["damage_resistances"], json!(["necrotic"]));
+    let dragon = m::species_benefits_for("dragonborn-2024", "srd_5_2_1", Some(&json!({"resistance":["green"]}))).unwrap().unwrap();
+    assert_eq!(dragon["mechanics"]["damage_resistances"], json!(["poison"]));
+    assert!(dragon["mechanics"].get("breath_weapon").is_none());
 }

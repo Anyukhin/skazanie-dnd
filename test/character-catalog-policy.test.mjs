@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { compileClientModules } from './kit/client-ts.mjs'
 
-const { modules: [actions, progression, spells, advancement, cards] } = await compileClientModules([
-  'src/combat-actions.ts', 'src/character-progression.ts', 'src/combat-spells.ts', 'src/random-hero-advancement.ts', 'src/hero-combat-catalog.ts',
+const { modules: [actions, progression, spells, advancement, cards, milestones] } = await compileClientModules([
+  'src/combat-actions.ts', 'src/character-progression.ts', 'src/combat-spells.ts', 'src/random-hero-advancement.ts', 'src/hero-combat-catalog.ts', 'src/character-creation/milestones.ts',
 ], { args: ['src/phb-rules.d.ts'] })
 
 // Короткий ответ сервера специально уже полного набора PHB. Даже вариант из
@@ -161,4 +161,20 @@ test('книга для чтения отделена от действий ге
   const legacy = cards.spellbookForRoom({ ruleset_id: 'dnd_5e_2014' }, hero.combatSpells)
   assert.ok(ids(legacy.catalog).includes('absorb-elements'))
   assert.equal(legacy.hero[0].sourceClasses[0], 'бард (TCE)')
+})
+
+test('мастер показывает фактические этапы паладина и жреца, включая отличия кампании от правил 2024', () => {
+  for (const edition of ['dnd_5e_2014', 'srd_5_2_1']) {
+    const plan = (key) => milestones.classMilestones(key, actions.DND_CLASS_OPTIONS.find((entry) => entry.key === key).subclassLevel, edition)
+    assert.equal(plan('cleric').title, 'Домен')
+    assert.match(plan('cleric').choice, /Владения.*Умения/u)
+    assert.match(plan('paladin').choice, /3-й уровень/u)
+    assert.equal(plan('paladin').magic, 'со 2-го уровня')
+    const hero = { characterClass: 'paladin', abilities: { cha: 16 } }
+    assert.equal(spells.spellSelectionRules({ ...hero, level: 1 }, edition).preparedLimit, 0)
+    assert.equal(spells.spellSelectionRules({ ...hero, level: 2 }, edition).preparedLimit, 4)
+    assert.equal(spells.spellSelectionRules({ ...hero, level: 7 }, edition).preparedLimit, 6)
+    assert.equal(Boolean(plan('cleric').difference), edition === 'srd_5_2_1')
+    assert.equal(Boolean(plan('paladin').difference), edition === 'srd_5_2_1')
+  }
 })

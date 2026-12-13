@@ -215,7 +215,8 @@ function stainedGlassLight(owned: Resources, parent: THREE.Group, map: TacticalM
 }
 
 export function dressGallery(owned: Resources, parent: THREE.Group, map: TacticalMap, darkness?: number) {
-  if (!map.props.some(prop => prop.id === 'war-table' && !['destroyed', 'broken', 'burned', 'toppled'].includes(prop.state))) return
+  // Обстановка зала остаётся на месте и после повреждения стола.
+  if (!map.props.some(prop => prop.id === 'war-table')) return
   const frame = material(owned, 'gallery-oak', '#402a2b')
   const stone = material(owned, 'gallery-marble', '#86766b')
   const brass = material(owned, 'gallery-brass', '#ce984b', { metalness: .46, roughness: .44 })

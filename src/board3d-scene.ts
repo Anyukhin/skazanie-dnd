@@ -22,7 +22,7 @@ import {
 } from './board-render'
 import type { TacticalCell, TacticalEdge, TacticalMap, TacticalProp } from './types'
 import { cellAt, edgeList, edgeNeighbor, revealedAt } from './tactical-map-client'
-import { createEnvironmentModels, STORY_FRESCO_PROP_IDS } from './board3d-props'
+import { poseToppled, createEnvironmentModels, STORY_FRESCO_PROP_IDS } from './board3d-props'
 import { dressAstohan } from './astohan-scenery'
 import { mountLanding } from './astohan-scenery/landings'
 import { dressCloseUp } from './astohan-scenery/close-up'
@@ -39,7 +39,7 @@ import { createBoard3DRoofs, structuralRoofRolesForMap, type Board3DRoofMode } f
 import { createMasonryDressing, masonryStyleFor, MASONRY_COLORS, type MasonryRun } from './board3d-masonry'
 import { createBridgeRails, createFogCapGeometry, createGrassTufts, createRockClusters, createTileGroundGeometry, createLavaMaterial, createLavaSurfaceGeometry, createWaterMaterial, createWaterPlants, createWaterSurfaceGeometry, isRockCell, lavaGlowPoints, landscapeWantsModels, structuralBridgeRolesForMap, type LandscapeDetail, type LandscapeInstances } from './board3d-landscape'
 import { acquireLandscapeKit, type LandscapeKitHandle } from './landscape-model-assets'
-import { SURROUNDINGS_MODEL_ASSETS, createSurroundings, surroundingsGroundFloor, surroundingsModelFromTemplate, type SurroundingsModel, type SurroundingsModels } from './board3d-surroundings'
+import { SURROUNDINGS_MODEL_ASSETS, createSurroundings, surroundingsBiome, surroundingsGroundFloor, surroundingsModelFromTemplate, type SurroundingsModel, type SurroundingsModels } from './board3d-surroundings'
 import type { BoardBackdropStyle } from './board3d-distant-terrain'
 import { landscapeModelsOf } from './landscape-model-assets'
 import { propModelFor } from './prop-model-catalog'
@@ -65,10 +65,12 @@ const STORY_FRESCO_ATLAS_URL = '/assets/maps/story/astohan-cliffs-frescoes-v1.we
 
 export type Board3DOptions = {
   lighting?: boolean
+  showGrid?: boolean
   propTemplates?: ReturnType<typeof createPropTemplateCache>
   floorSources?: Map<string, THREE.Texture['source']>
   /** Двери, чья створка сейчас поворачивается: собираются подвижным узлом. */
   liveDoors?: ReadonlySet<string>
+  fallingProps?: ReadonlySet<string>
   /** Только для прогулки: измерить также видимые препятствия без игровых действий. */
   collectWalkBounds?: (prop: TacticalProp) => boolean
   /** Окрестности за краем карты (`board3d-surroundings.ts`); по умолчанию включены. */
@@ -842,7 +844,7 @@ function createGroundCanvasTexture(resources: OwnedResources, map: TacticalMap, 
 /** Сила рельефа пола из раскраски плиток; 0 — плоский пол. */
 export const BOARD3D_GROUND_RELIEF = 2.2
 
-function paintTerrainCanvas(resources: OwnedResources, map: TacticalMap, palette: BoardPalette, terrain: TerrainTiles | null, overlayOnly = false) {
+function paintTerrainCanvas(resources: OwnedResources, map: TacticalMap, palette: BoardPalette, terrain: TerrainTiles | null, overlayOnly = false, showGrid = true) {
   if (typeof document === 'undefined' || typeof document.createElement !== 'function') return null
   try {
     const pixelsPerCell = Math.max(1, Math.min(64, Math.floor(BOARD3D_MAX_GROUND_CANVAS / Math.max(1, map.width, map.height))))
@@ -867,7 +869,7 @@ function paintTerrainCanvas(resources: OwnedResources, map: TacticalMap, palette
           drawDecals(context, scene, tile)
         }
         drawCellFeatures(context, scene, tile)
-        drawGrid(context, scene, tile)
+        if (showGrid) drawGrid(context, scene, tile)
         drawFog(context, scene, tile)
         context.restore()
       }
@@ -890,7 +892,7 @@ function paintTerrainCanvas(resources: OwnedResources, map: TacticalMap, palette
 /** Огонь за стеклом: у фонаря и люстры виден ореол, но не язык пламени и не искры. */
 const ENCLOSED_FIRES: ReadonlySet<string> = new Set(['lamp_post', 'lantern_wall', 'chandelier'])
 
-function addProps(map: TacticalMap, parent: THREE.Group, lighting: boolean, pointLightShadows: boolean, palette: BoardPalette, assets?: PropModelAssets | null, darkness = 0, seeThrough: SeeThrough | null = null, detail: FireGlowDetail = 'reduced', storyFrescoAtlas: THREE.Texture | null = null, collectWalkBounds?: Board3DOptions['collectWalkBounds']) {
+function addProps(map: TacticalMap, parent: THREE.Group, lighting: boolean, pointLightShadows: boolean, palette: BoardPalette, assets?: PropModelAssets | null, darkness = 0, seeThrough: SeeThrough | null = null, detail: FireGlowDetail = 'reduced', storyFrescoAtlas: THREE.Texture | null = null, collectWalkBounds?: Board3DOptions['collectWalkBounds'], fallingProps?: ReadonlySet<string>) {
   const library = createEnvironmentModels(palette, assets, { seeThrough, storyFrescoAtlas })
   const propsGroup = new THREE.Group()
   propsGroup.name = 'props'
@@ -907,6 +909,11 @@ function addProps(map: TacticalMap, parent: THREE.Group, lighting: boolean, poin
     // Высота предмета следует за раскрытым футпринтом; батчер ниже увидит уже
     // установленную мировую матрицу, поэтому возвышенные предметы не упадут на Y=0.
     model.position.y = propTerrainHeight(map, prop)
+    if (model.userData.topple) {
+      model.userData.topple.ground = model.position.y
+      poseToppled(model, 1)
+      if (fallingProps?.has(prop.id)) model.userData.animated = true
+    }
     placeRoadsidePlant(map, prop, model.position)
     if (prop.mount?.kind === 'surface') {
       const support = models.get(prop.mount.propId), supportProp = propsById.get(prop.mount.propId)
@@ -985,6 +992,7 @@ function addProps(map: TacticalMap, parent: THREE.Group, lighting: boolean, poin
       new THREE.Vector3(rug.min.x, bounds.min.y, rug.min.z),
       new THREE.Vector3(rug.max.x, bounds.max.y, rug.max.z),
     ))
+    if (object.userData.topple && object.userData.animated) object.userData.topple.bounds = bounds
     return bounds.isEmpty() ? [] : [{ propId: prop.id, zOrder: prop.zOrder, object, bounds }]
   })
   // Декор галереи не входит в объёмы выбора и не перехватывает щелчки.
@@ -1209,10 +1217,12 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
     ownGeometry(resources, fogGeometry)
     const position = fogGeometry.getAttribute('position')
     const uv = new THREE.BufferAttribute(new Float32Array(position.count * 2), 2)
-    for (let i = 0; i < position.count; i++) uv.setXY(i, position.getX(i) / 10, position.getZ(i) / 10)
+    const outside = !['indoor', 'rock'].includes(surroundingsBiome(map))
+    const scale = outside ? 38 : 10
+    for (let i = 0; i < position.count; i++) uv.setXY(i, position.getX(i) / scale, position.getZ(i) / scale)
     fogGeometry.setAttribute('uv', uv)
     const fog = new THREE.Mesh(fogGeometry, ownMaterial(resources, new THREE.MeshBasicMaterial({
-      map: ownTexture(resources, fogVeilTexture()),
+      map: ownTexture(resources, fogVeilTexture(outside)),
     })))
     fog.name = 'fog-cap'
     fog.receiveShadow = false
@@ -1367,7 +1377,7 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
   const storyFrescoAbort = new AbortController()
   const buildProps = (assets: PropModelAssets | null) => addProps(
     floorMap, group, options.lighting !== false, options.pointLightShadows !== false, palette,
-    assets, darkness, seeThrough, landscapeDetail, storyFrescoTexture, options.collectWalkBounds,
+    assets, darkness, seeThrough, landscapeDetail, storyFrescoTexture, options.collectWalkBounds, options.fallingProps,
   )
   let props = buildProps(null)
   // Световые пятна на полу: огонь и окна (`board3d-light-pools`). Точечных
@@ -1558,7 +1568,7 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
   let groundOverlay: THREE.Mesh | null = null
   const paintGroundOverlay = () => {
     if (!styledFloors || disposed) return
-    const texture = paintTerrainCanvas(resources, map, canvasPalette, loadedTerrain, true)
+    const texture = paintTerrainCanvas(resources, map, canvasPalette, loadedTerrain, true, options.showGrid)
     if (!texture) return
     if (!groundOverlay) {
       const overlayMaterial = material(resources, '#ffffff', { transparent: true, depthWrite: false, roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }) as THREE.MeshStandardMaterial
@@ -1682,7 +1692,7 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
   loadTerrainTiles(map, (terrain) => {
     loadedTerrain = terrain
     paintGroundOverlay()
-    const texture = paintTerrainCanvas(resources, map, canvasPalette, terrain)
+    const texture = paintTerrainCanvas(resources, map, canvasPalette, terrain, false, options.showGrid)
     if (!texture) return
     if (authoritativeArtLoaded) {
       resources.textures.delete(texture)

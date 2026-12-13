@@ -33,7 +33,7 @@ const skills: Record<string, string> = {
 
 const abilities: Record<string, string> = {
   str: action('bigby-s-hand'), dex: action('step-of-the-wind'), con: action('resistance'),
-  int: starter('spellbook'), wis: action('guidance'), cha: action('charm-person'),
+  int: starter('spellbook'), wis: '/assets/ui/wisdom.svg', cha: action('charm-person'),
 }
 
 const exceptions: Record<string, string> = {

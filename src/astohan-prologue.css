@@ -65,3 +65,27 @@ dialog.sk-prologue[open] {
   .sk-prologue .sp-top {padding-top: 2px}
   .sk-prologue .sp-window {font-size: 19px}
 }
+.sk-prologue .sp-scenes, .sk-prologue .sp-scenes > div, .sk-prologue .sp-scenes::after {
+  position: absolute; inset: 0; pointer-events: none;
+}
+.sk-prologue .sp-scenes > div { background: center/cover no-repeat; opacity: 0; transition: opacity 1.1s ease-in-out }
+.sk-prologue[data-shot="0"] .sp-scenes > :nth-child(1),
+.sk-prologue[data-shot="1"] .sp-scenes > :nth-child(2),
+.sk-prologue[data-shot="2"] .sp-scenes > :nth-child(3),
+.sk-prologue[data-shot="3"] .sp-scenes > :nth-child(4),
+.sk-prologue[data-shot="4"] .sp-scenes > :nth-child(5) { opacity: 1 }
+.sk-prologue .sp-scenes::after {
+  content: ""; background: linear-gradient(#100a05a8, transparent 20%, transparent 65%, #0c0805f0),
+    radial-gradient(ellipse 52% 82% at center, #110b06e5, #170d04a3 59%, #140d0542);
+}
+.sk-prologue .sp-top, .sk-prologue .sp-head, .sk-prologue .sp-window, .sk-prologue .sp-foot { position: relative }
+.sk-prologue button[hidden],
+.sk-prologue:is([data-reading=full], [data-reading=end]) .sp-top button:last-child { display: none }
+.sk-prologue:not([data-reading=full]) .sp-window { width: min(94%, 25em); mask-image: linear-gradient(transparent, #000 21%, #000 79%, transparent) }
+.sk-prologue:not([data-reading=full]) .sp-tale p { display: grid; align-content: center; min-height: min(48vh, 378px); padding: .65em 0; text-wrap: balance }
+@media (max-width:740px) {
+  .sk-prologue:not([data-reading=full]) .sp-tale p { min-height: 36vh }
+}
+@media (max-height:520px) {
+  .sk-prologue:not([data-reading=full]) .sp-tale p { min-height: 40vh }
+}

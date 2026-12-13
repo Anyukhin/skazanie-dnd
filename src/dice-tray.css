@@ -184,3 +184,17 @@
 .dice-tray__menu .dice-tray__error { color: #e8a395; }
 @media (max-height: 700px) { .dice-cinematic { width: min(500px, 100vw); padding-top: 20px; padding-bottom: 20px; } .dice-cinematic__outcome { min-height: 66px; } .dice-cinematic__continue { margin-top: 10px; } }
 @media (prefers-reduced-motion: reduce) { .dice-cinematic *, .dice-cinematic *::after { animation: none !important; } }
+/* Жеребьёвка отличается от обязательной проверки и спасброска. */
+.dice-tray--compact .dice-tray__menu { width: min(295px, 85vw); color: var(--text2); font: 500 14px/1.35 var(--f-ui); }
+.dice-tray--compact .dice-tray__menu small { color: var(--acc2); }
+.dice-cinematic--free {
+  width: min(550px, 96vw); padding: 22px 24px;
+  border: 1px solid var(--acc); color: var(--text);
+  background: var(--rail-bg); box-shadow: inset 0 0 0 5px var(--well), inset 0 0 0 6px var(--line2), 0 12px 50px #0009;
+}
+.dice-cinematic--free::backdrop { background: #080705b8; }
+.dice-cinematic--free .dice-cinematic__heading h2 { font-size: clamp(20px, 3vw, 29px); color: var(--acc2); }
+.dice-cinematic--free .dice-cinematic__heading p { color: var(--text); margin-top: 4px; }
+.dice-cinematic--free .dice-cinematic__stage { width: clamp(150px, calc((100dvh - 330px) * 1.5), 100%); }
+.dice-cinematic--free .dice-cinematic__outcome small { display: block; margin: 8px auto 0; max-width: 39ch; color: var(--text2); font: 500 14px/1.35 var(--f-ui); }
+.dice-cinematic--free .dice-cinematic__continue { border-color: var(--acc); background: var(--well); color: var(--acc2); }

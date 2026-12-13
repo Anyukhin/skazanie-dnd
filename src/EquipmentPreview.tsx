@@ -121,7 +121,9 @@ function useEquipmentPreviewRuntime(
   // а не только перевешивает экипировку на прежнюю основу.
   useEffect(() => {
     const element = host.current
-    if (!element) return undefined
+    // Временная основа без каталога не знает скелета героя. Не показываем
+    // на ней части доспеха перед загрузкой настоящей фигуры.
+    if (!element || !manifest) return undefined
     let disposed = false
     const scene = new THREE.Scene()
     // Холст прозрачный: под фигурой — свет панели куклы, а не тёмный прямоугольник.
@@ -274,6 +276,7 @@ function useEquipmentPreviewRuntime(
         const catalog = current.manifest ?? DEFAULT_ACTOR_MODEL_MANIFEST
         const height = current.modelKey ? PREVIEW_HEIGHT : actorFigureHeight(input, resolveModelProfile(input, catalog), 1, PREVIEW_HEIGHT)
         const loaded = await createActorModel(input, { manifest: catalog, height, signal: currentAbort.signal })
+        await loaded.equipmentReady
         if (disposed || currentAbort.signal.aborted) {
           disposeModel(loaded)
           return
@@ -326,7 +329,7 @@ function useEquipmentPreviewRuntime(
       element.replaceChildren()
       runtimeRef.current = null
     }
-  }, [host, onModelReady])
+  }, [host, manifest, onModelReady])
 
   useEffect(() => {
     runtimeRef.current?.replaceModel(figureIdentity)
@@ -359,7 +362,7 @@ export function EquipmentStage({ player, campaignId = '', appearance }: { player
   useEffect(() => {
     const controller = new AbortController()
     void loadActorModelManifest({ signal: controller.signal }).then((value) => setManifest(value)).catch(() => {
-      if (!controller.signal.aborted) setManifest(null)
+      if (!controller.signal.aborted) setManifest(DEFAULT_ACTOR_MODEL_MANIFEST)
     })
     return () => controller.abort()
   }, [campaignId])

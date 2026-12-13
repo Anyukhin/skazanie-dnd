@@ -506,7 +506,7 @@
 
 /* Контекст объекта живёт у его hotspot, как меню NPC у фишки. Обратный scale
    сохраняет читаемый размер при любом приближении карты. */
-.tactical-scroll .scene-object-menu {
+:is(.tactical-scroll, .board3d) .scene-object-menu {
   position: absolute;
   z-index: 16;
   left: 50%;

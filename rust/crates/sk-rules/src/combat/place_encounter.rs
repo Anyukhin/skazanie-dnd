@@ -76,6 +76,25 @@ pub(crate) fn assemble_scene_request(state: &Value, command: &Value, request: &V
         if let Some(proposal) = place_table::assemble_place_encounter(Some(request), &place, dice).map_err(failure)? {
             return Ok(proposal);
         }
+        // У озера в Асстохане на одного героя 7-го уровня можно поставить
+        // до трёх врагов. Змей и чуули слишком дороги, а стая начинается с
+        // четырёх гарпий. Только для этого места даём сборщику малую стаю.
+        // Повторная сборка сохраняет бюджет, проверку ПО, расстановку и листы.
+        if table.location_id == "astohan-mirror-lake" && state["ruleset_id"] == "dnd_5e_2014"
+            && state["campaignConcept"]["arc"]["scenario_id"] == "astohan-dragon-hunt"
+            && request["party"].as_array().is_some_and(|party| party.len() == 1)
+        {
+            if let Some(flock) = table.variants.iter().find(|variant| variant["id"] == "lake-harpies"
+                && variant["creatures"].as_array().is_some_and(|list| list.len() == 1 && list[0]["id"] == "dnd_5e_2014:monster:harpy"))
+            {
+                let mut small = flock.clone();
+                small["creatures"][0]["min"] = Value::from(1);
+                let shore = PlaceTable { variants: std::slice::from_ref(&small), ..place };
+                if let Some(proposal) = place_table::assemble_place_encounter(Some(request), &shore, dice).map_err(failure)? {
+                    return Ok(proposal);
+                }
+            }
+        }
     }
     place_table::assemble_encounter_excluding(Some(request), &forbidden).map_err(failure)
 }

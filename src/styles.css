@@ -920,6 +920,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .leave-location-narrator { border-style: dashed; }
 .leave-location-empty { margin: 0; color: color-mix(in srgb, var(--muted) 70%, var(--acc2)); font: var(--fs-sm) var(--f-ui); }
 .leave-location-note { color: color-mix(in srgb, var(--raise) 30%, var(--muted)); font: var(--fs-xxs) var(--f-ui); }
+.travel-warning { margin: 0; color: #ecc489; font: 500 var(--fs-sm)/1.4 var(--f-ui); }
 @media (max-width: 900px) { .leave-location-picker > footer { grid-template-columns: 1fr; } }
 
 .journal-linked { filter: brightness(1.22) saturate(1.18); box-shadow: 0 0 0 3px rgba(231,185,115,.9), 0 0 24px rgba(226,154,67,.82) !important; }

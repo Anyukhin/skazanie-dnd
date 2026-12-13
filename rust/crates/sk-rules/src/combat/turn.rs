@@ -268,6 +268,12 @@ pub fn attack_action_plan(state: &Value, command: &Value, context: &Context) -> 
     AttackActionPlan { resource, boundary: Some("start"), kind: "normal".into(), extra_kind: None, id: Some(fresh_id()), limit: normal_limit, spends_action: action_free }
 }
 
+/// dnd_5e_2014:combat:grapple-shove. Стоимость назначает движок только
+/// обычным приёмам героя. Захваты из стат-блоков живут по своим правилам.
+pub(crate) fn replaces_attack(state: &Value, actor: &str, action: &str) -> bool {
+    matches!(action, "grapple" | "shove") && game::uses_2014(state) && game::combat_actor_kind(state, actor) == "player"
+}
+
 /// `hasteActionAllows(actionId)` (23820): что разрешает действие Ускорения.
 pub fn haste_action_allows(action_id: Option<&Value>) -> bool {
     matches!(js::s(action_id).as_str(), "dash" | "disengage" | "hide" | "use-object")
@@ -548,10 +554,24 @@ pub fn assert_turn(command: &Value, state: &Value, context: &Context) -> Step {
                 Some("free") => None,
                 _ => Some("action"),
             };
-            if let Some(resource) = resource.filter(|resource| unavailable(resource)) {
-                return Err(spent(resource));
+            let replacement = replaces_attack(state, &actor_key, &js::s(action_id));
+            if replacement && kind_is("haste") {
+                // Ускорение даёт только удар оружием. Для приёма остаётся
+                // отдельная обычная Атака, если в ней ещё есть удары.
+                if !pending_frames(economy.unwrap_or(&Value::Null)).iter().any(|frame| frame.kind == "normal" && frame.attacks_used < frame.limit) {
+                    return Err(rule("Действие Ускорения нельзя заменить захватом или толчком", "HASTE_ACTION_LIMIT"));
+                }
+                if unavailable("action") {
+                    return Err(action_spent());
+                }
+            } else if let Some(resource) = resource.filter(|resource| unavailable(resource)) {
+                let continuation = replacement && !slowed && current_frame(economy.unwrap_or(&Value::Null))
+                    .is_some_and(|frame| frame.attacks_used > 0 && frame.attacks_used < frame.limit);
+                if !continuation {
+                    return Err(spent(resource));
+                }
             }
-            if resource == Some("action") && kind_is("haste") && !haste_action_allows(action_id) && !pending_normal_action {
+            if !replacement && resource == Some("action") && kind_is("haste") && !haste_action_allows(action_id) && !pending_normal_action {
                 return Err(rule("Ускоренное действие ограничено атакой, рывком, отходом, засадой или предметом", "HASTE_ACTION_LIMIT"));
             }
         }

@@ -18,13 +18,14 @@ pub const BOOK_ID: &str = "field-bestiary";
 pub const STATE_KEY: &str = "field_bestiaries";
 pub const PURCHASE: &str = "FieldBestiaryPurchased";
 pub const NOTE: &str = "FieldBestiaryNoteWritten";
+pub const READ: &str = "FieldBestiaryPageRead";
 const RULE: &str = "skazanie:field-bestiary-v1";
 const PRICE_CP: i64 = 500;
 const WEIGHT: i64 = 1;
 const VERSION: i64 = 1;
 
 pub fn private_event(kind: &str) -> bool {
-    matches!(kind, PURCHASE | NOTE)
+    matches!(kind, PURCHASE | NOTE | READ)
 }
 
 pub fn is_private(event: &Value) -> bool {
@@ -161,10 +162,24 @@ pub fn resolve(state: &Value, command: &Value, authority: &Value) -> Result<Valu
             })), InventoryItemOptions { id_fallback:BOOK_ID, preserve_unknown:true, hydrate_catalog:false });
             PURCHASE
         }
+        Some("read") => {
+            let city = library(state, player).filter(|lib| lib.accessible)
+                .ok_or_else(|| RuleError::new("LIBRARY_OUT_OF_REACH", "Подойдите к хранителю или войдите в читальный зал"))?;
+            let id = command["entryId"].as_str().unwrap_or_default();
+            if !book(state, actor).is_some_and(|b| b["owner"] == authority["owner"]) {
+                return Err(RuleError::new("BOOK_FORBIDDEN", "Для выписки нужен личный полевой бестиарий"));
+            }
+            if !species::LIBRARY.contains(&id) || species::page(state, id).is_none() {
+                return Err(RuleError::new("PAGE_UNAVAILABLE", "Такой статьи в библиотеке нет"));
+            }
+            payload["entry_id"] = json!(id);
+            payload["source"] = json!(city.name);
+            READ
+        }
         Some("note") => {
             let id = command["entryId"].as_str().unwrap_or_default();
             if !can_act(state, player) || !book(state, actor).is_some_and(|b| b["owner"] == authority["owner"] && b["entries"][id].is_object()) {
-                return Err(RuleError::new("BOOK_FORBIDDEN", "Можно писать только о личной встрече в своей книге"));
+                return Err(RuleError::new("BOOK_FORBIDDEN", "Можно писать только на открытой странице своей книги"));
             }
             let note = command["note"].as_str().filter(|s| s.chars().count() <= 240 && !s.chars().any(|c| c.is_control() && c != '\n'))
                 .ok_or_else(|| RuleError::new("INVALID_NOTE", "Заметка должна содержать не более 240 символов"))?;
@@ -192,12 +207,62 @@ pub(crate) fn apply(state: &mut Value, event: &Event) -> Result<(), RuleError> {
         player["inventory"].as_array_mut().ok_or_else(|| RuleError::new("INVENTORY_MISSING", "Нет инвентаря"))?.push(payload["item"].clone());
         player["currency"] = payload["currency_after"].clone();
         state["mechanics"][STATE_KEY][actor] = json!({"version":VERSION,"owner":payload["owner"],"entries":{}});
+    } else if event.event_type == READ {
+        let id = payload["entry_id"].as_str().unwrap_or_default();
+        let source = payload["source"].as_str().unwrap_or_default();
+        if id.is_empty() || source.is_empty() || state["mechanics"][STATE_KEY][actor]["owner"] != payload["owner"] {
+            return Err(RuleError::new("INVALID_BOOK_EVENT", "Ошибка выписки из библиотеки"));
+        }
+        learn(state, actor, id, source);
     } else {
         // Отпечаток определяет редакцию заметки и после отката кампании.
         let id = payload["entry_id"].as_str().unwrap_or_default();
         state["mechanics"][STATE_KEY][actor]["entries"][id]["note_ref"] = payload["request_fingerprint"].clone();
     }
     Ok(())
+}
+
+/// Статья из книги или рассказа не доказывает личную встречу. В старых
+/// записях поля encountered не было, все они уже были личными встречами.
+fn learn(state: &mut Value, actor: &str, slug: &str, source: &str) {
+    let entry = &mut state["mechanics"][STATE_KEY][actor]["entries"][slug];
+    if entry.is_null() {
+        *entry = json!({"encountered":false,"victories":0,"observations":[]});
+    }
+    if entry["sources"].is_null() { entry["sources"] = json!([]); }
+    if let Some(sources) = entry["sources"].as_array_mut() {
+        if !sources.iter().any(|known| known == source) { sources.push(json!(source)); }
+    }
+}
+
+fn research_fact(kind: &str) -> bool {
+    matches!(kind, "DialogueOptionChosen" | "EnemyKnowledgeRevealed")
+}
+
+/// Слова игрока и произвольная речь модели не устанавливают вид существа.
+/// Указатель ссылается только на авторский ответ с явным названием вида.
+fn research(state: &mut Value, event: &Event) {
+    let actor = event.actor_id.as_deref().unwrap_or_default();
+    if !has_book(state, actor) || !hero(state, actor).is_ok_and(|p| can_act(state, p)) { return; }
+    let payload = &event.payload;
+    if event.event_type == "DialogueOptionChosen" {
+        if payload["hero_id"] == actor && payload["dialogue_id"] == "astohan-ares"
+            && payload["npc_id"] == "astohan-ares" && payload["option_id"] == "sargat"
+            && species::page(state, "young-red-dragon").is_some() {
+            learn(state, actor, "young-red-dragon", "Рассказ короля Ареса");
+        }
+        return;
+    }
+    let Some(enemy) = payload["enemy_id"].as_str() else { return };
+    if !game::is_enemy_actor(state, enemy) || concealed(state, enemy) { return; }
+    let Some(slug) = game::find_actor(state, enemy).and_then(|e| species::identify(state, e)) else { return };
+    let (Some(from), Some(to)) = (actor_point(state, actor), actor_point(state, enemy)) else { return };
+    let scene = Scene::new(state);
+    if crate::geometry::footprint::actor_footprint_visible_in(&scene, enemy, Some(to))
+        && crate::tactical_geometry::actor_trajectory_details_in(&scene, actor, enemy, Some(from), Some(to), false)
+            .iter().any(|line| !line.blocked) {
+        learn(state, actor, &slug, "Успешное опознание");
+    }
 }
 
 fn combat_fact(kind: &str) -> bool {
@@ -210,15 +275,17 @@ fn combat_fact(kind: &str) -> bool {
 pub(crate) fn mark_observations(state: &Value, events: &mut [Value]) {
     if !state["mechanics"][STATE_KEY].is_object() { return; }
     for event in events {
-        if event["event_type"].as_str().is_some_and(combat_fact) && event["payload"].is_object() {
+        if event["event_type"].as_str().is_some_and(|kind| combat_fact(kind) || research_fact(kind)) && event["payload"].is_object() {
             event["payload"]["field_observation_version"] = json!(VERSION);
         }
     }
 }
 
 pub(crate) fn observe(state: &mut Value, event: &Event) {
-    if !combat_fact(&event.event_type) || event.payload["field_observation_version"] != VERSION
+    if event.payload["field_observation_version"] != VERSION
         || !matches!(event.visibility, Visibility::Public | Visibility::Party) { return; }
+    if research_fact(&event.event_type) { return research(state, event); }
+    if !combat_fact(&event.event_type) { return; }
     let started = event.event_type == "CombatStarted";
     if !started && !game::combat_active(state) { return; }
     let Some(books) = state["mechanics"][STATE_KEY].as_object() else { return };
@@ -266,6 +333,7 @@ pub(crate) fn observe(state: &mut Value, event: &Event) {
         for actor in witnesses {
             let entry = &mut state["mechanics"][STATE_KEY][actor]["entries"][&slug];
             if entry.is_null() { *entry = json!({"victories":0,"observations":[]}); }
+            if entry["encountered"] == false { entry["encountered"] = json!(true); }
             if victory { entry["victories"] = json!(js::safe_int(entry.get("victories"), 0).saturating_add(1)); }
             let fact = if actor == source { personal } else { observed };
             if let (Some(text), Some(facts)) = (fact, entry["observations"].as_array_mut()) {
@@ -282,12 +350,13 @@ pub fn view(state: &Value, actor: &str, owner: &str, notes: &[Value]) -> Result<
     let mine = book(state, actor).filter(|b| b["owner"] == owner);
     let city = library(state, player);
     let reading = city.as_ref().is_some_and(|lib| lib.accessible);
+    let city_name = city.as_ref().filter(|lib| lib.accessible && writable(state).is_ok()).map(|lib| lib.name);
     let library = city.map(|lib| {
         let available = offer(state, player, &lib);
         let hint = if mine.is_some() && reading { "Можно сверить записи с книгами библиотеки".to_string() }
             else if let Err(error) = &available { error.message.clone() }
             else { format!("{} выдаёт полевой бестиарий за пять золотых монет.", lib.contact) };
-        json!({"name":lib.name, "accessible":lib.accessible, "canBuy":available.is_ok(), "priceCp":PRICE_CP, "hint":hint})
+        json!({"name":lib.name, "accessible":lib.accessible, "canBuy":available.is_ok(), "priceCp":PRICE_CP, "contact":lib.contact, "hint":hint})
     });
     let mut ids = Vec::new();
     if reading { ids.extend_from_slice(species::LIBRARY); }
@@ -304,7 +373,12 @@ pub fn view(state: &Value, actor: &str, owner: &str, notes: &[Value]) -> Result<
             e["event_type"] == NOTE && e["actor_id"] == actor && e["payload"]["owner"] == owner
             && e["payload"]["entry_id"] == id && e["payload"]["request_fingerprint"] == reference
         )).and_then(|e| e["payload"]["note"].as_str()).unwrap_or_default();
-        let mut entry = json!({"id":id, "name":name, "habits":habits, "encountered":record.is_some(),
+        let sources = record.and_then(|r| r["sources"].as_array()).map(Vec::as_slice).unwrap_or_default();
+        let can_read = mine.is_some() && species::LIBRARY.contains(&id)
+            && city_name.is_some_and(|name| !sources.iter().any(|source| source == name));
+        let mut entry = json!({"id":id, "name":name, "habits":habits,
+            "encountered":record.is_some_and(|r| r["encountered"] != false),
+            "sources": sources, "canRead": can_read,
             "victories":record.and_then(|r| r["victories"].as_u64()).unwrap_or_default(),
             "observations":record.and_then(|r| r["observations"].as_array()).map(Vec::as_slice).unwrap_or_default(), "note":note});
         if let Some(image) = image { entry["image"] = json!(image); }

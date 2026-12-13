@@ -49,6 +49,45 @@
 .board3d-quality, .board3d-roof-mode, .board3d-backdrop { min-height: 32px; max-width: 130px; padding: 4px 7px; border: 1px solid #675940; border-radius: 3px; background: #242119; color: #e7dcc8; font: inherit; font-size: 12px; }
 .board3d-fps { position: absolute; z-index: 10; top: 64px; right: 16px; padding: 4px 7px; border: 1px solid #675940; border-radius: 3px; background: #242119; color: #eadcc1; font-size: 12px; font-variant-numeric: tabular-nums; pointer-events: none; }
 .board3d-view { position: relative; font: 14px/1.35 var(--f-ui); }
+.board3d-prop-pin, .board3d[data-highlight] .board3d-door-pin {
+  border: 1px solid #977b4c;
+  border-radius: 4px;
+  padding: 4px 7px;
+  color: #ffe2a4;
+  background: #19150ef5;
+  box-shadow: 0 2px 6px #0008;
+  font: 500 12px/1.3 var(--f-ui);
+  white-space: nowrap;
+}
+.board3d-prop-pin {
+  position: absolute;
+  transform: translate(-50%, calc(-100% + var(--nameplate-shift, 0px)));
+  max-width: 158px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+.board3d[data-highlight] .board3d-prop-pin {
+  pointer-events: auto;
+  cursor: pointer;
+}
+.board3d-prop-pin[data-passage] { color: #ccedc7; border-color: #8db680; }
+.board3d-prop-pin:is(.is-hovered, :hover, :focus-visible) { background: #47321c; border-color: #f9d895; }
+.board3d-door-pin { display: none; }
+.board3d[data-highlight] .board3d-door-pin {
+  display: block;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, calc(-50% + var(--nameplate-shift, 0px)));
+}
+.board3d[data-highlight] .board3d-cell .neutral-nameplate {
+  border: 1px solid #baa778 !important;
+  opacity: 1 !important;
+  visibility: inherit !important;
+  background: #19150ef5 !important;
+  pointer-events: auto;
+}
 .board3d-walk-hint {
   position: absolute;
   z-index: 9;
@@ -188,8 +227,16 @@
   overscroll-behavior: contain;
 }
 .board3d-cell .neutral-token-menu > * { flex-shrink: 0; }
-.board3d:has(.neutral-token-menu) { isolation: auto; }
-.board3d-labels:has(.neutral-token-menu) { z-index: 33; }
+.board3d:has(.neutral-token-menu, .scene-object-menu) { isolation: auto; }
+.board3d-labels:has(.neutral-token-menu, .scene-object-menu) { z-index: 33; }
+.board3d .board3d-hotspot:has(.scene-object-menu) { inset: 0; }
+.board3d .board3d-hotspot .scene-object-menu {
+  transform: translate(-50%, -50%);
+  max-width: calc(100cqw - 16px);
+  max-height: min(360px, calc(100cqh - 24px));
+  overscroll-behavior: contain;
+}
+.board3d .scene-object-menu > header small { color: #c3b39f; }
 .board3d-hotspot { position: absolute; inset: 15%; pointer-events: none; }
 .board3d-hotspot :is(button, [role="button"]) { pointer-events: auto; }
 /* В 3D подписи клеток стоят над проекцией центра клетки. Для двери слой
@@ -268,7 +315,7 @@
 .board3d .move-preview-label { position: absolute; z-index: 4; transform: translate(0, -50%); }
 .board3d .move-preview-label.flip { transform: translate(-100%, -50%); }
 .board3d .move-risk-mark { position: absolute; z-index: 4; transform: translate(-50%, -50%); }
-.board3d .combat-lab-piece { border: 0; background: none; box-shadow: none; position: absolute; width: 100%; height: 100%; pointer-events: none; }
+.board3d .combat-lab-board-cell .combat-lab-piece { border: 0; background: none; box-shadow: none; outline: none; position: absolute; width: 100%; height: 100%; pointer-events: none; }
 .board3d .combat-lab-piece > img { display: none; }
 .board3d .combat-lab-piece > b { position: absolute; left: 50%; top: 70%; color: #f7e5bf; font-size: 11px; text-shadow: 0 1px 2px #000; }
 .board3d .combat-lab-piece-health { top: -80%; }
@@ -305,7 +352,14 @@
 
 /* Сообщение об автоснижении качества 3D: рядом с меню качества, не перекрывает доску. */
 .board3d-quality-note {
-  max-width: 22rem;
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  width: min(22rem, 55cqw);
+  background: #19150ef5;
+  padding: 5px 8px;
+  border-radius: 3px;
+  pointer-events: none;
   font-size: .78rem;
   line-height: 1.3;
   color: var(--muted, #b9ab92);

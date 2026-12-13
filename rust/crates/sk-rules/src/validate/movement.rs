@@ -33,6 +33,15 @@ pub fn check_move_actor(v: &mut Validation<'_>) -> Step {
     if !actor.is_some_and(sk_core::game::is_living_actor) {
         return Err(rule("Побеждённый участник не может двигаться", "ACTOR_DEFEATED"));
     }
+    if let Some(walk) = command.get("walk") {
+        if sk_core::game::combat_active(v.state) || js::is_true(command.get("reaction_movement")) {
+            return Err(rule("В бою передвигайтесь по клеткам", "WALK_EXPLORATION_ONLY"));
+        }
+        let hero = crate::core::player_actor(v.state, command.get("actor_id"));
+        if hero.is_none() || sk_geometry::actor_footprint::footprint_size_for(hero) != 1 || !crate::geometry::walk::valid_request(walk) {
+            return Err(rule("Нужен маршрут героя вне боя", "INVALID_WALK"));
+        }
+    }
     let mode = command.get("movement_mode");
     let jump_mode = matches!(mode.and_then(Value::as_str), Some("long_jump" | "swing"));
     if js::present(mode) && !jump_mode {

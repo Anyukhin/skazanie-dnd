@@ -1,0 +1,29 @@
+.voice-settings {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+  padding: 14px 0 18px;
+  border-bottom: 1px solid var(--rt-line-soft, var(--line));
+  color: var(--text2);
+}
+.voice-settings p, .voice-settings small { margin: 0; color: var(--muted); font: inherit; line-height: 1.4 }
+.voice-settings small { font-size: var(--fs-sm) }
+.voice-settings .voice-choice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+}
+.voice-settings label { display: grid; min-width: 0; gap: 6px; font: 600 var(--fs-md) var(--f-serif) }
+.voice-settings select, .voice-settings input {
+  width: 100%; min-width: 0; height: 38px; padding: 0 10px;
+  background: var(--well); color: var(--text);
+  border: 1px solid var(--line); border-radius: 5px;
+  font: var(--fs-md) var(--f-serif); text-overflow: ellipsis;
+}
+.voice-settings button { min-height: 38px }
+.voice-settings :focus-visible { outline: 2px solid var(--acc); outline-offset: 2px }
+@media (max-width: 490px) {
+  .voice-settings .voice-choice { grid-template-columns: minmax(0, 1fr) }
+  .voice-settings button { justify-self: end }
+}

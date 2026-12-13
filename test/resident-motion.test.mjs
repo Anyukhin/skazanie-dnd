@@ -4,8 +4,8 @@ import test from 'node:test'
 import { Group } from 'three'
 import { compileClientModules } from './kit/client-ts.mjs'
 
-const { modules: [models, motion, residents, lines] } = await compileClientModules([
-  'src/actor-models.ts', 'src/resident-motion.ts', 'src/board3d-residents.ts', 'src/resident-lines.ts',
+const { modules: [models, motion, residents, lines, performance] } = await compileClientModules([
+  'src/actor-models.ts', 'src/resident-motion.ts', 'src/board3d-residents.ts', 'src/resident-lines.ts', 'src/astohan-performance.ts',
 ], { args: ['--resolveJsonModule', '--noUncheckedSideEffectImports', 'false'] })
 const manifest = JSON.parse(readFileSync(new URL('../public/assets/models/manifest.json', import.meta.url), 'utf8'))
 const actor = { id: 'opaque', label: 'Фема', archetype: 'кухарка постоялого двора', kind: 'neutral',
@@ -185,4 +185,49 @@ test('запас строк на подходе, одна партия на та
   await tick(60_000)
   assert.equal(scene.take('n4'), undefined)
   assert.equal(requests.length, 5)
+})
+
+test('при дворе различаются жесты и реквизит, мимика Ареса не меняет облик после аудиенции', async t => {
+  const image = globalThis.createImageBitmap, self = globalThis.self
+  globalThis.self = globalThis
+  globalThis.createImageBitmap = async () => ({ width: 4, height: 4, close() {} })
+  t.after(() => {
+    if (image === undefined) delete globalThis.createImageBitmap
+    else globalThis.createImageBitmap = image
+    if (self === undefined) delete globalThis.self
+    else globalThis.self = self
+  })
+  for (const [id, label, y, kind] of [
+    ['ares', 'Король Арес', 5, 'study'], ['mira', 'Мира Венн', 8, 'study'],
+    ['ivara', 'Маршал Ивара Тейн', 9, 'watch'], ['oren', 'Орен Фаль', 10, 'study'],
+  ]) {
+    const npc = { ...actor, id: 'astohan-' + id, label, x: 13, y, archetype: label, activity: { kind } }
+    const model = await models.createActorModel(npc, { manifest, fetcher: async url =>
+      new Response(readFileSync(new URL('../public' + url, import.meta.url))) })
+    t.after(() => model.dispose())
+    assert.equal(model.source, 'glb')
+    const root = new Group()
+    root.position.set(13.5, 0, y + .5)
+    root.add(model)
+    if (id === 'ares') {
+      const speak = performance.kingSpeech(model)
+      const meshes = ['Head_Face', 'Hair_Beard'].map(name => model.getObjectByName(name).geometry.attributes.position)
+      const positions = () => meshes.map(p => Array.from({ length: p.count }, (_, i) => p.getY(i)))
+      const rest = positions()
+      speak(11 / 24)
+      positions().forEach((p, i) => assert.ok(p.some((y, j) => rest[i][j] - y > .01)))
+      speak(-1)
+      assert.deepEqual(positions(), rest)
+    }
+    const motionClip = motion.createResidentMotion(model, npc, 0, id === 'oren' ? undefined : id)
+    assert.equal(Boolean(model.getObjectByName('resident-tool-study')), id === 'oren' || id === 'mira')
+    const hand = model.getObjectByName('hand_l')
+    motionClip.frame(0, .1)
+    const start = hand.quaternion.clone()
+    for (let i = 1; i < 80; i++) motionClip.frame(i / 20, .05)
+    assert.ok(hand.quaternion.angleTo(start) > .005, id)
+    assert.deepEqual(root.position.toArray(), [13.5, 0, y + .5])
+    motionClip.release()
+    assert.equal(model.getObjectByName('resident-tool-study'), undefined)
+  }
 })

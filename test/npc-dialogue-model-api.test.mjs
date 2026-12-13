@@ -22,7 +22,7 @@ test('живая речь NPC использует модель кампании
   const calls = []
   const provider = await startFakeProvider(t, ({ path, body }) => {
     if (path !== '/chat/completions') return null
-    if (!body.messages?.[0]?.content?.includes('PROMPT_ID: npc_controller/social-v10')) return chatCompletion({ ok: true })
+    if (!body.messages?.[0]?.content?.includes('PROMPT_ID: npc_controller/social-v11')) return chatCompletion({ ok: true })
     const data = body.messages[1].content.split('<<<UNTRUSTED_DATA:npc_social_brief>>>')[1].split('<<<END_UNTRUSTED_DATA:npc_social_brief>>>')[0]
     const brief = JSON.parse(data)
     calls.push({ model: body.model, brief })
@@ -69,7 +69,7 @@ test('живая речь NPC использует модель кампании
   assert.equal(first.narration, FIRST)
   const readTrace = async () => JSON.parse(await readFile(join(server.storageDir, 'turn-traces', CODE, first.turn_id + '.json'), 'utf8'))
   const trace = await readTrace()
-  assert.equal(trace.narration_result.prompt_version, 'npc_controller/social-v10')
+  assert.equal(trace.narration_result.prompt_version, 'npc_controller/social-v11')
   assert.equal(trace.prompt_versions.narrator, trace.narration_result.prompt_version)
   assert.equal(conversation(first).reply_source, 'model')
   assert.ok(!first.mechanics.some(event => /Promise|Relationship|Treaty/u.test(event.event_type)))

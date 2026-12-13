@@ -94,3 +94,19 @@ test('рельеф строится для открытых мест тольк�
   assert.ok(markup().includes(worldMap.backgroundImage))
   assert.doesNotMatch(markup(), /<canvas /u)
 })
+
+test('подписи плана города обходят точки, соседние названия и края карты при увеличении', async () => {
+  const { labelOffset } = await import(pathToFileURL(join(buildDir, 'map-labels.mjs')).href)
+  for (const zoom of [.6, 1, 1.8]) {
+    const rect = (x, y, w, h) => ({ left: x * zoom, top: y * zoom, right: (x + w) * zoom, bottom: (y + h) * zoom })
+    const bounds = rect(0, 0, 600, 400)
+    const marker = rect(290, 190, 20, 20)
+    const place = labelOffset(rect(255, 215, 90, 14), bounds, [marker], false)
+    const district = labelOffset(rect(210, 192, 180, 20), bounds, [marker, place.rect], true)
+    assert.ok(district.rect.bottom < marker.top)
+    assert.ok(district.rect.bottom < place.rect.top)
+    const edge = labelOffset(rect(565, 60, 70, 18), bounds, [marker], false)
+    assert.ok(edge.rect.right < bounds.right)
+    assert.equal(labelOffset(rect(110, 150, 100, 18), bounds, [bounds], false), null)
+  }
+})

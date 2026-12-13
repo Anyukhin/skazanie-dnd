@@ -481,6 +481,59 @@ pub fn assert_player_combat_actor_permission<'s>(caller: &Caller<'_>, state: &'s
     combat_actor.ok_or_else(|| policy_error("Боевой актёр не найден в кампании", "ACTOR_FORBIDDEN"))
 }
 
+/// Взаимодействие доступно только с показанным игроку объектом.
+/// Проверка идёт после очистки команды, с тем же исключением для уже
+/// принятого ключа, что и у явных целей боевых команд.
+pub fn player_target_error(state: &Value, command: &Value) -> Option<Failure> {
+    use sk_rules::tactical_geometry::{actor_footprint_cells_at, assert_clear_trajectory_in, sight_edge_blocked, Scene};
+
+    if command["command_type"] != "OperateSceneObject" {
+        return private_enemy_target_error(state, command);
+    }
+    let public = sk_projection::viewer_projection::public_tactical_map_for(state["scene"].get("map")).ok().flatten();
+    let target = public.as_ref().and_then(|map| list(map.get("props")).iter().find(|prop| prop["id"] == command["prop_id"]));
+    let Some(prop) = target else {
+        return Some(policy_error("Такого объекта нет на карте", "SCENE_OBJECT_NOT_FOUND"));
+    };
+    if !matches!(command["intent"].as_str(), Some("topple" | "ignite")) {
+        return None;
+    }
+    if prop["interactive"] != true || !list(prop["interaction"].get("verbs")).contains(&command["intent"]) {
+        return Some(policy_error("Для этого объекта такое действие недоступно", "SCENE_OBJECT_INTENT_NOT_ALLOWED"));
+    }
+    let scene = Scene::new(state);
+    let origins = actor_footprint_cells_at(state, &js::s(command.get("actor_id")), None);
+    let within_reach = |item: &Value| {
+        let footprint = list(item.get("footprint"));
+        let cells = if footprint.is_empty() { std::slice::from_ref(item) } else { footprint };
+        cells.iter().any(|cell| {
+            let (Some(x), Some(y)) = (cell["x"].as_f64(), cell["y"].as_f64()) else { return false };
+            let to = sk_geometry::Point::new(x.floor(), y.floor());
+            origins.iter().any(|from| {
+                (from.x - to.x).abs().max((from.y - to.y).abs()) <= 1.0
+                    && assert_clear_trajectory_in(&scene, *from, to).is_ok()
+                    && !sight_edge_blocked(scene.map(), to, *from)
+            })
+        })
+    };
+    if !within_reach(prop) {
+        return Some(policy_error("До объекта нужно дотянуться: встаньте вплотную", "SCENE_OBJECT_OUT_OF_REACH"));
+    }
+    if command["intent"] == "ignite" {
+        use sk_combat_content::scene_hazards::{fire_source_near, scene_hazard_tags_for};
+        let actor = sk_core::game::find_actor(state, &js::s(command.get("actor_id")));
+        let flame = list(public.as_ref()?.get("props")).iter().any(|item| {
+            scene_hazard_tags_for(item.get("assetId")).fire_source
+                && !matches!(item["state"].as_str(), Some("broken" | "burned" | "toppled"))
+                && within_reach(item)
+        });
+        if !flame && fire_source_near(None, None, actor).is_none() {
+            return Some(policy_error("Нечем поджечь: рядом нет открытого огня и нет подходящего предмета", "SCENE_OBJECT_NO_FIRE_SOURCE"));
+        }
+    }
+    None
+}
+
 /// Проверяем только явные цели уже очищенной команды игрока. Цели
 /// площадного действия по-прежнему выбирают правила.
 pub fn private_enemy_target_error(state: &Value, command: &Value) -> Option<Failure> {
@@ -563,7 +616,15 @@ pub fn sanitize_player_combat_command(caller: &Caller<'_>, state: &Value, input:
             put(&mut command, "reaction_id", sliced(get(source, "reaction_id"), 80));
             put(&mut command, "mode", sliced(get(source, "mode"), 16));
         }
-        "MoveActor" => put(&mut command, "to", raw_point(get(source, "to"))),
+        "MoveActor" => {
+            put(&mut command, "to", raw_point(get(source, "to")));
+            if let Some(walk) = input.get("walk") {
+                if !sk_rules::geometry::walk::valid_request(walk) {
+                    return Err(policy_error("Нужны координаты маршрута", "INVALID_WALK"));
+                }
+                put(&mut command, "walk", walk.clone());
+            }
+        }
         "MakeAttack" => {
             let target = js::s(nn(get(source, "target_id"), get(source, "targetId")));
             // `candidate?.id != null && String(candidate.id) === target`: ни
@@ -595,7 +656,7 @@ pub fn sanitize_player_combat_command(caller: &Caller<'_>, state: &Value, input:
         "OperateSceneObject" => {
             let intent = s_or(get(source, "intent"), "inspect");
             put(&mut command, "prop_id", sliced(nn(get(source, "prop_id"), get(source, "propId")), 120));
-            put(&mut command, "intent", if ["inspect", "open", "lockpick", "take", "use", "pray"].contains(&intent.as_str()) { intent } else { "inspect".into() });
+            put(&mut command, "intent", if ["inspect", "open", "lockpick", "take", "use", "topple", "ignite", "pray"].contains(&intent.as_str()) { intent } else { "inspect".into() });
             put(&mut command, "approach", "hand");
         }
         "UseLevelTransition" => put(&mut command, "prop_id", sliced(nn(get(source, "prop_id"), get(source, "propId")), 120)),

@@ -140,20 +140,32 @@
     grid-template-rows: repeat(var(--hud-rows, 3), var(--hud-cell));
     grid-auto-columns: minmax(var(--hud-cell), 1fr);
     gap: 4px;
-    flex: var(--section-cols, 1) 1 0;
-    min-width: calc(var(--section-cols, 1) * (var(--hud-cell) + 4px) - 4px);
+    flex: 0 0 var(--section-width);
+    min-width: 0;
   }
-  /* Самая многочисленная секция — только иконки, лишнее уходит в прокрутку. */
-  .game-area .turn-rail .hotbar-section.compact {
-    flex: 0 1 auto;
-    grid-auto-columns: var(--hud-cell);
-    min-width: calc(var(--hud-cell) * 2 + 4px);
-    overflow-x: auto;
-    overflow-y: hidden;
-    scrollbar-width: thin;
+  .game-area .turn-rail .hotbar-section-divider {
+    position: relative; flex: none; align-self: stretch; width: 22px;
+    touch-action: none; cursor: col-resize; user-select: none;
   }
-  .game-area .turn-rail .hotbar-section-divider { flex: none; align-self: stretch; width: 2px; margin: 0 10px; border-radius: 1px; background: color-mix(in srgb, var(--enemy) 70%, transparent); }
-
+  .game-area .turn-rail .hotbar-section-divider::before {
+    content: ''; position: absolute; inset: 0 10px;
+    background: color-mix(in srgb, var(--hp) 72%, #250402);
+  }
+  .game-area .turn-rail .own-action-divider { cursor: default; pointer-events: none; }
+  .game-area .turn-rail .hotbar-section-divider[role="separator"]::after {
+    content: ''; position: absolute; top: 50%; left: 7px;
+    width: 6px; height: 6px; transform: translateY(-50%) rotate(45deg);
+    background: var(--hp); border: 1px solid var(--hud-line);
+  }
+  .game-area .turn-rail .hotbar-section-divider:is(:hover, :focus-visible, :active)::before { background: var(--acc2); }
+  .game-area .turn-rail .hotbar-section-divider:focus-visible { outline: 1px solid var(--acc2); outline-offset: -2px; }
+  .game-area .turn-rail .hotbar-section.combat { position: relative; }
+  .game-area .turn-rail .hotbar-section.combat::before {
+    content: 'Только в бою'; position: absolute; z-index: 6; left: -11px; top: 50%;
+    transform: translate(-50%, -50%) rotate(-90deg); padding: 1px 4px;
+    background: var(--well); border: 1px solid var(--hud-line-dim); pointer-events: none;
+    color: var(--text2); white-space: nowrap; font: 600 12px var(--f-ui);
+  }
   .game-area .turn-rail .hotbar-section .action-tile {
     width: auto; height: var(--hud-cell);
     display: flex; align-items: center; gap: 6px;
@@ -871,9 +883,15 @@
      (круг действия, треугольник бонуса, круг реакции), круги ячеек — рамками. */
   .game-area .turn-rail > .hud-tray { gap: 12px; padding: 4px 14px; border-color: var(--hud-line); border-radius: 0; background: var(--hud-box); }
   .game-area .hud-tray .hero-cluster-pips { gap: 8px; }
-  .game-area .hud-tray .hero-pip { position: relative; width: 28px; height: 28px; justify-content: center; padding: 0; border: 0; border-radius: 50%; }
-  .game-area .hud-tray .hero-pip > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .game-area .hud-tray .hero-pip .hero-pip-shape { width: 18px; height: 18px; }
+  .game-area .hud-tray .hero-pip { position: relative; width: auto; height: 28px; justify-content: center; padding: 0 4px; border: 0; border-radius: 2px; color: var(--text); }
+  .game-area .hud-tray .hero-pip > b { display: inline; font-variant-numeric: tabular-nums; }
+  .game-area .hud-tray .hero-pip.spent { opacity: 1; color: var(--text2); }
+  .game-area .hud-tray .hero-pip .hero-pip-shape { width: 12px; height: 12px; }
+  .game-area .turn-rail > .hud-tray { flex-wrap: wrap; justify-content: center; gap: 5px 12px; }
+  .game-area .hud-tray .hero-cluster-pips { flex-wrap: wrap; max-width: 100%; justify-content: center; align-items: center; gap: 4px; }
+  .game-area .hud-tray .hud-attacks { flex: none; padding-inline: 5px; font: 600 var(--fs-xs) var(--f-ui); color: var(--text2); }
+  .game-area .hud-tray .hud-attacks.continuation { color: var(--acc2); border-bottom: 1px solid; }
+  .game-area .hud-tray .hero-pip:focus-visible { outline: 2px solid var(--acc2); }
   .game-area .hud-tray .hero-pip.action .hero-pip-shape { clip-path: none; border-radius: 50%; background: #3fb866; box-shadow: 0 0 0 1.5px #f0d08a; }
   .game-area .hud-tray .hero-pip.bonus_action .hero-pip-shape { background: #f09a2a; filter: drop-shadow(0 0 1px #f0d08a); }
   .game-area .hud-tray .hero-pip.reaction .hero-pip-shape { clip-path: none; border-radius: 50%; background: #8f84b8; box-shadow: 0 0 0 1.5px #a89c80; }
@@ -894,15 +912,15 @@
     background: var(--well);
     box-shadow: inset 0 0 0 3px var(--well), inset 0 0 0 4px var(--hud-line-dim);
   }
-  .game-area .turn-rail .hotbar-section-divider { width: 2px; margin: 0 10px; border-radius: 0; background: color-mix(in srgb, var(--hp) 72%, #250402); }
-  .game-area .turn-rail .hotbar-section.compact { flex: none; width: calc(var(--section-cols, 1) * (var(--hud-cell) + 4px) - 4px); min-width: 0; overflow: hidden; }
+  .game-area .turn-rail .hotbar-actions { overflow-x: auto; scrollbar-width: thin; }
+  .game-area .turn-rail .hotbar-actions[hidden] { display: none; }
   .game-area .turn-rail .hotbar-pager { flex: none; width: 22px; margin-left: 4px; display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 2px; }
   .game-area .turn-rail .hotbar-pager > button { flex: 1 1 0; width: 22px; max-height: 44px; min-height: 18px; padding: 0; border: 1px solid var(--hud-line); border-radius: 0; background: var(--hud-btn); color: var(--acc2); font-size: 11px; cursor: pointer; }
   .game-area .turn-rail .hotbar-pager > button:disabled { border-color: var(--hud-line-dim); color: var(--hud-line); cursor: default; }
   .game-area .turn-rail .hotbar-pager > span { color: var(--text2); font: 700 13px/1.1 var(--f-display); text-align: center; }
   .game-area .turn-rail .hotbar-section .action-tile { border-color: var(--hud-line); border-radius: 0; background: color-mix(in srgb, var(--well) 70%, #000); }
   .game-area .turn-rail .hotbar-section .action-tile:hover:not(:disabled) { border-color: var(--acc2); }
-  .game-area .turn-rail .hotbar-section .action-tile.selected { border-color: var(--acc2); box-shadow: 0 0 0 2px var(--well), 0 0 0 3px var(--acc2); }
+  .game-area .turn-rail .hotbar-section .action-tile.selected { border-color: var(--acc2); outline: 2px solid var(--acc2); outline-offset: -3px; background: var(--hud-btn-on); }
   .game-area .turn-rail .hotbar-section .action-tile.spellbook-tile { background: var(--hud-btn-on); }
   /* Подписанная плитка (от 110 px): счётчик и метка концентрации — на иконке,
      как в макете, а не поверх подписи. */
@@ -1275,3 +1293,38 @@
 .game-area .turn-rail > .hud-tray .hero-resource.class-pool em { font-size: var(--fs-xxs); }
 .game-area .turn-rail > .hud-tray .hero-resource.class-pool.long-label em { min-width: 9ch; overflow: hidden; text-overflow: ellipsis; }
 .game-area .turn-rail > .hud-tray .hero-resource.class-pool > i, .game-area .turn-rail > .hud-tray .hero-resource.class-pool > b { flex: none; }
+/* Выбор цели и итог спасбросков остаются у панели при свёрнутой хронике. */
+.game-area .turn-rail .hud-choice {
+  display: flex; align-items: center; gap: 12px; min-width: 0;
+  padding: 8px 12px; color: var(--text); background: var(--rail-bg);
+  border: 1px solid var(--hud-line, var(--line2)); font: 500 var(--fs-sm) var(--f-ui);
+  box-shadow: 0 4px 12px #0006;
+}
+.hud-choice strong, .hud-choice span { display: block; }
+.hud-choice strong { color: var(--acc2); font: 700 var(--fs-md) var(--f-display); }
+.hud-choice .hud-choice-targets { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; max-height: 84px; overflow-y: auto; }
+.hud-choice button {
+  min-height: 36px; border: 1px solid var(--line2); background: var(--well);
+  padding: 5px 10px; color: var(--text); font: inherit; cursor: pointer;
+}
+.hud-choice button:disabled { color: var(--text2); cursor: default; }
+.hud-choice button:is(:hover:not(:disabled), :focus-visible, [aria-pressed="true"]) { border-color: var(--acc2); color: var(--acc2); background: var(--hud-btn-on); }
+.hud-choice .hud-choice-cancel { margin-left: auto; }
+@media (min-width: 761px) {
+  .game-area .turn-rail .hud-choice {
+    position: absolute; z-index: 8; bottom: calc(100% + 9px);
+    left: 50%; transform: translateX(-50%); width: max-content;
+    max-width: min(840px, 85%); max-height: 24vh; overflow-y: auto;
+  }
+}
+@media (max-width: 760px) {
+  .game-area .turn-rail .hud-choice { flex-wrap: wrap; }
+  .game-area .turn-rail .hotbar-actions[hidden] { display: none; }
+}
+.hud-death-saves { justify-content: center; align-items: center; min-height: calc(2 * var(--hud-cell, 48px)); text-align: center; }
+.hud-ds-score { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 24px; }
+.hud-death-saves .hud-ds-note { color: var(--text2); max-width: 64ch; }
+.hud-death-saves .hud-ds-title { color: var(--acc2); font-size: var(--fs-md); }
+.game-area .turn-rail-side .hud-turn-clock > small { color: var(--text2); font: 600 var(--fs-xxs) var(--f-ui); display: block; text-align: center; }
+.game-area .turn-rail-side .hud-turn-clock .combat-turn-clock.compact b { text-align: center; }
+.game-area .turn-rail-side .end-turn-tag { white-space: normal; text-align: center; }

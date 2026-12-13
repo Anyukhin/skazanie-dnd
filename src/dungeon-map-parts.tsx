@@ -6,7 +6,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
-import { ChevronDown, Crown, ScrollText, Swords, X, Bot, PawPrint, Skull, WandSparkles } from 'lucide-react'
+import { Crown, Swords, X, Bot, PawPrint, Skull, WandSparkles } from 'lucide-react'
 import type {
   ActorFootprint,
   BattleEvent,
@@ -37,7 +37,6 @@ import { featureResourceName } from './combat-actions'
 import { spellNameById } from './combat-spells'
 export { heroResourcesFor } from './hero-combat-catalog'
 import { spellIdFromEffect } from './spell-effects'
-import { localizedQuestClockLabel } from './desktop-ui.mjs'
 import type { SceneVisualTheme } from './scene-art'
 import { factionDisplayName, reputationImpactForTier } from './player-experience'
 import { HIDDEN_LINE_OF_FIRE_REASON, revealedLineOfFireCells } from './line-of-fire.mjs'
@@ -802,70 +801,18 @@ export function BattleRollTokenCallout({ event, context }: { event: BattleEvent;
 }
 
 /**
- * Задачи, обещания и нити отряда. `onResolvePromise` передаётся только
+ * Погода, обещания и репутация на странице задач. `onResolvePromise` передаётся только
  * ведущему: он отмечает обещание исполненным или нарушенным, отношение NPC
  * сдвигает сервер (игроку та же команда — отказ).
  */
 export function PartyQuestHud({ state, weather, onResolvePromise }: { state: GameState; weather?: GameState['weather']; onResolvePromise?: (heroId: string, promiseId: string, status: 'fulfilled' | 'broken') => void }) {
-  const [expanded, setExpanded] = useState(false)
-  const menu = useRef<HTMLElement>(null)
-  const toggle = useRef<HTMLButtonElement>(null)
-  useEffect(() => {
-    if (!expanded) return
-    const closeOutside = (event: Event) => {
-      if (event.target instanceof Node && !menu.current?.contains(event.target)) setExpanded(false)
-    }
-    document.addEventListener('pointerdown', closeOutside)
-    document.addEventListener('focusin', closeOutside)
-    return () => {
-      document.removeEventListener('pointerdown', closeOutside)
-      document.removeEventListener('focusin', closeOutside)
-    }
-  }, [expanded])
-  const quests = (state.worldMemory?.quests ?? []).filter((quest) => quest.status === 'active')
-  const threads = (state.worldMemory?.threads ?? []).filter((thread) => (
-    !['closed', 'completed', 'resolved'].includes(thread.status ?? 'active')
-  ))
   // Это уже `npcSocialForViewer`: specific-player и скрытые обещания сервер
   // отрезал до HTTP/SSE. На клиенте нет второго visibility-фильтра и нет
   // чтения persistence-состояния.
   const promises = (state.social?.promises ?? []).filter((promise) => promise.status === 'open')
   const npcNames = new Map((state.social?.npcs ?? []).map((npc) => [npc.id, npc.name]))
   const reputation = state.autonomy?.reputation_standing ?? []
-  const signalCount = quests.length + threads.length + promises.length
-  // В авторской сцене у цели и сюжетной задачи бывают одна сводка, но
-  // разные счётчики. Оставляем оба счётчика, сводку читаем только один раз.
-  const sceneQuest = quests.find(quest => quest.title === state.scene.objective)
-  const otherQuests = quests.filter(quest => quest !== sceneQuest)
-  const questCard = (quest: typeof quests[number]) => {
-    const shared = quest === sceneQuest && otherQuests.some(other => other.summary === quest.summary)
-    const summary = shared ? '' : quest.summary?.trim()
-    const includesTitle = summary?.startsWith(quest.title)
-    const objectives = quest.objectives?.filter(text => text !== quest.title && text !== state.scene.objective && text !== summary)
-    return <article key={quest.id}>
-      <p><b>{quest.title}</b>{includesTitle && summary?.slice(quest.title.length)}</p>
-      {summary && !includesTitle && <p>{summary}</p>}
-      {objectives?.length ? <ul>{objectives.slice(0, 4).map((objective) => <li key={objective}>{objective}</li>)}</ul> : null}
-      {quest.clock && quest.clock.max > 0 && <small>{localizedQuestClockLabel(quest.clock.label)} · {quest.clock.current}/{quest.clock.max}</small>}
-    </article>
-  }
-  return <section ref={menu} className={`party-quest-hud ${expanded ? 'expanded' : ''}`} aria-label="Задачи отряда"
-    onKeyDown={(event) => {
-      if (event.key !== 'Escape' || !expanded) return
-      event.stopPropagation()
-      setExpanded(false)
-      toggle.current?.focus()
-    }}>
-    <button ref={toggle} type="button" className={`rail-item ${expanded ? 'open' : ''}`} aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>
-      <ScrollText size={20} strokeWidth={1.6} />
-      <span>Задачи</span>
-      <ChevronDown size={15} />
-    </button>
-    {expanded && <div>
-      {state.scene.objective && <section className="party-signal-group quest-objective">
-        <h3>Цель сцены</h3>
-        {sceneQuest ? questCard(sceneQuest) : <p>{state.scene.objective}</p>}
-      </section>}
+  return <aside className="journal-context" aria-label="Обстановка и обещания">
       {weather?.indicator && <details className="quest-weather">
         <summary>День {weather.day}, {weather.clock} · {weather.indicator}</summary>
         <p>{weather.weather_summary}</p>
@@ -888,17 +835,6 @@ export function PartyQuestHud({ state, weather, onResolvePromise }: { state: Gam
           </div>}
         </article>)}
       </section>}
-      {threads.length > 0 && <section className="party-signal-group">
-        <h3>Незакрытые нити</h3>
-        {threads.map((thread) => <article key={thread.id} className="thread">
-          <b>{thread.title}</b>
-          {thread.summary && <p>{thread.summary}</p>}
-        </article>)}
-      </section>}
-      {otherQuests.length > 0 && <section className="party-signal-group">
-        <h3>Активные задачи</h3>
-        {otherQuests.map(questCard)}
-      </section>}
       {reputation.length > 0 && <section className="party-signal-group reputation-impact">
         <h3>Как слава влияет на правила</h3>
         <p>Показывается только публичная ступень — скрытый счёт репутации остаётся у сервера.</p>
@@ -912,9 +848,7 @@ export function PartyQuestHud({ state, weather, onResolvePromise }: { state: Gam
           </div>
         })}</dl>
       </section>}
-      {signalCount === 0 && <p className="party-signals-empty">Открытых задач, обещаний и нитей сейчас нет.</p>}
-    </div>}
-  </section>
+  </aside>
 }
 
 export function CombatTurnClock({ clock, actorName, compact = false }: { clock: GameState['turn_clock']; actorName?: string; compact?: boolean }) {

@@ -312,15 +312,20 @@ export function UpcastPopover({ spellName, baseLevel, pools, selectedLevel, anch
  * героя (`DeathSavingThrowRolled`), поэтому кнопки броска здесь нет: панель
  * только показывает счёт и говорит, чего ждать.
  */
-export function DeathSavesPanel({ name, successes, failures, stable, dead }: { name: string; successes: number; failures: number; stable: boolean; dead: boolean }) {
+export function DeathSavesPanel({ name, successes, failures, stable, dead, rolling }: { name: string; successes: number; failures: number; stable: boolean; dead: boolean; rolling: boolean }) {
   const row = (count: number, tone: 'ok' | 'no', label: string) => <div className={`hud-ds-row ${tone}`} aria-label={`${label}: ${Math.min(3, count)} из 3`}>
     <span>{label}</span>{[0, 1, 2].map((index) => <i key={index} className={index < count ? 'on' : ''} aria-hidden="true" />)}
   </div>
-  return <section className="hud-death-saves" aria-label={`Спасброски от смерти: ${name}`}>
-    <div className="hud-ds-title">Спасброски от смерти</div>
-    {row(successes, 'ok', 'Успехи')}
-    {row(failures, 'no', 'Провалы')}
-    <p className="hud-ds-note">{dead ? `${name}: путь окончен.` : stable ? `${name}: состояние стабильно, но сознания нет. Поднимет только лечение.` : 'Бросок d20 делает сервер в начале хода героя: 10+ — успех, 20 — встать с 1 хитом.'}</p>
+  return <section className="hud-death-saves" role="status" aria-label={`Спасброски от смерти: ${name}`}>
+    <div className="hud-ds-title">{name} · 0 ОЗ · {dead ? 'Смерть' : stable ? 'Состояние стабильно' : 'Без сознания'}</div>
+    {!dead && !stable && rolling && <div className="hud-ds-score">
+      {row(successes, 'ok', 'Успехи')}
+      {row(failures, 'no', 'Провалы')}
+    </div>}
+    <p className="hud-ds-note">{dead ? 'Спасброски от смерти завершены.' : stable
+      ? 'Опасность миновала. Герой без сознания, лечение поможет встать.'
+      : rolling ? 'Герой пропускает ход. Спасбросок от смерти выполняется автоматически в начале хода. Три успеха дают стабильность, три провала означают смерть.'
+      : 'Герой не может действовать. Попросите союзника о помощи.'}</p>
   </section>
 }
 
@@ -384,6 +389,8 @@ export function useTileTooltip(containerRef: React.RefObject<HTMLElement | null>
     container.addEventListener('focusin', over)
     container.addEventListener('focusout', out)
     container.addEventListener('pointerdown', release)
+    // Фокус после pointerdown может снова открыть подсказку поверх выбора цели.
+    container.addEventListener('click', release)
     return () => {
       container.removeEventListener('keydown', dismiss)
       container.removeEventListener('pointerover', over)
@@ -391,6 +398,7 @@ export function useTileTooltip(containerRef: React.RefObject<HTMLElement | null>
       container.removeEventListener('focusin', over)
       container.removeEventListener('focusout', out)
       container.removeEventListener('pointerdown', release)
+      container.removeEventListener('click', release)
       release()
     }
   }, [containerRef])

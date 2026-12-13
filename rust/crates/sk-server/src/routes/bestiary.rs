@@ -64,6 +64,7 @@ fn handle(ctx: &mut RouteCtx) -> RouteFuture<'_> {
                 .ok_or_else(|| ApiError::coded(StatusCode::BAD_REQUEST, "Нужен ключ запроса", "IDEMPOTENCY_KEY_REQUIRED"))?;
             let action = &body["action"];
             if !body.as_object().is_some_and(|fields| fields.keys().all(|key| matches!(key.as_str(), "actorId" | "action")
+                || (action == "read" && key == "entryId")
                 || (action == "note" && matches!(key.as_str(), "entryId" | "note")))) {
                 return Err(ApiError::coded(StatusCode::BAD_REQUEST, "Лишние поля команды", "INVALID_BOOK_COMMAND"));
             }

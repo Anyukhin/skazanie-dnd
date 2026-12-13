@@ -277,20 +277,29 @@ pub fn use_level_transition(r: &mut Resolve<'_>) -> Flow {
         // При первом входе редьюсер открывает только клетки под ногами.
         // Видимость считаем после смены карты и снятия эффектов старого этажа.
         let arrived = r.project_events()?;
-        let mut visible = IndexSet::new();
-        for position in &positions {
-            let Some(actor) = position["actor_id"].as_str() else { continue };
-            let Some(origin) = crate::tactical_geometry::actor_point(&arrived, actor) else { continue };
-            for cell in crate::spells::field::scouted_cells(&arrived, actor, origin, target.clone()) {
-                visible.insert((cell["x"].as_i64().unwrap_or_default(), cell["y"].as_i64().unwrap_or_default()));
-            }
-        }
-        let cells: Vec<Value> = visible.into_iter().map(|(x, y)| json!({ "x": x, "y": y })).collect();
-        if !cells.is_empty() {
-            r.events.push(event_from(&r.command, "AreaRevealed", Some(json!({ "cells": cells })), Some(&targets)));
-        }
+        reveal_arrival(r, &arrived, &positions, &target, false);
     }
     Ok(())
+}
+
+// Разведка остаётся отдельным событием. Повтор старого перехода не открывает
+// новых клеток. На маршруте между локациями дополняем только дневной обзор.
+fn reveal_arrival(r: &mut Resolve<'_>, arrived: &Value, positions: &[Value], map: &TacticalMap, outdoors_only: bool) {
+    let mut visible = IndexSet::new();
+    for position in positions {
+        let Some(actor) = position["actor_id"].as_str() else { continue };
+        let Some(origin) = crate::tactical_geometry::actor_point(arrived, actor) else { continue };
+        if outdoors_only && !crate::spells::field::outdoor_scout(arrived, actor, map, origin) {
+            continue;
+        }
+        for cell in crate::spells::field::scouted_cells(arrived, actor, origin, map.clone()) {
+            visible.insert((cell["x"].as_i64().unwrap_or_default(), cell["y"].as_i64().unwrap_or_default()));
+        }
+    }
+    let cells: Vec<Value> = visible.into_iter().map(|(x, y)| json!({ "x": x, "y": y })).collect();
+    if !cells.is_empty() {
+        r.events.push(event_from(&r.command, "AreaRevealed", Some(json!({ "cells": cells })), Some(&position_actors(positions))));
+    }
 }
 
 /// `importTaleSpireSlab` через зарегистрированный импортёр.
@@ -675,6 +684,12 @@ pub fn advance_scene(r: &mut Resolve<'_>) -> Flow {
     summary.insert("recorded_at_minutes".into(), json!(recorded_at));
     let source = command_with(&r.command, "visibility", json!("party"));
     r.events.push(event_from(&source, "NarrativeSummaryRecorded", Some(json!({ "summary": Value::Object(summary) })), Some(&json!([]))));
+    if crate::spells::field::outdoor_daylight(&transitioned) {
+        let arrived = r.project_events()?;
+        if let Some(map) = crate::tactical_geometry::scene_tactical_map(&arrived) {
+            reveal_arrival(r, &arrived, &positions, &map, true);
+        }
+    }
     let command = r.command.clone();
     r.append_scenario_knight_presence(&command)
 }

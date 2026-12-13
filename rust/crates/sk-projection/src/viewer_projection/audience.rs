@@ -13,14 +13,18 @@ static ORIGINAL: LazyLock<Option<TacticalMap>> = LazyLock::new(|| authored_locat
 
 /// Сверяем с каталогом всю геометрию, освещение, предметы и опасности.
 /// Исследование может расширить исходную область, двери можно открывать
-/// и закрывать. При замене карты или ручном затемнении оставляем её как есть.
-fn authored_gallery(current: &TacticalMap) -> Option<TacticalMap> {
+/// и закрывать, стол совета — опрокинуть. При замене карты или ручном
+/// затемнении оставляем её как есть.
+fn authored_gallery(current: &TacticalMap, state: &Value) -> Option<TacticalMap> {
     let mut original = ORIGINAL.as_ref()?.clone();
     if original.layers.revealed.iter().zip(&current.layers.revealed).any(|(start, now)| start & now != *start) {
         return None;
     }
     original.layers.revealed.clone_from(&current.layers.revealed);
     original.combat_bounds = current.combat_bounds;
+    if game::mechanics(state)["scene_interactions"]["war-table"]["state"] == "toppled" {
+        original.prop_mut("war-table")?.state = "toppled".into();
+    }
     for door in &current.doors {
         original.door_mut(&door.id)?.state.clone_from(&door.state);
         // В начальной карте закрыта сама дверь. После повторного закрытия
@@ -55,7 +59,7 @@ pub(super) fn scene_for(state: &Value, actor: &str, admin: bool) -> Option<Value
     if !here.revealed || here.zone != "gallery" || !current.zones.iter().any(|zone| zone.id == here.zone && zone.light_level == "bright") {
         return None;
     }
-    let mut shown = authored_gallery(&current)?;
+    let mut shown = authored_gallery(&current, state)?;
     for cell in map::cells(&current).filter(|cell| !cell.revealed && cell.zone == here.zone) {
         map::set_cell(&mut shown, cell.x, cell.y, &CellPatch { revealed: Some(true), ..CellPatch::default() }).ok()?;
     }

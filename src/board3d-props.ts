@@ -1291,10 +1291,28 @@ function applyContainerState(parent: THREE.Group, kind: string, state: string) {
   parent.userData.containerVisualState = openContainerState(state) ? 'open' : 'closed'
 }
 
+/** Вращение вокруг длинного ребра основания. Поднимаем центр на высоту
+ * опоры, иначе половина перевёрнутого стола уходит под пол. */
+export function poseToppled(model: THREE.Object3D, progress: number) {
+  const { axis, radius } = model.userData.topple
+  const angle = progress * Math.PI / 2
+  if (axis === 'x') model.rotation.x = angle
+  else model.rotation.z = angle
+  model.position.y = model.userData.topple.ground + Math.sin(angle) * radius
+  model.updateMatrixWorld(true)
+}
+
 function applyState(resources: Resources, parent: THREE.Group, layout: Layout, t: Tones, state: string) {
   if (state === 'toppled') {
-    // Поворот вокруг основания оставляет авторитетные XY и футпринт нетронутыми.
-    parent.rotation.z = 0.92
+    const yaw = parent.rotation.y
+    // Сначала наклон в местной системе, затем ориентация мебели в комнате.
+    parent.rotation.order = 'YXZ'
+    parent.rotation.y = 0
+    const box = new THREE.Box3().setFromObject(parent)
+    parent.rotation.y = yaw
+    const x = parent.position.x - box.min.x, z = box.max.z - parent.position.z
+    parent.userData.topple = { axis: x > z ? 'x' : 'z', radius: Math.max(0, Math.min(x, z)), ground: parent.position.y }
+    poseToppled(parent, 1)
   } else if (state === 'burned') {
     flat(resources, parent, 'burned-ash', material(resources, 'burned', t.shadow, { transparent: true, opacity: 0.72 }), layout.width * 0.78, layout.depth * 0.62, 0.035)
     rock(resources, parent, 'burned-ember', material(resources, 'burned-ember', t.ember, { emissive: t.ember, emissiveIntensity: 0.36 }), [0.12, 0.07, 0.12], [0.12, 0.09, 0])

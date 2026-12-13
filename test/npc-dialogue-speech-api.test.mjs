@@ -69,6 +69,24 @@ test('реплика из окна разговора без модели — о
   assert.equal((await room()).state_version, version)
   assert.equal((await say('speech', QUESTION, { npc_dialogue: undefined })).body?.code, 'IDEMPOTENCY_CONFLICT')
 
+  // После пропуска пролога игроку достаточно спросить Ареса и выбрать
+  // одно донесение. Поручение не открывает саму улику и не тратит бросок.
+  const orders = expectStatus(await say('orders', 'Что делать?'))
+  assert.match(orders.narration, /Найдите Саргата.*Ивару.*Мирой Венн.*Орену Фалю/u)
+  const leads = [
+    ['Давай с Пепельной заставы начнём', /Иваре.*караула/u],
+    ['Начнём с Пепельной заставы.', /Ивару.*выжил/u],
+    ['Сперва Митглайд.', /Мирой Венн.*сборщике/u],
+    ['Начнём с порта.', /Орена Фаля.*стража/u],
+  ]
+  for (const [index, [question, answer]] of leads.entries()) {
+    const result = expectStatus(await say('lead-' + index, question))
+    assert.match(result.narration, answer)
+    assert.doesNotMatch(result.narration, /нитк|засов|монет|мельниц/iu)
+    assert.equal(checked(result), false)
+    assert.ok(!result.mechanics.some(event => event.event_type === 'KnowledgeRevealed'))
+  }
+
   // Поле недоверенное: только логическое, только с собеседником, только речь.
   assert.equal((await say('bad-flag', QUESTION, { npc_dialogue: 'yes' })).body?.code, 'NPC_DIALOGUE_INVALID')
   assert.equal((await say('no-npc', QUESTION, { npc_id: undefined })).body?.code, 'NPC_DIALOGUE_TARGET_REQUIRED')

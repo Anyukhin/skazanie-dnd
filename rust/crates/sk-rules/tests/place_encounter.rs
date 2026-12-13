@@ -117,6 +117,24 @@ fn a_table_place_takes_its_composition_from_the_server_dice_and_replays() {
 }
 
 #[test]
+fn solo_lake_party_faces_a_smaller_flock_from_the_same_table() {
+    let mut start = state("astohan-mirror-lake", true);
+    start["players"].as_array_mut().unwrap().truncate(1);
+    start["partyMemberIds"] = json!(["hero-1"]);
+    for arrival in [true, false] {
+        let events = resolve_with(&create("wilderness", "hard", arrival), &start, SeededRng(1));
+        let staged = encounter(&events);
+        assert_eq!(staged["place_table"]["variant_id"], "lake-harpies");
+        assert_eq!(staged["threat"]["spent_xp"], 1500);
+        assert_eq!(staged["threat"]["budget_xp"], 1699);
+        assert_eq!(staged["enemies"].as_array().unwrap().len(), 3);
+        assert!(staged["enemies"].as_array().unwrap().iter().all(|enemy| enemy["stat_block_id"] == "dnd_5e_2014:monster:harpy"));
+        let after = replay_events(&start, &events).expect("replay");
+        assert_eq!(after["mechanics"]["encounter"]["enemy_ids"], staged["enemy_ids"]);
+    }
+}
+
+#[test]
 fn the_arrival_encounter_at_the_lake_is_the_serpent() {
     for seed in 1..=4u64 {
         let staged = encounter(&resolve_with(&create("wilderness", "hard", true), &state("astohan-mirror-lake", true), SeededRng(seed)));

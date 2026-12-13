@@ -326,17 +326,27 @@ function gnoll() {
   taper(tail, 'short-tail', mane, [0, 0, 0], [0, -.187, -.237], .076, .012, 6)
 
   oval(skull, 'hyena-skull', fur, [0, .072, -.003], [.167, .157, .181])
-  const muzzle = taper(skull, 'hyena-muzzle', '#786047', [0, .027, .091], [0, -.038, .390], .114, .066)
+  // Калибровка профиля из Blender для сборки без локальных GLB.
+  // Челюсть сохраняет собственную ось, зубы и нос следуют своим секциям.
+  function snout(parent: THREE.Group, pivot: number) {
+    const section = new THREE.Group()
+    section.scale.set(1.13, 1.01, .528)
+    section.position.set(0, .018, .472 * (.105 - pivot))
+    parent.add(section)
+    return section
+  }
+  const bridge = snout(skull, 0)
+  const muzzle = taper(bridge, 'hyena-muzzle', '#786047', [0, .027, .091], [0, -.038, .390], .114, .066)
   muzzle.scale.z = .72
-  oval(skull, 'nose', dark, [0, -.030, .373], [.072, .049, .045])
+  oval(bridge, 'nose', dark, [0, -.030, .373], [.072, .049, .045])
   brow(skull, .093, .105, .111, mane, '#e0a34d', 'hound')
-  const jaw = addAstohanJoint(skull, 'jaw', [0, -.042, .087])
+  const jaw = snout(addAstohanJoint(skull, 'jaw', [0, -.042, .087]), .087)
   oval(jaw, 'lower-jaw', tawny, [0, -.035, .139], [.100, .043, .170], [.11, 0, 0])
 
   for (const [index, side] of ([-1, 1] as const).entries()) {
     oval(skull, 'rounded-ear', mane, [side * .140, .212, -.068], [.080, .126, .049], [0, side * .3, side * -.24])
     oval(skull, 'ear-fold', tawny, [side * .152, .218, -.036], [.046, .083, .026], [0, side * .30, side * -.22])
-    taper(skull, 'fang', ivory, [side * .078, -.010, .264], [side * .087, -.088, .272], .021, 0, 5)
+    taper(bridge, 'fang', ivory, [side * .078, -.010, .264], [side * .087, -.088, .272], .021, 0, 5)
 
     const hand: Point = [side * -.025, -.224, .099]
     const { upper, forearm } = arm(torso, side, [side * .228, .397, .025], [side * .093, -.257, -.037], hand, .094, fur, tawny)
@@ -361,7 +371,7 @@ function gnoll() {
     plate(spear, 'spearhead', steel, [0, .715, 0], [[-.029, -.058], [-.105, .027], [0, .271], [.102, .034], [.029, -.058]], .052)
   }
   for(const s of [-1,1]) {
-    d.oval(skull,[s*.034,-.021,.408],[.014,.012,.008],ink)
+    d.oval(bridge,[s*.034,-.021,.408],[.014,.012,.008],ink)
     d.oval(skull,[s*.087,.096,.137],[.024,.016,.014],gilt)
     d.oval(skull,[s*.087,.091,.149],[.009,.011,.006],ink)
     for(let i=0;i<4;i++) {
@@ -369,11 +379,11 @@ function gnoll() {
         .048,mane,i%2?tawny:fur,mane)
       d.stroke(skull,[s*.022,.196,.052-i*.046],[s*.042,.263,.007-i*.059],[s*.051,.311-i*.012,-.083-i*.062],
         .049,dark,mane,'#8e5a36')
-      d.oval(skull,[s*(.071+i*.009),-.017+i*.018,.315-i*.053],[.013,.012,.018],mane)
+      d.oval(bridge,[s*(.071+i*.009),-.017+i*.018,.315-i*.053],[.013,.012,.018],mane)
       d.stroke(torso,[s*.173,.407-i*.054,.026],[s*.108,.357-i*.063,.214],[0,.277-i*.061,.235-i*.012],.044,
         mane,i%2?fur:tawny,ivory)
     }
-    d.limb(skull,[s*.063,-.034,.333],[s*.074,-.108,.339],.016,.002,brass,ivory)
+    d.limb(bridge,[s*.063,-.034,.333],[s*.074,-.108,.339],.016,.002,brass,ivory)
     d.ring(skull,[s*.185,.172,-.039],.036,.009,brass)
   }
   return d.finish()

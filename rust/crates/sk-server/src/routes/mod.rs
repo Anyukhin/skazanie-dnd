@@ -41,12 +41,14 @@ pub mod service;
 pub mod settings;
 pub mod stream;
 pub mod system_tick;
+mod voices;
 
 /// Все маршруты процесса плюс `extra` (тесты), по возрастанию строки JS.
 pub fn table(extra: Vec<Route>) -> Vec<Route> {
     let mut routes: Vec<Route> = [
         catalog::routes(),
         service::routes(),
+        voices::routes(),
         combat_lab::routes(),
         map_import::routes(),
         custom_images::routes(),
@@ -142,6 +144,9 @@ mod tests {
                 continue;
             }
             // Маршруты только Rust (этап В5, свои картинки): проверки в JS нет.
+            if matches!(route.matcher.pattern, Pattern::Exact(path) if voices::PATHS.contains(&path)) {
+                continue;
+            }
             if matches!(route.matcher.pattern, Pattern::Template(template) if custom_images::RUST_ONLY_PATHS.contains(&template) || template == bestiary::PATH || template == table::PATH) {
                 continue;
             }

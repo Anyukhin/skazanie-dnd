@@ -3,13 +3,9 @@ import { pointBoneAt, type ActorModel } from './actor-models'
 import type { TacticalBoardProps } from './TacticalBoard'
 import { kingId } from './astohan-council'
 import { revealedAt } from './tactical-map-client'
-
-const address = [
-  { until: 3.8, text: 'Подойдите к карте. Видите эти три донесения?' },
-  { until: 9, text: 'Три разных печати. И под каждой одно имя. Саргат.' },
-  { until: 14.5, text: 'Пока моя армия на севере, красный дракон жжёт наши селения.' },
-  { until: 20, text: 'Найдите его логово. Остановите Саргата. Что вам нужно знать?' },
-]
+import { address } from './astohan-prologue'
+import { kingSpeech } from './astohan-performance'
+import { sceneSpeech } from './astohan-speech'
 
 type Figure = { root: THREE.Group; model: ActorModel; ring: THREE.Mesh; height: number; defeated: boolean }
 const ease = THREE.MathUtils.smoothstep
@@ -112,11 +108,23 @@ export function createAudience(renderer: THREE.WebGLRenderer, scene: THREE.Scene
   skip.type = 'button'
   skip.textContent = 'Пропустить'
   skip.title = 'Пропустить сцену (Esc)'
-  actions.append(skip)
+  const pause = skip.cloneNode() as HTMLButtonElement
+  const voice = skip.cloneNode() as HTMLButtonElement
+  pause.title = 'Приостановить или продолжить сцену'
+  actions.append(voice, pause, skip)
   dialog.append(captions, actions)
   let elapsed = 0, previous = 0, currentKey = '', delay = 0, replay = false, skipRequested = false
   let waiting: AbortController | null = null
-  let modalCheck = 0
+  let modalCheck = 0, paused = false
+  let speech: ReturnType<typeof sceneSpeech> | undefined
+  let performer: ActorModel | undefined, mouth: ReturnType<typeof kingSpeech>
+  pause.onclick = () => {
+    paused = !paused
+    speech?.pause(paused)
+    pause.textContent = paused ? 'Продолжить' : 'Пауза'
+    previous = performance.now()
+    invalidate()
+  }
   function cancelWait() {
     waiting?.abort()
     waiting = null
@@ -126,6 +134,10 @@ export function createAudience(renderer: THREE.WebGLRenderer, scene: THREE.Scene
   function stop() {
     cancelWait()
     if (!currentKey) return
+    speech?.dispose()
+    speech = undefined
+    mouth?.(-1)
+    mouth = performer = undefined
     currentKey = ''
     host.prepend(canvas)
     canvas.inert = false
@@ -184,6 +196,10 @@ export function createAudience(renderer: THREE.WebGLRenderer, scene: THREE.Scene
       skipRequested = false
       try { localStorage.setItem(key, '1') } catch { /* Достаточно отметки в этой вкладке. */ }
       currentKey = key
+      speech = sceneSpeech(voice, true)
+      paused = false
+      pause.textContent = 'Пауза'
+      line.textContent = ''
       elapsed = 0
       previous = now
       canvas.inert = true
@@ -194,12 +210,23 @@ export function createAudience(renderer: THREE.WebGLRenderer, scene: THREE.Scene
     }
     // При первой компиляции шейдеров браузер иногда пропускает несколько
     // секунд. Первая реплика должна оставаться читаемой и в этом случае.
-    elapsed += Math.min(150, now - previous)
+    const delta = THREE.MathUtils.clamp(now - previous, 0, 150)
+    const current = address.find(item => elapsed < item.until * 1000)
+    if (!paused && (current && elapsed + delta < current.until * 1000 || !speech?.hold(delta))) elapsed += delta
     previous = now
     const t = elapsed / 1000
     const caption = address.find(item => t < item.until)
     if (!caption) { stop(); return false }
-    if (line.textContent !== caption.text) line.textContent = caption.text
+    if (line.textContent !== caption.text) {
+      line.textContent = caption.text
+      speech?.say(caption.text)
+    }
+    if (performer !== king.model) {
+      mouth?.(-1)
+      performer = king.model
+      mouth = kingSpeech(performer)
+    }
+    if (!paused) mouth?.(speech?.syllable(t) ?? t)
     const width = dialog.clientWidth, height = dialog.clientHeight
     camera.aspect = width / Math.max(1, height)
     if (canvas.width !== Math.floor(width * renderer.getPixelRatio()) || canvas.height !== Math.floor(height * renderer.getPixelRatio())) {
@@ -219,7 +246,7 @@ export function createAudience(renderer: THREE.WebGLRenderer, scene: THREE.Scene
     } finally {
       hidden.forEach(mesh => { mesh.visible = true })
     }
-    invalidate()
+    if (!paused) invalidate()
     return true
   }
   return { play, stop, reserved, replay() { replay = true; invalidate() } }

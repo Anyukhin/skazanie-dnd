@@ -4829,9 +4829,14 @@ impl GameOrchestrator {
         // месте потока, старшее берётся один раз — после социального поступка.
         let mut readings = Claims::default();
         if !input.has_commands() && explicit_npc_id.is_empty() && !npc_dialogue && !question_to_npc && verified_roll.is_none() {
-            if let Some(command) = ready_intent::command(authoritative_state.value(), &player_id, &message)
-                .map_err(|message| OrchestratorError::Rule(RuleError::new("READIED_ACTION_AMBIGUOUS", message)))?
+            let combat_command = match ready_intent::contest(&visible_state, &player_id, &message)
+                .map_err(|message| OrchestratorError::Rule(RuleError::new("COMBAT_TARGET_AMBIGUOUS", message)))?
             {
+                Some(command) => Some(command),
+                None => ready_intent::command(authoritative_state.value(), &player_id, &message)
+                    .map_err(|message| OrchestratorError::Rule(RuleError::new("READIED_ACTION_AMBIGUOUS", message)))?,
+            };
+            if let Some(command) = combat_command {
                 rules_context["serverAuthoritativeCombat"] = json!(true);
                 input = input.with(vec![("commands", json!([command]))]);
             }

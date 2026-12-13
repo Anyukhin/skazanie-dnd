@@ -277,6 +277,7 @@ pub(super) fn location_map_imported(state: &mut Value, event: &Event) -> Reduced
         scene.insert("level".into(), json!({ "index": active, "label": label }));
     }
     write_scene_tactical_map(state, &ground).map_err(map_error)?;
+    center_walkers(state);
     if !preserve {
         let world = normalized_npc_world(state);
         let elsewhere: Vec<Value> = npc_world_placements(&world).into_iter().filter(|placement| s(placement.get("location_id")) != location_id).collect();
@@ -399,6 +400,7 @@ pub(super) fn map_level_changed(state: &mut Value, event: &Event) -> Reduced {
     let cells = state.get("scene").and_then(|scene| scene.get("cells")).cloned();
     let map = state.get("scene").and_then(|scene| scene.get("map")).cloned();
     remember_scene_map(state, Some(&Value::String(from_key.clone())), cells.as_ref(), map.as_ref());
+    center_walkers(state);
     stash_level_entities(state, &from_key);
     let requested_label = head(&s(payload.get("level_label")), 120);
     let label = if requested_label.is_empty() { scene_level_label(state, to_level, "") } else { requested_label };
@@ -510,6 +512,15 @@ pub(super) fn encounter_created(state: &mut Value, event: &Event) -> Reduced {
     Ok(())
 }
 
+/// При смене режима координаты тактики снова обозначают центр клетки.
+fn center_walkers(state: &mut Value) {
+    if let Some(positions) = state.pointer_mut("/mechanics/positions").and_then(Value::as_object_mut) {
+        for point in positions.values_mut().filter_map(Value::as_object_mut) {
+            point.shift_remove("walk");
+        }
+    }
+}
+
 /// `CombatStarted` (26112–26135).
 pub(super) fn combat_started(state: &mut Value, event: &Event) -> Reduced {
     let payload = event.payload.clone();
@@ -537,6 +548,7 @@ pub(super) fn combat_started(state: &mut Value, event: &Event) -> Reduced {
     combat.insert("turn_completed".into(), json!([]));
     combat.insert("truce".into(), Value::Null);
     combat.insert("parley_attempts".into(), json!(0));
+    center_walkers(state);
     mechanics_mut(state).insert("combat".into(), Value::Object(combat));
     let ids: Vec<String> = entries.iter().map(|entry| js::string(entry.get("actor_id"))).collect();
     sync_combat_bounds(state, &ids).map_err(map_error)?;
@@ -549,6 +561,21 @@ pub(super) fn combat_started(state: &mut Value, event: &Event) -> Reduced {
     let targets = crate::core::unique_string_list(&event.target_ids);
     let entry = Entry::new().set("type", "combat-start").set("round", safe_int(payload.get("round"), 1)).set("participantIds", js::strings_value(targets)).build();
     append_battle_log(state, event, entry);
+    Ok(())
+}
+
+/// Точная позиция в уже занятой клетке не тратит боевое движение
+/// и не создаёт ещё одну запись тактического журнала.
+pub(super) fn actor_walk_adjusted(state: &mut Value, event: &Event) -> Reduced {
+    if event.payload["walk_version"] == 1 && !combat_active(state) {
+        let id = target_of(event);
+        if let Some(position) = sk_core::game::actor_position(state, &id) {
+            if let Some(walk) = event.payload.get("walk") {
+                let point = json!({ "x": position.x, "y": position.y, "walk": walk });
+                js::object_mut(mechanics_value(state), "positions").insert(id, point);
+            }
+        }
+    }
     Ok(())
 }
 
@@ -606,6 +633,9 @@ pub(super) fn actor_moved(state: &mut Value, event: &Event) -> Reduced {
             patch["bonus_action"] = Value::Bool(false);
         }
         set_economy(state, actor, js::spread(&economy, patch));
+    }
+    if payload["walk_version"] == 1 && !combat_active(state) {
+        return actor_walk_adjusted(state, event);
     }
     let (scene_turn, round) = scene_turn_and_round(state);
     let kind = combat_actor_kind(state, event.actor_id.as_deref().unwrap_or_default());

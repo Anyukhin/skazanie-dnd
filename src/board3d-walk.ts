@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { terrainHeightAt } from './board3d-terrain'
-import { createWalkSteps, walkKey, type ExplorationWalk } from './exploration-walk'
+import { createWalkMotion, walkKey, type ExplorationWalk } from './exploration-walk'
 import { passableAt, movementStepBlocked, revealedAt, sightEdgeBlocked } from './tactical-map-client'
 import type { TacticalMap } from './types'
 
@@ -19,7 +19,7 @@ export function cameraClearance(map: TacticalMap, origin: THREE.Vector3, back: T
   return distance
 }
 
-function keyboardCaptured() {
+export function keyboardCaptured() {
   const focus = document.activeElement
   return document.hidden || Boolean(focus instanceof HTMLElement && (focus.isContentEditable
     || focus.closest('input, textarea, select, [role="textbox"], [role="combobox"]')))
@@ -38,7 +38,9 @@ export function walkCameraAngle(value: number, target: number, delta: number, mo
 export function createBoardWalk(canvas: HTMLCanvasElement, current: () => ExplorationWalk | undefined,
   animating: () => boolean, invalidate: () => void, cameraMoving: () => void) {
   const camera = new THREE.PerspectiveCamera(54, 1, .035, 500)
-  const steps = createWalkSteps(invalidate)
+  const steps = createWalkMotion(invalidate)
+  let frame: ReturnType<typeof steps.tick>
+  let leaving = false
   const anchor = new THREE.Vector3(), back = new THREE.Vector3()
   const abort = new AbortController()
   const options = { signal: abort.signal }
@@ -58,11 +60,11 @@ export function createBoardWalk(canvas: HTMLCanvasElement, current: () => Explor
   document.addEventListener('focusin', () => { if (keyboardCaptured()) stop() }, options)
   window.addEventListener('keyup', e => {
     const key = walkKey(e)
-    if (!turning.delete(key)) steps.release(key)
+    if (!turning.delete(key)) steps.release(key, performance.now(), current(), viewYaw)
   }, options)
   window.addEventListener('keydown', e => {
     const walk = active()
-    if (!walk || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || keyboardCaptured()) return
+    if (!walk || leaving || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || keyboardCaptured()) return
     const key = walkKey(e)
     if (!key) return
     e.preventDefault()
@@ -75,10 +77,8 @@ export function createBoardWalk(canvas: HTMLCanvasElement, current: () => Explor
     } else if (key === 'KeyE') {
       stop()
       if (!e.repeat && walk.ready && !walk.paused && !steps.busy) walk.interact()
-    } else if (!e.repeat && (walk.ready || steps.waiting) && !walk.paused) {
-      steps.press(key)
-      steps.tick(performance.now(), walk, yaw, animating())
-      invalidate()
+    } else if (!e.repeat && (walk.ready || steps.waiting) && !walk.paused && !animating()) {
+      steps.press(key, performance.now())
     }
   }, options)
   canvas.addEventListener('pointerdown', e => {
@@ -105,7 +105,14 @@ export function createBoardWalk(canvas: HTMLCanvasElement, current: () => Explor
   }, { ...options, passive: false })
   return {
     camera, stop, changeZoom,
-    get request() { return steps.request },
+    get frame() { return frame },
+    clear() { stop(); leaving = false; frame = undefined; steps.reset() },
+    leave() {
+      stop()
+      // Досылаем уже пройденный отрезок до переключения камеры.
+      if (steps.busy) leaving = true
+      else current()?.setEnabled(false)
+    },
     get held() { return steps.held },
     turn(angle: number) { yaw += angle; moved() },
     reset() { turning.clear(); yaw = 0; pitch = .29; zoom = 2.45; invalidate() },
@@ -118,7 +125,15 @@ export function createBoardWalk(canvas: HTMLCanvasElement, current: () => Explor
         const side = Number(turning.has('ArrowRight')) - Number(turning.has('ArrowLeft'))
         yaw += side * delta * Math.PI * .75
       }
-      steps.tick(now, walk ?? undefined, yaw, animating())
+      frame = steps.tick(now, animating() ? undefined : walk ?? undefined, viewYaw)
+      if (leaving && !steps.busy) {
+        leaving = false
+        walk?.setEnabled(false)
+      }
+      if (frame) {
+        const { x, y } = frame.point
+        position.set(x, terrainHeightAt(map, Math.floor(x), Math.floor(y)), y)
+      }
       camera.aspect = aspect
       camera.fov = aspect < 1 ? 66 : 54
       camera.updateProjectionMatrix()
@@ -132,9 +147,9 @@ export function createBoardWalk(canvas: HTMLCanvasElement, current: () => Explor
       camera.lookAt(anchor)
       camera.updateMatrixWorld()
       if (turning.size || viewYaw !== yaw || viewPitch !== pitch) moved()
-      else if (steps.request?.started === now || (steps.held && !steps.waiting) || limit - distance > .005) invalidate()
+      else if (limit - distance > .005) invalidate()
       return distance > height * .48
     },
-    dispose() { stop(); abort.abort() },
+    dispose() { steps.reset(); abort.abort() },
   }
 }

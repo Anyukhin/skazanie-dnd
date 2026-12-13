@@ -37,7 +37,7 @@ test('окно разговора называет открытую провер
 })
 
 test('незученный заговор в развитии героя предлагает «Изучить», а не «Изучен»', () => {
-  assert.match(inventory, /\{spell\.level === 0 \? \(known \? 'Изучен' : 'Изучить'\) : 'Выбрать'\}/u)
+  assert.match(inventory, /\{spell\.level === 0 \? \(known \? 'Изучен' : 'Изучить'\) : spellRules\.mode === 'spellbook'/u)
   assert.doesNotMatch(inventory, /\{spell\.level === 0 \? 'Изучен' : 'Выбрать'\}/u)
 })
 

@@ -1,6 +1,6 @@
 import type { Object3D } from 'three'
 import { visiblePropsOnBoard } from './board-render'
-import { containerLidOf, poseContainer } from './board3d-props'
+import { containerLidOf, poseContainer, poseToppled } from './board3d-props'
 import { doorSwingChanges, lidSwingChanges, propHasLid, stateSnapshot, swingDuration, swingEase, swingOpens, type ActiveSwing } from './scene-swings'
 import { revealedAt } from './tactical-map-client'
 import type { TacticalMap } from './types'
@@ -14,14 +14,25 @@ export function createBoardSwings() {
   let doors = new Map<string, string>()
   let lids = new Map<string, string>()
   let active: Motion[] = []
+  let props = new Map<string, string>()
+  const falling = new Map<string, { elapsed: number; last?: number }>()
 
   function observe(map: TacticalMap, enabled: boolean) {
     const key = JSON.stringify([map.locationId, map.levelIndex, map.seed])
     const visibleDoors = map.doors.filter(({ x, y, dir }) => revealedAt(map, x, y)
       || revealedAt(map, x + Number(dir === 'e'), y + Number(dir === 's')))
-    const visibleLids = visiblePropsOnBoard(map).filter(propHasLid)
-    if (!enabled || key !== scene) active = []
-    else {
+    const visible = visiblePropsOnBoard(map)
+    const visibleLids = visible.filter(propHasLid)
+    const nextProps = stateSnapshot(visible)
+    if (!enabled || key !== scene) {
+      active = []
+      falling.clear()
+    } else {
+      for (const id of falling.keys()) if (nextProps.get(id) !== 'toppled') falling.delete(id)
+      for (const [id, state] of nextProps) {
+        const previous = props.get(id)
+        if (state === 'toppled' && previous != null && previous !== state) falling.set(id, { elapsed: 0 })
+      }
       const changes = [
         ...doorSwingChanges(doors, visibleDoors).map(change => ({ ...change, kind: 'door' as const })),
         ...lidSwingChanges(lids, visibleLids).map(change => ({ ...change, kind: 'lid' as const })),
@@ -36,6 +47,7 @@ export function createBoardSwings() {
       }
     }
     scene = key
+    props = nextProps
     doors = stateSnapshot(visibleDoors)
     lids = stateSnapshot(visibleLids)
     active = active.filter(m => {
@@ -45,6 +57,18 @@ export function createBoardSwings() {
   }
 
   function update(root: Object3D, now: number, enabled: boolean) {
+    for (const [id, frame] of falling) {
+      const model = root.getObjectByName(`prop:${id}`)
+      if (!model?.userData.topple) { falling.delete(id); continue }
+      frame.elapsed += Math.min(75, Math.max(0, now - (frame.last ?? now)))
+      frame.last = now
+      const t = enabled ? Math.min(1, frame.elapsed / 700) : 1
+      // Падение с ускорением до удара, затем короткое покачивание на ребре.
+      const angle = t === 1 ? 1 : t < .8 ? (t / .8) ** 2 : 1 - .06 * Math.sin((t - .8) * 5 * Math.PI)
+      poseToppled(model, angle)
+      model.userData.topple.bounds?.setFromObject(model)
+      if (t === 1) falling.delete(id)
+    }
     if (!active.length) return
     active = active.filter(m => {
       // Подгрузка GLB заменяет ветку реквизита даже без смены карты.
@@ -80,7 +104,8 @@ export function createBoardSwings() {
 
   return {
     observe, update,
-    get playing() { return active.length > 0 },
+    get playing() { return active.length > 0 || falling.size > 0 },
+    get fallingProps() { return new Set(falling.keys()) },
     get liveDoors() { return new Set(active.filter(m => m.kind === 'door').map(m => m.id)) },
   }
 }

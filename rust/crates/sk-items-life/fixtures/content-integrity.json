@@ -89,19 +89,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -558,19 +558,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -732,19 +732,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -906,19 +906,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -1422,19 +1422,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -1596,19 +1596,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -1770,19 +1770,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -2286,19 +2286,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -2460,19 +2460,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -2634,19 +2634,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -3150,19 +3150,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -3324,19 +3324,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -3498,19 +3498,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -3840,19 +3840,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -4015,19 +4015,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -4190,19 +4190,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -4541,19 +4541,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -5081,19 +5081,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -5231,19 +5231,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -5447,19 +5447,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -5619,19 +5619,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -5787,19 +5787,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -5960,19 +5960,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -6130,19 +6130,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -6306,19 +6306,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -6502,19 +6502,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -6917,19 +6917,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -7131,19 +7131,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -7272,19 +7272,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -7522,19 +7522,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -8165,19 +8165,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -8337,19 +8337,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -8510,19 +8510,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -9175,19 +9175,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -9457,19 +9457,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -9699,19 +9699,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -9873,19 +9873,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -10475,15 +10475,15 @@
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -10704,15 +10704,15 @@
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -10900,19 +10900,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 289
+       "overrides": 290
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -11183,19 +11183,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 316,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -12337,19 +12337,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -12514,19 +12514,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -12691,19 +12691,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -12868,19 +12868,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -13076,19 +13076,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -13323,19 +13323,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -13733,19 +13733,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -13910,19 +13910,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -14209,19 +14209,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -14496,19 +14496,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -14670,19 +14670,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -14845,19 +14845,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -15059,19 +15059,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -15346,19 +15346,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -15759,19 +15759,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -15957,19 +15957,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -16131,19 +16131,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -16305,19 +16305,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -16545,19 +16545,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -16711,19 +16711,19 @@
        "classes": 12,
        "subclasses": 114,
        "actions": 340,
-       "overrides": 290
+       "overrides": 291
       },
       "character_creation_catalogs": {
        "dnd_5e_2014": {
-        "species_options": 15,
+        "species_options": 73,
         "backgrounds": 13,
         "classes_with_starter_equipment": 12,
-        "species_choice_groups": 10,
+        "species_choice_groups": 95,
         "starter_choice_groups": 37,
         "bonus_source": "species"
        },
        "srd_5_2_1": {
-        "species_options": 10,
+        "species_options": 40,
         "backgrounds": 16,
         "bonus_source": "background"
        }
@@ -17324,7 +17324,7 @@
    "integrity": {
     "ok": true,
     "artifacts": 23,
-    "assets": 3329,
+    "assets": 3330,
     "rule_pack": {
      "ruleset_id": "srd_5_2_1",
      "pack_id": "srd_5_2_1",
@@ -17368,19 +17368,19 @@
      "classes": 12,
      "subclasses": 114,
      "actions": 340,
-     "overrides": 290
+     "overrides": 291
     },
     "character_creation_catalogs": {
      "dnd_5e_2014": {
-      "species_options": 15,
+      "species_options": 73,
       "backgrounds": 13,
       "classes_with_starter_equipment": 12,
-      "species_choice_groups": 10,
+      "species_choice_groups": 95,
       "starter_choice_groups": 37,
       "bonus_source": "species"
      },
      "srd_5_2_1": {
-      "species_options": 10,
+      "species_options": 40,
       "backgrounds": 16,
       "bonus_source": "background"
      }

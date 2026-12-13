@@ -12,7 +12,9 @@ type Props = {
   reducedMotion: boolean
   playerName?: string
   title?: string
+  freeRollHint?: string
   actualResult?: DiceRollResult | null
+  check?: { success: boolean; details: string }
   /**
    * Кость легла: значение пришло от сервера и показано. Зовётся один раз на
    * бросок — по переходу из броска к результату или сразу, если сцена открыта
@@ -22,7 +24,7 @@ type Props = {
   onClose: () => void
 }
 
-export function DiceRollScene({ sides, value, rolling, reducedMotion, playerName, title = 'Свободный бросок', actualResult, onSettled, onClose }: Props) {
+export function DiceRollScene({ sides, value, rolling, reducedMotion, playerName, title = 'Свободный бросок', freeRollHint, actualResult, check, onSettled, onClose }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const settled = useRef(false)
   const onSettledRef = useRef(onSettled)
@@ -79,13 +81,15 @@ export function DiceRollScene({ sides, value, rolling, reducedMotion, playerName
     return () => cancelAnimationFrame(frame)
   }, [sides, shownValue, rolling, reducedMotion])
 
-  return createPortal(<dialog ref={dialog} className={`dice-cinematic ${rolling ? 'dice-cinematic--rolling' : 'dice-cinematic--result'}`} aria-labelledby={titleId} onCancel={onClose}>
+  return createPortal(<dialog ref={dialog} className={`dice-cinematic${freeRollHint ? ' dice-cinematic--free' : ''} ${rolling ? 'dice-cinematic--rolling' : 'dice-cinematic--result'}`} aria-labelledby={titleId} onCancel={event => { event.preventDefault(); onClose() }}>
     <button type="button" className="dice-cinematic__close" aria-label="Закрыть бросок" onClick={onClose}><X size={22} /></button>
     <div className="dice-cinematic__heading"><h2 id={titleId}>{title}</h2><p>{playerName || `Кость d${sides}`}</p></div>
     <div className="dice-cinematic__stage"><div className="dice-cinematic__circle" aria-hidden="true" /><canvas ref={canvas} aria-hidden="true" /></div>
     <div className="dice-cinematic__outcome" role="status" aria-live="polite">
-      <p>{rolling ? 'Кость катится…' : `Выпало ${shownValue}`}</p>
+      <p>{rolling ? 'Кость катится…' : check ? (check.success ? 'Успех' : 'Неудача') : `Выпало ${shownValue}`}</p>
       <span>{rolling ? `d${sides}` : resultDetails}</span>
+      {freeRollHint && <small>{freeRollHint}</small>}
+      {!rolling && check?.details && <div className="dialogue-roll-details">{check.details}</div>}
     </div>
     <button type="button" className="dice-cinematic__continue game-action" onClick={onClose}>{rolling ? 'Скрыть анимацию' : 'Продолжить'}</button>
   </dialog>, document.body)

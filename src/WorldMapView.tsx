@@ -1,7 +1,8 @@
+import { useMapLabels } from './map-labels'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Castle, Check, Clock3, Compass, Map as MapIcon, MapPin, Minus, Mountain, Navigation, Plus, Route, ScrollText, Trees } from 'lucide-react'
 import type { GameState, WorldMapLocation, WorldMapRoute } from './types'
-import { KIND_LABELS, ROUTE_LABELS, currentWorldLocation, routeDanger, shortestRoute, travelProposalText } from './world-travel'
+import { ARRIVAL_WARNING, KIND_LABELS, ROUTE_LABELS, currentWorldLocation, routeDanger, shortestRoute, travelProposalText } from './world-travel'
 import { CityOverviewView } from './CityOverviewView'
 import { paintWorld } from './world-map-ink'
 import { roadPoints, type Landscape } from './world-map-landscape'
@@ -95,6 +96,7 @@ function LocationMarker({ location, selected, current, onSelect }: { location: W
 
 export function WorldMapView({ state, busy, onTravel }: { state: GameState; busy: boolean; onTravel: (action: string) => void }) {
   const map = state.worldMap
+  const labels = useMapLabels()
   const [selectedId, setSelectedId] = useState(() => map?.currentLocationId ?? '')
   const [zoom, setZoom] = useState(1)
   const [pan, setPan] = useState<{ x: number; y: number } | null>(null)
@@ -104,7 +106,7 @@ export function WorldMapView({ state, busy, onTravel }: { state: GameState; busy
   const [cityLocationId, setCityLocationId] = useState('')
   if (!map) return <section className="world-map-empty"><Compass size={40}/><h1>Карта мира составляется</h1><p>Хранитель мира ещё связывает места этой кампании с географией.</p></section>
 
-  const cityLocation = map.locations.find((location) => location.id === cityLocationId && location.cityOverview)
+  const cityLocation = map.locations.find((location) => location.id === cityLocationId && (location.known || location.visited || location.id === map.currentLocationId) && location.cityOverview)
   if (cityLocation) return <CityOverviewView key={cityLocation.id} campaignName={state.campaign} location={cityLocation} onBack={() => setCityLocationId('')}/>
 
   // Даже проекция сервера не является причиной разрешать произвольный href в
@@ -170,7 +172,7 @@ export function WorldMapView({ state, busy, onTravel }: { state: GameState; busy
 
     <div className="world-map-layout">
       <div className="world-map-frame" style={{ aspectRatio: `${map.width} / ${map.height}`, minHeight: 0, alignSelf: 'start' }}>
-        <svg className={`world-map-canvas${zoom > 1 ? ' pannable' : ''}${panning ? ' panning' : ''}`} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} viewBox={`${viewX} ${viewY} ${viewWidth} ${viewHeight}`} role="img" aria-label={`Глобальная карта кампании ${state.campaign}`}
+        <svg ref={labels} className={`world-map-canvas${zoom > 1 ? ' pannable' : ''}${panning ? ' panning' : ''}`} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} viewBox={`${viewX} ${viewY} ${viewWidth} ${viewHeight}`} role="img" aria-label={`Глобальная карта кампании ${state.campaign}`}
           aria-description="Увеличенную карту можно перетаскивать левой кнопкой мыши. Клик по месту выбирает его."
           onPointerDown={(event) => {
             if (!event.isPrimary || event.button !== 0) return
@@ -261,7 +263,8 @@ export function WorldMapView({ state, busy, onTravel }: { state: GameState; busy
             <header><Route size={16}/><strong>Выбранный путь</strong></header>
             {route.locationIds.length ? <>
               <div className="route-chain">{routeNames.map((name, index) => <span key={`${name}-${index}`}>{name}{index < routeNames.length - 1 && <i>→</i>}</span>)}</div>
-              <dl><div><dt><Clock3 size={13}/>Путь</dt><dd>{transitionCount} {transitionCount === 1 ? 'переход' : transitionCount < 5 ? 'перехода' : 'переходов'}</dd></div><div><dt>Опасность</dt><dd className={`danger-${highestDanger}`}>{highestDanger}</dd></div></dl>
+              <dl><div><dt><Clock3 size={13}/>Путь</dt><dd>{transitionCount} {transitionCount === 1 ? 'переход' : transitionCount < 5 ? 'перехода' : 'переходов'}</dd></div><div><dt>Опасность в пути</dt><dd className={`danger-${highestDanger}`}>{highestDanger}</dd></div></dl>
+              {!combatActive && <p className="travel-warning">{ARRIVAL_WARNING}</p>}
               <button className="travel-button game-action is-primary" disabled={travelBlocked} onClick={proposeTravel}><Navigation size={16}/>{combatActive
                 ? 'Сначала завершите бой'
                 : busy
@@ -273,7 +276,7 @@ export function WorldMapView({ state, busy, onTravel }: { state: GameState; busy
                 ? 'Во время боя глобальное перемещение недоступно.'
                 : route.routes.length > 1 && nextStop
                   ? `Дальний путь проходит поэтапно: следующая локальная сцена откроется в точке «${nextStop.name}».`
-                : 'Переход начнётся после решения группы. Сервер учтёт время пути и создаст следующую локальную карту в точке назначения.'}</small>
+                : 'Группа решает вместе. Если вы один, путь начнётся сразу.'}</small>
             </> : <p className="route-missing">Из текущего места ещё не открыт путь к этой точке.</p>}
           </div>}
           {selected.history && <details className="location-history"><summary>История места</summary><p>{selected.history}</p></details>}

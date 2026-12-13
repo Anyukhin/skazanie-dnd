@@ -529,6 +529,7 @@ function mountPlan(rig: EquipmentRig, plan: MountPlan, offHandBusy = true): void
   if ((entry.slot === 'ring-protection' || entry.slot === 'ring-fire-resistance')
     && rig.mountRingOnFinger(plan.loaded.root, entry.slot === 'ring-protection' ? 'right' : 'left')) return
   if (entry.slot === 'brooch' && rig.mountBrooch(plan.loaded.root)) return
+  if (entry.slot === 'focus' && entry.key === 'holy-amulet' && rig.mountHolySymbol(root)) return
   for (const part of plan.parts) if (!rig.mountPart(part.object, part.key)) throw new Error(`Не удалось закрепить ${entry.key}/${part.key}`)
   if (entry.slot === 'body' && entry.coverage.length) rig.setCoverage(entry.coverage)
 }

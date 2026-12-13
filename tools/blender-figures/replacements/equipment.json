@@ -401,13 +401,13 @@
     {
       "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/shield.glb",
       "sourceSha256": "b158b82e2512b5a49cba61979ee38174c632dc6126643f75e0046698ff59b998",
-      "sha256": "b5696c75d14b65a0e3c92cd9751fa62d7adbbc012dd271f60fbcf41bc752af0d",
+      "sha256": "f5e872500e871eba8995254bf5644e605f190173d98264ff9cfa000279dd8a20",
       "targets": [
         "game",
         "bestiary"
       ],
       "file": "equipment/shield.glb",
-      "blendSha256": "15c6ea83a9e61a420ec31035683f6ae09561972364e1e1b15d0a98e77df3f7f9"
+      "blendSha256": "8cbf70398c1f91c48ab43a242ff9829147bdeda639e857c8449f186d4c45dddc"
     },
     {
       "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/wand.glb",

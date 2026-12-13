@@ -151,7 +151,7 @@ impl Resolve<'_> {
         // У простого шага нет вложенных последствий. Если шаг вызвал
         // другие события (например, урон), проигрываем весь префикс до них.
         if self.command["command_type"] == "MoveActor"
-            && self.events.iter().all(|event| matches!(event_type(event), "ActorMoved" | "AreaRevealed" | "TimeAdvanced"))
+            && self.events.iter().all(|event| matches!(event_type(event), "ActorMoved" | "ActorWalkAdjusted" | "AreaRevealed" | "TimeAdvanced"))
         {
             return Ok(());
         }

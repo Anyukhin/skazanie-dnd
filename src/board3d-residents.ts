@@ -13,6 +13,9 @@ type Screen = (p: T.Vector3) => { x: number; y: number; visible: boolean }
 // Бытовые присказки не входят в летопись, не сообщают сведения о мире
 // и не подменяют ответы собеседника. Одна строка на всех соседей.
 const lines = new Map<string, string[]>([
+  ['ares', ['Проходите к столу.', 'Кто видел гонца?', 'Дайте мне карту поближе.']],
+  ['ivara', ['Слушаю вас.', 'Пора менять караул.', 'Стража, внимание.']],
+  ['mira', ['Можно вас на минуту?', 'Тише, здесь хорошо слышно.', 'Надо успеть засветло.']],
   ['watch', ['Тише на повороте.', 'Погоди. Дай прислушаться…', 'Глаза бы на затылке…']],
   ['craft', ['Бережнее с инструментом.', 'Примерь ещё разок…', 'Вот так. Теперь ровнее.']],
   ['fish', ['Осторожно с леской.', 'Петля в петлю…', 'Ну и узелок.']],
@@ -71,7 +74,12 @@ export function createResidentLayer(views: ReadonlyMap<string, View>) {
       const allowed = enabled && !props.passClickThroughAnimation && !!actor.activity
         && !actor.defeated && view.restPose === 'idle' && root.visible && !view.loading
         && actorFootprintSize(actor) === 1 && revealedAt(map, actor.x, actor.y)
-      if (motion && (!allowed || motion.model !== model || motion.kind !== actor.activity?.kind)) {
+      const facing = allowed ? councilFacing(map, actor, false) : undefined
+      const court = facing == null ? undefined
+        : actor.id === 'astohan-ares' && actor.activity?.kind === 'study' ? 'ares'
+        : actor.id === 'astohan-mira' && actor.activity?.kind === 'study' ? 'mira'
+        : actor.id === 'astohan-ivara' && actor.activity?.kind === 'watch' ? 'ivara' : undefined
+      if (motion && (motion.court !== court || !allowed || motion.model !== model || motion.kind !== actor.activity?.kind)) {
         remove(actor.id)
         root.position.x = actor.x + .5
         root.position.z = actor.y + .5
@@ -81,7 +89,7 @@ export function createResidentLayer(views: ReadonlyMap<string, View>) {
       }
       if (!allowed) continue
       if (!motion) {
-        motion = createResidentMotion(model, actor, councilFacing(map, actor, false) ?? 0)
+        motion = createResidentMotion(model, actor, facing ?? 0, court)
         people.set(actor.id, motion)
       }
       motion.move(actor, now, from => revealedAt(map, from.x, from.y)
@@ -102,7 +110,7 @@ export function createResidentLayer(views: ReadonlyMap<string, View>) {
       if (!p.visible || p.x < -32 || p.x > width + 32 || p.y < -height * .5 || p.y > height) continue
       visible = true
       if (!hint || !nearby || props.talkingNpcId || props.walk?.combat || state.walking || p.y < 38 || p.x < 32 || p.x > width - 32) continue
-      const choices = lines.get(motion.kind)
+      const choices = lines.get(motion.court ?? motion.kind)
       if (!speech && choices && now >= next) {
         const text = source?.(actor.id) ?? choices[state.greeting ? 0 : 1 + phrase++ % 2]
         speech = { id: actor.id, text, until: now + Math.min(6, Math.max(2.6, text.length / 16)) }

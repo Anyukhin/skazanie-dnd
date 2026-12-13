@@ -163,9 +163,12 @@ fn whitelists_reject_client_mechanics() {
     assert_eq!(code(&guard::sanitize_player_item_command(&caller, &state, &item)), Some("INVALID_ITEM_POINT"));
     let loot = json!({ "command_type": "LootContainer", "actor_id": "hero", "container_id": "c", "lines": [{ "item_instance_id": "a", "price": 0 }] });
     assert_eq!(code(&guard::sanitize_player_loot_command(&caller, &state, &loot)), Some("LOOT_COMMAND_UNKNOWN_FIELD"));
-    let object = json!({ "command_type": "OperateSceneObject", "actor_id": "hero", "prop_id": "barrel", "intent": "topple", "approach": "force" });
-    let sanitized = guard::sanitize_player_combat_command(&caller, &state, &object, false).unwrap_or_default();
-    assert_eq!((sanitized["intent"].as_str(), sanitized["approach"].as_str()), (Some("inspect"), Some("hand")));
+    for (intent, expected) in [("topple", "topple"), ("ignite", "ignite"), ("unsupported", "inspect")] {
+        let object = json!({ "command_type": "OperateSceneObject", "actor_id": "hero", "prop_id": "barrel", "intent": intent, "approach": "force", "damage": 99, "success": true });
+        let sanitized = guard::sanitize_player_combat_command(&caller, &state, &object, false).unwrap_or_default();
+        assert_eq!((sanitized["intent"].as_str(), sanitized["approach"].as_str()), (Some(expected), Some("hand")));
+        assert!(sanitized.get("damage").is_none() && sanitized.get("success").is_none());
+    }
 }
 
 #[test]

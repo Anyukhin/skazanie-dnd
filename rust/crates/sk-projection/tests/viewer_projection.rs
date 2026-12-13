@@ -1054,8 +1054,29 @@ fn audience_light_only_shows_the_authored_hall_and_preserves_unseen_tokens_and_e
     dark["mechanics"]["active_effects"][0]["obscurement"] = json!("magical-darkness");
     assert_eq!(&room(&dark, &user(), "hero")["scene"]["map"]["layers"]["revealed"], fog);
 
+    // Одного изменения плана недостаточно. Подтверждённое опрокидывание
+    // стола не гасит свет и не раскрывает людей или эффекты за туманом.
+    let mut toppled = state.clone();
+    let mut changed = gallery.clone();
+    changed.prop_mut("war-table").unwrap().state = "toppled".into();
+    toppled["scene"]["map"] = map::serialize_tactical_map(&changed).unwrap();
+    assert_eq!(&room(&toppled, &user(), "hero")["scene"]["map"]["layers"]["revealed"], fog);
+    toppled["mechanics"]["scene_interactions"]["war-table"]["state"] = json!("toppled");
+    let lit = room(&toppled, &user(), "hero");
+    assert_eq!(lit["scene"]["map"]["layers"]["revealed"], view["scene"]["map"]["layers"]["revealed"]);
+    assert_eq!(lit["scene_npcs"], json!([]));
+    assert_eq!(lit["mechanics"]["active_effects"], json!([]));
+    let props = lit["scene"]["map"]["props"].as_array().unwrap();
+    assert!(props.iter().any(|prop| prop["id"] == "war-table" && prop["state"] == "toppled"));
+    for id in ["throne", "gallery-pillar-1"] {
+        assert!(props.iter().any(|prop| prop["id"] == id));
+    }
+
     // У изменённой карты могут совпадать идентификатор, зерно и все зоны.
     map::set_edge_json(&mut gallery, 14, 4, 14, 5, &json!({ "kind": "wall", "blocksMove": true, "blocksSight": true })).unwrap();
+    map::set_edge_json(&mut changed, 14, 4, 14, 5, &json!({ "kind": "wall", "blocksMove": true, "blocksSight": true })).unwrap();
+    toppled["scene"]["map"] = map::serialize_tactical_map(&changed).unwrap();
+    assert_eq!(&room(&toppled, &user(), "hero")["scene"]["map"]["layers"]["revealed"], fog);
     let mut edited = state.clone();
     edited["scene"]["map"] = map::serialize_tactical_map(&gallery).unwrap();
     edited["scene"]["cells"] = json!(map::legacy_cells_from_tactical_map(&gallery));

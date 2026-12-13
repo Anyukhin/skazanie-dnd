@@ -734,7 +734,11 @@ fn validate_ability_generation(source: Option<&Value>, abilities: &Abilities, op
     let origin_bonuses = ability_score_map(field("originBonuses"), "character.abilityGeneration.originBonuses", 0, 10)?;
     let expected_bonuses = sorted_numbers(&array_of(bonus_profile.get("bonuses")).iter().map(|value| js::number(Some(value))).collect::<Vec<_>>());
     let actual_bonuses = sorted_numbers(&origin_bonuses.0.iter().filter(|value| **value != 0).map(|value| *value as f64).collect::<Vec<_>>());
-    if numbers_json(&actual_bonuses) != numbers_json(&expected_bonuses) {
+    let alternate = bonus_profile.get("alternate_bonuses").is_some_and(|values| {
+        let scores = sorted_numbers(&array_of(Some(values)).iter().map(|value| js::number(Some(value))).collect::<Vec<_>>());
+        numbers_json(&actual_bonuses) == numbers_json(&scores)
+    });
+    if !alternate && numbers_json(&actual_bonuses) != numbers_json(&expected_bonuses) {
         return invalid("Бонусы происхождения не соответствуют выбранному серверному профилю", "IMPORT_ABILITY_BUDGET_INVALID");
     }
     let Some(species_option) = species_option_for(&js::s(field("speciesOptionId")), ruleset_id)? else {

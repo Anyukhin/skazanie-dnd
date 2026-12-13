@@ -108,6 +108,26 @@ const fireball = {
   shape: 'sphere', sizeFeet: 20, durationMs: 480,
 }
 
+test('громкость игрока применяется после сведения клипов, включая браузер без компрессора', async () => {
+  for (const compress of [true, false]) {
+    const context = new FakeContext()
+    if (!compress) context.createDynamicsCompressor = undefined
+    const manifest = JSON.parse(readFileSync(join(repositoryRoot, 'public/assets/audio/combat/manifest.json'), 'utf8'))
+    const audio = createCombatAudio({ audioContextFactory: () => context, manifest, volume: .25, loader: async () => ({ duration: .6 }) })
+    try {
+      await audio.unlock()
+      await audio.playCue(fireball, 'start')
+      const mix = context.sources[0].destination.destination
+      assert.equal(mix instanceof FakeCompressor, compress)
+      const volume = compress ? mix.destination : mix
+      assert.equal(volume.destination, context.destination)
+      assert.equal(volume.gain.value, .25)
+      audio.setEffectsVolume(.08)
+      assert.equal(volume.gain.value, .08)
+    } finally { await audio.dispose() }
+  }
+})
+
 test('повтор HTTP/SSE Скорохода и переподключение не повторяют звук одного накладывания на несколько целей', async () => {
   const context = new FakeContext()
   const clock = timers()

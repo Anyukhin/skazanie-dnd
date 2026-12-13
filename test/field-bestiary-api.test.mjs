@@ -15,7 +15,7 @@ const read = (client, id, status = 200) => client.get(path + '?actorId=' + id).t
 const write = (client, key, actorId, action = 'buy', data = {}) =>
   client.post(path, { actorId, action, ...data }, { idempotencyKey: key })
 const room = async client => expectStatus(await client.get('/api/rooms/' + code)).state
-const noLeak = value => assert.doesNotMatch(JSON.stringify(value), /ЛИЧНАЯ-ЗАПИСЬ|field_bestiaries|note_ref|FieldBestiaryNoteWritten/u)
+const noLeak = value => assert.doesNotMatch(JSON.stringify(value), /ЛИЧНАЯ-ЗАПИСЬ|field_bestiaries|note_ref|FieldBestiaryNoteWritten|FieldBestiaryPageRead/u)
 const coin = p => p.currency.gold * 100 + p.currency.silver * 10 + p.currency.copper + p.currency.platinum * 1000
 
 async function stormberg() {
@@ -146,6 +146,60 @@ test('библиотека, покупка, личная встреча и за�
   assert.ok(!JSON.stringify(replay.state).includes(secret))
   expectStatus(await write(owner, 'erase', first, 'note', { entryId: 'wolf', note: '' }))
   assert.equal((await read(owner, first)).entries.find(e => e.id === 'wolf').note, '')
+})
+
+test('выписка и рассказ Ареса остаются в личной книге без боя, побед и закрытых сведений', { timeout: runnerTimeout(90_000) }, async t => {
+  const server = await startTestServer(t, { storagePrefix: 'skazanie-book-research-' })
+  const { client: gm } = await setupAdmin(server)
+  const state = await stormberg()
+  state.enemies = []
+  state.players[1].currency.gold = 9
+  await createCampaign(gm, { code, state })
+  const { client: a } = await addPlayer(server, gm, code, { heroIds: [first] })
+  const { client: b } = await addPlayer(server, gm, code, { heroIds: [second] })
+  const copy = (key = 'page', entryId = 'wolf') => write(a, key, first, 'read', { entryId })
+  const move = (key, x, y) => sendCommand(a, code, key, { actor_id: first, command_type: 'MoveActor', to: { x, y } })
+  expectStatus(await move('desk', 10, 9))
+  expectStatus(await copy('without-book'), 403)
+  expectStatus(await write(a, 'purchase-a', first))
+  expectStatus(await write(b, 'purchase-b', second))
+  expectStatus(await write(b, 'foreign', first, 'read', { entryId: 'wolf' }), 403)
+  expectStatus(await copy('not-on-shelf', 'young-red-dragon'), 400)
+  expectStatus(await write(a, 'forged', first, 'read', { entryId: 'wolf', source: 'Помню чудовище' }), 400)
+  expectStatus(await copy())
+  expectStatus(await copy())
+  expectStatus(await copy('page', 'giant-rat'), 409)
+  const learned = (book, id) => book.entries.find(entry => entry.id === id)
+  const wolf = learned(await read(a, first), 'wolf')
+  assert.deepEqual(wolf.sources, ['Архив Сломанного Клыка'])
+  assert.equal(wolf.canRead, false)
+  assert.deepEqual(learned(await read(b, second), 'wolf').sources, [])
+  expectStatus(await write(a, 'page-note', first, 'note', { entryId: 'wolf', note: secret }))
+  expectStatus(await move('king', 12, 5))
+  const command = { command_type: 'ChooseDialogueOption', actor_id: first, npc_id: 'astohan-ares', option_id: 'sargat' }
+  const say = async () => expectStatus(await sendCommand(a, code, 'king-sargat', command))
+  const result = await say()
+  noLeak(result)
+  assert.equal((await say()).idempotent_replay, true)
+  const book = await read(a, first)
+  const dragon = learned(book, 'young-red-dragon')
+  assert.deepEqual(dragon?.sources, ['Рассказ короля Ареса'])
+  assert.equal(learned(await read(b, second), 'young-red-dragon'), undefined)
+  for (const article of [wolf, dragon]) {
+    assert.equal(article.encountered, false)
+    assert.equal(article.victories, 0)
+    assert.deepEqual(article.observations, [])
+    assert.doesNotMatch(JSON.stringify(article), /stat_block|[Hh][Pp]|armor|save_dc|source_url|gm_only|Саргат|clue|location_id|action_id/u)
+  }
+  noLeak(await room(b))
+  noLeak(await read(b, second))
+  await server.restart()
+  assert.deepEqual((await read(a, first)).entries, book.entries)
+  expectStatus(await copy())
+  const replay = await readJournal(server, code, { useSnapshots: false })
+  assert.equal(replay.events.filter(e => e.event_type === 'FieldBestiaryPageRead').length, 1)
+  assert.deepEqual(replay.state.mechanics.field_bestiaries[first].entries['young-red-dragon'].sources, dragon.sources)
+  assert.deepEqual(replay.state.mechanics.field_bestiaries[second].entries, {})
 })
 
 test('книги можно читать в самом архиве и у представителей других городов', { timeout: runnerTimeout(90_000) }, async t => {

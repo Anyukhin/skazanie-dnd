@@ -43,8 +43,8 @@ import { TableLobby, TableRequests } from './GameTable'
 import { readiedStatus } from './ready-action'
 import { AudioMixerIntro, type AudioMixPatch } from './AudioMixer'
 import { actionAudioKeyForElement, turnStartAudioKey } from './action-audio'
-import { normalizeVoiceMode, pickNarrationVoice, shouldAutoSpeak, type NarrationVoiceMode } from './narration-tts.mjs'
-import { cancelNarration, observeVoices, russianVoiceAvailable, speakNarration } from './narration-speech'
+import { normalizeVoiceMode, shouldAutoSpeak, type NarrationVoiceMode } from './narration-tts.mjs'
+import { cancelNarration, chosenVoice, observeVoices, speakNarration, type LocalVoice } from './narration-speech'
 import { reactionSlotChoices } from './tactical-ui'
 import { MapImportModal } from './MapImportModal'
 import { MerchantScreen } from './MerchantView'
@@ -91,7 +91,7 @@ const NO_BATTLE_LOG: BattleEvent[] = []
 
 // Торговли здесь нет намеренно: она открывается модальным окном поверх комнаты,
 // а не отдельным разделом. Второго пути к ней быть не должно.
-type View = 'room' | 'world-map' | 'journal' | 'characters' | 'inventory' | 'settings' | 'admin' | 'combat-lab'
+type View = 'room' | 'world-map' | 'tasks' | 'journal' | 'events' | 'characters' | 'inventory' | 'settings' | 'admin' | 'combat-lab'
 
 /** Слава приходит с сервера ступенями, а не числом: показываем то же словом. */
 const UI_SCALE_KEY = 'skazanie-ui-scale-v3'
@@ -174,13 +174,12 @@ type SidebarReputation = { label: string; known: boolean }
 
 /** Верхнее меню. На телефоне те же разделы открываются по кнопке. */
 function Sidebar({
-  isAdmin, collapsed, onCollapse, view, onNavigate, questMenu,
+  isAdmin, collapsed, onCollapse, view, onNavigate,
   canManageLifecycle, lifecycleStatus, lifecycleBusy, onChangeLifecycle,
   masterMenuOpen, masterMenuRef, campaignControlBusy, arcChainEnabled, persistentCampaign, onToggleMasterMenu,
   onRunCampaignControl, onImportMap, accountName, activeHeroName, onLogout, onOpenCampaigns,
 }: {
   isAdmin: boolean; collapsed: boolean; onCollapse: (collapsed: boolean) => void; view: View; onNavigate: (view: View) => void
-  questMenu: React.ReactNode
   canManageLifecycle: boolean; lifecycleStatus: string; lifecycleBusy: boolean; onChangeLifecycle: (action: SidebarLifecycleAction) => void
   masterMenuOpen: boolean; masterMenuRef: React.RefObject<HTMLDivElement | null>
   campaignControlBusy: boolean; arcChainEnabled: boolean; persistentCampaign: boolean; onToggleMasterMenu: () => void
@@ -206,10 +205,11 @@ function Sidebar({
       desktop.removeEventListener('change', close)
     }
   }, [collapsed, onCollapse])
+  const activeSection = view === 'journal' || view === 'events' ? 'tasks' : view
   const item = (target: View, label: string, title: string, icon: React.ReactNode) => <button
     type="button"
-    className={`rail-item ${view === target ? 'active' : ''}`}
-    aria-current={view === target ? 'page' : undefined}
+    className={`rail-item ${activeSection === target ? 'active' : ''}`}
+    aria-current={activeSection === target ? 'page' : undefined}
     aria-label={title}
     title={title}
     onClick={() => onNavigate(target)}
@@ -233,8 +233,7 @@ function Sidebar({
         <div className="rail-sections">
           {item('room', 'Игра', 'Игровая комната', <MapSymbol />)}
           {item('world-map', 'Мир', 'Глобальная карта', <Globe2 size={22} strokeWidth={1.6} />)}
-          {item('journal', 'Журнал', 'Журнал кампании', <ScrollText size={22} strokeWidth={1.6} />)}
-          {questMenu}
+          {item('tasks', 'Задачи', 'Задачи', <ScrollText size={22} strokeWidth={1.6} />)}
           {item('characters', 'Отряд', 'Персонажи', <Users size={22} strokeWidth={1.6} />)}
           {item('inventory', 'Вещи', 'Инвентарь', <BackpackIcon />)}
         </div>
@@ -1006,7 +1005,7 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
   const [campaignAiBusy, setCampaignAiBusy] = useState(false)
   const [campaignAiError, setCampaignAiError] = useState('')
   const [editingPlayerId, setEditingPlayerId] = useState<string | null>(null)
-  const [editorInitialTab, setEditorInitialTab] = useState<'sheet' | 'story' | 'advancement'>('sheet')
+  const [editorInitialTab, setEditorInitialTab] = useState<'sheet' | 'story' | 'advancement' | 'preparation'>('sheet')
   const [editorRequestLevelUp, setEditorRequestLevelUp] = useState(false)
   const [creatingPlayerId, setCreatingPlayerId] = useState<string | null>(null)
   // Закрытый мастер не должен открываться заново на том же экране: иначе
@@ -1046,14 +1045,16 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
   // Подсказки по умолчанию включены: их и просили ради новичков за столом.
   // Выключенные не доезжают до панели вовсе, а не прячутся стилем.
   const [actionHintsEnabled, setActionHintsEnabled] = useState(() => window.localStorage.getItem(ACTION_HINTS_KEY) !== 'false')
-  const [narrationVoices, setNarrationVoices] = useState<SpeechSynthesisVoice[]>([])
+  const [narrationVoices, setNarrationVoices] = useState<LocalVoice[]>([])
   // Мастер создания мира живёт внутри модального окна кампаний, но звук о нём
   // знать обязан: тема мастерской включается именно там.
   const [worldWizardOpen, setWorldWizardOpen] = useState(false)
-  // Русского голоса нет — озвучки нет вовсе: читать русский текст английским
-  // голосом хуже, чем молчать. Настройка и кнопка в таком случае не рисуются.
-  const narrationVoice = useMemo(() => pickNarrationVoice(narrationVoices), [narrationVoices])
-  const voiceSupported = russianVoiceAvailable(narrationVoices)
+  const narrationVoice = useMemo(() => chosenVoice(narrationVoices, 'narrator'), [narrationVoices])
+  const [voiceError, setVoiceError] = useState('')
+  function readMessage(text: string) {
+    setVoiceError('')
+    speakNarration(text, narrationVoice, () => setVoiceError('Голос недоступен. Выберите другой в опциях.'))
+  }
   // Подсказки считает сервер и кладёт в проекцию комнаты; клиент только решает,
   // показывать ли их этому игроку.
   const actionHints = actionHintsEnabled ? (state.suggested_actions ?? []) : []
@@ -1399,13 +1400,22 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
   // Автоозвучка читает только завершённый нарратив. Стриминговые куски сюда не
   // попадают: сообщение появляется в ленте уже целым, и голос не заикается.
   const spokenMessageId = useRef<string | null>(null)
+  const spokenRoom = useRef('')
+  useEffect(() => cancelNarration, [state.sessionCode])
   useEffect(() => {
     if (!latestNarratorMessage) return
+    if (spokenRoom.current !== state.sessionCode) {
+      // Не зачитываем историю заново при входе или смене партии.
+      spokenRoom.current = state.sessionCode
+      spokenMessageId.current = latestNarratorMessage.id
+      return
+    }
     if (spokenMessageId.current === latestNarratorMessage.id) return
     spokenMessageId.current = latestNarratorMessage.id
     if (!shouldAutoSpeak(latestNarratorMessage, voiceMode)) return
-    speakNarration(latestNarratorMessage.text, narrationVoice)
-  }, [latestNarratorMessage, voiceMode, narrationVoice])
+    if (document.hidden || view === 'settings' || document.querySelector('.sk-prologue[open], .royal-audience[open]')) return
+    readMessage(latestNarratorMessage.text)
+  }, [latestNarratorMessage, voiceMode, narrationVoice, state.sessionCode, view])
   useEffect(() => {
     const restoreTitle = () => {
       if (!document.hidden) document.title = normalDocumentTitle.current
@@ -1850,7 +1860,6 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
         onCampaigns={() => setCampaignsOpen(true)} onInvite={() => setInviteOpen(true)} onLogout={onLogout}
         onCreate={() => openHeroEditor(activePlayer.id)} /> : <>
       <Sidebar
-        questMenu={<PartyQuestHud state={state} weather={state.weather_by_actor?.[activePlayer.id] ?? state.weather} onResolvePromise={isAdmin ? (heroId, promiseId, status) => { void resolveNpcPromise(heroId, promiseId, status) } : undefined} />}
         isAdmin={isAdmin}
         collapsed={sidebarCollapsed}
         onCollapse={setSidebarCollapsed}
@@ -1990,13 +1999,16 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
             chronicleStatus={roomHeaderBar}
             freeRoll={combatActive ? undefined : <DiceTray key={state.sessionCode} panel latestRoll={state.lastDiceRoll} onRoll={(sides) => rollFreeDie(activePlayer.id, sides)} onRollSettled={playDiceSettled} />}
           >
-            <ChatPanel onOpenJournal={() => navigate('journal')} campaignId={state.sessionCode} connected={connectionState === 'connected'} messages={state.messages} isNarrating={state.isNarrating} interaction={state.agentInteraction} scenarioChoices={state.scenario_choices} players={partyPlayers} typingActorIds={visibleTypingActorIds} currentPlayerId={activePlayer.id} canAct={canAct} combatActive={combatActive} suggestedActions={actionHints} sceneKey={`${state.scene.location}|${state.scene.title}`} onVote={(optionId) => voteAgentInteraction(activePlayer.id, optionId)} onAbstain={() => { void abstainAgentInteraction(activePlayer.id) }} onRollInteraction={() => { void rollAgentInteraction(activePlayer.id) }} onContinueInteraction={() => { void continueSceneInteraction() }} onScenarioChoice={(choice) => { void proposeScenarioChoice(activePlayer.id, choice.line_id, choice.choice) }} onWhy={() => { void submitAction('/why', activePlayer.id) }} onSpeak={voiceSupported && voiceMode !== 'off' ? (text) => speakNarration(text, narrationVoice) : null} combatBeatsFor={combatBeatsFor} />
+            <ChatPanel onOpenJournal={() => navigate('journal')} campaignId={state.sessionCode} connected={connectionState === 'connected'} messages={state.messages} isNarrating={state.isNarrating} interaction={state.agentInteraction} scenarioChoices={state.scenario_choices} players={partyPlayers} typingActorIds={visibleTypingActorIds} currentPlayerId={activePlayer.id} canAct={canAct} combatActive={combatActive} suggestedActions={actionHints} sceneKey={`${state.scene.location}|${state.scene.title}`} onVote={(optionId) => voteAgentInteraction(activePlayer.id, optionId)} onAbstain={() => { void abstainAgentInteraction(activePlayer.id) }} onRollInteraction={() => { void rollAgentInteraction(activePlayer.id) }} onContinueInteraction={() => { void continueSceneInteraction() }} onScenarioChoice={(choice) => { void proposeScenarioChoice(activePlayer.id, choice.line_id, choice.choice) }} onWhy={() => { void submitAction('/why', activePlayer.id) }} onSpeak={narrationVoice && voiceMode !== 'off' ? readMessage : null} combatBeatsFor={combatBeatsFor} />
           </DungeonMap>
         </div>}
         {view === 'world-map' && <WorldMapView state={state} busy={travelBlocked} onTravel={(action) => {
           void submitAction(action, activePlayer.id).then((outcome) => { if (outcome.ok) navigate('room') })
         }} />}
-        {view === 'journal' && <JournalView state={state} questBusy={gameSession.questDecisionBusy}
+        {(view === 'tasks' || view === 'journal' || view === 'events') && <JournalView state={state} questBusy={gameSession.questDecisionBusy}
+          section={view} onSection={navigate} onMap={() => navigate('world-map')} onRoom={() => navigate('room')}
+          hints={actionHints}
+          context={<PartyQuestHud state={state} weather={state.weather_by_actor?.[activePlayer.id] ?? state.weather} onResolvePromise={isAdmin ? (heroId, promiseId, status) => { void resolveNpcPromise(heroId, promiseId, status) } : undefined} />}
           canAbandonQuest={canAct && !combatActive}
           onAbandonQuest={(questId) => {
             void gameSession.requestQuestDecision(activePlayer.id, questId, 'abandon').then((opened) => {
@@ -2011,7 +2023,7 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
         {view === 'characters' && <PartyPage key={state.sessionCode} account={account} state={state} players={partyPlayers} selectedId={activePlayer.id} turnId={turnActorId} combatActive={combatActive} accessibleHeroIds={accessibleHeroIds} ownedHeroIds={ownedHeroIds} statusByHero={heroStatusByHero}
           canInvite={!state.partyTable && canManageLifecycle && lifecycleStatus === 'active'} canAct={canAct}
           onInvite={() => setInviteOpen(true)} onSelect={setSelectedHeroId} onEdit={openHeroEditor}
-          onOpenInventory={() => navigate('inventory')} onOpenJournal={() => navigate('journal')} onOpenRoom={() => navigate('room')}
+          onOpenInventory={() => navigate('inventory')} onOpenJournal={() => navigate('tasks')} onOpenRoom={() => navigate('room')}
           onStartRest={(kind) => startRest(activePlayer.id, kind)} />}
         {view === 'inventory' && <InventoryView
           bestiaryReader={bestiaryReader}
@@ -2039,7 +2051,7 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
         />}
         {view === 'settings' && <SettingsView
           textControls={<TableTextControls scale={tableText} onChange={changeTableText} narration={latestNarratorMessage?.text} />}
-          audioPlaceLabel={audioPlaceLabel} onAudioSettingsChange={updateAudioSettings} onPreviewMusic={previewMusic} onPreviewEffects={previewEffects} health={aiHealth} campaignAi={campaignAi} currentRulesetId={state.ruleset_id} campaignAiBusy={campaignAiBusy} campaignAiError={campaignAiError} uiScale={uiScale} autoAttackRoll={autoAttackRoll} scenicBackdrop={scenicBackdrop} boardLighting={boardLighting} combatAnimations={combatAnimations} atmosphereSettings={atmosphereSettings} notificationPermission={notificationPermission} voiceMode={voiceMode} voiceSupported={voiceSupported} onVoiceModeChange={setVoiceMode} actionHintsEnabled={actionHintsEnabled} onActionHintsEnabledChange={setActionHintsEnabled} onCampaignAiChange={(patch) => { void updateCampaignAi(patch) }} onCampaignRulesetChange={(rulesetId) => { void updateCampaignRuleset(rulesetId) }} onCampaignHouseRuleChange={(houseRuleId, enabled) => { void updateCampaignHouseRule(houseRuleId, enabled) }} onUiScaleChange={setUiScale} onAutoAttackRollChange={setAutoAttackRoll} onScenicBackdropChange={setScenicBackdrop} onBoardLightingChange={setBoardLighting} onCombatAnimationsChange={setCombatAnimations} onRequestNotifications={() => { void requestTurnNotifications() }} />}
+          audioPlaceLabel={audioPlaceLabel} onAudioSettingsChange={updateAudioSettings} onPreviewMusic={previewMusic} onPreviewEffects={previewEffects} health={aiHealth} campaignAi={campaignAi} currentRulesetId={state.ruleset_id} campaignAiBusy={campaignAiBusy} campaignAiError={campaignAiError} uiScale={uiScale} autoAttackRoll={autoAttackRoll} scenicBackdrop={scenicBackdrop} boardLighting={boardLighting} combatAnimations={combatAnimations} atmosphereSettings={atmosphereSettings} notificationPermission={notificationPermission} voiceMode={voiceMode} voices={narrationVoices} onVoiceModeChange={mode => { cancelNarration(); setVoiceMode(mode) }} actionHintsEnabled={actionHintsEnabled} onActionHintsEnabledChange={setActionHintsEnabled} onCampaignAiChange={(patch) => { void updateCampaignAi(patch) }} onCampaignRulesetChange={(rulesetId) => { void updateCampaignRuleset(rulesetId) }} onCampaignHouseRuleChange={(houseRuleId, enabled) => { void updateCampaignHouseRule(houseRuleId, enabled) }} onUiScaleChange={setUiScale} onAutoAttackRollChange={setAutoAttackRoll} onScenicBackdropChange={setScenicBackdrop} onBoardLightingChange={setBoardLighting} onCombatAnimationsChange={setCombatAnimations} onRequestNotifications={() => { void requestTurnNotifications() }} />}
         {view === 'admin' && isAdmin && <AdminView account={account} state={state} onUpdateWorld={updateWorld} onAssembleEncounter={assembleEncounter} onAssembleMerchant={assembleMerchant} onMoveMerchant={moveMerchant} onSetMerchantAvailability={setMerchantAvailability} />}
         {view === 'combat-lab' && isAdmin && <CombatLabView combatAudio={combatAudio ?? undefined} soundMuted={atmosphereSettings.effectsMuted} onSoundMutedChange={changeEffectsMuted} />}
       </main>
@@ -2122,6 +2134,7 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
           показывает их по порядку. */}
       <ErrorToasts sources={[
         { text: directorError },
+        { text: voiceError, onDismiss: () => setVoiceError('') },
         { text: characterCreationError },
         { text: joinError },
         { text: lifecycleError },
@@ -2160,7 +2173,9 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
           // и сообщение об ошибке повторного запуска.
           setEditingPlayerId(null)
           await applyPilotBuild(creatingPlayerId, build)
-          setEditorInitialTab('sheet')
+          // У готового паладина ещё пустой список заклинаний.
+          setEditorInitialTab(build.class === 'paladin' ? 'preparation' : 'sheet')
+          if (build.class === 'paladin') setEditingPlayerId(creatingPlayerId)
           setEditorRequestLevelUp(false)
         }}
         startLevel={state.character_start_level ?? 1}
@@ -2193,6 +2208,7 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
         rulesetId={state.ruleset_id}
         progression={progression}
         targetLevel={state.character_start_level}
+        combatActive={combatUnderway}
         initialTab={editorInitialTab}
         phbCatalog={characterCreationCatalog?.phb}
         catalogPolicy={characterCreationCatalog?.catalog_policy}

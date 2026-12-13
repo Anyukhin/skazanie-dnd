@@ -276,7 +276,7 @@ export function PartyPage({ account, state, players, selectedId, turnId, combatA
           {leadQuest
             ? <p>{leadQuest.title}{leadQuest.clock && leadQuest.clock.max > 0 ? ` · ${localizedQuestClockLabel(leadQuest.clock.label).toLocaleLowerCase('ru')}: ${leadQuest.clock.current} из ${leadQuest.clock.max}` : ''}</p>
             : <p>Отряд ещё не взял ни одной задачи.</p>}
-          <button type="button" className="party-link game-action is-primary is-next is-compact" onClick={onOpenJournal}>Открыть журнал</button>
+          <button type="button" className="party-link game-action is-primary is-next is-compact" onClick={onOpenJournal}>Открыть задачи</button>
         </div>
       </section>
     </div>

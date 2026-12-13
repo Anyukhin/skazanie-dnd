@@ -144,8 +144,8 @@
     },
     {
       "path": "data/dndsu-spell-mechanics-overrides.json",
-      "sha256": "4c78b4077e389ad1d022dad63e709170915e001a0a63ffe4d0428101c5172a0a",
-      "size_bytes": 337135,
+      "sha256": "cd83c88ad53781568a312b3515cc88751d804e1c4831312e610d02ac091b6e77",
+      "size_bytes": 339022,
       "source_id": "dndsu-compatibility-index",
       "rights_status": "review_required"
     },
@@ -159,19 +159,19 @@
     },
     {
       "path": "data/character-creation-policy-v1.json",
-      "sha256": "618a4b820a99ee7499bac6167c388169bfcb2e9666d2af0b186cc7b9f8f8afce",
-      "size_bytes": 1746,
+      "sha256": "977d6a318c68c7f3bf2393657153e54010ed2e755f90422be29083cb67b6d02e",
+      "size_bytes": 20095,
       "source_id": "srd-5.2.1",
       "rights_status": "project_license_required",
-      "notes": "Каталог видов и политики прибавок характеристик редакции 2024."
+      "notes": "Виды из PHB 2024 и дополнений Wizards of the Coast с указанием книги и ссылки D&D Beyond в source_book и source_url. Сохранены десять прежних идентификаторов. Прибавки характеристик задаёт предыстория."
     },
     {
       "path": "data/character-creation-dnd-5e-2014.json",
-      "sha256": "5eb73a9a344bc0b79c550e8e5603e27ee295ada01316f924f4bee462be99fb17",
-      "size_bytes": 20626,
+      "sha256": "cec38166fd081e2b9c3add9285f51b453a10c67557b27fbf2d172f3ef65a13a0",
+      "size_bytes": 62342,
       "source_id": "dndsu-5e14-core",
       "rights_status": "project_license_required",
-      "notes": "Структурированные механические факты рас, подрас, обязательных выборов и основных особенностей PHB 2014; полные тексты источника не включены."
+      "notes": "Механические сведения о расах и подрасах из PHB 2014 и дополнений Wizards of the Coast. Ссылки на dnd.su и D&D Beyond указаны в source_url, книги дополнений — в source_book. Полные тексты источников не включены."
     },
     {
       "path": "data/backgrounds-dnd-5e-2014.json",

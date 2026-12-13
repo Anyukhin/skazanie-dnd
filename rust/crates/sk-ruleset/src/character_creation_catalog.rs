@@ -29,9 +29,22 @@ pub fn parse_creation_policy(file: &str, text: &str, ruleset_id: &str) -> Conten
     content::root_object(file, &policy)?;
     assert_policy(&policy).map_err(|message| ContentError::new(file, message))?;
     content::root_str(file, &policy, "ruleset_id", ruleset_id)?;
-    content::keyed_records(file, &policy, "origin_bonus_profiles", "id")?;
+    for (id, profile) in content::keyed_records(file, &policy, "origin_bonus_profiles", "id")? {
+        if profile.get("alternate_bonuses").is_some()
+            && (ruleset_id != DND_2014_RULESET_ID || profile["bonuses"] != json!([2, 1]) || profile["alternate_bonuses"] != json!([1, 1, 1]))
+        {
+            return Err(ContentError::at(file, id, "неверный выбор прибавок вида"));
+        }
+    }
     for (index, (_, species)) in content::keyed_records(file, &policy, "species_options", "id")?.into_iter().enumerate() {
         let label = content::record_label("species_options", index, species);
+        if species.get("source_book").is_some() {
+            content::required_str(file, species, "source_book", &label)?;
+            content::required_str(file, species, "source_url", &label)?;
+            if !matches!(species["base_speed"].as_u64(), Some(25 | 30 | 35 | 40)) || !matches!(species["size"].as_str(), Some("small" | "medium")) {
+                return Err(ContentError::at(file, label, "неверный размер или скорость вида"));
+            }
+        }
         let groups = match species.get("choice_groups") {
             None => &[][..],
             Some(Value::Array(groups)) => groups.as_slice(),
@@ -311,6 +324,10 @@ pub fn species_benefits_for(species_option_id: &str, ruleset_id: &str, choices: 
         .collect();
     let ancestry = selected.iter().find(|entry| entry.get("kind").and_then(Value::as_str) == Some("ancestry"));
     let mut mechanics = defined(option.get("mechanics")).map(object_of).unwrap_or_default();
+    // У новых наследий выбор сопротивления не включает старое дыхание 2014.
+    if let Some(resistance) = selected.iter().find(|entry| entry["kind"] == "resistance").and_then(|entry| entry.get("resistance")) {
+        mechanics.insert("damage_resistances".into(), json!([resistance]));
+    }
     if let Some(ancestry) = ancestry {
         let resistances = unique_values(
             crate::support::spread_items(defined(mechanics.get("damage_resistances")))
@@ -342,7 +359,13 @@ pub fn species_benefits_for(species_option_id: &str, ruleset_id: &str, choices: 
         benefits.insert("race_id".into(), race.clone());
     }
     benefits.insert("subrace_id".into(), defined(option.get("subrace_id")).cloned().unwrap_or(Value::Null));
-    benefits.insert("size".into(), defined(option.get("size")).cloned().unwrap_or(Value::Null));
+    benefits.insert("size".into(), ids_of_kind("size").into_iter().next().or_else(|| defined(option.get("size")).cloned()).unwrap_or(Value::Null));
+    if let Some(book) = option.get("source_book") {
+        benefits.insert("source_book".into(), book.clone());
+    }
+    if let Some(kind) = option.get("creature_type") {
+        benefits.insert("creature_type".into(), kind.clone());
+    }
     benefits.insert("base_speed".into(), js::num(js::number(option.get("base_speed"))));
     benefits.insert("choices".into(), resolved.get("choices").cloned().unwrap_or(Value::Null));
     benefits.insert("languages".into(), union(option.get("languages"), selected_languages));
@@ -384,6 +407,22 @@ pub fn validate_species_origin_bonuses(
     let fixed = defined(profile.get("fixed_bonuses"));
     let excluded: Vec<String> = array(profile.get("excluded_choices")).iter().map(|entry| string_of(Some(entry))).collect();
     let number_or_zero = |value: Option<&Value>| js::number(Some(defined(value).unwrap_or(&json!(0))));
+    if profile.get("alternate_bonuses").is_some() {
+        let mut amounts = Vec::new();
+        let mut selected = Vec::new();
+        for ability in ABILITY_IDS {
+            let amount = number_or_zero(prop(origin_bonuses, ability));
+            if amount != 0.0 {
+                amounts.push(amount);
+                selected.push(ability);
+            }
+        }
+        amounts.sort_by(f64::total_cmp);
+        if amounts == [1.0, 2.0] || amounts == [1.0, 1.0, 1.0] {
+            return Ok(json!({ "ok": true, "selectedAbilities": selected }));
+        }
+        return Ok(json!({ "ok": false, "reason": "Выберите +2 и +1 или три раза по +1 к разным характеристикам" }));
+    }
     let choice_amount = number_or_zero(profile.get("choice_amount"));
     let mut selected: Vec<&str> = Vec::new();
     for ability in ABILITY_IDS {

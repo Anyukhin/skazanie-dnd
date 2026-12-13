@@ -2,6 +2,7 @@ import * as T from 'three'
 import type { ActorModel } from './actor-models'
 import type { BoardAnimationActor } from './TacticalBoard'
 import { residentRig } from './resident-rig'
+import { courtGesture, type CourtRole } from './astohan-performance'
 import { workTools } from './resident-tools'
 
 const { sin, cos, PI } = Math
@@ -9,7 +10,7 @@ const { smoothstep, lerp, damp } = T.MathUtils
 const half = PI / 2
 type Cell = { x: number; y: number }
 
-function workPose(model: ActorModel, kind: string, role?: string) {
+function workPose(model: ActorModel, kind: string, role?: string, court?: CourtRole) {
   const body = model.getObjectByName('Body')
   if (!(body instanceof T.SkinnedMesh) || !['hero-male', 'hero-female'].includes(model.modelKey)) return
   const bones = body.skeleton.bones
@@ -24,7 +25,7 @@ function workPose(model: ActorModel, kind: string, role?: string) {
   const rest = bones.map(b => [b.position.clone(), b.quaternion.clone(), b.scale.clone()] as const)
   const origin = model.position.clone()
   const k = model.modelHeight / 1.17
-  const tools = workTools(kind, role, k)
+  const tools = workTools(court === 'ares' ? 'idle' : kind, role, k)
   const parent = model.parent
   model.removeFromParent()
   const rig = residentRig(model, tools.right ?? tools.left ?? new T.Group())
@@ -36,7 +37,7 @@ function workPose(model: ActorModel, kind: string, role?: string) {
   if (tools.right) rig.right.hold(rightGrip, half, tools.right)
   parent?.add(model)
   const target = new T.Vector3(), center = new T.Vector3()
-  function pose(t: number, stride: number, walk: number, effort: number, gaze: number, nod: number) {
+  function pose(t: number, stride: number, walk: number, effort: number, gaze: number, nod: number, gesture?: ReturnType<typeof courtGesture>, weight = 0) {
     const cycle = stride * 2 * PI
     const sway = sin(cycle) * walk
     const breath = sin(t * 1.91)
@@ -46,7 +47,7 @@ function workPose(model: ActorModel, kind: string, role?: string) {
     rig.shift.set(.014 * sway + .012 * sin(.95 * t), heave - .008 - (.024 + .012 * cos(2 * cycle)) * walk, 0)
       .multiplyScalar(k)
     rig.bend(.035 + .068 * effort + .018 * breath, turn + .07 * sway, .014 * sin(t) - .026 * sway,
-      dip * effort + .024 * breath + nod, gaze)
+      lerp(dip * effort, gesture?.nod ?? 0, weight) + .024 * breath + nod, gaze)
     for (let i = 0; i < 2; i++) {
       const side = i === 0 ? -1 : 1
       const phase = (stride + i * .5) % 1
@@ -65,11 +66,13 @@ function workPose(model: ActorModel, kind: string, role?: string) {
       if (kind === 'carry') center.set(open ? .112 : 0, (open ? .669 : .745) + effort * .037, .244)
       if (kind === 'tend' || kind === 'fish') center.set(.062, lift, depth)
       if (kind === 'cook') center.set(.018, lift, depth)
+      if (gesture) center.lerp(target.set(gesture.x, gesture.y, gesture.z), weight)
       rig.left.carry(center.multiplyScalar(k), leftGrip, kind === 'study' || kind === 'trade' ? -.44 : 0, 0)
     } else {
       target.set(.197, .632 + .03 * Math.abs(sway), .042 + .13 * sway)
       if (kind === 'craft') target.lerp(center.set(.061, .896 + .023 * beat, .237), effort)
       if (kind === 'pray') target.lerp(center.set(.038, .875, .199), effort)
+      if (gesture) target.lerp(center.set(gesture.x, gesture.y, gesture.z), weight)
       rig.left.wrist(target.multiplyScalar(k), 1.25 - .45 * sway - effort, -.24, -half, .4)
     }
     if (tools.right) {
@@ -82,7 +85,7 @@ function workPose(model: ActorModel, kind: string, role?: string) {
       }
     } else {
       target.set(-.192, .634 + .032 * Math.abs(sway), .039 - .13 * sway)
-      let gesture = effort
+      let gesture = court ? 0 : effort
       switch (kind) {
         case 'study': case 'trade': center.set(-.016, lift + .053, depth - .044 + .045 * beat); break
         case 'tend': case 'fish': center.set(-.062 + .042 * beat, lift + .078, depth - .064 + .022 * wave); break
@@ -116,10 +119,10 @@ function workPose(model: ActorModel, kind: string, role?: string) {
   return { pose, release }
 }
 
-export function createResidentMotion(model: ActorModel, actor: BoardAnimationActor, homeYaw: number) {
+export function createResidentMotion(model: ActorModel, actor: BoardAnimationActor, homeYaw: number, court?: CourtRole) {
   const kind = actor.activity!.kind
   const rig = model.source === 'glb' && (!model.equipment || model.equipment === 'unknown' || model.equipment === 'unarmed')
-    ? workPose(model, kind, actor.archetype) : undefined
+    ? workPose(model, kind, actor.archetype, court) : undefined
   const offset = [...actor.label].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 997, 0) / 997
   let yaw = homeYaw, gaze = 0, attention = 0, time = 0, near = false, arrived = -10
   let cell: Cell = actor
@@ -146,15 +149,17 @@ export function createResidentMotion(model: ActorModel, actor: BoardAnimationAct
     near = !!hero
     const greeting = hero && !talking && !moving && now - arrived < 2.45
     attention = damp(attention, talking || greeting ? 1 : 0, 5, dt)
+    const gesture = court && rig ? courtGesture(court, t) : undefined
+    const weight = gesture ? (1 - attention) * (1 - gait) : 0
     const bearing = moving ? Math.atan2(cell.x - moving.from.x, cell.y - moving.from.y)
       : hero && (talking || greeting) ? Math.atan2(hero.x - x, hero.y - y)
-        : homeYaw + .17 * sin(t * .81)
+        : homeYaw + (gesture?.yaw ?? .17 * sin(t * .81))
     const turn = bearing - yaw
     yaw += Math.atan2(sin(turn), cos(turn)) * (1 - Math.exp(-dt * (moving ? 15 : 4)))
-    const scan = kind === 'watch' ? .65 * sin(t * 1.05) : (.11 + .38 * (1 - work)) * sin(1.42 * t)
+    const scan = gesture?.gaze ?? (kind === 'watch' ? .65 * sin(t * 1.05) : (.11 + .38 * (1 - work)) * sin(1.42 * t))
     gaze = damp(gaze, moving || talking ? 0 : greeting ? T.MathUtils.clamp(Math.sin(turn), -.75, .75) : scan, 7, dt)
     const nod = greeting ? .14 * Math.max(0, sin((now - arrived - .35) * 5)) * (1 - smoothstep(now - arrived, .7, 1.15)) : 0
-    if (rig) rig.pose(t, amount * 2, gait, work * (1 - attention) * (1 - gait), gaze, nod)
+    if (rig) rig.pose(t, amount * 2, gait, work * (1 - attention) * (1 - gait), gaze, nod, gesture, weight)
     else if (!talking) {
       if (moving) model.setPose('walk', (amount * 2) % 1)
       else if (wasWalking) model.setPose('idle')
@@ -163,7 +168,7 @@ export function createResidentMotion(model: ActorModel, actor: BoardAnimationAct
     wasWalking = !!moving
     return { x, y, yaw, walking: !!moving, greeting }
   }
-  return { model, kind, frame, move, release() {
+  return { model, kind, court, frame, move, release() {
     if (rig) rig.release()
     else if (wasWalking) model.setPose('idle', 0)
   } }

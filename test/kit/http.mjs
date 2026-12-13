@@ -216,6 +216,8 @@ export function isolatedServerEnv({ port, storageDir, setupToken, env = {} }) {
     DND_AMBIENT_LLAMA_SERVER: String(env.DND_AMBIENT_LLAMA_SERVER ?? ''),
     DND_AMBIENT_GGUF: String(env.DND_AMBIENT_GGUF ?? ''),
     DND_AMBIENT_STUB_URL: String(env.DND_AMBIENT_STUB_URL ?? ''),
+    SKAZANIE_BOTCHAT_DIR: String(env.SKAZANIE_BOTCHAT_DIR ?? ''),
+    SKAZANIE_LOCAL_VOICE_MANIFEST: String(env.SKAZANIE_LOCAL_VOICE_MANIFEST ?? ''),
   }
   return /** @type {Record<string, string>} */ (Object.fromEntries(
     Object.entries(merged).filter(([, value]) => value !== undefined).map(([name, value]) => [name, String(value)]),

@@ -150,6 +150,7 @@ impl Default for Injected {
 
 /// Состояние обработчиков.
 pub struct AppState {
+    pub(crate) voices: Option<crate::local_voices::Voices>,
     pub config: Config,
     pub(crate) ambient_engine: Option<crate::ambient_engine::AmbientEngine>,
     pub(crate) ambient: crate::routes::ambient::Ambient,
@@ -208,10 +209,11 @@ impl AppState {
         let core = start_core(database, storage.join("engine").join("roll-registry.json"), dice, clock.clone(), streams)?;
         let images = build_images(&config, &ledger)?;
         let ambient_engine = crate::ambient_engine::AmbientEngine::new(&config);
+        let voices = crate::local_voices::Voices::new(&config);
         Ok(Self {
             config, accounts: Arc::new(accounts), core, ledger, architect_usage, rules, models,
             limits: Limits::new(clock), routes: crate::routes::table(injected.extra_routes), images,
-            ambient_engine, ambient: Default::default(),
+            ambient_engine, ambient: Default::default(), voices,
         })
     }
 

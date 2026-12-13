@@ -555,3 +555,44 @@
     transition: none;
   }
 }
+
+/* Разделы летописи занимают всю страницу. Сцена и доступные действия
+   остаются рядом с задачами и первыми читаются на телефоне. */
+.campaign-journal-page[data-section] {
+  grid-template-columns:minmax(0,1fr);
+  grid-template-areas:'header' 'navigation' 'stats' 'main';
+  max-width:1420px;
+}
+.campaign-journal-page[data-section=tasks] {
+  grid-template-columns:minmax(290px, .75fr) minmax(0, 1.25fr);
+  grid-template-areas:'header header' 'navigation navigation' 'next main';
+}
+.campaign-journal-page[data-section=events] .combat-journal{padding:18px;background:var(--rt-parch,var(--raise));color:var(--rt-parch-ink,var(--text))}
+.journal-sections{grid-area:navigation;display:flex;gap:12px;border-bottom:1px solid var(--line);margin-bottom:24px}
+.journal-sections button{display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:8px 18px;border:0;border-bottom:2px solid transparent;background:none;color:var(--text2);font:700 18px var(--f-serif);cursor:pointer}
+.journal-sections button:is(:hover,[aria-current]){color:var(--acc2);border-bottom-color:currentColor}
+.campaign-journal-page[data-section] > .quest-board{grid-area:main;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
+.campaign-journal-page[data-section] .quest-card :is(p,li),.journal-next :is(p,li){font:400 16px/1.5 var(--f-ui)}
+.journal-next :is(p,li){color:var(--text2)}
+.campaign-journal-page[data-section] .quest-card>b{font:700 19px/1.35 var(--f-serif)}
+.journal-next{grid-area:next;min-width:0;align-self:start;padding:20px;border:1px solid var(--line);background:var(--raise);overflow-wrap:anywhere}
+.journal-next h2,.journal-next h3{margin:0;color:var(--acc2);font:700 20px/1.3 var(--f-serif);letter-spacing:normal}
+.journal-next>p:first-of-type{font:700 21px/1.35 var(--f-serif);color:var(--text)}
+.journal-next :is(ul,ol){padding-left:22px}
+.journal-next li+li{margin-top:8px}
+.journal-next li::marker{font-weight:700;color:var(--acc2)}
+.journal-shortcuts{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px}
+.journal-next details{padding-block:6px;border-top:1px solid var(--line)}
+.journal-next summary{padding:8px 0;color:var(--acc2);cursor:pointer;font:600 16px var(--f-ui)}
+.journal-next .promise{padding:12px 0}
+.journal-next .promise-actions{display:flex;gap:8px;flex-wrap:wrap}
+@media(max-width:900px){
+  .campaign-journal-page[data-section=tasks]{grid-template-columns:minmax(0,1fr);grid-template-areas:'header' 'navigation' 'next' 'main'}
+  .journal-next{margin-bottom:20px}
+}
+@media(max-width:560px){
+  .journal-next{padding:14px}
+  .journal-sections{gap:4px}
+  .journal-sections button{flex:1;padding-inline:0;font-size:16px}
+  .journal-sections svg{display:none}
+}

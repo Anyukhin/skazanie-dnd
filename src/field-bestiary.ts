@@ -17,6 +17,8 @@ export type BestiaryEntry = {
   image?: string
   habits: string
   encountered: boolean
+  sources?: string[]
+  canRead?: boolean
   victories: number
   observations: string[]
   note: string
@@ -26,7 +28,7 @@ export type Bestiary = {
   version: 1
   actorId: string
   owned: boolean
-  library: null | { name: string; accessible: boolean; hint: string; priceCp: number; canBuy: boolean }
+  library: null | { name: string; accessible: boolean; hint: string; contact?: string; priceCp: number; canBuy: boolean }
   entries: BestiaryEntry[]
 }
 
@@ -64,7 +66,7 @@ export function readingApproach(hero: Point, npc: Point, cost: (p: Point) => num
 export function visiblePages(book: Bestiary, library: boolean, search: string) {
   const match = search.trim().toLocaleLowerCase('ru')
   const common = library && book.library?.accessible
-  return book.entries.filter(entry => (common || (book.owned && entry.encountered))
+  return book.entries.filter(entry => (common || (book.owned && (entry.encountered || entry.sources?.length)))
     && entry.name.toLocaleLowerCase('ru').includes(match))
 }
 
@@ -85,7 +87,7 @@ export async function readBestiary(reader: Reader, signal: AbortSignal): Promise
 
 export class BookAccessError extends Error {}
 
-export type BookAction = { action: 'buy' } | { action: 'note'; entryId: string; note: string }
+export type BookAction = { action: 'buy' } | { action: 'read'; entryId: string } | { action: 'note'; entryId: string; note: string }
 
 // Повтор после обрыва связи отправляет тот же ключ. Черновики и ключи
 // остаются только в памяти открытой книги.

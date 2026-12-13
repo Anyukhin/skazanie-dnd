@@ -465,3 +465,16 @@ test('верхняя отделка не пересекает срез, а кр�
     assert.equal(build(), undefined)
   }
 })
+test('Ковёр и окна галереи не зависят от состояния стола', () => {
+  const map = mapClient.decodeTacticalMap(ASTOHAN.find(m => m.locationId === 'astohan-stormberg'))
+  const library = props3d.createEnvironmentModels(boardRender.DEFAULT_BOARD_PALETTE)
+  const table = map.props.find(p => p.id === 'war-table')
+  try {
+    for (const state of ['', 'toppled', 'burned', 'broken']) {
+      table.state = state
+      const root = new THREE.Group()
+      assert.equal(library.dressGallery(root, map).name, 'gallery-windows')
+      assert.ok(root.getObjectByName('council-carpet'))
+    }
+  } finally { library.dispose() }
+})

@@ -2121,6 +2121,7 @@ name = "sk-server"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64",
  "flate2",
  "futures-util",
  "hyper",

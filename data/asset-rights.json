@@ -18,6 +18,7 @@
     ["maps/terrain/stone.webp", "91330b37f95c81cbc110586cb9b62f1e22e103dc8ecf3245f8bd125131e1efd8", 57568],
     ["maps/terrain/wood.webp", "c1933aa9731bb230e0f71b21f647582e855e57c6b7568820fa07115abab87eb2", 42480],
     ["ui/action-icons/action-atlas-v1.webp", "5411dcc01d26c0caec3361bcb6f4c596deada9e1c04fcd60169ce24d74f078b3", 654466],
+    ["ui/wisdom.svg", "9a3e8e0d03b2eb17ace92fc13fe3b1685d00ea3e5a0b1aaf1741eddecd3b0c0f", 1556],
     ["ui/combat-icon-texture.png", "ee09caf60af0cdd4f127e0492acea77163d917e8642d4aec7ef1e5237fa57e11", 106046],
     ["ui/action-icons/conjure-animals.png", "fc829f222754e68ce101c86c1e51e2f322c779e689a53573f9cc2258d77d476e", 83718],
     ["ui/action-icons/cure-wounds.png", "599b485fc260792bee6ce72f9764048eb8f559cf2a995a39a4d4ba5434eaed55", 97636],

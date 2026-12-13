@@ -498,7 +498,7 @@ async fn execute(core: &Rc<GameCore>, state: &Arc<AppState>, admitted: &Admitted
     // Уже принятый ключ проверяется по прежнему намерению, даже если
     // теперь цель скрыта. Новый запрос отклоняем до резервирования броска.
     if !admin && !is_attack_replay {
-        if let Some(error) = commands.iter().find_map(|command| crate::command_guard::private_enemy_target_error(&before, command)) {
+        if let Some(error) = commands.iter().find_map(|command| crate::command_guard::player_target_error(&before, command)) {
             if core.events.get_by_idempotency_key(campaign_id, idempotency_key)?.is_none() {
                 return Err(error.into());
             }
@@ -832,8 +832,18 @@ async fn respond(
     let user = &admitted.user;
     let idempotency_key = admitted.idempotency_key.as_str();
     let actor_value = Value::String(actor.to_string());
-    let committed_state = result.get("authoritative_state").filter(|state| js::truthy(Some(state)));
     let mechanics = array(result.get("mechanics")).to_vec();
+    // Не засоряем летопись повторяющимися шагами WASD. Урон, встречи,
+    // открытия и другие последствия по-прежнему получают полный рассказ.
+    let walking = |event: &Value| event["event_type"] == "ActorWalkAdjusted"
+        || (event["event_type"] == "ActorMoved" && event["payload"]["walk_version"] == 1);
+    let quiet_walk = mechanics.iter().any(walking) && mechanics.iter().all(|event| {
+        walking(event) || matches!(event["event_type"].as_str(), Some("TimeAdvanced" | "AreaRevealed" | "NpcMoved"))
+    });
+    if quiet_walk {
+        result["narration"] = json!("");
+    }
+    let committed_state = result.get("authoritative_state").filter(|state| js::truthy(Some(state)));
     let end_turn = types.contains("EndTurn");
     // Ход, который зовёт рассказчика, узнаётся по тем же событиям, что и
     // реплика; слова игрока к ходу в бою — тоже (5808–5817).
@@ -842,7 +852,7 @@ async fn respond(
         sk_agents::creative_director::critical_moment_for(&mechanics, state)
             .or_else(|| sk_agents::creative_director::hero_flourish_for(&mechanics, state, Some(&Value::String(player_note.clone())), Some(&actor_value)))
     });
-    let tactical = match committed_state {
+    let tactical = match committed_state.filter(|_| !quiet_walk) {
         Some(state) => {
             let options = json!({ "npcTurns": result.get("npc_turns").cloned().unwrap_or(Value::Null) });
             let options = if result.get("npc_turns").is_some() { options } else { json!({}) };

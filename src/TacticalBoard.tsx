@@ -96,8 +96,8 @@ export function TacticalBoard(props: TacticalBoardProps) {
     const actor = focusActorRef.current
     if (!props.autoFocusKey || !actor || autoFocusedKey.current === props.autoFocusKey) return
     autoFocusedKey.current = props.autoFocusKey
-    focusCell(actor.x, actor.y)
-  }, [props.autoFocusKey, focusActorReady, focusCell])
+    setFocusRequest((current) => ({ x: actor.x, y: actor.y, nonce: (current?.nonce ?? 0) + 1, turnStart: true }))
+  }, [props.autoFocusKey, focusActorReady])
   // Камера идёт за героем, только если он ушёл из кадра: после длинного
   // перехода фишка оказывалась за краем поля, и её искали вручную (плейтест
   // 2026-10-03). Короткий шаг в пределах видимого камеру не дёргает.
@@ -433,7 +433,7 @@ type BoardConditionState = Record<string, Array<{ id: string }>>
  * Запрос камеры к клетке. `onlyIfHidden` — мягкий запрос «следовать за
  * героем»: камера сдвигается, только если клетка вышла из кадра.
  */
-export type BoardFocusRequest = { x: number; y: number; nonce: number; onlyIfHidden?: boolean }
+export type BoardFocusRequest = { x: number; y: number; nonce: number; onlyIfHidden?: boolean; turnStart?: boolean }
 
 /** Клетка в кадре с запасом в пятую часть поля от каждого края. */
 function cellInsideView(view: DOMRect, x: number, y: number) {
@@ -498,6 +498,7 @@ export type TacticalBoardProps = {
   takeResidentLine?: (npcId: string) => string | undefined
   talkingNpcId?: string | null
   animationsEnabled?: boolean
+  onAnimationChange?: (playing: boolean) => void
   combatAudio?: CombatAudio
   conditions?: BoardConditionState
   conditionVersion?: number

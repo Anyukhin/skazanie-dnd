@@ -2745,6 +2745,9 @@ export type CombatActionEconomy = {
   attacks_used?: number
   /** Сколько их даёт одно действие: 1, либо больше с «Дополнительной атакой». */
   attacks_allowed?: number
+  /** Проекция отдельных действий без служебных идентификаторов и данных оружия. */
+  attack_action_kind?: string
+  attack_action_stack?: Array<{ kind: string; limit: number; attacks_used: number }>
   /** Ключ хода, в котором плут уже нанёс урон Скрытой атакой. */
   sneak_attack_turn_key?: string
 }
@@ -2891,6 +2894,7 @@ export type HeroReactionMode = {
 }
 
 export type GameMechanics = Record<string, unknown> & {
+  positions?: import('./exploration-walk').WalkPositions
   /** Свои режимы реакций; чужие проекция не отдаёт. */
   reaction_preferences?: Record<string, Record<string, ReactionMode>>
   movement?: Record<string, ActorMovementProjection>
@@ -3231,11 +3235,13 @@ export type CharacterCreationCatalog = {
     policy_version: number
     method: 'standard_array'
     bonus_source: 'background' | 'species'
+    legacy_species_ids?: string[]
     standard_array: number[]
     origin_bonus_profiles: Array<{
       id: string
       label: string
       bonuses: number[]
+      alternate_bonuses?: number[]
       fixed_bonuses?: Partial<CharacterAbilityScores>
       choice_count?: number
       choice_amount?: number
@@ -3248,6 +3254,7 @@ export type CharacterCreationCatalog = {
       race_label?: string
       subrace_id?: string | null
       subrace_label?: string | null
+      source_book?: string
       base_speed: number
       size?: 'small' | 'medium'
       bonus_profile_id?: string
@@ -3257,7 +3264,7 @@ export type CharacterCreationCatalog = {
       choice_groups?: Array<{
         id: string
         label: string
-        kind: 'language' | 'skill' | 'tool' | 'cantrip' | 'ancestry'
+        kind: 'language' | 'skill' | 'tool' | 'cantrip' | 'ancestry' | 'size' | 'resistance' | 'lineage'
         count: number
         options: Array<{
           id: string

@@ -218,7 +218,22 @@ pub fn combat_action_used(state: &mut Value, event: &Event) {
         let economy = economy_of(state, &actor_id);
         let versioned = event_version(&payload) >= ACTION_ECONOMY_EVENT_VERSION;
         let actor = find_actor(state, &actor_id).cloned();
-        if versioned {
+        // Старые события без версии приёма по-прежнему списывают всё
+        // действие. Цена попытки не зависит от результата состязания.
+        if versioned && payload["attack_replacement_version"].as_u64() == Some(1) {
+            if economy["attack_action_kind"] == "haste" {
+                let mut pending = pending_frames(&economy);
+                if let Some(index) = pending.iter().position(|frame| frame.kind == "normal" && frame.attacks_used < frame.limit) {
+                    pending[index].attacks_used += 1;
+                    if pending[index].attacks_used >= pending[index].limit {
+                        pending.remove(index);
+                    }
+                    set_economy(state, &actor_id, with(&economy, json!({ "attack_action_stack": frames_value(&pending) })));
+                }
+            } else {
+                crate::turn_economy::spend_versioned_attack_replacement(state, &actor_id);
+            }
+        } else if versioned {
             let mut next = with(&economy, json!({ "action_economy_version": ACTION_ECONOMY_EVENT_VERSION }));
             if truthy(payload.get("restore_action")) {
                 let already_ready = economy.get("action") != Some(&Value::Bool(false));

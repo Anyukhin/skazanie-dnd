@@ -28,8 +28,8 @@ export function AppearanceMiniature({ speciesId, customization: look }: { specie
   const skin = catalog.colors.skinTone[look.skinTone]
   const locks = catalog.colors.hairColor[look.hairColor]
   const eyes = catalog.colors.eyeColor[look.eyeColor]
-  const pointed = /elf|gnome|orc|tiefling/.test(speciesId)
-  const horns = speciesId === 'tiefling' || speciesId === 'dragonborn'
+  const pointed = /elf|gnome|orc|tiefling|goblin|verdan|boggart|khoravar|eladrin|shadar-kai/.test(speciesId)
+  const horns = /tiefling|dragonborn|minotaur|satyr|bariaur/.test(speciesId)
   return <svg viewBox="0 0 100 100" aria-hidden="true">
     <path d="M0 100 8 81 42 67H58L91 81 100 100" fill="#79503a" />
     <path d="M1 100 9 82 40 70 37 76 15 86 31 88 47 100M98 100 91 82 61 70 66 77 85 85 67 90 55 100" fill="#cc9c58" />
@@ -66,6 +66,6 @@ export function AppearanceMiniature({ speciesId, customization: look }: { specie
     </g>}
     <path d="M40 60 48 59 58 60 49 62Z" fill="#42262b" />
     {look.beard === 'braided' && <path d="M36 64 48 73 55 68M52 73 63 64 56 74" fill="#5b2b1d" opacity=".6" />}
-    {speciesId === 'half-orc' && <path d="M35 55 42 62 37 63M64 55 57 62 62 63" fill="#efe4ba" />}
+    {/orc|goblin|boggart/.test(speciesId) && <path d="M35 55 42 62 37 63M64 55 57 62 62 63" fill="#efe4ba" />}
   </svg>
 }

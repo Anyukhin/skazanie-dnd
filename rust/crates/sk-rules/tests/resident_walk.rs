@@ -173,3 +173,101 @@ fn exploration_step_replays_reveal_damage_and_the_minute_boundary_once() {
     let events = [first.events, second.events].concat();
     assert_eq!(replay_events(&initial, &events).unwrap(), second.state);
 }
+
+fn walk_command(x: f64, y: f64) -> Value {
+    json!({
+        "command_type":"MoveActor", "command_id":"walk-continuous", "actor_id":"hero",
+        "to":{"x":x.floor() as i64,"y":y.floor() as i64},
+        "walk":{"from":{"x":1.5,"y":1.5}, "location_id":"mill", "x":x, "y":y}
+    })
+}
+
+#[test]
+fn continuous_walk_can_back_away_after_a_neighbour_arrives_or_closes_a_door() {
+    let mut initial = village();
+    let mut field = map::deserialize_tactical_map(&initial["scene"]["map"]).unwrap();
+    map::set_door(&mut field, &json!({"id":"exit","x":1,"y":1,"dir":"e","state":"open"})).unwrap();
+    initial["scene"]["map"] = map::serialize_tactical_map(&field).unwrap();
+    initial["scene"]["cells"] = Value::Array(map::legacy_cells_from_tactical_map(&field));
+    for (dx, dy) in [(1,0), (-1,0), (0,1), (0,-1), (1,1), (-1,1), (-1,-1), (1,-1)] {
+        let edge = walk_command(1.5 + 0.4 * dx as f64, 1.5 + 0.4 * dy as f64);
+        let near = run(&initial, std::slice::from_ref(&edge));
+        let arrive = json!({"command_type":"MoveActor","actor_id":"ally","command_id":"arrive","to":{"x":1+dx,"y":1+dy}});
+        let moved = run(&near.state, &[arrive]);
+        let mut events = near.events.clone();
+        events.extend(moved.events);
+        assert_eq!(replay_events(&initial, &events).unwrap(), moved.state);
+        let mut cases = vec![moved.state];
+        if (dx, dy) == (1, 0) {
+            let close = json!({"event_type":"DoorStateChanged","actor_id":"ally","payload":{"door_id":"exit","state":"closed"}});
+            cases.push(replay_events(&near.state, &[close]).unwrap());
+        }
+        for state in cases {
+            assert_eq!(state["mechanics"]["positions"]["hero"], json!({"x":1,"y":1}), "{dx},{dy}");
+            let back = run(&state, &[walk_command(1.5 - 0.1 * dx as f64, 1.5 - 0.1 * dy as f64)]);
+            assert_eq!(back.events[0]["event_type"], "ActorWalkAdjusted");
+            let mut dice = ServiceDice::new(DiceService::deterministic(FixedRng(12), "walk"));
+            let context = Context::from_json(&json!({"isAdmin":true, "serverAuthoritativeCombat":true}));
+            let err = resolve_commands(std::slice::from_ref(&edge), &state, &mut dice, &context, false, &mut sequence_uuids("walk")).unwrap_err();
+            assert_eq!(err.code(), Some("WALK_BLOCKED"));
+        }
+    }
+}
+
+#[test]
+fn continuous_walk_uses_actual_cells_and_stops_at_a_restraining_area() {
+    let mut initial = village();
+    initial["mechanics"]["active_effects"] = json!([{
+        "effect_id":"web-1", "spell_id":"web", "source_actor":"ally", "cells":[{"x":3,"y":1}],
+        "trigger_on_enter":true, "save_ability":"dex", "save_dc":30, "condition":"restrained", "expires_round":10
+    }]);
+    let command = walk_command(5.65, 1.48);
+    let plan = run(&initial, &[command]);
+    assert_eq!(plan.events.iter().filter(|e| e["event_type"] == "SpellSavingThrowResolved").count(), 1);
+    let moved = plan.events.iter().find(|e| e["event_type"] == "ActorMoved").unwrap();
+    assert_eq!(moved["payload"]["path"], json!([{"x":2,"y":1},{"x":3,"y":1}]));
+    assert_eq!(plan.state["mechanics"]["positions"]["hero"], json!({"x":3,"y":1}));
+    assert_eq!(replay_events(&initial, &plan.events).unwrap(), plan.state);
+}
+
+#[test]
+fn continuous_walk_does_not_skip_thin_obstacles_or_charge_an_extra_diagonal_cell() {
+    let mut initial = village();
+    let command = walk_command(3.5, 3.5);
+    let plan = run(&initial, std::slice::from_ref(&command));
+    let moved = plan.events.iter().find(|e| e["event_type"] == "ActorMoved").unwrap();
+    assert_eq!(moved["payload"]["path"], json!([{"x":2,"y":2},{"x":3,"y":3}]));
+    assert_eq!(plan.state["mechanics"]["positions"]["hero"]["walk"], json!({"x":3.5,"y":3.5}));
+    let mut field = map::deserialize_tactical_map(&initial["scene"]["map"]).unwrap();
+    map::set_edge_json(&mut field, 2, 1, 2, 2, &json!({"kind":"wall","blocksMove":true})).unwrap();
+    initial["scene"]["map"] = map::serialize_tactical_map(&field).unwrap();
+    initial["scene"]["cells"] = Value::Array(map::legacy_cells_from_tactical_map(&field));
+    let mut dice = ServiceDice::new(DiceService::deterministic(FixedRng(12), "walk"));
+    let context = Context::from_json(&json!({"isAdmin":true, "serverAuthoritativeCombat":true}));
+    let err = resolve_commands(&[command], &initial, &mut dice, &context, false, &mut sequence_uuids("walk")).unwrap_err();
+    assert_eq!(err.code(), Some("WALK_BLOCKED"));
+}
+
+#[test]
+fn continuous_walk_in_one_cell_leaves_the_clock_and_effects_alone_and_combat_centers_the_party() {
+    let mut initial = village();
+    initial["mechanics"]["active_effects"] = json!([{
+        "effect_id":"spikes", "source_actor":"ally", "cells":[{"x":1,"y":1}],
+        "trigger_on_enter":true, "damage_per_step":true, "damage_amount":4, "damage_type":"piercing"
+    }]);
+    let plan = run(&initial, &[walk_command(1.62, 1.71)]);
+    assert_eq!(plan.events.len(), 1);
+    assert_eq!(plan.events[0]["event_type"], "ActorWalkAdjusted");
+    assert_eq!(plan.state["mechanics"]["positions"]["hero"]["walk"], json!({"x":1.62,"y":1.71}));
+    assert_eq!(replay_events(&initial, &plan.events).unwrap(), plan.state);
+    let started = json!({
+        "event_type":"CombatStarted", "target_ids":["hero","ally"],
+        "payload":{"initiative":[{"actor_id":"hero","total":20},{"actor_id":"ally","total":15}]}
+    });
+    let battle = replay_events(&plan.state, &[started]).unwrap();
+    assert_eq!(battle["mechanics"]["positions"]["hero"], json!({"x":1,"y":1}));
+    let mut dice = ServiceDice::new(DiceService::deterministic(FixedRng(12), "walk"));
+    let context = Context::from_json(&json!({"isAdmin":true, "serverAuthoritativeCombat":true}));
+    let err = resolve_commands(&[walk_command(1.62, 1.71)], &battle, &mut dice, &context, false, &mut sequence_uuids("walk")).unwrap_err();
+    assert_eq!(err.code(), Some("WALK_EXPLORATION_ONLY"));
+}

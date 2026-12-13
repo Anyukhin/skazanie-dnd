@@ -146,7 +146,7 @@ pub(super) fn digest(reader: &mut impl Read, canceled: impl Fn() -> bool) -> Opt
 }
 
 #[cfg(windows)]
-fn job_for(child: &Child) -> Option<std::os::windows::io::OwnedHandle> {
+pub(crate) fn job_for(child: &Child) -> Option<std::os::windows::io::OwnedHandle> {
     use std::{os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle}, ptr::null};
     use windows_sys::Win32::System::JobObjects::{
         AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject,

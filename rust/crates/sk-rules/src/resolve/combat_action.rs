@@ -211,6 +211,9 @@ impl Act {
             }
         }
         payload.insert("action_economy_version".into(), Value::from(ACTION_ECONOMY_EVENT_VERSION));
+        if sk_core::game::combat_active(&self.state) && crate::combat::turn::replaces_attack(&self.state, &self.actor_id, self.id()) {
+            payload.insert("attack_replacement_version".into(), Value::from(1));
+        }
         if extra.iter().any(|(key, value)| *key == "restore_action" && js::truthy(Some(value))) {
             payload.insert("action_boundary_id".into(), Value::String(format!("attack-action:{}", js::s(self.command.get("command_id")))));
             payload.insert("action_boundary_kind".into(), Value::String(if self.id() == "action-surge" { "surge" } else { "extra" }.into()));

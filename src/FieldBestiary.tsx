@@ -43,6 +43,7 @@ function FieldBestiary({ reader, library = false, approach, close }: Props & { c
   const archive = library ? book?.library : null
   const pages = book ? visiblePages(book, library, search) : []
   const entry = pages.find(item => item.id === selected) ?? pages[0]
+  const known = Boolean(entry?.encountered || entry?.sources?.length)
   const draft = entry && drafts.get(entry.id)
   const note = draft ?? entry?.note ?? ''
 
@@ -94,6 +95,8 @@ function FieldBestiary({ reader, library = false, approach, close }: Props & { c
         if (action.action === 'buy') {
           setConfirm(false)
           setMessage('Полевой бестиарий в рюкзаке. Открывайте его через «Вещи».')
+        } else if (action.action === 'read') {
+          setMessage('Выписка сохранена в полевом бестиарии.')
         } else {
           setDrafts(current => {
             const next = new Map(current)
@@ -111,13 +114,21 @@ function FieldBestiary({ reader, library = false, approach, close }: Props & { c
     }
   }
 
+  const choosePage = (id: string) => {
+    if (busy) return
+    setSelected(id)
+    setMessage('')
+    const page = pages.find(item => item.id === id)
+    if (archive && book?.owned && page?.canRead) void run({ action: 'read', entryId: id })
+  }
+
   return <dialog ref={dialog} className="bestiary" aria-labelledby="book-title"
     onKeyDown={event => event.stopPropagation()} onCancel={event => { event.preventDefault(); close() }}>
     <header className="bestiary-title">
       <BookOpen size={29} strokeWidth={1.5} />
       <div>
         <h2 id="book-title">{library ? archive?.name ?? 'Библиотека' : 'Полевой бестиарий'}</h2>
-        <span>{reader.character}</span>
+        <span>{reader.character}{archive?.contact && archive.contact !== 'библиотекарь' && ` · Хранитель — ${archive.contact}`}</span>
       </div>
       <button type="button" onClick={close} aria-label="Закрыть бестиарий"><X size={21} /></button>
     </header>
@@ -130,8 +141,8 @@ function FieldBestiary({ reader, library = false, approach, close }: Props & { c
       {archive && !book.owned && <div className="bestiary-offer">
         <img alt="" src="/assets/items/starter-2014/reference-book.png" />
         <div><strong>Полевой бестиарий{!archive.canBuy && ` · ${archive.priceCp / 100} зм`}</strong>
-          <p>{confirm ? `Списать ${archive.priceCp / 100} зм из кошеля героя «${reader.character}»?` : 'Сохраняет наблюдения, победы и личные заметки. Можно читать в пути.'}</p>
-          {!archive.canBuy && <p>{archive.hint}</p>}
+          <p>{confirm ? `Списать ${archive.priceCp / 100} зм из кошеля героя «${reader.character}»?` : 'Сохраняет прочитанные статьи, рассказы, встречи и личные заметки. Можно читать в пути.'}</p>
+          <p>{archive.hint}</p>
         </div>
         {archive.canBuy && <div className="bestiary-confirm">
           <button type="button" disabled={busy} className="game-action is-primary"
@@ -154,20 +165,26 @@ function FieldBestiary({ reader, library = false, approach, close }: Props & { c
           {pages.length > 0 && <>
             <div className="bestiary-index">{pages.map(item =>
               <button type="button" key={item.id} aria-current={entry.id === item.id || undefined}
-                onClick={() => { setSelected(item.id); setMessage('') }}>{item.name}</button>)}</div>
+                disabled={busy} onClick={() => choosePage(item.id)}>{item.name}</button>)}</div>
             <select aria-label="Страница бестиария" value={entry.id}
-              onChange={event => { setSelected(event.target.value); setMessage('') }}>
+              disabled={busy} onChange={event => choosePage(event.target.value)}>
               {pages.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
             </select>
           </>}
         </nav>
         {entry ? <article key={entry.id} className="bestiary-page">
-          <Creature entry={entry} />
-          {book.owned && entry.encountered && <>
-            <section><h4>Наблюдения героя</h4>
+          <Creature entry={entry} showHabits={!archive || !entry.canRead || known} />
+          {archive && book.owned && entry.canRead && <button className="bestiary-read game-action is-primary" type="button" disabled={busy}
+            onClick={() => choosePage(entry.id)}><BookOpen size={16} /> Прочесть и записать</button>}
+          {book.owned && known && <>
+            {entry.sources?.length ? <section>
+              <h4>Источники</h4>
+              {entry.sources.map(source => <p key={source}>{source}</p>)}
+            </section> : null}
+            {entry.encountered ? <section><h4>Наблюдения героя</h4>
               <p>Побед — {entry.victories}</p>
               {entry.observations.map((text, i) => <p key={i}>{text}</p>)}
-            </section>
+            </section> : <p className="bestiary-aside">Пока без личных встреч и побед.</p>}
             <section className="bestiary-note">
               <label htmlFor="private-note">Личная заметка</label>
               <textarea id="private-note" autoComplete="off" disabled={busy} rows={3}
@@ -184,20 +201,20 @@ function FieldBestiary({ reader, library = false, approach, close }: Props & { c
               </div>
             </section>
           </>}
-          {book.owned && !entry.encountered && <p className="bestiary-aside">После встречи здесь появятся наблюдения героя и место для заметок.</p>}
+          {book.owned && !known && archive && <p className="bestiary-aside">При чтении статьи книга сохранит выписку. Встречи и победы отмечаются отдельно.</p>}
         </article> : <p className="bestiary-empty" role="status">Такой страницы нет. Попробуйте другое название.</p>}
-      </div> : book.owned ? <p className="bestiary-empty">Пока записей нет. В бою книга запомнит существ, которых увидит герой.</p>
+      </div> : book.owned ? <p className="bestiary-empty">Пока записей нет. Прочитайте статью в библиотеке или узнайте о существе у собеседника. В бою книга запомнит тех, кого увидит герой.</p>
         : !archive && <p className="bestiary-empty">Книга недоступна. Проверьте вещи выбранного героя.</p>}
     </>}
   </dialog>
 }
 
-function Creature({ entry }: { entry: BestiaryEntry }) {
+function Creature({ entry, showHabits }: { entry: BestiaryEntry; showHabits: boolean }) {
   const image = entry.image && /^\/assets\/enemies\/(?:[a-z0-9-]+\/)*[a-z0-9-]+\.png$/i.test(entry.image) ? entry.image : ''
   return <section className="bestiary-creature">
     {image && <img alt="" src={image} onError={event => { event.currentTarget.hidden = true }} />}
     <h3>{entry.name}</h3>
-    <h4>Повадки</h4>
-    <p>{entry.habits}</p>
+    {showHabits && <><h4>Повадки</h4>
+      <p>{entry.habits}</p></>}
   </section>
 }

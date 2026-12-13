@@ -41,7 +41,7 @@ export function nearbyInterlocutor(map: TacticalMap | null, hero: Player, visibl
 export function npcConversationHistory(social: GameState['social'], npcId: string | undefined, speakingHeroId?: string) {
   const history = npcId ? (social?.conversations ?? []).filter((entry) => entry.npc_id === npcId).reverse() : []
   const lastReply = speakingHeroId ? history.find((entry) => entry.hero_id === speakingHeroId) : undefined
-  const previousConversations = history.filter((entry) => entry !== lastReply).slice(0, 6)
+  const previousConversations = history.filter((entry) => entry !== lastReply)
   return { lastReply, previousConversations }
 }
 

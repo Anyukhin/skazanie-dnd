@@ -1,15 +1,23 @@
-import { moveDurationMs, type StepPoint } from './move-steps'
+import type { StepPoint } from './move-steps'
+import { movementStepBlocked, passableAt, revealedAt } from './tactical-map-client'
+import type { TacticalMap } from './types'
 
-/** Наличие режима не даёт прав на команду. Все разрешения приходят с доски. */
+/** Расстояние на сцене считаем в ширинах плитки. Начало координат в углу карты. */
+export type WalkRoute = StepPoint & { from: StepPoint; via?: StepPoint[]; location_id: string; level_index: number }
+export type WalkPositions = Record<string, StepPoint & { walk?: StepPoint }>
 export type ExplorationWalk = {
   enabled: boolean
   setEnabled: (enabled: boolean) => void
   combat: boolean
   hero?: StepPoint & { id: string }
+  positions?: WalkPositions
+  area?: TacticalMap | null
+  locationId: string
+  levelIndex: number
   paused: boolean
   ready: boolean
-  paths: ReadonlyMap<string, { path: readonly StepPoint[] }>
-  move: (id: string, x: number, y: number) => Promise<{ ok: boolean }>
+  paths: ReadonlyMap<string, unknown>
+  move: (id: string, x: number, y: number, walk?: WalkRoute) => Promise<{ ok: boolean }>
   hint?: string
   interact: () => void
 }
@@ -23,90 +31,160 @@ export function walkKey(event: Pick<KeyboardEvent, 'code' | 'key'>) {
   return letters[event.key.toLowerCase()] ?? ''
 }
 
-/** Сервер допускает только четыре направления. По диагонали чередуем
- * оси, сохраняя для каждого нажатия и каждого шага отдельную проверку. */
-export function walkDirection(keys: ReadonlySet<string>, yaw: number, previousAxis?: 'x' | 'y') {
+export function walkDirection(keys: ReadonlySet<string>, yaw: number) {
   const forward = Number(keys.has('KeyW')) - Number(keys.has('KeyS'))
   const right = Number(keys.has('KeyD')) - Number(keys.has('KeyA'))
-  if (!forward && !right) return null
-  const x = forward * Math.sin(yaw) + right * Math.cos(yaw)
-  const y = -forward * Math.cos(yaw) + right * Math.sin(yaw)
-  const diagonal = Math.min(Math.abs(x), Math.abs(y)) > .415 * Math.max(Math.abs(x), Math.abs(y))
-  const stepX = diagonal && previousAxis ? previousAxis === 'y' : Math.abs(x) > Math.abs(y)
-  return stepX ? { x: Math.sign(x), y: 0 } : { x: 0, y: Math.sign(y) }
+  const length = Math.hypot(forward, right)
+  if (!length) return null
+  const x = (forward * Math.sin(yaw) + right * Math.cos(yaw)) / length
+  const y = (-forward * Math.cos(yaw) + right * Math.sin(yaw)) / length
+  return { x, y }
 }
 
-export function walkDestination(walk: ExplorationWalk, delta: StepPoint) {
-  if (!walk.enabled || walk.combat || !walk.ready || walk.paused || !walk.hero) return null
-  const x = walk.hero.x + delta.x, y = walk.hero.y + delta.y
-  // Сосед за стеной может быть достижим в обход. Для WASD это тупик.
-  return walk.paths.get(`${x},${y}`)?.path.length === 1 ? { x, y } : null
+/** После клика, смены карты или начала боя старое смещение применять нельзя. */
+export function walkPosition(walk: ExplorationWalk | undefined, actor: StepPoint & { id: string }) {
+  const point = !walk?.combat && walk?.positions?.[actor.id]?.walk
+  return point && Math.floor(point.x) === actor.x && Math.floor(point.y) === actor.y ? point : undefined
 }
 
-export type WalkRequest = { actorId: string; from: StepPoint; to: StepPoint; started: number }
+const HALF_WIDTH = .20001
+export const WALK_SPEED = 1.65
+const PACKET_MS = 350
+const distance = (a: StepPoint, b: StepPoint) => Math.hypot(a.x - b.x, a.y - b.y)
+const same = (a: StepPoint, b: StepPoint) => distance(a, b) < 1e-6
 
-/** До ответа переносим вес внутри исходной клетки. Даже на медленной
- * сети центр фигурки не пересечёт её край. Здесь нет смены позиции в игре. */
-export function walkAnticipation(request: WalkRequest, now: number) {
-  return .43 * (1 - Math.exp(-Math.max(0, now - request.started) / 360))
+/** Проходимость каждой занятой части тела и всех рёбер между ними.
+ * paths исключает мебель и занятые клетки. Достижимость в обход не даёт
+ * пройти через стену напрямую. Последнее слово всегда за движком. */
+export function walkFits(walk: ExplorationWalk, x: number, y: number) {
+  const { area: map, hero } = walk
+  if (!map || !hero) return false
+  const x0 = Math.floor(x - HALF_WIDTH), x1 = Math.floor(x + HALF_WIDTH)
+  const y0 = Math.floor(y - HALF_WIDTH), y1 = Math.floor(y + HALF_WIDTH)
+  for (let i = x0; i <= x1; i++) for (let j = y0; j <= y1; j++) {
+    if (!revealedAt(map, i, j) || !passableAt(map, i, j)
+      || (i !== hero.x || j !== hero.y) && !walk.paths.has(`${i},${j}`)
+      || i > x0 && movementStepBlocked(map, i - 1, j, i, j)
+      || j > y0 && movementStepBlocked(map, i, j - 1, i, j)) return false
+  }
+  return true
 }
 
-/** Только подтверждение того же шага продолжает начатое движение. */
-export function walkContinuation(shown: (WalkRequest & { progress: number }) | null, move: Pick<WalkRequest, 'actorId' | 'from' | 'to'>) {
-  if (!shown || shown.actorId !== move.actorId || shown.from.x !== move.from.x || shown.from.y !== move.from.y
-    || shown.to.x !== move.to.x || shown.to.y !== move.to.y) return undefined
-  const start = shown.progress
-  return (progress: number) => start + (1 - start) * progress
+/** Плавно скользим по открытой грани, сохраняя излом пути для проверки.
+ * Подшаг короче ширины героя, даже если на экране был долгий кадр. */
+function advance(walk: ExplorationWalk, path: StepPoint[], direction: StepPoint, length: number) {
+  const count = Math.ceil(length / .04)
+  let travel = 0
+  for (let i = 0; i < count && path.length < 26; i++) {
+    const point = path[path.length - 1]
+    let x = point.x + direction.x * length / count
+    let y = point.y + direction.y * length / count
+    if (!walkFits(walk, x, y)) {
+      if (walkFits(walk, x, point.y) && Math.abs(x - point.x) > 1e-6) y = point.y
+      else if (walkFits(walk, point.x, y) && Math.abs(y - point.y) > 1e-6) x = point.x
+      else break
+    }
+    const previous = path[path.length - 2]
+    if (previous) {
+      const dx = point.x - previous.x, dy = point.y - previous.y
+      if (Math.abs(dx * (y - point.y) - dy * (x - point.x)) < 1e-9
+        && dx * (x - point.x) + dy * (y - point.y) > 0) path.pop()
+    }
+    travel += Math.hypot(x - point.x, y - point.y)
+    path.push({ x, y })
+  }
+  return travel
 }
 
-/** Один запрос в полёте. Удержание не накапливает команд. Даже после
- * ответа HTTP ждём проекцию с новой позицией героя и конец анимации. */
-export function createWalkSteps(onReply?: () => void) {
+/** Позиция меняется в кадре. Сервер получает ломаную от последней подтверждённой
+ * точки, а не событие на каждое нажатие или кадр. При задержке сети ограничиваем
+ * опережение, не создавая очереди команд. После отпускания досылаем только
+ * уже пройденный отрезок. */
+export function createWalkMotion(invalidate: () => void) {
   const keys = new Set<string>()
-  let axis: 'x' | 'y' | undefined
-  let sending = false
-  let expected: WalkRequest | null = null
-  let awaitingProjectionSince: number | null = null
-  let earliest = 0
-  const stop = () => { keys.clear(); axis = undefined }
+  let path: StepPoint[] = []
+  let origin: StepPoint | undefined
+  let scene = ''
+  let sent: { to: StepPoint; replied: boolean; at: number } | null = null
+  let previousTime = 0, lastFlush = 0, accumulated = 0, travel = 0
+  let heading = 0
+  function reset() {
+    keys.clear()
+    sent = null
+    path = []
+    origin = undefined
+    travel = previousTime = lastFlush = accumulated = 0
+  }
+  function stop() {
+    keys.clear()
+    previousTime = 0
+    invalidate()
+  }
+  function flush(now: number, walk: ExplorationWalk) {
+    const from = path[0], to = path[path.length - 1]
+    if (sent || !walk.ready || !walk.area || !walk.hero || path.length < 2) return
+    if (path.length === 2 && same(from, to)) { path = [from]; accumulated = 0; return }
+    const via = path.slice(1, -1)
+    const request = { to, at: now, replied: false }
+    sent = request
+    lastFlush = now
+    path = [to]
+    accumulated = 0
+    void walk.move(walk.hero.id, Math.floor(to.x), Math.floor(to.y), {
+      ...to, from, location_id: walk.locationId, level_index: walk.levelIndex, ...(via.length ? { via } : {}),
+    }).then(outcome => {
+      if (sent !== request) return
+      if (outcome.ok) request.replied = true
+      else reset()
+    }, () => { if (sent === request) reset() }).finally(invalidate)
+  }
+  function tick(now: number, walk: ExplorationWalk | undefined, yaw: number) {
+    if (!walk?.enabled || walk.combat || !walk.hero || !walk.area || walk.paused) { reset(); return }
+    const { hero, area } = walk
+    const key = JSON.stringify([hero.id, area.locationId, area.levelIndex, area.seed])
+    const server = walkPosition(walk, hero) ?? { x: hero.x + .5, y: hero.y + .5 }
+    if (scene !== key) { if (scene) reset(); scene = key }
+    if (sent && same(server, sent.to)) {
+      origin = server
+      if (sent.replied) sent = null
+    } else if (origin && !same(server, origin) || sent?.replied && now - sent.at > 2500) {
+      // Внешнее перемещение или исправление сервера. Не отправляем старый хвост.
+      reset()
+    }
+    if (!origin) { origin = server; path = [server] }
+    if (!walk.ready && !sent) { reset(); return }
+    const elapsed = previousTime ? Math.max(0, Math.min(.09, (now - previousTime) / 1000)) : 0
+    previousTime = now
+    const before = path[path.length - 1]
+    const direction = walkDirection(keys, yaw)
+    if (direction && elapsed && accumulated < 1.4) {
+      const moved = advance(walk, path, direction, WALK_SPEED * elapsed)
+      accumulated += moved
+      travel += moved
+    }
+    const point = path[path.length - 1]
+    const moving = !same(before, point)
+    if (moving) heading = Math.atan2(point.x - before.x, point.y - before.y)
+    if (!direction || !moving || now - lastFlush >= PACKET_MS || path.length >= 24) flush(now, walk)
+    if (keys.size || sent?.replied) invalidate()
+    return { point, moving, heading, travel }
+  }
   return {
-    stop,
-    press(key: string) { keys.add(key) },
-    release(key: string) { keys.delete(key); if (!keys.size) axis = undefined },
-    get held() { return keys.size > 0 },
-    get waiting() { return sending },
-    get request() { return expected },
-    get busy() { return sending || Boolean(expected) },
-    tick(now: number, walk: ExplorationWalk | undefined, yaw: number, animating: boolean) {
-      if (!walk?.enabled || walk.combat || !walk.hero || walk.paused || (expected && expected.actorId !== walk.hero.id)) {
-        stop()
-        expected = null
-        return
-      }
-      if (sending) return
-      if (expected) {
-        if (walk.hero.x !== expected.to.x || walk.hero.y !== expected.to.y) {
-          awaitingProjectionSince ??= now
-          if (now - awaitingProjectionSince > 2000) { stop(); expected = null }
-          return
-        }
-        expected = null
-      }
-      if (!walk.ready) { stop(); return }
-      if (animating || now < earliest) return
-      const direction = walkDirection(keys, yaw, axis)
-      if (!direction) return
-      const target = walkDestination(walk, direction)
-      if (!target) { stop(); return }
-      axis = direction.x ? 'x' : 'y'
-      earliest = now + moveDurationMs(1)
-      sending = true
-      expected = { actorId: walk.hero.id, from: { x: walk.hero.x, y: walk.hero.y }, to: target, started: now }
-      awaitingProjectionSince = null
-      const fail = () => { stop(); expected = null }
-      void walk.move(walk.hero.id, target.x, target.y)
-        .then(outcome => { if (!outcome.ok) fail() }, fail)
-        .finally(() => { sending = false; onReply?.() })
+    stop, reset, tick,
+    press(key: string, now: number) {
+      if (!keys.size) { previousTime = now; lastFlush = now }
+      keys.add(key)
+      invalidate()
     },
+    release(key: string, now: number, walk: ExplorationWalk | undefined, yaw: number) {
+      if (!keys.has(key)) return
+      tick(now, walk, yaw)
+      keys.delete(key)
+      if (!keys.size && walk?.enabled && !walk.combat && !walk.paused) flush(now, walk)
+      invalidate()
+    },
+    get held() { return keys.size > 0 },
+    get busy() { return Boolean(sent || path.length > 1) },
+    get waiting() { return Boolean(sent) },
   }
 }

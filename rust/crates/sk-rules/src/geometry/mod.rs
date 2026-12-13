@@ -5,3 +5,4 @@ pub mod footprint;
 pub mod forced;
 pub mod movement;
 pub mod terrain;
+pub mod walk;

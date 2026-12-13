@@ -110,3 +110,40 @@ test('у шкафа две неподвижные оси, наружу пово�
     }
   } finally { library.dispose() }
 })
+test('Опрокидывание меняет позу и границу выбора только после подтверждения видимого предмета', () => {
+  const swings = motion.createBoardSwings()
+  const toppled = snapshot({ chest: 'toppled' })
+  // Оставляем осмотр доступным после падения, как у обстановки галереи.
+  toppled.props[0].interactive = true
+  swings.observe(snapshot(), true)
+  swings.observe(toppled, true)
+  assert.deepEqual([...swings.fallingProps], ['box'])
+  const scene = scenes.createBoard3DScene(toppled, { fallingProps: swings.fallingProps })
+  const box = scene.group.getObjectByName('prop:box')
+  const target = scene.getPropPickTargets().find(item => item.propId === 'box')
+  const angle = () => Math.hypot(box.rotation.x, box.rotation.z)
+  try {
+    swings.update(scene.group, 0, true)
+    assert.equal(angle(), 0)
+    swings.update(scene.group, 1900, true)
+    assert.ok(angle() > 0 && angle() < .1, 'задержка сборки не прячет движение')
+    for (let ms = 1960; ms <= 2800; ms += 60) {
+      swings.update(scene.group, ms, true)
+      const bounds = new THREE.Box3().setFromObject(box)
+      assert.ok(bounds.equals(target.bounds), 'наведение следует за положением модели')
+      assert.ok(bounds.min.y > -.001, 'предмет не ушёл под пол')
+    }
+    assert.equal(angle(), Math.PI / 2)
+    assert.equal(swings.playing, false)
+    swings.observe(toppled, true)
+    assert.equal(swings.playing, false, 'повтор проекции')
+    for (const before of [snapshot({ hidden: true }), snapshot({ seed: 'other' })]) {
+      swings.observe(before, true)
+      swings.observe(toppled, true)
+      assert.equal(swings.playing, false, 'первый видимый снимок')
+    }
+    swings.observe(snapshot(), true)
+    swings.observe(toppled, false)
+    assert.equal(swings.playing, false, 'движение отключено')
+  } finally { scene.dispose() }
+})

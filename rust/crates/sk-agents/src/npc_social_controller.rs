@@ -2091,10 +2091,20 @@ fn authored_stance_response(state: &Value, profile: &Value, hero_id: &str, messa
     }
     let npc_id = js::s(get(Some(profile), "id"));
     let asked = clean(message, 1_000);
-    if !asks_own_decision(&asked) {
+    let stance = dialogue_stance_for(state, &npc_id, &asked)?;
+    // «Давайте начнём с заставы» — выбор темы уже данного поручения.
+    // После отказа от службы и ссоры не возвращаем герою поручения короля.
+    let lead = npc_id == sk_scenario::protected_npcs::ARES_ID && stance.id.starts_with("lead-");
+    if lead {
+        if sk_social::court::crown_service_refusal(state, hero_id).is_some()
+            || sk_social::social_words::insult_words(&asked)
+            || text::test(re!(r"(?<!\p{L})не(?!\p{L})", "iu"), &asked)
+        {
+            return None;
+        }
+    } else if !asks_own_decision(&asked) {
         return None;
     }
-    let stance = dialogue_stance_for(state, &npc_id, &asked)?;
     let earlier = npc_earlier_replies(&social_state(state), profile, hero_id, false);
     let unquoted = |line: &str| line.trim_start_matches(|ch: char| ch == '—' || ch == '–' || ch == '-' || ch.is_whitespace()).to_string();
     let reply = unquoted(&stance.reply);
@@ -2113,7 +2123,8 @@ fn authored_stance_response(state: &Value, profile: &Value, hero_id: &str, messa
     let name = js::string(get(Some(profile), "name"));
     let seed = format!("{npc_id}\u{0}{asked}\u{0}{}", stance.id);
     Some(json!({
-        "reply": npc_voices().voice_for(profile).spoken(Manner::Says, &name, &seed, &line),
+        "reply": if lead { format!("— {line}") } else { npc_voices().voice_for(profile).spoken(Manner::Says, &name, &seed, &line) },
+        "scripted": lead,
         "stance": "neutral",
         "confidence": 1,
         "disclosed_fact_ids": [],
@@ -2295,7 +2306,7 @@ impl NpcSocialController {
             .or_else(|| authored_stance_response(state, &profile, &hero_id, message, check));
         // Открытие улики принадлежит авторскому правилу. Обычная позиция
         // собеседника — ограничение для живого ответа и резерв на случай сбоя.
-        let scripted = authored.as_ref().is_some_and(|entry| !arr(entry.get("disclosed_fact_ids")).is_empty());
+        let scripted = authored.as_ref().is_some_and(|entry| js::is_true(entry.get("scripted")) || !arr(entry.get("disclosed_fact_ids")).is_empty());
         let request = RespondInput {
             state: reply_state, hero_id, message, turn_id, check, just_seen, original: state,
             position: authored.as_ref().and_then(|entry| entry.get("reply")),

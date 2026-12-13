@@ -1,3 +1,4 @@
+import { useMapLabels } from './map-labels'
 import { useMemo, useState } from 'react'
 import { Building2, Landmark, MapPin, ScrollText } from 'lucide-react'
 
@@ -31,6 +32,7 @@ export function CityOverviewView({ campaignName, location, onBack }: {
   location: WorldMapLocation
   onBack: () => void
 }) {
+  const labels = useMapLabels()
   const overview = location.cityOverview!
   const [selectionId, setSelectionId] = useState(overview.places[0]?.id ?? overview.districts[0]?.id ?? '')
   const districtById = useMemo(() => new Map(overview.districts.map((district) => [district.id, district])), [overview.districts])
@@ -52,7 +54,7 @@ export function CityOverviewView({ campaignName, location, onBack }: {
 
     <div className="world-map-layout">
       <div className="world-map-frame city-overview-frame" style={{ aspectRatio: `${overview.width} / ${overview.height}`, minHeight: 0, alignSelf: 'start' }}>
-        <svg className="world-map-canvas" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} viewBox={`0 0 ${overview.width} ${overview.height}`} role="img" aria-label={`План города ${location.name} в кампании ${campaignName}`}>
+        <svg ref={labels} className="world-map-canvas" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} viewBox={`0 0 ${overview.width} ${overview.height}`} role="img" aria-label={`План города ${location.name} в кампании ${campaignName}`}>
           {image
             ? <image className="city-overview-background" href={image} x="0" y="0" width={overview.width} height={overview.height} preserveAspectRatio="xMidYMid slice" aria-label={overview.imageAlt || undefined}/>
             : <rect className="world-paper" width={overview.width} height={overview.height}/>

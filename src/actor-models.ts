@@ -2141,12 +2141,14 @@ function decorateModel(root: Group, input: NormalizedActorModelInput, entry: Act
   const setGlbPose = (pose: ActorPose, progress?: number) => {
     setGlbPoseInternal(pose, progress)
     applyDwarfHeroProportions(root, input, entry)
+    wardrobe.rig.refresh()
   }
   model.setPose = source === 'glb' ? setGlbPose : model.setPose
   model.update = (deltaSeconds: number) => {
     if (!disposed && !appliedCondition && mixer && Number.isFinite(deltaSeconds) && deltaSeconds > 0) mixer.update(Math.min(deltaSeconds, .25))
     equipmentController?.refresh()
     if (source === 'glb') applyDwarfHeroProportions(root, input, entry)
+    wardrobe.rig.refresh()
   }
   if (source === 'glb') for (const pose of ACTOR_POSES) {
     if (pose === 'ranged-attack') model.rangedAttack = (progress?: number) => setGlbPose(pose, progress)

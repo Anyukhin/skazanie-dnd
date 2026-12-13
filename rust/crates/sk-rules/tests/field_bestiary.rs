@@ -138,3 +138,31 @@ fn edition_and_personal_observations_are_checked_separately() {
     assert_eq!(entries(&observed,"b")[0]["observations"], json!([]));
     assert_eq!(entries(&observed,"a")[0]["victories"], 0);
 }
+
+#[test]
+fn research_is_personal_and_cannot_turn_a_rumour_into_a_fight() {
+    let base = battle();
+    let identify = json!({"event_type":"EnemyKnowledgeRevealed", "visibility":"party", "actor_id":"a", "target_ids":["e"],
+        "payload":{"enemy_id":"e","field_observation_version":1,"scope":"party","facts":{"armor_class":"exact"}}});
+    let study = apply_game_event(&base, &identify).unwrap();
+    let page = &entries(&study, "a")[0];
+    assert_eq!(page["sources"], json!(["Успешное опознание"]));
+    assert_eq!(page["victories"], 0);
+    assert_eq!(page["encountered"], false);
+    assert!(!page.to_string().contains("armor_class"));
+    assert_eq!(entries(&study, "b"), json!([]));
+    let won = apply_game_event(&study, &hit()).unwrap();
+    assert_eq!(entries(&won, "a")[0]["victories"], 1);
+    assert_eq!(entries(&won, "a")[0]["encountered"], true);
+    assert_eq!(entries(&won, "a")[0]["sources"], page["sources"]);
+    let mut hidden = base.clone();
+    hidden["enemies"][0]["masked"] = json!(true);
+    assert_eq!(entries(&apply_game_event(&hidden, &identify).unwrap(), "a"), json!([]));
+    let mut old = identify.clone();
+    old["payload"].as_object_mut().unwrap().remove("field_observation_version");
+    assert_eq!(entries(&apply_game_event(&base, &old).unwrap(), "a"), json!([]));
+    let words = json!({"event_type":"NpcConversationRecorded","visibility":"party","actor_id":"a",
+        "payload":{"field_observation_version":1, "conversation":{"id":"talk","npc_id":"astohan-ares","hero_id":"a",
+            "player_message":"Вижу волка и молодого красного дракона","npc_reply":"Молодой красный дракон?","visibility":"party"}}});
+    assert_eq!(entries(&apply_game_event(&base, &words).unwrap(), "a"), json!([]));
+}

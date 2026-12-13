@@ -688,7 +688,9 @@ function sameClipIds(left: readonly string[], right: readonly string[]): boolean
 }
 
 function phaseLevel(profile: CombatAudioResolvedProfile, clipId: string): number {
-  const trim = profile.mix ? SPELL_AUDIO_TRIM_DB[clipId] ?? 0 : 0
+  // Одна и та же резкая атака звука у двух вариантов попадания.
+  const trim = profile.mix ? SPELL_AUDIO_TRIM_DB[clipId] ?? 0
+    : clipId === 'attack-thrust-impact' || clipId === 'attack-throw-impact' ? -2 : 0
   return combatAudioPhaseGain(profile.intent) * combatAudioDbToGain((profile.mix?.mainDb ?? 0) + trim)
 }
 
@@ -1127,7 +1129,7 @@ export function createCombatAudio(options: {
         output = gain
       }
     }
-    output.connect(effectsBus)
+    output.connect(masterCompressor ?? effectsBus)
     active.set(source, { cueId, url: loaded.choice.url, gain, nodes, action })
     source.addEventListener('ended', () => {
       active.delete(source)
@@ -1333,17 +1335,17 @@ export function createCombatAudio(options: {
       try { context = factory() } catch { return false }
       if (!context) return false
       effectsBus = context.createGain()
+      // Ползунок меняет уже сведённый звук. Иначе автоматическая компенсация
+      // компрессора частично отменяет снижение громкости игроком.
+      effectsBus.connect(context.destination)
       if (typeof context.createDynamicsCompressor === 'function') {
         try {
           masterCompressor = context.createDynamicsCompressor()
           configureMasterCompressor(masterCompressor)
-          effectsBus.connect(masterCompressor).connect(context.destination)
+          masterCompressor.connect(effectsBus)
         } catch {
           masterCompressor = null
-          effectsBus.connect(context.destination)
         }
-      } else {
-        effectsBus.connect(context.destination)
       }
       setBusVolume()
     }

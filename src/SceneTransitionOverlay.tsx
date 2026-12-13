@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Compass, Map, MapPin, Navigation, Sparkles, X } from 'lucide-react'
 import type { GameState, WorldMapLocation } from './types'
-import { KIND_LABELS, currentWorldLocation, neighboringDestinations, travelProposalText, type TravelDestination } from './world-travel'
+import { ARRIVAL_WARNING, KIND_LABELS, currentWorldLocation, neighboringDestinations, travelProposalText, type TravelDestination } from './world-travel'
 import { CombatIcon } from './CombatIcon'
 import { sceneChapter } from './scene-chapter'
 
@@ -52,6 +52,7 @@ export function LeaveLocationPicker({ state, busy, onTravel, onNarratorDecides, 
       <span><small>Решение группы</small><strong>Куда отправиться из «{from}»?</strong></span>
       <button type="button" className="icon-button" onClick={onClose} aria-label="Закрыть выбор пути"><X size={15} /></button>
     </header>
+    <p className="travel-warning">{ARRIVAL_WARNING}</p>
     {destinations.length > 0
       ? <ul className="leave-location-destinations">
         {destinations.map((destination) => <li key={destination.location.id}>
@@ -59,7 +60,7 @@ export function LeaveLocationPicker({ state, busy, onTravel, onNarratorDecides, 
             <DestinationIcon kind={destination.location.kind} />
             <span>
               <strong>{destination.location.name}</strong>
-              <small>{KIND_LABELS[destination.location.kind]} · ≈ {destination.days} дн. · опасность {destination.danger}{destination.location.visited ? ' · посещено' : ''}</small>
+              <small>{KIND_LABELS[destination.location.kind]} · опасность в пути {destination.danger}{destination.location.visited ? ' · посещено' : ''}</small>
             </span>
           </button>
         </li>)}

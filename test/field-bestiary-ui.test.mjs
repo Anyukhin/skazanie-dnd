@@ -16,6 +16,15 @@ test('Полевой бестиарий показывает только лич
   assert.deepEqual(client.visiblePages({ ...book, owned: false, library: { accessible: false } }, true, ''), [])
 })
 
+test('в личной книге остаются выписка и рассказ без побед, чужие и непрочитанные страницы скрыты', () => {
+  const studied = { ...common, id: 'bear', name: 'Медведь', sources: ['Архив Сломанного Клыка'], victories: 0 }
+  const told = { ...common, id: 'dragon', name: 'Дракон', sources: ['Рассказ короля Ареса'], victories: 0 }
+  const pages = { ...book, entries: [common, studied, told] }
+  assert.deepEqual(client.visiblePages(pages, false, ''), [studied, told])
+  assert.deepEqual(client.visiblePages({ ...pages, library: null }, false, 'ДРАКОН'), [told])
+  assert.deepEqual(client.visiblePages({ ...pages, owned: false }, false, ''), [])
+})
+
 test('Подход к хранителю не ведёт через всю залу и обходит перекрытую линию обзора', () => {
   const hero = { x: 9, y: 9 }
   const npc = { x: 13, y: 10 }

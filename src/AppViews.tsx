@@ -16,8 +16,11 @@ import {
   UI_SCALE_PRESETS, battleEventText, clampUiScale, locationsMatch, useDialogEscape,
 } from './app-shared'
 import { chronicleFollowAfterScroll, chronicleMatchesFilter, chronicleMessageText, isChronicleNearBottom, type ChronicleFilter } from './chat-chronicle.mjs'
+import { VoiceSettings } from './VoiceSettings'
+import type { LocalVoice } from './local-voices'
 import type { NarrationVoiceMode } from './narration-tts.mjs'
 import { campaignClockLabel, localizedQuestClockLabel } from './desktop-ui.mjs'
+import { revealedAt, sceneTacticalMap } from './tactical-map-client'
 import { journalQuestFocus } from './journal-quests.mjs'
 import { isAutomaticWorldTravel } from './director-decision.mjs'
 import { journalChapterNumber } from './scene-chapter'
@@ -878,14 +881,41 @@ const normalizeJournalText = (value: unknown) => String(value ?? '')
   .trim()
   .toLocaleLowerCase('ru')
 
-export function JournalView({ state, onAbandonQuest, onAcceptQuest, questBusy = false, canAbandonQuest = false }: {
+type JournalSection = 'tasks' | 'journal' | 'events'
+
+/** Подсказываем только реплики и предметы, доступные в текущей проекции. */
+function councilSteps(state: GameState) {
+  if (state.mechanics?.combat?.active || !state.scene.objective?.includes('донесени')) return []
+  const map = sceneTacticalMap(state.scene)
+  if (map?.locationId !== 'astohan-stormberg') return []
+  const steps: string[] = []
+  const king = state.scene_npcs?.find((npc) => npc.id === 'astohan-ares' && npc.alive && revealedAt(map, npc.x, npc.y))
+  const question = king && state.scene_dialogues?.[king.id]?.options.find((option) => option.id === 'task' && !option.asked)
+  if (king && question) steps.push(`Поговорите с Аресом. В диалоге выберите «${question.label}»`)
+  const table = map.props.find((prop) => prop.id === 'war-table' && !['toppled', 'burned', 'broken', 'destroyed'].includes(prop.state))
+  if (table && revealedAt(map, Math.floor(table.x), Math.floor(table.y))) {
+    steps.push('Подойдите к столу с картой в зале совета. В «Своём действии» можно написать «Осматриваю печати на донесениях».')
+  }
+  return steps
+}
+
+export function JournalView({ state, section, onSection, onMap, onRoom, hints, context, onAbandonQuest, onAcceptQuest, questBusy = false, canAbandonQuest = false }: {
   state: GameState
+  section: JournalSection
+  onSection: (section: JournalSection) => void
+  onMap: () => void
+  onRoom: () => void
+  context: React.ReactNode
+  hints: GameState['suggested_actions']
   onAbandonQuest?: (questId: string) => void
   onAcceptQuest?: (questId: string) => void
   questBusy?: boolean
   canAbandonQuest?: boolean
 }) {
-  const narratorCount = state.messages.filter((message) => message.speaker === 'narrator').length
+  const tabs = { tasks: 'Задачи', journal: 'Журнал', events: 'События' } as const
+  const steps = section === 'tasks' ? councilSteps(state) : []
+  const narration = state.messages.filter((message) => message.speaker === 'narrator').reverse()
+  const sceneObjective = normalizeJournalText(state.scene.objective)
   const battleLog = state.battleLog ?? []
   const completedChapters = state.adventure?.history ?? []
   const currentChapter = state.adventure?.chapter ?? completedChapters.length + 1
@@ -903,60 +933,73 @@ export function JournalView({ state, onAbandonQuest, onAcceptQuest, questBusy = 
     ...quests.filter((quest) => quest.id !== questFocus.currentId && !carriedQuestIds.has(quest.id)),
     ...quests.filter((quest) => carriedQuestIds.has(quest.id)),
   ]
+  const currentSummary = normalizeJournalText(orderedQuests.find((quest) => quest.id === questFocus.currentId)?.summary)
   const offers = (state.worldMemory?.quests ?? []).filter((quest) => quest.status === 'offered')
   const canChooseStory = state.campaignConcept?.campaign_mode === 'persistent' && !state.campaignConcept.story_quest_id
   const abandonedQuests = (state.worldMemory?.quests ?? []).filter((quest) => quest.status === 'abandoned')
+  const completedQuests = (state.worldMemory?.quests ?? []).filter((quest) => quest.status === 'completed')
   const failedQuests = (state.worldMemory?.quests ?? []).filter((quest) => quest.status === 'failed')
   const offices = state.world_offices ?? []
   const npcName = (id: string | null | undefined) => state.social?.npcs?.find((npc) => npc.id === id)?.name || 'Назначенный представитель'
   const questGiver = (quest: NonNullable<NonNullable<GameState['worldMemory']>['quests']>[number]) => quest.responsibility
     ? quest.giver_npc_id ? `Обратиться: ${npcName(quest.giver_npc_id)}` : 'Ожидает назначения нового представителя'
     : ''
-  const threads = (state.worldMemory?.threads ?? []).filter((thread) => thread.status === 'active')
-  const summaries = (state.worldMemory?.summaries ?? []).slice(-4).reverse()
-  const storyHistory: CampaignStory[] = (state.campaignConcept?.story_history ?? []).slice(-12).reverse()
+  const threads = (state.worldMemory?.threads ?? []).filter((thread) => !['closed', 'completed', 'resolved'].includes(thread.status ?? 'active'))
+  const summaries = (state.worldMemory?.summaries ?? []).slice().reverse()
+  const storyHistory: CampaignStory[] = (state.campaignConcept?.story_history ?? []).slice().reverse()
   return (
-    <section className="section-page campaign-journal-page">
-      <PageHeader eyebrow="ЛЕТОПИСЬ ПРИКЛЮЧЕНИЯ" title="Журнал кампании" description="Общая память отряда: реплики, решения, броски и последствия." />
+    <section className="section-page campaign-journal-page" key={section} data-section={section}>
+      <PageHeader eyebrow={state.scene.location} title={tabs[section]} description={state.scene.title} />
+      <nav className="journal-sections" aria-label="Летопись приключения">
+        {(Object.keys(tabs) as JournalSection[]).map((id) => <button key={id} type="button" onClick={() => onSection(id)} aria-current={section === id ? 'page' : undefined}>
+          {id === 'tasks' ? <Target size={17} /> : id === 'journal' ? <BookOpen size={17} /> : <History size={17} />}{tabs[id]}
+        </button>)}
+      </nav>
+      {section === 'events' && <>
       <div className="journal-stats">
-        <div><ScrollText size={18} /><span><b>{state.messages.length + battleLog.length}</b><small>событий</small></span></div>
-        <div><Sparkles size={18} /><span><b>{narratorCount}</b><small>сцен рассказчика</small></span></div>
+        <div><ScrollText size={18} /><span><b>{narration.length + battleLog.length + summaries.length + storyHistory.length}</b><small>событий</small></span></div>
+        <div><Sparkles size={18} /><span><b>{narration.length}</b><small>сцен рассказчика</small></span></div>
         <div><History size={18} /><span><b>{state.scene.turn}</b><small>текущий ход</small></span></div>
       </div>
-      {(quests.length > 0 || offers.length > 0 || abandonedQuests.length > 0 || failedQuests.length > 0 || offices.length > 0 || threads.length > 0 || summaries.length > 0 || storyHistory.length > 0) && <section className="quest-board" aria-label="Задачи и нити">
-        {offers.length > 0 && <div className="quest-column">
-          <header><ScrollText size={15} /><strong>Предложенные задания</strong><span>{offers.length}</span></header>
-          {offers.map((quest) => <article className="quest-card" key={quest.id}>
-            <b>{quest.title}</b>{quest.summary && <p>{quest.summary}</p>}
-            {quest.can_accept === false ? <p>Ваш герой сейчас не может принять это задание.</p>
-              : questGiver(quest) && <p>{questGiver(quest)}</p>}
-            {onAcceptQuest && quest.visibility !== 'gm_only' && <button className="quest-abandon-button game-action is-compact is-primary"
-              disabled={quest.can_accept === false || !canAbandonQuest || questBusy || Boolean(state.agentInteraction)}
-              aria-label={`Принять задание «${quest.title}»`} onClick={() => onAcceptQuest(quest.id)}>Принять задание</button>}
-          </article>)}
-        </div>}
+      </>}
+      {section === 'tasks' && <aside className="journal-next">
+        <h2>Цель сцены</h2>
+        <p>{state.scene.objective || orderedQuests[0]?.title || 'Выберите задание или продолжите исследовать местность.'}</p>
+        {steps.length > 0 && <ol>{steps.map((step) => <li key={step}>{step}</li>)}</ol>}
+        {state.worldMap && !state.mechanics?.combat?.active && <p>Чтобы выбрать путь, откройте «Мир». Выберите известное место и посмотрите маршрут отряда.</p>}
+        <div className="journal-shortcuts">
+          <button type="button" className="game-action is-compact is-primary" onClick={onRoom}>К сцене</button>
+          {state.worldMap && <button type="button" className="game-action is-compact" onClick={onMap}>К карте мира</button>}
+        </div>
+        {context}
+        {Boolean(hints?.length) && <details className="journal-suggestions"><summary>Что ещё можно сделать</summary>
+          <ul>{hints?.map((hint) => <li key={hint.id}>{hint.text}</li>)}</ul>
+        </details>}
+      </aside>}
+      {section === 'tasks' && <section className="quest-board" aria-label="Задачи и нити">
+        {!quests.length && !offers.length && !threads.length && <p>Открытых заданий и сюжетных нитей пока нет.</p>}
         {quests.length > 0 && <div className="quest-column">
           <header><ScrollText size={15} /><strong>Задачи отряда</strong><span>{quests.length}</span></header>
           {orderedQuests.map((quest) => {
             const current = quest.id === questFocus.currentId
             const carried = carriedQuestIds.has(quest.id)
             // Это только представление: серверные цели и часы не меняются.
-            // Повтор убираем по нормализованному тексту внутри одного квеста,
-            // не сравнивая разные квесты между собой.
+            // Полная цель уже показана рядом. Одинаковую сводку главы
+            // и расследования выводим один раз, сохраняя оба счётчика.
             const titleKey = normalizeJournalText(quest.title)
             const summaryKey = normalizeJournalText(quest.summary)
-            const seen = new Set([titleKey, summaryKey].filter(Boolean))
+            const seen = new Set([titleKey, summaryKey, sceneObjective].filter(Boolean))
             const objectives = (quest.objectives ?? []).filter((objective) => {
               const key = normalizeJournalText(objective)
               if (!key || seen.has(key)) return false
               seen.add(key)
               return true
-            }).slice(0, 4)
+            })
             return <article className={`quest-card${current ? ' current' : ''}${carried ? ' carried' : ''}`} key={quest.id}>
               {current && <small className="quest-tag">Текущая цель</small>}
               {carried && <small className="quest-tag">Незавершённая нить · задание остаётся открытым</small>}
-              <b>{quest.title}</b>
-              {quest.summary && summaryKey !== titleKey && <p>{quest.summary}</p>}
+              <b>{current && titleKey === sceneObjective ? state.scene.title : quest.title}</b>
+              {quest.summary && summaryKey !== titleKey && (current || summaryKey !== currentSummary) && <p>{quest.summary}</p>}
               {questGiver(quest) && <p>{questGiver(quest)}</p>}
               {objectives.length > 0 && <ul>{objectives.map((objective) => <li key={objective}>{objective}</li>)}</ul>}
               {/* Часы квеста — server-owned счётчик давления, а не украшение:
@@ -976,6 +1019,23 @@ export function JournalView({ state, onAbandonQuest, onAcceptQuest, questBusy = 
             </article>
           })}
         </div>}
+        {offers.length > 0 && <div className="quest-column">
+          <header><ScrollText size={15} /><strong>Предложенные задания</strong><span>{offers.length}</span></header>
+          {offers.map((quest) => <article className="quest-card" key={quest.id}>
+            <b>{quest.title}</b>{quest.summary && <p>{quest.summary}</p>}
+            {quest.can_accept === false ? <p>Ваш герой сейчас не может принять это задание.</p>
+              : questGiver(quest) && <p>{questGiver(quest)}</p>}
+            {onAcceptQuest && quest.visibility !== 'gm_only' && <button className="quest-abandon-button game-action is-compact is-primary"
+              disabled={quest.can_accept === false || !canAbandonQuest || questBusy || Boolean(state.agentInteraction)}
+              aria-label={`Принять задание «${quest.title}»`} onClick={() => onAcceptQuest(quest.id)}>Принять задание</button>}
+          </article>)}
+        </div>}
+        {completedQuests.length > 0 && <div className="quest-column">
+          <header><Check size={15} /><strong>Выполненные задания</strong><span>{completedQuests.length}</span></header>
+          {completedQuests.map((quest) => <article className="quest-card" key={quest.id}>
+            <b>{quest.title}</b>{quest.summary && <p>{quest.summary}</p>}
+          </article>)}
+        </div>}
         {failedQuests.length > 0 && <div className="quest-column">
           <header><ScrollText size={15} /><strong>Невыполненные задания</strong><span>{failedQuests.length}</span></header>
           {failedQuests.map((quest) => <article className="quest-card" key={quest.id}>
@@ -994,20 +1054,27 @@ export function JournalView({ state, onAbandonQuest, onAcceptQuest, questBusy = 
             <b>{quest.title}</b>{quest.summary && <p>{quest.summary}</p>}
           </article>)}
         </div>}
-        {(threads.length > 0 || summaries.length > 0) && <div className="quest-column">
-          {threads.length > 0 && <>
+        {threads.length > 0 && <div className="quest-column">
             <header><History size={15} /><strong>Незакрытые нити</strong><span>{threads.length}</span></header>
             {threads.map((thread) => <article className="quest-card thread" key={thread.id}>
               <b>{thread.title}</b>{thread.summary && <p>{thread.summary}</p>}
             </article>)}
-          </>}
-          {summaries.length > 0 && <>
+        </div>}
+      </section>}
+      {section === 'events' && <section className="quest-board" aria-label="События кампании">
+        {!narration.length && !battleLog.length && !summaries.length && !storyHistory.length && <p>Пока нет событий. Реплики и броски доступны в журнале.</p>}
+        {narration.length > 0 && <div className="quest-column">
+          <header><BookOpen size={15} /><strong>Рассказчик</strong><span>{narration.length}</span></header>
+          {narration.map((message) => <article className="quest-card summary" key={message.id}>
+            <p>{message.text}</p>
+          </article>)}
+        </div>}
+        {summaries.length > 0 && <div className="quest-column">
             <header><Sparkles size={15} /><strong>Что было раньше</strong><span>{summaries.length}</span></header>
             {summaries.map((summary) => <article className="quest-card summary" key={summary.id}>
               <b>{summary.title}</b><p>{summary.summary}</p>
             </article>)}
-          </>}
-        </div>}
+          </div>}
         {storyHistory.length > 0 && <div className="quest-column" aria-label="Завершённые истории">
           <header><History size={15} /><strong>Завершённые истории</strong><span>{storyHistory.length}</span></header>
           {storyHistory.map((story) => <article className="quest-card summary" key={story.story_id}>
@@ -1016,8 +1083,16 @@ export function JournalView({ state, onAbandonQuest, onAcceptQuest, questBusy = 
             <small>{story.outcome === 'success' ? 'завершена' : story.outcome === 'failure' ? 'завершилась неудачей' : 'оставлена'}{story.location ? ` · ${story.location}` : ''}</small>
           </article>)}
         </div>}
+          {battleLog.length > 0 && <section className="combat-journal" aria-label="Боевая хроника">
+            <header><Swords size={15} /><strong>Боевая хроника</strong><span>{battleLog.length}</span></header>
+            {battleLog.map((event) => <article className="combat-journal-entry" key={event.id}>
+              <i>{event.round ?? event.sceneTurn ?? '·'}</i>
+              <div><small>{event.type === 'attack' ? 'Атака' : event.type === 'move' ? 'Перемещение' : event.type === 'turn-end' ? 'ХОД' : event.type === 'npc-item' ? 'СНАРЯЖЕНИЕ' : event.type.startsWith('death-save') || event.type === 'hero-stabilized' ? 'Судьба героя' : event.type.startsWith('concentration-') ? 'Концентрация' : 'Бой'}</small><p>{battleEventText(state, event)}</p>
+                {(() => { const plate = battleRollPlate(event); return plate ? <BattleRollPlateView plate={plate} /> : null })()}</div>
+            </article>)}
+          </section>}
       </section>}
-      <div className="journal-layout">
+      {section === 'journal' && <div className="journal-layout">
         <aside className="chapter-list"><span>ГЛАВЫ</span>
           {completedChapters.map((chapter) => <button key={`${chapter.chapter}-${chapter.location}`}><i>{journalChapterNumber(chapter.title, chapter.chapter)}</i><b>{chapter.title}</b><small>{chapter.outcome || chapter.location}</small></button>)}
           <button className="active"><i>{journalChapterNumber(state.scene.title, currentChapter)}</i><b>{state.scene.title}</b><small>{state.scene.location}</small></button>
@@ -1030,16 +1105,8 @@ export function JournalView({ state, onAbandonQuest, onAcceptQuest, questBusy = 
               {message.roll && <span className={`compact-roll ${message.roll.success ? 'success' : ''}`}><Dices size={14} />{message.roll.label}: <b>{message.roll.total}</b></span>}</div>
             </article>
           ))}
-          {battleLog.length > 0 && <section className="combat-journal" aria-label="Боевая хроника">
-            <header><Swords size={15} /><strong>Боевая хроника</strong><span>{battleLog.length}</span></header>
-            {battleLog.map((event) => <article className="combat-journal-entry" key={event.id}>
-              <i>{event.round ?? event.sceneTurn ?? '·'}</i>
-              <div><small>{event.type === 'attack' ? 'Атака' : event.type === 'move' ? 'Перемещение' : event.type === 'turn-end' ? 'ХОД' : event.type === 'npc-item' ? 'СНАРЯЖЕНИЕ' : event.type.startsWith('death-save') || event.type === 'hero-stabilized' ? 'Судьба героя' : event.type.startsWith('concentration-') ? 'Концентрация' : 'Бой'}</small><p>{battleEventText(state, event)}</p>
-                {(() => { const plate = battleRollPlate(event); return plate ? <BattleRollPlateView plate={plate} /> : null })()}</div>
-            </article>)}
-          </section>}
         </div>
-      </div>
+      </div>}
     </section>
   )
 }
@@ -1531,7 +1598,7 @@ export function ToggleRow({ icon, title, description, value, onChange }: { icon:
   return <button className="setting-row" onClick={onChange} aria-pressed={value}><span className="setting-icon">{icon}</span><span><b>{title}</b><small>{description}</small></span><i className={value ? 'on' : ''}><u /></i></button>
 }
 
-export function SettingsView({ textControls, health, campaignAi, currentRulesetId, campaignAiBusy, campaignAiError, uiScale, autoAttackRoll, scenicBackdrop, boardLighting, combatAnimations, atmosphereSettings, audioPlaceLabel, onAudioSettingsChange, onPreviewMusic, onPreviewEffects, notificationPermission, voiceMode, voiceSupported, actionHintsEnabled, onCampaignAiChange, onCampaignRulesetChange, onCampaignHouseRuleChange, onUiScaleChange, onAutoAttackRollChange, onScenicBackdropChange, onBoardLightingChange, onCombatAnimationsChange, onRequestNotifications, onVoiceModeChange, onActionHintsEnabledChange }: {
+export function SettingsView({ textControls, health, campaignAi, currentRulesetId, campaignAiBusy, campaignAiError, uiScale, autoAttackRoll, scenicBackdrop, boardLighting, combatAnimations, atmosphereSettings, audioPlaceLabel, onAudioSettingsChange, onPreviewMusic, onPreviewEffects, notificationPermission, voiceMode, voices, actionHintsEnabled, onCampaignAiChange, onCampaignRulesetChange, onCampaignHouseRuleChange, onUiScaleChange, onAutoAttackRollChange, onScenicBackdropChange, onBoardLightingChange, onCombatAnimationsChange, onRequestNotifications, onVoiceModeChange, onActionHintsEnabledChange }: {
   health: AiHealth | null
   campaignAi: CampaignAiSettingsResponse | null
   currentRulesetId?: string | null
@@ -1550,7 +1617,7 @@ export function SettingsView({ textControls, health, campaignAi, currentRulesetI
   onPreviewEffects: () => Promise<boolean>
   notificationPermission: NotificationPermission | 'unsupported'
   voiceMode: NarrationVoiceMode
-  voiceSupported: boolean
+  voices: LocalVoice[]
   actionHintsEnabled: boolean
   onCampaignAiChange: (patch: Partial<CampaignAiSettings>) => void
   onCampaignRulesetChange: (rulesetId: RulesetProfileDescriptor['id']) => void
@@ -1710,11 +1777,9 @@ export function SettingsView({ textControls, health, campaignAi, currentRulesetI
               войны и правила видимости считает сервер, и тумблер их не трогает.
               Иначе игрок решил бы, что выключил себе темноту в подземелье. */}
           <ToggleRow icon={<Flame size={17} />} title="Освещение и тени доски" description="Включено — запечённые свет, тени и ореолы от факелов и костров; выключено — ровный свет по всей карте. Туман войны и правила видимости не меняются" value={boardLighting} onChange={() => onBoardLightingChange(!boardLighting)} />
-          {/* Озвучка спрашивается только там, где её есть чем исполнить: без
-              русского голоса в системе выбор был бы обещанием без механики. */}
-          {voiceSupported && (
+          {voices.length > 0 && (
             <label className="ui-scale-setting">
-              <span><b>Озвучка рассказчика</b><small>Голос браузера читает нарратив на этом устройстве; выбор не влияет на других игроков</small></span>
+              <span><b>Озвучка рассказчика</b><small>Когда читать новые сообщения хроники</small></span>
               <select value={voiceMode} onChange={(event) => onVoiceModeChange(event.currentTarget.value as NarrationVoiceMode)} aria-label="Озвучка рассказчика">
                 <option value="off">Выключена</option>
                 <option value="button">Кнопкой у сообщения</option>
@@ -1722,6 +1787,7 @@ export function SettingsView({ textControls, health, campaignAi, currentRulesetI
               </select>
             </label>
           )}
+          <VoiceSettings voices={voices} />
           <div className="atmosphere-settings" role="group" aria-label="Звук и музыка">
             <div className="atmosphere-settings-title"><Volume2 size={17} /><span><b>Звук и музыка</b><small>Музыка и эффекты включаются раздельно; выбор хранится на этом устройстве</small></span></div>
             <AudioMixControls settings={atmosphereSettings} placeLabel={audioPlaceLabel} onChange={onAudioSettingsChange} onPreviewMusic={onPreviewMusic} onPreviewEffects={onPreviewEffects} />

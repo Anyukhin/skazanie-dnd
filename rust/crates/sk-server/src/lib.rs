@@ -33,6 +33,7 @@
 pub mod access;
 pub mod ai_context;
 mod ambient_engine;
+mod local_voices;
 pub mod boundary;
 pub mod cli;
 pub mod clocks;

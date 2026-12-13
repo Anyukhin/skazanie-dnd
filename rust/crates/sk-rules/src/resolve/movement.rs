@@ -203,12 +203,13 @@ pub fn move_actor(r: &mut Resolve<'_>) -> Flow {
     let combat_active = sk_core::game::combat_active(&state);
     let mode = command.get("movement_mode").and_then(Value::as_str).map(str::to_string);
     let mut route = Route::None;
+    let mut walk_end = None;
     let mut distance: f64;
     let mut movement_cost: f64;
     let reaction_movement = js::is_true(command.get("reaction_movement"));
     let economy = sk_core::game::combat(&state).get("action_economy").and_then(|all| all.get(&actor_id)).cloned();
     let mut movement_spent = if reaction_movement { 0.0 } else { js::safe_int(at(economy.as_ref(), "movement_spent"), 0).max(0) as f64 };
-    if authoritative {
+    if authoritative || command.get("walk").is_some() {
         if from.is_none() {
             return Err(rule("Участник должен находиться на карте", "MAP_POSITION_REQUIRED"));
         }
@@ -296,14 +297,29 @@ pub fn move_actor(r: &mut Resolve<'_>) -> Flow {
             movement_spent = jump.movement_spent;
         } else {
             let movement_map = scene_tactical_map(&state);
-            if !actor_footprint_fits(&state, &actor_id, to, FitOptions { map: Some(movement_map.as_ref()), cells: Some(&cells), ..FitOptions::default() }) {
+            if command.get("walk").is_none() && !actor_footprint_fits(&state, &actor_id, to, FitOptions { map: Some(movement_map.as_ref()), cells: Some(&cells), ..FitOptions::default() }) {
                 return Err(rule("Клетка назначения недоступна", "INVALID_DESTINATION"));
             }
             let cost = crate::geometry::terrain::movement_step_cost_for(&state, &actor_id, Some(movement_map.as_ref()));
             let step = |point: Point, map: Option<&sk_tactical::tactical_map::TacticalMap>| cost.step_cost_on(point, map);
-            let path = shortest_tactical_path(&state, &actor_id, to, PathOptions { allow_occupied_destination: false, step_cost: Some(&step), tactical_map: Some(cost.map()) });
-            let Some(mut path) = path.filter(|path| !path.is_empty()) else {
-                return Err(rule("До клетки назначения нет свободного пути", "PATH_BLOCKED"));
+            let mut path = if let Some(walk) = command.get("walk") {
+                let origin = from.expect("позиция проверена выше");
+                let trace = crate::geometry::walk::trace(&state, &actor_id, origin, to, walk, &cells, movement_map.as_ref())?;
+                if trace.cells.is_empty() {
+                    // Остаток внутри клетки не означает повторного входа в область.
+                    if effective_speed_feet(&state, actor.unwrap_or(&Value::Null), &actor_id) <= 0 {
+                        return Err(rule("Скорость не позволяет завершить путь", "SPEED_EXCEEDED"));
+                    }
+                    let payload = json!({ "walk_version": 1, "walk": point_json(trace.end) });
+                    r.events.push(event_from(&command, "ActorWalkAdjusted", Some(payload), Some(&json!([actor_id]))));
+                    return Ok(());
+                }
+                walk_end = Some(trace.end);
+                trace.cells
+            } else {
+                shortest_tactical_path(&state, &actor_id, to, PathOptions { allow_occupied_destination: false, step_cost: Some(&step), tactical_map: Some(cost.map()) })
+                    .filter(|path| !path.is_empty())
+                    .ok_or_else(|| rule::<Interrupt>("До клетки назначения нет свободного пути", "PATH_BLOCKED"))?
             };
             let speed = effective_speed_feet(&state, actor.unwrap_or(&Value::Null), &actor_id);
             let bonus = movement_bonus_feet(&state, &actor_id, speed);
@@ -317,7 +333,7 @@ pub fn move_actor(r: &mut Resolve<'_>) -> Flow {
             let limit = speed as f64 + if reaction_movement { 0.0 } else { (bonus + aggressive_bonus) as f64 };
             // Существо сервера обходит горящую траву, если обход укладывается
             // в его движение (`burning_surface`); путь игрока не меняется.
-            if is_enemy || r.context.truthy("isNpcScheduler") {
+            if walk_end.is_none() && (is_enemy || r.context.truthy("isNpcScheduler")) {
                 let budget = if combat_active { limit - movement_spent } else { f64::INFINITY };
                 if let Some(detour) = crate::burning_surface::fire_avoiding_path(&state, &actor_id, to, &path, false, budget) {
                     path = detour;
@@ -405,6 +421,9 @@ pub fn move_actor(r: &mut Resolve<'_>) -> Flow {
     }
     payload.insert("monster_ability".into(), if aggressive_bonus > 0 { Value::String("aggressive".into()) } else { Value::Null });
     payload.insert("phase".into(), Value::String(if combat_active { "combat" } else { "exploration" }.into()));
+    if walk_end.is_some() {
+        payload.insert("walk_version".into(), json!(1));
+    }
     let moved = r.events.len();
     r.events.push(event_from(&command, "ActorMoved", Some(Value::Object(payload)), Some(&json!([actor_id]))));
     // У прыжка и раскачки промежуточные точки проверяют лишь препятствия.
@@ -490,6 +509,9 @@ pub fn move_actor(r: &mut Resolve<'_>) -> Flow {
         payload["movement_spent"] = js::num(movement_spent);
         payload["movement_remaining"] = js::num((budget - movement_spent).max(0.0));
     }
+    if let Some(end) = walk_end.filter(|_| !stopped) {
+        r.events[moved]["payload"]["walk"] = point_json(end);
+    }
     let to = route.points().last().copied().unwrap_or(to);
     // Разведка местом, где герой оказался: без неё туман снимался только
     // переходом сцены и открытой дверью, и отряд запирался в стартовом пятне.
@@ -507,7 +529,18 @@ pub fn move_actor(r: &mut Resolve<'_>) -> Flow {
             }
         };
         if let Some(map) = scouted_map {
-            let scouted = crate::spells::field::scouted_cells(&r.state, &actor_id, to, map);
+            let mut scouted = Vec::new();
+            if walk_end.is_some() && route.points().len() > 1 {
+                // На повороте открывается и то, что не видно с конца пути.
+                for origin in &route.points()[..route.points().len() - 1] {
+                    scouted.extend(crate::spells::field::scouted_cells(&r.state, &actor_id, *origin, map.clone()));
+                }
+            }
+            scouted.extend(crate::spells::field::scouted_cells(&r.state, &actor_id, to, map));
+            if walk_end.is_some() {
+                let mut seen = std::collections::HashSet::new();
+                scouted.retain(|p| seen.insert(crate::tactical_geometry::key_of(Point::from_value(Some(p)))));
+            }
             if !scouted.is_empty() {
                 r.events.push(event_from(&command, "AreaRevealed", Some(json!({ "cells": scouted })), Some(&json!([]))));
             }

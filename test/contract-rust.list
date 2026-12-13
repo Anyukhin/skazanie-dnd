@@ -22,6 +22,7 @@ test/storage-backup-cli.test.mjs      # отметка писателя storage 
 # С4 (2026-10-23): служебные маршруты и справочники.
 test/ruleset-activation-guard.test.mjs  # отказ старта с DND_DEFAULT_RULESET_ID=dnd_5e_2014
 test/speech-input-api.test.mjs          # speech status и transcribe: права, WAV, 503/502, окно попыток
+test/local-voices.test.mjs              # локальная озвучка, сессия, доступ и пределы запроса
 
 # С6 (2026-10-23): кампании, членство, рекап. creator-seat-api, ruleset-selection-api,
 # table-of-five-api и api-integration проходят шаги С6, но дальше идут в /commands,
@@ -86,16 +87,19 @@ test/combat-lab-api.test.mjs               # боевой стенд админ�
 test/creator-seat-api.test.mjs             # место создателя: свой герой, чужой — 403
 test/critical-moment-journal-api.test.mjs  # строка боя до реплики рассказчика, повтор ключа отдаёт записанную
 test/enervation-api.test.mjs               # «Истощение»: концентрация и повтор
+test/continuous-walk-api.test.mjs          # непрерывная ходьба, проходы, повтор, права и восстановление
 test/exploration-opening-strike-api.test.mjs  # удар из исследования открывает бой
 test/item-effects-api.test.mjs             # эффекты предметов, права, повтор
 test/loading-attacks-http-review.test.mjs  # перезарядка: недоверенные поля клиента
 test/loot-containers-api.test.mjs          # обыск: атомарность, гонка, свежий список и запись «кто успел»
+test/attack-replacement-2014-api.test.mjs # захват и толчок вместо одной атаки, реплика, права, повтор и replay
 test/make-attack-idempotency.test.mjs      # повтор атаки после ухода цели, призыв по истории
 test/npc-combat-entry-api.test.mjs         # вход в бой с NPC — отдельной командой
 test/npc-item-transfer-api.test.mjs        # передача вещи NPC
 test/protection-from-energy-http.test.mjs  # «Защита от энергии»: цель и повтор
 test/restore-rehearsal-api.test.mjs        # бэкап и восстановление storage с командами; аудит восстановленного — auditStorage (С19.4)
 test/room-projection-equivalence.test.mjs  # комната после команд совпадает с журналом
+test/scene-object-hazards-api.test.mjs     # опасные объекты сцены, применение и видимость
 test/scene-interactions.test.mjs           # предметы сцены через /commands (и модульные проверки)
 test/astohan-scene-clues-api.test.mjs      # авторские улики через /commands и свободный ввод /narrate
 test/lore-testimony-api.test.mjs           # ответ хранителя сохраняет сроки и атрибуцию свидетельства

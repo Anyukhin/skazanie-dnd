@@ -12,6 +12,8 @@ use tokio::{net::TcpStream, sync::Mutex, time::{sleep, timeout, Instant}};
 use uuid::Uuid;
 
 mod process;
+#[cfg(windows)]
+pub(crate) use process::job_for;
 #[cfg(test)]
 mod tests;
 

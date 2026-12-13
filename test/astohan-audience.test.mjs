@@ -5,8 +5,8 @@ import * as THREE from 'three'
 import { compileClientModules } from './kit/client-ts.mjs'
 import { deserializeTacticalMap, serializeTacticalMap, setCell } from '../server/tactical-map.mjs'
 
-const { modules: [council, scene3d, client, prologue] } = await compileClientModules([
-  'src/astohan-council.ts', 'src/board3d-scene.ts', 'src/tactical-map-client.ts', 'src/astohan-prologue.ts',
+const { modules: [council, scene3d, client, prologue, voices, catalog] } = await compileClientModules([
+  'src/astohan-council.ts', 'src/board3d-scene.ts', 'src/tactical-map-client.ts', 'src/astohan-prologue.ts', 'src/astohan-speech.ts', 'src/local-voices.ts',
 ])
 const raw = JSON.parse(readFileSync(new URL('../data/authored-location-maps-v1.json', import.meta.url), 'utf8'))
   .maps.find(m => m.locationId === 'astohan-stormberg')
@@ -78,13 +78,30 @@ test('пролог открывается лишь в начале Асстох�
   assert.equal(start(), false)
 })
 
-test('на обычном экране пролог идёт 57 секунд, на длинном тексте сохраняет читаемую скорость', () => {
-  const wide = prologue.prologueScroll(464, 1145)
-  assert.equal(wide.duration, 57_000)
-  const long = prologue.prologueScroll(360, 2500)
+test('вступление вместе с аудиенцией занимает около минуты, без скрытых поручений', () => {
+  const count = prologue.prologueShots.length
+  const wide = prologue.prologueScroll(464, Array(count).fill(365))
+  assert.equal(wide.duration + prologue.address.at(-1).until * 1000, 61_000)
+  const long = prologue.prologueScroll(360, Array(count).fill(600))
   assert.ok(long.duration > wide.duration)
-  assert.ok(Math.abs(long.distance / long.duration * 1000 - 37.5) < 0.001)
-  assert.ok(long.start - long.distance + 2500 < 360)
+  assert.ok(Math.abs(long.distance / long.duration * 1000 - 49) < .001)
+  assert.equal(new Set(prologue.prologueShots.map(p => p.scene)).size, count)
+  for (const { scene } of prologue.prologueShots) {
+    assert.ok(readFileSync(new URL('../public/assets/scenes/' + scene + '.webp', import.meta.url)).length)
+  }
+  const story = [...prologue.prologueShots, ...prologue.address].map(p => p.text).join(' ')
+  for (const term of ['Ивару', 'Мирой', 'Орену', 'отряд', 'донесения', 'Саргата']) assert.ok(story.includes(term))
+  assert.doesNotMatch(story, /колокол|кладк|Гедрик|монет|изнутри/iu)
+})
+
+test('выбор системного голоса исключает сторонние сервисы и другие языки', () => {
+  const online = { lang: 'ru-RU', name: 'Pavel', localService: false }
+  const wrong = { lang: 'en-US', name: 'Irina', localService: true }
+  assert.equal(catalog.localVoice([online, wrong], true), null)
+  const pavel = { ...online, localService: true }
+  const irina = { ...wrong, lang: 'ru_RU' }
+  assert.equal(catalog.localVoice([online, irina, pavel], true), pavel)
+  assert.equal(catalog.localVoice([online, irina, pavel], false), irina)
 })
 
 test('архивист, посланница и маршал смотрят через стол, Арес обращён к героям', () => {
@@ -134,4 +151,143 @@ test('ковёр обходит туман, витражи не перехват
     scene.updatePropVisibility(camera)
     assert.equal(windows.visible, false)
   } finally { scene.dispose() }
+})
+
+test('при открытии, повторе и смене сцены звук выключен. Выход прерывает только свою реплику', t => {
+  const calls = []
+  const voice = { lang: 'ru-RU', name: 'Павел', localService: true }
+  const synth = Object.assign(new EventTarget(), {
+    getVoices: () => [voice],
+    speak: u => calls.push(u),
+    cancel: () => calls.push('cancel'),
+    pause: () => calls.push('pause'),
+    resume: () => calls.push('resume'),
+  })
+  const before = [globalThis.window, globalThis.SpeechSynthesisUtterance]
+  globalThis.window = { speechSynthesis: synth }
+  globalThis.SpeechSynthesisUtterance = class { constructor(text) { this.text = text } }
+  t.after(() => {
+    for (const [i, key] of ['window', 'SpeechSynthesisUtterance'].entries()) {
+      if (before[i] === undefined) delete globalThis[key]
+      else globalThis[key] = before[i]
+    }
+  })
+  const button = { setAttribute() {} }
+  for (const king of [false, true]) {
+    const scene = voices.sceneSpeech(button, king)
+    scene.say('На карте три донесения.')
+    synth.dispatchEvent(new Event('voiceschanged'))
+    assert.deepEqual(calls, [])
+    button.onclick()
+    const first = calls.shift()
+    assert.equal(first.voice, voice)
+    assert.equal(scene.hold(5), false)
+    first.onstart()
+    assert.equal(scene.hold(25), true)
+    assert.equal(scene.hold(3000), false)
+    scene.pause(true)
+    scene.pause(false)
+    scene.reset()
+    scene.say('Повтор.')
+    scene.dispose()
+    assert.deepEqual(calls.splice(0), ['pause', 'resume', 'cancel'])
+    const replay = voices.sceneSpeech(button, king)
+    replay.say('Вторая сцена.')
+    assert.deepEqual(calls, [])
+    button.onclick()
+    replay.dispose()
+    assert.equal(calls.shift().text, 'Вторая сцена.')
+    assert.equal(calls.shift(), 'cancel')
+  }
+})
+
+test('BotChat озвучивает только выбранную роль. Отмена запроса и поздний ответ сохраняют тишину', async t => {
+  const prior = [globalThis.window, globalThis.Audio]
+  const requests = [], waves = [], browser = new EventTarget()
+  const device = { lang: 'ru-RU', name: 'Ирина', localService: true }
+  const synth = Object.assign(new EventTarget(), {
+    getVoices: () => [device, { ...device, name: 'Сетевой', localService: false }],
+    speak: () => assert.fail('Неожиданный синтез в браузере'),
+  })
+  let respond
+  globalThis.window = {
+    speechSynthesis: synth,
+    location: { hostname: '127.0.0.1' },
+    addEventListener: browser.addEventListener.bind(browser),
+    fetch: async (url, options) => {
+      assert.equal(options.mode, 'same-origin')
+      assert.equal(options.redirect, 'error')
+      if (url === '/api/voices') return Response.json({ available: true, voices: [
+        { id: 'tool', gender: 'male', name: 'Мастер' }, { id: 'reader', gender: 'female', name: 'Сказительница' },
+      ] })
+      assert.equal(url, '/api/voices/synthesize')
+      requests.push({ ...JSON.parse(options.body), signal: options.signal })
+      return new Promise(resolve => { respond = resolve })
+    },
+  }
+  globalThis.Audio = class {
+    play() { waves.push('play'); this.onplaying(); return Promise.resolve() }
+    pause() { waves.push('pause') }
+    removeAttribute() {}
+  }
+  t.after(() => {
+    for (const [i, key] of ['window', 'Audio'].entries()) {
+      if (prior[i] === undefined) delete globalThis[key]
+      else globalThis[key] = prior[i]
+    }
+  })
+  const settle = () => new Promise(resolve => setImmediate(resolve))
+  const wav = () => new Response('stub', { headers: { 'Content-Type': 'audio/wav' } })
+  let voicesList
+  const stop = catalog.observeVoices(v => { voicesList = v })
+  t.after(stop)
+  await settle()
+  assert.equal(voicesList.length, 3)
+  assert.equal(catalog.chosenVoice(voicesList, 'narrator').device, device)
+  catalog.selectVoice('ares', 'bot:tool')
+  catalog.selectVoice('narrator', 'bot:reader')
+  const button = { setAttribute() {} }
+  const king = voices.sceneSpeech(button, true)
+  king.say('На карте три донесения.')
+  assert.equal(requests.length, 0)
+  button.onclick()
+  assert.equal(requests[0].voice, 'tool')
+  king.dispose()
+  assert.ok(requests[0].signal.aborted)
+  respond(wav())
+  await settle()
+  assert.deepEqual(waves, [])
+  const prologue = voices.sceneSpeech(button, false)
+  prologue.say('Вступление.')
+  assert.equal(requests.length, 1)
+  button.onclick()
+  assert.equal(requests[1].voice, 'reader')
+  prologue.pause(true)
+  respond(wav())
+  await settle()
+  assert.deepEqual(waves, [])
+  prologue.pause(false)
+  assert.deepEqual(waves, ['play'])
+  prologue.say('Следующий кадр.')
+  assert.deepEqual(waves, ['play', 'pause'])
+  respond(new Response(null, { status: 503 }))
+  await settle()
+  assert.equal(button.textContent, 'Повторить озвучку')
+  prologue.say('Без голоса.')
+  assert.equal(requests.length, 3)
+  prologue.dispose()
+  const playback = catalog.playVoice(catalog.chosenVoice(voicesList, 'ares'), ['Проверка'], 'ares')
+  browser.dispatchEvent(new Event('pagehide'))
+  assert.ok(requests[3].signal.aborted)
+  respond(wav())
+  await settle()
+  assert.deepEqual(waves, ['play', 'pause'])
+  playback.cancel()
+  globalThis.window.location.hostname = 'remote.example'
+  let rejected = false
+  catalog.playVoice(catalog.chosenVoice(voicesList, 'ares'), ['Проверка'], 'ares', {
+    finish: error => { rejected = error },
+  })
+  assert.equal(rejected, true)
+  assert.equal(requests.length, 4)
 })

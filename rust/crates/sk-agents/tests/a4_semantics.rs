@@ -567,7 +567,7 @@ fn live_dialogue_retains_the_other_speakers_terms_and_labels_hearsay() {
     let facts = brief["speakable_facts"].as_array().unwrap();
     assert_eq!(facts.iter().find(|f| f["id"] == "report").unwrap()["reported"], true);
     assert!(facts.iter().find(|f| f["id"] == "door").unwrap().get("reported").is_none());
-    assert_eq!(result["prompt_version"], "npc_controller/social-v10");
+    assert_eq!(result["prompt_version"], "npc_controller/social-v11");
     assert_eq!(brief["context_metadata"]["contract_version"], result["prompt_version"]);
-    assert!(calls[0]["messages"][0]["content"].as_str().unwrap().starts_with("PROMPT_ID: npc_controller/social-v10\n"));
+    assert!(calls[0]["messages"][0]["content"].as_str().unwrap().starts_with("PROMPT_ID: npc_controller/social-v11\n"));
 }
