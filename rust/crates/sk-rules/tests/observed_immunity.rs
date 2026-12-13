@@ -1,7 +1,7 @@
 //! Запоминание результата удара, а не чтение листа противника.
 
 use serde_json::{json, Value};
-use sk_rules::combat::observations::{observed_immunities, observed_immunity, spell_ineffective};
+use sk_rules::combat::observations::{observed_immunities, observed_immunity, spell_effect, spell_ineffective, SpellEffect};
 use sk_rules::core::event_from;
 use sk_rules::damage::damage_payload;
 use sk_rules::normalize::normalize_campaign_state;
@@ -45,6 +45,27 @@ fn only_own_confirmed_hit_teaches_one_type_for_this_combat() {
     let ended = apply_game_event(&second, &json!({"event_type":"CombatEnded","payload":{"reason":"withdrawal"}})).unwrap();
     assert!(!knows(&ended));
     assert!(ended["mechanics"]["combat"].get("observed_immunities").is_none());
+}
+
+#[test]
+fn each_damage_component_and_independent_control_use_only_the_casters_observations() {
+    let start = battle();
+    let fire = apply_game_event(&start, &hit(&start, 7, "fire")).unwrap();
+    let both = apply_game_event(&fire, &hit(&fire, 5, "poison")).unwrap();
+    let mixed = json!({"damage":"2d6","damageType":"fire","bonusDamage":"1d8","bonusDamageType":"poison"});
+    let choice = json!({"damage":"2d6","damageTypes":["fire","poison"],"spellOptions":["fire","poison"]});
+    let control = json!({"damage":"2d6","damageType":"poison","onHitConditions":["poisoned"]});
+    assert_eq!(spell_effect(&fire, "mage", "enemy", &mixed), SpellEffect::Usual);
+    assert_eq!(spell_effect(&fire, "mage", "enemy", &choice), SpellEffect::Element(&json!("poison")));
+    assert!(spell_ineffective(&both, "mage", "enemy", &mixed));
+    assert!(spell_ineffective(&both, "mage", "enemy", &choice));
+    assert_eq!(spell_effect(&both, "friend", "enemy", &choice), SpellEffect::Element(&json!("fire")));
+    assert_eq!(spell_effect(&both, "mage", "enemy", &control), SpellEffect::ControlOnly);
+    let mut sick = both;
+    sick["mechanics"]["conditions"]["enemy"] = json!([{"id":"poisoned"}]);
+    assert!(spell_ineffective(&sick, "mage", "enemy", &control));
+    sick["ruleset_id"] = json!("srd_5_2_1");
+    assert_eq!(spell_effect(&sick, "mage", "enemy", &choice), SpellEffect::Usual);
 }
 
 #[test]

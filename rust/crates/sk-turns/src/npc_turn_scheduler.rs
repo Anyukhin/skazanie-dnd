@@ -22,7 +22,7 @@ use std::future::Future;
 use std::pin::Pin;
 
 use serde_json::{json, Map, Value};
-use sk_combat_base::legendary_actions::{choose_legendary_action, is_boss_actor, legendary_profile_for, legendary_uses_spent, legendary_window_key, legendary_window_spent, LegendaryTarget};
+use sk_combat_base::legendary_actions::{choose_legendary_action_for, is_boss_actor, legendary_profile_for, legendary_uses_spent, legendary_window_key, legendary_window_spent, LegendaryTarget};
 use sk_combat_base::monster_actions::{monster_action_available, monster_attack_target_allowed, monster_multiattack_sequence_for, monster_multiattack_sequences};
 use sk_combat_content::combat_spells::{is_hostile_summon, is_party_summon, is_untargetable_summon, monster_combat_spell_for, monster_spell_uses_spent_in, monster_spellcasting_for};
 use sk_core::indexmap::IndexSet;
@@ -34,7 +34,7 @@ use sk_geometry::Point;
 use sk_rules::areas::shape::spell_targets_at;
 use sk_rules::combat::turn::initiative_group_ids;
 use sk_rules::combat::monsters::{legendary_after_other_turn, legendary_trajectory};
-use sk_rules::combat::observations::{concealed, observed_immunity, spell_ineffective, wound_band};
+use sk_rules::combat::observations::{concealed, observed_immunity, spell_effect, spell_ineffective, wound_band, SpellEffect};
 use sk_rules::combat::weapons::attack_profile_for;
 use sk_rules::constants::NPC_NO_TARGET_SKIP;
 use sk_rules::context::Context;
@@ -547,6 +547,21 @@ fn average_damage(expression: Option<&Value>, flat: Option<&Value>) -> f64 {
         return count * (sides + 1.0) / 2.0 + bonus;
     }
     max2(0.0, number_or(flat, 0.0))
+}
+
+/// Если основная часть удара уже не работает, сравниваем с альтернативами
+/// только оставшуюся добавку. Без отдельного типа она наследует основной.
+fn useful_attack_damage(state: &Value, actor: &str, target: &str, profile: &Value) -> Option<f64> {
+    if !observed_immunity(state, actor, target, profile.get("damage_type")) {
+        return Some(average_damage(profile.get("damage_expression"), profile.get("damage_amount")));
+    }
+    let extra = profile.get("on_hit");
+    let extra_type = get(extra, "damage_type").filter(|kind| js::truthy(Some(kind)))?;
+    if observed_immunity(state, actor, target, Some(extra_type)) {
+        return None;
+    }
+    let expression = get(extra, "damage_expression").filter(|value| js::truthy(Some(value)))?;
+    Some(average_damage(Some(expression), None))
 }
 
 /// `prefersRangedCombat(enemy)`.
@@ -1098,7 +1113,7 @@ pub fn target_candidates<'a>(state: &'a Value, enemy: &Value) -> Result<Vec<Cand
             let kind = profile_kind(Some(profile));
             let range = number(profile.get("range_feet"));
             let in_range = in_attack_range(state, &enemy_id, &target_id, profile, enemy_at);
-            let damage = average_damage(profile.get("damage_expression"), profile.get("damage_amount"));
+            let damage = useful_attack_damage(state, &enemy_id, &target_id, profile);
             let classic = game::uses_2014(state);
             // Сравниваем собственные атаки при одной опорной КД (как в
             // prefers_ranged_combat), без знания КД и оставшихся хитов героя.
@@ -1110,12 +1125,10 @@ pub fn target_candidates<'a>(state: &'a Value, enemy: &Value) -> Result<Vec<Cand
             } else {
                 0.0
             };
-            if control_value == 0.0 && observed_immunity(state, &enemy_id, &target_id, profile.get("damage_type")) {
-                let extra_type = path(Some(profile), &["on_hit", "damage_type"]);
-                if extra_type.is_none() || observed_immunity(state, &enemy_id, &target_id, extra_type) {
-                    continue;
-                }
+            if control_value == 0.0 && damage.is_none() {
+                continue;
             }
+            let damage = damage.unwrap_or_default();
             let pack_value = if support && pack_trait { 90.0 } else { 0.0 };
             let recharge_value = if number(profile.get("recharge")) > 0.0 { RECHARGE_READY_BONUS } else { 0.0 };
             let distance = match (enemy_at, target_at) {
@@ -1554,7 +1567,12 @@ fn with_authority(command: &Value) -> Value {
 
 /// `validateSpellPlan(spell, extra)`: команда с кругом ячейки движка или `None`.
 fn validate_spell_plan(state: &NormalizedState, enemy: &Value, spell: &Value, extra: (&str, Value)) -> Result<Option<Value>, Halt> {
-    let command = spell_cast_command(enemy, spell, extra);
+    let mut command = spell_cast_command(enemy, spell, extra);
+    if let Some(target) = command.get("target_id").and_then(Value::as_str).filter(|_| js::truthy(spell.get("spellOptions"))) {
+        if let SpellEffect::Element(kind) = spell_effect(state, &id_of(enemy), target, spell) {
+            command["spell_option"] = kind.clone();
+        }
+    }
     let mut uuid = validation_uuid();
     match sk_rules::validate::validate_normalized(&with_authority(&command), state, &npc_context(&id_of(enemy)), &mut uuid) {
         Ok(normalized) => {
@@ -1727,7 +1745,7 @@ fn monster_spell_plan_for(state: &NormalizedState, enemy: &Value, candidate: Opt
             let conditions = list(spell.get("conditions"));
             let control = type_is(spell.get("target"), "enemy")
                 && matches!(spell.get("conditions"), Some(Value::Array(items)) if !items.is_empty())
-                && !spell_ineffective(state, &id, &target_id, spell)
+                && matches!(spell_effect(state, &id, &target_id, spell), SpellEffect::Usual | SpellEffect::Element(_))
                 && conditions.iter().all(|condition| !target_conditions.contains(&js::string(Some(condition))))
                 && (!js::truthy(spell.get("concentration")) || !active_concentration)
                 && in_range(spell, target_at, Some(&target_id));
@@ -1865,18 +1883,27 @@ fn monster_spell_plan_for(state: &NormalizedState, enemy: &Value, candidate: Opt
         return Ok(validated[*first].command.clone().map(|cast| vec![cast]));
     }
 
+    let mut control_only = None;
     for target in targets {
         let target_id = id_of(target);
         let Some(target_at) = actor_point(state, &target_id) else { continue };
         let mut damaging: Vec<(&Value, Value, f64, bool)> = Vec::new();
         for spell in &spells {
-            if !matches!(spell["target"].as_str(), Some("enemy" | "creature")) || !js::truthy(spell.get("damage")) || spell_ineffective(state, &id, &target_id, spell)
+            if !matches!(spell["target"].as_str(), Some("enemy" | "creature")) || !js::truthy(spell.get("damage"))
                 || (js::truthy(spell.get("concentration")) && active_concentration) || !in_range(spell, target_at, Some(&target_id)) {
+                continue;
+            }
+            let effect = spell_effect(state, &id, &target_id, spell);
+            if effect == SpellEffect::Ineffective {
                 continue;
             }
             let Some(command) = validate_spell_plan(state, enemy, spell, ("target_id", Value::String(target_id.clone())))? else { continue };
             let targets = living_targets(state, &command, spell);
             if targets.len() != 1 || id_of(&targets[0]) != target_id {
+                continue;
+            }
+            if effect == SpellEffect::ControlOnly {
+                control_only.get_or_insert(command);
                 continue;
             }
             let score = spell_damage_estimate(Some(enemy), Some(spell), Some(&spell_level_value(&command, spell)));
@@ -1899,7 +1926,7 @@ fn monster_spell_plan_for(state: &NormalizedState, enemy: &Value, candidate: Opt
             return Ok(Some(vec![damaging[*index].1.clone()]));
         }
     }
-    Ok(None)
+    Ok(control_only.map(|command| vec![command]))
 }
 
 // --- легендарные действия ------------------------------------------------------------
@@ -1942,7 +1969,12 @@ pub fn plan_legendary_action_normalized(state: &NormalizedState, boss_id: &str) 
         .map(|(id, at)| LegendaryTarget { distance_feet: distance_between(&state, boss_id, &id, Some(from), Some(at)), id })
         .filter(|target| legendary_trajectory(&scene, boss_id, &target.id).is_some())
         .collect();
-    let chosen = choose_legendary_action(Some(boss), remaining, &targets, |marker| conditions.contains(marker));
+    let chosen = choose_legendary_action_for(profile, remaining, &targets, |marker| conditions.contains(marker), |action, target| {
+        // Спасбросок может сбить с ног независимо от нанесённого урона.
+        action.damage_expression.is_none()
+            || (action.kind == "save" && action.condition.as_ref().is_some_and(|id| !game::has_condition(&state, &target.id, id)))
+            || !observed_immunity(&state, boss_id, &target.id, Some(&single(&action.damage_type)))
+    });
     Ok(chosen.map(|chosen| json!({ "command_type": "UseLegendaryAction", "actor_id": boss_id, "legendary_action_id": chosen.action.id, "target_id": chosen.target_id })))
 }
 
@@ -2030,7 +2062,7 @@ fn monster_area_plan_for(state: &Value, enemy: &Value, candidate: Option<&Candid
     let party = detected_party(state);
     let origins: Vec<Point> = party.iter().filter_map(|target| actor_point(state, &id_of(target))).collect();
     let attack_value = match candidate {
-        Some(candidate) => average_damage(candidate.profile.get("damage_expression"), candidate.profile.get("damage_amount")) * multiattack_count(enemy) * 0.6,
+        Some(candidate) => useful_attack_damage(state, &id, &id_of(candidate.actor), &candidate.profile).unwrap_or_default() * multiattack_count(enemy) * 0.6,
         None => 0.0,
     };
     let mut best: Option<(f64, Option<Value>, Point)> = None;

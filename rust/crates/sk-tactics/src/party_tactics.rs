@@ -20,12 +20,12 @@ use std::cell::OnceCell;
 use std::cmp::Ordering;
 
 use serde_json::{json, Map, Value};
-use sk_core::indexmap::{IndexMap, IndexSet};
+use sk_core::indexmap::IndexMap;
 use sk_core::{game, js, text, v8sort, MechanicsSupport};
 use sk_geometry::actor_footprint::{footprint_cells_for, footprint_distance_feet};
 use sk_geometry::Point;
 use sk_rules::areas::shape::spell_targets_at;
-use sk_rules::combat::observations::{concealed, observed_immunities, observed_immunity, spell_ineffective, wound_band};
+use sk_rules::combat::observations::{concealed, observed_immunities, observed_immunity, spell_effect, wound_band, SpellEffect};
 use sk_rules::combat::weapons::{attack_profile_for, hero_ammunition_supply, item_attack_profile, weapon_attack_profile_for, AttackOptions};
 use sk_rules::context::Context;
 use sk_rules::geometry::movement::movement_for_actor;
@@ -705,7 +705,8 @@ fn plan_expanded_combat_reaction(tactics: &Tactics<'_>, window: &Value) -> Resul
             return Ok(Some(plan));
         }
     }
-    if damage > 0.0 {
+    let source = js::s(get(window, "source_actor_id"));
+    if damage > 0.0 && !observed_immunity(state, &actor_id, &source, Some(&json!("fire"))) {
         if let Some(plan) = choose("cast:hellish-rebuke", "Ответить на полученный удар Адским возмездием".into(), None) {
             return Ok(Some(plan));
         }
@@ -811,16 +812,18 @@ fn has_spell_condition(state: &Value, target_id: &str, spell: &Value) -> Result<
 
 struct AreaTargets {
     enemies: usize,
+    control_only: usize,
     allies: usize,
 }
 
-fn area_targets_for_tactics(validation: &Value, actor_id: &str, spell: &Value, to: Value, eligible: &IndexSet<String>) -> AreaTargets {
+fn area_targets_for_tactics(validation: &Value, actor_id: &str, spell: &Value, to: Value, eligible: &IndexMap<String, SpellEffect<'_>>) -> AreaTargets {
     let affected = spell_targets_at(validation, &json!({ "actor_id": actor_id, "to": to }), spell);
-    let mut targets = AreaTargets { enemies: 0, allies: 0 };
+    let mut targets = AreaTargets { enemies: 0, control_only: 0, allies: 0 };
     for actor in affected {
         let id = combat_id(&actor);
-        if eligible.contains(&id) {
+        if let Some(effect) = eligible.get(&id) {
             targets.enemies += 1;
+            targets.control_only += usize::from(*effect == SpellEffect::ControlOnly);
         } else if !game::uses_2014(validation) || !game::is_enemy_actor(validation, &id) {
             targets.allies += 1;
         }
@@ -830,11 +833,11 @@ fn area_targets_for_tactics(validation: &Value, actor_id: &str, spell: &Value, t
 
 /// `spellTacticalScore(actor, spell, slotLevel = spell.level, targets)`: оценка
 /// для выбора, а не расчёт урона — без скрытой КД и пробных бросков.
-fn spell_tactical_score(actor: &Value, spell: &Value, slot_level: Option<&Value>, targets: f64) -> f64 {
+fn spell_tactical_score(actor: &Value, spell: &Value, slot_level: Option<&Value>, targets: usize, control_only: usize) -> f64 {
     let slot_level = slot_level.or_else(|| spell.get("level"));
     let average = spell_damage_estimate(Some(actor), Some(spell), slot_level);
-    if average == 0.0 || average.is_nan() {
-        return 220.0 + 100.0 * targets;
+    if average == 0.0 || average.is_nan() || targets == control_only {
+        return 220.0 + 100.0 * targets as f64;
     }
     let success = if js::truthy(spell.get("automaticHit")) {
         1.0
@@ -844,7 +847,8 @@ fn spell_tactical_score(actor: &Value, spell: &Value, slot_level: Option<&Value>
         0.65
     };
     // Цена круга растёт: небольшой выигрыш не оправдывает самую высокую ячейку.
-    500.0 + average * success * 30.0 * targets - sk_core::v8math::pow(max2(0.0, js::number(slot_level)), 2.0) * 20.0
+    500.0 + average * success * 30.0 * (targets - control_only) as f64 + 100.0 * control_only as f64
+        - sk_core::v8math::pow(max2(0.0, js::number(slot_level)), 2.0) * 20.0
 }
 
 /// `Number(slot?.level ?? 0)`.
@@ -938,9 +942,14 @@ fn spell_candidates_for(candidates: &mut Candidates<'_, '_>, actor: &Value) -> R
         let economy_type = if bonus { "bonus_action" } else { "action" };
         // Состав потенциально уязвимых целей одинаков при всех центрах
         // и кругах. Не перебираем карту для заведомо бесполезной области.
-        let mut eligible = IndexSet::new();
+        let mut eligible = IndexMap::new();
         if DAMAGE_SPELL_KINDS.contains(&kind) && matches!(target_kind, Some("point" | "self")) {
-            eligible.extend(enemies.iter().copied().map(combat_id).filter(|id| !spell_ineffective(state, &actor_id, id, spell)));
+            for id in enemies.iter().copied().map(combat_id) {
+                let effect = spell_effect(state, &actor_id, &id, spell);
+                if effect != SpellEffect::Ineffective {
+                    eligible.insert(id, effect);
+                }
+            }
             if eligible.is_empty() {
                 continue;
             }
@@ -1059,32 +1068,31 @@ fn spell_candidates_for(candidates: &mut Candidates<'_, '_>, actor: &Value) -> R
                         }
                         points.insert(format!("{},{}", js::string(x), js::string(y)), Value::Object(point));
                     }
-                    let mut areas: Vec<(Value, usize)> = Vec::new();
+                    let mut areas = Vec::new();
                     for to in points.into_values() {
                         if !safe_cell(state, &to)? {
                             continue;
                         }
                         let area = area_targets_for_tactics(validation, &actor_id, spell, to.clone(), &eligible);
                         if area.enemies > 0 && area.allies == 0 {
-                            areas.push((to, area.enemies));
+                            areas.push((to, area));
                         }
                     }
-                    let mut order: Vec<usize> = (0..areas.len()).collect();
-                    v8sort::sort_by(&mut order, |left, right| areas[*right].1 as f64 - areas[*left].1 as f64);
-                    for index in order {
-                        let (to, count) = &areas[index];
-                        let command = with_fields(&base, vec![("to", to.clone())]);
+                    // При равном числе целей с уроном ценим дополнительный контроль.
+                    areas.sort_by_key(|(_, area)| std::cmp::Reverse((area.enemies - area.control_only, area.control_only)));
+                    for (to, area) in areas {
+                        let command = with_fields(&base, vec![("to", to)]);
                         if !tactics.validates(&actor_id, &command) {
                             continue;
                         }
-                        let score = spell_tactical_score(actor, spell, slot_level, *count as f64);
-                        add_spell(candidates, command, score, format!("{name} поражает {count} противников без союзного огня"));
+                        let score = spell_tactical_score(actor, spell, slot_level, area.enemies, area.control_only);
+                        add_spell(candidates, command, score, format!("{name} поражает {} противников без союзного огня", area.enemies));
                         break;
                     }
                 } else if target_kind == Some("self") && matches!(kind, "area-save" | "area-damage") {
                     let area = area_targets_for_tactics(validation, &actor_id, spell, Value::Null, &eligible);
                     if area.enemies > 0 && area.allies == 0 {
-                        let score = spell_tactical_score(actor, spell, slot_level, area.enemies as f64);
+                        let score = spell_tactical_score(actor, spell, slot_level, area.enemies, area.control_only);
                         add_spell(candidates, Value::Object(base.clone()), score, format!("{name} поражает врагов рядом"));
                     }
                 } else if target_kind == Some("enemy") || (game::uses_2014(state) && target_kind == Some("creature") && js::truthy(spell.get("damage"))) {
@@ -1098,16 +1106,16 @@ fn spell_candidates_for(candidates: &mut Candidates<'_, '_>, actor: &Value) -> R
                         }
                         let target_id = combat_id(target);
                         let mut command = with_fields(&base, target_fields(target_id.clone()));
-                        if spell_ineffective(state, &actor_id, &target_id, spell) {
-                            let alternative = list(spell.get("spellOptions"))?.iter().find(|option| {
-                                list(spell.get("damageTypes")).is_ok_and(|types| types.contains(option)) && !observed_immunity(state, &actor_id, &target_id, Some(option))
-                            });
-                            let Some(kind) = alternative else { continue };
-                            command["spell_option"] = kind.clone();
+                        let effect = spell_effect(state, &actor_id, &target_id, spell);
+                        match effect {
+                            SpellEffect::Ineffective => continue,
+                            SpellEffect::Element(kind) => command["spell_option"] = kind.clone(),
+                            _ => {}
                         }
                         let in_melee = kind == "attack" && spell.get("attackKind").and_then(Value::as_str) != Some("melee") && enemies.iter().any(|enemy| combat_distance(state, &actor_id, &combat_id(enemy)) <= 5.0);
-                        let score = spell_tactical_score(actor, spell, slot_level, 1.0) - if in_melee { 120.0 } else { 0.0 };
-                        if add_spell(candidates, command, score, format!("{name} атакует {}", combat_id(target))) {
+                        let control_only = effect == SpellEffect::ControlOnly;
+                        let score = spell_tactical_score(actor, spell, slot_level, 1, usize::from(control_only)) - if in_melee && !control_only { 120.0 } else { 0.0 };
+                        if add_spell(candidates, command, score, format!("{name} атакует {}", combat_id(target))) && !control_only {
                             break;
                         }
                     }

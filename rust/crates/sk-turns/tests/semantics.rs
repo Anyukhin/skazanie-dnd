@@ -1206,6 +1206,109 @@ fn archer_2014() -> Value {
     state
 }
 
+#[test]
+fn observed_fire_makes_a_caster_choose_another_element_without_using_a_hidden_target() {
+    let mut state = archer_2014();
+    state["players"][0]["damage_immunities"] = json!(["fire"]);
+    state["mechanics"]["conditions"]["second"] = json!([{"id":"invisible"}]);
+    state["enemies"][0]["spellcasting"] = json!({
+        "ability":"int","attack_bonus":6,"save_dc":14,"caster_level":1,
+        "spells":[{"id":"fire-bolt","uses":"at-will"},{"id":"ray-of-frost","uses":"at-will"}]
+    });
+    let first = plan_npc_turn(&state, "wolf").unwrap().remove(0);
+    assert_eq!(first["spell_id"], "fire-bolt", "{first}");
+    let mut next = chuul_step(&state, first, &[15, 3]).unwrap()["state"].clone();
+    assert_eq!(next["players"][0]["hp"], 30);
+    for who in ["wolf", "second", "hero"] {
+        next = chuul_step(&next, json!({"command_type":"EndTurn","actor_id":who}), &[]).unwrap()["state"].clone();
+    }
+    let second = plan_npc_turn(&next, "wolf").unwrap().remove(0);
+    assert_eq!(second["spell_id"], "ray-of-frost", "{second}");
+    assert_eq!(second["target_id"], "hero");
+    let result = chuul_step(&next, second, &[15, 3]).unwrap();
+    assert_eq!(result["state"]["players"][0]["hp"], 27);
+}
+
+#[test]
+fn observed_fire_leaves_a_mixed_attack_and_a_useful_cone_available() {
+    let mut state = archer_2014();
+    state["enemies"][0]["origin"] = json!({"kind":"authored-npc"});
+    state["enemies"][0]["provenance"] = json!({"kind":"server-owned-authored-npc-profile"});
+    state["players"][0]["damage_immunities"] = json!(["fire"]);
+    state["enemies"][0]["action_profiles"][0]["damage_type"] = json!("fire");
+    state["enemies"][0]["action_profiles"][0]["on_hit"] = json!({"damage_type":"cold","damage_expression":"1d4"});
+    state["mechanics"]["positions"]["second"] = json!({"x":1,"y":1});
+    state["players"][1]["x"] = json!(1);
+    state["enemies"][0]["special_actions"] = json!([{
+        "id":"breath","kind":"save_area","area":{"shape":"cone","length_ft":30},
+        "damage":[{"expression":"6d6","type":"fire"}],"save":{"dc":18,"ability":"dex","success":"half_damage"}
+    }]);
+    let command = plan_npc_turn(&state, "wolf").unwrap().remove(0);
+    assert_eq!(command["action_id"], "breath", "{command}");
+    let result = bounded().resolve_plan(&[command], &state, &json!({"isAdmin":true,"isNpcScheduler":true,"serverAuthoritativeCombat":true})).unwrap();
+    let mut after = result["state"].clone();
+    assert_eq!(after["players"][0]["hp"], 30);
+    assert!(after["players"][1]["hp"].as_i64().unwrap() < 30);
+    assert!(sk_rules::combat::observations::observed_immunity(&after, "wolf", "hero", Some(&json!("fire"))));
+    assert_eq!(plan_npc_turn(&after, "wolf").unwrap()[0]["command_type"], "EndTurn");
+    for who in ["wolf", "second", "hero"] {
+        after = chuul_step(&after, json!({"command_type":"EndTurn","actor_id":who}), &[]).unwrap()["state"].clone();
+    }
+    assert_eq!(plan_npc_turn(&after, "wolf").unwrap()[0]["action_id"], "breath");
+    after["mechanics"]["conditions"]["second"] = json!([{"id":"invisible"}]);
+    let mixed = plan_npc_turn(&after, "wolf").unwrap().remove(0);
+    assert_eq!(mixed["action_id"], "shortbow", "{mixed}");
+    assert_eq!(mixed["target_id"], "hero");
+    let hit = chuul_step(&after, mixed, &[15, 3, 2]).unwrap();
+    assert_eq!(hit["state"]["players"][0]["hp"], 28);
+    after["enemies"][0]["action_profiles"][0]["on_hit"] = Value::Null;
+    assert_eq!(event_types_of_commands(&plan_npc_turn(&after, "wolf").unwrap()), ["EndTurn"]);
+}
+
+#[test]
+fn observed_fire_changes_legendary_target_then_action_without_spending_an_extra_use() {
+    use sk_turns::npc_turn_scheduler::plan_legendary_action;
+    let mut state = archer_2014();
+    state["mechanics"]["combat"]["active_index"] = json!(0);
+    state["mechanics"]["combat"]["round"] = json!(2);
+    // Три настоящих окна до следующего хода босса. Третья цель скрыта.
+    state["partyMemberIds"] = json!(["hero","second","hidden"]);
+    state["players"].as_array_mut().unwrap().push(json!({"id":"hidden","hp":30,"maxHp":30,"x":4,"y":1}));
+    state["mechanics"]["positions"]["hidden"] = json!({"x":4,"y":1});
+    state["mechanics"]["conditions"]["hidden"] = json!([{"id":"hidden"}]);
+    state["mechanics"]["combat"]["initiative"] = json!([
+        {"actor_id":"hero","total":20},{"actor_id":"second","total":18},{"actor_id":"hidden","total":16},{"actor_id":"wolf","total":10}
+    ]);
+    state["battleLog"] = json!([{"type":"turn-end","actorId":"second","round":1}]);
+    state["enemies"][0]["legendary"] = json!({"uses":3,"actions":[
+        {"id":"flame","kind":"save","save_dc":20,"damage_expression":"1d6","range_feet":20,"damage_type":"fire"},
+        {"id":"tail","kind":"attack","attack_modifier":8,"damage_expression":"1d6","range_feet":20,"damage_type":"bludgeoning"}
+    ]});
+    for hero in state["players"].as_array_mut().unwrap() {
+        hero["damage_immunities"] = json!(["fire"]);
+    }
+    let choose = |state: &Value| plan_legendary_action(state, "wolf").unwrap().unwrap();
+    let first = choose(&state);
+    assert_eq!(first["legendary_action_id"], "flame");
+    assert_eq!(first["target_id"], "hero");
+    let result = chuul_step(&state, first, &[3, 5]).unwrap();
+    let after = result["state"].clone();
+    assert!(sk_rules::combat::observations::observed_immunity(&after, "wolf", "hero", Some(&json!("fire"))));
+    assert!(plan_legendary_action(&after, "wolf").unwrap().is_none());
+    let end = |state: &Value, id: &str| chuul_step(state, json!({"command_type":"EndTurn","actor_id":id}), &[]).unwrap()["state"].clone();
+    let after = end(&after, "hero");
+    let second = choose(&after);
+    assert_eq!(second["target_id"], "second", "{second}");
+    assert_eq!(second["legendary_action_id"], "flame");
+    let result = chuul_step(&after, second, &[3, 5]).unwrap();
+    let last = end(&result["state"], "second");
+    let third = choose(&last);
+    assert_eq!(third["legendary_action_id"], "tail");
+    let used = chuul_step(&last, third, &[15, 3]).unwrap();
+    assert_eq!(used["state"]["players"][0]["hp"], 27);
+    assert!(used["events"].as_array().unwrap().iter().any(|e| e["event_type"] == "LegendaryActionUsed" && e["payload"]["uses_after"] == 3));
+}
+
 fn chuul_2014() -> Value {
     let mut state = archer_2014();
     let catalog: Value = serde_json::from_str(include_str!("../../../../data/compendia/dnd_5e_2014/monsters.json")).unwrap();

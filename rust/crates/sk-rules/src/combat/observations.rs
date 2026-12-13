@@ -110,23 +110,59 @@ pub fn observed_immunity(state: &Value, actor: &str, target: &str, kind: Option<
     kind.and_then(Value::as_str).is_some_and(|kind| observed_immunities(state, actor).any(|pair| pair == (target, kind)))
 }
 
-/// У «Града» две составляющие. Если хотя бы одна ещё может сработать,
-/// не отбрасываем заклинание целиком.
-pub fn spell_ineffective(state: &Value, actor: &str, target: &str, spell: &Value) -> bool {
+/// Что остаётся от заклинания по личным наблюдениям заклинателя.
+/// Вариант стихии указывают до проверки команды, в том числе при первом броске.
+#[derive(Debug, PartialEq)]
+pub enum SpellEffect<'a> {
+    Usual,
+    Element(&'a Value),
+    ControlOnly,
+    Ineffective,
+}
+
+pub fn spell_effect<'a>(state: &Value, actor: &str, target: &str, spell: &'a Value) -> SpellEffect<'a> {
+    use SpellEffect::*;
+    if !game::uses_2014(state) || !game::combat_active(state) {
+        return Usual;
+    }
     if js::truthy(spell.get("damage")) || js::truthy(spell.get("damageType")) {
-        return observed_immunity(state, actor, target, spell.get("damageType"))
-            && (!js::truthy(spell.get("bonusDamage")) || observed_immunity(state, actor, target, spell.get("bonusDamageType")));
+        let types = spell.get("damageTypes").and_then(Value::as_array);
+        // У «Цветного шарика» выбирают сам тип урона. У смешанных заклинаний
+        // выбор может менять лишь добавку от ячейки старшего круга.
+        if !js::truthy(spell.get("bonusDamage")) {
+            if let Some(options) = spell.get("spellOptions").and_then(Value::as_array)
+                .filter(|options| !options.is_empty() && options.iter().all(|option| types.is_some_and(|types| types.contains(option))))
+            {
+                return options.iter().find(|kind| !observed_immunity(state, actor, target, Some(kind))).map_or(Ineffective, Element);
+            }
+        }
+        let primary = spell.get("damageType").filter(|kind| kind.is_string()).or_else(|| types?.first());
+        if !observed_immunity(state, actor, target, primary)
+            || (js::truthy(spell.get("bonusDamage")) && !observed_immunity(state, actor, target, spell.get("bonusDamageType"))) {
+            return Usual;
+        }
+        // Луч холода замедляет и при нуле урона. Повторный урон того же
+        // типа сам по себе не даёт причины снова расходовать действие.
+        let fresh = ["conditions", "onHitConditions"].into_iter()
+            .flat_map(|key| spell.get(key).and_then(Value::as_array).into_iter().flatten())
+            .filter_map(Value::as_str)
+            .any(|id| !matches!(id, "burning" | "acid-covered") && !game::has_condition(state, target, id));
+        if !fresh && !["pushFeet", "pullFeet"].iter().any(|key| js::safe_int(spell.get(*key), 0) > 0) {
+            return Ineffective;
+        }
     }
     // У контроля свой явный результат в хронике. Обычный успешный
     // спасбросок, в том числе легендарное сопротивление, сюда не попадает.
-    if !game::uses_2014(state) || !game::combat_active(state) {
-        return false;
-    }
-    state.get("battleLog").and_then(Value::as_array).into_iter().flatten().rev()
+    let immune = state.get("battleLog").and_then(Value::as_array).into_iter().flatten().rev()
         .take_while(|entry| !matches!(entry.get("type").and_then(Value::as_str), Some("combat-start" | "combat-end")))
         .any(|entry| {
             entry["type"] == "spell-save" && entry["actorId"] == actor && entry["targetId"] == target
                 && entry["spellId"] == spell["id"] && entry["automaticSuccess"] == true
                 && entry["immunity"].as_str().is_some_and(|immunity| !immunity.is_empty() && (immunity != "deafened" || game::has_condition(state, target, "deafened")))
-        })
+        });
+    if immune { Ineffective } else if js::truthy(spell.get("damage")) { ControlOnly } else { Usual }
+}
+
+pub fn spell_ineffective(state: &Value, actor: &str, target: &str, spell: &Value) -> bool {
+    spell_effect(state, actor, target, spell) == SpellEffect::Ineffective
 }
