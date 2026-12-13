@@ -52,7 +52,7 @@ export function wingLayer(
     transparent: true, depthWrite: false, vertexColors: true, side: THREE.DoubleSide, forceSinglePass: true,
   }))
   const feathers = batch(rig.group, rig.track(featherGeometry(simple ? 7 : byDetail(detail, 13, 9, 6))), material, wings * per)
-  const veil = radiance(rig.group, rig, wings, '#40f7d8', .2)
+  const veil = detail === 'minimal' ? null : radiance(rig.group, rig, wings, '#40f7d8', .2)
   const seeds = simple ? byDetail(detail, 6, 4, 2) : byDetail(detail, 16, 8, 3)
   const sparks = batch(rig.group, rig.track(new THREE.OctahedronGeometry()),
     rig.material(new THREE.MeshBasicMaterial({ color: '#fff2a1', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })), wings * seeds)
@@ -80,7 +80,7 @@ export function wingLayer(
       origin.z -= Math.sin(yaw) * outward
       origin.y += (.55 + .19 * open + .27 * smoothstep(.6, 1, t)) * scale
       if (movement === 'fall') origin.y += 1.66 * (1 - t)
-      veil.place(wing, at(.83 * open, .4, 0, scale), .96 * scale * open, .76 * scale, .74 * scale, fade)
+      veil?.place(wing, at(.83 * open, .4, 0, scale), .96 * scale * open, .76 * scale, .74 * scale, fade)
       for (let i = 0; i < per; i++) {
         const upper = i >= primaries
         const s = upper ? (i - primaries) / (coverts - 1) : i / (primaries - 1)
@@ -104,6 +104,6 @@ export function wingLayer(
           -.44 + .91 * noise(i * 1.18) + age * .56, .28 * Math.sin(i * 7 + age * 5), scale), r, r * 2.5, r, .9, frame)
       }
     }
-    feathers.commit(); veil.commit(); sparks.commit()
+    feathers.commit(); veil?.commit(); sparks.commit()
   }
 }

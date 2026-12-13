@@ -33,6 +33,7 @@
 .board-view-controls button:hover,
 .board3d-models summary:hover { background: #4b4030; }
 .board-view-error { position: absolute; z-index: 7; bottom: 20px; left: 72px; max-width: min(380px, calc(100% - 225px)); margin: 0; padding: 8px 10px; background: #30281f; border: 1px solid #a98655; color: #eeddbd; font-size: 12px; pointer-events: none; }
+.board-view-error .board3d-recover { display: block; color: inherit; pointer-events: auto; }
 .board3d-loading { color: #e7dcc8; padding: 24px; }
 .board3d {
   position: absolute;

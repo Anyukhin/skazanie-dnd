@@ -5,6 +5,7 @@ import { fireCloud } from './spell-showcase-fire'
 import { batch, softDiscGeometry } from './spell-showcase-kit'
 import { createFamilySpellEffect3D } from './spell-showcase-families'
 import { motifLayer } from './spell-showcase-motifs'
+import { sculptureGeometry } from './spell-sculptures'
 import { spellMotif } from './spell-motifs'
 import { actorPresentationCenter, actorPresentationSize } from './tactical-ui'
 import { terrainHeightAt } from './board3d-terrain'
@@ -1092,44 +1093,40 @@ function createGuardianOfFaith(
   group.userData.guardianOfFaith = true
   group.userData.board3dPickable = false
   const ground = terrainHeightAt(map, anchor.x, anchor.y)
-  const center = new THREE.Vector3(anchor.x + .5, ground, anchor.y + .5)
-  const ghost = material(new THREE.MeshStandardMaterial({
-    color: '#8b91a6', emissive: '#222a45', emissiveIntensity: .7,
-    transparent: true, opacity: detail === 'minimal' ? .38 : .66,
-    roughness: .7, metalness: .1, depthWrite: false,
+  group.position.set(anchor.x + .5, ground, anchor.y + .5)
+  // Общая точка опоры не уезжает с клетки при раскрытии мантии.
+  const ghost = material(new THREE.MeshBasicMaterial({
+    transparent: true, vertexColors: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true,
   }))
-  const gold = material(new THREE.MeshStandardMaterial({
-    color: '#f1d58b', emissive: '#7d5e2d', emissiveIntensity: 1.1,
-    transparent: true, opacity: .8, roughness: .42, metalness: .32, depthWrite: false,
-  }))
-  const torso = new THREE.Mesh(track(new THREE.CapsuleGeometry(.23, .72, 3, detail === 'full' ? 8 : 6)), ghost)
-  torso.position.set(center.x, center.y + .64, center.z)
-  group.add(torso)
-  const head = new THREE.Mesh(track(new THREE.SphereGeometry(.15, detail === 'full' ? 10 : 7, 5)), ghost)
-  head.position.set(center.x, center.y + 1.22, center.z)
-  group.add(head)
-  const shield = new THREE.Mesh(track(new THREE.CylinderGeometry(.26, .30, .07, 6)), gold)
-  shield.rotation.x = Math.PI / 2
-  shield.position.set(center.x - .30, center.y + .72, center.z + .03)
-  group.add(shield)
-  const spear = new THREE.Mesh(track(new THREE.CylinderGeometry(.025, .035, 1.55, 6)), gold)
-  spear.position.set(center.x + .30, center.y + .75, center.z)
-  spear.rotation.z = -.08
-  group.add(spear)
-  const blade = new THREE.Mesh(track(new THREE.ConeGeometry(.09, .25, 4)), gold)
-  blade.position.set(center.x + .30, center.y + 1.61, center.z)
-  group.add(blade)
-  group.traverse(object => { object.frustumCulled = false; object.raycast = () => {} })
+  const gold = material(ghost.clone())
+  const part = (shape: 'mantle' | 'hood' | 'aegis' | 'halo' | 'scepter', x: number, y: number, z: number, trim = false) => {
+    const mesh = new THREE.Mesh(track(sculptureGeometry(shape, trim ? '#ffe4a0' : '#6893d7')), trim ? gold : ghost)
+    mesh.position.set(x, y, z)
+    mesh.name = 'spell:' + shape
+    mesh.raycast = () => {}
+    group.add(mesh)
+    return mesh
+  }
+  part('mantle', 0, 0, 0)
+  part('hood', 0, 1.68, .01)
+  part('aegis', -.45, 1.01, .424).scale.setScalar(.81)
+  part('scepter', .55, 0, .35, true)
+  const halo = part('halo', 0, 1.68, -.17, true)
+  group.userData.spellMotif = 'guardian'
+  group.userData.astohanPrimary = true
+
   return {
     group,
     update(progressValue) {
       const progress = clamp01(progressValue)
-      const fade = Math.max(.68, Math.sin(Math.PI * Math.min(1, progress)))
+      const fixed = cue.motion === 'reduced'
+      const rise = fixed ? 1 : Math.min(1, progress / .44)
+      const fade = fixed ? 1 : rise * clamp01((1 - progress) / .16)
       ghost.opacity = (detail === 'minimal' ? .38 : .66) * fade
       gold.opacity = .8 * fade
       group.visible = visible(map, anchor) && fade > .015
-      const pulse = cue.motion === 'reduced' ? 1 : .97 + .03 * Math.sin(progress * Math.PI * 2)
-      group.scale.setScalar(pulse)
+      group.scale.y = .16 + .84 * (1 - (1 - rise) ** 3)
+      halo.rotation.z = fixed ? 0 : (1 - progress) * .78
     },
     dispose() {
       group.removeFromParent()
@@ -2147,7 +2144,8 @@ export function createSpellEffect3D(
   // Образцовые эффекты (как «Огненный шар»): свой вид целиком, без штампов.
   const showcase = createShowcaseSpellEffect3D(cue, actors, map)
   if (showcase) return withoutFrustumCulling(showcase)
-  if (!isSpellAnimationCue(cue) || spellIdFromEffect(cue.spellId) === 'fireball') {
+  if (!isSpellAnimationCue(cue) || spellIdFromEffect(cue.spellId) === 'fireball'
+    || (cue.kind === 'burst' && cue.spellId === 'guardian-of-faith')) {
     return withoutFrustumCulling(createSpellEffect3DUnculled(cue, actors, map))
   }
   // Семейный эффект (форма × стихия, `spell-showcase-families.ts`) — у всех

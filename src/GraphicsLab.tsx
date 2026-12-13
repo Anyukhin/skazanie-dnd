@@ -4,14 +4,14 @@ import monsters from '../data/compendia/dnd_5e_2014/monsters.json'
 import { availableActorModels, DEFAULT_ACTOR_MODEL_MANIFEST, loadActorModelManifest, type ActorPose } from './actor-models'
 import { campaignEnemySpecies } from './astohan-enemy-figures'
 import { ASTOHAN_HERO_FIGURES } from './astohan-hero-figures'
-import { COMBAT_EFFECTS_ATTACK_ENTRIES, COMBAT_EFFECTS_SPELL_ENTRIES, buildPreviewEvents, previewActors } from './CombatEffectsLab'
+import { COMBAT_EFFECTS_ATTACK_ENTRIES, COMBAT_EFFECTS_SPELL_ENTRIES, buildPreviewEvents, previewActors, previewBoardActors } from './CombatEffectsLab'
 import { DEFAULT_BOARD_PALETTE, TILE_CELLS, drawBoardEffects, drawTerrainTile, visibleTiles, type BoardEffectRenderer, type BoardScene } from './board-render'
 import { combatAnimationCuesFromEvents, combatAnimationUsesReducedMotion } from './combat-animation'
+import { createCombatAudio, type CombatAudio } from './combat-audio'
 import { spellEffectFrame, teleportFigureFrame } from './astohan-combat-motion'
 import { createSpellEffectRenderer, isSpellAnimationCue, persistentSpellEffectsFromProjection, spellBurstCells } from './spell-effects'
 import { actorPresentationCenter, areaCellsForActor } from './tactical-ui'
-import TacticalBoard3D from './TacticalBoard3D'
-import type { BoardAnimationActor } from './TacticalBoard'
+import { Board3DStage, type BoardAnimationActor } from './TacticalBoard'
 import { tacticalMapFromCells } from './tactical-map-client'
 import type { ActorAppearance, ActorFootprint, GameEvent } from './types'
 import './board3d.css'
@@ -158,7 +158,7 @@ const benchmarkExtras: BoardAnimationActor[] = [
 
 let revision = 0
 function readQuery() { return { params: new URLSearchParams(location.search), revision: ++revision } }
-function canvas() { return document.querySelector<HTMLCanvasElement>('.board3d-canvas, .graphics-lab-canvas-2d') }
+function canvas() { return document.querySelector<HTMLCanvasElement>('.board3d-canvas') }
 function setQuery(query: string) {
   const url = new URL(location.href)
   url.search = query
@@ -335,6 +335,8 @@ function GraphicsLab2D({ actors, events, progress, revision, effectOff, viewOffs
     style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} />
 }
 function GraphicsLab() {
+  const audio = useRef<CombatAudio | null>(null)
+  useEffect(() => () => { void audio.current?.dispose() }, [])
   const [{ params, revision }, setLocation] = useState(readQuery)
   const [replay, setReplay] = useState(0)
   const [error, setError] = useState('')
@@ -359,8 +361,6 @@ function GraphicsLab() {
   const scene = Object.hasOwn(COMBAT_SCENES, sceneId) ? COMBAT_SCENES[sceneId] : undefined
   const entry = scene?.spell ? spells.get(scene.spell) : scene?.attack ? attacks.get(scene.attack)
     : mode === 'spell' ? spells.get(selection) : mode === 'attack' ? attacks.get(selection) : undefined
-  const canUse2D = !benchmarkArena && (mode === 'spell' || Boolean(scene?.spell))
-  const renderer2D = canUse2D && params.get('renderer') === '2d'
   const effectOff = capture && params.get('effectOff') === '1'
   const viewOffset = useMemo(() => capture ? queryViewOffset(params.get('viewOffset')) : undefined, [capture, params])
   const figure = useMemo(() => mode === 'figure' && !scene ? figureFor(selection) : null, [mode, scene, selection])
@@ -371,6 +371,10 @@ function GraphicsLab() {
   const phaseValue = params.get('phase') ?? (scene ? params.get('pose') : null)
   const phase = configuredOption(PHASES, phaseValue, scene ? 'impact' : 'windup')
   const live = !benchmark && hasAction && phaseValue === 'play'
+  const audible = live && entry?.type === 'spell' && !capture && !empty
+  useEffect(() => {
+    if (!audible) audio.current?.cancel()
+  }, [audible])
   const sceneFrame = entry?.type === 'attack' && entry.attackKind === 'melee' && phase === 'impact' ? .48 : PHASES[phase][1]
   const cueProgress = !hasAction || live ? undefined
     : scene ? queryProgress(capture ? null : params.get('at'), sceneFrame)
@@ -385,7 +389,7 @@ function GraphicsLab() {
       const fighter = { ...figureFor('hero:fighter')!, id: 'fighter', defeated: scene.defeated, x: sceneId === 'move' ? 9 : 8 }
       return scene.statuses ? [fighter, { ...previewActors()[0], x: 7, y: 5 }] : [fighter]
     }
-    const base = previewActors(entry).filter(actor => actor.id !== 'summon' || (entry.type === 'spell' && entry.family === 'summon'))
+    const base = previewBoardActors(entry)
     if (scene) return base.filter(actor => (scene.subjects ?? ['caster', 'enemy']).includes(actor.id))
     return benchmarkArena ? [...base, ...benchmarkExtras] : base
   }, [entry, empty, figure, benchmarkArena, scene, sceneId])
@@ -454,6 +458,16 @@ function GraphicsLab() {
   function changeMode(next: Mode) {
     setQuery(new URLSearchParams({ [next]: next === 'spell' ? 'fireball' : next === 'attack' ? 'longsword' : 'ogre' }).toString())
   }
+  function play() {
+    // Звук открывает только жест пользователя. Стоп-кадры и съёмка беззвучны.
+    if (entry?.type === 'spell' && !benchmarkArena && !capture && !empty) {
+      audio.current ??= createCombatAudio()
+      audio.current.cancel()
+      void audio.current.unlock()
+    }
+    setReplay(value => value + 1)
+    change({ phase: 'play', at: '' })
+  }
 
   const options = (entries: readonly (readonly [string, string])[]) => entries.map(([id, label]) => <option value={id} key={id}>{label}</option>)
   const missing = !empty && !entry && !figure && !scene ? `В каталоге стенда нет «${selection}».` : ''
@@ -476,28 +490,25 @@ function GraphicsLab() {
         </> : mode === 'spell' ? options(COMBAT_EFFECTS_SPELL_ENTRIES.map(spell => [spell.spell.id, spell.spell.name]))
           : options(COMBAT_EFFECTS_ATTACK_ENTRIES.map(attack => [attack.id, attack.name]))}
       </select></label>
-      {canUse2D && <label>Вид<select value={renderer2D ? '2d' : '3d'} onChange={event => change({ renderer: event.target.value })}>
-        <option value="3d">3D</option><option value="2d">2D</option>
-      </select></label>}
       {figure && <label>Поза<select value={pose} onChange={event => change({ pose: event.target.value, at: '' })}>{options(Object.entries(POSES))}</select></label>}
-      {hasAction && <label>Фаза<select value={live ? 'play' : phase} onChange={event => change({ phase: event.target.value, at: '' })}>
+      {hasAction && <label>Фаза<select value={live ? 'play' : phase} onChange={event => event.target.value === 'play' ? play() : change({ phase: event.target.value, at: '' })}>
           {options(Object.entries(PHASES).map(([id, [label]]) => [id, label]))}<option value="play">Проигрывание</option>
         </select></label>}
       {mode === 'attack' && <label>Исход<select value={outcome} onChange={event => change({ outcome: event.target.value })}>
         {options([['hit', 'Попадание'], ['miss', 'Промах'], ['critical', 'Крит'], ['blocked', 'Блок']])}
       </select></label>}
       {figure && <label>Кадр<input type="range" min="0" max="0.999" step=".001" value={figureProgress} onChange={event => change({ at: event.target.value })} /></label>}
-      {hasAction && <button type="button" onClick={() => { setReplay(value => value + 1); change({ phase: 'play', at: '' }) }}>Проиграть</button>}
+      {hasAction && <button type="button" onClick={play}>Проиграть</button>}
     </form>}
     <div className="graphics-lab-stage">
-      {renderer2D ? <GraphicsLab2D actors={actors} events={visualBatch?.events} progress={cueProgress} revision={revision} effectOff={effectOff} viewOffset={viewOffset} areaReference={areaReference} />
-        : <TacticalBoard3D map={map} columns={WIDTH} rows={HEIGHT} irregular={false} ariaLabel="Ровная арена" themeKey="graphics-lab" artUrl={null}
+      <Board3DStage map={map} columns={WIDTH} rows={HEIGHT} irregular={false} ariaLabel="Ровная арена" themeKey="graphics-lab" artUrl={null}
+        combatAudio={audible ? audio.current ?? undefined : undefined}
         cells={[]} overlayCells={[]} animationActors={actors} conditions={conditions} conditionVersion={revision}
         persistentSpellEffects={scene?.statuses ? persistentPreview : undefined} effectRenderers={areaReference} focusRequest={focusRequest}
-        visualBatch={visualBatch} onUnavailable={setError} campaignId="graphics-lab" viewResetKey={!hasAction ? 'figure' : live ? 'play' : 'action'}
+        visualBatch={visualBatch} campaignId="graphics-lab" viewResetKey={!hasAction ? 'figure' : live ? 'play' : 'action'}
         lab={idleBenchmark ? undefined : { revision, figurePose: figure ? { pose, progress: figureProgress } : undefined, cueProgress, benchmark, effectOff, viewOffset,
-          projectedPoses: Boolean(scene), activeActorId: scene?.active ? 'fighter' : undefined }} />}
-      {((!renderer2D && error) || missing) && <p className="board-view-error" role="alert">{(!renderer2D && error) || missing}</p>}
+          projectedPoses: Boolean(scene), activeActorId: scene?.active ? 'fighter' : undefined }} />
+      {(error || missing) && <p className="board-view-error" role="alert">{error || missing}</p>}
     </div>
   </main>
 }

@@ -51,6 +51,7 @@ import { cellAt, revealedAt } from './tactical-map-client'
 import { projectileEndpoints, projectileVolley, spellChannelTargetIds, spellIdFromEffect } from './spell-effects'
 import { familyBeat, spellFamilyOf, type ElementMotion, type SpellFamily, type SpellForm } from './spell-families'
 import { motifLayer, type MotifAnchor } from './spell-showcase-motifs'
+import { sculptureFor, sculptureLayer } from './spell-sculptures'
 import { radiance } from './spell-showcase-radiance'
 import { crystalLayer } from './spell-showcase-crystal'
 import { mistTraceVisible } from './spell-mist'
@@ -380,9 +381,15 @@ function anyDrawn(mesh: THREE.InstancedMesh) {
 
 function finish(rig: Rig, anchors: readonly MotifAnchor[], update: (progress: number) => void): Effect {
   const { motif, palette } = rig.family
-  const strokes = motif && anchors.length && rig.cue.motion !== 'reduced'
-    ? motifLayer(rig, motif, palette.body, anchors, rig.detail)
-    : null
+  const design = sculptureFor(spellIdFromEffect(rig.cue.spellId))
+  const quiet = rig.cue.motion === 'reduced'
+  let strokes: ((time: number) => void) | undefined
+  if (motif && anchors.length) {
+    rig.group.userData.spellMotif = design?.shape ?? motif.shape
+    strokes = design
+      ? sculptureLayer(rig, design, motif, palette.body, anchors, !quiet && rig.detail === 'full')
+      : motifLayer(rig, motif, palette.body, anchors, quiet ? 'minimal' : rig.detail)
+  }
   // Траектория и плечи крыльев уже есть в объёме. Второй рисунок на полу
   // удваивал залп и перекрывал ноги получателя надписью школы.
   if (rig.cue.motion !== 'reduced' && (rig.cue.kind === 'projectile' || rig.cue.kind === 'beam'
@@ -398,7 +405,7 @@ function finish(rig: Rig, anchors: readonly MotifAnchor[], update: (progress: nu
       // Повторная растяжка familyBeat уводила след за вернувшегося героя.
       const beat = rig.family.form === 'teleport' ? progress : familyBeat(progress)
       update(beat)
-      strokes?.(beat)
+      strokes?.(quiet ? .58 : beat)
       // Пустой слой не рисуется: видимость честная, отрисовка не тратится.
       for (const layer of layers) layer.visible = anyDrawn(layer)
     },
@@ -1051,7 +1058,13 @@ function createLine(cue: BurstCue, actors: readonly Actor[], map: TacticalMap, f
   group.userData.area = { cells: area.cells }
   group.userData.reach = [last.x, last.z]
 
-  const anchors = spread(line, byDetail(detail, 5, 3, 2)).map(feet => ({ feet, delay: .14 + .3 * reach(feet) / length }))
+  const wall = sculptureFor(spellIdFromEffect(cue.spellId))?.layout === 'wall'
+  // Стена может тянуться поперёк взгляда заклинателя. Направление задаёт
+  // ряд клеток, а не луч от руки к дальней точке.
+  const first = wall ? line.reduce((far, point) => point.distanceToSquared(last) > far.distanceToSquared(last) ? point : far) : start
+  const yaw = Math.atan2(first.z - end.z, end.x - first.x)
+  const anchors = (wall ? line : spread(line, byDetail(detail, 5, 3, 2)))
+    .map(feet => ({ feet, yaw, delay: .14 + .3 * reach(feet) / length }))
   return finish(rig, anchors, (progress) => {
     const run = easeOutCubic(clamp01((progress - .14) / .3))
     const fade = 1 - smoothstep(.66, .86, progress)
@@ -1261,7 +1274,7 @@ function createStrike(cue: ChannelCue, actors: readonly Actor[], map: TacticalMa
       const bang = clamp01((progress - .38 - state.delay) / .3)
       const flash = bang > 0 && bang < 1 ? (1 - bang) * state.strength : 0
       const tip = bodies.length * streaks + target
-      if (flash > .01) tips.place(tip, point, .1 + .25 * easeOutCubic(bang), undefined, undefined, flash)
+      if (flash > .01) tips.place(tip, point, .07 + .13 * easeOutCubic(bang), undefined, undefined, flash)
       else tips.hide(tip)
       const wave = clamp01((progress - .4 - state.delay) / .35)
       if (wave > 0 && wave < 1 && !state.miss) bands.place(target, body.feet, .3 + .9 * easeOutCubic(wave), 1, .3 + .9 * easeOutCubic(wave), (1 - wave) * state.strength)
@@ -1697,7 +1710,7 @@ function createSummon(cue: ChannelCue, actors: readonly Actor[], map: TacticalMa
       motes.layer.place(index, pointC, rig.size, undefined, undefined, Math.sin(Math.PI * age) ** .5, rig.orientations[index % 64])
     }
     const burst = Math.exp(-(((progress - .64) / .06) ** 2))
-    flash.scale.setScalar(Math.max(.001, .1 + .3 * burst))
+    flash.scale.setScalar(Math.max(.001, .076 + .126 * burst))
     flash.visible = burst > .02
     motes.commit(); spokes.commit()
     rig.lights.add(flash.position, family.palette.body, (1.4 * draw + 2 * burst) * fade, 3.5)

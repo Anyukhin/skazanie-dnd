@@ -41,6 +41,7 @@ import { paceCombatCuesPerActor, unseenBattleLogSuffix } from './combat-readabil
 
 type Props = TacticalBoardProps & {
   onUnavailable: (message: string) => void
+  onRetry?: () => void
   /** Управление кадром отдельного стенда. У игровой доски этого параметра нет. */
   lab?: {
     revision: number
@@ -136,8 +137,11 @@ function readModels(key: string): Record<string, string> {
  * должны выглядеть как вздрагивание от удара.
  */
 // На основной доске статическую фигуру ставит подтверждённая область.
-function usesProjectedFigure(cue: CombatAnimationCue) {
-  return 'spellId' in cue && cue.spellId === 'guardian-of-faith' && cue.kind === 'burst'
+export function usesProjectedFigure(cue: CombatAnimationCue, effects: TacticalBoardProps['persistentSpellEffects']) {
+  if (cue.kind !== 'burst' || cue.spellId !== 'guardian-of-faith' || !cue.center) return false
+  const { x, y } = cue.center
+  return Boolean(effects?.some(effect => effect.kind === 'area' && effect.spellId === cue.spellId
+    && effect.center?.x === x && effect.center.y === y))
 }
 
 export function poseForCue(cue: CombatAnimationCue, fallen: ActorPose = 'death'): ActorPose | null {
@@ -156,9 +160,9 @@ export function poseForCue(cue: CombatAnimationCue, fallen: ActorPose = 'death')
   return isSpellAnimationCue(cue) && combatCastFrame(cue, 0).poseProgress != null ? 'cast' : null
 }
 
-/** Reduced motion uses the shared floor renderer, so native 3D stays off. */
-export function shouldCreateSpellEffect3D(animationsEnabled: boolean | undefined, reducedMotion: boolean, projectedFigure: boolean) {
-  return animationsEnabled !== false && !reducedMotion && !projectedFigure
+/** При сниженном движении у заклинания остаётся один объёмный кадр без вспышки. */
+export function shouldCreateSpellEffect3D(animationsEnabled: boolean | undefined, reducedMotion: boolean, projectedFigure: boolean, spell = false) {
+  return animationsEnabled !== false && (!reducedMotion || spell) && !projectedFigure
 }
 
 /** Половой слой остаётся общим с 2D: reduced или отсутствие native держит подпись. */
@@ -368,7 +372,10 @@ export default function TacticalBoard3D(props: Props) {
       const canvas = document.createElement('canvas')
       canvas.className = 'board3d-canvas'
       const context = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' })
-      if (!context) throw new Error('WebGL 2 недоступен')
+      if (!context) {
+        latest.current.onUnavailable('Браузер не смог включить 3D-графику. Для карты нужен WebGL 2. Проверьте аппаратное ускорение в браузере или откройте игру в браузере с поддержкой WebGL 2.')
+        return
+      }
       renderer = new THREE.WebGLRenderer({ canvas, context })
     } catch {
       latest.current.onUnavailable('Браузер не смог включить 3D-графику.')
@@ -1187,7 +1194,7 @@ export default function TacticalBoard3D(props: Props) {
         active = {
           cue,
           started: now,
-          effect: !shouldCreateSpellEffect3D(current.animationsEnabled, cueReducedMotion, usesProjectedFigure(cue)) ? null : createSpellEffect3D(cue, current.animationActors ?? [], current.map)
+          effect: !shouldCreateSpellEffect3D(current.animationsEnabled, cueReducedMotion, usesProjectedFigure(cue, current.persistentSpellEffects), isSpellAnimationCue(cue)) ? null : createSpellEffect3D(cue, current.animationActors ?? [], current.map)
             ?? createCombatEffect3D(cue, current.animationActors ?? [], current.map),
         }
         if (active.effect) scene.add(active.effect.group)
@@ -1343,10 +1350,10 @@ export default function TacticalBoard3D(props: Props) {
       }
       if (active.effect) {
         active.effect.group.visible = effectProgress != null && current.lab?.effectOff !== true
-        if (effectProgress != null) active.effect.update(effectProgress)
+        if (effectProgress != null) active.effect.update(reduced && spellFrame ? .78 : effectProgress)
         if (current.lab?.effectOff === true) active.effect.group.visible = false
       }
-      applyEffectLights(current.lab?.effectOff === true ? null : active.effect?.group.visible ? active.effect.group : null)
+      applyEffectLights(reduced || current.lab?.effectOff === true ? null : active.effect?.group.visible ? active.effect.group : null)
       const board = boardScene(spell), context = spell.canvas.getContext('2d')
       if (board && context) {
         context.clearRect(0, 0, spell.canvas.width, spell.canvas.height)
@@ -1355,7 +1362,7 @@ export default function TacticalBoard3D(props: Props) {
           && active.effect?.group.userData.ownsAreaSurface !== true
           && (cue.kind === 'burst' || (cue.kind === 'aura' && cue.auraType === 'spell'))
         if (current.lab?.effectOff !== true && effectProgress != null && isSpellAnimationCue(cue)
-          && (!primaryVolume || authoredFloor)) drawBoardEffects(context, board, [createSpellEffectRenderer(
+          && !(reduced && active.effect) && (!primaryVolume || authoredFloor)) drawBoardEffects(context, board, [createSpellEffectRenderer(
           spellFloorRenderInput(cue, effectProgress, current.animationActors ?? [], reduced, active.effect != null && !authoredFloor),
         )])
         if (current.lab?.effectOff !== true) {
@@ -1690,7 +1697,7 @@ export default function TacticalBoard3D(props: Props) {
       if (active && (mapChanged || styleChanged || qualityChanged)) {
         active.effect?.dispose()
         active.cue = cueForQuality(active.cue, qualityKey)
-        active.effect = active.visualsSuppressed || !shouldCreateSpellEffect3D(current.animationsEnabled, combatAnimationUsesReducedMotion(active.cue), usesProjectedFigure(active.cue)) ? null : createSpellEffect3D(active.cue, current.animationActors ?? [], map)
+        active.effect = active.visualsSuppressed || !shouldCreateSpellEffect3D(current.animationsEnabled, combatAnimationUsesReducedMotion(active.cue), usesProjectedFigure(active.cue, current.persistentSpellEffects), isSpellAnimationCue(active.cue)) ? null : createSpellEffect3D(active.cue, current.animationActors ?? [], map)
           ?? createCombatEffect3D(active.cue, current.animationActors ?? [], map)
         if (active.effect) scene.add(active.effect.group)
       }
@@ -2298,7 +2305,7 @@ export default function TacticalBoard3D(props: Props) {
           <p>Перетаскивание сдвигает карту, правая кнопка поворачивает. {props.wheelZoomRequiresAltKey ? 'Alt + колесо меняют' : 'Колесо меняет'} масштаб. На сенсорном экране поворачивайте и масштабируйте двумя пальцами.</p>
           <p>На поле клавиши + и − меняют масштаб, Shift + ← и → поворачивают камеру. Home показывает всю карту{props.focusActorId ? ', End возвращает к герою' : ''}.</p>
           </>}
-          {!props.lab && !props.compareRenderers && <button type="button" className="board3d-recover" onClick={() => props.onUnavailable('Выбран запасной режим.')}>Если поле не отображается</button>}
+          {!props.lab && props.onRetry && <button type="button" className="board3d-recover" onClick={props.onRetry}>Перезагрузить 3D-карту</button>}
         </div>
       </details>
     </div>

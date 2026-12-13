@@ -51,9 +51,6 @@ import './tactical-board.css'
 import './board3d.css'
 import './astohan-audience.css'
 
-const TacticalBoard3D = lazy(() => import('./TacticalBoard3D'))
-const BOARD_VIEW_KEY = 'skazanie-board-view'
-
 class Board3DErrorBoundary extends Component<{ onError: (message: string) => void; children: React.ReactNode }, { failed: boolean }> {
   state = { failed: false }
   static getDerivedStateFromError() { return { failed: true } }
@@ -61,24 +58,29 @@ class Board3DErrorBoundary extends Component<{ onError: (message: string) => voi
   render() { return this.state.failed ? null : this.props.children }
 }
 
-/** Игровой стол открывается в 3D. В лаборатории можно сравнить обе отрисовки. */
-export function TacticalBoard(props: TacticalBoardProps) {
-  const [view, setView] = useState<'2d' | '3d'>(() => {
-    if (!props.compareRenderers) return '3d'
-    try { return localStorage.getItem(BOARD_VIEW_KEY) === '3d' ? '3d' : '2d' } catch { return '2d' }
-  })
+/** Лаборатория и игровая карта одинаково восстанавливают поле после потери WebGL. */
+export function Board3DStage(props: Omit<React.ComponentProps<typeof import('./TacticalBoard3D').default>, 'onUnavailable' | 'onRetry'>) {
   const [error, setError] = useState('')
-  const setWalking = props.walk?.setEnabled
-  useEffect(() => { if (view === '2d') setWalking?.(false) }, [view, setWalking])
-  const changeView = (next: '2d' | '3d') => {
-    setView(next)
+  const [attempt, setAttempt] = useState(0)
+  const TacticalBoard3D = useMemo(() => lazy(() => import('./TacticalBoard3D')), [attempt])
+  const retry = useCallback(() => {
     setError('')
-    try { localStorage.setItem(BOARD_VIEW_KEY, next) } catch { /* Приватный режим не мешает игре. */ }
-  }
-  const fallback = useCallback((message: string) => {
-    setError(message)
-    setView('2d')
+    setAttempt(value => value + 1)
   }, [])
+  const setWalking = props.walk?.setEnabled
+  useEffect(() => { if (error) setWalking?.(false) }, [error, setWalking])
+  if (error) return <div className="board-view-error" role="alert">
+    {error}
+    <button className="board3d-recover" type="button" onClick={retry}>Повторить загрузку 3D</button>
+  </div>
+  return <Board3DErrorBoundary key={attempt} onError={setError}>
+    <Suspense fallback={<div className="board3d-loading" role="status">Загрузка 3D-карты…</div>}>
+      <TacticalBoard3D {...props} onUnavailable={setError} onRetry={retry} />
+    </Suspense>
+  </Board3DErrorBoundary>
+}
+
+export function TacticalBoard(props: TacticalBoardProps) {
   // Мини-карта двигает только камеру своего поля.
   const [minimapVisible, toggleMinimap] = useMinimapPreference()
   const [focusRequest, setFocusRequest] = useState<BoardFocusRequest | null>(null)
@@ -109,18 +111,11 @@ export function TacticalBoard(props: TacticalBoardProps) {
     setFocusRequest((current) => ({ x: actor.x, y: actor.y, nonce: (current?.nonce ?? 0) + 1, onlyIfHidden: true }))
   }, [followKey])
   return <>
-    {props.compareRenderers && <div className="board-view-controls" role="group" aria-label="Вид карты">
-      <button type="button" aria-pressed={view === '2d'} onClick={() => changeView('2d')}>2D</button>
-      <button type="button" aria-pressed={view === '3d'} onClick={() => changeView('3d')}>3D</button>
-    </div>}
     {props.map && <div className="board-camera-controls">
       <button type="button" aria-pressed={minimapVisible} onClick={toggleMinimap} aria-label="Мини-карта" title={minimapVisible ? 'Скрыть мини-карту' : 'Показать мини-карту'}><MapIcon size={17} strokeWidth={1.7} /></button>
     </div>}
     {props.map && minimapVisible && <BoardMiniMap map={props.map} actors={props.animationActors ?? []} focusActorId={props.focusActorId} onPick={focusCell} caption={props.minimapCaption} />}
-    {error && <p className="board-view-error" role="status">{error} Включён вид 2D.</p>}
-    {view === '3d'
-      ? <Board3DErrorBoundary onError={fallback}><Suspense fallback={<div className="board3d-loading" role="status">Загрузка 3D-карты…</div>}><TacticalBoard3D {...props} focusRequest={focusRequest} onUnavailable={fallback} /></Suspense></Board3DErrorBoundary>
-      : <TacticalBoard2D {...props} focusRequest={focusRequest} />}
+    <Board3DStage {...props} focusRequest={focusRequest} />
   </>
 }
 
@@ -470,7 +465,6 @@ const framedCameras = new Set<string>()
 export type TacticalBoardProps = {
   map: TacticalMap | null
   walk?: import('./exploration-walk').ExplorationWalk
-  compareRenderers?: boolean
   /** Подпись под мини-картой: где сейчас отряд. */
   minimapCaption?: string
   royalAudience?: boolean
@@ -501,6 +495,7 @@ export type TacticalBoardProps = {
   battleLog?: BattleEvent[]
   visualBatch?: CombatVisualBatch | null
   animationActors?: BoardAnimationActor[]
+  takeResidentLine?: (npcId: string) => string | undefined
   talkingNpcId?: string | null
   animationsEnabled?: boolean
   combatAudio?: CombatAudio

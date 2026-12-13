@@ -48,7 +48,7 @@ for (const path of emittedFiles(buildDir).filter((candidate) => candidate.endsWi
 const {
   default: TacticalBoard3D, targetPreviewCells, moveRoute, queuedStartCell, nameplateShifts,
   poseForCue, shouldApplyHitPose, shouldContinueBoard3DAnimation, shouldCreateSpellEffect3D, spellFloorRenderInput, impactOriginForCue,
-  suppressBoardCueVisuals,
+  suppressBoardCueVisuals, usesProjectedFigure,
 } = await import(pathToFileURL(join(buildDir, 'src', 'TacticalBoard3D.mjs')).href)
 const quality = await import(pathToFileURL(join(buildDir, 'src', 'board3d-quality.mjs')).href)
 const { spellActorsForAnimationFrame } = await import(pathToFileURL(join(buildDir, 'src', 'astohan-spell-frame.mjs')).href)
@@ -101,7 +101,7 @@ function renderBoard(cells) {
     map: mapForUi(), campaignId: 'board3d-ui', columns: 20, rows: 20, irregular: false,
     ariaLabel: 'Поле боя 3D', themeKey: 'map-theme-interior', artUrl: null,
     cells, overlayCells: [], effectRenderers: [], battleLog: [], visualBatch: null,
-    animationActors: [], animationsEnabled: false, conditions: {}, onUnavailable: () => {},
+    animationActors: [], animationsEnabled: false, conditions: {}, onUnavailable: () => {}, onRetry: () => {},
   }))
 }
 
@@ -179,7 +179,8 @@ test('SSR скрывает FPS по умолчанию и уважает сох�
     delete globalThis.localStorage
     const off = renderBoard([])
     assert.match(off, />Показать частоту кадров<\/button>/u)
-    assert.match(off, /<details class="board3d-view"><summary class="game-action is-compact">Вид<\/summary>[^]*?<details class="board3d-models">[^]*?Модель фигурки[^]*?<\/details>[^]*?Если поле не отображается[^]*?<\/details>/u)
+    assert.match(off, /<details class="board3d-view"><summary class="game-action is-compact">Вид<\/summary>[^]*?<details class="board3d-models">[^]*?Модель фигурки[^]*?<\/details>[^]*?Перезагрузить 3D-карту[^]*?<\/details>/u)
+    assert.doesNotMatch(off, /2D|запасной режим/u)
     assert.doesNotMatch(off, /Повернуть камеру|Приблизить карту|Отдалить карту|>Вся карта</u)
     assert.match(off, /aria-label="Показывать FPS"/u)
     assert.match(off, /aria-pressed="false"/u)
@@ -272,8 +273,20 @@ test('промах читается уклонением: цель шагает 
   assert.match(dodge, /!reduced/u, 'уменьшенное движение уклонения не показывает')
 })
 
+test('Страж веры в демонстрации появляется и без проекции, в партии не перекрывает уже поставленного', () => {
+  const cast = { kind: 'burst', spellId: 'guardian-of-faith', center: { x: 7, y: 3 } }
+  const projection = { kind: 'area', spellId: cast.spellId, center: { ...cast.center } }
+  assert.equal(usesProjectedFigure(cast, undefined), false)
+  assert.equal(usesProjectedFigure(cast, [projection]), true)
+  assert.equal(usesProjectedFigure(cast, [{ ...projection, center: { x: 8, y: 3 } }]), false)
+  assert.equal(usesProjectedFigure(cast, [{ ...projection, spellId: 'daylight' }]), false)
+})
+
 test('уменьшенное движение сохраняет 3D-эффект, а состояние применяется своей cue', () => {
-  assert.equal(shouldCreateSpellEffect3D(true, true, false), false, 'reduced cue использует общий floor renderer')
+  assert.equal(shouldCreateSpellEffect3D(true, true, false), false, 'прочие действия без движения не получают анимацию')
+  assert.equal(shouldCreateSpellEffect3D(true, true, false, true), true, 'для заклинания остаётся статичный объём')
+  assert.equal(shouldCreateSpellEffect3D(true, true, true, true), false, 'постоянная фигура не дублируется и без движения')
+  assert.equal(shouldCreateSpellEffect3D(false, true, false, true), false, 'выключенная очередь не рисует и заклинание')
   assert.equal(shouldCreateSpellEffect3D(false, true, false), false, 'выключенная очередь не создаёт эффект')
   assert.equal(spellFloorRenderInput({ id: 'reduced', kind: 'channel', actorId: 'caster', targetId: 'target', spellId: 'jump', school: 'transmutation', channelType: 'cast', durationMs: 500 }, .4, [], true, false).signature, true)
   assert.equal(spellFloorRenderInput({ id: 'native', kind: 'channel', actorId: 'caster', targetId: 'target', spellId: 'jump', school: 'transmutation', channelType: 'cast', durationMs: 500 }, .4, [], false, true).signature, false)

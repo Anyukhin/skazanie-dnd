@@ -134,6 +134,7 @@ import { spellRangeLabel } from './SpellDetail'
 import { CombatIcon } from './CombatIcon'
 import { ReactionAskMark, ReactionModesPanel, reactionIconId, reactionModeTitle } from './ReactionModes'
 import { TacticalBoard, type BoardAnimationActor, type BoardCellHint, type BoardCellNode } from './TacticalBoard'
+import { useResidentLines } from './resident-lines'
 import { canShowAudience } from './astohan-council'
 import { moveFireSteps, moveRiskPoint, type BoardMovePreview } from './move-preview'
 import { drawLingeringSpellEffects, type BoardAreaEffect, type BoardEffectRenderer, type BoardOverlayCell } from './board-render'
@@ -1098,6 +1099,10 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
   const npcTalk = npcDossier?.mode === 'talk' && npcNearby && dossierSceneNpc && activeHero
     && npcDossier.visitKey === merchantVisitKey(state, activeHero, dossierSceneNpc)
   const merchantTalk = Boolean(npcTalk && dossierMerchant)
+  const residentLine = useResidentLines(state.sessionCode, typingActorId, boardMap, animationActors,
+    canConverse && combatAnimations && !walkCombat && !npcTalk
+      && (state.mechanics?.campaign_lifecycle?.status ?? 'active') === 'active'
+      && players.some(player => player.id === typingActorId && !player.characterSetupRequired))
   const npcInspect = npcDossier?.mode === 'inspect'
   const approachPrompt = npcDossier?.mode === 'approach' ? dossierSceneNpc : null
   const visitExpired = Boolean(npcDossier && (!dossierSceneNpc || (npcDossier.visitKey && !npcTalk)))
@@ -3843,6 +3848,7 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
         </footer>
       </section>}
       <TacticalBoard
+        takeResidentLine={residentLine}
         talkingNpcId={npcTalk ? dossierSceneNpc?.id : null}
         minimapCaption={state.scene.location}
         walk={{

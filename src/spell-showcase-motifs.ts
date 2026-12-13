@@ -103,7 +103,7 @@ function strokeGeometry(shape: SpellMotif['shape']) {
 }
 
 /** Только уже проверенные точки формы. Запаздывание считается в долях familyBeat. */
-export type MotifAnchor = { feet: THREE.Vector3; width?: number; delay?: number; strength?: number }
+export type MotifAnchor = { feet: THREE.Vector3; width?: number; delay?: number; strength?: number; yaw?: number }
 
 export function motifLayer(
   rig: Pick<ReturnType<typeof resources>, 'track' | 'material'> & { group: THREE.Group },

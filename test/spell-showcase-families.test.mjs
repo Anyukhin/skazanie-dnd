@@ -150,6 +150,74 @@ test('3D: в каталоге нет пустых и полностью один
   assert.deepEqual([...groups.values()].filter(group => group.length > 1), [])
 })
 
+test('3D: экспорт Blender образует объёмные сетки, все части используются в игре', () => {
+  const meshes = JSON.parse(readFileSync(new URL('../src/spell-sculptures.json', import.meta.url), 'utf8'))
+  const seen = new Set()
+  for (const spell of catalog) {
+    const effect = spell.id === 'guardian-of-faith'
+      ? board3d.createPersistentSpellEffect3D({ id: 'guardian', kind: 'area', spellId: spell.id, center: { x: 7, y: 4 } }, actors, MAP)
+      : board3d.createSpellEffect3D(cueFor(spell), actors, MAP)
+    assert.ok(effect, spell.id)
+    effect.update(.8)
+    effect.group.traverseVisible(mesh => {
+      if (!mesh.name.startsWith('spell:')) return
+      const shape = mesh.name.slice('spell:'.length)
+      const { vertices, indices } = meshes[shape]
+      const { geometry } = mesh
+      assert.equal(vertices.length, geometry.attributes.position.count * 4, shape)
+      assert.equal(indices.length, geometry.index.count, shape)
+      assert.ok(indices.length % 3 === 0 && indices.every(i => Number.isInteger(i) && i >= 0 && i < vertices.length / 4))
+      assert.ok(geometry.attributes.color.array.every(Number.isFinite))
+      geometry.computeBoundingBox()
+      for (const axis of ['x', 'y', 'z']) assert.ok(geometry.boundingBox.max[axis] > geometry.boundingBox.min[axis], shape)
+      seen.add(shape)
+    })
+    effect.dispose()
+  }
+  assert.deepEqual([...seen].sort(), Object.keys(meshes).sort())
+})
+
+test('3D: стена растёт вдоль подтверждённого ряда, нет секций в тумане, отключение движения оставляет форму', () => {
+  const cells = [3, 4, 5, 6, 7].map(y => ({ x: 8, y }))
+  const cue = cueFor(catalog.find(spell => spell.id === 'wall-of-ice'), { cells, origin: actors[0], shape: 'line', center: cells[2] })
+  const wall = board3d.createSpellEffect3D(cue, actors, MAP)
+  const layer = wall.group.getObjectByName('spell:glacier')
+  assert.ok(layer?.isInstancedMesh)
+  assert.equal(layer.count, cells.length)
+  wall.update(.4)
+  const early = drawn(layer)
+  wall.update(.85)
+  assert.equal(drawn(layer), cells.length)
+  assert.ok(early < drawn(layer))
+  const transforms = Array.from({ length: layer.count }, (_, i) => layer.instanceMatrix.array.slice(i * 16, (i + 1) * 16))
+  assert.deepEqual(transforms.map(m => [m[12], m[14]]).sort(), cells.map(({ x, y }) => [x + .5, y + .5]).sort())
+  assert.ok(transforms.every(m => Math.abs(m[0]) < .001 && Math.abs(m[2]) > .5), 'локальная ось X повёрнута вдоль ряда')
+  wall.dispose()
+  const fog = map(value => setCell(value, 8, 5, { revealed: false }))
+  assert.equal(board3d.createSpellEffect3D(cue, actors, fog)?.group.getObjectByName('spell:glacier'), undefined)
+  const quiet = board3d.createSpellEffect3D({ ...cue, motion: 'reduced' }, actors, MAP)
+  const still = quiet.group.getObjectByName('spell:glacier')
+  quiet.update(.2)
+  const first = still.instanceMatrix.array.slice()
+  assert.equal(drawn(still), cells.length)
+  quiet.update(.85)
+  assert.deepEqual(still.instanceMatrix.array, first)
+  quiet.dispose()
+})
+
+test('3D: Длань Бигби не появляется на скрытой цели и не изображает захват при промахе', () => {
+  const cue = cueFor(catalog.find(spell => spell.id === 'bigby-s-hand'), { targetId: 'foe', targetIds: ['foe'] })
+  const fog = map(value => setCell(value, 7, 6, { revealed: false }))
+  assert.equal(board3d.createSpellEffect3D(cue, actors, fog), null)
+  const miss = board3d.createSpellEffect3D({ ...cue, targetOutcomes: { foe: 'miss' } }, actors, MAP)
+  assert.equal(miss?.group.getObjectByName('spell:hand'), undefined)
+  miss?.dispose()
+  const hit = board3d.createSpellEffect3D(cue, actors, MAP)
+  hit.update(.82)
+  assert.equal(drawn(hit.group.getObjectByName('spell:hand')), 1)
+  hit.dispose()
+})
+
 test('3D: волны «Левитации» поднимаются, перья «Падения пёрышком» опускаются, буферы освобождаются', () => {
   for (const [id, direction] of [['levitate', 1], ['feather-fall', -1]]) {
     const cue = cueFor(catalog.find(spell => spell.id === id), { targetId: 'ally', targetIds: ['ally'] })

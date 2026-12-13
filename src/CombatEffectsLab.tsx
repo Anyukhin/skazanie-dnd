@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Play, RotateCcw, Search, Sparkles, Swords, Volume2, VolumeX } from 'lucide-react'
 import catalogPayload from '../data/dndsu-spells-0-6.json'
 import mechanicsOverrides from '../data/dndsu-spell-mechanics-overrides.json'
@@ -9,7 +9,7 @@ import { modelKeysForEquipmentSlot } from '../server/equipment-visuals.mjs'
 import { spellEffectPalette, spellVisualProfile, type SpellEffectFamily, type SpellSoundFamily } from './spell-effects'
 import { SPELL_AUDIO_SIGNATURES } from './spell-audio'
 import { tacticalMapFromCells } from './tactical-map-client'
-import { TacticalBoard, type BoardAnimationActor, type BoardCellNode } from './TacticalBoard'
+import { Board3DStage, type BoardAnimationActor, type BoardCellNode } from './TacticalBoard'
 import type { ActorAppearance, CombatSpell, CombatVisualBatch, GameEvent, MapCell } from './types'
 import './combat-effects-lab.css'
 
@@ -153,6 +153,29 @@ const ATTACKS: AttackEntry[] = [
 export const COMBAT_EFFECTS_ATTACK_ENTRIES = ATTACKS
 
 export function previewActors(entry?: PreviewEntry): BoardAnimationActor[] {
+  if (entry?.type === 'spell') {
+    const { spell, family } = entry
+    const actors = PREVIEW_ACTORS
+    const cells = family === 'healing' ? [] : previewAreaCells(spell)
+    if (cells.length) {
+      // Мишень должна попадать в короткий конус, куб или узкую стену.
+      // Оставляем геометрию самого заклинания неизменной.
+      if (actors.some(actor => actor.kind === 'enemy' && cells.some(cell => cell.x === actor.x && cell.y === actor.y))) return actors
+      const nearest = cells.filter(cell => !actors.some(actor => actor.kind === 'hero' && actor.x === cell.x && actor.y === cell.y))
+        .sort((a, b) => Math.hypot(a.x - ENEMY.x, a.y - ENEMY.y) - Math.hypot(b.x - ENEMY.x, b.y - ENEMY.y))[0]
+      if (!nearest) return actors
+      return actors.map(actor => actor.id === 'enemy' ? { ...actor, x: nearest.x, y: nearest.y } : actor)
+    }
+    if (spell.target === 'self' || family === 'summon' || family === 'teleport') return actors
+    const reach = Math.floor(spell.range / 5)
+    if (!(reach > 0 && reach < ENEMY.x - CASTER.x) && spell.id !== 'acid-splash') return actors
+    return actors.map(actor => {
+      if (actor.id === 'enemy-2' && spell.id === 'acid-splash') return { ...actor, x: ENEMY.x, y: ENEMY.y + 1 }
+      if (actor.id === 'enemy') return { ...actor, x: CASTER.x + Math.min(reach, ENEMY.x - CASTER.x) }
+      if (actor.id === 'ally' && reach === 1) return { ...actor, y: CASTER.y + 1 }
+      return actor
+    })
+  }
   if (entry?.type !== 'attack') return PREVIEW_ACTORS
   const profile = entry.id === DRAGON_BREATH_ID ? 'dragon' : entry.id === 'natural' ? 'beast' : 'mage'
   const appearance = {
@@ -167,6 +190,12 @@ export function previewActors(entry?: PreviewEntry): BoardAnimationActor[] {
     if (actor.id === 'enemy') return { ...actor, x: target.x, y: target.y }
     return actor
   })
+}
+
+/** Страж веры — область с собственной фигурой, без дополнительного зверя. */
+export function previewBoardActors(entry?: PreviewEntry) {
+  const summon = entry?.type === 'spell' && entry.family === 'summon' && entry.spell.id !== 'guardian-of-faith'
+  return previewActors(entry).filter(actor => actor.id !== 'summon' || summon)
 }
 
 const PREVIEW_CELLS: MapCell[] = Array.from({ length: WIDTH * HEIGHT }, (_, index) => {
@@ -221,7 +250,7 @@ export function soundFamilyForSpell(spellId: string, spell?: CatalogSpell): Spel
 }
 
 function supportForSpell(spell: CatalogSpell): Support {
-  const value = overrides[spell.id]?.mechanicsSupport
+  const value = spell.mechanicsSupport
   return value === 'verified' || value === 'partial' || value === 'heuristic' || value === 'ruling-only'
     ? value
     : overrides[spell.id] ? 'partial' : 'heuristic'
@@ -230,7 +259,10 @@ function supportForSpell(spell: CatalogSpell): Support {
 const spellEntries: SpellEntry[] = catalog
   .filter((spell) => Number(spell.level) >= 0 && Number(spell.level) <= 6)
   .map((spell) => {
-    const merged = { ...spell, ...(overrides[spell.id] ?? {}) } as CatalogSpell
+    const override = overrides[spell.id]
+    // Витрина показывает редакцию Асстохана. В партии решает проекция сервера.
+    const merged = { ...spell, ...override, ...override?.mechanics2014 }
+    if (spell.id === 'true-strike') merged.target = 'creature'
     const palette = spellEffectPalette(merged.id, spellHints(merged))
     return { type: 'spell', spell: merged, support: supportForSpell(merged), family: palette.family, soundFamily: soundFamilyForSpell(merged.id, merged) }
   })
@@ -287,15 +319,17 @@ function previewAreaMeta(spell: CatalogSpell) {
   return { shape: AREA_SHAPE_LABELS[geometry.shape], sizeFeet: geometry.sizeFeet, clipped }
 }
 
-function targetIdsForSpell(spell: CatalogSpell, profile: ReturnType<typeof spellVisualProfile>, cells: BoardPoint[]) {
+function targetIdsForSpell(spell: CatalogSpell, profile: ReturnType<typeof spellVisualProfile>, cells: BoardPoint[], actors: BoardAnimationActor[]) {
   // Показываем базовый круг. Цель «на себя» и союзник рядом с аурой
   // не означают, что заклинание наложено на двух героев.
-  if (spell.target === 'self' || profile.kind === 'aura') return ['caster']
-  const multiple = (spell.maxTargets ?? 1) > 1
-  if (profile.family === 'healing' || spell.target === 'ally' || spell.kind === 'healing' || spell.kind === 'buff') return multiple ? ['ally', 'caster'] : ['ally']
+  if (profile.family === 'healing') return (spell.maxTargets ?? 1) > 1 ? ['ally', 'caster'] : ['ally']
   if (profile.kind === 'burst' && cells.length) {
-    return PREVIEW_ACTORS.filter(actor => actor.kind === 'enemy' && cells.some(cell => cell.x === actor.x && cell.y === actor.y)).map(actor => actor.id)
+    return actors.filter(actor => actor.kind === 'enemy' && cells.some(cell => cell.x === actor.x && cell.y === actor.y)).map(actor => actor.id)
   }
+  if (spell.target === 'self' || profile.kind === 'aura') return ['caster']
+  if (spell.id === 'true-strike') return ['enemy']
+  const multiple = (spell.maxTargets ?? 1) > 1
+  if (spell.target === 'ally' || spell.kind === 'healing' || spell.kind === 'buff' || spell.id === 'fly' || spell.id === 'feather-fall') return multiple ? ['ally', 'caster'] : ['ally']
   return multiple ? ['enemy', 'enemy-2'] : ['enemy']
 }
 
@@ -344,8 +378,9 @@ export function buildPreviewEvents(entry: PreviewEntry, replay: number): GameEve
   const center = areaGeometry?.target ?? { x: 8, y: 5 }
   const sizeFeet = areaGeometry?.sizeFeet ?? Math.max(5, Number(profile.sizeFeet ?? spell.radius ?? 10) || 10)
   const cells = areaGeometry ? previewAreaCells(spell) : []
-  const targetIds = targetIdsForSpell(spell, profile, cells)
-  const targetActor = PREVIEW_ACTORS.find((actor) => actor.id === targetIds[0])
+  const actors = previewActors(entry)
+  const targetIds = targetIdsForSpell(spell, profile, cells, actors)
+  const targetActor = actors.find((actor) => actor.id === targetIds[0])
   const targetPoint = targetActor ? { x: targetActor.x, y: targetActor.y } : ENEMY
   const targetCenter = areaGeometry?.target ?? targetPoint
   const commandId = `effects-lab:${spell.id}:${replay}`
@@ -358,6 +393,14 @@ export function buildPreviewEvents(entry: PreviewEntry, replay: number): GameEve
     target_ids: [targetId],
     payload: { spell_id: spell.id, applied_amount: 8, hp_after: 24, hp_before: 16 },
   }))
+  if (spell.id === 'guardian-of-faith') return [{
+    event_id: commandId,
+    command_id: commandId,
+    event_type: 'SpellAreaCreated',
+    actor_id: 'caster',
+    target_ids: [],
+    payload: { effect: { spell_id: spell.id, center, area_shape: spell.areaShape, radius_feet: sizeFeet } },
+  }]
   if (family === 'summon') return [{
     event_id: commandId,
     command_id: commandId,
@@ -389,7 +432,7 @@ export function buildPreviewEvents(entry: PreviewEntry, replay: number): GameEve
       from: CASTER,
       to: profile.kind === 'burst' ? center : targetCenter,
       center: profile.kind === 'burst' ? center : targetCenter,
-      points: profile.kind === 'beam' ? [ENEMY, SECOND_ENEMY] : undefined,
+      points: profile.kind === 'beam' ? actors.filter(actor => targetIds.includes(actor.id)).map(({ x, y }) => ({ x, y })) : undefined,
       cells: cells.length ? cells : undefined,
       area_shape: areaGeometry?.shape ?? profile.areaShape,
       area_origin: originMode,
@@ -422,7 +465,7 @@ function spellCategory(spell: CatalogSpell, family: SpellEffectFamily): SpellFil
 function supportLabel(support: Support) {
   if (support === 'verified') return 'Исполняется сервером'
   if (support === 'partial') return 'Частичная поддержка'
-  if (support === 'ruling-only') return 'Только решение ведущего'
+  if (support === 'ruling-only') return 'Показ без применения в кампании. Требуется решение ведущего'
   return 'Просмотр эффекта, применение в кампании недоступно'
 }
 
@@ -451,10 +494,7 @@ export function CombatEffectsLab({ combatAudio, soundMuted: soundMutedProp, onSo
   const [category, setCategory] = useState<SpellFilter>('all')
   const [selectedId, setSelectedId] = useState('fireball')
   const [replay, setReplay] = useState(0)
-  const [batch, setBatch] = useState<CombatVisualBatch | null>(null)
   const [localSoundMuted, setLocalSoundMuted] = useState(false)
-  const [hasPlayed, setHasPlayed] = useState(false)
-  const [playing, setPlaying] = useState(false)
   const soundMuted = soundMutedProp ?? localSoundMuted
 
   const entries = useMemo<PreviewEntry[]>(() => mode === 'spells' ? spellEntries : ATTACKS, [mode])
@@ -470,7 +510,7 @@ export function CombatEffectsLab({ combatAudio, soundMuted: soundMutedProp, onSo
   }, [entries, query, level, category])
   const current = entries.find((entry) => entry.type === 'spell' ? entry.spell.id === selectedId : entry.id === selectedId) ?? entries[0]
   const map = useMemo(() => tacticalMapFromCells(PREVIEW_CELLS), [])
-  const boardActors = useMemo(() => previewActors(current), [current])
+  const boardActors = useMemo(() => previewBoardActors(current), [current])
   const cells = useMemo(() => boardActors.map(actorNode), [boardActors])
   const events = useMemo(() => current ? buildPreviewEvents(current, replay) : [], [current, replay])
   const cues = useMemo(() => combatAnimationCuesFromEvents(events), [events])
@@ -478,40 +518,31 @@ export function CombatEffectsLab({ combatAudio, soundMuted: soundMutedProp, onSo
   const ownSound = current?.type === 'spell' ? SPELL_AUDIO_SIGNATURES[current.spell.id] : undefined
   const areaMeta = useMemo(() => current?.type === 'spell' ? previewAreaMeta(current.spell) : null, [current])
 
-  useEffect(() => {
-    setHasPlayed(false)
-    setPlaying(false)
-    setBatch(null)
-  }, [current?.type, previewId(current)])
-
-  useEffect(() => {
-    if (!current || hasPlayed) return
-    const timer = window.setTimeout(() => {
-      setBatch({ id: `effects-lab:${current.type}:${previewId(current)}:${replay}`, events, npcTurns: [] })
-      setHasPlayed(true)
-      setPlaying(true)
-    }, 0)
-    return () => window.clearTimeout(timer)
-  }, [current, replay, events, hasPlayed])
-
-  useEffect(() => {
-    if (!playing) return
-    const duration = Math.max(600, ...cues.map((cue) => Math.max(1, Number(cue.durationMs) || 1)))
-    const timer = window.setTimeout(() => setPlaying(false), duration + 120)
-    return () => window.clearTimeout(timer)
-  }, [playing, cues, batch?.id])
+  // В режиме стенда доска ждёт загрузки фигур и проигрывает первый пакет.
+  // В обычной партии первый пакет — история, которую нельзя повторять при входе.
+  const batch = useMemo<CombatVisualBatch | null>(() => current ? {
+    id: `effects-lab:${current.type}:${previewId(current)}:${replay}`, events, npcTurns: [],
+  } : null, [current, replay, events])
+  const hasPlayed = replay > 0
 
   const play = () => {
     if (!current) return
     stageRef.current?.scrollIntoView({ block: 'start', behavior: 'instant' })
-    setHasPlayed(false)
-    setPlaying(true)
     setReplay((value) => value + 1)
     void combatAudio?.unlock()
   }
 
+  function selectEntry(id: string) {
+    if (id === selectedId) return
+    // У повторного выбора прежней карточки должен быть новый идентификатор
+    // показа, иначе проигрыватель примет реплику за повтор события из журнала.
+    setReplay(value => value + 1)
+    setSelectedId(id)
+    void combatAudio?.unlock()
+  }
+
   const countLabel = mode === 'spells' ? `${filteredEntries.length} из ${spellEntries.length} заклинаний` : `${filteredEntries.length} вариантов атаки`
-  const support = current?.type === 'spell' ? supportLabel(current.support) : 'Просмотр физического такта'
+  const support = current?.type === 'spell' ? `D&D 2014 · ${supportLabel(current.support)}` : 'Просмотр физического такта'
 
   return <section className="combat-effects-lab" aria-labelledby="combat-effects-lab-title">
     <header className="combat-effects-lab-header">
@@ -537,7 +568,7 @@ export function CombatEffectsLab({ combatAudio, soundMuted: soundMutedProp, onSo
           {filteredEntries.map((entry) => {
             const id = entry.type === 'spell' ? entry.spell.id : entry.id
             const active = current?.type === entry.type && id === (current.type === 'spell' ? current.spell.id : current.id)
-            return <button type="button" role="option" aria-selected={active} className={active ? 'selected' : ''} key={id} onClick={() => setSelectedId(id)}>
+            return <button type="button" role="option" aria-selected={active} className={active ? 'selected' : ''} key={id} onClick={() => selectEntry(id)}>
               <span className="combat-effects-lab-list-main"><strong>{entry.type === 'spell' ? entry.spell.name : entry.name}</strong><small>{entry.type === 'spell' ? `Круг ${entry.spell.level} · ${entry.family}` : attackStyle(entry)}</small></span>
               {entry.type === 'spell' && <span className={`combat-effects-lab-support ${entry.support}`}>{entry.support === 'verified' ? '✓' : entry.support === 'partial' ? '~' : '?'}</span>}
             </button>
@@ -555,11 +586,10 @@ export function CombatEffectsLab({ combatAudio, soundMuted: soundMutedProp, onSo
           </div>
         </div>
         <div className="combat-effects-lab-board-shell">
-          {map && <TacticalBoard compareRenderers key={`${current?.type}:${previewId(current)}`} map={map} campaignId="combat-effects-lab" columns={WIDTH} rows={HEIGHT} irregular={false} ariaLabel="Карта галереи боевых эффектов" themeKey="combat-lab" artUrl={null} cells={cells} overlayCells={[]} lighting={false} viewResetKey={`${current?.type}:${previewId(current)}`} animationsEnabled visualBatch={batch} animationActors={boardActors} wheelZoomRequiresAltKey combatAudio={combatAudio} />}
+          {map && <Board3DStage lab={{ revision: replay }} map={map} campaignId="combat-effects-lab" columns={WIDTH} rows={HEIGHT} irregular={false} ariaLabel="Карта галереи боевых эффектов" themeKey="combat-lab" artUrl={null} cells={cells} overlayCells={[]} lighting={false} viewResetKey={`${current?.type}:${previewId(current)}`} animationsEnabled visualBatch={batch} animationActors={boardActors} wheelZoomRequiresAltKey combatAudio={combatAudio} />}
           {!batch && <div className="combat-effects-lab-board-empty"><Play size={20} /><span>Нажмите «Воспроизвести»</span></div>}
         </div>
         <footer className="combat-effects-lab-stage-meta">
-          <span>Вид: 2D / 3D, переключатель на карте</span>
           {areaMeta && <span>Размер каста: {areaMeta.shape}, {areaMeta.sizeFeet} футов{areaMeta.clipped ? ' · окно превью обрезано' : ''}</span>}
           <span>{ownSound ? `Звук: свой — ${ownSound.steps.map((step) => SOUND_PHASE_LABELS[step.phase]).join(', ')}` : soundFamily ? `Звук: ${SOUND_LABELS[soundFamily]} после нажатия` : 'Звук: профиль физической атаки после нажатия'}</span>
           <span>Эффектов: {cues.length}</span>

@@ -30,6 +30,7 @@ export function createResidentLayer(views: ReadonlyMap<string, View>) {
   const people = new Map<string, ReturnType<typeof createResidentMotion>>()
   const top = new T.Vector3()
   let speech: { id: string; text: string; until: number } | undefined
+  let source: TacticalBoardProps['takeResidentLine']
   let next = 0, phrase = 0, speaker = 0
 
   function remove(id: string) {
@@ -47,6 +48,15 @@ export function createResidentLayer(views: ReadonlyMap<string, View>) {
     const actors = props.animationActors ?? []
     const hero = actors.find(a => a.id === props.focusActorId && a.kind === 'hero' && !a.defeated)
     const listener = hero && views.get(hero.id)
+    if (hint && props.takeResidentLine) {
+      const active = String(enabled && listener?.root.visible === true)
+      if (hint.dataset.enabled !== active) hint.dataset.enabled = active
+    }
+    if (source !== props.takeResidentLine) {
+      source = props.takeResidentLine
+      speech = undefined
+      next = 0
+    }
     if (props.talkingNpcId || !listener?.root.visible || (speech && speech.until < now)) speech = undefined
     // У группы собеседников очередное слово переходит к следующему видимому соседу.
     const first = speaker
@@ -91,11 +101,11 @@ export function createResidentLayer(views: ReadonlyMap<string, View>) {
       const p = screen(top)
       if (!p.visible || p.x < -32 || p.x > width + 32 || p.y < -height * .5 || p.y > height) continue
       visible = true
-      if (!hint || !nearby || props.talkingNpcId || state.walking || p.y < 38 || p.x < 32 || p.x > width - 32) continue
+      if (!hint || !nearby || props.talkingNpcId || props.walk?.combat || state.walking || p.y < 38 || p.x < 32 || p.x > width - 32) continue
       const choices = lines.get(motion.kind)
       if (!speech && choices && now >= next) {
-        const text = choices[state.greeting ? 0 : 1 + phrase++ % 2]
-        speech = { id: actor.id, text, until: now + 2.6 }
+        const text = source?.(actor.id) ?? choices[state.greeting ? 0 : 1 + phrase++ % 2]
+        speech = { id: actor.id, text, until: now + Math.min(6, Math.max(2.6, text.length / 16)) }
         speaker = index + 1
         next = now + 11
       }
@@ -104,6 +114,7 @@ export function createResidentLayer(views: ReadonlyMap<string, View>) {
       hint.style.left = Math.max(108, Math.min(width - 108, p.x)) + 'px'
       hint.style.top = (p.y - 5) + 'px'
     }
+    if (!line) speech = undefined
     if (hint && hint.textContent !== line) hint.textContent = line
     return { visible, moving }
   }

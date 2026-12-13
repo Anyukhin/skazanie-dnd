@@ -4,8 +4,8 @@ import test from 'node:test'
 import { Group } from 'three'
 import { compileClientModules } from './kit/client-ts.mjs'
 
-const { modules: [models, motion, residents] } = await compileClientModules([
-  'src/actor-models.ts', 'src/resident-motion.ts', 'src/board3d-residents.ts',
+const { modules: [models, motion, residents, lines] } = await compileClientModules([
+  'src/actor-models.ts', 'src/resident-motion.ts', 'src/board3d-residents.ts', 'src/resident-lines.ts',
 ], { args: ['--resolveJsonModule', '--noUncheckedSideEffectImports', 'false'] })
 const manifest = JSON.parse(readFileSync(new URL('../public/assets/models/manifest.json', import.meta.url), 'utf8'))
 const actor = { id: 'opaque', label: 'Фема', archetype: 'кухарка постоялого двора', kind: 'neutral',
@@ -65,7 +65,7 @@ test('реальная GLB держит утварь на кистях, оста
   const layer = residents.createResidentLayer(new Map([
     [actor.id, { root, model, height: 1.3, restPose: 'idle' }], [hero.id, { root: new Group() }],
   ]))
-  const hint = { textContent: '', style: {} }
+  const hint = { textContent: '', style: {}, dataset: {} }
   let now = 0
   function frame(n = 1, enabled = true) {
     for (let i = 0; i < n; i++) layer.frame(props, enabled, now += .05, .05,
@@ -74,6 +74,13 @@ test('реальная GLB держит утварь на кистях, оста
   }
   frame()
   assert.ok(hint.textContent)
+  const long = 'Только и успевай за огнём поглядывать, а то опять всё угощение ко дну прилипнет.'
+  props.takeResidentLine = id => id === actor.id ? long : undefined
+  frame(85)
+  assert.equal(hint.textContent, long)
+  props.takeResidentLine = () => undefined
+  frame()
+  assert.ok(hint.textContent && hint.textContent !== long, 'новый герой не видит строку прежнего')
   assert.ok(hand.getObjectByName('resident-tool-cook'))
   assert.ok(model.getObjectByName('hand_l').getObjectByName('resident-tool-cook'))
   props.talkingNpcId = actor.id
@@ -100,4 +107,82 @@ test('реальная GLB держит утварь на кистях, оста
   frame(1, false)
   assert.equal(model.getObjectByName('resident-tool-cook'), undefined)
   layer.remove(actor.id)
+})
+
+test('запас строк на подходе, одна партия на таймере, стена, смена героя и тихий повтор', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
+  t.mock.method(AbortSignal, 'timeout', ms => {
+    const timer = new AbortController()
+    setTimeout(() => timer.abort(), ms)
+    return timer.signal
+  })
+  const requests = []
+  const document = globalThis.document
+  let enabled = false
+  globalThis.document = { hidden: false, querySelector: selector => enabled && selector.includes('data-enabled') }
+  t.after(() => {
+    if (document === undefined) delete globalThis.document
+    else globalThis.document = document
+  })
+  t.mock.method(globalThis, 'fetch', (url, init) => new Promise(resolve => {
+    requests.push({ url, ...JSON.parse(init.body), signal: init.signal, finish: data => resolve(Response.json(data)) })
+  }))
+  const tick = async ms => {
+    t.mock.timers.tick(ms)
+    await new Promise(resolve => setImmediate(resolve))
+  }
+  const hero = { kind: 'hero', id: 'hero', x: 0, y: 0 }
+  const map = { width: 16, height: 1, layers: { present: [65535], revealed: [65535] }, edges: {} }
+  const actors = [hero, ...[14, 8, 7, 6, 5, 4].map(x => ({ ...actor, id: 'n' + x, x }))]
+  const scene = lines.createResidentLines('room', hero.id)
+  const update = () => scene.update(map, actors)
+  update()
+  await tick(1000)
+  assert.equal(requests.length, 0, 'без активного 3D-слоя запросов нет')
+  enabled = true
+  await tick(5000)
+  assert.equal(requests[0].url, '/api/rooms/room/ambient')
+  assert.equal(requests[0].actor_id, hero.id)
+  assert.deepEqual(requests[0].npc_ids, ['n4', 'n5', 'n6', 'n7'])
+  for (let i = 0; i < 80; i++) update()
+  assert.equal(scene.take('n4'), undefined)
+  await tick(270_000)
+  assert.equal(requests[0].signal.aborted, false, 'холодный запуск и генерация помещаются целиком')
+  assert.equal(requests.length, 1)
+  map.edges['4,0,e'] = { kind: 'wall', blocksSight: true }
+  update()
+  map.edges = {}
+  update()
+  const answer = { lines: requests[0].npc_ids.map(npc_id => ({ npc_id, text: 'Угощайся!' })), retry_after_ms: 45_000 }
+  requests[0].finish(answer)
+  await tick(1)
+  assert.equal(scene.take('n5'), undefined, 'не возвращать ответ из-за стены')
+  assert.equal(scene.take('n4'), 'Угощайся!')
+  assert.equal(scene.take('n4'), undefined)
+  await tick(44_000)
+  assert.equal(requests.length, 1)
+  await tick(1000)
+  requests[1].finish({ lines: [], retry_after_ms: 300_000 })
+  await tick(1)
+  await tick(299_000)
+  assert.equal(requests.length, 2)
+  await tick(1000)
+  requests[2].finish({ lines: [], retry_after_ms: 5000 })
+  await tick(1)
+  await tick(9000)
+  assert.equal(requests.length, 3)
+  await tick(1000)
+  assert.equal(requests.length, 4, 'занятая очередь не считается сбоем сети')
+  map.layers.revealed = [1]
+  update()
+  assert.ok(requests[3].signal.aborted, 'туман прерывает ожидание немедленно')
+  map.layers.revealed = [65535]
+  update()
+  await tick(20_000)
+  scene.stop()
+  assert.ok(requests[4].signal.aborted)
+  requests[4].finish(answer)
+  await tick(60_000)
+  assert.equal(scene.take('n4'), undefined)
+  assert.equal(requests.length, 5)
 })
