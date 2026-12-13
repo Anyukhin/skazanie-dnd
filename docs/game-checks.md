@@ -70,6 +70,8 @@ Rust](../rust/AGENTS.md) §4. Для рабочего тома действуе�
 | На мирной аудиенции виден план всей галереи. Сверь закрытые двери, скрытых персонажей и улики, начало боя и перезапуск с двумя игроками | `sk-projection/tests/viewer_projection.rs` | `astohan-court-api`, `scenario-hostility-api`, `authored-map-movement` |
 | При создании кампании игрок видит ту же карту, что при входе в комнату. Закрытые места и маршруты доступны администратору | `sk-projection/tests/viewer_projection.rs` | `world-template-api` |
 | Игрок видит только разрешённые сведения. Прогноз не раскрывает скрытую КД через процент попадания. Открытый поток учитывает выход, истечение сессии и смену доступа | `sk-projection/tests/viewer_projection.rs`, `sk-projection/tests/p1.rs`, `sk-tactics/tests/combat_forecast_disclosure.rs` | `viewer-projection-api`, `stream-live-access-api`, `stream-viewer-isolation-api` |
+| Два игрока до разведки не получают врага из тумана через комнату, команду, инициативу, журнал, прогноз или открытый поток. После разведки проверь появление цели, порядок хода и раскрытую часть крупной фигуры | `sk-projection/tests/viewer_projection.rs` (`enemy_fog_`, `private_actor_`), `sk-projection/tests/p1.rs` | `enemy-decisions-api` |
+| Под туманом и на открытой клетке закрытый враг даёт тот же отказ, что отсутствующая цель. Сверь атаку, опознание, заклинание, боевое действие и предмет, повтор и конфликт ключей. После атаки ведущего имя закрытого врага не попадает в системную строку игрока, собственные заметки не меняются | `sk-server/tests/command_guard.rs` (`private_enemy_`), `sk-projection/tests/viewer_projection.rs` (`private_names_`) | `enemy-decisions-api` |
 | Полевой бестиарий. Проверь доступ к архиву, покупку, личные наблюдения и заметки, смену героя, повтор, SSE и восстановление | `sk-rules/tests/field_bestiary.rs`, `test/field-bestiary-ui.test.mjs` | `field-bestiary-api` |
 | Личное наблюдение об иммунитете не переходит другому герою. Запас ячеек врага закрыт в комнате, ответе команды и уже открытом потоке | `sk-projection/tests/viewer_projection.rs`, `sk-rules/tests/observed_immunity.rs` | `enemy-decisions-api` |
 | У медленного читателя очередь ограничена. Комната и присутствие обновляются до последнего состояния, отзыв доступа доставляется напрямую | `sk-infra/tests/narration_stream.rs` | `stream-backpressure-api` |
@@ -91,7 +93,7 @@ Rust](../rust/AGENTS.md) §4. Для рабочего тома действуе�
 | --- | --- | --- |
 | `director_agent.rs` | `prompts/director/v4_story.txt`, `prompts/director/v4_chaos.txt` | темп, развилки, переходы. Вариант по `improv_mode` в `choose()` |
 | `npc_controller.rs` | `prompts/npc_controller/v1.txt` | мораль и перелом боя NPC |
-| `npc_social_controller.rs` | `prompts/npc_controller/social_v8.txt` | социальные сцены. Зацепки карты о собеседнике (`public_hooks_naming_npc`), встречные зацепки (`leads`), карточка героя (`speaking_hero`), антиповтор (`already_said`) |
+| `npc_social_controller.rs`, `npc_social_controller/dialogue.rs` | `prompts/npc_controller/social_v9.txt` | социальные сцены. Зацепки карты о собеседнике (`public_hooks_naming_npc`), встречные зацепки (`leads`), карточка героя (`speaking_hero`), антиповтор (`already_said`) |
 | `narrator.rs` | `prompts/narrator/v15.txt` | ответ на цель и оговорки игрока по видимым событиям, памяти, ориентирам и сценарию |
 | `scene_architect.rs` | `prompts/map_architect/v9.txt` | новые области, заготовки (`secrets`), якоря (`map.design.landmarks`) |
 | `campaign_bootstrap.rs` | `prompts/campaign_creator/v9.txt` | исходная ситуация, заготовки (`secrets`), якоря первой карты |
@@ -105,7 +107,7 @@ Rust](../rust/AGENTS.md) §4. Для рабочего тома действуе�
 При смене версии сохрани старый файл для разбора трасс. Сверь путь
 в `include_str!`, метки трасс, [реестр](../rust/crates/sk-narration-base/src/prompt_descriptors.rs),
 схему ответа и упоминания в `player_request_router`. Его `prompt_id` — метаданные.
-Функция `loaded_prompt_ids()` сверяет Рассказчика по `narrator.rs`, остальные
+Функция `loaded_prompt_ids()` сверяет Рассказчика и речь NPC по встроенным промптам Rust, остальные
 роли — по JS-библиотеке и архиву. Поэтому проверяй
 встроенный промпт отдельно и пересобирай бинарь. Прогони тесты затронутой роли
 и реестра, включая `sk-narration-base/tests/js_fixtures.rs`. Проверь валидный
@@ -142,6 +144,8 @@ Rust](../rust/AGENTS.md) §4. Для рабочего тома действуе�
 | --- | --- | --- |
 | NPC знает своё, публичное, увиденное и секреты, хранителем которых назначен. Сервер отсеивает повторы. Отказ оставляет зацепку | `sk-social/tests/npc_social_behaviour.rs`, `sk-agents/tests/a4_semantics.rs` | `gm-fallback-api` |
 | Речь без модели из `data/npc-voices-v1.json` сохраняет набор открытых фактов и видимость. Только сервер включает `with_living_voice`. Рассказчик не подменяет исход названием навыка или числом броска | `sk-agents/tests/living_voice.rs` | `npc-voices-api` |
+| Проверь жителей в новых кампаниях Асстохана и «Своего мира». Сверь 14 авторских карт, 12 сидов, маршруты 13 жителей, обычный шаг на трёх сидах, остановку в бою, туман, чужие тайны, возвращение и replay старых кампаний | `sk-npc-world/tests/residents.rs`, `sk-npc-world/tests/resident_routes.rs`, `sk-agents/tests/resident_campaign.rs`, `sk-rules/tests/resident_walk.rs`, `sk-projection/tests/viewer_projection.rs`, `test/resident-motion.test.mjs` | `residents-api` |
+| Обратись к NPC через окно разговора. До подхода сервер отклоняет реплику без вызова модели. После подхода проверь выбор модели кампании, занятие, знания, память после перезапуска, видимость и источник ответа. Чужой ответ и закрытый факт требуют резервной реплики | `sk-agents/tests/a4_semantics.rs` | `npc-dialogue-model-api`, `npc-dialogue-speech-api` |
 | Различай реплику NPC, вопрос ведущему, обещание со сроком и действие. Проверяй расход и журнал событий, в том числе после перезапуска | — | `npc-dialogue-speech-api`, `question-answers-api`, `promises-api`, `social-outcomes-api` |
 | Вступление и полные цитаты берутся из видимой памяти. Вопрос о дороге не начинает переход, явно названное направление передаётся на голосование | `sk-agents` модуль `question_answers`, `sk-orchestrator` модуль `request_reading`, `test/eval-lore-trace.test.mjs` | `inquiry-proposal-recall-api`, `travel-phrases-api` |
 | Новые факты, убеждения и слухи учитывают вид записи и подлежащего в онтологии. Replay старых событий не зависит от актуального словаря | `sk-memory/tests/world_ontology_write.rs`, `sk-society/tests/world_ontology.rs` | `world-data-flow-api` |
@@ -223,6 +227,7 @@ Rust](../rust/AGENTS.md) §4. Для рабочего тома действуе�
 | Камера карты, качество графики, переход в резервный режим | `node --test test/board3d-ui.test.mjs test/board3d-camera.test.mjs test/board3d-graphics.test.mjs` |
 | Тени наземных фигур, туман и основание карты без утечки высот и материалов скрытых клеток | `node --test test/board3d-graphics.test.mjs test/board3d-scene.test.mjs` |
 | Опыт героя, порог следующего уровня и вехи отряда | `node --test test/hero-experience.test.mjs` |
+| [Библиотека Blender](../tools/blender-figures/README.md), разделение вариантов, целостность GLB, общий кэш, отмена и сохранение позы | `node --test test/blender-figures.test.mjs test/actor-models.test.mjs test/bestiary-catalog.test.mjs` |
 | Хват и момент удара героев, видимость и снятие брони | `node --test test/actor-models.test.mjs test/astohan-hero-figures.test.mjs test/equipment-rig.test.mjs test/equipment-models.test.mjs` |
 | Атлас предметов и фактуры | `pnpm props:atlas --check` и `pnpm terrain:tiles --check`. После намеренной пересборки обнови соответствующие хеши через `pnpm props:rights` или `pnpm terrain:rights` в `data/asset-rights.json` |
 
