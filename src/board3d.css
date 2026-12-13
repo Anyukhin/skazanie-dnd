@@ -48,6 +48,24 @@
 .board3d-quality, .board3d-roof-mode, .board3d-backdrop { min-height: 32px; max-width: 130px; padding: 4px 7px; border: 1px solid #675940; border-radius: 3px; background: #242119; color: #e7dcc8; font: inherit; font-size: 12px; }
 .board3d-fps { position: absolute; z-index: 10; top: 64px; right: 16px; padding: 4px 7px; border: 1px solid #675940; border-radius: 3px; background: #242119; color: #eadcc1; font-size: 12px; font-variant-numeric: tabular-nums; pointer-events: none; }
 .board3d-view { position: relative; font: 14px/1.35 var(--f-ui); }
+.board3d-walk-hint {
+  position: absolute;
+  z-index: 9;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 168px);
+  padding: 5px 9px;
+  color: #eadcc1;
+  background: #21190fe6;
+  border-radius: 3px;
+  font: 14px/1.35 var(--f-ui);
+  text-align: center;
+  pointer-events: none;
+}
+.board3d:has(.board3d-walk-hint) .board3d-cell .hero-token.active-turn:not(.pointer-hover, :focus-visible, .label-open) > .token-label {
+  display: none;
+}
 .board3d-view > summary { list-style: none; }
 .board3d-view > summary::-webkit-details-marker { display: none; }
 .board3d-view > div {
@@ -78,6 +96,22 @@
 .board3d-view select { width: 100%; max-width: none; min-height: 34px; padding: 4px 7px; border: 1px solid #79664a; border-radius: 3px; background: #171711; color: #eee4d2; font: inherit; }
 .board3d-view p { margin: 0; color: #d3c3a9; font-size: 13px; line-height: 1.5; }
 .board3d-labels { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+.board3d-resident-line {
+  position: absolute;
+  z-index: 2;
+  transform: translate(-50%, -100%);
+  width: max-content;
+  max-width: min(212px, 85%);
+  padding: 4px 8px;
+  background: #21190fe6;
+  color: #f7eaca;
+  border-radius: 3px;
+  font: italic 15px/1.35 var(--f-ui);
+  text-align: center;
+  pointer-events: none;
+}
+.board3d-resident-line:empty,
+.board3d:has(.neutral-token-menu) .board3d-resident-line { display: none; }
 .board3d-cell { position: absolute; display: block; transform: translate(-50%, -50%); pointer-events: none; border: 0; background: transparent; }
 .board3d-cell-action { position: absolute; inset: 0; opacity: 0; pointer-events: none; }
 .board3d-cell button:not(.board3d-cell-action), .board3d-cell [role="button"] { pointer-events: auto; }

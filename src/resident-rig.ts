@@ -1,5 +1,5 @@
 import * as T from 'three'
-import type { ActorModel } from '../../src/actor-models'
+import type { ActorModel } from './actor-models'
 
 const V = T.Vector3, Q = T.Quaternion
 const right = new V(1, 0, 0), up = new V(0, 1, 0), forward = new V(0, 0, 1)
@@ -9,7 +9,7 @@ const half = Math.PI / 2
 // Координаты и локальные оси суставов берём из исходной T-позы конкретного GLB.
 export function residentRig(model: ActorModel, prop: T.Object3D) {
   const body = model.getObjectByName('Body')
-  if (!(body instanceof T.SkinnedMesh)) throw new Error('В таверне нужен риг человека')
+  if (!(body instanceof T.SkinnedMesh)) throw new Error('Для жестов нужен риг человека')
   body.skeleton.pose()
   model.updateMatrixWorld(true)
   function joint(name: string) {
@@ -75,13 +75,13 @@ export function residentRig(model: ActorModel, prop: T.Object3D) {
     // Кисть в исходной позе смотрит вбок, ладонью вниз.
     const facing = new Q().setFromAxisAngle(up, -side * half)
     const fingers: { bone: T.Object3D, rest: T.Quaternion, axis: T.Vector3, curl: number }[] = []
-    function hold(offset: T.Vector3, palm: number) {
+    function hold(offset: T.Vector3, palm: number, held = prop) {
       const rest = new Q().setFromAxisAngle(forward, palm).multiply(facing).multiply(c.rest).invert()
       const scale = 1 / c.bone.getWorldScale(new V()).x
-      c.bone.add(prop)
-      prop.scale.setScalar(scale)
-      prop.position.copy(offset).applyQuaternion(rest).multiplyScalar(scale)
-      prop.quaternion.copy(rest)
+      c.bone.add(held)
+      held.scale.setScalar(scale)
+      held.position.copy(offset).applyQuaternion(rest).multiplyScalar(scale)
+      held.quaternion.copy(rest)
     }
     if (arm) for (const finger of ['index', 'middle', 'ring', 'pinky']) {
       for (let i = 1; i <= 3; i++) {

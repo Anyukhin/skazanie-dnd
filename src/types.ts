@@ -2036,6 +2036,7 @@ export type SceneNpcStance = 'neutral' | 'friendly' | 'wary' | 'hostile' | 'pani
 
 export type SceneNpcProjection = {
   id: string
+  activity?: { kind: string; text: string }
   name: string
   role: string
   location_id: string
@@ -2072,6 +2073,7 @@ export type SocialProjection = {
     hero_id: string
     player_message: string
     npc_reply: string
+    reply_source?: 'model' | 'offline' | 'fallback' | 'authored'
     stance: 'friendly' | 'neutral' | 'guarded' | 'hostile'
     disclosed_fact_ids: string[]
     disclosed_claim_ids: string[]

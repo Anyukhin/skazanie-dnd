@@ -140,6 +140,14 @@ export function createAudience(renderer: THREE.WebGLRenderer, scene: THREE.Scene
   skip.onclick = requestSkip
   dialog.oncancel = e => { e.preventDefault(); requestSkip() }
   dialog.onkeydown = e => e.stopPropagation()
+  function reserved(props: TacticalBoardProps) {
+    if (!props.royalAudience) return false
+    if (currentKey || replay) return true
+    const key = 'skazanie-audience:' + props.campaignId + ':' + props.focusActorId
+    if (seen.has(key)) return false
+    try { if (localStorage.getItem(key)) { seen.add(key); return false } } catch { /* Приватный режим. */ }
+    return true
+  }
   function play(now: number, props: TacticalBoardProps, ready: boolean, updateVisibility: (camera: THREE.Camera) => void, overlay: THREE.Mesh) {
     const key = 'skazanie-audience:' + props.campaignId + ':' + props.focusActorId
     const king = figures.get(kingId)
@@ -149,8 +157,7 @@ export function createAudience(renderer: THREE.WebGLRenderer, scene: THREE.Scene
       return false
     }
     if (!currentKey) {
-      if (!replay && seen.has(key)) return false
-      try { if (!replay && localStorage.getItem(key)) return false } catch { /* Приватный режим. */ }
+      if (!reserved(props)) return false
       // Загрузчики фигур и реквизита сами будят доску. Таймер нельзя считать
       // готовностью — на холодном старте стол менялся прямо в первом плане.
       if (!ready || document.querySelector('.hero-wizard, [aria-modal="true"], dialog[open]')) {
@@ -158,7 +165,7 @@ export function createAudience(renderer: THREE.WebGLRenderer, scene: THREE.Scene
         // по-прежнему можно вызвать через «Вид», но сама она не прервёт игру.
         if (!waiting) {
           waiting = new AbortController()
-          const defer = () => { seen.add(key); replay = false; cancelWait() }
+          const defer = () => { seen.add(key); replay = false; cancelWait(); invalidate() }
           const options = { signal: waiting.signal, capture: true }
           host.addEventListener('pointerdown', defer, options)
           host.addEventListener('keydown', defer, options)
@@ -215,5 +222,5 @@ export function createAudience(renderer: THREE.WebGLRenderer, scene: THREE.Scene
     invalidate()
     return true
   }
-  return { play, stop, replay() { replay = true; invalidate() } }
+  return { play, stop, reserved, replay() { replay = true; invalidate() } }
 }

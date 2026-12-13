@@ -68,6 +68,8 @@ export function TacticalBoard(props: TacticalBoardProps) {
     try { return localStorage.getItem(BOARD_VIEW_KEY) === '3d' ? '3d' : '2d' } catch { return '2d' }
   })
   const [error, setError] = useState('')
+  const setWalking = props.walk?.setEnabled
+  useEffect(() => { if (view === '2d') setWalking?.(false) }, [view, setWalking])
   const changeView = (next: '2d' | '3d') => {
     setView(next)
     setError('')
@@ -412,6 +414,7 @@ export type BoardCellHint = { title?: string; ariaLabel?: string; blocked?: bool
 
 export type BoardAnimationActor = {
   id: string
+  activity?: { kind: string; text: string }
   x: number
   y: number
   label: string
@@ -466,6 +469,7 @@ const framedCameras = new Set<string>()
 
 export type TacticalBoardProps = {
   map: TacticalMap | null
+  walk?: import('./exploration-walk').ExplorationWalk
   compareRenderers?: boolean
   /** Подпись под мини-картой: где сейчас отряд. */
   minimapCaption?: string
@@ -497,6 +501,7 @@ export type TacticalBoardProps = {
   battleLog?: BattleEvent[]
   visualBatch?: CombatVisualBatch | null
   animationActors?: BoardAnimationActor[]
+  talkingNpcId?: string | null
   animationsEnabled?: boolean
   combatAudio?: CombatAudio
   conditions?: BoardConditionState

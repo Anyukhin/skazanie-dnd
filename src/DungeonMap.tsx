@@ -94,7 +94,7 @@ import { GameHeroPortrait } from './GameHeroPortrait'
 import type { BoardCombatant } from './app-shared'
 import { activeInitiativeIndex as initiativeIndexOf, combatTurnActive } from './game-session-state.mjs'
 import { LootCellMarker, LootPanel, PostCombatLootSummary, useVanishedLoot } from './LootPanel'
-import { merchantApproach, merchantVisitKey, withinTradeReach } from './merchant-conversation'
+import { merchantApproach, merchantVisitKey, nearbyInterlocutor, npcConversationHistory, withinTradeReach } from './merchant-conversation'
 import './merchant-conversation.css'
 import { BestiaryButton } from './FieldBestiary'
 import { FIELD_BOOK, isLibrarian, readingApproach, type Reader } from './field-bestiary'
@@ -792,6 +792,9 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
   const irregularMap = state.scene.cells.length < columns * rows
   const combat = combatState(state)
   const combatActive = combatTurnActive(state)
+  const [walkRequested, setWalkRequested] = useState(false)
+  const walkCombat = combatActive || state.mechanics?.combat?.active === true
+  useEffect(() => { setWalkRequested(false) }, [state.sessionCode, typingActorId, walkCombat])
   // Перемирие. Пока оно держится, очередь заморожена сервером, и доска обязана
   // это показать: рамка вокруг поля, карточка условий и заглушённый хотбар.
   const truce = combatActive ? combat.truce ?? null : null
@@ -801,6 +804,8 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
   const visibleBattleRollContext = visibleBattleRoll ? battleRollContext(visualBatch?.events, visibleBattleRoll) : null
   const visibleNpcTactic = useTransientNpcTactic(visualBatch, state.battleLog)
   const activeHero = players.find((player) => player.id === turnActorId)
+  const walkHero = activeHero?.id === typingActorId && activeHero.hp > 0 ? activeHero : undefined
+  const walkMode = walkRequested && !walkCombat && Boolean(walkHero && boardMap)
   const activeRest = activeHero ? state.mechanics?.resting?.[activeHero.id] : undefined
   const hitPointDice = activeHero ? state.mechanics?.hit_point_dice?.[activeHero.id] : undefined
   const hitPointDiceRemaining = hitPointDice ? Math.max(0, hitPointDice.maximum - hitPointDice.spent) : 0
@@ -872,7 +877,7 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
     }),
     ...(state.enemies ?? []).map((enemy) => ({ id: enemy.id, x: enemy.x, y: enemy.y, label: enemy.name, color: '#c86c5d', kind: 'enemy' as const, archetype: enemy.creature_type, footprint: enemy.footprint, defeated: enemy.alive === false })),
     ...(state.actors ?? []).map((actor) => ({ id: actor.id, x: actor.x, y: actor.y, label: actor.name, color: '#70a78b', kind: 'summon' as const, modelKey: summonModelKey(actor), footprint: actor.footprint, defeated: actor.alive === false })),
-    ...sceneNpcs.filter((npc) => npc.alive).map((npc) => ({ id: npc.id, x: npc.x, y: npc.y, label: npc.name, archetype: npc.role, color: '#9d8f72', kind: 'neutral' as const, footprint: npc.footprint })),
+    ...sceneNpcs.filter((npc) => npc.alive).map((npc) => ({ id: npc.id, x: npc.x, y: npc.y, label: npc.name, archetype: npc.role, color: '#9d8f72', kind: 'neutral' as const, footprint: npc.footprint, activity: npc.activity })),
   ].map((actor) => ({ ...actor, appearance: state.actor_appearances?.[actor.id] })), [players, state.enemies, state.actors, sceneNpcs, state.actor_appearances])
   /* Субтитр — первое предложение последней реплики Рассказчика; мини-журнал —
      три последних удара: кто → кого, бросок против КД, если она открыта, итог. */
@@ -1087,24 +1092,22 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
   const dossierMerchant = dossierSceneNpc
     ? merchantForSceneNpc(state, dossierSceneNpc.id)
     : null
-  const merchantNearby = Boolean(dossierMerchant && dossierSceneNpc && activeHero && withinTradeReach(boardMap, activeHero, dossierSceneNpc))
+  const npcNearby = Boolean(dossierSceneNpc && activeHero && withinTradeReach(boardMap, activeHero, dossierSceneNpc))
   const canStartMerchantTalk = canAct && canConverse && !dialogueBusy && !narrating && !tacticalBusy
     && activeHero && activeHero.id === typingActorId && activeHero.hp > 0 && !activeHero.characterSetupRequired
-  const merchantTalk = npcDossier?.mode === 'talk' && merchantNearby && dossierSceneNpc && activeHero
+  const npcTalk = npcDossier?.mode === 'talk' && npcNearby && dossierSceneNpc && activeHero
     && npcDossier.visitKey === merchantVisitKey(state, activeHero, dossierSceneNpc)
-  const merchantInspect = Boolean(dossierMerchant && npcDossier?.mode === 'inspect')
-  const merchantPrompt = npcDossier?.mode === 'approach' && dossierMerchant ? dossierSceneNpc : null
-  const visitExpired = Boolean(npcDossier?.visitKey && !merchantTalk)
-    || (npcDossier?.mode === 'approach' && !merchantPrompt)
+  const merchantTalk = Boolean(npcTalk && dossierMerchant)
+  const npcInspect = npcDossier?.mode === 'inspect'
+  const approachPrompt = npcDossier?.mode === 'approach' ? dossierSceneNpc : null
+  const visitExpired = Boolean(npcDossier && (!dossierSceneNpc || (npcDossier.visitKey && !npcTalk)))
   useEffect(() => {
     if (visitExpired) setNpcDossier(null)
   }, [visitExpired])
   const dossierRelationship = dossierSceneNpc
     ? state.social?.relationship_tiers?.[dossierSceneNpc.id]?.[typingActorId] ?? 'neutral'
     : 'neutral'
-  const dossierConversations = dossierSceneNpc
-    ? (state.social?.conversations ?? []).filter((conversation) => conversation.npc_id === dossierSceneNpc.id).slice(-6).reverse()
-    : []
+  const { lastReply, previousConversations } = npcConversationHistory(state.social, dossierSceneNpc?.id, npcTalk ? typingActorId : undefined)
   const dossierPromises = dossierSceneNpc
     ? (state.social?.promises ?? []).filter((promise) => promise.npc_id === dossierSceneNpc.id && promise.status === 'open')
     : []
@@ -1123,11 +1126,8 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
   // вдвоём, 2026-12-05 — «Собеседник сейчас недоступен» без объяснений).
   const dossierProposalPending = Boolean(state.pendingCheck || state.pendingAction)
   const dossierCanTalk = Boolean(
-    dossierSceneNpc?.alive
-    && dossierSocialNpc?.available !== false
-    && !combatActive
-    && canAct
-    && !dossierWaiting,
+    npcTalk && dossierSceneNpc?.alive && canStartMerchantTalk && !dossierProposalPending
+    && dossierSocialNpc?.available !== false && !combatActive,
   )
   const dossierCanReceiveGift = Boolean(
     dossierSceneNpc?.alive
@@ -1147,7 +1147,7 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
   useEffect(() => {
     if (npcDossier?.mode !== 'talk' || merchantOpen || merchantTalk) return
     npcDialogueInputRef.current?.focus()
-  }, [npcDossier?.mode, npcDossier?.npcId, merchantOpen, merchantTalk])
+  }, [npcDossier?.mode, npcDossier?.npcId, merchantOpen, merchantTalk, dossierCanTalk])
   const animatedBattleLog = useMemo(() => {
     const recentIds = new Set((state.battleLog ?? []).slice(-12).map((event) => event.id))
     return (state.battleLog ?? []).map((event) => {
@@ -1490,7 +1490,7 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
   const pendingMovePoint = combatActive && pendingMoveKey && reachable.has(pendingMoveKey)
     ? (() => { const [x, y] = pendingMoveKey.split(',').map(Number); return { x, y } })()
     : null
-  const previewMoveKey = pendingMoveKey ?? hoveredMoveKey
+  const previewMoveKey = walkMode ? null : pendingMoveKey ?? hoveredMoveKey
   const previewRoute = previewMoveKey ? movementPaths.get(previewMoveKey) ?? null : null
   const maneuverPath = state.pendingAction?.proposal.actor_id === turnActorId ? state.pendingAction.proposal.path : null
   /* Вне боя экономики хода нет (`action_economy` не заводится), поэтому
@@ -2375,7 +2375,7 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
     setSelectedGiftItemId(mode === 'transfer' ? transferableGiftItems[0]?.id ?? '' : '')
     setGiftQuantity(1)
     const npc = sceneNpcs.find((candidate) => candidate.id === npcId)
-    if (mode === 'talk' && npc && merchantForSceneNpc(state, npcId)) {
+    if (mode === 'talk' && npc) {
       setNpcDossier(canStartMerchantTalk && activeHero && withinTradeReach(boardMap, activeHero, npc)
         ? { npcId, mode, visitKey: merchantVisitKey(state, activeHero, npc) }
         : { npcId, mode: 'approach' })
@@ -2384,9 +2384,24 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
     setNpcDossier({ npcId, mode })
   }
 
-  const approach = useMemo(() => merchantPrompt && !merchantNearby && activeHero
-    ? merchantApproach(boardMap, activeHero, merchantPrompt, movementPaths, reachable)
-    : null, [merchantPrompt, merchantNearby, activeHero, boardMap, movementPaths, reachable])
+  const nearbyTalkNpc = useMemo(() => canStartMerchantTalk && activeHero && !combatActive && !dossierProposalPending
+    ? nearbyInterlocutor(boardMap, activeHero, sceneNpcs, state.social)
+    : null, [canStartMerchantTalk, activeHero, combatActive, dossierProposalPending, boardMap, sceneNpcs, state.social])
+  const talkToNearbyNpc = () => {
+    if (!nearbyTalkNpc || npcDossier || merchantOpen) return false
+    openNpcDossier(nearbyTalkNpc.id, 'talk')
+    return true
+  }
+  const walkDoor = walkMode && doorsAtHand.find(door => door.state !== 'locked' && visibleDoors.includes(door))
+  const walkProp = walkMode && boardMap && sceneObjectsAtHand.find(prop =>
+    sceneObjectCells(prop).some(cell => cellAt(boardMap, cell.x, cell.y)?.revealed))
+  const walkHint = nearbyTalkNpc ? `Поговорить · ${nearbyTalkNpc.name}`
+    : walkDoor ? `${walkDoor.state === 'open' ? 'Закрыть' : 'Открыть'} дверь`
+    : walkProp ? sceneObjectLabel(walkProp) : undefined
+
+  const approach = useMemo(() => approachPrompt && !npcNearby && activeHero
+    ? merchantApproach(boardMap, activeHero, approachPrompt, movementPaths, reachable)
+    : null, [approachPrompt, npcNearby, activeHero, boardMap, movementPaths, reachable])
   const visiting = bestiaryReader && !combatActive && !dossierProposalPending && activeHero?.id === typingActorId
   const librarian = visiting ? sceneNpcs.find(npc => npc.alive && isLibrarian(sceneLocationId, npc)) : undefined
   const inReadingRoom = visiting && boardMap && activeHero && ['astohan-stormberg', 'tides-veld-burg'].includes(sceneLocationId)
@@ -2397,19 +2412,22 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
   }, point => hasClearBoardTrajectory(state, point, librarian)), [librarian, activeHero, state, movementPaths, reachable])
   const libraryButton = bestiaryReader && (librarian || inReadingRoom) && <BestiaryButton library reader={bestiaryReader}
     approach={toLibrary && canStartMerchantTalk ? { costFeet: toLibrary.costFeet, walk: () => onMove(typingActorId, toLibrary.x, toLibrary.y) } : undefined} />
-  const approachBlocked = !merchantPrompt ? ''
+  const approachBlocked = !approachPrompt ? ''
     : npcDossier?.walking ? 'Герой идёт к собеседнику…'
+    : combatActive ? 'Разговор недоступен во время боя.'
+    : !approachPrompt.alive || dossierSocialNpc?.available === false ? 'Собеседник сейчас недоступен.'
+    : dossierProposalPending ? 'Сначала ответьте на проверку ведущего.'
     : dossierWaiting || tacticalBusy ? 'Дождитесь завершения текущего действия.'
     : !canStartMerchantTalk ? 'Выберите героя, который может действовать.'
-    : !merchantNearby && !approach ? movement.blockedReason || 'Нет свободного пути. Проверьте двери и проходы.'
+    : !npcNearby && !approach ? movement.blockedReason || 'Нет свободного пути. Проверьте двери и проходы.'
     : ''
   const approachAndTalk = async () => {
-    if (!merchantPrompt || !activeHero || approachBlocked) return
-    const npcId = merchantPrompt.id
-    if (merchantNearby) { openNpcDossier(npcId, 'talk'); return }
+    if (!approachPrompt || !activeHero || approachBlocked) return
+    const npcId = approachPrompt.id
+    if (npcNearby) { openNpcDossier(npcId, 'talk'); return }
     if (!approach) return
     const request = { npcId, mode: 'approach' as const, walking: true }
-    const visitKey = merchantVisitKey(state, activeHero, merchantPrompt, approach)
+    const visitKey = merchantVisitKey(state, activeHero, approachPrompt, approach)
     setNpcDossier(request)
     const outcome = await onMove(activeHero.id, approach.x, approach.y)
     // Если игрок закрыл подсказку или выбрал другого героя, ответ уже не открывает разговор.
@@ -2422,8 +2440,12 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
     event.preventDefault()
     const text = npcDialogueText.trim()
     if (!text || !dossierSceneNpc || !dossierCanTalk) return
+    const input = npcDialogueInputRef.current
     const outcome = await onNpcAction(text, dossierSceneNpc.id, { speech: true })
+    if (input !== npcDialogueInputRef.current) return
     if (outcome.ok) setNpcDialogueText('')
+    setNpcDossier((current) => current && current === npcDossier
+      ? { ...current, error: outcome.ok ? undefined : outcome.error } : current)
   }
 
   // Авторский разговор: варианты собирает сервер под героя-зрителя, ответ
@@ -2432,7 +2454,10 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
   const chooseNpcDialogueOption = async (optionId: string, ends: boolean) => {
     if (!dossierSceneNpc || !dossierCanTalk) return
     const outcome = await onDialogueOption(dossierSceneNpc.id, optionId)
-    if (outcome.ok && ends) setNpcDossier(null)
+    if (outcome.ok) setNpcDossier((current) => {
+      if (!current || current !== npcDossier) return current
+      return ends ? null : { ...current, error: undefined }
+    })
   }
   /* Реплики пронумерованы, как в BG3: цифра 1–9 выбирает реплику. Пока игрок
      печатает свои слова, цифры принадлежат полю ввода. */
@@ -2442,7 +2467,7 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
     void chooseNpcDialogueOption(option.id, option.ends)
     return true
   })
-  const npcDialogueDigitsActive = Boolean(dossierDialogue && npcDossier && npcDossier.mode !== 'transfer' && !merchantInspect && !merchantPrompt && !merchantOpen && !visitExpired)
+  const npcDialogueDigitsActive = Boolean(dossierDialogue && npcTalk && !merchantOpen)
   useEffect(() => {
     if (!npcDialogueDigitsActive) return
     const onKey = (event: KeyboardEvent) => {
@@ -2667,7 +2692,7 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
        лестница» игрок спрашивает раньше — наведением с другого конца зала. */
     const sceneObjectHint = [sceneObject ? `Выбрать: ${sceneObjectLabel(sceneObject)}${sceneObjectOpen(sceneObject) ? ' · открыто' : ''}` : '',
       levelTransitionHint(sceneObject?.transition, knownSceneLevels) ?? ''].filter(Boolean).join(' · ')
-    const canMoveHere = reachable.has(cellKey)
+    const canMoveHere = !walkMode && reachable.has(cellKey)
     const route = movementPaths.get(cellKey)
     const moveReason = movement.blockedReason ?? (active ? movementCellReason(state, active, cell, movementLimit, movementPaths) : null)
     const opportunityRisk = Boolean(canMoveHere && opportunityThreats.some((threat) => actorDistanceFeet(threat, cell) > CELL_FEET))
@@ -3144,12 +3169,12 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
         {sceneNpc && cell.revealed && actorIsAnchor && <>
           <button
             type="button"
-            className={`map-token neutral-token ${actorHasFullArea ? 'large-actor' : ''} stance-${sceneNpcStance} ${sceneNpc.alive ? '' : 'dead'} ${openTokenLabelId === sceneNpcMenuId || merchantPrompt?.id === sceneNpc.id ? 'label-open' : ''} ${canHealActorHere || multiTargetSelectable ? 'targetable healing-target' : canStrikeNpcHere ? 'targetable' : npcStrikeArmed && sceneNpc.alive ? 'unavailable-target' : ''} ${multiTargetSelected ? 'multi-target-selected' : ''} ${pendingTargetId === sceneNpc.id ? 'command-selected' : ''}`}
+            className={`map-token neutral-token ${actorHasFullArea ? 'large-actor' : ''} stance-${sceneNpcStance} ${sceneNpc.alive ? '' : 'dead'} ${openTokenLabelId === sceneNpcMenuId || approachPrompt?.id === sceneNpc.id ? 'label-open' : ''} ${canHealActorHere || multiTargetSelectable ? 'targetable healing-target' : canStrikeNpcHere ? 'targetable' : npcStrikeArmed && sceneNpc.alive ? 'unavailable-target' : ''} ${multiTargetSelected ? 'multi-target-selected' : ''} ${pendingTargetId === sceneNpc.id ? 'command-selected' : ''}`}
             data-actor-id={sceneNpc.id}
             data-token-role="neutral"
             data-footprint-size={actorHasFullArea ? actorLayout?.size : undefined}
             style={actorTokenStyle}
-            aria-expanded={openTokenLabelId === sceneNpcMenuId || merchantPrompt?.id === sceneNpc.id}
+            aria-expanded={openTokenLabelId === sceneNpcMenuId || approachPrompt?.id === sceneNpc.id}
             aria-label={canPointSpellHere ? `Наложить ${selectedSpell?.name} в клетку с ${sceneNpc.name}` : (longstriderTargeting || areaTargetSelectionActive) ? `Наложить ${selectedSpell?.name} на ${sceneNpc.name}` : canStrikeNpcHere ? `${sceneNpc.name} — напасть: удар начнёт бой` : `${sceneNpc.name}, ${sceneNpc.role || 'персонаж'}. Отношение: ${NPC_STANCE_LABELS[sceneNpcStance]}`}
             aria-disabled={(longstriderTargeting || areaTargetSelectionActive) ? tacticalBusy || !(multiTargetSpell ? multiTargetSelectable : canHealActorHere) : undefined}
             title={(longstriderTargeting || areaTargetSelectionActive) ? sceneNpcTargetReason : canStrikeNpcHere ? `${sceneNpc.name} — напасть: удар начнёт бой` : npcStrikeArmed && sceneNpc.alive ? npcStrikeReason : undefined}
@@ -3181,8 +3206,8 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
                 horizontal: stageBox.right - tokenBox.right < 160 ? 'toleft' : tokenBox.left - stageBox.left < 160 ? 'toright' : 'center',
               })
               setNpcBribeOpen(false)
-              if (sceneNpcMerchant && openTokenLabelId !== sceneNpcMenuId) {
-                if (merchantPrompt?.id === sceneNpc.id) setNpcDossier(null)
+              if ((sceneNpcMerchant || (sceneNpc.alive && !combatActive)) && openTokenLabelId !== sceneNpcMenuId) {
+                if (approachPrompt?.id === sceneNpc.id) setNpcDossier(null)
                 else openNpcDossier(sceneNpc.id, 'approach')
                 return
               }
@@ -3749,17 +3774,17 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
       >
       <div className="map-atmosphere map-atmosphere-one" />
       <div className="map-atmosphere map-atmosphere-two" />
-      {merchantPrompt && <section className="merchant-approach" aria-label={`Разговор с ${merchantPrompt.name}`}>
-        <NpcPortrait campaignId={state.sessionCode} npcId={merchantPrompt.id} name={merchantPrompt.name} />
-        <div><strong>{merchantPrompt.name}</strong>
-          <small role="status">{(!merchantNearby && npcDossier?.error) || approachBlocked || [merchantPrompt.role, merchantNearby ? 'рядом' : `путь ${approach?.costFeet} фт.`].filter(Boolean).join(' · ')}</small>
+      {approachPrompt && <section className="merchant-approach" aria-label={`Разговор с ${approachPrompt.name}`}>
+        <NpcPortrait campaignId={state.sessionCode} npcId={approachPrompt.id} name={approachPrompt.name} />
+        <div><strong>{approachPrompt.name}</strong>
+          <small role="status">{(!npcNearby && npcDossier?.error) || approachBlocked || [approachPrompt.activity?.text || approachPrompt.role, npcNearby ? 'рядом' : `путь ${approach?.costFeet} фт.`].filter(Boolean).join(' · ')}</small>
         </div>
         <button type="button" autoFocus className="merchant-approach-confirm game-action is-primary is-compact" disabled={Boolean(approachBlocked)} onClick={() => void approachAndTalk()}>
-          {merchantNearby ? <MessageSquare size={17} /> : <Footprints size={17} />}
-          {merchantNearby ? 'Заговорить' : 'Подойти и заговорить'}
+          {npcNearby ? <MessageSquare size={17} /> : <Footprints size={17} />}
+          {npcNearby ? 'Заговорить' : 'Подойти и заговорить'}
         </button>
         <button type="button" aria-label="Другие действия" title="Другие действия" disabled={npcDossier?.walking}
-          onClick={() => { setNpcDossier(null); setOpenTokenLabelId(`scene-npc:${merchantPrompt.id}`) }}><Ellipsis size={18} /></button>
+          onClick={() => { setNpcDossier(null); setOpenTokenLabelId(`scene-npc:${approachPrompt.id}`) }}><Ellipsis size={18} /></button>
         <button type="button" aria-label="Закрыть" onClick={() => setNpcDossier(null)}><X size={18} /></button>
       </section>}
       {pendingNpcTarget && preparedOpensCombat && <div className="combat-target-plate enemy" role="status" aria-label={`Выбранная цель: ${pendingNpcTarget.name}`}>
@@ -3818,7 +3843,20 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
         </footer>
       </section>}
       <TacticalBoard
+        talkingNpcId={npcTalk ? dossierSceneNpc?.id : null}
         minimapCaption={state.scene.location}
+        walk={{
+          enabled: walkMode, setEnabled: setWalkRequested, combat: walkCombat, hero: walkHero,
+          ready: Boolean(selected && selected === typingActorId && movementAvailable && !dialogueBusy),
+          paused: Boolean(npcDossier || merchantOpen || spellbookOpen || pendingCommand || spellAiming
+            || weaponTargeting || openSituational || openTokenLabelId || state.pendingAction || state.pendingCheck),
+          paths: movementPaths, move: onMove, hint: walkHint,
+          interact: () => {
+            if (!walkMode || !selected || selected !== typingActorId || talkToNearbyNpc()) return
+            if (walkDoor) void onOperateDoor(selected, walkDoor.id, walkDoor.state === 'open' ? 'close' : 'open')
+            else if (walkProp) onPropActivate(walkProp.id)
+          },
+        }}
         campaignId={state.sessionCode}
         royalAudience={canShowAudience(state, boardMap, typingActorId, combatActive)}
         key={state.sessionCode}
@@ -3877,7 +3915,7 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
         conditionVersion={state.state_version}
         onPropActivate={spellAreaPreviewSelected ? undefined : onPropActivate}
         levelIndex={sceneLevelIndex}
-        onBackgroundActivate={() => { if (merchantPrompt) setNpcDossier(null); setOpenTokenLabelId(null); setSelectedSceneObjectId(null) }}
+        onBackgroundActivate={() => { if (approachPrompt) setNpcDossier(null); setOpenTokenLabelId(null); setSelectedSceneObjectId(null) }}
         decoration={trajectory && !spellAreaPreviewSelected
           ? <svg className={`projectile-trajectory${trajectory.blockedCell ? ' blocked' : ''}`} viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
             <line x1={trajectory.x1} y1={trajectory.y1} x2={trajectory.x2} y2={trajectory.y2} />
@@ -3979,7 +4017,7 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
       /></Suspense>}
 
       </div>
-      {dossierSceneNpc && !merchantPrompt && !merchantOpen && !visitExpired && <div className="npc-dialog-backdrop" role="presentation" onMouseDown={(event) => {
+      {dossierSceneNpc && !approachPrompt && !merchantOpen && !visitExpired && <div className="npc-dialog-backdrop" role="presentation" onMouseDown={(event) => {
         if (event.target === event.currentTarget) setNpcDossier(null)
       }}>
         <section className={merchantTalk ? 'npc-dialog merchant-talk' : 'npc-dialog'} role="dialog" aria-modal="true" aria-labelledby="npc-dialog-title">
@@ -4003,15 +4041,15 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
               {dossierPublicTags.length > 0 ? <div>{dossierPublicTags.map((tag) => <span key={tag}>{tag}</span>)}</div> : null}
             </section>
             <section className="npc-conversation-history">
-              <header><MessageSquare size={14} /><strong>Прошлые разговоры</strong><small>{dossierConversations.length}</small></header>
+              <header><MessageSquare size={14} /><strong>Прошлые разговоры</strong><small>{previousConversations.length}</small></header>
               {/* Последний ответ уже стоит над репликами — в истории его не повторяем. */}
-              {dossierConversations.length > (dossierDialogue ? 1 : 0)
-                ? dossierConversations.slice(dossierDialogue ? 1 : 0).map((conversation) => <article key={conversation.id}>
+              {previousConversations.length > 0
+                ? previousConversations.map((conversation) => <article key={conversation.id}>
                     <small>{NPC_CONVERSATION_STANCE_LABELS[conversation.stance]}</small>
-                    <p><b>Вы:</b> {conversation.player_message}</p>
+                    <p><b>{conversation.hero_id === typingActorId ? 'Вы' : players.find((hero) => hero.id === conversation.hero_id)?.character || 'Спутник'}:</b> {conversation.player_message}</p>
                     <p><b>{dossierSceneNpc.name}:</b> {conversation.npc_reply}</p>
                   </article>)
-                : <em>{dossierConversations.length > 0 ? 'Последний ответ — ниже, над репликами.' : 'Записанных разговоров пока нет.'}</em>}
+                : <em>{lastReply ? 'Последний ответ — ниже, над репликами.' : 'Записанных разговоров пока нет.'}</em>}
             </section>
             <section className="npc-open-promises">
               <header><ScrollText size={14} /><strong>Открытые обещания</strong><small>{dossierPromises.length}</small></header>
@@ -4021,8 +4059,8 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
             </section>
           </div>
           <footer>
-            {merchantInspect
-              ? <button className="merchant-start-talk game-action is-primary is-compact" type="button" onClick={() => openNpcDossier(dossierSceneNpc.id, 'talk')}><MessageSquare size={15} />{merchantNearby ? 'Заговорить' : 'Как подойти'}</button>
+            {npcInspect
+              ? <button className="merchant-start-talk game-action is-primary is-compact" type="button" disabled={!dossierSceneNpc.alive || combatActive} onClick={() => openNpcDossier(dossierSceneNpc.id, 'talk')}><MessageSquare size={15} />{npcNearby ? 'Заговорить' : 'Как подойти'}</button>
               : npcDossier?.mode === 'transfer'
               ? <form className="npc-gift-picker" onSubmit={submitNpcGift}>
                   <label>
@@ -4058,14 +4096,23 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
                 </form>
               : <>
                   {merchantTalk && dossierSceneNpc.id === librarian?.id && libraryButton}
+                  {lastReply && <div key={lastReply.id} role="status" className="npc-current-reply">
+                    <small>Вы: {lastReply.player_message}</small>
+                    <p className={merchantTalk ? 'merchant-greeting' : 'npc-dialogue-greeting'}>{lastReply.npc_reply}</p>
+                    <small>{NPC_CONVERSATION_STANCE_LABELS[lastReply.stance]}
+                      {lastReply.check && (lastReply.check.success ? ' · проверка пройдена' : ' · проверка не пройдена')}
+                      {lastReply.reply_source === 'fallback' && ' · резервный ответ без модели'}
+                      {lastReply.reply_source === 'offline' && ' · ответ без модели'}
+                    </small>
+                  </div>}
                   {merchantTalk && <>
-                    <p className="merchant-greeting">{dossierConversations[0]?.npc_reply || dossierDialogue?.greeting || dossierSocialNpc?.public_summary || 'Можно спросить о товарах и услугах.'}</p>
+                    {!lastReply && <p className="merchant-greeting">{dossierDialogue?.greeting || dossierSocialNpc?.public_summary || 'Можно спросить о товарах и услугах.'}</p>}
                     <button className="npc-dialog-trade game-action is-primary is-compact" type="button" autoFocus disabled={!dossierCanTalk || !canStartMerchantTalk || dossierProposalPending}
                       onClick={() => onOpenMerchant(dossierSceneNpc.id)}><Store size={17} />Торговать</button>
                   </>}
                   {dossierDialogue && <div className="npc-dialogue-options">
                     {/* Над вариантами — последние слова собеседника, как в BG3; до первого вопроса — приветствие. */}
-                    {!merchantTalk && <p className="npc-dialogue-greeting">{dossierConversations[0]?.npc_reply || dossierDialogue.greeting}</p>}
+                    {!merchantTalk && !lastReply && <p className="npc-dialogue-greeting">{dossierDialogue.greeting}</p>}
                     <ol>
                       {dossierDialogue.options.map((option, index) => <li key={option.id}>
                         <button
@@ -4086,6 +4133,7 @@ export function DungeonMap({ state, bestiaryReader, players, turnActorId, typing
                     Ведущий ждёт ответа на проверку — разговор продолжится после неё.
                     <button className="game-action is-primary is-next is-compact" type="button" onClick={() => setNpcDossier(null)}>К проверке</button>
                   </p>}
+                  {npcDossier?.error && <p className="npc-gift-error" role="alert">{npcDossier.error}</p>}
                   <form onSubmit={submitNpcDialogue}>
                     <input
                       ref={npcDialogueInputRef}

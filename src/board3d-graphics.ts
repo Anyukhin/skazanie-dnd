@@ -585,6 +585,12 @@ export function createBoardRenderPipeline(renderer: THREE.WebGLRenderer, scene: 
   }
 
   return {
+    setCamera(next: THREE.Camera) {
+      if (camera === next) return
+      camera = next
+      // GTAO запоминает тип проекции в шейдере при создании прохода.
+      build()
+    },
     configure(next: Board3DPostProcessing) {
       const same = next.ambientOcclusion === settings.ambientOcclusion && next.bloom === settings.bloom
         && (next.ambientOcclusionScale ?? 1) === (settings.ambientOcclusionScale ?? 1) && Boolean(next.tiltShift) === Boolean(settings.tiltShift)

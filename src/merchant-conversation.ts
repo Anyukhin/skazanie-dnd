@@ -5,7 +5,7 @@ import type { GameState, Player, SceneNpcProjection, TacticalMap } from './types
 
 type Point = { x: number; y: number }
 
-/** Для торговли нужна соседняя клетка. На диагонали не тянемся сквозь угол стены. */
+/** Для разговора и торговли нужна соседняя клетка. На диагонали не тянемся сквозь угол стены. */
 export function withinTradeReach(map: TacticalMap | null, hero: Player, npc: SceneNpcProjection, position: Point = hero) {
   if (!map) return false
   const open = (point: Point) => {
@@ -20,6 +20,29 @@ export function withinTradeReach(map: TacticalMap | null, hero: Player, npc: Sce
     return [{ x: from.x, y: to.y }, { x: to.x, y: from.y }].every((corner) =>
       open(corner) && freeEdge(from, corner) && freeEdge(corner, to))
   }))
+}
+
+/** Для E берём ближайшего из видимых собеседников. При равной дальности сохраняем порядок сцены. */
+export function nearbyInterlocutor(map: TacticalMap | null, hero: Player, visible: readonly SceneNpcProjection[], social?: GameState['social']) {
+  let nearest: SceneNpcProjection | null = null
+  let distance = Infinity
+  for (const npc of visible) {
+    if (!npc.alive || !withinTradeReach(map, hero, npc) || social?.npcs?.some((entry) => entry.id === npc.id && entry.available === false)) continue
+    const squared = (npc.x - hero.x) ** 2 + (npc.y - hero.y) ** 2
+    if (squared < distance) {
+      nearest = npc
+      distance = squared
+    }
+  }
+  return nearest
+}
+
+/** Видимые реплики отряда остаются в истории. Текущий ответ адресован именно этому герою. */
+export function npcConversationHistory(social: GameState['social'], npcId: string | undefined, speakingHeroId?: string) {
+  const history = npcId ? (social?.conversations ?? []).filter((entry) => entry.npc_id === npcId).reverse() : []
+  const lastReply = speakingHeroId ? history.find((entry) => entry.hero_id === speakingHeroId) : undefined
+  const previousConversations = history.filter((entry) => entry !== lastReply).slice(0, 6)
+  return { lastReply, previousConversations }
 }
 
 /** Берём только доступные цели из обычного предпросмотра хода. Маршрут проверит сервер. */

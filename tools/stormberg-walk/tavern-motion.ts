@@ -2,7 +2,7 @@ import * as T from 'three'
 import type { ActorModel } from '../../src/actor-models'
 import type { TavernPose } from './tavern-actors'
 import { contactShadows, tableware } from './tavern-motion-props'
-import { residentRig } from './tavern-motion-rig'
+import { residentRig } from '../../src/resident-rig'
 
 const { clamp, lerp, smoothstep } = T.MathUtils
 const { sin, cos, PI } = Math

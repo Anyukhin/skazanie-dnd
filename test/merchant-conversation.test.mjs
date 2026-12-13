@@ -17,6 +17,32 @@ function market() {
   return { state, hero, npc, map: maps.sceneTacticalMap(state.scene) }
 }
 
+test('E выбирает видимого соседа без торговой витрины, учитывает туман, дверь и размер фишки', () => {
+  const { state, hero, npc, map } = market()
+  const next = { ...npc, id: 'guest', y: 2 }
+  assert.equal(trade.nearbyInterlocutor(map, hero, [next, npc]), npc)
+  assert.equal(trade.nearbyInterlocutor(map, hero, [next, npc], { npcs: [{ id: npc.id, available: false }] }), next)
+  assert.equal(trade.nearbyInterlocutor(map, hero, [{ ...npc, alive: false }, { ...npc, x: 4 }]), null)
+  const large = { ...npc, footprint: { version: 1, size: 2 } }
+  assert.equal(trade.nearbyInterlocutor(map, { ...hero, x: 4 }, [large]), large)
+  map.edges['1,1,e'] = { kind: 'door', doorId: 'oak' }
+  map.doors.push({ id: 'oak', state: 'closed' })
+  assert.equal(trade.nearbyInterlocutor(map, hero, [next, npc]), null)
+  state.scene.cells.find((cell) => cell.x === 2 && cell.y === 1).revealed = false
+  assert.equal(trade.nearbyInterlocutor(maps.sceneTacticalMap(state.scene), hero, [npc]), null)
+})
+
+test('последний ответ остаётся у своего героя, в осмотре видны также старые записи без источника', () => {
+  const first = { id: 'a', npc_id: 'guard', hero_id: 'me', npc_reply: 'Стой!' }
+  const mine = { ...first, id: 'b', npc_reply: 'Не пущу.', reply_source: 'fallback' }
+  const party = { ...mine, id: 'c', hero_id: 'ally', npc_reply: 'Проходи.' }
+  const social = { conversations: [first, mine, party, { ...mine, npc_id: 'innkeeper' }] }
+  assert.deepEqual(trade.npcConversationHistory(social, 'guard', 'me'), { lastReply: mine, previousConversations: [party, first] })
+  assert.deepEqual(trade.npcConversationHistory(social, 'guard').previousConversations, [party, mine, first])
+  assert.equal(trade.npcConversationHistory(social, 'guard', 'stranger').lastReply, undefined)
+  assert.deepEqual(trade.npcConversationHistory(undefined, 'guard', 'me').previousConversations, [])
+})
+
 test('сквозь запертую дверь или угол стены торговать нельзя, через открытую дверь можно', () => {
   const { map, hero, npc } = market()
   map.edges['1,1,e'] = { kind: 'door', doorId: 'oak' }
