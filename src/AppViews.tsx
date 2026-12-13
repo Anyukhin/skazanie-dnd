@@ -136,7 +136,7 @@ type WorldTemplatePreview = {
   historyTeaser?: string
 }
 
-export function CampaignModal({ state, rulesets = RULESET_FALLBACK, onSwitch, onAccountRefresh, onCreateHero, onWizardChange, onClose }: { state: GameState; rulesets?: RulesetProfileDescriptor[]; onSwitch: (code: string, room?: { version?: number; state?: GameState | null }) => Promise<void>; onAccountRefresh: () => Promise<Account | null>; onCreateHero: (heroId: string) => void; onWizardChange?: (open: boolean) => void; onClose: () => void }) {
+export function CampaignModal({ state, canCreate, rulesets = RULESET_FALLBACK, onSwitch, onAccountRefresh, onCreateHero, onWizardChange, onClose }: { state: GameState; canCreate: boolean; rulesets?: RulesetProfileDescriptor[]; onSwitch: (code: string, room?: { version?: number; state?: GameState | null }) => Promise<void>; onAccountRefresh: () => Promise<Account | null>; onCreateHero: (heroId: string) => void; onWizardChange?: (open: boolean) => void; onClose: () => void }) {
   const [campaigns, setCampaigns] = useState<CampaignSummary[]>([])
   const [query, setQuery] = useState('')
   const search = query.trim().toLocaleLowerCase('ru')
@@ -278,7 +278,7 @@ export function CampaignModal({ state, rulesets = RULESET_FALLBACK, onSwitch, on
             {!campaignsLoading && !campaigns.length && !error && <p className="campaign-empty">Доступных кампаний пока нет.</p>}
             {!campaignsLoading && !!error && <button type="button" className="campaign-retry game-action" onClick={() => void load()} disabled={busy}><RefreshCw size={14} />Повторить загрузку кампаний</button>}
           </div>
-          <button className="campaign-start-wizard game-action is-primary" onClick={() => setWizard(true)}><Plus size={15} />Создать кампанию</button>
+          {canCreate && <button className="campaign-start-wizard game-action is-primary" onClick={() => setWizard(true)}><Plus size={15} />Создать кампанию</button>}
         </> : <>
           {step === 1 && <div className="world-creator">
             <section className="world-template-picker" aria-label="Миры">
@@ -1381,7 +1381,7 @@ export function AdminView({ account, state, onUpdateWorld, onAssembleEncounter, 
             const membership = user.campaignMemberships?.find((entry) => entry.campaignId === state.sessionCode)
             const ownedHeroIds = membershipCampaign ? membership?.heroIds ?? [] : user.heroIds
             const accessHint = membershipCampaign ? 'Героя в этой кампании закрепляет приглашение' : undefined
-            return <article key={user.id} className="admin-user"><div><strong>{user.name}</strong><small>{user.email}</small><em>{user.role === 'admin' ? 'АДМИНИСТРАТОР' : 'ИГРОК'}</em></div><div className="admin-hero-access">{state.players.map((hero) => <label key={hero.id} title={user.role === 'admin' ? undefined : accessHint}><input type="checkbox" checked={user.role === 'admin' || ownedHeroIds.includes(hero.id)} disabled={user.role === 'admin' || membershipCampaign} onChange={() => updateAccess(user, { heroIds: user.heroIds.includes(hero.id) ? user.heroIds.filter((id) => id !== hero.id) : [...user.heroIds, hero.id] })} /><span>{hero.character}</span></label>)}</div>{user.id !== account.id && <button className="role-button game-action is-compact" onClick={() => updateAccess(user, { role: user.role === 'admin' ? 'player' : 'admin' })}>{user.role === 'admin' ? 'Сделать игроком' : 'Сделать администратором'}</button>}</article>
+            return <article key={user.id} className="admin-user"><div><strong>{user.name}</strong>{!user.guest && <small>{user.email}</small>}<em>{user.guest ? 'ГОСТЬ' : user.role === 'admin' ? 'АДМИНИСТРАТОР' : 'ИГРОК'}</em></div><div className="admin-hero-access">{state.players.map((hero) => <label key={hero.id} title={user.role === 'admin' ? undefined : accessHint}><input type="checkbox" checked={user.role === 'admin' || ownedHeroIds.includes(hero.id)} disabled={user.guest || user.role === 'admin' || membershipCampaign} onChange={() => updateAccess(user, { heroIds: user.heroIds.includes(hero.id) ? user.heroIds.filter((id) => id !== hero.id) : [...user.heroIds, hero.id] })} /><span>{hero.character}</span></label>)}</div>{!user.guest && user.id !== account.id && <button className="role-button game-action is-compact" onClick={() => updateAccess(user, { role: user.role === 'admin' ? 'player' : 'admin' })}>{user.role === 'admin' ? 'Сделать игроком' : 'Сделать администратором'}</button>}</article>
           })}</div>
         </div>
         <div className="admin-card admin-world"><div className="admin-card-head"><span><Sparkles size={18} /><b>Состояние мира</b></span></div>

@@ -236,7 +236,7 @@ export function PartyPage({ state, players, selectedId, turnId, combatActive, ac
         <span className="party-invite-face" aria-hidden="true"><UserPlus size={28} strokeWidth={1.5} /></span>
         <div>
           <h2>Позвать игрока</h2>
-          <p>Одноразовая ссылка закрепит за новым игроком свободного героя отряда и действует семь дней. Если свободных героев нет, сервер так и ответит.</p>
+          <p>Друг откроет ссылку, введёт никнейм и займёт свободное место в отряде. Ссылка действует семь дней.</p>
         </div>
         <button type="button" className="party-button primary game-action is-primary" onClick={onInvite}>Создать ссылку</button>
       </article>}

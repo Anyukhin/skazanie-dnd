@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { readInvitation } from './invite-link'
 import type { Account } from './types'
 
 type AuthResponse = { user?: Account | null; setupRequired?: boolean; error?: string }
@@ -35,6 +36,22 @@ export function useAuth() {
     refresh().catch(() => setUser(null)).finally(() => setLoading(false))
   }, [refresh])
 
+  // При повторной вставке ссылки в ту же вкладку меняется только фрагмент.
+  // Браузер тогда не загружает страницу и не запускает обычную проверку входа.
+  useEffect(() => {
+    const openInvitation = () => {
+      const invitation = readInvitation(new URL(location.href))
+      if (!invitation) return
+      if (user?.role === 'admin' || user?.campaignMemberships?.some(member => member.campaignId === invitation.room)) {
+        history.replaceState(null, '', location.pathname + location.search)
+      } else {
+        location.reload()
+      }
+    }
+    window.addEventListener('hashchange', openInvitation)
+    return () => window.removeEventListener('hashchange', openInvitation)
+  }, [user])
+
   const login = useCallback(async (email: string, password: string) => {
     setError('')
     try {
@@ -45,6 +62,30 @@ export function useAuth() {
       setError(message)
       throw reason
     }
+  }, [])
+
+  const joinGuest = useCallback(async (nickname: string) => {
+    const invitation = readInvitation(new URL(location.href))
+    if (!invitation) throw new Error('Откройте полную ссылку от владельца кампании.')
+    const { room, token } = invitation
+    // Сессия общая для всех вкладок. После ожидания другая вкладка уже
+    // могла занять место, в том числе под другим никнеймом.
+    const join = async () => {
+      const current = await authRequest('/api/auth/me', { cache: 'no-store' })
+      if (current.user) {
+        if (current.user.campaignMemberships?.some(member => member.campaignId === room)) return current
+        throw new Error('В другой вкладке уже вошли в игру. Откройте ссылку в другом браузере или профиле.')
+      }
+      return authRequest(`/api/campaigns/${encodeURIComponent(room)}/join-guest`, {
+        method: 'POST',
+        body: JSON.stringify({ invite_token: token, nickname: nickname.trim() }),
+      })
+    }
+    const result = navigator.locks ? await navigator.locks.request('skazanie-guest-login', join) : await join()
+    if (!result.user) throw new Error('Не удалось войти в отряд. Попробуйте ещё раз.')
+    history.replaceState(null, '', `${location.pathname}?room=${encodeURIComponent(room)}`)
+    setError('')
+    setUser(result.user)
   }, [])
 
   const register = useCallback(async (name: string, email: string, password: string) => {
@@ -72,9 +113,14 @@ export function useAuth() {
   }, [])
 
   const logout = useCallback(async () => {
-    await authRequest('/api/auth/logout', { method: 'POST', body: '{}' }).catch(() => null)
-    setUser(null)
-  }, [])
+    if (user?.guest && !window.confirm('Выйти из игры? Вернуться к этому герою по одному никнейму не получится. Чтобы продолжить позже, просто закройте вкладку.')) return
+    try {
+      await authRequest('/api/auth/logout', { method: 'POST', body: '{}' })
+      setUser(null)
+    } catch {
+      window.alert('Не удалось завершить сеанс. Проверьте соединение и попробуйте ещё раз.')
+    }
+  }, [user?.guest])
 
-  return { user, loading, error, setupRequired, login, register, setupAdmin, logout, refresh }
+  return { user, loading, error, setupRequired, login, joinGuest, register, setupAdmin, logout, refresh }
 }

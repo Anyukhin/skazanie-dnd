@@ -46,7 +46,7 @@ function App() {
   useEffect(() => {
     if (auth.user && !game) void import('./App').then(setGame, () => setGame({ default: LoadFailure }))
   }, [auth.user, game])
-  const screen = <AuthScreen loading={auth.loading || Boolean(auth.user)} error={auth.error} setupRequired={auth.setupRequired} onLogin={auth.login} onRegister={auth.register} onSetupAdmin={auth.setupAdmin} />
+  const screen = <AuthScreen loading={auth.loading || Boolean(auth.user)} error={auth.error} setupRequired={auth.setupRequired} onLogin={auth.login} onJoinGuest={auth.joinGuest} onRegister={auth.register} onSetupAdmin={auth.setupAdmin} />
   if (!auth.user || !game) return screen
   const GameApp = game.default
   return <Suspense fallback={screen}>

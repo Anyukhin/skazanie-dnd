@@ -42,12 +42,12 @@ fn text(body: &Value, key: &str) -> String {
     crate::access::string_or_empty(body.get(key))
 }
 
-fn with_cookie(mut response: Response<Body>, cookie: HeaderValue) -> Response<Body> {
+pub(super) fn with_cookie(mut response: Response<Body>, cookie: HeaderValue) -> Response<Body> {
     response.headers_mut().insert(header::SET_COOKIE, cookie);
     response
 }
 
-fn too_many() -> ApiError {
+pub(super) fn too_many() -> ApiError {
     ApiError::new(StatusCode::TOO_MANY_REQUESTS, TOO_MANY)
 }
 

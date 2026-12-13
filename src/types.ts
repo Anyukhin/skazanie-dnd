@@ -3366,6 +3366,7 @@ export type StarterEquipmentClass = {
 }
 
 export type Account = {
+  guest?: boolean
   id: string
   email: string
   name: string

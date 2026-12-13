@@ -137,3 +137,117 @@ fn invite_to_hero_outside_party_is_refused_before_membership() {
     let (membership, _) = accounts.redeem_campaign_invite("PARTY-A", &valid, &guest, &[], Some(&party)).expect("вход");
     assert_eq!(membership["heroIds"], json!(["hero-2"]));
 }
+
+fn guest_invite(accounts: &Accounts, heroes: &[String], multi_use: bool) -> String {
+    let owner = accounts.register_user("owner@example.org", "пароль-владельца", "Хозяин").expect("владелец");
+    let id = owner["id"].as_str().expect("id");
+    accounts.upsert_campaign_membership("RUN-1", id, "owner", &["hero-a".into()]).expect("участник");
+    accounts.create_campaign_invite("RUN-1", id, heroes, Some(60_000), multi_use).expect("ссылка").0
+}
+
+#[test]
+fn guest_identity_is_session_only_and_reuse_does_not_consume_a_seat() {
+    let now = Arc::new(AtomicI64::new(10_000));
+    let accounts = accounts_at(now.clone());
+    let heroes = ["hero-b".into(), "hero-c".into()];
+    let token = guest_invite(&accounts, &heroes, true);
+    let join = |name: &str, session: &str| accounts.join_guest("RUN-1", &token, name, session, &[], &heroes);
+    for name in ["", "  ", "два\nимени", &"ю".repeat(61)] {
+        assert!(join(name, "").is_err());
+    }
+    assert_eq!(join("хОЗЯИН", "").expect_err("имя владельца").code, Some("NICKNAME_TAKEN"));
+    let (user, cookie) = join(" Маруся Рыжая ", "").expect("вход");
+    let cookie = cookie.expect("новая сессия");
+    let id = user["id"].as_str().expect("id");
+    assert_eq!(user["name"], "Маруся Рыжая");
+    assert_eq!(user["guest"], true);
+    assert_eq!(user["role"], "player");
+    assert_eq!(user["heroIds"], json!([]));
+    assert_eq!(user["campaignMemberships"][0]["heroIds"], json!(["hero-b"]));
+    assert_eq!(user["email"], "");
+    assert!(accounts.verify_user(&format!("guest:{id}"), "").expect("без пароля").is_none());
+    assert!(accounts.update_user_access(id, AccessPatch { role: Some("admin".into()), ..Default::default() }).is_err());
+    assert!(accounts.update_user_access(id, AccessPatch { hero_ids: Some(vec!["hero-a".into()]), ..Default::default() }).is_err());
+    assert_eq!(join("Другое имя", &cookie).expect("повтор"), (user.clone(), None));
+    let key = Accounts::session_key_for_token(&cookie);
+    assert_eq!(accounts.users_for_session_keys(&[key]).expect("поток")[0].1, user);
+    assert_eq!(accounts.list_users().expect("список")[1], user);
+    assert_eq!(join("  маруся   РЫЖАЯ ", "").expect_err("чужой ник").code, Some("NICKNAME_TAKEN"));
+    accounts.delete_session(&cookie).expect("выход");
+    assert!(join("Маруся Рыжая", &cookie).is_err());
+    let (other, second_cookie) = join("Кот", "").expect("второй игрок");
+    assert_ne!(other["id"], user["id"]);
+    assert_eq!(other["campaignMemberships"][0]["heroIds"], json!(["hero-c"]));
+    assert_eq!(accounts.list_users().expect("аккаунты").len(), 3);
+    now.store(10_000 + 31 * 24 * 60 * 60 * 1000, Ordering::SeqCst);
+    assert!(accounts.user_for_token(&second_cookie.unwrap()).expect("срок").is_none());
+}
+
+#[test]
+fn matching_account_name_cannot_block_a_guest_with_a_valid_session() {
+    let accounts = Accounts::in_memory().expect("аккаунты");
+    let heroes = ["hero-b".into(), "hero-c".into()];
+    let token = guest_invite(&accounts, &heroes, true);
+    let (guest, cookie) = accounts.join_guest("RUN-1", &token, "Лис", "", &[], &heroes).expect("вход гостя");
+    let player = accounts.register_user("fox@example.org", "обычный-пароль", "Лис").expect("аккаунт");
+    let (membership, _) = accounts.redeem_campaign_invite("RUN-1", &token, player["id"].as_str().unwrap(), &[], Some(&heroes)).expect("вход игрока");
+    assert_eq!(membership["heroIds"], json!(["hero-c"]));
+    let repeated = accounts.join_guest("RUN-1", &token, "Лис", &cookie.unwrap(), &[], &heroes).expect("возврат по сессии");
+    assert_eq!(repeated, (guest, None));
+}
+
+#[test]
+fn rejected_guests_and_failed_session_leave_no_records_or_spent_invites() {
+    let dir = tempfile::tempdir().expect("временная папка");
+    let path = dir.path().join("test.sqlite");
+    let now = Arc::new(AtomicI64::new(10_000));
+    let clock = now.clone();
+    let accounts = Accounts::open(&path).expect("аккаунты").with_clock(Arc::new(move || clock.load(Ordering::SeqCst)));
+    let heroes = ["hero-b".into()];
+    let token = guest_invite(&accounts, &heroes, false);
+    let db = rusqlite::Connection::open(path).expect("тестовая база");
+    let join = |session| accounts.join_guest("RUN-1", &token, "Клим", session, &[], &heroes);
+    assert!(accounts.join_guest("RUN-1", &token, "Клим", "", &[], &[]).is_err());
+    now.store(70_000, Ordering::SeqCst);
+    assert_eq!(join("").expect_err("срок").message, "Срок действия приглашения истёк");
+    now.store(10_001, Ordering::SeqCst);
+    db.execute("UPDATE invites SET body = json_set(body, '$.revokedAt', 10001)", []).expect("отзыв");
+    assert!(accounts.check_campaign_invite("RUN-1", &token).is_err());
+    assert_eq!(join("").expect_err("отозвано").message, "Приглашение недействительно");
+    db.execute("UPDATE invites SET body = json_set(body, '$.revokedAt', null)", []).expect("снова активно");
+    db.execute_batch("CREATE TRIGGER reject_cookie BEFORE INSERT ON sessions BEGIN SELECT RAISE(FAIL, 'test'); END;").expect("имитация отказа");
+    assert!(join("").is_err());
+    db.execute_batch("DROP TRIGGER reject_cookie;").expect("конец имитации");
+    assert_eq!(accounts.list_users().expect("аккаунты").len(), 1);
+    assert_eq!(accounts.list_campaign_memberships("RUN-1").expect("места").len(), 1);
+    assert_eq!(db.query_row("SELECT COUNT(*) FROM sessions", [], |row| row.get::<_, i64>(0)).unwrap(), 0);
+    let (user, cookie) = join("").expect("ссылка ещё действительна");
+    let cookie = cookie.expect("сессия");
+    assert_eq!(join(&cookie).expect("повтор"), (user, None));
+    assert!(accounts.join_guest("RUN-1", &token, "Другой", "", &[], &heroes).is_err());
+    db.execute("UPDATE memberships SET body = json_set(body, '$.status', 'revoked') WHERE json_extract(body, '$.role') = 'player'", []).expect("отзыв места");
+    assert!(join(&cookie).is_err());
+    assert_eq!(accounts.user_for_token(&cookie).unwrap().unwrap()["campaignMemberships"], json!([]));
+    assert_eq!(accounts.list_users().expect("аккаунты").len(), 2);
+}
+
+#[test]
+fn racing_guest_requests_cannot_spend_two_seats_on_one_name() {
+    let accounts = Accounts::in_memory().expect("аккаунты");
+    let heroes = ["hero-b".into(), "hero-c".into()];
+    let token = guest_invite(&accounts, &heroes, true);
+    let barrier = std::sync::Barrier::new(2);
+    let join = |name| {
+        barrier.wait();
+        accounts.join_guest("RUN-1", &token, name, "", &[], &heroes)
+    };
+    let (left, right) = std::thread::scope(|scope| {
+        let left = scope.spawn(|| join("Мира"));
+        let right = join(" мира ");
+        (left.join().unwrap(), right)
+    });
+    assert_ne!(left.is_ok(), right.is_ok());
+    assert_eq!(left.err().or_else(|| right.err()).unwrap().code, Some("NICKNAME_TAKEN"));
+    assert_eq!(accounts.list_users().unwrap().len(), 2);
+    assert_eq!(accounts.list_campaign_memberships("RUN-1").unwrap().len(), 2);
+}

@@ -29,3 +29,18 @@ test('ссылка: комната в запросе, секрет — во фр
   assert.equal(url.searchParams.get('room'), 'WORLD-1 A')
   assert.equal(url.search.includes('ken'), false, 'секрет не уходит на сервер с запросом страницы')
 })
+
+test('гостевой вход требует комнаты и непустого приглашения во фрагменте', () => {
+  const origin = 'http://127.0.0.1:18846'
+  const url = new URL(invite.inviteLink(origin, 'local-2', 'token/+1'))
+  assert.equal(url.origin, origin)
+  assert.deepEqual(invite.readInvitation(url), { room: 'LOCAL-2', token: 'token/+1' })
+  for (const suffix of ['', '?room=X', '#invite=x', '?room=X&invite=x', '?room=X#invite=', '?room=%20#invite=x']) {
+    assert.equal(invite.readInvitation(new URL(origin + suffix)), null, suffix)
+  }
+})
+
+test('подсказка про другой браузер на том же компьютере относится только к loopback', () => {
+  for (const host of ['localhost', 'game.localhost', '127.0.0.1', '127.1.2.3', '[::1]']) assert.ok(invite.isLoopback(host), host)
+  for (const host of ['192.168.1.1', '10.0.0.1', '0.0.0.0', 'example.org', '127.0.0.999']) assert.ok(!invite.isLoopback(host), host)
+})

@@ -67,6 +67,7 @@ Rust](../rust/AGENTS.md) §4. Для рабочего тома действуе�
 | Что должно сохраниться | Rust и модульные тесты | HTTP |
 | --- | --- | --- |
 | Сервер проверяет членство и владельца героя, заново определяет цель, путь и дальность | `sk-tactics/tests/security.rs`, `sk-server/tests/command_guard.rs`, `test/tactical-command-guard.test.mjs` | `api-integration` |
+| Гость входит по приглашению и свободному никнейму. Проверь отзыв и срок ссылки, повторный вход, старый аккаунт, одновременное занятие последнего места, личные сведения и команды двух игроков, перезапуск, выход и истечение сессии | `sk-store/tests/accounts.rs`, `test/invite-link.test.mjs` | `guest-invite-api` |
 | На мирной аудиенции виден план всей галереи. Сверь закрытые двери, скрытых персонажей и улики, начало боя и перезапуск с двумя игроками | `sk-projection/tests/viewer_projection.rs` | `astohan-court-api`, `scenario-hostility-api`, `authored-map-movement` |
 | При создании кампании игрок видит ту же карту, что при входе в комнату. Закрытые места и маршруты доступны администратору | `sk-projection/tests/viewer_projection.rs` | `world-template-api` |
 | Игрок видит только разрешённые сведения. Прогноз не раскрывает скрытую КД через процент попадания. Открытый поток учитывает выход, истечение сессии и смену доступа | `sk-projection/tests/viewer_projection.rs`, `sk-projection/tests/p1.rs`, `sk-tactics/tests/combat_forecast_disclosure.rs` | `viewer-projection-api`, `stream-live-access-api`, `stream-viewer-isolation-api` |

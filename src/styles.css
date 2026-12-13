@@ -1360,6 +1360,25 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   .scene-illustration img.scene-location-art { transition: none; }
 }
 
+.invite-address > summary { cursor: pointer; color: var(--text2); font: var(--fs-sm) var(--f-ui); }
+.auth-switch { display: block; margin: 14px auto 0; padding: 8px; border: 0; color: var(--text2); background: transparent; font: var(--fs-md) var(--f-ui); cursor: pointer; }
+.auth-invited .auth-card form > p, .auth-invited .auth-card label > span,
+.auth-invited .auth-story > small { color: var(--text2); }
+.auth-invited .auth-card label > span { font-size: var(--fs-md); }
+.auth-invited .auth-card input::placeholder { color: var(--muted); }
+.auth-invited .auth-card label > div:focus-within { border-color: var(--acc); }
+@media (max-width: 920px) {
+  .auth-screen.auth-invited { grid-template-rows: auto 1fr; min-height: 100dvh; }
+  .auth-invited .auth-story { min-height: 0; gap: 30px; border-right: 0; }
+  .auth-invited .auth-story > div:nth-child(2) { margin: 0; }
+  .auth-invited .auth-story > div:nth-child(2) p, .auth-invited .auth-eyebrow { display: none; }
+  .auth-invited .auth-story > small { display: flex; font-size: var(--fs-md); }
+  .auth-invited .auth-card { align-items: start; padding-top: 24px; }
+}
+@media (max-height: 650px) and (max-width: 920px) {
+  .auth-invited .auth-story > div:nth-child(2), .auth-invited .auth-story > small { display: none; }
+}
+.auth-switch:hover { color: var(--acc); text-decoration: underline; }
 .auth-screen { position: relative; min-height: 100vh; display: grid; grid-template-columns: minmax(420px, 1.1fr) minmax(390px, .9fr); overflow: hidden; background: color-mix(in srgb, var(--well) 25%, var(--bg)); }
 .auth-screen::before { content: ''; position: absolute; inset: 0; opacity: .1; background-image: none; }
 .auth-ambient { position: absolute; border-radius: 50%; filter: blur(90px); opacity: .2; }.auth-ambient-one { width: 560px; height: 420px; left: 5%; top: 20%; background: #8c6237; }.auth-ambient-two { width: 430px; height: 330px; right: 4%; bottom: -5%; background: #416b59; }

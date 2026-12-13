@@ -125,6 +125,14 @@ mod tests {
                 window.push(at(5616));
             }
             let here = window[1];
+            // Гостевой вход появился после переноса. Он идёт сразу за обычным
+            // входом и принимает только POST без строки запроса.
+            if matches!(route.matcher.pattern, Pattern::Template("/api/campaigns/{id}/join-guest")) {
+                assert_eq!(route.line, 4992);
+                assert!(matches!(&route.methods, Methods::One(method) if method.as_str() == "POST"));
+                assert!(route.matcher.captures("/api/campaigns/ABC/join-guest?x", "/api/campaigns/ABC/join-guest").is_none());
+                continue;
+            }
             // Маршруты только Rust (этап В5, свои картинки): проверки в JS нет.
             if matches!(route.matcher.pattern, Pattern::Template(template) if custom_images::RUST_ONLY_PATHS.contains(&template) || template == bestiary::PATH) {
                 continue;

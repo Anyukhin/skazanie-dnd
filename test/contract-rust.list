@@ -28,6 +28,7 @@ test/speech-input-api.test.mjs          # speech status и transcribe: прав�
 # /settings, /presence/typing и /narrate — вне списка до их задач.
 test/world-template-api.test.mjs  # GET шаблонов и POST /api/campaigns с авторским миром, серверные поля шаблона
 test/heroes-api.test.mjs          # GET /api/heroes: права, герои всех кампаний без повторов, порядок в русской локали
+test/guest-invite-api.test.mjs    # гостевой вход по приглашению, права, одновременное вступление и перезапуск
 
 # С7 (2026-10-23): настройки ИИ, редакция, домашние правила. campaign-reasoning-settings,
 # campaign-improv-mode и house-rule-default-api проходят все шаги /settings (с рестартом и

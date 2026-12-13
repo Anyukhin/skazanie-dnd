@@ -1,10 +1,10 @@
 //! С6: кампании и членство — `GET /api/campaigns` (4445), `GET /api/heroes`
 //! (4473), `POST /api/campaigns` (4485–4595), `POST …/invites` (4806–4844),
-//! `POST …/join` (4847–4869).
+//! `POST …/join` (4847–4869) и гостевой вход по приглашению.
 //!
 //! Маршруты объявляются с номером строки `server/index.mjs`, где JS их
 //! проверяет: порядок общей таблицы (`routes::table`) выводится из этих
-//! номеров. Все пять сравнивают `pathname`, строка запроса им не мешает.
+//! номеров. Для `join-guest` строка запроса запрещена.
 //!
 //! Обработка ошибок повторяет `try/catch` JS: то, что внутри `try`, бросает
 //! [`Caught::Thrown`] и отвечает статусом своего `catch` (400 — или 409 для
@@ -33,7 +33,7 @@ use crate::config::{LEGACY_DEFAULT_RULESET_ID, MAX_PARTY_SLOTS, MIN_PARTY_SLOTS}
 use crate::core::{blocking, CoreError};
 use crate::dispatch::{Matcher, Route, RouteCtx, RouteFuture};
 use crate::error::{ApiError, ApiResult, Failure};
-use crate::http::json;
+use crate::http::{json, session_cookie};
 use crate::room::{self, Room};
 use crate::state::AppState;
 
@@ -46,6 +46,7 @@ pub fn routes() -> Vec<Route> {
         Route::post(4950, Matcher::path_template("/api/campaigns/{id}/invites"), create_invite),
         // `/^\/api\/campaigns\/([A-Za-z0-9-]+)\/join$/` и `POST`.
         Route::post(4991, Matcher::path_template("/api/campaigns/{id}/join"), join_campaign),
+        Route::post(4992, Matcher::raw_template("/api/campaigns/{id}/join-guest"), join_guest),
     ]
 }
 
@@ -586,6 +587,9 @@ async fn create_body(ctx: &mut RouteCtx, creator: &Value) -> Result<axum::respon
 fn create_campaign(ctx: &mut RouteCtx) -> RouteFuture<'_> {
     Box::pin(async move {
         let creator = require_user(ctx).await?;
+        if creator["guest"] == true {
+            return Err(ApiError::new(StatusCode::FORBIDDEN, "Гости могут только присоединяться к кампаниям по приглашению"));
+        }
         let outcome = create_body(ctx, &creator).await;
         settle(outcome, |failure| failure.respond(StatusCode::BAD_REQUEST))
     })
@@ -691,10 +695,49 @@ fn join_campaign(ctx: &mut RouteCtx) -> RouteFuture<'_> {
     Box::pin(async move {
         let user = require_user(ctx).await?;
         let outcome = join_body(ctx, &user).await;
-        settle(outcome, |failure| {
-            let status = if matches!(failure.code.as_deref(), Some("CAMPAIGN_FULL" | "INVITE_HERO_NOT_IN_PARTY")) { StatusCode::CONFLICT } else { StatusCode::BAD_REQUEST };
-            ApiError::new(status, failure.message)
-        })
+        settle(outcome, join_error)
+    })
+}
+
+fn join_error(failure: Failure) -> ApiError {
+    let status = match failure.code.as_deref() {
+        Some("CAMPAIGN_FULL" | "INVITE_HERO_NOT_IN_PARTY" | "NICKNAME_TAKEN") => StatusCode::CONFLICT,
+        _ => StatusCode::BAD_REQUEST,
+    };
+    ApiError::new(status, failure.message)
+}
+
+fn join_guest(ctx: &mut RouteCtx) -> RouteFuture<'_> {
+    Box::pin(async move {
+        if ctx.state.limits.rate_limited(ctx.peer) {
+            return Err(super::auth::too_many());
+        }
+        settle(guest_body(ctx).await, join_error)
+    })
+}
+
+async fn guest_body(ctx: &mut RouteCtx) -> Result<axum::response::Response, Caught> {
+    let body = ctx.json_body().await?;
+    let Some(token) = body.get("invite_token").and_then(Value::as_str).filter(|token| !token.is_empty()) else {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Для входа нужна действующая ссылка-приглашение").into());
+    };
+    let campaign = ctx.param(0).to_uppercase();
+    let accounts = ctx.state.accounts.clone();
+    let (check_code, check_token) = (campaign.clone(), token.to_owned());
+    blocking(move || accounts.check_campaign_invite(&check_code, &check_token)).await??;
+    let room = get_room(&ctx.state, &campaign).await??;
+    let Some(state) = room.state else { return Err(ApiError::new(StatusCode::NOT_FOUND, "Кампания не найдена").into()) };
+    let created = created_hero_ids(&state);
+    let party = party_ids(&state);
+    let accounts = ctx.state.accounts.clone();
+    let session = ctx.session_token().unwrap_or_default();
+    let nickname = body.get("nickname").and_then(Value::as_str).unwrap_or_default().to_owned();
+    let token = token.to_owned();
+    let (user, cookie) = blocking(move || accounts.join_guest(&campaign, &token, &nickname, &session, &created, &party)).await??;
+    let response = json(StatusCode::OK, &json!({ "user": user, "setupRequired": false }));
+    Ok(match cookie {
+        Some(token) => super::auth::with_cookie(response, session_cookie(&ctx.headers, &token, false, ctx.state.config.cookie_secure)),
+        None => response,
     })
 }
 

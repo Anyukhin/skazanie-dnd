@@ -12,7 +12,7 @@ import {
 } from 'lucide-react'
 import type { Account, AiHealth, BattleEvent, CampaignAiSettings, CampaignAiSettingsResponse, CharacterCreationCatalog, CombatReactionWindow, GameMechanics, GameState, PendingCheck, Player } from './types'
 import { getAiHealth, getCharacterCreationCatalog } from './ai-client'
-import { inviteLink, isLocalHost, publicOriginFrom } from './invite-link'
+import { inviteLink, isLocalHost, isLoopback, publicOriginFrom } from './invite-link'
 import {
   ErrorToasts, HeroFaceInitials, UI_SCALE_MAX, UI_SCALE_MIN,
   REPUTATION_TIER_LABELS, damageTypeLabel,
@@ -582,11 +582,12 @@ function InviteModal({ code, onClose }: { code: string; onClose: () => void }) {
   // сети `navigator.clipboard` нет вовсе, и прежде кнопка писала «Скопировано»,
   // ничего не скопировав, а созданная ссылка терялась.
   const [token, setToken] = useState('')
-  // С локального адреса ссылка друзьям не годится: нужен адрес туннеля.
+  // Другой браузер на том же компьютере открывает текущий адрес игры.
   const local = isLocalHost(location.hostname)
+  const [external, setExternal] = useState(false)
   const [publicAddress, setPublicAddress] = useState(() => window.localStorage.getItem(PUBLIC_ORIGIN_KEY) ?? '')
-  const publicOrigin = local ? publicOriginFrom(publicAddress) : null
-  const linkFor = (value: string) => value ? inviteLink(publicOrigin ?? location.origin, code, value) : ''
+  const publicOrigin = local && external ? publicOriginFrom(publicAddress) : null
+  const linkFor = (value: string) => value && (!external || publicOrigin) ? inviteLink(publicOrigin ?? location.origin, code, value) : ''
   const link = linkFor(token)
   const linkRef = useRef<HTMLInputElement>(null)
   useDialogEscape(onClose)
@@ -642,20 +643,25 @@ function InviteModal({ code, onClose }: { code: string; onClose: () => void }) {
         <div className="modal-icon"><Users size={23} /></div>
         <span className="eyebrow">ПРИГЛАШЕНИЕ В ОТРЯД</span>
         <h2 id="invite-modal-title">Соберите героев</h2>
-        <p>Одна ссылка для друзей. Каждый новый игрок получает свободное место для героя. Ссылка действует семь дней.</p>
-        <div className="invite-code"><span>{code}</span><button className="game-action is-primary is-compact" onClick={copy} disabled={busy}><Copy size={16} />{busy ? 'Создаём…' : copied ? 'Скопировано' : link ? 'Копировать' : 'Создать и скопировать'}</button></div>
-        {local && <label className="invite-public">
-          <span>Адрес игры для друзей</span>
-          <input value={publicAddress} onChange={(event) => { setPublicAddress(event.target.value); setCopied(false) }} placeholder="например, https://ваш-адрес.pinggy.link" aria-label="Адрес игры для друзей" spellCheck={false} />
-          <small className={publicOrigin ? '' : 'warn'}>{publicOrigin
-            ? `Ссылка поведёт на ${publicOrigin}.`
-            : publicAddress.trim()
-              ? 'Это не похоже на внешний адрес: нужен адрес туннеля, например https://….pinggy.link.'
-              : `Вы открыли игру по адресу ${location.host} — он работает только на этом компьютере или в вашей сети. Вставьте сюда внешний адрес игры (его показывает STATUS_DND.cmd), иначе друзья по ссылке не войдут.`}</small>
-        </label>}
+        <p>{isLoopback(location.hostname) && !external ? 'Откройте ссылку в другом браузере на этом компьютере. Другу достаточно ввести никнейм.' : 'Поделитесь ссылкой с друзьями. Каждый новый игрок вводит никнейм и занимает свободное место.'}</p>
+        <div className="invite-code"><span>{code}</span><button className="game-action is-primary is-compact" onClick={copy} disabled={busy || (external && !publicOrigin)}><Copy size={16} />{busy ? 'Создаём…' : copied ? 'Скопировано' : link ? 'Копировать' : 'Создать и скопировать'}</button></div>
+        {local && <details className="invite-address" onToggle={(event) => {
+          setExternal(event.currentTarget.open)
+          setCopied(false)
+          setError('')
+        }}>
+          <summary>Указать другой адрес игры</summary>
+          <label className="invite-public">
+            <span>Адрес игры для друзей</span>
+            <input value={publicAddress} onChange={(event) => { setPublicAddress(event.target.value); setCopied(false) }} placeholder="https://game.example.org" aria-label="Адрес игры для друзей" spellCheck={false} />
+            <small className={publicOrigin ? '' : 'warn'}>{publicOrigin
+              ? `Ссылка поведёт на ${publicOrigin}.`
+              : 'Введите внешний адрес игры или сверните этот раздел для входа по текущему адресу игры.'}</small>
+          </label>
+        </details>}
         {link && <input ref={linkRef} className="invite-link" readOnly value={link} aria-label="Ссылка-приглашение" onFocus={(event) => event.currentTarget.select()} />}
         {error && <p className="error-text">{error}</p>}
-        <small className="modal-note">Секрет приглашения передаётся во фрагменте ссылки и удаляется из адреса после входа.</small>
+        <small className="modal-note">Ссылка действует семь дней, пока в отряде есть свободные места.</small>
       </div>
     </div>
   )
@@ -1312,7 +1318,11 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
   }, [state.campaign, state.sessionCode])
   useEffect(() => {
     const requestedRoom = new URLSearchParams(window.location.search).get('room')?.toUpperCase()
-    if (!requestedRoom || isAdmin || joinAttempted.current) return
+    if (!requestedRoom || joinAttempted.current) return
+    if (isAdmin) {
+      if (new URLSearchParams(location.hash.slice(1)).has('invite')) history.replaceState(null, '', location.pathname + location.search)
+      return
+    }
     joinAttempted.current = true
     const existingMembership = account.campaignMemberships?.some((membership) => membership.campaignId === requestedRoom)
     if (existingMembership) {
@@ -1326,6 +1336,7 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
       try {
         const inviteToken = new URLSearchParams(window.location.hash.replace(/^#/, '')).get('invite')
         if (!inviteToken) throw new Error('Для входа нужна действующая ссылка-приглашение')
+        history.replaceState(null, '', `${location.pathname}?room=${encodeURIComponent(requestedRoom)}`)
         const response = await fetch(`/api/campaigns/${encodeURIComponent(requestedRoom)}/join`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1333,7 +1344,6 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
         })
         const body = await response.json().catch(() => null) as { error?: string; hero_ids?: string[] } | null
         if (!response.ok) throw new Error(body?.error || 'Не удалось присоединиться к кампании')
-        history.replaceState(null, '', `${location.pathname}?room=${encodeURIComponent(requestedRoom)}`)
         await onAccountRefresh()
         await switchCampaign(requestedRoom)
         setCampaignsOpen(false)
@@ -1667,13 +1677,13 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
           <div className="campaign-empty-screen" aria-busy={loadingCampaign}>
             <ScrollText size={40} />
             <h1>{loadingCampaign ? 'Загружаем кампанию…' : joinError ? 'Не удалось занять место героя' : 'Кампания ещё не выбрана'}</h1>
-            <p>{loadingCampaign ? 'Восстанавливаем сохранённую сцену и героев.' : joinError || 'Создайте новый мир — рассказчик придумает его и напишет пролог — либо откройте кампанию, в которую вас пригласили.'}</p>
+            <p>{loadingCampaign ? 'Восстанавливаем сохранённую сцену и героев.' : joinError || (account.guest ? 'Откройте кампанию, в которую вас пригласили.' : 'Создайте новый мир — рассказчик придумает его и напишет пролог — либо откройте кампанию, в которую вас пригласили.')}</p>
             {joinError && <small className="campaign-join-explanation">Если все герои уже разобраны, попросите владельца создать кампанию с дополнительным местом. Роль наблюдателя не выдаёт скрытых данных и пока не входит в MVP.</small>}
             <button className="primary game-action is-primary" onClick={() => setCampaignsOpen(true)}><Plus size={16} />Кампании и группы</button>
             {isAdmin && <button className="game-action" onClick={() => { setCampaignsOpen(false); navigate('combat-lab') }}><Swords size={16} />Боевой стенд</button>}
             <button className="game-action" onClick={onLogout}>Выйти из аккаунта</button>
           </div>
-          {campaignsOpen && <CampaignModal state={state} rulesets={aiHealth?.installedRulesets} onSwitch={switchCampaign} onAccountRefresh={onAccountRefresh} onCreateHero={setCreatingPlayerId} onWizardChange={setWorldWizardOpen} onClose={() => setCampaignsOpen(false)} />}
+          {campaignsOpen && <CampaignModal state={state} canCreate={!account.guest} rulesets={aiHealth?.installedRulesets} onSwitch={switchCampaign} onAccountRefresh={onAccountRefresh} onCreateHero={setCreatingPlayerId} onWizardChange={setWorldWizardOpen} onClose={() => setCampaignsOpen(false)} />}
         </main>
       </div>
     )
@@ -1689,7 +1699,7 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
             <button className="primary game-action is-primary" onClick={() => setCampaignsOpen(true)}><ScrollText size={16} />Кампании и группы</button>
             <button className="game-action" onClick={onLogout}>Выйти из аккаунта</button>
           </div>
-          {campaignsOpen && <CampaignModal state={state} rulesets={aiHealth?.installedRulesets} onSwitch={switchCampaign} onAccountRefresh={onAccountRefresh} onCreateHero={setCreatingPlayerId} onWizardChange={setWorldWizardOpen} onClose={() => setCampaignsOpen(false)} />}
+          {campaignsOpen && <CampaignModal state={state} canCreate={!account.guest} rulesets={aiHealth?.installedRulesets} onSwitch={switchCampaign} onAccountRefresh={onAccountRefresh} onCreateHero={setCreatingPlayerId} onWizardChange={setWorldWizardOpen} onClose={() => setCampaignsOpen(false)} />}
         </main>
       </div>
     )
@@ -2116,7 +2126,7 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
         onApplied={({ version, state: next }) => switchCampaign(state.sessionCode, { version, state: next })}
         onClose={() => setMapImportOpen(false)}
       />}
-      {campaignsOpen && <CampaignModal state={state} rulesets={aiHealth?.installedRulesets} onSwitch={switchCampaign} onAccountRefresh={onAccountRefresh} onCreateHero={setCreatingPlayerId} onWizardChange={setWorldWizardOpen} onClose={() => setCampaignsOpen(false)} />}
+      {campaignsOpen && <CampaignModal state={state} canCreate={!account.guest} rulesets={aiHealth?.installedRulesets} onSwitch={switchCampaign} onAccountRefresh={onAccountRefresh} onCreateHero={setCreatingPlayerId} onWizardChange={setWorldWizardOpen} onClose={() => setCampaignsOpen(false)} />}
       {creatingPlayerId && wizardCatalog && <Suspense fallback={null}><CharacterCreationWizard
         key={`${catalogKey}:${creatingPlayerId}`}
         player={state.players.find((player) => player.id === creatingPlayerId) ?? activePlayer}
