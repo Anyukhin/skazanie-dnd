@@ -685,8 +685,10 @@ fn fact_known_to_party(state: &Value, fact_id: &str) -> bool {
 
 /// Выполнены ли условия показа варианта.
 pub fn dialogue_option_unlocked(state: &Value, _dialogue: &Dialogue, item: &DialogueOption) -> bool {
-    let flags = dialogue_flags(state);
-    let clues = scenario_found_clue_ids(state);
+    requirements_met(item, &dialogue_flags(state), &scenario_found_clue_ids(state))
+}
+
+fn requirements_met(item: &DialogueOption, flags: &IndexSet<String>, clues: &IndexSet<String>) -> bool {
     if !item.requires.flags.iter().all(|flag| flags.contains(flag)) {
         return false;
     }
@@ -736,7 +738,7 @@ fn strings_include(list: Option<&Value>, needle: &str) -> bool {
 /// Открыта ли сюжетная команда варианта для героя. Кошель и вещь оружейной —
 /// раз на героя; команды рыцаря — по его правилам: вариант не обещает того,
 /// от чего команда откажет.
-fn dialogue_action_open(state: &Value, item: &DialogueOption, hero: &str, progress: &DialogueProgress) -> bool {
+fn dialogue_action_open(state: &Value, item: &DialogueOption, hero: &str, progress: &DialogueProgress, clues: &IndexSet<String>) -> bool {
     let action = item.action.as_ref();
     let kind = action.map(|action| action.command_type.as_str());
     let attention = prop(Some(state), "scenario_attention");
@@ -749,13 +751,21 @@ fn dialogue_action_open(state: &Value, item: &DialogueOption, hero: &str, progre
         }
         let head_returned = js::truthy(knight.get("head_returned"));
         if kind == Some("ReturnKnightHead") {
-            return !head_returned && scenario_knight_riddle_solved(state);
+            return !head_returned && scenario_knight_riddle_solved(state)
+                && campaign_scenario(state).and_then(|scenario| scenario["knight"]["riddle_clue"].as_str())
+                    .is_some_and(|id| clues.contains(id));
         }
         let attempt = format!("{hero}:{}", js::f64_string(scenario_night_index(state)));
         return head_returned && !js_includes(knight.get("attempts"), &attempt);
     }
     if kind == Some("ResolveScenarioInformant") {
         let wanted = action.and_then(|action| action.informant_id.as_deref());
+        let clue = campaign_scenario(state).and_then(|scenario| scenario["attention"]["informants"].as_array())
+            .and_then(|list| list.iter().find(|npc| npc["id"].as_str() == wanted))
+            .and_then(|npc| npc["clue"].as_str());
+        if !clue.is_some_and(|id| clues.contains(id)) {
+            return false;
+        }
         let informants = scenario_informant_rules(state);
         let Some(informant) = informants.iter().find(|entry| entry.get("id").and_then(Value::as_str) == wanted) else {
             return false;
@@ -775,7 +785,7 @@ fn dialogue_action_open(state: &Value, item: &DialogueOption, hero: &str, progre
             return false;
         };
         if js::truthy(rules.get("concluded"))
-            || !js::truthy(rules.get("truth_revealed"))
+            || !sk_scenario::campaign_scenario::treaty_truth_for_speaker(state, clues)
             || Some(scenario_location_id(state).as_str()) != rules.get("boss_location_id").and_then(Value::as_str)
         {
             return false;
@@ -819,11 +829,16 @@ pub fn dialogue_options_for(state: &Value, npc_id: Option<&Value>, hero_id: Opti
         }
     }
     let progress = dialogue_progress(state, &dialogue.id);
+    // Одно и то же меню проверяется при показе, выборе по id и вводе фразы.
+    // Личное открытие другого героя не служит доказательством для говорящего.
+    let flags = dialogue_flags(state);
+    let mut clues = scenario_found_clue_ids(state);
+    clues.retain(|clue| court::knows(state, &hero, clue));
     let chosen_by_hero = |option_id: &str| js_includes(heroes_of(&progress.chosen, option_id), &hero);
     let options: Vec<Value> = dialogue
         .options
         .iter()
-        .filter(|item| dialogue_option_unlocked(state, &dialogue, item))
+        .filter(|item| requirements_met(item, &flags, &clues))
         .filter(|item| !(item.check.is_some() && item.action.is_none() && js_includes(heroes_of(&progress.attempted, &item.id), &hero)))
         // Из группы герой выбирает один вариант: остальные для него закрыты.
         .filter(|item| {
@@ -833,7 +848,7 @@ pub fn dialogue_options_for(state: &Value, npc_id: Option<&Value>, hero_id: Opti
         // Разовый вариант может закрепить новое действие, когда рассказ уже известен.
         .filter(|item| item.success.sets.iter().any(|flag| item.requires.flags_none.contains(flag))
             || !fact_known_to_party(state, &dialogue_outcome_fact_id(state, &item.success)))
-        .filter(|item| item.action.is_none() || dialogue_action_open(state, item, &hero, &progress))
+        .filter(|item| item.action.is_none() || dialogue_action_open(state, item, &hero, &progress, &clues))
         .map(|item| {
             let mut entry = Map::new();
             entry.insert("id".into(), Value::String(item.id.clone()));

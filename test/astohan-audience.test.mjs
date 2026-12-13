@@ -5,8 +5,8 @@ import * as THREE from 'three'
 import { compileClientModules } from './kit/client-ts.mjs'
 import { deserializeTacticalMap, serializeTacticalMap, setCell } from '../server/tactical-map.mjs'
 
-const { modules: [council, scene3d, client] } = await compileClientModules([
-  'src/astohan-council.ts', 'src/board3d-scene.ts', 'src/tactical-map-client.ts',
+const { modules: [council, scene3d, client, prologue] } = await compileClientModules([
+  'src/astohan-council.ts', 'src/board3d-scene.ts', 'src/tactical-map-client.ts', 'src/astohan-prologue.ts',
 ])
 const raw = JSON.parse(readFileSync(new URL('../data/authored-location-maps-v1.json', import.meta.url), 'utf8'))
   .maps.find(m => m.locationId === 'astohan-stormberg')
@@ -51,6 +51,40 @@ test('Арес обращается к готовому герою только 
     change(state)
     assert.equal(canPlay(state), false)
   }
+})
+
+test('пролог открывается лишь в начале Асстохана, до первой аудиенции и один раз для игрока', () => {
+  const state = opening()
+  const map = deserializeTacticalMap(raw)
+  for (const actor of [...state.players, ...state.scene_npcs]) setCell(map, actor.x, actor.y, { revealed: true })
+  state.scene.map = serializeTacticalMap(map)
+  state.sessionCode = 'ROOM'
+  state.campaignConcept = { world_template_id: 'astohan-plains' }
+  const seen = new Set()
+  const start = () => prologue.canStartPrologue(state, 'hero', key => seen.has(key), 'skazanie-prologue:ROOM:player')
+  assert.equal(start(), true)
+  seen.add('skazanie-prologue:ROOM:other')
+  assert.equal(start(), true)
+  seen.add('skazanie-prologue:ROOM:player')
+  assert.equal(start(), false)
+  seen.clear()
+  seen.add('skazanie-audience:ROOM:hero')
+  assert.equal(start(), false)
+  seen.clear()
+  state.scene.turn++
+  assert.equal(start(), false)
+  state.scene.turn = 1
+  state.campaignConcept.world_template_id = 'other'
+  assert.equal(start(), false)
+})
+
+test('на обычном экране пролог идёт 57 секунд, на длинном тексте сохраняет читаемую скорость', () => {
+  const wide = prologue.prologueScroll(464, 1145)
+  assert.equal(wide.duration, 57_000)
+  const long = prologue.prologueScroll(360, 2500)
+  assert.ok(long.duration > wide.duration)
+  assert.ok(Math.abs(long.distance / long.duration * 1000 - 37.5) < 0.001)
+  assert.ok(long.start - long.distance + 2500 < 360)
 })
 
 test('архивист, посланница и маршал смотрят через стол, Арес обращён к героям', () => {

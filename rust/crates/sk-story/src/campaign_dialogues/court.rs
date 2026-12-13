@@ -17,7 +17,7 @@ use super::{
 
 /// Показания на слушании представляет говорящий. Присутствия закрытого
 /// факта в памяти ведущего или знаний другого героя для этого мало.
-fn knows(state: &Value, hero: &str, clue: &str) -> bool {
+pub(super) fn knows(state: &Value, hero: &str, clue: &str) -> bool {
     let Some(scenario) = campaign_scenario(state) else { return false };
     let id = scenario_clue_fact_id(scenario, clue);
     let memory = &state["worldMemory"];

@@ -121,3 +121,60 @@ test('признание Гедрика доступно обоим слушат
   assert.deepEqual(holders(oldFact), [speaker])
   assert.deepEqual(holders(privateFact), [speaker])
 })
+
+test('личная улика мельницы открывает вопросы и выбор судьбы Тобана только узнавшему герою', { timeout: runnerTimeout(90_000) }, async (t) => {
+  const code = 'MILL-KNOWLEDGE'
+  const npcId = 'astohan-toban'
+  const speaker = 'mill-speaker'
+  const listener = 'mill-listener'
+  const location = 'Редстоуновка'
+  const locationId = 'astohan-redstone'
+  const campaignConcept = { arc: await buildScenarioArcPlan(await scenarioForWorldTemplate('astohan-plains')) }
+  const { fact_id: factId, clue } = (await scenarioSecretsFor({ campaignConcept }, locationId)).find((secret) => secret.clue_id === 'redstone-mill')
+  const server = await startTestServer(t, { storagePrefix: 'skazanie-mill-dialogue-' })
+  const { client: gm } = await setupAdmin(server)
+  await createCampaign(gm, { code, state: {
+    campaignConcept,
+    scene: { location, location_id: locationId },
+    players: [hero(speaker, 'Мирт'), hero(listener, 'Лиса')],
+    activePlayerId: speaker,
+    partyMemberIds: [speaker, listener],
+    social: { npcs: [{ id: npcId, name: 'Тобан', location, visibility: 'party' }] },
+    worldMemory: {
+      entities: [{ id: npcId, kind: 'npc', name: 'Тобан', visibility: 'party' }],
+      facts: [{ id: factId, subject_id: npcId, predicate: 'gm_secret', visibility: 'gm_only', summary: clue }],
+    },
+  } })
+  const { client: first } = await addPlayer(server, gm, code, { heroIds: [speaker] })
+  const { client: second } = await addPlayer(server, gm, code, { heroIds: [listener] })
+  const reveal = (id) => sendCommand(gm, code, `mill-clue-${id}`, {
+    command_type: 'RecordKnowledgeRevelation', fact_id: factId, target_ids: [id],
+  })
+  const available = async (client, known) => {
+    const { state } = expectStatus(await client.get(`/api/rooms/${code}`))
+    const options = state.scene_dialogues[npcId].options.map((option) => option.id)
+    assert.equal(state.worldMemory.facts.some((fact) => fact.id === factId), known)
+    for (const id of ['correspondence', 'expose', 'turn', 'release']) {
+      assert.equal(options.includes(id), known, id)
+    }
+  }
+  await available(second, false)
+  expectStatus(await reveal(speaker))
+  await available(first, true)
+  await available(second, false)
+  for (const id of ['correspondence', 'expose']) {
+    const locked = await sendCommand(second, code, `locked-${id}`, {
+      command_type: 'ChooseDialogueOption', actor_id: listener, npc_id: npcId, option_id: id,
+    })
+    assert.equal(locked.body?.code, 'DIALOGUE_OPTION_UNAVAILABLE', locked.text)
+  }
+  await server.restart()
+  await available(second, false)
+  expectStatus(await reveal(listener))
+  await available(second, true)
+  const result = expectStatus(await second.post('/api/narrate', {
+    campaign_id: code, actor_id: listener, npc_id: npcId, request_kind: 'action',
+    action: 'Что ты пишешь о путниках?', idempotency_key: 'mill-letters',
+  }))
+  assert.ok(result.mechanics.some((event) => event.event_type === 'DialogueOptionChosen' && event.payload.option_id === 'correspondence'))
+})

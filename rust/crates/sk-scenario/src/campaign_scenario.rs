@@ -1000,7 +1000,7 @@ pub fn scenario_scene_args(state: &Value, scene_args: &Value) -> Value {
     let independent = crate::protected_npcs::crown_independent(state);
     let at_court = card["location_id"] == "astohan-stormberg";
     if independent && at_court {
-        result.insert("arrival".into(), json!("Над гаванью Штормберга звонят колокола. В Архиве Сломанного Клыка ещё горит свет."));
+        result.insert("arrival".into(), json!("В гавани Штормберга скрипят снасти. В Архиве Сломанного Клыка ещё горит свет."));
     }
     let objective = if independent && (at_court || card["location_id"] == "astohan-quiet-watch-camp") {
         json!(crate::protected_npcs::investigation_objective(state))
@@ -1531,6 +1531,16 @@ pub fn scenario_boss_morale(state: &Value, actor_id: &str) -> Option<Value> {
     // сценария отступление без пути разрешено только для летающих существ.
     let flies = !js::is_false(field(morale, "flies"));
     Some(json!({ "threshold": js::num(num(field(morale, "threshold"))), "flies": flies }))
+}
+
+/// Для предложения договора в разговоре учитываются только доступные
+/// говорящему улики. Условие остаётся тем же, что для решения отряда.
+pub fn treaty_truth_for_speaker(state: &Value, clues: &IndexSet<String>) -> bool {
+    let Some(scenario) = campaign_scenario(state) else { return false };
+    let treaty = field(finale_beat(Some(scenario)), "treaty");
+    let mut facts = condition_facts(state, scenario);
+    facts.found = clues.iter().map(|clue| scenario_clue_fact_id(scenario, clue)).collect();
+    condition_met(field(treaty, "truth"), &facts)
 }
 
 /// Договор с главным противником: правда раскрыта (условие `truth`), навык и

@@ -38,6 +38,7 @@ import { awaitsDecisionContinuation, continuesOnwardRoute, isAdventureContinuati
 import { atmosphereScreenAttenuation, atmosphereScreenFor } from './atmosphere-screen.mjs'
 import { createScreenMusic, type ScreenMusicPlayer } from './screen-music'
 import { createCombatAudio, type CombatAudio } from './combat-audio'
+import { useAstohanPrologue } from './AstohanPrologue'
 import { AudioMixerIntro, type AudioMixPatch } from './AudioMixer'
 import { actionAudioKeyForElement, turnStartAudioKey } from './action-audio'
 import { normalizeVoiceMode, pickNarrationVoice, shouldAutoSpeak, type NarrationVoiceMode } from './narration-tts.mjs'
@@ -1648,6 +1649,12 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
       body: JSON.stringify({ actor_id: actorId, typing }),
     }).catch(() => undefined)
   }, [state.sessionCode])
+  const prologue = useAstohanPrologue(state, account.id,
+    view === 'room' && lifecycleStatus === 'active' && !combatActive && connectionState !== 'revoked'
+    && !campaignsOpen && !creatingPlayerId && !editingPlayerId && !state.pendingCheck && !state.pendingAction
+    && !state.agentInteraction && activePlayer && ownedHeroIds.includes(activePlayer.id) ? activePlayer.id : undefined)
+  if (prologue) return prologue
+
   // Без выбранной кампании игровую комнату рисовать нечем: раньше её место
   // занимал демо-мир, и новый аккаунт попадал в чужую историю. Проверка стоит
   // после всех хуков и до первого обращения к activePlayer.
