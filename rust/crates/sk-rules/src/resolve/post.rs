@@ -148,6 +148,13 @@ impl Resolve<'_> {
         if self.nested_consequences_resolved {
             return Ok(());
         }
+        // У простого шага нет вложенных последствий. Если шаг вызвал
+        // другие события (например, урон), проигрываем весь префикс до них.
+        if self.command["command_type"] == "MoveActor"
+            && self.events.iter().all(|event| matches!(event_type(event), "ActorMoved" | "AreaRevealed" | "TimeAdvanced"))
+        {
+            return Ok(());
+        }
         self.nested_consequences_since(self.state.clone(), 0)
     }
 
@@ -511,8 +518,8 @@ pub fn finish(mut r: Resolve<'_>) -> Result<Resolved, Interrupt> {
         return Ok(Resolved { command: r.command, events: vec![window], rolls: Vec::new() });
     }
     r.party_defeat()?;
-    let state = r.state.clone();
-    let command = r.command.clone();
+    let state = r.state;
+    let command = r.command;
     let mut resolved = crate::damage::without_immune_conditions(&state, &command, &r.events);
     let flee = r.context.get("finalizeFleeActorId").filter(|value| js::truthy(Some(value))).cloned();
     if command.get("command_type").and_then(Value::as_str) == Some("MakeAttack") {
@@ -533,6 +540,7 @@ pub fn finish(mut r: Resolve<'_>) -> Result<Resolved, Interrupt> {
             resolved.extend(crate::combat::monster_grapple::release_events(&after, &command));
         }
     }
+    let mut after_movement = None;
     if top && resolved.iter().any(|event| matches!(event_type(event), "DamageApplied" | "ActorMoved")) {
         let after = r.projector.project(&resolved)?;
         let drafts = sk_npc_world::npc_positioning::plan_authored_npc_world_events(
@@ -542,10 +550,18 @@ pub fn finish(mut r: Resolve<'_>) -> Result<Resolved, Interrupt> {
             command.get("command_id").unwrap_or(&Value::Null),
             command.get("actor_id").unwrap_or(&Value::Null),
         );
-        resolved.extend(crate::core::npc_world_events_from(&command, &Value::Array(drafts)));
+        if drafts.is_empty() {
+            after_movement = Some(after);
+        } else {
+            resolved.extend(crate::core::npc_world_events_from(&command, &Value::Array(drafts)));
+        }
     }
     if top && resolved.iter().any(|event| matches!(event_type(event), "NpcDied" | "TimeAdvanced")) {
-        let mut projected = r.projector.project(&resolved)?;
+        // Без новых событий NPC это в точности та же проекция.
+        let mut projected = match after_movement {
+            Some(after) => after,
+            None => r.projector.project(&resolved)?,
+        };
         let empty = json!({});
         let vacancies = sk_world_life::world_offices::plan_office_vacancy_drafts(&projected, &resolved, &empty);
         append_world_drafts(&command, &mut resolved, &mut projected, vacancies)?;

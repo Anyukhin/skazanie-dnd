@@ -483,7 +483,9 @@ async fn create_body(ctx: &mut RouteCtx, creator: &Value) -> Result<axum::respon
                             sk_narration_base::campaign_inspiration::draw_campaign_inspiration(Some(world), Some(&mut dice)).map_err(|error| BootstrapError::new("RangeError", None, error.to_string()))
                         });
                         let bootstrapper = CampaignBootstrapper::new(llm, Some(LoreAuthor::new(lore)), Some(draw), None);
-                        bootstrapper.create(&input).await
+                        let mut initial = bootstrapper.create(&input).await?;
+                        sk_npc_world::residents::populate_new_campaign(&mut initial);
+                        Ok::<_, BootstrapError>(initial)
                     })
                 })
                 .await??;

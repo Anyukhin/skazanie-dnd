@@ -481,6 +481,42 @@ pub fn assert_player_combat_actor_permission<'s>(caller: &Caller<'_>, state: &'s
     combat_actor.ok_or_else(|| policy_error("Боевой актёр не найден в кампании", "ACTOR_FORBIDDEN"))
 }
 
+/// Проверяем только явные цели уже очищенной команды игрока. Цели
+/// площадного действия по-прежнему выбирают правила.
+pub fn private_enemy_target_error(state: &Value, command: &Value) -> Option<Failure> {
+    if !matches!(command["command_type"].as_str(), Some("MakeAttack" | "IdentifyEnemy" | "CastSpell" | "UseCombatAction" | "UseItem")) {
+        return None;
+    }
+    let singles = [&command["target_id"], &command["beneficiary_id"]];
+    let groups = ["target_ids", "missile_target_ids", "beam_target_ids"].into_iter().flat_map(|key| list(command.get(key)));
+    let targets: sk_core::indexmap::IndexSet<&str> = singles.into_iter().chain(groups).filter_map(Value::as_str).map(text::trim).collect();
+    if targets.is_empty() || !list(state.get("enemies")).iter().any(|enemy| targets.contains(sk_core::game::actor_id(enemy).as_str())) {
+        return None;
+    }
+    let actor = &command["actor_id"];
+    let controller = list(state.get("actors")).iter().find(|a| a["id"] == *actor && sk_core::game::is_party_summon(a))
+        .and_then(|a| ["controllerId", "controller_id", "ownerId", "owner_id"].iter().find_map(|key| a.get(*key).filter(|id| id.is_string())));
+    let hidden = sk_projection::viewer_projection::hidden_enemy_ids_for_player(state, controller.unwrap_or(actor));
+    let target = targets.into_iter().find(|id| hidden.contains(*id))?;
+    if command["command_type"] == "MakeAttack" {
+        return Some(policy_error("Цель атаки не найдена", "INVALID_ATTACK_TARGET"));
+    }
+    // У разных действий разные проверки до поиска цели (например, наличие
+    // предмета). Возвращаем штатный отказ для отсутствующей цели, без вызова
+    // resolve, бросков и изменения отпечатка исходного запроса.
+    let mut visible = state.clone();
+    if let Some(enemies) = visible["enemies"].as_array_mut() {
+        enemies.retain(|enemy| !hidden.contains(&sk_core::game::actor_id(enemy)));
+    }
+    let context = sk_rules::context::Context::from_json(&json!({"serverAuthoritativeCombat":true,"allowedActorIds":[actor]}));
+    let checked = sk_rules::validate::validate_normalized(command, &visible, &context, &mut sk_rules::context::random_uuid);
+    Some(match checked {
+        Err(sk_rules::pause::Halt::Rule(error)) => Failure::from(error),
+        Err(fault) => Failure::from(fault),
+        Ok(_) => policy_error(format!("Цель {target} не найдена"), "TARGET_NOT_FOUND"),
+    })
+}
+
 /// `{ x: input?.to?.x, y: input?.to?.y }` — поля как есть, `undefined` выпадает.
 fn raw_point(to: Option<&Value>) -> Value {
     let mut point = Map::new();

@@ -712,6 +712,9 @@ fn safe_social_check(value: Option<&Value>) -> Option<Value> {
     }))
 }
 
+/// Источник помечает сервер. У записей до появления этой метки его нет.
+const REPLY_SOURCES: [&str; 4] = ["model", "offline", "fallback", "authored"];
+
 fn safe_conversation(value: &Value, options: &Value) -> Value {
     let source = Some(value);
     let id_limit = if legacy_retention(options) { 20 } else { usize::MAX };
@@ -734,6 +737,9 @@ fn safe_conversation(value: &Value, options: &Value) -> Value {
     // Поступок без броска (Р24): поле есть только у новых разговоров с ним.
     if let Some(deed) = one_of(get(source, "deed"), &crate::social_words::conversation_deed::ALL) {
         conversation.insert("deed".into(), string_value(deed));
+    }
+    if let Some(origin) = one_of(get(source, "reply_source"), &REPLY_SOURCES) {
+        conversation.insert("reply_source".into(), string_value(origin));
     }
     Value::Object(conversation)
 }
@@ -1002,6 +1008,22 @@ pub fn npc_profile_at_world_time(profile: &Value, state_or_elapsed_minutes: &Val
     Value::Object(current)
 }
 
+/// У местных жителей нет сюжетной роли даже при случайном совпадении имён.
+fn local_resident(npc: &Value) -> bool {
+    str_field(npc, "id").starts_with("resident-") && array(npc.get("tags")).iter().any(|tag| tag == "resident")
+}
+
+/// Соседи по месту не становятся знакомыми у входа на карту. Нужен пост
+/// этого жителя именно здесь, на уже открытой клетке.
+fn resident_in_sight(npc: &Value, state: &Value, location_id: &str) -> bool {
+    let post = array(state["npc_world"].get("placements")).iter().find(|post| {
+        post["npc_id"] == npc["id"] && post["location_id"] == location_id
+    });
+    post.is_some_and(|post| array(state["scene"].get("cells")).iter().any(|cell| {
+        cell["revealed"] == true && cell["x"] == post["x"] && cell["y"] == post["y"]
+    }))
+}
+
 /// Белый список профиля NPC для игрока — **одна** функция на все каналы
 /// (`npcProfileForViewerAt`): её читает и проекция состояния, и канал событий.
 /// `viewer` — `{ isAdmin, isPartyMember, playerId, state | elapsed_minutes }`.
@@ -1033,7 +1055,8 @@ fn profile_for_viewer_at(profile: &Value, viewer: &Value, state: Option<&Value>)
     // «неподкупного» следствием, а не описью; у ведущего закрытого нет.
     let tags: Vec<Value> = array(current.get("tags"))
         .iter()
-        .filter(|tag| is_admin || !UNDERWORLD_PRIVATE_TAGS.contains(&tpl(Some(tag)).as_str()))
+        .filter(|tag| is_admin || (!UNDERWORLD_PRIVATE_TAGS.contains(&tpl(Some(tag)).as_str())
+            && !(local_resident(&current) && tag.as_str().is_some_and(|tag| tag.starts_with("anchor:")))))
         .cloned()
         .collect();
     let inventory: Vec<Value> = array(current.get("inventory"))
@@ -1538,7 +1561,7 @@ pub fn npc_known_fact_ids(state: &Value, profile: &Value) -> IndexSet<String> {
             {
                 known.insert(fact_id);
             }
-        } else if is_str(get(source, "predicate"), "gm_secret") {
+        } else if is_str(get(source, "predicate"), "gm_secret") && !local_resident(&persisted) {
             let holder = npc_secret_meta(&fact).holder;
             if (!holder.is_empty() && !name_key.is_empty() && place_key(Some(&string_value(&holder))) == name_key)
                 || (!npc_id.is_empty() && implicit.get(&fact_id).is_some_and(|holder_id| *holder_id == npc_id))
@@ -1784,6 +1807,11 @@ fn normalize_conversation_input(input: Option<&Value>, state: &Value, command: &
     if canonical.is_none() && js::is_true(get(Some(context), "isSocialController")) {
         if let Some(deed) = one_of(value.get("deed"), &crate::social_words::conversation_deed::ALL) {
             draft.insert("deed".into(), string_value(deed));
+        }
+    }
+    if js::is_true(context.get("isSocialController")) {
+        if let Some(origin) = one_of(context.get("npcReplySource"), &REPLY_SOURCES) {
+            draft.insert("reply_source".into(), string_value(origin));
         }
     }
     let conversation = safe_conversation(&Value::Object(draft), &NULL);
@@ -2294,6 +2322,9 @@ fn social_for_viewer(input: &Value, viewer: &Value, state: Option<&Value>) -> Va
     let npcs: Vec<Value> = social_part(&social, "npcs")
         .iter()
         .filter(|npc| {
+            if local_resident(npc) && !resident_in_sight(npc, viewer_state, &scene_location_id) {
+                return false;
+            }
             if viewer_may_see(npc.get("visibility"), viewer) {
                 return true;
             }
@@ -2512,7 +2543,13 @@ pub fn npc_conversation_narration(events: &[Value], state: &Value) -> Option<Val
         narration.insert("journal_author".into(), Value::String(npc_name));
     }
     narration.insert("provider".into(), string_value("NpcSocialController"));
-    narration.insert("prompt_version".into(), string_value("npc_controller/social-v8"));
+    let contract = match get(conversation, "reply_source").and_then(Value::as_str) {
+        Some("model" | "fallback") => "npc_controller/social-v9",
+        Some("authored") => "campaign-dialogues/v1",
+        Some("offline") => "npc_voices/v1",
+        _ => "npc_controller/social-v8",
+    };
+    narration.insert("prompt_version".into(), string_value(contract));
     narration.insert("verification".into(), json!({ "valid": true, "violations": [] }));
     Some(Value::Object(narration))
 }

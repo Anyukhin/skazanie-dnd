@@ -79,20 +79,20 @@ fn party_rule(error: sk_memory::party_decision::PartyDecisionError) -> sk_core::
     sk_core::RuleError::new(error.code, error.message)
 }
 
-fn normalize(state: &Value) -> Result<Value, Failure> {
-    Ok(sk_rules::normalize::normalize_campaign_state(state)?)
-}
-
 /// `latestCampaignState(campaignId, fallbackState)` (3013–3020): состояние
 /// журнала, а при любом сбое загрузки или нормализации — нормализованное
 /// запасное.
 pub fn latest_campaign_state(core: &GameCore, campaign_id: &str, fallback_state: Option<&Value>) -> Result<Value, Failure> {
+    Ok(latest_normalized_state(core, campaign_id, fallback_state)?.into_value())
+}
+
+/// Для проверок команды достаточно разделяемой головы журнала.
+pub(crate) fn latest_normalized_state(core: &GameCore, campaign_id: &str, fallback_state: Option<&Value>) -> Result<sk_rules::normalized::NormalizedState, Failure> {
     let _span = sk_store::perf::span("latest_campaign_state");
-    // Голова журнала уже нормализована (урок 4): копия — только своё значение.
-    let loaded = core.events.load(campaign_id, &LoadOptions::default()).map_err(Failure::from).and_then(|loaded| Ok(sk_rules::normalized::NormalizedState::from_loaded(&loaded)?.into_value()));
+    let loaded = core.events.load(campaign_id, &LoadOptions::default()).map_err(Failure::from).and_then(|loaded| Ok(sk_rules::normalized::NormalizedState::from_loaded(&loaded)?));
     match loaded {
         Ok(state) => Ok(state),
-        Err(_) => normalize(fallback_state.unwrap_or(&Value::Null)),
+        Err(_) => Ok(sk_rules::normalized::NormalizedState::normalize(fallback_state.unwrap_or(&Value::Null))?),
     }
 }
 
@@ -187,7 +187,7 @@ fn projected_room_state(room_state: &Value, engine_state: &Value, events: &[Valu
     if options.force_projector_refresh {
         next.insert("engine_mode".into(), Value::String("enforce".into()));
     }
-    normalize(&Value::Object(next))
+    Ok(sk_rules::normalize::normalize_campaign_state_owned(Value::Object(next))?)
 }
 
 /// `persistAuthoritativeProjection(campaignId, engineState, events,
@@ -252,7 +252,7 @@ pub fn persist_authoritative_projection(
         let ack = comparison.matched.then(|| RoomProjectionAck { campaign_id: campaign_id.to_string(), projected_version: proposed_version, projection_hash: Some(comparison.projected_hash.clone()) });
         let (saved, acknowledged) = {
             let _span = sk_store::perf::span("persist.save_room");
-            crate::room::save_composed_room_with_ack(core, campaign_id, &next, room.version, ack)?
+            crate::room::save_composed_room_with_ack(core, campaign_id, next, room.version, ack)?
         };
         if !saved.conflict {
             if let Some(Err(error)) = acknowledged {
@@ -572,10 +572,10 @@ pub fn reconcile_party_decision_presence(core: &Rc<GameCore>, campaign_id: &str)
 
 /// Хук «проекция записана» — бывший `onRoomSaved` (`store.mjs:438–470`).
 /// Подписчики: рассылка (С9), координатор боя и часы мира (С17), зацепки
-/// героев (С17). Хук — фоновая задача ядра: он получает свои копии и
+/// героев (С17). Хук — фоновая задача ядра: он получает общий снимок и
 /// исполняется **после** текущего отрезка коммитящего задания, как
 /// `queueMicrotask` (`index.mjs:2784, 2830–2836, 2882, 4269`).
-pub type ProjectionSavedHook = fn(Rc<GameCore>, String, Room) -> LocalFuture<()>;
+pub type ProjectionSavedHook = fn(Rc<GameCore>, String, Rc<Room>) -> LocalFuture<()>;
 
 /// `onRoomSaved(listener)`: подписать хук на каждую запись комнаты.
 pub fn subscribe_projection_saved(core: &GameCore, hook: ProjectionSavedHook) {
@@ -588,6 +588,12 @@ pub fn subscribe_projection_saved(core: &GameCore, hook: ProjectionSavedHook) {
 /// вызывающего не пересекаются с хуками. Запись комнаты зовёт её сама
 /// ([`crate::room::save_room`]) со списком из [`subscribe_projection_saved`].
 pub fn on_projection_saved(core: &Rc<GameCore>, campaign_id: &str, room: &Room, hooks: &[ProjectionSavedHook]) -> Result<(), CoreError> {
+    if hooks.is_empty() {
+        return Ok(());
+    }
+    // Три подписчика читают одну версию. Копию отделяем от ответа HTTP
+    // только один раз, до постановки задач, не перечитывая комнату позднее.
+    let room = Rc::new(room.clone());
     for hook in hooks {
         let future = hook(core.clone(), campaign_id.to_string(), room.clone());
         crate::core::spawn_in_context(async move {

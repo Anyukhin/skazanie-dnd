@@ -86,7 +86,7 @@ pub async fn weave_hero_hooks_for(core: &Rc<GameCore>, campaign_id: &str) -> Res
 
 /// Хук «проекция записана» (2877–2893): ждущие герои вне уже идущего
 /// плетения — прогон стадии `hero-hooks`.
-fn hero_hooks_hook(core: Rc<GameCore>, campaign_id: String, room: Room) -> LocalFuture<()> {
+fn hero_hooks_hook(core: Rc<GameCore>, campaign_id: String, room: Rc<Room>) -> LocalFuture<()> {
     Box::pin(async move {
         let normalized = campaign_id.to_uppercase();
         let Some(state) = room.state.as_ref() else { return };

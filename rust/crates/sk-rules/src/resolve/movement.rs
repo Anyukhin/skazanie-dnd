@@ -299,7 +299,7 @@ pub fn move_actor(r: &mut Resolve<'_>) -> Flow {
             if !actor_footprint_fits(&state, &actor_id, to, FitOptions { map: Some(movement_map.as_ref()), cells: Some(&cells), ..FitOptions::default() }) {
                 return Err(rule("Клетка назначения недоступна", "INVALID_DESTINATION"));
             }
-            let cost = crate::geometry::terrain::movement_step_cost_for(&state, &actor_id, None);
+            let cost = crate::geometry::terrain::movement_step_cost_for(&state, &actor_id, Some(movement_map.as_ref()));
             let step = |point: Point, map: Option<&sk_tactical::tactical_map::TacticalMap>| cost.step_cost_on(point, map);
             let path = shortest_tactical_path(&state, &actor_id, to, PathOptions { allow_occupied_destination: false, step_cost: Some(&step), tactical_map: Some(cost.map()) });
             let Some(mut path) = path.filter(|path| !path.is_empty()) else {
@@ -494,12 +494,18 @@ pub fn move_actor(r: &mut Resolve<'_>) -> Flow {
     // Разведка местом, где герой оказался: без неё туман снимался только
     // переходом сцены и открытой дверью, и отряд запирался в стартовом пятне.
     if !is_enemy {
-        let mut scouting = r.state.clone();
-        let scouted_map = crate::scene_map_sync::ensure_scene_tactical_map(&mut scouting).map_err(|error| Interrupt::Fault(Fault::new(error.name, error.message).with_code(error.code)))?;
-        if scouting != r.state {
-            r.state = scouting;
-            r.projector = crate::replay::CommandProjector::new(&r.state);
-        }
+        // Готовая карта читается без изменения сцены. Только старым
+        // сохранениям с одними клетками нужна сборка карты и новый проектор.
+        let scouted_map = match scene_tactical_map(&r.state) {
+            Some(map) => Some(map),
+            None => {
+                let map = crate::scene_map_sync::ensure_scene_tactical_map(&mut r.state).map_err(|error| Interrupt::Fault(Fault::new(error.name, error.message).with_code(error.code)))?;
+                if map.is_some() {
+                    r.projector = crate::replay::CommandProjector::new(&r.state);
+                }
+                map
+            }
+        };
         if let Some(map) = scouted_map {
             let scouted = crate::spells::field::scouted_cells(&r.state, &actor_id, to, map);
             if !scouted.is_empty() {
@@ -538,6 +544,7 @@ pub fn move_actor(r: &mut Resolve<'_>) -> Flow {
         }
     }
     let mover_conditions = condition_ids_for(&state, &actor_id);
+    let walked_event_count = r.events.len();
     let booming = sk_core::game::conditions(&walked, &actor_id).iter().find(|condition| condition_name(condition).starts_with("booming-blade-move:")).cloned();
     let mut alive = living(sk_core::game::find_actor(&walked, &actor_id));
     if let Some(booming) = booming.filter(|_| distance > 0.0 && alive) {
@@ -607,7 +614,9 @@ pub fn move_actor(r: &mut Resolve<'_>) -> Flow {
     if !combat_active && movement_cost > 0.0 && !reaction_movement {
         let seconds = crate::geometry::movement::exploration_movement_duration_seconds(&state, &actor_id, movement_cost)?;
         let source = r.command_with_rules(&[rule_ids::TURNS]);
-        r.append_world_time_consequences(&source, Some(&js::num(seconds)), Some(&Value::String("second".into())), TimeAdvanceOptions { policy_id: Some("local-movement-speed/v1".into()), ..TimeAdvanceOptions::default() })?;
+        // Урон от движения мог дописать события после проекции входа.
+        let before_time = if r.events.len() == walked_event_count { walked } else { r.project_events()? };
+        r.append_world_time_from(&before_time, &source, Some(&js::num(seconds)), Some(&Value::String("second".into())), TimeAdvanceOptions { policy_id: Some("local-movement-speed/v1".into()), ..TimeAdvanceOptions::default() })?;
     }
     if let Some((before, first)) = tail {
         // Входы и вложенные атаки уже разобраны. Остаются только события

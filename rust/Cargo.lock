@@ -2009,6 +2009,7 @@ dependencies = [
  "sk-items",
  "sk-map-core",
  "sk-memory",
+ "sk-narration-base",
  "sk-npc-world",
  "sk-rules",
  "sk-ruleset",

@@ -34,7 +34,7 @@ const fn descriptor(role: &'static str, prompt_id: &'static str, module: &'stati
 /// дескриптора.
 pub const PROMPT_DESCRIPTORS: &[PromptDescriptor] = &[
     descriptor("npc_morale", "npc_controller/v1", "npc-controller.mjs"),
-    descriptor("npc_social", "npc_controller/social_v8", "npc-social-controller.mjs"),
+    descriptor("npc_social", "npc_controller/social_v9", "npc_social_controller/dialogue.rs"),
     descriptor("narrator", "narrator/v15", "narrator.rs"),
     descriptor("director_story", "director/v4_story", "director-agent.mjs"),
     descriptor("director_chaos", "director/v4_chaos", "director-agent.mjs"),
@@ -52,16 +52,18 @@ pub fn repository_root() -> PathBuf {
     sk_core::data_root::build_root()
 }
 
-/// Загрузчики и их промпты. После перехода Рассказчика на свой контракт
-/// Rust его архивная версия больше не участвует в сверке активных ролей.
+/// Для ролей с собственным контрактом Rust сверяем встроенный промпт,
+/// сохраняя архивные версии для чтения старых трасс.
 pub fn loaded_prompt_ids() -> io::Result<IndexMap<String, Vec<String>>> {
     let root = repository_root();
     let mut found = loaded_prompt_ids_in_dirs(&[root.join("server"), root.join("archive/js-server/server")], ".mjs")?;
-    found.shift_remove("narrator.mjs");
-    let source = std::fs::read_to_string(root.join("rust/crates/sk-agents/src/narrator.rs"))?;
-    let ids = included_prompt_ids(&source);
-    if !ids.is_empty() {
-        found.insert("narrator.rs".into(), ids);
+    for (archived, current) in [("narrator.mjs", "narrator.rs"), ("npc-social-controller.mjs", "npc_social_controller/dialogue.rs")] {
+        found.shift_remove(archived);
+        let source = std::fs::read_to_string(root.join("rust/crates/sk-agents/src").join(current))?;
+        let ids = included_prompt_ids(&source);
+        if !ids.is_empty() {
+            found.insert(current.into(), ids);
+        }
     }
     Ok(found)
 }

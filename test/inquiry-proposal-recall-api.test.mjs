@@ -14,7 +14,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { createCampaignState } from './kit/fixtures.mjs'
-import { addPlayer, createCampaign, expectStatus, setupAdmin, startTestServer } from './kit/http.mjs'
+import { addPlayer, createCampaign, expectStatus, sendCommand, setupAdmin, startTestServer } from './kit/http.mjs'
 import { readJournal } from './kit/journal.mjs'
 import { runnerTimeout } from './shared-runner-timeout.mjs'
 
@@ -51,7 +51,10 @@ async function setup(t, code, currency) {
     return { offer, result }
   }
   const journal = async () => (await readJournal(server, code)).events
-  return { send, narrate, ask, roll, journal, state: async () => (await readJournal(server, code)).state }
+  const approach = async (x, y) => expectStatus(await sendCommand(player, code, 'approach', {
+    command_type: 'MoveActor', actor_id: HERO, to: { x, y },
+  }))
+  return { send, narrate, ask, roll, journal, approach, state: async () => (await readJournal(server, code)).state }
 }
 
 const discoveries = (events) => (events ?? []).filter((event) => event.event_type === 'WorldFactRecorded' && event.payload?.fact?.predicate === 'discovery')
@@ -90,7 +93,8 @@ test('просьба дать разведчика получает ответ �
 })
 
 test('воспоминание передаёт зацепку Ивары до конца', { timeout: runnerTimeout(120_000) }, async (t) => {
-  const { narrate, ask, journal } = await setup(t, 'IPR-BOATS')
+  const { narrate, ask, journal, approach } = await setup(t, 'IPR-BOATS')
+  await approach(14, 9)
   const answer = await narrate('Дайте нам людей.', { npc_id: 'astohan-ivara', npc_dialogue: true })
   assert.match(answer.narration, /перевозчиков считает для него лодки/u)
   const before = (await journal()).length
@@ -232,7 +236,8 @@ test('обращение по имени — разговор с названн�
 })
 
 test('вопрос NPC и условная плата оставляют кошель в покое, явный подкуп списывает один раз', { timeout: runnerTimeout(180_000) }, async (t) => {
-  const { send, narrate, journal, state } = await setup(t, 'IPR-MONEY', { gold: 20, silver: 0, copper: 0, platinum: 0 })
+  const { send, narrate, journal, state, approach } = await setup(t, 'IPR-MONEY', { gold: 20, silver: 0, copper: 0, platinum: 0 })
+  await approach(14, 8)
   const dialogue = { npc_id: 'astohan-mira', npc_dialogue: true, request_kind: 'action' }
   const receive = 'Ваше величество, мы возьмём королевский кошель.'
   const purse = async () => {

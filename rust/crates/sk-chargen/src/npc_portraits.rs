@@ -226,7 +226,7 @@ pub fn npc_portrait_role(profile: &Value) -> &'static str {
     if is(re!(r"artisan|smith|craft|cook|baker|miller|кузнец|ремес|повар|пекар|мельник", "iu")) {
         return "artisan";
     }
-    if is(re!(r"traveler|ranger|scout|sailor|hunter|ferryman|boatman|путешеств|следопыт|разведчик|моряк|охот|перевозчик|лодочник|паромщик", "iu")) {
+    if is(re!(r"traveler|ranger|scout|sailor|hunter|ferryman|boatman|путешеств|следопыт|разведчик|моряк|охот|перевозчик|лодочник|паромщик|посыльная|проводница", "iu")) {
         return "traveler";
     }
     "commoner"

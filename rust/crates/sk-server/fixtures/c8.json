@@ -1201,6 +1201,22 @@
                 "dossier": []
               },
               {
+                "id": "resident-790f2295585851fe",
+                "name": "Эльна Дорн",
+                "role": "дозорная",
+                "location": "Переправа",
+                "public_summary": "В первый дозор заблудилась в тумане. Теперь записывает, откуда дует ветер, и проверяет каждую отметку на пути. Носит на шнурке медное колечко в память о доме.",
+                "voice": "Говорит коротко. Отделяет то, что видела сама, от чужих рассказов.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:watch",
+                  "female"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
                 "id": "starter-provisioner",
                 "name": "Мартен Рыжий",
                 "role": "Странствующий торговец припасами",
@@ -1219,12 +1235,18 @@
               "npc-ff3e0e80b2f5-1": {
                 "hero-slot-1": 0
               },
+              "resident-790f2295585851fe": {
+                "hero-slot-1": 0
+              },
               "starter-provisioner": {
                 "hero-slot-1": 0
               }
             },
             "relationship_tiers": {
               "npc-ff3e0e80b2f5-1": {
+                "hero-slot-1": "neutral"
+              },
+              "resident-790f2295585851fe": {
                 "hero-slot-1": "neutral"
               },
               "starter-provisioner": {
@@ -1246,7 +1268,28 @@
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
-              "can_start_combat": false
+              "can_start_combat": false,
+              "activity": {
+                "kind": "idle",
+                "text": "Оглядывается по сторонам"
+              }
+            },
+            {
+              "id": "resident-790f2295585851fe",
+              "name": "Эльна Дорн",
+              "role": "дозорная",
+              "location_id": "location-1",
+              "x": 23,
+              "y": 24,
+              "anchor_prop_id": "prop-117-notice_board",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "watch",
+                "text": "Осматривает окрестности"
+              }
             }
           ],
           "loot_containers": {
@@ -1406,16 +1449,22 @@
               "profile": "warrior",
               "equipment": "unknown",
               "loadout": {}
+            },
+            "resident-790f2295585851fe": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
             }
           },
           "suggested_actions": [
             {
-              "id": "letter:write",
-              "text": "Можно написать письмо: Хранители дороги — курьер возьмёт 110 мм"
-            },
-            {
               "id": "npc:npc-ff3e0e80b2f5-1",
               "text": "Можно заговорить с кем-то из местных: Евдокия Лисовая (охотница)"
+            },
+            {
+              "id": "npc:resident-790f2295585851fe",
+              "text": "Можно заговорить с кем-то из местных: Эльна Дорн (дозорная)"
             },
             {
               "id": "objective",
@@ -1923,6 +1972,22 @@
                 "dossier": []
               },
               {
+                "id": "resident-790f2295585851fe",
+                "name": "Эльна Дорн",
+                "role": "дозорная",
+                "location": "Переправа",
+                "public_summary": "В первый дозор заблудилась в тумане. Теперь записывает, откуда дует ветер, и проверяет каждую отметку на пути. Носит на шнурке медное колечко в память о доме.",
+                "voice": "Говорит коротко. Отделяет то, что видела сама, от чужих рассказов.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:watch",
+                  "female"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
                 "id": "starter-provisioner",
                 "name": "Мартен Рыжий",
                 "role": "Странствующий торговец припасами",
@@ -1941,12 +2006,18 @@
               "npc-ff3e0e80b2f5-1": {
                 "hero-slot-1": 0
               },
+              "resident-790f2295585851fe": {
+                "hero-slot-1": 0
+              },
               "starter-provisioner": {
                 "hero-slot-1": 0
               }
             },
             "relationship_tiers": {
               "npc-ff3e0e80b2f5-1": {
+                "hero-slot-1": "neutral"
+              },
+              "resident-790f2295585851fe": {
                 "hero-slot-1": "neutral"
               },
               "starter-provisioner": {
@@ -1968,7 +2039,28 @@
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
-              "can_start_combat": false
+              "can_start_combat": false,
+              "activity": {
+                "kind": "idle",
+                "text": "Оглядывается по сторонам"
+              }
+            },
+            {
+              "id": "resident-790f2295585851fe",
+              "name": "Эльна Дорн",
+              "role": "дозорная",
+              "location_id": "location-1",
+              "x": 23,
+              "y": 24,
+              "anchor_prop_id": "prop-117-notice_board",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "watch",
+                "text": "Осматривает окрестности"
+              }
             }
           ],
           "loot_containers": {
@@ -2128,16 +2220,22 @@
               "profile": "warrior",
               "equipment": "unknown",
               "loadout": {}
+            },
+            "resident-790f2295585851fe": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
             }
           },
           "suggested_actions": [
             {
-              "id": "letter:write",
-              "text": "Можно написать письмо: Хранители дороги — курьер возьмёт 110 мм"
-            },
-            {
               "id": "npc:npc-ff3e0e80b2f5-1",
               "text": "Можно заговорить с кем-то из местных: Евдокия Лисовая (охотница)"
+            },
+            {
+              "id": "npc:resident-790f2295585851fe",
+              "text": "Можно заговорить с кем-то из местных: Эльна Дорн (дозорная)"
             },
             {
               "id": "objective",
@@ -2661,6 +2759,22 @@
                 "dossier": []
               },
               {
+                "id": "resident-790f2295585851fe",
+                "name": "Эльна Дорн",
+                "role": "дозорная",
+                "location": "Переправа",
+                "public_summary": "В первый дозор заблудилась в тумане. Теперь записывает, откуда дует ветер, и проверяет каждую отметку на пути. Носит на шнурке медное колечко в память о доме.",
+                "voice": "Говорит коротко. Отделяет то, что видела сама, от чужих рассказов.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:watch",
+                  "female"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
                 "id": "starter-provisioner",
                 "name": "Мартен Рыжий",
                 "role": "Странствующий торговец припасами",
@@ -2679,12 +2793,18 @@
               "npc-ff3e0e80b2f5-1": {
                 "hero-slot-1": 0
               },
+              "resident-790f2295585851fe": {
+                "hero-slot-1": 0
+              },
               "starter-provisioner": {
                 "hero-slot-1": 0
               }
             },
             "relationship_tiers": {
               "npc-ff3e0e80b2f5-1": {
+                "hero-slot-1": "neutral"
+              },
+              "resident-790f2295585851fe": {
                 "hero-slot-1": "neutral"
               },
               "starter-provisioner": {
@@ -2706,7 +2826,28 @@
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
-              "can_start_combat": false
+              "can_start_combat": false,
+              "activity": {
+                "kind": "idle",
+                "text": "Оглядывается по сторонам"
+              }
+            },
+            {
+              "id": "resident-790f2295585851fe",
+              "name": "Эльна Дорн",
+              "role": "дозорная",
+              "location_id": "location-1",
+              "x": 23,
+              "y": 24,
+              "anchor_prop_id": "prop-117-notice_board",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "watch",
+                "text": "Осматривает окрестности"
+              }
             }
           ],
           "loot_containers": {
@@ -2866,16 +3007,22 @@
               "profile": "warrior",
               "equipment": "unknown",
               "loadout": {}
+            },
+            "resident-790f2295585851fe": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
             }
           },
           "suggested_actions": [
             {
-              "id": "letter:write",
-              "text": "Можно написать письмо: Хранители дороги — курьер возьмёт 110 мм"
-            },
-            {
               "id": "npc:npc-ff3e0e80b2f5-1",
               "text": "Можно заговорить с кем-то из местных: Евдокия Лисовая (охотница)"
+            },
+            {
+              "id": "npc:resident-790f2295585851fe",
+              "text": "Можно заговорить с кем-то из местных: Эльна Дорн (дозорная)"
             },
             {
               "id": "objective",
@@ -3556,6 +3703,40 @@
                 "dossier": []
               },
               {
+                "id": "resident-790f2295585851fe",
+                "name": "Эльна Дорн",
+                "role": "дозорная",
+                "location": "Переправа",
+                "location_id": "location-1",
+                "public_summary": "В первый дозор заблудилась в тумане. Теперь записывает, откуда дует ветер, и проверяет каждую отметку на пути. Носит на шнурке медное колечко в память о доме.",
+                "voice": "Говорит коротко. Отделяет то, что видела сама, от чужих рассказов.",
+                "speech_profile": {
+                  "pace": "ровно, короткими фразами",
+                  "lexicon": "предметные слова из роли «дозорная»",
+                  "mannerism": "заканчивает ответ без лишнего пояснения"
+                },
+                "goals": [
+                  "Вовремя заметить неладное на подходе"
+                ],
+                "beliefs": [
+                  "За ложную тревогу тоже надо отвечать"
+                ],
+                "known_fact_ids": [],
+                "social_dcs": {},
+                "visibility": "gm_only",
+                "reveal_on_presence": true,
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:watch",
+                  "female",
+                  "anchor:prop-117-notice_board"
+                ],
+                "schedule": [],
+                "inventory": [],
+                "dossier": []
+              },
+              {
                 "id": "starter-provisioner",
                 "name": "Мартен Рыжий",
                 "role": "Странствующий торговец припасами",
@@ -3907,10 +4088,25 @@
                 "placement_reason": "role-suitable-post",
                 "policy_id": "skazanie:npc-world-v1",
                 "source_event_id": "bootstrap-npc-ff3e0e80b2f527d786af6af9-1"
+              },
+              {
+                "npc_id": "resident-790f2295585851fe",
+                "location_id": "location-1",
+                "x": 23,
+                "y": 24,
+                "anchor_prop_id": "prop-117-notice_board",
+                "placement_reason": "role-suitable-post",
+                "policy_id": "skazanie:npc-world-v1",
+                "source_event_id": "bootstrap-resident-1"
               }
             ],
             "vitals": {
               "npc-ff3e0e80b2f5-1": {
+                "hp": 4,
+                "max_hp": 4,
+                "alive": true
+              },
+              "resident-790f2295585851fe": {
                 "hp": 4,
                 "max_hp": 4,
                 "alive": true
@@ -3931,6 +4127,7 @@
             ],
             "history": []
           },
+          "resident_policy_id": "skazanie:residents-v1",
           "ruleset_selection_locked": false,
           "actors": [],
           "economyLog": [],
@@ -4102,6 +4299,12 @@
               "profile": "warrior",
               "equipment": "unknown",
               "loadout": {}
+            },
+            "resident-790f2295585851fe": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
             }
           },
           "scene_npcs": [
@@ -4116,7 +4319,28 @@
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
-              "can_start_combat": false
+              "can_start_combat": false,
+              "activity": {
+                "kind": "idle",
+                "text": "Оглядывается по сторонам"
+              }
+            },
+            {
+              "id": "resident-790f2295585851fe",
+              "name": "Эльна Дорн",
+              "role": "дозорная",
+              "location_id": "location-1",
+              "x": 23,
+              "y": 24,
+              "anchor_prop_id": "prop-117-notice_board",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "watch",
+                "text": "Осматривает окрестности"
+              }
             }
           ],
           "lockpicking": {
@@ -4190,12 +4414,12 @@
           },
           "suggested_actions": [
             {
-              "id": "letter:write",
-              "text": "Можно написать письмо: Хранители дороги — курьер возьмёт 110 мм"
-            },
-            {
               "id": "npc:npc-ff3e0e80b2f5-1",
               "text": "Можно заговорить с кем-то из местных: Евдокия Лисовая (охотница)"
+            },
+            {
+              "id": "npc:resident-790f2295585851fe",
+              "text": "Можно заговорить с кем-то из местных: Эльна Дорн (дозорная)"
             },
             {
               "id": "objective",
@@ -4442,6 +4666,40 @@
                 "dossier": []
               },
               {
+                "id": "resident-790f2295585851fe",
+                "name": "Эльна Дорн",
+                "role": "дозорная",
+                "location": "Переправа",
+                "location_id": "location-1",
+                "public_summary": "В первый дозор заблудилась в тумане. Теперь записывает, откуда дует ветер, и проверяет каждую отметку на пути. Носит на шнурке медное колечко в память о доме.",
+                "voice": "Говорит коротко. Отделяет то, что видела сама, от чужих рассказов.",
+                "speech_profile": {
+                  "pace": "ровно, короткими фразами",
+                  "lexicon": "предметные слова из роли «дозорная»",
+                  "mannerism": "заканчивает ответ без лишнего пояснения"
+                },
+                "goals": [
+                  "Вовремя заметить неладное на подходе"
+                ],
+                "beliefs": [
+                  "За ложную тревогу тоже надо отвечать"
+                ],
+                "known_fact_ids": [],
+                "social_dcs": {},
+                "visibility": "gm_only",
+                "reveal_on_presence": true,
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:watch",
+                  "female",
+                  "anchor:prop-117-notice_board"
+                ],
+                "schedule": [],
+                "inventory": [],
+                "dossier": []
+              },
+              {
                 "id": "starter-provisioner",
                 "name": "Мартен Рыжий",
                 "role": "Странствующий торговец припасами",
@@ -4793,10 +5051,25 @@
                 "placement_reason": "role-suitable-post",
                 "policy_id": "skazanie:npc-world-v1",
                 "source_event_id": "bootstrap-npc-ff3e0e80b2f527d786af6af9-1"
+              },
+              {
+                "npc_id": "resident-790f2295585851fe",
+                "location_id": "location-1",
+                "x": 23,
+                "y": 24,
+                "anchor_prop_id": "prop-117-notice_board",
+                "placement_reason": "role-suitable-post",
+                "policy_id": "skazanie:npc-world-v1",
+                "source_event_id": "bootstrap-resident-1"
               }
             ],
             "vitals": {
               "npc-ff3e0e80b2f5-1": {
+                "hp": 4,
+                "max_hp": 4,
+                "alive": true
+              },
+              "resident-790f2295585851fe": {
                 "hp": 4,
                 "max_hp": 4,
                 "alive": true
@@ -4817,6 +5090,7 @@
             ],
             "history": []
           },
+          "resident_policy_id": "skazanie:residents-v1",
           "ruleset_selection_locked": false,
           "actors": [],
           "economyLog": [],
@@ -4988,6 +5262,12 @@
               "profile": "warrior",
               "equipment": "unknown",
               "loadout": {}
+            },
+            "resident-790f2295585851fe": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
             }
           },
           "scene_npcs": [
@@ -5002,7 +5282,28 @@
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
-              "can_start_combat": false
+              "can_start_combat": false,
+              "activity": {
+                "kind": "idle",
+                "text": "Оглядывается по сторонам"
+              }
+            },
+            {
+              "id": "resident-790f2295585851fe",
+              "name": "Эльна Дорн",
+              "role": "дозорная",
+              "location_id": "location-1",
+              "x": 23,
+              "y": 24,
+              "anchor_prop_id": "prop-117-notice_board",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "watch",
+                "text": "Осматривает окрестности"
+              }
             }
           ],
           "lockpicking": {
@@ -5076,12 +5377,12 @@
           },
           "suggested_actions": [
             {
-              "id": "letter:write",
-              "text": "Можно написать письмо: Хранители дороги — курьер возьмёт 110 мм"
-            },
-            {
               "id": "npc:npc-ff3e0e80b2f5-1",
               "text": "Можно заговорить с кем-то из местных: Евдокия Лисовая (охотница)"
+            },
+            {
+              "id": "npc:resident-790f2295585851fe",
+              "text": "Можно заговорить с кем-то из местных: Эльна Дорн (дозорная)"
             },
             {
               "id": "objective",
@@ -5776,6 +6077,22 @@
                 "dossier": []
               },
               {
+                "id": "resident-790f2295585851fe",
+                "name": "Эльна Дорн",
+                "role": "дозорная",
+                "location": "Переправа",
+                "public_summary": "В первый дозор заблудилась в тумане. Теперь записывает, откуда дует ветер, и проверяет каждую отметку на пути. Носит на шнурке медное колечко в память о доме.",
+                "voice": "Говорит коротко. Отделяет то, что видела сама, от чужих рассказов.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:watch",
+                  "female"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
                 "id": "starter-provisioner",
                 "name": "Мартен Рыжий",
                 "role": "Странствующий торговец припасами",
@@ -5794,12 +6111,18 @@
               "npc-ff3e0e80b2f5-1": {
                 "hero-slot-1": 0
               },
+              "resident-790f2295585851fe": {
+                "hero-slot-1": 0
+              },
               "starter-provisioner": {
                 "hero-slot-1": 0
               }
             },
             "relationship_tiers": {
               "npc-ff3e0e80b2f5-1": {
+                "hero-slot-1": "neutral"
+              },
+              "resident-790f2295585851fe": {
                 "hero-slot-1": "neutral"
               },
               "starter-provisioner": {
@@ -5821,7 +6144,28 @@
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
-              "can_start_combat": false
+              "can_start_combat": false,
+              "activity": {
+                "kind": "idle",
+                "text": "Оглядывается по сторонам"
+              }
+            },
+            {
+              "id": "resident-790f2295585851fe",
+              "name": "Эльна Дорн",
+              "role": "дозорная",
+              "location_id": "location-1",
+              "x": 23,
+              "y": 24,
+              "anchor_prop_id": "prop-117-notice_board",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "watch",
+                "text": "Осматривает окрестности"
+              }
             }
           ],
           "loot_containers": {
@@ -5981,16 +6325,22 @@
               "profile": "warrior",
               "equipment": "unknown",
               "loadout": {}
+            },
+            "resident-790f2295585851fe": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
             }
           },
           "suggested_actions": [
             {
-              "id": "letter:write",
-              "text": "Можно написать письмо: Хранители дороги — курьер возьмёт 110 мм"
-            },
-            {
               "id": "npc:npc-ff3e0e80b2f5-1",
               "text": "Можно заговорить с кем-то из местных: Евдокия Лисовая (охотница)"
+            },
+            {
+              "id": "npc:resident-790f2295585851fe",
+              "text": "Можно заговорить с кем-то из местных: Эльна Дорн (дозорная)"
             },
             {
               "id": "objective",
@@ -6553,6 +6903,22 @@
                 "dossier": []
               },
               {
+                "id": "resident-790f2295585851fe",
+                "name": "Эльна Дорн",
+                "role": "дозорная",
+                "location": "Переправа",
+                "public_summary": "В первый дозор заблудилась в тумане. Теперь записывает, откуда дует ветер, и проверяет каждую отметку на пути. Носит на шнурке медное колечко в память о доме.",
+                "voice": "Говорит коротко. Отделяет то, что видела сама, от чужих рассказов.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:watch",
+                  "female"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
                 "id": "starter-provisioner",
                 "name": "Мартен Рыжий",
                 "role": "Странствующий торговец припасами",
@@ -6571,12 +6937,18 @@
               "npc-ff3e0e80b2f5-1": {
                 "hero-slot-1": 0
               },
+              "resident-790f2295585851fe": {
+                "hero-slot-1": 0
+              },
               "starter-provisioner": {
                 "hero-slot-1": 0
               }
             },
             "relationship_tiers": {
               "npc-ff3e0e80b2f5-1": {
+                "hero-slot-1": "neutral"
+              },
+              "resident-790f2295585851fe": {
                 "hero-slot-1": "neutral"
               },
               "starter-provisioner": {
@@ -6598,7 +6970,28 @@
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
-              "can_start_combat": false
+              "can_start_combat": false,
+              "activity": {
+                "kind": "idle",
+                "text": "Оглядывается по сторонам"
+              }
+            },
+            {
+              "id": "resident-790f2295585851fe",
+              "name": "Эльна Дорн",
+              "role": "дозорная",
+              "location_id": "location-1",
+              "x": 23,
+              "y": 24,
+              "anchor_prop_id": "prop-117-notice_board",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "watch",
+                "text": "Осматривает окрестности"
+              }
             }
           ],
           "loot_containers": {
@@ -6758,16 +7151,22 @@
               "profile": "warrior",
               "equipment": "unknown",
               "loadout": {}
+            },
+            "resident-790f2295585851fe": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
             }
           },
           "suggested_actions": [
             {
-              "id": "letter:write",
-              "text": "Можно написать письмо: Хранители дороги — курьер возьмёт 110 мм"
-            },
-            {
               "id": "npc:npc-ff3e0e80b2f5-1",
               "text": "Можно заговорить с кем-то из местных: Евдокия Лисовая (охотница)"
+            },
+            {
+              "id": "npc:resident-790f2295585851fe",
+              "text": "Можно заговорить с кем-то из местных: Эльна Дорн (дозорная)"
             },
             {
               "id": "objective",
@@ -7187,6 +7586,22 @@
                 "dossier": []
               },
               {
+                "id": "resident-790f2295585851fe",
+                "name": "Эльна Дорн",
+                "role": "дозорная",
+                "location": "Переправа",
+                "public_summary": "В первый дозор заблудилась в тумане. Теперь записывает, откуда дует ветер, и проверяет каждую отметку на пути. Носит на шнурке медное колечко в память о доме.",
+                "voice": "Говорит коротко. Отделяет то, что видела сама, от чужих рассказов.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:watch",
+                  "female"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
                 "id": "starter-provisioner",
                 "name": "Мартен Рыжий",
                 "role": "Странствующий торговец припасами",
@@ -7205,12 +7620,18 @@
               "npc-ff3e0e80b2f5-1": {
                 "hero-slot-1": 0
               },
+              "resident-790f2295585851fe": {
+                "hero-slot-1": 0
+              },
               "starter-provisioner": {
                 "hero-slot-1": 0
               }
             },
             "relationship_tiers": {
               "npc-ff3e0e80b2f5-1": {
+                "hero-slot-1": "neutral"
+              },
+              "resident-790f2295585851fe": {
                 "hero-slot-1": "neutral"
               },
               "starter-provisioner": {
@@ -7232,7 +7653,28 @@
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
-              "can_start_combat": false
+              "can_start_combat": false,
+              "activity": {
+                "kind": "idle",
+                "text": "Оглядывается по сторонам"
+              }
+            },
+            {
+              "id": "resident-790f2295585851fe",
+              "name": "Эльна Дорн",
+              "role": "дозорная",
+              "location_id": "location-1",
+              "x": 23,
+              "y": 24,
+              "anchor_prop_id": "prop-117-notice_board",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "watch",
+                "text": "Осматривает окрестности"
+              }
             }
           ],
           "loot_containers": {
@@ -7392,16 +7834,22 @@
               "profile": "warrior",
               "equipment": "unknown",
               "loadout": {}
+            },
+            "resident-790f2295585851fe": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
             }
           },
           "suggested_actions": [
             {
-              "id": "letter:write",
-              "text": "Можно написать письмо: Хранители дороги — курьер возьмёт 110 мм"
-            },
-            {
               "id": "npc:npc-ff3e0e80b2f5-1",
               "text": "Можно заговорить с кем-то из местных: Евдокия Лисовая (охотница)"
+            },
+            {
+              "id": "npc:resident-790f2295585851fe",
+              "text": "Можно заговорить с кем-то из местных: Эльна Дорн (дозорная)"
             },
             {
               "id": "objective",
@@ -8037,6 +8485,22 @@
                 "dossier": []
               },
               {
+                "id": "resident-790f2295585851fe",
+                "name": "Эльна Дорн",
+                "role": "дозорная",
+                "location": "Переправа",
+                "public_summary": "В первый дозор заблудилась в тумане. Теперь записывает, откуда дует ветер, и проверяет каждую отметку на пути. Носит на шнурке медное колечко в память о доме.",
+                "voice": "Говорит коротко. Отделяет то, что видела сама, от чужих рассказов.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:watch",
+                  "female"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
                 "id": "starter-provisioner",
                 "name": "Мартен Рыжий",
                 "role": "Странствующий торговец припасами",
@@ -8055,12 +8519,18 @@
               "npc-ff3e0e80b2f5-1": {
                 "hero-slot-1": 0
               },
+              "resident-790f2295585851fe": {
+                "hero-slot-1": 0
+              },
               "starter-provisioner": {
                 "hero-slot-1": 0
               }
             },
             "relationship_tiers": {
               "npc-ff3e0e80b2f5-1": {
+                "hero-slot-1": "neutral"
+              },
+              "resident-790f2295585851fe": {
                 "hero-slot-1": "neutral"
               },
               "starter-provisioner": {
@@ -8082,7 +8552,28 @@
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
-              "can_start_combat": false
+              "can_start_combat": false,
+              "activity": {
+                "kind": "idle",
+                "text": "Оглядывается по сторонам"
+              }
+            },
+            {
+              "id": "resident-790f2295585851fe",
+              "name": "Эльна Дорн",
+              "role": "дозорная",
+              "location_id": "location-1",
+              "x": 23,
+              "y": 24,
+              "anchor_prop_id": "prop-117-notice_board",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "watch",
+                "text": "Осматривает окрестности"
+              }
             }
           ],
           "loot_containers": {
@@ -8242,16 +8733,22 @@
               "profile": "warrior",
               "equipment": "unknown",
               "loadout": {}
+            },
+            "resident-790f2295585851fe": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
             }
           },
           "suggested_actions": [
             {
-              "id": "letter:write",
-              "text": "Можно написать письмо: Хранители дороги — курьер возьмёт 110 мм"
-            },
-            {
               "id": "npc:npc-ff3e0e80b2f5-1",
               "text": "Можно заговорить с кем-то из местных: Евдокия Лисовая (охотница)"
+            },
+            {
+              "id": "npc:resident-790f2295585851fe",
+              "text": "Можно заговорить с кем-то из местных: Эльна Дорн (дозорная)"
             },
             {
               "id": "objective",
@@ -8685,6 +9182,22 @@
                 "dossier": []
               },
               {
+                "id": "resident-790f2295585851fe",
+                "name": "Эльна Дорн",
+                "role": "дозорная",
+                "location": "Переправа",
+                "public_summary": "В первый дозор заблудилась в тумане. Теперь записывает, откуда дует ветер, и проверяет каждую отметку на пути. Носит на шнурке медное колечко в память о доме.",
+                "voice": "Говорит коротко. Отделяет то, что видела сама, от чужих рассказов.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:watch",
+                  "female"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
                 "id": "starter-provisioner",
                 "name": "Мартен Рыжий",
                 "role": "Странствующий торговец припасами",
@@ -8703,12 +9216,18 @@
               "npc-ff3e0e80b2f5-1": {
                 "hero-slot-1": 0
               },
+              "resident-790f2295585851fe": {
+                "hero-slot-1": 0
+              },
               "starter-provisioner": {
                 "hero-slot-1": 0
               }
             },
             "relationship_tiers": {
               "npc-ff3e0e80b2f5-1": {
+                "hero-slot-1": "neutral"
+              },
+              "resident-790f2295585851fe": {
                 "hero-slot-1": "neutral"
               },
               "starter-provisioner": {
@@ -8730,7 +9249,28 @@
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
-              "can_start_combat": false
+              "can_start_combat": false,
+              "activity": {
+                "kind": "idle",
+                "text": "Оглядывается по сторонам"
+              }
+            },
+            {
+              "id": "resident-790f2295585851fe",
+              "name": "Эльна Дорн",
+              "role": "дозорная",
+              "location_id": "location-1",
+              "x": 23,
+              "y": 24,
+              "anchor_prop_id": "prop-117-notice_board",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "watch",
+                "text": "Осматривает окрестности"
+              }
             }
           ],
           "loot_containers": {
@@ -8890,16 +9430,22 @@
               "profile": "warrior",
               "equipment": "unknown",
               "loadout": {}
+            },
+            "resident-790f2295585851fe": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
             }
           },
           "suggested_actions": [
             {
-              "id": "letter:write",
-              "text": "Можно написать письмо: Хранители дороги — курьер возьмёт 110 мм"
-            },
-            {
               "id": "npc:npc-ff3e0e80b2f5-1",
               "text": "Можно заговорить с кем-то из местных: Евдокия Лисовая (охотница)"
+            },
+            {
+              "id": "npc:resident-790f2295585851fe",
+              "text": "Можно заговорить с кем-то из местных: Эльна Дорн (дозорная)"
             },
             {
               "id": "objective",

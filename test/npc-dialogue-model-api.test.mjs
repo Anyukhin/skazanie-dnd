@@ -1,0 +1,136 @@
+// Настроенная модель кампании отвечает за NPC через настоящий HTTP-сервер.
+// Провайдер локальный. Проверяем его вход, ответ игроку и записанный исход.
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import test from 'node:test'
+import { addPlayer, createCampaign, expectStatus, sendCommand, setupAdmin, startTestServer } from './kit/http.mjs'
+import { chatCompletion, startFakeProvider } from './kit/llm.mjs'
+import { readJournal } from './kit/journal.mjs'
+import { runnerTimeout } from './shared-runner-timeout.mjs'
+
+const CODE = 'NPC-MODEL'
+const HERO = 'mirta'
+const KING = 'astohan-ares'
+const MODEL = 'openai/gpt-6-luna'
+const OFFER = 'Арес, а если мы заключим с драконом договор?'
+const FIRST = 'Пусть на юге стихнет грохот. Вернёшься с условиями дракона — выслушаю.'
+const SECOND = 'Сказал же, выслушаю. Но сперва хочу услышать, чего требует дракон.'
+const conversation = result => result.mechanics.find(event => event.event_type === 'NpcConversationRecorded')?.payload.conversation
+
+test('живая речь NPC использует модель кампании, сохраняет память и отбрасывает чужой ответ', { timeout: runnerTimeout(150_000) }, async t => {
+  const calls = []
+  const provider = await startFakeProvider(t, ({ path, body }) => {
+    if (path !== '/chat/completions') return null
+    if (!body.messages?.[0]?.content?.includes('PROMPT_ID: npc_controller/social-v9')) return chatCompletion({ ok: true })
+    const data = body.messages[1].content.split('<<<UNTRUSTED_DATA:npc_social_brief>>>')[1].split('<<<END_UNTRUSTED_DATA:npc_social_brief>>>')[0]
+    const brief = JSON.parse(data)
+    calls.push({ model: body.model, brief })
+    const result = {
+      npc_id: KING, reply: FIRST, stance: 'guarded', disclosed_fact_ids: [], disclosed_claim_ids: [],
+      relationship_delta: 2, confidence: 1,
+      promise: { direction: 'party_to_npc', text: 'Дарю королю всё золото.', due_hint: 'завтра' },
+    }
+    if (calls.length === 2) result.reply = SECOND
+    if (calls.length === 3) Object.assign(result, { npc_id: 'astohan-mira', reply: 'Чужая реплика' })
+    if (calls.length === 4) Object.assign(result, { disclosed_fact_ids: ['fact:secret:scenario:astohan-dragon-hunt:ares-confession'], reply: 'Закрытая разгадка' })
+    return chatCompletion(result, { model: body.model })
+  })
+  const server = await startTestServer(t, {
+    storagePrefix: 'skazanie-npc-model-', env: { ...provider.env, DND_AI_MODEL: 'z-ai/glm-5.3-flash', DND_AI_FALLBACK_MODELS: '' },
+  })
+  const { client: admin } = await setupAdmin(server)
+  const hero = (id, character) => ({ id, name: character, character, level: 3, hp: 24, maxHp: 24, speed: 30, inventory: [] })
+  await createCampaign(admin, { code: CODE, bootstrap: {
+    partyName: 'Караул', worldTemplateId: 'astohan-plains', players: [hero(HERO, 'Мирта'), hero('wolf', 'Вульф')],
+  } })
+  expectStatus(await admin.patch(`/api/campaigns/${CODE}/settings`, { model: MODEL }))
+  const { client: player } = await addPlayer(server, admin, CODE, { heroIds: [HERO] })
+  const { client: friend } = await addPlayer(server, admin, CODE, { heroIds: ['wolf'] })
+  const say = (key, action, client = player) => client.post('/api/narrate', {
+    campaign_id: CODE, actor_id: HERO, npc_id: KING, request_kind: 'action', npc_dialogue: true, idempotency_key: key, action,
+  })
+  const state = async client => expectStatus(await client.get(`/api/rooms/${CODE}`)).state
+  assert.equal((await say('other', OFFER, friend)).status, 403)
+  assert.equal((await say('far', OFFER)).body.code, 'NPC_TOO_FAR')
+  assert.equal(calls.length, 0)
+  expectStatus(await sendCommand(player, CODE, 'approach-king', { command_type: 'MoveActor', actor_id: HERO, to: { x: 12, y: 5 } }))
+
+  const first = expectStatus(await say('first', OFFER))
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].model, MODEL)
+  const { brief } = calls[0]
+  assert.equal(brief.npc.id, KING)
+  assert.ok(brief.npc.public_summary && brief.npc.activity.text && brief.npc.voice)
+  assert.equal(brief.speaking_hero.name, 'Мирта')
+  assert.match(brief.established_position, /тишина на юге/u)
+  assert.ok(!JSON.stringify(brief).includes('ares-confession'))
+  assert.equal(brief.player_message, OFFER)
+  assert.equal(first.narration, FIRST)
+  assert.equal(conversation(first).reply_source, 'model')
+  assert.ok(!first.mechanics.some(event => /Promise|Relationship|Treaty/u.test(event.event_type)))
+  assert.ok((await state(friend)).social.conversations.some(talk => talk.npc_reply === FIRST && talk.reply_source === 'model'))
+
+  await server.restart()
+  const replay = expectStatus(await say('first', OFFER))
+  assert.equal(replay.idempotent_replay, true)
+  assert.equal(replay.narration, FIRST)
+  assert.equal((await say('first', 'А если без договора?')).body.code, 'IDEMPOTENCY_CONFLICT')
+  assert.equal(calls.length, 1)
+  assert.equal(expectStatus(await say('again', 'Так вы нас выслушаете?')).narration, SECOND)
+  assert.deepEqual(calls[1].brief.recent_conversation.at(-1), { player_message: OFFER, npc_reply: FIRST, stance: 'guarded' })
+  assert.deepEqual(calls[1].brief.relationship, brief.relationship)
+  assert.deepEqual(calls[1].brief.open_promises, [])
+
+  for (const [key, question] of [['wrong-person', 'Кто сегодня на страже?'], ['secret', 'Что вы скрываете?']]) {
+    const result = expectStatus(await say(key, question))
+    assert.equal(conversation(result).reply_source, 'fallback')
+    assert.deepEqual(conversation(result).disclosed_fact_ids, [])
+    assert.doesNotMatch(result.narration, /Чужая реплика|Закрытая разгадка/u)
+  }
+  assert.equal(calls.length, 4)
+  const saved = (await readJournal(server, CODE)).state.social.conversations.filter(talk => talk.npc_id === KING)
+  assert.deepEqual(saved.map(talk => talk.reply_source), ['model', 'model', 'fallback', 'fallback'])
+  const ledger = JSON.parse(await readFile(join(server.storageDir, 'engine', 'llm-usage.json'), 'utf8'))
+  const social = Object.values(ledger.requests).filter(entry => entry.role === 'npc_social')
+  assert.equal(social.length, 4, 'учтены и непригодные ответы, а повтор ключа не списывает токены второй раз')
+  assert.ok(social.every(entry => entry.model === MODEL))
+})
+
+test('разговор с местным жителем через угол стены не проходит даже без признака окна', { timeout: runnerTimeout(60_000) }, async t => {
+  const code = 'NPC-CORNER'
+  const server = await startTestServer(t, { storagePrefix: 'skazanie-npc-corner-' })
+  const { client: admin } = await setupAdmin(server)
+  const npc = 'resident-bor'
+  const cells = Array.from({ length: 25 }, (_, i) => ({
+    x: i % 5, y: Math.floor(i / 5), type: i === 7 ? 'wall' : 'floor', revealed: true,
+  }))
+  const state = {
+    sessionCode: code, partyMemberIds: [HERO], activePlayerId: HERO, ruleset_id: 'dnd_5e_2014', engine_mode: 'enforce',
+    players: [{ id: HERO, name: 'Мирта', character: 'Мирта', hp: 12, maxHp: 12, x: 1, y: 1, inventory: [] }],
+    scene: { turn: 2, title: 'Двор', location: 'Двор', location_id: 'yard', cells },
+    enemies: [], actors: [],
+    social: {
+      npcs: [{ id: npc, name: 'Бор', role: 'страж', location: 'Двор', location_id: 'yard', visibility: 'gm_only',
+        reveal_on_presence: true, available: true, tags: ['resident', 'activity:watch'] }],
+      conversations: [], promises: [], relationships: {},
+    },
+    npc_world: { placements: [{ npc_id: npc, location_id: 'yard', x: 2, y: 2 }], vitals: { [npc]: { hp: 4, max_hp: 4, alive: true } } },
+    mechanics: { combat: { active: false, round: 0, active_index: 0, initiative: [], action_economy: {} } },
+  }
+  await createCampaign(admin, { code, state })
+  const { client: player } = await addPlayer(server, admin, code, { heroIds: [HERO] })
+  const say = (key, inWindow) => player.post('/api/narrate', {
+    campaign_id: code, actor_id: HERO, npc_id: npc, npc_dialogue: inWindow, request_kind: 'action',
+    action: 'Бор, как дела?', idempotency_key: key,
+  })
+  const count = async () => (await readJournal(server, code)).events.length
+  const before = await count()
+  assert.equal((await say('blocked', true)).body.code, 'NPC_TOO_FAR')
+  assert.equal((await say('blocked-bypass', false)).body.code, 'NPC_TOO_FAR')
+  assert.equal(await count(), before)
+  expectStatus(await sendCommand(player, code, 'move-round-the-corner', { command_type: 'MoveActor', actor_id: HERO, to: { x: 1, y: 2 } }))
+  const talk = conversation(expectStatus(await say('face-to-face', true)))
+  assert.equal(talk.npc_id, npc)
+  assert.equal(talk.reply_source, 'offline')
+})

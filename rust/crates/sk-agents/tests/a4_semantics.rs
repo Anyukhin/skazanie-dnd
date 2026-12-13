@@ -481,3 +481,48 @@ fn garbage_state_does_not_panic() {
     let error = block_on(offline().respond(&json!({ "state": null }))).unwrap_err();
     assert_eq!(error.name, "TypeError");
 }
+
+#[test]
+fn live_dialogue_limits_knowledge_and_can_decline_without_granting_a_deal() {
+    let mut state = grey_pier();
+    let profile = &mut state["social"]["npcs"][0];
+    profile["schedule"] = json!([{
+        "id":"morning", "start_minute":0, "end_minute":1440, "location":"Таверна «Сеть»",
+        "summary":"Наливает похлёбку рыбакам.", "visibility":"party",
+    }]);
+    state["social"]["conversations"] = json!([{
+        "id":"personal", "npc_id":"npc:bors", "hero_id":"fighter", "visibility":"specific_player",
+        "player_message":"Где золотой тайник?", "npc_reply":"Ищи у верфи.",
+    }]);
+    let client = scripted(vec![reply_with("Подожди, пока разолью похлёбку. Там и потолкуем.", json!({
+        "npc_id":"npc:bors", "stance":"guarded", "relationship_delta":2,
+        "promise":{"direction":"party_to_npc","text":"Отдам кошель","due_hint":"завтра"},
+    }))]);
+    let result = respond(&with_model(&client).with_living_voice(), json!({
+        "state":state, "playerId":"wizard", "npcId":"npc:bors", "message":"Есть минутка?", "turnId":"business",
+    }));
+    let brief = untrusted_payload(&client.calls()[0], "npc_social_brief");
+    assert_eq!(brief["npc"]["activity"]["kind"], "cook");
+    assert_eq!(brief["npc"]["schedule"], "Наливает похлёбку рыбакам.");
+    assert_eq!(brief["npc"]["public_summary"], "Держит таверну у воды.");
+    let input = brief.to_string();
+    for unknown in [MARK, "сестра Ила", "золотой тайник", "Ищи у верфи"] {
+        assert!(!input.contains(unknown), "лишняя деталь в брифе: {unknown}");
+    }
+    assert_eq!(result["reply_source"], "model");
+    assert_eq!(result["stance"], "guarded");
+    assert_eq!(result["relationship_delta"], 0);
+    assert!(result["conversation"].get("promise").is_none());
+}
+
+#[test]
+fn live_dialogue_rejects_another_persons_secret_even_without_a_fact_id() {
+    let client = scripted(vec![reply_with(OWNER_CLUE, json!({"npc_id":"npc:helga"}))]);
+    let result = respond(&with_model(&client).with_living_voice(), json!({
+        "state":grey_pier(), "playerId":"wizard", "npcId":"npc:helga", "message":"Как зовут хозяина?", "turnId":"private",
+    }));
+    assert!(!untrusted_payload(&client.calls()[0], "npc_social_brief").to_string().contains(OWNER_CLUE));
+    assert_eq!(result["reply_source"], "fallback");
+    assert!(!result["reply"].as_str().unwrap().contains(OWNER_CLUE));
+    assert_eq!(result["disclosed_fact_ids"], json!([]));
+}

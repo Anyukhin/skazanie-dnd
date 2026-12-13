@@ -547,7 +547,7 @@ async fn broken_campaign_settings_fail_only_that_campaign() {
 
 static HOOK_MODELS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
-fn record_model_hook(_core: std::rc::Rc<sk_server::core::GameCore>, campaign_id: String, _room: sk_server::room::Room) -> sk_server::core::LocalFuture<()> {
+fn record_model_hook(_core: std::rc::Rc<sk_server::core::GameCore>, campaign_id: String, _room: std::rc::Rc<sk_server::room::Room>) -> sk_server::core::LocalFuture<()> {
     Box::pin(async move {
         let model = sk_narration_base::campaign_ai_context::current_campaign_model();
         HOOK_MODELS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(format!("{campaign_id}:{model}"));

@@ -70,6 +70,32 @@ fn attack_fields_are_rebuilt_by_server() {
 }
 
 #[test]
+fn private_enemy_is_not_a_direct_target_even_on_a_revealed_cell() {
+    let mut state = state();
+    state["enemies"][0] = json!({"id":"goblin","x":1,"y":0,"visibility":"specific_player","player_id":"hero"});
+    state["scene"]["cells"] = json!([{"x":1,"y":0,"revealed":true}]);
+    for mut command in [
+        json!({"command_type":"MakeAttack","target_id":"goblin"}),
+        json!({"command_type":"IdentifyEnemy","target_id":"goblin"}),
+        json!({"command_type":"UseItem","target_id":"goblin"}),
+        json!({"command_type":"UseCombatAction","beneficiary_id":"goblin"}),
+        json!({"command_type":"CastSpell","target_ids":["hero","goblin"]}),
+        json!({"command_type":"CastSpell","missile_target_ids":[" goblin "]}),
+        json!({"command_type":"CastSpell","beam_target_ids":["goblin","goblin"]}),
+    ] {
+        command["actor_id"] = json!("mage");
+        assert!(guard::private_enemy_target_error(&state, &command).is_some());
+        command["actor_id"] = json!("hero");
+        assert!(guard::private_enemy_target_error(&state, &command).is_none());
+        command["actor_id"] = json!("wolf");
+        assert!(guard::private_enemy_target_error(&state, &command).is_none());
+    }
+    state["enemies"][0]["visibility"] = json!("gm_only");
+    assert!(guard::private_enemy_target_error(&state, &json!({"command_type":"MakeAttack","actor_id":"hero","target_id":"goblin"})).is_some());
+    assert!(guard::private_enemy_target_error(&state, &json!({"command_type":"CastSpell","actor_id":"hero","to":{"x":1,"y":0}})).is_none());
+}
+
+#[test]
 fn player_attack_target_must_be_in_scene() {
     let user = owner();
     let caller = Caller::new(&user, &false);

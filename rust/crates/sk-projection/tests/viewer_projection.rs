@@ -196,6 +196,43 @@ fn admin_and_player_get_same_npc_tokens() {
 }
 
 #[test]
+fn resident_activity_follows_explored_cells_and_private_steps_stay_out_of_the_feed() {
+    use sk_tactical::tactical_map::{self as map, CellPatch, TacticalMapOptions};
+    let mut field = map::create_tactical_map(&TacticalMapOptions {
+        width: 5, height: 4, location_id: "inn",
+        fill: Some(CellPatch { passable: Some(true), revealed: Some(true), ..CellPatch::default() }),
+        ..TacticalMapOptions::default()
+    }).unwrap();
+    let mut state = placed_npc_state();
+    state["social"]["npcs"][0]["tags"] = json!(["activity:cook", "посторонний-тег"]);
+    state["scene"]["map"] = map::serialize_tactical_map(&field).unwrap();
+    state["scene"]["cells"] = Value::Array(map::legacy_cells_from_tactical_map(&field));
+    let view = room(&state, &user(), "hero");
+    assert_eq!(view["scene_npcs"][0]["activity"], json!({ "kind":"cook", "text":"Готовит угощение" }));
+    assert!(!text(&view["scene_npcs"]).contains("посторонний-тег"));
+    // Урезанная проекция и старый снимок без списка клеток используют слой
+    // исследования карты. Явно скрытый пост нельзя открыть таким способом.
+    state["scene"]["cells"] = json!([{"x":0,"y":0,"revealed":true}]);
+    assert_eq!(room(&state, &user(), "hero")["scene_npcs"], view["scene_npcs"]);
+    state["scene"].as_object_mut().unwrap().remove("cells");
+    assert_eq!(room(&state, &user(), "hero")["scene_npcs"], view["scene_npcs"]);
+    state["scene"]["cells"] = json!([{"x":1,"y":0,"revealed":false}]);
+    assert_eq!(room(&state, &user(), "hero")["scene_npcs"], json!([]));
+    state["scene"]["cells"] = Value::Array(map::legacy_cells_from_tactical_map(&field));
+    let step = json!([{"event_type":"NpcMoved","visibility":"gm_only","target_ids":["brom"],"payload":{"npc_id":"brom","from":{"x":4,"y":3}}}]);
+    assert_eq!(events(&step, &user(), "hero", Some(&state)), json!([]));
+    state["mechanics"]["combat"]["active"] = json!(true);
+    assert!(room(&state, &user(), "hero")["scene_npcs"][0].get("activity").is_none());
+    state["mechanics"]["combat"]["active"] = json!(false);
+    map::set_cell_json(&mut field, 1, 0, &json!({"revealed":false})).unwrap();
+    state["scene"]["map"] = map::serialize_tactical_map(&field).unwrap();
+    state["scene"]["cells"] = Value::Array(map::legacy_cells_from_tactical_map(&field));
+    assert_eq!(room(&state, &user(), "hero")["scene_npcs"], json!([]));
+    state["scene"].as_object_mut().unwrap().remove("cells");
+    assert_eq!(room(&state, &user(), "hero")["scene_npcs"], json!([]));
+}
+
+#[test]
 fn admin_sees_closed_shop_without_trade_with_dead_npc() {
     let mut state = placed_npc_state();
     state["merchants"] = json!([{ "id": "brom", "name": "Бром", "location": "Трактир", "available": true, "stock": [], "pricing": {} }]);
@@ -782,6 +819,107 @@ fn hero_view(state: &Value, actor: &str) -> Value {
 
 fn sword(view: &Value) -> Value {
     view["combatForecast"]["targets"]["goblin"].as_array().into_iter().flatten().find(|entry| entry["item_id"] == "sword").cloned().expect("удар мечом")
+}
+
+#[test]
+fn enemy_fog_applies_to_the_room_initiative_forecast_and_events_until_discovery() {
+    use sk_tactical::tactical_map::{self as map, CellPatch, TacticalMapOptions};
+    let mut field = map::create_tactical_map(&TacticalMapOptions {
+        width: 5, height: 4, location_id: "field",
+        fill: Some(CellPatch { passable: Some(true), revealed: Some(true), ..CellPatch::default() }),
+        ..TacticalMapOptions::default()
+    }).unwrap();
+    map::set_cell_json(&mut field, 1, 0, &json!({"revealed":false})).unwrap();
+    let mut state = forecast_fixture(15, json!({}));
+    state["scene"]["map"] = map::serialize_tactical_map(&field).unwrap();
+    state["scene"]["cells"] = Value::Array(map::legacy_cells_from_tactical_map(&field));
+    state["enemies"].as_array_mut().unwrap().push(json!({"id":"keeper","name":"Страж","x":3,"y":1,"hp":8,"visibility":"gm_only"}));
+    let order = json!([{"actor_id":"goblin"},{"actor_id":"hero","total":15},{"actor_id":"keeper"},{"actor_id":"ally","shared_with":"keeper"}]);
+    state["mechanics"]["combat"]["initiative"] = order.clone();
+    state["mechanics"]["combat"]["active_index"] = json!(1);
+    state["mechanics"]["combat"]["turn_completed"] = json!(["keeper"]);
+    state["mechanics"]["combat"]["action_economy"]["goblin"] = json!({"reaction":true});
+    state["mechanics"]["combat"]["readied"] = json!({"goblin":{"type":"attack"}});
+    state["mechanics"]["conditions"] = json!({"keeper":[]});
+    state["mechanics"]["encounter"] = json!({"enemy_ids":["goblin","keeper"]});
+    state["turn_phase_actor_ids"] = json!(["hero","keeper"]);
+    state["battleLog"] = json!([{"actorId":"goblin","type":"move"},{"targetId":"keeper","type":"attack"}]);
+    let start = json!([{"event_type":"CombatStarted","actor_id":"hero","target_ids":["hero","ally","keeper","goblin"],
+        "payload":{"initiative":order,"active_index":1,"enemy_ids":["keeper","goblin"]}}]);
+    for actor in ["hero","ally"] {
+        let view = hero_view(&state, actor);
+        assert_eq!(view["enemies"], json!([]));
+        assert_eq!(view["mechanics"]["combat"]["active_index"], 0);
+        assert_eq!(view["mechanics"]["combat"]["initiative"], json!([{"actor_id":"hero","total":15},{"actor_id":"ally"}]));
+        let projected = events(&start, &user(), actor, Some(&state));
+        assert_eq!(projected[0]["payload"]["initiative"], view["mechanics"]["combat"]["initiative"]);
+        assert_eq!(projected[0]["payload"]["active_index"], 0);
+        for marker in ["goblin", "keeper", "Гоблин", "Страж"] {
+            assert!(!text(&view).contains(marker), "{marker}");
+            assert!(!text(&projected).contains(marker), "{marker}");
+        }
+    }
+    assert_eq!(room(&state, &admin(), "hero")["mechanics"]["combat"]["initiative"], order);
+    state["mechanics"]["combat"]["active_index"] = json!(0);
+    let hidden_turn = hero_view(&state, "hero");
+    assert_eq!(hidden_turn["mechanics"]["combat"]["initiative"][0]["actor_id"], "");
+    state["mechanics"]["combat"]["active_index"] = json!(1);
+    state["scene"].as_object_mut().unwrap().remove("cells");
+    assert_eq!(hero_view(&state, "hero")["enemies"], json!([]));
+    state["enemies"][0]["footprint"] = json!({"version":1,"size":2});
+    let partial = hero_view(&state, "hero");
+    assert_eq!(partial["enemies"][0]["x"], 2);
+    assert_eq!(partial["mechanics"]["positions"]["goblin"], json!({"x":2,"y":0}));
+    assert!(partial["enemies"][0].get("footprint").is_none());
+    map::set_cell_json(&mut field, 1, 0, &json!({"revealed":true})).unwrap();
+    state["scene"]["map"] = map::serialize_tactical_map(&field).unwrap();
+    state["scene"]["cells"] = Value::Array(map::legacy_cells_from_tactical_map(&field));
+    let revealed = hero_view(&state, "hero");
+    assert_eq!(revealed["enemies"][0]["x"], 1);
+    assert_eq!(revealed["enemies"][0]["footprint"]["size"], 2);
+    assert_eq!(revealed["mechanics"]["combat"]["active_index"], 1);
+    assert!(revealed["combatForecast"]["targets"]["goblin"].is_array());
+    assert!(!text(&revealed).contains("keeper"));
+}
+
+#[test]
+fn private_actor_does_not_remove_the_heroes_own_damage_or_reaction() {
+    let mut state = forecast_fixture(15, json!({}));
+    state["enemies"][0]["visibility"] = json!("specific_player");
+    state["enemies"][0]["player_id"] = json!("ally");
+    state["mechanics"]["combat"]["reaction_window"] = json!({
+        "id":"reaction-1","actor_id":"hero","source_actor_id":"goblin","target_id":"hero","action_ids":["shield"]
+    });
+    let hit = json!([{"event_type":"DamageApplied","actor_id":"goblin","target_ids":["hero"],
+        "payload":{"source_actor":"goblin","applied_amount":3,"hp_after":9}}]);
+    let view = hero_view(&state, "hero");
+    assert!(!text(&view).contains("goblin"));
+    assert_eq!(view["mechanics"]["combat"]["reaction_window"]["action_ids"], json!(["shield"]));
+    let public = events(&hit, &user(), "hero", Some(&state));
+    assert!(!text(&public).contains("goblin"));
+    assert_eq!(public[0]["payload"]["hp_after"], 9);
+    assert_eq!(hero_view(&state, "ally")["enemies"][0]["id"], "goblin");
+    assert_eq!(events(&hit, &user(), "ally", Some(&state))[0]["actor_id"], "goblin");
+}
+
+#[test]
+fn private_names_are_masked_in_system_combat_text_only() {
+    let mut state = forecast_fixture(15, json!({}));
+    state["enemies"][0]["visibility"] = json!("gm_only");
+    let line = "Гоблин атакует. Воин бьёт Гоблина. Гоблинский холм.";
+    state["messages"] = json!([
+        {"id":"combat-test","author":"Система боя","speaker":"system","text":line},
+        {"id":"player-note","author":"Герой","speaker":"player","text":line},
+        {"id":"combat-story","author":"Рассказчик","speaker":"narrator","text":line}
+    ]);
+    let public = room(&state, &user(), "hero");
+    assert_eq!(public["messages"][0]["text"], "Неизвестное существо атакует. Воин бьёт неизвестное существо. Гоблинский холм.");
+    assert_eq!(public["messages"][1]["text"], line);
+    assert_eq!(public["messages"][2]["text"], line);
+    assert_eq!(room(&state, &admin(), "hero")["messages"][0]["text"], line);
+    state["enemies"][0]["visibility"] = json!("public");
+    state["scene"]["cells"][1]["revealed"] = json!(false);
+    assert_eq!(room(&state, &user(), "hero")["messages"][0]["text"], line);
 }
 
 #[test]

@@ -504,7 +504,7 @@
       "status": 201,
       "body_norm": {
         "version": 1,
-        "state": "<sha256:85dad831a1cceda865c1f69ad48d7257480cb1e01f0d18debc0929ee3861ff1e:343558>",
+        "state": "<sha256:acc76c4ac1b99c95bdf22bb0261db554cb418d62639f0436edb2ecd9d4542012:344614>",
         "updatedAt": "<time>",
         "user": {
           "id": "<uuid>",
@@ -562,7 +562,7 @@
       "status": 201,
       "body_norm": {
         "version": 1,
-        "state": "<sha256:bd3cb3b760de39e63b39f5360c5991eb8a4ae50e32dfc2b1793080496038ff3b:83628>",
+        "state": "<sha256:36cf0ce61e490fac519f7ba824fdc9c5dd3e575b522bcdec1fd577155c6d63cf:85834>",
         "updatedAt": "<time>",
         "user": {
           "id": "<uuid>",
@@ -4042,7 +4042,7 @@
       "status": 201,
       "body_norm": {
         "version": 1,
-        "state": "<sha256:10494ab6a8a47c6ce3810f15c2e383e939fffec2380128df8ab5fb05f50a890d:189903>",
+        "state": "<sha256:ea063e191a4ecfc8075fa3239d17c90975317a5c4c8908ba950e7bf6acf351b0:191802>",
         "updatedAt": "<time>",
         "user": {
           "id": "<uuid>",

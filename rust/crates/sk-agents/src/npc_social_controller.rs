@@ -14,8 +14,11 @@
 //! или открытого факта, молва, своя тайна после удачной проверки, иначе —
 //! зацепка дальше. Так социальная сцена играется без модели.
 //!
-//! Клиент модели внедряется ([`LlmClient`]); промпт —
-//! `prompts/npc_controller/social_v8.txt`, встроен при сборке.
+//! Клиент модели внедряется ([`LlmClient`]). Действующий контракт сервера
+//! находится в `dialogue`. Вариант v8 сохранён для
+//! сверки переноса без серверного режима живой речи.
+
+mod dialogue;
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -1193,6 +1196,7 @@ fn selection_fields(target: &mut Map<String, Value>, metadata: &Value, prefix: &
 /// Добавочные поля брифа: повторная попытка и только что увиденное.
 #[derive(Debug, Clone, Default)]
 struct BriefOptions<'a> {
+    live: bool,
     leads: &'a [Value],
     repeat_retry: bool,
     repeated_lines: Vec<String>,
@@ -1250,7 +1254,7 @@ fn brief_for(state: &Value, profile: &Value, player_id: &str, message: Option<&V
     let hook_selection = selection("party_visible_world_hooks_naming_npc", public_hooks.len(), NPC_PUBLIC_HOOK_LIMIT);
 
     let role = str_value("npc_social");
-    let contract = str_value(NPC_SOCIAL_PROMPT_VERSION);
+    let contract = str_value(if options.live { dialogue::VERSION } else { NPC_SOCIAL_PROMPT_VERSION });
     let mut brief = Map::new();
     brief.insert(
         "context_metadata".into(),
@@ -2149,9 +2153,8 @@ pub struct NpcSocialController {
     /// Имя класса клиента JS (`llmClient.constructor.name`), которое уходит в
     /// `provider`: `MeteredLLMClient`, `FallbackLLMClient`, `FakeLLM`.
     provider_name: String,
-    /// Живая речь без модели: запасной ответ словами характера собеседника
-    /// (`sk_social::npc_voices`). Включает сервер; без неё — прежний текст,
-    /// на котором стоят эталоны JS.
+    /// Режим игрового сервера с контрактом живой речи v9 и голосами
+    /// `sk_social::npc_voices`. Выключен при сравнении с эталонами JS.
     living_voice: bool,
 }
 
@@ -2164,6 +2167,10 @@ struct RespondInput<'a> {
     turn_id: Option<&'a Value>,
     check: Option<&'a Value>,
     just_seen: Option<&'a Value>,
+    // Для проверки ответа нужны и запертые факты. В бриф уходит только state.
+    original: &'a Value,
+    position: Option<&'a Value>,
+    question_only: bool,
 }
 
 impl NpcSocialController {
@@ -2172,7 +2179,8 @@ impl NpcSocialController {
         Self { llm_client, provider_name: String::new(), living_voice: false }
     }
 
-    /// Запасной ответ — голосом собеседника из каталога голосов.
+    /// Использовать текущий контракт диалога, при отказе модели — голос
+    /// собеседника из каталога. Источник ответа попадает в запись беседы.
     pub fn with_living_voice(mut self) -> Self {
         self.living_voice = true;
         self
@@ -2226,7 +2234,8 @@ impl NpcSocialController {
             return Ok(None);
         }
         let role = str_value("npc_social");
-        let contract = str_value(NPC_SOCIAL_PROMPT_VERSION);
+        let version = if self.living_voice { dialogue::VERSION } else { NPC_SOCIAL_PROMPT_VERSION };
+        let contract = str_value(version);
         let context_metadata = agent_context_metadata(
             state,
             &AgentContextOptions { role: Some(&role), actor_id: Some(player_id), target_id: get(Some(&profile), "id"), contract_version: Some(&contract) },
@@ -2246,12 +2255,22 @@ impl NpcSocialController {
         let facts = npc_facts(reply_state, &profile, message, 500, false)?;
         let hero_id = js::string(Some(player_id));
         let leads = conversation_leads(state, &profile, message, Some(&social), &hero_id)?;
-        let request = RespondInput { state: reply_state, hero_id, message, turn_id, check, just_seen };
-        let authored = court_response(state, &npc_id, &request.hero_id, &js::s(message), check)
-            .or_else(|| deed.and_then(|words| authored_free_dialogue_response(state, &profile, &request.hero_id, &js::s(Some(words)))))
-            .or_else(|| authored_stance_response(state, &profile, &request.hero_id, message, check));
-        if let Some(authored) = authored {
-            let mut out = normalized_result(&authored, &profile, state, &request.hero_id, message, turn_id, check, &leads, self.living_voice)?;
+        let authored = court_response(state, &npc_id, &hero_id, &js::s(message), check)
+            .or_else(|| deed.and_then(|words| authored_free_dialogue_response(state, &profile, &hero_id, &js::s(Some(words)))))
+            .or_else(|| authored_stance_response(state, &profile, &hero_id, message, check));
+        // Открытие улики принадлежит авторскому правилу. Обычная позиция
+        // собеседника — ограничение для живого ответа и резерв на случай сбоя.
+        let scripted = authored.as_ref().is_some_and(|entry| !arr(entry.get("disclosed_fact_ids")).is_empty());
+        let request = RespondInput {
+            state: reply_state, hero_id, message, turn_id, check, just_seen, original: state,
+            position: authored.as_ref().and_then(|entry| entry.get("reply")),
+            question_only: js::is_true(field("questionOnly")),
+        };
+        if let Some(authored) = authored.as_ref().filter(|_| !self.living_voice || self.llm_client.is_none() || scripted) {
+            let mut out = normalized_result(authored, &profile, state, &request.hero_id, message, turn_id, check, &leads, self.living_voice)?;
+            if self.living_voice {
+                out.insert("reply_source".into(), str_value("authored"));
+            }
             out.insert("context_metadata".into(), context_metadata);
             out.insert("provider".into(), str_value("deterministic-authored-dialogue"));
             out.insert("prompt_version".into(), str_value("campaign-dialogues/v1"));
@@ -2264,7 +2283,10 @@ impl NpcSocialController {
             with_hero_memory_line(&mut out, state, &profile, &request.hero_id);
             out.insert("context_metadata".into(), context_metadata);
             out.insert("provider".into(), str_value("deterministic-social-fallback"));
-            out.insert("prompt_version".into(), str_value(NPC_SOCIAL_PROMPT_VERSION));
+            out.insert("prompt_version".into(), str_value(version));
+            if self.living_voice {
+                out.insert("reply_source".into(), str_value("offline"));
+            }
             return Ok(Some(Value::Object(out)));
         };
         let mut token_usage = Map::new();
@@ -2277,20 +2299,27 @@ impl NpcSocialController {
                 if !token_usage.is_empty() {
                     out.insert("token_usage".into(), Value::Object(token_usage));
                 }
-                out.insert("prompt_version".into(), str_value(NPC_SOCIAL_PROMPT_VERSION));
+                out.insert("prompt_version".into(), str_value(version));
+                if self.living_voice {
+                    let source = if repetition == Some("acknowledged") { "fallback" } else { "model" };
+                    out.insert("reply_source".into(), str_value(source));
+                }
                 if let Some(repetition) = repetition {
                     out.insert("repetition".into(), str_value(repetition));
                 }
                 Ok(Some(Value::Object(out)))
             }
             Err(error) => {
-                let mut out = normalized_result(&json!({}), &profile, reply_state, &request.hero_id, message, turn_id, check, &leads, self.living_voice)?;
+                let mut out = normalized_result(authored.as_ref().unwrap_or(&Value::Null), &profile, reply_state, &request.hero_id, message, turn_id, check, &leads, self.living_voice)?;
+                if self.living_voice {
+                    out.insert("reply_source".into(), str_value("fallback"));
+                }
                 with_hero_promise(&mut out, state, &profile, &request.hero_id, deed, turn_id, check, true);
                 with_insult(&mut out, &profile, deed, check, true);
                 with_hero_memory_line(&mut out, state, &profile, &request.hero_id);
                 out.insert("context_metadata".into(), context_metadata);
                 out.insert("provider".into(), str_value("deterministic-social-fallback"));
-                out.insert("prompt_version".into(), str_value(NPC_SOCIAL_PROMPT_VERSION));
+                out.insert("prompt_version".into(), str_value(version));
                 let code = error.code.clone().unwrap_or_else(|| error.name.clone());
                 out.insert("provider_error".into(), str_value(clean_str(&code, 80)));
                 out.insert("facts_available".into(), Value::from(facts.len()));
@@ -2307,14 +2336,19 @@ impl NpcSocialController {
         let model = client.model();
         // У бесплатных маршрутов OpenRouter обязательные рассуждения тоже входят в лимит JSON-ответа.
         let max_tokens = if model.as_deref().is_some_and(is_openrouter_free_model) { 1400 } else { 700 };
-        let system = prompt_for_model_role(NPC_SOCIAL_PROMPT, model.as_deref(), "npc");
-        let brief = brief_for(request.state, profile, &request.hero_id, request.message, request.check, options)?;
+        let prompt = if self.living_voice { dialogue::PROMPT } else { NPC_SOCIAL_PROMPT };
+        let system = prompt_for_model_role(prompt, model.as_deref(), "npc");
+        let mut brief = brief_for(request.state, profile, &request.hero_id, request.message, request.check, options)?;
+        if self.living_voice {
+            dialogue::prepare(&mut brief, request.state, profile, request.position);
+        }
         let mut sections = Map::new();
         sections.insert("npc_social_brief".into(), brief);
+        let sections = Value::Object(sections);
         let input = json!({
             "messages": [
                 { "role": "system", "content": system },
-                { "role": "user", "content": build_data_only_context(Some(&Value::Object(sections))) },
+                { "role": "user", "content": build_data_only_context(Some(&sections)) },
             ],
             "temperature": 0.7,
             "maxTokens": max_tokens,
@@ -2333,13 +2367,17 @@ impl NpcSocialController {
         if response.get("provider").and_then(Value::as_str) == Some("Ollama") {
             token_usage.entry("provider_cost").or_insert_with(|| Value::from(0));
         }
-        Ok(response.get("json").cloned().unwrap_or(Value::Null))
+        let mut result = response.get("json").cloned().unwrap_or(Value::Null);
+        if self.living_voice {
+            dialogue::validate(&mut result, &sections["npc_social_brief"], request.original, request.question_only)?;
+        }
+        Ok(result)
     }
 
     /// Тело `try` в JS: ответ модели, антиповтор, нормализация.
     async fn with_model(&self, client: &dyn LlmClient, request: &RespondInput<'_>, profile: &Value, social: &Value, leads: &[Value], token_usage: &mut Map<String, Value>) -> R<(Map<String, Value>, Option<&'static str>)> {
         let state = request.state;
-        let base = BriefOptions { leads, just_seen: request.just_seen, ..BriefOptions::default() };
+        let base = BriefOptions { leads, just_seen: request.just_seen, live: self.living_voice, ..BriefOptions::default() };
         let mut result = self.complete(client, request, profile, &base, token_usage).await?;
         if !structurally_valid_social_response(&result) {
             return Err(NpcSocialError::error("NPC_SOCIAL_RESPONSE_INVALID_SHAPE"));

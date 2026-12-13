@@ -8,8 +8,8 @@
   },
   {
    "role": "npc_social",
-   "promptId": "npc_controller/social_v8",
-   "module": "npc-social-controller.mjs",
+   "promptId": "npc_controller/social_v9",
+   "module": "npc_social_controller/dialogue.rs",
    "loads": true
   },
   {
@@ -330,10 +330,14 @@
   },
   {
    "promptId": "npc_controller/social_v8",
+   "descriptor": null
+  },
+  {
+   "promptId": "npc_controller/social_v9",
    "descriptor": {
     "role": "npc_social",
-    "promptId": "npc_controller/social_v8",
-    "module": "npc-social-controller.mjs",
+    "promptId": "npc_controller/social_v9",
+    "module": "npc_social_controller/dialogue.rs",
     "loads": true
    }
   },

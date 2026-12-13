@@ -862,7 +862,7 @@ pub fn hold_combat(core: &Rc<GameCore>, campaign_id: &str) -> Option<CombatHold>
 
 /// Хук «проекция записана» (2830–2836): толчок координатора боя и часов мира
 /// (рассылку ставит С9 своим хуком раньше этого).
-fn clocks_hook(core: Rc<GameCore>, campaign_id: String, _room: Room) -> LocalFuture<()> {
+fn clocks_hook(core: Rc<GameCore>, campaign_id: String, _room: Rc<Room>) -> LocalFuture<()> {
     Box::pin(async move {
         nudge_combat(&core, &campaign_id);
         nudge_world_clocks(&core, &campaign_id);

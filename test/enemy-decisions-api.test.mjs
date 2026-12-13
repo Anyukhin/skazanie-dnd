@@ -71,6 +71,106 @@ async function watchedCommand(server, code, clients, command) {
   }
 }
 
+async function checkUndisclosedTarget(client, code, actor_id, enemyId) {
+  for (const command of [
+    { command_type: 'MakeAttack' },
+    { command_type: 'IdentifyEnemy' },
+    { command_type: 'CastSpell', spell_id: 'magic-missile' },
+    { command_type: 'UseCombatAction', action_id: 'shove' },
+    { command_type: 'UseItem', item_id: 'missing-item' },
+  ]) {
+    const reject = async target_id => expectStatus(await sendCommand(client, code, command.command_type + target_id, { ...command, actor_id, target_id }), 400)
+    const missing = await reject('no-such-enemy')
+    const hidden = await reject(enemyId)
+    assert.equal(hidden.code, missing.code, command.command_type)
+    assert.equal(hidden.error, missing.error.replace('no-such-enemy', enemyId), command.command_type)
+  }
+}
+
+test('туман скрывает врага у двух игроков в комнате, команде и открытом потоке до разведки', { timeout: runnerTimeout(40_000) }, async t => {
+  const code = 'ENEMY-FOG'
+  const server = await startTestServer(t, {
+    storagePrefix: 'skazanie-enemy-fog-',
+    dice: { rules: [{ actor: '^hero-1$', sides: 20, value: 20 }, { actor: '^hero-2$', sides: 20, value: 12 }, { value: 2 }] },
+  })
+  const { client: admin } = await setupAdmin(server)
+  const state = await buildCombatLabState({
+    mapId: 'open-courtyard',
+    party: [0, 4].map(y => ({ source: 'class', classId: 'fighter', level: 7, x: 0, y })),
+    enemies: ['skeleton', 'goblin'].map((id, i) => ({ monsterId: 'dnd_5e_2014:monster:' + id, x: i ? 3 : 8, y: i ? 2 : 0 })),
+  })
+  const [hidden, known] = state.enemies
+  const cells = Array.from({ length: 60 }, (_, i) => ({ x: i % 10, y: Math.floor(i / 10), type: 'floor', revealed: i % 10 < 7 }))
+  Object.assign(state.scene, await tacticalMapFromLegacyCells(cells, { locationId: 'field' }))
+  await createCampaign(admin, { code, state: { ...state, sessionCode: code } })
+  const clients = []
+  for (const player of state.players) {
+    const { client } = await addPlayer(server, admin, code, { heroIds: [player.id] })
+    clients.push(client)
+  }
+  const room = async client => expectStatus(await client.get('/api/rooms/' + code)).state
+  const send = async (key, command) => expectStatus(await sendCommand(clients[0], code, key, { actor_id: state.players[0].id, ...command }))
+  const concealed = value => {
+    for (const marker of [hidden.id, hidden.name]) assert.equal(JSON.stringify(value).includes(marker), false, marker)
+  }
+  for (const client of clients) concealed(await room(client))
+  const start = await watchedCommand(server, code, clients, () => send('start', { command_type: 'StartCombat' }))
+  concealed(start.result)
+  for (const view of [...start.frames, ...await Promise.all(clients.map(room))]) {
+    concealed(view)
+    assert.deepEqual(view.enemies.map(enemy => enemy.id), [known.id])
+    assert.ok(view.combatForecast.targets[known.id])
+    assert.equal(view.mechanics.combat.initiative[view.mechanics.combat.active_index].actor_id, state.players[0].id)
+  }
+  assert.ok((await room(admin)).mechanics.combat.initiative.some(entry => entry.actor_id === hidden.id))
+  await checkUndisclosedTarget(clients[0], code, state.players[0].id, hidden.id)
+  assert.equal((await room(clients[0])).state_version, start.result.authoritative_state.state_version)
+  const step = await watchedCommand(server, code, clients, () => send('move', { command_type: 'MoveActor', to: { x: 2, y: 0 } }))
+  for (const view of [step.result.authoritative_state, ...step.frames, ...await Promise.all(clients.map(room))]) {
+    assert.ok(view.enemies.some(enemy => enemy.id === hidden.id && enemy.x === 8))
+    assert.ok(view.mechanics.combat.initiative.some(entry => entry.actor_id === hidden.id))
+    if (view !== step.result.authoritative_state) assert.ok(view.combatForecast.targets[hidden.id])
+  }
+})
+
+test('закрытого врага нельзя выбрать по угаданному идентификатору даже на открытой клетке', { timeout: runnerTimeout(30_000) }, async t => {
+  const code = 'ENEMY-PRIVATE'
+  const server = await startTestServer(t, {
+    storagePrefix: 'skazanie-enemy-private-',
+    dice: { rules: [{ actor: '^hero-1$', sides: 20, value: 20 }, { value: 2 }] },
+  })
+  const { client: admin } = await setupAdmin(server)
+  const state = await buildCombatLabState({
+    mapId: 'open-courtyard',
+    party: [{ source: 'class', classId: 'fighter', level: 7, x: 0, y: 0 }],
+    enemies: ['skeleton', 'goblin'].map((id, i) => ({ monsterId: 'dnd_5e_2014:monster:' + id, x: i ? 0 : 1, y: i ? 1 : 0 })),
+  })
+  const [hidden, known] = state.enemies
+  hidden.visibility = 'gm_only'
+  const actor_id = state.players[0].id
+  await createCampaign(admin, { code, state: { ...state, sessionCode: code } })
+  const { client } = await addPlayer(server, admin, code, { heroIds: [actor_id] })
+  const start = expectStatus(await sendCommand(client, code, 'start', { command_type: 'StartCombat', actor_id }))
+  await checkUndisclosedTarget(client, code, actor_id, hidden.id)
+  const attack = targetId => ({ command_type: 'MakeAttack', actor_id, targetId })
+  const refused = await sendCommand(client, code, 'strike', attack(hidden.id))
+  const missing = await sendCommand(client, code, 'missing', attack('no-such-enemy'))
+  assert.equal(refused.status, missing.status)
+  assert.equal(refused.body.code, 'INVALID_ATTACK_TARGET')
+  assert.equal(refused.body.error, missing.body.error)
+  assert.equal(expectStatus(await client.get('/api/rooms/' + code)).state.state_version, start.authoritative_state.state_version)
+  const accepted = expectStatus(await sendCommand(client, code, 'strike', attack(known.id)))
+  assert.ok(accepted.mechanics.some(event => event.event_type === 'AttackResolved' && event.target_ids.includes(known.id)))
+  const replay = expectStatus(await sendCommand(client, code, 'strike', attack(known.id)))
+  assert.equal(replay.idempotent_replay, true)
+  assert.equal(expectStatus(await sendCommand(client, code, 'strike', attack(hidden.id)), 409).code, 'IDEMPOTENCY_CONFLICT')
+  const gm = expectStatus(await sendCommand(admin, code, 'gm-strike', { command_type: 'MakeAttack', actor_id, target_id: hidden.id }))
+  assert.ok(gm.mechanics.some(event => event.event_type === 'AttackResolved' && event.target_ids.includes(hidden.id)))
+  const journal = expectStatus(await client.get('/api/rooms/' + code)).state.messages
+  assert.ok(journal.some(message => message.text.includes('неизвестное существо')))
+  assert.ok(journal.every(message => !message.text.includes(hidden.name)))
+})
+
 test('волшебник узнаёт иммунитет только по своему попаданию и после перезапуска меняет стихию', { timeout: runnerTimeout(40_000) }, async t => {
   const code = 'OBSERVED-FIRE'
   const { server, first, second, owner, partner, room, send, enemies: [elemental] } =

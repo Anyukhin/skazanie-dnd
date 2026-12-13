@@ -41,10 +41,16 @@ test('реплика из окна разговора без модели — о
   assert.ok(checked(button), `без признака окна вопрос по глаголу шёл в проверку: ${JSON.stringify(button).slice(0, 600)}`)
   assert.equal(conversation(button), undefined)
 
+  const far = await say('speech-far', QUESTION)
+  assert.equal(far.body?.code, 'NPC_TOO_FAR', far.text)
+  expectStatus(await sendCommand(player, CAMPAIGN, 'approach-ares', {
+    command_type: 'MoveActor', actor_id: HERO, to: { x: 12, y: 5 },
+  }))
   const spoken = expectStatus(await say('speech', QUESTION))
   assert.equal(checked(spoken), false, `из окна разговора — проверка: ${JSON.stringify(spoken).slice(0, 600)}`)
   const talk = conversation(spoken)
   assert.equal(talk?.npc_id, ARES, JSON.stringify(spoken).slice(0, 600))
+  assert.ok(['offline', 'authored'].includes(talk.reply_source), talk.reply_source)
   assert.ok(talk.npc_reply.trim(), 'король промолчал')
   assert.equal(talk.player_message, QUESTION)
   // Окно не блокируется: открытой проверки ведущего после реплики нет.

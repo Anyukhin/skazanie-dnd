@@ -817,7 +817,7 @@
             }
           },
           "worldMap": "<sha256:dd221957c6e7ad9a062ab0d8fbfd0ba452ef5c7f220d2b2d0329b4b24eb37a8a:4529>",
-          "state_version": 3,
+          "state_version": 6,
           "ruleset_id": "srd_5_2_1",
           "ruleset_version": "5.2.1",
           "enabled_rule_packs": [
@@ -1387,6 +1387,54 @@
                 "dossier": []
               },
               {
+                "id": "resident-f706943dd0d2e149",
+                "name": "Айла Фенн",
+                "role": "учётчица грузов",
+                "location": "Холм",
+                "public_summary": "Училась счёту в семейной лавке. После спора из-за недостачи завела собственную книгу приёмки. По утрам делит завтрак с бездомной собакой.",
+                "voice": "Задаёт точные вопросы о количестве и сроках, за словом в карман не лезет.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:study",
+                  "female"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
+                "id": "resident-3cf3f57641d92c5a",
+                "name": "Рей Вейн",
+                "role": "носильщик",
+                "location": "Холм",
+                "public_summary": "Начинал посыльным. После первого разбитого груза сам вяжет стропы и просит расписку за каждый ящик. По вечерам вырезает из щепок крошечные фигурки.",
+                "voice": "Говорит быстро. О расстоянии судит по тому, сколько раз придётся остановиться с грузом.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:carry",
+                  "male"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
+                "id": "resident-aecba589d8d2ebaf",
+                "name": "Марк Ким",
+                "role": "мастер по ремонту",
+                "location": "Холм",
+                "public_summary": "Унаследовал от матери набор инструментов. Чинит застёжки и петли, а за испорченную работу денег не берёт. Носит на шнурке медное колечко в память о доме.",
+                "voice": "Говорит неторопливо, подбирая точное название каждой детали.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:craft",
+                  "male"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
                 "id": "starter-provisioner",
                 "name": "Мартен Рыжий",
                 "role": "Странствующий торговец припасами",
@@ -1405,12 +1453,30 @@
               "npc-59170ffd1890-1": {
                 "hero-1": 0
               },
+              "resident-f706943dd0d2e149": {
+                "hero-1": 0
+              },
+              "resident-3cf3f57641d92c5a": {
+                "hero-1": 0
+              },
+              "resident-aecba589d8d2ebaf": {
+                "hero-1": 0
+              },
               "starter-provisioner": {
                 "hero-1": 0
               }
             },
             "relationship_tiers": {
               "npc-59170ffd1890-1": {
+                "hero-1": "neutral"
+              },
+              "resident-f706943dd0d2e149": {
+                "hero-1": "neutral"
+              },
+              "resident-3cf3f57641d92c5a": {
+                "hero-1": "neutral"
+              },
+              "resident-aecba589d8d2ebaf": {
                 "hero-1": "neutral"
               },
               "starter-provisioner": {
@@ -1432,7 +1498,62 @@
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
-              "can_start_combat": false
+              "can_start_combat": false,
+              "activity": {
+                "kind": "idle",
+                "text": "Оглядывается по сторонам"
+              }
+            },
+            {
+              "id": "resident-3cf3f57641d92c5a",
+              "name": "Рей Вейн",
+              "role": "носильщик",
+              "location_id": "location-1",
+              "x": 4,
+              "y": 10,
+              "anchor_prop_id": "ts-table_small-1",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "carry",
+                "text": "Поправляет поклажу"
+              }
+            },
+            {
+              "id": "resident-aecba589d8d2ebaf",
+              "name": "Марк Ким",
+              "role": "мастер по ремонту",
+              "location_id": "location-1",
+              "x": 4,
+              "y": 11,
+              "anchor_prop_id": "ts-table_small-1",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "craft",
+                "text": "Проверяет инструменты"
+              }
+            },
+            {
+              "id": "resident-f706943dd0d2e149",
+              "name": "Айла Фенн",
+              "role": "учётчица грузов",
+              "location_id": "location-1",
+              "x": 5,
+              "y": 11,
+              "anchor_prop_id": "ts-table_small-1",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "study",
+                "text": "Сверяется с записями"
+              }
             },
             {
               "id": "starter-provisioner",
@@ -1445,7 +1566,11 @@
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
-              "can_start_combat": false
+              "can_start_combat": false,
+              "activity": {
+                "kind": "trade",
+                "text": "Пересчитывает товар"
+              }
             }
           ],
           "loot_containers": {
@@ -1600,6 +1725,24 @@
               "equipment": "unknown",
               "loadout": {}
             },
+            "resident-3cf3f57641d92c5a": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
+            },
+            "resident-aecba589d8d2ebaf": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
+            },
+            "resident-f706943dd0d2e149": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
+            },
             "starter-provisioner": {
               "version": 2,
               "profile": "warrior",
@@ -1613,16 +1756,16 @@
               "text": "Можно заговорить с кем-то из местных: Савва Полуночник (ночной сторож)"
             },
             {
-              "id": "npc:starter-provisioner",
-              "text": "Можно заговорить с кем-то из местных: Мартен Рыжий (Странствующий торговец припасами)"
+              "id": "npc:resident-3cf3f57641d92c5a",
+              "text": "Можно заговорить с кем-то из местных: Рей Вейн (носильщик)"
             },
             {
-              "id": "objective",
-              "text": "Цель отряда: Разобраться в происходящем и решить, кому можно доверять"
+              "id": "npc:resident-aecba589d8d2ebaf",
+              "text": "Можно заговорить с кем-то из местных: Марк Ким (мастер по ремонту)"
             },
             {
-              "id": "exit",
-              "text": "Можно уйти из этого места через дверь"
+              "id": "npc:resident-f706943dd0d2e149",
+              "text": "Можно заговорить с кем-то из местных: Айла Фенн (учётчица грузов)"
             }
           ]
         }
@@ -1708,7 +1851,7 @@
             }
           },
           "worldMap": "<sha256:dd221957c6e7ad9a062ab0d8fbfd0ba452ef5c7f220d2b2d0329b4b24eb37a8a:4529>",
-          "state_version": 3,
+          "state_version": 6,
           "ruleset_id": "srd_5_2_1",
           "ruleset_version": "5.2.1",
           "enabled_rule_packs": [
@@ -2278,6 +2421,54 @@
                 "dossier": []
               },
               {
+                "id": "resident-f706943dd0d2e149",
+                "name": "Айла Фенн",
+                "role": "учётчица грузов",
+                "location": "Холм",
+                "public_summary": "Училась счёту в семейной лавке. После спора из-за недостачи завела собственную книгу приёмки. По утрам делит завтрак с бездомной собакой.",
+                "voice": "Задаёт точные вопросы о количестве и сроках, за словом в карман не лезет.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:study",
+                  "female"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
+                "id": "resident-3cf3f57641d92c5a",
+                "name": "Рей Вейн",
+                "role": "носильщик",
+                "location": "Холм",
+                "public_summary": "Начинал посыльным. После первого разбитого груза сам вяжет стропы и просит расписку за каждый ящик. По вечерам вырезает из щепок крошечные фигурки.",
+                "voice": "Говорит быстро. О расстоянии судит по тому, сколько раз придётся остановиться с грузом.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:carry",
+                  "male"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
+                "id": "resident-aecba589d8d2ebaf",
+                "name": "Марк Ким",
+                "role": "мастер по ремонту",
+                "location": "Холм",
+                "public_summary": "Унаследовал от матери набор инструментов. Чинит застёжки и петли, а за испорченную работу денег не берёт. Носит на шнурке медное колечко в память о доме.",
+                "voice": "Говорит неторопливо, подбирая точное название каждой детали.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:craft",
+                  "male"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
                 "id": "starter-provisioner",
                 "name": "Мартен Рыжий",
                 "role": "Странствующий торговец припасами",
@@ -2296,12 +2487,30 @@
               "npc-59170ffd1890-1": {
                 "hero-1": 0
               },
+              "resident-f706943dd0d2e149": {
+                "hero-1": 0
+              },
+              "resident-3cf3f57641d92c5a": {
+                "hero-1": 0
+              },
+              "resident-aecba589d8d2ebaf": {
+                "hero-1": 0
+              },
               "starter-provisioner": {
                 "hero-1": 0
               }
             },
             "relationship_tiers": {
               "npc-59170ffd1890-1": {
+                "hero-1": "neutral"
+              },
+              "resident-f706943dd0d2e149": {
+                "hero-1": "neutral"
+              },
+              "resident-3cf3f57641d92c5a": {
+                "hero-1": "neutral"
+              },
+              "resident-aecba589d8d2ebaf": {
                 "hero-1": "neutral"
               },
               "starter-provisioner": {
@@ -2323,7 +2532,62 @@
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
-              "can_start_combat": false
+              "can_start_combat": false,
+              "activity": {
+                "kind": "idle",
+                "text": "Оглядывается по сторонам"
+              }
+            },
+            {
+              "id": "resident-3cf3f57641d92c5a",
+              "name": "Рей Вейн",
+              "role": "носильщик",
+              "location_id": "location-1",
+              "x": 4,
+              "y": 10,
+              "anchor_prop_id": "ts-table_small-1",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "carry",
+                "text": "Поправляет поклажу"
+              }
+            },
+            {
+              "id": "resident-aecba589d8d2ebaf",
+              "name": "Марк Ким",
+              "role": "мастер по ремонту",
+              "location_id": "location-1",
+              "x": 4,
+              "y": 11,
+              "anchor_prop_id": "ts-table_small-1",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "craft",
+                "text": "Проверяет инструменты"
+              }
+            },
+            {
+              "id": "resident-f706943dd0d2e149",
+              "name": "Айла Фенн",
+              "role": "учётчица грузов",
+              "location_id": "location-1",
+              "x": 5,
+              "y": 11,
+              "anchor_prop_id": "ts-table_small-1",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "study",
+                "text": "Сверяется с записями"
+              }
             },
             {
               "id": "starter-provisioner",
@@ -2336,7 +2600,11 @@
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
-              "can_start_combat": false
+              "can_start_combat": false,
+              "activity": {
+                "kind": "trade",
+                "text": "Пересчитывает товар"
+              }
             }
           ],
           "loot_containers": {
@@ -2491,6 +2759,24 @@
               "equipment": "unknown",
               "loadout": {}
             },
+            "resident-3cf3f57641d92c5a": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
+            },
+            "resident-aecba589d8d2ebaf": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
+            },
+            "resident-f706943dd0d2e149": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
+            },
             "starter-provisioner": {
               "version": 2,
               "profile": "warrior",
@@ -2504,16 +2790,16 @@
               "text": "Можно заговорить с кем-то из местных: Савва Полуночник (ночной сторож)"
             },
             {
-              "id": "npc:starter-provisioner",
-              "text": "Можно заговорить с кем-то из местных: Мартен Рыжий (Странствующий торговец припасами)"
+              "id": "npc:resident-3cf3f57641d92c5a",
+              "text": "Можно заговорить с кем-то из местных: Рей Вейн (носильщик)"
             },
             {
-              "id": "objective",
-              "text": "Цель отряда: Разобраться в происходящем и решить, кому можно доверять"
+              "id": "npc:resident-aecba589d8d2ebaf",
+              "text": "Можно заговорить с кем-то из местных: Марк Ким (мастер по ремонту)"
             },
             {
-              "id": "exit",
-              "text": "Можно уйти из этого места через дверь"
+              "id": "npc:resident-f706943dd0d2e149",
+              "text": "Можно заговорить с кем-то из местных: Айла Фенн (учётчица грузов)"
             }
           ]
         }
@@ -2752,67 +3038,7 @@
           },
           "social": {
             "schema_version": 4,
-            "npcs": [
-              {
-                "id": "npc-59170ffd1890-1",
-                "name": "Савва Полуночник",
-                "role": "ночной сторож",
-                "location": "Холм",
-                "public_summary": "Не спит ночами и видит то, что днём остаётся незамеченным.",
-                "voice": "Говорит медленно, будто взвешивает каждое слово.",
-                "speech_profile": {
-                  "pace": "медленно, с заметными паузами",
-                  "lexicon": "предметные слова из роли «ночной сторож»",
-                  "mannerism": "перед важным выводом делает короткую паузу"
-                },
-                "goals": [
-                  "Дожить до спокойных времён",
-                  "Разобраться в странностях, которые он примечает"
-                ],
-                "beliefs": [
-                  "Тишина говорит больше, чем крик"
-                ],
-                "known_fact_ids": [
-                  "fact:opening:3881d1572b52e02186958c57",
-                  "fact:opening:a09c387804fcb292bb0cd357",
-                  "fact:opening:1a69785031417afed339d7e6"
-                ],
-                "social_dcs": {},
-                "visibility": "party",
-                "available": true,
-                "tags": [
-                  "faction:faction-59170ffd1890"
-                ],
-                "schedule": [],
-                "inventory": [],
-                "dossier": []
-              },
-              {
-                "id": "starter-provisioner",
-                "name": "Мартен Рыжий",
-                "role": "Странствующий торговец припасами",
-                "location": "Холм",
-                "public_summary": "Проверенный поставщик обычного снаряжения и дорожных припасов.",
-                "voice": "Говорит живо и дружелюбно, но внимательно считает каждую монету.",
-                "speech_profile": {
-                  "pace": "ровно, фразами средней длины",
-                  "lexicon": "бытовые и деловые слова своей работы",
-                  "mannerism": "сохраняет указанную манеру: Говорит живо и дружелюбно, но внимательно считает каждую монету."
-                },
-                "goals": [],
-                "beliefs": [],
-                "known_fact_ids": [],
-                "social_dcs": {},
-                "visibility": "party",
-                "available": true,
-                "tags": [
-                  "merchant"
-                ],
-                "schedule": [],
-                "inventory": [],
-                "dossier": []
-              }
-            ],
+            "npcs": "<sha256:135c2344486faf360ef1e96b58f73d01ea14d422c2d5e619b97a5ac12d2ef159:4131>",
             "relationships": {
               "npc-59170ffd1890-1": {
                 "hero-1": 0,
@@ -2828,7 +3054,7 @@
             "conversations": [],
             "promises": []
           },
-          "state_version": 4,
+          "state_version": 7,
           "ruleset_id": "srd_5_2_1",
           "ruleset_version": "5.2.1",
           "enabled_rule_packs": [
@@ -3295,6 +3521,36 @@
                 "source_event_id": "<uuid>"
               },
               {
+                "npc_id": "resident-3cf3f57641d92c5a",
+                "location_id": "location-1",
+                "x": 4,
+                "y": 10,
+                "anchor_prop_id": "ts-table_small-1",
+                "placement_reason": "role-suitable-post",
+                "policy_id": "skazanie:npc-world-v1",
+                "source_event_id": "<uuid>"
+              },
+              {
+                "npc_id": "resident-aecba589d8d2ebaf",
+                "location_id": "location-1",
+                "x": 4,
+                "y": 11,
+                "anchor_prop_id": "ts-table_small-1",
+                "placement_reason": "role-suitable-post",
+                "policy_id": "skazanie:npc-world-v1",
+                "source_event_id": "<uuid>"
+              },
+              {
+                "npc_id": "resident-f706943dd0d2e149",
+                "location_id": "location-1",
+                "x": 5,
+                "y": 11,
+                "anchor_prop_id": "ts-table_small-1",
+                "placement_reason": "role-suitable-post",
+                "policy_id": "skazanie:npc-world-v1",
+                "source_event_id": "<uuid>"
+              },
+              {
                 "npc_id": "starter-provisioner",
                 "location_id": "location-1",
                 "x": 8,
@@ -3307,6 +3563,21 @@
             ],
             "vitals": {
               "npc-59170ffd1890-1": {
+                "hp": 4,
+                "max_hp": 4,
+                "alive": true
+              },
+              "resident-3cf3f57641d92c5a": {
+                "hp": 4,
+                "max_hp": 4,
+                "alive": true
+              },
+              "resident-aecba589d8d2ebaf": {
+                "hp": 4,
+                "max_hp": 4,
+                "alive": true
+              },
+              "resident-f706943dd0d2e149": {
                 "hp": 4,
                 "max_hp": 4,
                 "alive": true
@@ -3332,6 +3603,7 @@
             ],
             "history": []
           },
+          "resident_policy_id": "skazanie:residents-v1",
           "ruleset_selection_locked": false,
           "actors": [],
           "economyLog": [],
@@ -3506,6 +3778,24 @@
               "equipment": "unknown",
               "loadout": {}
             },
+            "resident-3cf3f57641d92c5a": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
+            },
+            "resident-aecba589d8d2ebaf": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
+            },
+            "resident-f706943dd0d2e149": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
+            },
             "starter-provisioner": {
               "version": 2,
               "profile": "warrior",
@@ -3525,7 +3815,62 @@
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
-              "can_start_combat": false
+              "can_start_combat": false,
+              "activity": {
+                "kind": "idle",
+                "text": "Оглядывается по сторонам"
+              }
+            },
+            {
+              "id": "resident-3cf3f57641d92c5a",
+              "name": "Рей Вейн",
+              "role": "носильщик",
+              "location_id": "location-1",
+              "x": 4,
+              "y": 10,
+              "anchor_prop_id": "ts-table_small-1",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "carry",
+                "text": "Поправляет поклажу"
+              }
+            },
+            {
+              "id": "resident-aecba589d8d2ebaf",
+              "name": "Марк Ким",
+              "role": "мастер по ремонту",
+              "location_id": "location-1",
+              "x": 4,
+              "y": 11,
+              "anchor_prop_id": "ts-table_small-1",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "craft",
+                "text": "Проверяет инструменты"
+              }
+            },
+            {
+              "id": "resident-f706943dd0d2e149",
+              "name": "Айла Фенн",
+              "role": "учётчица грузов",
+              "location_id": "location-1",
+              "x": 5,
+              "y": 11,
+              "anchor_prop_id": "ts-table_small-1",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "study",
+                "text": "Сверяется с записями"
+              }
             },
             {
               "id": "starter-provisioner",
@@ -3538,7 +3883,11 @@
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
-              "can_start_combat": false
+              "can_start_combat": false,
+              "activity": {
+                "kind": "trade",
+                "text": "Пересчитывает товар"
+              }
             }
           ],
           "lockpicking": {
@@ -3610,16 +3959,16 @@
               "text": "Можно заговорить с кем-то из местных: Савва Полуночник (ночной сторож)"
             },
             {
-              "id": "npc:starter-provisioner",
-              "text": "Можно заговорить с кем-то из местных: Мартен Рыжий (Странствующий торговец припасами)"
+              "id": "npc:resident-3cf3f57641d92c5a",
+              "text": "Можно заговорить с кем-то из местных: Рей Вейн (носильщик)"
             },
             {
-              "id": "objective",
-              "text": "Цель отряда: Разобраться в происходящем и решить, кому можно доверять"
+              "id": "npc:resident-aecba589d8d2ebaf",
+              "text": "Можно заговорить с кем-то из местных: Марк Ким (мастер по ремонту)"
             },
             {
-              "id": "exit",
-              "text": "Можно уйти из этого места через дверь"
+              "id": "npc:resident-f706943dd0d2e149",
+              "text": "Можно заговорить с кем-то из местных: Айла Фенн (учётчица грузов)"
             }
           ]
         }
@@ -3825,67 +4174,7 @@
           },
           "social": {
             "schema_version": 4,
-            "npcs": [
-              {
-                "id": "npc-59170ffd1890-1",
-                "name": "Савва Полуночник",
-                "role": "ночной сторож",
-                "location": "Холм",
-                "public_summary": "Не спит ночами и видит то, что днём остаётся незамеченным.",
-                "voice": "Говорит медленно, будто взвешивает каждое слово.",
-                "speech_profile": {
-                  "pace": "медленно, с заметными паузами",
-                  "lexicon": "предметные слова из роли «ночной сторож»",
-                  "mannerism": "перед важным выводом делает короткую паузу"
-                },
-                "goals": [
-                  "Дожить до спокойных времён",
-                  "Разобраться в странностях, которые он примечает"
-                ],
-                "beliefs": [
-                  "Тишина говорит больше, чем крик"
-                ],
-                "known_fact_ids": [
-                  "fact:opening:3881d1572b52e02186958c57",
-                  "fact:opening:a09c387804fcb292bb0cd357",
-                  "fact:opening:1a69785031417afed339d7e6"
-                ],
-                "social_dcs": {},
-                "visibility": "party",
-                "available": true,
-                "tags": [
-                  "faction:faction-59170ffd1890"
-                ],
-                "schedule": [],
-                "inventory": [],
-                "dossier": []
-              },
-              {
-                "id": "starter-provisioner",
-                "name": "Мартен Рыжий",
-                "role": "Странствующий торговец припасами",
-                "location": "Холм",
-                "public_summary": "Проверенный поставщик обычного снаряжения и дорожных припасов.",
-                "voice": "Говорит живо и дружелюбно, но внимательно считает каждую монету.",
-                "speech_profile": {
-                  "pace": "ровно, фразами средней длины",
-                  "lexicon": "бытовые и деловые слова своей работы",
-                  "mannerism": "сохраняет указанную манеру: Говорит живо и дружелюбно, но внимательно считает каждую монету."
-                },
-                "goals": [],
-                "beliefs": [],
-                "known_fact_ids": [],
-                "social_dcs": {},
-                "visibility": "party",
-                "available": true,
-                "tags": [
-                  "merchant"
-                ],
-                "schedule": [],
-                "inventory": [],
-                "dossier": []
-              }
-            ],
+            "npcs": "<sha256:135c2344486faf360ef1e96b58f73d01ea14d422c2d5e619b97a5ac12d2ef159:4131>",
             "relationships": {
               "npc-59170ffd1890-1": {
                 "hero-1": 0,
@@ -3901,7 +4190,7 @@
             "conversations": [],
             "promises": []
           },
-          "state_version": 4,
+          "state_version": 7,
           "ruleset_id": "srd_5_2_1",
           "ruleset_version": "5.2.1",
           "enabled_rule_packs": [
@@ -4368,6 +4657,36 @@
                 "source_event_id": "<uuid>"
               },
               {
+                "npc_id": "resident-3cf3f57641d92c5a",
+                "location_id": "location-1",
+                "x": 4,
+                "y": 10,
+                "anchor_prop_id": "ts-table_small-1",
+                "placement_reason": "role-suitable-post",
+                "policy_id": "skazanie:npc-world-v1",
+                "source_event_id": "<uuid>"
+              },
+              {
+                "npc_id": "resident-aecba589d8d2ebaf",
+                "location_id": "location-1",
+                "x": 4,
+                "y": 11,
+                "anchor_prop_id": "ts-table_small-1",
+                "placement_reason": "role-suitable-post",
+                "policy_id": "skazanie:npc-world-v1",
+                "source_event_id": "<uuid>"
+              },
+              {
+                "npc_id": "resident-f706943dd0d2e149",
+                "location_id": "location-1",
+                "x": 5,
+                "y": 11,
+                "anchor_prop_id": "ts-table_small-1",
+                "placement_reason": "role-suitable-post",
+                "policy_id": "skazanie:npc-world-v1",
+                "source_event_id": "<uuid>"
+              },
+              {
                 "npc_id": "starter-provisioner",
                 "location_id": "location-1",
                 "x": 8,
@@ -4380,6 +4699,21 @@
             ],
             "vitals": {
               "npc-59170ffd1890-1": {
+                "hp": 4,
+                "max_hp": 4,
+                "alive": true
+              },
+              "resident-3cf3f57641d92c5a": {
+                "hp": 4,
+                "max_hp": 4,
+                "alive": true
+              },
+              "resident-aecba589d8d2ebaf": {
+                "hp": 4,
+                "max_hp": 4,
+                "alive": true
+              },
+              "resident-f706943dd0d2e149": {
                 "hp": 4,
                 "max_hp": 4,
                 "alive": true
@@ -4405,6 +4739,7 @@
             ],
             "history": []
           },
+          "resident_policy_id": "skazanie:residents-v1",
           "ruleset_selection_locked": false,
           "actors": [],
           "economyLog": [],
@@ -4579,6 +4914,24 @@
               "equipment": "unknown",
               "loadout": {}
             },
+            "resident-3cf3f57641d92c5a": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
+            },
+            "resident-aecba589d8d2ebaf": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
+            },
+            "resident-f706943dd0d2e149": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
+            },
             "starter-provisioner": {
               "version": 2,
               "profile": "warrior",
@@ -4598,7 +4951,62 @@
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
-              "can_start_combat": false
+              "can_start_combat": false,
+              "activity": {
+                "kind": "idle",
+                "text": "Оглядывается по сторонам"
+              }
+            },
+            {
+              "id": "resident-3cf3f57641d92c5a",
+              "name": "Рей Вейн",
+              "role": "носильщик",
+              "location_id": "location-1",
+              "x": 4,
+              "y": 10,
+              "anchor_prop_id": "ts-table_small-1",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "carry",
+                "text": "Поправляет поклажу"
+              }
+            },
+            {
+              "id": "resident-aecba589d8d2ebaf",
+              "name": "Марк Ким",
+              "role": "мастер по ремонту",
+              "location_id": "location-1",
+              "x": 4,
+              "y": 11,
+              "anchor_prop_id": "ts-table_small-1",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "craft",
+                "text": "Проверяет инструменты"
+              }
+            },
+            {
+              "id": "resident-f706943dd0d2e149",
+              "name": "Айла Фенн",
+              "role": "учётчица грузов",
+              "location_id": "location-1",
+              "x": 5,
+              "y": 11,
+              "anchor_prop_id": "ts-table_small-1",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "study",
+                "text": "Сверяется с записями"
+              }
             },
             {
               "id": "starter-provisioner",
@@ -4611,7 +5019,11 @@
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
-              "can_start_combat": false
+              "can_start_combat": false,
+              "activity": {
+                "kind": "trade",
+                "text": "Пересчитывает товар"
+              }
             }
           ],
           "lockpicking": {
@@ -4683,16 +5095,16 @@
               "text": "Можно заговорить с кем-то из местных: Савва Полуночник (ночной сторож)"
             },
             {
-              "id": "npc:starter-provisioner",
-              "text": "Можно заговорить с кем-то из местных: Мартен Рыжий (Странствующий торговец припасами)"
+              "id": "npc:resident-3cf3f57641d92c5a",
+              "text": "Можно заговорить с кем-то из местных: Рей Вейн (носильщик)"
             },
             {
-              "id": "objective",
-              "text": "Цель отряда: Разобраться в происходящем и решить, кому можно доверять"
+              "id": "npc:resident-aecba589d8d2ebaf",
+              "text": "Можно заговорить с кем-то из местных: Марк Ким (мастер по ремонту)"
             },
             {
-              "id": "exit",
-              "text": "Можно уйти из этого места через дверь"
+              "id": "npc:resident-f706943dd0d2e149",
+              "text": "Можно заговорить с кем-то из местных: Айла Фенн (учётчица грузов)"
             }
           ]
         }
@@ -4808,7 +5220,7 @@
             }
           },
           "worldMap": "<sha256:dd221957c6e7ad9a062ab0d8fbfd0ba452ef5c7f220d2b2d0329b4b24eb37a8a:4529>",
-          "state_version": 5,
+          "state_version": 8,
           "ruleset_id": "srd_5_2_1",
           "ruleset_version": "5.2.1",
           "enabled_rule_packs": [
@@ -5378,6 +5790,54 @@
                 "dossier": []
               },
               {
+                "id": "resident-f706943dd0d2e149",
+                "name": "Айла Фенн",
+                "role": "учётчица грузов",
+                "location": "Холм",
+                "public_summary": "Училась счёту в семейной лавке. После спора из-за недостачи завела собственную книгу приёмки. По утрам делит завтрак с бездомной собакой.",
+                "voice": "Задаёт точные вопросы о количестве и сроках, за словом в карман не лезет.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:study",
+                  "female"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
+                "id": "resident-3cf3f57641d92c5a",
+                "name": "Рей Вейн",
+                "role": "носильщик",
+                "location": "Холм",
+                "public_summary": "Начинал посыльным. После первого разбитого груза сам вяжет стропы и просит расписку за каждый ящик. По вечерам вырезает из щепок крошечные фигурки.",
+                "voice": "Говорит быстро. О расстоянии судит по тому, сколько раз придётся остановиться с грузом.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:carry",
+                  "male"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
+                "id": "resident-aecba589d8d2ebaf",
+                "name": "Марк Ким",
+                "role": "мастер по ремонту",
+                "location": "Холм",
+                "public_summary": "Унаследовал от матери набор инструментов. Чинит застёжки и петли, а за испорченную работу денег не берёт. Носит на шнурке медное колечко в память о доме.",
+                "voice": "Говорит неторопливо, подбирая точное название каждой детали.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:craft",
+                  "male"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
                 "id": "starter-provisioner",
                 "name": "Мартен Рыжий",
                 "role": "Странствующий торговец припасами",
@@ -5396,12 +5856,30 @@
               "npc-59170ffd1890-1": {
                 "hero-1": 0
               },
+              "resident-f706943dd0d2e149": {
+                "hero-1": 0
+              },
+              "resident-3cf3f57641d92c5a": {
+                "hero-1": 0
+              },
+              "resident-aecba589d8d2ebaf": {
+                "hero-1": 0
+              },
               "starter-provisioner": {
                 "hero-1": 0
               }
             },
             "relationship_tiers": {
               "npc-59170ffd1890-1": {
+                "hero-1": "neutral"
+              },
+              "resident-f706943dd0d2e149": {
+                "hero-1": "neutral"
+              },
+              "resident-3cf3f57641d92c5a": {
+                "hero-1": "neutral"
+              },
+              "resident-aecba589d8d2ebaf": {
                 "hero-1": "neutral"
               },
               "starter-provisioner": {
@@ -5423,7 +5901,62 @@
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
-              "can_start_combat": false
+              "can_start_combat": false,
+              "activity": {
+                "kind": "idle",
+                "text": "Оглядывается по сторонам"
+              }
+            },
+            {
+              "id": "resident-3cf3f57641d92c5a",
+              "name": "Рей Вейн",
+              "role": "носильщик",
+              "location_id": "location-1",
+              "x": 4,
+              "y": 10,
+              "anchor_prop_id": "ts-table_small-1",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "carry",
+                "text": "Поправляет поклажу"
+              }
+            },
+            {
+              "id": "resident-aecba589d8d2ebaf",
+              "name": "Марк Ким",
+              "role": "мастер по ремонту",
+              "location_id": "location-1",
+              "x": 4,
+              "y": 11,
+              "anchor_prop_id": "ts-table_small-1",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "craft",
+                "text": "Проверяет инструменты"
+              }
+            },
+            {
+              "id": "resident-f706943dd0d2e149",
+              "name": "Айла Фенн",
+              "role": "учётчица грузов",
+              "location_id": "location-1",
+              "x": 5,
+              "y": 11,
+              "anchor_prop_id": "ts-table_small-1",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "study",
+                "text": "Сверяется с записями"
+              }
             },
             {
               "id": "starter-provisioner",
@@ -5436,7 +5969,11 @@
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
-              "can_start_combat": false
+              "can_start_combat": false,
+              "activity": {
+                "kind": "trade",
+                "text": "Пересчитывает товар"
+              }
             }
           ],
           "loot_containers": {
@@ -5591,6 +6128,24 @@
               "equipment": "unknown",
               "loadout": {}
             },
+            "resident-3cf3f57641d92c5a": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
+            },
+            "resident-aecba589d8d2ebaf": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
+            },
+            "resident-f706943dd0d2e149": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
+            },
             "starter-provisioner": {
               "version": 2,
               "profile": "warrior",
@@ -5604,16 +6159,16 @@
               "text": "Можно заговорить с кем-то из местных: Савва Полуночник (ночной сторож)"
             },
             {
-              "id": "npc:starter-provisioner",
-              "text": "Можно заговорить с кем-то из местных: Мартен Рыжий (Странствующий торговец припасами)"
+              "id": "npc:resident-3cf3f57641d92c5a",
+              "text": "Можно заговорить с кем-то из местных: Рей Вейн (носильщик)"
             },
             {
-              "id": "objective",
-              "text": "Цель отряда: Разобраться в происходящем и решить, кому можно доверять"
+              "id": "npc:resident-aecba589d8d2ebaf",
+              "text": "Можно заговорить с кем-то из местных: Марк Ким (мастер по ремонту)"
             },
             {
-              "id": "exit",
-              "text": "Можно уйти из этого места через дверь"
+              "id": "npc:resident-f706943dd0d2e149",
+              "text": "Можно заговорить с кем-то из местных: Айла Фенн (учётчица грузов)"
             }
           ]
         }
@@ -5684,7 +6239,7 @@
             }
           },
           "worldMap": "<sha256:dd221957c6e7ad9a062ab0d8fbfd0ba452ef5c7f220d2b2d0329b4b24eb37a8a:4529>",
-          "state_version": 5,
+          "state_version": 8,
           "ruleset_id": "srd_5_2_1",
           "ruleset_version": "5.2.1",
           "enabled_rule_packs": [
@@ -6254,6 +6809,54 @@
                 "dossier": []
               },
               {
+                "id": "resident-f706943dd0d2e149",
+                "name": "Айла Фенн",
+                "role": "учётчица грузов",
+                "location": "Холм",
+                "public_summary": "Училась счёту в семейной лавке. После спора из-за недостачи завела собственную книгу приёмки. По утрам делит завтрак с бездомной собакой.",
+                "voice": "Задаёт точные вопросы о количестве и сроках, за словом в карман не лезет.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:study",
+                  "female"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
+                "id": "resident-3cf3f57641d92c5a",
+                "name": "Рей Вейн",
+                "role": "носильщик",
+                "location": "Холм",
+                "public_summary": "Начинал посыльным. После первого разбитого груза сам вяжет стропы и просит расписку за каждый ящик. По вечерам вырезает из щепок крошечные фигурки.",
+                "voice": "Говорит быстро. О расстоянии судит по тому, сколько раз придётся остановиться с грузом.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:carry",
+                  "male"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
+                "id": "resident-aecba589d8d2ebaf",
+                "name": "Марк Ким",
+                "role": "мастер по ремонту",
+                "location": "Холм",
+                "public_summary": "Унаследовал от матери набор инструментов. Чинит застёжки и петли, а за испорченную работу денег не берёт. Носит на шнурке медное колечко в память о доме.",
+                "voice": "Говорит неторопливо, подбирая точное название каждой детали.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:craft",
+                  "male"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
                 "id": "starter-provisioner",
                 "name": "Мартен Рыжий",
                 "role": "Странствующий торговец припасами",
@@ -6272,12 +6875,30 @@
               "npc-59170ffd1890-1": {
                 "hero-1": 0
               },
+              "resident-f706943dd0d2e149": {
+                "hero-1": 0
+              },
+              "resident-3cf3f57641d92c5a": {
+                "hero-1": 0
+              },
+              "resident-aecba589d8d2ebaf": {
+                "hero-1": 0
+              },
               "starter-provisioner": {
                 "hero-1": 0
               }
             },
             "relationship_tiers": {
               "npc-59170ffd1890-1": {
+                "hero-1": "neutral"
+              },
+              "resident-f706943dd0d2e149": {
+                "hero-1": "neutral"
+              },
+              "resident-3cf3f57641d92c5a": {
+                "hero-1": "neutral"
+              },
+              "resident-aecba589d8d2ebaf": {
                 "hero-1": "neutral"
               },
               "starter-provisioner": {
@@ -6299,7 +6920,62 @@
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
-              "can_start_combat": false
+              "can_start_combat": false,
+              "activity": {
+                "kind": "idle",
+                "text": "Оглядывается по сторонам"
+              }
+            },
+            {
+              "id": "resident-3cf3f57641d92c5a",
+              "name": "Рей Вейн",
+              "role": "носильщик",
+              "location_id": "location-1",
+              "x": 4,
+              "y": 10,
+              "anchor_prop_id": "ts-table_small-1",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "carry",
+                "text": "Поправляет поклажу"
+              }
+            },
+            {
+              "id": "resident-aecba589d8d2ebaf",
+              "name": "Марк Ким",
+              "role": "мастер по ремонту",
+              "location_id": "location-1",
+              "x": 4,
+              "y": 11,
+              "anchor_prop_id": "ts-table_small-1",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "craft",
+                "text": "Проверяет инструменты"
+              }
+            },
+            {
+              "id": "resident-f706943dd0d2e149",
+              "name": "Айла Фенн",
+              "role": "учётчица грузов",
+              "location_id": "location-1",
+              "x": 5,
+              "y": 11,
+              "anchor_prop_id": "ts-table_small-1",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "study",
+                "text": "Сверяется с записями"
+              }
             },
             {
               "id": "starter-provisioner",
@@ -6312,7 +6988,11 @@
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
-              "can_start_combat": false
+              "can_start_combat": false,
+              "activity": {
+                "kind": "trade",
+                "text": "Пересчитывает товар"
+              }
             }
           ],
           "loot_containers": {
@@ -6467,6 +7147,24 @@
               "equipment": "unknown",
               "loadout": {}
             },
+            "resident-3cf3f57641d92c5a": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
+            },
+            "resident-aecba589d8d2ebaf": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
+            },
+            "resident-f706943dd0d2e149": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
+            },
             "starter-provisioner": {
               "version": 2,
               "profile": "warrior",
@@ -6480,16 +7178,16 @@
               "text": "Можно заговорить с кем-то из местных: Савва Полуночник (ночной сторож)"
             },
             {
-              "id": "npc:starter-provisioner",
-              "text": "Можно заговорить с кем-то из местных: Мартен Рыжий (Странствующий торговец припасами)"
+              "id": "npc:resident-3cf3f57641d92c5a",
+              "text": "Можно заговорить с кем-то из местных: Рей Вейн (носильщик)"
             },
             {
-              "id": "objective",
-              "text": "Цель отряда: Разобраться в происходящем и решить, кому можно доверять"
+              "id": "npc:resident-aecba589d8d2ebaf",
+              "text": "Можно заговорить с кем-то из местных: Марк Ким (мастер по ремонту)"
             },
             {
-              "id": "exit",
-              "text": "Можно уйти из этого места через дверь"
+              "id": "npc:resident-f706943dd0d2e149",
+              "text": "Можно заговорить с кем-то из местных: Айла Фенн (учётчица грузов)"
             }
           ]
         }
@@ -6576,7 +7274,7 @@
             }
           },
           "worldMap": "<sha256:dd221957c6e7ad9a062ab0d8fbfd0ba452ef5c7f220d2b2d0329b4b24eb37a8a:4529>",
-          "state_version": 8,
+          "state_version": 14,
           "ruleset_id": "srd_5_2_1",
           "ruleset_version": "5.2.1",
           "enabled_rule_packs": [
@@ -6853,7 +7551,7 @@
             "mood": "Вокруг течёт обычная жизнь, но в ней чувствуется скрытое напряжение",
             "objective": "Разобраться в происходящем и решить, кому можно доверять",
             "turn": 1,
-            "cells": "<sha256:1e99ce204e6f8a3a87be136b9376d8d1b4366d40a278cfcef55fad8ec0113395:199399>",
+            "cells": "<sha256:d8a653cb769a4b4514f94a7f455def44adc8f78e00a313e1c9c245d47cb7e736:199457>",
             "level": {
               "index": 0,
               "label": "Первый этаж"
@@ -6864,8 +7562,8 @@
                 "label": "Первый этаж"
               }
             ],
-            "map": "<sha256:6b7e4e95f4626d5c90c88bd6c50cf3bdbccdef088fd04c2d4d4311fc05192ed0:98435>",
-            "map_hash": "6b7e4e95f4626d5c90c88bd6c50cf3bdbccdef088fd04c2d4d4311fc05192ed0"
+            "map": "<sha256:122a4261259334f42db033e69790fde6db97e571b921f03d630a8a7493e4cb31:95480>",
+            "map_hash": "122a4261259334f42db033e69790fde6db97e571b921f03d630a8a7493e4cb31"
           },
           "worldMemory": {
             "schema_version": 2,
@@ -7004,6 +7702,54 @@
                 "dossier": []
               },
               {
+                "id": "resident-f706943dd0d2e149",
+                "name": "Айла Фенн",
+                "role": "учётчица грузов",
+                "location": "Холм",
+                "public_summary": "Училась счёту в семейной лавке. После спора из-за недостачи завела собственную книгу приёмки. По утрам делит завтрак с бездомной собакой.",
+                "voice": "Задаёт точные вопросы о количестве и сроках, за словом в карман не лезет.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:study",
+                  "female"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
+                "id": "resident-3cf3f57641d92c5a",
+                "name": "Рей Вейн",
+                "role": "носильщик",
+                "location": "Холм",
+                "public_summary": "Начинал посыльным. После первого разбитого груза сам вяжет стропы и просит расписку за каждый ящик. По вечерам вырезает из щепок крошечные фигурки.",
+                "voice": "Говорит быстро. О расстоянии судит по тому, сколько раз придётся остановиться с грузом.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:carry",
+                  "male"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
+                "id": "resident-aecba589d8d2ebaf",
+                "name": "Марк Ким",
+                "role": "мастер по ремонту",
+                "location": "Холм",
+                "public_summary": "Унаследовал от матери набор инструментов. Чинит застёжки и петли, а за испорченную работу денег не берёт. Носит на шнурке медное колечко в память о доме.",
+                "voice": "Говорит неторопливо, подбирая точное название каждой детали.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:craft",
+                  "male"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
                 "id": "starter-provisioner",
                 "name": "Мартен Рыжий",
                 "role": "Странствующий торговец припасами",
@@ -7022,12 +7768,30 @@
               "npc-59170ffd1890-1": {
                 "hero-1": 0
               },
+              "resident-f706943dd0d2e149": {
+                "hero-1": 0
+              },
+              "resident-3cf3f57641d92c5a": {
+                "hero-1": 0
+              },
+              "resident-aecba589d8d2ebaf": {
+                "hero-1": 0
+              },
               "starter-provisioner": {
                 "hero-1": 0
               }
             },
             "relationship_tiers": {
               "npc-59170ffd1890-1": {
+                "hero-1": "neutral"
+              },
+              "resident-f706943dd0d2e149": {
+                "hero-1": "neutral"
+              },
+              "resident-3cf3f57641d92c5a": {
+                "hero-1": "neutral"
+              },
+              "resident-aecba589d8d2ebaf": {
                 "hero-1": "neutral"
               },
               "starter-provisioner": {
@@ -7043,26 +7807,85 @@
               "name": "Савва Полуночник",
               "role": "ночной сторож",
               "location_id": "location-1",
-              "x": 34,
-              "y": 30,
-              "anchor_prop_id": "prop-260-table_long",
+              "x": 19,
+              "y": 8,
+              "anchor_prop_id": "prop-181-table_long",
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
-              "can_start_combat": false
+              "can_start_combat": false,
+              "activity": {
+                "kind": "idle",
+                "text": "Оглядывается по сторонам"
+              }
+            },
+            {
+              "id": "resident-3cf3f57641d92c5a",
+              "name": "Рей Вейн",
+              "role": "носильщик",
+              "location_id": "location-1",
+              "x": 37,
+              "y": 19,
+              "anchor_prop_id": "prop-255-crate_stack",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "carry",
+                "text": "Поправляет поклажу"
+              }
+            },
+            {
+              "id": "resident-aecba589d8d2ebaf",
+              "name": "Марк Ким",
+              "role": "мастер по ремонту",
+              "location_id": "location-1",
+              "x": 11,
+              "y": 13,
+              "anchor_prop_id": "prop-145-table_long",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "craft",
+                "text": "Проверяет инструменты"
+              }
+            },
+            {
+              "id": "resident-f706943dd0d2e149",
+              "name": "Айла Фенн",
+              "role": "учётчица грузов",
+              "location_id": "location-1",
+              "x": 28,
+              "y": 6,
+              "anchor_prop_id": "prop-209-table_long",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "study",
+                "text": "Сверяется с записями"
+              }
             },
             {
               "id": "starter-provisioner",
               "name": "Мартен Рыжий",
               "role": "Странствующий торговец припасами",
               "location_id": "location-1",
-              "x": 25,
-              "y": 21,
-              "anchor_prop_id": "prop-105-market_stall",
+              "x": 16,
+              "y": 23,
+              "anchor_prop_id": "market-stall-4",
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
-              "can_start_combat": false
+              "can_start_combat": false,
+              "activity": {
+                "kind": "trade",
+                "text": "Пересчитывает товар"
+              }
             }
           ],
           "loot_containers": {
@@ -7217,6 +8040,24 @@
               "equipment": "unknown",
               "loadout": {}
             },
+            "resident-3cf3f57641d92c5a": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
+            },
+            "resident-aecba589d8d2ebaf": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
+            },
+            "resident-f706943dd0d2e149": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
+            },
             "starter-provisioner": {
               "version": 2,
               "profile": "warrior",
@@ -7230,16 +8071,16 @@
               "text": "Можно заговорить с кем-то из местных: Савва Полуночник (ночной сторож)"
             },
             {
-              "id": "npc:starter-provisioner",
-              "text": "Можно заговорить с кем-то из местных: Мартен Рыжий (Странствующий торговец припасами)"
+              "id": "npc:resident-3cf3f57641d92c5a",
+              "text": "Можно заговорить с кем-то из местных: Рей Вейн (носильщик)"
             },
             {
-              "id": "objective",
-              "text": "Цель отряда: Разобраться в происходящем и решить, кому можно доверять"
+              "id": "npc:resident-aecba589d8d2ebaf",
+              "text": "Можно заговорить с кем-то из местных: Марк Ким (мастер по ремонту)"
             },
             {
-              "id": "exit",
-              "text": "Можно уйти из этого места через дверь"
+              "id": "npc:resident-f706943dd0d2e149",
+              "text": "Можно заговорить с кем-то из местных: Айла Фенн (учётчица грузов)"
             }
           ]
         }
@@ -7310,7 +8151,7 @@
             }
           },
           "worldMap": "<sha256:dd221957c6e7ad9a062ab0d8fbfd0ba452ef5c7f220d2b2d0329b4b24eb37a8a:4529>",
-          "state_version": 8,
+          "state_version": 14,
           "ruleset_id": "srd_5_2_1",
           "ruleset_version": "5.2.1",
           "enabled_rule_packs": [
@@ -7587,7 +8428,7 @@
             "mood": "Вокруг течёт обычная жизнь, но в ней чувствуется скрытое напряжение",
             "objective": "Разобраться в происходящем и решить, кому можно доверять",
             "turn": 1,
-            "cells": "<sha256:1e99ce204e6f8a3a87be136b9376d8d1b4366d40a278cfcef55fad8ec0113395:199399>",
+            "cells": "<sha256:d8a653cb769a4b4514f94a7f455def44adc8f78e00a313e1c9c245d47cb7e736:199457>",
             "level": {
               "index": 0,
               "label": "Первый этаж"
@@ -7598,8 +8439,8 @@
                 "label": "Первый этаж"
               }
             ],
-            "map": "<sha256:6b7e4e95f4626d5c90c88bd6c50cf3bdbccdef088fd04c2d4d4311fc05192ed0:98435>",
-            "map_hash": "6b7e4e95f4626d5c90c88bd6c50cf3bdbccdef088fd04c2d4d4311fc05192ed0"
+            "map": "<sha256:122a4261259334f42db033e69790fde6db97e571b921f03d630a8a7493e4cb31:95480>",
+            "map_hash": "122a4261259334f42db033e69790fde6db97e571b921f03d630a8a7493e4cb31"
           },
           "worldMemory": {
             "schema_version": 2,
@@ -7738,6 +8579,54 @@
                 "dossier": []
               },
               {
+                "id": "resident-f706943dd0d2e149",
+                "name": "Айла Фенн",
+                "role": "учётчица грузов",
+                "location": "Холм",
+                "public_summary": "Училась счёту в семейной лавке. После спора из-за недостачи завела собственную книгу приёмки. По утрам делит завтрак с бездомной собакой.",
+                "voice": "Задаёт точные вопросы о количестве и сроках, за словом в карман не лезет.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:study",
+                  "female"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
+                "id": "resident-3cf3f57641d92c5a",
+                "name": "Рей Вейн",
+                "role": "носильщик",
+                "location": "Холм",
+                "public_summary": "Начинал посыльным. После первого разбитого груза сам вяжет стропы и просит расписку за каждый ящик. По вечерам вырезает из щепок крошечные фигурки.",
+                "voice": "Говорит быстро. О расстоянии судит по тому, сколько раз придётся остановиться с грузом.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:carry",
+                  "male"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
+                "id": "resident-aecba589d8d2ebaf",
+                "name": "Марк Ким",
+                "role": "мастер по ремонту",
+                "location": "Холм",
+                "public_summary": "Унаследовал от матери набор инструментов. Чинит застёжки и петли, а за испорченную работу денег не берёт. Носит на шнурке медное колечко в память о доме.",
+                "voice": "Говорит неторопливо, подбирая точное название каждой детали.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:craft",
+                  "male"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
                 "id": "starter-provisioner",
                 "name": "Мартен Рыжий",
                 "role": "Странствующий торговец припасами",
@@ -7756,12 +8645,30 @@
               "npc-59170ffd1890-1": {
                 "hero-1": 0
               },
+              "resident-f706943dd0d2e149": {
+                "hero-1": 0
+              },
+              "resident-3cf3f57641d92c5a": {
+                "hero-1": 0
+              },
+              "resident-aecba589d8d2ebaf": {
+                "hero-1": 0
+              },
               "starter-provisioner": {
                 "hero-1": 0
               }
             },
             "relationship_tiers": {
               "npc-59170ffd1890-1": {
+                "hero-1": "neutral"
+              },
+              "resident-f706943dd0d2e149": {
+                "hero-1": "neutral"
+              },
+              "resident-3cf3f57641d92c5a": {
+                "hero-1": "neutral"
+              },
+              "resident-aecba589d8d2ebaf": {
                 "hero-1": "neutral"
               },
               "starter-provisioner": {
@@ -7777,26 +8684,85 @@
               "name": "Савва Полуночник",
               "role": "ночной сторож",
               "location_id": "location-1",
-              "x": 34,
-              "y": 30,
-              "anchor_prop_id": "prop-260-table_long",
+              "x": 19,
+              "y": 8,
+              "anchor_prop_id": "prop-181-table_long",
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
-              "can_start_combat": false
+              "can_start_combat": false,
+              "activity": {
+                "kind": "idle",
+                "text": "Оглядывается по сторонам"
+              }
+            },
+            {
+              "id": "resident-3cf3f57641d92c5a",
+              "name": "Рей Вейн",
+              "role": "носильщик",
+              "location_id": "location-1",
+              "x": 37,
+              "y": 19,
+              "anchor_prop_id": "prop-255-crate_stack",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "carry",
+                "text": "Поправляет поклажу"
+              }
+            },
+            {
+              "id": "resident-aecba589d8d2ebaf",
+              "name": "Марк Ким",
+              "role": "мастер по ремонту",
+              "location_id": "location-1",
+              "x": 11,
+              "y": 13,
+              "anchor_prop_id": "prop-145-table_long",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "craft",
+                "text": "Проверяет инструменты"
+              }
+            },
+            {
+              "id": "resident-f706943dd0d2e149",
+              "name": "Айла Фенн",
+              "role": "учётчица грузов",
+              "location_id": "location-1",
+              "x": 28,
+              "y": 6,
+              "anchor_prop_id": "prop-209-table_long",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "study",
+                "text": "Сверяется с записями"
+              }
             },
             {
               "id": "starter-provisioner",
               "name": "Мартен Рыжий",
               "role": "Странствующий торговец припасами",
               "location_id": "location-1",
-              "x": 25,
-              "y": 21,
-              "anchor_prop_id": "prop-105-market_stall",
+              "x": 16,
+              "y": 23,
+              "anchor_prop_id": "market-stall-4",
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
-              "can_start_combat": false
+              "can_start_combat": false,
+              "activity": {
+                "kind": "trade",
+                "text": "Пересчитывает товар"
+              }
             }
           ],
           "loot_containers": {
@@ -7951,6 +8917,24 @@
               "equipment": "unknown",
               "loadout": {}
             },
+            "resident-3cf3f57641d92c5a": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
+            },
+            "resident-aecba589d8d2ebaf": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
+            },
+            "resident-f706943dd0d2e149": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
+            },
             "starter-provisioner": {
               "version": 2,
               "profile": "warrior",
@@ -7964,16 +8948,16 @@
               "text": "Можно заговорить с кем-то из местных: Савва Полуночник (ночной сторож)"
             },
             {
-              "id": "npc:starter-provisioner",
-              "text": "Можно заговорить с кем-то из местных: Мартен Рыжий (Странствующий торговец припасами)"
+              "id": "npc:resident-3cf3f57641d92c5a",
+              "text": "Можно заговорить с кем-то из местных: Рей Вейн (носильщик)"
             },
             {
-              "id": "objective",
-              "text": "Цель отряда: Разобраться в происходящем и решить, кому можно доверять"
+              "id": "npc:resident-aecba589d8d2ebaf",
+              "text": "Можно заговорить с кем-то из местных: Марк Ким (мастер по ремонту)"
             },
             {
-              "id": "exit",
-              "text": "Можно уйти из этого места через дверь"
+              "id": "npc:resident-f706943dd0d2e149",
+              "text": "Можно заговорить с кем-то из местных: Айла Фенн (учётчица грузов)"
             }
           ]
         }
@@ -8179,67 +9163,7 @@
           },
           "social": {
             "schema_version": 4,
-            "npcs": [
-              {
-                "id": "npc-59170ffd1890-1",
-                "name": "Савва Полуночник",
-                "role": "ночной сторож",
-                "location": "Холм",
-                "public_summary": "Не спит ночами и видит то, что днём остаётся незамеченным.",
-                "voice": "Говорит медленно, будто взвешивает каждое слово.",
-                "speech_profile": {
-                  "pace": "медленно, с заметными паузами",
-                  "lexicon": "предметные слова из роли «ночной сторож»",
-                  "mannerism": "перед важным выводом делает короткую паузу"
-                },
-                "goals": [
-                  "Дожить до спокойных времён",
-                  "Разобраться в странностях, которые он примечает"
-                ],
-                "beliefs": [
-                  "Тишина говорит больше, чем крик"
-                ],
-                "known_fact_ids": [
-                  "fact:opening:3881d1572b52e02186958c57",
-                  "fact:opening:a09c387804fcb292bb0cd357",
-                  "fact:opening:1a69785031417afed339d7e6"
-                ],
-                "social_dcs": {},
-                "visibility": "party",
-                "available": true,
-                "tags": [
-                  "faction:faction-59170ffd1890"
-                ],
-                "schedule": [],
-                "inventory": [],
-                "dossier": []
-              },
-              {
-                "id": "starter-provisioner",
-                "name": "Мартен Рыжий",
-                "role": "Странствующий торговец припасами",
-                "location": "Холм",
-                "public_summary": "Проверенный поставщик обычного снаряжения и дорожных припасов.",
-                "voice": "Говорит живо и дружелюбно, но внимательно считает каждую монету.",
-                "speech_profile": {
-                  "pace": "ровно, фразами средней длины",
-                  "lexicon": "бытовые и деловые слова своей работы",
-                  "mannerism": "сохраняет указанную манеру: Говорит живо и дружелюбно, но внимательно считает каждую монету."
-                },
-                "goals": [],
-                "beliefs": [],
-                "known_fact_ids": [],
-                "social_dcs": {},
-                "visibility": "party",
-                "available": true,
-                "tags": [
-                  "merchant"
-                ],
-                "schedule": [],
-                "inventory": [],
-                "dossier": []
-              }
-            ],
+            "npcs": "<sha256:135c2344486faf360ef1e96b58f73d01ea14d422c2d5e619b97a5ac12d2ef159:4131>",
             "relationships": {
               "npc-59170ffd1890-1": {
                 "hero-1": 0,
@@ -8255,7 +9179,7 @@
             "conversations": [],
             "promises": []
           },
-          "state_version": 11,
+          "state_version": 20,
           "ruleset_id": "srd_5_2_1",
           "ruleset_version": "5.2.1",
           "enabled_rule_packs": [
@@ -8551,8 +9475,8 @@
                 "label": "Второй этаж"
               }
             ],
-            "map": "<sha256:13270064fe711f520606885d9b4b6e7433a67c1a73464e279ca9c92b2301f5d1:95480>",
-            "cells": "<sha256:cf83f8f99eb92799c8cb5646516b82ffe21639211f1116232bdba365aa79576d:203953>",
+            "map": "<sha256:e9c8a43ab703bedb4494bb4eb44ec319801b24e9b323a3cf43a1405287bac350:94833>",
+            "cells": "<sha256:7b3ff334fa77162bf4d4f55b9cccee6f7101e707e2c20c8dade9243bcc5b0abf:203883>",
             "level": {
               "index": 0,
               "label": "Первый этаж"
@@ -8569,12 +9493,20 @@
                   "count": 3
                 },
                 {
+                  "id": "crate",
+                  "count": 1
+                },
+                {
                   "id": "market_stall",
                   "count": 1
                 }
               ],
               "focus": "well",
               "posts": [
+                {
+                  "npc": "Рей Вейн",
+                  "id": "crate"
+                },
                 {
                   "npc": "Мартен Рыжий",
                   "id": "market_stall"
@@ -8588,9 +9520,39 @@
               {
                 "npc_id": "npc-59170ffd1890-1",
                 "location_id": "location-1",
-                "x": 19,
-                "y": 8,
-                "anchor_prop_id": "prop-181-table_long",
+                "x": 7,
+                "y": 5,
+                "anchor_prop_id": "prop-127-table_long",
+                "placement_reason": "role-suitable-post",
+                "policy_id": "skazanie:npc-world-v1",
+                "source_event_id": "<uuid>"
+              },
+              {
+                "npc_id": "resident-3cf3f57641d92c5a",
+                "location_id": "location-1",
+                "x": 28,
+                "y": 13,
+                "anchor_prop_id": "prop-226-crate",
+                "placement_reason": "role-suitable-post",
+                "policy_id": "skazanie:npc-world-v1",
+                "source_event_id": "<uuid>"
+              },
+              {
+                "npc_id": "resident-aecba589d8d2ebaf",
+                "location_id": "location-1",
+                "x": 5,
+                "y": 16,
+                "anchor_prop_id": "prop-171-table_long",
+                "placement_reason": "role-suitable-post",
+                "policy_id": "skazanie:npc-world-v1",
+                "source_event_id": "<uuid>"
+              },
+              {
+                "npc_id": "resident-f706943dd0d2e149",
+                "location_id": "location-1",
+                "x": 31,
+                "y": 7,
+                "anchor_prop_id": "prop-197-table_long",
                 "placement_reason": "role-suitable-post",
                 "policy_id": "skazanie:npc-world-v1",
                 "source_event_id": "<uuid>"
@@ -8598,9 +9560,9 @@
               {
                 "npc_id": "starter-provisioner",
                 "location_id": "location-1",
-                "x": 16,
-                "y": 23,
-                "anchor_prop_id": "market-stall-4",
+                "x": 22,
+                "y": 24,
+                "anchor_prop_id": "prop-116-market_stall",
                 "placement_reason": "role-suitable-post",
                 "policy_id": "skazanie:npc-world-v1",
                 "source_event_id": "<uuid>"
@@ -8608,6 +9570,21 @@
             ],
             "vitals": {
               "npc-59170ffd1890-1": {
+                "hp": 4,
+                "max_hp": 4,
+                "alive": true
+              },
+              "resident-3cf3f57641d92c5a": {
+                "hp": 4,
+                "max_hp": 4,
+                "alive": true
+              },
+              "resident-aecba589d8d2ebaf": {
+                "hp": 4,
+                "max_hp": 4,
+                "alive": true
+              },
+              "resident-f706943dd0d2e149": {
                 "hp": 4,
                 "max_hp": 4,
                 "alive": true
@@ -8633,10 +9610,11 @@
             ],
             "history": []
           },
+          "resident_policy_id": "skazanie:residents-v1",
           "ruleset_selection_locked": false,
           "actors": [],
           "economyLog": [],
-          "locationMaps": "<sha256:843669c4ef2b1077bc30a44e59907ac04e34d64bf52eb3cebd11d45c1806dc5a:295983>",
+          "locationMaps": "<sha256:5139d9f75dae8bec77df75b9676869c0c5740108cd6626b62a27aa8e3ec671d3:295767>",
           "world_deeds": {
             "schema_version": 1,
             "deeds": []
@@ -8807,6 +9785,24 @@
               "equipment": "unknown",
               "loadout": {}
             },
+            "resident-3cf3f57641d92c5a": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
+            },
+            "resident-aecba589d8d2ebaf": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
+            },
+            "resident-f706943dd0d2e149": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
+            },
             "starter-provisioner": {
               "version": 2,
               "profile": "warrior",
@@ -8820,26 +9816,85 @@
               "name": "Савва Полуночник",
               "role": "ночной сторож",
               "location_id": "location-1",
-              "x": 19,
-              "y": 8,
-              "anchor_prop_id": "prop-181-table_long",
+              "x": 7,
+              "y": 5,
+              "anchor_prop_id": "prop-127-table_long",
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
-              "can_start_combat": false
+              "can_start_combat": false,
+              "activity": {
+                "kind": "idle",
+                "text": "Оглядывается по сторонам"
+              }
+            },
+            {
+              "id": "resident-3cf3f57641d92c5a",
+              "name": "Рей Вейн",
+              "role": "носильщик",
+              "location_id": "location-1",
+              "x": 28,
+              "y": 13,
+              "anchor_prop_id": "prop-226-crate",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "carry",
+                "text": "Поправляет поклажу"
+              }
+            },
+            {
+              "id": "resident-aecba589d8d2ebaf",
+              "name": "Марк Ким",
+              "role": "мастер по ремонту",
+              "location_id": "location-1",
+              "x": 5,
+              "y": 16,
+              "anchor_prop_id": "prop-171-table_long",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "craft",
+                "text": "Проверяет инструменты"
+              }
+            },
+            {
+              "id": "resident-f706943dd0d2e149",
+              "name": "Айла Фенн",
+              "role": "учётчица грузов",
+              "location_id": "location-1",
+              "x": 31,
+              "y": 7,
+              "anchor_prop_id": "prop-197-table_long",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "study",
+                "text": "Сверяется с записями"
+              }
             },
             {
               "id": "starter-provisioner",
               "name": "Мартен Рыжий",
               "role": "Странствующий торговец припасами",
               "location_id": "location-1",
-              "x": 16,
-              "y": 23,
-              "anchor_prop_id": "market-stall-4",
+              "x": 22,
+              "y": 24,
+              "anchor_prop_id": "prop-116-market_stall",
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
-              "can_start_combat": false
+              "can_start_combat": false,
+              "activity": {
+                "kind": "trade",
+                "text": "Пересчитывает товар"
+              }
             }
           ],
           "lockpicking": {
@@ -8911,16 +9966,16 @@
               "text": "Можно заговорить с кем-то из местных: Савва Полуночник (ночной сторож)"
             },
             {
-              "id": "npc:starter-provisioner",
-              "text": "Можно заговорить с кем-то из местных: Мартен Рыжий (Странствующий торговец припасами)"
+              "id": "npc:resident-3cf3f57641d92c5a",
+              "text": "Можно заговорить с кем-то из местных: Рей Вейн (носильщик)"
             },
             {
-              "id": "objective",
-              "text": "Цель отряда: Разобраться в происходящем и решить, кому можно доверять"
+              "id": "npc:resident-aecba589d8d2ebaf",
+              "text": "Можно заговорить с кем-то из местных: Марк Ким (мастер по ремонту)"
             },
             {
-              "id": "exit",
-              "text": "Можно уйти из этого места через дверь"
+              "id": "npc:resident-f706943dd0d2e149",
+              "text": "Можно заговорить с кем-то из местных: Айла Фенн (учётчица грузов)"
             }
           ]
         }
@@ -9021,7 +10076,7 @@
             }
           },
           "worldMap": "<sha256:dd221957c6e7ad9a062ab0d8fbfd0ba452ef5c7f220d2b2d0329b4b24eb37a8a:4529>",
-          "state_version": 14,
+          "state_version": 26,
           "ruleset_id": "srd_5_2_1",
           "ruleset_version": "5.2.1",
           "enabled_rule_packs": [
@@ -9591,6 +10646,54 @@
                 "dossier": []
               },
               {
+                "id": "resident-f706943dd0d2e149",
+                "name": "Айла Фенн",
+                "role": "учётчица грузов",
+                "location": "Холм",
+                "public_summary": "Училась счёту в семейной лавке. После спора из-за недостачи завела собственную книгу приёмки. По утрам делит завтрак с бездомной собакой.",
+                "voice": "Задаёт точные вопросы о количестве и сроках, за словом в карман не лезет.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:study",
+                  "female"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
+                "id": "resident-3cf3f57641d92c5a",
+                "name": "Рей Вейн",
+                "role": "носильщик",
+                "location": "Холм",
+                "public_summary": "Начинал посыльным. После первого разбитого груза сам вяжет стропы и просит расписку за каждый ящик. По вечерам вырезает из щепок крошечные фигурки.",
+                "voice": "Говорит быстро. О расстоянии судит по тому, сколько раз придётся остановиться с грузом.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:carry",
+                  "male"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
+                "id": "resident-aecba589d8d2ebaf",
+                "name": "Марк Ким",
+                "role": "мастер по ремонту",
+                "location": "Холм",
+                "public_summary": "Унаследовал от матери набор инструментов. Чинит застёжки и петли, а за испорченную работу денег не берёт. Носит на шнурке медное колечко в память о доме.",
+                "voice": "Говорит неторопливо, подбирая точное название каждой детали.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:craft",
+                  "male"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
                 "id": "starter-provisioner",
                 "name": "Мартен Рыжий",
                 "role": "Странствующий торговец припасами",
@@ -9609,12 +10712,30 @@
               "npc-59170ffd1890-1": {
                 "hero-1": 0
               },
+              "resident-f706943dd0d2e149": {
+                "hero-1": 0
+              },
+              "resident-3cf3f57641d92c5a": {
+                "hero-1": 0
+              },
+              "resident-aecba589d8d2ebaf": {
+                "hero-1": 0
+              },
               "starter-provisioner": {
                 "hero-1": 0
               }
             },
             "relationship_tiers": {
               "npc-59170ffd1890-1": {
+                "hero-1": "neutral"
+              },
+              "resident-f706943dd0d2e149": {
+                "hero-1": "neutral"
+              },
+              "resident-3cf3f57641d92c5a": {
+                "hero-1": "neutral"
+              },
+              "resident-aecba589d8d2ebaf": {
                 "hero-1": "neutral"
               },
               "starter-provisioner": {
@@ -9636,7 +10757,62 @@
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
-              "can_start_combat": false
+              "can_start_combat": false,
+              "activity": {
+                "kind": "idle",
+                "text": "Оглядывается по сторонам"
+              }
+            },
+            {
+              "id": "resident-3cf3f57641d92c5a",
+              "name": "Рей Вейн",
+              "role": "носильщик",
+              "location_id": "location-1",
+              "x": 4,
+              "y": 10,
+              "anchor_prop_id": "ts-table_small-1",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "carry",
+                "text": "Поправляет поклажу"
+              }
+            },
+            {
+              "id": "resident-aecba589d8d2ebaf",
+              "name": "Марк Ким",
+              "role": "мастер по ремонту",
+              "location_id": "location-1",
+              "x": 4,
+              "y": 11,
+              "anchor_prop_id": "ts-table_small-1",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "craft",
+                "text": "Проверяет инструменты"
+              }
+            },
+            {
+              "id": "resident-f706943dd0d2e149",
+              "name": "Айла Фенн",
+              "role": "учётчица грузов",
+              "location_id": "location-1",
+              "x": 5,
+              "y": 11,
+              "anchor_prop_id": "ts-table_small-1",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "study",
+                "text": "Сверяется с записями"
+              }
             },
             {
               "id": "starter-provisioner",
@@ -9649,7 +10825,11 @@
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
-              "can_start_combat": false
+              "can_start_combat": false,
+              "activity": {
+                "kind": "trade",
+                "text": "Пересчитывает товар"
+              }
             }
           ],
           "loot_containers": {
@@ -9804,6 +10984,24 @@
               "equipment": "unknown",
               "loadout": {}
             },
+            "resident-3cf3f57641d92c5a": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
+            },
+            "resident-aecba589d8d2ebaf": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
+            },
+            "resident-f706943dd0d2e149": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
+            },
             "starter-provisioner": {
               "version": 2,
               "profile": "warrior",
@@ -9817,16 +11015,16 @@
               "text": "Можно заговорить с кем-то из местных: Савва Полуночник (ночной сторож)"
             },
             {
-              "id": "npc:starter-provisioner",
-              "text": "Можно заговорить с кем-то из местных: Мартен Рыжий (Странствующий торговец припасами)"
+              "id": "npc:resident-3cf3f57641d92c5a",
+              "text": "Можно заговорить с кем-то из местных: Рей Вейн (носильщик)"
             },
             {
-              "id": "objective",
-              "text": "Цель отряда: Разобраться в происходящем и решить, кому можно доверять"
+              "id": "npc:resident-aecba589d8d2ebaf",
+              "text": "Можно заговорить с кем-то из местных: Марк Ким (мастер по ремонту)"
             },
             {
-              "id": "exit",
-              "text": "Можно уйти из этого места через дверь"
+              "id": "npc:resident-f706943dd0d2e149",
+              "text": "Можно заговорить с кем-то из местных: Айла Фенн (учётчица грузов)"
             }
           ]
         }
@@ -9897,7 +11095,7 @@
             }
           },
           "worldMap": "<sha256:dd221957c6e7ad9a062ab0d8fbfd0ba452ef5c7f220d2b2d0329b4b24eb37a8a:4529>",
-          "state_version": 15,
+          "state_version": 27,
           "ruleset_id": "srd_5_2_1",
           "ruleset_version": "5.2.1",
           "enabled_rule_packs": [
@@ -10467,6 +11665,54 @@
                 "dossier": []
               },
               {
+                "id": "resident-f706943dd0d2e149",
+                "name": "Айла Фенн",
+                "role": "учётчица грузов",
+                "location": "Холм",
+                "public_summary": "Училась счёту в семейной лавке. После спора из-за недостачи завела собственную книгу приёмки. По утрам делит завтрак с бездомной собакой.",
+                "voice": "Задаёт точные вопросы о количестве и сроках, за словом в карман не лезет.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:study",
+                  "female"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
+                "id": "resident-3cf3f57641d92c5a",
+                "name": "Рей Вейн",
+                "role": "носильщик",
+                "location": "Холм",
+                "public_summary": "Начинал посыльным. После первого разбитого груза сам вяжет стропы и просит расписку за каждый ящик. По вечерам вырезает из щепок крошечные фигурки.",
+                "voice": "Говорит быстро. О расстоянии судит по тому, сколько раз придётся остановиться с грузом.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:carry",
+                  "male"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
+                "id": "resident-aecba589d8d2ebaf",
+                "name": "Марк Ким",
+                "role": "мастер по ремонту",
+                "location": "Холм",
+                "public_summary": "Унаследовал от матери набор инструментов. Чинит застёжки и петли, а за испорченную работу денег не берёт. Носит на шнурке медное колечко в память о доме.",
+                "voice": "Говорит неторопливо, подбирая точное название каждой детали.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:craft",
+                  "male"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
                 "id": "starter-provisioner",
                 "name": "Мартен Рыжий",
                 "role": "Странствующий торговец припасами",
@@ -10485,12 +11731,30 @@
               "npc-59170ffd1890-1": {
                 "hero-1": 0
               },
+              "resident-f706943dd0d2e149": {
+                "hero-1": 0
+              },
+              "resident-3cf3f57641d92c5a": {
+                "hero-1": 0
+              },
+              "resident-aecba589d8d2ebaf": {
+                "hero-1": 0
+              },
               "starter-provisioner": {
                 "hero-1": 0
               }
             },
             "relationship_tiers": {
               "npc-59170ffd1890-1": {
+                "hero-1": "neutral"
+              },
+              "resident-f706943dd0d2e149": {
+                "hero-1": "neutral"
+              },
+              "resident-3cf3f57641d92c5a": {
+                "hero-1": "neutral"
+              },
+              "resident-aecba589d8d2ebaf": {
                 "hero-1": "neutral"
               },
               "starter-provisioner": {
@@ -10512,7 +11776,62 @@
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
-              "can_start_combat": false
+              "can_start_combat": false,
+              "activity": {
+                "kind": "idle",
+                "text": "Оглядывается по сторонам"
+              }
+            },
+            {
+              "id": "resident-3cf3f57641d92c5a",
+              "name": "Рей Вейн",
+              "role": "носильщик",
+              "location_id": "location-1",
+              "x": 4,
+              "y": 10,
+              "anchor_prop_id": "ts-table_small-1",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "carry",
+                "text": "Поправляет поклажу"
+              }
+            },
+            {
+              "id": "resident-aecba589d8d2ebaf",
+              "name": "Марк Ким",
+              "role": "мастер по ремонту",
+              "location_id": "location-1",
+              "x": 4,
+              "y": 11,
+              "anchor_prop_id": "ts-table_small-1",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "craft",
+                "text": "Проверяет инструменты"
+              }
+            },
+            {
+              "id": "resident-f706943dd0d2e149",
+              "name": "Айла Фенн",
+              "role": "учётчица грузов",
+              "location_id": "location-1",
+              "x": 5,
+              "y": 11,
+              "anchor_prop_id": "ts-table_small-1",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "study",
+                "text": "Сверяется с записями"
+              }
             },
             {
               "id": "starter-provisioner",
@@ -10525,7 +11844,11 @@
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
-              "can_start_combat": false
+              "can_start_combat": false,
+              "activity": {
+                "kind": "trade",
+                "text": "Пересчитывает товар"
+              }
             }
           ],
           "loot_containers": {
@@ -10680,6 +12003,24 @@
               "equipment": "unknown",
               "loadout": {}
             },
+            "resident-3cf3f57641d92c5a": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
+            },
+            "resident-aecba589d8d2ebaf": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
+            },
+            "resident-f706943dd0d2e149": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
+            },
             "starter-provisioner": {
               "version": 2,
               "profile": "warrior",
@@ -10693,16 +12034,16 @@
               "text": "Можно заговорить с кем-то из местных: Савва Полуночник (ночной сторож)"
             },
             {
-              "id": "npc:starter-provisioner",
-              "text": "Можно заговорить с кем-то из местных: Мартен Рыжий (Странствующий торговец припасами)"
+              "id": "npc:resident-3cf3f57641d92c5a",
+              "text": "Можно заговорить с кем-то из местных: Рей Вейн (носильщик)"
             },
             {
-              "id": "objective",
-              "text": "Цель отряда: Разобраться в происходящем и решить, кому можно доверять"
+              "id": "npc:resident-aecba589d8d2ebaf",
+              "text": "Можно заговорить с кем-то из местных: Марк Ким (мастер по ремонту)"
             },
             {
-              "id": "exit",
-              "text": "Можно уйти из этого места через дверь"
+              "id": "npc:resident-f706943dd0d2e149",
+              "text": "Можно заговорить с кем-то из местных: Айла Фенн (учётчица грузов)"
             }
           ]
         }
@@ -12387,7 +13728,7 @@
     "before": 52,
     "campaign": "MAP-13",
     "actor_id": "hero-1",
-    "state_version": 11
+    "state_version": 20
   },
   "journal": {
     "campaign": "MAP-13",
@@ -12450,6 +13791,69 @@
           "location_id": "location-1",
           "x": 6,
           "y": 9,
+          "anchor_prop_id": "ts-table_small-1",
+          "placement_reason": "role-suitable-post",
+          "policy_id": "skazanie:npc-world-v1",
+          "vitality": {
+            "hp": 4,
+            "max_hp": 4,
+            "alive": true
+          }
+        }
+      },
+      {
+        "event_id": "<uuid>",
+        "event_type": "NpcPlaced",
+        "actor_id": null,
+        "payload": {
+          "npc_id": "resident-3cf3f57641d92c5a",
+          "npc_name": "Рей Вейн",
+          "npc_role": "носильщик",
+          "location_id": "location-1",
+          "x": 4,
+          "y": 10,
+          "anchor_prop_id": "ts-table_small-1",
+          "placement_reason": "role-suitable-post",
+          "policy_id": "skazanie:npc-world-v1",
+          "vitality": {
+            "hp": 4,
+            "max_hp": 4,
+            "alive": true
+          }
+        }
+      },
+      {
+        "event_id": "<uuid>",
+        "event_type": "NpcPlaced",
+        "actor_id": null,
+        "payload": {
+          "npc_id": "resident-aecba589d8d2ebaf",
+          "npc_name": "Марк Ким",
+          "npc_role": "мастер по ремонту",
+          "location_id": "location-1",
+          "x": 4,
+          "y": 11,
+          "anchor_prop_id": "ts-table_small-1",
+          "placement_reason": "role-suitable-post",
+          "policy_id": "skazanie:npc-world-v1",
+          "vitality": {
+            "hp": 4,
+            "max_hp": 4,
+            "alive": true
+          }
+        }
+      },
+      {
+        "event_id": "<uuid>",
+        "event_type": "NpcPlaced",
+        "actor_id": null,
+        "payload": {
+          "npc_id": "resident-f706943dd0d2e149",
+          "npc_name": "Айла Фенн",
+          "npc_role": "учётчица грузов",
+          "location_id": "location-1",
+          "x": 5,
+          "y": 11,
           "anchor_prop_id": "ts-table_small-1",
           "placement_reason": "role-suitable-post",
           "policy_id": "skazanie:npc-world-v1",
@@ -12547,111 +13951,6 @@
           "source": {
             "format": "scene-program-rebuild",
             "version": "scene-requirements/v3",
-            "seed": "location-map:v1:59170ffd189056e2a567670b:location-1:rebuild:5"
-          },
-          "stats": {},
-          "warnings": [],
-          "levels": [
-            {
-              "index": 0,
-              "label": "Первый этаж",
-              "map": "<sha256:55c8261f1c982b4b4dee7aaf4bbe4f66d8b393bbcb7e7812945ee377e44521cf:80445>"
-            }
-          ],
-          "applied_to_scene": true,
-          "map_requirements": {
-            "version": "scene-requirements/v3",
-            "items": [
-              {
-                "id": "well",
-                "count": 1
-              },
-              {
-                "id": "barrels",
-                "count": 3
-              },
-              {
-                "id": "market_stall",
-                "count": 1
-              }
-            ],
-            "focus": "well",
-            "posts": [
-              {
-                "npc": "Мартен Рыжий",
-                "id": "market_stall"
-              }
-            ]
-          },
-          "clear_library_source": true,
-          "party_positions": [
-            {
-              "actor_id": "hero-1",
-              "x": 1,
-              "y": 22
-            },
-            {
-              "actor_id": "hero-2",
-              "x": 1,
-              "y": 21
-            }
-          ],
-          "relocations": []
-        }
-      },
-      {
-        "event_id": "<uuid>",
-        "event_type": "NpcPlaced",
-        "actor_id": null,
-        "payload": {
-          "npc_id": "npc-59170ffd1890-1",
-          "npc_name": "Савва Полуночник",
-          "npc_role": "ночной сторож",
-          "location_id": "location-1",
-          "x": 34,
-          "y": 30,
-          "anchor_prop_id": "prop-260-table_long",
-          "placement_reason": "role-suitable-post",
-          "policy_id": "skazanie:npc-world-v1",
-          "vitality": {
-            "hp": 4,
-            "max_hp": 4,
-            "alive": true
-          }
-        }
-      },
-      {
-        "event_id": "<uuid>",
-        "event_type": "NpcPlaced",
-        "actor_id": null,
-        "payload": {
-          "npc_id": "starter-provisioner",
-          "npc_name": "Мартен Рыжий",
-          "npc_role": "Странствующий торговец припасами",
-          "location_id": "location-1",
-          "x": 25,
-          "y": 21,
-          "anchor_prop_id": "prop-105-market_stall",
-          "placement_reason": "role-suitable-post",
-          "policy_id": "skazanie:npc-world-v1",
-          "vitality": {
-            "hp": 4,
-            "max_hp": 4,
-            "alive": true
-          }
-        }
-      },
-      {
-        "event_id": "<uuid>",
-        "event_type": "LocationMapImported",
-        "actor_id": null,
-        "payload": {
-          "schema_version": 2,
-          "location_id": "location-1",
-          "location_name": "Холм",
-          "source": {
-            "format": "scene-program-rebuild",
-            "version": "scene-requirements/v3",
             "seed": "location-map:v1:59170ffd189056e2a567670b:location-1:rebuild:8"
           },
           "stats": {},
@@ -12676,12 +13975,20 @@
                 "count": 3
               },
               {
+                "id": "crate",
+                "count": 1
+              },
+              {
                 "id": "market_stall",
                 "count": 1
               }
             ],
             "focus": "well",
             "posts": [
+              {
+                "npc": "Рей Вейн",
+                "id": "crate"
+              },
               {
                 "npc": "Мартен Рыжий",
                 "id": "market_stall"
@@ -12730,6 +14037,69 @@
         "event_type": "NpcPlaced",
         "actor_id": null,
         "payload": {
+          "npc_id": "resident-3cf3f57641d92c5a",
+          "npc_name": "Рей Вейн",
+          "npc_role": "носильщик",
+          "location_id": "location-1",
+          "x": 37,
+          "y": 19,
+          "anchor_prop_id": "prop-255-crate_stack",
+          "placement_reason": "role-suitable-post",
+          "policy_id": "skazanie:npc-world-v1",
+          "vitality": {
+            "hp": 4,
+            "max_hp": 4,
+            "alive": true
+          }
+        }
+      },
+      {
+        "event_id": "<uuid>",
+        "event_type": "NpcPlaced",
+        "actor_id": null,
+        "payload": {
+          "npc_id": "resident-aecba589d8d2ebaf",
+          "npc_name": "Марк Ким",
+          "npc_role": "мастер по ремонту",
+          "location_id": "location-1",
+          "x": 11,
+          "y": 13,
+          "anchor_prop_id": "prop-145-table_long",
+          "placement_reason": "role-suitable-post",
+          "policy_id": "skazanie:npc-world-v1",
+          "vitality": {
+            "hp": 4,
+            "max_hp": 4,
+            "alive": true
+          }
+        }
+      },
+      {
+        "event_id": "<uuid>",
+        "event_type": "NpcPlaced",
+        "actor_id": null,
+        "payload": {
+          "npc_id": "resident-f706943dd0d2e149",
+          "npc_name": "Айла Фенн",
+          "npc_role": "учётчица грузов",
+          "location_id": "location-1",
+          "x": 28,
+          "y": 6,
+          "anchor_prop_id": "prop-209-table_long",
+          "placement_reason": "role-suitable-post",
+          "policy_id": "skazanie:npc-world-v1",
+          "vitality": {
+            "hp": 4,
+            "max_hp": 4,
+            "alive": true
+          }
+        }
+      },
+      {
+        "event_id": "<uuid>",
+        "event_type": "NpcPlaced",
+        "actor_id": null,
+        "payload": {
           "npc_id": "starter-provisioner",
           "npc_name": "Мартен Рыжий",
           "npc_role": "Странствующий торговец припасами",
@@ -12737,6 +14107,182 @@
           "x": 16,
           "y": 23,
           "anchor_prop_id": "market-stall-4",
+          "placement_reason": "role-suitable-post",
+          "policy_id": "skazanie:npc-world-v1",
+          "vitality": {
+            "hp": 4,
+            "max_hp": 4,
+            "alive": true
+          }
+        }
+      },
+      {
+        "event_id": "<uuid>",
+        "event_type": "LocationMapImported",
+        "actor_id": null,
+        "payload": {
+          "schema_version": 2,
+          "location_id": "location-1",
+          "location_name": "Холм",
+          "source": {
+            "format": "scene-program-rebuild",
+            "version": "scene-requirements/v3",
+            "seed": "location-map:v1:59170ffd189056e2a567670b:location-1:rebuild:14"
+          },
+          "stats": {},
+          "warnings": [],
+          "levels": [
+            {
+              "index": 0,
+              "label": "Первый этаж",
+              "map": "<sha256:35909bc148aa65e83927ec940f8b9ccf42fb825683791b10d14616156eb20bd9:77645>"
+            }
+          ],
+          "applied_to_scene": true,
+          "map_requirements": {
+            "version": "scene-requirements/v3",
+            "items": [
+              {
+                "id": "well",
+                "count": 1
+              },
+              {
+                "id": "barrels",
+                "count": 3
+              },
+              {
+                "id": "crate",
+                "count": 1
+              },
+              {
+                "id": "market_stall",
+                "count": 1
+              }
+            ],
+            "focus": "well",
+            "posts": [
+              {
+                "npc": "Рей Вейн",
+                "id": "crate"
+              },
+              {
+                "npc": "Мартен Рыжий",
+                "id": "market_stall"
+              }
+            ]
+          },
+          "clear_library_source": true,
+          "party_positions": [
+            {
+              "actor_id": "hero-1",
+              "x": 1,
+              "y": 22
+            },
+            {
+              "actor_id": "hero-2",
+              "x": 1,
+              "y": 21
+            }
+          ],
+          "relocations": []
+        }
+      },
+      {
+        "event_id": "<uuid>",
+        "event_type": "NpcPlaced",
+        "actor_id": null,
+        "payload": {
+          "npc_id": "npc-59170ffd1890-1",
+          "npc_name": "Савва Полуночник",
+          "npc_role": "ночной сторож",
+          "location_id": "location-1",
+          "x": 7,
+          "y": 5,
+          "anchor_prop_id": "prop-127-table_long",
+          "placement_reason": "role-suitable-post",
+          "policy_id": "skazanie:npc-world-v1",
+          "vitality": {
+            "hp": 4,
+            "max_hp": 4,
+            "alive": true
+          }
+        }
+      },
+      {
+        "event_id": "<uuid>",
+        "event_type": "NpcPlaced",
+        "actor_id": null,
+        "payload": {
+          "npc_id": "resident-3cf3f57641d92c5a",
+          "npc_name": "Рей Вейн",
+          "npc_role": "носильщик",
+          "location_id": "location-1",
+          "x": 28,
+          "y": 13,
+          "anchor_prop_id": "prop-226-crate",
+          "placement_reason": "role-suitable-post",
+          "policy_id": "skazanie:npc-world-v1",
+          "vitality": {
+            "hp": 4,
+            "max_hp": 4,
+            "alive": true
+          }
+        }
+      },
+      {
+        "event_id": "<uuid>",
+        "event_type": "NpcPlaced",
+        "actor_id": null,
+        "payload": {
+          "npc_id": "resident-aecba589d8d2ebaf",
+          "npc_name": "Марк Ким",
+          "npc_role": "мастер по ремонту",
+          "location_id": "location-1",
+          "x": 5,
+          "y": 16,
+          "anchor_prop_id": "prop-171-table_long",
+          "placement_reason": "role-suitable-post",
+          "policy_id": "skazanie:npc-world-v1",
+          "vitality": {
+            "hp": 4,
+            "max_hp": 4,
+            "alive": true
+          }
+        }
+      },
+      {
+        "event_id": "<uuid>",
+        "event_type": "NpcPlaced",
+        "actor_id": null,
+        "payload": {
+          "npc_id": "resident-f706943dd0d2e149",
+          "npc_name": "Айла Фенн",
+          "npc_role": "учётчица грузов",
+          "location_id": "location-1",
+          "x": 31,
+          "y": 7,
+          "anchor_prop_id": "prop-197-table_long",
+          "placement_reason": "role-suitable-post",
+          "policy_id": "skazanie:npc-world-v1",
+          "vitality": {
+            "hp": 4,
+            "max_hp": 4,
+            "alive": true
+          }
+        }
+      },
+      {
+        "event_id": "<uuid>",
+        "event_type": "NpcPlaced",
+        "actor_id": null,
+        "payload": {
+          "npc_id": "starter-provisioner",
+          "npc_name": "Мартен Рыжий",
+          "npc_role": "Странствующий торговец припасами",
+          "location_id": "location-1",
+          "x": 22,
+          "y": 24,
+          "anchor_prop_id": "prop-116-market_stall",
           "placement_reason": "role-suitable-post",
           "policy_id": "skazanie:npc-world-v1",
           "vitality": {
@@ -12804,6 +14350,69 @@
           "location_id": "location-1",
           "x": 6,
           "y": 9,
+          "anchor_prop_id": "ts-table_small-1",
+          "placement_reason": "role-suitable-post",
+          "policy_id": "skazanie:npc-world-v1",
+          "vitality": {
+            "hp": 4,
+            "max_hp": 4,
+            "alive": true
+          }
+        }
+      },
+      {
+        "event_id": "<uuid>",
+        "event_type": "NpcPlaced",
+        "actor_id": null,
+        "payload": {
+          "npc_id": "resident-3cf3f57641d92c5a",
+          "npc_name": "Рей Вейн",
+          "npc_role": "носильщик",
+          "location_id": "location-1",
+          "x": 4,
+          "y": 10,
+          "anchor_prop_id": "ts-table_small-1",
+          "placement_reason": "role-suitable-post",
+          "policy_id": "skazanie:npc-world-v1",
+          "vitality": {
+            "hp": 4,
+            "max_hp": 4,
+            "alive": true
+          }
+        }
+      },
+      {
+        "event_id": "<uuid>",
+        "event_type": "NpcPlaced",
+        "actor_id": null,
+        "payload": {
+          "npc_id": "resident-aecba589d8d2ebaf",
+          "npc_name": "Марк Ким",
+          "npc_role": "мастер по ремонту",
+          "location_id": "location-1",
+          "x": 4,
+          "y": 11,
+          "anchor_prop_id": "ts-table_small-1",
+          "placement_reason": "role-suitable-post",
+          "policy_id": "skazanie:npc-world-v1",
+          "vitality": {
+            "hp": 4,
+            "max_hp": 4,
+            "alive": true
+          }
+        }
+      },
+      {
+        "event_id": "<uuid>",
+        "event_type": "NpcPlaced",
+        "actor_id": null,
+        "payload": {
+          "npc_id": "resident-f706943dd0d2e149",
+          "npc_name": "Айла Фенн",
+          "npc_role": "учётчица грузов",
+          "location_id": "location-1",
+          "x": 5,
+          "y": 11,
           "anchor_prop_id": "ts-table_small-1",
           "placement_reason": "role-suitable-post",
           "policy_id": "skazanie:npc-world-v1",

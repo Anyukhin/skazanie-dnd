@@ -326,6 +326,10 @@ pub fn resolve_commands_normalized(commands: &[Value], initial_state: &Normalize
 /// (`state = applyGameEvent(state, event)`), разбор шага получает его
 /// нормализацию, посчитанную один раз.
 fn resolve_plan_inner(commands: &[Value], initial_state: NormalizedState, dice: &mut dyn RulesDice, context: &Context, stop_attack_after_movement: bool, uuid: Uuid<'_>) -> Result<ResolvedPlan, Interrupt> {
+    let walking = initial_state["resident_policy_id"] == sk_npc_world::residents::POLICY
+        && matches!(commands, [command] if matches!(command["command_type"].as_str(), Some("MoveActor" | "AdvanceTime")))
+        && initial_state["mechanics"]["combat"]["active"] != true;
+    let before = walking.then(|| crate::world_clock::world_time_seconds(&initial_state));
     let mut chain = EventChain::new(initial_state);
     let mut all_events: Vec<Value> = Vec::new();
     let mut all_rolls: Vec<Value> = Vec::new();
@@ -395,6 +399,30 @@ fn resolve_plan_inner(commands: &[Value], initial_state: NormalizedState, dice: 
         }
     }
     let pending = prompt_after(&all_events, chain.raw());
+    // Время прогулки начисляет MoveActor. Весь план должен завершиться:
+    // не меняем цель между подходом и действием или во время паузы.
+    if let (Some(before), None, [command]) = (before, &pending, validated.as_slice()) {
+        let state = chain.raw();
+        let after = crate::world_clock::world_time_seconds(state);
+        if (after / 3.0).floor() > (before / 3.0).floor()
+            && !crate::spells::barriers::present(state)
+            && !all_events.iter().any(|e| matches!(event_type(e), "NpcMoved" | "CombatStarted" | "ReactionWindowOpened"))
+        {
+            let from = all_events.iter().find(|e| event_type(e) == "ActorMoved").and_then(|e| e["payload"].get("from"));
+            let burning = crate::burning_surface::burning_cells(state);
+            let step = sk_npc_world::npc_positioning::plan_resident_step(state, from, |x, y| {
+                burning.contains(&(x, y))
+                    || !crate::areas::shape::active_area_effects_at(state, Some(sk_geometry::Point::new(x as f64, y as f64)), None).is_empty()
+            });
+            if let Some(step) = step {
+                let source = command_with(command, "actor_id", Value::Null);
+                for event in crate::core::npc_world_events_from(&source, &Value::Array(vec![step])) {
+                    chain.apply(&event)?;
+                    all_events.push(event);
+                }
+            }
+        }
+    }
     Ok(ResolvedPlan { commands: validated, events: all_events, rolls: all_rolls, state: chain.into_raw(), pending })
 }
 

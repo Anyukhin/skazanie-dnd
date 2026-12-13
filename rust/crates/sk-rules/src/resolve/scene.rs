@@ -484,7 +484,9 @@ pub fn advance_scene(r: &mut Resolve<'_>) -> Flow {
         r.events.push(follow);
     }
     let location_after_id = js::s(transitioned.get("scene").and_then(|scene| scene.get("location_id")));
-    for npc in sk_scenario::campaign_scenario::scenario_location_npcs(&transitioned, &location_after_id) {
+    let mut arrivals = sk_scenario::campaign_scenario::scenario_location_npcs(&transitioned, &location_after_id);
+    arrivals.extend(sk_npc_world::residents::new_scene_residents(&transitioned));
+    for npc in arrivals {
         let known = transitioned.get("social").and_then(|social| social.get("npcs")).and_then(Value::as_array).is_some_and(|npcs| npcs.iter().any(|existing| existing.get("id") == npc.get("id")));
         if known {
             continue;

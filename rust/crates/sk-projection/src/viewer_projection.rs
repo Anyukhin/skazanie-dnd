@@ -36,6 +36,8 @@ use sk_rules::tactical_geometry::Scene;
 use sk_tactical::tactical_map::{self as tmap, PropMount, TacticalMap, TacticalMapError, TacticalProp};
 
 mod audience;
+mod enemy_sight;
+use enemy_sight::EnemySight;
 
 // --- ошибки ------------------------------------------------------------------------
 
@@ -260,6 +262,11 @@ fn viewer_for(state: Option<&Value>, user: Option<&Value>, actor: &Value) -> Val
         "partyIds": party,
         "isPartyMember": true,
     })
+}
+
+/// Та же видимость для явных целей команды, что и для карточек комнаты.
+pub fn hidden_enemy_ids_for_player(state: &Value, actor: &Value) -> HashSet<String> {
+    EnemySight::new(state, &viewer_for(Some(state), None, actor)).hidden
 }
 
 // --- приключение и карта мира --------------------------------------------------------
@@ -1061,28 +1068,6 @@ pub fn public_enemy_for(enemy: Option<&Value>, state: Option<&Value>, actor_id: 
     Ok(Value::Object(out))
 }
 
-/// `publicInitiativeFor(initiative, state, actorId)`.
-fn public_initiative_for(initiative: Option<&Value>, state: Option<&Value>) -> R<Value> {
-    let enemies = enemy_ids(state)?;
-    Ok(Value::Array(
-        arr(initiative)
-            .iter()
-            .map(|entry| {
-                let entry_id = text_of(get(Some(entry), "actor_id"), 120);
-                if !enemies.contains(&entry_id) {
-                    return entry.clone();
-                }
-                let mut out = Map::new();
-                out.insert("actor_id".into(), Value::String(entry_id));
-                if js::present(get(Some(entry), "shared_with")) {
-                    out.insert("shared_with".into(), text_value(get(Some(entry), "shared_with"), 120));
-                }
-                Value::Object(out)
-            })
-            .collect(),
-    ))
-}
-
 // --- журнал боя ---------------------------------------------------------------------
 
 const TARGET_ROLL_EVENT_TYPES: [&str; 4] = ["SavingThrowResolved", "AbilityCheckResolved", "SpellSavingThrowResolved", "ConcentrationSavingThrowResolved"];
@@ -1134,6 +1119,7 @@ fn has_own(value: &Value, key: &str) -> bool {
 
 /// Видимость журнала: кто и какие клетки уже в проекции зрителя.
 struct Visibility<'a> {
+    sight: &'a EnemySight,
     actor_ids: &'a IndexSet<String>,
     cell_keys: &'a IndexSet<String>,
     enemy_ids: &'a IndexSet<String>,
@@ -1146,6 +1132,7 @@ fn public_battle_event_for(entry: &Value, state: Option<&Value>, actor: &Value, 
     let ids = visibility.actor_ids;
     let cells = visibility.cell_keys;
     let mut result = source.clone();
+    visibility.sight.filter_ids(&mut result, "participantIds");
     if let Some(Value::Array(target_ids)) = source.get("targetIds") {
         result.insert("targetIds".into(), Value::Array(target_ids.iter().filter(|id| ids.contains(&js::string(Some(id)))).cloned().collect()));
     }
@@ -1208,6 +1195,9 @@ fn public_battle_event_for(entry: &Value, state: Option<&Value>, actor: &Value, 
     }
     let target_id = text_of(coalesce(source.get("targetId"), source.get("target_id")), 120);
     let acting_id = text_of(coalesce(source.get("actorId"), source.get("actor_id")), 120);
+    if visibility.sight.hidden(&acting_id) || visibility.sight.hidden(&target_id) {
+        return None;
+    }
     if is_str(entry_type, "healing") {
         if !ids.contains(&target_id) {
             return None;
@@ -1651,7 +1641,7 @@ fn redact_spell_visual_payload(payload: &mut Map<String, Value>, cells: &IndexSe
 }
 
 /// `publicCombatMessageFor(message)`: строки системы боя без КД и ОЗ.
-fn public_combat_message_for(message: &Value) -> Value {
+fn public_combat_message_for(message: &Value, sight: &EnemySight) -> Value {
     let Value::Object(object) = message else { return message.clone() };
     let is_combat = js::s(object.get("id")).starts_with("combat-") || text::lower(&js::s(object.get("author"))).contains("система боя");
     let Some(Value::String(body)) = object.get("text") else { return message.clone() };
@@ -1662,6 +1652,7 @@ fn public_combat_message_for(message: &Value) -> Value {
     body = text::replace_all(re!(r";\s*ОЗ\s+\d+\s*→\s*\d+", "u"), &body, "");
     body = text::replace_all(re!(r",\s*но Охрана от смерти срабатывает и оставляет 1 ОЗ", "u"), &body, ", но Охрана от смерти удерживает цель на ногах");
     body = text::replace_all(re!(r"Максимум ОЗ ([^.]+?) снижается:\s*\d+\s*→\s*\d+", "u"), &body, "Максимум ОЗ ${1} снижается");
+    sight.redact_combat_text(&message["id"], &message["speaker"], &message["author"], &mut body);
     let mut out = object.clone();
     out.insert("text".into(), Value::String(body));
     Value::Object(out)
@@ -1753,7 +1744,7 @@ fn public_reaction_damage_for(damage: &Map<String, Value>) -> Map<String, Value>
 }
 
 /// `publicReactionWindowFor(window, state, actorId)`: `Null` — не объект.
-fn public_reaction_window_for(window: Option<&Value>, state: Option<&Value>, actor: &Value) -> R<Value> {
+fn public_reaction_window_for(window: Option<&Value>, state: Option<&Value>, actor: &Value, sight: &EnemySight) -> R<Value> {
     let Some(source) = plain(window) else { return Ok(Value::Null) };
     let window = Some(window.unwrap_or(&Value::Null));
     let enemies = enemy_ids(state)?;
@@ -1811,9 +1802,10 @@ fn public_reaction_window_for(window: Option<&Value>, state: Option<&Value>, act
     if is_str(phase, "before-roll") || is_str(phase, "after-roll") {
         out.insert("resistance_phase".into(), phase.cloned().unwrap_or(Value::Null));
     }
-    out.insert("actor_id".into(), text_value(source.get("actor_id"), 120));
-    out.insert("source_actor_id".into(), text_value(source.get("source_actor_id"), 120));
-    out.insert("target_id".into(), text_value(source.get("target_id"), 120));
+    for key in ["actor_id", "source_actor_id", "target_id"] {
+        let id = text_value(source.get(key), 120);
+        out.insert(key.into(), if sight.hides(&id) { json!("") } else { id });
+    }
     let action_ids: Vec<Value> = arr(source.get("action_ids")).iter().map(|id| text_of(Some(id), 120)).filter(|id| !id.is_empty()).take(20).map(Value::String).collect();
     out.insert("action_ids".into(), Value::Array(action_ids));
     let options: Vec<Value> = arr(source.get("action_options"))
@@ -2474,12 +2466,20 @@ mod viewer_memo_tests {
 /// нему удар-открытие. Отказ в правилах — `sk-rules` (`SCENARIO_NPC_PROTECTED`).
 fn protected_npcs_peaceful(state: &Value, mut scene_npcs: Vec<Value>) -> Vec<Value> {
     use sk_scenario::protected_npcs::{ares_unavailable, scenario_npc_protected, ARES_ID};
+    let peaceful = state["scene"]["map"].is_object() && state["mechanics"]["combat"]["active"] != true;
     for npc in &mut scene_npcs {
         let id = js::s(npc.get("id"));
         // Сдавшийся Арес может оставаться на карте с положительными ОЗ.
         // Его судьбу решают через действия с пленным, новый бой недоступен.
         if npc.get("can_start_combat") == Some(&Value::Bool(true)) && (scenario_npc_protected(state, &id) || (id == ARES_ID && ares_unavailable(state))) {
             npc["can_start_combat"] = Value::Bool(false);
+        }
+        if peaceful && npc["alive"] == true && npc["stance"] == "neutral" {
+            if let Some(activity) = arr(state["social"].get("npcs")).iter().find(|profile| profile["id"] == id)
+                .and_then(sk_npc_world::npc_positioning::npc_activity)
+            {
+                npc["activity"] = activity;
+            }
         }
     }
     scene_npcs
@@ -2657,10 +2657,15 @@ fn player_room(raw_state: &Value, user: Option<&Value>, actor: &Value) -> R<Valu
         .filter(|merchant| sk_economy::merchant_economy::merchant_trade_availability_for(state, Some(merchant), false).can_trade)
         .map(sk_economy::merchant_economy::public_merchant_for)
         .collect();
-    let mut enemies = Vec::new();
-    for enemy in arr(get(visible_ref, "enemies")) {
-        enemies.push(public_enemy_for(Some(enemy), source, Some(actor))?);
+    let sight = EnemySight::new(state, &viewer);
+    sight.filter_ids(&mut public_state, "turn_phase_actor_ids");
+    if let Some(Value::Object(clock)) = public_state.get_mut("turn_clock") {
+        sight.filter_ids(clock, "actor_ids");
+        if let Some(index) = sight.projected_index(clock, arr(state["mechanics"]["combat"].get("initiative"))) {
+            clock.insert("active_index".into(), index);
+        }
     }
+    let enemies = sight.cards(arr(get(visible_ref, "enemies")), state, actor)?;
     let mut actors = Vec::new();
     for entry in arr(get(visible_ref, "actors")) {
         if entry.is_null() {
@@ -2672,12 +2677,21 @@ fn player_room(raw_state: &Value, user: Option<&Value>, actor: &Value) -> R<Valu
     // Дополнительный свет относится только к плану зала. Посты персонажей,
     // эффекты и журнал проверяем по исследованным клеткам исходной сцены.
     let cell_keys = if audience.is_some() {
-        let explored = scene_revealed_keys(raw_scene)?;
-        scene_npcs.retain(|npc| public_point(Some(npc)).is_some_and(|point| explored.contains(&point.key())));
-        explored
+        scene_revealed_keys(raw_scene)?
     } else {
         revealed_keys_from_cells(scene.get("cells"))
     };
+    if audience.is_some() || raw_scene.is_some_and(|raw| raw["map"].is_object()) {
+        // В сокращённой сцене отдельных клеток может не быть. Только тогда
+        // читаем слой исследования исходной карты. Явный туман остаётся в силе,
+        // дополнительный свет аудиенции не даёт сведений о собеседниках.
+        let original = Scene::new(state);
+        scene_npcs.retain(|npc| public_point(Some(npc)).is_some_and(|point| {
+            cell_keys.contains(&point.key())
+                || (original.cell(sk_geometry::Point::new(point.x as f64, point.y as f64)).is_none()
+                    && original.map().and_then(|map| tmap::cell_at(map, point.x, point.y)).is_some_and(|cell| cell.revealed))
+        }));
+    }
     let public_players = public_state.get("players").cloned();
     let visible_ids: IndexSet<String> = arr(public_players.as_ref())
         .iter()
@@ -2694,7 +2708,7 @@ fn player_room(raw_state: &Value, user: Option<&Value>, actor: &Value) -> R<Valu
     }
     let raw_mechanics = get(visible_ref, "mechanics");
     let mechanics = if objectish(raw_mechanics) {
-        Some(player_mechanics(state, raw_mechanics, actor, &public_players, &actors, &enemy_set, &visible_ids, &cell_keys, &social_ids)?)
+        Some(player_mechanics(state, raw_mechanics, actor, &public_players, &actors, &enemy_set, &visible_ids, &cell_keys, &social_ids, &sight)?)
     } else {
         raw_mechanics.cloned()
     };
@@ -2739,11 +2753,11 @@ fn player_room(raw_state: &Value, user: Option<&Value>, actor: &Value) -> R<Valu
             room.shift_remove("mechanics");
         }
     }
-    let visibility = Visibility { actor_ids: &visible_ids, cell_keys: &cell_keys, enemy_ids: &enemy_set, social_npc_ids: &visible_social_ids(source, &visible_ids)? };
+    let visibility = Visibility { sight: &sight, actor_ids: &visible_ids, cell_keys: &cell_keys, enemy_ids: &enemy_set, social_npc_ids: &visible_social_ids(source, &visible_ids)? };
     let battle_log: Vec<Value> =
         arr(get(visible_ref, "battleLog")).iter().filter_map(|entry| public_battle_event_for(entry, source, actor, &visibility)).filter(|entry| js::truthy(Some(entry))).collect();
     room.insert("battleLog".into(), Value::Array(battle_log));
-    room.insert("messages".into(), Value::Array(arr(get(visible_ref, "messages")).iter().map(public_combat_message_for).collect()));
+    room.insert("messages".into(), Value::Array(arr(get(visible_ref, "messages")).iter().map(|message| public_combat_message_for(message, &sight)).collect()));
     if let Some(autonomy) = public_autonomy_for(get(source, "autonomy")) {
         room.insert("autonomy".into(), autonomy);
     }
@@ -2797,6 +2811,7 @@ fn player_mechanics(
     visible: &IndexSet<String>,
     cells: &IndexSet<String>,
     social_ids: &IndexSet<String>,
+    sight: &EnemySight,
 ) -> R<Value> {
     let source = Some(state);
     let mut out = spread_any(mechanics);
@@ -2863,10 +2878,19 @@ fn player_mechanics(
     }
     out.insert("hit_point_dice".into(), Value::Object(dice));
     out.insert("encounter".into(), public_encounter_for(get(mechanics, "encounter")).unwrap_or(Value::Null));
+    if let Some(Value::Object(encounter)) = out.get_mut("encounter") {
+        sight.filter_ids(encounter, "enemy_ids");
+    }
+    sight.positions(&mut out);
+    for key in ["resources", "conditions", "temporary_hp", "defenses", "shapes"] {
+        sight.filter_owners(&mut out, key);
+    }
     let combat = get(mechanics, "combat");
     if objectish(combat) {
         let mut public_combat = spread_any(combat);
         public_combat.shift_remove("combat_instance_id");
+        sight.filter_ids(&mut public_combat, "turn_completed");
+        sight.filter_owners(&mut public_combat, "readied");
         if public_combat.shift_remove(OBSERVED_IMMUNITIES).is_some() {
             if let Some(observer) = actor.as_str().filter(|id| sk_core::game::player_actor(state, id).is_some()) {
                 let own: Vec<Value> = observed_immunities(state, observer)
@@ -2885,6 +2909,9 @@ fn player_mechanics(
         let economy_source = coalesce(get(combat, "action_economy"), Some(&empty));
         let mut economy_out = Map::new();
         for (id, economy) in entries_any(economy_source) {
+            if sight.hidden(&id) {
+                continue;
+            }
             let mut public_economy = spread_any(Some(&economy));
             for key in ["loading_weapon_item_ids", "loadingWeaponItemIds", "attack_action_id", "attack_action_stack"] {
                 public_economy.shift_remove(key);
@@ -2905,8 +2932,8 @@ fn player_mechanics(
             economy_out.insert(id, Value::Object(public_economy));
         }
         public_combat.insert("action_economy".into(), Value::Object(economy_out));
-        public_combat.insert("initiative".into(), public_initiative_for(get(combat, "initiative"), source)?);
-        public_combat.insert("reaction_window".into(), public_reaction_window_for(get(combat, "reaction_window"), source, actor)?);
+        sight.initiative(&mut public_combat, enemies);
+        public_combat.insert("reaction_window".into(), public_reaction_window_for(get(combat, "reaction_window"), source, actor, sight)?);
         out.insert("combat".into(), Value::Object(public_combat));
     }
     Ok(Value::Object(out))
@@ -2915,7 +2942,7 @@ fn player_mechanics(
 // --- события --------------------------------------------------------------------------
 
 /// Видимые зрителю существа сцены (`projectVisibleState([...players, ...actors, ...enemies])` и фишки NPC).
-fn visible_actor_ids(state: &Value, viewer: &Value) -> R<IndexSet<String>> {
+fn visible_actor_ids(state: &Value, viewer: &Value, sight: &EnemySight) -> R<IndexSet<String>> {
     let all: Vec<Value> = actor_list(Some(state), &["players", "actors", "enemies"])?.into_iter().cloned().collect();
     let projected = match project(&Value::Array(all), viewer) {
         Some(Value::Array(items)) => items,
@@ -2924,7 +2951,10 @@ fn visible_actor_ids(state: &Value, viewer: &Value) -> R<IndexSet<String>> {
     let npcs = sk_npc_world::npc_positioning::scene_npcs_for_viewer(state);
     let mut ids = IndexSet::new();
     for entry in projected.iter().chain(npcs.iter()) {
-        ids.insert(actor_key(entry)?);
+        let id = actor_key(entry)?;
+        if !sight.hidden(&id) {
+            ids.insert(id);
+        }
     }
     Ok(ids)
 }
@@ -2943,7 +2973,7 @@ fn remove_keys(map: &mut Map<String, Value>, keys: &[&str]) {
 }
 
 /// `eventForViewer(event, user, actorId, state)`: `None` — событие зрителю не видно.
-fn event_for_viewer(event: &Value, user: Option<&Value>, actor: &Value, state: &Value) -> R<Option<Value>> {
+fn event_for_viewer(event: &Value, user: Option<&Value>, actor: &Value, state: &Value, sight: &EnemySight) -> R<Option<Value>> {
     if sk_rules::bestiary::is_private(event) {
         return Ok(None);
     }
@@ -2969,6 +2999,25 @@ fn event_for_viewer(event: &Value, user: Option<&Value>, actor: &Value, state: &
     let Some(projected) = project(event, &viewer).filter(|value| js::truthy(Some(value))) else { return Ok(None) };
     let mut visible = spread_any(Some(&projected));
     let mut payload = plain(visible.get("payload")).cloned().unwrap_or_default();
+    let hidden_source = sight.hides(&projected["actor_id"]);
+    sight.filter_ids(&mut visible, "target_ids");
+    // Урон и спасбросок героя остаются видны даже при скрытом источнике.
+    // Удаляем его идентификатор только после обработки закрытых полей врага.
+    if hidden_source && !(matches!(projected["event_type"].as_str(), Some("DamageApplied" | "SavingThrowResolved" | "SpellSavingThrowResolved" | "ReactionWindowOpened"))
+        && !arr(visible.get("target_ids")).is_empty()) {
+        return Ok(None);
+    }
+    if sight.hides(&projected["payload"]["target_id"]) && projected["event_type"] != "ReactionWindowOpened" {
+        return Ok(None);
+    }
+    for key in ["source_actor", "source_actor_id", "actor_id", "target_actor_id"] {
+        if payload.get(key).is_some_and(|id| sight.hides(id)) {
+            payload.shift_remove(key);
+        }
+    }
+    for key in ["target_ids", "enemy_ids", "surprised"] {
+        sight.filter_ids(&mut payload, key);
+    }
     remove_keys(&mut payload, &["knowledge_gate", "previous_view", "proof_fact_ids", "proof_source_event_ids"]);
     if let Some(Value::Object(quest)) = payload.get("quest") {
         let mut quest = quest.clone();
@@ -3004,7 +3053,7 @@ fn event_for_viewer(event: &Value, user: Option<&Value>, actor: &Value, state: &
         payload.shift_remove("difficulty");
     }
     if is_type("SpellAreaCreated") && objectish(payload.get("effect")) {
-        let ids = visible_actor_ids(state, &viewer)?;
+        let ids = visible_actor_ids(state, &viewer, sight)?;
         let cells = scene_revealed_keys(get(source, "scene"))?;
         let scene = Scene::new(state);
         let effect = payload.get("effect").cloned().unwrap_or(Value::Null);
@@ -3017,7 +3066,7 @@ fn event_for_viewer(event: &Value, user: Option<&Value>, actor: &Value, state: &
         filter_target_ids(&mut visible, &ids);
     }
     if (is_type("LegendaryActionUsed") || is_type("CombatActionUsed")) && objectish(payload.get("area")) {
-        let ids = visible_actor_ids(state, &viewer)?;
+        let ids = visible_actor_ids(state, &viewer, sight)?;
         let cells = scene_revealed_keys(get(source, "scene"))?;
         let area = payload.get("area").cloned();
         let area = area.as_ref();
@@ -3045,7 +3094,7 @@ fn event_for_viewer(event: &Value, user: Option<&Value>, actor: &Value, state: &
         }
     }
     if is_type("SpellAreaRemoved") {
-        let ids = visible_actor_ids(state, &viewer)?;
+        let ids = visible_actor_ids(state, &viewer, sight)?;
         let original = text_of(payload.get("effect_id"), 180);
         payload.clear();
         if !original.is_empty() {
@@ -3058,7 +3107,7 @@ fn event_for_viewer(event: &Value, user: Option<&Value>, actor: &Value, state: &
     }
     let spell_id = payload.get("spell_id");
     if is_str(spell_id, "longstrider") || is_str(spell_id, "mass-cure-wounds") || is_str(spell_id, "true-strike") || is_str(payload.get("condition"), "longstrider") {
-        let ids = visible_actor_ids(state, &viewer)?;
+        let ids = visible_actor_ids(state, &viewer, sight)?;
         let candidates: Vec<Value> = match visible.get("target_ids") {
             Some(Value::Array(targets)) => targets.clone(),
             _ => vec![payload.get("target_id").cloned().unwrap_or(Value::Null)],
@@ -3193,10 +3242,8 @@ fn event_for_viewer(event: &Value, user: Option<&Value>, actor: &Value, state: &
     if is_type("EncounterCreated") && js::truthy(payload.get("encounter")) {
         let encounter = payload.get("encounter").cloned();
         let mut public = spread_any(public_encounter_for(encounter.as_ref()).as_ref());
-        let mut enemies = Vec::new();
-        for enemy in arr(get(encounter.as_ref(), "enemies")) {
-            enemies.push(public_enemy_for(Some(enemy), source, Some(actor))?);
-        }
+        let enemies = sight.cards(arr(get(encounter.as_ref(), "enemies")), state, actor)?;
+        sight.filter_ids(&mut public, "enemy_ids");
         public.insert("enemies".into(), Value::Array(enemies));
         payload.insert("encounter".into(), Value::Object(public));
     }
@@ -3389,8 +3436,9 @@ fn event_for_viewer(event: &Value, user: Option<&Value>, actor: &Value, state: &
         remove_keys(&mut payload, &["item_resistance_sources", "item_immunity_sources", "critical_protection_sources"]);
     }
     if is_type("CombatStarted") {
-        let initiative = public_initiative_for(payload.get("initiative"), source)?;
-        payload.insert("initiative".into(), initiative);
+        sight.initiative(&mut payload, &enemies);
+    } else if let Some(index) = sight.projected_index(&payload, arr(state["mechanics"]["combat"].get("initiative"))) {
+        payload.insert("active_index".into(), index);
     }
     if enemy_actor {
         remove_keys(
@@ -3426,8 +3474,11 @@ fn event_for_viewer(event: &Value, user: Option<&Value>, actor: &Value, state: &
         });
         payload.insert("social_check".into(), social);
     }
+    if hidden_source {
+        visible.shift_remove("actor_id");
+    }
     if is_type("ReactionWindowOpened") {
-        let window = public_reaction_window_for(Some(&Value::Object(payload)), source, actor)?;
+        let window = public_reaction_window_for(Some(&Value::Object(payload)), source, actor, sight)?;
         visible.insert("payload".into(), window);
         return Ok(Some(Value::Object(visible)));
     }
@@ -3446,8 +3497,9 @@ pub fn mechanics_for_viewer(events: Option<&Value>, user: Option<&Value>, actor_
     let empty = Value::Object(Map::new());
     let state = state.unwrap_or(&empty);
     let mut out = Vec::new();
+    let sight = EnemySight::new(state, &viewer_for(Some(state), user, &actor));
     for event in list {
-        if let Some(projected) = event_for_viewer(event, user, &actor, state)? {
+        if let Some(projected) = event_for_viewer(event, user, &actor, state, &sight)? {
             out.push(projected);
         }
     }
@@ -3490,9 +3542,11 @@ pub fn turn_explanation_for_viewer(explanation: Option<&Value>, user: Option<&Va
     let empty = Value::Object(Map::new());
     let state_value = state.unwrap_or(&empty);
     let enemies = enemy_ids(Some(state_value))?;
+    let sight = EnemySight::new(state_value, &viewer_for(Some(state_value), user, &actor_arg(actor_id)));
     let mut out = spread_any(Some(source));
     let commands: Vec<Value> = arr(get(Some(source), "commands"))
         .iter()
+        .filter(|command| !sight.hides(&command["actor_id"]) && !sight.hides(&command["target_id"]))
         .map(|raw| {
             let scene_args = get(Some(raw), "scene_args");
             let command = match scene_args {
@@ -3520,7 +3574,7 @@ pub fn turn_explanation_for_viewer(explanation: Option<&Value>, user: Option<&Va
     out.insert("commands".into(), Value::Array(commands));
     let rolls: Vec<Value> = arr(get(Some(source), "rolls"))
         .iter()
-        .filter(|roll| roll_visible_for(roll, user))
+        .filter(|roll| roll_visible_for(roll, user) && !sight.hides_roll(roll))
         .map(|roll| {
             let roll_ref = Some(roll);
             if !enemies.contains(&js::s(coalesce(get(roll_ref, "actor_id"), get(roll_ref, "actorId")))) {
@@ -3627,9 +3681,13 @@ pub fn turn_result_for_viewer(result: Option<&Value>, user: Option<&Value>, acto
         }
     }
     let enemies = enemy_ids(authoritative)?;
+    let sight = EnemySight::new(authoritative.unwrap_or(&Value::Null), &viewer);
+    if let Some(Value::String(body)) = public_result.get_mut("narration") {
+        sight.redact_combat_text(&visible["narration_message_id"], &visible["narration_speaker"], &visible["narration_author"], body);
+    }
     if let Some(Value::Object(map)) = effects.as_mut() {
         if let Some(roll) = map.get("roll").filter(|roll| js::truthy(Some(roll))).cloned() {
-            if !roll_visible_for(&roll, user) {
+            if !roll_visible_for(&roll, user) || sight.hides_roll(&roll) {
                 map.shift_remove("roll");
             } else if enemies.contains(&js::s(get(Some(&roll), "actor_id"))) {
                 let roll_ref = Some(&roll);
@@ -3673,7 +3731,7 @@ pub fn turn_result_for_viewer(result: Option<&Value>, user: Option<&Value>, acto
     // Броски — из уже спроецированного результата: закрытые корзины внутри
     // броска вырезает общая проекция.
     if let Some(Value::Array(rolls)) = get(Some(&visible), "rolls") {
-        out.insert("rolls".into(), Value::Array(rolls.iter().filter(|roll| roll_visible_for(roll, user)).map(player_roll).collect()));
+        out.insert("rolls".into(), Value::Array(rolls.iter().filter(|roll| roll_visible_for(roll, user) && !sight.hides_roll(roll)).map(player_roll).collect()));
     }
     if let Some(changes @ Value::Array(_)) = get(Some(&visible), "visible_state_changes") {
         if let Some(projected) = mechanics_for_viewer(Some(changes), user, Some(&actor), authoritative)? {

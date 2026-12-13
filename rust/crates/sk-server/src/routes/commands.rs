@@ -70,7 +70,7 @@ use crate::idempotency::key_or_uuid;
 use crate::journal::{append_room_journal, combat_message_id, merchant_message_id, narration_message_id, player_message_id, player_note_author, player_note_from, recent_narrator_texts};
 use crate::merchant_guard::{assert_merchant_idempotency, assert_merchant_result_fingerprint};
 use crate::orchestration::{orchestration, Orchestration};
-use crate::projection::{latest_campaign_state, persist_authoritative_projection, PersistOptions};
+use crate::projection::{latest_normalized_state, persist_authoritative_projection, PersistOptions};
 use crate::room::{get_room, Room};
 use crate::startup::{finish_failed_roll_reservation, RollReservation};
 use crate::state::AppState;
@@ -233,9 +233,10 @@ async fn admit(ctx: &mut RouteCtx, campaign_id: &str, user: Value) -> Result<Adm
         return Err(Stop::Reply(StatusCode::NOT_FOUND, json!({ "error": "Кампания не найдена" })));
     }
     let accounts = state.accounts.clone();
-    let (checked_user, checked_room) = (user.clone(), room.clone());
     let access_span = sk_store::perf::span("admit.can_access_room");
-    let can_access = blocking(move || can_access_room(&accounts, Some(&checked_user), &checked_room)).await??;
+    let (can_access, user, room) = blocking(move || -> Result<_, Failure> {
+        Ok((can_access_room(&accounts, Some(&user), &room)?, user, room))
+    }).await??;
     drop(access_span);
     if !can_access {
         return Err(Stop::Reply(StatusCode::FORBIDDEN, json!({ "error": "Нет доступа к этой кампании" })));
@@ -341,7 +342,7 @@ async fn execute(core: &Rc<GameCore>, state: &Arc<AppState>, admitted: &Admitted
     let user = &admitted.user;
     let body = &admitted.body;
     let room = &admitted.room;
-    let room_state = room.state.clone().unwrap_or(Value::Null);
+    let room_state = room.state.as_ref().unwrap_or(&Value::Null);
     let idempotency_key = admitted.idempotency_key.as_str();
     let caller = Caller::new(user, &admitted.memberships);
     let admin = caller.is_admin();
@@ -361,7 +362,7 @@ async fn execute(core: &Rc<GameCore>, state: &Arc<AppState>, admitted: &Admitted
         let container = js::s(nullish(get(Some(loot), "container_id"), get(Some(loot), "containerId")));
         pending.loot_container_id = sk_core::text::slice(&container, 0, Some(120));
     }
-    let before = latest_campaign_state(core, campaign_id, room.state.as_ref())?;
+    let before = latest_normalized_state(core, campaign_id, room.state.as_ref())?;
 
     // Вход в бой с NPC — отдельная атомарная команда (5559–5564).
     let requested_npc_combat = of_type(&commands, PLAYER_NPC_COMBAT_COMMANDS).len();
@@ -480,6 +481,15 @@ async fn execute(core: &Rc<GameCore>, state: &Arc<AppState>, admitted: &Admitted
         });
     }
     commands = sanitized;
+    // Уже принятый ключ проверяется по прежнему намерению, даже если
+    // теперь цель скрыта. Новый запрос отклоняем до резервирования броска.
+    if !admin && !is_attack_replay {
+        if let Some(error) = commands.iter().find_map(|command| crate::command_guard::private_enemy_target_error(&before, command)) {
+            if core.events.get_by_idempotency_key(campaign_id, idempotency_key)?.is_none() {
+                return Err(error.into());
+            }
+        }
+    }
     // CMD-01/02: повтор ключа сверяется с заявкой в форме санитайзера, до
     // серверных дополнений ниже (5628–5632).
     let request_commands = commands.clone();
@@ -537,10 +547,10 @@ async fn execute(core: &Rc<GameCore>, state: &Arc<AppState>, admitted: &Admitted
         if js::truthy(first) {
             js::s(first)
         } else {
-            string_or_empty(get(Some(&room_state), "activePlayerId"))
+            string_or_empty(get(Some(room_state), "activePlayerId"))
         }
     };
-    let candidates: Vec<&Value> = array(get(Some(&room_state), "players")).iter().chain(array(get(Some(&room_state), "actors"))).collect();
+    let candidates: Vec<&Value> = array(get(Some(room_state), "players")).iter().chain(array(get(Some(room_state), "actors"))).collect();
     let command_actor = candidates.into_iter().find(|candidate| !candidate.is_null() && js::string(nullish(get(Some(candidate), "id"), get(Some(candidate), "actor_id"))) == actor).cloned();
     let controller = {
         let source = command_actor.as_ref();
@@ -568,7 +578,7 @@ async fn execute(core: &Rc<GameCore>, state: &Arc<AppState>, admitted: &Admitted
     let lifecycle_count = of_type(&commands, PLAYER_CHARACTER_LIFECYCLE_COMMANDS).len();
     let item_commands: Vec<Value> = of_type(&commands, PLAYER_ITEM_COMMANDS).into_iter().cloned().collect();
     let attack_commands: Vec<Value> = of_type(&commands, &["MakeAttack"]).into_iter().cloned().collect();
-    let reaction_actor = js::s(get(get(get(get(Some(&room_state), "mechanics"), "combat"), "reaction_window"), "actor_id"));
+    let reaction_actor = js::s(get(get(get(get(Some(room_state), "mechanics"), "combat"), "reaction_window"), "actor_id"));
     let resolves_reaction = commands.iter().any(|command| command_type(command) == "UseCombatAction" && js::s(get(Some(command), "actor_id")) == reaction_actor);
     if let Some(merchant) = merchant_commands.first() {
         let user_id = js::string(user.get("id"));
@@ -725,11 +735,11 @@ async fn execute(core: &Rc<GameCore>, state: &Arc<AppState>, admitted: &Admitted
 
 /// Продолжение боя и свежая голова журнала (5781–5807).
 async fn settle_after_commit(core: &Rc<GameCore>, campaign_id: &str, result: &mut Value, types: &IndexSet<String>, resolves_reaction: bool, idempotency_key: &str) -> Result<(), Stop> {
-    let authoritative = result.get("authoritative_state").cloned().unwrap_or(Value::Null);
-    let original = nullish(result.get("state_version"), get(Some(&authoritative), "state_version")).cloned().unwrap_or(Value::from(0));
+    let authoritative = result.get("authoritative_state").unwrap_or(&Value::Null);
+    let original = nullish(result.get("state_version"), get(Some(authoritative), "state_version")).cloned().unwrap_or(Value::from(0));
     let original_version = js::number(Some(&original));
     let has_type = |kind: &str| types.contains(kind);
-    let combat_active = js::truthy(get(get(get(Some(&authoritative), "mechanics"), "combat"), "active"));
+    let combat_active = js::truthy(get(get(get(Some(authoritative), "mechanics"), "combat"), "active"));
     let should_settle = types.iter().any(|kind| has(PLAYER_COMBAT_COMMANDS, kind)) || ((has_type("UseItem") || has_type("LootContainer")) && combat_active);
     let mechanics = array(result.get("mechanics")).to_vec();
     let turns = if should_settle {
@@ -805,17 +815,17 @@ async fn respond(
     let user = &admitted.user;
     let idempotency_key = admitted.idempotency_key.as_str();
     let actor_value = Value::String(actor.to_string());
-    let committed_state = result.get("authoritative_state").filter(|state| js::truthy(Some(state))).cloned();
+    let committed_state = result.get("authoritative_state").filter(|state| js::truthy(Some(state)));
     let mechanics = array(result.get("mechanics")).to_vec();
     let end_turn = types.contains("EndTurn");
     // Ход, который зовёт рассказчика, узнаётся по тем же событиям, что и
     // реплика; слова игрока к ходу в бою — тоже (5808–5817).
     let player_note = if committed_state.is_some() { player_note_from(&admitted.body) } else { String::new() };
-    let critical_trigger = committed_state.as_ref().and_then(|state| {
+    let critical_trigger = committed_state.and_then(|state| {
         sk_agents::creative_director::critical_moment_for(&mechanics, state)
             .or_else(|| sk_agents::creative_director::hero_flourish_for(&mechanics, state, Some(&Value::String(player_note.clone())), Some(&actor_value)))
     });
-    let tactical = match &committed_state {
+    let tactical = match committed_state {
         Some(state) => {
             let options = json!({ "npcTurns": result.get("npc_turns").cloned().unwrap_or(Value::Null) });
             let options = if result.get("npc_turns").is_some() { options } else { json!({}) };
@@ -823,15 +833,15 @@ async fn respond(
         }
         None => sk_narration::combat_narration::NarrationParts { main: String::new(), sky: String::new() },
     };
-    let voice = sk_narration::combat_narration::combat_journal_voice(&mechanics, committed_state.as_ref().unwrap_or(&Value::Null));
+    let author_state = committed_state.unwrap_or(&Value::Null);
+    let voice = sk_narration::combat_narration::combat_journal_voice(&mechanics, author_state);
     let narration_key_id = combat_message_id(idempotency_key);
-    let author_state = committed_state.clone().unwrap_or(Value::Null);
     let note_entry = (!player_note.is_empty()).then(|| {
         json!({
             "id": player_message_id(&format!("{idempotency_key}:note")),
             "text": player_note,
             "speaker": "player",
-            "author": player_note_author(&author_state, command_actor, Some(&actor_value)),
+            "author": player_note_author(author_state, command_actor, Some(&actor_value)),
         })
     });
     let tactical_text = [tactical.main.as_str(), tactical.sky.as_str()].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" ");
@@ -874,7 +884,7 @@ async fn respond(
             "id": player_message_id(&format!("{idempotency_key}:dialogue")),
             "text": label,
             "speaker": "player",
-            "author": player_note_author(&author_state, command_actor, Some(&actor_value)),
+            "author": player_note_author(author_state, command_actor, Some(&actor_value)),
         }));
         let check_line = sk_story::campaign_dialogues::dialogue_check_line(get(Some(chosen), "check"));
         let reply = js::s(get(Some(chosen), "reply"));
@@ -897,7 +907,7 @@ async fn respond(
     let first_entries: Vec<Value> = note_entry.into_iter().chain(dialogue_entries).chain(turn_entry.clone()).chain(divination).collect();
     // Строка хода ложится в летопись сразу после commit, до ожидания
     // рассказчика (5863–5867).
-    let projected = match &committed_state {
+    let projected = match committed_state {
         Some(state) => {
             let journal = (!first_entries.is_empty()).then(|| Value::Array(first_entries.clone()));
             persist_authoritative_projection(core, campaign_id, state, &mechanics, journal.as_ref(), PersistOptions { force_projector_refresh: false, await_projection: true })?
@@ -907,7 +917,7 @@ async fn respond(
     let mut journaled: Option<Room> = None;
     let mut creative_moment: Option<Value> = None;
     let mut narrator_text = String::new();
-    if let (Some(trigger), Some(state)) = (&critical_trigger, &committed_state) {
+    if let (Some(trigger), Some(state)) = (&critical_trigger, committed_state) {
         // Повтор ключа отдаёт уже записанную реплику, а не зовёт рассказчика
         // второй раз (5871–5879).
         let current = get_room(core, campaign_id)?;
@@ -973,15 +983,15 @@ async fn respond(
             map.insert("creative_provider".into(), nullish(get(creative_moment.as_ref(), "provider"), None).cloned().unwrap_or(Value::Null));
         }
     }
-    let latest_room = match journaled {
+    let mut latest_room = match journaled {
         Some(room) => Some(room),
         None if critical_trigger.is_some() => Some(get_room(core, campaign_id)?),
         None => projected,
     };
     // `latestRoom?.state ?? committedState`: без состояния — поле `undefined`.
-    let response_state: Option<Value> = match latest_room.as_ref().and_then(|room| room.state.clone()) {
+    let response_state: Option<Value> = match latest_room.as_mut().and_then(|room| room.state.take()) {
         Some(state) => Some(state),
-        None => result.get("authoritative_state").cloned(),
+        None => result.get_mut("authoritative_state").map(Value::take),
     };
     let merchant_view = match (merchant_commands.first(), &response_state) {
         (Some(command), Some(state)) if js::truthy(Some(state)) => sk_economy::merchant_economy::merchant_view_for(state, get(Some(command), "merchant_id"), get(Some(command), "actor_id")),
