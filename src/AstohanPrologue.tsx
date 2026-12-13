@@ -41,6 +41,7 @@ function AstohanPrologue({ onFinish }: { onFinish: () => void }) {
   const speech = useRef<ReturnType<typeof sceneSpeech> | null>(null)
   const progress = useRef(0)
   const [mode, setMode] = useState<Mode>(() => reducedMotion().matches ? 'full' : 'play')
+  const [readingAloud, setReadingAloud] = useState(false)
   const playing = mode === 'play'
   const full = mode === 'full'
 
@@ -51,7 +52,7 @@ function AstohanPrologue({ onFinish }: { onFinish: () => void }) {
     const hide = () => { if (document.hidden) setMode(current => current === 'play' ? 'pause' : current) }
     element.showModal()
     control.current?.focus()
-    speech.current = sceneSpeech(voice.current!, false)
+    speech.current = sceneSpeech(voice.current!, false, setReadingAloud)
     motion.addEventListener('change', reduce)
     document.addEventListener('visibilitychange', hide)
     return () => {
@@ -122,7 +123,12 @@ function AstohanPrologue({ onFinish }: { onFinish: () => void }) {
     </div>}
     <div className="sp-top">
       <button type="button" className="sp-skip" onClick={onFinish}>Пропустить</button>
-      <button type="button" className="sp-skip" ref={voice} />
+      <div className="sp-voice">
+        <button type="button" className="sp-skip" ref={voice} />
+        {readingAloud && <button type="button" className="sp-skip" onClick={toggle}>
+          {playing ? 'Стоп' : 'Продолжить'}
+        </button>}
+      </div>
     </div>
     <div className="sp-head">
       <h1 id="sk-prologue-title">Асстоханские равнины</h1>
@@ -141,7 +147,7 @@ function AstohanPrologue({ onFinish }: { onFinish: () => void }) {
       <div className="sp-actions">
         <button type="button" ref={control} onClick={toggle}>
           <Icon size={18} aria-hidden="true" />
-          {playing ? 'Пауза' : mode === 'pause' ? 'Продолжить' : full && reducedMotion().matches ? 'С прокруткой' : 'Сначала'}
+          {playing ? 'Пауза' : mode === 'pause' ? (readingAloud ? 'Продолжить пролог' : 'Продолжить') : full && reducedMotion().matches ? 'С прокруткой' : 'Сначала'}
         </button>
         {!full && <button type="button" onClick={() => setMode('full')}><BookOpen size={18} aria-hidden="true" />Весь текст</button>}
         <button type="button" className="sp-done" onClick={onFinish}>Я прочитал</button>

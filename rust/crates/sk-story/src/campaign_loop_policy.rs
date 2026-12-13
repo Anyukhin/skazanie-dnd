@@ -607,7 +607,8 @@ fn intent_for_type(kind: &str, state: &Value, open_quest: Option<&Value>) -> Res
             let location = jstext::lower(&clean(path(state, &["scene", "location"]), 180));
             let npc = array(path(state, &["social", "npcs"])).iter().find(|entry| {
                 let entry_location = get(Some(entry), "location");
-                !js::is_false(get(Some(entry), "available"))
+                !sk_social::npc_social::background_resident(entry)
+                    && !js::is_false(get(Some(entry), "available"))
                     && (!js::truthy(entry_location) || location.is_empty() || jstext::lower(&clean(entry_location, 180)) == location)
             });
             let mut intent = Map::new();

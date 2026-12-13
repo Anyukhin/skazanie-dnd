@@ -173,7 +173,8 @@ export function createResidentMotion(model: ActorModel, actor: BoardAnimationAct
       cell = to
     } else if (moving && !canStep(moving.from)) moving = null
   }
-  function frame(now: number, dt: number, hero: Cell | undefined, talking: boolean) {
+  function frame(now: number, dt: number, hero: Cell | undefined, talking: boolean,
+    exchange?: { partner: Cell; speaking: boolean; elapsed: number }) {
     if (talking || (moving && now - moving.start >= 1.04)) moving = null
     const amount = moving ? smoothstep(now - moving.start, 0, 1.04) : 1
     const gait = moving ? smoothstep(amount, 0, .1) * (1 - smoothstep(amount, .9, 1)) : 0
@@ -185,18 +186,22 @@ export function createResidentMotion(model: ActorModel, actor: BoardAnimationAct
     const work = smoothstep(cycle, 0, 1.2) * (1 - smoothstep(cycle, 5.2, 6.5))
     if (hero && !near) arrived = now
     near = !!hero
-    const greeting = hero && !talking && !moving && now - arrived < 2.45
-    attention = damp(attention, talking || greeting ? 1 : 0, 5, dt)
+    const greeting = hero && !exchange && !talking && !moving && now - arrived < 2.45
+    attention = damp(attention, talking || greeting || exchange ? 1 : 0, 5, dt)
     const gesture = court && rig ? courtGesture(court, t) : undefined
     const weight = gesture ? (1 - attention) * (1 - gait) : 0
     const bearing = moving ? Math.atan2(cell.x - moving.from.x, cell.y - moving.from.y)
+      : exchange ? Math.atan2(exchange.partner.x - x, exchange.partner.y - y)
       : hero && (talking || greeting) ? Math.atan2(hero.x - x, hero.y - y)
         : homeYaw + (gesture?.yaw ?? .17 * sin(t * .81))
     const turn = bearing - yaw
     yaw += Math.atan2(sin(turn), cos(turn)) * (1 - Math.exp(-dt * (moving ? 15 : 4)))
     const scan = gesture?.gaze ?? (kind === 'watch' ? .65 * sin(t * 1.05) : (.11 + .38 * (1 - work)) * sin(1.42 * t))
-    gaze = damp(gaze, moving || talking ? 0 : greeting ? T.MathUtils.clamp(Math.sin(turn), -.75, .75) : scan, 7, dt)
-    const nod = greeting ? .14 * Math.max(0, sin((now - arrived - .35) * 5)) * (1 - smoothstep(now - arrived, .7, 1.15)) : 0
+    gaze = damp(gaze, moving || talking ? 0 : greeting || exchange ? T.MathUtils.clamp(Math.sin(turn), -.75, .75) : scan, 7, dt)
+    const nod = exchange ? exchange.speaking
+      ? .048 * sin(exchange.elapsed * 7) * smoothstep(exchange.elapsed, 0, .45)
+      : .14 * sin(PI * smoothstep(exchange.elapsed, 1.25, 2.05))
+      : greeting ? .14 * Math.max(0, sin((now - arrived - .35) * 5)) * (1 - smoothstep(now - arrived, .7, 1.15)) : 0
     if (rig) rig.pose(t, amount * 2, gait, work * (1 - attention) * (1 - gait), gaze, nod, gesture, weight)
     else if (!talking) {
       if (moving) model.setPose('walk', (amount * 2) % 1)

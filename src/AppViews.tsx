@@ -17,6 +17,7 @@ import {
 } from './app-shared'
 import { chronicleFollowAfterScroll, chronicleMatchesFilter, chronicleMessageText, isChronicleNearBottom, recentChronicleMessages, type ChronicleFilter } from './chat-chronicle.mjs'
 import { VoiceSettings } from './VoiceSettings'
+import { VoiceAction, VoiceButtons, type VoicePlayer } from './VoiceButtons'
 import type { LocalVoice } from './local-voices'
 import type { NarrationVoiceMode } from './narration-tts.mjs'
 import { campaignClockLabel, localizedQuestClockLabel } from './desktop-ui.mjs'
@@ -678,8 +679,8 @@ function ChronicleNarrationPreview({ campaignId, connected, messages, visible }:
   ))
 }
 
-export function ChatPanel({ onOpenJournal, campaignId, connected, messages, isNarrating, interaction, scenarioChoices, players, typingActorIds, currentPlayerId, canAct, combatActive, suggestedActions, sceneKey, onVote, onAbstain, onRollInteraction, onContinueInteraction, onScenarioChoice, onWhy, onSpeak, combatBeatsFor }: {
-  campaignId: string; connected: boolean; messages: ReturnType<typeof useGameSession>['state']['messages']; isNarrating: boolean; interaction?: AgentInteraction | null; scenarioChoices?: ScenarioChoice[]; players: Player[]; typingActorIds: string[]; currentPlayerId: string; canAct: boolean; combatActive: boolean; suggestedActions: Array<{ id: string; text: string }>; sceneKey: string; onVote: (optionId: string) => void; onAbstain: () => void; onRollInteraction: () => void; onContinueInteraction: () => void; onScenarioChoice?: (choice: ScenarioChoice) => void; onWhy: () => void; onSpeak?: ((text: string) => void) | null
+export function ChatPanel({ onOpenJournal, campaignId, connected, messages, isNarrating, interaction, scenarioChoices, players, typingActorIds, currentPlayerId, canAct, combatActive, suggestedActions, sceneKey, onVote, onAbstain, onRollInteraction, onContinueInteraction, onScenarioChoice, onWhy, narration, combatBeatsFor }: {
+  campaignId: string; connected: boolean; messages: ReturnType<typeof useGameSession>['state']['messages']; isNarrating: boolean; interaction?: AgentInteraction | null; scenarioChoices?: ScenarioChoice[]; players: Player[]; typingActorIds: string[]; currentPlayerId: string; canAct: boolean; combatActive: boolean; suggestedActions: Array<{ id: string; text: string }>; sceneKey: string; onVote: (optionId: string) => void; onAbstain: () => void; onRollInteraction: () => void; onContinueInteraction: () => void; onScenarioChoice?: (choice: ScenarioChoice) => void; onWhy: () => void; narration?: { player: VoicePlayer; voice: LocalVoice } | null
   onOpenJournal?: () => void
   /** Записи боя под строкой летописи: плашки бросков и строки по существам (`combatBeatsView`). */
   combatBeatsFor?: (messageId: string) => CombatBeatsView | null
@@ -698,13 +699,21 @@ export function ChatPanel({ onOpenJournal, campaignId, connected, messages, isNa
   const [followLatest, setFollowLatest] = useState(true)
   const [unreadCount, setUnreadCount] = useState(0)
   const lastScrollTopRef = useRef(0)
+  const readingId = narration?.player.playing
+  const readingText = readingId ? messages.find(message => message.id === readingId)?.text : undefined
+  const bindControl = narration?.player.bindControl
+  useEffect(() => readingId ? bindControl?.() : undefined, [readingId, readingText, bindControl])
   const visibleMessages = useMemo(
     // Врезка «Пока вас не было…» и конверт почты приходят системной записью, но
     // читаются как рассказ: под фильтром «Бой» им не место.
-    () => historyOpen
-      ? messages.filter((message) => chronicleMatchesFilter(message.speaker, filter, Boolean(message.offscreen || message.letter || message.beast)))
-      : recentChronicleMessages(messages),
-    [historyOpen, filter, messages],
+    () => {
+      if (historyOpen) return messages.filter((message) => chronicleMatchesFilter(message.speaker, filter, Boolean(message.offscreen || message.letter || message.beast)))
+      const recent = recentChronicleMessages(messages)
+      // Кнопка продолжения остаётся доступной, пока приходят новые записи.
+      if (!readingId || recent.some(message => message.id === readingId)) return recent
+      return messages.filter(message => message.id === readingId || recent.includes(message))
+    },
+    [historyOpen, filter, messages, readingId],
   )
   const visibleCountRef = useRef(visibleMessages.length)
   const followLatestRef = useRef(followLatest)
@@ -834,8 +843,8 @@ export function ChatPanel({ onOpenJournal, campaignId, connected, messages, isNa
               {historyOpen && message.roll && <button className="why-link game-action is-compact" onClick={onWhy} disabled={isNarrating}><HelpCircle size={15} />Почему так?</button>}
               {/* Озвучка ручным нажатием. Кнопки нет вовсе, если игрок выключил
                   озвучку или в системе нет русского голоса. */}
-              {message.speaker === 'narrator' && onSpeak && (
-                <button className="why-link game-action is-compact" type="button" onClick={() => onSpeak(message.text)} aria-label="Озвучить рассказ"><Volume2 size={15} />Озвучить</button>
+              {message.speaker === 'narrator' && narration && (
+                <VoiceButtons {...narration} id={message.id} text={message.text} chronicle />
               )}
             </div>
           </article>
@@ -881,6 +890,7 @@ export function ChatPanel({ onOpenJournal, campaignId, connected, messages, isNa
         <dialog ref={historyRef} className="chronicle-history" aria-label="Вся лента" onClose={() => setHistoryOpen(false)}>
           <header>
             <strong>Хроника</strong>
+            {filter === 'combat' && readingId && narration && <VoiceAction player={narration.player} />}
             <button type="button" className="icon-button" aria-label="Закрыть ленту" onClick={() => historyRef.current?.close()}><X size={20} /></button>
           </header>
           <nav className="chronicle-filters" aria-label="Фильтр хроники">

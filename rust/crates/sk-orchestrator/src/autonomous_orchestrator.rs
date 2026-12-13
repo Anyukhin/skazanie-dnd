@@ -877,7 +877,11 @@ fn available_npc(state: &Value, requested_id: Option<&Value>) -> Option<Value> {
     list(at(Some(state), &["social", "npcs"]))
         .iter()
         .find(|npc| {
-            if js::truthy(requested_id) && !same(get(Some(npc), "id"), requested_id) {
+            if js::truthy(requested_id) {
+                if !same(get(Some(npc), "id"), requested_id) {
+                    return false;
+                }
+            } else if sk_social::npc_social::background_resident(npc) {
                 return false;
             }
             let now = npc_profile_at_world_time(npc, state);

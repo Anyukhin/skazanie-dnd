@@ -31,11 +31,12 @@ pub(super) fn input(batch: &Batch, focus: usize) -> (Value, Vec<String>) {
 
 // Отсекаем предложения о событиях, поручениях, платежах и результате
 // действий. Для фона лучше пропустить сомнительную реплику.
-fn suitable(text: &str) -> bool {
+fn suitable(text: &str, question: bool) -> bool {
     if text.chars().count() > 120 || !text.starts_with(|c| matches!(c, 'А'..='Я'|'Ё')) {
         return false;
     }
-    let Some(sentence) = text.strip_suffix(['.', '!', '…']) else { return false };
+    let sentence = if question { text.strip_suffix('?') } else { text.strip_suffix(['.', '!', '…']) };
+    let Some(sentence) = sentence else { return false };
     let mut chars = sentence.chars();
     chars.next();
     if !chars.all(|c| matches!(c, 'а'..='я'|'ё'|' '|','|'-'|'—')) || !sentence.ends_with(|c| matches!(c, 'а'..='я'|'ё')) {
@@ -63,10 +64,14 @@ pub(super) fn validate(batch: &Batch, keys: &[String], raw: &str) -> Vec<Line> {
     if keys.len() != values.len() || !keys.iter().all(|key| values.get(key).is_some_and(Value::is_string)) {
         return vec![];
     }
-    batch.speakers.iter().zip(keys).filter_map(|(speaker, key)| {
+    let lines: Vec<_> = batch.speakers.iter().zip(keys).filter_map(|(speaker, key)| {
         let text = values[key].as_str()?.trim_matches(' ');
-        suitable(text).then(|| Line { npc_id: speaker.id.clone(), text: text.to_owned() })
-    }).collect()
+        suitable(text, batch.pair && key == "n1").then(|| Line { npc_id: speaker.id.clone(), text: text.to_owned() })
+    }).collect();
+    if batch.pair && !super::pair::connected(&lines) {
+        return vec![];
+    }
+    lines
 }
 
 #[cfg(test)]
@@ -77,7 +82,7 @@ mod tests {
     #[test]
     fn only_short_russian_background_speech() {
         for text in ["Перебираю травы, а руки пахнут мятой.", "Эх, как запуталась леска!"] {
-            assert!(suitable(text), "{text}");
+            assert!(suitable(text, false), "{text}");
         }
         for text in [
             "Смотри, узел опять путается.", "Считаю, не пропусти лишнее.",
@@ -86,13 +91,13 @@ mod tests {
             "Пусть игрок бросит кубик.", "Привет!", "Кто там?", "Запах трав хорош. Но горчит.", "Вот и <b>травы</b> готовы!",
             "Травы: я перебираю их.", "Как хорошо пахнут herbs.", "Смотрю на\nтравы вокруг.", "— Я перебираю пахучие травы.",
         ] {
-            assert!(!suitable(text), "{text}");
+            assert!(!suitable(text, false), "{text}");
         }
     }
 
     #[test]
     fn keys_are_positional_and_invented_entries_discard_the_batch() {
-        let batch = Batch { room: "PRIVATE".into(), location: "secret".into(), seed: String::new(), level: 0, speakers: vec![
+        let batch = Batch { pair: false, room: "PRIVATE".into(), location: "secret".into(), seed: String::new(), level: 0, speakers: vec![
             Speaker { id: "resident-hidden-id".into(), voice: "Тихо".into(), role: "Травница".into(), activity: "Перебирает травы".into(), kind: "tend".into() }
         ] };
         let (payload, keys) = input(&batch, 0);

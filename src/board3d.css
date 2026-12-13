@@ -176,10 +176,12 @@
 .board3d-labels { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
 .board3d-resident-line {
   position: absolute;
-  z-index: 2;
+  z-index: 4;
   transform: translate(-50%, -100%);
   width: max-content;
-  max-width: min(212px, 85%);
+  box-sizing: border-box;
+  max-width: min(284px, 85%);
+  overflow-wrap: anywhere;
   padding: 4px 8px;
   background: #21190fe6;
   color: #f7eaca;
@@ -188,7 +190,14 @@
   text-align: center;
   pointer-events: none;
 }
+.board3d-resident-line[data-speaker]:not([data-speaker=""])::before {
+  content: attr(data-speaker);
+  display: block;
+  font: 600 14px/1.4 var(--f-ui);
+  color: #ffd58a;
+}
 .board3d-resident-line:empty,
+body:has(dialog[open], [role="dialog"][aria-modal="true"], [role="menu"], .board3d-view[open]) .board3d-resident-line,
 .board3d:has(.neutral-token-menu) .board3d-resident-line { display: none; }
 .board3d-cell { position: absolute; display: block; transform: translate(-50%, -50%); pointer-events: none; border: 0; background: transparent; }
 .board3d-cell-action { position: absolute; inset: 0; opacity: 0; pointer-events: none; }

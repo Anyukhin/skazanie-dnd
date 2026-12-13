@@ -90,7 +90,7 @@ pub fn plan_resident_step(state: &Value, from: Option<&Value>, unsafe_at: impl F
     let combat = &state["mechanics"]["combat"];
     let gallery = council_gallery(state);
     let ordinary = state["resident_policy_id"] == crate::residents::POLICY;
-    if (!ordinary && !gallery) || combat["active"] == true || !combat["reaction_window"].is_null() {
+    if combat["active"] == true || !combat["reaction_window"].is_null() {
         return None;
     }
     let location = scene_location_id(state);
@@ -99,7 +99,8 @@ pub fn plan_resident_step(state: &Value, from: Option<&Value>, unsafe_at: impl F
         .filter(|npc| {
             let id = npc["id"].as_str().unwrap_or_default();
             let tags = array(npc.get("tags"));
-            (ordinary && id.starts_with("resident-") && tags.iter().any(|tag| tag == "resident"))
+            ((ordinary || tags.iter().any(|tag| tag == "resident-walk")) && id.starts_with("resident-")
+                && tags.iter().any(|tag| tag == "resident") && !tags.iter().any(|tag| tag == "fixed-post"))
                 || (gallery && !gallery_route(id).is_empty() && tags.iter().any(|tag| tag == "post:gallery"))
         })
         .filter(|npc| npc_at_current_location(Some(npc), state))
@@ -161,7 +162,11 @@ pub fn plan_resident_step(state: &Value, from: Option<&Value>, unsafe_at: impl F
         let anchor = post["anchor_prop_id"].as_str().unwrap_or_default();
         let route = gallery_route(id);
         let mut reason = "resident-step-v1";
-        let (ax, ay) = if anchor.is_empty() {
+        let station = residents.iter().find(|npc| npc["id"] == id).and_then(|npc| tag_suffix(npc, "station:"));
+        let (ax, ay) = if let Some(station) = station {
+            let (ax, ay) = station.split_once(',')?;
+            (ax.parse().ok()?, ay.parse().ok()?)
+        } else if anchor.is_empty() {
             // На пустой автокарте каждый участок 3×3 имеет неизменный центр.
             // Шаги не выводят за его границу даже после перезапуска.
             (x / 3 * 3 + 1, y / 3 * 3 + 1)

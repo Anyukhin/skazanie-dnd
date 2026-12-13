@@ -15,6 +15,7 @@ use crate::dispatch::{RouteCtx, RouteFuture};
 use crate::error::{ApiError, ApiResult, Failure};
 use crate::http::json;
 
+mod pair;
 mod queue;
 mod speech;
 pub(crate) use queue::Ambient;
@@ -24,6 +25,8 @@ pub(crate) use queue::Ambient;
 struct Request {
     actor_id: String,
     npc_ids: Vec<String>,
+    #[serde(default)]
+    pair: bool,
 }
 
 impl Request {
@@ -37,7 +40,13 @@ impl Request {
         if !(1..=4).contains(&req.npc_ids.len()) || !valid(&req.actor_id) || !req.npc_ids.iter().all(valid) {
             return Err(invalid());
         }
-        req.npc_ids.sort_unstable();
+        if req.pair {
+            if req.npc_ids.len() != 2 {
+                return Err(invalid());
+            }
+        } else {
+            req.npc_ids.sort_unstable();
+        }
         if req.npc_ids.windows(2).any(|ids| ids[0] == ids[1]) {
             return Err(invalid());
         }
@@ -73,6 +82,7 @@ struct Batch {
     level: i64,
     seed: String,
     speakers: Vec<Speaker>,
+    pair: bool,
 }
 
 fn in_sight(scene: &Scene<'_>, from: Point, to: Point) -> bool {
@@ -126,6 +136,7 @@ fn in_sight(scene: &Scene<'_>, from: Point, to: Point) -> bool {
 fn batch_for(state: &Value, room: &str, user: &Value, req: &Request) -> Result<Option<Batch>, Failure> {
     let combat = &state["mechanics"]["combat"];
     if state["sessionCode"] != room || combat["active"] == true || !combat["reaction_window"].is_null()
+        || !state["agentInteraction"].is_null() || state["isNarrating"] == true
         || !sk_director::campaign_lifecycle::assert_campaign_playable(state).is_ok_and(|lifecycle| lifecycle["status"] == "active")
         || !party_hero_ids(state).contains(&req.actor_id)
         || !array(&state["players"]).iter().any(|hero| hero["id"] == req.actor_id && hero["hp"].as_f64().is_some_and(|hp| hp > 0.0))
@@ -137,7 +148,7 @@ fn batch_for(state: &Value, room: &str, user: &Value, req: &Request) -> Result<O
     let viewer = json!({"role":"player","id":user["id"]});
     let Some(view) = campaign_state_for_viewer(Some(state), Some(&viewer), Some(&json!(req.actor_id)))? else { return Ok(None) };
     let scene = Scene::new(state);
-    let speakers: Vec<_> = req.npc_ids.iter().filter_map(|id| {
+    let visible: Vec<_> = req.npc_ids.iter().filter_map(|id| {
         let npc = array(&view["scene_npcs"]).iter().find(|npc| npc["id"] == *id)?;
         let profile = array(&view["social"]["npcs"]).iter().find(|npc| npc["id"] == *id)?;
         let at = Point::new(npc["x"].as_i64()? as f64, npc["y"].as_i64()? as f64);
@@ -147,17 +158,24 @@ fn batch_for(state: &Value, room: &str, user: &Value, req: &Request) -> Result<O
         {
             return None;
         }
-        Some(Speaker {
+        Some((at, Speaker {
             id: id.clone(),
             role: sk_core::text::head(npc["role"].as_str()?, 80),
             voice: sk_core::text::head(profile["voice"].as_str().unwrap_or_default(), 160),
             activity: npc["activity"]["text"].as_str()?.to_owned(),
             kind: npc["activity"]["kind"].as_str()?.to_owned(),
-        })
+        }))
     }).collect();
+    if req.pair {
+        let [(a, _), (b, _)] = visible.as_slice() else { return Ok(None) };
+        if a == b || (a.x - b.x).hypot(a.y - b.y) > 3.0 || !in_sight(&scene, *a, *b) {
+            return Ok(None);
+        }
+    }
+    let speakers: Vec<_> = visible.into_iter().map(|(_, speaker)| speaker).collect();
     let Some(map) = scene.map() else { return Ok(None) };
     Ok((!speakers.is_empty()).then(|| Batch {
-        room: room.to_owned(), location: location.to_owned(), seed: map.seed.clone(), level: map.level_index, speakers
+        room: room.to_owned(), location: location.to_owned(), seed: map.seed.clone(), level: map.level_index, speakers, pair: req.pair
     }))
 }
 
@@ -183,7 +201,10 @@ pub(super) fn handle(ctx: &mut RouteCtx) -> RouteFuture<'_> {
         let user = require_user(ctx).await?;
         let room = ctx.param(0).to_ascii_uppercase();
         req.authorize(&user, &room)?;
-        let Some(engine) = &ctx.state.ambient_engine else { return response(&[], 300_000) };
+        let engine = ctx.state.ambient_engine.as_ref();
+        if !req.pair && engine.is_none() {
+            return response(&[], 300_000);
+        }
         let viewer = user["id"].as_str().unwrap_or_default();
         if ctx.state.limits.exceeds_rate(&format!("ambient:{viewer}"), 24, Some(60_000)) {
             return response(&[], 60_000);
@@ -192,9 +213,14 @@ pub(super) fn handle(ctx: &mut RouteCtx) -> RouteFuture<'_> {
         let Some(batch) = batch_for(&state, &room, &user, &req)? else { return response(&[], 10_000) };
         drop(state);
         let ambient = &ctx.state.ambient;
-        let retry = ambient.prepare(engine, &batch, &ctx.state.limits, viewer).await;
-        if let Some(ms) = retry {
-            return response(&[], ms);
+        if let Some(engine) = engine {
+            let prepare = ambient.prepare(engine, &batch, &ctx.state.limits, viewer);
+            if batch.pair {
+                // На холодном запуске Inkling закончит подготовку в фоне.
+                let _ = tokio::time::timeout(std::time::Duration::from_millis(1200), prepare).await;
+            } else if let Some(ms) = prepare.await {
+                return response(&[], ms);
+            }
         }
         // За время генерации могли измениться сессия, назначение героя,
         // карта, двери, туман, занятие или бой. Пакет выдаётся целиком только
@@ -204,6 +230,10 @@ pub(super) fn handle(ctx: &mut RouteCtx) -> RouteFuture<'_> {
         let (latest, state) = head(ctx, &room).await?;
         if current["id"] != user["id"] || (latest != version && batch_for(&state, &room, &current, &req)?.as_ref() != Some(&batch)) {
             return response(&[], 5_000);
+        }
+        if batch.pair {
+            let now = sk_core::clock::now_ms().max(0) as u64;
+            return response(&ambient.exchange(&batch, now / 45_000), 45_000 - now % 45_000);
         }
         let lines = ambient.take(&batch, viewer);
         response(&lines, 45_000)

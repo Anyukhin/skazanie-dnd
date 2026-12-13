@@ -193,9 +193,16 @@ test('при открытии, повторе и смене сцены звук 
     assert.equal(first.voice, voice)
     assert.equal(scene.hold(5), false)
     first.onstart()
+    assert.equal(first.volume, .75)
+    catalog.setVoiceVolume(.37)
+    assert.equal(first.volume, .37)
     assert.equal(scene.hold(25), true)
     assert.equal(scene.hold(3000), false)
     scene.pause(true)
+    scene.pause(true)
+    catalog.setVoiceVolume(.75)
+    assert.equal(first.volume, .75)
+    scene.pause(false)
     scene.pause(false)
     scene.reset()
     scene.say('Повтор.')
@@ -209,6 +216,27 @@ test('при открытии, повторе и смене сцены звук 
     assert.equal(calls.shift().text, 'Вторая сцена.')
     assert.equal(calls.shift(), 'cancel')
   }
+  const speech = catalog.playVoice({ id: 'device:test', name: voice.name, device: voice }, ['Первая.', 'Вторая.'], 'ares')
+  const first = calls.shift()
+  first.onstart()
+  speech.pause(true)
+  assert.equal(catalog.hasPausedVoice(), true)
+  first.onend()
+  assert.deepEqual(calls.splice(0), ['pause'])
+  catalog.setVoiceVolume(.25)
+  speech.pause(false)
+  assert.equal(catalog.hasPausedVoice(), false)
+  assert.equal(calls.shift(), 'resume')
+  const last = calls.shift()
+  assert.equal(last.text, 'Вторая.')
+  assert.equal(last.volume, .25)
+  const lateStart = last.onstart
+  const lateEnd = last.onend
+  speech.cancel()
+  lateStart()
+  lateEnd()
+  assert.deepEqual(calls, ['cancel'])
+  catalog.setVoiceVolume(.75)
 })
 
 test('BotChat озвучивает только выбранную роль. Отмена запроса и поздний ответ сохраняют тишину', async t => {
@@ -235,13 +263,14 @@ test('BotChat озвучивает только выбранную роль. О�
       return new Promise(resolve => { respond = resolve })
     },
   }
-  let source
+  let source, context, level
   globalThis.window.AudioContext = class {
     currentTime = 0
     state = 'running'
-    async resume() {}
-    async close() {}
-    createGain() { return { gain: {}, connect() {} } }
+    async resume() { context = this; this.state = 'running' }
+    async suspend() { this.state = 'suspended' }
+    async close() { this.state = 'closed' }
+    createGain() { level = {}; return { gain: level, connect() {} } }
     async decodeAudioData(bytes) {
       assert.ok(bytes instanceof ArrayBuffer)
       return { duration: 1 }
@@ -307,16 +336,41 @@ test('BotChat озвучивает только выбранную роль. О�
   assert.deepEqual(waves, ['play', 'pause'])
   playback.cancel()
   const progress = []
-  catalog.playVoice(catalog.chosenVoice(voicesList, 'ares'), ['Раз.', 'Два.'], 'ares', {
+  const long = catalog.playVoice(catalog.chosenVoice(voicesList, 'ares'), ['Раз.', 'Два.'], 'ares', {
     preparing: (index, total) => progress.push([index, total]),
     start: () => progress.push('start'), finish: error => progress.push(error),
   })
   respond(wav())
   await settle()
-  source.onended()
+  const first = source
+  context.currentTime = .42
+  long.pause(true)
+  assert.equal(catalog.hasPausedVoice(), true)
+  assert.equal(context.state, 'suspended')
+  assert.equal(long.waveTime(), .42)
+  catalog.setVoiceVolume(.33)
+  assert.equal(level.value, .33)
+  long.pause(false)
+  assert.equal(context.state, 'running')
+  assert.equal(long.waveTime(), .42)
+  assert.equal(first, source)
+  assert.equal(requests.length, 5)
+  long.pause(true)
+  const lateEnd = source.onended
+  lateEnd()
+  assert.equal(requests.length, 5, 'на паузе не запрашиваем следующую часть')
+  long.pause(false)
   respond(wav())
   await settle()
+  assert.equal(level.value, .33)
+  assert.equal(long.waveTime(), 0)
+  assert.notEqual(first, source)
+  lateEnd()
+  assert.equal(context.state, 'running')
   source.onended()
+  assert.equal(context.state, 'closed')
+  assert.equal(catalog.hasPausedVoice(), false)
+  catalog.setVoiceVolume(.75)
   assert.deepEqual(progress, [[1, 2], 'start', [2, 2], 'start', false])
   globalThis.window.location.hostname = 'remote.example'
   let rejected = false

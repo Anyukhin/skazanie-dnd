@@ -1,6 +1,6 @@
 import { ABILITY_LABELS } from './app-shared'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Square, Volume2 } from 'lucide-react'
+import { VoiceButtons } from './VoiceButtons'
 import { kingId } from './astohan-council'
 import { chosenVoice, observeVoices, type LocalVoice } from './local-voices'
 import { useVoicePlayback } from './useVoicePlayback'
@@ -25,16 +25,10 @@ export function NpcTranscript({ entries, heroId, npcId, npcName, greeting, playe
   const role = npcId === kingId ? 'ares' : 'narrator'
   const [voices, setVoices] = useState<LocalVoice[]>([])
   useEffect(() => observeVoices(setVoices), [])
-  const { playing, status, toggle } = useVoicePlayback()
+  const player = useVoicePlayback()
   const voice = chosenVoice(voices, role)
   function playback(id: string, text: string) {
-    return <div className="npc-read">
-      <button type="button" className="game-action is-compact" data-sound="none"
-        title={voice?.name} onClick={() => toggle(id, text, role, voice)}>
-        {playing === id ? <><Square size={14} />Стоп</> : <><Volume2 size={16} />Озвучить</>}
-      </button>
-      {status?.id === id && <small role="status">{status.message}</small>}
-    </div>
+    return <VoiceButtons player={player} id={id} text={text} role={role} voice={voice} />
   }
   useLayoutEffect(() => {
     const box = log.current

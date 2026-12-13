@@ -938,7 +938,7 @@ function addProps(map: TacticalMap, parent: THREE.Group, lighting: boolean, poin
       // квадрата. Подгоняем основание под занимаемые клетки, сохраняя высоту.
       const round = prop.id === 'council-table' && prop.assetId === 'table_round'
       const desk = prop.id === 'archive-desk' && prop.assetId === 'table_small'
-      const shelf = prop.id === 'east-books' && prop.assetId === 'bookshelf'
+      const shelf = (prop.id === 'east-books' || prop.id === 'west-books') && prop.assetId === 'bookshelf'
       if (!prop.rotation && prop.footprint.length === 4 && (round || desk || shelf)) {
         const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3())
         if (size.x > .1 && size.z > .1) {

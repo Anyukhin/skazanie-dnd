@@ -15,7 +15,12 @@
   gap: 8px;
 }
 .voice-settings label { display: grid; min-width: 0; gap: 6px; font: 600 var(--fs-md) var(--f-serif) }
-.voice-settings select, .voice-settings input {
+.voice-settings .voice-volume { grid-template-columns: 1fr auto; align-items: center; }
+.voice-volume output { font-variant-numeric: tabular-nums; color: var(--acc2); }
+.voice-settings .voice-volume input { width: 100%; margin: 0; grid-column: 1 / -1; height: 24px; cursor: pointer; accent-color: var(--acc); }
+.voice-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+.voice-buttons small { font: var(--fs-sm)/1.4 var(--f-ui); color: var(--text2); }
+.voice-settings select, .voice-settings input[type=search] {
   width: 100%; min-width: 0; height: 38px; padding: 0 10px;
   background: var(--well); color: var(--text);
   border: 1px solid var(--line); border-radius: 5px;

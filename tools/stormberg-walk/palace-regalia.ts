@@ -1,3 +1,4 @@
+import { pillar } from '../../src/astohan-scenery/palace-ornaments'
 import * as THREE from 'three'
 import { bronze, crimson, ebony, gilt, half, linen, navy, oak, sides, walnut, type Frame, type Place } from './palace-atelier'
 import type { Entry } from './inspect'
@@ -79,33 +80,7 @@ export function displays(place: Place, paint: Paint) {
 export function column(place: Place, object: THREE.Object3D, bounds: THREE.Box3, shade: THREE.Material) {
   const { x, z } = object.position
   object.visible = false
-  const p = place(x, z)
   bounds.min.set(x - .283, 0, z - .283)
   bounds.max.set(x + .283, 3.2, z + .283)
-  const stone = '#a59483', pearl = '#d9c4a0'
-  p.art(0, .025, 0, 1.108, 1.108, shade, -half)
-  p.disc(0, 1.493, 0, .39, 2.466, stone)
-  for (const h of [.081, 3.071]) {
-    p.box(0, h, 0, .567, .172, .567, stone)
-    p.box(0, h + .074, 0, .582, .033, .582, pearl)
-  }
-  for (const h of [.199, .347, 2.672, 2.924]) {
-    p.disc(0, h, 0, .527, .069, walnut)
-    p.disc(0, h + .031, 0, .531, .032, gilt)
-  }
-  p.bell(0, .274, 0, .503, .133, pearl, Math.PI)
-  p.bell(0, 2.807, 0, .626, .22, pearl)
-  p.box(0, 2.982, 0, .644, .067, .644, walnut)
-  for (let i = 0; i < 12; i++) {
-    const a = i * Math.PI / 6, stripe = place(x, z, a)
-    stripe.box(0, 1.523, .19, .053, 2.279, .018, i % 3 ? '#897464' : '#705249')
-    stripe.box(.032, 1.523, .194, .014, 2.286, .017, pearl)
-    if (i % 3) continue
-    stripe.box(0, 1.519, .206, .014, 2.245, .012, gilt)
-    stripe.box(0, 1.464, .213, .121, .121, .026, bronze, Math.PI / 4)
-    stripe.box(0, 1.464, .228, .092, .092, .019, navy, Math.PI / 4)
-    stripe.box(0, 1.464, .242, .048, .048, .015, gilt, Math.PI / 4)
-    stripe.hoop(0, 2.849, .286, .144, bronze)
-    for (const s of sides) stripe.box(.069 * s, 2.799, .249, .05, .186, .038, bronze, -s * .354, .389)
-  }
+  pillar(place, x, z, shade)
 }

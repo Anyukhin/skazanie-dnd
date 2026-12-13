@@ -179,7 +179,11 @@ await withBrowser({ gpu: true, pageCount: 1, timeoutMs: 60000 }, async ({ pages:
     await image('study')
     await tap('KeyR')
     await tap('KeyD', 21)
-    await tap('KeyW', 50)
+    // У юго-восточного стула нужно остановиться, затем обойти его по проходу.
+    const chair = await tap('KeyW', 50)
+    assert.ok(chair.z > 9.77 && chair.z < 9.87 && !chair.walking)
+    await tap('KeyD', 10)
+    await tap('KeyW', 21)
     const east = await tap('KeyD', 78)
     assert.ok(east.x < 16.81 && east.x > 16.6 && !east.doors[1])
     await drag(314)

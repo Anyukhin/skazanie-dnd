@@ -101,8 +101,9 @@ Rust](../rust/AGENTS.md) §4. Для рабочего тома действуе�
 ## Роли модели и повествование
 
 Отдельный [локальный маршрут фоновых реплик](ambient.md) встраивает
-`prompts/npc_controller/ambient_v2.txt` через `sk-server/src/routes/ambient/speech.rs`.
-Этот промпт не участвует в маршрутизации игровых действий и реестре ролей ведущего.
+`prompts/npc_controller/ambient_v2.txt` и `prompts/npc_controller/ambient_pair_v1.txt`
+через `sk-server/src/routes/ambient/speech.rs` и `pair.rs`.
+Эти промпты не участвуют в маршрутизации игровых действий и реестре ролей ведущего.
 
 Действующие промпты встраивает `include_str!` в [sk-agents/src](../rust/crates/sk-agents/src/).
 В первой колонке указаны файлы этого каталога. Рассказчик также читает
@@ -163,10 +164,11 @@ Rust](../rust/AGENTS.md) §4. Для рабочего тома действуе�
 | --- | --- | --- |
 | NPC знает своё, публичное, увиденное и секреты, хранителем которых назначен. В карточке слух помечен `reported`. В длинной беседе проверь авторство, вторую фразу с условием и встречный отказ. Чужие личные реплики скрыты. Сервер отсеивает повторы. Отказ оставляет зацепку | `sk-social/tests/npc_social_behaviour.rs`, `sk-agents/tests/a4_semantics.rs` | `gm-fallback-api` |
 | Речь без модели из `data/npc-voices-v1.json` сохраняет набор открытых фактов и видимость. Только сервер включает `with_living_voice`. Рассказчик не подменяет исход названием навыка или числом броска | `sk-agents/tests/living_voice.rs` | `npc-voices-api` |
-| Локальная речь мирных жителей. Проверь общий пакет для двух игроков, туман, стены, владельца героя, отказ модели, выход из сессии, шаг, начало боя и переход во время ожидания. В журнале кампании не должно появиться событий генерации | `cargo test --release --locked -p sk-server --lib ambient`, `test/resident-motion.test.mjs` | `ambient-api` |
+| Локальная речь мирных жителей. Проверь общий обмен вопросом и ответом для двух игроков, собственное место ведущего, автономный ответ, видимость соседей друг для друга, туман, стены, владельца героя, отказ модели, выход из сессии, шаг, начало боя и переход во время ожидания. В журнале кампании не должно появиться событий генерации | `cargo test --release --locked -p sk-server --lib ambient`, `test/resident-motion.test.mjs` | `ambient-api` |
 | Два героя занимают стулья совета командой и фразой. Убедись, что подход не усаживает героя, шаг освобождает стул, чужая команда отклоняется. Сверь препятствия, туман, опрокидывание, обход придворных, пост Ареса, перезапуск и replay | `sk-rules/tests/stormberg_gallery.rs`, `sk-rules/tests/resident_walk.rs` | [council-seats-api](../test/council-seats-api.test.mjs) |
 | После поражения у Ареса проверь стражу, единогласие при выборе побега и защиты, продолжение пути и отсутствие суда при окончательной гибели отряда | `sk-rules/tests/protected_npc.rs` | [crown-trial-api](../test/crown-trial-api.test.mjs) |
 | Проверь жителей в новых кампаниях Асстохана и «Своего мира». Сверь 14 авторских карт, 12 сидов, маршруты 13 жителей, обычный шаг на трёх сидах, остановку в бою, туман, чужие тайны, возвращение и replay старых кампаний | `sk-npc-world/tests/residents.rs`, `sk-npc-world/tests/resident_routes.rs`, `sk-agents/tests/resident_campaign.rs`, `sk-rules/tests/resident_walk.rs`, `sk-projection/tests/viewer_projection.rs`, `test/resident-motion.test.mjs` | `residents-api` |
+| На Озере Двух Отражений фоновый житель не подменяет сюжетную подсказку или очевидца. Проверь прямое обращение, выбор хранителя тайны и отсутствие внутренних меток поста и этажа в карточке игрока | `sk-agents/tests/a2_semantics.rs`, `sk-social/tests/npc_social_behaviour.rs` | `director-acts-api`, `residents-api` |
 | После пропуска пролога спроси у Ареса «Что делать?», выбери одно из трёх донесений и переспроси. Ответ должен назвать следующего собеседника без выдачи улики. Сравни кнопку, цифру и свободную реплику | `sk-story/tests/campaign_dialogues.rs`, `sk-agents/tests/a4_semantics.rs` | `npc-dialogue-speech-api`, `authored-dialogue-narrate-api` |
 | В разговоре проверь историю двух героев и личное уточнение. Для Проницательности сверь одну серверную кость, модификатор, итог и ответ по порядку. Повторный вход не бросает заново | `test/dialogue-roll.test.mjs`, `test/merchant-conversation.test.mjs` | `campaign-dialogues-api`, `npc-dialogue-model-api` |
 | Обратись к NPC через окно разговора. До подхода сервер отклоняет реплику без вызова модели. После подхода проверь выбор модели кампании, занятие, знания, память после перезапуска, видимость и источник ответа. Чужой ответ и закрытый факт требуют резервной реплики | `sk-agents/tests/a4_semantics.rs` | `npc-dialogue-model-api`, `npc-dialogue-speech-api` |

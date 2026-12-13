@@ -358,9 +358,7 @@ pub fn resolve_commands_normalized(commands: &[Value], initial_state: &Normalize
 /// (`state = applyGameEvent(state, event)`), разбор шага получает его
 /// нормализацию, посчитанную один раз.
 fn resolve_plan_inner(commands: &[Value], initial_state: NormalizedState, dice: &mut dyn RulesDice, context: &Context, stop_attack_after_movement: bool, uuid: Uuid<'_>) -> Result<ResolvedPlan, Interrupt> {
-    let walking = (initial_state["resident_policy_id"] == sk_npc_world::residents::POLICY
-        || sk_npc_world::npc_positioning::council_gallery(&initial_state))
-        && matches!(commands, [command] if matches!(command["command_type"].as_str(), Some("MoveActor" | "AdvanceTime")))
+    let walking = matches!(commands, [command] if matches!(command["command_type"].as_str(), Some("MoveActor" | "AdvanceTime")))
         && initial_state["mechanics"]["combat"]["active"] != true;
     let before = walking.then(|| crate::world_clock::world_time_seconds(&initial_state));
     let mut chain = EventChain::new(initial_state);
@@ -442,6 +440,16 @@ fn resolve_plan_inner(commands: &[Value], initial_state: NormalizedState, dice: 
     // Время прогулки начисляет MoveActor. Весь план должен завершиться:
     // не меняем цель между подходом и действием или во время паузы.
     if let (Some(before), None, [command]) = (before, &pending, validated.as_slice()) {
+        if chain.raw()["mechanics"]["combat"]["active"] != true
+            && chain.raw()["agentInteraction"].is_null()
+            && all_events.iter().any(|e| matches!(event_type(e), "ActorMoved" | "TimeAdvanced"))
+            && sk_npc_world::residents::needs_first_visit(chain.raw())
+        {
+            for event in super::scene::resident_arrivals(command, chain.raw())? {
+                chain.apply(&event)?;
+                all_events.push(event);
+            }
+        }
         let state = chain.raw();
         let after = crate::world_clock::world_time_seconds(state);
         if (after / 3.0).floor() > (before / 3.0).floor()

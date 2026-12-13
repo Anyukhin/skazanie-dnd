@@ -38,6 +38,30 @@ test('именованные NPC Асстохана получают разли�
   }
 })
 
+test('восемь костюмов «Семи узлов» применяются лишь к открытым посетителям этой таверны', () => {
+  for (const [id, label, archetype, style, base] of [
+    ['elsa', 'Эльза', 'хозяйка таверны', 'elva', 'hero-female'],
+    ['tim', 'Тим', 'разносчик', 'toban', 'hero-male'],
+    ['bor', 'Бор', 'матрос', 'lars', 'hero-male'],
+    ['lea', 'Лея', 'шкипер', 'mira', 'hero-female'],
+    ['fin', 'Финн', 'рыбак', 'torren', 'hero-male'],
+    ['ina', 'Инга', 'парусный мастер', 'ilara', 'hero-female'],
+    ['roy', 'Рой', 'гонец', 'marten', 'hero-male'],
+    ['gerd', 'Герд', 'смотритель маяка', 'gedrik', 'hero-male'],
+  ]) {
+    const guest = { id: 'resident-knots-' + id, label, archetype, kind: 'neutral',
+      appearance: { version: 1, profile: 'warrior', equipment: 'unknown' } }
+    assert.equal(models.resolveModelProfile(guest, manifest).key, base)
+    const root = actor()
+    assert.equal(figures.applyAstohanNpcFigure(root, guest, 'glb'), style)
+    assert.ok(root.getObjectByProperty('isMesh', true))
+    for (const change of [{ id: 'other' }, { label: 'Незнакомец' }, { archetype: 'прохожий' },
+      { kind: 'hero' }, { appearance: { ...guest.appearance, profile: 'goblin' } }]) {
+      assert.equal(figures.applyAstohanNpcFigure(actor(), { ...guest, ...change }, 'glb'), null)
+    }
+  }
+})
+
 test('имя замаскированной фигуры не раскрывает сюжетный стиль', () => {
   const root = actor()
   assert.equal(figures.applyAstohanNpcFigure(root, { id: 'astohan-oren', label: 'Неизвестный', archetype: 'humanoid', kind: 'neutral' }), null)

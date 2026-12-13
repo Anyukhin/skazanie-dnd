@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { Square, Volume2 } from 'lucide-react'
+import { Volume2 } from 'lucide-react'
 import {
-  chosenVoice, refreshVoiceLibrary, savedVoice, selectVoice, type LocalVoice, type VoiceRole,
+  chosenVoice, refreshVoiceLibrary, savedVoice, selectVoice, setVoiceVolume, voiceVolume, type LocalVoice, type VoiceRole,
 } from './local-voices'
+import { VoiceAction } from './VoiceButtons'
 import { useVoicePlayback } from './useVoicePlayback'
 import './voice-settings.css'
 
@@ -13,7 +14,9 @@ const roles = [
 
 export function VoiceSettings({ voices }: { voices: LocalVoice[] }) {
   const [query, setQuery] = useState('')
-  const { playing, status, toggle, stop } = useVoicePlayback()
+  const [volume, setVolume] = useState(voiceVolume)
+  const player = useVoicePlayback()
+  const { playing, status, stop } = player
   useEffect(() => { refreshVoiceLibrary() }, [])
   const terms = query.toLowerCase().trim().split(/\s+/)
   const matches = voices.filter(v => {
@@ -27,6 +30,16 @@ export function VoiceSettings({ voices }: { voices: LocalVoice[] }) {
   }
   return <section className="voice-settings" aria-label="Голоса">
     <p>Король Арес читает свои реплики. Рассказчик читает хронику, пролог и реплики остальных собеседников.</p>
+    <label className="voice-volume">
+      <span>Громкость озвучки</span><output>{Math.round(volume * 100)}%</output>
+      <input type="range" min="0" max="100" step="1" value={Math.round(volume * 100)}
+        aria-label="Громкость озвучки" aria-valuetext={Math.round(volume * 100) + '%'}
+        onChange={event => {
+          const value = event.currentTarget.valueAsNumber / 100
+          setVolume(value)
+          setVoiceVolume(value)
+        }} />
+    </label>
     <input type="search" aria-label="Поиск голоса" placeholder="Поиск по имени, источнику или полу"
       value={query} onChange={event => setQuery(event.currentTarget.value)} />
     {query.trim() && <>
@@ -61,12 +74,12 @@ export function VoiceSettings({ voices }: { voices: LocalVoice[] }) {
             })}
           </select>
         </label>
-        <button type="button" className="game-action is-compact" data-sound="none"
-          aria-label={(playing === id ? 'Стоп' : 'Прослушать') + ' — ' + label}
-          disabled={!current && playing !== id}
-          onClick={() => toggle(id, example, id, current)}>
-          {playing === id ? <><Square size={14} />Стоп</> : <><Volume2 size={16} />Прослушать</>}
-        </button>
+        {playing === id ? <VoiceAction player={player} label={label} /> :
+          <button type="button" className="game-action is-compact" data-sound="none"
+            aria-label={'Прослушать — ' + label} disabled={!current}
+            onClick={() => player.play(id, example, id, current)}>
+            <Volume2 size={16} />Прослушать
+          </button>}
         {status?.id === id && <small role="status">{status.message}
           {status.since !== undefined && !current?.device && ' · Первый запуск может занять несколько минут.'}</small>}
       </div>

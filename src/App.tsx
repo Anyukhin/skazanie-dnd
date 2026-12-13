@@ -46,7 +46,7 @@ import { readiedStatus } from './ready-action'
 import { AudioMixerIntro, type AudioMixPatch } from './AudioMixer'
 import { actionAudioKeyForElement, turnStartAudioKey } from './action-audio'
 import { normalizeVoiceMode, shouldAutoSpeak, type NarrationVoiceMode } from './narration-tts.mjs'
-import { cancelNarration, chosenVoice, observeVoices, speakNarration, type LocalVoice } from './narration-speech'
+import { canReadInChronicle, cancelNarration, chosenVoice, hasPausedVoice, observeVoices, useVoicePlayback, type LocalVoice } from './narration-speech'
 import { reactionSlotChoices } from './tactical-ui'
 import { MapImportModal } from './MapImportModal'
 import { MerchantScreen } from './MerchantView'
@@ -1057,11 +1057,7 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
   // знать обязан: тема мастерской включается именно там.
   const [worldWizardOpen, setWorldWizardOpen] = useState(false)
   const narrationVoice = useMemo(() => chosenVoice(narrationVoices, 'narrator'), [narrationVoices])
-  const [voiceError, setVoiceError] = useState('')
-  function readMessage(text: string) {
-    setVoiceError('')
-    speakNarration(text, narrationVoice, () => setVoiceError('Голос недоступен. Выберите другой в опциях.'))
-  }
+  const narration = useVoicePlayback()
   // Подсказки считает сервер и кладёт в проекцию комнаты; клиент только решает,
   // показывать ли их этому игроку.
   const actionHints = actionHintsEnabled ? (state.suggested_actions ?? []) : []
@@ -1422,9 +1418,10 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
     }
     if (spokenMessageId.current === latestNarratorMessage.id) return
     spokenMessageId.current = latestNarratorMessage.id
-    if (!shouldAutoSpeak(latestNarratorMessage, voiceMode)) return
-    if (document.hidden || view === 'settings' || document.querySelector('.sk-prologue[open], .royal-audience[open]')) return
-    readMessage(latestNarratorMessage.text)
+    // Новая запись не сбрасывает ручную паузу в хронике или диалоге.
+    if (!shouldAutoSpeak(latestNarratorMessage, voiceMode) || hasPausedVoice()) return
+    if (view !== 'room' || !canReadInChronicle(latestNarratorMessage.id)) return
+    if (narrationVoice) narration.play(latestNarratorMessage.id, latestNarratorMessage.text, 'narrator', narrationVoice)
   }, [latestNarratorMessage, voiceMode, narrationVoice, state.sessionCode, view])
   useEffect(() => {
     const restoreTitle = () => {
@@ -2028,7 +2025,7 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
             chronicleStatus={roomHeaderBar}
             freeRoll={combatActive ? undefined : <DiceTray key={state.sessionCode} panel latestRoll={state.lastDiceRoll} onRoll={(sides) => rollFreeDie(activePlayer.id, sides)} onRollSettled={playDiceSettled} />}
           >
-            <ChatPanel onOpenJournal={() => navigate('journal')} campaignId={state.sessionCode} connected={connectionState === 'connected'} messages={state.messages} isNarrating={state.isNarrating} interaction={state.agentInteraction} scenarioChoices={state.scenario_choices} players={partyPlayers} typingActorIds={visibleTypingActorIds} currentPlayerId={activePlayer.id} canAct={canAct} combatActive={combatActive} suggestedActions={actionHints} sceneKey={`${state.scene.location}|${state.scene.title}`} onVote={(optionId) => voteAgentInteraction(activePlayer.id, optionId)} onAbstain={() => { void abstainAgentInteraction(activePlayer.id) }} onRollInteraction={() => { void rollAgentInteraction(activePlayer.id) }} onContinueInteraction={() => { void continueSceneInteraction() }} onScenarioChoice={(choice) => { void proposeScenarioChoice(activePlayer.id, choice.line_id, choice.choice) }} onWhy={() => { void submitAction('/why', activePlayer.id) }} onSpeak={narrationVoice && voiceMode !== 'off' ? readMessage : null} combatBeatsFor={combatBeatsFor} />
+            <ChatPanel onOpenJournal={() => navigate('journal')} campaignId={state.sessionCode} connected={connectionState === 'connected'} messages={state.messages} isNarrating={state.isNarrating} interaction={state.agentInteraction} scenarioChoices={state.scenario_choices} players={partyPlayers} typingActorIds={visibleTypingActorIds} currentPlayerId={activePlayer.id} canAct={canAct} combatActive={combatActive} suggestedActions={actionHints} sceneKey={`${state.scene.location}|${state.scene.title}`} onVote={(optionId) => voteAgentInteraction(activePlayer.id, optionId)} onAbstain={() => { void abstainAgentInteraction(activePlayer.id) }} onRollInteraction={() => { void rollAgentInteraction(activePlayer.id) }} onContinueInteraction={() => { void continueSceneInteraction() }} onScenarioChoice={(choice) => { void proposeScenarioChoice(activePlayer.id, choice.line_id, choice.choice) }} onWhy={() => { void submitAction('/why', activePlayer.id) }} narration={narrationVoice && voiceMode !== 'off' ? { player: narration, voice: narrationVoice } : null} combatBeatsFor={combatBeatsFor} />
           </DungeonMap>
         </div>}
         {view === 'world-map' && <WorldMapView state={state} busy={travelBlocked} onTravel={(action) => {
@@ -2164,7 +2161,6 @@ export default function GameApp({ account, onAccountRefresh, onLogout }: { accou
           показывает их по порядку. */}
       <ErrorToasts sources={[
         { text: directorError },
-        { text: voiceError, onDismiss: () => setVoiceError('') },
         { text: characterCreationError },
         { text: joinError },
         { text: lifecycleError },

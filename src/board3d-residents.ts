@@ -3,7 +3,7 @@ import type { TacticalBoardProps } from './TacticalBoard'
 import type { ActorModel, ActorPose } from './actor-models'
 import { councilFacing } from './astohan-council'
 import { createResidentMotion } from './resident-motion'
-import { mistTraceVisible } from './spell-mist'
+import { createResidentConversation, residentVisible, type Neighbor } from './resident-conversation'
 import { movementStepBlocked, revealedAt } from './tactical-map-client'
 import { actorFootprintSize } from './tactical-ui'
 
@@ -32,9 +32,13 @@ const lines = new Map<string, string[]>([
 export function createResidentLayer(views: ReadonlyMap<string, View>) {
   const people = new Map<string, ReturnType<typeof createResidentMotion>>()
   const top = new T.Vector3()
+  const neighbors = new Map<string, Neighbor>()
+  const conversation = createResidentConversation()
   let speech: { id: string; text: string; until: number } | undefined
   let source: TacticalBoardProps['takeResidentLine']
   let next = 0, phrase = 0, speaker = 0
+  let readyAt: number | undefined
+  let blocked = false, checkAt = 0
 
   function remove(id: string) {
     const motion = people.get(id)
@@ -47,20 +51,27 @@ export function createResidentLayer(views: ReadonlyMap<string, View>) {
   function frame(props: TacticalBoardProps, enabled: boolean, now: number, dt: number,
     screen: Screen, width: number, height: number, hint: HTMLElement | null) {
     const map = props.map
-    let visible = false, moving = false, line = ''
+    let visible = false, moving = false
+    neighbors.clear()
     const actors = props.animationActors ?? []
     const hero = actors.find(a => a.id === props.focusActorId && a.kind === 'hero' && !a.defeated)
     const listener = hero && views.get(hero.id)
-    if (hint && props.takeResidentLine) {
-      const active = String(enabled && listener?.root.visible === true)
-      if (hint.dataset.enabled !== active) hint.dataset.enabled = active
-    }
     if (source !== props.takeResidentLine) {
       source = props.takeResidentLine
       speech = undefined
+      conversation.reset(true)
+      readyAt = undefined
       next = 0
     }
-    if (props.talkingNpcId || !listener?.root.visible || (speech && speech.until < now)) speech = undefined
+    if (typeof document !== 'undefined' && now >= checkAt) {
+      blocked = !!document.querySelector('dialog[open], [role="dialog"][aria-modal="true"], [role="menu"], .neutral-token-menu, .board3d-view[open]')
+      checkAt = now + .2
+    }
+    const quiet = !enabled || !map || !hint || !listener?.root.visible || props.talkingNpcId || props.walk?.combat
+      || props.walk?.paused || props.suspended || props.passClickThroughAnimation || blocked
+      || (typeof document !== 'undefined' && document.hidden)
+    if (hint && hint.dataset.enabled !== String(!quiet)) hint.dataset.enabled = String(!quiet)
+    if (quiet || (speech && speech.until < now)) speech = undefined
     // У группы собеседников очередное слово переходит к следующему видимому соседу.
     const first = speaker
     if (map) for (let i = 0; i < actors.length; i++) {
@@ -71,9 +82,10 @@ export function createResidentLayer(views: ReadonlyMap<string, View>) {
       if (!view) continue
       const { root, model } = view
       let motion = people.get(actor.id)
-      const allowed = enabled && !actor.seatId && !props.passClickThroughAnimation && !!actor.activity
+      const eligible = enabled && !props.passClickThroughAnimation && !!actor.activity
         && !actor.defeated && view.restPose === 'idle' && root.visible && !view.loading
         && actorFootprintSize(actor) === 1 && revealedAt(map, actor.x, actor.y)
+      const allowed = eligible && !actor.seatId
       const facing = allowed ? councilFacing(map, actor, false) : undefined
       const court = facing == null ? undefined
         : actor.id === 'astohan-ares' && actor.activity?.kind === 'study' ? 'ares'
@@ -87,19 +99,20 @@ export function createResidentLayer(views: ReadonlyMap<string, View>) {
         motion = undefined
         moving = true
       }
-      if (!allowed) continue
-      if (!motion) {
+      if (!eligible) continue
+      if (allowed && !motion) {
         motion = createResidentMotion(model, actor, facing ?? 0, court)
         people.set(actor.id, motion)
       }
-      motion.move(actor, now, from => revealedAt(map, from.x, from.y)
+      motion?.move(actor, now, from => revealedAt(map, from.x, from.y)
         && !movementStepBlocked(map, from.x, from.y, actor.x, actor.y))
       const talking = props.talkingNpcId === actor.id
-      const nearby = hero && listener?.root.visible && (talking || Math.hypot(hero.x - actor.x, hero.y - actor.y) <= 3)
-        && mistTraceVisible(map, actor, hero) ? hero : undefined
-      const state = motion.frame(now, dt, nearby, talking)
-      root.rotation.y = state.yaw
-      if (state.walking || root.position.x !== state.x + .5 || root.position.z !== state.y + .5) {
+      const distance = hero ? Math.hypot(hero.x - actor.x, hero.y - actor.y) : Infinity
+      const heard = hero && listener?.root.visible && (talking || distance <= 12) && residentVisible(map, actor, hero)
+      const nearby = heard && (talking || distance <= 3) ? hero : undefined
+      const state = motion?.frame(now, dt, nearby, talking, conversation.attention(actor.id))
+      if (state) root.rotation.y = state.yaw
+      if (state && (state.walking || root.position.x !== state.x + .5 || root.position.z !== state.y + .5)) {
         root.position.x = state.x + .5
         root.position.z = state.y + .5
         moving = true
@@ -109,21 +122,60 @@ export function createResidentLayer(views: ReadonlyMap<string, View>) {
       const p = screen(top)
       if (!p.visible || p.x < -32 || p.x > width + 32 || p.y < -height * .5 || p.y > height) continue
       visible = true
-      if (!hint || !nearby || props.talkingNpcId || props.walk?.combat || state.walking || p.y < 38 || p.x < 32 || p.x > width - 32) continue
-      const choices = lines.get(motion.court ?? motion.kind)
+      if (quiet || !heard || state?.walking || p.y < 38 || p.x < 32 || p.x > width - 32) continue
+      neighbors.set(actor.id, { actor, x: p.x, y: p.y, greeting: state?.greeting })
+    }
+    // Прогрев геометрии и поворот камеры могут идти дольше самого
+    // запроса. Дождёмся устойчивого кадра с жителями перед выбором пары.
+    if (quiet || !neighbors.size) {
+      // Прерываем обмен, сохраняя срок до следующей беседы.
+      conversation.reset()
+      readyAt = undefined
+    } else readyAt ??= now + .8
+    const ready = readyAt !== undefined && now >= readyAt
+    const pair = ready && map && props.askResidentPair
+      ? conversation.frame(map, neighbors, props.askResidentPair, !speech && now >= next) : undefined
+    if (pair?.text) next = now + 7
+    let anchor = pair?.speaker
+    if (!pair && hero && (!props.askResidentPair || ready)) for (const neighbor of neighbors.values()) {
+      const { actor } = neighbor
+      if (Math.hypot(hero.x - actor.x, hero.y - actor.y) > 3) continue
+      const choices = lines.get(people.get(actor.id)?.court ?? actor.activity!.kind)
       if (!speech && choices && now >= next) {
-        const text = source?.(actor.id) ?? choices[state.greeting ? 0 : 1 + phrase++ % 2]
+        const text = source?.(actor.id) ?? choices[neighbor.greeting ? 0 : 1 + phrase++ % 2]
         speech = { id: actor.id, text, until: now + Math.min(6, Math.max(2.6, text.length / 16)) }
-        speaker = index + 1
+        speaker = actors.indexOf(actor) + 1
         next = now + 11
       }
-      if (speech?.id !== actor.id) continue
-      line = speech.text
-      hint.style.left = Math.max(108, Math.min(width - 108, p.x)) + 'px'
-      hint.style.top = (p.y - 5) + 'px'
+      if (speech?.id === actor.id) { anchor = neighbor; break }
     }
-    if (!line) speech = undefined
-    if (hint && hint.textContent !== line) hint.textContent = line
+    if (!anchor) speech = undefined
+    if (hint) {
+      const line = pair?.text ?? speech?.text ?? ''
+      const name = pair?.speaker?.actor.label ?? ''
+      if (hint.dataset.speaker !== name) hint.dataset.speaker = name
+      if (hint.textContent !== line) hint.textContent = line
+      if (anchor) {
+        const margin = Math.min(148, width * .45)
+        const x = Math.max(margin, Math.min(width - margin, anchor.x))
+        // На общем плане над головой говорящего часто стоит другой житель
+        // или сам герой. Оставляем видимыми лица и выбор клеток.
+        let y = anchor.y
+        const clear = (p: { x: number; y: number }) => {
+          if (Math.abs(x - p.x) < margin && anchor.y - p.y < 105) y = Math.min(y, p.y)
+        }
+        for (const other of neighbors.values()) clear(other)
+        if (listener) {
+          top.copy(listener.root.position)
+          top.y += listener.height * 1.08
+          const point = screen(top)
+          if (point.visible) clear(point)
+        }
+        hint.style.left = x + 'px'
+        // Верхнюю полосу занимает заголовок текущего задания.
+        hint.style.top = Math.max((hint.offsetHeight ?? 0) + 54, y - 8) + 'px'
+      }
+    }
     return { visible, moving }
   }
   return { frame, remove }

@@ -278,6 +278,8 @@ pub fn use_level_transition(r: &mut Resolve<'_>) -> Flow {
         // Видимость считаем после смены карты и снятия эффектов старого этажа.
         let arrived = r.project_events()?;
         reveal_arrival(r, &arrived, &positions, &target, false);
+        let visible = r.project_events()?;
+        r.events.extend(resident_arrivals(&r.command, &visible)?);
     }
     Ok(())
 }
@@ -531,6 +533,47 @@ fn draft_event(command: &Value, draft: &Value) -> Value {
     event_from(&source, &js::s(draft.get("event_type")), draft.get("payload").cloned(), draft.get("target_ids"))
 }
 
+fn upsert_arrivals(command: &Value, transitioned: &mut Value, events: &mut Vec<Value>, arrivals: Vec<Value>) -> Flow {
+    for npc in arrivals {
+        let known = transitioned.get("social").and_then(|social| social.get("npcs")).and_then(Value::as_array).is_some_and(|npcs| npcs.iter().any(|existing| existing.get("id") == npc.get("id")));
+        if known {
+            continue;
+        }
+        let system = command_with(command, "actor_id", Value::Null);
+        let mut request = command_with(&system, "command_type", json!("UpsertNpcSocialProfile"));
+        let mut profile = crate::core::spread_value(Some(&npc));
+        // `{ ...npc, location: transitionedState.scene?.location }`: `undefined` стирает своё поле.
+        match transitioned.get("scene").and_then(|scene| scene.get("location")) {
+            Some(location) => profile.insert("location".into(), location.clone()),
+            None => profile.shift_remove("location"),
+        };
+        request["npc"] = Value::Object(profile);
+        let upsert = sk_social::npc_social::validate_npc_social_command(&request, transitioned, &json!({ "isDirector": true }))
+            .map_err(|error| Interrupt::Fault(Fault::new("NpcSocialValidationError", error.message.clone()).with_code(error.code.clone())))?;
+        for social in sk_social::npc_social::npc_social_events(&upsert, transitioned) {
+            let event = draft_event(&system, &social);
+            *transitioned = crate::replay::apply_game_event(transitioned, &event)?;
+            events.push(event);
+        }
+    }
+    Ok(())
+}
+
+/// На старой карте знакомство происходит только после успешной команды.
+/// Планируем лишь новые посты, сохраняя места уже присутствующих персонажей.
+pub(super) fn resident_arrivals(command: &Value, state: &Value) -> Result<Vec<Value>, Interrupt> {
+    let locals = sk_npc_world::residents::new_scene_residents(state);
+    if locals.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut transitioned = state.clone();
+    let mut events = Vec::new();
+    upsert_arrivals(command, &mut transitioned, &mut events, locals.clone())?;
+    let drafts = sk_npc_world::npc_positioning::plan_new_resident_posts(&transitioned, &locals);
+    events.extend(npc_world_events_from(command, &Value::Array(drafts)));
+    Ok(events)
+}
+
 /// `AdvanceScene` (22485–22620).
 pub fn advance_scene(r: &mut Resolve<'_>) -> Flow {
     if r.state["agentInteraction"]["scenarioHostility"].is_object() {
@@ -613,28 +656,7 @@ pub fn advance_scene(r: &mut Resolve<'_>) -> Flow {
     let location_after_id = js::s(transitioned.get("scene").and_then(|scene| scene.get("location_id")));
     let mut arrivals = sk_scenario::campaign_scenario::scenario_location_npcs(&transitioned, &location_after_id);
     arrivals.extend(sk_npc_world::residents::new_scene_residents(&transitioned));
-    for npc in arrivals {
-        let known = transitioned.get("social").and_then(|social| social.get("npcs")).and_then(Value::as_array).is_some_and(|npcs| npcs.iter().any(|existing| existing.get("id") == npc.get("id")));
-        if known {
-            continue;
-        }
-        let system = command_with(&r.command, "actor_id", Value::Null);
-        let mut request = command_with(&system, "command_type", json!("UpsertNpcSocialProfile"));
-        let mut profile = crate::core::spread_value(Some(&npc));
-        // `{ ...npc, location: transitionedState.scene?.location }`: `undefined` стирает своё поле.
-        match transitioned.get("scene").and_then(|scene| scene.get("location")) {
-            Some(location) => profile.insert("location".into(), location.clone()),
-            None => profile.shift_remove("location"),
-        };
-        request["npc"] = Value::Object(profile);
-        let upsert = sk_social::npc_social::validate_npc_social_command(&request, &transitioned, &json!({ "isDirector": true }))
-            .map_err(|error| Interrupt::Fault(Fault::new("NpcSocialValidationError", error.message.clone()).with_code(error.code.clone())))?;
-        for social in sk_social::npc_social::npc_social_events(&upsert, &transitioned) {
-            let event = draft_event(&system, &social);
-            transitioned = crate::replay::apply_game_event(&transitioned, &event)?;
-            r.events.push(event);
-        }
-    }
+    upsert_arrivals(&r.command, &mut transitioned, &mut r.events, arrivals)?;
     r.events.extend(placement_events(&r.command, &transitioned));
     let options = json!({ "commandId": field(&r.command, "command_id") });
     if let Some(encounter) = sk_society::law_and_order::guard_encounter_trigger_for(&transitioned, &options) {

@@ -41,10 +41,12 @@ fn arrivals(events: &[Value]) -> Vec<&Value> {
 }
 
 #[tokio::test]
-async fn residents_enter_only_new_campaigns_once_after_scenario_contacts() {
+async fn residents_enter_old_and_new_campaigns_once_after_scenario_contacts() {
     let mut initial = opening(true).await;
     let legacy_events = travel(&initial, "astohan-mittlayd", "Митглайд", 0);
-    assert_eq!(arrivals(&legacy_events).len(), 1);
+    assert_eq!(arrivals(&legacy_events).len(), 6);
+    let restored = replay_events(&initial, &legacy_events).unwrap();
+    assert!(arrivals(&travel(&restored, "astohan-mittlayd", "Митглайд", 4)).is_empty());
     let previous = initial["social"].clone();
     populate_new_campaign(&mut initial);
     assert_eq!(initial["social"], previous, "аудиенция без добавочных зрителей");
@@ -52,7 +54,7 @@ async fn residents_enter_only_new_campaigns_once_after_scenario_contacts() {
     assert_eq!(start["resident_policy_id"], POLICY);
     let first = travel(&start, "astohan-mittlayd", "Митглайд", 1);
     let npcs = arrivals(&first);
-    assert_eq!(npcs.len(), 5);
+    assert_eq!(npcs.len(), 6);
     assert_eq!(npcs[0]["payload"]["npc"]["id"], "astohan-lars");
     for event in &npcs[1..] {
         assert_eq!(event["visibility"], "gm_only");
@@ -92,4 +94,41 @@ async fn free_world_uses_real_geography_and_retains_the_original_contact_and_sto
         assert_eq!(npc["location_id"], town["id"]);
         assert!(after["social"]["npcs"].as_array().unwrap().iter().any(|entry| entry["id"] == npc["id"]));
     }
+}
+
+#[test]
+fn all_authored_places_keep_story_contacts_and_distinct_resident_posts() {
+    use sk_map_core::authored_location_maps::{authored_location_map_for, authored_location_map_ids};
+    use sk_npc_world::npc_positioning::{apply_npc_world_event, plan_scene_npc_placement_events, scene_npcs_for_viewer};
+    use sk_scenario::campaign_scenario::{scenario_location_npcs, SCENARIO_ARC_VERSION};
+    use sk_tactical::tactical_map::{legacy_cells_from_tactical_map, serialize_tactical_map};
+    use std::collections::HashSet;
+
+    let mut plans = 0;
+    for id in authored_location_map_ids().into_iter().filter(|id| id.starts_with("astohan-")) {
+        let mut map = authored_location_map_for(Some(&json!(id))).unwrap();
+        map.layers.revealed.clone_from(&map.layers.present);
+        let mut state = json!({
+            "campaignConcept":{"world_template_id":"astohan-plains","arc":{
+                "version":SCENARIO_ARC_VERSION,"scenario_id":"astohan-dragon-hunt","scenario_version":1
+            }},
+            "scene":{"location":id,"location_id":id, "cells":legacy_cells_from_tactical_map(&map), "map":serialize_tactical_map(&map).unwrap()},
+            "social":{"npcs":[]}, "npc_world":{"placements":[]}, "players":[]
+        });
+        state["social"]["npcs"] = Value::Array(scenario_location_npcs(&state, &id));
+        for event in plan_scene_npc_placement_events(&state) {
+            state["npc_world"] = apply_npc_world_event(state.get("npc_world"), &event, &Value::Null);
+        }
+        let story = scene_npcs_for_viewer(&state);
+        populate_new_campaign(&mut state);
+        let all = scene_npcs_for_viewer(&state);
+        assert!(story.iter().all(|npc| all.contains(npc)), "{id}");
+        let mut cells = HashSet::new();
+        assert!(all.iter().all(|npc| cells.insert((npc["x"].clone(), npc["y"].clone()))), "{id}");
+        let locals = state["social"]["npcs"].as_array().unwrap().iter().filter(|npc| npc["id"].as_str().unwrap().starts_with("resident-")).count();
+        assert_eq!(all.len(), story.len() + locals, "{id}");
+        println!("{id}: сюжетных {}, жителей {locals}, всего {}", story.len(), all.len());
+        plans += 1;
+    }
+    assert_eq!(plans, 14);
 }

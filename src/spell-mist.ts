@@ -5,17 +5,17 @@ import { revealedAt, sightEdgeBlocked } from './tactical-map-client'
 
 /** У переноса нет игрового маршрута. Намёк на направление допустим лишь
  * между полностью открытыми концами, без стены или скрытого угла. */
-export function mistTraceVisible(map: TacticalMap, from: BoardPoint, to: BoardPoint) {
+export function mistTraceVisible(map: TacticalMap, from: BoardPoint, to: BoardPoint, clear = revealedAt) {
   let x = Math.floor(from.x), y = Math.floor(from.y)
   const endX = Math.floor(to.x), endY = Math.floor(to.y)
   const dx = endX - x, dy = endY - y
-  if (!revealedAt(map, x, y) || !revealedAt(map, endX, endY)) return false
+  if (!clear(map, x, y) || !clear(map, endX, endY)) return false
   const stepX = Math.sign(dx), stepY = Math.sign(dy)
   let col = 1, row = 1
   while (x !== endX || y !== endY) {
     const a = col * Math.abs(dy), b = row * Math.abs(dx)
     const nx = x + (a <= b ? stepX : 0), ny = y + (b <= a ? stepY : 0)
-    if (!revealedAt(map, nx, ny) || !revealedAt(map, x, ny) || !revealedAt(map, nx, y)) return false
+    if (!clear(map, nx, ny) || !clear(map, x, ny) || !clear(map, nx, y)) return false
     if (sightEdgeBlocked(map, { x, y }, { x: nx, y: ny }) || sightEdgeBlocked(map, { x: nx, y: ny }, { x, y })) return false
     if (nx !== x) col += 2
     if (ny !== y) row += 2

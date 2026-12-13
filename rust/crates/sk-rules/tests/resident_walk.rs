@@ -271,3 +271,55 @@ fn continuous_walk_in_one_cell_leaves_the_clock_and_effects_alone_and_combat_cen
     let err = resolve_commands(&[walk_command(1.62, 1.71)], &battle, &mut dice, &context, false, &mut sequence_uuids("walk")).unwrap_err();
     assert_eq!(err.code(), Some("WALK_EXPLORATION_ONLY"));
 }
+
+#[test]
+fn first_move_in_an_old_village_adds_neighbors_once_and_preserves_a_known_post() {
+    let mut old = village();
+    old.as_object_mut().unwrap().remove("resident_policy_id");
+    old["social"]["npcs"][0]["tags"] = json!(["anchor:work"]);
+    old["worldMap"] = json!({"seed":"old", "locations":[{"id":"mill","name":"Деревня","kind":"village"}]});
+    let untouched = run(&old, &[step(2)]);
+    assert!(!untouched.events.iter().any(|e| matches!(e["event_type"].as_str(), Some("NpcPlaced" | "NpcSocialProfileUpserted"))));
+    old["campaignConcept"]["generatedBy"] = json!("local-storyteller");
+    let first = run(&old, &[step(2)]);
+    let created = |plan: &ResolvedPlan| plan.events.iter().filter(|e| e["event_type"] == "NpcSocialProfileUpserted").count();
+    assert_eq!(created(&first), 2);
+    let posts = first.state["npc_world"]["placements"].as_array().unwrap();
+    assert_eq!(posts.len(), 3);
+    assert_eq!(posts[0]["npc_id"], "resident-tom");
+    assert_eq!((posts[0]["x"].as_i64(), posts[0]["y"].as_i64()), (Some(9), Some(4)));
+    let distance = |axis: &str| posts[1][axis].as_i64().unwrap().abs_diff(posts[2][axis].as_i64().unwrap());
+    assert_eq!(distance("x") + distance("y"), 1);
+    let replayed = replay_events(&old, &first.events).unwrap();
+    assert_eq!(replayed["npc_world"], first.state["npc_world"]);
+    assert_eq!(replayed["social"], first.state["social"]);
+    let second = run(&first.state, &[step(3)]);
+    assert_eq!(created(&second), 0);
+}
+
+#[test]
+fn old_tavern_first_step_keeps_the_court_downstairs_and_waits_for_free_posts() {
+    let mut old = village();
+    old.as_object_mut().unwrap().remove("resident_policy_id");
+    let castle = "astohan-stormberg";
+    let mut hall = sk_rules::scene::astohan::build(castle, -2).unwrap().unwrap();
+    hall.layers.revealed.clone_from(&hall.layers.present);
+    old["scene"] = json!({"turn":1, "location_id":castle, "location":"Штормберг", "level":{"index":-2},
+        "map":map::serialize_tactical_map(&hall).unwrap(), "cells":map::legacy_cells_from_tactical_map(&hall)});
+    old["social"]["npcs"][0]["location_id"] = json!(castle);
+    old["npc_world"]["placements"] = json!([]);
+    old["npc_world"]["vitals"]["resident-knots-bor"] = json!({"alive":false,"hp":0});
+    old["levelEntities"][castle] = json!({"npc_placements":[{"npc_id":"resident-tom","location_id":castle,"x":5,"y":8}]});
+    old["players"][1]["x"] = json!(5);
+    old["players"][1]["y"] = json!(7);
+    let first = run(&old, &[step(2)]);
+    let posts = first.state["npc_world"]["placements"].as_array().unwrap();
+    assert_eq!(posts.len(), 6, "{posts:?}");
+    assert!(posts.iter().all(|post| post["npc_id"] != "resident-knots-ina" && post["npc_id"] != "resident-knots-bor"));
+    assert!(posts.iter().any(|post| post["npc_id"] == "resident-knots-fin" && post["x"] == 5 && post["y"] == 8));
+    assert_eq!(first.state["levelEntities"], old["levelEntities"]);
+    assert_eq!(first.state["npc_world"]["vitals"]["resident-knots-bor"]["alive"], false);
+    assert_eq!(replay_events(&old, &first.events).unwrap()["npc_world"], first.state["npc_world"]);
+    let second = run(&first.state, &[step(3)]);
+    assert!(!second.events.iter().any(|event| event["event_type"] == "NpcSocialProfileUpserted"));
+}

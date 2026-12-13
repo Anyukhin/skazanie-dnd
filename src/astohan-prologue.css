@@ -79,8 +79,13 @@ dialog.sk-prologue[open] {
     radial-gradient(ellipse 52% 82% at center, #110b06e5, #170d04a3 59%, #140d0542);
 }
 .sk-prologue .sp-top, .sk-prologue .sp-head, .sk-prologue .sp-window, .sk-prologue .sp-foot { position: relative }
+.sk-prologue .sp-voice { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .sk-prologue button[hidden],
-.sk-prologue:is([data-reading=full], [data-reading=end]) .sp-top button:last-child { display: none }
+.sk-prologue:is([data-reading=full], [data-reading=end]) .sp-voice { display: none }
+@media (max-width: 500px) {
+  .sk-prologue .sp-top { gap: 4px; padding-inline: 5px }
+  .sk-prologue .sp-skip { font-size: 15px; padding-inline: 7px }
+}
 .sk-prologue:not([data-reading=full]) .sp-window { width: min(94%, 25em); mask-image: linear-gradient(transparent, #000 21%, #000 79%, transparent) }
 .sk-prologue:not([data-reading=full]) .sp-tale p { display: grid; align-content: center; min-height: min(48vh, 378px); padding: .65em 0; text-wrap: balance }
 @media (max-width:740px) {

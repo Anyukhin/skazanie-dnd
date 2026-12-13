@@ -1120,7 +1120,7 @@ export function DungeonMap({ suspended = false, state, bestiaryReader, players, 
     && npcDossier.visitKey === merchantVisitKey(state, activeHero, dossierSceneNpc)
   const merchantTalk = Boolean(npcTalk && dossierMerchant)
   const residentLine = useResidentLines(state.sessionCode, typingActorId, boardMap, animationActors,
-    canConverse && combatAnimations && !walkCombat && !npcTalk
+    canConverse && combatAnimations && !walkCombat && !npcDossier && !dialogueBusy && !suspended
       && (state.mechanics?.campaign_lifecycle?.status ?? 'active') === 'active'
       && players.some(player => player.id === typingActorId && !player.characterSetupRequired))
   const npcInspect = npcDossier?.mode === 'inspect'
@@ -4036,7 +4036,8 @@ export function DungeonMap({ suspended = false, state, bestiaryReader, players, 
       <TacticalBoard
         suspended={suspended}
         archiveAvailable={Boolean(inReadingRoom && sceneLocationId === 'astohan-stormberg')}
-        takeResidentLine={residentLine}
+        takeResidentLine={residentLine?.take}
+        askResidentPair={residentLine?.pair}
         talkingNpcId={npcTalk ? dossierSceneNpc?.id : null}
         minimapCaption={state.scene.level?.label || state.scene.location}
         walk={{

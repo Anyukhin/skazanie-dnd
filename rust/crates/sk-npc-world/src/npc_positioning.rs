@@ -347,7 +347,7 @@ fn scene_place_name(state: &Value) -> Option<&Value> {
 }
 
 fn npc_location_matches_current_scene(npc: Option<&Value>, state: &Value) -> bool {
-    if sk_social::npc_social::outside_active_level(state, get(npc, "id").and_then(Value::as_str).unwrap_or_default()) {
+    if !sk_social::npc_social::profile_on_level(state, npc.unwrap_or(&Value::Null)) {
         return false;
     }
     let current_id = jstext::lower(&text_str(&scene_location_id(state), 180));
@@ -733,6 +733,16 @@ fn tag_suffix(npc: &Value, prefix: &str) -> Option<String> {
 }
 
 fn candidate_cells(map: &TacticalMap, npc: &Value, occupied: &IndexSet<String>, prop_occupied: &HashSet<String>, footprint: Option<&Value>) -> Vec<Candidate> {
+    if let Some(station) = tag_suffix(npc, "station:") {
+        // У площадок нет предметов для привязки. Ждём открытия именно своего
+        // поста и освобождения клетки, не подставляя ближайший выход.
+        if let Some((x, y)) = station.split_once(',').and_then(|(x, y)| Some((x.parse::<i64>().ok()?, y.parse::<i64>().ok()?))) {
+            if cell_allowed(map, x as f64, y as f64, occupied, prop_occupied, footprint) {
+                return vec![Candidate { x, y, anchor_prop_id: String::new(), score: (0, 0.0, 0, 0.0, String::new()) }];
+            }
+        }
+        return Vec::new();
+    }
     let preferred = preferred_assets(npc);
     let post = tag_suffix(npc, "post:");
     let assigned_zone = post.as_ref().and_then(|post| map.zones.iter().find(|zone| &zone.id == post));
@@ -848,7 +858,18 @@ fn plan_placements(state: &Value, npcs: &[Value]) -> Vec<Value> {
         return Vec::new();
     }
     let world = world_of(state);
-    let present = present_in(state, world.get("vitals"), npcs);
+    let mut present = present_in(state, world.get("vitals"), npcs);
+    // Сначала занимаем уже сохранённые посты и места сюжетных собеседников.
+    let pair = |npc: &Value| array(npc.get("tags")).iter().any(|tag| tag == "resident-pair");
+    if present.iter().any(|npc| array(npc.get("tags")).iter().any(|tag| tag == "resident")) {
+        present.sort_by_key(|npc| {
+            let new_local = array(npc.get("tags")).iter().any(|tag| tag == "resident")
+                && placement_in(&world, &js::s(npc.get("id")), &location_id).is_none();
+            (new_local, new_local && pair(npc))
+        });
+    }
+    let mut neighbor: Option<(i64, i64)> = None;
+    let mut workmates = IndexMap::new();
     let present_ids: HashSet<String> = present.iter().map(|npc| js::string(npc.get("id"))).collect();
     let mut occupied = actor_occupied_cells(state);
     let prop_occupied = prop_occupied_cells(&map);
@@ -860,6 +881,17 @@ fn plan_placements(state: &Value, npcs: &[Value]) -> Vec<Value> {
             continue;
         }
         if position_allowed(&map, Some(placement), &occupied, &prop_occupied, placement.get("footprint")) {
+            // При доселении знакомый уже на карте и не входит в список
+            // новых профилей. Его рабочее место всё равно подходит соседу.
+            if let Some(local) = social_npcs(state).iter().find(|npc| npc["id"] == npc_id && array(npc.get("tags")).iter().any(|tag| tag == "resident")) {
+                let position = opt_integer(placement.get("x")).zip(opt_integer(placement.get("y")));
+                if let (Some(key), Some(at)) = (tag_suffix(local, "anchor:"), position) {
+                    workmates.insert(key, at);
+                }
+                if pair(local) {
+                    neighbor = position;
+                }
+            }
             for key in placement_cells(placement.get("footprint"), placement) {
                 occupied.insert(key);
             }
@@ -880,19 +912,55 @@ fn plan_placements(state: &Value, npcs: &[Value]) -> Vec<Value> {
         };
         let npc_id = js::string(npc.get("id"));
         let existing = placement_in(&world, &npc_id, &location_id);
+        let shared_post = array(npc.get("tags")).iter().any(|tag| tag == "resident")
+            .then(|| tag_suffix(&npc, "anchor:")).flatten();
         let footprint: Option<Value> = match existing {
             Some(existing) => existing.get("footprint").filter(|value| !value.is_null()).cloned(),
             None => spawn_footprint_in(&world, &npc_id),
         };
         if let Some(existing) = existing {
             if position_allowed(&map, Some(existing), &occupied, &prop_occupied, footprint.as_ref()) {
+                let position = opt_integer(existing.get("x")).zip(opt_integer(existing.get("y")));
+                if pair(&npc) {
+                    neighbor = position;
+                }
+                if let (Some(key), Some(at)) = (&shared_post, position) {
+                    workmates.insert(key.clone(), at);
+                }
                 for key in placement_cells(footprint.as_ref(), existing) {
                     occupied.insert(key);
                 }
                 continue;
             }
         }
-        let Some(selected) = candidate_cells(&map, &npc, &occupied, &prop_occupied, footprint.as_ref()).into_iter().next() else { continue };
+        let mut candidates = candidate_cells(&map, &npc, &occupied, &prop_occupied, footprint.as_ref());
+        let partner = shared_post.as_ref().and_then(|key| workmates.get(key)).copied();
+        if pair(&npc) || partner.is_some() {
+            // В поселении двое могут работать рядом. Предпочитаем соседние
+            // клетки с открытым проходом, сохраняя приоритет рабочих предметов
+            // среди равных вариантов. Закрытый туманом пост по-прежнему ждёт.
+            let origin = array(state.get("players")).iter().find_map(|hero| actor_position_of(state, hero));
+            candidates.sort_by_cached_key(|candidate| {
+                let (x, y) = (candidate.x, candidate.y);
+                if let Some((nx, ny)) = partner.or(neighbor) {
+                    return u8::from(x.abs_diff(nx) + y.abs_diff(ny) != 1
+                        || movement_step_blocked(&map, x, y, nx, ny).unwrap_or(true));
+                }
+                let nearby = origin.is_none_or(|(hx, hy)| (3..=7).contains(&x.abs_diff(hx).max(y.abs_diff(hy))));
+                let space = [(x + 1, y), (x, y + 1), (x - 1, y), (x, y - 1)].into_iter().any(|(nx, ny)| {
+                    cell_allowed(&map, nx as f64, ny as f64, &occupied, &prop_occupied, None)
+                        && !movement_step_blocked(&map, x, y, nx, ny).unwrap_or(true)
+                });
+                u8::from(!space) * 2 + u8::from(!nearby)
+            });
+            if pair(&npc) {
+                neighbor = candidates.first().map(|candidate| (candidate.x, candidate.y));
+            }
+        }
+        let Some(selected) = candidates.into_iter().next() else { continue };
+        if let Some(key) = shared_post {
+            workmates.insert(key, (selected.x, selected.y));
+        }
         for (x, y) in square_cells(footprint.as_ref(), selected.x, selected.y) {
             occupied.insert(cell_key(x, y));
         }
@@ -948,6 +1016,11 @@ pub fn plan_scene_npc_placement_events(state: &Value) -> Vec<Value> {
     plan_placements(state, social_npcs(state))
 }
 
+/// При доселении прежние посты уже заняты и пересмотру не подлежат.
+pub fn plan_new_resident_posts(state: &Value, profiles: &[Value]) -> Vec<Value> {
+    plan_placements(state, profiles)
+}
+
 /// Быстрая проверка горячего пути движения: полный план постов требует
 /// projection событий и нужен только при ожидающем authored-якоре.
 ///
@@ -978,7 +1051,7 @@ pub fn has_unplaced_anchored_npc(state: &Value) -> bool {
 fn waits_for_post(npc: &Value) -> bool {
     array(npc.get("tags")).iter().any(|tag| {
         let tag = js::s(Some(tag));
-        tag.starts_with("anchor:") || tag == "scenario-boss"
+        tag.starts_with("anchor:") || tag.starts_with("station:") || tag == "scenario-boss"
     })
 }
 

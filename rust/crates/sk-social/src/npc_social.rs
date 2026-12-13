@@ -1002,11 +1002,25 @@ pub fn npc_profile_at_world_time(profile: &Value, state_or_elapsed_minutes: &Val
         }
     }
     if js::is_false(get(vital, "alive")) || js::number(get(vital, "hp")) <= 0.0 || combat_npc_ids.contains(id)
+        || !profile_on_level(state_or_elapsed_minutes, &normalized)
         || outside_active_level(state_or_elapsed_minutes, id)
         || sk_scenario::campaign_scenario::sargat_dialogue_closed(state_or_elapsed_minutes, id) {
         current.insert("available".into(), Value::Bool(false));
     }
     Value::Object(current)
+}
+
+/// Именному жителю площадки можно назначить первый пост только на его карте.
+/// Для разговора дополнительно нужен уже поставленный пост.
+pub fn profile_on_level(state: &Value, profile: &Value) -> bool {
+    if !local_resident(profile) {
+        return !outside_active_level(state, str_field(profile, "id"));
+    }
+    let map = &state["scene"]["map"];
+    match array(profile.get("tags")).iter().filter_map(Value::as_str).find_map(|tag| tag.strip_prefix("landing:")) {
+        Some(seed) => map["generator"]["id"] == "astohan-landing" && map["seed"] == seed,
+        None => !outside_active_level(state, str_field(profile, "id")),
+    }
 }
 
 /// У площадок Асстохана общий адрес на карте мира. Персонажи другого
@@ -1021,6 +1035,12 @@ pub fn outside_active_level(state: &Value, id: &str) -> bool {
 /// У местных жителей нет сюжетной роли даже при случайном совпадении имён.
 fn local_resident(npc: &Value) -> bool {
     str_field(npc, "id").starts_with("resident-") && array(npc.get("tags")).iter().any(|tag| tag == "resident")
+}
+
+/// Для автоматического выбора очевидца используем только открытые метки.
+/// Скрытые знания жителя не должны выдавать его выбором Режиссёра.
+pub fn background_resident(npc: &Value) -> bool {
+    local_resident(npc) && !array(npc.get("tags")).iter().any(|tag| matches!(tag.as_str(), Some("scenario-npc" | "scenario-keeper" | "scenario-boss")))
 }
 
 /// Соседи по месту не становятся знакомыми у входа на карту. Нужен пост
@@ -1066,7 +1086,9 @@ fn profile_for_viewer_at(profile: &Value, viewer: &Value, state: Option<&Value>)
     let tags: Vec<Value> = array(current.get("tags"))
         .iter()
         .filter(|tag| is_admin || (!UNDERWORLD_PRIVATE_TAGS.contains(&tpl(Some(tag)).as_str())
-            && !(local_resident(&current) && tag.as_str().is_some_and(|tag| tag.starts_with("anchor:")))))
+            && !(local_resident(&current) && tag.as_str().is_some_and(|tag| {
+                tag.starts_with("anchor:") || tag.starts_with("station:") || tag.starts_with("landing:")
+            }))))
         .cloned()
         .collect();
     let inventory: Vec<Value> = array(current.get("inventory"))
@@ -1499,7 +1521,8 @@ pub fn implicit_secret_holder_ids(state: &Value, social: Option<&Value>) -> Inde
                 let npc_source = Some(*npc);
                 let location_id = get(npc_source, "location_id");
                 let location = get(npc_source, "location");
-                !is_str(get(npc_source, "visibility"), "gm_only")
+                !local_resident(npc)
+                    && !is_str(get(npc_source, "visibility"), "gm_only")
                     && !js::is_false(get(npc_source, "available"))
                     && ((js::truthy(location_id) && is_str(location_id, &subject_id)) || (js::truthy(location) && place_key(location) == place))
             })

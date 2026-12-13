@@ -2,15 +2,16 @@ import { chosenVoice, observeVoices, playVoice, type LocalVoice, type Playback }
 
 /** Имя голоса хранится отдельно от разрешения произнести реплику.
  * На каждое открытие ролика нужно новое нажатие «Озвучить». */
-export function sceneSpeech(button: HTMLButtonElement, king: boolean) {
+export function sceneSpeech(button: HTMLButtonElement, king: boolean, onEnabled?: (value: boolean) => void) {
   const role = king ? 'ares' : 'narrator'
   let voice: LocalVoice | null = null, active: Playback | undefined
   let line = '', paused = false, enabled = false, failed = false
   let word = 0, finished = false, started = false, overtime = 0
   function update() {
+    onEnabled?.(enabled)
     button.hidden = !voice
     const preparing = active && !started && !voice?.device
-    button.textContent = preparing ? 'Подготовка… Стоп' : enabled ? 'Отключить голос' : failed ? 'Повторить озвучку' : 'Озвучить'
+    button.textContent = preparing ? 'Отменить подготовку' : enabled ? 'Отключить голос' : failed ? 'Повторить озвучку' : 'Озвучить'
     button.setAttribute('aria-pressed', String(enabled))
     button.title = enabled ? 'Отключить голос' : failed ? 'Голос недоступен. Попробовать ещё раз' : 'Озвучить на этом устройстве'
   }

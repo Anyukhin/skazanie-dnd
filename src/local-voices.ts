@@ -85,7 +85,32 @@ export function observeVoices(listener: CatalogListener) {
   }
 }
 
-export type Playback = { cancel: () => void; pause: (value: boolean) => void; waveTime: () => number | undefined }
+export type Playback = {
+  cancel: () => void
+  pause: (value: boolean) => void
+  readonly paused: boolean
+  waveTime: () => number | undefined
+  setVolume: (volume: number) => void
+}
+
+const volumeKey = 'skazanie-voice-volume-v1'
+let volume: number | undefined
+
+export function voiceVolume() {
+  if (volume !== undefined) return volume
+  try {
+    const saved = localStorage.getItem(volumeKey)
+    if (saved?.trim() && Number(saved) >= 0 && Number(saved) <= 1) return Number(saved)
+  } catch { /* Хранилище недоступно в приватном режиме. */ }
+  return .75
+}
+
+export function setVoiceVolume(value: number) {
+  if (!Number.isFinite(value)) return
+  volume = Math.min(1, Math.max(0, value))
+  speaking?.setVolume(volume)
+  try { localStorage.setItem(volumeKey, String(volume)) } catch { /* Сохраняем в этой вкладке. */ }
+}
 type Hooks = {
   preparing?: (part: number, total: number) => void
   start?: () => void
@@ -94,6 +119,7 @@ type Hooks = {
 }
 let speaking: Playback | undefined
 export function cancelNarration() { speaking?.cancel() }
+export function hasPausedVoice() { return speaking?.paused === true }
 
 /** Одна очередь для системного синтеза и WAV. Отмена действует и пока
  * сервер готовит ответ. Поздний результат не возобновляет проигрывание. */
@@ -102,10 +128,15 @@ export function playVoice(voice: LocalVoice, texts: string[], role: VoiceRole, h
   const controller = new AbortController()
   const synth = window.speechSynthesis
   let context: AudioContext | undefined, source: AudioBufferSourceNode | undefined
-  let paused = false, index = 0, startedAt: number | undefined
+  let gain: GainNode | undefined
+  let paused = false, pendingNext = false, index = 0, startedAt: number | undefined
   const blocked = 'Браузер не разрешил звук. Проверьте разрешения сайта и нажмите ещё раз.'
   let utterance: SpeechSynthesisUtterance | undefined
+  let waitingForDevice = false
   let timeout: ReturnType<typeof setTimeout> | undefined
+  function guardDeviceStart() {
+    timeout = setTimeout(() => finish(true, 'Голос устройства не отвечает. Выберите другой голос.'), 15_000)
+  }
   function release() {
     clearTimeout(timeout)
     if (source) {
@@ -121,9 +152,10 @@ export function playVoice(voice: LocalVoice, texts: string[], role: VoiceRole, h
     controller.abort()
     speaking = undefined
     if (utterance) {
+      utterance.onend = utterance.onerror = utterance.onstart = utterance.onboundary = null
       synth.cancel()
-      if (paused && synth.paused) synth.resume()
     }
+    if (voice.device && paused && synth?.paused) synth.resume()
     release()
     if (context) void context.close().catch(() => {})
     hooks.finish?.(error, reason)
@@ -139,6 +171,8 @@ export function playVoice(voice: LocalVoice, texts: string[], role: VoiceRole, h
     release()
     utterance = undefined
     if (index >= texts.length) return finish()
+    // Событие завершения могло уже попасть в очередь в момент паузы.
+    if (paused) { pendingNext = true; return }
     const text = texts[index++]
     hooks.preparing?.(index, texts.length)
     try {
@@ -150,12 +184,20 @@ export function playVoice(voice: LocalVoice, texts: string[], role: VoiceRole, h
         u.lang = voice.device.lang
         u.rate = 1.25
         u.pitch = role === 'ares' ? .88 : 1
-        u.volume = .75
-        timeout = setTimeout(() => finish(true, 'Голос устройства не отвечает. Выберите другой голос.'), 15_000)
-        u.onstart = () => { clearTimeout(timeout); hooks.start?.() }
-        u.onboundary = () => hooks.boundary?.()
-        u.onend = next
-        u.onerror = event => finish(true, event.error === 'not-allowed' ? blocked : 'Голос устройства недоступен. Выберите другой голос.')
+        u.volume = voiceVolume()
+        waitingForDevice = true
+        guardDeviceStart()
+        u.onstart = () => {
+          if (utterance !== u || controller.signal.aborted) return
+          waitingForDevice = false
+          clearTimeout(timeout)
+          hooks.start?.()
+        }
+        u.onboundary = () => { if (utterance === u && !controller.signal.aborted) hooks.boundary?.() }
+        u.onend = () => { if (utterance === u) void next() }
+        u.onerror = event => {
+          if (utterance === u) finish(true, event.error === 'not-allowed' ? blocked : 'Голос устройства недоступен. Выберите другой голос.')
+        }
         synth.speak(u)
         return
       }
@@ -164,6 +206,9 @@ export function playVoice(voice: LocalVoice, texts: string[], role: VoiceRole, h
       // blob: для <audio>, поэтому декодируем ответ прямо в памяти.
       if (!context) {
         context = new window.AudioContext()
+        gain = context.createGain()
+        gain.gain.value = voiceVolume()
+        gain.connect(context.destination)
         const activation = setTimeout(() => finish(true, blocked), 8000)
         controller.signal.addEventListener('abort', () => clearTimeout(activation), { once: true })
         void context.resume().then(() => clearTimeout(activation), () => finish(true, blocked))
@@ -183,13 +228,11 @@ export function playVoice(voice: LocalVoice, texts: string[], role: VoiceRole, h
       const buffer = await context.decodeAudioData(bytes)
       if (controller.signal.aborted) return
       clearTimeout(timeout)
-      const gain = context.createGain()
-      gain.gain.value = .75
-      gain.connect(context.destination)
-      source = context.createBufferSource()
-      source.buffer = buffer
-      source.connect(gain)
-      source.onended = next
+      const part = context.createBufferSource()
+      source = part
+      part.buffer = buffer
+      part.connect(gain!)
+      part.onended = () => { if (source === part) void next() }
       playWave()
     } catch (error) {
       finish(true, error instanceof Error && error.name === 'EncodingError'
@@ -199,16 +242,31 @@ export function playVoice(voice: LocalVoice, texts: string[], role: VoiceRole, h
   }
   const session: Playback = {
     cancel: () => finish(),
+    get paused() { return paused },
     waveTime: () => context && startedAt !== undefined ? context.currentTime - startedAt : undefined,
+    setVolume(value) {
+      if (controller.signal.aborted) return
+      if (gain) gain.gain.value = value
+      if (utterance) utterance.volume = value
+    },
     pause(value) {
       if (controller.signal.aborted || value === paused) return
       paused = value
-      if (utterance) {
-        if (value) synth.pause()
-        else synth.resume()
-      } else if (context && startedAt !== undefined) {
+      if (voice.device) {
+        if (value) {
+          clearTimeout(timeout)
+          synth.pause()
+        } else {
+          if (waitingForDevice && utterance) guardDeviceStart()
+          synth.resume()
+        }
+      } else if (context && (startedAt !== undefined || pendingNext)) {
         void (value ? context.suspend() : context.resume()).catch(() => finish(true, blocked))
-      } else if (!value) playWave()
+      }
+      if (!paused && pendingNext) {
+        pendingNext = false
+        void next()
+      } else if (!paused) playWave()
     },
   }
   speaking = session

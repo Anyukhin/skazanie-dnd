@@ -10,6 +10,10 @@ const { modules: [models, motion, residents, lines, performance] } = await compi
 const manifest = JSON.parse(readFileSync(new URL('../public/assets/models/manifest.json', import.meta.url), 'utf8'))
 const actor = { id: 'opaque', label: 'Фема', archetype: 'кухарка постоялого двора', kind: 'neutral',
   x: 2, y: 0, activity: { kind: 'cook', text: 'Готовит угощение' } }
+function corridor(width) {
+  const mask = () => Array(Math.ceil(width / 8)).fill(255)
+  return { width, height: 1, props: [], edges: {}, layers: { present: mask(), revealed: mask(), passable: mask(), surface: [] } }
+}
 
 test('одежда определяется открытой ролью и не перекрывает героя или ручной выбор', () => {
   const key = changes => models.resolveModelProfile({ ...actor, ...changes }, manifest).key
@@ -60,7 +64,7 @@ test('реальная GLB держит утварь на кистях, оста
   root.add(model)
   const hand = model.getObjectByName('hand_r'), initial = hand.quaternion.clone()
   const hero = { x: 0, y: 0, id: 'hero', kind: 'hero' }
-  const map = { width: 5, height: 1, layers: { present: [31], revealed: [31] }, edges: {} }
+  const map = corridor(5)
   const props = { map, animationActors: [actor, hero], focusActorId: hero.id }
   const layer = residents.createResidentLayer(new Map([
     [actor.id, { root, model, height: 1.3, restPose: 'idle' }], [hero.id, { root: new Group() }],
@@ -132,7 +136,7 @@ test('запас строк на подходе, одна партия на та
     await new Promise(resolve => setImmediate(resolve))
   }
   const hero = { kind: 'hero', id: 'hero', x: 0, y: 0 }
-  const map = { width: 16, height: 1, layers: { present: [65535], revealed: [65535] }, edges: {} }
+  const map = corridor(16)
   const actors = [hero, ...[14, 8, 7, 6, 5, 4].map(x => ({ ...actor, id: 'n' + x, x }))]
   const scene = lines.createResidentLines('room', hero.id)
   const update = () => scene.update(map, actors)
@@ -176,7 +180,7 @@ test('запас строк на подходе, одна партия на та
   map.layers.revealed = [1]
   update()
   assert.ok(requests[3].signal.aborted, 'туман прерывает ожидание немедленно')
-  map.layers.revealed = [65535]
+  map.layers.revealed = [255, 255]
   update()
   await tick(20_000)
   scene.stop()
@@ -185,6 +189,113 @@ test('запас строк на подходе, одна партия на та
   await tick(60_000)
   assert.equal(scene.take('n4'), undefined)
   assert.equal(requests.length, 5)
+})
+
+test('двое видимых жителей вдали отвечают в одном порядке у обоих игроков, поворачиваются и умолкают при потере видимости', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: 0 })
+  const a = { ...actor, x: 5, id: 'a', label: 'Анна' }
+  const b = { ...actor, x: 7, id: 'b', label: 'Борис' }
+  const hero = { x: 0, y: 0, id: 'hero', kind: 'hero' }
+  const map = corridor(10)
+  const requests = []
+  function board(actors) {
+    const views = new Map(actors.map(npc => [npc.id, {
+      root: new Group(), height: 1, restPose: 'idle', model: { source: 'procedural', update() {} },
+    }]))
+    const props = { map, animationActors: actors, focusActorId: hero.id, takeResidentLine: () => 'Один',
+      askResidentPair: async (...ids) => { requests.push(ids); return ['Как тесто?', 'Уже подошло.'] } }
+    const layer = residents.createResidentLayer(views)
+    const hint = { textContent: '', style: {}, dataset: {} }
+    const frame = () => {
+      layer.frame(props, true, Date.now() / 1000, .1, () => ({ x: 180, y: 130, visible: true }), 400, 400, hint)
+      return [hint.dataset.speaker, hint.textContent]
+    }
+    return { views, props, frame }
+  }
+  const left = board([hero, a, b]), right = board([b, a, { ...hero, x: 1 }])
+  const check = (name = '', text = '') => {
+    for (const view of [left, right]) assert.deepEqual(view.frame(), [name, text])
+  }
+  check()
+  t.mock.timers.tick(1000)
+  check()
+  await Promise.resolve()
+  assert.deepEqual(requests, [['a', 'b'], ['a', 'b']])
+  t.mock.timers.tick(2000)
+  check('Анна', 'Как тесто?')
+  assert.ok(left.views.get('a').root.rotation.y > 0 && left.views.get('b').root.rotation.y < 0)
+  t.mock.timers.tick(3650)
+  check()
+  t.mock.timers.tick(650)
+  check('Борис', 'Уже подошло.')
+  left.props.talkingNpcId = 'a'
+  right.props.walk = { combat: true }
+  check()
+  left.props.talkingNpcId = null
+  right.props.walk.combat = false
+  check()
+  t.mock.timers.tick(1000)
+  check()
+  t.mock.timers.tick(45_000)
+  check()
+  await Promise.resolve()
+  t.mock.timers.tick(4300)
+  check('Анна', 'Как тесто?')
+  // Слева туман скрыл обоих соседей, справа только второго. После
+  // возвращения обзора старый ответ не должен догонять вопрос.
+  left.props.map = { ...map, layers: { ...map.layers, revealed: [1023 ^ (1 << 4)] } }
+  map.layers.revealed = [1023 ^ (1 << 6)]
+  check()
+  left.props.map = map
+  map.layers.revealed = [1023]
+  check()
+  t.mock.timers.tick(4500)
+  check()
+  for (let i = 0; i < 3; i++) {
+    map.layers.revealed = [1023 ^ (1 << 4)]
+    check()
+    map.layers.revealed = [1023]
+    check()
+    t.mock.timers.tick(1000)
+    check()
+  }
+  assert.equal(requests.length, 4, 'мигание видимости не сбрасывает интервал между беседами')
+  a.defeated = true
+  t.mock.timers.tick(45_000)
+  check()
+  assert.equal(requests.length, 4)
+})
+
+test('парный HTTP-ответ принимается только целиком и для тех же видимых участников', async t => {
+  const scene = lines.createResidentLines('room', 'hero')
+  t.after(() => scene.stop())
+  const map = corridor(5)
+  const actors = [{ id: 'hero', kind: 'hero', x: 0, y: 0 }, { ...actor, id: 'a' }, { ...actor, x: 3, id: 'b' }]
+  scene.update(map, actors)
+  const a = { npc_id: 'a', text: 'Как тесто?' }, b = { npc_id: 'b', text: 'Уже подошло.' }
+  let answer
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(url, '/api/rooms/room/ambient')
+    assert.deepEqual(JSON.parse(init.body), { actor_id: 'hero', npc_ids: ['a', 'b'], pair: true })
+    return Response.json({ lines: answer })
+  })
+  for (answer of [[], [a], [b, a], [a, a], [a, { ...b, text: '' }]]) assert.equal(await scene.pair('a', 'b'), undefined)
+  answer = [a, b]
+  const waiting = scene.pair('a', 'b')
+  scene.update(map, actors.slice(0, 2))
+  scene.update(map, actors)
+  assert.equal(await waiting, undefined)
+  assert.deepEqual(await scene.pair('a', 'b'), [a.text, b.text])
+  assert.equal(scene.take('a'), undefined)
+  assert.equal(scene.take('b'), undefined)
+  map.layers.passable[0] &= ~(1 << 1)
+  scene.update(map, actors)
+  assert.equal(await scene.pair('a', 'b'), undefined, 'непроходимая клетка прерывает видимость')
+  map.layers.surface[1] = 1
+  scene.update(map, actors)
+  assert.deepEqual(await scene.pair('a', 'b'), [a.text, b.text], 'над водой видно')
+  scene.update({ ...map, props: [{ blocksSight: true, footprint: [{ x: 1, y: 0 }] }] }, actors)
+  assert.equal(await scene.pair('a', 'b'), undefined, 'за преградой не видно')
 })
 
 test('при дворе различаются жесты и реквизит, мимика Ареса не меняет облик после аудиенции', async t => {

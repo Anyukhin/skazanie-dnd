@@ -119,13 +119,16 @@ export function createAudience(renderer: THREE.WebGLRenderer, scene: THREE.Scene
   dialog.append(captions, actions)
   let elapsed = 0, previous = 0, currentKey = '', delay = 0, replay = false, skipRequested = false
   let waiting: AbortController | null = null
-  let modalCheck = 0, paused = false
+  let modalCheck = 0, paused = false, readingAloud = false
+  function updatePause() {
+    pause.textContent = paused ? 'Продолжить' : readingAloud ? 'Стоп' : 'Пауза'
+  }
   let speech: ReturnType<typeof sceneSpeech> | undefined
   let performer: ActorModel | undefined, mouth: ReturnType<typeof kingSpeech>
   pause.onclick = () => {
     paused = !paused
     speech?.pause(paused)
-    pause.textContent = paused ? 'Продолжить' : 'Пауза'
+    updatePause()
     previous = performance.now()
     invalidate()
   }
@@ -200,9 +203,11 @@ export function createAudience(renderer: THREE.WebGLRenderer, scene: THREE.Scene
       skipRequested = false
       try { localStorage.setItem(key, '1') } catch { /* Достаточно отметки в этой вкладке. */ }
       currentKey = key
-      speech = sceneSpeech(voice, true)
       paused = false
-      pause.textContent = 'Пауза'
+      speech = sceneSpeech(voice, true, value => {
+        readingAloud = value
+        updatePause()
+      })
       line.textContent = ''
       elapsed = 0
       previous = now

@@ -627,12 +627,33 @@ fn a_place_secret_without_holder_goes_to_one_resident() {
     assert!(npc_known_fact_ids(&state, &state["social"]["npcs"][1]).contains("fact:secret:pier"), "рыбачка — единственная на пирсе");
     assert!(!npc_known_fact_ids(&state, &state["social"]["npcs"][0]).contains("fact:secret:pier"));
     assert_eq!(implicit_secret_holder_ids(&state, None).get("fact:secret:pier").map(String::as_str), Some("npc:helga"));
+    // У носильщика лучше совпадение с темой, но он не может раскрыть тайну.
+    let porter = json!({
+        "id": "resident-bor", "name": "Бор", "location": "Пирс Серого Причала", "location_id": "loc:pier", "available": true,
+        "role": "носильщик", "public_summary": "Таскает ящики с сетями под настилом пирса.", "tags": ["resident", "resident-walk"]
+    });
+    state["social"]["npcs"].as_array_mut().expect("жители").push(porter.clone());
+    assert_eq!(implicit_secret_holder_ids(&state, None).get("fact:secret:pier").map(String::as_str), Some("npc:helga"));
+    assert!(!npc_known_fact_ids(&state, &porter).contains("fact:secret:pier"));
+    assert!(npc_known_fact_ids(&state, &state["social"]["npcs"][1]).contains("fact:secret:pier"));
     let command = json!({
         "command_type": "RecordNpcSocialTurn", "command_id": "cmd-pier", "actor_id": "fighter",
         "conversation": { "id": "conversation:pier", "npc_id": "npc:helga", "hero_id": "fighter", "player_message": "Что спрятано под пирсом?", "npc_reply": "Под настилом ящик чужаков лежит.", "disclosed_fact_ids": ["fact:secret:pier"] },
     });
     let events = resolve(&command, &state, json!({ "isSocialController": true })).expect("хранитель может сказать свою тайну");
     assert!(events.iter().any(|event| event["event_type"] == "KnowledgeRevealed" && event["payload"]["fact_id"] == "fact:secret:pier"));
+}
+
+#[test]
+fn resident_post_and_floor_are_not_public_profile_tags() {
+    let npc = json!({
+        "id": "resident-bor", "name": "Бор", "role": "матрос",
+        "tags": ["resident", "activity:idle", "station:9,8", "landing:astohan-landing:seven-knots:v1", "anchor:desk"]
+    });
+    let party = npc_profile_for_viewer_at(&npc, &json!({ "isPartyMember": true }));
+    assert_eq!(party["tags"], json!(["resident", "activity:idle"]));
+    let admin = npc_profile_for_viewer_at(&npc, &json!({ "isAdmin": true }));
+    assert_eq!(admin["tags"], npc["tags"]);
 }
 
 #[test]

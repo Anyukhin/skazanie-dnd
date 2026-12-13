@@ -1,4 +1,4 @@
-//! Местные жители новых кампаний. При первом визите берём уже готовую карту,
+//! Местные жители кампаний. При первом визите берём уже готовую карту,
 //! не меняем её геометрию, набор встреч или сценарных собеседников.
 //! В журнал попадают сами профили и посты, replay не вызывает генератор.
 
@@ -9,6 +9,7 @@ use sk_core::hash;
 use sk_geometry::world_map::world_location_by_id;
 
 mod astohan;
+mod landings;
 
 pub const POLICY: &str = "skazanie:residents-v1";
 
@@ -28,28 +29,76 @@ pub fn populate_new_campaign(state: &mut Value) {
     }
 }
 
+/// Атлас есть и у вручную составленных комнат. Только мастер кампании
+/// оставляет признак происхождения мира, в том числе в старых снимках.
+fn supports_residents(state: &Value) -> bool {
+    state["resident_policy_id"] == POLICY || state["campaignConcept"]["world_template_id"] == "astohan-plains"
+        || state["scene"]["map"]["generator"]["id"] == "astohan-landing"
+        || matches!(state["campaignConcept"]["generatedBy"].as_str(), Some("local-storyteller" | "ai-storyteller"))
+}
+
+/// Старая партия может открыться прямо в уже посещённом месте. После
+/// заселения не собираем биографии и карту заново на каждом шаге.
+pub fn needs_first_visit(state: &Value) -> bool {
+    let scene = &state["scene"];
+    if !supports_residents(state) || scene["location_id"].as_str().is_none_or(str::is_empty) || !scene["map"].is_object() {
+        return false;
+    }
+    let mut locals = array(state["social"].get("npcs")).iter().filter(|npc| npc["location_id"] == scene["location_id"]
+        && array(npc.get("tags")).iter().any(|tag| tag == "resident")
+        && sk_social::npc_social::profile_on_level(state, npc));
+    if scene["map"]["generator"]["id"] != "astohan-landing" && state["campaignConcept"]["world_template_id"] == "astohan-plains" {
+        // У старых селений были одиночные посты при трактире и у костра.
+        let partner = match scene["location_id"].as_str() {
+            Some("astohan-mittlayd") => "resident-jost",
+            Some("astohan-redstone") => "resident-ster",
+            Some("astohan-quiet-watch-camp") => "resident-vigo",
+            Some("astohan-mirror-lake") => "resident-nert",
+            Some("astohan-smugglers-cave") => "resident-sima",
+            Some("astohan-obsidian-pass") => "resident-auda",
+            Some("astohan-cursed-woods") => "resident-echo",
+            _ => return false,
+        };
+        return !locals.any(|npc| npc["id"] == partner);
+    }
+    locals.take(2).count() < 2
+}
+
 /// Профили для штатной команды UpsertNpcSocialProfile. При возвращении
 /// не заменяем знакомых, даже если изменились обстановка или карта.
 pub fn new_scene_residents(state: &Value) -> Vec<Value> {
     let scene = &state["scene"];
     let location_id = scene["location_id"].as_str().unwrap_or_default();
-    if state["resident_policy_id"] != POLICY || location_id.is_empty() {
+    if !supports_residents(state) || location_id.is_empty() || state["mechanics"]["combat"]["active"] == true {
         return Vec::new();
     }
     let known = array(state["social"].get("npcs"));
-    if known.iter().any(|npc| npc["location_id"] == location_id && array(npc.get("tags")).iter().any(|tag| tag == "resident")) {
+    let local_count = known.iter().filter(|npc| npc["location_id"] == location_id
+        && array(npc.get("tags")).iter().any(|tag| tag == "resident")).count();
+    let mut residents = if scene["map"]["generator"]["id"] == "astohan-landing" {
+        landings::locals(location_id, scene["map"]["seed"].as_str().unwrap_or_default())
+    } else if scene["level"]["index"].as_i64().unwrap_or_default() != 0 {
         return Vec::new();
-    }
-    let concept = &state["campaignConcept"];
-    let mut residents = if concept["world_template_id"] == "astohan-plains" {
+    } else if state["campaignConcept"]["world_template_id"] == "astohan-plains" {
         astohan::locals(location_id)
     } else {
+        // Не меняем состав уже знакомого поселения после правки его описания.
+        // В новой партии мастер может знать стартовое поселение до сборки
+        // атласа. В старой без атласа не угадываем население чужой сцены.
+        let bootstrap = state["resident_policy_id"] == POLICY && local_count == 0;
+        if local_count >= 2 || (!bootstrap && !state["worldMap"]["locations"].is_array()) {
+            return Vec::new();
+        }
         generated(state, location_id)
     };
     residents.retain_mut(|npc| {
         npc["location_id"] = json!(location_id);
         npc["location"] = scene["location"].clone();
+        if state["resident_policy_id"] != POLICY {
+            npc["tags"].as_array_mut().unwrap().push(json!("resident-walk"));
+        }
         !known.iter().any(|other| other["id"] == npc["id"] || other["name"] == npc["name"])
+            && !array(state["npc_world"].get("placements")).iter().any(|post| post["npc_id"] == npc["id"])
             && state["npc_world"]["vitals"].get(npc["id"].as_str().unwrap_or_default()).is_none()
     });
     residents
@@ -155,25 +204,26 @@ fn generated(state: &Value, id: &str) -> Vec<Value> {
     let about = |source: &Value, keys: &[&str]| keys.iter().map(|key| text(source.get(key), 1200)).collect::<Vec<_>>().join(" ").to_lowercase();
     let local = about(place, &["name", "summary", "history"]) + " " + &about(&state["scene"], &["location", "theme", "title"]);
     let here = |words: &[&str]| words.iter().any(|word| local.contains(word));
-    if here(&["необитаем", "безлюд", "никого нет", "покинут", "заброшен", "вымерш", "опустел", "все погибли", "разорён", "разорен"]) {
+    let kind = place["kind"].as_str().unwrap_or_default();
+    if matches!(kind, "ruin" | "wilds" | "dungeon" | "tomb")
+        || here(&["гробниц", "склеп", "кладбищ", "без жителей", "пустующ", "необитаем", "безлюд", "никого нет", "покинут", "заброшен", "вымерш", "опустел", "все погибли", "разорён", "разорен"]) {
         return Vec::new();
     }
     let history = about(&state["campaignConcept"], &["era", "genre", "preset", "worldHistory", "worldSummary"]);
     let tech = ["современн", "космическ", "постапок", "кибер", "орбитальн", "будущ", "электрич"].iter().any(|word| history.contains(word) || local.contains(word));
     let craft = if tech { &TECH } else { &MAKER };
-    let kind = place["kind"].as_str().unwrap_or_default();
     let (pool, count): (Vec<&Work>, usize) = match kind {
         "port" if !tech => (vec![&FISHER, &PORTER, &CLERK, &COOK, craft], 3),
         "port" | "capital" | "city" | "town" => (vec![&PORTER, &CLERK, craft, &COOK, &WATCH], 3),
         "village" => (vec![&GROWER, craft, &COOK, &PORTER], 2),
         "fortress" => (vec![&WATCH, &COOK, &CLERK, craft], 2),
         _ if here(&["трактир", "таверн", "постоялый двор"]) => (vec![&COOK, &PORTER], 2),
-        _ if here(&["лагерь", "стоянк", "переправ", "застав", "кемпинг"]) => (vec![&SCOUT, &WATCH], 1),
-        _ if here(&["станци", "маяк", "мастерск"]) => (vec![craft], 1),
-        _ if here(&["рыбац", "рыболов"]) => (vec![&FISHER], 1),
-        // В описании руин нередко упоминается старое поселение. Горожане
-        // туда не возвращаются из-за одного слова в истории.
-        "ruin" | "wilds" | "dungeon" => return Vec::new(),
+        "camp" | "outpost" => (vec![&SCOUT, &WATCH], 2),
+        "market" | "trading_post" => (vec![&PORTER, &CLERK], 2),
+        _ if here(&["лагерь", "стоянк", "переправ", "застав", "кемпинг"]) => (vec![&SCOUT, &WATCH], 2),
+        _ if here(&["станци", "маяк", "мастерск"]) => (vec![craft, &WATCH], 2),
+        _ if here(&["рыбац", "рыболов"]) && !tech => (vec![&FISHER, &PORTER], 2),
+        _ if here(&["базар", "рынок", "торговая площадь", "пристань"]) => (vec![&PORTER, &CLERK], 2),
         _ if here(&["деревн", "посёл", "поселок", "поселение", "village", "settlement"]) => (vec![craft, &COOK, &GROWER], 2),
         _ => return Vec::new(),
     };
@@ -200,6 +250,9 @@ fn generated(state: &Value, id: &str) -> Vec<Value> {
         }).find(|name| !known.iter().chain(&residents).any(|npc| npc["name"] == *name)) else { continue };
         let key = hash::sha256_hex(format!("{id}\0{}", work.role).as_bytes());
         let mut profile = work.profile(&key[..16], &name, anchor);
+        if residents.len() < 2 {
+            profile["tags"].as_array_mut().unwrap().push(json!("resident-pair"));
+        }
         let habits = [
             "По вечерам вырезает из щепок крошечные фигурки.",
             "Знает несколько старых дорожных песен и вечно путает последние куплеты.",

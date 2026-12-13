@@ -502,6 +502,7 @@ export type TacticalBoardProps = {
   visualBatch?: CombatVisualBatch | null
   animationActors?: BoardAnimationActor[]
   takeResidentLine?: (npcId: string) => string | undefined
+  askResidentPair?: (first: string, second: string) => Promise<[string, string] | undefined>
   talkingNpcId?: string | null
   animationsEnabled?: boolean
   onAnimationChange?: (playing: boolean) => void

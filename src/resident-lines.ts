@@ -1,24 +1,25 @@
 import { useLayoutEffect, useMemo } from 'react'
 import { memoryTransportRequestInit } from './ai-client'
-import { mistTraceVisible } from './spell-mist'
+import { residentVisible } from './resident-conversation'
 import { actorFootprintSize } from './tactical-ui'
 import type { BoardAnimationActor } from './TacticalBoard'
 import type { TacticalMap } from './types'
 
-// Доска произносит строку в трёх клетках. Дальше только готовим запас,
-// причём ровно для тех жителей, которых герой уже видит без стен и тумана.
+// Беседы видны до двенадцати клеток. Одиночные строки готовим заранее,
+// но показываем при подходе героя на три клетки.
 function neighbors(map: TacticalMap, actors: BoardAnimationActor[], actorId: string) {
   const hero = actors.find(a => a.kind === 'hero' && a.id === actorId && !a.defeated)
   if (!hero) return []
   const distance = (a: BoardAnimationActor) => Math.hypot(a.x - hero.x, a.y - hero.y)
   return actors.filter(a => a.kind === 'neutral' && a.activity && !a.defeated && actorFootprintSize(a) === 1
-    && distance(a) <= 12 && mistTraceVisible(map, a, hero)).sort((a, b) => distance(a) - distance(b))
+    && distance(a) <= 12 && residentVisible(map, a, hero)).sort((a, b) => distance(a) - distance(b))
 }
 
 export function createResidentLines(room: string, actorId: string) {
   const ready = new Map<string, string>()
   let visible = new Map<string, string>()
   let pending: { controller: AbortController; ids: Set<string> } | undefined
+  let exchange: { controller: AbortController; ids: string[] } | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
   let retryAt = 0
   let failures = 0
@@ -72,6 +73,32 @@ export function createResidentLines(room: string, actorId: string) {
     }
   }
 
+  // Парный ответ приходит целиком. Он не должен ждать загрузки модели
+  // для одиночных фраз или попадать в их запас по отдельности.
+  async function pair(first: string, second: string): Promise<[string, string] | undefined> {
+    const ids = [first, second]
+    if (exchange || first === second || !ids.every(id => visible.has(id))) return
+    const controller = new AbortController()
+    exchange = { controller, ids }
+    try {
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5000)])
+      const response = await fetch(`/api/rooms/${encodeURIComponent(room)}/ambient`, memoryTransportRequestInit({
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ actor_id: actorId, npc_ids: ids, pair: true }), signal,
+      }))
+      if (!response.ok) return
+      const { lines } = await response.json()
+      if (signal.aborted || !Array.isArray(lines) || lines.length !== 2 ||
+        !lines.every((line, i) => line?.npc_id === ids[i] && typeof line.text === 'string' && line.text.trim())) return
+      return [lines[0].text.trim(), lines[1].text.trim()]
+    } catch {
+      // Прежний сервер или обрыв сети — продолжаем с одиночными репликами.
+      return
+    } finally {
+      if (exchange?.controller === controller) exchange = undefined
+    }
+  }
+
   function update(map: TacticalMap | null, actors: BoardAnimationActor[]) {
     const next = new Map((map ? neighbors(map, actors, actorId) : []).map(a => [a.id, a.activity!.kind + ':' + a.activity!.text]))
     for (const [id, kind] of visible) {
@@ -79,6 +106,10 @@ export function createResidentLines(room: string, actorId: string) {
       ready.delete(id)
       // Даже если житель снова выйдет из тумана до ответа, старая строка уже не годится.
       pending?.ids.delete(id)
+      if (exchange?.ids.includes(id)) {
+        exchange.controller.abort()
+        exchange = undefined
+      }
     }
     visible = next
     if (pending && !pending.ids.size) {
@@ -99,7 +130,7 @@ export function createResidentLines(room: string, actorId: string) {
     return text
   }
 
-  return { take, update, stop: () => update(null, []) }
+  return { take, pair, update, stop: () => update(null, []) }
 }
 
 export function useResidentLines(room: string, actorId: string, map: TacticalMap | null,
@@ -114,5 +145,5 @@ export function useResidentLines(room: string, actorId: string, map: TacticalMap
     document.addEventListener('visibilitychange', update)
     return () => document.removeEventListener('visibilitychange', update)
   }, [lines, map, actors])
-  return lines?.take
+  return lines
 }

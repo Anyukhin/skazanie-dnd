@@ -441,6 +441,31 @@ test('отделка держится на раскрытой мебели Шт�
   } finally { library.dispose() }
 })
 
+test('позолота колонны остаётся на открытой опоре и не меняет её габариты выбора', () => {
+  const map = revealedClientMap(ASTOHAN.find(m => m.locationId === 'astohan-stormberg'))
+  const prop = map.props.find(p => p.id === 'gallery-pillar-0')
+  const model = new THREE.Group()
+  model.position.set(prop.x, 0, prop.y)
+  const build = (p) => dressCloseUp(map, new Map([[p.id, p]]), new Map([[p.id, model]]), null)
+  const { x, y } = prop.footprint[0]
+  map.layers.revealed.fill(0)
+  assert.equal(build(prop), undefined)
+  const index = y * map.width + x
+  map.layers.revealed[index >> 3] |= 1 << (index & 7)
+  assert.equal(build({ ...prop, state: 'broken' }), undefined)
+  assert.equal(build({ ...prop, footprint: [{ x: x + 1, y }] }), undefined)
+  const details = build(prop)
+  assert.ok(details)
+  const upper = details.group.getObjectByName('authored-upper-tier')
+  const base = details.group.children.find(child => child !== upper)
+  const bounds = new THREE.Box3().setFromObject(base)
+  assert.ok(bounds.max.y > .3 && bounds.max.y < .5)
+  assert.ok(new THREE.Box3().setFromObject(upper).max.y > 3)
+  assert.equal(model.children.length, 0)
+  assert.equal(model.visible, true)
+  details.dispose()
+})
+
 test('верхняя отделка не пересекает срез, а крепи оставляют ход вдоль штольни', () => {
   for (const [id, from, direction, length] of [
     ['stormberg'], ['smugglers-cave', [58.5, 1, 28.5], [-1, 0, 0], 9],
@@ -456,7 +481,10 @@ test('верхняя отделка не пересекает срез, а кр�
     assert.ok(new THREE.Box3().setFromObject(upper).max.y > 1.8)
     if (from) {
       const ray = new THREE.Raycaster(new THREE.Vector3(...from), new THREE.Vector3(...direction), 0, length)
-      assert.equal(ray.intersectObject(upper).length, 0, id)
+      assert.equal(ray.intersectObject(details.group).length, 0, id)
+      const posts = details.group.children.find(child => child !== upper)
+      assert.ok(posts?.isInstancedMesh && posts.count > 0, id)
+      assert.ok(new THREE.Box3().setFromObject(posts).max.y > 1.8, id)
     }
     details.update(new THREE.OrthographicCamera())
     assert.equal(upper.visible, false)

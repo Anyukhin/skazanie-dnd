@@ -35,6 +35,12 @@ async function start(t, location) {
   const command = (cmd, key = 'command-' + ++seq) => sendCommand(a, code, key, { actor_id: 'lada', ...cmd })
   const move = async (x, y) => expectStatus(await command({ command_type: 'MoveActor', to: { x, y } }))
   const passage = (prop_id, key) => command({ command_type: 'UseLevelTransition', prop_id }, key)
+  const expected = {
+    '-1': ['Тора Норд', 'Лут', 'Кая Винт', 'Нес'],
+    '-2': ['Эльза', 'Тим', 'Бор', 'Лея', 'Финн', 'Инга', 'Рой', 'Герд'],
+    1: ['Вента', 'Ольм'],
+    2: ['Астри', 'Тенн'],
+  }
   async function check(level) {
     for (const client of [a, b]) {
       const current = await room(client)
@@ -43,7 +49,17 @@ async function start(t, location) {
       assert.ok(!current.agentInteraction)
       assert.equal(current.levelEntities, undefined)
       if (level) {
-        assert.equal(current.scene_npcs?.length ?? 0, 0)
+        const here = current.scene_npcs ?? []
+        assert.ok(here.length >= 2, JSON.stringify({ level, here }))
+        assert.equal(new Set(here.map(npc => npc.id)).size, here.length)
+        for (const npc of here) {
+          assert.ok(expected[level].includes(npc.name), npc.name)
+          assert.ok(npc.role && npc.activity?.kind, npc.name)
+          const profile = current.social.npcs.find(n => n.id === npc.id)
+          assert.ok(profile)
+          assert.ok(!profile.goals && !profile.known_fact_ids)
+        }
+        assert.ok(current.social.npcs.filter(n => n.id.startsWith('resident-')).every(n => here.some(post => post.id === n.id)))
         assert.deepEqual(Object.keys(current.scene_dialogues ?? {}), [])
         assert.notDeepEqual(current.mechanics.positions.lada, current.mechanics.positions.gleb)
       }
@@ -81,15 +97,27 @@ async function start(t, location) {
     const full = await readJournal(server, code, { useSnapshots: false })
     assert.deepEqual(full.state.scene, saved.state.scene)
     assert.deepEqual(full.state.npc_world, saved.state.npc_world)
+    assert.deepEqual(full.state.social, saved.state.social)
+    const arrivals = full.events.filter(e => e.event_type === 'NpcSocialProfileUpserted').map(e => e.payload.npc.name)
+    const locals = (location === castle ? [-1, -2] : [1, 2]).flatMap(level => expected[level])
+    assert.deepEqual(arrivals.sort(), locals.sort())
+    const ground = await room()
+    assert.ok(ground.scene_npcs.every(n => !locals.includes(n.name)))
+    assert.ok(ground.social.npcs.every(n => !locals.includes(n.name)))
     assert.deepEqual(full.state.mechanics.positions, saved.state.mechanics.positions)
     assert.equal(full.events.filter(e => e.event_type === 'MapLevelChanged').length, 4)
     assert.ok(!full.events.some(e => ['ScenarioLineResolved', 'SceneAdvanced', 'QuestAccepted'].includes(e.event_type)))
   }
-  return { room, move, travel, command, passage, replay, server, code }
+  const pair = ids => a.post('/api/rooms/' + code + '/ambient', { actor_id: 'lada', npc_ids: ids, pair: true })
+  const ask = npc_id => a.post('/api/narrate', {
+    campaign_id: code, actor_id: 'lada', npc_id, npc_dialogue: true, request_kind: 'action',
+    action: 'Добрый вечер! Как работа?', idempotency_key: 'talk-' + ++seq,
+  })
+  return { room, move, travel, command, passage, replay, server, code, pair, ask }
 }
 
 test('Двор, порт и «Семь узлов» открываются всей группе только по решению игроков', { timeout: runnerTimeout(180_000) }, async t => {
-  const { room, move, travel, command, passage, replay, server, code } = await start(t, castle)
+  const { room, move, travel, command, passage, replay, server, code, pair, ask } = await start(t, castle)
   const before = await room()
   assert.ok(before.scene_npcs.some(n => n.id === 'astohan-ares'))
   assert.ok(!before.scene.map.props.some(p => p.id === gate))
@@ -108,10 +136,20 @@ test('Двор, порт и «Семь узлов» открываются вс�
   await move(5, 12)
   await move(1, 3)
   await travel('stormberg:tavern', -2)
+  const sailors = ['resident-knots-fin', 'resident-knots-ina']
+  assert.equal(expectStatus(await pair(sailors)).lines.length, 2)
+  await move(6, 7)
+  const reply = expectStatus(await ask(sailors[1]))
+  assert.ok(reply.mechanics.some(e => e.event_type === 'NpcConversationRecorded' && e.payload.conversation.npc_id === sailors[1]))
   await move(6, 4)
+  const guests = (await room()).scene_npcs
+  assert.deepEqual(guests.map(n => n.name).sort(), ['Эльза', 'Тим', 'Бор', 'Лея', 'Финн', 'Инга', 'Рой', 'Герд'].sort())
+  assert.equal(guests.find(n => n.name === 'Эльза').role, 'хозяйка таверны')
   expectStatus(await command({ command_type: 'MoveActor', to: { x: 3, y: 3 } }), 400)
   await move(5, 11)
   await travel('stormberg:court', -1)
+  assert.deepEqual(expectStatus(await pair(sailors)).lines, [])
+  assert.equal((await ask(sailors[1])).body.code, 'NPC_NOT_VISIBLE')
   await move(5, 1)
   await travel('stormberg:castle', 0)
   const after = await room()

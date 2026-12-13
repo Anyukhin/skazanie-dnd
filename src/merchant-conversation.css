@@ -111,8 +111,7 @@
   overflow: auto;
   background: var(--panel);
 }
-.npc-read { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
-.npc-read button { flex: none; }
+.npc-transcript .voice-buttons { margin-bottom: 6px; }
 .npc-dialog.npc-talk > footer form { flex: none; padding: 0; }
 .npc-dialog.npc-talk > footer .voice-input-button { padding-inline: 9px; }
 .npc-dialog.npc-talk > footer .voice-input-message { max-width: min(250px, 48vw); }

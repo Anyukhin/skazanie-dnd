@@ -1,41 +1,10 @@
-import * as THREE from 'three'
-import { bronze, ebony, gilt, half, linen, navy, oak, sides, walnut, type Frame, type Place } from './palace-atelier'
+import { gilt, half, navy, sides, walnut, type Frame, type Place } from './palace-atelier'
 import type { Paint } from './palace-paint'
-
-function silk() {
-  const shape = new THREE.PlaneGeometry(1, 1, 24, 6)
-  const points = shape.getAttribute('position')
-  for (let i = 0; i < points.count; i++) {
-    const x = points.getX(i), y = points.getY(i)
-    points.setZ(i, .026 * Math.sin(x * 31 + y) + .011 * Math.sin(x * 52))
-    points.setY(i, y - (.5 - y) * .155 * (1 - 2 * Math.abs(x)))
-  }
-  shape.computeVertexNormals()
-  return shape
-}
-
+import { banners, sconce } from '../../src/astohan-scenery/palace-ornaments'
 import { arch, picture, portalFrame, wall as panel } from '../../src/astohan-scenery/palace-walls'
 
-function sconce({ box, bell, ball, art, disc }: Frame, x: number, y: number, aura: THREE.Material) {
-  box(x, y, .165, .165, .165, .075, walnut, Math.PI / 4)
-  box(x, y, .204, .113, .113, .025, gilt, Math.PI / 4)
-  box(x, y, .24, .034, .04, .16, bronze)
-  bell(x, y + .02, .317, .158, .081, gilt)
-  disc(x, y + .066, .317, .163, .018, walnut)
-  disc(x, y + .128, .317, .068, .111, linen)
-  ball(x, y + .218, .317, .043, .096, .046, '#fff3ba', -.12, 0, true)
-  art(x, y + .21, .165, 1.31, 1.48, aura)
-  art(x, y + .21, .37, .44, .54, aura)
-}
-
 export function palaceWalls(place: Place, paint: Paint) {
-  const cloth = silk()
-  function banner({ box, art, ball }: Frame, x: number, w: number) {
-    const h = w * 2.22
-    box(x, 2.63, .21, w + .15, .034, .037, bronze)
-    for (const s of sides) ball(x + s * (w / 2 + .086), 2.63, .21, .08, .08, .08, gilt)
-    art(x, 2.625 - h / 2, .245, w, h, paint.standard, 0, cloth)
-  }
+  const banner = banners(paint)
   const wall = (f: Frame, width: number, ornate = false) => panel(f, width, paint, ornate)
   for (const s of sides) {
     const gallery = (z: number) => place(12 + s * 5, z, -s * half)
