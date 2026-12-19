@@ -270,7 +270,7 @@ async function checkSale([me, friend], read, client, server) {
   await me.click(inventory)
   await me.waitForSelector('.inv-tile[aria-label^="Факел"][aria-label$="на продажу"]')
   await me.click('.inv-tile[aria-label^="Кинжал"]')
-  await me.waitFor(() => document.querySelector('.inv-detail-body h3')?.textContent === 'Кинжал')
+  await me.waitFor(() => document.querySelector('.inv-detail .item-card-name')?.textContent === 'Кинжал')
   assert.equal(await me.evaluate(mark => !!document.querySelector(mark), mark), false)
   await me.click(food)
   await me.waitForSelector(mark)

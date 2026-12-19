@@ -1,7 +1,7 @@
 {
   "chests": [
     {"id":"world-chest-stormberg-square","name":"Дорожный сундук ратуши","zone":"astohan-stormberg","building":"astohan-stormberg-palace-0","x":1098.2,"z":203.8,"floor":0,"turn":2,"locked":false,"items":[{"catalog_id":"srd_5_2_1:rations-one-day","quantity":2},{"catalog_id":"srd_5_2_1:torch","quantity":2}]},
-    {"id":"world-chest-mittlayd-inn","name":"Сундук для путников","zone":"astohan-mittlayd","building":"astohan-mittlayd-tavern-0","x":1061.05,"z":749.35,"floor":0,"turn":0,"locked":false,"items":[{"catalog_id":"srd_5_2_1:waterskin","quantity":1},{"catalog_id":"srd_5_2_1:rations-one-day","quantity":1}]},
+    {"id":"world-chest-mittlayd-inn","name":"Сундук для путников","zone":"astohan-mittlayd","building":"astohan-mittlayd-tavern-0","x":1062.45,"z":748.15,"floor":0,"turn":0,"locked":false,"items":[{"catalog_id":"srd_5_2_1:waterskin","quantity":1},{"catalog_id":"srd_5_2_1:rations-one-day","quantity":1}]},
     {"id":"world-chest-willow-ford","name":"Сундук у хлебного амбара","zone":"astohan-willow-ford","building":"astohan-willow-ford-hall-0","x":618,"z":990.2,"floor":0,"turn":0,"locked":false,"items":[{"catalog_id":"srd_5_2_1:rope-hempen-50-feet","quantity":1},{"catalog_id":"srd_5_2_1:torch","quantity":1}]},
     {"id":"world-chest-astohan-stormberg-palace-0-0","name":"Запертый сундук","zone":"astohan-stormberg","building":"astohan-stormberg-palace-0","x":1099.2,"z":195.42,"floor":0,"locked":true,"items":[]},
     {"id":"world-chest-astohan-stormberg-tower-5-0","name":"Сундук смены","zone":"astohan-stormberg","building":"astohan-stormberg-tower-5","x":1033.6,"z":208.4,"floor":0,"locked":true,"items":[]},

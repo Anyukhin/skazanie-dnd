@@ -11,11 +11,17 @@ type Placement = { name: Detail; x: number; y: number; z: number; yaw: number; s
 // Сид участка не зависит от порядка создания сцены, языка и соседних домов.
 export function buildingDetails(b: Building, neighbors: Building[], seed = 12707) {
   const parts: Placement[] = []
-  if (b.placeId !== 'astohan-stormberg' && b.placeId !== 'astohan-mittlayd') return parts
   const rise = upperStorey(b)?.rise ?? 0
   const high = b.model.endsWith('High')
   const base = b.model.replace(/High$/, '')
   if (!['Oak', 'Tile', 'Hall', 'Inn'].includes(base)) return parts
+  if (!['house', 'shop', 'forge', 'hall', 'tavern'].includes(b.kind)) return parts
+  // Признак жилого квартала — хотя бы два дома в радиусе 50 м,
+  // включая сам участок, если он жилой.
+  // Одинокие зимовья, караульные посты и заброшенные места остаются как были.
+  const homes = neighbors.filter(other => other.placeId === b.placeId && other.kind === 'house'
+    && Math.hypot(other.x - b.x, other.z - b.z) <= 50)
+  if (homes.length < 2) return parts
   for (const char of b.id) seed = Math.imul(seed ^ char.charCodeAt(0), 16777619)
   seed = (seed ^ seed >>> 16) >>> 0
   const a = b.width / 2, d = b.depth / 2
@@ -33,8 +39,10 @@ export function buildingDetails(b: Building, neighbors: Building[], seed = 12707
       const angle = other.yaw - b.yaw - yaw
       const w = Math.abs(Math.cos(angle)) / 2, d = Math.abs(Math.sin(angle)) / 2
       const back = dx*v + dz*u
-      return back > 0 && back < depth + w*other.depth + d*other.width &&
-        Math.abs(dx*u - dz*v) < halfWidth + w*other.width + d*other.depth
+      // На косой улице угол карниза выступает дальше вдоль обеих осей.
+      const margin = .7 * (2 * (w + d) - 1)
+      return back > 0 && back < depth + margin + w*other.depth + d*other.width &&
+        Math.abs(dx*u - dz*v) < halfWidth + margin + w*other.width + d*other.depth
     })
   }
 
@@ -88,8 +96,8 @@ export async function loadBuildingDetails(neighbors: Building[]) {
 
 // Одна отрисовка на весь комплект дома. Срез и дальность детализации
 // наследуются от крыши, координаты для фактуры остаются локальными.
-export function attachDetails(kit: Group, b: Building, roof: Mesh, neighbors: Building[]) {
-  const parts = buildingDetails(b, neighbors)
+export function attachDetails(kit: Group, b: Building, roof: Mesh, neighbors: Building[], seed?: number) {
+  const parts = buildingDetails(b, neighbors, seed)
   if (!parts.length) return
   const geometry = mergeGeometries(parts.map(({ name, x, y, z, yaw, scaleY = 1 }) => {
     const source = kit.getObjectByName('Town_' + name)

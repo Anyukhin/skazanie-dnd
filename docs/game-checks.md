@@ -1,5 +1,13 @@
 # Игровые правила и проверки по темам
 
+## Лента, заклинания и вещи
+
+- `node --test test/ribbon-glyphs.test.mjs test/ribbon-upcast.test.mjs test/ui-ribbon-items.test.mjs test/item-stats.test.mjs test/inventory-pouches.test.mjs` проверяет рисунки, усиление, расходники и разбор стопок.
+- На тестовом сервере с `test-hooks` запустите `node eval/ribbon-play.mjs` и `node eval/ribbon-party.mjs`. Сверьте расход выбранной ячейки, настройку числа рядов и [подготовку вне боя](spellbook-preparation.md) у двух героев. Проверка свитков и прав владельца входит в `test/spell-scroll-api.test.mjs`.
+- `node eval/marked-sale-browser.mjs` проверяет сундук, продажу, отмену и личный журнал. Мешочки — локальная сортировка. При удалении мешочка содержимое остаётся у героя.
+- В `rust/` команда `cargo test --release --locked -p sk-rules --test active_repeat_2014 --test zones_wave_2014 --test summon_wave_2014 --test control_wave_2014` проверяет высоту цилиндров, повторные эффекты, преграды, призывов и управление. Границы видимости проверяет `cargo test --release --locked -p sk-projection --test viewer_projection`.
+- `node --test tools/open-world/building-details.test.mjs tools/open-world/mittlayd-streets.test.mjs test/open-world-chest-sites.test.mjs` проверяет фасады, проходы и совпадение координат сундуков. `node tools/open-world/city-geometry.mjs` сверяет геометрию мира с сервером.
+
 Для Митглайда запустите `node --test tools/open-world/mittlayd*.test.mjs`.
 Соберите прогулку командой `node tools/open-world/build.mjs --mittlayd`,
 затем запустите `node tools/open-world/serve.mjs --mittlayd` на свободном порту.

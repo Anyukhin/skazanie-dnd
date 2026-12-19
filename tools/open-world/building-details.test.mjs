@@ -18,17 +18,21 @@ async function load(file) {
 }
 const kit = await load('./building-details.glb')
 const roofs = await load('./building-kit.glb')
-const city = buildings.filter(b=>b.placeId === 'astohan-stormberg')
+const seeds = [0,1,7,13,170,12707,33883]
+const settlements = new Set(['astohan-stormberg','astohan-mittlayd','astohan-redstone','astohan-willow-ford'])
 const { heightAt } = await import('./terrain.ts')
 
 test('Детали из Blender собраны под крышей, исходные модели крыш не меняются',()=>{
   const used = new Set()
-  for (const b of buildings) {
-    const parts = buildingDetails(b, buildings)
+  for (const seed of seeds) for (const b of buildings) {
+    const parts = buildingDetails(b, buildings, seed)
     const roof = roofs.getObjectByName('Realm_'+b.model+'Roof').clone()
-    if (!['astohan-stormberg','astohan-mittlayd'].includes(b.placeId)) assert.deepEqual(parts, [])
-    attachDetails(kit,b,roof,buildings)
-    if (!parts.length) continue
+    if (!settlements.has(b.placeId)) assert.deepEqual(parts, [])
+    attachDetails(kit,b,roof,buildings,seed)
+    if (!parts.length) {
+      assert.equal(roof.children.length,0)
+      continue
+    }
     for (const p of parts) {
       used.add(p.name)
       if (['Kiln','Cowl','Twins'].includes(p.name)) {
@@ -54,7 +58,7 @@ test('Детали из Blender собраны под крышей, исходн
 const { streets } = await import('./interiors-streets.ts')
 const lots = streets()
 // Высокие предметы во дворах проверяем в том же масштабе, что и уличный реквизит.
-const streetsWithDetails = buildings.filter(b => b.placeId === 'astohan-mittlayd' || b.placeId === 'astohan-stormberg')
+const streetsWithDetails = buildings.filter(b => settlements.has(b.placeId))
 const obstacles = streetsWithDetails.flatMap(b => {
   const world = new Matrix4().makeRotationY(b.yaw).setPosition(b.x,b.y,b.z)
   return lots[buildings.indexOf(b)].filter(p => p.h+p.y > 2.25).map(p => {
@@ -65,10 +69,11 @@ const obstacles = streetsWithDetails.flatMap(b => {
 })
 
 test('Пристройки оставляют проходы и вывески открытыми на разных сидах',()=>{
-  for (const seed of [0,1,7,13,170,12707,33883]) {
+  for (const seed of seeds) {
     const placed = [...obstacles]
     for (const b of streetsWithDetails) {
       const parts = buildingDetails(b,streetsWithDetails,seed)
+      const door = new Box3(new Vector3(-1.1,0,b.depth/2-1),new Vector3(1.1,2.35,b.depth/2+2.5))
       assert.deepEqual(parts, buildingDetails(b,streetsWithDetails.toReversed(),seed))
       const sign = new Box3().setFromCenterAndSize(new Vector3(0,3.38,b.depth/2+.805),new Vector3(3.12,.975,.02))
       const world = new Matrix4().makeRotationY(b.yaw).setPosition(b.x,b.y,b.z)
@@ -78,10 +83,13 @@ test('Пристройки оставляют проходы и вывески �
         detail.position.set(p.x,p.y,p.z)
         detail.rotation.y = p.yaw
         const bounds = new Box3().setFromObject(detail)
+        assert.ok(!bounds.intersectsBox(door),b.name+' / вход')
         if (b.kind !== 'house') assert.ok(!bounds.intersectsBox(sign),b.name)
         bounds.applyMatrix4(world)
-        for (const x of [bounds.min.x,bounds.max.x]) {
-          for (const z of [bounds.min.z,bounds.max.z]) assert.ok(bounds.min.y-heightAt(x,z)>2.35,b.name)
+        for (let ix=0;ix<=4;ix++) for (let iz=0;iz<=4;iz++) {
+          const x = bounds.min.x + (bounds.max.x-bounds.min.x)*ix/4
+          const z = bounds.min.z + (bounds.max.z-bounds.min.z)*iz/4
+          assert.ok(bounds.min.y-heightAt(x,z)>2.35,b.name+' / '+p.name+' / '+seed)
         }
         for (const other of streetsWithDetails) {
           if (other.id === b.id) continue
@@ -98,15 +106,31 @@ test('Пристройки оставляют проходы и вывески �
   }
 })
 
+test('Жилые кварталы получают детали по соседству, отдельные посты и культовые здания остаются без них',()=>{
+  const counts = new Map()
+  for (const b of buildings) {
+    if (buildingDetails(b,buildings).length) counts.set(b.placeId,(counts.get(b.placeId)??0)+1)
+  }
+  assert.deepEqual(counts,new Map([
+    ['astohan-stormberg',50],['astohan-mittlayd',9],['astohan-redstone',6],['astohan-willow-ford',4],
+  ]))
+  const house = {...buildings.find(b=>b.model==='Oak'&&b.kind==='house'),placeId:'new-village'}
+  const other = {...house,id:'neighbor',x:house.x+30}
+  assert.ok(buildingDetails(house,[house,other]).length)
+  assert.deepEqual(buildingDetails(house,[house,{...other,x:house.x+51}]),[])
+  assert.deepEqual(buildingDetails(house,[house,{...other,placeId:'other'}]),[])
+  assert.deepEqual(buildingDetails({...house,kind:'temple'},[house,other]),[])
+})
+
 test('Кровля эркера под скатом не выступает поверх черепицы с обеих сторон',()=>{
   const models = new Set()
   const ray = new Raycaster()
   const point = new Vector3(), down = new Vector3(0,-1,0)
-  for (const b of city) {
-    const oriel = buildingDetails(b,city).find(p=>p.name==='Oriel')
+  for (const seed of seeds) for (const b of streetsWithDetails) {
+    const oriel = buildingDetails(b,buildings,seed).find(p=>p.name==='Oriel')
     if (!oriel || b.model.endsWith('High') || models.has(b.model)) continue
     const roof = roofs.getObjectByName('Realm_'+b.model+'Roof').clone()
-    attachDetails(kit,b,roof,city)
+    attachDetails(kit,b,roof,buildings,seed)
     const { position } = roof.children[0].geometry.attributes
     for (const side of [-1,1]) {
       let checked = 0
@@ -124,7 +148,7 @@ test('Кровля эркера под скатом не выступает по
     }
     models.add(b.model)
   }
-  assert.deepEqual(models,new Set(['Oak','Tile']))
+  assert.deepEqual(models,new Set(['Oak','Tile','Hall']))
 })
 
 test('В таверне и ратуше открыты верхние окна и просвет до кровли', async ()=>{
