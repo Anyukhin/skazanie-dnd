@@ -97,6 +97,18 @@ pub fn attack_resolved(state: &mut Value, event: &Event) {
             set_economy(state, &actor_id, with_loading_weapon_item(&economy, resource, &payload["item_id"]));
         }
     }
+    if let Some(other) = payload.get("dual_wielder_offhand_v1") {
+        let economy = economy_of(state, &actor_id);
+        set_economy(state, &actor_id, with(&economy, json!({ "dual_wielder_offhand": other })));
+    }
+    if payload["great_weapon_trigger"] == true || payload["great_weapon_bonus"] == true {
+        let mut economy = economy_of(state, &actor_id);
+        if payload["great_weapon_bonus"] == true {
+            economy["bonus_action"] = json!(false);
+        }
+        economy["great_weapon_ready"] = json!(payload["great_weapon_trigger"] == true && economy["bonus_action"] != false);
+        set_economy(state, &actor_id, economy);
+    }
     if truthy(payload.get("colossus_slayer_turn_key")) && combat_active(state) && !actor_id.is_empty() {
         let economy = economy_of(state, &actor_id);
         set_economy(state, &actor_id, with(&economy, json!({ "colossus_slayer_turn_key": s(payload.get("colossus_slayer_turn_key")) })));

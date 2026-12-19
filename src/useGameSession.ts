@@ -79,6 +79,7 @@ export type CaptiveAction = 'interrogate' | 'release' | 'hand-over' | 'feed' | '
 export type BeastAction = 'calm' | 'feed' | 'scare'
 
 type TacticalCommand =
+  | { command_type: 'ScribeSpellScroll'; actor_id: string; item_id: string; confirmed: true; gold_cost: number; hours: number }
   | { command_type: 'MakeAttack'; actor_id: string; resident_id: string; item_id?: string; attack_mode?: 'melee' | 'ranged' | 'two-handed'; attack_ability?: 'str' | 'dex' }
   | { command_type: 'OpenWorldChest'; actor_id: string; container_id: string }
   | { command_type: 'CastSpell'; actor_id: string; spell_id: string; world_to: import('./types').WorldSpellPoint; slot_level?: number; casting_resource?: string }
@@ -94,10 +95,10 @@ type TacticalCommand =
   | { command_type: 'AttackNpc'; actor_id: string; npc_id: string }
   | {command_type:'StartWorldTurns'|'EndWorldTurn'|'StopWorldTurns';actor_id:string}
   | { command_type: 'MoveActor'; actor_id: string; to: { x: number; y: number }; combat_point?:{x:number;z:number}; jump?:true; walk?: import('./exploration-walk').WalkRoute }
-  | { command_type: 'MakeAttack'; actor_id: string; target_id: string; item_id?: string; attack_mode?: 'melee' | 'ranged' | 'thrown' | 'two-handed'; attack_ability?: 'str' | 'dex'; sneak_attack?: boolean; zephyr_strike?: boolean; knock_out?: boolean }
+  | { command_type: 'MakeAttack'; actor_id: string; target_id: string; item_id?: string; attack_mode?: 'melee' | 'ranged' | 'thrown' | 'two-handed'; attack_ability?: 'str' | 'dex'; power_attack?: boolean; great_weapon_bonus?: boolean; sneak_attack?: boolean; zephyr_strike?: boolean; knock_out?: boolean }
   | { command_type: 'MakeAreaAttack'; actor_id: string; item_id: string; combat_point?: import('./world-combat-measures').CombatPoint; to: { x: number; y: number } }
   | { command_type: 'CastSpell'; actor_id: string; spell_id: string; target_id: string; missile_target_ids?: string[]; item_id?: string; spell_option?: string; slot_level?: number; casting_resource?: string; knock_out?: boolean }
-  | { command_type: 'CastSpell'; actor_id: string; spell_id: string; target_ids: string[]; beam_target_ids?: string[]; missile_target_ids?: string[]; item_id?: string; spell_option?: string; slot_level?: number; casting_resource?: string; knock_out?: boolean }
+  | { command_type: 'CastSpell'; actor_id: string; spell_id: string; twinned?: boolean; target_ids: string[]; beam_target_ids?: string[]; missile_target_ids?: string[]; item_id?: string; spell_option?: string; slot_level?: number; casting_resource?: string; knock_out?: boolean }
   | { command_type: 'CastSpell'; actor_id: string; spell_id: string; combat_point?: import('./world-combat-measures').CombatPoint; to: { x: number; y: number }; door_id?: string; item_id?: string; spell_option?: string; slot_level?: number; casting_resource?: string }
   | { command_type: 'CastSpell'; actor_id: string; spell_id: string; combat_point?: import('./world-combat-measures').CombatPoint; to: { x: number; y: number }; target_ids: string[]; missile_target_ids?: string[]; item_id?: string; spell_option?: string; slot_level?: number; casting_resource?: string; knock_out?: boolean }
   | { command_type: 'UseCombatAction'; actor_id: string; action_id: string; reaction_window_id?: string; combat_point?: import('./world-combat-measures').CombatPoint; to?: { x: number; y: number }; target_id?: string; item_id?: string; beneficiary_id?: string }
@@ -210,6 +211,8 @@ export type CommandOutcome =
 export type WeaponAttackChoice = {
   attackMode?: 'melee' | 'ranged' | 'thrown' | 'two-handed'
   attackAbility?: 'str' | 'dex'
+  powerAttack?: boolean
+  greatWeaponBonus?: boolean
   sneakAttack?: boolean
   zephyrStrike?: boolean
   knockOut?: boolean
@@ -1616,6 +1619,13 @@ export function useGameSession(options: {
       if (command.command_type === 'LootContainer' && !command.recipient_id) {
         return { ok: true, lootInventory: authoritative.players.find(hero => hero.id === command.actor_id)?.inventory }
       }
+      if (command.command_type === 'ScribeSpellScroll') {
+        const check = result?.mechanics?.find(event => event.event_type === 'SpellScrollScribed')?.payload
+        const spellReply = check
+          ? `Магия · ${check.total} против Сл ${check.dc}. ${check.success ? 'Успех! Заклинание записано. Откройте «Подготовку», чтобы выбрать его.' : 'Провал. Записать заклинание не удалось.'} Свиток уничтожен. Потрачено ${check.gold_cost} зм и ${check.hours} ч.`
+          : 'Проверьте итог в книге и летописи.'
+        return { ok: true, spellReply }
+      }
       if (command.command_type === 'CastSpell') return { ok: true, spellReply: result?.narration?.trim() || 'Заклинание сотворено.' }
       if (command.command_type === 'AdvanceErrand') {
         return {ok:true,errandReply:authoritative.stormberg_errands?.[command.errand_id]?.last_reply}
@@ -1894,6 +1904,8 @@ export function useGameSession(options: {
       ...(itemId && attackMode ? { attack_mode: attackMode } : {}),
       ...(itemId && attackAbility ? { attack_ability: attackAbility } : {}),
       ...(choice.zephyrStrike ? { zephyr_strike: true } : {}),
+      ...(itemId && choice.powerAttack ? { power_attack: true } : {}),
+      ...(itemId && choice.greatWeaponBonus ? { great_weapon_bonus: true } : {}),
       ...(itemId && sneakAttack ? { sneak_attack: true } : {}),
       ...(knockOut ? { knock_out: true } : {}),
     } as TacticalCommand, base, {}, { playerNote: note })
@@ -1904,7 +1916,7 @@ export function useGameSession(options: {
     return executeTacticalCommand({ command_type: 'MakeAreaAttack', actor_id: playerId, item_id: itemId, to: { x, y }, ...(combatPoint ? { combat_point: combatPoint } : {}) }, base, {}, { playerNote: note })
   }, [executeTacticalCommand])
 
-  const castSpell = useCallback((actorId: string, spellId: string, target: { memory?: import('./types').MemoryEdit } & ({ worldTo: import('./types').WorldSpellPoint } | { targetId: string } | { targetIds: string[] } | { x: number; y: number } | { x: number; y: number; targetIds: string[] }) & { combatPoint?: import('./world-combat-measures').CombatPoint; doorId?: string; beamTargetIds?: string[]; missileTargetIds?: string[]; itemId?: string; spellOption?: string; slotLevel?: number; castingResource?: string; zephyrStrike?: boolean; knockOut?: boolean; note?: string }) => {
+  const castSpell = useCallback((actorId: string, spellId: string, target: { twinned?: boolean; memory?: import('./types').MemoryEdit } & ({ worldTo: import('./types').WorldSpellPoint } | { targetId: string } | { targetIds: string[] } | { x: number; y: number } | { x: number; y: number; targetIds: string[] }) & { combatPoint?: import('./world-combat-measures').CombatPoint; doorId?: string; beamTargetIds?: string[]; missileTargetIds?: string[]; itemId?: string; spellOption?: string; slotLevel?: number; castingResource?: string; zephyrStrike?: boolean; knockOut?: boolean; note?: string }) => {
     const slotLevel = {
       ...(target.zephyrStrike ? { zephyr_strike: true } : {}),
       ...(Number.isSafeInteger(target.slotLevel) && Number(target.slotLevel) > 0 ? { slot_level: Number(target.slotLevel) } : {}),
@@ -2182,6 +2194,12 @@ export function useGameSession(options: {
 
   const equipItem = useCallback((playerId: string, itemId: string, equipped: boolean, slot?: 'off_hand') => {
     return executeTacticalCommand({ command_type: 'EquipItem', actor_id: playerId, item_id: itemId, equipped, ...(slot ? { equip_slot: slot } : {}) }, slot ? 'Взять во вторую руку' : equipped ? 'Экипировать предмет' : 'Снять предмет')
+  }, [executeTacticalCommand])
+
+  const scribeScroll = useCallback(async (actor_id: string, item_id: string, gold_cost: number, hours: number) => {
+    const result = await executeTacticalCommand({ command_type: 'ScribeSpellScroll', actor_id, item_id, confirmed: true, gold_cost, hours }, 'Переписать в книгу')
+    if (!result.ok) throw new Error(result.error)
+    return result.spellReply ?? 'Проверьте итог в книге и летописи.'
   }, [executeTacticalCommand])
 
   const useItem = useCallback((playerId: string, itemId: string, options: ItemUseOptions = {}) => {
@@ -2646,7 +2664,7 @@ export function useGameSession(options: {
     }
     if (commands.length) await executeCharacterBuild(commands)
     const mechanical = new Set<keyof Player>([
-      'subclassProgressionVersion', 'subclassSpellSwapLevel', 'bardSecrets',
+      'subclassProgressionVersion', 'subclassSpellSwapLevel', 'bardSecrets', 'scribedSpellIds',
       'subclass', 'classSkillProficiencies', 'selectedFeatureIds', 'knownSpellIds', 'preparedSpellIds', 'abilityScoreIncreases', 'levelFeats',
       'role', 'characterClass', 'level', 'experience', 'hp', 'maxHp', 'armor', 'speed', 'proficiency', 'abilities', 'currency',
       'inventory', 'combatActions', 'combatSpells',
@@ -2769,6 +2787,7 @@ export function useGameSession(options: {
     resolveHeroDeath,
     equipItem,
     useItem,
+    scribeScroll,
     transferItem,
     chooseDialogueOption,
     proposeScenarioChoice,

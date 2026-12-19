@@ -170,6 +170,20 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
     } else {
         None
     };
+    let mut selected_profile = selected_profile;
+    if r.context.is_true("polearmButt") {
+        let Some(polearm) = selected_profile.as_mut().filter(|p| crate::combat::polearm::qualifying(Some(p))) else {
+            return Err(rule("Оружие для удара древком недоступно", "POLEARM_ATTACK_REQUIRED"));
+        };
+        let damage = sk_dice::parse_dice_expression(&js::s(polearm.get("damage_expression"))).map_err(crate::core::dice_fault)?;
+        polearm["damage_expression"] = Value::String(format!("1d4{}", crate::core::signed(damage.modifier)));
+        polearm["damage_type"] = Value::from("bludgeoning");
+    }
+    if r.command["power_attack"] == true {
+        if let Some(selected) = selected_profile.as_mut() {
+            crate::combat::power_attack::apply(selected)?;
+        }
+    }
     let profile: Option<Value> = if monk_bonus_attack {
         Some(monk_martial_arts_attack_profile(actor_ref)?)
     } else if let Some(selected) = &selected_profile {
@@ -218,7 +232,7 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
         return Err(rule("Цель находится в нераскрытой части карты", "TARGET_NOT_VISIBLE"));
     }
     let cover = crate::tactical_geometry::cover_between(geometry, &actor_id, &target_id, actor_at, target_at);
-    let cover_bonus = js::number(cover.get("armorClassBonus"));
+    let cover_bonus = crate::combat::power_attack::cover_bonus(&state, actor_ref, profile_ref, &cover);
     let armor_class = bare_armor_class + cover_bonus;
     let mut distance_feet: Option<f64> = None;
     if authoritative && combat_active && has_tactical_map {
@@ -676,6 +690,18 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
     payload.insert("action_economy_version".into(), Value::from(crate::turn_economy::ACTION_ECONOMY_EVENT_VERSION));
     payload.insert("attack_action_resource".into(), Value::String(attack_action.resource.clone()));
     if attack_action.resource == "action" {
+        if game::has_feat_2014(&state, actor_ref, "dual-wielder") {
+            if let Some(other) = sk_items::item_catalog::paired_off_hand(actor_ref, true) {
+                if selected_item.as_ref().is_some_and(|item| item["equipped"] == true && item["id"] != other["id"])
+                    && kind == Some("melee") && !js::is_true(at(selected_profile.as_ref(), "two_handed"))
+                {
+                    payload.insert("dual_wielder_offhand_v1".into(), other["id"].clone());
+                }
+            }
+        }
+        if game::has_feat_2014(&state, actor_ref, crate::combat::polearm::FEAT) {
+            payload.insert("polearm_attack_v1".into(), Value::Bool(crate::combat::polearm::qualifying(selected_profile.as_ref())));
+        }
         payload.insert("attack_action_id".into(), attack_action.id.clone().map_or(Value::Null, Value::String));
         payload.insert("attack_action_boundary".into(), js::opt_str(attack_action.boundary));
         payload.insert("attack_action_kind".into(), Value::String(attack_action.kind.clone()));
@@ -724,6 +750,13 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
     payload.insert("trajectory".into(), trajectory);
     payload.insert("long_range".into(), Value::Bool(long_range));
     payload.insert("reaction_attack".into(), Value::Bool(js::is_true(command.get("reaction_attack"))));
+    if command["power_attack"] == true {
+        payload.insert("power_attack_feat".into(), json!(if kind == Some("ranged") { "sharpshooter" } else { "great-weapon-master" }));
+    }
+    if command["great_weapon_bonus"] == true {
+        payload.insert("great_weapon_bonus".into(), json!(true));
+    }
+    let attack_event_index = r.events.len();
     let mut attack_event = event_from(&attack_command, "AttackResolved", Some(Value::Object(payload)), Some(&targets(&target_value)));
     attack_event["event_id"] = Value::String(attack_resolved_event_id.clone());
     r.events.push(attack_event);
@@ -1445,6 +1478,10 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
             }
         } else {
             r.events.extend(crate::death::zero_hit_point_damage_consequences(&state, &attack_command, &target_id, &outcome, critical));
+        }
+        if landed && (critical || (number(&outcome, "hp_before") > 0.0 && outcome["hp_after"] == 0))
+            && actor_ref.zip(selected_profile.as_ref()).is_some_and(|(actor, p)| crate::combat::power_attack::melee_turn(&state, actor, p)) {
+            r.events[attack_event_index]["payload"]["great_weapon_trigger"] = json!(true);
         }
         damage_outcome = Some(outcome);
     }

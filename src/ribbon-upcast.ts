@@ -2,7 +2,7 @@ import { hudMeasurements } from './world-combat-measures'
 import { spellSlotAvailabilityFor, type CombatSpell } from './types'
 
 // Дополнительные поля серверной проекции, используемые в sk-rules/resolve/spell.
-type Profile = CombatSpell & {
+export type RibbonProfile = Partial<CombatSpell> & {
   recurringDamage?: string
   selfDamage?: string
   delayedDamage?: string
@@ -23,15 +23,24 @@ type Profile = CombatSpell & {
 const { distance } = hudMeasurements(true)
 const dice = /^(\d+)d(\d+)([+-]\d+)?$/i
 
+export function spellDice(value: string | null | undefined, extraDice = 0, modifier = 0, cap = 100) {
+  const match = typeof value === 'string' && value.match(dice)
+  if (!match) return null
+  const count = Math.min(cap, Number(match[1]) + extraDice)
+  const sides = Number(match[2])
+  const bonus = Number(match[3] ?? 0) + modifier
+  const expression = `${count}к${sides}${bonus > 0 ? '+' : ''}${bonus || ''}`
+  return { expression, min: count + bonus, max: count * sides + bonus }
+}
+
 /** Показываем только меняющиеся части эффекта. Бонусы героя и исход броска определит сервер. */
-export function ribbonEffect(spell: Profile, level: number) {
-  const extra = Math.max(0, level - spell.level)
+export function ribbonEffect(spell: RibbonProfile, level: number) {
+  const extra = Math.max(0, level - (spell.level ?? 0))
   const parts: string[] = []
   function roll(label: string, value?: string | null, perLevel = 0, cap = 100, steps = extra) {
-    const match = value?.match(dice)
-    if (!match || perLevel <= 0 || Number(match[1]) >= cap) return
-    const count = Math.min(cap, Number(match[1]) + steps * perLevel)
-    parts.push(`${label} ${count}к${match[2]}${match[3] ?? ''}`)
+    if (perLevel <= 0) return
+    const scaled = spellDice(value, steps * perLevel, 0, cap)
+    if (scaled) parts.push(label + ' ' + scaled.expression)
   }
   function amount(label: string, start = 0, perLevel = 0) {
     if (perLevel > 0) parts.push(`${label} ${start + extra * perLevel}`)

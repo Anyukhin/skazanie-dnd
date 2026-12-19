@@ -1148,6 +1148,7 @@ fn tactical_narration_lines(list: &[Value], state: &Value, options: Option<&Valu
                 let reply = reaction_instrumental_text(payload);
                 let trigger = js::s(field("trigger"));
                 meaningful.push(match trigger.as_str() {
+                    "enemy-entered-reach" => format!("{source} входит в досягаемость — {reactor} может ответить {reply}."),
                     "enemy-left-reach" => format!("{source} выходит из досягаемости — {reactor} может ответить {reply}."),
                     "spell-cast" => format!("{source} начинает колдовать — {reactor} может ответить {reply}."),
                     _ => format!("Момент для реакции: {reactor} может ответить {reply}."),

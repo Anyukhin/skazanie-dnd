@@ -9,5 +9,7 @@ pub mod monsters;
 pub mod npc_items;
 pub mod observations;
 pub mod place_encounter;
+pub(crate) mod polearm;
+pub(crate) mod power_attack;
 pub mod turn;
 pub mod weapons;

@@ -126,7 +126,8 @@ pub static ALLOWED_COMMAND_TYPES: LazyLock<IndexSet<&'static str>> = LazyLock::n
 
 /// Команды, которых не было в JS: они появились уже на Rust и в эталоне
 /// `ALLOWED_COMMAND_TYPES` JS (`fixtures/core.json`) не значатся.
-pub const RUST_ONLY_COMMAND_TYPES: [&str; 23] = [
+pub const RUST_ONLY_COMMAND_TYPES: [&str; 24] = [
+    "ScribeSpellScroll",
     crate::resolve::world_turns::START, crate::resolve::world_turns::END, crate::resolve::world_turns::STOP,
     crate::world_chests::COMMAND, crate::resolve::fountain::COMMAND,
     crate::resolve::errands::ENTRY, crate::resolve::spell::minds::COMMAND,
@@ -170,7 +171,7 @@ pub const NEEDS_ACTOR_COMMAND_TYPES: &[&str] = &[
     "ResolveScenarioInformant",
     "ChooseDialogueOption",
     "BargainWithMerchant", "AppraiseItem", "BuyItem", "SellItem", "PurchaseMerchantService",
-    "EquipItem", "UseItem", "TransferItem", "AttuneItem", "ActivateItem", "SetCharacterChoices", "SetSpellSelections", "LevelUp", "ImportCharacter",
+    "EquipItem", "UseItem", "TransferItem", "AttuneItem", "ActivateItem", "ScribeSpellScroll", "SetCharacterChoices", "SetSpellSelections", "LevelUp", "ImportCharacter",
     "BarterItems",
     // Rust: нападение на мирного NPC (`sk_society::npc_assault`).
     "AssaultNpc",

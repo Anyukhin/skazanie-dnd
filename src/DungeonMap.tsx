@@ -74,6 +74,8 @@ import type {
 import {
   actorMovementPresentation,
   combatSpellTargetLimit,
+  powerAttackForecast,
+  twinSpellReason,
   spellProjectileKind,
   fillBeamTargets,
   movementEffectTimeLabel,
@@ -417,7 +419,7 @@ function awakenSpellOptionsFor(state: GameState, targetId: string | null | undef
 
 import { ScoutPanel, familiarForms } from './ScoutPanel'
 
-export function DungeonMap({ suspended = false, combatLab = false, worldStage, worldCombat = false, roaming = false, state, bestiaryReader, players, turnActorId, typingActorId, canAct: maySubmit, canConverse, dialogueBusy, dialogueDraft, tacticalBusy, tacticalError, autoAttackRoll, scenicBackdrop, boardLighting, combatAnimations, combatAudio, visualBatch, onStartCombat, onNpcAttack, onMove, onAttack, onAreaAttack, onCastSpell, onUseCombatAction, onUseItem, onActivateItem, onSetSpellBonusPreference, onSetReactionMode, onManageSpells, onPrepareSpells, onChangeWeapon, onOperateDoor, onOperateSceneObject, onUseLevelTransition, onLeaveLocation, leaveLocationDisabled, onOpenMerchant, merchantOpen, onFinishTurn: submitTurnEnd, onFreeAction, onNpcAction, onCaptiveAction, onLootContainer, onBeastAction, onShowInquiry, onGuardInquiry, onResolveGuardEncounter, onProposeParley, onSettleParley, onOpenTavernDiceRound, onAnswerTavernDiceRound, onLeaveTavernDiceRound, onOrderTavernDrink, onSendLetter, onReceiveNpcBlessing, onTransferItem, onDialogueOption, onStartRest, onSpendHitPointDie, onCompleteRest, onTypingChange, narrating, playerHud, onOpenInventory, foreignTurn, statusContent, chronicleStatus, freeRoll, catalogPolicy, onRequestCatalog, children }: {
+export function DungeonMap({ suspended = false, combatLab = false, worldStage, worldCombat = false, roaming = false, state, bestiaryReader, players, turnActorId, typingActorId, canAct: maySubmit, canConverse, dialogueBusy, dialogueDraft, tacticalBusy, tacticalError, autoAttackRoll, scenicBackdrop, boardLighting, combatAnimations, combatAudio, visualBatch, onStartCombat, onNpcAttack, onMove, onAttack, onAreaAttack, onCastSpell, onUseCombatAction, onUseItem, onActivateItem, onSetSpellBonusPreference, onSetReactionMode, onManageSpells, onPrepareSpells, onScribeScroll, onChangeWeapon, onOperateDoor, onOperateSceneObject, onUseLevelTransition, onLeaveLocation, leaveLocationDisabled, onOpenMerchant, merchantOpen, onFinishTurn: submitTurnEnd, onFreeAction, onNpcAction, onCaptiveAction, onLootContainer, onBeastAction, onShowInquiry, onGuardInquiry, onResolveGuardEncounter, onProposeParley, onSettleParley, onOpenTavernDiceRound, onAnswerTavernDiceRound, onLeaveTavernDiceRound, onOrderTavernDrink, onSendLetter, onReceiveNpcBlessing, onTransferItem, onDialogueOption, onStartRest, onSpendHitPointDie, onCompleteRest, onTypingChange, narrating, playerHud, onOpenInventory, foreignTurn, statusContent, chronicleStatus, freeRoll, catalogPolicy, onRequestCatalog, children }: {
   suspended?: boolean
   combatLab?: boolean
   worldStage?: React.ReactNode
@@ -444,9 +446,10 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
   onMove: (actorId: string, x: number, y: number, walk?: import('./exploration-walk').WalkRoute, combatPoint?: CombatPoint, jump?: true) => Promise<CommandOutcome>
   onAttack: (actorId: string, enemyId: string, itemId?: string, choice?: WeaponAttackChoice) => Promise<CommandOutcome>
   onAreaAttack: (actorId: string, itemId: string, x: number, y: number, note?: string, combatPoint?: CombatPoint) => Promise<CommandOutcome>
-  onCastSpell: (actorId: string, spellId: string, target: ({ memory?: import('./types').MemoryEdit } & ({ worldTo: import('./types').WorldSpellPoint } | { targetId: string } | { targetIds: string[] } | { x: number; y: number } | { x: number; y: number; targetIds: string[] }) & { combatPoint?: CombatPoint; doorId?: string; beamTargetIds?: string[]; missileTargetIds?: string[]; itemId?: string; spellOption?: string; slotLevel?: number; castingResource?: string; zephyrStrike?: boolean; knockOut?: boolean; note?: string })) => Promise<CommandOutcome>
+  onCastSpell: (actorId: string, spellId: string, target: ({ twinned?: boolean; memory?: import('./types').MemoryEdit } & ({ worldTo: import('./types').WorldSpellPoint } | { targetId: string } | { targetIds: string[] } | { x: number; y: number } | { x: number; y: number; targetIds: string[] }) & { combatPoint?: CombatPoint; doorId?: string; beamTargetIds?: string[]; missileTargetIds?: string[]; itemId?: string; spellOption?: string; slotLevel?: number; castingResource?: string; zephyrStrike?: boolean; knockOut?: boolean; note?: string })) => Promise<CommandOutcome>
   onUseCombatAction: (actorId: string, actionId: string, targetId?: string, itemId?: string, beneficiaryId?: string, note?: string, slotLevel?: number, options?: { combatPoint?: CombatPoint, to?: { x: number; y: number }, shoveMode?: 'push', fontMode?: 'create' | 'convert', formId?: string, wakeSpellId?: 'sleep' | 'hypnotic-pattern', readiedTrigger?: 'enemy-approaches' | 'enemy-casts-spell', readiedSpellId?: string }) => Promise<CommandOutcome>
   onSetSpellBonusPreference?: (actorId: string, enabled: boolean) => Promise<CommandOutcome>
+  onScribeScroll?: import('./ScribeScroll').ScribeAction
   onPrepareSpells?: (heroId: string, ids: string[]) => Promise<void>
   onManageSpells?: (heroId: string) => void
   onSetReactionMode?: (actorId: string, reactionId: string, mode: ReactionMode, reactionName?: string) => Promise<CommandOutcome>
@@ -798,6 +801,9 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
   const [attackMode, setAttackMode] = useState<WeaponAttackChoice['attackMode']>()
   const [attackAbility, setAttackAbility] = useState<WeaponAttackChoice['attackAbility']>()
   const [zephyrStrike, setZephyrStrike] = useState(false)
+  const [powerRequested, setPowerRequested] = useState(false)
+  const [bonusRequested, setBonusRequested] = useState(false)
+  const [twinnedId, setTwinnedId] = useState('')
   const [sneakAttack, setSneakAttack] = useState(false)
   const [knockOut, setKnockOut] = useState(false)
   /* Вне боя режим «оружие» стоит по умолчанию, и без явного выбора плитки любой
@@ -816,7 +822,7 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
   const [slotLevelFilter, setSlotLevelFilter] = useState<number | null>(null)
   /* Выбор круга ячейки всплывает над плиткой заклинания, если его можно
      сотворить ячейками нескольких кругов. */
-  const [upcastPrompt, setUpcastPrompt] = useState<{ spellId: string; anchor: HTMLElement } | null>(null)
+  const [upcastPrompt, setUpcastPrompt] = useState<{ spellId: string; anchor: HTMLElement | DOMRect } | null>(null)
   // Панель режимов реакций: где открыть и чью строку выделить.
   const [reactionMenu, setReactionMenu] = useState<{ anchorElement: HTMLElement; focusId: string | null } | null>(null)
   const closeUpcastPrompt = useCallback(() => setUpcastPrompt(null), [])
@@ -1416,6 +1422,7 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
   const retreatActive = state.mechanics?.conditions?.[turnActorId]?.some((condition) => condition.id === 'expeditious-retreat')
   const crawling = state.mechanics?.conditions?.[turnActorId]?.some(condition => condition.id === 'prone') ?? false
   const combatActions = turnActionCards(withReadyAction(withoutCatalogDuplicates(actions), state.ruleset_id), state.ruleset_id, combatActive, crawling)
+    .filter(action => action.id !== 'twinned-spell' || state.ruleset_id === 'dnd_5e_2014')
     .filter((action) => action.id !== 'expeditious-retreat-dash' || retreatActive)
     .filter(action => !transformed || ['dodge', 'disengage', 'dash', 'hide', 'help', 'search', 'stand-up'].includes(action.id))
   const sceneAction = state.scene.impressions?.flatMap(item => item.actions).find(a => a.id === selectedCombatActionId)
@@ -1448,7 +1455,17 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
   const selectedSpellCastLevel = selectedSpell && selectedSpell.level > 0
     ? selectedSpellSlotAvailability.fixedLevel ?? selectedSpellSlotLevel ?? (Number.isSafeInteger(Number(selectedSpell.slotLevel)) && Number(selectedSpell.slotLevel) >= selectedSpell.level ? Number(selectedSpell.slotLevel) : selectedSpell.level)
     : selectedSpell?.level ?? 0
-  const selectedSpellMaxTargets = combatSpellTargetLimit(selectedSpell, selectedSpellCastLevel, activeHero?.level)
+  const twinCard = combatActions.find(action => action.effect?.kind === 'twinned_spell')
+  const twinIds = twinCard?.effect?.spell_ids
+  const twinSpells = Array.isArray(twinIds) ? spells.filter(spell => twinIds.includes(spell.id) && spell.prepared !== false) : []
+  const twinPoints = Number(activeResources.sorcery_points?.current ?? 0)
+  const twinBlocked = [...activeConditionIds].some(id => id.startsWith('metamagic-') && id !== 'metamagic-seeking')
+  const choosingTwin = combatMode === 'action' && selectedCombatAction?.effect?.kind === 'twinned_spell'
+  const twinned = Boolean(combatMode === 'magic' && twinnedId && selectedSpell?.id === twinnedId)
+  const twinCost = Math.max(1, selectedSpellCastLevel)
+  const twinReason = twinBlocked ? 'Уже выбран другой приём метамагии.'
+    : selectedSpell && twinSpellReason(selectedSpell, selectedSpellCastLevel, activeHero?.level, twinIds, twinPoints)
+  const selectedSpellMaxTargets = twinned ? 2 : combatSpellTargetLimit(selectedSpell, selectedSpellCastLevel, activeHero?.level)
   const projectileKind = spellProjectileKind(selectedSpell, state.ruleset_id, selectedSpellMaxTargets)
   const assigningBeams = projectileKind === 'beam'
   const spellTargetIds = projectileKind ? [...new Set(projectileTargetIds)] : otherSpellTargetIds
@@ -1460,7 +1477,7 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
   const areaTargetPoint = areaSpellPoint ?? (selfAreaSpell && active ? { x: active.x, y: active.y } : null)
   const areaTargetSelectionActive = Boolean(selectTargetsInAreaSpell && areaTargetPoint)
   const vineCanWait = state.ruleset_id === 'dnd_5e_2014' && selectedSpell?.id === 'grasping-vine' && areaTargetSelectionActive && areaSpellPoint !== null
-  const spellSelectionReady = spellTargetIds.length > 0 || vineCanWait
+  const spellSelectionReady = twinned ? spellTargetIds.length === 2 && !twinReason : spellTargetIds.length > 0 || vineCanWait
   const multiTargetSpell = Boolean(combatMode === 'magic' && selectedSpell && (
     areaTargetSelectionActive
     || (selectedSpellMaxTargets > 1 && ['enemy', 'ally', 'creature'].includes(selectedSpell.target))
@@ -1789,6 +1806,19 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
   const { used: weaponAttacksUsed, limit: weaponAttacksAllowed, left: weaponAttacksLeft } = attackBudget(economy)
   const weaponAttackReady = actionReady || (weaponAttacksUsed > 0 && weaponAttacksLeft > 0)
   const bonusReady = !combatActive || economy?.bonus_action !== false
+  const featRows = combatActive && state.combatForecast?.actor_id === turnActorId
+    ? Object.values(state.combatForecast.targets).flat() : []
+  const bonusFor = (id: string) => bonusReady && featRows.some(row => row.item_id === id && row.great_weapon_bonus_available)
+  const weaponFeat = selectedItem && combatMode === 'weapon' ? featRows.find(row => row.item_id === selectedItem.id) : null
+  const bonusAvailable = Boolean(bonusReady && weaponFeat?.great_weapon_bonus_available && selectedAttackKind === 'melee')
+  const greatWeaponBonus = bonusAvailable && (bonusRequested || !weaponAttackReady && weaponArmed)
+  const strikeReady = weaponAttackReady || greatWeaponBonus
+  const powerFeat = selectedWeaponMode?.id === 'thrown' ? undefined : weaponFeat?.power_attack_feat
+  const powerAttack = Boolean(powerRequested && powerFeat)
+  const strikeOptions = {
+    ...(powerAttack ? { powerAttack: true } : {}),
+    ...(greatWeaponBonus ? { greatWeaponBonus: true } : {}),
+  }
   const reactionReady = economy?.reaction !== false
   /* Ресурсный кластер и кнопка конца хода читают ту же серверную
      `action_economy`, что и плашка над картой: своей арифметики хода у панели
@@ -1902,7 +1932,7 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
      только там: боевая панель его не вмещает. Совпадает с правилом движка —
      `HARMFUL_SPELL_KINDS` и проверка `long_cast` в rules-engine. */
   const fieldSpell = (spell: CombatSpell | undefined) => roaming && supportsFieldPoint(spell, state.ruleset_id)
-  const spellEconomyReady = !residentOnly && selectedSpellItemReady && !selectedSpellSupport.blocked && !selectedSpellComponentAvailability.blocked && selectedSpell?.prepared !== false && spellSlotReady && !(state.ruleset_id === 'dnd_5e_2014' && selectedSpellAction === 'reaction') && (combatActive
+  const spellEconomyReady = (!twinned || !twinReason) && !residentOnly && selectedSpellItemReady && !selectedSpellSupport.blocked && !selectedSpellComponentAvailability.blocked && selectedSpell?.prepared !== false && spellSlotReady && !(state.ruleset_id === 'dnd_5e_2014' && selectedSpellAction === 'reaction') && (combatActive
     ? selectedSpellAction !== 'long_cast' && (selectedSpellAction === 'bonus_action' ? bonusReady : selectedSpellAction === 'reaction' ? reactionReady : actionReady)
     : Boolean(selectedSpell && (fieldSpell(selectedSpell) || explorationStrikeAvailable || (castableOutOfCombat(selectedSpell)
       && !(selectedSpell.id === 'produce-flame' && selectedSpell.kind === 'attack')))))
@@ -1949,6 +1979,8 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
       : !selectedCombatAction?.resource || Number(selectedActionPool?.current ?? 0) >= Number(selectedCombatAction.cost ?? 1)
   const selectedActionSupport = mechanicsSupportPresentation(selectedCombatAction?.mechanicsSupport, selectedCombatAction?.supportNote)
   const canPayAction = (action: CombatAction) => {
+    if (action.effect?.kind === 'twinned_spell') return combatActive && !twinBlocked && twinSpells.length > 0
+    if (action.id === 'polearm-butt-attack' && !economy?.polearm_item_id) return false
     if (action.id === 'stand-up') return !stand.blocked
     if (action.actionType === 'bonus_action') return bonusReady
     if (action.actionType === 'reaction') return reactionReady
@@ -1958,8 +1990,9 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
       : actionReady
   }
   const selectedActionEconomyReady = Boolean(selectedCombatAction && actionUsableNow(selectedCombatAction) && !selectedActionSupport.blocked && selectedActionResourceReady && canPayAction(selectedCombatAction))
-  const selectedCommandReady = combatMode === 'magic' ? spellEconomyReady : combatMode === 'action' ? selectedActionEconomyReady : weaponAttackReady
+  const selectedCommandReady = combatMode === 'magic' ? spellEconomyReady : combatMode === 'action' ? selectedActionEconomyReady : strikeReady
   const selectedSpellSlotOption = {
+    ...(twinned ? { twinned: true } : {}),
     ...(selectedSpellSlotLevel ? { slotLevel: selectedSpellSlotLevel } : {}),
     ...(zephyrReady && zephyrStrike ? { zephyrStrike: true } : {}),
     ...(explicitSpellSource && selectedCastingSource ? {
@@ -1971,7 +2004,7 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
      из самого выбора, а не хранится в `pendingCommand`: команду стирает эффект,
      который срабатывает как раз на смену выбранного заклинания. */
   const selfCastSpell = !wardReason && combatMode === 'magic' && selectedSpell?.target === 'self' && !selfAreaSpell && spellEconomyReady ? selectedSpell : null
-  const selfUseAction = combatMode === 'action' && selectedCombatAction?.target === 'self' && selectedActionEconomyReady ? selectedCombatAction : null
+  const selfUseAction = !choosingTwin && combatMode === 'action' && selectedCombatAction?.target === 'self' && selectedActionEconomyReady ? selectedCombatAction : null
   const selfCastReady = Boolean(selected && !tacticalBusy && (selfCastSpell || selfUseAction))
   const confirmSelfCast = async (note?: string): Promise<CommandOutcome | null> => {
     if (!selected) return null
@@ -2065,11 +2098,11 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
     : pendingPoint ? ('выбранная точка') : ''
   // Прогноз выбирается под пару «выбранное оружие + наведённая/выбранная цель».
   // Все числа уже пришли с сервера; без цели helper намеренно возвращает null.
-  const inspectedForecast = selectedAttackForecast(
+  const inspectedForecast = powerAttackForecast(selectedAttackForecast(
     state.combatForecast?.targets,
     inspectedTarget?.team === 'enemy' ? inspectedTarget.id : null,
     selectedItem?.id ?? null,
-  )
+  ), powerAttack)
   const inspectedDamageHistory = inspectedTarget
     ? recentDamageForTarget(state.battleLog ?? [], inspectedTarget.id)
     : []
@@ -2203,18 +2236,39 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
   // Это меняет число назначений, но не принадлежность ответа текущему заклинанию.
   useEffect(() => { setProjectileTargetIds(current => current.length ? [] : current) }, [projectileSelectionScope, selectedSpellCastLevel, projectileCount])
 
+  useEffect(() => {
+    setPowerRequested(false)
+    setBonusRequested(false)
+  }, [weaponArmed, selectedItemId, combatMode, turnActorId, combat.round, attackMode, state.sessionCode])
+  useEffect(() => {
+    setPendingCommand(current => current?.kind === 'target' ? null : current)
+  }, [powerAttack, greatWeaponBonus])
+  useEffect(() => {
+    if (twinnedId || choosingTwin || powerRequested || bonusRequested || weaponArmed) {
+      setTwinnedId('')
+      setWeaponArmed(false)
+      setCombatMode('weapon')
+      setUpcastPrompt(null)
+    }
+  }, [combat.round, turnActorId, state.sessionCode, combatActive])
+  useEffect(() => {
+    if (!twinned) setTwinnedId('')
+    setPendingCommand(current => current?.kind === 'spell-targets' || current?.kind === 'spell-target' ? null : current)
+    setSpellTargetIds(current => current.length ? [] : current)
+  }, [twinned, selectedSpellCastLevel])
   const chooseTarget = (enemyId: string) => {
-    if (!selected || needsWeaponChange || selectedItem?.combat?.kind === 'thrown-area') return
+    if (!selected || !strikeReady || needsWeaponChange || selectedItem?.combat?.kind === 'thrown-area') return
     const choice = {
+      ...strikeOptions,
       ...(selectedWeaponMode?.id ? { attackMode: selectedWeaponMode.id } : {}),
       ...(selectedWeaponAbility ? { attackAbility: selectedWeaponAbility } : {}),
       ...(zephyrReady && zephyrStrike ? { zephyrStrike: true } : {}),
       ...(sneakAttack ? { sneakAttack: true } : {}),
       ...(knockOut && knockoutEligible ? { knockOut: true } : {}),
     }
-    if (autoAttackRoll) void onAttack(selected, enemyId, selectedItem?.id, choice).then((outcome) => {
-      if (outcome.ok && sneakAttack) setSneakAttack(false)
-      if (outcome.ok) setWeaponArmed(false)
+    if (autoAttackRoll) void submitAimedCommand(spellCommandInFlight, () => onAttack(selected, enemyId, selectedItem?.id, choice)).then((outcome) => {
+      if (outcome?.ok && sneakAttack) setSneakAttack(false)
+      if (outcome?.ok) setWeaponArmed(false)
     })
     /* Как в BG3: первый щелчок наводит удар на цель, второй по той же цели —
        бьёт. Поле ввода по-прежнему подтверждает удар с добавленными словами. */
@@ -2280,7 +2334,7 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
     // Областное лечение уже собрано полностью: Enter — единственное
     // подтверждение, поэтому оно не превращается в чип с повторным Apply в
     // строке свободного действия. Longstrider сохраняет прежний общий путь.
-    if (autoAttackRoll || explicitSpellSource || selectTargetsInAreaSpell) {
+    if (twinned || autoAttackRoll || explicitSpellSource || selectTargetsInAreaSpell) {
       void issueSpell({ ...areaTarget, ...(knockOut && knockoutEligible ? { knockOut: true } : {}) })
     } else {
       setPendingCommand({ kind: 'spell-targets', targetIds })
@@ -2358,10 +2412,11 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
     }
     void issueSpell({ x, y, combatPoint })
   }
-  const selectSpell = (spell: CombatSpell, tile?: HTMLElement) => {
+  const selectSpell = (spell: CombatSpell, tile?: HTMLElement, twin = false) => {
     if (mechanicsSupportPresentation(spell.mechanicsSupport, spell.supportNote).blocked) return
     if (state.ruleset_id === 'dnd_5e_2014' && spellActionType(spell) === 'reaction') return
     if (roaming) setFieldNonce(n=>n+1)
+    setTwinnedId(twin ? spell.id : '')
     setSelectedSpellId(spell.id)
     setSelectedSpellOption(!combatActive && spell.spellOptions?.includes('flame-hold') ? 'flame-hold' : spell.spellOptions?.[0] ?? '')
     setSenseByTarget({})
@@ -2370,7 +2425,7 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
        ляжет в тот же `slot_level`, что и список «Ячейка» в параметрах. */
     const castableLevels = spellSlotAvailabilityFor(spell, activeResources).levels
     setUpcastPrompt(tile && spell.level > 0 && (castableLevels.length > 1 || ribbonUpgrade(spell, activeResources))
-      ? { spellId: spell.id, anchor: tile } : null)
+      ? { spellId: spell.id, anchor: twin ? tile.getBoundingClientRect() : tile } : null)
     /* Нажатие на плитку выбирает, а не применяет. Раньше заклинание на себя
        уходило на сервер прямо из клика: игрок открывал колоду посмотреть, что у
        героя есть, и случайно тратил ячейку. Теперь оно ждёт подтверждения —
@@ -2427,6 +2482,9 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
     || (combatMode === 'weapon' && weaponArmed && weaponTargeting)
   ))
   const clearPrepared = () => {
+    setTwinnedId('')
+    setPowerRequested(false)
+    setBonusRequested(false)
     throwState.cancel()
     setJumpArmed(false)
     clearCombatHover()
@@ -2532,6 +2590,7 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
     if (suspended || event.key !== 'Enter' || event.defaultPrevented || event.repeat || document.querySelector('.hud-tip-guide-panel, dialog[open]:not(.open-world-party), [role="dialog"][aria-modal="true"]')) return
     const target = event.target as HTMLElement
     if (target instanceof HTMLElement && target.closest('input, textarea, select, [contenteditable="true"], .hud-tip-guide-panel')) return
+    if (twinned && target instanceof HTMLElement && target.closest('.hud-choice > button')) return
     if (projectileKind ? !projectileCanCast || target instanceof HTMLElement && target.closest('button, [role="button"]') : !spellSelectionReady) return
     event.preventDefault()
     event.stopPropagation()
@@ -2547,14 +2606,15 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
   const confirmPreparedCommand = async (note?: string): Promise<CommandOutcome | null> => {
     if (!selected || !pendingCommand) return null
     let outcome: CommandOutcome | null = null
-    if (pendingCommand.kind === 'target') outcome = await onAttack(selected, pendingCommand.targetId, selectedItem?.id, {
+    if (pendingCommand.kind === 'target' && strikeReady) outcome = await submitAimedCommand(spellCommandInFlight, () => onAttack(selected, pendingCommand.targetId, selectedItem?.id, {
+      ...strikeOptions,
       ...(pendingCommand.attackMode ? { attackMode: pendingCommand.attackMode } : {}),
       ...(pendingCommand.attackAbility ? { attackAbility: pendingCommand.attackAbility } : {}),
       ...(zephyrReady && pendingCommand.zephyrStrike ? { zephyrStrike: true } : {}),
       ...(pendingCommand.sneakAttack ? { sneakAttack: true } : {}),
       ...(knockOut && knockoutEligible ? { knockOut: true } : {}),
       ...(note ? { note } : {}),
-    })
+    }))
     else if (pendingCommand.kind === 'teleport') {
       const { id, x, y, passengerId, combatPoint } = pendingCommand
       if (aimAction && id === selectedCombatAction?.id) {
@@ -2568,14 +2628,14 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
       outcome = await onCastSpell(selected, selectedSpell.id, { targetId: pendingCommand.targetId, ...selectedSpellItemOption, ...selectedSpellSlotOption, ...(selectedSpellOption ? { spellOption: selectedSpellOption } : {}), ...(knockOut && knockoutEligible ? { knockOut: true } : {}), ...(note ? { note } : {}) })
     } else if (pendingCommand.kind === 'spell-targets' && selectedSpell) {
       outcome = await onCastSpell(selected, selectedSpell.id, { targetIds: pendingCommand.targetIds, ...selectedSpellItemOption, ...selectedSpellSlotOption, ...spellChoiceFor(pendingCommand.targetIds), ...(knockOut && knockoutEligible ? { knockOut: true } : {}), ...(note ? { note } : {}) })
-    } else if (pendingCommand.kind === 'action-target' && selectedCombatAction) {
-      outcome = await onUseCombatAction(selected, selectedCombatAction.id, pendingCommand.targetId, selectedCombatAction.requiresWeapon ? selectedItem?.id : undefined, undefined, note,
+    } else if (pendingCommand.kind === 'action-target' && selectedCombatAction && selectedActionEconomyReady) {
+      outcome = await submitAimedCommand(spellCommandInFlight, () => onUseCombatAction(selected, selectedCombatAction.id, pendingCommand.targetId, selectedCombatAction.requiresWeapon ? selectedItem?.id : undefined, undefined, note,
         selectedCombatAction.id === 'divine-smite' ? smiteSlotLevel : undefined,
         selectedCombatAction.id === 'shove' && shovePush
           ? { shoveMode: 'push' }
           : selectedCombatAction.id === 'awaken' && selectedAwakenSpell
             ? { wakeSpellId: selectedAwakenSpell }
-            : undefined)
+            : undefined))
     }
     if (outcome?.ok) {
       if (pendingCommand.kind === 'target' && pendingCommand.sneakAttack) setSneakAttack(false)
@@ -2792,7 +2852,8 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
     ? spellTargetIds.map((_id, index) => Math.floor(spellTargetLimit / spellTargetIds.length) + (index < spellTargetLimit % spellTargetIds.length ? 1 : 0)).join(' + ')
     : null
   const windStrike = state.ruleset_id === 'dnd_5e_2014' && selectedSpell?.id === 'steel-wind-strike' && multiTargetSpell
-  const spellTargetSelectionText = windStrike
+  const spellTargetSelectionText = twinned ? `Удвоение · выберите две разные цели (${spellTargetIds.length}/2) · ${twinCost} очк. · Enter — подтвердить`
+    : windStrike
     ? `Цели ${spellTargetIds.length}/5 · Enter — ударить с места. Для переноса после ударов нажмите на свободную точку рядом с целью.`
     : multiTargetSpell && !projectileKind
     ? vineCanWait && !spellTargetIds.length ? 'Выберите существо в 9,14 м от лозы или нажмите Enter, чтобы посадить её без цели' : `${areaTargetSelectionActive ? `Сфера ${distance(Number(selectedSpell?.radius) || 30)} · ` : ''}Цели ${spellTargetIds.length}/${spellTargetLimit}${beamDistribution ? ` · лучи по порядку выбора: ${beamDistribution}` : ''} · Enter — подтвердить`
@@ -3130,6 +3191,7 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
   }
   // Список целей строится в том же проходе, что и фишки. Невидимые клетки,
   // мёртвые противники и повторные клетки крупных существ в список не попадут.
+  const twinTargets = new Map<string, string>()
   const strikeTargets = new Map<string, { name: string; distance: number; allowed: boolean; reason: string }>()
   const choosingStrike = selected && combatActive && selectedCommandReady && (
     combatMode === 'weapon' && (weaponArmed || pendingCommand?.kind === 'target') && selectedItem?.combat?.kind !== 'thrown-area'
@@ -3191,7 +3253,7 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
       && actorDistanceFeet(selectedSpellPrimary, enemy) <= selectedSpellTargetSeparationFeet
       && hasClearActorLineOfFire(state, selectedSpellPrimary, enemy),
     )
-    const canWeaponTargetEnemy = Boolean(weaponTargeting && selected && combatMode === 'weapon' && weaponAttackReady && enemyInWeaponRange && selectedItem?.combat?.kind !== 'thrown-area' && !needsWeaponChange)
+    const canWeaponTargetEnemy = Boolean(weaponTargeting && selected && combatMode === 'weapon' && strikeReady && enemyInWeaponRange && selectedItem?.combat?.kind !== 'thrown-area' && !needsWeaponChange)
     const longstriderTargeting = (selectedSpell?.id === 'longstrider' || selectedSpell?.target === 'creature' && selectedSpell.mechanicsSupport === 'verified') && combatMode === 'magic'
     const canSpellTargetEnemy = Boolean(
       (enemyAiming || longstriderTargeting) && selected && combatMode === 'magic'
@@ -3212,7 +3274,7 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
       : combatMode === 'action'
         ? selectedCombatAction?.target === 'ally' ? 'ally' : selectedCombatAction?.target === 'enemy' ? 'enemy' : 'creature'
         : 'enemy'
-    const targetEconomyReady = combatMode === 'magic' ? spellEconomyReady : combatMode === 'action' ? selectedActionEconomyReady : weaponAttackReady
+    const targetEconomyReady = combatMode === 'magic' ? spellEconomyReady : combatMode === 'action' ? selectedActionEconomyReady : strikeReady
     const targetUnavailableReason = combatMode === 'magic' ? selectedSpellComponentAvailability.reason : null
     const targetResourceReady = combatMode === 'magic' ? spellSlotReady : combatMode === 'action' ? selectedActionResourceReady : true
     const targetEquipmentReady = combatMode !== 'weapon' || !needsWeaponChange
@@ -3420,8 +3482,11 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
       : enemyCommandAllowed
       ? enemyForecast?.cover_bonus
         ? `Допустимая цель · ${enemyForecast.cover_label ?? 'укрытие'} +${enemyForecast.cover_bonus} к КД`
-        : attackDistanceFeet > normalRangeFeet && combatMode === 'weapon' ? 'Допустимая цель · дальний диапазон с помехой' : 'Допустимая цель'
+        : attackDistanceFeet > normalRangeFeet && combatMode === 'weapon' && powerFeat !== 'sharpshooter' ? 'Допустимая цель · дальний диапазон с помехой' : 'Допустимая цель'
       : trajectoryBlockReason ?? enemyTargetCheck?.reason ?? 'Выбранная команда не подходит для этой цели')
+    if (twinned && cell.revealed && actorAtCell && (multiTargetSelectable || multiTargetSelected)) {
+      twinTargets.set(actorAtCell.id, actorAtCell.label)
+    }
     if (choosingStrike && enemy && cell.revealed !== false) {
       strikeTargets.set(enemy.id, {
         name: enemy.name, distance: attackDistanceFeet,
@@ -4731,7 +4796,7 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
      плитка гаснет и в подсказке названа причина, ровно как у потраченной ячейки
      или занятого действия. Числа берутся из серверной проекции, поэтому
      счётчик не может обещать выстрел, в котором движок откажет. */
-  combatItems.filter((item) => item.type === 'weapon').forEach((item) => { const ammunition = ammunitionSupplyFor(activeHero?.inventory, item); const quiverEmpty = Boolean(ammunition && ammunition.shots <= 0); const ammunitionLabel = ammunition ? `${ammunition.shots}×${ammunition.unit}` : ''; deckTiles.push({ id: item.id, cost: 'action', section: 'action', kind: 'weapon', node: <button key={item.id} className={`action-tile weapon ${combatMode === 'weapon' && weaponArmed && selectedItemId === item.id ? 'selected' : ''}`} disabled={!selected || !weaponAttackReady || actionsLocked || quiverEmpty || (roaming ? !item.equipped : !combatActive && !explorationStrikeAvailable)} onClick={() => { chooseWeapon(item.id); setCombatMode('weapon'); setWeaponArmed(true) }} title={`${roaming && !item.equipped ? `Сначала экипируйте ${item.name} в инвентаре` : quiverEmpty ? `${item.name}: колчан пуст — для выстрела нужен боеприпас «${ammunition?.unit}»` : ammunition ? `${item.name} ${ammunitionLabel}: ${item.description || item.properties}` : `${item.name}: ${item.description || item.properties}`}${roaming ? ` · Атаковать жителя — выберите оружие и цель или нажмите Ctrl + ЛКМ. Esc — отмена` : combatActive ? '' : explorationStrikeAvailable ? ` · ${explorationStrikeHint(freeOpeningStrike)}` : ` · ${NO_FOE_HINT}`}`}><RibbonItemArt item={item} /><strong>{item.name}</strong><small>{describe(hudWeaponHint(item))}{ammunition ? ` · ${ammunitionLabel}` : ''}</small>{ammunition && <em>{ammunition.shots}</em>}<i className="action-cost action">{weaponAttacksAllowed > 1 ? 'атака' : 'действие'}</i></button> }) })
+  combatItems.filter((item) => item.type === 'weapon').forEach((item) => { const ammunition = ammunitionSupplyFor(activeHero?.inventory, item); const quiverEmpty = Boolean(ammunition && ammunition.shots <= 0); const ammunitionLabel = ammunition ? `${ammunition.shots}×${ammunition.unit}` : ''; deckTiles.push({ id: item.id, cost: !weaponAttackReady && bonusFor(item.id) ? 'bonus_action' : 'action', section: 'action', kind: 'weapon', node: <button key={item.id} className={`action-tile weapon ${combatMode === 'weapon' && weaponArmed && selectedItemId === item.id ? 'selected' : ''}`} disabled={!selected || (!weaponAttackReady && !bonusFor(item.id)) || actionsLocked || quiverEmpty || (roaming ? !item.equipped : !combatActive && !explorationStrikeAvailable)} onClick={() => { chooseWeapon(item.id); setCombatMode('weapon'); setWeaponArmed(true); if (!weaponAttackReady) setAttackMode(undefined) }} title={`${roaming && !item.equipped ? `Сначала экипируйте ${item.name} в инвентаре` : quiverEmpty ? `${item.name}: колчан пуст — для выстрела нужен боеприпас «${ammunition?.unit}»` : ammunition ? `${item.name} ${ammunitionLabel}: ${item.description || item.properties}` : `${item.name}: ${item.description || item.properties}`}${roaming ? ` · Атаковать жителя — выберите оружие и цель или нажмите Ctrl + ЛКМ. Esc — отмена` : combatActive ? '' : explorationStrikeAvailable ? ` · ${explorationStrikeHint(freeOpeningStrike)}` : ` · ${NO_FOE_HINT}`}`}><RibbonItemArt item={item} /><strong>{item.name}</strong><small>{describe(hudWeaponHint(item))}{ammunition ? ` · ${ammunitionLabel}` : ''}</small>{ammunition && <em>{ammunition.shots}</em>}<i className="action-cost action">{weaponAttacksAllowed > 1 ? 'атака' : 'действие'}</i></button> }) })
   const weaponTiles = deckTiles.slice(weaponTilesStart)
   if (!inDeck('weapon')) deckTiles.splice(weaponTilesStart)
   if (inDeck('magic') && spells.length > 0) deckTiles.push({ id: 'spellbook', section: 'spell', node: <button className="action-tile spellbook-tile" onClick={openSpellbook} disabled={tacticalBusy} title={`Открыть книгу заклинаний. ${heroSpellLine}. Весь каталог — отдельной вкладкой внутри`}><RibbonGlyph id="spellbook" kind="spellbook" hint="книга заклинаний" /><strong>Книга</strong><small>{heroSpellTileLabel(heroSpellTally)}</small></button> })
@@ -4772,6 +4837,12 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
       section: 'spell',
       node: <button
         key={spell.id}
+        data-spell-id={spell.id}
+        data-spell-notice={support.blocked || componentReason || !ready || (!economyReady && combatActive && actionType !== 'long_cast') || reactionOnly
+          ? describe(tileReason)
+          : !combatActive && !fieldSpell(spell) && !castableOutOfCombat(spell) ? explorationStrikeAvailable ? explorationStrikeHint(freeOpeningStrike) : NO_FOE_HINT : undefined}
+        data-spell-stock={pool ? `Осталось ${Number(pool.current ?? 0)} из ${Number(pool.max ?? 0)}` : undefined}
+        data-spell-level={selectedSpell?.id === spell.id ? spellSlotLevelChoice ?? undefined : undefined}
         className={`action-tile spell support-${support.status}${componentAvailability.blocked ? ' components-blocked' : ''} ${combatMode === 'magic' && selectedSpell?.id === spell.id ? 'selected' : ''}`}
         disabled={support.blocked || !selected || !ready || !economyReady || tacticalBusy}
         onClick={(event) => selectSpell(spell, event.currentTarget)}
@@ -4808,6 +4879,9 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
     const reason = support.blocked ? `${support.label}. ${support.explanation}`
       : !actionUsableNow(action) ? actionExplorationHint(action, explorationStrikeAvailable, freeOpeningStrike).replace(/^ · /, '')
       : action.id === 'stand-up' && stand.blocked ? stand.blocked
+      : action.effect?.kind === 'twinned_spell' && !twinSpells.length ? 'Нет подготовленных одноцелевых заклинаний для удвоения.'
+      : action.effect?.kind === 'twinned_spell' && twinBlocked ? 'Уже выбран другой приём метамагии.'
+      : action.id === 'polearm-butt-attack' && !economy?.polearm_item_id ? 'Сначала атакуйте древковым оружием.'
       : !targetReady ? 'Рядом нет союзников, которых можно разбудить.'
       : !ready && state.ruleset_id === 'dnd_5e_2014' && (action.id === 'action-surge' || action.id === 'second-wind') ? 'Использование потрачено. Нужен короткий или продолжительный отдых.'
       : !ready ? 'Не хватает классовых ресурсов или ячеек заклинаний.'
@@ -5353,7 +5427,7 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
         onCarryObject={lifting ? carryObject : undefined}
         burningGround={burningGround}
         onCancelAiming={preparingCommand && !projectileSubmitting ? clearPrepared : undefined}
-        aimingControls={preparingCommand && !choosingStrike && !projectileAiming && <>
+        aimingControls={preparingCommand && !choosingStrike && !choosingTwin && !twinned && !projectileAiming && <>
           {lifting && <span>Зажмите груз левой кнопкой и перенесите до 9,14 м. Предел массы 454 кг.</span>}
           {passengerPicker}
           {pendingCommand?.kind === 'teleport' && <button type="button" disabled={tacticalBusy} onClick={() => void confirmPreparedCommand()}>Подтвердить</button>}
@@ -5471,10 +5545,11 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
         </div>
       </details>
       </>}
-      {spellbookOpen && <Suspense fallback={<section className="spellbook-catalog spellbook-loading" role="dialog" aria-modal="true" aria-label={`Книга заклинаний: ${activeName}`} onPointerDown={(event) => event.stopPropagation()}><p role="status">Открываем книгу заклинаний…</p><button className="game-action is-compact" type="button" onClick={() => setSpellbookOpen(false)}>Закрыть</button></section>}><Spellbook
+      {spellbookOpen && <Suspense fallback={<section className="spellbook-catalog spellbook-loading" role="dialog" aria-modal="true" aria-label={`Книга заклинаний: ${activeName}`} onPointerDown={(event) => event.stopPropagation()}><p role="status">Открываем книгу заклинаний…</p><button className="game-action is-compact" type="button" onClick={() => setSpellbookOpen(false)}>Закрыть</button></section>}><Spellbook hero={activeHero} ruleset={state.ruleset_id}
         key={activeHero?.id}
         spells={heroBook}
         noFoeHint={NO_FOE_HINT}
+        onScribeScroll={!combatLab && activeHero?.id === typingActorId ? onScribeScroll : undefined}
         preparationList={onPrepareSpells && activeHero && !combatActive && !tacticalBusy && !combatLab
           ? preparationListFor(activeHero, spellSelectionRules(activeHero, state.ruleset_id), ids => onPrepareSpells(activeHero.id, ids))
           : undefined}
@@ -6363,7 +6438,7 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
         {throwDraft && <ThrowPicker choices={throwChoices} choice={throwChoice} choose={throwState.choose}
           message={throwDraft.error} confirmedPoint={throwDraft.point && throwPreview?.valid ? throwPreview.label : undefined}
           confirm={confirmThrow} cancel={clearPrepared} />}
-        {!throwDraft && !alarmOpen && (jumping || worldCombat || roaming && !fieldAim && !fieldWeapon?.armed || pendingMovePoint || worldHint) && selected && !choosingStrike && !projectileAiming && (jumping || pendingMovePoint || preparingCommand || worldHint) &&
+        {!throwDraft && !alarmOpen && (jumping || worldCombat || roaming && !fieldAim && !fieldWeapon?.armed || pendingMovePoint || worldHint) && selected && !choosingStrike && !choosingTwin && !twinned && !projectileAiming && (jumping || pendingMovePoint || preparingCommand || worldHint) &&
           <section className="hud-choice world-combat-controls" aria-label="Действие на поле боя">
             <div role="status">
               <strong>{pendingMovePoint && previewRoute ? `${jumping ? 'Прыжок' : crawling ? 'Ползком' : 'Путь'} · ${distance(previewRoute.costFeet)}` : jumping ? 'Укажите место приземления' : preparedLabel ?? activeName}</strong>
@@ -6379,6 +6454,35 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
             </button>}
             <button type="button" className="hud-choice-cancel" onClick={() => pickWorld({ key: 'Escape' })}>Отмена · Esc</button>
           </section>}
+        {selected && (choosingTwin || twinned) && <section className="hud-choice" aria-label="Удвоенное заклинание">
+          <div role="status">
+            <strong>Удвоенное заклинание{twinned ? ` · ${selectedSpell?.name}` : ''}</strong>
+            <span>{twinned ? twinReason ?? `Выберите две разные цели · ${spellTargetIds.length}/2 · Очки чародейства −${twinCost} из ${twinPoints}`
+              : `Выберите заклинание · Очки чародейства ${twinPoints} · Цена равна кругу, минимум 1`}</span>
+          </div>
+          {choosingTwin ? <div className="hud-choice-targets">
+            {twinSpells.map(spell => {
+              const slots = spellSlotAvailabilityFor(spell, activeResources)
+              const level = slots.fixedLevel ?? slots.levels[0] ?? spell.level
+              const reason = twinSpellReason(spell, level, activeHero?.level, twinIds, twinPoints)
+                ?? (!slots.ready ? 'Нет доступной ячейки.'
+                  : spellComponentAvailabilityFor(spell).blocked ? 'Нет необходимых компонентов.'
+                  : mechanicsSupportPresentation(spell.mechanicsSupport, spell.supportNote).blocked ? 'Заклинание недоступно.'
+                  : spellActionType(spell) === 'bonus_action' ? bonusReady ? null : 'Бонусное действие потрачено.'
+                  : actionReady ? null : 'Действие потрачено.')
+              return <button key={spell.id} type="button" disabled={!!reason || !selectedActionEconomyReady} title={reason ?? spell.description}
+                onClick={event => selectSpell(spell, event.currentTarget, true)}>{spell.name} · −{Math.max(1, level)}</button>
+            })}
+          </div> : <>
+            <div className="hud-choice-targets" role="group" aria-label="Цели удвоенного заклинания">
+              {[...twinTargets].map(([id, name]) => <button key={id} type="button"
+                aria-pressed={selectedSpellTargetSet.has(id)} onClick={() => toggleSpellTarget(id, true)}>{name}</button>)}
+            </div>
+            <button type="button" disabled={!spellSelectionReady || !spellEconomyReady} onClick={confirmSpellTargetSelection}>Подтвердить · Enter</button>
+            <button type="button" onClick={() => setTwinnedId('')}>Одна цель</button>
+          </>}
+          <button type="button" className="hud-choice-cancel" onClick={clearPrepared}>Отмена · Esc</button>
+        </section>}
         {choosingStrike && <section className="hud-choice" aria-label="Выбор цели">
           <div role="status">
             <strong>{strikeName} · {distance(strikeRange ?? 0)}</strong>
@@ -6390,6 +6494,14 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
                 : 'Нажмите на врага на карте или выберите имя.'
               : describe(strikeChoices[0]?.[1].reason ?? 'В поле зрения нет противников.')}</span>
           </div>
+          {(powerFeat || bonusAvailable) && <div className="hud-choice-targets" role="group" aria-label="Оружейные черты">
+            {powerFeat && <button type="button" aria-pressed={powerAttack}
+              title={powerFeat === 'sharpshooter' ? 'Меткий стрелок' : 'Мастер большого оружия'}
+              onClick={() => setPowerRequested(!powerAttack)}>−5 к атаке · +10 к урону</button>}
+            {bonusAvailable && <button type="button" aria-pressed={greatWeaponBonus} disabled={!weaponAttackReady}
+              title="Мастер большого оружия. Потратить бонусное действие на удар в ближнем бою"
+              onClick={() => setBonusRequested(!greatWeaponBonus)}>Удар за бонус</button>}
+          </div>}
           {shoveSelected && <div className="hud-choice-targets" role="group" aria-label="Результат толчка">
             <button type="button" aria-pressed={!shovePush} onClick={() => setShovePush(false)}>Сбить с ног</button>
             <button type="button" aria-pressed={shovePush} onClick={() => setShovePush(true)}>Оттолкнуть на {distance(5)}</button>
@@ -6746,7 +6858,7 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
               <i className="detail-chip" title={`Дальность: ${distance(attackRangeFeet)}`}>{distance(attackRangeFeet)}</i>
               {areaRadiusFeet ? <i className="detail-chip" title={`Радиус поражения: ${distance(areaRadiusFeet)}`}>◍ {distance(areaRadiusFeet)}</i> : null}
               {inspectedForecast ? <i className="detail-chip forecast" title="Бонус атаки рассчитан сервером для выбранной цели">атака {inspectedForecast.attack_modifier >= 0 ? '+' : '−'}{Math.abs(inspectedForecast.attack_modifier)}</i> : null}
-              {inspectedForecast ? <i className="detail-chip forecast" title="Урон взят из серверного профиля выбранного оружия">{selectedWeaponCombat?.damage ? `урон ${selectedWeaponCombat.damage}` : `средний урон ${inspectedForecast.average_damage}`}</i> : null}
+              {inspectedForecast ? <i className="detail-chip forecast" title="Урон взят из серверного профиля выбранного оружия">{selectedWeaponCombat?.damage ? `урон ${selectedWeaponCombat.damage}${powerAttack ? ' + 10' : ''}` : `средний урон ${inspectedForecast.average_damage}`}</i> : null}
             </>} />
             {weaponModeOptions.length > 1 && <div className="spell-option-picker weapon-attack-picker" aria-label="Режим атаки оружием">
               {weaponModeOptions.map((mode) => <button key={mode.id} type="button" className={selectedWeaponMode?.id === mode.id ? 'selected' : ''} onClick={() => { setAttackMode(mode.id); setAttackAbility(mode.ability) }}>{WEAPON_ATTACK_MODE_LABELS[mode.id]}</button>)}
@@ -6901,12 +7013,12 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
         {!combatActive && !roaming && freeRoll && <div className="free-roll-dock">{freeRoll}</div>}
       </aside>
       {itemDialog}
-      <TileTooltip tip={tileTip ?? deckTip} />
+      <TileTooltip tip={tileTip ?? deckTip} spells={spells} hero={activeHero} ruleset={state.ruleset_id} />
       {upcastPrompt && selectedSpell?.id === upcastPrompt.spellId && combatMode === 'magic' && <UpcastPopover
         spell={selectedSpell}
         spellName={selectedSpell.name}
         baseLevel={selectedSpell.level}
-        pools={spellSlotPools(activeResources).levels.map((pool) => availableSpellSlotLevels.includes(pool.level) ? pool : { ...pool, current: 0 })}
+        pools={spellSlotPools(activeResources).levels.map((pool) => availableSpellSlotLevels.includes(pool.level) && (!twinned || !twinSpellReason(selectedSpell, pool.level, activeHero?.level, twinIds, twinPoints)) ? pool : { ...pool, current: 0 })}
         selectedLevel={selectedSpellSlotLevel}
         anchor={upcastPrompt.anchor}
         onPick={(level) => {

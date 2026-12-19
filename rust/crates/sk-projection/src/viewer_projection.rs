@@ -2219,6 +2219,9 @@ fn player_items_with_capabilities(players: Option<&Value>, viewer: &str, ruleset
                 public.insert("combatActions".into(), Value::Array(filtered));
             }
         }
+        if public.get("characterSheet").is_some_and(|sheet| sheet["armor_class"]["dual_wielder_bonus"] == 1) {
+            public.insert("armor".into(), public["characterSheet"]["armor_class"]["value"].clone());
+        }
         let spellcasting = if own && js::truthy(public.get("characterSheet")) { sk_combat_content::combat_spells::hero_spellcasting_summary_for(Some(player)) } else { None };
         let state_truthy = state.filter(|state| js::truthy(Some(state)));
         if own {
@@ -2250,6 +2253,11 @@ fn player_items_with_capabilities(players: Option<&Value>, viewer: &str, ruleset
                 let capabilities = sk_items::item_catalog::item_viewer_capabilities(Some(item), ruleset_id);
                 let with = match capabilities {
                     Some(mut capabilities) => {
+                        if sk_core::game::has_feat_for_ruleset(ruleset_id, Some(player), "dual-wielder")
+                            && sk_items::item_catalog::paired_weapon_allowed(Some(item), true)
+                        {
+                            capabilities["off_hand"] = json!(true);
+                        }
                         if capabilities["use"]["kind"] == "spell_scroll" {
                             let spell = js::s(capabilities["use"].get("spell_id"));
                             if sk_combat_content::combat_spells::scroll_caster(player, &spell).is_none() {

@@ -129,6 +129,7 @@ fn branch(r: &mut Resolve<'_>) -> Flow {
         "CompleteCampaign" => campaign::complete_campaign(r),
         "AdvanceCampaignArc" => campaign::advance_campaign_arc(r),
         "UpsertNpcSocialProfile" | "RecordNpcSocialTurn" | "ResolveNpcPromise" => campaign::npc_social(r),
+        "ScribeSpellScroll" => crate::spells::scroll::scribe(r),
         "SetCharacterChoices" | "SetSpellSelections" => character::character_build(r),
         "LevelUp" => character::level_up(r),
         "ImportCharacter" => character::import_character(r),

@@ -395,6 +395,26 @@ fn request_consent(r: &mut Resolve<'_>, spell: &Value, caster: &str, world: Opti
     true
 }
 
+/// Контрзаклинание отменяет эффект уже начатого каста, сохраняя его стоимость.
+pub(crate) fn spend_twinned_points(r: &mut Resolve<'_>, command: &Value, level: i64) -> Flow {
+    if command["twinned"] != true {
+        return Ok(());
+    }
+    let actor_id = js::s(command.get("actor_id"));
+    let amount = level.max(1);
+    let pool = crate::core::resource_pool(&r.state, &actor_id, "sorcery_points", 0);
+    if pool.current < amount {
+        return Err(rule("Недостаточно очков чародейства для удвоения", "INSUFFICIENT_RESOURCE"));
+    }
+    let source = command_with_rules(command, &[rule_ids::RESOURCE]);
+    let payload = json!({
+        "resource":"sorcery_points", "amount":amount, "before":pool.current, "after":pool.current - amount,
+        "max":pool.max, "action_id":"twinned-spell"
+    });
+    r.events.push(event_from(&source, "ResourceSpent", Some(payload), Some(&json!([actor_id]))));
+    Ok(())
+}
+
 /// Авторитетный путь `CastSpell` (16846–18821).
 fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
     let state = r.state.clone();
@@ -516,6 +536,7 @@ fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
     if let Some(source) = &scroll {
         if !source.read(r)? { return Ok(()); }
     }
+    spend_twinned_points(r, &command, slot_level_of(&spell, &command))?;
     let spent_slot_resource = if ritual || scroll.is_some() || r.context.truthy("additionalBeam") || r.context.truthy("readiedRelease") {
         None
     } else {
@@ -551,7 +572,15 @@ fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
     }
     let zone_only_cast = js::is_false(at(field(&spell, "createsAreaEffect"), "resolveOnCast"));
     let aimed_object = super::objects::aimed(&state, &spell, &command);
-    let mut affected = if let Some(impact) = &world { impact.actors.clone() } else if let Some(area) = &battle_area { area.actors.clone() } else if zone_only_cast || aimed_object { Vec::new() } else { crate::areas::shape::spell_targets_at(&state, &command, &spell) };
+    let mut affected = if command["twinned"] == true {
+        let mut both = (*spell).clone();
+        both["maxTargets"] = json!(2);
+        let targets = crate::areas::shape::spell_targets_at(&state, &command, &both);
+        if targets.len() != 2 {
+            return Err(rule("Обе цели удвоения должны оставаться доступны", "INVALID_SPELL_TARGETS"));
+        }
+        targets
+    } else if let Some(impact) = &world { impact.actors.clone() } else if let Some(area) = &battle_area { area.actors.clone() } else if zone_only_cast || aimed_object { Vec::new() } else { crate::areas::shape::spell_targets_at(&state, &command, &spell) };
     if affected.is_empty() && uses_2014 && matches!(spell["id"].as_str(), Some("modify-memory" | "remove-curse" | "greater-restoration")) {
         let target = js::s(Some(&crate::core::target_for(&command)));
         // Дальность уже проверена с учётом метамагии.
@@ -643,6 +672,9 @@ fn authoritative_cast(r: &mut Resolve<'_>) -> Flow {
     let spell_cast_event_id = format!("spell-cast:{}", slice_utf16(&template(command.get("command_id")), 100));
     let additional_or_readied = r.context.truthy("additionalBeam") || r.context.truthy("readiedRelease");
     let mut payload = Map::new();
+    if command["twinned"] == true {
+        payload.insert("twinned".into(), json!(true));
+    }
     put(&mut payload, "spell_id", spell_id_value.as_ref());
     put(&mut payload, "name", field(&spell, "name"));
     if let Some(source) = &scroll {
@@ -920,6 +952,16 @@ fn dispatch_kind(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
         return super::attack::hit_point_pool(r, cast);
     }
     if kind == "attack" {
+        if cast.command["twinned"] == true {
+            // Отдельная атака по каждой цели, но общий SpellCast и один расход.
+            let targets = std::mem::take(&mut cast.affected);
+            for target in &targets {
+                cast.affected = vec![target.clone()];
+                super::attack::spell_attack(r, cast)?;
+            }
+            cast.affected = targets;
+            return Ok(());
+        }
         return super::attack::spell_attack(r, cast);
     }
     if ["save", "area-save", "debuff"].contains(&kind.as_str()) {

@@ -11,7 +11,7 @@ export function matchesEquipmentSlot(item: InventoryItem, slot: { id: string; ac
   return slot.accepts(equipSlotOf(item)) || (slot.id === 'off_hand' && !item.equipped && item.capabilities.off_hand === true)
 }
 
-/** Особый аргумент команды нужен только для лёгкого оружия. У щита своё место уже задано. */
+/** Особый аргумент команды нужен для оружия второй руки. У щита своё место уже задано. */
 export function equipmentChoice(item: InventoryItem, inventory: InventoryItem[], combat: boolean, secondHand: boolean) {
   const slot = secondHand && item.capabilities?.off_hand ? 'off_hand' as const : undefined
   const target = slot ?? equipSlotOf(item)
@@ -21,7 +21,7 @@ export function equipmentChoice(item: InventoryItem, inventory: InventoryItem[],
   const other = twoHanded ? worn('off_hand') : undefined
   let blocked = ''
   if (slot && !worn('main_hand')?.capabilities?.off_hand) {
-    blocked = 'Сначала возьмите в главную руку лёгкое оружие ближнего боя.'
+    blocked = 'Сначала возьмите в главную руку оружие ближнего боя, подходящее для пары.'
   } else if (combat && other?.type === 'armor') {
     blocked = 'Для двуручного оружия нужно снять щит вне боя.'
   } else if (combat && occupant) {

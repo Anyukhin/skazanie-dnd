@@ -124,6 +124,7 @@ function Battlefield({ battle, busy, manual, step, audio, error, animate }: {
       onMove={(actor_id, x, y, _walk, combat_point, jump) => step({ command_type: 'MoveActor', actor_id, combat_point, jump, to: { x, y } })}
       onAttack={(actor_id, target_id, item_id, choice) => step({
         command_type: 'MakeAttack', actor_id, target_id, item_id,
+        power_attack: choice?.powerAttack, great_weapon_bonus: choice?.greatWeaponBonus,
         attack_mode: choice?.attackMode, attack_ability: choice?.attackAbility,
         zephyr_strike: choice?.zephyrStrike, sneak_attack: choice?.sneakAttack, knock_out: choice?.knockOut,
       })}
@@ -179,10 +180,12 @@ function Response({ view, step, busy }: { view: GameState; step: (command: Order
     .map(([key, pool]) => pool.current > 0 ? Number(/^spell_slots_(\d)$/u.exec(key)?.[1]) : 0).filter(Boolean).sort()
   const respond = (action_id: string, beneficiary_id?: string, slot_level?: number) => step({
     command_type: 'UseCombatAction', actor_id: choice.actor_id, action_id, beneficiary_id, slot_level,
+    reaction_window_id: choice.id,
     target_id: action_id === 'decline-reaction' ? undefined : choice.source_actor_id,
   })
   return <section className="lab-reaction" role="alertdialog" aria-label="Выбор реакции">
     <strong>{view.players.find(hero => hero.id === choice.actor_id)?.character} · Выбор реакции</strong>
+    {choice.trigger === 'enemy-entered-reach' && <span>Враг входит в досягаемость древкового оружия. Можно провести провоцированную атаку.</span>}
     {choice.action_options.some(option => option.requires_beneficiary) && <label>Союзник
       <select value={recipient || allies[0]?.id} disabled={busy} onChange={event => setRecipient(event.target.value)}>
         {allies.map(ally => <option value={ally.id} key={ally.id}>{'character' in ally ? ally.character : ally.name}</option>)}
@@ -222,6 +225,15 @@ export function CombatSandbox({ combatAudio, nonAdmin, roomCode, guest }: {
   </CombatLabRoom>
 }
 
+const manualScenarios = [
+  { id: 'scrolls', name: 'Чародей со свитками' },
+  { id: 'great-weapon-master', name: 'Мастер большого оружия', hint: 'Атакуйте раненого стража двуручным мечом. Если он падёт, ударьте дозорного бонусным действием.' },
+  { id: 'sharpshooter', name: 'Меткий стрелок', hint: 'Выберите длинный лук. Перед выстрелом можно принять штраф −5 к атаке, чтобы при попадании нанести на 10 урона больше.' },
+  { id: 'dual-wielder', name: 'Использование двух оружий', hint: 'Атакуйте длинным мечом, затем нанесите удар рапирой бонусным действием.' },
+  { id: 'polearm-master', name: 'Мастер древкового оружия', hint: 'Атакуйте глефой, затем ударьте древком бонусным действием.' },
+  { id: 'twinned-spell', name: 'Удвоенное заклинание', hint: 'Включите удвоение, выберите «Луч холода», «Удержание личности» или «Цветной шарик» и укажите обоих противников.' },
+]
+
 function SandboxBattle({ combatAudio, room, onRooms }: {
   combatAudio?: CombatAudio; room?: LabRoom; onRooms: () => void
 }) {
@@ -233,7 +245,7 @@ function SandboxBattle({ combatAudio, room, onRooms }: {
   const [scenarios, setScenarios] = useState<{ id: string; name: string }[]>([])
   const [scenario, setScenario] = useState('')
   const availableScenarios = mode === 'manual' && !room
-    ? [...scenarios, { id: 'scrolls', name: 'Чародей со свитками' }] : scenarios
+    ? [...scenarios, ...manualScenarios] : scenarios
   const [seed, setSeed] = useState('1')
   const [battle, setBattle] = useState<Battle | null>(null)
   const [frames, setFrames] = useState<LabFrame[]>([])
@@ -369,7 +381,7 @@ function SandboxBattle({ combatAudio, room, onRooms }: {
     setRecord(index)
   }
   function choose(next: Mode) {
-    if (next === 'auto' && scenario === 'scrolls') setScenario('')
+    if (next === 'auto' && manualScenarios.some(item => item.id === scenario)) setScenario('')
     setMode(next)
     setPlaying(Boolean(battle && next === 'auto' && !replay))
   }
@@ -397,7 +409,9 @@ function SandboxBattle({ combatAudio, room, onRooms }: {
     {alert}
     {scenario ? <div className="lab-scenario">
       <Swords size={42} /><h2>{availableScenarios.find(item => item.id === scenario)?.name}</h2>
-      <p>{mode === 'manual' ? 'Вы управляете отрядом. Противники ходят сами.' : 'Обе стороны ходят сами. В любой момент можно взять управление.'}</p>
+      <p>{mode === 'manual'
+        ? manualScenarios.find(item => item.id === scenario)?.hint ?? 'Вы управляете отрядом. Противники ходят сами.'
+        : 'Обе стороны ходят сами. В любой момент можно взять управление.'}</p>
     </div> : <CombatLabSetup sandbox disabled={busy} onChange={setConfig} onFootprints={setFootprints} />}
   </section>
 

@@ -282,6 +282,11 @@ fn push_item(actor: &mut Value, item: Value) {
 
 /// `fixture(scenario)`.
 fn fixture(scenario: &str) -> Try<Value> {
+    let state = fixture_state(scenario)?;
+    sk_rules::normalize::normalize_campaign_state(&state).map_err(|halt| Thrown::halt(&halt))
+}
+
+fn fixture_state(scenario: &str) -> Try<Value> {
     let mut players = vec![hero("hero", 1, 2)];
     let near = ["duel", "opportunity-attack", "concentration"].contains(&scenario);
     let mut enemies = vec![enemy("enemy", if near { 2 } else { 7 }, 2)];
@@ -347,7 +352,7 @@ fn fixture(scenario: &str) -> Try<Value> {
         "partyMemberIds": party_ids, "activePlayerId": "hero", "players": players, "enemies": enemies,
         "scene": { "title": "Арена стенда", "location": "combat-lab", "turn": 1, "cells": cells, "map": serialized },
     });
-    sk_rules::normalize::normalize_campaign_state(&state).map_err(|halt| Thrown::halt(&halt))
+    Ok(state)
 }
 
 // --- бот арены --------------------------------------------------------------------

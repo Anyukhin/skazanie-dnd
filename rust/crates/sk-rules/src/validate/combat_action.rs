@@ -199,6 +199,9 @@ pub fn check_combat_action(v: &mut Validation<'_>) -> Step {
     let window = reaction_window.as_ref().filter(|window| !window.is_null());
     let action_id_value = v.command.get("action_id").cloned();
     let action_id = js::string(action_id_value.as_ref());
+    if action_id == "twinned-spell" {
+        return Err(rule("Удвойте заклинание при выборе двух целей", "METAMAGIC_REQUIRES_CAST"));
+    }
     if action_id_value.as_ref().and_then(Value::as_str) == Some("decline-reaction") {
         let declined = match reaction_window.as_ref() {
             Some(window) if js::truthy(Some(window)) => other_window_actor(window, &v.command),
@@ -242,6 +245,7 @@ pub fn check_combat_action(v: &mut Validation<'_>) -> Step {
             None => match reaction_spell.as_ref().filter(|spell| spell.get("actionType").and_then(Value::as_str) == Some("reaction")) {
                 Some(spell) => Some(reaction_spell_action(spell, reaction_option.as_ref())),
                 None => sk_combat_content::combat_actions::combat_action_for(actor, action_id_value.as_ref())
+                    .or_else(|| (action_id == crate::combat::polearm::ACTION).then(|| crate::combat::polearm::card(&js::s(state.get("ruleset_id")), actor)).flatten())
                     .or_else(|| crate::spells::illusions::action_for(state, v.command.get("actor_id"), &action_id))
                     .or_else(|| enervation_continuation_action_for(state, v.command.get("actor_id"), action_id_value.as_ref()))
                     .or_else(|| (action_id == crate::areas::overlap::ESCAPE && crate::areas::overlap::tentacles(state, &actor_id).is_some()).then(crate::areas::overlap::escape_card))
@@ -365,13 +369,34 @@ pub fn check_combat_action(v: &mut Validation<'_>) -> Step {
         let message = if action.get("requiresCondition").and_then(Value::as_str) == Some("raging") { "Бешенство — только в ярости" } else { "Умение сейчас недоступно" };
         return Err(rule(message, "ACTION_CONDITION_REQUIRED"));
     }
+    if action_id == crate::combat::polearm::ACTION {
+        let economy = &sk_core::game::combat(state)["action_economy"][&actor_id];
+        let item = actor.and_then(|hero| crate::combat::polearm::held(hero, false));
+        if !sk_core::game::combat_active(state) || item.is_none_or(|item| item["id"] != economy["polearm_item_id"])
+            || !economy["polearm_item_id"].is_string() || js::is_true(js::path(sk_core::game::mechanics(state), &["shapes", &actor_id, "form", "wild_shape"])) {
+            return Err(rule("Сначала атакуйте только глефой, алебардой, боевым посохом или копьём", "POLEARM_ATTACK_REQUIRED"));
+        }
+        set_field(&mut v.command, "item_id", economy["polearm_item_id"].clone());
+        set_field(&mut v.command, "attack_ability", economy["polearm_ability"].clone());
+        set_field(&mut v.command, "attack_mode", economy["polearm_mode"].clone());
+    }
     if js::is_true(at(action.get("effect"), "offHand")) {
-        let Some(item) = off_hand_weapon_for(actor) else {
+        let dual = sk_core::game::has_feat_2014(state, actor, "dual-wielder");
+        let off_hand = if dual { sk_items::item_catalog::paired_off_hand(actor, true) } else { off_hand_weapon_for(actor) };
+        let Some(item) = off_hand else {
+            if dual {
+                return Err(rule("Нужно отдельное одноручное оружие ближнего боя в каждой руке", "OFFHAND_WEAPON_REQUIRED"));
+            }
             return Err(rule("Для атаки второй рукой нужны лёгкое оружие ближнего боя в обеих руках", "OFFHAND_WEAPON_REQUIRED"));
         };
         let item_id = js::string(item.get("id"));
-        let attack_action = sk_core::game::combat(state).get("action_economy").and_then(|economy| economy.get(&actor_id)).and_then(|economy| economy.get("attack_action_id"));
-        if !js::truthy(attack_action) {
+        let economy = sk_core::game::combat(state).get("action_economy").and_then(|economy| economy.get(&actor_id));
+        let eligible = if dual {
+            economy.is_some_and(|entry| entry["dual_wielder_offhand"] == item_id)
+        } else {
+            js::truthy(at(economy, "attack_action_id"))
+        };
+        if !eligible {
             return Err(rule("Атака второй рукой — бонусным действием после действия Атака", "OFFHAND_ATTACK_REQUIRES_ATTACK"));
         }
         set_field(&mut v.command, "item_id", Value::String(item_id));

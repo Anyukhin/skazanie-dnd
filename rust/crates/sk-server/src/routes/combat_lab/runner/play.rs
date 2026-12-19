@@ -4,6 +4,7 @@
 
 mod ground;
 pub(super) mod shared;
+mod training;
 
 use super::*;
 use crate::command_guard::{self, Caller};
@@ -49,9 +50,11 @@ pub(crate) fn start(lab: &CombatLabRuns, input: &Value) -> ApiResult<Request> {
         None if input["scenario"] == "scrolls" => scrolls_arena()?,
         None => {
             let scenario = input.get("scenario").map_or(Some("duel"), Value::as_str);
-            let scenario = scenario.filter(|s| COMBAT_SCENARIOS.contains(s))
-                .ok_or_else(|| ApiError::coded(StatusCode::BAD_REQUEST, "Неизвестный сценарий боевого стенда", "INVALID_COMBAT_LAB_SCENARIO"))?;
-            fixture(scenario).map_err(rule)?
+            match scenario {
+                Some(id) if COMBAT_SCENARIOS.contains(&id) => fixture(id).map_err(rule)?,
+                Some(id) => training::arena(id)?,
+                None => return Err(training::unknown_scenario()),
+            }
         }
     };
     Ok(Request::Start { seed, state })
@@ -277,8 +280,12 @@ impl Battle {
                 .or_else(|| combat["active_index"].as_u64().and_then(|index| combat["initiative"].get(index as usize))?.get("actor_id"))
                 .filter(|id| list(state.get("players")).iter().any(|hero| hero["id"] == **id))
                 .ok_or_else(|| ApiError::internal("Планировщик не вернул управление игроку"))?;
-            self.view = sk_projection::viewer_projection::combat_lab_state_for_player(state, &player(actor), actor)
-                .map_err(|error| ApiError::internal(error.message))?.ok_or_else(|| ApiError::internal("Нет проекции героя"))?;
+            let projected = sk_projection::viewer_projection::combat_lab_state_for_player(state, &player(actor), actor)
+                .map_err(|error| ApiError::internal(error.message))?;
+            let forecast = sk_tactics::combat_forecast_view::with_combat_forecast(projected.as_ref(), Some(state), Some(actor))
+                .map_err(|halt| rule(Thrown::halt(&halt)))?;
+            self.view = sk_tactics::weapon_attack_view::with_weapon_attack_summaries(forecast.as_ref(), Some(state), Some(actor))
+                .ok_or_else(|| ApiError::internal("Нет проекции героя"))?;
             self.actor = actor.clone();
         } else {
             self.actor = Value::Null;

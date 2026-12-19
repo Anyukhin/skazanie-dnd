@@ -100,6 +100,40 @@ pub fn combat_distance_to_point(state: &Value, id: &str, from: Point, to: Point)
     planar.hypot(crate::resolve::spell::flight::height(state,id) as f64)
 }
 
+/// Первое пересечение границы досягаемости. У метрического отрезка
+/// оба конца могут лежать снаружи, даже если он прошёл сквозь зону.
+pub(crate) fn reach_entry(state: &Value, id: &str, from: Point, mover: &str, start: &Value, path: &[Value], reach: f64) -> Option<Value> {
+    let center = combat_center(state, id, from);
+    let r = combat_radius(state, mover);
+    let height = crate::resolve::spell::flight::height;
+    let vertical = (height(state, id) - height(state, mover)) as f64;
+    if vertical.abs() > reach { return None; }
+    let radius = (reach * reach - vertical * vertical).sqrt() / 5.0 + combat_radius(state, id) + r;
+    let mut a = exact_anchor(start, Point::from_value(Some(start)));
+    for step in path {
+        let b = exact_anchor(step, Point::from_value(Some(step)));
+        if step.get("combat_point").is_none() {
+            if reach_to_step(state, id, from, mover, step) <= reach { return Some(step.clone()); }
+        } else {
+            let (dx, dy) = (b.x - a.x, b.y - a.y);
+            let (x, y) = (a.x + r - center.x, a.y + r - center.y);
+            let len = dx * dx + dy * dy;
+            let dot = x * dx + y * dy;
+            let disc = dot * dot - len * (x * x + y * y - radius * radius);
+            if len > 0.0 && disc >= 0.0 {
+                let t = (-dot - disc.sqrt()) / len;
+                if (0.0..=1.0 + 1e-12).contains(&t) {
+                    let (u, v) = (a.x + t * dx, a.y + t * dy);
+                    return Some(serde_json::json!({"x":(u+0.5).floor() as i64,"y":(v+0.5).floor() as i64,
+                        "combat_point":{"x":u*1.524,"z":v*1.524}}));
+                }
+            }
+        }
+        a = b;
+    }
+    None
+}
+
 /// Проверка в промежуточной точке пути, включая шаги в пределах одного якоря.
 pub(crate) fn reach_to_step(state: &Value, id: &str, from: Point, mover: &str, step: &Value) -> f64 {
     let anchor = Point::from_value(Some(step));

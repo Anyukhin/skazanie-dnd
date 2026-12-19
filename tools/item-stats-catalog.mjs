@@ -12,7 +12,7 @@ export function publicItemStats(catalog) {
   const result = {}
   for (const [id, item] of Object.entries(catalog)) {
     if (!id.startsWith('srd_5_2_1:')) continue
-    const row = pick(item, ['type', 'mechanics_status'])
+    const row = pick(item, ['type', 'category', 'mechanics_status'])
     if (item.combat) {
       row.combat = pick(item.combat, ['kind', 'damage', 'damageType', 'normalRange', 'longRange', 'properties',
         'twoHanded', 'ammunition', 'attackBonus', 'damageBonus'])
@@ -25,6 +25,7 @@ export function publicItemStats(catalog) {
     }
     if (item.armor) row.armor = pick(item.armor, ['category', 'armor_class_base', 'armor_class_bonus', 'dexterity_cap', 'strength', 'stealth_disadvantage'])
     if (item.use) row.use = pick(item.use, ['kind', 'expression', 'damage', 'damage_type', 'rider_damage', 'rider_damage_type',
+      'duration', 'duration_minutes', 'consumes', 'save_condition',
       'range_feet', 'requires_equipped', 'combat_only', 'spell_id', 'min_charges_to_spend', 'max_charges_to_spend', 'charges_per_use'])
     if (item.attunement?.required) row.attunement = true
     if (item.activation) row.activation = item.activation.combat_action

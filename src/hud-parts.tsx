@@ -6,6 +6,9 @@
    проекции, и вызывает только существующие команды: своей механики здесь нет.
    Чего сервер не знает (вдохновение, наборы оружия, варианты реплик), того
    здесь и не рисуется. */
+import { createPortal } from 'react-dom'
+import { SpellCard, type SpellCardContext } from './SpellCard'
+import type { SpellbookSpell } from './SpellDetail'
 import { FateDialog } from './FateDialog'
 import { TipTerms } from './TipTerms'
 import { isTipPinKey, tipPosition } from './hud-tip-model'
@@ -16,6 +19,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { CombatSpell, TacticalMap } from './types'
 import { ribbonEffect } from './ribbon-upcast'
 import './ribbon-upcast.css'
+import './spell-card.css'
 import type { BoardAnimationActor } from './TacticalBoard'
 import { revealedAt } from './tactical-map-client'
 import { Crosshair, Minus, Palette, Plus } from 'lucide-react'
@@ -446,6 +450,7 @@ export function useTileTooltip(containerRef: React.RefObject<HTMLElement | null>
       setTip(null)
     }
     const show = (event: Event) => {
+      if (event instanceof PointerEvent && event.pointerType === 'touch') return
       const tile = event.target instanceof Element && event.target.closest<HTMLElement>(tipSource)
       if (!tile || !container.contains(tile) || current?.tile === tile || document.querySelector(pinnedTip)) return
       release()
@@ -522,7 +527,13 @@ export function useTileTooltip(containerRef: React.RefObject<HTMLElement | null>
   return tip
 }
 
-export function TileTooltip({ tip }: { tip: TileTip | null }) {
+export function TileTooltip({ tip, spells, projected, hero, ruleset }: SpellCardContext & {
+  tip: TileTip | null
+  spells?: readonly SpellbookSpell[]
+  projected?: readonly SpellbookSpell[]
+}) {
+  const id = tip?.tile.dataset.spellId
+  const spell = id && (projected?.find(entry => entry.id === id) ?? spells?.find(entry => entry.id === id))
   const ref = useRef<HTMLDivElement | null>(null)
   useLayoutEffect(() => {
     const panel = ref.current
@@ -531,20 +542,38 @@ export function TileTooltip({ tip }: { tip: TileTip | null }) {
       const rect = tip.tile.getBoundingClientRect()
       const anchor = { left: rect.left + rect.width / 2, top: rect.top, bottom: rect.bottom }
       const { left, top } = tipPosition(anchor, panel.offsetWidth, panel.offsetHeight, window.innerWidth, window.innerHeight)
-      panel.style.left = left + 'px'
-      panel.style.top = top + 'px'
+      const beside = spell && tip.tile.closest('.spellbook-catalog-list')
+      const right = rect.right + panel.offsetWidth + 18 <= window.innerWidth
+      const fitsLeft = rect.left - panel.offsetWidth >= 18
+      panel.style.left = (beside && right ? rect.right + 10 : beside && fitsLeft ? rect.left - panel.offsetWidth - 10 : left) + 'px'
+      panel.style.top = (beside && (right || fitsLeft)
+        ? Math.max(8, Math.min(window.innerHeight - panel.offsetHeight - 8, rect.top - 20)) : top) + 'px'
     }
     position()
     if (tip.pinned) panel.querySelector('button')?.focus({ preventScroll: true })
     const observer = new ResizeObserver(position)
     observer.observe(panel)
     window.addEventListener('resize', position)
+    window.addEventListener('scroll', position, true)
     return () => {
       observer.disconnect()
       window.removeEventListener('resize', position)
+      window.removeEventListener('scroll', position, true)
     }
-  }, [tip])
+  }, [tip, spell])
   if (!tip) return null
+  if (spell) {
+    const { spellLevel, spellNotice, spellStock } = tip.tile.dataset
+    return createPortal(<div ref={ref} className="hud-tip hud-tip-guide-panel spell-reading-tip"
+      role={tip.pinned ? 'dialog' : 'tooltip'} aria-label={spell.name}>
+      <div className="spell-reading-pin">
+        {tip.pinned ? <><button className="hud-tip-guide-close" type="button" onClick={tip.close} aria-label="Закрыть подсказку">×</button>Закреплено · Esc</> : 'T или ПКМ · закрепить'}
+      </div>
+      <SpellCard spell={spell} hero={hero} ruleset={ruleset} slotLevel={Number(spellLevel) || undefined}
+        notice={spellNotice} stock={spellStock} expanded={tip.pinned} />
+      {tip.pinned && <TipTerms text={[tip.title, tip.meta, tip.body, tip.cost].join(' ')} costKind={tip.costKind} />}
+    </div>, document.body)
+  }
   return <div ref={ref} className="hud-tip hud-tip-guide-panel" role={tip.pinned ? 'dialog' : 'tooltip'} aria-label={tip.title}>
     {tip.pinned && <button className="hud-tip-guide-close" type="button" onClick={tip.close} aria-label="Закрыть подсказку">×</button>}
     <div className="hud-tip-head"><h3>{tip.title}</h3>{tip.cost && <span className={`hud-tip-cost ${tip.costKind}`}><i aria-hidden="true" />{tip.cost}</span>}</div>

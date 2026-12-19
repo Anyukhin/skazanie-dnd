@@ -236,6 +236,22 @@ pub fn ability_modifier(actor: &Value, ability: &str) -> i64 {
     crate::json::ability_modifier(score)
 }
 
+/// Только черты из серверного результата создания героя и повышений уровня.
+pub fn has_feat_for_ruleset(ruleset_id: &str, actor: Option<&Value>, id: &str) -> bool {
+    let Some(actor) = actor.filter(|_| ruleset_id == "dnd_5e_2014") else { return false };
+    let matches = |feat: &Value| feat.get("id").and_then(Value::as_str) == Some(id);
+    actor.pointer("/creationBenefits/feat").is_some_and(matches)
+        || match actor.get("levelFeats") {
+            Some(Value::Object(feats)) => feats.values().any(matches),
+            Some(Value::Array(feats)) => feats.iter().any(matches),
+            _ => false,
+        }
+}
+
+pub fn has_feat_2014(state: &Value, actor: Option<&Value>, id: &str) -> bool {
+    has_feat_for_ruleset(state.get("ruleset_id").and_then(Value::as_str).unwrap_or_default(), actor, id)
+}
+
 /// Используется ли редакция 2014.
 pub fn uses_2014(state: &Value) -> bool {
     // `String(state?.ruleset_id ?? DEFAULT_RULESET_ID) === DND_2014_RULESET_ID`:

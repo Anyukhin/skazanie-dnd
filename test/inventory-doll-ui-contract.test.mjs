@@ -17,6 +17,17 @@ test('при поиске и передаче карточка и действи
   assert.equal(selection.selectedInventoryItem([], shield.id), null)
 })
 
+test('два длинных меча разрешает только серверная возможность второй руки', () => {
+  const main = { ...sword, name: 'Длинный меч', combat: { kind: 'melee' } }
+  const spare = { ...main, id: 'spare', equipped: false }
+  assert.ok(selection.matchesEquipmentSlot(spare, second))
+  assert.equal(selection.weaponGripHint(spare, [main]), '')
+  assert.deepEqual(selection.equipmentChoice(spare, [main], true, true), { slot: 'off_hand', blocked: '', replaces: '' })
+  const ordinary = { ...spare, capabilities: { ...spare.capabilities, off_hand: false } }
+  assert.equal(selection.matchesEquipmentSlot(ordinary, second), false)
+  assert.ok(selection.equipmentChoice(spare, [{ ...ordinary, equipped: true }], true, true).blocked)
+})
+
 test('место второй руки различает щит, свободный кинжал и занятые руки', () => {
   assert.ok(selection.matchesEquipmentSlot(shield, second))
   assert.ok(selection.matchesEquipmentSlot(dagger, second))

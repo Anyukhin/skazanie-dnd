@@ -1321,6 +1321,11 @@ fn spread_items(value: Option<&Value>) -> Vec<Value> {
 /// топор, скимитар, лёгкий молот… Принимает запись каталога (у неё есть
 /// `lifecycle`) или предмет инвентаря.
 pub fn off_hand_weapon_allowed(entry_or_item: Option<&Value>) -> bool {
+    paired_weapon_allowed(entry_or_item, false)
+}
+
+/// Проверяем серверную запись предмета. Черта снимает только требование лёгкости.
+pub fn paired_weapon_allowed(entry_or_item: Option<&Value>, dual_wielder: bool) -> bool {
     let entry = if js::truthy(field(entry_or_item, "lifecycle")) {
         entry_or_item
     } else {
@@ -1338,7 +1343,32 @@ pub fn off_hand_weapon_allowed(entry_or_item: Option<&Value>) -> bool {
     }
     let weapon_properties = field(entry.get("weapon"), "properties").filter(|value| !value.is_null());
     let combat_properties = field(combat, "properties").filter(|value| !value.is_null());
-    spread_items(weapon_properties).iter().chain(spread_items(combat_properties).iter()).any(|property| js::string(Some(property)) == "light")
+    let properties = spread_items(weapon_properties);
+    let combat_properties = spread_items(combat_properties);
+    let has = |id| properties.iter().chain(combat_properties.iter()).any(|property| property.as_str() == Some(id));
+    !has("two-handed") && (dual_wielder || has("light"))
+}
+
+/// Два отдельных экземпляра в руках. Щит или лишняя вещь во второй руке исключают пару.
+pub fn paired_off_hand(actor: Option<&Value>, dual_wielder: bool) -> Option<&Value> {
+    let inventory = actor?.get("inventory")?.as_array()?;
+    let mut main = None;
+    let mut other = None;
+    for item in inventory.iter().filter(|item| item["equipped"] == true) {
+        let entry = catalog_item(item["catalog_id"].as_str().or_else(|| item["catalogId"].as_str()).unwrap_or_default());
+        let slot = item["equipped_slot"].as_str().or_else(|| entry?["lifecycle"]["equip_slot"].as_str());
+        let hand = match slot {
+            Some("off_hand") => &mut other,
+            Some("main_hand") | None if item["type"] == "weapon" => &mut main,
+            _ => continue,
+        };
+        if hand.replace(item).is_some() || !paired_weapon_allowed(entry, dual_wielder) {
+            return None;
+        }
+    }
+    let primary = main?["id"].as_str()?;
+    let secondary = other?["id"].as_str()?;
+    (!primary.is_empty() && !secondary.is_empty() && primary != secondary).then_some(other?)
 }
 
 /// Временная вещь без товарной записи. Профиль использования задаёт сервер.

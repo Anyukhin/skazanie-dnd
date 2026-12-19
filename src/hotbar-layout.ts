@@ -90,6 +90,7 @@ export function ribbonKind(tile: RibbonTile): RibbonKind {
 }
 
 export function ribbonActionKind(action: { category: 'common' | 'class', effect?: Record<string, unknown> }): RibbonKind {
+  if (action.effect?.kind === 'twinned_spell') return 'special'
   if (typeof action.effect?.condition === 'string' && action.effect.condition.startsWith('metamagic-')) return 'special'
   return action.category === 'class' ? 'class' : 'action'
 }

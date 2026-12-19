@@ -180,7 +180,7 @@ pub fn attack_swing_shape(state: &Value, attacker_id: &str, target_id: &str, pro
     let mut disadvantage_sources: Vec<String> = Vec::new();
     add(&mut disadvantage_sources, js::truthy(at(profile, "disadvantage")), "свойство атаки");
     add(&mut disadvantage_sources, enemy_adjacent, "противник вплотную");
-    add(&mut disadvantage_sources, long_range, "дальний диапазон");
+    add(&mut disadvantage_sources, long_range && !crate::combat::power_attack::sharpshooter(state, game::find_actor(state, attacker_id), profile), "дальний диапазон");
     // Туман мешает стрелять только под открытым небом; подпись — из модуля погоды.
     if kind == Some("ranged") {
         if let Some(weather) = sk_world_time::weather::weather_ranged_penalty(state, Some(&Value::String(attacker_id.into()))).filter(|value| js::truthy(Some(value))) {
@@ -239,7 +239,7 @@ pub fn attack_forecast(state: &Value, attacker_id: &str, target_id: &str, option
     let target = game::find_actor(state, target_id);
     let (Some(attacker), Some(target)) = (attacker, target) else { return Ok(None) };
     let item_profile = if js::truthy(options.item_id) {
-        item_attack_profile(state, Some(attacker), options.item_id, AttackOptions { attack_mode: options.attack_mode.filter(|value| !value.is_null()), attack_ability: options.attack_ability.filter(|value| !value.is_null()), off_hand: false })
+        item_attack_profile(state, Some(attacker), options.item_id, AttackOptions { attack_mode: options.attack_mode.filter(|value| !value.is_null()), attack_ability: options.attack_ability.filter(|value| !value.is_null()), off_hand: dual_wielder_secondary(state, attacker, options.item_id) })
     } else {
         None
     };
@@ -251,7 +251,7 @@ pub fn attack_forecast(state: &Value, attacker_id: &str, target_id: &str, option
     let target_at = actor_point(state, target_id);
     let distance_feet = if actor_at.is_some() && target_at.is_some() { distance_between_actor_positions(state, attacker_id, actor_at, target_id, target_at) } else { None };
     let cover = cover_between(state, attacker_id, target_id, actor_at, target_at);
-    let cover_bonus = js::number(cover.get("armorClassBonus"));
+    let cover_bonus = crate::combat::power_attack::cover_bonus(state, Some(attacker), Some(&profile), &cover);
     let armor_class = effective_armor_class(state, Some(target), target_id)? + cover_bonus;
     let modifier = js::safe_int(profile.get("modifier"), 0) + condition_numeric_bonus(state, attacker_id, "attackBonus");
     let range_feet = js::safe_int(profile.get("range_feet"), 5);
@@ -280,7 +280,15 @@ pub fn attack_forecast(state: &Value, attacker_id: &str, target_id: &str, option
     result.insert("attack_ability".into(), crate::core::coalesce(&[profile.get("ability")]).cloned().unwrap_or(Value::Null));
     result.insert("attack_modifier".into(), Value::from(modifier));
     result.insert("armor_class".into(), js::num(armor_class));
-    result.insert("cover_bonus".into(), cover.get("armorClassBonus").cloned().unwrap_or(Value::Null));
+    result.insert("cover_bonus".into(), js::num(cover_bonus));
+    if let Some(feat) = crate::combat::power_attack::feat(state, attacker, &profile) {
+        let chance = d20_hit_chance(armor_class - modifier as f64 + 5.0, swing.advantage, swing.disadvantage);
+        result.insert("power_attack_feat".into(), json!(feat));
+        result.insert("power_attack_hit_chance".into(), if reachable { js::num(js::round(chance * 100.0)) } else { Value::Null });
+    }
+    if crate::combat::power_attack::ready(state, attacker, &profile) {
+        result.insert("great_weapon_bonus_available".into(), json!(true));
+    }
     result.insert(
         "cover_label".into(),
         if cover_bonus > 0.0 { crate::core::coalesce(&[cover.get("label")]).cloned().unwrap_or_else(|| Value::from("укрытие")) } else { Value::Null },
@@ -300,6 +308,11 @@ pub fn attack_forecast(state: &Value, attacker_id: &str, target_id: &str, option
     Ok(Some(Value::Object(result)))
 }
 
+fn dual_wielder_secondary(state: &Value, actor: &Value, item_id: Option<&Value>) -> bool {
+    sk_core::game::has_feat_2014(state, Some(actor), "dual-wielder")
+        && sk_items::item_catalog::paired_off_hand(Some(actor), true).is_some_and(|weapon| weapon.get("id") == item_id)
+}
+
 /// `weaponAttackSummary(state, actorId, itemId)` (`rules-engine.mjs`, #188):
 /// сводка удара оружием для куклы героя — модификатор атаки и урон тем же
 /// `itemAttackProfile`, что и настоящий удар, плюс постоянные бонусы
@@ -308,7 +321,8 @@ pub fn attack_forecast(state: &Value, attacker_id: &str, target_id: &str, option
 pub fn weapon_attack_summary(state: &Value, actor_id: &str, item_id: &str) -> Option<Value> {
     let actor = game::find_actor(state, actor_id)?;
     let item = Value::String(item_id.to_string());
-    let profile = item_attack_profile(state, Some(actor), Some(&item), AttackOptions::default())?;
+    let off_hand = dual_wielder_secondary(state, actor, Some(&item));
+    let profile = item_attack_profile(state, Some(actor), Some(&item), AttackOptions { off_hand, ..Default::default() })?;
     let mut result = Map::new();
     result.insert("attack_modifier".into(), Value::from(js::safe_int(profile.get("modifier"), 0) + condition_numeric_bonus(state, actor_id, "attackBonus")));
     result.insert("damage_expression".into(), Value::String(js::s(profile.get("damage_expression"))));

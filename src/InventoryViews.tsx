@@ -24,8 +24,7 @@ import { DND_CLASS_OPTIONS, playerClassKey, subclassOptionsFor } from './combat-
 import { fallbackCombatSpells, spellNameById, spellSelectionRules } from './combat-spells'
 import { abilityIncreaseCommand, refreshDevelopmentDraft, classSkillRulesFor, featureChoiceGroupsFor, normalizedSelectedFeatures } from './character-progression'
 import { itemImageFor, starterItemPresentationFor } from './item-images'
-import { ItemCard, useItemTooltip } from './ItemCard'
-import { itemCardText } from './item-card-text'
+import { ItemCard, ItemInspection, displayItemText, useItemTooltip } from './ItemCard'
 import type { FeatureChoiceGroup } from './character-progression'
 import type { ActorAppearance, CatalogPolicy, GameMechanics, InventoryItem, ItemUseOptions, Player } from './types'
 import { playerRoleLabel } from './player-experience'
@@ -440,6 +439,10 @@ export function CharacterEditor({ player, status, resources, appearance, combatA
       return
     }
     if (spellRules.mode === 'spellbook' && !prepare) {
+      if (draft.scribedSpellIds?.includes(spellId)) {
+        setNotice('Переписанное со свитка заклинание остаётся в книге.')
+        return
+      }
       const maximum = spellbookMaximum
       toggleSpellId('knownSpellIds', spellId, maximum, developmentSpells.filter((entry) => entry.level > 0 && knownSpellIds.includes(entry.id)).map((entry) => entry.id))
       if (knownSpellIds.includes(spellId)) patch('preparedSpellIds', preparedSpellIds.filter((id) => id !== spellId))
@@ -980,12 +983,14 @@ export function InventoryView({
   const detailRef = useRef<HTMLElement>(null)
   const [inspect, setInspect] = useState(false)
   const [fitting, setFitting] = useState(false)
-  const itemTip = useItemTooltip(player)
+  const inspectItem = (item: InventoryItem) => { setInspect(true); choose(item.id, false) }
+  const itemTip = useItemTooltip(player, inspectItem)
   const [revealTick, setRevealTick] = useState(0)
   const choose = (itemId: string, preview = true) => {
     setSelectedId(itemId)
-    setFitting(preview)
-    if (window.matchMedia?.('(max-width: 980px)').matches) setInspect(true)
+    const narrow = window.matchMedia?.('(max-width: 980px)').matches
+    setFitting(preview && !narrow)
+    if (narrow) setInspect(true)
     setRevealTick(value => value + 1)
   }
   const reveal = (element: HTMLElement | null, block: ScrollLogicalPosition) => {
@@ -996,7 +1001,10 @@ export function InventoryView({
   useEffect(() => {
     if (!revealTick || !detailRef.current) return
     detailRef.current.scrollTop = 0
-    if (window.matchMedia?.('(max-width: 980px)').matches) reveal(detailRef.current, 'start')
+    if (window.matchMedia?.('(max-width: 980px)').matches) {
+      detailRef.current.focus({ preventScroll: true })
+      reveal(detailRef.current.closest<HTMLElement>('.inv-layout'), 'start')
+    }
     else reveal(detailRef.current, 'nearest')
   }, [revealTick])
   const recipients = useMemo(() => party.filter((candidate) => candidate.id !== player.id), [party, player.id])
@@ -1075,7 +1083,10 @@ export function InventoryView({
   const tryingOn = Boolean(fittingModel && fitting && selected?.id === selectedId)
   const returnToBag = () => {
     setInspect(false)
-    requestAnimationFrame(() => reveal(bagRef.current?.querySelector<HTMLElement>('.inv-tile.is-selected') ?? bagRef.current, 'nearest'))
+    requestAnimationFrame(() => {
+      reveal(bagRef.current?.querySelector<HTMLElement>('.inv-tile.is-selected') ?? bagRef.current, 'nearest')
+      itemTip.close()
+    })
   }
   useEffect(() => {
     if (!selected || selected.id !== selectedId) setInspect(false)
@@ -1099,7 +1110,7 @@ export function InventoryView({
     : pouch && !contents.length
       ? { title: 'Мешочек пуст', text: 'Откройте «Вся сумка» и перетащите вещь на подпись мешочка.', action: null }
     : filtersActive && player.inventory.length
-      ? { title: 'Ничего не найдено', text: slotSpec?.id === 'off_hand' ? 'Здесь доступны щиты и лёгкое оружие ближнего боя. Хват двумя руками выбирают при атаке.' : slotSpec ? `В сумке нет вещей для места «${slotSpec.label}».` : 'Попробуйте изменить запрос или сбросить фильтры.', action: null }
+      ? { title: 'Ничего не найдено', text: slotSpec?.id === 'off_hand' ? 'Здесь доступны щиты и подходящее для второй руки оружие ближнего боя. Хват двумя руками выбирают при атаке.' : slotSpec ? `В сумке нет вещей для места «${slotSpec.label}».` : 'Попробуйте изменить запрос или сбросить фильтры.', action: null }
       : { title: 'Сумка пуста', text: 'Предметы появятся здесь, когда герой найдёт или получит их в приключении.', action: null }
   const heroChoices = party.filter((candidate) => !selectableHeroIds || selectableHeroIds.includes(candidate.id))
 
@@ -1321,7 +1332,7 @@ export function InventoryView({
     })
   }
   const renderDetail = (item: InventoryItem) => {
-    const { description, properties, catalogDescription, focus } = itemCardText(item, starterItemPresentationFor(item)?.description, DND_CLASS_OPTIONS)
+    const { description, properties, catalogDescription, focus, limitation } = displayItemText(item)
     const grip = weaponGripHint(item, player.inventory)
     const slot = equipSlotOf(item)
     const equipSlot = equipSlotNames[comparisonSlot || slot] ?? DOLL_SLOTS.find((place) => place.accepts(slot))?.label
@@ -1336,7 +1347,7 @@ export function InventoryView({
     return <article key={item.id} tabIndex={-1} ref={detailRef} className={`inv-detail ${rarityClass(item)}`} aria-label={`Вещь: ${item.name}`}>
       <div className="inv-inspect-tools">
         {inspecting ? <button type="button" className="game-action is-back is-compact" onClick={returnToBag}><Backpack size={16}/>К сумке</button>
-          : <button type="button" className="game-action is-compact" onClick={() => { setInspect(true); choose(item.id, tryingOn) }}><Search size={16}/>Осмотреть</button>}
+          : <button type="button" className="game-action is-compact" onClick={() => inspectItem(item)}><Search size={16}/>Осмотреть</button>}
         {fittingModel && <button type="button" className="game-action is-compact" aria-pressed={tryingOn} onClick={() => {
           setSelectedId(item.id); setFitting(!tryingOn)
         }}>{tryingOn ? 'Отменить примерку' : 'Примерить'}</button>}
@@ -1353,7 +1364,7 @@ export function InventoryView({
         <dl className="inv-detail-facts">
           <div><dt>в сумке</dt><dd>×{item.quantity}</dd></div>
           {!!item.water_filled && <div><dt>с питьевой водой</dt><dd>×{item.water_filled}</dd></div>}
-          {item.quantity > 1 && Number.isFinite(item.weight) && <div><dt>общий вес</dt><dd>{(item.weight * item.quantity).toLocaleString('ru')} фнт.</dd></div>}
+          {item.quantity > 1 && item.weight > 0 && Number.isFinite(item.weight) && <div><dt>общий вес</dt><dd>{(item.weight * item.quantity).toLocaleString('ru')} фнт.</dd></div>}
           {equipSlot && <div><dt>{item.equipped ? 'место' : 'куда надеть'}</dt><dd>{equipSlot}</dd></div>}
         </dl>
         {item.capabilities?.equippable && <div className="inv-fitting-actions">
@@ -1372,9 +1383,9 @@ export function InventoryView({
           <summary>Описание из каталога</summary>
           <p>{catalogDescription}</p>
         </details>}
-        {item.capabilities?.mechanics_status && item.capabilities.mechanics_status !== 'verified' && item.capabilities.limitation && <details className="item-mechanics-limitation">
+        {item.capabilities?.mechanics_status && item.capabilities.mechanics_status !== 'verified' && limitation && <details className="item-mechanics-limitation">
           <summary><strong>{item.capabilities.mechanics_status === 'ruling-only' ? 'Требует решения ведущего' : 'Есть ограничение'}</strong><span>Подробнее</span></summary>
-          <p>{item.capabilities.limitation}</p>
+          <p>{limitation}</p>
         </details>}
       </div>
       <div className="inv-detail-actions item-actions">
@@ -1495,7 +1506,9 @@ export function InventoryView({
         </button></div>)}</div> : <div className="empty-inventory"><Backpack size={31} /><h3>{emptyInventoryMessage.title}</h3><p>{emptyInventoryMessage.text}</p></div>}
         <button type="button" className="inv-jump game-action is-back" onClick={() => reveal(equipmentRef.current, 'start')}><Shirt size={17} />К снаряжению</button>
       </section>
-      <section ref={equipmentRef} tabIndex={-1} className="inv-panel inv-equipment" aria-label="Снаряжение">
+      {inspecting && selected && !tryingOn
+        ? <ItemInspection key={'inspection-' + selected.id} item={itemPreview?.itemId === selected.id ? { ...selected, image: itemPreview.url, imageCustom: true } : selected} />
+        : <section ref={equipmentRef} tabIndex={-1} className="inv-panel inv-equipment" aria-label="Снаряжение">
         <header className="inv-panel-head"><h2>{player.character}</h2><span className={dragItem && dragBlockedReason ? 'inv-drag-hint is-blocked' : dragItem ? 'inv-drag-hint' : undefined} role={dragItem ? 'status' : undefined}>{dragItem ? dragBlockedReason || (DOLL_SLOTS.some((slot) => canDropOn(slot.id)) ? 'Отпустите на подсвеченном месте' : dragItem.equipped ? 'Отпустите в сумке, чтобы снять' : 'Эту вещь на куклу не надеть') : tryingOn ? 'Примерка · показатели без изменений' : equippedCount ? `надето ${equippedCount}` : 'ничего не надето'}</span></header>
         <button type="button" className="inv-jump game-action is-primary is-next" onClick={returnToBag}><Backpack size={17} />К сумке</button>
         <div className={`doll${dragItem ? ' is-dragging' : ''}`}>
@@ -1512,7 +1525,7 @@ export function InventoryView({
           <div><dt>Настройка</dt><dd>{attunedCount}<small> / {attunementLimit}</small></dd><span>{player.inventory.some((item) => item.equipped && item.capabilities?.requires_attunement && item.attuned_to !== player.id) ? 'вещь ждёт настройки' : 'предметов'}</span></div>
           <div className={inventoryOverloaded ? 'is-over' : ''}><dt>Нагрузка</dt><dd>{Math.round(loadShare * 100)}%</dd><span>{inventoryOverloaded ? 'перегруз' : `${totalWeight.toFixed(1)} из ${inventoryCapacity} фнт.`}</span></div>
         </dl>
-      </section>
+      </section>}
       {selected && renderDetail(selected)}
       {itemTip.tooltip}
     </div>}

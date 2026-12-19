@@ -239,13 +239,21 @@ pub(super) fn item_lifecycle_event(state: &mut Value, event: &Event) -> Reduced 
     }
     let equip = matches!(event.event_type.as_str(), "ItemEquipped" | "ItemUnequipped");
     let action = s(combat_action);
-    if equip && matches!(action.as_str(), "object_interaction" | "action") && combat_active(state) {
+    if equip && matches!(action.as_str(), "object_interaction" | "action" | "paired_weapon") && combat_active(state) {
         if combat_action.and_then(Value::as_str) == Some("object_interaction") {
             let key = unchecked_actor_key(event);
             let economy = economy_of(state, &key);
             set_economy(state, &key, with(&economy, json!({ "object_interaction": false })));
-        } else {
+        } else if action == "action" {
             spend_combat_economy(state, event.actor_id.as_deref().unwrap_or_default(), "action", false, false);
+        }
+        let key = unchecked_actor_key(event);
+        let mut economy = economy_of(state, &key);
+        if let Some(pair) = payload.get("dual_weapon_interaction") {
+            economy["dual_weapon_interaction"] = pair.clone();
+            set_economy(state, &key, economy);
+        } else if economy.as_object_mut().and_then(|map| map.shift_remove("dual_weapon_interaction")).is_some() {
+            set_economy(state, &key, economy);
         }
     }
     Ok(())

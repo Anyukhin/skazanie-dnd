@@ -10,6 +10,29 @@ const SOURCE: &str = include_str!("../../../../../data/stormberg-shops.json");
 type Shops = HashMap<String, Value>;
 static SHOPS: LazyLock<ContentResult<Shops>> = LazyLock::new(|| parse_shops(SOURCE));
 
+// Эти расходники имеют правила применения только в редакции 2014 года.
+// Цена — за один свиток в медных монетах. Переписывание оплачивается отдельно.
+const SCRIBE_VENDOR: &str = "astohan-stormberg-shop-38";
+static SPELL_SCROLLS: LazyLock<Vec<Value>> = LazyLock::new(|| {
+    [
+        ("magic-missile", 2500, "обычный", "Три дротика поражают выбранные цели."),
+        ("misty-step", 7500, "необычный", "Переносит в видимое свободное место в пределах 9,14 м."),
+    ]
+    .into_iter()
+    .filter_map(|(spell, price, rarity, text)| {
+        let id = format!("spell-scroll-{spell}");
+        let mut item = json!({
+            "catalog_id": format!("dnd_5e_2014:{id}"), "stock_id":id,
+            "base_price_cp":price, "quantity":3, "rarity":rarity,
+            "type":"consumable", "mechanics_status":"verified", "weight":0,
+            "description":text, "properties":"Одноразовый свиток. Волшебник может переписать его в книгу."
+        });
+        item["name"] = sk_items::item_catalog::spell_scroll(&item)?["name"].clone();
+        Some(item)
+    })
+    .collect()
+});
+
 fn parse_shops(text: &str) -> ContentResult<Shops> {
     let root = content::parse_json(SHOPS_FILE, text)?;
     let mut shops = Shops::new();
@@ -75,7 +98,11 @@ fn parse_shops(text: &str) -> ContentResult<Shops> {
 }
 
 pub fn check_stormberg_shops() -> ContentResult<()> {
-    SHOPS.as_ref().map(|_| ()).map_err(Clone::clone)
+    let shops = SHOPS.as_ref().map_err(Clone::clone)?;
+    if SPELL_SCROLLS.len() != 2 || !shops.contains_key(SCRIBE_VENDOR) {
+        return Err(ContentError::new(SHOPS_FILE, "проверьте свитки и прилавок алхимика"));
+    }
+    Ok(())
 }
 
 /// Сверка продавцов с жителями до открытия HTTP-сервера.
@@ -101,6 +128,20 @@ pub fn stormberg_vendor(id: &str) -> Option<&'static Value> {
     READY.get(id)
 }
 
+/// Вызывается только до первой сделки. Зафиксированный в журнале ассортимент
+/// имеет приоритет, в том числе если игроки уже разобрали все свитки.
+pub(super) fn initial_shop(state: &Value, id: &str) -> Option<&'static Value> {
+    if id != SCRIBE_VENDOR || !sk_core::game::uses_2014(state) {
+        return stormberg_vendor(id);
+    }
+    static ALCHEMIST: LazyLock<Option<Value>> = LazyLock::new(|| {
+        let mut shop = SHOPS.as_ref().ok()?.get(SCRIBE_VENDOR)?.clone();
+        shop["stock"].as_array_mut()?.extend(SPELL_SCROLLS.iter().cloned());
+        Some(super::normalize_merchant(Some(&shop), 0))
+    });
+    ALCHEMIST.as_ref()
+}
+
 /// Расширенный ассортимент задают только городские витрины. В прочих
 /// лавках по-прежнему действует их собственный набор каталожных вещей.
 pub(super) fn city_item(merchant: &str, id: &str) -> Option<&'static Value> {
@@ -110,6 +151,11 @@ pub(super) fn city_item(merchant: &str, id: &str) -> Option<&'static Value> {
     let vendors = SHOPS.as_ref().ok()?;
     if !vendors.contains_key(merchant) {
         return None;
+    }
+    if merchant == SCRIBE_VENDOR {
+        if let Some(scroll) = SPELL_SCROLLS.iter().find(|scroll| scroll["catalog_id"] == id) {
+            return Some(scroll);
+        }
     }
     if vendors.values().any(|shop| {
         super::array(shop.get("stock"))

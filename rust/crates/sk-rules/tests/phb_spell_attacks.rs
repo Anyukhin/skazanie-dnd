@@ -382,3 +382,89 @@ fn blindness_and_beam_options_are_validated_before_rolling_and_do_not_change_202
 }
 
 mod attack_cantrips_2014;
+
+fn sorcerer(spells: &[&str]) -> Value {
+    let mut start = encounter("sorcerer", spells, 4);
+    start["players"][0]["selectedFeatureIds"] = json!(["twinned-spell", "quickened-spell"]);
+    start["mechanics"]["resources"]["caster"]["sorcery_points"] = json!({"current":4,"max":4});
+    start
+}
+
+#[test]
+fn twinned_spell_has_one_cost_and_independent_attacks() {
+    let mut start = sorcerer(&["ray-of-frost","chromatic-orb"]);
+    start["players"][0]["inventory"] = json!([{"id":"diamond","catalog_id":"srd_5_2_1:diamond-50gp","quantity":1}]);
+    for (id, fields, damage, cost) in [
+        ("ray-of-frost", json!({}), 8, 1),
+        ("chromatic-orb", json!({"slot_level":2,"spell_option":"acid"}), 32, 2),
+    ] {
+        let command = sk_core::js::spread(&json!({"twinned":true,"target_ids":["a","b"]}),fields);
+        let (after, events) = cast(&start, id, command, &[1,14]).unwrap();
+        assert_eq!(after["enemies"][0]["hp"],120);
+        assert_eq!(after["enemies"][1]["hp"],120 - damage);
+        let resources = &after["mechanics"]["resources"]["caster"];
+        assert_eq!(resources["sorcery_points"]["current"],4 - cost);
+        assert_eq!(resources["spell_slots_2"]["current"],2 - cost);
+        assert_eq!(after["mechanics"]["combat"]["action_economy"]["caster"]["action"],false);
+        let casts: Vec<_> = events.iter().filter(|e| e["event_type"] == "SpellCast").collect();
+        assert_eq!(casts.len(),1);
+        assert_eq!(casts[0]["target_ids"],json!(["a","b"]));
+        assert_eq!(casts[0]["payload"]["twinned"],true);
+    }
+}
+
+#[test]
+fn twinned_spell_rejects_bad_choices_before_rolling() {
+    let mut start = sorcerer(&["ray-of-frost","charm-person","acid-splash","fire-bolt"]);
+    let both = json!({"target_ids":["a","b"],"twinned":true});
+    for fields in [json!({"target_ids":["a","b"]}),json!({"twinned":true}),
+        json!({"target_ids":["a","a"],"twinned":true}),json!({"target_ids":["a","missing"],"twinned":true})] {
+        assert!(cast(&start, "ray-of-frost", fields, &[]).is_err());
+    }
+    for id in ["fire-bolt","acid-splash","charm-person"] {
+        let cmd = if id=="charm-person" {sk_core::js::spread(&both,json!({"slot_level":2}))} else {both.clone()};
+        assert_eq!(cast(&start,id,cmd,&[]).unwrap_err().code(),Some("INVALID_METAMAGIC"),"{id}");
+    }
+    start["enemies"][1]["x"] = json!(22);
+    assert!(cast(&start,"ray-of-frost",both.clone(),&[]).is_err());
+    start["enemies"][1]["x"] = json!(4);
+    start["mechanics"]["resources"]["caster"]["sorcery_points"]["current"] = json!(0);
+    assert_eq!(cast(&start,"ray-of-frost",both.clone(),&[]).unwrap_err().code(),Some("INSUFFICIENT_RESOURCE"));
+    start["players"][0]["selectedFeatureIds"] = json!(["quickened-spell"]);
+    assert_eq!(cast(&start,"ray-of-frost",both,&[]).unwrap_err().code(),Some("METAMAGIC_NOT_AVAILABLE"));
+}
+
+#[test]
+fn twinned_hold_checks_both_creatures_and_shares_concentration() {
+    let mut start = sorcerer(&["hold-person"]);
+    start["players"][0]["inventory"] = json!([{"id":"pouch","catalog_id":"srd_5_2_1:component-pouch","quantity":1,"component_pouch":true}]);
+    for enemy in start["enemies"].as_array_mut().unwrap() {
+        enemy["creature_type"] = json!("humanoid");
+    }
+    let both = json!({"target_ids":["a","b"],"twinned":true,"slot_level":2});
+    let (after, events) = cast(&start,"hold-person",both.clone(),&[1,20]).unwrap();
+    assert!(has(&after,"paralyzed"));
+    assert!(!sk_core::game::condition_ids(&after,"b").contains("paralyzed"));
+    assert_eq!(events.iter().filter(|e| e["event_type"]=="ConcentrationStarted").count(),1);
+    assert_eq!(events.iter().filter(|e| e["event_type"]=="SpellSavingThrowResolved").count(),2);
+    for (conditions, code) in [
+        (json!({"b":[{"id":"invisible"}]}),"SPELL_TARGET_REQUIRES_SIGHT"),
+        (json!({"caster":[{"id":"metamagic-quickened"}]}),"INCOMPATIBLE_METAMAGIC"),
+    ] {
+        start["mechanics"]["conditions"] = conditions;
+        assert_eq!(cast(&start,"hold-person",both.clone(),&[]).unwrap_err().code(),Some(code));
+    }
+}
+
+#[test]
+fn twinned_catalog_only_lists_single_creature_spells() {
+    let rules = json!({"rulesetId":"dnd_5e_2014"});
+    for &id in sk_combat_content::combat_actions::TWINNED_SPELLS.iter() {
+        let spell = sk_combat_content::combat_spells::canonical_combat_spell_for(Some(&json!(id)),Some(&rules)).unwrap();
+        assert!(matches!(spell["target"].as_str(),Some("enemy" | "ally" | "creature")), "{id}");
+        assert!(matches!(spell["kind"].as_str(),Some("attack" | "save" | "debuff" | "buff" | "healing")), "{id}");
+        assert!(spell["maxTargets"].as_i64().unwrap_or(1) == 1, "{id}");
+        assert!(!sk_rules::spells::slots::has_multiple_beams(Some(&spell)), "{id}");
+        assert!(spell["createsAreaEffect"].is_null() && spell["selectTargetsInArea"] != true, "{id}");
+    }
+}

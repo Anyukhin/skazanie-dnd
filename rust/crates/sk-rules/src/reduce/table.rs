@@ -92,6 +92,7 @@ ported! {
 
 /// События без аналога в `switch` JS, зарегистрированные в общей таблице.
 pub(super) const RUST_ONLY_LABELS: &[&str] = &[
+    "SpellScrollScribed",
     "SpellAreaMoved",
     "SpellObjectChanged",
     "SpellObjectMoved",
@@ -257,6 +258,7 @@ pub(super) const BRANCHES: &[(&str, Handler)] = &[
     ("NpcBribeOffered", social::npc_bribe_offered),
     ("NpcPocketPicked", social::npc_pocket_picked),
     ("ItemGranted", items::item_granted),
+    ("SpellScrollScribed", character::spell_scroll_scribed),
     ("SpellSelectionsUpdated", character::spell_selections_updated),
     ("CharacterChoicesUpdated", character::character_choices_updated),
     ("CharacterAbilitiesRolled", character::character_abilities_rolled),

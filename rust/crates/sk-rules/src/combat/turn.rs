@@ -297,7 +297,7 @@ pub fn command_requires_normal_action_frame(command: &Value, economy: Option<&Va
         "OperateDoor" => command["approach"] == "mage-hand" || matches!(js::s(command.get("intent")).as_str(), "force" | "lockpick"),
         // Первое взаимодействие с предметом бесплатно; после его расхода
         // валидатор жизненного цикла поднимает команду до обычного действия.
-        "EquipItem" => js::is_false(economy.and_then(|economy| economy.get("object_interaction"))),
+        "EquipItem" => command["combat_action"] != "paired_weapon" && js::is_false(economy.and_then(|economy| economy.get("object_interaction"))),
         "ResolveImprovisedAction" => !matches!(command.get("action_cost").and_then(Value::as_str), Some("bonus_action" | "free")),
         _ => false,
     }
@@ -571,6 +571,7 @@ pub fn assert_turn(command: &Value, state: &Value, context: &Context) -> Step {
         "UseCombatAction" => {
             let action = sk_combat_content::combat_actions::combat_action_for(find_actor(), action_id)
                 .or_else(|| crate::enervation_link::enervation_continuation_action_for(state, actor_id, action_id))
+                .or_else(|| (action_id.and_then(Value::as_str) == Some(super::polearm::ACTION)).then(|| super::polearm::card(&js::s(state.get("ruleset_id")), find_actor())).flatten())
                 .or_else(|| crate::resolve::spell::flight::card(state, &actor_key, &js::s(action_id)))
                 .or_else(|| (action_id.and_then(Value::as_str) == Some("drop-prone") && uses_2014).then(crate::derived::drop_prone_card))
                 .or_else(|| crate::spells::vitality::action_for(state, actor_id, action_id))
@@ -645,6 +646,9 @@ pub fn assert_turn(command: &Value, state: &Value, context: &Context) -> Step {
                 && condition_ids_for(state, &actor_key).iter().any(|condition| crate::tables::condition_effect(condition).is_some_and(|effect| js::is_true(effect.get("singleAttackPerTurn"))))
             {
                 return Err(rule("Замедленное существо совершает не больше одной атаки за ход", "SLOWED_SINGLE_ATTACK"));
+            }
+            if command_type == "MakeAttack" && command["great_weapon_bonus"] == true {
+                return if unavailable("bonus_action") { Err(spent("bonus_action")) } else { Ok(()) };
             }
             let multiattack_command = command.get("monster_ability").and_then(Value::as_str) == Some("multiattack");
             if command_type == "MakeAttack" && multiattack_command {

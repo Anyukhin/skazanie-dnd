@@ -118,6 +118,10 @@ pub fn check_monster_spell(v: &mut Validation<'_>) -> Step {
 
 /// Блок 69 (7347–7590): заклинание (авторитетный бой).
 pub fn check_cast_spell(v: &mut Validation<'_>) -> Step {
+    if v.command["command_type"] == "CastSpell" && v.command["twinned"] == true
+        && !(v.command["server_authoritative"] == true || v.context.truthy("serverAuthoritativeCombat")) {
+        return Err(rule("Удвоение требует проверки заклинания сервером", "INVALID_METAMAGIC"));
+    }
     let world = v.command.get("world_to").is_some() && v.command["command_type"] == "CastSpell";
     if world && !(v.command["server_authoritative"] == true || v.context.truthy("serverAuthoritativeCombat")) {
         return Err(rule("Нужна серверная проверка заклинания.", "WORLD_CAST_UNAVAILABLE"));
@@ -258,6 +262,26 @@ pub fn check_cast_spell(v: &mut Validation<'_>) -> Step {
         }
         None => level,
     };
+    let twinned = v.command["twinned"] == true;
+    if twinned {
+        if !uses_2014 || ritual || scroll.is_some() || world || beam_or_readied
+            || !sk_combat_content::combat_actions::TWINNED_SPELLS.contains(&spell_id)
+            || !matches!(spell["target"].as_str(), Some("ally" | "enemy" | "creature"))
+            || ["to", "beam_target_ids", "missile_target_ids", "door_id"].iter().any(|key| nn(v.command.get(*key)).is_some())
+            || (level == 0 && requested_slot.is_some()) {
+            return Err(rule("Это заклинание или способ его применения не поддерживает удвоение", "INVALID_METAMAGIC"));
+        }
+        if sk_core::game::player_actor(state, &actor_id).is_none()
+            || sk_combat_content::combat_actions::combat_action_for(actor, Some(&json!("twinned-spell"))).is_none() {
+            return Err(rule("У героя нет метамагии «Удвоенное заклинание»", "METAMAGIC_NOT_AVAILABLE"));
+        }
+        if metamagic.iter().any(|id| id.starts_with("metamagic-") && id != "metamagic-seeking") {
+            return Err(rule("Удвоение несовместимо с уже выбранной метамагией", "INCOMPATIBLE_METAMAGIC"));
+        }
+        if crate::core::resource_pool(state, &actor_id, "sorcery_points", 0).current < resolved_slot_level.max(1) {
+            return Err(rule("Недостаточно очков чародейства для удвоения", "INSUFFICIENT_RESOURCE"));
+        }
+    }
     if js::is_true(v.command.get("knock_out")) && !(kind == "attack" && field(&spell, "attackKind").and_then(Value::as_str) == Some("melee")) {
         return Err(rule("Нокаутировать можно только ближней атакой заклинанием", "KNOCKOUT_REQUIRES_MELEE_ATTACK"));
     }
@@ -288,7 +312,7 @@ pub fn check_cast_spell(v: &mut Validation<'_>) -> Step {
         return crate::resolve::spell::world::validate(v, &spell, maximum_range);
     }
     let Some(from) = crate::tactical_geometry::actor_point(state, &actor_id) else { return Err(rule("Заклинатель должен находиться на карте", "MAP_POSITION_REQUIRED")) };
-    let blind = crate::geometry::footprint::blind_target_allowed(&v.command, context, Some(state));
+    let blind = !twinned && crate::geometry::footprint::blind_target_allowed(&v.command, context, Some(state));
     let target_kind = field(&spell, "target").and_then(Value::as_str);
     let select_in_area = js::is_true(field(&spell, "selectTargetsInArea"));
     if v.command.get("combat_point").is_some() && (target_kind != Some("point") && !(uses_2014 && spell_id == "steel-wind-strike" && v.command.get("to").is_some())) {
@@ -596,7 +620,16 @@ fn check_creature_targets(v: &mut Validation<'_>, spell: &Value, from: Point, ma
     } else {
         (js::safe_int(field(spell, "maxTargets"), 1) + (slot_level - level.max(1)).max(0) * js::safe_int(field(spell, "upcastTargetsPerLevel"), 0).max(0)).max(1)
     };
-    if requested.len() as i64 > maximum {
+    let twinned = command["twinned"] == true;
+    if twinned {
+        if maximum != 1 {
+            return Err(rule("На этом круге заклинание уже допускает несколько целей", "INVALID_METAMAGIC"));
+        }
+        if requested.len() != 2 || command["target_id"].as_str().is_some_and(|id| id != requested[0])
+            || requested.iter().any(|id| sk_core::game::find_actor(state, id).is_none()) {
+            return Err(rule("Для удвоения выберите двух разных существ на карте", "INVALID_SPELL_TARGETS"));
+        }
+    } else if requested.len() as i64 > maximum {
         return Err(rule("Слишком много целей для этого уровня ячейки", "TOO_MANY_SPELL_TARGETS"));
     }
     if let Some(raw) = nn(command.get("beam_target_ids")) {
@@ -728,7 +761,11 @@ fn check_creature_targets(v: &mut Validation<'_>, spell: &Value, from: Point, ma
             check_sight(&target_state, &json!({"requiresSight":true}), &actor_id, id)?;
             crate::geometry::forced::assert_clear_actor_trajectory(&target_state, &actor_id, id, Some(from), Some(to), false)?;
         }
-        check_sight(&target_state, spell, &actor_id, id)?;
+        if twinned {
+            check_sight(&target_state, &json!({"requiresSight":true}), &actor_id, id)?;
+        } else {
+            check_sight(&target_state, spell, &actor_id, id)?;
+        }
         if sk_core::game::uses_2014(state) && spell["id"] == crate::spells::polymorph::SPELL {
             crate::spells::polymorph::check(state, &target, &command)?;
         }

@@ -117,3 +117,15 @@ fn game_master_sees_full_stat_block_so_armor_and_hit_chance() {
     let shot = sword(&gm);
     assert_eq!((shot["armor_class"].clone(), shot["hit_chance"].clone(), shot["armor_known"].clone()), (json!(18), json!(40), json!(true)));
 }
+
+#[test]
+fn power_attack_chance_is_hidden_with_armor() {
+    let mut state = fixture(14);
+    state["ruleset_id"] = json!("dnd_5e_2014");
+    state["players"][0]["creationBenefits"] = json!({"feat":{"id":"great-weapon-master"},"weapon_proficiencies":["martial"]});
+    state["players"][0]["inventory"][0]["catalog_id"] = json!("srd_5_2_1:greatsword");
+    let hidden = sword(&view(&state, None, "hero"));
+    assert_eq!(hidden["power_attack_feat"], "great-weapon-master");
+    assert!(hidden.get("power_attack_hit_chance").is_none());
+    assert!(sword(&view(&state, Some(14), "hero"))["power_attack_hit_chance"].is_number());
+}

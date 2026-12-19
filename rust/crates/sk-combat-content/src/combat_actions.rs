@@ -155,6 +155,12 @@ static COMMON_ACTIONS: LazyLock<Vec<Value>> = LazyLock::new(|| {
     ]
 });
 
+/// Общий с кнопкой каста список проверенных обработчиков. Число целей
+/// для выбранного круга проверяется отдельно по карточке заклинания.
+pub static TWINNED_SPELLS: LazyLock<Vec<&'static str>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("twinned_spells.json")).expect("Некорректный список удвоения заклинаний")
+});
+
 fn class_actions(class_key: &str) -> &'static [Value] {
     static CLASS_ACTIONS: LazyLock<HashMap<&'static str, Vec<Value>>> = LazyLock::new(|| {
         HashMap::from([
@@ -220,7 +226,7 @@ fn class_actions(class_key: &str) -> &'static [Value] {
                 action("extended-spell", "Продлённое заклинание", json!({"actionType":"free","minimumLevel":3,"resource":"sorcery_points","description":"Удвоить длительность следующего заклинания.","effect":{"kind":"condition","condition":"metamagic-extended","duration":"until-used"}})),
                 action("quickened-spell", "Ускоренное заклинание", json!({"actionType":"free","minimumLevel":3,"resource":"sorcery_points","cost":2,"description":"Следующее заклинание с действием накладывается бонусным действием.","effect":{"kind":"condition","condition":"metamagic-quickened","duration":"until-used"}})),
                 action("heightened-spell", "Усиленное заклинание", json!({"actionType":"free","minimumLevel":3,"resource":"sorcery_points","cost":3,"description":"Первая цель следующего заклинания спасается с помехой.","effect":{"kind":"condition","condition":"metamagic-heightened","duration":"until-used"}})),
-                action("twinned-spell", "Удвоенное заклинание", json!({"actionType":"free","minimumLevel":3,"resource":"sorcery_points","mechanicsSupport":"ruling-only","supportNote":"Вторую цель одноцелевого заклинания сервер пока не принимает, поэтому вариант закрыт: чародейские очки на него не тратятся.","description":"Следующее одноцелевое заклинание может выбрать вторую цель.","effect":{"kind":"condition","condition":"metamagic-twinned","duration":"until-used"}})),
+                action("twinned-spell", "Удвоенное заклинание", json!({"actionType":"free","minimumLevel":3,"resource":"sorcery_points","cost":1,"mechanicsSupport":"partial","supportNote":"Только поддержанные одноцелевые заклинания 2014 года. Выберите двух разных видимых существ.","description":"Удвойте заклинание при выборе целей. Стоимость в очках чародейства равна кругу ячейки, для заговора — 1.","effect":{"kind":"twinned_spell","spell_ids":TWINNED_SPELLS.as_slice()}})),
                 action("subtle-spell", "Неуловимое заклинание", json!({"actionType":"free","minimumLevel":3,"resource":"sorcery_points","description":"Следующее заклинание не требует вербального и соматического компонентов.","effect":{"kind":"condition","condition":"metamagic-subtle","duration":"until-used"}})),
                 action("seeking-spell", "Ищущее заклинание", json!({"actionType":"free","minimumLevel":3,"resource":"sorcery_points","cost":2,"description":"Перебросить промах атакой заклинанием.","effect":{"kind":"condition","condition":"metamagic-seeking","duration":"until-used"}})),
                 action("transmuted-spell", "Преобразованное заклинание", json!({"actionType":"free","minimumLevel":3,"resource":"sorcery_points","description":"Изменить стихийный тип урона следующего заклинания.","effect":{"kind":"condition","condition":"metamagic-transmuted","duration":"until-used"}})),

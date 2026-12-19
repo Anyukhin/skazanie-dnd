@@ -15,7 +15,7 @@ const compiled = spawnSync(process.execPath, [compiler, '--ignoreConfig', '--noC
 assert.equal(compiled.status, 0, compiled.stderr || compiled.stdout)
 const output = readFileSync(join(buildDir, 'types.js'), 'utf8')
 writeFileSync(join(buildDir, 'types.mjs'), output)
-const { actorMovementPresentation, combatSpellTargetLimit, spellProjectileKind, fillBeamTargets, spellTargetFields, movementEffectTimeLabel, normalSpellSlotLevelsFor, spellCastingSourcesFor, spellSlotAvailabilityFor, toggleCombatSpellTargetIds, combatSpellTargetsWithinSeparation } = await import(pathToFileURL(join(buildDir, 'types.mjs')).href)
+const { twinSpellReason, powerAttackForecast, actorMovementPresentation, combatSpellTargetLimit, spellProjectileKind, fillBeamTargets, spellTargetFields, movementEffectTimeLabel, normalSpellSlotLevelsFor, spellCastingSourcesFor, spellSlotAvailabilityFor, toggleCombatSpellTargetIds, combatSpellTargetsWithinSeparation } = await import(pathToFileURL(join(buildDir, 'types.mjs')).href)
 process.on('exit', () => rmSync(testRoot, { recursive: true, force: true }))
 
 test('multi-target spell UI uses the server profile limit and toggles without auto-selecting', () => {
@@ -208,4 +208,23 @@ test('обездвиживание блокирует исследование, 
   const expired = actorMovementPresentation({ ...snapshot, current_speed: 30, movement_remaining: 30, blocked_reason: null, effects: [] }, 30, null, false)
   assert.equal(expired.currentSpeed, 30)
   assert.deepEqual(expired.effects, [])
+})
+
+test('удвоение проверяет профиль, число целей на выбранном круге и очки чародейства', () => {
+  const spell = { id: 'hold-person', level: 2, upcastTargetsPerLevel: 1 }
+  assert.equal(twinSpellReason(spell, 2, 5, [spell.id], 2), null)
+  assert.match(twinSpellReason(spell, 3, 5, [spell.id], 3), /одноцелевое/)
+  assert.match(twinSpellReason(spell, 2, 5, [], 2), /одноцелевое/)
+  assert.match(twinSpellReason(spell, 2, 5, [spell.id], 1), /очков/)
+  assert.match(twinSpellReason({ id: 'ray-of-frost', level: 0 }, 0, 5, ['ray-of-frost'], 0), /очков/)
+  assert.deepEqual(spellTargetFields({ twinned: true, targetIds: ['a', 'b'] }), { twinned: true, target_ids: ['a', 'b'] })
+})
+
+test('−5/+10 сохраняет закрытый КД и берёт шанс попадания только с сервера', () => {
+  const row = { power_attack_feat: 'sharpshooter', attack_modifier: 7, average_damage: 8.5, hit_chance: 80, power_attack_hit_chance: 55 }
+  assert.equal(powerAttackForecast(row, false), row)
+  assert.deepEqual(powerAttackForecast(row, true), { ...row, attack_modifier: 2, average_damage: 18.5, hit_chance: 55 })
+  assert.equal(powerAttackForecast({ ...row, hit_chance: null }, true).hit_chance, null)
+  assert.equal(powerAttackForecast({ ...row, armor_known: false }, true).hit_chance, null)
+  assert.equal(powerAttackForecast({ ...row, power_attack_feat: undefined }, true).attack_modifier, 7)
 })

@@ -82,6 +82,24 @@ fn finish_leveling_stage(state: &mut Value, key: &str) -> Reduced {
     Ok(())
 }
 
+/// Копия закрепляется за конкретным заклинанием, подготовку не меняем.
+pub(super) fn spell_scroll_scribed(state: &mut Value, event: &Event) -> Reduced {
+    let payload = &event.payload;
+    replace_target(state, event, |actor| {
+        actor["currency"] = payload["currency_after"].clone();
+        if payload["success"] == true {
+            for field in ["knownSpellIds", "scribedSpellIds"] {
+                let mut ids = actor[field].as_array().cloned().unwrap_or_default();
+                if !ids.contains(&payload["spell_id"]) {
+                    ids.push(payload["spell_id"].clone());
+                }
+                actor[field] = Value::Array(ids);
+            }
+        }
+    });
+    refresh_player_derived_state(state, &[target_key(event)])
+}
+
 /// `SpellSelectionsUpdated` (26831–26847).
 pub(super) fn spell_selections_updated(state: &mut Value, event: &Event) -> Reduced {
     let payload = &event.payload;

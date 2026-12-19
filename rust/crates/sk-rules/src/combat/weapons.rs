@@ -737,6 +737,13 @@ pub fn opportunity_attack_profile(state: &Value, actor: Option<&Value>) -> Resul
     if actor.is_some_and(|a| a["sourceSpellId"] == "spiritual-weapon" && sk_core::game::is_party_summon(a)) && sk_core::game::uses_2014(state) {
         return Ok(None);
     }
+    if game::has_feat_2014(state, actor, super::polearm::FEAT) {
+        if let Some(item) = actor.and_then(|hero| super::polearm::held(hero, true)) {
+            if let Some(profile) = item_attack_profile(state, actor, item.get("id"), AttackOptions::default()) {
+                return Ok(Some(OpportunityProfile { profile, item_id: item["id"].clone() }));
+            }
+        }
+    }
     let equipped_melee = inventory_of(actor)
         .iter()
         .find(|item| js::truthy(at(Some(item), "equipped")) && at_path(Some(item), &["combat", "kind"]).and_then(Value::as_str) == Some("melee") && quantity_positive(item));

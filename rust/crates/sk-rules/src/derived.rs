@@ -191,9 +191,17 @@ impl Entry {
         self.actions
             .get_or_init(|| {
                 let mut actions = sk_combat_content::combat_actions::combat_actions_for(Some(&self.actor));
+                if sk_core::game::has_feat_for_ruleset(&self.inputs.ruleset_id, Some(&self.actor), "dual-wielder") {
+                    let paired = sk_items::item_catalog::paired_off_hand(Some(&self.actor), true).is_some();
+                    actions.retain(|action| action["id"] != "offhand-attack" || paired);
+                    if let Some(card) = actions.iter_mut().find(|action| action["id"] == "offhand-attack") {
+                        card["description"] = json!("После действия Атака ударьте одноручным оружием второй руки за бонусное действие. Положительный модификатор урона даёт только стиль «Сражение двумя оружиями».");
+                    }
+                }
                 if self.inputs.core_catalog {
                     actions.retain(|action| action["category"] == "common" || action["id"].as_str().is_some_and(sk_ruleset::catalog_policy::class_action));
                 }
+                actions.extend(crate::combat::polearm::card(&self.inputs.ruleset_id, Some(&self.actor)));
                 if let Some(continuation) = &self.inputs.continuation {
                     actions.push(continuation.clone());
                 }
@@ -247,6 +255,14 @@ impl Entry {
                                 entries.retain(|item| item.as_str().is_some_and(resource_allowed));
                             }
                         }
+                    }
+                }
+                if sk_core::game::has_feat_for_ruleset(&self.inputs.ruleset_id, Some(&self.actor), "dual-wielder")
+                    && sk_items::item_catalog::paired_off_hand(Some(&self.actor), true).is_some()
+                {
+                    if let Some(value) = sheet["armor_class"]["value"].as_i64() {
+                        sheet["armor_class"]["value"] = json!(value + 1);
+                        sheet["armor_class"]["dual_wielder_bonus"] = json!(1);
                     }
                 }
                 Arc::new(sheet)

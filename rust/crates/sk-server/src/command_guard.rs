@@ -54,7 +54,7 @@ pub const PLAYER_CHARACTER_COMMANDS: &[&str] = &["SetCharacterChoices", "SetSpel
 /// Жизненный цикл листа героя (`PLAYER_CHARACTER_LIFECYCLE_COMMANDS`).
 pub const PLAYER_CHARACTER_LIFECYCLE_COMMANDS: &[&str] = &["LevelUp", "ImportCharacter", "RollCharacterAbilities", "RollCharacterWealth"];
 /// Действия с предметом (`PLAYER_ITEM_COMMANDS`).
-pub const PLAYER_ITEM_COMMANDS: &[&str] = &["EquipItem", "UseItem", "TransferItem", "AttuneItem", "ActivateItem"];
+pub const PLAYER_ITEM_COMMANDS: &[&str] = &["EquipItem", "UseItem", "TransferItem", "AttuneItem", "ActivateItem", "ScribeSpellScroll"];
 /// Торговля игрока (`PLAYER_MERCHANT_COMMANDS`).
 pub const PLAYER_MERCHANT_COMMANDS: &[&str] = &["BargainWithMerchant", "AppraiseItem", "BuyItem", "SellItem", "BarterItems", "PurchaseMerchantService"];
 /// Карманная кража (`PLAYER_PICKPOCKET_COMMANDS`).
@@ -393,6 +393,16 @@ pub fn normalize_make_attack_command(input: &Value, base: Option<Value>) -> Guar
         _ => Map::new(),
     };
     put(&mut command, "command_type", "MakeAttack");
+    for key in ["power_attack", "great_weapon_bonus"] {
+        if let Some(flag) = input.get(key) {
+            if !flag.is_boolean() || (flag == true && (item_id.is_empty() || input.get("resident_id").is_some())) {
+                return Err(policy_error("Для черты выберите оружие и цель в бою", "INVALID_WEAPON_FEAT"));
+            }
+            if flag == true {
+                put(&mut command, key, true);
+            }
+        }
+    }
     if let Some(resident) = input.get("resident_id") {
         let Some(id) = resident.as_str().filter(|id| !id.trim().is_empty() && len16(id) <= 120) else {
             return Err(policy_error("Цель атаки не найдена", "INVALID_ATTACK_TARGET"));
@@ -815,10 +825,21 @@ fn cast_spell(mut command: Map<String, Value>, input: &Value, state: &Value) -> 
         } else {
             matches!(spell_id.as_str(), "longstrider" | "chain-lightning")
         };
-        if unique.len() != list(supplied).len() && reject_duplicates() {
+        if unique.len() != list(supplied).len() && (input["twinned"] == true || reject_duplicates()) {
             return Err(policy_error("Выберите каждую цель только один раз", "INVALID_SPELL_TARGETS"));
         }
         targets = Some(unique);
+    }
+    if let Some(flag) = input.get("twinned") {
+        if !flag.is_boolean() {
+            return Err(policy_error("Неверный выбор метамагии", "INVALID_METAMAGIC"));
+        }
+        if flag == true {
+            if !targets.as_ref().is_some_and(|ids| ids.len() == 2 && (target.is_empty() || target == ids[0])) {
+                return Err(policy_error("Для удвоения выберите ровно двух разных существ", "INVALID_SPELL_TARGETS"));
+            }
+            put(&mut command, "twinned", true);
+        }
     }
     let missile_targets = nn(get(source, "missile_target_ids"), get(source, "missileTargetIds"));
     if js::present(missile_targets) && spell_id != "magic-missile" {
@@ -1595,10 +1616,14 @@ pub fn sanitize_player_item_command(caller: &Caller<'_>, state: &Value, input: &
     if !PLAYER_ITEM_COMMANDS.contains(&kind.as_str()) {
         return Err(policy_error("Команда не относится к действиям с предметами", "PLAYER_COMMAND_FORBIDDEN"));
     }
-    let allowed = allowed_with(&[
-        "item_id", "itemId", "target_id", "targetId", "recipient_id", "recipientId", "quantity", "equipped", "attuned", "activated", "charges_to_spend", "chargesToSpend", "to", "use_mode", "useMode", "weapon_id",
-        "weaponId", "equip_slot",
-    ]);
+    let allowed = if kind == "ScribeSpellScroll" {
+        allowed_with(&["item_id", "confirmed", "gold_cost", "hours"])
+    } else {
+        allowed_with(&[
+            "item_id", "itemId", "target_id", "targetId", "recipient_id", "recipientId", "quantity", "equipped", "attuned", "activated", "charges_to_spend", "chargesToSpend", "to", "use_mode", "useMode", "weapon_id",
+            "weaponId", "equip_slot",
+        ])
+    };
     reject_unexpected(input, &allowed, "Команда предмета содержит запрещённые поля", "ITEM_COMMAND_UNKNOWN_FIELD")?;
     let actor = actor_of(input);
     caller.require_own(&actor, state, "Действовать с предметами можно только от имени своего героя")?;
@@ -1629,6 +1654,11 @@ pub fn sanitize_player_item_command(caller: &Caller<'_>, state: &Value, input: &
             };
             put(&mut command, "activated", *activated);
             put(&mut command, "server_authoritative", true);
+        }
+        "ScribeSpellScroll" => {
+            for key in ["confirmed", "gold_cost", "hours"] {
+                put(&mut command, key, input[key].clone());
+            }
         }
         "UseItem" => use_item(&mut command, input, &actor)?,
         _ => {

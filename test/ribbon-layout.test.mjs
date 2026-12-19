@@ -31,6 +31,7 @@ test('единая лента не дублирует приёмы между г
 
 test('метамагию определяет условие приёма, а не цена или слово в подписи', () => {
   assert.equal(ribbonActionKind({category: 'class', effect: {condition: 'metamagic-quickened'}}), 'special')
+  assert.equal(ribbonActionKind({category: 'class', effect: {kind: 'twinned_spell'}}), 'special')
   assert.equal(ribbonActionKind({category: 'class', actionType: 'free', effect: {kind: 'restore_action'}}), 'class')
   assert.equal(ribbonActionKind({category: 'common', name: 'Метамагия'}), 'action')
 })

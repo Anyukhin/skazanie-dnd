@@ -1,3 +1,4 @@
+import twinnedSpells from '../rust/crates/sk-combat-content/src/twinned_spells.json'
 import modernSubclasses from '../data/subclasses-2024.json'
 import catalogPayload from '../data/dndsu-class-actions-1-12.json'
 import buildRules from '../data/dndsu-class-build-rules-1-12.json'
@@ -235,7 +236,7 @@ export function fallbackCombatActions(player: Player): CombatAction[] {
       { id: 'heightened-spell', name: 'Усиленное заклинание', category: 'class', target: 'self', actionType: 'free', range: 0, resource: 'sorcery_points', cost: 3, description: 'Первая цель следующего заклинания спасается с помехой.' },
       { id: 'quickened-spell', name: 'Ускоренное заклинание', category: 'class', target: 'self', actionType: 'free', range: 0, resource: 'sorcery_points', cost: 2, description: 'Следующее заклинание накладывается бонусным действием.' },
       { id: 'subtle-spell', name: 'Неуловимое заклинание', category: 'class', target: 'self', actionType: 'free', range: 0, resource: 'sorcery_points', cost: 1, description: 'Следующее заклинание не требует слов и жестов.' },
-      { id: 'twinned-spell', name: 'Удвоенное заклинание', category: 'class', target: 'self', actionType: 'free', range: 0, resource: 'sorcery_points', cost: 1, description: 'Следующее одноцелевое заклинание может выбрать вторую цель.' },
+      { id: 'twinned-spell', name: 'Удвоенное заклинание', category: 'class', target: 'self', actionType: 'free', range: 0, resource: 'sorcery_points', cost: 1, mechanicsSupport: 'partial', supportNote: 'Только поддержанные одноцелевые заклинания 2014 года. Выберите двух разных видимых существ.', description: 'Удвойте заклинание при выборе целей. Стоимость в очках чародейства равна кругу ячейки, для заговора — 1.', effect: { kind: 'twinned_spell', spell_ids: twinnedSpells } },
       { id: 'seeking-spell', name: 'Ищущее заклинание', category: 'class', target: 'self', actionType: 'free', range: 0, resource: 'sorcery_points', cost: 2, description: 'Перебросить промах атакой заклинанием.' },
       { id: 'transmuted-spell', name: 'Преобразованное заклинание', category: 'class', target: 'self', actionType: 'free', range: 0, resource: 'sorcery_points', cost: 1, description: 'Изменить стихийный тип урона следующего заклинания.' },
     ]

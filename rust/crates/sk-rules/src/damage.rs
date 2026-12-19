@@ -64,7 +64,12 @@ pub fn effective_armor_class(state: &Value, actor: Option<&Value>, id: &str) -> 
     let sheet_item_bonus = js::safe_int(at(sheet_armor, "item_effect_bonus"), 0).max(0) as f64;
     let item_stamped_in_sheet = item_bonus > 0.0 && sheet_item_bonus == item_bonus;
     let listed_base = listed_armor - if item_stamped_in_sheet && listed_armor == sheet_value { item_bonus } else { 0.0 };
-    let sheet_base = sheet_value - if item_stamped_in_sheet { item_bonus } else { 0.0 };
+    // Бонус к лучшей основе, в том числе к «Доспехам мага». В листе он уже учтён.
+    let dual_bonus = if sk_core::game::has_feat_2014(state, actor, "dual-wielder")
+        && sk_items::item_catalog::paired_off_hand(actor, true).is_some() { 1.0 } else { 0.0 };
+    let sheet_base = sheet_value - if item_stamped_in_sheet { item_bonus } else { 0.0 }
+        - if sheet_armor.is_some_and(|armor| armor["dual_wielder_bonus"] == 1) { dual_bonus } else { 0.0 };
+    let item_bonus = item_bonus + dual_bonus;
     let mage_armor = if conditions.contains("mage-armor") && !(sk_core::game::uses_2014(state) && actor.is_some_and(|actor| crate::spells::defense::armored(state, actor))) {
         let shield = js::number(Some(&item_lifecycle::equipped_shield_bonus(actor).map_err(item_fault)?));
         13.0 + crate::core::ability_modifier(at_path(actor, &["abilities", "dex"])) as f64 + shield

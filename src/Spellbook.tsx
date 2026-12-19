@@ -2,10 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { SpellDetail, spellLevelLabel, type SpellbookSpell } from './SpellDetail'
 import { RibbonGlyph as CombatIcon } from './RibbonGlyph'
 import { canPrepare, changePreparation, type PreparationList, spellbookPage, spellStatus, type BookPage } from './spellbook-pages'
+import { ScribeScroll, type ScribeAction } from './ScribeScroll'
 import './spellbook.css'
 import spellDescriptionCatalog from '../data/spell-descriptions-ru.json'
 import { spellSlotAvailabilityFor } from './types'
-import { spellSlotPools } from './hud-parts'
+import { TileTooltip, useTileTooltip, spellSlotPools } from './hud-parts'
 import { spellRankSummary } from './spell-ranks'
 
 type ReaderDescriptionCatalog = { details?: Record<string, string> }
@@ -14,6 +15,9 @@ const readerDetails = (spellDescriptionCatalog as unknown as ReaderDescriptionCa
 export type SpellbookProps = {
   spells: readonly SpellbookSpell[]
   catalogSpells?: readonly SpellbookSpell[]
+  hero?: import('./types').Player | null
+  ruleset?: string
+  onScribeScroll?: ScribeAction
   /**
    * Разведённые счётчики героя: «Заговоры 3 · книга 6 · подготовлено 3 ·
    * список класса 45» (`src/spellbook-summary.mjs`). Без них заголовок
@@ -41,7 +45,7 @@ export type SpellbookProps = {
 const normalized = (value: unknown) => String(value ?? '').trim().toLocaleLowerCase('ru')
 const cleanReason = (value: unknown) => String(value ?? '').trim().replace(/[.!?]+$/u, '')
 
-export function Spellbook({ spells, resources = {}, preparationMode, knownSpellIds, preparationList, onManage, catalogSpells = spells, heroSummary, activeName = 'Герой', open = true, initialSpellId, pinnedSpellIds = [], onClose, onSelect, onPin, isPinDisabled, isSelectionDisabled, noFoeHint, blockedReasonFor }: SpellbookProps) {
+export function Spellbook({ hero, ruleset, onScribeScroll, spells, resources = {}, preparationMode, knownSpellIds, preparationList, onManage, catalogSpells = spells, heroSummary, activeName = 'Герой', open = true, initialSpellId, pinnedSpellIds = [], onClose, onSelect, onPin, isPinDisabled, isSelectionDisabled, noFoeHint, blockedReasonFor }: SpellbookProps) {
   const [preparation, setPreparation] = useState<'all' | 'ready' | 'unprepared'>('all')
   const [rank, setRank] = useState<{ id: string; level: number }>()
   const slots = spellSlotPools(resources)
@@ -49,6 +53,8 @@ export function Spellbook({ spells, resources = {}, preparationMode, knownSpellI
   const [level, setLevel] = useState<number | 'all'>('all')
   const [scope, setScope] = useState<BookPage>('hero')
   const [selectedId, setSelectedId] = useState<string | null>(initialSpellId ?? spells[0]?.id ?? null)
+  const dialogRef = useRef<HTMLElement>(null)
+  useEffect(() => { if (open) dialogRef.current?.focus({ preventScroll: true }) }, [open])
   const detailPanelRef = useRef<HTMLDivElement>(null)
   const pinned = useMemo(() => new Set(pinnedSpellIds), [pinnedSpellIds])
   const [saving, setSaving] = useState(false)
@@ -61,6 +67,7 @@ export function Spellbook({ spells, resources = {}, preparationMode, knownSpellI
     scope, preparationMode, knownSpellIds, pinned).filter(spell => scope !== 'prepare' || eligible(spell)),
   [catalogSpells, spells, scope, preparationMode, knownSpellIds, pinned, preparationList])
   const listRef = useRef<HTMLDivElement>(null)
+  const tip = useTileTooltip(listRef, [open, scope, level, preparation, query, hero?.id].join('|'))
   const [notice, setNotice] = useState('')
   const jumpToDetail = useRef(false)
   const levels = useMemo(() => [...new Set(visibleSpells.map((spell) => spell.level).filter((entry) => Number.isFinite(entry)))].sort((a, b) => a - b), [visibleSpells])
@@ -122,7 +129,7 @@ export function Spellbook({ spells, resources = {}, preparationMode, knownSpellI
   }, [selectedVisibleId])
 
   if (!open) return null
-  return <section className="spellbook-catalog" role="dialog" aria-modal="true" aria-label={`Книга заклинаний: ${activeName}`} onPointerDown={(event) => event.stopPropagation()}>
+  return <section ref={dialogRef} tabIndex={-1} className="spellbook-catalog" role="dialog" aria-modal="true" aria-label={`Книга заклинаний: ${activeName}`} onPointerDown={(event) => event.stopPropagation()}>
     <header className="spellbook-catalog-header">
       {/* Плейтест 2026-10-04, OB-02 / MG-02: «45 в списке» читалось как сорок
           пять заклинаний героя. Список класса — не владение героя, поэтому
@@ -132,10 +139,11 @@ export function Spellbook({ spells, resources = {}, preparationMode, knownSpellI
       {onClose && <button className="game-action is-compact" type="button" onClick={onClose} aria-label="Закрыть книгу заклинаний">Закрыть</button>}
     </header>
     <div className="spellbook-catalog-tools">
-      <label><span>Поиск</span><input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Название, школа или описание" /></label>
+      <label><span>Поиск</span><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Название, школа или описание" /></label>
       <nav aria-label="Область каталога">
         <button type="button" aria-pressed={scope === 'hero'} onClick={() => switchScope('hero')}>Мои заклинания</button>
         {preparationList && <button type="button" aria-pressed={scope === 'prepare'} onClick={() => switchScope('prepare')}>Подготовка {preparationList.ids.length}/{preparationList.limit}</button>}
+        {onScribeScroll && hero?.characterClass === 'wizard' && <ScribeScroll hero={hero} spells={catalogSpells} submit={onScribeScroll} />}
         {onPin && <button type="button" aria-pressed={scope === 'pinned'} onClick={() => switchScope('pinned')}>Закреплённые</button>}
         <button type="button" aria-pressed={scope === 'class'} onClick={() => switchScope('class')}>Список класса</button>
         <button type="button" aria-pressed={scope === 'catalog'} onClick={() => switchScope('catalog')}>Весь каталог</button>
@@ -181,6 +189,8 @@ export function Spellbook({ spells, resources = {}, preparationMode, knownSpellI
               const pinLabel = isPinned ? 'Снять с панели' : 'Закрепить на панели'
               return <article key={spell.id} className={`spellbook-card${showPreparation ? ' can-prepare' : ''}${active ? ' active' : ''}${blockedReason && !noFoe ? ' blocked' : ''}`}>
                 <button type="button" className="spellbook-card-main" aria-expanded={active}
+                  data-spell-id={spell.id} data-hud-tip={spell.name} data-spell-notice={blockedReason}
+                  data-spell-level={active ? chosen : undefined}
                   onClick={event => {
                     if (event.detail === 0 && active) detailPanelRef.current?.focus()
                     else {
@@ -215,7 +225,7 @@ export function Spellbook({ spells, resources = {}, preparationMode, knownSpellI
           {slots.levels.map(pool => <span key={pool.level}>{pool.level} круг <b>{pool.current}/{pool.max}</b></span>)}
           {slots.pact && <span>Договор <b>{slots.pact.current}/{slots.pact.max}</b></span>}
         </div>}
-        {selected ? <SpellDetail spell={selected} details={readerDetails[selected.id]} selectLabel={chosen ? `Выбрать · ${chosen} круг` : undefined}
+        {selected ? <SpellDetail key={selected.id} spell={heroSpell ?? selected} hero={hero} ruleset={ruleset} slotLevel={chosen} details={readerDetails[selected.id]} selectLabel={chosen ? `Выбрать · ${chosen} круг` : undefined}
           onSelect={onSelect && (spell => onSelect(spell, chosen))} selectionDisabled={saving || !availability.ready || (isSelectionDisabled?.(selected) ?? false)} blockedReason={isSelectedBlocked}>
           {heroSpell && heroSpell.prepared !== false && availability.levels.length > 0 && <div className="spellbook-ranks" role="group" aria-label="Круг ячейки">
             {availability.levels.map(level => <button key={level} type="button" aria-pressed={level === chosen}
@@ -228,5 +238,6 @@ export function Spellbook({ spells, resources = {}, preparationMode, knownSpellI
         </SpellDetail> : <p className="spellbook-empty">В каталоге нет карточек.</p>}
       </div>
     </div>
+    <TileTooltip tip={tip} spells={visibleSpells} projected={spells} hero={hero} ruleset={ruleset} />
   </section>
 }

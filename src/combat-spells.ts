@@ -103,7 +103,7 @@ export function spellSelectionRules(player?: Player, previewRuleset?: string) {
     spellsKnown: (SPELLS_KNOWN[profile.key]?.[level] ?? 0) + (secrets?.bonus ?? 0) - (secrets?.extra ?? 0),
     ...(secrets ? { secrets } : {}),
     preparedLimit,
-    spellbookMinimum: profile.key === 'wizard' ? 6 + (level - 1) * 2 : 0,
+    spellbookMinimum: profile.key === 'wizard' ? 6 + (level - 1) * 2 + (player?.scribedSpellIds?.length ?? 0) : 0,
     maximumSpellLevel: profile.progression === 'full' ? fullSlots[level].length : profile.progression === 'half' ? halfSlots[level].length
       : profile.progression === 'third' ? thirdSlots[level].length : level >= 11 ? 6 : pactSlots[level]?.[1] ?? 0,
     ...(profile.progression === 'third' ? {

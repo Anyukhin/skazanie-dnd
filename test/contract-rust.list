@@ -114,6 +114,11 @@ test/spell-components-api.test.mjs         # компоненты заклина
 test/spell-reaction-http.test.mjs          # реакция «Искусная острота» с получателем
 test/spell-source-activation-api.test.mjs  # заклинание из предмета
 test/spell-scroll-api.test.mjs             # свитки на стенде и в партии, проверки класса и источника
+test/scribe-scroll-api.test.mjs            # изучение после проверки Магии, цена и развитие
+test/scroll-supply-api.test.mjs            # покупка свитка и запись в книгу в обычной партии
+test/dual-wielder-2014-api.test.mjs        # оружие в обеих руках, класс брони и повтор
+test/power-attack-2014-api.test.mjs        # сильная атака и дополнительный удар
+test/combat-lab-training-api.test.mjs      # учебные бои с чертами и удвоением
 test/stage1-multiplayer-api.test.mjs       # два игрока: команды и живой поток
 test/stream-viewer-isolation-api.test.mjs  # поток не выдаёт чужое после команды
 test/summon-expiry-api.test.mjs            # истечение призыва

@@ -965,7 +965,7 @@ pub fn create_starter_merchant(options: Option<&Value>) -> Value {
 pub fn find_merchant<'a>(state: &'a Value, merchant_id: Option<&Value>) -> Option<&'a Value> {
     let expected = clean_id(merchant_id, "");
     array(get(Some(state), "merchants")).iter().find(|merchant| js::string(get(Some(merchant), "id")) == expected)
-        .or_else(|| stormberg::stormberg_vendor(&expected))
+        .or_else(|| stormberg::initial_shop(state, &expected))
 }
 
 /// `bargainFor(merchant, actorId)`: итог торга этого героя или `None`.

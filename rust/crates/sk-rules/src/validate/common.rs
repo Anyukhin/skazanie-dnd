@@ -69,7 +69,8 @@ pub fn check_state_version(v: &mut Validation<'_>) -> Step {
 }
 
 /// Команды, которые не могут перебить ожидающее продолжение (6170–6171).
-const CONTINUATION_BLOCKED: [&str; 14] = [
+const CONTINUATION_BLOCKED: [&str; 15] = [
+    "ScribeSpellScroll",
     "CastSpell", "MakeAttack", "MakeAreaAttack", "UseMonsterAction", "UseLegendaryAction", "MoveActor", "ChangeWeapon", "EquipItem", "UseItem", "ActivateItem",
     "UseCombatAction", "EndTurn", "EndCombat", "StartRest",
 ];

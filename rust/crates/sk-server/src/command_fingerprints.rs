@@ -127,6 +127,11 @@ pub fn item_command_fingerprint(command: &Value) -> String {
     semantic.insert("actor_id".into(), Value::String(field(command, "actor_id")));
     semantic.insert("item_id".into(), Value::String(field(command, "item_id")));
     match kind.as_str() {
+        "ScribeSpellScroll" => {
+            for key in ["confirmed", "gold_cost", "hours"] {
+                semantic.insert(key.into(), command[key].clone());
+            }
+        }
         "EquipItem" => {
             semantic.insert("equipped".into(), Value::Bool(!js::is_false(get(source, "equipped"))));
             if get(source, "equip_slot").and_then(Value::as_str) == Some("off_hand") {
@@ -174,6 +179,11 @@ pub fn make_attack_command_fingerprint(command: &Value) -> String {
         "sneak_attack": js::is_true(get(source, "sneak_attack")),
         "knock_out": js::is_true(get(source, "knock_out")),
     });
+    for key in ["power_attack", "great_weapon_bonus"] {
+        if command[key] == true {
+            fields[key] = json!(true);
+        }
+    }
     if js::is_true(get(source, "zephyr_strike")) {
         fields["zephyr_strike"] = json!(true);
     }
@@ -307,7 +317,7 @@ pub const NPC_COMBAT_PRIMARY_EVENT_TYPES: &[&str] = &["EncounterCreated", "Party
 /// События отдыха с отпечатком запроса.
 pub const REST_PRIMARY_EVENT_TYPES: &[&str] = &["RestStarted", "HitPointDieSpent", "RestCompleted"];
 /// События действий с предметом с отпечатком запроса.
-pub const ITEM_PRIMARY_EVENT_TYPES: &[&str] = &["ItemEquipped", "ItemUnequipped", "ItemTransferred", "ItemAttunementChanged", "ItemUsed", "MagicItemActivationChanged"];
+pub const ITEM_PRIMARY_EVENT_TYPES: &[&str] = &["SpellScrollScribed", "ItemEquipped", "ItemUnequipped", "ItemTransferred", "ItemAttunementChanged", "ItemUsed", "MagicItemActivationChanged"];
 /// Событие обыска с отпечатком запроса.
 pub const LOOT_PRIMARY_EVENT_TYPES: &[&str] = &["LootContainerTaken", "LootContainerCreated"];
 /// События развития героя с отпечатком запроса.

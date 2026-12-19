@@ -3,6 +3,7 @@ import { isOptionalFeatureSelected } from './character-progression.mjs'
 import { CLASS_RESOURCES_2024_POLICY_ID, DND_2014_RULESET_ID } from './ruleset-config.mjs'
 import { wildShapeFormsFor } from './wild-shape.mjs'
 
+const twinnedSpells = JSON.parse(readFileSync(new URL('../rust/crates/sk-combat-content/src/twinned_spells.json', import.meta.url), 'utf8'))
 const catalogPayload = JSON.parse(readFileSync(new URL('../data/dndsu-class-actions-1-12.json', import.meta.url), 'utf8'))
 // Служебные хвосты описаний dnd.su латиницей («лимит: proficiency»,
 // «состояние: incapacitated») переводятся при загрузке; тот же словарь —
@@ -165,7 +166,7 @@ const CLASS_ACTIONS = Object.freeze({
     action('extended-spell', 'Продлённое заклинание', { actionType: 'free', minimumLevel: 3, resource: 'sorcery_points', description: 'Удвоить длительность следующего заклинания.', effect: { kind: 'condition', condition: 'metamagic-extended', duration: 'until-used' } }),
     action('quickened-spell', 'Ускоренное заклинание', { actionType: 'free', minimumLevel: 3, resource: 'sorcery_points', cost: 2, description: 'Следующее заклинание с действием накладывается бонусным действием.', effect: { kind: 'condition', condition: 'metamagic-quickened', duration: 'until-used' } }),
     action('heightened-spell', 'Усиленное заклинание', { actionType: 'free', minimumLevel: 3, resource: 'sorcery_points', cost: 3, description: 'Первая цель следующего заклинания спасается с помехой.', effect: { kind: 'condition', condition: 'metamagic-heightened', duration: 'until-used' } }),
-    action('twinned-spell', 'Удвоенное заклинание', { actionType: 'free', minimumLevel: 3, resource: 'sorcery_points', description: 'Следующее одноцелевое заклинание может выбрать вторую цель.', effect: { kind: 'condition', condition: 'metamagic-twinned', duration: 'until-used' } }),
+    action('twinned-spell', 'Удвоенное заклинание', { actionType: 'free', minimumLevel: 3, resource: 'sorcery_points', cost: 1, mechanicsSupport: 'partial', supportNote: 'Только поддержанные одноцелевые заклинания 2014 года. Выберите двух разных видимых существ.', description: 'Удвойте заклинание при выборе целей. Стоимость в очках чародейства равна кругу ячейки, для заговора — 1.', effect: { kind: 'twinned_spell', spell_ids: twinnedSpells } }),
     action('subtle-spell', 'Неуловимое заклинание', { actionType: 'free', minimumLevel: 3, resource: 'sorcery_points', description: 'Следующее заклинание не требует вербального и соматического компонентов.', effect: { kind: 'condition', condition: 'metamagic-subtle', duration: 'until-used' } }),
     action('seeking-spell', 'Ищущее заклинание', { actionType: 'free', minimumLevel: 3, resource: 'sorcery_points', cost: 2, description: 'Перебросить промах атакой заклинанием.', effect: { kind: 'condition', condition: 'metamagic-seeking', duration: 'until-used' } }),
     action('transmuted-spell', 'Преобразованное заклинание', { actionType: 'free', minimumLevel: 3, resource: 'sorcery_points', description: 'Изменить стихийный тип урона следующего заклинания.', effect: { kind: 'condition', condition: 'metamagic-transmuted', duration: 'until-used' } }),

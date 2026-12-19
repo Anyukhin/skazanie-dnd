@@ -236,6 +236,7 @@ export type Player = {
   bardSecrets?: { '6'?: (string | null)[]; '10'?: (string | null)[]; replacedAt?: number }
   classSkillProficiencies?: string[]
   knownSpellIds?: string[]
+  scribedSpellIds?: string[]
   preparedSpellIds?: string[]
   hitPointIncreases?: number[]
   characterSetupRequired?: boolean
@@ -735,9 +736,17 @@ export function fillBeamTargets(ids: string[], count: number): string[] {
   return Array.from({ length: count }, (_, index) => ids[index % ids.length])
 }
 
-export function spellTargetFields(target: { memory?: MemoryEdit; targetIds: string[]; missileTargetIds?: string[]; beamTargetIds?: string[] }) {
+export function twinSpellReason(spell: CombatSpell, level: number, casterLevel: number | undefined, spellIds: unknown, points: number) {
+  if (!Array.isArray(spellIds) || !spellIds.includes(spell.id) || combatSpellTargetLimit(spell, level, casterLevel) !== 1)
+    return 'Для удвоения выберите одноцелевое заклинание подходящего круга.'
+  if (points < Math.max(1, level)) return 'Не хватает чародейских очков для удвоения.'
+  return null
+}
+
+export function spellTargetFields(target: { twinned?: boolean; memory?: MemoryEdit; targetIds: string[]; missileTargetIds?: string[]; beamTargetIds?: string[] }) {
   return {
     target_ids: [...new Set(target.targetIds)],
+    ...(target.twinned ? { twinned: true } : {}),
     ...(target.memory ?? {}),
     ...(target.beamTargetIds ? { beam_target_ids: target.beamTargetIds } : {}),
     ...(target.missileTargetIds ? { missile_target_ids: target.missileTargetIds } : {}),
@@ -2959,6 +2968,7 @@ export type CombatActionEconomy = {
   attack_action_stack?: Array<{ kind: string; limit: number; attacks_used: number }>
   /** Ключ хода, в котором плут уже нанёс урон Скрытой атакой. */
   sneak_attack_turn_key?: string
+  polearm_item_id?: string
 }
 
 /** Готовые серверные значения: клиент не вычисляет бонусы или истечение эффектов. */
@@ -3033,7 +3043,20 @@ export type CombatReactionWindow = {
 }
 
 /** Прогноз одного варианта удара по одной цели. Все значения серверные. */
+export function powerAttackForecast(row: AttackForecast | null, enabled: boolean) {
+  if (!enabled || !row?.power_attack_feat) return row
+  return {
+    ...row,
+    attack_modifier: row.attack_modifier - 5,
+    average_damage: row.average_damage + 10,
+    hit_chance: row.armor_known === false || row.hit_chance == null ? null : row.power_attack_hit_chance ?? null,
+  }
+}
+
 export type AttackForecast = {
+  power_attack_feat?: 'great-weapon-master' | 'sharpshooter'
+  power_attack_hit_chance?: number | null
+  great_weapon_bonus_available?: boolean
   action_id: string
   label: string
   item_id: string | null

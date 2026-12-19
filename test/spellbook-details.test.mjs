@@ -31,7 +31,7 @@ test('подробности выводят базовые характерис�
   assert.match(detail, /Усиление ячейкой более высокого круга не предусмотрено/u)
   assert.match(detail, /Заговор не использует ячейки/u)
   assert.match(detail, /Подробности карточки доступны для чтения/u)
-  assert.match(detail, /CombatIcon/u)
+  assert.match(detail, /<SpellCard spell=\{spell\}/u)
   assert.match(detail, /Эффект в игре/u)
   assert.match(detail, /damageTypeLabel/u)
   assert.match(detail, /conditionPresentation/u)

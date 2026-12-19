@@ -259,6 +259,10 @@ fn command_guard_matches_js_golden() {
             ];
             actual.strip_prefix(&turns).expect("порядок прогулки")
                 .strip_suffix(&additions).expect("команды открытого мира")
+        } else if name == "PLAYER_ITEM_COMMANDS" {
+            actual.strip_suffix(&["ScribeSpellScroll"]).expect("переписывание свитка")
+        } else if name == "ITEM_PRIMARY_EVENT_TYPES" {
+            actual.strip_prefix(&["SpellScrollScribed"]).expect("исход переписывания свитка")
         } else if name == "PLAYER_LOOT_COMMANDS" {
             actual.strip_suffix(&[sk_rules::world_chests::COMMAND]).expect("открытие сундука")
         } else if name == "LOOT_PRIMARY_EVENT_TYPES" {

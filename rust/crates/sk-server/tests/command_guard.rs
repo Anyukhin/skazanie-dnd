@@ -515,3 +515,38 @@ fn scout_actions_accept_only_grid_destinations_in_2014() {
         }
     }
 }
+
+#[test]
+fn weapon_feat_choices_are_bound_to_the_attack_before_rolling() {
+    let user = owner();
+    let caller = Caller::new(&user, &false);
+    let sanitize = |cmd: &Value| guard::sanitize_player_combat_command(&caller, &state(), cmd, false);
+    let plain = json!({"command_type":"MakeAttack","actor_id":"hero","target_id":"goblin","item_id":"sword"});
+    for key in ["power_attack", "great_weapon_bonus"] {
+        let mut cmd = plain.clone();
+        cmd[key] = json!(false);
+        assert_eq!(sanitize(&cmd).unwrap(), sanitize(&plain).unwrap());
+        cmd[key] = json!(true);
+        let choice = sanitize(&cmd).unwrap();
+        assert_eq!(choice[key], true);
+        assert_ne!(choice["request_fingerprint"], sanitize(&plain).unwrap()["request_fingerprint"]);
+        cmd[key] = json!("true");
+        assert!(sanitize(&cmd).is_err());
+    }
+}
+
+#[test]
+fn twinned_spell_requires_an_explicit_pair() {
+    let user = owner();
+    let mut campaign = state();
+    campaign["ruleset_id"] = json!("dnd_5e_2014");
+    let caller = Caller::new(&user, &false);
+    let mut input = json!({"command_type":"CastSpell","actor_id":"hero","spell_id":"ray-of-frost","twinned":true,"target_ids":["goblin","imp"]});
+    let guarded = guard::sanitize_player_combat_command(&caller, &campaign, &input, false).unwrap();
+    assert_eq!(guarded["twinned"], true);
+    assert_eq!(guarded["target_ids"],input["target_ids"]);
+    for ids in [json!(["goblin"]),json!(["goblin"," goblin "]),json!(["goblin","imp","imp"])] {
+        input["target_ids"] = ids;
+        assert_eq!(code(&guard::sanitize_player_combat_command(&caller, &campaign, &input, false)), Some("INVALID_SPELL_TARGETS"));
+    }
+}

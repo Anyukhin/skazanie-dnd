@@ -106,6 +106,7 @@ pub fn check_make_attack(v: &mut Validation<'_>) -> Step {
     if js::truthy(item_id) && selected_item_profile.is_none() {
         return Err(rule("Выбранный режим или характеристика оружия недоступны", "INVALID_WEAPON_PROFILE"));
     }
+    crate::combat::power_attack::validate(state, actor, command, selected_item_profile.as_ref())?;
     let attack_profile = match &selected_item_profile {
         Some(profile) => profile.clone(),
         None => trusted_attack_profile(state, Some(actor), command.get("action_id"))?,

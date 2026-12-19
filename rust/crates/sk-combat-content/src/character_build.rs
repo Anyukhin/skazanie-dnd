@@ -539,6 +539,9 @@ pub fn validate_character_build_command(command: &Value, state: &Value, context:
     }
 
     let known = unique_ids(Some(&ids_field("known_spell_ids", "knownSpellIds")), "known_spell_ids")?;
+    if array(actor_value.get("scribedSpellIds")).iter().any(|id| !known.iter().any(|key| id == key)) {
+        return Err(CharacterBuildValidationError::new("Переписанные заклинания остаются в книге", "SPELL_SELECTION_NOT_ALLOWED"));
+    }
     let mut prepared = unique_ids(Some(&ids_field("prepared_spell_ids", "preparedSpellIds")), "prepared_spell_ids")?;
     if actor_value["characterClass"] == "cleric" && state["ruleset_id"] == "dnd_5e_2014" {
         crate::combat_spells::exclude_domain_grants(&actor_value["creationBenefits"], &known, &mut prepared)

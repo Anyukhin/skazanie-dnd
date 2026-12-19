@@ -6,10 +6,11 @@ import catalog from './item-stats-catalog.json'
 
 type Combat = NonNullable<InventoryItem['combat']> & { properties?: string[]; attackBonus?: number; damageBonus?: number }
 type Use = Partial<NonNullable<NonNullable<InventoryItem['capabilities']>['use']>> & {
+  duration?: string; duration_minutes?: number; consumes?: number; save_condition?: string
   expression?: string; damage?: string; damage_type?: string; rider_damage?: string; rider_damage_type?: string
 }
 type Rule = {
-  type: string; mechanics_status: string; combat?: Combat; group?: string; base?: string
+  type: string; category: string; mechanics_status: string; combat?: Combat; group?: string; base?: string
   versatile?: string; thrown?: { normalRange: number; longRange?: number }
   armor?: { category: string; armor_class_base?: number; armor_class_bonus?: number; dexterity_cap?: number; strength?: number; stealth_disadvantage?: boolean }
   use?: Use; attunement?: boolean; activation?: string
@@ -20,6 +21,9 @@ type Rule = {
   }>
 }
 type Stats = {
+  subtype?: string
+  action?: string
+  duration?: string
   primary?: { kind: 'damage' | 'armor' | 'healing'; value: string; label: string; formula?: string; detail?: string }
   effects: Array<{ label: string; value: string }>
   spells: Array<{ id: string; name: string; rank?: string; detail?: string }>
@@ -33,6 +37,13 @@ const signed = (n: number) => n >= 0 ? '+' + n : String(n)
 const distance = (n: number) => meters(n).toLocaleString('ru', { maximumFractionDigits: 1 }) + ' м'
 const range = (n: number, far?: number) => far && far > n ? distance(n) + ' / ' + distance(far) : distance(n)
 const spellNames = new Map([['magic-missile', 'Волшебная стрела'], ['misty-step', 'Туманный шаг']])
+const subtypes = new Map([
+  ['light', 'Лёгкий доспех'], ['medium', 'Средний доспех'], ['heavy', 'Тяжёлый доспех'], ['shield', 'Щит'],
+  ['simple-melee', 'Простое рукопашное оружие'], ['martial-melee', 'Воинское рукопашное оружие'],
+  ['simple-ranged', 'Простое дальнобойное оружие'], ['martial-ranged', 'Воинское дальнобойное оружие'],
+  ['ammunition', 'Боеприпасы'], ['focus', 'Фокусировка'], ['material-component', 'Материальный компонент'],
+  ['ring', 'Кольцо'], ['wand', 'Жезл'], ['cloak', 'Плащ'], ['brooch', 'Брошь'],
+])
 
 // Только разворачиваем присланное выражение. Модификаторы героя считает сервер.
 function dice(kind: 'damage' | 'healing', expression: string, label: string, detail?: string) {
@@ -64,7 +75,6 @@ function weapon(stats: Stats, item: InventoryItem, rule?: Rule) {
   if (versatile) stats.effects.push({ label: 'Двумя руками', value: russianDice(versatile + (bonus ? signed(bonus) : '')) + ' базового урона' })
   if (thrown) stats.effects.push({ label: 'Метание', value: range(thrown.normalRange, thrown.longRange) })
   if (combat.normalRange) stats.traits.push((combat.kind === 'melee' ? 'Досягаемость ' : 'Дальность ') + range(combat.normalRange, combat.longRange))
-  if (rule?.group) stats.traits.push(rule.group.startsWith('simple-') ? 'Простое' : 'Воинское')
   if (combat.twoHanded) stats.traits.push('Двуручное')
   if (versatile) stats.traits.push('Универсальное')
   if (props.includes('light')) stats.traits.push('Лёгкое')
@@ -84,7 +94,12 @@ export function itemCardStats(item: InventoryItem, player?: Player): Stats {
   const rule = entry?.type === item.type ? entry : undefined
   const caps = item.capabilities
   const price = item.base_price_cp
-  if (Number.isFinite(item.weight) && item.weight >= 0) stats.weight = (item.weight * 0.45359237).toLocaleString('ru', { maximumFractionDigits: 2 }) + ' кг'
+  if (rule) stats.subtype = subtypes.get(rule.armor?.category ?? rule.group ?? rule.category)
+  if (Number.isFinite(item.weight) && item.weight > 0) {
+    const kg = item.weight * 0.45359237
+    stats.weight = kg < 0.001 ? 'менее 1 г' : kg < 0.1 ? Math.round(kg * 1000) + ' г'
+      : kg.toLocaleString('ru', { maximumFractionDigits: 2 }) + ' кг'
+  }
   if (price != null && Number.isSafeInteger(price) && price >= 0) {
     stats.price = [Math.floor(price / 100), Math.floor(price / 10) % 10, price % 10]
       .map((n, i) => n ? n.toLocaleString('ru') + [' зм', ' см', ' мм'][i] : '').filter(Boolean).join(' ') || '0 мм'
@@ -137,7 +152,13 @@ export function itemCardStats(item: InventoryItem, player?: Player): Stats {
     if (profile?.rider_damage) effect('Покрытие оружия', '+' + russianDice(profile.rider_damage) + ' · ' + damageTypeLabel(profile.rider_damage_type))
     if (use.kind === 'stabilize') effect('Стабилизация', 'Союзник с 0 хитов')
     if (use.kind === 'goodberry') effect('Лечение', '1 хит')
-    if (use.action_type) traits.push(use.action_type === 'bonus_action' ? 'Бонусное действие' : 'Действие')
+    if (use.action_type) stats.action = use.action_type === 'bonus_action' ? 'Бонусное действие' : 'Действие'
+    if (profile?.consumes === 1) traits.push('Одноразовый')
+    if (profile?.duration_minutes) stats.duration = profile.duration_minutes === 60 ? '1 час' : profile.duration_minutes + ' мин'
+    if (profile?.duration?.startsWith('rounds:')) stats.duration = profile.duration.slice(7) + ' раундов'
+    if (profile?.kind === 'antitoxin' && profile.save_condition === 'poisoned') {
+      effect('Преимущество', 'На спасброски против состояния «Отравленный», если источник указывает это состояние')
+    }
     if (use.range_feet) traits.push('Дальность ' + distance(use.range_feet))
     if (use.requires_equipped) traits.push('Нужно экипировать')
     if (use.combat_only) traits.push('Только в бою')

@@ -957,6 +957,7 @@ fn counterspell(r: &mut Resolve<'_>, a: &Act, spell: &Value) -> Result<bool, Int
         let payload = json!({ "condition": condition, "duration": "until-long-rest", "source_actor": source_id });
         r.events.push(event_from(&source_command, "ConditionAdded", Some(payload), Some(&json!([source_id]))));
     }
+    super::spell::common::spend_twinned_points(r, &pending_as_source, cast_level as i64)?;
     if let Some(resource) = at(pending_ref, "spell_slot_resource").filter(|value| js::truthy(Some(value))) {
         let pool = resource_pool(&a.state, &source_id, &js::string(Some(resource)), 0);
         let payload = json!({ "resource": resource, "amount": 1, "before": pool.current, "after": pool.current - 1, "max": pool.max });
@@ -2217,6 +2218,9 @@ fn weapon_attack(r: &mut Resolve<'_>, a: &Act) -> Flow {
     }
     if js::is_true(a.effect_field("divineSmite")) {
         nested.divine_smite = Some(json!({ "slot_level": js::safe_int(a.action.get("smite_slot_level"), 1).max(1) }));
+    }
+    if a.id() == crate::combat::polearm::ACTION {
+        nested.set("polearmButt", Value::Bool(true));
     }
     if js::is_true(a.effect_field("offHand")) {
         nested.offhand_attack = true;

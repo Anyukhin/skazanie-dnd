@@ -760,16 +760,19 @@ pub fn move_actor(r: &mut Resolve<'_>) -> Flow {
     if combat_active && alive && is_enemy && from.is_some() && !["disengaged", "zephyr-strike"].iter().any(|condition| mover_conditions.contains(*condition)) {
         let anchors = lengths.as_ref().map(|parts| parts.anchors(0, route.points().len()));
         let path = anchors.as_ref().map_or_else(|| &path_values[..route.points().len()], |steps| &steps[1..]);
-        if let Some(reactor) = opportunity_reactor(&state, actor, from_json.as_ref().unwrap_or(&Value::Null), path)? {
+        let start = anchors.as_ref().and_then(|path| path.first()).or(from_json.as_ref()).unwrap_or(&Value::Null);
+        if let Some((reactor, entry)) = opportunity_reactor(&state, actor, start, path)? {
+            let trigger = if entry.is_some() { "enemy-entered-reach" } else { "enemy-left-reach" };
+            let description = if entry.is_some() { "Ударить древковым оружием противника, входящего в вашу досягаемость." } else { "Атаковать оружием противника, покидающего вашу досягаемость." };
             let payload = json!({
                 "id": format!("reaction:{}:opportunity", js::string(command.get("command_id"))),
-                "trigger": "enemy-left-reach",
+                "trigger": trigger,
                 "actor_id": reactor,
                 "source_actor_id": command.get("actor_id").cloned().unwrap_or(Value::Null),
                 "target_id": command.get("actor_id").cloned().unwrap_or(Value::Null),
-                "source_previous_position": anchors.as_ref().and_then(|path| path.first()).or(from_json.as_ref()).cloned().unwrap_or(Value::Null),
+                "source_previous_position": entry.as_ref().unwrap_or(start),
                 "action_ids": ["opportunity-attack"],
-                "action_options": [{ "id": "opportunity-attack", "name": "Атака по возможности", "description": "Атаковать оружием противника, покидающего вашу досягаемость.", "resource": null, "cost": 1 }],
+                "action_options": [{ "id": "opportunity-attack", "name": "Атака по возможности", "description": description, "resource": null, "cost": 1 }],
                 "damage": null,
             });
             r.events.push(event_from(&r.command_with_rules(&[rule_ids::REACTION]), "ReactionWindowOpened", Some(payload), Some(&json!([reactor]))));
@@ -820,8 +823,8 @@ fn condition_name(condition: &Value) -> String {
     }
 }
 
-/// Герой (или призыв отряда), из чьей досягаемости уходит враг (19043–19062).
-fn opportunity_reactor(state: &Value, mover: Option<&Value>, from: &Value, path: &[Value]) -> Result<Option<String>, Interrupt> {
+/// Реакция героя или призыва на выход врага либо его вход в зону древкового оружия.
+fn opportunity_reactor(state: &Value, mover: Option<&Value>, from: &Value, path: &[Value]) -> Result<Option<(String, Option<Value>)>, Interrupt> {
     let mover_id = mover.map(sk_core::game::actor_id).unwrap_or_default();
     let invisible = condition_ids_for(state, &mover_id).contains("invisible");
     let order = initiative_order(state);
@@ -830,7 +833,7 @@ fn opportunity_reactor(state: &Value, mover: Option<&Value>, from: &Value, path:
         candidates.extend(actors.iter().filter(|candidate| sk_combat_content::combat_spells::is_party_summon(Some(candidate))));
     }
     let blocking = opportunity_blocking_conditions();
-    let mut eligible: Vec<String> = Vec::new();
+    let mut eligible: Vec<(String, Option<Value>)> = Vec::new();
     for candidate in candidates {
         let id = sk_core::game::actor_id(candidate);
         if !sk_core::game::is_living_actor(candidate) || !crate::reactions::reaction_available(state, &id) {
@@ -850,15 +853,24 @@ fn opportunity_reactor(state: &Value, mover: Option<&Value>, from: &Value, path:
         let distance = |step: &Value| crate::geometry::footprint::reach_to_step(state, &id, at, &mover_id, step);
         let before = distance(from);
         if before > reach {
+            if sk_core::game::has_feat_2014(state, Some(candidate), crate::combat::polearm::FEAT)
+                && crate::combat::polearm::held(candidate, true).is_some_and(|item| item["id"] == opportunity.item_id)
+                && state["mechanics"]["shapes"][&id]["form"]["wild_shape"] != true {
+                if let Some(entry) = crate::geometry::footprint::reach_entry(state, &id, at, &mover_id, from, path, reach) {
+                    if crate::spells::field::sees_departure(state, &id, &mover_id, Point::from_value(Some(&entry))) {
+                        eligible.push((id, Some(entry)));
+                    }
+                }
+            }
             continue;
         }
         let Some(exit) = path.iter().position(|step| distance(step) > reach) else { continue };
         let last = if exit == 0 { Point::from_value(Some(from)) } else { Point::from_value(path.get(exit - 1)) };
-        if crate::spells::field::sees_departure(state, &id, &mover.map(sk_core::game::actor_id).unwrap_or_default(), last) {
-            eligible.push(id);
+        if crate::spells::field::sees_departure(state, &id, &mover_id, last) {
+            eligible.push((id, None));
         }
     }
-    eligible.sort_by(|left, right| order_compare(&order, left, right));
+    eligible.sort_by(|left, right| order_compare(&order, &left.0, &right.0));
     Ok(eligible.into_iter().next())
 }
 

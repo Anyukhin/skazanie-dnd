@@ -99,6 +99,9 @@ pub fn check_npc_social(v: &mut Validation<'_>) -> Step {
 
 /// Блок 27 (6706–6715): сборка героя.
 pub fn check_character_build(v: &mut Validation<'_>) -> Step {
+    if command_type(v) == "ScribeSpellScroll" {
+        return crate::spells::scroll::scribe_plan(v.state, &v.command).map(|_| ());
+    }
     if !CHARACTER_BUILD_COMMAND_TYPES.contains(&command_type(v).as_str()) {
         return Ok(());
     }

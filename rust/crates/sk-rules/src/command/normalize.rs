@@ -172,7 +172,7 @@ pub fn normalize_command(input: &Value, state: &Value, uuid: Uuid<'_>) -> Result
             set(&mut command, "missile_target_ids", missile_targets);
             delete(&mut command, "missileTargetIds");
         }
-        if rejects_duplicate_spell_targets(state, &spell_id) {
+        if js::is_true(command.get("twinned")) || rejects_duplicate_spell_targets(state, &spell_id) {
             if let Some(Value::Array(targets)) = first(&command, &["target_ids", "targetIds"]) {
                 if targets.len() != unique_strings(Some(&Value::Array(targets.clone()))).len() {
                     return Err(rule("Выберите каждую цель только один раз", "INVALID_SPELL_TARGETS"));

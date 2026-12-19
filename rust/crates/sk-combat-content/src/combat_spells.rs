@@ -590,7 +590,7 @@ pub fn spell_selection_rules_for(actor: Option<&Value>) -> Option<SpellSelection
         cantrips,
         spells_known,
         prepared_limit,
-        spellbook_minimum: if profile.key == "wizard" { 6.0 + (level - 1.0) * 2.0 } else { 0.0 },
+        spellbook_minimum: if profile.key == "wizard" { 6.0 + (level - 1.0) * 2.0 + array(actor.and_then(|hero| hero.get("scribedSpellIds"))).len() as f64 } else { 0.0 },
         maximum_spell_level: maximum_spell_level(profile, level),
     })
 }
